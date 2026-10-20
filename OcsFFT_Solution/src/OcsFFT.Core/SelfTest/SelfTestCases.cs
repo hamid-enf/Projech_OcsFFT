@@ -15586,6 +15586,106 @@ namespace Enf.OcsFFT.Core
                     "lo=" + r126LoSum + " | hi=" + r126HiSum);
             }
 
+            // ---- R127 (AUDIT V3 A-07/A-09/A-14/A-17): frequency & time truth ----
+            {
+                // A-07: born-high gates on the static Frequency.
+                var r127Sq = new double[170];
+                for (int i = 0; i < r127Sq.Length; i++) r127Sq[i] = ((i + 40) % 100) < 50 ? 1.0 : 0.0;
+                double r127F = MeasurementMath.Frequency(r127Sq, 100000.0, 0, 169);
+                double r127F1 = MeasurementMath.Frequency(r127Sq, 100000.0, 0, 119);
+                SelfTest.Check(Math.Abs(r127F - 1000.0) < 1e-6 && double.IsNaN(r127F1),
+                    "R127/A-07 static frequency: a born-high 1.7-period gate reads the true 1000 Hz and a one-real-rise gate reads NaN \u2014 the R58 born-high marker's partial span (1253 Hz here, a fabricated 1679 Hz on the short gate) no longer enters the median",
+                    "f=" + r127F.ToString("R", CultureInfo.InvariantCulture));
+
+                // A-09: sub-sample delay/phase + the finite law.
+                var r127A = new double[600];
+                var r127B = new double[600];
+                for (int i = 0; i < 600; i++)
+                {
+                    r127A[i] = Math.Sin(2.0 * Math.PI * i / 20.0);
+                    r127B[i] = Math.Sin(2.0 * Math.PI * (i - 2.4) / 20.0);
+                }
+                double r127Delay = MeasurementMath.Delay(r127A, r127B, 1000.0, 0, 599, 9);
+                double r127Phase = MeasurementMath.Phase(r127A, r127B, 1000.0, 0, 599, 9);
+                var r127Bn = (double[])r127B.Clone();
+                for (int i = 0; i < 600; i += 37) r127Bn[i] = double.NaN;
+                double r127DelayN = MeasurementMath.Delay(r127A, r127Bn, 1000.0, 0, 599, 9);
+                var r127AllNan = new double[600];
+                for (int i = 0; i < 600; i++) r127AllNan[i] = double.NaN;
+                SelfTest.Check(Math.Abs(r127Delay * 1000.0 - 2.4) < 0.02
+                    && Math.Abs(r127Phase - 43.2) < 0.5
+                    && Math.Abs(r127DelayN * 1000.0 - 2.4) < 0.1
+                    && double.IsNaN(MeasurementMath.Delay(r127A, r127AllNan, 1000.0, 0, 599, 9)),
+                    "R127/A-09 delay+phase: a true 2.4-sample lag at 20 samples/period reads 2.40 samples / 43.2 degrees (the integer lag read 2 samples = 36 degrees); NaN samples are judged around, and an all-NaN partner reads NaN instead of the old silent 0",
+                    "delay=" + (r127Delay * 1000.0).ToString("F4", CultureInfo.InvariantCulture)
+                    + " phase=" + r127Phase.ToString("F3", CultureInfo.InvariantCulture));
+
+                // A-14 born-LOW anti-regression (the R241/R282z golden's
+                // shape): a DC-low era, then exactly two real rises.
+                var r127Low = new RunningMeasurements();
+                var r127LowX = new double[520];
+                for (int i = 300; i < r127LowX.Length; i++) r127LowX[i] = ((i - 300) % 100) >= 50 ? 1.0 : 0.0;
+                r127Low.Add(r127LowX);
+                double r127LowF = r127Low.FrequencyHz(100000.0);
+                SelfTest.Check(Math.Abs(r127LowF - 1000.0) <= 2.0,
+                    "R127/A-14 live counter, born-low preserved: after a guard-closed DC-low era the FIRST rise still stamps (the R282z law intact \u2014 the cure's epoch-min witness judges it real from the witnessed low phase)",
+                    "f=" + r127LowF.ToString("R", CultureInfo.InvariantCulture));
+
+                // A-14 born-high across an R276 rebuild: era A [0,1],
+                // then a level era change whose 1024-cadence rebuild
+                // (at fed sample 3072) lands inside the long HIGH phase.
+                var r127Rm = new RunningMeasurements();
+                r127Rm.SetRecordWindow(512);
+                var r127Feed = new List<double>();
+                for (int i = 0; i < 2200; i++) r127Feed.Add((i % 100) < 50 ? 0.0 : 1.0);
+                for (int i = 0; i < 700; i++) r127Feed.Add(3.0);
+                for (int i = 0; i < 40; i++) r127Feed.Add(2.0);
+                for (int i = 0; i < 600; i++) r127Feed.Add(3.0);
+                for (int i = 0; i < 50; i++) r127Feed.Add(2.0);
+                for (int i = 0; i < 50; i++) r127Feed.Add(3.0);
+                for (int i = 0; i < 50; i++) r127Feed.Add(2.0);
+                for (int i = 0; i < 10; i++) r127Feed.Add(3.0);
+                r127Rm.Add(r127Feed.ToArray());
+                double r127Fq = r127Rm.FrequencyHz(100000.0);
+                SelfTest.Check(Math.Abs(r127Fq - 1000.0) <= 2.0,
+                    "R127/A-14 live counter, born-high rebuild: the cadence rebuild inside the high phase mints NO pseudo-rise (the epoch-min witness suppresses it) \u2014 the two real rises read the true 1000 Hz (the old pseudo span read ~324 Hz)",
+                    "f=" + r127Fq.ToString("R", CultureInfo.InvariantCulture));
+
+                // A-17: the instant rise's fractional width, stream+search.
+                var r127X = new double[32];
+                for (int i = 0; i < r127X.Length; i++) r127X[i] = 0.05;
+                for (int i = 11; i <= 20; i++) r127X[i] = 0.95;
+                var r127Rule = new WaveformRule
+                {
+                    Kind = WaveformRuleKind.RiseTime,
+                    LowLevel = 0.1, HighLevel = 0.9,
+                    MinSeconds = 0.0008, MaxSeconds = 0.001,
+                    Mode = WaveformWidthMode.Inside
+                };
+                var r127Stream = new WaveformRuleStream(r127Rule, 1000.0, 0.0);
+                long r127Fire = -2; int r127Fires = 0;
+                for (int i = 0; i < r127X.Length; i++)
+                {
+                    long f = r127Stream.Feed(i, r127X[i]);
+                    if (f >= 0) { r127Fire = f; r127Fires++; }
+                }
+                var r127Tight = new WaveformRule
+                {
+                    Kind = WaveformRuleKind.RiseTime,
+                    LowLevel = 0.1, HighLevel = 0.9,
+                    MinSeconds = 0.0, MaxSeconds = 0.0005,
+                    Mode = WaveformWidthMode.Inside
+                };
+                var r127Stream2 = new WaveformRuleStream(r127Tight, 1000.0, 0.0);
+                int r127Fires2 = 0;
+                for (int i = 0; i < r127X.Length; i++) if (r127Stream2.Feed(i, r127X[i]) >= 0) r127Fires2++;
+                List<WaveformMatch> r127M = WaveformRules.FindAll(r127X, 1000.0, r127Rule, 0, 31);
+                SelfTest.Check(r127Fires == 1 && r127Fire == 11 && r127Fires2 == 0
+                    && r127M.Count == 1 && r127M[0].SampleIndex == 11,
+                    "R127/A-17 rise-time: a one-sample 0.05->0.95 step reads its true 0.889-sample 10-90 width in BOTH the stream and the search (Inside [0.8,1.0] ms fires; [0,0.5] ms does not \u2014 the integer anchor's flat 0 fired there)",
+                    "fires=" + r127Fires + " at " + r127Fire + " tight=" + r127Fires2 + " matches=" + r127M.Count);
+            }
+
             // ---- area ---------------------------------------------------------
             SelfTest.Check(Near(MeasurementMath.Area(
                 BuildConstant(2.0, 101), Fs, 0, 100), 0.002),
@@ -15709,8 +15809,8 @@ namespace Enf.OcsFFT.Core
             for (int i = 0; i < a.Length; i++) a[i] = Math.Sin(2.0 * Math.PI * i / 100.0);
             var bQuarter = new double[600];
             for (int i = 25; i < 600; i++) bQuarter[i] = a[i - 25];
-            SelfTest.Check(MeasurementMath.Delay(a, bQuarter, Fs, 0, 599, 50) == 25.0 / Fs,
-                "delay: b = a delayed 25 samples -> exactly 250 us (discrete lag; + = b lags a)",
+            SelfTest.Check(Math.Abs(MeasurementMath.Delay(a, bQuarter, Fs, 0, 599, 50) - 25.0 / Fs) < 0.05 / Fs,
+                "delay: b = a delayed 25 samples -> 250 us within 0.05 sample (R127/A-09 trued this card: the delay is sub-sample refined now, no longer the bare integer lag; + = b lags a)",
                 MeasurementMath.Delay(a, bQuarter, Fs, 0, 599, 50).ToString("R", CultureInfo.InvariantCulture));
 
             SelfTest.Check(MeasurementMath.Delay(

@@ -280,8 +280,10 @@ namespace Enf.OcsFFT.Core.Signals
                     // anchors a measurement; the partner is the FIRST
                     // RISING High crossing at index >= the anchor —
                     // INCLUDING the anchor sample itself (a one-sample
-                    // jump through both levels is the INSTANT rise, width
-                    // 0). An anchor whose High crossing never arrives
+                    // jump through both levels is the INSTANT rise —
+                    // judged on its FRACTIONAL width since R127/A-17,
+                    // the stream's own law). An anchor whose High
+                    // crossing never arrives
                     // inside the gate is NOT judged (the gate-cut honesty).
                     foreach (Crossing anchor in Crossings(samples, i0, i1,
                         rule.LowLevel, rule.Hysteresis, true))
@@ -298,7 +300,8 @@ namespace Enf.OcsFFT.Core.Signals
                             if (high == null) break;
                             completion = high.Index;
                         }
-                        double rise = (completion - anchor.Index) / sampleRateHz;
+                        double rise = (CrossingPos(samples, i0, completion, rule.HighLevel, true)
+                            - CrossingPos(samples, i0, anchor.Index, rule.LowLevel, true)) / sampleRateHz;
                         bool hit = rule.Mode == WaveformWidthMode.Inside
                             ? rise >= rule.MinSeconds && rise <= rule.MaxSeconds
                             : rise < rule.MinSeconds || rise > rule.MaxSeconds;
@@ -326,7 +329,8 @@ namespace Enf.OcsFFT.Core.Signals
                             if (low == null) break;
                             completion = low.Index;
                         }
-                        double fall = (completion - anchor.Index) / sampleRateHz;
+                        double fall = (CrossingPos(samples, i0, completion, rule.LowLevel, false)
+                            - CrossingPos(samples, i0, anchor.Index, rule.HighLevel, false)) / sampleRateHz;
                         bool hit = rule.Mode == WaveformWidthMode.Inside
                             ? fall >= rule.MinSeconds && fall <= rule.MaxSeconds
                             : fall < rule.MinSeconds || fall > rule.MaxSeconds;
@@ -359,6 +363,27 @@ namespace Enf.OcsFFT.Core.Signals
                 }
             }
             return outList;
+        }
+
+        /// <summary>R127 (A-17): the FRACTIONAL position of the
+        /// crossing whose first past-threshold sample is `index` —
+        /// interpolated to the bare LEVEL between the last sample
+        /// strictly on the start side (scanned back, the stream's
+        /// tracker law) and `index`, span-scaled. Degenerate brackets
+        /// (no start-side sample in the gate) return the index.</summary>
+        private static double CrossingPos(double[] x, int i0, int index, double level, bool rising)
+        {
+            int p = index - 1;
+            while (p > i0 && (rising ? x[p] >= level : x[p] <= level)) p--;
+            if (p < i0 || (rising ? x[p] >= level : x[p] <= level)) return index;
+            double pv = x[p];
+            double s = x[index];
+            double denom = rising ? s - pv : pv - s;
+            if (denom <= 0) return index;
+            double frac = rising ? (level - pv) / denom : (pv - level) / denom;
+            if (frac < 0.0) frac = 0.0;
+            if (frac > 1.0) frac = 1.0;
+            return p + frac * (index - p);
         }
 
         private static List<Crossing> AllCrossings(double[] x, int i0, int i1,

@@ -170,10 +170,17 @@ namespace Enf.OcsFFT.Core.Signals
         // three-crossing gap golden (the within-window span never existed,
         // the 4000-sample gap decided the median — 12.5 Hz). Armed-at-rest
         // restores the implicit semantics exactly: a born-low run stamps
-        // its first rise, a born-high run stamps sample 0 as its born-high
-        // marker (the old laws' own behavior), everything after the first
-        // stamp is bit-identical to the R282x law.
+        // its first rise, everything after the first stamp is
+        // bit-identical to the R282x law. R127 (A-14) retires the one
+        // remaining artifact of that shape: a born-high run no longer
+        // RECORDS a pseudo-stamp for a rise it never observed (the old
+        // shape stamped the epoch's first high sample, and the first
+        // interval + duty cycle read the partial span as a period).
+        // The epoch-min witness at the stamp site owns the call; the
+        // born-low first rise this comment defends is untouched by
+        // construction (its low phase is the witness).
         private bool _upArmed = true;     // R282x: the asymmetric edge state (arm at mid, stamp at the band); R282z: rests ARMED
+        private double _epochMin = double.PositiveInfinity;   // R127 (A-14): the lowest sample since the edge epoch began — the witness that a low phase was observed
         private bool _downArmed;          // never armed at rest — a down stamps only after an up stamp armed it (the old laws' own asymmetry)
         // S11-03 (the V2 audit's resolution item): the crossing stamps are
         // FRACTIONAL stream positions — the linearly interpolated crossing
@@ -444,6 +451,7 @@ namespace Enf.OcsFFT.Core.Signals
             _sum = 0;
             _sumSquares = 0;
             _upArmed = true;    // R282z: armed-at-rest — the next rise stamps (the pre-R282x implicit law)
+            _epochMin = double.PositiveInfinity;   // R127 (A-14): the witness restarts with the epoch
             _downArmed = false;
             _crossingCount = 0;
             _crossingHead = 0;
@@ -821,6 +829,7 @@ namespace Enf.OcsFFT.Core.Signals
             _refMin = rmin;
             _refMax = rmax;
             _upArmed = true;    // R282z: "re-arm" = ready to stamp the next rise (the R276 rebuild's own word, the pre-R282x semantics)
+            _epochMin = double.PositiveInfinity;   // R127 (A-14): the witness restarts with the epoch
             _downArmed = false;
             _crossingCount = 0;
             _crossingHead = 0;
@@ -980,6 +989,7 @@ namespace Enf.OcsFFT.Core.Signals
             // an idle stream (trigger waiting) advances nothing, so a
             // frozen reading survives; zeroed the moment an up-crossing
             // stamps (a live tone keeps it under one period).
+            if (sample < _epochMin) _epochMin = sample;   // R127 (A-14): every finite sample feeds the witness (it is judged at the stamp site against the then-mid)
             _samplesSinceUp++;
 
             if (_recWindow > 0)
@@ -1055,11 +1065,20 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     _upArmed = false;
                     _samplesSinceUp = 0;   // R275: a fresh edge — the stale clock restarts
-                    _crossings[_crossingHead] = InterpolatedCrossing(_absIndex,
-                        mid + band, _hasLastSample ? _lastSample : sample, sample);   // R256's absolute clock, S11-03's sub-sample stamp
-                    _crossingWindow[_crossingHead] = _windowSerial;   // R260: the window stamp
-                    _crossingHead = (_crossingHead + 1) % CrossingRing;
-                    if (_crossingCount < CrossingRing) _crossingCount++;
+                    // R127 (A-14): record the stamp only when this
+                    // epoch has WITNESSED a low phase (a sample below
+                    // the arm rail). Armed-at-rest otherwise wrote the
+                    // epoch's first high sample as a rise that never
+                    // happened — the classic hit is R276's rebuild
+                    // landing inside a high phase with mature refs.
+                    if (_epochMin < mid)
+                    {
+                        _crossings[_crossingHead] = InterpolatedCrossing(_absIndex,
+                            mid + band, _hasLastSample ? _lastSample : sample, sample);   // R256's absolute clock, S11-03's sub-sample stamp
+                        _crossingWindow[_crossingHead] = _windowSerial;   // R260: the window stamp
+                        _crossingHead = (_crossingHead + 1) % CrossingRing;
+                        if (_crossingCount < CrossingRing) _crossingCount++;
+                    }
                 }
                 if (!_downArmed)
                 {

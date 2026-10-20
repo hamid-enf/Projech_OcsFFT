@@ -77,7 +77,7 @@ namespace Enf.OcsFFT.Core.Signals
         private bool _runtOpen;
         private bool _runtReached;
         private bool _runtTooDeep;
-        private long _rfAnchor;       // R170 RiseTime/FallTime: the anchor crossing (-1 = none)
+        private double _rfAnchorPos;  // R127 (A-17): the FRACTIONAL anchor crossing (NaN = none) — the R170 integer anchor quantized a 1.4-sample rise to 1 or 2
         private bool _hasLastFire;
         private long _lastFire;
         // R49 (S12-05): the stamp trackers — the LAST sample strictly
@@ -96,6 +96,12 @@ namespace Enf.OcsFFT.Core.Signals
         private bool _hasBelowHigh;
         private long _belowHighIndex;
         private double _belowHighValue;
+        private bool _hasBelowLow;      // R127 (A-17): the rise anchor's witness
+        private long _belowLowIndex;
+        private double _belowLowValue;
+        private bool _hasAboveHigh;     // R127 (A-17): the fall anchor's witness
+        private long _aboveHighIndex;
+        private double _aboveHighValue;
 
         /// <summary>Build the stream trigger. holdoffSeconds = 0 disables holdoff.</summary>
         public WaveformRuleStream(WaveformRule rule, double sampleRateHz,
@@ -137,13 +143,15 @@ namespace Enf.OcsFFT.Core.Signals
             _runtOpen = false;
             _runtReached = false;
             _runtTooDeep = false;
-            _rfAnchor = -1;
+            _rfAnchorPos = double.NaN;
             _hasLastFire = false;
             _lastFire = 0;
             _hasBelowLevel = false;
             _hasAboveLevel = false;
             _hasAboveLow = false;
             _hasBelowHigh = false;
+            _hasBelowLow = false;
+            _hasAboveHigh = false;
         }
 
         /// <summary>One sample in, one decision out; chunk boundaries are
@@ -197,6 +205,18 @@ namespace Enf.OcsFFT.Core.Signals
                 _belowHighIndex = index;
                 _belowHighValue = sample;
             }
+            if (sample < _rule.LowLevel)
+            {
+                _hasBelowLow = true;
+                _belowLowIndex = index;
+                _belowLowValue = sample;
+            }
+            if (sample > _rule.HighLevel)
+            {
+                _hasAboveHigh = true;
+                _aboveHighIndex = index;
+                _aboveHighValue = sample;
+            }
         }
 
         /// <summary>R49 (S12-05): THE STAMP — the first sample at/after
@@ -236,6 +256,39 @@ namespace Enf.OcsFFT.Core.Signals
             if (stamp < prevIndex + 1) stamp = prevIndex + 1;
             if (stamp > index) stamp = index;
             return stamp;
+        }
+
+        /// <summary>R127 (A-17): the FRACTIONAL crossing position —
+        /// StampAtLevel's own interpolation without the ceiling. A
+        /// fire index must be a sample; a DURATION must not be (the
+        /// integer anchor read a 1.4-sample rise as 1 or 2). Span-
+        /// scaled across a multi-sample tracker gap (samples parked
+        /// exactly on the level); degenerate brackets fall back to
+        /// the index — the old law.</summary>
+        private static double FractionalCrossingPos(long index, double sample, double level,
+            bool hasPrev, long prevIndex, double prevValue)
+        {
+            if (!hasPrev) return index;
+            double frac;
+            if (prevValue < level && sample >= level)
+            {
+                double denom = sample - prevValue;
+                if (denom <= 0) return index;
+                frac = (level - prevValue) / denom;
+            }
+            else if (prevValue > level && sample <= level)
+            {
+                double denom = prevValue - sample;
+                if (denom <= 0) return index;
+                frac = (prevValue - level) / denom;
+            }
+            else
+            {
+                return index;
+            }
+            if (frac < 0.0) frac = 0.0;
+            if (frac > 1.0) frac = 1.0;
+            return prevIndex + frac * (index - prevIndex);
         }
 
         // ------------------------------------------------------------------
@@ -469,8 +522,10 @@ namespace Enf.OcsFFT.Core.Signals
                     // on the completing sample; the SEARCH anchors at the
                     // rise's start - the documented anchor honesty). A
                     // one-sample jump through both levels anchors AND
-                    // completes on the same sample: the instant rise,
-                    // width 0.
+                    // completes on the same sample: the instant rise —
+                    // its width is the sub-sample distance between the
+                    // two fractional level crossings (R127/A-17), no
+                    // longer a flat 0.
                     bool riseLow = !_highLow
                         && sample >= _rule.LowLevel + _rule.Hysteresis;
                     bool fallLow = _highLow
@@ -482,7 +537,8 @@ namespace Enf.OcsFFT.Core.Signals
                     if (riseLow)
                     {
                         _highLow = true;
-                        _rfAnchor = index;
+                        _rfAnchorPos = FractionalCrossingPos(index, sample, _rule.LowLevel,
+                            _hasBelowLow, _belowLowIndex, _belowLowValue);
                     }
                     else if (fallLow)
                     {
@@ -496,11 +552,12 @@ namespace Enf.OcsFFT.Core.Signals
                     {
                         _highHigh = false;
                     }
-                    if (riseHigh && _rfAnchor >= 0)
+                    if (riseHigh && !double.IsNaN(_rfAnchorPos))
                     {
-                        long anchor = _rfAnchor;
-                        _rfAnchor = -1;   // consumed
-                        double rise = (index - anchor) / _sampleRateHz;
+                        double anchorPos = _rfAnchorPos;
+                        _rfAnchorPos = double.NaN;   // consumed
+                        double rise = (FractionalCrossingPos(index, sample, _rule.HighLevel,
+                            _hasBelowHigh, _belowHighIndex, _belowHighValue) - anchorPos) / _sampleRateHz;
                         bool hit = _rule.Mode == WaveformWidthMode.Inside
                             ? rise >= _rule.MinSeconds && rise <= _rule.MaxSeconds
                             : rise < _rule.MinSeconds || rise > _rule.MaxSeconds;
@@ -524,7 +581,8 @@ namespace Enf.OcsFFT.Core.Signals
                     if (fallHigh)
                     {
                         _highHigh = false;
-                        _rfAnchor = index;
+                        _rfAnchorPos = FractionalCrossingPos(index, sample, _rule.HighLevel,
+                            _hasAboveHigh, _aboveHighIndex, _aboveHighValue);
                     }
                     else if (riseHigh)
                     {
@@ -538,11 +596,12 @@ namespace Enf.OcsFFT.Core.Signals
                     {
                         _highLow = true;
                     }
-                    if (fallLow && _rfAnchor >= 0)
+                    if (fallLow && !double.IsNaN(_rfAnchorPos))
                     {
-                        long anchor = _rfAnchor;
-                        _rfAnchor = -1;
-                        double fall = (index - anchor) / _sampleRateHz;
+                        double anchorPos = _rfAnchorPos;
+                        _rfAnchorPos = double.NaN;
+                        double fall = (FractionalCrossingPos(index, sample, _rule.LowLevel,
+                            _hasAboveLow, _aboveLowIndex, _aboveLowValue) - anchorPos) / _sampleRateHz;
                         bool hit = _rule.Mode == WaveformWidthMode.Inside
                             ? fall >= _rule.MinSeconds && fall <= _rule.MaxSeconds
                             : fall < _rule.MinSeconds || fall > _rule.MaxSeconds;

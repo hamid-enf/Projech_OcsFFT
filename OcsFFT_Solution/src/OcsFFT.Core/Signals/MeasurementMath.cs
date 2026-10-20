@@ -480,14 +480,21 @@ namespace Enf.OcsFFT.Core.Signals
             // and Phase read NaN on exactly that fixture) + the born-high
             // marker at the gate's first sample (the live law's own shape).
             bool armed = !(x[i0] >= mid + band);   // armed at rest unless born-high
-            if (!armed)
-            {
-                rising.Add(i0);   // the born-high marker
-            }
+            // R127 (A-07): NO born-high marker in the span math. The
+            // R58 marker fabricated a rise at i0 the signal never made;
+            // with one or two real edges in the gate its partial span
+            // entered the median (readings up to +67% high), and a
+            // one-edge gate read a confident lie instead of NaN. Spans
+            // open only between REAL consecutive rises now; Phase
+            // inherits the honesty through this same method.
             double prev = x[i0];
             for (int i = i0 + 1; i <= i1; i++)
             {
                 double s = x[i];
+                // R127: a non-finite sample is skipped (R19) — prev
+                // keeps the last FINITE sample as the bracket instead
+                // of a NaN zeroing the interpolated fraction.
+                if (double.IsNaN(s) || double.IsInfinity(s)) continue;
                 if (!armed)
                 {
                     if (s < mid) armed = true;
@@ -520,7 +527,9 @@ namespace Enf.OcsFFT.Core.Signals
                 Math.Min(1024, Math.Max(1, (i1 - i0 + 1) / 4)));
         }
 
-        /// <summary>Cross-correlation delay with an explicit lag search bound.</summary>
+        /// <summary>Cross-correlation delay with an explicit lag search bound;
+        /// sub-sample refined (R127/A-09) and finite-only (R19) —
+        /// NaN when no finite pair exists at any lag.</summary>
         public static double Delay(double[] a, double[] b, double sampleRateHz, int i0, int i1,
             int maxLagSamples)
         {
@@ -546,14 +555,22 @@ namespace Enf.OcsFFT.Core.Signals
             // inherited the same lie). Mean-centered products, normalized
             // by the overlap count: the covariance per sample, whose peak
             // IS the delay.
+            // R127 (A-09) + R19: means and pairs over FINITE samples
+            // only — one NaN anywhere made every score NaN, every
+            // comparison false, and the method answered a silent 0.
+            // The score curve is kept so the peak can be refined.
             double meanA = 0.0, meanB = 0.0;
+            long countA = 0, countB = 0;
             for (int i = i0; i <= i1; i++)
             {
-                meanA += a[i];
-                meanB += b[i];
+                double va = a[i];
+                if (!double.IsNaN(va) && !double.IsInfinity(va)) { meanA += va; countA++; }
+                double vb = b[i];
+                if (!double.IsNaN(vb) && !double.IsInfinity(vb)) { meanB += vb; countB++; }
             }
-            meanA /= (i1 - i0 + 1);
-            meanB /= (i1 - i0 + 1);
+            if (countA > 0) meanA /= countA;
+            if (countB > 0) meanB /= countB;
+            var scores = new double[2 * maxLagSamples + 1];
             double best = double.NegativeInfinity;
             int bestLag = 0;
             for (int lag = -maxLagSamples; lag <= maxLagSamples; lag++)
@@ -564,10 +581,14 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     int j = i + lag;
                     if (j < i0 || j > i1) continue;
-                    sum += (a[i] - meanA) * (b[j] - meanB);
+                    double va = a[i], vb = b[j];
+                    if (double.IsNaN(va) || double.IsInfinity(va)
+                        || double.IsNaN(vb) || double.IsInfinity(vb)) continue;
+                    sum += (va - meanA) * (vb - meanB);
                     overlaps++;
                 }
                 double score = overlaps > 0 ? sum / overlaps : double.NegativeInfinity;
+                scores[lag + maxLagSamples] = score;
                 // S11-01: the normalization makes exact ties possible (flat
                 // channels score 0 at every lag) — the documented contract
                 // ("ties keep the smallest lag") is now EXPLICIT: a strict
@@ -580,7 +601,31 @@ namespace Enf.OcsFFT.Core.Signals
                     bestLag = lag;
                 }
             }
-            return bestLag / sampleRateHz;
+            // R127 (A-09): the sub-sample refinement — the parabola
+            // through the peak's three scores. At 10-20 samples per
+            // period it reads the true lag to ~0.01 sample (the
+            // integer law's half-sample was 9-18 degrees of phase);
+            // it is never worse than the integer lag at high
+            // Oversampling (mirror_r127). A peak ON the search edge
+            // stays integer — its true vertex is outside the judged
+            // range. No finite pair anywhere reads NaN.
+            if (double.IsNegativeInfinity(best)) return double.NaN;
+            double lagRefined = bestLag;
+            if (bestLag > -maxLagSamples && bestLag < maxLagSamples)
+            {
+                double ym = scores[bestLag - 1 + maxLagSamples];
+                double y0 = scores[bestLag + maxLagSamples];
+                double yp = scores[bestLag + 1 + maxLagSamples];
+                double denom = ym - 2.0 * y0 + yp;
+                if (denom != 0.0 && !double.IsInfinity(ym) && !double.IsInfinity(yp))
+                {
+                    double delta = 0.5 * (ym - yp) / denom;
+                    if (delta > 1.0) delta = 1.0;
+                    if (delta < -1.0) delta = -1.0;
+                    lagRefined = bestLag + delta;
+                }
+            }
+            return lagRefined / sampleRateHz;
         }
 
         /// <summary>Phase of b relative to a in degrees, wrapped into [-180, 180];

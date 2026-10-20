@@ -82,3 +82,16 @@ adjudicated in-round, never blanket-edited.
 
 Report sections C..J, rest of B/K: not yet published by the owner;
 adjudicate each drop on arrival the same way.
+
+## Campaign progress (updated as rounds land)
+- R125 (`a70c72e`): A-01, A-02, A-05, A-10, A-11, A-16 CLOSED.
+- R126 (`6136030`): A-03, A-06, AS-01 CLOSED.
+- R127: A-07, A-09, A-14, A-17 CLOSED. Addendum found in-round:
+  DeepMeasure carries its OWN born-high marker (`rising.Add(0)`) —
+  a deliberate batch-cycle semantic (cycle 0 measured from record
+  start, R59 goldens), NOT the A-07 defect shape; left untouched
+  and flagged here for the auditor's section on cycle engines.
+  Also: Delay's sub-sample parabola is ill-conditioned on flat
+  peaks at very high Oversampling (100+ samples/period, 600-sample
+  gate: 0.41 vs the integer's 0.6 samples) — the FFT-phase
+  refinement is the named future step for that regime.

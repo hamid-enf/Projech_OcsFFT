@@ -13523,3 +13523,57 @@ Stamp R282.226 / 0.1.226.
 
 Mirror-first mirror_r126_rate_truth.py, 12 laws. Check #392.
 Stamp R282.227 / 0.1.227.
+
+## PART R127 — the frequency/time-truth round (AUDIT V3 A-07/A-09/A-14/A-17)
+
+1. A-07: MeasurementMath.Frequency's R58 born-high marker fabricated
+   a rise at the gate start and entered the span median. A born-high
+   1.7-period gate read +25%; a one-real-rise gate fabricated a
+   confident number where the honest answer is NaN. THE LAW: spans
+   open only between real consecutive rises (<2 -> NaN), and the
+   crossing walk skips non-finite samples with the last finite
+   sample as the interpolation bracket. Phase inherits through the
+   same method (it is Delay x Frequency, not edge-pairing).
+   DeepMeasure's own born-high marker is a DIFFERENT, deliberate
+   batch semantic (cycle enumeration from record start, R59) and is
+   untouched — registered in the adjudication addendum.
+2. A-09: Delay was integer-lag and NaN-naive (any NaN made every
+   score NaN and the answer a silent 0). Now: finite-only means and
+   pairs, the score curve kept, and the peak refined by the
+   parabola through its three scores. Measured (mirror): ~0.005
+   sample error at 10-20 samples/period (integer: ±0.5 = 9-18 deg
+   of phase); never worse than the integer at high Oversampling,
+   where the flat cosine peak is ill-conditioned (0.41 vs 0.6
+   samples on the 100-sample-period case — the FFT-phase
+   refinement remains a named future step). No finite pair reads
+   NaN. The old exact-integer SelfTest card was trued to 0.05
+   sample (the zeros-headed fixture measures delta -0.026).
+3. A-14: the live up-detector rests armed (R282z), so an epoch
+   that begins inside a high phase — the production hit is R276's
+   RebuildEdgeReference landing there with mature refs — recorded
+   a pseudo-stamp for a rise never observed, and the first
+   interval/duty cycle read the partial span as a period. THE LAW
+   (epoch-min witness): a stamp records only when the epoch has
+   observed a sample below the arm rail (_epochMin < mid), tracked
+   over ALL samples (guard open or closed) and restarted at both
+   epoch sites (Reset, RebuildEdgeReference). The R241/R282z
+   born-low golden is untouched BY CONSTRUCTION (its witnessed low
+   phase is exactly the witness) — pinned by a dedicated card: the
+   naive inside-the-guard witness would have re-opened R241.
+   The discriminating card rides the deterministic 1024-sample
+   adaptation cadence (rebuild at fed 3072 inside a long high era).
+4. A-17: WaveformRuleStream's RiseTime/FallTime anchored on integer
+   sample indices (a 1.4-sample rise read 1 or 2); the batch
+   WaveformRules search shared the quantization. Both now judge
+   the FRACTIONAL crossing positions (StampAtLevel's interpolation
+   without the ceiling; two new trackers — below-Low, above-High —
+   complete the witness set), consistently, so a search hit and a
+   stream fire judge the same duration. The instant rise reads its
+   true sub-sample width (0.889 on the mirror fixture). The R170
+   goldens survive bit-exact — their ramps land samples exactly on
+   the levels (fraction 1.0), hand-verified case by case.
+
+Mirror-first mirror_r127_frequency_truth.py, 15 laws. Check #393.
+Superseded pins amended: the R58 check's Frequency marker (armed-
+at-rest line now pinned), the R37 mean-centered-products literal.
+Stamp R282.228 / 0.1.228.

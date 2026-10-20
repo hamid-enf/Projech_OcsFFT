@@ -26422,7 +26422,7 @@ def check_r33_using_coverage_round():
             problems.append('the live measurement engine lost a fractional-stamp/finite-guard piece (missing %r, R37)' % token)
     if 'private readonly long[] _crossings' in meas or 'private readonly long[] _downCrossings' in meas:
         problems.append('the integer crossing rings are back -- the stamps must be fractional (R37/S11-03)')
-    if 'sum += (a[i] - meanA) * (b[j] - meanB);' not in mmath:
+    if 'sum += (va - meanA) * (vb - meanB);' not in mmath:   # R127/A-09: the finite-pair locals supersede the direct indexing
         problems.append('Delay lost its mean-centered, overlap-normalized score (R37/S11-01)')
     if '|| (score == best && Math.Abs(lag) < Math.Abs(bestLag)))' not in mmath:
         problems.append('Delay lost the smallest-|lag| tie-break (the flat-channels contract, R37)')
@@ -27381,8 +27381,8 @@ def check_r33_using_coverage_round():
         problems.append('the R58 falling-edge interpolation is gone (denom == 0 only — the <= 0 guard ate every falling edge since R37)')
     mm = os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Signals', 'MeasurementMath.cs')
     mmtext = read_text(mm).decode('utf-8-sig') if os.path.exists(mm) else ''
-    if 'rising.Add(i0);   // the born-high marker' not in mmtext:
-        problems.append('the R58 armed-at-rest law is gone from the static Frequency gate (the born-high marker)')
+    if 'bool armed = !(x[i0] >= mid + band);' not in mmtext:
+        problems.append('the R58 armed-at-rest law is gone from the static Frequency gate (R127/A-07 retired only its span marker)')
     dm = os.path.join(SOLUTION, 'src', 'OcsFFT.Core', 'Signals', 'DeepMeasure.cs')
     dmtext = read_text(dm).decode('utf-8-sig') if os.path.exists(dm) else ''
     if 'rising.Add(0);   // the born-high marker' not in dmtext:
@@ -34937,6 +34937,94 @@ def check_r126_rate_truth():
 
 CHECKS.extend([
     ("R126 the rate-truth round (AUDIT V3 A-03/A-06/AS-01): THE TRIGGERED PATH CARRIES A RATE (ApplyChannelFrontEnd never called SetSampleRate -- a fresh session's first Normal/Single coupled with the field-initialized coefficients: AC passed DC unchanged, the BW limit pinned the trace to flat 0, and later singles silently inherited a stale rolling rate; the capturing source's own SampleRateHz drives the coefficients now). THE LABEL DOES NOT CLAIM A FILTER THE RATE CANNOT EXPRESS (below 40 MSa/s the 20 MHz corner sits above Nyquist and the one-pole is a passthrough -- the front-end summary says 'BW limit inactive' there; ChannelFrontEndState carries the rate). AUTOSET JUDGES FROM LEVELS, NOT EXTREMES (raw min/max over the last 4096 let one spike or Inf own the rescue; TopBase's finite-only levels ride instead -- a true DC still reads top == base, so his R282y never-touch branch is untouched). Mirror-first: mirror_r126_rate_truth.py, 12 laws", check_r126_rate_truth),
+])
+
+
+
+def check_r127_frequency_truth():
+    """R127 -- AUDIT V3 frequency/time truth. A-07: the static
+    Frequency's born-high marker no longer enters the spans (a
+    1.7-period born-high gate read +25%, a one-edge gate fabricated
+    a number instead of NaN); DeepMeasure's batch marker is a
+    separate, deliberate semantic and stays. A-09: Delay is
+    sub-sample (parabola on the score peak, ~0.01 sample at 10-20
+    samples/period) and finite-only (NaN read a silent 0). A-14:
+    the live counter's epoch-min witness -- a stamp records only
+    after a witnessed low phase (the R276 rebuild inside a high
+    phase minted a pseudo-rise); the born-low R282z golden is
+    untouched. A-17: RiseTime/FallTime anchors are fractional in
+    BOTH the stream and the batch search (the instant rise reads
+    0.889 samples, not 0). Mirror-first: mirror_r127_frequency_truth.py."""
+    problems = []
+    root = SOLUTION
+
+    def body(*parts):
+        path = os.path.join(os.path.dirname(root), *parts)
+        if not os.path.exists(path):
+            problems.append("%s is gone" % os.path.join(*parts))
+            return None
+        with open(path, "r", encoding="utf-8-sig") as f:
+            return f.read()
+
+    mm = body("OcsFFT_Solution", "src", "OcsFFT.Core", "Signals", "MeasurementMath.cs")
+    if mm is not None:
+        if "rising.Add(i0);" in mm:
+            problems.append("the born-high marker is back in the static Frequency spans (A-07)")
+        for pin in ("double lagRefined = bestLag;",
+                    "return lagRefined / sampleRateHz;",
+                    "if (double.IsNegativeInfinity(best)) return double.NaN;",
+                    "scores[lag + maxLagSamples] = score;"):
+            if pin not in mm:
+                problems.append("MeasurementMath lost an R127 piece (missing %r, A-09)" % pin)
+    rm = body("OcsFFT_Solution", "src", "OcsFFT.Core", "Signals", "RunningMeasurements.cs")
+    if rm is not None:
+        for pin in ("private double _epochMin = double.PositiveInfinity;",
+                    "if (_epochMin < mid)",
+                    "if (sample < _epochMin) _epochMin = sample;"):
+            if pin not in rm:
+                problems.append("RunningMeasurements lost an R127 piece (missing %r, A-14)" % pin)
+        if rm.count("_epochMin = double.PositiveInfinity;") < 3:
+            problems.append("the epoch-min witness is not reset at both epoch sites (A-14)")
+    tc = body("OcsFFT_Solution", "src", "OcsFFT.Core", "Signals", "TriggerCombo.cs")
+    if tc is not None:
+        for pin in ("private static double FractionalCrossingPos(",
+                    "private double _rfAnchorPos;",
+                    "_hasBelowLow, _belowLowIndex, _belowLowValue",
+                    "_hasAboveHigh, _aboveHighIndex, _aboveHighValue"):
+            if pin not in tc:
+                problems.append("TriggerCombo lost an R127 piece (missing %r, A-17)" % pin)
+        if "_rfAnchor = index;" in tc or "long _rfAnchor;" in tc:
+            problems.append("the integer rise/fall anchor is back (A-17)")
+    wr = body("OcsFFT_Solution", "src", "OcsFFT.Core", "Signals", "WaveformRules.cs")
+    if wr is not None:
+        if "private static double CrossingPos(" not in wr:
+            problems.append("WaveformRules lost its fractional CrossingPos (A-17)")
+        if "(completion - anchor.Index) / sampleRateHz" in wr:
+            problems.append("the batch rise/fall is back on integer anchors (A-17)")
+    st = body("OcsFFT_Solution", "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")
+    if st is not None:
+        for pin in ("R127/A-07", "R127/A-09", "R127/A-14 live counter, born-low preserved",
+                    "R127/A-14 live counter, born-high rebuild", "R127/A-17"):
+            if pin not in st:
+                problems.append("the %s SelfTest card is gone" % pin)
+
+    mirror = os.path.join(os.path.dirname(root), "tools", "mirrors", "mirror_r127_frequency_truth.py")
+    if not os.path.exists(mirror):
+        problems.append("mirror_r127_frequency_truth.py is gone")
+    else:
+        import subprocess
+        import sys as _sys
+        try:
+            r = subprocess.run([_sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "R127 MIRROR: ALL PASS" not in r.stdout:
+                problems.append("the R127 mirror did not pass:\n%s\n%s" % (r.stdout, r.stderr))
+        except Exception as ex:
+            problems.append("the R127 mirror crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R127 the frequency/time-truth round (AUDIT V3 A-07/A-09/A-14/A-17): SPANS OPEN ONLY BETWEEN REAL RISES (the static Frequency's R58 born-high marker fabricated a rise at the gate start -- short born-high gates read up to +67% and one-edge gates lied instead of NaN; Phase inherits the cure; DeepMeasure's batch marker is its own deliberate semantic and stays). THE DELAY IS SUB-SAMPLE (the parabola through the correlation peak reads ~0.01 sample at 10-20 samples/period -- the integer lag was 9-18 degrees of phase there -- and never worse than the integer at high Oversampling; finite-only pairs end the silent NaN->0 lie; the old exact-integer card trued to 0.05 sample). A STAMP NEEDS A WITNESSED LOW PHASE (the live counter's epoch-min witness: the R276 rebuild landing inside a high phase no longer mints a pseudo-rise whose partial span poisons the first intervals -- and the R241 born-low golden is untouched by construction, card-pinned both ways on the deterministic 1024-cadence). DURATIONS ARE FRACTIONAL (RiseTime/FallTime anchors interpolate to the bare levels in the stream AND the batch search -- the instant rise reads its true 0.889 samples; the R170 goldens survive bit-exact because their ramps land on the levels). Mirror-first: mirror_r127_frequency_truth.py, 15 laws", check_r127_frequency_truth),
 ])
 
 
