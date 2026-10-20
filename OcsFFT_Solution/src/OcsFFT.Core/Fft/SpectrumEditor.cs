@@ -295,6 +295,50 @@ namespace Enf.OcsFFT.Core.Fft
             return WaveformFrom(_origRe, _origIm);
         }
 
+        /// <summary>R146 (Report V3 B-01): the FILTERED signal in the RAW
+        /// (un-windowed) domain — `rawBlock` re-transformed WITHOUT a
+        /// window, this editor's effective per-bin transfer applied, and
+        /// inverted. Every edit the editor can express is a per-bin
+        /// complex gain (ApplyMask / ScaleBin / RotateBin), so the
+        /// transfer G = Edited/Original is well defined; bins the
+        /// analysis left at exactly zero cannot gain energy under
+        /// multiplicative edits and take gain 1. This is the frame
+        /// metrology must read (TotalRms / DcOffset and everything
+        /// derived from them): ToWaveform() lives in the windowed
+        /// domain and carries the window's own scaling (Hann: RMS
+        /// x0.61, DC x0.5), so feeding IT to the measure made the first
+        /// edit — even a 0.999 gain on one distant bin — move the
+        /// readings by the window instead of by the edit. The windowed
+        /// reconstruction stays for the compensated DISPLAY.</summary>
+        public double[] ToFilteredWaveform(double[] rawBlock)
+        {
+            if (rawBlock == null) throw new ArgumentNullException("rawBlock");
+            if (rawBlock.Length != Length)
+            {
+                throw new ArgumentException("The raw block must hold one sample per FFT bin (N = " + Length + ").");
+            }
+            double[] re = (double[])rawBlock.Clone();
+            double[] im = new double[Length];
+            FftEngine.Forward(re, im);
+            var reH = new double[Half + 1];
+            var imH = new double[Half + 1];
+            for (int k = 0; k <= Half; k++)
+            {
+                double orr = _origRe[k];
+                double ori = _origIm[k];
+                double den = orr * orr + ori * ori;
+                double gr = 1.0, gi = 0.0;
+                if (den > 0.0)
+                {
+                    gr = (_re[k] * orr + _im[k] * ori) / den;
+                    gi = (_im[k] * orr - _re[k] * ori) / den;
+                }
+                reH[k] = re[k] * gr - im[k] * gi;
+                imH[k] = re[k] * gi + im[k] * gr;
+            }
+            return WaveformFrom(reH, imH);
+        }
+
         /// <summary>
         /// Difference summary between the original and the working spectrum.
         /// Pass the two frames (OriginalWaveform / ToWaveform outputs).

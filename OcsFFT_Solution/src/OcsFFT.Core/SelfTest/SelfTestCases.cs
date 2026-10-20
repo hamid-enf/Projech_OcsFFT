@@ -6015,6 +6015,62 @@ namespace Enf.OcsFFT.Core
             SelfTest.CheckThrows<ArgumentOutOfRangeException>(
                 delegate { WindowFunctions.Compensate(WindowKind.Hann, hannFrame, 0.0); },
                 "compensation rejects a non-positive guard");
+
+            // --------------------------------------------------------------
+            // L. R146/B-01: the filtered waveform in the RAW domain — the
+            // metrology frame. Windowed fixture (Hann) on purpose: the
+            // window is the disease vector; Rect could not show it.
+            // --------------------------------------------------------------
+            const int N146 = 4096;
+            var x146 = new double[N146];
+            for (int i = 0; i < N146; i++)
+                x146[i] = 0.7 + Math.Sin(2.0 * Math.PI * 128.0 * i / N146);
+            SpectrumResult r146 = SpectrumAnalyzer.Analyze(x146, 8192.0, WindowKind.Hann, 8);
+            double trueRms146 = Math.Sqrt(0.5 + 0.49);
+
+            var e146id = new SpectrumEditor(r146.Re, r146.Im, N146, 8192.0);
+            double[] ident146 = e146id.ToFilteredWaveform(x146);
+            double identErr146 = 0.0;
+            for (int i = 0; i < N146; i++) identErr146 = Math.Max(identErr146, Math.Abs(ident146[i] - x146[i]));
+            SelfTest.Check(identErr146 < 1e-9,
+                "R146/B-01 identity: an unmodified editor's filtered waveform IS the raw block (the transfer is gain 1 everywhere)",
+                identErr146.ToString("E2", CultureInfo.InvariantCulture));
+
+            var e146 = new SpectrumEditor(r146.Re, r146.Im, N146, 8192.0);
+            var gain146 = new double[N146 / 2 + 1];
+            for (int k = 0; k < gain146.Length; k++) gain146[k] = 1.0;
+            gain146[1500] = 0.999;   // the report's case: one distant bin, a hair off unity
+            e146.ApplyMask(gain146);
+            SpectrumResult viaWindowed146 = SpectrumAnalyzer.MeasureFromSpectrum(
+                e146.CopySpectrumRe(), e146.CopySpectrumIm(), e146.ToWaveform(), 8192.0, WindowKind.Hann, 8);
+            SelfTest.Check(Math.Abs(viaWindowed146.TotalRms - trueRms146) / trueRms146 > 0.20
+                && Math.Abs(viaWindowed146.DcOffset - 0.35) < 0.02,
+                "R146/B-01 the disease, pinned: measuring the WINDOWED IFFT frame reads the window's scaling (Hann: RMS x~0.61, DC halved) after a 0.999 distant-bin edit",
+                "rms=" + viaWindowed146.TotalRms.ToString("F4", CultureInfo.InvariantCulture)
+                + " dc=" + viaWindowed146.DcOffset.ToString("F4", CultureInfo.InvariantCulture));
+            SpectrumResult viaFiltered146 = SpectrumAnalyzer.MeasureFromSpectrum(
+                e146.CopySpectrumRe(), e146.CopySpectrumIm(), e146.ToFilteredWaveform(x146), 8192.0, WindowKind.Hann, 8);
+            SelfTest.Check(Math.Abs(viaFiltered146.TotalRms - trueRms146) / trueRms146 < 0.005
+                && Math.Abs(viaFiltered146.DcOffset - 0.7) / 0.7 < 0.005,
+                "R146/B-01 the cure: through ToFilteredWaveform the same edit reads RMS/DC within 0.5% of the raw truth (the report's acceptance)",
+                "rms=" + viaFiltered146.TotalRms.ToString("F5", CultureInfo.InvariantCulture)
+                + " dc=" + viaFiltered146.DcOffset.ToString("F5", CultureInfo.InvariantCulture));
+
+            var e146kill = new SpectrumEditor(r146.Re, r146.Im, N146, 8192.0);
+            var kill146 = new double[N146 / 2 + 1];
+            for (int k = 0; k < kill146.Length; k++) kill146[k] = 1.0;
+            for (int k = 126; k <= 130; k++) kill146[k] = 0.0;
+            e146kill.ApplyMask(kill146);
+            SpectrumResult killed146 = SpectrumAnalyzer.MeasureFromSpectrum(
+                e146kill.CopySpectrumRe(), e146kill.CopySpectrumIm(), e146kill.ToFilteredWaveform(x146), 8192.0, WindowKind.Hann, 8);
+            SelfTest.Check(Math.Abs(killed146.TotalRms - 0.7) < 0.01 && Math.Abs(killed146.DcOffset - 0.7) < 0.005,
+                "R146/B-01 the transfer is real: zeroing the tone's mainlobe through it collapses the filtered RMS to |DC| (not a cosmetic pass-through)",
+                "rms=" + killed146.TotalRms.ToString("F4", CultureInfo.InvariantCulture));
+
+            SelfTest.CheckThrows<ArgumentNullException>(
+                delegate { e146.ToFilteredWaveform(null); }, "R146/B-01 filtered rejects a null block");
+            SelfTest.CheckThrows<ArgumentException>(
+                delegate { e146.ToFilteredWaveform(new double[16]); }, "R146/B-01 filtered rejects a wrong-length block");
         }
 
         private static double BinAmplitude(SpectrumEditor editor, int bin)

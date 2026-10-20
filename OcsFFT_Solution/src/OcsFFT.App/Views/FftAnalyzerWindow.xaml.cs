@@ -1449,6 +1449,7 @@ namespace Enf.OcsFFT.App.Views
                 bool liveMaskApplied = false;
                 double[] maskedFrame = null;
                 double[] maskedOriginalFrame = null;
+                double[] maskedMetroFrame = null;   // R146/B-01: the raw-domain filtered frame the MEASURE reads (maskedFrame stays the display's)
                 // R265 (THE «یه لحظه میاد و می‌ره» ROOT — the ride has been
                 // dead at this gate since R260, through every later fix):
                 // the mask is ONE-SIDED (SpectrumMask builds N/2+1 gains —
@@ -1468,7 +1469,15 @@ namespace Enf.OcsFFT.App.Views
                     // frame's mask (meaningless) and churned the stack.
                     editor.ApplyMaskWithoutUndo(liveMask);
                     liveMaskApplied = true;
-                    maskedFrame = editor.ToWaveform();   // the filtered signal (the IFFT rides the worker too)
+                    maskedFrame = editor.ToWaveform();   // the filtered signal, windowed domain (the display's compensated reconstruction)
+                    // R146 (Report V3 B-01): the measure must NOT read the
+                    // windowed frame — its RMS/DC are pre-scaled by the
+                    // window itself (Hann: x0.61 / x0.5), so the first
+                    // masked frame jumped the readings by the window,
+                    // not by the mask. The filtered RAW-domain twin is
+                    // one FFT + IFFT on the worker, same order as the
+                    // two already riding it.
+                    maskedMetroFrame = editor.ToFilteredWaveform(samples);
                     // R264 (the ride's KILLER — found at last): the diff
                     // panel reads _originalFrame, which the ride left NULL
                     // (lazy) — _editor.Diff(null, ..) THREW on the UI thread
@@ -1506,7 +1515,7 @@ namespace Enf.OcsFFT.App.Views
                 // path still measures the EDITED spectrum as before.
                 SpectrumResult m = liveMaskApplied
                     ? SpectrumAnalyzer.MeasureFromSpectrum(
-                        editor.CopySpectrumRe(), editor.CopySpectrumIm(), maskedFrame,
+                        editor.CopySpectrumRe(), editor.CopySpectrumIm(), maskedMetroFrame,
                         fs, window, 8, windowParams, interpolation, true)
                     : result;
 
@@ -1717,10 +1726,15 @@ namespace Enf.OcsFFT.App.Views
             _editedIm = _editor.CopySpectrumIm();
             EnsureEditorArrays();   // fills _originalFrame once (it never changes after the analysis)
 
-            // Metrology domain: the RAW analyzed block while unmodified (the
-            // 5.1 readings — RMS 0.7081 for the demo, not the windowed frame's
-            // 0.4336); once edited, the edited IFFT frame (as documented).
-            double[] metrologyWaveform = _editor.IsModified ? _editedFrame : _rawBlock;
+            // Metrology domain (R146, Report V3 B-01): the RAW analyzed block
+            // while unmodified; once edited, the filtered signal reconstructed
+            // in the RAW domain (the editor's transfer on the un-windowed
+            // block). The old code fed the edited IFFT frame here — a
+            // WINDOWED-domain signal whose RMS/DC are pre-scaled by the
+            // window (Hann: 0.4336 instead of 0.7081 for the demo), so the
+            // first edit, even a 0.999 gain on one distant bin, jumped the
+            // readings by the window instead of by the edit.
+            double[] metrologyWaveform = _editor.IsModified ? _editor.ToFilteredWaveform(_rawBlock) : _rawBlock;
             SpectrumResult m = SpectrumAnalyzer.MeasureFromSpectrum(
                 _editedRe, _editedIm, metrologyWaveform, _analysisFs, _analysisWindow, 8,
                 _analysisWindowParams, SelectedInterpolation(), true);

@@ -502,8 +502,10 @@ namespace Enf.OcsFFT.Core.Fft
         /// re-measure an EDITED spectrum without re-windowing. re/im must
         /// hold at least N/2+1 bins (full-length arrays are fine — only
         /// the one-sided prefix is read). DC/RMS come from the given
-        /// waveform (raw samples for Analyze, the IFFT frame for editor
-        /// results); pass null to skip them (reported as 0).
+        /// waveform (raw samples for Analyze; for editor results,
+        /// SpectrumEditor.ToFilteredWaveform(rawBlock) — never the windowed
+        /// IFFT frame, whose scaling is the window's own (R146/B-01));
+        /// pass null to skip them (reported as 0).
         /// </summary>
         public static SpectrumResult MeasureFromSpectrum(double[] re, double[] im,
                                                          double[] waveform,

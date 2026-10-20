@@ -14223,3 +14223,64 @@ normalized, never the raw DC-biased product — holds a fortiori).
 
 Laws pinned by check R145 (#411) + mirror_r145 (18 laws).
 ==============================================
+
+==============================================
+R146 — metrology reads the filtered signal, not the window (V3 B-01) [R282.247]
+
+From the bench-updated audit (new findings B-01/B-02, C-01..C-03;
+C-02 parked on a firmware question only the owner can answer,
+C-03 is an evidence note for the parked U1, B-02 IS the parked
+U5). B-01 was the clear, high-confidence item, and the tree
+agreed with it verbatim: RenderEdited's own comment recorded
+the jump — "RMS 0.7081 for the demo, not the windowed frame's
+0.4336; once edited, the edited IFFT frame (as documented)" —
+and the worker's masked path (the half the report had not read)
+carried the identical disease via maskedFrame. Analyze's law
+was already written in its own comment ("the metrology
+reference is the signal itself, never the windowed frame");
+the two edited-spectrum call sites were the only violators
+(censused: MeasureFromSpectrum has exactly three production
+consumers — Analyze and these two).
+
+Adjudication of the fix shape. The report's preferred cure (a
+second editor over the un-windowed spectrum) and its cheap
+sibling (parseval rescaling) were both weighed against the
+tree: every mutation the editor exposes is a per-bin complex
+gain (ApplyMask, ScaleBin, RotateBin — nothing additive), so
+the edit HAS a transfer function, G[k] = Edited[k]/Original[k],
+well defined at every bin (an exact-zero original cannot gain
+energy multiplicatively and takes gain 1). The professional
+definition of "the filtered signal" is then unambiguous: apply
+G to the transform of the raw block and invert. That is
+SpectrumEditor.ToFilteredWaveform(rawBlock) — one forward
+transform, N/2+1 complex divisions, the existing inverting
+helper; an unmodified editor returns the block itself to
+1e-12 (G is exactly 1+0i in floating point when Edited ==
+Original). The parseval shortcut was rejected on principle:
+it estimates the energy of a signal it refuses to build, and
+the built signal is what the bench (and someday U5's export)
+can actually verify. Both metrology sites now hand the
+filtered raw-domain frame to MeasureFromSpectrum; the
+windowed ToWaveform remains what it always legitimately was —
+the compensated display reconstruction (its three remaining
+consumers are all display-domain, censused).
+
+Measured (mirror_r146 + the new FftEditorTests section L
+cards): the report's acceptance fixture — 1 kHz sine + DC
+under Hann, one distant bin at gain 0.999 — reads RMS and DC
+within 0.5% of the raw truth through the new path, where the
+old path reads DC halved and RMS at x0.61; zeroing the tone's
+mainlobe through the transfer collapses RMS to |DC| (the
+transfer is real filtering, not a cosmetic rescale); a bin
+rotation leaves both readings invariant; a leaking
+(non-bin-centered) tone tracks the raw RMS within 1%.
+
+Battery archaeology: two older checks (R258's worker-measure pin,
+R282aq's duplicate-death pin) named the old call text
+(..., maskedFrame,); both laws still hold — the worker still
+owns the masked measure and the unmasked frame still aliases
+the fresh analysis — so the pins followed the argument to
+maskedMetroFrame in this same round.
+
+Laws pinned by check R146 (#412) + mirror_r146 (12 laws).
+==============================================

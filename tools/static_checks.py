@@ -21750,7 +21750,7 @@ def check_r258_fft_live_render():
     fft_code = read_text(fft_cs).decode("utf-8-sig", errors="replace")
     pins("FftAnalyzerWindow.xaml.cs", fft_code,
         ["private void ApplySpectrumRender(SpectrumResult m)",
-         "editor.CopySpectrumRe(), editor.CopySpectrumIm(), maskedFrame,",   # the WORKER measure (inside Task.Run; R260 fed the riding mask; R282aq killed the UNMASKED duplicate -- the fresh analysis IS the measurement, m aliases result)
+         "editor.CopySpectrumRe(), editor.CopySpectrumIm(), maskedMetroFrame,",   # the WORKER measure (inside Task.Run; R260 fed the riding mask; R282aq killed the UNMASKED duplicate -- the fresh analysis IS the measurement, m aliases result; R146: the metrology wave is the raw-domain filtered twin, maskedFrame is the display's)
          "private void EnsureEditorArrays()",
          "private static int LiveIntervalMs(int blockSamples)",
          "LiveIntervalMs(EffectiveLiveBlock())",   # R282j: the cadence keys on the block the frame ANALYZES (the mask's N while the ride is on) - both call sites
@@ -23300,7 +23300,7 @@ def check_r282aq_round():
         problems.append("the m ternary (the duplicate's death) must exist exactly once")
     if app.count(": result;") != 1:
         problems.append("the unmasked branch must alias result")
-    if "editor.CopySpectrumRe(), editor.CopySpectrumIm(), maskedFrame," not in app:
+    if "editor.CopySpectrumRe(), editor.CopySpectrumIm(), maskedMetroFrame," not in app:   # R146: the metrology waveform argument is the raw-domain filtered twin now
         problems.append("the masked path must still measure the EDITED spectrum on the worker")
     if app.count("new SpectrumEditor(result.Re, result.Im, result.Length, fs, true)") != 1:
         problems.append("the live editor must be constructed with the borrow flag")
@@ -36061,6 +36061,70 @@ def check_r145_delay_accuracy_law():
 
 CHECKS.extend([
     ("R145 the Delay/Phase accuracy law (from the first complete bench run -- 3260 pass, 2 fail): the two E1.4 phase cards read 89.908/-89.917 for true 90/-90. Reproduced bit-exactly sandbox-side, then decomposed: the parabola shape and mean-centering are innocent; R127's per-lag covariance score is TILTED by the overlap energies' drift across lags on finite non-integer-period records (0.0256 samples here, 1.69 worst-case on the accuracy grid). The score is the normalized cross-correlation (Pearson per lag): offset/gain-invariant per lag, grid worst 0.0065 samples, every prior law replayed (flat exact 0, all-NaN NaN, S11-01, R127's 2.4-sample card). Cards now assert the derived law -- delay 0.01 sample, phase 0.05 degrees -- instead of the integer era's 1e-9-relative Near() no finite-record estimator can meet. Mirror-first: mirror_r145_phase_delay.py", check_r145_delay_accuracy_law),
+])
+
+
+def check_r146_b01_filtered_metrology():
+    """R146 -- Report V3 B-01 closed: after ANY spectrum edit, the
+    FFT window's metrology (TotalRms/DcOffset and everything
+    derived) was computed on the WINDOWED IFFT frame, so the
+    readings jumped by the window's own scaling (Hann: RMS x0.61,
+    DC x0.5) the moment IsModified flipped -- documented in-tree
+    at RenderEdited ("RMS 0.7081 ... not 0.4336; once edited, the
+    edited IFFT frame (as documented)"). The adjudicated fix:
+    every editor mutation is a per-bin complex gain (ApplyMask /
+    ScaleBin / RotateBin), so the transfer Edited/Original is
+    well defined; SpectrumEditor.ToFilteredWaveform applies it to
+    the UN-windowed transform of the raw block and inverts -- the
+    filtered signal in the raw domain, exact by construction
+    (identity editor -> the raw block itself). Both metrology
+    sites (the worker's masked path, RenderEdited) feed it to
+    MeasureFromSpectrum; the windowed ToWaveform keeps the
+    compensated DISPLAY reconstruction. Report acceptance met:
+    one distant bin at 0.999 -> RMS/DC within 0.5% of truth.
+    Mirror-first: mirror_r146_b01_filtered_waveform.py."""
+    problems = []
+    root = os.path.dirname(SOLUTION)
+    def body(*parts):
+        path = os.path.join(root, *parts)
+        if not os.path.exists(path):
+            problems.append("%s is gone" % os.path.join(*parts)); return ""
+        with open(path, encoding="utf-8-sig") as f: return f.read()
+    ed = body("OcsFFT_Solution", "src", "OcsFFT.Core", "Fft", "SpectrumEditor.cs")
+    if "public double[] ToFilteredWaveform(double[] rawBlock)" not in ed:
+        problems.append("SpectrumEditor.ToFilteredWaveform is gone (R146/B-01)")
+    if "FftEngine.Forward(re, im);" not in ed:
+        problems.append("the filtered reconstruction lost its raw forward transform (R146)")
+    win = body("OcsFFT_Solution", "src", "OcsFFT.App", "Views", "FftAnalyzerWindow.xaml.cs")
+    if win.count("ToFilteredWaveform(") < 2:
+        problems.append("both metrology sites must feed the filtered waveform (R146 found %d)" % win.count("ToFilteredWaveform("))
+    if "metrologyWaveform = _editor.IsModified ? _editedFrame" in win:
+        problems.append("RenderEdited feeds the windowed frame to metrology again (R146)")
+    if "editor.CopySpectrumIm(), maskedFrame," in win:
+        problems.append("the worker feeds the windowed frame to metrology again (R146)")
+    sa = body("OcsFFT_Solution", "src", "OcsFFT.Core", "Fft", "SpectrumAnalyzer.cs")
+    if "never the windowed" not in sa or "ToFilteredWaveform" not in sa:
+        problems.append("MeasureFromSpectrum's raw-domain law note is gone (R146)")
+    st = body("OcsFFT_Solution", "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")
+    if "R146/B-01" not in st:
+        problems.append("the R146 bench cards are gone")
+    mirror = os.path.join(root, "tools", "mirrors", "mirror_r146_b01_filtered_waveform.py")
+    if not os.path.exists(mirror):
+        problems.append("mirror_r146_b01_filtered_waveform.py is gone")
+    else:
+        import subprocess
+        import sys as _sys
+        try:
+            r = subprocess.run([_sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "R146 MIRROR: ALL PASS" not in r.stdout:
+                problems.append("the R146 mirror did not pass:\n%s\n%s" % (r.stdout, r.stderr))
+        except Exception as ex:
+            problems.append("the R146 mirror crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R146 Report-V3 B-01 closed (the post-edit RMS/DC jump): after any spectrum edit the FFT window measured DC/RMS on the WINDOWED IFFT frame, so the first edit -- even a 0.999 gain on one distant bin -- moved the readings by the window's own scaling (Hann RMS x0.61, DC x0.5). Because every editor mutation is a per-bin complex gain, the transfer Edited/Original is well defined; SpectrumEditor.ToFilteredWaveform applies it to the un-windowed transform of the raw block (identity editor returns the block itself), and both metrology sites -- the worker's masked path and RenderEdited -- feed THAT to MeasureFromSpectrum. The windowed ToWaveform remains the compensated display reconstruction. Acceptance: 0.999 distant-bin edit reads RMS/DC within 0.5% of the raw truth. Mirror-first: mirror_r146_b01_filtered_waveform.py", check_r146_b01_filtered_metrology),
 ])
 
 
