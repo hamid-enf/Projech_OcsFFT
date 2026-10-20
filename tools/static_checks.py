@@ -35856,6 +35856,67 @@ CHECKS.extend([
 ])
 
 
+
+def check_r143_frozen_suite_repair():
+    """R143 -- the frozen-suite repair (his bench: "the self-test
+    never completes; it stops somewhere different each time"). The
+    App window's 120 ms flush timer was started once in OnRun and
+    STOPPED ITSELF at the first tick that found the log queue empty
+    -- any >120 ms silent stretch froze the view for the rest of
+    the run while the suite executed unseen (a timing-dependent
+    freeze point: somewhere different each time; his pasted log
+    ends exactly at the bite). A _running flag now guards the
+    timer's retirement (idle + empty only), and the console
+    runner disarms Windows QuickEdit (a click into the console
+    blocks Console.Write the same way). The mirror proves the
+    failure and the cure as a discrete-event simulation (old
+    policy delivers 10/18 lines before completion; new policy
+    streams all 18) plus the code shapes.
+    Mirror-first: mirror_r143_frozen_suite.py."""
+    problems = []
+    root = os.path.dirname(SOLUTION)
+    win_path = os.path.join(root, "OcsFFT_Solution", "src", "OcsFFT.App",
+                            "Dialogs", "SelfTestWindow.xaml.cs")
+    win = ""
+    if os.path.exists(win_path):
+        with open(win_path, encoding="utf-8-sig") as f:
+            win = f.read()
+    if "if (_pending.Count == 0) _flushTimer.Stop();" in win:
+        problems.append("the frozen stop-on-empty shape is back")
+    for lit, what in (
+            ("private bool _running;", "the running flag"),
+            ("if (!_running && _pending.Count == 0) _flushTimer.Stop();",
+             "the idle-only retirement")):
+        if lit not in win:
+            problems.append("%s is gone" % what)
+    prog_path = os.path.join(root, "OcsFFT_Solution", "tests",
+                             "OcsFFT.Core.Tests", "Program.cs")
+    prog = ""
+    if os.path.exists(prog_path):
+        with open(prog_path, encoding="utf-8-sig") as f:
+            prog = f.read()
+    if "ENABLE_QUICK_EDIT_MODE" not in prog or "DisableConsoleQuickEdit();" not in prog:
+        problems.append("the console QuickEdit disarm is gone")
+    mirror = os.path.join(root, "tools", "mirrors", "mirror_r143_frozen_suite.py")
+    if not os.path.exists(mirror):
+        problems.append("mirror_r143_frozen_suite.py is gone")
+    else:
+        import subprocess
+        import sys as _sys
+        try:
+            r = subprocess.run([_sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "R143 MIRROR: ALL PASS" not in r.stdout:
+                problems.append("the R143 mirror did not pass:\n%s\n%s" % (r.stdout, r.stderr))
+        except Exception as ex:
+            problems.append("the R143 mirror crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R143 the frozen-suite repair (the bench's live symptom, root-caused in the tree): SelfTestWindow's 120 ms log-flush timer started once per run and STOPPED ITSELF at the first tick that found the queue empty -- one >120 ms silent compute stretch and the output froze for the remaining run while the suite executed unseen behind it, at a timing-dependent spot every time (his pasted log ends exactly at such a bite, right after a section header flush). The timer now retires only when no run is active (a _running flag set at start, cleared in the completion callback, all on the UI thread as before), and the console runner disarms QuickEdit -- the same freeze via a click into the console blocking Console.Write. Proven by a discrete-event mirror (the old policy delivers 10 of 18 lines before completion, the new one streams them all) plus the pinned code shapes. Mirror-first: mirror_r143_frozen_suite.py", check_r143_frozen_suite_repair),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

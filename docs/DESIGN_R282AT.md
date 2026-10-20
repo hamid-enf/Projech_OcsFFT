@@ -14050,3 +14050,43 @@ round's input.
 
 Laws pinned by check R142 (#408) + mirror_r142 (6 censuses).
 ==============================================
+
+==============================================
+R143 — the frozen-suite repair (his live symptom) [R282.244]
+
+The bench built green (R140/R141 confirmed by his header) and then
+reported the suite "never completes; it stops somewhere different
+each time," with a log ending right after a section header whose
+first cards are microseconds of work — the signature of blocked
+OUTPUT, not blocked computation. Root cause, in the App's test
+window: the 120 ms log-flush DispatcherTimer started once per run
+and stopped ITSELF at the first tick that found the pending queue
+empty. Any longer-than-120 ms silent stretch (a case computing
+between checks) retired the timer forever; the suite kept running
+behind a frozen view, its remaining output visible only in the
+completion flush he never waited for. Timing-dependent freeze
+point — somewhere different each time, exactly as reported.
+
+The repair (two hosts, one class each):
+- SelfTestWindow: a _running flag (set in OnRun, cleared in the
+  completion callback — every timer touch stays on the UI thread
+  as the R213 comment demands); the tick retires the timer only
+  when idle AND drained. The discrete-event mirror shows the old
+  policy delivering 10 of 18 burst lines before completion and
+  the new one streaming all 18.
+- The console runner (tests/Program.cs): Windows QuickEdit
+  disarmed via kernel32 at startup — a click/select in the
+  console blocks Console.Write indefinitely, the same freeze via
+  the other host. Best-effort guarded; redirected runs unaffected.
+
+Ruled OUT on the way (for the record): the App host runs the
+suite on Task.Run with batched marshaling (no UI deadlock); the
+reported stop sat inside no wait primitive (the suite's blocking-
+primitive census is in the round notes); RunCase converts crashes
+to loud FAILs (R142), so a crashed case could not look like this
+either. Bench owes: pull, build, run to TRUE completion (Debug
+may take minutes — watch output STREAM; it ends with Passed/
+Failed + the FAILURES block; send that block).
+
+Laws pinned by check R143 (#409) + mirror_r143 (7 laws).
+==============================================

@@ -37,6 +37,12 @@ namespace Enf.OcsFFT.App.Dialogs
         private readonly Queue<string> _pending = new Queue<string>();
         private readonly object _pendingGate = new object();
         private DispatcherTimer _flushTimer;
+        // R143: true while a run is active. The flush timer may
+        // retire only when NO run is active — the old stop-on-
+        // empty shape froze the view at the first >120 ms silent
+        // stretch while the suite ran on unseen (his bench:
+        // "stops somewhere different each time").
+        private bool _running;
 
         public SelfTestWindow()
         {
@@ -155,6 +161,7 @@ namespace Enf.OcsFFT.App.Dialogs
             Output.Clear();
             lock (_pendingGate) { _pending.Clear(); }
             _flushTimer.Start();
+            _running = true;
 
             // The suite runs off the UI thread; log lines queue and the
             // timer flushes them in batches (R213 — the runner itself must
@@ -181,6 +188,7 @@ namespace Enf.OcsFFT.App.Dialogs
                 SelfTestResult final = result;
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
+                    _running = false;
                     FlushPending();
                     RunButton.IsEnabled = true;
                     if (final != null)
@@ -210,7 +218,7 @@ namespace Enf.OcsFFT.App.Dialogs
             FlushPending();
             lock (_pendingGate)
             {
-                if (_pending.Count == 0) _flushTimer.Stop();
+                if (!_running && _pending.Count == 0) _flushTimer.Stop();
             }
         }
 

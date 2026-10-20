@@ -15,6 +15,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading;
+using System.Runtime.InteropServices;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Licensing;
 using Enf.OcsFFT.Transport;
@@ -41,6 +42,8 @@ namespace Enf.OcsFFT.Core.Tests
                 "Transport/ENF device (R248)", "Platform & system",
                 EnfDeviceSelfTest.Run);
 
+            DisableConsoleQuickEdit();
+
             SelfTestResult core = SelfTest.RunAll(Console.Write);
 
             try
@@ -57,6 +60,42 @@ namespace Enf.OcsFFT.Core.Tests
             Console.WriteLine("Passed: " + (core.Passed + _passed) +
                               "   Failed: " + (core.Failed + _failed));
             return (core.Failed + _failed) == 0 ? 0 : 1;
+        }
+
+        // R143: a click into a Windows console (QuickEdit selection)
+        // blocks Console.Write indefinitely -- the suite looks frozen
+        // at whatever line was printing ("stops somewhere different
+        // each time"). Disarm QuickEdit for this process; best-effort
+        // only (a redirected run has no console mode to tame).
+        private const int STD_INPUT_HANDLE = -10;
+        private const uint ENABLE_QUICK_EDIT_MODE = 0x0040;
+        private const uint ENABLE_EXTENDED_FLAGS = 0x0080;
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr GetStdHandle(int nStdHandle);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool GetConsoleMode(IntPtr hConsoleHandle, out uint lpMode);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool SetConsoleMode(IntPtr hConsoleHandle, uint dwMode);
+
+        private static void DisableConsoleQuickEdit()
+        {
+            try
+            {
+                IntPtr input = GetStdHandle(STD_INPUT_HANDLE);
+                uint mode;
+                if (input != IntPtr.Zero && GetConsoleMode(input, out mode))
+                {
+                    SetConsoleMode(input,
+                        (mode & ~ENABLE_QUICK_EDIT_MODE) | ENABLE_EXTENDED_FLAGS);
+                }
+            }
+            catch
+            {
+                // best effort -- headless/redirected runs land here
+            }
         }
 
         // ------------------------------------------------------------------
