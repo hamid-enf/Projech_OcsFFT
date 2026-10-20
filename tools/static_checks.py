@@ -35754,6 +35754,61 @@ CHECKS.extend([
 ])
 
 
+
+def check_r141_app_readiness():
+    """R141 -- App compile-readiness censused sandbox-side before the
+    bench's next build (the compiler had never reached the App: Core
+    failed first, R140). Everything grep can know, pinned: the R140
+    scope law over all 300 src .cs files (both namespace layouts);
+    the campaign's removed public surface is EXACTLY the deleted
+    decoys (2 classes, 6 members) with zero remaining consumers
+    solution-wide; every identifier the campaign's three App-file
+    edits introduced or re-pointed resolves to a real declaration
+    (SetSampleRate, the R131 Capture/Prime/Restore trio with
+    FilterState nested in ScopeChannel, TriggerEdge.Both,
+    WaveformRule.BothEdges, the 3-site NthEdgeRule signature change,
+    TopBase's out-order, the ComboBoxItem casts against real XAML
+    ComboBoxItems, the SelfTest public surface with no
+    InternalsVisibleTo); zero .xaml and zero Charting/Licensing/
+    Transport/tests files touched by the whole campaign. Offered
+    honestly as what it is: it shortens the bench's next log, it
+    does not replace his compiler.
+    Mirror-first: mirror_r141_app_readiness.py."""
+    problems = []
+    root = os.path.dirname(SOLUTION)
+    app_path = os.path.join(root, "OcsFFT_Solution", "src", "OcsFFT.App",
+                            "Views", "OscilloscopeWindow.xaml.cs")
+    app = ""
+    if os.path.exists(app_path):
+        with open(app_path, encoding="utf-8-sig") as f:
+            app = f.read()
+    for lit, what in (
+            ("_chanCfg[ch].SetSampleRate(_sources[ch].SampleRateHz);", "the A-03 rate set"),
+            ("ScopeChannel.FilterState saved", "the R131 state capture"),
+            ("BothEdges = edge == TriggerEdge.Both,", "the honest Both wiring"),
+            ("MeasurementMath.TopBase(scan, scan0, scan1, out max, out min);", "the AS-01 robust span")):
+        if lit not in app:
+            problems.append("%s is gone" % what)
+    mirror = os.path.join(root, "tools", "mirrors", "mirror_r141_app_readiness.py")
+    if not os.path.exists(mirror):
+        problems.append("mirror_r141_app_readiness.py is gone")
+    else:
+        import subprocess
+        import sys as _sys
+        try:
+            r = subprocess.run([_sys.executable, mirror], capture_output=True, text=True, timeout=600)
+            if "R141 MIRROR: ALL PASS" not in r.stdout:
+                problems.append("the R141 readiness census did not pass:\n%s\n%s" % (r.stdout, r.stderr))
+        except Exception as ex:
+            problems.append("the R141 readiness census crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R141 App compile-readiness, pre-verified sandbox-side (the surface his compiler reaches next, de-risked before his rebuild): the R140 scope census generalized to all 300 src files comes back clean; the campaign's entire removed public surface is the two deleted decoys and not one file in the solution names them; every identifier the three campaign App edits introduced was adjudicated against its real declaration (the rate set, the R131 prime/restore trio with FilterState provably inside ScopeChannel, TriggerEdge.Both and WaveformRule.BothEdges, NthEdgeRule's exactly-three sites on the new signature, TopBase's out-order top-then-base, the ComboBoxItem casts safe against the XAML's real items, the SelfTest surface the App binds untouched); zero .xaml and zero sibling-project files bear campaign edits. Honest scope: overloads and generics remain the bench compiler's word -- this round only guarantees his next log starts further along. Mirror-first: mirror_r141_app_readiness.py, 14 laws", check_r141_app_readiness),
+])
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

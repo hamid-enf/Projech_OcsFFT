@@ -13984,3 +13984,37 @@ each log closes the same way, mirror-first.
 
 Laws pinned by check R140 (#406) + mirror_r140 (5 laws).
 ==============================================
+
+==============================================
+R141 — App compile-readiness, censused ahead of the bench [R282.242]
+
+Core binds now (R140 removed the only four errors his compiler
+reported), so the next surface his build reaches is the App — which
+carries campaign edits in exactly three files (the csproj stamp,
+LogicAnalyzerWindow's R133 demo bit, OscilloscopeWindow's five
+hunks across R126/R129/R131) and which no compiler has ever judged.
+Rather than wait for the log, everything mechanically knowable was
+censused sandbox-side: the R140 private-scope law generalized over
+all 300 .cs files in src (both namespace layouts — clean); the
+campaign's removed public surface proven to be EXACTLY the deleted
+decoys (8 declaration lines) with zero consumers left anywhere in
+the solution (tests included); and every identifier those App hunks
+introduced or re-pointed adjudicated against its declaration — the
+A-03 rate set against ISampleSource[] + SetSampleRate(double), the
+R131 trio with FilterState line-proven inside ScopeChannel,
+TriggerEdge.Both and WaveformRule.BothEdges, NthEdgeRule at exactly
+three sites on the new (double, TriggerEdge, int) signature,
+TopBase's outs in the call's order (out max=top, out min=base), the
+A-12 relabel casts against the XAML's literal ComboBoxItems, and
+the SelfTest surface the App binds (RegisterExternal/RunAll) in a
+file the campaign never touched, with no InternalsVisibleTo
+anywhere. Zero .xaml and zero Charting/Licensing/Transport/tests
+files bear campaign edits.
+
+Scope stated plainly: overload resolution and generics are beyond
+grep — his compiler remains the judge. This round only guarantees
+the next log cannot contain the classes of error the sandbox CAN
+see. Zero production change (a census round).
+
+Laws pinned by check R141 (#407) + mirror_r141 (14 laws).
+==============================================
