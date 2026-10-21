@@ -1118,8 +1118,11 @@ static void pat_ensure_init(void)
     for (i = 0; i < PWM_SLOT_COUNT; i++) {
         pat_by_tim[i] = -1;
     }
+    /* DMA2's clock only: H743 has NO DMAMUX clock-enable bit (the mux
+     * rides the DMA controllers' clock domain — Cube's MX_DMA_Init
+     * never enables one either; his bench link error proved the point,
+     * R151). __HAL_RCC_DMA2_CLK_ENABLE is a no-op when already on. */
     __HAL_RCC_DMA2_CLK_ENABLE();
-    __HAL_RCC_DMAMUX1_CLK_ENABLE();
 }
 
 static uint32_t pat_request_for(uint8_t tim_slot)

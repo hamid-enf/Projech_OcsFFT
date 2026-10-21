@@ -1,4 +1,4 @@
-# PWM Pattern (variable-duty) — R151 design
+﻿# PWM Pattern (variable-duty) — R151 design
 
 Owner order: «الگوریتم‌های استاندارد PWM متغیر ... هر تایمری و هر کانالی که
 خروجی PWM داره این قابلیت رو داشته باشه» — clean, useful, and **zero CPU
@@ -13,17 +13,20 @@ each new duty lands exactly on a period boundary, forever, with no CPU.
 
 - DMA requests (H743, verified in the shipped HAL header):
   TIM1_UP=15, TIM5_UP=59, TIM16_UP=110, TIM17_UP=112.
-- **TIM12 has no DMA request in silicon** (TIM12/13/14 on H743) — PB15
-  cannot join this round honestly. Its pattern engine (update-IRQ, with a
-  stated carrier cap) is the next round; until then its descriptor
-  pattern flag (bit4) stays 0 and the UI greys the control with the reason.
+- **TIM12 has no DMA request in silicon** (TIM12/13/14 on H743) — PB15 gets
+  NO pattern, permanently: the only alternative was a per-period interrupt
+  engine and the owner declined it («تا جایی ممکنه نمی‌خوام اینتراپت درست
+  کنم», 2026-10-21). Its descriptor pattern flag (bit4) stays 0, the UI
+  greys the control with the reason, and PB15 remains static / Live-fader
+  duty only. Not a postponed feature — a closed decision.
 - One UP request feeds one stream → **at most one patterned channel per
   timer** this round (a second pattern apply on the same timer stops the
   first, last-wins like PSC/ARR). TIM1's 3-channel synchronous patterns
   (three-phase) ride the DMA-burst (DMAR) round next; the generator for it
   ships with that round, not before (no dead code).
 - Pool: DMA2_Stream0..3 (Cube today uses DMA1_Stream0..5 only, so this is
-  collision-free; the port enables the DMA2/DMAMUX1 clocks itself).
+  collision-free; the port enables the DMA2 clock itself — H743 has no
+  separate DMAMUX clock-enable bit, the mux rides the DMA clock domain).
   Buffers ride the DAC AWG idiom: static, 32-byte aligned, D-cache cleaned
   over the used span at apply.
 
@@ -79,4 +82,4 @@ included). The rack previews exactly what would be uploaded.
 ## Bench notes
 
 No CubeMX change needed (DMA2 streams 0..3 are free in the shipped .ioc;
-TIM12's pattern row stays greyed until its IRQ round).
+TIM12's pattern row stays greyed — by the owner's closed decision, not a pending phase).

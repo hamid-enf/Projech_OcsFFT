@@ -362,7 +362,9 @@ extern uint32_t stub_rcc_enables;      /* bit0 GPIOA | bit1 GPIOF | bit2 DMA1 | 
 #define __HAL_RCC_TIM17_CLK_ENABLE()   (stub_rcc_enables |= (1u << 13))
 #define __HAL_RCC_GPIOB_CLK_ENABLE()   (stub_rcc_enables |= (1u << 14))
 #define __HAL_RCC_DMA2_CLK_ENABLE()    (stub_rcc_enables |= (1u << 15)) /* R151 */
-#define __HAL_RCC_DMAMUX1_CLK_ENABLE() (stub_rcc_enables |= (1u << 16))
+/* (no __HAL_RCC_DMAMUX1_CLK_ENABLE here ON PURPOSE: H743's real HAL has
+ * no such macro/bit — R151's first cut called it and only his CubeIDE
+ * link caught it. Stub surface must not exceed the real HAL's.) */
 #define TIM_DIER_UDE                   (1u << 8)  /* real: DIER update-DMA bit */
 
 /* ---- P1b: the DAC test tones (R247) ------------------------------------ */

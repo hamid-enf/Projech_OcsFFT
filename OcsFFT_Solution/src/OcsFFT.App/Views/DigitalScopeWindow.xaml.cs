@@ -475,7 +475,7 @@ namespace Enf.OcsFFT.App.Views
             bool patternPin = row.Info.PatternCapable;
             row.PatternKindBox.ToolTip = patternPin
                 ? "The modulation shape (one table loop = Points PWM periods)."
-                : "This pin's timer has no DMA request in silicon (TIM12) — patterns are unavailable here; its IRQ pattern engine is a later phase.";
+                : "This pin's timer has no DMA request in silicon (TIM12) — this pin is static / live duty only, by design (no interrupt engine).";
             row.PatternKindBox.SelectionChanged += delegate { OnPatternEdited(row); };
             patLine.Children.Add(row.PatternKindBox);
             row.PatternPointsBox = PatternField(row, "64", "Table points (1..1024 PWM periods per loop).");
