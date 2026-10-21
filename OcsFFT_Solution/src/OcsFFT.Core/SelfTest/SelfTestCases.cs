@@ -40112,11 +40112,115 @@ steps:
                     && wordsN[0] == 700u && wordsN[1] == 0u && wordsN[2] == 1000u,
                     "R151: CCR words ride the solver law (100% = ARR+1; the N pin mirrors)");
                 SelfTest.CheckThrows<ArgumentOutOfRangeException>(
-                    delegate { PwmPatterns.Generate(PwmPatternKind.Sine, 1025, 0.0, 1.0, 1); },
-                    "R151: points past the board's 1024 ceiling refuse");
+                    delegate { PwmPatterns.Generate(PwmPatternKind.Sine, 4097, 0.0, 1.0, 1); },
+                    "R151+R152: points past the board's 4096 ceiling refuse");
                 SelfTest.CheckThrows<ArgumentException>(
                     delegate { PwmPatterns.Generate(PwmPatternKind.Sine, 8, 0.9, 0.1, 1); },
                     "R151: min above max refuses");
+            }
+
+            // --------------------------------------------------------------
+            // R152: the pattern table grows (4096) and the shape library
+            // widens — Sine gains cycles, four new shapes, the UART
+            // table builder. Goldens computed independently (mirror).
+            // --------------------------------------------------------------
+            {
+                double[] full = PwmPatterns.Generate(PwmPatternKind.Sine, 4096, 0.0, 1.0, 1);
+                SelfTest.Check(full.Length == 4096 && PwmPatterns.MaxPoints == 4096,
+                    "R152: the table ceiling is 4096 points (the firmware ENF_PAT_MAX_POINTS)");
+                double[] sine2 = PwmPatterns.Generate(PwmPatternKind.Sine, 16, 0.0, 1.0, 2);
+                SelfTest.Check(Math.Abs(sine2[0]) < 1e-15 && Math.Abs(sine2[4] - 1.0) < 1e-15
+                    && Math.Abs(sine2[8]) < 1e-15 && Math.Abs(sine2[12] - 1.0) < 1e-15
+                    && Math.Abs(sine2[2] - 0.5) < 1e-15,
+                    "R152: sine n=2 crests twice per table (n=1 stays the R151 curve)");
+                double[] gam = PwmPatterns.Generate(PwmPatternKind.GammaSine, 8, 0.0, 1.0, 20);
+                SelfTest.Check(gam[0] == 0.0 && Math.Abs(gam[2] - 0.25) < 1e-15
+                    && Math.Abs(gam[4] - 1.0) < 1e-15,
+                    "R152: gamma sine n=20 is the sine curve squared (0.5 -> 0.25)");
+                double[] heart = PwmPatterns.Generate(PwmPatternKind.Heartbeat, 100, 0.0, 1.0, 1);
+                SelfTest.Check(Math.Abs(heart[10] - 1.0) < 1e-12
+                    && Math.Abs(heart[28] - 0.55) < 1e-12 && heart[60] == 0.0 && heart[0] == 0.0,
+                    "R152: heartbeat thumps big, echoes smaller, then rests at the floor");
+                double[] expo = PwmPatterns.Generate(PwmPatternKind.Exponential, 9, 0.0, 1.0, 8);
+                bool mono = expo[0] == 0.0 && Math.Abs(expo[8] - 1.0) < 1e-15;
+                for (int i = 1; mono && i < 9; i++)
+                {
+                    mono = expo[i] > expo[i - 1];
+                }
+                SelfTest.Check(mono, "R152: exponential ramps 0 -> 1 strictly (slow start, fast finish)");
+                double[] rnd = PwmPatterns.Generate(PwmPatternKind.Random, 4, 0.0, 1.0, 1);
+                SelfTest.Check(Math.Abs(rnd[0] - 0.31709712743759155) < 1e-15
+                    && Math.Abs(rnd[1] - 0.7506774067878723) < 1e-15
+                    && Math.Abs(rnd[2] - 0.8666217923164368) < 1e-15,
+                    "R152: random is the seeded xorshift law (same seed, same table)");
+                double[] rnd2 = PwmPatterns.Generate(PwmPatternKind.Random, 4, 0.0, 1.0, 7);
+                SelfTest.Check(Math.Abs(rnd2[0] - 0.8990055322647095) < 1e-15,
+                    "R152: the random seed (n) changes the table");
+                double[] uart = PwmPatterns.UartDuties("A", 1);
+                double[] uartWant = new double[] { 1, 0, 1, 0, 0, 0, 0, 0, 1, 0, 1, 1 };
+                bool uartOk = uart.Length == uartWant.Length;
+                for (int i = 0; uartOk && i < uartWant.Length; i++)
+                {
+                    uartOk = uart[i] == uartWant[i];
+                }
+                SelfTest.Check(uartOk,
+                    "R152: UART 'A' = idle, start 0, 0x41 LSB-first, stop 1 (TTL idle-high)");
+                SelfTest.Check(PwmPatterns.UartDuties("Hi", 2).Length == 26,
+                    "R152: UART length = idle + bytes*(10 + idle) points");
+                SelfTest.CheckThrows<ArgumentException>(
+                    delegate { PwmPatterns.UartDuties(new string('x', 342), 2); },
+                    "R152: a UART text past the 4096-point table refuses with the numbers");
+            }
+
+            // --------------------------------------------------------------
+            // R152: the custom-formula pattern (PatternFormula) — the
+            // user's own mechanism: one expression in x/u/i/n, clamped
+            // to the normalized 0..1 shape like the built-ins.
+            // --------------------------------------------------------------
+            {
+                double[] fx = PatternFormula.Evaluate("x", 4);
+                SelfTest.Check(fx[0] == 0.0 && fx[1] == 0.25 && fx[2] == 0.5 && fx[3] == 0.75,
+                    "R152: formula x = the loop phase i/n (it never reaches 1 — the wrap is seamless)");
+                double[] fu = PatternFormula.Evaluate("u", 4);
+                SelfTest.Check(Math.Abs(fu[1] - 1.0 / 3.0) < 1e-15 && fu[3] == 1.0,
+                    "R152: formula u = the ramp position with exact ends");
+                double[] fs = PatternFormula.Evaluate("0.5+0.5*sin(2*pi*x)", 8);
+                SelfTest.Check(Math.Abs(fs[0] - 0.5) < 1e-15 && Math.Abs(fs[2] - 1.0) < 1e-15
+                    && Math.Abs(fs[6]) < 1e-15,
+                    "R152: formula sine crests at x=1/4 and floors at x=3/4");
+                double[] fq = PatternFormula.Evaluate("x^2", 5);
+                SelfTest.Check(Math.Abs(fq[1] - 0.04) < 1e-15 && Math.Abs(fq[3] - 0.36) < 1e-15,
+                    "R152: formula ^ is power");
+                double[] fm = PatternFormula.Evaluate("min(1, 2*x)", 4);
+                SelfTest.Check(fm[1] == 0.5 && fm[3] == 1.0,
+                    "R152: formula two-value functions (min) read");
+                double[] fb = PatternFormula.Evaluate("(i%2)", 4);
+                SelfTest.Check(fb[0] == 0.0 && fb[1] == 1.0 && fb[2] == 0.0 && fb[3] == 1.0,
+                    "R152: formula (i%2) = a blink table from the index");
+                double[] fc = PatternFormula.Evaluate("2^3^2", 2);
+                SelfTest.Check(fc[0] == 1.0,
+                    "R152: formula power is right-associative (2^9=512) and the shape clamps to 1");
+                double[] fz = PatternFormula.Evaluate("1/0", 2);
+                SelfTest.Check(fz[0] == 0.0 && fz[1] == 0.0,
+                    "R152: a non-finite formula point reads as 0, never a NaN duty");
+                double[] fn = PatternFormula.Evaluate("-x+1", 2);
+                SelfTest.Check(fn[0] == 1.0 && fn[1] == 0.5,
+                    "R152: formula unary minus binds around the power rule");
+                SelfTest.CheckThrows<PatternFormulaException>(
+                    delegate { PatternFormula.Evaluate("", 8); },
+                    "R152: an empty formula refuses with a named problem");
+                SelfTest.CheckThrows<PatternFormulaException>(
+                    delegate { PatternFormula.Evaluate("foo(x)", 8); },
+                    "R152: an unknown function refuses by name");
+                SelfTest.CheckThrows<PatternFormulaException>(
+                    delegate { PatternFormula.Evaluate("sin(", 8); },
+                    "R152: an unclosed call refuses");
+                SelfTest.CheckThrows<PatternFormulaException>(
+                    delegate { PatternFormula.Evaluate("min(1)", 8); },
+                    "R152: a wrong function arity refuses");
+                SelfTest.CheckThrows<PatternFormulaException>(
+                    delegate { PatternFormula.Evaluate("x y", 8); },
+                    "R152: trailing junk after a complete formula refuses");
             }
         }
     }

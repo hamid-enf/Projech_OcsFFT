@@ -2229,7 +2229,7 @@ int main(void)
         check("pattern: TIM12 output -> ERR_PARAM (no DMA in silicon)",
               dg_store[dg_count - 1][17] == ENF_ST_PARAM);
 
-        /* 7) points law: 0 and 1025 refuse */
+        /* 7) points law: 0 and 4097 refuse (R152: the ceiling grew to 4096) */
         n2 = 0;
         f[n2++] = 0x38; f[n2++] = 0x01; f[n2++] = 0x05;
         f[n2++] = 0x3A; f[n2++] = 0x02; f[n2++] = 0x00; f[n2++] = 0x00;
@@ -2239,9 +2239,9 @@ int main(void)
         feed_cmd(ENF_CMD_SET_PWM_PATTERN, 97, f, n2);
         check("pattern: points 0 -> ERR_PARAM",
               dg_store[dg_count - 1][17] == ENF_ST_PARAM);
-        f[n2 - 2] = 0x01; f[n2 - 1] = 0x04;                      /* points 1025 */
+        f[n2 - 2] = 0x01; f[n2 - 1] = 0x10;                      /* points 4097 */
         feed_cmd(ENF_CMD_SET_PWM_PATTERN, 98, f, n2);
-        check("pattern: points 1025 -> ERR_PARAM",
+        check("pattern: points 4097 -> ERR_PARAM",
               dg_store[dg_count - 1][17] == ENF_ST_PARAM);
 
         /* 8) a word past ARR+1 refuses the chunk (state untouched) */

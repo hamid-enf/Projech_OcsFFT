@@ -6,6 +6,9 @@ Mirror-first: the wire (SET_PWM_PATTERN 0x1A + DATA 0x1B, echo with the
 FNV-1a content sum), the generator math (the C# PwmPatterns must match),
 the rotate-by-two DMA law, the board/caps literal changes, and the
 source shape the C/C# trees must carry.
+
+R152 grew this mirror: the 4096 ceiling, sine cycles, the four new
+shapes (gamma/heartbeat/exponential/random) and the UART table law.
 """
 import math
 import os
@@ -20,17 +23,28 @@ def section(name, fn):
     try: fn()
     except Exception as e: check(f"SECTION {name} raised", False, repr(e))
 
-PAT_MAX = 1024
+PAT_MAX = 4096                     # R152: 1024 -> 4096 (ENF_PAT_MAX_POINTS)
 CHUNK_WORDS = 255                      # the ctl MaxPayload law: 4 + 4*255 = 1024 B exactly
 
 # ---------------- the generators (reference — C# shares these laws) ----
 
+def _bump(p, c, w, h):
+    d = p - c
+    if d <= -w or d >= w: return 0.0
+    return h * (0.5 + 0.5 * math.cos(math.pi * d / w))
+
 def gen(kind, n, dmin, dmax, param=1):
     out = []
     span = dmax - dmin
+    cycles = max(1, min(param, max(1, n // 2)))           # R152: sine n = cycles
+    gamma = max(1, min(param, 100)) / 10.0
+    beats = max(1, min(param, 64))
+    expk = max(1, min(param, 40)) * 0.25
+    expden = math.exp(expk) - 1.0
+    seed = ((param * 2654435761) & 0xFFFFFFFF) | 1
     for i in range(n):
         if kind == "sine":
-            v = 0.5 - 0.5 * math.cos(2.0 * math.pi * i / n)
+            v = 0.5 - 0.5 * math.cos(2.0 * math.pi * cycles * i / n)
         elif kind == "triangle":
             ph = i / n
             v = 2.0 * ph if ph < 0.5 else 2.0 - 2.0 * ph
@@ -52,9 +66,37 @@ def gen(kind, n, dmin, dmax, param=1):
             else:
                 idx = (i * steps) // n
                 v = idx / (steps - 1)
+        elif kind == "gamma":
+            s = 0.5 - 0.5 * math.cos(2.0 * math.pi * i / n)
+            v = s ** gamma
+        elif kind == "heartbeat":
+            p = (i * beats / n) % 1.0
+            v = max(_bump(p, 0.10, 0.10, 1.0), _bump(p, 0.28, 0.08, 0.55))
+        elif kind == "exponential":
+            x = (i / (n - 1)) if n > 1 else 0.0
+            v = (math.exp(expk * x) - 1.0) / expden
+        elif kind == "random":
+            seed ^= (seed << 13) & 0xFFFFFFFF
+            seed ^= seed >> 17
+            seed ^= (seed << 5) & 0xFFFFFFFF
+            seed &= 0xFFFFFFFF
+            v = (seed >> 8) / 16777216.0
         else:
             raise ValueError(kind)
         out.append(dmin + span * v)
+    return out
+
+def uart(text, idle):
+    data = text.encode("ascii", "replace")
+    total = idle + len(data) * (10 + idle)
+    assert 1 <= total <= PAT_MAX, total
+    out = [1.0] * idle
+    for b in data:
+        out.append(0.0)
+        for k in range(8):
+            out.append(1.0 if (b >> k) & 1 else 0.0)
+        out.append(1.0)
+        out += [1.0] * idle
     return out
 
 def ccr_for(duty, arr, is_n):
@@ -100,6 +142,30 @@ def t_generators():
         check(f"{kind} window+CCR bounds", ok and ok2)
     # N-mirror: the pair sums to the period
     check("CCR mirror law", ccr_for(0.3, 999, False) + ccr_for(0.3, 999, True) == 1000)
+    # R152 additions (the C# Core self-tests carry the same literals)
+    s2 = gen("sine", 16, 0.0, 1.0, param=2)
+    check("R152 sine cycles=2", abs(s2[4] - 1.0) < 1e-15 and abs(s2[12] - 1.0) < 1e-15
+          and abs(s2[8]) < 1e-15, str(s2))
+    gm = gen("gamma", 8, 0.0, 1.0, param=20)
+    check("R152 gamma g=2", gm[0] == 0.0 and abs(gm[2] - 0.25) < 1e-15 and abs(gm[4] - 1.0) < 1e-15, str(gm))
+    hb = gen("heartbeat", 100, 0.0, 1.0, param=1)
+    check("R152 heartbeat", abs(hb[10] - 1.0) < 1e-12 and abs(hb[28] - 0.55) < 1e-12
+          and hb[60] == 0.0 and hb[0] == 0.0, str(hb[:30:5]))
+    ex = gen("exponential", 9, 0.0, 1.0, param=8)
+    check("R152 exponential", ex[0] == 0.0 and abs(ex[8] - 1.0) < 1e-15
+          and all(ex[i] > ex[i - 1] for i in range(1, 9)), str(ex))
+    rd = gen("random", 4, 0.0, 1.0, param=1)
+    check("R152 random seed law", abs(rd[0] - 0.31709712743759155) < 1e-15
+          and abs(rd[1] - 0.7506774067878723) < 1e-15
+          and abs(rd[2] - 0.8666217923164368) < 1e-15, str(rd))
+    check("R152 random other seed", abs(gen("random", 1, 0.0, 1.0, param=7)[0]
+          - 0.8990055322647095) < 1e-15)
+    ua = uart("A", 1)
+    check("R152 uart 'A' 8N1", ua == [1, 0, 1, 0, 0, 0, 0, 0, 1, 0, 1, 1], str(ua))
+    check("R152 uart length law", len(uart("Hi", 2)) == 26)
+    for kind in ("gamma", "heartbeat", "exponential", "random"):
+        g = gen(kind, 257, 0.05, 0.95, param=7)
+        check(f"R152 {kind} window bounds", all(0.05 - 1e-12 <= v <= 0.95 + 1e-12 for v in g))
 
 # ---------------- the rotate-by-two DMA law -----------------------------
 
@@ -120,7 +186,7 @@ def emitted(table, periods):
     return out
 
 def t_rotation():
-    for n in (1, 2, 3, 5, 256, 1024):
+    for n in (1, 2, 3, 5, 256, 1024, 4096):
         table = list(range(10, 10 + n))
         got = emitted(table, 2 * n)
         check(f"rotation N={n}", got == table * 2, str(got[:8]))
@@ -159,9 +225,9 @@ def t_wire():
             + tlv32(E_PAT_SUM, want) + tlv8(E_PAT_RUNNING, 1))
     check("pattern echo is 30 bytes", len(echo) == 30, str(len(echo)))
     # chunk math: the ctl plane caps payloads at 1024 B, so a maximum
-    # table uploads in 5 chunks of 255 words (1024 B payloads)
+    # table uploads in 17 chunks of 255 words (1024 B payloads)
     chunks = (PAT_MAX + CHUNK_WORDS - 1) // CHUNK_WORDS
-    check("chunk payload == ctl MaxPayload", 4 + 4 * CHUNK_WORDS == 1024 and chunks == 5)
+    check("chunk payload == ctl MaxPayload", 4 + 4 * CHUNK_WORDS == 1024 and chunks == 17)
 
 def t_board_literals():
     # R151: flag bit4 (pattern) on every output except TIM12 (PB15);
@@ -196,7 +262,8 @@ def t_refusals():
         return "OK"
     check("TIM12 output refuses", configure_ok(3, 64, 999, False, False) == "PARAM")
     check("points 0 refuses", configure_ok(0, 0, 999, False, True) == "PARAM")
-    check("points 1025 refuses", configure_ok(0, 1025, 999, False, True) == "PARAM")
+    check("points 4097 refuses", configure_ok(0, 4097, 999, False, True) == "PARAM")
+    check("points 4096 ok (R152)", configure_ok(0, 4096, 999, False, True) == "OK")
     check("16-bit ARR overflow refuses", configure_ok(0, 64, 70000, False, True) == "PARAM")
     check("TIM5 wide ARR ok", configure_ok(7, 64, 239999, True, True) == "OK")
     check("unconfigured data", chunk_ok(False, 0, 4, [1], 999) == "ORDER")

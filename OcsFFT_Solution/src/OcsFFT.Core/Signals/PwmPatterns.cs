@@ -8,8 +8,9 @@
 // standard modulation shapes, normalized so the curve lives between
 // a caller-chosen min and max duty:
 //
-//   Sine       — unipolar SPWM: min + span·(1 − cos(2πi/N))/2. The
-//                workhorse: LED fades, inverter-style modulation.
+//   Sine       — unipolar SPWM: min + span·(1 − cos(2π·c·i/N))/2 with
+//                c = Param cycles per table (R152; c=1 is R151's exact
+//                curve). The workhorse: LED fades, inverter SPWM.
 //   Triangle   — linear up then down (scan/brightness sweeps).
 //   SawUp/Down — one ramp per table loop (the loop edge is the fall).
 //   PulseTrain — Param pulses per table at max, min between (beeper /
@@ -17,6 +18,19 @@
 //   Breathe    — sin²(πi/N): zero-slope at both ends and at the crest
 //                (the classic "breathing LED" ease curve).
 //   Stairs     — Param plateaus from min to max (step response tests).
+//   GammaSine  — (R152) the Sine curve raised to Param/10: the LED
+//                perceptual law (Param 22 = γ2.2 — perceived-linear
+//                brightness fades).
+//   Heartbeat  — (R152) Param beats per table: a big raised-cosine
+//                thump + a smaller echo + rest (status LEDs).
+//   Exponential— (R152) (e^(k·x) − 1)/(e^k − 1), k = Param/4:
+//                slow-start fast-finish ramps (inrush-style tests).
+//   Random     — (R152) deterministic xorshift noise, Param = seed
+//                (candle flicker, dither — same seed, same table).
+//
+// UartDuties (R152, his protocol ask): a TTL UART frame train as a
+// duty table — idle/start/8×data(LSB first)/stop cells at 0%/100%.
+// Played at carrier = baud rate, a pattern-capable pin IS a UART TX.
 //
 // The oracle is tools/mirrors/mirror_r151_pwm_patterns.py (its `gen`
 // is this file's law, expression by expression). CcrTable maps duties
@@ -26,6 +40,7 @@
 // =====================================================================
 
 using System;
+using System.Text;
 
 namespace Enf.OcsFFT.Core.Signals
 {
@@ -37,19 +52,26 @@ namespace Enf.OcsFFT.Core.Signals
         SawDown = 3,
         PulseTrain = 4,
         Breathe = 5,
-        Stairs = 6
+        Stairs = 6,
+        GammaSine = 7,
+        Heartbeat = 8,
+        Exponential = 9,
+        Random = 10
     }
 
     public static class PwmPatterns
     {
-        /// <summary>The board's table ceiling (ENF_PAT_MAX_POINTS).</summary>
-        public const int MaxPoints = 1024;
+        /// <summary>The board's table ceiling (ENF_PAT_MAX_POINTS);
+        /// R152 grew it 1024 -&gt; 4096 for long custom tables.</summary>
+        public const int MaxPoints = 4096;
 
         /// <summary>Generate one table of duty fractions in [0, 1].
-        /// points: 1..1024. minDuty/maxDuty: the curve's floor and
+        /// points: 1..MaxPoints. minDuty/maxDuty: the curve's floor and
         /// ceiling (each 0..1, min &lt;= max). param: the shape integer
-        /// (PulseTrain: pulses per table; Stairs: plateaus) — clamped
-        /// into 1..points where a shape consumes it.</summary>
+        /// (Sine: cycles per table; PulseTrain: pulses; Stairs:
+        /// plateaus; GammaSine: gamma ×10; Heartbeat: beats;
+        /// Exponential: steepness ×4; Random: seed) — clamped into the
+        /// shape's own sane range where a shape consumes it.</summary>
         public static double[] Generate(PwmPatternKind kind, int points,
                                         double minDuty, double maxDuty, int param)
         {
@@ -84,13 +106,21 @@ namespace Enf.OcsFFT.Core.Signals
 
             var table = new double[points];
             double span = maxDuty - minDuty;
+            // R152: the per-kind parameter, resolved once (the mirror
+            // carries the same clamps — one law, two spellings).
+            int cycles = Math.Max(1, Math.Min(param, Math.Max(1, points / 2)));
+            double gamma = Math.Max(1, Math.Min(param, 100)) / 10.0;
+            int beats = Math.Max(1, Math.Min(param, 64));
+            double expK = Math.Max(1, Math.Min(param, 40)) * 0.25;
+            double expDen = Math.Exp(expK) - 1.0;
+            uint seedState = (uint)param * 2654435761u | 1u;
             for (int i = 0; i < points; i++)
             {
                 double v;
                 switch (kind)
                 {
                     case PwmPatternKind.Sine:
-                        v = 0.5 - 0.5 * Math.Cos(2.0 * Math.PI * i / points);
+                        v = 0.5 - 0.5 * Math.Cos(2.0 * Math.PI * cycles * i / points);
                         break;
                     case PwmPatternKind.Triangle:
                     {
@@ -132,11 +162,87 @@ namespace Enf.OcsFFT.Core.Signals
                         }
                         break;
                     }
+                    case PwmPatternKind.GammaSine:
+                    {
+                        double s = 0.5 - 0.5 * Math.Cos(2.0 * Math.PI * i / points);
+                        v = Math.Pow(s, gamma);
+                        break;
+                    }
+                    case PwmPatternKind.Heartbeat:
+                    {
+                        double p = (double)i * beats / points;
+                        p -= Math.Floor(p);
+                        v = Math.Max(HeartbeatBump(p, 0.10, 0.10, 1.0),
+                                     HeartbeatBump(p, 0.28, 0.08, 0.55));
+                        break;
+                    }
+                    case PwmPatternKind.Exponential:
+                    {
+                        double x = points > 1 ? (double)i / (points - 1) : 0.0;
+                        v = (Math.Exp(expK * x) - 1.0) / expDen;
+                        break;
+                    }
+                    case PwmPatternKind.Random:
+                    {
+                        seedState ^= seedState << 13;
+                        seedState ^= seedState >> 17;
+                        seedState ^= seedState << 5;
+                        v = (seedState >> 8) * (1.0 / 16777216.0);
+                        break;
+                    }
                     default:
                         throw new ArgumentOutOfRangeException("kind",
                             "Unknown pattern kind " + kind + ".");
                 }
                 table[i] = minDuty + span * v;
+            }
+            return table;
+        }
+
+        // One raised-cosine thump: height h at phase c, zero at ±w.
+        private static double HeartbeatBump(double phase, double center,
+                                            double halfWidth, double height)
+        {
+            double d = phase - center;
+            if (d <= -halfWidth || d >= halfWidth) return 0.0;
+            return height * (0.5 + 0.5 * Math.Cos(Math.PI * d / halfWidth));
+        }
+
+        /// <summary>R152: a TTL UART frame train as a raw 0/1 duty
+        /// table (his protocol-generator ask): idleBits of leading 1s,
+        /// then per byte — start 0, 8 data bits LSB-first, stop 1,
+        /// idleBits of 1s. Played at carrier = baud this IS a UART TX
+        /// waveform (idle-high TTL). Non-ASCII characters become '?'
+        /// (the ASCII encoder's own replacement). The returned table
+        /// is FULL-SWING — callers must not min/max-map it.</summary>
+        public static double[] UartDuties(string text, int idleBits)
+        {
+            if (text == null) throw new ArgumentNullException("text");
+            if (idleBits < 0 || idleBits > 1000)
+            {
+                throw new ArgumentOutOfRangeException("idleBits",
+                    "Idle bits between frames: 0..1000, got " + idleBits + ".");
+            }
+            byte[] bytes = Encoding.ASCII.GetBytes(text);
+            long total = (long)idleBits + (long)bytes.Length * (10 + idleBits);
+            if (total < 1 || total > MaxPoints)
+            {
+                throw new ArgumentException(
+                    "The UART text needs " + total + " table points but the table holds "
+                    + MaxPoints + " — shorten the text or the idle bits.", "text");
+            }
+            var table = new double[(int)total];
+            int at = 0;
+            for (int k = 0; k < idleBits; k++) table[at++] = 1.0;
+            foreach (byte b in bytes)
+            {
+                table[at++] = 0.0;                       // start bit
+                for (int bit = 0; bit < 8; bit++)
+                {
+                    table[at++] = ((b >> bit) & 1) != 0 ? 1.0 : 0.0;
+                }
+                table[at++] = 1.0;                       // stop bit
+                for (int k = 0; k < idleBits; k++) table[at++] = 1.0;
             }
             return table;
         }

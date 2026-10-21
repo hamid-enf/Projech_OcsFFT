@@ -577,24 +577,27 @@ namespace Enf.OcsFFT.App.Services
             new ScopeTapRunHeader(0, 0, 0.0, "", false, 0,
                 Enf.OcsFFT.Core.Signals.AcquisitionProvenance.Default);
 
-        // R280 (the hardware-FFT parity): the LIVE board behind the current
-        // run, when there is one. The scope owns the session and publishes
-        // the handle here — the analyzer windows NEVER open their own
-        // device (the one-session law). Volatile: set on run start, cleared
-        // on teardown; a reader sees the old board or none, never a torn
-        // state. Null = the run rides local synthetic sources.
+        // R280 (the hardware-FFT parity) + R152 (the app owns the
+        // connection): the LIVE board of the app session — BoardSession
+        // publishes the handle here on open and clears it at app exit.
+        // Reader windows NEVER open their own device (the one-session
+        // law; one serial port, one listener — physics). Volatile: a
+        // reader sees the session or none, never a torn state. Null =
+        // no board session is open (a scope run may still ride
+        // synthetic sources; the Digital Output rack can open the
+        // session itself).
         private static volatile Enf.OcsFFT.Transport.EnfDevice _liveBoard;
 
-        /// <summary>The live ENF board of the current scope run (null when
-        /// the run is not on a board). Read it, do not Dispose it — the
-        /// scope owns the lifecycle.</summary>
+        /// <summary>The live ENF board of the app session (null when no
+        /// session is open). Read it, do not Dispose it — BoardSession
+        /// owns the lifecycle.</summary>
         public static Enf.OcsFFT.Transport.EnfDevice LiveBoard
         {
             get { return _liveBoard; }
         }
 
-        /// <summary>The scope publishes the run's board (or clears it).
-        /// Called on the UI thread at run start and at teardown.</summary>
+        /// <summary>BoardSession publishes the session's board (on open)
+        /// or clears it (at app exit). Nobody else calls this.</summary>
         public static void SetLiveBoard(Enf.OcsFFT.Transport.EnfDevice board)
         {
             _liveBoard = board;

@@ -1534,6 +1534,10 @@ namespace Enf.OcsFFT.App.Views
             _dmmTimer.Tick += OnDmmLogTick;
 
             CompositionTarget.Rendering += OnCompositionFrame;
+            // R152: the board's faults come through the app session
+            // (the device is borrowed per run now — one stable
+            // subscription for the window's life, dropped on close).
+            Enf.OcsFFT.App.Services.BoardSession.Error += OnBoardSessionError;
             Closed += OnWindowClosed;
             UpdateStatus();
         }
@@ -3646,9 +3650,10 @@ namespace Enf.OcsFFT.App.Views
             ScopeTapHub.RunStarted(_sources.Length, tapRate, "rolling", AdcResolutionBits(),
                 BuildTapProvenance(tapRate, _acquireMode, _decimFactor));   // GPT-F05: the provenance rides the header from sample zero
             _tapRateHz = tapRate;
-            // R280: publish the run's live board — the FFT analyzer's
-            // hardware-parity panel rides THIS session (never its own).
-            ScopeTapHub.SetLiveBoard(_runDevice as Enf.OcsFFT.Transport.EnfDevice);
+            // R152: the tap hub's live-board handle is published by BoardSession
+            // (the app's one board connection) — the FFT analyzer's
+            // hardware-parity panel rides that session whether this run
+            // is on the board, on synthetic sources, or not running.
             // R251p: the per-channel pull meters start with the run — the
             // first census line's deltas are the run's own, not the
             // previous run's tail.
@@ -4054,9 +4059,9 @@ namespace Enf.OcsFFT.App.Views
             ScopeTapHub.RunStarted(_sources.Length, _activeSampleRate, "triggered", AdcResolutionBits(),
                 BuildTapProvenance(_activeSampleRate, AcquireMode.Sample, 1));   // GPT-F05: triggered windows feed RAW (no acquire-mode transform, decim forced 1) — the wire family is still the echoed one
             _tapRateHz = _activeSampleRate;   // R282as: the triggered windows ride the RAW grid (no reshape)
-            // R280: same publication for the triggered regime — the parity
-            // panel follows whatever session is live.
-            ScopeTapHub.SetLiveBoard(_runDevice as Enf.OcsFFT.Transport.EnfDevice);
+            // R152: BoardSession publishes the tap hub's live-board
+            // handle (the app session) — the parity panel follows the
+            // not this regime.
             _censusCaptureBase = 0;   // R255-a: the trigger census re-baselines with the run
             _censusDropBase = -1;
             _censusDgramBase = -1;   // R282: the rx= meter re-baselines with the run
@@ -5930,25 +5935,19 @@ namespace Enf.OcsFFT.App.Views
                 Enf.OcsFFT.Transport.EnfDevice board = null;
                 try
                 {
-                    board = Enf.OcsFFT.Transport.EnfDevice.CreateSerialUdp(
-                        link.Port, link.BaudRate, link.UdpListenPort,
-                        link.VrefVolts, link.DestIp, link.DestPort,
-                        link.SourceIp);   // R86 (S17d-01): the stream pin — only the board's datagrams surface
-                    board.Error += delegate(object sender, DeviceErrorEventArgs ev)
-                    {
-                        Dispatcher.BeginInvoke(new Action(delegate
-                        {
-                            ConfigHint.Text = "ENF board error: " + ev.Message;
-                        }));
-                    };
-                    // The bench's opening law, in the app: a leftover
-                    // session is idled first (blind STOP), then SET_NET
-                    // aims the stream at this PC, then PING -> GET_INFO.
+                    // R152: the board connection belongs to the APP
+                    // (BoardSession), not to this run — a run BORROWS the
+                    // one session device (the Digital Output rack opens
+                    // it too, scope or no scope). The bench's opening law
+                    // still rides the first open (leftover session idled
+                    // by blind STOP, SET_NET aims the stream, PING ->
+                    // GET_INFO); an already-open session is simply
+                    // handed over — no re-Open, no wire disturbance.
                     // A silent board throws here — no hang — and the
                     // checklist below names every wire that can break.
                     try
                     {
-                        board.Open();
+                        board = Enf.OcsFFT.App.Services.BoardSession.EnsureOpen(link);
                     }
                     catch (Exception ex)
                     {
@@ -6107,12 +6106,11 @@ namespace Enf.OcsFFT.App.Views
                 }
                 finally
                 {
-                    if (board != null)
-                    {
-                        // not handed to the run — release honestly (the
-                        // closing law blind-stops on the way out)
-                        try { board.Dispose(); } catch (Exception) { }
-                    }
+                    // R152: nothing to release — the board belongs to
+                    // BoardSession whether this run took it or not. A
+                    // session opened by a failed run-start stays open
+                    // (idle) for the Digital Output rack; the app's
+                    // exit performs the one close.
                 }
                 if (error != null) return false;
             }
@@ -6452,9 +6450,10 @@ namespace Enf.OcsFFT.App.Views
             // but the rings KEEP the last block (analyzable after Stop —
             // the next RunStarted clears them).
             ScopeTapHub.RunStopped();
-            // R280: the board handle dies with the run — the parity panel
-            // must never talk to a board the scope is tearing down.
-            ScopeTapHub.SetLiveBoard(null);
+            // R152: the board handle OUTLIVES the run now (BoardSession
+            // owns it; nothing is torn down but the stream). The parity
+            // panel and the Digital Output rack keep their ctl plane —
+            // LiveBoard clears only at BoardSession.Shutdown (app exit).
 
             // E-1 (the audit's F-01, the report's lifecycle order): the
             // pump/stages/taps are FROZEN here but NOT disposed. Two
@@ -6680,8 +6679,11 @@ namespace Enf.OcsFFT.App.Views
                     }));
                 }
             }
-                        try { device.Close(); } catch (Exception) { }
-                        device.Dispose();
+                        // R152: NO Close/Dispose — the device belongs to
+                        // BoardSession. This run already stopped the
+                        // STREAM above (device.Stop); the session stays
+                        // open for the Digital Output rack and the FFT
+                        // panel until the app exits.
                     },
                     delegate { FaultTeardown("device", "the device stop path faulted"); }));
             _teardownChain = chain;
@@ -15423,8 +15425,19 @@ namespace Enf.OcsFFT.App.Views
                 _running ? "acquiring" : null);
         }
 
+        // R152: the app session's device faults land in the hint —
+        // the same line the old per-run board.Error handler wrote.
+        private void OnBoardSessionError(object sender, DeviceErrorEventArgs ev)
+        {
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                ConfigHint.Text = "ENF board error: " + ev.Message;
+            }));
+        }
+
         private void OnWindowClosed(object sender, EventArgs e)
         {
+            Enf.OcsFFT.App.Services.BoardSession.Error -= OnBoardSessionError;   // R152: the session outlives this window
             // R282at part B (the stop-path matrix, row 10): the close path
             // does not funnel through Stop() — the drain's retire signal
             // goes out HERE, BEFORE FinalizeRecording, so the worker's

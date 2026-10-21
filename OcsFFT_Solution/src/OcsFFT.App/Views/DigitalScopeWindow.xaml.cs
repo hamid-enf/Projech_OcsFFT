@@ -10,8 +10,10 @@
 // THE RACK'S LAWS:
 //   * The board INTRODUCES ITSELF: the timer groups and output rows
 //     are built from the v2 descriptor (GET_INFO tag 0x42) of the
-//     live board (ScopeTapHub.LiveBoard — the one-session law: this
-//     window never opens its own device). A board without the PWM
+//     app session's board (BoardSession — R152: THE CONNECTION IS
+//     THE APP'S, and this window opens it itself; the oscilloscope
+//     is NOT a gatekeeper — outputs are their own instrument).
+//     A board without the PWM
 //     capability bit (or no board at all) shows the ASSUMED
 //     EWB-NANO-FULL V6 table with Apply LOCKED — designing and
 //     previewing still work; nothing reaches a wire on an assumption.
@@ -77,6 +79,10 @@ namespace Enf.OcsFFT.App.Views
             public TextBox PatternMinBox;
             public TextBox PatternMaxBox;
             public TextBox PatternParamBox;
+            public TextBlock PatternParamLabel;   // R152: names itself per shape (Cycles/Pulses/Steps/Seed/Idle bits...)
+            public TextBox PatternFormulaBox;     // R152: the custom f(x) text (Formula kind)
+            public TextBox PatternUartBox;        // R152: the text to serialise (UART kind)
+            public StackPanel PatternTextHost;    // R152: hosts the two pattern text boxes (one shows at a time)
             public Button PatternRunButton;
             public double[] PatternDuties;    // cached table (the preview + upload share it)
             public bool PatternRunning;       // the board's last echo said so
@@ -91,6 +97,13 @@ namespace Enf.OcsFFT.App.Views
         private bool _patternCapable;         // R151: caps bit7 — the flash speaks patterns
         private double _timerClockHz = 240000000.0;
         private bool _applyBusy;
+        private bool _connecting;       // R152: a BoardSession open is in flight
+
+        // R152: the pattern combo's layout — indices 1..11 are the
+        // built-in shapes ((PwmPatternKind)(sel-1)); then the two
+        // text-driven kinds.
+        private const int PatternSelFormula = 12;
+        private const int PatternSelUart = 13;
         private double _previewSpanSeconds;   // the rendered window (markers)
         private bool _building;               // rack construction guard
 
@@ -134,6 +147,7 @@ namespace Enf.OcsFFT.App.Views
             Closed += OnWindowClosed;
             RefreshBoard();
             UpdateStatus();
+            EnsureBoardAsync();   // R152: open the board connection from HERE — no scope run needed
         }
 
         // ==================================================================
@@ -141,13 +155,14 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         private void OnRefreshBoard(object sender, RoutedEventArgs e)
         {
-            RefreshBoard();
+            // R152: with no session, Refresh MEANS connect.
+            if (SessionBoard() != null) RefreshBoard();
+            else EnsureBoardAsync();
         }
 
         private void RefreshBoard()
         {
-            Enf.OcsFFT.Transport.EnfDevice board =
-                Enf.OcsFFT.App.Services.ScopeTapHub.LiveBoard;
+            Enf.OcsFFT.Transport.EnfDevice board = SessionBoard();
             DeviceCapabilities caps = board != null ? board.Capabilities : null;
             List<PwmOutputInfo> outputs;
             if (caps != null && caps.PwmOutputs.Count > 0 && (caps.HwCaps & 0x10u) != 0)
@@ -171,7 +186,7 @@ namespace Enf.OcsFFT.App.Views
                 BoardText.Text = board == null
                     ? "Board: NO live board — showing the ASSUMED EWB-NANO-FULL V6 rack (Apply locked)."
                     : "Board: " + (caps != null && caps.DeviceId.Length > 0 ? caps.DeviceId : "the live board") + " describes no PWM outputs (a pre-R148 flash?) — showing the ASSUMED rack (Apply locked).";
-                HintText.Text = "Design and preview freely; nothing reaches a wire until a board introduces ITSELF with a PWM descriptor (the caps law). Start a board run on the scope, then Refresh board.";
+                HintText.Text = "Design and preview freely; nothing reaches a wire until a board introduces ITSELF with a PWM descriptor (the caps law). This window opens the board connection itself — no scope run needed.";
             }
             BuildRack(outputs);
             SeedReadoutsFromBoard(board);
@@ -180,6 +195,50 @@ namespace Enf.OcsFFT.App.Views
             SolveAll();
             RenderPreview();
             UpdateStatus();
+        }
+
+        // R152: THE BOARD IS THE APP'S (BoardSession) — this window
+        // opens the connection itself and drives pins with the scope
+        // stopped, closed, or never opened. SessionBoard() is the one
+        // read; EnsureOpen rides a worker (serial handshake + UDP
+        // bind + PING/GET_INFO can take seconds against a dead link).
+        private Enf.OcsFFT.Transport.EnfDevice SessionBoard()
+        {
+            return Enf.OcsFFT.App.Services.BoardSession.Device;
+        }
+
+        private void EnsureBoardAsync()
+        {
+            if (_connecting || SessionBoard() != null) return;
+            var app = (App)Application.Current;
+            EnfBoardSettings link = app != null && app.Config != null
+                ? app.Config.EnfBoard : new EnfBoardSettings();
+            _connecting = true;
+            RefreshButton.IsEnabled = false;
+            BoardText.Text = "Board: connecting (" + link.Port + ")\u2026";
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate
+            {
+                string failure = null;
+                try { Enf.OcsFFT.App.Services.BoardSession.EnsureOpen(link); }
+                catch (Exception ex) { failure = ex.Message; }
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    _connecting = false;
+                    RefreshButton.IsEnabled = true;
+                    if (failure == null)
+                    {
+                        RefreshBoard();
+                    }
+                    else
+                    {
+                        BoardText.Text = "Board: not connected \u2014 " + failure;
+                        HintText.Text = "Check: the board is powered, its Ethernet reaches this PC, "
+                            + link.Port + " is the board's COM port, and the firewall allows inbound UDP "
+                            + link.UdpListenPort.ToString(CultureInfo.InvariantCulture)
+                            + ". Then press Refresh board. (Design + preview work without a board.)";
+                    }
+                }));
+            });
         }
 
         private void SeedReadoutsFromBoard(Enf.OcsFFT.Transport.EnfDevice board)
@@ -345,16 +404,22 @@ namespace Enf.OcsFFT.App.Views
             LanePanel.Children.Add(border);
         }
 
-        private StackPanel BuildOutputRow(PwmRow row)
+        private UIElement BuildOutputRow(PwmRow row)
         {
-            var panel = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
-            var line = new StackPanel { Orientation = Orientation.Horizontal };
+            // R152 (his verdict on the R148/R151 rows: «خیلی خطی شده!»):
+            // one CARD per output, stacked under the identity line —
+            // the duty fader owns a full-width line of its own, the
+            // pattern fields sit in labeled pairs, and nothing needs
+            // the panel stretched to be usable at the default width.
+            var panel = new StackPanel();
 
+            // line 1 (his approved shape): enable · name · duty · Inv · Apply
+            var line = new StackPanel { Orientation = Orientation.Horizontal };
             row.EnableBox = new CheckBox
             {
                 IsChecked = row.OutputIndex == 0,
                 VerticalAlignment = VerticalAlignment.Center,
-                ToolTip = "Enabled outputs RUN on Apply; unticked ones park at their idle level."
+                ToolTip = "Enabled outputs RUN on Apply; unticked ones park at their idle level. (The preview always draws the designed waveform — an unticked row's lane reads 'off'.)"
             };
             row.EnableBox.Checked += OnRackEdited;
             row.EnableBox.Unchecked += OnRackEdited;
@@ -374,7 +439,7 @@ namespace Enf.OcsFFT.App.Views
 
             row.DutyBox = new TextBox { Width = 58, Text = "50" };
             row.DutyBox.TextChanged += OnRackEdited;
-            row.DutyBox.ToolTip = "Duty cycle in percent of THIS pin's period (an N pin's high time is its own — the solver picks the matching CCR). 0..100.";
+            row.DutyBox.ToolTip = "STATIC duty in percent of THIS pin's period (an N pin's high time is its own — the solver picks the matching CCR). 0..100. Used when Pattern = 'Static duty'; the fader below is this number's fast hand.";
             line.Children.Add(row.DutyBox);
             line.Children.Add(new TextBlock
             {
@@ -400,66 +465,69 @@ namespace Enf.OcsFFT.App.Views
                 MinWidth = 52,
                 Margin = new Thickness(10, 0, 0, 0),
                 Tag = row,
-                ToolTip = "Send THIS output now (its group's current frequency + this duty/polarity), or park it when unticked."
+                ToolTip = "Send THIS output's static duty now (its group's frequency + this duty/polarity), or park it when unticked. (A running pattern on this channel is taken back.)"
             };
             apply.Click += OnApplyOne;
             line.Children.Add(apply);
             panel.Children.Add(line);
 
-            // R150 (his ask): the LIVE duty fader — a 0..100 slider and
-            // its enable tick under the Apply line. Ticked, the slider
-            // drives the pin's duty in real time (the frequency is
-            // never touched); unticked, the slider is just a faster
-            // way to set the box.
-            var liveLine = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Margin = new Thickness(28, 4, 0, 0)
-            };
+            // line 2: the LIVE fader on its own line, stretched the
+            // card's full width (R150's slider, R152's room).
+            var liveGrid = new Grid { Margin = new Thickness(0, 5, 0, 0) };
+            liveGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            liveGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            liveGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row.LiveBox = new CheckBox
             {
                 Content = "Live",
                 VerticalAlignment = VerticalAlignment.Center,
-                ToolTip = "Tick to drive THIS pin's duty from the slider in real time (needs a connected board; the frequency never moves). Unticking keeps the last duty on the pin."
+                ToolTip = "Tick to drive THIS pin's duty from the slider in real time (needs the board connection; the frequency never moves). Unticking keeps the last duty on the pin."
             };
             row.LiveBox.Checked += delegate { OnLiveToggled(row, true); };
             row.LiveBox.Unchecked += delegate { OnLiveToggled(row, false); };
-            liveLine.Children.Add(row.LiveBox);
+            Grid.SetColumn(row.LiveBox, 0);
+            liveGrid.Children.Add(row.LiveBox);
             row.DutySlider = new Slider
             {
                 Minimum = 0,
                 Maximum = 100,
                 Value = 50,
-                Width = 170,
+                MinWidth = 180,
                 Margin = new Thickness(8, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center,
                 IsMoveToPointEnabled = true,
-                ToolTip = "Duty fader (percent). With Live ticked it drives the pin directly; fine-tune the last digits in the % box above."
+                ToolTip = "The duty fader (percent) — the slider and the % box above are ONE number. With Live ticked it drives the pin directly; fine-tune the last digits in the box."
             };
             row.DutySlider.ValueChanged += delegate { OnDutySliderChanged(row); };
-            liveLine.Children.Add(row.DutySlider);
-            liveLine.Children.Add(new TextBlock
+            Grid.SetColumn(row.DutySlider, 1);
+            liveGrid.Children.Add(row.DutySlider);
+            var pctLabel = new TextBlock
             {
                 Text = "%",
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(4, 0, 0, 0)
-            });
-            panel.Children.Add(liveLine);
+            };
+            Grid.SetColumn(pctLabel, 2);
+            liveGrid.Children.Add(pctLabel);
+            panel.Children.Add(liveGrid);
 
-            // R151 (his order): the PATTERN line — a variable-duty
-            // algorithm this pin loops by DMA (zero CPU on the board).
-            // "Static duty" = the plain % above; any other shape feeds
-            // the preview exactly what Run pattern would upload.
-            var patLine = new WrapPanel { Margin = new Thickness(28, 4, 0, 0) };
-            patLine.Children.Add(new TextBlock
+            // the PATTERN block (R151 shapes, R152 room + the two
+            // text-driven kinds): kind on its own line, the four
+            // numbers in labeled pairs under it.
+            bool patternPin = row.Info.PatternCapable;
+            var patHead = new Grid { Margin = new Thickness(0, 7, 0, 0) };
+            patHead.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            patHead.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var patLabel = new TextBlock
             {
                 Text = "Pattern:",
                 VerticalAlignment = VerticalAlignment.Center,
-                ToolTip = "Variable-duty pattern (the board loops the table by timer DMA — no CPU). The preview draws exactly what would upload."
-            });
+                ToolTip = "Variable-duty pattern: a table of duties the board loops by timer DMA (zero CPU), one duty per PWM period. The preview draws exactly what 'Run pattern' uploads."
+            };
+            Grid.SetColumn(patLabel, 0);
+            patHead.Children.Add(patLabel);
             row.PatternKindBox = new ComboBox
             {
-                MinWidth = 92,
                 Margin = new Thickness(6, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center
             };
@@ -471,50 +539,191 @@ namespace Enf.OcsFFT.App.Views
             row.PatternKindBox.Items.Add("Pulse train");
             row.PatternKindBox.Items.Add("Breathe");
             row.PatternKindBox.Items.Add("Stairs");
+            row.PatternKindBox.Items.Add("Gamma sine");
+            row.PatternKindBox.Items.Add("Heartbeat");
+            row.PatternKindBox.Items.Add("Exponential");
+            row.PatternKindBox.Items.Add("Random");
+            row.PatternKindBox.Items.Add("Formula f(x)…");
+            row.PatternKindBox.Items.Add("UART text…");
             row.PatternKindBox.SelectedIndex = 0;
-            bool patternPin = row.Info.PatternCapable;
             row.PatternKindBox.ToolTip = patternPin
-                ? "The modulation shape (one table loop = Points PWM periods)."
+                ? "The modulation shape: one table loop = Points PWM periods, played at the group's frequency (the carrier) — so a 100-point pattern at 1 kHz loops every 100 ms. 'Formula f(x)…' = your own math; 'UART text…' = this pin becomes a serial TX (set the group frequency = the baud rate)."
                 : "This pin's timer has no DMA request in silicon (TIM12) — this pin is static / live duty only, by design (no interrupt engine).";
             row.PatternKindBox.SelectionChanged += delegate { OnPatternEdited(row); };
-            patLine.Children.Add(row.PatternKindBox);
-            row.PatternPointsBox = PatternField(row, "64", "Table points (1..1024 PWM periods per loop).");
-            row.PatternMinBox = PatternField(row, "0", "The pattern's lowest duty in % (this pin's own high time).");
-            row.PatternMaxBox = PatternField(row, "100", "The pattern's highest duty in %.");
-            row.PatternParamBox = PatternField(row, "4", "Shape number: Pulse train = pulses per loop · Stairs = step count · ignored by the other shapes.");
-            patLine.Children.Add(new TextBlock { Text = "pts", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 2, 0) });
-            patLine.Children.Add(row.PatternPointsBox);
-            patLine.Children.Add(new TextBlock { Text = "min%", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 2, 0) });
-            patLine.Children.Add(row.PatternMinBox);
-            patLine.Children.Add(new TextBlock { Text = "max%", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 2, 0) });
-            patLine.Children.Add(row.PatternMaxBox);
-            patLine.Children.Add(new TextBlock { Text = "n", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 2, 0) });
-            patLine.Children.Add(row.PatternParamBox);
+            Grid.SetColumn(row.PatternKindBox, 1);
+            patHead.Children.Add(row.PatternKindBox);
+            panel.Children.Add(patHead);
+
+            row.PatternPointsBox = PatternField(row, "64",
+                "Points: the table length — how many PWM periods one full pattern loop spans (1..4096). More points = a smoother, slower curve at the same carrier. (UART text ignores this: its length comes from the text.)");
+            row.PatternMinBox = PatternField(row, "0",
+                "Min %: the pattern curve's LOWEST duty (its floor, this pin's own high time). Example: Min 10 / Max 90 fades between 10% and 90% without ever switching fully off.");
+            row.PatternMaxBox = PatternField(row, "100",
+                "Max %: the pattern curve's HIGHEST duty (its ceiling). The shape is stretched between Min % and Max %.");
+            row.PatternParamBox = PatternField(row, "4",
+                "The shape number — its meaning rides the selected shape (the label renames itself).");
+
+            var fields = new Grid { Margin = new Thickness(0, 5, 0, 0) };
+            fields.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            fields.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            fields.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            fields.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            fields.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            fields.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            var ptsLabel = new TextBlock { Text = "Points", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0) };
+            Grid.SetRow(ptsLabel, 0); Grid.SetColumn(ptsLabel, 0);
+            fields.Children.Add(ptsLabel);
+            Grid.SetRow(row.PatternPointsBox, 0); Grid.SetColumn(row.PatternPointsBox, 1);
+            fields.Children.Add(row.PatternPointsBox);
+            var minLabel = new TextBlock { Text = "Min %", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 4, 0) };
+            Grid.SetRow(minLabel, 0); Grid.SetColumn(minLabel, 2);
+            fields.Children.Add(minLabel);
+            Grid.SetRow(row.PatternMinBox, 0); Grid.SetColumn(row.PatternMinBox, 3);
+            fields.Children.Add(row.PatternMinBox);
+
+            var maxLabel = new TextBlock { Text = "Max %", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 4, 4, 0) };
+            Grid.SetRow(maxLabel, 1); Grid.SetColumn(maxLabel, 0);
+            fields.Children.Add(maxLabel);
+            row.PatternMaxBox.Margin = new Thickness(0, 4, 0, 0);
+            Grid.SetRow(row.PatternMaxBox, 1); Grid.SetColumn(row.PatternMaxBox, 1);
+            fields.Children.Add(row.PatternMaxBox);
+            row.PatternParamLabel = new TextBlock { Text = "n", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 4, 4, 0) };
+            Grid.SetRow(row.PatternParamLabel, 1); Grid.SetColumn(row.PatternParamLabel, 2);
+            fields.Children.Add(row.PatternParamLabel);
+            row.PatternParamBox.Margin = new Thickness(0, 4, 0, 0);
+            Grid.SetRow(row.PatternParamBox, 1); Grid.SetColumn(row.PatternParamBox, 3);
+            fields.Children.Add(row.PatternParamBox);
+            panel.Children.Add(fields);
+
+            // the two text-driven kinds share one slot under the numbers
+            row.PatternTextHost = new StackPanel { Margin = new Thickness(0, 5, 0, 0) };
+            row.PatternFormulaBox = new TextBox
+            {
+                FontFamily = new FontFamily("Consolas"),
+                Text = "0.5+0.5*sin(2*pi*x)",
+                ToolTip = "Your own shape — one formula in x (the loop phase, 0..<1), u (0..1 ramp with exact ends), i (the point), n (the points). Operators + - * / % ^ · functions sin cos tan sqrt abs exp log floor ceil round min max pow · constants pi tau e. The result is the 0..1 shape (clamped), stretched between Min % and Max %. Try: u^2 · (i%2) · min(1,3*x) · 0.5+0.5*sin(2*pi*3*x) · abs(2*x-1)"
+            };
+            row.PatternFormulaBox.TextChanged += delegate { OnPatternEdited(row); };
+            row.PatternTextHost.Children.Add(row.PatternFormulaBox);
+            row.PatternUartBox = new TextBox
+            {
+                FontFamily = new FontFamily("Consolas"),
+                Text = "Hello ENF!\\r\\n",
+                ToolTip = "The text this pin transmits as TTL UART (8N1, LSB first, idle-HIGH): each character becomes start(0) + 8 data bits + stop(1). SET THE GROUP FREQUENCY = THE BAUD RATE (9600, 115200, …). Escapes: \\r \\n \\t \\0 \\\\. The table loops, so the message repeats forever — wire the pin to a USB-UART's RX (shared GND!) and open a terminal. Points/Min/Max don't apply; n = idle bits."
+            };
+            row.PatternUartBox.TextChanged += delegate { OnPatternEdited(row); };
+            row.PatternTextHost.Children.Add(row.PatternUartBox);
+            panel.Children.Add(row.PatternTextHost);
+
             row.PatternRunButton = new Button
             {
                 Content = "Run pattern",
-                MinWidth = 74,
-                Margin = new Thickness(10, 0, 0, 0),
-                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Margin = new Thickness(0, 6, 0, 0),
                 ToolTip = patternPin
-                    ? "Upload the table and loop it on this pin (needs a pattern-speaking board + the row's enable tick). Press again (Stop) to park."
+                    ? "Upload the baked table and loop it on this pin (needs the board connection + the row's enable tick + a pattern-speaking firmware). Press again (Stop) to park. Works with the oscilloscope stopped or closed."
                     : "Unavailable on this timer (no DMA request in silicon)."
             };
             row.PatternRunButton.Click += delegate { OnPatternButton(row); };
-            patLine.Children.Add(row.PatternRunButton);
-            foreach (UIElement el in patLine.Children) el.IsEnabled = patternPin;
-            panel.Children.Add(patLine);
+            panel.Children.Add(row.PatternRunButton);
 
             row.Readout = new TextBlock
             {
                 FontFamily = new FontFamily("Consolas"),
                 FontSize = 10.5,
-                Margin = new Thickness(28, 2, 0, 0),
+                Margin = new Thickness(0, 3, 0, 0),
                 TextWrapping = TextWrapping.Wrap,
                 Text = "—"
             };
             panel.Children.Add(row.Readout);
-            return panel;
+
+            var border = new Border
+            {
+                BorderBrush = new SolidColorBrush(Color.FromRgb(0x2E, 0x2E, 0x36)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(3),
+                Margin = new Thickness(0, 6, 0, 0),
+                Padding = new Thickness(6),
+                Child = panel
+            };
+            SyncPatternRowUi(row);
+            return border;
+        }
+
+        // R152: the pattern card's live honesty — the n box names
+        // itself after the selected shape (and says so when the shape
+        // ignores it), the formula/UART text shows only for its own
+        // kind, fields a kind does not use go visibly inert, and a
+        // no-DMA pin's whole pattern block stays disabled (one law for
+        // build time and every edit after it).
+        private void SyncPatternRowUi(PwmRow row)
+        {
+            if (row.PatternKindBox == null || row.PatternParamLabel == null) return;
+            bool pin = row.Info.PatternCapable;
+            int sel = row.PatternKindBox.SelectedIndex;
+            string label;
+            string tip;
+            switch (sel)
+            {
+                case 1:
+                    label = "Cycles n";
+                    tip = "Sine: cycles per table loop (1 = one arch, the classic fade; 4 = four arches per loop — SPWM-style).";
+                    break;
+                case 5:
+                    label = "Pulses n";
+                    tip = "Pulse train: pulses per loop (each pulse segment is half at Max %, half at Min %).";
+                    break;
+                case 7:
+                    label = "Steps n";
+                    tip = "Stairs: plateaus climbing from Min % to Max % across the loop.";
+                    break;
+                case 8:
+                    label = "Gamma n";
+                    tip = "Gamma sine: the exponent ×0.1 (22 = gamma 2.2 — an LED fade that LOOKS linear; 10 = plain sine; 5 = fast-rise).";
+                    break;
+                case 9:
+                    label = "Beats n";
+                    tip = "Heartbeat: beats per loop — a big thump, a smaller echo, then rest at Min %.";
+                    break;
+                case 10:
+                    label = "Steep n";
+                    tip = "Exponential: steepness (k = n/4) — bigger n hugs Min % longer, then rushes to Max % at the loop's end.";
+                    break;
+                case 11:
+                    label = "Seed n";
+                    tip = "Random: the noise seed — the same seed always bakes the same table; any other number reshuffles it.";
+                    break;
+                case PatternSelUart:
+                    label = "Idle bits n";
+                    tip = "UART: idle (mark) bits before the message and between characters (1 = tight frames; more = visible pauses).";
+                    break;
+                case PatternSelFormula:
+                    label = "n unused";
+                    tip = "The formula carries its own numbers — this box does nothing for the Formula kind.";
+                    break;
+                default:
+                    label = "n unused";
+                    tip = "This shape ignores n — it is fully set by Points + Min % + Max % (Triangle / Saw / Breathe / static).";
+                    break;
+            }
+            row.PatternParamLabel.Text = label;
+            row.PatternParamBox.ToolTip = tip;
+            row.PatternFormulaBox.Visibility = sel == PatternSelFormula
+                ? Visibility.Visible : Visibility.Collapsed;
+            row.PatternUartBox.Visibility = sel == PatternSelUart
+                ? Visibility.Visible : Visibility.Collapsed;
+            row.PatternTextHost.Visibility = sel == PatternSelFormula || sel == PatternSelUart
+                ? Visibility.Visible : Visibility.Collapsed;
+            bool tableBoxes = pin && sel != PatternSelUart;
+            row.PatternPointsBox.IsEnabled = tableBoxes;
+            row.PatternMinBox.IsEnabled = tableBoxes;
+            row.PatternMaxBox.IsEnabled = tableBoxes;
+            row.PatternParamBox.IsEnabled = pin;
+            row.PatternKindBox.IsEnabled = pin;
+            row.PatternRunButton.IsEnabled = pin;
+            row.PatternFormulaBox.IsEnabled = pin;
+            row.PatternUartBox.IsEnabled = pin;
         }
 
         // ==================================================================
@@ -553,7 +762,7 @@ namespace Enf.OcsFFT.App.Views
         {
             var box = new TextBox
             {
-                Width = 42,
+                Width = 56,
                 Text = text,
                 VerticalAlignment = VerticalAlignment.Center,
                 ToolTip = tip
@@ -562,20 +771,38 @@ namespace Enf.OcsFFT.App.Views
             return box;
         }
 
-        // R151: the pattern row's fields, read honestly (one reader for
-        // the preview cache and the wire). Returns false + the reason
-        // the row is on static duty right now.
-        private bool TryReadPattern(PwmRow row, out PwmPatternKind kind,
-            out int points, out double minDuty, out double maxDuty,
-            out int param, out string problem)
+        // R152 (R151's reader, grown up): ONE baker for every pattern
+        // source — built-in shape, the custom formula, the UART text.
+        // The preview and the wire eat the same table or neither.
+        // Returns false + the honest reason the row is on static duty.
+        private bool TryBakePattern(PwmRow row, out double[] duties, out string problem)
         {
-            kind = PwmPatternKind.Sine;
-            points = 0; minDuty = 0; maxDuty = 0; param = 1; problem = null;
+            duties = null; problem = null;
             int sel = row.PatternKindBox != null ? row.PatternKindBox.SelectedIndex : 0;
             if (sel <= 0) { problem = "static duty selected"; return false; }
-            kind = (PwmPatternKind)(sel - 1);
+            int par;
+            if (!int.TryParse((row.PatternParamBox.Text ?? "").Trim(),
+                    NumberStyles.Integer, CultureInfo.InvariantCulture, out par)
+                || par < 1) par = 1;
+            if (sel == PatternSelUart)
+            {
+                // the UART table's length comes from the TEXT (points /
+                // min / max do not apply — the cells are full-swing
+                // 0%/100%, played at carrier = baud).
+                try
+                {
+                    duties = PwmPatterns.UartDuties(
+                        UnescapeUartText(row.PatternUartBox.Text ?? ""), par);
+                    return true;
+                }
+                catch (ArgumentException ex)
+                {
+                    problem = ex.Message;
+                    return false;
+                }
+            }
             double mn, mx;
-            int pts, par;
+            int pts;
             if (!int.TryParse((row.PatternPointsBox.Text ?? "").Trim(),
                     NumberStyles.Integer, CultureInfo.InvariantCulture, out pts)
                 || pts < 1 || pts > PwmPatterns.MaxPoints)
@@ -597,26 +824,67 @@ namespace Enf.OcsFFT.App.Views
                 problem = "max% must be min%..100";
                 return false;
             }
-            if (!int.TryParse((row.PatternParamBox.Text ?? "").Trim(),
-                    NumberStyles.Integer, CultureInfo.InvariantCulture, out par)
-                || par < 1) par = 1;
-            points = pts; minDuty = mn / 100.0; maxDuty = mx / 100.0; param = par;
+            if (sel == PatternSelFormula)
+            {
+                double[] shape;
+                try
+                {
+                    shape = PatternFormula.Evaluate(row.PatternFormulaBox.Text ?? "", pts);
+                }
+                catch (PatternFormulaException ex)
+                {
+                    problem = "formula: " + ex.Message;
+                    return false;
+                }
+                duties = new double[pts];
+                double lo = mn / 100.0;
+                double span = (mx - mn) / 100.0;
+                for (int i = 0; i < pts; i++)
+                {
+                    duties[i] = lo + span * shape[i];
+                }
+                return true;
+            }
+            duties = PwmPatterns.Generate((PwmPatternKind)(sel - 1), pts,
+                mn / 100.0, mx / 100.0, par);
             return true;
+        }
+
+        // R152: the UART text's backslash escapes — a terminal line
+        // reads the way it is typed ("AT" + backslash-r backslash-n).
+        private static string UnescapeUartText(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return "";
+            var sb = new System.Text.StringBuilder(text.Length);
+            for (int i = 0; i < text.Length; i++)
+            {
+                char c = text[i];
+                if (c == '\\' && i + 1 < text.Length)
+                {
+                    char e = text[i + 1];
+                    if (e == 'r') { sb.Append('\r'); i++; continue; }
+                    if (e == 'n') { sb.Append('\n'); i++; continue; }
+                    if (e == 't') { sb.Append('\t'); i++; continue; }
+                    if (e == '0') { sb.Append('\0'); i++; continue; }
+                    if (e == '\\') { sb.Append('\\'); i++; continue; }
+                }
+                sb.Append(c);
+            }
+            return sb.ToString();
         }
 
         private void OnPatternEdited(PwmRow row)
         {
             if (_building) return;
+            SyncPatternRowUi(row);
             RefreshPatternCache(row);
             RenderPreview();
         }
 
         private void RefreshPatternCache(PwmRow row)
         {
-            PwmPatternKind kind; int points, param; double mn, mx; string problem;
-            row.PatternDuties = TryReadPattern(row, out kind, out points, out mn, out mx, out param, out problem)
-                ? PwmPatterns.Generate(kind, points, mn, mx, param)
-                : null;
+            double[] baked; string problem;
+            row.PatternDuties = TryBakePattern(row, out baked, out problem) ? baked : null;
         }
 
         private void OnPatternButton(PwmRow row)
@@ -641,8 +909,8 @@ namespace Enf.OcsFFT.App.Views
                 HintText.Text = "Tick the row's enable first — a pattern drives the pin like Apply does.";
                 return;
             }
-            PwmPatternKind kind; int points, param; double mn, mx; string problem;
-            if (!TryReadPattern(row, out kind, out points, out mn, out mx, out param, out problem))
+            double[] duties; string problem;
+            if (!TryBakePattern(row, out duties, out problem))
             {
                 HintText.Text = "⚠ " + row.Info + " pattern: " + problem + " — nothing was sent.";
                 return;
@@ -654,7 +922,6 @@ namespace Enf.OcsFFT.App.Views
                 HintText.Text = "⚠ TIM" + row.Group.Timer + " has no solvable plan — a pattern needs its group's frequency first.";
                 return;
             }
-            double[] duties = PwmPatterns.Generate(kind, points, mn, mx, param);
             row.PatternDuties = duties;
             uint[] table = PwmPatterns.CcrTable(duties, plan.Arr, row.Info.IsNegative);
             var request = new Enf.OcsFFT.Transport.EnfPwmPatternRequest
@@ -662,12 +929,11 @@ namespace Enf.OcsFFT.App.Views
                 Output = row.OutputIndex,
                 Psc = plan.Psc,
                 Arr = plan.Arr,
-                Points = points,
+                Points = duties.Length,
                 Dtg = GroupDtg(row.Group),
                 Invert = row.InvertBox.IsChecked == true ? 1 : 0
             };
-            Enf.OcsFFT.Transport.EnfDevice board =
-                Enf.OcsFFT.App.Services.ScopeTapHub.LiveBoard;
+            Enf.OcsFFT.Transport.EnfDevice board = SessionBoard();
             if (board == null || _applyBusy) return;
             _applyBusy = true;
             SetWireButtons(false);
@@ -703,8 +969,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void StopPattern(PwmRow row)
         {
-            Enf.OcsFFT.Transport.EnfDevice board =
-                Enf.OcsFFT.App.Services.ScopeTapHub.LiveBoard;
+            Enf.OcsFFT.Transport.EnfDevice board = SessionBoard();
             if (board == null || _applyBusy || !_hardwareLive) return;
             _applyBusy = true;
             SetWireButtons(false);
@@ -859,7 +1124,6 @@ namespace Enf.OcsFFT.App.Views
 
         private void RenderPreview()
         {
-            const int N = 4096;
             // the anchor: the LONGEST period among solvable groups
             double anchorTicks = 0;
             foreach (PwmGroup group in _groups)
@@ -876,7 +1140,39 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             double windowTicks = anchorTicks * PreviewPeriods();
+            // R152 (his «پترن‌ها درست چاپ نمی‌شن»): a pattern's story is
+            // its whole LOOP — Points periods, not a few carrier
+            // periods. Stretch the window to the longest designed
+            // loop so the full table is always on screen (before, a
+            // 64-point Breathe showed its first ~2 points: a flat,
+            // nearly-constant duty — "patterns don't print").
+            foreach (PwmRow row in _rows)
+            {
+                PwmClockSolver.PwmClockPlan loopPlan = row.Group.Plan;
+                if (loopPlan != null && !loopPlan.Refused
+                    && row.PatternDuties != null && row.PatternDuties.Length > 0)
+                {
+                    windowTicks = Math.Max(windowTicks,
+                        (double)loopPlan.Divider * row.PatternDuties.Length);
+                }
+            }
             _previewSpanSeconds = windowTicks / _timerClockHz;
+            // the sample budget follows the span: ~32 samples per
+            // fastest carrier period in view, bounded (the lane
+            // chart's own MinMax LOD draws the rest).
+            double fastestTicks = 0;
+            foreach (PwmGroup group in _groups)
+            {
+                if (group.Plan != null && !group.Plan.Refused
+                    && (double)group.Plan.Divider > 0)
+                {
+                    fastestTicks = fastestTicks <= 0
+                        ? (double)group.Plan.Divider
+                        : Math.Min(fastestTicks, (double)group.Plan.Divider);
+                }
+            }
+            double periodsInView = fastestTicks > 0 ? windowTicks / fastestTicks : 1.0;
+            int N = (int)Math.Min(131072.0, Math.Max(4096.0, periodsInView * 32.0));
             double rateHz = N / _previewSpanSeconds;
 
             // lanes: the outputs take lanes 0..count-1; the rest dim out
@@ -888,7 +1184,9 @@ namespace Enf.OcsFFT.App.Views
                 LaneChart.SetLaneName(row.OutputIndex, row.Info.PinName);
                 LaneChart.SetLaneBadge(row.OutputIndex,
                     "TIM" + row.Info.Timer + " CH" + row.Info.Channel
-                    + (row.Info.IsNegative ? "N" : ""));
+                    + (row.Info.IsNegative ? "N" : "")
+                    + (row.EnableBox != null && row.EnableBox.IsChecked == true
+                        ? "" : " \u00b7 off"));
             }
 
             var words = new uint[N];
@@ -939,12 +1237,15 @@ namespace Enf.OcsFFT.App.Views
         private bool PreviewLevel(PwmRow row, double tTicks)
         {
             bool invert = row.InvertBox != null && row.InvertBox.IsChecked == true;
-            bool enabled = row.EnableBox != null && row.EnableBox.IsChecked == true;
             PwmClockSolver.PwmClockPlan plan = row.Group.Plan;
-            if (!enabled || plan == null || plan.Refused)
+            if (plan == null || plan.Refused)
             {
-                return invert;   // parked: the idle level (polarity-aware)
+                return invert;   // no solvable frequency: the idle level
             }
+            // R152: the preview DRAWS THE DESIGN — an unticked row still
+            // shows the waveform it would play (its badge says 'off').
+            // Before, designing a pattern on an unticked row previewed
+            // as a flat line: indistinguishable from a broken pattern.
             double periodTicks = plan.Divider;
             double k = plan.Psc + 1.0;
             double dutyHere = row.DutyFraction;
@@ -1116,8 +1417,7 @@ namespace Enf.OcsFFT.App.Views
                 if (TryCollectActions(row, out one)) actions.AddRange(one);
             }
             if (actions.Count == 0) { _liveTimer.Stop(); return; }
-            Enf.OcsFFT.Transport.EnfDevice board =
-                Enf.OcsFFT.App.Services.ScopeTapHub.LiveBoard;
+            Enf.OcsFFT.Transport.EnfDevice board = SessionBoard();
             if (!_hardwareLive || board == null) { _liveTimer.Stop(); return; }
             _applyBusy = true;
             Enf.OcsFFT.Transport.EnfDevice captured = board;
@@ -1166,8 +1466,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void SendActions(List<PwmAction> actions)
         {
-            Enf.OcsFFT.Transport.EnfDevice board =
-                Enf.OcsFFT.App.Services.ScopeTapHub.LiveBoard;
+            Enf.OcsFFT.Transport.EnfDevice board = SessionBoard();
             if (!_hardwareLive || board == null)
             {
                 HintText.Text = "Apply is locked — no live board with a PWM descriptor (start a board run on the scope, then Refresh board).";
@@ -1290,8 +1589,7 @@ namespace Enf.OcsFFT.App.Views
         {
             if (StatusText == null) return;
             int running = 0;
-            Enf.OcsFFT.Transport.EnfDevice board =
-                Enf.OcsFFT.App.Services.ScopeTapHub.LiveBoard;
+            Enf.OcsFFT.Transport.EnfDevice board = SessionBoard();
             if (board != null && _hardwareLive)
             {
                 foreach (PwmRow row in _rows)

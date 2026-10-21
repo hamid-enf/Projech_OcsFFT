@@ -17742,8 +17742,8 @@ def check_r151_pwm_patterns():
         problems.append("SET_PWM_PATTERN_DATA opcode drift between the trees")
     if "ENF_CAPS_PATTERN_PWM" not in enf_h or "0x19F" not in enf_h:
         problems.append("caps must carry pattern bit7 (ENF_HW_CAPS 0x19F)")
-    if "ENF_PAT_MAX_POINTS" not in enf_h or "1024u" not in enf_h:
-        problems.append("the 1024-point table ceiling must be named in enf.h")
+    if "ENF_PAT_MAX_POINTS" not in enf_h or "4096u" not in enf_h:
+        problems.append("the table ceiling must be named in enf.h (4096 since R152)")
     pwm_c = read_text(os.path.join(FIRMWARE, "enf_pwm.c")).decode("utf-8-sig")
     for token, why in (("ENF_PwmPatternCommand", "the plan core"),
                        ("ENF_PwmPatternDataCommand", "the chunk core"),
@@ -17782,6 +17782,91 @@ def check_r151_pwm_patterns():
                        ("_patternCapable", "the caps bit7 gate")):
         if token not in win:
             problems.append("the rack must carry " + why)
+    return problems
+
+
+def check_r152_pattern_room_and_session():
+    """R152 — his R151 bench verdicts. (1) Digital Output is its OWN
+    instrument: the board connection belongs to the APP (BoardSession),
+    the scope only borrows it, its teardown stops the STREAM and never
+    disposes the device, and the rack opens the connection itself —
+    Run/Stop pattern can never again depend on the oscilloscope
+    acquiring. (2) The rack is cards, not a line: full-width fader,
+    labeled field pairs, the n box naming itself per shape. (3) The
+    preview spans the whole pattern loop and draws the design even
+    for an unticked row (an 'off' badge, not a flat lie). (4) The
+    table grows to 4096 (five homes, one number), the shape library
+    widens (sine cycles + GammaSine/Heartbeat/Exponential/Random),
+    and the two text kinds land: a custom FORMULA (PatternFormula)
+    and UART-over-PWM (PwmPatterns.UartDuties at carrier = baud)."""
+    problems = []
+    enf_h = read_text(os.path.join(FIRMWARE, "enf.h")).decode("utf-8-sig")
+    import re
+    m = re.search(r"#define\s+ENF_PAT_MAX_POINTS\s+(\d+)u", enf_h)
+    ceiling = int(m.group(1)) if m else None
+    gens = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "PwmPatterns.cs")).decode("utf-8-sig")
+    m2 = re.search(r"MaxPoints = (\d+);", gens)
+    mirror = read_text(os.path.join(ROOT, "tools", "mirrors", "mirror_r151_pwm_patterns.py")).decode("utf-8")
+    m3 = re.search(r"PAT_MAX = (\d+)", mirror)
+    devtest = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport", "EnfDeviceSelfTest.cs")).decode("utf-8-sig")
+    if ceiling != 4096 or not m2 or int(m2.group(1)) != ceiling or not m3 or int(m3.group(1)) != ceiling:
+        problems.append("the 4096 ceiling must agree: enf.h / PwmPatterns.MaxPoints / mirror PAT_MAX")
+    if "points > 4096" not in devtest or "new uint[4096]" not in devtest:
+        problems.append("the fake board must enforce/hold the 4096 table")
+    for kind in ("GammaSine", "Heartbeat", "Exponential", "Random"):
+        if kind not in gens:
+            problems.append("PwmPatterns missing the R152 shape " + kind)
+    if "UartDuties" not in gens:
+        problems.append("PwmPatterns missing the UART table builder")
+    formula_path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "PatternFormula.cs")
+    if not os.path.exists(formula_path):
+        problems.append("PatternFormula.cs (the custom-shape mechanism) is missing")
+    else:
+        formula = read_text(formula_path).decode("utf-8-sig")
+        for token, why in (("PatternFormulaException", "named parse errors"),
+                           ("public static double[] Evaluate", "the baker"),
+                           ("\"tau\"", "the tau constant")):
+            if token not in formula:
+                problems.append("PatternFormula must carry " + why)
+    session_path = os.path.join(SOLUTION, "src", "OcsFFT.App", "Services", "BoardSession.cs")
+    if not os.path.exists(session_path):
+        problems.append("BoardSession.cs (the app-owned board connection) is missing")
+    else:
+        session = read_text(session_path).decode("utf-8-sig")
+        for token, why in (("EnsureOpen", "the one open door"),
+                           ("CreateSerialUdp", "the one construction site"),
+                           ("Shutdown()", "the one close"),
+                           ("ScopeTapHub.SetLiveBoard", "the session publishes the handle")):
+            if token not in session:
+                problems.append("BoardSession must carry " + why)
+    scope = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
+    if "BoardSession.EnsureOpen(link)" not in scope:
+        problems.append("the scope must BORROW the app session at run start")
+    if "CreateSerialUdp" in scope:
+        problems.append("the scope must not construct its own device anymore (BoardSession owns it)")
+    if "NO Close/Dispose" not in scope:
+        problems.append("the scope teardown must return the borrowed device, not dispose it")
+    if "ScopeTapHub.SetLiveBoard" in scope:
+        problems.append("LiveBoard publication moved to BoardSession — the scope must not publish/clear it")
+    app = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "App.xaml.cs")).decode("utf-8-sig")
+    if "BoardSession.Shutdown()" not in app:
+        problems.append("App.OnExit must close the board session")
+    win = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "DigitalScopeWindow.xaml.cs")).decode("utf-8-sig")
+    for token, why in (("BoardSession.Device", "the session read"),
+                       ("EnsureBoardAsync", "the rack opens the connection itself"),
+                       ("SyncPatternRowUi", "the per-shape row honesty"),
+                       ("PatternFormulaBox", "the formula text"),
+                       ("PatternUartBox", "the UART text"),
+                       ("\"Idle bits n\"", "the UART n label"),
+                       ("\"Cycles n\"", "the sine-cycles n label"),
+                       ("(double)loopPlan.Divider * row.PatternDuties.Length", "the preview spans the whole loop"),
+                       ("\\u00b7 off", "the 'off' lane badge")):
+        if token not in win:
+            problems.append("the rack must carry " + why)
+    if "ScopeTapHub.LiveBoard" in win:
+        problems.append("the rack reads the session now, never the scope-run handle")
+    if "Width = 170" in win:
+        problems.append("the fader must stretch on its own line (the old fixed 170px is gone)")
     return problems
 
 CHECKS = [
@@ -30903,8 +30988,16 @@ def check_r86_udp_sender_pin_round():
 
     with open(os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.App', 'Views', 'OscilloscopeWindow.xaml.cs'), 'r', encoding='utf-8-sig') as f:
         ow = f.read()
-    if ow.count('link.SourceIp') != 2:
-        problems.append('BOTH window sites (the device construction and the firewall elevation) must carry the pin')
+    # R152: the device construction moved into BoardSession (the app owns
+    # the connection), so the pin now lives in TWO files: the window keeps
+    # the firewall elevation's copy, the session carries the construction's.
+    with open(os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.App', 'Services', 'BoardSession.cs'), 'r', encoding='utf-8-sig') as f:
+        bs = f.read()
+    if ow.count('link.SourceIp') != 1:
+        problems.append('the window keeps its firewall-elevation pin site (link.SourceIp)')
+    if bs.count('link.SourceIp') != 2:
+        problems.append('BoardSession must carry the pin TWICE: the device construction and the endpoint key '
+                        '(a changed pin must rebuild the session, never reuse a foreign-pinned one)')
 
     with open(os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.App', 'Services', 'FirewallGate.cs'), 'r', encoding='utf-8-sig') as f:
         fw_raw = f.read()
@@ -36564,6 +36657,7 @@ def check_r149_duty_precision_round():
 
 
 CHECKS.extend([
+    ("R152 the pattern-room + independence round (his R151 bench: 'patterns do not print on the chart', 'why must Run depend on the scope being on?!', 'the left rack is far too linear'): the board connection becomes the APP's (BoardSession — the scope borrows it, teardown returns it, the rack opens it itself; Digital Output works with the scope stopped/closed/never opened); the rack becomes per-output cards (identity line, full-width Live fader, pattern kind + labeled field pairs, the n box naming itself per shape, full-width Run pattern); the preview spans the whole pattern loop at an adaptive sample budget and draws the design for unticked rows too (an 'off' badge instead of a flat lie); the table ceiling grows 1024 -> 4096 in all five homes; sine gains cycles (n), four shapes join (GammaSine, Heartbeat, Exponential, seeded Random), a custom FORMULA kind (PatternFormula: x/u/i/n + functions) and a UART-TEXT kind (8N1 at carrier=baud) ride the same DMA engine. Mirror: mirror_r151_pwm_patterns.py (74)", check_r152_pattern_room_and_session),
     ("R151 the PWM pattern round (his order: standard variable-PWM algorithms on every PWM timer/channel, board-supported, zero CPU overhead): SET_PWM_PATTERN 0x1A + binary table chunks 0x1B with the FNV-1a content sum in the echo; the rotate-by-two update-DMA engine (DMA2 pool; TIM12 honestly pattern-less — no DMA request in its silicon; the three-phase DMAR burst is the next phase); seven host generators + the rack pattern row with live preview; caps 0x19F + descriptor v3. Plus the caught bug: the C# PWM echo tags were shifted one tag against the firmware since R148 (the board applied while the app misread every echo) — fixed and pinned equal against enf.h forever. Mirror: mirror_r151_pwm_patterns.py (60) + C batteries 201/138", check_r151_pwm_patterns),
     ("R150 the live-fader round (his bench: 2 selftest fails on the new duty law's anchor + the marker leak persisted + his order for a per-channel live duty slider under Apply): AnchorFrac's bounded extrapolation lands the born-mid-pulse cycle (R282i cards ride the current law); the marker leak is closed at every door (ClipToBounds cell, no stock label, live+pan-synchronous clamps, boxes too); each PWM channel grows a 0..100 Live fader — two-way with the % box, ~12 Hz trailing-edge sends moving only the CCR, pair mutual-exclusion, echo-truth readouts. Mirror: mirror_r149_duty_precision.py (38 laws)", check_r150_live_fader_round),
     ("R149 the duty-precision round (his bench: duty decimals too weak + a marker visual bug + ONE stale selftest golden): DeepMeasure duty refines both edges to their MID crossings (the integer (f-r)/count law retires; every pinned fixture stays exact); LaneMeasurements duty becomes the span ratio with a reported resolution (the trailing-high flaw dies); F3 percent everywhere duty is read; the facade clamps time markers into the visible window + hard-limits the X axis to the data region (no more marker in the rail); WireSelfTest's full-frame golden trued to the CRC-16 v2 literal with the v1-rejection card beside it. Mirror-first: mirror_r149_duty_precision.py (31 laws)", check_r149_duty_precision_round),

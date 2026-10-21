@@ -935,6 +935,22 @@ namespace Enf.OcsFFT.Transport
                     EnfPwmPatternEcho patStopped = device.SetPwmPatternStop(7);
                     SelfTest.Check(!patStopped.Running && !fakePwm.PatternIsRunning(7),
                         "R151: the pattern stop parks the pin");
+                    // ---- R152: the full 4096-point table (17 chunks) ----
+                    double[] bigDuties = PwmPatterns.Generate(
+                        PwmPatternKind.Sine, 4096, 0.0, 1.0, 3);
+                    uint[] bigTable = PwmPatterns.CcrTable(bigDuties, plan5.Arr, false);
+                    EnfPwmPatternEcho bigEcho = device.SetPwmPattern(
+                        new EnfPwmPatternRequest
+                        {
+                            Output = 7, Psc = plan5.Psc, Arr = plan5.Arr,
+                            Points = 4096, Dtg = 0, Invert = 0
+                        }, bigTable);
+                    SelfTest.Check(bigEcho.Running && bigEcho.Points == 4096
+                        && bigEcho.Received == 4096
+                        && bigEcho.Sum == EnfPwmPatternRequest.TableSum(bigTable)
+                        && fakePwm.PatternWord(7, 4095) == bigTable[4095]
+                        && fakePwm.PatternWord(7, 2048) == bigTable[2048],
+                        "R152: a max-size 4096-point table rides the chunk law whole (17 frames, content-verified)");
                     // wire goldens (mirror_r151 t_wire): the config frame
                     // for output 7 / 1 kHz / 64 pts and one 4-word chunk
                     byte[] patPayload = new EnfPwmPatternRequest
@@ -1430,7 +1446,7 @@ namespace Enf.OcsFFT.Transport
             public int Points;
             public int Received;
             public uint Sum;
-            public uint[] Table = new uint[1024];
+            public uint[] Table = new uint[4096];   // R152: the board's table ceiling
         }
         private readonly FakePattern[] _pat =
             new FakePattern[] { new FakePattern(), new FakePattern(),
@@ -1935,7 +1951,7 @@ namespace Enf.OcsFFT.Transport
             }
             bool wide = (FakePwmTable[4 * output + 3] & 0x04) != 0;
             bool canPat = (FakePwmTable[4 * output + 3] & 0x10) != 0;
-            if (!canPat || !havePsc || !haveArr || points < 1 || points > 1024
+            if (!canPat || !havePsc || !haveArr || points < 1 || points > 4096
                 || arr < 1 || (!wide && arr > 0xFFFF))
             {
                 Respond(cmd, seq, EnfProtocol.StParam, new byte[0]);

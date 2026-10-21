@@ -281,6 +281,18 @@ namespace Enf.OcsFFT.App
             catch (Exception)
             {
             }
+            // R152: the app session's one close — the board device is
+            // no longer disposed by any scope teardown (it is borrowed
+            // per run; the Digital Output rack opens it too). After the
+            // teardown drain above, the session closes: blind STOP to
+            // the board, serial + UDP released.
+            try
+            {
+                Enf.OcsFFT.App.Services.BoardSession.Shutdown();
+            }
+            catch (Exception)
+            {
+            }
             // R94: stop the freeze watchdog's timers (tidy shutdown).
             if (_freezeMonitorTimer != null)
             {

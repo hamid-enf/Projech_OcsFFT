@@ -219,7 +219,7 @@ extern "C" {
 #define ENF_CMD_SET_PWM_PATTERN       0x1A
 #define ENF_CMD_SET_PWM_PATTERN_DATA  0x1B
 #define ENF_TAG_PAT_POINTS     0x3F  /* u16: table length 1..ENF_PAT_MAX_POINTS */
-#define ENF_PAT_MAX_POINTS     1024u
+#define ENF_PAT_MAX_POINTS     4096u /* R152: 1024 -> 4096 (his long custom tables: formula/UART text need the room; 4 slots x 4096 x 4 B = 64 KiB of D1 bss — the pattern pool is the only big static here, and it still leaves the AXI SRAM mostly empty. The u16 wire fields (points / received) already cover it; DMA NDTR is 16-bit too) */
 #define ENF_TAG_PAT_E_POINTS   0x4E  /* u16 */
 #define ENF_TAG_PAT_E_RECEIVED 0x4F  /* u16: words stored so far (progress) */
 #define ENF_TAG_PAT_E_SUM      0x50  /* u32: FNV-1a over the stored words' LE bytes */
@@ -501,7 +501,7 @@ typedef struct {
 typedef struct {
     uint8_t  configured;   /* a pattern RUN frame stored a valid plan */
     uint8_t  running;      /* the port's DMA is playing this table */
-    uint16_t points;       /* the plan's table length (1..1024) */
+    uint16_t points;       /* the plan's table length (1..ENF_PAT_MAX_POINTS) */
     uint16_t received;     /* words of THIS output's upload so far */
     uint16_t psc;
     uint32_t arr;
