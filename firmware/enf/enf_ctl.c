@@ -1,4 +1,4 @@
-/*
+﻿/*
  * enf_ctl.c — the ENF-CTL v1.1 command plane: the buffer-scan parser and
  * the dispatcher (response cache, execution, statuses, the config-first
  * and order gates). The serial plane is RECEIVE-ONLY on the device: every
@@ -500,6 +500,49 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
             return dac_st;
         }
         dev->echo_len = ENF_DacEcho(&dev->dac, dev->dac.last_channel,
+                                    dev->echo, ENF_ECHO_BUF);
+        ck = ENF_Crc16(dev->echo, dev->echo_len);
+        if ((uint32_t)2 + dev->echo_len > ENF_RESP_BUF) {
+            return ENF_ST_OVERRUN;
+        }
+        o = (uint16_t)(o + wr16b(b + o, ck));
+        memcpy(b + o, dev->echo, dev->echo_len);
+        o = (uint16_t)(o + dev->echo_len);
+        break;
+    }
+
+    case ENF_CMD_SET_PWM_PATTERN: {
+        uint8_t pat_st;
+        uint16_t ck;
+        /* R151: the pattern plan + (on the sibling command) its table.
+         * The echo carries the output's own plan/progress/sum — the
+         * host verifies CONTENT (FNV-1a), not just counts. */
+        pat_st = ENF_PwmPatternCommand(dev, payload, len);
+        if (pat_st != ENF_ST_OK) {
+            return pat_st;
+        }
+        dev->echo_len = ENF_PwmPatternEcho(&dev->pwm, dev->pwm.last_pat_output,
+                                    dev->echo, ENF_ECHO_BUF);
+        ck = ENF_Crc16(dev->echo, dev->echo_len);
+        if ((uint32_t)2 + dev->echo_len > ENF_RESP_BUF) {
+            return ENF_ST_OVERRUN;
+        }
+        o = (uint16_t)(o + wr16b(b + o, ck));
+        memcpy(b + o, dev->echo, dev->echo_len);
+        o = (uint16_t)(o + dev->echo_len);
+        break;
+    }
+
+    case ENF_CMD_SET_PWM_PATTERN_DATA: {
+        uint8_t pat_st;
+        uint16_t ck;
+        /* the binary table plane (0x1B): same echo law, completion
+         * applies — only the frame shape differs (the DAC_DATA law). */
+        pat_st = ENF_PwmPatternDataCommand(dev, payload, len);
+        if (pat_st != ENF_ST_OK) {
+            return pat_st;
+        }
+        dev->echo_len = ENF_PwmPatternEcho(&dev->pwm, dev->pwm.last_pat_output,
                                     dev->echo, ENF_ECHO_BUF);
         ck = ENF_Crc16(dev->echo, dev->echo_len);
         if ((uint32_t)2 + dev->echo_len > ENF_RESP_BUF) {

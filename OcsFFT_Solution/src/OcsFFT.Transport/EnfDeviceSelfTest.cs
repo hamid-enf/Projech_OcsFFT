@@ -844,7 +844,7 @@ namespace Enf.OcsFFT.Transport
             }
 
             // ---- R148: descriptor v2 + SET_PWM + the solver's goldens ---
-            // The board introduces itself (caps 0x11F, the model name,
+            // The board introduces itself (caps 0x19F since R151, the model name,
             // the 8-output table); the host plans integers (the
             // mirror's own numbers), the fake board (a mini enf_pwm.c)
             // obeys and echoes — every field verified.
@@ -878,7 +878,8 @@ namespace Enf.OcsFFT.Transport
                 {
                     device.Open();
                     DeviceCapabilities caps = device.Capabilities;
-                    SelfTest.Check(caps.HwCaps == 0x11F
+                    SelfTest.Check(caps.HwCaps == 0x19F
+                        && caps.PwmOutputs[0].PatternCapable && !caps.PwmOutputs[3].PatternCapable
                         && caps.Model.Contains("EWB-NANO-FULL V6")
                         && caps.PwmOutputs.Count == 8
                         && caps.PwmOutputs[1].PinName == "PB14" && caps.PwmOutputs[1].IsNegative
@@ -886,7 +887,7 @@ namespace Enf.OcsFFT.Transport
                         && caps.PwmOutputs[5].Complementary && caps.PwmOutputs[6].Complementary
                         && caps.PwmOutputs[5].Timer == caps.PwmOutputs[6].Timer
                         && caps.PwmOutputs[5].Channel == caps.PwmOutputs[6].Channel,
-                        "R148: the v2 descriptor lands in the caps (0x11F, model name, 8 outputs, the TIM17 pair)");
+                        "R148+R151: the descriptor lands in the caps (0x19F, model name, 8 outputs, TIM12 alone pattern-less)");
 
                     EnfPwmEcho echo = device.SetPwm(new EnfPwmRequest
                     {
@@ -910,6 +911,76 @@ namespace Enf.OcsFFT.Transport
                     catch (ArgumentOutOfRangeException) { refused = true; }
                     SelfTest.Check(refused,
                         "R148: an output the board never described refuses locally (output 8)");
+                    // ---- R151: SET_PWM_PATTERN end-to-end ----
+                    // a 300-point sine (2 chunks at 255 words), verified
+                    // counts + CONTENT (the FNV sum); the fake's table
+                    // must hold our exact words; a stop parks it.
+                    var plan5 = PwmClockSolver.Solve(240000000.0, 1000.0, true);
+                    double[] patDuties = PwmPatterns.Generate(
+                        PwmPatternKind.Sine, 300, 0.0, 1.0, 1);
+                    uint[] patTable = PwmPatterns.CcrTable(patDuties, plan5.Arr, false);
+                    EnfPwmPatternEcho patEcho = device.SetPwmPattern(
+                        new EnfPwmPatternRequest
+                        {
+                            Output = 7, Psc = plan5.Psc, Arr = plan5.Arr,
+                            Points = 300, Dtg = 0, Invert = 0
+                        }, patTable);
+                    SelfTest.Check(patEcho.Running && patEcho.Points == 300
+                        && patEcho.Received == 300
+                        && patEcho.Sum == EnfPwmPatternRequest.TableSum(patTable)
+                        && fakePwm.PatternIsRunning(7)
+                        && fakePwm.PatternWord(7, 150) == patTable[150]
+                        && fakePwm.PatternWord(7, 0) == patTable[0],
+                        "R151: a 300-point pattern uploads in chunks; the echo proves counts + content");
+                    EnfPwmPatternEcho patStopped = device.SetPwmPatternStop(7);
+                    SelfTest.Check(!patStopped.Running && !fakePwm.PatternIsRunning(7),
+                        "R151: the pattern stop parks the pin");
+                    // wire goldens (mirror_r151 t_wire): the config frame
+                    // for output 7 / 1 kHz / 64 pts and one 4-word chunk
+                    byte[] patPayload = new EnfPwmPatternRequest
+                    {
+                        Output = 7, Psc = 0, Arr = 239999, Points = 64, Dtg = -1, Invert = -1
+                    }.BuildPayload();
+                    SelfTest.Check(Hex(patPayload)
+                        == "3801073901013A0200003B047FA903003F024000",
+                        "R151: the SET_PWM_PATTERN payload golden");
+                    byte[] chunkPayload = EnfPwmPatternRequest.BuildChunkPayload(
+                        7, new uint[] { 0, 60000, 120000, 240000 }, 0, 4);
+                    SelfTest.Check(Hex(chunkPayload)
+                        == "070004000000000060EA0000C0D4010080A90300",
+                        "R151: the SET_PWM_PATTERN_DATA chunk golden");
+                    SelfTest.Check(EnfPwmPatternRequest.TableSum(
+                        new uint[] { 18000, 30000, 42000, 60000 }) == 0x24E06B96u,
+                        "R151: the FNV-1a content sum is the firmware's literal (0x24E06B96)");
+                    // the literal-byte echo card: bytes written from the
+                    // FIRMWARE's tag law (enf.h), NOT from our constants —
+                    // a drift between the two trees dies HERE (the R148
+                    // shifted-echo bug survived because fake and parser
+                    // shared the wrong constants).
+                    {
+                        byte[] echoTags = new byte[]
+                        {
+                            0x47, 1, 0,                    // output 0
+                            0x48, 2, 3, 0,                 // PSC 3
+                            0x49, 4, 0x5F, 0xEA, 0, 0,     // ARR 59999
+                            0x4A, 4, 0x50, 0x46, 0, 0,     // CCR 18000
+                            0x4B, 1, 24,                   // DTG 24
+                            0x4C, 1, 0,                    // invert 0
+                            0x4D, 1, 1                     // running
+                        };
+                        ushort ck = EnfProtocol.Crc16(echoTags, 0, echoTags.Length);
+                        byte[] body = EnfTestBytes.Concat(
+                            new[] { (byte)(ck & 0xFF), (byte)((ck >> 8) & 0xFF) }, echoTags);
+                        EnfPwmEcho parsedEcho; string parseErr;
+                        bool ok = EnfPwmEcho.TryVerifyEcho(body, out parsedEcho, out parseErr)
+                            && parsedEcho.Psc == 3 && parsedEcho.Arr == 59999
+                            && parsedEcho.Ccr == 18000 && parsedEcho.Dtg == 24
+                            && !parsedEcho.Invert && parsedEcho.Running;
+                        SelfTest.Check(ok,
+                            "R151: the PWM echo parses the FIRMWARE's literal tag bytes (the R148 shift regression guard)",
+                            parseErr);
+                    }
+
                 }
                 // an old flash: BAD_CMD on 0x19 — the loud refusal, and a
                 // v1-only descriptor that leaves the rack table empty
@@ -943,6 +1014,40 @@ namespace Enf.OcsFFT.Transport
                     catch (InvalidOperationException ex) { refused = true; why = ex.Message; }
                     SelfTest.Check(refused && why != null && why.Contains("CCR=18007"),
                         "R148: a lying echo refuses with the numbers (CCR=18007 named)",
+                        why);
+                }
+                // a corrupted pattern sum: the upload must refuse
+                var fakeSumLiar = new FakeEnfBoard { PatternSumLies = true };
+                using (EnfDevice device = new EnfDevice(fakeSumLiar, fakeSumLiar.Source, null))
+                {
+                    device.Open();
+                    bool refused = false; string why = null;
+                    try
+                    {
+                        device.SetPwmPattern(new EnfPwmPatternRequest
+                        { Output = 7, Psc = 0, Arr = 239999, Points = 2 },
+                            new uint[] { 1000, 2000 });
+                    }
+                    catch (InvalidOperationException ex) { refused = true; why = ex.Message; }
+                    SelfTest.Check(refused && why != null && why.Contains("not the table we sent"),
+                        "R151: a lying content sum refuses the upload (table identity is verified)",
+                        why);
+                }
+                // a pre-R151 flash: BAD_CMD on 0x1A refuses loudly
+                var fakeNoPat = new FakeEnfBoard { PatternBadCmd = true };
+                using (EnfDevice device = new EnfDevice(fakeNoPat, fakeNoPat.Source, null))
+                {
+                    device.Open();
+                    bool refused = false; string why = null;
+                    try
+                    {
+                        device.SetPwmPattern(new EnfPwmPatternRequest
+                        { Output = 7, Psc = 0, Arr = 239999, Points = 2 },
+                            new uint[] { 1000, 2000 });
+                    }
+                    catch (InvalidOperationException ex) { refused = true; why = ex.Message; }
+                    SelfTest.Check(refused,
+                        "R151: a pre-R151 flash refuses the pattern plan loudly (no silent no-op)",
                         why);
                 }
             }
@@ -1296,6 +1401,8 @@ namespace Enf.OcsFFT.Transport
         public bool PwmBadCmd;        // an OLD flash: 0x19 -> ST_BAD_CMD
         public bool PwmOldFlash;      // a v1-only GET_INFO (no 0x40..0x42)
         public bool PwmEchoLies;      // the echo reports a wrong CCR
+        public bool PatternBadCmd;    // R151: a pre-R151 flash: 0x1A -> ST_BAD_CMD
+        public bool PatternSumLies;   // R151: the echo's content sum is off by one
         private sealed class FakePwmOutput
         {
             public bool Running;
@@ -1307,12 +1414,28 @@ namespace Enf.OcsFFT.Transport
         }
         private static readonly byte[] FakePwmTable = new byte[]
         {
-            1, 1, 0x08, 0x08,   1, 2, 0x1E, 0x0A,   1, 3, 0x11, 0x0A,
-            12, 2, 0x1F, 0x00,  16, 1, 0x18, 0x08,  17, 1, 0x19, 0x09,
-            17, 1, 0x17, 0x0B,  5, 1, 0x7A, 0x04
+            1, 1, 0x08, 0x18,   1, 2, 0x1E, 0x1A,   1, 3, 0x11, 0x1A,
+            12, 2, 0x1F, 0x00,  16, 1, 0x18, 0x18,  17, 1, 0x19, 0x19,
+            17, 1, 0x17, 0x1B,  5, 1, 0x7A, 0x14
         };
         private static readonly byte[] FakePwmPinNames =
             Encoding.ASCII.GetBytes("PA3\0PA6\0PF7");
+        // R151: the fake's pattern core state (mini enf_pwm.c)
+        private sealed class FakePattern
+        {
+            public bool Configured;
+            public bool Running;
+            public int Psc;
+            public uint Arr;
+            public int Points;
+            public int Received;
+            public uint Sum;
+            public uint[] Table = new uint[1024];
+        }
+        private readonly FakePattern[] _pat =
+            new FakePattern[] { new FakePattern(), new FakePattern(),
+                new FakePattern(), new FakePattern(), new FakePattern(),
+                new FakePattern(), new FakePattern(), new FakePattern() };
         private readonly FakePwmOutput[] _pwm =
             new FakePwmOutput[] { new FakePwmOutput(), new FakePwmOutput(),
                 new FakePwmOutput(), new FakePwmOutput(), new FakePwmOutput(),
@@ -1399,7 +1522,7 @@ namespace Enf.OcsFFT.Transport
                         EnfProtocol.Tlv(EnfProtocol.TagFwVersion,
                             Encoding.ASCII.GetBytes("enf-hw 0.1.0-p1f")),
                         EnfProtocol.Tlv(EnfProtocol.TagAdcCount, new byte[] { 3 }),
-                        EnfProtocol.Tlv(EnfProtocol.TagHwCaps, EnfTestBytes.U32(0x11F)),
+                        EnfProtocol.Tlv(EnfProtocol.TagHwCaps, EnfTestBytes.U32(0x19F)),
                         EnfProtocol.Tlv(EnfProtocol.TagSdramBytes, EnfTestBytes.U32(32 * 1024 * 1024)),
                         EnfProtocol.Tlv(EnfProtocol.TagModelName,
                             Encoding.ASCII.GetBytes("EWB-NANO-FULL V6")),
@@ -1409,6 +1532,12 @@ namespace Enf.OcsFFT.Transport
                     break;
                 case EnfProtocol.CmdSetPwm:
                     HandleSetPwm(cmd, seq, payload);
+                    break;
+                case EnfProtocol.CmdSetPwmPattern:
+                    HandleSetPwmPattern(cmd, seq, payload);
+                    break;
+                case EnfProtocol.CmdSetPwmPatternData:
+                    HandleSetPwmPatternData(cmd, seq, payload);
                     break;
                 case EnfProtocol.CmdSetAcqConfig:
                 {
@@ -1734,6 +1863,149 @@ namespace Enf.OcsFFT.Transport
             Respond(cmd, seq, EnfProtocol.StOk,
                 EnfTestBytes.Concat(new[] { (byte)(ck & 0xFF), (byte)((ck >> 8) & 0xFF) }, echoTags));
         }
+
+
+        // R151: a faithful mini of the pattern core (plan, chunks,
+        // FNV sum, refusals, the timer yield).
+        private void SendPatternEcho(byte cmd, byte seq, int output)
+        {
+            FakePattern q = _pat[output];
+            byte[] echoTags = EnfTestBytes.Concat(
+                EnfProtocol.TlvU8(EnfProtocol.TagPwmEchoOutput, (byte)output),
+                EnfProtocol.TlvU16(EnfProtocol.TagPwmEchoPsc, (ushort)q.Psc),
+                EnfProtocol.TlvU32(EnfProtocol.TagPwmEchoArr, q.Arr),
+                EnfProtocol.TlvU16(EnfProtocol.TagPatEchoPoints, (ushort)q.Points),
+                EnfProtocol.TlvU16(EnfProtocol.TagPatEchoReceived, (ushort)q.Received),
+                EnfProtocol.TlvU32(EnfProtocol.TagPatEchoSum, PatternSumLies ? q.Sum + 1u : q.Sum),
+                EnfProtocol.TlvU8(EnfProtocol.TagPatEchoRunning, (byte)(q.Running ? 1 : 0)));
+            ushort ck = EnfProtocol.Crc16(echoTags, 0, echoTags.Length);
+            Respond(cmd, seq, EnfProtocol.StOk,
+                EnfTestBytes.Concat(new[] { (byte)(ck & 0xFF), (byte)((ck >> 8) & 0xFF) }, echoTags));
+        }
+
+        private void HandleSetPwmPattern(byte cmd, byte seq, byte[] payload)
+        {
+            if (PatternBadCmd)
+            {
+                Respond(cmd, seq, EnfProtocol.StBadCmd, new byte[0]);
+                return;
+            }
+            List<KeyValuePair<byte, byte[]>> tlvs;
+            if (!EnfProtocol.TryParseTlvs(payload, 0, payload.Length, out tlvs))
+            {
+                Respond(cmd, seq, EnfProtocol.StParam, new byte[0]);
+                return;
+            }
+            int output = -1; int enable = -1; int points = -1;
+            bool havePsc = false, haveArr = false;
+            int psc = 0; uint arr = 0;
+            foreach (KeyValuePair<byte, byte[]> kv in tlvs)
+            {
+                byte[] v = kv.Value;
+                switch (kv.Key)
+                {
+                    case EnfProtocol.TagPwmOutput:
+                        if (v.Length == 1) output = v[0]; break;
+                    case EnfProtocol.TagPwmEnable:
+                        if (v.Length == 1) enable = v[0]; break;
+                    case EnfProtocol.TagPwmPsc:
+                        if (v.Length == 2) { psc = v[0] | (v[1] << 8); havePsc = true; } break;
+                    case EnfProtocol.TagPwmArr:
+                        if (v.Length == 4)
+                        {
+                            arr = (uint)(v[0] | (v[1] << 8) | (v[2] << 16) | (v[3] << 24));
+                            haveArr = true;
+                        }
+                        break;
+                    case EnfProtocol.TagPatPoints:
+                        if (v.Length == 2) points = v[0] | (v[1] << 8); break;
+                }
+            }
+            if (output < 0 || output >= _pat.Length)
+            {
+                Respond(cmd, seq, EnfProtocol.StParam, new byte[0]);
+                return;
+            }
+            FakePattern q = _pat[output];
+            if (enable == 0)
+            {
+                q.Running = false;
+                SendPatternEcho(cmd, seq, output);
+                return;
+            }
+            bool wide = (FakePwmTable[4 * output + 3] & 0x04) != 0;
+            bool canPat = (FakePwmTable[4 * output + 3] & 0x10) != 0;
+            if (!canPat || !havePsc || !haveArr || points < 1 || points > 1024
+                || arr < 1 || (!wide && arr > 0xFFFF))
+            {
+                Respond(cmd, seq, EnfProtocol.StParam, new byte[0]);
+                return;
+            }
+            q.Configured = true;
+            q.Psc = psc; q.Arr = arr; q.Points = points;
+            q.Received = 0; q.Sum = 2166136261u;
+            SendPatternEcho(cmd, seq, output);
+        }
+
+        private void HandleSetPwmPatternData(byte cmd, byte seq, byte[] payload)
+        {
+            if (payload.Length < 4 || payload[1] != 0)
+            {
+                Respond(cmd, seq, EnfProtocol.StBadLen, new byte[0]);
+                return;
+            }
+            int output = payload[0];
+            int count = payload[2] | (payload[3] << 8);
+            if (output >= _pat.Length || count < 1 || 4 + count * 4 != payload.Length)
+            {
+                Respond(cmd, seq, count < 1 || 4 + count * 4 != payload.Length
+                    ? EnfProtocol.StBadLen : EnfProtocol.StParam, new byte[0]);
+                return;
+            }
+            FakePattern q = _pat[output];
+            if (!q.Configured)
+            {
+                Respond(cmd, seq, EnfProtocol.StOrder, new byte[0]);
+                return;
+            }
+            if (q.Received + count > q.Points)
+            {
+                Respond(cmd, seq, EnfProtocol.StParam, new byte[0]);
+                return;
+            }
+            for (int i = 0; i < count; i++)
+            {
+                uint v = (uint)(payload[4 + i * 4] | (payload[5 + i * 4] << 8)
+                    | (payload[6 + i * 4] << 16) | (payload[7 + i * 4] << 24));
+                if (v > q.Arr + 1u)
+                {
+                    Respond(cmd, seq, EnfProtocol.StParam, new byte[0]);
+                    return;
+                }
+                q.Table[q.Received + i] = v;
+            }
+            uint h = q.Sum;
+            for (int b = 4; b < payload.Length; b++)
+            {
+                h = (h ^ payload[b]) * 16777619u;
+            }
+            q.Sum = h;
+            q.Received += count;
+            if (q.Received == q.Points)
+            {
+                q.Running = true;
+                for (int j = 0; j < _pat.Length; j++)
+                {
+                    if (j != output
+                        && FakePwmTable[4 * j] == FakePwmTable[4 * output]) _pat[j].Running = false;
+                }
+            }
+            SendPatternEcho(cmd, seq, output);
+        }
+
+        /// <summary>Test-side: the pattern's running flag + stored words.</summary>
+        public bool PatternIsRunning(int output) { return _pat[output].Running; }
+        public uint PatternWord(int output, int index) { return _pat[output].Table[index]; }
 
         private void Respond(byte cmd, byte seq, byte status, byte[] body)
         {

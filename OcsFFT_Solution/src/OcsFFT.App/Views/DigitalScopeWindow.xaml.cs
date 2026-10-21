@@ -71,6 +71,15 @@ namespace Enf.OcsFFT.App.Views
             public Slider DutySlider;         // R150 (his ask): the live duty fader
             public CheckBox LiveBox;          // R150: ticked = slider drives the pin
             public bool LivePending;          // R150: a throttled send is owed
+            // R151: the pattern (variable-duty) row controls + state
+            public ComboBox PatternKindBox;
+            public TextBox PatternPointsBox;
+            public TextBox PatternMinBox;
+            public TextBox PatternMaxBox;
+            public TextBox PatternParamBox;
+            public Button PatternRunButton;
+            public double[] PatternDuties;    // cached table (the preview + upload share it)
+            public bool PatternRunning;       // the board's last echo said so
             public CheckBox InvertBox;
             public TextBlock Readout;
             public double DutyFraction;       // parsed (0..1) for the render
@@ -79,6 +88,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly List<PwmGroup> _groups = new List<PwmGroup>();
         private readonly List<PwmRow> _rows = new List<PwmRow>();
         private bool _hardwareLive;           // a board answered + described PWM
+        private bool _patternCapable;         // R151: caps bit7 — the flash speaks patterns
         private double _timerClockHz = 240000000.0;
         private bool _applyBusy;
         private double _previewSpanSeconds;   // the rendered window (markers)
@@ -91,14 +101,14 @@ namespace Enf.OcsFFT.App.Views
         {
             return new List<PwmOutputInfo>
             {
-                new PwmOutputInfo { Timer = 1,  Channel = 1, PinCode = 0x08, Flags = 0x08 }, // PA8
-                new PwmOutputInfo { Timer = 1,  Channel = 2, PinCode = 0x1E, Flags = 0x0A }, // PB14 N
-                new PwmOutputInfo { Timer = 1,  Channel = 3, PinCode = 0x11, Flags = 0x0A }, // PB1 N
+                new PwmOutputInfo { Timer = 1,  Channel = 1, PinCode = 0x08, Flags = 0x18 }, // PA8
+                new PwmOutputInfo { Timer = 1,  Channel = 2, PinCode = 0x1E, Flags = 0x1A }, // PB14 N
+                new PwmOutputInfo { Timer = 1,  Channel = 3, PinCode = 0x11, Flags = 0x1A }, // PB1 N
                 new PwmOutputInfo { Timer = 12, Channel = 2, PinCode = 0x1F, Flags = 0x00 }, // PB15
-                new PwmOutputInfo { Timer = 16, Channel = 1, PinCode = 0x18, Flags = 0x08 }, // PB8
-                new PwmOutputInfo { Timer = 17, Channel = 1, PinCode = 0x19, Flags = 0x09 }, // PB9
-                new PwmOutputInfo { Timer = 17, Channel = 1, PinCode = 0x17, Flags = 0x0B }, // PB7 N
-                new PwmOutputInfo { Timer = 5,  Channel = 1, PinCode = 0x7A, Flags = 0x04 }  // PH10
+                new PwmOutputInfo { Timer = 16, Channel = 1, PinCode = 0x18, Flags = 0x18 }, // PB8
+                new PwmOutputInfo { Timer = 17, Channel = 1, PinCode = 0x19, Flags = 0x19 }, // PB9
+                new PwmOutputInfo { Timer = 17, Channel = 1, PinCode = 0x17, Flags = 0x1B }, // PB7 N
+                new PwmOutputInfo { Timer = 5,  Channel = 1, PinCode = 0x7A, Flags = 0x14 }  // PH10
             };
         }
 
@@ -143,6 +153,7 @@ namespace Enf.OcsFFT.App.Views
             if (caps != null && caps.PwmOutputs.Count > 0 && (caps.HwCaps & 0x10u) != 0)
             {
                 _hardwareLive = true;
+                _patternCapable = (caps.HwCaps & 0x80u) != 0;
                 _timerClockHz = caps.TimerClockHz;
                 outputs = caps.PwmOutputs;
                 BoardText.Text = "Board: " + caps.DeviceId + " · " + caps.Model
@@ -154,6 +165,7 @@ namespace Enf.OcsFFT.App.Views
             else
             {
                 _hardwareLive = false;
+                _patternCapable = false;
                 _timerClockHz = 240000000.0;
                 outputs = AssumedBoard();
                 BoardText.Text = board == null
@@ -357,7 +369,7 @@ namespace Enf.OcsFFT.App.Views
                 Width = 118,
                 ToolTip = "Board flags: " + (row.Info.Advanced ? "advanced timer" : "general-purpose timer")
                     + (row.Info.Wide32 ? " · 32-bit counter" : " · 16-bit counter")
-                    + (row.Info.PatternCapable ? " · DMA-pattern capable (a later phase)" : " · PWM only (no DMA pattern path on this pin)")
+                    + (row.Info.PatternCapable ? " · DMA pattern" : " · PWM only (this timer has no DMA request in silicon)")
             });
 
             row.DutyBox = new TextBox { Width = 58, Text = "50" };
@@ -434,6 +446,65 @@ namespace Enf.OcsFFT.App.Views
             });
             panel.Children.Add(liveLine);
 
+            // R151 (his order): the PATTERN line — a variable-duty
+            // algorithm this pin loops by DMA (zero CPU on the board).
+            // "Static duty" = the plain % above; any other shape feeds
+            // the preview exactly what Run pattern would upload.
+            var patLine = new WrapPanel { Margin = new Thickness(28, 4, 0, 0) };
+            patLine.Children.Add(new TextBlock
+            {
+                Text = "Pattern:",
+                VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = "Variable-duty pattern (the board loops the table by timer DMA — no CPU). The preview draws exactly what would upload."
+            });
+            row.PatternKindBox = new ComboBox
+            {
+                MinWidth = 92,
+                Margin = new Thickness(6, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            row.PatternKindBox.Items.Add("Static duty");
+            row.PatternKindBox.Items.Add("Sine");
+            row.PatternKindBox.Items.Add("Triangle");
+            row.PatternKindBox.Items.Add("Saw up");
+            row.PatternKindBox.Items.Add("Saw down");
+            row.PatternKindBox.Items.Add("Pulse train");
+            row.PatternKindBox.Items.Add("Breathe");
+            row.PatternKindBox.Items.Add("Stairs");
+            row.PatternKindBox.SelectedIndex = 0;
+            bool patternPin = row.Info.PatternCapable;
+            row.PatternKindBox.ToolTip = patternPin
+                ? "The modulation shape (one table loop = Points PWM periods)."
+                : "This pin's timer has no DMA request in silicon (TIM12) — patterns are unavailable here; its IRQ pattern engine is a later phase.";
+            row.PatternKindBox.SelectionChanged += delegate { OnPatternEdited(row); };
+            patLine.Children.Add(row.PatternKindBox);
+            row.PatternPointsBox = PatternField(row, "64", "Table points (1..1024 PWM periods per loop).");
+            row.PatternMinBox = PatternField(row, "0", "The pattern's lowest duty in % (this pin's own high time).");
+            row.PatternMaxBox = PatternField(row, "100", "The pattern's highest duty in %.");
+            row.PatternParamBox = PatternField(row, "4", "Shape number: Pulse train = pulses per loop · Stairs = step count · ignored by the other shapes.");
+            patLine.Children.Add(new TextBlock { Text = "pts", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 2, 0) });
+            patLine.Children.Add(row.PatternPointsBox);
+            patLine.Children.Add(new TextBlock { Text = "min%", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 2, 0) });
+            patLine.Children.Add(row.PatternMinBox);
+            patLine.Children.Add(new TextBlock { Text = "max%", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 2, 0) });
+            patLine.Children.Add(row.PatternMaxBox);
+            patLine.Children.Add(new TextBlock { Text = "n", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 2, 0) });
+            patLine.Children.Add(row.PatternParamBox);
+            row.PatternRunButton = new Button
+            {
+                Content = "Run pattern",
+                MinWidth = 74,
+                Margin = new Thickness(10, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = patternPin
+                    ? "Upload the table and loop it on this pin (needs a pattern-speaking board + the row's enable tick). Press again (Stop) to park."
+                    : "Unavailable on this timer (no DMA request in silicon)."
+            };
+            row.PatternRunButton.Click += delegate { OnPatternButton(row); };
+            patLine.Children.Add(row.PatternRunButton);
+            foreach (UIElement el in patLine.Children) el.IsEnabled = patternPin;
+            panel.Children.Add(patLine);
+
             row.Readout = new TextBlock
             {
                 FontFamily = new FontFamily("Consolas"),
@@ -475,6 +546,236 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
             _sliderSync = false;
+        }
+
+
+        private TextBox PatternField(PwmRow row, string text, string tip)
+        {
+            var box = new TextBox
+            {
+                Width = 42,
+                Text = text,
+                VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = tip
+            };
+            box.TextChanged += delegate { OnPatternEdited(row); };
+            return box;
+        }
+
+        // R151: the pattern row's fields, read honestly (one reader for
+        // the preview cache and the wire). Returns false + the reason
+        // the row is on static duty right now.
+        private bool TryReadPattern(PwmRow row, out PwmPatternKind kind,
+            out int points, out double minDuty, out double maxDuty,
+            out int param, out string problem)
+        {
+            kind = PwmPatternKind.Sine;
+            points = 0; minDuty = 0; maxDuty = 0; param = 1; problem = null;
+            int sel = row.PatternKindBox != null ? row.PatternKindBox.SelectedIndex : 0;
+            if (sel <= 0) { problem = "static duty selected"; return false; }
+            kind = (PwmPatternKind)(sel - 1);
+            double mn, mx;
+            int pts, par;
+            if (!int.TryParse((row.PatternPointsBox.Text ?? "").Trim(),
+                    NumberStyles.Integer, CultureInfo.InvariantCulture, out pts)
+                || pts < 1 || pts > PwmPatterns.MaxPoints)
+            {
+                problem = "points must be 1.." + PwmPatterns.MaxPoints;
+                return false;
+            }
+            if (!double.TryParse((row.PatternMinBox.Text ?? "").Trim(),
+                    NumberStyles.Float, CultureInfo.InvariantCulture, out mn)
+                || !(mn >= 0 && mn <= 100))
+            {
+                problem = "min% must be 0..100";
+                return false;
+            }
+            if (!double.TryParse((row.PatternMaxBox.Text ?? "").Trim(),
+                    NumberStyles.Float, CultureInfo.InvariantCulture, out mx)
+                || !(mx >= 0 && mx <= 100) || mx < mn)
+            {
+                problem = "max% must be min%..100";
+                return false;
+            }
+            if (!int.TryParse((row.PatternParamBox.Text ?? "").Trim(),
+                    NumberStyles.Integer, CultureInfo.InvariantCulture, out par)
+                || par < 1) par = 1;
+            points = pts; minDuty = mn / 100.0; maxDuty = mx / 100.0; param = par;
+            return true;
+        }
+
+        private void OnPatternEdited(PwmRow row)
+        {
+            if (_building) return;
+            RefreshPatternCache(row);
+            RenderPreview();
+        }
+
+        private void RefreshPatternCache(PwmRow row)
+        {
+            PwmPatternKind kind; int points, param; double mn, mx; string problem;
+            row.PatternDuties = TryReadPattern(row, out kind, out points, out mn, out mx, out param, out problem)
+                ? PwmPatterns.Generate(kind, points, mn, mx, param)
+                : null;
+        }
+
+        private void OnPatternButton(PwmRow row)
+        {
+            if (row.PatternRunning)
+            {
+                StopPattern(row);
+                return;
+            }
+            if (!row.Info.PatternCapable)
+            {
+                HintText.Text = row.Info + ": this timer has no DMA pattern path (TIM12) — static/live duty only.";
+                return;
+            }
+            if (!_hardwareLive || !_patternCapable)
+            {
+                HintText.Text = "Pattern needs a live board whose firmware speaks it (caps bit 7 — connect one, or reflash R151+).";
+                return;
+            }
+            if (row.EnableBox.IsChecked != true)
+            {
+                HintText.Text = "Tick the row's enable first — a pattern drives the pin like Apply does.";
+                return;
+            }
+            PwmPatternKind kind; int points, param; double mn, mx; string problem;
+            if (!TryReadPattern(row, out kind, out points, out mn, out mx, out param, out problem))
+            {
+                HintText.Text = "⚠ " + row.Info + " pattern: " + problem + " — nothing was sent.";
+                return;
+            }
+            SolveAll();
+            PwmClockSolver.PwmClockPlan plan = row.Group.Plan;
+            if (plan == null || plan.Refused)
+            {
+                HintText.Text = "⚠ TIM" + row.Group.Timer + " has no solvable plan — a pattern needs its group's frequency first.";
+                return;
+            }
+            double[] duties = PwmPatterns.Generate(kind, points, mn, mx, param);
+            row.PatternDuties = duties;
+            uint[] table = PwmPatterns.CcrTable(duties, plan.Arr, row.Info.IsNegative);
+            var request = new Enf.OcsFFT.Transport.EnfPwmPatternRequest
+            {
+                Output = row.OutputIndex,
+                Psc = plan.Psc,
+                Arr = plan.Arr,
+                Points = points,
+                Dtg = GroupDtg(row.Group),
+                Invert = row.InvertBox.IsChecked == true ? 1 : 0
+            };
+            Enf.OcsFFT.Transport.EnfDevice board =
+                Enf.OcsFFT.App.Services.ScopeTapHub.LiveBoard;
+            if (board == null || _applyBusy) return;
+            _applyBusy = true;
+            SetWireButtons(false);
+            Enf.OcsFFT.Transport.EnfDevice captured = board;
+            PwmRow theRow = row;
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate
+            {
+                Enf.OcsFFT.Transport.EnfPwmPatternEcho echo = null;
+                string failure = null;
+                try { echo = captured.SetPwmPattern(request, table); }
+                catch (Exception ex) { failure = ex.Message; }
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    _applyBusy = false;
+                    SetWireButtons(true);
+                    if (echo != null)
+                    {
+                        MarkPatternRunning(theRow);
+                        double f = PwmClockSolver.ActualFrequencyHz(_timerClockHz, echo.Psc, echo.Arr);
+                        theRow.Readout.Text = "PATTERN — " + PatternKindName(theRow)
+                            + " · " + echo.Points + " pts looping at " + FormatHz(f)
+                            + " carrier · sum 0x" + echo.Sum.ToString("X8", CultureInfo.InvariantCulture);
+                        HintText.Text = "Pattern running on " + theRow.Info + " — the echo verified the table (counts + content sum).";
+                    }
+                    else
+                    {
+                        HintText.Text = "⚠ pattern REFUSED — " + failure;
+                    }
+                    RenderPreview();
+                }));
+            });
+        }
+
+        private void StopPattern(PwmRow row)
+        {
+            Enf.OcsFFT.Transport.EnfDevice board =
+                Enf.OcsFFT.App.Services.ScopeTapHub.LiveBoard;
+            if (board == null || _applyBusy || !_hardwareLive) return;
+            _applyBusy = true;
+            SetWireButtons(false);
+            Enf.OcsFFT.Transport.EnfDevice captured = board;
+            PwmRow theRow = row;
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate
+            {
+                string failure = null;
+                try { captured.SetPwmPatternStop(theRow.OutputIndex); }
+                catch (Exception ex) { failure = ex.Message; }
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    _applyBusy = false;
+                    SetWireButtons(true);
+                    if (failure == null)
+                    {
+                        theRow.PatternRunning = false;
+                        theRow.PatternRunButton.Content = "Run pattern";
+                        theRow.Readout.Text = "parked (pattern stopped)";
+                    }
+                    else
+                    {
+                        HintText.Text = "⚠ pattern stop failed — " + failure;
+                    }
+                }));
+            });
+        }
+
+        private string PatternKindName(PwmRow row)
+        {
+            int sel = row.PatternKindBox != null ? row.PatternKindBox.SelectedIndex : 0;
+            var item = sel >= 0 && row.PatternKindBox.Items.Count > sel
+                ? row.PatternKindBox.Items[sel] : null;
+            return item != null ? item.ToString() : "pattern";
+        }
+
+        // the host mirror of the board's owner law: a running pattern
+        // claims its timer's one DMA path; a static/live Apply takes
+        // the channel back (the board does the real halting — these
+        // marks keep the BUTTONS honest between echoes).
+        private void MarkPatternRunning(PwmRow running)
+        {
+            foreach (PwmRow other in _rows)
+            {
+                if (other.Info.Timer == running.Info.Timer)
+                {
+                    bool on = other == running;
+                    other.PatternRunning = on;
+                    if (other.PatternRunButton != null)
+                    {
+                        other.PatternRunButton.Content = on ? "Stop" : "Run pattern";
+                    }
+                }
+            }
+        }
+
+        private void MarkPatternHalted(PwmRow taken)
+        {
+            foreach (PwmRow other in _rows)
+            {
+                if (other.PatternRunning
+                    && other.Info.Timer == taken.Info.Timer
+                    && other.Info.Channel == taken.Info.Channel)
+                {
+                    other.PatternRunning = false;
+                    if (other.PatternRunButton != null)
+                    {
+                        other.PatternRunButton.Content = "Run pattern";
+                    }
+                }
+            }
         }
 
         private void OnPeriodsChanged(object sender, SelectionChangedEventArgs e)
@@ -646,7 +947,17 @@ namespace Enf.OcsFFT.App.Views
             }
             double periodTicks = plan.Divider;
             double k = plan.Psc + 1.0;
-            long ccr = PwmClockSolver.CcrForDuty(row.DutyFraction, plan.Arr, row.Info.IsNegative);
+            double dutyHere = row.DutyFraction;
+            if (row.PatternDuties != null && row.PatternDuties.Length > 0 && periodTicks > 0)
+            {
+                // R151: the pattern's period index at this tick (the
+                // table loops, exactly like the board's DMA)
+                long pIdx = (long)Math.Floor(tTicks / periodTicks);
+                int at = (int)(pIdx % row.PatternDuties.Length);
+                if (at < 0) at += row.PatternDuties.Length;
+                dutyHere = row.PatternDuties[at];
+            }
+            long ccr = PwmClockSolver.CcrForDuty(dutyHere, plan.Arr, row.Info.IsNegative);
             double dtg = row.Group.HasPair
                 ? PwmClockSolver.TicksForDtg(GroupDtg(row.Group)) : 0.0;
             double phase = tTicks % periodTicks;
@@ -835,6 +1146,7 @@ namespace Enf.OcsFFT.App.Views
                         if (echoes.TryGetValue(row.OutputIndex, out echo))
                         {
                             row.Readout.Text = DescribeEcho(echo, row);
+                            MarkPatternHalted(row);   // R151 owner law (live takes the channel)
                         }
                     }
                     if (failure != null) HintText.Text = "⚠ Live send failed — " + failure;
@@ -894,6 +1206,7 @@ namespace Enf.OcsFFT.App.Views
                         if (echoes.TryGetValue(row.OutputIndex, out echo))
                         {
                             row.Readout.Text = DescribeEcho(echo, row);
+                            MarkPatternHalted(row);   // R151 owner law
                         }
                     }
                     HintText.Text = failure == null

@@ -1,4 +1,4 @@
-/*
+﻿/*
  * enf_pwm.c — R148: the PWM-output command core (the portable half of
  * his «اول بریم روی بخش خروجی ها» — outputs first).
  *
@@ -31,6 +31,8 @@
  */
 
 #include "enf_internal.h"
+
+static uint8_t pwm_pattern_halt_channel(ENF_Device *dev, uint8_t output);
 
 /* ---- the echo (the device's OWN state, CRC'd by the caller) ------------ */
 
@@ -158,6 +160,10 @@ uint8_t ENF_PwmCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len)
 
     /* ---- the STOP frame ------------------------------------------------ */
     if (have_enable && enable == 0u) {
+        uint8_t hst = pwm_pattern_halt_channel(dev, output); /* R151 owner law */
+        if (hst != ENF_ST_OK) {
+            return hst;
+        }
         if (o->running) {
             if (dev->port->pwm_stop == NULL) {
                 return ENF_ST_PARAM;    /* no engine on this build — honest */
@@ -194,6 +200,12 @@ uint8_t ENF_PwmCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len)
     if (!have_invert) {
         invert = o->invert;
     }
+    {
+        uint8_t hst = pwm_pattern_halt_channel(dev, output); /* R151 owner law */
+        if (hst != ENF_ST_OK) {
+            return hst;
+        }
+    }
     if (dev->port->pwm_apply(dev->port->ctx, output, psc, arr, ccr,
                              dtg, invert) != 0) {
         return ENF_ST_PARAM;            /* the port refused — state untouched */
@@ -214,6 +226,314 @@ uint8_t ENF_PwmCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len)
                     && ENF_PWM_BOARD[k].timer == ENF_PWM_BOARD[output].timer) {
                 dev->pwm.out[k].psc = psc;
                 dev->pwm.out[k].arr = arr;
+            }
+        }
+    }
+    return ENF_ST_OK;
+}
+
+/* =====================================================================
+ * R151: the pattern command cores (docs/PWM_PATTERN_DESIGN.md). The
+ * DAC two-command idiom over the PWM board law: SET_PWM_PATTERN
+ * stores the plan; SET_PWM_PATTERN_DATA streams the CCR table; the
+ * completed table applies atomically through the port. THE OWNER
+ * LAW: a (timer, channel) has exactly one driver — a static SET_PWM
+ * halts a running pattern on its channel, a completing pattern
+ * clears static-running on its channel (the echo never claims a
+ * duty the pin is no longer holding).
+ * ===================================================================== */
+
+/* stop the pattern RUNNING on (timer, channel) of `output`, if any.
+ * Returns ENF_ST_OK or the port's refusal as ENF_ST_PARAM. */
+static uint8_t pwm_pattern_halt_channel(ENF_Device *dev, uint8_t output)
+{
+    uint8_t k;
+    for (k = 0; k < ENF_PWM_OUTPUT_COUNT; k++) {
+        ENF_PwmPattern *q = &dev->pwm.pat[k];
+        if (!q->running) {
+            continue;
+        }
+        if (ENF_PWM_BOARD[k].timer != ENF_PWM_BOARD[output].timer
+                || ENF_PWM_BOARD[k].channel != ENF_PWM_BOARD[output].channel) {
+            continue;
+        }
+        if (dev->port->pwm_pattern_stop == NULL) {
+            return ENF_ST_PARAM;
+        }
+        if (dev->port->pwm_pattern_stop(dev->port->ctx, k) != 0) {
+            return ENF_ST_PARAM;
+        }
+        q->running = 0;
+    }
+    return ENF_ST_OK;
+}
+
+uint16_t ENF_PwmPatternEcho(const ENF_PwmState *pwm, uint8_t output,
+                            uint8_t *out, uint16_t cap)
+{
+    const ENF_PwmPattern *q;
+    uint16_t n = 0;
+    if (pwm == NULL || out == NULL || output >= ENF_PWM_OUTPUT_COUNT) {
+        return 0;
+    }
+    q = &pwm->pat[output];
+    /* the byte sum: u8 + u16 + u32 + u16 + u16 + u32 + u8
+     * = 3 + 4 + 6 + 4 + 4 + 6 + 3 = 30 (never truncated silently) */
+    if (cap < 30u) {
+        return 0;
+    }
+    out[n++] = ENF_TAG_PWM_E_OUTPUT;
+    out[n++] = 1u;
+    out[n++] = output;
+    out[n++] = ENF_TAG_PWM_E_PSC;
+    out[n++] = 2u;
+    out[n++] = (uint8_t)(q->psc & 0xFFu);
+    out[n++] = (uint8_t)(q->psc >> 8);
+    out[n++] = ENF_TAG_PWM_E_ARR;
+    out[n++] = 4u;
+    out[n++] = (uint8_t)(q->arr & 0xFFu);
+    out[n++] = (uint8_t)((q->arr >> 8) & 0xFFu);
+    out[n++] = (uint8_t)((q->arr >> 16) & 0xFFu);
+    out[n++] = (uint8_t)(q->arr >> 24);
+    out[n++] = ENF_TAG_PAT_E_POINTS;
+    out[n++] = 2u;
+    out[n++] = (uint8_t)(q->points & 0xFFu);
+    out[n++] = (uint8_t)(q->points >> 8);
+    out[n++] = ENF_TAG_PAT_E_RECEIVED;
+    out[n++] = 2u;
+    out[n++] = (uint8_t)(q->received & 0xFFu);
+    out[n++] = (uint8_t)(q->received >> 8);
+    out[n++] = ENF_TAG_PAT_E_SUM;
+    out[n++] = 4u;
+    out[n++] = (uint8_t)(q->sum & 0xFFu);
+    out[n++] = (uint8_t)((q->sum >> 8) & 0xFFu);
+    out[n++] = (uint8_t)((q->sum >> 16) & 0xFFu);
+    out[n++] = (uint8_t)(q->sum >> 24);
+    out[n++] = ENF_TAG_PAT_E_RUNNING;
+    out[n++] = 1u;
+    out[n++] = q->running ? 1u : 0u;
+    return n;
+}
+
+uint8_t ENF_PwmPatternCommand(ENF_Device *dev, const uint8_t *payload,
+                              uint16_t len)
+{
+    ENF_TlvEntry e[8];
+    int n = ENF_TlvParse(payload, len, e, 8);
+    int i;
+    uint8_t have_output = 0, output = 0;
+    uint8_t have_enable = 0, enable = 1;
+    uint8_t have_psc = 0, have_arr = 0, have_points = 0;
+    uint8_t have_dtg = 0, have_invert = 0;
+    uint16_t psc = 0, points = 0;
+    uint32_t arr = 0;
+    uint8_t dtg = 0, invert = 0;
+    ENF_PwmPattern *q;
+    uint8_t k;
+
+    if (dev == NULL || dev->port == NULL) {
+        return ENF_ST_BAD_CMD;
+    }
+    if (n <= 0) {
+        return ENF_ST_BAD_LEN;
+    }
+    for (i = 0; i < n; i++) {
+        switch (e[i].tag) {
+        case ENF_TAG_PWM_OUTPUT:
+            if (e[i].len != 1u) return ENF_ST_PARAM;
+            if (e[i].val[0] >= ENF_PWM_OUTPUT_COUNT) return ENF_ST_PARAM;
+            output = e[i].val[0];
+            have_output = 1;
+            break;
+        case ENF_TAG_PWM_ENABLE:
+            if (e[i].len != 1u) return ENF_ST_PARAM;
+            enable = e[i].val[0] ? 1u : 0u;
+            have_enable = 1;
+            break;
+        case ENF_TAG_PWM_PSC:
+            if (e[i].len != 2u) return ENF_ST_PARAM;
+            psc = (uint16_t)(e[i].val[0] | ((uint16_t)e[i].val[1] << 8));
+            have_psc = 1;
+            break;
+        case ENF_TAG_PWM_ARR:
+            if (e[i].len != 4u) return ENF_ST_PARAM;
+            arr = (uint32_t)e[i].val[0]
+                | ((uint32_t)e[i].val[1] << 8)
+                | ((uint32_t)e[i].val[2] << 16)
+                | ((uint32_t)e[i].val[3] << 24);
+            have_arr = 1;
+            break;
+        case ENF_TAG_PWM_DTG:
+            if (e[i].len != 1u) return ENF_ST_PARAM;
+            dtg = e[i].val[0];
+            have_dtg = 1;
+            break;
+        case ENF_TAG_PWM_INVERT:
+            if (e[i].len != 1u) return ENF_ST_PARAM;
+            invert = e[i].val[0] ? 1u : 0u;
+            have_invert = 1;
+            break;
+        case ENF_TAG_PAT_POINTS:
+            if (e[i].len != 2u) return ENF_ST_PARAM;
+            points = (uint16_t)(e[i].val[0] | ((uint16_t)e[i].val[1] << 8));
+            have_points = 1;
+            break;
+        default:
+            break;                      /* the forward-compatible law */
+        }
+    }
+    if (!have_output) {
+        return ENF_ST_PARAM;
+    }
+    dev->pwm.last_pat_output = output;
+    q = &dev->pwm.pat[output];
+
+    /* ---- the STOP frame ------------------------------------------------ */
+    if (have_enable && enable == 0u) {
+        if (q->running) {
+            if (dev->port->pwm_pattern_stop == NULL) {
+                return ENF_ST_PARAM;
+            }
+            if (dev->port->pwm_pattern_stop(dev->port->ctx, output) != 0) {
+                return ENF_ST_PARAM;
+            }
+            q->running = 0;
+        }
+        return ENF_ST_OK;               /* stopping a silent pattern is a no-op */
+    }
+
+    /* ---- the RUN frame: the plan, atomically (the table follows) ------- */
+    if ((ENF_PWM_BOARD[output].flags & ENF_PWM_FLAG_PATTERN) == 0u) {
+        return ENF_ST_PARAM;            /* no DMA path on this timer (TIM12) */
+    }
+    if (!have_psc || !have_arr || !have_points) {
+        return ENF_ST_PARAM;            /* no partial plans on the wire */
+    }
+    if (points < 1u || (uint32_t)points > ENF_PAT_MAX_POINTS) {
+        return ENF_ST_PARAM;
+    }
+    if (arr < 1u) {
+        return ENF_ST_PARAM;
+    }
+    if ((ENF_PWM_BOARD[output].flags & ENF_PWM_FLAG_WIDE32) == 0u
+            && arr > 0xFFFFu) {
+        return ENF_ST_PARAM;
+    }
+    if (!have_dtg) {
+        dtg = dev->pwm.out[output].dtg; /* the R278 law: absent = keep */
+    }
+    if (!have_invert) {
+        invert = dev->pwm.out[output].invert;
+    }
+    q->psc = psc;
+    q->arr = arr;
+    q->points = points;
+    q->dtg = dtg;
+    q->invert = invert;
+    q->configured = 1;
+    q->received = 0;
+    q->sum = 2166136261u;               /* the FNV-1a offset basis */
+    /* the staging table changes owner: any other output's half-done
+     * upload restarts (a RUNNING table lives in the port — untouched) */
+    dev->pwm.pat_staging_output = output;
+    for (k = 0; k < ENF_PWM_OUTPUT_COUNT; k++) {
+        if (k != output) {
+            dev->pwm.pat[k].received = 0;
+        }
+    }
+    return ENF_ST_OK;
+}
+
+uint8_t ENF_PwmPatternDataCommand(ENF_Device *dev, const uint8_t *payload,
+                                  uint16_t len)
+{
+    uint8_t output;
+    uint16_t count, k;
+    ENF_PwmPattern *q;
+    if (dev == NULL || dev->port == NULL || payload == NULL) {
+        return ENF_ST_BAD_CMD;
+    }
+    if (len < 4u) {
+        return ENF_ST_BAD_LEN;
+    }
+    output = payload[0];
+    if (output >= ENF_PWM_OUTPUT_COUNT || payload[1] != 0u) {
+        return ENF_ST_PARAM;
+    }
+    count = (uint16_t)(payload[2] | ((uint16_t)payload[3] << 8));
+    if (count == 0u || (uint32_t)4u + (uint32_t)count * 4u != len) {
+        return ENF_ST_BAD_LEN;          /* the frame IS its count — no slack */
+    }
+    dev->pwm.last_pat_output = output;
+    q = &dev->pwm.pat[output];
+    if (!q->configured || dev->pwm.pat_staging_output != output) {
+        return ENF_ST_ORDER;            /* a table without its plan (or the
+                                         * staging moved to another output) */
+    }
+    if ((uint32_t)q->received + count > q->points) {
+        return ENF_ST_PARAM;            /* more words than the plan holds */
+    }
+    for (k = 0; k < count; k++) {
+        const uint8_t *w = payload + 4u + 4u * k;
+        uint32_t v = (uint32_t)w[0]
+            | ((uint32_t)w[1] << 8)
+            | ((uint32_t)w[2] << 16)
+            | ((uint32_t)w[3] << 24);
+        if (v > q->arr + 1u) {
+            return ENF_ST_PARAM;        /* CCR = ARR+1 is the legal 100% */
+        }
+        dev->pwm.pat_table[q->received + k] = v;
+    }
+    /* FNV-1a over the uploaded LE byte stream (the host verifies the
+     * CONTENT from the echo, not just the counts) */
+    {
+        uint32_t h = q->sum;
+        uint32_t b;
+        for (b = 0; b < (uint32_t)count * 4u; b++) {
+            h ^= (uint32_t)payload[4u + b];
+            h = h * 16777619u;
+        }
+        q->sum = h;
+    }
+    q->received = (uint16_t)(q->received + count);
+
+    if (q->received == q->points) {
+        /* the table is COMPLETE: the port applies it (its law: halt
+         * whatever drives this channel, copy to the rotated DMA
+         * buffer, clean the D-cache, arm timer+DMA). A refusal
+         * leaves the pattern stopped — never a silent no-start. */
+        uint8_t hst = pwm_pattern_halt_channel(dev, output);
+        uint8_t m;
+        if (hst != ENF_ST_OK) {
+            return hst;
+        }
+        if (dev->port->pwm_pattern_apply == NULL) {
+            return ENF_ST_PARAM;
+        }
+        if (dev->port->pwm_pattern_apply(dev->port->ctx, output,
+                dev->pwm.pat_table, q->points, q->psc, q->arr,
+                q->dtg, q->invert) != 0) {
+            q->running = 0;
+            return ENF_ST_PARAM;
+        }
+        q->running = 1;
+        /* the owner law: the channel's static state is no longer
+         * "driving a held duty" (its pin may stay enabled by the
+         * pattern — the pattern echo carries that truth) */
+        for (m = 0; m < ENF_PWM_OUTPUT_COUNT; m++) {
+            if (ENF_PWM_BOARD[m].timer == ENF_PWM_BOARD[output].timer
+                    && ENF_PWM_BOARD[m].channel == ENF_PWM_BOARD[output].channel) {
+                dev->pwm.out[m].running = 0;
+                dev->pwm.out[m].psc = q->psc;
+                dev->pwm.out[m].arr = q->arr;
+            }
+            /* the one-update-request law: the port YIELDS a sister
+             * channel's pattern on this timer to the new one — the
+             * echo must say so, never claim two live DMA loops */
+            if (m != output
+                    && ENF_PWM_BOARD[m].timer == ENF_PWM_BOARD[output].timer
+                    && dev->pwm.pat[m].running) {
+                dev->pwm.pat[m].running = 0;
             }
         }
     }

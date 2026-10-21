@@ -1,4 +1,4 @@
-/*
+﻿/*
  * test_host.c — the host-side C unit tests for firmware/enf (P0).
  *
  * The twin (tools/mirrors/mirror_hw_proto.py) generated every byte these
@@ -128,15 +128,15 @@ static int mock_dac_sync(void *ctx)
  * descriptor bytes, the C# fallback table and BOTH C tables are one
  * law). (timer, channel, pin_code, flags) */
 const ENF_PwmBoardEntry ENF_PWM_BOARD[ENF_PWM_OUTPUT_COUNT] = {
-    {  1u, 1u, 0x08u, ENF_PWM_FLAG_ADVANCED },
-    {  1u, 2u, 0x1Eu, ENF_PWM_FLAG_ADVANCED | ENF_PWM_FLAG_IS_N },
-    {  1u, 3u, 0x11u, ENF_PWM_FLAG_ADVANCED | ENF_PWM_FLAG_IS_N },
+    {  1u, 1u, 0x08u, ENF_PWM_FLAG_ADVANCED | ENF_PWM_FLAG_PATTERN },
+    {  1u, 2u, 0x1Eu, ENF_PWM_FLAG_ADVANCED | ENF_PWM_FLAG_IS_N | ENF_PWM_FLAG_PATTERN },
+    {  1u, 3u, 0x11u, ENF_PWM_FLAG_ADVANCED | ENF_PWM_FLAG_IS_N | ENF_PWM_FLAG_PATTERN },
     { 12u, 2u, 0x1Fu, 0u },
-    { 16u, 1u, 0x18u, ENF_PWM_FLAG_ADVANCED },
-    { 17u, 1u, 0x19u, ENF_PWM_FLAG_ADVANCED | ENF_PWM_FLAG_COMP },
+    { 16u, 1u, 0x18u, ENF_PWM_FLAG_ADVANCED | ENF_PWM_FLAG_PATTERN },
+    { 17u, 1u, 0x19u, ENF_PWM_FLAG_ADVANCED | ENF_PWM_FLAG_COMP | ENF_PWM_FLAG_PATTERN },
     { 17u, 1u, 0x17u, ENF_PWM_FLAG_ADVANCED | ENF_PWM_FLAG_COMP
-                      | ENF_PWM_FLAG_IS_N },
-    {  5u, 1u, 0x7Au, ENF_PWM_FLAG_WIDE32 },
+                      | ENF_PWM_FLAG_IS_N | ENF_PWM_FLAG_PATTERN },
+    {  5u, 1u, 0x7Au, ENF_PWM_FLAG_WIDE32 | ENF_PWM_FLAG_PATTERN },
 };
 
 /* R148: the fake PWM engine — records the integers (they are the law) */
@@ -169,6 +169,38 @@ static int mock_pwm_stop(void *ctx, uint8_t output)
     return 0;
 }
 
+/* R151: the fake pattern engine — records the plan + a table copy */
+static int mock_pat_apply_calls, mock_pat_stop_calls;
+static uint8_t mock_pat_out;
+static uint16_t mock_pat_psc, mock_pat_points;
+static uint32_t mock_pat_arr;
+static uint32_t mock_pat_table[8];
+static int mock_pat_refuse;
+
+static int mock_pat_apply(void *ctx, uint8_t output, const uint32_t *table,
+                          uint16_t points, uint16_t psc, uint32_t arr,
+                          uint8_t dtg, uint8_t invert)
+{
+    uint16_t i;
+    (void)ctx; (void)dtg; (void)invert;
+    mock_pat_apply_calls++;
+    mock_pat_out = output;
+    mock_pat_psc = psc;
+    mock_pat_arr = arr;
+    mock_pat_points = points;
+    for (i = 0; i < points && i < 8u; i++) {
+        mock_pat_table[i] = table[i];
+    }
+    return mock_pat_refuse ? -1 : 0;
+}
+
+static int mock_pat_stop(void *ctx, uint8_t output)
+{
+    (void)ctx; (void)output;
+    mock_pat_stop_calls++;
+    return 0;
+}
+
 static ENF_Port mock_port = {
     NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
     NULL, NULL, NULL, NULL,       /* P1 engine (set per-test, §13d) */
@@ -179,7 +211,9 @@ static ENF_Port mock_port = {
     mock_dac_stop,
     mock_dac_sync,                /* R118: the shared phase origin */
     mock_pwm_apply,               /* R148: the fake PWM engine */
-    mock_pwm_stop
+    mock_pwm_stop,
+    mock_pat_apply,               /* R151: the fake pattern engine */
+    mock_pat_stop
 };
 
 /* ---- the mock engine (P1, R246) ----------------------------------------- */
@@ -1311,18 +1345,18 @@ int main(void)
             /* hw_caps (tag 0x04, index 3) now declares pwm + comp pair;
              * the pwm_outputs blob (index 8) is the board table verbatim:
              * 8 outputs x 4 B, PA8 first, PH10 (0x7A) last with WIDE32. */
-            check("info: hw_caps carries the R148 output bits",
+            check("info: hw_caps carries the R148 output bits + R151 pattern",
                   t == 9 && b[offs[3] + 1] == 4u
                   && (uint32_t)(b[offs[3] + 2] | (b[offs[3] + 3] << 8)
                       | ((uint32_t)b[offs[3] + 4] << 16)
                       | ((uint32_t)b[offs[3] + 5] << 24))
-                     == (0x0Fu | ENF_CAPS_PWM | ENF_CAPS_COMP_PAIR));
+                     == (0x0Fu | ENF_CAPS_PWM | ENF_CAPS_PATTERN_PWM | ENF_CAPS_COMP_PAIR));
             check("info: pwm_outputs blob is the board table (32 B)",
                   t == 9 && b[offs[8] + 1] == 32u
                   && b[offs[8] + 2] == 1u && b[offs[8] + 4] == 0x08u
                   && b[offs[8] + 2 + 28] == 5u
                   && b[offs[8] + 2 + 30] == 0x7Au
-                  && b[offs[8] + 2 + 31] == ENF_PWM_FLAG_WIDE32);
+                  && b[offs[8] + 2 + 31] == (ENF_PWM_FLAG_WIDE32 | ENF_PWM_FLAG_PATTERN));
         }
         /* R282a (the external audit's F-01, ASan-proven): a version
          * string of 17+ chars used to write 8 bytes past v[16] on
@@ -2075,6 +2109,264 @@ int main(void)
             dev.port = &mock_port;
             check("pwm: a NULL pwm_apply -> ERR_PARAM (no engine, no pretense)",
                   dg_store[dg_count - 1][17] == ENF_ST_PARAM);
+        }
+    }
+
+/* == R151: the pattern core (SET_PWM_PATTERN 0x1A + DATA 0x1B) ==
+     *
+     * The plan: output 0 (PA8/TIM1), PSC=3 ARR=59999 (1 kHz carrier),
+     * a 4-word table {18000, 30000, 42000, 60000} (30/50/70/100 %).
+     * The FNV-1a literal 0x24E06B96 over those 16 LE bytes is pinned
+     * by the mirror (mirror_r151_pwm_patterns) — the host verifies
+     * CONTENT from the echo, so the sum law is part of the wire. */
+    {
+        uint8_t f[48];
+        uint16_t n2;
+        uint8_t echo_ref[ENF_ECHO_BUF];
+        uint16_t echo_ref_len, ck_ref;
+
+        /* 1) data before any plan -> ERR_ORDER (a table without a plan) */
+        {
+            static const uint8_t stray[] = {
+                0x05, 0x00, 0x01, 0x00, 0x10, 0x27, 0x00, 0x00
+            };
+            feed_cmd(ENF_CMD_SET_PWM_PATTERN_DATA, 90, stray,
+                     (uint16_t)sizeof(stray));
+            check("pattern: data before configure -> ERR_ORDER",
+                  dg_store[dg_count - 1][17] == ENF_ST_ORDER);
+        }
+
+        /* 2) configure output 0, 4 points */
+        n2 = 0;
+        f[n2++] = 0x38; f[n2++] = 0x01; f[n2++] = 0x00;          /* output 0 */
+        f[n2++] = 0x39; f[n2++] = 0x01; f[n2++] = 0x01;          /* enable */
+        f[n2++] = 0x3A; f[n2++] = 0x02; f[n2++] = 0x03; f[n2++] = 0x00; /* PSC 3 */
+        f[n2++] = 0x3B; f[n2++] = 0x04; f[n2++] = 0x5F; f[n2++] = 0xEA;
+        f[n2++] = 0x00; f[n2++] = 0x00;                          /* ARR 59999 */
+        f[n2++] = 0x3F; f[n2++] = 0x02; f[n2++] = 0x04; f[n2++] = 0x00; /* points 4 */
+        feed_cmd(ENF_CMD_SET_PWM_PATTERN, 91, f, n2);
+        echo_ref_len = ENF_PwmPatternEcho(&dev.pwm, 0, echo_ref, sizeof(echo_ref));
+        ck_ref = ENF_Crc16(echo_ref, echo_ref_len);
+        check("pattern: configure stores the plan (echo 30 B, received 0)",
+              dg_store[dg_count - 1][17] == ENF_ST_OK
+              && echo_ref_len == 30u
+              && bytes_eq(dg_store[dg_count - 1] + 20, echo_ref, 30)
+              && (uint16_t)(dg_store[dg_count - 1][18]
+                  | ((uint16_t)dg_store[dg_count - 1][19] << 8)) == ck_ref
+              && dev.pwm.pat[0].points == 4u && dev.pwm.pat[0].received == 0u
+              && dev.pwm.pat[0].running == 0u && mock_pat_apply_calls == 0);
+
+        /* 3) half the table: progress only, no apply yet */
+        {
+            static const uint8_t half[] = {
+                0x00, 0x00, 0x02, 0x00,
+                0x50, 0x46, 0x00, 0x00,                    /* 18000 */
+                0x30, 0x75, 0x00, 0x00                     /* 30000 */
+            };
+            feed_cmd(ENF_CMD_SET_PWM_PATTERN_DATA, 92, half,
+                     (uint16_t)sizeof(half));
+            check("pattern: 2/4 words stored (no apply yet)",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.pwm.pat[0].received == 2u
+                  && mock_pat_apply_calls == 0);
+        }
+
+        /* 4) completion applies atomically with the exact table */
+        {
+            static const uint8_t rest[] = {
+                0x00, 0x00, 0x02, 0x00,
+                0x10, 0xA4, 0x00, 0x00,                    /* 42000 */
+                0x60, 0xEA, 0x00, 0x00                     /* 60000 */
+            };
+            feed_cmd(ENF_CMD_SET_PWM_PATTERN_DATA, 93, rest,
+                     (uint16_t)sizeof(rest));
+            check("pattern: completion applies (table verbatim, sum pinned)",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && mock_pat_apply_calls == 1 && mock_pat_out == 0u
+                  && mock_pat_psc == 3u && mock_pat_arr == 59999u
+                  && mock_pat_points == 4u
+                  && mock_pat_table[0] == 18000u && mock_pat_table[1] == 30000u
+                  && mock_pat_table[2] == 42000u && mock_pat_table[3] == 60000u
+                  && dev.pwm.pat[0].running == 1u
+                  && dev.pwm.pat[0].sum == 0x24E06B96u);
+        }
+
+        /* 5) the owner law: a static SET_PWM on the channel halts it */
+        n2 = 0;
+        f[n2++] = 0x38; f[n2++] = 0x01; f[n2++] = 0x01;      /* output 1 (TIM1 CH2N) */
+        f[n2++] = 0x39; f[n2++] = 0x01; f[n2++] = 0x01;
+        f[n2++] = 0x3A; f[n2++] = 0x02; f[n2++] = 0x03; f[n2++] = 0x00;
+        f[n2++] = 0x3B; f[n2++] = 0x04; f[n2++] = 0x5F; f[n2++] = 0xEA;
+        f[n2++] = 0x00; f[n2++] = 0x00;
+        f[n2++] = 0x3C; f[n2++] = 0x04; f[n2++] = 0x30; f[n2++] = 0x75;
+        f[n2++] = 0x00; f[n2++] = 0x00;                          /* CCR 30000 */
+        feed_cmd(ENF_CMD_SET_PWM, 94, f, n2);
+        check("pattern: static SET_PWM on a SISTER channel keeps the pattern",
+              dg_store[dg_count - 1][17] == ENF_ST_OK
+              && mock_pat_stop_calls == 0 && dev.pwm.pat[0].running == 1u);
+        n2 = 0;
+        f[n2++] = 0x38; f[n2++] = 0x01; f[n2++] = 0x00;      /* output 0 itself */
+        f[n2++] = 0x39; f[n2++] = 0x01; f[n2++] = 0x01;
+        f[n2++] = 0x3A; f[n2++] = 0x02; f[n2++] = 0x03; f[n2++] = 0x00;
+        f[n2++] = 0x3B; f[n2++] = 0x04; f[n2++] = 0x5F; f[n2++] = 0xEA;
+        f[n2++] = 0x00; f[n2++] = 0x00;
+        f[n2++] = 0x3C; f[n2++] = 0x04; f[n2++] = 0x50; f[n2++] = 0x46;
+        f[n2++] = 0x00; f[n2++] = 0x00;
+        feed_cmd(ENF_CMD_SET_PWM, 95, f, n2);
+        check("pattern: static SET_PWM on the SAME channel halts the pattern",
+              dg_store[dg_count - 1][17] == ENF_ST_OK
+              && mock_pat_stop_calls == 1 && dev.pwm.pat[0].running == 0u
+              && dev.pwm.out[0].running == 1u);
+
+        /* 6) TIM12 (output 3) has no DMA path -> ERR_PARAM */
+        n2 = 0;
+        f[n2++] = 0x38; f[n2++] = 0x01; f[n2++] = 0x03;
+        f[n2++] = 0x3A; f[n2++] = 0x02; f[n2++] = 0x03; f[n2++] = 0x00;
+        f[n2++] = 0x3B; f[n2++] = 0x04; f[n2++] = 0x5F; f[n2++] = 0xEA;
+        f[n2++] = 0x00; f[n2++] = 0x00;
+        f[n2++] = 0x3F; f[n2++] = 0x02; f[n2++] = 0x04; f[n2++] = 0x00;
+        feed_cmd(ENF_CMD_SET_PWM_PATTERN, 96, f, n2);
+        check("pattern: TIM12 output -> ERR_PARAM (no DMA in silicon)",
+              dg_store[dg_count - 1][17] == ENF_ST_PARAM);
+
+        /* 7) points law: 0 and 1025 refuse */
+        n2 = 0;
+        f[n2++] = 0x38; f[n2++] = 0x01; f[n2++] = 0x05;
+        f[n2++] = 0x3A; f[n2++] = 0x02; f[n2++] = 0x00; f[n2++] = 0x00;
+        f[n2++] = 0x3B; f[n2++] = 0x04; f[n2++] = 0xBF; f[n2++] = 0x5D;
+        f[n2++] = 0x00; f[n2++] = 0x00;                          /* ARR 23999 */
+        f[n2++] = 0x3F; f[n2++] = 0x02; f[n2++] = 0x00; f[n2++] = 0x00;
+        feed_cmd(ENF_CMD_SET_PWM_PATTERN, 97, f, n2);
+        check("pattern: points 0 -> ERR_PARAM",
+              dg_store[dg_count - 1][17] == ENF_ST_PARAM);
+        f[n2 - 2] = 0x01; f[n2 - 1] = 0x04;                      /* points 1025 */
+        feed_cmd(ENF_CMD_SET_PWM_PATTERN, 98, f, n2);
+        check("pattern: points 1025 -> ERR_PARAM",
+              dg_store[dg_count - 1][17] == ENF_ST_PARAM);
+
+        /* 8) a word past ARR+1 refuses the chunk (state untouched) */
+        f[n2 - 2] = 0x02; f[n2 - 1] = 0x00;                      /* points 2 */
+        feed_cmd(ENF_CMD_SET_PWM_PATTERN, 99, f, n2);
+        {
+            static const uint8_t badword[] = {
+                0x05, 0x00, 0x01, 0x00,
+                0xC1, 0x5D, 0x00, 0x00                     /* 24001 = ARR+2 */
+            };
+            feed_cmd(ENF_CMD_SET_PWM_PATTERN_DATA, 100, badword,
+                     (uint16_t)sizeof(badword));
+            check("pattern: CCR > ARR+1 -> ERR_PARAM, nothing stored",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM
+                  && dev.pwm.pat[5].received == 0u);
+        }
+
+        /* 9) overfill refuses; an exact fit completes a 2-word table */
+        {
+            static const uint8_t three[] = {
+                0x05, 0x00, 0x03, 0x00,
+                0x01, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00,
+                0x03, 0x00, 0x00, 0x00
+            };
+            feed_cmd(ENF_CMD_SET_PWM_PATTERN_DATA, 101, three,
+                     (uint16_t)sizeof(three));
+            check("pattern: overfill -> ERR_PARAM",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM
+                  && mock_pat_apply_calls == 1);
+        }
+        {
+            static const uint8_t two[] = {
+                0x05, 0x00, 0x02, 0x00,
+                0xB0, 0x2E, 0x00, 0x00,                    /* 12000 */
+                0x00, 0x5E, 0x00, 0x00                     /* 24064? no: 0x5E00=24064 > 24000! */
+            };
+            (void)two;  /* (kept honest below with a legal pair) */
+            static const uint8_t legal[] = {
+                0x05, 0x00, 0x02, 0x00,
+                0xB0, 0x2E, 0x00, 0x00,                    /* 12000 */
+                0xC0, 0x5D, 0x00, 0x00                     /* 24000 = ARR+1, legal */
+            };
+            feed_cmd(ENF_CMD_SET_PWM_PATTERN_DATA, 102, legal,
+                     (uint16_t)sizeof(legal));
+            check("pattern: exact fit completes (ARR+1 is the legal 100%)",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && mock_pat_apply_calls == 2 && mock_pat_out == 5u
+                  && mock_pat_table[1] == 24000u
+                  && dev.pwm.pat[5].running == 1u);
+        }
+
+        /* 9b) the one-request yield: a second TIM5... no — TIM17 has
+         * ONE channel here; use TIM1: a pattern on CH2N (output 1)
+         * after CH1's (re-run output 0 first) stops CH1's echo claim */
+        n2 = 0;
+        f[n2++] = 0x38; f[n2++] = 0x01; f[n2++] = 0x00;
+        f[n2++] = 0x39; f[n2++] = 0x01; f[n2++] = 0x01;
+        f[n2++] = 0x3A; f[n2++] = 0x02; f[n2++] = 0x03; f[n2++] = 0x00;
+        f[n2++] = 0x3B; f[n2++] = 0x04; f[n2++] = 0x5F; f[n2++] = 0xEA;
+        f[n2++] = 0x00; f[n2++] = 0x00;
+        f[n2++] = 0x3F; f[n2++] = 0x02; f[n2++] = 0x01; f[n2++] = 0x00;
+        feed_cmd(ENF_CMD_SET_PWM_PATTERN, 107, f, n2);
+        {
+            static const uint8_t one0[] = {
+                0x00, 0x00, 0x01, 0x00, 0x50, 0x46, 0x00, 0x00
+            };
+            feed_cmd(ENF_CMD_SET_PWM_PATTERN_DATA, 108, one0,
+                     (uint16_t)sizeof(one0));
+        }
+        f[2] = 0x01;                     /* the same plan, output 1 */
+        feed_cmd(ENF_CMD_SET_PWM_PATTERN, 109, f, n2);
+        {
+            static const uint8_t one1[] = {
+                0x01, 0x00, 0x01, 0x00, 0x50, 0x46, 0x00, 0x00
+            };
+            feed_cmd(ENF_CMD_SET_PWM_PATTERN_DATA, 110, one1,
+                     (uint16_t)sizeof(one1));
+        }
+        check("pattern: the timer yield is echoed (CH1 off, CH2N on)",
+              dev.pwm.pat[0].running == 0u && dev.pwm.pat[1].running == 1u);
+        n2 = 0;
+        f[n2++] = 0x38; f[n2++] = 0x01; f[n2++] = 0x01;
+        f[n2++] = 0x39; f[n2++] = 0x01; f[n2++] = 0x00;
+        feed_cmd(ENF_CMD_SET_PWM_PATTERN, 111, f, n2);
+
+        /* 10) pattern STOP parks through the port; twice is a no-op */
+        {
+        int stops10 = mock_pat_stop_calls;
+        n2 = 0;
+        f[n2++] = 0x38; f[n2++] = 0x01; f[n2++] = 0x05;
+        f[n2++] = 0x39; f[n2++] = 0x01; f[n2++] = 0x00;
+        feed_cmd(ENF_CMD_SET_PWM_PATTERN, 103, f, n2);
+        check("pattern: STOP halts via the port",
+              dg_store[dg_count - 1][17] == ENF_ST_OK
+              && mock_pat_stop_calls == stops10 + 1 && dev.pwm.pat[5].running == 0u);
+        feed_cmd(ENF_CMD_SET_PWM_PATTERN, 104, f, n2);
+        check("pattern: second STOP is an honest no-op",
+              dg_store[dg_count - 1][17] == ENF_ST_OK
+              && mock_pat_stop_calls == stops10 + 1);
+        }
+
+        /* 11) NULL pattern hook: completion answers ERR_PARAM honestly */
+        {
+            static ENF_Port no_pat_port;
+            no_pat_port = mock_port;
+            no_pat_port.pwm_pattern_apply = NULL;
+            dev.port = &no_pat_port;
+            n2 = 0;
+            f[n2++] = 0x38; f[n2++] = 0x01; f[n2++] = 0x05;
+            f[n2++] = 0x3A; f[n2++] = 0x02; f[n2++] = 0x00; f[n2++] = 0x00;
+            f[n2++] = 0x3B; f[n2++] = 0x04; f[n2++] = 0xBF; f[n2++] = 0x5D;
+            f[n2++] = 0x00; f[n2++] = 0x00;
+            f[n2++] = 0x3F; f[n2++] = 0x02; f[n2++] = 0x01; f[n2++] = 0x00;
+            feed_cmd(ENF_CMD_SET_PWM_PATTERN, 105, f, n2);
+            {
+                static const uint8_t one[] = {
+                    0x05, 0x00, 0x01, 0x00, 0xB0, 0x2E, 0x00, 0x00
+                };
+                feed_cmd(ENF_CMD_SET_PWM_PATTERN_DATA, 106, one,
+                         (uint16_t)sizeof(one));
+            }
+            dev.port = &mock_port;
+            check("pattern: NULL apply hook -> ERR_PARAM at completion",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM
+                  && dev.pwm.pat[5].running == 0u);
         }
     }
 

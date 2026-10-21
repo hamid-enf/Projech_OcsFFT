@@ -1,4 +1,4 @@
-/*
+﻿/*
  * test_port_stub.c — the HOST smoke tests for the STM32 adapter
  * (enf_stm32_port.c) against the fake HAL/lwIP in this directory.
  *
@@ -747,6 +747,63 @@ int main(void)
               && port->pwm_stop(NULL, 8u) == -1);
     }
 
+
+    /* == 9c. the R151 pattern engine (the port hooks behind 0x1A/0x1B) ==
+     * The wiring law: static apply first (CCR=T0), preload on, UG makes
+     * T0 active, preload peeks T1, DMA2 circular word stream feeds the
+     * rotated buffer into CCRx, DIER.UDE opens the beats. Stop closes
+     * UDE + aborts the stream + parks the pin. The rotation CONTENTS
+     * are mirror-proven (the host stub can't see through the HAL's
+     * 32-bit address signature — the house law). */
+    {
+        const ENF_Port *port = ENF_STM32_Port();
+        static const uint32_t sine4[4] = { 0u, 30000u, 60000u, 30000u };
+        int started_before = stub_dma_started[8];
+        int aborts_before = stub_dma_aborts;
+        check("pat151: apply on TIM1 arms DMA2_Stream0 (req TIM1_UP, circular)",
+              port->pwm_pattern_apply(NULL, 0u, sine4, 4u, 3u, 59999u, 0u, 0u) == 0
+              && stub_dma_started[8] == started_before + 1
+              && stub_dma_req[8] == 15u
+              && stub_dma_mode[8] == DMA_CIRCULAR
+              && stub_dma_dir[8] == DMA_MEMORY_TO_PERIPH
+              && stub_dma_dst[8] == (uint32_t)(uintptr_t)&stub_tim1.CCR1
+              && stub_dma2_stream0.NDTR == 4u
+              && (stub_tim1.DIER & TIM_DIER_UDE) != 0u);
+        check("pat151: preload peeks T1 after the UG start (CCR1 reg = 30000)",
+              stub_tim1.CCR1 == 30000u
+              && (stub_tim1.CCMR1 & (1u << 3)) != 0u   /* OC1PE */
+              && (stub_tim1.CCER & TIM_CCER_CC1E) != 0u);
+        check("pat151: stop closes UDE, aborts, parks TIM1",
+              port->pwm_pattern_stop(NULL, 0u) == 0
+              && (stub_tim1.DIER & TIM_DIER_UDE) == 0u
+              && stub_dma_aborts == aborts_before + 1
+              && (stub_tim1.CR1 & TIM_CR1_CEN) == 0u);
+        /* a static apply on the patterned channel halts the engine
+         * (the defensive interlock behind the protocol law) */
+        (void)port->pwm_pattern_apply(NULL, 7u, sine4, 4u, 0u, 239999u, 0u, 0u);
+        aborts_before = stub_dma_aborts;
+        check("pat151: TIM5 pattern asks TIM5_UP=59 (the freed pool slot)",
+              stub_dma_req[8] == 59u && (stub_tim5.DIER & TIM_DIER_UDE) != 0u);
+        check("pat151: static apply on TIM5 CH1 halts its pattern first",
+              port->pwm_apply(NULL, 7u, 0u, 239999u, 120000u, 0u, 0u) == 0
+              && stub_dma_aborts == aborts_before + 1
+              && (stub_tim5.DIER & TIM_DIER_UDE) == 0u);
+        (void)port->pwm_stop(NULL, 7u);
+        check("pat151: TIM17 pattern asks TIM17_UP=112; the pair parks clean",
+              port->pwm_pattern_apply(NULL, 5u, sine4, 4u, 0u, 59999u, 0u, 0u) == 0
+              && stub_dma_req[8] == 112u
+              && port->pwm_pattern_stop(NULL, 5u) == 0
+              && (stub_tim17.CR1 & TIM_CR1_CEN) == 0u);
+        check("pat151: a 1-word pattern degenerates to a static duty (no DMA)",
+              port->pwm_pattern_apply(NULL, 0u, sine4 + 1, 1u, 3u, 59999u, 0u, 0u) == 0
+              && stub_tim1.CCR1 == 30000u
+              && (stub_tim1.DIER & TIM_DIER_UDE) == 0u
+              && port->pwm_stop(NULL, 0u) == 0);
+        check("pat151: out-of-range output refuses at the port",
+              port->pwm_pattern_apply(NULL, 8u, sine4, 4u, 0u, 999u, 0u, 0u) == -1
+              && port->pwm_pattern_stop(NULL, 8u) == -1);
+    }
+
     /* == 10. the AWG engine (R282m — the host's plan on real registers) =====
      *
      * THE ARITHMETIC THIS SECTION PINS (his calculation order):
@@ -760,6 +817,7 @@ int main(void)
         static uint16_t awg_codes[200];
         uint16_t i;
         int apply_rc;
+        int cleans_before = stub_clean_calls;   /* R151: delta, not absolute */
         /* the real main wires ENF_Init(&ENF_DeviceInstance, ENF_STM32_Port(),
          * ...) — the stub build does not link enf_device.c, so the one
          * field the vtable needs is set directly (the same hand the SET_DAC
@@ -799,7 +857,7 @@ int main(void)
               stub_dac1.CR == cr_a && stub_dac1.MCR == 0u);
         check("awg: the D-cache CLEAN covers the used span rounded to a line"
               " (200 B -> 224)",
-              stub_clean_calls == 1 && stub_clean_addr != NULL &&
+              stub_clean_calls == cleans_before + 1 && stub_clean_addr != NULL &&
               stub_clean_size == 224);
         check("awg: ch A's clock arithmetic (240 MHz/240000 = 1000 Hz; /100 = 10 Hz)",
               240000000u / 240u / 1000u == 1000u &&
@@ -833,7 +891,7 @@ int main(void)
                   (((stub_dac1.CR >> 16) & tsel_mask) / DAC_CR_TSEL1_0) == 2u);
         }
         check("awg: ch B's clean covers 400 B -> 416 (the line law)",
-              stub_clean_calls == 2 && stub_clean_size == 416);
+              stub_clean_calls == cleans_before + 2 && stub_clean_size == 416);
         check("awg: ch B's clock arithmetic (240 MHz/3000 = 80 kHz; /200 = 400 Hz)",
               240000000u / 24u / 125u == 80000u &&
               80000u % 200u == 0u && 80000u / 200u == 400u);

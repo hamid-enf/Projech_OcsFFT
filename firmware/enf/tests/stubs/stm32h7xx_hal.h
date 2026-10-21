@@ -1,4 +1,4 @@
-/*
+﻿/*
  * stm32h7xx_hal.h — HOST-TEST STUB, not the real HAL.
  *
  * Part of the R243a lesson: enf_stm32_port.c used a Cube-generated global
@@ -210,6 +210,16 @@ extern DMA_Stream_TypeDef stub_dma1_stream1, stub_dma1_stream2, stub_dma1_stream
 #define DMA1_Stream3        (&stub_dma1_stream3)
 #define DMA1_Stream4        (&stub_dma1_stream4)
 #define DMA1_Stream5        (&stub_dma1_stream5)
+extern DMA_Stream_TypeDef stub_dma2_stream0, stub_dma2_stream1,
+                          stub_dma2_stream2, stub_dma2_stream3;  /* R151 */
+#define DMA2_Stream0        (&stub_dma2_stream0)
+#define DMA2_Stream1        (&stub_dma2_stream1)
+#define DMA2_Stream2        (&stub_dma2_stream2)
+#define DMA2_Stream3        (&stub_dma2_stream3)
+#define DMA_REQUEST_TIM1_UP    15u   /* R151: real DMAMUX1 timer-up IDs */
+#define DMA_REQUEST_TIM5_UP    59u
+#define DMA_REQUEST_TIM16_UP   110u
+#define DMA_REQUEST_TIM17_UP   112u
 #define DMA_REQUEST_ADC1       9u    /* real DMAMUX1 request IDs (hal_dma.h) */
 #define DMA_REQUEST_ADC2       10u
 #define DMA_REQUEST_ADC3       115u
@@ -221,6 +231,8 @@ extern DMA_Stream_TypeDef stub_dma1_stream1, stub_dma1_stream2, stub_dma1_stream
 #define DMA_MINC_ENABLE        0x1u
 #define DMA_PDATAALIGN_HALFWORD 0x1u
 #define DMA_MDATAALIGN_HALFWORD 0x1u
+#define DMA_PDATAALIGN_WORD     0x2u   /* R151 */
+#define DMA_MDATAALIGN_WORD     0x2u
 #define DMA_CIRCULAR           0x2u
 #define DMA_PRIORITY_HIGH      0x2u
 #define DMA_FIFOMODE_DISABLE   0x0u
@@ -349,6 +361,9 @@ extern uint32_t stub_rcc_enables;      /* bit0 GPIOA | bit1 GPIOF | bit2 DMA1 | 
 #define __HAL_RCC_TIM16_CLK_ENABLE()   (stub_rcc_enables |= (1u << 12))
 #define __HAL_RCC_TIM17_CLK_ENABLE()   (stub_rcc_enables |= (1u << 13))
 #define __HAL_RCC_GPIOB_CLK_ENABLE()   (stub_rcc_enables |= (1u << 14))
+#define __HAL_RCC_DMA2_CLK_ENABLE()    (stub_rcc_enables |= (1u << 15)) /* R151 */
+#define __HAL_RCC_DMAMUX1_CLK_ENABLE() (stub_rcc_enables |= (1u << 16))
+#define TIM_DIER_UDE                   (1u << 8)  /* real: DIER update-DMA bit */
 
 /* ---- P1b: the DAC test tones (R247) ------------------------------------ */
 typedef struct {
@@ -395,9 +410,9 @@ extern uint32_t     stub_gpiof_modes[16], stub_gpioh_modes[16];
 extern uint32_t     stub_gpiob_modes[16];   /* R148: the PWM pins live on B */
 extern uint32_t     stub_gpio_init_alt;        /* the PWM pin's AF (last init) */
 extern int          stub_dma_init_calls;       /* P1b: the DAC-tone streams */
-extern uint32_t     stub_dma_req[8], stub_dma_src[8], stub_dma_dst[8];
-extern uint32_t     stub_dma_mode[8], stub_dma_dir[8];
-extern int          stub_dma_started[8];
+extern uint32_t     stub_dma_req[16], stub_dma_src[16], stub_dma_dst[16];
+extern uint32_t     stub_dma_mode[16], stub_dma_dir[16];
+extern int          stub_dma_started[16];
 extern int          stub_dma_aborts;
 extern int          stub_adc_stopdma_calls;
 extern uint32_t     stub_adc_chan, stub_adc_dma_len;

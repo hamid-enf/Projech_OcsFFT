@@ -179,15 +179,18 @@ def t_dtg():
 # ---------------- the descriptor (this board) ----------------
 # (timer, channel, pin_code, flags)  pin_code = (port<<4)|pin, A=0
 # flags: 1 comp-present, 2 is-N, 4 wide32, 8 advanced
+# R151 evolution: flag bit4 (pattern-DMA) turned on for every output
+# except TIM12 (no DMA request in silicon); the R148 bytes are the
+# same table with that bit off.
 PWM_BOARD = [
-    (1,  1, 0x08, 0x08),   # TIM1 CH1  PA8
-    (1,  2, 0x1E, 0x0A),   # TIM1 CH2N PB14
-    (1,  3, 0x11, 0x0A),   # TIM1 CH3N PB1
+    (1,  1, 0x08, 0x18),   # TIM1 CH1  PA8
+    (1,  2, 0x1E, 0x1A),   # TIM1 CH2N PB14
+    (1,  3, 0x11, 0x1A),   # TIM1 CH3N PB1
     (12, 2, 0x1F, 0x00),   # TIM12 CH2 PB15
-    (16, 1, 0x18, 0x08),   # TIM16 CH1 PB8
-    (17, 1, 0x19, 0x09),   # TIM17 CH1 PB9
-    (17, 1, 0x17, 0x0B),   # TIM17 CH1N PB7
-    (5,  1, 0x7A, 0x04),   # TIM5 CH1  PH10
+    (16, 1, 0x18, 0x18),   # TIM16 CH1 PB8
+    (17, 1, 0x19, 0x19),   # TIM17 CH1 PB9
+    (17, 1, 0x17, 0x1B),   # TIM17 CH1N PB7
+    (5,  1, 0x7A, 0x14),   # TIM5 CH1  PH10
 ]
 PORT_LETTERS = "ABCDEFGHIJK"
 def pin_name(code): return "P" + PORT_LETTERS[code >> 4] + str(code & 15)
@@ -197,8 +200,8 @@ def t_descriptor():
     check("board pins", names == ["PA8", "PB14", "PB1", "PB15", "PB8", "PB9", "PB7", "PH10"], str(names))
     blob = bytes(b for e in PWM_BOARD for b in e)
     check("descriptor bytes", blob.hex() ==
-          "01010808" "01021e0a" "0103110a" "0c021f00"
-          "10011808" "11011909" "1101170b" "05017a04", blob.hex())
+          "01010818" "01021e1a" "0103111a" "0c021f00"
+          "10011818" "11011919" "1101171b" "05017a14", blob.hex())
     timers = [e[0] for e in PWM_BOARD]
     check("five timers", sorted(set(timers)) == [1, 5, 12, 16, 17])
     phys = {(e[0], e[1]) for e in PWM_BOARD}
@@ -261,7 +264,7 @@ def _read(rel):
 def t_source_shape():
     enf_h = _read("firmware/enf/enf.h")
     check("C: SET_PWM opcode", "ENF_CMD_SET_PWM" in enf_h and "0x19" in enf_h)
-    check("C: caps raise bits 4+8", "0x11Fu" in enf_h or "0x11F" in enf_h)
+    check("C: caps raise bits 4+8 (+7 since R151)", "0x19F" in enf_h)
     check("C: descriptor v2 tags", "ENF_TAG_PWM_OUTPUTS" in enf_h and "0x42" in enf_h)
     check("C: echo tags", "ENF_TAG_PWM_E_OUTPUT" in enf_h and "0x47" in enf_h)
     pwm_c = _read("firmware/enf/enf_pwm.c")

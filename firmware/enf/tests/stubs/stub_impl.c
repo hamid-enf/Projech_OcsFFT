@@ -1,4 +1,4 @@
-/*
+﻿/*
  * stub_impl.c — the fake HAL/lwIP behaviours for the host adapter test.
  * The globals below are the test's control panel: the test pokes them,
  * calls the adapter through its port vtable, and asserts what the stubs
@@ -26,6 +26,8 @@ ADC_TypeDef        stub_adc1, stub_adc2, stub_adc3;
 int                stub_adc_res_corrupt = 0;   /* R265: the readback test hook */
 DMA_Stream_TypeDef stub_dma1_stream1, stub_dma1_stream2, stub_dma1_stream3,
                    stub_dma1_stream4, stub_dma1_stream5;
+DMA_Stream_TypeDef stub_dma2_stream0, stub_dma2_stream1,
+                   stub_dma2_stream2, stub_dma2_stream3;   /* R151 */
 TIM_TypeDef        stub_tim2, stub_tim3, stub_tim5, stub_tim6, stub_tim7,
                    stub_tim8;
 TIM_TypeDef        stub_tim1, stub_tim12, stub_tim16, stub_tim17;  /* R148 */
@@ -158,10 +160,10 @@ HAL_StatusTypeDef HAL_ADC_Stop_DMA(ADC_HandleTypeDef *hadc)
 }
 
 int      stub_dma_init_calls;
-uint32_t stub_dma_req[8];              /* DMAMUX request per stream index */
-uint32_t stub_dma_mode[8], stub_dma_dir[8];   /* Init.Mode / Init.Direction */
-uint32_t stub_dma_src[8], stub_dma_dst[8];
-int      stub_dma_started[8];          /* HAL_DMA_Start count per stream */
+uint32_t stub_dma_req[16];             /* DMAMUX request per stream index */
+uint32_t stub_dma_mode[16], stub_dma_dir[16];  /* Init.Mode / Init.Direction */
+uint32_t stub_dma_src[16], stub_dma_dst[16];
+int      stub_dma_started[16];         /* HAL_DMA_Start count per stream */
 int      stub_dma_aborts;              /* HAL_DMA_Abort count (any stream) */
 
 static int dma_stream_index(DMA_Stream_TypeDef *s)
@@ -171,6 +173,10 @@ static int dma_stream_index(DMA_Stream_TypeDef *s)
     if (s == &stub_dma1_stream3) { return 3; }
     if (s == &stub_dma1_stream4) { return 4; }
     if (s == &stub_dma1_stream5) { return 5; }
+    if (s == &stub_dma2_stream0) { return 8; }    /* R151: the pattern pool */
+    if (s == &stub_dma2_stream1) { return 9; }
+    if (s == &stub_dma2_stream2) { return 10; }
+    if (s == &stub_dma2_stream3) { return 11; }
     return 0;
 }
 

@@ -194,12 +194,31 @@ namespace Enf.OcsFFT.Transport
         public const byte TagPwmInvert = 0x3E;       // u8: 1 = active-low output
         // the echo tags (device -> host): the device's OWN output state
         public const byte TagPwmEchoOutput = 0x47;   // u8
-        public const byte TagPwmEchoRunning = 0x48;  // u8
-        public const byte TagPwmEchoPsc = 0x49;      // u16
-        public const byte TagPwmEchoArr = 0x4A;      // u32
-        public const byte TagPwmEchoCcr = 0x4B;      // u32
-        public const byte TagPwmEchoDtg = 0x4C;      // u8
-        public const byte TagPwmEchoInvert = 0x4D;   // u8
+        // R151 fix (a real R148 bug the bench masked): these constants
+        // were shifted one tag against the firmware (enf.h E_* law:
+        // PSC 0x48, ARR 0x49, CCR 0x4A, DTG 0x4B, INVERT 0x4C,
+        // RUNNING 0x4D). The board APPLIED every command, but the
+        // echo parsed shifted fields — SetPwm threw "echo mismatch"
+        // and the rack readouts were garbage while the pin itself
+        // was right (which is why the scope still measured his duty).
+        // check_r151 pins these values against enf.h forever.
+        public const byte TagPwmEchoPsc = 0x48;      // u16
+        public const byte TagPwmEchoArr = 0x49;      // u32
+        public const byte TagPwmEchoCcr = 0x4A;      // u32
+        public const byte TagPwmEchoDtg = 0x4B;      // u8
+        public const byte TagPwmEchoInvert = 0x4C;   // u8
+        public const byte TagPwmEchoRunning = 0x4D;  // u8
+
+        // R151: SET_PWM_PATTERN — variable-duty tables over the same
+        // plan tags + points; the table streams on the binary plane.
+        public const byte CmdSetPwmPattern = 0x1A;
+        public const byte CmdSetPwmPatternData = 0x1B;
+        public const byte TagPatPoints = 0x3F;       // u16: 1..1024
+        public const byte TagPatEchoPoints = 0x4E;   // u16
+        public const byte TagPatEchoReceived = 0x4F; // u16
+        public const byte TagPatEchoSum = 0x50;      // u32: FNV-1a of the table bytes
+        public const byte TagPatEchoRunning = 0x51;  // u8
+        public const int PwmPatternMaxPoints = 1024;
         /// <summary>The 0xFC EVENT payload's event code for the FFT
         /// results (47 bytes, enf_fft.c ENF_FftResultsPacket).</summary>
         public const byte EvFftResults = 0x05;
@@ -1597,6 +1616,215 @@ namespace Enf.OcsFFT.Transport
             if (!any)
             {
                 error = "echo carried no PWM TLV";
+                return false;
+            }
+            parsed = echo;
+            return true;
+        }
+    }
+
+
+    /// <summary>R151: one SET_PWM_PATTERN plan (the table itself
+    /// streams on the binary plane via EnfDevice.SetPwmPattern).
+    /// Same wire-edge refusal law as EnfPwmRequest.</summary>
+    public sealed class EnfPwmPatternRequest
+    {
+        public int Output;
+        public int Psc;
+        public long Arr;
+        public int Points;
+        /// <summary>-1 = leave the device's current DTG alone.</summary>
+        public int Dtg = -1;
+        /// <summary>-1 = leave; 0/1 = set the polarity.</summary>
+        public int Invert = -1;
+
+        public byte[] BuildPayload()
+        {
+            if (Output < 0 || Output > 255)
+            {
+                throw new ArgumentOutOfRangeException("Output",
+                    "Output must be 0..255, got " + Output + ".");
+            }
+            if (Psc < 0 || Psc > 65535)
+            {
+                throw new ArgumentOutOfRangeException("Psc",
+                    "Psc must be 0..65535, got " + Psc + ".");
+            }
+            if (Arr < 1 || Arr > 4294967295L)
+            {
+                throw new ArgumentOutOfRangeException("Arr",
+                    "Arr must be 1..4294967295, got " + Arr + ".");
+            }
+            if (Points < 1 || Points > EnfProtocol.PwmPatternMaxPoints)
+            {
+                throw new ArgumentOutOfRangeException("Points",
+                    "Points must be 1.." + EnfProtocol.PwmPatternMaxPoints
+                    + ", got " + Points + ".");
+            }
+            if (Dtg < -1 || Dtg > 255)
+            {
+                throw new ArgumentOutOfRangeException("Dtg",
+                    "Dtg must be -1 (keep) or 0..255, got " + Dtg + ".");
+            }
+            if (Invert < -1 || Invert > 1)
+            {
+                throw new ArgumentOutOfRangeException("Invert",
+                    "Invert must be -1 (keep), 0 or 1, got " + Invert + ".");
+            }
+            var parts = new List<byte[]>(7)
+            {
+                EnfProtocol.TlvU8(EnfProtocol.TagPwmOutput, (byte)Output),
+                EnfProtocol.TlvU8(EnfProtocol.TagPwmEnable, 1),
+                EnfProtocol.TlvU16(EnfProtocol.TagPwmPsc, (ushort)Psc),
+                EnfProtocol.TlvU32(EnfProtocol.TagPwmArr, (uint)Arr),
+                EnfProtocol.TlvU16(EnfProtocol.TagPatPoints, (ushort)Points)
+            };
+            if (Dtg >= 0) parts.Add(EnfProtocol.TlvU8(EnfProtocol.TagPwmDtg, (byte)Dtg));
+            if (Invert >= 0) parts.Add(EnfProtocol.TlvU8(EnfProtocol.TagPwmInvert, (byte)Invert));
+            int total = 0;
+            for (int i = 0; i < parts.Count; i++) total += parts[i].Length;
+            var payload = new byte[total];
+            int at = 0;
+            for (int i = 0; i < parts.Count; i++)
+            {
+                Buffer.BlockCopy(parts[i], 0, payload, at, parts[i].Length);
+                at += parts[i].Length;
+            }
+            return payload;
+        }
+
+        public static byte[] BuildStopPayload(int output)
+        {
+            if (output < 0 || output > 255)
+            {
+                throw new ArgumentOutOfRangeException("output",
+                    "Output must be 0..255, got " + output + ".");
+            }
+            byte[] a = EnfProtocol.TlvU8(EnfProtocol.TagPwmOutput, (byte)output);
+            byte[] b = EnfProtocol.TlvU8(EnfProtocol.TagPwmEnable, 0);
+            var payload = new byte[a.Length + b.Length];
+            Buffer.BlockCopy(a, 0, payload, 0, a.Length);
+            Buffer.BlockCopy(b, 0, payload, a.Length, b.Length);
+            return payload;
+        }
+
+        /// <summary>One binary table chunk: [output][0x00][count u16
+        /// LE][count × u32 LE]. The frame IS its count.</summary>
+        public static byte[] BuildChunkPayload(int output, uint[] table, int offset, int count)
+        {
+            if (table == null) throw new ArgumentNullException("table");
+            if (output < 0 || output > 255)
+            {
+                throw new ArgumentOutOfRangeException("output",
+                    "Output must be 0..255, got " + output + ".");
+            }
+            if (offset < 0 || count < 1 || offset + count > table.Length)
+            {
+                throw new ArgumentOutOfRangeException("count",
+                    "The chunk must sit inside the table.");
+            }
+            var payload = new byte[4 + count * 4];
+            payload[0] = (byte)output;
+            payload[1] = 0;
+            payload[2] = (byte)(count & 0xFF);
+            payload[3] = (byte)((count >> 8) & 0xFF);
+            for (int i = 0; i < count; i++)
+            {
+                uint v = table[offset + i];
+                int at = 4 + i * 4;
+                payload[at] = (byte)(v & 0xFF);
+                payload[at + 1] = (byte)((v >> 8) & 0xFF);
+                payload[at + 2] = (byte)((v >> 16) & 0xFF);
+                payload[at + 3] = (byte)((v >> 24) & 0xFF);
+            }
+            return payload;
+        }
+
+        /// <summary>FNV-1a over the table's little-endian byte stream —
+        /// the same sum the firmware echoes (the host verifies CONTENT,
+        /// not just counts, after an upload).</summary>
+        public static uint TableSum(uint[] table)
+        {
+            if (table == null) throw new ArgumentNullException("table");
+            uint h = 2166136261u;
+            for (int i = 0; i < table.Length; i++)
+            {
+                uint v = table[i];
+                h = (h ^ (v & 0xFF)) * 16777619u;
+                h = (h ^ ((v >> 8) & 0xFF)) * 16777619u;
+                h = (h ^ ((v >> 16) & 0xFF)) * 16777619u;
+                h = (h ^ ((v >> 24) & 0xFF)) * 16777619u;
+            }
+            return h;
+        }
+    }
+
+    /// <summary>The pattern echo — the device's OWN plan/progress/sum
+    /// (30 bytes on the wire; CRC-checked like every echo).</summary>
+    public sealed class EnfPwmPatternEcho
+    {
+        public int Output;
+        public int Psc;
+        public long Arr;
+        public int Points;
+        public int Received;
+        public uint Sum;
+        public bool Running;
+        public bool HasOutput, HasPsc, HasArr, HasPoints, HasReceived, HasSum, HasRunning;
+
+        public static bool TryVerifyEcho(byte[] body, out EnfPwmPatternEcho parsed,
+                                         out string error)
+        {
+            parsed = null;
+            error = null;
+            if (body == null || body.Length < 2)
+            {
+                error = "echo body too short";
+                return false;
+            }
+            ushort ck = (ushort)(body[0] | (body[1] << 8));
+            ushort want = EnfProtocol.Crc16(body, 2, body.Length - 2);
+            if (ck != want)
+            {
+                error = "checksum mismatch (echo corrupt or stale)";
+                return false;
+            }
+            List<KeyValuePair<byte, byte[]>> tlvs;
+            if (!EnfProtocol.TryParseTlvs(body, 2, body.Length - 2, out tlvs))
+            {
+                error = "echo body is not a TLV span";
+                return false;
+            }
+            var echo = new EnfPwmPatternEcho();
+            bool any = false;
+            for (int i = 0; i < tlvs.Count; i++)
+            {
+                byte tag = tlvs[i].Key;
+                byte[] v = tlvs[i].Value;
+                if (tag == EnfProtocol.TagPwmEchoOutput && v.Length == 1)
+                { echo.Output = v[0]; echo.HasOutput = true; any = true; }
+                else if (tag == EnfProtocol.TagPwmEchoPsc && v.Length == 2)
+                { echo.Psc = v[0] | (v[1] << 8); echo.HasPsc = true; any = true; }
+                else if (tag == EnfProtocol.TagPwmEchoArr && v.Length == 4)
+                {
+                    echo.Arr = (uint)(v[0] | (v[1] << 8) | (v[2] << 16) | (v[3] << 24));
+                    echo.HasArr = true; any = true;
+                }
+                else if (tag == EnfProtocol.TagPatEchoPoints && v.Length == 2)
+                { echo.Points = v[0] | (v[1] << 8); echo.HasPoints = true; any = true; }
+                else if (tag == EnfProtocol.TagPatEchoReceived && v.Length == 2)
+                { echo.Received = v[0] | (v[1] << 8); echo.HasReceived = true; any = true; }
+                else if (tag == EnfProtocol.TagPatEchoSum && v.Length == 4)
+                {
+                    echo.Sum = (uint)(v[0] | (v[1] << 8) | (v[2] << 16) | (v[3] << 24));
+                    echo.HasSum = true; any = true;
+                }
+                else if (tag == EnfProtocol.TagPatEchoRunning && v.Length == 1)
+                { echo.Running = v[0] != 0; echo.HasRunning = true; any = true; }
+            }
+            if (!any)
+            {
+                error = "echo carried no pattern TLV";
                 return false;
             }
             parsed = echo;

@@ -1,4 +1,4 @@
-/*
+﻿/*
  * enf.h — the ENF acquisition library for STM32H743 (P0: the wire protocols).
  *
  * The public face of firmware/enf/. ENF passes HANDLES only (ENF_Port); the
@@ -208,6 +208,23 @@ extern "C" {
 #define ENF_TAG_PWM_E_INVERT   0x4C  /* u8 */
 #define ENF_TAG_PWM_E_RUNNING  0x4D  /* u8 */
 
+/* ---- R151: SET_PWM_PATTERN (docs/PWM_PATTERN_DESIGN.md) ----------------
+ * Variable-duty PWM: a per-period CCR table the timer's update-DMA
+ * plays forever (zero CPU). The two-command idiom of SET_DAC /
+ * SET_DAC_DATA rides again: 0x1A stores the plan (the SET_PWM tags +
+ * PAT_POINTS), 0x1B streams the table in binary chunks
+ * ([output u8][0x00][count u16 LE][count x u32 LE]); the completed
+ * table applies atomically. Pattern only exists on outputs whose
+ * descriptor flag bit4 is set (TIM12 has no DMA request in silicon). */
+#define ENF_CMD_SET_PWM_PATTERN       0x1A
+#define ENF_CMD_SET_PWM_PATTERN_DATA  0x1B
+#define ENF_TAG_PAT_POINTS     0x3F  /* u16: table length 1..ENF_PAT_MAX_POINTS */
+#define ENF_PAT_MAX_POINTS     1024u
+#define ENF_TAG_PAT_E_POINTS   0x4E  /* u16 */
+#define ENF_TAG_PAT_E_RECEIVED 0x4F  /* u16: words stored so far (progress) */
+#define ENF_TAG_PAT_E_SUM      0x50  /* u32: FNV-1a over the stored words' LE bytes */
+#define ENF_TAG_PAT_E_RUNNING  0x51  /* u8 */
+
 /* ---- R148: descriptor v2 (GET_INFO, additive — old hosts skip them) ---
  * «هر برد خودش رو معرفی کنه» (docs/PWM_DIO_ANALYSIS §4): the board
  * describes ITSELF; the host builds its racks from these bytes only
@@ -227,9 +244,11 @@ extern "C" {
 #define ENF_PWM_FLAG_ADVANCED  0x08u
 #define ENF_PWM_FLAG_PATTERN   0x10u
 /* hw_caps v2 bits (ENF_HW_CAPS): bit4 pwm outputs, bit8 a complementary
- * pair exists (bits 5 dio_out / 6 dio_in-LA / 7 pattern_pwm stay 0 until
- * their rounds land — a 0 bit is an honest "not on this firmware") */
+ * pair exists, bit7 pattern-pwm (R151) (bits 5 dio_out / 6 dio_in-LA
+ * stay 0 until their rounds land — a 0 bit is an honest "not on this
+ * firmware") */
 #define ENF_CAPS_PWM           (1u << 4)
+#define ENF_CAPS_PATTERN_PWM   (1u << 7)
 #define ENF_CAPS_COMP_PAIR     (1u << 8)
 
 #define ENF_TAG_STAT_PRODUCED 0x30
@@ -239,8 +258,9 @@ extern "C" {
 
 /* board facts (this build) */
 #define ENF_ADC_COUNT        3
-#define ENF_HW_CAPS          0x11F  /* dual_interleave|third_adc|dac|fast_gpio
-                                      * |pwm(bit4)|comp_pair(bit8) — R148 */
+#define ENF_HW_CAPS          0x19F  /* dual_interleave|third_adc|dac|fast_gpio
+                                      * |pwm(bit4)|pattern(bit7)|comp_pair(bit8)
+                                      * — R148/R151 */
 #define ENF_SDRAM_BYTES      (32u * 1024u * 1024u)
 #define ENF_TIM_CLK          240000000u  /* APB1 timer clock (480/2 core) */
 
@@ -328,6 +348,17 @@ typedef struct ENF_Port {
                           uint32_t arr, uint32_t ccr, uint8_t dtg,
                           uint8_t invert);
     int      (*pwm_stop)(void *ctx, uint8_t output);
+    /* R151: the pattern engine — the port programs its timer + update-
+     * DMA from the COMPLETED CCR table (points >= 1; points == 1 may
+     * degenerate to a static apply). pwm_pattern_stop halts a pattern
+     * and parks the output by the pwm_stop law. OPTIONAL (NULL = no
+     * pattern engine on this build; SET_PWM_PATTERN answers ST_PARAM
+     * honestly). 0 ok, -1 refused. Appended LAST (the R118 law). */
+    int      (*pwm_pattern_apply)(void *ctx, uint8_t output,
+                          const uint32_t *table, uint16_t points,
+                          uint16_t psc, uint32_t arr, uint8_t dtg,
+                          uint8_t invert);
+    int      (*pwm_pattern_stop)(void *ctx, uint8_t output);
 } ENF_Port;
 
 /* ---- the effective acquisition config (echoed canonically) ------------ */
@@ -468,8 +499,30 @@ typedef struct {
 } ENF_PwmOutput;
 
 typedef struct {
+    uint8_t  configured;   /* a pattern RUN frame stored a valid plan */
+    uint8_t  running;      /* the port's DMA is playing this table */
+    uint16_t points;       /* the plan's table length (1..1024) */
+    uint16_t received;     /* words of THIS output's upload so far */
+    uint16_t psc;
+    uint32_t arr;
+    uint8_t  dtg;
+    uint8_t  invert;
+    uint32_t sum;          /* FNV-1a over the uploaded words (echo truth) */
+} ENF_PwmPattern;
+
+typedef struct {
     ENF_PwmOutput out[ENF_PWM_OUTPUT_COUNT];
     uint8_t last_output;   /* the output the last command addressed */
+    /* R151: pattern state + the ONE staging table (uploads are
+     * sequential ctl-plane commands; the port copies the completed
+     * table into its own DMA buffers — the DAC idiom). The staging
+     * table belongs to pat_staging_output; configuring another
+     * output restarts any other's half-finished upload (received=0;
+     * a RUNNING table is unaffected — it lives in the port). */
+    ENF_PwmPattern pat[ENF_PWM_OUTPUT_COUNT];
+    uint32_t pat_table[ENF_PAT_MAX_POINTS];
+    uint8_t pat_staging_output;
+    uint8_t last_pat_output;
 } ENF_PwmState;
 
 typedef struct enf_device {
@@ -574,6 +627,11 @@ uint16_t ENF_DacEcho(const ENF_DacState *dac, uint8_t channel,
  * half; the port's pwm_apply/pwm_stop own the registers). */
 uint8_t ENF_PwmCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len);
 uint16_t ENF_PwmEcho(const ENF_PwmState *pwm, uint8_t output,
+                     uint8_t *out, uint16_t cap);
+/* R151: the pattern command cores + their echo (enf_pwm.c). */
+uint8_t ENF_PwmPatternCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len);
+uint8_t ENF_PwmPatternDataCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len);
+uint16_t ENF_PwmPatternEcho(const ENF_PwmState *pwm, uint8_t output,
                      uint8_t *out, uint16_t cap);
 
 uint8_t ENF_FftConfigApply(ENF_FftConfig *cfg, const uint8_t *payload,

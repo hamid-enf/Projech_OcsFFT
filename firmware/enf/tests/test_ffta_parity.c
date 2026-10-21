@@ -1,4 +1,4 @@
-/*
+﻿/*
  * test_ffta_parity.c — R280: the hardware-FFT parity battery.
  *
  * His question: «برسی کنم ببینم خروجی کتابخانه سخت‌افزاریم با نرم‌افزار
@@ -223,15 +223,15 @@ static void mock_fft_poll(void *ctx, ENF_Device *d)
  * carries the same definition test_host.c does (byte-identical to the
  * silicon port's; mirror_r148 guards the identity). */
 const ENF_PwmBoardEntry ENF_PWM_BOARD[ENF_PWM_OUTPUT_COUNT] = {
-    {  1u, 1u, 0x08u, ENF_PWM_FLAG_ADVANCED },
-    {  1u, 2u, 0x1Eu, ENF_PWM_FLAG_ADVANCED | ENF_PWM_FLAG_IS_N },
-    {  1u, 3u, 0x11u, ENF_PWM_FLAG_ADVANCED | ENF_PWM_FLAG_IS_N },
+    {  1u, 1u, 0x08u, ENF_PWM_FLAG_ADVANCED | ENF_PWM_FLAG_PATTERN },
+    {  1u, 2u, 0x1Eu, ENF_PWM_FLAG_ADVANCED | ENF_PWM_FLAG_IS_N | ENF_PWM_FLAG_PATTERN },
+    {  1u, 3u, 0x11u, ENF_PWM_FLAG_ADVANCED | ENF_PWM_FLAG_IS_N | ENF_PWM_FLAG_PATTERN },
     { 12u, 2u, 0x1Fu, 0u },
-    { 16u, 1u, 0x18u, ENF_PWM_FLAG_ADVANCED },
-    { 17u, 1u, 0x19u, ENF_PWM_FLAG_ADVANCED | ENF_PWM_FLAG_COMP },
+    { 16u, 1u, 0x18u, ENF_PWM_FLAG_ADVANCED | ENF_PWM_FLAG_PATTERN },
+    { 17u, 1u, 0x19u, ENF_PWM_FLAG_ADVANCED | ENF_PWM_FLAG_COMP | ENF_PWM_FLAG_PATTERN },
     { 17u, 1u, 0x17u, ENF_PWM_FLAG_ADVANCED | ENF_PWM_FLAG_COMP
-                      | ENF_PWM_FLAG_IS_N },
-    {  5u, 1u, 0x7Au, ENF_PWM_FLAG_WIDE32 },
+                      | ENF_PWM_FLAG_IS_N | ENF_PWM_FLAG_PATTERN },
+    {  5u, 1u, 0x7Au, ENF_PWM_FLAG_WIDE32 | ENF_PWM_FLAG_PATTERN },
 };
 
 static ENF_Port mock_port = {
@@ -242,8 +242,9 @@ static ENF_Port mock_port = {
                             * law then refuses honestly — its own battery
                             * lives in test_host.c/test_port_stub.c) */,
     NULL,                  /* R118: no AWG sync hook in this battery */
-    NULL, NULL             /* R148: no PWM engine on this mock (SET_PWM
+    NULL, NULL,            /* R148: no PWM engine on this mock (SET_PWM
                             * refuses honestly; its battery is test_host) */
+    NULL, NULL             /* R151: no pattern engine either */
 };
 
 static ENF_Device dev;

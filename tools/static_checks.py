@@ -17696,6 +17696,94 @@ def check_r150_live_fader_round():
             problems.append("the PWM rack must carry " + why + " ('" + token + "')")
     return problems
 
+def check_r151_pwm_patterns():
+    """R151 — variable-duty PWM patterns + the R148 echo-tag fix.
+    Firmware: SET_PWM_PATTERN 0x1A (plan) + SET_PWM_PATTERN_DATA 0x1B
+    (binary CCR chunks, frame IS its count), the FNV-1a content sum
+    in the 30-byte echo, caps bit7 + descriptor flag bit4 (all but
+    TIM12 — no DMA request in silicon), the rotate-by-two update-DMA
+    engine in the port (DMA2 pool; zero CPU), the one-driver owner
+    law both directions. Host: EnfPwmPatternRequest/Echo +
+    SetPwmPattern with per-chunk progress + final content verify,
+    PwmPatterns generators (7 shapes), the rack's pattern row +
+    preview. AND the bug this round caught: TagPwmEcho* were shifted
+    one tag against enf.h since R148 (the board applied; the app
+    misread echoes) — pinned equal against enf.h below, forever."""
+    problems = []
+    enf_h = read_text(os.path.join(FIRMWARE, "enf.h")).decode("utf-8-sig")
+    proto = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport", "EnfProtocol.cs")).decode("utf-8-sig")
+    pairs = (
+        ("ENF_TAG_PWM_E_OUTPUT", "TagPwmEchoOutput"), ("ENF_TAG_PWM_E_PSC", "TagPwmEchoPsc"),
+        ("ENF_TAG_PWM_E_ARR", "TagPwmEchoArr"), ("ENF_TAG_PWM_E_CCR", "TagPwmEchoCcr"),
+        ("ENF_TAG_PWM_E_DTG", "TagPwmEchoDtg"), ("ENF_TAG_PWM_E_INVERT", "TagPwmEchoInvert"),
+        ("ENF_TAG_PWM_E_RUNNING", "TagPwmEchoRunning"),
+        ("ENF_TAG_PAT_E_POINTS", "TagPatEchoPoints"), ("ENF_TAG_PAT_E_RECEIVED", "TagPatEchoReceived"),
+        ("ENF_TAG_PAT_E_SUM", "TagPatEchoSum"), ("ENF_TAG_PAT_E_RUNNING", "TagPatEchoRunning"),
+        ("ENF_TAG_PAT_POINTS", "TagPatPoints"),
+        ("ENF_TAG_PWM_OUTPUT", "TagPwmOutput"), ("ENF_TAG_PWM_ENABLE", "TagPwmEnable"),
+        ("ENF_TAG_PWM_PSC", "TagPwmPsc"), ("ENF_TAG_PWM_ARR", "TagPwmArr"),
+        ("ENF_TAG_PWM_CCR", "TagPwmCcr"), ("ENF_TAG_PWM_DTG", "TagPwmDtg"),
+        ("ENF_TAG_PWM_INVERT", "TagPwmInvert"),
+        ("ENF_CMD_SET_PWM", "CmdSetPwm"), ("ENF_CMD_SET_PWM_PATTERN", "CmdSetPwmPattern"),
+    )
+    def cval(src, name):
+        m = re.search(r"#define\s+" + name + r"\s+(0[xX][0-9A-Fa-f]+)", src)
+        return int(m.group(1), 16) if m else None
+    def csval(src, name):
+        m = re.search(name + r"\s*=\s*(0[xX][0-9A-Fa-f]+)", src)
+        return int(m.group(1), 16) if m else None
+    for cname, csname in pairs:
+        a, b = cval(enf_h, cname), csval(proto, csname)
+        if a is None or b is None or a != b:
+            problems.append("tag drift: %s (C=%s) vs %s (C#=%s) — the R148 shifted-echo class" % (cname, a, csname, b))
+    m = re.search(r"#define\s+ENF_CMD_SET_PWM_PATTERN_DATA\s+(0[xX][0-9A-Fa-f]+)", enf_h)
+    n = re.search(r"CmdSetPwmPatternData\s*=\s*(0[xX][0-9A-Fa-f]+)", proto)
+    if not m or not n or int(m.group(1), 16) != int(n.group(1), 16):
+        problems.append("SET_PWM_PATTERN_DATA opcode drift between the trees")
+    if "ENF_CAPS_PATTERN_PWM" not in enf_h or "0x19F" not in enf_h:
+        problems.append("caps must carry pattern bit7 (ENF_HW_CAPS 0x19F)")
+    if "ENF_PAT_MAX_POINTS" not in enf_h or "1024u" not in enf_h:
+        problems.append("the 1024-point table ceiling must be named in enf.h")
+    pwm_c = read_text(os.path.join(FIRMWARE, "enf_pwm.c")).decode("utf-8-sig")
+    for token, why in (("ENF_PwmPatternCommand", "the plan core"),
+                       ("ENF_PwmPatternDataCommand", "the chunk core"),
+                       ("2166136261u", "the FNV-1a offset basis"),
+                       ("16777619u", "the FNV-1a prime"),
+                       ("pwm_pattern_halt_channel", "the owner law"),
+                       ("ENF_ST_ORDER", "data-before-plan refusal")):
+        if token not in pwm_c:
+            problems.append("enf_pwm.c must carry " + why)
+    port = read_text(os.path.join(FIRMWARE, "enf_stm32_port.c")).decode("utf-8-sig")
+    for token, why in (("port_pwm_pattern_apply", "the DMA engine"),
+                       ("DMA_REQUEST_TIM1_UP", "TIM1's request id"),
+                       ("DMA_REQUEST_TIM17_UP", "TIM17's request id"),
+                       ("table[(i + 2u) % points]", "the rotate-by-two buffer"),
+                       ("TIM_DIER_UDE", "the update-DMA request enable"),
+                       ("ENF_PWM_FLAG_PATTERN", "v3 descriptor flags")):
+        if token not in port:
+            problems.append("the port must carry " + why)
+    dev = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport", "EnfDevice.cs")).decode("utf-8-sig")
+    for token, why in (("SetPwmPattern(", "the upload API"),
+                       ("SetPwmPatternStop(", "the stop API"),
+                       ("ChunkWords = 255", "the MaxPayload chunk law"),
+                       ("not the table we sent", "the content verify")):
+        if token not in dev:
+            problems.append("EnfDevice must carry " + why)
+    gens = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "PwmPatterns.cs")).decode("utf-8-sig")
+    for kind in ("Sine", "Triangle", "SawUp", "SawDown", "PulseTrain", "Breathe", "Stairs"):
+        if kind not in gens:
+            problems.append("PwmPatterns missing the " + kind + " shape")
+    if "PwmClockSolver.CcrForDuty" not in gens:
+        problems.append("CcrTable must ride the one solver law")
+    win = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "DigitalScopeWindow.xaml.cs")).decode("utf-8-sig")
+    for token, why in (('"Run pattern"', "the per-channel Run button"),
+                       ("PatternKindBox", "the shape picker"),
+                       ("MarkPatternHalted", "the host owner-law marks"),
+                       ("_patternCapable", "the caps bit7 gate")):
+        if token not in win:
+            problems.append("the rack must carry " + why)
+    return problems
+
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
     ("brace balance (comment/string aware)", check_braces),
@@ -34465,8 +34553,10 @@ def check_r118_dac_sync():
                                capture_output=True, text=True, timeout=300)
             out = (r.stdout or "") + (r.stderr or "")
             # the counts track the battery (R148: 185 host incl. the SET_PWM
-            # plane; 130 port-stub incl. the output engine's register laws)
-            if r.returncode != 0 or "185/185" not in out or "130/130" not in out:
+            # plane; 130 port-stub incl. the output engine's register laws;
+            # R151: 201 host incl. the pattern plane; 138 port-stub incl.
+            # the pattern engine's wiring laws)
+            if r.returncode != 0 or "201/201" not in out or "138/138" not in out:
                 problems.append("the firmware battery is not green:\n%s" % out[-2000:])
         except Exception as ex:
             problems.append("the firmware battery crashed: %r" % (ex,))
@@ -36474,6 +36564,7 @@ def check_r149_duty_precision_round():
 
 
 CHECKS.extend([
+    ("R151 the PWM pattern round (his order: standard variable-PWM algorithms on every PWM timer/channel, board-supported, zero CPU overhead): SET_PWM_PATTERN 0x1A + binary table chunks 0x1B with the FNV-1a content sum in the echo; the rotate-by-two update-DMA engine (DMA2 pool; TIM12 honestly pattern-less — no DMA request in its silicon; the three-phase DMAR burst is the next phase); seven host generators + the rack pattern row with live preview; caps 0x19F + descriptor v3. Plus the caught bug: the C# PWM echo tags were shifted one tag against the firmware since R148 (the board applied while the app misread every echo) — fixed and pinned equal against enf.h forever. Mirror: mirror_r151_pwm_patterns.py (60) + C batteries 201/138", check_r151_pwm_patterns),
     ("R150 the live-fader round (his bench: 2 selftest fails on the new duty law's anchor + the marker leak persisted + his order for a per-channel live duty slider under Apply): AnchorFrac's bounded extrapolation lands the born-mid-pulse cycle (R282i cards ride the current law); the marker leak is closed at every door (ClipToBounds cell, no stock label, live+pan-synchronous clamps, boxes too); each PWM channel grows a 0..100 Live fader — two-way with the % box, ~12 Hz trailing-edge sends moving only the CCR, pair mutual-exclusion, echo-truth readouts. Mirror: mirror_r149_duty_precision.py (38 laws)", check_r150_live_fader_round),
     ("R149 the duty-precision round (his bench: duty decimals too weak + a marker visual bug + ONE stale selftest golden): DeepMeasure duty refines both edges to their MID crossings (the integer (f-r)/count law retires; every pinned fixture stays exact); LaneMeasurements duty becomes the span ratio with a reported resolution (the trailing-high flaw dies); F3 percent everywhere duty is read; the facade clamps time markers into the visible window + hard-limits the X axis to the data region (no more marker in the rail); WireSelfTest's full-frame golden trued to the CRC-16 v2 literal with the v1-rejection card beside it. Mirror-first: mirror_r149_duty_precision.py (31 laws)", check_r149_duty_precision_round),
 ])

@@ -854,19 +854,19 @@ static int16_t port_engine_sample(uint8_t ch, uint32_t n, uint8_t resolution)
 
 const ENF_PwmBoardEntry ENF_PWM_BOARD[ENF_PWM_OUTPUT_COUNT] = {
     /* TIM1 APB2 (advanced): CH1 main + CH2N/CH3N as N-only outputs */
-    {  1u, 1u, 0x08u, ENF_PWM_FLAG_ADVANCED },                            /* PA8  */
-    {  1u, 2u, 0x1Eu, ENF_PWM_FLAG_ADVANCED | ENF_PWM_FLAG_IS_N },        /* PB14 */
-    {  1u, 3u, 0x11u, ENF_PWM_FLAG_ADVANCED | ENF_PWM_FLAG_IS_N },        /* PB1  */
+    {  1u, 1u, 0x08u, ENF_PWM_FLAG_ADVANCED | ENF_PWM_FLAG_PATTERN },     /* PA8  */
+    {  1u, 2u, 0x1Eu, ENF_PWM_FLAG_ADVANCED | ENF_PWM_FLAG_IS_N | ENF_PWM_FLAG_PATTERN }, /* PB14 */
+    {  1u, 3u, 0x11u, ENF_PWM_FLAG_ADVANCED | ENF_PWM_FLAG_IS_N | ENF_PWM_FLAG_PATTERN }, /* PB1  */
     /* TIM12 APB1 (general purpose) */
     { 12u, 2u, 0x1Fu, 0u },                                               /* PB15 */
     /* TIM16 APB2 (advanced, CH1 only — PB6 is QSPI_NCS) */
-    { 16u, 1u, 0x18u, ENF_PWM_FLAG_ADVANCED },                            /* PB8  */
+    { 16u, 1u, 0x18u, ENF_PWM_FLAG_ADVANCED | ENF_PWM_FLAG_PATTERN },     /* PB8  */
     /* TIM17 APB2 (advanced): the complementary pair */
-    { 17u, 1u, 0x19u, ENF_PWM_FLAG_ADVANCED | ENF_PWM_FLAG_COMP },        /* PB9  */
+    { 17u, 1u, 0x19u, ENF_PWM_FLAG_ADVANCED | ENF_PWM_FLAG_COMP | ENF_PWM_FLAG_PATTERN }, /* PB9  */
     { 17u, 1u, 0x17u, ENF_PWM_FLAG_ADVANCED | ENF_PWM_FLAG_COMP
-                      | ENF_PWM_FLAG_IS_N },                              /* PB7  */
+                      | ENF_PWM_FLAG_IS_N | ENF_PWM_FLAG_PATTERN },         /* PB7  */
     /* TIM5 APB1 (32-bit, general purpose): the legacy bench PWM */
-    {  5u, 1u, 0x7Au, ENF_PWM_FLAG_WIDE32 },                              /* PH10 */
+    {  5u, 1u, 0x7Au, ENF_PWM_FLAG_WIDE32 | ENF_PWM_FLAG_PATTERN },       /* PH10 */
 };
 
 /* the per-output silicon map (same order as ENF_PWM_BOARD) */
@@ -1055,6 +1055,8 @@ static int pwm_engine_stop(uint8_t output)
     return 0;
 }
 
+static void pat_halt_channel(uint8_t tim_slot, uint32_t channel);
+
 static int port_pwm_apply(void *ctx, uint8_t output, uint16_t psc,
                           uint32_t arr, uint32_t ccr, uint8_t dtg,
                           uint8_t invert)
@@ -1063,6 +1065,9 @@ static int port_pwm_apply(void *ctx, uint8_t output, uint16_t psc,
     if (output >= ENF_PWM_OUTPUT_COUNT) {
         return -1;
     }
+    /* R151 defensive interlock (the core halts by law; the legacy
+     * ENF_PWM_Setup shim lands here without the protocol) */
+    pat_halt_channel(pwm_hw[output].tim_slot, pwm_hw[output].channel);
     return pwm_engine_apply(output, psc, arr, ccr, dtg, invert);
 }
 
@@ -1074,6 +1079,209 @@ static int port_pwm_stop(void *ctx, uint8_t output)
     }
     return pwm_engine_stop(output);
 }
+/* ---- R151: the pattern engine (SET_PWM_PATTERN) ------------------------
+ * Per docs/PWM_PATTERN_DESIGN.md: one DMA2 stream per patterned TIMER
+ * (its single update request), a circular ROTATE-BY-TWO word buffer
+ * (active=T0, preload=T1, DMA feeds T2..T0 cyclically — the pin emits
+ * the table exactly, forever, with zero CPU). Requests per the
+ * shipped HAL header: TIM1_UP 15, TIM5_UP 59, TIM16_UP 110,
+ * TIM17_UP 112. TIM12 has no DMA request in silicon (the core
+ * refuses its output by the flag law; this code never sees it).
+ * Streams: DMA2_Stream0..3 (Cube owns DMA1_Stream0..5 in the bench
+ * .ioc — collision-free); the port clocks DMA2 + DMAMUX1 itself.
+ * Buffers ride the DAC AWG idiom: static, 32-byte aligned, D-cache
+ * cleaned over the used span at apply.
+ */
+#define PAT_POOL 4
+typedef struct {
+    DMA_HandleTypeDef hdma;
+    uint8_t  used;
+    uint8_t  tim_slot;
+    uint32_t channel;      /* TIM_CHANNEL_x of the patterned channel */
+} PatSlot;
+
+static PatSlot pat_slots[PAT_POOL];
+static uint32_t pat_buf[PAT_POOL][ENF_PAT_MAX_POINTS] __attribute__((aligned(32)));
+static DMA_Stream_TypeDef *const pat_streams[PAT_POOL] = {
+    DMA2_Stream0, DMA2_Stream1, DMA2_Stream2, DMA2_Stream3
+};
+static int8_t pat_by_tim[PWM_SLOT_COUNT];
+static uint8_t pat_inited;
+
+static void pat_ensure_init(void)
+{
+    int i;
+    if (pat_inited) {
+        return;
+    }
+    pat_inited = 1;
+    for (i = 0; i < PWM_SLOT_COUNT; i++) {
+        pat_by_tim[i] = -1;
+    }
+    __HAL_RCC_DMA2_CLK_ENABLE();
+    __HAL_RCC_DMAMUX1_CLK_ENABLE();
+}
+
+static uint32_t pat_request_for(uint8_t tim_slot)
+{
+    switch (tim_slot) {
+    case PWM_SLOT_TIM1:  return DMA_REQUEST_TIM1_UP;
+    case PWM_SLOT_TIM16: return DMA_REQUEST_TIM16_UP;
+    case PWM_SLOT_TIM17: return DMA_REQUEST_TIM17_UP;
+    case PWM_SLOT_TIM5:  return DMA_REQUEST_TIM5_UP;
+    default:             return 0u;    /* TIM12: no request exists */
+    }
+}
+
+/* halt the pattern on one timer slot (stream off, request off) */
+static void pat_halt_slot(int8_t idx)
+{
+    PatSlot *s;
+    if (idx < 0 || idx >= PAT_POOL) {
+        return;
+    }
+    s = &pat_slots[idx];
+    if (!s->used) {
+        return;
+    }
+    /* the timer comes from the slot's own record */
+    {
+        uint8_t o;
+        for (o = 0; o < ENF_PWM_OUTPUT_COUNT; o++) {
+            if (pwm_hw[o].tim_slot == s->tim_slot) {
+                pwm_hw[o].tim->DIER &= ~TIM_DIER_UDE;
+                break;
+            }
+        }
+    }
+    (void)HAL_DMA_Abort(&s->hdma);
+    s->used = 0;
+    if (pat_by_tim[s->tim_slot] == idx) {
+        pat_by_tim[s->tim_slot] = -1;
+    }
+}
+
+static void pat_halt_channel(uint8_t tim_slot, uint32_t channel)
+{
+    int8_t idx;
+    pat_ensure_init();
+    idx = pat_by_tim[tim_slot];
+    if (idx >= 0 && pat_slots[idx].used && pat_slots[idx].channel == channel) {
+        pat_halt_slot(idx);
+    }
+}
+
+static int port_pwm_pattern_apply(void *ctx, uint8_t output,
+                                  const uint32_t *table, uint16_t points,
+                                  uint16_t psc, uint32_t arr, uint8_t dtg,
+                                  uint8_t invert)
+{
+    const PwmHw *hw;
+    PatSlot *s;
+    int8_t idx = -1;
+    uint32_t chIdx;
+    volatile uint32_t *ccr_reg;
+    uint32_t i;
+    (void)ctx;
+    if (output >= ENF_PWM_OUTPUT_COUNT || table == NULL || points < 1u) {
+        return -1;
+    }
+    hw = &pwm_hw[output];
+    pat_ensure_init();
+    /* one driver per channel: any pattern on THIS channel dies first */
+    pat_halt_channel(hw->tim_slot, hw->channel);
+    if (points == 1u) {
+        /* a 1-word pattern IS a static duty — no DMA claimed */
+        return pwm_engine_apply(output, psc, arr, table[0], dtg, invert);
+    }
+    if (pat_request_for(hw->tim_slot) == 0u) {
+        return -1;                      /* no DMA path (core guards too) */
+    }
+    /* the timer has ONE update request: a pattern on a sister channel
+     * of this timer yields to the new one (last wins, like PSC/ARR) */
+    if (pat_by_tim[hw->tim_slot] >= 0) {
+        pat_halt_slot(pat_by_tim[hw->tim_slot]);
+    }
+    for (i = 0; i < PAT_POOL; i++) {
+        if (!pat_slots[i].used) {
+            idx = (int8_t)i;
+            break;
+        }
+    }
+    if (idx < 0) {
+        return -1;                      /* all four engines busy */
+    }
+    s = &pat_slots[idx];
+    /* the static law first: clocks, pin, init, BDTR, CCR=T0, driven */
+    if (pwm_engine_apply(output, psc, arr, table[0], dtg, invert) != 0) {
+        return -1;
+    }
+    chIdx = (hw->channel >> 2) & 0x3u;
+    ccr_reg = (volatile uint32_t *)(&hw->tim->CCR1) + chIdx;
+    /* preload ON for this channel (OCxPE: CCMR1 ch1/2, CCMR2 ch3/4) */
+    if (chIdx < 2u) {
+        hw->tim->CCMR1 |= (1u << (3u + 8u * chIdx));
+    } else {
+        hw->tim->CCMR2 |= (1u << (3u + 8u * (chIdx - 2u)));
+    }
+    /* deterministic start: active=T0 NOW (UG with the request still
+     * off consumes no DMA beat), preload peeking T1 */
+    hw->tim->DIER &= ~TIM_DIER_UDE;
+    *ccr_reg = table[0];
+    hw->tim->EGR = TIM_EGR_UG;
+    *ccr_reg = table[1];
+    /* the rotate-by-two buffer: DMA feeds T2..Tn-1,T0,T1 cyclically */
+    for (i = 0; i < points; i++) {
+        pat_buf[idx][i] = table[(i + 2u) % points];
+    }
+    SCB_CleanDCache_by_Addr((uint32_t *)pat_buf[idx],
+                            (int32_t)(points * 4u));
+    memset(&s->hdma, 0, sizeof(s->hdma));
+    s->hdma.Instance = pat_streams[idx];
+    s->hdma.Init.Request = pat_request_for(hw->tim_slot);
+    s->hdma.Init.Direction = DMA_MEMORY_TO_PERIPH;
+    s->hdma.Init.PeriphInc = DMA_PINC_DISABLE;
+    s->hdma.Init.MemInc = DMA_MINC_ENABLE;
+    s->hdma.Init.PeriphDataAlignment = DMA_PDATAALIGN_WORD;
+    s->hdma.Init.MemDataAlignment = DMA_MDATAALIGN_WORD;
+    s->hdma.Init.Mode = DMA_CIRCULAR;
+    s->hdma.Init.Priority = DMA_PRIORITY_HIGH;
+    s->hdma.Init.FIFOMode = DMA_FIFOMODE_DISABLE;
+    if (HAL_DMA_Init(&s->hdma) != HAL_OK) {
+        return -1;
+    }
+    s->tim_slot = hw->tim_slot;
+    s->channel = hw->channel;
+    s->used = 1;
+    pat_by_tim[hw->tim_slot] = idx;
+    if (HAL_DMA_Start(&s->hdma, (uint32_t)(uintptr_t)pat_buf[idx],
+                      (uint32_t)(uintptr_t)ccr_reg, points) != HAL_OK) {
+        s->used = 0;
+        pat_by_tim[hw->tim_slot] = -1;
+        return -1;
+    }
+    hw->tim->DIER |= TIM_DIER_UDE;
+    return 0;
+}
+
+static int port_pwm_pattern_stop(void *ctx, uint8_t output)
+{
+    const PwmHw *hw;
+    (void)ctx;
+    if (output >= ENF_PWM_OUTPUT_COUNT) {
+        return -1;
+    }
+    hw = &pwm_hw[output];
+    pat_ensure_init();
+    /* halts whatever pattern this output's TIMER carries, then the
+     * normal park law for THIS output (its sibling keeps its own
+     * driven/parked state — the CCER law) */
+    if (pat_by_tim[hw->tim_slot] >= 0) {
+        pat_halt_slot(pat_by_tim[hw->tim_slot]);
+    }
+    return pwm_engine_stop(output);
+}
+
 
 /* ---- the legacy bring-up surface (P1f) — now shims onto output 7 -------
  * ENF_PWM_Setup keeps its original integer law (the bench's §12
@@ -1934,7 +2142,9 @@ static const ENF_Port stm32_port = {
     port_dac_stop,
     port_dac_sync_all,     /* R118: the shared phase origin */
     port_pwm_apply,        /* R148: the PWM output engine */
-    port_pwm_stop
+    port_pwm_stop,
+    port_pwm_pattern_apply, /* R151: the pattern (variable-duty) engine */
+    port_pwm_pattern_stop
 };
 
 const ENF_Port *ENF_STM32_Port(void)

@@ -40063,6 +40063,61 @@ steps:
                 && nsOne > 0,
                 "GPT-F15: Reset forgets everything (a new run is a new measurement) and the ticks-to-ns law is linear — zero maps to zero, doubling ticks doubles the nanoseconds",
                 "nsPerTick=" + nsOne.ToString("F3", CultureInfo.InvariantCulture));
+
+            // --------------------------------------------------------------
+            // R151: the PWM pattern generators (PwmPatterns). The
+            // oracle is tools/mirrors/mirror_r151_pwm_patterns.py — the
+            // same formulas, expression by expression.
+            // --------------------------------------------------------------
+            {
+                double[] sine = PwmPatterns.Generate(PwmPatternKind.Sine, 8, 0.0, 1.0, 1);
+                bool sineOk = Math.Abs(sine[0]) < 1e-15
+                    && Math.Abs(sine[4] - 1.0) < 1e-15
+                    && Math.Abs(sine[2] - 0.5) < 1e-15;
+                for (int i = 1; sineOk && i < 8; i++)
+                {
+                    sineOk = Math.Abs(sine[i] - sine[8 - i]) < 1e-15;
+                }
+                SelfTest.Check(sineOk,
+                    "R151: sine starts at min, crests at max mid-table, symmetric");
+                double[] tri = PwmPatterns.Generate(PwmPatternKind.Triangle, 8, 0.0, 1.0, 1);
+                SelfTest.Check(tri[0] == 0.0 && tri[4] == 1.0 && tri[2] == 0.5 && tri[6] == 0.5,
+                    "R151: triangle ramps to the crest and back");
+                double[] saw = PwmPatterns.Generate(PwmPatternKind.SawUp, 5, 0.2, 0.8, 1);
+                SelfTest.Check(Math.Abs(saw[0] - 0.2) < 1e-15 && Math.Abs(saw[4] - 0.8) < 1e-15,
+                    "R151: saw-up ends exactly at max (the loop edge is the fall)");
+                double[] pulse = PwmPatterns.Generate(PwmPatternKind.PulseTrain, 8, 0.0, 1.0, 2);
+                SelfTest.Check(pulse[0] == 1.0 && pulse[1] == 1.0 && pulse[2] == 0.0
+                    && pulse[3] == 0.0 && pulse[4] == 1.0 && pulse[7] == 0.0,
+                    "R151: pulse train x2 = 11001100");
+                double[] breathe = PwmPatterns.Generate(PwmPatternKind.Breathe, 8, 0.0, 1.0, 1);
+                SelfTest.Check(breathe[0] == 0.0 && Math.Abs(breathe[4] - 1.0) < 1e-15
+                    && Math.Abs(breathe[7] - breathe[1]) < 1e-15,
+                    "R151: breathe (sin²) loops smoothly through the floor");
+                double[] stairs = PwmPatterns.Generate(PwmPatternKind.Stairs, 9, 0.0, 1.0, 3);
+                SelfTest.Check(stairs[0] == 0.0 && stairs[3] == 0.5 && stairs[6] == 1.0 && stairs[8] == 1.0,
+                    "R151: stairs x3 holds three plateaus");
+                bool windowOk = true;
+                double[] wide = PwmPatterns.Generate(PwmPatternKind.Sine, 257, 0.05, 0.95, 1);
+                foreach (double v in wide)
+                {
+                    if (v < 0.05 - 1e-12 || v > 0.95 + 1e-12) windowOk = false;
+                }
+                SelfTest.Check(windowOk, "R151: every value respects the min/max window");
+                uint[] words = PwmPatterns.CcrTable(
+                    new double[] { 0.3, 1.0, 0.0 }, 999, false);
+                uint[] wordsN = PwmPatterns.CcrTable(
+                    new double[] { 0.3, 1.0, 0.0 }, 999, true);
+                SelfTest.Check(words[0] == 300u && words[1] == 1000u && words[2] == 0u
+                    && wordsN[0] == 700u && wordsN[1] == 0u && wordsN[2] == 1000u,
+                    "R151: CCR words ride the solver law (100% = ARR+1; the N pin mirrors)");
+                SelfTest.CheckThrows<ArgumentOutOfRangeException>(
+                    delegate { PwmPatterns.Generate(PwmPatternKind.Sine, 1025, 0.0, 1.0, 1); },
+                    "R151: points past the board's 1024 ceiling refuse");
+                SelfTest.CheckThrows<ArgumentException>(
+                    delegate { PwmPatterns.Generate(PwmPatternKind.Sine, 8, 0.9, 0.1, 1); },
+                    "R151: min above max refuses");
+            }
         }
     }
 

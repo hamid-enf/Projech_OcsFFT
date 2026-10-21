@@ -1198,6 +1198,123 @@ namespace Enf.OcsFFT.Transport
             }
         }
 
+
+        /// <summary>R151: upload + run a variable-duty pattern (a table
+        /// of per-period CCR values the board's DMA loops forever).
+        /// The plan lands first (SET_PWM_PATTERN), then the table in
+        /// 255-word binary chunks (the ctl MaxPayload law); every echo
+        /// verifies the plan + progress, and the final echo verifies
+        /// the content sum (FNV-1a) and Running. Any refusal throws —
+        /// the pin then keeps whatever it was doing before (the board
+        /// only swaps drivers when a table completes).</summary>
+        public EnfPwmPatternEcho SetPwmPattern(EnfPwmPatternRequest request, uint[] table)
+        {
+            if (request == null) throw new ArgumentNullException("request");
+            if (table == null) throw new ArgumentNullException("table");
+            if (table.Length != request.Points)
+            {
+                throw new ArgumentException(
+                    "The table (" + table.Length + " words) must match the "
+                    + "plan's Points (" + request.Points + ").", "table");
+            }
+            for (int i = 0; i < table.Length; i++)
+            {
+                if (table[i] > request.Arr + 1)
+                {
+                    throw new ArgumentOutOfRangeException("table",
+                        "table[" + i + "] = " + table[i] + " exceeds ARR+1 ("
+                        + (request.Arr + 1) + ") — the board would refuse it.");
+                }
+            }
+            GuardPwmOutput(request.Output);
+            EnfCtlResponse response = SendCommand(EnfProtocol.CmdSetPwmPattern,
+                request.BuildPayload(), _options.CommandTimeoutMs, 2);
+            RequireOk(response, "SET_PWM_PATTERN");
+            EnfPwmPatternEcho echo = VerifyPwmPatternEcho(response, request.Output);
+            if (echo.Psc != request.Psc || echo.Arr != request.Arr
+                || echo.Points != request.Points || echo.Received != 0)
+            {
+                throw new InvalidOperationException(
+                    "SET_PWM_PATTERN plan echo mismatch: requested PSC="
+                    + request.Psc + " ARR=" + request.Arr + " points="
+                    + request.Points + " but the board reports PSC=" + echo.Psc
+                    + " ARR=" + echo.Arr + " points=" + echo.Points
+                    + " received=" + echo.Received + ".");
+            }
+            const int ChunkWords = 255;   // 4 + 255*4 = 1024 = ctl MaxPayload
+            int sent = 0;
+            while (sent < table.Length)
+            {
+                int n = Math.Min(ChunkWords, table.Length - sent);
+                response = SendCommand(EnfProtocol.CmdSetPwmPatternData,
+                    EnfPwmPatternRequest.BuildChunkPayload(request.Output, table, sent, n),
+                    _options.CommandTimeoutMs, 2);
+                RequireOk(response, "SET_PWM_PATTERN_DATA");
+                sent += n;
+                echo = VerifyPwmPatternEcho(response, request.Output);
+                if (echo.Received != sent)
+                {
+                    throw new InvalidOperationException(
+                        "SET_PWM_PATTERN_DATA progress mismatch: sent " + sent
+                        + " words, the board stored " + echo.Received + ".");
+                }
+            }
+            uint wantSum = EnfPwmPatternRequest.TableSum(table);
+            if (!echo.Running || echo.Sum != wantSum)
+            {
+                throw new InvalidOperationException(
+                    "SET_PWM_PATTERN completed but the board reports "
+                    + (echo.Running ? "running" : "NOT running") + " with sum 0x"
+                    + echo.Sum.ToString("X8") + " (our table sums to 0x"
+                    + wantSum.ToString("X8") + ") — the table on the board "
+                    + "is not the table we sent.");
+            }
+            return echo;
+        }
+
+        /// <summary>R151: stop a running pattern (the pin parks; the
+        /// plan stays on the board — re-uploading only needs the data
+        /// plane again after a fresh plan frame).</summary>
+        public EnfPwmPatternEcho SetPwmPatternStop(int output)
+        {
+            GuardPwmOutput(output);
+            EnfCtlResponse response = SendCommand(EnfProtocol.CmdSetPwmPattern,
+                EnfPwmPatternRequest.BuildStopPayload(output),
+                _options.CommandTimeoutMs, 2);
+            RequireOk(response, "SET_PWM_PATTERN (stop)");
+            EnfPwmPatternEcho echo = VerifyPwmPatternEcho(response, output);
+            if (echo.Running)
+            {
+                throw new InvalidOperationException(
+                    "SET_PWM_PATTERN stop was ACKed but the board reports "
+                    + "the pattern STILL running.");
+            }
+            return echo;
+        }
+
+        private EnfPwmPatternEcho VerifyPwmPatternEcho(EnfCtlResponse response, int output)
+        {
+            EnfPwmPatternEcho echo;
+            string echoError;
+            if (!EnfPwmPatternEcho.TryVerifyEcho(response.Body, out echo, out echoError)
+                || !echo.HasOutput || !echo.HasPsc || !echo.HasArr
+                || !echo.HasPoints || !echo.HasReceived || !echo.HasSum
+                || !echo.HasRunning)
+            {
+                throw new InvalidOperationException(
+                    "SET_PWM_PATTERN echo mismatch (" + (echoError ?? "an echo field is missing")
+                    + ") — the reply is not a complete pattern state report "
+                    + "(a pre-R151 flash answers 'bad command' instead).");
+            }
+            if (echo.Output != output)
+            {
+                throw new InvalidOperationException(
+                    "SET_PWM_PATTERN echo names output " + echo.Output + ", not "
+                    + output + " — a stale cached answer is suspected.");
+            }
+            return echo;
+        }
+
         private EnfPwmEcho VerifyPwmEcho(EnfCtlResponse response, int output,
                                          bool expectRunning)
         {
