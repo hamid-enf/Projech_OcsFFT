@@ -144,6 +144,10 @@ namespace Enf.OcsFFT.App.Views
             _liveTimer.Interval = TimeSpan.FromMilliseconds(80);
             _liveTimer.Tick += OnLiveTimerTick;
 
+            // R152: this window owns the board connection now — its
+            // faults land in the hint (one stable subscription; the
+            // session outlives the window).
+            Enf.OcsFFT.App.Services.BoardSession.Error += OnBoardSessionError;
             Closed += OnWindowClosed;
             RefreshBoard();
             UpdateStatus();
@@ -1615,8 +1619,19 @@ namespace Enf.OcsFFT.App.Views
                 running > 0, running > 0 ? "driving PWM" : null);
         }
 
+        // R152: the session's device faults (a dead serial link, a
+        // malformed answer) surface here — never silent.
+        private void OnBoardSessionError(object sender, DeviceErrorEventArgs ev)
+        {
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                HintText.Text = "Board error: " + ev.Message;
+            }));
+        }
+
         private void OnWindowClosed(object sender, EventArgs e)
         {
+            Enf.OcsFFT.App.Services.BoardSession.Error -= OnBoardSessionError;
             _statusTimer.Stop();
             Workbench.Current.SetBusy(WorkbenchInstruments.DigitalScope, false, null);
         }
