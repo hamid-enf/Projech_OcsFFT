@@ -862,6 +862,9 @@ namespace Enf.OcsFFT.Charting.Views
             _maxTimeSeconds = words.Length / sampleRateHz;
             EmitLanesForView();
             UpdateNavRegion();
+            // R153: the capture's own end is the data's end (the law's
+            // single source of truth — no caller can forget it).
+            SetDataEnd(words.Length / sampleRateHz, null);
         }
 
         /// <summary>
@@ -887,6 +890,7 @@ namespace Enf.OcsFFT.Charting.Views
             _position += words.Length;
             _maxTimeSeconds = Math.Max(_maxTimeSeconds, _position / sampleRateHz);
             UpdateNavRegion();
+            SetDataEnd(_maxTimeSeconds, null);   // R153: the end rides the newest sample
         }
 
         /// <summary>D-4: the emit pass (AppendStream's old body) — callable
@@ -993,7 +997,12 @@ namespace Enf.OcsFFT.Charting.Views
                 }
                 if (pointCount > 0)
                 {
-                    series.Append(xs, ys);   // SciChart copies into its FIFO — the buffers are ours to reuse
+                    // R153: one update per lane chunk (the batch law) — the
+                    // axis never sees a half-emitted lane between frames.
+                    using (series.SuspendUpdates())
+                    {
+                        series.Append(xs, ys);   // SciChart copies into its FIFO — the buffers are ours to reuse
+                    }
                 }
             }
 
@@ -1179,10 +1188,16 @@ namespace Enf.OcsFFT.Charting.Views
                 // never exceed the FIFO (eviction is impossible by law).
                 EnsureLaneCapacity(lane, pointCount);
                 var series = _laneSeries[lane];
-                series.Clear();
-                if (pointCount > 0)
+                // R153: Clear+Append is ONE update — the axis never sees
+                // the empty/partial series in between (the R282at-B23
+                // batch law, the same one SimpleLineChart rides).
+                using (series.SuspendUpdates())
                 {
-                    series.Append(xs, ys);
+                    series.Clear();
+                    if (pointCount > 0)
+                    {
+                        series.Append(xs, ys);
+                    }
                 }
             }
             UpdateNavRegion();
@@ -1679,6 +1694,11 @@ namespace Enf.OcsFFT.Charting.Views
         /// <summary>Detach all lane data (chart goes blank; nothing retained).</summary>
         public void ClearAll()
         {
+            // R153: the END marker dies with the data it marked.
+            if (_dataEndLine != null) { Chart.Annotations.Remove(_dataEndLine); _dataEndLine = null; }
+            if (_dataEndBand != null) { Chart.Annotations.Remove(_dataEndBand); _dataEndBand = null; }
+            if (_dataEndText != null) { Chart.Annotations.Remove(_dataEndText); _dataEndText = null; }
+            _dataEndSeconds = 0;
             for (int i = 0; i < LaneCount; i++)
             {
                 _lanes[i].DataSeries = null;
@@ -1777,6 +1797,9 @@ namespace Enf.OcsFFT.Charting.Views
             if (!(maxSeconds > minSeconds)) return;
             _navX.ViewFromAxis(minSeconds, maxSeconds);
             PushXRange(minSeconds, maxSeconds);
+            // R153: EVERY push passes the end-of-data clamp (the data is
+            // the truth; a caller cannot park the view in the void).
+            if (_dataEndSeconds > 0) ClampViewToData();
             if (announceViewChange) RaiseUserViewChanged();
         }
 
@@ -2303,15 +2326,128 @@ namespace Enf.OcsFFT.Charting.Views
             RaiseUserViewChanged();
         }
 
-        /// <summary>Fit the whole capture again (X auto-range; lanes stay pinned).</summary>
+        /// <summary>Fit the whole capture (lanes stay pinned).
+        /// R153: DETERMINISTIC — the exact data window [0, end] is
+        /// pushed, never an AutoRange that the next append silently
+        /// re-decides (his fit verdict: «فیت درست عمل نمی‌کنه»).</summary>
         public void ZoomExtents()
         {
             _navX.Follow();
-            ((NumericAxis)Chart.XAxis).AutoRange = AutoRange.Always;
+            double end = _dataEndSeconds > 0 ? _dataEndSeconds : _maxTimeSeconds;
+            if (end > 0)
+            {
+                _navX.ViewFromAxis(0.0, end);
+                PushXRange(0.0, end);   // the axis leaves auto by law (PushXRange)
+            }
+            else
+            {
+                ((NumericAxis)Chart.XAxis).AutoRange = AutoRange.Always;
+            }
             EventHandler fit = ViewFit;
             if (fit != null) fit(this, EventArgs.Empty);
         }
 
+        // ==================================================================
+        // R153 — THE END-OF-DATA LAW (his verdict: «بعد از اینکه سیگنال
+        // تمام می‌شه یک شیب منحنی به پایین می‌کشه — باید دقیقاً معلوم
+        // باشه از کجا به بعد دیتا نیست»).
+        //   * the data ends at a KNOWN second (the capture's own last
+        //     sample) — never an extrapolated tail;
+        //   * a dashed END marker + label sits ON that second, so the
+        //     boundary is unmistakable at any zoom;
+        //   * every view push is CLAMPED to it — the chart cannot be
+        //     panned or zoomed past the last sample into the void, so
+        //     nothing is drawn where there is no data.
+        // ==================================================================
+        private double _dataEndSeconds;
+        private VerticalLineAnnotation _dataEndLine;
+        private BoxAnnotation _dataEndBand;
+        private TextAnnotation _dataEndText;
+
+        /// <summary>Declare where the data ends: draws the END marker and
+        /// clamps the current view to it. ShowCapture / AppendStream call
+        /// it from their own samples; the rack calls it after its rebuild.</summary>
+        public void SetDataEnd(double seconds, string label)
+        {
+            if (double.IsNaN(seconds) || double.IsInfinity(seconds) || seconds < 0) return;
+            _dataEndSeconds = seconds;
+            const string Fallback = "END OF DATA";
+            string text = string.IsNullOrEmpty(label) ? Fallback : label;
+            if (_dataEndLine == null)
+            {
+                _dataEndLine = new VerticalLineAnnotation
+                {
+                    IsEditable = false,
+                    Stroke = new SolidColorBrush(Color.FromRgb(0xF0, 0x4A, 0x4A)),
+                    StrokeThickness = 1.5,
+                    StrokeDashArray = new DoubleCollection(new double[] { 4, 3 }),
+                    ShowLabel = false
+                };
+                Chart.Annotations.Add(_dataEndLine);
+            }
+            _dataEndLine.X1 = seconds;
+            if (_dataEndBand == null)
+            {
+                _dataEndBand = new BoxAnnotation
+                {
+                    Y1 = 0,
+                    Y2 = LaneFieldSpan(),
+                    Background = new SolidColorBrush(Color.FromArgb(0x22, 0xF0, 0x4A, 0x4A)),
+                    BorderBrush = new SolidColorBrush(Color.FromRgb(0xF0, 0x4A, 0x4A)),
+                    BorderThickness = new Thickness(0),
+                    IsEditable = false
+                };
+                Chart.Annotations.Add(_dataEndBand);
+            }
+            if (_dataEndText == null)
+            {
+                _dataEndText = new TextAnnotation
+                {
+                    // inside the chart's opening Y window (the top
+                    // DefaultViewLanes), just under its top edge
+                    Y1 = LaneFieldSpan() - DefaultViewLanes * LaneStep + 6.0,
+                    Text = text,
+                    HorizontalAnchorPoint = HorizontalAnchorPoint.Right,
+                    VerticalAnchorPoint = VerticalAnchorPoint.Top,
+                    FontSize = 10,
+                    Foreground = new SolidColorBrush(Color.FromRgb(0xF0, 0x7A, 0x7A))
+                };
+                Chart.Annotations.Add(_dataEndText);
+            }
+            _dataEndText.Text = text;
+            _dataEndText.X1 = seconds;
+            ClampViewToData();
+        }
+
+        /// <summary>The clamp: a view that reaches past the data's end is
+        /// pulled back to it (the data is the truth; the void is not).
+        /// The thin band marks the boundary so a zoomed-in view still
+        /// shows where the samples stop.</summary>
+        private void ClampViewToData()
+        {
+            if (_dataEndSeconds <= 0) return;
+            double a, b;
+            if (!TryGetVisibleXRange(out a, out b)) return;
+            bool moved = false;
+            if (a < 0) { b -= a; a = 0; moved = true; }
+            if (b > _dataEndSeconds)
+            {
+                a -= b - _dataEndSeconds;
+                b = _dataEndSeconds;
+                moved = true;
+            }
+            if (a < 0) a = 0;
+            if (!(b > a)) return;
+            if (moved) PushXRange(a, b);
+            // the boundary band: a sliver at the end of the data, sized to
+            // the current window so it stays visible at every zoom.
+            if (_dataEndBand != null)
+            {
+                double sliver = Math.Max((b - a) * 0.004, Math.Min((b - a) * 0.02, 1e-6));
+                _dataEndBand.X1 = _dataEndSeconds - sliver;
+                _dataEndBand.X2 = _dataEndSeconds;
+            }
+        }
 
         // R84 (stage 7.6): touch pinch on the time axis — the Keysight
         // gesture. Fingers APART (scale > 1) zooms in, pinch-together zooms
@@ -2394,9 +2530,17 @@ namespace Enf.OcsFFT.Charting.Views
             ScheduleLaneLod();   // R85: re-derive the lanes from the retained words at this density
             if (IsEchoOfPush(a, b)) return;            // our own programmatic write
             UpdateNavRegion();                          // the region may have grown just now
-            if (LooksLikeAutoRange(a, b)) return;       // the auto-range engine, not the user
-            // A genuine user zoom (rubber band / mouse wheel on the surface):
-            // make it STICK (auto off) and announce it.
+            // R153 (his «زوم و پن و فیت با چارت هم‌دست نیستن — بعضی
+            // وقتا خوبه بعضی وقتا بد»): the old code RETURNED here when
+            // the new range merely LOOKED like the auto-range — a 10%
+            // heuristic on top of a live data extent — so the axis stayed
+            // AutoRange.Always, and every later Clear+Append re-fitted
+            // the view to whatever data was on the series AT THAT MOMENT
+            // (the per-lane emit lands between frames): the transient
+            // partial extent is exactly the mystery diagonal after the
+            // last sample, and the reason a zoom «stuck» only sometimes.
+            // LAW: a non-echo range change ALWAYS takes the axis out of
+            // auto — the view is the user's (or an explicit push's).
             var axis = (NumericAxis)Chart.XAxis;
             if (axis.AutoRange != AutoRange.Never) axis.AutoRange = AutoRange.Never;
             _navX.ViewFromAxis(a, b);

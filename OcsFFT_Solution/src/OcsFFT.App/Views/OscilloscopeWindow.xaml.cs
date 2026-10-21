@@ -3359,7 +3359,31 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        // R153 (his intermittent Single crash): a breadcrumb per stage.
+        // Log flushes every line, so if the process dies NATIVELY (a
+        // chart/AX fault — no managed handler runs), the log's last
+        // "single:" line names the stage that took it down. Managed
+        // faults are caught here and written with the same tag.
+        private static void SingleStep(string stage)
+        {
+            try { Log.Debug("single: " + stage); } catch (Exception) { }
+        }
+
         private void OnSingle(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                OnSingleCore(sender, e);
+            }
+            catch (Exception ex)
+            {
+                Log.Error("single: FAILED at the last named stage", ex);
+                Enf.OcsFFT.Core.Diagnostics.CrashWatch.WriteReport(ex, "single");
+                ConfigHint.Text = "Single failed: " + ex.Message + " — the details are in the log.";
+            }
+        }
+
+        private void OnSingleCore(object sender, RoutedEventArgs e)
         {
             RetireLazyScan();   // R22: a live capture owns the screen — the pending file scan is retired
             // R269 (his rolling-Single verdict: «بخش single رو هم که ما هنوز
@@ -3375,12 +3399,16 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (_running)
                 {
+                    SingleStep("rolling: freezing the live window (Stop)");
                     Stop("Single (rolling): the window is frozen — Run resumes the stream.");
+                    SingleStep("rolling: frozen");
                 }
                 else
                 {
+                    SingleStep("rolling: arming one window (StartRolling)");
                     _singleRollingPending = true;
                     StartRolling();
+                    SingleStep("rolling: armed");
                 }
                 return;
             }
@@ -9781,11 +9809,22 @@ namespace Enf.OcsFFT.App.Views
             return (int)Math.Max(0, heldMin * 100 / Math.Max(1L, windowSamples));
         }
 
+        private string _frameFaultSig;
+        private long _frameFaultTicks;
+
         private void OnCompositionFrame(object sender, EventArgs e)
         {
             Enf.OcsFFT.Core.UiStallTrail.Mark("frame");   // R282at-B9: the frame's street, on the trail (before the dam — the coalesced skip leaves its own shape)
             if (_inCompositionPass) return;   // R282at-B8 (agent 1's dam): single-flight — a re-entrant Rendering callback coalesces into the pass already running
             _inCompositionPass = true;
+            try
+            {
+            // R153 (his intermittent Single crash): a render pass that
+            // runs against a half-torn-down session must never throw
+            // INTO the compositor — the exception would surface from a
+            // Rendering callback, outside any user action, and (native
+            // half of the path) can take the process with it. One
+            // catch, one throttled log line, the frame is skipped.
             try
             {
             _fps.Frame();
@@ -9804,6 +9843,22 @@ namespace Enf.OcsFFT.App.Views
             double pinMs = 1000.0 * (System.Diagnostics.Stopwatch.GetTimestamp() - pin0)
                 / System.Diagnostics.Stopwatch.Frequency;
             if (pinMs > _pinPathMaxMs) _pinPathMaxMs = pinMs;
+            }
+            catch (Exception ex)
+            {
+                // R153: throttled — one line per distinct fault per 5 s,
+                // never a per-frame I/O storm.
+                long now = DateTime.UtcNow.Ticks;
+                if (ex.GetType().FullName != _frameFaultSig
+                    || now - _frameFaultTicks > 5 * TimeSpan.TicksPerSecond)
+                {
+                    _frameFaultSig = ex.GetType().FullName;
+                    _frameFaultTicks = now;
+                    try { Log.Warn("render frame fault (skipped): " + ex.GetType().Name + ": " + ex.Message); }
+                    catch (Exception) { }
+                    Enf.OcsFFT.Core.Diagnostics.CrashWatch.WriteReport(ex, "render frame");
+                }
+            }
             }
             finally
             {

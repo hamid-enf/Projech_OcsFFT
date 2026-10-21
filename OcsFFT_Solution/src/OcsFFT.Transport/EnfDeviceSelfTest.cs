@@ -951,6 +951,68 @@ namespace Enf.OcsFFT.Transport
                         && fakePwm.PatternWord(7, 4095) == bigTable[4095]
                         && fakePwm.PatternWord(7, 2048) == bigTable[2048],
                         "R152: a max-size 4096-point table rides the chunk law whole (17 frames, content-verified)");
+                    // ---- R153: the command plane is a strict FIFO and a
+                    // table upload is ONE atomic unit on the wire (his
+                    // serial-interference report: «یک نرم‌افزار بسته شد»).
+                    // A second thread commands the SAME board while a
+                    // 600-point upload (3 frames) is in flight: no foreign
+                    // SET_PWM may land between the plan and its chunks.
+                    {
+                        var plan6 = PwmClockSolver.Solve(240000000.0, 1000.0, true);
+                        double[] seqDuties = PwmPatterns.Generate(
+                            PwmPatternKind.Triangle, 600, 0.0, 1.0, 1);
+                        uint[] seqTable = PwmPatterns.CcrTable(seqDuties, plan6.Arr, false);
+                        int framesBefore = fakePwm.CommandSequence().Count;
+                        var interleaver = new System.Threading.Thread(delegate()
+                        {
+                            DateTime deadline = DateTime.UtcNow.AddMilliseconds(120);
+                            while (DateTime.UtcNow < deadline)
+                            {
+                                try
+                                {
+                                    device.SetPwm(new EnfPwmRequest
+                                    {
+                                        Output = 0, Psc = plan6.Psc, Arr = plan6.Arr,
+                                        Ccr = plan6.Arr / 2, Dtg = -1, Invert = -1
+                                    });
+                                }
+                                catch (Exception) { }
+                            }
+                        });
+                        using (device.BeginCommandBatch())
+                        {
+                            interleaver.Start();
+                            System.Threading.Thread.Sleep(5);   // let the foreign caller queue up
+                            device.SetPwmPattern(new EnfPwmPatternRequest
+                            {
+                                Output = 7, Psc = plan6.Psc, Arr = plan6.Arr,
+                                Points = 600, Dtg = 0, Invert = 0
+                            }, seqTable);
+                        }
+                        interleaver.Join();
+                        SelfTest.Check(device.CommandQueueDepth == 0,
+                            "R153: every command ticket is returned (the queue never leaks) — depth "
+                            + device.CommandQueueDepth);
+                        List<byte> wire = fakePwm.CommandSequence();
+                        int planAt = -1;
+                        for (int i = framesBefore; i < wire.Count; i++)
+                        {
+                            if (wire[i] == EnfProtocol.CmdSetPwmPattern) { planAt = i; break; }
+                        }
+                        bool contiguous = planAt >= 0 && planAt + 2 < wire.Count
+                            && wire[planAt + 1] == EnfProtocol.CmdSetPwmPatternData
+                            && wire[planAt + 2] == EnfProtocol.CmdSetPwmPatternData;
+                        bool noIntruder = contiguous;
+                        if (contiguous)
+                        {
+                            for (int i = planAt; i <= planAt + 2; i++)
+                            {
+                                if (wire[i] == EnfProtocol.CmdSetPwm) noIntruder = false;
+                            }
+                        }
+                        SelfTest.Check(noIntruder,
+                            "R153: a 600-point upload is atomic — the plan and both chunks are contiguous, no foreign SET_PWM between them");
+                    }
                     // wire goldens (mirror_r151 t_wire): the config frame
                     // for output 7 / 1 kHz / 64 pts and one 4-word chunk
                     byte[] patPayload = new EnfPwmPatternRequest

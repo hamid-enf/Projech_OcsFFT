@@ -66,6 +66,10 @@ namespace Enf.OcsFFT.App
 
             AppPaths.EnsureDirs();
             Log.Init(AppPaths.LogDir());
+            // R153: the first-chance ring — an intermittent crash (his
+            // Single-button report) must leave a report to send, not a
+            // vanishing act. No-op until the first exception.
+            Enf.OcsFFT.Core.Diagnostics.CrashWatch.Install(AppPaths.LogDir());
 
             // R94 (stage 8.5): wire the UI-freeze watchdog — heartbeat on the
             // UI thread (250 ms), monitor on a thread-pool timer (500 ms,
@@ -330,6 +334,7 @@ namespace Enf.OcsFFT.App
         {
             ScopeDiag.FaultDump("UI unhandled exception — " + e.Exception.GetType().Name);   // R282at-B22: the ring's tail rides the UI fault too
             Log.Error("Unhandled UI exception", e.Exception);
+            Enf.OcsFFT.Core.Diagnostics.CrashWatch.WriteReport(e.Exception, "dispatcher");   // R153: the report file
             string family = e.Exception.GetType().FullName + ": " + e.Exception.Message;
             bool modal;
             long suppressed;
@@ -387,6 +392,7 @@ namespace Enf.OcsFFT.App
                 ?? new Exception(Convert.ToString(e.ExceptionObject));
             ScopeDiag.FaultDump("domain unhandled (terminating) — the last trail");   // R282at-B22: the last chance to name the moment
             Log.Error("Unhandled non-UI exception (terminating: " + e.IsTerminating + ")", ex);
+            Enf.OcsFFT.Core.Diagnostics.CrashWatch.WriteReport(ex, "domain");   // R153: the report file
             try
             {
                 MessageBox.Show(

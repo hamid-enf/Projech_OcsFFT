@@ -17809,8 +17809,16 @@ def check_r152_pattern_room_and_session():
     mirror = read_text(os.path.join(ROOT, "tools", "mirrors", "mirror_r151_pwm_patterns.py")).decode("utf-8")
     m3 = re.search(r"PAT_MAX = (\d+)", mirror)
     devtest = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport", "EnfDeviceSelfTest.cs")).decode("utf-8-sig")
+    # R153 (his bench log): the carrier constant was the SIXTH home and the
+    # only one this check did not compare — a 4096-point upload died in
+    # BuildPayload with the old 1024. Every home of the number is compared.
+    proto = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport", "EnfProtocol.cs")).decode("utf-8-sig")
+    m4 = re.search(r"PwmPatternMaxPoints = (\d+);", proto)
     if ceiling != 4096 or not m2 or int(m2.group(1)) != ceiling or not m3 or int(m3.group(1)) != ceiling:
         problems.append("the 4096 ceiling must agree: enf.h / PwmPatterns.MaxPoints / mirror PAT_MAX")
+    if not m4 or int(m4.group(1)) != ceiling:
+        problems.append("EnfProtocol.PwmPatternMaxPoints must equal ENF_PAT_MAX_POINTS "
+                        "(got %s vs %s) — the R152 bench bug" % (m4.group(1) if m4 else None, ceiling))
     if "points > 4096" not in devtest or "new uint[4096]" not in devtest:
         problems.append("the fake board must enforce/hold the 4096 table")
     for kind in ("GammaSine", "Heartbeat", "Exponential", "Random"):
@@ -36656,7 +36664,91 @@ def check_r149_duty_precision_round():
     return problems
 
 
+def check_r153_serial_queue_and_chart_laws():
+    """R153 — his R152 bench log + his order. (1) The self-test died at
+    4096 because EnfProtocol.PwmPatternMaxPoints was the SIXTH home of
+    the ceiling and the only one R152 did not compare — it is compared
+    now, and the 4096 card in the device self-test is pinned. (2) The
+    serial command plane is a STRICT FIFO (issue-order tickets) and a
+    table upload is ONE atomic lease, so no foreign frame can land
+    between its chunks (his «تداخل سریال» report). (3) The lane chart
+    names the END OF DATA (a red dashed marker + a boundary band),
+    clamps every view to it, leaves AutoRange on the first real change,
+    batches Clear+Append, and fits deterministically. (4) The rack's
+    Apply button is docked to the card's right edge (visible at the
+    default width), the visible-lane mask rides the OUTPUT INDEX, and
+    the Pattern Out window is retired into Digital Output. (5) The
+    intermittent Single close leaves evidence: CrashWatch's first-chance
+    ring + crash-*.txt, a breadcrumb per Single stage, and a guarded
+    render frame."""
+    problems = []
+    import re
+    proto = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport", "EnfProtocol.cs")).decode("utf-8-sig")
+    if "PwmPatternMaxPoints = 4096;" not in proto:
+        problems.append("EnfProtocol.PwmPatternMaxPoints must be 4096 (his self-test crash: 1024)")
+    dev = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport", "EnfDevice.cs")).decode("utf-8-sig")
+    for token, why in (("public IDisposable BeginCommandBatch()", "the atomic upload lease"),
+                       ("private void EnterCommandQueue()", "the FIFO door"),
+                       ("_queueLastIssued++", "the ISSUE-order ticket"),
+                       ("while (ticket != _queueNextTicket)", "the strict serve order"),
+                       ("public int CommandQueueDepth", "the honest depth gauge")):
+        if token not in dev:
+            problems.append("EnfDevice must carry " + why + " ('" + token + "')")
+    if "using (BeginCommandBatch())" not in dev:
+        problems.append("SetPwmPattern must hold the wire for the WHOLE upload (BeginCommandBatch)")
+    test = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport", "EnfDeviceSelfTest.cs")).decode("utf-8-sig")
+    if "R153: a 600-point upload is atomic" not in test:
+        problems.append("the device self-test must pin the R153 atomic-upload card")
+    if "R153: every command ticket is returned" not in test:
+        problems.append("the device self-test must pin the ticket-return law")
+    chart = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views", "DigitalLaneChart.xaml.cs")).decode("utf-8-sig")
+    for token, why in (("public void SetDataEnd(double seconds, string label)", "the END-OF-DATA law"),
+                       ("private void ClampViewToData()", "the view clamp to the data's end"),
+                       ("END OF DATA", "the boundary label"),
+                       ("series.SuspendUpdates()", "the Clear+Append batch law"),
+                       ("if (axis.AutoRange != AutoRange.Never) axis.AutoRange = AutoRange.Never;", "the view sticks")):
+        if token not in chart:
+            problems.append("DigitalLaneChart must carry " + why + " ('" + token + "')")
+    if "if (LooksLikeAutoRange(a, b)) return;" in chart:
+        problems.append("the auto-range early return must be GONE (it left the axis in AutoRange.Always)")
+    if "SetDataEnd(words.Length / sampleRateHz, null);" not in chart:
+        problems.append("ShowCapture must declare its own data end")
+    rack = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "DigitalScopeWindow.xaml.cs")).decode("utf-8-sig")
+    if "LaneChart.SetDataEnd(_previewSpanSeconds" not in rack:
+        problems.append("the rack must name the preview's data end")
+    if "visible[vr.OutputIndex] = true;" not in rack:
+        problems.append("the visible-lane mask must ride the OUTPUT INDEX (the R153 lane-mapping bug)")
+    if "lineLeft.Children.Add" not in rack or "lineRight.Children.Add" not in rack:
+        problems.append("the output card must dock Apply to its right edge (lineLeft/lineRight)")
+    app = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "App.xaml.cs")).decode("utf-8-sig")
+    if "CrashWatch.Install" not in app or "CrashWatch.WriteReport" not in app:
+        problems.append("App must install CrashWatch and write its report from both fatal handlers")
+    watch = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Diagnostics", "CrashWatch.cs")
+    if not os.path.exists(watch):
+        problems.append("CrashWatch.cs (the first-chance ring) is missing")
+    scope = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
+    for token, why in (('Log.Debug("single: " + stage)', "a breadcrumb per Single stage"),
+                       ("OnSingleCore", "the Single guard"),
+                       ("render frame fault (skipped)", "the guarded render frame")):
+        if token not in scope:
+            problems.append("the scope must carry " + why)
+    main_xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "MainWindow.xaml")).decode("utf-8-sig")
+    if "Pattern _Out — retired" not in main_xaml:
+        problems.append("the Pattern Out menu entry must say it is retired")
+    main_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "MainWindow.xaml.cs")).decode("utf-8-sig")
+    if "ShowInstrument(WorkbenchInstruments.DigitalScope);" not in main_cs:
+        problems.append("the Pattern Out command must land in Digital Output")
+    ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
+    if "<Version>0.1.255</Version>" not in ver:
+        problems.append("the app version must be 0.1.255")
+    dump = os.path.join(ROOT, "tools", "diagnostics", "Enable-CrashDumps.ps1")
+    if not os.path.exists(dump):
+        problems.append("tools/diagnostics/Enable-CrashDumps.ps1 must exist (native faults leave no managed report)")
+    return problems
+
+
 CHECKS.extend([
+    ("R153 the serial-queue + chart-border round (his bench: the self-test died on a 4096-point upload, the Single button closes the app once in a while, serial traffic interferes between tools, the digital chart draws a slope after the data ends, zoom/pan/fit disagree, Apply hides until the panel is widened, Pattern Out still has its own window): the sixth home of the 4096 ceiling is compared; EnfDevice's command plane becomes a strict FIFO with an atomic upload lease; the lane chart names END OF DATA and clamps every view to it, leaves AutoRange permanently, batches Clear+Append and fits deterministically; Apply docks right and the lane mask rides the output index; CrashWatch + a Single breadcrumb + a guarded render frame make the intermittent close leave evidence; Pattern Out is retired into Digital Output. Mirror: mirror_r151_pwm_patterns.py (74)", check_r153_serial_queue_and_chart_laws),
     ("R152 the pattern-room + independence round (his R151 bench: 'patterns do not print on the chart', 'why must Run depend on the scope being on?!', 'the left rack is far too linear'): the board connection becomes the APP's (BoardSession — the scope borrows it, teardown returns it, the rack opens it itself; Digital Output works with the scope stopped/closed/never opened); the rack becomes per-output cards (identity line, full-width Live fader, pattern kind + labeled field pairs, the n box naming itself per shape, full-width Run pattern); the preview spans the whole pattern loop at an adaptive sample budget and draws the design for unticked rows too (an 'off' badge instead of a flat lie); the table ceiling grows 1024 -> 4096 in all five homes; sine gains cycles (n), four shapes join (GammaSine, Heartbeat, Exponential, seeded Random), a custom FORMULA kind (PatternFormula: x/u/i/n + functions) and a UART-TEXT kind (8N1 at carrier=baud) ride the same DMA engine. Mirror: mirror_r151_pwm_patterns.py (74)", check_r152_pattern_room_and_session),
     ("R151 the PWM pattern round (his order: standard variable-PWM algorithms on every PWM timer/channel, board-supported, zero CPU overhead): SET_PWM_PATTERN 0x1A + binary table chunks 0x1B with the FNV-1a content sum in the echo; the rotate-by-two update-DMA engine (DMA2 pool; TIM12 honestly pattern-less — no DMA request in its silicon; the three-phase DMAR burst is the next phase); seven host generators + the rack pattern row with live preview; caps 0x19F + descriptor v3. Plus the caught bug: the C# PWM echo tags were shifted one tag against the firmware since R148 (the board applied while the app misread every echo) — fixed and pinned equal against enf.h forever. Mirror: mirror_r151_pwm_patterns.py (60) + C batteries 201/138", check_r151_pwm_patterns),
     ("R150 the live-fader round (his bench: 2 selftest fails on the new duty law's anchor + the marker leak persisted + his order for a per-channel live duty slider under Apply): AnchorFrac's bounded extrapolation lands the born-mid-pulse cycle (R282i cards ride the current law); the marker leak is closed at every door (ClipToBounds cell, no stock label, live+pan-synchronous clamps, boxes too); each PWM channel grows a 0..100 Live fader — two-way with the % box, ~12 Hz trailing-edge sends moving only the CCR, pair mutual-exclusion, echo-truth readouts. Mirror: mirror_r149_duty_precision.py (38 laws)", check_r150_live_fader_round),

@@ -305,6 +305,21 @@ namespace Enf.OcsFFT.Transport
         // thread in R282 so a closing window can never block the UI).
         // Two interleaved writers on the serial would corrupt frames.
         private readonly object _commandLock = new object();
+        // R153 (his order: «سریال رو صف‌محور کن — دستورها به ترتیب زمانی
+        // اعمال بشن»): the lock above is REENTRANT-MUTUAL-EXCLUSION, not
+        // order — a thread that arrived first can lose the monitor to a
+        // later caller, and (worse) a multi-frame OPERATION (a 17-chunk
+        // pattern upload, a DAC table) yields the wire between frames, so
+        // another thread's SET_PWM can land INSIDE it. The command plane
+        // is now a strict FIFO: every waiter takes a ticket and the wire
+        // admits them in ISSUE order; BeginCommandBatch() leases the wire
+        // across many frames so an upload is one atomic unit.
+        private readonly object _queueGate = new object();
+        private long _queueNextTicket;      // the ticket the wire serves now
+        private long _queueLastIssued;      // the last ticket handed out
+        private int _queueDepth;            // waiters + holder (the honest gauge)
+        private int _batchDepth;            // >0 = the current holder owns the wire across frames
+        private System.Threading.Thread _batchOwner;
         private readonly object _respGate = new object();
         private readonly List<EnfCtlResponse> _pending = new List<EnfCtlResponse>();
         // R62 (S1-17 + S1-16's host half — the straggler laws): the
@@ -1227,6 +1242,13 @@ namespace Enf.OcsFFT.Transport
                 }
             }
             GuardPwmOutput(request.Output);
+            // R153: the WHOLE upload is one unit on the wire — the plan,
+            // every chunk and the content verify. Before, another thread's
+            // SET_PWM could land BETWEEN chunks (the board's shared
+            // staging + per-output plan then refuse or apply the wrong
+            // table — his serial-interference report).
+            using (BeginCommandBatch())
+            {
             EnfCtlResponse response = SendCommand(EnfProtocol.CmdSetPwmPattern,
                 request.BuildPayload(), _options.CommandTimeoutMs, 2);
             RequireOk(response, "SET_PWM_PATTERN");
@@ -1270,6 +1292,7 @@ namespace Enf.OcsFFT.Transport
                     + "is not the table we sent.");
             }
             return echo;
+            }   // R153: the upload lease ends here (one atomic unit)
         }
 
         /// <summary>R151: stop a running pattern (the pin parks; the
@@ -2098,13 +2121,96 @@ namespace Enf.OcsFFT.Transport
         // The command plane
         // ------------------------------------------------------------------
 
+        /// <summary>R153: waiters at the command plane's door (the honest
+        /// gauge — a stuck upload is VISIBLE, not a silent freeze).</summary>
+        public int CommandQueueDepth { get { return System.Threading.Volatile.Read(ref _queueDepth); } }
+
+        /// <summary>R153: hold the wire across several frames (a table
+        /// upload is ONE unit — no foreign command can land between its
+        /// chunks). Nestable; dispose to release. Order is preserved:
+        /// waiters behind the lease are admitted in their ticket order.</summary>
+        public IDisposable BeginCommandBatch()
+        {
+            EnterCommandQueue();
+            return new CommandBatch(this);
+        }
+
+        private sealed class CommandBatch : IDisposable
+        {
+            private readonly EnfDevice _device;
+            public CommandBatch(EnfDevice device) { _device = device; }
+            public void Dispose() { _device.ExitCommandQueue(); }
+        }
+
+        // The strict FIFO: a ticket per caller, the wire serves 0,1,2,…
+        // in ISSUE order (Monitor's own admission is arbitrary; this is
+        // not). Re-entrant for the lease's owner (the batch holds the
+        // door, its own frames walk straight through).
+        private void EnterCommandQueue()
+        {
+            System.Threading.Monitor.Enter(_queueGate);
+            try
+            {
+                if (_batchDepth > 0 && _batchOwner == System.Threading.Thread.CurrentThread)
+                {
+                    _batchDepth++;
+                    return;
+                }
+                // R153: the ticket is taken BEFORE any wait — order is the
+                // ISSUE order, never the monitor's wake order. ticket ==
+                // next implies the door is free by construction (next only
+                // advances when a holder exits), so no second condition.
+                long ticket = _queueLastIssued++;
+                _queueDepth++;
+                while (ticket != _queueNextTicket) System.Threading.Monitor.Wait(_queueGate);
+                _batchDepth = 1;
+                _batchOwner = System.Threading.Thread.CurrentThread;
+            }
+            finally
+            {
+                System.Threading.Monitor.Exit(_queueGate);
+            }
+        }
+
+        private void ExitCommandQueue()
+        {
+            System.Threading.Monitor.Enter(_queueGate);
+            try
+            {
+                if (_batchDepth > 1)
+                {
+                    _batchDepth--;
+                    return;
+                }
+                _batchDepth = 0;
+                _batchOwner = null;
+                _queueNextTicket++;
+                _queueDepth--;
+                System.Threading.Monitor.PulseAll(_queueGate);
+            }
+            finally
+            {
+                System.Threading.Monitor.Exit(_queueGate);
+            }
+        }
+
         private EnfCtlResponse SendCommand(byte cmd, byte[] payload, int timeoutMs,
                                            int tries)
         {
-            // R282: one command on the wire at a time, from ANY thread
-            lock (_commandLock)
+            // R153: STRICT FIFO + operation atomicity (the old plain lock
+            // is kept inside as the deepest safety net — belt and braces,
+            // it costs one uncontended Enter).
+            EnterCommandQueue();
+            try
             {
-            return SendCommandLocked(cmd, payload, timeoutMs, tries);
+                lock (_commandLock)
+                {
+                    return SendCommandLocked(cmd, payload, timeoutMs, tries);
+                }
+            }
+            finally
+            {
+                ExitCommandQueue();
             }
         }
 

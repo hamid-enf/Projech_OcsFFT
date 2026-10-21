@@ -418,7 +418,21 @@ namespace Enf.OcsFFT.App.Views
             var panel = new StackPanel();
 
             // line 1 (his approved shape): enable · name · duty · Inv · Apply
-            var line = new StackPanel { Orientation = Orientation.Horizontal };
+            // R153 (his verdict: «در حالت عادی دکمهٔ Apply دیده نمی‌شه —
+            // باید پنل رو بکشم»): a DOCKED row, not a free stack — Apply
+            // and Inv own the RIGHT edge (always drawn; the label column
+            // gives way instead), and every gap shrank, so the whole
+            // line fits the panel's default width.
+            var line = new Grid();
+            line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var lineLeft = new StackPanel { Orientation = Orientation.Horizontal };
+            var lineRight = new StackPanel { Orientation = Orientation.Horizontal };
+            Grid.SetColumn(lineLeft, 0);
+            Grid.SetColumn(lineRight, 2);
+            line.Children.Add(lineLeft);
+            line.Children.Add(lineRight);
             row.EnableBox = new CheckBox
             {
                 IsChecked = row.OutputIndex == 0,
@@ -427,52 +441,56 @@ namespace Enf.OcsFFT.App.Views
             };
             row.EnableBox.Checked += OnRackEdited;
             row.EnableBox.Unchecked += OnRackEdited;
-            line.Children.Add(row.EnableBox);
+            lineLeft.Children.Add(row.EnableBox);
 
-            line.Children.Add(new TextBlock
+            lineLeft.Children.Add(new TextBlock
             {
                 Text = row.Info.ToString(),
                 FontWeight = FontWeights.SemiBold,
                 VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(8, 0, 0, 0),
-                Width = 118,
+                Margin = new Thickness(5, 0, 0, 0),
+                Width = 96,
+                MinWidth = 60,
+                TextTrimming = TextTrimming.CharacterEllipsis,
                 ToolTip = "Board flags: " + (row.Info.Advanced ? "advanced timer" : "general-purpose timer")
                     + (row.Info.Wide32 ? " · 32-bit counter" : " · 16-bit counter")
                     + (row.Info.PatternCapable ? " · DMA pattern" : " · PWM only (this timer has no DMA request in silicon)")
             });
 
-            row.DutyBox = new TextBox { Width = 58, Text = "50" };
+            row.DutyBox = new TextBox { Width = 46, Text = "50", Margin = new Thickness(6, 0, 0, 0) };
             row.DutyBox.TextChanged += OnRackEdited;
             row.DutyBox.ToolTip = "STATIC duty in percent of THIS pin's period (an N pin's high time is its own — the solver picks the matching CCR). 0..100. Used when Pattern = 'Static duty'; the fader below is this number's fast hand.";
-            line.Children.Add(row.DutyBox);
-            line.Children.Add(new TextBlock
+            lineLeft.Children.Add(row.DutyBox);
+            var pctInline = new TextBlock
             {
                 Text = "%",
                 VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(4, 0, 0, 0)
-            });
+                Margin = new Thickness(3, 0, 0, 0)
+            };
+            lineLeft.Children.Add(pctInline);
 
             row.InvertBox = new CheckBox
             {
                 Content = "Inv",
                 VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(10, 0, 0, 0),
+                Margin = new Thickness(6, 0, 0, 0),
                 ToolTip = "Active-low output (the timer's polarity bit; the parked level flips with it)."
             };
             row.InvertBox.Checked += OnRackEdited;
             row.InvertBox.Unchecked += OnRackEdited;
-            line.Children.Add(row.InvertBox);
+            lineRight.Children.Add(row.InvertBox);
 
             var apply = new Button
             {
                 Content = "Apply",
-                MinWidth = 52,
-                Margin = new Thickness(10, 0, 0, 0),
+                MinWidth = 48,
+                Padding = new Thickness(6, 1, 6, 1),
+                Margin = new Thickness(6, 0, 0, 0),
                 Tag = row,
                 ToolTip = "Send THIS output's static duty now (its group's frequency + this duty/polarity), or park it when unticked. (A running pattern on this channel is taken back.)"
             };
             apply.Click += OnApplyOne;
-            line.Children.Add(apply);
+            lineRight.Children.Add(apply);
             panel.Children.Add(line);
 
             // line 2: the LIVE fader on its own line, stretched the
@@ -647,8 +665,8 @@ namespace Enf.OcsFFT.App.Views
                 BorderBrush = new SolidColorBrush(Color.FromRgb(0x2E, 0x2E, 0x36)),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(3),
-                Margin = new Thickness(0, 6, 0, 0),
-                Padding = new Thickness(6),
+                Margin = new Thickness(0, 4, 0, 0),
+                Padding = new Thickness(5),
                 Child = panel
             };
             SyncPatternRowUi(row);
@@ -1180,8 +1198,16 @@ namespace Enf.OcsFFT.App.Views
             double rateHz = N / _previewSpanSeconds;
 
             // lanes: the outputs take lanes 0..count-1; the rest dim out
+            // R153 (his «خروجی‌ها روی چارت سر جای خودشون نیفتن»): the
+            // visible-lane mask rides the OUTPUT INDEX (the same number
+            // the words' bit and the rail name use) — never the row's
+            // position in the panel. The two agreed only while the rack
+            // was built in a strictly ascending order.
             var visible = new bool[16];
-            for (int i = 0; i < _rows.Count && i < 16; i++) visible[i] = true;
+            foreach (PwmRow vr in _rows)
+            {
+                if (vr.OutputIndex >= 0 && vr.OutputIndex < 16) visible[vr.OutputIndex] = true;
+            }
             LaneChart.SetVisibleLanes(visible);
             foreach (PwmRow row in _rows)
             {
@@ -1211,6 +1237,13 @@ namespace Enf.OcsFFT.App.Views
             bool hadView = LaneChart.TryGetViewWindow(out viewLo, out viewHi)
                 && viewHi > viewLo;
             LaneChart.ShowCapture(words, rateHz);
+            // R153 (his verdict: «بعد از تمام شدن سیگنال یک شیب به پایین
+            // می‌کشه؛ باید معلوم باشه از کجا به بعد دیتا نیست»): the
+            // preview's data ends at the loop's last sample and the
+            // chart is TOLD so — a red dashed END line + a boundary
+            // band, and every view push is clamped to it, so nothing
+            // is ever drawn past the last real sample.
+            LaneChart.SetDataEnd(_previewSpanSeconds, "END OF DATA");
             LaneChart.SetLaneRailLevels(words[N - 1]);
             // R148 (the view is the user's): an edit re-renders but never
             // steals a zoom that still intersects the new span; a view

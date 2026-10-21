@@ -213,12 +213,12 @@ namespace Enf.OcsFFT.Transport
         // plan tags + points; the table streams on the binary plane.
         public const byte CmdSetPwmPattern = 0x1A;
         public const byte CmdSetPwmPatternData = 0x1B;
-        public const byte TagPatPoints = 0x3F;       // u16: 1..1024
+        public const byte TagPatPoints = 0x3F;       // u16: 1..PwmPatternMaxPoints
         public const byte TagPatEchoPoints = 0x4E;   // u16
         public const byte TagPatEchoReceived = 0x4F; // u16
         public const byte TagPatEchoSum = 0x50;      // u32: FNV-1a of the table bytes
         public const byte TagPatEchoRunning = 0x51;  // u8
-        public const int PwmPatternMaxPoints = 1024;
+        public const int PwmPatternMaxPoints = 4096;   // R153: R152 raised the firmware to 4096 — this carrier was left at 1024 and the R152 self-test caught it (his bench log). check_r152 now compares ALL SIX homes of this number.
         /// <summary>The 0xFC EVENT payload's event code for the FFT
         /// results (47 bytes, enf_fft.c ENF_FftResultsPacket).</summary>
         public const byte EvFftResults = 0x05;

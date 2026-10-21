@@ -50,7 +50,13 @@
                 <MenuItem Header="_Digital Output — hardware PWM…" Click="OnDigitalScope" />
                 <MenuItem Header="_Mixed Signal — analog + digital, one timebase…" Click="OnMixedSignal" />
                 <MenuItem Header="_Measurement Suite — histograms · thresholds · logging…" Click="OnMeasurementSuite" />
-                <MenuItem Header="_Pattern Out — 16-lane digital output…" Click="OnPatternOut" />
+                <!-- R153 (his verdict: «پنل پترن اوت هنوز سر جاشه، کاربردش چیه؟
+                     این باید بره روی همون خروجی»): the second pattern window is
+                     RETIRED as an entry point — its useful half (an arbitrary
+                     table = Formula, and serial text = UART) lives in the
+                     Digital Output rack, wired to the real pins. The item
+                     stays, and says so, so nobody hunts for the old window. -->
+                <MenuItem Header="Pattern _Out — retired: now inside Digital Output…" Click="OnPatternOut" />
                 <MenuItem Header="FFT _Analyzer — spectrum…" Click="OnFftAnalyzer" />
                 <MenuItem Header="STFT _Spectrogram — time·frequency…" Click="OnSpectrogram" />
                 <MenuItem Header="E_ye &amp; Jitter — NRZ eye · TIE…" Click="OnEyeJitter" />

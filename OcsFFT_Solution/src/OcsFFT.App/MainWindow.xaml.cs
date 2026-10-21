@@ -1269,10 +1269,16 @@ namespace Enf.OcsFFT.App
 
         private void OnPatternOut(object sender, RoutedEventArgs e)
         {
-            // R169 (G12): the 16-lane digital pattern output — the
-            // PatternGenerator as a first-class instrument (the 2.6
-            // bridge rehearsal: serial-stream playback).
-            ShowInstrument(WorkbenchInstruments.PatternOut);
+            // R153 (his standing verdict: «این باید بره روی همون خروجی»):
+            // the separate 16-lane simulator no longer opens — every
+            // capability worth keeping (an arbitrary table = the Formula
+            // kind, serial text = the UART kind, the shapes, the memory
+            // ladder) lives in the Digital Output rack, ON THE REAL PINS,
+            // through the one board session. The menu item now TAKES him
+            // there instead of opening a second, wire-less truth.
+            ShowInstrument(WorkbenchInstruments.DigitalScope);
+            ShowConfigNotice("Pattern Out is retired: its table editor and serial text are now "
+                + "the Formula and UART pattern kinds inside Digital Output (real pins, real timing).");
         }
 
         // ------------------------------------------------------------------
