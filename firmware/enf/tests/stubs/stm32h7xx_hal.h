@@ -1,4 +1,4 @@
-﻿/*
+/*
  * stm32h7xx_hal.h — HOST-TEST STUB, not the real HAL.
  *
  * Part of the R243a lesson: enf_stm32_port.c used a Cube-generated global
@@ -237,27 +237,38 @@ HAL_StatusTypeDef HAL_DMA_Abort(DMA_HandleTypeDef *hdma);
     } while (0)
 
 typedef struct { volatile uint32_t CR1, CR2, SMCR, DIER, SR, EGR, CNT, PSC, ARR, RCR,
-                             CCMR1, CCER, CCR1, BDTR; } TIM_TypeDef;
+                             CCMR1, CCMR2, CCER, CCR1, CCR2, CCR3, CCR4, BDTR; } TIM_TypeDef;
 extern TIM_TypeDef stub_tim2, stub_tim3, stub_tim5, stub_tim6, stub_tim7,
                    stub_tim8;
+/* R148: the PWM engine's timers join the stub map */
+extern TIM_TypeDef stub_tim1, stub_tim12, stub_tim16, stub_tim17;
 /* R282m: TIM2 paces the AWG's channel B (TIM7 = channel A, the proven
  * TestTones path; both APB1, both ENF_TIM_CLK) */
+#define TIM1                 (&stub_tim1)
 #define TIM2                 (&stub_tim2)
 #define TIM3                 (&stub_tim3)
 #define TIM5                 (&stub_tim5)
 #define TIM6                 (&stub_tim6)
 #define TIM7                 (&stub_tim7)
 #define TIM8                 (&stub_tim8)
+#define TIM12                (&stub_tim12)
+#define TIM16                (&stub_tim16)
+#define TIM17                (&stub_tim17)
 typedef struct {
     uint32_t Prescaler, CounterMode, Period, ClockDivision, RepetitionCounter,
              AutoReloadPreload;
 } TIM_Base_InitTypeDef;
 typedef struct { TIM_TypeDef *Instance; TIM_Base_InitTypeDef Init; } TIM_HandleTypeDef;
-typedef struct { uint32_t MasterOutputTrigger, MasterSlaveMode; } TIM_MasterConfigTypeDef;
+typedef struct { uint32_t MasterOutputTrigger, MasterOutputTrigger2,
+                          MasterSlaveMode; } TIM_MasterConfigTypeDef;
 #define TIM_COUNTERMODE_UP          0x0u
 #define TIM_CLOCKDIVISION_DIV1      0x0u
 #define TIM_AUTORELOAD_PRELOAD_DISABLE 0x0u
-#define TIM_TRGO_UPDATE             0x0u
+#define TIM_AUTORELOAD_PRELOAD_ENABLE  0x80u   /* real: TIM_CR1_ARPE */
+#define TIM_TRGO_RESET              0x0u       /* real: MMS = 000 */
+#define TIM_TRGO_UPDATE             0x20u      /* real: MMS = 010 (was a 0x0
+                                                * stand-in; symbolic use) */
+#define TIM_TRGO2_RESET             0x0u
 #define TIM_MASTERSLAVEMODE_DISABLE 0x0u
 HAL_StatusTypeDef HAL_TIM_Base_Init(TIM_HandleTypeDef *htim);
 HAL_StatusTypeDef HAL_TIM_Base_Start(TIM_HandleTypeDef *htim);
@@ -265,15 +276,49 @@ HAL_StatusTypeDef HAL_TIM_Base_Stop(TIM_HandleTypeDef *htim);
 HAL_StatusTypeDef HAL_TIMEx_MasterConfigSynchronization(
     TIM_HandleTypeDef *htim, TIM_MasterConfigTypeDef *sMasterConfig);
 
-/* ---- P1f: the PWM generator shapes (TIM5_CH1 on PH10) ------------------- */
+/* ---- P1f: the PWM generator shapes (TIM5_CH1 on PH10) -------------------
+ * R148: widened to the multi-timer output engine (complementary pins,
+ * idle states, BDTR) — the bit values below are the REAL stm32h743xx.h
+ * positions where the port writes registers directly (CCER/BDTR), so a
+ * stub test reading them reads what silicon would hold. */
 typedef struct {
-    uint32_t OCMode, Pulse, OCPolarity, OCFastMode;
+    uint32_t OCMode, Pulse, OCPolarity, OCNPolarity, OCFastMode,
+             OCIdleState, OCNIdleState;
 } TIM_OC_InitTypeDef;
 #define TIM_OCMODE_PWM1             0x0u   /* real: CCMR1 OC1M = 0b110 */
 #define TIM_OCPOLARITY_HIGH         0x0u
+#define TIM_OCPOLARITY_LOW          0x2u   /* real: TIM_CCER_CC1P */
+#define TIM_OCNPOLARITY_HIGH        0x0u
+#define TIM_OCNPOLARITY_LOW         0x8u   /* real: TIM_CCER_CC1NP */
 #define TIM_OCFAST_DISABLE          0x0u
-#define TIM_CHANNEL_1               0x0u
+#define TIM_OCIDLESTATE_RESET       0x0u
+#define TIM_OCIDLESTATE_SET         0x100u /* real: TIM_CR2_OIS1 */
+#define TIM_OCNIDLESTATE_RESET      0x0u
+#define TIM_OCNIDLESTATE_SET        0x200u /* real: TIM_CR2_OIS1N */
+#define TIM_CHANNEL_1               0x0u   /* real HAL channel identifiers */
+#define TIM_CHANNEL_2               0x4u
+#define TIM_CHANNEL_3               0x8u
+#define TIM_CHANNEL_4               0xCu
 #define TIM_CCER_CC1E               (0x1u << 0)   /* real: CCER bit 0 */
+#define TIM_CCER_CC1NE              (0x1u << 2)   /* real: CCER bit 2 */
+/* the BDTR break/dead-time block (advanced timers only) */
+typedef struct {
+    uint32_t OffStateRunMode, OffStateIDLEMode, LockLevel, DeadTime,
+             BreakState, BreakPolarity, BreakFilter, AutomaticOutput;
+} TIM_BreakDeadTimeConfigTypeDef;
+#define TIM_OSSR_DISABLE            0x0u
+#define TIM_OSSR_ENABLE             (0x1u << 10)  /* real: BDTR OSSR */
+#define TIM_OSSI_DISABLE            0x0u
+#define TIM_OSSI_ENABLE             (0x1u << 11)  /* real: BDTR OSSI */
+#define TIM_LOCKLEVEL_OFF           0x0u
+#define TIM_BREAK_DISABLE           0x0u
+#define TIM_BREAKPOLARITY_HIGH      (0x1u << 13)  /* real: BDTR BKP */
+#define TIM_AUTOMATICOUTPUT_DISABLE 0x0u
+#define TIM_AUTOMATICOUTPUT_ENABLE  (0x1u << 14)  /* real: BDTR AOE */
+HAL_StatusTypeDef HAL_TIMEx_ConfigBreakDeadTime(
+    TIM_HandleTypeDef *htim, TIM_BreakDeadTimeConfigTypeDef *sBreakDeadTimeConfig);
+extern int      stub_bdtr_calls;
+extern uint32_t stub_bdtr_dtg, stub_bdtr_osr;
 #define TIM_BDTR_MOE               (0x1u << 15)   /* real: BDTR bit 15 (TIM5 has no BDTR — harmless) */
 #define TIM_CR1_CEN                (0x1u << 0)    /* real: CR1 bit 0 */
 #define TIM_EGR_UG                 (0x1u << 0)    /* real: EGR bit 0 (R282m:
@@ -299,6 +344,11 @@ extern uint32_t stub_rcc_enables;      /* bit0 GPIOA | bit1 GPIOF | bit2 DMA1 | 
 #define __HAL_RCC_TIM3_CLK_ENABLE()    (stub_rcc_enables |= (1u << 6))
 #define __HAL_RCC_TIM5_CLK_ENABLE()    (stub_rcc_enables |= (1u << 7))
 #define __HAL_RCC_TIM2_CLK_ENABLE()    (stub_rcc_enables |= (1u << 9))  /* R282m: AWG ch B */
+#define __HAL_RCC_TIM1_CLK_ENABLE()    (stub_rcc_enables |= (1u << 10)) /* R148: PWM engine */
+#define __HAL_RCC_TIM12_CLK_ENABLE()   (stub_rcc_enables |= (1u << 11))
+#define __HAL_RCC_TIM16_CLK_ENABLE()   (stub_rcc_enables |= (1u << 12))
+#define __HAL_RCC_TIM17_CLK_ENABLE()   (stub_rcc_enables |= (1u << 13))
+#define __HAL_RCC_GPIOB_CLK_ENABLE()   (stub_rcc_enables |= (1u << 14))
 
 /* ---- P1b: the DAC test tones (R247) ------------------------------------ */
 typedef struct {
@@ -323,6 +373,10 @@ typedef struct { uint16_t Pin; uint32_t Mode, Pull, Speed, Alternate; } GPIO_Ini
 #define GPIO_NOPULL          0x0u
 #define GPIO_SPEED_FREQ_VERY_HIGH 0x3u
 #define GPIO_AF2_TIM5        0x2u   /* real: PH10 = TIM5_CH1 on AF2 */
+#define GPIO_AF1_TIM1        0x1u   /* R148: the output engine's AF map */
+#define GPIO_AF1_TIM16       0x1u
+#define GPIO_AF1_TIM17       0x1u
+#define GPIO_AF2_TIM12       0x2u
 void HAL_GPIO_Init(GPIO_TypeDef *port, GPIO_InitTypeDef *g);
 extern int          stub_gpio_init_calls;
 extern GPIO_TypeDef *stub_gpio_init_port;
@@ -338,6 +392,7 @@ extern int          stub_adc_startdma_by[3], stub_adc_startdma_calls;
 extern uint32_t     stub_adc_cal_mode;         /* P1b: the 3rd argument */
 extern uint32_t     stub_gpioa_modes[16];      /* per-pin GPIO modes */
 extern uint32_t     stub_gpiof_modes[16], stub_gpioh_modes[16];
+extern uint32_t     stub_gpiob_modes[16];   /* R148: the PWM pins live on B */
 extern uint32_t     stub_gpio_init_alt;        /* the PWM pin's AF (last init) */
 extern int          stub_dma_init_calls;       /* P1b: the DAC-tone streams */
 extern uint32_t     stub_dma_req[8], stub_dma_src[8], stub_dma_dst[8];
@@ -359,6 +414,7 @@ extern int          stub_tim_init_calls, stub_tim_start_calls, stub_tim_stop_cal
 extern uint32_t     stub_tim_period, stub_tim_psc, stub_tim_trgo;
 extern int          stub_pwm_start_calls, stub_pwm_stop_calls;
 extern uint32_t     stub_pwm_oc_mode, stub_pwm_pulse, stub_pwm_polarity;
+extern uint32_t     stub_pwm_npolarity, stub_pwm_channel;  /* R148 */
 
 /* RCC — the real device header (stm32h743xx.h) declares the full RCC
  * block; the port only touches D1CFGR's D1CPRE field (the CPU prescaler).

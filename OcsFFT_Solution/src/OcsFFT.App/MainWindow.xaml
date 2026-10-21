@@ -47,7 +47,7 @@
                 <MenuItem x:Name="MenuThemeLight" Header="Theme: _Light" Click="OnThemeLight" />
                 <Separator />
                 <MenuItem Header="_Oscilloscope — analog CH1..CH4…" Click="OnOscilloscope" />
-                <MenuItem Header="_Digital Output — pattern generator D0..D15…" Click="OnDigitalScope" />
+                <MenuItem Header="_Digital Output — hardware PWM…" Click="OnDigitalScope" />
                 <MenuItem Header="_Mixed Signal — analog + digital, one timebase…" Click="OnMixedSignal" />
                 <MenuItem Header="_Measurement Suite — histograms · thresholds · logging…" Click="OnMeasurementSuite" />
                 <MenuItem Header="_Pattern Out — 16-lane digital output…" Click="OnPatternOut" />

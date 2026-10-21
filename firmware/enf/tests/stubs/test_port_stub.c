@@ -1,4 +1,4 @@
-﻿/*
+/*
  * test_port_stub.c — the HOST smoke tests for the STM32 adapter
  * (enf_stm32_port.c) against the fake HAL/lwIP in this directory.
  *
@@ -689,6 +689,62 @@ int main(void)
               ENF_PWM_Setup(1000u, 30u) == 0 &&
               (stub_tim5.CR1 & TIM_CR1_CEN) != 0u);
         ENF_PWM_Stop();                             /* leave the panel clean */
+    }
+
+    /* == 9b. the R148 output engine (the port hooks behind SET_PWM) ======
+     * The register law the HAL could not give us: HAL_TIM_PWM_Stop drops
+     * MOE + CEN for the WHOLE timer, so the engine drives CCER/MOE/CEN
+     * itself — outputs of one timer start and stop independently, and
+     * the timer parks only when its last output stops. */
+    {
+        const ENF_Port *port = ENF_STM32_Port();
+        check("pwm148: TIM1 CH1 (PA8) runs — CC1E+MOE+CEN, integers in regs",
+              port->pwm_apply(NULL, 0u, 3u, 59999u, 18000u, 0u, 0u) == 0
+              && (stub_tim1.CCER & TIM_CCER_CC1E) != 0u
+              && (stub_tim1.BDTR & TIM_BDTR_MOE) != 0u
+              && (stub_tim1.CR1 & TIM_CR1_CEN) != 0u
+              && stub_tim1.PSC == 3u && stub_tim1.ARR == 59999u
+              && stub_tim1.CCR1 == 18000u
+              && stub_gpioa_modes[8] == GPIO_MODE_AF_PP);
+        check("pwm148: TIM1 CH2N (PB14) joins — CC2NE set, CCR2 routed",
+              port->pwm_apply(NULL, 1u, 3u, 59999u, 42000u, 0u, 0u) == 0
+              && (stub_tim1.CCER & (TIM_CCER_CC1NE << 4)) != 0u
+              && (stub_tim1.CCER & TIM_CCER_CC1E) != 0u   /* CH1 untouched */
+              && stub_tim1.CCR2 == 42000u
+              && stub_gpiob_modes[14] == GPIO_MODE_AF_PP);
+        check("pwm148: stopping CH1 leaves CH2N + MOE + CEN alive",
+              port->pwm_stop(NULL, 0u) == 0
+              && (stub_tim1.CCER & TIM_CCER_CC1E) == 0u
+              && (stub_tim1.CCER & (TIM_CCER_CC1NE << 4)) != 0u
+              && (stub_tim1.BDTR & TIM_BDTR_MOE) != 0u
+              && (stub_tim1.CR1 & TIM_CR1_CEN) != 0u);
+        check("pwm148: stopping the last TIM1 output parks the timer",
+              port->pwm_stop(NULL, 1u) == 0
+              && (stub_tim1.BDTR & TIM_BDTR_MOE) == 0u
+              && (stub_tim1.CR1 & TIM_CR1_CEN) == 0u);
+        check("pwm148: BDTR carries DTG + OSSR/OSSI (driven-low park)",
+              port->pwm_apply(NULL, 5u, 0u, 23999u, 12000u, 24u, 0u) == 0
+              && stub_bdtr_calls >= 1 && stub_bdtr_dtg == 24u
+              && (stub_tim17.BDTR & 0xFFu) == 24u
+              && (stub_tim17.BDTR & (TIM_OSSR_ENABLE | TIM_OSSI_ENABLE))
+                 == (TIM_OSSR_ENABLE | TIM_OSSI_ENABLE));
+        check("pwm148: the TIM17 pair — PB7 is CC1NE of the same channel",
+              port->pwm_apply(NULL, 6u, 0u, 23999u, 12000u, 24u, 0u) == 0
+              && (stub_tim17.CCER & TIM_CCER_CC1E) != 0u
+              && (stub_tim17.CCER & TIM_CCER_CC1NE) != 0u
+              && stub_tim17.CCR1 == 12000u
+              && stub_gpiob_modes[9] == GPIO_MODE_AF_PP
+              && stub_gpiob_modes[7] == GPIO_MODE_AF_PP);
+        check("pwm148: pair members stop independently; timer parks last",
+              port->pwm_stop(NULL, 5u) == 0
+              && (stub_tim17.CCER & TIM_CCER_CC1E) == 0u
+              && (stub_tim17.CCER & TIM_CCER_CC1NE) != 0u
+              && (stub_tim17.CR1 & TIM_CR1_CEN) != 0u
+              && port->pwm_stop(NULL, 6u) == 0
+              && (stub_tim17.CR1 & TIM_CR1_CEN) == 0u);
+        check("pwm148: an out-of-range output refuses at the port too",
+              port->pwm_apply(NULL, 8u, 0u, 999u, 0u, 0u, 0u) == -1
+              && port->pwm_stop(NULL, 8u) == -1);
     }
 
     /* == 10. the AWG engine (R282m — the host's plan on real registers) =====

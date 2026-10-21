@@ -74,21 +74,6 @@ namespace Enf.OcsFFT.Core
             return -1;
         }
 
-        /// <summary>True when <paramref name="text"/> parses cleanly as hex.</summary>
-        public static bool TryParseHex(string text, out byte[] result)
-        {
-            try
-            {
-                result = ParseHex(text);
-                return true;
-            }
-            catch (ValidationError)
-            {
-                result = null;
-                return false;
-            }
-        }
-
         // ------------------------------------------------------------------
         // Hex formatting
         // ------------------------------------------------------------------

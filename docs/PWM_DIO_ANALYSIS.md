@@ -1,4 +1,4 @@
-# ENF OcsFFT — PWM + Digital I/O Phase: Pin Adjudication & Capability Design
+﻿# ENF OcsFFT — PWM + Digital I/O Phase: Pin Adjudication & Capability Design
 
 > **ENF (2026-10-21):** «بیاییم روی PWM و خروجی دیجیتال هم کار کنیم» —
 > adjudicate the candidate timers/pins against the schematic exactly
@@ -451,6 +451,26 @@ procedure in `firmware/cube/README.md` — including the one lwipopts
 line that must be re-applied by hand after every generation. Awaited:
 ENF regen + bench boot (log must print `OK`, past `entering-loop`),
 then the `enf_dio` round starts.
+
+#### 5.3 As-built confirmation (project v0.21) + R148 shipped
+
+ENF's v0.21 project (regenerated from the corrected `.ioc`) was
+audited end-to-end against this document: the D2 MPU region emits
+TEX1 + SHAREABLE, the lwIP heap rides the `.ioc` key
+(`LWIP_LWIP_RAM_HEAP_POINTER 0x30006000`), and the bench boot is
+clean (`MEM_SIZE=16384 OK`, past `entering-loop`) — the HardFault
+audit is CLOSED. The Cube-side timer parameters remain the scaffold
+defaults by design: PSC/ARR/CCR/BDTR are owned at runtime by the
+ENF library, not by the generated init code.
+
+On that base, R148 shipped the first phase of §4: `SET_PWM 0x19`
+(host-computed PSC/ARR/CCR + raw DTG + polarity, echo-verified) and
+descriptor v2 (tags 0x40–0x42, `hw_caps 0x11F`) in firmware;
+`PwmClockSolver`, the caps plumbing and the Digital Output rack
+window (built from the descriptor; Apply locked without it) in the
+app. The frozen remainder of §4 stays next: `SET_PWM_PATTERN 0x1A`,
+`SET_DIO 0x1B`, and per-channel phase (asymmetric center-aligned
+TIM1) — the `TagPwmMode` wire field is already reserved.
 
 ---
 

@@ -1,4 +1,4 @@
-# CubeMX project — tracked configuration
+﻿# CubeMX project — tracked configuration
 
 `projeh_ocs_fft.ioc` here is the **tracked source of truth** for the
 STM32CubeMX configuration of the EWB-STM32H743-NANO-FULL V6.0 board
@@ -18,16 +18,21 @@ runtime timer configuration.
 
 1. Copy `projeh_ocs_fft.ioc` over the CubeIDE project's `.ioc`.
 2. Open it (Device Configuration Tool), press **Generate Code**.
-3. **MANDATORY post-generation fix** — Cube always restores the broken
-   template value in `LWIP/Target/lwipopts.h`:
+3. **MANDATORY post-generation verification** — the lwIP heap pointer
+   now rides the `.ioc` itself (`LWIP.LWIP_RAM_HEAP_POINTER=0x30006000`,
+   proven in the v0.21 bench build), so generation should emit it
+   directly into `LWIP/Target/lwipopts.h`:
 
    ```c
    #define LWIP_RAM_HEAP_POINTER 0x30006000   /* NOT 0x30004000 */
    ```
 
-   `0x30004000` overlaps the ETH RX pool (ends ≈ `0x30004980`); the
-   boot log then prints `COLLIDE` and the heap/pbuf pools corrupt each
-   other (ENF README, R243c).
+   Verify the generated line after EVERY regen: Cube once restored
+   the broken template value `0x30004000` (it overlaps the ETH RX
+   pool, ends ≈ `0x30004980`; the boot log then prints `COLLIDE` and
+   the heap/pbuf pools corrupt each other — ENF README, R243c). If the
+   template value ever returns, re-apply `0x30006000` by hand and
+   treat it as a finding (the `.ioc` key was lost).
 4. Verify the generated `MPU_Config()` (Core/Src/main.c), D2 region
    (base `0x30000000`, 512 KB) reads:
 

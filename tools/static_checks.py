@@ -1,4 +1,4 @@
-# =====================================================================
+﻿# =====================================================================
 # ENF OcsFFT — tools/static_checks.py
 # ---------------------------------------------------------------------------
 # The repository static check suite. Re-established in run round 16 and
@@ -6452,14 +6452,18 @@ def check_r237_digital_output_round():
                                    "DigitalLaneChart.xaml.cs")).decode("utf-8-sig")
 
     # (1) the conceptual rename — the OUTPUT truth everywhere it is named
-    if '"Digital Output D0..D15"' not in workbench:
-        problems.append("the workbench rail must say 'Digital Output D0..D15' (was the backwards 'Digital Inputs D0..D9' — the stale ten-lane era)")
-    if "_Digital Output — pattern generator D0..D15…" not in main_xaml:
-        problems.append("the View menu must say 'Digital Output — pattern generator D0..D15…'")
-    if 'Title="Digital Output — pattern generator D0..D15"' not in win_xaml:
-        problems.append("the window title must say 'Digital Output — pattern generator D0..D15'")
-    if 'Header="PATTERN SOURCE &amp; VIEW ALIGN"' not in win_xaml or 'Text="Align view:"' not in win_xaml:
-        problems.append("the row is a VIEW ALIGN onto the generated stream (the input trigger stays in the Logic Analyzer)")
+    # AMENDED (R148, his hardware order): the simulated D0..D15 pattern
+    # generator is RETIRED from this window — the instrument IS the
+    # board's hardware PWM rack. The names follow the new truth; the
+    # OUTPUT-side identity this check was born for stands.
+    if '"Digital Output — PWM"' not in workbench:
+        problems.append("the workbench rail must say 'Digital Output — PWM' (R148: the hardware rack; the D0..D15 simulator retired)")
+    if "_Digital Output — hardware PWM…" not in main_xaml:
+        problems.append("the View menu must say 'Digital Output — hardware PWM…'")
+    if 'Title="Digital Output — hardware PWM rack (ENF board)"' not in win_xaml:
+        problems.append("the window title must name the hardware PWM rack")
+    if 'Header="PWM OUTPUTS — HARDWARE (STM32H743 TIMERS)"' not in win_xaml:
+        problems.append("the command group must name the HARDWARE plane it drives (not a pattern source)")
     for bad in ("Digital inputs", "Digital Inputs"):
         if bad in workbench or bad in main_xaml or bad in win_xaml:
             problems.append("the backwards name '" + bad + "' must be gone from the live UI")
@@ -6467,14 +6471,14 @@ def check_r237_digital_output_round():
     # (2) the debug findings
     if 'LaneChart.SetTimeAxisTitle("Time (s)")' not in win:
         problems.append("this window must title its time axis (seconds, SI) — it never did")
-    # TWO legitimate sites (rolling's Run + the align's arm), but the
-    # ALIGN LOOP itself must not rebuild the series per fire.
-    trig_block = win.split("private void StartTriggered()")[1].split("\n        private ")[0]
-    if "LaneChart.BeginStream(4096);" not in trig_block:
-        problems.append("StartTriggered must arm the stream ONCE before the loop (was 16 fresh series per fire)")
-    loop_block = win.split("private void TriggerLoop(")[1].split("\n        private ")[0]
-    if "BeginStream" in loop_block:
-        problems.append("the align loop itself must NOT rebuild the series per fire — the arm happens once, before the loop")
+    # AMENDED (R148): the align loop (StartTriggered/TriggerLoop) retired
+    # WITH the simulator — the finding they carried dies with them. The
+    # R148 preview feeds one ShowCapture per edit (the exact-integers
+    # render), never a rolling rebuild.
+    if "TriggerLoop" in win or "StartTriggered" in win:
+        problems.append("the simulated align loop must stay RETIRED (R148: the rack drives hardware, the preview is a static exact render)")
+    if "LaneChart.ShowCapture(words, rateHz);" not in win:
+        problems.append("the preview must ride ONE ShowCapture of the exact-integer render (never a rebuilt rolling stream)")
     if "private static void EmitInto" not in chart or "_scratchX" in chart:
         problems.append("the two-pass emit must write into exact-size reused buffers (EmitInto; the grow-scratch is dead)")
     if "The lane emit count disagreed with the count pass" not in chart:
@@ -6496,11 +6500,15 @@ def check_r237_digital_output_round():
         problems.append("the rail must be hit-testable (the D-4 channel panel: drag + resize)")
     if "_railRow[i].Opacity = visible ? 1.0 : 0.3;" not in chart:
         problems.append("the rail row must DIM with its hidden lane")
-    for token in ('x:Name="FollowCheck"', 'x:Name="SpanCombo"', "OnFollowToggled", "OnSpanChanged",
-                  "LaneChart.SetViewWindow(Math.Max(0.0, latest - _followSpanSeconds), latest, false)",
-                  "LaneChart.UserViewChanged +=", "duty = 1.0 - duty;",
+    # AMENDED (R148): the follow-live/span machinery retired with the
+    # rolling simulator (a static preview has no live edge to follow);
+    # the per-lane invert became the WIRE polarity bit (no local duty
+    # flip); the period-window control replaces the span ladder. The
+    # display invariants that SURVIVE are pinned here.
+    for token in ('x:Name="PeriodsCombo"', "OnPeriodsChanged",
                   "LaneChart.SetVisibleLanes(visible);",
-                  "LaneChart.SetLaneRailLevels(_lastWord);"):
+                  "LaneChart.SetLaneRailLevels(words[N - 1]);",
+                  "LaneChart.SetLaneName(row.OutputIndex, row.Info.PinName);"):
         if token not in win and token not in win_xaml:
             problems.append("the display law must carry '" + token + "'")
     if "private static string FormatSeconds" not in win or "µs" not in win:
@@ -6661,19 +6669,22 @@ def check_r239_display_reads_round():
         problems.append("SetViewWindow needs the announceViewChange overload (the programmatic follow push must be silent)")
     if "if (announceViewChange) RaiseUserViewChanged();" not in chart:
         problems.append("the overload must raise UserViewChanged ONLY when announced")
-    if win.count(", false);") != 3:
-        problems.append("ALL THREE window pushes (the rolling follow + the align match + the honest tail) must be silent")
+    # AMENDED (R148): the rolling follow + align pushes retired with the
+    # simulator. The LAW survives in the preview renderer: BOTH of its
+    # pushes (restore-the-user-view / refit) use the silent form, and no
+    # announcing 2-arg SetViewWindow exists in the window.
+    if win.count("SetViewWindow(") != 2 or win.count(", false);") != 2:
+        problems.append("ALL the preview renderer's pushes must be the SILENT 3-arg form (the R239 law, the renderer's edition)")
 
-    # (2) the ladder + the default + the ctor re-sync
-    for token in ('SelectedIndex="3"', '"100 \u00b5s"', '"1 ms"', '"1 s"'):
+    # (2) the window control + the early-fire guard
+    # AMENDED (R148): the follow span ladder became the preview PERIODS
+    # control (1/2/4/8/16 of the slowest group — the honest unit for a
+    # PWM preview). The XAML early-fire guard survives in its handler.
+    for token in ('Content="1 period"', 'Content="2 periods"', 'Content="16 periods"'):
         if token not in win_xaml:
-            problems.append("the span ladder must carry '" + token + "'")
-    for token in ("? 1e-4", "? 5e-4", "? 1e-3", "? 5e-3", "? 1e-2",
-                  "? 5e-2", "? 0.1", "? 0.5", ": 1.0;"):
-        if token not in win:
-            problems.append("OnSpanChanged must map the new ladder ('" + token + "')")
-    if "OnSpanChanged(null, null);" not in win:
-        problems.append("the ctor must re-sync the span (the XAML early-fire races the field wiring)")
+            problems.append("the preview periods control must carry '" + token + "'")
+    if "if (LanePanel == null || _groups.Count == 0) return; // XAML early-fire" not in win:
+        problems.append("OnPeriodsChanged must keep the XAML early-fire guard (SelectedIndex fires during InitializeComponent)")
 
     # (3) the real scroll
     if "IVerticalPanChart" not in chart.split("public partial class DigitalLaneChart")[1].split("\n")[0]:
@@ -6693,11 +6704,11 @@ def check_r239_display_reads_round():
         problems.append("the ZoomPanModifier must be GONE from the chart XAML (it pinned the view dead)")
 
     # (4) the align centring
-    align_block = win.split("R239: the align view CENTRES the window on the match")[1].split("UpdateStatus();")[0]
-    if "matchT - _followSpanSeconds * 0.5" not in align_block:
-        problems.append("the align match must centre the window (span/2 either side)")
-    if "latest - _followSpanSeconds" not in align_block:
-        problems.append("the no-match honest tail must ride the live edge")
+    # AMENDED (R148): the align loop retired with the simulator. The
+    # "born readable" heir: the markers are placed INSIDE the visible
+    # window (the D-5 law) and the renderer's pushes keep the user view.
+    if "a = va + (vb - va) * 0.3;" not in win or "b = va + (vb - va) * 0.7;" not in win:
+        problems.append("the markers must be born inside the visible window (30%/70% — the align centring's heir)")
 
     # (5) the twin
     mirror_path = os.path.join(ROOT, "tools", "mirrors", "mirror_r239.py")
@@ -30641,8 +30652,14 @@ def check_r85_lane_fifo_and_pixel_budget_round():
     scope_path = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.App', 'Views', 'DigitalScopeWindow.xaml.cs')
     with open(scope_path, 'r', encoding='utf-8-sig') as f:
         ds_raw = f.read()
-    if 'LaneChart.BeginStream(4096)' not in ds_raw:
-        problems.append('the digital scope\'s rolling BeginStream(4096) must be untouched (its FIFO IS its product)')
+    # AMENDED (R148, his hardware order): the rolling pattern scope is
+    # RETIRED — its FIFO law lives on in AppendStream's contract (pinned
+    # above); the window now renders the exact-integers preview through
+    # the SAME ShowCapture facade as the LA.
+    if 'LaneChart.ShowCapture(words, rateHz)' not in ds_raw:
+        problems.append('the digital scope must ride ShowCapture (the exact-integers preview — its FIFO was its product; the preview IS its product now)')
+    if 'LaneChart.BeginStream(' in ds_raw:
+        problems.append('the retired rolling BeginStream must not return to the PWM rack window')
 
     # ---- the mirror ----
     mirror = os.path.join(ROOT, 'tools', 'mirrors', 'mirror_r85_lane_fifo_and_pixel_budget.py')
@@ -34344,7 +34361,7 @@ def check_r118_dac_sync():
                     "if (DAC1->MCR != 0u) {",
                     "int port_dac_sync_all(void *ctx)",
                     "awg_tim[ch]->EGR = TIM_EGR_UG;          /* CNT = 0 — the phase origin */",
-                    "port_dac_sync_all      /* R118: the shared phase origin */",
+                    "port_dac_sync_all,     /* R118: the shared phase origin */",   # R148: the PWM hooks appended after it (the comma is new, the pin stands)
                     "AWG on=%u%u N=%u/%u"):
             if pin not in port:
                 problems.append("the STM32 port lost an R118 piece (missing %r)" % pin)
@@ -34385,7 +34402,9 @@ def check_r118_dac_sync():
             r = subprocess.run(["sh", "run.sh"], cwd=os.path.join(repo, "firmware", "enf", "tests"),
                                capture_output=True, text=True, timeout=300)
             out = (r.stdout or "") + (r.stderr or "")
-            if r.returncode != 0 or "167/167" not in out or "122/122" not in out:
+            # the counts track the battery (R148: 185 host incl. the SET_PWM
+            # plane; 130 port-stub incl. the output engine's register laws)
+            if r.returncode != 0 or "185/185" not in out or "130/130" not in out:
                 problems.append("the firmware battery is not green:\n%s" % out[-2000:])
         except Exception as ex:
             problems.append("the firmware battery crashed: %r" % (ex,))
@@ -36196,6 +36215,112 @@ def check_r147_c01_wire_v2():
 
 CHECKS.extend([
     ("R147 Report-V3 C-01 closed in full: the 8.1 Wire skeleton moves from CRC-8 (1-in-256 false-accept) to CRC-16/CCITT-FALSE (0x29B1; every 1/2-bit flip of the golden rejected, exhaustively) -- done NOW while no shipped peer speaks it, before Phase-9 firmware depends on the format (owner: 'CRC-16 is better; you go by the standard'). Plus the stall cure: FrameDecoder.ExpirePartial surrenders one head byte (accounted) and WireDevice's pump invokes it after ~100 idle polls, so a fake length byte can no longer starve real frames on a silent wire; table CRC + bulk push retire the profiled costs. The literal v1 golden is pinned as rejected; the Random(99) flood card replays green under both versions. Mirror-first: mirror_r147_wire_v2.py", check_r147_c01_wire_v2),
+])
+
+
+def check_r148_pwm_outputs_round():
+    """R148 — THE DIGITAL OUTPUT BECOMES REAL (his order: «هر چی دیگه
+    تستی و شبیه‌سازی هست حذف کن، اینو عملی و واقعی کامل بکن»). The first
+    phase of the digital-output campaign on the EWB-STM32H743-NANO-FULL
+    V6.0 (design: docs/PWM_DIO_ANALYSIS.md §4, plan A): the simulated
+    D0..D15 pattern window is RETIRED; the instrument drives the
+    board's HARDWARE PWM outputs. FIRMWARE: SET_PWM 0x19 + the
+    descriptor v2 (GET_INFO tags 0x40 model / 0x41 ADC pin names /
+    0x42 the 8-output table), hw_caps 0x0F -> 0x11F (bit4 pwm +
+    bit8 complementary pair; the unwired bits stay zero); the portable
+    core (enf_pwm.c: atomic RUN frames, keep-DTG/Invert, honest
+    refusals) and the CCER-law port engine (HAL Start/Stop dropped —
+    on this HAL they kill MOE+CEN for the WHOLE timer; per-output
+    CCER bits + park-on-last-stop instead). HOST: PwmClockSolver (the
+    mirror's divider law), the caps plumbing (PwmOutputInfo/HwCaps),
+    SetPwm/SetPwmStop with full echo verification, and the rack window
+    built from the board's OWN descriptor — no descriptor, no Apply
+    (the ASSUMED table previews only). The twin:
+    mirror_r148_pwm_outputs.py (65 laws) + the C batteries (185 host /
+    130 port-stub, run by R118's check) + the C# selftest cards."""
+    problems = []
+    sig = os.path.join(SOLUTION, "src")
+
+    # ---- firmware plane ----
+    enf_h = read_text(os.path.join(ROOT, "firmware", "enf", "enf.h")).decode("utf-8-sig")
+    for token in ("ENF_CMD_SET_PWM", "0x19", "ENF_TAG_PWM_OUTPUT", "ENF_TAG_PWM_E_OUTPUT",
+                  "ENF_TAG_PWM_OUTPUTS", "0x42", "ENF_HW_CAPS"):
+        if token not in enf_h:
+            problems.append("enf.h must carry '" + token + "' (the SET_PWM/descriptor law)")
+    if not os.path.exists(os.path.join(ROOT, "firmware", "enf", "enf_pwm.c")):
+        problems.append("firmware/enf/enf_pwm.c must exist (the portable SET_PWM core)")
+    ctl = read_text(os.path.join(ROOT, "firmware", "enf", "enf_ctl.c")).decode("utf-8-sig")
+    if "case ENF_CMD_SET_PWM:" not in ctl:
+        problems.append("enf_ctl.c must dispatch SET_PWM")
+    port = read_text(os.path.join(ROOT, "firmware", "enf", "enf_stm32_port.c")).decode("utf-8-sig")
+    for token in ("ENF_PWM_BOARD", "TIM_CCER_CC1NE", "TIM_BDTR_MOE", "TIM_OSSR_ENABLE"):
+        if token not in port:
+            problems.append("the port's CCER-law engine must carry '" + token + "'")
+    if "HAL_TIM_PWM_Start(" in port or "HAL_TIM_PWM_Stop(" in port:
+        problems.append("the engine must NEVER route through HAL_TIM_PWM_Start/Stop (they kill the whole timer's MOE+CEN — the R148 start/stop law)")
+    runsh = read_text(os.path.join(ROOT, "firmware", "enf", "tests", "run.sh")).decode("utf-8-sig")
+    if runsh.count("../enf_pwm.c") < 4:
+        problems.append("run.sh must link enf_pwm.c in every battery that links enf_ctl.c")
+
+    # ---- host plane ----
+    solver = os.path.join(sig, "OcsFFT.Core", "Signals", "PwmClockSolver.cs")
+    if not os.path.exists(solver):
+        problems.append("PwmClockSolver.cs must exist (the host plans the integers)")
+    else:
+        st = read_text(solver).decode("utf-8-sig")
+        if "SearchRadius = 8192" not in st or "TryFactorMaxArr" not in st:
+            problems.append("the solver must carry the mirror's divider law (radius 8192, largest-ARR factor)")
+    model = read_text(os.path.join(sig, "OcsFFT.Core", "Devices", "DeviceModel.cs")).decode("utf-8-sig")
+    if "List<PwmOutputInfo> PwmOutputs" not in model or "public uint HwCaps;" not in model:
+        problems.append("the caps must carry the rack (PwmOutputs) + the raw HwCaps")
+    proto = read_text(os.path.join(sig, "OcsFFT.Transport", "EnfProtocol.cs")).decode("utf-8-sig")
+    for token in ("CmdSetPwm = 0x19", "TagPwmOutputs = 0x42", "TagPwmEchoOutput = 0x47",
+                  "class EnfPwmRequest", "class EnfPwmEcho"):
+        if token not in proto:
+            problems.append("EnfProtocol must carry '" + token + "'")
+    dev = read_text(os.path.join(sig, "OcsFFT.Transport", "EnfDevice.cs")).decode("utf-8-sig")
+    for token in ("public EnfPwmEcho SetPwm(EnfPwmRequest request)",
+                  "public EnfPwmEcho SetPwmStop(int output)",
+                  "public EnfPwmEcho PwmEchoed(int output)",
+                  "EnfProtocol.TagPwmOutputs"):
+        if token not in dev:
+            problems.append("EnfDevice must carry '" + token + "'")
+    selft = read_text(os.path.join(sig, "OcsFFT.Transport", "EnfDeviceSelfTest.cs")).decode("utf-8-sig")
+    if "R148 solver: 1 kHz" not in selft or "echo.Ccr == 18000" not in selft:
+        problems.append("the C# selftest must pin the solver + echo goldens (CCR 18000)")
+
+    # ---- the window ----
+    win = read_text(os.path.join(sig, "OcsFFT.App", "Views", "DigitalScopeWindow.xaml.cs")).decode("utf-8-sig")
+    win_xaml = read_text(os.path.join(sig, "OcsFFT.App", "Views", "DigitalScopeWindow.xaml")).decode("utf-8-sig")
+    if "new DigitalBusGenerator" in win or "_generator" in win:
+        problems.append("the simulator must stay OUT of the rack window (R148)")
+    if "(caps.HwCaps & 0x10u) != 0" not in win:
+        problems.append("Apply must be gated on the board's OWN caps bit (the lockout law)")
+    if "LaneChart.AddTimeMarker(0, a);" not in win:
+        problems.append("the markers must ride the facade's AddTimeMarker (the LA idiom)")
+    if 'Title="Digital Output — hardware PWM rack (ENF board)"' not in win_xaml:
+        problems.append("the window title must name the hardware rack")
+    if 'VerticalPanEnabled="True"' not in win_xaml:
+        problems.append("the Y pan stays enabled (the lanes scroll, his zoom/pan order)")
+
+    # ---- the twin ----
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r148_pwm_outputs.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r148_pwm_outputs.py must exist (mirror-first)")
+    else:
+        import subprocess
+        import sys as _sys
+        try:
+            r = subprocess.run([_sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "0 failed" not in (r.stdout or ""):
+                problems.append("the R148 mirror did not pass:\n%s" % (r.stdout or "")[-600:])
+        except Exception as ex:
+            problems.append("the R148 mirror crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R148 the Digital Output becomes real: SET_PWM 0x19 + descriptor v2 (0x40/0x41/0x42) + caps 0x11F in firmware (the CCER-law engine — HAL Start/Stop retire, they kill the whole timer), PwmClockSolver + the caps plumbing + the echo-verified SetPwm on the host, and the rack window BUILT from the board's own descriptor (no descriptor -> Apply locked, the ASSUMED table previews only; the simulator retires from the window). Mirror-first: mirror_r148_pwm_outputs.py (65 laws) + the C batteries (185/130) + the C# selftest goldens", check_r148_pwm_outputs_round),
 ])
 
 

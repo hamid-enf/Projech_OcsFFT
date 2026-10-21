@@ -1102,6 +1102,131 @@ namespace Enf.OcsFFT.Transport
             return echo;
         }
 
+        // ------------------------------------------------------------------
+        // R148: the PWM output plane — the Digital Output rack's wire.
+        // The HOST owns the plan (Core's PwmClockSolver integers: PSC,
+        // ARR, CCR + the raw DTG byte; the exactness lives in the
+        // clock); the DEVICE obeys and echoes its own output state.
+        // The echo's integers are the truth the panel displays and the
+        // preview renders from.
+        // ------------------------------------------------------------------
+
+        private readonly Dictionary<int, EnfPwmEcho> _pwmEchoed =
+            new Dictionary<int, EnfPwmEcho>();
+
+        /// <summary>The device's own PWM state for one output as of the
+        /// last verified echo (null = never set this session — the
+        /// board powers up with every output parked).</summary>
+        public EnfPwmEcho PwmEchoed(int output)
+        {
+            lock (_gate)
+            {
+                EnfPwmEcho echo;
+                return _pwmEchoed.TryGetValue(output, out echo) ? echo : null;
+            }
+        }
+
+        /// <summary>Run one PWM output with the solved integers (the
+        /// caller passes PwmClockSolver's plan; this method never
+        /// invents numbers). The echo must confirm every integer we
+        /// sent (an absent Dtg/Invert means "keep" — the echo then
+        /// tells the board's actual byte). Returns the echo (the
+        /// device's own state — the panel displays THESE numbers).</summary>
+        public EnfPwmEcho SetPwm(EnfPwmRequest request)
+        {
+            if (request == null) throw new ArgumentNullException("request");
+            GuardPwmOutput(request.Output);
+            EnfCtlResponse response = SendCommand(EnfProtocol.CmdSetPwm,
+                request.BuildPayload(), _options.CommandTimeoutMs, 2);
+            RequireOk(response, "SET_PWM");
+            EnfPwmEcho echo = VerifyPwmEcho(response, request.Output, true);
+            if (echo.Psc != request.Psc || echo.Arr != request.Arr
+                || echo.Ccr != request.Ccr
+                || (request.Dtg >= 0 && echo.Dtg != request.Dtg)
+                || (request.Invert >= 0 && echo.Invert != (request.Invert != 0)))
+            {
+                throw new InvalidOperationException(
+                    "SET_PWM echo mismatch: requested PSC=" + request.Psc
+                    + " ARR=" + request.Arr + " CCR=" + request.Ccr
+                    + (request.Dtg >= 0 ? " DTG=" + request.Dtg : "")
+                    + (request.Invert >= 0 ? " INVERT=" + request.Invert : "")
+                    + " but the board reports PSC=" + echo.Psc
+                    + " ARR=" + echo.Arr + " CCR=" + echo.Ccr
+                    + " DTG=" + echo.Dtg + " INVERT=" + (echo.Invert ? 1 : 0)
+                    + " — the board's numbers are the truth; the rack "
+                    + "was NOT updated locally.");
+            }
+            lock (_gate) { _pwmEchoed[request.Output] = echo; }
+            return echo;
+        }
+
+        /// <summary>Stop one PWM output (the pin parks at its idle
+        /// level; the timer keeps running for its other outputs).</summary>
+        public EnfPwmEcho SetPwmStop(int output)
+        {
+            GuardPwmOutput(output);
+            EnfCtlResponse response = SendCommand(EnfProtocol.CmdSetPwm,
+                EnfPwmRequest.BuildStopPayload(output),
+                _options.CommandTimeoutMs, 2);
+            RequireOk(response, "SET_PWM (stop)");
+            EnfPwmEcho echo = VerifyPwmEcho(response, output, false);
+            lock (_gate) { _pwmEchoed[output] = echo; }
+            return echo;
+        }
+
+        private void GuardPwmOutput(int output)
+        {
+            lock (_gate)
+            {
+                if (_state == DeviceState.Disconnected)
+                {
+                    throw new InvalidOperationException(
+                        "SetPwm: open the device first.");
+                }
+                if (_caps != null && _caps.PwmOutputs.Count > 0
+                    && (output < 0 || output >= _caps.PwmOutputs.Count))
+                {
+                    throw new ArgumentOutOfRangeException("output",
+                        "This board describes " + _caps.PwmOutputs.Count
+                        + " PWM outputs (0.." + (_caps.PwmOutputs.Count - 1)
+                        + "); output " + output + " does not exist.");
+                }
+            }
+            if (output < 0 || output > 255)
+            {
+                throw new ArgumentOutOfRangeException("output");
+            }
+        }
+
+        private EnfPwmEcho VerifyPwmEcho(EnfCtlResponse response, int output,
+                                         bool expectRunning)
+        {
+            EnfPwmEcho echo;
+            string echoError;
+            if (!EnfPwmEcho.TryVerifyEcho(response.Body, out echo, out echoError)
+                || !echo.HasOutput || !echo.HasRunning || !echo.HasPsc
+                || !echo.HasArr || !echo.HasCcr || !echo.HasDtg || !echo.HasInvert)
+            {
+                throw new InvalidOperationException(
+                    "SET_PWM echo mismatch (" + (echoError ?? "an echo field is missing")
+                    + ") — the reply is not a complete PWM state report.");
+            }
+            if (echo.Output != output)
+            {
+                throw new InvalidOperationException(
+                    "SET_PWM echo names output " + echo.Output + ", not "
+                    + output + " — a stale cached answer is suspected.");
+            }
+            if (echo.Running != expectRunning)
+            {
+                throw new InvalidOperationException(
+                    "SET_PWM was ACKed but the board reports the output "
+                    + (expectRunning ? "NOT running (the port refused the apply)"
+                                      : "STILL running"));
+            }
+            return echo;
+        }
+
         private byte _transferMode;
         private ushort _decimK;
         private double _effectiveSampleRateHz;
@@ -2020,15 +2145,49 @@ namespace Enf.OcsFFT.Transport
             {
                 sdram = ReadU32(v, 0);
             }
+            // R148: the board introduces itself — the raw caps bitmask,
+            // the commercial model name, and the PWM output table the
+            // Digital Output rack is BUILT from. An old flash (v1
+            // descriptor) leaves HwCaps=0 and the table empty, and the
+            // rack stays locked: absent, not assumed.
+            uint hwCaps = 0;
+            if (EnfProtocol.TryFindTlv(tlvs, EnfProtocol.TagHwCaps, out v) && v.Length >= 4)
+            {
+                hwCaps = ReadU32(v, 0);
+            }
+            string modelName = null;
+            if (EnfProtocol.TryFindTlv(tlvs, EnfProtocol.TagModelName, out v) && v.Length > 0)
+            {
+                modelName = DecodeString(v, 0);
+            }
+            var pwmOutputs = new List<PwmOutputInfo>();
+            if (EnfProtocol.TryFindTlv(tlvs, EnfProtocol.TagPwmOutputs, out v)
+                && v.Length >= 4 && v.Length % 4 == 0)
+            {
+                for (int i = 0; i + 3 < v.Length; i += 4)
+                {
+                    pwmOutputs.Add(new PwmOutputInfo
+                    {
+                        Timer = v[i],
+                        Channel = v[i + 1],
+                        PinCode = v[i + 2],
+                        Flags = v[i + 3]
+                    });
+                }
+            }
             var caps = new DeviceCapabilities
             {
                 DeviceId = board,
-                Model = "STM32H743 ENF (3-engine front end: PA3/PA6/PF7, one ADC per channel)",
+                Model = modelName != null
+                    ? modelName + " — STM32H743 ENF (3-engine front end: PA3/PA6/PF7, one ADC per channel)"
+                    : "STM32H743 ENF (3-engine front end: PA3/PA6/PF7, one ADC per channel)",
                 Firmware = fw,
                 IsReplayOnly = false,
                 MaxSampleRateHz = EnfDeviceOptions.RateCeilingHz,
                 MemorySamples = 0,           // P1 is streaming-only (records = P3)
-                SupportsTrigger = false      // triggering arrives in P3
+                SupportsTrigger = false,     // triggering arrives in P3
+                HwCaps = hwCaps,
+                PwmOutputs = pwmOutputs
             };
             // R251: the R250 board — THREE channels, one ADC each. The rate
             // bounds are the device's honest START window (the caps make the

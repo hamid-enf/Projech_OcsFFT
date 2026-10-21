@@ -822,30 +822,266 @@ static int16_t port_engine_sample(uint8_t ch, uint32_t n, uint8_t resolution)
     return (resolution == 8u) ? (int16_t)(v >> 8) : v;
 }
 
-/* ---- P1f (R250): the PWM generator — TIM5_CH1 on PH10 (CH3's signal) ---
+/* ---- R148: the PWM output engine (SET_PWM) + the board table ---------
  *
- * Pure hardware: PSC/ARR set the frequency, CCR1 the duty — zero CPU, no
- * DMA. PH10 = TIM5_CH1 AF2 (verified against the H743 AF table, an ST H743
- * example and the U-Boot dtsi; his own .ioc names the pin S_TIM5_CH1 —
- * the gate is CLOSED, his config). Bring-up scaffolding in the
- * ENF_DAC_TestTones pattern: the bench loop PH10 -> PF7 gives CH3 a KNOWN
- * signal, and the running metrology is edge-immune by construction (the
- * round-5 reversal band: an edge's neighbours are quiet), so a 0/3.3 V
- * PWM reads its frequency AND its duty cleanly (duty = the above-mid
- * fraction). The seed of the R211 output rack later.
+ * History: born P1f (R250) as the TIM5_CH1/PH10 bench generator (one
+ * hardcoded timer, ENF_PWM_Setup(freq,duty) solving its own integers
+ * for CH3's loopback). R148 generalizes it into the table-driven
+ * engine the protocol drives: the host solves the integers (the C#
+ * PwmClockSolver), the portable core validates them against
+ * ENF_PWM_BOARD, and this block only programs registers. The legacy
+ * ENF_PWM_Setup/Stop stay as shims onto output 7 (the boot default
+ * 1 kHz / 30% on PH10 is the §12 acceptance signal — until the first
+ * SET_PWM claims the pin, the same handoff the DAC tones use).
  *
- * Defaults at init: 1 kHz / 30% — the §12 acceptance numbers. Idempotent:
- * a second call retunes the LIVE timer (PSC/ARR/CCR take effect on the
- * next update). ENF_PWM_Stop() parks the output.
+ * THE BOARD TABLE (the port's single source of truth): order IS the
+ * descriptor order on the wire (GET_INFO tag 0x42 ships these exact
+ * bytes). Pins/AF were settled against the schematic + his
+ * Cube-generated MSP (docs/PWM_DIO_ANALYSIS §5): PA8 (RS485-DE given
+ * up by his call), PB14/PB1 (TIM1 N-only channels), PB15, PB8,
+ * PB9+PB7 (the one complementary pair), PH10 (legacy).
+ *
+ * THE START/STOP LAW — why not HAL_TIM_PWM_Start/Stop: on this HAL,
+ * PWM_Stop unconditionally drops MOE AND the counter enable, so
+ * stopping TIM1_CH1 would silently park CH2N/CH3N with it. Outputs
+ * of one timer are independent citizens here, so the engine drives
+ * the CCER enable bits (CCxE/CCxNE), MOE and CEN directly and uses
+ * HAL only for Init/ConfigChannel/BDTR/MasterConfig. A timer parks
+ * (MOE+CEN off) only when its LAST running output stops. Retunes
+ * are register writes (PSC/ARR/CCR all shadowed: ARPE + OC preload
+ * are on), so a live retune lands on the next update event.
  */
 
-static TIM_HandleTypeDef htim5;             /* ours, not Cube's */
-static uint8_t pwm_on;
+const ENF_PwmBoardEntry ENF_PWM_BOARD[ENF_PWM_OUTPUT_COUNT] = {
+    /* TIM1 APB2 (advanced): CH1 main + CH2N/CH3N as N-only outputs */
+    {  1u, 1u, 0x08u, ENF_PWM_FLAG_ADVANCED },                            /* PA8  */
+    {  1u, 2u, 0x1Eu, ENF_PWM_FLAG_ADVANCED | ENF_PWM_FLAG_IS_N },        /* PB14 */
+    {  1u, 3u, 0x11u, ENF_PWM_FLAG_ADVANCED | ENF_PWM_FLAG_IS_N },        /* PB1  */
+    /* TIM12 APB1 (general purpose) */
+    { 12u, 2u, 0x1Fu, 0u },                                               /* PB15 */
+    /* TIM16 APB2 (advanced, CH1 only — PB6 is QSPI_NCS) */
+    { 16u, 1u, 0x18u, ENF_PWM_FLAG_ADVANCED },                            /* PB8  */
+    /* TIM17 APB2 (advanced): the complementary pair */
+    { 17u, 1u, 0x19u, ENF_PWM_FLAG_ADVANCED | ENF_PWM_FLAG_COMP },        /* PB9  */
+    { 17u, 1u, 0x17u, ENF_PWM_FLAG_ADVANCED | ENF_PWM_FLAG_COMP
+                      | ENF_PWM_FLAG_IS_N },                              /* PB7  */
+    /* TIM5 APB1 (32-bit, general purpose): the legacy bench PWM */
+    {  5u, 1u, 0x7Au, ENF_PWM_FLAG_WIDE32 },                              /* PH10 */
+};
 
-int ENF_PWM_Setup(uint32_t freq_hz, uint16_t duty)
+/* the per-output silicon map (same order as ENF_PWM_BOARD) */
+typedef struct {
+    TIM_TypeDef  *tim;
+    uint8_t       tim_slot;    /* index into pwm_tim[] below */
+    uint32_t      channel;     /* TIM_CHANNEL_x */
+    GPIO_TypeDef *gpio;
+    uint16_t      pin;
+    uint8_t       af;
+} PwmHw;
+
+enum { PWM_SLOT_TIM1, PWM_SLOT_TIM12, PWM_SLOT_TIM16, PWM_SLOT_TIM17,
+       PWM_SLOT_TIM5, PWM_SLOT_COUNT };
+
+static const PwmHw pwm_hw[ENF_PWM_OUTPUT_COUNT] = {
+    { TIM1,  PWM_SLOT_TIM1,  TIM_CHANNEL_1, GPIOA, GPIO_PIN_8,  GPIO_AF1_TIM1  },
+    { TIM1,  PWM_SLOT_TIM1,  TIM_CHANNEL_2, GPIOB, GPIO_PIN_14, GPIO_AF1_TIM1  },
+    { TIM1,  PWM_SLOT_TIM1,  TIM_CHANNEL_3, GPIOB, GPIO_PIN_1,  GPIO_AF1_TIM1  },
+    { TIM12, PWM_SLOT_TIM12, TIM_CHANNEL_2, GPIOB, GPIO_PIN_15, GPIO_AF2_TIM12 },
+    { TIM16, PWM_SLOT_TIM16, TIM_CHANNEL_1, GPIOB, GPIO_PIN_8,  GPIO_AF1_TIM16 },
+    { TIM17, PWM_SLOT_TIM17, TIM_CHANNEL_1, GPIOB, GPIO_PIN_9,  GPIO_AF1_TIM17 },
+    { TIM17, PWM_SLOT_TIM17, TIM_CHANNEL_1, GPIOB, GPIO_PIN_7,  GPIO_AF1_TIM17 },
+    { TIM5,  PWM_SLOT_TIM5,  TIM_CHANNEL_1, GPIOH, GPIO_PIN_10, GPIO_AF2_TIM5  },
+};
+
+typedef struct {
+    TIM_HandleTypeDef h;
+    uint8_t  inited;           /* HAL_TIM_PWM_Init ran for this timer */
+    uint8_t  advanced;         /* has BDTR (dead-time/MOE) */
+    uint8_t  dtg;              /* the BDTR value currently programmed */
+    uint8_t  run_mask;         /* bit i (global output index) = driven */
+} PwmTim;
+
+static PwmTim pwm_tim[PWM_SLOT_COUNT];
+static uint8_t pwm_on;         /* the legacy PH10 line for the 1 Hz diag */
+
+static void pwm_tim_clock(uint8_t slot)
 {
+    switch (slot) {
+    case PWM_SLOT_TIM1:  __HAL_RCC_TIM1_CLK_ENABLE();  break;
+    case PWM_SLOT_TIM12: __HAL_RCC_TIM12_CLK_ENABLE(); break;
+    case PWM_SLOT_TIM16: __HAL_RCC_TIM16_CLK_ENABLE(); break;
+    case PWM_SLOT_TIM17: __HAL_RCC_TIM17_CLK_ENABLE(); break;
+    default:             __HAL_RCC_TIM5_CLK_ENABLE();  break;
+    }
+}
+
+static void pwm_gpio_clock(const GPIO_TypeDef *port)
+{
+    if (port == GPIOA) { __HAL_RCC_GPIOA_CLK_ENABLE(); }
+    else if (port == GPIOB) { __HAL_RCC_GPIOB_CLK_ENABLE(); }
+    else if (port == GPIOH) { __HAL_RCC_GPIOH_CLK_ENABLE(); }
+}
+
+/* advanced timers carry BDTR; the parked state must be a DRIVEN low
+ * (OSSR/OSSI on + idle RESET), never a floating pad on a header. The
+ * lock stays OFF so a later apply may rewrite dead-time live. */
+static int pwm_bdtr(TIM_HandleTypeDef *h, uint8_t dtg)
+{
+    TIM_BreakDeadTimeConfigTypeDef bdtr;
+    memset(&bdtr, 0, sizeof(bdtr));
+    bdtr.OffStateRunMode = TIM_OSSR_ENABLE;
+    bdtr.OffStateIDLEMode = TIM_OSSI_ENABLE;
+    bdtr.LockLevel = TIM_LOCKLEVEL_OFF;
+    bdtr.DeadTime = dtg;
+    bdtr.BreakState = TIM_BREAK_DISABLE;
+    bdtr.BreakPolarity = TIM_BREAKPOLARITY_HIGH;
+    bdtr.BreakFilter = 0;
+    bdtr.AutomaticOutput = TIM_AUTOMATICOUTPUT_DISABLE;
+    return (HAL_TIMEx_ConfigBreakDeadTime(h, &bdtr) == HAL_OK) ? 0 : -1;
+}
+
+static int pwm_engine_apply(uint8_t output, uint16_t psc, uint32_t arr,
+                            uint32_t ccr, uint8_t dtg, uint8_t invert)
+{
+    const PwmHw *hw = &pwm_hw[output];
+    const ENF_PwmBoardEntry *be = &ENF_PWM_BOARD[output];
+    PwmTim *t = &pwm_tim[hw->tim_slot];
+    TIM_HandleTypeDef *h = &t->h;
+    uint8_t is_n = (be->flags & ENF_PWM_FLAG_IS_N) != 0u;
     GPIO_InitTypeDef gpio;
     TIM_OC_InitTypeDef oc;
+
+    /* THE BUS CLOCKS FIRST, the guards after (the -p1b board lesson) */
+    pwm_tim_clock(hw->tim_slot);
+    pwm_gpio_clock(hw->gpio);
+
+    gpio.Pin = hw->pin;
+    gpio.Mode = GPIO_MODE_AF_PP;
+    gpio.Pull = GPIO_NOPULL;
+    gpio.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
+    gpio.Alternate = hw->af;
+    HAL_GPIO_Init(hw->gpio, &gpio);
+
+    if (!t->inited) {
+        TIM_MasterConfigTypeDef master;
+        memset(h, 0, sizeof(*h));
+        h->Instance = hw->tim;
+        h->Init.Prescaler = psc;
+        h->Init.CounterMode = TIM_COUNTERMODE_UP;
+        h->Init.Period = arr;
+        h->Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
+        h->Init.RepetitionCounter = 0;
+        h->Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_ENABLE;
+        if (HAL_TIM_PWM_Init(h) != HAL_OK) {
+            return -1;
+        }
+        memset(&master, 0, sizeof(master));
+        master.MasterOutputTrigger = TIM_TRGO_RESET;
+        master.MasterOutputTrigger2 = TIM_TRGO2_RESET;
+        master.MasterSlaveMode = TIM_MASTERSLAVEMODE_DISABLE;
+        if (HAL_TIMEx_MasterConfigSynchronization(h, &master) != HAL_OK) {
+            return -1;
+        }
+        t->advanced = (be->flags & ENF_PWM_FLAG_ADVANCED) != 0u;
+        if (t->advanced && pwm_bdtr(h, dtg) != 0) {
+            return -1;
+        }
+        t->dtg = dtg;
+        t->inited = 1;
+    } else {
+        /* a retune: shadowed register writes land on the next update */
+        hw->tim->PSC = psc;
+        hw->tim->ARR = arr;
+        if (t->advanced && dtg != t->dtg) {
+            if (pwm_bdtr(h, dtg) != 0) {
+                return -1;
+            }
+            t->dtg = dtg;
+        }
+    }
+
+    memset(&oc, 0, sizeof(oc));
+    oc.OCMode = TIM_OCMODE_PWM1;
+    oc.Pulse = ccr;
+    oc.OCPolarity = invert ? TIM_OCPOLARITY_LOW : TIM_OCPOLARITY_HIGH;
+    oc.OCNPolarity = invert ? TIM_OCNPOLARITY_LOW : TIM_OCNPOLARITY_HIGH;
+    oc.OCFastMode = TIM_OCFAST_DISABLE;
+    oc.OCIdleState = TIM_OCIDLESTATE_RESET;
+    oc.OCNIdleState = TIM_OCNIDLESTATE_RESET;
+    if (HAL_TIM_PWM_ConfigChannel(h, &oc, hw->channel) != HAL_OK) {
+        return -1;
+    }
+
+    /* drive THIS output only (the CCER law — see the block comment):
+     * CCxE at bit 4*(ch-1), CCxNE two bits up; then MOE + the counter. */
+    {
+        uint32_t shift = 4u * ((hw->channel >> 2) & 0x3u);
+        hw->tim->CCER |= is_n ? (TIM_CCER_CC1NE << shift)
+                              : (TIM_CCER_CC1E << shift);
+    }
+    if (t->advanced) {
+        hw->tim->BDTR |= TIM_BDTR_MOE;
+    }
+    hw->tim->CR1 |= TIM_CR1_CEN;
+    t->run_mask = (uint8_t)(t->run_mask | (uint8_t)(1u << output));
+    if (output == 7u) {
+        pwm_on = 1;
+    }
+    return 0;
+}
+
+static int pwm_engine_stop(uint8_t output)
+{
+    const PwmHw *hw = &pwm_hw[output];
+    const ENF_PwmBoardEntry *be = &ENF_PWM_BOARD[output];
+    PwmTim *t = &pwm_tim[hw->tim_slot];
+    uint8_t is_n = (be->flags & ENF_PWM_FLAG_IS_N) != 0u;
+    uint32_t shift = 4u * ((hw->channel >> 2) & 0x3u);
+
+    pwm_tim_clock(hw->tim_slot);        /* registers need their clock */
+    hw->tim->CCER &= is_n ? ~(TIM_CCER_CC1NE << shift)
+                          : ~(TIM_CCER_CC1E << shift);
+    t->run_mask = (uint8_t)(t->run_mask & (uint8_t)~(1u << output));
+    if (t->run_mask == 0u) {
+        /* the timer's last citizen left: park the whole timer */
+        if (t->advanced) {
+            hw->tim->BDTR &= ~TIM_BDTR_MOE;
+        }
+        hw->tim->CR1 &= ~TIM_CR1_CEN;
+    }
+    if (output == 7u) {
+        pwm_on = 0;
+    }
+    return 0;
+}
+
+static int port_pwm_apply(void *ctx, uint8_t output, uint16_t psc,
+                          uint32_t arr, uint32_t ccr, uint8_t dtg,
+                          uint8_t invert)
+{
+    (void)ctx;
+    if (output >= ENF_PWM_OUTPUT_COUNT) {
+        return -1;
+    }
+    return pwm_engine_apply(output, psc, arr, ccr, dtg, invert);
+}
+
+static int port_pwm_stop(void *ctx, uint8_t output)
+{
+    (void)ctx;
+    if (output >= ENF_PWM_OUTPUT_COUNT) {
+        return -1;
+    }
+    return pwm_engine_stop(output);
+}
+
+/* ---- the legacy bring-up surface (P1f) — now shims onto output 7 -------
+ * ENF_PWM_Setup keeps its original integer law (the bench's §12
+ * numbers must not drift: 1 kHz -> PSC 3, ARR 59999, CCR 18000) and
+ * simply drives the engine's TIM5/PH10 output with them. The first
+ * SET_PWM for PH10 takes the pin over seamlessly (same handle). */
+int ENF_PWM_Setup(uint32_t freq_hz, uint16_t duty)
+{
     uint32_t psc, arr, ccr;
 
     if (freq_hz == 0u || freq_hz > 1000000u || duty > 100u) {
@@ -858,39 +1094,9 @@ int ENF_PWM_Setup(uint32_t freq_hz, uint16_t duty)
     arr = ENF_TIM_CLK / (psc + 1u) / freq_hz - 1u;
     ccr = ((uint32_t)duty * (arr + 1u)) / 100u;
 
-    __HAL_RCC_GPIOH_CLK_ENABLE();
-    __HAL_RCC_TIM5_CLK_ENABLE();
-
-    /* PH10 -> TIM5_CH1 (AF2), push-pull, fast pad */
-    gpio.Pin = GPIO_PIN_10;
-    gpio.Mode = GPIO_MODE_AF_PP;
-    gpio.Pull = GPIO_NOPULL;
-    gpio.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
-    gpio.Alternate = GPIO_AF2_TIM5;
-    HAL_GPIO_Init(GPIOH, &gpio);
-
-    memset(&htim5, 0, sizeof(htim5));
-    htim5.Instance = TIM5;
-    htim5.Init.Prescaler = psc;
-    htim5.Init.CounterMode = TIM_COUNTERMODE_UP;
-    htim5.Init.Period = arr;
-    htim5.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
-    htim5.Init.RepetitionCounter = 0;
-    htim5.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
-    if (HAL_TIM_PWM_Init(&htim5) != HAL_OK) {
+    if (pwm_engine_apply(7u, (uint16_t)psc, arr, ccr, 0u, 0u) != 0) {
         return -1;
     }
-    oc.OCMode = TIM_OCMODE_PWM1;            /* CNT < CCR1 = high */
-    oc.Pulse = ccr;
-    oc.OCPolarity = TIM_OCPOLARITY_HIGH;
-    oc.OCFastMode = TIM_OCFAST_DISABLE;
-    if (HAL_TIM_PWM_ConfigChannel(&htim5, &oc, TIM_CHANNEL_1) != HAL_OK) {
-        return -1;
-    }
-    if (HAL_TIM_PWM_Start(&htim5, TIM_CHANNEL_1) != HAL_OK) {
-        return -1;
-    }
-    pwm_on = 1;
     /* the boot/retune self-report (debug TEXT, R244g — the bench reads the
      * frequency/duty straight off the registers; the once-per-second diag
      * repeats them live). */
@@ -906,9 +1112,7 @@ void ENF_PWM_Stop(void)
     if (!pwm_on) {
         return;
     }
-    (void)HAL_TIM_PWM_Stop(&htim5, TIM_CHANNEL_1);
-    (void)HAL_TIM_Base_Stop(&htim5);
-    pwm_on = 0;
+    (void)pwm_engine_stop(7u);
 }
 
 /* ---- P1b (R247): DAC test tones — bring-up scaffolding, not protocol ---
@@ -1728,7 +1932,9 @@ static const ENF_Port stm32_port = {
     port_fft_poll,         /* R280: the on-board FFTA engine */
     port_dac_apply,        /* R282m: the AWG engine (the host's plan) */
     port_dac_stop,
-    port_dac_sync_all      /* R118: the shared phase origin */
+    port_dac_sync_all,     /* R118: the shared phase origin */
+    port_pwm_apply,        /* R148: the PWM output engine */
+    port_pwm_stop
 };
 
 const ENF_Port *ENF_STM32_Port(void)

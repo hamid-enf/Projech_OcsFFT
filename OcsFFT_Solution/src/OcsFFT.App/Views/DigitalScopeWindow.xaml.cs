@@ -1,27 +1,41 @@
 ﻿// =====================================================================
 // ENF OcsFFT — App / Views / DigitalScopeWindow.xaml.cs
 // ---------------------------------------------------------------------------
-// R237 (the conceptual fix, ENF: the name was backwards): this is the
-// DIGITAL OUTPUT — the pattern generator instrument. It DRIVES the
-// sixteen-line bus D0..D15 (DigitalBusGenerator: per-line PWM with own
-// frequency/duty/invert per line, or counter / walking-one /
-// seeded-random patterns) and shows exactly what it drives. Input-side
-// capture and protocol decode live in the LOGIC ANALYZER; the "align"
-// row below only aligns THIS view's window onto the generated stream.
-// The lane rail on the chart (names + colour chips + live levels), the
-// follow-live window control and the per-lane invert are the display
-// law: every signal stays clear and identified. The chart is the
-// DigitalLaneChart façade -- this file never touches SciChart.
+// R148 (his order: «هر چی دیگه تستی و شبیه‌سازی هست حذف کن، اینو عملی
+// و واقعی کامل بکن»): the DIGITAL OUTPUT instrument is the board's
+// HARDWARE PWM rack now. The simulated D0..D15 pattern generator is
+// RETIRED from this window (Core's DigitalBusGenerator/OutputRack
+// stay for the simulation backend; this window never touches them).
+//
+// THE RACK'S LAWS:
+//   * The board INTRODUCES ITSELF: the timer groups and output rows
+//     are built from the v2 descriptor (GET_INFO tag 0x42) of the
+//     live board (ScopeTapHub.LiveBoard — the one-session law: this
+//     window never opens its own device). A board without the PWM
+//     capability bit (or no board at all) shows the ASSUMED
+//     EWB-NANO-FULL V6 table with Apply LOCKED — designing and
+//     previewing still work; nothing reaches a wire on an assumption.
+//   * The HOST plans, the device obeys (the AWG pattern): one
+//     frequency per TIMER (its outputs share PSC/ARR); each output
+//     owns duty + polarity. PwmClockSolver solves the divider; the
+//     wire carries integers only (SET_PWM 0x19).
+//   * The readout under each output shows the BOARD'S ECHO (never
+//     the request), and the preview renders EXACTLY those integers
+//     at the timer clock — including the N-pin inversion and the
+//     complementary pair's dead time (both edges of the pair lose
+//     the DTG ticks, as on silicon). The scope's ADC channels close
+//     the loop with a jumper wire.
 // =====================================================================
 
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Enf.OcsFFT.Core;
-using Enf.OcsFFT.Core.Channels;
+using Enf.OcsFFT.Core.Devices;
 using Enf.OcsFFT.Core.Signals;
 using Enf.OcsFFT.Charting;
 
@@ -30,543 +44,758 @@ namespace Enf.OcsFFT.App.Views
     public partial class DigitalScopeWindow : Window
     {
         private readonly PerformanceProfile _profile;
-        private readonly FpsMeter _fps = new FpsMeter();
-        private readonly DispatcherTimer _streamTimer;
         private readonly DispatcherTimer _statusTimer;
 
-        private readonly CheckBox[] _laneEnable = new CheckBox[ChannelCatalog.DigitalInputCount];
-        private readonly TextBox[] _laneFreq = new TextBox[ChannelCatalog.DigitalInputCount];
-        private readonly TextBox[] _laneDuty = new TextBox[ChannelCatalog.DigitalInputCount];
-        private readonly CheckBox[] _laneInvert = new CheckBox[ChannelCatalog.DigitalInputCount];
-        private readonly TextBlock[] _laneLevel = new TextBlock[ChannelCatalog.DigitalInputCount];
+        // the rack model — one group per TIMER (a shared frequency),
+        // one row per output (own enable/duty/polarity)
+        private sealed class PwmGroup
+        {
+            public int Timer;
+            public TextBox FreqBox;
+            public TextBlock PlanText;
+            public TextBox DeadBox;           // pair groups only (else null)
+            public PwmClockSolver.PwmClockPlan Plan;
+            public readonly List<PwmRow> Rows = new List<PwmRow>();
+            public bool HasPair;              // a (main+N) pair of one channel
+        }
 
-        // R237: the follow-live window (display law). _followSpanSeconds ==
-        // 0 means the full capture (auto-follow).
-        private double _followSpanSeconds;
+        private sealed class PwmRow
+        {
+            public PwmOutputInfo Info;
+            public int OutputIndex;           // the descriptor's row number
+            public PwmGroup Group;
+            public CheckBox EnableBox;
+            public TextBox DutyBox;
+            public CheckBox InvertBox;
+            public TextBlock Readout;
+            public double DutyFraction;       // parsed (0..1) for the render
+        }
 
-        private DigitalBusGenerator _generator;
-        // Stage 4.3b: triggered mode. UI values are parsed ONCE on the UI
-        // thread (StartTriggered); the background loop builds triggers from
-        // these FIELDS only — never touching WPF controls off-thread.
-        private bool _stopTriggered;
-        private int _triggerGeneration;
-        private System.Threading.Tasks.Task _triggerTask;
-        private int _trigModeParsed;
-        private int _trigLaneParsed;
-        private TriggerEdge _trigEdgeParsed;
-        private uint _patternValueParsed;
-        private uint _patternMaskParsed;
-        private bool _patternNotEqualParsed;
-        private RateCounter _edgeRate = new RateCounter();
-        private bool _running;
-        private int _wordsPerTick;
-        private double _activeSampleRate;
-        private uint _lastWord;
-        private bool _lastWordValid;
+        private readonly List<PwmGroup> _groups = new List<PwmGroup>();
+        private readonly List<PwmRow> _rows = new List<PwmRow>();
+        private bool _hardwareLive;           // a board answered + described PWM
+        private double _timerClockHz = 240000000.0;
+        private bool _applyBusy;
+        private double _previewSpanSeconds;   // the rendered window (markers)
+        private bool _building;               // rack construction guard
+
+        // R148: the ASSUMED board (design/preview only — Apply locked).
+        // The EWB-STM32H743-NANO-FULL V6.0 plan-A table; a live board's
+        // own descriptor always replaces it.
+        private static List<PwmOutputInfo> AssumedBoard()
+        {
+            return new List<PwmOutputInfo>
+            {
+                new PwmOutputInfo { Timer = 1,  Channel = 1, PinCode = 0x08, Flags = 0x08 }, // PA8
+                new PwmOutputInfo { Timer = 1,  Channel = 2, PinCode = 0x1E, Flags = 0x0A }, // PB14 N
+                new PwmOutputInfo { Timer = 1,  Channel = 3, PinCode = 0x11, Flags = 0x0A }, // PB1 N
+                new PwmOutputInfo { Timer = 12, Channel = 2, PinCode = 0x1F, Flags = 0x00 }, // PB15
+                new PwmOutputInfo { Timer = 16, Channel = 1, PinCode = 0x18, Flags = 0x08 }, // PB8
+                new PwmOutputInfo { Timer = 17, Channel = 1, PinCode = 0x19, Flags = 0x09 }, // PB9
+                new PwmOutputInfo { Timer = 17, Channel = 1, PinCode = 0x17, Flags = 0x0B }, // PB7 N
+                new PwmOutputInfo { Timer = 5,  Channel = 1, PinCode = 0x7A, Flags = 0x04 }  // PH10
+            };
+        }
 
         public DigitalScopeWindow(PerformanceProfile profile)
         {
             InitializeComponent();
 
-            // R66: navigation toolbar over the lanes (X axis only).
+            // R66: navigation toolbar over the lanes (the LA idiom).
             LaneZoomBar.Target = LaneChart;
-
-            // R237 (the display-units law): the time axis carries SECONDS
-            // with SI ticks (the R198/R219 pattern — this window never
-            // titled its axis) and a user zoom releases the follow-live
-            // window (the view is theirs; the badge in the status row
-            // tells them how to come back).
             LaneChart.SetTimeAxisTitle("Time (s)");
-            LaneChart.UserViewChanged += delegate
-            {
-                if (FollowCheck != null && FollowCheck.IsChecked == true)
-                {
-                    FollowCheck.IsChecked = false;   // the user took the view
-                    HintText.Text = "View released — check Follow live to resume the live window.";
-                }
-            };
-            // R239: re-sync the follow span explicitly — the XAML early-fire
-            // (SelectedIndex during InitializeComponent) races the field
-            // wiring, and the 1 ms default must not silently stay 0.
-            OnSpanChanged(null, null);
+            LaneChart.TimeMarkerMoved += delegate { UpdateMarkerReadout(); };
 
-            // R69: the lanes panel docks LEFT by default (the scope's options
-            // panel pattern); toggle + four dock buttons in the command strip.
+            // R69: the rack panel docks LEFT by default.
             SetLanesDock(LanesDockSide.Left);
             _profile = profile ?? PerformanceProfile.For(PerformanceTier.Balanced, HardwareCapabilities.Detect());
-
-            BuildLaneRows();
-
-            // Show the selected rate on the status line before the first Run.
-            _activeSampleRate = SelectedSampleRate();
-
-            _streamTimer = new DispatcherTimer(DispatcherPriority.Background)
-            {
-                Interval = TimeSpan.FromMilliseconds(Math.Max(4.0, _profile.FrameIntervalMs))
-            };
-            _streamTimer.Tick += OnStreamTick;
 
             _statusTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
             _statusTimer.Tick += OnStatusTick;
             _statusTimer.Start();
 
-            CompositionTarget.Rendering += OnCompositionFrame;
             Closed += OnWindowClosed;
+            RefreshBoard();
             UpdateStatus();
         }
 
         // ==================================================================
-        // Lane rows (built in code: 10 rows of enable/name/freq/duty/level)
+        // The board: caps in, rack out
         // ==================================================================
-        private void BuildLaneRows()
+        private void OnRefreshBoard(object sender, RoutedEventArgs e)
         {
-            // R73: 16 entries — the R72 bus grew to D0..D15 but this defaults table
-            // stayed 10 long: opening the window threw IndexOutOfRange at lane 10.
-            string[] defaultFreq = { "10000", "5000", "1000", "2000", "100", "20000", "50000", "500", "5", "100000",
-                                     "2500", "50", "4000", "250", "8000", "40" };
-            string[] defaultDuty = { "0.5", "0.25", "0.5", "0.75", "0.5", "0.5", "0.1", "0.5", "0.5", "0.05",
-                                     "0.2", "0.5", "0.6", "0.25", "0.5", "0.5" };
+            RefreshBoard();
+        }
 
-            var header = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(20, 0, 0, 2) };
-            header.Children.Add(MakeLabel("Line", 40, true));
-            header.Children.Add(MakeLabel("Frequency (Hz)", 96, true));
-            header.Children.Add(MakeLabel("Duty", 50, true));
-            header.Children.Add(MakeLabel("Inv", 30, true));
-            header.Children.Add(MakeLabel("Lvl", 30, true));
-            LanePanel.Children.Add(header);
-
-            for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
+        private void RefreshBoard()
+        {
+            Enf.OcsFFT.Transport.EnfDevice board =
+                Enf.OcsFFT.App.Services.ScopeTapHub.LiveBoard;
+            DeviceCapabilities caps = board != null ? board.Capabilities : null;
+            List<PwmOutputInfo> outputs;
+            if (caps != null && caps.PwmOutputs.Count > 0 && (caps.HwCaps & 0x10u) != 0)
             {
-                var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 3, 0, 0) };
+                _hardwareLive = true;
+                _timerClockHz = caps.TimerClockHz;
+                outputs = caps.PwmOutputs;
+                BoardText.Text = "Board: " + caps.DeviceId + " · " + caps.Model
+                    + " · fw " + caps.Firmware + " · caps 0x"
+                    + caps.HwCaps.ToString("X", CultureInfo.InvariantCulture)
+                    + " · " + outputs.Count + " PWM outputs (described by the board)";
+                HintText.Text = "The rack below is the board's own descriptor. Outputs power up parked — Apply all runs the enabled ones.";
+            }
+            else
+            {
+                _hardwareLive = false;
+                _timerClockHz = 240000000.0;
+                outputs = AssumedBoard();
+                BoardText.Text = board == null
+                    ? "Board: NO live board — showing the ASSUMED EWB-NANO-FULL V6 rack (Apply locked)."
+                    : "Board: " + (caps != null && caps.DeviceId.Length > 0 ? caps.DeviceId : "the live board") + " describes no PWM outputs (a pre-R148 flash?) — showing the ASSUMED rack (Apply locked).";
+                HintText.Text = "Design and preview freely; nothing reaches a wire until a board introduces ITSELF with a PWM descriptor (the caps law). Start a board run on the scope, then Refresh board.";
+            }
+            BuildRack(outputs);
+            SeedReadoutsFromBoard(board);
+            ApplyAllButton.IsEnabled = _hardwareLive && !_applyBusy;
+            StopAllButton.IsEnabled = _hardwareLive && !_applyBusy;
+            SolveAll();
+            RenderPreview();
+            UpdateStatus();
+        }
 
-                var enable = new CheckBox { IsChecked = true, VerticalAlignment = VerticalAlignment.Center };
-                enable.Checked += OnLaneToggled;
-                enable.Unchecked += OnLaneToggled;
-                _laneEnable[lane] = enable;
-                row.Children.Add(enable);
-
-                var name = new TextBlock
-                {
-                    Text = ChannelCatalog.DigitalInputName(lane),
-                    Width = 40,
-                    Margin = new Thickness(8, 0, 0, 0),
-                    VerticalAlignment = VerticalAlignment.Center,
-                    FontWeight = FontWeights.SemiBold
-                };
-                row.Children.Add(name);
-
-                var freq = new TextBox { Width = 96, Text = defaultFreq[lane] };
-                freq.TextChanged += OnLaneTextChanged;
-                _laneFreq[lane] = freq;
-                row.Children.Add(freq);
-
-                var duty = new TextBox { Width = 50, Margin = new Thickness(6, 0, 0, 0), Text = defaultDuty[lane] };
-                duty.TextChanged += OnLaneTextChanged;
-                _laneDuty[lane] = duty;
-                row.Children.Add(duty);
-
-                // R237: the lane's POLARITY control — an output instrument
-                // inverts the pattern it drives (duty' = 1 - duty).
-                var invert = new CheckBox { Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
-                    ToolTip = "Invert this lane's polarity in the driven pattern (duty -> 1 - duty)." };
-                invert.Checked += OnLaneToggled;
-                invert.Unchecked += OnLaneToggled;
-                _laneInvert[lane] = invert;
-                row.Children.Add(invert);
-
-                var level = new TextBlock
-                {
-                    Text = "\u2014",
-                    Width = 30,
-                    Margin = new Thickness(10, 0, 0, 0),
-                    VerticalAlignment = VerticalAlignment.Center,
-                    FontFamily = new FontFamily("Consolas")
-                };
-                _laneLevel[lane] = level;
-                row.Children.Add(level);
-
-                LanePanel.Children.Add(row);
+        private void SeedReadoutsFromBoard(Enf.OcsFFT.Transport.EnfDevice board)
+        {
+            foreach (PwmRow row in _rows)
+            {
+                Enf.OcsFFT.Transport.EnfPwmEcho echo =
+                    board != null && _hardwareLive ? board.PwmEchoed(row.OutputIndex) : null;
+                row.Readout.Text = echo != null
+                    ? DescribeEcho(echo, row)
+                    : (_hardwareLive ? "parked (not set this session)" : "—");
             }
         }
 
-        private static TextBlock MakeLabel(string text, double width, bool bold)
+        private string DescribeEcho(Enf.OcsFFT.Transport.EnfPwmEcho echo, PwmRow row)
         {
-            var label = new TextBlock
+            if (!echo.Running) return "parked — the board holds PSC " + echo.Psc
+                + " ARR " + echo.Arr + " CCR " + echo.Ccr;
+            double f = PwmClockSolver.ActualFrequencyHz(_timerClockHz, echo.Psc, echo.Arr);
+            double duty = PwmClockSolver.DutyForCcr(echo.Ccr, echo.Arr, row.Info.IsNegative);
+            string text = "RUNNING — " + FormatHz(f)
+                + " · duty " + (duty * 100.0).ToString("0.##", CultureInfo.InvariantCulture) + "%"
+                + " · PSC " + echo.Psc + " ARR " + echo.Arr + " CCR " + echo.Ccr;
+            if (echo.Dtg > 0)
             {
-                Text = text,
-                Width = width,
-                VerticalAlignment = VerticalAlignment.Center
+                text += " · dead "
+                    + PwmClockSolver.NanosForDtg(echo.Dtg, _timerClockHz)
+                        .ToString("0", CultureInfo.InvariantCulture) + " ns";
+            }
+            if (echo.Invert) text += " · active-low";
+            return text;
+        }
+
+        // ==================================================================
+        // The rack (built from the descriptor)
+        // ==================================================================
+        private void BuildRack(List<PwmOutputInfo> outputs)
+        {
+            _building = true;
+            LanePanel.Children.Clear();
+            _groups.Clear();
+            _rows.Clear();
+
+            // group by timer, keeping the descriptor's order
+            var byTimer = new Dictionary<int, PwmGroup>();
+            for (int i = 0; i < outputs.Count; i++)
+            {
+                PwmOutputInfo info = outputs[i];
+                PwmGroup group;
+                if (!byTimer.TryGetValue(info.Timer, out group))
+                {
+                    group = new PwmGroup { Timer = info.Timer };
+                    byTimer[info.Timer] = group;
+                    _groups.Add(group);
+                }
+                var row = new PwmRow { Info = info, OutputIndex = i, Group = group, DutyFraction = 0.5 };
+                group.Rows.Add(row);
+                _rows.Add(row);
+            }
+            foreach (PwmGroup group in _groups)
+            {
+                // a complementary PAIR = main + N of the same channel
+                foreach (PwmRow a in group.Rows)
+                {
+                    foreach (PwmRow b in group.Rows)
+                    {
+                        if (a.Info.Channel == b.Info.Channel
+                            && a.Info.IsNegative != b.Info.IsNegative
+                            && a.Info.Complementary)
+                        {
+                            group.HasPair = true;
+                        }
+                    }
+                }
+                BuildGroupPanel(group);
+            }
+            _building = false;
+        }
+
+        private static string DefaultFrequency(int timer)
+        {
+            switch (timer)
+            {
+                case 1: return "20000";
+                case 17: return "20000";
+                case 16: return "10000";
+                case 5: return "1000";
+                default: return "1000";
+            }
+        }
+
+        private void BuildGroupPanel(PwmGroup group)
+        {
+            var border = new Border
+            {
+                BorderBrush = new SolidColorBrush(Color.FromRgb(0x3A, 0x3A, 0x42)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(3),
+                Margin = new Thickness(0, 0, 0, 8),
+                Padding = new Thickness(6)
             };
-            if (bold) label.FontWeight = FontWeights.SemiBold;
-            return label;
-        }
+            var panel = new StackPanel();
+            border.Child = panel;
 
-        // ==================================================================
-        // Run / Stop
-        // ==================================================================
-        private void OnRunStop(object sender, RoutedEventArgs e)
-        {
-            if (_running)
+            var header = new StackPanel { Orientation = Orientation.Horizontal };
+            header.Children.Add(new TextBlock
             {
-                Stop("Stopped.");
-                return;
-            }
-
-            string error;
-            if (!TryBuildGenerator(out error))
+                Text = "TIM" + group.Timer.ToString(CultureInfo.InvariantCulture)
+                    + (group.Rows[0].Info.Wide32 ? " (32-bit)" : ""),
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center,
+                Width = 78
+            });
+            group.FreqBox = new TextBox { Width = 96, Text = DefaultFrequency(group.Timer) };
+            group.FreqBox.TextChanged += OnRackEdited;
+            group.FreqBox.ToolTip = "The timer's frequency — SHARED by every output of this group (one PSC/ARR). The solver picks the divider; the line below names what will actually play.";
+            header.Children.Add(group.FreqBox);
+            header.Children.Add(new TextBlock
             {
-                HintText.Text = error;
-                return;
-            }
+                Text = "Hz",
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(6, 0, 0, 0)
+            });
+            panel.Children.Add(header);
 
-            _lastWordValid = false;
-            _edgeRate = new RateCounter();
-            _fps.Reset();
-
-            if (SelectedTriggerMode() != 0)
+            group.PlanText = new TextBlock
             {
-                StartTriggered();
-                return;
-            }
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 10.5,
+                Margin = new Thickness(0, 3, 0, 0),
+                TextWrapping = TextWrapping.Wrap
+            };
+            panel.Children.Add(group.PlanText);
 
-            _wordsPerTick = Math.Max(500, Math.Min(50000, _profile.ScopeMaxPointsPerRender / 10));
-            LaneChart.BeginStream(Math.Max(10000, _profile.ScopeMaxPointsPerRender));
-
-            _running = true;
-            RunButton.Content = "Stop";
-            HintText.Text = "";
-            _streamTimer.Start();
-            UpdateStatus();
-            ReportWorkbenchBusy();
-        }
-
-        // ==================================================================
-        // Stage 4.3b: triggered acquisition (lane edge / bus pattern)
-        // ==================================================================
-        private int SelectedTriggerMode()
-        {
-            return TrigModeCombo == null ? 0 : Math.Max(0, TrigModeCombo.SelectedIndex);
-        }
-
-        private void OnTriggerConfigChanged(object sender, RoutedEventArgs e)
-        {
-            if (LanePanel == null || TrigModeCombo == null) return; // during InitializeComponent
-            int mode = SelectedTriggerMode();
-            bool laneEdge = mode == 1;
-            bool pattern = mode == 2;
-            TrigLaneCombo.Visibility = laneEdge ? Visibility.Visible : Visibility.Collapsed;
-            TrigEdgeCombo.Visibility = laneEdge ? Visibility.Visible : Visibility.Collapsed;
-            PatternValueLabel.Visibility = pattern ? Visibility.Visible : Visibility.Collapsed;
-            PatternValueBox.Visibility = pattern ? Visibility.Visible : Visibility.Collapsed;
-            PatternMaskLabel.Visibility = pattern ? Visibility.Visible : Visibility.Collapsed;
-            PatternMaskBox.Visibility = pattern ? Visibility.Visible : Visibility.Collapsed;
-            PatternModeCombo.Visibility = pattern ? Visibility.Visible : Visibility.Collapsed;
-            ConfigChanged();   // same rule as every config edit: restart
-        }
-
-        private static bool TryParseHex(string text, out uint value)
-        {
-            string trimmed = (text ?? "").Trim();
-            if (trimmed.StartsWith("0x", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("0X"))
+            if (group.HasPair)
             {
-                trimmed = trimmed.Substring(2);
-            }
-            return uint.TryParse(trimmed, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out value);
-        }
-
-        /// <summary>UI-thread: parse the trigger boxes into the _parsed fields.</summary>
-        private bool TryParseTriggerFromUi(out string error)
-        {
-            error = null;
-            _trigModeParsed = SelectedTriggerMode();
-            _trigLaneParsed = Math.Max(0, TrigLaneCombo.SelectedIndex);
-            _trigEdgeParsed = TrigEdgeCombo.SelectedIndex == 1 ? TriggerEdge.Falling
-                : TrigEdgeCombo.SelectedIndex == 2 ? TriggerEdge.Both : TriggerEdge.Rising;
-            if (_trigModeParsed == 2)
-            {
-                if (!TryParseHex(PatternValueBox.Text, out _patternValueParsed)
-                    || !TryParseHex(PatternMaskBox.Text, out _patternMaskParsed))
+                var deadRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
+                deadRow.Children.Add(new TextBlock
                 {
-                    error = "Pattern value/mask must be hex (e.g. 0x0004 / 0xFFFF).";
+                    Text = "Dead time:",
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Width = 78
+                });
+                group.DeadBox = new TextBox { Width = 64, Text = "100" };
+                group.DeadBox.TextChanged += OnRackEdited;
+                group.DeadBox.ToolTip = "The complementary pair's dead time (the BDTR generator): both pins rest LOW this long around every switch — the shoot-through guard. 0.."
+                    + PwmClockSolver.MaxDeadTimeNanos(_timerClockHz).ToString("0", CultureInfo.InvariantCulture)
+                    + " ns at this timer clock; clamped at the generator's ceiling, named in the plan line.";
+                deadRow.Children.Add(group.DeadBox);
+                deadRow.Children.Add(new TextBlock
+                {
+                    Text = "ns (pair)",
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(6, 0, 0, 0)
+                });
+                panel.Children.Add(deadRow);
+            }
+
+            foreach (PwmRow row in group.Rows)
+            {
+                panel.Children.Add(BuildOutputRow(row));
+            }
+            LanePanel.Children.Add(border);
+        }
+
+        private StackPanel BuildOutputRow(PwmRow row)
+        {
+            var panel = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
+            var line = new StackPanel { Orientation = Orientation.Horizontal };
+
+            row.EnableBox = new CheckBox
+            {
+                IsChecked = row.OutputIndex == 0,
+                VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = "Enabled outputs RUN on Apply; unticked ones park at their idle level."
+            };
+            row.EnableBox.Checked += OnRackEdited;
+            row.EnableBox.Unchecked += OnRackEdited;
+            line.Children.Add(row.EnableBox);
+
+            line.Children.Add(new TextBlock
+            {
+                Text = row.Info.ToString(),
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(8, 0, 0, 0),
+                Width = 118,
+                ToolTip = "Board flags: " + (row.Info.Advanced ? "advanced timer" : "general-purpose timer")
+                    + (row.Info.Wide32 ? " · 32-bit counter" : " · 16-bit counter")
+                    + (row.Info.PatternCapable ? " · DMA-pattern capable (a later phase)" : " · PWM only (no DMA pattern path on this pin)")
+            });
+
+            row.DutyBox = new TextBox { Width = 58, Text = "50" };
+            row.DutyBox.TextChanged += OnRackEdited;
+            row.DutyBox.ToolTip = "Duty cycle in percent of THIS pin's period (an N pin's high time is its own — the solver picks the matching CCR). 0..100.";
+            line.Children.Add(row.DutyBox);
+            line.Children.Add(new TextBlock
+            {
+                Text = "%",
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(4, 0, 0, 0)
+            });
+
+            row.InvertBox = new CheckBox
+            {
+                Content = "Inv",
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(10, 0, 0, 0),
+                ToolTip = "Active-low output (the timer's polarity bit; the parked level flips with it)."
+            };
+            row.InvertBox.Checked += OnRackEdited;
+            row.InvertBox.Unchecked += OnRackEdited;
+            line.Children.Add(row.InvertBox);
+
+            var apply = new Button
+            {
+                Content = "Apply",
+                MinWidth = 52,
+                Margin = new Thickness(10, 0, 0, 0),
+                Tag = row,
+                ToolTip = "Send THIS output now (its group's current frequency + this duty/polarity), or park it when unticked."
+            };
+            apply.Click += OnApplyOne;
+            line.Children.Add(apply);
+            panel.Children.Add(line);
+
+            row.Readout = new TextBlock
+            {
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 10.5,
+                Margin = new Thickness(28, 2, 0, 0),
+                TextWrapping = TextWrapping.Wrap,
+                Text = "—"
+            };
+            panel.Children.Add(row.Readout);
+            return panel;
+        }
+
+        // ==================================================================
+        // Solve + preview
+        // ==================================================================
+        private void OnRackEdited(object sender, RoutedEventArgs e)
+        {
+            if (_building) return;
+            SolveAll();
+            RenderPreview();
+        }
+
+        private void OnPeriodsChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (LanePanel == null || _groups.Count == 0) return; // XAML early-fire
+            RenderPreview();
+        }
+
+        private void SolveAll()
+        {
+            foreach (PwmGroup group in _groups)
+            {
+                double freq;
+                bool wide = group.Rows[0].Info.Wide32;
+                if (!double.TryParse((group.FreqBox.Text ?? "").Trim(),
+                        NumberStyles.Float, CultureInfo.InvariantCulture, out freq)
+                    || !(freq > 0))
+                {
+                    group.Plan = null;
+                    group.PlanText.Text = "⚠ the frequency is not a positive number";
+                    continue;
+                }
+                group.Plan = PwmClockSolver.Solve(_timerClockHz, freq, wide);
+                group.PlanText.Text = group.Plan.Refused
+                    ? "⚠ refused — " + group.Plan.Refusal
+                    : "→ " + FormatHz(group.Plan.Fout)
+                      + (group.Plan.Exact ? " EXACT"
+                         : " (" + group.Plan.ErrorPpm.ToString("+0.0;-0.0", CultureInfo.InvariantCulture) + " ppm)")
+                      + " · PSC " + group.Plan.Psc + " ARR " + group.Plan.Arr
+                      + " · " + GroupDeadNote(group);
+            }
+            foreach (PwmRow row in _rows)
+            {
+                double dutyPct;
+                if (double.TryParse((row.DutyBox.Text ?? "").Trim(),
+                        NumberStyles.Float, CultureInfo.InvariantCulture, out dutyPct))
+                {
+                    row.DutyFraction = Math.Max(0.0, Math.Min(100.0, dutyPct)) / 100.0;
+                }
+            }
+        }
+
+        private string GroupDeadNote(PwmGroup group)
+        {
+            if (group.DeadBox == null) return "no pair";
+            double ns;
+            if (!double.TryParse((group.DeadBox.Text ?? "").Trim(),
+                    NumberStyles.Float, CultureInfo.InvariantCulture, out ns) || !(ns >= 0))
+            {
+                return "⚠ dead time unread";
+            }
+            int dtg = PwmClockSolver.DtgForNanos(ns, _timerClockHz);
+            double actual = PwmClockSolver.NanosForDtg(dtg, _timerClockHz);
+            return "dead " + actual.ToString("0", CultureInfo.InvariantCulture)
+                + " ns (DTG " + dtg.ToString(CultureInfo.InvariantCulture) + ")";
+        }
+
+        private int GroupDtg(PwmGroup group)
+        {
+            if (group.DeadBox == null) return 0;
+            double ns;
+            if (!double.TryParse((group.DeadBox.Text ?? "").Trim(),
+                    NumberStyles.Float, CultureInfo.InvariantCulture, out ns) || !(ns >= 0))
+            {
+                return 0;
+            }
+            return PwmClockSolver.DtgForNanos(ns, _timerClockHz);
+        }
+
+        private int PreviewPeriods()
+        {
+            switch (PeriodsCombo != null ? PeriodsCombo.SelectedIndex : 1)
+            {
+                case 0: return 1;
+                case 2: return 4;
+                case 3: return 8;
+                case 4: return 16;
+                default: return 2;
+            }
+        }
+
+        private void RenderPreview()
+        {
+            const int N = 4096;
+            // the anchor: the LONGEST period among solvable groups
+            double anchorTicks = 0;
+            foreach (PwmGroup group in _groups)
+            {
+                if (group.Plan != null && !group.Plan.Refused)
+                {
+                    anchorTicks = Math.Max(anchorTicks, (double)group.Plan.Divider);
+                }
+            }
+            if (anchorTicks <= 0)
+            {
+                LaneChart.ClearAll();
+                _previewSpanSeconds = 0;
+                return;
+            }
+            double windowTicks = anchorTicks * PreviewPeriods();
+            _previewSpanSeconds = windowTicks / _timerClockHz;
+            double rateHz = N / _previewSpanSeconds;
+
+            // lanes: the outputs take lanes 0..count-1; the rest dim out
+            var visible = new bool[16];
+            for (int i = 0; i < _rows.Count && i < 16; i++) visible[i] = true;
+            LaneChart.SetVisibleLanes(visible);
+            foreach (PwmRow row in _rows)
+            {
+                LaneChart.SetLaneName(row.OutputIndex, row.Info.PinName);
+                LaneChart.SetLaneBadge(row.OutputIndex,
+                    "TIM" + row.Info.Timer + " CH" + row.Info.Channel
+                    + (row.Info.IsNegative ? "N" : ""));
+            }
+
+            var words = new uint[N];
+            for (int s = 0; s < N; s++)
+            {
+                double tTicks = windowTicks * s / N;
+                uint word = 0;
+                foreach (PwmRow row in _rows)
+                {
+                    if (PreviewLevel(row, tTicks)) word |= 1u << row.OutputIndex;
+                }
+                words[s] = word;
+            }
+
+            double? markA = LaneChart.TimeMarkerPosition(0);
+            double? markB = LaneChart.TimeMarkerPosition(1);
+            double viewLo, viewHi;
+            bool hadView = LaneChart.TryGetViewWindow(out viewLo, out viewHi)
+                && viewHi > viewLo;
+            LaneChart.ShowCapture(words, rateHz);
+            LaneChart.SetLaneRailLevels(words[N - 1]);
+            // R148 (the view is the user's): an edit re-renders but never
+            // steals a zoom that still intersects the new span; a view
+            // stranded wholly outside it refits — BOTH pushes SILENT
+            // (the R239 law: the programmatic push never announces).
+            if (hadView && viewHi > 0 && viewLo < _previewSpanSeconds)
+            {
+                LaneChart.SetViewWindow(Math.Max(0.0, viewLo),
+                    Math.Min(_previewSpanSeconds, viewHi), false);
+            }
+            else
+            {
+                LaneChart.SetViewWindow(0.0, _previewSpanSeconds, false);
+            }
+            if (MarkerCheck != null && MarkerCheck.IsChecked == true)
+            {
+                if (markA != null) LaneChart.AddTimeMarker(0, Math.Min(markA.Value, _previewSpanSeconds));
+                if (markB != null) LaneChart.AddTimeMarker(1, Math.Min(markB.Value, _previewSpanSeconds));
+            }
+            UpdateMarkerReadout();
+        }
+
+        /// <summary>The level one pin shows at tTicks — the design's
+        /// integers, exactly: an enabled output plays its group's
+        /// plan; the N pin's high window rides the complement (and the
+        /// pair's dead time shaves BOTH rising edges); a disabled
+        /// output rests at its idle level (flipping with Invert).</summary>
+        private bool PreviewLevel(PwmRow row, double tTicks)
+        {
+            bool invert = row.InvertBox != null && row.InvertBox.IsChecked == true;
+            bool enabled = row.EnableBox != null && row.EnableBox.IsChecked == true;
+            PwmClockSolver.PwmClockPlan plan = row.Group.Plan;
+            if (!enabled || plan == null || plan.Refused)
+            {
+                return invert;   // parked: the idle level (polarity-aware)
+            }
+            double periodTicks = plan.Divider;
+            double k = plan.Psc + 1.0;
+            long ccr = PwmClockSolver.CcrForDuty(row.DutyFraction, plan.Arr, row.Info.IsNegative);
+            double dtg = row.Group.HasPair
+                ? PwmClockSolver.TicksForDtg(GroupDtg(row.Group)) : 0.0;
+            double phase = tTicks % periodTicks;
+            bool level;
+            if (!row.Info.IsNegative)
+            {
+                // silicon: the main rises dtg after the reference, falls AT it
+                level = phase >= dtg && phase < ccr * k;
+            }
+            else
+            {
+                // silicon: the N rises dtg after the reference FALLS
+                level = phase >= ccr * k + dtg;
+            }
+            return invert ? !level : level;
+        }
+
+        // ==================================================================
+        // Apply (the wire) — the AWG idiom: UI plans, a worker sends,
+        // the echo renders the verdict
+        // ==================================================================
+        private sealed class PwmAction
+        {
+            public PwmRow Row;
+            public Enf.OcsFFT.Transport.EnfPwmRequest Run;   // null = stop
+        }
+
+        private bool TryCollectActions(PwmRow only, out List<PwmAction> actions)
+        {
+            actions = new List<PwmAction>();
+            foreach (PwmRow row in _rows)
+            {
+                if (only != null && row != only) continue;
+                bool enabled = row.EnableBox.IsChecked == true;
+                if (!enabled)
+                {
+                    actions.Add(new PwmAction { Row = row, Run = null });
+                    continue;
+                }
+                PwmClockSolver.PwmClockPlan plan = row.Group.Plan;
+                if (plan == null || plan.Refused)
+                {
+                    HintText.Text = "⚠ TIM" + row.Group.Timer + " has no solvable plan ("
+                        + (plan != null ? plan.Refusal : "unreadable frequency")
+                        + ") — nothing was sent.";
                     return false;
                 }
-                _patternNotEqualParsed = PatternModeCombo.SelectedIndex == 1;
+                double dutyPct;
+                if (!double.TryParse((row.DutyBox.Text ?? "").Trim(),
+                        NumberStyles.Float, CultureInfo.InvariantCulture, out dutyPct)
+                    || !(dutyPct >= 0 && dutyPct <= 100))
+                {
+                    HintText.Text = "⚠ " + row.Info + ": the duty must be 0..100 % — nothing was sent.";
+                    return false;
+                }
+                actions.Add(new PwmAction
+                {
+                    Row = row,
+                    Run = new Enf.OcsFFT.Transport.EnfPwmRequest
+                    {
+                        Output = row.OutputIndex,
+                        Psc = plan.Psc,
+                        Arr = plan.Arr,
+                        Ccr = PwmClockSolver.CcrForDuty(dutyPct / 100.0, plan.Arr, row.Info.IsNegative),
+                        Dtg = GroupDtg(row.Group),
+                        Invert = row.InvertBox.IsChecked == true ? 1 : 0
+                    }
+                });
             }
             return true;
         }
 
-        /// <summary>Thread-safe: build a trigger from the parsed fields (no UI access).</summary>
-        private IWordStreamTrigger BuildWordTrigger()
+        private void OnApplyAll(object sender, RoutedEventArgs e)
         {
-            switch (_trigModeParsed)
-            {
-                case 1:
-                    return new DigitalEdgeTrigger(_trigLaneParsed, _trigEdgeParsed);
-                case 2:
-                    return new BusPatternTrigger(_patternValueParsed, _patternMaskParsed,
-                        _patternNotEqualParsed ? BusPatternMode.NotEqual : BusPatternMode.Equal);
-                default:
-                    return null;
-            }
+            List<PwmAction> actions;
+            if (TryCollectActions(null, out actions)) SendActions(actions);
         }
 
-        private void StartTriggered()
+        private void OnApplyOne(object sender, RoutedEventArgs e)
         {
-            string error;
-            if (!TryParseTriggerFromUi(out error))
+            var row = (sender as Button) != null ? (sender as Button).Tag as PwmRow : null;
+            if (row == null) return;
+            if (!_hardwareLive)
             {
-                HintText.Text = error;
+                HintText.Text = "Apply is locked — no board has described itself yet (the caps law).";
                 return;
             }
-            if (BuildWordTrigger() == null)
-            {
-                HintText.Text = "Invalid trigger configuration.";
-                return;
-            }
-
-            _stopTriggered = false;
-            _running = true;
-            RunButton.Content = "Stop";
-            HintText.Text = "aligned view — waiting for the first match…";
-            // R237 (the industrial law): ONE BeginStream before the loop —
-            // the old code rebuilt all SIXTEEN series on EVERY fire (up to
-            // ~400 fresh XyDataSeries per second in the align loop).
-            LaneChart.BeginStream(4096);
-            UpdateStatus();
-            ReportWorkbenchBusy();
-            int generation = ++_triggerGeneration;
-            _triggerTask = System.Threading.Tasks.Task.Run(delegate { TriggerLoop(generation); });
+            SolveAll();
+            List<PwmAction> actions;
+            if (TryCollectActions(row, out actions)) SendActions(actions);
         }
 
-        private void TriggerLoop(int generation)
+        private void OnStopAll(object sender, RoutedEventArgs e)
         {
-            while (!_stopTriggered && _running)
+            var actions = new List<PwmAction>();
+            foreach (PwmRow row in _rows)
             {
-                TriggeredWordResult result = null;
+                actions.Add(new PwmAction { Row = row, Run = null });
+            }
+            SendActions(actions);
+        }
+
+        private void SendActions(List<PwmAction> actions)
+        {
+            Enf.OcsFFT.Transport.EnfDevice board =
+                Enf.OcsFFT.App.Services.ScopeTapHub.LiveBoard;
+            if (!_hardwareLive || board == null)
+            {
+                HintText.Text = "Apply is locked — no live board with a PWM descriptor (start a board run on the scope, then Refresh board).";
+                return;
+            }
+            if (_applyBusy) return;
+            _applyBusy = true;
+            SetWireButtons(false);
+            Enf.OcsFFT.Transport.EnfDevice captured = board;
+            List<PwmAction> work = actions;
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate
+            {
+                var echoes = new Dictionary<int, Enf.OcsFFT.Transport.EnfPwmEcho>();
+                string failure = null;
                 try
                 {
-                    result = TriggeredWordAcquisition.Capture(
-                        _generator, BuildWordTrigger(),
-                        512, 512, 4096,
-                        delegate { return _stopTriggered; });
+                    foreach (PwmAction action in work)
+                    {
+                        Enf.OcsFFT.Transport.EnfPwmEcho echo = action.Run != null
+                            ? captured.SetPwm(action.Run)
+                            : captured.SetPwmStop(action.Row.OutputIndex);
+                        echoes[action.Row.OutputIndex] = echo;
+                    }
                 }
                 catch (Exception ex)
                 {
-                    string message = ex.Message;
-                    Dispatcher.BeginInvoke(new Action(delegate
-                    {
-                        if (generation != _triggerGeneration) return;
-                        HintText.Text = "Triggered acquisition failed: " + message;
-                        Stop(null);
-                    }));
-                    return;
+                    failure = ex.Message;
                 }
-
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
-                    if (generation != _triggerGeneration || !_running) return;
-                    if (result.Window != null && result.Window.Length > 0)
+                    _applyBusy = false;
+                    SetWireButtons(true);
+                    foreach (PwmRow row in _rows)
                     {
-                        LaneChart.AppendStream(result.Window, _activeSampleRate);
-                        _fps.AddPoints(result.Window.Length);
-                        _lastWord = result.Window[result.Window.Length - 1];
-                        _lastWordValid = true;
-                    }
-                    HintText.Text = result.Triggered
-                        ? "VIEW ALIGNED at word " + ToBinary16(result.Window[Math.Max(0, Math.Min(result.Window.Length - 1, result.TriggerIndexInWindow))])
-                          + " (window " + result.Window.Length + " words, match at +" + result.TriggerIndexInWindow + ")"
-                        : "no match — honest tail shown (last " + (result.Window == null ? 0 : result.Window.Length) + " words)";
-                    // R239: the align view CENTRES the window on the match —
-                    // the R237 card promised it, but nobody ever called
-                    // SetViewWindow, so the auto-range showed the whole
-                    // capture instead. No match: the honest tail is the
-                    // newest data; the live window keeps it readable. The
-                    // push is SILENT (it must not release Follow live).
-                    if (FollowCheck != null && FollowCheck.IsChecked == true && _followSpanSeconds > 0)
-                    {
-                        double latest = LaneChart.LatestSeconds;
-                        if (latest > 0 && result.Window != null && result.Window.Length > 0)
+                        Enf.OcsFFT.Transport.EnfPwmEcho echo;
+                        if (echoes.TryGetValue(row.OutputIndex, out echo))
                         {
-                            if (result.Triggered)
-                            {
-                                double matchT = latest
-                                    - (result.Window.Length - 1 - Math.Max(0, Math.Min(result.Window.Length - 1, result.TriggerIndexInWindow)))
-                                      / _activeSampleRate;
-                                double lo = Math.Max(0.0, matchT - _followSpanSeconds * 0.5);
-                                LaneChart.SetViewWindow(lo, lo + _followSpanSeconds, false);
-                            }
-                            else
-                            {
-                                LaneChart.SetViewWindow(Math.Max(0.0, latest - _followSpanSeconds), latest, false);
-                            }
+                            row.Readout.Text = DescribeEcho(echo, row);
                         }
                     }
+                    HintText.Text = failure == null
+                        ? "Applied — the readouts show the board's own echoes."
+                        : "⚠ REFUSED — " + failure
+                          + (failure.IndexOf("bad command", StringComparison.OrdinalIgnoreCase) >= 0
+                             ? " → the flash predates R148 (reflash the board)." : "")
+                          + " Outputs already sent keep their PREVIOUS program; the readouts name what the board last confirmed.";
+                    RenderPreview();
                     UpdateStatus();
                 }));
-
-                // Re-arm pacing — the analog scope's TriggerLoop sleeps 40 ms
-                // between windows; without it this loop spins as fast as the
-                // thread pool allows and floods the UI thread with renders
-                // (the R42 freeze). Same constant as the analog loop.
-                System.Threading.Thread.Sleep(40);
-            }
+            });
         }
 
-        private bool TryBuildGenerator(out string error)
+        private void SetWireButtons(bool enabled)
         {
-            error = null;
-            double fs = SelectedSampleRate();
-            DigitalBusPattern pattern = SelectedPattern();
-            _generator = new DigitalBusGenerator(fs, pattern);
+            ApplyAllButton.IsEnabled = enabled && _hardwareLive;
+            StopAllButton.IsEnabled = enabled && _hardwareLive;
+        }
 
-            if (pattern == DigitalBusPattern.PerLinePwm)
+        // ==================================================================
+        // Markers (the Logic Analyzer's idiom)
+        // ==================================================================
+        private void OnMarkersChanged(object sender, RoutedEventArgs e)
+        {
+            if (LaneChart == null || MarkerCheck == null) return;
+            if (MarkerCheck.IsChecked == true)
             {
-                for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
+                if (LaneChart.TimeMarkerPosition(0) == null
+                    || LaneChart.TimeMarkerPosition(1) == null)
                 {
-                    string name = ChannelCatalog.DigitalInputName(lane);
-                    if (_laneEnable[lane].IsChecked != true)
+                    // D-5 law: markers are born INSIDE the visible window
+                    double va, vb, a, b;
+                    if (LaneChart.TryGetViewWindow(out va, out vb) && vb > va)
                     {
-                        _generator.SetLine(lane, false, 1000, 0.5);
-                        continue;
+                        a = va + (vb - va) * 0.3;
+                        b = va + (vb - va) * 0.7;
                     }
-
-                    double freq = Parse(_laneFreq[lane].Text, 0, ref error, name + " frequency");
-                    double duty = Parse(_laneDuty[lane].Text, 0, ref error, name + " duty");
-                    if (error != null) return false;
-
-                    // R237: the invert control is the OUTPUT's polarity —
-                    // the driven pattern carries duty' = 1 - duty.
-                    if (_laneInvert[lane] != null && _laneInvert[lane].IsChecked == true)
+                    else
                     {
-                        duty = 1.0 - duty;
+                        a = _previewSpanSeconds / 4.0;
+                        b = _previewSpanSeconds * 3.0 / 4.0;
                     }
-
-                    try
-                    {
-                        _generator.SetLine(lane, true, freq, duty);
-                    }
-                    catch (ArgumentOutOfRangeException ex)
-                    {
-                        error = name + ": " + ex.Message;
-                        return false;
-                    }
+                    LaneChart.AddTimeMarker(0, a);
+                    LaneChart.AddTimeMarker(1, b);
                 }
             }
-
-            // R237 (the every-signal-clear law): the disabled lanes leave
-            // the view (the chart's lane rail dims with them); the bus
-            // patterns drive all sixteen lines.
-            var visible = new bool[ChannelCatalog.DigitalInputCount];
-            for (int lane = 0; lane < visible.Length; lane++)
+            else
             {
-                visible[lane] = pattern != DigitalBusPattern.PerLinePwm
-                    || _laneEnable[lane].IsChecked == true;
+                LaneChart.RemoveTimeMarkers();
             }
-            LaneChart.SetVisibleLanes(visible);
-
-            _activeSampleRate = fs;
-            return true;
+            UpdateMarkerReadout();
         }
 
-        private DigitalBusPattern SelectedPattern()
+        private void UpdateMarkerReadout()
         {
-            switch (PatternCombo.SelectedIndex)
+            if (MarkerText == null || LaneChart == null) return;
+            double? ta = LaneChart.TimeMarkerPosition(0);
+            double? tb = LaneChart.TimeMarkerPosition(1);
+            if (ta == null || tb == null)
             {
-                case 1: return DigitalBusPattern.Counter;
-                case 2: return DigitalBusPattern.WalkingOne;
-                case 3: return DigitalBusPattern.Random;
-                default: return DigitalBusPattern.PerLinePwm;
+                MarkerText.Text = "A @ — · B @ — · Δt = — · 1/Δt = —";
+                return;
             }
-        }
-
-        // R72: the STANDARD rate ladder (index -> Hz) — identical to the
-        // oscilloscope's: 1 MHz..10 GS/s, 13 rungs, 1-2.5-5 per decade.
-        private static readonly double[] RateLadderValues =
-        {
-            1e6, 2.5e6, 5e6, 1e7, 2.5e7, 5e7, 1e8, 2.5e8, 5e8,
-            1e9, 2.5e9, 5e9, 1e10
-        };
-
-        private double SelectedSampleRate()
-        {
-            int index = RateCombo.SelectedIndex;
-            return (index >= 0 && index < RateLadderValues.Length) ? RateLadderValues[index] : 1e6;
-        }
-
-        private void Stop(string reason)
-        {
-            _stopTriggered = true;
-            _triggerGeneration++;
-            _streamTimer.Stop();
-            _running = false;
-            RunButton.Content = "Run";
-            if (reason != null)
-            {
-                HintText.Text = reason;
-            }
-            UpdateStatus();
-            ReportWorkbenchBusy();
-        }
-
-        /// <summary>Stage 3.9: report the running state to the workbench rail.</summary>
-        private void ReportWorkbenchBusy()
-        {
-            Workbench.Current.SetBusy(WorkbenchInstruments.DigitalScope, _running,
-                _running ? "acquiring" : null);
+            double delta = Math.Abs(tb.Value - ta.Value);
+            MarkerText.Text = "A @ " + FormatSeconds(ta.Value)
+                + " · B @ " + FormatSeconds(tb.Value)
+                + " · Δt = " + FormatSeconds(delta)
+                + " · 1/Δt = " + (delta > 0 ? FormatHz(1.0 / delta) : "—");
         }
 
         // ==================================================================
-        // Streaming
-        // ==================================================================
-        private void OnStreamTick(object sender, EventArgs e)
-        {
-            if (!_running || _generator == null) return;
-
-            uint[] words = _generator.Generate(_wordsPerTick);
-            if (words.Length == 0) return;
-
-            LaneChart.AppendStream(words, _activeSampleRate);
-            _fps.AddPoints(words.Length);
-
-            // Edge rate: count bit changes between consecutive words of
-            // the REAL stream (including the boundary to the last chunk).
-            uint previous = _lastWordValid ? _lastWord : words[0];
-            long edges = 0;
-            for (int i = 0; i < words.Length; i++)
-            {
-                edges += Popcount16[(int)((previous ^ words[i]) & ChannelCatalog.DigitalInputMask)];
-                previous = words[i];
-            }
-            _edgeRate.Add(edges);
-
-            _lastWord = words[words.Length - 1];
-            _lastWordValid = true;
-            LaneChart.SetLaneRailLevels(_lastWord);   // R237: the rail's live badges
-
-            // R237: FOLLOW LIVE — the newest sample stays at the window's
-            // right edge at the chosen span (a released view stays where
-            // the user put it; Full = the whole capture).
-            if (FollowCheck != null && FollowCheck.IsChecked == true && _followSpanSeconds > 0)
-            {
-                double latest = LaneChart.LatestSeconds;
-                if (latest > 0)
-                {
-                    // R239: announceViewChange: FALSE — the announcing form
-                    // unchecked FollowCheck on its own first push (the
-                    // release handler heard UserViewChanged) and the view
-                    // snapped back to the whole-capture wall.
-                    LaneChart.SetViewWindow(Math.Max(0.0, latest - _followSpanSeconds), latest, false);
-                }
-            }
-        }
-
-        private void OnCompositionFrame(object sender, EventArgs e)
-        {
-            _fps.Frame();
-        }
-
-        // ==================================================================
-        // Status + lane levels
+        // Status
         // ==================================================================
         private void OnStatusTick(object sender, EventArgs e)
         {
@@ -575,40 +804,44 @@ namespace Enf.OcsFFT.App.Views
 
         private void UpdateStatus()
         {
-            string tier = _profile.Tier.Label();
-            string bus = _lastWordValid
-                ? "  |  bus D15..D0 " + ToBinary16(_lastWord)
-                : "";
+            if (StatusText == null) return;
+            int running = 0;
+            Enf.OcsFFT.Transport.EnfDevice board =
+                Enf.OcsFFT.App.Services.ScopeTapHub.LiveBoard;
+            if (board != null && _hardwareLive)
+            {
+                foreach (PwmRow row in _rows)
+                {
+                    Enf.OcsFFT.Transport.EnfPwmEcho echo = board.PwmEchoed(row.OutputIndex);
+                    if (echo != null && echo.Running) running++;
+                }
+            }
             string view = "";
             double viewMin, viewMax;
             if (LaneChart != null && LaneChart.TryGetViewWindow(out viewMin, out viewMax) && viewMax > viewMin)
             {
                 view = "  |  view " + FormatSeconds(viewMax - viewMin);
             }
-            StatusText.Text =
-                "profile " + tier +
-                "  |  fs " + FormatRate(_activeSampleRate) + "S/s" +
-                "  |  achieved " + FormatRate(_fps.PointsPerSecond) + "S/s" +
-                "  |  " + FormatRate(_edgeRate.RatePerSecond()) + " edges/s" +
-                "  |  " + _fps.Fps.ToString("F0", CultureInfo.InvariantCulture) + " FPS" +
-                view +
-                bus;
-
-            if (_lastWordValid)
-            {
-                for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
-                {
-                    int bit = (int)((_lastWord >> lane) & 1u);
-                    _laneLevel[lane].Text = bit.ToString(CultureInfo.InvariantCulture);
-                }
-            }
+            StatusText.Text = (_hardwareLive
+                    ? "HARDWARE LIVE — " + running + " of " + _rows.Count + " outputs running"
+                    : "ASSUMED rack — design/preview only")
+                + "  |  preview " + FormatSeconds(LaneChart.LatestSeconds > 0
+                    ? LaneChart.LatestSeconds : _previewSpanSeconds)
+                + " at " + FormatHz(_timerClockHz) + " timer clock"
+                + view;
+            Workbench.Current.SetBusy(WorkbenchInstruments.DigitalScope,
+                running > 0, running > 0 ? "driving PWM" : null);
         }
 
-        private static string ToBinary16(uint word)
+        private void OnWindowClosed(object sender, EventArgs e)
         {
-            return Convert.ToString(word & ChannelCatalog.DigitalInputMask, 2).PadLeft(16, '0');
+            _statusTimer.Stop();
+            Workbench.Current.SetBusy(WorkbenchInstruments.DigitalScope, false, null);
         }
 
+        // ==================================================================
+        // Helpers
+        // ==================================================================
         private static string FormatSeconds(double seconds)
         {
             if (seconds >= 1.0) return seconds.ToString("0.###", CultureInfo.InvariantCulture) + " s";
@@ -617,154 +850,23 @@ namespace Enf.OcsFFT.App.Views
             return (seconds * 1e9).ToString("0", CultureInfo.InvariantCulture) + " ns";
         }
 
-        private static string FormatRate(double value)
+        private static string FormatHz(double hz)
         {
-            if (value >= 1e6) return (value / 1e6).ToString("F2", CultureInfo.InvariantCulture) + " M";
-            if (value >= 1e3) return (value / 1e3).ToString("F1", CultureInfo.InvariantCulture) + " k";
-            return value.ToString("F0", CultureInfo.InvariantCulture) + " ";
+            if (!(hz > 0)) return "0 Hz";
+            if (hz >= 1e6) return (hz / 1e6).ToString("0.###", CultureInfo.InvariantCulture) + " MHz";
+            if (hz >= 1e3) return (hz / 1e3).ToString("0.###", CultureInfo.InvariantCulture) + " kHz";
+            if (hz >= 1.0) return hz.ToString("0.###", CultureInfo.InvariantCulture) + " Hz";
+            return (hz * 1e3).ToString("0.##", CultureInfo.InvariantCulture) + " mHz";
         }
 
-        // ==================================================================
-        // Config edits
-        // ==================================================================
-        private void OnSourceSelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            // Fires during XAML parsing (SelectedIndex attributes) before
-            // the lane panel exists; guard.
-            if (LanePanel == null || HintText == null) return;
-
-            // Lane editors only apply to the per-line PWM pattern.
-            LanePanel.IsEnabled = SelectedPattern() == DigitalBusPattern.PerLinePwm;
-            if (SelectedPattern() != DigitalBusPattern.PerLinePwm && !_running)
-            {
-                HintText.Text = "Lane settings apply to Per-line PWM mode.";
-            }
-            ConfigChanged();
-        }
-
-        private void OnLaneToggled(object sender, RoutedEventArgs e)
-        {
-            ConfigChanged();
-        }
-
-        private void OnLaneTextChanged(object sender, TextChangedEventArgs e)
-        {
-            ConfigChanged();
-        }
-
-        private void ConfigChanged()
-        {
-            if (_running)
-            {
-                Stop("Configuration changed \u2014 press Run to restart acquisition.");
-            }
-        }
-
-        private void OnClear(object sender, RoutedEventArgs e)
-        {
-            Stop(null);
-            LaneChart.ClearAll();
-            _lastWordValid = false;
-            for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
-            {
-                _laneLevel[lane].Text = "\u2014";
-            }
-            HintText.Text = "";
-            UpdateStatus();
-        }
-
-        // ==================================================================
-        // R237: the follow-live window controls
-        // ==================================================================
-        private void OnFollowToggled(object sender, RoutedEventArgs e)
-        {
-            if (FollowCheck == null || SpanCombo == null) return;
-            if (FollowCheck.IsChecked == true)
-            {
-                HintText.Text = "Follow live: the newest sample rides the window's right edge"
-                    + (_followSpanSeconds > 0 ? " (" + FormatSeconds(_followSpanSeconds) + " span)." : " (full capture).");
-            }
-        }
-
-        private void OnSpanChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (SpanCombo == null) return;
-            // R239: the ladder follows the instrument's real time scales —
-            // the generator runs kHz-scale PWM at MS/s sample rates, so the
-            // readable windows are microseconds and milliseconds, not the
-            // old 100 ms..10 s set (100 ms at 1 MS/s was a WALL of edges:
-            // the 10 kHz lane alone packed a thousand periods into the
-            // view). Default: 1 ms.
-            _followSpanSeconds = SpanCombo.SelectedIndex == 0 ? 0.0
-                : SpanCombo.SelectedIndex == 1 ? 1e-4
-                : SpanCombo.SelectedIndex == 2 ? 5e-4
-                : SpanCombo.SelectedIndex == 3 ? 1e-3
-                : SpanCombo.SelectedIndex == 4 ? 5e-3
-                : SpanCombo.SelectedIndex == 5 ? 1e-2
-                : SpanCombo.SelectedIndex == 6 ? 5e-2
-                : SpanCombo.SelectedIndex == 7 ? 0.1
-                : SpanCombo.SelectedIndex == 8 ? 0.5
-                : 1.0;
-            if (FollowCheck != null && FollowCheck.IsChecked == true && HintText != null)
-            {
-                HintText.Text = _followSpanSeconds > 0
-                    ? "Follow live: " + FormatSeconds(_followSpanSeconds) + " window."
-                    : "Follow live: the full capture.";
-            }
-        }
-
-        private void OnWindowClosed(object sender, EventArgs e)
-        {
-            _running = false;
-            _stopTriggered = true;
-            _triggerGeneration++;
-            _streamTimer.Stop();
-            _statusTimer.Stop();
-            CompositionTarget.Rendering -= OnCompositionFrame;
-            ReportWorkbenchBusy();
-        }
-
-        // ==================================================================
-        // Helpers
-        // ==================================================================
-        private static double Parse(string text, double fallback, ref string error, string field)
-        {
-            double value;
-            if (double.TryParse((text ?? "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out value))
-            {
-                return value;
-            }
-            if (error == null) error = "Invalid number for " + field + ": \"" + (text ?? "").Trim() + "\"";
-            return fallback;
-        }
-
-        // Popcount for 16-bit bus words (edges/s measurement).
-        private static readonly int[] Popcount16 = BuildPopcount16();
-
-        private static int[] BuildPopcount16()
-        {
-            var table = new int[ChannelCatalog.DigitalInputMask + 1];
-            for (int value = 0; value < table.Length; value++)
-            {
-                int bits = 0;
-                int rest = value;
-                while (rest != 0)
-                {
-                    bits += rest & 1;
-                    rest >>= 1;
-                }
-                table[value] = bits;
-            }
-            return table;
-        }
         // ------------------------------------------------------------------
-        // R69: the lanes panel dock system (the scope's options-panel
-        // pattern, proportionate to the digital view's needs).
+        // R69: the rack panel dock system (unchanged from the pattern
+        // window — the layout law outlives the instrument change).
         // ------------------------------------------------------------------
         private enum LanesDockSide { Left, Right, Top, Bottom }
 
         private LanesDockSide _lanesDock = LanesDockSide.Left;
-        private GridLength _lanesPanelSize = new GridLength(322);
+        private GridLength _lanesPanelSize = new GridLength(340);
 
         private void OnToggleLanesPanel(object sender, RoutedEventArgs e)
         {
@@ -773,7 +875,7 @@ namespace Enf.OcsFFT.App.Views
             LanesPanel.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
             LanesSplitter.Visibility = LanesPanel.Visibility;
             ApplyLanesDock();
-            LanesPanelToggle.Content = open ? "\u2715 Lanes" : "\u2630 Lanes";
+            LanesPanelToggle.Content = open ? "✕ Rack" : "☰ Rack";
         }
 
         private void OnDockLanesLeft(object sender, RoutedEventArgs e) { SetLanesDock(LanesDockSide.Left); }
@@ -861,6 +963,5 @@ namespace Enf.OcsFFT.App.Views
                     break;
             }
         }
-
     }
 }

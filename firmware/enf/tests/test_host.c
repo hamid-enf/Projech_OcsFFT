@@ -1,4 +1,4 @@
-﻿/*
+/*
  * test_host.c — the host-side C unit tests for firmware/enf (P0).
  *
  * The twin (tools/mirrors/mirror_hw_proto.py) generated every byte these
@@ -122,6 +122,53 @@ static int mock_dac_sync(void *ctx)
     return mock_dac_sync_ret;
 }
 
+/* R148: the board table the PORT owns on silicon — the host battery
+ * must define the extern itself. Byte-identical to enf_stm32_port.c
+ * by construction (mirror_r148_pwm_outputs guards the identity: the
+ * descriptor bytes, the C# fallback table and BOTH C tables are one
+ * law). (timer, channel, pin_code, flags) */
+const ENF_PwmBoardEntry ENF_PWM_BOARD[ENF_PWM_OUTPUT_COUNT] = {
+    {  1u, 1u, 0x08u, ENF_PWM_FLAG_ADVANCED },
+    {  1u, 2u, 0x1Eu, ENF_PWM_FLAG_ADVANCED | ENF_PWM_FLAG_IS_N },
+    {  1u, 3u, 0x11u, ENF_PWM_FLAG_ADVANCED | ENF_PWM_FLAG_IS_N },
+    { 12u, 2u, 0x1Fu, 0u },
+    { 16u, 1u, 0x18u, ENF_PWM_FLAG_ADVANCED },
+    { 17u, 1u, 0x19u, ENF_PWM_FLAG_ADVANCED | ENF_PWM_FLAG_COMP },
+    { 17u, 1u, 0x17u, ENF_PWM_FLAG_ADVANCED | ENF_PWM_FLAG_COMP
+                      | ENF_PWM_FLAG_IS_N },
+    {  5u, 1u, 0x7Au, ENF_PWM_FLAG_WIDE32 },
+};
+
+/* R148: the fake PWM engine — records the integers (they are the law) */
+static int mock_pwm_apply_calls, mock_pwm_stop_calls;
+static uint8_t mock_pwm_out, mock_pwm_dtg, mock_pwm_invert;
+static uint16_t mock_pwm_psc;
+static uint32_t mock_pwm_arr, mock_pwm_ccr;
+static int mock_pwm_refuse;      /* 1 = the hook answers -1 */
+
+static int mock_pwm_apply(void *ctx, uint8_t output, uint16_t psc,
+                          uint32_t arr, uint32_t ccr, uint8_t dtg,
+                          uint8_t invert)
+{
+    (void)ctx;
+    mock_pwm_apply_calls++;
+    mock_pwm_out = output;
+    mock_pwm_psc = psc;
+    mock_pwm_arr = arr;
+    mock_pwm_ccr = ccr;
+    mock_pwm_dtg = dtg;
+    mock_pwm_invert = invert;
+    return mock_pwm_refuse ? -1 : 0;
+}
+
+static int mock_pwm_stop(void *ctx, uint8_t output)
+{
+    (void)ctx;
+    (void)output;
+    mock_pwm_stop_calls++;
+    return 0;
+}
+
 static ENF_Port mock_port = {
     NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
     NULL, NULL, NULL, NULL,       /* P1 engine (set per-test, §13d) */
@@ -130,7 +177,9 @@ static ENF_Port mock_port = {
                                    * battery (test_ffta_parity.c) */
     mock_dac_apply,               /* R282m: the fake AWG engine */
     mock_dac_stop,
-    mock_dac_sync                 /* R118: the shared phase origin */
+    mock_dac_sync,                /* R118: the shared phase origin */
+    mock_pwm_apply,               /* R148: the fake PWM engine */
+    mock_pwm_stop
 };
 
 /* ---- the mock engine (P1, R246) ----------------------------------------- */
@@ -1232,27 +1281,48 @@ int main(void)
               sp.ctl_resp == 1 && dg_store[0][15] == (ENF_CMD_GET_INFO | 0x80) &&
               dg_store[0][17] == ENF_ST_OK);
         {
-            /* TLV tags ascending 0x01..0x06 */
+            /* TLV tags ascending 0x01..0x06, then descriptor v2 (R148:
+             * model 0x40, adc pin names 0x41, pwm outputs 0x42). The
+             * v1 block is untouched byte-for-byte; v2 rides after it. */
             const uint8_t *b = dg_store[0] + 18;
             uint16_t len = (uint16_t)(dg_len[0] - 18);
-            uint8_t tags[8];
+            uint8_t tags[12];
+            uint16_t offs[12];
             int t = 0, ok = 1;
             uint16_t off = 0;
-            while (off + 2 <= len) {
-                tags[t++] = b[off];
+            while (off + 2 <= len && t < 12) {
+                tags[t] = b[off];
+                offs[t] = off;
+                t++;
                 off = (uint16_t)(off + 2 + b[off + 1]);
             }
-            if (t != 6) {
+            if (t != 9) {
                 ok = 0;
             } else {
-                uint8_t want[6] = { 0x01, 0x02, 0x03, 0x04, 0x05, 0x06 };
-                for (i = 0; i < 6; i++) {
+                uint8_t want[9] = { 0x01, 0x02, 0x03, 0x04, 0x05, 0x06,
+                                    0x40, 0x41, 0x42 };
+                for (i = 0; i < 9; i++) {
                     if (tags[i] != want[i]) {
                         ok = 0;
                     }
                 }
             }
-            check("info: descriptor TLVs ascending 01..06", ok);
+            check("info: descriptor TLVs ascending 01..06 then v2 40..42", ok);
+            /* hw_caps (tag 0x04, index 3) now declares pwm + comp pair;
+             * the pwm_outputs blob (index 8) is the board table verbatim:
+             * 8 outputs x 4 B, PA8 first, PH10 (0x7A) last with WIDE32. */
+            check("info: hw_caps carries the R148 output bits",
+                  t == 9 && b[offs[3] + 1] == 4u
+                  && (uint32_t)(b[offs[3] + 2] | (b[offs[3] + 3] << 8)
+                      | ((uint32_t)b[offs[3] + 4] << 16)
+                      | ((uint32_t)b[offs[3] + 5] << 24))
+                     == (0x0Fu | ENF_CAPS_PWM | ENF_CAPS_COMP_PAIR));
+            check("info: pwm_outputs blob is the board table (32 B)",
+                  t == 9 && b[offs[8] + 1] == 32u
+                  && b[offs[8] + 2] == 1u && b[offs[8] + 4] == 0x08u
+                  && b[offs[8] + 2 + 28] == 5u
+                  && b[offs[8] + 2 + 30] == 0x7Au
+                  && b[offs[8] + 2 + 31] == ENF_PWM_FLAG_WIDE32);
         }
         /* R282a (the external audit's F-01, ASan-proven): a version
          * string of 17+ chars used to write 8 bytes past v[16] on
@@ -1838,6 +1908,173 @@ int main(void)
                       dg_store[dg_count - 1][17] == ENF_ST_PARAM
                       && mock_dac_sync_calls == 3);
             }
+        }
+    }
+
+    /* == R148: the PWM output core (SET_PWM 0x19) ==
+     *
+     * THE ARITHMETIC THIS SECTION PINS (the DAC law on timers): the
+     * host plans PSC=3, ARR=59999, CCR=18000 on the 240 MHz clock —
+     * f = 240 MHz / (4 × 60000) = 1 000 Hz EXACT, duty 0.30 EXACT
+     * (18000/60000). The payload below is the mirror's golden
+     * (mirror_r148_pwm_outputs t_wire) — one byte layout, three
+     * implementations (this core, the C# EnfPwmRequest, the mirror). */
+    {
+        static const uint8_t run0[] = {
+            0x38, 0x01, 0x00,                   /* output 0 (PA8) */
+            0x39, 0x01, 0x01,                   /* enable */
+            0x3A, 0x02, 0x03, 0x00,             /* PSC 3 */
+            0x3B, 0x04, 0x5F, 0xEA, 0x00, 0x00, /* ARR 59999 */
+            0x3C, 0x04, 0x50, 0x46, 0x00, 0x00, /* CCR 18000 */
+            0x3D, 0x01, 0x00,                   /* DTG 0 */
+            0x3E, 0x01, 0x00                    /* invert 0 */
+        };
+        uint8_t echo_ref[ENF_ECHO_BUF];
+        uint16_t echo_ref_len, ck_ref;
+        uint8_t f[40];
+        uint16_t n2;
+
+        /* 1) the RUN frame: the port receives the integers verbatim;
+         *    the TIM1 siblings' stored plan follows (shared counter) */
+        feed_cmd(ENF_CMD_SET_PWM, 70, run0, (uint16_t)sizeof(run0));
+        check("pwm: RUN applies output 0 (PSC=3 ARR=59999 CCR=18000)",
+              dg_store[dg_count - 1][15] == (ENF_CMD_SET_PWM | 0x80)
+              && dg_store[dg_count - 1][17] == ENF_ST_OK
+              && mock_pwm_apply_calls == 1 && mock_pwm_out == 0u
+              && mock_pwm_psc == 3u && mock_pwm_arr == 59999u
+              && mock_pwm_ccr == 18000u && mock_pwm_dtg == 0u
+              && dev.pwm.out[0].running == 1u
+              && dev.pwm.out[0].configured == 1u
+              && dev.pwm.out[1].psc == 3u && dev.pwm.out[1].arr == 59999u
+              && dev.pwm.out[2].arr == 59999u
+              && dev.pwm.out[1].ccr == 0u);      /* siblings' CCRs untouched */
+        echo_ref_len = ENF_PwmEcho(&dev.pwm, 0, echo_ref, sizeof(echo_ref));
+        ck_ref = ENF_Crc16(echo_ref, echo_ref_len);
+        check("pwm: the echo is 28 B (7 TLVs) and rides the frame CRC'd",
+              echo_ref_len == 28u
+              && bytes_eq(dg_store[dg_count - 1] + 20, echo_ref, 28)
+              && (uint16_t)(dg_store[dg_count - 1][18]
+                  | ((uint16_t)dg_store[dg_count - 1][19] << 8)) == ck_ref);
+        /* the clock arithmetic itself */
+        check("pwm: 240 MHz/(4*60000) = 1000 Hz, duty 18000/60000 = 30% exact",
+              240000000u / 4u / 60000u == 1000u && 18000u * 10u == 60000u * 3u);
+
+        /* 2) STOP: the port parks it; a second STOP is an honest no-op */
+        n2 = 0;
+        f[n2++] = 0x38; f[n2++] = 0x01; f[n2++] = 0x00;
+        f[n2++] = 0x39; f[n2++] = 0x01; f[n2++] = 0x00;
+        feed_cmd(ENF_CMD_SET_PWM, 71, f, n2);
+        check("pwm: STOP parks the output (integers stay stored)",
+              dg_store[dg_count - 1][17] == ENF_ST_OK
+              && mock_pwm_stop_calls == 1
+              && dev.pwm.out[0].running == 0u
+              && dev.pwm.out[0].arr == 59999u);
+        feed_cmd(ENF_CMD_SET_PWM, 72, f, n2);
+        check("pwm: STOP of a parked output is OK and does not re-stop",
+              dg_store[dg_count - 1][17] == ENF_ST_OK
+              && mock_pwm_stop_calls == 1);
+
+        /* 3) the DTG keep-law: absent DTG/INVERT keep the stored values */
+        n2 = 0;
+        f[n2++] = 0x38; f[n2++] = 0x01; f[n2++] = 0x05;        /* PB9 (pair) */
+        f[n2++] = 0x3A; f[n2++] = 0x02; f[n2++] = 0x00; f[n2++] = 0x00;
+        f[n2++] = 0x3B; f[n2++] = 0x04; f[n2++] = 0xFF; f[n2++] = 0x5F;
+        f[n2++] = 0x00; f[n2++] = 0x00;                        /* ARR 24575 */
+        f[n2++] = 0x3C; f[n2++] = 0x04; f[n2++] = 0x00; f[n2++] = 0x30;
+        f[n2++] = 0x00; f[n2++] = 0x00;                        /* CCR 12288 */
+        f[n2++] = 0x3D; f[n2++] = 0x01; f[n2++] = 24;          /* DTG 24 */
+        f[n2++] = 0x3E; f[n2++] = 0x01; f[n2++] = 0x01;        /* invert */
+        feed_cmd(ENF_CMD_SET_PWM, 73, f, n2);
+        check("pwm: the pair output runs with DTG=24 inverted",
+              dg_store[dg_count - 1][17] == ENF_ST_OK
+              && mock_pwm_out == 5u && mock_pwm_dtg == 24u
+              && mock_pwm_invert == 1u
+              && dev.pwm.out[6].arr == 24575u);   /* the pair shares TIM17 */
+        n2 = 0;                                          /* retune, no DTG */
+        f[n2++] = 0x38; f[n2++] = 0x01; f[n2++] = 0x05;
+        f[n2++] = 0x3A; f[n2++] = 0x02; f[n2++] = 0x00; f[n2++] = 0x00;
+        f[n2++] = 0x3B; f[n2++] = 0x04; f[n2++] = 0xFF; f[n2++] = 0x2F;
+        f[n2++] = 0x00; f[n2++] = 0x00;                        /* ARR 12287 */
+        f[n2++] = 0x3C; f[n2++] = 0x04; f[n2++] = 0x00; f[n2++] = 0x18;
+        f[n2++] = 0x00; f[n2++] = 0x00;                        /* CCR 6144 */
+        feed_cmd(ENF_CMD_SET_PWM, 74, f, n2);
+        check("pwm: absent DTG/INVERT keep the stored values (R278 law)",
+              dg_store[dg_count - 1][17] == ENF_ST_OK
+              && mock_pwm_dtg == 24u && mock_pwm_invert == 1u
+              && dev.pwm.out[5].arr == 12287u);
+
+        /* 4) the refusals — the board table is the validator */
+        n2 = 0;
+        f[n2++] = 0x38; f[n2++] = 0x01; f[n2++] = 0x08;        /* output 8 */
+        f[n2++] = 0x3A; f[n2++] = 0x02; f[n2++] = 0x00; f[n2++] = 0x00;
+        f[n2++] = 0x3B; f[n2++] = 0x04; f[n2++] = 0xFF; f[n2++] = 0x00;
+        f[n2++] = 0x00; f[n2++] = 0x00;
+        f[n2++] = 0x3C; f[n2++] = 0x04; f[n2++] = 0x00; f[n2++] = 0x00;
+        f[n2++] = 0x00; f[n2++] = 0x00;
+        feed_cmd(ENF_CMD_SET_PWM, 75, f, n2);
+        check("pwm: an undeclared output index -> ERR_PARAM",
+              dg_store[dg_count - 1][17] == ENF_ST_PARAM);
+        n2 = 0;                                          /* no OUTPUT tag */
+        f[n2++] = 0x39; f[n2++] = 0x01; f[n2++] = 0x01;
+        feed_cmd(ENF_CMD_SET_PWM, 76, f, n2);
+        check("pwm: a frame that names no output -> ERR_PARAM",
+              dg_store[dg_count - 1][17] == ENF_ST_PARAM);
+        n2 = 0;                                          /* missing CCR */
+        f[n2++] = 0x38; f[n2++] = 0x01; f[n2++] = 0x03;
+        f[n2++] = 0x3A; f[n2++] = 0x02; f[n2++] = 0x00; f[n2++] = 0x00;
+        f[n2++] = 0x3B; f[n2++] = 0x04; f[n2++] = 0xFF; f[n2++] = 0x00;
+        f[n2++] = 0x00; f[n2++] = 0x00;
+        feed_cmd(ENF_CMD_SET_PWM, 77, f, n2);
+        check("pwm: a partial plan (no CCR) -> ERR_PARAM, never a half-retune",
+              dg_store[dg_count - 1][17] == ENF_ST_PARAM);
+        n2 = 0;                                   /* ARR 70000 on a 16-bit */
+        f[n2++] = 0x38; f[n2++] = 0x01; f[n2++] = 0x03;        /* TIM12 */
+        f[n2++] = 0x3A; f[n2++] = 0x02; f[n2++] = 0x00; f[n2++] = 0x00;
+        f[n2++] = 0x3B; f[n2++] = 0x04; f[n2++] = 0x70; f[n2++] = 0x11;
+        f[n2++] = 0x01; f[n2++] = 0x00;                        /* 70000 */
+        f[n2++] = 0x3C; f[n2++] = 0x04; f[n2++] = 0x00; f[n2++] = 0x00;
+        f[n2++] = 0x00; f[n2++] = 0x00;
+        feed_cmd(ENF_CMD_SET_PWM, 78, f, n2);
+        check("pwm: ARR past the 16-bit register -> ERR_PARAM (never truncated)",
+              dg_store[dg_count - 1][17] == ENF_ST_PARAM
+              && dev.pwm.out[3].running == 0u);
+        f[2] = 0x07;                        /* the SAME plan on TIM5 (32-bit) */
+        feed_cmd(ENF_CMD_SET_PWM, 79, f, n2);
+        check("pwm: ARR 70000 is legal on the 32-bit TIM5",
+              dg_store[dg_count - 1][17] == ENF_ST_OK
+              && dev.pwm.out[7].arr == 70000u);
+        n2 = 0;                                   /* CCR = ARR+2 (past 100%) */
+        f[n2++] = 0x38; f[n2++] = 0x01; f[n2++] = 0x03;
+        f[n2++] = 0x3A; f[n2++] = 0x02; f[n2++] = 0x00; f[n2++] = 0x00;
+        f[n2++] = 0x3B; f[n2++] = 0x04; f[n2++] = 0xFF; f[n2++] = 0x00;
+        f[n2++] = 0x00; f[n2++] = 0x00;                        /* ARR 255 */
+        f[n2++] = 0x3C; f[n2++] = 0x04; f[n2++] = 0x01; f[n2++] = 0x01;
+        f[n2++] = 0x00; f[n2++] = 0x00;                        /* CCR 257 */
+        feed_cmd(ENF_CMD_SET_PWM, 80, f, n2);
+        check("pwm: CCR past ARR+1 -> ERR_PARAM",
+              dg_store[dg_count - 1][17] == ENF_ST_PARAM);
+        f[n2 - 4] = 0x00;                       /* CCR 256 = ARR+1 (100%) */
+        feed_cmd(ENF_CMD_SET_PWM, 81, f, n2);
+        check("pwm: CCR == ARR+1 is the legal 100%",
+              dg_store[dg_count - 1][17] == ENF_ST_OK
+              && dev.pwm.out[3].ccr == 256u);
+
+        /* 5) a refusing port + a missing engine: honest, state untouched */
+        mock_pwm_refuse = 1;
+        feed_cmd(ENF_CMD_SET_PWM, 82, run0, (uint16_t)sizeof(run0));
+        check("pwm: a port refusal -> ERR_PARAM, the stored state untouched",
+              dg_store[dg_count - 1][17] == ENF_ST_PARAM
+              && dev.pwm.out[0].running == 0u);
+        mock_pwm_refuse = 0;
+        {
+            static ENF_Port no_pwm_port;
+            no_pwm_port = mock_port;
+            no_pwm_port.pwm_apply = NULL;
+            dev.port = &no_pwm_port;
+            feed_cmd(ENF_CMD_SET_PWM, 83, run0, (uint16_t)sizeof(run0));
+            dev.port = &mock_port;
+            check("pwm: a NULL pwm_apply -> ERR_PARAM (no engine, no pretense)",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM);
         }
     }
 

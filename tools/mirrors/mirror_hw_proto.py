@@ -126,12 +126,27 @@ TAG_STAT_PRODUCED = 0x30
 TAG_STAT_SENT = 0x31
 TAG_STAT_DROPPED = 0x32
 TAG_STAT_MBPS = 0x33
+# R148: descriptor v2 (GET_INFO only — the PWM command plane itself is
+# twinned by mirror_r148_pwm_outputs + test_host.c, like SET_DAC's)
+TAG_MODEL_NAME = 0x40
+TAG_ADC_PIN_NAMES = 0x41
+TAG_PWM_OUTPUTS = 0x42
 
 # device identity / board facts
 BOARD_ID = "STM32H743IIT6"
 FW_VERSION = "enf-hw 0.1.0-p0"        # -p0: P0 build, pattern source (no ADC yet)
 ADC_COUNT = 3
-HW_CAPS = 0x0F                          # dual_interleave | third_adc | dac | fast_gpio
+HW_CAPS = 0x11F                         # dual_interleave | third_adc | dac | fast_gpio
+                                        # | pwm (bit4) | comp_pair (bit8) — R148
+MODEL_NAME = b"EWB-NANO-FULL V6"        # R148 descriptor v2 (display only)
+ADC_PIN_NAMES = b"PA3\x00PA6\x00PF7"    # R148: NUL-separated, channel order
+# R148: (timer, channel, pin_code, flags) per PWM output — the bytes of
+# ENF_PWM_BOARD (mirror_r148_pwm_outputs owns the table's adjudication;
+# here it is the GET_INFO payload the goldens pin)
+PWM_OUTPUTS = bytes([
+    1, 1, 0x08, 0x08,   1, 2, 0x1E, 0x0A,   1, 3, 0x11, 0x0A,
+    12, 2, 0x1F, 0x00,  16, 1, 0x18, 0x08,  17, 1, 0x19, 0x09,
+    17, 1, 0x17, 0x0B,  5, 1, 0x7A, 0x04])
 SDRAM_BYTES = 32 * 1024 * 1024
 TIM_CLK = 240_000_000                   # APB1 timer clock (480 MHz core, APB1/2)
 MODE_RATE_CAPS = {0: 3_600_000, 1: 3_600_000, 2: 7_200_000, 3: 10_800_000}
@@ -892,6 +907,10 @@ class Device:
             body += tlv(TAG_HW_CAPS, struct.pack("<I", HW_CAPS))
             body += tlv(TAG_SDRAM_BYTES, struct.pack("<I", SDRAM_BYTES))
             body += tlv(TAG_NET_DEST, self._net_dest())
+            # R148 descriptor v2: appended, ascending — v1 bytes unmoved
+            body += tlv(TAG_MODEL_NAME, MODEL_NAME)
+            body += tlv(TAG_ADC_PIN_NAMES, ADC_PIN_NAMES)
+            body += tlv(TAG_PWM_OUTPUTS, PWM_OUTPUTS)
             return ST_OK, body
         if cmd == CMD_GET_STATUS:
             body = b""
@@ -1898,14 +1917,19 @@ def selftest():
     sp.feed(sent[0])
     r = sp.ctl_responses[0]
     tags = [t for t, _ in parse_tlvs(r[3])]
-    check("info: descriptor TLVs ascending 01..06",
+    check("info: descriptor TLVs ascending 01..06,40,41,42 (R148 v2)",
           r[0] == 0x82 and r[2] == ST_OK and
-          tags == [0x01, 0x02, 0x03, 0x04, 0x05, 0x06])
+          tags == [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x40, 0x41, 0x42])
     vals = {t: v for t, v in parse_tlvs(r[3])}
     check("info: board/fw/caps/sdram",
           vals[0x01] == b"STM32H743IIT6" and vals[0x03] == b"\x03" and
-          vals[0x04] == struct.pack("<I", 0x0F) and
+          vals[0x04] == struct.pack("<I", 0x11F) and
           vals[0x05] == struct.pack("<I", 32 * 1024 * 1024))
+    check("info: R148 model name / ADC pin names / 8 PWM outputs",
+          vals[0x40] == b"EWB-NANO-FULL V6" and
+          vals[0x41] == b"PA3\x00PA6\x00PF7" and
+          len(vals[0x42]) == 32 and vals[0x42][:4] == b"\x01\x01\x08\x08" and
+          vals[0x42][-4:] == b"\x05\x01\x7A\x04")
     d6.ctl_feed(ctl_frame(CMD_SET_NET, 0x02,
                           socket.inet_aton("10.1.2.3") + struct.pack("<H", 60000)))
     sp = StreamParser()

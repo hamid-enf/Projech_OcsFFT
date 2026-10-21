@@ -87,7 +87,7 @@ namespace Enf.OcsFFT.Core
             // random) — it is the OUTPUT side. The inputs live in the Logic
             // Analyzer. The stale "D0..D9" (the pre-R72 ten-lane era) is
             // corrected to the sixteen-line bench standard too.
-            new Instrument(DigitalScope, "Digital Output D0..D15"),
+            new Instrument(DigitalScope, "Digital Output — PWM"),
             new Instrument(MixedSignal, "Mixed Signal MSO"),
             new Instrument(MeasurementSuite, "Measurement Suite"),
             new Instrument(PatternOut, "Pattern Out 16-lane"),

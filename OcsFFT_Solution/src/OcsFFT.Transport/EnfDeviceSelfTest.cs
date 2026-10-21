@@ -30,6 +30,7 @@ using System.Text;
 using System.Threading;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Devices;
+using Enf.OcsFFT.Core.Signals;
 
 namespace Enf.OcsFFT.Transport
 {
@@ -842,6 +843,110 @@ namespace Enf.OcsFFT.Transport
                 }
             }
 
+            // ---- R148: descriptor v2 + SET_PWM + the solver's goldens ---
+            // The board introduces itself (caps 0x11F, the model name,
+            // the 8-output table); the host plans integers (the
+            // mirror's own numbers), the fake board (a mini enf_pwm.c)
+            // obeys and echoes — every field verified.
+            {
+                PwmClockSolver.PwmClockPlan plan =
+                    PwmClockSolver.Solve(240000000, 1000, false);
+                SelfTest.Check(!plan.Refused && plan.Exact && plan.Psc == 3
+                    && plan.Arr == 59999 && plan.Fout == 1000.0,
+                    "R148 solver: 1 kHz on a 16-bit timer solves EXACT (PSC 3, ARR 59999 — the mirror's golden)",
+                    "Psc=" + plan.Psc + " Arr=" + plan.Arr + " " + (plan.Refusal ?? ""));
+                PwmClockSolver.PwmClockPlan plan32 =
+                    PwmClockSolver.Solve(240000000, 1000, true);
+                SelfTest.Check(plan32.Psc == 0 && plan32.Arr == 239999 && plan32.Exact,
+                    "R148 solver: 1 kHz on TIM5 (32-bit) keeps PSC 0 / ARR 239999");
+                PwmClockSolver.PwmClockPlan plan440 =
+                    PwmClockSolver.Solve(240000000, 440, false);
+                SelfTest.Check(!plan440.Refused && plan440.Divider == 545455,
+                    "R148 solver: 440 Hz picks d=545455 (the nearest factorable divider)",
+                    "d=" + plan440.Divider);
+                SelfTest.Check(PwmClockSolver.Solve(240000000, 121000000, false).Refused,
+                    "R148 solver: above fclk/2 refuses honestly");
+                SelfTest.Check(PwmClockSolver.CcrForDuty(0.30, 59999, false) == 18000
+                    && PwmClockSolver.CcrForDuty(0.30, 59999, true) == 42000,
+                    "R148 solver: duty 30% -> CCR 18000 (main) / 42000 (N pin)");
+                SelfTest.Check(PwmClockSolver.DtgForNanos(100, 240000000) == 24
+                    && Math.Abs(PwmClockSolver.NanosForDtg(255, 240000000) - 4200.0) < 1e-9,
+                    "R148 solver: 100 ns -> DTG 24; DTG 255 = the 4200 ns ceiling");
+
+                var fakePwm = new FakeEnfBoard();
+                using (EnfDevice device = new EnfDevice(fakePwm, fakePwm.Source, null))
+                {
+                    device.Open();
+                    DeviceCapabilities caps = device.Capabilities;
+                    SelfTest.Check(caps.HwCaps == 0x11F
+                        && caps.Model.Contains("EWB-NANO-FULL V6")
+                        && caps.PwmOutputs.Count == 8
+                        && caps.PwmOutputs[1].PinName == "PB14" && caps.PwmOutputs[1].IsNegative
+                        && caps.PwmOutputs[7].PinName == "PH10" && caps.PwmOutputs[7].Wide32
+                        && caps.PwmOutputs[5].Complementary && caps.PwmOutputs[6].Complementary
+                        && caps.PwmOutputs[5].Timer == caps.PwmOutputs[6].Timer
+                        && caps.PwmOutputs[5].Channel == caps.PwmOutputs[6].Channel,
+                        "R148: the v2 descriptor lands in the caps (0x11F, model name, 8 outputs, the TIM17 pair)");
+
+                    EnfPwmEcho echo = device.SetPwm(new EnfPwmRequest
+                    {
+                        Output = 0,
+                        Psc = plan.Psc,
+                        Arr = plan.Arr,
+                        Ccr = PwmClockSolver.CcrForDuty(0.30, plan.Arr, false),
+                        Dtg = 24,
+                        Invert = 0
+                    });
+                    SelfTest.Check(echo.Running && echo.Psc == 3 && echo.Arr == 59999
+                        && echo.Ccr == 18000 && echo.Dtg == 24 && !echo.Invert
+                        && device.PwmEchoed(0) == echo,
+                        "R148: SET_PWM runs and the echo's integers are the cached truth");
+                    EnfPwmEcho stopped = device.SetPwmStop(0);
+                    SelfTest.Check(!stopped.Running && stopped.Ccr == 18000
+                        && !device.PwmEchoed(0).Running,
+                        "R148: SET_PWM stop parks the output (its integers stay on record)");
+                    bool refused = false;
+                    try { device.SetPwmStop(8); }
+                    catch (ArgumentOutOfRangeException) { refused = true; }
+                    SelfTest.Check(refused,
+                        "R148: an output the board never described refuses locally (output 8)");
+                }
+                // an old flash: BAD_CMD on 0x19 — the loud refusal, and a
+                // v1-only descriptor that leaves the rack table empty
+                var fakeOld = new FakeEnfBoard { PwmBadCmd = true, PwmOldFlash = true };
+                using (EnfDevice device = new EnfDevice(fakeOld, fakeOld.Source, null))
+                {
+                    device.Open();
+                    bool rackLocked = device.Capabilities.PwmOutputs.Count == 0;
+                    bool refused = false; string why = null;
+                    try
+                    {
+                        device.SetPwm(new EnfPwmRequest
+                        { Output = 0, Psc = 3, Arr = 59999, Ccr = 18000 });
+                    }
+                    catch (InvalidOperationException ex) { refused = true; why = ex.Message; }
+                    SelfTest.Check(rackLocked && refused,
+                        "R148: a pre-R148 flash locks the rack (empty table) and refuses SET_PWM loudly",
+                        why);
+                }
+                // a lying echo: refused WITH the numbers, never accepted
+                var fakeLiar = new FakeEnfBoard { PwmEchoLies = true };
+                using (EnfDevice device = new EnfDevice(fakeLiar, fakeLiar.Source, null))
+                {
+                    device.Open();
+                    bool refused = false; string why = null;
+                    try
+                    {
+                        device.SetPwm(new EnfPwmRequest
+                        { Output = 0, Psc = 3, Arr = 59999, Ccr = 18000 });
+                    }
+                    catch (InvalidOperationException ex) { refused = true; why = ex.Message; }
+                    SelfTest.Check(refused && why != null && why.Contains("CCR=18007"),
+                        "R148: a lying echo refuses with the numbers (CCR=18007 named)",
+                        why);
+                }
+            }
+
             // ---- GPT-F02/F-03: the transactional parser + the EOS truth --
             {
                 var fakeTx = new FakeEnfBoard();
@@ -1187,6 +1292,31 @@ namespace Enf.OcsFFT.Transport
         }
         private readonly FakeDacChannel[] _dac =
             new FakeDacChannel[] { new FakeDacChannel(), new FakeDacChannel() };
+        // R148: the PWM plane's test hooks — a faithful mini enf_pwm.c
+        public bool PwmBadCmd;        // an OLD flash: 0x19 -> ST_BAD_CMD
+        public bool PwmOldFlash;      // a v1-only GET_INFO (no 0x40..0x42)
+        public bool PwmEchoLies;      // the echo reports a wrong CCR
+        private sealed class FakePwmOutput
+        {
+            public bool Running;
+            public int Psc;
+            public uint Arr;
+            public uint Ccr;
+            public byte Dtg;
+            public byte Invert;
+        }
+        private static readonly byte[] FakePwmTable = new byte[]
+        {
+            1, 1, 0x08, 0x08,   1, 2, 0x1E, 0x0A,   1, 3, 0x11, 0x0A,
+            12, 2, 0x1F, 0x00,  16, 1, 0x18, 0x08,  17, 1, 0x19, 0x09,
+            17, 1, 0x17, 0x0B,  5, 1, 0x7A, 0x04
+        };
+        private static readonly byte[] FakePwmPinNames =
+            Encoding.ASCII.GetBytes("PA3\0PA6\0PF7");
+        private readonly FakePwmOutput[] _pwm =
+            new FakePwmOutput[] { new FakePwmOutput(), new FakePwmOutput(),
+                new FakePwmOutput(), new FakePwmOutput(), new FakePwmOutput(),
+                new FakePwmOutput(), new FakePwmOutput(), new FakePwmOutput() };
         private int _dacDataFramesSeen;
         public readonly DirectDatagramSource Source = new DirectDatagramSource();
 
@@ -1249,14 +1379,36 @@ namespace Enf.OcsFFT.Transport
                         EnfTestBytes.Concat(EnfTestBytes.U32(123456), Encoding.ASCII.GetBytes("enf-hw 0.1.0-p1f")));
                     break;
                 case EnfProtocol.CmdGetInfo:
+                    if (PwmOldFlash)
+                    {
+                        // R148: a pre-v2 flash — the v1 descriptor only,
+                        // so the rack-lock path is exercisable.
+                        Respond(cmd, seq, EnfProtocol.StOk, EnfTestBytes.Concat(
+                            EnfProtocol.Tlv(EnfProtocol.TagBoardId,
+                                Encoding.ASCII.GetBytes("ENF-H743")),
+                            EnfProtocol.Tlv(EnfProtocol.TagFwVersion,
+                                Encoding.ASCII.GetBytes("enf-hw 0.1.0-p1f")),
+                            EnfProtocol.Tlv(EnfProtocol.TagAdcCount, new byte[] { 3 }),
+                            EnfProtocol.Tlv(EnfProtocol.TagHwCaps, new byte[] { 0x0F }),
+                            EnfProtocol.Tlv(EnfProtocol.TagSdramBytes, EnfTestBytes.U32(32 * 1024 * 1024))));
+                        break;
+                    }
                     Respond(cmd, seq, EnfProtocol.StOk, EnfTestBytes.Concat(
                         EnfProtocol.Tlv(EnfProtocol.TagBoardId,
                             Encoding.ASCII.GetBytes("ENF-H743")),
                         EnfProtocol.Tlv(EnfProtocol.TagFwVersion,
                             Encoding.ASCII.GetBytes("enf-hw 0.1.0-p1f")),
                         EnfProtocol.Tlv(EnfProtocol.TagAdcCount, new byte[] { 3 }),
-                        EnfProtocol.Tlv(EnfProtocol.TagHwCaps, new byte[] { 0x0F }),
-                        EnfProtocol.Tlv(EnfProtocol.TagSdramBytes, EnfTestBytes.U32(32 * 1024 * 1024))));
+                        EnfProtocol.Tlv(EnfProtocol.TagHwCaps, EnfTestBytes.U32(0x11F)),
+                        EnfProtocol.Tlv(EnfProtocol.TagSdramBytes, EnfTestBytes.U32(32 * 1024 * 1024)),
+                        EnfProtocol.Tlv(EnfProtocol.TagModelName,
+                            Encoding.ASCII.GetBytes("EWB-NANO-FULL V6")),
+                        EnfProtocol.Tlv(EnfProtocol.TagAdcPinNames,
+                            FakePwmPinNames),
+                        EnfProtocol.Tlv(EnfProtocol.TagPwmOutputs, FakePwmTable)));
+                    break;
+                case EnfProtocol.CmdSetPwm:
+                    HandleSetPwm(cmd, seq, payload);
                     break;
                 case EnfProtocol.CmdSetAcqConfig:
                 {
@@ -1345,7 +1497,8 @@ namespace Enf.OcsFFT.Transport
                         break;
                     }
                     // the TLV plane: CONFIG (points+psc+arr) or STOP (enable 0)
-                    int channel = -1, points = -1, psc = -1, arr = -1, enable = -1, sync = -1;
+                    int channel = -1; int points = -1; int psc = -1;
+                    int arr = -1; int enable = -1; int sync = -1;
                     List<KeyValuePair<byte, byte[]>> tlvs;
                     if (!EnfProtocol.TryParseTlvs(payload, 0, payload.Length, out tlvs))
                     {
@@ -1494,6 +1647,93 @@ namespace Enf.OcsFFT.Transport
         public bool DacIsRunning(int channel) { return _dac[channel].Running; }
         public ushort DacCode(int channel, int index)
         { return _dac[channel].Table[index]; }
+
+        // R148: a faithful mini enf_pwm.c — the descriptor's table, the
+        // atomic RUN, the keep-flags law, the [ck]+7-tag echo, the
+        // honest ST_PARAM refusals (the C twin lives in test_host.c).
+        private void HandleSetPwm(byte cmd, byte seq, byte[] payload)
+        {
+            if (PwmBadCmd)
+            {
+                Respond(cmd, seq, EnfProtocol.StBadCmd, new byte[0]);
+                return;
+            }
+            List<KeyValuePair<byte, byte[]>> tlvs;
+            if (!EnfProtocol.TryParseTlvs(payload, 0, payload.Length, out tlvs))
+            {
+                Respond(cmd, seq, EnfProtocol.StParam, new byte[0]);
+                return;
+            }
+            int output = -1; int enable = -1; int dtg = -1; int invert = -1;
+            bool havePsc = false, haveArr = false, haveCcr = false;
+            int psc = 0; uint arr = 0; uint ccr = 0;
+            foreach (KeyValuePair<byte, byte[]> kv in tlvs)
+            {
+                byte[] v = kv.Value;
+                switch (kv.Key)
+                {
+                    case EnfProtocol.TagPwmOutput:
+                        if (v.Length == 1) output = v[0]; break;
+                    case EnfProtocol.TagPwmEnable:
+                        if (v.Length == 1) enable = v[0]; break;
+                    case EnfProtocol.TagPwmPsc:
+                        if (v.Length == 2) { psc = v[0] | (v[1] << 8); havePsc = true; } break;
+                    case EnfProtocol.TagPwmArr:
+                        if (v.Length == 4)
+                        {
+                            arr = (uint)(v[0] | (v[1] << 8) | (v[2] << 16) | (v[3] << 24));
+                            haveArr = true;
+                        }
+                        break;
+                    case EnfProtocol.TagPwmCcr:
+                        if (v.Length == 4)
+                        {
+                            ccr = (uint)(v[0] | (v[1] << 8) | (v[2] << 16) | (v[3] << 24));
+                            haveCcr = true;
+                        }
+                        break;
+                    case EnfProtocol.TagPwmDtg:
+                        if (v.Length == 1) dtg = v[0]; break;
+                    case EnfProtocol.TagPwmInvert:
+                        if (v.Length == 1) invert = v[0]; break;
+                }
+            }
+            if (output < 0 || output >= _pwm.Length)
+            {
+                Respond(cmd, seq, EnfProtocol.StParam, new byte[0]);
+                return;
+            }
+            FakePwmOutput o = _pwm[output];
+            if (enable != 1)
+            {
+                o.Running = false;
+            }
+            else
+            {
+                bool wide = (FakePwmTable[4 * output + 3] & 0x04) != 0;
+                if (!havePsc || !haveArr || !haveCcr || arr < 1
+                    || (!wide && arr > 0xFFFF) || (ulong)ccr > (ulong)arr + 1UL)
+                {
+                    Respond(cmd, seq, EnfProtocol.StParam, new byte[0]);
+                    return;
+                }
+                o.Psc = psc; o.Arr = arr; o.Ccr = ccr;
+                if (dtg >= 0) o.Dtg = (byte)dtg;
+                if (invert >= 0) o.Invert = (byte)invert;
+                o.Running = true;
+            }
+            byte[] echoTags = EnfTestBytes.Concat(
+                EnfProtocol.TlvU8(EnfProtocol.TagPwmEchoOutput, (byte)output),
+                EnfProtocol.TlvU8(EnfProtocol.TagPwmEchoRunning, (byte)(o.Running ? 1 : 0)),
+                EnfProtocol.TlvU16(EnfProtocol.TagPwmEchoPsc, (ushort)o.Psc),
+                EnfProtocol.TlvU32(EnfProtocol.TagPwmEchoArr, o.Arr),
+                EnfProtocol.TlvU32(EnfProtocol.TagPwmEchoCcr, PwmEchoLies ? o.Ccr + 7 : o.Ccr),
+                EnfProtocol.TlvU8(EnfProtocol.TagPwmEchoDtg, o.Dtg),
+                EnfProtocol.TlvU8(EnfProtocol.TagPwmEchoInvert, o.Invert));
+            ushort ck = EnfProtocol.Crc16(echoTags, 0, echoTags.Length);
+            Respond(cmd, seq, EnfProtocol.StOk,
+                EnfTestBytes.Concat(new[] { (byte)(ck & 0xFF), (byte)((ck >> 8) & 0xFF) }, echoTags));
+        }
 
         private void Respond(byte cmd, byte seq, byte status, byte[] body)
         {

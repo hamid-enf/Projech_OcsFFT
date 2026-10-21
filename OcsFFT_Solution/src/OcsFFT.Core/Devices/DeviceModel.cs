@@ -109,12 +109,70 @@ namespace Enf.OcsFFT.Core.Devices
         public SensorProfile Profile;
     }
 
+    /// <summary>One hardware PWM output as the board DESCRIBES it (R148
+    /// descriptor v2, GET_INFO tag 0x42 — four bytes per output:
+    /// [timer instance][compare channel 1..4][pin code][flags]). The
+    /// Digital Output rack is BUILT from this list — the host never
+    /// assumes a board's pins. An absent tag (an older flash) leaves the
+    /// list empty and the rack locked, exactly like a board with no
+    /// PWM capability bit.</summary>
+    public sealed class PwmOutputInfo
+    {
+        public int Timer;        // e.g. 1, 5, 12, 16, 17
+        public int Channel;      // 1..4 (the compare channel)
+        public int PinCode;      // (port A=0..H=7) << 4 | pin
+        public int Flags;        // the raw ENF_PWM_F_* byte
+
+        public string PinName
+        {
+            get
+            {
+                int port = (PinCode >> 4) & 0x0F;
+                int pin = PinCode & 0x0F;
+                return "P" + (char)('A' + port)
+                    + pin.ToString(CultureInfo.InvariantCulture);
+            }
+        }
+        /// <summary>The timer has complementary outputs + a BDTR stage.</summary>
+        public bool Complementary { get { return (Flags & 0x01) != 0; } }
+        /// <summary>This pin is the channel's N output (TIMx_CHyN).</summary>
+        public bool IsNegative { get { return (Flags & 0x02) != 0; } }
+        /// <summary>The timer's counter/ARR is 32-bit (TIM2/TIM5 class).</summary>
+        public bool Wide32 { get { return (Flags & 0x04) != 0; } }
+        /// <summary>Advanced-control timer (TIM1/TIM16/TIM17 class).</summary>
+        public bool Advanced { get { return (Flags & 0x08) != 0; } }
+        /// <summary>The pin can carry a DMA pattern later (the PATCH
+        /// candidacy law — a capability, not a promise this build
+        /// uses it).</summary>
+        public bool PatternCapable { get { return (Flags & 0x10) != 0; } }
+        /// <summary>"TIM1_CH2N · PB14" — the rack row's identity.</summary>
+        public override string ToString()
+        {
+            return "TIM" + Timer.ToString(CultureInfo.InvariantCulture)
+                + "_CH" + Channel.ToString(CultureInfo.InvariantCulture)
+                + (IsNegative ? "N" : "") + " · " + PinName;
+        }
+    }
+
     /// <summary>What a device can do — the capability query (2.2 wires Editions on top).</summary>
     public sealed class DeviceCapabilities
     {
         public string DeviceId = "";
         public string Model = "";
         public string Firmware = "";
+        /// <summary>R148: the board's RAW hardware capability bitmask
+        /// (GET_INFO tag 0x04 — the firmware's ENF_HW_CAP_*). 0 = the
+        /// device answers no capabilities (replay/simulation backends,
+        /// or a flash too old to say). Panels READ bits, never assume.</summary>
+        public uint HwCaps;
+        /// <summary>R148: the timer kernel clock the PWM solver plans
+        /// against. The wire carries no clock tag (yet); the board's
+        /// clock tree is a board fact the device layer knows (the ENF
+        /// board: 240 MHz = SYSCLK, the R147 APB×2 plane).</summary>
+        public double TimerClockHz = 240000000.0;
+        /// <summary>R148: the PWM outputs the board described (tag
+        /// 0x42); empty = no PWM rack (locked honestly).</summary>
+        public List<PwmOutputInfo> PwmOutputs = new List<PwmOutputInfo>();
         /// <summary>True = a stored-data replay device (FileBackend). Replay
         /// is the free-SKU on-ramp (A5) — the licensing acquisition policy
         /// never gates it. Live sources (simulation now, hardware in 2.6)

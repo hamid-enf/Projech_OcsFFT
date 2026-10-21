@@ -1,4 +1,4 @@
-﻿/*
+/*
  * stub_impl.c — the fake HAL/lwIP behaviours for the host adapter test.
  * The globals below are the test's control panel: the test pokes them,
  * calls the adapter through its port vtable, and asserts what the stubs
@@ -28,6 +28,7 @@ DMA_Stream_TypeDef stub_dma1_stream1, stub_dma1_stream2, stub_dma1_stream3,
                    stub_dma1_stream4, stub_dma1_stream5;
 TIM_TypeDef        stub_tim2, stub_tim3, stub_tim5, stub_tim6, stub_tim7,
                    stub_tim8;
+TIM_TypeDef        stub_tim1, stub_tim12, stub_tim16, stub_tim17;  /* R148 */
 DAC_TypeDef        stub_dac1;
 uint16_t           stub_adc_ring[3][16384];
 uint32_t           stub_rcc_enables;
@@ -50,9 +51,13 @@ int                stub_tim_init_calls, stub_tim_start_calls, stub_tim_stop_call
 uint32_t           stub_tim_period, stub_tim_psc, stub_tim_trgo;
 int                stub_pwm_start_calls, stub_pwm_stop_calls;
 uint32_t           stub_pwm_oc_mode, stub_pwm_pulse, stub_pwm_polarity;
+uint32_t           stub_pwm_npolarity, stub_pwm_channel;  /* R148 */
+int                stub_bdtr_calls;
+uint32_t           stub_bdtr_dtg, stub_bdtr_osr;
 
 uint32_t stub_gpioa_modes[16];        /* last Mode written per PAx pin */
 uint32_t stub_gpiof_modes[16], stub_gpioh_modes[16];
+uint32_t stub_gpiob_modes[16];        /* R148: the PWM pins live on B */
 
 static void record_pin(GPIO_TypeDef *port, uint16_t pin, uint32_t mode)
 {
@@ -60,6 +65,8 @@ static void record_pin(GPIO_TypeDef *port, uint16_t pin, uint32_t mode)
     int i;
     if (port == GPIOA) {
         modes = stub_gpioa_modes;
+    } else if (port == GPIOB) {
+        modes = stub_gpiob_modes;
     } else if (port == GPIOF) {
         modes = stub_gpiof_modes;
     } else if (port == GPIOH) {
@@ -237,11 +244,36 @@ HAL_StatusTypeDef HAL_TIM_PWM_ConfigChannel(TIM_HandleTypeDef *htim,
                                             TIM_OC_InitTypeDef *sConfig,
                                             uint32_t Channel)
 {
-    (void)Channel;                      /* the port only uses TIM_CHANNEL_1 */
+    /* R148: route the pulse to the CHANNEL's compare register, the way
+     * silicon does (the pre-R148 fake always wrote CCR1 — the port only
+     * ever asked for channel 1 then). */
     stub_pwm_oc_mode = sConfig->OCMode;
     stub_pwm_pulse = sConfig->Pulse;
     stub_pwm_polarity = sConfig->OCPolarity;
-    htim->Instance->CCR1 = sConfig->Pulse;
+    stub_pwm_npolarity = sConfig->OCNPolarity;
+    stub_pwm_channel = Channel;
+    switch (Channel) {
+    case TIM_CHANNEL_2: htim->Instance->CCR2 = sConfig->Pulse; break;
+    case TIM_CHANNEL_3: htim->Instance->CCR3 = sConfig->Pulse; break;
+    case TIM_CHANNEL_4: htim->Instance->CCR4 = sConfig->Pulse; break;
+    default:            htim->Instance->CCR1 = sConfig->Pulse; break;
+    }
+    return HAL_OK;
+}
+
+/* R148: the BDTR fake lands the fields at their real bit positions
+ * (DTG[7:0], OSSR/OSSI, AOE) so a test reading BDTR reads the truth,
+ * and preserves MOE (the real HAL writes the register field-wise —
+ * enabling/disabling the output stage is the Start/CCER path's job). */
+HAL_StatusTypeDef HAL_TIMEx_ConfigBreakDeadTime(
+    TIM_HandleTypeDef *htim, TIM_BreakDeadTimeConfigTypeDef *cfg)
+{
+    stub_bdtr_calls++;
+    stub_bdtr_dtg = cfg->DeadTime;
+    stub_bdtr_osr = cfg->OffStateRunMode | cfg->OffStateIDLEMode;
+    htim->Instance->BDTR = (htim->Instance->BDTR & TIM_BDTR_MOE)
+        | (cfg->DeadTime & 0xFFu) | cfg->OffStateRunMode
+        | cfg->OffStateIDLEMode | cfg->AutomaticOutput;
     return HAL_OK;
 }
 

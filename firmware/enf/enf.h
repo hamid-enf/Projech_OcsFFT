@@ -1,4 +1,4 @@
-﻿/*
+/*
  * enf.h — the ENF acquisition library for STM32H743 (P0: the wire protocols).
  *
  * The public face of firmware/enf/. ENF passes HANDLES only (ENF_Port); the
@@ -174,6 +174,64 @@ extern "C" {
  * device's truth; 0 = nothing was playing, an honest no-op). */
 #define ENF_TAG_DAC_SYNC       0x36  /* req u8: 1 = sync all running channels */
 #define ENF_TAG_DAC_E_SYNCED   0x37  /* echo u8: bitmask of channels the last SYNC restarted */
+
+/* ---- R148: the PWM outputs (his «اول بریم روی بخش خروجی ها») ----------
+ * SET_PWM is DAC-shaped by law: the HOST solves the integers (the C#
+ * Core PwmClockSolver — the DacClock exact-divide law with the
+ * max-ARR factorization, duty as compare COUNTs, dead-time as the raw
+ * BDTR DTG byte) and the device obeys them verbatim, validates
+ * against its board table and echoes its OWN state (ck + TLVs) after
+ * every frame. One frame, one OUTPUT (an index into the GET_INFO
+ * descriptor's pwm_outputs table — never a raw timer/channel from the
+ * wire: the board table is the only truth about which pin exists).
+ * ARR/CCR ride u32 (TIM5 is a 32-bit counter — the one deliberate
+ * widening vs SET_DAC's u16). A frame is a RUN (enable absent-or-1:
+ * PSC+ARR+CCR ride it atomically; DTG/INVERT keep their stored value
+ * when absent — the R278 law) or a STOP (enable=0: the pin parks).
+ * Channels of one timer share its counter: a RUN writes the timer's
+ * PSC/ARR (last wins) and the stored siblings follow (their CCRs are
+ * the host's to recompute — the echo never invents a duty). */
+#define ENF_CMD_SET_PWM        0x19
+#define ENF_TAG_PWM_OUTPUT     0x38  /* u8:  descriptor output index */
+#define ENF_TAG_PWM_ENABLE     0x39  /* u8:  0 = stop (park the pin) */
+#define ENF_TAG_PWM_PSC        0x3A  /* u16: the host's timer prescaler */
+#define ENF_TAG_PWM_ARR        0x3B  /* u32: the host's timer period */
+#define ENF_TAG_PWM_CCR        0x3C  /* u32: the host's compare (duty counts) */
+#define ENF_TAG_PWM_DTG        0x3D  /* u8:  BDTR dead-time byte (advanced timers) */
+#define ENF_TAG_PWM_INVERT     0x3E  /* u8:  1 = flip the pin's active level */
+/* the echo tags (the device's OWN state; 28 bytes on the wire) */
+#define ENF_TAG_PWM_E_OUTPUT   0x47  /* u8 */
+#define ENF_TAG_PWM_E_PSC      0x48  /* u16 */
+#define ENF_TAG_PWM_E_ARR      0x49  /* u32 */
+#define ENF_TAG_PWM_E_CCR      0x4A  /* u32 */
+#define ENF_TAG_PWM_E_DTG      0x4B  /* u8 */
+#define ENF_TAG_PWM_E_INVERT   0x4C  /* u8 */
+#define ENF_TAG_PWM_E_RUNNING  0x4D  /* u8 */
+
+/* ---- R148: descriptor v2 (GET_INFO, additive — old hosts skip them) ---
+ * «هر برد خودش رو معرفی کنه» (docs/PWM_DIO_ANALYSIS §4): the board
+ * describes ITSELF; the host builds its racks from these bytes only
+ * and a capability the board does not declare simply has no control.
+ * pin_code = (port << 4) | pin with A=0 (PA8 = 0x08, PH10 = 0x7A). */
+#define ENF_TAG_MODEL_NAME     0x40  /* char[]: human identity (display only) */
+#define ENF_TAG_ADC_PIN_NAMES  0x41  /* NUL-separated pin labels, channel order */
+#define ENF_TAG_PWM_OUTPUTS    0x42  /* per output: [timer u8][channel u8]
+                                      * [pin_code u8][flags u8] — flags:
+                                      * bit0 complementary pin present,
+                                      * bit1 this pin IS the N output,
+                                      * bit2 32-bit timer, bit3 advanced
+                                      * (dead-time/BDTR), bit4 pattern-DMA */
+#define ENF_PWM_FLAG_COMP      0x01u
+#define ENF_PWM_FLAG_IS_N      0x02u
+#define ENF_PWM_FLAG_WIDE32    0x04u
+#define ENF_PWM_FLAG_ADVANCED  0x08u
+#define ENF_PWM_FLAG_PATTERN   0x10u
+/* hw_caps v2 bits (ENF_HW_CAPS): bit4 pwm outputs, bit8 a complementary
+ * pair exists (bits 5 dio_out / 6 dio_in-LA / 7 pattern_pwm stay 0 until
+ * their rounds land — a 0 bit is an honest "not on this firmware") */
+#define ENF_CAPS_PWM           (1u << 4)
+#define ENF_CAPS_COMP_PAIR     (1u << 8)
+
 #define ENF_TAG_STAT_PRODUCED 0x30
 #define ENF_TAG_STAT_SENT    0x31
 #define ENF_TAG_STAT_DROPPED 0x32
@@ -181,7 +239,8 @@ extern "C" {
 
 /* board facts (this build) */
 #define ENF_ADC_COUNT        3
-#define ENF_HW_CAPS          0x0F   /* dual_interleave|third_adc|dac|fast_gpio */
+#define ENF_HW_CAPS          0x11F  /* dual_interleave|third_adc|dac|fast_gpio
+                                      * |pwm(bit4)|comp_pair(bit8) — R148 */
 #define ENF_SDRAM_BYTES      (32u * 1024u * 1024u)
 #define ENF_TIM_CLK          240000000u  /* APB1 timer clock (480/2 core) */
 
@@ -258,6 +317,17 @@ typedef struct ENF_Port {
      * hardware refusal. Appended LAST: every positional ENF_Port
      * initializer in the tree stays valid (the rest reads NULL). */
     int      (*dac_sync_all)(void *ctx);
+    /* R148: the PWM output engine — the port programs its timer (PSC/
+     * ARR/CCR + BDTR on advanced timers) and starts the ONE descriptor
+     * output (the main pin via PWM_Start, an N pin via PWMN_Start — the
+     * port's board table knows which). OPTIONAL (NULL = no engine on
+     * this build; SET_PWM answers ST_PARAM honestly). 0 ok, -1 refused.
+     * Appended LAST (the R118 law): every positional ENF_Port
+     * initializer in the tree stays valid. */
+    int      (*pwm_apply)(void *ctx, uint8_t output, uint16_t psc,
+                          uint32_t arr, uint32_t ccr, uint8_t dtg,
+                          uint8_t invert);
+    int      (*pwm_stop)(void *ctx, uint8_t output);
 } ENF_Port;
 
 /* ---- the effective acquisition config (echoed canonically) ------------ */
@@ -371,6 +441,37 @@ typedef struct {
     uint8_t sync_mask;     /* R118: channels the last SYNC restarted (0 = none yet / none played) */
 } ENF_DacState;
 
+/* ---- R148: the PWM output state (SET_PWM) ------------------------------
+ * The BOARD table is the port's single source of truth (the same bytes
+ * GET_INFO ships as tag 0x42): the portable core validates a SET_PWM
+ * frame against it (index, the timer's ARR width) and the port drives
+ * the silicon from it. A different board = a different table in its
+ * port file; this header only fixes the SHAPE and this build's count. */
+typedef struct {
+    uint8_t timer;         /* the STM32 timer number (1, 5, 12, 16, 17) */
+    uint8_t channel;       /* 1..4 (the compare channel, N or not) */
+    uint8_t pin_code;      /* (port << 4) | pin, A = 0 */
+    uint8_t flags;         /* ENF_PWM_FLAG_* */
+} ENF_PwmBoardEntry;
+
+#define ENF_PWM_OUTPUT_COUNT 8   /* this build (EWB-STM32H743-NANO-FULL V6) */
+extern const ENF_PwmBoardEntry ENF_PWM_BOARD[ENF_PWM_OUTPUT_COUNT];
+
+typedef struct {
+    uint8_t  configured;   /* a RUN frame stored valid integers */
+    uint8_t  running;      /* the port is driving this output */
+    uint16_t psc;          /* the timer clock plan (shared per timer: */
+    uint32_t arr;          /* a sibling's RUN rewrites these — the echo */
+    uint32_t ccr;          /* then reports the timer's real plan) */
+    uint8_t  dtg;          /* BDTR dead-time byte */
+    uint8_t  invert;       /* active-level flip */
+} ENF_PwmOutput;
+
+typedef struct {
+    ENF_PwmOutput out[ENF_PWM_OUTPUT_COUNT];
+    uint8_t last_output;   /* the output the last command addressed */
+} ENF_PwmState;
+
 typedef struct enf_device {
     /* the port (handles in, calls out) */
     const ENF_Port *port;
@@ -389,6 +490,9 @@ typedef struct enf_device {
     /* R282m: the AWG state (SET_DAC; sticky like cfg — the table stays
      * after a stop, a new config re-arms the receiver) */
     ENF_DacState   dac;
+    /* R148: the PWM outputs (SET_PWM; sticky like dac — a stopped
+     * output keeps its integers, a RUN frame replaces them atomically) */
+    ENF_PwmState   pwm;
 
     /* session */
     uint8_t    streaming;
@@ -465,6 +569,11 @@ typedef struct enf_device {
 uint8_t ENF_DacCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len);
 uint8_t ENF_DacDataCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len);
 uint16_t ENF_DacEcho(const ENF_DacState *dac, uint8_t channel,
+                     uint8_t *out, uint16_t cap);
+/* R148: the SET_PWM command core + its echo (enf_pwm.c — the portable
+ * half; the port's pwm_apply/pwm_stop own the registers). */
+uint8_t ENF_PwmCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len);
+uint16_t ENF_PwmEcho(const ENF_PwmState *pwm, uint8_t output,
                      uint8_t *out, uint16_t cap);
 
 uint8_t ENF_FftConfigApply(ENF_FftConfig *cfg, const uint8_t *payload,

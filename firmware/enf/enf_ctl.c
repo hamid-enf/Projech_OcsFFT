@@ -1,4 +1,4 @@
-﻿/*
+/*
  * enf_ctl.c — the ENF-CTL v1.1 command plane: the buffer-scan parser and
  * the dispatcher (response cache, execution, statuses, the config-first
  * and order gates). The serial plane is RECEIVE-ONLY on the device: every
@@ -192,6 +192,31 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         v[3] = (uint8_t)((dev->dest_ip >> 24) & 0xFFu);
         wr16b(v + 4, dev->dest_port);
         o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o, ENF_TAG_NET_DEST, v, 6));
+        /* R148: descriptor v2 («هر برد خودش رو معرفی کنه» — §4 of
+         * PWM_DIO_ANALYSIS). Additive: an old host skips these tags and
+         * loses nothing; a new host builds its channel/output racks
+         * from them and hardcodes NOTHING. The output bytes are cast
+         * from ENF_PWM_BOARD itself (the port's table = the same truth
+         * SET_PWM validates against — one table, two readers). */
+        o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o,
+                                   ENF_TAG_MODEL_NAME,
+                                   (const uint8_t *)"EWB-NANO-FULL V6", 16));
+        o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o,
+                                   ENF_TAG_ADC_PIN_NAMES,
+                                   (const uint8_t *)"PA3\0PA6\0PF7", 11));
+        {
+            uint8_t outs[ENF_PWM_OUTPUT_COUNT * 4u];
+            uint16_t k;
+            for (k = 0; k < ENF_PWM_OUTPUT_COUNT; k++) {
+                outs[4u * k + 0u] = ENF_PWM_BOARD[k].timer;
+                outs[4u * k + 1u] = ENF_PWM_BOARD[k].channel;
+                outs[4u * k + 2u] = ENF_PWM_BOARD[k].pin_code;
+                outs[4u * k + 3u] = ENF_PWM_BOARD[k].flags;
+            }
+            o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o,
+                                       ENF_TAG_PWM_OUTPUTS, outs,
+                                       (uint8_t)sizeof(outs)));
+        }
         break;
     }
 
@@ -475,6 +500,30 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
             return dac_st;
         }
         dev->echo_len = ENF_DacEcho(&dev->dac, dev->dac.last_channel,
+                                    dev->echo, ENF_ECHO_BUF);
+        ck = ENF_Crc16(dev->echo, dev->echo_len);
+        if ((uint32_t)2 + dev->echo_len > ENF_RESP_BUF) {
+            return ENF_ST_OVERRUN;
+        }
+        o = (uint16_t)(o + wr16b(b + o, ck));
+        memcpy(b + o, dev->echo, dev->echo_len);
+        o = (uint16_t)(o + dev->echo_len);
+        break;
+    }
+
+    case ENF_CMD_SET_PWM: {
+        uint8_t pwm_st;
+        uint16_t ck;
+        /* R148: the PWM outputs. No streaming conflict check here —
+         * the port's pwm_apply/pwm_stop own the hardware guards (the
+         * timers are the library's own; none of them paces the ADC
+         * engines). The echo carries the output's OWN integers — the
+         * host verifies them per frame; the integers are the truth. */
+        pwm_st = ENF_PwmCommand(dev, payload, len);
+        if (pwm_st != ENF_ST_OK) {
+            return pwm_st;
+        }
+        dev->echo_len = ENF_PwmEcho(&dev->pwm, dev->pwm.last_output,
                                     dev->echo, ENF_ECHO_BUF);
         ck = ENF_Crc16(dev->echo, dev->echo_len);
         if ((uint32_t)2 + dev->echo_len > ENF_RESP_BUF) {

@@ -15,7 +15,7 @@ CC="${CC:-gcc}"
 echo "== building with $CC =="
 "$CC" -std=c99 -Wall -Wextra -Werror -O2 -I. \
     ../enf_crc.c ../enf_config.c ../enf_pack.c ../enf_stream.c \
-    ../enf_ctl.c ../enf_device.c ../enf_fft.c ../enf_dac.c \
+    ../enf_ctl.c ../enf_device.c ../enf_fft.c ../enf_dac.c ../enf_pwm.c \
     test_host.c -o build/test_host
 
 echo "== running =="
@@ -29,7 +29,7 @@ echo "== running =="
 echo "== building with $CC + ASan/UBSan =="
 if "$CC" -std=c99 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -I. \
     ../enf_crc.c ../enf_config.c ../enf_pack.c ../enf_stream.c \
-    ../enf_ctl.c ../enf_device.c ../enf_fft.c ../enf_dac.c \
+    ../enf_ctl.c ../enf_device.c ../enf_fft.c ../enf_dac.c ../enf_pwm.c \
     test_host.c -o build/test_host_asan 2>build/asan_build_err.txt; then
     ./build/test_host_asan
 else
@@ -67,7 +67,7 @@ FFTA_SRC="../../../libs/FFT_lib/src"
     $FFTA_SRC/ffta_mask.c \
     ../enf_crc.c ../enf_config.c ../enf_pack.c ../enf_stream.c \
     ../enf_ctl.c ../enf_device.c ../enf_fft.c ../enf_fft_engine.c \
-    ../enf_dac.c \
+    ../enf_dac.c ../enf_pwm.c \
     test_ffta_parity.c -o build/test_ffta_parity -lm
 
 echo "== running =="
@@ -120,7 +120,7 @@ FFTA_BK="../../../libs/FFT_lib/backends/cmsis"
     "$CMSIS/Source/CommonTables/arm_const_structs.c" \
     ../enf_crc.c ../enf_config.c ../enf_pack.c ../enf_stream.c \
     ../enf_ctl.c ../enf_device.c ../enf_fft.c ../enf_fft_engine.c \
-    ../enf_dac.c \
+    ../enf_dac.c ../enf_pwm.c \
     test_ffta_parity.c -o build/test_ffta_parity_cmsis -lm
 
 echo "== running =="

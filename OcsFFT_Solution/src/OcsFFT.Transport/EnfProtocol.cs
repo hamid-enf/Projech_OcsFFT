@@ -98,6 +98,17 @@ namespace Enf.OcsFFT.Transport
         /// <summary>The SET_NET echo tag (enf_ctl.c ENF_TAG_NET_DEST): the
         /// 6-byte destination the board will now stream to.</summary>
         public const byte TagNetDest = 0x06;
+        /// <summary>R148 descriptor v2 (GET_INFO, appended after the v1
+        /// block; a host that expects v1 reads v1 — the skip-unknown
+        /// TLV law): the commercial model name, the ADC pin names
+        /// (NUL-separated, channel order), and the PWM output table
+        /// (4 bytes per output: timer, channel, pin code, flags). A
+        /// board INTRODUCES ITSELF with these — the Digital Output
+        /// rack is built from tag 0x42, never from a compiled-in
+        /// guess; an older flash (tags absent) locks the rack.</summary>
+        public const byte TagModelName = 0x40;
+        public const byte TagAdcPinNames = 0x41;
+        public const byte TagPwmOutputs = 0x42;
 
         // ---- config TLV tags (the value set the C# side sends/verifies) ---
         public const byte TagChannels = 0x10;
@@ -161,6 +172,34 @@ namespace Enf.OcsFFT.Transport
         // actually restarted (0 = nothing was playing).
         public const byte TagDacSync = 0x36;         // req u8: 1 = sync all running channels
         public const byte TagDacEchoSynced = 0x37;   // echo u8: bitmask the last SYNC restarted
+        /// <summary>R148 (the Digital Output phase): the PWM command.
+        /// LAW (the DAC shape): the HOST plans the integers (Core's
+        /// PwmClockSolver: PSC, ARR, CCR — the exactness lives in the
+        /// clock), the DEVICE obeys and echoes its own state; the
+        /// echo's integers are the truth the panel displays. A RUN
+        /// frame carries Output + Enable=1 + Psc + Arr + Ccr (+Dtg/
+        /// Invert when changed; absent = keep, the R278 rule); a STOP
+        /// frame is Output + Enable=0. Arr/Ccr are u32 (TIM5 is a
+        /// 32-bit timer). An old flash answers ST_BAD_CMD — the panel
+        /// reports "flash predates R148" and keeps the rack locked.
+        /// Tags 0x38..0x3E continue the DAC block; the echo lives at
+        /// 0x47..0x4D (0x40..0x42 are the descriptor's).</summary>
+        public const byte CmdSetPwm = 0x19;
+        public const byte TagPwmOutput = 0x38;       // u8: output index (the descriptor's row)
+        public const byte TagPwmEnable = 0x39;       // u8: 1 = run, 0 = stop
+        public const byte TagPwmPsc = 0x3A;          // u16
+        public const byte TagPwmArr = 0x3B;          // u32
+        public const byte TagPwmCcr = 0x3C;          // u32: high for CCR <= ARR+1
+        public const byte TagPwmDtg = 0x3D;          // u8: the RAW DTG byte (BDTR; 0 = none)
+        public const byte TagPwmInvert = 0x3E;       // u8: 1 = active-low output
+        // the echo tags (device -> host): the device's OWN output state
+        public const byte TagPwmEchoOutput = 0x47;   // u8
+        public const byte TagPwmEchoRunning = 0x48;  // u8
+        public const byte TagPwmEchoPsc = 0x49;      // u16
+        public const byte TagPwmEchoArr = 0x4A;      // u32
+        public const byte TagPwmEchoCcr = 0x4B;      // u32
+        public const byte TagPwmEchoDtg = 0x4C;      // u8
+        public const byte TagPwmEchoInvert = 0x4D;   // u8
         /// <summary>The 0xFC EVENT payload's event code for the FFT
         /// results (47 bytes, enf_fft.c ENF_FftResultsPacket).</summary>
         public const byte EvFftResults = 0x05;
@@ -1398,6 +1437,166 @@ namespace Enf.OcsFFT.Transport
             if (!any)
             {
                 error = "echo carried no DAC TLV";
+                return false;
+            }
+            parsed = echo;
+            return true;
+        }
+    }
+
+    /// <summary>R148: one SET_PWM request (the host's plan, never the
+    /// truth — the echo is). BuildPayload stamps the RUN frame (Dtg -
+    /// /Invert ride only when non-negative: absent = keep, R278);
+    /// BuildStopPayload the STOP frame. The builder refuses at the
+    /// wire edge (the R61 law): out-of-range integers throw instead of
+    /// cutting silently.</summary>
+    public sealed class EnfPwmRequest
+    {
+        public int Output;
+        public int Psc;
+        public long Arr;
+        public long Ccr;
+        /// <summary>-1 = leave the device's current DTG alone.</summary>
+        public int Dtg = -1;
+        /// <summary>-1 = leave; 0/1 = set the polarity.</summary>
+        public int Invert = -1;
+
+        public byte[] BuildPayload()
+        {
+            if (Output < 0 || Output > 255)
+            {
+                throw new ArgumentOutOfRangeException("Output",
+                    "Output must be 0..255, got " + Output + ".");
+            }
+            if (Psc < 0 || Psc > 65535)
+            {
+                throw new ArgumentOutOfRangeException("Psc",
+                    "Psc must be 0..65535, got " + Psc + ".");
+            }
+            if (Arr < 1 || Arr > 4294967295L)
+            {
+                throw new ArgumentOutOfRangeException("Arr",
+                    "Arr must be 1..4294967295, got " + Arr + ".");
+            }
+            if (Ccr < 0 || Ccr > Arr + 1)
+            {
+                throw new ArgumentOutOfRangeException("Ccr",
+                    "Ccr must be 0..ARR+1 (" + (Arr + 1) + "), got " + Ccr + ".");
+            }
+            if (Dtg < -1 || Dtg > 255)
+            {
+                throw new ArgumentOutOfRangeException("Dtg",
+                    "Dtg must be -1 (keep) or 0..255, got " + Dtg + ".");
+            }
+            if (Invert < -1 || Invert > 1)
+            {
+                throw new ArgumentOutOfRangeException("Invert",
+                    "Invert must be -1 (keep), 0 or 1, got " + Invert + ".");
+            }
+            var parts = new List<byte[]>
+            {
+                EnfProtocol.TlvU8(EnfProtocol.TagPwmOutput, (byte)Output),
+                EnfProtocol.TlvU8(EnfProtocol.TagPwmEnable, 1),
+                EnfProtocol.TlvU16(EnfProtocol.TagPwmPsc, (ushort)Psc),
+                EnfProtocol.TlvU32(EnfProtocol.TagPwmArr, (uint)Arr),
+                EnfProtocol.TlvU32(EnfProtocol.TagPwmCcr, (uint)Ccr)
+            };
+            if (Dtg >= 0) parts.Add(EnfProtocol.TlvU8(EnfProtocol.TagPwmDtg, (byte)Dtg));
+            if (Invert >= 0) parts.Add(EnfProtocol.TlvU8(EnfProtocol.TagPwmInvert, (byte)Invert));
+            int total = 0;
+            for (int i = 0; i < parts.Count; i++) total += parts[i].Length;
+            var payload = new byte[total];
+            int p = 0;
+            for (int i = 0; i < parts.Count; i++)
+            {
+                Buffer.BlockCopy(parts[i], 0, payload, p, parts[i].Length);
+                p += parts[i].Length;
+            }
+            return payload;
+        }
+
+        public static byte[] BuildStopPayload(int output)
+        {
+            if (output < 0 || output > 255)
+            {
+                throw new ArgumentOutOfRangeException("output",
+                    "Output must be 0..255, got " + output + ".");
+            }
+            byte[] a = EnfProtocol.TlvU8(EnfProtocol.TagPwmOutput, (byte)output);
+            byte[] b = EnfProtocol.TlvU8(EnfProtocol.TagPwmEnable, 0);
+            var payload = new byte[a.Length + b.Length];
+            Buffer.BlockCopy(a, 0, payload, 0, a.Length);
+            Buffer.BlockCopy(b, 0, payload, a.Length, b.Length);
+            return payload;
+        }
+    }
+
+    /// <summary>The board's PWM state as IT holds it (the SET_PWM echo:
+    /// [ck u16][TLVs] — the checksum-and-values parity law).</summary>
+    public sealed class EnfPwmEcho
+    {
+        public int Output;
+        public bool Running;
+        public int Psc;
+        public long Arr;
+        public long Ccr;
+        public int Dtg;
+        public bool Invert;
+        public bool HasOutput, HasRunning, HasPsc, HasArr, HasCcr, HasDtg, HasInvert;
+
+        public static bool TryVerifyEcho(byte[] body, out EnfPwmEcho parsed,
+                                         out string error)
+        {
+            parsed = null;
+            error = null;
+            if (body == null || body.Length < 2)
+            {
+                error = "echo body too short";
+                return false;
+            }
+            ushort ck = (ushort)(body[0] | (body[1] << 8));
+            ushort want = EnfProtocol.Crc16(body, 2, body.Length - 2);
+            if (ck != want)
+            {
+                error = "checksum mismatch (echo corrupt or stale)";
+                return false;
+            }
+            List<KeyValuePair<byte, byte[]>> tlvs;
+            if (!EnfProtocol.TryParseTlvs(body, 2, body.Length - 2, out tlvs))
+            {
+                error = "echo body is not a TLV span";
+                return false;
+            }
+            var echo = new EnfPwmEcho();
+            bool any = false;
+            for (int i = 0; i < tlvs.Count; i++)
+            {
+                byte tag = tlvs[i].Key;
+                byte[] v = tlvs[i].Value;
+                if (tag == EnfProtocol.TagPwmEchoOutput && v.Length == 1)
+                { echo.Output = v[0]; echo.HasOutput = true; any = true; }
+                else if (tag == EnfProtocol.TagPwmEchoRunning && v.Length == 1)
+                { echo.Running = v[0] != 0; echo.HasRunning = true; any = true; }
+                else if (tag == EnfProtocol.TagPwmEchoPsc && v.Length == 2)
+                { echo.Psc = v[0] | (v[1] << 8); echo.HasPsc = true; any = true; }
+                else if (tag == EnfProtocol.TagPwmEchoArr && v.Length == 4)
+                {
+                    echo.Arr = (uint)(v[0] | (v[1] << 8) | (v[2] << 16) | (v[3] << 24));
+                    echo.HasArr = true; any = true;
+                }
+                else if (tag == EnfProtocol.TagPwmEchoCcr && v.Length == 4)
+                {
+                    echo.Ccr = (uint)(v[0] | (v[1] << 8) | (v[2] << 16) | (v[3] << 24));
+                    echo.HasCcr = true; any = true;
+                }
+                else if (tag == EnfProtocol.TagPwmEchoDtg && v.Length == 1)
+                { echo.Dtg = v[0]; echo.HasDtg = true; any = true; }
+                else if (tag == EnfProtocol.TagPwmEchoInvert && v.Length == 1)
+                { echo.Invert = v[0] != 0; echo.HasInvert = true; any = true; }
+            }
+            if (!any)
+            {
+                error = "echo carried no PWM TLV";
                 return false;
             }
             parsed = echo;
