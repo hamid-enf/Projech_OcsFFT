@@ -62,3 +62,7 @@ __pycache__/
 # but OUR library firmware/enf/ is tracked.
 firmware/*
 !firmware/enf/
+# The CubeMX configuration source of truth is tracked too (just the
+# .ioc + its regen README; the generated CubeIDE tree stays on bench).
+!firmware/cube/
+!firmware/cube/**

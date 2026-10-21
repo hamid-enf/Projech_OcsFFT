@@ -414,6 +414,44 @@ Then push the new `.ioc` + generated tree to the branch; the
 implementation round (firmware `enf_dio` + descriptor v2 + the C#
 racks + mirrors + bench cards) syncs onto it.
 
+#### 5.2 As-submitted audit (project v0.2, 2026-10-21) — the HardFault
+
+ENF submitted `projeh_ocs_fft_v0.2.zip` (the regenerated project). All
+Plan A pins/AF, the LA inputs, the reserved-free DMA streams and the
+240 MHz timer clocks came out exactly right. But the board died on
+entry to the main loop: `CFSR=01000000 HFSR=40000000` = **UFSR
+UNALIGNED, escalated**. Forensics (full .ioc/tree diff against the
+working snapshot) found the twin *regeneration traps* already
+documented in `firmware/enf/README.md` (R243c/R243g), both re-hit:
+
+1. **The trigger.** The generated `MPU_Config()` D2 region
+   (0x30000000) reverted to `MPU_TEX_LEVEL0` + `NOT_SHAREABLE`
+   (Strongly-Ordered). The `.ioc` had *never* carried the fix — the
+   Region-2 TEX/shareable keys were absent, so the working values
+   existed only as hand-edited generated code, and this regen
+   silently restored the template defaults. First
+   `MX_LWIP_Process()` → unaligned header load in D2 → UNALIGNED.
+2. **The second mine.** `LWIP_RAM_HEAP_POINTER` reverted
+   0x30006000 → 0x30004000 (Cube always restores it) — overlaps the
+   ETH RX pool; the boot self-check printed `COLLIDE`.
+
+Also noted (none fatal): TIM17 fast-mode ON, TIM12 TRGO=Update, PB7
+at LOW speed, stray I2C FastModePlus bits on PB8/PB9, and Cube's ADC3
+DMA moved BDMA→DMA1_Stream5 (matches the stream the library binds
+itself; Cube's handle stays unused, same proven pattern as
+ADC1/ADC2/DAC). The `DBG_FaultReport` PC/LR/XPSR fields are garbage
+by construction (LR read after a normal C call); only CFSR/HFSR can
+be trusted.
+
+**Disposition:** the completed + corrected `.ioc` is now tracked at
+`firmware/cube/projeh_ocs_fft.ioc` (adds the Region-2 TEX1/shareable
+keys so the fix survives every future regen, completes the §5.1
+timer parameters, PB7 speed, drops the FMP bits), with the regen
+procedure in `firmware/cube/README.md` — including the one lwipopts
+line that must be re-applied by hand after every generation. Awaited:
+ENF regen + bench boot (log must print `OK`, past `entering-loop`),
+then the `enf_dio` round starts.
+
 ---
 
 ## 6. EXPANSION HEADERS (schematic-derived order)
