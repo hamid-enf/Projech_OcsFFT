@@ -237,7 +237,7 @@ PWM keeps Port B, LA takes Port H (+ D as group 2):
 | PWM-A (indep. freq) | **TIM12_CH2 → PB15** (CH1 → PB14 optional same-freq 2nd ch) |
 | PWM-B (indep. freq) | **TIM16_CH1 → PB8** |
 | PWM-C (indep. freq, complementary pair) | **TIM17_CH1 → PB9, CH1N → PB7** (dead-time pair) |
-| PWM-D (advanced group) | **TIM1: CH1 → PA8⚠, CH2N → PB14, CH3N → PB1 (LED2!)** — 3 phased/SPWM outputs, BKIN unused |
+| PWM-D (advanced group) | **TIM1: CH1 → PA8 ✅ (approved — RS485 sacrificed), CH2N → PB14, CH3N → PB1 (LED2!)** — 3 phased/SPWM outputs, BKIN unused |
 | PWM-E (32-bit, existing) | **TIM5_CH1 → PH10** (as today; CH2/CH3 held in reserve) |
 | PWM-F (spare pair) | TIM4_CH1/CH2 → PD12/PD13 (if ever needed) |
 | **LA group 1 (sync)** | **PH8, PH9, PH11, PH12, PH13, PH14, PH15 — 7 inputs, one byte, unloaded, unpulled** |
@@ -245,10 +245,10 @@ PWM keeps Port B, LA takes Port H (+ D as group 2):
 | Static digital out | PA0, PA15, PG9, PG10, PG12, PE3, PI0, PI1, PI2, PB0/PB1 (LEDs), PD11… (pick per need; all on headers) |
 | Static digital in | any of the LA pins when not capturing + PA0/PA15… |
 
-Cost: PA8 for TIM1 still needs the RS485 decision; TIM5 grows to
-CH2/CH3 only by giving LA back PH11/PH12 (7→5) — Plan A keeps
-TIM5 single and lets TIM1 be the phased trio instead. If RS485
-must live, TIM1 runs on PB14+PB1 only (2 outputs) — still useful.
+The one remaining trade inside Plan A: TIM5 grows to CH2/CH3 only
+by giving LA back PH11/PH12 (7→5) — Plan A keeps TIM5 single and
+lets TIM1 be the phased trio instead. PA8 is approved for TIM1_CH1
+(RS485 sacrificed), so the trio is complete.
 
 **PLAN B — LA-max on Port B.** LA = PB3, PB4, PB7, PB8, PB9, PB14,
 PB15 (+PB5⚠ = 8 with the backlight caveat), u16 reads; PWM retreats
@@ -325,7 +325,7 @@ back). LA capture rides ENF-STREAM as a new session payload type
 
 ---
 
-## 5. THE CubeMX CHECKLIST (for your config pass — Plan A)
+## 5. THE CubeMX CHECKLIST — FINAL (Plan A, ENF-approved 2026-10-21)
 
 Per the template contract (§9 of HARDWARE_EPOCH): Cube only enables
 clocks, pins and DMA plumbing; the library owns all runtime values.
@@ -394,17 +394,21 @@ map printed from this table once silkscreen-verified.
 
 ---
 
-## 7. OPEN DECISIONS FOR ENF
+## 7. DECISIONS — TAKEN BY ENF (2026-10-21)
 
-1. **Plan A or Plan B** (§3)? A is my recommendation (7-in LA +
-   5 PWM timebases + a dead-time pair; B trades two timebases and
-   the pair for an 8th LA pin).
-2. **RS485**: may PA8 go to TIM1_CH1 (killing RS485 direction
-   control), or does RS485 live (TIM1 runs 2 outputs)?
-3. **Three-phase**: signal-level 3-phase (TIM5/TIM1 trios with
-   pattern tables) is covered; a true 6-gate power bridge is a
-   next-board or gate-driver-IC decision — confirm signal-level is
-   the goal for this board.
-4. **LCD / camera / touch**: Plan A treats the FPCs as unloaded
-   forever on this board. Confirm none will be populated in this
-   product's life (else PH9/PH11–PH15/PB8/PB9 nets get a tenant).
+1. **Allocation: PLAN A.** LA group 1 = Port H byte (PH8, PH9, PH11,
+   PH12, PH13, PH14, PH15); LA group 2 = Port D (PD2–PD7); PWM on
+   Port B (TIM12 PB15/PB14, TIM16 PB8, TIM17 PB9+PB7 pair, TIM1 trio,
+   TIM5 PH10).
+2. **PA8 → TIM1_CH1 approved; RS485 is sacrificed on this board**
+   (the SP3485's direction pin becomes our PWM; its 10 kΩ pull-down
+   stays as a benign load).
+3. **Three-phase = signal-level** (TIM1/TIM5 trios + pattern
+   tables); no gate-driver stage on this board.
+4. **LCD / camera / touch FPCs will never be populated** in this
+   product's life — their nets (PH9/PH11–PH15, PB8/PB9, PD2–PD7…)
+   are free tenants for LA/PWM/DIO permanently.
+
+Next: ENF runs the §5 CubeMX pass and pushes the new .ioc; the
+implementation round (firmware `enf_dio`, descriptor v2 on both
+ends, the C# output/LA racks, mirrors, bench cards) syncs onto it.
