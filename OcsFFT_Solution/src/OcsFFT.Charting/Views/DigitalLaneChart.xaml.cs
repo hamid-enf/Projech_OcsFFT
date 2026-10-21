@@ -1226,9 +1226,14 @@ namespace Enf.OcsFFT.Charting.Views
                 DragDirections = SciChart.Charting.XyDirection.XDirection,
                 Stroke = new System.Windows.Media.SolidColorBrush(
                     System.Windows.Media.Color.FromRgb(r, g, b)),
-                StrokeThickness = 1
+                StrokeThickness = 1,
+                ShowLabel = false   // R150: the stock label bled over the rail at the edge
             };
-            marker.DragDelta += delegate { OnTimeMarkerMoved(slot); };
+            marker.DragDelta += delegate
+            {
+                ClampTimeMarkersToView();   // R150: dragged-out clamps LIVE
+                OnTimeMarkerMoved(slot);
+            };
             marker.DragEnded += delegate
             {
                 ClampTimeMarkersToView();   // R149: never park outside
@@ -1391,6 +1396,19 @@ namespace Enf.OcsFFT.Charting.Views
                 // both rode the same edge: keep them distinguishable
                 if (b.Value + inset <= cHi) b = b.Value + inset;
                 else if (a.Value - inset >= cLo) a = a.Value - inset;
+            }
+            foreach (BoxAnnotation box in _measureRegions)
+            {
+                if (box == null) continue;
+                double x1 = Convert.ToDouble(box.X1);
+                double x2 = Convert.ToDouble(box.X2);
+                double nx1 = Math.Max(cLo, Math.Min(cHi, x1));
+                double nx2 = Math.Max(cLo, Math.Min(cHi, x2));
+                if (nx1 != x1 || nx2 != x2)
+                {
+                    box.X1 = nx1;
+                    box.X2 = nx2;
+                }
             }
             for (int slot = 0; slot < 2; slot++)
             {
@@ -1932,6 +1950,7 @@ namespace Enf.OcsFFT.Charting.Views
                 }
                 catch (Exception) { /* the full-width fraction above */ }
                 PanX(-frac);   // the content follows the mouse
+                ClampTimeMarkersToView();   // R150: same-frame, event-order-proof
                 _timePanGrabX = e.GetPosition(Chart).X;
             }
             e.Handled = true;
@@ -1942,6 +1961,7 @@ namespace Enf.OcsFFT.Charting.Views
             _ctrlZoomActive = false;
             if (!_timePanActive) { if (Chart.IsMouseCaptured) Chart.ReleaseMouseCapture(); e.Handled = true; return; }
             _timePanActive = false;
+            ClampTimeMarkersToView();   // R150: settle on release
             if (Chart.IsMouseCaptured) Chart.ReleaseMouseCapture();
             e.Handled = true;
         }

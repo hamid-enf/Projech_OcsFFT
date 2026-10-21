@@ -36,7 +36,7 @@
 
                 <TextBlock Text="Preview:" VerticalAlignment="Center" Margin="18,0,6,0" />
                 <ComboBox x:Name="PeriodsCombo" MinWidth="108" SelectedIndex="1" SelectionChanged="OnPeriodsChanged"
-                          ToolTip="How many periods of the SLOWEST timer group the preview window spans (faster groups show proportionally more cycles). Zoom/pan the chart freely afterwards — the render is exact at every zoom.">
+                          ToolTip="How many full repeats of the slowest signal the drawing shows at once. 1 = one single cycle, big and clear (best for checking dead-time and edge timing). More periods = a wider view, good for checking how channels line up. This changes ONLY the drawing — never what goes to the board.">
                     <ComboBoxItem Content="1 period" />
                     <ComboBoxItem Content="2 periods" />
                     <ComboBoxItem Content="4 periods" />

@@ -442,10 +442,37 @@ namespace Enf.OcsFFT.Core.Signals
             return j + (x[j] - mid) / (x[j] - x[j + 1]);
         }
 
+        // R150 (his bench's CH2 card caught the flat guess): the
+        // born-high anchor's fractional rise. The pulse started BEFORE
+        // the block, so the rise was never observed — guessing
+        // stamp - 0.5 flat is exact for a boundary-aligned square, but
+        // a sine born just after its crossing read 0.477 for a true
+        // 0.500. When the first step is still RISING (x[r+1] > x[r] >
+        // mid), the edge is extrapolated back linearly and clamped to
+        // one sample; otherwise (flat/falling — the crossing is
+        // unknowable) the stamp - 0.5 edge-share stands. Mirror-proven
+        // never-worse than the flat guess; the anchor cycle still
+        // measures the OBSERVED segment, honestly.
+        private static double AnchorFrac(double[] x, int r, double mid)
+        {
+            if (r + 1 < x.Length)
+            {
+                double slope = x[r + 1] - x[r];
+                if (slope > 0.0 && x[r] > mid)
+                {
+                    double frac = r - (x[r] - mid) / slope;
+                    if (frac < r - 1.0) frac = r - 1.0;
+                    if (frac > r) frac = r;
+                    return frac;
+                }
+            }
+            return r - 0.5;
+        }
+
         private static double DutyRefined(double[] x, int r, int f, double mid,
             int riseLimit, int count, bool epochAnchor)
         {
-            double riseFrac = epochAnchor ? r - 0.5
+            double riseFrac = epochAnchor ? AnchorFrac(x, r, mid)
                 : RefineRiseAtMid(x, r, mid, riseLimit);
             double fallFrac = RefineFallAtMid(x, f, mid, r);
             double duty = (fallFrac - riseFrac) / count;

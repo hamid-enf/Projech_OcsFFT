@@ -100,7 +100,24 @@ def refine_fall(x, stamp, mid, limit):
         return stamp - 0.5
     return j + (x[j] - mid) / (x[j] - x[j + 1])
 
-def duties(samples, refined, breaks=()):
+def anchor_frac(x, r, mid):
+    """The born-high anchor's fractional rise (R150 adjudication —
+    his bench selftest's CH2 card caught v1): the pulse started
+    BEFORE the block, so the rise was never observed. v1 guessed
+    stamp-0.5 flat — exact for a boundary-aligned square, but a
+    sine born mid-pulse read 0.477 for a true 0.500 (the guess sat
+    half a sample from the real crossing). v2: when the first step
+    is still RISING (x[r+1] > x[r] > mid), extrapolate the edge
+    back linearly, clamped to one sample; otherwise (flat/falling —
+    the crossing is unknowable) keep the -0.5 edge-share."""
+    if r + 1 < len(x):
+        slope = x[r + 1] - x[r]
+        if slope > 0 and x[r] > mid:
+            frac = r - (x[r] - mid) / slope
+            return max(r - 1.0, min(float(r), frac))
+    return r - 0.5
+
+def duties(samples, refined, breaks=(), anchor_v2=True):
     rising, falling, mid, band = walk(samples, breaks)
     out = []
     fc = 0
@@ -122,7 +139,7 @@ def duties(samples, refined, breaks=()):
             out.append((f - r) / count)
         else:
             if r == epoch_start:
-                fr = r - 0.5                      # the epoch anchor
+                fr = anchor_frac(samples, r, mid) if anchor_v2 else r - 0.5
             else:
                 fr = refine_rise(samples, r, mid, max(prev_falling, epoch_start - 1))
             ff = refine_fall(samples, f, mid, r)
@@ -145,7 +162,7 @@ def t_cards():
     old, new = duties(d3, False), duties(d3, True)
     check("30%: 9 cycles both laws", len(old) == 9 and len(new) == 9)
     check("30%: old exact", all(abs(v - 0.3) < 1e-12 for v in old))
-    check("30%: refined exact (born-high anchor -0.5)",
+    check("30%: refined exact (born-high anchor)",
           all(abs(v - 0.3) < 1e-12 for v in new), f"{new[0]!r}")
     # mixed amplitudes: big 0..10 then small 4..6 (cycle 2 = the small)
     mx = [(0.0 if (i % 10) < 5 else 10.0) for i in range(20)] +          [(4.0 if (i % 10) < 5 else 6.0) for i in range(20, 40)]
@@ -163,6 +180,27 @@ def t_cards():
             rot[1 + c * 100 + i] = 1.0
     new = duties(rot, True)
     check("rotary: 9 cycles of exactly 0.3", len(new) == 9 and all(abs(v - 0.3) < 1e-12 for v in new))
+    # R150: the CH2-class fixture his selftest runs (5 kHz sine at
+    # 100 kS/s = 20 samples/period, +0.3 phase, 20k cycles): EVERY
+    # cycle within 0.02 of 0.5 (v1's flat -0.5 anchor failed cycle 0
+    # at 0.0227 — the only failure; the extrapolation lands it)
+    ch2 = [math.sin(2.0 * math.pi * 5000.0 * i / 100000.0 + 0.3) for i in range(4000)]
+    new = duties(ch2, True)
+    worst = max(abs(v - 0.5) for v in new)
+    check("CH2 sine: every cycle within 0.02 (anchor v2)", worst <= 0.02, f"worst {worst:.4f} first {new[0]:.4f}")
+    # born at other phases: the anchor cycle measures the OBSERVED
+    # segment (its rise precedes the block — unknowable), so the law
+    # pins: every OBSERVED-rise cycle within 0.02, and the anchor
+    # extrapolation never worse than the flat -0.5 guess
+    for ph in (0.8, 1.2, 2.0):
+        xx = [math.sin(2.0 * math.pi * 5000.0 * i / 100000.0 + ph) for i in range(2000)]
+        dd = duties(xx, True)
+        d1 = duties(xx, True, anchor_v2=False)
+        w = max(abs(v - 0.5) for v in dd[1:])
+        check(f"sine phase {ph}: observed cycles within 0.02", w <= 0.02, f"worst {w:.4f}")
+        check(f"sine phase {ph}: anchor v2 never worse than v1",
+              abs(dd[0] - 0.5) <= abs(d1[0] - 0.5) + 1e-12,
+              f"v2 {dd[0]:.4f} v1 {d1[0]:.4f}")
     # the plain 50% square
     sq = [1.0 if (i % 20) < 10 else 0.0 for i in range(200)]
     new = duties(sq, True)

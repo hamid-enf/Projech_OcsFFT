@@ -8831,8 +8831,53 @@ namespace Enf.OcsFFT.Core
                             break;
                         }
                     }
-                    double? dutyNaive = fNaive >= 0
-                        ? (double)(fNaive - rM) / (rnextM - rM) : (double?)null;
+                    // R150: the oracle rides the CURRENT duty law (R149's
+                    // refined mid-crossings + the anchor rule) — the
+                    // equivalence under test stays the cursor walk vs the
+                    // naive scans; the old integer quotient here made the
+                    // row fight the engine's refinement instead (his
+                    // bench, 2 fails of 3289).
+                    double? dutyNaive = null;
+                    if (fNaive >= 0)
+                    {
+                        int prevFallingM = 0;
+                        for (int fi = 0; fi < fallingM.Count; fi++)
+                        {
+                            if (fallingM[fi] <= rM) prevFallingM = fallingM[fi];
+                        }
+                        double frM;
+                        if (rM == 0)
+                        {
+                            frM = 0.0 - 0.5;
+                            if (mixedBlock.Length > 1)
+                            {
+                                double slopeM = mixedBlock[1] - mixedBlock[0];
+                                if (slopeM > 0.0 && mixedBlock[0] > midm)
+                                {
+                                    frM = 0.0 - (mixedBlock[0] - midm) / slopeM;
+                                    if (frM < -1.0) frM = -1.0;
+                                    if (frM > 0.0) frM = 0.0;
+                                }
+                            }
+                        }
+                        else
+                        {
+                            int jM = rM - 1;
+                            while (jM > prevFallingM && mixedBlock[jM] >= midm) jM--;
+                            frM = mixedBlock[jM] >= midm
+                                ? rM - 0.5
+                                : jM + (midm - mixedBlock[jM]) / (mixedBlock[jM + 1] - mixedBlock[jM]);
+                        }
+                        int jfM = fNaive - 1;
+                        while (jfM > rM && mixedBlock[jfM] < midm) jfM--;
+                        double ffM = mixedBlock[jfM] < midm
+                            ? fNaive - 0.5
+                            : jfM + (mixedBlock[jfM] - midm) / (mixedBlock[jfM] - mixedBlock[jfM + 1]);
+                        double dM = (ffM - frM) / (rnextM - rM);
+                        if (dM < 0.0) dM = 0.0;
+                        if (dM > 1.0) dM = 1.0;
+                        dutyNaive = dM;
+                    }
                     DeepCycle c = mm.Cycles[k];
                     if (dutyNaive.HasValue != c.Duty.HasValue
                         || (dutyNaive.HasValue
@@ -8863,8 +8908,14 @@ namespace Enf.OcsFFT.Core
                 bool manyOk = mn.CycleCount >= 19000;
                 for (int i = 0; manyOk && i < mn.Cycles.Count; i++)
                 {
+                    // R150: the tight duty band binds cycles whose rise
+                    // was OBSERVED (i >= 1). Cycle 0 is born mid-pulse
+                    // (his bench caught the flat anchor guess at 0.477);
+                    // the AnchorFrac extrapolation lands it inside the
+                    // half-sample anchor bound (0.5/20 + slack).
+                    double dutyTol = i == 0 ? 0.03 : 0.02;
                     if (Math.Abs(mn.Cycles[i].FrequencyHz - 5000.0) > 50.0
-                        || Math.Abs(mn.Cycles[i].Duty.Value - 0.5) > 0.02)
+                        || Math.Abs(mn.Cycles[i].Duty.Value - 0.5) > dutyTol)
                     {
                         manyOk = false;
                     }

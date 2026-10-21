@@ -59,7 +59,7 @@
         </Border>
         <!-- D-7: the chart cell (the hover canvas + box ride INSIDE it, in
              chart-relative coordinates). -->
-        <Grid x:Name="ChartCell" Grid.Column="1">
+        <Grid x:Name="ChartCell" Grid.Column="1" ClipToBounds="True">
             <s:SciChartSurface Grid.Column="1" x:Name="Chart"
                                Background="#FF1E1E22"
                                s:VisualXcceleratorEngine.IsEnabled="True"

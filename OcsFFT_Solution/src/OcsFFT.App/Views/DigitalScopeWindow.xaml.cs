@@ -45,6 +45,8 @@ namespace Enf.OcsFFT.App.Views
     {
         private readonly PerformanceProfile _profile;
         private readonly DispatcherTimer _statusTimer;
+        private readonly DispatcherTimer _liveTimer = new DispatcherTimer(); // R150: ~12 Hz live-send throttle
+        private bool _sliderSync;          // R150: slider <-> text-box two-way guard
 
         // the rack model — one group per TIMER (a shared frequency),
         // one row per output (own enable/duty/polarity)
@@ -66,6 +68,9 @@ namespace Enf.OcsFFT.App.Views
             public PwmGroup Group;
             public CheckBox EnableBox;
             public TextBox DutyBox;
+            public Slider DutySlider;         // R150 (his ask): the live duty fader
+            public CheckBox LiveBox;          // R150: ticked = slider drives the pin
+            public bool LivePending;          // R150: a throttled send is owed
             public CheckBox InvertBox;
             public TextBlock Readout;
             public double DutyFraction;       // parsed (0..1) for the render
@@ -113,6 +118,8 @@ namespace Enf.OcsFFT.App.Views
             _statusTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
             _statusTimer.Tick += OnStatusTick;
             _statusTimer.Start();
+            _liveTimer.Interval = TimeSpan.FromMilliseconds(80);
+            _liveTimer.Tick += OnLiveTimerTick;
 
             Closed += OnWindowClosed;
             RefreshBoard();
@@ -387,6 +394,46 @@ namespace Enf.OcsFFT.App.Views
             line.Children.Add(apply);
             panel.Children.Add(line);
 
+            // R150 (his ask): the LIVE duty fader — a 0..100 slider and
+            // its enable tick under the Apply line. Ticked, the slider
+            // drives the pin's duty in real time (the frequency is
+            // never touched); unticked, the slider is just a faster
+            // way to set the box.
+            var liveLine = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Margin = new Thickness(28, 4, 0, 0)
+            };
+            row.LiveBox = new CheckBox
+            {
+                Content = "Live",
+                VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = "Tick to drive THIS pin's duty from the slider in real time (needs a connected board; the frequency never moves). Unticking keeps the last duty on the pin."
+            };
+            row.LiveBox.Checked += delegate { OnLiveToggled(row, true); };
+            row.LiveBox.Unchecked += delegate { OnLiveToggled(row, false); };
+            liveLine.Children.Add(row.LiveBox);
+            row.DutySlider = new Slider
+            {
+                Minimum = 0,
+                Maximum = 100,
+                Value = 50,
+                Width = 170,
+                Margin = new Thickness(8, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                IsMoveToPointEnabled = true,
+                ToolTip = "Duty fader (percent). With Live ticked it drives the pin directly; fine-tune the last digits in the % box above."
+            };
+            row.DutySlider.ValueChanged += delegate { OnDutySliderChanged(row); };
+            liveLine.Children.Add(row.DutySlider);
+            liveLine.Children.Add(new TextBlock
+            {
+                Text = "%",
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(4, 0, 0, 0)
+            });
+            panel.Children.Add(liveLine);
+
             row.Readout = new TextBlock
             {
                 FontFamily = new FontFamily("Consolas"),
@@ -406,7 +453,28 @@ namespace Enf.OcsFFT.App.Views
         {
             if (_building) return;
             SolveAll();
+            SyncSlidersFromBoxes();
             RenderPreview();
+        }
+
+        // R150: typed duties raise their fader thumbs (the slider is a
+        // view of the box, never a second truth).
+        private void SyncSlidersFromBoxes()
+        {
+            if (_sliderSync) return;
+            _sliderSync = true;
+            foreach (PwmRow row in _rows)
+            {
+                double dutyPct;
+                if (row.DutySlider != null && row.DutyBox != null
+                    && double.TryParse((row.DutyBox.Text ?? "").Trim(),
+                        NumberStyles.Float, CultureInfo.InvariantCulture, out dutyPct)
+                    && dutyPct >= 0 && dutyPct <= 100)
+                {
+                    row.DutySlider.Value = dutyPct;
+                }
+            }
+            _sliderSync = false;
         }
 
         private void OnPeriodsChanged(object sender, SelectionChangedEventArgs e)
@@ -669,6 +737,109 @@ namespace Enf.OcsFFT.App.Views
             SolveAll();
             List<PwmAction> actions;
             if (TryCollectActions(row, out actions)) SendActions(actions);
+        }
+
+        // ==================================================================
+        // R150: the live duty fader engine. The slider writes the %
+        // box (one source of truth — SolveAll/preview follow through
+        // the usual edit path) and owes a WIRE send, throttled to
+        // ~12 Hz with trailing-edge delivery: a fast drag sends the
+        // latest value, never a queue of stale ones. Frequency is
+        // NEVER touched here — the send reuses the group's current
+        // PSC/ARR plan and only the CCR moves. The echo readout
+        // still renders the board's verdict.
+        // ==================================================================
+        private void OnDutySliderChanged(PwmRow row)
+        {
+            if (_building || _sliderSync || row.DutyBox == null) return;
+            _sliderSync = true;
+            row.DutyBox.Text = row.DutySlider.Value.ToString("0.###", CultureInfo.InvariantCulture);
+            _sliderSync = false;
+            if (row.LiveBox.IsChecked == true) ScheduleLiveSend(row);
+        }
+
+        private void OnLiveToggled(PwmRow row, bool on)
+        {
+            if (_building) return;
+            if (on && !_hardwareLive)
+            {
+                row.LiveBox.IsChecked = false;
+                HintText.Text = "Live needs a connected board first (Refresh board) — nothing was sent.";
+                return;
+            }
+            if (on)
+            {
+                // a (main + N) pair shares ONE compare register — two
+                // faders on it would fight; the latest tick wins the pair
+                foreach (PwmRow other in _rows)
+                {
+                    if (other != row
+                        && other.Info.Timer == row.Info.Timer
+                        && other.Info.Channel == row.Info.Channel
+                        && other.LiveBox.IsChecked == true)
+                    {
+                        other.LiveBox.IsChecked = false;
+                    }
+                }
+                ScheduleLiveSend(row);   // the pin matches the slider NOW
+            }
+            else row.LivePending = false;    // the pin keeps its last duty
+        }
+
+        private void ScheduleLiveSend(PwmRow row)
+        {
+            row.LivePending = true;
+            if (!_liveTimer.IsEnabled) _liveTimer.Start();
+        }
+
+        private void OnLiveTimerTick(object sender, EventArgs e)
+        {
+            if (_applyBusy) return;   // an Apply is on the wire — next tick
+            var actions = new List<PwmAction>();
+            foreach (PwmRow row in _rows)
+            {
+                if (!row.LivePending) continue;
+                row.LivePending = false;
+                if (row.LiveBox.IsChecked != true || row.EnableBox.IsChecked != true) continue;
+                List<PwmAction> one;
+                if (TryCollectActions(row, out one)) actions.AddRange(one);
+            }
+            if (actions.Count == 0) { _liveTimer.Stop(); return; }
+            Enf.OcsFFT.Transport.EnfDevice board =
+                Enf.OcsFFT.App.Services.ScopeTapHub.LiveBoard;
+            if (!_hardwareLive || board == null) { _liveTimer.Stop(); return; }
+            _applyBusy = true;
+            Enf.OcsFFT.Transport.EnfDevice captured = board;
+            List<PwmAction> work = actions;
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate
+            {
+                var echoes = new Dictionary<int, Enf.OcsFFT.Transport.EnfPwmEcho>();
+                string failure = null;
+                try
+                {
+                    foreach (PwmAction action in work)
+                    {
+                        echoes[action.Row.OutputIndex] = captured.SetPwm(action.Run);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    failure = ex.Message;
+                }
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    _applyBusy = false;
+                    foreach (PwmRow row in _rows)
+                    {
+                        Enf.OcsFFT.Transport.EnfPwmEcho echo;
+                        if (echoes.TryGetValue(row.OutputIndex, out echo))
+                        {
+                            row.Readout.Text = DescribeEcho(echo, row);
+                        }
+                    }
+                    if (failure != null) HintText.Text = "⚠ Live send failed — " + failure;
+                }));
+            });
         }
 
         private void OnStopAll(object sender, RoutedEventArgs e)

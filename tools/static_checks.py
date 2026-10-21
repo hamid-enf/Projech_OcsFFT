@@ -6673,7 +6673,11 @@ def check_r239_display_reads_round():
     # simulator. The LAW survives in the preview renderer: BOTH of its
     # pushes (restore-the-user-view / refit) use the silent form, and no
     # announcing 2-arg SetViewWindow exists in the window.
-    if win.count("SetViewWindow(") != 2 or win.count(", false);") != 2:
+    # R150: the old counting proxy (every ", false);" in the file) broke
+    # on the live fader's delegate; the check now reads the semantic —
+    # every SetViewWindow call in the window IS the silent 3-arg form.
+    _svw = re.findall(r"SetViewWindow\([^;]*?\);", win)
+    if len(_svw) != 2 or any(not c.endswith(", false);") for c in _svw):
         problems.append("ALL the preview renderer's pushes must be the SILENT 3-arg form (the R239 law, the renderer's edition)")
 
     # (2) the window control + the early-fire guard
@@ -17633,6 +17637,64 @@ def check_gpt_f15_lock_instrument():
 
     return problems
 
+
+def check_r150_live_fader_round():
+    """R150 — THE LIVE-FADER ROUND (his bench report on R149: two
+    self-test fails, the marker STILL bled left on pan, plus his
+    order — a live 0..100 duty slider per channel under Apply):
+    (a) the DeepMeasure born-high anchor gains the bounded
+    extrapolation (AnchorFrac) and the two R282i cards ride the
+    CURRENT duty law; (b) the marker leak gets every door shut —
+    ClipToBounds on the chart cell, no stock label, live clamp on
+    marker DragDelta and synchronously in the pan, boxes clamped
+    too; (c) the PWM rack grows the Live fader: a per-row Slider +
+    Live tick, two-way with the % box, throttled trailing-edge
+    sends that move ONLY the CCR through the group's current plan,
+    echo-truth readouts, pair mutual-exclusion."""
+    problems = []
+    sig = os.path.join(SOLUTION, "src")
+
+    deep = read_text(os.path.join(sig, "OcsFFT.Core", "Signals", "DeepMeasure.cs")).decode("utf-8-sig")
+    if "private static double AnchorFrac" not in deep:
+        problems.append("DeepMeasure must carry the bounded anchor extrapolation (AnchorFrac)")
+    if "r - (x[r] - mid) / slope" not in deep:
+        problems.append("the unobserved rise must be extrapolated back linearly (clamped to one sample)")
+
+    cases = read_text(os.path.join(sig, "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig")
+    if "the oracle rides the CURRENT duty law" not in cases:
+        problems.append("R282i row 1 must ride the refined duty law (R150)")
+    if "double dutyTol = i == 0 ? 0.03 : 0.02;" not in cases:
+        problems.append("R282i row 2 must bind the anchor cycle to its half-sample bound (R150)")
+
+    xaml = read_text(os.path.join(sig, "OcsFFT.Charting", "Views", "DigitalLaneChart.xaml")).decode("utf-8-sig")
+    if 'x:Name="ChartCell" Grid.Column="1" ClipToBounds="True"' not in xaml:
+        problems.append("the chart cell must CLIP (nothing from the surface paints onto the app's panels)")
+
+    facade = read_text(os.path.join(sig, "OcsFFT.Charting", "Views", "DigitalLaneChart.xaml.cs")).decode("utf-8-sig")
+    if "ShowLabel = false" not in facade:
+        problems.append("the stock marker label (edge bleed) must stay retired (R150)")
+    clamps = facade.count("ClampTimeMarkersToView();")
+    if clamps < 5:
+        problems.append("the clamp must ride every door (view change, marker drag live+end, pan move+up); found %d" % clamps)
+    if "foreach (BoxAnnotation box in _measureRegions)" not in facade:
+        problems.append("the measurement boxes must clamp with the markers (R150)")
+
+    rack = read_text(os.path.join(sig, "OcsFFT.App", "Views", "DigitalScopeWindow.xaml.cs")).decode("utf-8-sig")
+    for token, why in (
+        ("public Slider DutySlider;", "the per-channel duty fader"),
+        ("public CheckBox LiveBox;", "the live enable tick"),
+        ('Content = "Live"', "the tick reads Live"),
+        ("IsMoveToPointEnabled = true", "click-to-jump fader"),
+        ("FromMilliseconds(80)", "the ~12 Hz trailing-edge live throttle"),
+        ("ScheduleLiveSend(row)", "live sends owed, never queued stale"),
+        ("TryCollectActions(row, out one)", "live sends ride the group's current plan (freq untouched)"),
+        ("faders on it would fight", "pair mutual-exclusion law"),
+        ("SyncSlidersFromBoxes()", "typed duties raise the thumbs"),
+        ("row.DutyBox.Text = row.DutySlider.Value.ToString", "the box stays the one truth"),
+    ):
+        if token not in rack:
+            problems.append("the PWM rack must carry " + why + " ('" + token + "')")
+    return problems
 
 CHECKS = [
     ("UTF-8 BOM on all sources", check_bom),
@@ -36369,7 +36431,7 @@ def check_r149_duty_precision_round():
     sig = os.path.join(SOLUTION, "src")
 
     deep = read_text(os.path.join(sig, "OcsFFT.Core", "Signals", "DeepMeasure.cs")).decode("utf-8-sig")
-    for token in ("RefineRiseAtMid", "RefineFallAtMid", "DutyRefined"):
+    for token in ("RefineRiseAtMid", "RefineFallAtMid", "DutyRefined", "AnchorFrac"):
         if token not in deep:
             problems.append("DeepMeasure must carry the mid-refinement ('" + token + "')")
     if "Duty = f >= 0 ? (double)(f - r) / count" in deep:
@@ -36412,6 +36474,7 @@ def check_r149_duty_precision_round():
 
 
 CHECKS.extend([
+    ("R150 the live-fader round (his bench: 2 selftest fails on the new duty law's anchor + the marker leak persisted + his order for a per-channel live duty slider under Apply): AnchorFrac's bounded extrapolation lands the born-mid-pulse cycle (R282i cards ride the current law); the marker leak is closed at every door (ClipToBounds cell, no stock label, live+pan-synchronous clamps, boxes too); each PWM channel grows a 0..100 Live fader — two-way with the % box, ~12 Hz trailing-edge sends moving only the CCR, pair mutual-exclusion, echo-truth readouts. Mirror: mirror_r149_duty_precision.py (38 laws)", check_r150_live_fader_round),
     ("R149 the duty-precision round (his bench: duty decimals too weak + a marker visual bug + ONE stale selftest golden): DeepMeasure duty refines both edges to their MID crossings (the integer (f-r)/count law retires; every pinned fixture stays exact); LaneMeasurements duty becomes the span ratio with a reported resolution (the trailing-high flaw dies); F3 percent everywhere duty is read; the facade clamps time markers into the visible window + hard-limits the X axis to the data region (no more marker in the rail); WireSelfTest's full-frame golden trued to the CRC-16 v2 literal with the v1-rejection card beside it. Mirror-first: mirror_r149_duty_precision.py (31 laws)", check_r149_duty_precision_round),
 ])
 
