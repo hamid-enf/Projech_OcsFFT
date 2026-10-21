@@ -36196,6 +36196,15 @@ def check_r147_c01_wire_v2():
     st = body("OcsFFT_Solution", "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")
     if "454E0A0207000102CF8E" not in st or "454E00000000C084" not in st:
         problems.append("the v2 bench goldens drifted (R147)")
+    # R149 (his bench selftest caught the class): a wire-format change
+    # must sweep EVERY card's golden — WireSelfTest's full-frame card
+    # kept the v1 hex for a whole round while the codec (rightly)
+    # emitted v2. Pin the card's hex + the v1-rejection card here.
+    wst = body("OcsFFT_Solution", "src", "OcsFFT.Transport", "WireSelfTest.cs")
+    if "454E201E0700003412000003666666666666E63F000000000000D0BF000000000000F03FD89F" not in wst:
+        problems.append("WireSelfTest's full-frame golden is not the v2 (CRC-16) literal (R149)")
+    if "the literal v1 frame (CRC-8) is rejected" not in wst:
+        problems.append("WireSelfTest must pin the v1 literal as rejected (R147's law, wired in R149)")
     if "R147/C-01" not in st:
         problems.append("the R147 bench cards are gone")
     mirror = os.path.join(root, "tools", "mirrors", "mirror_r147_wire_v2.py")
@@ -36321,6 +36330,89 @@ def check_r148_pwm_outputs_round():
 
 CHECKS.extend([
     ("R148 the Digital Output becomes real: SET_PWM 0x19 + descriptor v2 (0x40/0x41/0x42) + caps 0x11F in firmware (the CCER-law engine — HAL Start/Stop retire, they kill the whole timer), PwmClockSolver + the caps plumbing + the echo-verified SetPwm on the host, and the rack window BUILT from the board's own descriptor (no descriptor -> Apply locked, the ASSUMED table previews only; the simulator retires from the window). Mirror-first: mirror_r148_pwm_outputs.py (65 laws) + the C batteries (185/130) + the C# selftest goldens", check_r148_pwm_outputs_round),
+])
+
+
+def check_r149_duty_precision_round():
+    """R149 — THE DUTY-PRECISION ROUND (his bench verdict on R148:
+    the PWM measured on the oscilloscope read duty with weak
+    decimals — «انتظار دارم دقت محاسبات دیوتی سایکل در حد 3 رقم
+    اعشار باشه»). THREE fixes + one bug he surfaced:
+    (1) THE STALE GOLDEN: his core self-test failed ONE card —
+    WireSelfTest still expected the v1 CRC-8 frame after R147 moved
+    the wire to CRC-16 (the codec was right; the card was stale —
+    R147's check pinned SelfTestCases' goldens but not this one;
+    the R147 check now pins it too). The card is trued to the v2
+    literal (D89F) + a decode roundtrip + the v1-rejection card.
+    (2) THE MARKER VISUAL BUG: a panned-out time marker painted
+    into the chart's left margin over the lane rail. The facade
+    now clamps markers into the visible window intersected with
+    the data extent on every X view change (+ on drag end), and
+    the X axis carries a hard VisibleRangeLimit at the data
+    region (the markers-in-view law, whole-life edition).
+    (3) THE DUTY LAW: DeepMeasure's per-cycle duty was an integer
+    ratio (f-r)/count — 2 % steps at 50 samples/period and a
+    phase-lock bias no averaging washes out. The numerator now
+    refines both edges to their MID crossings (linear scan-back
+    from the Schmitt stamps; born-high anchor at stamp-0.5) over
+    the same integer period — every pinned fixture (triangle,
+    born-high 30 %, seam, mixed, rotary) stays EXACT because the
+    refinements cancel on hard steps (the mirror proves all of
+    them). LaneMeasurements: the span-ratio estimator (the old
+    mean-ratio counted a trailing complete high outside the
+    rise span — read 100 % for a 50 % lane) + a reported
+    one-sample resolution. Displays: F3 percent everywhere duty
+    is read (scope table/cells/aggregate, the LA summary, the
+    PWM rack's echo readout). Mirror-first:
+    mirror_r149_duty_precision.py (31 laws)."""
+    problems = []
+    sig = os.path.join(SOLUTION, "src")
+
+    deep = read_text(os.path.join(sig, "OcsFFT.Core", "Signals", "DeepMeasure.cs")).decode("utf-8-sig")
+    for token in ("RefineRiseAtMid", "RefineFallAtMid", "DutyRefined"):
+        if token not in deep:
+            problems.append("DeepMeasure must carry the mid-refinement ('" + token + "')")
+    if "Duty = f >= 0 ? (double)(f - r) / count" in deep:
+        problems.append("the integer duty law must stay RETIRED (R149)")
+    lane = read_text(os.path.join(sig, "OcsFFT.Core", "Signals", "LaneMeasurements.cs")).decode("utf-8-sig")
+    if "100.0 * highSamples / spanSamples" not in lane or "DutyResolutionPercent" not in lane:
+        problems.append("the lane duty must be the span ratio with a reported resolution (R149)")
+    if "HighMeanSeconds / report.PeriodMeanSeconds" in lane or "report.HighMeanSeconds / report.PeriodMeanSeconds" in lane:
+        problems.append("the mean-ratio duty must stay RETIRED (the trailing-high flaw)")
+    if 'Format(DutyCyclePercent, "F3")' not in lane:
+        problems.append("the LA summary must show duty to three decimals (R149)")
+
+    chart = read_text(os.path.join(sig, "OcsFFT.Charting", "Views", "DigitalLaneChart.xaml.cs")).decode("utf-8-sig")
+    for token in ("private void ClampTimeMarkersToView()",
+                  "VisibleRangeChanged += delegate { ClampTimeMarkersToView(); }",
+                  "axis.VisibleRangeLimit = _navX.Span > 0"):
+        if token not in chart:
+            problems.append("the facade's marker/view law must carry '" + token + "'")
+
+    osc = read_text(os.path.join(sig, "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
+    if "(m.Duty * 100.0).ToString(\"F1\"" in osc or "(m.Duty * 100).ToString(\"F1\"" in osc:
+        problems.append("no F1 duty display may survive in the scope (R149: three decimals)")
+    wire = read_text(os.path.join(sig, "OcsFFT.Transport", "WireSelfTest.cs")).decode("utf-8-sig")
+    if "F03FD89F" not in wire:
+        problems.append("WireSelfTest must expect the v2 (CRC-16) frame literal (R149)")
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r149_duty_precision.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r149_duty_precision.py must exist (mirror-first)")
+    else:
+        import subprocess
+        import sys as _sys
+        try:
+            r = subprocess.run([_sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "0 failed" not in (r.stdout or ""):
+                problems.append("the R149 mirror did not pass:\n%s" % (r.stdout or "")[-600:])
+        except Exception as ex:
+            problems.append("the R149 mirror crashed: %r" % (ex,))
+    return problems
+
+
+CHECKS.extend([
+    ("R149 the duty-precision round (his bench: duty decimals too weak + a marker visual bug + ONE stale selftest golden): DeepMeasure duty refines both edges to their MID crossings (the integer (f-r)/count law retires; every pinned fixture stays exact); LaneMeasurements duty becomes the span ratio with a reported resolution (the trailing-high flaw dies); F3 percent everywhere duty is read; the facade clamps time markers into the visible window + hard-limits the X axis to the data region (no more marker in the rail); WireSelfTest's full-frame golden trued to the CRC-16 v2 literal with the v1-rejection card beside it. Mirror-first: mirror_r149_duty_precision.py (31 laws)", check_r149_duty_precision_round),
 ])
 
 

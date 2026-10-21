@@ -8650,6 +8650,49 @@ namespace Enf.OcsFFT.Core
                 "count=" + d.CycleCount);
 
             // --------------------------------------------------------------
+            // R149 (his duty-precision order): a finite-slew square at an
+            // awkward ratio (47.3 samples/period, true duty 0.371) — the
+            // integer law read ~0.1 % off (phase-quantized); the refined
+            // mid-crossing law must land within 0.05 % of the truth on
+            // the MEAN over all cycles. The mirror computed both laws
+            // before this card existed (mirror_r149_duty_precision.py).
+            // --------------------------------------------------------------
+            {
+                const double ratio149 = 47.3, slew149 = 2.0, duty149 = 0.371;
+                int n149 = (int)(80 * ratio149) + 8;
+                var x149 = new double[n149];
+                for (int i = 0; i < n149; i++)
+                {
+                    double t149 = i % ratio149;
+                    double fallAt = duty149 * ratio149;
+                    double v149;
+                    if (t149 < fallAt)
+                    {
+                        double dFall = fallAt - t149;
+                        v149 = dFall < slew149 ? Math.Max(0.0, Math.Min(1.0, 0.5 + dFall / slew149)) : 1.0;
+                        if (t149 < slew149) v149 = Math.Min(v149, Math.Max(0.0, Math.Min(1.0, 0.5 + t149 / slew149)));
+                    }
+                    else
+                    {
+                        v149 = Math.Max(0.0, Math.Min(1.0, 0.5 + (fallAt - t149) / slew149));
+                        double dNext = ratio149 - t149;
+                        if (dNext < slew149) v149 = Math.Max(v149, Math.Max(0.0, Math.Min(1.0, 0.5 - dNext / slew149)));
+                    }
+                    x149[i] = v149;
+                }
+                DeepMeasureResult deep149 = DeepMeasure.Analyze(x149, 1000000.0);
+                double sum149 = 0; int cnt149 = 0;
+                foreach (DeepCycle c149 in deep149.Cycles)
+                {
+                    if (c149.Duty.HasValue) { sum149 += c149.Duty.Value; cnt149++; }
+                }
+                double mean149 = cnt149 > 0 ? sum149 / cnt149 : double.NaN;
+                SelfTest.Check(cnt149 > 40 && Math.Abs(mean149 - duty149) <= 0.0005,
+                    "R149: the refined duty reads a slewed 37.100 % PWM within 0.05 % (the integer law was ~0.1 % off and phase-biased)",
+                    "mean=" + mean149.ToString("F6", CultureInfo.InvariantCulture) + " cycles=" + cnt149);
+            }
+
+            // --------------------------------------------------------------
             // Big square (0..10) then small square (4..6): small cycles
             // never reach the GLOBAL 10%/90% -> rise/fall null.
             // --------------------------------------------------------------
@@ -21322,9 +21365,29 @@ VAL_ 300 Bbb 0 ""x"" ;
             SelfTest.Check(summary.StartsWith("D3: ", StringComparison.Ordinal)
                 && summary.Contains("19 edges")
                 && summary.Contains("1000.0 Hz")
-                && summary.Contains("duty 50.0 %")
+                && summary.Contains("duty 50.000 %")
                 && summary.Contains("0.500"),
-                "measure summary: the deterministic one-liner carries the edges, the frequency, the duty and the width scale");
+                "measure summary: the deterministic one-liner carries the edges, the frequency, the duty (R149: three decimals) and the width scale");
+            // R149 (the span-ratio law + the resolution honesty)
+            SelfTest.Check(Near(square.DutyResolutionPercent, 100.0 / 800.0)
+                && double.IsNaN(dead.DutyResolutionPercent),
+                "R149: the duty reports its one-sample resolution (100/spanSamples %; NaN when unmeasurable)");
+            {
+                // the trailing-high flaw: a complete 40-sample high AFTER
+                // the last rising edge must not inflate the duty
+                var trailWords = new uint[110];
+                for (int i = 0; i < trailWords.Length; i++)
+                {
+                    bool hi = (i >= 10 && i < 20) || (i >= 30 && i < 40) || (i >= 50 && i < 90);
+                    trailWords[i] = hi ? (1u << 2) : 0u;
+                }
+                LaneMeasurementReport trail = LaneMeasurements.Measure(
+                    new LogicCapture(trailWords, fs, lanes), 2);
+                SelfTest.Check(Near(trail.DutyCyclePercent, 50.0)
+                    && Near(trail.DutyResolutionPercent, 100.0 / 40.0),
+                    "R149: the trailing complete high is excluded — the span reads 50.000 % (the old mean-ratio read 100 %)",
+                    "duty=" + trail.DutyCyclePercent.ToString("F3", CultureInfo.InvariantCulture));
+            }
 
             // ---- refusals ------------------------------------------------------
             SelfTest.CheckThrows<ArgumentException>(

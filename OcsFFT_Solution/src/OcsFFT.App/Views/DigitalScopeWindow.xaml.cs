@@ -182,7 +182,7 @@ namespace Enf.OcsFFT.App.Views
             double f = PwmClockSolver.ActualFrequencyHz(_timerClockHz, echo.Psc, echo.Arr);
             double duty = PwmClockSolver.DutyForCcr(echo.Ccr, echo.Arr, row.Info.IsNegative);
             string text = "RUNNING — " + FormatHz(f)
-                + " · duty " + (duty * 100.0).ToString("0.##", CultureInfo.InvariantCulture) + "%"
+                + " · duty " + (duty * 100.0).ToString("0.000", CultureInfo.InvariantCulture) + "%"
                 + " · PSC " + echo.Psc + " ARR " + echo.Arr + " CCR " + echo.Ccr;
             if (echo.Dtg > 0)
             {

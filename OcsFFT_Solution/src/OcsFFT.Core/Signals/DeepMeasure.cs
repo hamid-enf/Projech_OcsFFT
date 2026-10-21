@@ -13,8 +13,19 @@
 //     measures duty 0.51, an honest half-sample asymmetry.
 //   * Cycles = COMPLETE periods: consecutive rising crossings r_k..r_{k+1}
 //     (the last rising crossing has no next one and forms no cycle).
-//   * Duty = (first falling in the cycle - r_k) / (r_{k+1} - r_k),
-//     integer-sample crossing indices (frequency-counter convention).
+//   * Duty: R149 (his duty-precision order — «دقت محاسبات دیوتی
+//     سایکل در حد 3 رقم اعشار باشه»): the numerator refines BOTH
+//     edges to their MID-level crossings by linear interpolation
+//     (scanning back from each Schmitt stamp to its mid straddle;
+//     a born-high epoch anchor sits at stamp - 0.5), over the same
+//     integer period (r_{k+1} - r_k). The old law was the bare
+//     integer ratio (f - r)/count — 2 % steps at 50 samples/period
+//     and a persistent phase-lock bias no averaging could wash
+//     out. The cycle bounds, period and frequency keep their
+//     integer stamps (every existing golden rides them); on the
+//     hard-step fixtures the refinements cancel exactly, so the
+//     pinned 0.5/0.3 duties are bit-identical. Mirror:
+//     tools/mirrors/mirror_r149_duty_precision.py.
 //   * Rise/fall time = 10%..90% of the GLOBAL block amplitude, with linear
 //     interpolation between the bracketing samples (the CursorMath rule).
 //     The 10%/90% searches are BOUNDED: rise scans [previous falling, r]
@@ -320,7 +331,17 @@ namespace Enf.OcsFFT.Core.Signals
                     StartIndex = r,
                     PeriodSeconds = count / sampleRateHz,
                     FrequencyHz = sampleRateHz / count,
-                    Duty = f >= 0 ? (double)(f - r) / count : (double?)null,
+                    // R149: duty from the MID-refined edges (see the
+                    // header). The stamps (period/frequency/slicing)
+                    // keep the integer law; only the numerator is
+                    // fractional. A born-high epoch anchor (r is the
+                    // epoch's first sample) refines to stamp - 0.5 —
+                    // the edge-share convention the mirror proved
+                    // keeps every pinned fixture exact.
+                    Duty = f >= 0 ? DutyRefined(samples, r, f, mid,
+                        Math.Max(epochStartR65 - 1, prevFalling), count,
+                        r == epochStartR65)
+                        : (double?)null,
                     Vmin = cmin,
                     Vmax = cmax,
                     Vpp = cmax - cmin,
@@ -395,5 +416,43 @@ namespace Enf.OcsFFT.Core.Signals
             result.CycleCount = result.Cycles.Count;
             return result;
         }
+
+        // ------------------------------------------------------------------
+        // R149: the mid-refinement of a Schmitt stamp. The stamp sits at
+        // the first sample past mid +/- 5% Vpp (the arming law); the
+        // scope's duty is defined at the MID crossing, which may lie a
+        // few samples earlier on a slow edge. Scan back to the mid
+        // straddle and interpolate linearly. No straddle inside the
+        // bound (a born-high anchor, a seam) -> stamp - 0.5.
+        // ------------------------------------------------------------------
+        private static double RefineRiseAtMid(double[] x, int stamp, double mid, int limit)
+        {
+            if (stamp <= 0 || stamp <= limit) return stamp - 0.5;
+            int j = stamp - 1;
+            while (j > limit && j >= 0 && x[j] >= mid) j--;
+            if (j < 0 || x[j] >= mid) return stamp - 0.5;
+            return j + (mid - x[j]) / (x[j + 1] - x[j]);
+        }
+
+        private static double RefineFallAtMid(double[] x, int stamp, double mid, int limit)
+        {
+            int j = stamp - 1;
+            while (j > limit && j >= 0 && x[j] < mid) j--;
+            if (j < 0 || x[j] < mid) return stamp - 0.5;
+            return j + (x[j] - mid) / (x[j] - x[j + 1]);
+        }
+
+        private static double DutyRefined(double[] x, int r, int f, double mid,
+            int riseLimit, int count, bool epochAnchor)
+        {
+            double riseFrac = epochAnchor ? r - 0.5
+                : RefineRiseAtMid(x, r, mid, riseLimit);
+            double fallFrac = RefineFallAtMid(x, f, mid, r);
+            double duty = (fallFrac - riseFrac) / count;
+            if (duty < 0.0) duty = 0.0;
+            if (duty > 1.0) duty = 1.0;
+            return duty;
+        }
+
     }
 }

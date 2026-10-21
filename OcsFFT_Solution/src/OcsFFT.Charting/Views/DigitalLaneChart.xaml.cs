@@ -262,6 +262,12 @@ namespace Enf.OcsFFT.Charting.Views
             // re-lays the rows (visible channels only, heights proportional
             // to their on-screen share; the panel is GLUED to the signals).
             ((NumericAxis)Chart.YAxis).VisibleRangeChanged += delegate { SyncRailToView(); };
+            // R149 (his bench: a panned-out marker painted itself into
+            // the chart's left margin, over the rail): a time marker can
+            // never LEAVE the visible window — every X view change pulls
+            // an outside marker back to the edge (the markers-in-view
+            // law, now for the marker's whole life, not just its birth).
+            ((NumericAxis)Chart.XAxis).VisibleRangeChanged += delegate { ClampTimeMarkersToView(); };
             LaneRail.SizeChanged += delegate { SyncRailToView(); };   // D-7: px heights re-track
             SyncRailToView();
 
@@ -1223,7 +1229,11 @@ namespace Enf.OcsFFT.Charting.Views
                 StrokeThickness = 1
             };
             marker.DragDelta += delegate { OnTimeMarkerMoved(slot); };
-            marker.DragEnded += delegate { OnTimeMarkerMoved(slot); };
+            marker.DragEnded += delegate
+            {
+                ClampTimeMarkersToView();   // R149: never park outside
+                OnTimeMarkerMoved(slot);
+            };
             _timeMarkers[slot] = marker;
             Chart.Annotations.Add(marker);
         }
@@ -1344,6 +1354,54 @@ namespace Enf.OcsFFT.Charting.Views
             {
                 var h = TimeMarkerMoved;
                 if (h != null) h(slot, t.Value);
+            }
+        }
+
+        /// <summary>R149: keep every time marker inside the visible
+        /// window intersected with the data extent. A marker left
+        /// behind by a pan/zoom used to keep painting at its (now
+        /// off-screen) data position — SciChart maps it into the
+        /// surface's left margin, over the Y axis and against the
+        /// lane rail (his bench visual bug). The clamp rides the same
+        /// edge with a small inset so the line and its drag handle
+        /// stay fully inside the plot; a clamped marker reports its
+        /// move, so readouts never show an invisible position. When
+        /// both markers collapse onto one edge they keep a minimal
+        /// separation (A left of B when the window allows it).</summary>
+        private void ClampTimeMarkersToView()
+        {
+            if (Chart == null || (_timeMarkers[0] == null && _timeMarkers[1] == null)) return;
+            var range = ((NumericAxis)Chart.XAxis).VisibleRange;
+            if (range == null) return;
+            double viewLo = Convert.ToDouble(range.Min);
+            double viewHi = Convert.ToDouble(range.Max);
+            if (!(viewHi > viewLo)) return;
+            double lo = Math.Max(0.0, viewLo);
+            double hi = _maxTimeSeconds > 0 ? Math.Min(_maxTimeSeconds, viewHi) : viewHi;
+            if (!(hi > lo)) return;
+            double inset = (viewHi - viewLo) * 0.005;
+            double cLo = lo + inset, cHi = hi - inset;
+            if (cHi < cLo) { cLo = lo; cHi = hi; }
+            double? a = TimeMarkerPosition(0);
+            double? b = TimeMarkerPosition(1);
+            if (a != null) a = Math.Max(cLo, Math.Min(cHi, a.Value));
+            if (b != null) b = Math.Max(cLo, Math.Min(cHi, b.Value));
+            if (a != null && b != null && Math.Abs(b.Value - a.Value) < inset)
+            {
+                // both rode the same edge: keep them distinguishable
+                if (b.Value + inset <= cHi) b = b.Value + inset;
+                else if (a.Value - inset >= cLo) a = a.Value - inset;
+            }
+            for (int slot = 0; slot < 2; slot++)
+            {
+                double? want = slot == 0 ? a : b;
+                if (want == null || _timeMarkers[slot] == null) continue;
+                double cur = Convert.ToDouble(_timeMarkers[slot].X1);
+                if (Math.Abs(cur - want.Value) > 1e-12 * Math.Max(1.0, Math.Abs(want.Value)))
+                {
+                    _timeMarkers[slot].X1 = want.Value;
+                    OnTimeMarkerMoved(slot);
+                }
             }
         }
 
@@ -2387,6 +2445,18 @@ namespace Enf.OcsFFT.Charting.Views
             {
                 _navX.SetRegion(lo, hi - lo);
             }
+            // R149: the X axis' own hard limit rides the data region —
+            // wheel/rubber-band paths that bypass the navigation model
+            // still cannot pan the view into the void past the data
+            // (where markers used to pile into the left margin).
+            try
+            {
+                var axis = (NumericAxis)Chart.XAxis;
+                axis.VisibleRangeLimit = _navX.Span > 0
+                    ? new DoubleRange(_navX.Base, _navX.Base + _navX.Span)
+                    : null;
+            }
+            catch (Exception) { /* a headless surface has no axis law to give */ }
             long sig = 17;
             sig = sig * 31 + BitConverter.DoubleToInt64Bits(_navX.Base);
             sig = sig * 31 + BitConverter.DoubleToInt64Bits(_navX.Span);

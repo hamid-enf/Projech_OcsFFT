@@ -78,23 +78,36 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>(risingCount - 1) / (lastRising - firstRising) / fs; 0.0
         /// when fewer than two rising edges (the Stage 6.1 convention).</summary>
         public double FrequencyHz;
-        /// <summary>highMeanSeconds / periodMeanSeconds * 100 (NaN when
-        /// HighCount == 0 or PeriodCount == 0 - never invented).</summary>
+        /// <summary>R149: the SPAN-RATIO duty — the high SAMPLE count
+        /// inside [firstRising, lastRising) over that span, in percent
+        /// (NaN when fewer than two rising edges — never invented).
+        /// The old mean-high/mean-period ratio counted a complete
+        /// trailing high the rise-to-rise span never measured (the
+        /// mirror's trailing-high case read 100 % for a 50 % lane).
+        /// The width statistics above keep their per-pulse meaning;
+        /// this is the record's duty, exactly the bits' own.</summary>
         public double DutyCyclePercent;
+        /// <summary>R149: the duty's one-sample resolution over the
+        /// measured span (100 / spanSamples percent; NaN with the
+        /// duty). It is the count's granularity — a phase-locked
+        /// rational rate can still bias the BITS themselves (the
+        /// pre-sampling truth is not in the capture), so read the
+        /// third decimal as resolution, not as a guarantee.</summary>
+        public double DutyResolutionPercent;
         /// <summary>First edge time (NaN when the lane never toggles).</summary>
         public double FirstEdgeSeconds;
         /// <summary>Last edge time (NaN when the lane never toggles).</summary>
         public double LastEdgeSeconds;
 
         /// <summary>The deterministic one-line panel summary, e.g.
-        /// "D3: 19 edges · 1000.0 Hz · duty 50.0 % · high 0.500 ms (mean
+        /// "D3: 19 edges · 1000.0 Hz · duty 50.000 % · high 0.500 ms (mean
         /// 0.500, sd 0.000)". InvariantCulture; n/a when not measurable.</summary>
         public string Summary(string laneName)
         {
             string name = string.IsNullOrWhiteSpace(laneName) ? "lane" : laneName;
             return name + ": " + EdgeCount + " edges · "
                 + FrequencyHz.ToString("F1", CultureInfo.InvariantCulture) + " Hz · duty "
-                + Format(DutyCyclePercent, "F1") + " % · high "
+                + Format(DutyCyclePercent, "F3") + " % · high "
                 + FormatMs(HighMinSeconds) + ".." + FormatMs(HighMaxSeconds)
                 + " ms (mean " + FormatMs(HighMeanSeconds) + ", sd "
                 + FormatMs(HighStdSeconds) + ")";
@@ -180,9 +193,26 @@ namespace Enf.OcsFFT.Core.Signals
                 ? (report.RisingCount - 1)
                     / ((double)(lastRising - firstRising) / fs)
                 : 0.0;
-            report.DutyCyclePercent = report.HighCount > 0 && report.PeriodCount > 0
-                ? report.HighMeanSeconds / report.PeriodMeanSeconds * 100.0
-                : double.NaN;
+            // R149: the span-ratio duty (see the field law). Counted on
+            // the words directly — the same bits LogicAnalyzer.Edges
+            // walked, so the two can never disagree about the lane.
+            if (report.RisingCount >= 2 && lastRising > firstRising)
+            {
+                uint mask = 1u << lane;
+                long highSamples = 0;
+                for (long i = firstRising; i < lastRising; i++)
+                {
+                    if ((capture.Words[i] & mask) != 0u) highSamples++;
+                }
+                long spanSamples = lastRising - firstRising;
+                report.DutyCyclePercent = 100.0 * highSamples / spanSamples;
+                report.DutyResolutionPercent = 100.0 / spanSamples;
+            }
+            else
+            {
+                report.DutyCyclePercent = double.NaN;
+                report.DutyResolutionPercent = double.NaN;
+            }
             report.FirstEdgeSeconds = edges.Count > 0
                 ? edges.Indices[0] / fs : double.NaN;
             report.LastEdgeSeconds = edges.Count > 0

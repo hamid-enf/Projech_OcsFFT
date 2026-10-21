@@ -34,9 +34,28 @@ namespace Enf.OcsFFT.Transport
                 "wire payload bytes are exact (ch 0, first 0x1234, [0.7, -0.25, 1.0])",
                 Hex(payload));
             byte[] frame = FrameCodec.Encode(WireProtocol.FrameTypeAnalogChunk, 7, payload);
-            SelfTest.Check(Hex(frame) == "454E201E0700003412000003666666666666E63F000000000000D0BF000000000000F03F06",
-                "the full FrameCodec frame is exact (magic, type 0x20, len 30, seq 7, CRC 0x06)",
+            // R149 (his bench selftest caught it): this card still expected
+            // the v1 CRC-8 golden (one trailing byte 0x06) after R147 moved
+            // the wire to CRC-16/CCITT-FALSE — the codec was right, the
+            // CARD was stale. The v2 golden below was re-derived by hand
+            // from the spec (CRC-16/CCITT-FALSE, poly 0x1021 init 0xFFFF,
+            // over [type..payload], stored little-endian = 0x9FD8 -> D89F)
+            // and matches mirror_r147_wire_v2's law; the literal v1 frame
+            // is REJECTED by the decoder (the next card).
+            SelfTest.Check(Hex(frame) == "454E201E0700003412000003666666666666E63F000000000000D0BF000000000000F03FD89F",
+                "the full FrameCodec frame is exact (magic, type 0x20, len 30, seq 7, CRC-16 0x9FD8 LE)",
                 Hex(frame));
+            var v2Decoder = new FrameDecoder();
+            List<DecodedFrame> roundTripped = v2Decoder.Push(frame, 0, frame.Length);
+            SelfTest.Check(roundTripped.Count == 1
+                && roundTripped[0].Type == WireProtocol.FrameTypeAnalogChunk
+                && roundTripped[0].Sequence == 7
+                && Hex(roundTripped[0].Payload) == Hex(payload),
+                "the v2 frame decodes back (type, seq, payload byte-exact)");
+            byte[] v1Frame = BytesFromHex("454E201E0700003412000003666666666666E63F000000000000D0BF000000000000F03F06");
+            var v1Decoder = new FrameDecoder();
+            SelfTest.Check(v1Decoder.Push(v1Frame, 0, v1Frame.Length).Count == 0,
+                "the literal v1 frame (CRC-8) is rejected by the v2 decoder (no silent compat)");
             int chIdx; long firstIdx; double[] samples;
             bool decoded = WireProtocol.TryDecodeAnalogChunk(payload, out chIdx, out firstIdx, out samples);
             SelfTest.Check(decoded && chIdx == 0 && firstIdx == 0x1234 && samples.Length == 3
@@ -382,6 +401,18 @@ namespace Enf.OcsFFT.Transport
         private static bool Near(double actual, double expected)
         {
             return Math.Abs(actual - expected) <= 1e-9 * Math.Max(1.0, Math.Abs(expected));
+        }
+
+        // R149: the inverse of Hex() (the golden literals' door back in)
+        private static byte[] BytesFromHex(string hex)
+        {
+            var bytes = new byte[hex.Length / 2];
+            for (int i = 0; i < bytes.Length; i++)
+            {
+                bytes[i] = byte.Parse(hex.Substring(2 * i, 2),
+                    NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+            }
+            return bytes;
         }
 
         private static string Hex(byte[] bytes)

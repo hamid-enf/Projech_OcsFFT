@@ -11317,7 +11317,7 @@ namespace Enf.OcsFFT.App.Views
                             .Append(m.Mean.ToString("F3", CultureInfo.InvariantCulture)).Append("/")
                             .Append(m.Rms.ToString("F3", CultureInfo.InvariantCulture)).Append("/")
                             .Append(m.FrequencyHz(MeasurementRateHz()).ToString("F0", CultureInfo.InvariantCulture)).Append("Hz/")
-                            .Append((m.Duty * 100.0).ToString("F1", CultureInfo.InvariantCulture)).Append("%");
+                            .Append((m.Duty * 100.0).ToString("F3", CultureInfo.InvariantCulture)).Append("%");
                     }
                     Enf.OcsFFT.Transport.EnfDevice censusBoard =
                         _runDevice as Enf.OcsFFT.Transport.EnfDevice;
@@ -11897,7 +11897,7 @@ namespace Enf.OcsFFT.App.Views
                     + (fftHz > 0
                         ? " \u00b7 FFT " + FormatFrequency(fftHz)
                         : "");
-                _cells[7, ch].Text = (m.Duty * 100).ToString("F1", CultureInfo.InvariantCulture) + " %";
+                _cells[7, ch].Text = (m.Duty * 100).ToString("F3", CultureInfo.InvariantCulture) + " %";
             }
         }
 
@@ -12343,7 +12343,7 @@ namespace Enf.OcsFFT.App.Views
                 N = n.ToString(CultureInfo.InvariantCulture);
                 Freq = FormatFrequency(c.FrequencyHz);
                 Period = FormatCursorSeconds(c.PeriodSeconds);
-                Duty = c.Duty.HasValue ? (100.0 * c.Duty.Value).ToString("F1", CultureInfo.InvariantCulture) + "%" : "—";
+                Duty = c.Duty.HasValue ? (100.0 * c.Duty.Value).ToString("F3", CultureInfo.InvariantCulture) + "%" : "—";
                 Rise = c.RiseSeconds.HasValue ? FormatCursorSeconds(c.RiseSeconds.Value) : "—";
                 Fall = c.FallSeconds.HasValue ? FormatCursorSeconds(c.FallSeconds.Value) : "—";
                 Vpp = c.Vpp.ToString("F3", CultureInfo.InvariantCulture) + " V";
@@ -12484,7 +12484,7 @@ namespace Enf.OcsFFT.App.Views
             DeepMeasureSummary.Text = "CH" + (ch + 1) + " · " + source
                 + " · " + nCycles + " cycles · f " + FormatFrequency(fSum / nCycles)
                 + " (min " + FormatFrequency(fMin) + " / max " + FormatFrequency(fMax) + ")"
-                + " · duty " + (dutyCount > 0 ? (100.0 * dutySum / dutyCount).ToString("F1", CultureInfo.InvariantCulture) + "%" : "—")
+                + " · duty " + (dutyCount > 0 ? (100.0 * dutySum / dutyCount).ToString("F3", CultureInfo.InvariantCulture) + "%" : "—")
                 + " · rise " + (riseCount > 0 ? FormatCursorSeconds(riseSum / riseCount) : "—")
                 + " · fall " + (fallCount > 0 ? FormatCursorSeconds(fallSum / fallCount) : "—")
                 + " · Vpp " + (vppSum / nCycles).ToString("F3", CultureInfo.InvariantCulture) + " V"
