@@ -345,15 +345,63 @@ FMC/SDRAM, DAC.
 6. **GPIO inputs (LA)**: PH8, PH9, PH11, PH12, PH13, PH14, PH15 +
    PD2, PD3, PD4, PD5, PD6, PD7 — input, no pull, (speed field is
    output-only; leave default).
-7. **DMA**: one stream reserved for LA pacing (suggest
-   DMA2_Stream0, request = the pacing timer we finalize — the
-   library can also bind it at runtime; if Cube needs a request to
-   generate the handle, use TIM5_UP as the placeholder) and one
-   for PWM pattern DMA (DMA1_Stream6, request TIM1_UP placeholder).
-   The library rebinds requests through DMAMUX at runtime either
-   way (the ADC3/DMA1_Stream5 precedent).
-8. Optionally TIM4 CH1/CH2 on PD12/PD13 if you want the spare pair
-   generated now.
+7. **DMA: add nothing for these timers in CubeMX.** Leave every
+   timer's DMA Settings tab empty and do not enable a DMA stream
+   interrupt for this phase. DMA1_Stream6/7 and the DMA2 streams are
+   *reserved by remaining unused*; the firmware library will create
+   its own `DMA_HandleTypeDef`, select the stream, and set
+   `Init.Request` (for example `DMA_REQUEST_TIMx_UP`) before
+   `HAL_DMA_Init`. That is the DMAMUX binding: DMAMUX routes a
+   peripheral request event to the chosen stream. A placeholder
+   Cube handle would be unused and, for LA capture, Cube has no
+   natural "GPIO IDR as DMA peripheral" object in any case.
+8. Leave TIM4 disabled in this pass (the PD12/PD13 spare pair can be
+   library-owned later if it is ever needed).
+
+#### 5.1 Exact field-by-field timer settings for this Cube pass
+
+The two timer clock domains must remain **240 MHz** (APB1 timer
+clock and APB2 timer clock). Cube is only creating the safe
+generated shape; PSC/ARR/CCR are runtime-owned by the library. For
+TIM1/TIM12/TIM16/TIM17 use this uniform non-running scaffold:
+`Clock Source = Internal Clock`, `Counter Mode = Up`,
+`Prescaler = 239`, `Counter Period = 999` (1 kHz at a 240 MHz timer
+clock), `Internal Clock Division = No Division (DIV1)`,
+`Repetition Counter = 0` where shown, `Auto-reload preload =
+Enable`, `One Pulse Mode = Disable`, master TRGO/TRGO2 = `Reset`,
+slave/master-slave synchronisation = `Disable`, PWM `Mode = PWM
+mode 1`, `Pulse = 0`, `Output compare preload = Enable` where
+shown, `Fast Mode = Disable`, polarities `High`, idle states
+`Reset`, all timer/DMA NVIC interrupts off, and no timer DMA
+entries. Set every new PWM pin in GPIO to Alternate Function
+Push-Pull, No Pull, Maximum output speed Very High.
+
+- **TIM1:** Channel1 `PWM Generation CH1` on PA8; Channel2 `PWM
+  Generation CH2N` on PB14; Channel3 `PWM Generation CH3N` on
+  **PB1** (force PB1 if the solver first chooses PB15, which belongs
+  to TIM12); Channel4 `Disable`; Combined Channels `Disable`.
+- **TIM12:** Channel1 `Disable`; Channel2 `PWM Generation CH2` on
+  PB15.
+- **TIM16:** Channel1 `PWM Generation CH1` on PB8. Do not select
+  CH1N (PB6 is QSPI_NCS).
+- **TIM17:** the single Channel1 dropdown must be `PWM Generation
+  CH1 CH1N`; then force PB9 = `TIM17_CH1` and PB7 =
+  `TIM17_CH1N`. CH1N is not a second timer channel: both outputs
+  come from channel 1/CCR1. If PB7 is orange/yellow, the pin signal
+  was assigned manually before its peripheral mode was selected;
+  select the combined `CH1 CH1N` mode in the TIM17 panel and both
+  pins should turn green.
+- **TIM1/TIM16/TIM17 Break & Dead-Time block:** Off-State Run
+  (OSSR) `Enable`, Off-State Idle (OSSI) `Enable`, Lock `Off`, Dead
+  Time `0` in Cube (the firmware API owns the real dead-time before
+  it ever starts an output), Break/Break2 `Disable`, Break Polarity
+  `High`, Break Filter `0`, Automatic Output `Disable`. Do not map
+  any BKIN pin.
+- **TIM5:** leave the existing PH10/`S_TIM5_CH1` configuration and
+  its current parameters untouched; the existing library block
+  reinitialises TIM5 itself. Do not enable TIM2/TIM7 in Cube (the
+  DAC pacers are also library-created), and do not change
+  TIM3/TIM6/TIM8 (the ADC pacers and their TRGO=Update settings).
 
 **Do NOT** enable: OSPI/QSPI (PF6–PF9/PB2/PB6 — would fight the flash
 *and* PF7=ADC3), SPI4 (PE2–PE6), SPI2 (PB13–PB15 — PB14/15 are ours,
