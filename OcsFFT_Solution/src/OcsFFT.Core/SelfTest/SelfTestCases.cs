@@ -35,6 +35,7 @@ using Enf.OcsFFT.Core.Signals.Decoders;
 using Enf.OcsFFT.Core.Streams;
 using Enf.OcsFFT.Core.Ui;
 
+using Enf.OcsFFT.Core.Motion;
 namespace Enf.OcsFFT.Core
 {
     // ====================================================================
@@ -40221,6 +40222,195 @@ steps:
                 SelfTest.CheckThrows<PatternFormulaException>(
                     delegate { PatternFormula.Evaluate("x y", 8); },
                     "R152: trailing junk after a complete formula refuses");
+            }
+
+            // --------------------------------------------------------------
+            // R154: the MOTOR laws — servo frame/angle, stepper rate,
+            // DC duty/ramp, and the allocation planner's honest refusals.
+            // Oracle: the hand arithmetic in the comments (and the
+            // firmware's per-timer pattern truth).
+            // --------------------------------------------------------------
+            {
+                // servo: 0.5..2.5 ms in a 20 ms frame = 2.5..12.5 %
+                SelfTest.Check(Math.Abs(ServoLaw.PulseUs(0) - 500.0) < 1e-12
+                    && Math.Abs(ServoLaw.PulseUs(180) - 2500.0) < 1e-12
+                    && Math.Abs(ServoLaw.PulseUs(90) - 1500.0) < 1e-12,
+                    "R154: servo pulse = 0.5 ms at 0 deg, 1.5 ms at 90, 2.5 ms at 180");
+                SelfTest.Check(Math.Abs(ServoLaw.DutyPercent(0) - 2.5) < 1e-12
+                    && Math.Abs(ServoLaw.DutyPercent(180) - 12.5) < 1e-12,
+                    "R154: the servo duty spans 2.5..12.5 % of the 20 ms frame");
+                SelfTest.Check(Math.Abs(ServoLaw.AngleFromDuty(ServoLaw.DutyPercent(37)) - 37) < 1e-9,
+                    "R154: angle -> duty -> angle round-trips");
+                double[] travel = ServoLaw.Travel(0, 180, 5);
+                SelfTest.Check(travel[0] == 0.0 && travel[4] == 180.0
+                    && Math.Abs(travel[2] - 90.0) < 1e-12,
+                    "R154: a servo travel is a raised-cosine ease (0 -> 90 -> 180, no corner)");
+                SelfTest.Check(Math.Abs(ServoLaw.AngleFromDuty(100)) < 1e-12,
+                    "R154: a duty past the frame clamps to the end stop (never a runaway)");
+
+                // stepper: 200 full steps/rev; 60 rpm full = 200 steps/s
+                SelfTest.Check(Math.Abs(StepperLaw.StepRateHz(60, StepperMode.Full) - 200.0) < 1e-12
+                    && Math.Abs(StepperLaw.StepRateHz(60, StepperMode.Micro16) - 3200.0) < 1e-12,
+                    "R154: 60 rpm = 200 steps/s full-step and 3200 at 1/16 microstep");
+                SelfTest.Check(Math.Abs(StepperLaw.RpmFromStepRate(200, StepperMode.Full) - 60.0) < 1e-12,
+                    "R154: step rate -> RPM is the inverse law");
+                double[] stepTable = StepperLaw.StepTable(1000, 16000, 1024);
+                int pulses = 0;
+                for (int i = 1; i < stepTable.Length; i++)
+                {
+                    if (stepTable[i] > 0.5 && stepTable[i - 1] < 0.5) pulses++;
+                }
+                SelfTest.Check(stepTable.Length == 1024 && pulses == 64,
+                    "R154: a 1 kHz step rate on a 16 kHz carrier is 64 pulses in a 1024-point table",
+                    "pulses=" + pulses);
+                SelfTest.CheckThrows<ArgumentException>(
+                    delegate { StepperLaw.StepTable(1000, 15000, 1000); },
+                    "R154: a step rate that cannot be a whole number of pulses in the table refuses");
+                SelfTest.Check(StepperLaw.PhaseTable(StepperMode.Full).Length == 4
+                    && StepperLaw.PhaseTable(StepperMode.Half).Length == 8,
+                    "R154: 4-wire full step = 4 rows, half step = 8 rows");
+
+                // DC: stiction floor, ramp ends, coast, stall current
+                SelfTest.Check(Math.Abs(DcLaw.DutyPercent(100, 8) - 100.0) < 1e-12
+                    && Math.Abs(DcLaw.DutyPercent(0, 8)) < 1e-12
+                    && DcLaw.DutyPercent(50, 8) > 50.0,
+                    "R154: DC duty maps 0..100 % onto the stiction floor..100 and 0 stays 0");
+                double[] rampTable = DcLaw.Ramp(0, 80, 5);
+                SelfTest.Check(rampTable[0] == 0.0 && rampTable[4] == 80.0
+                    && Math.Abs(rampTable[2] - 40.0) < 1e-12,
+                    "R154: the DC ramp is an S-curve (0 -> 40 -> 80)");
+                SelfTest.Check(Math.Abs(DcLaw.StepToward(10, 90, 5) - 15) < 1e-12
+                    && Math.Abs(DcLaw.StepToward(88, 90, 5) - 90) < 1e-12,
+                    "R154: a slew-limited step never overshoots the target");
+                SelfTest.Check(Math.Abs(DcLaw.StallAmps(100, 12, 3) - 4.0) < 1e-12,
+                    "R154: stall current = V*duty / R (12 V on 3 ohm at 100 % = 4 A)");
+
+                // the allocation planner over the real v3 table
+                var desk = new List<Enf.OcsFFT.Core.Devices.PwmOutputInfo>
+                {
+                    new Enf.OcsFFT.Core.Devices.PwmOutputInfo { Timer = 1, Channel = 1, PinCode = 0x08, Flags = 0x18 },
+                    new Enf.OcsFFT.Core.Devices.PwmOutputInfo { Timer = 1, Channel = 2, PinCode = 0x1E, Flags = 0x1A },
+                    new Enf.OcsFFT.Core.Devices.PwmOutputInfo { Timer = 1, Channel = 3, PinCode = 0x11, Flags = 0x1A },
+                    new Enf.OcsFFT.Core.Devices.PwmOutputInfo { Timer = 12, Channel = 2, PinCode = 0x1F, Flags = 0x00 },
+                    new Enf.OcsFFT.Core.Devices.PwmOutputInfo { Timer = 16, Channel = 1, PinCode = 0x18, Flags = 0x18 },
+                    new Enf.OcsFFT.Core.Devices.PwmOutputInfo { Timer = 17, Channel = 1, PinCode = 0x19, Flags = 0x19 },
+                    new Enf.OcsFFT.Core.Devices.PwmOutputInfo { Timer = 17, Channel = 1, PinCode = 0x17, Flags = 0x1B },
+                    new Enf.OcsFFT.Core.Devices.PwmOutputInfo { Timer = 5, Channel = 1, PinCode = 0x7A, Flags = 0x14 }
+                };
+                var planner = new MotorPlanner(desk);
+                // five servos fit (one output each, any timer)
+                int servos = 0;
+                for (int i = 0; i < 5; i++)
+                {
+                    var servo = new MotorSlot { Kind = MotorKind.Servo, Name = "S" + i };
+                    if (planner.Allocate(servo).Ok) servos++;
+                }
+                SelfTest.Check(servos == 5,
+                    "R154: five servos allocate (one output each, the static-duty path)",
+                    "servos=" + servos);
+                // a driver stepper needs a pattern-capable pin on a free
+                // timer: TIM12's PB15 has no DMA request -> refused there
+                var stepper = new MotorSlot { Kind = MotorKind.Stepper, Wiring = StepperWiring.DriverStepDir };
+                MotorAllocation alloc = planner.Allocate(stepper);
+                SelfTest.Check(alloc.Ok, "R154: a driver stepper allocates on a free pattern-capable timer",
+                    alloc.Refusal ?? "");
+                // its STEP pin must be pattern-capable
+                SelfTest.Check(alloc.Ok && stepper.Pins[0].Info.PatternCapable && stepper.Pins[1].Timer == stepper.Pins[0].Timer,
+                    "R154: STEP rides a DMA-capable pin and DIR shares its timer");
+                // one pattern per timer: a second stepper cannot share it
+                var stepper2 = new MotorSlot { Kind = MotorKind.Stepper, Wiring = StepperWiring.DriverStepDir };
+                MotorAllocation alloc2 = planner.Allocate(stepper2);
+                if (alloc2.Ok)
+                {
+                    SelfTest.Check(stepper2.TimerNumber != stepper.TimerNumber,
+                        "R154: one pattern per timer — a second stepper takes a DIFFERENT timer",
+                        "TIM" + stepper.TimerNumber + " vs TIM" + stepper2.TimerNumber);
+                }
+                else
+                {
+                    SelfTest.Check(alloc2.Refusal != null,
+                        "R154: a second stepper either fits another timer or refuses by name");
+                }
+                // a wire plan: servo at 90 deg on a 240 MHz timer is 7.5 %
+                var pin = new MotorPin
+                {
+                    OutputIndex = 0, Timer = 1, Channel = 1, PinName = "PA8",
+                    Info = desk[0]
+                };
+                MotorWireAction servoAction = MotorWire.Servo(pin, 90, 240000000.0);
+                double dutyOfCcr = 100.0 * servoAction.Ccr / (servoAction.Arr + 1.0);
+                SelfTest.Check(Math.Abs(dutyOfCcr - 7.5) < 0.01,
+                    "R154: a 90-degree servo command lands at 7.5 % duty on the wire",
+                    "duty=" + dutyOfCcr.ToString("F6", CultureInfo.InvariantCulture));
+                // a 4-wire stepper needs four outputs on one timer: TIM1
+                // has three, so it must refuse rather than half-allocate
+                var four = new MotorSlot { Kind = MotorKind.Stepper, Wiring = StepperWiring.Bipolar4Wire };
+                MotorAllocation alloc4 = planner.Allocate(four);
+                SelfTest.Check(!alloc4.Ok || four.Pins.Count == 4,
+                    "R154: a 4-wire stepper is all-or-nothing (never a half-allocated motor)",
+                    alloc4.Refusal ?? "");
+            }
+
+            // --------------------------------------------------------------
+            // R154: the PROTOCOLS on real pins — the lane builders ride
+            // the PWM pattern engine. Bench verification is deferred to
+            // the logic-analyzer round (his instruction), so the cards
+            // pin the FORMAT here: bit order, framing and the refusals.
+            // --------------------------------------------------------------
+            {
+                // I2S: BCLK low before WS changes, MSB first, WS = channel
+                int[] samples = new int[] { 0x5A, 0xA5 };
+                uint[] words = I2sPattern.ToWords(samples, 8, 2);
+                // lead 1 + per sample (1 + 8*2*2) = 33 per sample -> 1+66+1 = 68
+                SelfTest.Check(words.Length == 68,
+                    "R154: I2S 2 samples x 8 bits x 2 spb = 68 table points (with the lead/idle)",
+                    "len=" + words.Length);
+                SelfTest.Check((words[0] & (1u << I2sPattern.BclkBit)) == 0
+                    && (words[0] & (1u << I2sPattern.WsBit)) == 0,
+                    "R154: the I2S frame opens with BCLK low and WS low (the left slot)");
+                // the first data bit of 0x5A (MSB = 0) vs 0xA5 (MSB = 1)
+                int leftFirst = ((words[2] & (1u << I2sPattern.SdBit)) != 0) ? 1 : 0;
+                SelfTest.Check(leftFirst == 0,
+                    "R154: I2S sends the MSB first (0x5A starts with 0)");
+                // the I2C/SPI lane builders map to pins 1:1
+                uint[] i2c = I2cPattern.ToWords(0x50, new byte[] { 0x01 }, 4);
+                var plan = new ProtocolPlan
+                {
+                    Bus = ProtocolBus.I2C,
+                    Roles = ProtocolWire.RolesFor(ProtocolBus.I2C),
+                    Outputs = new[] { 0, 1 },
+                    Words = i2c,
+                    SamplesPerBit = 4,
+                    CarrierHz = 400000.0
+                };
+                double[] scl = plan.DutiesFor(0);
+                double[] sda = plan.DutiesFor(1);
+                SelfTest.Check(scl.Length == i2c.Length && sda.Length == i2c.Length
+                    && scl[0] == 1.0,
+                    "R154: the protocol's per-pin duties are the lane bits (I2C idles HIGH on both wires)");
+                // the fit law: two outputs on DIFFERENT timers refuse
+                SelfTest.CheckThrows<ArgumentException>(
+                    delegate
+                    {
+                        ProtocolWire.Build(ProtocolBus.I2C, new[] { 0, 1 }, new[] { 1, 16 },
+                            new byte[] { 0x50, 0x01 }, 4, 0, 0, 8, 100000.0);
+                    },
+                    "R154: a bus split across two timers refuses (the bit clock is per timer)");
+                ProtocolPlan spi = ProtocolWire.Build(ProtocolBus.SPI, new[] { 0, 1, 2 },
+                    new[] { 16, 16, 16 }, new byte[] { 0xAA }, 4, 0, 0, 8, 250000.0);
+                SelfTest.Check(spi.CarrierHz == 1000000.0 && spi.BitRateHz == 250000.0
+                    && spi.Points == SpiPattern.ToWords(new byte[] { 0xAA }, 4, 0, 0).Length,
+                    "R154: SPI on one timer plans carrier = bit rate x samples/bit");
+                SelfTest.CheckThrows<ArgumentException>(
+                    delegate
+                    {
+                        ProtocolWire.Build(ProtocolBus.SPI, new[] { 0, 1, 2 }, new[] { 16, 16, 16 },
+                            new byte[600], 4, 0, 0, 8, 250000.0);
+                    },
+                    "R154: a frame past the 4096-point table refuses with the numbers");
+                SelfTest.Check(ProtocolWire.MaxPayloadBytes(ProtocolBus.I2C, 4, 8) == 56
+                    && ProtocolWire.MaxPayloadBytes(ProtocolBus.SPI, 4, 8) == 64,
+                    "R154: the payload ceiling is computed, not guessed (I2C 56, SPI 64 bytes)");
             }
         }
     }

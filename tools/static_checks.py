@@ -36739,15 +36739,129 @@ def check_r153_serial_queue_and_chart_laws():
     if "ShowInstrument(WorkbenchInstruments.DigitalScope);" not in main_cs:
         problems.append("the Pattern Out command must land in Digital Output")
     ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
-    if "<Version>0.1.255</Version>" not in ver:
-        problems.append("the app version must be 0.1.255")
+    if not re.search(r"<Version>0\.1\.2(5[5-9]|[6-9]\d)</Version>", ver):
+        problems.append("the app version must be 0.1.255 or newer")
     dump = os.path.join(ROOT, "tools", "diagnostics", "Enable-CrashDumps.ps1")
     if not os.path.exists(dump):
         problems.append("tools/diagnostics/Enable-CrashDumps.ps1 must exist (native faults leave no managed report)")
     return problems
 
 
+def check_r154_motors_and_protocols():
+    """R154 — his order: DC / servo / stepper control inside Digital
+    Output («به صورت بهینه، هم توی برنامه هم توی سخت‌افزار»), the display
+    bugs in Run pattern, and the other protocols implemented (bench test
+    deferred to the logic-analyzer round).
+
+    Pinned here: the motor math/planner/wire files and their HARDWARE
+    TRUTH (a pattern is one per timer — enf_pwm.c's pat_by_tim), the
+    panels living in the Digital Output window and sending through the
+    one session + the R153 FIFO, the rack LOCKING a claimed pin, the
+    protocol bridge with its one-timer law, the preview repaint owner
+    (the Run-pattern display bug), the NO-DATA zone at the end of the
+    chart, and the R154 self-test cards."""
+    problems = []
+    motion = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Motion")
+    for name in ("MotorMath.cs", "MotorPlanner.cs", "MotorWire.cs"):
+        if not os.path.exists(os.path.join(motion, name)):
+            problems.append("Core/Motion/" + name + " is missing (R154's motor core)")
+    if os.path.exists(os.path.join(motion, "MotorMath.cs")):
+        math = read_text(os.path.join(motion, "MotorMath.cs")).decode("utf-8-sig")
+        for token, why in (("FrameHz = 50.0", "the 50 Hz servo frame"),
+                           ("MinPulseUs = 500.0", "the 0.5 ms end stop"),
+                           ("MaxPulseUs = 2500.0", "the 2.5 ms end stop"),
+                           ("EffectiveStepsPerRev", "the step-resolution law"),
+                           ("StepTable", "the DMA pulse table"),
+                           ("HostStepCeilingHz", "the honest 4-wire ceiling"),
+                           ("StallAmps", "the stall-current number")):
+            if token not in math:
+                problems.append("MotorMath must carry " + why)
+    if os.path.exists(os.path.join(motion, "MotorPlanner.cs")):
+        planner = read_text(os.path.join(motion, "MotorPlanner.cs")).decode("utf-8-sig")
+        for token, why in (("one pattern per timer", "the hardware truth in the header"),
+                           ("TimerHasPattern", "the per-timer pattern gate"),
+                           ("IsClaimed", "the one-owner rule"),
+                           ("public string Refusal", "the honest refusal")):
+            if token not in planner:
+                problems.append("MotorPlanner must carry " + why)
+    if os.path.exists(os.path.join(motion, "MotorWire.cs")):
+        wire = read_text(os.path.join(motion, "MotorWire.cs")).decode("utf-8-sig")
+        for token, why in (("public static MotorWireAction Servo", "the servo plan"),
+                           ("public static MotorWireAction[] Dc", "the DC plan"),
+                           ("public static MotorWireAction[] StepperDriver", "the stepper pattern plan"),
+                           ("public static MotorWireAction[] StepperPhase", "the 4-wire plan")):
+            if token not in wire:
+                problems.append("MotorWire must carry " + why)
+
+    panels = os.path.exists(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "DigitalScopeWindow.Motors.cs"))
+    if not panels:
+        problems.append("DigitalScopeWindow.Motors.cs (the three panels) is missing")
+    else:
+        pane = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "DigitalScopeWindow.Motors.cs")).decode("utf-8-sig")
+        for token, why in (("BuildMotorPanel", "the tab host"),
+                           ("Add servo", "the servo panel"),
+                           ("Add DC motor", "the DC panel"),
+                           ("Add stepper", "the stepper panel"),
+                           ("LockRackRowsForMotors", "the rack's lock law"),
+                           ("SendMotorActions", "the one send path"),
+                           ("DrainPatternQueue", "the R153 FIFO's queue")):
+            if token not in pane:
+                problems.append("the motor panels must carry " + why)
+    rack_xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "DigitalScopeWindow.xaml")).decode("utf-8-sig")
+    if "MotorPanelHost" not in rack_xaml:
+        problems.append("the Digital Output window must host the motor panels (MotorPanelHost)")
+    rack_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "DigitalScopeWindow.xaml.cs")).decode("utf-8-sig")
+    for token, why in (("MotorPanelHost.Content = BuildMotorPanel();", "the panel built once"),
+                       ("ResetMotorsFor(outputs);", "the planner rebuilt with the board"),
+                       ("private void RequestPreview()", "the coalescing repaint"),
+                       ("private string PreviewSignature()", "the paint signature"),
+                       ("QueuePatternAction(row, true);", "a busy wire queues the Run"),
+                       ("DrainPatternQueue();", "the queue drains")):
+        if token not in rack_cs:
+            problems.append("DigitalScopeWindow must carry " + why)
+    if "StopPattern(theRow)" in rack_cs and "RequestPreview" not in rack_cs.split("private void StopPattern")[1][:2600]:
+        problems.append("the pattern STOP must repaint (the R154 display bug)")
+
+    chart = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views", "DigitalLaneChart.xaml.cs")).decode("utf-8-sig")
+    for token, why in (("NoDataPadFraction", "the NO-DATA zone"),
+                       ("public double MaxViewSeconds", "the view ceiling"),
+                       ("private void ClampViewToData()", "the clamp"),
+                       ("public void SetDataEnd(double seconds, string label)", "the boundary declaration")):
+        if token not in chart:
+            problems.append("the lane chart must carry " + why)
+
+    proto = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "ProtocolWire.cs")
+    if not os.path.exists(proto):
+        problems.append("Core/Signals/ProtocolWire.cs is missing (the protocols on real pins)")
+    else:
+        pwire = read_text(proto).decode("utf-8-sig")
+        for token, why in (("public static class I2sPattern", "the I2S builder"),
+                           ("public static ProtocolPlan Build", "the plan builder"),
+                           ("must sit on ONE timer", "the one-timer refusal"),
+                           ("MaxPoints = 4096", "the table ceiling")):
+            if token not in pwire:
+                problems.append("ProtocolWire must carry " + why)
+
+    cases = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig")
+    for token, why in (("R154: servo pulse = 0.5 ms", "the servo golden"),
+                       ("R154: 60 rpm = 200 steps/s", "the stepper golden"),
+                       ("R154: five servos allocate", "the allocation card"),
+                       ("R154: one pattern per timer", "the per-timer pattern card"),
+                       ("R154: I2S 2 samples", "the I2S format card"),
+                       ("R154: a bus split across two timers refuses", "the one-timer refusal card")):
+        if token not in cases:
+            problems.append("the self-test must pin " + why)
+    watch = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Diagnostics", "CrashWatch.cs")
+    if not os.path.exists(watch):
+        problems.append("CrashWatch.cs is missing (the Single-crash evidence)")
+    ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
+    if "<Version>0.1.256</Version>" not in ver:
+        problems.append("the app version must be 0.1.256")
+    return problems
+
+
 CHECKS.extend([
+    ("R154 the motor + protocol round (his order: DC / servo / stepper control inside Digital Output, optimised in app AND firmware; the Run-pattern display bugs; the other protocols implemented and bench-tested later at the logic analyzer): Core/Motion (the servo 50 Hz law, stepper step-rate/pulse tables, DC ramp/stall current), MotorPlanner (one owner per pin, ONE PATTERN PER TIMER — enf_pwm.c's pat_by_tim — honest refusals), MotorWire (servo/DC/stepper plans on the verified SET_PWM + SET_PWM_PATTERN verbs), the three panels inside Digital Output sending through the one session + the R153 FIFO with the rack locking claimed pins, ProtocolWire (I2C/SPI/I2S onto real pins, one-timer law, the 4096 table ceiling), the preview repaint owner (signature + coalescing; Run/Stop queue instead of a silent drop), the chart's NO-DATA zone and view clamp, and the R154 self-test cards", check_r154_motors_and_protocols),
     ("R153 the serial-queue + chart-border round (his bench: the self-test died on a 4096-point upload, the Single button closes the app once in a while, serial traffic interferes between tools, the digital chart draws a slope after the data ends, zoom/pan/fit disagree, Apply hides until the panel is widened, Pattern Out still has its own window): the sixth home of the 4096 ceiling is compared; EnfDevice's command plane becomes a strict FIFO with an atomic upload lease; the lane chart names END OF DATA and clamps every view to it, leaves AutoRange permanently, batches Clear+Append and fits deterministically; Apply docks right and the lane mask rides the output index; CrashWatch + a Single breadcrumb + a guarded render frame make the intermittent close leave evidence; Pattern Out is retired into Digital Output. Mirror: mirror_r151_pwm_patterns.py (74)", check_r153_serial_queue_and_chart_laws),
     ("R152 the pattern-room + independence round (his R151 bench: 'patterns do not print on the chart', 'why must Run depend on the scope being on?!', 'the left rack is far too linear'): the board connection becomes the APP's (BoardSession — the scope borrows it, teardown returns it, the rack opens it itself; Digital Output works with the scope stopped/closed/never opened); the rack becomes per-output cards (identity line, full-width Live fader, pattern kind + labeled field pairs, the n box naming itself per shape, full-width Run pattern); the preview spans the whole pattern loop at an adaptive sample budget and draws the design for unticked rows too (an 'off' badge instead of a flat lie); the table ceiling grows 1024 -> 4096 in all five homes; sine gains cycles (n), four shapes join (GammaSine, Heartbeat, Exponential, seeded Random), a custom FORMULA kind (PatternFormula: x/u/i/n + functions) and a UART-TEXT kind (8N1 at carrier=baud) ride the same DMA engine. Mirror: mirror_r151_pwm_patterns.py (74)", check_r152_pattern_room_and_session),
     ("R151 the PWM pattern round (his order: standard variable-PWM algorithms on every PWM timer/channel, board-supported, zero CPU overhead): SET_PWM_PATTERN 0x1A + binary table chunks 0x1B with the FNV-1a content sum in the echo; the rotate-by-two update-DMA engine (DMA2 pool; TIM12 honestly pattern-less — no DMA request in its silicon; the three-phase DMAR burst is the next phase); seven host generators + the rack pattern row with live preview; caps 0x19F + descriptor v3. Plus the caught bug: the C# PWM echo tags were shifted one tag against the firmware since R148 (the board applied while the app misread every echo) — fixed and pinned equal against enf.h forever. Mirror: mirror_r151_pwm_patterns.py (60) + C batteries 201/138", check_r151_pwm_patterns),

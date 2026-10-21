@@ -1694,11 +1694,8 @@ namespace Enf.OcsFFT.Charting.Views
         /// <summary>Detach all lane data (chart goes blank; nothing retained).</summary>
         public void ClearAll()
         {
-            // R153: the END marker dies with the data it marked.
-            if (_dataEndLine != null) { Chart.Annotations.Remove(_dataEndLine); _dataEndLine = null; }
-            if (_dataEndBand != null) { Chart.Annotations.Remove(_dataEndBand); _dataEndBand = null; }
-            if (_dataEndText != null) { Chart.Annotations.Remove(_dataEndText); _dataEndText = null; }
-            _dataEndSeconds = 0;
+            // R153/R154: the END marker dies with the data it marked.
+            ClearDataEnd();
             for (int i = 0; i < LaneCount; i++)
             {
                 _lanes[i].DataSeries = null;
@@ -2333,7 +2330,7 @@ namespace Enf.OcsFFT.Charting.Views
         public void ZoomExtents()
         {
             _navX.Follow();
-            double end = _dataEndSeconds > 0 ? _dataEndSeconds : _maxTimeSeconds;
+            double end = _dataEndSeconds > 0 ? MaxViewSeconds : _maxTimeSeconds;
             if (end > 0)
             {
                 _navX.ViewFromAxis(0.0, end);
@@ -2364,15 +2361,35 @@ namespace Enf.OcsFFT.Charting.Views
         private BoxAnnotation _dataEndBand;
         private TextAnnotation _dataEndText;
 
-        /// <summary>Declare where the data ends: draws the END marker and
-        /// clamps the current view to it. ShowCapture / AppendStream call
-        /// it from their own samples; the rack calls it after its rebuild.</summary>
+        /// <summary>R154: the NO-DATA zone's width as a fraction of the
+        /// DATA span. The view may reach this far past the last sample
+        /// and no further, so the boundary is always on screen with the
+        /// zone beside it — his law: «از کجا به بعد دیتا نیست باید دقیق
+        /// معلوم باشه»، never an unexplained slope.</summary>
+        public const double NoDataPadFraction = 0.06;
+
+        /// <summary>R154: the widest second the view may show (the data
+        /// plus the NO-DATA zone).</summary>
+        public double MaxViewSeconds
+        {
+            get { return _dataEndSeconds > 0 ? _dataEndSeconds * (1.0 + NoDataPadFraction) : 0.0; }
+        }
+
+        /// <summary>Declare where the data ends: the dashed boundary, the
+        /// NO-DATA zone, the label, and the clamp that keeps every view
+        /// on the data's side of it. ShowCapture / AppendStream call it
+        /// from their own samples; the rack calls it after its rebuild.</summary>
         public void SetDataEnd(double seconds, string label)
         {
             if (double.IsNaN(seconds) || double.IsInfinity(seconds) || seconds < 0) return;
+            if (seconds <= 0)
+            {
+                ClearDataEnd();
+                return;
+            }
             _dataEndSeconds = seconds;
-            const string Fallback = "END OF DATA";
-            string text = string.IsNullOrEmpty(label) ? Fallback : label;
+            string text = string.IsNullOrEmpty(label) ? "END OF DATA" : label;
+            double padEnd = MaxViewSeconds;
             if (_dataEndLine == null)
             {
                 _dataEndLine = new VerticalLineAnnotation
@@ -2392,61 +2409,62 @@ namespace Enf.OcsFFT.Charting.Views
                 {
                     Y1 = 0,
                     Y2 = LaneFieldSpan(),
-                    Background = new SolidColorBrush(Color.FromArgb(0x22, 0xF0, 0x4A, 0x4A)),
+                    Background = new SolidColorBrush(Color.FromArgb(0x2A, 0xF0, 0x4A, 0x4A)),
                     BorderBrush = new SolidColorBrush(Color.FromRgb(0xF0, 0x4A, 0x4A)),
                     BorderThickness = new Thickness(0),
                     IsEditable = false
                 };
                 Chart.Annotations.Add(_dataEndBand);
             }
+            _dataEndBand.X1 = seconds;
+            _dataEndBand.X2 = padEnd;
+            _dataEndBand.Y2 = LaneFieldSpan();
             if (_dataEndText == null)
             {
+                // the label rides the NO-DATA zone's own left edge and
+                // reads to the right — inside the band at every zoom
+                // (the R153 version sat on the boundary and was clipped).
                 _dataEndText = new TextAnnotation
                 {
-                    // inside the chart's opening Y window (the top
-                    // DefaultViewLanes), just under its top edge
-                    Y1 = LaneFieldSpan() - DefaultViewLanes * LaneStep + 6.0,
+                    X1 = padEnd,
+                    Y1 = LaneFieldSpan() - 2.0,
                     Text = text,
                     HorizontalAnchorPoint = HorizontalAnchorPoint.Right,
                     VerticalAnchorPoint = VerticalAnchorPoint.Top,
                     FontSize = 10,
-                    Foreground = new SolidColorBrush(Color.FromRgb(0xF0, 0x7A, 0x7A))
+                    Foreground = new SolidColorBrush(Color.FromRgb(0xF0, 0x8A, 0x8A))
                 };
                 Chart.Annotations.Add(_dataEndText);
             }
             _dataEndText.Text = text;
-            _dataEndText.X1 = seconds;
+            _dataEndText.X1 = padEnd;
+            _dataEndText.Y1 = LaneFieldSpan() - 2.0;
             ClampViewToData();
         }
 
-        /// <summary>The clamp: a view that reaches past the data's end is
-        /// pulled back to it (the data is the truth; the void is not).
-        /// The thin band marks the boundary so a zoomed-in view still
-        /// shows where the samples stop.</summary>
+        private void ClearDataEnd()
+        {
+            if (_dataEndLine != null) { Chart.Annotations.Remove(_dataEndLine); _dataEndLine = null; }
+            if (_dataEndBand != null) { Chart.Annotations.Remove(_dataEndBand); _dataEndBand = null; }
+            if (_dataEndText != null) { Chart.Annotations.Remove(_dataEndText); _dataEndText = null; }
+            _dataEndSeconds = 0;
+        }
+
+        /// <summary>The clamp: a view may start at 0 and may end at the
+        /// NO-DATA zone's far edge — never further. The data is the
+        /// truth, the void is not.</summary>
         private void ClampViewToData()
         {
             if (_dataEndSeconds <= 0) return;
             double a, b;
             if (!TryGetVisibleXRange(out a, out b)) return;
+            double max = MaxViewSeconds;
             bool moved = false;
             if (a < 0) { b -= a; a = 0; moved = true; }
-            if (b > _dataEndSeconds)
-            {
-                a -= b - _dataEndSeconds;
-                b = _dataEndSeconds;
-                moved = true;
-            }
+            if (b > max) { a -= b - max; b = max; moved = true; }
             if (a < 0) a = 0;
             if (!(b > a)) return;
             if (moved) PushXRange(a, b);
-            // the boundary band: a sliver at the end of the data, sized to
-            // the current window so it stays visible at every zoom.
-            if (_dataEndBand != null)
-            {
-                double sliver = Math.Max((b - a) * 0.004, Math.Min((b - a) * 0.02, 1e-6));
-                _dataEndBand.X1 = _dataEndSeconds - sliver;
-                _dataEndBand.X2 = _dataEndSeconds;
-            }
         }
 
         // R84 (stage 7.6): touch pinch on the time axis — the Keysight
@@ -2543,6 +2561,13 @@ namespace Enf.OcsFFT.Charting.Views
             // auto — the view is the user's (or an explicit push's).
             var axis = (NumericAxis)Chart.XAxis;
             if (axis.AutoRange != AutoRange.Never) axis.AutoRange = AutoRange.Never;
+            // R154: the wheel/pan paths bypass SetViewWindow — the clamp
+            // rides here too, so the view can never be dragged past the
+            // NO-DATA zone's edge into an empty screen.
+            if (_dataEndSeconds > 0 && (a < 0 || b > MaxViewSeconds))
+            {
+                ClampViewToData();
+            }
             _navX.ViewFromAxis(a, b);
             RaiseUserViewChanged();
         }

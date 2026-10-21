@@ -60,6 +60,21 @@
           </StackPanel>
         </GroupBox>
 
+        <!-- ======================= Motor panels (R154) =======================
+             Servo · DC · stepper, live inside the Digital Output window.
+             Collapsed by default: the chart owns the room until you ask. -->
+        <Expander x:Name="MotorExpander" DockPanel.Dock="Top" IsExpanded="False"
+                  Header="MOTORS — servo · DC · stepper" Margin="0,8,0,0"
+                  Foreground="{DynamicResource Brush.Text}"
+                  ToolTip="Servo (up to five), DC motors and steppers, driving the SAME board pins as the rack. Each motor claims its outputs; a claimed row shows as locked.">
+            <StackPanel Margin="4">
+                <TextBlock x:Name="MotorHeader" FontFamily="Consolas" FontSize="11.5"
+                           Foreground="{DynamicResource Brush.TextDim}"
+                           Text="MOTORS — connect a board to allocate outputs" />
+                <ContentControl x:Name="MotorPanelHost" />
+            </StackPanel>
+        </Expander>
+
         <!-- R69: the rack panel docks to any side; the chart owns the rest. -->
         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
             <Button x:Name="LanesPanelToggle" MinWidth="106" MinHeight="34" Click="OnToggleLanesPanel"

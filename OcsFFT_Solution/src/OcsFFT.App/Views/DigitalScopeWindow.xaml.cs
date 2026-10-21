@@ -129,6 +129,8 @@ namespace Enf.OcsFFT.App.Views
         {
             InitializeComponent();
 
+            // R154: the motor panels (servo / DC / stepper) live here.
+            MotorPanelHost.Content = BuildMotorPanel();
             // R66: navigation toolbar over the lanes (the LA idiom).
             LaneZoomBar.Target = LaneChart;
             LaneChart.SetTimeAxisTitle("Time (s)");
@@ -197,7 +199,8 @@ namespace Enf.OcsFFT.App.Views
             ApplyAllButton.IsEnabled = _hardwareLive && !_applyBusy;
             StopAllButton.IsEnabled = _hardwareLive && !_applyBusy;
             SolveAll();
-            RenderPreview();
+            _previewPaintedSig = null;   // R154: a new board/rack → a forced paint
+            RequestPreview();
             UpdateStatus();
         }
 
@@ -320,6 +323,9 @@ namespace Enf.OcsFFT.App.Views
                 BuildGroupPanel(group);
             }
             _building = false;
+            // R154: the motor planner is rebuilt from THIS board's
+            // descriptor; every motor claim dies with the old board.
+            ResetMotorsFor(outputs);
         }
 
         private static string DefaultFrequency(int timer)
@@ -944,7 +950,13 @@ namespace Enf.OcsFFT.App.Views
                 HintText.Text = "⚠ TIM" + row.Group.Timer + " has no solvable plan — a pattern needs its group's frequency first.";
                 return;
             }
+            // R154: the design lands on the chart the moment it is baked —
+            // NOT after the upload's echo (which is a second away and
+            // leaves the old picture on screen until some other control
+            // forces a pass: his «باید پریویو رو بالا پایین کنم»).
             row.PatternDuties = duties;
+            SyncPatternRowUi(row);
+            RequestPreview();
             uint[] table = PwmPatterns.CcrTable(duties, plan.Arr, row.Info.IsNegative);
             var request = new Enf.OcsFFT.Transport.EnfPwmPatternRequest
             {
@@ -956,7 +968,16 @@ namespace Enf.OcsFFT.App.Views
                 Invert = row.InvertBox.IsChecked == true ? 1 : 0
             };
             Enf.OcsFFT.Transport.EnfDevice board = SessionBoard();
-            if (board == null || _applyBusy) return;
+            if (board == null) return;
+            if (_applyBusy)
+            {
+                // R154 (his «بعضی وقتا هیچ اتفاقی نمی‌افته»): the old code
+                // RETURNED silently when another send was in flight — a
+                // Run press during a Live burst simply vanished. It is
+                // QUEUED now (bounded) and the hint says so.
+                QueuePatternAction(row, true);
+                return;
+            }
             _applyBusy = true;
             SetWireButtons(false);
             Enf.OcsFFT.Transport.EnfDevice captured = board;
@@ -983,8 +1004,13 @@ namespace Enf.OcsFFT.App.Views
                     else
                     {
                         HintText.Text = "⚠ pattern REFUSED — " + failure;
+                        // R152's design law: the baked shape stays on the
+                        // chart (it IS the design); the badge says it is
+                        // not running.
                     }
-                    RenderPreview();
+                    _previewPaintedSig = null;   // R154: force (the badge/readout changed)
+                    RequestPreview();
+                    DrainPatternQueue();
                 }));
             });
         }
@@ -992,7 +1018,12 @@ namespace Enf.OcsFFT.App.Views
         private void StopPattern(PwmRow row)
         {
             Enf.OcsFFT.Transport.EnfDevice board = SessionBoard();
-            if (board == null || _applyBusy || !_hardwareLive) return;
+            if (board == null || !_hardwareLive) return;
+            if (_applyBusy)
+            {
+                QueuePatternAction(row, false);
+                return;
+            }
             _applyBusy = true;
             SetWireButtons(false);
             Enf.OcsFFT.Transport.EnfDevice captured = board;
@@ -1011,11 +1042,18 @@ namespace Enf.OcsFFT.App.Views
                         theRow.PatternRunning = false;
                         theRow.PatternRunButton.Content = "Run pattern";
                         theRow.Readout.Text = "parked (pattern stopped)";
+                        // R154: the STOP is a display change too (the badge
+                        // and the readout move). The DESIGN stays drawn —
+                        // the R152 law: the preview shows what the row is
+                        // set to play, and the badge says whether it plays.
+                        _previewPaintedSig = null;
+                        RequestPreview();
                     }
                     else
                     {
                         HintText.Text = "⚠ pattern stop failed — " + failure;
                     }
+                    DrainPatternQueue();
                 }));
             });
         }
@@ -1032,6 +1070,34 @@ namespace Enf.OcsFFT.App.Views
         // claims its timer's one DMA path; a static/live Apply takes
         // the channel back (the board does the real halting — these
         // marks keep the BUTTONS honest between echoes).
+        // R154: the pattern action queue — a Run/Stop pressed while the
+        // wire is busy is remembered (bounded) and performed the moment
+        // the wire frees, in the order it was pressed.
+        private readonly List<KeyValuePair<PwmRow, bool>> _patternQueue =
+            new List<KeyValuePair<PwmRow, bool>>();
+
+        private void QueuePatternAction(PwmRow row, bool run)
+        {
+            for (int i = _patternQueue.Count - 1; i >= 0; i--)
+            {
+                if (_patternQueue[i].Key == row) _patternQueue.RemoveAt(i);
+            }
+            if (_patternQueue.Count >= 8) _patternQueue.RemoveAt(0);
+            _patternQueue.Add(new KeyValuePair<PwmRow, bool>(row, run));
+            HintText.Text = "The wire is busy — " + row.Info + (run ? " Run" : " Stop")
+                + " is queued and runs the moment it is free.";
+        }
+
+        private void DrainPatternQueue()
+        {
+            if (_applyBusy || _patternQueue.Count == 0) return;
+            KeyValuePair<PwmRow, bool> next = _patternQueue[0];
+            _patternQueue.RemoveAt(0);
+            if (!_rows.Contains(next.Key)) { DrainPatternQueue(); return; }
+            if (next.Value) OnPatternButton(next.Key);
+            else StopPattern(next.Key);
+        }
+
         private void MarkPatternRunning(PwmRow running)
         {
             foreach (PwmRow other in _rows)
@@ -1144,7 +1210,72 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        // R154 (his verdict: «در ران پترن‌ها چارت آپدیت نمی‌شه — باید
+        // پریویو رو بالا پایین کنم تا درست شه»): ONE owner for the
+        // repaint. Every mutation (bake, run, stop, apply, live, edit,
+        // periods, markers, resize) calls RequestPreview(); the request
+        // coalesces into ONE render at Render priority, and the render
+        // remembers the SIGNATURE it painted — a request that would paint
+        // the same picture is dropped, and a real change can never be
+        // lost in a burst of edits. Before, the render was called ad-hoc
+        // from a dozen sites (and NOT at all from the pattern stop path,
+        // nor before an upload), so the chart could keep an old picture
+        // until some unrelated control forced a pass.
+        private bool _previewDirty;
+        private bool _previewScheduled;
+        private string _previewPaintedSig;
+        private double _previewPaintedSpan;   // R154: the loop length last painted
+
+        private void RequestPreview()
+        {
+            _previewDirty = true;
+            if (_previewScheduled) return;
+            _previewScheduled = true;
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Render,
+                new Action(delegate
+                {
+                    _previewScheduled = false;
+                    if (!_previewDirty) return;
+                    _previewDirty = false;
+                    RenderPreview();
+                }));
+        }
+
+        /// <summary>R154: a cheap, total description of what the preview
+        /// should look like — anything that changes the drawing changes
+        /// this string, and nothing else does.</summary>
+        private string PreviewSignature()
+        {
+            var sb = new System.Text.StringBuilder();
+            sb.Append(PreviewPeriods()).Append('|').Append(_timerClockHz.ToString("R", CultureInfo.InvariantCulture));
+            foreach (PwmRow r in _rows)
+            {
+                sb.Append('#').Append(r.OutputIndex).Append(':')
+                  .Append(r.Group.Plan == null ? "x" : (r.Group.Plan.Refused ? "r" : r.Group.Plan.Psc + "/" + r.Group.Plan.Arr))
+                  .Append('/').Append(r.DutyFraction.ToString("R", CultureInfo.InvariantCulture))
+                  .Append('/').Append(r.PatternDuties == null ? "-" : r.PatternDuties.Length.ToString(CultureInfo.InvariantCulture)
+                        + ":" + r.PatternDuties[0].ToString("R", CultureInfo.InvariantCulture)
+                        + ":" + r.PatternDuties[r.PatternDuties.Length - 1].ToString("R", CultureInfo.InvariantCulture))
+                  .Append('/').Append(r.InvertBox != null && r.InvertBox.IsChecked == true ? '1' : '0')
+                  .Append('/').Append(r.EnableBox != null && r.EnableBox.IsChecked == true ? '1' : '0')
+                  .Append('/').Append(r.PatternRunning ? 'R' : '-');
+            }
+            return sb.ToString();
+        }
+
         private void RenderPreview()
+        {
+            // R154: the signature gate — the same picture is never
+            // repainted (and a FAILED bake still repaints, because the
+            // duties changed before the wire). A forced repaint (the
+            // chart was cleared, the window resized) nulls the memorised
+            // signature first.
+            string sig = PreviewSignature();
+            if (sig == _previewPaintedSig) return;
+            RenderPreviewCore(sig);
+        }
+
+        private void RenderPreviewCore(string signature)
         {
             // the anchor: the LONGEST period among solvable groups
             double anchorTicks = 0;
@@ -1159,6 +1290,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 LaneChart.ClearAll();
                 _previewSpanSeconds = 0;
+                _previewPaintedSig = null;   // R154: nothing is on screen — the next render always paints
                 return;
             }
             double windowTicks = anchorTicks * PreviewPeriods();
@@ -1212,11 +1344,16 @@ namespace Enf.OcsFFT.App.Views
             foreach (PwmRow row in _rows)
             {
                 LaneChart.SetLaneName(row.OutputIndex, row.Info.PinName);
+                // R154: the badge is the runtime truth, three states:
+                // RUN (a pattern is looping), static (an enabled row with
+                // no pattern), off (unticked — the design is still drawn).
+                string state = row.PatternRunning
+                    ? " \u00b7 RUN"
+                    : (row.EnableBox != null && row.EnableBox.IsChecked == true
+                        ? "" : " \u00b7 off");
                 LaneChart.SetLaneBadge(row.OutputIndex,
                     "TIM" + row.Info.Timer + " CH" + row.Info.Channel
-                    + (row.Info.IsNegative ? "N" : "")
-                    + (row.EnableBox != null && row.EnableBox.IsChecked == true
-                        ? "" : " \u00b7 off"));
+                    + (row.Info.IsNegative ? "N" : "") + state);
             }
 
             var words = new uint[N];
@@ -1249,15 +1386,31 @@ namespace Enf.OcsFFT.App.Views
             // steals a zoom that still intersects the new span; a view
             // stranded wholly outside it refits — BOTH pushes SILENT
             // (the R239 law: the programmatic push never announces).
-            if (hadView && viewHi > 0 && viewLo < _previewSpanSeconds)
+            // R154: the user's zoom survives an edit; a view that ran past
+            // the data (or never existed) is FITTED to the data plus the
+            // NO-DATA zone — the boundary and its label are always on
+            // screen then. Before, the fit ended exactly ON the last
+            // sample, so the dashed line sat under the axis (his «یک بار
+            // اومد دیگه نیومد»).
+            double fitMax = LaneChart.MaxViewSeconds > 0
+                ? LaneChart.MaxViewSeconds : _previewSpanSeconds;
+            // R154: when the LOOP LENGTH itself moved (a 64-point shape
+            // became a 4096-point one), the old view is a fragment of a
+            // different design — refit instead of keeping it.
+            bool spanMoved = _previewPaintedSpan > 0
+                && Math.Abs(_previewSpanSeconds - _previewPaintedSpan) > 0.2 * _previewPaintedSpan;
+            if (hadView && !spanMoved && viewHi > 0 && viewLo < _previewSpanSeconds
+                && viewHi <= fitMax + 1e-12)
             {
                 LaneChart.SetViewWindow(Math.Max(0.0, viewLo),
-                    Math.Min(_previewSpanSeconds, viewHi), false);
+                    Math.Min(fitMax, viewHi), false);
             }
             else
             {
-                LaneChart.SetViewWindow(0.0, _previewSpanSeconds, false);
+                LaneChart.SetViewWindow(0.0, fitMax, false);
             }
+            _previewPaintedSig = signature;   // R154: what is on screen now
+            _previewPaintedSpan = _previewSpanSeconds;
             if (MarkerCheck != null && MarkerCheck.IsChecked == true)
             {
                 if (markA != null) LaneChart.AddTimeMarker(0, Math.Min(markA.Value, _previewSpanSeconds));
@@ -1487,6 +1640,7 @@ namespace Enf.OcsFFT.App.Views
                         }
                     }
                     if (failure != null) HintText.Text = "⚠ Live send failed — " + failure;
+                    DrainPatternQueue();   // R154: a queued Run/Stop runs now
                 }));
             });
         }
@@ -1551,8 +1705,10 @@ namespace Enf.OcsFFT.App.Views
                           + (failure.IndexOf("bad command", StringComparison.OrdinalIgnoreCase) >= 0
                              ? " → the flash predates R148 (reflash the board)." : "")
                           + " Outputs already sent keep their PREVIOUS program; the readouts name what the board last confirmed.";
-                    RenderPreview();
+                    _previewPaintedSig = null;   // R154: the pattern-owner marks moved
+                    RequestPreview();
                     UpdateStatus();
+                    DrainPatternQueue();
                 }));
             });
         }
