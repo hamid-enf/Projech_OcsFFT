@@ -129,7 +129,8 @@ From his card, minus the 160 KB that moved:
 | | used | of 512 KB | free |
 |---|---:|---:|---:|
 | before (R163 card) | 478.33 KB | 93.42 % | 33.67 KB |
-| after R166 | 318.33 KB | 62.17 % | **193.67 KB** |
+| after R166 | 318.33 KB | 62.17 % | 193.67 KB |
+| after R167 (the AWG's 16 KB joins) | 302.33 KB | **59.05 %** | **209.67 KB** |
 
 `FLASH`, `RAM_D2` (18.59 KB), `RAM_D3`, `DTCM` are untouched by this round.
 

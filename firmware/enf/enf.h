@@ -252,6 +252,9 @@ extern "C" {
  * reads the same constant, so 'PAT_POOL x the ceiling' can never drift
  * away from the number the D1 budget was computed with. */
 #define ENF_PAT_POOL_BYTES     65536u
+/* R167: the AWG's own table pool (2 channels x 4096 points x 2 B = 16 KB).
+ * Same DMA-read idiom as the pattern tables, so it takes the same section. */
+#define ENF_AWG_POOL_BYTES     16384u
 #define ENF_TAG_PAT_E_POINTS   0x4E  /* u16 */
 #define ENF_TAG_PAT_E_RECEIVED 0x4F  /* u16: words stored so far (progress) */
 #define ENF_TAG_PAT_E_SUM      0x50  /* u32: FNV-1a over the stored words' LE bytes */

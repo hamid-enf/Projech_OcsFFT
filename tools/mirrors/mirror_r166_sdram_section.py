@@ -106,21 +106,27 @@ def main():
           "sizeof(la_pool) == LA_POOL_BYTES" in port, True)
     check("the pattern pool's size is asserted against the ledger",
           "sizeof(pat_buf) == ENF_PAT_POOL_BYTES" in port, True)
+    check("the AWG pool carries the section (R167)",
+          re.search(r"awg_dma_buf\[2\]\[ENF_DAC_MAX_POINTS\]\s+ENF_SECTION_SDRAM", port) is not None, True)
+    check("the AWG pool's size is asserted against the ledger",
+          "sizeof(awg_dma_buf) == ENF_AWG_POOL_BYTES" in port, True)
     check("the pattern pool's ledger number is named once",
           "#define ENF_PAT_POOL_BYTES" in hdr, True)
 
     pool_kb = 98304 // 1024
     pat_kb = 65536 // 1024
+    awg_kb = 16384 // 1024
     check("the record pool is 96 KB", pool_kb, 96)
     check("the pattern pool is 64 KB", pat_kb, 64)
-    moved = pool_kb + pat_kb
-    check("the round moves 160 KB out of RAM_D1", moved, 160)
+    check("the AWG pool is 16 KB (R167)", awg_kb, 16)
+    moved = pool_kb + pat_kb + awg_kb
+    check("the section holds 176 KB (R166's 160 + R167's 16)", moved, 176)
     used_before = 478.33                  # his own memory card (R163)
     used_after = used_before - moved
-    check("RAM_D1 after the move is 318.33 KB", round(used_after, 2), 318.33)
-    check("RAM_D1 after the move is 62.17 %", round(used_after / 512.0 * 100.0, 2), 62.17)
-    check("the free headroom grows 33.67 -> 193.67 KB",
-          round(512.0 - used_after, 2), 193.67)
+    check("RAM_D1 after the move is 302.33 KB", round(used_after, 2), 302.33)
+    check("RAM_D1 after the move is 59.05 %", round(used_after / 512.0 * 100.0, 2), 59.05)
+    check("the free headroom grows 33.67 -> 209.67 KB",
+          round(512.0 - used_after, 2), 209.67)
 
     # ---- 4. the probe is honest when the section is MISSING
     check("the port weakly binds _ssdram", "extern char _ssdram __attribute__((weak));" in port, True)

@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+# =====================================================================
+# mirror_r167_member_exists.py — R167: does that member exist at all?
+# ---------------------------------------------------------------------------
+# His CS1061, verbatim:
+#   EnfDevice.Logic.cs(164,27): error CS1061: 'LogicBlock' does not contain a
+#   definition for 'Samples' ...
+#
+# `LogicBlock` carries `Header` and `Pairs`; `Samples` lives on `Header`. The
+# compiler was right. Every guard this repo had (CS0136 scopes, CS0111
+# duplicates, CS7036/CS1501 arity) assumed the member EXISTED, so this shape
+# walked straight through.
+#
+# The mirror pins the guard's discrimination on the REAL tree, not on toys:
+#   - his exact line, restored, is caught and names LogicBlock.Samples;
+#   - the current line (block.Header.Samples) is quiet;
+#   - the whole solution is quiet (a 321-file sweep with a wrong sample of
+#     rules is a battery of false alarms);
+#   - the noisy shapes that forced the design stay quiet: a project base
+#     class, a framework base (unknown surface), an extension method, an
+#     enum's values, object's own four members, a partial type split across
+#     files, and a name reused in two scopes;
+#   - a *sibling* type's member is still caught (the guard is not only his
+#     bug: it is the one-hop-too-shallow shape).
+# =====================================================================
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+
+import cs_member_model as model  # noqa: E402
+
+_pass = 0
+_fail = 0
+
+
+def check(name, got, want):
+    global _pass, _fail
+    if got == want:
+        _pass += 1
+    else:
+        _fail += 1
+        print("FAIL  %s\n        got  %r\n        want %r" % (name, got, want))
+
+
+def found(files):
+    return sorted((t, mem) for _p, _l, t, mem in model.member_access_problems(files))
+
+
+def load_solution():
+    files = {}
+    for dirpath, _dirnames, filenames in os.walk(os.path.join(ROOT, "OcsFFT_Solution", "src")):
+        for filename in filenames:
+            if filename.endswith(".cs"):
+                path = os.path.join(dirpath, filename)
+                files[path] = open(path, encoding="utf-8-sig", errors="replace").read()
+    return files
+
+
+def main():
+    files = load_solution()
+    check("the sweep reads the whole solution (300+ files)", len(files) >= 300, True)
+    check("the solution is quiet today", found(files), [])
+
+    # his exact bug, restored in the real file (nothing written to disk)
+    target = os.path.join("OcsFFT_Solution", "src", "OcsFFT.Transport",
+                          "EnfDevice.Logic.cs")
+    key = os.path.join(ROOT, target)
+    check("the file that broke is in the sweep", key in files, True)
+    broken = dict(files)
+    broken[key] = files[key].replace(
+        "if (block.Header.Samples == 0) break;",
+        "if (block.Samples == 0) break;")
+    check("his line really is restorable (the fixture is honest)",
+          broken[key] != files[key], True)
+    check("HIS BUG is caught, in the real tree", found(broken), [("LogicBlock", "Samples")])
+
+    # ---- the model's own shape laws ------------------------------------
+    def two(a, b):
+        return {os.path.join(ROOT, "A.cs"): a, os.path.join(ROOT, "B.cs"): b}
+
+    header = ("namespace N {\n"
+              " public sealed class Header { public uint Samples; }\n"
+              " public sealed class Block { public Header Header; public int Pairs; }\n"
+              "}")
+    check("the one-hop-too-shallow shape is caught",
+          found(two(header, "namespace N { class U { void G() { Block block = null;"
+                            " uint s = block.Samples; } } }")),
+          [("Block", "Samples")])
+    check("the same code one hop deeper is quiet",
+          found(two(header, "namespace N { class U { void G() { Block block = null;"
+                            " uint s = block.Header.Samples; } } }")), [])
+
+    base = ("namespace N { public class Base { protected void Log() {} public int V; } }")
+    check("a project base class supplies members (quiet)",
+          found(two(base, "namespace N { class C : Base { void G() { C c = null;"
+                          " c.Log(); int v = c.V; } } }")), [])
+
+    fw = "namespace N { class W : System.Windows.Window { void G() { W w = null; w.Show(); } } }"
+    check("a framework base leaves the surface unknown (quiet)",
+          found({os.path.join(ROOT, "A.cs"): fw}), [])
+
+    ext = ("namespace N {\n public sealed class Box { }\n"
+           " public static class Ext { public static int Wide(this Box b) { return 1; } }\n"
+           " public class U { void G() { Box box = null; int k = box.Wide(); } }\n}")
+    check("an extension method supplies the member (quiet)",
+          found({os.path.join(ROOT, "A.cs"): ext}), [])
+
+    enum = ("namespace N {\n public enum E { None, Lf, Cr }\n"
+            " public class U { void G() { E e = E.Lf; string s = e.ToString(); } }\n}")
+    check("enum values and object's own members (quiet)",
+          found({os.path.join(ROOT, "A.cs"): enum}), [])
+
+    partial = ("namespace N { public partial class P { void One() {} } }",
+               "namespace N { public partial class P { void Two() { P p = null; p.One(); } } }")
+    check("a partial type's member in the other file (quiet)", found(two(*partial)), [])
+
+    shadow = ("namespace N {\n"
+              " public sealed class Line { public int Count; }\n"
+              " public class U {\n"
+              "  void A() { Line line = null; int n = line.Count; }\n"
+              "  void B() { string line = \"x\"; int n = line.Length; }\n"
+              " }\n}")
+    check("a name reused in two scopes is judged per scope (quiet)",
+          found({os.path.join(ROOT, "A.cs"): shadow}), [])
+
+    sib = ("namespace N {\n public sealed class Echo { public int Rate; }\n"
+           " public sealed class Reply { public Echo Echo; public int Depth; }\n}",
+           "namespace N { class U { void G() { Reply r = null; int d = r.Rate; } } }")
+    check("a sibling type's member is still caught", found(two(*sib)),
+          [("Reply", "Rate")])
+
+    print()
+    print("mirror_r167_member_exists: %d/%d" % (_pass, _pass + _fail))
+    return 0 if _fail == 0 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

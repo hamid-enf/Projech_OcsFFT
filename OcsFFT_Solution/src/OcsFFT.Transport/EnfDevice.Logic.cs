@@ -161,7 +161,11 @@ namespace Enf.OcsFFT.Transport
                 {
                     words[filled++] = span[i];
                 }
-                if (block.Samples == 0) break;
+                // R167: the count lives on the header (LogicBlock has
+                // Pairs and Header; Samples is the header's field) — his
+                // CS1061, and the reason a local of a project type is now
+                // swept for members that do not exist on it.
+                if (block.Header.Samples == 0) break;
             }
             if (filled < (uint)depth)
             {

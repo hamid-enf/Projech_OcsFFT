@@ -24,6 +24,9 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import cs_member_model  # noqa: E402  (the same type model the R167 guard uses)
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
@@ -39,12 +42,36 @@ GUARDS = {
     "CS0128": "R162 — one local name, one scope (check_r162_scope_class)",
     "CS7036": "R165 — a call must fit a declaration's arity (check_r165_partial_call_arity)",
     "CS1501": "R165 — a call must fit a declaration's arity (check_r165_partial_call_arity)",
+    "CS1061": "R167 — a local of a project type is swept for members that do not "
+              "exist on it (tools/cs_member_model.py)",
     "CS0103": "the CS0103/CS1503 sweep in static_checks",
     "CS1503": "the CS0103/CS1503 sweep in static_checks",
 }
 
 # every source file in the tree, by basename (his logs carry Windows paths)
 INDEX = {}
+MEMBERS = {}
+
+
+def member_surfaces():
+    """{type: members} for the project's own types (the R167 model)."""
+    global MEMBERS
+    if MEMBERS:
+        return MEMBERS
+    index_sources()
+    files = {}
+    for paths in INDEX.values():
+        for path in paths:
+            if path.endswith(".cs"):
+                try:
+                    files[path] = open(path, encoding="utf-8-sig",
+                                       errors="replace").read()
+                except OSError:
+                    continue
+    model = cs_member_model.parse_types(files)
+    for name, entry in model.items():
+        MEMBERS[name] = entry["members"]
+    return MEMBERS
 
 
 def index_sources():
@@ -97,8 +124,24 @@ def declared_near(path, line, name):
     return any(pattern.match(lines[i]) for i in range(lo, hi))
 
 
+MEMBER_HITS = []
+
+
 def triage(text):
     index_sources()
+    member_surfaces()
+    global MEMBER_HITS
+    if not MEMBER_HITS:
+        corpus = {}
+        for paths in INDEX.values():
+            for path in paths:
+                if path.endswith(".cs") and path not in corpus:
+                    try:
+                        corpus[path] = open(path, encoding="utf-8-sig",
+                                            errors="replace").read()
+                    except OSError:
+                        continue
+        MEMBER_HITS = cs_member_model.member_access_problems(corpus)
     findings = []
     for raw in text.splitlines():
         m = ERR.match(raw.strip())
@@ -121,6 +164,26 @@ def triage(text):
             findings.append((kind, code, reported, line,
                              "STALE (the file has %d lines today)" % count, m.group("msg")))
             continue
+        # CS1061 names both sides: 'Type' does not contain a definition for
+        # 'Member'. If the tree's type DOES declare that member now, the log
+        # predates the fix — a verdict no line number can give.
+        nsm = re.search(r"'(?P<type>[^']+)' does not contain a definition for "
+                        r"'(?P<member>[^']+)'", m.group("msg"))
+        if nsm:
+            # the R167 model IS the law for this error class: if it flags no
+            # unresolvable access at that place today, the pattern is gone —
+            # the log predates the fix (his CS1061 was answered exactly so).
+            near = [p for p in MEMBER_HITS
+                    if os.path.basename(p[0]) == os.path.basename(path)
+                    and abs(p[1] - line) <= 3]
+            if not near:
+                findings.append((kind, code, reported, line,
+                                 "STALE ('%s.%s' is not reached unresolved here today "
+                                 "— fixed or moved)" % (nsm.group("type"),
+                                                        nsm.group("member")),
+                                 m.group("msg")))
+                continue
+
         # the location exists -- does the message's own symbol exist there?
         sym = re.search(r"member called '([^']+)'", m.group("msg"))
         if sym and not declared_near(path, line, sym.group(1)):

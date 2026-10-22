@@ -1475,7 +1475,12 @@ static uint8_t            tones_tim[2];
  * 32-byte aligned (one full cache line); the apply COPIES the completed
  * table in, CLEANS the D-cache over exactly the used span (rounded up to
  * a line), and hands NDTR = N to the stream — the numbers are all here. */
-static uint16_t awg_dma_buf[2][ENF_DAC_MAX_POINTS] __attribute__((aligned(32)));
+/* R167: the AWG table leaves RAM_D1 too (his second "خلوت‌تر"). The
+ * cache law is the file's existing one: the CPU fills the table and
+ * CLEANS the used span before the DMA starts (line ~1890). */
+static uint16_t awg_dma_buf[2][ENF_DAC_MAX_POINTS] ENF_SECTION_SDRAM;
+ENF_STATIC_ASSERT(sizeof(awg_dma_buf) == ENF_AWG_POOL_BYTES,
+                  awg_pool_is_the_ledgers_16k);
 static uint8_t  awg_on[2];
 static uint16_t awg_points[2];  /* R118: each running channel's N (the SYNC restart re-arms NDTR with it) */
 static TIM_HandleTypeDef htim2;

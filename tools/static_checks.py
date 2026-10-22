@@ -25381,6 +25381,81 @@ def check_r166_sdram_section():
     return problems
 
 
+def check_r167_member_exists():
+    """R167 — his CS1061, and the fourth shape of the same disease:
+
+        EnfDevice.Logic.cs(164,27): error CS1061: 'LogicBlock' does not
+        contain a definition for 'Samples' ...
+
+    `LogicBlock` carries `Header` and `Pairs`; `Samples` lives on `Header`.
+    The three guards already here (CS0136 scopes, CS0111 duplicates,
+    CS7036/CS1501 arity) all assume the member EXISTS, so this one walked
+    through. tools/cs_member_model.py closes it: for every local whose static
+    type is a project type, every `local.Member` must be declared on that type
+    or a project base — and it says nothing where it cannot be sure (a
+    framework base, an extension method of that name, a name reused in two
+    scopes, `dynamic`, a name declared twice in one scope).
+
+    The calibration is part of the law: the first draft reported 4,533 and
+    then 243 and then 57 false positives on this very solution (typeof/casts
+    read as declarations, a file-wide scope, multi-line signatures missed,
+    `path = null` read as a field initializer). Only a guard that is SILENT on
+    321 files is worth having, and the mirror proves it still fires on his
+    exact line.
+
+    Same round: the AWG's 16 KB table pool joins the SDRAM section (his second
+    «خلوت‌تر»), so RAM_D1 lands at 59.05 % from 93.42 %."""
+    problems = []
+    import cs_member_model
+    files = {}
+    root = os.path.join(SOLUTION, "src")
+    for dirpath, _dirnames, filenames in os.walk(root):
+        for filename in filenames:
+            if not filename.endswith(".cs"):
+                continue
+            path = os.path.join(dirpath, filename)
+            try:
+                files[path] = read_text(path).decode("utf-8-sig")
+            except Exception:
+                continue
+    if len(files) < 300:
+        problems.append("the member sweep must read the solution (only %d files)" % len(files))
+    for path, line, type_name, member in cs_member_model.member_access_problems(files)[:8]:
+        problems.append("%s:%d: '%s' has no member '%s' and no project base declares it "
+                        "(CS1061)"
+                        % (os.path.relpath(path, root), line, type_name, member))
+
+    logic = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                   "EnfDevice.Logic.cs")).decode("utf-8-sig")
+    if "block.Header.Samples == 0" not in logic:
+        problems.append("R167: the record pull must read the count off the block's "
+                        "header (block.Header.Samples) — that was his CS1061")
+
+    enf = read_text(os.path.join(ROOT, "firmware", "enf", "enf.h")).decode("utf-8-sig")
+    port = read_text(os.path.join(ROOT, "firmware", "enf", "enf_stm32_port.c")).decode("utf-8-sig")
+    for token, why in (("#define ENF_AWG_POOL_BYTES", "the AWG pool's named size"),
+                       ("sizeof(awg_dma_buf) == ENF_AWG_POOL_BYTES", "its ledger assert"),
+                       ("awg_dma_buf[2][ENF_DAC_MAX_POINTS] ENF_SECTION_SDRAM",
+                        "the AWG pool in the SDRAM section")):
+        if token not in enf and token not in port:
+            problems.append("R167: the RAM_D1 diet must keep " + why)
+
+    ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
+    if not app_version_at_least(ver, "0.1.269"):
+        problems.append("the app version must be 0.1.269 or newer")
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r167_member_exists.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r167_member_exists.py must exist")
+    else:
+        run = subprocess.run([sys.executable, mirror],
+                             capture_output=True, text=True, timeout=300)
+        if run.returncode != 0:
+            problems.append("mirror_r167_member_exists must run clean (it restores "
+                            "his exact line inside the real tree):\n" + run.stdout.strip())
+    return problems
+
+
 CHECKS.extend([
     ("R264 the realtime round (the math mid-run anchor + the idempotent cursors + the ride's killer fix + the overview checkboxes + the FULL ADC chain to the real register)", check_r264_realtime_round),
     ("R265 the IFFT realtime round (the one-sided gate + the mid-flight belt + the ADC register readback + the Auto-scale Y move)", check_r265_ifft_realtime_round),
@@ -38386,6 +38461,7 @@ def check_r159_plan_text_csv_and_resume():
 
 
 CHECKS.extend([
+    ("R167 his CS1061 (`'LogicBlock' does not contain a definition for 'Samples'`) — the fourth shape of the split-view disease, and the one the first three guards could not see: CS0136 (scopes), CS0111 (duplicates) and CS7036/CS1501 (arity) all ASSUME the member exists, so a member that lives one hop deeper (`block.Header.Samples`) walked straight through. tools/cs_member_model.py closes it — for every local whose static type is a project type, every `local.Member` must be declared on that type or a project base, and the guard says NOTHING where it cannot be sure (a framework base, an extension method of that name, a name reused in two scopes, a name declared twice in one scope). The calibration is the round's own evidence: the first draft reported 4,533 false positives on this solution, then 243, then 57 (typeof/casts read as declarations, file-wide scope, multi-line signatures missed, `path = null` read as a field initializer) — only a sweep that is SILENT on 321 files is worth having, and the mirror restores his exact line inside the REAL tree to prove it still fires. Same round, his second «خلوت‌تر»: the AWG's 16 KB table pool joins the SDRAM section, so RAM_D1 lands at 59.05 % from 93.42 % (+176 KB). Mirror: mirror_r167_member_exists.py (14)", check_r167_member_exists),
     ("R166 his two orders in one round — SDRAM through its SECTION (never a pointer) and RAM_D1 left emptier: ENF_SECTION_SDRAM (.sdram, 32-byte aligned) takes the 96 KB record pool and the 64 KB pattern tables out of a 512 KB region that stood at 93.42 % (318.33 KB / 62.17 % after, +160 KB of headroom, from his own card's numbers); the fragment firmware/enf/enf_sdram.ld is tracked with the exact paste-in block (and names the template's 0xC0100000 origin bug), the Cube .ld stays the owner's file, and the port PROVES the placement at boot — a weak `_ssdram` reference plus the buffers' real addresses, half-sized fallback text when the section is missing (the orphan-section trap: a buffer that believes it moved is worse than one that never did) and a write/read of three pool words so a dead FMC cannot pass silently. The owner's rule is swept: no raw 0xC0… pointer anywhere in the library. Plus tools/triage_log.py — his last three logs were from trees that no longer existed, so a log is now DATED by its own file(line) evidence before anyone fixes it (and the check proves the tool still says LIVE for a location that really matches). Mirror: mirror_r166_sdram_section.py (36)", check_r166_sdram_section),
     ("R165 the split view's third shape: every unqualified call inside a type that spans several files must fit a declaration's arity (CS7036/CS1501), swept across CaptureFile / DigitalScopeWindow / EnfDevice — the last three rounds were all split-view errors (CS0136, CS0111, the linker budget), so the remaining shape is guarded before the compiler finds it; his `error.txt` is DATED, not re-fixed — its CS0111 names line 215 of EnfDevice.Logic.cs, where this tree declares nothing of the sort (that line was R163's), and the same log's memory card shows a SUCCESSFUL link (RAM_D1 33.67 KB free), so the log predates R164; and the API surface the Logic Analyzer reads (echo budget, capture words/clamp/ask) is pinned by name. Mirror: mirror_r165_call_arity.py (10)", check_r165_partial_call_arity),
     ("R164 his CS0111 (`Type 'EnfDevice' already defines a member called 'ReadU32'`): the R160 partial file had re-declared a helper the main file already owns — it is deleted, the one reader is used and now bounds-checks its offset (the logic echo feeds it lengths the board chose), and the whole solution is swept as ONE corpus so a method a single type declares twice across files is refused by name (nested chains included, so look-alike inner types stay quiet)", check_r164_partial_members),
