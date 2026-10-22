@@ -589,6 +589,21 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
             return lg_st;
         }
         dev->echo_len = ENF_LogicEcho(&dev->logic, dev->echo, ENF_ECHO_BUF);
+        /* R163: the PORT's own record ceiling rides the echo (tag 0x57) —
+         * the host clamps to this number instead of guessing one, and a
+         * depth the board cannot hold was already refused above */
+        {
+            uint32_t dmax = ENF_LogicDepthMax(dev, dev->logic.groups);
+            uint8_t dv[4];
+            dv[0] = (uint8_t)(dmax & 0xFFu);
+            dv[1] = (uint8_t)((dmax >> 8) & 0xFFu);
+            dv[2] = (uint8_t)((dmax >> 16) & 0xFFu);
+            dv[3] = (uint8_t)((dmax >> 24) & 0xFFu);
+            dev->echo_len = (uint16_t)(dev->echo_len
+                + ENF_Tlv(dev->echo + dev->echo_len,
+                          (uint16_t)(ENF_ECHO_BUF - dev->echo_len),
+                          ENF_TAG_LOGIC_DEPTH_MAX, dv, 4u));
+        }
         ck = ENF_Crc16(dev->echo, dev->echo_len);
         if ((uint32_t)2 + dev->echo_len > ENF_RESP_BUF) {
             return ENF_ST_OVERRUN;

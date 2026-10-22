@@ -222,6 +222,9 @@ extern "C" {
 #define ENF_TAG_LOGIC_TRIGGER  0x52  /* u16 mask + u16 value (a soft trigger) */
 #define ENF_TAG_LOGIC_PRE      0x53  /* u16: samples kept before the match */
 #define ENF_TAG_LOGIC_GROUP    0x56  /* u8: R161 capture groups (0x01 H, 0x02 D, 0x03 both) */
+#define ENF_TAG_LOGIC_DEPTH_MAX 0x57 /* u32: R163 the PORT's own record ceiling for
+                                      * these groups — the host clamps to THIS
+                                      * number instead of guessing one */
 #define ENF_TAG_LOGIC_FROM     0x54  /* u32: the block's first sample (request) */
 #define ENF_TAG_LOGIC_PAIRS    0x55  /* u16: the pair budget (request) */
 #define ENF_TAG_PWM_E_OUTPUT   0x47  /* u8 */
@@ -349,6 +352,12 @@ int      ENF_LogicFindTrigger(const uint16_t *words, uint32_t count, uint16_t ma
 uint8_t  ENF_LogicGroupValid(uint16_t groups);
 uint8_t  ENF_LogicGroupLanes(uint16_t groups);
 uint16_t ENF_LogicPackWord(uint16_t port_h, uint16_t port_d, uint16_t groups);
+/* R163: the depth this build can actually hold for a group mask. Asks the
+ * port's own capacity hook; falls back to the portable ceiling when the port
+ * has none. The host reads the SAME number back in the SET_LOGIC echo — the
+ * board's budget is never guessed on the PC side (his linker overflow: two
+ * 128 KB buffers in .bss blew RAM_D1 by 129,376 bytes). */
+uint32_t ENF_LogicDepthMax(const ENF_Device *dev, uint16_t groups);
 
 typedef struct ENF_Port {
     void *ctx;
@@ -449,6 +458,9 @@ typedef struct ENF_Port {
                             uint16_t pre_samples, uint16_t groups);
     void     (*logic_stop)(void *ctx);
     uint16_t (*logic_read)(void *ctx, uint32_t from, uint16_t *out, uint16_t cap);
+    /* R163: how many samples THIS port can hold for a group mask (0 = the
+     * portable ceiling applies). Optional; appended LAST (the R118 law). */
+    uint32_t (*logic_capacity)(void *ctx, uint16_t groups);
 } ENF_Port;
 
 /* ---- the effective acquisition config (echoed canonically) ------------ */

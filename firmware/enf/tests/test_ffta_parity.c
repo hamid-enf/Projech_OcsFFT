@@ -245,7 +245,8 @@ static ENF_Port mock_port = {
     NULL, NULL,            /* R148: no PWM engine on this mock (SET_PWM
                             * refuses honestly; its battery is test_host) */
     NULL, NULL,            /* R151: no pattern engine either */
-    NULL, NULL, NULL       /* R160: no logic engine on this mock */
+    NULL, NULL, NULL,      /* R160: no logic engine on this mock */
+    NULL                   /* R163: no capacity hook either */
 };
 
 static ENF_Device dev;

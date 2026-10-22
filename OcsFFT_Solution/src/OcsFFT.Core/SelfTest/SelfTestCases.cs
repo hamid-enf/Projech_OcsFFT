@@ -40641,6 +40641,19 @@ steps:
                 SelfTest.Check(!missing.Found && missing.Total == 0,
                     "R158: no match says so (never a silent jump)", missing.ToString());
 
+                // R163: the record budget is the BOARD's, and the app must
+                // never claim a longer capture than the port can hold.
+                SelfTest.Check(LogicLaws.OneGroupSamples * 2 == LogicLaws.PortPoolBytes
+                    && 2 * (LogicLaws.TwoGroupSamples * 2) == LogicLaws.PortPoolBytes
+                    && LogicLaws.PortPoolBytes == 96 * 1024,
+                    "R163: one 96 KB pool — 49,152 samples for one group, 24,576 per port for two",
+                    "pool=" + LogicLaws.PortPoolBytes.ToString(CultureInfo.InvariantCulture));
+                SelfTest.Check(LogicLaws.PortDepthCeiling(LogicLaws.GroupH) == LogicLaws.OneGroupSamples
+                    && LogicLaws.PortDepthCeiling(LogicLaws.GroupBoth) == LogicLaws.TwoGroupSamples,
+                    "R163: the planning figure follows the pool law (the ECHO still wins)");
+                SelfTest.Check(!LogicLaws.AcceptGroups(0x04),
+                    "R163: a group with no port behind it has no budget at all");
+
                 // R161: the two capture groups — one lane map, one budget.
                 ushort packedBoth = LogicLaws.PackWord(0x5A00, (ushort)((0x2A << 2) | 0x03),
                     LogicLaws.GroupBoth);

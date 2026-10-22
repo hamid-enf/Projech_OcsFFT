@@ -574,15 +574,6 @@ namespace Enf.OcsFFT.App.Views
             const int groups = LogicLaws.GroupBoth;
             int lanes = LogicLaws.LanesFor(groups);
             string depthNote = "";
-            int portCeiling = LogicLaws.PortDepthCeiling(groups);
-            if (depth > portCeiling)
-            {
-                depthNote = " (the requested " + depth.ToString("N0", CultureInfo.InvariantCulture)
-                    + " samples exceed this port's "
-                    + portCeiling.ToString("N0", CultureInfo.InvariantCulture)
-                    + " for a two-group capture — the record is that long, not longer)";
-                depth = portCeiling;
-            }
             ushort triggerMask = 0;
             ushort triggerValue = 0;
             int ignoredQualifiers = 0;
@@ -609,8 +600,21 @@ namespace Enf.OcsFFT.App.Views
             }
             try
             {
-                ushort[] span = board.CaptureLogic(rate, depth, triggerMask, triggerValue, 0,
+                // R163: the depth is clamped by the BOARD's own reported budget
+                // (tag 0x57), never by a number guessed on this side.
+                Enf.OcsFFT.Transport.EnfDevice.EnfLogicCapture captured = board.CaptureRecord(
+                    rate, depth, triggerMask, triggerValue, 0,
                     (int)Math.Max(5, Math.Min(3000, depth * 1000L / Math.Max(1, rate))), groups);
+                ushort[] span = captured.Words;
+                if (captured.Clamped)
+                {
+                    depthNote = " (the requested "
+                        + captured.RequestedDepth.ToString("N0", CultureInfo.InvariantCulture)
+                        + " samples exceed the board's own budget of "
+                        + captured.DepthMax.ToString("N0", CultureInfo.InvariantCulture)
+                        + " for " + lanes.ToString(CultureInfo.InvariantCulture)
+                        + " lanes — the record is that long, not longer)";
+                }
                 if (span == null || span.Length == 0)
                 {
                     HintText.Text = "Board capture: the engine returned no samples (its buffer/clock refused) — "

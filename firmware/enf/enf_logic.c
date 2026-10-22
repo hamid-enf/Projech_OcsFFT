@@ -58,6 +58,27 @@ void ENF_LogicDefaults(ENF_LogicConfig *cfg)
     cfg->groups = ENF_LOGIC_GROUP_BOTH;   /* R161: both ports by default */
 }
 
+/* ---- the depth law (R163) --------------------------------------------- *
+ * The record lives in the PORT's memory, so the PORT owns the number. This
+ * helper asks its capacity hook and falls back to the portable ceiling when
+ * the build has no hook (or the hook answers 0). One law, asked in three
+ * places: the SET_LOGIC refusal, the echo, and the host's plan.
+ */
+uint32_t ENF_LogicDepthMax(const ENF_Device *dev, uint16_t groups)
+{
+    uint32_t max;
+    if (ENF_LogicGroupValid(groups) == 0u) {
+        return 0u;                       /* no such group: no record at all */
+    }
+    if (dev != NULL && dev->port != NULL && dev->port->logic_capacity != NULL) {
+        max = dev->port->logic_capacity(dev->port->ctx, groups);
+        if (max != 0u) {
+            return (max > ENF_LOGIC_MAX_DEPTH) ? ENF_LOGIC_MAX_DEPTH : max;
+        }
+    }
+    return ENF_LOGIC_MAX_DEPTH;
+}
+
 /* ---- the config command ------------------------------------------------ */
 
 uint8_t ENF_LogicCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len)
@@ -133,6 +154,11 @@ uint8_t ENF_LogicCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len)
     }
     /* R161: at least one group, and never a bit the board cannot read */
     if (ENF_LogicGroupValid(next.groups) == 0u) {
+        return ENF_ST_PARAM;
+    }
+    /* R163: the port's own record ceiling — refused HERE, so the host learns
+     * the real budget in the same answer that carries the number */
+    if (next.depth > ENF_LogicDepthMax(dev, next.groups)) {
         return ENF_ST_PARAM;
     }
     dev->logic = next;

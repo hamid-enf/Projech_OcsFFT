@@ -2141,9 +2141,10 @@ static void port_fft_poll(void *ctx, ENF_Device *dev)
  *   lane   Port H high byte: PH8..PH15 -> D0..D7 (PH10 is our PWM out,
  *          so the LAW is: read the byte, let the host mask the lane)
  *   DMA    DMA2 Stream4, PERIPH->MEMORY, halfword, NORMAL (one record)
- *   depth  LA_PORT_SAMPLES = 65536 samples (128 KB buffer = the record
- *          ceiling of THIS port; the portable layer accepts more and the
- *          host is told the port's own ceiling by the refusal)
+ *   depth  96 KB pool (LA_POOL_BYTES): 49152 samples for one group, 24576
+ *          per port when both are captured. This is the number his linker
+ *          allows — RAM_D1 would not hold two 128 KB records (R163), and the
+ *          ceiling is REPORTED (capacity hook + echo tag 0x57), never guessed
  *
  * Honest limits, stated here so nobody discovers them on the bench:
  *   - one port, one byte lane, ONE capture at a time;
@@ -2156,14 +2157,32 @@ static void port_fft_poll(void *ctx, ENF_Device *dev)
  *     its shapes follow the proven ADC pattern in this same file, and the
  *     host battery exercises start/stop/read against the stub.
  */
-#define LA_PORT_SAMPLES   65536u      /* ONE group: 128 KB of record */
-#define LA_PORT_SAMPLES2  32768u      /* BOTH groups: 2 x 64 KB = 128 KB */
+/* R163: HIS LINKER OVERFLOW. R160/R161 put two 128 KB records in .bss
+ * (262,144 B) and the board's link failed: "region RAM_D1 overflowed by
+ * 129376 bytes" — RAM_D1 simply has no second 128 KB to spare. The record is
+ * therefore ONE pool with a stated budget (the project's linker script is a
+ * Cube file and is never edited by hand, so the budget is what fits in .bss):
+ *
+ *   LA_POOL_BYTES 98304 (96 KB)  ->  one group: 49152 samples
+ *                                    both:      24576 samples per port
+ *
+ * The number is NOT hidden: ENF_LogicDepthMax() reports it through the port's
+ * capacity hook, the SET_LOGIC echo carries it (tag 0x57), and the host clamps
+ * with it. Moving the pool to SDRAM would need a section in the .ld (Cube's
+ * file) — that is the owner's call, not a silent edit here. */
+#define LA_POOL_BYTES     98304u
+#define LA_PORT_SAMPLES   (LA_POOL_BYTES / 2u)          /* 49152, one group */
+#define LA_PORT_SAMPLES2  (LA_POOL_BYTES / 4u)          /* 24576, two groups */
 #define LA_PORT_GPIO_H    GPIOH
 #define LA_PORT_GPIO_D    GPIOD
 #define LA_PORT_SHIFT     8u          /* Port H high byte: PH8..PH15 */
 
-static uint16_t la_buf_h[LA_PORT_SAMPLES] __attribute__((aligned(32)));
-static uint16_t la_buf_d[LA_PORT_SAMPLES] __attribute__((aligned(32)));
+/* ONE pool, two views: the H record always starts at 0, the D record follows
+ * the half the caller may use — so a two-group capture never exceeds the
+ * budget and a one-group capture may use the whole thing. */
+static uint16_t la_pool[LA_POOL_BYTES / 2u] __attribute__((aligned(32)));
+#define la_buf_h (la_pool)
+#define la_buf_d (la_pool + (LA_POOL_BYTES / 4u))
 static DMA_HandleTypeDef la_dma_h;
 static DMA_HandleTypeDef la_dma_d;
 static TIM_HandleTypeDef la_tim;
@@ -2350,6 +2369,16 @@ static void la_disarm(void)
     la_running = 0u;
 }
 
+/* R163: the port's own record budget, asked by ENF_LogicDepthMax */
+static uint32_t port_logic_capacity(void *ctx, uint16_t groups)
+{
+    (void)ctx;
+    if (ENF_LogicGroupValid(groups) == 0u) {
+        return 0u;
+    }
+    return (groups == ENF_LOGIC_GROUP_BOTH) ? LA_PORT_SAMPLES2 : LA_PORT_SAMPLES;
+}
+
 static int port_logic_start(void *ctx, uint32_t rate_hz, uint32_t depth,
                             uint16_t trigger_mask, uint16_t trigger_value,
                             uint16_t pre_samples, uint16_t groups)
@@ -2418,7 +2447,8 @@ static const ENF_Port stm32_port = {
     port_pwm_pattern_stop,
     port_logic_start,      /* R160: the logic capture engine (LA source) */
     port_logic_stop,
-    port_logic_read
+    port_logic_read,
+    port_logic_capacity    /* R163: its real record budget (RAM_D1's truth) */
 };
 
 const ENF_Port *ENF_STM32_Port(void)

@@ -42,13 +42,22 @@ namespace Enf.OcsFFT.Core.Signals
             return lanes;
         }
 
-        /// <summary>The record ceiling of a mask: the port's memory is one
-        /// budget, so a second buffer halves it. The firmware's own numbers
-        /// (LA_PORT_SAMPLES / LA_PORT_SAMPLES2) — the app plans with the same
-        /// law instead of discovering the refusal after an arm.</summary>
+        /// <summary>R163: a PLANNING figure only. The board's real budget is
+        /// whatever its port reports in the SET_LOGIC echo (tag 0x57) — his
+        /// linker proved why guessing is wrong: two 128 KB records in .bss
+        /// overflowed RAM_D1 by 129,376 bytes, so the shipping port keeps a
+        /// 96 KB pool (49152 samples for one group, 24576 per port for two).
+        /// Never clamp with this number; clamp with the echo.</summary>
+        public const int OneGroupSamples = 49152;
+        public const int TwoGroupSamples = 24576;
+
+        /// <summary>The 96 KB pool those two numbers come from.</summary>
+        public const int PortPoolBytes = 98304;
+
+        /// <summary>The planning fallback for a board that reports nothing.</summary>
         public static int PortDepthCeiling(int groups)
         {
-            return groups == GroupBoth ? 32768 : 65536;
+            return groups == GroupBoth ? TwoGroupSamples : OneGroupSamples;
         }
 
         /// <summary>The lane map, mirrored: D0..D7 = PH8..PH15, D8..D13 =

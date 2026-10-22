@@ -210,6 +210,16 @@ static uint32_t mock_logic_count;
 
 static uint16_t mock_logic_groups;
 
+/* R163: the mock's budget mirrors the real port's (his linker's truth) */
+static uint32_t mock_logic_capacity(void *ctx, uint16_t groups)
+{
+    (void)ctx;
+    if (ENF_LogicGroupValid(groups) == 0u) {
+        return 0u;
+    }
+    return (groups == ENF_LOGIC_GROUP_BOTH) ? 24576u : 49152u;
+}
+
 static int mock_logic_start(void *ctx, uint32_t rate_hz, uint32_t depth,
                             uint16_t trigger_mask, uint16_t trigger_value,
                             uint16_t pre_samples, uint16_t groups)
@@ -260,7 +270,8 @@ static ENF_Port mock_port = {
     mock_pat_stop,
     mock_logic_start,             /* R160: the fake logic capture engine */
     mock_logic_stop,
-    mock_logic_read
+    mock_logic_read,
+    mock_logic_capacity           /* R163: its budget (the mock mirrors the port) */
 };
 
 /* ---- the mock engine (P1, R246) ----------------------------------------- */
@@ -2442,17 +2453,21 @@ int main(void)
               && dev.logic.rate_hz == 1000000u && dev.logic.depth == 4096u
               && dev.logic.trigger_mask == 0x0003u && dev.logic.trigger_value == 0x0001u
               && dev.logic.pre_samples == 16u);
-        check("logic: SET_LOGIC echoes its CRC + five TLVs in order (27 bytes)",
-              dev.resp_body_len == 27u
+        check("logic: SET_LOGIC echoes its CRC + six TLVs in order (33 bytes)",
+              dev.resp_body_len == 33u
               && (uint16_t)(dev.resp_body[0] | (dev.resp_body[1] << 8))
-                  == ENF_Crc16(dev.resp_body + 2, 25u)
+                  == ENF_Crc16(dev.resp_body + 2, 31u)
               && dev.resp_body[2] == ENF_TAG_LOGIC_RATE
               && dev.resp_body[8] == ENF_TAG_LOGIC_DEPTH
               && dev.resp_body[14] == ENF_TAG_LOGIC_TRIGGER
               && dev.resp_body[20] == ENF_TAG_LOGIC_PRE
               && dev.resp_body[24] == ENF_TAG_LOGIC_GROUP
               && dev.resp_body[25] == 1u
-              && dev.resp_body[26] == ENF_LOGIC_GROUP_BOTH);
+              && dev.resp_body[26] == ENF_LOGIC_GROUP_BOTH
+              && dev.resp_body[27] == ENF_TAG_LOGIC_DEPTH_MAX
+              && (uint32_t)(dev.resp_body[29] | (dev.resp_body[30] << 8)
+                  | (dev.resp_body[31] << 16) | ((uint32_t)dev.resp_body[32] << 24))
+                  == 24576u);   /* R163: the port's own budget, not a guess */
 
         {   /* the four named refusals — a number is refused, never clamped */
             uint8_t bad[16];
@@ -2532,7 +2547,7 @@ int main(void)
             static ENF_Port no_logic_port = {
                 NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL, NULL, NULL, NULL, NULL
+                NULL, NULL, NULL, NULL, NULL, NULL
             };
             dev_reset();
             dev.port = &no_logic_port;
@@ -2630,19 +2645,48 @@ int main(void)
                   && dev.logic.groups == ENF_LOGIC_GROUP_D);   /* unchanged */
         }
 
-        {   /* the record ceiling halves when a second buffer is needed */
-            uint8_t c[10];
-            uint16_t k = 0;
+        {   /* R163: the record budget is the PORT's, refused at SET time;
+             * a port that reports no budget is still refused at ARM */
+            uint8_t c[12];
+            uint16_t k;
             dev_reset();
             k = 0;
             c[k++] = ENF_TAG_LOGIC_GROUP; c[k++] = 1; c[k++] = ENF_LOGIC_GROUP_BOTH;
             c[k++] = ENF_TAG_LOGIC_DEPTH; c[k++] = 4;
             c[k++] = 0x00; c[k++] = 0x80; c[k++] = 0x01; c[k++] = 0x00;   /* 98304 */
             feed_cmd(ENF_CMD_SET_LOGIC, 162, c, k);
-            check("logic: a config is accepted up to the PORTABLE ceiling at SET time",
+            check("logic: SET_LOGIC refuses a depth the port cannot hold (its own 24576)",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM);
+            k = 0;
+            c[k++] = ENF_TAG_LOGIC_DEPTH; c[k++] = 4;
+            c[k++] = 0x00; c[k++] = 0x60; c[k++] = 0x00; c[k++] = 0x00;   /* 24576 */
+            feed_cmd(ENF_CMD_SET_LOGIC, 167, c, k);
+            check("logic: exactly the port's budget is accepted",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK && dev.logic.depth == 24576u);
+        }
+
+        {   /* a port with NO capacity hook: the portable ceiling applies at SET,
+             * and the port's own silence is caught at ARM — never a short record */
+            static ENF_Port quiet_port = {
+                NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
+                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+                NULL, NULL, NULL, NULL, NULL, NULL
+            };
+            uint8_t c[12];
+            uint16_t k = 0;
+            dev_reset();
+            quiet_port.logic_start = mock_logic_start;   /* it can still arm */
+            quiet_port.logic_stop = mock_logic_stop;
+            quiet_port.logic_read = mock_logic_read;
+            dev.port = &quiet_port;                      /* ...but reports no budget */
+            c[k++] = ENF_TAG_LOGIC_GROUP; c[k++] = 1; c[k++] = ENF_LOGIC_GROUP_BOTH;
+            c[k++] = ENF_TAG_LOGIC_DEPTH; c[k++] = 4;
+            c[k++] = 0x00; c[k++] = 0x80; c[k++] = 0x01; c[k++] = 0x00;   /* 98304 */
+            feed_cmd(ENF_CMD_SET_LOGIC, 168, c, k);
+            check("logic: with no reported budget the portable ceiling applies at SET",
                   dg_store[dg_count - 1][17] == ENF_ST_OK && dev.logic.depth == 98304u);
-            feed_cmd(ENF_CMD_LOGIC_ARM, 163, NULL, 0);
-            check("logic: ARM refuses a depth this port cannot hold (PARAM, not a short record)",
+            feed_cmd(ENF_CMD_LOGIC_ARM, 169, NULL, 0);
+            check("logic: ARM then refuses what the port cannot hold (PARAM, no short record)",
                   dg_store[dg_count - 1][17] == ENF_ST_PARAM && dev.logic_armed == 0u);
         }
 

@@ -8,7 +8,7 @@
 //   ArmLogic()                            -> the port starts timer + DMA
 //   StopLogic()                           -> stop, keep the record
 //   ReadLogicBlock(from, pairs)           -> one run-length block
-//   CaptureLogic(...)                     -> arm, wait, pull EVERY block and
+//   CaptureRecord(...)                    -> probe the budget, arm, pull EVERY block and
 //                                            assemble the record
 //
 // A build with no logic engine answers ST_UNSUPPORTED; this half turns that
@@ -35,6 +35,20 @@ namespace Enf.OcsFFT.Transport
             public ushort TriggerValue;
             public ushort PreSamples;
             public int Groups;      // R161 (0x01 Port H, 0x02 Port D, 0x03 both)
+            public int DepthMax;    // R163: the PORT's own record budget (0 = not reported)
+        }
+
+        /// <summary>R163: what one capture actually was — the words plus the
+        /// board's own budget, so the window can say "clamped" instead of
+        /// pretending it captured more than the port can hold.</summary>
+        public sealed class EnfLogicCapture
+        {
+            public ushort[] Words;
+            public int RequestedDepth;
+            public int Depth;
+            public int DepthMax;
+            public int Groups;
+            public bool Clamped { get { return DepthMax > 0 && RequestedDepth > DepthMax; } }
         }
 
         /// <summary>Send SET_LOGIC and verify the echo is what we asked for
@@ -89,14 +103,50 @@ namespace Enf.OcsFFT.Transport
         /// block. <paramref name="settleMs"/> covers the fill time (the
         /// caller computes depth / rate); the pull is bounded so a lying
         /// device cannot spin here forever.</summary>
-        public ushort[] CaptureLogic(int rateHz, int depth, ushort triggerMask,
+        /// <summary>R163: the board's own record ceiling for a group mask.
+        /// Asked with the smallest legal depth (16), so the probe is always
+        /// accepted; 0 means the board did not report one.</summary>
+        public int QueryLogicDepthMax(int groups = LogicLaws.GroupBoth)
+        {
+            EnfLogicEcho probe = SetLogic(LogicLaws.MinRateHz, LogicLaws.MinDepth,
+                (ushort)0, (ushort)0, (ushort)0, groups);
+            return probe.DepthMax;
+        }
+
+        /// <summary>R160/R163: pull the whole record. The depth is clamped to
+        /// the PORT's reported budget (never to a figure guessed on the PC),
+        /// and the result carries both numbers so the caller can say so.</summary>
+        public EnfLogicCapture CaptureRecord(int rateHz, int depth, ushort triggerMask,
             ushort triggerValue, ushort preSamples, int settleMs,
             int groups = LogicLaws.GroupBoth)
         {
             if (settleMs < 0) settleMs = 0;
+            int depthMax = QueryLogicDepthMax(groups);
+            int wanted = depth;
+            if (depthMax > 0 && depth > depthMax)
+            {
+                depth = depthMax;
+            }
+            if (preSamples >= depth)
+            {
+                preSamples = (ushort)Math.Max(0, depth - 1);
+            }
             SetLogic(rateHz, depth, triggerMask, triggerValue, preSamples, groups);
+            var result = new EnfLogicCapture
+            {
+                RequestedDepth = wanted,
+                Depth = depth,
+                DepthMax = depthMax,
+                Groups = groups
+            };
+            result.Words = PullRecord(depth, settleMs);
+            return result;
+        }
+
+        private ushort[] PullRecord(int depth, int settle)
+        {
             ArmLogic();
-            if (settleMs > 0) Thread.Sleep(Math.Min(settleMs, 5000));
+            if (settle > 0) Thread.Sleep(Math.Min(settle, 5000));
             StopLogic();
             var words = new ushort[depth];
             uint filled = 0;
@@ -152,6 +202,9 @@ namespace Enf.OcsFFT.Transport
                         break;
                     case 0x56:
                         if (len == 1) echo.Groups = body[at + 2];
+                        break;
+                    case 0x57:
+                        if (len == 4) echo.DepthMax = (int)ReadU32(body, at + 2);
                         break;
                 }
                 at += 2 + len;
