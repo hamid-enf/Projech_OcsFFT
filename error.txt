@@ -1,0 +1,59 @@
+arm-none-eabi-gcc -o "projeh_ocs_fft.elf" @"objects.list"   -mcpu=cortex-m7 -T"D:\STM32\STM32_HAL_Zero_To_Hero\projeh_ocs_fft\STM32H743IITX_FLASH.ld" --specs=nosys.specs -Wl,-Map="projeh_ocs_fft.map" -Wl,--gc-sections -static --specs=nano.specs -mfpu=fpv5-d16 -mfloat-abi=hard -mthumb -Wl,--start-group -lc -lm -Wl,--end-group
+C:/ST/STM32CubeIDE_1.19.0/STM32CubeIDE/plugins/com.st.stm32cube.ide.mcu.externaltools.gnu-tools-for-stm32.13.3.rel1.win32_1.0.0.202411081344/tools/bin/../lib/gcc/arm-none-eabi/13.3.1/../../../../arm-none-eabi/bin/ld.exe: projeh_ocs_fft.elf section `.bss' will not fit in region `RAM_D1'
+C:/ST/STM32CubeIDE_1.19.0/STM32CubeIDE/plugins/com.st.stm32cube.ide.mcu.externaltools.gnu-tools-for-stm32.13.3.rel1.win32_1.0.0.202411081344/tools/bin/../lib/gcc/arm-none-eabi/13.3.1/../../../../arm-none-eabi/bin/ld.exe: region `RAM_D1' overflowed by 129376 bytes
+collect2.exe: error: ld returned 1 exit status
+make: *** [makefile:92: projeh_ocs_fft.elf] Error 1
+"make -j8 all" terminated with exit code 2. Build might be incomplete.
+
+20:10:24 Build Failed. 3 errors, 0 warnings. (took 6s.474ms)
+
+
+PS D:\Projech_OcsFFT\git4\OcsFFT_Solution> dotnet build -c Debug
+Restore complete (2.8s)
+  OcsFFT.Core net472 succeeded (10.5s) → src\OcsFFT.Core\bin\Debug\net472\Enf.OcsFFT.Core.dll
+  OcsFFT.Transport net472 failed with 1 error(s) (0.8s)
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.Logic.cs(162,29): error CS0111: Type 'EnfDevice' already defines a member called 'ReadU32' with the same parameter types
+  OcsFFT.Licensing net472 succeeded (1.3s) → src\OcsFFT.Licensing\bin\Debug\net472\Enf.OcsFFT.Licensing.dll
+  OcsFFT.Charting net472 succeeded (4.4s) → src\OcsFFT.Charting\bin\Debug\net472\Enf.OcsFFT.Charting.dll
+
+Build failed with 1 error(s) in 19.2s
+PS D:\Projech_OcsFFT\git4\OcsFFT_Solution> dotnet build -c Debug -p:EnableNet10=true
+Restore succeeded with 5 warning(s) in 64.5s
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\OcsFFT.Core.csproj : warning NU1900: Error occurred while getting package vulnerability data: The download of 'https://api.nuget.org/v3-vulnerabilities/2026.10.19.23.33.13/vulnerability.base.json' timed out because no data was received for 60000ms.
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Licensing\OcsFFT.Licensing.csproj : warning NU1900: Error occurred while getting package vulnerability data: The download of 'https://api.nuget.org/v3-vulnerabilities/2026.10.19.23.33.13/vulnerability.base.json' timed out because no data was received for 60000ms.
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Charting\OcsFFT.Charting.csproj : warning NU1900: Error occurred while getting package vulnerability data: The download of 'https://api.nuget.org/v3-vulnerabilities/2026.10.19.23.33.13/vulnerability.base.json' timed out because no data was received for 60000ms.
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\OcsFFT.Transport.csproj : warning NU1900: Error occurred while getting package vulnerability data: The download of 'https://api.nuget.org/v3-vulnerabilities/2026.10.19.23.33.13/vulnerability.base.json' timed out because no data was received for 60000ms.
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\OcsFFT.App.csproj : warning NU1900: Error occurred while getting package vulnerability data: The download of 'https://api.nuget.org/v3-vulnerabilities/2026.10.19.23.33.13/vulnerability.base.json' timed out because no data was received for 60000ms.
+  OcsFFT.Core net472 succeeded with 1 warning(s) (0.2s) → src\OcsFFT.Core\bin\Debug\net472\Enf.OcsFFT.Core.dll
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\OcsFFT.Core.csproj : warning NU1900: Error occurred while getting package vulnerability data: The download of 'https://api.nuget.org/v3-vulnerabilities/2026.10.19.23.33.13/vulnerability.base.json' timed out because no data was received for 60000ms.
+  OcsFFT.Core net10.0 succeeded with 7 warning(s) (8.6s) → src\OcsFFT.Core\bin\Debug\net10.0\Enf.OcsFFT.Core.dll
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\OcsFFT.Core.csproj : warning NU1900: Error occurred while getting package vulnerability data: The download of 'https://api.nuget.org/v3-vulnerabilities/2026.10.19.23.33.13/vulnerability.base.json' timed out because no data was received for 60000ms.
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Codec.cs(21,68): warning SYSLIB0051: 'Exception.Exception(SerializationInfo, StreamingContext)' is obsolete: 'This API supports obsolete formatter-based serialization. It should not be called or extended by application code.' (https://aka.ms/dotnet-warnings/SYSLIB0051)
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\HostIdentity.cs(54,42): warning CA1416: This call site is reachable on all platforms. 'ManagementBaseObject.this[string]' is only supported on: 'windows'. (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca1416)
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\HostIdentity.cs(43,39): warning CA1416: This call site is reachable on all platforms. 'ManagementObjectSearcher' is only supported on: 'windows'. (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca1416)
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\HostIdentity.cs(49,39): warning CA1416: This call site is reachable on all platforms. 'ManagementBaseObject.this[string]' is only supported on: 'windows'. (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca1416)
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\HostIdentity.cs(47,53): warning CA1416: This call site is reachable on all platforms. 'ManagementObjectSearcher.Get()' is only supported on: 'windows'. (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca1416)
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\HostIdentity.cs(50,38): warning CA1416: This call site is reachable on all platforms. 'ManagementBaseObject.this[string]' is only supported on: 'windows'. (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca1416)
+  OcsFFT.Charting net472 succeeded with 1 warning(s) (0.1s) → src\OcsFFT.Charting\bin\Debug\net472\Enf.OcsFFT.Charting.dll
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Charting\OcsFFT.Charting.csproj : warning NU1900: Error occurred while getting package vulnerability data: The download of 'https://api.nuget.org/v3-vulnerabilities/2026.10.19.23.33.13/vulnerability.base.json' timed out because no data was received for 60000ms.
+  OcsFFT.Licensing net472 succeeded with 1 warning(s) (0.5s) → src\OcsFFT.Licensing\bin\Debug\net472\Enf.OcsFFT.Licensing.dll
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Licensing\OcsFFT.Licensing.csproj : warning NU1900: Error occurred while getting package vulnerability data: The download of 'https://api.nuget.org/v3-vulnerabilities/2026.10.19.23.33.13/vulnerability.base.json' timed out because no data was received for 60000ms.
+  OcsFFT.Transport net472 failed with 1 error(s) and 1 warning(s) (0.6s)
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\OcsFFT.Transport.csproj : warning NU1900: Error occurred while getting package vulnerability data: The download of 'https://api.nuget.org/v3-vulnerabilities/2026.10.19.23.33.13/vulnerability.base.json' timed out because no data was received for 60000ms.
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.Logic.cs(162,29): error CS0111: Type 'EnfDevice' already defines a member called 'ReadU32' with the same parameter types
+  OcsFFT.App net472 win-x86 failed with 1 warning(s) (0.2s)
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\OcsFFT.App.csproj : warning NU1900: Error occurred while getting package vulnerability data: The download of 'https://api.nuget.org/v3-vulnerabilities/2026.10.19.23.33.13/vulnerability.base.json' timed out because no data was received for 60000ms.
+  OcsFFT.Transport net10.0 failed with 1 error(s) and 1 warning(s) (0.6s)
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\OcsFFT.Transport.csproj : warning NU1900: Error occurred while getting package vulnerability data: The download of 'https://api.nuget.org/v3-vulnerabilities/2026.10.19.23.33.13/vulnerability.base.json' timed out because no data was received for 60000ms.
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.Logic.cs(162,29): error CS0111: Type 'EnfDevice' already defines a member called 'ReadU32' with the same parameter types
+  OcsFFT.Licensing net10.0 succeeded with 1 warning(s) (1.5s) → src\OcsFFT.Licensing\bin\Debug\net10.0\Enf.OcsFFT.Licensing.dll
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Licensing\OcsFFT.Licensing.csproj : warning NU1900: Error occurred while getting package vulnerability data: The download of 'https://api.nuget.org/v3-vulnerabilities/2026.10.19.23.33.13/vulnerability.base.json' timed out because no data was received for 60000ms.
+  OcsFFT.App net10.0-windows failed with 1 warning(s) (0.0s)
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\OcsFFT.App.csproj : warning NU1900: Error occurred while getting package vulnerability data: The download of 'https://api.nuget.org/v3-vulnerabilities/2026.10.19.23.33.13/vulnerability.base.json' timed out because no data was received for 60000ms.
+  OcsFFT.Charting_wx5lyyeg_wpftmp net10.0-windows succeeded with 1 warning(s) (1.3s)
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Charting\OcsFFT.Charting_wx5lyyeg_wpftmp.csproj : warning NU1900: Error occurred while getting package vulnerability data: The download of 'https://api.nuget.org/v3-vulnerabilities/2026.10.19.23.33.13/vulnerability.base.json' timed out because no data was received for 60000ms.
+  OcsFFT.Charting net10.0-windows succeeded with 1 warning(s) (4.3s) → src\OcsFFT.Charting\bin\Debug\net10.0-windows\Enf.OcsFFT.Charting.dll
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Charting\OcsFFT.Charting.csproj : warning NU1900: Error occurred while getting package vulnerability data: The download of 'https://api.nuget.org/v3-vulnerabilities/2026.10.19.23.33.13/vulnerability.base.json' timed out because no data was received for 60000ms.
+
+Build failed with 2 error(s) and 22 warning(s) in 78.2s
+PS D:\Projech_OcsFFT\git4\OcsFFT_Solution>
