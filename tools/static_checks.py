@@ -24350,6 +24350,166 @@ def check_r282an_round():
     return problems
 
 
+# ---------------------------------------------------------------------------
+# R162: the CS0136 class. His bench build refused SelfTestCases.cs with
+#   "A local or parameter named 'line' cannot be declared in this scope
+#    because that name is used in an enclosing local scope"
+# -- a nested block reusing the name of a local declared in the block around
+# it (the R155 dry-run card's `line` vs the R159 CSV loop's `line`). No C#
+# compiler runs in this sandbox, so the LAW is checked here: inside one
+# method body, no scope may re-declare a name that an ENCLOSING scope declares.
+# Fields (class scope) are exempt by design -- a local may shadow a field.
+# ---------------------------------------------------------------------------
+
+_CS_LOCAL_TYPES = ("var", "string", "int", "uint", "long", "ulong", "short", "ushort",
+                   "double", "float", "bool", "byte", "sbyte", "char", "object",
+                   "decimal", "nint", "nuint")
+_CS_LOCAL_DECL = re.compile(
+    r"\b(?:" + "|".join(_CS_LOCAL_TYPES) + r")\s*(?:\[\s*\])?\s+"
+    r"([A-Za-z_][A-Za-z0-9_]*)\s*(?=[=;,)])")
+_CS_LOCAL_IN = re.compile(
+    r"\b(?:" + "|".join(_CS_LOCAL_TYPES) + r")\s*(?:\[\s*\])?\s+"
+    r"([A-Za-z_][A-Za-z0-9_]*)\s+in\b")
+_CS_CATCH = re.compile(r"\bcatch\s*\(\s*[A-Za-z_][\w.]*\s+([A-Za-z_]\w*)\s*\)")
+
+
+_CS_HEADER_WORDS = ("for", "foreach", "using", "catch", "if", "while",
+                    "switch", "lock", "fixed")
+
+
+def _cs_scope_tree(masked):
+    """The C# scope tree of one file, as intervals: every brace block, every
+    header (`for`/`foreach`/`using`/`catch`/`if`/`while`/`switch`/`lock`/`fixed`)
+    and every parameter list -- a header or a parameter list that owns a `{`
+    body extends over that body, exactly as the language scopes it.
+
+    Returns (intervals, paren_of) where intervals are
+    (start, end, kind) and kind is "block" / "header" / "params"."""
+    n = len(masked)
+    match = {}
+    stack = []
+    for i, ch in enumerate(masked):
+        if ch in "({":
+            stack.append((ch, i))
+        elif ch in ")}":
+            want = "(" if ch == ")" else "{"
+            # drop anything that was never closed properly
+            while stack and stack[-1][0] != want:
+                stack.pop()
+            if stack:
+                _ch, at = stack.pop()
+                match[at] = i
+    intervals = []
+    for at, close in match.items():
+        if masked[at] == "{":
+            intervals.append((at, close, "block"))
+    header_rx = re.compile(r"\b(" + "|".join(_CS_HEADER_WORDS) + r")\s*\(")
+    seen_open = set()
+    for m in header_rx.finditer(masked):
+        opening = m.end() - 1
+        if opening not in match:
+            continue
+        seen_open.add(opening)
+        close = match[opening]
+        after = close + 1
+        while after < n and masked[after] in " \t\r\n":
+            after += 1
+        if after < n and masked[after] == "{" and after in match:
+            close = match[after]            # the body belongs to this scope
+        intervals.append((opening, close, "header"))
+    for opening, close in match.items():
+        if masked[opening] != "(" or opening in seen_open:
+            continue
+        after = close + 1
+        while after < n and masked[after] in " \t\r\n":
+            after += 1
+        if after < n and masked[after] in "{=" and (after == n - 1 or masked[after + 1] == ">"):
+            body = after
+            if masked[body] == "{" and body in match:
+                intervals.append((opening, match[body], "params"))
+            else:
+                intervals.append((opening, close, "params"))
+        elif after < n and masked[after] == "{":
+            intervals.append((opening, match.get(after, close), "params"))
+    intervals.sort()
+    paren_of = [0] * (n + 1)
+    parens = 0
+    for i, ch in enumerate(masked):
+        if ch == "(":
+            parens += 1
+        elif ch == ")":
+            parens = max(0, parens - 1)
+        paren_of[i] = parens
+    return intervals, paren_of
+
+
+def cs_scope_conflicts(text):
+    """Return [(line, name, kind)] for a local that re-declares a name from an
+    ENCLOSING scope (CS0136) or twice in the SAME scope (CS0128).
+
+    That is the class his bench build refused in SelfTestCases.cs: the R159
+    CSV loop's `line` against the R155 dry-run card's `line` in the block
+    around it. Fields (class scope) are exempt -- a local may shadow a field --
+    and a declaration inside a plain call's parentheses (`out int v`) is not a
+    block local, so both stay quiet."""
+    masked = _mask_csharp(text)
+    intervals, paren_of = _cs_scope_tree(masked)
+    parent = {0: -1}
+    depth = {0: 0}
+    names = {0: {}}
+    kinds = {0: "root"}
+    scope_at = {}
+    next_id = 1
+    for start, end, kind in intervals:
+        # the innermost interval that already contains this one is its parent
+        owner = 0
+        for sid, (s0, e0) in scope_at.items():
+            if s0 < start and end <= e0 and depth[sid] >= depth.get(owner, 0):
+                owner = sid
+        parent[next_id] = owner
+        depth[next_id] = depth[owner] + 1
+        names[next_id] = {}
+        kinds[next_id] = kind
+        scope_at[next_id] = (start, end)
+        next_id += 1
+
+    def innermost(pos):
+        best, best_span = 0, None
+        for sid, (s0, e0) in scope_at.items():
+            if s0 <= pos <= e0:
+                span = e0 - s0
+                if best_span is None or span < best_span:
+                    best, best_span = sid, span
+        return best
+
+    problems = []
+    hits = []
+    for rx in (_CS_LOCAL_DECL, _CS_LOCAL_IN):
+        for m in rx.finditer(masked):
+            hits.append((m.start(), m.group(1)))
+    for at, name in sorted(hits):
+        sid = innermost(at)
+        # Parameters are not this check's business (a method may shadow nothing
+        # here); a declaration inside a plain call's parentheses is an
+        # `out`/`is` variable whose life is one statement. Both stay quiet.
+        if kinds.get(sid) in ("params", "root"):
+            continue
+        if paren_of[at] > 0 and kinds.get(sid) != "header":
+            continue
+        line = masked.count("\n", 0, at) + 1
+        if name in names[sid] and names[sid][name] != line:
+            problems.append((line, name, "twice in one scope"))
+            continue
+        names[sid][name] = line
+        up = parent.get(sid, -1)
+        while up is not None and up >= 0:
+            if name in names[up]:
+                problems.append((line, name, "declared in the enclosing scope"))
+                break
+            up = parent.get(up, -1)
+    return problems
+
+
 def check_r160_logic_engine():
     """R160 — the LOGIC CAAPTURE engine (the Logic Analyzer's real source).
 
@@ -24538,6 +24698,59 @@ def check_r161_two_capture_groups():
     ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
     if not app_version_at_least(ver, "0.1.263"):
         problems.append("the app version must be 0.1.263 or newer")
+    return problems
+
+
+def check_r162_scope_class():
+    """R162 — his two build errors, and the CLASS behind each of them.
+
+    (a) CS0136 in SelfTestCases.cs: a nested block reused `line`, a local of
+        the enclosing block. The scanner above now sweeps the WHOLE solution
+        for that class (and for CS0128, the same-scope twin), so the next
+        card cannot reintroduce it.
+    (b) the STM32 port's `h->Instance->NDTR`: on H7 the HAL declares
+        `void *Instance` (verified in stm32h7xx_hal_dma.h), so the transfer
+        counter must be read through an explicit cast -- one helper, called
+        everywhere, never inline member access on a void pointer."""
+    problems = []
+    root = os.path.join(SOLUTION, "src")
+    offenders = 0
+    scanned = 0
+    for dirpath, _dirnames, filenames in os.walk(root):
+        for filename in filenames:
+            if not filename.endswith(".cs"):
+                continue
+            path = os.path.join(dirpath, filename)
+            try:
+                text = read_text(path).decode("utf-8-sig")
+            except Exception:
+                continue
+            scanned += 1
+            for line, name, kind in cs_scope_conflicts(text)[:6]:
+                offenders += 1
+                problems.append("%s:%d: local '%s' is %s (CS0136/CS0128)"
+                                % (os.path.relpath(path, root), line, name, kind))
+    if scanned < 50:
+        problems.append("the scope sweep must actually read the solution (only %d files)" % scanned)
+    if offenders > 30:
+        problems = problems[:30]
+
+    port = read_text(os.path.join(ROOT, "firmware", "enf", "enf_stm32_port.c")).decode("utf-8-sig")
+    if "static uint32_t la_stream_ndtr(const DMA_HandleTypeDef *h)" not in port:
+        problems.append("the port must read a stream's counter through la_stream_ndtr")
+    if ".Instance->NDTR" in port.replace("((const DMA_Stream_TypeDef *)h->Instance)->NDTR", ""):
+        problems.append("a raw h->Instance->NDTR survived (void pointer on the H7 HAL)")
+    stub = read_text(os.path.join(ROOT, "firmware", "enf", "tests", "stubs",
+                                  "stm32h7xx_hal.h")).decode("utf-8-sig")
+    if "DMA_HandleTypeDef" not in stub:
+        problems.append("the stub must keep its DMA handle")
+    cases = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
+                                   "SelfTestCases.cs")).decode("utf-8-sig")
+    if "foreach (string csvLine in lines)" not in cases:
+        problems.append("the R159 CSV card must name its loop variable csvLine (his CS0136)")
+    ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
+    if not app_version_at_least(ver, "0.1.264"):
+        problems.append("the app version must be 0.1.264 or newer")
     return problems
 
 
@@ -37545,6 +37758,7 @@ def check_r159_plan_text_csv_and_resume():
 
 
 CHECKS.extend([
+    ("R162 his two build errors and their CLASSES: CS0136 (a nested block re-declared the enclosing block's `line` local — the R159 CSV loop against the R155 dry-run card) is fixed AND swept for across every .cs file in the solution by a brace-scope scanner that also catches CS0128; and the STM32 port's `h->Instance->NDTR` is now la_stream_ndtr(), because the H7 HAL declares `void *Instance` (verified in stm32h7xx_hal_dma.h) and his bench refused the inline member access", check_r162_scope_class),
     ("R161 two capture groups (his «ادامه» on the LA's real source): the board census's PLAN A becomes real — ONE pacing timer (TIM4) fires TWO DMA2 streams (Stream4 = GPIOH->IDR, Stream5 = GPIOD->IDR), so 14 lanes are simultaneous by construction; the lane map lives once (D0..D7 = PH8..PH15, D8..D13 = PD2..PD7 with PD0/PD1 untouched, an un-captured group reading zero) and is called by the port rather than re-implemented; a mask the board cannot read is refused at SET time; the record is one 128 KB budget so a second buffer halves the depth (65536 -> 32768) and the app CLAMPS to that number and says so, while trigger conditions on lanes the capture does not sample are reported as skipped. Mirror: mirror_r161_two_capture_groups.py (28) + C battery 230/138", check_r161_two_capture_groups),
     ("R160 the logic capture engine (the LA's real source): the firmware's portable half (enf_logic.c: the config command with four named refusals, arm/stop, the run-length compaction, the 17-byte block framer, the software trigger) and the STM32 port's silicon half (TIM4 paces DMA2 reading GPIOH->IDR, one atomic port snapshot per sample, zero CPU, cache-coherent reads, a build with no engine answering UNSUPPORTED); the host's parser/framer (LogicBlock), the one law home (LogicLaws) and the transport verbs (SetLogic/ArmLogic/ReadLogicBlock/CaptureLogic) with SET_LOGIC's CRC-prefixed echo; the analyzer's REAL 'Board capture' source beside its synthetic ones, refusing by name when no board or no engine. Mirror: mirror_r160_logic_engine.py (47) + C batteries 230/138; R161 grew the port to two groups", check_r160_logic_engine),
     ("R159 both sections finished (his «هر دو بخش رو کامل کن»): Digital Output exports the COMPUTED plan (file + clipboard: PSC/ARR per timer with the real frequency and error, CCR/polarity/inversion/pattern/dead-time per pin, computed by the solver's own call) and remembers the rack across sessions; the Logic Analyzer exports the RAW record as CSV (lossless run-length by default, a uniform grid on demand), WIRES the evidence-based protocol detector to the UI (ranked guesses + auto-configured pin map and baud), and resumes the last capture and decoder setup on open. Mirror: mirror_r159_plan_and_csv.py (17)", check_r159_plan_text_csv_and_resume),

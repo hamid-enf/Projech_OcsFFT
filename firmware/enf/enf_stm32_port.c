@@ -2184,6 +2184,16 @@ static int la_timer_busy(void)
     return 0;
 }
 
+/* R161: the transfer counter of a stream. The H7's DMA_HandleTypeDef
+ * declares `void *Instance` (stm32h7xx_hal_dma.h — verified, not guessed),
+ * so the counter must be read through the stream type: his bench build
+ * refused `h->Instance->NDTR` with "request for member 'NDTR' in something
+ * not a structure or union". One cast, one place. */
+static uint32_t la_stream_ndtr(const DMA_HandleTypeDef *h)
+{
+    return (uint32_t)((const DMA_Stream_TypeDef *)h->Instance)->NDTR;
+}
+
 static void la_disarm(void);
 
 static int la_arm(uint32_t rate_hz, uint32_t depth, uint16_t groups)
@@ -2328,9 +2338,9 @@ static void la_disarm(void)
     /* the record ends where the FURTHEST stream got to: a lane pair must
      * describe the same span, never one port's extra sample */
     {
-        uint32_t filled_h = la_depth - la_dma_h.Instance->NDTR;
-        uint32_t filled_d = la_dma_d_on != 0u
-            ? (la_depth - la_dma_d.Instance->NDTR) : filled_h;
+        uint32_t filled_h = la_depth - la_stream_ndtr(&la_dma_h);
+        uint32_t filled_d = (la_dma_d_on != 0u)
+            ? (la_depth - la_stream_ndtr(&la_dma_d)) : filled_h;
         la_filled = (filled_h < filled_d) ? filled_h : filled_d;
     }
     (void)HAL_DMA_Abort(&la_dma_h);

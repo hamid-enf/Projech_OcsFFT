@@ -40599,9 +40599,12 @@ steps:
                     int runLength = LogicCsvExport.SaveRunLength(csvPath, csvCapture);
                     string[] lines = System.IO.File.ReadAllLines(csvPath);
                     int headerLines = 0;
-                    foreach (string line in lines)
+                    // R162 (his build log, CS0136): `line` already lives in the
+                    // enclosing block (the R155 dry-run card) — a nested scope may
+                    // not reuse an enclosing local's name. Named for what it is.
+                    foreach (string csvLine in lines)
                     {
-                        if (line.StartsWith("#", StringComparison.Ordinal)) headerLines++;
+                        if (csvLine.StartsWith("#", StringComparison.Ordinal)) headerLines++;
                     }
                     // the first sample is always a row, then one per change:
                     // 3 changes -> 4 rows (+ 2 header lines)
