@@ -25456,6 +25456,77 @@ def check_r167_member_exists():
     return problems
 
 
+def check_r168_checkout_verifier():
+    """R168 — the round that answers "why is the same error still here?".
+
+    His last three logs came from checkouts older than the fix, and the most
+    recent was the clearest: the same CS1061 at the same line 164 AFTER R167
+    had turned that line into `block.Header.Samples`. A build log cannot name
+    its own commit, so tools/verify_checkout.py prints the answer first: the
+    branch, HEAD, the app version, and one marker per recent round (a line
+    that only exists once that round landed), then CURRENT or STALE CHECKOUT.
+
+    The check proves BOTH verdicts: the real tree is CURRENT, and a fixture
+    that keeps the old line is STALE with R167 named — a verifier that always
+    says "fine" would be the same silent tool this round exists to replace."""
+    problems = []
+    tool = os.path.join(ROOT, "tools", "verify_checkout.py")
+    ps1 = os.path.join(ROOT, "tools", "Verify-Checkout.ps1")
+    if not os.path.exists(tool):
+        problems.append("tools/verify_checkout.py must exist (his bench needs to "
+                        "know which tree it is building)")
+        return problems
+    if not os.path.exists(ps1):
+        problems.append("tools/Verify-Checkout.ps1 must exist (the Windows "
+                        "one-liner he actually runs)")
+
+    run = subprocess.run([sys.executable, tool], capture_output=True, text=True,
+                         timeout=120)
+    if "VERDICT: CURRENT" not in run.stdout or run.returncode != 0:
+        problems.append("verify_checkout must call this tree CURRENT:\n"
+                        + run.stdout.strip()[-600:])
+    for token in ("R167", "R166", "R164", "version"):
+        if token not in run.stdout:
+            problems.append("verify_checkout's report must mention " + token)
+
+    # the stale fixture: an old line 164 must be caught, by name
+    import shutil
+    import tempfile
+    fixture = tempfile.mkdtemp(prefix="r168_stale_")
+    try:
+        def put(rel, text):
+            path = os.path.join(fixture, rel.replace("/", os.sep))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8", newline="") as fh:
+                fh.write(text)
+
+        put("OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.Logic.cs",
+            "if (block.Samples == 0) break;\nprivate static EnfLogicEcho "
+            "ParseLogicEcho(byte[] b) { return null; }\n")
+        put("OcsFFT_Solution/src/OcsFFT.App/OcsFFT.App.csproj",
+            "<Version>0.1.266</Version>\n")
+        put("tools/cs_member_model.py", "")
+        put("firmware/enf/enf.h", "/* no section macro here */\n")
+        put("firmware/enf/enf_stm32_port.c", "/* old pool */\n")
+        run = subprocess.run([sys.executable, tool, "--root", fixture],
+                             capture_output=True, text=True, timeout=120)
+        if "VERDICT: STALE CHECKOUT" not in run.stdout:
+            problems.append("verify_checkout must call an old tree STALE (it "
+                            "answered: %s)" % run.stdout.strip()[-300:])
+        if "R167" not in run.stdout:
+            problems.append("the stale verdict must NAME the missing round")
+        if run.returncode == 0:
+            problems.append("a stale checkout must exit non-zero (a build script "
+                            "can then refuse to continue)")
+    finally:
+        shutil.rmtree(fixture, ignore_errors=True)
+
+    ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
+    if not app_version_at_least(ver, "0.1.270"):
+        problems.append("the app version must be 0.1.270 or newer")
+    return problems
+
+
 CHECKS.extend([
     ("R264 the realtime round (the math mid-run anchor + the idempotent cursors + the ride's killer fix + the overview checkboxes + the FULL ADC chain to the real register)", check_r264_realtime_round),
     ("R265 the IFFT realtime round (the one-sided gate + the mid-flight belt + the ADC register readback + the Auto-scale Y move)", check_r265_ifft_realtime_round),
@@ -38461,6 +38532,7 @@ def check_r159_plan_text_csv_and_resume():
 
 
 CHECKS.extend([
+    ("R168 his FOURTH copy of the same log — because the folder he builds was older than the fix, not because the fix failed: the same CS1061 at the same line 164 after R167 had turned that line into `block.Header.Samples`. A log cannot name its own commit, so tools/verify_checkout.py answers BEFORE the build — branch, HEAD, app version, and one marker per recent round (a line that only exists once the round landed), then CURRENT / STALE CHECKOUT with the missing rounds named, non-zero exit so a build script can refuse. tools/Verify-Checkout.ps1 is the Windows one-liner he actually types. The check proves BOTH verdicts (this tree CURRENT, an old-line fixture STALE with R167 named) — a verifier that always says 'fine' would repeat the silence this round exists to end. Mirror: none needed (the tool runs the real tree)", check_r168_checkout_verifier),
     ("R167 his CS1061 (`'LogicBlock' does not contain a definition for 'Samples'`) — the fourth shape of the split-view disease, and the one the first three guards could not see: CS0136 (scopes), CS0111 (duplicates) and CS7036/CS1501 (arity) all ASSUME the member exists, so a member that lives one hop deeper (`block.Header.Samples`) walked straight through. tools/cs_member_model.py closes it — for every local whose static type is a project type, every `local.Member` must be declared on that type or a project base, and the guard says NOTHING where it cannot be sure (a framework base, an extension method of that name, a name reused in two scopes, a name declared twice in one scope). The calibration is the round's own evidence: the first draft reported 4,533 false positives on this solution, then 243, then 57 (typeof/casts read as declarations, file-wide scope, multi-line signatures missed, `path = null` read as a field initializer) — only a sweep that is SILENT on 321 files is worth having, and the mirror restores his exact line inside the REAL tree to prove it still fires. Same round, his second «خلوت‌تر»: the AWG's 16 KB table pool joins the SDRAM section, so RAM_D1 lands at 59.05 % from 93.42 % (+176 KB). Mirror: mirror_r167_member_exists.py (14)", check_r167_member_exists),
     ("R166 his two orders in one round — SDRAM through its SECTION (never a pointer) and RAM_D1 left emptier: ENF_SECTION_SDRAM (.sdram, 32-byte aligned) takes the 96 KB record pool and the 64 KB pattern tables out of a 512 KB region that stood at 93.42 % (318.33 KB / 62.17 % after, +160 KB of headroom, from his own card's numbers); the fragment firmware/enf/enf_sdram.ld is tracked with the exact paste-in block (and names the template's 0xC0100000 origin bug), the Cube .ld stays the owner's file, and the port PROVES the placement at boot — a weak `_ssdram` reference plus the buffers' real addresses, half-sized fallback text when the section is missing (the orphan-section trap: a buffer that believes it moved is worse than one that never did) and a write/read of three pool words so a dead FMC cannot pass silently. The owner's rule is swept: no raw 0xC0… pointer anywhere in the library. Plus tools/triage_log.py — his last three logs were from trees that no longer existed, so a log is now DATED by its own file(line) evidence before anyone fixes it (and the check proves the tool still says LIVE for a location that really matches). Mirror: mirror_r166_sdram_section.py (36)", check_r166_sdram_section),
     ("R165 the split view's third shape: every unqualified call inside a type that spans several files must fit a declaration's arity (CS7036/CS1501), swept across CaptureFile / DigitalScopeWindow / EnfDevice — the last three rounds were all split-view errors (CS0136, CS0111, the linker budget), so the remaining shape is guarded before the compiler finds it; his `error.txt` is DATED, not re-fixed — its CS0111 names line 215 of EnfDevice.Logic.cs, where this tree declares nothing of the sort (that line was R163's), and the same log's memory card shows a SUCCESSFUL link (RAM_D1 33.67 KB free), so the log predates R164; and the API surface the Logic Analyzer reads (echo budget, capture words/clamp/ask) is pinned by name. Mirror: mirror_r165_call_arity.py (10)", check_r165_partial_call_arity),

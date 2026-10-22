@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+# =====================================================================
+# verify_checkout.py — R168: is the tree you are BUILDING the tree that has
+# the fix?
+# ---------------------------------------------------------------------------
+# Three of his build logs in a row came from a checkout that predated the
+# round that fixed the error, and the most recent one was the clearest case
+# yet: the same CS1061 at the same line 164, after R167 had already turned that
+# line into `if (block.Header.Samples == 0) break;`. The compiler was right;
+# the folder was old.
+#
+# A log cannot tell you which commit built it, so this prints the answer
+# BEFORE the build:
+#
+#   python tools\verify_checkout.py            (Windows, from the repo root)
+#   python3 tools/verify_checkout.py --root .
+#
+# It reports the branch, HEAD, the app version, and one marker per recent
+# round — a line that only exists once that round landed. Every marker missing
+# is a round missing, named.
+#
+# Exit code 0 = this checkout carries every marker; 1 = it does not.
+# =====================================================================
+import os
+import re
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DEFAULT_ROOT = os.path.dirname(HERE)
+
+# (round, what the marker proves, path, needle that must be PRESENT, needle that must be ABSENT)
+MARKERS = [
+    ("R167", "the record pull reads the count off the block's header",
+     "OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.Logic.cs",
+     "block.Header.Samples", "block.Samples"),
+    ("R167", "the member sweep exists",
+     "tools/cs_member_model.py", "member_access_problems", None),
+    ("R166", "the SDRAM section macro exists",
+     "firmware/enf/enf.h", "ENF_SECTION_SDRAM", None),
+    ("R166", "the record pool rides the section",
+     "firmware/enf/enf_stm32_port.c", "la_pool[LA_POOL_BYTES / 2u] ENF_SECTION_SDRAM", None),
+    ("R164", "the duplicate ReadU32 helper is gone",
+     "OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.Logic.cs",
+     "private static EnfLogicEcho ParseLogicEcho", "public static uint ReadU32"),
+]
+
+VERSION_NEEDLE = re.compile(r"<Version>([0-9.]+)</Version>")
+
+
+def read(path):
+    try:
+        return open(path, encoding="utf-8-sig", errors="replace").read()
+    except OSError:
+        return None
+
+
+def git(root, *args):
+    try:
+        out = subprocess.run(["git", "-C", root] + list(args),
+                             capture_output=True, text=True, timeout=20)
+        return out.stdout.strip() if out.returncode == 0 else None
+    except Exception:
+        return None
+
+
+def check(root):
+    report = {"root": os.path.abspath(root), "problems": [], "markers": []}
+    report["branch"] = git(root, "rev-parse", "--abbrev-ref", "HEAD")
+    report["head"] = git(root, "rev-parse", "--short", "HEAD")
+    report["dirty"] = bool(git(root, "status", "--porcelain"))
+
+    csproj = read(os.path.join(root, "OcsFFT_Solution", "src", "OcsFFT.App",
+                               "OcsFFT.App.csproj"))
+    m = VERSION_NEEDLE.search(csproj or "")
+    report["version"] = m.group(1) if m else None
+    if report["version"] is None:
+        report["problems"].append("the app version could not be read (is this the "
+                                  "repository root?)")
+
+    for round_name, why, rel, must_have, must_not in MARKERS:
+        text = read(os.path.join(root, rel.replace("/", os.sep)))
+        if text is None:
+            report["markers"].append((round_name, rel, "FILE MISSING", why))
+            report["problems"].append("%s: %s is missing" % (round_name, rel))
+            continue
+        if must_have not in text:
+            report["markers"].append((round_name, rel, "MISSING", why))
+            report["problems"].append("%s: this checkout does not carry %s (%s)"
+                                      % (round_name, round_name, why))
+            continue
+        if must_not and must_not in text.replace(must_have, ""):
+            report["markers"].append((round_name, rel, "OLD LINE STILL THERE", why))
+            report["problems"].append("%s: the old line %r is still present" % (round_name, must_not))
+            continue
+        report["markers"].append((round_name, rel, "OK", why))
+    return report
+
+
+def main(argv):
+    root = DEFAULT_ROOT
+    for i, arg in enumerate(argv):
+        if arg == "--root" and i + 1 < len(argv):
+            root = argv[i + 1]
+        elif arg.startswith("--root="):
+            root = arg.split("=", 1)[1]
+    report = check(root)
+
+    print("checkout : %s" % report["root"])
+    print("branch   : %s" % (report["branch"] or "(not a git checkout / git missing)"))
+    print("HEAD     : %s%s" % (report["head"] or "(unknown)",
+                               "  [uncommitted changes]" if report["dirty"] else ""))
+    print("version  : %s" % (report["version"] or "(unknown)"))
+    print("-" * 72)
+    for round_name, rel, state, why in report["markers"]:
+        print("%-6s %-12s %s" % (round_name, state, rel))
+        if state != "OK":
+            print("       %s" % why)
+    print("-" * 72)
+    if report["problems"]:
+        print("VERDICT: STALE CHECKOUT — this folder does not carry every round.")
+        for problem in report["problems"]:
+            print("  - %s" % problem)
+        print("")
+        print("Update it, then run this again BEFORE building:")
+        print("  git fetch origin")
+        print("  git reset --hard origin/arena/01a0aa09-projech-ocsfft")
+        return 1
+    print("VERDICT: CURRENT — every round's marker is here; a build of this "
+          "folder is a build of the fix.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
