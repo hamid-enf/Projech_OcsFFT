@@ -184,6 +184,12 @@ namespace Enf.OcsFFT.Transport
         /// reports "flash predates R148" and keeps the rack locked.
         /// Tags 0x38..0x3E continue the DAC block; the echo lives at
         /// 0x47..0x4D (0x40..0x42 are the descriptor's).</summary>
+        // R160: the LOGIC CAPTURE plane (the Logic Analyzer's real source)
+        public const byte CmdSetLogic = 0x1C;
+        public const byte CmdLogicArm = 0x1D;
+        public const byte CmdLogicStop = 0x1E;
+        public const byte CmdLogicBlock = 0x1F;
+
         public const byte CmdSetPwm = 0x19;
         public const byte TagPwmOutput = 0x38;       // u8: output index (the descriptor's row)
         public const byte TagPwmEnable = 0x39;       // u8: 1 = run, 0 = stop

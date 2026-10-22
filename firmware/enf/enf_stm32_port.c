@@ -2130,6 +2130,192 @@ static void port_fft_poll(void *ctx, ENF_Device *dev)
     (void)ENF_FftEngineTick(dev);
 }
 
+
+/* ---- R160: the LOGIC CAPTURE engine (the LA's real source) ---------------
+ *
+ * The mechanism the board census designed (PWM_DIO_ANALYSIS §3, PLAN A):
+ * a pacing timer's UP event asks DMA to READ `GPIOH->IDR` — one atomic
+ * 16-bit snapshot of the whole port per sample, ZERO CPU in the loop.
+ *
+ *   pace   TIM4 (APB1, ENF_TIM_CLK) — refused if a PWM output owns it
+ *   lane   Port H high byte: PH8..PH15 -> D0..D7 (PH10 is our PWM out,
+ *          so the LAW is: read the byte, let the host mask the lane)
+ *   DMA    DMA2 Stream4, PERIPH->MEMORY, halfword, NORMAL (one record)
+ *   depth  LA_PORT_SAMPLES = 65536 samples (128 KB buffer = the record
+ *          ceiling of THIS port; the portable layer accepts more and the
+ *          host is told the port's own ceiling by the refusal)
+ *
+ * Honest limits, stated here so nobody discovers them on the bench:
+ *   - one port, one byte lane, ONE capture at a time;
+ *   - the DMAMUX request comes from hal_dma.h's own enum (never a
+ *     hand-typed number — the R151 lesson);
+ *   - the software trigger lives in enf_logic.c (ENF_LogicFindTrigger):
+ *     the H7's GPIO has no comparator, so "trigger" here means the first
+ *     match inside the captured record, found after the fact;
+ *   - this code has NOT run on the board yet (no hardware in this round):
+ *     its shapes follow the proven ADC pattern in this same file, and the
+ *     host battery exercises start/stop/read against the stub.
+ */
+#define LA_PORT_SAMPLES   65536u
+#define LA_PORT_GPIO      GPIOH
+#define LA_PORT_SHIFT     8u          /* high byte: PH8..PH15 */
+#define LA_PORT_MASK      0x00FFu
+
+static uint16_t la_buf[LA_PORT_SAMPLES] __attribute__((aligned(32)));
+static DMA_HandleTypeDef la_dma;
+static TIM_HandleTypeDef la_tim;
+static uint32_t la_filled;
+static uint8_t  la_running;
+
+static int la_timer_busy(void)
+{
+    uint8_t o;
+    for (o = 0; o < ENF_PWM_OUTPUT_COUNT; o++) {
+        if (pwm_hw[o].tim == TIM4) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void la_disarm(void);
+
+static int la_arm(uint32_t rate_hz, uint32_t depth)
+{
+    uint32_t psc = 0u;
+    uint32_t arr;
+    uint32_t hz = ENF_TIM_CLK;
+
+    if (rate_hz < ENF_LOGIC_MIN_RATE || rate_hz > ENF_LOGIC_MAX_RATE) {
+        return -1;
+    }
+    if (depth < 16u || depth > LA_PORT_SAMPLES) {
+        return -1;                       /* the port's own ceiling, by name */
+    }
+    if (la_timer_busy()) {
+        return -1;                       /* TIM4 is a PWM output right now */
+    }
+    la_disarm();
+
+    /* the pace: ENF_TIM_CLK / (psc+1) / (arr+1) -- the SAME integer law the
+     * PWM/ADC blocks use, with the 16-bit ARR honoured */
+    if (hz / rate_hz > 65536u) {
+        psc = (hz / rate_hz) / 65536u;
+        hz = hz / (psc + 1u);
+    }
+    arr = (hz / rate_hz) - 1u;
+    if (arr == 0u || arr > 65535u) {
+        return -1;
+    }
+
+    __HAL_RCC_GPIOH_CLK_ENABLE();
+    __HAL_RCC_TIM4_CLK_ENABLE();
+    __HAL_RCC_DMA2_CLK_ENABLE();
+
+    /* the eight lanes: input, no pull, high speed (a 10 MHz capture wants
+     * the fast pad; the FT note is the board census's, not ours) */
+    LA_PORT_GPIO->MODER &= ~(0xFFu << (LA_PORT_SHIFT * 2u));
+    LA_PORT_GPIO->PUPDR &= ~(0xFFFFu << (LA_PORT_SHIFT * 2u));
+    LA_PORT_GPIO->OSPEEDR |= (0xFFFFu << (LA_PORT_SHIFT * 2u));
+
+    /* the DMA: peripheral = the port's IDR, memory = our record */
+    memset(&la_dma, 0, sizeof(la_dma));
+    la_dma.Instance = DMA2_Stream4;
+    la_dma.Init.Request = DMA_REQUEST_TIM4_UP;
+    la_dma.Init.Direction = DMA_PERIPH_TO_MEMORY;
+    la_dma.Init.PeriphInc = DMA_PINC_DISABLE;
+    la_dma.Init.MemInc = DMA_MINC_ENABLE;
+    la_dma.Init.PeriphDataAlignment = DMA_PDATAALIGN_HALFWORD;
+    la_dma.Init.MemDataAlignment = DMA_MDATAALIGN_HALFWORD;
+    la_dma.Init.Mode = DMA_NORMAL;
+    la_dma.Init.Priority = DMA_PRIORITY_HIGH;
+    la_dma.Init.FIFOMode = DMA_FIFOMODE_DISABLE;
+    if (HAL_DMA_Init(&la_dma) != HAL_OK) {
+        return -1;
+    }
+    /* the HAL's own u32 length: depth never truncates (its NDTR is 16-bit,
+     * the API's parameter is not) */
+    if (HAL_DMA_Start(&la_dma, (uint32_t)(uintptr_t)&LA_PORT_GPIO->IDR,
+                      (uint32_t)(uintptr_t)la_buf, depth) != HAL_OK) {
+        return -1;
+    }
+
+    /* the timer: one UEV per sample, its DMA request reads IDR */
+    memset(&la_tim, 0, sizeof(la_tim));
+    la_tim.Instance = TIM4;
+    la_tim.Init.Prescaler = psc;
+    la_tim.Init.CounterMode = TIM_COUNTERMODE_UP;
+    la_tim.Init.Period = arr;
+    la_tim.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
+    la_tim.Init.RepetitionCounter = 0;
+    la_tim.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
+    if (HAL_TIM_Base_Init(&la_tim) != HAL_OK) {
+        return -1;
+    }
+    la_tim.Instance->DIER |= TIM_DIER_UDE;
+    la_filled = 0u;
+    la_running = 1u;
+    if (HAL_TIM_Base_Start(&la_tim) != HAL_OK) {
+        la_running = 0u;
+        return -1;
+    }
+    return 0;
+}
+
+static void la_disarm(void)
+{
+    if (!la_running) {
+        return;
+    }
+    /* stop the pace FIRST, then the transfer: the byte that was in flight
+     * is the honest end of the record */
+    (void)HAL_TIM_Base_Stop(&la_tim);
+    la_tim.Instance->DIER &= ~TIM_DIER_UDE;
+    la_filled = LA_PORT_SAMPLES - la_dma.Instance->NDTR;
+    (void)HAL_DMA_Abort(&la_dma);
+    la_running = 0u;
+}
+
+static int port_logic_start(void *ctx, uint32_t rate_hz, uint32_t depth,
+                            uint16_t trigger_mask, uint16_t trigger_value,
+                            uint16_t pre_samples)
+{
+    (void)ctx;
+    /* the trigger and the pre-split are the PORTABLE layer's (the H7's GPIO
+     * has no comparator — the honest trigger is the software search in
+     * enf_logic.c). Refusing here would lie about having hardware to arm. */
+    (void)trigger_mask;
+    (void)trigger_value;
+    (void)pre_samples;
+    return la_arm(rate_hz, depth);
+}
+
+static void port_logic_stop(void *ctx)
+{
+    (void)ctx;
+    la_disarm();
+}
+
+static uint16_t port_logic_read(void *ctx, uint32_t from,
+                                uint16_t *out, uint16_t count)
+{
+    uint32_t i;
+    (void)ctx;
+    if (out == NULL || from >= la_filled) {
+        return 0u;
+    }
+    if ((uint32_t)count + from > la_filled) {
+        count = (uint16_t)(la_filled - from);     /* the honest cut */
+    }
+    /* the DMA wrote memory: drop the CPU's stale view before reading it */
+    SCB_InvalidateDCache_by_Addr((uint32_t *)(uintptr_t)&la_buf[from],
+                                 (int32_t)(2u * count));
+    for (i = 0u; i < count; i++) {
+        out[i] = (uint16_t)((la_buf[from + i] >> LA_PORT_SHIFT) & LA_PORT_MASK);
+    }
+    return count;
+}
+
 static const ENF_Port stm32_port = {
     NULL,
     port_stream_send,
@@ -2147,7 +2333,10 @@ static const ENF_Port stm32_port = {
     port_pwm_apply,        /* R148: the PWM output engine */
     port_pwm_stop,
     port_pwm_pattern_apply, /* R151: the pattern (variable-duty) engine */
-    port_pwm_pattern_stop
+    port_pwm_pattern_stop,
+    port_logic_start,      /* R160: the logic capture engine (LA source) */
+    port_logic_stop,
+    port_logic_read
 };
 
 const ENF_Port *ENF_STM32_Port(void)

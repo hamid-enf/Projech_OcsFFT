@@ -55,6 +55,10 @@
                         <ComboBoxItem Content="DMX512 demo (SC + 8-slot chase, D0)" />
                         <ComboBoxItem Content="JTAG demo (IR 0x02, then a 32-bit DR, TCK D0)" />
                         <ComboBoxItem Content="CAN FD demo (BRS 125k→500k, 12 bytes, D0)" />
+                        <!-- R160: the REAL source — the board's logic engine.
+                             No board / no engine = a named refusal, never a fake
+                             capture. -->
+                        <ComboBoxItem Content="Board capture (real — needs the logic engine)" />
                     </ComboBox>
 
                     <TextBlock Text="{DynamicResource Str.Depth}" VerticalAlignment="Center" Margin="14,0,6,0" />

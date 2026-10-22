@@ -212,14 +212,20 @@ extern DMA_Stream_TypeDef stub_dma1_stream1, stub_dma1_stream2, stub_dma1_stream
 #define DMA1_Stream5        (&stub_dma1_stream5)
 extern DMA_Stream_TypeDef stub_dma2_stream0, stub_dma2_stream1,
                           stub_dma2_stream2, stub_dma2_stream3;  /* R151 */
+extern DMA_Stream_TypeDef stub_dma2_stream4;                     /* R160: logic */
 #define DMA2_Stream0        (&stub_dma2_stream0)
 #define DMA2_Stream1        (&stub_dma2_stream1)
 #define DMA2_Stream2        (&stub_dma2_stream2)
 #define DMA2_Stream3        (&stub_dma2_stream3)
+#define DMA2_Stream4        (&stub_dma2_stream4)   /* R160: the logic capture */
 #define DMA_REQUEST_TIM1_UP    15u   /* R151: real DMAMUX1 timer-up IDs */
 #define DMA_REQUEST_TIM5_UP    59u
 #define DMA_REQUEST_TIM16_UP   110u
 #define DMA_REQUEST_TIM17_UP   112u
+/* R160: a STUB token, not a hardware number — the board build takes the
+ * name from hal_dma.h's own enum (the R151 lesson: never hand-type a
+ * DMAMUX id). The host battery only proves the code PATH. */
+#define DMA_REQUEST_TIM4_UP    (0x1000u + 4u)
 #define DMA_REQUEST_ADC1       9u    /* real DMAMUX1 request IDs (hal_dma.h) */
 #define DMA_REQUEST_ADC2       10u
 #define DMA_REQUEST_ADC3       115u
@@ -234,6 +240,7 @@ extern DMA_Stream_TypeDef stub_dma2_stream0, stub_dma2_stream1,
 #define DMA_PDATAALIGN_WORD     0x2u   /* R151 */
 #define DMA_MDATAALIGN_WORD     0x2u
 #define DMA_CIRCULAR           0x2u
+#define DMA_NORMAL             0x1u   /* R160: one record per arm */
 #define DMA_PRIORITY_HIGH      0x2u
 #define DMA_FIFOMODE_DISABLE   0x0u
 HAL_StatusTypeDef HAL_DMA_Init(DMA_HandleTypeDef *hdma);
@@ -254,6 +261,8 @@ extern TIM_TypeDef stub_tim2, stub_tim3, stub_tim5, stub_tim6, stub_tim7,
                    stub_tim8;
 /* R148: the PWM engine's timers join the stub map */
 extern TIM_TypeDef stub_tim1, stub_tim12, stub_tim16, stub_tim17;
+/* R160: TIM4 paces the logic capture (one IDR read per UEV) */
+extern TIM_TypeDef stub_tim4;
 /* R282m: TIM2 paces the AWG's channel B (TIM7 = channel A, the proven
  * TestTones path; both APB1, both ENF_TIM_CLK) */
 #define TIM1                 (&stub_tim1)
@@ -266,6 +275,7 @@ extern TIM_TypeDef stub_tim1, stub_tim12, stub_tim16, stub_tim17;
 #define TIM12                (&stub_tim12)
 #define TIM16                (&stub_tim16)
 #define TIM17                (&stub_tim17)
+#define TIM4                 (&stub_tim4)
 typedef struct {
     uint32_t Prescaler, CounterMode, Period, ClockDivision, RepetitionCounter,
              AutoReloadPreload;
@@ -360,6 +370,7 @@ extern uint32_t stub_rcc_enables;      /* bit0 GPIOA | bit1 GPIOF | bit2 DMA1 | 
 #define __HAL_RCC_TIM12_CLK_ENABLE()   (stub_rcc_enables |= (1u << 11))
 #define __HAL_RCC_TIM16_CLK_ENABLE()   (stub_rcc_enables |= (1u << 12))
 #define __HAL_RCC_TIM17_CLK_ENABLE()   (stub_rcc_enables |= (1u << 13))
+#define __HAL_RCC_TIM4_CLK_ENABLE()    (stub_rcc_enables |= (1u << 16)) /* R160 logic */
 #define __HAL_RCC_GPIOB_CLK_ENABLE()   (stub_rcc_enables |= (1u << 14))
 #define __HAL_RCC_DMA2_CLK_ENABLE()    (stub_rcc_enables |= (1u << 15)) /* R151 */
 /* (no __HAL_RCC_DMAMUX1_CLK_ENABLE here ON PURPOSE: H743's real HAL has

@@ -201,6 +201,42 @@ static int mock_pat_stop(void *ctx, uint8_t output)
     return 0;
 }
 
+/* R160: the fake LOGIC capture engine — records the ask and hands back a
+ * programmable record (the portable compaction/framing is what we probe) */
+static int      mock_logic_starts, mock_logic_stops, mock_logic_reads;
+static uint32_t mock_logic_rate, mock_logic_depth;
+static uint16_t mock_logic_words[600];
+static uint32_t mock_logic_count;
+
+static int mock_logic_start(void *ctx, uint32_t rate_hz, uint32_t depth,
+                            uint16_t trigger_mask, uint16_t trigger_value,
+                            uint16_t pre_samples)
+{
+    (void)ctx; (void)trigger_mask; (void)trigger_value; (void)pre_samples;
+    mock_logic_starts++;
+    mock_logic_rate = rate_hz;
+    mock_logic_depth = depth;
+    return (rate_hz >= 1000u && rate_hz <= 10000000u && depth <= 65536u) ? 0 : -1;
+}
+
+static void mock_logic_stop(void *ctx)
+{
+    (void)ctx;
+    mock_logic_stops++;
+}
+
+static uint16_t mock_logic_read(void *ctx, uint32_t from, uint16_t *out, uint16_t cap)
+{
+    uint32_t i;
+    uint16_t n = 0u;
+    (void)ctx;
+    mock_logic_reads++;
+    for (i = from; i < mock_logic_count && n < cap; i++) {
+        out[n++] = mock_logic_words[i];
+    }
+    return n;
+}
+
 static ENF_Port mock_port = {
     NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
     NULL, NULL, NULL, NULL,       /* P1 engine (set per-test, §13d) */
@@ -213,7 +249,10 @@ static ENF_Port mock_port = {
     mock_pwm_apply,               /* R148: the fake PWM engine */
     mock_pwm_stop,
     mock_pat_apply,               /* R151: the fake pattern engine */
-    mock_pat_stop
+    mock_pat_stop,
+    mock_logic_start,             /* R160: the fake logic capture engine */
+    mock_logic_stop,
+    mock_logic_read
 };
 
 /* ---- the mock engine (P1, R246) ----------------------------------------- */
@@ -2367,6 +2406,179 @@ int main(void)
             check("pattern: NULL apply hook -> ERR_PARAM at completion",
                   dg_store[dg_count - 1][17] == ENF_ST_PARAM
                   && dev.pwm.pat[5].running == 0u);
+        }
+    }
+
+
+    /* ---- R160: the logic capture engine (the LA's real source) ----------
+     * No board in this round: the PORT is a mock, so these cards prove the
+     * portable laws the board's DMA engine will feed — the config echo,
+     * the four named refusals, the honest UNSUPPORTED, the run-length
+     * compaction, the 17-byte block and the software trigger. */
+    {
+        uint8_t cfg[32];
+        n = 0;
+        cfg[n++] = ENF_TAG_LOGIC_RATE;  cfg[n++] = 4;
+        cfg[n++] = 0x40; cfg[n++] = 0x42; cfg[n++] = 0x0F; cfg[n++] = 0x00;  /* 1,000,000 */
+        cfg[n++] = ENF_TAG_LOGIC_DEPTH; cfg[n++] = 4;
+        cfg[n++] = 0x00; cfg[n++] = 0x10; cfg[n++] = 0x00; cfg[n++] = 0x00;  /* 4096 */
+        cfg[n++] = ENF_TAG_LOGIC_TRIGGER; cfg[n++] = 4;
+        cfg[n++] = 0x03; cfg[n++] = 0x00;                                    /* mask 0x03 */
+        cfg[n++] = 0x01; cfg[n++] = 0x00;                                    /* value 0x01 */
+        cfg[n++] = ENF_TAG_LOGIC_PRE; cfg[n++] = 2;
+        cfg[n++] = 0x10; cfg[n++] = 0x00;                                    /* 16 */
+        dev_reset();
+        feed_cmd(ENF_CMD_SET_LOGIC, 140, cfg, n);
+        check("logic: SET_LOGIC accepts rate/depth/trigger/pre",
+              dg_store[dg_count - 1][17] == ENF_ST_OK
+              && dev.logic.rate_hz == 1000000u && dev.logic.depth == 4096u
+              && dev.logic.trigger_mask == 0x0003u && dev.logic.trigger_value == 0x0001u
+              && dev.logic.pre_samples == 16u);
+        check("logic: SET_LOGIC echoes its CRC + the four TLVs in order (24 bytes)",
+              dev.resp_body_len == 24u
+              && (uint16_t)(dev.resp_body[0] | (dev.resp_body[1] << 8))
+                  == ENF_Crc16(dev.resp_body + 2, 22u)
+              && dev.resp_body[2] == ENF_TAG_LOGIC_RATE
+              && dev.resp_body[8] == ENF_TAG_LOGIC_DEPTH
+              && dev.resp_body[14] == ENF_TAG_LOGIC_TRIGGER
+              && dev.resp_body[20] == ENF_TAG_LOGIC_PRE);
+
+        {   /* the four named refusals — a number is refused, never clamped */
+            uint8_t bad[16];
+            uint16_t k;
+            int refusals = 0;
+            /* rate 999 */
+            k = 0; bad[k++] = ENF_TAG_LOGIC_RATE; bad[k++] = 4;
+            bad[k++] = 0xE7; bad[k++] = 0x03; bad[k++] = 0; bad[k++] = 0;
+            feed_cmd(ENF_CMD_SET_LOGIC, 141, bad, k);
+            if (dg_store[dg_count - 1][17] == ENF_ST_PARAM) refusals++;
+            /* depth 15 */
+            k = 0; bad[k++] = ENF_TAG_LOGIC_DEPTH; bad[k++] = 4;
+            bad[k++] = 0x0F; bad[k++] = 0; bad[k++] = 0; bad[k++] = 0;
+            feed_cmd(ENF_CMD_SET_LOGIC, 142, bad, k);
+            if (dg_store[dg_count - 1][17] == ENF_ST_PARAM) refusals++;
+            /* pre == depth */
+            k = 0; bad[k++] = ENF_TAG_LOGIC_PRE; bad[k++] = 2;
+            bad[k++] = 0x00; bad[k++] = 0x10;                 /* 4096 */
+            feed_cmd(ENF_CMD_SET_LOGIC, 143, bad, k);
+            if (dg_store[dg_count - 1][17] == ENF_ST_PARAM) refusals++;
+            /* a value bit outside the mask */
+            k = 0; bad[k++] = ENF_TAG_LOGIC_TRIGGER; bad[k++] = 4;
+            bad[k++] = 0x01; bad[k++] = 0x00; bad[k++] = 0x02; bad[k++] = 0x00;
+            feed_cmd(ENF_CMD_SET_LOGIC, 144, bad, k);
+            if (dg_store[dg_count - 1][17] == ENF_ST_PARAM) refusals++;
+            check("logic: four refusals by name (rate, depth, pre, value-outside-mask)",
+                  refusals == 4);
+        }
+
+        {   /* compaction: the first sample, then every change */
+            static const uint16_t words[6] = { 0u, 0u, 0u, 1u, 1u, 0u };
+            uint16_t idx[8], wrd[8];
+            uint32_t covered = 0u, compacted = 0u;
+            uint32_t pairs = ENF_LogicCompact(words, 6u, idx, wrd, 8u,
+                                              &covered, &compacted);
+            check("logic: compaction = first sample + every change",
+                  pairs == 3u && covered == 6u && compacted == 1u
+                  && idx[0] == 0u && wrd[0] == 0u
+                  && idx[1] == 3u && wrd[1] == 1u
+                  && idx[2] == 5u && wrd[2] == 0u);
+            /* the cut is honest: 2 pairs -> the block covers 3 samples */
+            pairs = ENF_LogicCompact(words, 6u, idx, wrd, 2u, &covered, &compacted);
+            check("logic: a capped block is CUT honestly (2 pairs cover 5 samples)",
+                  pairs == 2u && covered == 5u);
+        }
+
+        {   /* the block: 17 bytes + 4 per pair, little-endian */
+            static const uint16_t idx[2] = { 0u, 120u };
+            static const uint16_t wrd[2] = { 0x00FFu, 0x0000u };
+            uint8_t blk[64];
+            uint16_t len = ENF_LogicBlock(7u, ENF_LOGIC_FLAG_RLE, 5000000u, 200u,
+                                          1000000u, idx, wrd, 2u, blk, sizeof(blk));
+            check("logic: the block is 17 + 2x4 bytes, all LE",
+                  len == 25u && blk[0] == 7u && blk[2] == ENF_LOGIC_FLAG_RLE
+                  && blk[3] == 0x40u && blk[4] == 0x4Bu && blk[5] == 0x4Cu
+                  && blk[7] == 200u && blk[11] == 0x40u && blk[12] == 0x42u
+                  && blk[13] == 0x0Fu && blk[15] == 2u
+                  && blk[17] == 0u && blk[19] == 0xFFu && blk[21] == 120u);
+            check("logic: a block that cannot fit answers 0 (no silent cut)",
+                  ENF_LogicBlock(0u, ENF_LOGIC_FLAG_RLE, 0u, 1u, 1000u,
+                                 idx, wrd, 2u, blk, 24u) == 0u);
+        }
+
+        {   /* the software trigger: start = i > pre ? i - pre : 0 */
+            static const uint16_t words[7] = { 0u, 0u, 0u, 0u, 3u, 0u, 3u };
+            uint32_t start = 99u;
+            int found = ENF_LogicFindTrigger(words, 7u, 0x0003u, 0x0003u, 2u, &start);
+            check("logic: the trigger sits `pre` samples before the match",
+                  found == 1 && start == 2u);
+            found = ENF_LogicFindTrigger(words, 7u, 0x0003u, 0x0003u, 9u, &start);
+            check("logic: a match earlier than `pre` clamps to 0", found == 1 && start == 0u);
+            found = ENF_LogicFindTrigger(words, 2u, 0x0003u, 0x0003u, 1u, &start);
+            check("logic: no match is reported as no match", found == 0);
+        }
+
+        {   /* the arm: no engine on the build -> UNSUPPORTED by name */
+            static ENF_Port no_logic_port = {
+                NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
+                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+                NULL, NULL, NULL, NULL, NULL
+            };
+            dev_reset();
+            dev.port = &no_logic_port;
+            feed_cmd(ENF_CMD_LOGIC_ARM, 145, NULL, 0);
+            check("logic: a build without the engine answers UNSUPPORTED (0x07)",
+                  dg_store[dg_count - 1][17] == ENF_ST_UNSUPPORTED);
+            {
+                static const uint8_t ask[6] = { 0, 0, 0, 0, 8, 0 };
+                feed_cmd(ENF_CMD_LOGIC_BLOCK, 146, ask, (uint16_t)sizeof(ask));
+            }
+            check("logic: a block from that build is UNSUPPORTED too, never faked",
+                  dg_store[dg_count - 1][17] == ENF_ST_UNSUPPORTED);
+            feed_cmd(ENF_CMD_LOGIC_BLOCK, 152, NULL, 0);
+            check("logic: a block with no request body is BAD_LEN (not a guess)",
+                  dg_store[dg_count - 1][17] == ENF_ST_BAD_LEN);
+        }
+
+        {   /* ARM -> BLOCK -> STOP through the REAL command path */
+            uint8_t req[6];
+            uint16_t k = 0;
+            int i2;
+            dev_reset();                                /* mock_port has the engine */
+            mock_logic_starts = mock_logic_stops = mock_logic_reads = 0;
+            mock_logic_count = 200u;
+            for (i2 = 0; i2 < 200; i2++) {
+                mock_logic_words[i2] = (uint16_t)((i2 / 50) % 2 == 0 ? 1 : 0);
+            }
+            feed_cmd(ENF_CMD_LOGIC_ARM, 147, NULL, 0);
+            check("logic: ARM starts the port engine at the DEFAULT numbers",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && mock_logic_starts == 1 && dev.logic_armed == 1u
+                  && mock_logic_rate == 1000000u && mock_logic_depth == 10000u);
+            feed_cmd(ENF_CMD_LOGIC_ARM, 148, NULL, 0);
+            check("logic: a second ARM is BUSY (one capture at a time)",
+                  dg_store[dg_count - 1][17] == ENF_ST_BUSY);
+            (void)0;
+
+            req[k++] = 0x00; req[k++] = 0x00; req[k++] = 0x00; req[k++] = 0x00;
+            req[k++] = 240;  req[k++] = 0x00;           /* from 0, up to 240 pairs */
+            feed_cmd(ENF_CMD_LOGIC_BLOCK, 149, req, k);
+            check("logic: BLOCK answers the 17-byte header + the run-length pairs",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.resp_body_len == (uint16_t)(17u + 4u * 4u)
+                  && dev.resp_body[2] == ENF_LOGIC_FLAG_RLE
+                  && (uint16_t)(dev.resp_body[15] | (dev.resp_body[16] << 8)) == 4u
+                  && dev.resp_body[21] == 50u);          /* the second pair's offset */
+
+            /* the next block continues where the first cut off, never overlaps */
+            req[0] = 200; req[1] = 0; req[2] = 0; req[3] = 0;
+            feed_cmd(ENF_CMD_LOGIC_BLOCK, 150, req, k);
+            check("logic: past the end the block is honestly empty (ERR_PARAM)",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM);
+
+            feed_cmd(ENF_CMD_LOGIC_STOP, 151, NULL, 0);
+            check("logic: STOP stops the port and disarms",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && mock_logic_stops == 1 && dev.logic_armed == 0u);
         }
     }
 

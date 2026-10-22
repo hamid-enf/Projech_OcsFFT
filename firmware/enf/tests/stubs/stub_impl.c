@@ -28,9 +28,11 @@ DMA_Stream_TypeDef stub_dma1_stream1, stub_dma1_stream2, stub_dma1_stream3,
                    stub_dma1_stream4, stub_dma1_stream5;
 DMA_Stream_TypeDef stub_dma2_stream0, stub_dma2_stream1,
                    stub_dma2_stream2, stub_dma2_stream3;   /* R151 */
+DMA_Stream_TypeDef stub_dma2_stream4;                     /* R160: logic */
 TIM_TypeDef        stub_tim2, stub_tim3, stub_tim5, stub_tim6, stub_tim7,
                    stub_tim8;
 TIM_TypeDef        stub_tim1, stub_tim12, stub_tim16, stub_tim17;  /* R148 */
+TIM_TypeDef        stub_tim4;                                     /* R160: logic */
 DAC_TypeDef        stub_dac1;
 uint16_t           stub_adc_ring[3][16384];
 uint32_t           stub_rcc_enables;
@@ -177,6 +179,7 @@ static int dma_stream_index(DMA_Stream_TypeDef *s)
     if (s == &stub_dma2_stream1) { return 9; }
     if (s == &stub_dma2_stream2) { return 10; }
     if (s == &stub_dma2_stream3) { return 11; }
+    if (s == &stub_dma2_stream4) { return 12; }   /* R160: the logic capture */
     return 0;
 }
 

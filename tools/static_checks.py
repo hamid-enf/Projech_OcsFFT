@@ -24350,6 +24350,109 @@ def check_r282an_round():
     return problems
 
 
+def check_r160_logic_engine():
+    """R160 — the LOGIC CAAPTURE engine (the Logic Analyzer's real source).
+
+    The firmware gains a portable engine (enf_logic.c) and the STM32 port a
+    timer+DMA capture, the host gains a parser/framer for the run-length
+    block, and the analyzer a REAL source beside its synthetic ones:
+      (a) one set of LAWS — rate 1k..10M, depth 16..262144, pre < depth,
+          a trigger value inside its mask — refused by NAME, never clamped;
+      (b) the block (17-byte header + offset pairs) parses into a full span
+          and refuses a cut or a lying header;
+      (c) the port's engine exists on silicon (TIM4 + DMA2 reads GPIOH->IDR)
+          and a build without it answers UNSUPPORTED, never a fake record;
+      (d) the window's "Board capture" source goes through the session."""
+    problems = []
+    head = read_text(os.path.join(ROOT, "firmware", "enf", "enf.h")).decode("utf-8-sig")
+    for token, why in (("#define ENF_LOGIC_MAX_DEPTH", "the depth ceiling"),
+                       ("#define ENF_LOGIC_MIN_RATE", "the rate floor"),
+                       ("#define ENF_LOGIC_MAX_RATE", "the rate ceiling"),
+                       ("#define ENF_LOGIC_BLOCK_HEADER  17u", "the block header law"),
+                       ("#define ENF_LOGIC_BLOCK_MAX_PAIRS", "the block's pair ceiling"),
+                       ("ENF_ST_UNSUPPORTED", "the honest no-engine status")):
+        if token not in head:
+            problems.append("enf.h must carry " + why)
+    logic = read_text(os.path.join(ROOT, "firmware", "enf", "enf_logic.c")).decode("utf-8-sig")
+    for token, why in (("uint8_t ENF_LogicCommand(", "the config command"),
+                       ("uint8_t ENF_LogicArm(", "the arm"),
+                       ("uint8_t ENF_LogicStop(", "the stop"),
+                       ("uint32_t ENF_LogicCompact(", "the run-length compaction"),
+                       ("uint16_t ENF_LogicBlock(", "the block framer"),
+                       ("int ENF_LogicFindTrigger(", "the software trigger")):
+        if token not in logic:
+            problems.append("enf_logic.c must carry " + why)
+    ctl = read_text(os.path.join(ROOT, "firmware", "enf", "enf_ctl.c")).decode("utf-8-sig")
+    for token, why in (("case ENF_CMD_SET_LOGIC:", "the SET_LOGIC case"),
+                       ("case ENF_CMD_LOGIC_ARM:", "the ARM case"),
+                       ("case ENF_CMD_LOGIC_STOP:", "the STOP case"),
+                       ("case ENF_CMD_LOGIC_BLOCK:", "the BLOCK case"),
+                       ("ENF_LogicCompact(", "the block's compaction call"),
+                       ("ENF_LogicBlock(", "the block's framing call")):
+        if token not in ctl:
+            problems.append("enf_ctl.c must carry " + why)
+    port = read_text(os.path.join(ROOT, "firmware", "enf", "enf_stm32_port.c")).decode("utf-8-sig")
+    for token, why in (("port_logic_start", "the port's start hook"),
+                       ("&LA_PORT_GPIO->IDR", "the IDR read (the whole port per sample)"),
+                       ("DMA_REQUEST_TIM4_UP", "the pacing timer's DMA request"),
+                       ("SCB_InvalidateDCache_by_Addr", "the cache-coherence step")):
+        if token not in port:
+            problems.append("the STM32 port must carry " + why)
+    block = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "LogicBlock.cs")).decode("utf-8-sig")
+    for token, why in (("public static LogicBlock Parse(byte[] payload)", "the block parser"),
+                       ("public ushort[] Expand()", "the run-length expansion"),
+                       ("public static byte[] BuildBlock(", "the framer (the self-test's other half)"),
+                       ("public const int HeaderBytes = 17", "the header law")):
+        if token not in block:
+            problems.append("Core/Signals/LogicBlock.cs must carry " + why)
+    laws = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "LogicLaws.cs")
+    if not os.path.exists(laws):
+        problems.append("Core/Signals/LogicLaws.cs (the one law home) is missing")
+    else:
+        laws_text = read_text(laws).decode("utf-8-sig")
+        for token, why in (("public const int MinRateHz = 1000", "the rate floor"),
+                           ("public const int MaxRateHz = 10000000", "the rate ceiling"),
+                           ("public const int MaxDepth = 262144", "the depth ceiling"),
+                           ("public static string Explain(", "the named refusal")):
+            if token not in laws_text:
+                problems.append("LogicLaws must carry " + why)
+    device = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport", "EnfDevice.Logic.cs")).decode("utf-8-sig")
+    for token, why in (("public EnfLogicEcho SetLogic(", "the config verb"),
+                       ("public void ArmLogic()", "the arm verb"),
+                       ("public LogicBlock ReadLogicBlock(", "the block verb"),
+                       ("public ushort[] CaptureLogic(", "the whole-record pull")):
+        if token not in device:
+            problems.append("EnfDevice.Logic.cs must carry " + why)
+    window = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "LogicAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
+    if "private uint[] CaptureFromBoard(" not in window:
+        problems.append("the Logic Analyzer must carry the board-capture source")
+    xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "LogicAnalyzerWindow.xaml")).decode("utf-8-sig")
+    if "Board capture (real" not in xaml:
+        problems.append("the source combo must offer the REAL board capture")
+    cases = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig")
+    for token, why in (("R160: a run-length block round trips", "the round-trip card"),
+                       ("R160: a deep block keeps its ABSOLUTE start", "the deep-block card"),
+                       ("R160: the four laws refuse by name", "the laws card")):
+        if token not in cases:
+            problems.append("the self-test must pin " + why)
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r160_logic_engine.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r160_logic_engine.py must exist")
+    else:
+        import subprocess
+        import sys as _sys
+        try:
+            r = subprocess.run([_sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "0 failed" not in (r.stdout or ""):
+                problems.append("the R160 mirror did not pass:\n%s" % (r.stdout or "")[-700:])
+        except Exception as ex:
+            problems.append("the R160 mirror crashed: %r" % (ex,))
+    ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
+    if not app_version_at_least(ver, "0.1.262"):
+        problems.append("the app version must be 0.1.262 or newer")
+    return problems
+
+
 CHECKS.extend([
     ("R264 the realtime round (the math mid-run anchor + the idempotent cursors + the ride's killer fix + the overview checkboxes + the FULL ADC chain to the real register)", check_r264_realtime_round),
     ("R265 the IFFT realtime round (the one-sided gate + the mid-flight belt + the ADC register readback + the Auto-scale Y move)", check_r265_ifft_realtime_round),
@@ -34656,8 +34759,9 @@ def check_r118_dac_sync():
             # the counts track the battery (R148: 185 host incl. the SET_PWM
             # plane; 130 port-stub incl. the output engine's register laws;
             # R151: 201 host incl. the pattern plane; 138 port-stub incl.
-            # the pattern engine's wiring laws)
-            if r.returncode != 0 or "201/201" not in out or "138/138" not in out:
+            # the pattern engine's wiring laws; R160: +18 host cards for the
+            # logic engine's laws, the port-stub count unchanged)
+            if r.returncode != 0 or "219/219" not in out or "138/138" not in out:
                 problems.append("the firmware battery is not green:\n%s" % out[-2000:])
         except Exception as ex:
             problems.append("the firmware battery crashed: %r" % (ex,))
@@ -37353,6 +37457,7 @@ def check_r159_plan_text_csv_and_resume():
 
 
 CHECKS.extend([
+    ("R160 the logic capture engine (the LA's real source): the firmware's portable half (enf_logic.c: the config command with four named refusals, arm/stop, the run-length compaction, the 17-byte block framer, the software trigger) and the STM32 port's silicon half (TIM4 paces DMA2 reading GPIOH->IDR, one atomic port snapshot per sample, zero CPU, cache-coherent reads, a build with no engine answering UNSUPPORTED); the host's parser/framer (LogicBlock), the one law home (LogicLaws) and the transport verbs (SetLogic/ArmLogic/ReadLogicBlock/CaptureLogic) with SET_LOGIC's CRC-prefixed echo; the analyzer's REAL 'Board capture' source beside its synthetic ones, refusing by name when no board or no engine. Mirror: mirror_r160_logic_engine.py (47) + C batteries 219/138", check_r160_logic_engine),
     ("R159 both sections finished (his «هر دو بخش رو کامل کن»): Digital Output exports the COMPUTED plan (file + clipboard: PSC/ARR per timer with the real frequency and error, CCR/polarity/inversion/pattern/dead-time per pin, computed by the solver's own call) and remembers the rack across sessions; the Logic Analyzer exports the RAW record as CSV (lossless run-length by default, a uniform grid on demand), WIRES the evidence-based protocol detector to the UI (ranked guesses + auto-configured pin map and baud), and resumes the last capture and decoder setup on open. Mirror: mirror_r159_plan_and_csv.py (17)", check_r159_plan_text_csv_and_resume),
     ("R158 the two remaining gaps closed (Digital Output's persistence + the Logic Analyzer's jump): the rack saves and loads a versioned ENFRACK text file (rows matched by timer+channel+polarity, a foreign or newer file refused whole, bad rows reported and skipped, numbers clamped), and the analyzer's post-capture ARM decodes the record with the active decoder and moves the view to the earliest row matching the decode filter — honestly labelled as arithmetic on an in-memory record, never a hardware trigger; plus the window's own statistics (span, samples, lane edges, edge rate) from a 4096-bucket cumulative index. Mirror: mirror_r158_rack_file_and_arm.py (14)", check_r158_rack_file_and_protocol_arm),
     ("R157 the deep-record + navigator round (his order: «عمق رکورد دیتا … کنترلش خیلی راحت باشه»): the Logic Analyzer gets a RECORD NAVIGATOR — the whole capture as a log-scaled transition-density profile with the live view as a draggable glass (click to centre, drag to pan, edge-drag to zoom, wheel to zoom, double-click to fit, all clamped to the record); depths to 1 M and 5 M samples with the honest samples/MB/duration line BEFORE the capture; and keyboard navigation (Home/End/F2/arrows/+/−). Also his build log's CS0029 (DC returns two actions — PWM + DIR). Mirror: mirror_r157_record_navigator.py (16)", check_r157_record_navigator_and_deep_records),

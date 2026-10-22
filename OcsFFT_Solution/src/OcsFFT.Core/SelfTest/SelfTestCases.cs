@@ -40638,6 +40638,58 @@ steps:
                 SelfTest.Check(!missing.Found && missing.Total == 0,
                     "R158: no match says so (never a silent jump)", missing.ToString());
 
+                // R160: the logic engine's laws, proved without a board.
+                // The framer and the parser are the two halves of the wire,
+                // so a block is built here and read back through the parser.
+                var logicWords = new ushort[200];
+                for (int i = 0; i < logicWords.Length; i++)
+                {
+                    logicWords[i] = (ushort)((i / 50) % 2 == 0 ? 1 : 0);   // 3 changes
+                }
+                var logicPairs = LogicBlock.Compact(logicWords);
+                byte[] logicBytes = LogicBlock.BuildBlock(3, LogicBlock.FlagRunLength,
+                    5000000u, (uint)logicWords.Length, 1000000u, logicPairs);
+                LogicBlock logicBlock = LogicBlock.Parse(logicBytes);
+                ushort[] logicBack = logicBlock.Expand();
+                bool logicSame = logicBack.Length == logicWords.Length;
+                for (int i = 0; logicSame && i < logicWords.Length; i++)
+                {
+                    logicSame = logicBack[i] == logicWords[i];
+                }
+                SelfTest.Check(logicPairs.Count == 4 && logicBytes.Length == 17 + 4 * 4 && logicSame,
+                    "R160: a run-length block round trips (first sample + 3 changes -> 4 pairs, 33 bytes)",
+                    "pairs=" + logicPairs.Count.ToString(CultureInfo.InvariantCulture)
+                    + " bytes=" + logicBytes.Length.ToString(CultureInfo.InvariantCulture));
+                SelfTest.Check(logicBlock.Header.First == 5000000u
+                    && logicBlock.Header.RateHz == 1000000u
+                    && logicBlock.Header.Samples == 200u
+                    && logicBlock.Pairs[1].Key == 50,
+                    "R160: a deep block keeps its ABSOLUTE start (5,000,000) while the pairs stay block offsets");
+                bool logicRefused = false;
+                try
+                {
+                    LogicBlock.Parse(new byte[12]);
+                }
+                catch (ArgumentException)
+                {
+                    logicRefused = true;
+                }
+                SelfTest.Check(logicRefused,
+                    "R160: a cut block is refused by name (never a silent short capture)");
+                SelfTest.Check(!LogicLaws.AcceptRate(999) && LogicLaws.AcceptRate(1000000)
+                    && !LogicLaws.AcceptDepth(15) && LogicLaws.AcceptDepth(262144)
+                    && !LogicLaws.AcceptPre(16, 16) && LogicLaws.AcceptPre(15, 16)
+                    && !LogicLaws.AcceptTrigger(0x01, 0x02) && LogicLaws.AcceptTrigger(0x03, 0x01)
+                    && LogicLaws.TriggerStart(5, 2) == 3 && LogicLaws.TriggerStart(1, 2) == 0
+                    && LogicLaws.Explain(1000000, 1024, 0x03, 0x01, 64).Length == 0
+                    && LogicLaws.Explain(999, 1024, 0, 0, 0).Length > 0,
+                    "R160: the four laws refuse by name (rate 1k..10M, depth 16..262144, pre < depth, value inside mask)");
+                byte[] logicConfig = LogicBlock.BuildConfig(1000000, 4096, 0x03, 0x01, 64);
+                SelfTest.Check(logicConfig.Length == 22 && logicConfig[0] == 0x50
+                    && logicConfig[6] == 0x51 && logicConfig[12] == 0x52 && logicConfig[18] == 0x53,
+                    "R160: SET_LOGIC frames the four TLVs in the firmware's tag order",
+                    "len=" + logicConfig.Length.ToString(CultureInfo.InvariantCulture));
+
                 double[] stepperShape = StepperLaw.StepTable(1000, 16000, 1024);
                 SelfTest.Check(StepperLaw.PulsesInTable(stepperShape) == 64,
                     "R156: the pulse count is CYCLIC — his 63 was the scan, not the table",

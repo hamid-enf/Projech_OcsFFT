@@ -39,6 +39,14 @@ void ENF_Init(ENF_Device *dev, const ENF_Port *port, const char *fw_version)
     dev->fft.remove_dc = 0u;
     dev->fft.channel = 0u;
     dev->fft_seq = 0u;
+    /* R160: the logic capture's defaults — 1 MS/s, 10 k samples, no trigger.
+     * Sticky like cfg until SET_LOGIC says else. */
+    ENF_LogicDefaults(&dev->logic);
+    dev->logic_armed = 0u;
+    dev->logic_triggered = 0u;
+    dev->logic_written = 0u;
+    dev->logic_first = 0u;
+    dev->logic_block_seq = 0u;
     dev->sample_fn = ENF_P0Sample;
     /* P1 (R246): an engine-bearing port swaps the sample source through
      * the same hook — the packer and the protocol stay untouched. */

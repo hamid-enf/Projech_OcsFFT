@@ -61,6 +61,20 @@ extern "C" {
  * without Stop/Run (his order: the same config, both sides). */
 #define ENF_CMD_SET_FFT_CONFIG 0x16
 
+/* R160: the LOGIC CAPTURE plane (the Logic Analyzer's real source).
+ *   SET_LOGIC   (0x1C) config TLVs: rate/depth/trigger/pre -> echo
+ *   LOGIC_ARM   (0x1D) start the port's timer+DMA engine
+ *   LOGIC_STOP  (0x1E) stop it
+ *   LOGIC_BLOCK (0x1F) one block: [from u32][pairs u16] ->
+ *                      [seq][flags][first][samples][rate][pairs] + pairs
+ * The block is RUN-LENGTH (index, word per change) — a deep quiet record
+ * costs a few dozen bytes. All fields little-endian (the frame carries
+ * the CRC; the block does not repeat it). */
+#define ENF_CMD_SET_LOGIC    0x1C
+#define ENF_CMD_LOGIC_ARM    0x1D
+#define ENF_CMD_LOGIC_STOP   0x1E
+#define ENF_CMD_LOGIC_BLOCK  0x1F
+
 /* status codes */
 #define ENF_ST_OK            0x00
 #define ENF_ST_BAD_CMD       0x01
@@ -69,6 +83,9 @@ extern "C" {
 #define ENF_ST_ORDER         0x04
 #define ENF_ST_BUSY          0x05
 #define ENF_ST_OVERRUN       0x06
+#define ENF_ST_UNSUPPORTED   0x07   /* R160: this build has no such engine —
+                                     * the honest "not on this board", never a
+                                     * pretend success */
 
 /* chunk ids */
 #define ENF_CH_EVENT         0xFC
@@ -200,6 +217,12 @@ extern "C" {
 #define ENF_TAG_PWM_DTG        0x3D  /* u8:  BDTR dead-time byte (advanced timers) */
 #define ENF_TAG_PWM_INVERT     0x3E  /* u8:  1 = flip the pin's active level */
 /* the echo tags (the device's OWN state; 28 bytes on the wire) */
+#define ENF_TAG_LOGIC_RATE     0x50  /* u32: samples per second */
+#define ENF_TAG_LOGIC_DEPTH    0x51  /* u32: samples the engine records */
+#define ENF_TAG_LOGIC_TRIGGER  0x52  /* u16 mask + u16 value (a soft trigger) */
+#define ENF_TAG_LOGIC_PRE      0x53  /* u16: samples kept before the match */
+#define ENF_TAG_LOGIC_FROM     0x54  /* u32: the block's first sample (request) */
+#define ENF_TAG_LOGIC_PAIRS    0x55  /* u16: the pair budget (request) */
 #define ENF_TAG_PWM_E_OUTPUT   0x47  /* u8 */
 #define ENF_TAG_PWM_E_PSC      0x48  /* u16 */
 #define ENF_TAG_PWM_E_ARR      0x49  /* u32 */
@@ -270,7 +293,46 @@ extern "C" {
 
 /* forward declaration: ENF_Port's fft_poll hook (R280) receives the
  * device before its full definition below */
-typedef struct enf_device ENF_Device;
+/* ---- R160: the logic capture config (SET_LOGIC; sticky) ---------------- */
+
+typedef struct enf_device ENF_Device;   /* forward: the laws below take it */
+
+#define ENF_LOGIC_MAX_DEPTH     262144u  /* 256 K samples x 2 B = 512 KB; the
+                                          * port's own buffer decides below
+                                          * this ceiling — a bigger record is
+                                          * a streaming job, not one block */
+#define ENF_LOGIC_MIN_RATE      1000u     /* 1 kS/s */
+#define ENF_LOGIC_MAX_RATE      10000000u /* 10 MS/s: one IDR read per tick */
+#define ENF_LOGIC_BLOCK_HEADER  17u       /* seq(2) flags(1) first(4) samples(4)
+                                           * rate(4) pairs(2) */
+#define ENF_LOGIC_FLAG_RLE      0x01u
+#define ENF_LOGIC_BLOCK_MAX_PAIRS 240u    /* 17 + 240*4 = 977 B < the 1024
+                                           * payload — the block's own ceiling */
+
+typedef struct {
+    uint32_t rate_hz;
+    uint32_t depth;
+    uint16_t trigger_mask;
+    uint16_t trigger_value;
+    uint16_t pre_samples;
+} ENF_LogicConfig;
+
+uint32_t ENF_LogicMaxDepth(void);
+uint8_t  ENF_LogicCheckRate(uint32_t rate_hz);
+void     ENF_LogicDefaults(ENF_LogicConfig *cfg);
+uint8_t  ENF_LogicCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len);
+uint16_t ENF_LogicEcho(const ENF_LogicConfig *cfg, uint8_t *out, uint16_t cap);
+uint8_t  ENF_LogicArm(ENF_Device *dev);
+uint8_t  ENF_LogicStop(ENF_Device *dev);
+uint32_t ENF_LogicCompact(const uint16_t *words, uint32_t count,
+                          uint16_t *out_index, uint16_t *out_word,
+                          uint32_t cap_pairs, uint32_t *out_count,
+                          uint32_t *compacted);
+uint16_t ENF_LogicBlock(uint16_t seq, uint8_t flags, uint32_t first, uint32_t samples,
+                        uint32_t rate, const uint16_t *index, const uint16_t *word,
+                        uint16_t pairs, uint8_t *out, uint16_t cap);
+int      ENF_LogicFindTrigger(const uint16_t *words, uint32_t count, uint16_t mask,
+                              uint16_t value, uint32_t pre, uint32_t *start);
 
 typedef struct ENF_Port {
     void *ctx;
@@ -359,6 +421,18 @@ typedef struct ENF_Port {
                           uint16_t psc, uint32_t arr, uint8_t dtg,
                           uint8_t invert);
     int      (*pwm_pattern_stop)(void *ctx, uint8_t output);
+    /* R160: the LOGIC CAPTURE engine. Optional (NULL = no logic engine on
+     * this build; SET_LOGIC/ARM answer ST_UNSUPPORTED honestly and the PC
+     * keeps its synthetic sources, saying so). The port starts a timer at
+     * rate_hz whose update DMA moves GPIOx->IDR into a depth-sample buffer;
+     * logic_read() hands back [from, from+cap). 0 ok, -1 refused (its own
+     * silicon limits). Appended LAST (the R118 law): every positional
+     * ENF_Port initializer in the tree stays valid. */
+    int      (*logic_start)(void *ctx, uint32_t rate_hz, uint32_t depth,
+                            uint16_t trigger_mask, uint16_t trigger_value,
+                            uint16_t pre_samples);
+    void     (*logic_stop)(void *ctx);
+    uint16_t (*logic_read)(void *ctx, uint32_t from, uint16_t *out, uint16_t cap);
 } ENF_Port;
 
 /* ---- the effective acquisition config (echoed canonically) ------------ */
@@ -546,6 +620,13 @@ typedef struct enf_device {
     /* R148: the PWM outputs (SET_PWM; sticky like dac — a stopped
      * output keeps its integers, a RUN frame replaces them atomically) */
     ENF_PwmState   pwm;
+    /* R160: the logic capture (SET_LOGIC; sticky like the rest) */
+    ENF_LogicConfig logic;
+    uint8_t    logic_armed;
+    uint8_t    logic_triggered;
+    uint32_t   logic_written;
+    uint32_t   logic_first;
+    uint16_t   logic_block_seq;
 
     /* session */
     uint8_t    streaming;

@@ -578,6 +578,96 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         break;
     }
 
+    case ENF_CMD_SET_LOGIC: {
+        uint8_t lg_st;
+        uint16_t ck;
+        /* R160: the logic capture's config. The refusals are the laws in
+         * enf_logic.c (rate window, depth ceiling, pre < depth, a trigger
+         * value outside its mask) — each one named by the status byte. */
+        lg_st = ENF_LogicCommand(dev, payload, len);
+        if (lg_st != ENF_ST_OK) {
+            return lg_st;
+        }
+        dev->echo_len = ENF_LogicEcho(&dev->logic, dev->echo, ENF_ECHO_BUF);
+        ck = ENF_Crc16(dev->echo, dev->echo_len);
+        if ((uint32_t)2 + dev->echo_len > ENF_RESP_BUF) {
+            return ENF_ST_OVERRUN;
+        }
+        o = (uint16_t)(o + wr16b(b + o, ck));
+        memcpy(b + o, dev->echo, dev->echo_len);
+        o = (uint16_t)(o + dev->echo_len);
+        break;
+    }
+
+    case ENF_CMD_LOGIC_ARM: {
+        uint8_t arm_st = ENF_LogicArm(dev);
+        if (arm_st != ENF_ST_OK) {
+            return arm_st;
+        }
+        dev->echo_len = ENF_LogicEcho(&dev->logic, dev->echo, ENF_ECHO_BUF);
+        memcpy(b + o, dev->echo, dev->echo_len);
+        o = (uint16_t)(o + dev->echo_len);
+        break;
+    }
+
+    case ENF_CMD_LOGIC_STOP: {
+        uint8_t stop_st = ENF_LogicStop(dev);
+        if (stop_st != ENF_ST_OK) {
+            return stop_st;
+        }
+        dev->echo_len = ENF_LogicEcho(&dev->logic, dev->echo, ENF_ECHO_BUF);
+        memcpy(b + o, dev->echo, dev->echo_len);
+        o = (uint16_t)(o + dev->echo_len);
+        break;
+    }
+
+    case ENF_CMD_LOGIC_BLOCK: {
+        /* the read door: [from u32][pairs u16] -> one run-length block.
+         * The PORT owns the words (its timer+DMA buffer); the compaction and
+         * the framing are the portable laws in enf_logic.c. A build without
+         * a logic engine answers ST_UNSUPPORTED by name — never a fake
+         * block, and never a silent empty one. */
+        uint32_t from;
+        uint16_t pairs_wanted;
+        uint16_t words_read;
+        uint16_t idx[ENF_LOGIC_BLOCK_MAX_PAIRS];
+        uint16_t wrd[ENF_LOGIC_BLOCK_MAX_PAIRS];
+        uint16_t words_local[ENF_LOGIC_BLOCK_MAX_PAIRS];
+        uint16_t pairs;
+        uint32_t samples = 0u;
+        uint32_t compacted = 1u;
+        uint16_t blk;
+        if (payload == NULL || len < 6u) {
+            return ENF_ST_BAD_LEN;
+        }
+        from = (uint32_t)payload[0] | ((uint32_t)payload[1] << 8)
+            | ((uint32_t)payload[2] << 16) | ((uint32_t)payload[3] << 24);
+        pairs_wanted = (uint16_t)((uint16_t)payload[4] | ((uint16_t)payload[5] << 8));
+        if (pairs_wanted == 0u || pairs_wanted > ENF_LOGIC_BLOCK_MAX_PAIRS) {
+            pairs_wanted = ENF_LOGIC_BLOCK_MAX_PAIRS;
+        }
+        if (dev->port == NULL || dev->port->logic_read == NULL) {
+            return ENF_ST_UNSUPPORTED;
+        }
+        words_read = dev->port->logic_read(dev->port->ctx, from, words_local,
+                                           pairs_wanted);
+        if (words_read == 0u) {
+            return ENF_ST_PARAM;
+        }
+        pairs = ENF_LogicCompact(words_local, words_read, idx, wrd,
+                                 pairs_wanted, &samples, &compacted);
+        blk = ENF_LogicBlock(dev->logic_block_seq++,
+                             (uint8_t)(compacted ? ENF_LOGIC_FLAG_RLE : 0u),
+                             from, samples, dev->logic.rate_hz,
+                             idx, wrd, (uint16_t)pairs,
+                             b + o, (uint16_t)(ENF_RESP_BUF - o));
+        if (blk == 0u) {
+            return ENF_ST_OVERRUN;
+        }
+        o = (uint16_t)(o + blk);
+        break;
+    }
+
     default:
         st = ENF_ST_BAD_CMD;
         break;

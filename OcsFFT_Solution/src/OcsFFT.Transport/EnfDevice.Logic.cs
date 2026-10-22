@@ -1,0 +1,160 @@
+﻿// =====================================================================
+// ENF OcsFFT — Transport / EnfDevice.Logic.cs (partial)
+// ---------------------------------------------------------------------------
+// R160 — the Logic Analyzer's REAL source. Four commands and one honest
+// state machine:
+//
+//   SetLogic(rate, depth, trigger, pre)  -> the board echoes its own numbers
+//   ArmLogic()                            -> the port starts timer + DMA
+//   StopLogic()                           -> stop, keep the record
+//   ReadLogicBlock(from, pairs)           -> one run-length block
+//   CaptureLogic(...)                     -> arm, wait, pull EVERY block and
+//                                            assemble the record
+//
+// A build with no logic engine answers ST_UNSUPPORTED; this half turns that
+// into a named exception, and the window prints it — the analyzer never
+// pretends it captured something.
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using Enf.OcsFFT.Core.Signals;
+
+namespace Enf.OcsFFT.Transport
+{
+    public sealed partial class EnfDevice
+    {
+        /// <summary>The board's own echo of a SET_LOGIC.</summary>
+        public sealed class EnfLogicEcho
+        {
+            public int RateHz;
+            public int Depth;
+            public ushort TriggerMask;
+            public ushort TriggerValue;
+            public ushort PreSamples;
+        }
+
+        /// <summary>Send SET_LOGIC and verify the echo is what we asked for
+        /// (the app's law everywhere: the board's integers are the truth).</summary>
+        public EnfLogicEcho SetLogic(int rateHz, int depth, ushort triggerMask,
+            ushort triggerValue, ushort preSamples)
+        {
+            byte[] payload = LogicBlock.BuildConfig(rateHz, depth, triggerMask,
+                triggerValue, preSamples);
+            EnfCtlResponse response = SendCommand(EnfProtocol.CmdSetLogic, payload,
+                _options.CommandTimeoutMs, 2);
+            RequireOk(response, "SET_LOGIC");
+            EnfLogicEcho echo = ParseLogicEcho(response.Body);
+            if (echo.RateHz != rateHz || echo.Depth != depth)
+            {
+                throw new InvalidOperationException("SET_LOGIC echo disagrees with the request: asked "
+                    + rateHz + " Hz / " + depth + " samples, the board echoed "
+                    + echo.RateHz + " Hz / " + echo.Depth + " samples.");
+            }
+            return echo;
+        }
+
+        /// <summary>Start the port's logic engine.</summary>
+        public void ArmLogic()
+        {
+            EnfCtlResponse response = SendCommand(EnfProtocol.CmdLogicArm, new byte[0],
+                _options.CommandTimeoutMs, 2);
+            RequireOk(response, "LOGIC_ARM");
+        }
+
+        /// <summary>Stop it (the record stays readable).</summary>
+        public void StopLogic()
+        {
+            EnfCtlResponse response = SendCommand(EnfProtocol.CmdLogicStop, new byte[0],
+                _options.CommandTimeoutMs, 2);
+            RequireOk(response, "LOGIC_STOP");
+        }
+
+        /// <summary>One run-length block.</summary>
+        public LogicBlock ReadLogicBlock(uint from, int pairs)
+        {
+            byte[] payload = LogicBlock.BuildRequest(from, pairs);
+            EnfCtlResponse response = SendCommand(EnfProtocol.CmdLogicBlock, payload,
+                _options.CommandTimeoutMs, 2);
+            RequireOk(response, "LOGIC_BLOCK");
+            return LogicBlock.Parse(response.Body);
+        }
+
+        /// <summary>Arm, let the engine fill the record, stop, and pull every
+        /// block. <paramref name="settleMs"/> covers the fill time (the
+        /// caller computes depth / rate); the pull is bounded so a lying
+        /// device cannot spin here forever.</summary>
+        public ushort[] CaptureLogic(int rateHz, int depth, ushort triggerMask,
+            ushort triggerValue, ushort preSamples, int settleMs)
+        {
+            if (settleMs < 0) settleMs = 0;
+            SetLogic(rateHz, depth, triggerMask, triggerValue, preSamples);
+            ArmLogic();
+            if (settleMs > 0) Thread.Sleep(Math.Min(settleMs, 5000));
+            StopLogic();
+            var words = new ushort[depth];
+            uint filled = 0;
+            int guard = 0;
+            int maxBlocks = (depth / 16) + 16;
+            while (filled < (uint)depth && guard++ < maxBlocks)
+            {
+                LogicBlock block = ReadLogicBlock(filled, LogicBlock.MaxPairs);
+                if (block.Pairs.Count == 0) break;
+                ushort[] span = block.Expand();
+                for (int i = 0; i < span.Length && filled < (uint)depth; i++)
+                {
+                    words[filled++] = span[i];
+                }
+                if (block.Samples == 0) break;
+            }
+            if (filled < (uint)depth)
+            {
+                Array.Resize(ref words, (int)filled);
+            }
+            return words;
+        }
+
+        private static EnfLogicEcho ParseLogicEcho(byte[] body)
+        {
+            var echo = new EnfLogicEcho();
+            // the firmware prefixes every echo with its own CRC-16 (the
+            // SET_ACQ_CONFIG convention); the TLVs start after it
+            if (body == null || body.Length < 4) return echo;
+            int at = 2;
+            while (at + 2 <= body.Length)
+            {
+                byte tag = body[at];
+                int len = body[at + 1];
+                if (at + 2 + len > body.Length) break;
+                switch (tag)
+                {
+                    case 0x50:
+                        if (len == 4) echo.RateHz = (int)ReadU32(body, at + 2);
+                        break;
+                    case 0x51:
+                        if (len == 4) echo.Depth = (int)ReadU32(body, at + 2);
+                        break;
+                    case 0x52:
+                        if (len == 4)
+                        {
+                            echo.TriggerMask = (ushort)(body[at + 2] | (body[at + 3] << 8));
+                            echo.TriggerValue = (ushort)(body[at + 4] | (body[at + 5] << 8));
+                        }
+                        break;
+                    case 0x53:
+                        if (len == 2) echo.PreSamples = (ushort)(body[at + 2] | (body[at + 3] << 8));
+                        break;
+                }
+                at += 2 + len;
+            }
+            return echo;
+        }
+
+        private static uint ReadU32(byte[] buffer, int at)
+        {
+            return (uint)(buffer[at] | (buffer[at + 1] << 8)
+                | (buffer[at + 2] << 16) | (buffer[at + 3] << 24));
+        }
+    }
+}

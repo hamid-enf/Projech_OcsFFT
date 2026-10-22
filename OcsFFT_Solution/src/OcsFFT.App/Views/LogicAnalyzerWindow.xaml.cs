@@ -555,6 +555,60 @@ namespace Enf.OcsFFT.App.Views
             SyncRecordNavigator();
         }
 
+        /// <summary>R160: pull a real record from the board's logic engine.
+        /// Returns null when it could not be done — the caller then leaves the
+        /// previous capture alone and the hint says why.</summary>
+        private uint[] CaptureFromBoard(int depth, out string sourceName)
+        {
+            sourceName = "";
+            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.Device;
+            if (board == null)
+            {
+                HintText.Text = "Board capture: no board is connected. Open the port (the Digital Output window's "
+                    + "Refresh board opens the same session) and select this source again — nothing was faked here.";
+                return null;
+            }
+            int rate = (int)Math.Round(Fs);
+            ushort triggerMask = 0;
+            ushort triggerValue = 0;
+            if (TriggerCheck.IsChecked == true)
+            {
+                for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
+                {
+                    int level = _triggerQualifiers[lane].SelectedIndex;
+                    if (level == 2) { triggerMask |= (ushort)(1 << lane); }
+                    else if (level == 1) { triggerMask |= (ushort)(1 << lane); triggerValue |= (ushort)(1 << lane); }
+                }
+            }
+            try
+            {
+                ushort[] span = board.CaptureLogic(rate, depth, triggerMask, triggerValue, 0,
+                    (int)Math.Max(5, Math.Min(3000, depth * 1000L / Math.Max(1, rate))));
+                if (span == null || span.Length == 0)
+                {
+                    HintText.Text = "Board capture: the engine returned no samples (its buffer/clock refused) — "
+                        + "the previous capture is untouched.";
+                    return null;
+                }
+                var words = new uint[span.Length];
+                for (int i = 0; i < span.Length; i++)
+                {
+                    words[i] = span[i];
+                }
+                sourceName = "the board's logic engine — " + span.Length.ToString("N0", CultureInfo.InvariantCulture)
+                    + " samples at " + rate.ToString("N0", CultureInfo.InvariantCulture) + " S/s"
+                    + (triggerMask != 0 ? ", software trigger 0x" + triggerMask.ToString("X2", CultureInfo.InvariantCulture)
+                        + "=0x" + triggerValue.ToString("X2", CultureInfo.InvariantCulture) : ", untriggered");
+                return words;
+            }
+            catch (Exception ex)
+            {
+                HintText.Text = "Board capture failed: " + ex.Message
+                    + " — if it says UNSUPPORTED, this flash predates the logic engine (R160).";
+                return null;
+            }
+        }
+
         private void OnCapture(object sender, RoutedEventArgs e)
         {
             int depth = SelectedDepth();
@@ -749,6 +803,17 @@ namespace Enf.OcsFFT.App.Views
                     LaneCombo.SelectedIndex = 0;   // rx = D0
                     FdArbBox.Text = "125000";
                     FdDataBox.Text = "500000";
+                    break;
+                case 19:
+                    // R160: THE REAL SOURCE. The board's logic engine fills the
+                    // record; every number comes from the board (rate, depth and
+                    // the record itself). No board, no engine, or a refusal =
+                    // a named message and NO capture — never a fake record.
+                    words = CaptureFromBoard(depth, out sourceName);
+                    if (words == null)
+                    {
+                        return;
+                    }
                     break;
                 default:
                     words = new DigitalBusGenerator(Fs, DigitalBusPattern.WalkingOne).Generate(depth);

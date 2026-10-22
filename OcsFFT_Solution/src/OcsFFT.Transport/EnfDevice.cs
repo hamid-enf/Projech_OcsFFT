@@ -293,7 +293,7 @@ namespace Enf.OcsFFT.Transport
         public bool Valid;
     }
 
-    public sealed class EnfDevice : IAcquisitionDevice
+    public sealed partial class EnfDevice : IAcquisitionDevice
     {
         private readonly ITransport _command;
         private readonly IEnfDatagramSource _stream;
