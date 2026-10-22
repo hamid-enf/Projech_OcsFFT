@@ -247,6 +247,11 @@ extern "C" {
 #define ENF_CMD_SET_PWM_PATTERN_DATA  0x1B
 #define ENF_TAG_PAT_POINTS     0x3F  /* u16: table length 1..ENF_PAT_MAX_POINTS */
 #define ENF_PAT_MAX_POINTS     4096u /* R152: 1024 -> 4096 (his long custom tables: formula/UART text need the room; 4 slots x 4096 x 4 B = 64 KiB of D1 bss — the pattern pool is the only big static here, and it still leaves the AXI SRAM mostly empty. The u16 wire fields (points / received) already cover it; DMA NDTR is 16-bit too) */
+/* R166: the pattern pool's own size, named once — 4 slots x 4096 x 4 B.
+ * The port asserts sizeof(pat_buf) against it and the ledger mirror
+ * reads the same constant, so 'PAT_POOL x the ceiling' can never drift
+ * away from the number the D1 budget was computed with. */
+#define ENF_PAT_POOL_BYTES     65536u
 #define ENF_TAG_PAT_E_POINTS   0x4E  /* u16 */
 #define ENF_TAG_PAT_E_RECEIVED 0x4F  /* u16: words stored so far (progress) */
 #define ENF_TAG_PAT_E_SUM      0x50  /* u32: FNV-1a over the stored words' LE bytes */
@@ -288,8 +293,50 @@ extern "C" {
 #define ENF_HW_CAPS          0x19F  /* dual_interleave|third_adc|dac|fast_gpio
                                       * |pwm(bit4)|pattern(bit7)|comp_pair(bit8)
                                       * — R148/R151 */
+#define ENF_SDRAM_BASE       0xC0000000u  /* FMC SDRAM Bank 1 (SDNE0) */
 #define ENF_SDRAM_BYTES      (32u * 1024u * 1024u)
 #define ENF_TIM_CLK          240000000u  /* APB1 timer clock (480/2 core) */
+
+/* ---- R166: SDRAM IS A SECTION, NEVER A POINTER -------------------------
+ *
+ * His order, verbatim: «از حافظه sdram به صورت پوینتری استفاده نکن از سکشنش
+ * استفاده کن» — do not address SDRAM through a hand-written pointer; place
+ * the buffers through its SECTION.
+ *
+ * Why the pointer is the wrong tool, in this project's own terms:
+ *   - a pointer to 0xC0... bypasses the linker: nothing in the .map says the
+ *     bytes exist, nothing refuses an overflow, and a second buffer written
+ *     the same way can silently overlap the first;
+ *   - a pointer knows nothing about alignment (32 B for the D-cache and for
+ *     the DMA's burst), so every new buffer repeats the alignment promise;
+ *   - a pointer cannot be checked at boot. A section can: the buffer's own
+ *     address tells the truth, and this library prints it (see the port's
+ *     `DBG mem:` line) instead of assuming.
+ *
+ * The section is `.sdram`, supplied by firmware/enf/enf_sdram.ld (a Cube
+ * linker-script fragment the OWNER pastes in — this repo never edits Cube
+ * files). Without that fragment the attribute still compiles, the buffer
+ * lands wherever the orphan-section rule puts it (usually right back in
+ * RAM_D1), and the boot line says so by name. Never silent.
+ *
+ * ENF_SECTION_SDRAM is the ONE spelling of the placement; a buffer that
+ * wants SDRAM says exactly this and nothing else. */
+#if defined(__GNUC__) || defined(__clang__)
+#  define ENF_SECTION_SDRAM  __attribute__((section(".sdram"), aligned(32)))
+#else
+#  define ENF_SECTION_SDRAM  /* no placement language: stays in .bss */
+#endif
+
+/* C99 has no _Static_assert and this tree builds -std=c99 -Werror, so the
+ * compile-time check is the typedef trick — used where a ledger number and a
+ * buffer's real size must never drift apart. */
+#define ENF_STATIC_ASSERT(cond, name) typedef char enf_sa_##name[(cond) ? 1 : -1]
+
+/* Is this address inside the chip's SDRAM window? The port reports the
+ * answer at boot; the app never guesses it. (`p` may be any pointer.) */
+#define ENF_IN_SDRAM(p) \
+    (((uintptr_t)(p) >= (uintptr_t)ENF_SDRAM_BASE) && \
+     ((uintptr_t)(p) - (uintptr_t)ENF_SDRAM_BASE < (uintptr_t)ENF_SDRAM_BYTES))
 
 #define ENF_STATS_PERIOD_US  100000u     /* STATS chunk cadence */
 

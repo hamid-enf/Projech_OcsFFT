@@ -25221,6 +25221,166 @@ def check_r165_partial_call_arity():
     return problems
 
 
+def check_r166_sdram_section():
+    """R166 — his two orders in one round:
+
+        «از حافظه sdram به صورت پوینتری استفاده نکن از سکشنش استفاده کن»
+        «سعی کن حافظه dram1 رو خلوت تر کنی»
+
+    (1) SDRAM IS A SECTION. ENF_SECTION_SDRAM (.sdram, 32-byte aligned) is the
+    one spelling; the 96 KB record pool and the 64 KB pattern tables carry it,
+    and their sizes are asserted against the ledger's own constants so the
+    numbers cannot drift. The linker fragment firmware/enf/enf_sdram.ld is
+    tracked in the repo (the Cube .ld is the owner's to edit) and the port
+    PROVES the placement at boot instead of assuming it: a weak `_ssdram`
+    reference plus the buffers' real addresses, with a named fallback message
+    when the section is missing — the orphan-section trap, never silent.
+
+    (2) RAM_D1 IS LEFT EMPTIER: 160 KB leave a 512 KB region that stood at
+    93.42 % (his own card). The remaining big consumer is named in the doc so
+    the next lever is the owner's decision, not a silent edit.
+
+    Plus the round's other lesson, in a tool: tools/triage_log.py DATES a build
+    log by its own file(line) evidence before anyone fixes it again — his last
+    three logs were from trees that no longer existed, and this check proves
+    the tool both catches a stale log and still calls a live one LIVE."""
+    problems = []
+    enf = read_text(os.path.join(ROOT, "firmware", "enf", "enf.h")).decode("utf-8-sig")
+    port = read_text(os.path.join(ROOT, "firmware", "enf", "enf_stm32_port.c")).decode("utf-8-sig")
+    ld_path = os.path.join(ROOT, "firmware", "enf", "enf_sdram.ld")
+    if not os.path.exists(ld_path):
+        problems.append("firmware/enf/enf_sdram.ld must exist (the section's own "
+                        "linker fragment — the owner pastes it into the Cube .ld)")
+        ld = ""
+    else:
+        ld = read_text(ld_path).decode("utf-8-sig")
+        for token, why in (("*(.sdram)", "consume the C attribute's section"),
+                           (">SDRAM", "place it in the SDRAM region"),
+                           ("_ssdram = .;", "export the symbol the port probes"),
+                           ("(NOLOAD)", "no startup copy of 160 KB")):
+            if token not in ld:
+                problems.append("enf_sdram.ld must " + why + " (" + token + ")")
+
+    # the macro, once, and the pools that use it
+    if '__attribute__((section(".sdram"), aligned(32)))' not in enf:
+        problems.append("ENF_SECTION_SDRAM must be one spelling of the section "
+                        "(.sdram, aligned(32))")
+    for token, why in (("la_pool[LA_POOL_BYTES / 2u] ENF_SECTION_SDRAM", "the record pool"),
+                       ("pat_buf[PAT_POOL][ENF_PAT_MAX_POINTS] ENF_SECTION_SDRAM",
+                        "the pattern tables"),
+                       ("sizeof(la_pool) == LA_POOL_BYTES", "the record pool's ledger size"),
+                       ("sizeof(pat_buf) == ENF_PAT_POOL_BYTES", "the pattern pool's ledger size"),
+                       ("#define ENF_PAT_POOL_BYTES", "the pattern pool's named size")):
+        if token not in port and token not in enf:
+            problems.append("R166: the SDRAM placement must keep " + why)
+
+    # the probe: honest in all three states
+    for token, why in (("extern char _ssdram __attribute__((weak));",
+                        "a weak reference to the fragment's symbol (no link error "
+                        "when it is missing, but the truth is still knowable)"),
+                       ("ENF_IN_SDRAM(la_pool)", "the pool's real address"),
+                       ("ENF_IN_SDRAM(pat_buf)", "the tables' real address"),
+                       ("no .sdram in the linker script (paste firmware/enf/enf_sdram.ld)",
+                        "the named fallback (never silent)"),
+                       ("la_pool_probe();", "the boot-time probe call")):
+        if token not in port:
+            problems.append("R166: the port must keep " + why)
+    if "ENF_SDRAM_BASE" not in enf:
+        problems.append("R166: ENF_SDRAM_BASE must name the window once")
+
+    # the owner's rule: no SDRAM through a raw pointer anywhere in the library
+    def strip_c(text):
+        out = []
+        i = 0
+        while i < len(text):
+            if text.startswith("/*", i):
+                j = text.find("*/", i + 2)
+                i = len(text) if j < 0 else j + 2
+                out.append(" ")
+            elif text.startswith("//", i):
+                j = text.find("\n", i + 2)
+                i = len(text) if j < 0 else j
+                out.append(" ")
+            elif text[i] == '"':
+                j = i + 1
+                while j < len(text) and text[j] != '"':
+                    j += 2 if text[j] == "\\" else 1
+                i = j + 1
+                out.append('""')
+            else:
+                out.append(text[i])
+                i += 1
+        return "".join(out)
+
+    offend = []
+    for dirpath, _dirnames, filenames in os.walk(os.path.join(ROOT, "firmware", "enf")):
+        for filename in sorted(filenames):
+            if not filename.endswith((".c", ".h")):
+                continue
+            text = strip_c(read_text(os.path.join(dirpath, filename)).decode("utf-8-sig"))
+            for m in re.finditer(r"\b0[xX][cC]0[0-9a-fA-F]{6}\b", text):
+                if "ENF_SDRAM_BASE" in text[max(0, m.start() - 40):m.start()]:
+                    continue
+                offend.append("%s:%s" % (filename, m.group(0)))
+    if offend:
+        problems.append("R166: no buffer may be addressed through a raw SDRAM "
+                        "pointer — place it with ENF_SECTION_SDRAM instead (%s)"
+                        % ", ".join(offend[:5]))
+
+    # the triage tool: exists, dates his current log, and still says LIVE when
+    # a location really matches this tree (a tool that always says STALE is
+    # worthless — the R165 discrimination law)
+    triage = os.path.join(ROOT, "tools", "triage_log.py")
+    if not os.path.exists(triage):
+        problems.append("tools/triage_log.py must exist (a log is dated before "
+                        "it is fixed)")
+    else:
+        err = os.path.join(ROOT, "error.txt")
+        if os.path.exists(err):
+            run = subprocess.run([sys.executable, triage, err, "--quiet"],
+                                 capture_output=True, text=True, timeout=120)
+            if "VERDICT:" not in run.stdout:
+                problems.append("triage_log must return a VERDICT for error.txt")
+            elif "UNKNOWN" in run.stdout:
+                # his log locates an error we cannot place: say it out loud
+                problems.append("triage_log could not place error.txt's errors "
+                                "— the log's paths no longer resolve")
+        fixture = ("D:\\Projech_OcsFFT\\git4\\OcsFFT_Solution\\src\\OcsFFT.Transport"
+                   "\\EnfDevice.cs(2457,29): error CS0111: Type 'EnfDevice' already "
+                   "defines a member called 'ReadU32' with the same parameter types\n")
+        probe = os.path.join(ROOT, "tools", "_triage_fixture.log")
+        try:
+            with open(probe, "w", encoding="utf-8", newline="") as fh:
+                fh.write(fixture)
+            run = subprocess.run([sys.executable, triage, probe, "--quiet"],
+                                 capture_output=True, text=True, timeout=120)
+            if "LIVE" not in run.stdout:
+                problems.append("triage_log must call a log LIVE when its location "
+                                "really matches this tree (it answered: %s)"
+                                % run.stdout.strip()[:120])
+        finally:
+            try:
+                os.remove(probe)
+            except OSError:
+                pass
+
+    ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
+    if not app_version_at_least(ver, "0.1.268"):
+        problems.append("the app version must be 0.1.268 or newer")
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r166_sdram_section.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r166_sdram_section.py must exist")
+    else:
+        run = subprocess.run([sys.executable, mirror],
+                             capture_output=True, text=True, timeout=180)
+        if run.returncode != 0:
+            problems.append("mirror_r166_sdram_section must run clean (it compiles "
+                            "the section and reads it back out of the object file):\n"
+                            + run.stdout.strip())
+    return problems
+
+
 CHECKS.extend([
     ("R264 the realtime round (the math mid-run anchor + the idempotent cursors + the ride's killer fix + the overview checkboxes + the FULL ADC chain to the real register)", check_r264_realtime_round),
     ("R265 the IFFT realtime round (the one-sided gate + the mid-flight belt + the ADC register readback + the Auto-scale Y move)", check_r265_ifft_realtime_round),
@@ -35529,7 +35689,8 @@ def check_r118_dac_sync():
             # R151: 201 host incl. the pattern plane; 138 port-stub incl.
             # the pattern engine's wiring laws; R160: +18 host cards for the
             # logic engine's laws, the port-stub count unchanged)
-            if r.returncode != 0 or "232/232" not in out or "138/138" not in out:
+            # R166: 144 port-stub cards (the SDRAM window's six boundary laws)
+            if r.returncode != 0 or "232/232" not in out or "144/144" not in out:
                 problems.append("the firmware battery is not green:\n%s" % out[-2000:])
         except Exception as ex:
             problems.append("the firmware battery crashed: %r" % (ex,))
@@ -38225,6 +38386,7 @@ def check_r159_plan_text_csv_and_resume():
 
 
 CHECKS.extend([
+    ("R166 his two orders in one round — SDRAM through its SECTION (never a pointer) and RAM_D1 left emptier: ENF_SECTION_SDRAM (.sdram, 32-byte aligned) takes the 96 KB record pool and the 64 KB pattern tables out of a 512 KB region that stood at 93.42 % (318.33 KB / 62.17 % after, +160 KB of headroom, from his own card's numbers); the fragment firmware/enf/enf_sdram.ld is tracked with the exact paste-in block (and names the template's 0xC0100000 origin bug), the Cube .ld stays the owner's file, and the port PROVES the placement at boot — a weak `_ssdram` reference plus the buffers' real addresses, half-sized fallback text when the section is missing (the orphan-section trap: a buffer that believes it moved is worse than one that never did) and a write/read of three pool words so a dead FMC cannot pass silently. The owner's rule is swept: no raw 0xC0… pointer anywhere in the library. Plus tools/triage_log.py — his last three logs were from trees that no longer existed, so a log is now DATED by its own file(line) evidence before anyone fixes it (and the check proves the tool still says LIVE for a location that really matches). Mirror: mirror_r166_sdram_section.py (36)", check_r166_sdram_section),
     ("R165 the split view's third shape: every unqualified call inside a type that spans several files must fit a declaration's arity (CS7036/CS1501), swept across CaptureFile / DigitalScopeWindow / EnfDevice — the last three rounds were all split-view errors (CS0136, CS0111, the linker budget), so the remaining shape is guarded before the compiler finds it; his `error.txt` is DATED, not re-fixed — its CS0111 names line 215 of EnfDevice.Logic.cs, where this tree declares nothing of the sort (that line was R163's), and the same log's memory card shows a SUCCESSFUL link (RAM_D1 33.67 KB free), so the log predates R164; and the API surface the Logic Analyzer reads (echo budget, capture words/clamp/ask) is pinned by name. Mirror: mirror_r165_call_arity.py (10)", check_r165_partial_call_arity),
     ("R164 his CS0111 (`Type 'EnfDevice' already defines a member called 'ReadU32'`): the R160 partial file had re-declared a helper the main file already owns — it is deleted, the one reader is used and now bounds-checks its offset (the logic echo feeds it lengths the board chose), and the whole solution is swept as ONE corpus so a method a single type declares twice across files is refused by name (nested chains included, so look-alike inner types stay quiet)", check_r164_partial_members),
     ("R163 his linker overflow (`.bss' will not fit in RAM_D1, by 129,376 bytes): the logic record stops being two 128 KB arrays and becomes ONE 96 KB pool (49,152 samples for one group, 24,576 per port for two), and the budget stops being guessed anywhere — the port reports it through a capacity hook, SET_LOGIC echoes it as tag 0x57, SET refuses an impossible depth at once (a silent port still refuses at ARM instead of recording short), and the host clamps with the ECHO and says the word 'clamped'. Mirror: mirror_r163_record_budget.py (29) + C battery 232/138", check_r163_record_budget),

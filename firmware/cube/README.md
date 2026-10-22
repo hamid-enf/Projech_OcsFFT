@@ -52,6 +52,35 @@ runtime timer configuration.
 5. Rebuild, flash. Boot log must show `... MEM_SIZE=16384 OK` (not
    `COLLIDE`) and pass `R5 entering-loop` without a fault.
 
+## The SDRAM section (R166 — required for the 160 KB move)
+
+`firmware/enf/enf_sdram.ld` is a fragment, not a whole script. Paste the
+`.sdram (NOLOAD)` block from it **inside** the generated
+`STM32H743IITX_FLASH.ld`'s `SECTIONS { ... }`, after `.bss` and before the
+`._user_heap_stack` block, and regenerate nothing else (the `.ioc` does not
+carry linker sections — Cube regenerates the `.ld` from its own template, so
+re-paste after a full regeneration).
+
+Why it matters: `ENF_SECTION_SDRAM` only *requests* a section named `.sdram`.
+A script without that output section leaves the request orphaned, GNU ld drops
+the buffers back into RAM_D1, and the budget silently does not move. The
+library proves the placement at boot (`DBG mem:` line, `enf_stm32_port.c`) —
+if that line says `no .sdram in the linker script`, this step is missing.
+
+What it buys, from the owner's own memory card (R163):
+
+```
+RAM_D1  before   478.33 KB / 93.42 %   (33.67 KB free)
+RAM_D1  after    318.33 KB / 62.17 %   (193.67 KB free)   +160 KB
+```
+
+The 96 KB logic record pool and the 64 KB pattern tables move. Their depths,
+their host-side budget and the echo (`tag 0x57`) do not change — only where
+the bytes live.
+
+Also fix, when convenient, the template's SDRAM origin: `ORIGIN = 0xC0100000`
+should be `0xC0000000` (`docs/HW_TEMPLATE_REVIEW.md` §⑥).
+
 ## Quick bench verification without regeneration
 
 The v0.2 HardFault is fixed by exactly three line edits in the

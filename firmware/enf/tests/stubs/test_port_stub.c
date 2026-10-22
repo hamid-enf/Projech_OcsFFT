@@ -1014,6 +1014,27 @@ int main(void)
         ENF_DAC_TestTones_Stop();               /* leave the panel clean */
     }
 
+    /* ---- R166: SDRAM is a section, and the window test says so ----------
+     * His order put the record pool and the pattern tables in `.sdram`. The
+     * macro that answers "is this address in the chip's window?" is a header
+     * law, so it is checked here on the host: the boundaries of the real
+     * 32 MB bank, not a truthiness test. */
+    {
+        static uint8_t fake_bank[8];
+        check("r166: the SDRAM window starts at 0xC0000000",
+              ENF_IN_SDRAM((void *)(uintptr_t)ENF_SDRAM_BASE) == 1);
+        check("r166: its last byte is in (0xC1FFFFFF)",
+              ENF_IN_SDRAM((void *)(uintptr_t)(ENF_SDRAM_BASE + ENF_SDRAM_BYTES - 1u)) == 1);
+        check("r166: one past the end is OUT (0xC2000000)",
+              ENF_IN_SDRAM((void *)(uintptr_t)(ENF_SDRAM_BASE + ENF_SDRAM_BYTES)) == 0);
+        check("r166: one byte below the window is OUT",
+              ENF_IN_SDRAM((void *)(uintptr_t)(ENF_SDRAM_BASE - 1u)) == 0);
+        check("r166: RAM_D1's own base (0x24000000) is OUT",
+              ENF_IN_SDRAM((void *)(uintptr_t)0x24000000u) == 0);
+        check("r166: the macro never overflows on a real pointer",
+              ENF_IN_SDRAM(fake_bank) == 0);
+    }
+
     printf("\nfirmware/enf port stub tests: %d/%d\n", g_pass, g_total);
     return (g_pass == g_total) ? 0 : 1;
 }

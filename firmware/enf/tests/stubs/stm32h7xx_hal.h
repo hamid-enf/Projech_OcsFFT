@@ -87,6 +87,11 @@ void SCB_InvalidateDCache_by_Addr(uint32_t *addr, int32_t dsize);
  * CLEAN pushes the bytes to SRAM before the DMA reads them (the RX side
  * invalidates; this side cleans — one buffer, two directions, two laws) */
 void SCB_CleanDCache_by_Addr(uint32_t *addr, int32_t dsize);
+/* R166: the R166 probe writes three words into the SDRAM pool and reads them
+ * back — clean (push them out) then invalidate (drop the lines so the
+ * read-back is the chip's answer, not the cache's) is one CMSIS call */
+void SCB_CleanInvalidateDCache_by_Addr(uint32_t *addr, int32_t dsize);
+extern int32_t   stub_cleaninvalidate_calls;
 extern int32_t   stub_clean_calls;
 extern uint32_t *stub_clean_addr;
 extern int32_t   stub_clean_size;

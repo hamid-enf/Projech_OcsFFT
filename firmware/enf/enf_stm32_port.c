@@ -1101,7 +1101,13 @@ typedef struct {
 } PatSlot;
 
 static PatSlot pat_slots[PAT_POOL];
-static uint32_t pat_buf[PAT_POOL][ENF_PAT_MAX_POINTS] __attribute__((aligned(32)));
+/* R166: 64 KB of pattern tables leave RAM_D1 for the SDRAM SECTION (his
+ * order: the section, never a pointer). DMA reads these tables; the
+ * CPU writes them and CLEANS the used span at apply (line ~1240) — the
+ * same cache law as before, the bytes simply live further away now. */
+static uint32_t pat_buf[PAT_POOL][ENF_PAT_MAX_POINTS] ENF_SECTION_SDRAM;
+ENF_STATIC_ASSERT(sizeof(pat_buf) == ENF_PAT_POOL_BYTES,
+                  pat_pool_is_the_ledgers_64k);
 static DMA_Stream_TypeDef *const pat_streams[PAT_POOL] = {
     DMA2_Stream0, DMA2_Stream1, DMA2_Stream2, DMA2_Stream3
 };
@@ -2180,7 +2186,12 @@ static void port_fft_poll(void *ctx, ENF_Device *dev)
 /* ONE pool, two views: the H record always starts at 0, the D record follows
  * the half the caller may use — so a two-group capture never exceeds the
  * budget and a one-group capture may use the whole thing. */
-static uint16_t la_pool[LA_POOL_BYTES / 2u] __attribute__((aligned(32)));
+/* R166: 96 KB of record leaves RAM_D1 for the SDRAM SECTION. The DMA
+ * WRITES this pool and the CPU reads it after an invalidate (line
+ * ~2414) — the bytes moved, the cache law did not. */
+static uint16_t la_pool[LA_POOL_BYTES / 2u] ENF_SECTION_SDRAM;
+ENF_STATIC_ASSERT(sizeof(la_pool) == LA_POOL_BYTES,
+                  the_record_pool_is_the_ledgers_96k);
 #define la_buf_h (la_pool)
 #define la_buf_d (la_pool + (LA_POOL_BYTES / 4u))
 static DMA_HandleTypeDef la_dma_h;
@@ -2191,6 +2202,107 @@ static uint32_t la_depth;
 static uint16_t la_groups;
 static uint8_t  la_running;
 static uint8_t  la_dma_d_on;
+
+/* ---- R166: THE PLACEMENT IS VERIFIED, NEVER ASSUMED ---------------------
+ *
+ * His two orders met here: SDRAM through its SECTION (never a pointer), and
+ * RAM_D1 left emptier. The record pool (96 KB) and the pattern tables
+ * (64 KB) now carry ENF_SECTION_SDRAM, so 160 KB of RAM_D1 become 32 MB of
+ * address space that the linker can see.
+ *
+ * But an `__attribute__((section(".sdram")))` is only a REQUEST: if the Cube
+ * linker script has no `.sdram` output section, GNU ld treats the section as
+ * an orphan and (by its own placement rule) usually drops it straight back
+ * into RAM_D1 — silently, with the budget unchanged. A buffer that believes
+ * it moved is worse than one that never did, so the port asks the memory
+ * itself at boot:
+ *
+ *   - `_ssdram` is a WEAK reference to the fragment's first symbol: if it is
+ *     defined, the .ld really provides the section (and the linker placed the
+ *     buffers inside it);
+ *   - the buffers' own addresses are compared with the chip's window
+ *     (ENF_IN_SDRAM) — an address outside 0xC0000000..0xC1FFFFFF is the
+ *     honest proof the placement did not happen;
+ *   - when the pool IS in SDRAM, three words are written and read back at the
+ *     pool's start, its midpoint (the two-group boundary) and its last
+ *     sample. A dead FMC bus (init failed, no refresh) shows up here as a
+ *     mismatch instead of as a mysterious capture of zeros. The pattern
+ *     tables are NOT touched: they may already hold an applied table, and a
+ *     probe must never corrupt a live output.
+ *
+ * The verdict prints once, at ENF_STM32_Init, in the same DBG idiom as the
+ * CRC self-check above. It is a boot fact, not a promise.
+ */
+#if defined(__GNUC__) || defined(__clang__)
+extern char _ssdram __attribute__((weak));   /* the .ld fragment's start */
+#endif
+
+static void la_pool_probe(void)
+{
+    uint32_t pool_at = (uint32_t)(uintptr_t)la_pool;
+    uint32_t pat_at  = (uint32_t)(uintptr_t)pat_buf;
+    int pool_here = ENF_IN_SDRAM(la_pool) ? 1 : 0;
+    int pat_here  = ENF_IN_SDRAM(pat_buf) ? 1 : 0;
+    int linked = 0;
+
+#if defined(__GNUC__) || defined(__clang__)
+    linked = ((const void *)&_ssdram != (const void *)0) ? 1 : 0;
+#endif
+
+    /* the probe runs at ENF_STM32_Init, i.e. AFTER the Cube's own MX_FMC /
+     * MX_SDRAM init (main.c) — writing into an uninitialised bank would be a
+     * bus fault, which is loud, never silent. */
+    if (pool_here && pat_here) {
+        uint32_t offs[3];
+        uint16_t want[3] = { 0xA55Au, 0x5AA5u, 0xC33Cu };
+        int ok = 1;
+        uint32_t k;
+        /* every probe word sits at a 32-byte boundary INSIDE the pool, so a
+         * cache-line maintenance call never reaches into a neighbour (the
+         * pattern tables follow the pool; discarding their lines here would
+         * be rude even at boot) */
+        offs[0] = 0u;                       /* the first sample */
+        offs[1] = LA_PORT_SAMPLES2;         /* the two-group boundary */
+        offs[2] = (uint32_t)(LA_POOL_BYTES / 2u) - 16u;   /* the last line */
+        for (k = 0u; k < 3u; k++) {
+            la_pool[offs[k]] = want[k];
+        }
+        /* the CPU wrote: clean them out to the chip, and drop the lines so
+         * the read-back comes from SDRAM and not from the D-cache */
+        for (k = 0u; k < 3u; k++) {
+            SCB_CleanInvalidateDCache_by_Addr((uint32_t *)(uintptr_t)&la_pool[offs[k]],
+                                              32);
+        }
+        for (k = 0u; k < 3u; k++) {
+            if (la_pool[offs[k]] != want[k]) {
+                ok = 0;
+            }
+        }
+        /* leave the record clean: the pool is scratch, but a captured record
+         * must never inherit a probe word */
+        for (k = 0u; k < 3u; k++) {
+            la_pool[offs[k]] = 0u;
+        }
+        SCB_CleanInvalidateDCache_by_Addr((uint32_t *)(uintptr_t)la_pool, 32);
+        printf("DBG mem: record pool @%08lX + pattern tables @%08lX  = SDRAM "
+               "(+%lu KB out of RAM_D1)  write/read %s\r\n",
+               (unsigned long)pool_at, (unsigned long)pat_at,
+               (unsigned long)((LA_POOL_BYTES + ENF_PAT_POOL_BYTES) / 1024u),
+               ok ? "OK" : "MISMATCH - the FMC bus or its init is the suspect");
+        return;
+    }
+
+    /* the honest fallback: name what happened and what to paste */
+    printf("DBG mem: %s - record pool @%08lX (%s), pattern tables @%08lX (%s)\r\n",
+           linked ? "the .ld has .sdram but the buffers landed outside it"
+                  : "no .sdram in the linker script (paste firmware/enf/enf_sdram.ld)",
+           (unsigned long)pool_at, pool_here ? "SDRAM" : "RAM_D1",
+           (unsigned long)pat_at, pat_here ? "SDRAM" : "RAM_D1");
+    printf("DBG mem: %lu KB still counted against RAM_D1 - the budget on the "
+           "PC side is unaffected (the depth is the same), only where the "
+           "bytes live\r\n",
+           (unsigned long)((LA_POOL_BYTES + ENF_PAT_POOL_BYTES) / 1024u));
+}
 
 static int la_timer_busy(void)
 {
@@ -2463,6 +2575,9 @@ int ENF_STM32_Init(void)
 #ifdef ENF_CRC_HW
     enf_crc_hw_init();       /* R281: the silicon CRC, self-checked at boot */
 #endif
+
+    /* R166: where the big buffers really are (section vs the old .bss) */
+    la_pool_probe();
 
     /* the CYCCNT divisor: c_k (SYSCLK >> D1CPRE) straight from the
      * registers, cached once — clocks do not change at runtime here, and

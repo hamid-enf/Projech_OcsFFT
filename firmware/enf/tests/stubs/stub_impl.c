@@ -391,6 +391,16 @@ void SCB_CleanDCache_by_Addr(uint32_t *addr, int32_t dsize)
     stub_clean_size = dsize;
 }
 
+/* R166: the SDRAM probe's both-ways call (clean + invalidate in one) */
+int32_t stub_cleaninvalidate_calls;
+
+void SCB_CleanInvalidateDCache_by_Addr(uint32_t *addr, int32_t dsize)
+{
+    (void)addr;
+    (void)dsize;
+    stub_cleaninvalidate_calls++;
+}
+
 /* ---- GPIO + tick: observe the PHY reset sequence -------------------------- */
 
 GPIO_TypeDef stub_gpioa, stub_gpiob, stub_gpioc, stub_gpiof, stub_gpioh;
