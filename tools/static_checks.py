@@ -25527,6 +25527,103 @@ def check_r168_checkout_verifier():
     return problems
 
 
+def check_r169_dc_fixture_and_named_refusals():
+    """R169 — his core self-test's ONE failure, and what it really was:
+
+        [FAIL] UNCAUGHT The lock meter (GPT-F15)
+        System.ArgumentException: A DC motor needs a PWM pin and a direction pin.
+        at MotorWire.Dc(...) line 129
+        at LockMeterTests.Run() SelfTestCases.cs line 40500
+
+    The wire was RIGHT. The card handed a DC slot ONE pin and expected two
+    actions back — a fixture that could never have matched the law it was
+    written to prove (MotorPlanner claims two outputs: PWM + DIR, and the
+    panel's tooltip says so). Two things were wrong and both are fixed:
+
+    (1) THE FIXTURE: the DC slot is a real two-pin slot on ONE timer (TIM1
+        CH1 = PA8 PWM, TIM1 CH2 = PB14 DIR) — the way MotorPlanner builds it.
+    (2) THE LAW: every refusal is now NAMED and says how many pins the slot
+        carries, and two pins on DIFFERENT timers refuse too — the DIR line
+        rides the PWM timer's ARR, so two timers would program a period
+        nobody chose. An uncaught exception is a crash; a named refusal is a
+        diagnostic, and the card that failed gets to read it.
+
+    The check pins the cards (a refusal card cannot silently become an
+    uncaught exception again) and the wire's messages."""
+    problems = []
+    tests = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
+                                   "SelfTestCases.cs")).decode("utf-8-sig")
+    wire = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Motion",
+                                  "MotorWire.cs")).decode("utf-8-sig")
+
+    for token, why in (
+            ('"A DC motor needs a PWM pin and a direction pin — "',
+             "the one-pin refusal must name the two pins the motor needs"),
+            ('"this slot carries " + slot.Pins.Count',
+             "the refusal must report how many pins the slot really has"),
+            ('"A DC motor\'s DIR pin must share the PWM timer: "',
+             "two pins on two timers must refuse (the plan is one timer's)"),
+            ('"A DC motor\'s slot has a null pin entry — "',
+             "a null pin entry must refuse instead of throwing a raw NRE"),
+            ("throw new ArgumentNullException(\"slot\")",
+             "a null slot is its own refusal")):
+        if token not in wire:
+            problems.append("R169: MotorWire.Dc must keep " + why)
+
+    for token, why in (
+            ('"R169: the DIR action lands on the DIR pin with the PWM timer\'s own plan"',
+             "the DIR-pin card"),
+            ('"R169: a one-pin DC slot refuses by name',
+             "the one-pin refusal card (his exact failure, as a card)"),
+            ('"R169: a DIR pin on another timer refuses by name',
+             "the two-timer refusal card"),
+            ("refusal.IndexOf(\"this slot carries 1\"",
+             "the card must read the count out of the message"),
+            ("var dcDirPin = new MotorPin", "the two-pin fixture's DIR pin"),
+            ("dcSlot.Pins.Add(dcDirPin);", "the fixture's second pin")):
+        if token not in tests:
+            problems.append("R169: the self-test must keep " + why)
+
+    # the fixture's two pins must share one timer (the law itself)
+    dc_block = tests[tests.index("var dcPin = new MotorPin"):]
+    dc_block = dc_block[:dc_block.index("var onePin = new MotorSlot")]
+    pin_timers = re.findall(r"Timer = (\d+), Channel = \d+, PinName = \"(P[A-D]\d+)\"",
+                            dc_block)
+    if len(pin_timers) < 2:
+        problems.append("R169: the DC fixture must name its two pins (PWM + DIR)")
+    else:
+        first, second = pin_timers[0], pin_timers[1]
+        if first[0] != second[0]:
+            problems.append("R169: the fixture's PWM and DIR pins must share a timer "
+                            "(got TIM%s and TIM%s)" % (first[0], second[0]))
+
+    # the app's own call site must stay inside its try (a UI path never crashes)
+    app = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                 "DigitalScopeWindow.Motors.cs")).decode("utf-8-sig")
+    for line in app.splitlines():
+        if "MotorWire.Dc(" in line and "try" not in line:
+            problems.append("R169: the panel's DC send must stay inside its "
+                            "try/catch — a refusal is a message, not a crash")
+
+    ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
+    if not app_version_at_least(ver, "0.1.271"):
+        problems.append("the app version must be 0.1.271 or newer")
+
+    # the numbers the corrected card rides, replayed without a compiler (a
+    # fixture is only as good as the arithmetic behind its assertions)
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r169_dc_wire.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r169_dc_wire.py must exist")
+    else:
+        run = subprocess.run([sys.executable, mirror],
+                             capture_output=True, text=True, timeout=120)
+        if run.returncode != 0 or "22/22" not in run.stdout:
+            problems.append("mirror_r169_dc_wire must run clean (it pins 54 %, "
+                            "ARR 11999, CCR 6480, the full DIR line and the "
+                            "refusal laws):\n" + run.stdout.strip()[-400:])
+    return problems
+
+
 CHECKS.extend([
     ("R264 the realtime round (the math mid-run anchor + the idempotent cursors + the ride's killer fix + the overview checkboxes + the FULL ADC chain to the real register)", check_r264_realtime_round),
     ("R265 the IFFT realtime round (the one-sided gate + the mid-flight belt + the ADC register readback + the Auto-scale Y move)", check_r265_ifft_realtime_round),
@@ -38532,6 +38629,7 @@ def check_r159_plan_text_csv_and_resume():
 
 
 CHECKS.extend([
+    ("R169 his core self-test's ONE failure (`[FAIL] UNCAUGHT The lock meter (GPT-F15) — ArgumentException: A DC motor needs a PWM pin and a direction pin`): the WIRE was right and the CARD was impossible — it handed a DC slot ONE pin and expected the PWM + DIR pair back, a fixture that could never match the law it existed to prove (MotorPlanner claims two outputs; the panel's own tooltip says so). The fixture is a real two-pin slot on ONE timer now (TIM1 CH1 PA8 PWM + TIM1 CH2 PB14 DIR), and the law behind it got the round's second half: every DC refusal is NAMED and reports how many pins the slot actually carries, two pins on DIFFERENT timers refuse (the DIR line rides the PWM timer's ARR — two timers would program a period nobody chose), and a null slot / null pin entry each refuse as themselves instead of surfacing as an NRE. The failure finally became three CARDS — the honest plan, the one-pin refusal read out of its own message, and the two-timer refusal — so the shape can never regress into an uncaught exception again", check_r169_dc_fixture_and_named_refusals),
     ("R168 his FOURTH copy of the same log — because the folder he builds was older than the fix, not because the fix failed: the same CS1061 at the same line 164 after R167 had turned that line into `block.Header.Samples`. A log cannot name its own commit, so tools/verify_checkout.py answers BEFORE the build — branch, HEAD, app version, and one marker per recent round (a line that only exists once the round landed), then CURRENT / STALE CHECKOUT with the missing rounds named, non-zero exit so a build script can refuse. tools/Verify-Checkout.ps1 is the Windows one-liner he actually types. The check proves BOTH verdicts (this tree CURRENT, an old-line fixture STALE with R167 named) — a verifier that always says 'fine' would repeat the silence this round exists to end. Mirror: none needed (the tool runs the real tree)", check_r168_checkout_verifier),
     ("R167 his CS1061 (`'LogicBlock' does not contain a definition for 'Samples'`) — the fourth shape of the split-view disease, and the one the first three guards could not see: CS0136 (scopes), CS0111 (duplicates) and CS7036/CS1501 (arity) all ASSUME the member exists, so a member that lives one hop deeper (`block.Header.Samples`) walked straight through. tools/cs_member_model.py closes it — for every local whose static type is a project type, every `local.Member` must be declared on that type or a project base, and the guard says NOTHING where it cannot be sure (a framework base, an extension method of that name, a name reused in two scopes, a name declared twice in one scope). The calibration is the round's own evidence: the first draft reported 4,533 false positives on this solution, then 243, then 57 (typeof/casts read as declarations, file-wide scope, multi-line signatures missed, `path = null` read as a field initializer) — only a sweep that is SILENT on 321 files is worth having, and the mirror restores his exact line inside the REAL tree to prove it still fires. Same round, his second «خلوت‌تر»: the AWG's 16 KB table pool joins the SDRAM section, so RAM_D1 lands at 59.05 % from 93.42 % (+176 KB). Mirror: mirror_r167_member_exists.py (14)", check_r167_member_exists),
     ("R166 his two orders in one round — SDRAM through its SECTION (never a pointer) and RAM_D1 left emptier: ENF_SECTION_SDRAM (.sdram, 32-byte aligned) takes the 96 KB record pool and the 64 KB pattern tables out of a 512 KB region that stood at 93.42 % (318.33 KB / 62.17 % after, +160 KB of headroom, from his own card's numbers); the fragment firmware/enf/enf_sdram.ld is tracked with the exact paste-in block (and names the template's 0xC0100000 origin bug), the Cube .ld stays the owner's file, and the port PROVES the placement at boot — a weak `_ssdram` reference plus the buffers' real addresses, half-sized fallback text when the section is missing (the orphan-section trap: a buffer that believes it moved is worse than one that never did) and a write/read of three pool words so a dead FMC cannot pass silently. The owner's rule is swept: no raw 0xC0… pointer anywhere in the library. Plus tools/triage_log.py — his last three logs were from trees that no longer existed, so a log is now DATED by its own file(line) evidence before anyone fixes it (and the check proves the tool still says LIVE for a location that really matches). Mirror: mirror_r166_sdram_section.py (36)", check_r166_sdram_section),

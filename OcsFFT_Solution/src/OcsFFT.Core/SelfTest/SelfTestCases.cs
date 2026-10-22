@@ -40452,7 +40452,12 @@ steps:
             {
                 var dryDesk = new List<Enf.OcsFFT.Core.Devices.PwmOutputInfo>
                 {
-                    new Enf.OcsFFT.Core.Devices.PwmOutputInfo { Timer = 16, Channel = 1, PinCode = 0x18, Flags = 0x18 }
+                    new Enf.OcsFFT.Core.Devices.PwmOutputInfo { Timer = 16, Channel = 1, PinCode = 0x18, Flags = 0x18 },
+                    // R169: a real DC pair — TIM1 owns three channels on this
+                    // board (PA8 / PB14 / PB1), so PWM and DIR can share it,
+                    // which is exactly what MotorWire now insists on.
+                    new Enf.OcsFFT.Core.Devices.PwmOutputInfo { Timer = 1, Channel = 1, PinCode = 0x08, Flags = 0x18 },
+                    new Enf.OcsFFT.Core.Devices.PwmOutputInfo { Timer = 1, Channel = 2, PinCode = 0x1E, Flags = 0x1A }
                 };
                 var dryPin = new MotorPin
                 {
@@ -40491,10 +40496,22 @@ steps:
 
                 var dcPin = new MotorPin
                 {
-                    OutputIndex = 0, Timer = 16, Channel = 1, PinName = "PB8", Info = dryDesk[0]
+                    OutputIndex = 1, Timer = 1, Channel = 1, PinName = "PA8", Info = dryDesk[1],
+                    Role = "PWM"
                 };
-                var dcSlot = new MotorSlot();   // the panel clamps through MaxDutyPercent
+                // R169: his self-test's ONE failure. This card handed MotorWire
+                // a ONE-pin slot and the wire refused, correctly — a DC motor
+                // is PWM + DIR (the panel's own tooltip claims two outputs).
+                // The fixture was wrong, not the law; it is a real two-pin
+                // slot now, the way MotorPlanner builds one.
+                var dcDirPin = new MotorPin
+                {
+                    OutputIndex = 2, Timer = 1, Channel = 2, PinName = "PB14", Info = dryDesk[2],
+                    Role = "DIR"
+                };
+                var dcSlot = new MotorSlot { Kind = MotorKind.Dc, Name = "DC dry run" };
                 dcSlot.Pins.Add(dcPin);
+                dcSlot.Pins.Add(dcDirPin);
                 // R157 (his build log, CS0029): DC returns the PWM action AND
                 // the DIR action — the duty lives on the FIRST one.
                 MotorWireAction[] dcActions = MotorWire.Dc(dcSlot,
@@ -40503,6 +40520,58 @@ steps:
                     && dcActions[1].Ccr == dcActions[1].Arr + 1,
                     "R157: a DC run sends two actions — 54 % PWM and a FULL DIR line",
                     "actions=" + dcActions.Length.ToString(CultureInfo.InvariantCulture));
+                // R169: the DIR action rides the PWM timer's plan, on the DIR
+                // PIN — the two pins of a DC are not interchangeable.
+                SelfTest.Check(dcActions[1].Pin == dcDirPin
+                    && dcActions[1].Psc == dcActions[0].Psc
+                    && dcActions[1].Arr == dcActions[0].Arr,
+                    "R169: the DIR action lands on the DIR pin with the PWM timer's own plan",
+                    "DIR=" + (dcActions[1].Pin != null ? dcActions[1].Pin.PinName : "(null)"));
+                // R169: and the law that made his log is now a CARD instead of
+                // an uncaught exception: an under-wired slot refuses BY NAME,
+                // naming how many pins it has and what the planner claims.
+                {
+                    var onePin = new MotorSlot { Kind = MotorKind.Dc };
+                    onePin.Pins.Add(dcPin);
+                    string refusal = null;
+                    try
+                    {
+                        MotorWire.Dc(onePin, 50.0, true, 240000000.0, 20000.0, 100.0);
+                    }
+                    catch (ArgumentException ex)
+                    {
+                        refusal = ex.Message;
+                    }
+                    SelfTest.Check(refusal != null
+                        && refusal.IndexOf("PWM pin and a direction pin", StringComparison.Ordinal) >= 0
+                        && refusal.IndexOf("this slot carries 1", StringComparison.Ordinal) >= 0,
+                        "R169: a one-pin DC slot refuses by name (''carries 1'') instead of throwing an uncaught exception",
+                        refusal ?? "(no refusal at all — the wire accepted a one-pin DC)");
+                }
+                // R169: two pins on DIFFERENT timers is the silent-wrong-period
+                // shape — refused, because the plan is one timer's.
+                {
+                    var split = new MotorSlot { Kind = MotorKind.Dc };
+                    split.Pins.Add(dcPin);
+                    split.Pins.Add(new MotorPin
+                    {
+                        OutputIndex = 2, Timer = 17, Channel = 1, PinName = "PB9",
+                        Info = dryDesk[0], Role = "DIR"
+                    });
+                    string refusal = null;
+                    try
+                    {
+                        MotorWire.Dc(split, 50.0, true, 240000000.0, 20000.0, 100.0);
+                    }
+                    catch (ArgumentException ex)
+                    {
+                        refusal = ex.Message;
+                    }
+                    SelfTest.Check(refusal != null
+                        && refusal.IndexOf("must share the PWM timer", StringComparison.Ordinal) >= 0,
+                        "R169: a DIR pin on another timer refuses by name (the plan is the PWM timer's)",
+                        refusal ?? "(no refusal — two timers would be programmed as one)");
+                }
                 MotorWireAction dcAction = dcActions[0];
                 double dcDuty = MotorWire.DutyPercentOf(dcAction.Ccr, dcAction.Arr, false);
                 SelfTest.Check(Math.Abs(dcDuty - 54.0) < 0.01,

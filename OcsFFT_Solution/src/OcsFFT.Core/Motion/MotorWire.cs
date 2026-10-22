@@ -120,13 +120,39 @@ namespace Enf.OcsFFT.Core.Motion
 
         /// <summary>DC: PWM duty on the PWM pin, the direction on the DIR
         /// pin (static 0/1). A coast is duty 0; a brake is duty 100 with
-        /// the direction unchanged (the driver's own shorting brake).</summary>
+        /// the direction unchanged (the driver's own shorting brake).
+        ///
+        /// R169 (his self-test's one failure): EVERY refusal here is named and
+        /// carried by the exception's message, because a slot built by hand —
+        /// not by MotorPlanner — is exactly how an under-wired motor reaches
+        /// this method. The card that failed handed it ONE pin and the message
+        /// said why; what it could not say was which pin was missing. Now it
+        /// can, and the two pins must share a timer: the DIR line rides the
+        /// PWM timer's ARR (a static 0 or full), so pins on two timers would
+        /// silently program the wrong period.</summary>
         public static MotorWireAction[] Dc(MotorSlot slot, double dutyPercent,
             bool forward, double timerClockHz, double pwmHz, double maxDutyPercent)
         {
-            if (slot == null || slot.Pins.Count < 2)
+            if (slot == null)
             {
-                throw new ArgumentException("A DC motor needs a PWM pin and a direction pin.");
+                throw new ArgumentNullException("slot");
+            }
+            if (slot.Pins.Count < 2)
+            {
+                throw new ArgumentException("A DC motor needs a PWM pin and a direction pin — "
+                    + "this slot carries " + slot.Pins.Count
+                    + " (MotorPlanner claims two outputs: PWM + DIR).");
+            }
+            if (slot.Pins[0] == null || slot.Pins[1] == null)
+            {
+                throw new ArgumentException("A DC motor's slot has a null pin entry — "
+                    + "rebuild it through MotorPlanner.");
+            }
+            if (slot.Pins[0].Timer != slot.Pins[1].Timer)
+            {
+                throw new ArgumentException("A DC motor's DIR pin must share the PWM timer: "
+                    + "the plan is TIM" + slot.Pins[0].Timer + "'s, and a DIR line on TIM"
+                    + slot.Pins[1].Timer + " would be programmed with another timer's period.");
             }
             double duty = dutyPercent;
             if (duty > maxDutyPercent) duty = maxDutyPercent;
