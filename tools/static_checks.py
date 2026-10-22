@@ -24393,7 +24393,7 @@ def check_r160_logic_engine():
             problems.append("enf_ctl.c must carry " + why)
     port = read_text(os.path.join(ROOT, "firmware", "enf", "enf_stm32_port.c")).decode("utf-8-sig")
     for token, why in (("port_logic_start", "the port's start hook"),
-                       ("&LA_PORT_GPIO->IDR", "the IDR read (the whole port per sample)"),
+                       ("&LA_PORT_GPIO_H->IDR", "the IDR read (the whole port per sample)"),
                        ("DMA_REQUEST_TIM4_UP", "the pacing timer's DMA request"),
                        ("SCB_InvalidateDCache_by_Addr", "the cache-coherence step")):
         if token not in port:
@@ -24450,6 +24450,94 @@ def check_r160_logic_engine():
     ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
     if not app_version_at_least(ver, "0.1.262"):
         problems.append("the app version must be 0.1.262 or newer")
+    return problems
+
+
+def check_r161_two_capture_groups():
+    """R161 — TWO capture groups: 14 real lanes instead of 7.
+
+    The board census's PLAN A gives the analyzer two same-port groups read by
+    ONE pacing timer (both DMA streams select that timer's update request), so
+    the lanes are simultaneous by construction. One lane map, one budget:
+      (a) D0..D7 = PH8..PH15 (Port H high byte), D8..D13 = PD2..PD7 (Port D
+          low byte, PD0/PD1 = SDRAM and never touched);
+      (b) a group mask the board cannot read is REFUSED, never ignored, and an
+          un-captured group reads ZERO (a named flat line, not a random pin);
+      (c) the record is one 128 KB budget: a second buffer halves the depth
+          (65536 -> 32768) and the app plans with that number instead of
+          discovering the refusal after an arm."""
+    problems = []
+    head = read_text(os.path.join(ROOT, "firmware", "enf", "enf.h")).decode("utf-8-sig")
+    for token, why in (("#define ENF_LOGIC_GROUP_H       0x01u", "the Port H group"),
+                       ("#define ENF_LOGIC_GROUP_D       0x02u", "the Port D group"),
+                       ("#define ENF_LOGIC_GROUP_LANES   14u", "the two-group lane count"),
+                       ("ENF_TAG_LOGIC_GROUP    0x56", "the group tag"),
+                       ("uint16_t ENF_LogicPackWord(", "the one lane map"),
+                       ("uint16_t groups;        /* R161", "the config's group field")):
+        if token not in head:
+            problems.append("enf.h must carry " + why)
+    logic = read_text(os.path.join(ROOT, "firmware", "enf", "enf_logic.c")).decode("utf-8-sig")
+    for token, why in (("uint8_t ENF_LogicGroupValid(uint16_t groups)",
+                        "the mask validator"),
+                       ("uint16_t ENF_LogicPackWord(uint16_t port_h, uint16_t port_d, uint16_t groups)",
+                        "the packer"),
+                       ("if (ENF_LogicGroupValid(next.groups) == 0u)", "the refusal at SET time"),
+                       ("ENF_LogicGroupLanes(" , "the lane count")):
+        if token not in logic:
+            problems.append("enf_logic.c must carry " + why)
+    port = read_text(os.path.join(ROOT, "firmware", "enf", "enf_stm32_port.c")).decode("utf-8-sig")
+    for token, why in (("#define LA_PORT_SAMPLES2  32768u", "the two-buffer ceiling"),
+                       ("LA_PORT_GPIO_D    GPIOD", "the second port"),
+                       ("DMA2_Stream5", "the second DMA stream"),
+                       ("ENF_LogicPackWord(la_buf_h[from + i], raw_d, la_groups)",
+                        "the packer call (the port never re-implements the map)"),
+                       ("filled_h < filled_d", "the honest common end of two streams")):
+        if token not in port:
+            problems.append("the STM32 port must carry " + why)
+    laws = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "LogicLaws.cs")).decode("utf-8-sig")
+    for token, why in (("public const int GroupBoth = 0x03", "the groups"),
+                       ("public static int LanesFor(int groups)", "the lane count"),
+                       ("public static int PortDepthCeiling(int groups)", "the budget law"),
+                       ("public static ushort PackWord(", "the mirrored map"),
+                       ("public static bool AcceptGroups(int groups)", "the refusal")):
+        if token not in laws:
+            problems.append("LogicLaws must carry " + why)
+    block = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "LogicBlock.cs")).decode("utf-8-sig")
+    if "int groups = LogicLaws.GroupBoth" not in block:
+        problems.append("BuildConfig must take the group mask")
+    device = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport", "EnfDevice.Logic.cs")).decode("utf-8-sig")
+    for token, why in (("public int Groups;", "the echo's group"),
+                       ("case 0x56:", "the echo parser's group tag"),
+                       ("echo.Groups != groups", "the echo comparison")):
+        if token not in device:
+            problems.append("EnfDevice.Logic must carry " + why)
+    window = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "LogicAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
+    for token, why in (("int lanes = LogicLaws.LanesFor(groups)", "the lane count in the source line"),
+                       ("LogicLaws.PortDepthCeiling(groups)", "the depth clamp"),
+                       ("were skipped", "the honest note about out-of-mask trigger lanes")):
+        if token not in window:
+            problems.append("the analyzer must carry " + why)
+    cases = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig")
+    for token, why in (("R161: the lane map packs Port H", "the map card"),
+                       ("R161: a group the board cannot read is refused", "the refusal card"),
+                       ("R161: the group rides SET_LOGIC", "the wire card")):
+        if token not in cases:
+            problems.append("the self-test must pin " + why)
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r161_two_capture_groups.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r161_two_capture_groups.py must exist")
+    else:
+        import subprocess
+        import sys as _sys
+        try:
+            r = subprocess.run([_sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "0 failed" not in (r.stdout or ""):
+                problems.append("the R161 mirror did not pass:\n%s" % (r.stdout or "")[-700:])
+        except Exception as ex:
+            problems.append("the R161 mirror crashed: %r" % (ex,))
+    ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
+    if not app_version_at_least(ver, "0.1.263"):
+        problems.append("the app version must be 0.1.263 or newer")
     return problems
 
 
@@ -34761,7 +34849,7 @@ def check_r118_dac_sync():
             # R151: 201 host incl. the pattern plane; 138 port-stub incl.
             # the pattern engine's wiring laws; R160: +18 host cards for the
             # logic engine's laws, the port-stub count unchanged)
-            if r.returncode != 0 or "219/219" not in out or "138/138" not in out:
+            if r.returncode != 0 or "230/230" not in out or "138/138" not in out:
                 problems.append("the firmware battery is not green:\n%s" % out[-2000:])
         except Exception as ex:
             problems.append("the firmware battery crashed: %r" % (ex,))
@@ -37457,7 +37545,8 @@ def check_r159_plan_text_csv_and_resume():
 
 
 CHECKS.extend([
-    ("R160 the logic capture engine (the LA's real source): the firmware's portable half (enf_logic.c: the config command with four named refusals, arm/stop, the run-length compaction, the 17-byte block framer, the software trigger) and the STM32 port's silicon half (TIM4 paces DMA2 reading GPIOH->IDR, one atomic port snapshot per sample, zero CPU, cache-coherent reads, a build with no engine answering UNSUPPORTED); the host's parser/framer (LogicBlock), the one law home (LogicLaws) and the transport verbs (SetLogic/ArmLogic/ReadLogicBlock/CaptureLogic) with SET_LOGIC's CRC-prefixed echo; the analyzer's REAL 'Board capture' source beside its synthetic ones, refusing by name when no board or no engine. Mirror: mirror_r160_logic_engine.py (47) + C batteries 219/138", check_r160_logic_engine),
+    ("R161 two capture groups (his «ادامه» on the LA's real source): the board census's PLAN A becomes real — ONE pacing timer (TIM4) fires TWO DMA2 streams (Stream4 = GPIOH->IDR, Stream5 = GPIOD->IDR), so 14 lanes are simultaneous by construction; the lane map lives once (D0..D7 = PH8..PH15, D8..D13 = PD2..PD7 with PD0/PD1 untouched, an un-captured group reading zero) and is called by the port rather than re-implemented; a mask the board cannot read is refused at SET time; the record is one 128 KB budget so a second buffer halves the depth (65536 -> 32768) and the app CLAMPS to that number and says so, while trigger conditions on lanes the capture does not sample are reported as skipped. Mirror: mirror_r161_two_capture_groups.py (28) + C battery 230/138", check_r161_two_capture_groups),
+    ("R160 the logic capture engine (the LA's real source): the firmware's portable half (enf_logic.c: the config command with four named refusals, arm/stop, the run-length compaction, the 17-byte block framer, the software trigger) and the STM32 port's silicon half (TIM4 paces DMA2 reading GPIOH->IDR, one atomic port snapshot per sample, zero CPU, cache-coherent reads, a build with no engine answering UNSUPPORTED); the host's parser/framer (LogicBlock), the one law home (LogicLaws) and the transport verbs (SetLogic/ArmLogic/ReadLogicBlock/CaptureLogic) with SET_LOGIC's CRC-prefixed echo; the analyzer's REAL 'Board capture' source beside its synthetic ones, refusing by name when no board or no engine. Mirror: mirror_r160_logic_engine.py (47) + C batteries 230/138; R161 grew the port to two groups", check_r160_logic_engine),
     ("R159 both sections finished (his «هر دو بخش رو کامل کن»): Digital Output exports the COMPUTED plan (file + clipboard: PSC/ARR per timer with the real frequency and error, CCR/polarity/inversion/pattern/dead-time per pin, computed by the solver's own call) and remembers the rack across sessions; the Logic Analyzer exports the RAW record as CSV (lossless run-length by default, a uniform grid on demand), WIRES the evidence-based protocol detector to the UI (ranked guesses + auto-configured pin map and baud), and resumes the last capture and decoder setup on open. Mirror: mirror_r159_plan_and_csv.py (17)", check_r159_plan_text_csv_and_resume),
     ("R158 the two remaining gaps closed (Digital Output's persistence + the Logic Analyzer's jump): the rack saves and loads a versioned ENFRACK text file (rows matched by timer+channel+polarity, a foreign or newer file refused whole, bad rows reported and skipped, numbers clamped), and the analyzer's post-capture ARM decodes the record with the active decoder and moves the view to the earliest row matching the decode filter — honestly labelled as arithmetic on an in-memory record, never a hardware trigger; plus the window's own statistics (span, samples, lane edges, edge rate) from a 4096-bucket cumulative index. Mirror: mirror_r158_rack_file_and_arm.py (14)", check_r158_rack_file_and_protocol_arm),
     ("R157 the deep-record + navigator round (his order: «عمق رکورد دیتا … کنترلش خیلی راحت باشه»): the Logic Analyzer gets a RECORD NAVIGATOR — the whole capture as a log-scaled transition-density profile with the live view as a draggable glass (click to centre, drag to pan, edge-drag to zoom, wheel to zoom, double-click to fit, all clamped to the record); depths to 1 M and 5 M samples with the honest samples/MB/duration line BEFORE the capture; and keyboard navigation (Home/End/F2/arrows/+/−). Also his build log's CS0029 (DC returns two actions — PWM + DIR). Mirror: mirror_r157_record_navigator.py (16)", check_r157_record_navigator_and_deep_records),

@@ -208,9 +208,10 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>The SET_LOGIC payload: rate, depth, trigger, pre — the
         /// four TLVs the firmware parses (tags 0x50..0x53).</summary>
         public static byte[] BuildConfig(int rateHz, int depth, ushort triggerMask,
-            ushort triggerValue, ushort preSamples)
+            ushort triggerValue, ushort preSamples, int groups = LogicLaws.GroupBoth)
         {
-            string refusal = LogicLaws.Explain(rateHz, depth, triggerMask, triggerValue, preSamples);
+            string refusal = LogicLaws.Explain(rateHz, depth, triggerMask, triggerValue,
+                preSamples, groups);
             if (refusal.Length != 0)
             {
                 throw new ArgumentException("SET_LOGIC refused: " + refusal + ".");
@@ -227,6 +228,8 @@ namespace Enf.OcsFFT.Core.Signals
             payload.Add((byte)(triggerValue & 0xFF)); payload.Add((byte)((triggerValue >> 8) & 0xFF));
             payload.Add(0x53); payload.Add(2);
             payload.Add((byte)(preSamples & 0xFF)); payload.Add((byte)((preSamples >> 8) & 0xFF));
+            payload.Add(0x56); payload.Add(1);          // R161: the capture groups
+            payload.Add((byte)(groups & 0xFF));
             return payload.ToArray();
         }
     }

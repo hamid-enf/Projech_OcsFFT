@@ -40638,6 +40638,34 @@ steps:
                 SelfTest.Check(!missing.Found && missing.Total == 0,
                     "R158: no match says so (never a silent jump)", missing.ToString());
 
+                // R161: the two capture groups — one lane map, one budget.
+                ushort packedBoth = LogicLaws.PackWord(0x5A00, (ushort)((0x2A << 2) | 0x03),
+                    LogicLaws.GroupBoth);
+                SelfTest.Check((packedBoth & 0x00FF) == 0x5A && ((packedBoth >> 8) & 0x3F) == 0x2A
+                    && (packedBoth & 0xC000) == 0,
+                    "R161: the lane map packs Port H into D0..D7 and Port D into D8..D13",
+                    "word=0x" + packedBoth.ToString("X4", CultureInfo.InvariantCulture));
+                SelfTest.Check(LogicLaws.PackWord(0xFFFF, 0xFFFF, LogicLaws.GroupH) == 0x00FF
+                    && LogicLaws.PackWord(0xFFFF, 0xFFFF, LogicLaws.GroupD) == 0x3F00,
+                    "R161: a group that was not captured reads zero (a named flat line, not a pin)");
+                SelfTest.Check(LogicLaws.LanesFor(LogicLaws.GroupH) == 8
+                    && LogicLaws.LanesFor(LogicLaws.GroupD) == 6
+                    && LogicLaws.LanesFor(LogicLaws.GroupBoth) == LogicLaws.GroupLanes
+                    && LogicLaws.GroupLanes == 14,
+                    "R161: the lane count follows the mask (8 / 6 / 14)");
+                SelfTest.Check(!LogicLaws.AcceptGroups(0) && !LogicLaws.AcceptGroups(0x04)
+                    && LogicLaws.AcceptGroups(LogicLaws.GroupBoth)
+                    && LogicLaws.PortDepthCeiling(LogicLaws.GroupH) == 65536
+                    && LogicLaws.PortDepthCeiling(LogicLaws.GroupBoth) == 32768
+                    && LogicLaws.Explain(1000000, 1024, 0, 0, 0, 0x04).Length > 0,
+                    "R161: a group the board cannot read is refused; a second buffer halves the depth");
+                byte[] grouped = LogicBlock.BuildConfig(1000000, 4096, 0x03, 0x01, 64,
+                    LogicLaws.GroupBoth);
+                SelfTest.Check(grouped.Length == 25 && grouped[22] == 0x56
+                    && grouped[23] == 1 && grouped[24] == LogicLaws.GroupBoth,
+                    "R161: the group rides SET_LOGIC as tag 0x56 (one byte, last)",
+                    "len=" + grouped.Length.ToString(CultureInfo.InvariantCulture));
+
                 // R160: the logic engine's laws, proved without a board.
                 // The framer and the parser are the two halves of the wire,
                 // so a block is built here and read back through the parser.

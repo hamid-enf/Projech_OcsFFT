@@ -208,15 +208,23 @@ static uint32_t mock_logic_rate, mock_logic_depth;
 static uint16_t mock_logic_words[600];
 static uint32_t mock_logic_count;
 
+static uint16_t mock_logic_groups;
+
 static int mock_logic_start(void *ctx, uint32_t rate_hz, uint32_t depth,
                             uint16_t trigger_mask, uint16_t trigger_value,
-                            uint16_t pre_samples)
+                            uint16_t pre_samples, uint16_t groups)
 {
     (void)ctx; (void)trigger_mask; (void)trigger_value; (void)pre_samples;
     mock_logic_starts++;
     mock_logic_rate = rate_hz;
     mock_logic_depth = depth;
-    return (rate_hz >= 1000u && rate_hz <= 10000000u && depth <= 65536u) ? 0 : -1;
+    mock_logic_groups = groups;
+    /* R161: the mock mirrors the port's own ceilings (both groups halve it) */
+    {
+        uint32_t ceiling = (groups == ENF_LOGIC_GROUP_BOTH) ? 32768u : 65536u;
+        return (rate_hz >= 1000u && rate_hz <= 10000000u
+                && ENF_LogicGroupValid(groups) != 0u && depth <= ceiling) ? 0 : -1;
+    }
 }
 
 static void mock_logic_stop(void *ctx)
@@ -2434,14 +2442,17 @@ int main(void)
               && dev.logic.rate_hz == 1000000u && dev.logic.depth == 4096u
               && dev.logic.trigger_mask == 0x0003u && dev.logic.trigger_value == 0x0001u
               && dev.logic.pre_samples == 16u);
-        check("logic: SET_LOGIC echoes its CRC + the four TLVs in order (24 bytes)",
-              dev.resp_body_len == 24u
+        check("logic: SET_LOGIC echoes its CRC + five TLVs in order (27 bytes)",
+              dev.resp_body_len == 27u
               && (uint16_t)(dev.resp_body[0] | (dev.resp_body[1] << 8))
-                  == ENF_Crc16(dev.resp_body + 2, 22u)
+                  == ENF_Crc16(dev.resp_body + 2, 25u)
               && dev.resp_body[2] == ENF_TAG_LOGIC_RATE
               && dev.resp_body[8] == ENF_TAG_LOGIC_DEPTH
               && dev.resp_body[14] == ENF_TAG_LOGIC_TRIGGER
-              && dev.resp_body[20] == ENF_TAG_LOGIC_PRE);
+              && dev.resp_body[20] == ENF_TAG_LOGIC_PRE
+              && dev.resp_body[24] == ENF_TAG_LOGIC_GROUP
+              && dev.resp_body[25] == 1u
+              && dev.resp_body[26] == ENF_LOGIC_GROUP_BOTH);
 
         {   /* the four named refusals — a number is refused, never clamped */
             uint8_t bad[16];
@@ -2579,6 +2590,88 @@ int main(void)
             check("logic: STOP stops the port and disarms",
                   dg_store[dg_count - 1][17] == ENF_ST_OK
                   && mock_logic_stops == 1 && dev.logic_armed == 0u);
+        }
+    }
+
+
+    /* ---- R161: TWO capture groups (Port H + Port D = 14 lanes) ---------- */
+    {
+        /* the lane map, in one law: D0..D7 = PH8..PH15, D8..D13 = PD2..PD7 */
+        uint16_t h = (uint16_t)(0x5Au << 8);          /* PH8..PH15 = 0x5A */
+        uint16_t d = (uint16_t)((0x2Au << 2) | 0x3u); /* PD2..PD7 = 0x2A, PD0/1 dirty */
+        uint16_t word = ENF_LogicPackWord(h, d, ENF_LOGIC_GROUP_BOTH);
+        check("logic: the lane map packs H into D0..D7 and D into D8..D13",
+              (word & 0x00FFu) == 0x5Au && ((word >> 8) & 0x3Fu) == 0x2Au);
+        check("logic: an un-captured group reads ZERO (a named flat line, not a pin)",
+              ENF_LogicPackWord(h, d, ENF_LOGIC_GROUP_H) == 0x005Au
+              && ENF_LogicPackWord(h, d, ENF_LOGIC_GROUP_D) == 0x2A00u);
+        check("logic: the lane count follows the groups (8 / 6 / 14)",
+              ENF_LogicGroupLanes(ENF_LOGIC_GROUP_H) == 8u
+              && ENF_LogicGroupLanes(ENF_LOGIC_GROUP_D) == 6u
+              && ENF_LogicGroupLanes(ENF_LOGIC_GROUP_BOTH) == ENF_LOGIC_GROUP_LANES);
+        check("logic: a group mask the board cannot read is refused by name",
+              ENF_LogicGroupValid(0u) == 0u && ENF_LogicGroupValid(0x04u) == 0u
+              && ENF_LogicGroupValid(0x03u) == 1u);
+
+        {   /* SET_LOGIC carries the group tag, and a bad mask is PARAM */
+            uint8_t g[8];
+            uint16_t k = 0;
+            dev_reset();
+            g[k++] = ENF_TAG_LOGIC_GROUP; g[k++] = 1; g[k++] = ENF_LOGIC_GROUP_D;
+            feed_cmd(ENF_CMD_SET_LOGIC, 160, g, k);
+            check("logic: SET_LOGIC takes a single group (Port D only)",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.logic.groups == ENF_LOGIC_GROUP_D);
+            k = 0;
+            g[k++] = ENF_TAG_LOGIC_GROUP; g[k++] = 1; g[k++] = 0x08;
+            feed_cmd(ENF_CMD_SET_LOGIC, 161, g, k);
+            check("logic: a group bit with no port behind it is PARAM",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM
+                  && dev.logic.groups == ENF_LOGIC_GROUP_D);   /* unchanged */
+        }
+
+        {   /* the record ceiling halves when a second buffer is needed */
+            uint8_t c[10];
+            uint16_t k = 0;
+            dev_reset();
+            k = 0;
+            c[k++] = ENF_TAG_LOGIC_GROUP; c[k++] = 1; c[k++] = ENF_LOGIC_GROUP_BOTH;
+            c[k++] = ENF_TAG_LOGIC_DEPTH; c[k++] = 4;
+            c[k++] = 0x00; c[k++] = 0x80; c[k++] = 0x01; c[k++] = 0x00;   /* 98304 */
+            feed_cmd(ENF_CMD_SET_LOGIC, 162, c, k);
+            check("logic: a config is accepted up to the PORTABLE ceiling at SET time",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK && dev.logic.depth == 98304u);
+            feed_cmd(ENF_CMD_LOGIC_ARM, 163, NULL, 0);
+            check("logic: ARM refuses a depth this port cannot hold (PARAM, not a short record)",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM && dev.logic_armed == 0u);
+        }
+
+        {   /* arm both groups, then read the packed lanes back */
+            uint8_t req[6];
+            uint16_t k = 0;
+            int i3;
+            dev_reset();
+            mock_logic_starts = mock_logic_stops = mock_logic_reads = 0;
+            mock_logic_count = 64u;
+            for (i3 = 0; i3 < 64; i3++) {
+                mock_logic_words[i3] = (uint16_t)((i3 < 32) ? 0x0001u : 0x0101u);
+            }
+            feed_cmd(ENF_CMD_LOGIC_ARM, 164, NULL, 0);
+            check("logic: ARM passes the group mask to the port (both ports by default)",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && mock_logic_groups == ENF_LOGIC_GROUP_BOTH);
+            req[k++] = 0; req[k++] = 0; req[k++] = 0; req[k++] = 0;
+            req[k++] = 240; req[k++] = 0;
+            feed_cmd(ENF_CMD_LOGIC_BLOCK, 165, req, k);
+            check("logic: a change on EITHER port is one pair; the lane bits stay intact",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && (uint16_t)(dev.resp_body[15] | (dev.resp_body[16] << 8)) == 2u
+                  && dev.resp_body[19] == 0x01u      /* pair 0: word 0x0001 */
+                  && dev.resp_body[21] == 32u        /* pair 1: offset 32 */
+                  && dev.resp_body[23] == 0x01u      /* pair 1: word 0x0101 */
+                  && dev.resp_body[24] == 0x01u);
+            feed_cmd(ENF_CMD_LOGIC_STOP, 166, NULL, 0);
+            check("logic: STOP closes a two-group capture", dev.logic_armed == 0u);
         }
     }
 

@@ -221,6 +221,7 @@ extern "C" {
 #define ENF_TAG_LOGIC_DEPTH    0x51  /* u32: samples the engine records */
 #define ENF_TAG_LOGIC_TRIGGER  0x52  /* u16 mask + u16 value (a soft trigger) */
 #define ENF_TAG_LOGIC_PRE      0x53  /* u16: samples kept before the match */
+#define ENF_TAG_LOGIC_GROUP    0x56  /* u8: R161 capture groups (0x01 H, 0x02 D, 0x03 both) */
 #define ENF_TAG_LOGIC_FROM     0x54  /* u32: the block's first sample (request) */
 #define ENF_TAG_LOGIC_PAIRS    0x55  /* u16: the pair budget (request) */
 #define ENF_TAG_PWM_E_OUTPUT   0x47  /* u8 */
@@ -308,6 +309,14 @@ typedef struct enf_device ENF_Device;   /* forward: the laws below take it */
 #define ENF_LOGIC_FLAG_RLE      0x01u
 #define ENF_LOGIC_BLOCK_MAX_PAIRS 240u    /* 17 + 240*4 = 977 B < the 1024
                                            * payload — the block's own ceiling */
+/* R161: the TWO capture groups (the board census's PLAN A). One pacing
+ * timer, one DMA stream per port, both fired by the SAME update request —
+ * so both ports are read inside one tick. The skew between the two reads
+ * is a few AHB cycles and is stated, never hidden. */
+#define ENF_LOGIC_GROUP_H       0x01u     /* Port H high byte: PH8..PH15 -> D0..D7 */
+#define ENF_LOGIC_GROUP_D       0x02u     /* Port D low byte:  PD2..PD7  -> D8..D13 */
+#define ENF_LOGIC_GROUP_BOTH    0x03u
+#define ENF_LOGIC_GROUP_LANES   14u       /* 8 + 6: the lanes a two-group capture has */
 
 typedef struct {
     uint32_t rate_hz;
@@ -315,6 +324,7 @@ typedef struct {
     uint16_t trigger_mask;
     uint16_t trigger_value;
     uint16_t pre_samples;
+    uint16_t groups;        /* R161: which ports are captured (0x01/0x02/0x03) */
 } ENF_LogicConfig;
 
 uint32_t ENF_LogicMaxDepth(void);
@@ -333,6 +343,12 @@ uint16_t ENF_LogicBlock(uint16_t seq, uint8_t flags, uint32_t first, uint32_t sa
                         uint16_t pairs, uint8_t *out, uint16_t cap);
 int      ENF_LogicFindTrigger(const uint16_t *words, uint32_t count, uint16_t mask,
                               uint16_t value, uint32_t pre, uint32_t *start);
+/* R161: the group laws — ONE home for the lane count and the packing, so
+ * the port, the host and the mirror cannot disagree about which bit is
+ * which pin. */
+uint8_t  ENF_LogicGroupValid(uint16_t groups);
+uint8_t  ENF_LogicGroupLanes(uint16_t groups);
+uint16_t ENF_LogicPackWord(uint16_t port_h, uint16_t port_d, uint16_t groups);
 
 typedef struct ENF_Port {
     void *ctx;
@@ -430,7 +446,7 @@ typedef struct ENF_Port {
      * ENF_Port initializer in the tree stays valid. */
     int      (*logic_start)(void *ctx, uint32_t rate_hz, uint32_t depth,
                             uint16_t trigger_mask, uint16_t trigger_value,
-                            uint16_t pre_samples);
+                            uint16_t pre_samples, uint16_t groups);
     void     (*logic_stop)(void *ctx);
     uint16_t (*logic_read)(void *ctx, uint32_t from, uint16_t *out, uint16_t cap);
 } ENF_Port;

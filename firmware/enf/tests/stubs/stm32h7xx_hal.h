@@ -46,11 +46,13 @@ HAL_StatusTypeDef HAL_UART_Receive_DMA(UART_HandleTypeDef *huart,
 /* GPIO (the shapes the PHY-reset path uses) */
 typedef struct { volatile uint32_t MODER, OTYPER, OSPEEDR, PUPDR, IDR, ODR; } GPIO_TypeDef;
 extern GPIO_TypeDef stub_gpioa, stub_gpiob, stub_gpioc, stub_gpiof, stub_gpioh;
+extern GPIO_TypeDef stub_gpiod;   /* R161 */
 #define GPIOA (&stub_gpioa)
 #define GPIOB (&stub_gpiob)
 #define GPIOC (&stub_gpioc)
 #define GPIOF (&stub_gpiof)
 #define GPIOH (&stub_gpioh)
+#define GPIOD (&stub_gpiod)   /* R161: the second capture group */
 
 #define GPIO_PIN_0  ((uint16_t)0x0001u)
 #define GPIO_PIN_1  ((uint16_t)0x0002u)
@@ -213,11 +215,13 @@ extern DMA_Stream_TypeDef stub_dma1_stream1, stub_dma1_stream2, stub_dma1_stream
 extern DMA_Stream_TypeDef stub_dma2_stream0, stub_dma2_stream1,
                           stub_dma2_stream2, stub_dma2_stream3;  /* R151 */
 extern DMA_Stream_TypeDef stub_dma2_stream4;                     /* R160: logic */
+extern DMA_Stream_TypeDef stub_dma2_stream5;                     /* R161: group D */
 #define DMA2_Stream0        (&stub_dma2_stream0)
 #define DMA2_Stream1        (&stub_dma2_stream1)
 #define DMA2_Stream2        (&stub_dma2_stream2)
 #define DMA2_Stream3        (&stub_dma2_stream3)
 #define DMA2_Stream4        (&stub_dma2_stream4)   /* R160: the logic capture */
+#define DMA2_Stream5        (&stub_dma2_stream5)   /* R161: its second group */
 #define DMA_REQUEST_TIM1_UP    15u   /* R151: real DMAMUX1 timer-up IDs */
 #define DMA_REQUEST_TIM5_UP    59u
 #define DMA_REQUEST_TIM16_UP   110u
@@ -359,6 +363,7 @@ extern uint32_t stub_rcc_enables;      /* bit0 GPIOA | bit1 GPIOF | bit2 DMA1 | 
 #define __HAL_RCC_GPIOA_CLK_ENABLE()   (stub_rcc_enables |= (1u << 0))
 #define __HAL_RCC_GPIOF_CLK_ENABLE()   (stub_rcc_enables |= (1u << 1))
 #define __HAL_RCC_GPIOH_CLK_ENABLE()   (stub_rcc_enables |= (1u << 8))
+#define __HAL_RCC_GPIOD_CLK_ENABLE()   (stub_rcc_enables |= (1u << 17))  /* R161 */
 #define __HAL_RCC_DMA1_CLK_ENABLE()    (stub_rcc_enables |= (1u << 2))
 #define __HAL_RCC_TIM6_CLK_ENABLE()    (stub_rcc_enables |= (1u << 3))
 #define __HAL_RCC_TIM7_CLK_ENABLE()    (stub_rcc_enables |= (1u << 4))

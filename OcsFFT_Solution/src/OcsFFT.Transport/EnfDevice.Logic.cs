@@ -18,6 +18,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Threading;
 using Enf.OcsFFT.Core.Signals;
 
@@ -33,24 +34,27 @@ namespace Enf.OcsFFT.Transport
             public ushort TriggerMask;
             public ushort TriggerValue;
             public ushort PreSamples;
+            public int Groups;      // R161 (0x01 Port H, 0x02 Port D, 0x03 both)
         }
 
         /// <summary>Send SET_LOGIC and verify the echo is what we asked for
         /// (the app's law everywhere: the board's integers are the truth).</summary>
         public EnfLogicEcho SetLogic(int rateHz, int depth, ushort triggerMask,
-            ushort triggerValue, ushort preSamples)
+            ushort triggerValue, ushort preSamples, int groups = LogicLaws.GroupBoth)
         {
             byte[] payload = LogicBlock.BuildConfig(rateHz, depth, triggerMask,
-                triggerValue, preSamples);
+                triggerValue, preSamples, groups);
             EnfCtlResponse response = SendCommand(EnfProtocol.CmdSetLogic, payload,
                 _options.CommandTimeoutMs, 2);
             RequireOk(response, "SET_LOGIC");
             EnfLogicEcho echo = ParseLogicEcho(response.Body);
-            if (echo.RateHz != rateHz || echo.Depth != depth)
+            if (echo.RateHz != rateHz || echo.Depth != depth || echo.Groups != groups)
             {
                 throw new InvalidOperationException("SET_LOGIC echo disagrees with the request: asked "
-                    + rateHz + " Hz / " + depth + " samples, the board echoed "
-                    + echo.RateHz + " Hz / " + echo.Depth + " samples.");
+                    + rateHz + " Hz / " + depth + " samples / groups 0x"
+                    + groups.ToString("X2", CultureInfo.InvariantCulture) + ", the board echoed "
+                    + echo.RateHz + " Hz / " + echo.Depth + " samples / groups 0x"
+                    + echo.Groups.ToString("X2", CultureInfo.InvariantCulture) + ".");
             }
             return echo;
         }
@@ -86,10 +90,11 @@ namespace Enf.OcsFFT.Transport
         /// caller computes depth / rate); the pull is bounded so a lying
         /// device cannot spin here forever.</summary>
         public ushort[] CaptureLogic(int rateHz, int depth, ushort triggerMask,
-            ushort triggerValue, ushort preSamples, int settleMs)
+            ushort triggerValue, ushort preSamples, int settleMs,
+            int groups = LogicLaws.GroupBoth)
         {
             if (settleMs < 0) settleMs = 0;
-            SetLogic(rateHz, depth, triggerMask, triggerValue, preSamples);
+            SetLogic(rateHz, depth, triggerMask, triggerValue, preSamples, groups);
             ArmLogic();
             if (settleMs > 0) Thread.Sleep(Math.Min(settleMs, 5000));
             StopLogic();
@@ -144,6 +149,9 @@ namespace Enf.OcsFFT.Transport
                         break;
                     case 0x53:
                         if (len == 2) echo.PreSamples = (ushort)(body[at + 2] | (body[at + 3] << 8));
+                        break;
+                    case 0x56:
+                        if (len == 1) echo.Groups = body[at + 2];
                         break;
                 }
                 at += 2 + len;

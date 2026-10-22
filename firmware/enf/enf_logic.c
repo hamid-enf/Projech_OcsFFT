@@ -55,6 +55,7 @@ void ENF_LogicDefaults(ENF_LogicConfig *cfg)
     cfg->trigger_mask = 0u;
     cfg->trigger_value = 0u;
     cfg->pre_samples = 0u;
+    cfg->groups = ENF_LOGIC_GROUP_BOTH;   /* R161: both ports by default */
 }
 
 /* ---- the config command ------------------------------------------------ */
@@ -105,6 +106,12 @@ uint8_t ENF_LogicCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len)
             }
             next.pre_samples = (uint16_t)((uint16_t)v[0] | ((uint16_t)v[1] << 8));
             break;
+        case ENF_TAG_LOGIC_GROUP:
+            if (entries[i].len != 1u) {
+                return ENF_ST_BAD_LEN;
+            }
+            next.groups = (uint16_t)v[0];
+            break;
         default:
             /* the forward-compatible law: an unknown tag is skipped */
             break;
@@ -122,6 +129,10 @@ uint8_t ENF_LogicCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len)
     /* the trigger's VALUE bits must live inside its MASK (a bit outside the
      * mask asks for a level nothing compares) */
     if ((next.trigger_value & (uint16_t)~next.trigger_mask) != 0u) {
+        return ENF_ST_PARAM;
+    }
+    /* R161: at least one group, and never a bit the board cannot read */
+    if (ENF_LogicGroupValid(next.groups) == 0u) {
         return ENF_ST_PARAM;
     }
     dev->logic = next;
@@ -157,6 +168,8 @@ uint16_t ENF_LogicEcho(const ENF_LogicConfig *cfg, uint8_t *out, uint16_t cap)
     value[0] = (uint8_t)(cfg->pre_samples & 0xFFu);
     value[1] = (uint8_t)((cfg->pre_samples >> 8) & 0xFFu);
     o = (uint16_t)(o + ENF_Tlv(out + o, (uint16_t)(cap - o), ENF_TAG_LOGIC_PRE, value, 2u));
+    value[0] = (uint8_t)(cfg->groups & 0xFFu);
+    o = (uint16_t)(o + ENF_Tlv(out + o, (uint16_t)(cap - o), ENF_TAG_LOGIC_GROUP, value, 1u));
     return o;
 }
 
@@ -179,7 +192,7 @@ uint8_t ENF_LogicArm(ENF_Device *dev)
     }
     started = port->logic_start(port->ctx, dev->logic.rate_hz, dev->logic.depth,
                                 dev->logic.trigger_mask, dev->logic.trigger_value,
-                                dev->logic.pre_samples);
+                                dev->logic.pre_samples, dev->logic.groups);
     if (started != 0) {
         return ENF_ST_PARAM;
     }
@@ -202,6 +215,47 @@ uint8_t ENF_LogicStop(ENF_Device *dev)
     }
     dev->logic_armed = 0u;
     return ENF_ST_OK;
+}
+
+/* ---- the group laws (R161) -------------------------------------------- */
+
+uint8_t ENF_LogicGroupValid(uint16_t groups)
+{
+    /* one or both ports, and nothing else: a bit the board cannot read must
+     * be refused, not silently ignored (a "captured" lane that was never
+     * sampled is the worst lie a logic analyzer can tell) */
+    return (uint8_t)(groups == ENF_LOGIC_GROUP_H || groups == ENF_LOGIC_GROUP_D
+                     || groups == ENF_LOGIC_GROUP_BOTH);
+}
+
+uint8_t ENF_LogicGroupLanes(uint16_t groups)
+{
+    uint8_t lanes = 0u;
+    if ((groups & ENF_LOGIC_GROUP_H) != 0u) {
+        lanes = (uint8_t)(lanes + 8u);
+    }
+    if ((groups & ENF_LOGIC_GROUP_D) != 0u) {
+        lanes = (uint8_t)(lanes + 6u);
+    }
+    return lanes;
+}
+
+uint16_t ENF_LogicPackWord(uint16_t port_h, uint16_t port_d, uint16_t groups)
+{
+    /* THE lane map, in one place:
+     *   D0..D7   = PH8..PH15   (the port's high byte, read whole)
+     *   D8..D13  = PD2..PD7    (the port's low byte, bits 2..7 — PD0/PD1 are
+     *                           SDRAM and are masked off here, never in the UI)
+     * an un-captured group reads as ZERO, so a lane that was not sampled is
+     * a flat low line the host can name — never a random pin's level */
+    uint16_t word = 0u;
+    if ((groups & ENF_LOGIC_GROUP_H) != 0u) {
+        word = (uint16_t)(word | ((port_h >> 8) & 0x00FFu));
+    }
+    if ((groups & ENF_LOGIC_GROUP_D) != 0u) {
+        word = (uint16_t)(word | (uint16_t)(((port_d >> 2) & 0x003Fu) << 8));
+    }
+    return word;
 }
 
 /* ---- the block --------------------------------------------------------- */

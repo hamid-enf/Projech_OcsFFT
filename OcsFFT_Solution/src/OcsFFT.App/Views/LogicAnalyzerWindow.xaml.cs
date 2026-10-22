@@ -555,7 +555,9 @@ namespace Enf.OcsFFT.App.Views
             SyncRecordNavigator();
         }
 
-        /// <summary>R160: pull a real record from the board's logic engine.
+        /// <summary>R160/R161: pull a real record from the board's logic engine.
+        /// Both capture groups are sampled (14 lanes); the depth is clamped to
+        /// the port's own memory and the clamp is SAID, never silent.
         /// Returns null when it could not be done — the caller then leaves the
         /// previous capture alone and the hint says why.</summary>
         private uint[] CaptureFromBoard(int depth, out string sourceName)
@@ -569,21 +571,46 @@ namespace Enf.OcsFFT.App.Views
                 return null;
             }
             int rate = (int)Math.Round(Fs);
+            const int groups = LogicLaws.GroupBoth;
+            int lanes = LogicLaws.LanesFor(groups);
+            string depthNote = "";
+            int portCeiling = LogicLaws.PortDepthCeiling(groups);
+            if (depth > portCeiling)
+            {
+                depthNote = " (the requested " + depth.ToString("N0", CultureInfo.InvariantCulture)
+                    + " samples exceed this port's "
+                    + portCeiling.ToString("N0", CultureInfo.InvariantCulture)
+                    + " for a two-group capture — the record is that long, not longer)";
+                depth = portCeiling;
+            }
             ushort triggerMask = 0;
             ushort triggerValue = 0;
+            int ignoredQualifiers = 0;
             if (TriggerCheck.IsChecked == true)
             {
                 for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
                 {
                     int level = _triggerQualifiers[lane].SelectedIndex;
-                    if (level == 2) { triggerMask |= (ushort)(1 << lane); }
-                    else if (level == 1) { triggerMask |= (ushort)(1 << lane); triggerValue |= (ushort)(1 << lane); }
+                    if (level != 1 && level != 2)
+                    {
+                        continue;
+                    }
+                    if (lane >= lanes)
+                    {
+                        ignoredQualifiers++;      // a lane this capture does not sample
+                        continue;
+                    }
+                    triggerMask |= (ushort)(1 << lane);
+                    if (level == 1)
+                    {
+                        triggerValue |= (ushort)(1 << lane);
+                    }
                 }
             }
             try
             {
                 ushort[] span = board.CaptureLogic(rate, depth, triggerMask, triggerValue, 0,
-                    (int)Math.Max(5, Math.Min(3000, depth * 1000L / Math.Max(1, rate))));
+                    (int)Math.Max(5, Math.Min(3000, depth * 1000L / Math.Max(1, rate))), groups);
                 if (span == null || span.Length == 0)
                 {
                     HintText.Text = "Board capture: the engine returned no samples (its buffer/clock refused) — "
@@ -596,9 +623,19 @@ namespace Enf.OcsFFT.App.Views
                     words[i] = span[i];
                 }
                 sourceName = "the board's logic engine — " + span.Length.ToString("N0", CultureInfo.InvariantCulture)
-                    + " samples at " + rate.ToString("N0", CultureInfo.InvariantCulture) + " S/s"
+                    + " samples at " + rate.ToString("N0", CultureInfo.InvariantCulture) + " S/s, "
+                    + lanes.ToString(CultureInfo.InvariantCulture) + " lanes (Port H D0..D7, Port D D8..D"
+                    + (lanes - 1).ToString(CultureInfo.InvariantCulture) + ")"
                     + (triggerMask != 0 ? ", software trigger 0x" + triggerMask.ToString("X2", CultureInfo.InvariantCulture)
                         + "=0x" + triggerValue.ToString("X2", CultureInfo.InvariantCulture) : ", untriggered");
+                if (depthNote.Length != 0 || ignoredQualifiers != 0)
+                {
+                    HintText.Text = "Board capture:" + depthNote
+                        + (ignoredQualifiers != 0
+                            ? " " + ignoredQualifiers.ToString(CultureInfo.InvariantCulture)
+                                + " trigger condition(s) sat on lanes this capture does not sample and were skipped."
+                            : "");
+                }
                 return words;
             }
             catch (Exception ex)
