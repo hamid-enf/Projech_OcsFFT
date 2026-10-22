@@ -36798,7 +36798,7 @@ def check_r154_motors_and_protocols():
         problems.append("DigitalScopeWindow.Motors.cs (the three panels) is missing")
     else:
         pane = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "DigitalScopeWindow.Motors.cs")).decode("utf-8-sig")
-        for token, why in (("BuildMotorPanel", "the tab host"),
+        for token, why in (("InitMotorTabs", "the tab host"),
                            ("Add servo", "the servo panel"),
                            ("Add DC motor", "the DC panel"),
                            ("Add stepper", "the stepper panel"),
@@ -36808,10 +36808,14 @@ def check_r154_motors_and_protocols():
             if token not in pane:
                 problems.append("the motor panels must carry " + why)
     rack_xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "DigitalScopeWindow.xaml")).decode("utf-8-sig")
-    if "MotorPanelHost" not in rack_xaml:
-        problems.append("the Digital Output window must host the motor panels (MotorPanelHost)")
+    for token, why in (("MotorServoHost", "the servo tab's host"),
+                       ("MotorDcHost", "the DC tab's host"),
+                       ("MotorStepperHost", "the stepper tab's host"),
+                       ("x:Name=\"LaneDock\"", "the left dock's notebook")):
+        if token not in rack_xaml:
+            problems.append("the LEFT dock must carry " + why)
     rack_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "DigitalScopeWindow.xaml.cs")).decode("utf-8-sig")
-    for token, why in (("MotorPanelHost.Content = BuildMotorPanel();", "the panel built once"),
+    for token, why in (("InitMotorTabs();", "the panels built once, into the dock's tabs"),
                        ("ResetMotorsFor(outputs);", "the planner rebuilt with the board"),
                        ("private void RequestPreview()", "the coalescing repaint"),
                        ("private string PreviewSignature()", "the paint signature"),
@@ -36887,7 +36891,7 @@ def check_r155_compile_fixes_and_decoder_roundtrip():
         wire = read_text(wire_path).decode("utf-8-sig")
     if wire:
         for token, why in (("public static uint ArrOf(long arr)", "the long->uint ARR converter"),
-                           ("public static uint CcrOf(double duty, long arr, bool isNegative)",
+                           ("public static uint CcrOfPercent(double dutyPercent, long arr, bool isNegative)",
                             "the long->uint CCR converter"),
                            ("public static string Describe(MotorWireAction action, double timerClockHz)",
                             "the dry-run description")):
@@ -36897,9 +36901,9 @@ def check_r155_compile_fixes_and_decoder_roundtrip():
         if re.search(r"Arr\s*=\s*plan\.Arr", wire):
             problems.append("a raw 'Arr = plan.Arr' is back (CS0266 — use ArrOf)")
         if re.search(r"Ccr\s*=\s*\(uint\)\s*PwmClockSolver\.CcrForDuty", wire):
-            problems.append("a bare cast of CcrForDuty is back (use CcrOf — it clamps)")
+            problems.append("a bare cast of CcrForDuty is back (use CcrOfPercent — it clamps and converts)")
         if re.search(r"Ccr\s*=\s*PwmClockSolver\.CcrForDuty", wire):
-            problems.append("a bare CcrForDuty call is back (CS0266 — use CcrOf)")
+            problems.append("a bare CcrForDuty call is back (CS0266 — use CcrOfPercent)")
         sites = wire.count("Arr = ArrOf(plan.Arr)")
         if sites < 6:
             problems.append("all SIX motor action sites must ride ArrOf (found %d)" % sites)
@@ -36948,13 +36952,105 @@ def check_r155_compile_fixes_and_decoder_roundtrip():
         except Exception as ex:
             problems.append("the R155 mirror crashed: %r" % (ex,))
     ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
-    if "<Version>0.1.257</Version>" not in ver:
-        problems.append("the app version must be 0.1.257")
+    if not re.search(r"<Version>0\.1\.2(5[7-9]|[6-9]\d)</Version>", ver):
+        problems.append("the app version must be 0.1.257 or newer")
+    return problems
+
+
+def check_r156_percent_law_and_left_dock():
+    """R156 — his screen, his words.
+
+    (1) THE UNIT BUG his log shows: every servo/DC/stepper panel read
+    100 %, duty=100.000000. The motor laws speak PERCENT (7.5) and
+    PwmClockSolver.CcrForDuty speaks a FRACTION (0.075), so 7.5 clamped
+    to the period: CCR = ARR+1. ONE conversion (CcrOfPercent) now sits in
+    MotorWire, and this check fails the CLASS: a bare CcrForDuty call, a
+    /100.0 at a call site, or a variable named like a fraction cannot
+    come back.
+
+    (2) THE PULSE LAW: his log's "pulses=63" came from a rising-edge scan
+    that drops the first pulse of a table starting HIGH — the wrap is a
+    rise too. StepperLaw.PulsesInTable counts cyclically and both the
+    card and the dry run read it from there.
+
+    (3) HIS LAYOUT ORDER: «بالای پنل سمت چپ یه تب دیگه … مثل داک سمت راست
+    اسیلوسکوپ» — the motor panels left the top expander and became tabs in
+    the LEFT dock beside the rack's timers."""
+    problems = []
+    import re
+    wire = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Motion", "MotorWire.cs")).decode("utf-8-sig")
+    if "public static uint CcrOfPercent(double dutyPercent, long arr, bool isNegative)" not in wire:
+        problems.append("MotorWire must carry CcrOfPercent (the percent -> CCR law)")
+    if "public static double DutyPercentOf(uint ccr, long arr, bool isNegative)" not in wire:
+        problems.append("MotorWire must read a compare value back IN PERCENT (DutyPercentOf)")
+    converter = wire.split("public static uint CcrOfPercent")[1].split("public static double DutyPercentOf")[0]
+    if "/ 100.0" not in converter:
+        problems.append("CcrOfPercent must do the percent -> fraction conversion itself")
+    elsewhere = wire.replace(converter, "")
+    # the doc comments NAME the solver law — the scan looks at code only
+    elsewhere = "\n".join(line.split("//")[0] for line in elsewhere.splitlines())
+    if "CcrForDuty(" in elsewhere:
+        problems.append("a call site still calls PwmClockSolver.CcrForDuty directly (the R156 class — use CcrOfPercent)")
+    if wire.count("Ccr = CcrOfPercent(") < 6:
+        problems.append("all six motor action sites must ride CcrOfPercent")
+    if "double duty = DutyPercentOf(action.Ccr" not in wire:
+        problems.append("the dry run must print the duty from the compare value, in percent")
+
+    math = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Motion", "MotorMath.cs")).decode("utf-8-sig")
+    if "public static int PulsesInTable(double[] table)" not in math:
+        problems.append("StepperLaw must own the cyclic pulse count (PulsesInTable)")
+    if "% table.Length" not in math.split("public static int PulsesInTable")[1][:400]:
+        problems.append("PulsesInTable must be CYCLIC (the wrap is a rise — his pulses=63)")
+    if "StepperLaw.PulsesInTable(shape)" not in wire:
+        problems.append("the dry run must print the pulse count from the law")
+
+    cases = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig")
+    if "StepperLaw.PulsesInTable(stepTable)" not in cases:
+        problems.append("the 64-pulse card must count through the law (his pulses=63)")
+    if "AngleFromDuty(100) - 180.0" not in cases:
+        problems.append("the end-stop card must assert the FAR stop (180), not 0")
+
+    xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "DigitalScopeWindow.xaml")).decode("utf-8-sig")
+    if "MotorExpander" in xaml:
+        problems.append("the top motor expander is back — his order: the tabs live in the LEFT dock")
+    for token, why in (("x:Name=\"LaneDock\"", "the left dock's notebook"),
+                       ("x:Name=\"MotorServoHost\"", "the Servo tab"),
+                       ("x:Name=\"MotorDcHost\"", "the DC tab"),
+                       ("x:Name=\"MotorStepperHost\"", "the Stepper tab"),
+                       ("x:Name=\"DryRunBox\"", "the shared dry-run read-out")):
+        if token not in xaml:
+            problems.append("the LEFT dock must carry " + why)
+    lane_panel = xaml.split("x:Name=\"LaneDock\"")[1].split("</TabControl>")[0]
+    for header in ("Rack", "Servo", "DC", "Stepper"):
+        if ("Header=\"" + header + "\"") not in lane_panel:
+            problems.append("the left notebook must carry the %s tab" % header)
+    motors = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "DigitalScopeWindow.Motors.cs")).decode("utf-8-sig")
+    if "private void InitMotorTabs()" not in motors:
+        problems.append("InitMotorTabs must mount the three panels into the dock")
+    for host in ("MotorServoHost.Content", "MotorDcHost.Content", "MotorStepperHost.Content"):
+        if host not in motors:
+            problems.append("InitMotorTabs must fill " + host)
+    ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
+    if "<Version>0.1.258</Version>" not in ver:
+        problems.append("the app version must be 0.1.258")
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r156_percent_law.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r156_percent_law.py must exist")
+    else:
+        import subprocess
+        import sys as _sys
+        try:
+            r = subprocess.run([_sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "0 failed" not in (r.stdout or ""):
+                problems.append("the R156 mirror did not pass:\n%s" % (r.stdout or "")[-700:])
+        except Exception as ex:
+            problems.append("the R156 mirror crashed: %r" % (ex,))
     return problems
 
 
 CHECKS.extend([
-    ("R155 the compile-fix + decoder-round-trip round (his dotnet log: six CS0266 in MotorWire — the solver's long ARR into the wire's uint; his plan: motors are only debugged until hardware day, and the protocols are proved by the logic analyzer's own decoders): ONE converter pair (ArrOf/CcrOf, clamped) carries every motor action site and the check fails the whole CLASS of error; DecoderRoundTrip builds UART/I2C/SPI frames with the generators and decodes them with the SAME decoders the LA window runs (the R155 harness bug — a 1-sample-per-bit UART stream at spb=4 — was caught by the mirror and is pinned); a Check-decoders button in the Logic Analyzer runs the matrix; the motor panels DRY-RUN when no board is connected (the exact PSC/ARR/CCR plan, printed, no pin touched). Mirror: mirror_r155_decoder_roundtrip.py (11)", check_r155_compile_fixes_and_decoder_roundtrip),
+    ("R156 his screen round (the panels all read 100 % and the pulse count said 63; and the motor tabs were in the wrong place): the UNIT law — every motor panel prints percent, the solver takes a fraction, so ONE conversion (CcrOfPercent) owns it and the whole class is pinned; the CYCLIC pulse count (StepperLaw.PulsesInTable — his 63 was a rising-edge scan missing the wrap); and his LAYOUT order — the motor panels left the top expander and became tabs in the LEFT dock beside the rack's timers, the way the scope's right dock stacks its tools. Mirror: mirror_r156_percent_law.py", check_r156_percent_law_and_left_dock),
+    ("R155 the compile-fix + decoder-round-trip round (his dotnet log: six CS0266 in MotorWire — the solver's long ARR into the wire's uint; his plan: motors are only debugged until hardware day, and the protocols are proved by the logic analyzer's own decoders): ONE converter pair (ArrOf/CcrOf, clamped) carries every motor action site and the check fails the whole CLASS of error; DecoderRoundTrip builds UART/I2C/SPI frames with the generators and decodes them with the SAME decoders the LA window runs (the R155 harness bug — a 1-sample-per-bit UART stream at spb=4 — was caught by the mirror and is pinned); a Check-decoders button in the Logic Analyzer runs the matrix; the motor panels DRY-RUN when no board is connected (the exact PSC/ARR/CCR plan, printed, no pin touched). Mirror: mirror_r155_decoder_roundtrip.py (13)", check_r155_compile_fixes_and_decoder_roundtrip),
     ("R154 the motor + protocol round (his order: DC / servo / stepper control inside Digital Output, optimised in app AND firmware; the Run-pattern display bugs; the other protocols implemented and bench-tested later at the logic analyzer): Core/Motion (the servo 50 Hz law, stepper step-rate/pulse tables, DC ramp/stall current), MotorPlanner (one owner per pin, ONE PATTERN PER TIMER — enf_pwm.c's pat_by_tim — honest refusals), MotorWire (servo/DC/stepper plans on the verified SET_PWM + SET_PWM_PATTERN verbs), the three panels inside Digital Output sending through the one session + the R153 FIFO with the rack locking claimed pins, ProtocolWire (I2C/SPI/I2S onto real pins, one-timer law, the 4096 table ceiling), the preview repaint owner (signature + coalescing; Run/Stop queue instead of a silent drop), the chart's NO-DATA zone and view clamp, and the R154 self-test cards", check_r154_motors_and_protocols),
     ("R153 the serial-queue + chart-border round (his bench: the self-test died on a 4096-point upload, the Single button closes the app once in a while, serial traffic interferes between tools, the digital chart draws a slope after the data ends, zoom/pan/fit disagree, Apply hides until the panel is widened, Pattern Out still has its own window): the sixth home of the 4096 ceiling is compared; EnfDevice's command plane becomes a strict FIFO with an atomic upload lease; the lane chart names END OF DATA and clamps every view to it, leaves AutoRange permanently, batches Clear+Append and fits deterministically; Apply docks right and the lane mask rides the output index; CrashWatch + a Single breadcrumb + a guarded render frame make the intermittent close leave evidence; Pattern Out is retired into Digital Output. Mirror: mirror_r151_pwm_patterns.py (74)", check_r153_serial_queue_and_chart_laws),
     ("R152 the pattern-room + independence round (his R151 bench: 'patterns do not print on the chart', 'why must Run depend on the scope being on?!', 'the left rack is far too linear'): the board connection becomes the APP's (BoardSession — the scope borrows it, teardown returns it, the rack opens it itself; Digital Output works with the scope stopped/closed/never opened); the rack becomes per-output cards (identity line, full-width Live fader, pattern kind + labeled field pairs, the n box naming itself per shape, full-width Run pattern); the preview spans the whole pattern loop at an adaptive sample budget and draws the design for unticked rows too (an 'off' badge instead of a flat lie); the table ceiling grows 1024 -> 4096 in all five homes; sine gains cycles (n), four shapes join (GammaSine, Heartbeat, Exponential, seeded Random), a custom FORMULA kind (PatternFormula: x/u/i/n + functions) and a UART-TEXT kind (8N1 at carrier=baud) ride the same DMA engine. Mirror: mirror_r151_pwm_patterns.py (74)", check_r152_pattern_room_and_session),

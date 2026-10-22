@@ -52,14 +52,32 @@ namespace Enf.OcsFFT.Core.Motion
             return (uint)arr;
         }
 
-        /// <summary>The compare value as the wire carries it (uint), from
-        /// the solver's long — clamped to the same range.</summary>
-        public static uint CcrOf(double duty, long arr, bool isNegative)
+        /// <summary>R156 (HIS LOG — the panels all read 100 %): the compare
+        /// value, and THE UNIT BUG this name now makes impossible. Every
+        /// motor law speaks PERCENT (ServoLaw.DutyPercent(90) = 7.5,
+        /// DcLaw.DutyPercent(50,8) = 54) while PwmClockSolver.CcrForDuty
+        /// speaks a FRACTION (0.075). Passing 7.5 to a 0..1 law clamped to
+        /// the period: CCR = ARR+1 → a 100 % line, a servo pinned at its
+        /// end stop, a motor at full supply. The conversion lives HERE,
+        /// once, and the name says which unit it takes.</summary>
+        public static uint CcrOfPercent(double dutyPercent, long arr, bool isNegative)
         {
-            long ccr = PwmClockSolver.CcrForDuty(duty, arr, isNegative);
+            if (double.IsNaN(dutyPercent)) dutyPercent = 0.0;
+            if (dutyPercent < 0) dutyPercent = 0.0;
+            if (dutyPercent > 100.0) dutyPercent = 100.0;
+            long ccr = PwmClockSolver.CcrForDuty(dutyPercent / 100.0, arr, isNegative);
             if (ccr < 0) return 0;
             if (ccr > uint.MaxValue) return uint.MaxValue;
             return (uint)ccr;
+        }
+
+        /// <summary>The duty a compare value plays, in PERCENT (the unit
+        /// the dry run and the panels print).</summary>
+        public static double DutyPercentOf(uint ccr, long arr, bool isNegative)
+        {
+            double period = arr + 1.0;
+            double high = isNegative ? period - ccr : ccr;
+            return high / period * 100.0;
         }
 
         /// <summary>SERVO: 50 Hz frame, duty from the angle. One static
@@ -80,7 +98,7 @@ namespace Enf.OcsFFT.Core.Motion
                 Pin = pin,
                 Psc = plan.Psc,
                 Arr = ArrOf(plan.Arr),
-                Ccr = CcrOf(duty, plan.Arr, pin.Info != null && pin.Info.IsNegative),
+                Ccr = CcrOfPercent(duty, plan.Arr, pin.Info != null && pin.Info.IsNegative),
                 Dtg = 0,
                 Invert = 0
             };
@@ -126,7 +144,7 @@ namespace Enf.OcsFFT.Core.Motion
                 Pin = slot.Pins[0],
                 Psc = plan.Psc,
                 Arr = ArrOf(plan.Arr),
-                Ccr = CcrOf(duty, plan.Arr, slot.Pins[0].Info != null && slot.Pins[0].Info.IsNegative),
+                Ccr = CcrOfPercent(duty, plan.Arr, slot.Pins[0].Info != null && slot.Pins[0].Info.IsNegative),
                 Dtg = 0,
                 Invert = 0
             };
@@ -135,7 +153,7 @@ namespace Enf.OcsFFT.Core.Motion
                 Pin = slot.Pins[1],
                 Psc = plan.Psc,
                 Arr = ArrOf(plan.Arr),
-                Ccr = CcrOf(forward ? 100.0 : 0.0, plan.Arr,
+                Ccr = CcrOfPercent(forward ? 100.0 : 0.0, plan.Arr,
                     slot.Pins[1].Info != null && slot.Pins[1].Info.IsNegative),
                 Dtg = 0,
                 Invert = 0
@@ -168,7 +186,7 @@ namespace Enf.OcsFFT.Core.Motion
                 Pin = slot.Pins[0],
                 Psc = plan.Psc,
                 Arr = ArrOf(plan.Arr),
-                Ccr = CcrOf(50.0, plan.Arr, slot.Pins[0].Info != null && slot.Pins[0].Info.IsNegative),
+                Ccr = CcrOfPercent(50.0, plan.Arr, slot.Pins[0].Info != null && slot.Pins[0].Info.IsNegative),
                 Dtg = 0,
                 Invert = 0,
                 PatternTable = table,
@@ -179,7 +197,7 @@ namespace Enf.OcsFFT.Core.Motion
                 Pin = slot.Pins[1],
                 Psc = plan.Psc,
                 Arr = ArrOf(plan.Arr),
-                Ccr = CcrOf(forward ? 100.0 : 0.0, plan.Arr,
+                Ccr = CcrOfPercent(forward ? 100.0 : 0.0, plan.Arr,
                     slot.Pins[1].Info != null && slot.Pins[1].Info.IsNegative),
                 Dtg = 0,
                 Invert = 0
@@ -216,7 +234,7 @@ namespace Enf.OcsFFT.Core.Motion
                     Pin = slot.Pins[i],
                     Psc = plan.Psc,
                     Arr = ArrOf(plan.Arr),
-                    Ccr = CcrOf(duty, plan.Arr,
+                    Ccr = CcrOfPercent(duty, plan.Arr,
                         slot.Pins[i].Info != null && slot.Pins[i].Info.IsNegative),
                     Dtg = 0,
                     Invert = 0
@@ -236,7 +254,8 @@ namespace Enf.OcsFFT.Core.Motion
         {
             if (action == null) throw new ArgumentNullException("action");
             double period = action.Arr + 1.0;
-            double duty = 100.0 * action.Ccr / period;
+            double duty = DutyPercentOf(action.Ccr, action.Arr,
+                action.Pin.Info != null && action.Pin.Info.IsNegative);
             double hz = timerClockHz / ((action.Psc + 1.0) * period);
             var sb = new System.Text.StringBuilder();
             sb.Append("TIM").Append(action.Pin.Timer)
@@ -249,13 +268,16 @@ namespace Enf.OcsFFT.Core.Motion
               .Append(" (").Append(duty.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)).Append(" %)");
             if (action.IsPattern)
             {
-                int high = 0;
-                foreach (uint word in action.PatternTable)
+                // R156: the pulse count is a cyclic edge count, not "how
+                // many entries are high" — a servo reader must be able to
+                // trust this line the way the board will.
+                var shape = new double[action.PatternTable.Length];
+                for (int k = 0; k < shape.Length; k++)
                 {
-                    if (word > action.Arr / 2) high++;
+                    shape[k] = action.PatternTable[k] > action.Arr / 2 ? 1.0 : 0.0;
                 }
                 sb.Append(" · TABLE ").Append(action.PatternPoints).Append(" points, ")
-                  .Append(high).Append(" high, loop ")
+                  .Append(StepperLaw.PulsesInTable(shape)).Append(" pulse(s), loop ")
                   .Append((action.PatternPoints * (action.Psc + 1.0) * period / timerClockHz)
                       .ToString("0.####", System.Globalization.CultureInfo.InvariantCulture))
                   .Append(" s");

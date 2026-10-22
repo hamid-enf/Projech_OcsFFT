@@ -42,14 +42,17 @@ namespace Enf.OcsFFT.App.Views
         // ---------------------------------------------------------------
         // the panel
         // ---------------------------------------------------------------
-        private UIElement BuildMotorPanel()
+        /// <summary>R156 (his order — «اصلا جالب نیست» the top expander): the
+        /// three motor tabs live in the LEFT dock now, beside the timers,
+        /// under the same notebook as the rack. Each panel climbs into its
+        /// own host (MotorServoHost / MotorDcHost / MotorStepperHost); the
+        /// dry-run read-out stays shared at the dock's foot, so whatever
+        /// tab he is on prints into the same place.</summary>
+        private void InitMotorTabs()
         {
-            var tabs = new TabControl { MinHeight = 232, Margin = new Thickness(0, 8, 0, 0) };
-
-            tabs.Items.Add(new TabItem { Header = "Servo", Content = BuildServoTab() });
-            tabs.Items.Add(new TabItem { Header = "DC motor", Content = BuildDcTab() });
-            tabs.Items.Add(new TabItem { Header = "Stepper", Content = BuildStepperTab() });
-            return tabs;
+            if (MotorServoHost != null) MotorServoHost.Content = BuildServoTab();
+            if (MotorDcHost != null) MotorDcHost.Content = BuildDcTab();
+            if (MotorStepperHost != null) MotorStepperHost.Content = BuildStepperTab();
         }
 
         private static TextBlock MotorLabel(string text, string tip)

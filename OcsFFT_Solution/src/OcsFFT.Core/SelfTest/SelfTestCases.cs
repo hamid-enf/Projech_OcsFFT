@@ -40245,8 +40245,12 @@ steps:
                 SelfTest.Check(travel[0] == 0.0 && travel[4] == 180.0
                     && Math.Abs(travel[2] - 90.0) < 1e-12,
                     "R154: a servo travel is a raised-cosine ease (0 -> 90 -> 180, no corner)");
-                SelfTest.Check(Math.Abs(ServoLaw.AngleFromDuty(100)) < 1e-12,
-                    "R154: a duty past the frame clamps to the end stop (never a runaway)");
+                // R156: this card asserted 0 where the law returns the FAR
+                // end stop — 100 % of a 20 ms frame is a 20 ms pulse, which
+                // clamps to 180 deg, never to "no travel".
+                SelfTest.Check(Math.Abs(ServoLaw.AngleFromDuty(100) - 180.0) < 1e-12
+                    && Math.Abs(ServoLaw.AngleFromDuty(-5)) < 1e-12,
+                    "R154/R156: a duty past either end of the frame clamps to that end stop (180 / 0, never a runaway)");
 
                 // stepper: 200 full steps/rev; 60 rpm full = 200 steps/s
                 SelfTest.Check(Math.Abs(StepperLaw.StepRateHz(60, StepperMode.Full) - 200.0) < 1e-12
@@ -40255,11 +40259,9 @@ steps:
                 SelfTest.Check(Math.Abs(StepperLaw.RpmFromStepRate(200, StepperMode.Full) - 60.0) < 1e-12,
                     "R154: step rate -> RPM is the inverse law");
                 double[] stepTable = StepperLaw.StepTable(1000, 16000, 1024);
-                int pulses = 0;
-                for (int i = 1; i < stepTable.Length; i++)
-                {
-                    if (stepTable[i] > 0.5 && stepTable[i - 1] < 0.5) pulses++;
-                }
+                // R156: the count is CYCLIC (the wrap is a rise too) — his
+                // log's "pulses=63" was this scan, not the table.
+                int pulses = StepperLaw.PulsesInTable(stepTable);
                 SelfTest.Check(stepTable.Length == 1024 && pulses == 64,
                     "R154: a 1 kHz step rate on a 16 kHz carrier is 64 pulses in a 1024-point table",
                     "pulses=" + pulses);
@@ -40338,7 +40340,9 @@ steps:
                     Info = desk[0]
                 };
                 MotorWireAction servoAction = MotorWire.Servo(pin, 90, 240000000.0);
-                double dutyOfCcr = 100.0 * servoAction.Ccr / (servoAction.Arr + 1.0);
+                // R156: read it back through the ONE percent law
+                double dutyOfCcr = MotorWire.DutyPercentOf(servoAction.Ccr, servoAction.Arr,
+                    pin.Info != null && pin.Info.IsNegative);
                 SelfTest.Check(Math.Abs(dutyOfCcr - 7.5) < 0.01,
                     "R154: a 90-degree servo command lands at 7.5 % duty on the wire",
                     "duty=" + dutyOfCcr.ToString("F6", CultureInfo.InvariantCulture));
@@ -40462,6 +40466,48 @@ steps:
                     && line.IndexOf("PB8", StringComparison.Ordinal) >= 0,
                     "R155: the dry run names the pin, the 50 Hz frame and the 7.5 % duty it would play",
                     line);
+                // ----------------------------------------------------------
+                // R156: HIS SCREEN. Every panel read 100 % — the motor laws
+                // speak PERCENT, the solver speaks a FRACTION, so 7.5
+                // clamped to the period. ONE conversion owns it now; these
+                // cards are the numbers his log asked for.
+                // ----------------------------------------------------------
+                SelfTest.Check(servoDry.Ccr == 4800
+                    && Math.Abs(MotorWire.DutyPercentOf(servoDry.Ccr, servoDry.Arr,
+                        dryPin.Info != null && dryPin.Info.IsNegative) - 7.5) < 1e-9,
+                    "R156: 90 deg on the wire is CCR 4800 = 7.5 % (not 64000 = 100 %)",
+                    "CCR=" + servoDry.Ccr.ToString(CultureInfo.InvariantCulture)
+                    + " duty=" + MotorWire.DutyPercentOf(servoDry.Ccr, servoDry.Arr, false)
+                        .ToString("0.####", CultureInfo.InvariantCulture));
+
+                double d0 = MotorWire.DutyPercentOf(
+                    MotorWire.Servo(dryPin, 0, 240000000.0).Ccr, servoDry.Arr, false);
+                double d180 = MotorWire.DutyPercentOf(
+                    MotorWire.Servo(dryPin, 180, 240000000.0).Ccr, servoDry.Arr, false);
+                SelfTest.Check(Math.Abs(d0 - 2.5) < 1e-9 && Math.Abs(d180 - 12.5) < 1e-9,
+                    "R156: the travel spans 2.5 %..12.5 % on the wire (0..180 deg)",
+                    d0.ToString("0.####", CultureInfo.InvariantCulture) + ".."
+                    + d180.ToString("0.####", CultureInfo.InvariantCulture));
+
+                var dcPin = new MotorPin
+                {
+                    OutputIndex = 0, Timer = 16, Channel = 1, PinName = "PB8", Info = dryDesk[0]
+                };
+                var dcSlot = new MotorSlot();   // the panel clamps through MaxDutyPercent
+                dcSlot.Pins.Add(dcPin);
+                MotorWireAction dcAction = MotorWire.Dc(dcSlot,
+                    DcLaw.DutyPercent(50.0, 8.0), true, 240000000.0, 20000.0, 100.0);
+                double dcDuty = MotorWire.DutyPercentOf(dcAction.Ccr, dcAction.Arr, false);
+                SelfTest.Check(Math.Abs(dcDuty - 54.0) < 0.01,
+                    "R156: a DC motor at 50 % speed (8 % stiction) sits at 54 % on the wire",
+                    dcDuty.ToString("0.####", CultureInfo.InvariantCulture));
+
+                double[] stepperShape = StepperLaw.StepTable(1000, 16000, 1024);
+                SelfTest.Check(StepperLaw.PulsesInTable(stepperShape) == 64,
+                    "R156: the pulse count is CYCLIC — his 63 was the scan, not the table",
+                    "pulses=" + StepperLaw.PulsesInTable(stepperShape)
+                        .ToString(CultureInfo.InvariantCulture));
+
                 string plan = MotorWire.DescribePlan(new[] { servoDry }, 240000000.0, "Servo PB8 → 90°");
                 SelfTest.Check(plan.IndexOf("DRY RUN", StringComparison.Ordinal) >= 0,
                     "R155: a dry-run plan is labelled as such (never mistaken for a real send)", plan);

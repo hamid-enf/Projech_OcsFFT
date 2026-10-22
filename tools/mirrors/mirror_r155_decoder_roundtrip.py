@@ -254,6 +254,21 @@ sp11 = spi_walk(spi_words([0x3C], 4, 1, 1), 1, 1)
 law(10, "SPI 1/1: the same builder serves CPOL=1/CPHA=1 (0x3C reads back)",
     sp11 == ["0x3C"], str(sp11))
 
+# 4b. R156: a longer frame at a second baud (the centre law must not depend
+#     on one lucky sampling rate)
+levels2 = []
+for level in uart_words("OcsFFT"):
+    levels2.extend([level] * 6)
+got2 = uart_walk(levels2, 6)
+law(12, "UART: 'OcsFFT' at 9600 with 6 samples per bit reads back in order",
+    got2 == ["0x%02X" % ord(c) for c in "OcsFFT"], str(got2))
+
+# 4c. the READ direction (his bench will ask for it)
+rows_r = i2c_walk(i2c_words((0x50 << 1) | 1, [0x01], 4))
+law(13, "I2C: a READ transaction decodes as 0x50 R + the byte (the LSB flip)",
+    "0x50 R" in [t for _, t in rows_r] and "0x01" in [t for _, t in rows_r],
+    str([t for _, t in rows_r]))
+
 # 5. the payload ceilings the panel shows
 def max_payload(bus, spb, bits=8):
     unit = {"i2c": 18 * spb, "spi": 16 * spb, "i2s": bits * 2 * spb}[bus]

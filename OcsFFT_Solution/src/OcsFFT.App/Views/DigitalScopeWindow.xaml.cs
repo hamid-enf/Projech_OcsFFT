@@ -129,8 +129,8 @@ namespace Enf.OcsFFT.App.Views
         {
             InitializeComponent();
 
-            // R154: the motor panels (servo / DC / stepper) live here.
-            MotorPanelHost.Content = BuildMotorPanel();
+            // R156: the motor tabs live in the LEFT dock, beside the rack.
+            InitMotorTabs();
             // R66: navigation toolbar over the lanes (the LA idiom).
             LaneZoomBar.Target = LaneChart;
             LaneChart.SetTimeAxisTitle("Time (s)");
@@ -1852,7 +1852,7 @@ namespace Enf.OcsFFT.App.Views
         private enum LanesDockSide { Left, Right, Top, Bottom }
 
         private LanesDockSide _lanesDock = LanesDockSide.Left;
-        private GridLength _lanesPanelSize = new GridLength(340);
+        private GridLength _lanesPanelSize = new GridLength(392);   // R156: wide enough for the motor tabs
 
         private void OnToggleLanesPanel(object sender, RoutedEventArgs e)
         {

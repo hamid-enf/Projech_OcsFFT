@@ -21,11 +21,12 @@ layout). Six action sites assigned it directly.
 
 ```csharp
 public static uint ArrOf(long arr)                                  // clamp 1..uint.MaxValue
-public static uint CcrOf(double duty, long arr, bool isNegative)     // solver long -> wire uint
+public static uint CcrOfPercent(double dutyPercent, long arr, bool isNegative)  // see R156
 ```
 
-Every action site now rides them (`Arr = ArrOf(plan.Arr)`, `Ccr = CcrOf(…)`),
-and **`check_r155` fails the whole class**: a raw `Arr = plan.Arr`, a bare
+Every action site now rides them (`Arr = ArrOf(plan.Arr)`, `Ccr = CcrOfPercent(…)` — renamed in R156,
+which also gave the converter its unit — percent in, not fraction), and
+**`check_r155` fails the whole class**: a raw `Arr = plan.Arr`, a bare
 `CcrForDuty` call or a bare cast anywhere in `MotorWire.cs` turns the battery
 red. A truncating cast is exactly the kind of bug that would surface as a
 *wrong frequency* on the bench, months later.

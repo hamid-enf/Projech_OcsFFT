@@ -188,6 +188,26 @@ namespace Enf.OcsFFT.Core.Motion
             return table;
         }
 
+        /// <summary>The pulses one loop of a table emits: the 0->1 edges,
+        /// counted CYCLICALLY. R156 (his log: "pulses=63" on a table that
+        /// plainly holds 64): a rising-edge scan from index 1 loses the
+        /// first pulse of a table that starts HIGH — the wrap from the
+        /// last entry back to entry 0 is a rise too. Both the self-test
+        /// and the dry run read the count from here now.</summary>
+        public static int PulsesInTable(double[] table)
+        {
+            if (table == null) throw new ArgumentNullException("table");
+            if (table.Length < 2) return 0;
+            int pulses = 0;
+            for (int i = 0; i < table.Length; i++)
+            {
+                int here = table[i] > 0.5 ? 1 : 0;
+                int before = table[(i + table.Length - 1) % table.Length] > 0.5 ? 1 : 0;
+                if (here == 1 && before == 0) pulses++;
+            }
+            return pulses;
+        }
+
         /// <summary>The coil table for a 4-wire stepper: four duty values
         /// (A+, A-, B+, B-) per step. The host clocks this — see the
         /// header's honest rate limit.</summary>

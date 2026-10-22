@@ -60,31 +60,6 @@
           </StackPanel>
         </GroupBox>
 
-        <!-- ======================= Motor panels (R154) =======================
-             Servo · DC · stepper, live inside the Digital Output window.
-             Collapsed by default: the chart owns the room until you ask. -->
-        <Expander x:Name="MotorExpander" DockPanel.Dock="Top" IsExpanded="False"
-                  Header="MOTORS — servo · DC · stepper" Margin="0,8,0,0"
-                  Foreground="{DynamicResource Brush.Text}"
-                  ToolTip="Servo (up to five), DC motors and steppers, driving the SAME board pins as the rack. Each motor claims its outputs; a claimed row shows as locked.">
-            <StackPanel Margin="4">
-                <TextBlock x:Name="MotorHeader" FontFamily="Consolas" FontSize="11.5"
-                           Foreground="{DynamicResource Brush.TextDim}"
-                           Text="MOTORS — no board: the panels run a DRY RUN (the plan, not the pin)" />
-                <!-- R155 (his rule: nothing is wired to a motor yet): with no
-                     board the send path prints the exact plan here instead of
-                     touching a pin — the whole motor path is testable dry. -->
-                <TextBox x:Name="DryRunBox" Visibility="Collapsed" IsReadOnly="True"
-                         FontFamily="Consolas" FontSize="11" Margin="0,4,0,0"
-                         Background="{DynamicResource Brush.Surface}"
-                         Foreground="{DynamicResource Brush.Text}"
-                         BorderBrush="{DynamicResource Brush.Border}"
-                         TextWrapping="Wrap" AcceptsReturn="True" MinHeight="40"
-                         ToolTip="The dry-run plan: every PSC/ARR/CCR the board WOULD receive, the real frequency it would play, and the pattern table's shape. Computed with no board and no wire." />
-                <ContentControl x:Name="MotorPanelHost" />
-            </StackPanel>
-        </Expander>
-
         <!-- R69: the rack panel docks to any side; the chart owns the rest. -->
         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
             <Button x:Name="LanesPanelToggle" MinWidth="106" MinHeight="34" Click="OnToggleLanesPanel"
@@ -117,7 +92,7 @@
              the chart is ALWAYS the centre cell; the rack editors dock to any side. -->
         <Grid>
             <Grid.ColumnDefinitions>
-                <ColumnDefinition x:Name="DockLeftCol" Width="340" />
+                <ColumnDefinition x:Name="DockLeftCol" Width="392" />   <!-- R156: the dock hosts the motor tabs too -->
                 <ColumnDefinition x:Name="DockLeftSplitCol" Width="Auto" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition x:Name="DockRightSplitCol" Width="0" />
@@ -133,12 +108,52 @@
 
             <!-- The PWM rack (timer groups + output rows built in code
                  from the board's descriptor), dockable + resizable -->
+            <!-- R156 (his order: the top expander was the wrong home): the LEFT
+                 dock is a NOTEBOOK — the timers keep their tab, and servo / DC /
+                 stepper get their own tabs beside it, the way the scope's right
+                 dock stacks its tools. Nothing opens above the chart any more. -->
             <Border x:Name="LanesPanel" Grid.Row="2" Grid.Column="0" Margin="0,10,0,0"
                     Background="#FF232329" BorderBrush="#FF3A3A42" BorderThickness="1"
                     CornerRadius="3" Visibility="Visible">
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
-                    <StackPanel x:Name="LanePanel" Margin="6" />
-                </ScrollViewer>
+                <DockPanel>
+                    <Border DockPanel.Dock="Bottom" BorderThickness="0,1,0,0" BorderBrush="#FF3A3A42">
+                        <StackPanel Margin="6,5,6,6">
+                            <TextBlock x:Name="MotorHeader" FontFamily="Consolas" FontSize="11"
+                                       TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}"
+                                       Text="MOTORS — outputs are shared with the rack; a claimed pin shows as locked" />
+                            <TextBox x:Name="DryRunBox" Visibility="Collapsed" IsReadOnly="True"
+                                     FontFamily="Consolas" FontSize="11" Margin="0,4,0,0" MaxHeight="118"
+                                     Background="{DynamicResource Brush.Surface}"
+                                     Foreground="{DynamicResource Brush.Text}"
+                                     BorderBrush="{DynamicResource Brush.Border}"
+                                     TextWrapping="Wrap" AcceptsReturn="True"
+                                     VerticalScrollBarVisibility="Auto"
+                                     ToolTip="The dry-run plan: every PSC/ARR/CCR the board WOULD receive, the real frequency it would play, and the pattern table's pulse count. Computed with no board and no wire." />
+                        </StackPanel>
+                    </Border>
+                    <TabControl x:Name="LaneDock" Margin="0">
+                        <TabItem Header="Rack">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <StackPanel x:Name="LanePanel" Margin="6" />
+                            </ScrollViewer>
+                        </TabItem>
+                        <TabItem Header="Servo" ToolTip="Up to five servos on the rack's PWM outputs: 50 Hz frame, 500–2500 µs, the duty is the angle — no DMA needed.">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <ContentControl x:Name="MotorServoHost" Margin="6,4,6,6" />
+                            </ScrollViewer>
+                        </TabItem>
+                        <TabItem Header="DC" ToolTip="DC motor: PWM duty + a DIR pin, an S-curve ramp, an honest stall-current estimate (Vs / R / Kv).">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <ContentControl x:Name="MotorDcHost" Margin="6,4,6,6" />
+                            </ScrollViewer>
+                        </TabItem>
+                        <TabItem Header="Stepper" ToolTip="Stepper: STEP/DIR on a driver, or 4/5-wire host-clocked phases (the honest 400 step/s ceiling).">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <ContentControl x:Name="MotorStepperHost" Margin="6,4,6,6" />
+                            </ScrollViewer>
+                        </TabItem>
+                    </TabControl>
+                </DockPanel>
             </Border>
             <GridSplitter x:Name="LanesSplitter" Grid.Row="2" Grid.Column="1" Width="4" Margin="2,10,2,0"
                           HorizontalAlignment="Center" VerticalAlignment="Stretch"

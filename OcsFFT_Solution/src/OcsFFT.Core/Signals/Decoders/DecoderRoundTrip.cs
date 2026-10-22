@@ -182,7 +182,15 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             };
             try { record(Uart("ENF", 115200, 4)); }
             catch (Exception ex) { fail++; sb.AppendLine("[FAIL] UART — " + ex.Message); }
+            // a second baud with a longer frame: the centre law must not
+            // depend on one lucky sampling rate
+            try { record(Uart("OcsFFT", 9600, 6)); }
+            catch (Exception ex) { fail++; sb.AppendLine("[FAIL] UART — " + ex.Message); }
             try { record(I2c(0x50, false, new byte[] { 0x41, 0x42 }, 4)); }
+            catch (Exception ex) { fail++; sb.AppendLine("[FAIL] I2C — " + ex.Message); }
+            // the READ direction rides the same byte engine (his bench will
+            // ask for it), and the address byte's LSB must flip
+            try { record(I2c(0x50, true, new byte[] { 0x01 }, 4)); }
             catch (Exception ex) { fail++; sb.AppendLine("[FAIL] I2C — " + ex.Message); }
             try { record(Spi(new byte[] { 0xA5, 0x5A }, 4, 0, 0)); }
             catch (Exception ex) { fail++; sb.AppendLine("[FAIL] SPI — " + ex.Message); }
