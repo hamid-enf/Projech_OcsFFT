@@ -25007,6 +25007,220 @@ def check_r164_partial_members():
     return problems
 
 
+# ---------------------------------------------------------------------------
+# R165: the other half of the split view -- a call must MATCH a declaration.
+# The CS0111 guard proves a member is declared once; this one proves every
+# unqualified call inside a type that spans several files lands on one of
+# those declarations with an argument count it can accept (CS7036/CS1501).
+# Split types are the risk zone: CaptureFile, DigitalScopeWindow, EnfDevice.
+# ---------------------------------------------------------------------------
+
+def _cs_arg_count(masked, original, open_at):
+    """Arguments in the call whose '(' is at open_at (0 for `()`).
+
+    Two traps this must survive, both found on the real tree:
+      - a masked STRING is whitespace, so `Corrupt("reason")` looked empty --
+        content is decided from the ORIGINAL text as well;
+      - a generic `Dictionary<string, object>` carries a comma that is not an
+        argument separator, so `<...>` is tracked as its own depth."""
+    paren = 0
+    angle = 0
+    square = 0
+    brace = 0
+    commas = 0
+    content = False
+    prev = ""
+    for j in range(open_at, len(masked)):
+        ch = masked[j]
+        if ch == "<" and (prev.isalnum() or prev in "_]>."):
+            angle += 1
+        elif ch == ">" and angle > 0:
+            angle -= 1
+        elif ch in "([{":
+            paren += ch == "("
+            square += ch == "["
+            brace += ch == "{"
+        elif ch in ")]}":
+            if ch == ")" and paren > 0:
+                paren -= 1
+                if paren == 0 and square == 0 and brace == 0 and angle == 0:
+                    return (commas + 1) if content else 0
+            square -= ch == "]"
+            brace -= ch == "}"
+        elif (ch == "," and paren == 1 and angle == 0 and square == 0
+              and brace == 0):
+            commas += 1
+        if not ch.isspace() or (j < len(original) and not original[j].isspace()):
+            if j > open_at:
+                content = True
+        if not ch.isspace():
+            prev = ch
+    return 0
+
+
+def _cs_arity_range(param_text, original=None):
+    """(min, max) accepted by a parameter list; max is None for `params`."""
+    parts = []
+    depth = 0
+    current = ""
+    for ch in param_text:
+        if ch in "<([{":
+            depth += 1
+        elif ch in ">)]}":
+            depth -= 1
+        if ch == "," and depth == 0:
+            parts.append(current)
+            current = ""
+        else:
+            current += ch
+    if current.strip():
+        parts.append(current)
+    low = 0
+    high = 0
+    optional = False
+    variadic = False
+    for part in parts:
+        piece = part.strip()
+        if not piece:
+            continue
+        high += 1
+        if piece.startswith("params "):
+            variadic = True
+        if "=" in piece:
+            optional = True
+        if not optional and not variadic:
+            low += 1
+    return low, (None if variadic else high)
+
+
+def cs_partial_arity_conflicts(files):
+    """[(type, name, seen_arity, path, line)] for an unqualified call inside a
+    type that spans several files, where no declaration of that name in the
+    WHOLE type accepts that many arguments."""
+    # 1) which types live in more than one file?
+    owners = {}
+    for path, text in files.items():
+        masked = _mask_csharp(text)
+        for m in re.finditer(r"\bpartial\s+(?:class|struct|interface)\s+([A-Za-z_]\w*)", masked):
+            owners.setdefault(m.group(1), set()).add(path)
+    split = set(name for name, paths in owners.items() if len(paths) > 1)
+    if not split:
+        return []
+
+    # 2) every declaration of every member of those types, across their files
+    declared = {}
+    decl_sites = set()
+    for path in set(p for name in split for p in owners[name]):
+        raw = files.get(path, "")
+        masked = _mask_csharp(raw)
+        for m in re.finditer(
+                r"\b(?:public|private|protected|internal)\s+(?:static\s+|sealed\s+|partial\s+|"
+                r"readonly\s+|const\s+|override\s+|virtual\s+|async\s+|new\s+|extern\s+|unsafe\s+)*"
+                r"[A-Za-z_][\w<>\[\],\.\?]*\s+([A-Za-z_]\w*)\s*\(", masked):
+            name = m.group(1)
+            open_at = m.end() - 1
+            depth = 0
+            close = open_at
+            for j in range(open_at, len(masked)):
+                if masked[j] == "(":
+                    depth += 1
+                elif masked[j] == ")":
+                    depth -= 1
+                    if depth == 0:
+                        close = j
+                        break
+            low, high = _cs_arity_range(masked[open_at + 1:close])
+            declared.setdefault(name, []).append((low, high))
+            decl_sites.add((path, open_at))
+
+    # 3) every unqualified call in those files must fit one of them
+    problems = []
+    for path in set(p for name in split for p in owners[name]):
+        raw = files.get(path, "")
+        masked = _mask_csharp(raw)
+        for m in re.finditer(r"(?<![\w.])([A-Za-z_]\w*)\s*\(", masked):
+            name = m.group(1)
+            if name not in declared:
+                continue
+            if (path, m.end() - 1) in decl_sites:
+                continue                       # the declaration, not a call
+            arity = _cs_arg_count(masked, raw, m.end() - 1)
+            if any(low <= arity and (high is None or arity <= high)
+                   for low, high in declared[name]):
+                continue
+            line = masked.count("\n", 0, m.start()) + 1
+            problems.append((name, arity, path, line))
+    return problems
+
+
+
+def check_r165_partial_call_arity():
+    """R165 — the other half of the split view: a call must fit a declaration.
+
+    R164 proved a member is declared ONCE; this proves every unqualified call
+    inside a type that spans several files lands on a declaration that can
+    accept that many arguments (CS7036/CS1501). His last three rounds were all
+    split-view errors (CS0136, CS0111, and the linker's budget), so the guard
+    covers the remaining shape of the same mistake instead of waiting for the
+    compiler to find it.
+
+    Also pins the API surface the Logic Analyzer actually uses: the echo type's
+    members, the capture result's members, and the exact arity of the verbs."""
+    problems = []
+    files = {}
+    root = os.path.join(SOLUTION, "src")
+    for dirpath, _dirnames, filenames in os.walk(root):
+        for filename in filenames:
+            if not filename.endswith(".cs"):
+                continue
+            path = os.path.join(dirpath, filename)
+            try:
+                files[path] = read_text(path).decode("utf-8-sig")
+            except Exception:
+                continue
+    if len(files) < 50:
+        problems.append("the arity sweep must read the solution (only %d files)" % len(files))
+    for name, arity, path, line in cs_partial_arity_conflicts(files)[:8]:
+        problems.append("%s:%d: %s() is called with %d argument(s) and no declaration in its "
+                        "type accepts that (CS7036/CS1501)"
+                        % (os.path.relpath(path, root), line, name, arity))
+
+    logic = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                   "EnfDevice.Logic.cs")).decode("utf-8-sig")
+    for token, why in (("public int DepthMax;", "the echo's budget field"),
+                       ("public ushort[] Words;", "the capture's words"),
+                       ("public bool Clamped", "the capture's clamp flag"),
+                       ("public int RequestedDepth;", "the requested depth"),
+                       ("public EnfLogicCapture CaptureRecord(", "the capture verb")):
+        if token not in logic:
+            problems.append("the logic surface must keep " + why)
+    window = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                    "LogicAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
+    for token, why in (("captured.Words", "the words the window plots"),
+                       ("captured.Clamped", "the clamp note"),
+                       ("captured.DepthMax", "the budget in the note"),
+                       ("captured.RequestedDepth", "the ask in the note")):
+        if token not in window:
+            problems.append("the analyzer must read " + why)
+    ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
+    if not app_version_at_least(ver, "0.1.267"):
+        problems.append("the app version must be 0.1.267 or newer")
+
+    # the mirror: the guard's DISCRIMINATION, not just its silence. A guard that
+    # never fires is worthless; one that fires on legal code is worse.
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r165_call_arity.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r165_call_arity.py must exist "
+                        "(the fixtures that prove the arity guard can fail)")
+    else:
+        run = subprocess.run([sys.executable, mirror],
+                             capture_output=True, text=True, timeout=120)
+        if run.returncode != 0:
+            problems.append("mirror_r165_call_arity must run clean (it pins both "
+                            "the catch and the legal cases):\n" + run.stdout.strip())
+    return problems
+
+
 CHECKS.extend([
     ("R264 the realtime round (the math mid-run anchor + the idempotent cursors + the ride's killer fix + the overview checkboxes + the FULL ADC chain to the real register)", check_r264_realtime_round),
     ("R265 the IFFT realtime round (the one-sided gate + the mid-flight belt + the ADC register readback + the Auto-scale Y move)", check_r265_ifft_realtime_round),
@@ -38011,6 +38225,7 @@ def check_r159_plan_text_csv_and_resume():
 
 
 CHECKS.extend([
+    ("R165 the split view's third shape: every unqualified call inside a type that spans several files must fit a declaration's arity (CS7036/CS1501), swept across CaptureFile / DigitalScopeWindow / EnfDevice — the last three rounds were all split-view errors (CS0136, CS0111, the linker budget), so the remaining shape is guarded before the compiler finds it; his `error.txt` is DATED, not re-fixed — its CS0111 names line 215 of EnfDevice.Logic.cs, where this tree declares nothing of the sort (that line was R163's), and the same log's memory card shows a SUCCESSFUL link (RAM_D1 33.67 KB free), so the log predates R164; and the API surface the Logic Analyzer reads (echo budget, capture words/clamp/ask) is pinned by name. Mirror: mirror_r165_call_arity.py (10)", check_r165_partial_call_arity),
     ("R164 his CS0111 (`Type 'EnfDevice' already defines a member called 'ReadU32'`): the R160 partial file had re-declared a helper the main file already owns — it is deleted, the one reader is used and now bounds-checks its offset (the logic echo feeds it lengths the board chose), and the whole solution is swept as ONE corpus so a method a single type declares twice across files is refused by name (nested chains included, so look-alike inner types stay quiet)", check_r164_partial_members),
     ("R163 his linker overflow (`.bss' will not fit in RAM_D1, by 129,376 bytes): the logic record stops being two 128 KB arrays and becomes ONE 96 KB pool (49,152 samples for one group, 24,576 per port for two), and the budget stops being guessed anywhere — the port reports it through a capacity hook, SET_LOGIC echoes it as tag 0x57, SET refuses an impossible depth at once (a silent port still refuses at ARM instead of recording short), and the host clamps with the ECHO and says the word 'clamped'. Mirror: mirror_r163_record_budget.py (29) + C battery 232/138", check_r163_record_budget),
     ("R162 his two build errors and their CLASSES: CS0136 (a nested block re-declared the enclosing block's `line` local — the R159 CSV loop against the R155 dry-run card) is fixed AND swept for across every .cs file in the solution by a brace-scope scanner that also catches CS0128; and the STM32 port's `h->Instance->NDTR` is now la_stream_ndtr(), because the H7 HAL declares `void *Instance` (verified in stm32h7xx_hal_dma.h) and his bench refused the inline member access", check_r162_scope_class),
