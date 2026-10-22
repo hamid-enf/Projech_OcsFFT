@@ -151,6 +151,7 @@ namespace Enf.OcsFFT.App.Views
             // zoom: walls of ~0, no unit anywhere). The span-aware TIME
             // formatter now owns it (s/ms/µs/ns by zoom, like a bench LA).
             LaneChart.SetTimeAxisTitle("Time");
+            UpdateDepthReadout();   // R157: the depth's cost is visible before the first capture
             // R123: no per-decoder windows to anchor anymore (R117's
             // double-click-to-window + the close-all sweep retired with
             // them) — a decoder's home is its tab + page in the dock.
@@ -241,7 +242,14 @@ namespace Enf.OcsFFT.App.Views
             // render frame), plus each decode refresh. The O(N) whole-list
             // Intersecting that rode every action now rides the database's
             // MaxSpan lookback index (O(log N + window)).
-            LaneChart.UserViewChanged += delegate { SyncTimelineWindow(); };
+            LaneChart.UserViewChanged += delegate { SyncTimelineWindow(); SyncRecordNavigator(); };
+            // R157: the record navigator drives the chart (both directions —
+            // the glass follows every pan/zoom, and dragging it moves the view).
+            RecordNav.ViewRequested += delegate(double from, double to)
+            {
+                LaneChart.SetViewWindow(from, to);
+                SyncRecordNavigator();
+            };
             TimelineStrip.EventClicked += OnTimelineEventClicked;
             // Pattern trigger qualifiers (6.5): one small combo per lane,
             // X/0/1/↑/↓, built here (the DigitalScope lane-row pattern).
@@ -309,6 +317,87 @@ namespace Enf.OcsFFT.App.Views
         // focused box owns its keys (typing a baud rate must never
         // fire a capture).
         // ==================================================================
+        // =================================================================
+        // R157 — the record navigator + deep records
+        // =================================================================
+
+        /// <summary>The whole capture lands in the navigator: its span and
+        /// a transition-density profile, one bucket per pixel column (a few
+        /// thousand ints — a 5 M-sample record costs kilobytes here, the
+        /// samples themselves stay in the chart's own store).</summary>
+        private void PublishRecordToNavigator(uint[] words)
+        {
+            if (RecordNav == null) return;
+            if (words == null || words.Length == 0)
+            {
+                RecordNav.SetRecord(0, null);
+                return;
+            }
+            int columns = RecordNav.ActualWidth > 8
+                ? (int)Math.Max(64, Math.Min(4096, RecordNav.ActualWidth))
+                : 1024;
+            int[] profile = RecordNavigator.DensityProfile(words, ChannelCatalog.DigitalInputCount, columns);
+            RecordNav.SetRecord(words.Length / Fs, profile);
+            RecordNav.SetView(0, words.Length / Fs);
+            if (RecordNavHeader != null)
+            {
+                RecordNavHeader.Text = "RECORD NAVIGATOR — " + words.Length.ToString("N0", CultureInfo.InvariantCulture)
+                    + " samples · " + (words.Length / Fs * 1e3).ToString("0.###", CultureInfo.InvariantCulture)
+                    + " ms · the whole record, drag to move / edges to zoom / double-click to fit";
+            }
+        }
+
+        /// <summary>The chart's window, mirrored into the glass.</summary>
+        private void SyncRecordNavigator()
+        {
+            if (RecordNav == null || LaneChart == null) return;
+            double from, to;
+            if (!LaneChart.TryGetViewWindow(out from, out to)) return;
+            RecordNav.SetView(from, to);
+        }
+
+        /// <summary>Depth selection: the label beside the combo says what
+        /// the record will cost and how long it lasts at 1 MS/s (the honest
+        /// arithmetic he can check before pressing Capture).</summary>
+        private void OnDepthChanged(object sender, SelectionChangedEventArgs e)
+        {
+            UpdateDepthReadout();
+        }
+
+        private void UpdateDepthReadout()
+        {
+            if (DepthReadout == null) return;
+            int depth = SelectedDepth();
+            double spent = depth / Fs;
+            DepthReadout.Text = depth.ToString("N0", CultureInfo.InvariantCulture) + " samples · "
+                + (depth * 4 / 1048576.0).ToString("0.#", CultureInfo.InvariantCulture) + " MB · "
+                + FormatSeconds(spent) + " at 1 MS/s";
+        }
+
+        /// <summary>Fit the whole record (F2 / the Fit button).</summary>
+        private void OnFitRecord(object sender, RoutedEventArgs e)
+        {
+            if (_capture == null) return;
+            double span = _capture.SampleCount / _capture.SampleRateHz;
+            LaneChart.SetViewWindow(0, span);
+            SyncRecordNavigator();
+            HintText.Text = "Fit: the whole " + FormatSeconds(span) + " record in view.";
+        }
+
+        /// <summary>Jump to the record's END (where the newest sample is —
+        /// the "live" edge of a deep capture).</summary>
+        private void OnGoToRecordEnd(object sender, RoutedEventArgs e)
+        {
+            if (_capture == null) return;
+            double span = _capture.SampleCount / _capture.SampleRateHz;
+            double from, to;
+            if (!LaneChart.TryGetViewWindow(out from, out to)) { from = 0; to = span; }
+            double window = Math.Max(span * 1e-6, to - from);
+            LaneChart.SetViewWindow(Math.Max(0, span - window), span);
+            SyncRecordNavigator();
+            HintText.Text = "End of the record — the newest sample is at the right edge.";
+        }
+
         private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
         {
             object focused = Keyboard.FocusedElement;
@@ -339,6 +428,60 @@ namespace Enf.OcsFFT.App.Views
                 e.Handled = true;
                 HintText.Text = "F — pattern search (Enter cycles the matches).";
             }
+            else if (e.Key == Key.Home || e.Key == Key.End || e.Key == Key.F2
+                || e.Key == Key.Left || e.Key == Key.Right
+                || e.Key == Key.Add || e.Key == Key.OemPlus
+                || e.Key == Key.Subtract || e.Key == Key.OemMinus)
+            {
+                // R157: the keyboard drives the record, the way every bench
+                // tool does — Home/End the ends, F2 fits, arrows pan by a
+                // tenth (Shift: by a page), +/- zoom around the centre.
+                NavigateByKey(e.Key);
+                e.Handled = true;
+            }
+        }
+
+
+        /// <summary>R157: one place for the keyboard's record navigation.</summary>
+        private void NavigateByKey(Key key)
+        {
+            if (_capture == null) { HintText.Text = "Capture first — then Home/End pan the record."; return; }
+            double record = _capture.SampleCount / _capture.SampleRateHz;
+            double from, to;
+            if (!LaneChart.TryGetViewWindow(out from, out to)) { from = 0; to = record; }
+            double span = Math.Max(record * 1e-6, to - from);
+            bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift;
+            switch (key)
+            {
+                case Key.Home:
+                    LaneChart.SetViewWindow(0, span);
+                    HintText.Text = "Home — the start of the record.";
+                    break;
+                case Key.End:
+                    LaneChart.SetViewWindow(Math.Max(0, record - span), record);
+                    HintText.Text = "End — the newest sample.";
+                    break;
+                case Key.F2:
+                    LaneChart.SetViewWindow(0, record);
+                    HintText.Text = "F2 — the whole record.";
+                    break;
+                case Key.Left:
+                case Key.Right:
+                    double step = span * (shift ? 1.0 : 0.1) * (key == Key.Left ? -1.0 : 1.0);
+                    double start = Math.Max(0, Math.Min(record - span, from + step));
+                    LaneChart.SetViewWindow(start, start + span);
+                    HintText.Text = (key == Key.Left ? "← " : "→ ") + (shift ? "a page" : "a tenth") + " back through the record.";
+                    break;
+                default:
+                    double centre = (from + to) / 2.0;
+                    double factor = (key == Key.Add || key == Key.OemPlus) ? 0.5 : 2.0;
+                    double newSpan = Math.Max(record * 1e-6, Math.Min(record, span * factor));
+                    double newFrom = Math.Max(0, Math.Min(record - newSpan, centre - newSpan / 2.0));
+                    LaneChart.SetViewWindow(newFrom, newFrom + newSpan);
+                    HintText.Text = (factor < 1 ? "Zoom in" : "Zoom out") + " around the centre.";
+                    break;
+            }
+            SyncRecordNavigator();
         }
 
         private void OnCapture(object sender, RoutedEventArgs e)
@@ -606,6 +749,10 @@ namespace Enf.OcsFFT.App.Views
             _capture = new LogicCapture(words, Fs, ChannelCatalog.DigitalInputCount);
             _laneEdgeCache.Clear();   // R106: the edge cache dies with its capture
             LaneChart.ShowCapture(words, Fs);   // R85 (S17b5-01/02): the budget FIFO + the pixel-bounded payload — a dense lane can no longer wrap the FIFO and lose its head
+            // R157: the WHOLE record, with a density profile, so a deep
+            // capture stays navigable (the profile is ints-per-column).
+            PublishRecordToNavigator(words);
+            UpdateDepthReadout();
             DecodeButton.IsEnabled = true;
             DecodeList.Items.Clear();
             _decodeRows.Clear();
@@ -3533,6 +3680,8 @@ namespace Enf.OcsFFT.App.Views
             {
                 case 0: return 1000;
                 case 2: return 100000;
+                case 3: return 1000000;
+                case 4: return 5000000;
                 default: return 10000;
             }
         }

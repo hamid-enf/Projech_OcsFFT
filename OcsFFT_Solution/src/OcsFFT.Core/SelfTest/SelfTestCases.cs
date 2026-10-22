@@ -40495,8 +40495,15 @@ steps:
                 };
                 var dcSlot = new MotorSlot();   // the panel clamps through MaxDutyPercent
                 dcSlot.Pins.Add(dcPin);
-                MotorWireAction dcAction = MotorWire.Dc(dcSlot,
+                // R157 (his build log, CS0029): DC returns the PWM action AND
+                // the DIR action — the duty lives on the FIRST one.
+                MotorWireAction[] dcActions = MotorWire.Dc(dcSlot,
                     DcLaw.DutyPercent(50.0, 8.0), true, 240000000.0, 20000.0, 100.0);
+                SelfTest.Check(dcActions.Length == 2
+                    && dcActions[1].Ccr == dcActions[1].Arr + 1,
+                    "R157: a DC run sends two actions — 54 % PWM and a FULL DIR line",
+                    "actions=" + dcActions.Length.ToString(CultureInfo.InvariantCulture));
+                MotorWireAction dcAction = dcActions[0];
                 double dcDuty = MotorWire.DutyPercentOf(dcAction.Ccr, dcAction.Arr, false);
                 SelfTest.Check(Math.Abs(dcDuty - 54.0) < 0.01,
                     "R156: a DC motor at 50 % speed (8 % stiction) sits at 54 % on the wire",

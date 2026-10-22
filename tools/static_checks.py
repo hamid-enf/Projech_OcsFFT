@@ -37031,8 +37031,8 @@ def check_r156_percent_law_and_left_dock():
         if host not in motors:
             problems.append("InitMotorTabs must fill " + host)
     ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
-    if "<Version>0.1.258</Version>" not in ver:
-        problems.append("the app version must be 0.1.258")
+    if not re.search(r"<Version>0\.1\.2(5[8-9]|[6-9]\d)</Version>", ver):
+        problems.append("the app version must be 0.1.258 or newer")
     mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r156_percent_law.py")
     if not os.path.exists(mirror):
         problems.append("tools/mirrors/mirror_r156_percent_law.py must exist")
@@ -37048,7 +37048,83 @@ def check_r156_percent_law_and_left_dock():
     return problems
 
 
+def check_r157_record_navigator_and_deep_records():
+    """R157 — his order: deep records, easy control, industrial display.
+
+    The Logic Analyzer gains a RECORD NAVIGATOR: the whole capture as a
+    transition-density profile with the live view drawn as a draggable
+    glass (click to go, drag to pan, edges to zoom, wheel to zoom,
+    double-click to fit). Deep records go to 1 M and 5 M samples with the
+    honest memory/duration line shown BEFORE the capture, and the keyboard
+    drives the record (Home/End/F2/arrows/+/-)."""
+    problems = []
+    nav = os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views", "RecordNavigator.cs")
+    if not os.path.exists(nav):
+        problems.append("Charting/Views/RecordNavigator.cs is missing")
+        text = ""
+    else:
+        text = read_text(nav).decode("utf-8-sig")
+    if text:
+        for token, why in (("public void SetRecord(double totalSeconds, int[] transitionBuckets)", "the record input"),
+                           ("public void SetView(double fromSeconds, double toSeconds)", "the view glass"),
+                           ("public event Action<double, double> ViewRequested", "the navigate event"),
+                           ("public static int[] DensityProfile(uint[] words, int laneCount, int bucketCount)", "the density profile"),
+                           ("protected override void OnMouseWheel(MouseWheelEventArgs e)", "wheel zoom"),
+                           ("protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)", "drag"),
+                           ("e.ClickCount == 2", "double-click to fit")):
+            if token not in text:
+                problems.append("RecordNavigator must carry " + why)
+        # the glass is never allowed outside the record
+        if "Math.Max(0, _totalSeconds - span)" not in text:
+            problems.append("the drag must clamp to the record (the glass never leaves it)")
+        if "Math.Log(1.0 + _buckets[i])" not in text:
+            problems.append("the density must be log-scaled (a quiet half stays visible)")
+
+    xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "LogicAnalyzerWindow.xaml")).decode("utf-8-sig")
+    for token, why in (("x:Name=\"RecordNav\"", "the navigator in the window"),
+                       ("x:Name=\"RecordNavHeader\"", "its header line"),
+                       ("x:Name=\"DepthReadout\"", "the honest depth/memory line"),
+                       ("x:Name=\"FitButton\"", "the Fit button"),
+                       ("x:Name=\"LiveEndButton\"", "the End button"),
+                       ("Content=\"5,000,000\"", "the 5 M depth")):
+        if token not in xaml:
+            problems.append("the Logic Analyzer must carry " + why)
+
+    cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "LogicAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
+    for token, why in (("private void PublishRecordToNavigator(uint[] words)", "the publish step"),
+                       ("private void SyncRecordNavigator()", "the two-way sync"),
+                       ("private void NavigateByKey(Key key)", "the keyboard navigation"),
+                       ("private void OnFitRecord(", "Fit"),
+                       ("private void OnGoToRecordEnd(", "End"),
+                       ("case 3: return 1000000;", "1 M"),
+                       ("case 4: return 5000000;", "5 M"),
+                       ("RecordNav.ViewRequested +=", "the navigator drives the chart"),
+                       ("LaneChart.UserViewChanged += delegate { SyncTimelineWindow(); SyncRecordNavigator(); };",
+                        "the chart drives the navigator")):
+        if token not in cs:
+            problems.append("LogicAnalyzerWindow must carry " + why)
+    if "DepthReadout.Text" not in cs:
+        problems.append("the depth readout must be written (samples · MB · duration)")
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r157_record_navigator.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r157_record_navigator.py must exist")
+    else:
+        import subprocess
+        import sys as _sys
+        try:
+            r = subprocess.run([_sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "0 failed" not in (r.stdout or ""):
+                problems.append("the R157 mirror did not pass:\n%s" % (r.stdout or "")[-700:])
+        except Exception as ex:
+            problems.append("the R157 mirror crashed: %r" % (ex,))
+    ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
+    if "<Version>0.1.259</Version>" not in ver:
+        problems.append("the app version must be 0.1.259")
+    return problems
+
+
 CHECKS.extend([
+    ("R157 the deep-record + navigator round (his order: «عمق رکورد دیتا … کنترلش خیلی راحت باشه»): the Logic Analyzer gets a RECORD NAVIGATOR — the whole capture as a log-scaled transition-density profile with the live view as a draggable glass (click to centre, drag to pan, edge-drag to zoom, wheel to zoom, double-click to fit, all clamped to the record); depths to 1 M and 5 M samples with the honest samples/MB/duration line BEFORE the capture; and keyboard navigation (Home/End/F2/arrows/+/−). Also his build log's CS0029 (DC returns two actions — PWM + DIR). Mirror: mirror_r157_record_navigator.py (16)", check_r157_record_navigator_and_deep_records),
     ("R156 his screen round (the panels all read 100 % and the pulse count said 63; and the motor tabs were in the wrong place): the UNIT law — every motor panel prints percent, the solver takes a fraction, so ONE conversion (CcrOfPercent) owns it and the whole class is pinned; the CYCLIC pulse count (StepperLaw.PulsesInTable — his 63 was a rising-edge scan missing the wrap); and his LAYOUT order — the motor panels left the top expander and became tabs in the LEFT dock beside the rack's timers, the way the scope's right dock stacks its tools. Mirror: mirror_r156_percent_law.py", check_r156_percent_law_and_left_dock),
     ("R155 the compile-fix + decoder-round-trip round (his dotnet log: six CS0266 in MotorWire — the solver's long ARR into the wire's uint; his plan: motors are only debugged until hardware day, and the protocols are proved by the logic analyzer's own decoders): ONE converter pair (ArrOf/CcrOf, clamped) carries every motor action site and the check fails the whole CLASS of error; DecoderRoundTrip builds UART/I2C/SPI frames with the generators and decodes them with the SAME decoders the LA window runs (the R155 harness bug — a 1-sample-per-bit UART stream at spb=4 — was caught by the mirror and is pinned); a Check-decoders button in the Logic Analyzer runs the matrix; the motor panels DRY-RUN when no board is connected (the exact PSC/ARR/CCR plan, printed, no pin touched). Mirror: mirror_r155_decoder_roundtrip.py (13)", check_r155_compile_fixes_and_decoder_roundtrip),
     ("R154 the motor + protocol round (his order: DC / servo / stepper control inside Digital Output, optimised in app AND firmware; the Run-pattern display bugs; the other protocols implemented and bench-tested later at the logic analyzer): Core/Motion (the servo 50 Hz law, stepper step-rate/pulse tables, DC ramp/stall current), MotorPlanner (one owner per pin, ONE PATTERN PER TIMER — enf_pwm.c's pat_by_tim — honest refusals), MotorWire (servo/DC/stepper plans on the verified SET_PWM + SET_PWM_PATTERN verbs), the three panels inside Digital Output sending through the one session + the R153 FIFO with the rack locking claimed pins, ProtocolWire (I2C/SPI/I2S onto real pins, one-timer law, the 4096 table ceiling), the preview repaint owner (signature + coalescing; Run/Stop queue instead of a silent drop), the chart's NO-DATA zone and view clamp, and the R154 self-test cards", check_r154_motors_and_protocols),
