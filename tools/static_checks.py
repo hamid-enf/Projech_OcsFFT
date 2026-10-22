@@ -24510,6 +24510,120 @@ def cs_scope_conflicts(text):
     return problems
 
 
+# ---------------------------------------------------------------------------
+# R164: the CS0111 class. His build refused:
+#   EnfDevice.Logic.cs(162,29): error CS0111: Type 'EnfDevice' already defines
+#   a member called 'ReadU32' with the same parameter types
+# -- a partial file (R160's logic plane) re-declared a helper that the main
+# file already owns. Nothing in a single file shows it; only the SPLIT view
+# does. So the law is checked across files: one type, one member signature.
+# ---------------------------------------------------------------------------
+
+_CS_TYPE_DECL = re.compile(
+    r"\b(class|struct|interface)\s+([A-Za-z_][A-Za-z0-9_]*)")
+_CS_METHOD_DECL = re.compile(
+    r"\b(?:public|private|protected|internal)\s+(?:static\s+|readonly\s+|override\s+|"
+    r"virtual\s+|sealed\s+|async\s+|unsafe\s+|extern\s+|new\s+|partial\s+)*"
+    r"[A-Za-z_][\w<>\[\],\.\?\s]*?\s([A-Za-z_][A-Za-z0-9_]*)\s*\(")
+
+
+def _cs_partial_type_spans(masked):
+    """[(start, end, name)] for every type body, innermost last."""
+    match = {}
+    stack = []
+    for i, ch in enumerate(masked):
+        if ch == "{":
+            stack.append(i)
+        elif ch == "}" and stack:
+            match[stack.pop()] = i
+    spans = []
+    for m in _CS_TYPE_DECL.finditer(masked):
+        brace = masked.find("{", m.end())
+        if brace < 0 or brace not in match:
+            continue
+        spans.append((brace, match[brace], m.group(2)))
+    spans.sort()
+    return spans
+
+
+def _cs_params(raw):
+    """A signature-stable view of a parameter list: its TYPES only."""
+    parts = []
+    depth = 0
+    current = ""
+    for ch in raw:
+        if ch in "<([":
+            depth += 1
+        elif ch in ">)]":
+            depth -= 1
+        if ch == "," and depth == 0:
+            parts.append(current)
+            current = ""
+        else:
+            current += ch
+    if current.strip():
+        parts.append(current)
+    types = []
+    for part in parts:
+        piece = part.split("=")[0].strip()
+        words = piece.replace("this ", "").replace("out ", "").replace("ref ", "").split()
+        if not words:
+            continue
+        types.append(" ".join(words[:-1]) if len(words) > 1 else words[0])
+    return ",".join(types)
+
+
+def cs_partial_member_conflicts(files):
+    """files: {path: text} -> [(name, [(path, line), ...])] for a method that
+    one type declares twice ACROSS FILES (CS0111). Same-file duplicates are
+    the compiler's own business (and cs_scope_conflicts covers the locals)."""
+    seen = {}
+    for path, text in files.items():
+        masked = _mask_csharp(text)
+        spans = _cs_partial_type_spans(masked)
+        if not spans:
+            continue
+        for m in _CS_METHOD_DECL.finditer(masked):
+            name = m.group(1)
+            if name in ("if", "for", "while", "switch", "catch", "using", "lock",
+                        "return", "new", "typeof", "sizeof", "nameof", "case"):
+                continue
+            # the FULL type chain: two nested `Parser` classes in different
+            # outer types are different types (the first cut of this check
+            # cried wolf on ExpressionEvaluator/PatternFormula because of it)
+            chain = [(start, end, type_name) for start, end, type_name in spans
+                     if start < m.start() < end]
+            chain.sort()
+            owner = None
+            if chain:
+                owner = (".".join(name for _s, _e, name in chain),)
+            if owner is None:
+                continue
+            # its own parameter list (balanced)
+            at = m.end() - 1
+            depth = 0
+            close = at
+            for j in range(at, len(masked)):
+                if masked[j] == "(":
+                    depth += 1
+                elif masked[j] == ")":
+                    depth -= 1
+                    if depth == 0:
+                        close = j
+                        break
+            key = (owner[0], name, _cs_params(masked[at + 1:close]))
+            line = masked.count("\n", 0, m.start()) + 1
+            seen.setdefault(key, []).append((path, line))
+    problems = []
+    for key, places in seen.items():
+        if len(places) < 2:
+            continue
+        if len(set(path for path, _line in places)) < 2:
+            continue                       # one file: the compiler's own catch
+        problems.append((key[1] + "(" + key[2] + ")", places))
+    return sorted(problems)
+
+
 def check_r160_logic_engine():
     """R160 — the LOGIC CAAPTURE engine (the Logic Analyzer's real source).
 
@@ -24845,6 +24959,51 @@ def check_r163_record_budget():
     ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
     if not app_version_at_least(ver, "0.1.265"):
         problems.append("the app version must be 0.1.265 or newer")
+    return problems
+
+
+def check_r164_partial_members():
+    """R164 — his CS0111, and the class behind it.
+
+    `EnfDevice.Logic.cs(162,29): Type 'EnfDevice' already defines a member
+    called 'ReadU32' with the same parameter types` -- a partial file
+    (R160's logic plane) re-declared a helper the main file already owned.
+    Nothing in ONE file shows it; only the split view does.
+
+    So: every .cs in the solution is scanned as one corpus, and a method a
+    single type declares twice across FILES is refused by name. The nested
+    types keep their chain, so two `Token` classes in different outer types
+    stay quiet (the check's first cut cried wolf on exactly that)."""
+    problems = []
+    files = {}
+    root = os.path.join(SOLUTION, "src")
+    for dirpath, _dirnames, filenames in os.walk(root):
+        for filename in filenames:
+            if not filename.endswith(".cs"):
+                continue
+            path = os.path.join(dirpath, filename)
+            try:
+                files[path] = read_text(path).decode("utf-8-sig")
+            except Exception:
+                continue
+    if len(files) < 50:
+        problems.append("the split-member sweep must read the solution (only %d files)" % len(files))
+    for name, places in cs_partial_member_conflicts(files)[:8]:
+        where = ", ".join("%s:%d" % (os.path.relpath(p, root), line) for p, line in places[:3])
+        problems.append("one type declares %s twice across files (CS0111): %s" % (name, where))
+    device = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                    "EnfDevice.Logic.cs")).decode("utf-8-sig")
+    if "private static uint ReadU32" in device:
+        problems.append("EnfDevice.Logic must USE the type's ReadU32, not declare a second one")
+    if "ReadU32(body, at + 2)" not in device:
+        problems.append("the logic echo parser must go through the one reader")
+    main = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                  "EnfDevice.cs")).decode("utf-8-sig")
+    if "o + 4 > d.Length" not in main:
+        problems.append("the one ReadU32 must name an out-of-range offset instead of reading past it")
+    ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
+    if not app_version_at_least(ver, "0.1.266"):
+        problems.append("the app version must be 0.1.266 or newer")
     return problems
 
 
@@ -37852,6 +38011,7 @@ def check_r159_plan_text_csv_and_resume():
 
 
 CHECKS.extend([
+    ("R164 his CS0111 (`Type 'EnfDevice' already defines a member called 'ReadU32'`): the R160 partial file had re-declared a helper the main file already owns — it is deleted, the one reader is used and now bounds-checks its offset (the logic echo feeds it lengths the board chose), and the whole solution is swept as ONE corpus so a method a single type declares twice across files is refused by name (nested chains included, so look-alike inner types stay quiet)", check_r164_partial_members),
     ("R163 his linker overflow (`.bss' will not fit in RAM_D1, by 129,376 bytes): the logic record stops being two 128 KB arrays and becomes ONE 96 KB pool (49,152 samples for one group, 24,576 per port for two), and the budget stops being guessed anywhere — the port reports it through a capacity hook, SET_LOGIC echoes it as tag 0x57, SET refuses an impossible depth at once (a silent port still refuses at ARM instead of recording short), and the host clamps with the ECHO and says the word 'clamped'. Mirror: mirror_r163_record_budget.py (29) + C battery 232/138", check_r163_record_budget),
     ("R162 his two build errors and their CLASSES: CS0136 (a nested block re-declared the enclosing block's `line` local — the R159 CSV loop against the R155 dry-run card) is fixed AND swept for across every .cs file in the solution by a brace-scope scanner that also catches CS0128; and the STM32 port's `h->Instance->NDTR` is now la_stream_ndtr(), because the H7 HAL declares `void *Instance` (verified in stm32h7xx_hal_dma.h) and his bench refused the inline member access", check_r162_scope_class),
     ("R161 two capture groups (his «ادامه» on the LA's real source): the board census's PLAN A becomes real — ONE pacing timer (TIM4) fires TWO DMA2 streams (Stream4 = GPIOH->IDR, Stream5 = GPIOD->IDR), so 14 lanes are simultaneous by construction; the lane map lives once (D0..D7 = PH8..PH15, D8..D13 = PD2..PD7 with PD0/PD1 untouched, an un-captured group reading zero) and is called by the port rather than re-implemented; a mask the board cannot read is refused at SET time; the record is one 128 KB budget so a second buffer halves the depth (65536 -> 32768) and the app CLAMPS to that number and says so, while trigger conditions on lanes the capture does not sample are reported as skipped. Mirror: mirror_r161_two_capture_groups.py (28); R163 replaced its two-buffer law with one pool", check_r161_two_capture_groups),

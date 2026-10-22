@@ -211,11 +211,5 @@ namespace Enf.OcsFFT.Transport
             }
             return echo;
         }
-
-        private static uint ReadU32(byte[] buffer, int at)
-        {
-            return (uint)(buffer[at] | (buffer[at + 1] << 8)
-                | (buffer[at + 2] << 16) | (buffer[at + 3] << 24));
-        }
     }
 }

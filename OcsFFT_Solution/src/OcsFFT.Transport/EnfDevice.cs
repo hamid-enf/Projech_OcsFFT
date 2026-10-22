@@ -2450,8 +2450,19 @@ namespace Enf.OcsFFT.Transport
             return System.Text.Encoding.ASCII.GetString(data, offset, len).TrimEnd('\0');
         }
 
+        /// <summary>Little-endian u32 from a response body. R164: the ONE
+        /// reader for this type (a second copy in a partial file is CS0111),
+        /// and it names an out-of-range offset instead of reading past it --
+        /// the logic echo's parser feeds it lengths the board chose.</summary>
         private static uint ReadU32(byte[] d, int o)
         {
+            if (d == null || o < 0 || o + 4 > d.Length)
+            {
+                throw new ArgumentException("A u32 at offset " + o.ToString(
+                    System.Globalization.CultureInfo.InvariantCulture)
+                    + " does not fit a " + (d == null ? 0 : d.Length).ToString(
+                        System.Globalization.CultureInfo.InvariantCulture) + "-byte body.");
+            }
             return (uint)(d[o] | (d[o + 1] << 8) | (d[o + 2] << 16) | (d[o + 3] << 24));
         }
 
