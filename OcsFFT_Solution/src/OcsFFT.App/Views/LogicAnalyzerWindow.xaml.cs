@@ -83,6 +83,9 @@ namespace Enf.OcsFFT.App.Views
             return brush;
         }
         private int _selectedInstance = -1;
+        // R158: the window-statistics index (cumulative lane edges)
+        private int[] _edgeCumulative;
+        private int _edgeBuckets;
         private readonly Dictionary<string, ComboBox> _pinMapCombos = new Dictionary<string, ComboBox>();
         // R106 (S17b4-04/S17b3-02, his V2 audit): the per-(capture, lane)
         // edge cache — the marker readout used to recompute Edges() on
@@ -242,7 +245,7 @@ namespace Enf.OcsFFT.App.Views
             // render frame), plus each decode refresh. The O(N) whole-list
             // Intersecting that rode every action now rides the database's
             // MaxSpan lookback index (O(log N + window)).
-            LaneChart.UserViewChanged += delegate { SyncTimelineWindow(); SyncRecordNavigator(); };
+            LaneChart.UserViewChanged += delegate { SyncTimelineWindow(); SyncRecordNavigator(); UpdateWindowStats(); };
             // R157: the record navigator drives the chart (both directions —
             // the glass follows every pan/zoom, and dragging it moves the view).
             RecordNav.ViewRequested += delegate(double from, double to)
@@ -320,6 +323,72 @@ namespace Enf.OcsFFT.App.Views
         // =================================================================
         // R157 — the record navigator + deep records
         // =================================================================
+
+        /// <summary>R158: the window's own statistics. A cumulative edge
+        /// count at 1/4096 of the record gives O(1) answers while dragging
+        /// the glass, even on 5 M samples; the resolution is named rather
+        /// than hidden (a bucket = 1/4096 of the record).</summary>
+        private void BuildWindowIndex(uint[] words)
+        {
+            _edgeCumulative = null;
+            _edgeBuckets = 0;
+            if (words == null || words.Length < 2) return;
+            int buckets = Math.Min(4096, words.Length);
+            var cumulative = new int[buckets + 1];
+            uint mask = ChannelCatalog.DigitalInputCount >= 32
+                ? uint.MaxValue : (1u << ChannelCatalog.DigitalInputCount) - 1u;
+            uint previous = words[0] & mask;
+            int count = 0;
+            for (int i = 1; i < words.Length; i++)
+            {
+                uint here = words[i] & mask;
+                if (here != previous)
+                {
+                    count++;
+                    previous = here;
+                }
+                int bucket = (int)((long)i * buckets / words.Length);
+                if (bucket >= 0 && bucket < buckets) cumulative[bucket + 1] = count;
+            }
+            // make the table monotonically filled (a bucket with no sample
+            // boundary keeps its predecessor's count)
+            for (int i = 1; i <= buckets; i++)
+            {
+                if (cumulative[i] < cumulative[i - 1]) cumulative[i] = cumulative[i - 1];
+            }
+            cumulative[buckets] = cumulative[buckets - 1];
+            _edgeCumulative = cumulative;
+            _edgeBuckets = buckets;
+        }
+
+        /// <summary>The visible window's numbers, refreshed with the glass.</summary>
+        private void UpdateWindowStats()
+        {
+            if (WindowStats == null || _capture == null) return;
+            double from, to;
+            if (!LaneChart.TryGetViewWindow(out from, out to) || to <= from) { WindowStats.Text = ""; return; }
+            double span = to - from;
+            double samples = span * _capture.SampleRateHz;
+            string edges = "—";
+            string rate = "";
+            if (_edgeCumulative != null && _edgeBuckets > 0)
+            {
+                double record = _capture.SampleCount / _capture.SampleRateHz;
+                int lo = (int)Math.Floor(from / record * _edgeBuckets);
+                int hi = (int)Math.Ceiling(to / record * _edgeBuckets);
+                lo = Math.Max(0, Math.Min(_edgeBuckets, lo));
+                hi = Math.Max(lo, Math.Min(_edgeBuckets, hi));
+                int count = _edgeCumulative[hi] - _edgeCumulative[lo];
+                edges = count.ToString("N0", CultureInfo.InvariantCulture);
+                if (span > 0)
+                {
+                    rate = " · " + (count / span).ToString("N0", CultureInfo.InvariantCulture) + " edges/s";
+                }
+            }
+            WindowStats.Text = "window " + FormatSeconds(span) + " · "
+                + samples.ToString("N0", CultureInfo.InvariantCulture) + " samples · "
+                + edges + " lane edges" + rate;
+        }
 
         /// <summary>The whole capture lands in the navigator: its span and
         /// a transition-density profile, one bucket per pixel column (a few
@@ -752,6 +821,8 @@ namespace Enf.OcsFFT.App.Views
             // R157: the WHOLE record, with a density profile, so a deep
             // capture stays navigable (the profile is ints-per-column).
             PublishRecordToNavigator(words);
+            BuildWindowIndex(words);
+            UpdateWindowStats();   // after the index exists (its numbers come from it)
             UpdateDepthReadout();
             DecodeButton.IsEnabled = true;
             DecodeList.Items.Clear();
@@ -806,6 +877,8 @@ namespace Enf.OcsFFT.App.Views
             StatsList.Items.Clear();
             LaneChart.ClearLaneBadges();   // D-4: no capture, no badges
             LaneChart.ClearMeasureRegions();   // D-6: the glass dies with the capture
+            BuildWindowIndex(null);
+            if (WindowStats != null) WindowStats.Text = "";
             MeasureCards.Children.Clear();
             _measureCards.Clear();
             DecodeButton.IsEnabled = false;
@@ -2620,6 +2693,54 @@ namespace Enf.OcsFFT.App.Views
             {
                 combo.SelectedIndex = index;
             }
+        }
+
+        /// <summary>R158 (his plan: test decoders/encoders on the analyzer):
+        /// the POST-CAPTURE ARM. Decode the record with the active decoder
+        /// and jump the view to the first row matching the decode filter.
+        /// Honest by construction: the record is already in memory, so this
+        /// is arithmetic on the decode, not a hardware trigger — the hint
+        /// says exactly that.</summary>
+        private void OnGoToDecodeMatch(object sender, RoutedEventArgs e)
+        {
+            if (_capture == null)
+            {
+                HintText.Text = "Capture first — then the decode match has a record to search.";
+                return;
+            }
+            int index = _selectedInstance;
+            if (index < 0 || index >= _instances.Count)
+            {
+                if (_instances.Count == 0)
+                {
+                    HintText.Text = "Add a decoder first (Add decoder) — then this button can jump to its first match.";
+                    return;
+                }
+                index = 0;
+            }
+            DecoderInstanceCfg cfg = _instances[index];
+            IDecoder decoder = _decoders[cfg.DecoderIndex];
+            string filter = DecodeFilterBox != null ? (DecodeFilterBox.Text ?? "").Trim() : "";
+            ProtocolHit hit = ProtocolTrigger.First(_capture, decoder, cfg.Config, filter);
+            if (!hit.Found)
+            {
+                HintText.Text = decoder.Name + ": no decoded row matches the filter ["
+                    + (filter.Length == 0 ? "any" : filter) + "] in this record — the table's filter shows what did decode.";
+                return;
+            }
+            double record = _capture.SampleCount / _capture.SampleRateHz;
+            double window = Math.Max(record * 1e-3, Math.Min(record, 1.0 / Math.Max(1.0, Fs) * 2000.0));
+            if (LaneChart.TryGetViewWindow(out double from, out double to) && to > from)
+            {
+                window = Math.Min(record, to - from);
+            }
+            double start = Math.Max(0, Math.Min(record - window, hit.Seconds - window * 0.25));
+            LaneChart.SetViewWindow(start, start + window);
+            SyncRecordNavigator();
+            HintText.Text = "Post-capture arm (" + decoder.Name + "): jumped to "
+                + hit.Kind + " [" + hit.Text + "] at "
+                + hit.Seconds.ToString("0.######", CultureInfo.InvariantCulture) + " s — "
+                + hit.Total + " match(es) in the record. The record is in memory; no board trigger was armed.";
         }
 
         /// <summary>R155 (his plan): the decoders' own self-check, with no

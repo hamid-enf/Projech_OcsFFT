@@ -40509,6 +40509,67 @@ steps:
                     "R156: a DC motor at 50 % speed (8 % stiction) sits at 54 % on the wire",
                     dcDuty.ToString("0.####", CultureInfo.InvariantCulture));
 
+                // ----------------------------------------------------------
+                // R158: the rack file (a tuned rack survives the window) and
+                // the post-capture protocol arm.
+                // ----------------------------------------------------------
+                var rackIn = new List<RackPin>
+                {
+                    new RackPin
+                    {
+                        Timer = 1, Channel = 1, Negative = false, DutyPercent = 42.5,
+                        Invert = true, Enabled = true, PatternKind = 3, PatternPoints = 512,
+                        PatternMin = 10, PatternMax = 90, PatternParam = 7,
+                        Formula = "x*2", Uart = "ENF test"
+                    },
+                    new RackPin { Timer = 17, Channel = 1, Negative = true, DutyPercent = 50 }
+                };
+                string rackText = RackFile.Save("his bench", rackIn);
+                RackDocument rackBack = RackFile.Load(rackText);
+                RackPin firstRack = rackBack.Rows.Count > 0 ? rackBack.Rows[0] : null;
+                SelfTest.Check(rackBack.Error == null && rackBack.Rows.Count == 2
+                    && firstRack != null && Math.Abs(firstRack.DutyPercent - 42.5) < 1e-9
+                    && firstRack.Invert && firstRack.PatternKind == 3
+                    && firstRack.PatternPoints == 512 && firstRack.PatternParam == 7
+                    && firstRack.Formula == "x*2" && firstRack.Uart == "ENF test",
+                    "R158: a rack file round-trips every field (duty, invert, pattern, formula, UART text)",
+                    rackBack.Error ?? ("rows=" + rackBack.Rows.Count.ToString(CultureInfo.InvariantCulture)));
+
+                RackDocument foreign = RackFile.Load("NOTARACK 9\nrow timer=1 channel=1 duty=50");
+                SelfTest.Check(foreign.Error != null && foreign.Rows.Count == 0,
+                    "R158: a foreign file is REFUSED whole (never half-applied)", foreign.Error ?? "");
+
+                RackDocument newer = RackFile.Load("ENFRACK 99\nrow timer=1 channel=1 duty=50");
+                SelfTest.Check(newer.Error != null && newer.Rows.Count == 0,
+                    "R158: a NEWER version is refused by name, not guessed", newer.Error ?? "");
+
+                RackDocument clamped = RackFile.Load("ENFRACK 1\nrow timer=1 channel=1 duty=250 points=99999 kind=42");
+                RackPin clampedRow = clamped.Rows.Count > 0 ? clamped.Rows[0] : null;
+                SelfTest.Check(clampedRow != null && clampedRow.DutyPercent == 100
+                    && clampedRow.PatternPoints == RackFile.MaxPoints && clampedRow.PatternKind == 0,
+                    "R158: out-of-range numbers are clamped to the sane law (duty 100, points 4096, kind 0)",
+                    clampedRow == null ? "no row" : clampedRow.DutyPercent.ToString("0.##", CultureInfo.InvariantCulture));
+
+                RackDocument broken = RackFile.Load("ENFRACK 1\nrow timer=0 channel=1 duty=10\nrow timer=1 channel=1 duty=33");
+                SelfTest.Check(broken.Error == null && broken.Rows.Count == 1 && broken.Warnings.Count >= 1,
+                    "R158: a bad row is REPORTED and skipped — the rest still loads",
+                    broken.Warnings.Count.ToString(CultureInfo.InvariantCulture) + " warning(s)");
+
+                // the post-capture protocol arm, on the round-trip harness's own frame
+                var armConfig = new DecoderConfig();
+                armConfig.MapPin(I2cDecoder.SclPin, I2cPattern.SclBit);
+                armConfig.MapPin(I2cDecoder.SdaPin, I2cPattern.SdaBit);
+                var armCapture = new LogicCapture(
+                    I2cPattern.ToWords(0x50 << 1, new byte[] { 0x41, 0x42 }, 4), 400000.0, 2);
+                ProtocolHit hit = ProtocolTrigger.First(armCapture, new I2cDecoder(), armConfig, "0x41");
+                SelfTest.Check(hit.Found && hit.Total == 1 && hit.Kind == "i2c-data"
+                    && Math.Abs(hit.Seconds - hit.Sample / 400000.0) < 1e-9,
+                    "R158: the post-capture arm finds the first decoded match (I2C data 0x41)",
+                    hit.ToString());
+                ProtocolHit missing = ProtocolTrigger.First(armCapture, new I2cDecoder(), armConfig, "0x77");
+                SelfTest.Check(!missing.Found && missing.Total == 0,
+                    "R158: no match says so (never a silent jump)", missing.ToString());
+
                 double[] stepperShape = StepperLaw.StepTable(1000, 16000, 1024);
                 SelfTest.Check(StepperLaw.PulsesInTable(stepperShape) == 64,
                     "R156: the pulse count is CYCLIC — his 63 was the scan, not the table",

@@ -84,6 +84,8 @@
                          builds UART/I2C/SPI frames, feeds them to the SAME
                          decoders this window runs, and compares. No board,
                          no probe — the builder and the decoder must agree. -->
+                    <Button x:Name="ArmDecodeButton" Content="Go to decode match" MinWidth="132" Margin="12,0,0,0" Click="OnGoToDecodeMatch"
+                            ToolTip="Post-capture arm: decode the record with the ACTIVE decoder and jump the view to the first row matching the decode filter (leave the filter empty for the first row of any kind). The record is already in memory, so nothing is lost — this is not a hardware trigger and does not pretend to be one." />
                     <Button x:Name="CheckDecodersButton" Content="Check decoders" MinWidth="118" Margin="12,0,0,0" Click="OnCheckDecoders"
                             ToolTip="Self-check with no hardware: the generators build a UART/I2C/SPI frame, the decoders in this window read it back, and the two are compared byte for byte. Run this after any decoder change, and before trusting a bench capture." />
                     <Button x:Name="ExportVcdButton" Content="Export VCD…" MinWidth="96" Margin="12,0,0,0" Click="OnExportVcd"
@@ -176,9 +178,14 @@
                          live view window. Click to go, drag to pan, drag an edge
                          to zoom, wheel to zoom, double-click to fit. Works at any
                          depth: the strip carries one int per pixel column. -->
-                    <TextBlock x:Name="RecordNavHeader" FontSize="10" Margin="2,0,0,3"
-                               Foreground="{DynamicResource Brush.TextDim}"
-                               Text="RECORD NAVIGATOR — whole capture · drag the glass to move, its edges to zoom, double-click to fit" />
+                    <DockPanel Margin="2,0,0,3">
+                        <TextBlock x:Name="WindowStats" DockPanel.Dock="Right" FontSize="10"
+                                   FontFamily="Consolas" Foreground="{DynamicResource Brush.Text}"
+                                   Text="" ToolTip="The visible window's own arithmetic: its span, how many samples it holds, the lane transitions inside it and the edge rate. Bucketed at 1/4096 of the record, so a 5 M-sample capture stays instant." />
+                        <TextBlock x:Name="RecordNavHeader" FontSize="10"
+                                   Foreground="{DynamicResource Brush.TextDim}"
+                                   Text="RECORD NAVIGATOR — whole capture · drag the glass to move, its edges to zoom, double-click to fit" />
+                    </DockPanel>
                     <charting:RecordNavigator x:Name="RecordNav" Height="46" Margin="0,0,0,6" />
                     <TextBlock x:Name="TimelineHeaderText" Text="{DynamicResource Str.EventTimeline}" FontSize="10" Margin="2,0,0,3"
                                Foreground="{DynamicResource Brush.TextDim}" />

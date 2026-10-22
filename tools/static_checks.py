@@ -37099,8 +37099,8 @@ def check_r157_record_navigator_and_deep_records():
                        ("case 3: return 1000000;", "1 M"),
                        ("case 4: return 5000000;", "5 M"),
                        ("RecordNav.ViewRequested +=", "the navigator drives the chart"),
-                       ("LaneChart.UserViewChanged += delegate { SyncTimelineWindow(); SyncRecordNavigator(); };",
-                        "the chart drives the navigator")):
+                       ("SyncTimelineWindow(); SyncRecordNavigator(); UpdateWindowStats();",
+                        "the chart drives the navigator (and the window statistics)")):
         if token not in cs:
             problems.append("LogicAnalyzerWindow must carry " + why)
     if "DepthReadout.Text" not in cs:
@@ -37118,12 +37118,110 @@ def check_r157_record_navigator_and_deep_records():
         except Exception as ex:
             problems.append("the R157 mirror crashed: %r" % (ex,))
     ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
-    if "<Version>0.1.259</Version>" not in ver:
-        problems.append("the app version must be 0.1.259")
+    if not re.search(r"<Version>0\.1\.2(59|[6-9]\d)</Version>", ver):
+        problems.append("the app version must be 0.1.259 or newer")
+    return problems
+
+
+def check_r158_rack_file_and_protocol_arm():
+    """R158 — the two gaps he asked to close, closed.
+
+    (1) DIGITAL OUTPUT's last gap: a tuned rack died with the window. It now
+    saves and loads a versioned TEXT file (ENFRACK 1): rows matched by
+    TIMER + CHANNEL + POLARITY, a foreign or newer file refused WHOLE, bad
+    rows reported and skipped, numbers clamped to the laws the panel
+    already enforces.
+    (2) THE LOGIC ANALYZER learns to JUMP: a post-capture arm decodes the
+    record with the active decoder and moves the view to the earliest row
+    matching the decode filter (honest label: the record is in memory, so
+    it is arithmetic, not a hardware trigger). The window's own statistics
+    (span, samples, lane edges, edge rate) ride the navigator's header,
+    computed from a 4096-bucket cumulative index so 5 M samples stay
+    instant."""
+    problems = []
+    core = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "RackFile.cs")
+    if not os.path.exists(core):
+        problems.append("Core/Signals/RackFile.cs is missing")
+        text = ""
+    else:
+        text = read_text(core).decode("utf-8-sig")
+    if text:
+        for token, why in (("public const string Magic = \"ENFRACK\"", "the magic"),
+                           ("public static string Save(string title, IEnumerable<RackPin> rows)", "Save"),
+                           ("public static RackDocument Load(string text)", "Load"),
+                           ("if (version > Version)", "the newer-version refusal"),
+                           ("public string Key", "the timer/channel/polarity identity")):
+            if token not in text:
+                problems.append("RackFile must carry " + why)
+    app = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "DigitalScopeWindow.RackFile.cs")
+    app_text = ""
+    if not os.path.exists(app):
+        problems.append("DigitalScopeWindow.RackFile.cs is missing")
+    else:
+        app_text = read_text(app).decode("utf-8-sig")
+        for token, why in (("private void SaveRackTo()", "the save body"),
+                           ("private void OpenRackFrom()", "the open body"),
+                           ("private List<RackPin> SnapshotRack()", "the snapshot"),
+                           ("missing.Add(state.Key)", "the skipped-row report"),
+                           ("SyncPatternRowUi(target);", "the loaded pattern re-labelled")):
+            if token not in app_text:
+                problems.append("the rack file UI must carry " + why)
+    rack_xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "DigitalScopeWindow.xaml")).decode("utf-8-sig")
+    for token, why in (("x:Name=\"SaveRackButton\"", "the Save rack button"),
+                       ("x:Name=\"OpenRackButton\"", "the Open rack button")):
+        if token not in rack_xaml:
+            problems.append("Digital Output must carry " + why)
+
+    arm = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "Decoders", "ProtocolTrigger.cs")
+    if not os.path.exists(arm):
+        problems.append("Decoders/ProtocolTrigger.cs is missing")
+        arm_text = ""
+    else:
+        arm_text = read_text(arm).decode("utf-8-sig")
+        for token, why in (("public static ProtocolHit First(", "First"),
+                           ("public static List<ProtocolHit> All(", "All"),
+                           ("public int Total", "the match count")):
+            if token not in arm_text:
+                problems.append("ProtocolTrigger must carry " + why)
+    la_xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "LogicAnalyzerWindow.xaml")).decode("utf-8-sig")
+    for token, why in (("x:Name=\"ArmDecodeButton\"", "the arm button"),
+                       ("x:Name=\"WindowStats\"", "the window statistics line")):
+        if token not in la_xaml:
+            problems.append("the Logic Analyzer must carry " + why)
+    la_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "LogicAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
+    for token, why in (("private void OnGoToDecodeMatch(", "the arm handler"),
+                       ("ProtocolTrigger.First(_capture, decoder, cfg.Config, filter)", "the arm call"),
+                       ("private void BuildWindowIndex(uint[] words)", "the cumulative edge index"),
+                       ("private void UpdateWindowStats()", "the window statistics"),
+                       ("no board trigger was armed", "the honest label")):
+        if token not in la_cs:
+            problems.append("LogicAnalyzerWindow must carry " + why)
+    cases = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig")
+    for token, why in (("R158: a rack file round-trips every field", "the round-trip card"),
+                       ("R158: a foreign file is REFUSED whole", "the refusal card"),
+                       ("R158: the post-capture arm finds the first decoded match", "the arm card")):
+        if token not in cases:
+            problems.append("the self-test must pin " + why)
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r158_rack_file_and_arm.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r158_rack_file_and_arm.py must exist")
+    else:
+        import subprocess
+        import sys as _sys
+        try:
+            r = subprocess.run([_sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "0 failed" not in (r.stdout or ""):
+                problems.append("the R158 mirror did not pass:\n%s" % (r.stdout or "")[-700:])
+        except Exception as ex:
+            problems.append("the R158 mirror crashed: %r" % (ex,))
+    ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
+    if "<Version>0.1.260</Version>" not in ver:
+        problems.append("the app version must be 0.1.260")
     return problems
 
 
 CHECKS.extend([
+    ("R158 the two remaining gaps closed (Digital Output's persistence + the Logic Analyzer's jump): the rack saves and loads a versioned ENFRACK text file (rows matched by timer+channel+polarity, a foreign or newer file refused whole, bad rows reported and skipped, numbers clamped), and the analyzer's post-capture ARM decodes the record with the active decoder and moves the view to the earliest row matching the decode filter — honestly labelled as arithmetic on an in-memory record, never a hardware trigger; plus the window's own statistics (span, samples, lane edges, edge rate) from a 4096-bucket cumulative index. Mirror: mirror_r158_rack_file_and_arm.py (14)", check_r158_rack_file_and_protocol_arm),
     ("R157 the deep-record + navigator round (his order: «عمق رکورد دیتا … کنترلش خیلی راحت باشه»): the Logic Analyzer gets a RECORD NAVIGATOR — the whole capture as a log-scaled transition-density profile with the live view as a draggable glass (click to centre, drag to pan, edge-drag to zoom, wheel to zoom, double-click to fit, all clamped to the record); depths to 1 M and 5 M samples with the honest samples/MB/duration line BEFORE the capture; and keyboard navigation (Home/End/F2/arrows/+/−). Also his build log's CS0029 (DC returns two actions — PWM + DIR). Mirror: mirror_r157_record_navigator.py (16)", check_r157_record_navigator_and_deep_records),
     ("R156 his screen round (the panels all read 100 % and the pulse count said 63; and the motor tabs were in the wrong place): the UNIT law — every motor panel prints percent, the solver takes a fraction, so ONE conversion (CcrOfPercent) owns it and the whole class is pinned; the CYCLIC pulse count (StepperLaw.PulsesInTable — his 63 was a rising-edge scan missing the wrap); and his LAYOUT order — the motor panels left the top expander and became tabs in the LEFT dock beside the rack's timers, the way the scope's right dock stacks its tools. Mirror: mirror_r156_percent_law.py", check_r156_percent_law_and_left_dock),
     ("R155 the compile-fix + decoder-round-trip round (his dotnet log: six CS0266 in MotorWire — the solver's long ARR into the wire's uint; his plan: motors are only debugged until hardware day, and the protocols are proved by the logic analyzer's own decoders): ONE converter pair (ArrOf/CcrOf, clamped) carries every motor action site and the check fails the whole CLASS of error; DecoderRoundTrip builds UART/I2C/SPI frames with the generators and decodes them with the SAME decoders the LA window runs (the R155 harness bug — a 1-sample-per-bit UART stream at spb=4 — was caught by the mirror and is pinned); a Check-decoders button in the Logic Analyzer runs the matrix; the motor panels DRY-RUN when no board is connected (the exact PSC/ARR/CCR plan, printed, no pin touched). Mirror: mirror_r155_decoder_roundtrip.py (13)", check_r155_compile_fixes_and_decoder_roundtrip),

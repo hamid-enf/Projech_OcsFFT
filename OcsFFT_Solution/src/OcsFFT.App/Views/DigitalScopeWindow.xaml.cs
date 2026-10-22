@@ -159,6 +159,11 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         // The board: caps in, rack out
         // ==================================================================
+        // R158: the rack file's handlers live in DigitalScopeWindow.RackFile.cs
+        // (the partial). These two are the names the XAML binds.
+        private void OnSaveRack(object sender, RoutedEventArgs e) { SaveRackTo(); }
+        private void OnOpenRack(object sender, RoutedEventArgs e) { OpenRackFrom(); }
+
         private void OnRefreshBoard(object sender, RoutedEventArgs e)
         {
             // R152: with no session, Refresh MEANS connect.

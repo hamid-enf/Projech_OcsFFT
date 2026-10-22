@@ -30,6 +30,11 @@
                 <Button x:Name="StopAllButton" Content="Stop all" MinWidth="80" Margin="8,0,0,0"
                         Click="OnStopAll"
                         ToolTip="Park every output (each pin returns to its idle level; a timer keeps running only while one of its outputs runs)." />
+                <!-- R158: the rack survives the window (a text file he can read) -->
+                <Button x:Name="SaveRackButton" Content="Save rack…" MinWidth="96" Margin="8,0,0,0" Click="OnSaveRack"
+                        ToolTip="Write the whole rack — every row's duty, inversion, enable and pattern (shape, table, formula or UART text) — to a .rack text file that finds the same pins on the next board." />
+                <Button x:Name="OpenRackButton" Content="Open rack…" MinWidth="96" Margin="4,0,0,0" Click="OnOpenRack"
+                        ToolTip="Load a .rack file. Rows are matched by TIMER + CHANNEL + POLARITY; a row this board does not have is reported and skipped, and a file this build does not understand is refused whole." />
                 <Button x:Name="RefreshButton" Content="Refresh board" MinWidth="102" Margin="8,0,0,0"
                         Click="OnRefreshBoard"
                         ToolTip="Re-read the live board (the scope session's device) and rebuild the rack from ITS descriptor." />
