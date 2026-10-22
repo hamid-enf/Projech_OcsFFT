@@ -2475,6 +2475,36 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        /// <summary>R155 (his plan): the decoders' own self-check, with no
+        /// hardware at all. The generators build a frame, the SAME decoder
+        /// instances this window runs read it back, and the bytes are
+        /// compared. A disagreement is a bug in one of the two, found here
+        /// instead of on the bench.</summary>
+        private void OnCheckDecoders(object sender, RoutedEventArgs e)
+        {
+            string report;
+            try
+            {
+                report = DecoderRoundTrip.RunMatrix();
+            }
+            catch (Exception ex)
+            {
+                report = "The decoder self-check could not run: " + ex.Message;
+            }
+            bool allPassed = report.IndexOf("[FAIL]", StringComparison.Ordinal) < 0;
+            Enf.OcsFFT.Core.Log.Info("decoder round trip: "
+                + (allPassed ? "all agree" : "MISMATCH") );
+            if (HintText != null)
+            {
+                HintText.Text = allPassed
+                    ? "Decoder self-check: the builders and the decoders agree (UART, I2C, SPI 0/0 and 1/1)."
+                    : "Decoder self-check found a MISMATCH — see the message.";
+            }
+            MessageBox.Show(report, "Decoder self-check (no hardware)",
+                MessageBoxButton.OK,
+                allPassed ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        }
+
         private void OnExportVcd(object sender, RoutedEventArgs e)
         {
             // R126 (E3.5): the FPGA interchange — the capture as a standard

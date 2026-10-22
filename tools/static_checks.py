@@ -36855,12 +36855,106 @@ def check_r154_motors_and_protocols():
     if not os.path.exists(watch):
         problems.append("CrashWatch.cs is missing (the Single-crash evidence)")
     ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
-    if "<Version>0.1.256</Version>" not in ver:
-        problems.append("the app version must be 0.1.256")
+    if not re.search(r"<Version>0\.1\.2(5[6-9]|[6-9]\d)</Version>", ver):
+        problems.append("the app version must be 0.1.256 or newer")
+    return problems
+
+
+def check_r155_compile_fixes_and_decoder_roundtrip():
+    """R155 — his build log + his plan.
+
+    (1) THE COMPILE ERRORS: six CS0266 in MotorWire.cs (the solver's
+    `long` ARR into the wire's `uint`). The fix is ONE converter pair
+    (ArrOf/CcrOf with the clamp) and every action site rides it — this
+    check fails if a raw `= plan.Arr` or a bare solver call ever comes
+    back (the class of error, not the six lines).
+
+    (2) THE DECODER ROUND TRIP (his plan: protocols are bench-tested on
+    the logic analyzer later, with an ESP32/STM32 peer): DecoderRoundTrip
+    builds frames with the SAME generators and checks them with the SAME
+    decoders the LA window runs; mirror_r155 pins the two halves.
+
+    (3) THE MOTOR DRY RUN (his rule: no motor hardware on the bench yet):
+    with no board the panels compute and PRINT the plan — the whole motor
+    path is testable without a single wire."""
+    problems = []
+    import re
+    wire_path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Motion", "MotorWire.cs")
+    if not os.path.exists(wire_path):
+        problems.append("Core/Motion/MotorWire.cs is missing")
+        wire = ""
+    else:
+        wire = read_text(wire_path).decode("utf-8-sig")
+    if wire:
+        for token, why in (("public static uint ArrOf(long arr)", "the long->uint ARR converter"),
+                           ("public static uint CcrOf(double duty, long arr, bool isNegative)",
+                            "the long->uint CCR converter"),
+                           ("public static string Describe(MotorWireAction action, double timerClockHz)",
+                            "the dry-run description")):
+            if token not in wire:
+                problems.append("MotorWire must carry " + why)
+        # the compile-error class: no raw assignment of the solver's long
+        if re.search(r"Arr\s*=\s*plan\.Arr", wire):
+            problems.append("a raw 'Arr = plan.Arr' is back (CS0266 — use ArrOf)")
+        if re.search(r"Ccr\s*=\s*\(uint\)\s*PwmClockSolver\.CcrForDuty", wire):
+            problems.append("a bare cast of CcrForDuty is back (use CcrOf — it clamps)")
+        if re.search(r"Ccr\s*=\s*PwmClockSolver\.CcrForDuty", wire):
+            problems.append("a bare CcrForDuty call is back (CS0266 — use CcrOf)")
+        sites = wire.count("Arr = ArrOf(plan.Arr)")
+        if sites < 6:
+            problems.append("all SIX motor action sites must ride ArrOf (found %d)" % sites)
+
+    trip = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "Decoders", "DecoderRoundTrip.cs")
+    if not os.path.exists(trip):
+        problems.append("Decoders/DecoderRoundTrip.cs is missing (the no-hardware decoder proof)")
+    else:
+        text = read_text(trip).decode("utf-8-sig")
+        for token, why in (("public static RoundTripVerdict Uart", "the UART round trip"),
+                           ("public static RoundTripVerdict I2c", "the I2C round trip"),
+                           ("public static RoundTripVerdict Spi", "the SPI round trip"),
+                           ("public static string RunMatrix()", "the LA button's body"),
+                           ("samplesPerBit", "the bit-expansion law (the R155 harness bug)")):
+            if token not in text:
+                problems.append("DecoderRoundTrip must carry " + why)
+    la_xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "LogicAnalyzerWindow.xaml")).decode("utf-8-sig")
+    if "CheckDecodersButton" not in la_xaml:
+        problems.append("the Logic Analyzer must offer the Check-decoders button")
+    la_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "LogicAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
+    if "DecoderRoundTrip.RunMatrix()" not in la_cs:
+        problems.append("the LA's Check-decoders button must run the round-trip matrix")
+    rack = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "DigitalScopeWindow.Motors.cs")).decode("utf-8-sig")
+    if "MotorWire.DescribePlan" not in rack:
+        problems.append("the motor panels must DRY-RUN when no board is connected")
+    rack_xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "DigitalScopeWindow.xaml")).decode("utf-8-sig")
+    if "DryRunBox" not in rack_xaml:
+        problems.append("the motor panel needs the dry-run readout (DryRunBox)")
+    cases = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig")
+    for token, why in (("R155: UART round trip", "the UART card"),
+                       ("R155: I2C round trip", "the I2C card"),
+                       ("R155: SPI round trip (mode 0/0)", "the SPI card"),
+                       ("R155: the dry run names the pin", "the dry-run card")):
+        if token not in cases:
+            problems.append("the self-test must pin " + why)
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r155_decoder_roundtrip.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r155_decoder_roundtrip.py must exist (mirror-first)")
+    else:
+        import subprocess
+        import sys as _sys
+        try:
+            r = subprocess.run([_sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "0 failed" not in (r.stdout or ""):
+                problems.append("the R155 mirror did not pass:\n%s" % (r.stdout or "")[-700:])
+        except Exception as ex:
+            problems.append("the R155 mirror crashed: %r" % (ex,))
+    ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
+    if "<Version>0.1.257</Version>" not in ver:
+        problems.append("the app version must be 0.1.257")
     return problems
 
 
 CHECKS.extend([
+    ("R155 the compile-fix + decoder-round-trip round (his dotnet log: six CS0266 in MotorWire — the solver's long ARR into the wire's uint; his plan: motors are only debugged until hardware day, and the protocols are proved by the logic analyzer's own decoders): ONE converter pair (ArrOf/CcrOf, clamped) carries every motor action site and the check fails the whole CLASS of error; DecoderRoundTrip builds UART/I2C/SPI frames with the generators and decodes them with the SAME decoders the LA window runs (the R155 harness bug — a 1-sample-per-bit UART stream at spb=4 — was caught by the mirror and is pinned); a Check-decoders button in the Logic Analyzer runs the matrix; the motor panels DRY-RUN when no board is connected (the exact PSC/ARR/CCR plan, printed, no pin touched). Mirror: mirror_r155_decoder_roundtrip.py (11)", check_r155_compile_fixes_and_decoder_roundtrip),
     ("R154 the motor + protocol round (his order: DC / servo / stepper control inside Digital Output, optimised in app AND firmware; the Run-pattern display bugs; the other protocols implemented and bench-tested later at the logic analyzer): Core/Motion (the servo 50 Hz law, stepper step-rate/pulse tables, DC ramp/stall current), MotorPlanner (one owner per pin, ONE PATTERN PER TIMER — enf_pwm.c's pat_by_tim — honest refusals), MotorWire (servo/DC/stepper plans on the verified SET_PWM + SET_PWM_PATTERN verbs), the three panels inside Digital Output sending through the one session + the R153 FIFO with the rack locking claimed pins, ProtocolWire (I2C/SPI/I2S onto real pins, one-timer law, the 4096 table ceiling), the preview repaint owner (signature + coalescing; Run/Stop queue instead of a silent drop), the chart's NO-DATA zone and view clamp, and the R154 self-test cards", check_r154_motors_and_protocols),
     ("R153 the serial-queue + chart-border round (his bench: the self-test died on a 4096-point upload, the Single button closes the app once in a while, serial traffic interferes between tools, the digital chart draws a slope after the data ends, zoom/pan/fit disagree, Apply hides until the panel is widened, Pattern Out still has its own window): the sixth home of the 4096 ceiling is compared; EnfDevice's command plane becomes a strict FIFO with an atomic upload lease; the lane chart names END OF DATA and clamps every view to it, leaves AutoRange permanently, batches Clear+Append and fits deterministically; Apply docks right and the lane mask rides the output index; CrashWatch + a Single breadcrumb + a guarded render frame make the intermittent close leave evidence; Pattern Out is retired into Digital Output. Mirror: mirror_r151_pwm_patterns.py (74)", check_r153_serial_queue_and_chart_laws),
     ("R152 the pattern-room + independence round (his R151 bench: 'patterns do not print on the chart', 'why must Run depend on the scope being on?!', 'the left rack is far too linear'): the board connection becomes the APP's (BoardSession — the scope borrows it, teardown returns it, the rack opens it itself; Digital Output works with the scope stopped/closed/never opened); the rack becomes per-output cards (identity line, full-width Live fader, pattern kind + labeled field pairs, the n box naming itself per shape, full-width Run pattern); the preview spans the whole pattern loop at an adaptive sample budget and draws the design for unticked rows too (an 'off' badge instead of a flat lie); the table ceiling grows 1024 -> 4096 in all five homes; sine gains cycles (n), four shapes join (GammaSine, Heartbeat, Exponential, seeded Random), a custom FORMULA kind (PatternFormula: x/u/i/n + functions) and a UART-TEXT kind (8N1 at carrier=baud) ride the same DMA engine. Mirror: mirror_r151_pwm_patterns.py (74)", check_r152_pattern_room_and_session),

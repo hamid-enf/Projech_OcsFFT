@@ -70,7 +70,17 @@
             <StackPanel Margin="4">
                 <TextBlock x:Name="MotorHeader" FontFamily="Consolas" FontSize="11.5"
                            Foreground="{DynamicResource Brush.TextDim}"
-                           Text="MOTORS — connect a board to allocate outputs" />
+                           Text="MOTORS — no board: the panels run a DRY RUN (the plan, not the pin)" />
+                <!-- R155 (his rule: nothing is wired to a motor yet): with no
+                     board the send path prints the exact plan here instead of
+                     touching a pin — the whole motor path is testable dry. -->
+                <TextBox x:Name="DryRunBox" Visibility="Collapsed" IsReadOnly="True"
+                         FontFamily="Consolas" FontSize="11" Margin="0,4,0,0"
+                         Background="{DynamicResource Brush.Surface}"
+                         Foreground="{DynamicResource Brush.Text}"
+                         BorderBrush="{DynamicResource Brush.Border}"
+                         TextWrapping="Wrap" AcceptsReturn="True" MinHeight="40"
+                         ToolTip="The dry-run plan: every PSC/ARR/CCR the board WOULD receive, the real frequency it would play, and the pattern table's shape. Computed with no board and no wire." />
                 <ContentControl x:Name="MotorPanelHost" />
             </StackPanel>
         </Expander>

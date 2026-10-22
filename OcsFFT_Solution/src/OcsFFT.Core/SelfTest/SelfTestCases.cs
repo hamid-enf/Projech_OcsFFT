@@ -40412,6 +40412,60 @@ steps:
                     && ProtocolWire.MaxPayloadBytes(ProtocolBus.SPI, 4, 8) == 64,
                     "R154: the payload ceiling is computed, not guessed (I2C 56, SPI 64 bytes)");
             }
+
+            // --------------------------------------------------------------
+            // R155: the DECODER ROUND TRIP — build a frame, feed it to the
+            // SAME decoders the Logic Analyzer runs, compare the bytes.
+            // No hardware: a disagreement is a real bug in one half, and
+            // it is caught before a wire exists (his plan: bench test on
+            // the LA, with an ESP32/STM32 peer, later).
+            // --------------------------------------------------------------
+            {
+                RoundTripVerdict uart = DecoderRoundTrip.Uart("ENF", 115200, 4);
+                SelfTest.Check(uart.Ok, "R155: UART round trip — 'ENF' at 115200 8N1 reads back",
+                    uart.Detail);
+                RoundTripVerdict i2c = DecoderRoundTrip.I2c(0x50, false, new byte[] { 0x41, 0x42 }, 4);
+                SelfTest.Check(i2c.Ok, "R155: I2C round trip — 0x50 W + two bytes decode in order",
+                    i2c.Detail);
+                RoundTripVerdict spi = DecoderRoundTrip.Spi(new byte[] { 0xA5, 0x5A }, 4, 0, 0);
+                SelfTest.Check(spi.Ok, "R155: SPI round trip (mode 0/0) — 0xA5 0x5A read back",
+                    spi.Detail);
+                RoundTripVerdict spi11 = DecoderRoundTrip.Spi(new byte[] { 0x3C }, 4, 1, 1);
+                SelfTest.Check(spi11.Ok, "R155: SPI round trip (mode 1/1) — the other edge family",
+                    spi11.Detail);
+                string matrix = DecoderRoundTrip.RunMatrix();
+                SelfTest.Check(matrix.IndexOf("[FAIL]", StringComparison.Ordinal) < 0,
+                    "R155: the whole decoder matrix agrees (the LA's Check-decoders button runs this)",
+                    matrix.Length > 400 ? matrix.Substring(0, 400) : matrix);
+            }
+
+            // --------------------------------------------------------------
+            // R155: the MOTOR DRY RUN — his rule (nothing is wired to a
+            // motor yet): the panels print the exact plan instead of
+            // touching a pin. The description must name the real
+            // frequency and duty the board WOULD play.
+            // --------------------------------------------------------------
+            {
+                var dryDesk = new List<Enf.OcsFFT.Core.Devices.PwmOutputInfo>
+                {
+                    new Enf.OcsFFT.Core.Devices.PwmOutputInfo { Timer = 16, Channel = 1, PinCode = 0x18, Flags = 0x18 }
+                };
+                var dryPin = new MotorPin
+                {
+                    OutputIndex = 0, Timer = 16, Channel = 1, PinName = "PB8",
+                    Info = dryDesk[0], Role = "PWM"
+                };
+                MotorWireAction servoDry = MotorWire.Servo(dryPin, 90, 240000000.0);
+                string line = MotorWire.Describe(servoDry, 240000000.0);
+                SelfTest.Check(line.IndexOf("50", StringComparison.Ordinal) >= 0
+                    && line.IndexOf("7.5", StringComparison.Ordinal) >= 0
+                    && line.IndexOf("PB8", StringComparison.Ordinal) >= 0,
+                    "R155: the dry run names the pin, the 50 Hz frame and the 7.5 % duty it would play",
+                    line);
+                string plan = MotorWire.DescribePlan(new[] { servoDry }, 240000000.0, "Servo PB8 → 90°");
+                SelfTest.Check(plan.IndexOf("DRY RUN", StringComparison.Ordinal) >= 0,
+                    "R155: a dry-run plan is labelled as such (never mistaken for a real send)", plan);
+            }
         }
     }
 

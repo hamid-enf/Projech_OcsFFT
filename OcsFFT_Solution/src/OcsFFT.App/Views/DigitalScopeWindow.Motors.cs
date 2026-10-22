@@ -663,7 +663,18 @@ namespace Enf.OcsFFT.App.Views
             EnfDevice board = SessionBoard();
             if (board == null || !_hardwareLive)
             {
-                HintText.Text = "Motors need a connected board (Refresh board) — nothing was sent.";
+                // R155 (his order: no motor hardware on the bench yet —
+                // «فقط دیباگشون می‌کنیم»): with no board the panel does a
+                // DRY RUN: the same plan is computed and printed (every
+                // PSC/ARR/CCR, the real frequency, the table's shape), and
+                // nothing touches a pin. The whole motor path is therefore
+                // testable before one wire exists.
+                HintText.Text = MotorWire.DescribePlan(actions, _timerClockHz, what).Trim();
+                if (DryRunBox != null)
+                {
+                    DryRunBox.Text = HintText.Text;
+                    DryRunBox.Visibility = Visibility.Visible;
+                }
                 return;
             }
             if (_applyBusy)

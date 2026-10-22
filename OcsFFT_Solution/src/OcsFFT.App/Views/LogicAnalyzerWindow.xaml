@@ -70,6 +70,12 @@
                     <Button x:Name="CaptureButton" Content="{DynamicResource Str.CaptureButton}" MinWidth="92" Margin="16,0,0,0" Click="OnCapture"
                             ToolTip="Capture — shortcut: Space" />
                     <Button x:Name="ClearButton" Content="{DynamicResource Str.Clear}" MinWidth="70" Margin="8,0,0,0" Click="OnClear" />
+                    <!-- R155 (his plan: prove the decoders before the bench):
+                         builds UART/I2C/SPI frames, feeds them to the SAME
+                         decoders this window runs, and compares. No board,
+                         no probe — the builder and the decoder must agree. -->
+                    <Button x:Name="CheckDecodersButton" Content="Check decoders" MinWidth="118" Margin="12,0,0,0" Click="OnCheckDecoders"
+                            ToolTip="Self-check with no hardware: the generators build a UART/I2C/SPI frame, the decoders in this window read it back, and the two are compared byte for byte. Run this after any decoder change, and before trusting a bench capture." />
                     <Button x:Name="ExportVcdButton" Content="Export VCD…" MinWidth="96" Margin="12,0,0,0" Click="OnExportVcd"
                             ToolTip="Write the capture as a Value Change Dump (.vcd) — opens in GTKWave, Icarus, ModelSim and Vivado (the FPGA path)." />
                     <Button x:Name="SaveSessionButton" Content="Save session…" MinWidth="100" Margin="12,0,0,0" Click="OnSaveLaSession"

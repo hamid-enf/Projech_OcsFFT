@@ -41,6 +41,27 @@ namespace Enf.OcsFFT.Core.Motion
     /// (an unsolvable frequency, a table that cannot be exact).</summary>
     public static class MotorWire
     {
+        /// <summary>R155 (his build log — CS0266 x6): the solver speaks
+        /// `long` ARR (a 32-bit timer can reach 2^32), the wire's plan is
+        /// `uint`. ONE converter does the clamp, so no call site can
+        /// silently truncate an ARR into a wrong frequency.</summary>
+        public static uint ArrOf(long arr)
+        {
+            if (arr < 1) return 1;
+            if (arr > uint.MaxValue) return uint.MaxValue;
+            return (uint)arr;
+        }
+
+        /// <summary>The compare value as the wire carries it (uint), from
+        /// the solver's long — clamped to the same range.</summary>
+        public static uint CcrOf(double duty, long arr, bool isNegative)
+        {
+            long ccr = PwmClockSolver.CcrForDuty(duty, arr, isNegative);
+            if (ccr < 0) return 0;
+            if (ccr > uint.MaxValue) return uint.MaxValue;
+            return (uint)ccr;
+        }
+
         /// <summary>SERVO: 50 Hz frame, duty from the angle. One static
         /// duty per frame — no DMA (the pulse is the duty itself).</summary>
         public static MotorWireAction Servo(MotorPin pin, double angleDeg, double timerClockHz)
@@ -58,9 +79,8 @@ namespace Enf.OcsFFT.Core.Motion
             {
                 Pin = pin,
                 Psc = plan.Psc,
-                Arr = plan.Arr,
-                Ccr = (uint)PwmClockSolver.CcrForDuty(duty, plan.Arr,
-                    pin.Info != null && pin.Info.IsNegative),
+                Arr = ArrOf(plan.Arr),
+                Ccr = CcrOf(duty, plan.Arr, pin.Info != null && pin.Info.IsNegative),
                 Dtg = 0,
                 Invert = 0
             };
@@ -105,9 +125,8 @@ namespace Enf.OcsFFT.Core.Motion
             {
                 Pin = slot.Pins[0],
                 Psc = plan.Psc,
-                Arr = plan.Arr,
-                Ccr = (uint)PwmClockSolver.CcrForDuty(duty, plan.Arr,
-                    slot.Pins[0].Info != null && slot.Pins[0].Info.IsNegative),
+                Arr = ArrOf(plan.Arr),
+                Ccr = CcrOf(duty, plan.Arr, slot.Pins[0].Info != null && slot.Pins[0].Info.IsNegative),
                 Dtg = 0,
                 Invert = 0
             };
@@ -115,8 +134,8 @@ namespace Enf.OcsFFT.Core.Motion
             {
                 Pin = slot.Pins[1],
                 Psc = plan.Psc,
-                Arr = plan.Arr,
-                Ccr = (uint)PwmClockSolver.CcrForDuty(forward ? 100.0 : 0.0, plan.Arr,
+                Arr = ArrOf(plan.Arr),
+                Ccr = CcrOf(forward ? 100.0 : 0.0, plan.Arr,
                     slot.Pins[1].Info != null && slot.Pins[1].Info.IsNegative),
                 Dtg = 0,
                 Invert = 0
@@ -148,9 +167,8 @@ namespace Enf.OcsFFT.Core.Motion
             {
                 Pin = slot.Pins[0],
                 Psc = plan.Psc,
-                Arr = plan.Arr,
-                Ccr = (uint)PwmClockSolver.CcrForDuty(50.0, plan.Arr,
-                    slot.Pins[0].Info != null && slot.Pins[0].Info.IsNegative),
+                Arr = ArrOf(plan.Arr),
+                Ccr = CcrOf(50.0, plan.Arr, slot.Pins[0].Info != null && slot.Pins[0].Info.IsNegative),
                 Dtg = 0,
                 Invert = 0,
                 PatternTable = table,
@@ -160,8 +178,8 @@ namespace Enf.OcsFFT.Core.Motion
             {
                 Pin = slot.Pins[1],
                 Psc = plan.Psc,
-                Arr = plan.Arr,
-                Ccr = (uint)PwmClockSolver.CcrForDuty(forward ? 100.0 : 0.0, plan.Arr,
+                Arr = ArrOf(plan.Arr),
+                Ccr = CcrOf(forward ? 100.0 : 0.0, plan.Arr,
                     slot.Pins[1].Info != null && slot.Pins[1].Info.IsNegative),
                 Dtg = 0,
                 Invert = 0
@@ -197,14 +215,68 @@ namespace Enf.OcsFFT.Core.Motion
                 {
                     Pin = slot.Pins[i],
                     Psc = plan.Psc,
-                    Arr = plan.Arr,
-                    Ccr = (uint)PwmClockSolver.CcrForDuty(duty, plan.Arr,
+                    Arr = ArrOf(plan.Arr),
+                    Ccr = CcrOf(duty, plan.Arr,
                         slot.Pins[i].Info != null && slot.Pins[i].Info.IsNegative),
                     Dtg = 0,
                     Invert = 0
                 });
             }
             return actions.ToArray();
+        }
+
+
+        /// <summary>R155 (his order: «سخت‌افزار موتور وصل نمی‌کنم — فعلا
+        /// فقط دیباگ و تست عملکرد کلی»): the DRY RUN. One honest line per
+        /// action, computed from the same plan the wire would carry — no
+        /// board, no pin, no current. This is what the panels print when
+        /// no board is connected, so the whole motor path can be checked
+        /// (frequencies, duties, table shape) before anything is wired.</summary>
+        public static string Describe(MotorWireAction action, double timerClockHz)
+        {
+            if (action == null) throw new ArgumentNullException("action");
+            double period = action.Arr + 1.0;
+            double duty = 100.0 * action.Ccr / period;
+            double hz = timerClockHz / ((action.Psc + 1.0) * period);
+            var sb = new System.Text.StringBuilder();
+            sb.Append("TIM").Append(action.Pin.Timer)
+              .Append(" CH").Append(action.Pin.Channel)
+              .Append(action.Pin.Info != null && action.Pin.Info.IsNegative ? "N" : "")
+              .Append(" · ").Append(action.Pin.PinName)
+              .Append(" · ").Append(hz.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)).Append(" Hz")
+              .Append(" · PSC ").Append(action.Psc).Append(" ARR ").Append(action.Arr)
+              .Append(" · CCR ").Append(action.Ccr)
+              .Append(" (").Append(duty.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)).Append(" %)");
+            if (action.IsPattern)
+            {
+                int high = 0;
+                foreach (uint word in action.PatternTable)
+                {
+                    if (word > action.Arr / 2) high++;
+                }
+                sb.Append(" · TABLE ").Append(action.PatternPoints).Append(" points, ")
+                  .Append(high).Append(" high, loop ")
+                  .Append((action.PatternPoints * (action.Psc + 1.0) * period / timerClockHz)
+                      .ToString("0.####", System.Globalization.CultureInfo.InvariantCulture))
+                  .Append(" s");
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>R155: the whole plan as text (the dry run's body).</summary>
+        public static string DescribePlan(IEnumerable<MotorWireAction> actions, double timerClockHz, string what)
+        {
+            if (actions == null) throw new ArgumentNullException("actions");
+            var sb = new System.Text.StringBuilder();
+            sb.Append("DRY RUN (no board) — ").AppendLine(what ?? "");
+            int n = 0;
+            foreach (MotorWireAction action in actions)
+            {
+                sb.Append("  ").AppendLine(Describe(action, timerClockHz));
+                n++;
+            }
+            if (n == 0) sb.AppendLine("  (no actions)");
+            return sb.ToString();
         }
 
         /// <summary>The honest ceiling for a host-clocked 4-wire stepper:
