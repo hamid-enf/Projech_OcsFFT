@@ -107,6 +107,7 @@ namespace Enf.OcsFFT.App.Views
         private double _previewSpanSeconds;   // the rendered window (markers)
         private bool _building;               // rack construction guard
 
+
         // R148: the ASSUMED board (design/preview only — Apply locked).
         // The EWB-STM32H743-NANO-FULL V6.0 plan-A table; a live board's
         // own descriptor always replaces it.
@@ -163,6 +164,9 @@ namespace Enf.OcsFFT.App.Views
         // (the partial). These two are the names the XAML binds.
         private void OnSaveRack(object sender, RoutedEventArgs e) { SaveRackTo(); }
         private void OnOpenRack(object sender, RoutedEventArgs e) { OpenRackFrom(); }
+        // R159: the computed plan leaves the screen (file + clipboard)
+        private void OnExportPlan(object sender, RoutedEventArgs e) { ExportRackPlanToFile(); }
+        private void OnCopyPlan(object sender, RoutedEventArgs e) { CopyRackPlanToClipboard(); }
 
         private void OnRefreshBoard(object sender, RoutedEventArgs e)
         {
@@ -331,6 +335,9 @@ namespace Enf.OcsFFT.App.Views
             // R154: the motor planner is rebuilt from THIS board's
             // descriptor; every motor claim dies with the old board.
             ResetMotorsFor(outputs);
+            // R159: bring the previous session's rack back (once per board
+            // identity — the assumed list first, then the live descriptor).
+            RestoreLastRack(_hardwareLive ? "live" : "assumed");
         }
 
         private static string DefaultFrequency(int timer)
@@ -1825,6 +1832,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnWindowClosed(object sender, EventArgs e)
         {
+            SaveLastRackOnClose();   // R159: the rack survives the window
             Enf.OcsFFT.App.Services.BoardSession.Error -= OnBoardSessionError;
             _statusTimer.Stop();
             Workbench.Current.SetBusy(WorkbenchInstruments.DigitalScope, false, null);

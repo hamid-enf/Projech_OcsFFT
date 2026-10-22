@@ -40555,6 +40555,74 @@ steps:
                     "R158: a bad row is REPORTED and skipped — the rest still loads",
                     broken.Warnings.Count.ToString(CultureInfo.InvariantCulture) + " warning(s)");
 
+                // ----------------------------------------------------------
+                // R159: the computed plan as text, the raw record as CSV,
+                // and the two app-data slots the windows resume from.
+                // ----------------------------------------------------------
+                var planGroup = new RackPlanGroup
+                {
+                    Timer = 16, TargetHz = 16000, Psc = 0, Arr = 14999,
+                    ActualHz = 16000, ErrorPpm = 0
+                };
+                planGroup.Rows.Add(new RackPlanRow
+                {
+                    Pin = "PB8", Channel = 1, DutyPercent = 7.5, Enabled = true
+                });
+                planGroup.Rows.Add(new RackPlanRow
+                {
+                    Pin = "PB9", Channel = 1, Negative = true, DutyPercent = 50,
+                    Invert = true, PatternPoints = 1024, DeadNanos = 500
+                });
+                string planText = RackPlanText.Describe(new[] { planGroup }, 240000000.0, "self-test rack");
+                SelfTest.Check(planText.IndexOf("PSC 0", StringComparison.Ordinal) >= 0
+                    && planText.IndexOf("ARR 14999", StringComparison.Ordinal) >= 0
+                    && planText.IndexOf("CCR 1125", StringComparison.Ordinal) >= 0
+                    && planText.IndexOf("pattern 1024 pts", StringComparison.Ordinal) >= 0
+                    && planText.IndexOf("dead 500 ns", StringComparison.Ordinal) >= 0,
+                    "R159: the plan document carries PSC/ARR per timer and CCR/pattern/dead-time per pin",
+                    planText.Length > 300 ? planText.Substring(0, 300) : planText);
+                SelfTest.Check(RackPlanText.CcrOf(50, 14999, false) == 7500
+                    && RackPlanText.CcrOf(50, 14999, true) == 7500
+                    && RackPlanText.CcrOf(100, 14999, false) == 15000,
+                    "R159: the plan's CCR obeys the same solver law as the wire (50 % = 7500, an N is inverted)");
+
+                string csvPath = System.IO.Path.Combine(System.IO.Path.GetTempPath(),
+                    "enf-r159-" + Guid.NewGuid().ToString("N") + ".csv");
+                try
+                {
+                    var csvWords = new uint[200];
+                    for (int i = 0; i < csvWords.Length; i++)
+                    {
+                        csvWords[i] = (uint)((i / 50) % 2 == 0 ? 1u : 0u);   // 3 changes
+                    }
+                    var csvCapture = new LogicCapture(csvWords, 1000000.0, 1);
+                    int runLength = LogicCsvExport.SaveRunLength(csvPath, csvCapture);
+                    string[] lines = System.IO.File.ReadAllLines(csvPath);
+                    int headerLines = 0;
+                    foreach (string line in lines)
+                    {
+                        if (line.StartsWith("#", StringComparison.Ordinal)) headerLines++;
+                    }
+                    // the first sample is always a row, then one per change:
+                    // 3 changes -> 4 rows (+ 2 header lines)
+                    SelfTest.Check(runLength == 4 && headerLines == 2 && lines.Length == 4 + 2,
+                        "R159: the run-length CSV writes one row per change (first sample + 3 changes)",
+                        "rows=" + runLength.ToString(CultureInfo.InvariantCulture)
+                        + " lines=" + lines.Length.ToString(CultureInfo.InvariantCulture));
+                    int gridRows = LogicCsvExport.SaveSamples(csvPath, csvCapture, 50);
+                    SelfTest.Check(gridRows == 5 && LogicCsvExport.StrideFor(5000000, 200000) == 25,
+                        "R159: the uniform grid honours the stride (200 samples / 50 = 4 + the last sample)",
+                        "rows=" + gridRows.ToString(CultureInfo.InvariantCulture));
+                }
+                finally
+                {
+                    try { System.IO.File.Delete(csvPath); } catch (Exception) { }
+                }
+                SelfTest.Check(AppPaths.LastRackFile().Length > 0
+                    && AppPaths.LastLaSessionFile().Length > 0
+                    && AppPaths.LastRackFile() != AppPaths.LastLaSessionFile(),
+                    "R159: the two resume slots live in the app-data folder (and are not the same file)");
+
                 // the post-capture protocol arm, on the round-trip harness's own frame
                 var armConfig = new DecoderConfig();
                 armConfig.MapPin(I2cDecoder.SclPin, I2cPattern.SclBit);

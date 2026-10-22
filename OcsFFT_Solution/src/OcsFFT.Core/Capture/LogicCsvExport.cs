@@ -1,0 +1,129 @@
+﻿// =====================================================================
+// ENF OcsFFT — Core / Capture / LogicCsvExport.cs
+// ---------------------------------------------------------------------------
+// R159 (the Logic Analyzer gap he named: «خروجی رکورد خام»). VCD exists and
+// the decode rows export as CSV, but the RECORD itself did not — so no
+// spreadsheet, no Python, no second opinion on our own numbers.
+//
+// TWO exports, because they answer two different questions:
+//   * RunLength — lossless and small: one row per CHANGE (sample, time, the
+//     bus word, every lane). A 5 M-sample capture with 400 k edges is 400 k
+//     rows, and no edge is lost. This is the default.
+//   * Samples — every Nth sample, for tools that want a uniform time grid;
+//     the stride is written into the header so nobody re-guesses it.
+//
+// Numbers are invariant (a machine reads this file, not a locale), the lane
+// order is fixed (D0 first), and the file says which lane is which.
+// =====================================================================
+
+using System;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using Enf.OcsFFT.Core.Signals;
+
+namespace Enf.OcsFFT.Core.Capture
+{
+    /// <summary>Write a logic capture as CSV.</summary>
+    public static class LogicCsvExport
+    {
+        private static string Inv(double value, string format)
+        {
+            return value.ToString(format, CultureInfo.InvariantCulture);
+        }
+
+        private static void Header(TextWriter writer, LogicCapture capture, string comment)
+        {
+            writer.Write("# ENF logic record — ");
+            writer.WriteLine(comment);
+            writer.Write("# sample rate ");
+            writer.Write(Inv(capture.SampleRateHz, "0.###"));
+            writer.Write(" Hz · ");
+            writer.Write(capture.SampleCount.ToString("N0", CultureInfo.InvariantCulture));
+            writer.WriteLine(" samples · lanes D0..D" + (capture.LaneCount - 1).ToString(CultureInfo.InvariantCulture));
+            writer.Write("sample,time_s,word");
+            for (int lane = 0; lane < capture.LaneCount; lane++)
+            {
+                writer.Write(",D");
+                writer.Write(lane.ToString(CultureInfo.InvariantCulture));
+            }
+            writer.WriteLine();
+        }
+
+        private static void Row(TextWriter writer, LogicCapture capture, int sample)
+        {
+            uint word = capture.Words[sample];
+            writer.Write(sample.ToString(CultureInfo.InvariantCulture));
+            writer.Write(',');
+            writer.Write(Inv(sample / capture.SampleRateHz, "0.#########"));
+            writer.Write(',');
+            writer.Write(word.ToString(CultureInfo.InvariantCulture));
+            for (int lane = 0; lane < capture.LaneCount; lane++)
+            {
+                writer.Write(',');
+                writer.Write(((word >> lane) & 1u) == 1u ? '1' : '0');
+            }
+            writer.WriteLine();
+        }
+
+        /// <summary>Lossless, one row per change (plus the first sample).
+        /// Returns the number of data rows written.</summary>
+        public static int SaveRunLength(string path, LogicCapture capture)
+        {
+            if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("A CSV path is required.");
+            if (capture == null) throw new ArgumentNullException("capture");
+            int rows = 0;
+            using (var writer = new StreamWriter(path, false, new UTF8Encoding(false)))
+            {
+                Header(writer, capture, "run-length: one row per CHANGE (lossless)");
+                Row(writer, capture, 0);
+                rows++;
+                uint previous = capture.Words[0];
+                for (int i = 1; i < capture.SampleCount; i++)
+                {
+                    uint here = capture.Words[i];
+                    if (here == previous) continue;
+                    Row(writer, capture, i);
+                    rows++;
+                    previous = here;
+                }
+            }
+            return rows;
+        }
+
+        /// <summary>Every <paramref name="stride"/>-th sample on a uniform
+        /// grid (the last sample always included). Returns the rows written.</summary>
+        public static int SaveSamples(string path, LogicCapture capture, int stride)
+        {
+            if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("A CSV path is required.");
+            if (capture == null) throw new ArgumentNullException("capture");
+            if (stride < 1) stride = 1;
+            int rows = 0;
+            using (var writer = new StreamWriter(path, false, new UTF8Encoding(false)))
+            {
+                Header(writer, capture, "uniform grid, stride " + stride.ToString(CultureInfo.InvariantCulture));
+                for (int i = 0; i < capture.SampleCount; i += stride)
+                {
+                    Row(writer, capture, i);
+                    rows++;
+                }
+                int last = capture.SampleCount - 1;
+                if (last >= 0 && last % stride != 0)
+                {
+                    Row(writer, capture, last);
+                    rows++;
+                }
+            }
+            return rows;
+        }
+
+        /// <summary>The stride a 1 s record needs to stay near
+        /// <paramref name="maxRows"/> rows (the UI's honest default).</summary>
+        public static int StrideFor(int sampleCount, int maxRows)
+        {
+            if (maxRows < 2) maxRows = 2;
+            if (sampleCount <= maxRows) return 1;
+            return (int)Math.Ceiling(sampleCount / (double)maxRows);
+        }
+    }
+}

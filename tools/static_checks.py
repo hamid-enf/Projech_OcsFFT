@@ -36864,6 +36864,24 @@ def check_r154_motors_and_protocols():
     return problems
 
 
+def app_version_tuple(csproj_text):
+    """The <Version> triple, or None."""
+    import re
+    m = re.search(r"<Version>(\d+)\.(\d+)\.(\d+)</Version>", csproj_text or "")
+    return tuple(int(part) for part in m.groups()) if m else None
+
+
+def app_version_at_least(csproj_text, wanted):
+    """R159: ONE version law. The per-round regexes kept rejecting the NEXT
+    round's version (three times) — a comparison cannot."""
+    have = app_version_tuple(csproj_text)
+    if have is None:
+        return False
+    want = tuple(int(part) for part in wanted.split("."))
+    return have >= want
+
+
+
 def check_r155_compile_fixes_and_decoder_roundtrip():
     """R155 — his build log + his plan.
 
@@ -36952,7 +36970,7 @@ def check_r155_compile_fixes_and_decoder_roundtrip():
         except Exception as ex:
             problems.append("the R155 mirror crashed: %r" % (ex,))
     ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
-    if not re.search(r"<Version>0\.1\.2(5[7-9]|[6-9]\d)</Version>", ver):
+    if not app_version_at_least(ver, "0.1.257"):
         problems.append("the app version must be 0.1.257 or newer")
     return problems
 
@@ -37031,7 +37049,7 @@ def check_r156_percent_law_and_left_dock():
         if host not in motors:
             problems.append("InitMotorTabs must fill " + host)
     ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
-    if not re.search(r"<Version>0\.1\.2(5[8-9]|[6-9]\d)</Version>", ver):
+    if not app_version_at_least(ver, "0.1.258"):
         problems.append("the app version must be 0.1.258 or newer")
     mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r156_percent_law.py")
     if not os.path.exists(mirror):
@@ -37118,7 +37136,7 @@ def check_r157_record_navigator_and_deep_records():
         except Exception as ex:
             problems.append("the R157 mirror crashed: %r" % (ex,))
     ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
-    if not re.search(r"<Version>0\.1\.2(59|[6-9]\d)</Version>", ver):
+    if not app_version_at_least(ver, "0.1.259"):
         problems.append("the app version must be 0.1.259 or newer")
     return problems
 
@@ -37215,12 +37233,127 @@ def check_r158_rack_file_and_protocol_arm():
         except Exception as ex:
             problems.append("the R158 mirror crashed: %r" % (ex,))
     ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
-    if "<Version>0.1.260</Version>" not in ver:
-        problems.append("the app version must be 0.1.260")
+    if not app_version_at_least(ver, "0.1.260"):
+        problems.append("the app version must be 0.1.260 or newer")
+    return problems
+
+
+def check_r159_plan_text_csv_and_resume():
+    """R159 — both sections finished, as he asked («هر دو بخش رو کامل کن»).
+
+    DIGITAL OUTPUT: (a) the computed plan leaves the screen — a text document
+    (file + clipboard) carrying every timer's PSC/ARR with the real frequency
+    and error, and every pin's duty/CCR/polarity/inversion/pattern/dead time;
+    (b) the rack is remembered across sessions (an app-data slot written on
+    close and restored once per board identity).
+    LOGIC ANALYZER: (c) the raw record exports as CSV — lossless run-length by
+    default, a uniform grid on demand; (d) the protocol detector is WIRED to
+    the UI (ranked guesses + auto-configuring the decoder's pin map and baud);
+    (e) the last capture + decoder setup resume on the next open."""
+    problems = []
+    plan = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "RackPlanText.cs")
+    if not os.path.exists(plan):
+        problems.append("Core/Signals/RackPlanText.cs is missing")
+        plan_text = ""
+    else:
+        plan_text = read_text(plan).decode("utf-8-sig")
+    if plan_text:
+        for token, why in (("public static string Describe(IEnumerable<RackPlanGroup> groups",
+                            "the document builder"),
+                           ("public static long CcrOf(double dutyPercent, long arr, bool negative)",
+                            "the one CCR law"),
+                           ("PwmClockSolver.CcrForDuty(fraction, arr, negative)",
+                            "the solver call (one source of truth)")):
+            if token not in plan_text:
+                problems.append("RackPlanText must carry " + why)
+    csv_path = os.path.join(SOLUTION, "src", "OcsFFT.Core", "Capture", "LogicCsvExport.cs")
+    if not os.path.exists(csv_path):
+        problems.append("Core/Capture/LogicCsvExport.cs is missing")
+        csv_text = ""
+    else:
+        csv_text = read_text(csv_path).decode("utf-8-sig")
+    if csv_text:
+        for token, why in (("public static int SaveRunLength(string path, LogicCapture capture)",
+                            "the lossless export"),
+                           ("public static int SaveSamples(string path, LogicCapture capture, int stride)",
+                            "the uniform grid"),
+                           ("public static int StrideFor(int sampleCount, int maxRows)",
+                            "the stride law")):
+            if token not in csv_text:
+                problems.append("LogicCsvExport must carry " + why)
+
+    rack_plan_app = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "DigitalScopeWindow.RackPlan.cs")
+    if not os.path.exists(rack_plan_app):
+        problems.append("DigitalScopeWindow.RackPlan.cs is missing")
+    else:
+        app_text = read_text(rack_plan_app).decode("utf-8-sig")
+        for token, why in (("private string BuildRackPlan()", "the plan builder"),
+                           ("private void ExportRackPlanToFile()", "the file export"),
+                           ("private void CopyRackPlanToClipboard()", "the clipboard copy"),
+                           ("private void SaveLastRackOnClose()", "the close save"),
+                           ("private void RestoreLastRack(string boardKey)", "the open restore")):
+            if token not in app_text:
+                problems.append("the plan/resume partial must carry " + why)
+    rack_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "DigitalScopeWindow.xaml.cs")).decode("utf-8-sig")
+    for token, why in (("private void OnExportPlan(", "the plan button's handler"),
+                       ("private void OnCopyPlan(", "the copy button's handler"),
+                       ("SaveLastRackOnClose();   // R159", "the close hook"),
+                       ('RestoreLastRack(_hardwareLive ? "live" : "assumed");', "the restore hook")):
+        if token not in rack_cs:
+            problems.append("DigitalScopeWindow must carry " + why)
+    rack_xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "DigitalScopeWindow.xaml")).decode("utf-8-sig")
+    for token, why in (("x:Name=\"PlanButton\"", "the Plan button"),
+                       ("x:Name=\"CopyPlanButton\"", "the Copy button")):
+        if token not in rack_xaml:
+            problems.append("Digital Output must carry " + why)
+
+    la_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "LogicAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
+    for token, why in (("private void OnDetectProtocol(", "the detect handler"),
+                       ("private bool ApplyProtocolGuess(", "the auto-configure step"),
+                       ("ProtocolAutoDetect.Detect(_capture)", "the detector call"),
+                       ("private void OnExportRecordCsv(", "the record CSV handler"),
+                       ("LogicCsvExport.SaveRunLength(", "the lossless export call"),
+                       ("private void OnAnalyzerClosed(", "the close save"),
+                       ("private void RestoreLastSession()", "the resume"),
+                       ("private void ApplyLaSessionDocument(", "the one apply path")):
+        if token not in la_cs:
+            problems.append("LogicAnalyzerWindow must carry " + why)
+    la_xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "LogicAnalyzerWindow.xaml")).decode("utf-8-sig")
+    for token, why in (("x:Name=\"DetectButton\"", "the Detect protocol button"),
+                       ("x:Name=\"RecordCsvButton\"", "the Record CSV button")):
+        if token not in la_xaml:
+            problems.append("the Logic Analyzer must carry " + why)
+    paths = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "AppPaths.cs")).decode("utf-8-sig")
+    for token, why in (("public static string LastRackFile()", "the rack slot"),
+                       ("public static string LastLaSessionFile()", "the session slot")):
+        if token not in paths:
+            problems.append("AppPaths must carry " + why)
+    cases = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig")
+    for token, why in (("R159: the plan document carries", "the plan card"),
+                       ("R159: the run-length CSV writes one row per change", "the CSV card"),
+                       ("R159: the two resume slots", "the resume-slot card")):
+        if token not in cases:
+            problems.append("the self-test must pin " + why)
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r159_plan_and_csv.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r159_plan_and_csv.py must exist")
+    else:
+        import subprocess
+        import sys as _sys
+        try:
+            r = subprocess.run([_sys.executable, mirror], capture_output=True, text=True, timeout=300)
+            if "0 failed" not in (r.stdout or ""):
+                problems.append("the R159 mirror did not pass:\n%s" % (r.stdout or "")[-700:])
+        except Exception as ex:
+            problems.append("the R159 mirror crashed: %r" % (ex,))
+    ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
+    if not app_version_at_least(ver, "0.1.261"):
+        problems.append("the app version must be 0.1.261 or newer")
     return problems
 
 
 CHECKS.extend([
+    ("R159 both sections finished (his «هر دو بخش رو کامل کن»): Digital Output exports the COMPUTED plan (file + clipboard: PSC/ARR per timer with the real frequency and error, CCR/polarity/inversion/pattern/dead-time per pin, computed by the solver's own call) and remembers the rack across sessions; the Logic Analyzer exports the RAW record as CSV (lossless run-length by default, a uniform grid on demand), WIRES the evidence-based protocol detector to the UI (ranked guesses + auto-configured pin map and baud), and resumes the last capture and decoder setup on open. Mirror: mirror_r159_plan_and_csv.py (17)", check_r159_plan_text_csv_and_resume),
     ("R158 the two remaining gaps closed (Digital Output's persistence + the Logic Analyzer's jump): the rack saves and loads a versioned ENFRACK text file (rows matched by timer+channel+polarity, a foreign or newer file refused whole, bad rows reported and skipped, numbers clamped), and the analyzer's post-capture ARM decodes the record with the active decoder and moves the view to the earliest row matching the decode filter — honestly labelled as arithmetic on an in-memory record, never a hardware trigger; plus the window's own statistics (span, samples, lane edges, edge rate) from a 4096-bucket cumulative index. Mirror: mirror_r158_rack_file_and_arm.py (14)", check_r158_rack_file_and_protocol_arm),
     ("R157 the deep-record + navigator round (his order: «عمق رکورد دیتا … کنترلش خیلی راحت باشه»): the Logic Analyzer gets a RECORD NAVIGATOR — the whole capture as a log-scaled transition-density profile with the live view as a draggable glass (click to centre, drag to pan, edge-drag to zoom, wheel to zoom, double-click to fit, all clamped to the record); depths to 1 M and 5 M samples with the honest samples/MB/duration line BEFORE the capture; and keyboard navigation (Home/End/F2/arrows/+/−). Also his build log's CS0029 (DC returns two actions — PWM + DIR). Mirror: mirror_r157_record_navigator.py (16)", check_r157_record_navigator_and_deep_records),
     ("R156 his screen round (the panels all read 100 % and the pulse count said 63; and the motor tabs were in the wrong place): the UNIT law — every motor panel prints percent, the solver takes a fraction, so ONE conversion (CcrOfPercent) owns it and the whole class is pinned; the CYCLIC pulse count (StepperLaw.PulsesInTable — his 63 was a rising-edge scan missing the wrap); and his LAYOUT order — the motor panels left the top expander and became tabs in the LEFT dock beside the rack's timers, the way the scope's right dock stacks its tools. Mirror: mirror_r156_percent_law.py", check_r156_percent_law_and_left_dock),

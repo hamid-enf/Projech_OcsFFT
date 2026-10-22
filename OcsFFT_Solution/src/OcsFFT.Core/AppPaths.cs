@@ -42,6 +42,21 @@ namespace Enf.OcsFFT.Core
         }
 
 
+        /// <summary>R159: the rack the Digital Output window last held — written
+        /// on close, read on open, so a tuned setup is not lost by accident
+        /// (the explicit Save rack… file is the one he keeps).</summary>
+        public static string LastRackFile()
+        {
+            return Path.Combine(AppDataDir(), "rack-last.rack");
+        }
+
+        /// <summary>R159: the Logic Analyzer's last capture + decoder setup
+        /// (the same document the Save session dialog writes).</summary>
+        public static string LastLaSessionFile()
+        {
+            return Path.Combine(AppDataDir(), "la-last.enfla");
+        }
+
         /// <summary>R180: the cross-session dock layout (hostId -> the
         /// floating state + window bounds).</summary>
         public static string LayoutFile()

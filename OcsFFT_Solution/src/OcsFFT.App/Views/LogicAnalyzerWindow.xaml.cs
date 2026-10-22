@@ -155,6 +155,8 @@ namespace Enf.OcsFFT.App.Views
             // formatter now owns it (s/ms/µs/ns by zoom, like a bench LA).
             LaneChart.SetTimeAxisTitle("Time");
             UpdateDepthReadout();   // R157: the depth's cost is visible before the first capture
+            Closed += OnAnalyzerClosed;   // R159: the last capture survives the window
+            RestoreLastSession();         // R159: and comes back on the next open
             // R123: no per-decoder windows to anchor anymore (R117's
             // double-click-to-window + the close-all sweep retired with
             // them) — a decoder's home is its tab + page in the dock.
@@ -2448,6 +2450,14 @@ namespace Enf.OcsFFT.App.Views
                     MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
+            ApplyLaSessionDocument(document, System.IO.Path.GetFileName(dialog.FileName));
+        }
+
+        /// <summary>R159: ONE apply path for a session document — the Open
+        /// session dialog and the automatic resume both land here, so a
+        /// restored capture is exactly a loaded one.</summary>
+        private void ApplyLaSessionDocument(LaSessionDocument document, string source)
+        {
             _capture = new LogicCapture(document.Words, document.SampleRateHz,
                 document.LaneCount);
             _laneEdgeCache.Clear();   // R106: the edge cache dies with its capture
@@ -2464,7 +2474,7 @@ namespace Enf.OcsFFT.App.Views
             RebuildTimeline(null);
             FillLaneStatistics();
             ApplySessionConfig(document.Config);
-            HintText.Text = "Session loaded — " + System.IO.Path.GetFileName(dialog.FileName)
+            HintText.Text = "Session loaded — " + source
                 + " (" + document.Words.Length.ToString("N0", CultureInfo.InvariantCulture)
                 + " samples @ " + document.SampleRateHz.ToString("0.###", CultureInfo.InvariantCulture)
                 + " Hz, " + document.LaneCount + " lanes"
@@ -2692,6 +2702,191 @@ namespace Enf.OcsFFT.App.Views
             if (index >= 0 && index < combo.Items.Count)
             {
                 combo.SelectedIndex = index;
+            }
+        }
+
+        /// <summary>R159 (his ask: «دیکودرهامون رو تست بزنیم» — but first the
+        /// analyzer should say WHAT it is looking at): run the evidence-based
+        /// detector on the capture, report the ranked guesses, and configure
+        /// the decoder from the best one (pin map; baud for UART). Nothing is
+        /// invented: an unknown capture reports that it recognised nothing.</summary>
+        // ------------------------------------------------------------------
+        // R159: the session survives the window. The same document the Save
+        // session dialog writes, into the app-data slot; a very deep record
+        // is not silently written on close.
+        // ------------------------------------------------------------------
+        private const int AutoResumeMaxSamples = 2000000;
+
+        private void OnAnalyzerClosed(object sender, EventArgs e)
+        {
+            try
+            {
+                if (_capture == null || _capture.SampleCount > AutoResumeMaxSamples) return;
+                var document = new LaSessionDocument
+                {
+                    Name = "last",
+                    AppTag = Enf.OcsFFT.Core.BuildInfo.Tag,
+                    SampleRateHz = _capture.SampleRateHz,
+                    LaneCount = _capture.LaneCount,
+                    Words = _capture.Words,
+                    Config = CollectSessionConfig()
+                };
+                LaSessionFile.Save(Enf.OcsFFT.Core.AppPaths.LastLaSessionFile(), document);
+            }
+            catch (Exception)
+            {
+                // a close must never throw; the explicit Save session remains
+            }
+        }
+
+        /// <summary>R159: on first show, bring the previous capture back.
+        /// Silent when there is nothing (the first run of the app).</summary>
+        private void RestoreLastSession()
+        {
+            try
+            {
+                string path = Enf.OcsFFT.Core.AppPaths.LastLaSessionFile();
+                if (!System.IO.File.Exists(path)) return;
+                LaSessionDocument document = LaSessionFile.Load(path);
+                if (document == null || document.Words == null || document.Words.Length == 0) return;
+                ApplyLaSessionDocument(document, "the previous session");
+            }
+            catch (Exception)
+            {
+                // a corrupt courtesy slot is not an error the user must see
+            }
+        }
+
+        private void OnDetectProtocol(object sender, RoutedEventArgs e)
+        {
+            if (_capture == null)
+            {
+                HintText.Text = "Detect: capture first — the detector reads the record, not the screen.";
+                return;
+            }
+            List<ProtocolGuess> guesses;
+            try
+            {
+                guesses = ProtocolAutoDetect.Detect(_capture);
+            }
+            catch (Exception ex)
+            {
+                HintText.Text = "The protocol detector could not run: " + ex.Message;
+                return;
+            }
+            if (guesses.Count == 0)
+            {
+                HintText.Text = "Detect: nothing recognised in this record (no lane pair carries I2C framing, "
+                    + "no clock+CS burst structure, no UART-compatible edge spacing). That is an honest empty answer, not a failure.";
+                return;
+            }
+            var sb = new StringBuilder();
+            foreach (ProtocolGuess guess in guesses)
+            {
+                sb.Append(guess.Protocol).Append(' ')
+                  .Append((guess.Confidence * 100.0).ToString("0", CultureInfo.InvariantCulture))
+                  .Append("% — ").AppendLine(guess.Summary);
+            }
+            bool applied = ApplyProtocolGuess(guesses[0], sb);
+            sb.Append(applied
+                ? "→ the decoder is set to the best guess: press Decode (or D) to read the bytes."
+                : "→ the best guess has no decoder in this build; the list is still the answer.");
+            HintText.Text = sb.ToString();
+        }
+
+        /// <summary>Configure the ACTIVE decoder from a guess (pin map and,
+        /// for the serial family, the baud). The guess's Suggested keys are
+        /// the detector's own vocabulary.</summary>
+        private bool ApplyProtocolGuess(ProtocolGuess guess, StringBuilder log)
+        {
+            if (guess == null) return false;
+            int decoderIndex = -1;
+            for (int i = 0; i < _decoders.Length; i++)
+            {
+                if (guess.Protocol == "UART" && _decoders[i] is UartDecoder) { decoderIndex = i; break; }
+                if (guess.Protocol == "I2C" && _decoders[i] is I2cDecoder) { decoderIndex = i; break; }
+                if (guess.Protocol == "SPI" && _decoders[i] is SpiDecoder) { decoderIndex = i; break; }
+            }
+            if (decoderIndex < 0) return false;
+            DecoderCombo.SelectedIndex = decoderIndex;
+            RebuildPinMap();
+            object lane;
+            if (guess.Protocol == "UART" && guess.Suggested.TryGetValue("lane", out lane) && lane is int)
+            {
+                MapDemoPin(UartDecoder.RxPin, (int)lane);
+                object baud;
+                if (guess.Suggested.TryGetValue("baud", out baud) && baud is long)
+                {
+                    BaudBox.Text = ((long)baud).ToString(CultureInfo.InvariantCulture);
+                }
+            }
+            else if (guess.Protocol == "I2C")
+            {
+                object scl, sda;
+                if (guess.Suggested.TryGetValue("scl-lane", out scl) && scl is int)
+                {
+                    MapDemoPin(I2cDecoder.SclPin, (int)scl);
+                }
+                if (guess.Suggested.TryGetValue("sda-lane", out sda) && sda is int)
+                {
+                    MapDemoPin(I2cDecoder.SdaPin, (int)sda);
+                }
+            }
+            else if (guess.Protocol == "SPI")
+            {
+                object clk, cs, data;
+                if (guess.Suggested.TryGetValue("clk-lane", out clk) && clk is int)
+                {
+                    MapDemoPin(SpiDecoder.SclkPin, (int)clk);
+                }
+                if (guess.Suggested.TryGetValue("cs-lane", out cs) && cs is int)
+                {
+                    MapDemoPin(SpiDecoder.CsPin, (int)cs);
+                }
+                if (guess.Suggested.TryGetValue("data-lanes", out data) && data is List<int>)
+                {
+                    var lanes = (List<int>)data;
+                    if (lanes.Count > 0) MapDemoPin(SpiDecoder.MosiPin, lanes[0]);
+                    if (lanes.Count > 1) MapDemoPin(SpiDecoder.MisoPin, lanes[1]);
+                }
+            }
+            HarvestEditor();
+            if (log != null) log.Append("   pins: ").AppendLine(DecodeHint.Text);
+            return true;
+        }
+
+        /// <summary>R159: the RAW record as CSV. Lossless run-length by
+        /// default (one row per change); Shift = a uniform grid, with the
+        /// stride chosen so a 5 M-sample record stays near 200 k rows and
+        /// the stride written into the file's header.</summary>
+        private void OnExportRecordCsv(object sender, RoutedEventArgs e)
+        {
+            if (_capture == null)
+            {
+                HintText.Text = "Record CSV: capture first — there is no record to write.";
+                return;
+            }
+            bool uniform = (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift;
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = uniform ? "Export the record (uniform grid)" : "Export the record (lossless, per change)",
+                Filter = "CSV files (*.csv)|*.csv|All files (*.*)|*.*",
+                FileName = uniform ? "record-grid.csv" : "record.csv"
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            try
+            {
+                int rows = uniform
+                    ? LogicCsvExport.SaveSamples(dialog.FileName, _capture,
+                        LogicCsvExport.StrideFor(_capture.SampleCount, 200000))
+                    : LogicCsvExport.SaveRunLength(dialog.FileName, _capture);
+                HintText.Text = "Record written: " + rows.ToString("N0", CultureInfo.InvariantCulture)
+                    + (uniform ? " row(s) on a uniform grid" : " row(s), one per change (lossless)")
+                    + " — sample, time, bus word and every lane. Header names the rate and the lanes.";
+            }
+            catch (Exception ex)
+            {
+                HintText.Text = "The record could NOT be written: " + ex.Message;
             }
         }
 

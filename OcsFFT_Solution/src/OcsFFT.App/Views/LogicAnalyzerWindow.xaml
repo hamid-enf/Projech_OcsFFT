@@ -84,6 +84,10 @@
                          builds UART/I2C/SPI frames, feeds them to the SAME
                          decoders this window runs, and compares. No board,
                          no probe — the builder and the decoder must agree. -->
+                    <Button x:Name="DetectButton" Content="Detect protocol" MinWidth="126" Margin="12,0,0,0" Click="OnDetectProtocol"
+                            ToolTip="Guess the protocol and the lanes from the capture itself (PWM · I2C · SPI · UART, ranked by evidence) and configure the decoder accordingly — pin map, and the baud for UART. No recognition below the evidence gates: an unknown capture returns nothing rather than a fabricated guess." />
+                    <Button x:Name="RecordCsvButton" Content="Record CSV…" MinWidth="112" Margin="8,0,0,0" Click="OnExportRecordCsv"
+                            ToolTip="Write the RAW record as CSV: one row per CHANGE (lossless, small) plus a header naming the rate, the sample count and every lane. For a uniform grid hold Shift when clicking." />
                     <Button x:Name="ArmDecodeButton" Content="Go to decode match" MinWidth="132" Margin="12,0,0,0" Click="OnGoToDecodeMatch"
                             ToolTip="Post-capture arm: decode the record with the ACTIVE decoder and jump the view to the first row matching the decode filter (leave the filter empty for the first row of any kind). The record is already in memory, so nothing is lost — this is not a hardware trigger and does not pretend to be one." />
                     <Button x:Name="CheckDecodersButton" Content="Check decoders" MinWidth="118" Margin="12,0,0,0" Click="OnCheckDecoders"
