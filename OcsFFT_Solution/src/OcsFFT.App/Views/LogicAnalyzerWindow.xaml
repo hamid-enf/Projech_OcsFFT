@@ -665,28 +665,41 @@
                             </ScrollViewer>
                         </TabItem>
                         <TabItem Header="Lane stats">
-<ListView x:Name="StatsList" Grid.Column="1" FontSize="11.5" ScrollViewer.HorizontalScrollBarVisibility="Auto">
+<!-- R174.5 (his order: «اینا را هم بایستی وقت داده بشن با داده واقعی»):
+                         the per-lane MEASUREMENT table — real units (a µs/ms/s cell,
+                         never a bare sample count), only the lanes the Lanes page
+                         reads. A number that cannot be measured says n/a. -->
+                    <DockPanel>
+                        <WrapPanel DockPanel.Dock="Top" Margin="0,6,0,4">
+                            <Button x:Name="MeasureLanesButton" Content="&#x25B6; Measure lanes" MinWidth="120" Click="OnMeasureLanes"
+                                    ToolTip="Measure every lane the Lanes page reads, over the whole record: edges, frequency, duty, the high/low pulse widths (min / mean / max) and the rise-to-rise period. Real units; a value that cannot be measured reads n/a." />
+                            <Button x:Name="SaveMeasurementsButton" Content="Save CSV" MinWidth="82" Margin="6,0,0,0" Click="OnSaveMeasurements"
+                                    ToolTip="Write the same table as CSV — one row per lane, seconds everywhere, n/a where a pulse is missing." />
+                            <TextBlock x:Name="MeasureStatus" Margin="10,0,0,0" VerticalAlignment="Center"
+                                       FontSize="10.5" FontFamily="Consolas"
+                                       Foreground="{DynamicResource Brush.TextDim}" Text="" />
+                        </WrapPanel>
+<ListView x:Name="StatsList" FontSize="11.5" ScrollViewer.HorizontalScrollBarVisibility="Auto">
                         <ListView.View>
                             <GridView>
-                                <GridViewColumn Header="lane" Width="44"
+                                <GridViewColumn Header="lane" Width="104"
                                                 DisplayMemberBinding="{Binding Lane}" />
                                 <GridViewColumn Header="edges" Width="52"
                                                 DisplayMemberBinding="{Binding Edges}" />
-                                <GridViewColumn Header="↑" Width="36"
-                                                DisplayMemberBinding="{Binding Rising}" />
-                                <GridViewColumn Header="↓" Width="36"
-                                                DisplayMemberBinding="{Binding Falling}" />
-                                <GridViewColumn Header="f (Hz)" Width="86"
+                                <GridViewColumn Header="f" Width="74"
                                                 DisplayMemberBinding="{Binding Frequency}" />
-                                <GridViewColumn Header="min/max H" Width="82"
+                                <GridViewColumn Header="duty" Width="66"
+                                                DisplayMemberBinding="{Binding Duty}" />
+                                <GridViewColumn Header="high min/mean/max" Width="136"
                                                 DisplayMemberBinding="{Binding High}" />
-                                <GridViewColumn Header="min/max L" Width="82"
+                                <GridViewColumn Header="low min/mean/max" Width="136"
                                                 DisplayMemberBinding="{Binding Low}" />
-                                <GridViewColumn Header="high %" Width="60"
-                                                DisplayMemberBinding="{Binding HighPercent}" />
+                                <GridViewColumn Header="period mean" Width="86"
+                                                DisplayMemberBinding="{Binding Period}" />
                             </GridView>
                         </ListView.View>
                     </ListView>
+                    </DockPanel>
                         </TabItem>
                     </TabControl>
                 </Grid>

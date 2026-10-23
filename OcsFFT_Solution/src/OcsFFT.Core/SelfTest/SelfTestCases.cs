@@ -40909,6 +40909,35 @@ steps:
                 SelfTest.Check(r174Unit * 4L == 2400L && r174Unit * 2L == 1200L
                     && r174Unit * 2L != r174Unit,
                     "R174: periods 1 / 2 / 4 are three different windows (the control finally multiplies)");
+                // ---- R174.5: the per-lane measurement table
+                // His order: the lanes must be measured against the real
+                // record in real units. The table's own contract: seconds,
+                // n/a where a pulse is incomplete, and only the lanes that
+                // are read.
+                var r1745Words = new uint[2000];
+                for (int r1745I = 0; r1745I < 2000; r1745I++)
+                {
+                    r1745Words[r1745I] = ((r1745I % 1000) >= 500) ? 1u : 0u;   // 1 kHz, 50 %
+                }
+                LaneMeasurementReport r1745 = LaneMeasurements.Measure(
+                    new LogicCapture(r1745Words, 1000000.0, 16), 0);
+                SelfTest.Check(Math.Abs(r1745.FrequencyHz - 1000.0) < 1e-9
+                    && Math.Abs(r1745.DutyCyclePercent - 50.0) < 1e-9
+                    && Math.Abs(r1745.HighMinSeconds - 500e-6) < 1e-12,
+                    "R174.5: a clean 1 kHz square measures 1 kHz / 50 % / 500 us in real units",
+                    "f=" + r1745.FrequencyHz.ToString("0.###", CultureInfo.InvariantCulture));
+                var r1745Flat = new uint[400];
+                for (int r1745I = 0; r1745I < 400; r1745I++) r1745Flat[r1745I] = 1u;
+                LaneMeasurementReport r1745Dead = LaneMeasurements.Measure(
+                    new LogicCapture(r1745Flat, 1000000.0, 16), 0);
+                SelfTest.Check(r1745Dead.EdgeCount == 0
+                    && double.IsNaN(r1745Dead.HighMinSeconds)
+                    && double.IsNaN(r1745Dead.DutyCyclePercent),
+                    "R174.5: a lane that never toggles is n/a, never an invented zero");
+                SelfTest.Check(Enf.OcsFFT.Core.Capture.LaneMeasurementExport.Columns.Length == 20
+                    && Enf.OcsFFT.Core.Capture.LaneMeasurementExport.Columns[8] == "high_min_s",
+                    "R174.5: the file has twenty named columns and every time column ends in _s");
+
                 // ---- R174.4: the analyzer's rate is the user's
                 // His bench read one duration for every depth because the
                 // record was always the same tail; the duration is

@@ -2014,45 +2014,119 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         // Per-lane statistics table
         // ==================================================================
+        /// <summary>R174.5 (his order: «اینا را هم بایستی وقت داده بشن با داده
+        /// واقعی»): the per-lane MEASUREMENT table. The old one printed sample
+        /// counts and read EVERY lane including the ones switched off; this
+        /// one measures the lanes the Lanes page reads, over the whole record,
+        /// with LaneMeasurements' own honest report — real units, `n/a` where
+        /// a pulse is incomplete, never an invented zero.</summary>
         private void FillLaneStatistics()
         {
+            if (StatsList == null) return;
             StatsList.Items.Clear();
+            if (_capture == null)
+            {
+                if (MeasureStatus != null) MeasureStatus.Text = "no record";
+                return;
+            }
+            bool[] shown = LaneVisibility();
+            int measured = 0;
             for (int lane = 0; lane < _capture.LaneCount; lane++)
             {
-                LaneStats s = LogicAnalyzer.Statistics(_capture, lane);
+                if (lane < shown.Length && !shown[lane]) continue;
+                LaneMeasurementReport r = LaneMeasurements.Measure(_capture, lane);
+                measured++;
                 StatsList.Items.Add(new LaneRow(
-                    "D" + lane,
-                    s.EdgeCount.ToString(CultureInfo.InvariantCulture),
-                    s.RisingCount.ToString(CultureInfo.InvariantCulture),
-                    s.FallingCount.ToString(CultureInfo.InvariantCulture),
-                    s.FrequencyHz > 0
-                        ? s.FrequencyHz.ToString("F0", CultureInfo.InvariantCulture)
-                        : "—",
-                    (s.MinHighSamples.HasValue ? s.MinHighSamples.Value.ToString(CultureInfo.InvariantCulture) : "—")
-                        + "/" + (s.MaxHighSamples.HasValue ? s.MaxHighSamples.Value.ToString(CultureInfo.InvariantCulture) : "—"),
-                    (s.MinLowSamples.HasValue ? s.MinLowSamples.Value.ToString(CultureInfo.InvariantCulture) : "—")
-                        + "/" + (s.MaxLowSamples.HasValue ? s.MaxLowSamples.Value.ToString(CultureInfo.InvariantCulture) : "—"),
-                    (100.0 * s.HighFraction).ToString("F1", CultureInfo.InvariantCulture)));
+                    LanePinName(lane),
+                    r.EdgeCount.ToString(CultureInfo.InvariantCulture),
+                    r.FrequencyHz > 0 ? PatternTruth.FormatHz(r.FrequencyHz) : "\u2014",
+                    double.IsNaN(r.DutyCyclePercent)
+                        ? "\u2014"
+                        : r.DutyCyclePercent.ToString("F2", CultureInfo.InvariantCulture) + " %",
+                    FormatWidths(r.HighMinSeconds, r.HighMeanSeconds, r.HighMaxSeconds),
+                    FormatWidths(r.LowMinSeconds, r.LowMeanSeconds, r.LowMaxSeconds),
+                    double.IsNaN(r.PeriodMeanSeconds)
+                        ? "\u2014"
+                        : PatternTruth.FormatSeconds(r.PeriodMeanSeconds)));
+            }
+            if (MeasureStatus != null)
+            {
+                MeasureStatus.Text = measured == 0
+                    ? "no lane is switched on (see the Lanes page)"
+                    : measured.ToString(CultureInfo.InvariantCulture) + " lane(s) measured over "
+                      + _capture.SampleCount.ToString("N0", CultureInfo.InvariantCulture)
+                      + " samples at " + FormatRate(_capture.SampleRateHz);
             }
         }
 
+        /// <summary>"50.0 µs / 50.1 µs / 50.4 µs" — min/mean/max in the unit
+        /// that fits the number (never a bare count of samples).</summary>
+        private static string FormatWidths(double min, double mean, double max)
+        {
+            if (double.IsNaN(min) || double.IsNaN(mean) || double.IsNaN(max)) return "\u2014";
+            return PatternTruth.FormatSeconds(min) + " / "
+                + PatternTruth.FormatSeconds(mean) + " / "
+                + PatternTruth.FormatSeconds(max);
+        }
+
+        private void OnMeasureLanes(object sender, RoutedEventArgs e)
+        {
+            if (_capture == null)
+            {
+                HintText.Text = "Measure lanes: capture first — there is no record to measure.";
+                return;
+            }
+            FillLaneStatistics();
+            HintText.Text = "Measured every lane the Lanes page reads, over the whole record — "
+                + "complete pulses only; a missing pulse reads n/a, never zero.";
+        }
+
+        private void OnSaveMeasurements(object sender, RoutedEventArgs e)
+        {
+            if (_capture == null)
+            {
+                HintText.Text = "Save measurements: capture first — there is no record to measure.";
+                return;
+            }
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "Save the per-lane measurement table",
+                Filter = "CSV files (*.csv)|*.csv|All files (*.*)|*.*",
+                FileName = "lane-measurements.csv"
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            try
+            {
+                int rows = Enf.OcsFFT.Core.Capture.LaneMeasurementExport.Save(
+                    dialog.FileName, _capture, LaneVisibility(), ChannelCatalog.DigitalInputCount);
+                HintText.Text = "Measurement table written: " + rows.ToString(CultureInfo.InvariantCulture)
+                    + " lane row(s) — seconds everywhere, n/a where a pulse is incomplete, "
+                    + "and the header names the rate and each lane's pin.";
+            }
+            catch (Exception ex)
+            {
+                HintText.Text = "The measurement table could NOT be written: " + ex.Message;
+            }
+        }
+
+        /// <summary>R174.5: one measurement row — its lane names its MCU pin,
+        /// and every time cell is formatted in the unit that fits it.</summary>
         private sealed class LaneRow
         {
-            private readonly string _lane, _edges, _rising, _falling, _frequency, _high, _low, _highPercent;
-            public LaneRow(string lane, string edges, string rising, string falling,
-                string frequency, string high, string low, string highPercent)
+            private readonly string _lane, _edges, _frequency, _duty, _high, _low, _period;
+            public LaneRow(string lane, string edges, string frequency, string duty,
+                string high, string low, string period)
             {
-                _lane = lane; _edges = edges; _rising = rising; _falling = falling;
-                _frequency = frequency; _high = high; _low = low; _highPercent = highPercent;
+                _lane = lane; _edges = edges; _frequency = frequency;
+                _duty = duty; _high = high; _low = low; _period = period;
             }
             public string Lane { get { return _lane; } }
             public string Edges { get { return _edges; } }
-            public string Rising { get { return _rising; } }
-            public string Falling { get { return _falling; } }
             public string Frequency { get { return _frequency; } }
+            public string Duty { get { return _duty; } }
             public string High { get { return _high; } }
             public string Low { get { return _low; } }
-            public string HighPercent { get { return _highPercent; } }
+            public string Period { get { return _period; } }
         }
 
         // ==================================================================

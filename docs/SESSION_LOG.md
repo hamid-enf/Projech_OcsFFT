@@ -8425,3 +8425,21 @@ for the fourteen real lanes instead of sixteen.
 
 **Batteries.** mirror_r174_4 **11/11** · static all passed · verify_checkout
 CURRENT.
+
+---
+
+## R174.5 — 2026-10-23 — the lanes measured with real numbers (0.1.282)
+
+The Lane stats tab printed sample counts and measured every lane, including the
+ones switched off; the honest report (LaneMeasurements, R154) had only ever
+been used by the self-test. It is the table now: one row per lane that is read,
+its MCU pin, edges, frequency, duty with its resolution, the high/low pulse
+widths (min/mean/max) and the rise-to-rise period — all in real units, `n/a`
+where a pulse is incomplete, complete pulses only.
+
+`LaneMeasurementExport` writes the same table as CSV: twenty named columns, the
+rate and the pins in the header, the lane mask honoured. **Measure lanes** and
+**Save CSV** sit above the grid with a status line that names what was measured.
+
+**Batteries.** mirror_r174_5 **9/9** · static all passed · verify_checkout
+CURRENT.
