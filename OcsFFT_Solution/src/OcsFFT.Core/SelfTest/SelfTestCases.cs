@@ -40909,6 +40909,22 @@ steps:
                 SelfTest.Check(r174Unit * 4L == 2400L && r174Unit * 2L == 1200L
                     && r174Unit * 2L != r174Unit,
                     "R174: periods 1 / 2 / 4 are three different windows (the control finally multiplies)");
+                // ---- R174.4: the analyzer's rate is the user's
+                // His bench read one duration for every depth because the
+                // record was always the same tail; the duration is
+                // depth / rate, and the rate now belongs to the panel.
+                SelfTest.Check(LogicLaws.AcceptRate(1000000) && LogicLaws.AcceptRate(1000)
+                    && LogicLaws.AcceptRate(10000000) && !LogicLaws.AcceptRate(999)
+                    && !LogicLaws.AcceptRate(10000001),
+                    "R174.4: every offered rate sits inside the board's own window (1 kHz .. 10 MS/s)");
+                SelfTest.Check(Math.Abs(LogicLaws.SecondsFor(10000, 1000000) - 0.010) < 1e-12
+                    && Math.Abs(LogicLaws.SecondsFor(10000, 100000) - 0.100) < 1e-12,
+                    "R174.4: 10 000 samples are 10 ms at 1 MS/s and 100 ms at 100 kS/s (the rate turns a depth into a time)");
+                SelfTest.Check(LogicLaws.PinName(0) == "PH8" && LogicLaws.PinName(7) == "PH15"
+                    && LogicLaws.PinName(8) == "PD2" && LogicLaws.PinName(13) == "PD7"
+                    && !LogicLaws.LaneExists(14) && !LogicLaws.LaneExists(15),
+                    "R174.4: the lane map is the board's own (PH8..PH15, PD2..PD7; fourteen lanes)");
+
                 // ---- R174.3: what a pattern really plays
                 // His doubt: is the frequency on the screen the frequency on
                 // the pin, and is the table's point count honoured? The DMA

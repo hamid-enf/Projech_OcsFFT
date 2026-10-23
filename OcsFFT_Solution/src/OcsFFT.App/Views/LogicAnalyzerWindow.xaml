@@ -151,6 +151,22 @@
                                   ToolTip="One qualifier per lane: X = don't care, 0 / 1 = level, arrows = edge.">
                         <StackPanel x:Name="TriggerLanes" Orientation="Horizontal" VerticalAlignment="Center" />
                     </ScrollViewer>
+                    <TextBlock Text="rate:" Margin="14,0,6,0" VerticalAlignment="Center" FontSize="11"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <ComboBox x:Name="RateCombo" MinWidth="88" SelectedIndex="0"
+                              SelectionChanged="OnRateChanged"
+                              ToolTip="Samples per second the board is asked for (1 kHz .. 10 MS/s). The record's LENGTH is depth / rate: at 1 MS/s, 10 000 samples are 10 ms; at 100 kS/s they are 100 ms. The analyzer's time axis reads the rate back from the record itself.">
+                        <ComboBoxItem Content="1 MS/s" />
+                        <ComboBoxItem Content="2 MS/s" />
+                        <ComboBoxItem Content="5 MS/s" />
+                        <ComboBoxItem Content="10 MS/s" />
+                        <ComboBoxItem Content="500 kS/s" />
+                        <ComboBoxItem Content="200 kS/s" />
+                        <ComboBoxItem Content="100 kS/s" />
+                        <ComboBoxItem Content="50 kS/s" />
+                        <ComboBoxItem Content="10 kS/s" />
+                        <ComboBoxItem Content="1 kS/s" />
+                    </ComboBox>
                     <TextBlock Text="pre:" Margin="12,0,4,0" VerticalAlignment="Center" FontSize="11"
                                Foreground="{DynamicResource Brush.TextDim}" />
                     <TextBox x:Name="TriggerPreBox" MinWidth="52" Text="0" VerticalAlignment="Center"

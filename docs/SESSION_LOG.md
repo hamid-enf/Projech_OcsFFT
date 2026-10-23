@@ -8407,3 +8407,21 @@ missing DMA request is a named refusal.
 **Batteries.** mirror_r174_3 **8/8** · mirror_r174_2 10/10 · mirror_r174_1
 15/15 · static all passed · host 241/241 · FFTA 27/27 · stub 155/155 ·
 verify_checkout CURRENT.
+
+---
+
+## R174.4 — 2026-10-23 — the rate control and the port groups (0.1.281)
+
+`Fs` was a compile-time constant at 1 MS/s, which is why a record's length
+never changed with the depth: length is depth ÷ rate. The rate is a combo now
+(1 kS/s … 10 MS/s, the board's own window) as one property every existing
+`Fs` read follows — the decoders' options, the demo frames, the markers' snap
+and the Lanes page's microsecond widths (re-derived: 10 µs is 10 samples at
+1 MS/s and 1 sample at 100 kS/s). Live refuses a change by name.
+
+The Lanes page groups by the port that reads each lane (his «این ۷ تا رو یه
+پورت») — PORT H / PORT D / not on this board — and the trigger strip is built
+for the fourteen real lanes instead of sixteen.
+
+**Batteries.** mirror_r174_4 **11/11** · static all passed · verify_checkout
+CURRENT.

@@ -35,7 +35,12 @@ namespace Enf.OcsFFT.App.Views
 {
     public partial class LogicAnalyzerWindow : Window
     {
-        private const double Fs = 1000000.0;   // the capture rate (1 MS/s)
+        // R174.4 (his order: the analyzer's left panel must be a real
+        // instrument, not a demo): the RATE is the user's choice now — the
+        // one number that turns a depth into a duration. The default stays
+        // 1 MS/s; LogicLaws' own window (1 kHz .. 10 MS/s) bounds it.
+        private double _captureRate = 1000000.0;
+        private double Fs { get { return _captureRate; } }
 
         // ==================================================================
         // R170 — THE ANALYZER AS ITS OWN, LIVE INSTRUMENT
@@ -368,8 +373,26 @@ namespace Enf.OcsFFT.App.Views
             // No handlers — the pattern is read at Capture time only.
             var dimBrush = TryFindResource("Brush.TextDim") as System.Windows.Media.Brush;
             string[] qualifiers = { "X", "0", "1", "↑", "↓" };
-            for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
+            // R174.4: the strip carries the lanes the board HAS (fourteen),
+            // grouped by port — a qualifier for a lane nobody can sample was
+            // a control that could only ever be ignored.
+            for (int lane = 0; lane < LogicLaws.GroupLanes; lane++)
             {
+                if (lane == 0 || lane == 8)
+                {
+                    TriggerLanes.Children.Add(new TextBlock
+                    {
+                        Text = lane == 0 ? "H:" : "D:",
+                        ToolTip = lane == 0
+                            ? "Port H \u2014 PH8..PH15 (D0..D7)"
+                            : "Port D \u2014 PD2..PD7 (D8..D13)",
+                        FontSize = 10,
+                        FontWeight = FontWeights.SemiBold,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Margin = new Thickness(lane == 0 ? 0 : 10, 0, 4, 0),
+                        Foreground = TryFindResource("Brush.Text") as System.Windows.Media.Brush
+                    });
+                }
                 TriggerLanes.Children.Add(new TextBlock
                 {
                     Text = "D" + lane,
@@ -536,6 +559,17 @@ namespace Enf.OcsFFT.App.Views
             _laneSetupSilent = true;
             for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
             {
+                // R174.4 (his order: «تعیین کنی … این ۷ تا رو یه پورت، اون ۵ تا
+                // رو یه پورت»): the page groups the lanes by the PORT the board
+                // reads them from — the group is the wire's own granularity,
+                // so a user can see why switching one lane off saves painting
+                // but not a transfer.
+                if (lane == 0) LaneSetupList.Children.Add(LaneGroupHeader(
+                    "PORT H \u2014 PH8..PH15 (D0..D7) \u00b7 one DMA group"));
+                if (lane == 8) LaneSetupList.Children.Add(LaneGroupHeader(
+                    "PORT D \u2014 PD2..PD7 (D8..D13) \u00b7 one DMA group \u00b7 PD0/PD1 are the SDRAM's"));
+                if (lane == LogicLaws.GroupLanes) LaneSetupList.Children.Add(LaneGroupHeader(
+                    "NOT ON THIS BOARD \u2014 this port reads fourteen lanes"));
                 var row = new WrapPanel { Margin = new Thickness(0, 1, 0, 1) };
                 var tick = new CheckBox
                 {
@@ -600,6 +634,18 @@ namespace Enf.OcsFFT.App.Views
             }
             _laneSetupSilent = false;
             UpdateLaneFilterText();
+        }
+
+        /// <summary>R174.4: one header per port group on the Lanes page.</summary>
+        private TextBlock LaneGroupHeader(string text)
+        {
+            return new TextBlock
+            {
+                Text = text,
+                FontSize = 9.5,
+                Margin = new Thickness(0, 8, 0, 3),
+                Foreground = TryFindResource("Brush.TextDim") as System.Windows.Media.Brush
+            };
         }
 
         /// <summary>Which lanes the chart draws: the tick AND the board's
@@ -763,6 +809,75 @@ namespace Enf.OcsFFT.App.Views
             UpdateDepthReadout();
         }
 
+        /// <summary>R174.4: the rate combo. While LIVE runs the record owns
+        /// its rate, so a change is refused by name and the combo snaps back
+        /// — never a silent mismatch between the axis and the samples.</summary>
+        private void OnRateChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (RateCombo == null) return;
+            double wanted = SelectedRate();
+            if (_liveRunning)
+            {
+                HintText.Text = "The rate is fixed while \u25cf Live runs (the record's own rate). "
+                    + "Press \u25a0 Stop, change it, then start Live again.";
+                RateCombo.SelectedIndex = IndexOfRate(_captureRate);
+                return;
+            }
+            if (!LogicLaws.AcceptRate((int)Math.Round(wanted)))
+            {
+                HintText.Text = "\u26a0 " + FormatRate(wanted) + " is outside the board's window ("
+                    + FormatRate(LogicLaws.MinRateHz) + " .. " + FormatRate(LogicLaws.MaxRateHz) + ") — kept "
+                    + FormatRate(_captureRate) + ".";
+                RateCombo.SelectedIndex = IndexOfRate(_captureRate);
+                return;
+            }
+            _captureRate = wanted;
+            UpdateDepthReadout();
+            OnRateChangedLaneWidths();
+            if (_liveRecord != null)
+            {
+                _liveRecord = null;   // a record at another rate is not this one's record
+            }
+            HintText.Text = "Capture rate " + FormatRate(_captureRate)
+                + " — the depth combo's duration and every decoder option follow it.";
+        }
+
+        /// <summary>The Lanes page's µs widths are re-derived at the new rate
+        /// (a width in TIME is the user's; its sample count is the rate's).</summary>
+        private void OnRateChangedLaneWidths()
+        {
+            ReadLaneSetup();
+        }
+
+        private double SelectedRate()
+        {
+            switch (RateCombo != null ? RateCombo.SelectedIndex : 0)
+            {
+                case 1: return 2000000.0;
+                case 2: return 5000000.0;
+                case 3: return 10000000.0;
+                case 4: return 500000.0;
+                case 5: return 200000.0;
+                case 6: return 100000.0;
+                case 7: return 50000.0;
+                case 8: return 10000.0;
+                case 9: return 1000.0;
+                default: return 1000000.0;
+            }
+        }
+
+        private int IndexOfRate(double rate)
+        {
+            for (int i = 0; i <= 9; i++)
+            {
+                RateCombo.SelectedIndex = i;
+                double candidate = SelectedRate();
+                if (Math.Abs(candidate - rate) < 0.5) return i;
+            }
+            RateCombo.SelectedIndex = 0;
+            return 0;
+        }
+
         private void UpdateDepthReadout()
         {
             if (DepthReadout == null) return;
@@ -770,7 +885,7 @@ namespace Enf.OcsFFT.App.Views
             double spent = depth / Fs;
             DepthReadout.Text = depth.ToString("N0", CultureInfo.InvariantCulture) + " samples · "
                 + (depth * 4 / 1048576.0).ToString("0.#", CultureInfo.InvariantCulture) + " MB · "
-                + FormatSeconds(spent) + " at 1 MS/s";
+                + FormatSeconds(spent) + " at " + FormatRate(Fs);
         }
 
         /// <summary>Fit the whole record (F2 / the Fit button).</summary>
@@ -949,7 +1064,9 @@ namespace Enf.OcsFFT.App.Views
             int ignoredQualifiers = 0;
             if (TriggerCheck.IsChecked == true)
             {
-                for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
+                // R174.4: the strip only carries real lanes, so the walk is
+                // bounded by the board's census too.
+                for (int lane = 0; lane < LogicLaws.GroupLanes; lane++)
                 {
                     int level = _triggerQualifiers[lane].SelectedIndex;
                     if (level != 1 && level != 2)
@@ -1292,7 +1409,7 @@ namespace Enf.OcsFFT.App.Views
             if (TriggerCheck.IsChecked == true)
             {
                 var pattern = new LogicPattern();
-                for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
+                for (int lane = 0; lane < LogicLaws.GroupLanes; lane++)
                 {
                     var qualifier = (LogicQualifier)Math.Max(0, _triggerQualifiers[lane].SelectedIndex);
                     if (qualifier != LogicQualifier.Ignore)
@@ -1573,6 +1690,7 @@ namespace Enf.OcsFFT.App.Views
             _liveDirty = false;
             _livePushedSamples = 0;
             _liveRequestedDepth = SelectedDepth();   // R174.1: the depth applies to LIVE too
+            _liveRate = (int)Math.Round(Fs);         // R174.4: so does the rate
             _liveFollow = true;
             _liveWindowSeconds = 0.0;
             _liveRunning = true;
