@@ -1471,8 +1471,12 @@ namespace Enf.OcsFFT.App.Views
             int loopCount = 1;
             // R174: the loop the marks count IS the design unit the window
             // was built from (the pattern's loop, else the carrier LCM), so
-            // `periods` and the drawn marks can never disagree.
-            double designTicks = unitTicks > 0 ? unitTicks : anchorTicks;
+            // `periods` and the drawn marks can never disagree — and when the
+            // unit was REFUSED (longer than the ceiling) there is no honest
+            // loop to mark, so the preview marks none and says why instead of
+            // drawing `periods` marks over a carrier fallback.
+            bool unitHonest = lcmOk && unitTicks > 0;
+            double designTicks = unitHonest ? unitTicks : 0;
             if (designTicks > 0)
             {
                 loopSeconds = designTicks / _timerClockHz;
@@ -1483,6 +1487,16 @@ namespace Enf.OcsFFT.App.Views
                 loopCount > 1
                     ? "LOOP END \u00b7 \u00d7" + loopCount.ToString(CultureInfo.InvariantCulture)
                     : "END OF DATA");
+            if (PreviewNote != null)
+            {
+                PreviewNote.Text = unitHonest ? string.Empty
+                    : "\u26a0 one copy of this design is longer than 4,000,000 ticks \u2014 "
+                      + "the preview falls back to the slowest carrier and marks no loops "
+                      + "(shorten the pattern table or raise the carrier).";
+                PreviewNote.Visibility = unitHonest
+                    ? System.Windows.Visibility.Collapsed
+                    : System.Windows.Visibility.Visible;
+            }
             LaneChart.SetLaneRailLevels(words[N - 1]);
             // R148 (the view is the user's): an edit re-renders but never
             // steals a zoom that still intersects the new span; a view

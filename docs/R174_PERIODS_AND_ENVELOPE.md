@@ -63,6 +63,15 @@ Four rows, one job each:
 The fourteen qualifiers used to live inside the instrument row, where they
 wrapped the buttons into three lines as soon as the window narrowed.
 
+## 4. A refusal is visible, not faked
+
+A design unit past the 4,000,000-tick ceiling cannot be sampled honestly. The
+window still paints the slowest carrier so the panel is not empty — but it no
+longer draws `periods` loop marks over it: the marks are cleared, the end
+label reads `END OF DATA` instead of `LOOP END · ×N`, and one amber line says
+which limit was hit and what to shorten. **A picture that cannot be honest
+says so.**
+
 ## Proof in this tree
 
 * `mirror_r174_design_unit.py` — **12/12**: it reproduces the old window's
@@ -71,5 +80,5 @@ wrapped the buttons into three lines as soon as the window narrowed.
   and past the ceiling.
 * Core self-test: four cards (the loops' LCM, the carriers' LCM, the
   ceiling refusal, "periods 1 / 2 / 4 are three different windows").
-* `static_checks.py` — the stretch may not come back, and the pooled emit
-  must keep its three-point block.
+* `static_checks.py` — the stretch may not come back, the pooled emit
+  must keep its three-point block, and a refused unit must announce itself.

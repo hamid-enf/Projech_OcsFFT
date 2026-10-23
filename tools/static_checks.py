@@ -26186,8 +26186,10 @@ def check_r174_periods_and_envelope():
              "the window built from the unit"),
             ("double windowTicks = unitTicks * PreviewPeriods();",
              "exactly `periods` copies (no hidden stretch)"),
-            ("double designTicks = unitTicks > 0 ? unitTicks : anchorTicks;",
-             "the loop marks from the same unit")):
+            ("bool unitHonest = lcmOk && unitTicks > 0;",
+             "the unit's honesty flag"),
+            ("double designTicks = unitHonest ? unitTicks : 0;",
+             "the loop marks from the same unit, and NONE when it was refused")):
         if token not in scope:
             problems.append("R174: DigitalScopeWindow must carry " + why)
     if "Math.Ceiling(windowTicks / loopTicks)" in scope:
@@ -26207,6 +26209,9 @@ def check_r174_periods_and_envelope():
 
     la_xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
                                      "LogicAnalyzerWindow.xaml")).decode("utf-8-sig")
+    if "PreviewNote.Text = unitHonest ? string.Empty" not in scope:
+        problems.append("R174: a refused design unit must say so (PreviewNote) "
+                        "instead of drawing decoy loop marks")
     if la_xaml.count("<RowDefinition Height=\"Auto\" />") < 4:
         problems.append("R174: the analyzer's capture deck must be four rows")
     if "<ScrollViewer HorizontalScrollBarVisibility=\"Auto\"" not in la_xaml:

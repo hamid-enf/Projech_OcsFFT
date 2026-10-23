@@ -8318,6 +8318,10 @@ unit.
 the chart join two bars with a diagonal — a zigzag that reads as a sawtooth.
 Each block now ends on its own last sample, so the joint is vertical.
 
+**A refusal is visible.** When the unit runs past the 4,000,000-tick ceiling
+the preview still paints the slowest carrier but marks no loops and says why
+in one amber line — a picture that cannot be honest says so.
+
 **The analyzer deck** is four rows (source · instrument · trigger · tools) and
 the fourteen lane qualifiers scroll on one line instead of wrapping the
 buttons.
