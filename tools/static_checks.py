@@ -24701,8 +24701,12 @@ def check_r160_logic_engine():
     if "private uint[] CaptureFromBoard(" not in window:
         problems.append("the Logic Analyzer must carry the board-capture source")
     xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "LogicAnalyzerWindow.xaml")).decode("utf-8-sig")
-    if "Board capture (real" not in xaml:
+    # R170: the board source is still offered — and it is now the DEFAULT,
+    # which is his own order («سورس پیش‌فرض روی بورد نیست»).
+    if '<ComboBoxItem Content="Board capture' not in xaml:
         problems.append("the source combo must offer the REAL board capture")
+    if 'x:Name="SourceCombo" MinWidth="200" SelectedIndex="19"' not in xaml:
+        problems.append("the board capture must be the analyzer's DEFAULT source (R170)")
     cases = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig")
     for token, why in (("R160: a run-length block round trips", "the round-trip card"),
                        ("R160: a deep block keeps its ABSOLUTE start", "the deep-block card"),
@@ -25621,6 +25625,133 @@ def check_r169_dc_fixture_and_named_refusals():
             problems.append("mirror_r169_dc_wire must run clean (it pins 54 %, "
                             "ARR 11999, CCR 6480, the full DIR line and the "
                             "refusal laws):\n" + run.stdout.strip()[-400:])
+    return problems
+
+
+def check_r170_live_analyzer_round():
+    """R170 — his four orders and his bench bug, pinned.
+
+    (1) The analyzer is ITS OWN instrument: the board source is the DEFAULT
+        (SourceCombo SelectedIndex=19), and the window opens the session
+        itself (OnConnectBoard -> BoardSession.EnsureOpen) instead of sending
+        the user to the Digital Output window.
+    (2) The capture is LIVE and budgeted: LiveRecord (host-side ring, bytes
+        per sample, his 100 MB / 1 GB / 10 GB / 100 GB) + the Live loop.
+    (3) Pattern out is gone from the instrument rail and the menu (its
+        useful surface lives in Digital Output).
+    (4) The "bad parameter / this flash predates the logic engine" bug: the
+        settle window was the fill time EXACTLY, so an empty record (which
+        LOGIC_BLOCK answers with ENF_ST_PARAM) was blamed on the firmware.
+        The settle law now carries a margin, the pull retries once, and the
+        window only says "predates" for the ONE status that means it (0x07).
+    """
+    problems = []
+    la = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                "LogicAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
+    xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                  "LogicAnalyzerWindow.xaml")).decode("utf-8-sig")
+    laws = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals",
+                                  "LogicLaws.cs")).decode("utf-8-sig")
+    logic = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                   "EnfDevice.Logic.cs")).decode("utf-8-sig")
+    ring = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Capture",
+                                  "LiveRecord.cs")).decode("utf-8-sig")
+    tests = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
+                                   "SelfTestCases.cs")).decode("utf-8-sig")
+    workbench = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core",
+                                       "Workbench.cs")).decode("utf-8-sig")
+    main_xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App",
+                                       "MainWindow.xaml")).decode("utf-8-sig")
+
+    # (1) the default source is the board, and the window opens the port
+    if 'x:Name="SourceCombo" MinWidth="200" SelectedIndex="19"' not in xaml:
+        problems.append("R170: the analyzer DEFAULT source must be the board "
+                        "(SourceCombo SelectedIndex=19) — his first order")
+    if 'x:Name="BoardButton"' not in xaml:
+        problems.append("R170: the capture panel must carry its own Connect board button")
+    if "Enf.OcsFFT.App.Services.BoardSession.EnsureOpen(link)" not in la:
+        problems.append("R170: the analyzer must open the board session itself "
+                        "(BoardSession.EnsureOpen) — never a Digital Output detour")
+    if "_captureAfterOpen" not in la:
+        problems.append("R170: a capture that needed the session must re-run itself once it opens")
+    for stale in ("the Digital Output window's", "Open the port (the Digital Output"):
+        if stale in la:
+            problems.append("R170: the analyzer may not send the user to Digital Output "
+                            "for its own port (" + stale + ")")
+
+    # (2) live capture + the memory budget
+    if 'x:Name="BudgetCombo"' not in xaml or 'x:Name="LiveButton"' not in xaml:
+        problems.append("R170: the capture panel must carry the memory budget + the Live toggle")
+    for token, why in (
+            ("public static readonly long[] BudgetBytes", "his four budgets"),
+            ("100L * 1024 * 1024 * 1024", "the 100 GB entry"),
+            ("public uint[] Tail(int maxSamples)", "the live view tail"),
+            ("Drop the OLDEST samples until the record fits", "the ring law"),
+            ("public long DroppedSamples", "the counted drop (never silent)")):
+        if token not in ring:
+            problems.append("R170: LiveRecord must keep " + why)
+    for token, why in (
+            ("private void StartLive()", "the live start door"),
+            ("private void LiveLoop()", "the worker that keeps receiving"),
+            ("new LiveRecord(SelectedBudgetBytes())", "the ring built at the user budget"),
+            ("_liveRecord.Append(words, words.Length)", "every received block lands in the ring"),
+            ("private void StopLive(bool publish)", "the freeze door"),
+            ("PublishCapture(words, words.Length, source)", "a frozen record rides the normal publish path")):
+        if token not in la:
+            problems.append("R170: the analyzer must keep " + why)
+    if "SourceCombo.SelectionChanged += OnSourceChanged" not in la:
+        problems.append("R170: the source combo is wired in the constructor "
+                        "(SelectionChanged during InitializeComponent has no HintText yet)")
+
+    # (3) Pattern out is out
+    if 'new Instrument(PatternOut, "Pattern Out 16-lane")' in workbench:
+        problems.append("R170: Pattern Out must leave the instrument rail (his explicit order)")
+    if "Pattern _Out" in main_xaml:
+        problems.append("R170: the Pattern Out menu item must leave the menus")
+    if 'public const string PatternOut = "pattern-out"' not in workbench:
+        problems.append("R170: the Pattern Out ID must stay (a saved workspace naming it "
+                        "still resolves) — retired, not deleted")
+
+    # (4) the settle law + the honest refusal
+    for token, why in (
+            ("public const int SettleMarginMs = 25;", "the margin constant"),
+            ("public static int SettleMsFor(int depth, int rateHz)", "the settle law")):
+        if token not in laws:
+            problems.append("R170: LogicLaws must keep " + why)
+    if "LogicLaws.SettleMsFor(depth, rateHz)" not in logic:
+        problems.append("R170: CaptureRecord must enforce the settle floor itself")
+    if "private ushort[] PullOnce(int depth, int settle, out bool empty)" not in logic:
+        problems.append("R170: the pull must be able to retry (PullOnce)")
+    if "the engine answered no samples twice" not in logic:
+        problems.append("R170: an empty record must be NAMED as an empty record")
+    if "LogicLaws.SettleMsFor(depth, rate)" not in la:
+        problems.append("R170: the analyzer board capture must pass the law settle time")
+    if "this flash predates" in la and "0x07" not in la:
+        problems.append("R170: only status 0x07 may blame the flash age")
+    if "depth * 1000L / Math.Max(1, rate)" in la:
+        problems.append("R170: the fill time alone may never be the settle window again")
+
+    # the cards that prove the laws without a board
+    for token, why in (
+            ("R170: the settle time is the fill time PLUS a margin", "the settle card"),
+            ("R170: the live record is a RING", "the ring card"),
+            ("R170: his four budgets", "the budget card")):
+        if token not in tests:
+            problems.append("R170: the self-test must keep " + why)
+
+    ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
+    if not app_version_at_least(ver, "0.1.272"):
+        problems.append("the app version must be 0.1.272 or newer")
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r170_live_record.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r170_live_record.py must exist")
+    else:
+        run = subprocess.run([sys.executable, mirror],
+                             capture_output=True, text=True, timeout=120)
+        if run.returncode != 0 or "17/17" not in run.stdout:
+            problems.append("mirror_r170_live_record must run clean (it pins the settle "
+                            "window and the ring):\n" + run.stdout.strip()[-400:])
     return problems
 
 
@@ -38009,8 +38140,15 @@ def check_r153_serial_queue_and_chart_laws():
         if token not in scope:
             problems.append("the scope must carry " + why)
     main_xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "MainWindow.xaml")).decode("utf-8-sig")
-    if "Pattern _Out — retired" not in main_xaml:
-        problems.append("the Pattern Out menu entry must say it is retired")
+    # R153 retired the window into Digital Output and left a menu line saying
+    # so; R170 (his explicit order) took the line out of the menus entirely.
+    # The law now is the END state: no Pattern Out entry anywhere in the menu.
+    if "Pattern _Out" in main_xaml or "OnPatternOut" in main_xaml:
+        problems.append("the Pattern Out menu entry is gone for good (R170) — "
+                        "its surface lives inside Digital Output")
+    workbench = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Workbench.cs")).decode("utf-8-sig")
+    if 'public const string PatternOut = "pattern-out"' not in workbench:
+        problems.append("the Pattern Out ID must stay (a saved workspace naming it still resolves)")
     main_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "MainWindow.xaml.cs")).decode("utf-8-sig")
     if "ShowInstrument(WorkbenchInstruments.DigitalScope);" not in main_cs:
         problems.append("the Pattern Out command must land in Digital Output")
@@ -38630,6 +38768,7 @@ def check_r159_plan_text_csv_and_resume():
 
 CHECKS.extend([
     ("R169 his core self-test's ONE failure (`[FAIL] UNCAUGHT The lock meter (GPT-F15) — ArgumentException: A DC motor needs a PWM pin and a direction pin`): the WIRE was right and the CARD was impossible — it handed a DC slot ONE pin and expected the PWM + DIR pair back, a fixture that could never match the law it existed to prove (MotorPlanner claims two outputs; the panel's own tooltip says so). The fixture is a real two-pin slot on ONE timer now (TIM1 CH1 PA8 PWM + TIM1 CH2 PB14 DIR), and the law behind it got the round's second half: every DC refusal is NAMED and reports how many pins the slot actually carries, two pins on DIFFERENT timers refuse (the DIR line rides the PWM timer's ARR — two timers would program a period nobody chose), and a null slot / null pin entry each refuse as themselves instead of surfacing as an NRE. The failure finally became three CARDS — the honest plan, the one-pin refusal read out of its own message, and the two-timer refusal — so the shape can never regress into an uncaught exception again", check_r169_dc_fixture_and_named_refusals),
+    ("R170 the analyzer-as-an-instrument round (his four orders + his bench bug): the board source is the DEFAULT and the window opens the session ITSELF (no Digital Output detour); the capture is LIVE into a host-side ring whose memory the user picks — 100 MB / 1 GB / 10 GB / 100 GB, newest samples kept, the drop counted; Pattern out leaves the rail and the menu (its surface lives in Digital Output); and his `status 0x03 (bad parameter) ... this flash predates the logic engine` is what it always was — the settle window was the fill time EXACTLY, an empty record answers ENF_ST_PARAM from LOGIC_BLOCK, and the window blamed the board. SettleMsFor = fill + max(25 ms, fill/4), one honest retry, and only status 0x07 may mention the flash age. Mirror: mirror_r170_live_record.py (17)", check_r170_live_analyzer_round),
     ("R168 his FOURTH copy of the same log — because the folder he builds was older than the fix, not because the fix failed: the same CS1061 at the same line 164 after R167 had turned that line into `block.Header.Samples`. A log cannot name its own commit, so tools/verify_checkout.py answers BEFORE the build — branch, HEAD, app version, and one marker per recent round (a line that only exists once the round landed), then CURRENT / STALE CHECKOUT with the missing rounds named, non-zero exit so a build script can refuse. tools/Verify-Checkout.ps1 is the Windows one-liner he actually types. The check proves BOTH verdicts (this tree CURRENT, an old-line fixture STALE with R167 named) — a verifier that always says 'fine' would repeat the silence this round exists to end. Mirror: none needed (the tool runs the real tree)", check_r168_checkout_verifier),
     ("R167 his CS1061 (`'LogicBlock' does not contain a definition for 'Samples'`) — the fourth shape of the split-view disease, and the one the first three guards could not see: CS0136 (scopes), CS0111 (duplicates) and CS7036/CS1501 (arity) all ASSUME the member exists, so a member that lives one hop deeper (`block.Header.Samples`) walked straight through. tools/cs_member_model.py closes it — for every local whose static type is a project type, every `local.Member` must be declared on that type or a project base, and the guard says NOTHING where it cannot be sure (a framework base, an extension method of that name, a name reused in two scopes, a name declared twice in one scope). The calibration is the round's own evidence: the first draft reported 4,533 false positives on this solution, then 243, then 57 (typeof/casts read as declarations, file-wide scope, multi-line signatures missed, `path = null` read as a field initializer) — only a sweep that is SILENT on 321 files is worth having, and the mirror restores his exact line inside the REAL tree to prove it still fires. Same round, his second «خلوت‌تر»: the AWG's 16 KB table pool joins the SDRAM section, so RAM_D1 lands at 59.05 % from 93.42 % (+176 KB). Mirror: mirror_r167_member_exists.py (14)", check_r167_member_exists),
     ("R166 his two orders in one round — SDRAM through its SECTION (never a pointer) and RAM_D1 left emptier: ENF_SECTION_SDRAM (.sdram, 32-byte aligned) takes the 96 KB record pool and the 64 KB pattern tables out of a 512 KB region that stood at 93.42 % (318.33 KB / 62.17 % after, +160 KB of headroom, from his own card's numbers); the fragment firmware/enf/enf_sdram.ld is tracked with the exact paste-in block (and names the template's 0xC0100000 origin bug), the Cube .ld stays the owner's file, and the port PROVES the placement at boot — a weak `_ssdram` reference plus the buffers' real addresses, half-sized fallback text when the section is missing (the orphan-section trap: a buffer that believes it moved is worse than one that never did) and a write/read of three pool words so a dead FMC cannot pass silently. The owner's rule is swept: no raw 0xC0… pointer anywhere in the library. Plus tools/triage_log.py — his last three logs were from trees that no longer existed, so a log is now DATED by its own file(line) evidence before anyone fixes it (and the check proves the tool still says LIVE for a location that really matches). Mirror: mirror_r166_sdram_section.py (36)", check_r166_sdram_section),

@@ -48,6 +48,9 @@ namespace Enf.OcsFFT.Transport
             public int Depth;
             public int DepthMax;
             public int Groups;
+            /// <summary>R170: what the pull had to work around (empty first
+            /// read, a retry), or empty when the first attempt was clean.</summary>
+            public string Note = string.Empty;
             public bool Clamped { get { return DepthMax > 0 && RequestedDepth > DepthMax; } }
         }
 
@@ -139,14 +142,50 @@ namespace Enf.OcsFFT.Transport
                 DepthMax = depthMax,
                 Groups = groups
             };
-            result.Words = PullRecord(depth, settleMs);
+            // R170: the settle floor is the LAW's, not the caller's guess —
+            // a caller may ask for more, never for less than the fill time
+            // plus its margin.
+            int floor = LogicLaws.SettleMsFor(depth, rateHz);
+            if (settleMs < floor) settleMs = floor;
+            result.Words = PullRecord(depth, settleMs, ref result.Note);
             return result;
         }
 
-        private ushort[] PullRecord(int depth, int settle)
+        /// <summary>R170: arm → fill → stop → pull. The one retry exists
+        /// because a stop that lands before the DMA's first sample makes the
+        /// port answer LOGIC_BLOCK with ENF_ST_PARAM ("bad parameter") — a
+        /// TIMING fact that has nothing to do with the flash's age. The old
+        /// code surfaced it raw and the window blamed the firmware.</summary>
+        private ushort[] PullRecord(int depth, int settle, ref string note)
         {
+            bool empty = false;
+            ushort[] words = PullOnce(depth, settle, out empty);
+            if (words.Length != 0) return words;
+            // one honest second chance, with a longer settle window
+            int longer = settle + Math.Max(100, settle / 2);
+            if (longer > 60000) longer = 60000;
+            if (longer <= settle) longer = settle + 100;
+            words = PullOnce(depth, longer, out empty);
+            if (words.Length != 0)
+            {
+                note = "the first pull came back empty (the stop beat the DMA's first sample) — "
+                    + "re-armed with a " + longer.ToString(CultureInfo.InvariantCulture)
+                    + " ms settle window, which worked";
+            }
+            else
+            {
+                note = "the engine answered no samples twice (settle " + settle.ToString(
+                    CultureInfo.InvariantCulture) + " ms, then " + longer.ToString(
+                    CultureInfo.InvariantCulture) + " ms) — the record is empty, not missing";
+            }
+            return words;
+        }
+
+        private ushort[] PullOnce(int depth, int settle, out bool empty)
+        {
+            empty = false;
             ArmLogic();
-            if (settle > 0) Thread.Sleep(Math.Min(settle, 5000));
+            if (settle > 0) Thread.Sleep(Math.Min(settle, 30000));
             StopLogic();
             var words = new ushort[depth];
             uint filled = 0;
@@ -154,7 +193,26 @@ namespace Enf.OcsFFT.Transport
             int maxBlocks = (depth / 16) + 16;
             while (filled < (uint)depth && guard++ < maxBlocks)
             {
-                LogicBlock block = ReadLogicBlock(filled, LogicBlock.MaxPairs);
+                LogicBlock block;
+                try
+                {
+                    block = ReadLogicBlock(filled, LogicBlock.MaxPairs);
+                }
+                catch (InvalidOperationException)
+                {
+                    // R170: "bad parameter" from the FIRST read means the
+                    // record was empty (enf_ctl.c answers ENF_ST_PARAM when
+                    // logic_read returns 0 words) — an empty record, and the
+                    // caller decides whether to retry. A refusal mid-pull is
+                    // a real fault and still surfaces.
+                    if (filled == 0)
+                    {
+                        empty = true;
+                        Array.Resize(ref words, 0);
+                        return words;
+                    }
+                    throw;
+                }
                 if (block.Pairs.Count == 0) break;
                 ushort[] span = block.Expand();
                 for (int i = 0; i < span.Length && filled < (uint)depth; i++)

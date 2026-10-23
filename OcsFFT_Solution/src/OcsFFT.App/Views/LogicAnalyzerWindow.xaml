@@ -35,7 +35,10 @@
             <StackPanel>
                 <WrapPanel>
                     <TextBlock Text="{DynamicResource Str.Source}" VerticalAlignment="Center" Margin="0,0,6,0" />
-                    <ComboBox x:Name="SourceCombo" MinWidth="120" SelectedIndex="1">
+                    <!-- R170 (his order, verbatim: «سورس پیش‌فرض روی بورد نیست»):
+                         the analyzer opens on the REAL source — the board's
+                         own logic engine — not on a synthetic generator. -->
+                    <ComboBox x:Name="SourceCombo" MinWidth="200" SelectedIndex="19">
                         <ComboBoxItem Content="Counter 0..1023" />
                         <ComboBoxItem Content="Walking one" />
                         <ComboBoxItem Content="Random (seeded)" />
@@ -58,7 +61,7 @@
                         <!-- R160: the REAL source — the board's logic engine.
                              No board / no engine = a named refusal, never a fake
                              capture. -->
-                        <ComboBoxItem Content="Board capture (real — needs the logic engine)" />
+                        <ComboBoxItem Content="Board capture — live, the logic engine" />
                     </ComboBox>
 
                     <TextBlock Text="{DynamicResource Str.Depth}" VerticalAlignment="Center" Margin="14,0,6,0" />
@@ -76,6 +79,34 @@
                          samples, memory and the record's duration at 1 MS/s -->
                     <TextBlock x:Name="DepthReadout" VerticalAlignment="Center" Margin="14,0,0,0" FontSize="11"
                                Foreground="{DynamicResource Brush.TextDim}" Text="10,000 samples · 0 MB · 10 ms at 1 MS/s" />
+
+                    <!-- R170 (his second order: «کپچر باید ریل‌تایم باشه … حافظه
+                         داشته باشه … 100 مگابایت، 1 گیگابایت، 10 گیگابایت،
+                         100 گیگابایت»): the host-side record's budget. One
+                         sample is one uint (4 B), so the budget IS the depth:
+                         100 MB = 26.2 M samples. The memory lives on the PC —
+                         the board's SRAM cannot hold minutes of 14 lanes. -->
+                    <TextBlock Text="memory:" VerticalAlignment="Center" Margin="14,0,6,0" FontSize="11"
+                               Foreground="{DynamicResource Brush.TextDim}"
+                               ToolTip="The host-side record budget for a live capture (4 bytes per sample). When it fills, the OLDEST samples rotate out — counted, never silent." />
+                    <ComboBox x:Name="BudgetCombo" MinWidth="96" SelectedIndex="0"
+                              ToolTip="Live record budget: 100 MB, 1 GB, 10 GB or 100 GB of PC memory (4 bytes per sample).">
+                        <ComboBoxItem Content="100 MB" />
+                        <ComboBoxItem Content="1 GB" />
+                        <ComboBoxItem Content="10 GB" />
+                        <ComboBoxItem Content="100 GB" />
+                    </ComboBox>
+                    <!-- R170 (his first order: «اینم یک بخش مستقل برای خودش»):
+                         the analyzer opens the board connection ITSELF — no
+                         Digital Output window, no scope run, no guest pass. -->
+                    <Button x:Name="BoardButton" Content="Connect board" MinWidth="112" Margin="12,0,0,0"
+                            Click="OnConnectBoard"
+                            ToolTip="Open the ENF board session from here (the analyzer is its own instrument). The session is the app's single serial link; the analyzer borrows it, never closes it." />
+                    <Button x:Name="LiveButton" Content="&#9679; Live" MinWidth="84" Margin="8,0,0,0"
+                            Click="OnToggleLive"
+                            ToolTip="Continuous capture: keeps pulling records from the board into the host-side ring at the chosen memory budget. Press again to stop and freeze the record for decoding, markers and the navigator." />
+                    <TextBlock x:Name="LiveText" VerticalAlignment="Center" Margin="12,0,0,0" FontSize="11"
+                               FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" Text="" />
 
                     <Button x:Name="CaptureButton" Content="{DynamicResource Str.CaptureButton}" MinWidth="92" Margin="16,0,0,0" Click="OnCapture"
                             ToolTip="Capture — shortcut: Space" />

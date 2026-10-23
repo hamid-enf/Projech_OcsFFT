@@ -1267,19 +1267,11 @@ namespace Enf.OcsFFT.App
             ShowInstrument(WorkbenchInstruments.MeasurementSuite);
         }
 
-        private void OnPatternOut(object sender, RoutedEventArgs e)
-        {
-            // R153 (his standing verdict: «این باید بره روی همون خروجی»):
-            // the separate 16-lane simulator no longer opens — every
-            // capability worth keeping (an arbitrary table = the Formula
-            // kind, serial text = the UART kind, the shapes, the memory
-            // ladder) lives in the Digital Output rack, ON THE REAL PINS,
-            // through the one board session. The menu item now TAKES him
-            // there instead of opening a second, wire-less truth.
-            ShowInstrument(WorkbenchInstruments.DigitalScope);
-            ShowConfigNotice("Pattern Out is retired: its table editor and serial text are now "
-                + "the Formula and UART pattern kinds inside Digital Output (real pins, real timing).");
-        }
+        // R170 (his order: «گزینش رو برداری»): the Pattern Out menu item and
+        // its handler are GONE — not hidden, gone. The retired window kept a
+        // second entry point alive and the census rightly called the handler
+        // dead. Its useful surface (Formula, UART text, the shapes, the memory
+        // ladder) has lived inside Digital Output since R152/R153.
 
         // ------------------------------------------------------------------
         // R281 (his order): the ENF wire tap — the scope's UDP link prints

@@ -35,7 +35,48 @@ namespace Enf.OcsFFT.App.Views
 {
     public partial class LogicAnalyzerWindow : Window
     {
-        private const double Fs = 1000000.0;   // synthetic capture rate (1 MS/s)
+        private const double Fs = 1000000.0;   // the capture rate (1 MS/s)
+
+        // ==================================================================
+        // R170 — THE ANALYZER AS ITS OWN, LIVE INSTRUMENT
+        // ------------------------------------------------------------------
+        // His two orders, verbatim: «اینم یک بخش مستقل برای خودش» and «کپچر
+        // باید به صورت ریل‌تایم باشه … حافظه داشته باشه … 100 مگابایت، 1
+        // گیگابایت، 10 گیگابایت، 100 گیگابایت».
+        //
+        //   * the window opens the board session ITSELF (no Digital Output
+        //     window, no scope run) and says what it found;
+        //   * ● Live keeps pulling records from the board into a HOST-side
+        //     ring (LiveRecord) whose budget the user picks — the board's
+        //     96 KB cannot hold minutes, the PC's memory can;
+        //   * Stop freezes the record and hands it to the SAME publish door
+        //     a finite capture uses, so decoders, markers, the navigator and
+        //     the statistics work on a live record exactly as on a capture.
+        // ==================================================================
+        private LiveRecord _liveRecord;
+        private DispatcherTimer _liveTimer;
+        private System.Threading.Thread _liveWorker;
+        private volatile bool _liveStop;
+        private volatile bool _liveDirty;
+        private bool _liveRunning;
+        private bool _liveStartPending;
+        private bool _captureAfterOpen;
+        private bool _liveBoardOpening;
+        private int _liveRate = (int)Fs;
+        private int _liveChunk = 24576;
+        private long _livePushedSamples;
+        private readonly System.Diagnostics.Stopwatch _liveClock = new System.Diagnostics.Stopwatch();
+        /// <summary>The ring is written by the worker and read by the UI — one
+        /// gate, held only for an append or a copy (never while painting).</summary>
+        private readonly object _liveGate = new object();
+        /// <summary>How many of the newest samples the live view draws. The
+        /// record itself is as deep as the budget; the chart is a WINDOW on
+        /// it (the Saleae/Logic rule: a live view shows "now").</summary>
+        private const int LiveViewSamples = 32768;
+        private const int LiveTickMs = 150;
+        /// <summary>Where the board source sits in SourceCombo (the item is
+        /// LAST on purpose: the index is the switch key in OnCapture).</summary>
+        private const int BoardSourceIndex = 19;
 
         private LogicCapture _capture;
         private readonly IDecoder[] _decoders =
@@ -155,6 +196,12 @@ namespace Enf.OcsFFT.App.Views
             // formatter now owns it (s/ms/µs/ns by zoom, like a bench LA).
             LaneChart.SetTimeAxisTitle("Time");
             UpdateDepthReadout();   // R157: the depth's cost is visible before the first capture
+            // R170: wired HERE, not in XAML — SelectionChanged fires while
+            // InitializeComponent is still building the tree, when HintText
+            // and LiveText do not exist yet.
+            SourceCombo.SelectionChanged += OnSourceChanged;
+            BudgetCombo.SelectionChanged += OnBudgetChanged;
+            RefreshBoardState();
             Closed += OnAnalyzerClosed;   // R159: the last capture survives the window
             RestoreLastSession();         // R159: and comes back on the next open
             // R123: no per-decoder windows to anchor anymore (R117's
@@ -566,8 +613,13 @@ namespace Enf.OcsFFT.App.Views
             Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.Device;
             if (board == null)
             {
-                HintText.Text = "Board capture: no board is connected. Open the port (the Digital Output window's "
-                    + "Refresh board opens the same session) and select this source again — nothing was faked here.";
+                // R170 (his order: the analyzer is its own instrument): no
+                // more "go to Digital Output and open the port there" — this
+                // window opens the session itself, then runs this very
+                // capture again.
+                _captureAfterOpen = true;
+                HintText.Text = "Board capture: no session open yet \u2014 opening it from here, then capturing\u2026";
+                OnConnectBoard(CaptureButton, new RoutedEventArgs());
                 return null;
             }
             int rate = (int)Math.Round(Fs);
@@ -602,9 +654,14 @@ namespace Enf.OcsFFT.App.Views
             {
                 // R163: the depth is clamped by the BOARD's own reported budget
                 // (tag 0x57), never by a number guessed on this side.
+                // R170: the settle time is the LAW's (fill time + margin) —
+                // the old `depth * 1000 / rate` was the fill time EXACTLY, so
+                // STOP could beat the DMA's first sample and the pull asked
+                // for a block of an empty record: LOGIC_BLOCK answers "bad
+                // parameter" for that, and the window blamed the flash.
                 Enf.OcsFFT.Transport.EnfDevice.EnfLogicCapture captured = board.CaptureRecord(
                     rate, depth, triggerMask, triggerValue, 0,
-                    (int)Math.Max(5, Math.Min(3000, depth * 1000L / Math.Max(1, rate))), groups);
+                    LogicLaws.SettleMsFor(depth, rate), groups);
                 ushort[] span = captured.Words;
                 if (captured.Clamped)
                 {
@@ -617,8 +674,9 @@ namespace Enf.OcsFFT.App.Views
                 }
                 if (span == null || span.Length == 0)
                 {
-                    HintText.Text = "Board capture: the engine returned no samples (its buffer/clock refused) — "
-                        + "the previous capture is untouched.";
+                    HintText.Text = "Board capture: the engine returned no samples — "
+                        + (string.IsNullOrEmpty(captured.Note) ? "the record was empty" : captured.Note)
+                        + ". The previous capture is untouched; the board is fine, its record was empty.";
                     return null;
                 }
                 var words = new uint[span.Length];
@@ -632,6 +690,10 @@ namespace Enf.OcsFFT.App.Views
                     + (lanes - 1).ToString(CultureInfo.InvariantCulture) + ")"
                     + (triggerMask != 0 ? ", software trigger 0x" + triggerMask.ToString("X2", CultureInfo.InvariantCulture)
                         + "=0x" + triggerValue.ToString("X2", CultureInfo.InvariantCulture) : ", untriggered");
+                if (!string.IsNullOrEmpty(captured.Note))
+                {
+                    depthNote = depthNote + " (" + captured.Note + ")";
+                }
                 if (depthNote.Length != 0 || ignoredQualifiers != 0)
                 {
                     HintText.Text = "Board capture:" + depthNote
@@ -644,8 +706,21 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex)
             {
-                HintText.Text = "Board capture failed: " + ex.Message
-                    + " — if it says UNSUPPORTED, this flash predates the logic engine (R160).";
+                // R170: name the failing step and STOP guessing about the
+                // flash. Only the ARM/LOGIC family answers ST_UNSUPPORTED
+                // ("0x07"), and that is the one sentence that may mention it.
+                string text = "Board capture failed: " + ex.Message;
+                if (ex.Message.IndexOf("0x07", StringComparison.OrdinalIgnoreCase) >= 0
+                    || ex.Message.IndexOf("unsupported", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    text = text + " — status 0x07 is the ONE 'no engine' answer: this flash predates R160.";
+                }
+                else
+                {
+                    text = text + " — this is a timing/parameter answer, not a missing engine "
+                        + "(the flash is the board's own; the previous capture is untouched).";
+                }
+                HintText.Text = text;
                 return null;
             }
         }
@@ -923,6 +998,17 @@ namespace Enf.OcsFFT.App.Views
                 TriggerText.Text = "untriggered";
             }
 
+            PublishCapture(words, depth, sourceName);
+        }
+
+        /// <summary>R170 (his order: the analyzer is its own instrument,
+        /// and a capture can be a LIVE record's tail): ONE publish door —
+        /// every path that has words (a synthetic capture, a finite board
+        /// capture, a frozen live record) lands here, so the chart, the
+        /// navigator, the window index, the markers and the decoder stack
+        /// are set up by the same code, in the same order, every time.</summary>
+        private void PublishCapture(uint[] words, int depth, string sourceName)
+        {
             _capture = new LogicCapture(words, Fs, ChannelCatalog.DigitalInputCount);
             _laneEdgeCache.Clear();   // R106: the edge cache dies with its capture
             LaneChart.ShowCapture(words, Fs);   // R85 (S17b5-01/02): the budget FIFO + the pixel-bounded payload — a dense lane can no longer wrap the FIFO and lose its head
@@ -970,8 +1056,330 @@ namespace Enf.OcsFFT.App.Views
             RefreshMeasureCards();   // D-6: the cards re-read the new capture
         }
 
+        // ==================================================================
+        // R170 — the board connection (the analyzer opens it itself)
+        // ==================================================================
+        /// <summary>The board session is the APP's single serial link
+        /// (BoardSession). This window BORROWS it — it never closes it — but
+        /// it no longer needs anybody else to open it first.</summary>
+        private void OnConnectBoard(object sender, RoutedEventArgs e)
+        {
+            if (Enf.OcsFFT.App.Services.BoardSession.Device != null)
+            {
+                RefreshBoardState();
+                HintText.Text = "Board: " + DescribeBoard()
+                    + ". Press \u25cf Live for a continuous record, or Capture for one finite one.";
+                return;
+            }
+            if (_liveBoardOpening) return;
+            var app = Application.Current as App;
+            EnfBoardSettings link = app != null && app.Config != null
+                ? app.Config.EnfBoard : new EnfBoardSettings();
+            _liveBoardOpening = true;
+            BoardButton.IsEnabled = false;
+            LiveText.Text = "connecting " + link.Port + "\u2026";
+            HintText.Text = "Connecting to the board on " + link.Port
+                + " \u2014 serial handshake, UDP bind, PING/GET_INFO. This can take a few seconds.";
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate
+            {
+                string failure = null;
+                try { Enf.OcsFFT.App.Services.BoardSession.EnsureOpen(link); }
+                catch (Exception ex) { failure = ex.Message; }
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    _liveBoardOpening = false;
+                    BoardButton.IsEnabled = true;
+                    if (failure == null)
+                    {
+                        RefreshBoardState();
+                        HintText.Text = "Board connected \u2014 " + DescribeBoard()
+                            + ". \u25cf Live keeps receiving into a " + BudgetText()
+                            + " host-side ring; Capture takes one finite record.";
+                        if (_liveStartPending)
+                        {
+                            _liveStartPending = false;
+                            StartLive();
+                        }
+                        else if (_captureAfterOpen)
+                        {
+                            _captureAfterOpen = false;
+                            OnCapture(CaptureButton, new RoutedEventArgs());
+                        }
+                    }
+                    else
+                    {
+                        _liveStartPending = false;
+                        _captureAfterOpen = false;
+                        LiveText.Text = "no board";
+                        HintText.Text = "Board: not connected \u2014 " + failure
+                            + ". Check that the board is powered, its Ethernet reaches this PC, "
+                            + link.Port + " is its COM port, and the firewall allows inbound UDP "
+                            + link.UdpListenPort.ToString(CultureInfo.InvariantCulture)
+                            + ". Then press Connect board (the synthetic sources need no board).";
+                    }
+                }));
+            });
+        }
+
+        /// <summary>R170: switching the source says what that source needs.
+        /// The board source is the DEFAULT now, so the window states the
+        /// board's presence the moment the combo lands on it.</summary>
+        private void OnSourceChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (HintText == null) return;
+            if (SourceCombo.SelectedIndex != BoardSourceIndex) return;
+            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.Device;
+            HintText.Text = board == null
+                ? "Source: the board's logic engine \u2014 no session is open yet. Press Connect board "
+                    + "(or \u25cf Live, which opens it for you) \u2014 nothing is faked here."
+                : "Source: the board's logic engine \u2014 " + DescribeBoard()
+                    + ". Capture takes one finite record; \u25cf Live keeps receiving.";
+            RefreshBoardState();
+        }
+
+        private void RefreshBoardState()
+        {
+            if (BoardButton == null) return;
+            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.Device;
+            BoardButton.Content = board == null ? "Connect board" : "Board connected";
+            LiveText.Text = board == null ? "no board" : DescribeBoard();
+        }
+
+        private string DescribeBoard()
+        {
+            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.Device;
+            if (board == null) return "no board";
+            string id = board.Capabilities != null && !string.IsNullOrEmpty(board.Capabilities.DeviceId)
+                ? board.Capabilities.DeviceId : "the board";
+            string fw = board.Capabilities != null && !string.IsNullOrEmpty(board.Capabilities.Firmware)
+                ? " \u00b7 " + board.Capabilities.Firmware : "";
+            return id + fw;
+        }
+
+        private long SelectedBudgetBytes()
+        {
+            int i = BudgetCombo == null ? 0 : Math.Max(0, BudgetCombo.SelectedIndex);
+            if (i >= LiveRecord.BudgetBytes.Length) i = LiveRecord.BudgetBytes.Length - 1;
+            return LiveRecord.BudgetBytes[i];
+        }
+
+        private string BudgetText()
+        {
+            long bytes = SelectedBudgetBytes();
+            const double GB = 1024.0 * 1024.0 * 1024.0;
+            return bytes >= (long)GB
+                ? (bytes / GB).ToString("0", CultureInfo.InvariantCulture) + " GB"
+                : (bytes / (1024.0 * 1024.0)).ToString("0", CultureInfo.InvariantCulture) + " MB";
+        }
+
+        private void OnBudgetChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_liveRunning)
+            {
+                HintText.Text = "Memory budget set to " + BudgetText()
+                    + " \u2014 it applies to the NEXT \u25cf Live run (the current ring keeps its own budget).";
+            }
+            else if (_liveRecord != null)
+            {
+                _liveRecord = null;   // the next run builds the ring at the new budget
+            }
+            UpdateLiveText();
+        }
+
+        // ==================================================================
+        // R170 — the LIVE record (continuous capture, host-side memory)
+        // ==================================================================
+        private void OnToggleLive(object sender, RoutedEventArgs e)
+        {
+            if (_liveRunning)
+            {
+                StopLive(true);
+                return;
+            }
+            if (Enf.OcsFFT.App.Services.BoardSession.Device == null)
+            {
+                _liveStartPending = true;
+                HintText.Text = "\u25cf Live needs the board \u2014 opening the session first\u2026";
+                OnConnectBoard(sender, e);
+                return;
+            }
+            StartLive();
+        }
+
+        private void StartLive()
+        {
+            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.Device;
+            if (board == null) return;
+            _liveRecord = new LiveRecord(SelectedBudgetBytes());
+            _liveClock.Restart();
+            _liveStop = false;
+            _liveDirty = false;
+            _livePushedSamples = 0;
+            _liveRunning = true;
+            LiveButton.Content = "\u25a0 Stop";
+            LiveText.Text = "live \u2014 0 samples";
+            // the chart goes to its live shape: the whole view is the window
+            // on the newest samples, and the record grows under it
+            _capture = null;
+            LaneChart.ClearAll();
+            _liveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(LiveTickMs) };
+            _liveTimer.Tick += OnLiveTick;
+            _liveTimer.Start();
+            _liveWorker = new System.Threading.Thread(LiveLoop);
+            _liveWorker.IsBackground = true;
+            _liveWorker.Name = "ENF logic live";
+            _liveWorker.Start();
+            if (SourceCombo.SelectedIndex != BoardSourceIndex)
+            {
+                SourceCombo.SelectedIndex = BoardSourceIndex;   // the live record IS the board
+            }
+            HintText.Text = "Live: pulling records from the board into a " + BudgetText()
+                + " host-side ring at " + (_liveRate / 1000000.0).ToString("0.###", CultureInfo.InvariantCulture)
+                + " MS/s, 14 lanes. Press \u25a0 Stop to freeze the record for decoding and markers.";
+        }
+
+        /// <summary>The worker: one record per cycle, appended to the ring.
+        /// Nothing here touches the UI — the timer paints.</summary>
+        private void LiveLoop()
+        {
+            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.Device;
+            string failure = null;
+            try
+            {
+                int depthMax = board.QueryLogicDepthMax(LogicLaws.GroupBoth);
+                int chunk = depthMax > 0 ? depthMax : LogicLaws.TwoGroupSamples;
+                chunk = (int)Math.Min((long)LogicLaws.MaxDepth, (long)chunk);
+                if (chunk < 512) chunk = 512;
+                _liveChunk = chunk;
+                while (!_liveStop)
+                {
+                    Enf.OcsFFT.Transport.EnfDevice.EnfLogicCapture captured = board.CaptureRecord(
+                        _liveRate, _liveChunk, (ushort)0, (ushort)0, (ushort)0,
+                        LogicLaws.SettleMsFor(_liveChunk, _liveRate), LogicLaws.GroupBoth);
+                    ushort[] span = captured.Words;
+                    if (span == null || span.Length == 0)
+                    {
+                        System.Threading.Thread.Sleep(20);   // an empty cycle is not a fault
+                        continue;
+                    }
+                    var words = new uint[span.Length];
+                    for (int i = 0; i < span.Length; i++) words[i] = span[i];
+                    lock (_liveGate)
+                    {
+                        if (_liveRecord != null) _liveRecord.Append(words, words.Length);
+                    }
+                    _liveDirty = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                failure = ex.Message;
+            }
+            if (failure != null)
+            {
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (!_liveRunning) return;
+                    StopLive(false);
+                    HintText.Text = "Live stopped \u2014 the board refused: " + failure
+                        + " (the samples already received are still here).";
+                }));
+            }
+        }
+
+        private void OnLiveTick(object sender, EventArgs e)
+        {
+            if (_liveRecord == null) return;
+            UpdateLiveText();
+            if (!_liveDirty) return;
+            _liveDirty = false;
+            uint[] tail;
+            lock (_liveGate) { tail = _liveRecord.Tail(LiveViewSamples); }
+            if (tail.Length < 2) return;
+            LaneChart.ShowCapture(tail, _liveRate);
+            _livePushedSamples = _liveRecord.Count;
+        }
+
+        private void UpdateLiveText()
+        {
+            if (LiveText == null || _liveRecord == null) return;
+            string state = _liveRunning ? "live" : "frozen";
+            string rate = "";
+            if (_liveRunning && _liveClock.ElapsedMilliseconds >= 500)
+            {
+                // the board's read door sets the real throughput — say it,
+                // never imply a continuous 1 MS/s the wire is not carrying
+                rate = " \u00b7 " + (_liveRecord.Count * 1000.0 / _liveClock.ElapsedMilliseconds)
+                    .ToString("0", CultureInfo.InvariantCulture) + " smp/s";
+            }
+            LiveText.Text = state + " \u00b7 " + _liveRecord.Count.ToString("N0", CultureInfo.InvariantCulture)
+                + " smp \u00b7 " + (_liveRecord.Count * 4.0 / (1024.0 * 1024.0)).ToString("0.0", CultureInfo.InvariantCulture)
+                + "/" + _liveRecord.CapacityMegabytes.ToString("0.#", CultureInfo.InvariantCulture) + " MB"
+                + rate
+                + (_liveRecord.Overflowed ? " \u00b7 ring wrapped" : "");
+        }
+
+        /// <summary>Stop the worker and (optionally) freeze what it has — the
+        /// frozen record goes through the normal publish door, so the whole
+        /// analyzer (decoders, markers, navigator, statistics) works on it.</summary>
+        private void StopLive(bool publish)
+        {
+            _liveStop = true;
+            if (_liveTimer != null)
+            {
+                _liveTimer.Stop();
+                _liveTimer.Tick -= OnLiveTick;
+                _liveTimer = null;
+            }
+            if (_liveWorker != null)
+            {
+                _liveWorker.Join(4000);
+                _liveWorker = null;
+            }
+            _liveRunning = false;
+            _liveClock.Stop();
+            LiveButton.Content = "\u25cf Live";
+            if (!publish || _liveRecord == null || _liveRecord.Count == 0)
+            {
+                UpdateLiveText();
+                if (publish) HintText.Text = "Live stopped \u2014 it had not received a sample yet.";
+                return;
+            }
+            // The frozen record: the whole ring when it is a sane size for the
+            // chart's finite path; the newest 5 M otherwise (said out loud).
+            const long FreezeMax = 5000000;
+            uint[] words;
+            long held;
+            long wrapped;
+            lock (_liveGate)
+            {
+                held = _liveRecord.Count;
+                wrapped = _liveRecord.DroppedSamples;
+                words = held <= FreezeMax
+                    ? _liveRecord.Snapshot()
+                    : _liveRecord.Tail((int)FreezeMax);
+            }
+            string source = "live board record \u2014 "
+                + words.Length.ToString("N0", CultureInfo.InvariantCulture) + " newest samples of "
+                + held.ToString("N0", CultureInfo.InvariantCulture) + " held ("
+                + BudgetText() + " budget)"
+                + (wrapped > 0 ? ", the ring wrapped " + wrapped.ToString(
+                    "N0", CultureInfo.InvariantCulture) + " older samples" : "");
+            UpdateLiveText();
+            PublishCapture(words, words.Length, source);
+            HintText.Text = HintText.Text + "  \u00b7  frozen from the live record \u2014 press \u25cf Live to resume.";
+        }
+
         private void OnClear(object sender, RoutedEventArgs e)
         {
+            if (_liveRunning)
+            {
+                // R170: Clear owns the live loop too — a cleared window must
+                // not keep a worker filling a ring nobody sees.
+                StopLive(false);
+            }
+            _liveRecord = null;
+            _livePushedSamples = 0;
             _capture = null;
             LaneChart.ClearAll();
             RebuildTimeline(null);
@@ -2825,6 +3233,11 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnAnalyzerClosed(object sender, EventArgs e)
         {
+            // R170: a live worker must not outlive its window — stop it first,
+            // and do NOT freeze its record into the courtesy slot (a live ring
+            // can be gigabytes; the session file is for a real capture).
+            if (_liveRunning) StopLive(false);
+            _liveRecord = null;
             try
             {
                 if (_capture == null || _capture.SampleCount > AutoResumeMaxSamples) return;

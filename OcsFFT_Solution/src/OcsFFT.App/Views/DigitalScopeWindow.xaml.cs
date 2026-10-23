@@ -1210,6 +1210,37 @@ namespace Enf.OcsFFT.App.Views
             return PwmClockSolver.DtgForNanos(ns, _timerClockHz);
         }
 
+        /// <summary>R170: the greatest common divisor (the repeat law's own
+        /// arithmetic — two lanes repeat together only at their LCM).</summary>
+        private static long Gcd(long a, long b)
+        {
+            while (b != 0)
+            {
+                long t = a % b;
+                a = b;
+                b = t;
+            }
+            return a < 0 ? -a : a;
+        }
+
+        /// <summary>R170: the preview's sample count — the LARGEST divisor of
+        /// the window at or below the chart's budget (and never below 4096).
+        /// A divisor puts every sample on a whole tick, which is what makes
+        /// the drawn waveform exactly periodic; a non-divisor leaves a
+        /// fractional tick under the last cycle (the flat tail he reported).</summary>
+        private static int PreviewSampleCount(long windowTicks)
+        {
+            const int Ceiling = 131072;
+            const int Floor = 4096;
+            if (windowTicks <= 0) return Floor;
+            if (windowTicks <= Ceiling) return (int)windowTicks;
+            for (int n = Ceiling; n >= Floor; n--)
+            {
+                if (windowTicks % n == 0) return n;
+            }
+            return Floor;
+        }
+
         private int PreviewPeriods()
         {
             switch (PeriodsCombo != null ? PeriodsCombo.SelectedIndex : 1)
@@ -1305,7 +1336,34 @@ namespace Enf.OcsFFT.App.Views
                 _previewPaintedSig = null;   // R154: nothing is on screen — the next render always paints
                 return;
             }
-            double windowTicks = anchorTicks * PreviewPeriods();
+            // R170: THE REPEAT LAW (his verdict: «پریویو رو بیشتر کنم نمودار
+            // به سمت چپ شیفت پیدا می‌کنه … بعضی‌اش تکرار می‌شه اصلاً درست
+            // نیست»). The old window was `anchor period x N`, so any lane
+            // whose period was not a divisor of the anchor got a PARTIAL
+            // cycle at the right edge — a truncated flat level that looked
+            // like a broken repeat, and the whole picture slid left whenever N
+            // changed because the window was not a whole number of cycles for
+            // every lane.
+            //
+            // Now the window is an INTEGER number of cycles of EVERY solvable
+            // group (their LCM), times the requested repeats. Every lane ends
+            // exactly on a cycle boundary, the pattern tables end on their own
+            // loop, and changing the repeats multiplies the whole picture — a
+            // periodic design cannot shift.
+            long unitTicks = (long)anchorTicks;
+            bool lcmOk = true;
+            foreach (PwmGroup lcmGroup in _groups)
+            {
+                if (lcmGroup.Plan == null || lcmGroup.Plan.Refused) continue;
+                long div = lcmGroup.Plan.Divider;
+                if (div <= 0) continue;
+                long g = Gcd(unitTicks, div);
+                long next = unitTicks / g * div;
+                if (next <= 0 || next > 4000000L) { lcmOk = false; break; }
+                unitTicks = next;
+            }
+            double windowTicks = lcmOk ? unitTicks * PreviewPeriods()
+                : anchorTicks * PreviewPeriods();
             // R152 (his «پترن‌ها درست چاپ نمی‌شن»): a pattern's story is
             // its whole LOOP — Points periods, not a few carrier
             // periods. Stretch the window to the longest designed
@@ -1318,8 +1376,15 @@ namespace Enf.OcsFFT.App.Views
                 if (loopPlan != null && !loopPlan.Refused
                     && row.PatternDuties != null && row.PatternDuties.Length > 0)
                 {
-                    windowTicks = Math.Max(windowTicks,
-                        (double)loopPlan.Divider * row.PatternDuties.Length);
+                    // a whole number of the pattern's OWN loops, never a
+                    // fragment of its table (a cut table reads as a broken
+                    // shape — his «بعضی‌اش تکرار می‌شه»)
+                    double loopTicks = (double)loopPlan.Divider * row.PatternDuties.Length;
+                    if (loopTicks > 0 && windowTicks > 0)
+                    {
+                        double loops = Math.Ceiling(windowTicks / loopTicks);
+                        windowTicks = loopTicks * loops;
+                    }
                 }
             }
             _previewSpanSeconds = windowTicks / _timerClockHz;
@@ -1337,8 +1402,24 @@ namespace Enf.OcsFFT.App.Views
                         : Math.Min(fastestTicks, (double)group.Plan.Divider);
                 }
             }
-            double periodsInView = fastestTicks > 0 ? windowTicks / fastestTicks : 1.0;
-            int N = (int)Math.Min(131072.0, Math.Max(4096.0, periodsInView * 32.0));
+            // R170: the sample count is a DIVISOR of the window, so every
+            // sample lands on a whole tick and the drawn waveform is exactly
+            // periodic (a non-divisor N puts a fractional tick under the last
+            // cycle — the "flat tail" he saw at the right edge).
+            long windowWhole = (long)Math.Round(windowTicks);
+            int N = PreviewSampleCount(windowWhole);
+            if (windowWhole > N && windowWhole % N != 0)
+            {
+                // R170: no divisor in [4096, 131072] existed (a prime-ish
+                // window). Rather than paint a fractional tick under the last
+                // cycle — the flat tail he reported — the window gives up the
+                // remainder: it is a whole number of samples, so every sample
+                // lands on a whole tick and the drawing stays exactly
+                // periodic. The span is re-derived from the snapped window.
+                windowTicks = windowWhole - (windowWhole % N);
+                if (windowTicks < N) windowTicks = windowWhole;
+                _previewSpanSeconds = windowTicks / _timerClockHz;
+            }
             double rateHz = N / _previewSpanSeconds;
 
             // lanes: the outputs take lanes 0..count-1; the rest dim out
@@ -1369,9 +1450,10 @@ namespace Enf.OcsFFT.App.Views
             }
 
             var words = new uint[N];
+            double tickStep = windowTicks / N;   // exact by construction (N divides the window)
             for (int s = 0; s < N; s++)
             {
-                double tTicks = windowTicks * s / N;
+                double tTicks = tickStep * s;
                 uint word = 0;
                 foreach (PwmRow row in _rows)
                 {
@@ -1392,7 +1474,32 @@ namespace Enf.OcsFFT.App.Views
             // chart is TOLD so — a red dashed END line + a boundary
             // band, and every view push is clamped to it, so nothing
             // is ever drawn past the last real sample.
-            LaneChart.SetDataEnd(_previewSpanSeconds, "END OF DATA");
+            // the loop length this window holds (the pattern's own table when
+            // one is designed, otherwise one carrier cycle) — the repeats are
+            // MARKED, so the picture says "this shape repeats N times".
+            double loopSeconds = 0;
+            int loopCount = 1;
+            double designTicks = 0;
+            foreach (PwmRow loopRow in _rows)
+            {
+                if (loopRow.PatternDuties != null && loopRow.PatternDuties.Length > 0
+                    && loopRow.Group.Plan != null && !loopRow.Group.Plan.Refused)
+                {
+                    designTicks = Math.Max(designTicks,
+                        (double)loopRow.Group.Plan.Divider * loopRow.PatternDuties.Length);
+                }
+            }
+            if (designTicks <= 0) designTicks = lcmOk ? unitTicks : anchorTicks;
+            if (designTicks > 0)
+            {
+                loopSeconds = designTicks / _timerClockHz;
+                loopCount = Math.Max(1, (int)Math.Round(_previewSpanSeconds / loopSeconds));
+            }
+            LaneChart.SetLoopMarks(loopSeconds, loopCount);
+            LaneChart.SetDataEnd(_previewSpanSeconds,
+                loopCount > 1
+                    ? "LOOP END \u00b7 \u00d7" + loopCount.ToString(CultureInfo.InvariantCulture)
+                    : "END OF DATA");
             LaneChart.SetLaneRailLevels(words[N - 1]);
             // R148 (the view is the user's): an edit re-renders but never
             // steals a zoom that still intersects the new span; a view

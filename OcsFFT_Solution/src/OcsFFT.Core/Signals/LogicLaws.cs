@@ -101,6 +101,31 @@ namespace Enf.OcsFFT.Core.Signals
             return index > preSamples ? index - preSamples : 0;
         }
 
+        /// <summary>R170: the settle margin a pull must give the engine
+        /// BEYOND the record's own fill time (milliseconds).</summary>
+        public const int SettleMarginMs = 25;
+
+        /// <summary>R170 (his bench report: "Board capture failed — status
+        /// 0x03 bad parameter … this flash predates the logic engine", right
+        /// after a visit to Digital Output). The engine fills exactly
+        /// depth/rate seconds; the old call site passed THAT number as the
+        /// settle time, so STOP could arrive before the DMA had written a
+        /// single sample — and an empty record is `ENF_ST_PARAM` from
+        /// LOGIC_BLOCK, not a missing engine. This is the ONE settle law:
+        /// the fill time, plus a quarter of it (at least
+        /// <see cref="SettleMarginMs"/> ms) for the serial round-trips.
+        /// The board is innocent; the PC's arithmetic was not.</summary>
+        public static int SettleMsFor(int depth, int rateHz)
+        {
+            int rate = rateHz > 0 ? rateHz : MinRateHz;
+            long fill = (long)depth * 1000L / rate;
+            if (fill < 1L) fill = 1L;
+            if (fill > 60000L) fill = 60000L;
+            long margin = fill / 4L;
+            if (margin < SettleMarginMs) margin = SettleMarginMs;
+            return (int)Math.Min(60000L, fill + margin);
+        }
+
         /// <summary>Why a configuration would be refused, or empty when it is
         /// accepted. The window prints this verbatim.</summary>
         public static string Explain(int rateHz, int depth, ushort mask, ushort value, int pre,

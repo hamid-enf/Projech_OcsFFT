@@ -90,7 +90,13 @@ namespace Enf.OcsFFT.Core
             new Instrument(DigitalScope, "Digital Output — PWM"),
             new Instrument(MixedSignal, "Mixed Signal MSO"),
             new Instrument(MeasurementSuite, "Measurement Suite"),
-            new Instrument(PatternOut, "Pattern Out 16-lane"),
+            // R170 (his order, verbatim: «کلا این آپشن پترن اوت از توی لیست‌ها
+            // برداشته بشه»): Pattern Out leaves the instrument rail. Its whole
+            // useful surface — an arbitrary table (Formula) and serial text
+            // (UART) on the real pins — has lived inside Digital Output since
+            // R152/R153, so the second window is not a second instrument any
+            // more. The ID stays (a saved workspace naming it must still
+            // resolve, never crash), it simply is no longer offered.
             new Instrument(FftAnalyzer, "FFT Analyzer"),
             new Instrument(Spectrogram, "STFT Spectrogram"),
             new Instrument(EyeJitter, "Eye & Jitter"),

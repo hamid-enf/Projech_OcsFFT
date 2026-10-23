@@ -7921,7 +7921,11 @@ namespace Enf.OcsFFT.Core
             // which fired on R183's catalogue addition, and again on R191's:
             // the grower forgot the grep and the machine caught it; static
             // check #56 now syncs the pin to Workbench.cs automatically).
-            SelfTest.CheckEqual(28, WorkbenchInstruments.All.Length, "instrument catalogue has 28 entries");
+            // R170 (his order: «گزینش رو برداری»): the rail SHRANK for the
+            // first time — Pattern Out is retired into Digital Output, so
+            // 28 -> 27. The pin is the same law in reverse: a registry that
+            // loses an item must update it too (static check #56 syncs it).
+            SelfTest.CheckEqual(27, WorkbenchInstruments.All.Length, "instrument catalogue has 27 entries (Pattern Out retired, R170)");
             var ids = new HashSet<string>();
             bool unique = true, labeled = true, consoleFirst = WorkbenchInstruments.All[0].Id == WorkbenchInstruments.Console;
             foreach (WorkbenchInstruments.Instrument instrument in WorkbenchInstruments.All)
@@ -40516,10 +40520,20 @@ steps:
                 // the DIR action — the duty lives on the FIRST one.
                 MotorWireAction[] dcActions = MotorWire.Dc(dcSlot,
                     DcLaw.DutyPercent(50.0, 8.0), true, 240000000.0, 20000.0, 100.0);
-                SelfTest.Check(dcActions.Length == 2
-                    && dcActions[1].Ccr == dcActions[1].Arr + 1,
+                // R170: the DIR fullness is a POLARITY law, not `Ccr == Arr + 1`.
+                // The DIR pin here is TIM1_CH2N (PB14) — a complementary output:
+                // full drive on an N pin is CCR 0, not ARR+1. Reading the level
+                // back through the ONE percent law is the honest assertion, and
+                // it holds for an active-high pin too.
+                double dirDuty = dcActions.Length > 1
+                    ? MotorWire.DutyPercentOf(dcActions[1].Ccr, dcActions[1].Arr,
+                        dcActions[1].Pin != null && dcActions[1].Pin.Info != null
+                        && dcActions[1].Pin.Info.IsNegative)
+                    : -1.0;
+                SelfTest.Check(dcActions.Length == 2 && Math.Abs(dirDuty - 100.0) < 1e-9,
                     "R157: a DC run sends two actions — 54 % PWM and a FULL DIR line",
-                    "actions=" + dcActions.Length.ToString(CultureInfo.InvariantCulture));
+                    "actions=" + dcActions.Length.ToString(CultureInfo.InvariantCulture)
+                    + " dirDuty=" + dirDuty.ToString("0.####", CultureInfo.InvariantCulture));
                 // R169: the DIR action rides the PWM timer's plan, on the DIR
                 // PIN — the two pins of a DC are not interchangeable.
                 SelfTest.Check(dcActions[1].Pin == dcDirPin
@@ -40676,8 +40690,10 @@ steps:
                         if (csvLine.StartsWith("#", StringComparison.Ordinal)) headerLines++;
                     }
                     // the first sample is always a row, then one per change:
-                    // 3 changes -> 4 rows (+ 2 header lines)
-                    SelfTest.Check(runLength == 4 && headerLines == 2 && lines.Length == 4 + 2,
+                    // 3 changes -> 4 rows; the header is TWO comment lines plus
+                    // the column line (R170: the card counted 2 and treated the
+                    // columns as data, so it failed on a correct file)
+                    SelfTest.Check(runLength == 4 && headerLines == 2 && lines.Length == 4 + 3,
                         "R159: the run-length CSV writes one row per change (first sample + 3 changes)",
                         "rows=" + runLength.ToString(CultureInfo.InvariantCulture)
                         + " lines=" + lines.Length.ToString(CultureInfo.InvariantCulture));
@@ -40740,8 +40756,8 @@ steps:
                     "R161: the lane count follows the mask (8 / 6 / 14)");
                 SelfTest.Check(!LogicLaws.AcceptGroups(0) && !LogicLaws.AcceptGroups(0x04)
                     && LogicLaws.AcceptGroups(LogicLaws.GroupBoth)
-                    && LogicLaws.PortDepthCeiling(LogicLaws.GroupH) == 65536
-                    && LogicLaws.PortDepthCeiling(LogicLaws.GroupBoth) == 32768
+                    && LogicLaws.PortDepthCeiling(LogicLaws.GroupH) == LogicLaws.OneGroupSamples
+                    && LogicLaws.PortDepthCeiling(LogicLaws.GroupBoth) == LogicLaws.TwoGroupSamples
                     && LogicLaws.Explain(1000000, 1024, 0, 0, 0, 0x04).Length > 0,
                     "R161: a group the board cannot read is refused; a second buffer halves the depth");
                 byte[] grouped = LogicBlock.BuildConfig(1000000, 4096, 0x03, 0x01, 64,
@@ -40798,10 +40814,51 @@ steps:
                     && LogicLaws.Explain(999, 1024, 0, 0, 0).Length > 0,
                     "R160: the four laws refuse by name (rate 1k..10M, depth 16..262144, pre < depth, value inside mask)");
                 byte[] logicConfig = LogicBlock.BuildConfig(1000000, 4096, 0x03, 0x01, 64);
-                SelfTest.Check(logicConfig.Length == 22 && logicConfig[0] == 0x50
-                    && logicConfig[6] == 0x51 && logicConfig[12] == 0x52 && logicConfig[18] == 0x53,
-                    "R160: SET_LOGIC frames the four TLVs in the firmware's tag order",
+                // R170: FIVE TLVs since R161 — the four of R160 plus the
+                // capture-groups tag 0x56 (3 bytes), so 22 + 3 = 25.
+                SelfTest.Check(logicConfig.Length == 25 && logicConfig[0] == 0x50
+                    && logicConfig[6] == 0x51 && logicConfig[12] == 0x52 && logicConfig[18] == 0x53
+                    && logicConfig[22] == 0x56,
+                    "R160: SET_LOGIC frames the firmware's TLVs in tag order (four + the R161 groups tag)",
                     "len=" + logicConfig.Length.ToString(CultureInfo.InvariantCulture));
+
+                // ---- R170: the live ring + the settle law -----------------
+                // His bench report: depth 10,000 at 1 MS/s failed with
+                // "status 0x03 (bad parameter)" and the window blamed the
+                // flash. The fill time is 10 ms and the old call site passed
+                // exactly 10 ms as the settle window — STOP could beat the
+                // DMA's first sample, and an EMPTY record is ENF_ST_PARAM
+                // from LOGIC_BLOCK (enf_ctl.c). The law now carries a margin.
+                SelfTest.Check(LogicLaws.SettleMsFor(10000, 1000000) == 35
+                    && LogicLaws.SettleMsFor(24576, 1000000) == 49
+                    && LogicLaws.SettleMsFor(1000, 1000000) == 26
+                    && LogicLaws.SettleMsFor(262144, 1000000) == 327
+                    && LogicLaws.SettleMsFor(10000, 1000) == 12500,
+                    "R170: the settle time is the fill time PLUS a margin (never the fill time alone)",
+                    "10k@1M=" + LogicLaws.SettleMsFor(10000, 1000000).ToString(CultureInfo.InvariantCulture)
+                    + " 10k@1k=" + LogicLaws.SettleMsFor(10000, 1000).ToString(CultureInfo.InvariantCulture));
+
+                // the ring: budget in BYTES (4 per sample), whole-chunk
+                // rotation from the OLDEST end, and the drop COUNTED
+                var liveRing = new LiveRecord(64, 16);      // 16 samples of budget
+                var liveBatch = new uint[20];
+                for (int i = 0; i < liveBatch.Length; i++) liveBatch[i] = (uint)i;
+                liveRing.Append(liveBatch, liveBatch.Length);
+                uint[] liveTail = liveRing.Tail(8);
+                uint[] liveAll = liveRing.Snapshot();
+                SelfTest.Check(liveRing.CapacitySamples == 16 && liveRing.Count == 16
+                    && liveRing.DroppedSamples == 4 && liveRing.Overflowed
+                    && liveAll.Length == 16 && liveAll[0] == 4 && liveAll[15] == 19
+                    && liveTail.Length == 8 && liveTail[7] == 19,
+                    "R170: the live record is a RING — the newest samples survive and the drop is counted",
+                    "count=" + liveRing.Count.ToString(CultureInfo.InvariantCulture)
+                    + " dropped=" + liveRing.DroppedSamples.ToString(CultureInfo.InvariantCulture)
+                    + " first=" + (liveAll.Length > 0 ? liveAll[0].ToString(CultureInfo.InvariantCulture) : "-"));
+                SelfTest.Check(LiveRecord.BudgetBytes.Length == 4
+                    && LiveRecord.BudgetBytes[0] == 100L * 1024 * 1024
+                    && LiveRecord.BudgetBytes[3] == 100L * 1024 * 1024 * 1024
+                    && new LiveRecord(LiveRecord.BudgetBytes[0]).CapacitySamples == 26214400,
+                    "R170: his four budgets (100 MB / 1 GB / 10 GB / 100 GB) are bytes, 4 per sample");
 
                 double[] stepperShape = StepperLaw.StepTable(1000, 16000, 1024);
                 SelfTest.Check(StepperLaw.PulsesInTable(stepperShape) == 64,

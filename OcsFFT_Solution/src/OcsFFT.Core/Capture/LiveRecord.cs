@@ -1,0 +1,237 @@
+﻿// =====================================================================
+// ENF OcsFFT — Core / Capture / LiveRecord.cs
+// ---------------------------------------------------------------------------
+// R170 (his order, verbatim: «کپچر اینجا باید به صورت ریل‌تایم باشه، نه اینکه
+// مثلا من 10,000 نمونه بردارم … من زمانی که کانکت اینجا زدم دیبا پیوسته نمونه
+// دریافت کنه. و اون حافظه داشته باشه … می‌تونم مثلا تعیین کنم 100 مگابایت، 1
+// گیگابایت، 10 گیگابایت، 100 گیگابایت»).
+//
+// The logic analyzer is a LIVE instrument: once the board is connected it
+// keeps receiving, and the PC keeps the record. The board's own SRAM cannot
+// hold minutes of 14 lanes — the HOST's memory can — so this type is the
+// host-side record:
+//
+//   * chunked storage (1 M samples per chunk, 4 MB), so the budget can pass
+//     the 2 GB single-array ceiling without pretending otherwise;
+//   * a RING when the budget is reached: the OLDEST samples go (a whole
+//     sample at a time, never a cliff), the newest always survive, and the
+//     drop is COUNTED (DroppedSamples) — never silent;
+//   * Append / Tail / Snapshot / Reset, with Count always the truth.
+//
+// The unit law: one sample is one uint (14 lanes) = 4 bytes. Every budget in
+// the UI is bytes; the sample capacity is bytes/4, said out loud in the
+// status line.
+// =====================================================================
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+
+namespace Enf.OcsFFT.Core.Capture
+{
+    /// <summary>A host-side, budgeted record of live logic samples.</summary>
+    public sealed class LiveRecord
+    {
+        /// <summary>Samples per storage chunk (4 MB at 4 bytes/sample).</summary>
+        public const int ChunkSamples = 1 << 20;
+
+        /// <summary>The budgets the window offers, in bytes: 100 MB, 1 GB,
+        /// 10 GB, 100 GB (his four numbers).</summary>
+        public static readonly long[] BudgetBytes =
+        {
+            100L * 1024 * 1024,
+            1024L * 1024 * 1024,
+            10L * 1024 * 1024 * 1024,
+            100L * 1024 * 1024 * 1024
+        };
+
+        private readonly int _chunkSamples = ChunkSamples;
+        private readonly List<uint[]> _chunks = new List<uint[]>();
+        private readonly List<int> _chunkCounts = new List<int>();
+        private int _head;          // samples consumed at the FRONT of _chunks[0]
+        private long _count;
+        private long _dropped;
+
+        public LiveRecord(long budgetBytes)
+            : this(budgetBytes, ChunkSamples)
+        {
+        }
+
+        /// <summary>The same ring with a chosen chunk size (the self-test's
+        /// door: a 64-byte budget cannot be proved with 4 MB chunks).</summary>
+        public LiveRecord(long budgetBytes, int chunkSamples)
+        {
+            if (chunkSamples < 16) chunkSamples = 16;
+            if (chunkSamples > ChunkSamples) chunkSamples = ChunkSamples;
+            _chunkSamples = chunkSamples;
+            if (budgetBytes < (long)_chunkSamples * 4L)
+            {
+                budgetBytes = (long)_chunkSamples * 4L;   // at least one whole chunk
+            }
+            CapacitySamples = budgetBytes / 4L;
+        }
+
+        /// <summary>How many samples the budget holds (bytes / 4).</summary>
+        public long CapacitySamples { get; private set; }
+
+        /// <summary>Samples currently held.</summary>
+        public long Count { get { return _count; } }
+
+        /// <summary>Samples that had to leave the ring because the budget
+        /// was reached — the honest "this is a window, not the whole story".</summary>
+        public long DroppedSamples { get { return _dropped; } }
+
+        /// <summary>True once the ring has wrapped at least once.</summary>
+        public bool Overflowed { get { return _dropped > 0; } }
+
+        public double CapacityMegabytes { get { return CapacitySamples * 4.0 / (1024.0 * 1024.0); } }
+
+        public void Reset()
+        {
+            _chunks.Clear();
+            _chunkCounts.Clear();
+            _head = 0;
+            _count = 0;
+            _dropped = 0;
+        }
+
+        /// <summary>Append one block. Returns the number of samples that had
+        /// to be dropped to make room (0 when everything fit).</summary>
+        public long Append(uint[] words, int count)
+        {
+            if (words == null || count <= 0) return 0;
+            if (count > words.Length) count = words.Length;
+            long droppedNow = 0;
+            int at = 0;
+            while (at < count)
+            {
+                uint[] tail = _chunks.Count == 0 ? null : _chunks[_chunks.Count - 1];
+                int used = tail == null ? _chunkSamples : _chunkCounts[_chunkCounts.Count - 1];
+                if (tail == null || used >= tail.Length)
+                {
+                    // a new chunk: never larger than the budget
+                    int size = (int)Math.Min((long)_chunkSamples,
+                        Math.Max(1L, CapacitySamples));
+                    tail = new uint[size];
+                    _chunks.Add(tail);
+                    _chunkCounts.Add(0);
+                    used = 0;
+                }
+                int room = tail.Length - used;
+                if (room <= 0) break;
+                int take = Math.Min(room, count - at);
+                Array.Copy(words, at, tail, used, take);
+                _chunkCounts[_chunkCounts.Count - 1] = used + take;
+                _count += take;
+                at += take;
+                droppedNow += TrimToCapacity();
+            }
+            _dropped += droppedNow;
+            return droppedNow;
+        }
+
+        /// <summary>Drop the OLDEST samples until the record fits the budget.
+        /// Whole chunks leave at once when they are fully consumed; the front
+        /// chunk gives up only what is needed (so Count lands exactly on the
+        /// capacity, never under it). The newest data is never dropped.</summary>
+        private long TrimToCapacity()
+        {
+            long dropped = 0;
+            while (_count > CapacitySamples && _chunks.Count > 0)
+            {
+                int have = _chunkCounts[0] - _head;
+                if (have <= 0)
+                {
+                    // an exhausted (or empty) front chunk goes as a whole
+                    _chunks.RemoveAt(0);
+                    _chunkCounts.RemoveAt(0);
+                    _head = 0;
+                    continue;
+                }
+                long need = _count - CapacitySamples;
+                int take = (int)Math.Min((long)have, need);
+                _head += take;
+                _count -= take;
+                dropped += take;
+                if (_head >= _chunkCounts[0])
+                {
+                    _chunks.RemoveAt(0);
+                    _chunkCounts.RemoveAt(0);
+                    _head = 0;
+                }
+            }
+            return dropped;
+        }
+
+        /// <summary>The newest <paramref name="maxSamples"/> samples (fewer when
+        /// the record is shorter). This is what a live chart draws.</summary>
+        public uint[] Tail(int maxSamples)
+        {
+            if (maxSamples <= 0) return new uint[0];
+            long want = Math.Min((long)maxSamples, _count);
+            var result = new uint[want];
+            long skip = _count - want;
+            long written = 0;
+            long chunkStart = 0;
+            for (int c = 0; c < _chunks.Count && written < want; c++)
+            {
+                int front = c == 0 ? _head : 0;
+                int have = _chunkCounts[c] - front;
+                long chunkEnd = chunkStart + have;
+                if (chunkEnd > skip)
+                {
+                    long localStart = Math.Max(0L, skip - chunkStart);
+                    int take = (int)Math.Min((long)(have - localStart), want - written);
+                    Array.Copy(_chunks[c], front + (int)localStart, result, (int)written, take);
+                    written += take;
+                }
+                chunkStart = chunkEnd;
+            }
+            if (written == want) return result;
+            var shorter = new uint[written];
+            Array.Copy(result, shorter, (int)written);
+            return shorter;
+        }
+
+        /// <summary>The whole record in one array. Past the array ceiling it
+        /// hands back the newest samples it can hold instead of throwing
+        /// OutOfMemory mid-copy.</summary>
+        public uint[] Snapshot()
+        {
+            if (_count > int.MaxValue - 64)
+            {
+                return Tail(int.MaxValue - 64);
+            }
+            var all = new uint[_count];
+            long written = 0;
+            for (int c = 0; c < _chunks.Count; c++)
+            {
+                int front = c == 0 ? _head : 0;
+                int have = _chunkCounts[c] - front;
+                if (have <= 0) continue;
+                Array.Copy(_chunks[c], front, all, (int)written, have);
+                written += have;
+            }
+            if (written == _count) return all;
+            var shorter = new uint[written];
+            Array.Copy(all, shorter, (int)written);
+            return shorter;
+        }
+
+        /// <summary>The honest one-line summary the status bar prints.</summary>
+        public string Describe()
+        {
+            const double MB = 1024.0 * 1024.0;
+            return Count.ToString("N0", CultureInfo.InvariantCulture)
+                + " samples held ("
+                + (Count * 4.0 / MB).ToString("0.0", CultureInfo.InvariantCulture)
+                + " MB of a "
+                + CapacityMegabytes.ToString("0.#", CultureInfo.InvariantCulture)
+                + " MB budget)"
+                + (Overflowed
+                    ? " \u00b7 " + DroppedSamples.ToString("N0", CultureInfo.InvariantCulture)
+                      + " oldest samples rotated out"
+                    : "");
+        }
+    }
+}

@@ -2453,6 +2453,43 @@ namespace Enf.OcsFFT.Charting.Views
         /// <summary>The clamp: a view may start at 0 and may end at the
         /// NO-DATA zone's far edge — never further. The data is the
         /// truth, the void is not.</summary>
+        // ------------------------------------------------------------------
+        // R170: THE REPEAT MARKS. His verdict on the preview: «بعضی‌اش تکرار
+        // می‌شه اصلاً درست نیست … معلوم نیست تا کجاست». A repeating design
+        // must SHOW its repeats: one thin line at the end of every loop, so
+        // the eye can count them and see that the picture really is periodic
+        // (and where the design's own table starts over).
+        // ------------------------------------------------------------------
+        private readonly List<VerticalLineAnnotation> _loopMarks = new List<VerticalLineAnnotation>();
+
+        /// <summary>Mark every loop boundary in view: `loopSeconds` is one
+        /// repetition of the design, `count` how many the window holds. A
+        /// non-positive loop, or a single repetition, clears the marks (a
+        /// line on the data's own end is the END marker's job).</summary>
+        public void SetLoopMarks(double loopSeconds, int count)
+        {
+            foreach (VerticalLineAnnotation mark in _loopMarks)
+            {
+                Chart.Annotations.Remove(mark);
+            }
+            _loopMarks.Clear();
+            if (loopSeconds <= 0 || count < 2 || double.IsNaN(loopSeconds)) return;
+            for (int i = 1; i < count; i++)
+            {
+                var mark = new VerticalLineAnnotation
+                {
+                    X1 = loopSeconds * i,
+                    IsEditable = false,
+                    Stroke = new SolidColorBrush(Color.FromArgb(0x66, 0xC8, 0xC8, 0xC8)),
+                    StrokeThickness = 1.0,
+                    StrokeDashArray = new DoubleCollection(new double[] { 2, 4 }),
+                    ShowLabel = false
+                };
+                Chart.Annotations.Add(mark);
+                _loopMarks.Add(mark);
+            }
+        }
+
         private void ClampViewToData()
         {
             if (_dataEndSeconds <= 0) return;
