@@ -26703,7 +26703,7 @@ def check_r174_6_glass_measure():
     la = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
                                 "LogicAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
     for token, why in (
-            ("LaneMeasurementReport r = LaneMeasurements.MeasureRange(_capture, lane, i0, i1);",
+            ("LaneMeasurementReport r = LaneMeasurements.MeasureRange(source, lane, i0, i1);",
              "the card reading the one law"),
             ("private static string MeasureNum(double value, string format)", "the n/a formatter"),
             ('+ "\\nperiod " + Widths(', "the period line"),
@@ -26855,6 +26855,54 @@ def check_r174_8_live_table():
                                  "OcsFFT.App.csproj")).decode("utf-8-sig")
     if not app_version_at_least(ver, "0.1.285"):
         problems.append("the app version must be 0.1.285 or newer")
+    return problems
+
+
+
+def check_r174_9_live_card():
+    """R174.9 — the glass card follows the SAME door as the table and the
+    chart (his standing class of bug: the picture and the readout disagree).
+
+    A card added DURING Live read "—" forever — it only knew the capture.
+    Now a capture reads the capture; LIVE reads the live tail, the region's
+    absolute time intersected with the window the chart paints this tick.
+    """
+    problems = []
+    la = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                "LogicAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
+    for token, why in (
+            ("LogicCapture source = _capture;", "the card's source is the capture door"),
+            ("tail = _liveRecord.Tail(LiveViewSamples);", "live reads the SAME tail the chart paints"),
+            ("double a2 = Math.Max(a, t0);", "the region is clipped to the data that exists"),
+            ("RefreshMeasureCards();   // R174.9: the glass cards ride it too",
+             "the live tick re-measures the cards"),
+            ("the region is behind the live window",
+             "a fallen-behind region says so, never a stale dash")):
+        if token not in la:
+            problems.append("R174.9: the analyzer must carry " + why)
+
+    cards = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
+                                   "SelfTestCases.cs")).decode("utf-8-sig")
+    if "R174.9: the card's windowed measure is deterministic" not in cards:
+        problems.append("R174.9: the self-test must keep the card card")
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r174_9_live_card.py")
+    if not os.path.exists(mirror):
+        problems.append("R174.9: tools/mirrors/mirror_r174_9_live_card.py is missing")
+    else:
+        import subprocess as _sp
+        import sys as _sys
+        try:
+            r = _sp.run([_sys.executable, mirror], capture_output=True, text=True, timeout=60)
+            if "5/5" not in (r.stdout or ""):
+                problems.append("R174.9: the mirror did not pass 5/5:\n%s" % (r.stdout or "")[-700:])
+        except Exception as ex:
+            problems.append("R174.9: the mirror crashed: %r" % (ex,))
+
+    ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App",
+                                 "OcsFFT.App.csproj")).decode("utf-8-sig")
+    if not app_version_at_least(ver, "0.1.286"):
+        problems.append("the app version must be 0.1.286 or newer")
     return problems
 
 
@@ -39896,6 +39944,7 @@ def check_r159_plan_text_csv_and_resume():
 CHECKS.extend([
     ("R169 his core self-test's ONE failure (`[FAIL] UNCAUGHT The lock meter (GPT-F15) — ArgumentException: A DC motor needs a PWM pin and a direction pin`): the WIRE was right and the CARD was impossible — it handed a DC slot ONE pin and expected the PWM + DIR pair back, a fixture that could never match the law it existed to prove (MotorPlanner claims two outputs; the panel's own tooltip says so). The fixture is a real two-pin slot on ONE timer now (TIM1 CH1 PA8 PWM + TIM1 CH2 PB14 DIR), and the law behind it got the round's second half: every DC refusal is NAMED and reports how many pins the slot actually carries, two pins on DIFFERENT timers refuse (the DIR line rides the PWM timer's ARR — two timers would program a period nobody chose), and a null slot / null pin entry each refuse as themselves instead of surfacing as an NRE. The failure finally became three CARDS — the honest plan, the one-pin refusal read out of its own message, and the two-timer refusal — so the shape can never regress into an uncaught exception again", check_r169_dc_fixture_and_named_refusals),
     ("R170 the analyzer-as-an-instrument round (his four orders + his bench bug): the board source is the DEFAULT and the window opens the session ITSELF (no Digital Output detour); the capture is LIVE into a host-side ring whose memory the user picks — 100 MB / 1 GB / 10 GB / 100 GB, newest samples kept, the drop counted; Pattern out leaves the rail and the menu (its surface lives in Digital Output); and his `status 0x03 (bad parameter) ... this flash predates the logic engine` is what it always was — the settle window was the fill time EXACTLY, an empty record answers ENF_ST_PARAM from LOGIC_BLOCK, and the window blamed the board. SettleMsFor = fill + max(25 ms, fill/4), one honest retry, and only status 0x07 may mention the flash age. Mirror: mirror_r170_live_record.py (17)", check_r170_live_analyzer_round),
+    ("R174.9 the glass card follows the SAME door as the table and the chart (his standing class of bug, the third time: the picture and the readout disagree). A card added DURING Live read '—' forever — it only knew the capture, and during Live there is no capture, only the ring. Now a capture reads the capture; LIVE reads the live tail, the region's absolute time intersected with the window the chart paints this tick; a region that fell behind the ring says so instead of a stale dash. Mirror: mirror_r174_9_live_card.py (5)", check_r174_9_live_card),
     ("R174.8 the measurement table follows the SAME door as the chart (his standing class of bug: the picture and the readout disagree). The table measured the CAPTURE and went stale the moment Live started — the chart painted the live ring while the table still showed the last capture or 'no record'. Now a capture measures the capture; LIVE measures the live tail, the SAME window the chart paints this tick (never a full-ring snapshot per tick, which would starve the paint), and the status line names which door it measured. Mirror: mirror_r174_8_live_table.py (5)", check_r174_8_live_table),
     ("R174.7 the two named open items, proven rather than assumed: (1) the chart's X-axis window is the RECORD's own span — a fixed number of seconds did not survive a depth or a rate change (R174.1's root); (2) a view change re-emits EVERY lane from the new window — a window change that left one lane's edges stale is the picture/readout disagreement bug. The mirror models both in Python (12 pins: the span law across depths and rates, the axis unit follows the span, the zoom re-emits all fourteen lanes, a flat lane still gets its own edge list, the live follow releases on a user view change and re-arms on End, and the follow's own programmatic push does NOT release it). Mirror: mirror_r174_7_view_and_lanes.py (12)", check_r174_7_view_and_lanes),
     ("R174.6 the glass measurement reaches the same law as the table (his round-long rule: two engines that measure one thing drift, and the screen is what he believes). The card estimated the frequency as (edges / 2) / span — 20 % wrong on a 2.5-period window and blind to any non-50 % duty — summed the runs the region CUT into its min/mean/max, and printed a fat 0 where nothing could be measured. It now calls LaneMeasurements.MeasureRange: complete pulses only, the frequency from the periods INSIDE the window (n/a when there is none, never 0 Hz), the duty as the window's own proportion with its resolution stated, and the lane list is the board's fourteen lanes by MCU pin, with a switched-off lane answering honestly instead of measuring what nobody reads. Mirror: mirror_r174_6_glass_measure.py (8)", check_r174_6_glass_measure),

@@ -40909,6 +40909,25 @@ steps:
                 SelfTest.Check(r174Unit * 4L == 2400L && r174Unit * 2L == 1200L
                     && r174Unit * 2L != r174Unit,
                     "R174: periods 1 / 2 / 4 are three different windows (the control finally multiplies)");
+                // ---- R174.9: the glass card follows the live door too
+                // (the card, the table and the chart are ONE law — his
+                // standing class of bug: the picture and the readout
+                // disagree). A card added during Live used to read "—"
+                // forever because it only knew the capture.
+                var r1749Live = new uint[8000];
+                for (int r1749I = 0; r1749I < 8000; r1749I++)
+                {
+                    r1749Live[r1749I] = ((r1749I % 1000) >= 500) ? 1u : 0u;   // 1 kHz, 50 %
+                }
+                var r1749Capture = new LogicCapture(r1749Live, 1000000.0, 16);
+                LaneMeasurementReport r1749A = LaneMeasurements.MeasureRange(r1749Capture, 0, 2000, 5000);
+                LaneMeasurementReport r1749B = LaneMeasurements.MeasureRange(r1749Capture, 0, 2000, 5000);
+                SelfTest.Check(Math.Abs(r1749A.FrequencyHz - 1000.0) < 1e-6
+                    && r1749A.EdgeCount == r1749B.EdgeCount,
+                    "R174.9: the card's windowed measure is deterministic and reads the real signal",
+                    "f=" + r1749A.FrequencyHz.ToString("0.###", CultureInfo.InvariantCulture)
+                    + " edges=" + r1749A.EdgeCount.ToString(CultureInfo.InvariantCulture));
+
                 // ---- R174.8: the measurement table follows the live door
                 // (the table and the chart must never disagree — his
                 // standing class of bug). A capture measures the capture;

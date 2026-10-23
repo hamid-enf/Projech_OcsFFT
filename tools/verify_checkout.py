@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 # =====================================================================
 # verify_checkout.py — R168: is the tree you are BUILDING the tree that has
 # the fix?
@@ -53,6 +53,12 @@ MARKERS = [
      "firmware/enf/enf.h", "ENF_LOGIC_ERR_DMA_INIT", None),
     ("R171", "the arm un-wedges the DMA stream before HAL_DMA_Init",
      "firmware/enf/enf_stm32_port.c", "static void la_stream_clear_enable(DMA_HandleTypeDef *h)", None),
+    ("R174.9", "the glass card follows the live door too",
+     "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs",
+     "tail = _liveRecord.Tail(LiveViewSamples);", None),
+    ("R174.9", "the live tick re-measures the cards",
+     "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs",
+     "RefreshMeasureCards();   // R174.9: the glass cards ride it too", None),
     ("R174.8", "the measurement table follows the live door",
      "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs",
      "lock (_liveGate) { snap = _liveRecord.Tail(LiveViewSamples); }", None),
@@ -70,7 +76,7 @@ MARKERS = [
      "public static LaneMeasurementReport MeasureRange(LogicCapture capture, int lane,", None),
     ("R174.6", "the card calls it (one law, two views)",
      "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs",
-     "LaneMeasurements.MeasureRange(_capture, lane, i0, i1)", None),
+     "LaneMeasurements.MeasureRange(source, lane, i0, i1)", None),
     ("R174.5", "the per-lane measurement table has one law and one file",
      "OcsFFT_Solution/src/OcsFFT.Core/Capture/LaneMeasurementExport.cs",
      "LaneMeasurements.Measure(capture, lane)", None),

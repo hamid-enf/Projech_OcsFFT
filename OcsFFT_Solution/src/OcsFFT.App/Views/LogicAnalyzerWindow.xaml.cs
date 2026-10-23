@@ -1814,6 +1814,7 @@ namespace Enf.OcsFFT.App.Views
             LaneChart.ShowCapture(tail, rate, t0);
             LaneChart.SetViewWindow(Math.Max(0.0, end - span), end, false);
             FillLaneStatistics();   // R174.8: the table rides the live window too
+            RefreshMeasureCards();   // R174.9: the glass cards ride it too
             _livePushedSamples = count;
         }
 
@@ -2272,7 +2273,29 @@ namespace Enf.OcsFFT.App.Views
         private void RefreshMeasureCard(MeasureCard card)
         {
             if (card == null || card.Stats == null) return;
-            if (_capture == null) { card.Stats.Text = "\u2014"; return; }
+            // R174.9: the card follows the SAME door as the table and the
+            // chart — a CAPTURE reads the capture; LIVE reads the live tail
+            // (the region's absolute time intersected with the window the
+            // chart is painting this tick). Before, a card added during Live
+            // read "\u2014" forever.
+            LogicCapture source = _capture;
+            double t0 = 0.0;
+            if (source == null && _liveRecord != null)
+            {
+                uint[] tail;
+                long count;
+                lock (_liveGate)
+                {
+                    count = _liveRecord.Count;
+                    tail = _liveRecord.Tail(LiveViewSamples);
+                }
+                if (tail != null && tail.Length > 1)
+                {
+                    source = new LogicCapture(tail, _liveRate, ChannelCatalog.DigitalInputCount);
+                    t0 = (count - tail.Length) / (double)_liveRate;
+                }
+            }
+            if (source == null) { card.Stats.Text = "\u2014"; return; }
             double a, b;
             if (!LaneChart.TryGetMeasureRegion(card.RegionId, out a, out b) || b <= a)
             {
@@ -2287,12 +2310,20 @@ namespace Enf.OcsFFT.App.Views
                     + " is switched off on the Lanes page \u2014 nothing is read there.";
                 return;
             }
-            double dt = 1.0 / _capture.SampleRateHz;
-            int i0 = Math.Max(0, (int)Math.Ceiling(a / dt));
-            int i1 = Math.Min(_capture.SampleCount - 1, (int)Math.Floor(b / dt));
+            double dt = 1.0 / source.SampleRateHz;
+            // the region's absolute time, clipped to the data that exists
+            double a2 = Math.Max(a, t0);
+            double b2 = Math.Min(b, t0 + (source.SampleCount - 1) * dt);
+            if (b2 <= a2)
+            {
+                card.Stats.Text = "the region is behind the live window (it measures a moment the ring no longer holds)";
+                return;
+            }
+            int i0 = Math.Max(0, (int)Math.Ceiling((a2 - t0) / dt));
+            int i1 = Math.Min(source.SampleCount - 1, (int)Math.Floor((b2 - t0) / dt));
             if (i1 - i0 < 2) { card.Stats.Text = "region too small (two samples at least)"; return; }
 
-            LaneMeasurementReport r = LaneMeasurements.MeasureRange(_capture, lane, i0, i1);
+            LaneMeasurementReport r = LaneMeasurements.MeasureRange(source, lane, i0, i1);
             card.Stats.Text =
                 "f " + (double.IsNaN(r.FrequencyHz) ? "n/a" : PatternTruth.FormatHz(r.FrequencyHz))
                 + " \u00b7 duty " + MeasureNum(r.DutyCyclePercent, "F2") + " %"

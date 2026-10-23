@@ -8496,3 +8496,18 @@ snapshot per tick), and the status line names which door it measured.
 
 **Batteries.** mirror_r174_8 **5/5** · static check clean · verify_checkout
 CURRENT.
+
+---
+
+## R174.9 — 2026-10-23 — the glass card follows the live door too (0.1.286)
+
+His class of bug, the third time: the picture and the readout disagree. A
+glass card added DURING Live read "—" forever — it only knew the capture, and
+during Live there is no capture, only the ring. Now a capture reads the
+capture; LIVE reads the live tail, the region's absolute time intersected
+with the window the chart paints this tick; a region that fell behind the ring
+says so instead of a stale dash. The card, the table (R174.8) and the chart
+are one law.
+
+**Batteries.** mirror_r174_9 **5/5** · static check clean · verify_checkout
+CURRENT.
