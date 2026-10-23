@@ -40690,13 +40690,18 @@ steps:
                         if (csvLine.StartsWith("#", StringComparison.Ordinal)) headerLines++;
                     }
                     // the first sample is always a row, then one per change:
-                    // 3 changes -> 4 rows; the header is TWO comment lines plus
-                    // the column line (R170: the card counted 2 and treated the
-                    // columns as data, so it failed on a correct file)
-                    SelfTest.Check(runLength == 4 && headerLines == 2 && lines.Length == 4 + 3,
+                    // 3 changes -> 4 rows; the header is THREE comment lines
+                    // (the record, the rate/sample count, and the lane names
+                    // R174.2 added) plus the column line (R170: the card
+                    // counted 2 and treated the columns as data, so it failed
+                    // on a correct file). The count follows the header, never
+                    // a hard-coded number — a header that grows is a header
+                    // that was not guessed at.
+                    SelfTest.Check(runLength == 4 && headerLines == 3 && lines.Length == runLength + 4,
                         "R159: the run-length CSV writes one row per change (first sample + 3 changes)",
                         "rows=" + runLength.ToString(CultureInfo.InvariantCulture)
-                        + " lines=" + lines.Length.ToString(CultureInfo.InvariantCulture));
+                        + " lines=" + lines.Length.ToString(CultureInfo.InvariantCulture)
+                        + " header=" + headerLines.ToString(CultureInfo.InvariantCulture));
                     int gridRows = LogicCsvExport.SaveSamples(csvPath, csvCapture, 50);
                     SelfTest.Check(gridRows == 5 && LogicCsvExport.StrideFor(5000000, 200000) == 25,
                         "R159: the uniform grid honours the stride (200 samples / 50 = 4 + the last sample)",
@@ -41047,8 +41052,14 @@ steps:
                     "loop=" + r1743.LoopSeconds.ToString("0.####", CultureInfo.InvariantCulture));
                 PatternFacts r1743Fast = PatternTruth.Describe(480000000.0, 24000L, 4096, 0.0);
                 PatternFacts r1743Slow = PatternTruth.Describe(480000000.0, 480000L, 4096, 0.0);
-                SelfTest.Check(Math.Abs(r1743Fast.LoopSeconds / 20.0 - r1743Slow.LoopSeconds) < 1e-12,
-                    "R174.3: the loop time is inversely proportional to the carrier (his 'it depends on the frequency')");
+                // the SLOW divider (480000) is 20x the FAST one (24000), so
+                // the slow carrier is 20x slower and the slow loop is 20x
+                // LONGER: loop_fast == loop_slow / 20. (The first draft had
+                // the ratio inverted and the suite caught it on the machine.)
+                SelfTest.Check(Math.Abs(r1743Slow.LoopSeconds / 20.0 - r1743Fast.LoopSeconds) < 1e-12,
+                    "R174.3: the loop time is inversely proportional to the carrier (his 'it depends on the frequency')",
+                    "fast=" + r1743Fast.LoopSeconds.ToString("0.####", CultureInfo.InvariantCulture)
+                    + " slow=" + r1743Slow.LoopSeconds.ToString("0.####", CultureInfo.InvariantCulture));
                 SelfTest.Check(!PatternTruth.Describe(0.0, 24000L, 4096, 0.0).Ok
                     && !PatternTruth.Describe(480000000.0, 24000L, 0, 0.0).Ok,
                     "R174.3: no carrier or an empty table is a NAMED refusal, never a guess");
