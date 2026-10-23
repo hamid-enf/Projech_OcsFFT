@@ -73,7 +73,17 @@ namespace Enf.OcsFFT.App.Views
         /// record itself is as deep as the budget; the chart is a WINDOW on
         /// it (the Saleae/Logic rule: a live view shows "now").</summary>
         private const int LiveViewSamples = 32768;
-        private const int LiveTickMs = 150;
+        private const int LiveTickMs = 100;
+        /// <summary>R174.1 (his verdict: «نمودار ریال‌تایم خودش جلو نمی‌ره …
+        /// باید بکشمش جلو» + «تا زمانی که ۴ تا عقب/جلو نکردم، خودش باید بره
+        /// جلو؛ وقتی دستکاری کردم وایسه؛ End برش گردونه به ریال‌تایم»):
+        /// FOLLOW is a STATE — true while the view rides the newest sample,
+        /// false the moment the user pans/zooms (the picture then stands
+        /// still and keeps every received sample), and true again on End.
+        /// The repaint's own push never touches this state (a silent push).</summary>
+        private bool _liveFollow = true;
+        private double _liveWindowSeconds;        // the window the user left behind
+        private int _liveRequestedDepth = 10000;  // the depth combo, read on the UI thread
         /// <summary>Where the board source sits in SourceCombo (the item is
         /// LAST on purpose: the index is the switch key in OnCapture).</summary>
         private const int BoardSourceIndex = 19;
@@ -200,6 +210,25 @@ namespace Enf.OcsFFT.App.Views
             // zoom: walls of ~0, no unit anywhere). The span-aware TIME
             // formatter now owns it (s/ms/µs/ns by zoom, like a bench LA).
             LaneChart.SetTimeAxisTitle("Time");
+            // R174.1 (his ask: «اینجا برای من بذاری که مثلا الان دیجیتال روی
+            // کدوم پین میکرو هست»): every lane NAMES its MCU pin, and the two
+            // lanes the board cannot read (D14/D15) are dimmed instead of
+            // pretending to be inputs. D0..D7 = PH8..PH15 (Port H's high
+            // byte), D8..D13 = PD2..PD7 (Port D; PD0/PD1 are SDRAM and are
+            // never touched) — the same map the firmware's port uses.
+            var laneOn = new bool[ChannelCatalog.DigitalInputCount];
+            for (int laneIdx = 0; laneIdx < ChannelCatalog.DigitalInputCount; laneIdx++)
+            {
+                string pin = laneIdx < 8
+                    ? "PH" + (8 + laneIdx).ToString(CultureInfo.InvariantCulture)
+                    : (laneIdx < LogicLaws.GroupLanes
+                        ? "PD" + (laneIdx - 6).ToString(CultureInfo.InvariantCulture)
+                        : "not on this board");
+                LaneChart.SetLaneName(laneIdx,
+                    "D" + laneIdx.ToString(CultureInfo.InvariantCulture) + " \u00b7 " + pin);
+                laneOn[laneIdx] = laneIdx < LogicLaws.GroupLanes;
+            }
+            LaneChart.SetVisibleLanes(laneOn);
             UpdateDepthReadout();   // R157: the depth's cost is visible before the first capture
             // R170: wired HERE, not in XAML — SelectionChanged fires while
             // InitializeComponent is still building the tree, when HintText
@@ -299,7 +328,27 @@ namespace Enf.OcsFFT.App.Views
             // render frame), plus each decode refresh. The O(N) whole-list
             // Intersecting that rode every action now rides the database's
             // MaxSpan lookback index (O(log N + window)).
-            LaneChart.UserViewChanged += delegate { SyncTimelineWindow(); SyncRecordNavigator(); UpdateWindowStats(); };
+            LaneChart.UserViewChanged += delegate
+            {
+                if (_liveRunning)
+                {
+                    // R174.1: his «وقتی ۴ تا عقب/جلو کردم، دیگه اتوماتیک وایس»
+                    double from, to;
+                    if (LaneChart.TryGetViewWindow(out from, out to) && to > from)
+                    {
+                        _liveWindowSeconds = to - from;
+                    }
+                    if (_liveFollow)
+                    {
+                        _liveFollow = false;
+                        HintText.Text = "Live paused \u2014 the view is yours and the record keeps filling "
+                            + "behind it. Press End to ride the newest sample again.";
+                    }
+                }
+                SyncTimelineWindow();
+                SyncRecordNavigator();
+                UpdateWindowStats();
+            };
             // R157: the record navigator drives the chart (both directions —
             // the glass follows every pan/zoom, and dragging it moves the view).
             RecordNav.ViewRequested += delegate(double from, double to)
@@ -318,6 +367,7 @@ namespace Enf.OcsFFT.App.Views
                 TriggerLanes.Children.Add(new TextBlock
                 {
                     Text = "D" + lane,
+                    ToolTip = lane < 8 ? "Port H, PH" + (8 + lane) : (lane < LogicLaws.GroupLanes ? "Port D, PD" + (lane - 6) : "not a lane this board samples"),
                     FontSize = 10,
                     VerticalAlignment = VerticalAlignment.Center,
                     Margin = new Thickness(lane == 0 ? 0 : 6, 0, 2, 0),
@@ -500,17 +550,52 @@ namespace Enf.OcsFFT.App.Views
         /// <summary>Fit the whole record (F2 / the Fit button).</summary>
         private void OnFitRecord(object sender, RoutedEventArgs e)
         {
-            if (_capture == null) return;
-            double span = _capture.SampleCount / _capture.SampleRateHz;
-            LaneChart.SetViewWindow(0, span);
-            SyncRecordNavigator();
-            HintText.Text = "Fit: the whole " + FormatSeconds(span) + " record in view.";
+            // R174.1 (his «دکمه فیت هیچ کاری نمی‌کنه»): during/after Live the
+            // record lives in the RING, not in _capture — the old guard
+            // returned before doing anything at all. Fit now knows both.
+            if (_capture != null)
+            {
+                double span = _capture.SampleCount / _capture.SampleRateHz;
+                LaneChart.SetViewWindow(0, span);
+                SyncRecordNavigator();
+                HintText.Text = "Fit: the whole " + FormatSeconds(span) + " record in view.";
+                return;
+            }
+            if (_liveRecord != null && _liveRecord.Count > 1)
+            {
+                double span = _liveRecord.Count / (double)_liveRate;
+                _liveFollow = false;             // a fit is the user's view, not the follow's
+                _liveWindowSeconds = span;
+                uint[] all;
+                lock (_liveGate) { all = _liveRecord.Snapshot(); }
+                if (all.Length > 1)
+                {
+                    LaneChart.ShowCapture(all, _liveRate, 0.0);
+                    LaneChart.SetViewWindow(0, span, false);
+                }
+                SyncRecordNavigator();
+                HintText.Text = "Fit: the whole live record (" + FormatSeconds(span)
+                    + ") in view. Live is paused; End returns to the newest sample.";
+                return;
+            }
+            HintText.Text = "Fit: nothing captured yet \u2014 press Capture or Live first.";
         }
 
         /// <summary>Jump to the record's END (where the newest sample is —
         /// the "live" edge of a deep capture).</summary>
         private void OnGoToRecordEnd(object sender, RoutedEventArgs e)
         {
+            // R174.1: End is the LIVE door too — it re-arms the follow and
+            // puts the view back on the newest sample (his exact ask).
+            if (_capture == null && _liveRecord != null && _liveRecord.Count > 1)
+            {
+                _liveFollow = true;
+                _liveWindowSeconds = 0.0;
+                _liveDirty = true;
+                OnLiveTick(this, EventArgs.Empty);
+                HintText.Text = "End \u2014 riding the newest sample again.";
+                return;
+            }
             if (_capture == null) return;
             double span = _capture.SampleCount / _capture.SampleRateHz;
             double from, to;
@@ -688,6 +773,22 @@ namespace Enf.OcsFFT.App.Views
                 for (int i = 0; i < span.Length; i++)
                 {
                     words[i] = span[i];
+                }
+                // R174.1 (his question: «چه عمق ۱۰۰۰۰ بذارم چه هر چی، همون ۳۲
+                // میلی‌ثانیه»): the capture states the three numbers that
+                // decide its duration — what was ASKED, what the board's own
+                // budget allowed, and what actually came back — so a record
+                // that ignores the depth is a fact on screen, not a theory.
+                if (CaptureFacts != null)
+                {
+                    CaptureFacts.Text = span.Length.ToString("N0", CultureInfo.InvariantCulture)
+                        + " samples of " + depth.ToString("N0", CultureInfo.InvariantCulture)
+                        + " requested"
+                        + (captured.Clamped
+                            ? " (board budget " + captured.DepthMax.ToString("N0", CultureInfo.InvariantCulture) + ")"
+                            : "")
+                        + " \u00b7 " + FormatRate(rate)
+                        + " \u00b7 " + FormatSeconds(span.Length / (double)rate);
                 }
                 sourceName = "the board's logic engine — " + span.Length.ToString("N0", CultureInfo.InvariantCulture)
                     + " samples at " + rate.ToString("N0", CultureInfo.InvariantCulture) + " S/s, "
@@ -1227,6 +1328,9 @@ namespace Enf.OcsFFT.App.Views
             _liveStop = false;
             _liveDirty = false;
             _livePushedSamples = 0;
+            _liveRequestedDepth = SelectedDepth();   // R174.1: the depth applies to LIVE too
+            _liveFollow = true;
+            _liveWindowSeconds = 0.0;
             _liveRunning = true;
             LiveButton.Content = "\u25a0 Stop";
             LiveText.Text = "live \u2014 0 samples";
@@ -1259,15 +1363,19 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 int depthMax = board.QueryLogicDepthMax(LogicLaws.GroupBoth);
-                int chunk = depthMax > 0 ? depthMax : LogicLaws.TwoGroupSamples;
-                chunk = (int)Math.Min((long)LogicLaws.MaxDepth, (long)chunk);
-                if (chunk < 512) chunk = 512;
+                // R174.1 (his report: «چه عمق ۱۰۰۰۰ بذارم چه هر چی، باز همون
+                // ۳۲ میلی‌ثانیه»): the live loop ignored the depth combo and
+                // always armed the board's whole budget, so every run lasted
+                // budget/rate whatever the user chose. The user's depth is
+                // the request; the board's own ceiling is the clamp.
+                int chunk = LogicLaws.LiveChunk(_liveRequestedDepth, depthMax);
                 _liveChunk = chunk;
                 while (!_liveStop)
                 {
                     Enf.OcsFFT.Transport.EnfDevice.EnfLogicCapture captured = board.CaptureRecord(
                         _liveRate, _liveChunk, (ushort)0, (ushort)0, (ushort)0,
-                        LogicLaws.SettleMsFor(_liveChunk, _liveRate), LogicLaws.GroupBoth);
+                        LogicLaws.SettleMsFor(_liveChunk, _liveRate), LogicLaws.GroupBoth,
+                        delegate { return _liveStop; });
                     ushort[] span = captured.Words;
                     if (span == null || span.Length == 0)
                     {
@@ -1307,12 +1415,35 @@ namespace Enf.OcsFFT.App.Views
             if (_liveRecord == null) return;
             UpdateLiveText();
             if (!_liveDirty) return;
+            if (!_liveFollow)
+            {
+                // R174.1: the user took the view — the picture STANDS STILL
+                // (the chart keeps the exact frame they framed) while the
+                // record keeps filling behind it. No repaint, no slide.
+                _liveDirty = false;
+                return;
+            }
             _liveDirty = false;
+            long count;
             uint[] tail;
-            lock (_liveGate) { tail = _liveRecord.Tail(LiveViewSamples); }
+            lock (_liveGate)
+            {
+                count = _liveRecord.Count;
+                tail = _liveRecord.Tail(LiveViewSamples);
+            }
             if (tail.Length < 2) return;
-            LaneChart.ShowCapture(tail, _liveRate);
-            _livePushedSamples = _liveRecord.Count;
+            // R174.1: the paint lands at the samples' OWN time on the axis, so
+            // the window advances instead of the signal crawling under a
+            // fixed axis (his «انگار سیگنال داره روی نمودار حرکت می‌کنه»).
+            double rate = _liveRate;
+            double t0 = (count - tail.Length) / rate;
+            double end = count / rate;
+            double span = _liveWindowSeconds > 0 && _liveWindowSeconds < end
+                ? _liveWindowSeconds
+                : tail.Length / rate;
+            LaneChart.ShowCapture(tail, rate, t0);
+            LaneChart.SetViewWindow(Math.Max(0.0, end - span), end, false);
+            _livePushedSamples = count;
         }
 
         private void UpdateLiveText()
@@ -1327,8 +1458,12 @@ namespace Enf.OcsFFT.App.Views
                 rate = " \u00b7 " + (_liveRecord.Count * 1000.0 / _liveClock.ElapsedMilliseconds)
                     .ToString("0", CultureInfo.InvariantCulture) + " smp/s";
             }
+            // R174.1: the live chunk (the depth combo's own number) and the
+            // time it covers are ON the readout — the duration is a fact.
             LiveText.Text = state + " \u00b7 " + _liveRecord.Count.ToString("N0", CultureInfo.InvariantCulture)
-                + " smp \u00b7 " + (_liveRecord.Count * 4.0 / (1024.0 * 1024.0)).ToString("0.0", CultureInfo.InvariantCulture)
+                + " smp \u00b7 chunk " + _liveChunk.ToString("N0", CultureInfo.InvariantCulture)
+                + " (" + FormatSeconds(_liveChunk / (double)_liveRate) + ")"
+                + " \u00b7 " + (_liveRecord.Count * 4.0 / (1024.0 * 1024.0)).ToString("0.0", CultureInfo.InvariantCulture)
                 + "/" + _liveRecord.CapacityMegabytes.ToString("0.#", CultureInfo.InvariantCulture) + " MB"
                 + rate
                 + (_liveRecord.Overflowed ? " \u00b7 ring wrapped" : "");
@@ -1348,7 +1483,9 @@ namespace Enf.OcsFFT.App.Views
             }
             if (_liveWorker != null)
             {
-                _liveWorker.Join(4000);
+                // R174.1: the settle wait is abortable now, so the join is
+                // short; a 4 s block here WAS his «۳-۴ ثانیه تا آزاد شود».
+                _liveWorker.Join(600);
                 _liveWorker = null;
             }
             _liveRunning = false;

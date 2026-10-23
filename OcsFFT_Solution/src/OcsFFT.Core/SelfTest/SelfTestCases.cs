@@ -40909,6 +40909,20 @@ steps:
                 SelfTest.Check(r174Unit * 4L == 2400L && r174Unit * 2L == 1200L
                     && r174Unit * 2L != r174Unit,
                     "R174: periods 1 / 2 / 4 are three different windows (the control finally multiplies)");
+                // ---- R174.1: the LIVE record's depth law
+                // His bench: every depth gave the same 32 ms, because the
+                // live loop armed the board's whole budget and never looked
+                // at the combo. The chunk is the user's number, the board's
+                // ceiling is the clamp — and the duration follows it.
+                SelfTest.Check(LogicLaws.LiveChunk(10000, 24576) == 10000
+                    && LogicLaws.LiveChunk(100000, 24576) == 24576
+                    && LogicLaws.LiveChunk(0, 0) == LogicLaws.TwoGroupSamples,
+                    "R174.1: the live chunk is the user's depth, clamped by the board's own budget",
+                    "10k->" + LogicLaws.LiveChunk(10000, 24576).ToString(CultureInfo.InvariantCulture));
+                SelfTest.Check(Math.Abs(LogicLaws.SecondsFor(10000, 1000000) - 0.010) < 1e-12
+                    && Math.Abs(LogicLaws.SecondsFor(32768, 1000000) - 0.032768) < 1e-12,
+                    "R174.1: 10 000 samples last 10 ms — the old fixed 32 768-sample tail was the 32 ms",
+                    "10k=" + LogicLaws.SecondsFor(10000, 1000000).ToString("0.####", CultureInfo.InvariantCulture));
                 var r173Sigs = new System.Collections.Generic.List<uint>();
                 for (int r173N = 1; r173N <= 16; r173N++)
                 {

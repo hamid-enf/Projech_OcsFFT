@@ -54,6 +54,28 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>The 96 KB pool those two numbers come from.</summary>
         public const int PortPoolBytes = 98304;
 
+        /// <summary>R174.1 (his bench: «چه عمق ۱۰۰۰۰ بذارم چه هر چی، باز همون
+        /// ۳۲ میلی‌ثانیه»): the LIVE loop armed the board's whole budget and
+        /// ignored the depth combo, so every run lasted the same
+        /// `budget / rate`. The chunk is the USER's depth, clamped by the
+        /// board's own reported ceiling — one law, mirrored in Python.</summary>
+        public static int LiveChunk(int requested, int depthMax)
+        {
+            int chunk = requested > 0 ? requested : TwoGroupSamples;
+            if (depthMax > 0 && chunk > depthMax) chunk = depthMax;
+            if (chunk < 512) chunk = 512;
+            if (chunk > MaxDepth) chunk = MaxDepth;
+            return chunk;
+        }
+
+        /// <summary>The record's own duration: the honest answer to "how long
+        /// is 10 000 samples at this rate".</summary>
+        public static double SecondsFor(int samples, int rateHz)
+        {
+            if (samples <= 0 || rateHz <= 0) return 0.0;
+            return samples / (double)rateHz;
+        }
+
         /// <summary>The planning fallback for a board that reports nothing.</summary>
         public static int PortDepthCeiling(int groups)
         {

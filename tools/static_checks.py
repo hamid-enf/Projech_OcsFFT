@@ -25723,7 +25723,9 @@ def check_r170_live_analyzer_round():
             problems.append("R170: LogicLaws must keep " + why)
     if "LogicLaws.SettleMsFor(depth, rateHz)" not in logic:
         problems.append("R170: CaptureRecord must enforce the settle floor itself")
-    if "private ushort[] PullOnce(int depth, int settle, out bool empty)" not in logic:
+    # R174.1 added the abort door to the pull (the interruptible settle), so
+    # the pinned shape carries it now.
+    if "private ushort[] PullOnce(int depth, int settle, out bool empty, Func<bool> abort)" not in logic:
         problems.append("R170: the pull must be able to retry (PullOnce)")
     if "the engine answered no samples twice" not in logic:
         problems.append("R170: an empty record must be NAMED as an empty record")
@@ -26202,8 +26204,12 @@ def check_r174_periods_and_envelope():
             ("blocks = Math.Min(Math.Min(widthPx, w1 - w0), (budget - 1) / 3);",
              "the three-point block budget"),
             ("pointCount += blocks * 3;", "the matching count pass"),
-            ("baseY + LevelOf(words[Math.Min(e, w1) - 1], lane) * ampY);",
-             "the block's own END level (no diagonal between bars)")):
+            ("int eEnd = Math.Min(e, w1) - 1;",
+             "the block's END sample, INSIDE the range (R175: w1*dt was the "
+             "unsorted-append crash)"),
+            ("if (pointCount > 0 && x < xs[pointCount - 1])",
+             "the non-decreasing guard in EmitInto (this class cannot reach "
+             "SciChart again)")):
         if token not in chart:
             problems.append("R174: the pooled emit must carry " + why)
 
@@ -26247,6 +26253,118 @@ def check_r174_periods_and_envelope():
                                  "OcsFFT.App.csproj")).decode("utf-8-sig")
     if not app_version_at_least(ver, "0.1.277"):
         problems.append("the app version must be 0.1.277 or newer")
+    return problems
+
+
+
+def check_r174_1_preview_and_live():
+    """R174.1 — the round his bench forced, both halves traced to a root:
+
+      * his popup, "Data has been Appended to a DataSeries which is unsorted
+        in the X-Direction": the R174 pooled block ended on its EXCLUSIVE end
+        (`w1 * dt`), one whole sample PAST the end anchor that follows it, so
+        SciChart threw and the preview froze on an older picture. A block now
+        ends on its own last sample and EmitInto clamps the class;
+      * his loop counts ("1 and 2 the same, 4/8/16 -> 2/3/4, and it follows
+        the frequency"): the frozen picture, plus a 20 % tolerance that kept
+        an old zoom through a span change, plus a flat 4 000 000-tick ceiling
+        that REFUSED every real pattern loop and fell back to a bare carrier.
+        The window fits whenever its span moves at all, the ceiling is the
+        sample budget, and the preview SAYS the numbers it drew;
+      * his Logic Analyzer report: the live view repainted the same 32 768-
+        sample tail every tick (so the signal crawled under a fixed axis and
+        every depth lasted 32 ms), Fit/End returned early because the record
+        lives in the live ring (not in the capture), and Stop waited on a
+        4 s join over an uninterruptible settle. Live now rides an ABSOLUTE
+        time, stands still the moment the user pans/zooms, returns on End,
+        takes its chunk from the depth combo (LogicLaws.LiveChunk), and the
+        settle wait is abortable in 20 ms slices.
+    """
+    problems = []
+    scope = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                  "DigitalScopeWindow.xaml.cs")).decode("utf-8-sig")
+    for token, why in (
+            ("long stepUnit = (long)Math.Max(1.0,", "the full-resolution step"),
+            ("long unitCeiling = (long)PreviewDensity.MaxPoints * stepUnit;",
+             "the ceiling as the SAMPLE budget"),
+            ("out lcmOk, unitCeiling);", "the ceiling handed to the law"),
+            ("&& Math.Abs(_previewSpanSeconds - _previewPaintedSpan) > 1e-12;",
+             "a moved span ALWAYS fits (the repeats control must show its loops)"),
+            ("PreviewFacts.Text = PreviewPeriods()", "the numbers the preview drew")):
+        if token not in scope:
+            problems.append("R174.1: the preview must carry " + why)
+
+    chart = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views",
+                                   "DigitalLaneChart.xaml.cs")).decode("utf-8-sig")
+    for token, why in (
+            ("public void ShowCapture(uint[] words, double sampleRateHz, double t0Seconds)",
+             "the absolute-time facade (the live window)"),
+            ("int eEnd = Math.Min(e, w1) - 1;", "the block end inside the range"),
+            ("if (pointCount > 0 && x < xs[pointCount - 1])",
+             "the non-decreasing guard"),
+            ("_maxTimeSeconds = t0 + words.Length / sampleRateHz;",
+             "an absolute data end")):
+        if token not in chart:
+            problems.append("R174.1: the chart must carry " + why)
+
+    logic = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                   "EnfDevice.Logic.cs")).decode("utf-8-sig")
+    for token, why in (
+            ("int groups = LogicLaws.GroupBoth, Func<bool> abort = null)",
+             "the abort door on the capture"),
+            ("private static void SettleSleep(int ms, Func<bool> abort)",
+             "the interruptible settle (his 3-4 s stop)"),
+            ("if (abort != null && abort()) break;", "the abort inside the pull")):
+        if token not in logic:
+            problems.append("R174.1: the transport must carry " + why)
+
+    laws = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals",
+                                  "LogicLaws.cs")).decode("utf-8-sig")
+    for token, why in (
+            ("public static int LiveChunk(int requested, int depthMax)",
+             "the live depth law"),
+            ("public static double SecondsFor(int samples, int rateHz)",
+             "the duration law")):
+        if token not in laws:
+            problems.append("R174.1: LogicLaws must carry " + why)
+
+    la = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                "LogicAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
+    for token, why in (
+            ("int chunk = LogicLaws.LiveChunk(_liveRequestedDepth, depthMax);",
+             "the depth combo driving the live chunk"),
+            ("_liveFollow = false;", "the follow released by the user's view"),
+            ("LaneChart.ShowCapture(tail, rate, t0);", "the absolute-time live paint"),
+            ("LaneChart.SetViewWindow(Math.Max(0.0, end - span), end, false);",
+             "the window ADVANCING with the record"),
+            ("if (_capture == null && _liveRecord != null && _liveRecord.Count > 1)",
+             "Fit and End working on the live ring"),
+            ("CaptureFacts.Text = span.Length.ToString", "the capture's own numbers")):
+        if token not in la:
+            problems.append("R174.1: the analyzer must carry " + why)
+
+    cards = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
+                                   "SelfTestCases.cs")).decode("utf-8-sig")
+    if "R174.1: the live chunk is the user's depth" not in cards:
+        problems.append("R174.1: the self-test must keep the live-chunk card")
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r174_1_preview_and_live.py")
+    if not os.path.exists(mirror):
+        problems.append("R174.1: tools/mirrors/mirror_r174_1_preview_and_live.py is missing")
+    else:
+        import subprocess as _sp
+        import sys as _sys
+        try:
+            r = _sp.run([_sys.executable, mirror], capture_output=True, text=True, timeout=60)
+            if "15/15" not in (r.stdout or ""):
+                problems.append("R174.1: the mirror did not pass 15/15:\n%s" % (r.stdout or "")[-700:])
+        except Exception as ex:
+            problems.append("R174.1: the mirror crashed: %r" % (ex,))
+
+    ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App",
+                                 "OcsFFT.App.csproj")).decode("utf-8-sig")
+    if not app_version_at_least(ver, "0.1.278"):
+        problems.append("the app version must be 0.1.278 or newer")
     return problems
 
 
@@ -38634,7 +38752,9 @@ def check_r153_serial_queue_and_chart_laws():
             problems.append("DigitalLaneChart must carry " + why + " ('" + token + "')")
     if "if (LooksLikeAutoRange(a, b)) return;" in chart:
         problems.append("the auto-range early return must be GONE (it left the axis in AutoRange.Always)")
-    if "SetDataEnd(words.Length / sampleRateHz, null);" not in chart:
+    # R174.1: the end is ABSOLUTE (t0 + length) so a live window's data end
+    # sits at its place on the axis, not at its own length.
+    if "SetDataEnd(t0 + words.Length / sampleRateHz, null);" not in chart:
         problems.append("ShowCapture must declare its own data end")
     rack = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "DigitalScopeWindow.xaml.cs")).decode("utf-8-sig")
     if "LaneChart.SetDataEnd(_previewSpanSeconds" not in rack:
@@ -39047,8 +39167,9 @@ def check_r157_record_navigator_and_deep_records():
                        ("case 3: return 1000000;", "1 M"),
                        ("case 4: return 5000000;", "5 M"),
                        ("RecordNav.ViewRequested +=", "the navigator drives the chart"),
-                       ("SyncTimelineWindow(); SyncRecordNavigator(); UpdateWindowStats();",
-                        "the chart drives the navigator (and the window statistics)")):
+                       ("SyncTimelineWindow();", "the timeline strip"),
+                       ("SyncRecordNavigator();", "the navigator"),
+                       ("UpdateWindowStats();", "the window statistics")):
         if token not in cs:
             problems.append("LogicAnalyzerWindow must carry " + why)
     if "DepthReadout.Text" not in cs:
@@ -39285,6 +39406,7 @@ def check_r159_plan_text_csv_and_resume():
 CHECKS.extend([
     ("R169 his core self-test's ONE failure (`[FAIL] UNCAUGHT The lock meter (GPT-F15) — ArgumentException: A DC motor needs a PWM pin and a direction pin`): the WIRE was right and the CARD was impossible — it handed a DC slot ONE pin and expected the PWM + DIR pair back, a fixture that could never match the law it existed to prove (MotorPlanner claims two outputs; the panel's own tooltip says so). The fixture is a real two-pin slot on ONE timer now (TIM1 CH1 PA8 PWM + TIM1 CH2 PB14 DIR), and the law behind it got the round's second half: every DC refusal is NAMED and reports how many pins the slot actually carries, two pins on DIFFERENT timers refuse (the DIR line rides the PWM timer's ARR — two timers would program a period nobody chose), and a null slot / null pin entry each refuse as themselves instead of surfacing as an NRE. The failure finally became three CARDS — the honest plan, the one-pin refusal read out of its own message, and the two-timer refusal — so the shape can never regress into an uncaught exception again", check_r169_dc_fixture_and_named_refusals),
     ("R170 the analyzer-as-an-instrument round (his four orders + his bench bug): the board source is the DEFAULT and the window opens the session ITSELF (no Digital Output detour); the capture is LIVE into a host-side ring whose memory the user picks — 100 MB / 1 GB / 10 GB / 100 GB, newest samples kept, the drop counted; Pattern out leaves the rail and the menu (its surface lives in Digital Output); and his `status 0x03 (bad parameter) ... this flash predates the logic engine` is what it always was — the settle window was the fill time EXACTLY, an empty record answers ENF_ST_PARAM from LOGIC_BLOCK, and the window blamed the board. SettleMsFor = fill + max(25 ms, fill/4), one honest retry, and only status 0x07 may mention the flash age. Mirror: mirror_r170_live_record.py (17)", check_r170_live_analyzer_round),
+    ("R174.1 his bench straight after R174: the crash (a pooled block ended one sample past the end anchor, so SciChart threw on an unsorted append and the preview froze on an older picture — which is why the repeats control looked frequency-dependent), his loop counts (a 20 % tolerance kept an old zoom through a span change, and a flat 4 000 000-tick ceiling refused every real pattern loop), and his Logic Analyzer report (the live view repainted the same 32 768-sample tail every tick, so the signal crawled under a fixed axis and every depth lasted 32 ms; Fit/End returned early because the record lives in the live ring; Stop waited on a 4 s join over an uninterruptible settle; the analyzer's X is a Time axis whose unit follows the span, so it reads ns/us/ms by itself once the window moves). The window fits whenever its span moves at all and says the numbers it drew (PreviewFacts); the ceiling is the SAMPLE budget; live rides an absolute time, stands still on the user's pan, returns on End, takes its chunk from the depth combo and aborts its settle in 20 ms slices. Mirror: mirror_r174_1_preview_and_live.py (15)", check_r174_1_preview_and_live),
     ("R174 his third Digital Output report, both halves in the DRAWING: `پریودها رو ×۲ کنم چیزی تغییر نمی‌کنه` (the repeats control did not multiply — the window was the carriers' LCM rounded UP to whole pattern loops, so 1 and 2 were one picture and 4 / 8 / 16 drew 2 / 2 / 4 loops) and the sawtooth ramp at the right edge (the POOLED paint emitted only each block's min/max BAR and let the chart join two bars with one diagonal). The window is now exactly `periods` copies of a DESIGN UNIT — the pattern's own loop, then the carriers' LCM — with one home in Core (PreviewDensity.DesignUnit, ceiling-refused, mirrored in Python) and the loop marks taken from the SAME unit, so the control and the chart cannot disagree; the pooled emit adds each block's own end level, so the joint between blocks is a vertical step and the envelope is bars + plateaus. His analyzer deck is four rows with one job each, the fourteen lane qualifiers on ONE scrolling line. Mirror: mirror_r174_design_unit.py (12)", check_r174_periods_and_envelope),
     ("R173 his third report, split the way he said it (`the calculations are fine, the DISPLAY is wrong`; 1 = 2, and 4 / 8 / 16 each showed the picture of the value before it until a resize): Digital Output's repaint gate carried the pattern table's LENGTH and its FIRST and LAST duty — and every PulseTrain table of a length starts at 1 and ends at 0 whatever `n` is, so n = 1 and n = 2 were ONE signature for every table of 32 points or more and the chart kept the old picture while the design and the wire had already changed. The signature is a hash over the WHOLE table now (Core/Signals/PatternSignature.cs: FNV-1a over length + every duty's IEEE bits, 0 reserved for `no table`, mirrored in Python) so one changed sample is a different picture. Same round, the generator's own degenerate corner: at n == points every sample was 1.0 (a FLAT HIGH lane, his short-table readings), so a pulse train clamps to points/2 — the most pulses a table can show. Self-test cards pin the collision, the one-sample case and the alternating train. Mirror: mirror_r173_preview_signature.py (28)", check_r173_preview_repaint),
     ("R171.2 his bench report taken literally (`0x06` on every ARM, and nothing on the screen that named a call): the port answers EIGHT refusal codes with the H and D streams split (init vs start each) plus a busy-pool code, and the device keeps the raw code so LOGIC_ARM's refusal body is [0x01][int8 code] — the host turns it into the exact failing call (\"the Port D DMA stream would not INITIALISE\") instead of a bare status 0x06, and a good ARM clears the diagnosis so it can never lie twice. The transfer path follows the HAL's own source: HAL_DMA_Init answers HAL_ERROR while a stream's EN bit is set, and HAL_DMA_Abort returns HAL_ERROR WITHOUT clearing EN when the handle is not BUSY — so every candidate comes from a clean handle (DeInit, hand-cleared EN, Init), a candidate that still refuses is SKIPPED for the next free stream, the disarm clears EN on both streams by hand, and neither side steals a stream the other holds. Batteries: 241 host / 155 port-stub; the stub counts the DeInit/Init ORDER and can make a stream refuse. Mirror: mirror_r172_arm_diagnosis.py (22)", check_r172_bench_diagnosis),

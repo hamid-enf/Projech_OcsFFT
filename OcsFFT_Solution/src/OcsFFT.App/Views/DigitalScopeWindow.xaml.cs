@@ -1364,20 +1364,8 @@ namespace Enf.OcsFFT.App.Views
                 if (loopRow.Group.Plan.Divider <= 0) continue;
                 loopTicksList.Add(loopRow.Group.Plan.Divider * loopRow.PatternDuties.Length);
             }
-            bool lcmOk;
-            long unitTicks = PreviewDensity.DesignUnit(loopTicksList.ToArray(),
-                carrierTicksList.ToArray(), out lcmOk, 4000000L);
-            if (!lcmOk || unitTicks <= 0)
-            {
-                // too long to draw honestly: the slowest carrier, said out loud
-                unitTicks = (long)anchorTicks;
-                lcmOk = false;
-            }
-            double windowTicks = unitTicks * PreviewPeriods();
-            _previewSpanSeconds = windowTicks / _timerClockHz;
-            // the sample budget follows the span: ~32 samples per
-            // fastest carrier period in view, bounded (the lane
-            // chart's own MinMax LOD draws the rest).
+            // the fastest edge of the design (drives both the sample step and
+            // the drawable ceiling below)
             double fastestTicks = 0;
             foreach (PwmGroup group in _groups)
             {
@@ -1389,6 +1377,28 @@ namespace Enf.OcsFFT.App.Views
                         : Math.Min(fastestTicks, (double)group.Plan.Divider);
                 }
             }
+            // R174.1 (his 4096-entry table at 20 kHz): the R174 ceiling was a
+            // flat 4 000 000 ticks — but one loop of that table is 98 000 000
+            // ticks, so every real pattern was REFUSED and the preview fell
+            // back to a bare carrier. The honest ceiling is the SAMPLE
+            // budget: one loop is drawable while it still fits the payload at
+            // full resolution (16 samples per fastest carrier period). What
+            // does not fit gets a coarser step — that is what the facts line
+            // is for — and only a loop that cannot be drawn AT ALL is refused.
+            long stepUnit = (long)Math.Max(1.0,
+                Math.Round(fastestTicks / PreviewDensity.SamplesPerPeriod));
+            long unitCeiling = (long)PreviewDensity.MaxPoints * stepUnit;
+            bool lcmOk;
+            long unitTicks = PreviewDensity.DesignUnit(loopTicksList.ToArray(),
+                carrierTicksList.ToArray(), out lcmOk, unitCeiling);
+            if (!lcmOk || unitTicks <= 0)
+            {
+                // too long to draw honestly: the slowest carrier, said out loud
+                unitTicks = (long)anchorTicks;
+                lcmOk = false;
+            }
+            double windowTicks = unitTicks * PreviewPeriods();
+            _previewSpanSeconds = windowTicks / _timerClockHz;
             // R170b (his bench, second report: «فرکانس رو که بیارم پایین …
             // دوباره یک اکشنی باید بزنم»). THE DENSITY LAW — the sample grid is
             // chosen from the FASTEST edge, not from the window's divisors:
@@ -1490,8 +1500,8 @@ namespace Enf.OcsFFT.App.Views
             if (PreviewNote != null)
             {
                 PreviewNote.Text = unitHonest ? string.Empty
-                    : "\u26a0 one copy of this design is longer than 4,000,000 ticks \u2014 "
-                      + "the preview falls back to the slowest carrier and marks no loops "
+                    : "\u26a0 one copy of this design does not fit the preview's sample budget \u2014 "
+                      + "it falls back to the slowest carrier and marks no loops "
                       + "(shorten the pattern table or raise the carrier).";
                 PreviewNote.Visibility = unitHonest
                     ? System.Windows.Visibility.Collapsed
@@ -1513,8 +1523,16 @@ namespace Enf.OcsFFT.App.Views
             // R154: when the LOOP LENGTH itself moved (a 64-point shape
             // became a 4096-point one), the old view is a fragment of a
             // different design — refit instead of keeping it.
+            // R174.1 (his second report of the same picture: «پریویو ۱ و ۲ یه
+            // چیزه» — and the count depended on the frequency): a 20 %
+            // tolerance kept an old zoom through a span change, and the view
+            // is what decides how many loops the eye can count. A span that
+            // MOVED AT ALL is a different design window: fit it, so the
+            // repeats control is always the number of loops on screen. The
+            // user's zoom still survives an edit that keeps the span (the
+            // R148/R154 law it was written for).
             bool spanMoved = _previewPaintedSpan > 0
-                && Math.Abs(_previewSpanSeconds - _previewPaintedSpan) > 0.2 * _previewPaintedSpan;
+                && Math.Abs(_previewSpanSeconds - _previewPaintedSpan) > 1e-12;
             if (hadView && !spanMoved && viewHi > 0 && viewLo < _previewSpanSeconds
                 && viewHi <= fitMax + 1e-12)
             {
@@ -1533,6 +1551,29 @@ namespace Enf.OcsFFT.App.Views
                 if (markB != null) LaneChart.AddTimeMarker(1, Math.Min(markB.Value, _previewSpanSeconds));
             }
             UpdateMarkerReadout();
+            // R174.1 (his demand: «باید دیباگ اساسی بشه … روی دقیقاً مرزش رو
+            // پیدا کنم»): the preview SAYS the numbers it drew — the repeats,
+            // the design unit, the span, the sample step and the point count.
+            // A picture that disagrees with this line is a bug with a name,
+            // not a matter of opinion.
+            if (PreviewFacts != null)
+            {
+                PreviewFacts.Text = PreviewPeriods().ToString(CultureInfo.InvariantCulture)
+                    + " \u00d7 " + unitTicks.ToString("N0", CultureInfo.InvariantCulture)
+                    + " ticks = " + windowWhole.ToString("N0", CultureInfo.InvariantCulture)
+                    + " ticks \u00b7 " + FormatPreviewSeconds(_previewSpanSeconds)
+                    + " \u00b7 step " + step.ToString("N0", CultureInfo.InvariantCulture)
+                    + " \u00b7 " + N.ToString("N0", CultureInfo.InvariantCulture) + " points"
+                    + (unitHonest ? "" : " \u00b7 unit REFUSED");
+            }
+        }
+
+        private static string FormatPreviewSeconds(double seconds)
+        {
+            if (seconds >= 1.0) return seconds.ToString("0.###", CultureInfo.InvariantCulture) + " s";
+            if (seconds >= 1e-3) return (seconds * 1e3).ToString("0.###", CultureInfo.InvariantCulture) + " ms";
+            if (seconds >= 1e-6) return (seconds * 1e6).ToString("0.###", CultureInfo.InvariantCulture) + " \u00b5s";
+            return (seconds * 1e9).ToString("0", CultureInfo.InvariantCulture) + " ns";
         }
 
         /// <summary>The level one pin shows at tTicks — the design's

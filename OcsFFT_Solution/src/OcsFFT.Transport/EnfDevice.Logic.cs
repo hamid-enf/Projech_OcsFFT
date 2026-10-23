@@ -159,7 +159,7 @@ namespace Enf.OcsFFT.Transport
         /// and the result carries both numbers so the caller can say so.</summary>
         public EnfLogicCapture CaptureRecord(int rateHz, int depth, ushort triggerMask,
             ushort triggerValue, ushort preSamples, int settleMs,
-            int groups = LogicLaws.GroupBoth)
+            int groups = LogicLaws.GroupBoth, Func<bool> abort = null)
         {
             if (settleMs < 0) settleMs = 0;
             int depthMax = QueryLogicDepthMax(groups);
@@ -185,7 +185,7 @@ namespace Enf.OcsFFT.Transport
             // plus its margin.
             int floor = LogicLaws.SettleMsFor(depth, rateHz);
             if (settleMs < floor) settleMs = floor;
-            result.Words = PullRecord(depth, settleMs, ref result.Note);
+            result.Words = PullRecord(depth, settleMs, ref result.Note, abort);
             return result;
         }
 
@@ -194,16 +194,17 @@ namespace Enf.OcsFFT.Transport
         /// port answer LOGIC_BLOCK with ENF_ST_PARAM ("bad parameter") — a
         /// TIMING fact that has nothing to do with the flash's age. The old
         /// code surfaced it raw and the window blamed the firmware.</summary>
-        private ushort[] PullRecord(int depth, int settle, ref string note)
+        private ushort[] PullRecord(int depth, int settle, ref string note, Func<bool> abort)
         {
             bool empty = false;
-            ushort[] words = PullOnce(depth, settle, out empty);
+            ushort[] words = PullOnce(depth, settle, out empty, abort);
             if (words.Length != 0) return words;
             // one honest second chance, with a longer settle window
             int longer = settle + Math.Max(100, settle / 2);
             if (longer > 60000) longer = 60000;
             if (longer <= settle) longer = settle + 100;
-            words = PullOnce(depth, longer, out empty);
+            if (abort != null && abort()) return words;
+            words = PullOnce(depth, longer, out empty, abort);
             if (words.Length != 0)
             {
                 note = "the first pull came back empty (the stop beat the DMA's first sample) — "
@@ -219,9 +220,28 @@ namespace Enf.OcsFFT.Transport
             return words;
         }
 
-        private ushort[] PullOnce(int depth, int settle, out bool empty)
+        /// <summary>R174.1 (his «دکمه استاپ ۳-۴ ثانیه طول می‌کشد»): the settle
+        /// wait is the fill time and it used to be ONE Thread.Sleep — a live
+        /// Stop could not be seen until the whole wait had elapsed, so the UI
+        /// froze for seconds. The wait is chopped into 20 ms slices, each one
+        /// checking the caller's abort door; the record then ends where the
+        /// user stopped it.</summary>
+        private static void SettleSleep(int ms, Func<bool> abort)
+        {
+            int left = ms;
+            while (left > 0)
+            {
+                if (abort != null && abort()) return;
+                int slice = left > 20 ? 20 : left;
+                Thread.Sleep(slice);
+                left -= slice;
+            }
+        }
+
+        private ushort[] PullOnce(int depth, int settle, out bool empty, Func<bool> abort)
         {
             empty = false;
+            if (abort != null && abort()) return new ushort[0];
             try
             {
                 ArmLogic();
@@ -240,14 +260,16 @@ namespace Enf.OcsFFT.Transport
                 try { StopLogic(); } catch (Exception) { }
                 ArmLogic();
             }
-            if (settle > 0) Thread.Sleep(Math.Min(settle, 30000));
+            if (settle > 0) SettleSleep(Math.Min(settle, 30000), abort);
             StopLogic();
+            if (abort != null && abort()) return new ushort[0];
             var words = new ushort[depth];
             uint filled = 0;
             int guard = 0;
             int maxBlocks = (depth / 16) + 16;
             while (filled < (uint)depth && guard++ < maxBlocks)
             {
+                if (abort != null && abort()) break;
                 LogicBlock block;
                 try
                 {

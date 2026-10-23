@@ -94,6 +94,10 @@
                          samples, memory and the record's duration at 1 MS/s -->
                     <TextBlock x:Name="DepthReadout" VerticalAlignment="Center" Margin="10,0,0,0" FontSize="11"
                                Foreground="{DynamicResource Brush.TextDim}" Text="10,000 samples · 0 MB · 10 ms at 1 MS/s" />
+                    <TextBlock x:Name="CaptureFacts" Margin="10,0,0,0" VerticalAlignment="Center"
+                               FontFamily="Consolas" FontSize="10.5"
+                               Foreground="{DynamicResource Brush.TextDim}"
+                               ToolTip="samples returned / depth requested (and the board's own budget), the rate and the record's duration" />
 
                     <!-- R170 (his second order: «کپچر باید ریل‌تایم باشه … حافظه
                          داشته باشه … 100 مگابایت، 1 گیگابایت، 10 گیگابایت،

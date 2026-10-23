@@ -849,24 +849,40 @@ namespace Enf.OcsFFT.Charting.Views
         /// windows) keeps its exact old contract.</summary>
         public void ShowCapture(uint[] words, double sampleRateHz)
         {
+            ShowCapture(words, sampleRateHz, 0.0);
+        }
+
+        /// <summary>R174.1 (his live verdict: «نمودار ریال‌تایم خودش جلو نمی‌ره
+        /// — باید بکشمش جلو، انگار سیگنال روی نمودار حرکت می‌کنه»): the same
+        /// facade with an ABSOLUTE start time. The live view is a WINDOW on a
+        /// growing record, so every repaint must land at the samples' own
+        /// place on the time axis; otherwise the picture slides under a fixed
+        /// axis and the user has to drag it. t0 = the first retained sample's
+        /// time in seconds.</summary>
+        public void ShowCapture(uint[] words, double sampleRateHz, double t0Seconds)
+        {
             if (words == null || words.Length == 0) return;
             if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0.0)
             {
                 throw new ArgumentOutOfRangeException("sampleRateHz");
             }
+            double t0 = (double.IsNaN(t0Seconds) || double.IsInfinity(t0Seconds) || t0Seconds < 0.0)
+                ? 0.0 : t0Seconds;
             BeginStream();               // the budget capacity, the reused series, the clock reset
             _retainedWords = words;      // D-4: retained for the remap AND the zoom re-derivation
             _retainedRate = sampleRateHz;
-            _retainedT0 = 0;
+            _retainedT0 = t0;
             _position = words.Length;
-            _maxTimeSeconds = words.Length / sampleRateHz;
+            // R174.1: the axis' own span is ABSOLUTE too, or a live window's
+            // data end would sit at its length instead of its place.
+            _maxTimeSeconds = t0 + words.Length / sampleRateHz;
             // R170b: the WHOLE capture, never the stale view — see
             // EmitLanesForRange's note (the triangle at the right edge).
             EmitLanesForRange(0, words.Length);
             UpdateNavRegion();
             // R153: the capture's own end is the data's end (the law's
             // single source of truth — no caller can forget it).
-            SetDataEnd(words.Length / sampleRateHz, null);
+            SetDataEnd(t0 + words.Length / sampleRateHz, null);
         }
 
         /// <summary>
@@ -1184,9 +1200,21 @@ namespace Enf.OcsFFT.Charting.Views
                         EmitInto(xs, ys, ref pc, t0 + s * dt, baseY + lo * ampY);
                         EmitInto(xs, ys, ref pc, t0 + s * dt, baseY + hi * ampY);      // the dense-activity bar: BOTH levels
                         // R174: the block's own END level — the joint between
-                        // two blocks is a vertical step, never a diagonal
-                        EmitInto(xs, ys, ref pc, t0 + Math.Min(e, w1) * dt,
-                                 baseY + LevelOf(words[Math.Min(e, w1) - 1], lane) * ampY);
+                        // two blocks is a vertical step, never a diagonal.
+                        // R174.1 (his crash: "Data has been Appended to a
+                        // DataSeries which is unsorted in the X-Direction"):
+                        // this point used the block's EXCLUSIVE end, so the
+                        // LAST block emitted at `w1 * dt` — one whole sample
+                        // PAST the end anchor that follows it. SciChart threw
+                        // on the decreasing x and the whole preview froze on
+                        // the previous picture (which is why the repeats
+                        // control looked frequency-dependent). A block now
+                        // ends on its own LAST sample, always inside the
+                        // range, and the series is strictly non-decreasing.
+                        int eEnd = Math.Min(e, w1) - 1;
+                        if (eEnd < s) eEnd = s;
+                        EmitInto(xs, ys, ref pc, t0 + eEnd * dt,
+                                 baseY + LevelOf(words[eEnd], lane) * ampY);
                     }
                     int lastLevel = LevelOf(words[w1 - 1], lane);
                     EmitInto(xs, ys, ref pc, t0 + (w1 - 1) * dt, baseY + lastLevel * ampY);   // the end anchor: the view edge stays honest
@@ -2744,6 +2772,15 @@ namespace Enf.OcsFFT.Charting.Views
         /// allocation).</summary>
         private static void EmitInto(double[] xs, double[] ys, ref int pointCount, double x, double y)
         {
+            // R174.1: a series may only ever be appended with NON-DECREASING x.
+            // One stray x (the pooled block end above) made SciChart abort the
+            // whole paint and the preview froze on an older picture. The guard
+            // makes that class unreachable from the chart: the geometry is
+            // clamped here, never silently unsorted.
+            if (pointCount > 0 && x < xs[pointCount - 1])
+            {
+                x = xs[pointCount - 1];
+            }
             xs[pointCount] = x;
             ys[pointCount] = y;
             pointCount++;

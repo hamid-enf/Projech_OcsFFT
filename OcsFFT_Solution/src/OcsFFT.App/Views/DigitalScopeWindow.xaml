@@ -59,6 +59,10 @@
                 <TextBlock x:Name="MarkerText" VerticalAlignment="Center" Margin="10,0,0,0"
                            FontFamily="Consolas" FontSize="11.5"
                            Foreground="{DynamicResource Brush.Text}" />
+                <TextBlock x:Name="PreviewFacts" Margin="10,0,0,0" VerticalAlignment="Center"
+                           FontFamily="Consolas" FontSize="10.5"
+                           Foreground="{DynamicResource Brush.TextDim}"
+                           ToolTip="Exactly what the preview drew: repeats x design unit = window, the span, the integer sample step and the point count." />
                 <TextBlock x:Name="PreviewNote" Margin="10,0,0,0" VerticalAlignment="Center"
                            FontSize="10.5" TextWrapping="Wrap" MaxWidth="620"
                            Foreground="{DynamicResource Brush.Warning}" Visibility="Collapsed" />

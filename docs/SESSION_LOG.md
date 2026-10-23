@@ -8330,3 +8330,36 @@ buttons.
 `mirror_r174_design_unit.py` **12/12** · `static_checks.py` all passed ·
 `verify_checkout` CURRENT. His LA `0x06` needs the R171.2 flash: that build
 names the failing call in the refusal body.
+
+---
+
+## R174.1 — 2026-10-23 — the crash, the frozen preview, and a live record that moves (0.1.278)
+
+His popup (`unsorted in the X-Direction`) was **R174's own defect**: the pooled
+block ended on its exclusive end, one sample past the end anchor that follows
+it. SciChart threw, the paint aborted, and the chart kept an older picture —
+which is why the repeats control still looked frequency-dependent. The block
+ends on its own last sample now, `EmitInto` clamps the class, and the static
+check pins both.
+
+The remaining preview lies: a 20 % tolerance kept an old zoom through a span
+change (the view decides how many loops the eye counts), and a flat
+4 000 000-tick ceiling refused every real pattern loop. The ceiling is the
+sample budget, a moved span always fits, and the preview prints the numbers it
+drew (`PreviewFacts`).
+
+The analyzer: live painted a fixed 32 768-sample tail at t0 = 0, so the signal
+crawled under a fixed axis and every depth lasted 32 ms; Fit/End returned early
+because the record lives in the live ring; Stop joined a worker sleeping an
+uninterruptible settle. Live now paints at absolute time and follows the newest
+sample, a pan releases the follow (End re-arms it), the chunk comes from
+`LogicLaws.LiveChunk`, the settle is abortable in 20 ms slices, the capture and
+the live readout state depth/returned/duration, and the lanes name their MCU
+pins (D14/D15 dimmed — the board has 14).
+
+**Batteries.** mirror_r174_1 **15/15** · mirror_r174 **12/12** · mirror_r173
+28/28 · host 241/241 · FFTA 27/27 · port stub 155/155 · static all passed ·
+`verify_checkout` CURRENT.
+
+**Still open.** Per-lane enable (the wire granularity is the group mask) and the
+per-lane noise/glitch filter — the next round.
