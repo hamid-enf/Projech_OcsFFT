@@ -133,6 +133,18 @@ LogicLaws.SettleMsFor(depth, rateHz) = fill + max(25 ms, fill / 4)
   above (default source, self-connect, the ring, the settle law, the honest
   0x07 rule, and Pattern out's removal).
 
+Measured on this tree (no `dotnet`, no board):
+
+```
+tools/static_checks.py            436 / 436   (was 435; +1 = the R170 check)
+tools/mirrors/mirror_r170…        17 / 17
+firmware/enf host tests          232 / 232
+firmware/enf FFTA parity          27 / 27
+firmware/enf port stub tests     144 / 144
+tools/mirrors/mirror_r282v         6 / 6     (the dead-code census — it caught
+                                              the retired OnPatternOut handler)
+```
+
 ## 7. Still open
 
 * **Wish 5** — "the rest of Digital Output". The rack, the pattern kinds, the
