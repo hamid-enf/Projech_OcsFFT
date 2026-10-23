@@ -40871,6 +40871,62 @@ steps:
                     && PreviewDensity.MaxPoints == 131072,
                     "R171: the two constants are the law (16 per period, 131,072 ceiling)");
 
+                // ---- R173: the preview's signature sees the WHOLE table ---
+                // His third report: "the calculations are fine, the DISPLAY is
+                // wrong" — with the same points, n = 1 and n = 2 painted the
+                // same picture and every later n showed the previous design
+                // until a resize. The repaint gate carried length + first +
+                // last duty, and every PulseTrain table of a length starts at
+                // 1 and ends at 0 whatever n is.
+                double[] r173Train = PwmPatterns.Generate(PwmPatternKind.PulseTrain, 8, 0.0, 1.0, 16);
+                int r173TrainEdges = 0;
+                for (int r173E = 1; r173E < r173Train.Length; r173E++)
+                {
+                    if (r173Train[r173E] != r173Train[r173E - 1]) r173TrainEdges++;
+                }
+                SelfTest.Check(r173TrainEdges == 7 && r173Train[0] == 1.0
+                    && r173Train[1] == 0.0 && r173Train[7] == 0.0,
+                    "R173: a pulse train ALWAYS alternates (n clamps to points/2 — n = 8 painted a flat high lane)",
+                    "edges=" + r173TrainEdges.ToString(CultureInfo.InvariantCulture));
+                var r173Sigs = new System.Collections.Generic.List<uint>();
+                for (int r173N = 1; r173N <= 16; r173N++)
+                {
+                    r173Sigs.Add(PatternSignature.Of(
+                        PwmPatterns.Generate(PwmPatternKind.PulseTrain, 64, 0.0, 1.0, r173N)));
+                }
+                bool r173AllDistinct = true;
+                for (int r173I = 0; r173I < r173Sigs.Count; r173I++)
+                {
+                    for (int r173J = r173I + 1; r173J < r173Sigs.Count; r173J++)
+                    {
+                        if (r173Sigs[r173I] == r173Sigs[r173J]) r173AllDistinct = false;
+                    }
+                }
+                SelfTest.Check(r173AllDistinct && r173Sigs[0] != 0u,
+                    "R173: every PulseTrain n has its OWN signature (n = 1 was painting n = 2's picture)",
+                    "distinct=" + r173AllDistinct
+                    + " n1=0x" + r173Sigs[0].ToString("X8", CultureInfo.InvariantCulture)
+                    + " n2=0x" + r173Sigs[1].ToString("X8", CultureInfo.InvariantCulture));
+                double[] r173Table = PwmPatterns.Generate(PwmPatternKind.Sine, 64, 0.0, 1.0, 2);
+                double[] r173Same = PwmPatterns.Generate(PwmPatternKind.Sine, 64, 0.0, 1.0, 2);
+                double[] r173OneBit = (double[])r173Table.Clone();
+                r173OneBit[31] = r173OneBit[31] + 1e-9;          // ONE middle sample, nothing else
+                double[] r173Swapped = (double[])r173Table.Clone();
+                double r173Swap = r173Swapped[3];
+                r173Swapped[3] = r173Swapped[4];
+                r173Swapped[4] = r173Swap;
+                SelfTest.Check(PatternSignature.Of(r173Table) == PatternSignature.Of(r173Same)
+                    && PatternSignature.Of(r173Table) != PatternSignature.Of(r173OneBit)
+                    && PatternSignature.Of(r173Table) != PatternSignature.Of(r173Swapped),
+                    "R173: one changed sample (or two swapped ones) is a different signature — the WHOLE table is hashed",
+                    "same=0x" + PatternSignature.Of(r173Table).ToString("X8", CultureInfo.InvariantCulture)
+                    + " one-bit=0x" + PatternSignature.Of(r173OneBit).ToString("X8", CultureInfo.InvariantCulture));
+                SelfTest.Check(PatternSignature.Of(null) == PatternSignature.Empty
+                    && PatternSignature.Text(null) == "-"
+                    && PatternSignature.Text(r173Table) == PatternSignature.Text(r173Same)
+                    && PatternSignature.Text(r173Table).Length == 8,
+                    "R173: no table reads '-' (the old spelling), and a real table never folds to it");
+
                 // the ring: budget in BYTES (4 per sample), whole-chunk
                 // rotation from the OLDEST end, and the drop COUNTED
                 var liveRing = new LiveRecord(64, 16);      // 16 samples of budget

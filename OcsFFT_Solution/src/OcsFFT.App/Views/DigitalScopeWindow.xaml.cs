@@ -1278,9 +1278,14 @@ namespace Enf.OcsFFT.App.Views
                 sb.Append('#').Append(r.OutputIndex).Append(':')
                   .Append(r.Group.Plan == null ? "x" : (r.Group.Plan.Refused ? "r" : r.Group.Plan.Psc + "/" + r.Group.Plan.Arr))
                   .Append('/').Append(r.DutyFraction.ToString("R", CultureInfo.InvariantCulture))
-                  .Append('/').Append(r.PatternDuties == null ? "-" : r.PatternDuties.Length.ToString(CultureInfo.InvariantCulture)
-                        + ":" + r.PatternDuties[0].ToString("R", CultureInfo.InvariantCulture)
-                        + ":" + r.PatternDuties[r.PatternDuties.Length - 1].ToString("R", CultureInfo.InvariantCulture))
+                  // R173 (his bench: n = 1 and n = 2 painted the same
+                  // picture, and every later n showed the PREVIOUS design
+                  // until a resize): the old signature carried the table's
+                  // length and its two ENDS, and every PulseTrain table of a
+                  // length starts at 1 / ends at 0 whatever n is — so the
+                  // repaint gate never fired. The WHOLE table is hashed now
+                  // (one law, in Core, mirrored in Python).
+                  .Append('/').Append(PatternSignature.Text(r.PatternDuties))
                   .Append('/').Append(r.InvertBox != null && r.InvertBox.IsChecked == true ? '1' : '0')
                   .Append('/').Append(r.EnableBox != null && r.EnableBox.IsChecked == true ? '1' : '0')
                   .Append('/').Append(r.PatternRunning ? 'R' : '-');

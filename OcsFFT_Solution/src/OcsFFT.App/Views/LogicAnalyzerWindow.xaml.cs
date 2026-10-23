@@ -720,10 +720,17 @@ namespace Enf.OcsFFT.App.Views
                 {
                     text = text + " — status 0x07 is the ONE 'no engine' answer: this flash predates R160.";
                 }
+                else if (ex.Message.IndexOf("the port says:", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    // R171.2: the refusal's body named the exact call — nothing
+                    // here may second-guess it (the flash is the board's own).
+                    text = text + " — that is the BOARD's own diagnosis of the failing call; "
+                        + "the previous capture is untouched.";
+                }
                 else
                 {
-                    text = text + " — this is a timing/parameter answer, not a missing engine "
-                        + "(the flash is the board's own; the previous capture is untouched).";
+                    text = text + " — the board did not name the failing call (a flash before "
+                        + "R171.2); capture stopped and the previous data is untouched.";
                 }
                 HintText.Text = text;
                 return null;

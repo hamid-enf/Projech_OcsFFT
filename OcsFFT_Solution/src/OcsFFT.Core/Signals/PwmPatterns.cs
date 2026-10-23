@@ -136,7 +136,14 @@ namespace Enf.OcsFFT.Core.Signals
                         break;
                     case PwmPatternKind.PulseTrain:
                     {
-                        int pulses = Math.Max(1, Math.Min(param, points));
+                        // R173 (his bench: n = 8 and 16 on a short table
+                        // painted a FLAT HIGH lane, not a train): at
+                        // pulses == points the phase i*n/points is exactly
+                        // i, whose fraction is always 0 — every sample 1.0.
+                        // A table of `points` samples can show points/2
+                        // pulses and not one more (a pulse needs a high and
+                        // a low sample), so that is the honest clamp.
+                        int pulses = Math.Max(1, Math.Min(param, Math.Max(1, points / 2)));
                         double f = (double)i * pulses / points;
                         f -= Math.Floor(f);
                         v = f < 0.5 ? 1.0 : 0.0;

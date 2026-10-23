@@ -8272,3 +8272,30 @@ stream the other holds. A pool that is genuinely empty is `-9` → `0x04`.
 
 **Next.** Flash, then read the new sentence: it names the exact call. Then the
 Digital Output preview round (1≡2, 4 = 2 lines, 8 = 2 lines, 16 = 4).
+
+---
+
+## R173 — 2026-10-23 — the preview repaints (0.1.276)
+
+His third report: «محاسبات مشکل نداره، نمایش به چارت مشکل داره» — `n = 1` and `n = 2` painted the SAME picture, and every later value showed the design of
+the value before it until a resize.
+
+**Root cause (the repaint gate, not the drawing).** `PreviewSignature()`
+carried the pattern table's LENGTH and its FIRST and LAST duty. A PulseTrain
+table always starts at 1.0 and ends at 0.0 whatever `n` is, so for any table
+of 32 points or more **n = 1 … 16 produced one single signature**: the design
+and the wire changed, the chart was never asked to repaint.
+
+**Second defect in the same area.** `PwmPatterns` PulseTrain clamped `n` to
+`points`, and at `n == points` the phase is exactly `i` — every sample 1.0, a
+FLAT HIGH lane. A table can show `points / 2` pulses; that is the clamp now
+(no existing design changes, since `n ≤ points / 2` is untouched).
+
+**The laws.** `Core/Signals/PatternSignature.cs` — FNV-1a over length + every
+duty's bits, `0` reserved for "no table", `-` as its text. Four self-test
+cards (the collision, one changed sample, the `-` spelling, the alternating
+train). `mirror_r173_preview_signature.py` **28/28** reproduces the old
+collision on paper and proves the new law.
+
+**Next.** His next bench report on Digital Output — with the repaint honest,
+the remaining readings (line counts) are measurable against the design.
