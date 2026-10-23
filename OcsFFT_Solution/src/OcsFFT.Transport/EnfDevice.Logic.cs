@@ -81,7 +81,45 @@ namespace Enf.OcsFFT.Transport
         {
             EnfCtlResponse response = SendCommand(EnfProtocol.CmdLogicArm, new byte[0],
                 _options.CommandTimeoutMs, 2);
+            if (response != null && response.Status != EnfProtocol.StOk)
+            {
+                throw new InvalidOperationException(DescribeArmRefusal(response));
+            }
             RequireOk(response, "LOGIC_ARM");
+        }
+
+        /// <summary>R171.2 (his bench: "status 0x06 overrun" and nothing to act
+        /// on): the firmware carries the PORT's own code in the refusal's body
+        /// — [0x01 version][int8 code] — so the sentence names the exact call
+        /// that failed instead of a class. A firmware that predates the body
+        /// answers with an empty one; the message is then the status alone.</summary>
+        private static string DescribeArmRefusal(EnfCtlResponse response)
+        {
+            string text = "LOGIC_ARM refused: status 0x"
+                + response.Status.ToString("X2", CultureInfo.InvariantCulture)
+                + " (" + StatusText(response.Status) + ")";
+            if (response.Body == null || response.Body.Length < 2 || response.Body[0] != 0x01)
+            {
+                return text + " — the board did not say which call failed (a flash "
+                    + "before R171.2); the numbers were accepted, so this is the engine's "
+                    + "own transfer path.";
+            }
+            int code = (sbyte)response.Body[1];
+            string why;
+            switch (code)
+            {
+                case -1: why = "the CONFIG was refused (rate, depth, groups or the pace period)"; break;
+                case -2: why = "the pace timer (TIM4) belongs to a PWM output — stop that output first"; break;
+                case -3: why = "the Port H DMA stream would not INITIALISE (HAL_DMA_Init)"; break;
+                case -4: why = "the Port H DMA stream would not START (HAL_DMA_Start)"; break;
+                case -5: why = "the Port D DMA stream would not INITIALISE (HAL_DMA_Init)"; break;
+                case -6: why = "the Port D DMA stream would not START (HAL_DMA_Start)"; break;
+                case -7: why = "the pace timer would not INITIALISE (HAL_TIM_Base_Init)"; break;
+                case -8: why = "the pace timer would not START (HAL_TIM_Base_Start)"; break;
+                case -9: why = "every free DMA2 stream is owned by a running pattern output"; break;
+                default: why = "an unnamed port refusal (" + code.ToString(CultureInfo.InvariantCulture) + ")"; break;
+            }
+            return text + " — the port says: " + why + ".";
         }
 
         /// <summary>Stop it (the record stays readable).</summary>

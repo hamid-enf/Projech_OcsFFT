@@ -25928,6 +25928,137 @@ def check_r170b_preview_and_arm():
     return problems
 
 
+
+def check_r172_bench_diagnosis():
+    """R171.2 — his bench report taken literally: the LA answered 0x06 and
+    the code could not say WHICH call refused.
+
+      * the port names eight refusal codes (H and D streams split: init vs
+        start, the timer split: init vs start) plus a busy stream pool, and
+        the DEVICE keeps the raw code so the refusal's body can carry it;
+      * LOGIC_ARM's refusal body is [0x01 version][int8 code]; a good ARM
+        carries none — and the host turns the code into the failing call,
+        never a bare "status 0x06";
+      * HAL_DMA_DeInit before HAL_DMA_Init, on both streams (the HAL's own
+        source: Init answers HAL_ERROR while EN is set, and Abort refuses a
+        handle whose State is not BUSY — so the disarm clears EN by hand);
+      * the streams are TAKEN, not named: a candidate that still refuses is
+        skipped for the next free one, and a running pattern's stream is
+        never stolen (in either direction).
+    """
+    problems = []
+    port = read_text(os.path.join(FIRMWARE, "enf_stm32_port.c")).decode("utf-8")
+    logic = read_text(os.path.join(FIRMWARE, "enf_logic.c")).decode("utf-8")
+    header = read_text(os.path.join(FIRMWARE, "enf.h")).decode("utf-8")
+    ctl = read_text(os.path.join(FIRMWARE, "enf_ctl.c")).decode("utf-8")
+    host = read_text(os.path.join(FIRMWARE, "tests", "test_host.c")).decode("utf-8-sig")
+    stub = read_text(os.path.join(FIRMWARE, "tests", "stubs", "test_port_stub.c")).decode("utf-8-sig")
+    stub_impl = read_text(os.path.join(FIRMWARE, "tests", "stubs", "stub_impl.c")).decode("utf-8-sig")
+    device = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport",
+                                    "EnfDevice.Logic.cs")).decode("utf-8-sig")
+    la = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                "LogicAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
+
+    for token, why in (
+            ("#define ENF_LOGIC_ERR_DMA_D_INIT   (-5)", "the D-stream init code"),
+            ("#define ENF_LOGIC_ERR_DMA_D_START  (-6)", "the D-stream start code"),
+            ("#define ENF_LOGIC_ERR_TIMER_START  (-8)", "the timer-start code"),
+            ("#define ENF_LOGIC_ERR_STREAM_BUSY  (-9)", "the busy-pool code"),
+            ("logic_refusal;", "the device's raw-code field")):
+        if token not in header:
+            problems.append("R171.2: enf.h must carry " + why)
+    for token, why in (
+            ("dev->logic_refusal = (int8_t)started;", "the raw code on the device"),
+            ("case ENF_LOGIC_ERR_DMA_D_INIT:", "the D-stream mapping"),
+            ("case ENF_LOGIC_ERR_DMA_D_START:", "the D-stream start mapping"),
+            ("case ENF_LOGIC_ERR_TIMER_START:", "the timer-start mapping"),
+            ("case ENF_LOGIC_ERR_STREAM_BUSY:", "the busy-pool mapping")):
+        if token not in logic:
+            problems.append("R171.2: enf_logic.c must carry " + why)
+
+    arm = ctl[ctl.index("case ENF_CMD_LOGIC_ARM:"):]
+    arm = arm[:arm.index("break;")]
+    for token, why in (
+            ("dev->logic_refusal", "the raw code in the refusal body"),
+            ("0x01", "the body's version byte"),
+            ("resp_body_len = 2u", "the body's length")):
+        if token not in arm:
+            problems.append("R171.2: the ARM refusal must carry " + why)
+    if "dev->resp_body_len = 0;" not in ctl:
+        problems.append("R171.2: enf_execute must reset resp_body_len (a stale "
+                        "body would attach to the next answer)")
+
+    if "static int la_stream_init(DMA_HandleTypeDef *h, DMA_Stream_TypeDef *s)" not in port:
+        problems.append("R171.2: the streams must be configured through one "
+                        "la_stream_init (clean handle, DeInit, clear EN, Init)")
+    init_body = port[port.index("static int la_stream_init("):]
+    init_body = init_body[:init_body.index("static int la_arm(")]
+    for token, why in (
+            ("(void)HAL_DMA_DeInit(h);", "the DeInit before Init"),
+            ("la_stream_clear_enable(h);", "the hand-cleared EN bit"),
+            ("return (HAL_DMA_Init(h) == HAL_OK) ? 0 : -1;", "the Init verdict")):
+        if token not in init_body:
+            problems.append("R171.2: la_stream_init must keep " + why)
+    if "for (i = 0; i < la_cand_n && la_dma_h_on == 0u; i++)" not in port:
+        problems.append("R171.2: a refusing candidate must be SKIPPED for the "
+                        "next free stream (the retry, not one name cast in stone)")
+    if "la_dma_h.Instance = DMA2_Stream" in port:
+        problems.append("R171.2: no stream may be named at the handle again")
+    disarm = port[port.index("static void la_disarm(void)"):]
+    disarm = disarm[:disarm.index("static uint32_t port_logic_capacity")]
+    for token, why in (
+            ("la_stream_clear_enable(&la_dma_h);", "the H stream's EN clear"),
+            ("la_stream_clear_enable(&la_dma_d);", "the D stream's EN clear")):
+        if token not in disarm:
+            problems.append("R171.2: la_disarm must clear " + why +
+                            " (HAL_DMA_Abort refuses a handle that is not BUSY)")
+    if "pat_streams[i] != la_stream_h" not in port:
+        problems.append("R171.2: the pattern engine must not take a stream a "
+                        "running capture holds")
+
+    for token, why in (
+            ("logic: the SECOND stream's init is OVERRUN and keeps its own code",
+             "the D-init host card"),
+            ("logic: a timer that will not START is OVERRUN and keeps its own code",
+             "the timer-start host card"),
+            ("logic: a good ARM clears the stale diagnosis (no lying after a success)",
+             "the cleared-diagnosis card")):
+        if token not in host:
+            problems.append("R171.2: the host battery must keep " + why)
+    for token, why in (
+            ("r172: DeInit comes IMMEDIATELY before Init, on BOTH streams",
+             "the order card"),
+            ("r172: a stream that refuses Init is SKIPPED for the next free one",
+             "the retry card"),
+            ("r172: STOP clears EN by hand even when HAL_DMA_Abort refuses",
+             "the EN-clear card"),
+            ("r172: when EVERY stream refuses Init the ARM is DMA_INIT (-3)",
+             "the all-refuse card")):
+        if token not in stub:
+            problems.append("R171.2: the port battery must keep " + why)
+    if "int stub_dma_init_refuse[16];" not in stub_impl:
+        problems.append("R171.2: the stub needs the refusing-stream hook")
+
+    for token, why in (
+            ("private static string DescribeArmRefusal(EnfCtlResponse response)",
+             "the refusal decoder"),
+            ("the Port H DMA stream would not INITIALISE", "the H-init sentence"),
+            ("the Port D DMA stream would not START", "the D-start sentence"),
+            ("the pace timer would not START", "the timer-start sentence"),
+            ("every free DMA2 stream is owned by a running pattern output",
+             "the busy-pool sentence")):
+        if token not in device:
+            problems.append("R171.2: EnfDevice.Logic.cs must carry " + why)
+    if "the port says:" not in device or "the port says:" not in la:
+        problems.append("R171.2: the window must let the BOARD's own diagnosis "
+                        "stand (the 'the port says:' sentence)")
+
+    ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
+    if not app_version_at_least(ver, "0.1.275"):
+        problems.append("the app version must be 0.1.275 or newer")
+    return problems
+
+
 CHECKS.extend([
     ("R264 the realtime round (the math mid-run anchor + the idempotent cursors + the ride's killer fix + the overview checkboxes + the FULL ADC chain to the real register)", check_r264_realtime_round),
     ("R265 the IFFT realtime round (the one-sided gate + the mid-flight belt + the ADC register readback + the Auto-scale Y move)", check_r265_ifft_realtime_round),
@@ -36245,7 +36376,10 @@ def check_r118_dac_sync():
             # logic engine's laws, the port-stub count unchanged)
             # R166: 144 port-stub cards (the SDRAM window's six boundary laws)
             # R171: 237 host cards (the five named logic-refusal cases)
-            if r.returncode != 0 or "237/237" not in out or "144/144" not in out:
+            # R171.2: 241 host cards (the second stream, the timer start, the
+            # cleared diagnosis) and 155 port-stub cards (the retry, the
+            # DeInit-before-Init order, the EN clear a refusing Abort misses)
+            if r.returncode != 0 or "241/241" not in out or "155/155" not in out:
                 problems.append("the firmware battery is not green:\n%s" % out[-2000:])
         except Exception as ex:
             problems.append("the firmware battery crashed: %r" % (ex,))
@@ -38950,6 +39084,7 @@ def check_r159_plan_text_csv_and_resume():
 CHECKS.extend([
     ("R169 his core self-test's ONE failure (`[FAIL] UNCAUGHT The lock meter (GPT-F15) — ArgumentException: A DC motor needs a PWM pin and a direction pin`): the WIRE was right and the CARD was impossible — it handed a DC slot ONE pin and expected the PWM + DIR pair back, a fixture that could never match the law it existed to prove (MotorPlanner claims two outputs; the panel's own tooltip says so). The fixture is a real two-pin slot on ONE timer now (TIM1 CH1 PA8 PWM + TIM1 CH2 PB14 DIR), and the law behind it got the round's second half: every DC refusal is NAMED and reports how many pins the slot actually carries, two pins on DIFFERENT timers refuse (the DIR line rides the PWM timer's ARR — two timers would program a period nobody chose), and a null slot / null pin entry each refuse as themselves instead of surfacing as an NRE. The failure finally became three CARDS — the honest plan, the one-pin refusal read out of its own message, and the two-timer refusal — so the shape can never regress into an uncaught exception again", check_r169_dc_fixture_and_named_refusals),
     ("R170 the analyzer-as-an-instrument round (his four orders + his bench bug): the board source is the DEFAULT and the window opens the session ITSELF (no Digital Output detour); the capture is LIVE into a host-side ring whose memory the user picks — 100 MB / 1 GB / 10 GB / 100 GB, newest samples kept, the drop counted; Pattern out leaves the rail and the menu (its surface lives in Digital Output); and his `status 0x03 (bad parameter) ... this flash predates the logic engine` is what it always was — the settle window was the fill time EXACTLY, an empty record answers ENF_ST_PARAM from LOGIC_BLOCK, and the window blamed the board. SettleMsFor = fill + max(25 ms, fill/4), one honest retry, and only status 0x07 may mention the flash age. Mirror: mirror_r170_live_record.py (17)", check_r170_live_analyzer_round),
+    ("R171.2 his bench report taken literally (`0x06` on every ARM, and nothing on the screen that named a call): the port answers EIGHT refusal codes with the H and D streams split (init vs start each) plus a busy-pool code, and the device keeps the raw code so LOGIC_ARM's refusal body is [0x01][int8 code] — the host turns it into the exact failing call (\"the Port D DMA stream would not INITIALISE\") instead of a bare status 0x06, and a good ARM clears the diagnosis so it can never lie twice. The transfer path follows the HAL's own source: HAL_DMA_Init answers HAL_ERROR while a stream's EN bit is set, and HAL_DMA_Abort returns HAL_ERROR WITHOUT clearing EN when the handle is not BUSY — so every candidate comes from a clean handle (DeInit, hand-cleared EN, Init), a candidate that still refuses is SKIPPED for the next free stream, the disarm clears EN on both streams by hand, and neither side steals a stream the other holds. Batteries: 241 host / 155 port-stub; the stub counts the DeInit/Init ORDER and can make a stream refuse. Mirror: mirror_r172_arm_diagnosis.py (22)", check_r172_bench_diagnosis),
     ("R170b the second bench round (his two reports): Digital Output left the repeat intact and then RAMPS to 0/1 at the right edge — ShowCapture emitted only the STALE axis window and the right flank joined its last sample to the capture end with one line, so the emit is range-explicit now and a capture emits the WHOLE record; the sample grid follows the FASTEST carrier (16 per period, integer ticks, payload-capped) instead of a divisor of the window, which is why a low carrier or 16 repeats fell apart until a resize. And the Logic Analyzer's ARM: every refusal answered 0x03 — the port now names them (timer owned -> 0x04, DMA/timer init -> 0x06, config -> 0x03), the arm clears a stream EN bit before HAL_DMA_Init (the wedge a dead run leaves), la_disarm is unconditional, and the capture deck is three labelled rows instead of one wrap. Mirror: mirror_r170b_logic_arm.py (12)", check_r170b_preview_and_arm),
     ("R168 his FOURTH copy of the same log — because the folder he builds was older than the fix, not because the fix failed: the same CS1061 at the same line 164 after R167 had turned that line into `block.Header.Samples`. A log cannot name its own commit, so tools/verify_checkout.py answers BEFORE the build — branch, HEAD, app version, and one marker per recent round (a line that only exists once the round landed), then CURRENT / STALE CHECKOUT with the missing rounds named, non-zero exit so a build script can refuse. tools/Verify-Checkout.ps1 is the Windows one-liner he actually types. The check proves BOTH verdicts (this tree CURRENT, an old-line fixture STALE with R167 named) — a verifier that always says 'fine' would repeat the silence this round exists to end. Mirror: none needed (the tool runs the real tree)", check_r168_checkout_verifier),
     ("R167 his CS1061 (`'LogicBlock' does not contain a definition for 'Samples'`) — the fourth shape of the split-view disease, and the one the first three guards could not see: CS0136 (scopes), CS0111 (duplicates) and CS7036/CS1501 (arity) all ASSUME the member exists, so a member that lives one hop deeper (`block.Header.Samples`) walked straight through. tools/cs_member_model.py closes it — for every local whose static type is a project type, every `local.Member` must be declared on that type or a project base, and the guard says NOTHING where it cannot be sure (a framework base, an extension method of that name, a name reused in two scopes, a name declared twice in one scope). The calibration is the round's own evidence: the first draft reported 4,533 false positives on this solution, then 243, then 57 (typeof/casts read as declarations, file-wide scope, multi-line signatures missed, `path = null` read as a field initializer) — only a sweep that is SILENT on 321 files is worth having, and the mirror restores his exact line inside the REAL tree to prove it still fires. Same round, his second «خلوت‌تر»: the AWG's 16 KB table pool joins the SDRAM section, so RAM_D1 lands at 59.05 % from 93.42 % (+176 KB). Mirror: mirror_r167_member_exists.py (14)", check_r167_member_exists),

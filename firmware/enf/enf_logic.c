@@ -208,6 +208,7 @@ uint8_t ENF_LogicArm(ENF_Device *dev)
     if (dev == NULL) {
         return ENF_ST_PARAM;
     }
+    dev->logic_refusal = 0;      /* R171.2: no stale diagnosis from a dead arm */
     if (dev->logic_armed) {
         return ENF_ST_BUSY;
     }
@@ -224,12 +225,19 @@ uint8_t ENF_LogicArm(ENF_Device *dev)
          * problem and a dead transfer path is a RESOURCE problem; neither is
          * a bad parameter, and the host's message now says which (his bench:
          * every ARM read "0x03 bad parameter" and pointed at the flash). */
+        /* R171.2: the RAW code is kept on the device, so the refusal's body
+         * can name the exact call that failed (the host prints it). */
+        dev->logic_refusal = (int8_t)started;
         switch (started) {
         case ENF_LOGIC_ERR_TIMER_OWNED:
+        case ENF_LOGIC_ERR_STREAM_BUSY:
             return ENF_ST_ORDER;
         case ENF_LOGIC_ERR_DMA_INIT:
         case ENF_LOGIC_ERR_DMA_START:
+        case ENF_LOGIC_ERR_DMA_D_INIT:
+        case ENF_LOGIC_ERR_DMA_D_START:
         case ENF_LOGIC_ERR_TIMER_INIT:
+        case ENF_LOGIC_ERR_TIMER_START:
             return ENF_ST_OVERRUN;
         default:
             return ENF_ST_PARAM;

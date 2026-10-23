@@ -2730,10 +2730,30 @@ int main(void)
             feed_cmd(ENF_CMD_LOGIC_ARM, 173, NULL, 0);
             check("logic: a timer that will not initialise is OVERRUN",
                   dg_store[dg_count - 1][17] == ENF_ST_OVERRUN && dev.logic_armed == 0u);
+            mock_logic_refusal = ENF_LOGIC_ERR_DMA_D_INIT;
+            feed_cmd(ENF_CMD_LOGIC_ARM, 177, NULL, 0);
+            check("logic: the SECOND stream's init is OVERRUN and keeps its own code",
+                  dg_store[dg_count - 1][17] == ENF_ST_OVERRUN
+                  && dev.logic_refusal == ENF_LOGIC_ERR_DMA_D_INIT);
+            mock_logic_refusal = ENF_LOGIC_ERR_DMA_D_START;
+            feed_cmd(ENF_CMD_LOGIC_ARM, 178, NULL, 0);
+            check("logic: the SECOND stream's start is OVERRUN and keeps its own code",
+                  dg_store[dg_count - 1][17] == ENF_ST_OVERRUN
+                  && dev.logic_refusal == ENF_LOGIC_ERR_DMA_D_START);
+            mock_logic_refusal = ENF_LOGIC_ERR_TIMER_START;
+            feed_cmd(ENF_CMD_LOGIC_ARM, 179, NULL, 0);
+            check("logic: a timer that will not START is OVERRUN and keeps its own code",
+                  dg_store[dg_count - 1][17] == ENF_ST_OVERRUN
+                  && dev.logic_refusal == ENF_LOGIC_ERR_TIMER_START);
             mock_logic_refusal = ENF_LOGIC_ERR_CONFIG;
-            feed_cmd(ENF_CMD_LOGIC_ARM, 174, NULL, 0);
+            feed_cmd(ENF_CMD_LOGIC_ARM, 180, NULL, 0);
             check("logic: the config refusal stays PARAM (the numbers really were the problem)",
-                  dg_store[dg_count - 1][17] == ENF_ST_PARAM && dev.logic_armed == 0u);
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM && dev.logic_armed == 0u
+                  && dev.logic_refusal == ENF_LOGIC_ERR_CONFIG);
+            mock_logic_refusal = 0;
+            feed_cmd(ENF_CMD_LOGIC_ARM, 181, NULL, 0);
+            check("logic: a good ARM clears the stale diagnosis (no lying after a success)",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK && dev.logic_refusal == 0);
             dev.port = NULL;
             dev_reset();
         }

@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 # =====================================================================
 # verify_checkout.py — R168: is the tree you are BUILDING the tree that has
 # the fix?
@@ -53,6 +53,17 @@ MARKERS = [
      "firmware/enf/enf.h", "ENF_LOGIC_ERR_DMA_INIT", None),
     ("R171", "the arm un-wedges the DMA stream before HAL_DMA_Init",
      "firmware/enf/enf_stm32_port.c", "static void la_stream_clear_enable(DMA_HandleTypeDef *h)", None),
+    ("R171.2", "the refusal carries the port's raw code to the host",
+     "firmware/enf/enf_ctl.c", "b[1] = (uint8_t)((int8_t)dev->logic_refusal)", None),
+    ("R171.2", "the H and D streams are separate codes (0x06 was four faults)",
+     "firmware/enf/enf.h", "#define ENF_LOGIC_ERR_DMA_D_INIT", None),
+    ("R171.2", "every candidate is taken from a clean handle (DeInit first)",
+     "firmware/enf/enf_stm32_port.c", "(void)HAL_DMA_DeInit(h);", None),
+    ("R171.2", "a stream that still refuses is skipped (not one name cast in stone)",
+     "firmware/enf/enf_stm32_port.c", "for (i = 0; i < la_cand_n && la_dma_h_on == 0u; i++)", None),
+    ("R171.2", "the host names the failing call instead of a bare status",
+     "OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.Logic.cs",
+     "DescribeArmRefusal", None),
     ("R171b", "no DMA handle touches Instance directly (void * on the H7)",
      "firmware/enf/enf_stm32_port.c", "la_stream_clear_enable(&la_dma_d);", "Instance->CR"),
     ("R171b", "a closed decoder dock gives the chart its width",

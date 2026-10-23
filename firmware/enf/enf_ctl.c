@@ -141,6 +141,9 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
     uint16_t o = 0;
     uint8_t st = ENF_ST_OK;
 
+    /* R171.2: a refusal must never inherit the PREVIOUS command's body — the
+     * ARM refusal carries its own two bytes and nothing else. */
+    dev->resp_body_len = 0;
     (void)seq;
     dev->exec_count[cmd]++;
 
@@ -617,6 +620,14 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
     case ENF_CMD_LOGIC_ARM: {
         uint8_t arm_st = ENF_LogicArm(dev);
         if (arm_st != ENF_ST_OK) {
+            /* R171.2 (his bench: "0x06 overrun" and nothing to act on): the
+             * refusal carries the PORT's own code as a 2-byte body —
+             * [0x01 version][int8 code] — so the host prints the exact call
+             * (rate/depth, H-stream init, D-stream start, timer...). A host
+             * that does not know the body simply ignores it. */
+            b[0] = 0x01u;
+            b[1] = (uint8_t)((int8_t)dev->logic_refusal);
+            dev->resp_body_len = 2u;
             return arm_st;
         }
         dev->echo_len = ENF_LogicEcho(&dev->logic, dev->echo, ENF_ECHO_BUF);

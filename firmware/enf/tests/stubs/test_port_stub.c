@@ -1014,6 +1014,97 @@ int main(void)
         ENF_DAC_TestTones_Stop();               /* leave the panel clean */
     }
 
+    /* ---- R171.2: the logic capture's ARM, on the REAL adapter -----------
+     * His bench answered 0x06 on every ARM, and the code could not say which
+     * call refused. These cards pin the ordering and the retry that answer
+     * him: DeInit IMMEDIATELY before Init on the SAME stream, both groups on
+     * two DISTINCT streams, a stream that refuses Init SKIPPED for the next,
+     * and a disarm that aborts both streams even when the run never started. */
+    {
+        const ENF_Port *port = ENF_STM32_Port();
+        int aborts_before;
+        int i;
+        int pairs = 0;
+
+        reset_stubs();
+        port->logic_stop(NULL);                  /* no state from a previous card */
+        reset_stubs();
+        check("r172: ARM both groups takes the pair it always used (4 then 5)",
+              port->logic_start(NULL, 1000000u, 1024u, 0u, 0u, 0u,
+                                ENF_LOGIC_GROUP_BOTH) == 0
+              && stub_dma_started[12] == 1 && stub_dma_started[13] == 1);
+        for (i = 1; i < stub_dma_op_n; i++) {
+            if (stub_dma_op_kind[i - 1] == 1 && stub_dma_op_kind[i] == 2
+                && stub_dma_op_stream[i - 1] == stub_dma_op_stream[i]) {
+                pairs++;
+            }
+        }
+        check("r172: DeInit comes IMMEDIATELY before Init, on BOTH streams",
+              pairs >= 2 && stub_dma_deinit_calls >= 2);
+        check("r172: both streams ask TIM4_UP, peripheral-to-memory, NORMAL",
+              stub_dma_req[12] == DMA_REQUEST_TIM4_UP
+              && stub_dma_req[13] == DMA_REQUEST_TIM4_UP
+              && stub_dma_dir[12] == DMA_PERIPH_TO_MEMORY
+              && stub_dma_dir[13] == DMA_PERIPH_TO_MEMORY
+              && stub_dma_mode[12] == DMA_NORMAL && stub_dma_mode[13] == DMA_NORMAL);
+        check("r172: the depth reaches NDTR whole, and the pace timer runs",
+              stub_dma2_stream4.NDTR == 1024u && stub_dma2_stream5.NDTR == 1024u
+              && (stub_tim4.CR1 & TIM_CR1_CEN) != 0u
+              && (stub_tim4.DIER & TIM_DIER_UDE) != 0u);
+        aborts_before = stub_dma_aborts;
+        port->logic_stop(NULL);
+        check("r172: STOP aborts BOTH streams and clears the pace timer",
+              stub_dma_aborts == aborts_before + 2
+              && (stub_tim4.CR1 & TIM_CR1_CEN) == 0u
+              && (stub_tim4.DIER & TIM_DIER_UDE) == 0u);
+        aborts_before = stub_dma_aborts;
+        port->logic_stop(NULL);
+        check("r172: a SECOND stop still aborts both (no enabled stream is left)",
+              stub_dma_aborts == aborts_before + 2);
+
+        /* his bench's wedge, exactly: a dead run left EN set with the handle
+         * READY, and HAL_DMA_Abort REFUSES that handle (State != BUSY) without
+         * touching EN — so the STOP has to clear EN itself. */
+        stub_dma2_stream4.CR = DMA_SxCR_EN;
+        stub_dma2_stream5.CR = DMA_SxCR_EN;
+        port->logic_stop(NULL);
+        check("r172: STOP clears EN by hand even when HAL_DMA_Abort refuses",
+              (stub_dma2_stream4.CR & DMA_SxCR_EN) == 0u
+              && (stub_dma2_stream5.CR & DMA_SxCR_EN) == 0u);
+
+        /* his bench's symptom: a stream that another owner left armed makes
+         * HAL_DMA_Init answer HAL_ERROR — the ARM skips it, it does not die */
+        reset_stubs();
+        port->logic_stop(NULL);
+        reset_stubs();
+        stub_dma_init_refuse[12] = 1;
+        check("r172: a stream that refuses Init is SKIPPED for the next free one",
+              port->logic_start(NULL, 1000000u, 512u, 0u, 0u, 0u,
+                                ENF_LOGIC_GROUP_BOTH) == 0
+              && stub_dma_started[12] == 0
+              && stub_dma_started[13] == 1 && stub_dma_started[8] == 1);
+        port->logic_stop(NULL);
+
+        reset_stubs();
+        port->logic_stop(NULL);
+        reset_stubs();
+        memset(stub_dma_init_refuse, 1, sizeof(stub_dma_init_refuse));
+        check("r172: when EVERY stream refuses Init the ARM is DMA_INIT (-3)",
+              port->logic_start(NULL, 1000000u, 512u, 0u, 0u, 0u,
+                                ENF_LOGIC_GROUP_BOTH) == ENF_LOGIC_ERR_DMA_INIT
+              && stub_dma_started[12] == 0 && stub_dma_started[13] == 0);
+        memset(stub_dma_init_refuse, 0, sizeof(stub_dma_init_refuse));
+
+        check("r172: the real record budget is the pool's (24576 both, 49152 one)",
+              port->logic_capacity(NULL, ENF_LOGIC_GROUP_BOTH) == 24576u
+              && port->logic_capacity(NULL, ENF_LOGIC_GROUP_H) == 49152u
+              && port->logic_capacity(NULL, 0u) == 0u);
+        check("r172: a depth past that budget is CONFIG (-1), not a short record",
+              port->logic_start(NULL, 1000000u, 24577u, 0u, 0u, 0u,
+                                ENF_LOGIC_GROUP_BOTH) == ENF_LOGIC_ERR_CONFIG);
+        port->logic_stop(NULL);
+    }
+
     /* ---- R166: SDRAM is a section, and the window test says so ----------
      * His order put the record pool and the pattern tables in `.sdram`. The
      * macro that answers "is this address in the chip's window?" is a header

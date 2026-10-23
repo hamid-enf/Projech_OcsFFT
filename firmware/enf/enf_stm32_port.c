@@ -1101,6 +1101,13 @@ typedef struct {
 } PatSlot;
 
 static PatSlot pat_slots[PAT_POOL];
+
+/* R171.2: the capture engine's state that the PATTERN engine has to respect —
+ * declared here, once, because a pattern may not take a DMA2 stream a running
+ * capture holds (the definitions used to sit with the capture code below). */
+static uint8_t la_running;
+static DMA_Stream_TypeDef *la_stream_h;
+static DMA_Stream_TypeDef *la_stream_d;
 /* R166: 64 KB of pattern tables leave RAM_D1 for the SDRAM SECTION (his
  * order: the section, never a pointer). DMA reads these tables; the
  * CPU writes them and CLEANS the used span at apply (line ~1240) — the
@@ -1212,7 +1219,11 @@ static int port_pwm_pattern_apply(void *ctx, uint8_t output,
         pat_halt_slot(pat_by_tim[hw->tim_slot]);
     }
     for (i = 0; i < PAT_POOL; i++) {
-        if (!pat_slots[i].used) {
+        /* R171.2: a slot whose stream a RUNNING capture holds is not free —
+         * taking it would leave the pattern armed with no transfer at all. */
+        if (!pat_slots[i].used
+            && (la_running == 0u
+                || (pat_streams[i] != la_stream_h && pat_streams[i] != la_stream_d))) {
             idx = (int8_t)i;
             break;
         }
@@ -2205,8 +2216,8 @@ static TIM_HandleTypeDef la_tim;
 static uint32_t la_filled;
 static uint32_t la_depth;
 static uint16_t la_groups;
-static uint8_t  la_running;
 static uint8_t  la_dma_d_on;
+static uint8_t  la_dma_h_on;
 
 /* ---- R166: THE PLACEMENT IS VERIFIED, NEVER ASSUMED ---------------------
  *
@@ -2348,6 +2359,73 @@ static void la_stream_clear_enable(DMA_HandleTypeDef *h)
 
 static void la_disarm(void);
 
+/* R171.2 (his bench: EVERY ARM answered 0x06): the capture asked for
+ * DMA2_Stream4/5 by NAME, and on his board those two are exactly the streams
+ * Cube's own init can leave enabled (the display/camera/SDMMC peripherals) —
+ * an ENABLED stream makes HAL_DMA_Init answer HAL_ERROR, forever. The engine
+ * now TAKES whichever DMA2 streams are free: the four the pattern engine
+ * proves on his bench first (0..3), the old pair (4/5) after them, and a
+ * refusal by name when every one of the six is busy. A stream a running
+ * pattern owns is never stolen. */
+/* the candidates, in preference order: the pair this engine always used
+ * (4/5) first — it collides with nothing on his bench — then the four a
+ * running pattern may own (0..3), which la_stream_taken() filters out. */
+static DMA_Stream_TypeDef *const la_stream_pool[6] = {
+    DMA2_Stream4, DMA2_Stream5, DMA2_Stream0,
+    DMA2_Stream1, DMA2_Stream2, DMA2_Stream3
+};
+
+static DMA_Stream_TypeDef *la_cand[6];
+static int la_cand_n;
+
+static int la_stream_taken(DMA_Stream_TypeDef *s)
+{
+    int i;
+    for (i = 0; i < PAT_POOL; i++) {
+        if (pat_slots[i].used && pat_slots[i].hdma.Instance == s) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* every DMA2 stream a running pattern does NOT own, most-preferred first;
+ * the count (not a single pick) is what ARM needs: a candidate that still
+ * refuses HAL_DMA_Init is skipped and the next one tried. */
+static int la_pick_streams(void)
+{
+    int i;
+    la_cand_n = 0;
+    la_stream_h = NULL;
+    la_stream_d = NULL;
+    for (i = 0; i < 6; i++) {
+        if (!la_stream_taken(la_stream_pool[i])) {
+            la_cand[la_cand_n++] = la_stream_pool[i];
+        }
+    }
+    return la_cand_n;
+}
+
+/* one stream, from a clean handle: DeInit, clear EN by hand, configure, Init.
+ * Returns 0 only when the HAL accepted it. */
+static int la_stream_init(DMA_HandleTypeDef *h, DMA_Stream_TypeDef *s)
+{
+    memset(h, 0, sizeof(*h));
+    h->Instance = s;
+    (void)HAL_DMA_DeInit(h);
+    la_stream_clear_enable(h);
+    h->Init.Request = DMA_REQUEST_TIM4_UP;
+    h->Init.Direction = DMA_PERIPH_TO_MEMORY;
+    h->Init.PeriphInc = DMA_PINC_DISABLE;
+    h->Init.MemInc = DMA_MINC_ENABLE;
+    h->Init.PeriphDataAlignment = DMA_PDATAALIGN_HALFWORD;
+    h->Init.MemDataAlignment = DMA_MDATAALIGN_HALFWORD;
+    h->Init.Mode = DMA_NORMAL;
+    h->Init.Priority = DMA_PRIORITY_HIGH;
+    h->Init.FIFOMode = DMA_FIFOMODE_DISABLE;
+    return (HAL_DMA_Init(h) == HAL_OK) ? 0 : -1;
+}
+
 static int la_arm(uint32_t rate_hz, uint32_t depth, uint16_t groups)
 {
     uint32_t psc = 0u;
@@ -2371,6 +2449,9 @@ static int la_arm(uint32_t rate_hz, uint32_t depth, uint16_t groups)
         return ENF_LOGIC_ERR_TIMER_OWNED;    /* TIM4 is a PWM output right now */
     }
     la_disarm();
+    if (la_pick_streams() < ((groups & ENF_LOGIC_GROUP_D) != 0u ? 2 : 1)) {
+        return ENF_LOGIC_ERR_STREAM_BUSY;   /* patterns own every DMA2 stream */
+    }
 
     /* the pace: ENF_TIM_CLK / (psc+1) / (arr+1) -- the SAME integer law the
      * PWM/ADC blocks use, with the 16-bit ARR honoured */
@@ -2407,43 +2488,40 @@ static int la_arm(uint32_t rate_hz, uint32_t depth, uint16_t groups)
      * BOTH streams select the SAME DMAMUX request (TIM4's update), so one
      * timer tick fires both reads — the second stream's read trails the
      * first by a few AHB cycles (the honest skew; the bench measures it). */
-    memset(&la_dma_h, 0, sizeof(la_dma_h));
-    la_dma_h.Instance = DMA2_Stream4;
-    /* R170 (his bench: "bad parameter" on every ARM): HAL_DMA_Init answers
-     * HAL_ERROR while the stream's EN bit is set, and a previous run that
-     * died mid-transfer leaves exactly that. Clear it by hand first — the
-     * HAL's own wait, without needing HAL_DMA_DeInit on the stub set. */
-    la_stream_clear_enable(&la_dma_h);
-    la_dma_h.Init.Request = DMA_REQUEST_TIM4_UP;
-    la_dma_h.Init.Direction = DMA_PERIPH_TO_MEMORY;
-    la_dma_h.Init.PeriphInc = DMA_PINC_DISABLE;
-    la_dma_h.Init.MemInc = DMA_MINC_ENABLE;
-    la_dma_h.Init.PeriphDataAlignment = DMA_PDATAALIGN_HALFWORD;
-    la_dma_h.Init.MemDataAlignment = DMA_MDATAALIGN_HALFWORD;
-    la_dma_h.Init.Mode = DMA_NORMAL;
-    la_dma_h.Init.Priority = DMA_PRIORITY_HIGH;
-    la_dma_h.Init.FIFOMode = DMA_FIFOMODE_DISABLE;
-    if (HAL_DMA_Init(&la_dma_h) != HAL_OK) {
+    /* R170/R171.2 (his bench: "bad parameter" then 0x06 on every ARM):
+     * HAL_DMA_Init answers HAL_ERROR while the stream's EN bit is set, and a
+     * previous run that died mid-transfer leaves exactly that. Each candidate
+     * is taken from a CLEAN handle (DeInit clears the state machine, the EN
+     * bit cleared by hand), and a candidate that still refuses is SKIPPED for
+     * the next free stream — the honest retry, not one name cast in stone. */
+    la_dma_h_on = 0u;
+    {
+        int i;
+        for (i = 0; i < la_cand_n && la_dma_h_on == 0u; i++) {
+            if (la_stream_init(&la_dma_h, la_cand[i]) == 0) {
+                la_stream_h = la_cand[i];
+                la_dma_h_on = 1u;
+            }
+        }
+    }
+    if (la_dma_h_on == 0u) {
         return ENF_LOGIC_ERR_DMA_INIT;
     }
     la_dma_d_on = 0u;
     if ((groups & ENF_LOGIC_GROUP_D) != 0u) {
-        memset(&la_dma_d, 0, sizeof(la_dma_d));
-        la_dma_d.Instance = DMA2_Stream5;
-        la_stream_clear_enable(&la_dma_d);   /* R170/R171: the H stream's note */
-        la_dma_d.Init.Request = DMA_REQUEST_TIM4_UP;
-        la_dma_d.Init.Direction = DMA_PERIPH_TO_MEMORY;
-        la_dma_d.Init.PeriphInc = DMA_PINC_DISABLE;
-        la_dma_d.Init.MemInc = DMA_MINC_ENABLE;
-        la_dma_d.Init.PeriphDataAlignment = DMA_PDATAALIGN_HALFWORD;
-        la_dma_d.Init.MemDataAlignment = DMA_MDATAALIGN_HALFWORD;
-        la_dma_d.Init.Mode = DMA_NORMAL;
-        la_dma_d.Init.Priority = DMA_PRIORITY_HIGH;
-        la_dma_d.Init.FIFOMode = DMA_FIFOMODE_DISABLE;
-        if (HAL_DMA_Init(&la_dma_d) != HAL_OK) {
-            return ENF_LOGIC_ERR_DMA_INIT;
+        int i;
+        for (i = 0; i < la_cand_n && la_dma_d_on == 0u; i++) {
+            if (la_cand[i] == la_stream_h) {
+                continue;
+            }
+            if (la_stream_init(&la_dma_d, la_cand[i]) == 0) {
+                la_stream_d = la_cand[i];
+                la_dma_d_on = 1u;
+            }
         }
-        la_dma_d_on = 1u;
+        if (la_dma_d_on == 0u) {
+            return ENF_LOGIC_ERR_DMA_D_INIT;
+        }
     }
     /* the HAL's own u32 length: depth never truncates (its NDTR is 16-bit,
      * the API's parameter is not) */
@@ -2456,7 +2534,7 @@ static int la_arm(uint32_t rate_hz, uint32_t depth, uint16_t groups)
                           (uint32_t)(uintptr_t)la_buf_d, depth) != HAL_OK) {
             (void)HAL_DMA_Abort(&la_dma_h);
             la_dma_d_on = 0u;
-            return ENF_LOGIC_ERR_DMA_START;
+            return ENF_LOGIC_ERR_DMA_D_START;
         }
     }
 
@@ -2484,7 +2562,7 @@ static int la_arm(uint32_t rate_hz, uint32_t depth, uint16_t groups)
     la_running = 1u;
     if (HAL_TIM_Base_Start(&la_tim) != HAL_OK) {
         la_running = 0u;
-        return ENF_LOGIC_ERR_TIMER_INIT;
+        return ENF_LOGIC_ERR_TIMER_START;
     }
     return 0;
 }
@@ -2511,10 +2589,23 @@ static void la_disarm(void)
             la_filled = (filled_h < filled_d) ? filled_h : filled_d;
         }
     }
+    /* R170/R171.2: the STOP and the aborts run ALWAYS — the old early return
+     * on !la_running left an enabled stream behind for the next ARM.
+     *
+     * R171.2 (the HAL's own source, not a guess): HAL_DMA_Abort returns
+     * HAL_ERROR WITHOUT clearing EN when hdma->State is not HAL_DMA_STATE_BUSY
+     * — so an abort alone never frees a stream that a dead run (or another
+     * owner) left READY-but-ENABLED. The EN bit is cleared here by hand, on
+     * both streams, because that write is the only one that always lands. */
     (void)HAL_DMA_Abort(&la_dma_h);
-    if (la_dma_d_on != 0u) {
-        (void)HAL_DMA_Abort(&la_dma_d);
+    (void)HAL_DMA_Abort(&la_dma_d);
+    if (la_dma_h.Instance != NULL) {
+        la_stream_clear_enable(&la_dma_h);
     }
+    if (la_dma_d.Instance != NULL) {
+        la_stream_clear_enable(&la_dma_d);
+    }
+    la_dma_d_on = 0u;
     la_running = 0u;
 }
 

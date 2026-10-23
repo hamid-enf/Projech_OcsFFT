@@ -86,11 +86,19 @@ extern "C" {
 /* R170: the LOGIC port's own start codes — the portable layer maps them to
  * statuses, so "bad parameter" stops standing in for a hardware resource.
  * (his bench: every ARM answered 0x03 and the host blamed the flash) */
+/* R171.2 (his bench: 0x06 on every ARM and no way to see WHICH call failed):
+ * the port answers with the exact STEP, not a class. The ctl layer folds them
+ * into statuses for the older host, and carries the raw code in the refusal's
+ * body so the window can print the sentence that names the call. */
 #define ENF_LOGIC_ERR_CONFIG       (-1)   /* rate/depth/groups/period */
 #define ENF_LOGIC_ERR_TIMER_OWNED  (-2)   /* the pace timer is a PWM output */
-#define ENF_LOGIC_ERR_DMA_INIT     (-3)   /* the stream would not initialise */
-#define ENF_LOGIC_ERR_DMA_START    (-4)   /* the stream would not arm */
-#define ENF_LOGIC_ERR_TIMER_INIT   (-5)   /* the timer would not initialise */
+#define ENF_LOGIC_ERR_DMA_INIT     (-3)   /* Port H stream: HAL_DMA_Init */
+#define ENF_LOGIC_ERR_DMA_START    (-4)   /* Port H stream: HAL_DMA_Start */
+#define ENF_LOGIC_ERR_DMA_D_INIT   (-5)   /* Port D stream: HAL_DMA_Init */
+#define ENF_LOGIC_ERR_DMA_D_START  (-6)   /* Port D stream: HAL_DMA_Start */
+#define ENF_LOGIC_ERR_TIMER_INIT   (-7)   /* HAL_TIM_Base_Init */
+#define ENF_LOGIC_ERR_TIMER_START  (-8)   /* HAL_TIM_Base_Start */
+#define ENF_LOGIC_ERR_STREAM_BUSY  (-9)   /* every DMA2 stream a pattern owns */
 
 #define ENF_ST_UNSUPPORTED   0x07   /* R160: this build has no such engine —
                                      * the honest "not on this board", never a
@@ -710,6 +718,7 @@ typedef struct enf_device {
     /* R160: the logic capture (SET_LOGIC; sticky like the rest) */
     ENF_LogicConfig logic;
     uint8_t    logic_armed;
+    int8_t     logic_refusal;      /* R171.2: the port's raw code of the last refusal */
     uint8_t    logic_triggered;
     uint32_t   logic_written;
     uint32_t   logic_first;

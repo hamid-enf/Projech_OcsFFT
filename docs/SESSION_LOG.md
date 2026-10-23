@@ -8239,3 +8239,36 @@ and the class is guarded: static checks refuse `Instance->CR`/`Instance->NDTR` i
 `verify_checkout` names the helper. His two layout verdicts: the decoder dock column is named and
 goes to ZERO when the panel closes (his «چارت کشیده نمی‌شه»), and the record navigator + event
 timeline are independent options so the chart can own the whole height.
+
+---
+
+## R171.2 — 2026-10-23 — the ARM says which call refused (0.1.275)
+
+His bench after the R171.1 flash (settled: the flash is the last version):
+`Capture` and `Live` both answer **`status 0x06`**, and nothing on the screen
+names a call — so every fix was a guess.
+
+**Root of the silence.** `0x06` was four different faults wearing one code
+(H stream init/start, D stream init/start, the pace timer init/start).
+`ENF_LOGIC_ERR_DMA_D_INIT/DMA_D_START/TIMER_START` split them, the device keeps
+the raw code (`ENF_Device.logic_refusal`), and a refused `LOGIC_ARM` now carries
+`[0x01 version][int8 code]` in its body — a good ARM carries none, so an older
+host still reads it. `EnfDevice.DescribeArmRefusal` turns the code into the
+failing call, and the window prints the board's own sentence.
+
+**Root of the 0x06 itself** (from ST's `stm32h7xx_hal_dma.c`, read not guessed):
+`HAL_DMA_Init` waits for EN = 0 and answers `HAL_ERROR` otherwise, while
+`HAL_DMA_Abort` returns `HAL_ERROR` **without clearing EN** unless the handle is
+`BUSY` — a dead run leaves a stream READY-but-ENABLED and every later ARM dies
+on it. The capture now takes each stream from a clean handle (`HAL_DMA_DeInit`
+first, EN cleared by hand), **skips a candidate that still refuses** for the next
+free DMA2 stream (`Stream4/5` preferred, `Stream0..3` when a pattern does not
+hold them), clears EN on both streams in `la_disarm`, and neither side steals a
+stream the other holds. A pool that is genuinely empty is `-9` → `0x04`.
+
+**Batteries.** host **241/241** · FFTA parity **27/27** · port stub **155/155**
+(the stub now counts the DeInit/Init ORDER and can make a stream refuse) ·
+`mirror_r172_arm_diagnosis.py` **22/22** · `static_checks.py` **all passed**.
+
+**Next.** Flash, then read the new sentence: it names the exact call. Then the
+Digital Output preview round (1≡2, 4 = 2 lines, 8 = 2 lines, 16 = 4).

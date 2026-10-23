@@ -186,11 +186,49 @@ static int dma_stream_index(DMA_Stream_TypeDef *s)
     return 0;
 }
 
+/* R171.2: the port DeInits a stream before it Inits it (a half-owned stream
+ * makes HAL_DMA_Init answer HAL_ERROR). The stub counts the calls so the host
+ * battery can pin the order: DeInit BEFORE Init, both streams. */
+int stub_dma_deinit_calls = 0;
+
+/* R171.2: the ORDER, not just the count — a kind/stream pair per call, so the
+ * battery can prove DeInit comes immediately before Init on the SAME stream. */
+int stub_dma_op_kind[64];      /* 1 = DeInit, 2 = Init */
+int stub_dma_op_stream[64];    /* dma_stream_index of the call */
+int stub_dma_op_n = 0;
+
+/* R171.2: a stream that REFUSES Init (his bench's ENABLED-stream symptom),
+ * indexed like stub_dma_started — the ARM must skip it, not die on it. */
+int stub_dma_init_refuse[16];
+
+static void dma_note(int kind, int i)
+{
+    if (stub_dma_op_n < 64) {
+        stub_dma_op_kind[stub_dma_op_n] = kind;
+        stub_dma_op_stream[stub_dma_op_n] = i;
+        stub_dma_op_n++;
+    }
+}
+
+HAL_StatusTypeDef HAL_DMA_DeInit(DMA_HandleTypeDef *hdma)
+{
+    stub_dma_deinit_calls++;
+    dma_note(1, (hdma != NULL) ? dma_stream_index(hdma->Instance) : 0);
+    if (hdma != NULL && hdma->Instance != NULL) {
+        hdma->Instance->CR = 0u;
+    }
+    return HAL_OK;
+}
+
 HAL_StatusTypeDef HAL_DMA_Init(DMA_HandleTypeDef *hdma)
 {
     int i = dma_stream_index(hdma->Instance);
     stub_last_dma = hdma;
     stub_dma_init_calls++;
+    dma_note(2, i);
+    if (i > 0 && stub_dma_init_refuse[i] != 0) {
+        return HAL_ERROR;              /* the stream another owner left armed */
+    }
     if (i > 0) {
         stub_dma_req[i] = hdma->Init.Request;
         stub_dma_mode[i] = hdma->Init.Mode;

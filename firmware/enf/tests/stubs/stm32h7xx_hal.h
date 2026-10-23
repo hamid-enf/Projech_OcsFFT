@@ -256,6 +256,7 @@ HAL_StatusTypeDef HAL_DMA_Init(DMA_HandleTypeDef *hdma);
 HAL_StatusTypeDef HAL_DMA_Start(DMA_HandleTypeDef *hdma, uint32_t SrcAddress,
                                 uint32_t DstAddress, uint32_t DataLength);
 HAL_StatusTypeDef HAL_DMA_Abort(DMA_HandleTypeDef *hdma);
+HAL_StatusTypeDef HAL_DMA_DeInit(DMA_HandleTypeDef *hdma);
 #define DMA_SxCR_EN  0x1u                 /* real: stream CR bit 0 */
 #define DMA_PRIORITY_LOW 0x0u             /* real: priority encodings 0..3 */
 #define __HAL_LINKDMA(__HANDLE__, __PPP_DMA_FIELD__, __DMA_HANDLE__)          \
@@ -437,6 +438,10 @@ extern uint32_t     stub_dma_req[16], stub_dma_src[16], stub_dma_dst[16];
 extern uint32_t     stub_dma_mode[16], stub_dma_dir[16];
 extern int          stub_dma_started[16];
 extern int          stub_dma_aborts;
+/* R171.2: DeInit/Init ORDER (1 = DeInit, 2 = Init) and the refuse hook */
+extern int          stub_dma_deinit_calls;
+extern int          stub_dma_op_kind[64], stub_dma_op_stream[64], stub_dma_op_n;
+extern int          stub_dma_init_refuse[16];
 extern int          stub_adc_stopdma_calls;
 extern uint32_t     stub_adc_chan, stub_adc_dma_len;
 extern uint32_t     stub_adc_chan_by[3], stub_adc_dma_len_by[3];
