@@ -40913,10 +40913,10 @@ steps:
                 // (1) the chart's X window is the RECORD's own span — a
                 //     depth or a rate change moves it; (2) a view change
                 //     re-emits EVERY lane from the new window.
-                SelfTest.Check(LogicLaws.SecondsFor(24576, 1000000.0)
+                SelfTest.Check(LogicLaws.SecondsFor(24576, 1000000)
                     == 24576 / 1000000.0,
                     "R174.7: a record's window is its own span (depth / rate), never a constant");
-                SelfTest.Check(LogicLaws.SecondsFor(262144, 100000.0)
+                SelfTest.Check(LogicLaws.SecondsFor(262144, 100000)
                     == 262144 / 100000.0,
                     "R174.7: the same law at another rate (the window follows the rate)");
 
