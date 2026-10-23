@@ -40909,6 +40909,27 @@ steps:
                 SelfTest.Check(r174Unit * 4L == 2400L && r174Unit * 2L == 1200L
                     && r174Unit * 2L != r174Unit,
                     "R174: periods 1 / 2 / 4 are three different windows (the control finally multiplies)");
+                // ---- R174.8: the measurement table follows the live door
+                // (the table and the chart must never disagree — his
+                // standing class of bug). A capture measures the capture;
+                // LIVE measures the live tail, the same window the chart
+                // paints this tick.
+                var r1748Live = new uint[8000];
+                for (int r1748I = 0; r1748I < 8000; r1748I++)
+                {
+                    r1748Live[r1748I] = ((r1748I % 1000) >= 500) ? 1u : 0u;   // 1 kHz, 50 %
+                }
+                var r1748Tail = new uint[4000];
+                Array.Copy(r1748Live, 4000, r1748Tail, 0, 4000);
+                var r1748Capture = new LogicCapture(r1748Tail, 1000000.0, 16);
+                LaneMeasurementReport r1748A = LaneMeasurements.Measure(r1748Capture, 0);
+                LaneMeasurementReport r1748B = LaneMeasurements.MeasureRange(r1748Capture, 0, 0, 3999);
+                SelfTest.Check(Math.Abs(r1748A.FrequencyHz - 1000.0) < 1e-9
+                    && Math.Abs(r1748B.FrequencyHz - 1000.0) < 1e-9,
+                    "R174.8: the table's record measure and the live-window measure agree on the same signal",
+                    "record=" + r1748A.FrequencyHz.ToString("0.###", CultureInfo.InvariantCulture)
+                    + " live=" + r1748B.FrequencyHz.ToString("0.###", CultureInfo.InvariantCulture));
+
                 // ---- R174.7: the two named open items, pinned
                 // (1) the chart's X window is the RECORD's own span — a
                 //     depth or a rate change moves it; (2) a view change

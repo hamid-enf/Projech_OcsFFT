@@ -8482,3 +8482,17 @@ self-test cards, and static checks on the C# that carries each law.
 
 **Batteries.** mirror_r174_7 **12/12** · static check clean · verify_checkout
 CURRENT.
+
+---
+
+## R174.8 — 2026-10-23 — the measurement table follows the live door (0.1.285)
+
+His standing class of bug, again: the picture and the readout disagree. The
+measurement table measured the capture and went stale the moment Live started
+— the chart painted the live ring while the table still showed the last
+capture or "no record". Now a capture measures the capture; LIVE measures the
+live tail, the SAME window the chart paints this tick (never a full-ring
+snapshot per tick), and the status line names which door it measured.
+
+**Batteries.** mirror_r174_8 **5/5** · static check clean · verify_checkout
+CURRENT.

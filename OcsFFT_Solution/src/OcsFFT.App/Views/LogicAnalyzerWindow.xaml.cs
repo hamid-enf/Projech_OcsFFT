@@ -1813,6 +1813,7 @@ namespace Enf.OcsFFT.App.Views
                 : tail.Length / rate;
             LaneChart.ShowCapture(tail, rate, t0);
             LaneChart.SetViewWindow(Math.Max(0.0, end - span), end, false);
+            FillLaneStatistics();   // R174.8: the table rides the live window too
             _livePushedSamples = count;
         }
 
@@ -2020,21 +2021,44 @@ namespace Enf.OcsFFT.App.Views
         /// one measures the lanes the Lanes page reads, over the whole record,
         /// with LaneMeasurements' own honest report — real units, `n/a` where
         /// a pulse is incomplete, never an invented zero.</summary>
+        /// <summary>R174.8: the measurement table follows the SAME door as
+        /// the chart — a CAPTURE measures the capture, LIVE measures the
+        /// live ring (the record that is actually filling). Before this,
+        /// the table went stale the moment Live started, which is exactly
+        /// the "the picture and the readout disagree" class he keeps
+        /// catching.</summary>
         private void FillLaneStatistics()
         {
             if (StatsList == null) return;
             StatsList.Items.Clear();
-            if (_capture == null)
+            LogicCapture source = _capture;
+            double rate = _capture != null ? _capture.SampleRateHz : _liveRate;
+            int samples = _capture != null ? _capture.SampleCount : 0;
+            if (source == null && _liveRecord != null)
+            {
+                // R174.8: the live table measures the SAME window the chart
+                // paints (the tail), never a full ring copy per tick — the
+                // table and the picture must agree, and a 6 M-sample
+                // snapshot every 80 ms would starve the paint.
+                uint[] snap;
+                lock (_liveGate) { snap = _liveRecord.Tail(LiveViewSamples); }
+                if (snap != null && snap.Length > 0)
+                {
+                    source = new LogicCapture(snap, _liveRate, ChannelCatalog.DigitalInputCount);
+                    samples = snap.Length;
+                }
+            }
+            if (source == null)
             {
                 if (MeasureStatus != null) MeasureStatus.Text = "no record";
                 return;
             }
             bool[] shown = LaneVisibility();
             int measured = 0;
-            for (int lane = 0; lane < _capture.LaneCount; lane++)
+            for (int lane = 0; lane < source.LaneCount; lane++)
             {
                 if (lane < shown.Length && !shown[lane]) continue;
-                LaneMeasurementReport r = LaneMeasurements.Measure(_capture, lane);
+                LaneMeasurementReport r = LaneMeasurements.Measure(source, lane);
                 measured++;
                 StatsList.Items.Add(new LaneRow(
                     LanePinName(lane),
@@ -2054,8 +2078,9 @@ namespace Enf.OcsFFT.App.Views
                 MeasureStatus.Text = measured == 0
                     ? "no lane is switched on (see the Lanes page)"
                     : measured.ToString(CultureInfo.InvariantCulture) + " lane(s) measured over "
-                      + _capture.SampleCount.ToString("N0", CultureInfo.InvariantCulture)
-                      + " samples at " + FormatRate(_capture.SampleRateHz);
+                      + samples.ToString("N0", CultureInfo.InvariantCulture)
+                      + " samples at " + FormatRate(rate)
+                      + (_capture == null && _liveRecord != null ? " (live)" : "");
             }
         }
 

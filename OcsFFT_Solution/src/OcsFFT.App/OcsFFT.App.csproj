@@ -16,7 +16,7 @@
     <Company>ENF</Company>
     <Product>ENF OcsFFT</Product>
     <Copyright>Copyright © ENF 2026</Copyright>
-    <Version>0.1.284</Version>   <!-- R282at-B33: the exe version rides the Event-Viewer crash records - every round self-attributes. R19: both carriers were DORMANT at 0.1.96 for rounds R282.97-R282.110 (docs stamped, code never bumped) - back on the every-round law -->
+    <Version>0.1.285</Version>   <!-- R282at-B33: the exe version rides the Event-Viewer crash records - every round self-attributes. R19: both carriers were DORMANT at 0.1.96 for rounds R282.97-R282.110 (docs stamped, code never bumped) - back on the every-round law -->
     <AssemblyTitle>ENF OcsFFT — Serial Console &amp; Oscilloscope</AssemblyTitle>
     <Description>ENF OcsFFT application: a professional serial monitor, oscilloscope, FFT/IFFT analyzer, signal builder and logic analyzer for industrial work.</Description>
     <ApplicationManifest>app.manifest</ApplicationManifest>
