@@ -64,6 +64,9 @@ namespace Enf.OcsFFT.App
             // ---- workbench rail (stage 3.9): instruments + live busy dots ----
             BuildInstrumentRail();
             Workbench.Current.BusyChanged += OnWorkbenchBusyChanged;
+            // R174.10: the max-performance LA holds instruments down; the
+            // rail reads the same door.
+            Workbench.Current.DisabledChanged += OnWorkbenchBusyChanged;
 
             // R84 (stage 7.6): restore the saved touch mode (larger hit
             // targets) — its style dictionary merges AFTER the theme.
@@ -1222,6 +1225,8 @@ namespace Enf.OcsFFT.App
 
                 bool busy = Workbench.Current.IsBusy(instrument.Id);
                 string reason = Workbench.Current.BusyReason(instrument.Id);
+                bool held = Workbench.Current.IsDisabled(instrument.Id);
+                string heldReason = Workbench.Current.DisabledReason(instrument.Id);
                 Window open;
                 bool isOpen = _instrumentWindows.TryGetValue(instrument.Id, out open) && open.IsLoaded;
                 // R282i (his lights verdict — the scope's dot lights but
@@ -1231,9 +1236,19 @@ namespace Enf.OcsFFT.App
                 // the scope ever registers busy — the analyzer windows were
                 // lit by nothing.
                 dot.Opacity = busy ? 1.0 : (isOpen ? 0.6 : 0.25);
+                // R174.10: a held-down instrument is NOT busy — it is blocked
+                // from the board by the Logic Analyzer's max-performance toggle,
+                // so its dot reads at 0.3 (a dim warning, not the busy full)
+                // and its status names the holder.
+                if (held)
+                {
+                    dot.Opacity = 0.3;
+                }
                 status.Text = busy
                     ? "busy · " + reason
-                    : (isOpen ? "open" : "idle");
+                    : held
+                        ? "held · " + heldReason
+                        : (isOpen ? "open" : "idle");
             }
         }
 

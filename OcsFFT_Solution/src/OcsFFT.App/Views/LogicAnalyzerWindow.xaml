@@ -132,6 +132,17 @@
                             ToolTip="Open the ENF board session from here (the analyzer is its own instrument). The session is the app's single serial link; the analyzer borrows it, never closes it." />
                     <TextBlock x:Name="LiveText" VerticalAlignment="Center" Margin="12,0,0,0" FontSize="11"
                                FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" Text="" />
+                    <!-- R174.10 (his order: «حداکثر پرفورمنس لاجیک آنالایزر … باید بخش ADC
+                         یا دک غیر فعال بشه که اونا سرباری براش نشن … به شرطی که واقعا
+                         سربار ایجاد کنه»): the board's CPU is the shared resource. Ticking
+                         this puts the rate at the window maximum and HOLDS DOWN the
+                         instruments that really share that CPU (the oscilloscope's ADC,
+                         the DAC, CAN-out) — the rail shows them held, and their captures
+                         are refused by name while it is ticked. A section that does not
+                         touch the board is never touched. -->
+                    <CheckBox x:Name="MaxPerfCheck" Content="Max-performance LA" VerticalAlignment="Center"
+                              Margin="12,0,0,0" Checked="OnMaxPerfChecked" Unchecked="OnMaxPerfUnchecked"
+                              ToolTip="The board's full attention to the logic engine: the rate goes to the window maximum and the oscilloscope, DAC and CAN-out are held down (their rail entries go dim and their captures are refused by name). Only the sections that really share the board's CPU are held; a section that does not touch the board is never touched." />
 
                 </WrapPanel>
 
@@ -167,6 +178,16 @@
                         <ComboBoxItem Content="10 kS/s" />
                         <ComboBoxItem Content="1 kS/s" />
                     </ComboBox>
+                    <!-- R174.10 (his question: «بر چه مبنای تعیین میشه … مینیمم، ماکسیمم، میانه
+                         فرکانس نمونه برداریش»): the board's window IS the range — the
+                         combo's presets and this box both live inside it, and the readout
+                         names the min and the max so the range is a fact on screen, not a
+                         number guessed at. A rate outside the window is refused by the
+                         board's own law (LogicLaws.AcceptRate), never clamped silently. -->
+                    <TextBox x:Name="RateBox" MinWidth="84" Text="1000000" VerticalAlignment="Center"
+                             ToolTip="A custom rate inside the board's window (1 kS/s .. 10 MS/s) — type it and press Enter, or pick a preset from the combo beside it. A rate outside the window is refused by the board's law, never clamped silently." />
+                    <TextBlock x:Name="RateRangeText" Margin="6,0,0,0" VerticalAlignment="Center" FontSize="9.5"
+                               FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" Text="" />
                     <TextBlock Text="pre:" Margin="12,0,4,0" VerticalAlignment="Center" FontSize="11"
                                Foreground="{DynamicResource Brush.TextDim}" />
                     <TextBox x:Name="TriggerPreBox" MinWidth="52" Text="0" VerticalAlignment="Center"

@@ -3341,6 +3341,17 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnRunStop(object sender, RoutedEventArgs e)
         {
+            // R174.10: a held-down instrument is blocked from the board —
+            // the max-performance LA holds this one down so its ADC is not
+            // a load on the logic engine's capture. The refusal names the
+            // holder; nothing here guesses at the cause.
+            string held = Workbench.Current.DisabledReason(WorkbenchInstruments.Oscilloscope);
+            if (held != null)
+            {
+                ConfigHint.Text = "\u26a0 Oscilloscope held down: " + held
+                    + " — the capture is refused while the max-performance LA holds it.";
+                return;
+            }
             if (_running)
             {
                 Stop("Stopped.");

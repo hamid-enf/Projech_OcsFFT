@@ -40933,6 +40933,37 @@ steps:
                     "f=" + r1749A.FrequencyHz.ToString("0.###", CultureInfo.InvariantCulture)
                     + " edges=" + r1749A.EdgeCount.ToString(CultureInfo.InvariantCulture));
 
+                // ---- R174.10: the LA's sample rate is a REAL window with a
+                // range (the board's own), and the max-performance mode
+                // holds the board's load-sharers DOWN. A held-down
+                // instrument is NOT busy — it is blocked, and the two
+                // states are different facts on the rail.
+                var r17410Hub = new WorkbenchHub();
+                bool r17410Held = r17410Hub.SetDisabled(WorkbenchInstruments.Oscilloscope,
+                    true, "held down by the max-performance LA (the oscilloscope's ADC)");
+                SelfTest.Check(r17410Held
+                    && r17410Hub.IsDisabled(WorkbenchInstruments.Oscilloscope)
+                    && r17410Hub.DisabledReason(WorkbenchInstruments.Oscilloscope) != null
+                    && !r17410Hub.IsBusy(WorkbenchInstruments.Oscilloscope),
+                    "R174.10: a held-down instrument is blocked, not busy — the two are different facts",
+                    "disabled=" + r17410Hub.IsDisabled(WorkbenchInstruments.Oscilloscope)
+                    + " busy=" + r17410Hub.IsBusy(WorkbenchInstruments.Oscilloscope));
+                bool r17410Released = r17410Hub.SetDisabled(WorkbenchInstruments.Oscilloscope, false, null);
+                SelfTest.Check(r17410Released
+                    && !r17410Hub.IsDisabled(WorkbenchInstruments.Oscilloscope)
+                    && r17410Hub.DisabledReason(WorkbenchInstruments.Oscilloscope) == null,
+                    "R174.10: releasing a held instrument clears the state and the reason");
+                // the window is the board's own, and a rate outside it is
+                // refused — never clamped silently
+                SelfTest.Check(LogicLaws.MinRateHz == 1000 && LogicLaws.MaxRateHz == 10000000
+                    && LogicLaws.AcceptRate(LogicLaws.MinRateHz)
+                    && LogicLaws.AcceptRate(LogicLaws.MaxRateHz)
+                    && !LogicLaws.AcceptRate(LogicLaws.MinRateHz - 1)
+                    && !LogicLaws.AcceptRate(LogicLaws.MaxRateHz + 1),
+                    "R174.10: the rate window is the board's own (1 kS/s .. 10 MS/s) and a rate outside it is refused",
+                    "min=" + LogicLaws.MinRateHz.ToString(CultureInfo.InvariantCulture)
+                    + " max=" + LogicLaws.MaxRateHz.ToString(CultureInfo.InvariantCulture));
+
                 // ---- R174.8: the measurement table follows the live door
                 // (the table and the chart must never disagree — his
                 // standing class of bug). A capture measures the capture;

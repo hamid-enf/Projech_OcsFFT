@@ -163,6 +163,12 @@ namespace Enf.OcsFFT.Core
     {
         private readonly Dictionary<string, bool> _busy = new Dictionary<string, bool>();
         private readonly Dictionary<string, string> _reason = new Dictionary<string, string>();
+        // R174.10: a HELD-DOWN instrument (the max-performance LA's doing).
+        // Busy is "doing something right now"; disabled is "not allowed to
+        // touch the board while this holds it". Different facts, different
+        // rail readings — a held instrument is not busy, it is blocked.
+        private readonly Dictionary<string, bool> _disabled = new Dictionary<string, bool>();
+        private readonly Dictionary<string, string> _disabledReason = new Dictionary<string, string>();
         private readonly Dictionary<string, string> _claims = new Dictionary<string, string>();
 
         /// <summary>Fired only when an instrument's busy state or reason really changes.</summary>
@@ -217,6 +223,67 @@ namespace Enf.OcsFFT.Core
                 {
                     InstrumentId = instrumentId,
                     Busy = busy,
+                    Reason = newReason
+                });
+            }
+            return true;
+        }
+
+        /// <summary>R174.10: fired only when an instrument's held-down state
+        /// or its reason really changes.</summary>
+        public event EventHandler<BusyChangedEventArgs> DisabledChanged;
+
+        /// <summary>R174.10: is this instrument held down (not allowed to
+        /// touch the board while the max-performance LA holds it)?</summary>
+        public bool IsDisabled(string instrumentId)
+        {
+            bool disabled;
+            return _disabled.TryGetValue(instrumentId, out disabled) && disabled;
+        }
+
+        /// <summary>R174.10: the live held-down reason (null when free).</summary>
+        public string DisabledReason(string instrumentId)
+        {
+            string reason;
+            return IsDisabled(instrumentId)
+                && _disabledReason.TryGetValue(instrumentId, out reason) ? reason : null;
+        }
+
+        /// <summary>R174.10: hold an instrument down or release it. Throws on
+        /// unknown instruments and on a hold without a reason — silent typos
+        /// must not exist.</summary>
+        public bool SetDisabled(string instrumentId, bool disabled, string reason)
+        {
+            if (!WorkbenchInstruments.IsKnown(instrumentId))
+            {
+                throw new ArgumentException("Unknown instrument id '" + instrumentId + "'.");
+            }
+            if (disabled && string.IsNullOrWhiteSpace(reason))
+            {
+                throw new ArgumentException(
+                    "A held-down instrument needs a reason ('" + instrumentId + "').");
+            }
+
+            bool wasDisabled = IsDisabled(instrumentId);
+            string wasReason = DisabledReason(instrumentId);
+            string newReason = disabled ? reason : null;
+
+            if (wasDisabled == disabled && wasReason == newReason)
+            {
+                return false;   // idempotent report — no event
+            }
+
+            _disabled[instrumentId] = disabled;
+            if (disabled) _disabledReason[instrumentId] = reason;
+            else _disabledReason[instrumentId] = null;
+
+            EventHandler<BusyChangedEventArgs> handler = DisabledChanged;
+            if (handler != null)
+            {
+                handler(this, new BusyChangedEventArgs
+                {
+                    InstrumentId = instrumentId,
+                    Busy = disabled,
                     Reason = newReason
                 });
             }

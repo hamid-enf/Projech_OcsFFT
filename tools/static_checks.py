@@ -26906,6 +26906,88 @@ def check_r174_9_live_card():
     return problems
 
 
+def check_r174_10_rate_range():
+    """R174.10 (his question: «بر چه مبنای تعیین میشه … مینیمم، ماکسیمم،
+    میانه فرکانس نمونه برداریش» + his order «حداکثر پرفورمنس لاجیک
+    آنالایزر … باید بخش ADC یا دک غیر فعال بشه»): the LA's sample rate is
+    a REAL window with a range (the board's own, named on screen, with a
+    custom-rate box beside the presets), and the max-performance mode holds
+    the board's load-sharers DOWN through a held-down state that is NOT
+    busy.
+    """
+    problems = []
+    xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                  "LogicAnalyzerWindow.xaml")).decode("utf-8-sig")
+    for token, why in (
+            ('x:Name="RateBox"', "the custom-rate box"),
+            ('x:Name="RateRangeText"', "the window range readout"),
+            ('x:Name="MaxPerfCheck"', "the max-performance checkbox"),
+            ('Checked="OnMaxPerfChecked"', "its checked handler"),
+            ('Unchecked="OnMaxPerfUnchecked"', "its unchecked handler")):
+        if token not in xaml:
+            problems.append("R174.10: the capture deck must carry " + why)
+
+    la = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                "LogicAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
+    for token, why in (
+            ("private void OnRateBoxTextChanged(object sender, TextChangedEventArgs e)",
+             "the custom-rate box's handler"),
+            ("private double SelectedRateAt(int index)", "the rate read by index"),
+            ("private void OnMaxPerfChecked(object sender, RoutedEventArgs e)",
+             "the max-performance checked handler"),
+            ("private void OnMaxPerfUnchecked(object sender, RoutedEventArgs e)",
+             "the max-performance unchecked handler"),
+            ("private static void HoldDown(string instrumentId, string what)",
+             "the hold-down helper"),
+            ("Workbench.Current.DisabledReason(WorkbenchInstruments.LogicAnalyzer)",
+             "the LA refuses when it is itself held down"),
+            ("RateRangeText.Text = FormatRate(LogicLaws.MinRateHz)",
+             "the range readout names the board's own window"),
+            ("private bool _maxPerfGuard = false;",
+             "the toggle is a rate change, refused while Live runs"),
+            ("if (_maxPerfGuard) return;",
+             "that refusal's revert cannot re-enter the handler")):
+        if token not in la:
+            problems.append("R174.10: the analyzer must carry " + why)
+
+    wb = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Workbench.cs")).decode("utf-8-sig")
+    for token, why in (
+            ("public bool IsDisabled(string instrumentId)", "the held-down read"),
+            ("public string DisabledReason(string instrumentId)", "the held-down reason"),
+            ("public bool SetDisabled(string instrumentId, bool disabled, string reason)",
+             "the hold-down door"),
+            ("public event EventHandler<BusyChangedEventArgs> DisabledChanged;",
+             "the held-down event")):
+        if token not in wb:
+            problems.append("R174.10: the workbench hub must carry " + why)
+
+    mw = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "MainWindow.xaml.cs")).decode("utf-8-sig")
+    for token, why in (
+            ("Workbench.Current.DisabledChanged += OnWorkbenchBusyChanged;",
+             "the rail is wired to the held-down event"),
+            ("bool held = Workbench.Current.IsDisabled(instrument.Id);",
+             "the rail reads a held-down instrument"),
+            ('"held · " + heldReason', "the rail names the holder")):
+        if token not in mw:
+            problems.append("R174.10: the main window must carry " + why)
+
+    scope = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                   "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
+    if "Workbench.Current.DisabledReason(WorkbenchInstruments.Oscilloscope)" not in scope:
+        problems.append("R174.10: the oscilloscope must refuse a held-down capture")
+
+    cards = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
+                                   "SelfTestCases.cs")).decode("utf-8-sig")
+    if "R174.10: a held-down instrument is blocked, not busy" not in cards:
+        problems.append("R174.10: the self-test must keep the held-down card")
+
+    ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App",
+                                 "OcsFFT.App.csproj")).decode("utf-8-sig")
+    if not app_version_at_least(ver, "0.1.287"):
+        problems.append("the app version must be 0.1.287 or newer")
+    return problems
+
+
 CHECKS.extend([
     ("R264 the realtime round (the math mid-run anchor + the idempotent cursors + the ride's killer fix + the overview checkboxes + the FULL ADC chain to the real register)", check_r264_realtime_round),
     ("R265 the IFFT realtime round (the one-sided gate + the mid-flight belt + the ADC register readback + the Auto-scale Y move)", check_r265_ifft_realtime_round),
@@ -39945,6 +40027,7 @@ CHECKS.extend([
     ("R169 his core self-test's ONE failure (`[FAIL] UNCAUGHT The lock meter (GPT-F15) — ArgumentException: A DC motor needs a PWM pin and a direction pin`): the WIRE was right and the CARD was impossible — it handed a DC slot ONE pin and expected the PWM + DIR pair back, a fixture that could never match the law it existed to prove (MotorPlanner claims two outputs; the panel's own tooltip says so). The fixture is a real two-pin slot on ONE timer now (TIM1 CH1 PA8 PWM + TIM1 CH2 PB14 DIR), and the law behind it got the round's second half: every DC refusal is NAMED and reports how many pins the slot actually carries, two pins on DIFFERENT timers refuse (the DIR line rides the PWM timer's ARR — two timers would program a period nobody chose), and a null slot / null pin entry each refuse as themselves instead of surfacing as an NRE. The failure finally became three CARDS — the honest plan, the one-pin refusal read out of its own message, and the two-timer refusal — so the shape can never regress into an uncaught exception again", check_r169_dc_fixture_and_named_refusals),
     ("R170 the analyzer-as-an-instrument round (his four orders + his bench bug): the board source is the DEFAULT and the window opens the session ITSELF (no Digital Output detour); the capture is LIVE into a host-side ring whose memory the user picks — 100 MB / 1 GB / 10 GB / 100 GB, newest samples kept, the drop counted; Pattern out leaves the rail and the menu (its surface lives in Digital Output); and his `status 0x03 (bad parameter) ... this flash predates the logic engine` is what it always was — the settle window was the fill time EXACTLY, an empty record answers ENF_ST_PARAM from LOGIC_BLOCK, and the window blamed the board. SettleMsFor = fill + max(25 ms, fill/4), one honest retry, and only status 0x07 may mention the flash age. Mirror: mirror_r170_live_record.py (17)", check_r170_live_analyzer_round),
     ("R174.9 the glass card follows the SAME door as the table and the chart (his standing class of bug, the third time: the picture and the readout disagree). A card added DURING Live read '—' forever — it only knew the capture, and during Live there is no capture, only the ring. Now a capture reads the capture; LIVE reads the live tail, the region's absolute time intersected with the window the chart paints this tick; a region that fell behind the ring says so instead of a stale dash. Mirror: mirror_r174_9_live_card.py (5)", check_r174_9_live_card),
+    ("R174.10 the rate-range and max-performance round (the board window named on screen + a custom-rate box + the held-down state that is not busy)", check_r174_10_rate_range),
     ("R174.8 the measurement table follows the SAME door as the chart (his standing class of bug: the picture and the readout disagree). The table measured the CAPTURE and went stale the moment Live started — the chart painted the live ring while the table still showed the last capture or 'no record'. Now a capture measures the capture; LIVE measures the live tail, the SAME window the chart paints this tick (never a full-ring snapshot per tick, which would starve the paint), and the status line names which door it measured. Mirror: mirror_r174_8_live_table.py (5)", check_r174_8_live_table),
     ("R174.7 the two named open items, proven rather than assumed: (1) the chart's X-axis window is the RECORD's own span — a fixed number of seconds did not survive a depth or a rate change (R174.1's root); (2) a view change re-emits EVERY lane from the new window — a window change that left one lane's edges stale is the picture/readout disagreement bug. The mirror models both in Python (12 pins: the span law across depths and rates, the axis unit follows the span, the zoom re-emits all fourteen lanes, a flat lane still gets its own edge list, the live follow releases on a user view change and re-arms on End, and the follow's own programmatic push does NOT release it). Mirror: mirror_r174_7_view_and_lanes.py (12)", check_r174_7_view_and_lanes),
     ("R174.6 the glass measurement reaches the same law as the table (his round-long rule: two engines that measure one thing drift, and the screen is what he believes). The card estimated the frequency as (edges / 2) / span — 20 % wrong on a 2.5-period window and blind to any non-50 % duty — summed the runs the region CUT into its min/mean/max, and printed a fat 0 where nothing could be measured. It now calls LaneMeasurements.MeasureRange: complete pulses only, the frequency from the periods INSIDE the window (n/a when there is none, never 0 Hz), the duty as the window's own proportion with its resolution stated, and the lane list is the board's fourteen lanes by MCU pin, with a switched-off lane answering honestly instead of measuring what nobody reads. Mirror: mirror_r174_6_glass_measure.py (8)", check_r174_6_glass_measure),

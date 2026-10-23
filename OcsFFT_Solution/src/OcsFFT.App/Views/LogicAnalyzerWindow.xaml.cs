@@ -41,6 +41,15 @@ namespace Enf.OcsFFT.App.Views
         // 1 MS/s; LogicLaws' own window (1 kHz .. 10 MS/s) bounds it.
         private double _captureRate = 1000000.0;
         private double Fs { get { return _captureRate; } }
+        // R174.10: the custom-rate box and the preset combo are ONE control.
+        // The guard stops a programmatic fill of the box from being read back
+        // as a user edit (and re-setting the combo, which would re-fill the
+        // box, in a loop).
+        private bool _rateBoxGuard = false;
+        // R174.10: the max-performance toggle is refused while Live runs (it
+        // IS a rate change) and the checkbox is reverted — this guard stops
+        // that revert from re-entering the handler.
+        private bool _maxPerfGuard = false;
 
         // ==================================================================
         // R170 — THE ANALYZER AS ITS OWN, LIVE INSTRUMENT
@@ -241,6 +250,27 @@ namespace Enf.OcsFFT.App.Views
             LaneChart.SetVisibleLanes(laneOn);
             BuildLaneSetup();   // R174.2: the Lanes page, built from the same names
             UpdateDepthReadout();   // R157: the depth's cost is visible before the first capture
+            // R174.10 (his question: «مینیمم، ماکسیمم، میانه فرکانس نمونه
+            // برداریش»): the board's window IS the range, named on screen.
+            if (RateRangeText != null)
+            {
+                RateRangeText.Text = FormatRate(LogicLaws.MinRateHz) + " .. "
+                    + FormatRate(LogicLaws.MaxRateHz) + " (the board's window)";
+            }
+            if (RateBox != null)
+            {
+                // R174.10: the box and the combo are ONE control — picking a
+                // preset fills the box, typing in the box moves the combo (or
+                // keeps the typed rate when it is inside the window but not a
+                // preset). Neither may fight the other.
+                RateBox.TextChanged += OnRateBoxTextChanged;
+                // filled under the guard: the initial text is not a user edit,
+                // so the handler must not fire (it would re-derive the depth
+                // readout and the lane widths while the tree is still building)
+                _rateBoxGuard = true;
+                RateBox.Text = Fs.ToString("N0", CultureInfo.InvariantCulture);
+                _rateBoxGuard = false;
+            }
             // R170: wired HERE, not in XAML — SelectionChanged fires while
             // InitializeComponent is still building the tree, when HintText
             // and LiveText do not exist yet.
@@ -832,6 +862,15 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             _captureRate = wanted;
+            // R174.10: the combo and the box are one control — picking a
+            // preset fills the box.
+            if (RateBox != null)
+            {
+                string wantedText = wanted.ToString("N0", CultureInfo.InvariantCulture);
+                _rateBoxGuard = true;
+                RateBox.Text = wantedText;
+                _rateBoxGuard = false;
+            }
             UpdateDepthReadout();
             OnRateChangedLaneWidths();
             if (_liveRecord != null)
@@ -840,6 +879,172 @@ namespace Enf.OcsFFT.App.Views
             }
             HintText.Text = "Capture rate " + FormatRate(_captureRate)
                 + " — the depth combo's duration and every decoder option follow it.";
+        }
+
+        /// <summary>R174.10: the custom-rate box. A typed rate is committed
+        /// only when it is a whole number inside the board's window; the
+        /// combo is moved to the nearest preset when one exists, and the
+        /// typed rate is kept when it is inside the window but not a preset
+        /// (the combo then shows the closest preset, the box the truth).</summary>
+        private void OnRateBoxTextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (RateBox == null || _rateBoxGuard) return;
+            string text = RateBox.Text != null ? RateBox.Text.Trim() : "";
+            if (text.Length == 0) return;
+            double wanted;
+            if (!double.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out wanted))
+            {
+                return;   // not a number yet — the user is still typing
+            }
+            if (!LogicLaws.AcceptRate((int)Math.Round(wanted)))
+            {
+                // only nag once the number is a plausible rate attempt —
+                // not on every keystroke of a small number still being typed
+                if (wanted >= 1000.0)
+                {
+                    HintText.Text = "\u26a0 " + FormatRate(wanted) + " is outside the board's window ("
+                        + FormatRate(LogicLaws.MinRateHz) + " .. " + FormatRate(LogicLaws.MaxRateHz)
+                        + ") — the capture keeps " + FormatRate(_captureRate) + " until the box holds a rate inside it.";
+                }
+                return;
+            }
+            // inside the window: commit it
+            _captureRate = wanted;
+            // move the combo to the nearest preset (or leave it at 0 when
+            // the typed rate is between presets — the box is the truth)
+            if (RateCombo != null)
+            {
+                int nearest = -1;
+                double best = double.MaxValue;
+                for (int i = 0; i <= 9; i++)
+                {
+                    double candidate = SelectedRateAt(i);
+                    double delta = Math.Abs(candidate - wanted);
+                    if (delta < best) { best = delta; nearest = i; }
+                }
+                RateCombo.SelectedIndex = nearest;
+            }
+            UpdateDepthReadout();
+            OnRateChangedLaneWidths();
+            if (_liveRecord != null) _liveRecord = null;
+            HintText.Text = "Capture rate " + FormatRate(_captureRate)
+                + " — the depth combo's duration and every decoder option follow it.";
+        }
+
+        /// <summary>R174.10: the rate a combo index names, read by the
+        /// custom-rate box without touching the combo's SelectedIndex.</summary>
+        private double SelectedRateAt(int index)
+        {
+            switch (index)
+            {
+                case 1: return 2000000.0;
+                case 2: return 5000000.0;
+                case 3: return 10000000.0;
+                case 4: return 500000.0;
+                case 5: return 200000.0;
+                case 6: return 100000.0;
+                case 7: return 50000.0;
+                case 8: return 10000.0;
+                case 9: return 1000.0;
+                default: return 1000000.0;
+            }
+        }
+
+        /// <summary>R174.10 (his order: «حداکثر پرفورمنس لاجیک آنالایزر»):
+        /// tick it — the rate goes to the board's window maximum and the
+        /// instruments that really share the board's CPU (the oscilloscope's
+        /// ADC, the DAC, CAN-out) are HELD DOWN. A held instrument is not
+        /// busy; it is blocked from the board, and its rail entry says so.</summary>
+        private void OnMaxPerfChecked(object sender, RoutedEventArgs e)
+        {
+            // R174.10: this toggle IS a rate change (the window maximum), and
+            // the rate is fixed while Live runs — refused through the SAME
+            // door as the rate combo's, and the checkbox is reverted.
+            if (_maxPerfGuard) return;
+            if (_liveRunning)
+            {
+                HintText.Text = "\u26a0 The rate is fixed while \u25cf Live runs (the record's own rate). "
+                    + "Press \u25a0 Stop, tick this, then start Live again.";
+                _maxPerfGuard = true;
+                if (MaxPerfCheck != null) MaxPerfCheck.IsChecked = false;
+                _maxPerfGuard = false;
+                return;
+            }
+            // the window maximum — the board's own law bounds it
+            _captureRate = LogicLaws.MaxRateHz;
+            if (RateCombo != null) RateCombo.SelectedIndex = IndexOfRate(LogicLaws.MaxRateHz);
+            if (RateBox != null)
+            {
+                string text = _captureRate.ToString("N0", CultureInfo.InvariantCulture);
+                _rateBoxGuard = true;
+                RateBox.Text = text;
+                _rateBoxGuard = false;
+            }
+            UpdateDepthReadout();
+            OnRateChangedLaneWidths();
+            if (_liveRecord != null) _liveRecord = null;
+            // the instruments that really share the board's CPU
+            HoldDown("oscilloscope", "the oscilloscope's ADC");
+            HoldDown("digital-scope", "the digital scope's ADC");
+            HoldDown(WorkbenchInstruments.PatternOut, "the pattern/DAC engine");
+            HoldDown(WorkbenchInstruments.Can, "the CAN-out engine");
+            HintText.Text = "Max-performance LA: the rate is at the board's window maximum ("
+                + FormatRate(_captureRate) + ") and the oscilloscope, DAC and CAN-out are "
+                + "held down — they share the board's CPU and would be a load on the logic "
+                + "engine's capture. Their rail entries read 'held'. Untick to release them.";
+        }
+
+        private void OnMaxPerfUnchecked(object sender, RoutedEventArgs e)
+        {
+            // R174.10: unticking restores the 1 MS/s default — also a rate
+            // change, so it is refused (and reverted) while Live runs.
+            if (_maxPerfGuard) return;
+            if (_liveRunning)
+            {
+                HintText.Text = "\u26a0 The rate is fixed while \u25cf Live runs (the record's own rate). "
+                    + "Press \u25a0 Stop, untick this, then start Live again.";
+                _maxPerfGuard = true;
+                if (MaxPerfCheck != null) MaxPerfCheck.IsChecked = true;
+                _maxPerfGuard = false;
+                return;
+            }
+            ReleaseAllHeld();
+            _captureRate = 1000000.0;   // the default the rest of the window assumes
+            if (RateCombo != null) RateCombo.SelectedIndex = IndexOfRate(_captureRate);
+            if (RateBox != null)
+            {
+                string text = _captureRate.ToString("N0", CultureInfo.InvariantCulture);
+                _rateBoxGuard = true;
+                RateBox.Text = text;
+                _rateBoxGuard = false;
+            }
+            UpdateDepthReadout();
+            OnRateChangedLaneWidths();
+            if (_liveRecord != null) _liveRecord = null;
+            HintText.Text = "Max-performance LA off: the held instruments are released and the "
+                + "capture rate returns to 1 MS/s.";
+        }
+
+        /// <summary>R174.10: hold one instrument down, with the reason the
+        /// rail will show.</summary>
+        private static void HoldDown(string instrumentId, string what)
+        {
+            if (!WorkbenchInstruments.IsKnown(instrumentId)) return;
+            Workbench.Current.SetDisabled(instrumentId, true,
+                "held down by the max-performance LA (" + what + ")");
+        }
+
+        private static void ReleaseAllHeld()
+        {
+            foreach (string id in new[] { WorkbenchInstruments.Oscilloscope,
+                WorkbenchInstruments.DigitalScope, WorkbenchInstruments.PatternOut,
+                WorkbenchInstruments.Can })
+            {
+                if (Workbench.Current.IsDisabled(id))
+                {
+                    Workbench.Current.SetDisabled(id, false, null);
+                }
+            }
         }
 
         /// <summary>The Lanes page's µs widths are re-derived at the new rate
@@ -1190,6 +1395,17 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnCapture(object sender, RoutedEventArgs e)
         {
+            // R174.10: a held-down instrument is blocked from the board. The
+            // LA holds the others down; nothing holds it, but the door is
+            // the same one — if a future holder appears, this refuses by name
+            // rather than stealing the board underneath it.
+            string laHeld = Workbench.Current.DisabledReason(WorkbenchInstruments.LogicAnalyzer);
+            if (laHeld != null)
+            {
+                HintText.Text = "\u26a0 Logic Analyzer held down: " + laHeld
+                    + " — the capture is refused while it is held.";
+                return;
+            }
             int depth = SelectedDepth();
             uint[] words;
             string sourceName;
