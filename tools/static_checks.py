@@ -26368,6 +26368,81 @@ def check_r174_1_preview_and_live():
     return problems
 
 
+
+def check_r174_2_lane_filter():
+    """R174.2 — the per-lane setup he asked for: a TICK per lane (read it or
+    not) and a per-lane NOISE WIDTH (his «اگر داده توی اون محدوده بود دیگه
+    تشخیصش نده … روی چارت همون خط پیوسته ادامه خط پیوسته‌ش باشه»).
+
+    The law lives in Core (LogicFilter): a pulse narrower than the width is
+    absorbed into the level before it, a real pulse keeps BOTH edges at their
+    exact samples (zero timing bias), and a width of 0 returns the very same
+    array (the default filter touches nothing). Mirrored in Python.
+    """
+    problems = []
+    filt = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals",
+                                  "LogicFilter.cs")).decode("utf-8-sig")
+    for token, why in (
+            ("public static int SamplesFor(double microseconds, int rateHz)",
+             "the µs-to-samples law"),
+            ("public static uint[] Apply(uint[] words, int laneCount, int[] minSamples, out int suppressed)",
+             "the per-lane apply"),
+            ("// the run IS real: write it from its FIRST sample, so",
+             "the zero-bias commit"),
+            ("if (minSamples == null || IsOff(minSamples)) return words;",
+             "the untouched default (width 0)")):
+        if token not in filt:
+            problems.append("R174.2: LogicFilter must carry " + why)
+
+    la = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                "LogicAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
+    for token, why in (
+            ("uint[] shown = LogicFilter.Apply(words, ChannelCatalog.DigitalInputCount,",
+             "the one publish door applying the page"),
+            ("private void BuildLaneSetup()", "the Lanes page"),
+            ("private static string LanePinName(int lane)", "one home for the pin names"),
+            ("LaneChart.SetVisibleLanes(LaneVisibility());", "the tick reaching the chart"),
+            ("RepublishWithLaneSetup();", "a tick or a width re-reading the record already held"),
+            ("if (!_laneOn[lane])", "a trigger on a lane the page switched off")):
+        if token not in la:
+            problems.append("R174.2: the analyzer must carry " + why)
+
+    xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                  "LogicAnalyzerWindow.xaml")).decode("utf-8-sig")
+    for token, why in (
+            ('<TabItem Header="Lanes">', "the Lanes page"),
+            ('x:Name="LaneSetupList"', "the rows' host"),
+            ('Click="OnLaneAllOn"', "All on"),
+            ('Click="OnLaneAllOff"', "All off"),
+            ('Click="OnLaneClearFilter"', "No filter")):
+        if token not in xaml:
+            problems.append("R174.2: the panel must carry " + why)
+
+    cards = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
+                                   "SelfTestCases.cs")).decode("utf-8-sig")
+    if "R174.2: a glitch narrower than the width is absorbed" not in cards:
+        problems.append("R174.2: the self-test must keep the glitch card")
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r174_2_lane_filter.py")
+    if not os.path.exists(mirror):
+        problems.append("R174.2: tools/mirrors/mirror_r174_2_lane_filter.py is missing")
+    else:
+        import subprocess as _sp
+        import sys as _sys
+        try:
+            r = _sp.run([_sys.executable, mirror], capture_output=True, text=True, timeout=60)
+            if "10/10" not in (r.stdout or ""):
+                problems.append("R174.2: the mirror did not pass 10/10:\n%s" % (r.stdout or "")[-700:])
+        except Exception as ex:
+            problems.append("R174.2: the mirror crashed: %r" % (ex,))
+
+    ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App",
+                                 "OcsFFT.App.csproj")).decode("utf-8-sig")
+    if not app_version_at_least(ver, "0.1.279"):
+        problems.append("the app version must be 0.1.279 or newer")
+    return problems
+
+
 CHECKS.extend([
     ("R264 the realtime round (the math mid-run anchor + the idempotent cursors + the ride's killer fix + the overview checkboxes + the FULL ADC chain to the real register)", check_r264_realtime_round),
     ("R265 the IFFT realtime round (the one-sided gate + the mid-flight belt + the ADC register readback + the Auto-scale Y move)", check_r265_ifft_realtime_round),
@@ -39406,6 +39481,7 @@ def check_r159_plan_text_csv_and_resume():
 CHECKS.extend([
     ("R169 his core self-test's ONE failure (`[FAIL] UNCAUGHT The lock meter (GPT-F15) — ArgumentException: A DC motor needs a PWM pin and a direction pin`): the WIRE was right and the CARD was impossible — it handed a DC slot ONE pin and expected the PWM + DIR pair back, a fixture that could never match the law it existed to prove (MotorPlanner claims two outputs; the panel's own tooltip says so). The fixture is a real two-pin slot on ONE timer now (TIM1 CH1 PA8 PWM + TIM1 CH2 PB14 DIR), and the law behind it got the round's second half: every DC refusal is NAMED and reports how many pins the slot actually carries, two pins on DIFFERENT timers refuse (the DIR line rides the PWM timer's ARR — two timers would program a period nobody chose), and a null slot / null pin entry each refuse as themselves instead of surfacing as an NRE. The failure finally became three CARDS — the honest plan, the one-pin refusal read out of its own message, and the two-timer refusal — so the shape can never regress into an uncaught exception again", check_r169_dc_fixture_and_named_refusals),
     ("R170 the analyzer-as-an-instrument round (his four orders + his bench bug): the board source is the DEFAULT and the window opens the session ITSELF (no Digital Output detour); the capture is LIVE into a host-side ring whose memory the user picks — 100 MB / 1 GB / 10 GB / 100 GB, newest samples kept, the drop counted; Pattern out leaves the rail and the menu (its surface lives in Digital Output); and his `status 0x03 (bad parameter) ... this flash predates the logic engine` is what it always was — the settle window was the fill time EXACTLY, an empty record answers ENF_ST_PARAM from LOGIC_BLOCK, and the window blamed the board. SettleMsFor = fill + max(25 ms, fill/4), one honest retry, and only status 0x07 may mention the flash age. Mirror: mirror_r170_live_record.py (17)", check_r170_live_analyzer_round),
+    ("R174.2 the per-lane setup he ordered: a TICK per lane (read it or not — the chart dims the ones you switch off, the trigger skips them, and the analyzer will not decode what it does not read) and a per-lane NOISE WIDTH in microseconds (his «اگر داده توی اون محدوده بود دیگه تشخیصش نده … روی چارت همون خط پیوسته ادامه خط پیوسته‌ش باشه»). The law is in Core (LogicFilter): a pulse narrower than the width is absorbed into the level before it, a pulse at or above it keeps BOTH edges at their exact samples — zero timing bias, because a filter that shifted edges would move every decode by its width — and a width of 0 returns the very same array, so the default filter touches nothing. The width is per lane (his «روی فلان ورودی»), the record's length never changes, the raw board record is kept so a tick or a width re-reads what is already held instead of asking the board again, and the exports/decoders see the same filtered words the chart drew. The pin map finally has ONE home (D0..D13 = PH8..PH15 / PD2..PD7; D14/D15 named as what the board cannot read). Mirror: mirror_r174_2_lane_filter.py (10)", check_r174_2_lane_filter),
     ("R174.1 his bench straight after R174: the crash (a pooled block ended one sample past the end anchor, so SciChart threw on an unsorted append and the preview froze on an older picture — which is why the repeats control looked frequency-dependent), his loop counts (a 20 % tolerance kept an old zoom through a span change, and a flat 4 000 000-tick ceiling refused every real pattern loop), and his Logic Analyzer report (the live view repainted the same 32 768-sample tail every tick, so the signal crawled under a fixed axis and every depth lasted 32 ms; Fit/End returned early because the record lives in the live ring; Stop waited on a 4 s join over an uninterruptible settle; the analyzer's X is a Time axis whose unit follows the span, so it reads ns/us/ms by itself once the window moves). The window fits whenever its span moves at all and says the numbers it drew (PreviewFacts); the ceiling is the SAMPLE budget; live rides an absolute time, stands still on the user's pan, returns on End, takes its chunk from the depth combo and aborts its settle in 20 ms slices. Mirror: mirror_r174_1_preview_and_live.py (15)", check_r174_1_preview_and_live),
     ("R174 his third Digital Output report, both halves in the DRAWING: `پریودها رو ×۲ کنم چیزی تغییر نمی‌کنه` (the repeats control did not multiply — the window was the carriers' LCM rounded UP to whole pattern loops, so 1 and 2 were one picture and 4 / 8 / 16 drew 2 / 2 / 4 loops) and the sawtooth ramp at the right edge (the POOLED paint emitted only each block's min/max BAR and let the chart join two bars with one diagonal). The window is now exactly `periods` copies of a DESIGN UNIT — the pattern's own loop, then the carriers' LCM — with one home in Core (PreviewDensity.DesignUnit, ceiling-refused, mirrored in Python) and the loop marks taken from the SAME unit, so the control and the chart cannot disagree; the pooled emit adds each block's own end level, so the joint between blocks is a vertical step and the envelope is bars + plateaus. His analyzer deck is four rows with one job each, the fourteen lane qualifiers on ONE scrolling line. Mirror: mirror_r174_design_unit.py (12)", check_r174_periods_and_envelope),
     ("R173 his third report, split the way he said it (`the calculations are fine, the DISPLAY is wrong`; 1 = 2, and 4 / 8 / 16 each showed the picture of the value before it until a resize): Digital Output's repaint gate carried the pattern table's LENGTH and its FIRST and LAST duty — and every PulseTrain table of a length starts at 1 and ends at 0 whatever `n` is, so n = 1 and n = 2 were ONE signature for every table of 32 points or more and the chart kept the old picture while the design and the wire had already changed. The signature is a hash over the WHOLE table now (Core/Signals/PatternSignature.cs: FNV-1a over length + every duty's IEEE bits, 0 reserved for `no table`, mirrored in Python) so one changed sample is a different picture. Same round, the generator's own degenerate corner: at n == points every sample was 1.0 (a FLAT HIGH lane, his short-table readings), so a pulse train clamps to points/2 — the most pulses a table can show. Self-test cards pin the collision, the one-sample case and the alternating train. Mirror: mirror_r173_preview_signature.py (28)", check_r173_preview_repaint),

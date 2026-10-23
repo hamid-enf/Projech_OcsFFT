@@ -40909,6 +40909,47 @@ steps:
                 SelfTest.Check(r174Unit * 4L == 2400L && r174Unit * 2L == 1200L
                     && r174Unit * 2L != r174Unit,
                     "R174: periods 1 / 2 / 4 are three different windows (the control finally multiplies)");
+                // ---- R174.2: the per-lane noise filter
+                // His order: a lane declares a width; a narrower pulse is
+                // noise, absorbed, the line stays continuous — with NO timing
+                // bias on a real edge and an OFF that touches nothing.
+                var r1742Clean = new uint[120];
+                for (int r1742I = 0; r1742I < 120; r1742I++)
+                {
+                    r1742Clean[r1742I] = (r1742I < 40 || r1742I >= 80) ? 1u : 0u;
+                }
+                var r1742Noisy = (uint[])r1742Clean.Clone();
+                r1742Noisy[20] = 0u;
+                r1742Noisy[60] = 1u;
+                int r1742Suppressed;
+                uint[] r1742Filtered = LogicFilter.Apply(r1742Noisy, 1, new int[] { 4 },
+                    out r1742Suppressed);
+                bool r1742Same = true;
+                for (int r1742I = 0; r1742I < 120; r1742I++)
+                {
+                    if (r1742Filtered[r1742I] != r1742Clean[r1742I]) r1742Same = false;
+                }
+                SelfTest.Check(r1742Same && r1742Suppressed == 2,
+                    "R174.2: a glitch narrower than the width is absorbed (the drawn line stays continuous)",
+                    "suppressed=" + r1742Suppressed.ToString(CultureInfo.InvariantCulture));
+                var r1742Pulse = new uint[28];
+                for (int r1742I = 10; r1742I < 18; r1742I++) r1742Pulse[r1742I] = 1u;
+                uint[] r1742Kept = LogicFilter.Apply(r1742Pulse, 1, new int[] { 4 }, out r1742Suppressed);
+                bool r1742Exact = true;
+                for (int r1742I = 0; r1742I < 28; r1742I++)
+                {
+                    if (r1742Kept[r1742I] != r1742Pulse[r1742I]) r1742Exact = false;
+                }
+                SelfTest.Check(r1742Exact,
+                    "R174.2: a pulse AT or above the width survives with BOTH edges at their exact samples (no timing bias)");
+                SelfTest.Check(ReferenceEquals(LogicFilter.Apply(r1742Noisy, 1, new int[] { 0 },
+                        out r1742Suppressed), r1742Noisy),
+                    "R174.2: a width of 0 is OFF byte for byte (the default filter is none)");
+                SelfTest.Check(LogicFilter.SamplesFor(10.0, 1000000) == 10
+                    && LogicFilter.SamplesFor(0.4, 1000000) == 1
+                    && LogicFilter.SamplesFor(0.0, 1000000) == 0,
+                    "R174.2: the panel's microseconds become samples at the capture rate (0 stays off)");
+
                 // ---- R174.1: the LIVE record's depth law
                 // His bench: every depth gave the same 32 ms, because the
                 // live loop armed the board's whole budget and never looked

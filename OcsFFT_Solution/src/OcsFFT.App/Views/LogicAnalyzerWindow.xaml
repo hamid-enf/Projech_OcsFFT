@@ -620,6 +620,34 @@
                             </StackPanel>
                             </ScrollViewer>
                         </TabItem>
+                        <TabItem Header="Lanes">
+                            <!-- R174.2 (his order: «برای هر لِین تیک فعال/غیرفعال و
+                                 یک فیلتر نویز بذار … روی فلان ورودی اگر داده توی
+                                 اون محدوده بود دیگه تشخیصش نده»): ONE ROW PER LANE —
+                                 its MCU pin, whether the analyzer reads it, and its
+                                 own glitch width in µs (0 = off, the default).
+                                 The rows are built in code (BuildLaneSetup), the
+                                 same shape the trigger strip uses. -->
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                <StackPanel Margin="4,8,4,8">
+                                    <TextBlock Text="Tick a lane to have the analyzer read it; its box is the smallest pulse it believes (µs, 0 = no filter)."
+                                               FontSize="10.5" TextWrapping="Wrap" Margin="0,0,0,6"
+                                               Foreground="{DynamicResource Brush.TextDim}" />
+                                    <WrapPanel Margin="0,0,0,6">
+                                        <Button x:Name="LaneAllOnButton" Content="All on" MinWidth="60" Margin="0,0,6,0" Click="OnLaneAllOn"
+                                                ToolTip="Every lane this board samples (D0..D13)." />
+                                        <Button x:Name="LaneAllOffButton" Content="All off" MinWidth="60" Margin="0,0,6,0" Click="OnLaneAllOff"
+                                                ToolTip="Not one lane — the chart shows the time axis alone." />
+                                        <Button x:Name="LaneClearFilterButton" Content="No filter" MinWidth="70" Margin="0,0,6,0" Click="OnLaneClearFilter"
+                                                ToolTip="Clear every lane's width back to 0 µs (the default)." />
+                                        <TextBlock x:Name="LaneFilterText" VerticalAlignment="Center" Margin="6,0,0,0"
+                                                   FontFamily="Consolas" FontSize="10.5"
+                                                   Foreground="{DynamicResource Brush.TextDim}" Text="" />
+                                    </WrapPanel>
+                                    <StackPanel x:Name="LaneSetupList" />
+                                </StackPanel>
+                            </ScrollViewer>
+                        </TabItem>
                         <TabItem Header="Lane stats">
 <ListView x:Name="StatsList" Grid.Column="1" FontSize="11.5" ScrollViewer.HorizontalScrollBarVisibility="Auto">
                         <ListView.View>

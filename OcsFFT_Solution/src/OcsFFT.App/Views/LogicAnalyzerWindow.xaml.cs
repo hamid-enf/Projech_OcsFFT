@@ -81,6 +81,17 @@ namespace Enf.OcsFFT.App.Views
         /// false the moment the user pans/zooms (the picture then stands
         /// still and keeps every received sample), and true again on End.
         /// The repaint's own push never touches this state (a silent push).</summary>
+        // ---- R174.2: the per-lane setup (his «تیک فعال/غیرفعال + فیلتر نویز»)
+        private readonly CheckBox[] _laneEnable = new CheckBox[ChannelCatalog.DigitalInputCount];
+        private readonly TextBox[] _laneFilter = new TextBox[ChannelCatalog.DigitalInputCount];
+        private readonly bool[] _laneOn = new bool[ChannelCatalog.DigitalInputCount];
+        private readonly int[] _laneMinSamples = new int[ChannelCatalog.DigitalInputCount];
+        private readonly TextBlock[] _laneNameText = new TextBlock[ChannelCatalog.DigitalInputCount];
+        private readonly TextBlock[] _laneEdgeText = new TextBlock[ChannelCatalog.DigitalInputCount];
+        private uint[] _rawWords;              // the record as it came from the board
+        private int _laneSuppressed;           // pulses the filter removed (said out loud)
+        private bool _laneSetupSilent;         // building the rows must not re-publish
+
         private bool _liveFollow = true;
         private double _liveWindowSeconds;        // the window the user left behind
         private int _liveRequestedDepth = 10000;  // the depth combo, read on the UI thread
@@ -219,16 +230,11 @@ namespace Enf.OcsFFT.App.Views
             var laneOn = new bool[ChannelCatalog.DigitalInputCount];
             for (int laneIdx = 0; laneIdx < ChannelCatalog.DigitalInputCount; laneIdx++)
             {
-                string pin = laneIdx < 8
-                    ? "PH" + (8 + laneIdx).ToString(CultureInfo.InvariantCulture)
-                    : (laneIdx < LogicLaws.GroupLanes
-                        ? "PD" + (laneIdx - 6).ToString(CultureInfo.InvariantCulture)
-                        : "not on this board");
-                LaneChart.SetLaneName(laneIdx,
-                    "D" + laneIdx.ToString(CultureInfo.InvariantCulture) + " \u00b7 " + pin);
+                LaneChart.SetLaneName(laneIdx, LanePinName(laneIdx));
                 laneOn[laneIdx] = laneIdx < LogicLaws.GroupLanes;
             }
             LaneChart.SetVisibleLanes(laneOn);
+            BuildLaneSetup();   // R174.2: the Lanes page, built from the same names
             UpdateDepthReadout();   // R157: the depth's cost is visible before the first capture
             // R170: wired HERE, not in XAML — SelectionChanged fires while
             // InitializeComponent is still building the tree, when HintText
@@ -367,7 +373,7 @@ namespace Enf.OcsFFT.App.Views
                 TriggerLanes.Children.Add(new TextBlock
                 {
                     Text = "D" + lane,
-                    ToolTip = lane < 8 ? "Port H, PH" + (8 + lane) : (lane < LogicLaws.GroupLanes ? "Port D, PD" + (lane - 6) : "not a lane this board samples"),
+                    ToolTip = LanePinName(lane),
                     FontSize = 10,
                     VerticalAlignment = VerticalAlignment.Center,
                     Margin = new Thickness(lane == 0 ? 0 : 6, 0, 2, 0),
@@ -520,6 +526,227 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        /// <summary>R174.2: the Lanes page — one row per lane with its MCU pin,
+        /// its enable tick and its own glitch width. Built in code (the
+        /// trigger strip's idiom) so the pin names have ONE source
+        /// (LanePinName) instead of a copy in XAML.</summary>
+        private void BuildLaneSetup()
+        {
+            if (LaneSetupList == null || LaneSetupList.Children.Count > 0) return;
+            _laneSetupSilent = true;
+            for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
+            {
+                var row = new WrapPanel { Margin = new Thickness(0, 1, 0, 1) };
+                var tick = new CheckBox
+                {
+                    IsChecked = lane < LogicLaws.GroupLanes,
+                    MinWidth = 18,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    ToolTip = lane < LogicLaws.GroupLanes
+                        ? "Read this lane: it is painted, decoded and its statistics counted."
+                        : "This lane is not on the board's census (D0..D13 is what the port reads)."
+                };
+                _laneEnable[lane] = tick;
+                _laneOn[lane] = lane < LogicLaws.GroupLanes;
+                tick.Checked += OnLaneEnableChanged;
+                tick.Unchecked += OnLaneEnableChanged;
+                if (lane >= LogicLaws.GroupLanes) tick.IsEnabled = false;
+                row.Children.Add(tick);
+                var name = new TextBlock
+                {
+                    Text = LanePinName(lane),
+                    FontFamily = new FontFamily("Consolas"),
+                    FontSize = 11,
+                    MinWidth = 150,
+                    Margin = new Thickness(2, 0, 6, 0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Foreground = TryFindResource("Brush.Text") as System.Windows.Media.Brush
+                };
+                _laneNameText[lane] = name;
+                row.Children.Add(name);
+                if (lane < LogicLaws.GroupLanes)
+                {
+                    var box = new TextBox
+                    {
+                        Text = "0",
+                        MinWidth = 58,
+                        FontSize = 11,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        ToolTip = "Smallest pulse this lane believes, in µs. 0 = no filter (the default). A narrower pulse is noise: it is absorbed and the drawn line stays continuous."
+                    };
+                    _laneFilter[lane] = box;
+                    box.TextChanged += OnLaneFilterChanged;
+                    row.Children.Add(box);
+                    row.Children.Add(new TextBlock
+                    {
+                        Text = " \u00b5s",
+                        FontSize = 10,
+                        Margin = new Thickness(3, 0, 8, 0),
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Foreground = TryFindResource("Brush.TextDim") as System.Windows.Media.Brush
+                    });
+                    var edges = new TextBlock
+                    {
+                        Text = "",
+                        FontFamily = new FontFamily("Consolas"),
+                        FontSize = 10,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Foreground = TryFindResource("Brush.TextDim") as System.Windows.Media.Brush
+                    };
+                    _laneEdgeText[lane] = edges;
+                    row.Children.Add(edges);
+                }
+                LaneSetupList.Children.Add(row);
+            }
+            _laneSetupSilent = false;
+            UpdateLaneFilterText();
+        }
+
+        /// <summary>Which lanes the chart draws: the tick AND the board's
+        /// census. A lane that is off keeps its place in the rail (dimmed),
+        /// so the picture never renumbers under the user.</summary>
+        private bool[] LaneVisibility()
+        {
+            var map = new bool[ChannelCatalog.DigitalInputCount];
+            for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
+            {
+                map[lane] = _laneOn[lane] && lane < LogicLaws.GroupLanes;
+            }
+            return map;
+        }
+
+        private void UpdateLaneEdgeCounts(uint[] words)
+        {
+            if (words == null) return;
+            for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
+            {
+                if (_laneEdgeText[lane] == null) continue;
+                _laneEdgeText[lane].Text = _laneOn[lane]
+                    ? LogicFilter.EdgesOf(words, lane).ToString("N0", CultureInfo.InvariantCulture) + " edges"
+                    : "off";
+            }
+            UpdateLaneFilterText();
+        }
+
+        /// <summary>The ONE place a lane's MCU pin is written down: Port H's
+        /// high byte is D0..D7 = PH8..PH15, Port D's PD2..PD7 are
+        /// D8..D13 (PD0/PD1 are SDRAM and are never touched).</summary>
+        private static string LanePinName(int lane)
+        {
+            if (lane < 8) return "D" + lane.ToString(CultureInfo.InvariantCulture)
+                + " \u00b7 PH" + (8 + lane).ToString(CultureInfo.InvariantCulture);
+            if (lane < LogicLaws.GroupLanes) return "D" + lane.ToString(CultureInfo.InvariantCulture)
+                + " \u00b7 PD" + (lane - 6).ToString(CultureInfo.InvariantCulture);
+            return "D" + lane.ToString(CultureInfo.InvariantCulture) + " \u00b7 not on this board";
+        }
+
+        private void OnLaneEnableChanged(object sender, RoutedEventArgs e)
+        {
+            if (_laneSetupSilent) return;
+            ReadLaneSetup();
+            RepublishWithLaneSetup();
+        }
+
+        private void OnLaneFilterChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_laneSetupSilent) return;
+            ReadLaneSetup();
+            RepublishWithLaneSetup();
+        }
+
+        private void OnLaneAllOn(object sender, RoutedEventArgs e)
+        {
+            SetAllLanes(true);
+        }
+
+        private void OnLaneAllOff(object sender, RoutedEventArgs e)
+        {
+            SetAllLanes(false);
+        }
+
+        private void SetAllLanes(bool on)
+        {
+            _laneSetupSilent = true;
+            for (int lane = 0; lane < LogicLaws.GroupLanes; lane++)
+            {
+                if (_laneEnable[lane] != null) _laneEnable[lane].IsChecked = on;
+            }
+            _laneSetupSilent = false;
+            ReadLaneSetup();
+            RepublishWithLaneSetup();
+        }
+
+        private void OnLaneClearFilter(object sender, RoutedEventArgs e)
+        {
+            _laneSetupSilent = true;
+            for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
+            {
+                if (_laneFilter[lane] != null) _laneFilter[lane].Text = "0";
+            }
+            _laneSetupSilent = false;
+            ReadLaneSetup();
+            RepublishWithLaneSetup();
+        }
+
+        /// <summary>Read the page into the two arrays the law reads. A box
+        /// that does not parse keeps its previous width and is marked
+        /// (never silently zeroed — his «نباید الکی نویز نبینم»).</summary>
+        private void ReadLaneSetup()
+        {
+            for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
+            {
+                if (_laneEnable[lane] != null)
+                {
+                    _laneOn[lane] = _laneEnable[lane].IsChecked == true
+                        && lane < LogicLaws.GroupLanes;
+                }
+                double us;
+                if (_laneFilter[lane] != null)
+                {
+                    string text = (_laneFilter[lane].Text ?? "").Trim();
+                    if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out us)
+                        && us >= 0)
+                    {
+                        _laneMinSamples[lane] = LogicFilter.SamplesFor(us, (int)Math.Round(Fs));
+                    }
+                    else if (text.Length == 0)
+                    {
+                        _laneMinSamples[lane] = 0;    // an emptied box is off
+                    }
+                }
+            }
+            UpdateLaneFilterText();
+        }
+
+        private void UpdateLaneFilterText()
+        {
+            if (LaneFilterText == null) return;
+            int active = 0;
+            for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
+            {
+                if (_laneMinSamples[lane] > 1) active++;
+            }
+            LaneFilterText.Text = active == 0
+                ? "no filter on any lane"
+                : active.ToString(CultureInfo.InvariantCulture) + " lane(s) filtered"
+                  + (_laneSuppressed > 0
+                      ? " \u00b7 " + _laneSuppressed.ToString("N0", CultureInfo.InvariantCulture)
+                        + " pulse(s) removed from the last record"
+                      : "");
+        }
+
+        /// <summary>Apply the page to the record already on screen: the SAME
+        /// door the live view uses, so a tick or a width never has to wait
+        /// for a new capture.</summary>
+        private void RepublishWithLaneSetup()
+        {
+            if (_rawWords != null && _rawWords.Length > 1)
+            {
+                PublishCapture(_rawWords, _rawWords.Length,
+                    "the same record, re-read with the lane setup");
+            }
+        }
+
         /// <summary>The chart's window, mirrored into the glass.</summary>
         private void SyncRecordNavigator()
         {
@@ -570,6 +797,8 @@ namespace Enf.OcsFFT.App.Views
                 lock (_liveGate) { all = _liveRecord.Snapshot(); }
                 if (all.Length > 1)
                 {
+                    all = LogicFilter.Apply(all, ChannelCatalog.DigitalInputCount,
+                        _laneMinSamples, out _laneSuppressed);
                     LaneChart.ShowCapture(all, _liveRate, 0.0);
                     LaneChart.SetViewWindow(0, span, false);
                 }
@@ -731,6 +960,11 @@ namespace Enf.OcsFFT.App.Views
                     if (lane >= lanes)
                     {
                         ignoredQualifiers++;      // a lane this capture does not sample
+                        continue;
+                    }
+                    if (!_laneOn[lane])
+                    {
+                        ignoredQualifiers++;      // R174.2: a lane the LANE PAGE reads as off
                         continue;
                     }
                     triggerMask |= (ushort)(1 << lane);
@@ -1122,7 +1356,18 @@ namespace Enf.OcsFFT.App.Views
         /// are set up by the same code, in the same order, every time.</summary>
         private void PublishCapture(uint[] words, int depth, string sourceName)
         {
-            _capture = new LogicCapture(words, Fs, ChannelCatalog.DigitalInputCount);
+            // R174.2: the LANE PAGE is applied HERE, at the one door every
+            // record walks through (a capture, a session, the live freeze, a
+            // tick or a width change). The board's raw record is kept so a
+            // change never needs a new capture, and the exports keep reading
+            // the same filtered words the chart drew — one record, never a
+            // picture that disagrees with the decode.
+            _rawWords = words;
+            uint[] shown = LogicFilter.Apply(words, ChannelCatalog.DigitalInputCount,
+                _laneMinSamples, out _laneSuppressed);
+            LaneChart.SetVisibleLanes(LaneVisibility());
+            UpdateLaneEdgeCounts(shown);
+            words = shown;
             _laneEdgeCache.Clear();   // R106: the edge cache dies with its capture
             LaneChart.ShowCapture(words, Fs);   // R85 (S17b5-01/02): the budget FIFO + the pixel-bounded payload — a dense lane can no longer wrap the FIFO and lose its head
             // R157: the WHOLE record, with a density profile, so a deep
@@ -1432,6 +1677,14 @@ namespace Enf.OcsFFT.App.Views
                 tail = _liveRecord.Tail(LiveViewSamples);
             }
             if (tail.Length < 2) return;
+            // R174.2: the live view reads the same lane page as a capture —
+            // the filter and the ticks are not a still-picture luxury.
+            int liveSuppressed;
+            tail = LogicFilter.Apply(tail, ChannelCatalog.DigitalInputCount,
+                _laneMinSamples, out liveSuppressed);
+            _laneSuppressed = liveSuppressed;
+            LaneChart.SetVisibleLanes(LaneVisibility());
+            UpdateLaneEdgeCounts(tail);
             // R174.1: the paint lands at the samples' OWN time on the axis, so
             // the window advances instead of the signal crawling under a
             // fixed axis (his «انگار سیگنال داره روی نمودار حرکت می‌کنه»).

@@ -8363,3 +8363,27 @@ pins (D14/D15 dimmed — the board has 14).
 
 **Still open.** Per-lane enable (the wire granularity is the group mask) and the
 per-lane noise/glitch filter — the next round.
+
+---
+
+## R174.2 — 2026-10-23 — the per-lane page and the noise filter (0.1.279)
+
+His two asks in the same breath: a **tick** per lane and a **noise filter** per
+lane. The Lanes page in the right dock carries both: `D0 · PH8` … `D13 · PD7`
+(one home for the map; D14/D15 named as what this board cannot read), a tick
+that dims the chart lane, skips the trigger and stops the decode, and a µs box
+that sets that lane's **minimum pulse width**.
+
+The filter is a Core law (`LogicFilter.Apply`): a narrower pulse is absorbed
+into the level before it (the line stays continuous, the decoder sees the same
+clean record), a pulse at or above the width keeps **both** edges at their
+exact samples (a delayed decision, never a shifted edge), and width 0 returns
+the very same array. It is per lane, the record's length never changes, the raw
+record is retained so a change re-reads what is held, and the page states what
+it changed (`N filtered · M pulses removed`).
+
+Wire honesty: the tick cannot shrink the board's transfer — the protocol's
+granularity is the group mask — so it saves painting, decoding and analysis.
+
+**Batteries.** mirror_r174_2 **10/10** · mirror_r174_1 15/15 · mirror_r174
+12/12 · static all passed · verify_checkout CURRENT.
