@@ -8464,3 +8464,21 @@ so instead of measuring what nobody reads.
 
 **Batteries.** mirror_r174_6 **8/8** · static check clean · verify_checkout
 CURRENT.
+
+---
+
+## R174.7 — 2026-10-23 — the two named open items, proven (0.1.284)
+
+The two things this session kept naming as next were laws of the chart
+already: the X-axis window is the record's own span (a fixed number of
+seconds did not survive a depth or a rate change — R174.1's root), and a view
+change re-emits EVERY lane from the new window (`EmitLanesForRange` walks all
+lanes, so no lane paints the previous window's edges). The live follow rides
+the same wiring: a user view change releases it, End re-arms it, and its own
+programmatic push does not.
+
+This round pins them rather than rebuilding them: a 12-pin mirror, two
+self-test cards, and static checks on the C# that carries each law.
+
+**Batteries.** mirror_r174_7 **12/12** · static check clean · verify_checkout
+CURRENT.

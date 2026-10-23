@@ -40909,6 +40909,17 @@ steps:
                 SelfTest.Check(r174Unit * 4L == 2400L && r174Unit * 2L == 1200L
                     && r174Unit * 2L != r174Unit,
                     "R174: periods 1 / 2 / 4 are three different windows (the control finally multiplies)");
+                // ---- R174.7: the two named open items, pinned
+                // (1) the chart's X window is the RECORD's own span — a
+                //     depth or a rate change moves it; (2) a view change
+                //     re-emits EVERY lane from the new window.
+                SelfTest.Check(LogicLaws.SecondsFor(24576, 1000000.0)
+                    == 24576 / 1000000.0,
+                    "R174.7: a record's window is its own span (depth / rate), never a constant");
+                SelfTest.Check(LogicLaws.SecondsFor(262144, 100000.0)
+                    == 262144 / 100000.0,
+                    "R174.7: the same law at another rate (the window follows the rate)");
+
                 // ---- R174.6: the glass box measures with the SAME law
                 // His rule all along: two engines that measure one thing will
                 // drift, and the screen is what he believes. A window that

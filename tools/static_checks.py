@@ -26740,6 +26740,76 @@ def check_r174_6_glass_measure():
     return problems
 
 
+
+def check_r174_7_view_and_lanes():
+    """R174.7 — the two named open items, proven rather than assumed.
+
+    (1) the chart's X-axis window is the RECORD's own span (a fixed number
+        of seconds did not survive a depth or a rate change — R174.1's
+        root); (2) a view change re-emits EVERY lane from the new window
+        (a window change that left one lane's edges stale is the "the
+        picture and the readout disagree" bug). Both are laws of the
+        DigitalLaneChart; this pins the C# that carries them.
+    """
+    problems = []
+    chart = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views",
+                                   "DigitalLaneChart.xaml.cs")).decode("utf-8-sig")
+    for token, why in (
+            ("for (int lane = 0; lane < LaneCount; lane++)",
+             "the emit walks EVERY lane (all lanes update together)"),
+            ("ScheduleLaneLod();   // R85: re-derive the lanes from the retained words at this density",
+             "a view change re-derives the lanes"),
+            ("double spanSeconds = t0 + (n - 1) * dt;",
+             "the window is the retained capture's own span"),
+            ("SetDataEnd(t0 + words.Length / sampleRateHz, null);",
+             "the end of data is the record's own end"),
+            ("public double MaxViewSeconds",
+             "the view clamp rides the data extent")):
+        if token not in chart:
+            problems.append("R174.7: the chart must carry " + why)
+
+    la = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                "LogicAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
+    for token, why in (
+            ("double span = _capture.SampleCount / _capture.SampleRateHz;",
+             "Fit uses the record's own span"),
+            ("_liveFollow = false;",
+             "a user view change releases the live follow"),
+            ("_liveFollow = true;",
+             "End re-arms the follow")):
+        if token not in la:
+            problems.append("R174.7: the analyzer must carry " + why)
+
+    laws = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals",
+                                  "LogicLaws.cs")).decode("utf-8-sig")
+    if "SecondsFor" not in laws:
+        problems.append("R174.7: LogicLaws.SecondsFor is the one span law")
+
+    cards = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
+                                   "SelfTestCases.cs")).decode("utf-8-sig")
+    if "R174.7: a record's window is its own span" not in cards:
+        problems.append("R174.7: the self-test must keep the span card")
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r174_7_view_and_lanes.py")
+    if not os.path.exists(mirror):
+        problems.append("R174.7: tools/mirrors/mirror_r174_7_view_and_lanes.py is missing")
+    else:
+        import subprocess as _sp
+        import sys as _sys
+        try:
+            r = _sp.run([_sys.executable, mirror], capture_output=True, text=True, timeout=60)
+            if "12/12" not in (r.stdout or ""):
+                problems.append("R174.7: the mirror did not pass 12/12:\n%s" % (r.stdout or "")[-700:])
+        except Exception as ex:
+            problems.append("R174.7: the mirror crashed: %r" % (ex,))
+
+    ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App",
+                                 "OcsFFT.App.csproj")).decode("utf-8-sig")
+    if not app_version_at_least(ver, "0.1.284"):
+        problems.append("the app version must be 0.1.284 or newer")
+    return problems
+
+
 CHECKS.extend([
     ("R264 the realtime round (the math mid-run anchor + the idempotent cursors + the ride's killer fix + the overview checkboxes + the FULL ADC chain to the real register)", check_r264_realtime_round),
     ("R265 the IFFT realtime round (the one-sided gate + the mid-flight belt + the ADC register readback + the Auto-scale Y move)", check_r265_ifft_realtime_round),
@@ -39778,6 +39848,7 @@ def check_r159_plan_text_csv_and_resume():
 CHECKS.extend([
     ("R169 his core self-test's ONE failure (`[FAIL] UNCAUGHT The lock meter (GPT-F15) — ArgumentException: A DC motor needs a PWM pin and a direction pin`): the WIRE was right and the CARD was impossible — it handed a DC slot ONE pin and expected the PWM + DIR pair back, a fixture that could never match the law it existed to prove (MotorPlanner claims two outputs; the panel's own tooltip says so). The fixture is a real two-pin slot on ONE timer now (TIM1 CH1 PA8 PWM + TIM1 CH2 PB14 DIR), and the law behind it got the round's second half: every DC refusal is NAMED and reports how many pins the slot actually carries, two pins on DIFFERENT timers refuse (the DIR line rides the PWM timer's ARR — two timers would program a period nobody chose), and a null slot / null pin entry each refuse as themselves instead of surfacing as an NRE. The failure finally became three CARDS — the honest plan, the one-pin refusal read out of its own message, and the two-timer refusal — so the shape can never regress into an uncaught exception again", check_r169_dc_fixture_and_named_refusals),
     ("R170 the analyzer-as-an-instrument round (his four orders + his bench bug): the board source is the DEFAULT and the window opens the session ITSELF (no Digital Output detour); the capture is LIVE into a host-side ring whose memory the user picks — 100 MB / 1 GB / 10 GB / 100 GB, newest samples kept, the drop counted; Pattern out leaves the rail and the menu (its surface lives in Digital Output); and his `status 0x03 (bad parameter) ... this flash predates the logic engine` is what it always was — the settle window was the fill time EXACTLY, an empty record answers ENF_ST_PARAM from LOGIC_BLOCK, and the window blamed the board. SettleMsFor = fill + max(25 ms, fill/4), one honest retry, and only status 0x07 may mention the flash age. Mirror: mirror_r170_live_record.py (17)", check_r170_live_analyzer_round),
+    ("R174.7 the two named open items, proven rather than assumed: (1) the chart's X-axis window is the RECORD's own span — a fixed number of seconds did not survive a depth or a rate change (R174.1's root); (2) a view change re-emits EVERY lane from the new window — a window change that left one lane's edges stale is the picture/readout disagreement bug. The mirror models both in Python (12 pins: the span law across depths and rates, the axis unit follows the span, the zoom re-emits all fourteen lanes, a flat lane still gets its own edge list, the live follow releases on a user view change and re-arms on End, and the follow's own programmatic push does NOT release it). Mirror: mirror_r174_7_view_and_lanes.py (12)", check_r174_7_view_and_lanes),
     ("R174.6 the glass measurement reaches the same law as the table (his round-long rule: two engines that measure one thing drift, and the screen is what he believes). The card estimated the frequency as (edges / 2) / span — 20 % wrong on a 2.5-period window and blind to any non-50 % duty — summed the runs the region CUT into its min/mean/max, and printed a fat 0 where nothing could be measured. It now calls LaneMeasurements.MeasureRange: complete pulses only, the frequency from the periods INSIDE the window (n/a when there is none, never 0 Hz), the duty as the window's own proportion with its resolution stated, and the lane list is the board's fourteen lanes by MCU pin, with a switched-off lane answering honestly instead of measuring what nobody reads. Mirror: mirror_r174_6_glass_measure.py (8)", check_r174_6_glass_measure),
     ("R174.5 the per-lane measurement table he ordered («اینا را هم بایستی وقت داده بشن با داده واقعی»): the Lane stats tab printed SAMPLE COUNTS and measured every lane including the ones switched off. It now runs LaneMeasurements' own report (the R154 law: complete pulses only, NaN where nothing can be measured) over the lanes the Lanes page READS, formats every time in the unit that fits it (us/ms/s, never a bare count), names the lane by its MCU pin, and writes the same table as CSV — twenty named columns, seconds everywhere, `n/a` as the only cannot-measure, the rate and each lane's pin in the header. Mirror: mirror_r174_5_lane_measure.py (9)", check_r174_5_lane_measure),
     ("R174.4 the analyzer's left panel as an instrument: the RATE is a real control now (his bench saw one duration for every depth because the record was always the same tail — the duration is depth / rate, and the rate belongs on the panel: 1 kS/s .. 10 MS/s, inside the board's own window, refused while Live runs so a record is never re-labelled, with the depth readout, the decoders' options and every lane's microsecond filter width re-derived at the new rate), and the lanes are grouped by the PORT that reads them («این ۷ تا رو یه پورت، اون ۵ تا رو یه پورت»): PORT H — PH8..PH15 (D0..D7), PORT D — PD2..PD7 (D8..D13, PD0/PD1 the SDRAM's), and NOT ON THIS BOARD for D14/D15 — the trigger strip built for the fourteen real lanes only. Mirror: mirror_r174_4_rate_and_ports.py (11)", check_r174_4_rate_and_ports),
