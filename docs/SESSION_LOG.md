@@ -8443,3 +8443,24 @@ rate and the pins in the header, the lane mask honoured. **Measure lanes** and
 
 **Batteries.** mirror_r174_5 **9/9** · static all passed · verify_checkout
 CURRENT.
+
+---
+
+## R174.6 — 2026-10-23 — the glass box measures with the table's own law (0.1.283)
+
+Two engines measuring one thing drift; the screen is what he believes. The
+«add measurement» card and the Lane stats table both measured lanes and
+disagreed: the card estimated the frequency as (edges / 2) / span (20 % off on
+a 2.5-period window, blind to any duty but 50 %), summed the runs the region
+cut into its min/mean/max, printed a fat 0 where nothing could be measured, and
+offered every lane including the switched-off ones.
+
+`LaneMeasurements.MeasureRange(capture, lane, first, last)` is the table's law
+windowed: complete pulses only, n/a where nothing is measurable, the frequency
+from the periods inside the window, the duty as the window's own proportion
+with its resolution. The card calls it, so the two views are identical. The
+lane list is the board's fourteen lanes by MCU pin; a switched-off lane says
+so instead of measuring what nobody reads.
+
+**Batteries.** mirror_r174_6 **8/8** · static check clean · verify_checkout
+CURRENT.

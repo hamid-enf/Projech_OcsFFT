@@ -40909,6 +40909,31 @@ steps:
                 SelfTest.Check(r174Unit * 4L == 2400L && r174Unit * 2L == 1200L
                     && r174Unit * 2L != r174Unit,
                     "R174: periods 1 / 2 / 4 are three different windows (the control finally multiplies)");
+                // ---- R174.6: the glass box measures with the SAME law
+                // His rule all along: two engines that measure one thing will
+                // drift, and the screen is what he believes. A window that
+                // cuts both ends must report only the complete pulses it
+                // holds, and a window with no period has NO frequency.
+                var r1746Words = new uint[4000];
+                for (int r1746I = 0; r1746I < 4000; r1746I++)
+                {
+                    r1746Words[r1746I] = ((r1746I % 1000) >= 500) ? 1u : 0u;   // 1 kHz, 50 %
+                }
+                var r1746Capture = new LogicCapture(r1746Words, 1000000.0, 16);
+                LaneMeasurementReport r1746Mid = LaneMeasurements.MeasureRange(r1746Capture, 0, 1000, 2999);
+                SelfTest.Check(Math.Abs(r1746Mid.FrequencyHz - 1000.0) < 1e-6
+                    && Math.Abs(r1746Mid.DutyCyclePercent - 50.0) < 1e-9,
+                    "R174.6: a window of a clean square reads the same frequency and duty as the record",
+                    "f=" + r1746Mid.FrequencyHz.ToString("0.###", CultureInfo.InvariantCulture));
+                LaneMeasurementReport r1746Tiny = LaneMeasurements.MeasureRange(r1746Capture, 0, 2400, 2401);
+                SelfTest.Check(double.IsNaN(r1746Tiny.FrequencyHz),
+                    "R174.6: a window with no complete period has NO frequency (n/a, not 0 Hz)");
+                LaneMeasurementReport r1746Cut = LaneMeasurements.MeasureRange(r1746Capture, 0, 1500, 2500);
+                SelfTest.Check(r1746Cut.HighCount == r1746Cut.RisingCount - 1,
+                    "R174.6: a window that cuts both ends counts only the COMPLETE pulses it holds",
+                    "highs=" + r1746Cut.HighCount.ToString(CultureInfo.InvariantCulture)
+                    + " rising=" + r1746Cut.RisingCount.ToString(CultureInfo.InvariantCulture));
+
                 // ---- R174.5: the per-lane measurement table
                 // His order: the lanes must be measured against the real
                 // record in real units. The table's own contract: seconds,

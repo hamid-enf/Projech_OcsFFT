@@ -220,6 +220,115 @@ namespace Enf.OcsFFT.Core.Signals
             return report;
         }
 
+        /// <summary>R174.6 (his «add measurement» panel, and the rule that has
+        /// held all along: the card and the table may never disagree): the
+        /// SAME report, measured inside a SAMPLE WINDOW — the glass box on the
+        /// chart.
+        ///
+        /// The two honesty rules of the whole-round table still hold, and one
+        /// new one names what a window IS:
+        ///   * complete pulses only — a pulse the window cuts is not in the
+        ///     min/mean/max (it is still part of the window's proportion);
+        ///   * NaN = not measurable — a window with no complete period has no
+        ///     frequency (not 0 Hz), a window with no complete high pulse has
+        ///     no high statistics (not 0 s);
+        ///   * the DUTY of a window is the WINDOW'S OWN proportion (high
+        ///     samples / window samples), because that is the question a
+        ///     window asks; the record's duty keeps the rise-to-rise span law
+        ///     (R149). Both carry the count's own resolution.</summary>
+        public static LaneMeasurementReport MeasureRange(LogicCapture capture, int lane,
+                                                          int firstSample, int lastSample)
+        {
+            if (capture == null)
+            {
+                throw new ArgumentNullException("capture");
+            }
+            if (lane < 0 || lane >= capture.LaneCount)
+            {
+                throw new ArgumentOutOfRangeException("lane");
+            }
+            int n = capture.SampleCount;
+            if (n <= 0) throw new ArgumentException("The capture holds no samples.");
+            int i0 = Math.Max(0, Math.Min(n - 1, firstSample));
+            int i1 = Math.Max(i0, Math.Min(n - 1, lastSample));
+            var report = new LaneMeasurementReport();
+            if (i1 - i0 < 2)
+            {
+                report.FrequencyHz = double.NaN;
+                report.HighMinSeconds = report.HighMaxSeconds = report.HighMeanSeconds = report.HighStdSeconds = double.NaN;
+                report.LowMinSeconds = report.LowMaxSeconds = report.LowMeanSeconds = report.LowStdSeconds = double.NaN;
+                report.PeriodMinSeconds = report.PeriodMaxSeconds = report.PeriodMeanSeconds = report.PeriodStdSeconds = double.NaN;
+                report.DutyCyclePercent = double.NaN;
+                report.DutyResolutionPercent = double.NaN;
+                report.FirstEdgeSeconds = double.NaN;
+                report.LastEdgeSeconds = double.NaN;
+                return report;
+            }
+            double fs = capture.SampleRateHz;
+            var edgeSamples = new List<int>();
+            var edgeRising = new List<bool>();
+            int level = capture.Level(lane, i0);
+            long highSamples = 0;
+            for (int i = i0; i <= i1; i++)
+            {
+                int here = capture.Level(lane, i);
+                if (here == 1) highSamples++;
+                if (i > i0 && here != level)
+                {
+                    edgeSamples.Add(i);
+                    edgeRising.Add(here == 1);
+                }
+                level = here;
+            }
+            report.EdgeCount = edgeSamples.Count;
+            foreach (bool rising in edgeRising)
+            {
+                if (rising) report.RisingCount++;
+            }
+            report.FallingCount = report.EdgeCount - report.RisingCount;
+
+            var highs = new List<double>();
+            var lows = new List<double>();
+            for (int e = 0; e + 1 < edgeSamples.Count; e++)
+            {
+                double width = (edgeSamples[e + 1] - edgeSamples[e]) / fs;
+                if (edgeRising[e]) highs.Add(width);
+                else lows.Add(width);
+            }
+            var periods = new List<double>();
+            int previousRise = -1;
+            for (int e = 0; e < edgeSamples.Count; e++)
+            {
+                if (!edgeRising[e]) continue;
+                if (previousRise >= 0) periods.Add((edgeSamples[e] - previousRise) / fs);
+                previousRise = edgeSamples[e];
+            }
+            report.HighCount = highs.Count;
+            report.LowCount = lows.Count;
+            report.PeriodCount = periods.Count;
+            report.HighMinSeconds = MinOf(highs);
+            report.HighMaxSeconds = MaxOf(highs);
+            report.HighMeanSeconds = MeanOf(highs);
+            report.HighStdSeconds = StdOf(highs);
+            report.LowMinSeconds = MinOf(lows);
+            report.LowMaxSeconds = MaxOf(lows);
+            report.LowMeanSeconds = MeanOf(lows);
+            report.LowStdSeconds = StdOf(lows);
+            report.PeriodMinSeconds = MinOf(periods);
+            report.PeriodMaxSeconds = MaxOf(periods);
+            report.PeriodMeanSeconds = MeanOf(periods);
+            report.PeriodStdSeconds = StdOf(periods);
+            long spanSamples = i1 - i0 + 1;
+            report.DutyCyclePercent = 100.0 * highSamples / spanSamples;
+            report.DutyResolutionPercent = 100.0 / spanSamples;
+            report.FrequencyHz = periods.Count > 0
+                ? 1.0 / MeanOf(periods)
+                : double.NaN;
+            report.FirstEdgeSeconds = edgeSamples.Count > 0 ? edgeSamples[0] / fs : double.NaN;
+            report.LastEdgeSeconds = edgeSamples.Count > 0 ? edgeSamples[edgeSamples.Count - 1] / fs : double.NaN;
+            return report;
+        }
+
         // ---- NaN-honest statistics ---------------------------------------
 
         private static double MinOf(List<double> values)

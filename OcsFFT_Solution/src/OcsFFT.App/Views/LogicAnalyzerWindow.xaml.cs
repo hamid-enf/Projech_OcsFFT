@@ -2164,12 +2164,14 @@ namespace Enf.OcsFFT.App.Views
 
         private MeasureCard BuildMeasureCard(int regionId)
         {
+            // R174.6: the card's lane list is the BOARD's fourteen lanes and
+            // each item names its MCU pin (one map, the same as the rail).
             var laneBox = new ComboBox { MinWidth = 58, FontSize = 11 };
-            for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
+            for (int lane = 0; lane < LogicLaws.GroupLanes; lane++)
             {
-                laneBox.Items.Add(ChannelCatalog.DigitalInputName(lane));
+                laneBox.Items.Add(LanePinName(lane));
             }
-            laneBox.SelectedIndex = Math.Max(0, Math.Min(ChannelCatalog.DigitalInputCount - 1,
+            laneBox.SelectedIndex = Math.Max(0, Math.Min(LogicLaws.GroupLanes - 1,
                 LaneCombo.SelectedIndex));
             var card = new MeasureCard { RegionId = regionId, LaneBox = laneBox };
             var title = new TextBlock
@@ -2230,10 +2232,18 @@ namespace Enf.OcsFFT.App.Views
             foreach (MeasureCard card in _measureCards) RefreshMeasureCard(card);
         }
 
-        /// <summary>Read the card's lane inside its glass region — the
-        /// runs, the edges, the frequency and the duty (the edge-clipped
-        /// partial runs count as-is: a region is a WINDOW, not a capture
-        /// boundary).</summary>
+        /// <summary>R174.6 (his «add measurement» card, measured the way the
+        /// table is): the card reads its lane inside the glass region through
+        /// LaneMeasurements.MeasureRange — ONE law with the Lane stats table,
+        /// so the two can never show different numbers for the same window.
+        ///
+        /// The old card had three defects: it estimated the frequency as
+        /// half the edge count over the span (blind to an odd count and to a
+        /// non-50 % duty), it summed the clipped partial runs into the
+        /// min/mean/max, and it printed a fat 0 where nothing could be
+        /// measured. Now: complete pulses only, NaN reads as n/a, and the
+        /// duty is the window's own proportion with its resolution stated.
+        /// </summary>
         private void RefreshMeasureCard(MeasureCard card)
         {
             if (card == null || card.Stats == null) return;
@@ -2246,85 +2256,48 @@ namespace Enf.OcsFFT.App.Views
             }
             int lane = Math.Max(0, Math.Min(ChannelCatalog.DigitalInputCount - 1,
                 card.LaneBox.SelectedIndex));
+            if (lane < _laneOn.Length && !_laneOn[lane])
+            {
+                card.Stats.Text = LanePinName(lane)
+                    + " is switched off on the Lanes page \u2014 nothing is read there.";
+                return;
+            }
             double dt = 1.0 / _capture.SampleRateHz;
             int i0 = Math.Max(0, (int)Math.Ceiling(a / dt));
             int i1 = Math.Min(_capture.SampleCount - 1, (int)Math.Floor(b / dt));
-            if (i1 - i0 < 2) { card.Stats.Text = "region too small"; return; }
+            if (i1 - i0 < 2) { card.Stats.Text = "region too small (two samples at least)"; return; }
 
-            int level = _capture.Level(lane, i0);
-            long edges = 0;
-            int highRuns = 0, lowRuns = 0;
-            double tHigh = 0, tLow = 0, minHigh = double.MaxValue, maxHigh = 0, minLow = double.MaxValue, maxLow = 0;
-            int runStart = i0;
-            for (int i = i0 + 1; i <= i1; i++)
-            {
-                int lv = _capture.Level(lane, i);
-                if (lv != level)
-                {
-                    AddRun(level, (i - runStart) * dt, ref tHigh, ref tLow,
-                        ref minHigh, ref maxHigh, ref minLow, ref maxLow);
-                    if (level == 1) highRuns++; else lowRuns++;
-                    edges++;
-                    level = lv;
-                    runStart = i;
-                }
-            }
-            AddRun(level, (i1 - runStart) * dt, ref tHigh, ref tLow,
-                ref minHigh, ref maxHigh, ref minLow, ref maxLow);   // the trailing partial run
-            if (level == 1) highRuns++; else lowRuns++;
-            double span = (i1 - i0) * dt;
-            double freq = span > 0 ? (edges / 2.0) / span : 0;
-            double duty = (tHigh + tLow) > 0 ? tHigh / (tHigh + tLow) * 100.0 : 0.0;
-            double meanHigh = highRuns > 0 ? tHigh / highRuns : 0;
-            double meanLow = lowRuns > 0 ? tLow / lowRuns : 0;
+            LaneMeasurementReport r = LaneMeasurements.MeasureRange(_capture, lane, i0, i1);
             card.Stats.Text =
-                "f " + FormatMeasureHz(freq)
-                + " \u00b7 duty " + duty.ToString("F1", CultureInfo.InvariantCulture) + " %"
-                + " \u00b7 edges " + edges.ToString(CultureInfo.InvariantCulture)
-                + "\nT1 " + FormatMeasureSec(tHigh)
-                + " (min " + FormatMeasureSec(minHigh == double.MaxValue ? 0 : minHigh)
-                + " \u00b7 mean " + FormatMeasureSec(meanHigh)
-                + " \u00b7 max " + FormatMeasureSec(maxHigh) + ")"
-                + "\nT0 " + FormatMeasureSec(tLow)
-                + " (min " + FormatMeasureSec(minLow == double.MaxValue ? 0 : minLow)
-                + " \u00b7 mean " + FormatMeasureSec(meanLow)
-                + " \u00b7 max " + FormatMeasureSec(maxLow) + ")";
+                "f " + (double.IsNaN(r.FrequencyHz) ? "n/a" : PatternTruth.FormatHz(r.FrequencyHz))
+                + " \u00b7 duty " + MeasureNum(r.DutyCyclePercent, "F2") + " %"
+                + " (\u00b1" + MeasureNum(r.DutyResolutionPercent, "F2") + ")"
+                + " \u00b7 edges " + r.EdgeCount.ToString(CultureInfo.InvariantCulture)
+                + "\nT1 min/mean/max " + Widths(r.HighMinSeconds, r.HighMeanSeconds, r.HighMaxSeconds)
+                + "\nT0 min/mean/max " + Widths(r.LowMinSeconds, r.LowMeanSeconds, r.LowMaxSeconds)
+                + "\nperiod " + Widths(r.PeriodMinSeconds, r.PeriodMeanSeconds, r.PeriodMaxSeconds)
+                + " (sd " + MeasureSec(r.PeriodStdSeconds) + ")";
         }
 
-        private static void AddRun(int level, double seconds,
-            ref double tHigh, ref double tLow,
-            ref double minHigh, ref double maxHigh, ref double minLow, ref double maxLow)
+        /// <summary>n/a when it cannot be measured — never a fabricated 0.</summary>
+        private static string MeasureNum(double value, string format)
         {
-            if (level == 1)
-            {
-                tHigh += seconds;
-                if (seconds < minHigh) minHigh = seconds;
-                if (seconds > maxHigh) maxHigh = seconds;
-            }
-            else
-            {
-                tLow += seconds;
-                if (seconds < minLow) minLow = seconds;
-                if (seconds > maxLow) maxLow = seconds;
-            }
+            return double.IsNaN(value) || double.IsInfinity(value)
+                ? "n/a" : value.ToString(format, CultureInfo.InvariantCulture);
         }
 
-        private static string FormatMeasureSec(double s)
+        private static string MeasureSec(double value)
         {
-            if (s <= 0) return "0 s";
-            if (s < 1e-6) return (s * 1e9).ToString("F1", CultureInfo.InvariantCulture) + " ns";
-            if (s < 1e-3) return (s * 1e6).ToString("F2", CultureInfo.InvariantCulture) + " \u00b5s";
-            if (s < 1.0) return (s * 1e3).ToString("F2", CultureInfo.InvariantCulture) + " ms";
-            return s.ToString("F3", CultureInfo.InvariantCulture) + " s";
+            return double.IsNaN(value) || double.IsInfinity(value)
+                ? "n/a" : PatternTruth.FormatSeconds(value);
         }
 
-        private static string FormatMeasureHz(double hz)
+        private static string Widths(double min, double mean, double max)
         {
-            if (hz <= 0) return "\u2014";
-            if (hz >= 1e6) return (hz / 1e6).ToString("F2", CultureInfo.InvariantCulture) + " MHz";
-            if (hz >= 1e3) return (hz / 1e3).ToString("F2", CultureInfo.InvariantCulture) + " kHz";
-            return hz.ToString("F2", CultureInfo.InvariantCulture) + " Hz";
+            if (double.IsNaN(min) || double.IsNaN(mean) || double.IsNaN(max)) return "n/a";
+            return MeasureSec(min) + " / " + MeasureSec(mean) + " / " + MeasureSec(max);
         }
+
 
         /// <summary>D-5: the A/B markers are born INSIDE the visible
         /// window — A at 30 %, B at 70 % of the CURRENT view (the R271
