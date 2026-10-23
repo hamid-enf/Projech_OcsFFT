@@ -983,15 +983,20 @@ namespace Enf.OcsFFT.App.Views
             UpdateDepthReadout();
             OnRateChangedLaneWidths();
             if (_liveRecord != null) _liveRecord = null;
-            // the instruments that really share the board's CPU
-            HoldDown("oscilloscope", "the oscilloscope's ADC");
-            HoldDown("digital-scope", "the digital scope's ADC");
-            HoldDown(WorkbenchInstruments.PatternOut, "the pattern/DAC engine");
-            HoldDown(WorkbenchInstruments.Can, "the CAN-out engine");
+            // R174.10 (his law, verbatim: «به شرطی که واقعاً سربار ایجاد کنه …
+            // اگه سربار ایجاد نمیکنه اصلاً مهم نیست»): only the windows that
+            // really drive the board's silicon are held — the oscilloscope's
+            // ADC and Digital Output's PWM/DAC. The CAN Analyzer decodes FILES
+            // and never touches the board, and Pattern Out was retired in R170
+            // (its id survives only so a saved workspace still resolves), so
+            // holding either would put a "held" dot on the rail over an
+            // instrument that blocks nothing at all.
+            HoldDown(WorkbenchInstruments.Oscilloscope, "the oscilloscope's ADC");
+            HoldDown(WorkbenchInstruments.DigitalScope, "the PWM/DAC engine");
             HintText.Text = "Max-performance LA: the rate is at the board's window maximum ("
-                + FormatRate(_captureRate) + ") and the oscilloscope, DAC and CAN-out are "
-                + "held down — they share the board's CPU and would be a load on the logic "
-                + "engine's capture. Their rail entries read 'held'. Untick to release them.";
+                + FormatRate(_captureRate) + ") and the oscilloscope and Digital Output are "
+                + "held down — they drive the board's ADC and PWM/DAC and would be a load on "
+                + "the logic engine's capture. Their rail entries read 'held'. Untick to release them.";
         }
 
         private void OnMaxPerfUnchecked(object sender, RoutedEventArgs e)
@@ -1037,8 +1042,7 @@ namespace Enf.OcsFFT.App.Views
         private static void ReleaseAllHeld()
         {
             foreach (string id in new[] { WorkbenchInstruments.Oscilloscope,
-                WorkbenchInstruments.DigitalScope, WorkbenchInstruments.PatternOut,
-                WorkbenchInstruments.Can })
+                WorkbenchInstruments.DigitalScope })
             {
                 if (Workbench.Current.IsDisabled(id))
                 {

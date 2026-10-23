@@ -42,16 +42,24 @@ when free). The rail dot reads **0.3** for held (a dim warning, not the busy
 full) and the status names the holder.
 
 **4. Max performance holds down exactly the load-bearing engines.** Tick:
-the rate goes to the window maximum and the **oscilloscope's ADC, the
-digital-scope's ADC, the pattern/DAC engine and the CAN-out engine** are held
-down — the four that really share the board's CPU. The Logic Analyzer itself,
-the console, the FFT, the STFT and every other instrument stay free. Untick:
-all four are released and the rate returns to the default **1 MS/s**.
+the rate goes to the window maximum and the **oscilloscope's ADC** and
+**Digital Output's PWM/DAC** are held down — the two windows that really drive
+the board's silicon. The Logic Analyzer itself, the console, the FFT, the STFT
+and every other instrument stay free. Untick: both are released and the rate
+returns to the default **1 MS/s**.
 
-**5. A held instrument refuses capture.** Held is not busy — it is blocked
-from the board, so the capture door answers with the reason (the scope's
-Run/Stop, the analyzer's capture). The refusal is a warning, never a silent
-no-op.
+The first draft held four instruments. Two of them were wrong, and his own law
+says why (**«به شرطی که واقعاً سربار ایجاد کنه … اگه سربار ایجاد نمیکنه
+اصلاً مهم نیست»**): the **CAN Analyzer** decodes files and never touches the
+board (there is no CAN engine in the firmware at all), and **Pattern Out** was
+retired in R170 — its id survives only so a saved workspace still resolves.
+Holding either would put a *held* dot on the rail over an instrument that
+blocks nothing at all.
+
+**5. A held instrument refuses its board door.** Held is not busy — it is
+blocked from the board, so the door answers with the reason: the scope's
+Run/Stop, Digital Output's send, and the analyzer's capture all refuse by
+name. The refusal is a warning, never a silent no-op.
 
 **6. The toggle is a rate change.** Ticking max-performance moves the capture
 to the window maximum; unticking restores the 1 MS/s default. Both are
@@ -70,19 +78,22 @@ for it.
 
 ## Proof in this tree
 
-* `mirror_r174_10_rate_range.py` — **46/46**: the window's edges and refusals;
+* `mirror_r174_10_rate_range.py` — **48/48**: the window's edges and refusals;
   the preset pick filling the box; the typed whole number committed; the
   typed rate between presets kept by the box; the combo's nearest-preset
   move; the above-window refusal with its hint; the still-being-typed cases;
   the one preset table and its exact inverse; the held-down state (event once,
   idempotent, unknown id and hold-without-reason both throw, release clears
-  and fires); the max-performance toggle holding exactly the four
-  load-bearing engines and nothing else; the release; the toggle refused
-  while Live runs and the record's rate kept; and the capture door's refusal.
+  and fires); the max-performance toggle holding exactly the two
+  load-bearing engines and *not* the CAN Analyzer or Pattern Out; the release;
+  the toggle refused while Live runs and the record's rate kept; and the
+  capture door's refusal.
 * Core self-test: one card.
 * `static_checks.py`: `check_r174_10_rate_range` — the board window on
   screen, the box's commit door, the held-down state that is not busy, the
-  toggle's hold list, its refusal while Live runs, and the capture refusal.
+  toggle's hold list, its refusal while Live runs, both capture refusals
+  (the scope's Run/Stop and Digital Output's send), and a **negative** pin:
+  holding the CAN Analyzer or Pattern Out fails the check.
 * `tools/verify_checkout.py`: five R174.10 markers — the window readout, the
   box's handler, the toggle's handler, the held-down door in `Workbench.cs`,
   and the rail's held-down read.

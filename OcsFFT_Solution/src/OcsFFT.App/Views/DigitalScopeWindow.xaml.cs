@@ -1836,6 +1836,17 @@ namespace Enf.OcsFFT.App.Views
 
         private void SendActions(List<PwmAction> actions)
         {
+            // R174.10: this window drives the board's PWM/DAC — one of the two
+            // engines the max-performance LA holds down. A held window is
+            // blocked from the board, so the send is refused by name (the
+            // reason names the holder); nothing here guesses at the cause.
+            string held = Workbench.Current.DisabledReason(WorkbenchInstruments.DigitalScope);
+            if (held != null)
+            {
+                HintText.Text = "⚠ Digital Output held down: " + held
+                    + " — the pattern is not sent while the max-performance LA holds it.";
+                return;
+            }
             Enf.OcsFFT.Transport.EnfDevice board = SessionBoard();
             if (!_hardwareLive || board == null)
             {

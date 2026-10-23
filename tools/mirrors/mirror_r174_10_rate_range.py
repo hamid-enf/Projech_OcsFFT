@@ -31,9 +31,10 @@ The laws this pins:
      on a real change, is idempotent, refuses an unknown id by throwing and
      refuses a hold without a reason by throwing.
   4. MAX PERFORMANCE. Tick: _captureRate goes to MaxRateHz and exactly the
-     instruments that really share the board's CPU (oscilloscope ADC,
-     digital-scope ADC, pattern/DAC, CAN-out) are held down. Untick: they
-     are released and the rate returns to the default 1 MS/s.
+     instruments that really drive the board's silicon (the oscilloscope's
+     ADC and Digital Output's PWM/DAC) are held down. The CAN Analyzer
+     decodes FILES and never touches the board; Pattern Out was retired in
+     R170. Untick: the two are released and the rate returns to 1 MS/s.
   5. A HELD INSTRUMENT REFUSES CAPTURE. Held is not busy — it is blocked
      from the board, so its capture door answers with the reason.
   6. THE TOGGLE IS A RATE CHANGE. Ticking or unticking max-performance while
@@ -217,9 +218,7 @@ class RateControl(object):
         self.rate_box = n0(MAX_RATE_HZ)
         for instrument_id, what in [
             ("oscilloscope", "the oscilloscope's ADC"),
-            ("digital-scope", "the digital scope's ADC"),
-            ("pattern-out", "the pattern/DAC engine"),
-            ("can", "the CAN-out engine"),
+            ("digital-scope", "the PWM/DAC engine"),
         ]:
             if is_known(instrument_id):
                 hub.set_disabled(instrument_id, True,
@@ -229,7 +228,7 @@ class RateControl(object):
         if live_running:
             self.hints.append("the rate is fixed while live")
             return "refused"
-        for instrument_id in ["oscilloscope", "digital-scope", "pattern-out", "can"]:
+        for instrument_id in ["oscilloscope", "digital-scope"]:
             if hub.is_disabled(instrument_id):
                 hub.set_disabled(instrument_id, False, None)
         self.rate = DEFAULT_RATE_HZ
@@ -405,14 +404,18 @@ check("ticking max-performance puts the rate at the board's window maximum",
 check("and the box shows it (the combo and the box stay one control)",
       win_max.rate_box == n0(MAX_RATE_HZ) and win_max.rate_combo == indexOf_rate(MAX_RATE_HZ))
 
-held = ["oscilloscope", "digital-scope", "pattern-out", "can"]
+held = ["oscilloscope", "digital-scope"]
 
 win_max = RateControl()
 hub_max = WorkbenchHub()
 win_max.on_max_perf_checked(hub_max)
-check("oscilloscope ADC, digital-scope ADC, pattern/DAC and CAN-out are held",
+check("the oscilloscope's ADC and Digital Output's PWM/DAC are held",
       all(hub_max.is_disabled(id) for id in held),
       ", ".join(held))
+check("and the CAN Analyzer is NOT held — it decodes FILES and never touches the board",
+      not hub_max.is_disabled("can"))
+check("and neither is Pattern Out — retired in R170, it is not even in the rail",
+      not hub_max.is_disabled("pattern-out"))
 check("and the LOGIC ANALYZER itself is NOT held (it is the one doing the capture)",
       not hub_max.is_disabled("logic-analyzer"))
 check("and neither is the console, the FFT, the STFT or anything else",
@@ -423,7 +426,7 @@ check("each held instrument's rail reason names its own engine",
           for id in held))
 
 # the blanket-disable trap he named: an instrument that does NOT load the
-# board must not be held, and the held set must not grow beyond the four
+# board must not be held, and the held set must not grow beyond the two
 win_max = RateControl()
 hub_max = WorkbenchHub()
 win_max.on_max_perf_checked(hub_max)
@@ -431,7 +434,7 @@ load_bearing = set(held)
 for id in INSTRUMENT_IDS:
     if hub_max.is_disabled(id) and id not in load_bearing:
         check("a non-load-bearing instrument is NOT held (%s)" % id, False)
-check("the held set is exactly the four load-bearing engines (no blanket disable)",
+check("the held set is exactly the two load-bearing engines (no blanket disable)",
       set(id for id in INSTRUMENT_IDS if hub_max.is_disabled(id)) == load_bearing,
       "%d held" % len([id for id in INSTRUMENT_IDS if hub_max.is_disabled(id)]))
 
@@ -448,7 +451,7 @@ check("unticking puts the rate back to the default 1 MS/s",
 check("and the box and the combo follow it back",
       win_rel.rate_box == n0(DEFAULT_RATE_HZ)
       and win_rel.rate_combo == indexOf_rate(DEFAULT_RATE_HZ))
-check("the release fires exactly four events (one per held instrument)",
+check("the release fires exactly two events (one per held instrument)",
       len(hub_rel.events) - events_before == len(held),
       "%d new" % (len(hub_rel.events) - events_before))
 

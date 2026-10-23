@@ -26976,6 +26976,23 @@ def check_r174_10_rate_range():
     if "Workbench.Current.DisabledReason(WorkbenchInstruments.Oscilloscope)" not in scope:
         problems.append("R174.10: the oscilloscope must refuse a held-down capture")
 
+    digital = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                     "DigitalScopeWindow.xaml.cs")).decode("utf-8-sig")
+    if "Workbench.Current.DisabledReason(WorkbenchInstruments.DigitalScope)" not in digital:
+        problems.append("R174.10: Digital Output must refuse a held-down send")
+
+    # his law, verbatim: «به شرطی که واقعاً سربار ایجاد کنه … اگه سربار
+    # ایجاد نمیکنه اصلاً مهم نیست». The CAN Analyzer decodes FILES and never
+    # touches the board; Pattern Out was retired in R170 and is not even in
+    # the rail. Holding either would put a "held" dot over an instrument that
+    # blocks nothing at all.
+    for not_held in ("HoldDown(WorkbenchInstruments.Can",
+                     "HoldDown(WorkbenchInstruments.PatternOut",
+                     "WorkbenchInstruments.Can }"):
+        if not_held in la:
+            problems.append("R174.10: " + not_held
+                            + " would hold an instrument that never touches the board")
+
     cards = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
                                    "SelfTestCases.cs")).decode("utf-8-sig")
     if "R174.10: a held-down instrument is blocked, not busy" not in cards:
