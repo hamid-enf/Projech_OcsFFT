@@ -40888,6 +40888,27 @@ steps:
                     && r173Train[1] == 0.0 && r173Train[7] == 0.0,
                     "R173: a pulse train ALWAYS alternates (n clamps to points/2 — n = 8 painted a flat high lane)",
                     "edges=" + r173TrainEdges.ToString(CultureInfo.InvariantCulture));
+                // ---- R174: the repeats control multiplies the DESIGN UNIT
+                // His bench: «پریودها رو ×۲ کنم چیزی تغییر نمی‌کنه» — the window
+                // was the carriers' LCM rounded UP to whole loops, so 1 and 2
+                // gave one picture and 4/8/16 showed 2/2/4 loops.
+                bool r174Whole;
+                long r174Unit = PreviewDensity.DesignUnit(new long[] { 200L, 300L },
+                    new long[] { 100L }, out r174Whole, 4000000L);
+                SelfTest.Check(r174Whole && r174Unit == 600L,
+                    "R174: the design unit is the pattern loops' LCM (200, 300 -> 600)",
+                    "unit=" + r174Unit.ToString(CultureInfo.InvariantCulture));
+                SelfTest.Check(PreviewDensity.DesignUnit(new long[] { 0L },
+                        new long[] { 240000L, 160000L }, out r174Whole, 4000000L) == 480000L
+                    && r174Whole,
+                    "R174: with no pattern it is the carriers' LCM (240k, 160k -> 480k)",
+                    "whole=" + r174Whole);
+                SelfTest.Check(PreviewDensity.DesignUnit(new long[] { 5000000L },
+                        new long[] { 1L }, out r174Whole, 4000000L) == 0L && !r174Whole,
+                    "R174: a unit past the ceiling is REFUSED (the caller falls back and says so)");
+                SelfTest.Check(r174Unit * 4L == 2400L && r174Unit * 2L == 1200L
+                    && r174Unit * 2L != r174Unit,
+                    "R174: periods 1 / 2 / 4 are three different windows (the control finally multiplies)");
                 var r173Sigs = new System.Collections.Generic.List<uint>();
                 for (int r173N = 1; r173N <= 16; r173N++)
                 {

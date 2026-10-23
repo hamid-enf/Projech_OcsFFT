@@ -1337,43 +1337,43 @@ namespace Enf.OcsFFT.App.Views
             // exactly on a cycle boundary, the pattern tables end on their own
             // loop, and changing the repeats multiplies the whole picture — a
             // periodic design cannot shift.
-            long unitTicks = (long)anchorTicks;
-            bool lcmOk = true;
-            foreach (PwmGroup lcmGroup in _groups)
+            // R174 (his bench: «پریودها رو ×۲ کنم چیزی تغییر نمی‌کنه» and
+            // «تکرار ۱ و ۲ مساوی» — the repeats control did not mean what it
+            // said): the window is EXACTLY `periods` copies of the DESIGN
+            // UNIT, and the unit is the pattern's own LOOP when one is
+            // designed (otherwise the carriers' LCM). Before, the window was
+            // the carriers' LCM and the R152 "stretch to a whole number of
+            // loops" could multiply it behind the control's back — 1 and 2
+            // landed on the same picture and 4 / 8 / 16 showed 2 / 2 / 4
+            // loops. The law itself lives in Core (PreviewDensity.DesignUnit)
+            // so the self-test can pin it; this window only feeds it numbers.
+            var loopTicksList = new System.Collections.Generic.List<long>();
+            var carrierTicksList = new System.Collections.Generic.List<long>();
+            foreach (PwmGroup carrierGroup in _groups)
             {
-                if (lcmGroup.Plan == null || lcmGroup.Plan.Refused) continue;
-                long div = lcmGroup.Plan.Divider;
-                if (div <= 0) continue;
-                long g = Gcd(unitTicks, div);
-                long next = unitTicks / g * div;
-                if (next <= 0 || next > 4000000L) { lcmOk = false; break; }
-                unitTicks = next;
-            }
-            double windowTicks = lcmOk ? unitTicks * PreviewPeriods()
-                : anchorTicks * PreviewPeriods();
-            // R152 (his «پترن‌ها درست چاپ نمی‌شن»): a pattern's story is
-            // its whole LOOP — Points periods, not a few carrier
-            // periods. Stretch the window to the longest designed
-            // loop so the full table is always on screen (before, a
-            // 64-point Breathe showed its first ~2 points: a flat,
-            // nearly-constant duty — "patterns don't print").
-            foreach (PwmRow row in _rows)
-            {
-                PwmClockSolver.PwmClockPlan loopPlan = row.Group.Plan;
-                if (loopPlan != null && !loopPlan.Refused
-                    && row.PatternDuties != null && row.PatternDuties.Length > 0)
+                if (carrierGroup.Plan != null && !carrierGroup.Plan.Refused
+                    && carrierGroup.Plan.Divider > 0)
                 {
-                    // a whole number of the pattern's OWN loops, never a
-                    // fragment of its table (a cut table reads as a broken
-                    // shape — his «بعضی‌اش تکرار می‌شه»)
-                    double loopTicks = (double)loopPlan.Divider * row.PatternDuties.Length;
-                    if (loopTicks > 0 && windowTicks > 0)
-                    {
-                        double loops = Math.Ceiling(windowTicks / loopTicks);
-                        windowTicks = loopTicks * loops;
-                    }
+                    carrierTicksList.Add(carrierGroup.Plan.Divider);
                 }
             }
+            foreach (PwmRow loopRow in _rows)
+            {
+                if (loopRow.Group.Plan == null || loopRow.Group.Plan.Refused) continue;
+                if (loopRow.PatternDuties == null || loopRow.PatternDuties.Length == 0) continue;
+                if (loopRow.Group.Plan.Divider <= 0) continue;
+                loopTicksList.Add(loopRow.Group.Plan.Divider * loopRow.PatternDuties.Length);
+            }
+            bool lcmOk;
+            long unitTicks = PreviewDensity.DesignUnit(loopTicksList.ToArray(),
+                carrierTicksList.ToArray(), out lcmOk, 4000000L);
+            if (!lcmOk || unitTicks <= 0)
+            {
+                // too long to draw honestly: the slowest carrier, said out loud
+                unitTicks = (long)anchorTicks;
+                lcmOk = false;
+            }
+            double windowTicks = unitTicks * PreviewPeriods();
             _previewSpanSeconds = windowTicks / _timerClockHz;
             // the sample budget follows the span: ~32 samples per
             // fastest carrier period in view, bounded (the lane
@@ -1469,17 +1469,10 @@ namespace Enf.OcsFFT.App.Views
             // MARKED, so the picture says "this shape repeats N times".
             double loopSeconds = 0;
             int loopCount = 1;
-            double designTicks = 0;
-            foreach (PwmRow loopRow in _rows)
-            {
-                if (loopRow.PatternDuties != null && loopRow.PatternDuties.Length > 0
-                    && loopRow.Group.Plan != null && !loopRow.Group.Plan.Refused)
-                {
-                    designTicks = Math.Max(designTicks,
-                        (double)loopRow.Group.Plan.Divider * loopRow.PatternDuties.Length);
-                }
-            }
-            if (designTicks <= 0) designTicks = lcmOk ? unitTicks : anchorTicks;
+            // R174: the loop the marks count IS the design unit the window
+            // was built from (the pattern's loop, else the carrier LCM), so
+            // `periods` and the drawn marks can never disagree.
+            double designTicks = unitTicks > 0 ? unitTicks : anchorTicks;
             if (designTicks > 0)
             {
                 loopSeconds = designTicks / _timerClockHz;

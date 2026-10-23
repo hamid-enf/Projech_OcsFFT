@@ -17870,7 +17870,7 @@ def check_r152_pattern_room_and_session():
                        ("PatternUartBox", "the UART text"),
                        ("\"Idle bits n\"", "the UART n label"),
                        ("\"Cycles n\"", "the sine-cycles n label"),
-                       ("(double)loopPlan.Divider * row.PatternDuties.Length", "the preview spans the whole loop"),
+                       ("loopRow.Group.Plan.Divider * loopRow.PatternDuties.Length", "the preview spans the whole loop"),
                        ("\\u00b7 off", "the 'off' lane badge")):
         if token not in win:
             problems.append("the rack must carry " + why)
@@ -25873,9 +25873,13 @@ def check_r170b_preview_and_arm():
         problems.append("R170b: the capture deck must be a three-row grid "
                         "(his «شلوغ‌پلوغ»)")
     rows = deck.count('<WrapPanel Grid.Row=')
-    if rows != 3:
-        problems.append("R170b: the capture deck needs exactly three rows "
-                        "(source / instrument / tools) — found %d" % rows)
+    # R174: the fourteen lane qualifiers moved OUT of the instrument row (they
+    # wrapped the buttons into three lines as soon as the window narrowed), so
+    # the deck is four rows with one job each: source / instrument / trigger /
+    # tools.
+    if rows != 4:
+        problems.append("R170b/R174: the capture deck needs exactly four rows "
+                        "(source / instrument / trigger / tools) — found %d" % rows)
     for name in ("SourceCombo", "DepthCombo", "BudgetCombo", "CaptureButton",
                  "LiveButton", "BoardButton", "ClearButton", "FitButton",
                  "TriggerCheck", "TriggerLanes", "TriggerPreBox", "LiveText"):
@@ -26141,6 +26145,103 @@ def check_r173_preview_repaint():
                                  "OcsFFT.App.csproj")).decode("utf-8-sig")
     if not app_version_at_least(ver, "0.1.276"):
         problems.append("the app version must be 0.1.276 or newer")
+    return problems
+
+
+
+def check_r174_periods_and_envelope():
+    """R174 — his third Digital Output report and his third Logic Analyzer
+    report, both about the DRAWING:
+
+      * the preview's repeats control did not multiply: the window was the
+        carriers' LCM and then rounded UP to whole pattern loops, so 1 and 2
+        were one picture and 4 / 8 / 16 drew 2 / 2 / 4 loops. The window is
+        now EXACTLY `periods` copies of a DESIGN UNIT (the pattern's own
+        loop, then the carriers' LCM) — one law, in Core, and the loop marks
+        come from the same unit;
+      * the pooled paint emitted only the min/max BAR of each block and let
+        the chart join two bars with a diagonal — a dense zigzag that reads
+        as the sawtooth ramp he named. Every block now also emits its own
+        END level, so the joint is vertical;
+      * the analyzer's capture deck is four rows with one job each, and the
+        fourteen lane qualifiers own a scrolling line instead of wrapping
+        the instrument buttons.
+    """
+    problems = []
+    density = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals",
+                                     "PreviewDensity.cs")).decode("utf-8-sig")
+    for token, why in (
+            ("public static long DesignUnit(long[] loops, long[] carriers, out bool whole,",
+             "the design-unit law"),
+            ("unit = unit == 0 ? loops[i] : Lcm(unit, loops[i]);",
+             "the loops' LCM first"),
+            ("unit = Lcm(unit, carriers[i]);", "then the carriers' LCM")):
+        if token not in density:
+            problems.append("R174: PreviewDensity must carry " + why)
+
+    scope = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                  "DigitalScopeWindow.xaml.cs")).decode("utf-8-sig")
+    for token, why in (
+            ("PreviewDensity.DesignUnit(loopTicksList.ToArray(),",
+             "the window built from the unit"),
+            ("double windowTicks = unitTicks * PreviewPeriods();",
+             "exactly `periods` copies (no hidden stretch)"),
+            ("double designTicks = unitTicks > 0 ? unitTicks : anchorTicks;",
+             "the loop marks from the same unit")):
+        if token not in scope:
+            problems.append("R174: DigitalScopeWindow must carry " + why)
+    if "Math.Ceiling(windowTicks / loopTicks)" in scope:
+        problems.append("R174: the R152 stretch is back — it multiplied the "
+                        "repeats control's number behind its back")
+
+    chart = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views",
+                                   "DigitalLaneChart.xaml.cs")).decode("utf-8-sig")
+    for token, why in (
+            ("blocks = Math.Min(Math.Min(widthPx, w1 - w0), (budget - 1) / 3);",
+             "the three-point block budget"),
+            ("pointCount += blocks * 3;", "the matching count pass"),
+            ("baseY + LevelOf(words[Math.Min(e, w1) - 1], lane) * ampY);",
+             "the block's own END level (no diagonal between bars)")):
+        if token not in chart:
+            problems.append("R174: the pooled emit must carry " + why)
+
+    la_xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                     "LogicAnalyzerWindow.xaml")).decode("utf-8-sig")
+    if la_xaml.count("<RowDefinition Height=\"Auto\" />") < 4:
+        problems.append("R174: the analyzer's capture deck must be four rows")
+    if "<ScrollViewer HorizontalScrollBarVisibility=\"Auto\"" not in la_xaml:
+        problems.append("R174: the lane qualifiers must scroll on one line")
+    if 'x:Name="TriggerLanes"' not in la_xaml:
+        problems.append("R174: the qualifier strip lost its name")
+
+    cards = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
+                                   "SelfTestCases.cs")).decode("utf-8-sig")
+    for token, why in (
+            ("R174: the design unit is the pattern loops' LCM", "the loop card"),
+            ("R174: with no pattern it is the carriers' LCM", "the carrier card"),
+            ("R174: a unit past the ceiling is REFUSED", "the ceiling card"),
+            ("R174: periods 1 / 2 / 4 are three different windows", "the control card")):
+        if token not in cards:
+            problems.append("R174: the self-test must keep " + why)
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r174_design_unit.py")
+    if not os.path.exists(mirror):
+        problems.append("R174: tools/mirrors/mirror_r174_design_unit.py is missing")
+    else:
+        import subprocess as _sp
+        import sys as _sys
+        try:
+            r = _sp.run([_sys.executable, mirror], capture_output=True, text=True, timeout=60)
+            if "12/12" not in (r.stdout or ""):
+                problems.append("R174: the mirror did not pass 12/12:\n%s"
+                                % (r.stdout or "")[-700:])
+        except Exception as ex:
+            problems.append("R174: the mirror crashed: %r" % (ex,))
+
+    ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App",
+                                 "OcsFFT.App.csproj")).decode("utf-8-sig")
+    if not app_version_at_least(ver, "0.1.277"):
+        problems.append("the app version must be 0.1.277 or newer")
     return problems
 
 
@@ -32654,14 +32755,24 @@ def check_r85_lane_fifo_and_pixel_budget_round():
         problems.append('the RANGE emitter must exist and serve ShowCapture (the whole record, '
                         'never the previous axis window — his triangle)')
     # the block law (both passes) + the budget arithmetic
-    if dc.count('int s = w0 + (int)((long)c * (w1 - w0) / blocks);') != 2:
-        problems.append('the integer block law must ride BOTH passes (the count and the emit)')
-    if dc.count('int e = Math.Max(s + 1, w0 + (int)((long)(c + 1) * (w1 - w0) / blocks));') != 2:
-        problems.append('the block end must absorb the remainder (both passes)')
+    # R174: the COUNT pass is the closed form of the emit (three points per
+    # block), so the integer block law itself rides the emit pass once.
+    if dc.count('int s = w0 + (int)((long)c * (w1 - w0) / blocks);') != 1:
+        problems.append('the integer block law must ride the EMIT pass')
+    if dc.count('int e = Math.Max(s + 1, w0 + (int)((long)(c + 1) * (w1 - w0) / blocks));') != 1:
+        problems.append('the block end must absorb the remainder')
+    if dc.count('pointCount += blocks * 3;') != 1:
+        problems.append('the COUNT pass must be the closed form of the emit '
+                        '(three points per block, R174)')
     if dc.count('bool pooled = pointCount > budget;') != 1:
         problems.append('the DECIDING line: the window pools exactly when the exact geometry exceeds the budget (his own threshold)')
-    if dc.count('blocks = Math.Min(Math.Min(widthPx, w1 - w0), (budget - 1) / 2);') != 1:
-        problems.append('the block count must respect the budget WITH its end anchor')
+    # R174: every block emits its bar AND its own end level — three points per
+    # block — so the joint between two blocks is a vertical step, never the
+    # one diagonal that drew his "sawtooth ramp" at the right edge.
+    if dc.count('blocks = Math.Min(Math.Min(widthPx, w1 - w0), (budget - 1) / 3);') != 1 \
+            or dc.count('pointCount += blocks * 3;') != 1:
+        problems.append('the block count must respect the budget WITH its end anchor '
+                        '(three points per block, R174)')
     # the bar (BOTH levels) + the anchors
     if dc.count('EmitInto(xs, ys, ref pc, t0 + s * dt, baseY + lo * ampY);') != 1 \
             or dc.count('EmitInto(xs, ys, ref pc, t0 + s * dt, baseY + hi * ampY);') != 1:
@@ -39169,6 +39280,7 @@ def check_r159_plan_text_csv_and_resume():
 CHECKS.extend([
     ("R169 his core self-test's ONE failure (`[FAIL] UNCAUGHT The lock meter (GPT-F15) — ArgumentException: A DC motor needs a PWM pin and a direction pin`): the WIRE was right and the CARD was impossible — it handed a DC slot ONE pin and expected the PWM + DIR pair back, a fixture that could never match the law it existed to prove (MotorPlanner claims two outputs; the panel's own tooltip says so). The fixture is a real two-pin slot on ONE timer now (TIM1 CH1 PA8 PWM + TIM1 CH2 PB14 DIR), and the law behind it got the round's second half: every DC refusal is NAMED and reports how many pins the slot actually carries, two pins on DIFFERENT timers refuse (the DIR line rides the PWM timer's ARR — two timers would program a period nobody chose), and a null slot / null pin entry each refuse as themselves instead of surfacing as an NRE. The failure finally became three CARDS — the honest plan, the one-pin refusal read out of its own message, and the two-timer refusal — so the shape can never regress into an uncaught exception again", check_r169_dc_fixture_and_named_refusals),
     ("R170 the analyzer-as-an-instrument round (his four orders + his bench bug): the board source is the DEFAULT and the window opens the session ITSELF (no Digital Output detour); the capture is LIVE into a host-side ring whose memory the user picks — 100 MB / 1 GB / 10 GB / 100 GB, newest samples kept, the drop counted; Pattern out leaves the rail and the menu (its surface lives in Digital Output); and his `status 0x03 (bad parameter) ... this flash predates the logic engine` is what it always was — the settle window was the fill time EXACTLY, an empty record answers ENF_ST_PARAM from LOGIC_BLOCK, and the window blamed the board. SettleMsFor = fill + max(25 ms, fill/4), one honest retry, and only status 0x07 may mention the flash age. Mirror: mirror_r170_live_record.py (17)", check_r170_live_analyzer_round),
+    ("R174 his third Digital Output report, both halves in the DRAWING: `پریودها رو ×۲ کنم چیزی تغییر نمی‌کنه` (the repeats control did not multiply — the window was the carriers' LCM rounded UP to whole pattern loops, so 1 and 2 were one picture and 4 / 8 / 16 drew 2 / 2 / 4 loops) and the sawtooth ramp at the right edge (the POOLED paint emitted only each block's min/max BAR and let the chart join two bars with one diagonal). The window is now exactly `periods` copies of a DESIGN UNIT — the pattern's own loop, then the carriers' LCM — with one home in Core (PreviewDensity.DesignUnit, ceiling-refused, mirrored in Python) and the loop marks taken from the SAME unit, so the control and the chart cannot disagree; the pooled emit adds each block's own end level, so the joint between blocks is a vertical step and the envelope is bars + plateaus. His analyzer deck is four rows with one job each, the fourteen lane qualifiers on ONE scrolling line. Mirror: mirror_r174_design_unit.py (12)", check_r174_periods_and_envelope),
     ("R173 his third report, split the way he said it (`the calculations are fine, the DISPLAY is wrong`; 1 = 2, and 4 / 8 / 16 each showed the picture of the value before it until a resize): Digital Output's repaint gate carried the pattern table's LENGTH and its FIRST and LAST duty — and every PulseTrain table of a length starts at 1 and ends at 0 whatever `n` is, so n = 1 and n = 2 were ONE signature for every table of 32 points or more and the chart kept the old picture while the design and the wire had already changed. The signature is a hash over the WHOLE table now (Core/Signals/PatternSignature.cs: FNV-1a over length + every duty's IEEE bits, 0 reserved for `no table`, mirrored in Python) so one changed sample is a different picture. Same round, the generator's own degenerate corner: at n == points every sample was 1.0 (a FLAT HIGH lane, his short-table readings), so a pulse train clamps to points/2 — the most pulses a table can show. Self-test cards pin the collision, the one-sample case and the alternating train. Mirror: mirror_r173_preview_signature.py (28)", check_r173_preview_repaint),
     ("R171.2 his bench report taken literally (`0x06` on every ARM, and nothing on the screen that named a call): the port answers EIGHT refusal codes with the H and D streams split (init vs start each) plus a busy-pool code, and the device keeps the raw code so LOGIC_ARM's refusal body is [0x01][int8 code] — the host turns it into the exact failing call (\"the Port D DMA stream would not INITIALISE\") instead of a bare status 0x06, and a good ARM clears the diagnosis so it can never lie twice. The transfer path follows the HAL's own source: HAL_DMA_Init answers HAL_ERROR while a stream's EN bit is set, and HAL_DMA_Abort returns HAL_ERROR WITHOUT clearing EN when the handle is not BUSY — so every candidate comes from a clean handle (DeInit, hand-cleared EN, Init), a candidate that still refuses is SKIPPED for the next free stream, the disarm clears EN on both streams by hand, and neither side steals a stream the other holds. Batteries: 241 host / 155 port-stub; the stub counts the DeInit/Init ORDER and can make a stream refuse. Mirror: mirror_r172_arm_diagnosis.py (22)", check_r172_bench_diagnosis),
     ("R170b the second bench round (his two reports): Digital Output left the repeat intact and then RAMPS to 0/1 at the right edge — ShowCapture emitted only the STALE axis window and the right flank joined its last sample to the capture end with one line, so the emit is range-explicit now and a capture emits the WHOLE record; the sample grid follows the FASTEST carrier (16 per period, integer ticks, payload-capped) instead of a divisor of the window, which is why a low carrier or 16 repeats fell apart until a resize. And the Logic Analyzer's ARM: every refusal answered 0x03 — the port now names them (timer owned -> 0x04, DMA/timer init -> 0x06, config -> 0x03), the arm clears a stream EN bit before HAL_DMA_Init (the wedge a dead run leaves), la_disarm is unconditional, and the capture deck is three labelled rows instead of one wrap. Mirror: mirror_r170b_logic_arm.py (12)", check_r170b_preview_and_arm),

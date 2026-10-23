@@ -75,6 +75,59 @@ namespace Enf.OcsFFT.Core.Signals
             return periodTicks / step;
         }
 
+        /// <summary>R174: the DESIGN UNIT of a preview window — one copy of
+        /// what the repeats control multiplies.
+        ///
+        /// His bench: «پریودها رو ×۲ کنم چیزی تغییر نمی‌کنه» — 1 and 2 painted
+        /// the same picture, and 4 / 8 / 16 showed 2 / 2 / 4 loops. The window
+        /// used the carriers' LCM and then rounded it UP to a whole number of
+        /// pattern loops, so the control's number was multiplied behind its
+        /// back. The unit is the LCM of the pattern LOOPS when any is
+        /// designed (a pattern's story is its own table), then the LCM with
+        /// every carrier period so each lane still ends on its own cycle.
+        ///
+        /// <paramref name="whole"/> is false when the LCM runs past
+        /// <paramref name="ceiling"/> ticks (a drawing too long to sample
+        /// honestly); the caller then falls back to the slowest carrier and
+        /// says so instead of drawing a decoy.
+        /// </summary>
+        public static long DesignUnit(long[] loops, long[] carriers, out bool whole,
+                                      long ceiling)
+        {
+            whole = true;
+            long unit = 0;
+            if (loops != null)
+            {
+                for (int i = 0; i < loops.Length; i++)
+                {
+                    if (loops[i] <= 0) continue;
+                    unit = unit == 0 ? loops[i] : Lcm(unit, loops[i]);
+                    if (unit <= 0 || unit > ceiling) { whole = false; return 0; }
+                }
+            }
+            if (carriers != null)
+            {
+                for (int i = 0; i < carriers.Length; i++)
+                {
+                    if (carriers[i] <= 0) continue;
+                    if (unit == 0) { unit = carriers[i]; continue; }
+                    unit = Lcm(unit, carriers[i]);
+                    if (unit <= 0 || unit > ceiling) { whole = false; return 0; }
+                }
+            }
+            if (unit <= 0) { whole = false; return 0; }
+            return unit;
+        }
+
+        private static long Lcm(long a, long b)
+        {
+            long x = a, y = b;
+            while (y != 0) { long t = x % y; x = y; y = t; }
+            if (x <= 0) return 0;
+            long l = a / x * b;
+            return l < 0 ? 0 : l;
+        }
+
         /// <summary>Is the grid fine enough to draw this period at all? The
         /// window says so out loud instead of drawing a decoy square.</summary>
         public static bool CanDraw(long step, double periodTicks)

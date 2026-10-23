@@ -8299,3 +8299,30 @@ collision on paper and proves the new law.
 
 **Next.** His next bench report on Digital Output — with the repaint honest,
 the remaining readings (line counts) are measurable against the design.
+
+---
+
+## R174 — 2026-10-23 — the repeats multiply, the envelope stops ramping (0.1.277)
+
+Three reports, one disease: **the drawing**. His words: the numbers are fine,
+the chart is wrong.
+
+**Repeats.** `window = LCM(carriers) × periods`, then R152's "stretch to a
+whole number of loops" multiplied it again — so 1 and 2 were one picture and
+4 / 8 / 16 drew 2 / 2 / 4 loops. The window is now exactly `periods` copies of
+a **design unit** (`PreviewDensity.DesignUnit`: the pattern loops' LCM, then
+the carriers' LCM, ceiling-refused), and the loop marks come from the same
+unit.
+
+**The ramp.** The pooled paint emitted only each block's min/max bar and let
+the chart join two bars with a diagonal — a zigzag that reads as a sawtooth.
+Each block now ends on its own last sample, so the joint is vertical.
+
+**The analyzer deck** is four rows (source · instrument · trigger · tools) and
+the fourteen lane qualifiers scroll on one line instead of wrapping the
+buttons.
+
+**Batteries.** host **241/241** · FFTA **27/27** · port stub **155/155** ·
+`mirror_r174_design_unit.py` **12/12** · `static_checks.py` all passed ·
+`verify_checkout` CURRENT. His LA `0x06` needs the R171.2 flash: that build
+names the failing call in the refusal body.

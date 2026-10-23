@@ -1111,24 +1111,18 @@ namespace Enf.OcsFFT.Charting.Views
                 int blocks = 0;
                 if (pooled)
                 {
-                    // the pooled count: min/max per block + the end anchor
-                    // (blocks <= (budget-1)/2 so the window payload with its
-                    // end anchor stays under the budget)
-                    blocks = Math.Min(Math.Min(widthPx, w1 - w0), (budget - 1) / 2);
+                    // R174 (his «شیب مثلثی» at the right edge): the pooled
+                    // paint emitted ONLY the bar (x_s, lo)-(x_s, hi) and let
+                    // SciChart join it to the NEXT block's bar with one
+                    // diagonal — a dense zigzag that reads as a sawtooth
+                    // ramp wherever a view is dense. Every block now ends on
+                    // its own last sample (x_e, level(e-1)), so the join
+                    // between blocks is VERTICAL and the envelope is bars +
+                    // plateaus, exactly what min/max pooling is for.
+                    // blocks <= (budget-1)/3 keeps the payload inside the FIFO.
+                    blocks = Math.Min(Math.Min(widthPx, w1 - w0), (budget - 1) / 3);
                     pointCount = 1;                                   // the end anchor
-                    for (int c = 0; c < blocks; c++)
-                    {
-                        int s = w0 + (int)((long)c * (w1 - w0) / blocks);
-                        int e = Math.Max(s + 1, w0 + (int)((long)(c + 1) * (w1 - w0) / blocks));
-                        int lo = LevelOf(words[s], lane), hi = lo;
-                        for (int i = s + 1; i < e; i++)
-                        {
-                            int level = LevelOf(words[i], lane);
-                            if (level < lo) lo = level;
-                            if (level > hi) hi = level;
-                        }
-                        pointCount += lo == hi ? 1 : 2;
-                    }
+                    pointCount += blocks * 3;
                 }
                 int flank = (w0 > 0 ? 2 : 0) + (w1 < n ? 1 : 0);
                 pointCount += flank;
@@ -1188,10 +1182,11 @@ namespace Enf.OcsFFT.Charting.Views
                             if (level > hi) hi = level;
                         }
                         EmitInto(xs, ys, ref pc, t0 + s * dt, baseY + lo * ampY);
-                        if (hi != lo)
-                        {
-                            EmitInto(xs, ys, ref pc, t0 + s * dt, baseY + hi * ampY);   // the dense-activity bar: BOTH levels
-                        }
+                        EmitInto(xs, ys, ref pc, t0 + s * dt, baseY + hi * ampY);      // the dense-activity bar: BOTH levels
+                        // R174: the block's own END level — the joint between
+                        // two blocks is a vertical step, never a diagonal
+                        EmitInto(xs, ys, ref pc, t0 + Math.Min(e, w1) * dt,
+                                 baseY + LevelOf(words[Math.Min(e, w1) - 1], lane) * ampY);
                     }
                     int lastLevel = LevelOf(words[w1 - 1], lane);
                     EmitInto(xs, ys, ref pc, t0 + (w1 - 1) * dt, baseY + lastLevel * ampY);   // the end anchor: the view edge stays honest

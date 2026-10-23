@@ -44,6 +44,7 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
                 <!-- ROW 1 — SOURCE: what is sampled, how deep, how much memory. -->
@@ -128,13 +129,25 @@
                     <TextBlock x:Name="LiveText" VerticalAlignment="Center" Margin="12,0,0,0" FontSize="11"
                                FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" Text="" />
 
-                    <!-- the trigger lives with the instrument that uses it -->
-                    <Rectangle Width="1" Height="18" Margin="16,0,10,0" VerticalAlignment="Center"
-                               Fill="{DynamicResource Brush.Border}" />
+                </WrapPanel>
+
+                <!-- R174 (his verdict: «پنل تنظیمات Capture شلوغه»): the
+                     fourteen per-lane qualifiers were part of row 2, where
+                     they wrapped the instrument buttons into a second and
+                     third line as soon as the window narrowed. They own a
+                     row now, on ONE scrolling line, with the levels legend
+                     beside them — the deck is four rows with one job each. -->
+                <WrapPanel Grid.Row="2" Margin="0,8,0,0">
                     <CheckBox x:Name="TriggerCheck" Content="trigger" VerticalAlignment="Center"
                               ToolTip="Capture starts at the FIRST sample where the lane pattern matches. X = don't care, 0/1 = levels, ↑/↓ = edges (the capture's first sample is never an edge)." />
-                    <StackPanel x:Name="TriggerLanes" Orientation="Horizontal" Margin="8,0,0,0" VerticalAlignment="Center" />
-                    <TextBlock Text="pre:" Margin="10,0,4,0" VerticalAlignment="Center" FontSize="11"
+                    <TextBlock Text="D0..D13:" Margin="10,0,6,0" VerticalAlignment="Center" FontSize="10"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"
+                                  MaxHeight="30" VerticalAlignment="Center"
+                                  ToolTip="One qualifier per lane: X = don't care, 0 / 1 = level, arrows = edge.">
+                        <StackPanel x:Name="TriggerLanes" Orientation="Horizontal" VerticalAlignment="Center" />
+                    </ScrollViewer>
+                    <TextBlock Text="pre:" Margin="12,0,4,0" VerticalAlignment="Center" FontSize="11"
                                Foreground="{DynamicResource Brush.TextDim}" />
                     <TextBox x:Name="TriggerPreBox" MinWidth="52" Text="0" VerticalAlignment="Center"
                              ToolTip="Samples kept BEFORE the trigger match (0 = the old slice-from-the-match shape)." />
@@ -145,7 +158,7 @@
                 <!-- ROW 3 — TOOLS: everything you do to a record you already
                      have. They used to sit in the same wrap as Capture, which
                      is exactly the clutter he named. -->
-                <WrapPanel Grid.Row="2" Margin="0,8,0,0">
+                <WrapPanel Grid.Row="3" Margin="0,8,0,0">
                     <TextBlock Text="tools:" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="11"
                                Foreground="{DynamicResource Brush.TextDim}" />
                     <Button x:Name="ClearButton" Content="{DynamicResource Str.Clear}" MinWidth="66" Click="OnClear" />
