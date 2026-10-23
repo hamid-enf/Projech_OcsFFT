@@ -67,7 +67,7 @@ namespace Enf.OcsFFT.App.Views
         private bool _liveStartPending;
         private bool _captureAfterOpen;
         private bool _liveBoardOpening;
-        private int _liveRate = (int)Fs;
+        private int _liveRate = 1000000;   // the default rate; OnRateChanged re-pins it
         private int _liveChunk = 24576;
         private long _livePushedSamples;
         private readonly System.Diagnostics.Stopwatch _liveClock = new System.Diagnostics.Stopwatch();
@@ -1217,7 +1217,7 @@ namespace Enf.OcsFFT.App.Views
                     // (10 samples per bit at 1 MS/s). The other synthetic
                     // sources are not serial streams; this one exercises the
                     // dual view end-to-end. Selecting it pre-sets the decoder.
-                    words = BuildUartDemo(depth);
+                    words = BuildUartDemo(depth, Fs);
                     sourceName = "UART demo — 'ENF' on D0 · 'OCS' on D1, 100 kbaud 8N1";
                     DecoderCombo.SelectedIndex = 1;
                     LaneCombo.SelectedIndex = 0;   // rx = D0 (the required-pin default anchor)
@@ -1263,7 +1263,7 @@ namespace Enf.OcsFFT.App.Views
                     // break (13 bit times) + sync 0x55 + PID 0x50 (id
                     // 0x10) + 2 data bytes + the classic checksum, all
                     // at 19200 baud on D0.
-                    words = BuildLinDemo(depth);
+                    words = BuildLinDemo(depth, Fs);
                     sourceName = "LIN demo \u2014 frame id 0x10, 19200 baud on D0";
                     DecoderCombo.SelectedIndex = 7;
                     LaneCombo.SelectedIndex = 0;
@@ -4272,10 +4272,10 @@ namespace Enf.OcsFFT.App.Views
         /// stop bit at 100 kbaud (exactly 10 samples per bit at 1 MS/s) —
         /// the same shape the self-test builder produces.
         /// </summary>
-        private static uint[] BuildUartDemo(int depth)
+        private static uint[] BuildUartDemo(int depth, double rateHz)
         {
-            uint[] rx = UartLaneWords("ENF", 0, depth);
-            uint[] tx = UartLaneWords("OCS", 1, depth);
+            uint[] rx = UartLaneWords("ENF", 0, depth, rateHz);
+            uint[] tx = UartLaneWords("OCS", 1, depth, rateHz);
             int total = Math.Max(rx.Length, tx.Length);
             var words = new uint[total];
             for (int i = 0; i < total; i++)
@@ -4285,7 +4285,7 @@ namespace Enf.OcsFFT.App.Views
             return words;
         }
 
-        private static uint[] UartLaneWords(string text, int lane, int depth)
+        private static uint[] UartLaneWords(string text, int lane, int depth, double rateHz)
         {
             var bits = new List<int> { 1, 1, 1 };
             foreach (char ch in text)
@@ -4296,7 +4296,7 @@ namespace Enf.OcsFFT.App.Views
             }
             bits.Add(1);
             bits.Add(1);
-            double spb = Fs / 100000.0;
+            double spb = rateHz / 100000.0;
             int total = Math.Max(depth, (int)Math.Floor(bits.Count * spb));
             var words = new uint[total];
             for (int s = 0; s < total; s++)
@@ -4946,9 +4946,9 @@ namespace Enf.OcsFFT.App.Views
         /// 0x50 (id 0x10), 2 data bytes and the classic checksum
         /// (computed with Lin.Checksum, never hand-written).
         /// </summary>
-        private static uint[] BuildLinDemo(int depth)
+        private static uint[] BuildLinDemo(int depth, double rateHz)
         {
-            double spb = Fs / 19200.0;
+            double spb = rateHz / 19200.0;
             var levels = new List<int>();
             for (int i = 0; i < 100; i++) levels.Add(1);
             int breakSamples = (int)Math.Floor(13 * spb);
