@@ -1,81 +1,455 @@
+ENF OcsFFT — crash report
+when    : 2026-10-23 23:28:41
+where   : dispatcher
+version : 0.1.0.0
 
-Region
-Start address End address
-Size
-Free
-Used
-Usage (%)
-FLASH
-0x08000000 0x081fffff
-2 MB
-1.81 MB
-192.17 KB
-9.38%
-DTCMRAM 0x20000000
-0x2001ffff
-128 KB
-128 KB
-O B
-0.00%
-RAM_D1 0x24000000
-0x2407ffff
-512 KB
-33.67 KB
-478.33 KB
-93.42%
-RAM_D2 0x30000000 0x30047fff
-288 KB
-269.41 KB
-18.59 KB
-6.46%
-RAM_D3 0x38000000 Ox3800ffff ITCMRAM 0x00000000 0x0000ffff SDRAM 0xc0100000 0xc20fffff
-64 KB
-64 KB
-O B
-0.00%
-64 KB
-64 KB
-O B
-0.00%
-32 MB
-32 MB
-O B
-0.00%
+FATAL
+System.NullReferenceException: Object reference not set to an instance of an object.
+   at Enf.OcsFFT.App.Views.LogicAnalyzerWindow.OnRateChanged(Object sender, SelectionChangedEventArgs e) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\LogicAnalyzerWindow.xaml.cs:line 880
+   at System.Windows.EventRoute.InvokeHandlersImpl(Object source, RoutedEventArgs args, Boolean reRaised)
+   at System.Windows.UIElement.RaiseEventImpl(DependencyObject sender, RoutedEventArgs args)
+   at System.Windows.Controls.ComboBox.OnSelectionChanged(SelectionChangedEventArgs e)
+   at System.Windows.Controls.Primitives.Selector.OnSelectedIndexChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+   at System.Windows.FrameworkElement.OnPropertyChanged(DependencyPropertyChangedEventArgs e)
+   at System.Windows.DependencyObject.NotifyPropertyChange(DependencyPropertyChangedEventArgs args)
+   at System.Windows.DependencyObject.UpdateEffectiveValue(EntryIndex entryIndex, DependencyProperty dp, PropertyMetadata metadata, EffectiveValueEntry oldEntry, EffectiveValueEntry& newEntry, Boolean coerceWithDeferredReference, Boolean coerceWithCurrentValue, OperationType operationType)
+   at System.Windows.DependencyObject.CoerceValue(DependencyProperty dp)
+   at System.Windows.Controls.Primitives.Selector.OnItemsChanged(NotifyCollectionChangedEventArgs e)
+   at System.Windows.Controls.ItemsControl.OnItemCollectionChanged2(Object sender, NotifyCollectionChangedEventArgs e)
+   at System.Windows.Data.CollectionView.OnCollectionChanged(NotifyCollectionChangedEventArgs args)
+   at System.Windows.Data.CollectionView.Refresh()
+   at System.Windows.Controls.ItemsControl.EndInit()
+   at MS.Internal.Xaml.Runtime.ClrObjectRuntime.InitializationGuard(XamlType xamlType, Object obj, Boolean begin)
+   at System.Xaml.XamlObjectWriter.WriteEndObject()
+   at System.Windows.Markup.WpfXamlLoader.TransformNodes(XamlReader xamlReader, XamlObjectWriter xamlWriter, Boolean onlyLoadOneNode, Boolean skipJournaledProperties, Boolean shouldPassLineNumberInfo, IXamlLineInfo xamlLineInfo, IXamlLineInfoConsumer xamlLineInfoConsumer, XamlContextStack`1 stack, IStyleConnector styleConnector)
+   at System.Windows.Markup.WpfXamlLoader.Load(XamlReader xamlReader, IXamlObjectWriterFactory writerFactory, Boolean skipJournaledProperties, Object rootObject, XamlObjectWriterSettings settings, Uri baseUri)
+   at System.Windows.Markup.XamlReader.LoadBaml(Stream stream, ParserContext parserContext, Object parent, Boolean closeStream)
+   at System.Windows.Application.LoadComponent(Object component, Uri resourceLocator)
+   at Enf.OcsFFT.App.Views.LogicAnalyzerWindow.InitializeComponent() in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\LogicAnalyzerWindow.xaml:line 1
+   at Enf.OcsFFT.App.Views.LogicAnalyzerWindow..ctor(PerformanceProfile profile) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\LogicAnalyzerWindow.xaml.cs:line 225
+   at Enf.OcsFFT.App.MainWindow.CreateInstrumentWindow(String id) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\MainWindow.xaml.cs:line 1178
+   at Enf.OcsFFT.App.MainWindow.ShowInstrument(String id) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\MainWindow.xaml.cs:line 1127
+   at Enf.OcsFFT.App.MainWindow.OnInstrumentRailClick(Object sender, RoutedEventArgs e) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\MainWindow.xaml.cs:line 1112
+   at System.Windows.EventRoute.InvokeHandlersImpl(Object source, RoutedEventArgs args, Boolean reRaised)
+   at System.Windows.UIElement.RaiseEventImpl(DependencyObject sender, RoutedEventArgs args)
+   at System.Windows.Controls.Primitives.ButtonBase.OnClick()
+   at System.Windows.Controls.Button.OnClick()
+   at System.Windows.Controls.Primitives.ButtonBase.OnMouseLeftButtonUp(MouseButtonEventArgs e)
+   at System.Windows.EventRoute.InvokeHandlersImpl(Object source, RoutedEventArgs args, Boolean reRaised)
+   at System.Windows.UIElement.ReRaiseEventAs(DependencyObject sender, RoutedEventArgs args, RoutedEvent newEvent)
+   at System.Windows.EventRoute.InvokeHandlersImpl(Object source, RoutedEventArgs args, Boolean reRaised)
+   at System.Windows.UIElement.RaiseEventImpl(DependencyObject sender, RoutedEventArgs args)
+   at System.Windows.UIElement.RaiseEvent(RoutedEventArgs args, Boolean trusted)
+   at System.Windows.Input.InputManager.ProcessStagingArea()
+   at System.Windows.Interop.HwndMouseInputProvider.ReportInput(IntPtr hwnd, InputMode mode, Int32 timestamp, RawMouseActions actions, Int32 x, Int32 y, Int32 wheel)
+   at System.Windows.Interop.HwndMouseInputProvider.FilterMessage(IntPtr hwnd, WindowMessage msg, IntPtr wParam, IntPtr lParam, Boolean& handled)
+   at System.Windows.Interop.HwndSource.InputFilterMessage(IntPtr hwnd, Int32 msg, IntPtr wParam, IntPtr lParam, Boolean& handled)
+   at MS.Win32.HwndWrapper.WndProc(IntPtr hwnd, Int32 msg, IntPtr wParam, IntPtr lParam, Boolean& handled)
+   at System.Windows.Threading.ExceptionWrapper.InternalRealCall(Delegate callback, Object args, Int32 numArgs)
+   at System.Windows.Threading.ExceptionWrapper.TryCatchWhen(Object source, Delegate callback, Object args, Int32 numArgs, Delegate catchHandler)
 
+LAST 200 FIRST-CHANCE EXCEPTIONS (oldest first)
+23:05:59.687 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.687 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.687 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.687 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.687 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.687 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.687 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.687 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.687 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.687 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.687 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.687 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.687 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.687 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.687 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.687 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.687 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.688 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.688 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.688 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.688 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.688 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.688 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.688 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.688 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.688 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.688 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.688 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.688 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.688 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.688 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.688 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.688 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.688 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.688 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.688 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.688 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.688 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.688 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.688 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.688 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.688 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.688 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.688 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.688 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.688 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.688 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.688 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.688 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.688 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.688 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.688 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.688 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.689 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.689 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.689 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.689 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.689 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.689 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.689 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.689 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.689 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.689 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.689 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.689 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.689 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.689 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.689 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.689 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.689 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.689 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.689 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.689 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.689 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.689 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.689 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.689 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.689 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.689 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.689 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.689 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.689 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.689 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.689 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.689 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.689 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.689 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.689 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.690 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.690 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.690 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.690 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.690 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.690 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.690 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.690 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.690 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.690 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.690 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.690 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.690 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.690 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.690 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.690 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.690 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.690 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.690 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.690 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.690 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.690 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.690 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.690 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.690 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.690 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.690 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.690 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.690 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.690 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.690 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.690 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.690 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.690 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.690 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.690 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.691 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.691 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.691 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.691 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.691 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.691 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.691 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.691 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.691 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.691 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.691 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.691 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.691 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.691 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.691 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.691 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.691 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.691 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.691 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.691 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.691 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.691 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.691 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.691 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.691 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.691 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.691 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.691 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.691 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.691 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.691 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.691 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.691 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.691 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.691 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.692 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.692 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.692 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.692 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.692 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.692 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.692 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.692 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.692 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.692 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.692 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.692 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.692 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.692 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.692 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.692 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.692 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.692 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.692 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.692 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.692 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.692 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.692 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.692 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.692 InvalidOperationException: SET_PWM refused: status 0x03 (bad parameter).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.693 InvalidOperationException: SET_PWM refused: status 0x01 (bad command).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:05:59.695 InvalidOperationException: SET_PWM echo mismatch: requested PSC=3 ARR=59999 CCR=18000 but the board reports PSC=3 ARR=59999 CCR=18007 DTG=0 INVERT=0 — the board's numbers are the truth; the rack was NOT updated locally.
+    at Enf.OcsFFT.Transport.EnfDevice.SetPwm(EnfPwmRequest request) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 1163
+23:05:59.698 InvalidOperationException: SET_PWM_PATTERN completed but the board reports running with sum 0x6C958742 (our table sums to 0x6C958741) — the table on the board is not the table we sent.
+    at Enf.OcsFFT.Transport.EnfDevice.SetPwmPattern(EnfPwmPatternRequest request, UInt32[] table) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 1287
+23:05:59.700 InvalidOperationException: SET_PWM_PATTERN refused: status 0x01 (bad command).
+    at Enf.OcsFFT.Transport.EnfDevice.RequireOk(EnfCtlResponse response, String what) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.cs:line 2332
+23:06:07.241 NullReferenceException: Object reference not set to an instance of an object.
+    at Enf.OcsFFT.App.Views.LogicAnalyzerWindow.OnRateChanged(Object sender, SelectionChangedEventArgs e) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\LogicAnalyzerWindow.xaml.cs:line 880
+23:06:07.244 NullReferenceException: Object reference not set to an instance of an object.
+    at Enf.OcsFFT.App.Views.LogicAnalyzerWindow.OnRateChanged(Object sender, SelectionChangedEventArgs e) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\LogicAnalyzerWindow.xaml.cs:line 880 <- at System.Windows.EventRoute.InvokeHandlersImpl(Object source, RoutedEventArgs args, Boolean reRaised) <- at System.Windows.UIElement.RaiseEventImpl(DependencyObject sender, RoutedEventArgs args) <- at System.Windows.Controls.ComboBox.OnSelectionChanged(SelectionChangedEventArgs e)
+23:06:07.246 NullReferenceException: Object reference not set to an instance of an object.
+    at Enf.OcsFFT.App.Views.LogicAnalyzerWindow.OnRateChanged(Object sender, SelectionChangedEventArgs e) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\LogicAnalyzerWindow.xaml.cs:line 880 <- at System.Windows.EventRoute.InvokeHandlersImpl(Object source, RoutedEventArgs args, Boolean reRaised) <- at System.Windows.UIElement.RaiseEventImpl(DependencyObject sender, RoutedEventArgs args) <- at System.Windows.Controls.ComboBox.OnSelectionChanged(SelectionChangedEventArgs e)
+23:28:37.701 NullReferenceException: Object reference not set to an instance of an object.
+    at Enf.OcsFFT.App.Views.LogicAnalyzerWindow.OnRateChanged(Object sender, SelectionChangedEventArgs e) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\LogicAnalyzerWindow.xaml.cs:line 880
+23:28:37.702 NullReferenceException: Object reference not set to an instance of an object.
+    at Enf.OcsFFT.App.Views.LogicAnalyzerWindow.OnRateChanged(Object sender, SelectionChangedEventArgs e) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\LogicAnalyzerWindow.xaml.cs:line 880 <- at System.Windows.EventRoute.InvokeHandlersImpl(Object source, RoutedEventArgs args, Boolean reRaised) <- at System.Windows.UIElement.RaiseEventImpl(DependencyObject sender, RoutedEventArgs args) <- at System.Windows.Controls.ComboBox.OnSelectionChanged(SelectionChangedEventArgs e)
+23:28:37.703 NullReferenceException: Object reference not set to an instance of an object.
+    at Enf.OcsFFT.App.Views.LogicAnalyzerWindow.OnRateChanged(Object sender, SelectionChangedEventArgs e) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\LogicAnalyzerWindow.xaml.cs:line 880 <- at System.Windows.EventRoute.InvokeHandlersImpl(Object source, RoutedEventArgs args, Boolean reRaised) <- at System.Windows.UIElement.RaiseEventImpl(DependencyObject sender, RoutedEventArgs args) <- at System.Windows.Controls.ComboBox.OnSelectionChanged(SelectionChangedEventArgs e)
+23:28:40.158 NullReferenceException: Object reference not set to an instance of an object.
+    at Enf.OcsFFT.App.Views.LogicAnalyzerWindow.OnRateChanged(Object sender, SelectionChangedEventArgs e) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\LogicAnalyzerWindow.xaml.cs:line 880
+23:28:40.160 NullReferenceException: Object reference not set to an instance of an object.
+    at Enf.OcsFFT.App.Views.LogicAnalyzerWindow.OnRateChanged(Object sender, SelectionChangedEventArgs e) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\LogicAnalyzerWindow.xaml.cs:line 880 <- at System.Windows.EventRoute.InvokeHandlersImpl(Object source, RoutedEventArgs args, Boolean reRaised) <- at System.Windows.UIElement.RaiseEventImpl(DependencyObject sender, RoutedEventArgs args) <- at System.Windows.Controls.ComboBox.OnSelectionChanged(SelectionChangedEventArgs e)
+23:28:40.160 NullReferenceException: Object reference not set to an instance of an object.
+    at Enf.OcsFFT.App.Views.LogicAnalyzerWindow.OnRateChanged(Object sender, SelectionChangedEventArgs e) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\LogicAnalyzerWindow.xaml.cs:line 880 <- at System.Windows.EventRoute.InvokeHandlersImpl(Object source, RoutedEventArgs args, Boolean reRaised) <- at System.Windows.UIElement.RaiseEventImpl(DependencyObject sender, RoutedEventArgs args) <- at System.Windows.Controls.ComboBox.OnSelectionChanged(SelectionChangedEventArgs e)
+23:28:41.485 NullReferenceException: Object reference not set to an instance of an object.
+    at Enf.OcsFFT.App.Views.LogicAnalyzerWindow.OnRateChanged(Object sender, SelectionChangedEventArgs e) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\LogicAnalyzerWindow.xaml.cs:line 880
+23:28:41.485 NullReferenceException: Object reference not set to an instance of an object.
+    at Enf.OcsFFT.App.Views.LogicAnalyzerWindow.OnRateChanged(Object sender, SelectionChangedEventArgs e) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\LogicAnalyzerWindow.xaml.cs:line 880 <- at System.Windows.EventRoute.InvokeHandlersImpl(Object source, RoutedEventArgs args, Boolean reRaised) <- at System.Windows.UIElement.RaiseEventImpl(DependencyObject sender, RoutedEventArgs args) <- at System.Windows.Controls.ComboBox.OnSelectionChanged(SelectionChangedEventArgs e)
+23:28:41.485 NullReferenceException: Object reference not set to an instance of an object.
+    at Enf.OcsFFT.App.Views.LogicAnalyzerWindow.OnRateChanged(Object sender, SelectionChangedEventArgs e) in D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\LogicAnalyzerWindow.xaml.cs:line 880 <- at System.Windows.EventRoute.InvokeHandlersImpl(Object source, RoutedEventArgs args, Boolean reRaised) <- at System.Windows.UIElement.RaiseEventImpl(DependencyObject sender, RoutedEventArgs args) <- at System.Windows.Controls.ComboBox.OnSelectionChanged(SelectionChangedEventArgs e)
 
-
-
-
-PS D:\Projech_OcsFFT\git4\OcsFFT_Solution> dotnet build -c Debug
-Restore complete (2.9s)
-  OcsFFT.Core net472 succeeded (11.6s) → src\OcsFFT.Core\bin\Debug\net472\Enf.OcsFFT.Core.dll
-  OcsFFT.Transport net472 failed with 1 error(s) (0.8s)
-    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.Logic.cs(215,29): error CS0111: Type 'EnfDevice' already defines a member called 'ReadU32' with the same parameter types
-  OcsFFT.Licensing net472 succeeded (1.3s) → src\OcsFFT.Licensing\bin\Debug\net472\Enf.OcsFFT.Licensing.dll
-  OcsFFT.Charting net472 succeeded (5.0s) → src\OcsFFT.Charting\bin\Debug\net472\Enf.OcsFFT.Charting.dll
-
-Build failed with 1 error(s) in 20.4s
-PS D:\Projech_OcsFFT\git4\OcsFFT_Solution> dotnet build -c Debug -p:EnableNet10=true
-Restore complete (5.6s)
-  OcsFFT.Core net472 succeeded (1.2s) → src\OcsFFT.Core\bin\Debug\net472\Enf.OcsFFT.Core.dll
-  OcsFFT.Core net10.0 succeeded with 6 warning(s) (11.5s) → src\OcsFFT.Core\bin\Debug\net10.0\Enf.OcsFFT.Core.dll
-    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\Codec.cs(21,68): warning SYSLIB0051: 'Exception.Exception(SerializationInfo, StreamingContext)' is obsolete: 'This API supports obsolete formatter-based serialization. It should not be called or extended by application code.' (https://aka.ms/dotnet-warnings/SYSLIB0051)
-    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\HostIdentity.cs(43,39): warning CA1416: This call site is reachable on all platforms. 'ManagementObjectSearcher' is only supported on: 'windows'. (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca1416)
-    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\HostIdentity.cs(49,39): warning CA1416: This call site is reachable on all platforms. 'ManagementBaseObject.this[string]' is only supported on: 'windows'. (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca1416)
-    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\HostIdentity.cs(50,38): warning CA1416: This call site is reachable on all platforms. 'ManagementBaseObject.this[string]' is only supported on: 'windows'. (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca1416)
-    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\HostIdentity.cs(47,53): warning CA1416: This call site is reachable on all platforms. 'ManagementObjectSearcher.Get()' is only supported on: 'windows'. (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca1416)
-    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Core\HostIdentity.cs(54,42): warning CA1416: This call site is reachable on all platforms. 'ManagementBaseObject.this[string]' is only supported on: 'windows'. (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca1416)
-  OcsFFT.Transport net472 failed with 1 error(s) (0.4s)
-    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.Logic.cs(215,29): error CS0111: Type 'EnfDevice' already defines a member called 'ReadU32' with the same parameter types
-  OcsFFT.Licensing net472 succeeded (0.7s) → src\OcsFFT.Licensing\bin\Debug\net472\Enf.OcsFFT.Licensing.dll
-  OcsFFT.Transport net10.0 failed with 1 error(s) (1.1s)
-    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.Transport\EnfDevice.Logic.cs(215,29): error CS0111: Type 'EnfDevice' already defines a member called 'ReadU32' with the same parameter types
-  OcsFFT.Charting net472 succeeded (0.2s) → src\OcsFFT.Charting\bin\Debug\net472\Enf.OcsFFT.Charting.dll
-  OcsFFT.Licensing net10.0 succeeded (0.9s) → src\OcsFFT.Licensing\bin\Debug\net10.0\Enf.OcsFFT.Licensing.dll
-  OcsFFT.Charting net10.0-windows succeeded (5.5s) → src\OcsFFT.Charting\bin\Debug\net10.0-windows\Enf.OcsFFT.Charting.dll
-
-Build failed with 2 error(s) and 6 warning(s) in 24.9s
-PS D:\Projech_OcsFFT\git4\OcsFFT_Solution>
-
-
-
+NOTE: a NATIVE crash (access violation / stack overflow) writes no managed
+report. Run scripts\Enable-CrashDumps.ps1 once (elevated) — Windows then
+leaves the next one in %LOCALAPPDATA%\CrashDumps\.
