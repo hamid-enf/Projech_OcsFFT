@@ -220,7 +220,20 @@ uint8_t ENF_LogicArm(ENF_Device *dev)
                                 dev->logic.trigger_mask, dev->logic.trigger_value,
                                 dev->logic.pre_samples, dev->logic.groups);
     if (started != 0) {
-        return ENF_ST_PARAM;
+        /* R170: the port names its own refusal — a busy timer is an ORDER
+         * problem and a dead transfer path is a RESOURCE problem; neither is
+         * a bad parameter, and the host's message now says which (his bench:
+         * every ARM read "0x03 bad parameter" and pointed at the flash). */
+        switch (started) {
+        case ENF_LOGIC_ERR_TIMER_OWNED:
+            return ENF_ST_ORDER;
+        case ENF_LOGIC_ERR_DMA_INIT:
+        case ENF_LOGIC_ERR_DMA_START:
+        case ENF_LOGIC_ERR_TIMER_INIT:
+            return ENF_ST_OVERRUN;
+        default:
+            return ENF_ST_PARAM;
+        }
     }
     dev->logic_armed = 1u;
     dev->logic_triggered = 0u;

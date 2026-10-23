@@ -31,14 +31,28 @@
                     Content="&#9881; Decoders &#9654;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
                     ToolTip="Show / hide the decoder panel (the dock on the right — drag its splitter to size it)." />
         </Grid>
+        <!-- R170b (his verdict: «این پنل بالا زیادی شلوغ‌پلوغ به‌هم‌ریخته شده …
+             ترتمیز و حرفه‌ای بچین»): the deck is THREE rows, each with ONE
+             job — where the samples come from, when they start, and what you
+             do with them afterwards. The instrument controls (Capture, Live,
+             board) sit FIRST, the post-processing tools behind a labelled
+             divider, and every element keeps its name, its handler and its
+             tooltip (the wiring did not change; only the layout did). -->
         <GroupBox x:Name="CapturePanel" DockPanel.Dock="Top" Header="{DynamicResource Str.Capture}">
-            <StackPanel>
-                <WrapPanel>
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- ROW 1 — SOURCE: what is sampled, how deep, how much memory. -->
+                <WrapPanel Grid.Row="0">
                     <TextBlock Text="{DynamicResource Str.Source}" VerticalAlignment="Center" Margin="0,0,6,0" />
                     <!-- R170 (his order, verbatim: «سورس پیش‌فرض روی بورد نیست»):
                          the analyzer opens on the REAL source — the board's
                          own logic engine — not on a synthetic generator. -->
-                    <ComboBox x:Name="SourceCombo" MinWidth="200" SelectedIndex="19">
+                    <ComboBox x:Name="SourceCombo" MinWidth="220" SelectedIndex="19">
                         <ComboBoxItem Content="Counter 0..1023" />
                         <ComboBoxItem Content="Walking one" />
                         <ComboBoxItem Content="Random (seeded)" />
@@ -64,10 +78,10 @@
                         <ComboBoxItem Content="Board capture — live, the logic engine" />
                     </ComboBox>
 
-                    <TextBlock Text="{DynamicResource Str.Depth}" VerticalAlignment="Center" Margin="14,0,6,0" />
+                    <TextBlock Text="{DynamicResource Str.Depth}" VerticalAlignment="Center" Margin="16,0,6,0" />
                     <ComboBox x:Name="DepthCombo" MinWidth="96" SelectedIndex="1"
                               SelectionChanged="OnDepthChanged"
-                              ToolTip="Record depth. The navigator below the chart keeps the WHOLE record drag-able at any depth; the status line names the memory it costs (4 bytes per sample).">
+                              ToolTip="Samples per RECORD (one pull from the board, or one synthetic capture). The navigator below the chart keeps the whole record drag-able at any depth; the readout names the memory it costs (4 bytes per sample).">
                         <ComboBoxItem Content="1,000" />
                         <ComboBoxItem Content="10,000" />
                         <ComboBoxItem Content="100,000" />
@@ -77,7 +91,7 @@
 
                     <!-- R157: the honest arithmetic BEFORE the capture —
                          samples, memory and the record's duration at 1 MS/s -->
-                    <TextBlock x:Name="DepthReadout" VerticalAlignment="Center" Margin="14,0,0,0" FontSize="11"
+                    <TextBlock x:Name="DepthReadout" VerticalAlignment="Center" Margin="10,0,0,0" FontSize="11"
                                Foreground="{DynamicResource Brush.TextDim}" Text="10,000 samples · 0 MB · 10 ms at 1 MS/s" />
 
                     <!-- R170 (his second order: «کپچر باید ریل‌تایم باشه … حافظه
@@ -86,7 +100,9 @@
                          sample is one uint (4 B), so the budget IS the depth:
                          100 MB = 26.2 M samples. The memory lives on the PC —
                          the board's SRAM cannot hold minutes of 14 lanes. -->
-                    <TextBlock Text="memory:" VerticalAlignment="Center" Margin="14,0,6,0" FontSize="11"
+                    <Rectangle Width="1" Height="18" Margin="16,0,10,0" VerticalAlignment="Center"
+                               Fill="{DynamicResource Brush.Border}" />
+                    <TextBlock Text="memory:" VerticalAlignment="Center" Margin="0,0,6,0" FontSize="11"
                                Foreground="{DynamicResource Brush.TextDim}"
                                ToolTip="The host-side record budget for a live capture (4 bytes per sample). When it fills, the OLDEST samples rotate out — counted, never silent." />
                     <ComboBox x:Name="BudgetCombo" MinWidth="96" SelectedIndex="0"
@@ -96,65 +112,65 @@
                         <ComboBoxItem Content="10 GB" />
                         <ComboBoxItem Content="100 GB" />
                     </ComboBox>
-                    <!-- R170 (his first order: «اینم یک بخش مستقل برای خودش»):
-                         the analyzer opens the board connection ITSELF — no
-                         Digital Output window, no scope run, no guest pass. -->
-                    <Button x:Name="BoardButton" Content="Connect board" MinWidth="112" Margin="12,0,0,0"
-                            Click="OnConnectBoard"
-                            ToolTip="Open the ENF board session from here (the analyzer is its own instrument). The session is the app's single serial link; the analyzer borrows it, never closes it." />
+                </WrapPanel>
+
+                <!-- ROW 2 — THE INSTRUMENT: capture, live, and the board itself
+                     (his first order: «اینم یک بخش مستقل برای خودش»). -->
+                <WrapPanel Grid.Row="1" Margin="0,8,0,0">
+                    <Button x:Name="CaptureButton" Content="{DynamicResource Str.CaptureButton}" MinWidth="96" Click="OnCapture"
+                            FontWeight="SemiBold" ToolTip="One finite record — shortcut: Space" />
                     <Button x:Name="LiveButton" Content="&#9679; Live" MinWidth="84" Margin="8,0,0,0"
                             Click="OnToggleLive"
                             ToolTip="Continuous capture: keeps pulling records from the board into the host-side ring at the chosen memory budget. Press again to stop and freeze the record for decoding, markers and the navigator." />
+                    <Button x:Name="BoardButton" Content="Connect board" MinWidth="112" Margin="8,0,0,0"
+                            Click="OnConnectBoard"
+                            ToolTip="Open the ENF board session from here (the analyzer is its own instrument). The session is the app's single serial link; the analyzer borrows it, never closes it." />
                     <TextBlock x:Name="LiveText" VerticalAlignment="Center" Margin="12,0,0,0" FontSize="11"
                                FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" Text="" />
 
-                    <Button x:Name="CaptureButton" Content="{DynamicResource Str.CaptureButton}" MinWidth="92" Margin="16,0,0,0" Click="OnCapture"
-                            ToolTip="Capture — shortcut: Space" />
-                    <Button x:Name="ClearButton" Content="{DynamicResource Str.Clear}" MinWidth="70" Margin="8,0,0,0" Click="OnClear" />
-                    <Button x:Name="FitButton" Content="Fit" MinWidth="52" Margin="8,0,0,0" Click="OnFitRecord"
+                    <!-- the trigger lives with the instrument that uses it -->
+                    <Rectangle Width="1" Height="18" Margin="16,0,10,0" VerticalAlignment="Center"
+                               Fill="{DynamicResource Brush.Border}" />
+                    <CheckBox x:Name="TriggerCheck" Content="trigger" VerticalAlignment="Center"
+                              ToolTip="Capture starts at the FIRST sample where the lane pattern matches. X = don't care, 0/1 = levels, ↑/↓ = edges (the capture's first sample is never an edge)." />
+                    <StackPanel x:Name="TriggerLanes" Orientation="Horizontal" Margin="8,0,0,0" VerticalAlignment="Center" />
+                    <TextBlock Text="pre:" Margin="10,0,4,0" VerticalAlignment="Center" FontSize="11"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <TextBox x:Name="TriggerPreBox" MinWidth="52" Text="0" VerticalAlignment="Center"
+                             ToolTip="Samples kept BEFORE the trigger match (0 = the old slice-from-the-match shape)." />
+                    <TextBlock x:Name="TriggerText" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="11"
+                               FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" Text="untriggered" />
+                </WrapPanel>
+
+                <!-- ROW 3 — TOOLS: everything you do to a record you already
+                     have. They used to sit in the same wrap as Capture, which
+                     is exactly the clutter he named. -->
+                <WrapPanel Grid.Row="2" Margin="0,8,0,0">
+                    <TextBlock Text="tools:" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="11"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <Button x:Name="ClearButton" Content="{DynamicResource Str.Clear}" MinWidth="66" Click="OnClear" />
+                    <Button x:Name="FitButton" Content="Fit" MinWidth="52" Margin="6,0,0,0" Click="OnFitRecord"
                             ToolTip="Fit the whole record (F2). Home/End jump to either end; ←/→ pan, +/− zoom." />
                     <Button x:Name="LiveEndButton" Content="End" MinWidth="52" Margin="4,0,0,0" Click="OnGoToRecordEnd"
                             ToolTip="Jump the view to the END of the record (where the newest sample is)." />
-                    <!-- R155 (his plan: prove the decoders before the bench):
-                         builds UART/I2C/SPI frames, feeds them to the SAME
-                         decoders this window runs, and compares. No board,
-                         no probe — the builder and the decoder must agree. -->
-                    <Button x:Name="DetectButton" Content="Detect protocol" MinWidth="126" Margin="12,0,0,0" Click="OnDetectProtocol"
+                    <Button x:Name="DetectButton" Content="Detect protocol" MinWidth="120" Margin="8,0,0,0" Click="OnDetectProtocol"
                             ToolTip="Guess the protocol and the lanes from the capture itself (PWM · I2C · SPI · UART, ranked by evidence) and configure the decoder accordingly — pin map, and the baud for UART. No recognition below the evidence gates: an unknown capture returns nothing rather than a fabricated guess." />
-                    <Button x:Name="RecordCsvButton" Content="Record CSV…" MinWidth="112" Margin="8,0,0,0" Click="OnExportRecordCsv"
+                    <Button x:Name="RecordCsvButton" Content="Record CSV…" MinWidth="108" Margin="6,0,0,0" Click="OnExportRecordCsv"
                             ToolTip="Write the RAW record as CSV: one row per CHANGE (lossless, small) plus a header naming the rate, the sample count and every lane. For a uniform grid hold Shift when clicking." />
-                    <Button x:Name="ArmDecodeButton" Content="Go to decode match" MinWidth="132" Margin="12,0,0,0" Click="OnGoToDecodeMatch"
-                            ToolTip="Post-capture arm: decode the record with the ACTIVE decoder and jump the view to the first row matching the decode filter (leave the filter empty for the first row of any kind). The record is already in memory, so nothing is lost — this is not a hardware trigger and does not pretend to be one." />
-                    <Button x:Name="CheckDecodersButton" Content="Check decoders" MinWidth="118" Margin="12,0,0,0" Click="OnCheckDecoders"
-                            ToolTip="Self-check with no hardware: the generators build a UART/I2C/SPI frame, the decoders in this window read it back, and the two are compared byte for byte. Run this after any decoder change, and before trusting a bench capture." />
-                    <Button x:Name="ExportVcdButton" Content="Export VCD…" MinWidth="96" Margin="12,0,0,0" Click="OnExportVcd"
+                    <Button x:Name="ExportVcdButton" Content="VCD…" MinWidth="72" Margin="6,0,0,0" Click="OnExportVcd"
                             ToolTip="Write the capture as a Value Change Dump (.vcd) — opens in GTKWave, Icarus, ModelSim and Vivado (the FPGA path)." />
-                    <Button x:Name="SaveSessionButton" Content="Save session…" MinWidth="100" Margin="12,0,0,0" Click="OnSaveLaSession"
+                    <Button x:Name="ArmDecodeButton" Content="Go to decode match" MinWidth="132" Margin="6,0,0,0" Click="OnGoToDecodeMatch"
+                            ToolTip="Post-capture arm: decode the record with the ACTIVE decoder and jump the view to the first row matching the decode filter (leave the filter empty for the first row of any kind). The record is already in memory, so nothing is lost — this is not a hardware trigger and does not pretend to be one." />
+                    <Button x:Name="CheckDecodersButton" Content="Check decoders" MinWidth="116" Margin="6,0,0,0" Click="OnCheckDecoders"
+                            ToolTip="Self-check with no hardware: the generators build a UART/I2C/SPI frame, the decoders in this window read it back, and the two are compared byte for byte. Run this after any decoder change, and before trusting a bench capture." />
+                    <Rectangle Width="1" Height="18" Margin="10,0,6,0" VerticalAlignment="Center"
+                               Fill="{DynamicResource Brush.Border}" />
+                    <Button x:Name="SaveSessionButton" Content="Save session…" MinWidth="104" Click="OnSaveLaSession"
                             ToolTip="R180 (L9): save the capture + the decoder setup as one .enfla file — load it back and everything is restored (the .enfsession house style, digital edition)." />
-                    <Button x:Name="OpenSessionButton" Content="Open session…" MinWidth="100" Margin="8,0,0,0" Click="OnOpenLaSession"
+                    <Button x:Name="OpenSessionButton" Content="Open session…" MinWidth="104" Margin="6,0,0,0" Click="OnOpenLaSession"
                             ToolTip="Load a .enfla session — the capture, the lanes, the sample rate and the decoder setup come back (checksum-verified, strict)." />
                 </WrapPanel>
-                <!-- Pattern trigger (stage 6.5): ten per-lane qualifier combos
-                     (X/0/1/↑/↓) are generated in the constructor. The checkbox
-                     carries NO handler — it is only read at Capture time. -->
-                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                    <CheckBox x:Name="TriggerCheck" Content="pattern trigger" VerticalAlignment="Center"
-                              ToolTip="Capture starts at the FIRST sample where the lane pattern matches. X = don't care, 0/1 = levels, ↑/↓ = edges (the capture's first sample is never an edge)." />
-                    <TextBlock Text="lanes:" Margin="12,0,6,0" VerticalAlignment="Center" FontSize="11"
-                               Foreground="{DynamicResource Brush.TextDim}" />
-                    <StackPanel x:Name="TriggerLanes" Orientation="Horizontal" />
-                    <TextBlock x:Name="TriggerText" Margin="12,0,0,0" VerticalAlignment="Center" FontSize="11"
-                               FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" Text="untriggered" />
-                    <!-- R106 (S17b4-04, his V2 audit): the pre-trigger option —
-                         the old trigger sliced FROM the match (zero pre-trigger
-                         samples kept). N samples before the match survive into
-                         the capture window. -->
-                    <TextBlock Text="pre:" Margin="12,0,4,0" VerticalAlignment="Center" FontSize="11"
-                               Foreground="{DynamicResource Brush.TextDim}" />
-                    <TextBox x:Name="TriggerPreBox" MinWidth="56" Text="0" VerticalAlignment="Center"
-                             ToolTip="Samples kept BEFORE the trigger match (0 = the old slice-from-the-match shape)." />
-                </StackPanel>
-            </StackPanel>
+            </Grid>
         </GroupBox>
         <!-- D-3 (his catch — THE TEXT WALL WAS THE BUILD TAG): the status line
              carries the round Id; the thousand-word Tag paragraph lives in the

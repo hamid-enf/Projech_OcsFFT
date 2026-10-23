@@ -83,6 +83,15 @@ extern "C" {
 #define ENF_ST_ORDER         0x04
 #define ENF_ST_BUSY          0x05
 #define ENF_ST_OVERRUN       0x06
+/* R170: the LOGIC port's own start codes — the portable layer maps them to
+ * statuses, so "bad parameter" stops standing in for a hardware resource.
+ * (his bench: every ARM answered 0x03 and the host blamed the flash) */
+#define ENF_LOGIC_ERR_CONFIG       (-1)   /* rate/depth/groups/period */
+#define ENF_LOGIC_ERR_TIMER_OWNED  (-2)   /* the pace timer is a PWM output */
+#define ENF_LOGIC_ERR_DMA_INIT     (-3)   /* the stream would not initialise */
+#define ENF_LOGIC_ERR_DMA_START    (-4)   /* the stream would not arm */
+#define ENF_LOGIC_ERR_TIMER_INIT   (-5)   /* the timer would not initialise */
+
 #define ENF_ST_UNSUPPORTED   0x07   /* R160: this build has no such engine —
                                      * the honest "not on this board", never a
                                      * pretend success */

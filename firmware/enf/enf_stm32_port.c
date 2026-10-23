@@ -2340,19 +2340,19 @@ static int la_arm(uint32_t rate_hz, uint32_t depth, uint16_t groups)
     uint32_t ceiling;
 
     if (rate_hz < ENF_LOGIC_MIN_RATE || rate_hz > ENF_LOGIC_MAX_RATE) {
-        return -1;
+        return ENF_LOGIC_ERR_CONFIG;
     }
     if (ENF_LogicGroupValid(groups) == 0u) {
-        return -1;                       /* a group the board cannot read */
+        return ENF_LOGIC_ERR_CONFIG;     /* a group the board cannot read */
     }
     /* the record ceiling is the port's OWN memory, and it halves when both
      * ports are captured (two buffers, one budget) — refused by name */
     ceiling = (groups == ENF_LOGIC_GROUP_BOTH) ? LA_PORT_SAMPLES2 : LA_PORT_SAMPLES;
     if (depth < 16u || depth > ceiling) {
-        return -1;
+        return ENF_LOGIC_ERR_CONFIG;
     }
     if (la_timer_busy()) {
-        return -1;                       /* TIM4 is a PWM output right now */
+        return ENF_LOGIC_ERR_TIMER_OWNED;    /* TIM4 is a PWM output right now */
     }
     la_disarm();
 
@@ -2364,7 +2364,7 @@ static int la_arm(uint32_t rate_hz, uint32_t depth, uint16_t groups)
     }
     arr = (hz / rate_hz) - 1u;
     if (arr == 0u || arr > 65535u) {
-        return -1;
+        return ENF_LOGIC_ERR_CONFIG;
     }
 
     __HAL_RCC_TIM4_CLK_ENABLE();
@@ -2393,6 +2393,16 @@ static int la_arm(uint32_t rate_hz, uint32_t depth, uint16_t groups)
      * first by a few AHB cycles (the honest skew; the bench measures it). */
     memset(&la_dma_h, 0, sizeof(la_dma_h));
     la_dma_h.Instance = DMA2_Stream4;
+    /* R170 (his bench: "bad parameter" on every ARM): HAL_DMA_Init answers
+     * HAL_ERROR while the stream's EN bit is set, and a previous run that
+     * died mid-transfer leaves exactly that. Clear it by hand first — the
+     * HAL's own wait, without needing HAL_DMA_DeInit on the stub set. */
+    la_dma_h.Instance->CR &= ~DMA_SxCR_EN;
+    {
+        uint32_t guard = 0u;
+        while (((la_dma_h.Instance->CR) & DMA_SxCR_EN) != 0u && guard++ < 100000u) {
+        }
+    }
     la_dma_h.Init.Request = DMA_REQUEST_TIM4_UP;
     la_dma_h.Init.Direction = DMA_PERIPH_TO_MEMORY;
     la_dma_h.Init.PeriphInc = DMA_PINC_DISABLE;
@@ -2403,12 +2413,18 @@ static int la_arm(uint32_t rate_hz, uint32_t depth, uint16_t groups)
     la_dma_h.Init.Priority = DMA_PRIORITY_HIGH;
     la_dma_h.Init.FIFOMode = DMA_FIFOMODE_DISABLE;
     if (HAL_DMA_Init(&la_dma_h) != HAL_OK) {
-        return -1;
+        return ENF_LOGIC_ERR_DMA_INIT;
     }
     la_dma_d_on = 0u;
     if ((groups & ENF_LOGIC_GROUP_D) != 0u) {
         memset(&la_dma_d, 0, sizeof(la_dma_d));
         la_dma_d.Instance = DMA2_Stream5;
+        la_dma_d.Instance->CR &= ~DMA_SxCR_EN;   /* R170: see the H stream's note */
+        {
+            uint32_t guard_d = 0u;
+            while (((la_dma_d.Instance->CR) & DMA_SxCR_EN) != 0u && guard_d++ < 100000u) {
+            }
+        }
         la_dma_d.Init.Request = DMA_REQUEST_TIM4_UP;
         la_dma_d.Init.Direction = DMA_PERIPH_TO_MEMORY;
         la_dma_d.Init.PeriphInc = DMA_PINC_DISABLE;
@@ -2419,7 +2435,7 @@ static int la_arm(uint32_t rate_hz, uint32_t depth, uint16_t groups)
         la_dma_d.Init.Priority = DMA_PRIORITY_HIGH;
         la_dma_d.Init.FIFOMode = DMA_FIFOMODE_DISABLE;
         if (HAL_DMA_Init(&la_dma_d) != HAL_OK) {
-            return -1;
+            return ENF_LOGIC_ERR_DMA_INIT;
         }
         la_dma_d_on = 1u;
     }
@@ -2427,14 +2443,14 @@ static int la_arm(uint32_t rate_hz, uint32_t depth, uint16_t groups)
      * the API's parameter is not) */
     if (HAL_DMA_Start(&la_dma_h, (uint32_t)(uintptr_t)&LA_PORT_GPIO_H->IDR,
                       (uint32_t)(uintptr_t)la_buf_h, depth) != HAL_OK) {
-        return -1;
+        return ENF_LOGIC_ERR_DMA_START;
     }
     if (la_dma_d_on != 0u) {
         if (HAL_DMA_Start(&la_dma_d, (uint32_t)(uintptr_t)&LA_PORT_GPIO_D->IDR,
                           (uint32_t)(uintptr_t)la_buf_d, depth) != HAL_OK) {
             (void)HAL_DMA_Abort(&la_dma_h);
             la_dma_d_on = 0u;
-            return -1;
+            return ENF_LOGIC_ERR_DMA_START;
         }
     }
 
@@ -2448,7 +2464,12 @@ static int la_arm(uint32_t rate_hz, uint32_t depth, uint16_t groups)
     la_tim.Init.RepetitionCounter = 0;
     la_tim.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
     if (HAL_TIM_Base_Init(&la_tim) != HAL_OK) {
-        return -1;
+        (void)HAL_DMA_Abort(&la_dma_h);
+        if (la_dma_d_on != 0u) {
+            (void)HAL_DMA_Abort(&la_dma_d);
+            la_dma_d_on = 0u;
+        }
+        return ENF_LOGIC_ERR_TIMER_INIT;
     }
     la_tim.Instance->DIER |= TIM_DIER_UDE;
     la_filled = 0u;
@@ -2457,27 +2478,32 @@ static int la_arm(uint32_t rate_hz, uint32_t depth, uint16_t groups)
     la_running = 1u;
     if (HAL_TIM_Base_Start(&la_tim) != HAL_OK) {
         la_running = 0u;
-        return -1;
+        return ENF_LOGIC_ERR_TIMER_INIT;
     }
     return 0;
 }
 
 static void la_disarm(void)
 {
-    if (!la_running) {
-        return;
-    }
-    /* stop the pace FIRST, then the transfer: the byte that was in flight
-     * is the honest end of the record */
-    (void)HAL_TIM_Base_Stop(&la_tim);
-    la_tim.Instance->DIER &= ~TIM_DIER_UDE;
-    /* the record ends where the FURTHEST stream got to: a lane pair must
-     * describe the same span, never one port's extra sample */
-    {
-        uint32_t filled_h = la_depth - la_stream_ndtr(&la_dma_h);
-        uint32_t filled_d = (la_dma_d_on != 0u)
-            ? (la_depth - la_stream_ndtr(&la_dma_d)) : filled_h;
-        la_filled = (filled_h < filled_d) ? filled_h : filled_d;
+    /* R170 (his bench: LOGIC_ARM refused with 0x03 on every try): the old
+     * early return meant a run that died between ARM and its first sample
+     * left DMA2_Stream4/5 ENABLED — and an enabled stream makes the NEXT
+     * HAL_DMA_Init answer HAL_ERROR, i.e. "bad parameter" for the rest of
+     * the session. The disarm is unconditional now: the timer stops, both
+     * streams abort, and the state is whatever the registers say. */
+    if (la_running) {
+        /* stop the pace FIRST, then the transfer: the byte that was in
+         * flight is the honest end of the record */
+        (void)HAL_TIM_Base_Stop(&la_tim);
+        la_tim.Instance->DIER &= ~TIM_DIER_UDE;
+        /* the record ends where the FURTHEST stream got to: a lane pair must
+         * describe the same span, never one port's extra sample */
+        {
+            uint32_t filled_h = la_depth - la_stream_ndtr(&la_dma_h);
+            uint32_t filled_d = (la_dma_d_on != 0u)
+                ? (la_depth - la_stream_ndtr(&la_dma_d)) : filled_h;
+            la_filled = (filled_h < filled_d) ? filled_h : filled_d;
+        }
     }
     (void)HAL_DMA_Abort(&la_dma_h);
     if (la_dma_d_on != 0u) {

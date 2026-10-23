@@ -1223,24 +1223,6 @@ namespace Enf.OcsFFT.App.Views
             return a < 0 ? -a : a;
         }
 
-        /// <summary>R170: the preview's sample count — the LARGEST divisor of
-        /// the window at or below the chart's budget (and never below 4096).
-        /// A divisor puts every sample on a whole tick, which is what makes
-        /// the drawn waveform exactly periodic; a non-divisor leaves a
-        /// fractional tick under the last cycle (the flat tail he reported).</summary>
-        private static int PreviewSampleCount(long windowTicks)
-        {
-            const int Ceiling = 131072;
-            const int Floor = 4096;
-            if (windowTicks <= 0) return Floor;
-            if (windowTicks <= Ceiling) return (int)windowTicks;
-            for (int n = Ceiling; n >= Floor; n--)
-            {
-                if (windowTicks % n == 0) return n;
-            }
-            return Floor;
-        }
-
         private int PreviewPeriods()
         {
             switch (PeriodsCombo != null ? PeriodsCombo.SelectedIndex : 1)
@@ -1402,24 +1384,26 @@ namespace Enf.OcsFFT.App.Views
                         : Math.Min(fastestTicks, (double)group.Plan.Divider);
                 }
             }
-            // R170: the sample count is a DIVISOR of the window, so every
-            // sample lands on a whole tick and the drawn waveform is exactly
-            // periodic (a non-divisor N puts a fractional tick under the last
-            // cycle — the "flat tail" he saw at the right edge).
+            // R170b (his bench, second report: «فرکانس رو که بیارم پایین …
+            // دوباره یک اکشنی باید بزنم»). THE DENSITY LAW — the sample grid is
+            // chosen from the FASTEST edge, not from the window's divisors:
+            //
+            //   * R170's divisor law capped the sample count at 131072 whatever
+            //     the span, so a LONG window (a low carrier, or 16 repeats)
+            //     sampled the square once per thousands of ticks — the waveform
+            //     itself degenerated, and only a resize/refresh (a full
+            //     re-render at another width) made it look right again;
+            //   * a DIVISOR of the window was never the real requirement: a
+            //     whole number of TICKS per sample is, and that is what an
+            //     integer step gives;
+            //   * SamplesPerPeriod = 16 puts eight samples in each half of the
+            //     fastest carrier — enough for a clean edge at every zoom, and
+            //     the last partial carrier is < 1/16 of a period (invisible).
+            // R171: the law itself lives in Core (PreviewDensity) so the
+            // self-test can pin it — this window only feeds it the numbers.
             long windowWhole = (long)Math.Round(windowTicks);
-            int N = PreviewSampleCount(windowWhole);
-            if (windowWhole > N && windowWhole % N != 0)
-            {
-                // R170: no divisor in [4096, 131072] existed (a prime-ish
-                // window). Rather than paint a fractional tick under the last
-                // cycle — the flat tail he reported — the window gives up the
-                // remainder: it is a whole number of samples, so every sample
-                // lands on a whole tick and the drawing stays exactly
-                // periodic. The span is re-derived from the snapped window.
-                windowTicks = windowWhole - (windowWhole % N);
-                if (windowTicks < N) windowTicks = windowWhole;
-                _previewSpanSeconds = windowTicks / _timerClockHz;
-            }
+            long step = PreviewDensity.StepFor(windowWhole, fastestTicks);
+            int N = PreviewDensity.CountFor(windowWhole, step);
             double rateHz = N / _previewSpanSeconds;
 
             // lanes: the outputs take lanes 0..count-1; the rest dim out
@@ -1450,7 +1434,8 @@ namespace Enf.OcsFFT.App.Views
             }
 
             var words = new uint[N];
-            double tickStep = windowTicks / N;   // exact by construction (N divides the window)
+            // exact by construction: an INTEGER tick per sample (the loop above)
+            double tickStep = step;
             for (int s = 0; s < N; s++)
             {
                 double tTicks = tickStep * s;

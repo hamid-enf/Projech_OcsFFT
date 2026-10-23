@@ -24705,7 +24705,7 @@ def check_r160_logic_engine():
     # which is his own order («سورس پیش‌فرض روی بورد نیست»).
     if '<ComboBoxItem Content="Board capture' not in xaml:
         problems.append("the source combo must offer the REAL board capture")
-    if 'x:Name="SourceCombo" MinWidth="200" SelectedIndex="19"' not in xaml:
+    if 'x:Name="SourceCombo" MinWidth="220" SelectedIndex="19"' not in xaml:
         problems.append("the board capture must be the analyzer's DEFAULT source (R170)")
     cases = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig")
     for token, why in (("R160: a run-length block round trips", "the round-trip card"),
@@ -25664,7 +25664,7 @@ def check_r170_live_analyzer_round():
                                        "MainWindow.xaml")).decode("utf-8-sig")
 
     # (1) the default source is the board, and the window opens the port
-    if 'x:Name="SourceCombo" MinWidth="200" SelectedIndex="19"' not in xaml:
+    if 'x:Name="SourceCombo" MinWidth="220" SelectedIndex="19"' not in xaml:
         problems.append("R170: the analyzer DEFAULT source must be the board "
                         "(SourceCombo SelectedIndex=19) — his first order")
     if 'x:Name="BoardButton"' not in xaml:
@@ -25740,8 +25740,8 @@ def check_r170_live_analyzer_round():
             problems.append("R170: the self-test must keep " + why)
 
     ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
-    if not app_version_at_least(ver, "0.1.272"):
-        problems.append("the app version must be 0.1.272 or newer")
+    if not app_version_at_least(ver, "0.1.273"):
+        problems.append("the app version must be 0.1.273 or newer")
 
     mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r170_live_record.py")
     if not os.path.exists(mirror):
@@ -25752,6 +25752,144 @@ def check_r170_live_analyzer_round():
         if run.returncode != 0 or "17/17" not in run.stdout:
             problems.append("mirror_r170_live_record must run clean (it pins the settle "
                             "window and the ring):\n" + run.stdout.strip()[-400:])
+    return problems
+
+
+def check_r170b_preview_and_arm():
+    """R170b — his second bench report, pinned.
+
+    DIGITAL OUTPUT (his words: the left part is fine, the right part repeats
+    one cycle then ramps toward 0/1 until a refresh or a resize):
+      * ShowCapture emitted only the CURRENT axis window (the PREVIOUS
+        capture's view) and then the "right flank" joined the old window's
+        last sample to the capture's end with ONE straight line — the
+        triangle. The emit is now range-explicit and ShowCapture passes the
+        whole capture (EmitLanesForRange).
+      * the sample grid is the DENSITY law (16 samples per fastest carrier,
+        integer ticks, payload-capped), not a divisor of the window: the old
+        law capped N at 131072 whatever the span, so a LONG window (a low
+        carrier, 16 repeats) sampled the square into nonsense.
+
+    LOGIC ANALYZER (his words: every ARM answers "0x03 bad parameter"):
+      * the port names its refusal (timer owned / DMA init / DMA start /
+        timer init) and the portable layer maps it to ORDER or OVERRUN —
+        only a real config problem stays PARAM;
+      * the arm clears the stream's EN bit before HAL_DMA_Init (an enabled
+        stream answers HAL_ERROR) and la_disarm is unconditional;
+      * the capture deck is three labelled rows, not one wrap.
+    """
+    problems = []
+    port = read_text(os.path.join(FIRMWARE, "enf_stm32_port.c")).decode("utf-8")
+    logic = read_text(os.path.join(FIRMWARE, "enf_logic.c")).decode("utf-8")
+    header = read_text(os.path.join(FIRMWARE, "enf.h")).decode("utf-8")
+    host = read_text(os.path.join(FIRMWARE, "tests", "test_host.c")).decode("utf-8")
+    chart = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views",
+                                   "DigitalLaneChart.xaml.cs")).decode("utf-8-sig")
+    scope = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                   "DigitalScopeWindow.xaml.cs")).decode("utf-8-sig")
+    la_xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                     "LogicAnalyzerWindow.xaml")).decode("utf-8-sig")
+
+    # ---- the ARM's named refusals
+    for token, why in (
+            ("#define ENF_LOGIC_ERR_CONFIG", "the config code"),
+            ("#define ENF_LOGIC_ERR_TIMER_OWNED", "the owned-timer code"),
+            ("#define ENF_LOGIC_ERR_DMA_INIT", "the DMA-init code"),
+            ("#define ENF_LOGIC_ERR_DMA_START", "the DMA-start code"),
+            ("#define ENF_LOGIC_ERR_TIMER_INIT", "the timer-init code")):
+        if token not in header:
+            problems.append("R170b: enf.h must carry " + why)
+    for token, why in (
+            ("case ENF_LOGIC_ERR_TIMER_OWNED:", "the ORDER mapping"),
+            ("return ENF_ST_ORDER;", "the ORDER status"),
+            ("case ENF_LOGIC_ERR_DMA_INIT:", "the DMA mapping"),
+            ("return ENF_ST_OVERRUN;", "the OVERRUN status"),
+            ("case ENF_LOGIC_ERR_TIMER_INIT:", "the timer mapping")):
+        if token not in logic:
+            problems.append("R170b: enf_logic.c must carry " + why)
+    port_arm = port[port.index("static int la_arm("):]
+    port_arm = port_arm[:port_arm.index("static void la_disarm(void)")]
+    if "return -1;" in port_arm:
+        problems.append("R170b: la_arm may not answer a bare -1 any more "
+                        "(every refusal has a name)")
+    if "la_dma_h.Instance->CR &= ~DMA_SxCR_EN;" not in port:
+        problems.append("R170b: the arm must clear the stream's EN bit before "
+                        "HAL_DMA_Init (an enabled stream answers HAL_ERROR)")
+    if "la_dma_d.Instance->CR &= ~DMA_SxCR_EN;" not in port:
+        problems.append("R170b: the D stream needs the same un-wedge")
+    if "if (!la_running) {\n        return;\n    }" in port:
+        problems.append("R170b: la_disarm must be unconditional (a dead run's "
+                        "enabled stream wedged every later ARM)")
+    for token, why in (
+            ('"logic: a pace timer owned by a PWM output is ORDER, not PARAM"',
+             "the ORDER card"),
+            ('"logic: a stream that will not initialise is OVERRUN, not PARAM (his ARM bug)"',
+             "the DMA-init card"),
+            ('"logic: the config refusal stays PARAM', "the PARAM card")):
+        if token not in host:
+            problems.append("R170b: the host battery must keep " + why)
+
+    # ---- the chart's emit order + the density law
+    if "private void EmitLanesForRange(int w0, int w1)" not in chart:
+        problems.append("R170b: the lane emit must be range-explicit (EmitLanesForRange)")
+    if "EmitLanesForRange(0, words.Length);" not in chart:
+        problems.append("R170b: ShowCapture must emit the WHOLE capture "
+                        "(the stale-window emit is his triangle)")
+    if "PreviewSampleCount" in scope:
+        problems.append("R170b: the divisor law is retired — the density law "
+                        "(16 samples per fastest carrier) replaces it")
+    density = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals",
+                                     "PreviewDensity.cs")).decode("utf-8-sig")
+    for token, why in (
+            ("public const int SamplesPerPeriod = 16;", "the density constant"),
+            ("public const int MaxPoints = 131072;", "the payload ceiling"),
+            ("public static long StepFor(long windowWhole, double fastestTicks)",
+             "the step law"),
+            ("public static int CountFor(long windowWhole, long step)",
+             "the count law")):
+        if token not in density:
+            problems.append("R170b: PreviewDensity must keep " + why)
+    for token, why in (
+            ("long step = PreviewDensity.StepFor(windowWhole, fastestTicks);",
+             "the Core step (one law, testable)"),
+            ("int N = PreviewDensity.CountFor(windowWhole, step);",
+             "the Core count"),
+            ("double tickStep = step;", "the step IS the sample grid")):
+        if token not in scope:
+            problems.append("R170b: the preview must keep " + why)
+    if "SamplesPerPeriod = 16;" in scope or "const long maxPoints" in scope:
+        problems.append("R170b: the density law has ONE home (Core) — the window "
+                        "may not redefine the constants")
+
+    # ---- the capture deck (three labelled rows, board source default)
+    deck = la_xaml[la_xaml.index('x:Name="CapturePanel"'):]
+    deck = deck[:deck.index("</GroupBox>")]
+    if "<Grid.RowDefinitions>" not in deck:
+        problems.append("R170b: the capture deck must be a three-row grid "
+                        "(his «شلوغ‌پلوغ»)")
+    rows = deck.count('<WrapPanel Grid.Row=')
+    if rows != 3:
+        problems.append("R170b: the capture deck needs exactly three rows "
+                        "(source / instrument / tools) — found %d" % rows)
+    for name in ("SourceCombo", "DepthCombo", "BudgetCombo", "CaptureButton",
+                 "LiveButton", "BoardButton", "ClearButton", "FitButton",
+                 "TriggerCheck", "TriggerLanes", "TriggerPreBox", "LiveText"):
+        if ('x:Name="%s"' % name) not in deck:
+            problems.append("R170b: the capture deck lost " + name)
+
+    ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
+    if not app_version_at_least(ver, "0.1.273"):
+        problems.append("the app version must be 0.1.273 or newer")
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r170b_logic_arm.py")
+    if not os.path.exists(mirror):
+        problems.append("tools/mirrors/mirror_r170b_logic_arm.py must exist")
+    else:
+        run = subprocess.run([sys.executable, mirror],
+                             capture_output=True, text=True, timeout=120)
+        if run.returncode != 0 or "12/12" not in run.stdout:
+            problems.append("mirror_r170b_logic_arm must run clean (the refusal "
+                            "mapping + his request's legality):\n" + run.stdout.strip()[-400:])
     return problems
 
 
@@ -32255,8 +32393,15 @@ def check_r85_lane_fifo_and_pixel_budget_round():
         problems.append('the view re-derivation emitter must exist')
     if dc.count('private void ScheduleLaneLod()') != 1 or dc.count('ScheduleLaneLod();') != 2:
         problems.append('the lane LOD must ride the view change AND the resize (2 call sites)')
-    if dc.count('EmitLanesForView();') != 3:
-        problems.append('the emitter must serve ShowCapture, RemapLanes and the LOD tick (3 call sites)')
+    # AMENDED (R171): ShowCapture no longer rides the VIEW emit — it emits the
+    # WHOLE capture through EmitLanesForRange (the stale-window emit was his
+    # triangle). The view emit keeps its two callers (the retained chunk's
+    # remap and the LOD tick), and the range emit has its definition + two.
+    if dc.count('EmitLanesForView();') != 2:
+        problems.append('the VIEW emitter must serve the remap and the LOD tick (2 call sites)')
+    if dc.count('EmitLanesForRange(') != 3 or dc.count('EmitLanesForRange(0, words.Length);') != 1:
+        problems.append('the RANGE emitter must exist and serve ShowCapture (the whole record, '
+                        'never the previous axis window — his triangle)')
     # the block law (both passes) + the budget arithmetic
     if dc.count('int s = w0 + (int)((long)c * (w1 - w0) / blocks);') != 2:
         problems.append('the integer block law must ride BOTH passes (the count and the emit)')
@@ -36064,7 +36209,8 @@ def check_r118_dac_sync():
             # the pattern engine's wiring laws; R160: +18 host cards for the
             # logic engine's laws, the port-stub count unchanged)
             # R166: 144 port-stub cards (the SDRAM window's six boundary laws)
-            if r.returncode != 0 or "232/232" not in out or "144/144" not in out:
+            # R171: 237 host cards (the five named logic-refusal cases)
+            if r.returncode != 0 or "237/237" not in out or "144/144" not in out:
                 problems.append("the firmware battery is not green:\n%s" % out[-2000:])
         except Exception as ex:
             problems.append("the firmware battery crashed: %r" % (ex,))
@@ -38769,6 +38915,7 @@ def check_r159_plan_text_csv_and_resume():
 CHECKS.extend([
     ("R169 his core self-test's ONE failure (`[FAIL] UNCAUGHT The lock meter (GPT-F15) — ArgumentException: A DC motor needs a PWM pin and a direction pin`): the WIRE was right and the CARD was impossible — it handed a DC slot ONE pin and expected the PWM + DIR pair back, a fixture that could never match the law it existed to prove (MotorPlanner claims two outputs; the panel's own tooltip says so). The fixture is a real two-pin slot on ONE timer now (TIM1 CH1 PA8 PWM + TIM1 CH2 PB14 DIR), and the law behind it got the round's second half: every DC refusal is NAMED and reports how many pins the slot actually carries, two pins on DIFFERENT timers refuse (the DIR line rides the PWM timer's ARR — two timers would program a period nobody chose), and a null slot / null pin entry each refuse as themselves instead of surfacing as an NRE. The failure finally became three CARDS — the honest plan, the one-pin refusal read out of its own message, and the two-timer refusal — so the shape can never regress into an uncaught exception again", check_r169_dc_fixture_and_named_refusals),
     ("R170 the analyzer-as-an-instrument round (his four orders + his bench bug): the board source is the DEFAULT and the window opens the session ITSELF (no Digital Output detour); the capture is LIVE into a host-side ring whose memory the user picks — 100 MB / 1 GB / 10 GB / 100 GB, newest samples kept, the drop counted; Pattern out leaves the rail and the menu (its surface lives in Digital Output); and his `status 0x03 (bad parameter) ... this flash predates the logic engine` is what it always was — the settle window was the fill time EXACTLY, an empty record answers ENF_ST_PARAM from LOGIC_BLOCK, and the window blamed the board. SettleMsFor = fill + max(25 ms, fill/4), one honest retry, and only status 0x07 may mention the flash age. Mirror: mirror_r170_live_record.py (17)", check_r170_live_analyzer_round),
+    ("R170b the second bench round (his two reports): Digital Output left the repeat intact and then RAMPS to 0/1 at the right edge — ShowCapture emitted only the STALE axis window and the right flank joined its last sample to the capture end with one line, so the emit is range-explicit now and a capture emits the WHOLE record; the sample grid follows the FASTEST carrier (16 per period, integer ticks, payload-capped) instead of a divisor of the window, which is why a low carrier or 16 repeats fell apart until a resize. And the Logic Analyzer's ARM: every refusal answered 0x03 — the port now names them (timer owned -> 0x04, DMA/timer init -> 0x06, config -> 0x03), the arm clears a stream EN bit before HAL_DMA_Init (the wedge a dead run leaves), la_disarm is unconditional, and the capture deck is three labelled rows instead of one wrap. Mirror: mirror_r170b_logic_arm.py (12)", check_r170b_preview_and_arm),
     ("R168 his FOURTH copy of the same log — because the folder he builds was older than the fix, not because the fix failed: the same CS1061 at the same line 164 after R167 had turned that line into `block.Header.Samples`. A log cannot name its own commit, so tools/verify_checkout.py answers BEFORE the build — branch, HEAD, app version, and one marker per recent round (a line that only exists once the round landed), then CURRENT / STALE CHECKOUT with the missing rounds named, non-zero exit so a build script can refuse. tools/Verify-Checkout.ps1 is the Windows one-liner he actually types. The check proves BOTH verdicts (this tree CURRENT, an old-line fixture STALE with R167 named) — a verifier that always says 'fine' would repeat the silence this round exists to end. Mirror: none needed (the tool runs the real tree)", check_r168_checkout_verifier),
     ("R167 his CS1061 (`'LogicBlock' does not contain a definition for 'Samples'`) — the fourth shape of the split-view disease, and the one the first three guards could not see: CS0136 (scopes), CS0111 (duplicates) and CS7036/CS1501 (arity) all ASSUME the member exists, so a member that lives one hop deeper (`block.Header.Samples`) walked straight through. tools/cs_member_model.py closes it — for every local whose static type is a project type, every `local.Member` must be declared on that type or a project base, and the guard says NOTHING where it cannot be sure (a framework base, an extension method of that name, a name reused in two scopes, a name declared twice in one scope). The calibration is the round's own evidence: the first draft reported 4,533 false positives on this solution, then 243, then 57 (typeof/casts read as declarations, file-wide scope, multi-line signatures missed, `path = null` read as a field initializer) — only a sweep that is SILENT on 321 files is worth having, and the mirror restores his exact line inside the REAL tree to prove it still fires. Same round, his second «خلوت‌تر»: the AWG's 16 KB table pool joins the SDRAM section, so RAM_D1 lands at 59.05 % from 93.42 % (+176 KB). Mirror: mirror_r167_member_exists.py (14)", check_r167_member_exists),
     ("R166 his two orders in one round — SDRAM through its SECTION (never a pointer) and RAM_D1 left emptier: ENF_SECTION_SDRAM (.sdram, 32-byte aligned) takes the 96 KB record pool and the 64 KB pattern tables out of a 512 KB region that stood at 93.42 % (318.33 KB / 62.17 % after, +160 KB of headroom, from his own card's numbers); the fragment firmware/enf/enf_sdram.ld is tracked with the exact paste-in block (and names the template's 0xC0100000 origin bug), the Cube .ld stays the owner's file, and the port PROVES the placement at boot — a weak `_ssdram` reference plus the buffers' real addresses, half-sized fallback text when the section is missing (the orphan-section trap: a buffer that believes it moved is worse than one that never did) and a write/read of three pool words so a dead FMC cannot pass silently. The owner's rule is swept: no raw 0xC0… pointer anywhere in the library. Plus tools/triage_log.py — his last three logs were from trees that no longer existed, so a log is now DATED by its own file(line) evidence before anyone fixes it (and the check proves the tool still says LIVE for a location that really matches). Mirror: mirror_r166_sdram_section.py (36)", check_r166_sdram_section),

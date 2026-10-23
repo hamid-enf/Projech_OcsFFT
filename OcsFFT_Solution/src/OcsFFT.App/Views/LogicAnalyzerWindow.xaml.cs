@@ -1281,8 +1281,13 @@ namespace Enf.OcsFFT.App.Views
                 {
                     if (!_liveRunning) return;
                     StopLive(false);
+                    bool transfer = failure.IndexOf("0x06", StringComparison.OrdinalIgnoreCase) >= 0;
                     HintText.Text = "Live stopped \u2014 the board refused: " + failure
-                        + " (the samples already received are still here).";
+                        + (transfer
+                            ? " \u2014 0x06 is the board's DMA/timer TRANSFER PATH (flash the R170b "
+                              + "firmware: the arm now clears a stream a dead run left enabled); "
+                              + "it is not the flash's age."
+                            : " (the samples already received are still here).");
                 }));
             }
         }

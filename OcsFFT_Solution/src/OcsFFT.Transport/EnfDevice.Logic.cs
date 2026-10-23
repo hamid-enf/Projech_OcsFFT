@@ -184,7 +184,24 @@ namespace Enf.OcsFFT.Transport
         private ushort[] PullOnce(int depth, int settle, out bool empty)
         {
             empty = false;
-            ArmLogic();
+            try
+            {
+                ArmLogic();
+            }
+            catch (InvalidOperationException armEx)
+            {
+                // R170b: an ARM that answers BUSY (0x05) or ORDER (0x04) is a
+                // state the board can LEAVE — a STOP clears it. (His bench read
+                // 0x03, which no retry can fix; this is the neighbouring class,
+                // and one round trip is cheap next to a dead capture.)
+                if (armEx.Message.IndexOf("0x05", StringComparison.OrdinalIgnoreCase) < 0
+                    && armEx.Message.IndexOf("0x04", StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    throw;
+                }
+                try { StopLogic(); } catch (Exception) { }
+                ArmLogic();
+            }
             if (settle > 0) Thread.Sleep(Math.Min(settle, 30000));
             StopLogic();
             var words = new ushort[depth];

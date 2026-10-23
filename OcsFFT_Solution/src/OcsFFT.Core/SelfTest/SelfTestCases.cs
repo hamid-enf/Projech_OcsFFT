@@ -40838,6 +40838,39 @@ steps:
                     "10k@1M=" + LogicLaws.SettleMsFor(10000, 1000000).ToString(CultureInfo.InvariantCulture)
                     + " 10k@1k=" + LogicLaws.SettleMsFor(10000, 1000).ToString(CultureInfo.InvariantCulture));
 
+                // ---- R171: the preview's sample grid ------------------------
+                // His second bench report: a repeat looked right on the left
+                // and RAMPEED toward 0/1 on the right, and lowering the
+                // frequency needed a refresh. The old grid was a divisor of the
+                // window with a flat 131,072 cap; the new law takes the step
+                // from the FASTEST edge (16 samples per period, integer ticks)
+                // and doubles it only until the payload fits.
+                SelfTest.Check(PreviewDensity.StepFor(2400000, 240000) == 15000
+                    && PreviewDensity.CountFor(2400000, 15000) == 160,
+                    "R171: sixteen repeats of a 240,000-tick carrier sample at 16 points per period (160 total)",
+                    "step=" + PreviewDensity.StepFor(2400000, 240000).ToString(CultureInfo.InvariantCulture)
+                    + " n=" + PreviewDensity.CountFor(2400000, 15000).ToString(CultureInfo.InvariantCulture));
+                SelfTest.Check(PreviewDensity.StepFor(38400000, 2400000) == 150000
+                    && PreviewDensity.CountFor(38400000, 150000) == 256,
+                    "R171: a LOW carrier keeps its 16 points per period (the degenerate square was the old cap)",
+                    "step=" + PreviewDensity.StepFor(38400000, 2400000).ToString(CultureInfo.InvariantCulture)
+                    + " n=" + PreviewDensity.CountFor(38400000, 150000).ToString(CultureInfo.InvariantCulture));
+                SelfTest.Check(PreviewDensity.StepFor(40000000, 16) == 512
+                    && PreviewDensity.CountFor(40000000, 512) <= PreviewDensity.MaxPoints,
+                    "R171: the payload ceiling still holds (the step doubles, never the shape)",
+                    "step=" + PreviewDensity.StepFor(40000000, 16).ToString(CultureInfo.InvariantCulture)
+                    + " n=" + PreviewDensity.CountFor(40000000, 512).ToString(CultureInfo.InvariantCulture));
+                SelfTest.Check(PreviewDensity.StepFor(0, 0) == 1 && PreviewDensity.CountFor(0, 1) == 2
+                    && PreviewDensity.CountFor(1000, 1000) == 2,
+                    "R171: an empty or single-sample window always previews two points (a line needs two)");
+                SelfTest.Check(PreviewDensity.SamplesPer(100, 2400) == 24.0
+                    && PreviewDensity.CanDraw(100, 2400) && !PreviewDensity.CanDraw(100, 150)
+                    && PreviewDensity.SamplesPer(100, 0) == 0.0,
+                    "R171: a period under two samples per step is not drawable — said, never faked");
+                SelfTest.Check(PreviewDensity.SamplesPerPeriod == 16
+                    && PreviewDensity.MaxPoints == 131072,
+                    "R171: the two constants are the law (16 per period, 131,072 ceiling)");
+
                 // the ring: budget in BYTES (4 per sample), whole-chunk
                 // rotation from the OLDEST end, and the drop COUNTED
                 var liveRing = new LiveRecord(64, 16);      // 16 samples of budget

@@ -860,7 +860,9 @@ namespace Enf.OcsFFT.Charting.Views
             _retainedT0 = 0;
             _position = words.Length;
             _maxTimeSeconds = words.Length / sampleRateHz;
-            EmitLanesForView();
+            // R170b: the WHOLE capture, never the stale view — see
+            // EmitLanesForRange's note (the triangle at the right edge).
+            EmitLanesForRange(0, words.Length);
             UpdateNavRegion();
             // R153: the capture's own end is the data's end (the law's
             // single source of truth — no caller can forget it).
@@ -1049,6 +1051,30 @@ namespace Enf.OcsFFT.Charting.Views
                     if (w1 <= w0) w1 = w0 + 1;
                 }
             }
+            EmitLanesForRange(w0, w1);
+        }
+
+        /// <summary>R170b (his bench, second report: «تا خط‌چین سفید اولی اوکی،
+        /// بعدش … شیب مثلثی»). THE BUG WAS HERE, in the ORDER of two old
+        /// decisions: ShowCapture emitted only the CURRENT axis window (the
+        /// PREVIOUS capture's view), then the new span was pushed — so the
+        /// series held the old window's samples and the "right flank" point
+        /// (the capture's very end) was joined to them by ONE long straight
+        /// line: a triangle from the last real sample to 0 or 1 at the far
+        /// right. Nothing repainted it until a resize or a refresh forced a
+        /// full pass. The emit is now callable for an EXPLICIT sample range,
+        /// and ShowCapture always passes the WHOLE capture.</summary>
+        private void EmitLanesForRange(int w0, int w1)
+        {
+            if (_retainedWords == null || _retainedWords.Length == 0 || !(_retainedRate > 0)) return;
+            uint[] words = _retainedWords;
+            int n = words.Length;
+            double dt = 1.0 / _retainedRate;
+            double t0 = _retainedT0;
+            if (w0 < 0) w0 = 0;
+            if (w1 > n) w1 = n;
+            if (w1 <= w0) w1 = Math.Min(n, w0 + 1);
+            if (w1 <= w0) return;
             int widthPx = (int)Math.Max(100.0, Chart.ActualWidth);
             int budget = PixelPayloadFactor * widthPx;
 

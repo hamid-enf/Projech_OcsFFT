@@ -8190,3 +8190,42 @@ The machine confirmed **2290/0** (wave 1 green) and said «رو بهبود، ا�
 
 -->
 
+## R171 — 2026-10-23 — the bench round B (the preview's right edge, the ARM's refusals, the capture deck)
+
+**Version:** 0.1.273 — see [`R171_BENCH_ROUND.md`](R171_BENCH_ROUND.md) for the full record.
+
+**His three reports.** (1) «این دفعه بتونی کامل این بخش چارت دیجیتال آوتپوت رو درستش کنی» — a
+repeat was true on the left and ramped toward 0/1 on the right until a refresh/resize, and it
+got worse at low frequency. (2) `Capture`/`Live` in the Logic Analyzer answered
+`status 0x03 (bad parameter)` with nothing on the chart. (3) The Capture panel was a single
+wrapping row — «ترتمیز، حرفه‌ای، به‌هم‌ریخته نباشد».
+
+**Root causes, in order of the code they live in.**
+- `DigitalLaneChart.ShowCapture` emitted the lane grid for the **previous axis window**, then
+  pushed the new span; the right flank joined the old window's last sample to the capture's end
+  with ONE line → the triangle, and the paint signature saw "already painted", so only a resize
+  fixed it. The emit is **range-explicit** now (`EmitLanesForRange(w0, w1)`) and a capture emits
+  the whole record.
+- The preview's sample grid was R170's divisor law with a flat 131,072 cap: a long window (a low
+  carrier, sixteen repeats) marched thousands of ticks per sample and the square degenerated.
+  The grid is the **density law** — 16 samples per FASTEST period, an integer tick step, doubled
+  only until the payload fits. Moved to Core (`PreviewDensity`) so the self-test can pin it.
+- The port answered every ARM failure with a bare `-1` = `ENF_ST_PARAM` = `0x03`, so a DMA or
+  timer problem read as "your numbers are wrong". Five named codes now (`ENF_LOGIC_ERR_*`) map
+  to `0x03`/`0x04`/`0x06` in one switch; `la_disarm` is unconditional and the arm clears
+  `DMA_SxCR_EN` on both streams before `HAL_DMA_Init` (an enabled stream → `HAL_ERROR`).
+
+**Delivered.** Range-explicit lane emit + whole-capture publish; `PreviewDensity` +
+`DigitalScopeWindow` wired to it + six self-test cards; firmware named refusals, unconditional
+disarm, the EN un-wedge, stream aborts on a timer failure, five host cards; the LA's message
+branches for `0x04`/`0x06`; one retry when an ARM answers BUSY/ORDER; the capture deck rebuilt as
+three labelled rows (source · instrument · tools) with every name and handler kept.
+
+**Batteries.** host **237/237** · FFTA parity **27/27** · port stub **144/144** ·
+`mirror_r170b_logic_arm.py` **12/12** · `static_checks.py` **see the log** · Core self-test is his
+run (no .NET in the sandbox).
+
+**Still open.** His fifth request — the rest of Digital Output. The board proof of the ARM fix is
+the next flash.
+
+---

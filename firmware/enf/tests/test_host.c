@@ -209,6 +209,7 @@ static uint16_t mock_logic_words[600];
 static uint32_t mock_logic_count;
 
 static uint16_t mock_logic_groups;
+static int      mock_logic_refusal;    /* R170: what the refusing mock answers */
 
 /* R163: the mock's budget mirrors the real port's (his linker's truth) */
 static uint32_t mock_logic_capacity(void *ctx, uint16_t groups)
@@ -235,6 +236,17 @@ static int mock_logic_start(void *ctx, uint32_t rate_hz, uint32_t depth,
         return (rate_hz >= 1000u && rate_hz <= 10000000u
                 && ENF_LogicGroupValid(groups) != 0u && depth <= ceiling) ? 0 : -1;
     }
+}
+
+/* R170: a port that refuses ARM with a NAMED code — the status the host
+ * sees must say WHICH resource, not "bad parameter" for everything. */
+static int mock_logic_start_refusing(void *ctx, uint32_t rate_hz, uint32_t depth,
+                                     uint16_t trigger_mask, uint16_t trigger_value,
+                                     uint16_t pre_samples, uint16_t groups)
+{
+    (void)ctx; (void)rate_hz; (void)depth; (void)trigger_mask;
+    (void)trigger_value; (void)pre_samples; (void)groups;
+    return mock_logic_refusal;
 }
 
 static void mock_logic_stop(void *ctx)
@@ -2688,6 +2700,42 @@ int main(void)
             feed_cmd(ENF_CMD_LOGIC_ARM, 169, NULL, 0);
             check("logic: ARM then refuses what the port cannot hold (PARAM, no short record)",
                   dg_store[dg_count - 1][17] == ENF_ST_PARAM && dev.logic_armed == 0u);
+        }
+
+        {   /* R170: every refusal has its own NAME — his bench read "0x03 bad
+             * parameter" for a resource problem and the host blamed the flash */
+            static ENF_Port refusing_port = {
+                NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
+                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+                NULL, NULL, NULL, NULL, NULL, NULL
+            };
+            dev_reset();
+            refusing_port.logic_start = mock_logic_start_refusing;
+            refusing_port.logic_stop = mock_logic_stop;
+            refusing_port.logic_read = mock_logic_read;
+            dev.port = &refusing_port;
+            mock_logic_refusal = ENF_LOGIC_ERR_TIMER_OWNED;
+            feed_cmd(ENF_CMD_LOGIC_ARM, 170, NULL, 0);
+            check("logic: a pace timer owned by a PWM output is ORDER, not PARAM",
+                  dg_store[dg_count - 1][17] == ENF_ST_ORDER && dev.logic_armed == 0u);
+            mock_logic_refusal = ENF_LOGIC_ERR_DMA_INIT;
+            feed_cmd(ENF_CMD_LOGIC_ARM, 171, NULL, 0);
+            check("logic: a stream that will not initialise is OVERRUN, not PARAM (his ARM bug)",
+                  dg_store[dg_count - 1][17] == ENF_ST_OVERRUN && dev.logic_armed == 0u);
+            mock_logic_refusal = ENF_LOGIC_ERR_DMA_START;
+            feed_cmd(ENF_CMD_LOGIC_ARM, 172, NULL, 0);
+            check("logic: a stream that will not arm is OVERRUN too",
+                  dg_store[dg_count - 1][17] == ENF_ST_OVERRUN && dev.logic_armed == 0u);
+            mock_logic_refusal = ENF_LOGIC_ERR_TIMER_INIT;
+            feed_cmd(ENF_CMD_LOGIC_ARM, 173, NULL, 0);
+            check("logic: a timer that will not initialise is OVERRUN",
+                  dg_store[dg_count - 1][17] == ENF_ST_OVERRUN && dev.logic_armed == 0u);
+            mock_logic_refusal = ENF_LOGIC_ERR_CONFIG;
+            feed_cmd(ENF_CMD_LOGIC_ARM, 174, NULL, 0);
+            check("logic: the config refusal stays PARAM (the numbers really were the problem)",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM && dev.logic_armed == 0u);
+            dev.port = NULL;
+            dev_reset();
         }
 
         {   /* arm both groups, then read the packed lanes back */
