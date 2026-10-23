@@ -42,6 +42,40 @@ namespace Enf.OcsFFT.Core.Signals
             return lanes;
         }
 
+        /// <summary>R174.2: which MCU pin a captured lane IS. The port reads
+        /// GPIOH's high byte (PH8..PH15) as D0..D7 and GPIOD's PD2..PD7 as
+        /// D8..D13; PD0/PD1 are the SDRAM's and are never touched. Lanes
+        /// above the census are named as what they are — not on this board.
+        /// ONE home: the analyzer's rail, its Lanes page, the CSV and the VCD
+        /// all read these helpers.</summary>
+        public static string PinName(int lane)
+        {
+            if (lane < 0) return "?";
+            if (lane < 8)
+            {
+                return "PH" + (8 + lane).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+            if (lane < GroupLanes)
+            {
+                return "PD" + (lane - 6).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+            return "not on this board";
+        }
+
+        /// <summary>The lane's full name: "D3 · PH11" (the middle dot is the
+        /// literal character, never an escape — the panel shows it as typed).</summary>
+        public static string LaneName(int lane)
+        {
+            return "D" + lane.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                + " · " + PinName(lane);
+        }
+
+        /// <summary>R174.2: the lanes this board actually samples.</summary>
+        public static bool LaneExists(int lane)
+        {
+            return lane >= 0 && lane < GroupLanes;
+        }
+
         /// <summary>R163: a PLANNING figure only. The board's real budget is
         /// whatever its port reports in the SET_LOGIC echo (tag 0x57) — his
         /// linker proved why guessing is wrong: two 128 KB records in .bss

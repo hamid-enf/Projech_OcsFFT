@@ -40909,6 +40909,29 @@ steps:
                 SelfTest.Check(r174Unit * 4L == 2400L && r174Unit * 2L == 1200L
                     && r174Unit * 2L != r174Unit,
                     "R174: periods 1 / 2 / 4 are three different windows (the control finally multiplies)");
+                // ---- R174.3: what a pattern really plays
+                // His doubt: is the frequency on the screen the frequency on
+                // the pin, and is the table's point count honoured? The DMA
+                // advances the table once per carrier period, so the carrier
+                // IS the update rate and the table's length is a TIME.
+                PatternFacts r1743 = PatternTruth.Describe(480000000.0, 24000L, 4096, 0.0);
+                SelfTest.Check(r1743.Ok
+                    && Math.Abs(r1743.CarrierHz - 20000.0) < 1e-9
+                    && Math.Abs(r1743.UpdateHz - r1743.CarrierHz) < 1e-12,
+                    "R174.3: a pattern's update rate IS its carrier (one table entry per period)",
+                    "carrier=" + r1743.CarrierHz.ToString("0.###", CultureInfo.InvariantCulture));
+                SelfTest.Check(Math.Abs(r1743.LoopSeconds - 0.2048) < 1e-12
+                    && Math.Abs(r1743.PointSeconds - 50e-6) < 1e-12,
+                    "R174.3: 4096 points at 20 kHz is a 204.8 ms loop of 50 us points (the length is a TIME)",
+                    "loop=" + r1743.LoopSeconds.ToString("0.####", CultureInfo.InvariantCulture));
+                PatternFacts r1743Fast = PatternTruth.Describe(480000000.0, 24000L, 4096, 0.0);
+                PatternFacts r1743Slow = PatternTruth.Describe(480000000.0, 480000L, 4096, 0.0);
+                SelfTest.Check(Math.Abs(r1743Fast.LoopSeconds / 20.0 - r1743Slow.LoopSeconds) < 1e-12,
+                    "R174.3: the loop time is inversely proportional to the carrier (his 'it depends on the frequency')");
+                SelfTest.Check(!PatternTruth.Describe(0.0, 24000L, 4096, 0.0).Ok
+                    && !PatternTruth.Describe(480000000.0, 24000L, 0, 0.0).Ok,
+                    "R174.3: no carrier or an empty table is a NAMED refusal, never a guess");
+
                 // ---- R174.2: the per-lane noise filter
                 // His order: a lane declares a width; a narrower pulse is
                 // noise, absorbed, the line stays continuous — with NO timing

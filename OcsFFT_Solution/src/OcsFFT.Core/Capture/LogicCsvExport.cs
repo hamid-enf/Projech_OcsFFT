@@ -32,7 +32,17 @@ namespace Enf.OcsFFT.Core.Capture
             return value.ToString(format, CultureInfo.InvariantCulture);
         }
 
-        private static void Header(TextWriter writer, LogicCapture capture, string comment)
+        /// <summary>R174.2: the lane mask the analyzer's Lanes page sets —
+        /// null (or all-true) means every lane. A lane that is switched OFF
+        /// is not a column in the file and is not a net in the VCD, so an
+        /// export can never disagree with the picture the user framed.</summary>
+        private static bool LaneShown(bool[] laneMask, int lane)
+        {
+            if (laneMask == null || lane >= laneMask.Length) return true;
+            return laneMask[lane];
+        }
+
+        private static void Header(TextWriter writer, LogicCapture capture, string comment, bool[] laneMask)
         {
             writer.Write("# ENF logic record — ");
             writer.WriteLine(comment);
@@ -40,17 +50,37 @@ namespace Enf.OcsFFT.Core.Capture
             writer.Write(Inv(capture.SampleRateHz, "0.###"));
             writer.Write(" Hz · ");
             writer.Write(capture.SampleCount.ToString("N0", CultureInfo.InvariantCulture));
-            writer.WriteLine(" samples · lanes D0..D" + (capture.LaneCount - 1).ToString(CultureInfo.InvariantCulture));
+            writer.Write(" samples · ");
+            int shown = 0;
+            for (int lane = 0; lane < capture.LaneCount; lane++)
+            {
+                if (LaneShown(laneMask, lane)) shown++;
+            }
+            writer.Write(shown.ToString(CultureInfo.InvariantCulture));
+            writer.WriteLine(" of " + capture.LaneCount.ToString(CultureInfo.InvariantCulture)
+                + " lanes (a lane switched off in the analyzer is not a column here)");
+            // R174.2: the column NAMES the MCU pin — the map has one home
+            // (LogicLaws.PinName) and a spreadsheet reads the same names the
+            // analyzer's rail shows.
             writer.Write("sample,time_s,word");
             for (int lane = 0; lane < capture.LaneCount; lane++)
             {
-                writer.Write(",D");
-                writer.Write(lane.ToString(CultureInfo.InvariantCulture));
+                if (!LaneShown(laneMask, lane)) continue;
+                writer.Write(',');
+                writer.Write("D" + lane.ToString(CultureInfo.InvariantCulture));
+            }
+            writer.WriteLine();
+            writer.Write("# lanes:");
+            for (int lane = 0; lane < capture.LaneCount; lane++)
+            {
+                if (!LaneShown(laneMask, lane)) continue;
+                writer.Write(' ');
+                writer.Write(LogicLaws.LaneName(lane));
             }
             writer.WriteLine();
         }
 
-        private static void Row(TextWriter writer, LogicCapture capture, int sample)
+        private static void Row(TextWriter writer, LogicCapture capture, int sample, bool[] laneMask)
         {
             uint word = capture.Words[sample];
             writer.Write(sample.ToString(CultureInfo.InvariantCulture));
@@ -60,6 +90,7 @@ namespace Enf.OcsFFT.Core.Capture
             writer.Write(word.ToString(CultureInfo.InvariantCulture));
             for (int lane = 0; lane < capture.LaneCount; lane++)
             {
+                if (!LaneShown(laneMask, lane)) continue;
                 writer.Write(',');
                 writer.Write(((word >> lane) & 1u) == 1u ? '1' : '0');
             }
@@ -70,20 +101,26 @@ namespace Enf.OcsFFT.Core.Capture
         /// Returns the number of data rows written.</summary>
         public static int SaveRunLength(string path, LogicCapture capture)
         {
+            return SaveRunLength(path, capture, null);
+        }
+
+        /// <summary>The same file with a lane mask (R174.2).</summary>
+        public static int SaveRunLength(string path, LogicCapture capture, bool[] laneMask)
+        {
             if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("A CSV path is required.");
             if (capture == null) throw new ArgumentNullException("capture");
             int rows = 0;
             using (var writer = new StreamWriter(path, false, new UTF8Encoding(false)))
             {
-                Header(writer, capture, "run-length: one row per CHANGE (lossless)");
-                Row(writer, capture, 0);
+                Header(writer, capture, "run-length: one row per CHANGE (lossless)", laneMask);
+                Row(writer, capture, 0, laneMask);
                 rows++;
                 uint previous = capture.Words[0];
                 for (int i = 1; i < capture.SampleCount; i++)
                 {
                     uint here = capture.Words[i];
                     if (here == previous) continue;
-                    Row(writer, capture, i);
+                    Row(writer, capture, i, laneMask);
                     rows++;
                     previous = here;
                 }
@@ -95,22 +132,28 @@ namespace Enf.OcsFFT.Core.Capture
         /// grid (the last sample always included). Returns the rows written.</summary>
         public static int SaveSamples(string path, LogicCapture capture, int stride)
         {
+            return SaveSamples(path, capture, stride, null);
+        }
+
+        /// <summary>The same grid with a lane mask (R174.2).</summary>
+        public static int SaveSamples(string path, LogicCapture capture, int stride, bool[] laneMask)
+        {
             if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("A CSV path is required.");
             if (capture == null) throw new ArgumentNullException("capture");
             if (stride < 1) stride = 1;
             int rows = 0;
             using (var writer = new StreamWriter(path, false, new UTF8Encoding(false)))
             {
-                Header(writer, capture, "uniform grid, stride " + stride.ToString(CultureInfo.InvariantCulture));
+                Header(writer, capture, "uniform grid, stride " + stride.ToString(CultureInfo.InvariantCulture), laneMask);
                 for (int i = 0; i < capture.SampleCount; i += stride)
                 {
-                    Row(writer, capture, i);
+                    Row(writer, capture, i, laneMask);
                     rows++;
                 }
                 int last = capture.SampleCount - 1;
                 if (last >= 0 && last % stride != 0)
                 {
-                    Row(writer, capture, last);
+                    Row(writer, capture, last, laneMask);
                     rows++;
                 }
             }

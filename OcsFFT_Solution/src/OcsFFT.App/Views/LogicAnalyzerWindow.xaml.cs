@@ -610,7 +610,8 @@ namespace Enf.OcsFFT.App.Views
             var map = new bool[ChannelCatalog.DigitalInputCount];
             for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
             {
-                map[lane] = _laneOn[lane] && lane < LogicLaws.GroupLanes;
+                // R174.3: "exists" is the board's census, in ONE home.
+                map[lane] = _laneOn[lane] && LogicLaws.LaneExists(lane);
             }
             return map;
         }
@@ -633,11 +634,9 @@ namespace Enf.OcsFFT.App.Views
         /// D8..D13 (PD0/PD1 are SDRAM and are never touched).</summary>
         private static string LanePinName(int lane)
         {
-            if (lane < 8) return "D" + lane.ToString(CultureInfo.InvariantCulture)
-                + " \u00b7 PH" + (8 + lane).ToString(CultureInfo.InvariantCulture);
-            if (lane < LogicLaws.GroupLanes) return "D" + lane.ToString(CultureInfo.InvariantCulture)
-                + " \u00b7 PD" + (lane - 6).ToString(CultureInfo.InvariantCulture);
-            return "D" + lane.ToString(CultureInfo.InvariantCulture) + " \u00b7 not on this board";
+            // R174.2: the map has ONE home (Core), so the rail, the Lanes
+            // page, the CSV and the VCD cannot drift apart.
+            return LogicLaws.LaneName(lane);
         }
 
         private void OnLaneEnableChanged(object sender, RoutedEventArgs e)
@@ -698,7 +697,7 @@ namespace Enf.OcsFFT.App.Views
                 if (_laneEnable[lane] != null)
                 {
                     _laneOn[lane] = _laneEnable[lane].IsChecked == true
-                        && lane < LogicLaws.GroupLanes;
+                        && LogicLaws.LaneExists(lane);
                 }
                 double us;
                 if (_laneFilter[lane] != null)
@@ -2358,10 +2357,28 @@ namespace Enf.OcsFFT.App.Views
             int okCount = 0;
             int failCount = 0;
             int colorIndex = 0;
+            int offLaneSkips = 0;
             foreach (DecoderInstanceCfg inst in _instances)
             {
                 if (inst.DecoderIndex < 0 || inst.DecoderIndex >= _decoders.Length) continue;
                 IDecoder decoder = _decoders[inst.DecoderIndex];
+                // R174.2: a decoder whose PINS are switched off on the Lanes
+                // page is not run — decoding a lane nobody reads would be a
+                // fiction with a green tick. The summary counts the skips.
+                bool pinsOff = false;
+                foreach (KeyValuePair<string, int> pin in inst.Config.PinMap)
+                {
+                    if (pin.Value >= 0 && pin.Value < _laneOn.Length && !_laneOn[pin.Value])
+                    {
+                        pinsOff = true;
+                        break;
+                    }
+                }
+                if (pinsOff)
+                {
+                    offLaneSkips++;
+                    continue;
+                }
                 DecoderResult result;
                 try
                 {
@@ -2453,6 +2470,10 @@ namespace Enf.OcsFFT.App.Views
             RefreshPageSummary();   // R123: the selected page's summary re-reads its own result
             return "Decoded " + okCount.ToString(CultureInfo.InvariantCulture)
                 + " instance(s)" + (failCount > 0 ? " · " + failCount.ToString(CultureInfo.InvariantCulture) + " error(s)" : "")
+                + (offLaneSkips > 0
+                    ? " · " + offLaneSkips.ToString(CultureInfo.InvariantCulture)
+                      + " skipped (its pins are switched off on the Lanes page)"
+                    : "")
                 + " · " + summary.ToString()
                 + _decodeRows.Count.ToString("N0", CultureInfo.InvariantCulture) + " rows total"
                 + " (one band colour per instance; errors stay red)";
@@ -3800,13 +3821,14 @@ namespace Enf.OcsFFT.App.Views
             if (dialog.ShowDialog(this) != true) return;
             try
             {
+                bool[] csvMask = LaneVisibility();
                 int rows = uniform
                     ? LogicCsvExport.SaveSamples(dialog.FileName, _capture,
-                        LogicCsvExport.StrideFor(_capture.SampleCount, 200000))
-                    : LogicCsvExport.SaveRunLength(dialog.FileName, _capture);
+                        LogicCsvExport.StrideFor(_capture.SampleCount, 200000), csvMask)
+                    : LogicCsvExport.SaveRunLength(dialog.FileName, _capture, csvMask);
                 HintText.Text = "Record written: " + rows.ToString("N0", CultureInfo.InvariantCulture)
                     + (uniform ? " row(s) on a uniform grid" : " row(s), one per change (lossless)")
-                    + " — sample, time, bus word and every lane. Header names the rate and the lanes.";
+                    + " — sample, time, bus word and every lane the Lanes page reads. Header names the rate and each lane's MCU pin.";
             }
             catch (Exception ex)
             {
@@ -3910,9 +3932,18 @@ namespace Enf.OcsFFT.App.Views
             if (dialog.ShowDialog(this) != true) return;
             try
             {
-                Enf.OcsFFT.Core.Capture.VcdExport.Save(dialog.FileName, _capture);
+                // R174.2: a lane switched off in the Lanes page is not a net
+                // in the file — the export can never disagree with the picture.
+                bool[] vcdMask = LaneVisibility();
+                Enf.OcsFFT.Core.Capture.VcdExport.Save(dialog.FileName, _capture, vcdMask);
+                int vcdShown = 0;
+                for (int vcdLane = 0; vcdLane < vcdMask.Length; vcdLane++)
+                {
+                    if (vcdMask[vcdLane]) vcdShown++;
+                }
                 HintText.Text = "VCD saved — " + System.IO.Path.GetFileName(dialog.FileName)
-                    + " (" + _capture.LaneCount + " lanes @ "
+                    + " (" + vcdShown.ToString(CultureInfo.InvariantCulture) + " of "
+                    + _capture.LaneCount + " lanes @ "
                     + _capture.SampleRateHz.ToString("0.###", CultureInfo.InvariantCulture)
                     + " Hz) — opens in GTKWave / Vivado.";
             }

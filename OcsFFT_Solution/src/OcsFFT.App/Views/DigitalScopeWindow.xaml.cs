@@ -936,7 +936,10 @@ namespace Enf.OcsFFT.App.Views
             }
             if (!row.Info.PatternCapable)
             {
-                HintText.Text = row.Info + ": this timer has no DMA pattern path (TIM12) — static/live duty only.";
+                // R174.3: the reason has ONE home (Core), so the panel and the
+                // facts line can never word it differently.
+                HintText.Text = row.Info + ": " + PatternTruth.NoDmaReason(row.Info.Timer)
+                    + " — static/live duty only.";
                 return;
             }
             if (!_hardwareLive || !_patternCapable)
@@ -1558,13 +1561,32 @@ namespace Enf.OcsFFT.App.Views
             // not a matter of opinion.
             if (PreviewFacts != null)
             {
+                // R174.3 (his doubt: «آیا واقعاً همون فرکانس کار می‌کنه، تعداد
+                // پوینت‌هاش واقعاً در نظر گرفته می‌شه»): when a table is
+                // designed, the line states the pattern's OWN arithmetic —
+                // the carrier the pin plays, the points, the loop time and
+                // the time one point lasts. The carrier IS the update rate
+                // (one table entry per carrier period), so the shape's
+                // resolution is a fact on screen, not a feeling.
+                string patternTruth = "";
+                foreach (PwmRow pr in _rows)
+                {
+                    if (pr.PatternDuties == null || pr.PatternDuties.Length == 0) continue;
+                    if (pr.Group.Plan == null || pr.Group.Plan.Refused) continue;
+                    PatternFacts pf = PatternTruth.Describe(_timerClockHz, pr.Group.Plan.Divider,
+                        pr.PatternDuties.Length, pr.Group.Plan.ErrorPpm);
+                    patternTruth = " \u00b7 TIM" + pr.Info.Timer + " CH" + pr.Info.Channel
+                        + ": " + PatternTruth.Sentence(pf);
+                    break;
+                }
                 PreviewFacts.Text = PreviewPeriods().ToString(CultureInfo.InvariantCulture)
                     + " \u00d7 " + unitTicks.ToString("N0", CultureInfo.InvariantCulture)
                     + " ticks = " + windowWhole.ToString("N0", CultureInfo.InvariantCulture)
                     + " ticks \u00b7 " + FormatPreviewSeconds(_previewSpanSeconds)
                     + " \u00b7 step " + step.ToString("N0", CultureInfo.InvariantCulture)
                     + " \u00b7 " + N.ToString("N0", CultureInfo.InvariantCulture) + " points"
-                    + (unitHonest ? "" : " \u00b7 unit REFUSED");
+                    + (unitHonest ? "" : " \u00b7 unit REFUSED")
+                    + patternTruth;
             }
         }
 

@@ -8387,3 +8387,23 @@ granularity is the group mask — so it saves painting, decoding and analysis.
 
 **Batteries.** mirror_r174_2 **10/10** · mirror_r174_1 15/15 · mirror_r174
 12/12 · static all passed · verify_checkout CURRENT.
+
+---
+
+## R174.3 — 2026-10-23 — the lane page in the files, a pattern's own arithmetic (0.1.280)
+
+The lane page now reaches everything the user exports: the CSV writes only the
+lanes that are switched on and names each one's MCU pin in its header, the VCD
+gives an off lane no net, and a decoder whose **pins** are off is skipped and
+counted. The pin map moved to one home in Core (`LogicLaws.PinName/LaneName`).
+
+His doubt about the pattern output became arithmetic: `PatternTruth` states
+that the DMA advances the table once per **carrier** period, so the carrier is
+the update rate, the table's length is a **time** and the smallest shape
+detail is one carrier period. The preview's facts line prints
+`carrier · points · loop · per-point` (with the solver's ppm), and TIM12's
+missing DMA request is a named refusal.
+
+**Batteries.** mirror_r174_3 **8/8** · mirror_r174_2 10/10 · mirror_r174_1
+15/15 · static all passed · host 241/241 · FFTA 27/27 · stub 155/155 ·
+verify_checkout CURRENT.

@@ -60,6 +60,13 @@ namespace Enf.OcsFFT.Core.Capture
         /// <summary>The VCD text for a logic capture.</summary>
         public static string Export(LogicCapture capture)
         {
+            return Export(capture, null);
+        }
+
+        /// <summary>R174.2: the same document with the analyzer's lane mask —
+        /// a lane switched OFF is not a net in the VCD.</summary>
+        public static string Export(LogicCapture capture, bool[] laneMask)
+        {
             if (capture == null) throw new ArgumentNullException("capture");
             // R102: the counting pass sizes the builder — never born empty
             // to double its way up (a flat capture sizes tiny, a busy one
@@ -67,7 +74,7 @@ namespace Enf.OcsFFT.Core.Capture
             var sb = new StringBuilder(CapacityFor(capture));
             using (var writer = new StringWriter(sb, CultureInfo.InvariantCulture))
             {
-                WriteVcd(writer, capture);
+                WriteVcd(writer, capture, laneMask);
             }
             return sb.ToString();
         }
@@ -76,12 +83,24 @@ namespace Enf.OcsFFT.Core.Capture
         /// TextWriter — the whole string is never alive).</summary>
         public static void Save(string path, LogicCapture capture)
         {
+            Save(path, capture, null);
+        }
+
+        /// <summary>R174.2: the same file with the analyzer's lane mask.</summary>
+        public static void Save(string path, LogicCapture capture, bool[] laneMask)
+        {
             if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
             if (capture == null) throw new ArgumentNullException("capture");
             using (var writer = new StreamWriter(path, false, new UTF8Encoding(false), 64 * 1024))
             {
-                WriteVcd(writer, capture);
+                WriteVcd(writer, capture, laneMask);
             }
+        }
+
+        private static bool Shown(bool[] laneMask, int lane)
+        {
+            if (laneMask == null || lane >= laneMask.Length) return true;
+            return laneMask[lane];
         }
 
         /// <summary>R102: the builder's capacity, from the capture's own
@@ -105,7 +124,7 @@ namespace Enf.OcsFFT.Core.Capture
         /// <summary>The VCD body, writer-agnostic (R102): Export rides a
         /// pre-sized StringWriter, Save rides a StreamWriter to the file —
         /// the text is identical by construction (determinism).</summary>
-        private static void WriteVcd(TextWriter writer, LogicCapture capture)
+        private static void WriteVcd(TextWriter writer, LogicCapture capture, bool[] laneMask)
         {
             // ---- the timescale: coarsest integral unit, else 1 ps + note --
             double period = 1.0 / capture.SampleRateHz;
@@ -145,6 +164,7 @@ namespace Enf.OcsFFT.Core.Capture
             writer.Write("$scope module enf $end\n");
             for (int lane = 0; lane < capture.LaneCount; lane++)
             {
+                if (!Shown(laneMask, lane)) continue;   // R174.2: an off lane has no net
                 writer.Write("$var wire 1 ");
                 writer.Write((char)(33 + lane));
                 writer.Write(" D");
@@ -158,6 +178,7 @@ namespace Enf.OcsFFT.Core.Capture
             writer.Write("#0\n");
             for (int lane = 0; lane < capture.LaneCount; lane++)
             {
+                if (!Shown(laneMask, lane)) continue;
                 writer.Write(Bit(capture.Words[0], lane));
                 writer.Write((char)(33 + lane));
                 writer.Write('\n');
@@ -183,6 +204,7 @@ namespace Enf.OcsFFT.Core.Capture
                 writer.Write('\n');
                 for (int lane = 0; lane < capture.LaneCount; lane++)
                 {
+                    if (!Shown(laneMask, lane)) continue;
                     if (Bit(word, lane) != Bit(previous, lane))
                     {
                         writer.Write(Bit(word, lane));
