@@ -78,6 +78,11 @@ namespace Enf.OcsFFT.App.Views
         /// LAST on purpose: the index is the switch key in OnCapture).</summary>
         private const int BoardSourceIndex = 19;
 
+        /// <summary>R171.1: the decoder dock's width while it is OPEN (the
+        /// column is set to 0 when the panel is closed, so the chart takes the
+        /// space — his verdict). 430 px is the dock's shipped default.</summary>
+        private double _decodeDockWidth = 430.0;
+
         private LogicCapture _capture;
         private readonly IDecoder[] _decoders =
             { new ActivityDecoder(), new UartDecoder(), new I2cDecoder(), new SpiDecoder(),
@@ -4566,12 +4571,55 @@ namespace Enf.OcsFFT.App.Views
         {
             if (DecodePanel == null) return;
             bool open = DecodePanel.Visibility != Visibility.Visible;
+            // R171.1 (his verdict: «پنل رو که می‌بندم، چارت کشیده نمی‌شه»): the
+            // column kept its 430 px while the panel was collapsed, so the
+            // chart never took the space. The width is now REMEMBERED and the
+            // column goes to ZERO on close (and its MinWidth with it — a
+            // MinWidth of 300 would hold the hole open).
+            if (!open && DecodeColumn != null && DecodeColumn.ActualWidth > 0)
+            {
+                _decodeDockWidth = DecodeColumn.ActualWidth;
+            }
             DecodePanel.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
             if (DecodeSplitter != null)
             {
                 DecodeSplitter.Visibility = DecodePanel.Visibility;
             }
+            if (DecodeColumn != null)
+            {
+                DecodeColumn.MinWidth = open ? 300 : 0;
+                DecodeColumn.Width = open
+                    ? new GridLength(Math.Max(300.0, Math.Min(640.0, _decodeDockWidth)))
+                    : new GridLength(0);
+            }
             UpdateDecodePanelToggle();
+        }
+
+        /// <summary>R171.1 (his order: «این دو بخش پایین رو هم آپشنال کن … تو هر
+        /// جایی چارت بتونیم در حد حداکثر داشته باشیم»): the record navigator and
+        /// the event timeline are independent options. Each strip hides on its
+        /// own, and the enclosing row is Auto — so hiding BOTH collapses it to
+        /// nothing and the chart grows into the freed height (the lane rail
+        /// keeps its own scroll, nothing is squeezed).</summary>
+        private void OnToggleDecks(object sender, RoutedEventArgs e)
+        {
+            if (NavigatorDeck == null || TimelineDeck == null) return;   // during InitializeComponent
+            bool nav = NavigatorCheck == null || NavigatorCheck.IsChecked == true;
+            bool time = TimelineCheck == null || TimelineCheck.IsChecked == true;
+            NavigatorDeck.Visibility = nav ? Visibility.Visible : Visibility.Collapsed;
+            TimelineDeck.Visibility = time ? Visibility.Visible : Visibility.Collapsed;
+            if (BottomDeck != null)
+            {
+                BottomDeck.Visibility = nav || time ? Visibility.Visible : Visibility.Collapsed;
+                BottomDeck.Margin = nav || time ? new Thickness(0, 8, 0, 0) : new Thickness(0);
+            }
+            if (HintText != null)
+            {
+                HintText.Text = (nav || time)
+                    ? "Bottom decks: " + (nav ? "navigator on" : "navigator off") + " · "
+                        + (time ? "event timeline on" : "event timeline off") + "."
+                    : "Both bottom decks are hidden — the chart owns the whole height. Tick navigator or event timeline to bring them back.";
+            }
         }
 
         private void UpdateDecodePanelToggle()

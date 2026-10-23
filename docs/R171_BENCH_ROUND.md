@@ -132,3 +132,73 @@ switch, so a new refusal cannot appear on the wire unmapped.
 * The board was **not** reachable — `0x03` is fixed at the source of every code
   path, not confirmed on his bench. The next bench run is the proof.
 * His fifth request (**the rest of Digital Output**) is still open.
+
+---
+
+# R171.1 — the build fix and his two layout verdicts (0.1.274)
+
+## 1. His bench build: five errors, one cause
+
+```
+../enf/enf_stm32_port.c:2400:22: error: request for member 'CR' in
+                                something not a structure or union
+    la_dma_h.Instance->CR &= ~DMA_SxCR_EN;
+```
+
+`DMA_HandleTypeDef.Instance` is **`void *`** on the H7 (the R162 lesson, in a
+new place). R162 solved it for the transfer counter with `la_stream_ndtr`;
+this round's un-wedge wrote `Instance->CR` directly, in four lines.
+
+**Fix:** one more cast helper beside the first —
+
+```c
+static void la_stream_clear_enable(DMA_HandleTypeDef *h)
+{
+    DMA_Stream_TypeDef *stream = (DMA_Stream_TypeDef *)h->Instance;
+    uint32_t guard = 0u;
+    stream->CR &= ~DMA_SxCR_EN;
+    while ((stream->CR & DMA_SxCR_EN) != 0u && guard++ < 100000u) { }
+}
+```
+
+and both streams call it. The class is now GUARDED three ways: the static
+check refuses `Instance->CR` / `Instance->NDTR` anywhere in the port, the
+`verify_checkout` marker names the helper, and the stub battery still links.
+The stub typed `Instance` as `DMA_Stream_TypeDef *`, which is why the host
+battery was green while his build was red — the stub now cannot hide this
+class on its own, the static check does.
+
+## 2. «پنل دیکودر رو می‌بندم، چارت کشیده نمی‌شه»
+
+The dock column was `Width="430"` with the panel inside it; collapsing the
+panel left the **column** at 430 px — an empty hole, the chart never grew.
+The column is named (`DecodeColumn`) now: closing the panel remembers its
+width and sets the column to **0** (with `MinWidth` lifted to 0, or the
+300 px floor would hold the hole open); reopening restores the remembered
+width, clamped to 300..640.
+
+## 3. «این دو بخش پایین آپشنال باشن تا چارت ماکسیموم بشه»
+
+The record navigator and the event timeline are **independent options** now
+(two checkboxes in the marker toolbar, both on by default):
+
+| Toggle | Hides | Effect |
+|---|---|---|
+| `navigator` | the RECORD NAVIGATOR strip + its stats line | the Auto row shrinks by 46 px + header |
+| `event timeline` | the EVENT TIMELINE strip + its header | the Auto row shrinks by 52 px + header |
+
+Both off → the row collapses to nothing, the margin goes with it, and the
+chart takes the whole height. Nothing is destroyed: the strips come back as
+they were, and the hint line says which one is off.
+
+## 4. What he said about the preview (no change)
+
+«پترن روی تریانگل … پریویو ۱ و ۲ فرق خاصی نمی‌کنن … برای من مهم نیست …
+فقط همین استاتیک دیوتی استاندارد باشه کافیه». The repeat marks are drawn for
+every design, but a pattern whose own loop already fills the window shows the
+same picture at ×1 and ×2 — by construction, and he accepted it. No code
+changed for this; the static-duty preview is the one he calls «استاندارد».
+
+## 5. Batteries after R171.1
+
+host / FFTA / port stub as recorded in the commit; static checks re-run whole.

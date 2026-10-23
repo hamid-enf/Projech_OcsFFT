@@ -2323,11 +2323,27 @@ static int la_timer_busy(void)
 /* R161: the transfer counter of a stream. The H7's DMA_HandleTypeDef
  * declares `void *Instance` (stm32h7xx_hal_dma.h — verified, not guessed),
  * so the counter must be read through the stream type: his bench build
- * refused `h->Instance->NDTR` with "request for member 'NDTR' in something
- * not a structure or union". One cast, one place. */
+ * refused the direct NDTR access with "request for member 'NDTR' in
+ * something not a structure or union". One cast, one place. */
 static uint32_t la_stream_ndtr(const DMA_HandleTypeDef *h)
 {
     return (uint32_t)((const DMA_Stream_TypeDef *)h->Instance)->NDTR;
+}
+
+/* R171: the SAME cast for the control register. His bench build refused the
+ * direct CR access with "request for member 'CR' in something not a structure
+ * or union" — `Instance` is `void *` on the H7 exactly like the NDTR case, and
+ * clearing EN is a WRITE, so this helper takes the mutable handle. One cast,
+ * one place, both streams. */
+static void la_stream_clear_enable(DMA_HandleTypeDef *h)
+{
+    DMA_Stream_TypeDef *stream = (DMA_Stream_TypeDef *)h->Instance;
+    uint32_t guard = 0u;
+    stream->CR &= ~DMA_SxCR_EN;
+    /* the silicon needs a few cycles to drop it; the guard is bounded so a
+     * dead stream can never hang the ARM */
+    while ((stream->CR & DMA_SxCR_EN) != 0u && guard++ < 100000u) {
+    }
 }
 
 static void la_disarm(void);
@@ -2397,12 +2413,7 @@ static int la_arm(uint32_t rate_hz, uint32_t depth, uint16_t groups)
      * HAL_ERROR while the stream's EN bit is set, and a previous run that
      * died mid-transfer leaves exactly that. Clear it by hand first — the
      * HAL's own wait, without needing HAL_DMA_DeInit on the stub set. */
-    la_dma_h.Instance->CR &= ~DMA_SxCR_EN;
-    {
-        uint32_t guard = 0u;
-        while (((la_dma_h.Instance->CR) & DMA_SxCR_EN) != 0u && guard++ < 100000u) {
-        }
-    }
+    la_stream_clear_enable(&la_dma_h);
     la_dma_h.Init.Request = DMA_REQUEST_TIM4_UP;
     la_dma_h.Init.Direction = DMA_PERIPH_TO_MEMORY;
     la_dma_h.Init.PeriphInc = DMA_PINC_DISABLE;
@@ -2419,12 +2430,7 @@ static int la_arm(uint32_t rate_hz, uint32_t depth, uint16_t groups)
     if ((groups & ENF_LOGIC_GROUP_D) != 0u) {
         memset(&la_dma_d, 0, sizeof(la_dma_d));
         la_dma_d.Instance = DMA2_Stream5;
-        la_dma_d.Instance->CR &= ~DMA_SxCR_EN;   /* R170: see the H stream's note */
-        {
-            uint32_t guard_d = 0u;
-            while (((la_dma_d.Instance->CR) & DMA_SxCR_EN) != 0u && guard_d++ < 100000u) {
-            }
-        }
+        la_stream_clear_enable(&la_dma_d);   /* R170/R171: the H stream's note */
         la_dma_d.Init.Request = DMA_REQUEST_TIM4_UP;
         la_dma_d.Init.Direction = DMA_PERIPH_TO_MEMORY;
         la_dma_d.Init.PeriphInc = DMA_PINC_DISABLE;

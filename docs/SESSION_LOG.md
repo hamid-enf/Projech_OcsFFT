@@ -8229,3 +8229,13 @@ run (no .NET in the sandbox).
 the next flash.
 
 ---
+
+## R171.1 — 2026-10-23 — the build fix (0.1.274)
+
+His MSVC/Keil log: five errors, all `request for member 'CR' in something not a structure or union`
+on `la_dma_h.Instance->CR` — `DMA_HandleTypeDef.Instance` is `void *` on the H7 (the R162 lesson in a
+new place). One cast helper (`la_stream_clear_enable`) beside the NDTR one, both streams through it,
+and the class is guarded: static checks refuse `Instance->CR`/`Instance->NDTR` in the port and
+`verify_checkout` names the helper. His two layout verdicts: the decoder dock column is named and
+goes to ZERO when the panel closes (his «چارت کشیده نمی‌شه»), and the record navigator + event
+timeline are independent options so the chart can own the whole height.

@@ -13446,8 +13446,11 @@ def check_r28256_d2_chart_owns_window():
     la = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "LogicAnalyzerWindow.xaml")
     x = read_text(la).decode("utf-8-sig")
     # (1) the right dock: three columns, the dock column bounded, VISIBLE.
-    if '<ColumnDefinition Width="430" MinWidth="300" MaxWidth="640" />' not in x:
-        problems.append("the dock column (430, 300..640) is missing from the center grid")
+    # AMENDED (R171b): the column is NAMED so closing the dock can zero it —
+    # the 430 / 300..640 bounds stand, they just live on the named column now.
+    if '<ColumnDefinition x:Name="DecodeColumn" Width="430" MinWidth="300" MaxWidth="640" />' not in x:
+        problems.append("the dock column (named DecodeColumn, 430 / 300..640) is missing "
+                        "from the center grid — a hidden panel must be able to zero it")
     if 'x:Name="DecodePanel" Grid.Column="2"' not in x:
         problems.append("DecodePanel must be the center grid's column 2 (the right dock)")
     if 'x:Name="DecodePanel" Grid.Column="2"' in x and 'Visibility="Collapsed"' in x.split('x:Name="DecodePanel"', 1)[1].split(">", 1)[0]:
@@ -25740,8 +25743,8 @@ def check_r170_live_analyzer_round():
             problems.append("R170: the self-test must keep " + why)
 
     ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
-    if not app_version_at_least(ver, "0.1.273"):
-        problems.append("the app version must be 0.1.273 or newer")
+    if not app_version_at_least(ver, "0.1.274"):
+        problems.append("the app version must be 0.1.274 or newer")
 
     mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r170_live_record.py")
     if not os.path.exists(mirror):
@@ -25789,6 +25792,8 @@ def check_r170b_preview_and_arm():
                                    "DigitalScopeWindow.xaml.cs")).decode("utf-8-sig")
     la_xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
                                      "LogicAnalyzerWindow.xaml")).decode("utf-8-sig")
+    la = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
+                                "LogicAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
 
     # ---- the ARM's named refusals
     for token, why in (
@@ -25812,10 +25817,10 @@ def check_r170b_preview_and_arm():
     if "return -1;" in port_arm:
         problems.append("R170b: la_arm may not answer a bare -1 any more "
                         "(every refusal has a name)")
-    if "la_dma_h.Instance->CR &= ~DMA_SxCR_EN;" not in port:
+    if "la_stream_clear_enable(&la_dma_h);" not in port:
         problems.append("R170b: the arm must clear the stream's EN bit before "
                         "HAL_DMA_Init (an enabled stream answers HAL_ERROR)")
-    if "la_dma_d.Instance->CR &= ~DMA_SxCR_EN;" not in port:
+    if "la_stream_clear_enable(&la_dma_d);" not in port:
         problems.append("R170b: the D stream needs the same un-wedge")
     if "if (!la_running) {\n        return;\n    }" in port:
         problems.append("R170b: la_disarm must be unconditional (a dead run's "
@@ -25876,6 +25881,36 @@ def check_r170b_preview_and_arm():
                  "TriggerCheck", "TriggerLanes", "TriggerPreBox", "LiveText"):
         if ('x:Name="%s"' % name) not in deck:
             problems.append("R170b: the capture deck lost " + name)
+
+    # R171.1 (his bench build): `DMA_HandleTypeDef.Instance` is `void *` on the
+    # H7, so `Instance->CR` / `Instance->NDTR` cannot compile — "request for
+    # member in something not a structure or union". Both go through a cast
+    # helper, and NO direct member access may return.
+    if "Instance->CR" in port or "Instance->NDTR" in port:
+        problems.append("R171b: a DMA handle's `Instance` is `void *` — the CR/NDTR "
+                        "access must go through la_stream_clear_enable / la_stream_ndtr")
+    if "static void la_stream_clear_enable(DMA_HandleTypeDef *h)" not in port:
+        problems.append("R171b: the EN-bit un-wedge needs its own cast helper")
+    if port.count("la_stream_clear_enable(&la_dma_h)") != 1 \
+            or port.count("la_stream_clear_enable(&la_dma_d)") != 1:
+        problems.append("R171b: BOTH streams must be un-wedged through the helper")
+
+    # R171.1 (his verdict on the analyzer): a collapsed decoder dock must give
+    # the chart its width, and the two bottom decks are independent options.
+    if 'x:Name="DecodeColumn"' not in la_xaml:
+        problems.append("R171b: the decoder dock column must be named (a collapsed "
+                        "panel left a 430 px hole — his «چارت کشیده نمی‌شه»)")
+    if "DecodeColumn.Width = open" not in la:
+        problems.append("R171b: closing the dock must set its column width (and reopen "
+                        "must restore the remembered one)")
+    for token, why in (('x:Name="NavigatorDeck"', "the navigator deck"),
+                       ('x:Name="TimelineDeck"', "the event-timeline deck"),
+                       ('x:Name="NavigatorCheck"', "the navigator toggle"),
+                       ('x:Name="TimelineCheck"', "the timeline toggle")):
+        if token not in la_xaml:
+            problems.append("R171b: the bottom deck needs " + why)
+    if "private void OnToggleDecks(object sender, RoutedEventArgs e)" not in la:
+        problems.append("R171b: the bottom decks need their own toggle handler")
 
     ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
     if not app_version_at_least(ver, "0.1.273"):

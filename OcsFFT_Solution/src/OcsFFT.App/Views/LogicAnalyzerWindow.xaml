@@ -191,6 +191,17 @@
             <ComboBox x:Name="LaneCombo" MinWidth="64" SelectedIndex="0" SelectionChanged="OnLaneChanged" />
             <TextBlock x:Name="MarkerText" VerticalAlignment="Center" Margin="14,0,0,0"
                        FontFamily="Consolas" FontSize="11.5" Text="A @ — · B @ — · Δt = — · 1/Δt = —" />
+            <!-- R171.1 (his order: the two bottom decks are OPTIONAL — «چارت
+                 ماکسیموم بشه»): each strip hides on its own; nothing is lost,
+                 the chart simply takes the height. -->
+            <Rectangle Width="1" Height="18" Margin="16,0,10,0" VerticalAlignment="Center"
+                       Fill="{DynamicResource Brush.Border}" />
+            <CheckBox x:Name="NavigatorCheck" Content="navigator" IsChecked="True" VerticalAlignment="Center"
+                      Checked="OnToggleDecks" Unchecked="OnToggleDecks"
+                      ToolTip="Show / hide the RECORD NAVIGATOR strip (the whole capture, the live window as a glass). Hiding it gives the chart the height." />
+            <CheckBox x:Name="TimelineCheck" Content="event timeline" IsChecked="True" VerticalAlignment="Center" Margin="12,0,0,0"
+                      Checked="OnToggleDecks" Unchecked="OnToggleDecks"
+                      ToolTip="Show / hide the EVENT TIMELINE strip (decode events and annotations over the view). Hiding it gives the chart the height." />
         </StackPanel>
 
         <!-- ======================= Lanes + event timeline (R99) ======================= -->
@@ -205,7 +216,12 @@
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="430" MinWidth="300" MaxWidth="640" />
+                <!-- R171.1 (his verdict: «پنل رو که می‌بندم چارت کشیده نمی‌شه»):
+                 the dock width is a NAME now, so closing the panel sets the
+                 column to 0 and the chart takes every pixel — a hidden panel
+                 on an Auto/Auto-oversized column left a 430 px hole. The
+                 MinWidth is lifted while closed and restored on open. -->
+            <ColumnDefinition x:Name="DecodeColumn" Width="430" MinWidth="300" MaxWidth="640" />
             </Grid.ColumnDefinitions>
             <Grid Grid.Column="0">
                 <Grid.RowDefinitions>
@@ -227,12 +243,18 @@
                 <!-- R99 (Epoch 1.2): the EVENT TIMELINE — this window's EventDatabase
                      (decode events + annotations) over the chart's visible span;
                      click selects/zooms the event. Density shows culled events too. -->
-                <StackPanel Grid.Row="1" Margin="0,8,0,0">
+                <StackPanel x:Name="BottomDeck" Grid.Row="1" Margin="0,8,0,0">
                     <!-- R157 (his order: «عمق رکورد … کنترلش خیلی راحت باشه»):
                          the WHOLE record in one strip — density profile plus the
                          live view window. Click to go, drag to pan, drag an edge
                          to zoom, wheel to zoom, double-click to fit. Works at any
                          depth: the strip carries one int per pixel column. -->
+                    <!-- R171.1 (his order: «این دو بخش پایین آپشنال باشن تا چارت
+                         ماکسیموم بشه»): the navigator and the event timeline are
+                         TWO optional decks now — each hides on its own, and the
+                         Auto row collapses to nothing so the chart grows into
+                         the freed height. -->
+                    <StackPanel x:Name="NavigatorDeck">
                     <DockPanel Margin="2,0,0,3">
                         <TextBlock x:Name="WindowStats" DockPanel.Dock="Right" FontSize="10"
                                    FontFamily="Consolas" Foreground="{DynamicResource Brush.Text}"
@@ -242,9 +264,12 @@
                                    Text="RECORD NAVIGATOR — whole capture · drag the glass to move, its edges to zoom, double-click to fit" />
                     </DockPanel>
                     <charting:RecordNavigator x:Name="RecordNav" Height="46" Margin="0,0,0,6" />
+                    </StackPanel>
+                    <StackPanel x:Name="TimelineDeck">
                     <TextBlock x:Name="TimelineHeaderText" Text="{DynamicResource Str.EventTimeline}" FontSize="10" Margin="2,0,0,3"
                                Foreground="{DynamicResource Brush.TextDim}" />
                     <charting:TimelineStrip x:Name="TimelineStrip" Height="52" />
+                    </StackPanel>
                 </StackPanel>
             </Grid>
             <GridSplitter x:Name="DecodeSplitter" Grid.Column="1" Width="7" Margin="4,0,4,0"
