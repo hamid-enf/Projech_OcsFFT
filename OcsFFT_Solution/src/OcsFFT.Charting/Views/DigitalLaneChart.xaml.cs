@@ -302,6 +302,7 @@ namespace Enf.OcsFFT.Charting.Views
             // re-lays the rows (visible channels only, heights proportional
             // to their on-screen share; the panel is GLUED to the signals).
             ((NumericAxis)Chart.YAxis).VisibleRangeChanged += delegate { SyncRailToView(); };
+            Chart.Rendered += delegate { SyncRailToView(); };
             // R149 (his bench: a panned-out marker painted itself into
             // the chart's left margin, over the rail): a time marker can
             // never LEAVE the visible window — every X view change pulls
@@ -517,7 +518,11 @@ namespace Enf.OcsFFT.Charting.Views
                     Margin = new Thickness(3, 0, 2, 0)
                 };
                 _railLevel[lane] = level;
-                var rowContent = new StackPanel { Orientation = Orientation.Horizontal };
+                var rowContent = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    VerticalAlignment = VerticalAlignment.Bottom
+                };
                 if (_hasLanePortGroup[lane] && !string.IsNullOrEmpty(_lanePortTags[lane]))
                 {
                     Color pc = _lanePortColors[lane];
@@ -554,7 +559,7 @@ namespace Enf.OcsFFT.Charting.Views
                 {
                     Child = rowContent,
                     VerticalAlignment = VerticalAlignment.Stretch,
-                    Padding = new Thickness(5, 1, 2, 1),   // D-5: breathing room between the channels
+                    Padding = new Thickness(5, 0, 2, 2),   // R181: align label baseline directly with the lower-half digital trace [baseY .. baseY+0.5*pitch]
                     BorderBrush = _hasLanePortGroup[lane]
                         ? new SolidColorBrush(Color.FromArgb(crossPortBoundary ? (byte)0xCC : (byte)0x90,
                             _lanePortColors[lane].R, _lanePortColors[lane].G, _lanePortColors[lane].B))
@@ -622,13 +627,21 @@ namespace Enf.OcsFFT.Charting.Views
             double yMin = Convert.ToDouble(axis.VisibleRange.Min);
             double yMax = Convert.ToDouble(axis.VisibleRange.Max);
             if (yMax <= yMin || LaneRail.ActualHeight <= 0) return;
+
+            // R181: map LaneRailGrid onto SciChart's exact inner plot area
+            // [PlotOriginY() .. Chart.ActualHeight - PlotBottomInset()] via YToPixel
+            // instead of full LaneRail.ActualHeight (which included the bottom X-axis band).
+            double railH = LaneRail.ActualHeight;
+            double yTopPx = Math.Max(0.0, Math.Min(railH, YToPixel(yMax, yMin, yMax)));
+            double yBottomPx = Math.Max(yTopPx + 1.0, Math.Min(railH, YToPixel(yMin, yMin, yMax)));
+            LaneRailGrid.Margin = new Thickness(0.0, yTopPx, 0.0, Math.Max(0.0, railH - yBottomPx));
+
             double span = LaneFieldSpan();
-            double pxPerUnit = LaneRail.ActualHeight / (yMax - yMin);
+            double pxPerUnit = (yBottomPx - yTopPx) / (yMax - yMin);
             for (int p = 0; p < LaneCount; p++)
             {
                 int lane = _order[p];
                 if (p >= LaneRailGrid.RowDefinitions.Count) break;
-                double slotTop = span;   // the top edge of position p's slot
                 double below = 0;
                 for (int q = 0; q < p; q++) below += _lanePitch[_order[q]];
                 double slotBottom = span - below - _lanePitch[lane];
@@ -666,8 +679,12 @@ namespace Enf.OcsFFT.Charting.Views
             if (_gripDragLane >= 0)
             {
                 double dy = e.GetPosition(LaneRail).Y - _gripStartY;
-                double dUnits = LaneRail.ActualHeight > 0 && LaneFieldSpan() > 0
-                    ? dy / LaneRail.ActualHeight * LaneFieldSpan() : 0;
+                var yAx = Chart != null ? Chart.YAxis as NumericAxis : null;
+                double visSpan = (yAx != null && yAx.VisibleRange != null)
+                    ? Math.Max(1.0, Convert.ToDouble(yAx.VisibleRange.Max) - Convert.ToDouble(yAx.VisibleRange.Min))
+                    : LaneFieldSpan();
+                double plotH = Math.Max(1.0, LaneRail.ActualHeight - LaneRailGrid.Margin.Top - LaneRailGrid.Margin.Bottom);
+                double dUnits = plotH > 0 && visSpan > 0 ? dy / plotH * visSpan : 0;
                 _lanePitch[_gripDragLane] = Math.Min(LanePitchMax,
                     Math.Max(LanePitchMin, _gripStartPitch + dUnits));
                 if (_gripLive) RemapLanes();   // big captures re-emit once, on the drop
@@ -712,13 +729,32 @@ namespace Enf.OcsFFT.Charting.Views
         private int PositionAtRailY(double yPx)
         {
             if (LaneRail == null || LaneRail.ActualHeight <= 0) return -1;
+            var axis = Chart != null ? Chart.YAxis as NumericAxis : null;
             double span = LaneFieldSpan();
-            double below = 0;
+            if (axis != null && axis.VisibleRange != null)
+            {
+                double yMin = Convert.ToDouble(axis.VisibleRange.Min);
+                double yMax = Convert.ToDouble(axis.VisibleRange.Max);
+                if (yMax > yMin)
+                {
+                    double yVal = PixelToYUnits(yPx, yMin, yMax);
+                    double below = 0.0;
+                    for (int p = 0; p < LaneCount; p++)
+                    {
+                        double top = span - below;
+                        double bottom = top - _lanePitch[_order[p]];
+                        if (yVal >= bottom) return p;
+                        below += _lanePitch[_order[p]];
+                    }
+                    return LaneCount - 1;
+                }
+            }
+            double acc = 0;
             for (int p = 0; p < LaneCount; p++)
             {
                 double slotH = _lanePitch[_order[p]] / span * LaneRail.ActualHeight;
-                if (yPx < below + slotH) return p;
-                below += slotH;
+                if (yPx < acc + slotH) return p;
+                acc += slotH;
             }
             return LaneCount - 1;
         }
@@ -965,11 +1001,14 @@ namespace Enf.OcsFFT.Charting.Views
             // R153: the capture's own end is the data's end (the law's
             // single source of truth — no caller can forget it).
             SetDataEnd(t0 + words.Length / sampleRateHz, null);
-            // R180: when XAxis is already zoomed into a sub-window (e.g. StopLive
-            // freezing a 5M-sample ring while viewing the newest 33 ms window),
-            // refine the active viewport immediately so zoomed points are 1:1
-            // square steps instead of coarse full-record envelope points!
-            if (((NumericAxis)Chart.XAxis).AutoRange == AutoRange.Never && _axisXMax > _axisXMin)
+            // R180 / R181: when XAxis is already zoomed into an overlapping sub-window
+            // (e.g. StopLive freezing a 5M-sample ring while viewing the newest 33 ms),
+            // refine the active viewport immediately; NEVER clobber a Live tail whose t0
+            // has advanced past the previous viewport before SetViewWindow(..., false)!
+            if (((NumericAxis)Chart.XAxis).AutoRange == AutoRange.Never
+                && _axisXMax > _axisXMin
+                && _axisXMax > t0 + 1e-12
+                && _axisXMin < _maxTimeSeconds - 1e-12)
             {
                 FlushViewportLanesNow();
             }
@@ -1954,6 +1993,10 @@ namespace Enf.OcsFFT.Charting.Views
             _retainedWords = null;   // D-4: nothing to remap anymore
             _retainedRate = 0;
             _retainedT0 = 0;
+            _axisXMin = 0.0;
+            _axisXMax = 0.0;
+            _pushedXMin = double.NaN;
+            _pushedXMax = double.NaN;
             for (int lane = 0; lane < LaneCount; lane++) _laneEdges[lane].Clear();
             RemoveTimeMarkers();
             ClearDecoderBands();
@@ -2045,9 +2088,10 @@ namespace Enf.OcsFFT.Charting.Views
             // R153: EVERY push passes the end-of-data clamp (the data is
             // the truth; a caller cannot park the view in the void).
             if (_dataEndSeconds > 0) ClampViewToData();
-            // R180: PushXRange bypasses non-echo view re-derivation; refine
-            // active viewport synchronously on Fit / End / Navigator jumps!
-            if (_retainedWords != null && announceViewChange)
+            // R180 / R181: PushXRange suppresses OnXVisibleRangeChanged via IsEchoOfPush;
+            // ALWAYS flush the retained viewport synchronously (including announceViewChange=false
+            // in OnLiveTick!) so both Live follow frames and Fit/End jumps render crisp 1:1 steps.
+            if (_retainedWords != null)
             {
                 FlushViewportLanesNow();
             }

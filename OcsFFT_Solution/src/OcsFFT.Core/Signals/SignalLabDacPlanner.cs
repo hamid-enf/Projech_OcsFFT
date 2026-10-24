@@ -795,8 +795,38 @@ namespace Enf.OcsFFT.Core.Signals
             }
         }
 
+        /// <summary>R181: Lightweight, frequency-adaptive default preview &amp; live rolling
+        /// window duration (seconds). Defaults to a standard 10–20 ms oscilloscope window
+        /// (~12 cycles when periodic, 15 ms when non-periodic) so preview/math/view changes
+        /// synthesize instantly without 1.365 s (65,536-sample) freezes or solid-color aliasing.</summary>
+        public static double ComputePreviewWindowSeconds(double loopHz)
+        {
+            if (!double.IsNaN(loopHz) && !double.IsInfinity(loopHz) && loopHz > 0.0)
+            {
+                double maxWin = loopHz < 300.0 ? 0.040 : 0.020;
+                double adaptive = Math.Max(4.0 / loopHz, Math.Min(0.020, 12.0 / loopHz));
+                return Math.Max(2e-6, Math.Min(maxWin, adaptive));
+            }
+            return 0.015;
+        }
+
+        /// <summary>R181: Lightweight sample count for Signal Lab preview synthesis,
+        /// clamped to [256 .. 8192] samples around ComputePreviewWindowSeconds(loopHz).</summary>
+        public static int ComputePreviewSampleCount(double sampleRateHz, double loopHz)
+        {
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0.0)
+            {
+                return 1024;
+            }
+            double winSec = ComputePreviewWindowSeconds(loopHz);
+            double pts = Math.Round(winSec * sampleRateHz, MidpointRounding.AwayFromZero);
+            if (pts < 256.0) return 256;
+            if (pts > 8192.0) return 8192;
+            return (int)pts;
+        }
+
         /// <summary>Find a clean fundamental period covering both f1 and f2 when
-        /// their ratio is a small rational (<= 16 cycles of the lower tone);
+        /// their ratio is a small rational (&lt;= 16 cycles of the lower tone);
         /// otherwise fall back to the lower frequency.</summary>
         private static double CombineHarmonically(double f1, double f2)
         {

@@ -24,78 +24,102 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- ==================== TOP: Compact MSO Acquisition Command Bar ==================== -->
-        <Border Grid.Row="0" Margin="0,0,0,6" Padding="8,5"
-                Background="#FF20222A" BorderBrush="#FF363A46" BorderThickness="1" CornerRadius="4">
+        <!-- ==================== TOP: Segmented 4-Pod Studio MSO Acquisition Deck ==================== -->
+        <Border Grid.Row="0" Margin="0,0,0,6" Padding="8,6"
+                Background="#FF181B22" BorderBrush="#FF303544" BorderThickness="1" CornerRadius="5">
             <StackPanel>
                 <WrapPanel VerticalAlignment="Center">
-                    <TextBlock Text="Source:" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}" />
-                    <ComboBox x:Name="SourceCombo" Width="210" Height="25" Margin="4,0,8,0"
-                              SelectionChanged="OnSourceSelectionChanged"
-                              ToolTip="Select real STM32H743 LA + Scope Tap MSO capture, Scope Tap only, .enfcap file, or coherent synthetic demo.">
-                        <ComboBoxItem Content="Board LA + Scope Tap (Live MSO)" IsSelected="True" />
-                        <ComboBoxItem Content="Scope Tap Only (Analog)" />
-                        <ComboBoxItem Content=".enfcap Capture File (v1 / v2)" />
-                        <ComboBoxItem Content="Synthetic Demo (777 Hz coherent)" />
-                    </ComboBox>
+                    <!-- Pod 1: Input Source & LA Clock -->
+                    <Border Background="#FF20242E" BorderBrush="#FF323848" BorderThickness="1"
+                            CornerRadius="4" Padding="7,3" Margin="0,0,7,3">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="SOURCE" FontSize="9.5" FontWeight="Bold" VerticalAlignment="Center"
+                                       Margin="0,0,5,0" Foreground="#FF8C96AA" />
+                            <ComboBox x:Name="SourceCombo" Width="204" Height="25" Margin="0,0,8,0"
+                                      SelectionChanged="OnSourceSelectionChanged"
+                                      ToolTip="Select real STM32H743 LA + Scope Tap MSO capture, Scope Tap only, .enfcap file, or coherent synthetic demo.">
+                                <ComboBoxItem Content="Board LA + Scope Tap (Live MSO)" IsSelected="True" />
+                                <ComboBoxItem Content="Scope Tap Only (Analog)" />
+                                <ComboBoxItem Content=".enfcap Capture File (v1 / v2)" />
+                                <ComboBoxItem Content="Synthetic Demo (777 Hz coherent)" />
+                            </ComboBox>
+                            <Rectangle Width="1" Height="16" Margin="0,0,7,0" VerticalAlignment="Center" Fill="#FF363C4D" />
+                            <TextBlock Text="LA Fs" FontSize="9.5" FontWeight="Bold" VerticalAlignment="Center"
+                                       Margin="0,0,5,0" Foreground="#FF8C96AA" />
+                            <ComboBox x:Name="LaRateCombo" Width="88" Height="25"
+                                      SelectionChanged="OnRateOrDepthChanged"
+                                      ToolTip="STM32H743 TIM4 Logic Analyzer exact integer-divisor rate (240 MHz / N).">
+                                <ComboBoxItem Content="10 MS/s" />
+                                <ComboBoxItem Content="5 MS/s" />
+                                <ComboBoxItem Content="2 MS/s" />
+                                <ComboBoxItem Content="1 MS/s" IsSelected="True" />
+                                <ComboBoxItem Content="500 kS/s" />
+                                <ComboBoxItem Content="250 kS/s" />
+                                <ComboBoxItem Content="100 kS/s" />
+                                <ComboBoxItem Content="50 kS/s" />
+                                <ComboBoxItem Content="20 kS/s" />
+                                <ComboBoxItem Content="10 kS/s" />
+                            </ComboBox>
+                        </StackPanel>
+                    </Border>
 
-                    <TextBlock Text="LA Fs:" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}" />
-                    <ComboBox x:Name="LaRateCombo" Width="90" Height="25" Margin="4,0,8,0"
-                              SelectionChanged="OnRateOrDepthChanged"
-                              ToolTip="STM32H743 TIM4 Logic Analyzer exact integer-divisor rate (240 MHz / N).">
-                        <ComboBoxItem Content="10 MS/s" />
-                        <ComboBoxItem Content="5 MS/s" />
-                        <ComboBoxItem Content="2 MS/s" />
-                        <ComboBoxItem Content="1 MS/s" IsSelected="True" />
-                        <ComboBoxItem Content="500 kS/s" />
-                        <ComboBoxItem Content="250 kS/s" />
-                        <ComboBoxItem Content="100 kS/s" />
-                        <ComboBoxItem Content="50 kS/s" />
-                        <ComboBoxItem Content="20 kS/s" />
-                        <ComboBoxItem Content="10 kS/s" />
-                    </ComboBox>
+                    <!-- Pod 2: Memory Depth & Readout -->
+                    <Border Background="#FF20242E" BorderBrush="#FF323848" BorderThickness="1"
+                            CornerRadius="4" Padding="7,3" Margin="0,0,7,3">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="DEPTH" FontSize="9.5" FontWeight="Bold" VerticalAlignment="Center"
+                                       Margin="0,0,5,0" Foreground="#FF8C96AA" />
+                            <ComboBox x:Name="DepthModeCombo" Width="100" Height="25" Margin="0,0,4,0"
+                                      SelectionChanged="OnDepthModeChanged"
+                                      ToolTip="Configure capture depth by exact sample count OR duration (seconds / milliseconds). Beyond single-shot SRAM (24,576 dual-port / 49,152 single-port), Deep Host Multi-Burst streams into PC RAM.">
+                                <ComboBoxItem Content="Samples" IsSelected="True" />
+                                <ComboBoxItem Content="Duration (s)" />
+                                <ComboBoxItem Content="Duration (ms)" />
+                            </ComboBox>
+                            <TextBox x:Name="DepthBox" Width="70" Height="25" VerticalContentAlignment="Center"
+                                     Margin="0,0,6,0" Text="24576" TextChanged="OnDepthTextChanged"
+                                     ToolTip="Requested sample count (16..4,000,000) or duration in s / ms." />
+                            <Border Background="#FF142330" BorderBrush="#FF264862" BorderThickness="1"
+                                    CornerRadius="3" Padding="6,2" VerticalAlignment="Center">
+                                <TextBlock x:Name="DepthSummaryText" VerticalAlignment="Center"
+                                           FontFamily="Consolas" FontSize="10.5" Foreground="#FF38BDF8"
+                                           Text="= 24,576 pts · 24.58 ms" />
+                            </Border>
+                        </StackPanel>
+                    </Border>
 
-                    <TextBlock Text="Depth:" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}" />
-                    <ComboBox x:Name="DepthModeCombo" Width="102" Height="25" Margin="4,0,4,0"
-                              SelectionChanged="OnDepthModeChanged"
-                              ToolTip="Configure capture depth by exact sample count OR duration (seconds / milliseconds). Beyond single-shot SRAM (24,576 dual-port / 49,152 single-port), Deep Host Multi-Burst streams into PC RAM.">
-                        <ComboBoxItem Content="Samples" IsSelected="True" />
-                        <ComboBoxItem Content="Duration (s)" />
-                        <ComboBoxItem Content="Duration (ms)" />
-                    </ComboBox>
-                    <TextBox x:Name="DepthBox" Width="72" Height="25" VerticalContentAlignment="Center"
-                             Margin="0,0,5,0" Text="24576" TextChanged="OnDepthTextChanged"
-                             ToolTip="Requested sample count (16..4,000,000) or duration in s / ms." />
-                    <TextBlock x:Name="DepthSummaryText" VerticalAlignment="Center" Margin="0,0,8,0"
-                               FontFamily="Consolas" FontSize="11" Foreground="#FF38BDF8"
-                               Text="= 24,576 pts · 24.58 ms" />
+                    <!-- Pod 3: Trigger / Run & Scaling -->
+                    <Border Background="#FF20242E" BorderBrush="#FF323848" BorderThickness="1"
+                            CornerRadius="4" Padding="7,3" Margin="0,0,7,3">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="CaptureButton" Content="Single" MinWidth="66" Height="25" FontWeight="SemiBold"
+                                    Click="OnCapture" ToolTip="Acquire one aligned Analog + Digital MSO capture." />
+                            <Button x:Name="LiveMsoButton" Content="&#9679; Live" MinWidth="68" Height="25" Margin="5,0,0,0"
+                                    FontWeight="SemiBold" Click="OnToggleLiveMso"
+                                    Background="#FF192B22" Foreground="#FF8CE99A" BorderBrush="#FF3B7A4B"
+                                    ToolTip="Continuously acquire and update aligned MSO frames." />
+                            <Rectangle Width="1" Height="16" Margin="7,0,7,0" VerticalAlignment="Center" Fill="#FF363C4D" />
+                            <Button Content="Fit" MinWidth="46" Height="25" Click="OnExtents"
+                                    ToolTip="Fit full record with vertical headroom (or double-click chart)." />
+                            <Button Content="Auto V/div" MinWidth="76" Height="25" Margin="4,0,0,0" Click="OnAutoScaleAnalog"
+                                    ToolTip="Auto-scale visible Analog and Math V/div with comfortable vertical margin." />
+                        </StackPanel>
+                    </Border>
 
-                    <Button x:Name="CaptureButton" Content="Single" MinWidth="68" Height="26" FontWeight="SemiBold"
-                            Click="OnCapture" ToolTip="Acquire one aligned Analog + Digital MSO capture." />
-                    <Button x:Name="LiveMsoButton" Content="&#9679; Live" MinWidth="68" Height="26" Margin="5,0,0,0"
-                            FontWeight="SemiBold" Click="OnToggleLiveMso"
-                            ToolTip="Continuously acquire and update aligned MSO frames." />
-                    <Button x:Name="OpenFileButton" Content="Open…" MinWidth="66" Height="26" Margin="6,0,0,0"
-                            Click="OnOpenEnfcap" ToolTip="Open .enfcap (v1 or v2 unified) file." />
-                    <Button x:Name="SaveFileButton" Content="Save…" MinWidth="64" Height="26" Margin="4,0,0,0"
-                            IsEnabled="False" Click="OnSaveEnfcap"
-                            ToolTip="Save aligned MSO capture as .enfcap v2." />
-                    <Button Content="Fit" MinWidth="46" Height="26" Margin="6,0,0,0" Click="OnExtents"
-                            ToolTip="Fit full record with vertical headroom (or double-click chart)." />
-                    <Button Content="Auto V/div" MinWidth="78" Height="26" Margin="4,0,0,0" Click="OnAutoScaleAnalog"
-                            ToolTip="Auto-scale visible Analog and Math V/div with comfortable vertical margin." />
-
-                    <CheckBox x:Name="CaptureOverviewCheck" Content="Overview" IsChecked="False"
-                              VerticalAlignment="Center" Margin="8,0,0,0"
-                              Checked="OnOverviewToggled" Unchecked="OnOverviewToggled"
-                              ToolTip="Show or hide the bottom Capture Overview minimap (off by default)." />
-
-                    <Button x:Name="ToggleRightDockButton" Content="Dock &#9666;" MinWidth="64" Height="26" Margin="8,0,0,0"
-                            Click="OnToggleRightDock"
-                            ToolTip="Collapse or expand the right-hand MSO Signal, Math &amp; Cursor dock." />
+                    <!-- Pod 4: File I/O -->
+                    <Border Background="#FF20242E" BorderBrush="#FF323848" BorderThickness="1"
+                            CornerRadius="4" Padding="6,3" Margin="0,0,0,3">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="OpenFileButton" Content="Open…" MinWidth="60" Height="25"
+                                    Click="OnOpenEnfcap" ToolTip="Open .enfcap (v1 or v2 unified) file." />
+                            <Button x:Name="SaveFileButton" Content="Save…" MinWidth="58" Height="25" Margin="4,0,0,0"
+                                    IsEnabled="False" Click="OnSaveEnfcap"
+                                    ToolTip="Save aligned MSO capture as .enfcap v2." />
+                        </StackPanel>
+                    </Border>
                 </WrapPanel>
 
-                <TextBlock x:Name="StatusText" Margin="0,4,0,0" FontSize="11" TextWrapping="Wrap"
+                <TextBlock x:Name="StatusText" Margin="2,3,0,0" FontSize="11" TextWrapping="Wrap"
                            Foreground="{DynamicResource Brush.TextDim}"
                            Text="Ready — Left-drag = 2D Pan (Time + Vertical) · Right-drag = 2D Zoom In/Out · Wheel = Zoom · Shift+Drag = Box Zoom · Double-Click = Fit." />
             </StackPanel>
@@ -109,10 +133,19 @@
                 <ColumnDefinition x:Name="RightDockCol" Width="364" MinWidth="280" MaxWidth="540" />
             </Grid.ColumnDefinitions>
 
-            <!-- Unified Single-Screen MSO Surface -->
-            <Border Grid.Column="0" BorderBrush="#FF323642" BorderThickness="1" CornerRadius="4" ClipToBounds="True">
-                <charting:MsoUnifiedChart x:Name="MsoChart" />
-            </Border>
+            <!-- Unified Single-Screen MSO Surface + Quick Re-open Dock Edge Tab -->
+            <Grid Grid.Column="0">
+                <Border BorderBrush="#FF323642" BorderThickness="1" CornerRadius="4" ClipToBounds="True">
+                    <charting:MsoUnifiedChart x:Name="MsoChart" />
+                </Border>
+                <Button x:Name="FloatingExpandDockButton" Content="&#9666; Signal Dock"
+                        Visibility="Collapsed"
+                        HorizontalAlignment="Right" VerticalAlignment="Top"
+                        Margin="0,10,10,0" Padding="9,4" Height="26" FontSize="11" FontWeight="SemiBold"
+                        Background="#E01B202C" Foreground="#FF66EAF5" BorderBrush="#FF2B6878"
+                        Click="OnToggleRightDock"
+                        ToolTip="Re-open the right-hand MSO Signal, Math &amp; Cursor Inspector Dock." />
+            </Grid>
 
             <GridSplitter x:Name="RightDockSplitter" Grid.Column="1" Width="6"
                           HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
@@ -228,31 +261,55 @@
             </Border>
         </Grid>
 
-        <!-- ==================== BOTTOM: Cross-Domain Strobe & Delay Bar ==================== -->
+        <!-- ==================== BOTTOM: Cross-Domain Strobe Bar + Dedicated Workspace View Pod ==================== -->
         <Border Grid.Row="2" Margin="0,6,0,0" Padding="8,5"
-                Background="#FF20222A" BorderBrush="#FF363A46" BorderThickness="1" CornerRadius="4">
-            <WrapPanel VerticalAlignment="Center">
-                <TextBlock Text="Cross-Domain Timing:" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0" />
-                <TextBlock Text="Analog:" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}" />
-                <ComboBox x:Name="CorrAnalogCombo" Width="70" Height="23" Margin="4,0,8,0"
-                          SelectionChanged="OnCorrelationSelectionChanged">
-                    <ComboBoxItem Content="CH1" IsSelected="True" />
-                    <ComboBoxItem Content="CH2" />
-                    <ComboBoxItem Content="CH3" />
-                    <ComboBoxItem Content="CH4" />
-                </ComboBox>
-                <TextBlock Text="Digital:" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}" />
-                <ComboBox x:Name="CorrLaneCombo" Width="108" Height="23" Margin="4,0,6,0"
-                          SelectionChanged="OnCorrelationSelectionChanged" />
-                <ComboBox x:Name="CorrEdgeCombo" Width="88" Height="23" Margin="0,0,10,0"
-                          SelectionChanged="OnCorrelationSelectionChanged">
-                    <ComboBoxItem Content="Rising &#8593;" IsSelected="True" />
-                    <ComboBoxItem Content="Falling &#8595;" />
-                </ComboBox>
-                <TextBlock x:Name="CorrelationText" VerticalAlignment="Center" FontFamily="Consolas" FontSize="11"
-                           TextWrapping="Wrap" Foreground="{DynamicResource Brush.Text}"
-                           Text="Capture or open a record to measure cross-domain Δt (Analog↑ → Digital edge) and sampled Analog V @ Digital strobe." />
-            </WrapPanel>
+                Background="#FF181B22" BorderBrush="#FF303544" BorderThickness="1" CornerRadius="5">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <WrapPanel Grid.Column="0" VerticalAlignment="Center">
+                    <TextBlock Text="Cross-Domain Timing:" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <TextBlock Text="Analog:" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}" />
+                    <ComboBox x:Name="CorrAnalogCombo" Width="70" Height="23" Margin="4,0,8,0"
+                              SelectionChanged="OnCorrelationSelectionChanged">
+                        <ComboBoxItem Content="CH1" IsSelected="True" />
+                        <ComboBoxItem Content="CH2" />
+                        <ComboBoxItem Content="CH3" />
+                        <ComboBoxItem Content="CH4" />
+                    </ComboBox>
+                    <TextBlock Text="Digital:" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}" />
+                    <ComboBox x:Name="CorrLaneCombo" Width="108" Height="23" Margin="4,0,6,0"
+                              SelectionChanged="OnCorrelationSelectionChanged" />
+                    <ComboBox x:Name="CorrEdgeCombo" Width="88" Height="23" Margin="0,0,10,0"
+                              SelectionChanged="OnCorrelationSelectionChanged">
+                        <ComboBoxItem Content="Rising &#8593;" IsSelected="True" />
+                        <ComboBoxItem Content="Falling &#8595;" />
+                    </ComboBox>
+                    <TextBlock x:Name="CorrelationText" VerticalAlignment="Center" FontFamily="Consolas" FontSize="11"
+                               TextWrapping="Wrap" Foreground="{DynamicResource Brush.Text}"
+                               Text="Capture or open a record to measure cross-domain Δt (Analog↑ → Digital edge) and sampled Analog V @ Digital strobe." />
+                </WrapPanel>
+
+                <!-- Dedicated Workspace View Pod (relocated cleanly from top command bar) -->
+                <Border Grid.Column="1" Background="#FF20242E" BorderBrush="#FF323848" BorderThickness="1"
+                        CornerRadius="4" Padding="8,3" Margin="10,0,0,0" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <CheckBox x:Name="CaptureOverviewCheck" Content="Minimap" IsChecked="False"
+                                  VerticalAlignment="Center" FontSize="11"
+                                  Checked="OnOverviewToggled" Unchecked="OnOverviewToggled"
+                                  ToolTip="Show or hide the bottom Capture Overview minimap (off by default)." />
+                        <Rectangle Width="1" Height="15" Margin="9,0,8,0" VerticalAlignment="Center" Fill="#FF363C4D" />
+                        <Button x:Name="ToggleRightDockButton" Content="Signal Dock &#9656;" MinWidth="102" Height="24"
+                                Padding="8,1" FontSize="11" FontWeight="SemiBold"
+                                Background="#FF192430" Foreground="#FF7EE8FA" BorderBrush="#FF2B5B70"
+                                Click="OnToggleRightDock"
+                                ToolTip="Collapse or expand the right-hand MSO Signal, Math &amp; Cursor Inspector Dock." />
+                    </StackPanel>
+                </Border>
+            </Grid>
         </Border>
     </Grid>
 </Window>

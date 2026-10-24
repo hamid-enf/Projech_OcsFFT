@@ -177,6 +177,7 @@ namespace Enf.OcsFFT.Charting.Views
             BadgeRail.SizeChanged += delegate { RedrawBadges(); };
             OverviewCanvas.SizeChanged += delegate { RedrawOverview(); };
             Chart.SizeChanged += delegate { ScheduleLod(); RedrawBadges(); };
+            Chart.Rendered += delegate { RedrawBadges(); };
 
             Chart.PreviewMouseDown += OnSurfaceMouseDown;
             Chart.PreviewMouseMove += OnSurfaceMouseMove;
@@ -743,6 +744,42 @@ namespace Enf.OcsFFT.Charting.Views
         // Left-Gutter Baseline Badges & Optional Capture Overview Strip
         // ==================================================================
 
+        private double PlotTopInsetPx()
+        {
+            return Chart != null && Chart.AxisAreaTop != null ? Chart.AxisAreaTop.ActualHeight : 0.0;
+        }
+
+        private double PlotBottomInsetPx()
+        {
+            var xAx = Chart != null ? Chart.XAxis as NumericAxis : null;
+            return xAx != null ? xAx.ActualHeight : 0.0;
+        }
+
+        private double YDivToPixel(double yDiv, double y0, double y1)
+        {
+            double topInset = PlotTopInsetPx();
+            try
+            {
+                var yAx = Chart != null ? Chart.YAxis as NumericAxis : null;
+                var calc = yAx != null ? yAx.GetCurrentCoordinateCalculator() : null;
+                if (calc != null)
+                {
+                    double c = calc.GetCoordinate(yDiv);
+                    if (!double.IsNaN(c) && !double.IsInfinity(c))
+                    {
+                        return topInset + c;
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                // Fall back to exact plot-box affine mapping below
+            }
+            double totalH = BadgeRail != null ? BadgeRail.ActualHeight : 0.0;
+            double plotH = Math.Max(1.0, totalH - topInset - PlotBottomInsetPx());
+            return topInset + (1.0 - (yDiv - y0) / (y1 - y0)) * plotH;
+        }
+
         private void RedrawBadges()
         {
             if (BadgeCanvas == null || BadgeRail == null) return;
@@ -752,22 +789,49 @@ namespace Enf.OcsFFT.Charting.Views
             double y0, y1;
             if (!TryGetVisibleYRange(out y0, out y1) || y1 <= y0) return;
 
+            double topLim = Math.Max(1.0, PlotTopInsetPx());
+            double botLim = Math.Max(topLim + 20.0, h - PlotBottomInsetPx());
+
             for (int s = 0; s < TotalSlotCount; s++)
             {
                 SlotConfig cfg = _slots[s];
                 if (!cfg.Visible) continue;
-                double fracFromTop = (y1 - cfg.YPosDiv) / (y1 - y0);
-                if (fracFromTop < -0.05 || fracFromTop > 1.05) continue;
-                double py = Math.Max(2.0, Math.Min(h - 18.0, fracFromTop * h - 8.0));
+
+                // R181: project Analog/Math onto exact 0-baseline (YPosDiv) and Digital onto
+                // the geometric midpoint of its [YPosDiv .. YPosDiv + heightDiv] step trace
+                // via SciChart's YAxis coordinate calculator + AxisAreaTop (sub-pixel alignment).
+                double digitalHeightDiv = Math.Max(0.18, Math.Min(3.5, 3.3 / Math.Max(0.1, cfg.VoltsPerDiv)));
+                double targetDiv = (s >= FirstDigitalSlot && s < FirstMathSlot)
+                    ? (cfg.YPosDiv + 0.5 * digitalHeightDiv)
+                    : cfg.YPosDiv;
+                if (targetDiv < y0 - 0.15 * (y1 - y0) || targetDiv > y1 + 0.15 * (y1 - y0)) continue;
+
+                double py = YDivToPixel(targetDiv, y0, y1);
+                if (py < topLim - 8.0 || py > botLim + 8.0) continue;
+
+                double boxTop = Math.Max(topLim, Math.Min(botLim - 18.0, py - 9.0));
+                var strokeBrush = new SolidColorBrush(cfg.BadgeColor);
+
+                var tick = new System.Windows.Shapes.Line
+                {
+                    X1 = 56.0,
+                    Y1 = py,
+                    X2 = 64.0,
+                    Y2 = py,
+                    Stroke = strokeBrush,
+                    StrokeThickness = 1.5
+                };
+                BadgeCanvas.Children.Add(tick);
 
                 var border = new Border
                 {
                     Background = new SolidColorBrush(Color.FromArgb(0x2E, cfg.BadgeColor.R, cfg.BadgeColor.G, cfg.BadgeColor.B)),
-                    BorderBrush = new SolidColorBrush(cfg.BadgeColor),
+                    BorderBrush = strokeBrush,
                     BorderThickness = new Thickness(1),
                     CornerRadius = new CornerRadius(3),
-                    Padding = new Thickness(4, 1, 4, 1),
-                    Width = 56
+                    Padding = new Thickness(4, 0, 4, 0),
+                    Width = 53,
+                    Height = 18
                 };
                 var txt = new TextBlock
                 {
@@ -775,12 +839,13 @@ namespace Enf.OcsFFT.Charting.Views
                     FontFamily = new FontFamily("Consolas"),
                     FontSize = 10,
                     FontWeight = FontWeights.SemiBold,
-                    Foreground = new SolidColorBrush(cfg.BadgeColor),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Foreground = strokeBrush,
                     TextTrimming = TextTrimming.CharacterEllipsis
                 };
                 border.Child = txt;
-                Canvas.SetLeft(border, 4.0);
-                Canvas.SetTop(border, py);
+                Canvas.SetLeft(border, 3.0);
+                Canvas.SetTop(border, boxTop);
                 BadgeCanvas.Children.Add(border);
             }
         }

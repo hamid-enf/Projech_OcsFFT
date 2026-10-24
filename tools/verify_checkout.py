@@ -202,6 +202,26 @@ MARKERS = [
      "OcsFFT_Solution/src/OcsFFT.Charting/Views/MsoUnifiedChart.xaml.cs",
      "if (!ChartingBoot.SeriesAa)",
      "ChartingBoot.EnsureInitialised"),
+    ("R181", "Core self-test GPT-F15 lock meter uses 16-lane segCap16 for lane 5 idle fast-path",
+     "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
+     "LaneMeasurementReport idleFast = LaneMeasurements.Measure(segCap16, 5, 0);",
+     "LaneMeasurementReport idleFast = LaneMeasurements.Measure(segCap, 5, 0);"),
+    ("R181", "Logic Analyzer LivePump snapshots WPF controls on UI thread + DigitalLaneChart sub-pixel rail alignment",
+     "OcsFFT_Solution/src/OcsFFT.Charting/Views/DigitalLaneChart.xaml.cs",
+     "Chart.Rendered += delegate { SyncRailToView(); };",
+     None),
+    ("R181", "Signal Lab lightweight 10-20 ms preview window + symmetrical 2x2 Switchboard + wall-clock Play/XY",
+     "OcsFFT_Solution/src/OcsFFT.Core/Signals/SignalLabDacPlanner.cs",
+     "public static int ComputePreviewSampleCount(",
+     None),
+    ("R181", "MSO sub-pixel badge baseline alignment + segmented 4-pod acquisition header & footer dock pod",
+     "OcsFFT_Solution/src/OcsFFT.App/Views/MixedSignalWindow.xaml",
+     'x:Name="FloatingExpandDockButton"',
+     None),
+    ("R181", "Single-pass IEEE Std 181-2011 / IEEE 1057 / JEDEC JESD65B Measurement Suite engine",
+     "OcsFFT_Solution/src/OcsFFT.Core/Signals/IeeePulseMetrics.cs",
+     "public static IeeePulseReport Analyze(",
+     None),
     ("R174.8", "the measurement table follows the live door",
      "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs",
      "_liveRecord.LatestContiguous(LiveViewSamples)", None),
@@ -364,7 +384,7 @@ def main(argv):
         print("")
         print("Update it, then run this again BEFORE building:")
         print("  git fetch origin")
-        print("  git reset --hard origin/arena/01a0aa09-projech-ocsfft")
+        print("  git reset --hard origin/arena/ffea5d39-projech-ocsfft")
         return 1
     print("VERDICT: CURRENT — every round's marker is here; a build of this "
           "folder is a build of the fix.")

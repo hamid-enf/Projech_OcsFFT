@@ -88,6 +88,7 @@ namespace Enf.OcsFFT.App.Views
         private bool _liveBoardOpening;
         private int _liveRate = 1000000;   // the default rate; OnRateChanged re-pins it
         private int _liveChunk = 24576;
+        private int _liveGroups = 3;       // R181: captured on UI thread in StartLive (never touch WPF ComboBox on worker thread!)
         private long _livePushedSamples;
         private readonly System.Diagnostics.Stopwatch _liveClock = new System.Diagnostics.Stopwatch();
         /// <summary>The ring is written by the worker and read by the UI — one
@@ -2306,11 +2307,16 @@ namespace Enf.OcsFFT.App.Views
             _livePushedSamples = 0;
             _liveRequestedDepth = SelectedDepth();   // R174.1: the depth applies to LIVE too
             _liveRate = (int)Math.Round(Fs);         // R174.4: so does the rate
+            _liveGroups = ResolveActiveCaptureGroups(); // R181: snapshot UI combo on Dispatcher thread before starting worker
             _liveFollow = true;
             _liveWindowSeconds = 0.0;
             _liveRunning = true;
             _rawSegmentLength = 0;
             _rawSegmentOffset = 0;
+            if (SourceCombo.SelectedIndex != BoardSourceIndex)
+            {
+                SourceCombo.SelectedIndex = BoardSourceIndex;   // the live record IS the board
+            }
             LiveButton.Content = "\u25a0 Stop";
             if (QuickLiveButton != null) QuickLiveButton.Content = "\u25a0 Stop";
             LiveText.Text = "live \u2014 0 samples";
@@ -2327,13 +2333,11 @@ namespace Enf.OcsFFT.App.Views
             _liveWorker.IsBackground = true;
             _liveWorker.Name = "ENF logic live";
             _liveWorker.Start();
-            if (SourceCombo.SelectedIndex != BoardSourceIndex)
-            {
-                SourceCombo.SelectedIndex = BoardSourceIndex;   // the live record IS the board
-            }
+            string portLabel = _liveGroups == 1 ? "7 lanes (Port H only)"
+                : (_liveGroups == 2 ? "6 lanes (Port D only)" : "13 lanes (7 Port H + 6 Port D)");
             HintText.Text = "Live: pulling records from the board into a " + BudgetText()
                 + " host-side ring at " + (_liveRate / 1000000.0).ToString("0.###", CultureInfo.InvariantCulture)
-                + " MS/s, 13 lanes (7 Port H + 6 Port D). Press \u25a0 Stop to freeze the record for decoding and markers.";
+                + " MS/s, " + portLabel + ". Press \u25a0 Stop to freeze the record for decoding and markers.";
         }
 
         /// <summary>The worker: one record per cycle, appended to the ring.
@@ -2344,7 +2348,7 @@ namespace Enf.OcsFFT.App.Views
             string failure = null;
             try
             {
-                int liveGroups = ResolveActiveCaptureGroups();
+                int liveGroups = _liveGroups;
                 int depthMax = board.QueryLogicDepthMax(liveGroups);
                 // R174.1 (his report: «چه عمق ۱۰۰۰۰ بذارم چه هر چی، باز همون
                 // ۳۲ میلی‌ثانیه»): the live loop ignored the depth combo and

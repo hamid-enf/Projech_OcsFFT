@@ -1,23 +1,26 @@
 ﻿<!-- =====================================================================
      Enf.OcsFFT · App / Views / MeasurementSuiteWindow.xaml
      ·····································································
-     R168 / R177 / R179: THE MEASUREMENT SUITE — 3-column precision scope
-     measurement workbench:
-       · Left scrollable studio: Thresholds (Relative % / Absolute V + quick
-         logic-family presets), Multi-Cycle + Thresholded Measurements, and
-         ASTM E1049 Rainflow cycle counting.
-       · Centre full-height dual charts: Waveform (with live Low/Mid/High
-         threshold guides) + Time-aligned Per-Cycle Measurement Trend, both
-         with 2D drag-pan, wheel zoom, and default-off Capture Overview.
-       · Right scrollable studio: Vertical Voltage Histogram, Horizontal
-         Period Histogram, and Measurement Log with Limits / Alarms / CSV.
+     R168 / R177 / R179 / R181: THE MEASUREMENT SUITE — IEEE Std 181-2011 /
+     IEEE Std 1057 / JEDEC JESD65B precision measurement workbench:
+       · Top acquisition & gating bar: Scope Live Tap (CH1..CH4), multi-channel
+         .enfcap v1/v2, Synthetic Jitter & IEEE-181 Ringing demos, ● Live Auto
+         continuous measurement, and Full-Record vs Visible-Zoom Gating.
+       · Left scrollable studio: Reference Law (IEEE 181 Bimodal Top/Base vs
+         Peak Min/Max), Thresholds (Relative % / Absolute V + logic presets),
+         Single-Pass Sub-Sample Pulse/Moment/Aberration/Jitter metrics, and
+         ASTM E1049 Rainflow fatigue cycle counting.
+       · Centre full-height dual charts: Waveform (with live Low/Mid/High +
+         Vtop/Vbase guides) + Time-aligned 12-metric Per-Cycle Trend.
+       · Right scrollable studio: Cached Vertical Voltage & Horizontal Period
+         Histograms + Pass/Fail Limit Alarm Log with Auto-Log & CSV export.
      ===================================================================== -->
 <Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.MeasurementSuiteWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
-        Title="Measurement Suite — Scope Live Tap · .enfcap · Thresholds · Histograms · Trend · Limit Log"
-        Width="1380" Height="820" MinWidth="1020" MinHeight="620"
+        Title="Measurement Suite — IEEE 181 / 1057 · JEDEC Jitter · Zoom Gate · Histograms · Trend · Limit Log"
+        Width="1400" Height="840" MinWidth="1040" MinHeight="640"
         WindowStartupLocation="CenterOwner"
         Closed="OnWindowClosed"
         Style="{DynamicResource WindowStyle}">
@@ -27,87 +30,122 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!-- ==================== TOP CAPTURE & VIEW BAR ==================== -->
+        <!-- ==================== TOP CAPTURE, GATING & VIEW BAR ==================== -->
         <Border Grid.Row="0" Margin="0,0,0,8" Padding="8,6"
-                Background="#FF232329" BorderBrush="#FF3A3A42" BorderThickness="1" CornerRadius="3">
+                Background="#FF1C1E26" BorderBrush="#FF323746" BorderThickness="1" CornerRadius="4">
             <StackPanel>
                 <WrapPanel VerticalAlignment="Center">
-                    <Button x:Name="LeftDockToggle" Content="&#10005; Thresholds" MinWidth="96" Height="27" Margin="0,0,8,0"
+                    <Button x:Name="LeftDockToggle" Content="&#10005; Thresholds" MinWidth="92" Height="26" Margin="0,0,8,0"
                             Click="OnToggleLeftDock"
                             Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
-                            ToolTip="Show or hide the left Thresholds &amp; Measurements panel." />
+                            ToolTip="Show or hide the left Thresholds &amp; IEEE Measurements studio." />
 
                     <TextBlock Text="Source:" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}" />
-                    <ComboBox x:Name="SourceCombo" Width="206" Height="26" Margin="5,0,10,0"
-                              ToolTip="Select real live Oscilloscope tap (CH1/CH2), an .enfcap capture file, or the deterministic jitter demo.">
+                    <ComboBox x:Name="SourceCombo" Width="212" Height="26" Margin="5,0,6,0"
+                              SelectionChanged="OnSourceComboChanged"
+                              ToolTip="Select live Oscilloscope tap (CH1..CH4), .enfcap capture file, JEDEC 48/64 jitter demo, or IEEE 181 ringing pulse demo.">
                         <ComboBoxItem Content="Scope Live Tap (CH1)" IsSelected="True" />
                         <ComboBoxItem Content="Scope Live Tap (CH2)" />
+                        <ComboBoxItem Content="Scope Live Tap (CH3)" />
+                        <ComboBoxItem Content="Scope Live Tap (CH4)" />
                         <ComboBoxItem Content=".enfcap Capture File" />
-                        <ComboBoxItem Content="Synthetic Demo (48/64 jitter)" />
+                        <ComboBoxItem Content="Demo: 48/64 Period Jitter" />
+                        <ComboBoxItem Content="Demo: IEEE 181 Ringing Clock" />
                     </ComboBox>
 
+                    <ComboBox x:Name="EnfcapChannelCombo" Width="82" Height="26" Margin="0,0,8,0"
+                              Visibility="Collapsed" SelectionChanged="OnEnfcapChannelChanged"
+                              ToolTip="Select which analog channel inside the loaded .enfcap file to analyze." />
+
                     <TextBlock Text="Depth:" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}" />
-                    <ComboBox x:Name="DepthModeCombo" Width="106" Height="26" Margin="5,0,5,0"
+                    <ComboBox x:Name="DepthModeCombo" Width="102" Height="26" Margin="5,0,5,0"
                               SelectionChanged="OnDepthModeChanged">
                         <ComboBoxItem Content="Samples" IsSelected="True" />
                         <ComboBoxItem Content="Duration (s)" />
                         <ComboBoxItem Content="Duration (ms)" />
                     </ComboBox>
-                    <TextBox x:Name="DepthBox" Width="76" Height="26" VerticalContentAlignment="Center"
+                    <TextBox x:Name="DepthBox" Width="72" Height="26" VerticalContentAlignment="Center"
                              Margin="0,0,8,0" Text="16384" />
 
-                    <Button x:Name="CaptureButton" Content="Capture" MinWidth="88" Height="27" FontWeight="SemiBold"
+                    <Button x:Name="CaptureButton" Content="Capture" MinWidth="78" Height="26" FontWeight="SemiBold"
                             Click="OnCapture" />
-                    <Button x:Name="OpenFileButton" Content="Open .enfcap…" MinWidth="102" Height="27" Margin="6,0,0,0"
+                    <Button x:Name="LiveMeasureButton" Content="&#9679; Live" MinWidth="68" Height="26" Margin="5,0,0,0"
+                            FontWeight="SemiBold" Click="OnToggleLiveMeasure"
+                            Background="#FF192B22" Foreground="#FF8CE99A" BorderBrush="#FF3B7A4B"
+                            ToolTip="Continuously snapshot and re-analyze live waveforms (4 Hz)." />
+                    <Button x:Name="OpenFileButton" Content="Open .enfcap…" MinWidth="96" Height="26" Margin="6,0,0,0"
                             Click="OnOpenEnfcap" />
-                    <Button Content="Fit Charts" MinWidth="74" Height="27" Margin="6,0,0,0" Click="OnFitCharts"
-                            ToolTip="Fit full data extents with 12% Y headroom on both Waveform and Trend charts (Left-drag = 2D Pan, Right-drag = Smooth Zoom In/Out, Double-Click = Fit)." />
+                    <Button Content="Fit" MinWidth="48" Height="26" Margin="6,0,0,0" Click="OnFitCharts"
+                            ToolTip="Fit full data extents with 12% Y headroom on both Waveform and Trend charts." />
 
-                    <CheckBox x:Name="ThresholdGuidesCheck" Content="Threshold Lines" IsChecked="True"
-                              VerticalAlignment="Center" Margin="10,0,0,0"
+                    <Rectangle Width="1" Height="16" Margin="8,0,8,0" VerticalAlignment="Center" Fill="#FF363C4D" />
+                    <TextBlock Text="Gate:" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}" />
+                    <ComboBox x:Name="GateModeCombo" Width="126" Height="26" Margin="4,0,8,0"
+                              SelectionChanged="OnGateModeChanged"
+                              ToolTip="Full Record analyzes all captured samples; Zoom Window gates every IEEE metric, histogram, and jitter calculation to the visible WaveChart X-axis span.">
+                        <ComboBoxItem Content="Full Record" IsSelected="True" />
+                        <ComboBoxItem Content="Zoom Window" />
+                    </ComboBox>
+
+                    <CheckBox x:Name="ThresholdGuidesCheck" Content="Guides" IsChecked="True"
+                              VerticalAlignment="Center" Margin="2,0,0,0"
                               Checked="OnGuidesToggled" Unchecked="OnGuidesToggled"
                               ToolTip="Draw Low / Mid / High horizontal threshold levels directly on the top waveform chart." />
-                    <CheckBox x:Name="WaveOverviewCheck" Content="Wave Overview" IsChecked="False"
-                              VerticalAlignment="Center" Margin="10,0,0,0"
+                    <CheckBox x:Name="WaveOverviewCheck" Content="Wave Map" IsChecked="False"
+                              VerticalAlignment="Center" Margin="8,0,0,0"
                               Checked="OnOverviewToggled" Unchecked="OnOverviewToggled"
                               ToolTip="Show or hide the Capture Overview minimap under the top waveform chart (off by default)." />
-                    <CheckBox x:Name="TrendOverviewCheck" Content="Trend Overview" IsChecked="False"
-                              VerticalAlignment="Center" Margin="10,0,0,0"
+                    <CheckBox x:Name="TrendOverviewCheck" Content="Trend Map" IsChecked="False"
+                              VerticalAlignment="Center" Margin="8,0,0,0"
                               Checked="OnOverviewToggled" Unchecked="OnOverviewToggled"
                               ToolTip="Show or hide the Capture Overview minimap under the bottom trend chart (off by default)." />
 
-                    <Button x:Name="RightDockToggle" Content="&#10005; Hist &amp; Log" MinWidth="96" Height="27" Margin="10,0,0,0"
+                    <Button x:Name="RightDockToggle" Content="&#10005; Hist &amp; Log" MinWidth="92" Height="26" Margin="8,0,0,0"
                             Click="OnToggleRightDock"
                             Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
-                            ToolTip="Show or hide the right Histograms &amp; Measurement Log panel." />
+                            ToolTip="Show or hide the right Histograms &amp; Measurement Log studio." />
                 </WrapPanel>
 
-                <TextBlock x:Name="StatusText" Margin="0,5,0,0" FontSize="11.5" TextWrapping="Wrap"
+                <TextBlock x:Name="StatusText" Margin="0,5,0,0" FontSize="11" TextWrapping="Wrap"
                            Foreground="{DynamicResource Brush.TextDim}"
-                           Text="Ready — Capture pulls from Scope Live Tap (CH1/CH2), Open .enfcap…, or Synthetic Demo. Left-drag: 2D Pan · Right-drag: Zoom In/Out · Wheel: Zoom · Double-click: Fit." />
+                           Text="Ready — IEEE Std 181-2011 / 1057 + JEDEC JESD65B engine active. Left-drag: 2D Pan · Right-drag: Zoom In/Out · Wheel: Zoom · Double-click: Fit." />
             </StackPanel>
         </Border>
 
         <!-- ==================== 3-COLUMN WORKBENCH ==================== -->
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition x:Name="LeftStudioCol" Width="320" />
+                <ColumnDefinition x:Name="LeftStudioCol" Width="336" />
                 <ColumnDefinition x:Name="LeftSplitCol" Width="Auto" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition x:Name="RightSplitCol" Width="Auto" />
                 <ColumnDefinition x:Name="RightStudioCol" Width="346" />
             </Grid.ColumnDefinitions>
 
-            <!-- LEFT SCROLLABLE STUDIO: Thresholds + Measurements + Rainflow -->
+            <!-- LEFT SCROLLABLE STUDIO: IEEE Reference + Thresholds + Measurements + Rainflow -->
             <Border x:Name="LeftStudioPanel" Grid.Column="0"
-                    Background="#FF232329" BorderBrush="#FF3A3A42" BorderThickness="1" CornerRadius="3">
+                    Background="#FF20222A" BorderBrush="#FF343846" BorderThickness="1" CornerRadius="4">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="8">
-                        <GroupBox Header="THRESHOLDS (S4 — DRIVES ALL METRICS)">
+                        <GroupBox Header="THRESHOLDS &amp; IEEE 181 REFERENCE">
                             <StackPanel>
                                 <Grid Margin="0,2,0,0">
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="72" />
+                                        <ColumnDefinition Width="74" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Ref Law:" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}" />
+                                    <ComboBox x:Name="RefModeCombo" Grid.Column="1" SelectedIndex="0"
+                                              SelectionChanged="OnRefModeChanged"
+                                              ToolTip="IEEE 181 Top/Base extracts bimodal histogram state centroids (Vtop / Vbase) so ringing spikes never distort 10%/50%/90% thresholds; Peak Min/Max uses raw excursion.">
+                                        <ComboBoxItem Content="IEEE 181 Top/Base (Auto)" IsSelected="True" />
+                                        <ComboBoxItem Content="Peak Excursion (Min/Max)" />
+                                    </ComboBox>
+                                </Grid>
+
+                                <Grid Margin="0,6,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="74" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Text="Mode:" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}" />
@@ -134,25 +172,27 @@
                                 </UniformGrid>
 
                                 <WrapPanel Margin="0,8,0,0">
-                                    <Button Content="10/50/90%" Height="24" Padding="6,1" Margin="0,0,4,4" Click="OnPreset10_90" />
-                                    <Button Content="20/50/80%" Height="24" Padding="6,1" Margin="0,0,4,4" Click="OnPreset20_80" />
-                                    <Button Content="CMOS 3.3V" Height="24" Padding="6,1" Margin="0,0,4,4" Click="OnPresetCmos33"
+                                    <Button Content="10/50/90%" Height="23" Padding="6,1" Margin="0,0,4,4" Click="OnPreset10_90" />
+                                    <Button Content="20/50/80%" Height="23" Padding="6,1" Margin="0,0,4,4" Click="OnPreset20_80" />
+                                    <Button Content="CMOS 1.8V" Height="23" Padding="6,1" Margin="0,0,4,4" Click="OnPresetCmos18"
+                                            ToolTip="Absolute CMOS 1.8 V thresholds: 0.54 V / 0.90 V / 1.26 V" />
+                                    <Button Content="CMOS 3.3V" Height="23" Padding="6,1" Margin="0,0,4,4" Click="OnPresetCmos33"
                                             ToolTip="Absolute CMOS 3.3 V logic thresholds: 0.99 V / 1.65 V / 2.31 V" />
-                                    <Button Content="TTL 5V" Height="24" Padding="6,1" Margin="0,0,0,4" Click="OnPresetTtl"
+                                    <Button Content="TTL 5V" Height="23" Padding="6,1" Margin="0,0,0,4" Click="OnPresetTtl"
                                             ToolTip="Absolute TTL thresholds: 0.80 V / 1.40 V / 2.00 V" />
                                 </WrapPanel>
 
-                                <Button Content="Apply Thresholds &amp; Re-Analyze" Height="28" Margin="0,4,0,0"
+                                <Button Content="Apply Thresholds &amp; Re-Analyze" Height="27" Margin="0,3,0,0"
                                         FontWeight="SemiBold" Click="OnApplyThresholds" />
-                                <TextBlock x:Name="LevelsText" Margin="0,6,0,0" FontSize="11" TextWrapping="Wrap"
+                                <TextBlock x:Name="LevelsText" Margin="0,6,0,0" FontSize="10.5" TextWrapping="Wrap"
                                            Foreground="{DynamicResource Brush.TextDim}" Text="levels: —" />
                             </StackPanel>
                         </GroupBox>
 
-                        <GroupBox Header="THRESHOLDED &amp; BLOCK MEASUREMENTS" Margin="0,10,0,0">
+                        <GroupBox Header="IEEE 181 / 1057 &amp; JEDEC MEASUREMENTS" Margin="0,10,0,0">
                             <Grid Margin="2,4,2,2">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="92" />
+                                    <ColumnDefinition Width="96" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
                                 <Grid.RowDefinitions>
@@ -166,9 +206,14 @@
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
                                 <TextBlock Grid.Row="0" Text="Frequency:" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2" />
-                                <TextBlock Grid.Row="0" Grid.Column="1" x:Name="FreqText" FontFamily="Consolas" Text="—" Margin="0,2" />
+                                <TextBlock Grid.Row="0" Grid.Column="1" x:Name="FreqText" FontFamily="Consolas" FontWeight="SemiBold" Foreground="#FF66EAF5" Text="—" Margin="0,2" />
 
                                 <TextBlock Grid.Row="1" Text="Period:" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2" />
                                 <TextBlock Grid.Row="1" Grid.Column="1" x:Name="PeriodText" FontFamily="Consolas" Text="—" Margin="0,2" />
@@ -182,20 +227,35 @@
                                 <TextBlock Grid.Row="4" Text="Fall Time:" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2" />
                                 <TextBlock Grid.Row="4" Grid.Column="1" x:Name="FallText" FontFamily="Consolas" Text="—" Margin="0,2" />
 
-                                <TextBlock Grid.Row="5" Text="Width +:" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2" />
-                                <TextBlock Grid.Row="5" Grid.Column="1" x:Name="PosWidthText" FontFamily="Consolas" Text="—" Margin="0,2" />
+                                <TextBlock Grid.Row="5" Text="Slew + / −:" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2" />
+                                <TextBlock Grid.Row="5" Grid.Column="1" x:Name="SlewRateText" FontFamily="Consolas" Text="—" Margin="0,2" />
 
-                                <TextBlock Grid.Row="6" Text="Width −:" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2" />
-                                <TextBlock Grid.Row="6" Grid.Column="1" x:Name="NegWidthText" FontFamily="Consolas" Text="—" Margin="0,2" />
+                                <TextBlock Grid.Row="6" Text="Width + / −:" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2" />
+                                <TextBlock Grid.Row="6" Grid.Column="1" x:Name="PosWidthText" FontFamily="Consolas" Text="—" Margin="0,2" />
 
-                                <TextBlock Grid.Row="7" Text="Amplitude:" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2" />
-                                <TextBlock Grid.Row="7" Grid.Column="1" x:Name="VppText" FontFamily="Consolas" Text="—" Margin="0,2" />
+                                <TextBlock Grid.Row="7" Text="Width −:" Visibility="Collapsed" />
+                                <TextBlock Grid.Row="7" Grid.Column="1" x:Name="NegWidthText" Visibility="Collapsed" />
 
-                                <TextBlock Grid.Row="8" Text="Mean / RMS:" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2" />
-                                <TextBlock Grid.Row="8" Grid.Column="1" x:Name="MeanRmsText" FontFamily="Consolas" Text="—" Margin="0,2" />
+                                <TextBlock Grid.Row="8" Text="Excursion:" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2" />
+                                <TextBlock Grid.Row="8" Grid.Column="1" x:Name="VppText" FontFamily="Consolas" Text="—" Margin="0,2" TextWrapping="Wrap" />
 
-                                <TextBlock Grid.Row="9" Text="Cycles:" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2" />
-                                <TextBlock Grid.Row="9" Grid.Column="1" x:Name="CycleSummaryText" FontFamily="Consolas" Text="—" Margin="0,2" TextWrapping="Wrap" />
+                                <TextBlock Grid.Row="9" Text="Top / Base:" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2" />
+                                <TextBlock Grid.Row="9" Grid.Column="1" x:Name="StateLevelsText" FontFamily="Consolas" Text="—" Margin="0,2" TextWrapping="Wrap" />
+
+                                <TextBlock Grid.Row="10" Text="Overshoot:" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2" />
+                                <TextBlock Grid.Row="10" Grid.Column="1" x:Name="OvershootText" FontFamily="Consolas" Text="—" Margin="0,2" />
+
+                                <TextBlock Grid.Row="11" Text="DC / Total RMS:" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2" />
+                                <TextBlock Grid.Row="11" Grid.Column="1" x:Name="MeanRmsText" FontFamily="Consolas" Text="—" Margin="0,2" />
+
+                                <TextBlock Grid.Row="12" Text="AC RMS / Crest:" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2" />
+                                <TextBlock Grid.Row="12" Grid.Column="1" x:Name="AcRmsCrestText" FontFamily="Consolas" Text="—" Margin="0,2" />
+
+                                <TextBlock Grid.Row="13" Text="Jitter (TIE/C2C):" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2" />
+                                <TextBlock Grid.Row="13" Grid.Column="1" x:Name="JitterText" FontFamily="Consolas" Foreground="#FFFFC068" Text="—" Margin="0,2" TextWrapping="Wrap" />
+
+                                <TextBlock Grid.Row="14" Text="Gate / Cycles:" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2" />
+                                <TextBlock Grid.Row="14" Grid.Column="1" x:Name="CycleSummaryText" FontFamily="Consolas" Text="—" Margin="0,2" TextWrapping="Wrap" />
                             </Grid>
                         </GroupBox>
 
@@ -229,7 +289,7 @@
                 <GridSplitter Grid.Row="1" Height="6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                               Background="{DynamicResource Brush.Border}" ShowsPreview="False" />
 
-                <!-- Bottom Per-Cycle Measurement Trend Chart (Standardized Time (s) SI X-Axis & Unit-Aware Y-Axis) -->
+                <!-- Bottom Per-Cycle Measurement Trend Chart -->
                 <Border Grid.Row="2" Background="#FF1E1E24" BorderBrush="#FF3A3A42" BorderThickness="1" CornerRadius="3" Padding="6,5">
                     <Grid>
                         <Grid.RowDefinitions>
@@ -240,21 +300,26 @@
 
                         <WrapPanel Grid.Row="0" VerticalAlignment="Center" Margin="0,0,0,5">
                             <TextBlock Text="Trend Metric:" FontWeight="SemiBold" VerticalAlignment="Center" />
-                            <ComboBox x:Name="TrendMetricCombo" Width="116" Height="25" Margin="6,0,10,0"
+                            <ComboBox x:Name="TrendMetricCombo" Width="122" Height="25" Margin="6,0,10,0"
                                       SelectedIndex="0" SelectionChanged="OnTrendMetricChanged"
-                                      ToolTip="Per-cycle parameter to plot across the capture.">
+                                      ToolTip="Per-cycle IEEE / JEDEC parameter to plot across the active gate.">
                                 <ComboBoxItem Content="period" IsSelected="True" />
                                 <ComboBoxItem Content="frequency" />
                                 <ComboBoxItem Content="duty" />
+                                <ComboBoxItem Content="pos width" />
+                                <ComboBoxItem Content="neg width" />
                                 <ComboBoxItem Content="rise" />
                                 <ComboBoxItem Content="fall" />
+                                <ComboBoxItem Content="slew +" />
+                                <ComboBoxItem Content="slew -" />
+                                <ComboBoxItem Content="c2c jitter" />
                                 <ComboBoxItem Content="vpp" />
                                 <ComboBoxItem Content="mean" />
                                 <ComboBoxItem Content="rms" />
                             </ComboBox>
 
                             <TextBlock Text="X-Axis:" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}" />
-                            <ComboBox x:Name="TrendXAxisCombo" Width="108" Height="25" Margin="5,0,10,0"
+                            <ComboBox x:Name="TrendXAxisCombo" Width="104" Height="25" Margin="5,0,10,0"
                                       SelectedIndex="0" SelectionChanged="OnTrendMetricChanged"
                                       ToolTip="Standard Time (s) SI axis aligned with the top waveform, or integer Cycle #.">
                                 <ComboBoxItem Content="Time (s)" IsSelected="True" />
@@ -288,12 +353,12 @@
 
             <!-- ==================== RIGHT SCROLLABLE STUDIO: Histograms + Measurement Log ==================== -->
             <Border x:Name="RightStudioPanel" Grid.Column="4"
-                    Background="#FF232329" BorderBrush="#FF3A3A42" BorderThickness="1" CornerRadius="3">
+                    Background="#FF20222A" BorderBrush="#FF343846" BorderThickness="1" CornerRadius="4">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="8">
                         <GroupBox Header="VERTICAL HISTOGRAM — VOLTAGE (V)">
                             <StackPanel>
-                                <Border BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" Height="132" Margin="0,2,0,0">
+                                <Border BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" Height="130" Margin="0,2,0,0">
                                     <Canvas x:Name="VerticalCanvas" SizeChanged="OnCanvasSizeChanged" />
                                 </Border>
                                 <TextBlock x:Name="VerticalStatsText" Margin="0,6,0,0" FontSize="11" TextWrapping="Wrap"
@@ -303,7 +368,7 @@
 
                         <GroupBox Header="HORIZONTAL HISTOGRAM — PERIOD (s)" Margin="0,10,0,0">
                             <StackPanel>
-                                <Border BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" Height="132" Margin="0,2,0,0">
+                                <Border BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" Height="130" Margin="0,2,0,0">
                                     <Canvas x:Name="HorizontalCanvas" SizeChanged="OnCanvasSizeChanged" />
                                 </Border>
                                 <TextBlock x:Name="HorizontalStatsText" Margin="0,6,0,0" FontSize="11" TextWrapping="Wrap"
@@ -320,14 +385,17 @@
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Text="Metric:" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}" />
                                     <ComboBox x:Name="LogTargetCombo" Grid.Column="1" SelectedIndex="0"
-                                              ToolTip="Choose which measurement(s) to append and test against Min/Max pass-fail limits.">
-                                        <ComboBoxItem Content="All 5 Threshold Metrics" IsSelected="True" />
+                                              ToolTip="Choose which IEEE / JEDEC measurement(s) to append and test against Min/Max pass-fail limits.">
+                                        <ComboBoxItem Content="All Core Pulse Metrics" IsSelected="True" />
                                         <ComboBoxItem Content="Frequency (Hz)" />
                                         <ComboBoxItem Content="Period (s)" />
                                         <ComboBoxItem Content="Duty (%)" />
                                         <ComboBoxItem Content="Rise Time (s)" />
                                         <ComboBoxItem Content="Fall Time (s)" />
                                         <ComboBoxItem Content="Vpp (V)" />
+                                        <ComboBoxItem Content="AC RMS (V)" />
+                                        <ComboBoxItem Content="Overshoot + (%)" />
+                                        <ComboBoxItem Content="C2C Jitter RMS (s)" />
                                     </ComboBox>
                                 </Grid>
 
@@ -342,6 +410,10 @@
                                     </StackPanel>
                                 </UniformGrid>
 
+                                <CheckBox x:Name="AutoLogOnCaptureCheck" Content="Auto-log on every Capture / Live tick"
+                                          IsChecked="False" Margin="0,7,0,0" FontSize="11"
+                                          ToolTip="Automatically evaluate pass/fail limits and append entries on every Capture or Live Auto tick." />
+
                                 <UniformGrid Columns="3" Margin="0,8,0,0">
                                     <Button Content="Log Now" Height="27" Margin="0,0,3,0" FontWeight="SemiBold" Click="OnLog" />
                                     <Button Content="Save CSV…" Height="27" Margin="2,0,2,0" Click="OnSaveCsv" />
@@ -350,7 +422,7 @@
 
                                 <TextBlock x:Name="LogCountText" Margin="0,6,0,0" FontSize="11.5" FontWeight="SemiBold"
                                            Foreground="{DynamicResource Brush.Text}" Text="0 entries · 0 alarms" />
-                                <ListBox x:Name="AlarmsList" Height="156" Margin="0,6,0,0" FontSize="11" FontFamily="Consolas" />
+                                <ListBox x:Name="AlarmsList" Height="148" Margin="0,6,0,0" FontSize="11" FontFamily="Consolas" />
                             </StackPanel>
                         </GroupBox>
                     </StackPanel>

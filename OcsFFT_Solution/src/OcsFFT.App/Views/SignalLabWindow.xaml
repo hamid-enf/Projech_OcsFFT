@@ -84,47 +84,64 @@
 
                 <GroupBox Header="SIGNAL DEFINITION &amp; DUAL-CHANNEL SWITCHBOARD" Margin="0,10,0,0">
                     <StackPanel>
-                        <!-- R180: Prominent top-of-panel Dual-Channel Studio Switchboard
-                             + Board Hardware DAC Topology badge (replaces hunting for a
-                             checkbox at the bottom of the panel; zero ToggleButtons). -->
-                        <Border Background="#FF1B1C22" BorderBrush="#FF363A46" BorderThickness="1"
-                                CornerRadius="4" Padding="7,6" Margin="0,0,0,8">
+                        <!-- R181: Cohesive, symmetrical 2x2 Instrument Dual-Channel Switchboard
+                             (eliminates uneven button widths and ragged wrapping; zero ToggleButtons). -->
+                        <Border Background="#FF161820" BorderBrush="#FF2E3342" BorderThickness="1"
+                                CornerRadius="5" Padding="8,7" Margin="0,0,0,10">
                             <StackPanel>
-                                <Grid Margin="0,0,0,6">
+                                <Grid Margin="0,0,0,7">
                                     <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock x:Name="BoardDacCapabilityBadge"
-                                               Text="Studio Mode (Board offline · Dual CH1+CH2 synthesis active)"
+                                    <Ellipse Width="7" Height="7" Fill="#FF7AC820" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <TextBlock x:Name="BoardDacCapabilityBadge" Grid.Column="1"
+                                               Text="Studio Mode (Dual CH1+CH2 synthesis)"
                                                FontFamily="Consolas" FontSize="10.5"
                                                VerticalAlignment="Center" TextWrapping="Wrap"
-                                               Foreground="#FF7AC820" />
-                                    <Button x:Name="RefreshBoardCapsButton" Grid.Column="1"
-                                            Content="Sync HW" MinWidth="60" Height="22" Margin="6,0,0,0"
+                                               Foreground="#FF9EE050" />
+                                    <Button x:Name="RefreshBoardCapsButton" Grid.Column="2"
+                                            Content="&#8635; Sync HW" MinWidth="66" Height="22" Margin="6,0,0,0"
+                                            Padding="7,1" FontSize="10.5"
+                                            Background="#FF222632" Foreground="#FFD4D8E4" BorderBrush="#FF383E4E"
                                             Click="OnRefreshBoardDacCaps"
                                             ToolTip="Query the connected board's hardware DAC channel count and pin map (GET_INFO 0x43/0x44)." />
                                 </Grid>
-                                <WrapPanel x:Name="EditingSelectorPanel" Visibility="Visible">
-                                    <Button x:Name="EditChAButton" Content="CH1 · Signal 1" MinWidth="92" MinHeight="28"
-                                            Click="OnEditChA"
-                                            Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}"
-                                            BorderBrush="{DynamicResource Brush.Border}"
-                                            ToolTip="Edit Channel 1 (Signal 1 / AO1) parameters below." />
-                                    <Button x:Name="EditChBButton" Content="CH2 · Signal 2" MinWidth="92" MinHeight="28"
-                                            Margin="5,0,0,0" Click="OnEditChB"
-                                            Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}"
-                                            BorderBrush="{DynamicResource Brush.Border}"
-                                            ToolTip="Activate and edit Channel 2 (Signal 2 / AO2) with full independent synthesis." />
-                                    <Button x:Name="ChanBPowerButton" Content="○ CH2 OFF" MinWidth="82" MinHeight="28"
-                                            Margin="8,0,0,0" Click="OnToggleChanBPower"
-                                            Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}"
-                                            BorderBrush="{DynamicResource Brush.Border}"
-                                            ToolTip="Enable or disable Channel 2 (Signal 2) synthesis and dual-channel math." />
-                                    <Button x:Name="TopCopyCh1Button" Content="Copy 1→2" MinWidth="68" MinHeight="28"
-                                            Margin="5,0,0,0" Click="OnCopyCh1ToCh2"
-                                            ToolTip="Clone Channel 1's entire definition into Channel 2 and activate CH2." />
-                                </WrapPanel>
+
+                                <StackPanel x:Name="EditingSelectorPanel" Visibility="Visible">
+                                    <!-- Row 1: Symmetrical 50/50 Segmented Channel Editor Tabs -->
+                                    <UniformGrid Columns="2">
+                                        <Button x:Name="EditChAButton" Content="&#9679; CH1 · Signal 1" Height="30"
+                                                Margin="0,0,3,0" FontWeight="SemiBold" FontSize="11.5"
+                                                Click="OnEditChA"
+                                                Background="#FF2B221A" Foreground="#FFFFA94D"
+                                                BorderBrush="#FFFF8A1F" BorderThickness="1"
+                                                ToolTip="Select Channel 1 (Signal 1 / AO1) for parameter editing below." />
+                                        <Button x:Name="EditChBButton" Content="&#9675; CH2 · Signal 2" Height="30"
+                                                Margin="3,0,0,0" FontWeight="SemiBold" FontSize="11.5"
+                                                Click="OnEditChB"
+                                                Background="#FF1C1F28" Foreground="#FF9BA3B4"
+                                                BorderBrush="#FF323746" BorderThickness="1"
+                                                ToolTip="Activate and select Channel 2 (Signal 2 / AO2) for independent synthesis." />
+                                    </UniformGrid>
+
+                                    <!-- Row 2: Symmetrical 50/50 CH2 Output State & Clone Utility Bar -->
+                                    <UniformGrid Columns="2" Margin="0,5,0,0">
+                                        <Button x:Name="ChanBPowerButton" Content="CH2 Output: OFF" Height="26"
+                                                Margin="0,0,3,0" FontSize="11"
+                                                Click="OnToggleChanBPower"
+                                                Background="#FF1C1F28" Foreground="#FF9BA3B4"
+                                                BorderBrush="#FF323746" BorderThickness="1"
+                                                ToolTip="Enable or disable Channel 2 (Signal 2) synthesis and dual-channel math." />
+                                        <Button x:Name="TopCopyCh1Button" Content="Clone CH1 &#8594; CH2" Height="26"
+                                                Margin="3,0,0,0" FontSize="11"
+                                                Click="OnCopyCh1ToCh2"
+                                                Background="#FF202430" Foreground="#FFD4D8E4"
+                                                BorderBrush="#FF363C4D" BorderThickness="1"
+                                                ToolTip="Clone Channel 1's complete recipe into Channel 2 and activate CH2." />
+                                    </UniformGrid>
+                                </StackPanel>
                             </StackPanel>
                         </Border>
                         <Grid>

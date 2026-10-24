@@ -1,14 +1,26 @@
-﻿// =====================================================================
-// Enf.OcsFFT — App / Views / MeasurementSuiteWindow.xaml.cs
-// ---------------------------------------------------------------------
-// R168 / R177 / R179: Precision Measurement Suite workbench:
-//   * ThresholdSet + ThresholdMath + DeepMeasure.Analyze / AnalyzeWithThresholds
-//     so user Low/Mid/High thresholds (Relative % or Absolute V) drive every
-//     metric, histogram, horizontal guide line, and per-cycle trend plot.
-//   * Standardized SI X/Y axis units on BOTH Waveform and Trend charts,
-//     full 2D drag-pan + wheel zoom parity with Logic Analyzer, and
-//     default-off Capture Overview toggles.
-// =====================================================================
+﻿// =========================================================================
+// Enf.OcsFFT · App / Views / MeasurementSuiteWindow.xaml.cs
+// ·········································································
+// R168 / R177 / R179 / R181: THE MEASUREMENT SUITE — IEEE Std 181-2011 /
+// IEEE Std 1057 / JEDEC JESD65B single-pass precision measurement workbench:
+//   · Sources:
+//       0..3 = Scope Live Tap (CH1..CH4 via ScopeTapHub ring buffers)
+//       4    = .enfcap v1 / v2 multi-channel capture file
+//       5    = Demo: 48/64 Period Jitter (exact JEDEC TIE & C2C test wave)
+//       6    = Demo: IEEE 181 Ringing Clock (10% overshoot bimodal wave)
+//   · Single-pass sub-sample IEEE/JEDEC engine (IeeePulseMetrics.Analyze):
+//       - Sub-sample linear edge crossing times (period, frequency, width+,
+//         width−, duty with exact W+ + W− = T conservation, rise, fall,
+//         slew+ / slew−).
+//       - IEEE Std 181-2011 bimodal histogram state extraction (Vtop, Vbase,
+//         Vamp, +Overshoot %, −Undershoot %) + Peak Min/Max reference toggle.
+//       - IEEE Std 1057 moments: DC Mean, Total RMS, AC RMS (σ), Crest Factor.
+//       - JEDEC JESD65B Period Jitter (TIE RMS, Pk-Pk) & Cycle-to-Cycle Jitter
+//         (C2C RMS, C2C Pk-Pk).
+//   · Gated Zoom Window mode: pan/zoom WaveChart to measure any burst/region.
+//   · ● Live Auto mode (4 Hz) + Auto-Log Pass/Fail Limit Alarms + O(bins)
+//     cached histogram resize redraw.
+// =========================================================================
 
 using System;
 using System.Collections.Generic;
@@ -18,39 +30,69 @@ using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Microsoft.Win32;
+using Enf.OcsFFT.App.Services;
+using Enf.OcsFFT.Charting.Views;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Signals;
 using Enf.OcsFFT.Core.Units;
-using Enf.OcsFFT.Charting.Views;
-using Enf.OcsFFT.App.Services;
 
 namespace Enf.OcsFFT.App.Views
 {
     public partial class MeasurementSuiteWindow : Window
     {
-        private const double DemoFs = 48000;
-        private const int VerticalBins = 32;
-        private const int HorizontalBins = 16;
+        private const double DemoFs = 48000.0;
+        private const int VerticalBins = 48;
+        private const int HorizontalBins = 32;
         private const int ChartMaxPoints = 32768;
+        private const int MaxRainflowSamples = 262144;
+
+        private const int SrcScopeCh1 = 0;
+        private const int SrcScopeCh2 = 1;
+        private const int SrcScopeCh3 = 2;
+        private const int SrcScopeCh4 = 3;
+        private const int SrcEnfcap = 4;
+        private const int SrcJitterDemo = 5;
+        private const int SrcRingingDemo = 6;
 
         private ScopeTapHub.Tap _tap;
+        private DispatcherTimer _liveTimer;
+        private bool _liveMeasuring;
+
         private double[] _samples;
         private double _sampleRateHz = DemoFs;
         private string _sourceLabel = "synthetic demo";
+        private UnifiedCapture _loadedUnified;
+        private string _loadedFileName = "capture.enfcap";
+        private bool _suppressEnfcapChannelChange;
+
         private ThresholdSet _thresholds = ThresholdSet.Relative10_50_90();
         private bool _isDefault10_50_90 = true;
-        private readonly MeasurementLog _log = new MeasurementLog();
         private DeepMeasureResult _deep;
-        private TrendSeries _trend;
-        private double[] _trendTimesSec;
+        private IeeePulseReport _ieee;
 
+        private WaveHistogram _cachedVertHist;
+        private WaveHistogram _cachedHorizHist;
+        private bool _hasVertHist;
+        private bool _hasHorizHist;
+
+        private double[] _rainflowRef;
+        private int _rainflowStart = -1;
+        private int _rainflowEnd = -1;
+
+        private double[] _trendXs;
+        private double[] _trendValues;
+        private double[] _trendTimesSec;
+        private string _trendMetricName = "period";
+
+        private readonly MeasurementLog _log = new MeasurementLog();
         private bool _updatingModeBoxes;
         private int _lastThresholdModeIndex;
         private bool _updatingDepthUi;
         private int _lastDepthModeIndex;
         private bool _syncingXAxes;
-        private GridLength _leftDockWidth = new GridLength(320);
+        private GridLength _leftDockWidth = new GridLength(336);
         private GridLength _rightDockWidth = new GridLength(346);
 
         public MeasurementSuiteWindow()
@@ -76,10 +118,24 @@ namespace Enf.OcsFFT.App.Views
             WaveChart.ViewFit += OnWaveViewFit;
             TrendChart.UserViewChanged += OnTrendViewportChanged;
             TrendChart.ViewFit += OnTrendViewFit;
+
+            Loaded += OnFirstLoaded;
+        }
+
+        private void OnFirstLoaded(object sender, RoutedEventArgs e)
+        {
+            Loaded -= OnFirstLoaded;
+            if (!TryCaptureFromScopeTap(0, silentIfEmpty: true, preserveZoom: false))
+            {
+                if (SourceCombo != null) SourceCombo.SelectedIndex = SrcRingingDemo;
+                LoadSyntheticRingingDemo(16384, preserveZoom: false);
+                StatusText.Text = "Oscilloscope tap has no live waveform yet — showing IEEE 181 Ringing Clock demo so every metric, histogram, and trend is ready. Start the Scope and click Capture / ● Live anytime.";
+            }
         }
 
         private void OnWindowClosed(object sender, EventArgs e)
         {
+            StopLiveMeasure();
             if (_tap != null)
             {
                 _tap.Dispose();
@@ -88,8 +144,25 @@ namespace Enf.OcsFFT.App.Views
         }
 
         // ------------------------------------------------------------------
-        // Dock toggles, Overview toggles & X-Axis synchronization
+        // Dock toggles, Overview toggles, Gate / Ref Law & X-Axis sync
         // ------------------------------------------------------------------
+        private bool IsTimeTrendAxisSelected()
+        {
+            return TrendXAxisCombo == null || TrendXAxisCombo.SelectedIndex == 0;
+        }
+
+        private bool IsZoomGateSelected()
+        {
+            return GateModeCombo != null && GateModeCombo.SelectedIndex == 1;
+        }
+
+        private IeeeReferenceMode SelectedReferenceMode()
+        {
+            return (RefModeCombo != null && RefModeCombo.SelectedIndex == 1)
+                ? IeeeReferenceMode.PeakMinMax
+                : IeeeReferenceMode.Ieee181TopBase;
+        }
+
         private void OnToggleLeftDock(object sender, RoutedEventArgs e)
         {
             if (LeftStudioPanel == null) return;
@@ -131,6 +204,18 @@ namespace Enf.OcsFFT.App.Views
             if (_samples != null) UpdateWaveformGuides();
         }
 
+        private void OnGateModeChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded || _samples == null) return;
+            RefreshMeasurementsOnly();
+        }
+
+        private void OnRefModeChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded || _samples == null) return;
+            RefreshMeasurementsOnly();
+        }
+
         private void OnFitCharts(object sender, RoutedEventArgs e)
         {
             _syncingXAxes = true;
@@ -143,35 +228,50 @@ namespace Enf.OcsFFT.App.Views
             {
                 _syncingXAxes = false;
             }
-        }
-
-        private bool IsTimeTrendAxisSelected()
-        {
-            return TrendXAxisCombo == null || TrendXAxisCombo.SelectedIndex == 0;
+            if (IsZoomGateSelected() && _samples != null && _samples.Length >= 4)
+            {
+                RefreshMeasurementsOnly();
+            }
         }
 
         private void OnWaveViewportChanged(object sender, EventArgs e)
         {
-            if (_syncingXAxes || _samples == null || LinkTimeAxesCheck == null || LinkTimeAxesCheck.IsChecked != true || !IsTimeTrendAxisSelected()) return;
-            double x0, x1;
-            if (!WaveChart.TryGetVisibleXRange(out x0, out x1) || !(x1 > x0)) return;
-            _syncingXAxes = true;
-            try
+            if (_syncingXAxes || _samples == null) return;
+            if (LinkTimeAxesCheck != null && LinkTimeAxesCheck.IsChecked == true && IsTimeTrendAxisSelected())
             {
-                TrendChart.SetXRange(x0, x1);
+                double x0, x1;
+                if (WaveChart.TryGetVisibleXRange(out x0, out x1) && x1 > x0)
+                {
+                    _syncingXAxes = true;
+                    try
+                    {
+                        TrendChart.SetXRange(x0, x1);
+                    }
+                    finally
+                    {
+                        _syncingXAxes = false;
+                    }
+                }
             }
-            finally
+            if (IsZoomGateSelected() && _samples.Length >= 4)
             {
-                _syncingXAxes = false;
+                RefreshMeasurementsOnly();
             }
         }
 
         private void OnWaveViewFit(object sender, EventArgs e)
         {
-            if (_syncingXAxes || LinkTimeAxesCheck == null || LinkTimeAxesCheck.IsChecked != true || !IsTimeTrendAxisSelected()) return;
-            _syncingXAxes = true;
-            try { TrendChart.ZoomExtents(); }
-            finally { _syncingXAxes = false; }
+            if (_syncingXAxes) return;
+            if (LinkTimeAxesCheck != null && LinkTimeAxesCheck.IsChecked == true && IsTimeTrendAxisSelected())
+            {
+                _syncingXAxes = true;
+                try { TrendChart.ZoomExtents(); }
+                finally { _syncingXAxes = false; }
+            }
+            if (IsZoomGateSelected() && _samples != null && _samples.Length >= 4)
+            {
+                RefreshMeasurementsOnly();
+            }
         }
 
         private void OnTrendViewportChanged(object sender, EventArgs e)
@@ -188,6 +288,10 @@ namespace Enf.OcsFFT.App.Views
             {
                 _syncingXAxes = false;
             }
+            if (IsZoomGateSelected() && _samples.Length >= 4)
+            {
+                RefreshMeasurementsOnly();
+            }
         }
 
         private void OnTrendViewFit(object sender, EventArgs e)
@@ -196,19 +300,25 @@ namespace Enf.OcsFFT.App.Views
             _syncingXAxes = true;
             try { WaveChart.ZoomExtents(); }
             finally { _syncingXAxes = false; }
+            if (IsZoomGateSelected() && _samples != null && _samples.Length >= 4)
+            {
+                RefreshMeasurementsOnly();
+            }
         }
 
         // ------------------------------------------------------------------
-        // Depth mode (Samples vs Duration s / ms) & Capture
+        // Depth mode (Samples vs Duration s / ms), Capture & ● Live Auto
         // ------------------------------------------------------------------
         private double EffectiveRefSampleRate()
         {
             int src = SourceCombo != null ? SourceCombo.SelectedIndex : 0;
-            if (src == 0 || src == 1)
+            if (src >= SrcScopeCh1 && src <= SrcScopeCh4)
             {
                 ScopeTapRunHeader h = ScopeTapHub.Current;
                 if (h != null && h.SampleRateHz > 0) return h.SampleRateHz;
             }
+            if (src == SrcJitterDemo) return DemoFs;
+            if (src == SrcRingingDemo) return 1000000.0;
             return _sampleRateHz > 0 ? _sampleRateHz : DemoFs;
         }
 
@@ -235,104 +345,259 @@ namespace Enf.OcsFFT.App.Views
             _lastDepthModeIndex = newMode;
         }
 
-        private bool TryResolveRequestedSamples(double sampleRateHz, out int want)
+        private bool TryResolveRequestedSamples(double sampleRateHz, bool showErrorOnInvalid, out int want)
         {
             double raw;
             int dMode = DepthModeCombo != null ? DepthModeCombo.SelectedIndex : 0;
-            if (!double.TryParse((DepthBox.Text ?? "").Trim(), NumberStyles.Float,
+            if (!double.TryParse((DepthBox != null ? DepthBox.Text : "16384").Trim(), NumberStyles.Float,
                 CultureInfo.InvariantCulture, out raw) || raw <= 0)
             {
-                MessageBox.Show(this,
-                    dMode == 0
-                        ? ("Samples must be a number between " + MeasurementDemo.MinimumDepth + " and 4,000,000.")
-                        : "Duration must be a positive number (s or ms).",
-                    "Capture", MessageBoxButton.OK, MessageBoxImage.Warning);
+                if (showErrorOnInvalid)
+                {
+                    MessageBox.Show(this,
+                        dMode == 0
+                            ? ("Samples must be a number between " + MeasurementDemo.MinimumDepth + " and 4,000,000.")
+                            : "Duration must be a positive number (s or ms).",
+                        "Capture", MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
                 want = 16384;
-                return false;
+                return !showErrorOnInvalid;
             }
             double pts = dMode == 1 ? raw * sampleRateHz
                 : (dMode == 2 ? (raw * 1e-3) * sampleRateHz : raw);
             if (dMode == 0 && (pts < MeasurementDemo.MinimumDepth || pts > 4000000))
             {
-                MessageBox.Show(this, "Samples must be between "
-                    + MeasurementDemo.MinimumDepth.ToString(CultureInfo.InvariantCulture)
-                    + " and 4,000,000.", "Capture",
-                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                if (showErrorOnInvalid)
+                {
+                    MessageBox.Show(this, "Samples must be between "
+                        + MeasurementDemo.MinimumDepth.ToString(CultureInfo.InvariantCulture)
+                        + " and 4,000,000.", "Capture",
+                        MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
                 want = 16384;
-                return false;
+                return !showErrorOnInvalid;
             }
             want = (int)Math.Max(MeasurementDemo.MinimumDepth, Math.Min(4000000.0, Math.Round(pts)));
             return true;
         }
 
+        private void OnSourceComboChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded || SourceCombo == null) return;
+            int idx = SourceCombo.SelectedIndex;
+            if (EnfcapChannelCombo != null && idx != SrcEnfcap)
+            {
+                EnfcapChannelCombo.Visibility = Visibility.Collapsed;
+            }
+            if (idx == SrcEnfcap)
+            {
+                StatusText.Text = "Click Open .enfcap… (or Capture) to load an .enfcap v1 or v2 multi-channel capture file.";
+            }
+        }
+
+        private void OnToggleLiveMeasure(object sender, RoutedEventArgs e)
+        {
+            if (_liveMeasuring)
+            {
+                StopLiveMeasure();
+                StatusText.Text = "Live measurement stopped.";
+                return;
+            }
+
+            int src = SourceCombo != null ? SourceCombo.SelectedIndex : 0;
+            if (src == SrcEnfcap && SourceCombo != null)
+            {
+                SourceCombo.SelectedIndex = SrcScopeCh1;
+            }
+
+            _liveMeasuring = true;
+            if (LiveMeasureButton != null)
+            {
+                LiveMeasureButton.Content = "\u25a0 Stop";
+                LiveMeasureButton.Background = new SolidColorBrush(Color.FromRgb(0x6E, 0x22, 0x26));
+                LiveMeasureButton.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0xD8, 0xDA));
+            }
+            if (_liveTimer == null)
+            {
+                _liveTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
+                {
+                    Interval = TimeSpan.FromMilliseconds(250)
+                };
+                _liveTimer.Tick += OnLiveMeasureTick;
+            }
+            _liveTimer.Start();
+            ExecuteSingleCapture(preserveZoomOnLive: false, interactiveErrors: false);
+        }
+
+        private void StopLiveMeasure()
+        {
+            _liveMeasuring = false;
+            if (_liveTimer != null) _liveTimer.Stop();
+            if (LiveMeasureButton != null)
+            {
+                LiveMeasureButton.Content = "\u25cf Live";
+                LiveMeasureButton.Background = new SolidColorBrush(Color.FromRgb(0x19, 0x2B, 0x22));
+                LiveMeasureButton.Foreground = new SolidColorBrush(Color.FromRgb(0x8C, 0xE9, 0x9A));
+            }
+        }
+
+        private void OnLiveMeasureTick(object sender, EventArgs e)
+        {
+            if (!_liveMeasuring) return;
+            ExecuteSingleCapture(preserveZoomOnLive: true, interactiveErrors: false);
+        }
+
         private void OnCapture(object sender, RoutedEventArgs e)
         {
             int mode = SourceCombo != null ? SourceCombo.SelectedIndex : 0;
-            if (mode == 2)
+            if (mode == SrcEnfcap)
             {
                 OnOpenEnfcap(sender, e);
                 return;
             }
+            ExecuteSingleCapture(preserveZoomOnLive: false, interactiveErrors: true);
+        }
 
-            if (mode == 0 || mode == 1)
+        private void ExecuteSingleCapture(bool preserveZoomOnLive, bool interactiveErrors)
+        {
+            int mode = SourceCombo != null ? SourceCombo.SelectedIndex : 0;
+            if (mode >= SrcScopeCh1 && mode <= SrcScopeCh4)
             {
-                int ch = mode == 1 ? 1 : 0;
-                ScopeTapRunHeader header = ScopeTapHub.Current;
-                if (header == null || !(header.SampleRateHz > 0) || ch >= ScopeTapHub.Channels.Length)
+                int ch = mode - SrcScopeCh1;
+                if (!TryCaptureFromScopeTap(ch, silentIfEmpty: preserveZoomOnLive, preserveZoom: preserveZoomOnLive))
                 {
-                    StatusText.Text = "Scope Live Tap (CH" + (ch + 1) + ") has no active run — start Oscilloscope first, or choose .enfcap / Synthetic Demo.";
+                    if (!preserveZoomOnLive)
+                    {
+                        StatusText.Text = "Scope Live Tap (CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                            + ") has no active run — start Oscilloscope first, or choose a Demo / .enfcap source.";
+                    }
+                }
+                return;
+            }
+
+            if (mode == SrcJitterDemo)
+            {
+                int want;
+                if (!TryResolveRequestedSamples(DemoFs, interactiveErrors, out want)) return;
+                try
+                {
+                    _samples = MeasurementDemo.Generate(DemoFs, want);
+                    _sampleRateHz = DemoFs;
+                    _sourceLabel = "Demo 48/64 Period Jitter";
+                }
+                catch (Exception ex)
+                {
+                    if (interactiveErrors)
+                    {
+                        MessageBox.Show(this, ex.Message, "Capture failed",
+                            MessageBoxButton.OK, MessageBoxImage.Error);
+                    }
                     return;
                 }
-                int tapWant;
-                if (!TryResolveRequestedSamples(header.SampleRateHz, out tapWant)) return;
-                var buf = new double[tapWant];
-                int got = ScopeTapHub.Channels[ch].SnapshotLatest(buf);
-                if (got < 16)
-                {
-                    StatusText.Text = "Scope Live Tap (CH" + (ch + 1) + ") holds " + got + " samples (need >= 16) — wait for scope data or pick CH1 / .enfcap / Demo.";
-                    return;
-                }
-                if (got < buf.Length)
-                {
-                    var trimmed = new double[got];
-                    Array.Copy(buf, 0, trimmed, 0, got);
-                    _samples = trimmed;
-                }
-                else
-                {
-                    _samples = buf;
-                }
-                _sampleRateHz = header.SampleRateHz;
-                _sourceLabel = "Scope Live Tap CH" + (ch + 1);
-                Render();
+                RenderFullCapture(fitWaveform: !preserveZoomOnLive);
                 StatusText.Text = "Captured " + _samples.Length.ToString("N0", CultureInfo.InvariantCulture)
                     + " samples (" + EngineeringFormat.Format(_samples.Length / _sampleRateHz, "s") + ") @ "
                     + EngineeringFormat.Format(_sampleRateHz, "S/s") + " — " + _sourceLabel;
+                MaybeAutoLog();
                 return;
             }
 
-            int want;
-            if (!TryResolveRequestedSamples(DemoFs, out want)) return;
-            try
+            if (mode == SrcRingingDemo)
             {
-                _samples = MeasurementDemo.Generate(DemoFs, want);
-                _sampleRateHz = DemoFs;
-                _sourceLabel = "synthetic alternating-period demo (48/64 samples)";
+                int wantRing;
+                if (!TryResolveRequestedSamples(1000000.0, interactiveErrors, out wantRing)) return;
+                LoadSyntheticRingingDemo(wantRing, preserveZoom: preserveZoomOnLive);
+                StatusText.Text = "Captured " + _samples.Length.ToString("N0", CultureInfo.InvariantCulture)
+                    + " samples (" + EngineeringFormat.Format(_samples.Length / _sampleRateHz, "s") + ") @ "
+                    + EngineeringFormat.Format(_sampleRateHz, "S/s") + " — " + _sourceLabel;
+                MaybeAutoLog();
             }
-            catch (Exception ex)
+        }
+
+        private bool TryCaptureFromScopeTap(int ch, bool silentIfEmpty, bool preserveZoom)
+        {
+            ScopeTapRunHeader header = ScopeTapHub.Current;
+            if (header == null || !(header.SampleRateHz > 0) || ch < 0 || ch >= ScopeTapHub.Channels.Length)
             {
-                MessageBox.Show(this, ex.Message, "Capture failed",
-                    MessageBoxButton.OK, MessageBoxImage.Error);
-                return;
+                return false;
             }
-            Render();
-            StatusText.Text = "Captured " + _samples.Length.ToString("N0", CultureInfo.InvariantCulture)
-                + " samples (" + EngineeringFormat.Format(_samples.Length / _sampleRateHz, "s") + ") @ "
-                + EngineeringFormat.Format(_sampleRateHz, "S/s") + " — " + _sourceLabel;
+            int tapWant;
+            if (!TryResolveRequestedSamples(header.SampleRateHz, !silentIfEmpty, out tapWant)) return false;
+
+            var buf = new double[tapWant];
+            int got = ScopeTapHub.Channels[ch].SnapshotLatest(buf);
+            if (got < 16)
+            {
+                if (!silentIfEmpty)
+                {
+                    StatusText.Text = "Scope Live Tap (CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)
+                        + ") holds " + got.ToString(CultureInfo.InvariantCulture)
+                        + " samples (need >= 16) — wait for scope data or pick another source.";
+                }
+                return false;
+            }
+            if (got < buf.Length)
+            {
+                var trimmed = new double[got];
+                Array.Copy(buf, 0, trimmed, 0, got);
+                _samples = trimmed;
+            }
+            else
+            {
+                _samples = buf;
+            }
+            _sampleRateHz = header.SampleRateHz;
+            _sourceLabel = "Scope Live Tap CH" + (ch + 1).ToString(CultureInfo.InvariantCulture);
+            RenderFullCapture(fitWaveform: !preserveZoom);
+            if (!silentIfEmpty)
+            {
+                StatusText.Text = "Captured " + _samples.Length.ToString("N0", CultureInfo.InvariantCulture)
+                    + " samples (" + EngineeringFormat.Format(_samples.Length / _sampleRateHz, "s") + ") @ "
+                    + EngineeringFormat.Format(_sampleRateHz, "S/s") + " — " + _sourceLabel;
+            }
+            MaybeAutoLog();
+            return true;
+        }
+
+        private void LoadSyntheticRingingDemo(int sampleCount, bool preserveZoom)
+        {
+            const double fs = 1000000.0; // 1 MS/s -> 10 kHz clock (100 samples/cycle)
+            const int period = 100;
+            var samples = new double[sampleCount];
+            double liveShift = _liveMeasuring ? (DateTime.UtcNow.Millisecond * 0.004) : 0.0;
+            for (int n = 0; n < sampleCount; n++)
+            {
+                int k = n % period;
+                double v;
+                if (k < 6)
+                {
+                    v = 3.3 * (k / 6.0);
+                }
+                else if (k < 50)
+                {
+                    double tau = k - 6.0;
+                    v = 3.3 + 0.33 * Math.Exp(-tau / 3.8) * Math.Cos(1.18 * tau + liveShift);
+                }
+                else if (k < 56)
+                {
+                    v = 3.3 * (1.0 - (k - 50.0) / 6.0);
+                }
+                else
+                {
+                    double tau = k - 56.0;
+                    v = -0.264 * Math.Exp(-tau / 3.8) * Math.Cos(1.18 * tau + liveShift);
+                }
+                samples[n] = v;
+            }
+            _samples = samples;
+            _sampleRateHz = fs;
+            _sourceLabel = "Demo IEEE-181 3.3V Ringing Clock";
+            RenderFullCapture(fitWaveform: !preserveZoom);
         }
 
         private void OnOpenEnfcap(object sender, RoutedEventArgs e)
         {
+            StopLiveMeasure();
             var dlg = new OpenFileDialog
             {
                 Title = "Open Analog or Unified Capture (.enfcap)",
@@ -342,24 +607,43 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 UnifiedCapture unified = CaptureFile.LoadUnified(dlg.FileName);
-                if (unified.Analog == null || unified.Analog.Count == 0 || unified.Analog[0].Samples == null || unified.Analog[0].Samples.Length < 16)
+                if (unified == null || unified.Analog == null || unified.Analog.Count == 0
+                    || unified.Analog[0].Samples == null || unified.Analog[0].Samples.Length < 16)
                 {
                     MessageBox.Show(this, "This .enfcap file contains fewer than 16 analog samples.",
                         "Open .enfcap", MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
-                AnalogChannel a0 = unified.Analog[0];
-                double scale = a0.ProbeScale == 0.0 ? 1.0 : a0.ProbeScale;
-                var scaled = new double[a0.Samples.Length];
-                for (int i = 0; i < scaled.Length; i++) scaled[i] = a0.Samples[i] * scale;
-                _samples = scaled;
-                _sampleRateHz = a0.SampleRateHz > 0 ? a0.SampleRateHz : DemoFs;
-                _sourceLabel = Path.GetFileName(dlg.FileName) + " (" + (a0.Name ?? "CH1") + ")";
-                if (SourceCombo != null) SourceCombo.SelectedIndex = 2;
-                Render();
-                StatusText.Text = "Loaded " + _samples.Length.ToString("N0", CultureInfo.InvariantCulture)
-                    + " samples (" + EngineeringFormat.Format(_samples.Length / _sampleRateHz, "s") + ") @ "
-                    + EngineeringFormat.Format(_sampleRateHz, "S/s") + " — " + _sourceLabel;
+
+                _loadedUnified = unified;
+                _loadedFileName = Path.GetFileName(dlg.FileName);
+
+                if (EnfcapChannelCombo != null)
+                {
+                    _suppressEnfcapChannelChange = true;
+                    try
+                    {
+                        EnfcapChannelCombo.Items.Clear();
+                        for (int ch = 0; ch < unified.Analog.Count; ch++)
+                        {
+                            string lbl = unified.Analog[ch].Name;
+                            if (string.IsNullOrWhiteSpace(lbl))
+                            {
+                                lbl = "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture);
+                            }
+                            EnfcapChannelCombo.Items.Add(new ComboBoxItem { Content = lbl });
+                        }
+                        EnfcapChannelCombo.SelectedIndex = 0;
+                        EnfcapChannelCombo.Visibility = unified.Analog.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+                    }
+                    finally
+                    {
+                        _suppressEnfcapChannelChange = false;
+                    }
+                }
+
+                if (SourceCombo != null) SourceCombo.SelectedIndex = SrcEnfcap;
+                LoadChannelFromUnified(0);
             }
             catch (Exception ex)
             {
@@ -368,56 +652,50 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        // ------------------------------------------------------------------
-        // R195: Rainflow fatigue count (ASTM E1049 four-point extraction)
-        // ------------------------------------------------------------------
-        private void UpdateRainflow()
+        private void OnEnfcapChannelChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (RainflowText == null) return;
-            if (_samples == null || _samples.Length == 0)
+            if (_suppressEnfcapChannelChange || _loadedUnified == null || EnfcapChannelCombo == null) return;
+            int idx = EnfcapChannelCombo.SelectedIndex;
+            if (idx >= 0 && idx < _loadedUnified.Analog.Count)
             {
-                RainflowText.Text = "no capture yet";
-                return;
-            }
-            try
-            {
-                RainflowReport report = RainflowAnalysis.Analyze(_samples);
-                var sb = new StringBuilder();
-                sb.Append("cycles: ").Append(report.FullCycles.ToString(CultureInfo.InvariantCulture))
-                    .Append(" full + ").Append(report.HalfCycles.ToString(CultureInfo.InvariantCulture))
-                    .Append(" half = ").Append(report.EquivalentCycles.ToString("0.##", CultureInfo.InvariantCulture))
-                    .Append(" eq\r\nmax range: ").Append(EngineeringFormat.Format(report.MaxRange, "V"))
-                    .Append(" · ").Append(report.ReversalCount.ToString(CultureInfo.InvariantCulture))
-                    .Append(" reversals");
-                var top = new List<RainflowCycle>(report.Cycles);
-                top.Sort(delegate (RainflowCycle a, RainflowCycle b)
-                {
-                    return b.Range.CompareTo(a.Range);
-                });
-                int shown = Math.Min(4, top.Count);
-                if (shown > 0)
-                {
-                    sb.Append("\r\ntop: ");
-                    for (int i = 0; i < shown; i++)
-                    {
-                        if (i > 0) sb.Append(" · ");
-                        sb.Append(top[i].Range.ToString("0.###", CultureInfo.InvariantCulture)).Append(" V")
-                            .Append(" (×").Append(top[i].Count.ToString("0.#", CultureInfo.InvariantCulture)).Append(")");
-                    }
-                }
-                RainflowText.Text = sb.ToString();
-            }
-            catch (ArgumentException ex)
-            {
-                RainflowText.Text = "Refused — " + ex.Message;
+                LoadChannelFromUnified(idx);
             }
         }
 
+        private void LoadChannelFromUnified(int chIdx)
+        {
+            if (_loadedUnified == null || _loadedUnified.Analog == null || chIdx < 0 || chIdx >= _loadedUnified.Analog.Count) return;
+            AnalogChannel aCh = _loadedUnified.Analog[chIdx];
+            if (aCh.Samples == null || aCh.Samples.Length < 16) return;
+
+            double scale = aCh.ProbeScale == 0.0 ? 1.0 : aCh.ProbeScale;
+            var scaled = new double[aCh.Samples.Length];
+            for (int i = 0; i < scaled.Length; i++) scaled[i] = aCh.Samples[i] * scale;
+
+            _samples = scaled;
+            _sampleRateHz = aCh.SampleRateHz > 0 ? aCh.SampleRateHz : DemoFs;
+            string name = string.IsNullOrWhiteSpace(aCh.Name)
+                ? ("CH" + (chIdx + 1).ToString(CultureInfo.InvariantCulture))
+                : aCh.Name;
+            _sourceLabel = _loadedFileName + " (" + name + ")";
+
+            RenderFullCapture(fitWaveform: true);
+            StatusText.Text = "Loaded " + _samples.Length.ToString("N0", CultureInfo.InvariantCulture)
+                + " samples (" + EngineeringFormat.Format(_samples.Length / _sampleRateHz, "s") + ") @ "
+                + EngineeringFormat.Format(_sampleRateHz, "S/s") + " — " + _sourceLabel;
+        }
+
         // ------------------------------------------------------------------
-        // Thresholds (S4): auto-conversion between % and V + quick presets
+        // Thresholds (S4): auto-conversion between % and V + logic presets
         // ------------------------------------------------------------------
         private void GetReferenceBounds(out double vmin, out double vmax)
         {
+            if (_ieee != null && _ieee.Vamp > 1e-9 && SelectedReferenceMode() == IeeeReferenceMode.Ieee181TopBase)
+            {
+                vmin = _ieee.Vbase;
+                vmax = _ieee.Vtop;
+                return;
+            }
             if (_samples != null && _samples.Length > 0)
             {
                 vmin = _samples[0];
@@ -496,6 +774,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnPreset10_90(object sender, RoutedEventArgs e) { ApplyPresetBoxes(false, "10", "50", "90"); }
         private void OnPreset20_80(object sender, RoutedEventArgs e) { ApplyPresetBoxes(false, "20", "50", "80"); }
+        private void OnPresetCmos18(object sender, RoutedEventArgs e) { ApplyPresetBoxes(true, "0.54", "0.90", "1.26"); }
         private void OnPresetCmos33(object sender, RoutedEventArgs e) { ApplyPresetBoxes(true, "0.99", "1.65", "2.31"); }
         private void OnPresetTtl(object sender, RoutedEventArgs e) { ApplyPresetBoxes(true, "0.8", "1.4", "2.0"); }
 
@@ -527,12 +806,12 @@ namespace Enf.OcsFFT.App.Views
             }
             if (_samples != null)
             {
-                Render();
+                RefreshMeasurementsOnly();
                 StatusText.Text = "Applied thresholds ("
                     + (absolute ? "Absolute V" : "Relative %") + ": "
                     + low.ToString("0.###", CultureInfo.InvariantCulture) + " / "
                     + mid.ToString("0.###", CultureInfo.InvariantCulture) + " / "
-                    + high.ToString("0.###", CultureInfo.InvariantCulture) + ") — all metrics, histograms & trend updated.";
+                    + high.ToString("0.###", CultureInfo.InvariantCulture) + ") — IEEE 181/1057 metrics, histograms & trend updated.";
             }
             else
             {
@@ -551,10 +830,20 @@ namespace Enf.OcsFFT.App.Views
             if (WaveChart == null || _samples == null || _samples.Length == 0) return;
             WaveChart.ClearMarkers();
             if (ThresholdGuidesCheck != null && ThresholdGuidesCheck.IsChecked != true) return;
-            double vmin, vmax;
-            GetReferenceBounds(out vmin, out vmax);
+
             double lo, mid, hi;
-            _thresholds.Levels(vmin, vmax, out lo, out mid, out hi);
+            if (_ieee != null)
+            {
+                lo = _ieee.ResolvedLowVolts;
+                mid = _ieee.ResolvedMidVolts;
+                hi = _ieee.ResolvedHighVolts;
+            }
+            else
+            {
+                double vmin, vmax;
+                GetReferenceBounds(out vmin, out vmax);
+                _thresholds.Levels(vmin, vmax, out lo, out mid, out hi);
+            }
             WaveChart.SetHorizontalGuides(
                 new double[] { mid, lo, hi },
                 new string[]
@@ -567,122 +856,313 @@ namespace Enf.OcsFFT.App.Views
         }
 
         // ------------------------------------------------------------------
-        // Render — waveform, thresholded + multi-cycle stats, histograms, trend
+        // Render — Waveform + Single-Pass IEEE 181 / 1057 / JEDEC Engine
         // ------------------------------------------------------------------
-        private void Render()
+        private void ResolveGateSampleSpan(out int startIdx, out int endIdx)
         {
-            UpdateRainflow();
+            startIdx = 0;
+            endIdx = (_samples != null && _samples.Length > 0) ? (_samples.Length - 1) : 0;
+            if (_samples == null || _samples.Length < 4 || !IsZoomGateSelected()) return;
+
+            double t0, t1;
+            if (WaveChart != null && WaveChart.TryGetVisibleXRange(out t0, out t1) && t1 > t0 && _sampleRateHz > 0)
+            {
+                int s0 = (int)Math.Floor(t0 * _sampleRateHz);
+                int s1 = (int)Math.Ceiling(t1 * _sampleRateHz);
+                if (s0 < 0) s0 = 0;
+                if (s1 > _samples.Length - 1) s1 = _samples.Length - 1;
+                if (s1 - s0 >= 3)
+                {
+                    startIdx = s0;
+                    endIdx = s1;
+                }
+            }
+        }
+
+        private void RenderFullCapture(bool fitWaveform)
+        {
             if (_samples == null || _samples.Length == 0) return;
-            int last = _samples.Length - 1;
+
+            _deep = _isDefault10_50_90
+                ? DeepMeasure.Analyze(_samples, _sampleRateHz)
+                : DeepMeasure.AnalyzeWithThresholds(_samples, _sampleRateHz, _thresholds);
 
             _syncingXAxes = true;
             try
             {
                 WaveChart.SetLineData(0, _samples, _sampleRateHz, Math.Max(ChartMaxPoints, Math.Min(262144, _samples.Length)));
-                UpdateWaveformGuides();
-                WaveChart.ZoomExtents();
+                if (fitWaveform)
+                {
+                    WaveChart.ZoomExtents();
+                }
             }
             finally
             {
                 _syncingXAxes = false;
             }
 
-            // DeepMeasure: canonical 10/50/90 law when default, threshold-driven law when custom
-            DeepMeasureResult deep = _isDefault10_50_90
-                ? DeepMeasure.Analyze(_samples, _sampleRateHz)
-                : DeepMeasure.AnalyzeWithThresholds(_samples, _sampleRateHz, _thresholds);
-            _deep = deep;
+            RefreshMeasurementsOnly();
+        }
 
-            // ThresholdMath single-edge/cycle + robust multi-cycle fallback when sample[0] starts mid-edge
-            double rise = ThresholdMath.RiseTime(_samples, _sampleRateHz, 0, last, _thresholds);
-            double fall = ThresholdMath.FallTime(_samples, _sampleRateHz, 0, last, _thresholds);
-            double posWidth = ThresholdMath.PositiveWidth(_samples, _sampleRateHz, 0, last, _thresholds);
-            double negWidth = ThresholdMath.NegativeWidth(_samples, _sampleRateHz, 0, last, _thresholds);
-            double duty = ThresholdMath.DutyCycle(_samples, _sampleRateHz, 0, last, _thresholds);
+        private void RefreshMeasurementsOnly()
+        {
+            if (_samples == null || _samples.Length < 4) return;
 
-            double meanPeriod = double.NaN, meanFreq = double.NaN, meanDuty = double.NaN;
-            double meanRise = double.NaN, meanFall = double.NaN;
-            if (deep.Cycles != null && deep.Cycles.Count > 0)
+            int gateStart, gateEnd;
+            ResolveGateSampleSpan(out gateStart, out gateEnd);
+            IeeeReferenceMode refMode = SelectedReferenceMode();
+
+            if (gateStart == 0 && gateEnd == _samples.Length - 1)
             {
-                double pSum = 0.0, dSum = 0.0, rSum = 0.0, fSum = 0.0;
-                int dN = 0, rN = 0, fN = 0;
-                for (int i = 0; i < deep.Cycles.Count; i++)
-                {
-                    DeepCycle c = deep.Cycles[i];
-                    pSum += c.PeriodSeconds;
-                    if (c.Duty.HasValue) { dSum += c.Duty.Value; dN++; }
-                    if (c.RiseSeconds.HasValue) { rSum += c.RiseSeconds.Value; rN++; }
-                    if (c.FallSeconds.HasValue) { fSum += c.FallSeconds.Value; fN++; }
-                }
-                meanPeriod = pSum / deep.Cycles.Count;
-                if (meanPeriod > 0) meanFreq = 1.0 / meanPeriod;
-                if (dN > 0) meanDuty = dSum / dN;
-                if (rN > 0) meanRise = rSum / rN;
-                if (fN > 0) meanFall = fSum / fN;
-
-                if (double.IsNaN(rise) && !double.IsNaN(meanRise)) rise = meanRise;
-                if (double.IsNaN(fall) && !double.IsNaN(meanFall)) fall = meanFall;
-                if (double.IsNaN(duty) && !double.IsNaN(meanDuty)) duty = meanDuty;
-                if (double.IsNaN(posWidth) && !double.IsNaN(meanPeriod) && !double.IsNaN(duty)) posWidth = meanPeriod * duty;
-                if (double.IsNaN(negWidth) && !double.IsNaN(meanPeriod) && !double.IsNaN(duty)) negWidth = meanPeriod * (1.0 - duty);
-            }
-
-            if (FreqText != null) FreqText.Text = double.IsNaN(meanFreq) ? "—" : EngineeringFormat.Format(meanFreq, "Hz");
-            if (PeriodText != null) PeriodText.Text = FormatSeconds(meanPeriod);
-            DutyText.Text = double.IsNaN(duty) ? "—" : (duty * 100.0).ToString("0.###", CultureInfo.InvariantCulture) + " %";
-            RiseText.Text = FormatSeconds(rise)
-                + (!double.IsNaN(meanRise) && deep.CycleCount > 1 ? " (avg " + FormatSeconds(meanRise) + ")" : "");
-            FallText.Text = FormatSeconds(fall)
-                + (!double.IsNaN(meanFall) && deep.CycleCount > 1 ? " (avg " + FormatSeconds(meanFall) + ")" : "");
-            PosWidthText.Text = FormatSeconds(posWidth);
-            NegWidthText.Text = FormatSeconds(negWidth);
-            if (VppText != null) VppText.Text = EngineeringFormat.Format(deep.Vpp, "Vpp")
-                + " [" + FormatVolts(deep.Vmin) + " .. " + FormatVolts(deep.Vmax) + " V]";
-            if (MeanRmsText != null) MeanRmsText.Text = EngineeringFormat.Format(deep.Mean, "V")
-                + "  /  " + EngineeringFormat.Format(deep.Rms, "Vrms");
-            if (CycleSummaryText != null) CycleSummaryText.Text = deep.CycleCount.ToString("N0", CultureInfo.InvariantCulture)
-                + " complete cycles in " + EngineeringFormat.Format(_samples.Length / _sampleRateHz, "s");
-
-            double lo, mid, hi;
-            _thresholds.Levels(deep.Vmin, deep.Vmax, out lo, out mid, out hi);
-            LevelsText.Text = "Resolved: Low " + FormatVolts(lo) + " V · Mid " + FormatVolts(mid) + " V · High " + FormatVolts(hi) + " V"
-                + (_thresholds.IsAbsolute ? " (absolute)" : " (relative to " + FormatVolts(deep.Vmin) + ".." + FormatVolts(deep.Vmax) + " V)");
-
-            // Vertical histogram (Voltage V)
-            WaveHistogram vertical = WaveHistogram.Build(_samples, VerticalBins);
-            DrawBars(VerticalCanvas, vertical, true);
-            VerticalStatsText.Text = vertical.TotalCount.ToString("N0", CultureInfo.InvariantCulture)
-                + " pts · mode " + FormatVolts(vertical.ModeLevel) + " V · mean "
-                + FormatVolts(vertical.Mean) + " V · \u03c3 " + FormatVolts(vertical.StdDev)
-                + " V · median " + FormatVolts(vertical.MedianLevel) + " V";
-
-            // Horizontal histogram (Period s)
-            var periods = new List<double>();
-            foreach (DeepCycle cycle in deep.Cycles)
-            {
-                periods.Add(cycle.PeriodSeconds);
-            }
-            if (periods.Count > 0)
-            {
-                WaveHistogram horizontal = WaveHistogram.Build(periods.ToArray(), HorizontalBins);
-                DrawBars(HorizontalCanvas, horizontal, false);
-                HorizontalStatsText.Text = deep.CycleCount.ToString("N0", CultureInfo.InvariantCulture)
-                    + " cycles · mode " + FormatSeconds(horizontal.ModeLevel)
-                    + " · mean " + FormatSeconds(horizontal.Mean)
-                    + " · \u03c3 " + FormatSeconds(horizontal.StdDev);
+                _ieee = IeeePulseMetrics.Analyze(_samples, _sampleRateHz, _thresholds, refMode);
             }
             else
             {
-                HorizontalCanvas.Children.Clear();
-                HorizontalStatsText.Text = "no complete cycle in the window (check threshold levels)";
+                _ieee = IeeePulseMetrics.Analyze(_samples, _sampleRateHz, gateStart, gateEnd, _thresholds, refMode);
             }
 
+            UpdateWaveformGuides();
+            UpdateLeftMeasurements(_ieee);
+            UpdateRainflow(gateStart, gateEnd);
+            UpdateHistograms(gateStart, gateEnd);
             RefreshLogReadout();
             UpdateTrend();
         }
 
+        private void UpdateLeftMeasurements(IeeePulseReport r)
+        {
+            if (r == null) return;
+
+            string refDesc = _thresholds.IsAbsolute
+                ? "absolute V"
+                : (r.IsBimodal && SelectedReferenceMode() == IeeeReferenceMode.Ieee181TopBase
+                    ? ("IEEE-181 Vbase..Vtop " + FormatVolts(r.Vbase) + ".." + FormatVolts(r.Vtop) + " V")
+                    : ("excursion " + FormatVolts(r.Vmin) + ".." + FormatVolts(r.Vmax) + " V"));
+
+            LevelsText.Text = "Low " + FormatVolts(r.ResolvedLowVolts) + " V · Mid "
+                + FormatVolts(r.ResolvedMidVolts) + " V · High " + FormatVolts(r.ResolvedHighVolts)
+                + " V (" + refDesc + ")";
+
+            if (FreqText != null)
+            {
+                FreqText.Text = double.IsNaN(r.MeanFrequencyHz)
+                    ? "—"
+                    : EngineeringFormat.Format(r.MeanFrequencyHz, "Hz");
+            }
+            if (PeriodText != null) PeriodText.Text = FormatSeconds(r.MeanPeriodSeconds);
+            if (DutyText != null)
+            {
+                DutyText.Text = double.IsNaN(r.MeanDuty)
+                    ? "—"
+                    : (r.MeanDuty * 100.0).ToString("0.###", CultureInfo.InvariantCulture) + " %";
+            }
+            if (RiseText != null) RiseText.Text = FormatSeconds(r.MeanRiseSeconds);
+            if (FallText != null) FallText.Text = FormatSeconds(r.MeanFallSeconds);
+
+            if (SlewRateText != null)
+            {
+                SlewRateText.Text = "+" + FormatSlewRate(r.MeanRisingSlewVoltsPerSec)
+                    + "  /  −" + FormatSlewRate(r.MeanFallingSlewVoltsPerSec);
+            }
+            if (PosWidthText != null)
+            {
+                PosWidthText.Text = FormatSeconds(r.MeanPositiveWidthSeconds)
+                    + "  /  " + FormatSeconds(r.MeanNegativeWidthSeconds);
+            }
+            if (NegWidthText != null) NegWidthText.Text = FormatSeconds(r.MeanNegativeWidthSeconds);
+
+            if (VppText != null)
+            {
+                VppText.Text = EngineeringFormat.Format(r.Vpp, "Vpp")
+                    + " [" + FormatVolts(r.Vmin) + " .. " + FormatVolts(r.Vmax) + " V]";
+            }
+            if (StateLevelsText != null)
+            {
+                StateLevelsText.Text = "Top " + FormatVolts(r.Vtop) + " V · Base " + FormatVolts(r.Vbase)
+                    + " V (Vamp " + FormatVolts(r.Vamp) + " V)";
+            }
+            if (OvershootText != null)
+            {
+                OvershootText.Text = "+" + FormatPercent(r.OvershootPosPercent)
+                    + "  /  −" + FormatPercent(r.OvershootNegPercent);
+            }
+            if (MeanRmsText != null)
+            {
+                MeanRmsText.Text = EngineeringFormat.Format(r.Mean, "V")
+                    + "  /  " + EngineeringFormat.Format(r.Rms, "Vrms");
+            }
+            if (AcRmsCrestText != null)
+            {
+                AcRmsCrestText.Text = EngineeringFormat.Format(r.AcRms, "V\u03c3")
+                    + "  ·  CF " + (double.IsNaN(r.CrestFactor)
+                        ? "—"
+                        : r.CrestFactor.ToString("0.###", CultureInfo.InvariantCulture));
+            }
+            if (JitterText != null)
+            {
+                if (r.CycleCount < 2 || double.IsNaN(r.PeriodJitterRmsSeconds))
+                {
+                    JitterText.Text = r.CycleCount == 1 ? "need ≥ 2 cycles" : "—";
+                }
+                else
+                {
+                    JitterText.Text = "TIE\u03c3 " + FormatSeconds(r.PeriodJitterRmsSeconds)
+                        + " (pp " + FormatSeconds(r.PeriodJitterPpSeconds) + ") · C2C "
+                        + FormatSeconds(r.C2CJitterRmsSeconds)
+                        + " (pp " + FormatSeconds(r.C2CJitterPpSeconds) + ")";
+                }
+            }
+            if (CycleSummaryText != null)
+            {
+                double t0 = r.StartIndex / _sampleRateHz;
+                double t1 = r.EndIndex / _sampleRateHz;
+                string gateTag = IsZoomGateSelected()
+                    ? ("Zoom [" + FormatSeconds(t0) + ".." + FormatSeconds(t1) + "]")
+                    : ("Full (" + FormatSeconds(Math.Max(0.0, t1 - t0)) + ")");
+                CycleSummaryText.Text = r.CycleCount.ToString("N0", CultureInfo.InvariantCulture)
+                    + " cyc · " + r.SampleCount.ToString("N0", CultureInfo.InvariantCulture)
+                    + " pts · " + gateTag;
+            }
+        }
+
         // ------------------------------------------------------------------
-        // R191 / R179: Standardized Per-Cycle Measurement Trend
+        // R195: Cached Rainflow Fatigue Count (ASTM E1049 four-point extraction)
+        // ------------------------------------------------------------------
+        private void UpdateRainflow(int gateStart, int gateEnd)
+        {
+            if (RainflowText == null) return;
+            if (_samples == null || gateEnd - gateStart < 3)
+            {
+                RainflowText.Text = "no capture yet";
+                return;
+            }
+            if (ReferenceEquals(_rainflowRef, _samples) && _rainflowStart == gateStart && _rainflowEnd == gateEnd)
+            {
+                return;
+            }
+            _rainflowRef = _samples;
+            _rainflowStart = gateStart;
+            _rainflowEnd = gateEnd;
+
+            int len = gateEnd - gateStart + 1;
+            double[] slice;
+            if (gateStart == 0 && len == _samples.Length && len <= MaxRainflowSamples)
+            {
+                slice = _samples;
+            }
+            else
+            {
+                int step = len > MaxRainflowSamples ? ((len + MaxRainflowSamples - 1) / MaxRainflowSamples) : 1;
+                int outLen = (len + step - 1) / step;
+                slice = new double[outLen];
+                for (int i = 0; i < outLen; i++)
+                {
+                    slice[i] = _samples[gateStart + i * step];
+                }
+            }
+
+            try
+            {
+                RainflowReport report = RainflowAnalysis.Analyze(slice);
+                var sb = new StringBuilder();
+                sb.Append("cycles: ").Append(report.FullCycles.ToString(CultureInfo.InvariantCulture))
+                    .Append(" full + ").Append(report.HalfCycles.ToString(CultureInfo.InvariantCulture))
+                    .Append(" half = ").Append(report.EquivalentCycles.ToString("0.##", CultureInfo.InvariantCulture))
+                    .Append(" eq\r\nmax range: ").Append(EngineeringFormat.Format(report.MaxRange, "V"))
+                    .Append(" · ").Append(report.ReversalCount.ToString(CultureInfo.InvariantCulture))
+                    .Append(" reversals");
+                var top = new List<RainflowCycle>(report.Cycles);
+                top.Sort(delegate (RainflowCycle a, RainflowCycle b)
+                {
+                    return b.Range.CompareTo(a.Range);
+                });
+                int shown = Math.Min(4, top.Count);
+                if (shown > 0)
+                {
+                    sb.Append("\r\ntop: ");
+                    for (int i = 0; i < shown; i++)
+                    {
+                        if (i > 0) sb.Append(" · ");
+                        sb.Append(top[i].Range.ToString("0.###", CultureInfo.InvariantCulture)).Append(" V")
+                            .Append(" (×").Append(top[i].Count.ToString("0.#", CultureInfo.InvariantCulture)).Append(")");
+                    }
+                }
+                RainflowText.Text = sb.ToString();
+            }
+            catch (ArgumentException ex)
+            {
+                RainflowText.Text = "Refused — " + ex.Message;
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // Cached Vertical & Horizontal Histograms (O(bins) resize redraw)
+        // ------------------------------------------------------------------
+        private void UpdateHistograms(int gateStart, int gateEnd)
+        {
+            if (_samples == null || gateEnd < gateStart) return;
+            int len = gateEnd - gateStart + 1;
+            double[] slice;
+            if (gateStart == 0 && len == _samples.Length)
+            {
+                slice = _samples;
+            }
+            else
+            {
+                slice = new double[len];
+                Array.Copy(_samples, gateStart, slice, 0, len);
+            }
+
+            try
+            {
+                _cachedVertHist = WaveHistogram.Build(slice, VerticalBins);
+                _hasVertHist = true;
+                DrawBars(VerticalCanvas, _cachedVertHist, true);
+                VerticalStatsText.Text = _cachedVertHist.TotalCount.ToString("N0", CultureInfo.InvariantCulture)
+                    + " pts · mode " + FormatVolts(_cachedVertHist.ModeLevel) + " V · mean "
+                    + FormatVolts(_cachedVertHist.Mean) + " V · \u03c3 " + FormatVolts(_cachedVertHist.StdDev)
+                    + " V · median " + FormatVolts(_cachedVertHist.MedianLevel) + " V";
+            }
+            catch (Exception ex)
+            {
+                _hasVertHist = false;
+                VerticalCanvas.Children.Clear();
+                VerticalStatsText.Text = "vertical histogram skipped: " + ex.Message;
+            }
+
+            if (_ieee == null || _ieee.Cycles == null || _ieee.Cycles.Count == 0)
+            {
+                _hasHorizHist = false;
+                HorizontalCanvas.Children.Clear();
+                HorizontalStatsText.Text = "no complete cycle in the active gate (check threshold levels)";
+                return;
+            }
+
+            var periods = new double[_ieee.Cycles.Count];
+            for (int i = 0; i < _ieee.Cycles.Count; i++)
+            {
+                periods[i] = _ieee.Cycles[i].PeriodSeconds;
+            }
+            try
+            {
+                _cachedHorizHist = WaveHistogram.Build(periods, HorizontalBins);
+                _hasHorizHist = true;
+                DrawBars(HorizontalCanvas, _cachedHorizHist, false);
+                HorizontalStatsText.Text = _ieee.Cycles.Count.ToString("N0", CultureInfo.InvariantCulture)
+                    + " cycles · mode " + FormatSeconds(_cachedHorizHist.ModeLevel)
+                    + " · mean " + FormatSeconds(_cachedHorizHist.Mean)
+                    + " · \u03c3 " + FormatSeconds(_cachedHorizHist.StdDev);
+            }
+            catch (Exception ex)
+            {
+                _hasHorizHist = false;
+                HorizontalCanvas.Children.Clear();
+                HorizontalStatsText.Text = "period histogram skipped: " + ex.Message;
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // R191 / R179 / R181: Standardized 13-Metric Per-Cycle IEEE Trend
         // ------------------------------------------------------------------
         private string SelectedTrendMetric()
         {
@@ -701,7 +1181,7 @@ namespace Enf.OcsFFT.App.Views
         {
             scale = 1.0;
             yStyle = AxisTickStyle.Si;
-            string m = (metric ?? "period").ToLowerInvariant();
+            string m = (metric ?? "period").Trim().ToLowerInvariant();
             switch (m)
             {
                 case "period":
@@ -710,10 +1190,20 @@ namespace Enf.OcsFFT.App.Views
                     yTitle = "Frequency (Hz)"; statUnit = "Hz"; break;
                 case "duty":
                     yTitle = "Duty (%)"; yStyle = AxisTickStyle.Plain; scale = 100.0; statUnit = "%"; break;
+                case "pos width":
+                    yTitle = "Width + (s)"; statUnit = "s"; break;
+                case "neg width":
+                    yTitle = "Width − (s)"; statUnit = "s"; break;
                 case "rise":
                     yTitle = "Rise Time (s)"; statUnit = "s"; break;
                 case "fall":
                     yTitle = "Fall Time (s)"; statUnit = "s"; break;
+                case "slew +":
+                    yTitle = "Slew + (V/s)"; statUnit = "V/s"; break;
+                case "slew -":
+                    yTitle = "Slew − (V/s)"; statUnit = "V/s"; break;
+                case "c2c jitter":
+                    yTitle = "|ΔPeriod| C2C (s)"; statUnit = "s"; break;
                 case "vpp":
                     yTitle = "Cycle Amplitude (Vpp)"; statUnit = "Vpp"; break;
                 case "mean":
@@ -722,6 +1212,27 @@ namespace Enf.OcsFFT.App.Views
                     yTitle = "Cycle RMS (Vrms)"; statUnit = "Vrms"; break;
                 default:
                     yTitle = "Value"; yStyle = AxisTickStyle.Plain; statUnit = ""; break;
+            }
+        }
+
+        private static double ExtractCycleMetric(IeeeCycleRecord c, string metric)
+        {
+            switch ((metric ?? "period").Trim().ToLowerInvariant())
+            {
+                case "period": return c.PeriodSeconds;
+                case "frequency": return c.FrequencyHz;
+                case "duty": return c.Duty;
+                case "pos width": return c.PositiveWidthSeconds;
+                case "neg width": return c.NegativeWidthSeconds;
+                case "rise": return c.RiseSeconds;
+                case "fall": return c.FallSeconds;
+                case "slew +": return c.RisingSlewVoltsPerSec;
+                case "slew -": return c.FallingSlewVoltsPerSec;
+                case "c2c jitter": return c.C2CJitterSeconds;
+                case "vpp": return c.Vpp + 0.0 * (c.Vmax - c.Vmin);
+                case "mean": return c.Mean;
+                case "rms": return c.Rms;
+                default: return c.PeriodSeconds;
             }
         }
 
@@ -737,28 +1248,18 @@ namespace Enf.OcsFFT.App.Views
         private void UpdateTrend()
         {
             if (TrendStatsText == null || TrendChart == null) return;
-            if (_deep == null || _deep.Cycles == null || _deep.Cycles.Count == 0)
+            if (_ieee == null || _ieee.Cycles == null || _ieee.Cycles.Count == 0)
             {
-                _trend = null;
+                _trendXs = null;
+                _trendValues = null;
                 _trendTimesSec = null;
                 TrendChart.ClearAll();
-                TrendStatsText.Text = _samples == null ? "no capture yet" : "0 complete cycles for current thresholds";
+                TrendStatsText.Text = _samples == null ? "no capture yet" : "0 complete cycles for current thresholds / gate";
                 return;
             }
 
             string metric = SelectedTrendMetric();
-            try
-            {
-                _trend = TrendSeries.Build(_deep.Cycles, metric);
-            }
-            catch (Exception ex)
-            {
-                _trend = null;
-                _trendTimesSec = null;
-                TrendChart.ClearAll();
-                TrendStatsText.Text = ex.Message;
-                return;
-            }
+            _trendMetricName = metric;
 
             string yTitle;
             AxisTickStyle yStyle;
@@ -770,33 +1271,56 @@ namespace Enf.OcsFFT.App.Views
             string xTitle = useTimeX ? "Time (s)" : "Cycle (#)";
             AxisTickStyle xStyle = useTimeX ? AxisTickStyle.Si : AxisTickStyle.Plain;
 
-            int count = _trend.Count;
-            var xs = new double[count];
-            var ys = new double[count];
-            _trendTimesSec = new double[count];
-            for (int i = 0; i < count; i++)
+            var xsList = new List<double>(_ieee.Cycles.Count);
+            var ysList = new List<double>(_ieee.Cycles.Count);
+            var tsList = new List<double>(_ieee.Cycles.Count);
+            int skipped = 0;
+
+            double vMin = double.PositiveInfinity;
+            double vMax = double.NegativeInfinity;
+            double m = 0.0;
+            double m2 = 0.0;
+            int valid = 0;
+
+            for (int i = 0; i < _ieee.Cycles.Count; i++)
             {
-                int cycIdx = _trend.CycleIndices[i];
-                double tSec = (cycIdx >= 0 && cycIdx < _deep.Cycles.Count && _sampleRateHz > 0)
-                    ? (_deep.Cycles[cycIdx].StartIndex / _sampleRateHz)
-                    : cycIdx;
-                _trendTimesSec[i] = tSec;
-                xs[i] = useTimeX ? tSec : cycIdx;
-                ys[i] = _trend.Values[i] * yScale;
+                IeeeCycleRecord cyc = _ieee.Cycles[i];
+                double raw = ExtractCycleMetric(cyc, metric);
+                if (double.IsNaN(raw) || double.IsInfinity(raw))
+                {
+                    skipped++;
+                    continue;
+                }
+                double scaled = raw * yScale;
+                tsList.Add(cyc.StartTimeSeconds);
+                xsList.Add(useTimeX ? cyc.StartTimeSeconds : i);
+                ysList.Add(scaled);
+
+                valid++;
+                if (scaled < vMin) vMin = scaled;
+                if (scaled > vMax) vMax = scaled;
+                double d = scaled - m;
+                m += d / valid;
+                m2 += d * (scaled - m);
             }
+
+            _trendXs = xsList.ToArray();
+            _trendValues = ysList.ToArray();
+            _trendTimesSec = tsList.ToArray();
 
             _syncingXAxes = true;
             try
             {
                 TrendChart.SetAxisStyle(xTitle, yTitle, xStyle, yStyle);
-                if (count > 0)
+                if (valid > 0)
                 {
-                    TrendChart.SetParametricData(0, xs, ys);
+                    TrendChart.SetParametricData(0, _trendXs, _trendValues);
                     TrendChart.ZoomExtents();
-                    if (useTimeX && _samples != null && _sampleRateHz > 0)
+                    if (useTimeX && _samples != null && _sampleRateHz > 0 && !IsZoomGateSelected())
                     {
                         double w0, w1;
-                        if (LinkTimeAxesCheck != null && LinkTimeAxesCheck.IsChecked == true && WaveChart.TryGetVisibleXRange(out w0, out w1) && w1 > w0)
+                        if (LinkTimeAxesCheck != null && LinkTimeAxesCheck.IsChecked == true
+                            && WaveChart.TryGetVisibleXRange(out w0, out w1) && w1 > w0)
                         {
                             TrendChart.SetXRange(w0, w1);
                         }
@@ -812,14 +1336,19 @@ namespace Enf.OcsFFT.App.Views
                 _syncingXAxes = false;
             }
 
-            TrendStatsText.Text = metric + " · " + count.ToString("N0", CultureInfo.InvariantCulture)
-                + " cycles" + (_trend.SkippedCount > 0
-                    ? " (" + _trend.SkippedCount.ToString(CultureInfo.InvariantCulture) + " skipped)"
-                    : "")
-                + " · min " + FormatTrendStat(_trend.Min * yScale, statUnit)
-                + " · max " + FormatTrendStat(_trend.Max * yScale, statUnit)
-                + " · mean " + FormatTrendStat(_trend.Mean * yScale, statUnit)
-                + " · \u03c3 " + FormatTrendStat(_trend.StdDev * yScale, statUnit);
+            if (valid == 0)
+            {
+                TrendStatsText.Text = metric + " · no valid per-cycle transitions (" + skipped.ToString(CultureInfo.InvariantCulture) + " skipped)";
+                return;
+            }
+
+            double std = valid > 1 ? Math.Sqrt(Math.Max(0.0, m2 / valid)) : 0.0;
+            TrendStatsText.Text = metric + " · " + valid.ToString("N0", CultureInfo.InvariantCulture)
+                + " cycles" + (skipped > 0 ? " (" + skipped.ToString(CultureInfo.InvariantCulture) + " skipped)" : "")
+                + " · min " + FormatTrendStat(vMin, statUnit)
+                + " · max " + FormatTrendStat(vMax, statUnit)
+                + " · mean " + FormatTrendStat(m, statUnit)
+                + " · \u03c3 " + FormatTrendStat(std, statUnit);
         }
 
         private void OnTrendMetricChanged(object sender, SelectionChangedEventArgs e)
@@ -829,31 +1358,31 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnSaveTrendCsv(object sender, RoutedEventArgs e)
         {
-            if (_trend == null || _trend.Count == 0)
+            if (_trendValues == null || _trendValues.Length == 0)
             {
                 StatusText.Text = "No trend data to save yet — capture a waveform first.";
                 return;
             }
-            string metric = SelectedTrendMetric();
+            string metric = _trendMetricName ?? SelectedTrendMetric();
             var dialog = new SaveFileDialog
             {
                 Filter = "CSV trend (*.csv)|*.csv|All files|*.*",
-                FileName = "trend-" + metric + "-"
+                FileName = "trend-" + metric.Replace(' ', '_') + "-"
                     + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".csv"
             };
             if (dialog.ShowDialog(this) != true) return;
             try
             {
                 var builder = new StringBuilder();
-                builder.Append("cycle_index,time_s,").Append(metric).Append("\n");
-                for (int i = 0; i < _trend.Count; i++)
+                builder.Append("point_index,time_s,").Append(metric).Append("\n");
+                for (int i = 0; i < _trendValues.Length; i++)
                 {
                     double tSec = (_trendTimesSec != null && i < _trendTimesSec.Length) ? _trendTimesSec[i] : 0.0;
-                    builder.Append(_trend.CycleIndices[i].ToString(CultureInfo.InvariantCulture))
+                    builder.Append(i.ToString(CultureInfo.InvariantCulture))
                         .Append(',')
                         .Append(tSec.ToString("R", CultureInfo.InvariantCulture))
                         .Append(',')
-                        .Append(_trend.Values[i].ToString("R", CultureInfo.InvariantCulture))
+                        .Append(_trendValues[i].ToString("R", CultureInfo.InvariantCulture))
                         .Append("\n");
                 }
                 File.WriteAllText(dialog.FileName, builder.ToString(), new UTF8Encoding(true));
@@ -866,7 +1395,7 @@ namespace Enf.OcsFFT.App.Views
         }
 
         // ------------------------------------------------------------------
-        // Histogram canvas drawing (unit-aware X endpoint labels: V vs s)
+        // Histogram canvas drawing (O(bins) resize redraw from cached bins)
         // ------------------------------------------------------------------
         private void DrawBars(Canvas canvas, WaveHistogram histogram, bool isVoltage)
         {
@@ -927,12 +1456,13 @@ namespace Enf.OcsFFT.App.Views
             if (_samples == null) return;
             try
             {
-                DrawBars(VerticalCanvas, WaveHistogram.Build(_samples, VerticalBins), true);
-                if (_deep != null && _deep.Cycles != null && _deep.Cycles.Count > 0)
+                if (_hasVertHist && ReferenceEquals(sender, VerticalCanvas))
                 {
-                    var periods = new List<double>();
-                    foreach (DeepCycle cycle in _deep.Cycles) periods.Add(cycle.PeriodSeconds);
-                    DrawBars(HorizontalCanvas, WaveHistogram.Build(periods.ToArray(), HorizontalBins), false);
+                    DrawBars(VerticalCanvas, _cachedVertHist, true);
+                }
+                else if (_hasHorizHist && ReferenceEquals(sender, HorizontalCanvas))
+                {
+                    DrawBars(HorizontalCanvas, _cachedHorizHist, false);
                 }
             }
             catch
@@ -942,68 +1472,70 @@ namespace Enf.OcsFFT.App.Views
         }
 
         // ------------------------------------------------------------------
-        // Measurement Log & Limit Alarms (S6)
+        // Measurement Log & Limit Alarms (S6 + Auto-Log)
         // ------------------------------------------------------------------
+        private void MaybeAutoLog()
+        {
+            if (AutoLogOnCaptureCheck != null && AutoLogOnCaptureCheck.IsChecked == true && _ieee != null)
+            {
+                AppendCurrentMeasurementsToLog(showErrorDialog: false);
+            }
+        }
+
         private void OnLog(object sender, RoutedEventArgs e)
         {
-            if (_samples == null)
+            if (_samples == null || _ieee == null)
             {
                 MessageBox.Show(this, "Capture or open a waveform first.", "Log",
                     MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
+            AppendCurrentMeasurementsToLog(showErrorDialog: true);
+        }
+
+        private void AppendCurrentMeasurementsToLog(bool showErrorDialog)
+        {
+            if (_ieee == null) return;
             double? minLimit = ParseLimit(MinLimitBox);
             double? maxLimit = ParseLimit(MaxLimitBox);
-            int last = _samples.Length - 1;
             int targetIdx = LogTargetCombo != null ? LogTargetCombo.SelectedIndex : 0;
             double stampSec = _log.Entries.Count;
             int logged = 0;
-
-            double rise = ThresholdMath.RiseTime(_samples, _sampleRateHz, 0, last, _thresholds);
-            double fall = ThresholdMath.FallTime(_samples, _sampleRateHz, 0, last, _thresholds);
-            double posW = ThresholdMath.PositiveWidth(_samples, _sampleRateHz, 0, last, _thresholds);
-            double negW = ThresholdMath.NegativeWidth(_samples, _sampleRateHz, 0, last, _thresholds);
-            double duty = ThresholdMath.DutyCycle(_samples, _sampleRateHz, 0, last, _thresholds);
-            double meanPeriod = double.NaN, meanFreq = double.NaN;
-            if (_deep != null && _deep.Cycles != null && _deep.Cycles.Count > 0)
-            {
-                double pSum = 0.0;
-                foreach (DeepCycle c in _deep.Cycles) pSum += c.PeriodSeconds;
-                meanPeriod = pSum / _deep.Cycles.Count;
-                if (meanPeriod > 0) meanFreq = 1.0 / meanPeriod;
-                if (double.IsNaN(rise) && _deep.Cycles[0].RiseSeconds.HasValue) rise = _deep.Cycles[0].RiseSeconds.Value;
-                if (double.IsNaN(fall) && _deep.Cycles[0].FallSeconds.HasValue) fall = _deep.Cycles[0].FallSeconds.Value;
-                if (double.IsNaN(duty) && _deep.Cycles[0].Duty.HasValue) duty = _deep.Cycles[0].Duty.Value;
-            }
 
             try
             {
                 switch (targetIdx)
                 {
-                    case 1: LogOne(stampSec, "Frequency (Hz)", meanFreq, minLimit, maxLimit, ref logged); break;
-                    case 2: LogOne(stampSec, "Period (s)", meanPeriod, minLimit, maxLimit, ref logged); break;
-                    case 3: LogOne(stampSec, "Duty (%)", double.IsNaN(duty) ? double.NaN : duty * 100.0, minLimit, maxLimit, ref logged); break;
-                    case 4: LogOne(stampSec, "Rise (s)", rise, minLimit, maxLimit, ref logged); break;
-                    case 5: LogOne(stampSec, "Fall (s)", fall, minLimit, maxLimit, ref logged); break;
-                    case 6: LogOne(stampSec, "Vpp (V)", _deep != null ? _deep.Vpp : double.NaN, minLimit, maxLimit, ref logged); break;
+                    case 1: LogOne(stampSec, "Frequency (Hz)", _ieee.MeanFrequencyHz, minLimit, maxLimit, ref logged); break;
+                    case 2: LogOne(stampSec, "Period (s)", _ieee.MeanPeriodSeconds, minLimit, maxLimit, ref logged); break;
+                    case 3: LogOne(stampSec, "Duty (%)", double.IsNaN(_ieee.MeanDuty) ? double.NaN : _ieee.MeanDuty * 100.0, minLimit, maxLimit, ref logged); break;
+                    case 4: LogOne(stampSec, "Rise (s)", _ieee.MeanRiseSeconds, minLimit, maxLimit, ref logged); break;
+                    case 5: LogOne(stampSec, "Fall (s)", _ieee.MeanFallSeconds, minLimit, maxLimit, ref logged); break;
+                    case 6: LogOne(stampSec, "Vpp (V)", _ieee.Vpp, minLimit, maxLimit, ref logged); break;
+                    case 7: LogOne(stampSec, "AC RMS (V)", _ieee.AcRms, minLimit, maxLimit, ref logged); break;
+                    case 8: LogOne(stampSec, "Overshoot + (%)", _ieee.OvershootPosPercent, minLimit, maxLimit, ref logged); break;
+                    case 9: LogOne(stampSec, "C2C Jitter RMS (s)", _ieee.C2CJitterRmsSeconds, minLimit, maxLimit, ref logged); break;
                     default:
-                        LogOne(stampSec, "Rise (s)", rise, minLimit, maxLimit, ref logged);
-                        LogOne(stampSec, "Fall (s)", fall, minLimit, maxLimit, ref logged);
-                        LogOne(stampSec, "Width+ (s)", posW, minLimit, maxLimit, ref logged);
-                        LogOne(stampSec, "Width- (s)", negW, minLimit, maxLimit, ref logged);
-                        LogOne(stampSec, "Duty (%)", double.IsNaN(duty) ? double.NaN : duty * 100.0, minLimit, maxLimit, ref logged);
+                        LogOne(stampSec, "Rise (s)", _ieee.MeanRiseSeconds, minLimit, maxLimit, ref logged);
+                        LogOne(stampSec, "Fall (s)", _ieee.MeanFallSeconds, minLimit, maxLimit, ref logged);
+                        LogOne(stampSec, "Width+ (s)", _ieee.MeanPositiveWidthSeconds, minLimit, maxLimit, ref logged);
+                        LogOne(stampSec, "Width- (s)", _ieee.MeanNegativeWidthSeconds, minLimit, maxLimit, ref logged);
+                        LogOne(stampSec, "Duty (%)", double.IsNaN(_ieee.MeanDuty) ? double.NaN : _ieee.MeanDuty * 100.0, minLimit, maxLimit, ref logged);
                         break;
                 }
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, ex.Message, "Log refused",
-                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                if (showErrorDialog)
+                {
+                    MessageBox.Show(this, ex.Message, "Log refused",
+                        MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
                 return;
             }
 
             StatusText.Text = "Logged " + logged.ToString(CultureInfo.InvariantCulture)
-                + " measurement(s) with limits ["
+                + " IEEE measurement(s) with limits ["
                 + (minLimit == null ? "-\u221e" : minLimit.Value.ToString("0.######", CultureInfo.InvariantCulture))
                 + " .. "
                 + (maxLimit == null ? "+\u221e" : maxLimit.Value.ToString("0.######", CultureInfo.InvariantCulture))
@@ -1028,7 +1560,7 @@ namespace Enf.OcsFFT.App.Views
         private static double? ParseLimit(TextBox box)
         {
             double value;
-            if (double.TryParse((box.Text ?? "").Trim(), NumberStyles.Float,
+            if (box != null && double.TryParse((box.Text ?? "").Trim(), NumberStyles.Float,
                 CultureInfo.InvariantCulture, out value))
             {
                 return value;
@@ -1042,7 +1574,6 @@ namespace Enf.OcsFFT.App.Views
             LogCountText.Text = _log.Entries.Count.ToString(CultureInfo.InvariantCulture)
                 + " entries · " + alarms.Count.ToString(CultureInfo.InvariantCulture) + " alarms";
             AlarmsList.Items.Clear();
-            // Show alarms first, then recent pass entries so the log list is always informative
             for (int i = alarms.Count - 1; i >= 0; i--)
             {
                 MeasurementLogEntry alarm = alarms[i];
@@ -1104,7 +1635,23 @@ namespace Enf.OcsFFT.App.Views
 
         private static string FormatVolts(double volts)
         {
+            if (double.IsNaN(volts) || double.IsInfinity(volts)) return "—";
             return volts.ToString("0.####", CultureInfo.InvariantCulture);
+        }
+
+        private static string FormatPercent(double pct)
+        {
+            if (double.IsNaN(pct) || double.IsInfinity(pct)) return "—";
+            return pct.ToString("0.##", CultureInfo.InvariantCulture) + "%";
+        }
+
+        private static string FormatSlewRate(double voltsPerSec)
+        {
+            if (double.IsNaN(voltsPerSec) || double.IsInfinity(voltsPerSec)) return "—";
+            if (voltsPerSec >= 1e9) return (voltsPerSec * 1e-9).ToString("0.###", CultureInfo.InvariantCulture) + " V/ns";
+            if (voltsPerSec >= 1e6) return (voltsPerSec * 1e-6).ToString("0.###", CultureInfo.InvariantCulture) + " V/\u00b5s";
+            if (voltsPerSec >= 1e3) return (voltsPerSec * 1e-3).ToString("0.###", CultureInfo.InvariantCulture) + " V/ms";
+            return voltsPerSec.ToString("0.###", CultureInfo.InvariantCulture) + " V/s";
         }
     }
 }

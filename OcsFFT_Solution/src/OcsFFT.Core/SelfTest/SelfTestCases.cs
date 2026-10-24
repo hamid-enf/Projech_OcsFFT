@@ -41394,9 +41394,10 @@ steps:
                     DacChannelCount = 1,
                     DacPinNames = new List<string> { "PA4" }
                 };
-                int[] fastAllEdges = LogicFilter.EdgesOfAll(segCap.Words, 16);
-                LaneMeasurementReport idleFast = LaneMeasurements.Measure(segCap, 5, 0);
-                LaneMeasurementReport activeFast = LaneMeasurements.Measure(segCap, 0, fastAllEdges[0]);
+                var segCap16 = new LogicCapture(segCap.Words, segCap.SampleRateHz, 16) { SegmentLength = 1000, SegmentOffset = 0 };
+                int[] fastAllEdges = LogicFilter.EdgesOfAll(segCap16.Words, 16);
+                LaneMeasurementReport idleFast = LaneMeasurements.Measure(segCap16, 5, 0);
+                LaneMeasurementReport activeFast = LaneMeasurements.Measure(segCap16, 0, fastAllEdges[0]);
 
                 double[] msoSigA = new double[] { 0.0, 1.0, 2.0, 3.0 };
                 uint[] msoDigWords = new uint[] { 0u, 1u, 0u, 1u }; // D0 = 0, 1, 0, 1
@@ -41422,6 +41423,59 @@ steps:
                     && Math.Abs(xorRes.Samples[2] - 3.3) < 1e-12 && Math.Abs(xorRes.Samples[3] - 0.0) < 1e-12
                     && Math.Abs(cleanY - (-3.3)) < 1e-6,
                     "R180: Board DAC capability gating (PA4/PA5), 1-pass LogicFilter.EdgesOfAll + O(1) idle LaneMeasurements, and Unified MsoMathEngine + MsoMathImpact");
+
+                // ---- R181: IEEE 181/1057/JEDEC single-pass pulse & jitter engine + lightweight Signal Lab preview window law
+                var ringWave = new double[12 * 80];
+                int rwi = 0;
+                for (int cyc = 0; cyc < 12; cyc++)
+                {
+                    ringWave[rwi++] = 3.63;
+                    ringWave[rwi++] = 3.45;
+                    for (int h = 0; h < 38; h++) ringWave[rwi++] = 3.30;
+                    ringWave[rwi++] = -0.165;
+                    ringWave[rwi++] = -0.06;
+                    for (int l = 0; l < 38; l++) ringWave[rwi++] = 0.0;
+                }
+                IeeePulseReport ieeeRing = IeeePulseMetrics.Analyze(
+                    ringWave, 1000000.0, ThresholdSet.Relative10_50_90(), IeeeReferenceMode.Ieee181TopBase);
+
+                var sine1100 = new double[2048];
+                for (int i = 0; i < sine1100.Length; i++)
+                {
+                    sine1100[i] = Math.Sin(2.0 * Math.PI * 1100.0 * i / 48000.0);
+                }
+                IeeePulseReport ieeeSine = IeeePulseMetrics.Analyze(
+                    sine1100, 48000.0, 0, sine1100.Length - 1, ThresholdSet.Relative10_50_90(), IeeeReferenceMode.PeakMinMax);
+
+                var dcSine = new double[2000];
+                for (int i = 0; i < dcSine.Length; i++)
+                {
+                    dcSine[i] = 2.0 + 1.0 * Math.Sin(2.0 * Math.PI * i / 100.0);
+                }
+                IeeePulseReport ieeeDc = IeeePulseMetrics.Analyze(
+                    dcSine, 100000.0, ThresholdSet.Relative10_50_90(), IeeeReferenceMode.PeakMinMax);
+
+                double[] trap20 = MeasurementDemo.Generate(48000.0, 1130);
+                IeeePulseReport ieeeJitter = IeeePulseMetrics.Analyze(
+                    trap20, 48000.0, ThresholdSet.Relative10_50_90(), IeeeReferenceMode.Ieee181TopBase);
+
+                SelfTest.Check(ieeeRing.IsBimodal
+                    && Math.Abs(ieeeRing.Vbase - 0.0) < 0.03
+                    && Math.Abs(ieeeRing.Vtop - 3.30) < 0.03
+                    && Math.Abs(ieeeRing.OvershootPosPercent - 10.0) < 0.8
+                    && Math.Abs(ieeeRing.OvershootNegPercent - 5.0) < 0.8
+                    && Math.Abs(ieeeSine.MeanFrequencyHz - 1100.0) < 0.15
+                    && ieeeSine.PeriodJitterRmsSeconds < 5e-7
+                    && Math.Abs((ieeeSine.Cycles[0].PositiveWidthSeconds + ieeeSine.Cycles[0].NegativeWidthSeconds) - ieeeSine.Cycles[0].PeriodSeconds) < 1e-15
+                    && Math.Abs(ieeeDc.Mean - 2.0) < 1e-12
+                    && Math.Abs(ieeeDc.AcRms - Math.Sqrt(0.5)) < 1e-12
+                    && Math.Abs(ieeeDc.CrestFactor - (3.0 / Math.Sqrt(4.5))) < 1e-6
+                    && ieeeJitter.CycleCount == 20
+                    && Math.Abs(ieeeJitter.C2CJitterRmsSeconds - (16.0 / 48000.0)) < 1e-9
+                    && Math.Abs(ieeeJitter.PeriodJitterRmsSeconds - (8.0 / 48000.0)) < 1e-9
+                    && SignalLabDacPlanner.ComputePreviewSampleCount(48000.0, 1000.0) == 576
+                    && SignalLabDacPlanner.ComputePreviewSampleCount(48000.0, 500.0) == 960,
+                    "R181: IeeePulseMetrics (IEEE 181 Vtop/Vbase + overshoot, IEEE 1057 AC RMS + crest, sub-sample crossings + JEDEC C2C/TIE jitter) + lightweight Signal Lab preview window");
             }
         }
     }

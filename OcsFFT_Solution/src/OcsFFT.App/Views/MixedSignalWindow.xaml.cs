@@ -931,7 +931,8 @@ namespace Enf.OcsFFT.App.Views
                 RightDockSplitterCol.Width = new GridLength(0);
                 RightDockCol.MinWidth = 0;
                 RightDockCol.Width = new GridLength(0);
-                ToggleRightDockButton.Content = "Dock \u25b8";
+                ToggleRightDockButton.Content = "\u25c2 Signal Dock";
+                if (FloatingExpandDockButton != null) FloatingExpandDockButton.Visibility = Visibility.Visible;
             }
             else
             {
@@ -940,7 +941,8 @@ namespace Enf.OcsFFT.App.Views
                 RightDockSplitterCol.Width = new GridLength(6);
                 RightDockCol.MinWidth = 280;
                 RightDockCol.Width = new GridLength(364);
-                ToggleRightDockButton.Content = "Dock \u25c2";
+                ToggleRightDockButton.Content = "Signal Dock \u25b8";
+                if (FloatingExpandDockButton != null) FloatingExpandDockButton.Visibility = Visibility.Collapsed;
             }
         }
 

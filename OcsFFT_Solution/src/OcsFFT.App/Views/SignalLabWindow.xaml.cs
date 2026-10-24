@@ -55,15 +55,20 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        private const int PreviewSamples = 65536;
-
         private readonly PerformanceProfile _profile;
         private readonly ObservableCollection<ToneRow> _tones = new ObservableCollection<ToneRow>();
         private readonly DispatcherTimer _playTimer;
+        private readonly System.Diagnostics.Stopwatch _playClock = new System.Diagnostics.Stopwatch();
 
         private ISampleSource _playSource;
         private DualChannelSource _playPair;     // R165 (G9): dual play
         private bool _playPairSum;
+        private bool _suppressAutoPreview;
+        private bool _playFollowX = true;
+        private double _playWindowSeconds = 0.015;
+        private double _playSampleCarry;
+        private long _playedTotalSamples;
+        private int _timedChunkTarget;
         private CaptureBuffer _recordBuffer;
         private Border[] _presetChips;   // R76: the preset recipe chips
 
@@ -119,6 +124,14 @@ namespace Enf.OcsFFT.App.Views
             PreviewChart.EnableMouseDragPan = true;
             PreviewChart.IsOverviewVisible = false;
             PreviewZoomBar.Target = PreviewChart;
+            PreviewChart.UserViewChanged += delegate
+            {
+                if (_playing && !_timedActive) _playFollowX = false;
+            };
+            PreviewChart.ViewFit += delegate
+            {
+                if (_playing) _playFollowX = true;
+            };
 
             // R71: the editor column docks LEFT by default; the preview chart owns the centre.
             SetEditorDock(EditorDockSide.Left);
@@ -1084,6 +1097,40 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         // Preview / play
         // ==================================================================
+        private double ResolvePreviewWindowSeconds(SignalRecipe recipe)
+        {
+            if (recipe == null) return 0.015;
+            double loopA = EstimatePreviewLoopHz(recipe);
+            double loopB = recipe.ChannelB != null ? EstimatePreviewLoopHz(recipe.ChannelB) : 0.0;
+            double refLoop = (loopA > 0.0 && loopB > 0.0) ? Math.Min(loopA, loopB) : Math.Max(loopA, loopB);
+            return SignalLabDacPlanner.ComputePreviewWindowSeconds(refLoop);
+        }
+
+        private int ResolvePreviewSampleCount(SignalRecipe recipe)
+        {
+            if (recipe == null) return 1024;
+            double loopA = EstimatePreviewLoopHz(recipe);
+            double loopB = recipe.ChannelB != null ? EstimatePreviewLoopHz(recipe.ChannelB) : 0.0;
+            double refLoop = (loopA > 0.0 && loopB > 0.0) ? Math.Min(loopA, loopB) : Math.Max(loopA, loopB);
+            return SignalLabDacPlanner.ComputePreviewSampleCount(recipe.SampleRateHz, refLoop);
+        }
+
+        private void EnableChannelBSilently()
+        {
+            if (ChanBEnable == null || ChanBEnable.IsChecked == true) return;
+            _suppressAutoPreview = true;
+            try
+            {
+                ChanBEnable.IsChecked = true;
+            }
+            finally
+            {
+                _suppressAutoPreview = false;
+            }
+            UpdateEditingSelector();
+            UpdateValidation();
+        }
+
         private void OnPreview(object sender, RoutedEventArgs e)
         {
             string error;
@@ -1101,18 +1148,18 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 int viewMode = SelectedChartViewIndex();
-                // Auto-enable Signal 2 when the user picks Signal 2, Math/Result, or Both
-                // so the chart never renders a blank or stale channel.
-                if (viewMode != 0 && recipe.ChannelB == null && ChanBEnable != null && ChanBEnable.IsChecked != true)
+                // Auto-enable Signal 2 when the user picks Signal 2, Math/Result, Both, All 3, OR XY mode
+                // so the chart never renders a blank channel or kicks out of XY.
+                if ((viewMode != 0 || _xyMode) && recipe.ChannelB == null && ChanBEnable != null && ChanBEnable.IsChecked != true)
                 {
-                    ChanBEnable.IsChecked = true;
+                    EnableChannelBSilently();
                     string rebuildErr;
                     SignalRecipe rebuilt = BuildRecipe(out rebuildErr);
                     if (rebuildErr == null && rebuilt != null) recipe = rebuilt;
                 }
 
                 EnsureXyUsable(recipe);
-                int count = (int)Math.Min(PreviewSamples, Math.Max(1024, _profile.ScopeMaxPointsPerRender));
+                int count = ResolvePreviewSampleCount(recipe);
                 bool enforceSeamless = SeamlessLoopCheck == null || SeamlessLoopCheck.IsChecked == true;
                 SignalLabMathOp mathOp = SelectedMathOp();
 
@@ -1335,9 +1382,9 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 int viewMode = SelectedChartViewIndex();
-                if (viewMode != 0 && recipe.ChannelB == null && ChanBEnable != null && ChanBEnable.IsChecked != true)
+                if ((viewMode != 0 || _xyMode) && recipe.ChannelB == null && ChanBEnable != null && ChanBEnable.IsChecked != true)
                 {
-                    ChanBEnable.IsChecked = true;
+                    EnableChannelBSilently();
                     string rebuildErr;
                     SignalRecipe rebuilt = BuildRecipe(out rebuildErr);
                     if (rebuildErr == null && rebuilt != null) recipe = rebuilt;
@@ -1413,22 +1460,43 @@ namespace Enf.OcsFFT.App.Views
                 _previewShows = null;
                 PreviewChart.ClearAll();
                 PreviewChart.ClearMarkers();
-                if (VdivCombo != null && VdivCombo.SelectedIndex <= 0)
+                bool autoY = VdivCombo == null || VdivCombo.SelectedIndex <= 0;
+                PreviewChart.SetAxisAutoRange(true, autoY);
+                if (autoY)
                 {
                     PreviewChart.ZoomExtents();
                 }
+
+                _playWindowSeconds = ResolvePreviewWindowSeconds(recipe);
+                _playFollowX = true;
+                _playedTotalSamples = 0;
+                _playSampleCarry = 0.0;
+                _timedChunkTarget = (timed && timedSeconds < 0.40)
+                    ? (int)Math.Max(16L, Math.Min(2048L, (timedSamples + 23L) / 24L))
+                    : 0;
+
+                int rollingCap = Math.Max(4096, Math.Min(32768, ResolvePreviewSampleCount(recipe) * 8));
                 int streamCap = timed
-                    ? (int)Math.Min(200000L, Math.Max(256L, timedSamples))
-                    : Math.Max(10000, _profile.ScopeMaxPointsPerRender);
+                    ? (int)Math.Min(200000L, Math.Max(256L, timedSamples + 64L))
+                    : rollingCap;
                 _retainedPlayCap = streamCap;
                 _retainedPlayRateHz = recipe.SampleRateHz;
                 _retainedPlayA.Clear();
                 _retainedPlayB.Clear();
                 PreviewChart.BeginStream(streamCap);
+                if (timed && !_xyMode && timedSeconds > 0.0)
+                {
+                    PreviewChart.SetXRange(0.0, Math.Max(1.0 / recipe.SampleRateHz, timedSeconds));
+                }
+                _playClock.Restart();
                 _playTimer.Start();
                 _playing = true;
-                PlayButton.Content = "Stop";
-                TimedPlayButton.IsEnabled = false;
+                PlayButton.Content = "\u25a0 Stop";
+                if (TimedPlayButton != null)
+                {
+                    TimedPlayButton.Content = timed ? "\u25a0 Stop" : "Play for";
+                    TimedPlayButton.IsEnabled = timed;
+                }
                 UpdateStatus(timed
                     ? "timed play running (" + EngineeringFormat.Format(timedSeconds, "s") + " = " + Format.Points((int)Math.Min(int.MaxValue, timedSamples)) + " samples)…"
                     : "streaming live (" + ViewModeLabel(viewMode) + ") @ " + Format.Points((int)Math.Min(int.MaxValue, recipe.SampleRateHz)) + " S/s");
@@ -1439,24 +1507,39 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        private void OnPlayTick(object sender, EventArgs e)
+        private int ComputeStreamTickPoints(double sampleRateHz)
         {
-            if (!_playing) return;
-            int pointsPerTick = 2048;
-            if (_timedActive)
+            double elapsed = _playClock.Elapsed.TotalSeconds;
+            _playClock.Restart();
+            if (elapsed <= 0.0 || elapsed > 0.25) elapsed = 0.016;
+            double exact = elapsed * sampleRateHz + _playSampleCarry;
+            int pts = (int)Math.Floor(exact);
+            if (pts < 64) pts = 64;
+            if (pts > 4096)
             {
-                // R215: the timed run — clamp the last tick to the exact
-                // remaining sample count so the run LANDS ON THE SAMPLE.
-                if (_timedRemaining <= 0)
-                {
-                    FinishTimedRun();
-                    return;
-                }
-                pointsPerTick = (int)Math.Min(pointsPerTick, _timedRemaining);
+                pts = 4096;
+                _playSampleCarry = 0.0;
             }
+            else
+            {
+                _playSampleCarry = Math.Max(0.0, exact - pts);
+            }
+            return pts;
+        }
 
-            // R222 (SL-5): check both single and dual sequence sources so
-            // Trigger-Advance works in every chart display mode!
+        private void AdvanceLivePlayViewport(int appendedCount, double sampleRateHz)
+        {
+            _playedTotalSamples += appendedCount;
+            if (_xyMode || _timedActive || !_playFollowX || !(sampleRateHz > 0.0)) return;
+            double tEnd = _playedTotalSamples / sampleRateHz;
+            double win = Math.Max(4.0 / sampleRateHz, _playWindowSeconds);
+            double tStart = Math.Max(0.0, tEnd - win);
+            double xRight = Math.Max(tStart + win, tEnd);
+            PreviewChart.SetXRange(tStart, xRight);
+        }
+
+        private void RefreshSequencePlayHud()
+        {
             var playingSequence = (_playSource as SequenceSource)
                 ?? (_playPair != null ? (_playPair.RawChannelA as SequenceSource ?? _playPair.RawChannelB as SequenceSource) : null);
             if (playingSequence != null)
@@ -1476,6 +1559,28 @@ namespace Enf.OcsFFT.App.Views
                 bool waiting = playingSequence != null && playingSequence.WaitingForTrigger;
                 if (SeqAdvanceButton.IsEnabled != waiting) SeqAdvanceButton.IsEnabled = waiting;
             }
+        }
+
+        private void OnPlayTick(object sender, EventArgs e)
+        {
+            if (!_playing) return;
+            double activeFs = _playPair != null
+                ? _playPair.SampleRateHz
+                : (_playSource != null ? _playSource.SampleRateHz : _retainedPlayRateHz);
+            int pointsPerTick = (_timedActive && _timedChunkTarget > 0)
+                ? _timedChunkTarget
+                : ComputeStreamTickPoints(activeFs > 0.0 ? activeFs : 48000.0);
+            if (_timedActive)
+            {
+                if (_timedRemaining <= 0)
+                {
+                    FinishTimedRun();
+                    return;
+                }
+                pointsPerTick = (int)Math.Min(pointsPerTick, _timedRemaining);
+            }
+
+            RefreshSequencePlayHud();
 
             int viewMode = SelectedChartViewIndex();
             SignalLabMathOp mathOp = SelectedMathOp();
@@ -1527,6 +1632,8 @@ namespace Enf.OcsFFT.App.Views
                     }
                 }
 
+                AdvanceLivePlayViewport(both[0].Length, _playPair.SampleRateHz);
+
                 if (_timedActive)
                 {
                     _timedRemaining -= both[0].Length;
@@ -1557,6 +1664,7 @@ namespace Enf.OcsFFT.App.Views
             if (_speakerEngine != null) _speakerEngine.WriteChunk(chunk, null);
             PreviewChart.AppendStream(0, chunk, _playSource.SampleRateHz);
             ShowChannelLegend(true, false, false);
+            AdvanceLivePlayViewport(chunk.Length, _playSource.SampleRateHz);
             if (_timedActive)
             {
                 _timedRemaining -= chunk.Length;
@@ -1577,9 +1685,20 @@ namespace Enf.OcsFFT.App.Views
             if (_playSource != null) fs = _playSource.SampleRateHz;
             else if (_playPair != null) fs = _playPair.SampleRateHz;
             StopPlay();
-            if (VdivCombo != null && VdivCombo.SelectedIndex <= 0)
+            if (!_xyMode)
             {
-                PreviewChart.ZoomExtents();
+                if (VdivCombo != null && VdivCombo.SelectedIndex <= 0)
+                {
+                    PreviewChart.ZoomExtents();
+                }
+                if (seconds > 0.0 && fs > 0.0)
+                {
+                    PreviewChart.SetXRange(0.0, Math.Max(1.0 / fs, seconds));
+                }
+            }
+            else
+            {
+                XyChart.ZoomExtents();
             }
             UpdateStatus("timed run finished - " + EngineeringFormat.Format(seconds, "s") +
                 " = " + Format.Points((int)Math.Min(int.MaxValue, total)) + " samples" +
@@ -1590,12 +1709,18 @@ namespace Enf.OcsFFT.App.Views
         private void StopPlay()
         {
             _playTimer.Stop();
+            _playClock.Stop();
             _playing = false;
             _timedActive = false;
             _timedRemaining = 0;
+            _timedChunkTarget = 0;
             _playSource = null;
             _playPair = null;
-            if (TimedPlayButton != null) TimedPlayButton.IsEnabled = true;
+            if (TimedPlayButton != null)
+            {
+                TimedPlayButton.Content = "Play for";
+                TimedPlayButton.IsEnabled = true;
+            }
             // R220: the rack's LEDs/status are the DIGITAL section's — its
             // own Stop (StopRackPlay) resets them, not the analog stop.
 
@@ -1623,7 +1748,7 @@ namespace Enf.OcsFFT.App.Views
                             : " · " + submitted + " buffers accepted by the device") + ".";
                 }
             }
-            PlayButton.Content = "Play";
+            PlayButton.Content = "\u25b6 Play";
             LoadPlayButton.Content = "Play as AWG";
             PreviewChart.EndStream();
             if (_retainedPlayA.Count > 0 && _previewShows == null)
@@ -2174,8 +2299,6 @@ namespace Enf.OcsFFT.App.Views
         private void OnChannelBOptionChanged(object sender, RoutedEventArgs e)
         {
             if (ValidationText == null) return;   // during InitializeComponent
-            // R219: turning B off while editing B would strand the editor —
-            // fall back to A first.
             if (ChanBEnable.IsChecked != true && _editingB) SetEditingChannel(false);
             if (_playing && ChanBSumCheck != null)
             {
@@ -2183,6 +2306,7 @@ namespace Enf.OcsFFT.App.Views
             }
             UpdateEditingSelector();
             UpdateValidation();
+            if (_suppressAutoPreview) return;
             if (!_playing && _previewShows == "played" && _retainedPlayA.Count > 0)
             {
                 RenderRetainedPlayedFrame();
@@ -2269,20 +2393,53 @@ namespace Enf.OcsFFT.App.Views
             SetEditingChannel(true);
         }
 
-        /// <summary>R180: top-of-panel Dual-Channel Studio Switchboard — always
-        /// visible, highlighting active channel (CH1 vs CH2) and CH2 power state.</summary>
+        /// <summary>R181: symmetrical channel-coded Studio Switchboard styling —
+        /// CH1 carries warm amber accent, CH2 carries electric cyan accent, and CH2
+        /// Output badge reflects live synthesis power state.</summary>
         private void UpdateEditingSelector()
         {
             if (EditChAButton == null) return;   // during InitializeComponent
             bool ch2Active = ChanBEnable != null && ChanBEnable.IsChecked == true;
             EditingSelectorPanel.Visibility = Visibility.Visible;
             if (!ch2Active && _editingB) _editingB = false;
-            PaintSegment(EditChAButton, !_editingB);
-            PaintSegment(EditChBButton, ch2Active && _editingB);
+
+            bool editA = !_editingB;
+            bool editB = ch2Active && _editingB;
+
+            EditChAButton.Content = (editA ? "\u25cf " : "\u25cb ") + "CH1 \u00b7 Signal 1";
+            EditChAButton.Background = new SolidColorBrush(editA
+                ? Color.FromRgb(0x33, 0x24, 0x16)
+                : Color.FromRgb(0x1C, 0x1F, 0x28));
+            EditChAButton.BorderBrush = new SolidColorBrush(editA
+                ? Color.FromRgb(0xFF, 0x8A, 0x1F)
+                : Color.FromRgb(0x32, 0x37, 0x46));
+            EditChAButton.Foreground = new SolidColorBrush(editA
+                ? Color.FromRgb(0xFF, 0xB8, 0x6C)
+                : Color.FromRgb(0x9B, 0xA3, 0xB4));
+
+            EditChBButton.Content = (editB ? "\u25cf " : "\u25cb ") + "CH2 \u00b7 Signal 2";
+            EditChBButton.Background = new SolidColorBrush(editB
+                ? Color.FromRgb(0x14, 0x29, 0x32)
+                : Color.FromRgb(0x1C, 0x1F, 0x28));
+            EditChBButton.BorderBrush = new SolidColorBrush(editB
+                ? Color.FromRgb(0x00, 0xC8, 0xD8)
+                : (ch2Active ? Color.FromRgb(0x28, 0x62, 0x70) : Color.FromRgb(0x32, 0x37, 0x46)));
+            EditChBButton.Foreground = new SolidColorBrush(editB
+                ? Color.FromRgb(0x66, 0xEA, 0xF5)
+                : (ch2Active ? Color.FromRgb(0xC2, 0xDC, 0xE6) : Color.FromRgb(0x8E, 0x96, 0xA8)));
+
             if (ChanBPowerButton != null)
             {
-                ChanBPowerButton.Content = ch2Active ? "\u25cf CH2 ON" : "\u25cb CH2 OFF";
-                PaintSegment(ChanBPowerButton, ch2Active);
+                ChanBPowerButton.Content = ch2Active ? "\u25cf CH2 Output: ON" : "\u25cb CH2 Output: OFF";
+                ChanBPowerButton.Background = new SolidColorBrush(ch2Active
+                    ? Color.FromRgb(0x18, 0x2B, 0x20)
+                    : Color.FromRgb(0x1C, 0x1F, 0x28));
+                ChanBPowerButton.BorderBrush = new SolidColorBrush(ch2Active
+                    ? Color.FromRgb(0x52, 0xB7, 0x65)
+                    : Color.FromRgb(0x32, 0x37, 0x46));
+                ChanBPowerButton.Foreground = new SolidColorBrush(ch2Active
+                    ? Color.FromRgb(0x8C, 0xE9, 0x9A)
+                    : Color.FromRgb(0x9B, 0xA3, 0xB4));
             }
             if (ChanBStatusPillText != null)
             {
@@ -2290,7 +2447,7 @@ namespace Enf.OcsFFT.App.Views
                     ? (_editingB
                         ? "CH2 ACTIVE \u00b7 Currently editing CH2 (Signal 2)"
                         : "CH2 ACTIVE \u00b7 Currently editing CH1 (switch CH1/CH2 at top)")
-                    : "CH2 status: Inactive (click CH2 \u00b7 Signal 2 or \u25cb CH2 OFF at top to activate)";
+                    : "CH2 status: Inactive (click CH2 \u00b7 Signal 2 or CH2 Output at top to activate)";
             }
         }
 
@@ -2529,11 +2686,60 @@ namespace Enf.OcsFFT.App.Views
         private void OnYtToggle(object sender, RoutedEventArgs e)
         {
             SetDisplayMode(false);
+            if (!_playing)
+            {
+                if (_previewShows == "played" && _retainedPlayA.Count > 0)
+                {
+                    RenderRetainedPlayedFrame();
+                }
+                else
+                {
+                    OnPreview(this, new RoutedEventArgs());
+                }
+            }
         }
 
         private void OnXyToggle(object sender, RoutedEventArgs e)
         {
+            // R181: auto-enable Channel B silently when switching to XY so Lissajous /
+            // Constellation view renders immediately on first click without empty plots.
+            EnableChannelBSilently();
             SetDisplayMode(true);
+
+            if (_playing)
+            {
+                if (_playPair == null)
+                {
+                    string err;
+                    SignalRecipe rec = BuildRecipe(out err);
+                    if (err == null && rec != null && rec.ChannelB != null)
+                    {
+                        _playPair = SignalFactory.CreatePair(rec);
+                    }
+                }
+                XyChart.BeginTrail(20000);
+                EnsureRetainedChannelBSynthesized();
+                if (_retainedPlayA.Count > 0 && _retainedPlayB.Count == _retainedPlayA.Count)
+                {
+                    XyChart.AppendTrail(_retainedPlayA.ToArray(), _retainedPlayB.ToArray());
+                }
+                ShowChannelLegend(true, true, false);
+                return;
+            }
+
+            if (_retainedPlayA.Count > 0)
+            {
+                EnsureRetainedChannelBSynthesized();
+                if (_retainedPlayB.Count == _retainedPlayA.Count)
+                {
+                    XyChart.SetTrace(_retainedPlayA.ToArray(), _retainedPlayB.ToArray(), _profile.ScopeMaxPointsPerRender);
+                    ShowChannelLegend(true, true, false);
+                    PreviewStatus.Text = "XY Lissajous (CH1 on X vs CH2 on Y) — " + _retainedPlayA.Count + " samples";
+                    return;
+                }
+            }
+
+            OnPreview(this, new RoutedEventArgs());
         }
 
         // ==================================================================
@@ -2574,10 +2780,7 @@ namespace Enf.OcsFFT.App.Views
         {
             int targetN = _retainedPlayA.Count;
             if (targetN <= 0 || _retainedPlayB.Count == targetN) return;
-            if (ChanBEnable != null && ChanBEnable.IsChecked != true)
-            {
-                ChanBEnable.IsChecked = true;
-            }
+            EnableChannelBSilently();
             string err;
             SignalRecipe recipe = BuildRecipe(out err);
             if (err == null && recipe != null && recipe.ChannelB != null)
@@ -2721,7 +2924,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (mode != 0 && _playPair == null)
                 {
-                    if (ChanBEnable != null && ChanBEnable.IsChecked != true) ChanBEnable.IsChecked = true;
+                    EnableChannelBSilently();
                     string err;
                     SignalRecipe rebuilt = BuildRecipe(out err);
                     if (err == null && rebuilt != null && rebuilt.ChannelB != null)
@@ -2730,8 +2933,9 @@ namespace Enf.OcsFFT.App.Views
                     }
                 }
                 // Replay retained live stream in the newly chosen view mode immediately without blanking!
-                int cap = Math.Max(10000, _retainedPlayCap);
+                int cap = Math.Max(4096, _retainedPlayCap);
                 PreviewChart.BeginStream(cap);
+                _playedTotalSamples = 0;
                 if (_retainedPlayA.Count > 0 && _retainedPlayRateHz > 0)
                 {
                     double[] arrA = _retainedPlayA.ToArray();
@@ -2751,6 +2955,7 @@ namespace Enf.OcsFFT.App.Views
                         if (showAllThree && arrM != null) PreviewChart.AppendStream(2, arrM, _retainedPlayRateHz);
                         ShowChannelLegend(true, true, showAllThree);
                     }
+                    AdvanceLivePlayViewport(arrA.Length, _retainedPlayRateHz);
                 }
                 return;
             }
