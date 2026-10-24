@@ -20,15 +20,17 @@ this SDK does not read). Never a silent partial read.
 
 from .reader import (
     EnfError, EnfFormatError, EnfSchemaError,
-    Capture, Session, SessionCapture, SessionResult,
-    read_capture, read_session,
+    Capture, AnalogChannel, DigitalGroup, CaptureEvent, UnifiedCapture,
+    Session, SessionCapture, SessionResult,
+    read_capture, read_unified, read_session,
 )
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 __all__ = [
     "EnfError", "EnfFormatError", "EnfSchemaError",
-    "Capture", "Session", "SessionCapture", "SessionResult",
-    "read_capture", "read_session",
+    "Capture", "AnalogChannel", "DigitalGroup", "CaptureEvent", "UnifiedCapture",
+    "Session", "SessionCapture", "SessionResult",
+    "read_capture", "read_unified", "read_session",
     "__version__",
 ]

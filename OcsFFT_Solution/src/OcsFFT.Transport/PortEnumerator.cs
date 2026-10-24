@@ -87,6 +87,7 @@ namespace Enf.OcsFFT.Transport
         {
             try
             {
+#pragma warning disable CA1416
                 // Win32_SerialPort covers most classic ports and many USB CDC.
                 using (var searcher = new ManagementObjectSearcher(
                     "SELECT Name, Caption, PNPDeviceID, DeviceID FROM Win32_SerialPort"))
@@ -111,6 +112,7 @@ namespace Enf.OcsFFT.Transport
                         info.DeviceId = Clean(pnp);
                     }
                 }
+#pragma warning restore CA1416
             }
             catch (Exception)
             {

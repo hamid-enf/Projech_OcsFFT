@@ -40,6 +40,7 @@ namespace Enf.OcsFFT.Core
             catch (Exception) { }
             try
             {
+#pragma warning disable CA1416
                 using (var searcher = new ManagementObjectSearcher(
                     "select Name, DriverVersion, AdapterRAM from Win32_VideoController"))
                 {
@@ -59,6 +60,7 @@ namespace Enf.OcsFFT.Core
                     }
                     if (parts.Count > 0) gpu = string.Join(" | ", parts);
                 }
+#pragma warning restore CA1416
             }
             catch (Exception)
             {

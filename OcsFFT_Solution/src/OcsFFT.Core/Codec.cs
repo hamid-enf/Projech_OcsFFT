@@ -17,8 +17,10 @@ namespace Enf.OcsFFT.Core
     public class ValidationError : Exception
     {
         public ValidationError(string message) : base(message) { }
+#pragma warning disable SYSLIB0051
         protected ValidationError(System.Runtime.Serialization.SerializationInfo info,
             System.Runtime.Serialization.StreamingContext context) : base(info, context) { }
+#pragma warning restore SYSLIB0051
     }
 
     /// <summary>Hex/ASCII encoding and decoding helpers.</summary>

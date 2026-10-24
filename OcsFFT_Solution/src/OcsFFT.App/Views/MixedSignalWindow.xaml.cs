@@ -307,13 +307,45 @@ namespace Enf.OcsFFT.App.Views
                     LaneChart.SetLaneName(lane, LogicLaws.LaneName(lane));
                     string badge = LogicLaws.PortGroupBadge(lane);
                     string group = LogicLaws.PortGroupName(lane);
-                    Color c = lane < LogicLaws.GroupHLanes ? portHColor : portDColor;
-                    LaneChart.SetLanePortGroup(lane, badge, group, c);
+                    if (lane < LogicLaws.GroupHLanes)
+                    {
+                        LaneChart.SetLanePortGroup(
+                            lane,
+                            badge,
+                            lane == 0 ? badge + "\u00b77p" : badge,
+                            portHColor,
+                            group + " (7 pins: PH8, PH9, PH11..PH15 \u2014 PH10 is TIM5_CH1 PWM output, excluded).\n"
+                            + "Sampled atomically in one GPIOH->IDR DMA read (DMA2_Stream4 / TIM4_UP).");
+                    }
+                    else if (lane < LogicLaws.GroupLanes)
+                    {
+                        LaneChart.SetLanePortGroup(
+                            lane,
+                            badge,
+                            lane == LogicLaws.GroupHLanes ? badge + "\u00b76p" : badge,
+                            portDColor,
+                            group + " (6 pins: PD2..PD7 \u2014 FMC SDRAM pins untouched).\n"
+                            + "Sampled in a separate GPIOD->IDR DMA read (DMA2_Stream5 / TIM4_CH1).");
+                    }
+                    else
+                    {
+                        LaneChart.SetLanePortGroup(
+                            lane,
+                            "NC",
+                            group,
+                            genericColor,
+                            "Not wired on STM32H743 board (13 digital inputs total: 7 Port H + 6 Port D).");
+                    }
                 }
                 else
                 {
                     LaneChart.SetLaneName(lane, "D" + lane.ToString(CultureInfo.InvariantCulture));
-                    LaneChart.SetLanePortGroup(lane, "D", "Digital lane", genericColor);
+                    LaneChart.SetLanePortGroup(
+                        lane,
+                        "D",
+                        "D",
+                        genericColor,
+                        "Digital logic lane (aligned onto shared MSO timebase).");
                 }
             }
             LaneChart.SetVisibleLanes(visible);

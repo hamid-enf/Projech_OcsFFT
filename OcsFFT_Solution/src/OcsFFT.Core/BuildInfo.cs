@@ -28,7 +28,7 @@ namespace Enf.OcsFFT.Core
         /// self-test asserts its VERBATIM presence; R153’s “zones &amp; search
         /// marks” broke that on ENF’s machine. Guarded by static check #33
         /// (check_build_tag_html_safe).</summary>
-        public const string Tag = "R282.292 \u00b7 2026-10-24 \u2014 R176 Signal Lab real STM32H743 PA4 and PA5 DAC output plus SetDacSync, R177 Mixed Signal MSO and Measurement Suite live ScopeTapHub plus Board LA plus enfcap streams (21 real rail instruments), and R174.11 preset SelfTest alignment.";
+        public const string Tag = "R282.293 \u00b7 2026-10-24 \u2014 R177a MixedSignalWindow SetLanePortGroup 5-arg fix plus zero-warning net10.0 build plus Charting call-arity static check, and R178 Python SDK enfcap v2 UnifiedCapture reader parity.";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";
@@ -53,6 +53,6 @@ namespace Enf.OcsFFT.Core
         /// paper; a crash log from any of those builds named the WRONG
         /// round). Both carriers (this id and the App exe version) are
         /// back on the every-round law from here.</summary>
-        public const string Id = "R282.292";
+        public const string Id = "R282.293";
     }
 }

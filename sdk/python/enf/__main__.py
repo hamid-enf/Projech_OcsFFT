@@ -17,15 +17,30 @@ def describe(path):
 
     try:
         if magic.startswith(b"ENFCAP1"):
-            cap = enf.read_capture(path)
-            print("%s: .enfcap v%d" % (path, cap.schema_version))
-            print("  sample rate : %g Hz" % cap.sample_rate)
-            print("  samples     : %d  (%.6g s)" % (len(cap), cap.duration))
-            print("  source      : %r  params=%r" % (cap.source_type, cap.source_params))
-            print("  created     : %s" % (cap.created_utc or "unknown"))
-            if cap.annotations:
-                points = cap.annotations.get("points") or []
-                regions = cap.annotations.get("regions") or []
+            uni = enf.read_unified(path)
+            if uni.schema_version == 1 and len(uni.analog) == 1 and not uni.digital:
+                ch0 = uni.analog[0]
+                print("%s: .enfcap v%d" % (path, uni.schema_version))
+                print("  sample rate : %g Hz" % ch0.sample_rate)
+                print("  samples     : %d  (%.6g s)" % (len(ch0), ch0.duration))
+                print("  source      : %r  params=%r" % (uni.source_type, uni.source_params))
+                print("  created     : %s" % (uni.created_utc or "unknown"))
+            else:
+                print("%s: .enfcap v%d (unified mixed-signal)" % (path, uni.schema_version))
+                print("  duration    : %.6g s  (primary rate %g Hz)" % (uni.duration, uni.primary_sample_rate))
+                print("  source      : %r  params=%r" % (uni.source_type, uni.source_params))
+                print("  created     : %s" % (uni.created_utc or "unknown"))
+                for ch in uni.analog:
+                    print("    analog    : %r — %d samples @ %g Hz (x%g %s)"
+                          % (ch.name, len(ch), ch.sample_rate, ch.probe_scale, ch.unit))
+                for grp in uni.digital:
+                    print("    digital   : %r — %d words (%d lanes) @ %g Hz"
+                          % (grp.name, len(grp), grp.lane_count, grp.sample_rate))
+                if uni.events:
+                    print("  events      : %d event(s)" % len(uni.events))
+            if uni.annotations:
+                points = uni.annotations.get("points") or []
+                regions = uni.annotations.get("regions") or []
                 print("  annotations : %d point(s), %d region(s)"
                       % (len(points), len(regions)))
             print("  checksum    : verified (fnv1a64)")

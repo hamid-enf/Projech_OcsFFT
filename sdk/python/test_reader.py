@@ -191,5 +191,154 @@ class OptionalNumpy(unittest.TestCase):
         self.assertTrue(near(float(axis[25]), 25 / 100000.0))
 
 
+def write_unified_enfcap(analog_specs, digital_specs, events=None,
+                         schema=2, checksum=None, extra_tail=b""):
+    """Byte-level writer mirror of Core/Capture/CaptureFile.Unified.cs (schema 2)."""
+    payload_parts = []
+    analog_hdr = []
+    for spec in analog_specs:
+        samples = spec["samples"]
+        payload_parts.append(struct.pack("<%dd" % len(samples), *samples))
+        analog_hdr.append({
+            "name": spec["name"],
+            "sample_rate": spec["sample_rate"],
+            "sample_count": spec.get("sample_count", len(samples)),
+            "probe_scale": spec.get("probe_scale", 1.0),
+            "unit": spec.get("unit", "V"),
+        })
+    digital_hdr = []
+    for spec in digital_specs:
+        words = spec["words"]
+        payload_parts.append(struct.pack("<%dI" % len(words), *words))
+        digital_hdr.append({
+            "name": spec["name"],
+            "lane_count": spec["lane_count"],
+            "sample_rate": spec["sample_rate"],
+            "sample_count": spec.get("sample_count", len(words)),
+        })
+    payload = b"".join(payload_parts) + extra_tail
+    header = {
+        "schema_version": schema,
+        "created_utc": "2026-10-24T12:00:00.0000000Z",
+        "source_type": "stm32h743/mso",
+        "source_params": {"board": "STM32H743IIT6"},
+        "analog": analog_hdr,
+        "digital": digital_hdr,
+        "events": events or [],
+        "trigger": "CH1 rising @ 1.65V",
+        "notes": "R178 Python SDK v2 test",
+        "checksum_fn": "fnv1a64",
+        "payload_checksum": _fnv1a64_hex(payload) if checksum is None else checksum,
+    }
+    blob = json.dumps(header).encode("utf-8")
+    return b"ENFCAP1" + struct.pack("<i", len(blob)) + blob + payload
+
+
+class UnifiedV2Tests(unittest.TestCase):
+    """R178 — Schema 2 (.enfcap v2) multi-channel analog + 13-lane digital parity."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def path(self, data, name="u.enfcap"):
+        target = os.path.join(self.tmp.name, name)
+        with open(target, "wb") as handle:
+            handle.write(data)
+        return target
+
+    def test_v2_mixed_signal_odd_word_count(self):
+        # 3 uint32 words = 12 bytes (NOT divisible by 8 — proves v2 bypasses v1's %8 rule)
+        raw = write_unified_enfcap(
+            analog_specs=[
+                {"name": "CH1", "sample_rate": 100000.0, "samples": [0.1, 0.2, 0.3, 0.4], "probe_scale": 10.0, "unit": "V"},
+                {"name": "CH2", "sample_rate": 100000.0, "samples": [-1.0, 0.0, 1.0, 0.0]},
+            ],
+            digital_specs=[
+                {"name": "LA_H7", "lane_count": 13, "sample_rate": 1000000.0, "words": [0x0001, 0x0080, 0x1FFF]},
+            ],
+            events=[
+                {"t": 0.00001, "kind": "trigger", "source": "scope", "label": "edge", "channel": 0, "lane": -1},
+                {"t": 0.00002, "end": 0.00005, "kind": "decode", "source": "spi", "label": "0xA5", "channel": -1, "lane": 7},
+            ],
+        )
+        uni = enf.read_unified(self.path(raw))
+        self.assertEqual(uni.schema_version, 2)
+        self.assertEqual(len(uni.analog), 2)
+        self.assertEqual(len(uni.digital), 1)
+        ch1 = uni.channel("CH1")
+        self.assertEqual(ch1.probe_scale, 10.0)
+        self.assertTrue(near(ch1.scaled_samples()[3], 4.0))
+        la = uni.group("LA_H7")
+        self.assertEqual(la.lane_count, 13)
+        self.assertEqual(la.level(0, 0), 1)
+        self.assertEqual(la.level(7, 1), 1)
+        self.assertEqual(la.level(12, 2), 1)
+        self.assertEqual(la.lane_bits(0), [1, 0, 1])
+        self.assertEqual(len(uni.events), 2)
+        self.assertFalse(uni.events[0].is_span)
+        self.assertTrue(uni.events[1].is_span)
+        self.assertEqual(len(uni.events_between(0.000015, 0.00003)), 1)
+
+    def test_v1_transparent_upgrade(self):
+        uni = enf.read_unified(os.path.join(CORPUS, "sine_1khz.enfcap"))
+        self.assertEqual(uni.schema_version, 1)
+        self.assertEqual(len(uni.analog), 1)
+        self.assertEqual(uni.channel("CH1").sample_rate, 100000.0)
+        self.assertEqual(len(uni.digital), 0)
+
+    def test_v2_duplicate_name_rejected(self):
+        raw = write_unified_enfcap(
+            analog_specs=[{"name": "DUP", "sample_rate": 1000.0, "samples": [1.0, 2.0]}],
+            digital_specs=[{"name": "DUP", "lane_count": 8, "sample_rate": 1000.0, "words": [1, 2]}],
+        )
+        with self.assertRaises(enf.EnfFormatError):
+            enf.read_unified(self.path(raw))
+
+    def test_v2_bad_lane_count_rejected(self):
+        raw = write_unified_enfcap(
+            analog_specs=[],
+            digital_specs=[{"name": "LA", "lane_count": 33, "sample_rate": 1000.0, "words": [1]}],
+        )
+        with self.assertRaises(enf.EnfFormatError):
+            enf.read_unified(self.path(raw))
+
+    def test_v2_payload_mismatch_rejected(self):
+        raw = write_unified_enfcap(
+            analog_specs=[{"name": "CH1", "sample_rate": 1000.0, "samples": [1.0, 2.0]}],
+            digital_specs=[],
+            extra_tail=b"\x00\x00\x00\x00",
+        )
+        with self.assertRaises(enf.EnfFormatError):
+            enf.read_unified(self.path(raw))
+
+    def test_v2_bad_span_event_rejected(self):
+        raw = write_unified_enfcap(
+            analog_specs=[{"name": "CH1", "sample_rate": 1000.0, "samples": [1.0, 2.0]}],
+            digital_specs=[],
+            events=[{"t": 0.5, "end": 0.2, "kind": "decode", "label": "inverted"}],
+        )
+        with self.assertRaises(enf.EnfFormatError):
+            enf.read_unified(self.path(raw))
+
+    def test_schema_v3_rejected(self):
+        raw = write_unified_enfcap(
+            analog_specs=[{"name": "CH1", "sample_rate": 1000.0, "samples": [1.0]}],
+            digital_specs=[],
+            schema=3,
+        )
+        with self.assertRaises(enf.EnfSchemaError):
+            enf.read_unified(self.path(raw))
+
+    def test_cli_describes_v2(self):
+        from enf import __main__ as cli
+        p = self.path(write_unified_enfcap(
+            analog_specs=[{"name": "CH1", "sample_rate": 50000.0, "samples": [0.0, 1.0]}],
+            digital_specs=[{"name": "LA", "lane_count": 13, "sample_rate": 1000000.0, "words": [0x1FFF]}],
+        ))
+        rc = cli.main([p])
+        self.assertEqual(rc, 0)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

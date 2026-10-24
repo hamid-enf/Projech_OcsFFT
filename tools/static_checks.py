@@ -27363,6 +27363,160 @@ def check_r176_r177_real_streams():
     return problems
 
 
+def check_r177a_r178_charting_arity_and_sdk_v2():
+    """R177a + R178:
+      * Whole-solution OcsFFT.Charting facade method call-arity guard across
+        OcsFFT.App (kills CS7036 missing-parameter errors permanently);
+      * Zero-warning net10.0 pragmas on Codec.cs (SYSLIB0051) and
+        HostIdentity.cs / PortEnumerator.cs (CA1416);
+      * Python SDK .enfcap v2 UnifiedCapture parity (sdk/python/test_reader.py)."""
+    problems = []
+
+    def _strip_cs(src):
+        out = []
+        i, n = 0, len(src)
+        while i < n:
+            c = src[i]
+            if c == "/" and i + 1 < n and src[i + 1] == "/":
+                while i < n and src[i] != "\n":
+                    out.append(" ")
+                    i += 1
+            elif c == "/" and i + 1 < n and src[i + 1] == "*":
+                out.append("  ")
+                i += 2
+                while i + 1 < n and not (src[i] == "*" and src[i + 1] == "/"):
+                    out.append("\n" if src[i] == "\n" else " ")
+                    i += 1
+                if i + 1 < n:
+                    out.append("  ")
+                    i += 2
+            elif c == "@" and i + 1 < n and src[i + 1] == '"':
+                out.append('""')
+                i += 2
+                while i < n:
+                    if src[i] == '"' and i + 1 < n and src[i + 1] == '"':
+                        out.append("  ")
+                        i += 2
+                    elif src[i] == '"':
+                        i += 1
+                        break
+                    else:
+                        out.append("\n" if src[i] == "\n" else "x")
+                        i += 1
+            elif c == '"':
+                out.append('"')
+                i += 1
+                while i < n and src[i] != '"':
+                    if src[i] == "\\" and i + 1 < n:
+                        out.append("  ")
+                        i += 2
+                    else:
+                        out.append("x")
+                        i += 1
+                if i < n:
+                    out.append('"')
+                    i += 1
+            elif c == "'":
+                out.append("'x'")
+                i += 1
+                while i < n and src[i] != "'":
+                    i += 2 if src[i] == "\\" else 1
+                if i < n:
+                    i += 1
+            else:
+                out.append(c)
+                i += 1
+        return "".join(out)
+
+    def _split_top(s):
+        s = s.strip()
+        if not s:
+            return []
+        out, depth, start = [], 0, 0
+        for idx, ch in enumerate(s):
+            if ch in "([{<":
+                depth += 1
+            elif ch in ")]}>":
+                depth = max(0, depth - 1)
+            elif ch == "," and depth == 0:
+                out.append(s[start:idx].strip())
+                start = idx + 1
+        out.append(s[start:].strip())
+        return [x for x in out if x]
+
+    decl_re = re.compile(
+        r"\bpublic\s+(?:[A-Za-z0-9_<>,.\[\]?]+\s+)+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)\s*(?:\{|=>)"
+    )
+    chart_methods = {}
+    views_dir = os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views")
+    for fname in sorted(os.listdir(views_dir)):
+        if not fname.endswith(".cs"):
+            continue
+        txt = _strip_cs(read_text(os.path.join(views_dir, fname)).decode("utf-8-sig"))
+        for m in decl_re.finditer(txt):
+            mname, pstr = m.group(1), m.group(2)
+            if "params " in pstr:
+                chart_methods.setdefault(mname, set()).add(-1)
+                continue
+            plist = _split_top(pstr)
+            req = sum(1 for x in plist if "=" not in x)
+            s_ar = chart_methods.setdefault(mname, set())
+            for k in range(req, len(plist) + 1):
+                s_ar.add(k)
+
+    prefixes = ("Set", "Begin", "Append", "Clear", "Fit", "Add", "Update", "Reset")
+    tracked = {k: v for k, v in chart_methods.items() if -1 not in v and k.startswith(prefixes)}
+
+    call_re = re.compile(
+        r"\b([A-Za-z0-9_]*(?:Chart|Navigator|Timeline|ZoomBar)[A-Za-z0-9_]*)\s*\.\s*([A-Za-z_][A-Za-z0-9_]*)\s*\("
+    )
+    app_dir = os.path.join(SOLUTION, "src", "OcsFFT.App")
+    for root_d, _, files in os.walk(app_dir):
+        for fname in sorted(files):
+            if not fname.endswith(".cs"):
+                continue
+            fpath = os.path.join(root_d, fname)
+            txt = _strip_cs(read_text(fpath).decode("utf-8-sig"))
+            for m in call_re.finditer(txt):
+                recv, mname = m.group(1), m.group(2)
+                if mname not in tracked:
+                    continue
+                pos = m.end()
+                depth = 1
+                while pos < len(txt) and depth > 0:
+                    if txt[pos] == "(":
+                        depth += 1
+                    elif txt[pos] == ")":
+                        depth -= 1
+                    pos += 1
+                arg_body = txt[m.end():pos - 1]
+                argc = len(_split_top(arg_body)) if arg_body.strip() else 0
+                if argc not in tracked[mname]:
+                    lineno = txt.count("\n", 0, m.start()) + 1
+                    rel = os.path.relpath(fpath, ROOT)
+                    problems.append(
+                        "%s:%d: %s.%s called with %d arg(s); Charting declares %s"
+                        % (rel, lineno, recv, mname, argc, sorted(tracked[mname]))
+                    )
+
+    sdk_test = os.path.join(ROOT, "sdk", "python", "test_reader.py")
+    if not os.path.exists(sdk_test):
+        problems.append("R178: sdk/python/test_reader.py is missing")
+    else:
+        try:
+            r = subprocess.run([sys.executable, sdk_test], capture_output=True, text=True, timeout=60)
+            if r.returncode != 0:
+                problems.append("R178: sdk/python/test_reader.py failed:\n%s" % ((r.stdout or "") + (r.stderr or ""))[-600:])
+        except Exception as ex:
+            problems.append("R178: sdk/python/test_reader.py crashed: %r" % (ex,))
+
+    ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
+    if not app_version_at_least(ver, "0.1.293"):
+        problems.append("R178: app version must be at least 0.1.293")
+
+    return problems
+
+
 CHECKS.extend([
     ("R264 the realtime round (the math mid-run anchor + the idempotent cursors + the ride's killer fix + the overview checkboxes + the FULL ADC chain to the real register)", check_r264_realtime_round),
     ("R265 the IFFT realtime round (the one-sided gate + the mid-flight belt + the ADC register readback + the Auto-scale Y move)", check_r265_ifft_realtime_round),
@@ -40410,6 +40564,7 @@ CHECKS.extend([
     ("R174.12 Real-Silicon STM32H743 Logic Analyzer bench fix (13 real pins excluding PH10=TIM5_CH1 + dead Port D fix across la_disarm latch, DMAMUX1 TIM4_UP/TIM4_CH1 separation, 0x0000FFF0 2-bit GPIO mask, and D-Cache/FIFO bursts + 240 MHz TIM4 exact integer-divisor quantization + Oscilloscope-style dual-selector & dual-slider rate control 10 kS/s..10/20 MS/s + left-rail 7 Port H vs 6 Port D badges + ENF_CMD_LOGIC_MAXPERF 0x20 hardware+software quiesce). Mirror: mirror_r174_12_silicon_bench.py (12)", check_r174_12_silicon_bench),
     ("R175 Honest Workbench Shell & Simulation Mode Quarantine (4 ground-truth provenance tiers HW/LIVE/FILE/SIM across all 27 rail instruments + default rail quarantine of synthetic demo windows behind ShowSimInstrumentsCheck/MenuShowSimInstruments + retired PatternOut redirection to DigitalScope). Mirror: mirror_r175_honest_workbench.py (8)", check_r175_honest_workbench),
     ("R176 + R177 Signal Lab real STM32H743 PA4/PA5 DAC output + SetDacSync, Mixed Signal MSO real 13-pin Board LA + ScopeTapHub + .enfcap alignment, Measurement Suite live ScopeTapHub + .enfcap true-rate analysis (21 real rail instruments), and R174.11 PresetRatesHz 12-entry SelfTest alignment. Mirror: mirror_r176_r177_real_streams.py (10)", check_r176_r177_real_streams),
+    ("R177a + R178 MixedSignalWindow SetLanePortGroup 5-arg CS7036 fix + whole-solution Charting facade call-arity static check + zero-warning net10.0 SYSLIB0051/CA1416 pragmas + Python SDK .enfcap v2 UnifiedCapture parity (sdk/python/test_reader.py, 20 tests)", check_r177a_r178_charting_arity_and_sdk_v2),
     ("R174.8 the measurement table follows the SAME door as the chart (his standing class of bug: the picture and the readout disagree). The table measured the CAPTURE and went stale the moment Live started — the chart painted the live ring while the table still showed the last capture or 'no record'. Now a capture measures the capture; LIVE measures the live tail, the SAME window the chart paints this tick (never a full-ring snapshot per tick, which would starve the paint), and the status line names which door it measured. Mirror: mirror_r174_8_live_table.py (5)", check_r174_8_live_table),
     ("R174.7 the two named open items, proven rather than assumed: (1) the chart's X-axis window is the RECORD's own span — a fixed number of seconds did not survive a depth or a rate change (R174.1's root); (2) a view change re-emits EVERY lane from the new window — a window change that left one lane's edges stale is the picture/readout disagreement bug. The mirror models both in Python (12 pins: the span law across depths and rates, the axis unit follows the span, the zoom re-emits all fourteen lanes, a flat lane still gets its own edge list, the live follow releases on a user view change and re-arms on End, and the follow's own programmatic push does NOT release it). Mirror: mirror_r174_7_view_and_lanes.py (12)", check_r174_7_view_and_lanes),
     ("R174.6 the glass measurement reaches the same law as the table (his round-long rule: two engines that measure one thing drift, and the screen is what he believes). The card estimated the frequency as (edges / 2) / span — 20 % wrong on a 2.5-period window and blind to any non-50 % duty — summed the runs the region CUT into its min/mean/max, and printed a fat 0 where nothing could be measured. It now calls LaneMeasurements.MeasureRange: complete pulses only, the frequency from the periods INSIDE the window (n/a when there is none, never 0 Hz), the duty as the window's own proportion with its resolution stated, and the lane list is the board's fourteen lanes by MCU pin, with a switched-off lane answering honestly instead of measuring what nobody reads. Mirror: mirror_r174_6_glass_measure.py (8)", check_r174_6_glass_measure),

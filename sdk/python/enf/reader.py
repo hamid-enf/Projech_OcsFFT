@@ -19,19 +19,23 @@ Stdlib only; numpy is optional (Capture.numpy() / time_axis()).
 from __future__ import annotations
 
 import json
+import math
 import struct
 from datetime import datetime
 
 __all__ = [
     "EnfError", "EnfFormatError", "EnfSchemaError",
-    "Capture", "Session", "SessionCapture", "SessionResult",
-    "read_capture", "read_session",
+    "Capture", "AnalogChannel", "DigitalGroup", "CaptureEvent", "UnifiedCapture",
+    "Session", "SessionCapture", "SessionResult",
+    "read_capture", "read_unified", "read_session",
 ]
 
-CAPTURE_MAGIC = b"ENFCAP1"     # 7 bytes — schema 1
+CAPTURE_MAGIC = b"ENFCAP1"     # 7 bytes — schema 1 & schema 2 (unified)
 SESSION_MAGIC = b"ENFSESS1"    # 8 bytes — schema 1
 SCHEMA_VERSION = 1
-MAX_SAMPLES = 50_000_000       # the documented 400 MB payload ceiling
+UNIFIED_SCHEMA_VERSION = 2
+MAX_SAMPLES = 50_000_000       # the documented 400 MB v1 payload ceiling
+MAX_UNIFIED_PAYLOAD_BYTES = 1024 * 1024 * 1024  # 1 GiB v2 payload ceiling
 HEADER_MAX_BYTES = 1024 * 1024
 
 _FNV_OFFSET = 0xCBF29CE484222325
@@ -177,6 +181,350 @@ def read_capture(path) -> Capture:
         source_params=header.get("source_params") or {},
         schema_version=header["schema_version"],
         annotations=header.get("annotations"),
+    )
+
+
+class AnalogChannel:
+    """One analog channel inside a schema-2 UnifiedCapture (.enfcap v2)."""
+
+    def __init__(self, name, samples, sample_rate, probe_scale=1.0, unit="V"):
+        self.name = str(name)
+        self.samples = samples
+        self.sample_rate = float(sample_rate)
+        self.probe_scale = float(probe_scale)
+        self.unit = str(unit)
+
+    def __len__(self):
+        return len(self.samples)
+
+    @property
+    def duration(self):
+        return len(self.samples) / self.sample_rate if self.sample_rate > 0 else 0.0
+
+    def scaled_samples(self):
+        """Probe-scaled engineering samples (samples[i] * probe_scale)."""
+        if self.probe_scale == 1.0:
+            return list(self.samples)
+        return [s * self.probe_scale for s in self.samples]
+
+    def numpy(self, scaled=False):
+        import numpy as np
+        arr = np.asarray(self.samples, dtype=np.float64)
+        return arr * self.probe_scale if scaled and self.probe_scale != 1.0 else arr
+
+    def time_axis(self):
+        import numpy as np
+        return np.arange(len(self.samples), dtype=np.float64) / self.sample_rate
+
+    def __repr__(self):
+        return "AnalogChannel(%r, %g Hz, %d samples, x%g %s)" % (
+            self.name, self.sample_rate, len(self.samples), self.probe_scale, self.unit)
+
+
+class DigitalGroup:
+    """One packed digital lane group inside a schema-2 UnifiedCapture (.enfcap v2)."""
+
+    def __init__(self, name, words, lane_count, sample_rate):
+        self.name = str(name)
+        self.words = words            # list[int] (uint32 bitmasks; bit 0 = lane 0)
+        self.lane_count = int(lane_count)
+        self.sample_rate = float(sample_rate)
+
+    def __len__(self):
+        return len(self.words)
+
+    @property
+    def duration(self):
+        return len(self.words) / self.sample_rate if self.sample_rate > 0 else 0.0
+
+    def level(self, lane: int, sample: int) -> int:
+        """Logic level (0 or 1) of `lane` at `sample`."""
+        if lane < 0 or lane >= self.lane_count:
+            raise IndexError("lane out of range: %d (lane_count=%d)" % (lane, self.lane_count))
+        if sample < 0 or sample >= len(self.words):
+            raise IndexError("sample out of range: %d" % sample)
+        return (self.words[sample] >> lane) & 1
+
+    def lane_bits(self, lane: int):
+        """Extract one lane across all samples as list[int] of 0/1."""
+        if lane < 0 or lane >= self.lane_count:
+            raise IndexError("lane out of range: %d (lane_count=%d)" % (lane, self.lane_count))
+        return [(w >> lane) & 1 for w in self.words]
+
+    def numpy(self):
+        import numpy as np
+        return np.asarray(self.words, dtype=np.uint32)
+
+    def __repr__(self):
+        return "DigitalGroup(%r, %d lanes @ %g Hz, %d words)" % (
+            self.name, self.lane_count, self.sample_rate, len(self.words))
+
+
+class CaptureEvent:
+    """One typed point or span event on a UnifiedCapture timeline."""
+
+    def __init__(self, time_seconds, kind, source="", label="",
+                 lane=-1, channel=-1, end_seconds=None):
+        self.time_seconds = float(time_seconds)
+        self.end_seconds = None if end_seconds is None else float(end_seconds)
+        self.kind = str(kind)
+        self.source = str(source or "")
+        self.label = str(label or "")
+        self.lane = int(lane)
+        self.channel = int(channel)
+
+    @property
+    def is_span(self) -> bool:
+        return self.end_seconds is not None
+
+    def __repr__(self):
+        span = "" if self.end_seconds is None else ("..%g" % self.end_seconds)
+        return "CaptureEvent(t=%g%s s, kind=%r, label=%r)" % (
+            self.time_seconds, span, self.kind, self.label)
+
+
+class UnifiedCapture:
+    """Multi-domain capture (.enfcap schema 2, or transparently upgraded schema 1)."""
+
+    def __init__(self, schema_version, created_utc, source_type, source_params,
+                 analog, digital, annotations, events, trigger=None, notes=None):
+        self.schema_version = int(schema_version)
+        self.created_utc = created_utc
+        self.source_type = str(source_type or "")
+        self.source_params = dict(source_params or {})
+        self.analog = list(analog)
+        self.digital = list(digital)
+        self.annotations = annotations
+        self.events = list(events)
+        self.trigger = trigger
+        self.notes = notes
+
+    @property
+    def primary_sample_rate(self) -> float:
+        if self.analog:
+            return self.analog[0].sample_rate
+        if self.digital:
+            return self.digital[0].sample_rate
+        return 0.0
+
+    @property
+    def duration(self) -> float:
+        best = 0.0
+        for ch in self.analog:
+            best = max(best, ch.duration)
+        for grp in self.digital:
+            best = max(best, grp.duration)
+        return best
+
+    def channel(self, name: str) -> AnalogChannel:
+        for ch in self.analog:
+            if ch.name == name:
+                return ch
+        raise KeyError("analog channel not found: %r" % name)
+
+    def group(self, name: str) -> DigitalGroup:
+        for grp in self.digital:
+            if grp.name == name:
+                return grp
+        raise KeyError("digital group not found: %r" % name)
+
+    def events_between(self, from_seconds: float, to_seconds: float):
+        return [e for e in self.events if from_seconds <= e.time_seconds <= to_seconds]
+
+    def __repr__(self):
+        return "UnifiedCapture(v%d, %d analog, %d digital, %.6g s)" % (
+            self.schema_version, len(self.analog), len(self.digital), self.duration)
+
+
+def read_unified(path) -> UnifiedCapture:
+    """Load a .enfcap file as a UnifiedCapture (schema 2 native, schema 1 transparent).
+
+    Enforces the exact same integrity rules as Core/Capture/CaptureFile.Unified.cs:
+      * 7-byte ENFCAP1 magic + bounded JSON header;
+      * schema_version 1 delegates to read_capture and wraps as CH1;
+      * schema_version 2 verifies FNV-1a 64 over the raw payload bytes, enforces
+        the 1 GiB load-before-allocate ceiling, checks exact descriptor byte sum,
+        and validates unique channel/group names, lane counts (1..32), positive
+        finite sample rates/probe scales, and non-negative finite event times.
+    """
+    with open(path, "rb") as handle:
+        raw = handle.read()
+
+    header_offset = len(CAPTURE_MAGIC) + 4
+    if len(raw) < header_offset:
+        raise EnfFormatError(".enfcap: file too small for header")
+    if not raw.startswith(CAPTURE_MAGIC):
+        raise EnfFormatError(".enfcap: bad magic")
+    header_length = struct.unpack_from("<i", raw, len(CAPTURE_MAGIC))[0]
+    if header_length <= 0 or header_length > HEADER_MAX_BYTES:
+        raise EnfFormatError(".enfcap: implausible header length: %d" % header_length)
+    payload_offset = header_offset + header_length
+    payload_length = len(raw) - payload_offset
+    if payload_length < 0:
+        raise EnfFormatError(".enfcap: file is shorter than its header declares")
+
+    try:
+        header = json.loads(raw[header_offset:payload_offset].decode("utf-8"))
+    except (ValueError, UnicodeDecodeError) as ex:
+        raise EnfFormatError(".enfcap: header is not valid JSON: %s" % ex)
+    if not isinstance(header, dict):
+        raise EnfFormatError(".enfcap: header is not a JSON object")
+
+    version = header.get("schema_version", 0)
+    if version == SCHEMA_VERSION:
+        v1 = read_capture(path)
+        return UnifiedCapture(
+            schema_version=SCHEMA_VERSION,
+            created_utc=v1.created_utc,
+            source_type=v1.source_type,
+            source_params=v1.source_params,
+            analog=[AnalogChannel("CH1", v1.samples, v1.sample_rate, 1.0, "V")],
+            digital=[],
+            annotations=v1.annotations,
+            events=[],
+        )
+    if version != UNIFIED_SCHEMA_VERSION:
+        raise EnfSchemaError(
+            ".enfcap: unsupported schema version: %r (this SDK reads v1 and v2)"
+            % (version,))
+
+    if payload_length > MAX_UNIFIED_PAYLOAD_BYTES:
+        raise EnfFormatError(
+            ".enfcap: payload exceeds the load ceiling: %d bytes (max %d)"
+            % (payload_length, MAX_UNIFIED_PAYLOAD_BYTES))
+    if header.get("checksum_fn") != "fnv1a64":
+        raise EnfFormatError(
+            ".enfcap: unknown checksum function: %r" % header.get("checksum_fn"))
+    stored = header.get("payload_checksum", "")
+    if not isinstance(stored, str) or not stored:
+        raise EnfFormatError(".enfcap: checksum declaration missing")
+    payload = raw[payload_offset:]
+    if _fnv1a64_hex(payload) != stored.upper():
+        raise EnfFormatError(".enfcap: payload checksum mismatch — file is damaged")
+
+    # Pass 1: validate descriptors & byte budget before unpacking samples.
+    expected_bytes = 0
+    analog_entries = []
+    analog_raw = header.get("analog")
+    if analog_raw is not None:
+        if not isinstance(analog_raw, list):
+            raise EnfFormatError(".enfcap: analog field must be a list")
+        for entry in analog_raw:
+            if not isinstance(entry, dict):
+                raise EnfFormatError(".enfcap: analog channel descriptor is not an object")
+            count = entry.get("sample_count", -1)
+            if not isinstance(count, int) or isinstance(count, bool) or count <= 0:
+                raise EnfFormatError(".enfcap: analog channel needs a positive integer sample_count")
+            if count > MAX_SAMPLES:
+                raise EnfFormatError(".enfcap: analog channel exceeds %d-sample ceiling" % MAX_SAMPLES)
+            expected_bytes += 8 * count
+            analog_entries.append(entry)
+
+    digital_entries = []
+    digital_raw = header.get("digital")
+    if digital_raw is not None:
+        if not isinstance(digital_raw, list):
+            raise EnfFormatError(".enfcap: digital field must be a list")
+        for entry in digital_raw:
+            if not isinstance(entry, dict):
+                raise EnfFormatError(".enfcap: digital group descriptor is not an object")
+            count = entry.get("sample_count", -1)
+            if not isinstance(count, int) or isinstance(count, bool) or count <= 0:
+                raise EnfFormatError(".enfcap: digital group needs a positive integer sample_count")
+            expected_bytes += 4 * count
+            digital_entries.append(entry)
+
+    if expected_bytes > MAX_UNIFIED_PAYLOAD_BYTES:
+        raise EnfFormatError(".enfcap: declared payload exceeds 1 GiB ceiling")
+    if expected_bytes != payload_length:
+        raise EnfFormatError(
+            ".enfcap: payload length mismatch: descriptors declare %d bytes, file holds %d"
+            % (expected_bytes, payload_length))
+
+    # Pass 2: unpack & enforce UnifiedCapture.Validate() invariants.
+    seen_names = set()
+    analog_channels = []
+    cursor = 0
+    for entry in analog_entries:
+        name = str(entry.get("name", "") or "").strip()
+        if not name:
+            raise EnfFormatError(".enfcap: every analog channel needs a name")
+        if name in seen_names:
+            raise EnfFormatError(".enfcap: duplicate channel/group name %r" % name)
+        seen_names.add(name)
+        fs = entry.get("sample_rate", 0.0)
+        if not isinstance(fs, (int, float)) or isinstance(fs, bool) or not math.isfinite(fs) or fs <= 0:
+            raise EnfFormatError(".enfcap: analog channel %r needs a positive sample_rate" % name)
+        scale = entry.get("probe_scale", 1.0)
+        if not isinstance(scale, (int, float)) or isinstance(scale, bool) or not math.isfinite(scale) or scale <= 0:
+            raise EnfFormatError(".enfcap: analog channel %r needs a positive probe_scale" % name)
+        unit = str(entry.get("unit", "V") or "").strip()
+        if not unit:
+            raise EnfFormatError(".enfcap: analog channel %r needs a unit label" % name)
+        count = entry["sample_count"]
+        samples = list(struct.unpack_from("<%dd" % count, payload, cursor))
+        cursor += 8 * count
+        analog_channels.append(AnalogChannel(name, samples, fs, scale, unit))
+
+    digital_groups = []
+    for entry in digital_entries:
+        name = str(entry.get("name", "") or "").strip()
+        if not name:
+            raise EnfFormatError(".enfcap: every digital group needs a name")
+        if name in seen_names:
+            raise EnfFormatError(".enfcap: duplicate channel/group name %r" % name)
+        seen_names.add(name)
+        lanes = entry.get("lane_count", 0)
+        if not isinstance(lanes, int) or isinstance(lanes, bool) or lanes < 1 or lanes > 32:
+            raise EnfFormatError(".enfcap: digital group %r lane_count must be 1..32" % name)
+        fs = entry.get("sample_rate", 0.0)
+        if not isinstance(fs, (int, float)) or isinstance(fs, bool) or not math.isfinite(fs) or fs <= 0:
+            raise EnfFormatError(".enfcap: digital group %r needs a positive sample_rate" % name)
+        count = entry["sample_count"]
+        words = list(struct.unpack_from("<%dI" % count, payload, cursor))
+        cursor += 4 * count
+        digital_groups.append(DigitalGroup(name, words, lanes, fs))
+
+    events = []
+    raw_events = header.get("events")
+    if isinstance(raw_events, list):
+        for item in raw_events:
+            if not isinstance(item, dict):
+                continue
+            t = item.get("t", -1.0)
+            kind = str(item.get("kind", "") or "").strip()
+            if not isinstance(t, (int, float)) or isinstance(t, bool) or not math.isfinite(t) or t < 0.0 or not kind:
+                continue
+            end_raw = item.get("end", None)
+            end_val = None
+            if end_raw is not None:
+                if not isinstance(end_raw, (int, float)) or isinstance(end_raw, bool) or math.isnan(end_raw) or end_raw < t:
+                    raise EnfFormatError(".enfcap: span event end must be >= start")
+                end_val = float(end_raw)
+            events.append(CaptureEvent(
+                time_seconds=t,
+                kind=kind,
+                source=item.get("source", "") or "",
+                label=item.get("label", "") or "",
+                lane=int(item.get("lane", -1)),
+                channel=int(item.get("channel", -1)),
+                end_seconds=end_val,
+            ))
+
+    trigger = header.get("trigger") if isinstance(header.get("trigger"), str) else None
+    notes = header.get("notes") if isinstance(header.get("notes"), str) else None
+
+    return UnifiedCapture(
+        schema_version=UNIFIED_SCHEMA_VERSION,
+        created_utc=_parse_timestamp(header.get("created_utc", "")),
+        source_type=header.get("source_type", "") or "",
+        source_params=header.get("source_params") if isinstance(header.get("source_params"), dict) else {},
+        analog=analog_channels,
+        digital=digital_groups,
+        annotations=header.get("annotations"),
+        events=events,
+        trigger=trigger,
+        notes=notes,
     )
 
 
