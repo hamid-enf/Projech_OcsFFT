@@ -1,0 +1,551 @@
+﻿// =====================================================================
+// ENF OcsFFT — Core / Signals / SignalLabDacPlanner.cs
+// ---------------------------------------------------------------------------
+// R176 — REAL BOARD DAC OUTPUT FOR SIGNAL LAB (STM32H743 PA4 = AO1 / DAC1,
+// PA5 = AO2 / DAC2, 240 MHz TIM6/TIM7 + circular 12-bit DMA).
+//
+// Translates any valid SignalRecipe + AO routing ("Channel A", "Channel B",
+// "A + B (sum)", "Off") into an exact, zero-seam circular DAC table and
+// STM32H743 timer divider plan (PSC, ARR, 12-bit codes):
+//   * Resolves the true periodic loop frequency f_loop of the authored
+//     recipe (Tones / Harmonic GCD, PWM, Pulse, Sweep, Burst, Sequence,
+//     modulated carriers, PRBS, or Arbitrary/Noise table rate);
+//   * Caps the circular table length automatically when N * f_loop would
+//     exceed the STM32H743 AN4566 1 MS/s buffered-DAC settling limit
+//     (down to 16 samples/cycle), while raising N when sub-recipe Nyquist
+//     requires higher synthesis bandwidth;
+//   * Clones the recipe recursively onto fs_synth = N * f_loop so one table
+//     revolution equals one exact integer fundamental period (zero seam jump);
+//   * Optionally biases bipolar recipes by +Vref/2 onto the unipolar
+//     0..Vref DAC pin range and counts every clipped sample honestly.
+// =====================================================================
+
+using System;
+using System.Globalization;
+
+namespace Enf.OcsFFT.Core.Signals
+{
+    /// <summary>Output routing selected in Signal Lab's AO1 / AO2 combos.</summary>
+    public enum SignalLabDacRoute
+    {
+        ChannelA = 0,
+        ChannelB = 1,
+        SumAB = 2,
+        Off = 3
+    }
+
+    /// <summary>Complete, self-describing STM32H743 DAC program built from a SignalRecipe.</summary>
+    public sealed class SignalLabDacPlan
+    {
+        public bool Ok;
+        public string Refusal;
+        public SignalLabDacRoute Route;
+        public double TargetLoopHz;
+        public int RequestedPoints;
+        public int EffectivePoints;
+        public double VrefVolts;
+        public double AppliedDcBiasVolts;
+        public double MinPinVolts;
+        public double MaxPinVolts;
+        public int ClippedCount;
+        public DacClock.DacClockPlan ClockPlan;
+        public double[] PinVolts;
+        public ushort[] Codes;
+        public string Summary;
+    }
+
+    /// <summary>Pure Core planner turning a SignalRecipe into a real STM32H743 DAC waveform upload.</summary>
+    public static class SignalLabDacPlanner
+    {
+        public const double DefaultTimclkHz = 240000000.0;
+        public const double DefaultVrefVolts = 3.3;
+        public const int DefaultPoints = 1000;
+        public const int MaxTablePoints = 8192;
+
+        /// <summary>Map Signal Lab's AO source ComboBox index (0..3) to a typed route.</summary>
+        public static SignalLabDacRoute RouteFromComboIndex(int selectedIndex)
+        {
+            switch (selectedIndex)
+            {
+                case 0: return SignalLabDacRoute.ChannelA;
+                case 1: return SignalLabDacRoute.ChannelB;
+                case 2: return SignalLabDacRoute.SumAB;
+                default: return SignalLabDacRoute.Off;
+            }
+        }
+
+        /// <summary>Map Signal Lab's AO source ComboBox item text to a typed route
+        /// (Ao1SourceCombo and Ao2SourceCombo order Channel A / Channel B differently).</summary>
+        public static SignalLabDacRoute RouteFromLabel(string label)
+        {
+            if (string.IsNullOrEmpty(label)) return SignalLabDacRoute.Off;
+            string s = label.Trim();
+            if (s.StartsWith("Channel A", StringComparison.OrdinalIgnoreCase)) return SignalLabDacRoute.ChannelA;
+            if (s.StartsWith("Channel B", StringComparison.OrdinalIgnoreCase)) return SignalLabDacRoute.ChannelB;
+            if (s.IndexOf("sum", StringComparison.OrdinalIgnoreCase) >= 0
+                || s.StartsWith("A + B", StringComparison.OrdinalIgnoreCase)) return SignalLabDacRoute.SumAB;
+            return SignalLabDacRoute.Off;
+        }
+
+        /// <summary>Short label for an AO route.</summary>
+        public static string RouteLabel(SignalLabDacRoute route)
+        {
+            switch (route)
+            {
+                case SignalLabDacRoute.ChannelA: return "Channel A";
+                case SignalLabDacRoute.ChannelB: return "Channel B";
+                case SignalLabDacRoute.SumAB: return "A + B (sum)";
+                default: return "Off";
+            }
+        }
+
+        /// <summary>Build a circular DAC waveform table + TIM6/TIM7 clock plan for one DAC pin.</summary>
+        public static SignalLabDacPlan Plan(SignalRecipe recipe, SignalLabDacRoute route,
+            int requestedPoints, double vrefVolts, bool centerAtHalfVref,
+            double timclkHz = DefaultTimclkHz)
+        {
+            var result = new SignalLabDacPlan
+            {
+                Ok = false,
+                Refusal = "",
+                Route = route,
+                RequestedPoints = requestedPoints,
+                VrefVolts = vrefVolts
+            };
+
+            if (recipe == null)
+            {
+                result.Refusal = "No signal recipe is available.";
+                return result;
+            }
+            if (route == SignalLabDacRoute.Off)
+            {
+                result.Refusal = "Output route is Off — select Channel A, Channel B, or A + B (sum).";
+                return result;
+            }
+            if (!(vrefVolts > 0.1 && vrefVolts <= 10.0) || double.IsNaN(vrefVolts) || double.IsInfinity(vrefVolts))
+            {
+                result.Refusal = "DAC Vref must be finite in (0.1 .. 10.0] V.";
+                return result;
+            }
+            if (requestedPoints < 16 || requestedPoints > MaxTablePoints)
+            {
+                result.Refusal = "Table length must be 16.." + MaxTablePoints.ToString(CultureInfo.InvariantCulture) + " points.";
+                return result;
+            }
+
+            bool needsDual = route == SignalLabDacRoute.ChannelB || route == SignalLabDacRoute.SumAB;
+            bool hasDual = recipe.Kind == SignalRecipeKind.Iq || recipe.ChannelB != null;
+            if (needsDual && !hasDual)
+            {
+                result.Refusal = RouteLabel(route)
+                    + " requires Channel B enabled in the Dual-Channel panel (or IQ mode).";
+                return result;
+            }
+
+            double loopHz;
+            double maxFreqHz;
+            ResolveLoopAndMaxFrequency(recipe, route, requestedPoints, out loopHz, out maxFreqHz);
+            if (!(loopHz > 0.0) || double.IsNaN(loopHz) || double.IsInfinity(loopHz))
+            {
+                result.Refusal = "Could not resolve a positive loop frequency from this recipe.";
+                return result;
+            }
+
+            // Respect STM32H743 AN4566 1 MS/s buffered DAC settling ceiling when
+            // possible by scaling points/cycle down to >= 16 at higher frequencies,
+            // while ensuring synthesis sample rate stays safely above 2.1x highest
+            // recipe component so SignalRecipe.Validate() passes cleanly.
+            int effectivePoints = requestedPoints;
+            if (effectivePoints * loopHz > DacClock.SpecMaxFs)
+            {
+                int specCap = (int)Math.Floor(DacClock.SpecMaxFs / loopHz);
+                if (specCap < 16) specCap = 16;
+                if (specCap < effectivePoints) effectivePoints = specCap;
+            }
+            if (maxFreqHz > 0.0 && effectivePoints * loopHz <= 2.12 * maxFreqHz)
+            {
+                int needed = (int)Math.Ceiling((2.15 * maxFreqHz) / loopHz);
+                if (needed > MaxTablePoints)
+                {
+                    result.Refusal = "Carrier/component frequency ("
+                        + maxFreqHz.ToString("0.###", CultureInfo.InvariantCulture)
+                        + " Hz) exceeds what a " + MaxTablePoints
+                        + "-point circular table can represent at loop rate "
+                        + loopHz.ToString("0.###", CultureInfo.InvariantCulture) + " Hz.";
+                    return result;
+                }
+                if (needed > effectivePoints) effectivePoints = needed;
+            }
+
+            double synthFs = effectivePoints * loopHz;
+            SignalRecipe synthRecipe = SignalRecipe.FromDict(recipe.ToDict());
+            ApplySampleRateRecursive(synthRecipe, synthFs);
+            if (synthRecipe.Kind == SignalRecipeKind.NoiseBand && synthRecipe.NoiseCutoffHz >= synthFs * 0.5)
+            {
+                synthRecipe.NoiseCutoffHz = synthFs * 0.45;
+            }
+
+            string validationError = synthRecipe.Validate();
+            if (validationError != null)
+            {
+                result.Refusal = validationError;
+                return result;
+            }
+
+            double[] rawVolts;
+            try
+            {
+                if (needsDual)
+                {
+                    DualChannelSource pair = SignalFactory.CreatePair(synthRecipe);
+                    double[][] both = pair.GeneratePair(effectivePoints);
+                    if (route == SignalLabDacRoute.ChannelB)
+                    {
+                        rawVolts = both[1];
+                    }
+                    else
+                    {
+                        rawVolts = new double[effectivePoints];
+                        for (int i = 0; i < effectivePoints; i++)
+                        {
+                            rawVolts[i] = both[0][i] + both[1][i];
+                        }
+                    }
+                }
+                else if (synthRecipe.Kind == SignalRecipeKind.Iq)
+                {
+                    DualChannelSource pair = SignalFactory.CreatePair(synthRecipe);
+                    rawVolts = pair.GeneratePair(effectivePoints)[0];
+                }
+                else
+                {
+                    ISampleSource single = SignalFactory.Create(synthRecipe);
+                    rawVolts = single.Generate(effectivePoints);
+                }
+            }
+            catch (Exception ex)
+            {
+                result.Refusal = ex.Message;
+                return result;
+            }
+
+            DacClock.DacClockPlan clock = DacClock.Solve(timclkHz, loopHz, effectivePoints, 1);
+            if (clock.Path == "refused")
+            {
+                result.ClockPlan = clock;
+                result.Refusal = clock.Refusal;
+                return result;
+            }
+
+            double dcBias = centerAtHalfVref ? (0.5 * vrefVolts) : 0.0;
+            var pinVolts = new double[effectivePoints];
+            double minV = double.PositiveInfinity;
+            double maxV = double.NegativeInfinity;
+            for (int i = 0; i < effectivePoints; i++)
+            {
+                double v = rawVolts[i] + dcBias;
+                pinVolts[i] = v;
+                if (v < minV) minV = v;
+                if (v > maxV) maxV = v;
+            }
+
+            int clipped;
+            ushort[] codes = DacClock.EncodeCodes(pinVolts, vrefVolts, 12, out clipped);
+
+            result.Ok = true;
+            result.TargetLoopHz = loopHz;
+            result.EffectivePoints = effectivePoints;
+            result.AppliedDcBiasVolts = dcBias;
+            result.MinPinVolts = minV;
+            result.MaxPinVolts = maxV;
+            result.ClippedCount = clipped;
+            result.ClockPlan = clock;
+            result.PinVolts = pinVolts;
+            result.Codes = codes;
+            result.Summary = FormatSummary(result);
+            return result;
+        }
+
+        private static string FormatSummary(SignalLabDacPlan plan)
+        {
+            DacClock.DacClockPlan c = plan.ClockPlan;
+            string freq = FormatHz(c.Fout);
+            string fs = FormatHz(c.Fs);
+            string err = c.Path == "exact"
+                ? "EXACT (0 ppm)"
+                : ("approx (" + c.ErrorPpm.ToString("+0.##;-0.##;0", CultureInfo.InvariantCulture) + " ppm)");
+            string clip = plan.ClippedCount > 0
+                ? (" · CLIPPED " + plan.ClippedCount + "/" + plan.EffectivePoints + " pts")
+                : "";
+            string spec = c.RateAboveSpec ? " · fs > 1 MS/s spec" : "";
+            double vMinClamped = Math.Max(0.0, Math.Min(plan.VrefVolts, plan.MinPinVolts));
+            double vMaxClamped = Math.Max(0.0, Math.Min(plan.VrefVolts, plan.MaxPinVolts));
+            return RouteLabel(plan.Route) + " · f_out " + freq + " (" + err + ") · "
+                + plan.EffectivePoints.ToString(CultureInfo.InvariantCulture) + " pts @ " + fs
+                + " (PSC=" + c.Psc + ", ARR=" + c.Arr + ") · pin "
+                + vMinClamped.ToString("0.00", CultureInfo.InvariantCulture) + ".."
+                + vMaxClamped.ToString("0.00", CultureInfo.InvariantCulture) + " V"
+                + clip + spec;
+        }
+
+        private static string FormatHz(double hz)
+        {
+            if (hz >= 1e6) return (hz / 1e6).ToString("0.######", CultureInfo.InvariantCulture) + " MHz";
+            if (hz >= 1e3) return (hz / 1e3).ToString("0.######", CultureInfo.InvariantCulture) + " kHz";
+            return hz.ToString("0.####", CultureInfo.InvariantCulture) + " Hz";
+        }
+
+        private static void ApplySampleRateRecursive(SignalRecipe r, double fs)
+        {
+            if (r == null) return;
+            r.SampleRateHz = fs;
+            if (r.Modulator != null) ApplySampleRateRecursive(r.Modulator, fs);
+            if (r.ChannelB != null) ApplySampleRateRecursive(r.ChannelB, fs);
+            if (r.Steps != null)
+            {
+                for (int i = 0; i < r.Steps.Count; i++)
+                {
+                    if (r.Steps[i] != null && r.Steps[i].Recipe != null)
+                    {
+                        ApplySampleRateRecursive(r.Steps[i].Recipe, fs);
+                    }
+                }
+            }
+        }
+
+        private static void ResolveLoopAndMaxFrequency(SignalRecipe recipe, SignalLabDacRoute route,
+            int requestedPoints, out double loopHz, out double maxFreqHz)
+        {
+            SignalRecipe primary = recipe;
+            if (route == SignalLabDacRoute.ChannelB && recipe.Kind != SignalRecipeKind.Iq && recipe.ChannelB != null)
+            {
+                primary = recipe.BuildChannelB();
+            }
+
+            double loopA;
+            double maxA;
+            ResolveSingleRecipeRates(primary, requestedPoints, out loopA, out maxA);
+
+            if (route == SignalLabDacRoute.SumAB && recipe.Kind != SignalRecipeKind.Iq && recipe.ChannelB != null)
+            {
+                SignalRecipe b = recipe.BuildChannelB();
+                double loopB;
+                double maxB;
+                ResolveSingleRecipeRates(b, requestedPoints, out loopB, out maxB);
+                maxFreqHz = Math.Max(maxA, maxB);
+                loopHz = CombineHarmonically(loopA, loopB);
+                return;
+            }
+
+            // Even when routing Channel B alone, SignalFactory.CreatePair validates
+            // Channel A at the shared SampleRateHz — keep maxFreqHz covering both.
+            if (route == SignalLabDacRoute.ChannelB && recipe.Kind != SignalRecipeKind.Iq)
+            {
+                double unusedLoop;
+                double otherMax;
+                ResolveSingleRecipeRates(recipe, requestedPoints, out unusedLoop, out otherMax);
+                maxFreqHz = Math.Max(maxA, otherMax);
+            }
+            else
+            {
+                maxFreqHz = maxA;
+            }
+            loopHz = loopA;
+        }
+
+        private static void ResolveSingleRecipeRates(SignalRecipe r, int requestedPoints,
+            out double loopHz, out double maxFreqHz)
+        {
+            loopHz = 1000.0;
+            maxFreqHz = 1000.0;
+            if (r == null) return;
+
+            switch (r.Kind)
+            {
+                case SignalRecipeKind.Tones:
+                    if (r.Tones != null && r.Tones.Count > 0)
+                    {
+                        double baseHz = 0.0;
+                        double hiHz = 0.0;
+                        for (int i = 0; i < r.Tones.Count; i++)
+                        {
+                            double f = r.Tones[i].FrequencyHz;
+                            if (f > hiHz) hiHz = f;
+                            if (f > 0.0)
+                            {
+                                baseHz = baseHz <= 0.0 ? f : CombineHarmonically(baseHz, f);
+                            }
+                        }
+                        if (baseHz > 0.0)
+                        {
+                            loopHz = baseHz;
+                            maxFreqHz = hiHz;
+                            return;
+                        }
+                    }
+                    loopHz = Math.Max(1.0, r.SampleRateHz / Math.Max(16, requestedPoints));
+                    maxFreqHz = loopHz;
+                    return;
+
+                case SignalRecipeKind.Harmonic:
+                    loopHz = r.HarmonicFundamentalHz > 0 ? r.HarmonicFundamentalHz : 1000.0;
+                    int hCount = r.HarmonicAmps != null && r.HarmonicAmps.Length > 0 ? r.HarmonicAmps.Length : 1;
+                    maxFreqHz = loopHz * hCount;
+                    return;
+
+                case SignalRecipeKind.Pwm:
+                    loopHz = r.PwmFrequencyHz > 0 ? r.PwmFrequencyHz : 1000.0;
+                    maxFreqHz = loopHz;
+                    return;
+
+                case SignalRecipeKind.Pulse:
+                    loopHz = r.PulsePeriodSec > 0 ? (1.0 / r.PulsePeriodSec) : 1000.0;
+                    maxFreqHz = loopHz;
+                    return;
+
+                case SignalRecipeKind.Sweep:
+                    if (r.SweepMode == SweepMode.List && r.SweepListHz != null && r.SweepListHz.Length > 0 && r.SweepDwellSec > 0)
+                    {
+                        loopHz = 1.0 / (r.SweepListHz.Length * r.SweepDwellSec);
+                        double hi = 0.0;
+                        for (int i = 0; i < r.SweepListHz.Length; i++)
+                            if (r.SweepListHz[i] > hi) hi = r.SweepListHz[i];
+                        maxFreqHz = hi;
+                        return;
+                    }
+                    if (r.SweepMode == SweepMode.Step && r.SweepStepCount > 1 && r.SweepDwellSec > 0)
+                    {
+                        loopHz = 1.0 / (r.SweepStepCount * r.SweepDwellSec);
+                        maxFreqHz = Math.Max(r.SweepStartHz, r.SweepEndHz);
+                        return;
+                    }
+                    loopHz = r.SweepPeriodSec > 0 ? (1.0 / r.SweepPeriodSec) : 10.0;
+                    maxFreqHz = Math.Max(r.SweepStartHz, r.SweepEndHz);
+                    return;
+
+                case SignalRecipeKind.Burst:
+                    loopHz = r.BurstPeriodSec > 0 ? (1.0 / r.BurstPeriodSec) : 100.0;
+                    double innerLoop;
+                    double innerMax;
+                    ResolveSingleRecipeRates(r.Modulator, requestedPoints, out innerLoop, out innerMax);
+                    maxFreqHz = Math.Max(loopHz, innerMax);
+                    return;
+
+                case SignalRecipeKind.Sequence:
+                    double totalSec = 0.0;
+                    double seqMax = 0.0;
+                    if (r.Steps != null)
+                    {
+                        for (int i = 0; i < r.Steps.Count; i++)
+                        {
+                            SequenceStepRecipe s = r.Steps[i];
+                            if (s != null && s.DurationSec > 0 && s.Repeats > 0)
+                            {
+                                totalSec += s.DurationSec * s.Repeats;
+                                double sl;
+                                double sm;
+                                ResolveSingleRecipeRates(s.Recipe, requestedPoints, out sl, out sm);
+                                if (sm > seqMax) seqMax = sm;
+                            }
+                        }
+                    }
+                    loopHz = totalSec > 0 ? (1.0 / totalSec) : 10.0;
+                    maxFreqHz = Math.Max(loopHz, seqMax);
+                    return;
+
+                case SignalRecipeKind.Am:
+                case SignalRecipeKind.Fm:
+                case SignalRecipeKind.Pm:
+                case SignalRecipeKind.Fsk:
+                case SignalRecipeKind.Bpsk:
+                case SignalRecipeKind.Ask:
+                case SignalRecipeKind.Sum:
+                case SignalRecipeKind.DsbSc:
+                case SignalRecipeKind.Qpsk:
+                    double modLoop;
+                    double modMax;
+                    ResolveSingleRecipeRates(r.Modulator, requestedPoints, out modLoop, out modMax);
+                    double hiCarrier = r.CarrierHz;
+                    if (r.Kind == SignalRecipeKind.Fm && r.DeviationHz > 0) hiCarrier += r.DeviationHz;
+                    if (r.Kind == SignalRecipeKind.Fsk && r.MarkHz > hiCarrier) hiCarrier = r.MarkHz;
+                    maxFreqHz = Math.Max(hiCarrier, modMax);
+                    if (r.Modulator != null && modLoop > 0 && hiCarrier / modLoop <= 128.0)
+                    {
+                        loopHz = CombineHarmonically(hiCarrier, modLoop);
+                    }
+                    else
+                    {
+                        loopHz = hiCarrier > 0 ? hiCarrier : 1000.0;
+                    }
+                    return;
+
+                case SignalRecipeKind.MultiFsk:
+                    double hiFsk = 1000.0;
+                    if (r.FskTonesHz != null)
+                    {
+                        for (int i = 0; i < r.FskTonesHz.Length; i++)
+                            if (r.FskTonesHz[i] > hiFsk) hiFsk = r.FskTonesHz[i];
+                    }
+                    double mfLoop;
+                    double mfMax;
+                    ResolveSingleRecipeRates(r.Modulator, requestedPoints, out mfLoop, out mfMax);
+                    maxFreqHz = Math.Max(hiFsk, mfMax);
+                    loopHz = (r.Modulator != null && mfLoop > 0 && hiFsk / mfLoop <= 128.0)
+                        ? CombineHarmonically(hiFsk, mfLoop) : hiFsk;
+                    return;
+
+                case SignalRecipeKind.Iq:
+                    double sym = r.SymbolRateHz > 0 ? r.SymbolRateHz : 1000.0;
+                    loopHz = Math.Max(1.0, sym / 16.0);
+                    maxFreqHz = sym;
+                    return;
+
+                case SignalRecipeKind.Prbs:
+                    double bitRate = r.PrbsBitRateHz > 0 ? r.PrbsBitRateHz : 1000.0;
+                    int seqBits = r.PrbsOrder <= 7 ? ((1 << Math.Max(2, r.PrbsOrder)) - 1) : 64;
+                    loopHz = bitRate / seqBits;
+                    maxFreqHz = bitRate;
+                    return;
+
+                case SignalRecipeKind.Arbitrary:
+                    int tblLen = r.Table != null && r.Table.Length >= 16 ? r.Table.Length : Math.Max(16, requestedPoints);
+                    loopHz = Math.Max(1.0, r.SampleRateHz / tblLen);
+                    maxFreqHz = loopHz;
+                    return;
+
+                case SignalRecipeKind.Library:
+                    int libLen = r.LibraryPoints >= 16 ? r.LibraryPoints : Math.Max(16, requestedPoints);
+                    loopHz = Math.Max(1.0, r.SampleRateHz / libLen);
+                    maxFreqHz = loopHz;
+                    return;
+
+                default: // NoiseBand, etc.
+                    loopHz = Math.Max(1.0, r.SampleRateHz / Math.Max(16, requestedPoints));
+                    maxFreqHz = loopHz;
+                    return;
+            }
+        }
+
+        /// <summary>Find a clean fundamental period covering both f1 and f2 when
+        /// their ratio is a small rational (<= 16 cycles of the lower tone);
+        /// otherwise fall back to the lower frequency.</summary>
+        private static double CombineHarmonically(double f1, double f2)
+        {
+            if (f1 <= 0) return f2;
+            if (f2 <= 0) return f1;
+            double lo = Math.Min(f1, f2);
+            double hi = Math.Max(f1, f2);
+            for (int k = 1; k <= 16; k++)
+            {
+                double f0 = lo / k;
+                double m = hi / f0;
+                if (Math.Abs(m - Math.Round(m)) <= 1e-4 && m <= 256.0)
+                {
+                    return f0;
+                }
+            }
+            return lo;
+        }
+    }
+}

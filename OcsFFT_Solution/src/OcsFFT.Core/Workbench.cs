@@ -152,7 +152,7 @@ namespace Enf.OcsFFT.Core
             return id;
         }
 
-        /// <summary>R175: Ground-truth provenance tier of each workbench instrument.</summary>
+        /// <summary>R175 / R176 / R177: Ground-truth provenance tier of each workbench instrument.</summary>
         public static WorkbenchInstrumentTier TierOf(string id)
         {
             string resolved = ResolveActiveId(id);
@@ -163,13 +163,15 @@ namespace Enf.OcsFFT.Core
                 case DigitalScope:
                 case FftAnalyzer:
                 case ArbEditor:
+                case SignalLab:
+                case MixedSignal:
                     return WorkbenchInstrumentTier.HardwareBoard;
 
                 case Console:
                 case Dashboard:
-                case SignalLab:
                 case Spectrogram:
                 case TestSequences:
+                case MeasurementSuite:
                     return WorkbenchInstrumentTier.LiveTapOrSerial;
 
                 case EyeJitter:
@@ -183,8 +185,6 @@ namespace Enf.OcsFFT.Core
                 case AudioAnalyzer:
                     return WorkbenchInstrumentTier.FileAnalysis;
 
-                case MixedSignal:
-                case MeasurementSuite:
                 case FraBode:
                 case FilterDesigner:
                 case Correlation:

@@ -41084,15 +41084,18 @@ steps:
                     && LogicLaws.PortGroupName(7) == "Port D" && LogicLaws.PortGroupBadge(12) == "D",
                     "R174.12: 240 MHz TIM4 quantization, 10 kS/s..20 MS/s window, and 7+6 port badges hold");
 
-                // ---- R175: Honest Workbench provenance & simulation quarantine
-                SelfTest.Check(WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.HardwareBoard) == 5
+                // ---- R175 / R176 / R177: Honest Workbench provenance & simulation quarantine
+                SelfTest.Check(WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.HardwareBoard) == 7
                     && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.LiveTapOrSerial) == 5
                     && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.FileAnalysis) == 9
-                    && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.SimulationDemo) == 8
+                    && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.SimulationDemo) == 6
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.LogicAnalyzer) == "HW"
+                    && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.SignalLab) == "HW"
+                    && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.MixedSignal) == "HW"
+                    && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.MeasurementSuite) == "LIVE"
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.FraBode) == "SIM"
                     && WorkbenchInstruments.ResolveActiveId(WorkbenchInstruments.PatternOut) == WorkbenchInstruments.DigitalScope,
-                    "R175: Honest Workbench classifies all 27 rail instruments (5 HW + 5 LIVE + 9 FILE + 8 SIM) and redirects retired PatternOut");
+                    "R175: Honest Workbench classifies all 27 rail instruments (7 HW + 5 LIVE + 9 FILE + 6 SIM) and redirects retired PatternOut");
 
                 // ---- R174.3: what a pattern really plays
                 // His doubt: is the frequency on the screen the frequency on
@@ -41250,16 +41253,86 @@ steps:
                     "R155: a dry-run plan is labelled as such (never mistaken for a real send)", plan);
 
                 // ---- R174.11: pure preset lookup + custom-rate survival + close release
-                SelfTest.Check(LogicLaws.PresetRatesHz.Length == 10
+                SelfTest.Check(LogicLaws.PresetRatesHz.Length == 12
                     && Math.Abs(LogicLaws.PresetRateAt(0) - 1000000.0) < 0.5
                     && Math.Abs(LogicLaws.PresetRateAt(3) - 10000000.0) < 0.5
-                    && Math.Abs(LogicLaws.PresetRateAt(9) - 1000.0) < 0.5
+                    && Math.Abs(LogicLaws.PresetRateAt(4) - 20000000.0) < 0.5
+                    && Math.Abs(LogicLaws.PresetRateAt(10) - 10000.0) < 0.5
+                    && Math.Abs(LogicLaws.PresetRateAt(11) - 1000.0) < 0.5
                     && LogicLaws.ExactPresetIndex(2000000.0) == 1
+                    && LogicLaws.ExactPresetIndex(20000000.0) == 4
                     && LogicLaws.ExactPresetIndex(1500000.0) == -1
                     && LogicLaws.NearestPresetIndex(10000000.0) == 3
                     && LogicLaws.NearestPresetIndex(1400000.0) == 0
                     && LogicLaws.NearestPresetIndex(1600000.0) == 1,
                     "R174.11: preset rate lookup is pure in Core (no ComboBox mutation loop, custom rates stay distinct)");
+
+                // ---- R176: Signal Lab -> real STM32H743 PA4/PA5 DAC planner
+                var dacRecipe = new SignalRecipe
+                {
+                    Kind = SignalRecipeKind.Tones,
+                    SampleRateHz = 48000.0,
+                    Tones = new System.Collections.Generic.List<ToneRecipe>
+                    {
+                        new ToneRecipe { FrequencyHz = 1000.0, Amplitude = 1.0, Shape = WaveShape.Sine }
+                    },
+                    ChannelB = new SignalRecipe
+                    {
+                        Kind = SignalRecipeKind.Tones,
+                        SampleRateHz = 48000.0,
+                        Tones = new System.Collections.Generic.List<ToneRecipe>
+                        {
+                            new ToneRecipe { FrequencyHz = 2000.0, Amplitude = 0.5, Shape = WaveShape.Sine }
+                        }
+                    }
+                };
+                SignalLabDacPlan dacA = SignalLabDacPlanner.Plan(
+                    dacRecipe, SignalLabDacPlanner.RouteFromLabel("Channel A"), 1000, 3.3, true);
+                SignalLabDacPlan dacB = SignalLabDacPlanner.Plan(
+                    dacRecipe, SignalLabDacPlanner.RouteFromLabel("Channel B"), 1000, 3.3, true);
+                SignalLabDacPlan dacSum = SignalLabDacPlanner.Plan(
+                    dacRecipe, SignalLabDacPlanner.RouteFromLabel("A + B (sum)"), 1000, 3.3, true);
+                SignalLabDacPlan dacOff = SignalLabDacPlanner.Plan(
+                    dacRecipe, SignalLabDacPlanner.RouteFromLabel("Off (silent)"), 1000, 3.3, true);
+                SelfTest.Check(dacA.Ok && dacA.ClockPlan.Path == "exact"
+                    && Math.Abs(dacA.ClockPlan.Fout - 1000.0) < 1e-6
+                    && dacA.ClippedCount == 0 && dacA.Codes.Length == 1000
+                    && dacB.Ok && Math.Abs(dacB.ClockPlan.Fout - 2000.0) < 1e-6
+                    && dacB.EffectivePoints == 500 && !dacB.ClockPlan.RateAboveSpec
+                    && dacSum.Ok && Math.Abs(dacSum.ClockPlan.Fout - 1000.0) < 1e-6
+                    && !dacOff.Ok
+                    && SignalLabDacPlanner.RouteFromComboIndex(2) == SignalLabDacRoute.SumAB,
+                    "R176: SignalLabDacPlanner synthesizes zero-seam PA4/PA5 tables, caps fs <= 1 MS/s, and solves exact 240 MHz TIM6/TIM7 dividers");
+
+                // ---- R177: Mixed-Signal real stream alignment + UnifiedCapture (.enfcap) import
+                var msoA = new double[][] { new double[] { -1.0, 0.0, 1.0, 0.0 } };
+                var msoWords = new uint[] { 0x0001u, 0x0080u, 0x1FFFu, 0x0000u, 0x0001u, 0x0080u, 0x1FFFu, 0x0000u };
+                string msoNote;
+                MixedCapture alignedMso = MixedCapture.AlignStreams(msoA, 100000.0, msoWords, 200000.0, 13, 64, out msoNote);
+                var unifiedMso = new Enf.OcsFFT.Core.Capture.UnifiedCapture();
+                unifiedMso.Analog.Add(new Enf.OcsFFT.Core.Capture.AnalogChannel
+                {
+                    Name = "CH1",
+                    SampleRateHz = 100000.0,
+                    ProbeScale = 10.0,
+                    Samples = new double[] { 0.1, 0.2, 0.3, 0.4 }
+                });
+                unifiedMso.Digital.Add(new Enf.OcsFFT.Core.Capture.DigitalGroup
+                {
+                    Name = "LA",
+                    SampleRateHz = 100000.0,
+                    LaneCount = 13,
+                    Words = new uint[] { 1u, 2u, 4u, 8u }
+                });
+                string uniNote;
+                MixedCapture fromUni = MixedCapture.FromUnified(unifiedMso, 64, out uniNote);
+                SelfTest.Check(alignedMso.SampleRateHz == 200000.0
+                    && alignedMso.LaneCount == 13
+                    && alignedMso.Level(7, 1) == 1
+                    && fromUni.SampleCount == 4
+                    && Math.Abs(fromUni.Analog[0][3] - 4.0) < 1e-9
+                    && fromUni.Level(3, 3) == 1,
+                    "R177: MixedCapture aligns multi-rate analog + 13-lane STM32H743 digital streams and imports .enfcap UnifiedCapture");
             }
         }
     }

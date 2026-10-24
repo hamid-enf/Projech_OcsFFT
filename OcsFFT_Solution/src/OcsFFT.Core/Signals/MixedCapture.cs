@@ -91,6 +91,184 @@ namespace Enf.OcsFFT.Core.Signals
             if (sample < 0 || sample >= Words.Length) throw new ArgumentOutOfRangeException("sample");
             return (int)((Words[sample] >> lane) & 1u);
         }
+
+        /// <summary>R177: Align real analog channels (at analogSampleRateHz) and
+        /// real packed digital words (at digitalSampleRateHz) onto a single shared
+        /// timebase grid (up to maxSamples) using linear interpolation on analog
+        /// volts and exact zero-order-hold (ZOH) on digital logic words.</summary>
+        public static MixedCapture AlignStreams(
+            double[][] analogChannels, double analogSampleRateHz,
+            uint[] digitalWords, double digitalSampleRateHz, int laneCount,
+            int maxSamples, out string note)
+        {
+            if (maxSamples < 16) maxSamples = 16;
+            bool hasAnalog = analogChannels != null && analogChannels.Length > 0
+                && analogChannels[0] != null && analogChannels[0].Length > 0
+                && analogSampleRateHz > 0 && !double.IsNaN(analogSampleRateHz) && !double.IsInfinity(analogSampleRateHz);
+            bool hasDigital = digitalWords != null && digitalWords.Length > 0
+                && digitalSampleRateHz > 0 && !double.IsNaN(digitalSampleRateHz) && !double.IsInfinity(digitalSampleRateHz);
+
+            if (!hasAnalog && !hasDigital)
+            {
+                throw new InvalidOperationException("Neither analog nor digital samples are available to align.");
+            }
+
+            if (hasAnalog && hasDigital)
+            {
+                int aCount = Math.Min(MaxAnalogChannels, analogChannels.Length);
+                int aMinLen = analogChannels[0].Length;
+                for (int c = 1; c < aCount; c++)
+                {
+                    if (analogChannels[c] == null || analogChannels[c].Length == 0)
+                    {
+                        aCount = c;
+                        break;
+                    }
+                    if (analogChannels[c].Length < aMinLen) aMinLen = analogChannels[c].Length;
+                }
+                double aSpan = aMinLen / analogSampleRateHz;
+                double dSpan = digitalWords.Length / digitalSampleRateHz;
+                double spanSec = Math.Min(aSpan, dSpan);
+                double commonFs = Math.Max(analogSampleRateHz, digitalSampleRateHz);
+                int n = (int)Math.Floor(spanSec * commonFs);
+                if (n < 1) n = Math.Min(maxSamples, Math.Min(aMinLen, digitalWords.Length));
+                if (n > maxSamples) n = maxSamples;
+                if (n < 1) n = 1;
+
+                var alignedAnalog = new double[aCount][];
+                for (int c = 0; c < aCount; c++) alignedAnalog[c] = new double[n];
+                var alignedWords = new uint[n];
+
+                for (int i = 0; i < n; i++)
+                {
+                    double t = i / commonFs;
+                    double aPos = t * analogSampleRateHz;
+                    int aIdx = (int)Math.Floor(aPos);
+                    double frac = aPos - aIdx;
+                    if (aIdx < 0) { aIdx = 0; frac = 0.0; }
+                    if (aIdx >= aMinLen - 1) { aIdx = aMinLen - 1; frac = 0.0; }
+                    int aNext = aIdx + 1 < aMinLen ? aIdx + 1 : aIdx;
+                    for (int c = 0; c < aCount; c++)
+                    {
+                        double v0 = analogChannels[c][aIdx];
+                        double v1 = analogChannels[c][aNext];
+                        alignedAnalog[c][i] = v0 + (v1 - v0) * frac;
+                    }
+
+                    int dIdx = (int)Math.Floor(t * digitalSampleRateHz);
+                    if (dIdx < 0) dIdx = 0;
+                    if (dIdx >= digitalWords.Length) dIdx = digitalWords.Length - 1;
+                    alignedWords[i] = digitalWords[dIdx];
+                }
+
+                int lanes = Math.Max(1, Math.Min(MaxLanes, laneCount));
+                note = "live/aligned MSO (" + aCount + " analog + " + lanes + " digital)";
+                return new MixedCapture(alignedAnalog, alignedWords, commonFs, lanes);
+            }
+
+            if (hasAnalog)
+            {
+                int aCount = Math.Min(MaxAnalogChannels, analogChannels.Length);
+                int aMinLen = analogChannels[0].Length;
+                for (int c = 1; c < aCount; c++)
+                {
+                    if (analogChannels[c] == null || analogChannels[c].Length == 0) { aCount = c; break; }
+                    if (analogChannels[c].Length < aMinLen) aMinLen = analogChannels[c].Length;
+                }
+                int n = Math.Min(maxSamples, aMinLen);
+                var trimmedAnalog = new double[aCount][];
+                var mids = new double[aCount];
+                for (int c = 0; c < aCount; c++)
+                {
+                    trimmedAnalog[c] = new double[n];
+                    int offset = analogChannels[c].Length - n;
+                    Array.Copy(analogChannels[c], offset, trimmedAnalog[c], 0, n);
+                    double lo = trimmedAnalog[c][0];
+                    double hi = trimmedAnalog[c][0];
+                    for (int i = 1; i < n; i++)
+                    {
+                        double v = trimmedAnalog[c][i];
+                        if (v < lo) lo = v;
+                        if (v > hi) hi = v;
+                    }
+                    mids[c] = 0.5 * (lo + hi);
+                }
+                var compWords = new uint[n];
+                for (int i = 0; i < n; i++)
+                {
+                    uint w = 0u;
+                    for (int c = 0; c < aCount; c++)
+                    {
+                        if (trimmedAnalog[c][i] >= mids[c]) w |= (1u << c);
+                    }
+                    compWords[i] = w;
+                }
+                note = "analog capture + auto-threshold comparator lanes (digital LA idle)";
+                return new MixedCapture(trimmedAnalog, compWords, analogSampleRateHz, aCount);
+            }
+
+            // Digital-only capture: synthesize 3.3 V logic monitor traces for D0/D1.
+            int dn = Math.Min(maxSamples, digitalWords.Length);
+            int dOffset = digitalWords.Length - dn;
+            var dSlice = new uint[dn];
+            Array.Copy(digitalWords, dOffset, dSlice, 0, dn);
+            int dLanes = Math.Max(1, Math.Min(MaxLanes, laneCount));
+            int monCount = Math.Min(2, dLanes);
+            var monAnalog = new double[monCount][];
+            for (int c = 0; c < monCount; c++)
+            {
+                monAnalog[c] = new double[dn];
+                for (int i = 0; i < dn; i++)
+                {
+                    monAnalog[c][i] = ((dSlice[i] >> c) & 1u) != 0 ? 3.3 : 0.0;
+                }
+            }
+            note = "board digital LA capture (analog scope tap idle — showing 3.3 V D0/D1 monitor)";
+            return new MixedCapture(monAnalog, dSlice, digitalSampleRateHz, dLanes);
+        }
+
+        /// <summary>R177: Build a MixedCapture directly from a UnifiedCapture (.enfcap v1 or v2).</summary>
+        public static MixedCapture FromUnified(Enf.OcsFFT.Core.Capture.UnifiedCapture unified,
+            int maxSamples, out string note)
+        {
+            if (unified == null) throw new ArgumentNullException("unified");
+            double[][] analog = null;
+            double analogFs = 0.0;
+            if (unified.Analog != null && unified.Analog.Count > 0)
+            {
+                int count = Math.Min(MaxAnalogChannels, unified.Analog.Count);
+                analog = new double[count][];
+                analogFs = unified.Analog[0].SampleRateHz;
+                for (int c = 0; c < count; c++)
+                {
+                    Enf.OcsFFT.Core.Capture.AnalogChannel ch = unified.Analog[c];
+                    double scale = ch.ProbeScale == 0.0 ? 1.0 : ch.ProbeScale;
+                    if (Math.Abs(scale - 1.0) < 1e-12)
+                    {
+                        analog[c] = ch.Samples;
+                    }
+                    else
+                    {
+                        var scaled = new double[ch.Samples.Length];
+                        for (int i = 0; i < scaled.Length; i++) scaled[i] = ch.Samples[i] * scale;
+                        analog[c] = scaled;
+                    }
+                }
+            }
+
+            uint[] words = null;
+            double digitalFs = 0.0;
+            int lanes = 1;
+            if (unified.Digital != null && unified.Digital.Count > 0)
+            {
+                Enf.OcsFFT.Core.Capture.DigitalGroup g = unified.Digital[0];
+                words = g.Words;
+                digitalFs = g.SampleRateHz;
+                lanes = g.LaneCount > 0 ? g.LaneCount : 13;
+            }
+
+            return AlignStreams(analog, analogFs, words, digitalFs, lanes, maxSamples, out note);
+        }
     }
 
     /// <summary>The coherent mixed-signal demo — the analog channels and

@@ -937,7 +937,7 @@
                         </WrapPanel>
                         <TextBlock x:Name="OutputAssignmentText" FontSize="11" Margin="0,6,0,0"
                                    TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}"
-                                   Text="AO1 ← Channel A · AO2 ← Channel B — the transport epoch (Phase 7) will carry exactly this assignment. Today the lab saves (.enfcap / recipe) and simulates (chart, speaker, digital lanes); nothing pretends to send." />
+                                   Text="AO1 ← Channel A · AO2 ← Channel B — nothing pretends to send automatically; use Board DAC Output below to upload onto STM32H743 PA4 / PA5." />
                         <!-- R222 (SL-8): the LOAD + the honest amplitude readout —
                              what the assignment actually delivers into the load. -->
                         <WrapPanel Margin="0,6,0,0">
@@ -956,6 +956,51 @@
                         <TextBlock x:Name="OutputLevelText" FontSize="11" Margin="0,6,0,0"
                                    TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}"
                                    Text="Level: build a recipe to see what it delivers (Vpp SI + dBm into the load)." />
+
+                        <!-- R176: REAL STM32H743 BOARD DAC OUTPUT (PA4 = AO1 / DAC1, PA5 = AO2 / DAC2) -->
+                        <TextBlock Text="BOARD DAC OUTPUT (STM32H743 · PA4 = AO1 · PA5 = AO2)"
+                                   Margin="0,10,0,0" FontWeight="SemiBold" FontSize="11.5" />
+                        <WrapPanel Margin="0,6,0,0">
+                            <TextBlock Text="Vref:" VerticalAlignment="Center" Margin="0,0,4,0"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBox x:Name="BoardDacVrefBox" Width="46" Text="3.3"
+                                     ToolTip="STM32H743 DAC reference voltage Vref+ in volts (default 3.3 V)." />
+                            <TextBlock Text="V" VerticalAlignment="Center" Margin="3,0,10,0"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <TextBlock Text="Table:" VerticalAlignment="Center" Margin="0,0,4,0"
+                                       Foreground="{DynamicResource Brush.TextDim}" />
+                            <ComboBox x:Name="BoardDacPointsCombo" Width="88"
+                                      ToolTip="Circular DMA table points per loop (automatically capped when N × f_loop exceeds the 1 MS/s buffered DAC spec).">
+                                <ComboBoxItem Content="250 pts" />
+                                <ComboBoxItem Content="500 pts" />
+                                <ComboBoxItem Content="1000 pts" IsSelected="True" />
+                                <ComboBoxItem Content="2000 pts" />
+                                <ComboBoxItem Content="4096 pts" />
+                            </ComboBox>
+                            <CheckBox x:Name="BoardDacCenterCheck" Content="Center +Vref/2"
+                                      IsChecked="True" Margin="10,0,0,0" VerticalAlignment="Center"
+                                      ToolTip="Bias bipolar signals by +Vref/2 (+1.65 V) so negative half-cycles play cleanly inside 0..Vref without clipping." />
+                        </WrapPanel>
+                        <WrapPanel Margin="0,6,0,0">
+                            <Button x:Name="SendAo1DacButton" Content="→ DAC1 (PA4)" MinWidth="96"
+                                    Click="OnSendAo1BoardDac"
+                                    ToolTip="Upload the AO1 assignment to STM32H743 DAC1 (PA4) via circular DMA + TIM6." />
+                            <Button x:Name="SendAo2DacButton" Content="→ DAC2 (PA5)" MinWidth="96" Margin="6,0,0,0"
+                                    Click="OnSendAo2BoardDac"
+                                    ToolTip="Upload the AO2 assignment to STM32H743 DAC2 (PA5) via circular DMA + TIM7." />
+                            <Button x:Name="SendBothSyncDacButton" Content="→ Both + Sync" MinWidth="104" Margin="6,0,0,0"
+                                    Click="OnSendBothBoardDac"
+                                    ToolTip="Upload AO1 → PA4 and AO2 → PA5, then snap both circular DMA channels + TIM6/TIM7 to sample 0 simultaneously (SET_DAC_SYNC)." />
+                            <Button x:Name="StopAo1DacButton" Content="■ PA4" MinWidth="62" Margin="8,0,0,0"
+                                    Click="OnStopAo1BoardDac"
+                                    ToolTip="Stop STM32H743 DAC1 (PA4) output." />
+                            <Button x:Name="StopAo2DacButton" Content="■ PA5" MinWidth="62" Margin="6,0,0,0"
+                                    Click="OnStopAo2BoardDac"
+                                    ToolTip="Stop STM32H743 DAC2 (PA5) output." />
+                        </WrapPanel>
+                        <TextBlock x:Name="BoardDacStatusText" FontSize="11" Margin="0,6,0,0"
+                                   TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}"
+                                   Text="Board DAC idle — choose AO1 / AO2 routing above and click → DAC1 (PA4), → DAC2 (PA5), or → Both + Sync (auto-opens STM32H743 session)." />
 
                         <!-- SL-2 (R216, ENF's explicit want): SPEAKER PLAYBACK —
                              the audition. Per-channel routing (AO1 -> left,

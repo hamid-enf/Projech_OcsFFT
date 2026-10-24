@@ -3204,19 +3204,232 @@ namespace Enf.OcsFFT.App.Views
             OutputLevelText.Text = text;
         }
 
-        /// <summary>R219 (ENF: "which signal gets transferred?"): the
-        /// per-DAC output assignment — the contract the transport epoch
-        /// (Phase 7) will execute. Nothing sends today; the summary says
-        /// exactly that, honestly.</summary>
+        /// <summary>R219 / R176: the per-DAC output assignment — maps AO1 (PA4)
+        /// and AO2 (PA5) to Channel A, Channel B, A + B (sum), or Off. Changing
+        /// the dropdown never silently mutates the pin until the user clicks
+        /// → DAC1 / → DAC2 / → Both + Sync.</summary>
         private void OnOutputAssignmentChanged(object sender, SelectionChangedEventArgs e)
         {
             if (OutputAssignmentText == null) return;   // during InitializeComponent
             if (Ao1SourceCombo == null || Ao2SourceCombo == null) return;
             string ao1 = ((System.Windows.Controls.ComboBoxItem)Ao1SourceCombo.SelectedItem)?.Content?.ToString();
             string ao2 = ((System.Windows.Controls.ComboBoxItem)Ao2SourceCombo.SelectedItem)?.Content?.ToString();
-            OutputAssignmentText.Text = "AO1 ← " + ao1 + " · AO2 ← " + ao2
-                + " — the transport epoch (Phase 7) will carry exactly this assignment. Today the lab saves (.enfcap / recipe) and simulates (chart, speaker, digital lanes); nothing pretends to send.";
+            OutputAssignmentText.Text = "AO1 (PA4) ← " + ao1 + " · AO2 (PA5) ← " + ao2
+                + " — nothing pretends to send automatically; click → DAC1 (PA4), → DAC2 (PA5), or → Both + Sync below to program the STM32H743 DAC.";
             UpdateOutputLevelText();
+        }
+
+        private bool _boardDacBusy;
+
+        private void SetBoardDacButtonsEnabled(bool enabled)
+        {
+            if (SendAo1DacButton != null) SendAo1DacButton.IsEnabled = enabled;
+            if (SendAo2DacButton != null) SendAo2DacButton.IsEnabled = enabled;
+            if (SendBothSyncDacButton != null) SendBothSyncDacButton.IsEnabled = enabled;
+            if (StopAo1DacButton != null) StopAo1DacButton.IsEnabled = enabled;
+            if (StopAo2DacButton != null) StopAo2DacButton.IsEnabled = enabled;
+        }
+
+        private int SelectedBoardDacPoints()
+        {
+            if (BoardDacPointsCombo == null) return SignalLabDacPlanner.DefaultPoints;
+            switch (BoardDacPointsCombo.SelectedIndex)
+            {
+                case 0: return 250;
+                case 1: return 500;
+                case 2: return 1000;
+                case 3: return 2000;
+                case 4: return 4096;
+                default: return SignalLabDacPlanner.DefaultPoints;
+            }
+        }
+
+        private SignalLabDacRoute SelectedRouteForCombo(ComboBox combo)
+        {
+            if (combo == null) return SignalLabDacRoute.Off;
+            var item = combo.SelectedItem as ComboBoxItem;
+            string label = item != null && item.Content != null ? item.Content.ToString() : "";
+            SignalLabDacRoute byLabel = SignalLabDacPlanner.RouteFromLabel(label);
+            if (byLabel != SignalLabDacRoute.Off || label.IndexOf("Off", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return byLabel;
+            }
+            return SignalLabDacPlanner.RouteFromComboIndex(combo.SelectedIndex);
+        }
+
+        private void OnSendAo1BoardDac(object sender, RoutedEventArgs e)
+        {
+            UploadBoardDac(true, false);
+        }
+
+        private void OnSendAo2BoardDac(object sender, RoutedEventArgs e)
+        {
+            UploadBoardDac(false, true);
+        }
+
+        private void OnSendBothBoardDac(object sender, RoutedEventArgs e)
+        {
+            UploadBoardDac(true, true);
+        }
+
+        private void OnStopAo1BoardDac(object sender, RoutedEventArgs e)
+        {
+            StopBoardDacPin(0);
+        }
+
+        private void OnStopAo2BoardDac(object sender, RoutedEventArgs e)
+        {
+            StopBoardDacPin(1);
+        }
+
+        private void UploadBoardDac(bool sendAo1, bool sendAo2)
+        {
+            if (_boardDacBusy) return;
+            string held = Workbench.Current.DisabledReason(WorkbenchInstruments.SignalLab);
+            if (held != null)
+            {
+                BoardDacStatusText.Text = "\u26a0 Signal Lab DAC held down: " + held
+                    + " — untick Max performance in the Logic Analyzer to re-enable PA4 / PA5 DAC output.";
+                return;
+            }
+
+            string recipeError;
+            SignalRecipe recipe = BuildRecipe(out recipeError);
+            if (recipe == null)
+            {
+                BoardDacStatusText.Text = "Board DAC refused — recipe invalid: " + (recipeError ?? "unknown error");
+                return;
+            }
+
+            double vref;
+            if (!double.TryParse(BoardDacVrefBox != null ? BoardDacVrefBox.Text : "3.3",
+                NumberStyles.Float, CultureInfo.InvariantCulture, out vref) || vref <= 0.1 || vref > 10.0)
+            {
+                BoardDacStatusText.Text = "Board DAC refused — Vref must be a number in (0.1 .. 10.0] V (e.g. 3.3).";
+                return;
+            }
+
+            int reqPoints = SelectedBoardDacPoints();
+            bool centerHalf = BoardDacCenterCheck != null && BoardDacCenterCheck.IsChecked == true;
+
+            SignalLabDacPlan plan1 = null;
+            SignalLabDacPlan plan2 = null;
+            if (sendAo1)
+            {
+                SignalLabDacRoute r1 = SelectedRouteForCombo(Ao1SourceCombo);
+                plan1 = SignalLabDacPlanner.Plan(recipe, r1, reqPoints, vref, centerHalf);
+                if (!plan1.Ok)
+                {
+                    BoardDacStatusText.Text = "AO1 (PA4) refused — " + plan1.Refusal;
+                    return;
+                }
+            }
+            if (sendAo2)
+            {
+                SignalLabDacRoute r2 = SelectedRouteForCombo(Ao2SourceCombo);
+                plan2 = SignalLabDacPlanner.Plan(recipe, r2, reqPoints, vref, centerHalf);
+                if (!plan2.Ok)
+                {
+                    BoardDacStatusText.Text = "AO2 (PA5) refused — " + plan2.Refusal;
+                    return;
+                }
+            }
+
+            var app = Application.Current as App;
+            EnfBoardSettings link = app != null && app.Config != null
+                ? app.Config.EnfBoard : new EnfBoardSettings();
+
+            _boardDacBusy = true;
+            SetBoardDacButtonsEnabled(false);
+            BoardDacStatusText.Text = "Uploading to STM32H743 DAC (" + link.Port + ")\u2026";
+
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate
+            {
+                string verdict;
+                bool ok1 = false;
+                bool ok2 = false;
+                try
+                {
+                    Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.Device
+                        ?? Enf.OcsFFT.App.Services.BoardSession.EnsureOpen(link);
+                    var parts = new List<string>();
+                    if (plan1 != null)
+                    {
+                        Enf.OcsFFT.Transport.EnfDacEcho e1 = board.SetDacWaveform(
+                            0, plan1.Codes, plan1.ClockPlan.Psc, plan1.ClockPlan.Arr, plan1.TargetLoopHz);
+                        ok1 = e1.Received == e1.Points;
+                        parts.Add("PA4 RUNNING (" + plan1.Summary + ")");
+                    }
+                    if (plan2 != null)
+                    {
+                        Enf.OcsFFT.Transport.EnfDacEcho e2 = board.SetDacWaveform(
+                            1, plan2.Codes, plan2.ClockPlan.Psc, plan2.ClockPlan.Arr, plan2.TargetLoopHz);
+                        ok2 = e2.Received == e2.Points;
+                        parts.Add("PA5 RUNNING (" + plan2.Summary + ")");
+                    }
+                    if (plan1 != null && plan2 != null)
+                    {
+                        int syncMask = board.SetDacSync();
+                        parts.Add("SYNC mask=" + syncMask + " (phase-aligned @ sample 0)");
+                    }
+                    verdict = "Board DAC: " + string.Join("  |  ", parts.ToArray());
+                }
+                catch (Exception ex)
+                {
+                    verdict = "Board DAC upload failed: " + ex.Message;
+                }
+
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    _boardDacBusy = false;
+                    SetBoardDacButtonsEnabled(true);
+                    if (ok1 && plan1 != null)
+                    {
+                        Enf.OcsFFT.App.Services.ScopeTapHub.ReportAwgLive(
+                            0, plan1.ClockPlan.Fout, plan1.ClockPlan.Path == "exact");
+                    }
+                    if (ok2 && plan2 != null)
+                    {
+                        Enf.OcsFFT.App.Services.ScopeTapHub.ReportAwgLive(
+                            1, plan2.ClockPlan.Fout, plan2.ClockPlan.Path == "exact");
+                    }
+                    BoardDacStatusText.Text = verdict;
+                }));
+            });
+        }
+
+        private void StopBoardDacPin(int channel)
+        {
+            if (_boardDacBusy) return;
+            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.Device;
+            if (board == null)
+            {
+                BoardDacStatusText.Text = "Board DAC: session is not open — nothing playing on "
+                    + (channel == 0 ? "PA4" : "PA5") + ".";
+                return;
+            }
+            _boardDacBusy = true;
+            SetBoardDacButtonsEnabled(false);
+            string pinLabel = channel == 0 ? "DAC1 (PA4)" : "DAC2 (PA5)";
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate
+            {
+                string verdict;
+                try
+                {
+                    board.SetDacStop(channel);
+                    verdict = "Board DAC: " + pinLabel + " parked cleanly.";
+                }
+                catch (Exception ex)
+                {
+                    verdict = "Board DAC stop failed (" + pinLabel + "): " + ex.Message;
+                }
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    _boardDacBusy = false;
+                    SetBoardDacButtonsEnabled(true);
+                    BoardDacStatusText.Text = verdict;
+                }));
+            });
         }
 
         /// <summary>Swap the preview between the time view (YT, the

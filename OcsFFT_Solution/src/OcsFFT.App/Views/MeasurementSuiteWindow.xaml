@@ -23,9 +23,10 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
-        Title="Measurement Suite — thresholds · histograms · logging"
-        Width="1020" Height="760"
+        Title="Measurement Suite — Scope Live Tap · .enfcap · thresholds · histograms · logging"
+        Width="1060" Height="760"
         WindowStartupLocation="CenterOwner"
+        Closed="OnWindowClosed"
         Style="{DynamicResource WindowStyle}">
     <Grid Margin="10">
         <Grid.RowDefinitions>
@@ -41,20 +42,23 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- the capture bar -->
-        <Grid Grid.Row="0" Margin="0,0,0,8">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
+        <!-- the capture bar (R177: real ScopeTapHub CH1/CH2 + .enfcap + demo) -->
+        <WrapPanel Grid.Row="0" Margin="0,0,0,8" VerticalAlignment="Center">
+            <TextBlock Text="Source:" VerticalAlignment="Center" />
+            <ComboBox x:Name="SourceCombo" Width="210" Margin="6,0,10,0"
+                      ToolTip="Select real live Oscilloscope tap (CH1/CH2), an .enfcap capture file, or the synthetic jitter demo.">
+                <ComboBoxItem Content="Scope Live Tap (CH1)" IsSelected="True" />
+                <ComboBoxItem Content="Scope Live Tap (CH2)" />
+                <ComboBoxItem Content=".enfcap Capture File" />
+                <ComboBoxItem Content="Synthetic Demo (48/64 jitter)" />
+            </ComboBox>
             <TextBlock Text="Samples:" VerticalAlignment="Center" />
-            <TextBox x:Name="DepthBox" Grid.Column="1" Width="90" Margin="6,0,0,0" Text="1120" />
-            <Button x:Name="CaptureButton" Grid.Column="2" Content="Capture (demo)" MinWidth="110" Margin="8,0,0,0" Click="OnCapture" />
-            <TextBlock x:Name="StatusText" Grid.Column="3" VerticalAlignment="Center" Margin="12,0,0,0"
-                       Foreground="{DynamicResource Brush.TextDim}" Text="no capture yet — Capture loads the alternating-period demo (48/64 samples, 10-sample ramps)" />
-        </Grid>
+            <TextBox x:Name="DepthBox" Width="84" Margin="6,0,8,0" Text="16384" />
+            <Button x:Name="CaptureButton" Content="Capture" MinWidth="96" Click="OnCapture" />
+            <Button x:Name="OpenFileButton" Content="Open .enfcap…" MinWidth="108" Margin="6,0,0,0" Click="OnOpenEnfcap" />
+            <TextBlock x:Name="StatusText" VerticalAlignment="Center" Margin="12,0,0,0"
+                       Foreground="{DynamicResource Brush.TextDim}" Text="Ready — Capture pulls from Scope Live Tap (CH1/CH2), Open .enfcap…, or Synthetic Demo." />
+        </WrapPanel>
 
         <!-- the waveform under measurement -->
         <charting:SimpleLineChart x:Name="WaveChart" Grid.Row="1" MinHeight="200" />

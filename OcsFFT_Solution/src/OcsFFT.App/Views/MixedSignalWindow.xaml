@@ -1,21 +1,19 @@
 ﻿<!-- =====================================================================
      Enf.OcsFFT · App / Views / MixedSignalWindow.xaml
      ·····································································
-     R167 (Epoch 4.7, gap L6): the MIXED SIGNAL VIEW — analog scope
-     channels + LA lanes on ONE timebase (what every MSO ships). Both
-     charts render the SAME window slice of one MixedCapture (the
-     one-clock container), so they can never drift apart. The demo is
-     the coherent one: CH1/CH2 sines, D0/D1 their comparators, D2/D3
-     the 2-bit cycle counter — the analog sign flip and the digital
-     edge land on the same sample.
+     R167 / R177: MIXED SIGNAL OSCILLOSCOPE (MSO) — real live ScopeTapHub
+     analog channels + real STM32H743 13-pin Logic Analyzer (7 Port H +
+     6 Port D) + .enfcap v1/v2 captures + synthetic coherent demo on ONE
+     unified timebase.
      ===================================================================== -->
 <Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.MixedSignalWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
-        Title="Mixed Signal — analog + digital on one timebase"
-        Width="980" Height="680"
+        Title="Mixed Signal (MSO) — STM32H743 LA + Scope Tap + .enfcap"
+        Width="1060" Height="700"
         WindowStartupLocation="CenterOwner"
+        Closed="OnWindowClosed"
         Style="{DynamicResource WindowStyle}">
     <Grid Margin="10">
         <Grid.RowDefinitions>
@@ -27,23 +25,38 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <Grid Grid.Row="0" Margin="0,0,0,8">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
+        <WrapPanel Grid.Row="0" Margin="0,0,0,8" VerticalAlignment="Center">
+            <TextBlock Text="Source:" VerticalAlignment="Center" />
+            <ComboBox x:Name="SourceCombo" Width="228" Margin="6,0,10,0"
+                      SelectionChanged="OnSourceSelectionChanged"
+                      ToolTip="Select real STM32H743 LA + Scope Tap MSO capture, Scope Tap only, .enfcap file, or synthetic demo.">
+                <ComboBoxItem Content="Board LA + Scope Tap (Live MSO)" IsSelected="True" />
+                <ComboBoxItem Content="Scope Tap Only (Analog + Comparator)" />
+                <ComboBoxItem Content=".enfcap Capture File (v1 / v2)" />
+                <ComboBoxItem Content="Synthetic Demo (777 Hz coherent)" />
+            </ComboBox>
+            <TextBlock Text="LA Fs:" VerticalAlignment="Center" />
+            <ComboBox x:Name="LaRateCombo" Width="96" Margin="5,0,10,0"
+                      ToolTip="STM32H743 TIM4 Logic Analyzer sample rate when capturing Board LA.">
+                <ComboBoxItem Content="1 MS/s" IsSelected="True" />
+                <ComboBoxItem Content="2 MS/s" />
+                <ComboBoxItem Content="5 MS/s" />
+                <ComboBoxItem Content="10 MS/s" />
+                <ComboBoxItem Content="100 kS/s" />
+                <ComboBoxItem Content="10 kS/s" />
+            </ComboBox>
             <TextBlock Text="Samples:" VerticalAlignment="Center" />
-            <TextBox x:Name="DepthBox" Grid.Column="1" Width="90" Margin="6,0,0,0" Text="48000" />
-            <Button x:Name="CaptureButton" Grid.Column="2" Content="Capture (demo)" MinWidth="110" Margin="8,0,0,0" Click="OnCapture" />
-            <TextBlock x:Name="StatusText" Grid.Column="3" VerticalAlignment="Center" Margin="12,0,0,0"
-                       Foreground="{DynamicResource Brush.TextDim}" Text="no capture yet" />
-        </Grid>
+            <TextBox x:Name="DepthBox" Width="82" Margin="6,0,8,0" Text="48000" />
+            <Button x:Name="CaptureButton" Content="Capture" MinWidth="96" Click="OnCapture" />
+            <Button x:Name="OpenFileButton" Content="Open .enfcap…" MinWidth="108" Margin="6,0,0,0" Click="OnOpenEnfcap" />
+            <TextBlock x:Name="StatusText" VerticalAlignment="Center" Margin="12,0,0,0"
+                       Foreground="{DynamicResource Brush.TextDim}"
+                       Text="Ready — select Board LA + Scope Tap, Open .enfcap…, or Synthetic Demo." />
+        </WrapPanel>
 
         <charting:SimpleLineChart x:Name="AnalogChart" Grid.Row="1" MinHeight="160" />
-            <charting:ZoomToolbar x:Name="AnalogZoomBar" Grid.Row="1"
-                                  HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,8,8,0" />
+        <charting:ZoomToolbar x:Name="AnalogZoomBar" Grid.Row="1"
+                              HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,8,8,0" />
         <GridSplitter Grid.Row="2" Height="6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                       Background="{DynamicResource Brush.Border}" ShowsPreview="False" />
         <charting:DigitalLaneChart x:Name="LaneChart" Grid.Row="3" MinHeight="160" />
@@ -69,6 +82,6 @@
 
         <TextBlock Grid.Row="5" Margin="0,8,0,0" TextWrapping="Wrap"
                    Foreground="{DynamicResource Brush.TextDim}"
-                   Text="One clock: the analog channels and the lanes are the same samples — zoom and scroll move BOTH charts together (the view re-slices one capture). Demo: CH1 = 0.8·sin(2π·777·t), CH2 = its second harmonic, D0/D1 = the comparators, D2/D3 = the cycle counter (an event counter on D0's rising edges)." />
+                   Text="Unified MSO timebase: analog Scope Tap / .enfcap channels and STM32H743 13-pin Logic Analyzer lanes (7 Port H: PH8,PH9,PH11..PH15 + 6 Port D: PD2..PD7) align onto one common clock (linear analog + exact zero-order-hold digital). Zoom and scroll slice both charts together." />
     </Grid>
 </Window>

@@ -1190,8 +1190,9 @@ namespace Enf.OcsFFT.App.Views
             HoldDown(WorkbenchInstruments.Oscilloscope, "the oscilloscope's ADC");
             HoldDown(WorkbenchInstruments.DigitalScope, "the PWM/Pattern DMA2 engine");
             HoldDown(WorkbenchInstruments.ArbEditor, "the arbitrary DAC/AWG engine");
+            HoldDown(WorkbenchInstruments.SignalLab, "the Signal Lab DAC/AWG output");
             HintText.Text = "Max-performance LA ON (" + FormatRate(_captureRate)
-                + "): Oscilloscope (ADC), Digital Output (PWM/Pattern), and Arbitrary Generator (DAC) are "
+                + "): Oscilloscope (ADC), Digital Output (PWM/Pattern), Arbitrary Generator (DAC), and Signal Lab (DAC) are "
                 + "held down in software AND quiesced in hardware (DMA2 + SDRAM + DMA1 boot tones)"
                 + hwNote + ". Untick to release them.";
         }
@@ -1245,7 +1246,8 @@ namespace Enf.OcsFFT.App.Views
         private static void ReleaseAllHeld()
         {
             foreach (string id in new[] { WorkbenchInstruments.Oscilloscope,
-                WorkbenchInstruments.DigitalScope, WorkbenchInstruments.ArbEditor })
+                WorkbenchInstruments.DigitalScope, WorkbenchInstruments.ArbEditor,
+                WorkbenchInstruments.SignalLab })
             {
                 if (Workbench.Current.IsDisabled(id))
                 {

@@ -19,8 +19,11 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using Microsoft.Win32;
+using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Signals;
 using Enf.OcsFFT.Charting.Views;
+using Enf.OcsFFT.App.Services;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -31,7 +34,10 @@ namespace Enf.OcsFFT.App.Views
         private const int HorizontalBins = 16;
         private const int ChartMaxPoints = 4000;
 
+        private ScopeTapHub.Tap _tap;
         private double[] _samples;
+        private double _sampleRateHz = DemoFs;
+        private string _sourceLabel = "synthetic demo";
         private ThresholdSet _thresholds = ThresholdSet.Relative10_50_90();
         private readonly MeasurementLog _log = new MeasurementLog();
         // R191: the trend rides the SAME DeepMeasure pass the horizontal
@@ -43,6 +49,7 @@ namespace Enf.OcsFFT.App.Views
         public MeasurementSuiteWindow()
         {
             InitializeComponent();
+            _tap = ScopeTapHub.Subscribe();
 
             // R199 (wave 2): titled axes + SI ticks + the scope's toolbar
             WaveChart.SetAxisStyle("Time (s)", "Voltage (V)",
@@ -56,8 +63,17 @@ namespace Enf.OcsFFT.App.Views
 
         }
 
+        private void OnWindowClosed(object sender, EventArgs e)
+        {
+            if (_tap != null)
+            {
+                _tap.Dispose();
+                _tap = null;
+            }
+        }
+
         // ------------------------------------------------------------------
-        // capture (the deterministic demo)
+        // capture (R177: real ScopeTapHub CH1/CH2, .enfcap, or deterministic demo)
         // ------------------------------------------------------------------
         private void OnCapture(object sender, RoutedEventArgs e)
         {
@@ -71,9 +87,55 @@ namespace Enf.OcsFFT.App.Views
                     MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
+            int want = (int)depth;
+            int mode = SourceCombo != null ? SourceCombo.SelectedIndex : 0;
+
+            if (mode == 2)
+            {
+                OnOpenEnfcap(sender, e);
+                return;
+            }
+
+            if (mode == 0 || mode == 1)
+            {
+                int ch = mode == 1 ? 1 : 0;
+                ScopeTapRunHeader header = ScopeTapHub.Current;
+                if (header == null || !(header.SampleRateHz > 0) || ch >= ScopeTapHub.Channels.Length)
+                {
+                    StatusText.Text = "Scope Live Tap (CH" + (ch + 1) + ") has no active run — start Oscilloscope first, or choose .enfcap / Synthetic Demo.";
+                    return;
+                }
+                var buf = new double[want];
+                int got = ScopeTapHub.Channels[ch].SnapshotLatest(buf);
+                if (got < 16)
+                {
+                    StatusText.Text = "Scope Live Tap (CH" + (ch + 1) + ") holds " + got + " samples (need >= 16) — wait for scope data or pick CH1 / .enfcap / Demo.";
+                    return;
+                }
+                if (got < buf.Length)
+                {
+                    var trimmed = new double[got];
+                    Array.Copy(buf, 0, trimmed, 0, got);
+                    _samples = trimmed;
+                }
+                else
+                {
+                    _samples = buf;
+                }
+                _sampleRateHz = header.SampleRateHz;
+                _sourceLabel = "Scope Live Tap CH" + (ch + 1);
+                Render();
+                StatusText.Text = "captured " + _samples.Length.ToString("N0", CultureInfo.InvariantCulture)
+                    + " samples @ " + _sampleRateHz.ToString("0.##", CultureInfo.InvariantCulture)
+                    + " Hz — " + _sourceLabel;
+                return;
+            }
+
             try
             {
-                _samples = MeasurementDemo.Generate(DemoFs, (int)depth);
+                _samples = MeasurementDemo.Generate(DemoFs, want);
+                _sampleRateHz = DemoFs;
+                _sourceLabel = "synthetic alternating-period demo (48/64 samples)";
             }
             catch (Exception ex)
             {
@@ -82,9 +144,46 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             Render();
-            StatusText.Text = "captured " + _samples.Length.ToString(CultureInfo.InvariantCulture)
-                + " samples @ " + DemoFs.ToString("0.##", CultureInfo.InvariantCulture)
-                + " Hz — the alternating-period demo (48/64 samples, 10-sample ramps)";
+            StatusText.Text = "captured " + _samples.Length.ToString("N0", CultureInfo.InvariantCulture)
+                + " samples @ " + _sampleRateHz.ToString("0.##", CultureInfo.InvariantCulture)
+                + " Hz — " + _sourceLabel;
+        }
+
+        private void OnOpenEnfcap(object sender, RoutedEventArgs e)
+        {
+            var dlg = new OpenFileDialog
+            {
+                Title = "Open Analog or Unified Capture (.enfcap)",
+                Filter = "ENF Capture (*.enfcap)|*.enfcap|All Files (*.*)|*.*"
+            };
+            if (dlg.ShowDialog(this) != true) return;
+            try
+            {
+                UnifiedCapture unified = CaptureFile.LoadUnified(dlg.FileName);
+                if (unified.Analog == null || unified.Analog.Count == 0 || unified.Analog[0].Samples == null || unified.Analog[0].Samples.Length < 16)
+                {
+                    MessageBox.Show(this, "This .enfcap file contains fewer than 16 analog samples.",
+                        "Open .enfcap", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                AnalogChannel a0 = unified.Analog[0];
+                double scale = a0.ProbeScale == 0.0 ? 1.0 : a0.ProbeScale;
+                var scaled = new double[a0.Samples.Length];
+                for (int i = 0; i < scaled.Length; i++) scaled[i] = a0.Samples[i] * scale;
+                _samples = scaled;
+                _sampleRateHz = a0.SampleRateHz > 0 ? a0.SampleRateHz : DemoFs;
+                _sourceLabel = Path.GetFileName(dlg.FileName) + " (" + (a0.Name ?? "CH1") + ")";
+                if (SourceCombo != null) SourceCombo.SelectedIndex = 2;
+                Render();
+                StatusText.Text = "loaded " + _samples.Length.ToString("N0", CultureInfo.InvariantCulture)
+                    + " samples @ " + _sampleRateHz.ToString("0.##", CultureInfo.InvariantCulture)
+                    + " Hz — " + _sourceLabel;
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, ex.Message, "Open .enfcap failed",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+            }
         }
 
         // ------------------------------------------------------------------
@@ -188,14 +287,14 @@ namespace Enf.OcsFFT.App.Views
             int last = _samples.Length - 1;
 
             // the waveform
-            WaveChart.SetLineData(0, _samples, DemoFs, ChartMaxPoints);
+            WaveChart.SetLineData(0, _samples, _sampleRateHz, ChartMaxPoints);
 
             // the thresholded measurements (the full window, one gate)
-            double rise = ThresholdMath.RiseTime(_samples, DemoFs, 0, last, _thresholds);
-            double fall = ThresholdMath.FallTime(_samples, DemoFs, 0, last, _thresholds);
-            double posWidth = ThresholdMath.PositiveWidth(_samples, DemoFs, 0, last, _thresholds);
-            double negWidth = ThresholdMath.NegativeWidth(_samples, DemoFs, 0, last, _thresholds);
-            double duty = ThresholdMath.DutyCycle(_samples, DemoFs, 0, last, _thresholds);
+            double rise = ThresholdMath.RiseTime(_samples, _sampleRateHz, 0, last, _thresholds);
+            double fall = ThresholdMath.FallTime(_samples, _sampleRateHz, 0, last, _thresholds);
+            double posWidth = ThresholdMath.PositiveWidth(_samples, _sampleRateHz, 0, last, _thresholds);
+            double negWidth = ThresholdMath.NegativeWidth(_samples, _sampleRateHz, 0, last, _thresholds);
+            double duty = ThresholdMath.DutyCycle(_samples, _sampleRateHz, 0, last, _thresholds);
             RiseText.Text = FormatSeconds(rise);
             FallText.Text = FormatSeconds(fall);
             PosWidthText.Text = FormatSeconds(posWidth);
@@ -226,7 +325,7 @@ namespace Enf.OcsFFT.App.Views
                 + " V · median " + FormatVolts(vertical.MedianLevel) + " V";
 
             // the horizontal histogram — the per-cycle period distribution
-            DeepMeasureResult deep = DeepMeasure.Analyze(_samples, DemoFs);
+            DeepMeasureResult deep = DeepMeasure.Analyze(_samples, _sampleRateHz);
             _deep = deep;
             var periods = new List<double>();
             foreach (DeepCycle cycle in deep.Cycles)
@@ -241,7 +340,7 @@ namespace Enf.OcsFFT.App.Views
                     + " complete cycles · mode " + FormatSeconds(horizontal.ModeLevel)
                     + " · mean " + FormatSeconds(horizontal.Mean)
                     + " · σ " + FormatSeconds(horizontal.StdDev)
-                    + " (the 48/64-sample period jitter)";
+                    + " (" + _sourceLabel + ")";
             }
             else
             {
@@ -421,7 +520,7 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 DrawBars(VerticalCanvas, WaveHistogram.Build(_samples, VerticalBins));
-                DeepMeasureResult deep = DeepMeasure.Analyze(_samples, DemoFs);
+                DeepMeasureResult deep = DeepMeasure.Analyze(_samples, _sampleRateHz);
                 var periods = new List<double>();
                 foreach (DeepCycle cycle in deep.Cycles)
                 {
@@ -455,11 +554,11 @@ namespace Enf.OcsFFT.App.Views
             int logged = 0;
             try
             {
-                LogOne("Rise", ThresholdMath.RiseTime(_samples, DemoFs, 0, last, _thresholds), minLimit, maxLimit, ref logged);
-                LogOne("Fall", ThresholdMath.FallTime(_samples, DemoFs, 0, last, _thresholds), minLimit, maxLimit, ref logged);
-                LogOne("Width+", ThresholdMath.PositiveWidth(_samples, DemoFs, 0, last, _thresholds), minLimit, maxLimit, ref logged);
-                LogOne("Width-", ThresholdMath.NegativeWidth(_samples, DemoFs, 0, last, _thresholds), minLimit, maxLimit, ref logged);
-                double duty = ThresholdMath.DutyCycle(_samples, DemoFs, 0, last, _thresholds);
+                LogOne("Rise", ThresholdMath.RiseTime(_samples, _sampleRateHz, 0, last, _thresholds), minLimit, maxLimit, ref logged);
+                LogOne("Fall", ThresholdMath.FallTime(_samples, _sampleRateHz, 0, last, _thresholds), minLimit, maxLimit, ref logged);
+                LogOne("Width+", ThresholdMath.PositiveWidth(_samples, _sampleRateHz, 0, last, _thresholds), minLimit, maxLimit, ref logged);
+                LogOne("Width-", ThresholdMath.NegativeWidth(_samples, _sampleRateHz, 0, last, _thresholds), minLimit, maxLimit, ref logged);
+                double duty = ThresholdMath.DutyCycle(_samples, _sampleRateHz, 0, last, _thresholds);
                 if (!double.IsNaN(duty))
                 {
                     _log.Add(0.0, "Duty", duty, minLimit, maxLimit);

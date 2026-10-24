@@ -156,12 +156,12 @@
                 BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,1,0">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Top" Margin="10,8,8,4">
-                    <TextBlock x:Name="RailHeaderText" Text="INSTRUMENTS · 19 REAL" FontSize="10.5"
+                    <TextBlock x:Name="RailHeaderText" Text="INSTRUMENTS · 21 REAL" FontSize="10.5"
                                FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextDim}" />
                     <CheckBox x:Name="ShowSimInstrumentsCheck" Margin="0,4,0,2" FontSize="10.5"
-                              Content="Show SIM / Lab demos (8)"
+                              Content="Show SIM / Lab demos (6)"
                               Foreground="{DynamicResource Brush.TextDim}"
-                              ToolTip="R175 Honest Workbench: when unchecked, synthetic/simulation-only demo windows (MSO demo, Measurement Suite, FRA, Filter Designer, Correlation, Modulation, Impedance, Static I/O) are quarantined from the rail so every visible instrument connects to real STM32H7 hardware, live serial/tap streams, or real capture files." />
+                              ToolTip="R175 / R177 Honest Workbench: when unchecked, synthetic/simulation-only demo windows (FRA, Filter Designer, Correlation, Modulation, Impedance, Static I/O) are quarantined from the rail so every visible instrument connects to real STM32H7 hardware, live serial/tap streams, or real capture files." />
                 </StackPanel>
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel x:Name="InstrumentRail" Margin="6,2,6,6" />

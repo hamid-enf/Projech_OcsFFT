@@ -50,8 +50,16 @@ ALL_IDS = [
     "static-io",
 ]
 
-HW_IDS = {"oscilloscope", "logic-analyzer", "digital-scope", "fft-analyzer", "arb-editor"}
-LIVE_IDS = {"console", "dashboard", "signal-lab", "spectrogram", "test-sequences"}
+HW_IDS = {
+    "oscilloscope",
+    "logic-analyzer",
+    "digital-scope",
+    "fft-analyzer",
+    "arb-editor",
+    "signal-lab",
+    "mixed-signal",
+}
+LIVE_IDS = {"console", "dashboard", "spectrogram", "test-sequences", "measurement-suite"}
 FILE_IDS = {
     "eye-jitter",
     "scalogram",
@@ -64,8 +72,6 @@ FILE_IDS = {
     "audio-analyzer",
 }
 SIM_IDS = {
-    "mixed-signal",
-    "measurement-suite",
     "fra-bode",
     "filter-designer",
     "correlation",
@@ -103,9 +109,9 @@ def visible_rail_ids(show_sim, open_ids):
 def main():
     passed = 0
 
-    # 1. Exact partition across all 27 shipped rail entries
+    # 1. Exact partition across all 27 shipped rail entries (R175 + R176 + R177)
     assert len(ALL_IDS) == 27
-    assert len(HW_IDS) == 5 and len(LIVE_IDS) == 5 and len(FILE_IDS) == 9 and len(SIM_IDS) == 8
+    assert len(HW_IDS) == 7 and len(LIVE_IDS) == 5 and len(FILE_IDS) == 9 and len(SIM_IDS) == 6
     assert (HW_IDS | LIVE_IDS | FILE_IDS | SIM_IDS) == set(ALL_IDS)
     assert len(HW_IDS & LIVE_IDS) == 0 and len(FILE_IDS & SIM_IDS) == 0
     passed += 1
@@ -122,9 +128,9 @@ def main():
     assert all(badge_of(x) == "FILE" for x in FILE_IDS)
     passed += 1
 
-    # 5. Default quarantine hides the 8 SIM tools, leaving 19 real tools visible
+    # 5. Default quarantine hides the 6 SIM tools, leaving 21 real tools visible
     vis_default = visible_rail_ids(show_sim=False, open_ids=set())
-    assert len(vis_default) == 19 and all(badge_of(x) != "SIM" for x in vis_default)
+    assert len(vis_default) == 21 and all(badge_of(x) != "SIM" for x in vis_default)
     passed += 1
 
     # 6. Enabling ShowSimInstruments reveals all 27 tools
@@ -134,7 +140,7 @@ def main():
 
     # 7. An open SIM window stays visible on the rail until closed
     vis_one_open = visible_rail_ids(show_sim=False, open_ids={"fra-bode"})
-    assert len(vis_one_open) == 20 and "fra-bode" in vis_one_open
+    assert len(vis_one_open) == 22 and "fra-bode" in vis_one_open
     passed += 1
 
     # 8. Retired PatternOut resolves to DigitalScope ('HW')
