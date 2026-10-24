@@ -40669,8 +40669,133 @@ def check_r180_mso_and_ergonomics():
             problems.append("R180: missing required file " + os.path.relpath(rel, ROOT))
 
     ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
-    if not app_version_at_least(ver, "0.1.298"):
-        problems.append("R180: OcsFFT.App.csproj version must be 0.1.298 or newer")
+    if not app_version_at_least(ver, "0.1.299"):
+        problems.append("R180a: OcsFFT.App.csproj version must be 0.1.299 or newer")
+
+    # R180a compile-shadow guard 1: whole-solution object-initializer List<T> <-> T[]
+    # type compatibility check (catches CS0029 such as DeviceCapabilities.DacPinNames).
+    type_members = {}
+    all_cs_paths = []
+    for sub in ("src", "tests"):
+        root_dir = os.path.join(SOLUTION, sub)
+        if not os.path.isdir(root_dir):
+            continue
+        for dirpath, _dirs, filenames in os.walk(root_dir):
+            for fn in filenames:
+                if fn.endswith(".cs") and "obj" not in dirpath and "bin" not in dirpath:
+                    all_cs_paths.append(os.path.join(dirpath, fn))
+    all_cs_paths.sort()
+    cs_sources = {}
+    for p in all_cs_paths:
+        src = read_text(p).decode("utf-8-sig")
+        cs_sources[p] = src
+        for cm in re.finditer(r"\b(?:class|struct)\s+([A-Za-z_]\w*)", src):
+            tname = cm.group(1)
+            bstart = src.find("{", cm.end())
+            if bstart < 0:
+                continue
+            depth = 0
+            bchars = []
+            for idx in range(bstart, len(src)):
+                ch = src[idx]
+                if ch == "{":
+                    depth += 1
+                    if depth == 1:
+                        continue
+                elif ch == "}":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                if depth == 1:
+                    bchars.append(ch)
+            body = "".join(bchars)
+            mem = type_members.setdefault(tname, {})
+            for fm in re.finditer(
+                r"\b(?:public|internal|private|protected)\s+(?:readonly\s+)?([A-Za-z_][\w<>\[\],\.\?]*)\s+([A-Za-z_]\w*)\s*(?:=|;|\{)",
+                body,
+            ):
+                mem[fm.group(2)] = fm.group(1)
+
+    for p, src in cs_sources.items():
+        for nm in re.finditer(r"new\s+(?:[A-Za-z_]\w*\.)*([A-Za-z_]\w*)\s*(?:\([^;{]*?\))?\s*\{", src):
+            tname = nm.group(1)
+            if tname not in type_members or tname in ("List", "Dictionary", "HashSet"):
+                continue
+            brace_idx = src.rfind("{", nm.start(), nm.end())
+            depth = 0
+            end_idx = len(src)
+            for idx in range(brace_idx, len(src)):
+                if src[idx] == "{":
+                    depth += 1
+                elif src[idx] == "}":
+                    depth -= 1
+                    if depth == 0:
+                        end_idx = idx
+                        break
+            init_body = src[brace_idx + 1:end_idx]
+            parts, cur, db, dp, dk = [], [], 0, 0, 0
+            for ch in init_body:
+                if ch == "{":
+                    db += 1
+                elif ch == "}":
+                    db -= 1
+                elif ch == "(":
+                    dp += 1
+                elif ch == ")":
+                    dp -= 1
+                elif ch == "[":
+                    dk += 1
+                elif ch == "]":
+                    dk -= 1
+                if ch == "," and db == 0 and dp == 0 and dk == 0:
+                    if "".join(cur).strip():
+                        parts.append("".join(cur).strip())
+                    cur = []
+                else:
+                    cur.append(ch)
+            if "".join(cur).strip():
+                parts.append("".join(cur).strip())
+            mem = type_members[tname]
+            ln = src[:nm.start()].count("\n") + 1
+            for item in parts:
+                am = re.match(r"^([A-Za-z_]\w*)\s*=\s*(.+)$", item, re.S)
+                if not am:
+                    continue
+                prop, rhs = am.group(1), am.group(2).strip()
+                if prop not in mem:
+                    continue
+                decl_t = mem[prop]
+                if decl_t.startswith("List<") and re.match(r"new\s+\w+\s*\[", rhs):
+                    problems.append(
+                        f"R180a CS0029: {os.path.relpath(p, ROOT)}:{ln} assigns array to {tname}.{prop} ({decl_t})"
+                    )
+                elif decl_t.endswith("[]") and re.match(r"new\s+List<", rhs):
+                    problems.append(
+                        f"R180a CS0029: {os.path.relpath(p, ROOT)}:{ln} assigns List to {tname}.{prop} ({decl_t})"
+                    )
+
+    # R180a compile-shadow guard 2: every ChartingBoot.<Member> call/access across
+    # Charting & App must resolve to a declared static member on ChartingBoot (CS0117).
+    cb_path = os.path.join(SOLUTION, "src", "OcsFFT.Charting", "ChartingBoot.cs")
+    cb_src = cs_sources.get(cb_path, "")
+    cb_members = set(
+        re.findall(
+            r"\bpublic\s+static\s+(?:readonly\s+)?[A-Za-z_][\w<>\[\],\.\?]*\s+([A-Za-z_]\w*)\b",
+            cb_src,
+        )
+    )
+    for p, src in cs_sources.items():
+        code_only = re.sub(r"//.*", "", src)
+        code_only = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"), code_only, flags=re.S)
+        code_only = re.sub(r"\"(?:\\.|[^\"\\])*\"", "\"\"", code_only)
+        for bm in re.finditer(r"\bChartingBoot\s*\.\s*([A-Za-z_]\w*)", code_only):
+            mem_name = bm.group(1)
+            if mem_name not in cb_members:
+                ln = code_only[:bm.start()].count("\n") + 1
+                problems.append(
+                    f"R180a CS0117: {os.path.relpath(p, ROOT)}:{ln} ChartingBoot.{mem_name} is not declared on ChartingBoot"
+                )
+
     return problems
 
 

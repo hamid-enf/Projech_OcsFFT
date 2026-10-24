@@ -147,7 +147,6 @@ namespace Enf.OcsFFT.Charting.Views
 
         public MsoUnifiedChart()
         {
-            ChartingBoot.EnsureInitialised();
             InitializeComponent();
 
             _series[0] = Ana0; _series[1] = Ana1; _series[2] = Ana2; _series[3] = Ana3;
@@ -196,6 +195,13 @@ namespace Enf.OcsFFT.Charting.Views
             if (ChartingBoot.FrameCap > 0)
             {
                 Chart.MaxFrameRate = ChartingBoot.FrameCap;
+            }
+            if (!ChartingBoot.SeriesAa)
+            {
+                for (int i = 0; i < _series.Length; i++)
+                {
+                    _series[i].AntiAliasing = false;
+                }
             }
         }
 

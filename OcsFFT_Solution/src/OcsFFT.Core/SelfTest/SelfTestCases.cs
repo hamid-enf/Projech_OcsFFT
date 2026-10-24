@@ -41386,13 +41386,13 @@ steps:
                 {
                     DeviceId = "ENF-H743",
                     DacChannelCount = 2,
-                    DacPinNames = new string[] { "PA4", "PA5" }
+                    DacPinNames = new List<string> { "PA4", "PA5" }
                 };
                 var capsSingleDac = new Enf.OcsFFT.Core.Devices.DeviceCapabilities
                 {
                     DeviceId = "ENF-SINGLE",
                     DacChannelCount = 1,
-                    DacPinNames = new string[] { "PA4" }
+                    DacPinNames = new List<string> { "PA4" }
                 };
                 int[] fastAllEdges = LogicFilter.EdgesOfAll(segCap.Words, 16);
                 LaneMeasurementReport idleFast = LaneMeasurements.Measure(segCap, 5, 0);
