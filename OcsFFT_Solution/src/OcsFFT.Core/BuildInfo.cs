@@ -28,7 +28,7 @@ namespace Enf.OcsFFT.Core
         /// self-test asserts its VERBATIM presence; R153’s “zones &amp; search
         /// marks” broke that on ENF’s machine. Guarded by static check #33
         /// (check_build_tag_html_safe).</summary>
-        public const string Tag = "R282.295 \u00b7 2026-10-24 \u2014 R179a fix SimpleLineChart EnableMouseDragPan _editMode CS0103 plus whole-solution undeclared _field CS0103 static check.";
+        public const string Tag = "R282.296 \u00b7 2026-10-24 \u2014 R179b fix SignalLabMathOp enum member names CS0117 in SignalLabWindow plus whole-solution enum CS0117 static check.";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";
@@ -53,6 +53,6 @@ namespace Enf.OcsFFT.Core
         /// paper; a crash log from any of those builds named the WRONG
         /// round). Both carriers (this id and the App exe version) are
         /// back on the every-round law from here.</summary>
-        public const string Id = "R282.295";
+        public const string Id = "R282.296";
     }
 }

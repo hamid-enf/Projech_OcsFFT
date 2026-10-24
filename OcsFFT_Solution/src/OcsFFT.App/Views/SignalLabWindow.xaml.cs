@@ -2484,15 +2484,15 @@ namespace Enf.OcsFFT.App.Views
 
         private SignalLabMathOp SelectedMathOp()
         {
-            if (MathOperationCombo == null) return SignalLabMathOp.Add;
+            if (MathOperationCombo == null) return SignalLabMathOp.Sum;
             switch (MathOperationCombo.SelectedIndex)
             {
                 case 1: return SignalLabMathOp.Subtract;
                 case 2: return SignalLabMathOp.Multiply;
-                case 3: return SignalLabMathOp.AmplitudeModulate;
-                case 4: return SignalLabMathOp.MaxEnvelope;
+                case 3: return SignalLabMathOp.AmModulate;
+                case 4: return SignalLabMathOp.EnvelopeMax;
                 case 5: return SignalLabMathOp.SoftClipSum;
-                default: return SignalLabMathOp.Add;
+                default: return SignalLabMathOp.Sum;
             }
         }
 
@@ -2500,10 +2500,10 @@ namespace Enf.OcsFFT.App.Views
         {
             switch (op)
             {
-                case SignalLabMathOp.Subtract: return "A−B";
-                case SignalLabMathOp.Multiply: return "A×B";
-                case SignalLabMathOp.AmplitudeModulate: return "AM";
-                case SignalLabMathOp.MaxEnvelope: return "max(A,B)";
+                case SignalLabMathOp.Subtract: return "A\u2212B";
+                case SignalLabMathOp.Multiply: return "A\u00d7B";
+                case SignalLabMathOp.AmModulate: return "AM";
+                case SignalLabMathOp.EnvelopeMax: return "max(A,B)";
                 case SignalLabMathOp.SoftClipSum: return "tanh(A+B)";
                 default: return "A+B";
             }

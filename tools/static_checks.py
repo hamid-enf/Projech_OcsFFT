@@ -27557,9 +27557,31 @@ def check_r179_bench_overhaul():
                         problems.append("R179a CS0103: %s:%d uses undeclared '%s'"
                                         % (os.path.relpath(full, SOLUTION), lineno, u_ident))
 
+    # R179b — whole-solution CS0117 guard for EnumType.Member across all declared enums
+    enum_members = {}
+    for _proj, files in proj_files.items():
+        for _full, clean_cs in files:
+            for em in re.finditer(r"\benum\s+([A-Za-z_]\w*)\s*(?::\s*[A-Za-z_]\w*)?\s*\{([^}]*)\}", clean_cs, re.S):
+                ename = em.group(1)
+                ebody = em.group(2)
+                mset = enum_members.setdefault(ename, set())
+                for part in ebody.split(","):
+                    cand = part.split("=")[0].strip()
+                    if cand and re.match(r"^[A-Za-z_]\w*$", cand):
+                        mset.add(cand)
+    enum_bcl = {"GetNames", "GetValues", "Parse", "TryParse", "IsDefined", "ToObject", "Format", "GetName", "GetUnderlyingType"}
+    for _proj, files in proj_files.items():
+        for full, clean_cs in files:
+            for lineno, ln in enumerate(clean_cs.splitlines(), 1):
+                for em in re.finditer(r"(?<![.\w])([A-Za-z_]\w*)\s*\.\s*([A-Za-z_]\w*)\b(?!\s*\()", ln):
+                    lhs, rhs = em.group(1), em.group(2)
+                    if lhs in enum_members and rhs not in enum_members[lhs] and rhs not in enum_bcl:
+                        problems.append("R179b CS0117: %s:%d '%s.%s' is not a member of enum %s"
+                                        % (os.path.relpath(full, SOLUTION), lineno, lhs, rhs, lhs))
+
     ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
-    if not app_version_at_least(ver, "0.1.295"):
-        problems.append("R179a: app version must be at least 0.1.295")
+    if not app_version_at_least(ver, "0.1.296"):
+        problems.append("R179b: app version must be at least 0.1.296")
 
     return problems
 
