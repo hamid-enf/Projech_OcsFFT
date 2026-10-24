@@ -41356,7 +41356,7 @@ steps:
                 r179RecA.ChannelB = r179RecB;
                 SignalLabDacPlan mathPlan = SignalLabDacPlanner.PlanWithMath(
                     r179RecA, SignalLabDacRoute.SumAB, SignalLabMathOp.Multiply, 1000, 3.3, true, true);
-                var sweepBidir = new SweepGenerator(10000.0, 200.0, 2000.0, 0.1, 1.0, 0.0, SweepMode.Linear, double.NaN, true);
+                var sweepBidir = new SweepGenerator(10000.0, 200.0, 2000.0, 0.1, 1.0, 0.0, SweepMode.Linear, 3.0, true);
                 double[] swSamples = sweepBidir.Generate(1000);
                 double[] swSeamless = SignalLabDacPlanner.EnforcePeriodicContinuity(swSamples, 10000.0, 10.0, false);
                 double swSeam = LoopSeam.SeamRatio(swSeamless);
@@ -41372,6 +41372,9 @@ steps:
                     && Math.Abs(segM.FrequencyHz - 1000.0) < 1e-6
                     && mathPlan.Ok && mathPlan.Codes.Length == 1000
                     && swSeam <= 1.05
+                    && Math.Abs(sweepBidir.AmplitudeAt(0.0) - 1.0) < 1e-12
+                    && Math.Abs(sweepBidir.AmplitudeAt(0.05) - 3.0) < 1e-12
+                    && Math.Abs(sweepBidir.AmplitudeAt(0.1) - 1.0) < 1e-12
                     && MixedCorrelationMath.SamplesForDuration(0.025, 1000000.0, 16, 4000000) == 25000
                     && corrRep.MatchedDelayCount >= 3 && Math.Abs(corrRep.MeanDelaySec) < (2.0 / 48000.0)
                     && dm20_80.CycleCount > 10 && dm20_80.Cycles[0].RiseSeconds.HasValue

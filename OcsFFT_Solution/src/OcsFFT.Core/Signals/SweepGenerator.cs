@@ -162,14 +162,25 @@ namespace Enf.OcsFFT.Core.Signals
 
 
         /// <summary>R220: the instantaneous amplitude at a time inside the
-        /// sweep (test helper) — linear in volts; a NaN end = the constant.</summary>
+        /// sweep (test helper) — linear in volts; a NaN end = the constant.
+        /// R179c: unidirectional keeps the exact R220 linear ramp (so u = 1.0
+        /// at timeSec = T evaluates to _amplitudeEnd, never wrapping 1.0 % 1.0
+        /// to 0.0); bidirectional folds [0..0.5..1.0] smoothly as 0->1->0.</summary>
         public double AmplitudeAt(double timeSec)
         {
-            double rawFrac = (timeSec * SampleRateHz / _periodSamples) % 1.0;
-            if (rawFrac < 0) rawFrac += 1.0;
-            double frac = _bidirectional
-                ? (rawFrac <= 0.5 ? 2.0 * rawFrac : 2.0 * (1.0 - rawFrac))
-                : rawFrac;
+            double rawFrac = timeSec * SampleRateHz / _periodSamples;
+            if (!_bidirectional)
+            {
+                return double.IsNaN(_amplitudeEnd)
+                    ? _amplitude
+                    : _amplitude + (_amplitudeEnd - _amplitude) * rawFrac;
+            }
+            if (rawFrac < 0.0 || rawFrac > 1.0)
+            {
+                rawFrac = rawFrac % 1.0;
+                if (rawFrac < 0.0) rawFrac += 1.0;
+            }
+            double frac = rawFrac <= 0.5 ? 2.0 * rawFrac : 2.0 * (1.0 - rawFrac);
             return double.IsNaN(_amplitudeEnd)
                 ? _amplitude
                 : _amplitude + (_amplitudeEnd - _amplitude) * frac;

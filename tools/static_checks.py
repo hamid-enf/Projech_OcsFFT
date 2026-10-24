@@ -27488,7 +27488,7 @@ def check_r179_bench_overhaul():
     else:
         try:
             r = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=60)
-            if r.returncode != 0 or "14/14 passed" not in (r.stdout or ""):
+            if r.returncode != 0 or "15/15 passed" not in (r.stdout or ""):
                 problems.append("R179: mirror_r179_bench_overhaul.py failed:\n%s" % ((r.stdout or "") + (r.stderr or ""))[-700:])
         except Exception as ex:
             problems.append("R179: mirror crashed: %r" % (ex,))
@@ -27580,8 +27580,8 @@ def check_r179_bench_overhaul():
                                         % (os.path.relpath(full, SOLUTION), lineno, lhs, rhs, lhs))
 
     ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
-    if not app_version_at_least(ver, "0.1.296"):
-        problems.append("R179b: app version must be at least 0.1.296")
+    if not app_version_at_least(ver, "0.1.297"):
+        problems.append("R179c: app version must be at least 0.1.297")
 
     return problems
 

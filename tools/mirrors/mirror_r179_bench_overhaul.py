@@ -111,6 +111,24 @@ check(abs(bidir_chirp_freq(0.0, 100.0, 5000.0) - bidir_chirp_freq(1.0, 100.0, 50
       and abs(bidir_chirp_freq(0.5, 100.0, 5000.0) - 5000.0) < 1e-12,
       "Bidirectional Up-Down sweep returns smoothly from f1 back to f0 at u=1.0")
 
+# 6b. R179c: AmplitudeAt(t) preserves unidirectional endpoint (u=1.0 -> amp_end, never 1.0%1.0=0)
+#     while folding bidirectional [0 -> 0.5 -> 1.0] cleanly as amp0 -> amp1 -> amp0
+def sweep_amp_at(t, period, a0, a1, bidir):
+    raw = t / period
+    if not bidir:
+        return a0 + (a1 - a0) * raw
+    if raw < 0.0 or raw > 1.0:
+        raw = raw % 1.0
+    frac = 2.0 * raw if raw <= 0.5 else 2.0 * (1.0 - raw)
+    return a0 + (a1 - a0) * frac
+
+sweep_cs = read_utf8("OcsFFT_Solution/src/OcsFFT.Core/Signals/SweepGenerator.cs")
+check(abs(sweep_amp_at(0.2, 0.2, 1.0, 3.0, False) - 3.0) < 1e-12
+      and abs(sweep_amp_at(0.05, 0.1, 1.0, 3.0, True) - 3.0) < 1e-12
+      and abs(sweep_amp_at(0.1, 0.1, 1.0, 3.0, True) - 1.0) < 1e-12
+      and "if (!_bidirectional)" in sweep_cs,
+      "SweepGenerator.AmplitudeAt preserves unidirectional endpoint (t=T -> a1) and bidirectional triangle return (t=T -> a0)")
+
 # 7. SignalLabDacPlanner math operations + 4096-pt ceiling
 planner_cs = read_utf8("OcsFFT_Solution/src/OcsFFT.Core/Signals/SignalLabDacPlanner.cs")
 check("public enum SignalLabMathOp" in planner_cs
