@@ -27497,9 +27497,69 @@ def check_r179_bench_overhaul():
     if "R179: LiveRecord.LatestContiguous + MeasureSegmented" not in cards:
         problems.append("R179: SelfTestCases.cs missing R179 card")
 
+    # R179a — whole-solution CS0103 guard for undeclared _underscore fields/locals
+    # (caught SimpleLineChart.xaml.cs _editable vs _editMode on Windows build).
+    strip_pat = re.compile(
+        r'//[^\n]*|/\*[\s\S]*?\*/|@"(?:""|[^"])*"|"(?:\\.|[^"\\])*"|\x27(?:\\.|[^\x27\\])*\x27'
+    )
+    non_decl_kw = {
+        "return", "throw", "case", "new", "else", "in", "is", "as", "goto", "yield",
+        "await", "namespace", "using", "if", "for", "foreach", "while", "switch",
+        "catch", "lock", "checked", "unchecked", "fixed", "typeof", "sizeof", "nameof",
+        "default", "public", "private", "protected", "internal", "static", "readonly",
+        "volatile", "override", "virtual", "abstract", "sealed", "partial", "extern",
+    }
+    proj_decls = {}
+    proj_files = {}
+    src_root = os.path.join(SOLUTION, "src")
+    for dirpath, _dirs, filenames in os.walk(src_root):
+        rel_dir = os.path.relpath(dirpath, src_root)
+        proj = rel_dir.split(os.sep)[0]
+        if proj not in proj_decls:
+            proj_decls[proj] = set()
+            proj_files[proj] = []
+        for fn in sorted(filenames):
+            full = os.path.join(dirpath, fn)
+            if fn.endswith(".xaml"):
+                xraw = read_text(full).decode("utf-8-sig")
+                for xm in re.finditer(r'x:Name="(_[A-Za-z0-9_]*)"', xraw):
+                    proj_decls[proj].add(xm.group(1))
+            elif fn.endswith(".cs"):
+                raw_cs = read_text(full).decode("utf-8-sig")
+                clean_cs = strip_pat.sub(lambda m: "\n" * m.group(0).count("\n") + " ", raw_cs)
+                proj_files[proj].append((full, clean_cs))
+                tokens = list(re.finditer(r"[A-Za-z_]\w*|[>\?\]]|,|;|=|\(|\)|\{|\}", clean_cs))
+                for idx in range(1, len(tokens)):
+                    cur = tokens[idx].group(0)
+                    if not (cur.startswith("_") and len(cur) > 1):
+                        continue
+                    prev = tokens[idx - 1].group(0)
+                    if clean_cs[tokens[idx - 1].end():tokens[idx].start()].strip() == "":
+                        if prev in (">", "?", "]") or (re.match(r"^[A-Za-z_]\w*$", prev) and prev not in non_decl_kw):
+                            proj_decls[proj].add(cur)
+                for ln in clean_cs.splitlines():
+                    if re.search(r"\b(?:private|protected|internal|public|static|readonly|const|volatile)\b", ln) \
+                            or re.match(r"^\s*[A-Za-z_][\w<>,\.\[\]\?]*\s+_[A-Za-z0-9_]*\s*(?:=[^;]*)?,", ln):
+                        for dm in re.finditer(r"\b(_[A-Za-z0-9_]+)\b", ln):
+                            proj_decls[proj].add(dm.group(1))
+                for lm in re.finditer(r"\b(_[A-Za-z0-9_]+)\s*=>", clean_cs):
+                    proj_decls[proj].add(lm.group(1))
+                for lm in re.finditer(r"\(([^()]{1,120})\)\s*=>", clean_cs):
+                    for pm in re.finditer(r"\b(_[A-Za-z0-9_]+)\b", lm.group(1)):
+                        proj_decls[proj].add(pm.group(1))
+    for proj, files in proj_files.items():
+        known_u = proj_decls[proj]
+        for full, clean_cs in files:
+            for lineno, ln in enumerate(clean_cs.splitlines(), 1):
+                for um in re.finditer(r"(?<![.\w])(_[A-Za-z0-9_]+)\b", ln):
+                    u_ident = um.group(1)
+                    if u_ident not in known_u:
+                        problems.append("R179a CS0103: %s:%d uses undeclared '%s'"
+                                        % (os.path.relpath(full, SOLUTION), lineno, u_ident))
+
     ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
-    if not app_version_at_least(ver, "0.1.294"):
-        problems.append("R179: app version must be at least 0.1.294")
+    if not app_version_at_least(ver, "0.1.295"):
+        problems.append("R179a: app version must be at least 0.1.295")
 
     return problems
 

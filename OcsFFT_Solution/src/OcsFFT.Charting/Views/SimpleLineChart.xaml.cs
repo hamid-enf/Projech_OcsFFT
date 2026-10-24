@@ -3179,7 +3179,7 @@ namespace Enf.OcsFFT.Charting.Views
 
         private void OnInteractiveMouseDown(object sender, MouseButtonEventArgs e)
         {
-            if (!_enableMouseDragPan || _editable) return;
+            if (!_enableMouseDragPan || _editMode) return;
             bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
             if (RubberBandModifier != null)
             {
