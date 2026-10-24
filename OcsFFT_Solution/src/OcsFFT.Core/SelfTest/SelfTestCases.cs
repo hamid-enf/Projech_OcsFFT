@@ -41075,12 +41075,24 @@ steps:
                     && LogicLaws.QuantizeTimerRate(10000000) == 10000000
                     && LogicLaws.QuantizeTimerRate(20000000) == 20000000
                     && LogicLaws.QuantizeTimerRate(3300000) == 3287671
+                    && !LogicLaws.AcceptStandardBoardRate(5000, false)
+                    && LogicLaws.AcceptStandardBoardRate(10000, false)
                     && !LogicLaws.AcceptRateMode(20000000, false)
                     && LogicLaws.AcceptRateMode(20000000, true)
                     && !LogicLaws.AcceptRateMode(20000001, true)
-                    && LogicLaws.PortGroupBadge(0) == "H" && LogicLaws.PortGroupBadge(6) == "H"
-                    && LogicLaws.PortGroupBadge(7) == "D" && LogicLaws.PortGroupBadge(12) == "D",
-                    "R174.12: 240 MHz TIM4 quantization, 20 MS/s Max-Perf ceiling, and 7+6 port badges hold");
+                    && LogicLaws.PortGroupName(0) == "Port H" && LogicLaws.PortGroupBadge(6) == "H"
+                    && LogicLaws.PortGroupName(7) == "Port D" && LogicLaws.PortGroupBadge(12) == "D",
+                    "R174.12: 240 MHz TIM4 quantization, 10 kS/s..20 MS/s window, and 7+6 port badges hold");
+
+                // ---- R175: Honest Workbench provenance & simulation quarantine
+                SelfTest.Check(WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.HardwareBoard) == 5
+                    && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.LiveTapOrSerial) == 5
+                    && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.FileAnalysis) == 9
+                    && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.SimulationDemo) == 8
+                    && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.LogicAnalyzer) == "HW"
+                    && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.FraBode) == "SIM"
+                    && WorkbenchInstruments.ResolveActiveId(WorkbenchInstruments.PatternOut) == WorkbenchInstruments.DigitalScope,
+                    "R175: Honest Workbench classifies all 27 rail instruments (5 HW + 5 LIVE + 9 FILE + 8 SIM) and redirects retired PatternOut");
 
                 // ---- R174.3: what a pattern really plays
                 // His doubt: is the frequency on the screen the frequency on

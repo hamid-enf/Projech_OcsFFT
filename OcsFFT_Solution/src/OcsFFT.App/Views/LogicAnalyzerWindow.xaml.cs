@@ -730,24 +730,26 @@ namespace Enf.OcsFFT.App.Views
             Color ncColor = Color.FromRgb(0x6B, 0x72, 0x80);
             for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
             {
+                string groupName = LogicLaws.PortGroupName(lane);
+                string badge = LogicLaws.PortGroupBadge(lane);
                 if (lane < LogicLaws.GroupHLanes)
                 {
                     LaneChart.SetLanePortGroup(
                         lane,
-                        "H",
-                        lane == 0 ? "H\u00b77p" : "H",
+                        badge,
+                        lane == 0 ? badge + "\u00b77p" : badge,
                         portHColor,
-                        "PORT H (7 pins: PH8, PH9, PH11..PH15 \u2014 PH10 is TIM5_CH1 PWM output, excluded).\n"
+                        groupName + " (7 pins: PH8, PH9, PH11..PH15 \u2014 PH10 is TIM5_CH1 PWM output, excluded).\n"
                         + "Sampled atomically in one GPIOH->IDR DMA read (DMA2_Stream4 / TIM4_UP).");
                 }
                 else if (lane < LogicLaws.GroupLanes)
                 {
                     LaneChart.SetLanePortGroup(
                         lane,
-                        "D",
-                        lane == LogicLaws.GroupHLanes ? "D\u00b76p" : "D",
+                        badge,
+                        lane == LogicLaws.GroupHLanes ? badge + "\u00b76p" : badge,
                         portDColor,
-                        "PORT D (6 pins: PD2..PD7 \u2014 FMC SDRAM pins untouched).\n"
+                        groupName + " (6 pins: PD2..PD7 \u2014 FMC SDRAM pins untouched).\n"
                         + "Sampled in a separate GPIOD->IDR DMA read (DMA2_Stream5 / TIM4_CH1).\n"
                         + "\u26a0 Inter-port skew: ~15\u201325 ns vs Port H \u2014 keep high-speed clock+data pairs on the SAME port.");
                 }
@@ -756,7 +758,7 @@ namespace Enf.OcsFFT.App.Views
                     LaneChart.SetLanePortGroup(
                         lane,
                         "NC",
-                        "N/C",
+                        groupName,
                         ncColor,
                         "Not wired on STM32H743 board (13 digital inputs total: 7 Port H + 6 Port D).");
                 }
@@ -1437,15 +1439,17 @@ namespace Enf.OcsFFT.App.Views
         private uint[] CaptureFromBoard(int depth, out string sourceName)
         {
             sourceName = "";
-            if (_rateOverCeiling || !LogicLaws.AcceptRateMode((int)Math.Round(Fs), IsMaxPerfActive()))
+            int requestedBoardHz = (int)Math.Round(Fs);
+            if (_rateOverCeiling || !LogicLaws.AcceptStandardBoardRate(requestedBoardHz, IsMaxPerfActive()))
             {
                 int ceiling = LogicLaws.CeilingForMode(IsMaxPerfActive());
-                HintText.Text = "\u26a0 Board capture refused: sample-rate dial is at "
-                    + FormatRate(_dialRequestedRate) + ", above the optimal STM32H743 ceiling ("
-                    + FormatRate(ceiling) + "). Lower the rate slider"
-                    + (!IsMaxPerfActive() && _dialRequestedRate <= LogicLaws.MaxPerfRateHz
+                HintText.Text = "\u26a0 Board capture refused: sample rate "
+                    + FormatRate(_rateOverCeiling ? _dialRequestedRate : Fs)
+                    + " is outside the standard STM32H743 board window ("
+                    + FormatRate(LogicLaws.StandardMinRateHz) + " .. " + FormatRate(ceiling) + "). Adjust the rate"
+                    + (!IsMaxPerfActive() && _dialRequestedRate <= LogicLaws.MaxPerfRateHz && Fs >= LogicLaws.StandardMinRateHz
                         ? " or tick Max-performance LA (20 MS/s)."
-                        : " into the legal window before running.");
+                        : " into [10 kS/s .. " + FormatRate(ceiling) + "] before running.");
                 return null;
             }
             Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.Device;
@@ -2099,12 +2103,13 @@ namespace Enf.OcsFFT.App.Views
                 StopLive(true);
                 return;
             }
-            if (_rateOverCeiling || !LogicLaws.AcceptRateMode((int)Math.Round(Fs), IsMaxPerfActive()))
+            if (_rateOverCeiling || !LogicLaws.AcceptStandardBoardRate((int)Math.Round(Fs), IsMaxPerfActive()))
             {
                 int ceiling = LogicLaws.CeilingForMode(IsMaxPerfActive());
-                HintText.Text = "\u26a0 \u25cf Live refused: sample-rate dial is at "
-                    + FormatRate(_dialRequestedRate) + ", above the optimal STM32H743 ceiling ("
-                    + FormatRate(ceiling) + "). Lower the rate slider first.";
+                HintText.Text = "\u26a0 \u25cf Live refused: sample rate "
+                    + FormatRate(_rateOverCeiling ? _dialRequestedRate : Fs)
+                    + " is outside the standard STM32H743 board window ("
+                    + FormatRate(LogicLaws.StandardMinRateHz) + " .. " + FormatRate(ceiling) + ").";
                 return;
             }
             if (Enf.OcsFFT.App.Services.BoardSession.Device == null)

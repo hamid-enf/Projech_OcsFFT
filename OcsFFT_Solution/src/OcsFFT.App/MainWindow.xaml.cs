@@ -50,8 +50,11 @@ namespace Enf.OcsFFT.App
         // Stage 3.9 workbench shell: single-instance instrument windows +
         // live busy states on the rail. Keyed by WorkbenchInstruments ids.
         private readonly Dictionary<string, Window> _instrumentWindows = new Dictionary<string, Window>();
+        private readonly Dictionary<string, Button> _railButtons = new Dictionary<string, Button>();
         private readonly Dictionary<string, TextBlock> _railStatus = new Dictionary<string, TextBlock>();
         private readonly Dictionary<string, Ellipse> _railDots = new Dictionary<string, Ellipse>();
+        private bool _showSimInstruments = false;
+        private bool _simToggleGuard = false;
 
         public MainWindow()
         {
@@ -61,8 +64,14 @@ namespace Enf.OcsFFT.App
 
             InitializeComponent();
 
-            // ---- workbench rail (stage 3.9): instruments + live busy dots ----
+            // ---- workbench rail (stage 3.9 + R175 honest provenance): instruments + live busy dots ----
             BuildInstrumentRail();
+            if (ShowSimInstrumentsCheck != null)
+            {
+                ShowSimInstrumentsCheck.Checked += OnShowSimCheckChanged;
+                ShowSimInstrumentsCheck.Unchecked += OnShowSimCheckChanged;
+            }
+            UpdateRail();
             Workbench.Current.BusyChanged += OnWorkbenchBusyChanged;
             // R174.10: the max-performance LA holds instruments down; the
             // rail reads the same door.
@@ -1040,13 +1049,42 @@ namespace Enf.OcsFFT.App
         }
 
         // ==================================================================
-        // Workbench shell (stage 3.9): rail + single-instance instruments +
-        // live busy states (WaveForms pattern).
+        // Workbench shell (stage 3.9 + R175 honest provenance): rail +
+        // single-instance instruments + live busy states + SIM quarantine.
         // ==================================================================
+        private static Brush TierBadgeBrush(WorkbenchInstrumentTier tier, out Brush bg)
+        {
+            switch (tier)
+            {
+                case WorkbenchInstrumentTier.HardwareBoard:
+                    bg = new SolidColorBrush(Color.FromArgb(44, 47, 179, 109));
+                    return new SolidColorBrush(Color.FromRgb(78, 214, 138));
+                case WorkbenchInstrumentTier.LiveTapOrSerial:
+                    bg = new SolidColorBrush(Color.FromArgb(44, 59, 158, 255));
+                    return new SolidColorBrush(Color.FromRgb(106, 184, 255));
+                case WorkbenchInstrumentTier.FileAnalysis:
+                    bg = new SolidColorBrush(Color.FromArgb(38, 139, 149, 167));
+                    return new SolidColorBrush(Color.FromRgb(176, 185, 201));
+                default:
+                    bg = new SolidColorBrush(Color.FromArgb(46, 217, 155, 38));
+                    return new SolidColorBrush(Color.FromRgb(238, 182, 72));
+            }
+        }
+
         private void BuildInstrumentRail()
         {
+            int simCount = WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.SimulationDemo);
+            if (ShowSimInstrumentsCheck != null)
+            {
+                ShowSimInstrumentsCheck.Content = "Show SIM / Lab demos (" + simCount + ")";
+            }
+
             foreach (WorkbenchInstruments.Instrument instrument in WorkbenchInstruments.All)
             {
+                WorkbenchInstrumentTier tier = WorkbenchInstruments.TierOf(instrument.Id);
+                string badgeText = WorkbenchInstruments.BadgeOf(instrument.Id);
+                string tierDesc = WorkbenchInstruments.TierDescriptionOf(instrument.Id);
+
                 var dot = new Ellipse
                 {
                     Width = 9,
@@ -1055,19 +1093,46 @@ namespace Enf.OcsFFT.App
                     Opacity = 0.25,
                     VerticalAlignment = VerticalAlignment.Center
                 };
+                Brush badgeBg;
+                Brush badgeFg = TierBadgeBrush(tier, out badgeBg);
+                var badge = new Border
+                {
+                    Background = badgeBg,
+                    BorderBrush = badgeFg,
+                    BorderThickness = new Thickness(0.75),
+                    CornerRadius = new CornerRadius(3),
+                    Padding = new Thickness(4, 0.5, 4, 0.5),
+                    Margin = new Thickness(6, 0, 0, 0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Child = new TextBlock
+                    {
+                        Text = badgeText,
+                        FontSize = 9.0,
+                        FontWeight = FontWeights.SemiBold,
+                        Foreground = badgeFg
+                    }
+                };
+                var titleRow = new DockPanel();
+                badge.SetValue(DockPanel.DockProperty, Dock.Right);
+                titleRow.Children.Add(badge);
                 var title = new TextBlock
                 {
                     Text = instrument.Label,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
                     Foreground = RailBrush("Brush.Text", Brushes.White)
                 };
+                titleRow.Children.Add(title);
+
                 var status = new TextBlock
                 {
-                    Text = instrument.Id == WorkbenchInstruments.Console ? "this window" : "idle",
-                    FontSize = 10.5,
+                    Text = instrument.Id == WorkbenchInstruments.Console
+                        ? "this window · " + tierDesc
+                        : "idle · " + tierDesc,
+                    FontSize = 10.0,
                     Foreground = RailBrush("Brush.TextDim", Brushes.Gray)
                 };
                 var text = new StackPanel { Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-                text.Children.Add(title);
+                text.Children.Add(titleRow);
                 text.Children.Add(status);
 
                 var row = new DockPanel();
@@ -1079,18 +1144,41 @@ namespace Enf.OcsFFT.App
                 {
                     Tag = instrument.Id,
                     Content = row,
-                    HorizontalContentAlignment = HorizontalAlignment.Left,
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch,
                     Margin = new Thickness(0, 1, 0, 1),
                     Padding = new Thickness(6, 5, 6, 5),
                     ToolTip = instrument.Id == WorkbenchInstruments.Console
-                        ? "The serial console (this window)"
-                        : "Open / focus " + instrument.Label
+                        ? "The serial console (this window) — " + tierDesc
+                        : "Open / focus " + instrument.Label + " [" + badgeText + " · " + tierDesc + "]"
                 };
                 button.Click += OnInstrumentRailClick;
                 InstrumentRail.Children.Add(button);
+                _railButtons[instrument.Id] = button;
                 _railStatus[instrument.Id] = status;
                 _railDots[instrument.Id] = dot;
             }
+        }
+
+        private void OnShowSimCheckChanged(object sender, RoutedEventArgs e)
+        {
+            if (_simToggleGuard || ShowSimInstrumentsCheck == null) return;
+            SetShowSimInstruments(ShowSimInstrumentsCheck.IsChecked == true);
+        }
+
+        private void OnToggleShowSimMenu(object sender, RoutedEventArgs e)
+        {
+            if (_simToggleGuard || MenuShowSimInstruments == null) return;
+            SetShowSimInstruments(MenuShowSimInstruments.IsChecked);
+        }
+
+        private void SetShowSimInstruments(bool show)
+        {
+            _showSimInstruments = show;
+            _simToggleGuard = true;
+            if (ShowSimInstrumentsCheck != null) ShowSimInstrumentsCheck.IsChecked = show;
+            if (MenuShowSimInstruments != null) MenuShowSimInstruments.IsChecked = show;
+            _simToggleGuard = false;
+            UpdateRail();
         }
 
         private System.Windows.Media.Brush RailBrush(string key, System.Windows.Media.Brush fallback)
@@ -1115,6 +1203,7 @@ namespace Enf.OcsFFT.App
         /// <summary>Single-instance semantics: focus an open window, or create it once.</summary>
         private void ShowInstrument(string id)
         {
+            id = WorkbenchInstruments.ResolveActiveId(id);
             Window existing;
             if (_instrumentWindows.TryGetValue(id, out existing) && existing.IsLoaded)
             {
@@ -1207,9 +1296,19 @@ namespace Enf.OcsFFT.App
             else Dispatcher.BeginInvoke(new Action(UpdateRail));
         }
 
-        /// <summary>Refresh every rail row: dot (busy), status text (idle/open/busy · reason).</summary>
+        /// <summary>Refresh every rail row: dot (busy), status text (idle/open/busy · reason), and R175 SIM quarantine visibility.</summary>
         private void UpdateRail()
         {
+            int totalCount = WorkbenchInstruments.All.Length;
+            int simCount = WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.SimulationDemo);
+            int realCount = totalCount - simCount;
+            if (RailHeaderText != null)
+            {
+                RailHeaderText.Text = _showSimInstruments
+                    ? "INSTRUMENTS · ALL (" + totalCount + ")"
+                    : "INSTRUMENTS · " + realCount + " REAL";
+            }
+
             foreach (WorkbenchInstruments.Instrument instrument in WorkbenchInstruments.All)
             {
                 TextBlock status;
@@ -1217,9 +1316,22 @@ namespace Enf.OcsFFT.App
                 if (!_railStatus.TryGetValue(instrument.Id, out status)
                     || !_railDots.TryGetValue(instrument.Id, out dot)) continue;
 
+                string tierDesc = WorkbenchInstruments.TierDescriptionOf(instrument.Id);
+                Window open;
+                bool isOpen = _instrumentWindows.TryGetValue(instrument.Id, out open) && open.IsLoaded;
+
+                Button railButton;
+                if (_railButtons.TryGetValue(instrument.Id, out railButton))
+                {
+                    bool quarantineHide = !_showSimInstruments
+                        && WorkbenchInstruments.IsSimulationOnly(instrument.Id)
+                        && !isOpen;
+                    railButton.Visibility = quarantineHide ? Visibility.Collapsed : Visibility.Visible;
+                }
+
                 if (instrument.Id == WorkbenchInstruments.Console)
                 {
-                    status.Text = "this window";
+                    status.Text = "this window · " + tierDesc;
                     continue;
                 }
 
@@ -1227,8 +1339,6 @@ namespace Enf.OcsFFT.App
                 string reason = Workbench.Current.BusyReason(instrument.Id);
                 bool held = Workbench.Current.IsDisabled(instrument.Id);
                 string heldReason = Workbench.Current.DisabledReason(instrument.Id);
-                Window open;
-                bool isOpen = _instrumentWindows.TryGetValue(instrument.Id, out open) && open.IsLoaded;
                 // R282i (his lights verdict — the scope's dot lights but
                 // FFT/STFT's never did): the dot names its OWN state — a
                 // merely-OPEN instrument reads at 0.6 (visible), a BUSY one
@@ -1248,7 +1358,7 @@ namespace Enf.OcsFFT.App
                     ? "busy · " + reason
                     : held
                         ? "held · " + heldReason
-                        : (isOpen ? "open" : "idle");
+                        : (isOpen ? "open · " + tierDesc : "idle · " + tierDesc);
             }
         }
 

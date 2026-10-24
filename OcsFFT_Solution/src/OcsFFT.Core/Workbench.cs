@@ -24,6 +24,21 @@ using System.Collections.Generic;
 
 namespace Enf.OcsFFT.Core
 {
+    /// <summary>R175: Honest connectivity &amp; provenance tier for every
+    /// workbench instrument so synthetic demo windows never masquerade as live
+    /// STM32H7 silicon measurements.</summary>
+    public enum WorkbenchInstrumentTier
+    {
+        /// <summary>Talks directly to STM32H743 silicon via BoardSession / EnfDevice.</summary>
+        HardwareBoard = 0,
+        /// <summary>Streams live data from ScopeTapHub, SerialService, or PC soundcard.</summary>
+        LiveTapOrSerial = 1,
+        /// <summary>Processes real engineering capture / log files (.enfcap, .wav, .csv, .dbc).</summary>
+        FileAnalysis = 2,
+        /// <summary>Synthetic / design demo only — no live board or capture input wired yet.</summary>
+        SimulationDemo = 3
+    }
+
     /// <summary>Stable instrument ids for the workbench rail.</summary>
     public static class WorkbenchInstruments
     {
@@ -127,6 +142,99 @@ namespace Enf.OcsFFT.Core
         {
             Instrument found = Find(id);
             return found == null ? null : found.Label;
+        }
+
+        /// <summary>R175: Redirects retired legacy IDs (such as PatternOut) to
+        /// the live instrument that now owns their hardware surface.</summary>
+        public static string ResolveActiveId(string id)
+        {
+            if (id == PatternOut) return DigitalScope;
+            return id;
+        }
+
+        /// <summary>R175: Ground-truth provenance tier of each workbench instrument.</summary>
+        public static WorkbenchInstrumentTier TierOf(string id)
+        {
+            string resolved = ResolveActiveId(id);
+            switch (resolved)
+            {
+                case Oscilloscope:
+                case LogicAnalyzer:
+                case DigitalScope:
+                case FftAnalyzer:
+                case ArbEditor:
+                    return WorkbenchInstrumentTier.HardwareBoard;
+
+                case Console:
+                case Dashboard:
+                case SignalLab:
+                case Spectrogram:
+                case TestSequences:
+                    return WorkbenchInstrumentTier.LiveTapOrSerial;
+
+                case EyeJitter:
+                case Scalogram:
+                case PowerProfiler:
+                case AcPower:
+                case PolyPhase:
+                case Motor:
+                case Can:
+                case LabPlayer:
+                case AudioAnalyzer:
+                    return WorkbenchInstrumentTier.FileAnalysis;
+
+                case MixedSignal:
+                case MeasurementSuite:
+                case FraBode:
+                case FilterDesigner:
+                case Correlation:
+                case Modulation:
+                case Impedance:
+                case StaticIo:
+                default:
+                    return WorkbenchInstrumentTier.SimulationDemo;
+            }
+        }
+
+        /// <summary>R175: Compact 2–4 letter provenance badge shown on the rail.</summary>
+        public static string BadgeOf(string id)
+        {
+            switch (TierOf(id))
+            {
+                case WorkbenchInstrumentTier.HardwareBoard: return "HW";
+                case WorkbenchInstrumentTier.LiveTapOrSerial: return "LIVE";
+                case WorkbenchInstrumentTier.FileAnalysis: return "FILE";
+                default: return "SIM";
+            }
+        }
+
+        /// <summary>R175: Honest human-readable provenance summary for rail status &amp; tooltips.</summary>
+        public static string TierDescriptionOf(string id)
+        {
+            switch (TierOf(id))
+            {
+                case WorkbenchInstrumentTier.HardwareBoard: return "STM32H7 hardware";
+                case WorkbenchInstrumentTier.LiveTapOrSerial: return "live tap / serial";
+                case WorkbenchInstrumentTier.FileAnalysis: return "capture / file";
+                default: return "synthetic demo";
+            }
+        }
+
+        /// <summary>R175: True when an instrument operates purely on synthetic/demo math today.</summary>
+        public static bool IsSimulationOnly(string id)
+        {
+            return TierOf(id) == WorkbenchInstrumentTier.SimulationDemo;
+        }
+
+        /// <summary>R175: Counts shipped rail entries in a given provenance tier.</summary>
+        public static int CountInTier(WorkbenchInstrumentTier tier)
+        {
+            int count = 0;
+            foreach (Instrument instrument in All)
+            {
+                if (TierOf(instrument.Id) == tier) count++;
+            }
+            return count;
         }
 
         private static Instrument Find(string id)

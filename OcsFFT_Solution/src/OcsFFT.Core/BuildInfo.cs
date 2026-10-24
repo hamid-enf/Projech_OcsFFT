@@ -28,7 +28,7 @@ namespace Enf.OcsFFT.Core
         /// self-test asserts its VERBATIM presence; R153’s “zones &amp; search
         /// marks” broke that on ENF’s machine. Guarded by static check #33
         /// (check_build_tag_html_safe).</summary>
-        public const string Tag = "R282.289 \u00b7 2026-10-24 \u2014 R174.12 STM32H743 Logic Analyzer silicon bench fix (13 real pins excluding PH10 TIM5_CH1, Port D DMA2/DMAMUX1/MODER/disarm-latch fix, 240 MHz TIM4 exact divisor quantization with dual-selector and dual-slider rate control, Port H vs Port D rail badges, and CmdLogicMaxPerf hardware plus software quiesce).";
+        public const string Tag = "R282.290 \u00b7 2026-10-24 \u2014 R175 Honest Workbench provenance tiers (HW, LIVE, FILE, SIM) across all 27 rail instruments, default quarantine of synthetic-only demo windows behind an opt-in rail/menu toggle, and R174.12 STM32H743 13-pin Logic Analyzer silicon bench fixes.";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";
@@ -53,6 +53,6 @@ namespace Enf.OcsFFT.Core
         /// paper; a crash log from any of those builds named the WRONG
         /// round). Both carriers (this id and the App exe version) are
         /// back on the every-round law from here.</summary>
-        public const string Id = "R282.289";
+        public const string Id = "R282.290";
     }
 }

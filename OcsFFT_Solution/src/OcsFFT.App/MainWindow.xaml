@@ -45,6 +45,8 @@
                 <Separator />
                 <MenuItem x:Name="MenuThemeDark" Header="Theme: _Dark" Click="OnThemeDark" />
                 <MenuItem x:Name="MenuThemeLight" Header="Theme: _Light" Click="OnThemeLight" />
+                <MenuItem x:Name="MenuShowSimInstruments" Header="Show _SIM / Lab demo instruments in rail"
+                          IsCheckable="True" Click="OnToggleShowSimMenu" />
                 <Separator />
                 <MenuItem Header="_Oscilloscope — analog CH1..CH4…" Click="OnOscilloscope" />
                 <MenuItem Header="_Digital Output — hardware PWM…" Click="OnDigitalScope" />
@@ -148,13 +150,19 @@
             </StatusBarItem>
         </StatusBar>
 
-        <!-- ======================= Instrument rail (stage 3.9) ======================= -->
-        <Border DockPanel.Dock="Left" Width="204"
+        <!-- ======================= Instrument rail (stage 3.9 + R175 honest provenance) ======================= -->
+        <Border DockPanel.Dock="Left" Width="232"
                 Background="{DynamicResource Brush.Surface}"
                 BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,1,0">
             <DockPanel>
-                <TextBlock DockPanel.Dock="Top" Text="INSTRUMENTS" FontSize="10.5" Margin="10,8,8,4"
-                           Foreground="{DynamicResource Brush.TextDim}" />
+                <StackPanel DockPanel.Dock="Top" Margin="10,8,8,4">
+                    <TextBlock x:Name="RailHeaderText" Text="INSTRUMENTS · 19 REAL" FontSize="10.5"
+                               FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextDim}" />
+                    <CheckBox x:Name="ShowSimInstrumentsCheck" Margin="0,4,0,2" FontSize="10.5"
+                              Content="Show SIM / Lab demos (8)"
+                              Foreground="{DynamicResource Brush.TextDim}"
+                              ToolTip="R175 Honest Workbench: when unchecked, synthetic/simulation-only demo windows (MSO demo, Measurement Suite, FRA, Filter Designer, Correlation, Modulation, Impedance, Static I/O) are quarantined from the rail so every visible instrument connects to real STM32H7 hardware, live serial/tap streams, or real capture files." />
+                </StackPanel>
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel x:Name="InstrumentRail" Margin="6,2,6,6" />
                 </ScrollViewer>

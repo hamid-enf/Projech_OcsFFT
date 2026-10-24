@@ -27229,6 +27229,62 @@ def check_r174_12_silicon_bench():
     return problems
 
 
+def check_r175_honest_workbench():
+    """R175 — Honest Workbench Shell & Simulation Mode Quarantine:
+      * WorkbenchInstrumentTier classifies all 27 shipped rail entries into
+        HW (5), LIVE (5), FILE (9), and SIM (8);
+      * MainWindow rail shows explicit provenance badges and quarantines
+        SIM-only demo windows by default behind ShowSimInstrumentsCheck /
+        MenuShowSimInstruments (wired post-InitializeComponent);
+      * Retired PatternOut resolves transparently to DigitalScope."""
+    problems = []
+
+    wb = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Workbench.cs")).decode("utf-8-sig")
+    for token in ("public enum WorkbenchInstrumentTier",
+                  "public static WorkbenchInstrumentTier TierOf(string id)",
+                  "public static string BadgeOf(string id)",
+                  "public static bool IsSimulationOnly(string id)",
+                  "public static string ResolveActiveId(string id)"):
+        if token not in wb:
+            problems.append("R175: Workbench.cs missing %r" % token)
+
+    mwx = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "MainWindow.xaml")).decode("utf-8-sig")
+    for token in ('x:Name="ShowSimInstrumentsCheck"',
+                  'x:Name="MenuShowSimInstruments"',
+                  'x:Name="RailHeaderText"'):
+        if token not in mwx:
+            problems.append("R175: MainWindow.xaml missing %r" % token)
+
+    mw = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "MainWindow.xaml.cs")).decode("utf-8-sig")
+    for token in ("ShowSimInstrumentsCheck.Checked += OnShowSimCheckChanged;",
+                  "WorkbenchInstruments.ResolveActiveId(id)",
+                  "WorkbenchInstruments.IsSimulationOnly(instrument.Id)",
+                  "TierBadgeBrush("):
+        if token not in mw:
+            problems.append("R175: MainWindow.xaml.cs missing %r" % token)
+
+    cards = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig")
+    if "R175: Honest Workbench classifies all 27 rail instruments" not in cards:
+        problems.append("R175: SelfTestCases.cs missing R175 Honest Workbench card")
+
+    ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
+    if not app_version_at_least(ver, "0.1.290"):
+        problems.append("R175: app version must be at least 0.1.290")
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r175_honest_workbench.py")
+    if not os.path.exists(mirror):
+        problems.append("R175: tools/mirrors/mirror_r175_honest_workbench.py is missing")
+    else:
+        try:
+            r = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=60)
+            if "8/8 laws passed" not in (r.stdout or ""):
+                problems.append("R175: mirror did not pass 8/8:\n%s" % (r.stdout or "")[-600:])
+        except Exception as ex:
+            problems.append("R175: mirror crashed: %r" % (ex,))
+
+    return problems
+
+
 CHECKS.extend([
     ("R264 the realtime round (the math mid-run anchor + the idempotent cursors + the ride's killer fix + the overview checkboxes + the FULL ADC chain to the real register)", check_r264_realtime_round),
     ("R265 the IFFT realtime round (the one-sided gate + the mid-flight belt + the ADC register readback + the Auto-scale Y move)", check_r265_ifft_realtime_round),
@@ -37559,7 +37615,10 @@ def check_r118_dac_sync():
             # R171.2: 241 host cards (the second stream, the timer start, the
             # cleared diagnosis) and 155 port-stub cards (the retry, the
             # DeInit-before-Init order, the EN clear a refusing Abort misses)
-            if r.returncode != 0 or "241/241" not in out or "155/155" not in out:
+            # R174.12: 246 host cards (13-pin PH10-skipping map, 240 MHz TIM4
+            # exact divisor law, ENF_CMD_LOGIC_MAXPERF 0x20) and 161 port-stub
+            # cards (Port D disarm latch, DMAMUX1 TIM4_UP/TIM4_CH1, 2-bit masks)
+            if r.returncode != 0 or "246/246" not in out or "161/161" not in out:
                 problems.append("the firmware battery is not green:\n%s" % out[-2000:])
         except Exception as ex:
             problems.append("the firmware battery crashed: %r" % (ex,))
@@ -40271,6 +40330,7 @@ CHECKS.extend([
     ("R174.10 the rate-range and max-performance round (the board window named on screen + a custom-rate box + the held-down state that is not busy)", check_r174_10_rate_range),
     ("R174.11 Logic Analyzer startup crash fix (error.txt NRE in OnRateChanged during InitializeComponent) + pure non-reentrant rate preset/custom sync + Max-performance hold release on window close + solution-wide XAML init-order guard + BuildInfo/App.csproj carrier parity (0.1.288 == R282.288). Mirror: mirror_r174_11_rate_and_init.py (8)", check_r174_11_crash_and_carrier_parity),
     ("R174.12 Real-Silicon STM32H743 Logic Analyzer bench fix (13 real pins excluding PH10=TIM5_CH1 + dead Port D fix across la_disarm latch, DMAMUX1 TIM4_UP/TIM4_CH1 separation, 0x0000FFF0 2-bit GPIO mask, and D-Cache/FIFO bursts + 240 MHz TIM4 exact integer-divisor quantization + Oscilloscope-style dual-selector & dual-slider rate control 10 kS/s..10/20 MS/s + left-rail 7 Port H vs 6 Port D badges + ENF_CMD_LOGIC_MAXPERF 0x20 hardware+software quiesce). Mirror: mirror_r174_12_silicon_bench.py (12)", check_r174_12_silicon_bench),
+    ("R175 Honest Workbench Shell & Simulation Mode Quarantine (4 ground-truth provenance tiers HW/LIVE/FILE/SIM across all 27 rail instruments + default rail quarantine of 8 synthetic demo windows behind ShowSimInstrumentsCheck/MenuShowSimInstruments + retired PatternOut redirection to DigitalScope). Mirror: mirror_r175_honest_workbench.py (8)", check_r175_honest_workbench),
     ("R174.8 the measurement table follows the SAME door as the chart (his standing class of bug: the picture and the readout disagree). The table measured the CAPTURE and went stale the moment Live started — the chart painted the live ring while the table still showed the last capture or 'no record'. Now a capture measures the capture; LIVE measures the live tail, the SAME window the chart paints this tick (never a full-ring snapshot per tick, which would starve the paint), and the status line names which door it measured. Mirror: mirror_r174_8_live_table.py (5)", check_r174_8_live_table),
     ("R174.7 the two named open items, proven rather than assumed: (1) the chart's X-axis window is the RECORD's own span — a fixed number of seconds did not survive a depth or a rate change (R174.1's root); (2) a view change re-emits EVERY lane from the new window — a window change that left one lane's edges stale is the picture/readout disagreement bug. The mirror models both in Python (12 pins: the span law across depths and rates, the axis unit follows the span, the zoom re-emits all fourteen lanes, a flat lane still gets its own edge list, the live follow releases on a user view change and re-arms on End, and the follow's own programmatic push does NOT release it). Mirror: mirror_r174_7_view_and_lanes.py (12)", check_r174_7_view_and_lanes),
     ("R174.6 the glass measurement reaches the same law as the table (his round-long rule: two engines that measure one thing drift, and the screen is what he believes). The card estimated the frequency as (edges / 2) / span — 20 % wrong on a 2.5-period window and blind to any non-50 % duty — summed the runs the region CUT into its min/mean/max, and printed a fat 0 where nothing could be measured. It now calls LaneMeasurements.MeasureRange: complete pulses only, the frequency from the periods INSIDE the window (n/a when there is none, never 0 Hz), the duty as the window's own proportion with its resolution stated, and the lane list is the board's fourteen lanes by MCU pin, with a switched-off lane answering honestly instead of measuring what nobody reads. Mirror: mirror_r174_6_glass_measure.py (8)", check_r174_6_glass_measure),
