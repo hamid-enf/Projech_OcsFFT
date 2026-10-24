@@ -1,4 +1,4 @@
-﻿/*
+/*
  * test_host.c — the host-side C unit tests for firmware/enf (P0).
  *
  * The twin (tools/mirrors/mirror_hw_proto.py) generated every byte these
@@ -283,7 +283,8 @@ static ENF_Port mock_port = {
     mock_logic_start,             /* R160: the fake logic capture engine */
     mock_logic_stop,
     mock_logic_read,
-    mock_logic_capacity           /* R163: its budget (the mock mirrors the port) */
+    mock_logic_capacity,          /* R163: its budget (the mock mirrors the port) */
+    NULL                          /* R174.12: logic_maxperf optional hook */
 };
 
 /* ---- the mock engine (P1, R246) ----------------------------------------- */
@@ -2559,7 +2560,7 @@ int main(void)
             static ENF_Port no_logic_port = {
                 NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL, NULL, NULL, NULL, NULL, NULL
+                NULL, NULL, NULL, NULL, NULL, NULL, NULL
             };
             dev_reset();
             dev.port = &no_logic_port;
@@ -2621,21 +2622,31 @@ int main(void)
     }
 
 
-    /* ---- R161: TWO capture groups (Port H + Port D = 14 lanes) ---------- */
+    /* ---- R161 / R174.12: TWO capture groups (Port H 7p + Port D 6p = 13 lanes) ---- */
     {
-        /* the lane map, in one law: D0..D7 = PH8..PH15, D8..D13 = PD2..PD7 */
-        uint16_t h = (uint16_t)(0x5Au << 8);          /* PH8..PH15 = 0x5A */
-        uint16_t d = (uint16_t)((0x2Au << 2) | 0x3u); /* PD2..PD7 = 0x2A, PD0/1 dirty */
+        /* the lane map, in one law:
+         *   D0..D1  = PH8..PH9,  [PH10 = TIM5_CH1 PWM, skipped!], D2..D6 = PH11..PH15
+         *   D7..D12 = PD2..PD7   (PD0/PD1/PD8..15 = FMC SDRAM, masked off) */
+        uint16_t h = (uint16_t)((0x02u << 8) | (1u << 10) | (0x15u << 11)); /* D0..D6 = 0x56, PH10=1 */
+        uint16_t d = (uint16_t)(0x0300u | (0x2Au << 2) | 0x3u);             /* PD2..PD7 = 0x2A, SDRAM dirty */
         uint16_t word = ENF_LogicPackWord(h, d, ENF_LOGIC_GROUP_BOTH);
-        check("logic: the lane map packs H into D0..D7 and D into D8..D13",
-              (word & 0x00FFu) == 0x5Au && ((word >> 8) & 0x3Fu) == 0x2Au);
+        check("logic: the 13-pin lane map packs H into D0..D6 (skipping PH10) and D into D7..D12",
+              (word & 0x007Fu) == 0x56u && ((word >> 7) & 0x3Fu) == 0x2Au
+              && (word & 0xE000u) == 0u
+              && ENF_LogicPackWord((uint16_t)(h ^ (1u << 10)), d, ENF_LOGIC_GROUP_BOTH) == word);
         check("logic: an un-captured group reads ZERO (a named flat line, not a pin)",
-              ENF_LogicPackWord(h, d, ENF_LOGIC_GROUP_H) == 0x005Au
-              && ENF_LogicPackWord(h, d, ENF_LOGIC_GROUP_D) == 0x2A00u);
-        check("logic: the lane count follows the groups (8 / 6 / 14)",
-              ENF_LogicGroupLanes(ENF_LOGIC_GROUP_H) == 8u
+              ENF_LogicPackWord(h, d, ENF_LOGIC_GROUP_H) == 0x0056u
+              && ENF_LogicPackWord(h, d, ENF_LOGIC_GROUP_D) == (uint16_t)(0x2Au << 7));
+        check("logic: the lane count follows the groups (7 / 6 / 13)",
+              ENF_LogicGroupLanes(ENF_LOGIC_GROUP_H) == 7u
               && ENF_LogicGroupLanes(ENF_LOGIC_GROUP_D) == 6u
-              && ENF_LogicGroupLanes(ENF_LOGIC_GROUP_BOTH) == ENF_LOGIC_GROUP_LANES);
+              && ENF_LogicGroupLanes(ENF_LOGIC_GROUP_BOTH) == ENF_LOGIC_GROUP_LANES
+              && ENF_LOGIC_GROUP_LANES == 13u);
+        check("logic: 240 MHz timer clock solver snaps non-divisors and preserves exact divisors",
+              ENF_LogicSolveTimerRate(240000000u, 10000u, NULL, NULL) == 10000u
+              && ENF_LogicSolveTimerRate(240000000u, 10000000u, NULL, NULL) == 10000000u
+              && ENF_LogicSolveTimerRate(240000000u, 20000000u, NULL, NULL) == 20000000u
+              && ENF_LogicSolveTimerRate(240000000u, 3300000u, NULL, NULL) == 3287671u);
         check("logic: a group mask the board cannot read is refused by name",
               ENF_LogicGroupValid(0u) == 0u && ENF_LogicGroupValid(0x04u) == 0u
               && ENF_LogicGroupValid(0x03u) == 1u);
@@ -2682,7 +2693,7 @@ int main(void)
             static ENF_Port quiet_port = {
                 NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL, NULL, NULL, NULL, NULL, NULL
+                NULL, NULL, NULL, NULL, NULL, NULL, NULL
             };
             uint8_t c[12];
             uint16_t k = 0;
@@ -2707,7 +2718,7 @@ int main(void)
             static ENF_Port refusing_port = {
                 NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL, NULL, NULL, NULL, NULL, NULL
+                NULL, NULL, NULL, NULL, NULL, NULL, NULL
             };
             dev_reset();
             refusing_port.logic_start = mock_logic_start_refusing;
@@ -2784,6 +2795,38 @@ int main(void)
                   && dev.resp_body[24] == 0x01u);
             feed_cmd(ENF_CMD_LOGIC_STOP, 166, NULL, 0);
             check("logic: STOP closes a two-group capture", dev.logic_armed == 0u);
+        }
+
+        {   /* R174.12: ENF_CMD_LOGIC_MAXPERF hardware quiesce + 20 MS/s ceiling */
+            uint8_t mp_on = 1u, mp_off = 0u;
+            uint8_t hi[8];
+            uint16_t k = 0;
+            dev_reset();
+            dev.streaming = 1u;
+            dev.dac.ch[0].running = 1u;
+            dev.pwm.pat[0].running = 1u;
+            /* 20 MS/s is refused before Max-Performance is enabled */
+            hi[k++] = ENF_TAG_LOGIC_RATE; hi[k++] = 4u;
+            hi[k++] = 0x00u; hi[k++] = 0x2Du; hi[k++] = 0x31u; hi[k++] = 0x01u; /* 20,000,000 */
+            feed_cmd(ENF_CMD_SET_LOGIC, 190, hi, k);
+            check("logic: 20 MS/s is refused when Max-Performance is off",
+                  dg_store[dg_count - 1][17] == ENF_ST_PARAM);
+            feed_cmd(ENF_CMD_LOGIC_MAXPERF, 191, &mp_on, 1u);
+            check("logic: LOGIC_MAXPERF(1) stops ADC stream, DAC, and PWM Pattern on hardware",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.logic.maxperf == 1u
+                  && dev.streaming == 0u
+                  && dev.dac.ch[0].running == 0u
+                  && dev.pwm.pat[0].running == 0u);
+            feed_cmd(ENF_CMD_SET_LOGIC, 192, hi, k);
+            check("logic: 20 MS/s is accepted once Max-Performance has quiesced contenders",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.logic.rate_hz == 20000000u);
+            feed_cmd(ENF_CMD_LOGIC_MAXPERF, 193, &mp_off, 1u);
+            check("logic: LOGIC_MAXPERF(0) drops rate back to safe 1 MS/s window",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.logic.maxperf == 0u
+                  && dev.logic.rate_hz == 1000000u);
         }
     }
 

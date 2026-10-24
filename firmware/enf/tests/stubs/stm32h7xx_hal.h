@@ -1,4 +1,4 @@
-﻿/*
+/*
  * stm32h7xx_hal.h — HOST-TEST STUB, not the real HAL.
  *
  * Part of the R243a lesson: enf_stm32_port.c used a Cube-generated global
@@ -29,7 +29,8 @@ typedef enum {
 typedef struct { volatile uint32_t CR, NDTR; } DMA_Stream_TypeDef;
 typedef struct {
     uint32_t Request, Direction, PeriphInc, MemInc, PeriphDataAlignment,
-             MemDataAlignment, Mode, Priority, FIFOMode;
+             MemDataAlignment, Mode, Priority, FIFOMode, FIFOThreshold,
+             MemBurst, PeriphBurst;
 } DMA_InitTypeDef;
 typedef struct {
     DMA_Stream_TypeDef *Instance;
@@ -235,6 +236,7 @@ extern DMA_Stream_TypeDef stub_dma2_stream5;                     /* R161: group 
  * name from hal_dma.h's own enum (the R151 lesson: never hand-type a
  * DMAMUX id). The host battery only proves the code PATH. */
 #define DMA_REQUEST_TIM4_UP    (0x1000u + 4u)
+#define DMA_REQUEST_TIM4_CH1   (0x1000u + 5u) /* R174.12: dedicated 2nd DMAMUX request for Port D */
 #define DMA_REQUEST_ADC1       9u    /* real DMAMUX1 request IDs (hal_dma.h) */
 #define DMA_REQUEST_ADC2       10u
 #define DMA_REQUEST_ADC3       115u
@@ -251,7 +253,12 @@ extern DMA_Stream_TypeDef stub_dma2_stream5;                     /* R161: group 
 #define DMA_CIRCULAR           0x2u
 #define DMA_NORMAL             0x1u   /* R160: one record per arm */
 #define DMA_PRIORITY_HIGH      0x2u
+#define DMA_PRIORITY_VERY_HIGH 0x3u
 #define DMA_FIFOMODE_DISABLE   0x0u
+#define DMA_FIFOMODE_ENABLE    0x4u
+#define DMA_FIFO_THRESHOLD_HALFFULL 0x1u
+#define DMA_MBURST_INC4        0x800000u
+#define DMA_PBURST_SINGLE      0x0u
 HAL_StatusTypeDef HAL_DMA_Init(DMA_HandleTypeDef *hdma);
 HAL_StatusTypeDef HAL_DMA_Start(DMA_HandleTypeDef *hdma, uint32_t SrcAddress,
                                 uint32_t DstAddress, uint32_t DataLength);
@@ -388,6 +395,7 @@ extern uint32_t stub_rcc_enables;      /* bit0 GPIOA | bit1 GPIOF | bit2 DMA1 | 
  * no such macro/bit — R151's first cut called it and only his CubeIDE
  * link caught it. Stub surface must not exceed the real HAL's.) */
 #define TIM_DIER_UDE                   (1u << 8)  /* real: DIER update-DMA bit */
+#define TIM_DIER_CC1DE                 (1u << 9)  /* real: DIER CC1-DMA bit (R174.12 Port D trigger) */
 
 /* ---- P1b: the DAC test tones (R247) ------------------------------------ */
 typedef struct {

@@ -1,4 +1,4 @@
-﻿/*
+/*
  * enf_logic.c — the LOGIC CAPTURE engine's portable half (R160).
  *
  * WHY THIS FILE EXISTS
@@ -45,6 +45,58 @@ uint8_t ENF_LogicCheckRate(uint32_t rate_hz)
     return ENF_ST_OK;
 }
 
+/* R174.12: mode-aware rate ceiling — 10 MS/s in normal concurrent mode, up to
+ * 20 MS/s when competing DMA/SDRAM engines (ADC, DAC/TestTones, PWM Pattern)
+ * have been hardware-quiesced via Max-Performance mode. */
+uint8_t ENF_LogicCheckRateMode(uint32_t rate_hz, uint8_t maxperf)
+{
+    uint32_t ceiling = (maxperf != 0u) ? ENF_LOGIC_MAXPERF_RATE : ENF_LOGIC_MAX_RATE;
+    if (rate_hz < ENF_LOGIC_MIN_RATE || rate_hz > ceiling) {
+        return ENF_ST_PARAM;
+    }
+    return ENF_ST_OK;
+}
+
+/* R174.12: exact TIM4 integer-divisor clock law.
+ * TIM4 runs from ENF_LOGIC_TIM_CLK_HZ (240 MHz on STM32H743). Every sample
+ * tick is (psc + 1) * (arr + 1) timer clocks, so non-divisor requests (e.g.
+ * 3.3 MS/s -> 240 MHz / 73 = 3,287,671 Hz) MUST report and use the true timer
+ * rate rather than lying about the sample period on duty-cycle/baud math. */
+uint32_t ENF_LogicSolveTimerRate(uint32_t tim_clk_hz, uint32_t requested_hz,
+                                 uint32_t *out_psc, uint32_t *out_arr)
+{
+    uint32_t total, psc, psc_div, period, actual_ticks;
+    if (tim_clk_hz == 0u || requested_hz == 0u) {
+        if (out_psc != NULL) *out_psc = 0u;
+        if (out_arr != NULL) *out_arr = 0u;
+        return 0u;
+    }
+    total = (tim_clk_hz + (requested_hz / 2u)) / requested_hz;
+    if (total < 2u) {
+        total = 2u;
+    }
+    psc = (total - 1u) / 65536u;
+    if (psc > 65535u) {
+        psc = 65535u;
+    }
+    psc_div = psc + 1u;
+    period = (total + (psc_div / 2u)) / psc_div;
+    if (period < 2u) {
+        period = 2u;
+    }
+    if (period > 65536u) {
+        period = 65536u;
+    }
+    if (out_psc != NULL) {
+        *out_psc = psc;
+    }
+    if (out_arr != NULL) {
+        *out_arr = period - 1u;
+    }
+    actual_ticks = psc_div * period;
+    return (tim_clk_hz + (actual_ticks / 2u)) / actual_ticks;
+}
+
 void ENF_LogicDefaults(ENF_LogicConfig *cfg)
 {
     if (cfg == NULL) {
@@ -56,6 +108,7 @@ void ENF_LogicDefaults(ENF_LogicConfig *cfg)
     cfg->trigger_value = 0u;
     cfg->pre_samples = 0u;
     cfg->groups = ENF_LOGIC_GROUP_BOTH;   /* R161: both ports by default */
+    cfg->maxperf = 0u;
 }
 
 /* ---- the depth law (R163) --------------------------------------------- *
@@ -133,12 +186,28 @@ uint8_t ENF_LogicCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len)
             }
             next.groups = (uint16_t)v[0];
             break;
+        case ENF_TAG_LOGIC_MAXPERF:
+            if (entries[i].len != 1u) {
+                return ENF_ST_BAD_LEN;
+            }
+            if (v[0] > 1u) {
+                return ENF_ST_PARAM;
+            }
+            next.maxperf = v[0];
+            break;
         default:
             /* the forward-compatible law: an unknown tag is skipped */
             break;
         }
     }
-    if (ENF_LogicCheckRate(next.rate_hz) != ENF_ST_OK) {
+    if (ENF_LogicCheckRateMode(next.rate_hz, next.maxperf) != ENF_ST_OK) {
+        return ENF_ST_PARAM;
+    }
+    /* R174.12: resolve to exact TIM4 integer divisor rate so the echo and
+     * block headers always report the true silicon sampling frequency. */
+    next.rate_hz = ENF_LogicSolveTimerRate(ENF_LOGIC_TIM_CLK_HZ, next.rate_hz,
+                                           NULL, NULL);
+    if (ENF_LogicCheckRateMode(next.rate_hz, next.maxperf) != ENF_ST_OK) {
         return ENF_ST_PARAM;
     }
     if (next.depth < 16u || next.depth > ENF_LogicMaxDepth()) {
@@ -279,28 +348,32 @@ uint8_t ENF_LogicGroupLanes(uint16_t groups)
 {
     uint8_t lanes = 0u;
     if ((groups & ENF_LOGIC_GROUP_H) != 0u) {
-        lanes = (uint8_t)(lanes + 8u);
+        lanes = (uint8_t)(lanes + ENF_LOGIC_GROUP_H_LANES);
     }
     if ((groups & ENF_LOGIC_GROUP_D) != 0u) {
-        lanes = (uint8_t)(lanes + 6u);
+        lanes = (uint8_t)(lanes + ENF_LOGIC_GROUP_D_LANES);
     }
     return lanes;
 }
 
 uint16_t ENF_LogicPackWord(uint16_t port_h, uint16_t port_d, uint16_t groups)
 {
-    /* THE lane map, in one place:
-     *   D0..D7   = PH8..PH15   (the port's high byte, read whole)
-     *   D8..D13  = PD2..PD7    (the port's low byte, bits 2..7 — PD0/PD1 are
-     *                           SDRAM and are masked off here, never in the UI)
+    /* R174.12 — THE true STM32H743IIT6 13-pin lane map, in one place:
+     *   D0..D1   = PH8..PH9    (Port H bits 8..9)
+     *   [PH10 is TIM5_CH1 PWM output — skipped here, never packed as an LA lane]
+     *   D2..D6   = PH11..PH15  (Port H bits 11..15)
+     *   D7..D12  = PD2..PD7    (Port D bits 2..7 — PD0/PD1/PD8..10/PD14..15
+     *                           are FMC SDRAM and are masked off here)
      * an un-captured group reads as ZERO, so a lane that was not sampled is
      * a flat low line the host can name — never a random pin's level */
     uint16_t word = 0u;
     if ((groups & ENF_LOGIC_GROUP_H) != 0u) {
-        word = (uint16_t)(word | ((port_h >> 8) & 0x00FFu));
+        uint16_t h_low  = (uint16_t)((port_h >> 8) & 0x0003u);         /* PH8, PH9  -> D0..D1 */
+        uint16_t h_high = (uint16_t)(((port_h >> 11) & 0x001Fu) << 2); /* PH11..15  -> D2..D6 */
+        word = (uint16_t)(word | h_low | h_high);
     }
     if ((groups & ENF_LOGIC_GROUP_D) != 0u) {
-        word = (uint16_t)(word | (uint16_t)(((port_d >> 2) & 0x003Fu) << 8));
+        word = (uint16_t)(word | (uint16_t)(((port_d >> 2) & 0x003Fu) << 7)); /* PD2..PD7 -> D7..D12 */
     }
     return word;
 }

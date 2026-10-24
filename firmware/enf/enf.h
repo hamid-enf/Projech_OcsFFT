@@ -1,4 +1,4 @@
-﻿/*
+/*
  * enf.h — the ENF acquisition library for STM32H743 (P0: the wire protocols).
  *
  * The public face of firmware/enf/. ENF passes HANDLES only (ENF_Port); the
@@ -74,6 +74,10 @@ extern "C" {
 #define ENF_CMD_LOGIC_ARM    0x1D
 #define ENF_CMD_LOGIC_STOP   0x1E
 #define ENF_CMD_LOGIC_BLOCK  0x1F
+/* R174.12: [enable u8] hardware Max-Performance mode — stops competing ADC,
+ * DAC/AWG, boot TestTones (DMA1), and PWM/Pattern (DMA2 + SDRAM) engines so
+ * the Logic Analyzer owns DMA2 + SDRAM exclusively up to 20 MS/s. */
+#define ENF_CMD_LOGIC_MAXPERF 0x20
 
 /* status codes */
 #define ENF_ST_OK            0x00
@@ -242,6 +246,7 @@ extern "C" {
 #define ENF_TAG_LOGIC_DEPTH_MAX 0x57 /* u32: R163 the PORT's own record ceiling for
                                       * these groups — the host clamps to THIS
                                       * number instead of guessing one */
+#define ENF_TAG_LOGIC_MAXPERF  0x58  /* u8: R174.12 hardware max-performance state (0/1) */
 #define ENF_TAG_LOGIC_FROM     0x54  /* u32: the block's first sample (request) */
 #define ENF_TAG_LOGIC_PAIRS    0x55  /* u16: the pair budget (request) */
 #define ENF_TAG_PWM_E_OUTPUT   0x47  /* u8 */
@@ -372,21 +377,31 @@ typedef struct enf_device ENF_Device;   /* forward: the laws below take it */
                                           * port's own buffer decides below
                                           * this ceiling — a bigger record is
                                           * a streaming job, not one block */
-#define ENF_LOGIC_MIN_RATE      1000u     /* 1 kS/s */
-#define ENF_LOGIC_MAX_RATE      10000000u /* 10 MS/s: one IDR read per tick */
+#define ENF_LOGIC_MIN_RATE      1000u     /* 1 kS/s (wire floor) */
+#define ENF_LOGIC_STD_MIN_RATE  10000u    /* 10 kS/s: standard STM32H7 bench dial floor */
+#define ENF_LOGIC_MAX_RATE      10000000u /* 10 MS/s: normal concurrent ceiling (TIM4 / 24) */
+#define ENF_LOGIC_MAXPERF_RATE  20000000u /* 20 MS/s: optimal STM32H7 ceiling in Max-Perf mode (TIM4 / 12) */
+#define ENF_LOGIC_TIM_CLK_HZ    240000000u /* 240 MHz APB1 TIM4 kernel clock on STM32H743 */
 #define ENF_LOGIC_BLOCK_HEADER  17u       /* seq(2) flags(1) first(4) samples(4)
                                            * rate(4) pairs(2) */
 #define ENF_LOGIC_FLAG_RLE      0x01u
 #define ENF_LOGIC_BLOCK_MAX_PAIRS 240u    /* 17 + 240*4 = 977 B < the 1024
                                            * payload — the block's own ceiling */
-/* R161: the TWO capture groups (the board census's PLAN A). One pacing
- * timer, one DMA stream per port, both fired by the SAME update request —
- * so both ports are read inside one tick. The skew between the two reads
- * is a few AHB cycles and is stated, never hidden. */
-#define ENF_LOGIC_GROUP_H       0x01u     /* Port H high byte: PH8..PH15 -> D0..D7 */
-#define ENF_LOGIC_GROUP_D       0x02u     /* Port D low byte:  PD2..PD7  -> D8..D13 */
+/* R161 / R174.12: the TWO capture groups on the real STM32H743IIT6 board
+ * (.ioc ground truth):
+ *   * Port H (7 inputs -> D0..D6): PH8, PH9, PH11, PH12, PH13, PH14, PH15.
+ *     PH10 is TIM5_CH1 PWM output and is NEVER reconfigured or packed into LA!
+ *   * Port D (6 inputs -> D7..D12): PD2..PD7 (PD0, PD1, PD8..10, PD14..15 are
+ *     FMC SDRAM and are untouched).
+ * Total real hardware lanes = 7 + 6 = 13 (D0..D12). One pacing timer (TIM4)
+ * drives two independent DMAMUX1 requests (TIM4_UP -> Stream4, TIM4_CH1 ->
+ * Stream5); inter-port DMA arbitration skew is stated on the UI rail. */
+#define ENF_LOGIC_GROUP_H       0x01u     /* Port H (7 pins): PH8..9, PH11..15 -> D0..D6 */
+#define ENF_LOGIC_GROUP_D       0x02u     /* Port D (6 pins): PD2..PD7         -> D7..D12 */
 #define ENF_LOGIC_GROUP_BOTH    0x03u
-#define ENF_LOGIC_GROUP_LANES   14u       /* 8 + 6: the lanes a two-group capture has */
+#define ENF_LOGIC_GROUP_H_LANES 7u
+#define ENF_LOGIC_GROUP_D_LANES 6u
+#define ENF_LOGIC_GROUP_LANES   13u       /* 7 + 6: true STM32H743 board input census */
 
 typedef struct {
     uint32_t rate_hz;
@@ -395,10 +410,14 @@ typedef struct {
     uint16_t trigger_value;
     uint16_t pre_samples;
     uint16_t groups;        /* R161: which ports are captured (0x01/0x02/0x03) */
+    uint8_t  maxperf;       /* R174.12: 1 when competing HW engines are quiesced */
 } ENF_LogicConfig;
 
 uint32_t ENF_LogicMaxDepth(void);
 uint8_t  ENF_LogicCheckRate(uint32_t rate_hz);
+uint8_t  ENF_LogicCheckRateMode(uint32_t rate_hz, uint8_t maxperf);
+uint32_t ENF_LogicSolveTimerRate(uint32_t tim_clk_hz, uint32_t requested_hz,
+                                 uint32_t *out_psc, uint32_t *out_arr);
 void     ENF_LogicDefaults(ENF_LogicConfig *cfg);
 uint8_t  ENF_LogicCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len);
 uint16_t ENF_LogicEcho(const ENF_LogicConfig *cfg, uint8_t *out, uint16_t cap);
@@ -528,6 +547,9 @@ typedef struct ENF_Port {
     /* R163: how many samples THIS port can hold for a group mask (0 = the
      * portable ceiling applies). Optional; appended LAST (the R118 law). */
     uint32_t (*logic_capacity)(void *ctx, uint16_t groups);
+    /* R174.12: optional hardware Max-Performance quiesce hook (stops board-level
+     * background DMA engines such as boot DAC test tones when enable != 0). */
+    void     (*logic_maxperf)(void *ctx, uint8_t enable);
 } ENF_Port;
 
 /* ---- the effective acquisition config (echoed canonically) ------------ */

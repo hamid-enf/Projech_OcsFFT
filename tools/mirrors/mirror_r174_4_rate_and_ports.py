@@ -48,28 +48,31 @@ check("the whole table of depth x rate stays consistent (duration is monotone in
 check("the old fixed 32 768-sample tail at 1 MS/s was the 32 ms he saw",
       abs(seconds(32768, 1e6) - 0.032768) < 1e-12)
 
-# ---- 3. the port groups ---------------------------------------------------
+# ---- 3. the port groups (R174.12: 7 Port H + 6 Port D = 13 real pins) ----
 def pin(lane):
-    if lane < 8:
+    if lane < 2:
         return "PH%d" % (8 + lane)
-    if lane < 14:
-        return "PD%d" % (lane - 6)
+    if lane < 7:
+        return "PH%d" % (9 + lane)
+    if lane < 13:
+        return "PD%d" % (lane - 5)
     return "not on this board"
 
 
-PORT_H = [pin(l) for l in range(0, 8)]
-PORT_D = [pin(l) for l in range(8, 14)]
-check("Port H carries D0..D7 = PH8..PH15 (one DMA group)",
-      PORT_H == ["PH%d" % n for n in range(8, 16)], str(PORT_H))
-check("Port D carries D8..D13 = PD2..PD7 (one DMA group, PD0/PD1 untouched)",
+PORT_H = [pin(l) for l in range(0, 7)]
+PORT_D = [pin(l) for l in range(7, 13)]
+check("Port H carries D0..D6 = PH8, PH9, PH11..PH15 (PH10 = TIM5_CH1 PWM excluded)",
+      PORT_H == ["PH8", "PH9", "PH11", "PH12", "PH13", "PH14", "PH15"], str(PORT_H))
+check("Port D carries D7..D12 = PD2..PD7 (one DMA group, PD0/PD1 untouched)",
       PORT_D == ["PD%d" % n for n in range(2, 8)], str(PORT_D))
-check("fourteen lanes exist; D14/D15 are named as what the board cannot read",
-      len(PORT_H) + len(PORT_D) == 14 and pin(14) == "not on this board" and pin(15) == "not on this board")
+check("thirteen lanes exist; D13..D15 are named as what the board cannot read",
+      len(PORT_H) + len(PORT_D) == 13 and pin(13) == "not on this board"
+      and pin(14) == "not on this board" and pin(15) == "not on this board")
 
 # ---- 4. the trigger strip only offers real lanes --------------------------
-qualifier_lanes = list(range(14))
-check("the trigger strip builds one qualifier per REAL lane (14, not 16)",
-      len(qualifier_lanes) == 14 and 14 not in qualifier_lanes and 15 not in qualifier_lanes)
+qualifier_lanes = list(range(13))
+check("the trigger strip builds one qualifier per REAL lane (13, not 16)",
+      len(qualifier_lanes) == 13 and 13 not in qualifier_lanes and 15 not in qualifier_lanes)
 
 # ---- 5. a rate change must not lie about a live record --------------------
 def rate_change_allowed(live_running):

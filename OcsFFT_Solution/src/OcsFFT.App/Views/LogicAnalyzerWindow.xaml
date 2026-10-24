@@ -45,6 +45,7 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
                 <!-- ROW 1 — SOURCE: what is sampled, how deep, how much memory. -->
@@ -140,57 +141,25 @@
                          the DAC, CAN-out) — the rail shows them held, and their captures
                          are refused by name while it is ticked. A section that does not
                          touch the board is never touched. -->
-                    <CheckBox x:Name="MaxPerfCheck" Content="Max-performance LA" VerticalAlignment="Center"
+                    <CheckBox x:Name="MaxPerfCheck" Content="Max-performance LA (20 MS/s · HW+SW quiesce)" VerticalAlignment="Center"
                               Margin="12,0,0,0" Checked="OnMaxPerfChecked" Unchecked="OnMaxPerfUnchecked"
-                              ToolTip="The board's full attention to the logic engine: the rate goes to the window maximum and the oscilloscope, DAC and CAN-out are held down (their rail entries go dim and their captures are refused by name). Only the sections that really share the board's CPU are held; a section that does not touch the board is never touched." />
+                              ToolTip="Dedicated high-speed Logic Analyzer mode: holds down Oscilloscope (ADC), Digital Output (PWM/Pattern), and Arbitrary Waveform Generator (DAC) in software AND sends CmdLogicMaxPerf (0x20) to quiesce ADC streaming, DAC/AWG, boot 20 kHz TestTones (DMA1), and PWM Pattern DMA2 transfers in silicon — unlocking the clean 20 MS/s STM32H743 ceiling (TIM4 240 MHz / 12)." />
 
                 </WrapPanel>
 
-                <!-- R174 (his verdict: «پنل تنظیمات Capture شلوغه»): the
-                     fourteen per-lane qualifiers were part of row 2, where
-                     they wrapped the instrument buttons into a second and
-                     third line as soon as the window narrowed. They own a
-                     row now, on ONE scrolling line, with the levels legend
-                     beside them — the deck is four rows with one job each. -->
+                <!-- ROW 2 — TRIGGER QUALIFIERS: the 13 real hardware inputs
+                     (7 Port H: PH8, PH9, PH11..PH15 + 6 Port D: PD2..PD7;
+                     PH10 is TIM5_CH1 PWM output and excluded). -->
                 <WrapPanel Grid.Row="2" Margin="0,8,0,0">
                     <CheckBox x:Name="TriggerCheck" Content="trigger" VerticalAlignment="Center"
                               ToolTip="Capture starts at the FIRST sample where the lane pattern matches. X = don't care, 0/1 = levels, ↑/↓ = edges (the capture's first sample is never an edge)." />
-                    <TextBlock Text="D0..D13:" Margin="10,0,6,0" VerticalAlignment="Center" FontSize="10"
+                    <TextBlock Text="D0..D12:" Margin="10,0,6,0" VerticalAlignment="Center" FontSize="10"
                                Foreground="{DynamicResource Brush.TextDim}" />
                     <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"
                                   MaxHeight="30" VerticalAlignment="Center"
-                                  ToolTip="One qualifier per lane: X = don't care, 0 / 1 = level, arrows = edge.">
+                                  ToolTip="One qualifier per real hardware lane (7 Port H + 6 Port D = 13 lanes): X = don't care, 0 / 1 = level, arrows = edge.">
                         <StackPanel x:Name="TriggerLanes" Orientation="Horizontal" VerticalAlignment="Center" />
                     </ScrollViewer>
-                    <TextBlock Text="rate:" Margin="14,0,6,0" VerticalAlignment="Center" FontSize="11"
-                               Foreground="{DynamicResource Brush.TextDim}" />
-                    <!-- R174.11 (error.txt NRE fix): RateCombo.SelectionChanged is wired
-                         in the constructor AFTER InitializeComponent, just like SourceCombo
-                         and BudgetCombo — wiring SelectionChanged alongside SelectedIndex="0"
-                         in XAML fired OnRateChanged before HintText and LaneChart existed. -->
-                    <ComboBox x:Name="RateCombo" MinWidth="88" SelectedIndex="0"
-                              ToolTip="Samples per second the board is asked for (1 kHz .. 10 MS/s). The record's LENGTH is depth / rate: at 1 MS/s, 10 000 samples are 10 ms; at 100 kS/s they are 100 ms. The analyzer's time axis reads the rate back from the record itself.">
-                        <ComboBoxItem Content="1 MS/s" />
-                        <ComboBoxItem Content="2 MS/s" />
-                        <ComboBoxItem Content="5 MS/s" />
-                        <ComboBoxItem Content="10 MS/s" />
-                        <ComboBoxItem Content="500 kS/s" />
-                        <ComboBoxItem Content="200 kS/s" />
-                        <ComboBoxItem Content="100 kS/s" />
-                        <ComboBoxItem Content="50 kS/s" />
-                        <ComboBoxItem Content="10 kS/s" />
-                        <ComboBoxItem Content="1 kS/s" />
-                    </ComboBox>
-                    <!-- R174.10 (his question: «بر چه مبنای تعیین میشه … مینیمم، ماکسیمم، میانه
-                         فرکانس نمونه برداریش»): the board's window IS the range — the
-                         combo's presets and this box both live inside it, and the readout
-                         names the min and the max so the range is a fact on screen, not a
-                         number guessed at. A rate outside the window is refused by the
-                         board's own law (LogicLaws.AcceptRate), never clamped silently. -->
-                    <TextBox x:Name="RateBox" MinWidth="84" Text="1000000" VerticalAlignment="Center"
-                             ToolTip="A custom rate inside the board's window (1 kS/s .. 10 MS/s) — type it and press Enter, or pick a preset from the combo beside it. A rate outside the window is refused by the board's law, never clamped silently." />
-                    <TextBlock x:Name="RateRangeText" Margin="6,0,0,0" VerticalAlignment="Center" FontSize="9.5"
-                               FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" Text="" />
                     <TextBlock Text="pre:" Margin="12,0,4,0" VerticalAlignment="Center" FontSize="11"
                                Foreground="{DynamicResource Brush.TextDim}" />
                     <TextBox x:Name="TriggerPreBox" MinWidth="52" Text="0" VerticalAlignment="Center"
@@ -199,10 +168,65 @@
                                FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" Text="untriggered" />
                 </WrapPanel>
 
-                <!-- ROW 3 — TOOLS: everything you do to a record you already
+                <!-- ROW 3 — OSCILLOSCOPE-STYLE DUAL-SELECTOR + DUAL-SLIDER SAMPLE RATE BAR (R174.12):
+                     Two selectors (RateCombo presets + RateBox exact Hz) paired with two sliders
+                     (RateDecadeSlider 10^4..10^7 + RateMantissaSlider x1.0..x9.9), backed by the
+                     exact 240 MHz TIM4 integer-divisor clock law. Sliders move freely without
+                     snapping back, while board capture/Live strictly refuses execution above the
+                     optimal STM32H743 ceiling (10 MS/s normal, 20 MS/s in Max-Performance). -->
+                <Grid Grid.Row="3" Margin="0,8,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="0.34*" MinWidth="110" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" MinWidth="180" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+                        <TextBlock Text="sample rate:" Margin="0,0,6,0" VerticalAlignment="Center" FontSize="11"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                        <!-- R174.11: SelectionChanged wired in constructor AFTER InitializeComponent -->
+                        <ComboBox x:Name="RateCombo" MinWidth="112" SelectedIndex="0"
+                                  ToolTip="Standard exact divisors of the 240 MHz TIM4 clock (10 kS/s .. 10 MS/s normal, up to 20 MS/s in Max-Performance mode).">
+                            <ComboBoxItem Content="1 MS/s" />
+                            <ComboBoxItem Content="2 MS/s" />
+                            <ComboBoxItem Content="5 MS/s" />
+                            <ComboBoxItem Content="10 MS/s" />
+                            <ComboBoxItem Content="20 MS/s (Max Perf)" />
+                            <ComboBoxItem Content="500 kS/s" />
+                            <ComboBoxItem Content="200 kS/s" />
+                            <ComboBoxItem Content="100 kS/s" />
+                            <ComboBoxItem Content="50 kS/s" />
+                            <ComboBoxItem Content="20 kS/s" />
+                            <ComboBoxItem Content="10 kS/s" />
+                            <ComboBoxItem Content="1 kS/s" />
+                        </ComboBox>
+                        <TextBox x:Name="RateBox" MinWidth="84" Margin="6,0,0,0" Text="1000000" VerticalAlignment="Center"
+                                 ToolTip="Exact sample rate (Hz) — synced with presets and dual sliders, quantized to exact 240 MHz TIM4 integer divisors on board capture." />
+                        <TextBlock x:Name="RateRangeText" Margin="8,0,0,0" VerticalAlignment="Center" FontSize="9.5"
+                                   FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" Text="" />
+                    </StackPanel>
+                    <Slider Grid.Column="1" x:Name="RateDecadeSlider"
+                            Minimum="4" Maximum="7" Value="6"
+                            TickFrequency="1" IsSnapToTickEnabled="True" SmallChange="1" LargeChange="1"
+                            VerticalAlignment="Center"
+                            ToolTip="Decade selector: 10 kS/s (10^4) · 100 kS/s (10^5) · 1 MS/s (10^6) · 10 MS/s (10^7). Combined with the mantissa slider beside it." />
+                    <TextBlock Grid.Column="2" Text="&#xD7;" Margin="6,0,6,0" VerticalAlignment="Center"
+                               FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
+                    <Slider Grid.Column="3" x:Name="RateMantissaSlider"
+                            Minimum="1.0" Maximum="9.9" Value="1.0"
+                            TickFrequency="0.1" IsSnapToTickEnabled="True" SmallChange="0.1" LargeChange="1.0"
+                            VerticalAlignment="Center"
+                            ToolTip="Fine multiplier (x1.0 .. x9.9 in 0.1 steps). Moves freely across the decade; if dialed above the STM32H7 optimal ceiling (10 MS/s normal / 20 MS/s Max-Perf), board capture is blocked until lowered." />
+                    <TextBlock Grid.Column="4" x:Name="RateDialVerdict" Margin="10,0,0,0" VerticalAlignment="Center"
+                               FontFamily="Consolas" FontSize="10"
+                               Foreground="{DynamicResource Brush.TextDim}" Text="TIM4 exact: 1.000 MHz (÷240)" />
+                </Grid>
+
+                <!-- ROW 4 — TOOLS: everything you do to a record you already
                      have. They used to sit in the same wrap as Capture, which
                      is exactly the clutter he named. -->
-                <WrapPanel Grid.Row="3" Margin="0,8,0,0">
+                <WrapPanel Grid.Row="4" Margin="0,8,0,0">
                     <TextBlock Text="tools:" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="11"
                                Foreground="{DynamicResource Brush.TextDim}" />
                     <Button x:Name="ClearButton" Content="{DynamicResource Str.Clear}" MinWidth="66" Click="OnClear" />
@@ -675,7 +699,7 @@
                                                Foreground="{DynamicResource Brush.TextDim}" />
                                     <WrapPanel Margin="0,0,0,6">
                                         <Button x:Name="LaneAllOnButton" Content="All on" MinWidth="60" Margin="0,0,6,0" Click="OnLaneAllOn"
-                                                ToolTip="Every lane this board samples (D0..D13)." />
+                                                ToolTip="Every lane this board samples (D0..D12: 7 Port H + 6 Port D)." />
                                         <Button x:Name="LaneAllOffButton" Content="All off" MinWidth="60" Margin="0,0,6,0" Click="OnLaneAllOff"
                                                 ToolTip="Not one lane — the chart shows the time axis alone." />
                                         <Button x:Name="LaneClearFilterButton" Content="No filter" MinWidth="70" Margin="0,0,6,0" Click="OnLaneClearFilter"

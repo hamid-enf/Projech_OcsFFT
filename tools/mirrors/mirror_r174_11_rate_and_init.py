@@ -10,10 +10,12 @@ PRESET_RATES_HZ = [
     2000000,
     5000000,
     10000000,
+    20000000,
     500000,
     200000,
     100000,
     50000,
+    20000,
     10000,
     1000,
 ]
@@ -173,12 +175,13 @@ def run():
     assert m_early.on_rate_changed_calls == 0 and m_early.hint_text == "build R282.288"
     passed += 1
 
-    # 3. Pure preset table lookup covers all 10 presets with zero UI mutation
+    # 3. Pure preset table lookup covers all 12 presets with zero UI mutation
     assert (
-        len(PRESET_RATES_HZ) == 10
+        len(PRESET_RATES_HZ) == 12
         and preset_rate_at(0) == 1000000.0
         and preset_rate_at(3) == 10000000.0
-        and preset_rate_at(9) == 1000.0
+        and preset_rate_at(4) == 20000000.0
+        and preset_rate_at(11) == 1000.0
         and exact_preset_index(2000000.0) == 1
         and exact_preset_index(1500000.0) == -1
     )

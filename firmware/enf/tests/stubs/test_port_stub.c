@@ -1,4 +1,4 @@
-﻿/*
+/*
  * test_port_stub.c — the HOST smoke tests for the STM32 adapter
  * (enf_stm32_port.c) against the fake HAL/lwIP in this directory.
  *
@@ -20,6 +20,7 @@
 extern int32_t      stub_invalidate_calls;
 extern uint32_t    *stub_invalidate_addr;
 extern int32_t      stub_invalidate_size;
+extern uint32_t    *stub_invalidate_hist[8];
 extern uint32_t     stub_tick;
 extern uint32_t     stub_tick_at_write[8];
 extern GPIO_TypeDef *stub_gpio_port_at_write[8];
@@ -1041,22 +1042,23 @@ int main(void)
         }
         check("r172: DeInit comes IMMEDIATELY before Init, on BOTH streams",
               pairs >= 2 && stub_dma_deinit_calls >= 2);
-        check("r172: both streams ask TIM4_UP, peripheral-to-memory, NORMAL",
+        check("r172/r174.12: Port H asks TIM4_UP and Port D asks TIM4_CH1 (no DMAMUX collision)",
               stub_dma_req[12] == DMA_REQUEST_TIM4_UP
-              && stub_dma_req[13] == DMA_REQUEST_TIM4_UP
+              && stub_dma_req[13] == DMA_REQUEST_TIM4_CH1
               && stub_dma_dir[12] == DMA_PERIPH_TO_MEMORY
               && stub_dma_dir[13] == DMA_PERIPH_TO_MEMORY
               && stub_dma_mode[12] == DMA_NORMAL && stub_dma_mode[13] == DMA_NORMAL);
-        check("r172: the depth reaches NDTR whole, and the pace timer runs",
+        check("r172/r174.12: depth reaches NDTR whole, and TIM4 fires UDE + CC1DE",
               stub_dma2_stream4.NDTR == 1024u && stub_dma2_stream5.NDTR == 1024u
               && (stub_tim4.CR1 & TIM_CR1_CEN) != 0u
-              && (stub_tim4.DIER & TIM_DIER_UDE) != 0u);
+              && (stub_tim4.DIER & TIM_DIER_UDE) != 0u
+              && (stub_tim4.DIER & TIM_DIER_CC1DE) != 0u);
         aborts_before = stub_dma_aborts;
         port->logic_stop(NULL);
-        check("r172: STOP aborts BOTH streams and clears the pace timer",
+        check("r172: STOP aborts BOTH streams and clears both TIM4 DMA triggers",
               stub_dma_aborts == aborts_before + 2
               && (stub_tim4.CR1 & TIM_CR1_CEN) == 0u
-              && (stub_tim4.DIER & TIM_DIER_UDE) == 0u);
+              && (stub_tim4.DIER & (TIM_DIER_UDE | TIM_DIER_CC1DE)) == 0u);
         aborts_before = stub_dma_aborts;
         port->logic_stop(NULL);
         check("r172: a SECOND stop still aborts both (no enabled stream is left)",
@@ -1103,6 +1105,64 @@ int main(void)
               port->logic_start(NULL, 1000000u, 24577u, 0u, 0u, 0u,
                                 ENF_LOGIC_GROUP_BOTH) == ENF_LOGIC_ERR_CONFIG);
         port->logic_stop(NULL);
+
+        /* R174.12 silicon-bench regression battery:
+         *  1) PH10 (TIM5_CH1 AF2 = MODER bits 21:20 = 0b10) MUST stay untouched
+         *     when Port H is armed, while PH8, PH9, PH11..PH15 become inputs;
+         *  2) GPIOD PD2..PD7 (MODER bits 15:4) MUST all become inputs while
+         *     PD0..PD1 (bits 3:0) and PD8..PD15 (bits 31:16, FMC SDRAM) stay
+         *     untouched;
+         *  3) logic_start -> DMA fill -> logic_stop -> logic_read MUST keep
+         *     Port D data alive (fixing the bug where la_disarm zeroed Port D);
+         *  4) logic_maxperf(1) stops boot TestTones (DAC1.CR == 0) and unlocks
+         *     20 MS/s (ARR = 11 on 240 MHz TIM4). */
+        reset_stubs();
+        port->logic_stop(NULL);
+        reset_stubs();
+        stub_gpioh.MODER = 0xFFFFFFFFu;
+        stub_gpioh.MODER = (stub_gpioh.MODER & ~(0x3u << 20)) | (0x2u << 20); /* PH10 = AF mode */
+        stub_gpiod.MODER = 0xAAAAAAAAu; /* FMC AF mode across PD0..PD15 */
+        check("r174.12: ARM configures 7 Port H + 6 Port D pins and pre-invalidates D-cache",
+              port->logic_start(NULL, 10000000u, 16u, 0u, 0u, 0u,
+                                ENF_LOGIC_GROUP_BOTH) == 0
+              && stub_invalidate_calls == 2);
+        check("r174.12: PH10 AF mode (bits 21:20) is NEVER clobbered; PH8,9,11..15 are input (00)",
+              ((stub_gpioh.MODER >> 20) & 0x3u) == 0x2u
+              && (stub_gpioh.MODER & 0xFFCF0000u) == 0u
+              && (stub_gpioh.MODER & 0x0000FFFFu) == 0x0000FFFFu);
+        check("r174.12: PD2..PD7 (bits 15:4) are all input (00); FMC SDRAM pins stay AF (10)",
+              (stub_gpiod.MODER & 0x0000FFF0u) == 0u
+              && (stub_gpiod.MODER & 0x0000000Fu) == 0x0000000Au
+              && (stub_gpiod.MODER & 0xFFFF0000u) == 0xAAAA0000u);
+        {
+            uint16_t *buf_h = (uint16_t *)stub_invalidate_hist[0];
+            uint16_t *buf_d = (uint16_t *)stub_invalidate_hist[1];
+            uint16_t out[16];
+            int k;
+            for (k = 0; k < 16; k++) {
+                /* PH8=1, PH10=(k&1) PWM noise, PH15=1; PD2=1, PD7=(k&1) */
+                buf_h[k] = (uint16_t)((1u << 8) | (((uint16_t)(k & 1)) << 10) | (1u << 15));
+                buf_d[k] = (uint16_t)((1u << 2) | (((uint16_t)(k & 1)) << 7) | 0x0003u);
+            }
+            stub_dma2_stream4.NDTR = 0u;
+            stub_dma2_stream5.NDTR = 0u;
+            port->logic_stop(NULL); /* host PullOnce calls StopLogic BEFORE ReadLogicBlock! */
+            check("r174.12: logic_read AFTER logic_stop keeps Port D alive and strips PH10",
+                  port->logic_read(NULL, 0u, out, 16u) == 16u
+                  && out[0] == (uint16_t)((1u << 0) | (1u << 6) | (1u << 7))
+                  && out[1] == (uint16_t)((1u << 0) | (1u << 6) | (1u << 7) | (1u << 12)));
+        }
+        check("r174.12: 20 MS/s is refused when Max-Performance is off",
+              port->logic_start(NULL, 20000000u, 64u, 0u, 0u, 0u,
+                                ENF_LOGIC_GROUP_BOTH) == ENF_LOGIC_ERR_CONFIG);
+        check("r174.12: Max-Performance stops boot DAC TestTones and unlocks 20 MS/s (ARR=11)",
+              ENF_DAC_TestTones() == 0 && stub_dac1.CR != 0u
+              && (port->logic_maxperf(NULL, 1u), stub_dac1.CR == 0u)
+              && port->logic_start(NULL, 20000000u, 64u, 0u, 0u, 0u,
+                                   ENF_LOGIC_GROUP_BOTH) == 0
+              && stub_tim4.ARR == 11u && stub_tim4.PSC == 0u);
+        port->logic_stop(NULL);
+        port->logic_maxperf(NULL, 0u);
     }
 
     /* ---- R166: SDRAM is a section, and the window test says so ----------

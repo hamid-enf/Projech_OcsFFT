@@ -40744,21 +40744,24 @@ steps:
                 SelfTest.Check(!LogicLaws.AcceptGroups(0x04),
                     "R163: a group with no port behind it has no budget at all");
 
-                // R161: the two capture groups — one lane map, one budget.
-                ushort packedBoth = LogicLaws.PackWord(0x5A00, (ushort)((0x2A << 2) | 0x03),
+                // R161 / R174.12: the two capture groups — 7 Port H (PH8,PH9,PH11..PH15;
+                // PH10 = TIM5_CH1 PWM excluded) + 6 Port D (PD2..PD7) = 13 lanes.
+                ushort hSample = (ushort)((0x02 << 8) | (1 << 10) | (0x15 << 11)); // D0..D6 = 0x56, PH10=1
+                ushort packedBoth = LogicLaws.PackWord(hSample, (ushort)((0x2A << 2) | 0x03),
                     LogicLaws.GroupBoth);
-                SelfTest.Check((packedBoth & 0x00FF) == 0x5A && ((packedBoth >> 8) & 0x3F) == 0x2A
-                    && (packedBoth & 0xC000) == 0,
-                    "R161: the lane map packs Port H into D0..D7 and Port D into D8..D13",
+                SelfTest.Check((packedBoth & 0x007F) == 0x56 && ((packedBoth >> 7) & 0x3F) == 0x2A
+                    && (packedBoth & 0xE000) == 0
+                    && LogicLaws.PackWord((ushort)(hSample ^ (1 << 10)), (ushort)((0x2A << 2) | 0x03), LogicLaws.GroupBoth) == packedBoth,
+                    "R161: the lane map packs Port H into D0..D6 (skipping PH10) and Port D into D7..D12",
                     "word=0x" + packedBoth.ToString("X4", CultureInfo.InvariantCulture));
-                SelfTest.Check(LogicLaws.PackWord(0xFFFF, 0xFFFF, LogicLaws.GroupH) == 0x00FF
-                    && LogicLaws.PackWord(0xFFFF, 0xFFFF, LogicLaws.GroupD) == 0x3F00,
+                SelfTest.Check(LogicLaws.PackWord(0xFFFF, 0xFFFF, LogicLaws.GroupH) == 0x007F
+                    && LogicLaws.PackWord(0xFFFF, 0xFFFF, LogicLaws.GroupD) == 0x1F80,
                     "R161: a group that was not captured reads zero (a named flat line, not a pin)");
-                SelfTest.Check(LogicLaws.LanesFor(LogicLaws.GroupH) == 8
+                SelfTest.Check(LogicLaws.LanesFor(LogicLaws.GroupH) == 7
                     && LogicLaws.LanesFor(LogicLaws.GroupD) == 6
                     && LogicLaws.LanesFor(LogicLaws.GroupBoth) == LogicLaws.GroupLanes
-                    && LogicLaws.GroupLanes == 14,
-                    "R161: the lane count follows the mask (8 / 6 / 14)");
+                    && LogicLaws.GroupLanes == 13,
+                    "R161: the lane count follows the mask (7 / 6 / 13)");
                 SelfTest.Check(!LogicLaws.AcceptGroups(0) && !LogicLaws.AcceptGroups(0x04)
                     && LogicLaws.AcceptGroups(LogicLaws.GroupBoth)
                     && LogicLaws.PortDepthCeiling(LogicLaws.GroupH) == LogicLaws.OneGroupSamples
@@ -41061,10 +41064,23 @@ steps:
                 SelfTest.Check(Math.Abs(LogicLaws.SecondsFor(10000, 1000000) - 0.010) < 1e-12
                     && Math.Abs(LogicLaws.SecondsFor(10000, 100000) - 0.100) < 1e-12,
                     "R174.4: 10 000 samples are 10 ms at 1 MS/s and 100 ms at 100 kS/s (the rate turns a depth into a time)");
-                SelfTest.Check(LogicLaws.PinName(0) == "PH8" && LogicLaws.PinName(7) == "PH15"
-                    && LogicLaws.PinName(8) == "PD2" && LogicLaws.PinName(13) == "PD7"
-                    && !LogicLaws.LaneExists(14) && !LogicLaws.LaneExists(15),
-                    "R174.4: the lane map is the board's own (PH8..PH15, PD2..PD7; fourteen lanes)");
+                SelfTest.Check(LogicLaws.PinName(0) == "PH8" && LogicLaws.PinName(1) == "PH9"
+                    && LogicLaws.PinName(2) == "PH11" && LogicLaws.PinName(6) == "PH15"
+                    && LogicLaws.PinName(7) == "PD2" && LogicLaws.PinName(12) == "PD7"
+                    && !LogicLaws.LaneExists(13) && !LogicLaws.LaneExists(14) && !LogicLaws.LaneExists(15),
+                    "R174.4: the lane map is the board's own (PH8,PH9,PH11..PH15, PD2..PD7; thirteen lanes)");
+
+                // ---- R174.12: real STM32H743 silicon bench laws
+                SelfTest.Check(LogicLaws.QuantizeTimerRate(10000) == 10000
+                    && LogicLaws.QuantizeTimerRate(10000000) == 10000000
+                    && LogicLaws.QuantizeTimerRate(20000000) == 20000000
+                    && LogicLaws.QuantizeTimerRate(3300000) == 3287671
+                    && !LogicLaws.AcceptRateMode(20000000, false)
+                    && LogicLaws.AcceptRateMode(20000000, true)
+                    && !LogicLaws.AcceptRateMode(20000001, true)
+                    && LogicLaws.PortGroupBadge(0) == "H" && LogicLaws.PortGroupBadge(6) == "H"
+                    && LogicLaws.PortGroupBadge(7) == "D" && LogicLaws.PortGroupBadge(12) == "D",
+                    "R174.12: 240 MHz TIM4 quantization, 20 MS/s Max-Perf ceiling, and 7+6 port badges hold");
 
                 // ---- R174.3: what a pattern really plays
                 // His doubt: is the frequency on the screen the frequency on

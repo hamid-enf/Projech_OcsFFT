@@ -54,6 +54,12 @@ namespace Enf.OcsFFT.App.Views
         // IS a rate change) and the checkbox is reverted — this guard stops
         // that revert from re-entering the handler.
         private bool _maxPerfGuard = false;
+        // R174.12: Oscilloscope-style dual rate sliders (Decade + Mantissa) +
+        // STM32H743 ceiling gate (sliders move freely; board runs are blocked
+        // whenever the dial sits above 10 MS/s normal / 20 MS/s Max-Perf).
+        private bool _rateDialGuard = false;
+        private bool _rateOverCeiling = false;
+        private double _dialRequestedRate = 1000000.0;
 
         // ==================================================================
         // R170 — THE ANALYZER AS ITS OWN, LIVE INSTRUMENT
@@ -239,42 +245,38 @@ namespace Enf.OcsFFT.App.Views
             // zoom: walls of ~0, no unit anywhere). The span-aware TIME
             // formatter now owns it (s/ms/µs/ns by zoom, like a bench LA).
             LaneChart.SetTimeAxisTitle("Time");
-            // R174.1 (his ask: «اینجا برای من بذاری که مثلا الان دیجیتال روی
-            // کدوم پین میکرو هست»): every lane NAMES its MCU pin, and the two
-            // lanes the board cannot read (D14/D15) are dimmed instead of
-            // pretending to be inputs. D0..D7 = PH8..PH15 (Port H's high
-            // byte), D8..D13 = PD2..PD7 (Port D; PD0/PD1 are SDRAM and are
-            // never touched) — the same map the firmware's port uses.
+            LaneChart.SetLaneRailWidth(134.0);
+            // R174.1 / R174.12: every lane NAMES its real STM32H743IIT6 MCU pin
+            // and its GPIO PORT GROUP on the left rail (7 Port H inputs:
+            // PH8, PH9, PH11..PH15 [PH10 is TIM5_CH1 PWM output, excluded] +
+            // 6 Port D inputs: PD2..PD7 = 13 lanes total; D13..D15 dimmed).
             var laneOn = new bool[ChannelCatalog.DigitalInputCount];
             for (int laneIdx = 0; laneIdx < ChannelCatalog.DigitalInputCount; laneIdx++)
             {
                 LaneChart.SetLaneName(laneIdx, LanePinName(laneIdx));
                 laneOn[laneIdx] = laneIdx < LogicLaws.GroupLanes;
             }
+            ApplyHardwarePortGroupsToRail();
             LaneChart.SetVisibleLanes(laneOn);
             BuildLaneSetup();   // R174.2: the Lanes page, built from the same names
             UpdateDepthReadout();   // R157: the depth's cost is visible before the first capture
-            // R174.10 (his question: «مینیمم، ماکسیمم، میانه فرکانس نمونه
-            // برداریش»): the board's window IS the range, named on screen.
+            // R174.10 / R174.12: the board's window IS the range, named on screen.
             if (RateRangeText != null)
             {
                 RateRangeText.Text = FormatRate(LogicLaws.MinRateHz) + " .. "
-                    + FormatRate(LogicLaws.MaxRateHz) + " (the board's window)";
+                    + FormatRate(LogicLaws.MaxRateHz) + " (dial 10 kS/s..20 MS/s Max-Perf)";
             }
             if (RateBox != null)
             {
-                // R174.10: the box and the combo are ONE control — picking a
-                // preset fills the box, typing in the box moves the combo (or
-                // keeps the typed rate when it is inside the window but not a
-                // preset). Neither may fight the other.
                 RateBox.TextChanged += OnRateBoxTextChanged;
-                // filled under the guard: the initial text is not a user edit,
-                // so the handler must not fire (it would re-derive the depth
-                // readout and the lane widths while the tree is still building)
                 _rateBoxGuard = true;
                 RateBox.Text = Fs.ToString("N0", CultureInfo.InvariantCulture);
                 _rateBoxGuard = false;
             }
+            SyncRateDialFromHz(Fs);
+            UpdateRateDialVerdict(Fs, false);
+            if (RateDecadeSlider != null) RateDecadeSlider.ValueChanged += OnRateDialChanged;
+            if (RateMantissaSlider != null) RateMantissaSlider.ValueChanged += OnRateDialChanged;
             // R170/R174.11: wired HERE, not in XAML — SelectionChanged fires while
             // InitializeComponent is still building the tree, when HintText,
             // LaneChart and LiveText do not exist yet (error.txt NRE fix).
@@ -413,14 +415,14 @@ namespace Enf.OcsFFT.App.Views
             // a control that could only ever be ignored.
             for (int lane = 0; lane < LogicLaws.GroupLanes; lane++)
             {
-                if (lane == 0 || lane == 8)
+                if (lane == 0 || lane == LogicLaws.GroupHLanes)
                 {
                     TriggerLanes.Children.Add(new TextBlock
                     {
-                        Text = lane == 0 ? "H:" : "D:",
+                        Text = lane == 0 ? "H(7):" : "D(6):",
                         ToolTip = lane == 0
-                            ? "Port H \u2014 PH8..PH15 (D0..D7)"
-                            : "Port D \u2014 PD2..PD7 (D8..D13)",
+                            ? "Port H (7 pins) \u2014 PH8, PH9, PH11..PH15 (D0..D6; PH10 is TIM5_CH1 PWM output, excluded)"
+                            : "Port D (6 pins) \u2014 PD2..PD7 (D7..D12; ~15-25 ns inter-port DMA skew vs Port H)",
                         FontSize = 10,
                         FontWeight = FontWeights.SemiBold,
                         VerticalAlignment = VerticalAlignment.Center,
@@ -600,11 +602,11 @@ namespace Enf.OcsFFT.App.Views
                 // so a user can see why switching one lane off saves painting
                 // but not a transfer.
                 if (lane == 0) LaneSetupList.Children.Add(LaneGroupHeader(
-                    "PORT H \u2014 PH8..PH15 (D0..D7) \u00b7 one DMA group"));
-                if (lane == 8) LaneSetupList.Children.Add(LaneGroupHeader(
-                    "PORT D \u2014 PD2..PD7 (D8..D13) \u00b7 one DMA group \u00b7 PD0/PD1 are the SDRAM's"));
+                    "PORT H (7 PINS) \u2014 PH8, PH9, PH11..PH15 (D0..D6) \u00b7 atomic GPIOH->IDR DMA read (PH10 = TIM5_CH1 PWM, excluded)"));
+                if (lane == LogicLaws.GroupHLanes) LaneSetupList.Children.Add(LaneGroupHeader(
+                    "PORT D (6 PINS) \u2014 PD2..PD7 (D7..D12) \u00b7 separate GPIOD->IDR DMA read (~15-25 ns inter-port skew vs Port H)"));
                 if (lane == LogicLaws.GroupLanes) LaneSetupList.Children.Add(LaneGroupHeader(
-                    "NOT ON THIS BOARD \u2014 this port reads fourteen lanes"));
+                    "NOT ON THIS BOARD \u2014 STM32H743 board exposes 13 LA inputs (7 Port H + 6 Port D)"));
                 var row = new WrapPanel { Margin = new Thickness(0, 1, 0, 1) };
                 var tick = new CheckBox
                 {
@@ -613,7 +615,7 @@ namespace Enf.OcsFFT.App.Views
                     VerticalAlignment = VerticalAlignment.Center,
                     ToolTip = lane < LogicLaws.GroupLanes
                         ? "Read this lane: it is painted, decoded and its statistics counted."
-                        : "This lane is not on the board's census (D0..D13 is what the port reads)."
+                        : "This lane is not on the board's census (D0..D12 = 13 inputs is what the port reads)."
                 };
                 _laneEnable[lane] = tick;
                 _laneOn[lane] = lane < LogicLaws.GroupLanes;
@@ -711,13 +713,54 @@ namespace Enf.OcsFFT.App.Views
         }
 
         /// <summary>The ONE place a lane's MCU pin is written down: Port H's
-        /// high byte is D0..D7 = PH8..PH15, Port D's PD2..PD7 are
-        /// D8..D13 (PD0/PD1 are SDRAM and are never touched).</summary>
+        /// 7 real inputs are D0..D6 = PH8, PH9, PH11..PH15 (PH10 is TIM5_CH1
+        /// PWM output, excluded); Port D's 6 real inputs are D7..D12 = PD2..PD7.</summary>
         private static string LanePinName(int lane)
         {
-            // R174.2: the map has ONE home (Core), so the rail, the Lanes
+            // R174.2 / R174.12: the map has ONE home (Core), so the rail, the Lanes
             // page, the CSV and the VCD cannot drift apart.
             return LogicLaws.LaneName(lane);
+        }
+
+        private void ApplyHardwarePortGroupsToRail()
+        {
+            if (LaneChart == null) return;
+            Color portHColor = Color.FromRgb(0x38, 0xBD, 0xF8); // sky-cyan (7 Port H pins)
+            Color portDColor = Color.FromRgb(0xF5, 0x9E, 0x0B); // warm-amber (6 Port D pins)
+            Color ncColor = Color.FromRgb(0x6B, 0x72, 0x80);
+            for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
+            {
+                if (lane < LogicLaws.GroupHLanes)
+                {
+                    LaneChart.SetLanePortGroup(
+                        lane,
+                        "H",
+                        lane == 0 ? "H\u00b77p" : "H",
+                        portHColor,
+                        "PORT H (7 pins: PH8, PH9, PH11..PH15 \u2014 PH10 is TIM5_CH1 PWM output, excluded).\n"
+                        + "Sampled atomically in one GPIOH->IDR DMA read (DMA2_Stream4 / TIM4_UP).");
+                }
+                else if (lane < LogicLaws.GroupLanes)
+                {
+                    LaneChart.SetLanePortGroup(
+                        lane,
+                        "D",
+                        lane == LogicLaws.GroupHLanes ? "D\u00b76p" : "D",
+                        portDColor,
+                        "PORT D (6 pins: PD2..PD7 \u2014 FMC SDRAM pins untouched).\n"
+                        + "Sampled in a separate GPIOD->IDR DMA read (DMA2_Stream5 / TIM4_CH1).\n"
+                        + "\u26a0 Inter-port skew: ~15\u201325 ns vs Port H \u2014 keep high-speed clock+data pairs on the SAME port.");
+                }
+                else
+                {
+                    LaneChart.SetLanePortGroup(
+                        lane,
+                        "NC",
+                        "N/C",
+                        ncColor,
+                        "Not wired on STM32H743 board (13 digital inputs total: 7 Port H + 6 Port D).");
+                }
+            }
         }
 
         private void OnLaneEnableChanged(object sender, RoutedEventArgs e)
@@ -858,10 +901,122 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        /// <summary>R174.4 / R174.11: the rate combo. While LIVE runs the record owns
-        /// its rate, so a change is refused by name and the combo snaps back
-        /// silently — never a silent mismatch between the axis and the samples,
-        /// and never re-entering OnRateChanged.</summary>
+        private bool IsMaxPerfActive()
+        {
+            return MaxPerfCheck != null && MaxPerfCheck.IsChecked == true;
+        }
+
+        private void SyncRateDialFromHz(double hz)
+        {
+            if (RateDecadeSlider == null || RateMantissaSlider == null || hz <= 0) return;
+            _rateDialGuard = true;
+            try
+            {
+                double clamped = Math.Max(10000.0, Math.Min(99000000.0, hz));
+                int decade = (int)Math.Floor(Math.Log10(clamped + 1e-6));
+                if (decade < 4) decade = 4;
+                if (decade > 7) decade = 7;
+                double mant = Math.Round(clamped / Math.Pow(10.0, decade), 1);
+                if (mant >= 10.0 && decade < 7)
+                {
+                    decade++;
+                    mant = 1.0;
+                }
+                if (mant < 1.0) mant = 1.0;
+                if (mant > 9.9) mant = 9.9;
+                RateDecadeSlider.Value = decade;
+                RateMantissaSlider.Value = mant;
+            }
+            finally
+            {
+                _rateDialGuard = false;
+            }
+        }
+
+        private void UpdateRateDialVerdict(double requestedHz, bool overCeiling)
+        {
+            if (RateDialVerdict == null) return;
+            int ceiling = LogicLaws.CeilingForMode(IsMaxPerfActive());
+            if (overCeiling)
+            {
+                RateDialVerdict.Foreground = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B));
+                RateDialVerdict.Text = "\u26a0 " + FormatRate(requestedHz)
+                    + " > H7 limit (" + FormatRate(ceiling) + ") \u2014 run blocked";
+                return;
+            }
+            int psc, arr;
+            int exactHz = LogicLaws.SolveTimerRate((int)Math.Round(requestedHz), out psc, out arr);
+            int div = (psc + 1) * (arr + 1);
+            RateDialVerdict.Foreground = (TryFindResource("Brush.TextDim") as System.Windows.Media.Brush)
+                ?? new SolidColorBrush(Color.FromRgb(0x9A, 0x9A, 0xA5));
+            if (Math.Abs(exactHz - requestedHz) < 0.5)
+            {
+                RateDialVerdict.Text = "TIM4 exact: " + FormatRate(exactHz)
+                    + " (\u00f7" + div.ToString(CultureInfo.InvariantCulture) + ")";
+            }
+            else
+            {
+                RateDialVerdict.Text = "Dial " + FormatRate(requestedHz)
+                    + " \u2192 TIM4 " + FormatRate(exactHz)
+                    + " (\u00f7" + div.ToString(CultureInfo.InvariantCulture) + ")";
+            }
+        }
+
+        private void OnRateDialChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (_rateDialGuard || RateDecadeSlider == null || RateMantissaSlider == null
+                || HintText == null || LaneChart == null)
+            {
+                return;
+            }
+            if (_liveRunning)
+            {
+                HintText.Text = "The rate is fixed while \u25cf Live runs (the record's own rate). "
+                    + "Press \u25a0 Stop, change it, then start Live again.";
+                SyncRateDialFromHz(_captureRate);
+                return;
+            }
+            double dialHz = Math.Round(Math.Pow(10.0, Math.Round(RateDecadeSlider.Value))
+                * Math.Round(RateMantissaSlider.Value, 1));
+            _dialRequestedRate = dialHz;
+            int ceiling = LogicLaws.CeilingForMode(IsMaxPerfActive());
+            if (dialHz > ceiling)
+            {
+                // R174.12 (his order: «اسلایدر بیشتر از اون اجازه نده که ران بشه توی
+                // نمونه‌برداریش»): do NOT fight or snap the slider back; flag the
+                // over-ceiling state clearly and block board Capture / Live until lowered!
+                _rateOverCeiling = true;
+                UpdateRateDialVerdict(dialHz, true);
+                HintText.Text = "\u26a0 Dial rate " + FormatRate(dialHz)
+                    + " exceeds the optimal STM32H743 ceiling (" + FormatRate(ceiling)
+                    + ") \u2014 board Capture and \u25cf Live are blocked until lowered"
+                    + (!IsMaxPerfActive() && dialHz <= LogicLaws.MaxPerfRateHz
+                        ? " (or tick Max-performance LA to quiesce ADC/DAC/PWM-Pattern and unlock 20 MS/s)."
+                        : ".");
+                return;
+            }
+            _rateOverCeiling = false;
+            int exactHz = LogicLaws.QuantizeTimerRate((int)dialHz);
+            _captureRate = exactHz;
+            SetRateComboIndexSilently(LogicLaws.NearestPresetIndex(exactHz));
+            if (RateBox != null)
+            {
+                _rateBoxGuard = true;
+                RateBox.Text = exactHz.ToString("N0", CultureInfo.InvariantCulture);
+                _rateBoxGuard = false;
+            }
+            UpdateRateDialVerdict(dialHz, false);
+            UpdateDepthReadout();
+            OnRateChangedLaneWidths();
+            if (_liveRecord != null) _liveRecord = null;
+            HintText.Text = "Capture rate " + FormatRate(_captureRate)
+                + (Math.Abs(exactHz - dialHz) >= 1.0
+                    ? " (quantized from dial " + FormatRate(dialHz) + " to exact 240 MHz TIM4 divisor)"
+                    : " (exact 240 MHz TIM4 divisor)")
+                + " \u2014 duration and decoder clocks follow it.";
+        }
+
+        /// <summary>R174.4 / R174.11 / R174.12: the rate combo.</summary>
         private void OnRateChanged(object sender, SelectionChangedEventArgs e)
         {
             if (_rateComboGuard || RateCombo == null || HintText == null || LaneChart == null) return;
@@ -873,24 +1028,37 @@ namespace Enf.OcsFFT.App.Views
                 SetRateComboIndexSilently(IndexOfRate(_captureRate));
                 return;
             }
-            if (!LogicLaws.AcceptRate((int)Math.Round(wanted)))
+            bool maxPerf = IsMaxPerfActive();
+            if (!LogicLaws.AcceptRateMode((int)Math.Round(wanted), maxPerf))
             {
-                HintText.Text = "\u26a0 " + FormatRate(wanted) + " is outside the board's window ("
-                    + FormatRate(LogicLaws.MinRateHz) + " .. " + FormatRate(LogicLaws.MaxRateHz) + ") — kept "
-                    + FormatRate(_captureRate) + ".";
+                if (!maxPerf && LogicLaws.AcceptRateMode((int)Math.Round(wanted), true))
+                {
+                    HintText.Text = "\u26a0 " + FormatRate(wanted)
+                        + " requires Max-performance LA (quiesces ADC, DAC/TestTones, and PWM Pattern DMA2) \u2014 tick Max-performance LA first; kept "
+                        + FormatRate(_captureRate) + ".";
+                }
+                else
+                {
+                    HintText.Text = "\u26a0 " + FormatRate(wanted) + " is outside the board's window ("
+                        + FormatRate(LogicLaws.MinRateHz) + " .. " + FormatRate(LogicLaws.CeilingForMode(maxPerf)) + ") \u2014 kept "
+                        + FormatRate(_captureRate) + ".";
+                }
                 SetRateComboIndexSilently(IndexOfRate(_captureRate));
                 return;
             }
-            _captureRate = wanted;
-            // R174.10: the combo and the box are one control — picking a
-            // preset fills the box.
+            _rateOverCeiling = false;
+            int exactHz = LogicLaws.QuantizeTimerRate((int)Math.Round(wanted));
+            _captureRate = exactHz;
+            _dialRequestedRate = exactHz;
             if (RateBox != null)
             {
-                string wantedText = wanted.ToString("N0", CultureInfo.InvariantCulture);
+                string wantedText = _captureRate.ToString("N0", CultureInfo.InvariantCulture);
                 _rateBoxGuard = true;
                 RateBox.Text = wantedText;
                 _rateBoxGuard = false;
             }
+            SyncRateDialFromHz(_captureRate);
+            UpdateRateDialVerdict(_captureRate, false);
             UpdateDepthReadout();
             OnRateChangedLaneWidths();
             if (_liveRecord != null)
@@ -898,13 +1066,10 @@ namespace Enf.OcsFFT.App.Views
                 _liveRecord = null;   // a record at another rate is not this one's record
             }
             HintText.Text = "Capture rate " + FormatRate(_captureRate)
-                + " — the depth combo's duration and every decoder option follow it.";
+                + " \u2014 the depth combo's duration and every decoder option follow it.";
         }
 
-        /// <summary>R174.10 / R174.11: the custom-rate box. A typed rate is committed
-        /// only when it is a whole number inside the board's window; the
-        /// combo is moved silently to the nearest preset so OnRateChanged
-        /// never overwrites a valid custom rate or the user's text cursor.</summary>
+        /// <summary>R174.10 / R174.11 / R174.12: the custom-rate box.</summary>
         private void OnRateBoxTextChanged(object sender, TextChangedEventArgs e)
         {
             if (RateBox == null || _rateBoxGuard) return;
@@ -915,29 +1080,33 @@ namespace Enf.OcsFFT.App.Views
             {
                 return;   // not a number yet — the user is still typing
             }
-            if (!LogicLaws.AcceptRate((int)Math.Round(wanted)))
+            bool maxPerf = IsMaxPerfActive();
+            int ceiling = LogicLaws.CeilingForMode(maxPerf);
+            if (!LogicLaws.AcceptRateMode((int)Math.Round(wanted), maxPerf))
             {
-                // only nag once the number is a plausible rate attempt —
-                // not on every keystroke of a small number still being typed
                 if (wanted >= 1000.0)
                 {
                     HintText.Text = "\u26a0 " + FormatRate(wanted) + " is outside the board's window ("
-                        + FormatRate(LogicLaws.MinRateHz) + " .. " + FormatRate(LogicLaws.MaxRateHz)
-                        + ") — the capture keeps " + FormatRate(_captureRate) + " until the box holds a rate inside it.";
+                        + FormatRate(LogicLaws.MinRateHz) + " .. " + FormatRate(ceiling)
+                        + ") \u2014 the capture keeps " + FormatRate(_captureRate) + " until the box holds a rate inside it.";
                 }
                 return;
             }
-            // inside the window: commit it
-            _captureRate = wanted;
-            // move the combo silently to the nearest preset (the box holds the
-            // exact custom rate; _rateComboGuard stops OnRateChanged from
-            // snapping _captureRate back to the preset).
-            SetRateComboIndexSilently(LogicLaws.NearestPresetIndex(wanted));
+            _rateOverCeiling = false;
+            int exactHz = LogicLaws.QuantizeTimerRate((int)Math.Round(wanted));
+            _captureRate = exactHz;
+            _dialRequestedRate = wanted;
+            SetRateComboIndexSilently(LogicLaws.NearestPresetIndex(_captureRate));
+            SyncRateDialFromHz(_captureRate);
+            UpdateRateDialVerdict(wanted, false);
             UpdateDepthReadout();
             OnRateChangedLaneWidths();
             if (_liveRecord != null) _liveRecord = null;
             HintText.Text = "Capture rate " + FormatRate(_captureRate)
-                + " — the depth combo's duration and every decoder option follow it.";
+                + (Math.Abs(exactHz - wanted) >= 1.0
+                    ? " (TIM4 exact 240 MHz divisor for typed " + FormatRate(wanted) + ")"
+                    : "")
+                + " \u2014 the depth combo's duration and every decoder option follow it.";
         }
 
         /// <summary>R174.10: the rate a combo index names, read by the
@@ -952,6 +1121,33 @@ namespace Enf.OcsFFT.App.Views
         /// instruments that really share the board's CPU (the oscilloscope's
         /// ADC, the DAC, CAN-out) are HELD DOWN. A held instrument is not
         /// busy; it is blocked from the board, and its rail entry says so.</summary>
+        private bool TryApplyHardwareMaxPerf(bool enable, out string hwNote)
+        {
+            hwNote = string.Empty;
+            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.Device;
+            if (board == null)
+            {
+                hwNote = enable
+                    ? " (hardware quiesce will apply automatically when the board connects)"
+                    : string.Empty;
+                return true;
+            }
+            try
+            {
+                bool fwSupported = board.SetLogicMaxPerf(enable);
+                if (!fwSupported && enable)
+                {
+                    hwNote = " [note: board flash predates R174.12 CmdLogicMaxPerf \u2014 ADC stopped via fallback, rate capped at 10 MS/s until firmware/enf is reflashed]";
+                }
+                return fwSupported;
+            }
+            catch (Exception ex)
+            {
+                hwNote = " [hardware max-perf note: " + ex.Message + "]";
+                return false;
+            }
+        }
+
         private void OnMaxPerfChecked(object sender, RoutedEventArgs e)
         {
             // R174.10: this toggle IS a rate change (the window maximum), and
@@ -967,9 +1163,12 @@ namespace Enf.OcsFFT.App.Views
                 _maxPerfGuard = false;
                 return;
             }
-            // the window maximum — the board's own law bounds it
-            _captureRate = LogicLaws.MaxRateHz;
-            SetRateComboIndexSilently(IndexOfRate(LogicLaws.MaxRateHz));
+            string hwNote;
+            bool hw20M = TryApplyHardwareMaxPerf(true, out hwNote);
+            _rateOverCeiling = false;
+            _captureRate = hw20M ? LogicLaws.MaxPerfRateHz : LogicLaws.MaxRateHz;
+            _dialRequestedRate = _captureRate;
+            SetRateComboIndexSilently(IndexOfRate(_captureRate));
             if (RateBox != null)
             {
                 string text = _captureRate.ToString("N0", CultureInfo.InvariantCulture);
@@ -977,23 +1176,22 @@ namespace Enf.OcsFFT.App.Views
                 RateBox.Text = text;
                 _rateBoxGuard = false;
             }
+            SyncRateDialFromHz(_captureRate);
+            UpdateRateDialVerdict(_captureRate, false);
             UpdateDepthReadout();
             OnRateChangedLaneWidths();
             if (_liveRecord != null) _liveRecord = null;
-            // R174.10 (his law, verbatim: «به شرطی که واقعاً سربار ایجاد کنه …
-            // اگه سربار ایجاد نمیکنه اصلاً مهم نیست»): only the windows that
-            // really drive the board's silicon are held — the oscilloscope's
-            // ADC and Digital Output's PWM/DAC. The CAN Analyzer decodes FILES
-            // and never touches the board, and Pattern Out was retired in R170
-            // (its id survives only so a saved workspace still resolves), so
-            // holding either would put a "held" dot on the rail over an
-            // instrument that blocks nothing at all.
+            // R174.10 / R174.12: hold down ONLY the windows that really drive
+            // competing STM32H743 silicon (Oscilloscope's ADC, Digital Output's
+            // PWM/Pattern DMA2+SDRAM, and ArbWaveEditor's DAC/AWG DMA1).
+            // CAN Analyzer decodes files and PatternOut is retired — never held.
             HoldDown(WorkbenchInstruments.Oscilloscope, "the oscilloscope's ADC");
-            HoldDown(WorkbenchInstruments.DigitalScope, "the PWM/DAC engine");
-            HintText.Text = "Max-performance LA: the rate is at the board's window maximum ("
-                + FormatRate(_captureRate) + ") and the oscilloscope and Digital Output are "
-                + "held down — they drive the board's ADC and PWM/DAC and would be a load on "
-                + "the logic engine's capture. Their rail entries read 'held'. Untick to release them.";
+            HoldDown(WorkbenchInstruments.DigitalScope, "the PWM/Pattern DMA2 engine");
+            HoldDown(WorkbenchInstruments.ArbEditor, "the arbitrary DAC/AWG engine");
+            HintText.Text = "Max-performance LA ON (" + FormatRate(_captureRate)
+                + "): Oscilloscope (ADC), Digital Output (PWM/Pattern), and Arbitrary Generator (DAC) are "
+                + "held down in software AND quiesced in hardware (DMA2 + SDRAM + DMA1 boot tones)"
+                + hwNote + ". Untick to release them.";
         }
 
         private void OnMaxPerfUnchecked(object sender, RoutedEventArgs e)
@@ -1010,8 +1208,12 @@ namespace Enf.OcsFFT.App.Views
                 _maxPerfGuard = false;
                 return;
             }
+            string hwNote;
+            TryApplyHardwareMaxPerf(false, out hwNote);
             ReleaseAllHeld();
+            _rateOverCeiling = false;
             _captureRate = 1000000.0;   // the default the rest of the window assumes
+            _dialRequestedRate = _captureRate;
             SetRateComboIndexSilently(IndexOfRate(_captureRate));
             if (RateBox != null)
             {
@@ -1020,6 +1222,8 @@ namespace Enf.OcsFFT.App.Views
                 RateBox.Text = text;
                 _rateBoxGuard = false;
             }
+            SyncRateDialFromHz(_captureRate);
+            UpdateRateDialVerdict(_captureRate, false);
             UpdateDepthReadout();
             OnRateChangedLaneWidths();
             if (_liveRecord != null) _liveRecord = null;
@@ -1039,7 +1243,7 @@ namespace Enf.OcsFFT.App.Views
         private static void ReleaseAllHeld()
         {
             foreach (string id in new[] { WorkbenchInstruments.Oscilloscope,
-                WorkbenchInstruments.DigitalScope })
+                WorkbenchInstruments.DigitalScope, WorkbenchInstruments.ArbEditor })
             {
                 if (Workbench.Current.IsDisabled(id))
                 {
@@ -1233,6 +1437,17 @@ namespace Enf.OcsFFT.App.Views
         private uint[] CaptureFromBoard(int depth, out string sourceName)
         {
             sourceName = "";
+            if (_rateOverCeiling || !LogicLaws.AcceptRateMode((int)Math.Round(Fs), IsMaxPerfActive()))
+            {
+                int ceiling = LogicLaws.CeilingForMode(IsMaxPerfActive());
+                HintText.Text = "\u26a0 Board capture refused: sample-rate dial is at "
+                    + FormatRate(_dialRequestedRate) + ", above the optimal STM32H743 ceiling ("
+                    + FormatRate(ceiling) + "). Lower the rate slider"
+                    + (!IsMaxPerfActive() && _dialRequestedRate <= LogicLaws.MaxPerfRateHz
+                        ? " or tick Max-performance LA (20 MS/s)."
+                        : " into the legal window before running.");
+                return null;
+            }
             Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.Device;
             if (board == null)
             {
@@ -1245,7 +1460,7 @@ namespace Enf.OcsFFT.App.Views
                 OnConnectBoard(CaptureButton, new RoutedEventArgs());
                 return null;
             }
-            int rate = (int)Math.Round(Fs);
+            int rate = LogicLaws.QuantizeTimerRate((int)Math.Round(Fs));
             const int groups = LogicLaws.GroupBoth;
             int lanes = LogicLaws.LanesFor(groups);
             string depthNote = "";
@@ -1319,6 +1534,8 @@ namespace Enf.OcsFFT.App.Views
                 // decide its duration — what was ASKED, what the board's own
                 // budget allowed, and what actually came back — so a record
                 // that ignores the depth is a fact on screen, not a theory.
+                int actualRate = captured.ActualRateHz > 0 ? captured.ActualRateHz : rate;
+                _captureRate = actualRate;
                 if (CaptureFacts != null)
                 {
                     CaptureFacts.Text = span.Length.ToString("N0", CultureInfo.InvariantCulture)
@@ -1327,12 +1544,12 @@ namespace Enf.OcsFFT.App.Views
                         + (captured.Clamped
                             ? " (board budget " + captured.DepthMax.ToString("N0", CultureInfo.InvariantCulture) + ")"
                             : "")
-                        + " \u00b7 " + FormatRate(rate)
-                        + " \u00b7 " + FormatSeconds(span.Length / (double)rate);
+                        + " \u00b7 " + FormatRate(actualRate)
+                        + " \u00b7 " + FormatSeconds(span.Length / (double)actualRate);
                 }
-                sourceName = "the board's logic engine — " + span.Length.ToString("N0", CultureInfo.InvariantCulture)
-                    + " samples at " + rate.ToString("N0", CultureInfo.InvariantCulture) + " S/s, "
-                    + lanes.ToString(CultureInfo.InvariantCulture) + " lanes (Port H D0..D7, Port D D8..D"
+                sourceName = "the board's logic engine \u2014 " + span.Length.ToString("N0", CultureInfo.InvariantCulture)
+                    + " samples at " + actualRate.ToString("N0", CultureInfo.InvariantCulture) + " S/s, "
+                    + lanes.ToString(CultureInfo.InvariantCulture) + " lanes (Port H 7p D0..D6, Port D 6p D7..D"
                     + (lanes - 1).ToString(CultureInfo.InvariantCulture) + ")"
                     + (triggerMask != 0 ? ", software trigger 0x" + triggerMask.ToString("X2", CultureInfo.InvariantCulture)
                         + "=0x" + triggerValue.ToString("X2", CultureInfo.InvariantCulture) : ", untriggered");
@@ -1767,6 +1984,17 @@ namespace Enf.OcsFFT.App.Views
                     if (failure == null)
                     {
                         RefreshBoardState();
+                        if (IsMaxPerfActive())
+                        {
+                            string mpNote;
+                            bool hw20M = TryApplyHardwareMaxPerf(true, out mpNote);
+                            if (!hw20M && _captureRate > LogicLaws.MaxRateHz)
+                            {
+                                _captureRate = LogicLaws.MaxRateHz;
+                                SyncRateDialFromHz(_captureRate);
+                                UpdateRateDialVerdict(_captureRate, false);
+                            }
+                        }
                         HintText.Text = "Board connected \u2014 " + DescribeBoard()
                             + ". \u25cf Live keeps receiving into a " + BudgetText()
                             + " host-side ring; Capture takes one finite record.";
@@ -1871,6 +2099,14 @@ namespace Enf.OcsFFT.App.Views
                 StopLive(true);
                 return;
             }
+            if (_rateOverCeiling || !LogicLaws.AcceptRateMode((int)Math.Round(Fs), IsMaxPerfActive()))
+            {
+                int ceiling = LogicLaws.CeilingForMode(IsMaxPerfActive());
+                HintText.Text = "\u26a0 \u25cf Live refused: sample-rate dial is at "
+                    + FormatRate(_dialRequestedRate) + ", above the optimal STM32H743 ceiling ("
+                    + FormatRate(ceiling) + "). Lower the rate slider first.";
+                return;
+            }
             if (Enf.OcsFFT.App.Services.BoardSession.Device == null)
             {
                 _liveStartPending = true;
@@ -1914,7 +2150,7 @@ namespace Enf.OcsFFT.App.Views
             }
             HintText.Text = "Live: pulling records from the board into a " + BudgetText()
                 + " host-side ring at " + (_liveRate / 1000000.0).ToString("0.###", CultureInfo.InvariantCulture)
-                + " MS/s, 14 lanes. Press \u25a0 Stop to freeze the record for decoding and markers.";
+                + " MS/s, 13 lanes (7 Port H + 6 Port D). Press \u25a0 Stop to freeze the record for decoding and markers.";
         }
 
         /// <summary>The worker: one record per cycle, appended to the ring.
@@ -4085,8 +4321,13 @@ namespace Enf.OcsFFT.App.Views
             // and do NOT freeze its record into the courtesy slot (a live ring
             // can be gigabytes; the session file is for a real capture).
             if (_liveRunning) StopLive(false);
+            if (IsMaxPerfActive())
+            {
+                string hwNote;
+                TryApplyHardwareMaxPerf(false, out hwNote);
+            }
             // R174.11: closing the analyzer while Max-performance LA is ticked
-            // must release Oscilloscope and Digital Output on the rail.
+            // must release Oscilloscope, Digital Output, and ArbEditor on the rail.
             ReleaseAllHeld();
             _liveRecord = null;
             try

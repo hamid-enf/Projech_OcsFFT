@@ -1,4 +1,4 @@
-﻿/*
+/*
  * enf_ctl.c — the ENF-CTL v1.1 command plane: the buffer-scan parser and
  * the dispatcher (response cache, execution, statuses, the config-first
  * and order gates). The serial plane is RECEIVE-ONLY on the device: every
@@ -606,6 +606,104 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
                 + ENF_Tlv(dev->echo + dev->echo_len,
                           (uint16_t)(ENF_ECHO_BUF - dev->echo_len),
                           ENF_TAG_LOGIC_DEPTH_MAX, dv, 4u));
+        }
+        if (dev->logic.maxperf != 0u) {
+            uint8_t mp = dev->logic.maxperf;
+            dev->echo_len = (uint16_t)(dev->echo_len
+                + ENF_Tlv(dev->echo + dev->echo_len,
+                          (uint16_t)(ENF_ECHO_BUF - dev->echo_len),
+                          ENF_TAG_LOGIC_MAXPERF, &mp, 1u));
+        }
+        ck = ENF_Crc16(dev->echo, dev->echo_len);
+        if ((uint32_t)2 + dev->echo_len > ENF_RESP_BUF) {
+            return ENF_ST_OVERRUN;
+        }
+        o = (uint16_t)(o + wr16b(b + o, ck));
+        memcpy(b + o, dev->echo, dev->echo_len);
+        o = (uint16_t)(o + dev->echo_len);
+        break;
+    }
+
+    case ENF_CMD_LOGIC_MAXPERF: {
+        /* R174.12: hardware Max-Performance quiesce ([enable u8]).
+         * When enabled, halts every real bus/DMA/SDRAM competitor on the board:
+         *   1) ADC acquisition stream (DMA1 + D2 AHB1 + UDP framing),
+         *   2) DAC / AWG channels + boot 20 kHz TestTones (DMA1_Stream2..3),
+         *   3) PWM Pattern DMA2 transfers (DMA2_Stream0..3 + FMC SDRAM).
+         * Pure static hardware PWM timers (0 DMA, 0 SDRAM, 0 CPU) are left
+         * intact so PH10/PA8 loopback test signals can still be measured at
+         * 20 MS/s! */
+        uint8_t en;
+        uint16_t ck;
+        if (payload == NULL || len < 1u) {
+            return ENF_ST_BAD_LEN;
+        }
+        en = payload[0];
+        if (en > 1u) {
+            return ENF_ST_PARAM;
+        }
+        if (dev->logic_armed != 0u) {
+            return ENF_ST_BUSY;
+        }
+        if (en != 0u) {
+            uint8_t c, m;
+            if (dev->streaming) {
+                if (dev->produced > dev->pack_pos) {
+                    ENF_StreamDataBatch(dev, dev->pack_pos,
+                                        dev->produced - dev->pack_pos, 1);
+                }
+                dev->streaming = 0u;
+                if (dev->port != NULL && dev->port->engine_stop != NULL) {
+                    dev->port->engine_stop(dev->port->ctx);
+                }
+                dev->eos_pending = 1u;
+                dev->cache_valid = 0u;
+            }
+            for (c = 0u; c < ENF_DAC_CHANNELS; c++) {
+                if (dev->dac.ch[c].running != 0u) {
+                    if (dev->port != NULL && dev->port->dac_stop != NULL) {
+                        (void)dev->port->dac_stop(dev->port->ctx, c);
+                    }
+                    dev->dac.ch[c].running = 0u;
+                }
+            }
+            for (m = 0u; m < ENF_PWM_OUTPUT_COUNT; m++) {
+                if (dev->pwm.pat[m].running != 0u) {
+                    if (dev->port != NULL && dev->port->pwm_pattern_stop != NULL) {
+                        (void)dev->port->pwm_pattern_stop(dev->port->ctx, m);
+                    }
+                    dev->pwm.pat[m].running = 0u;
+                }
+            }
+            if (dev->port != NULL && dev->port->logic_maxperf != NULL) {
+                dev->port->logic_maxperf(dev->port->ctx, 1u);
+            }
+            dev->logic.maxperf = 1u;
+        } else {
+            dev->logic.maxperf = 0u;
+            if (dev->logic.rate_hz > ENF_LOGIC_MAX_RATE) {
+                dev->logic.rate_hz = 1000000u;
+            }
+            if (dev->port != NULL && dev->port->logic_maxperf != NULL) {
+                dev->port->logic_maxperf(dev->port->ctx, 0u);
+            }
+        }
+        dev->echo_len = ENF_LogicEcho(&dev->logic, dev->echo, ENF_ECHO_BUF);
+        {
+            uint32_t dmax = ENF_LogicDepthMax(dev, dev->logic.groups);
+            uint8_t dv[4];
+            dv[0] = (uint8_t)(dmax & 0xFFu);
+            dv[1] = (uint8_t)((dmax >> 8) & 0xFFu);
+            dv[2] = (uint8_t)((dmax >> 16) & 0xFFu);
+            dv[3] = (uint8_t)((dmax >> 24) & 0xFFu);
+            dev->echo_len = (uint16_t)(dev->echo_len
+                + ENF_Tlv(dev->echo + dev->echo_len,
+                          (uint16_t)(ENF_ECHO_BUF - dev->echo_len),
+                          ENF_TAG_LOGIC_DEPTH_MAX, dv, 4u));
+            dev->echo_len = (uint16_t)(dev->echo_len
+                + ENF_Tlv(dev->echo + dev->echo_len,
+                          (uint16_t)(ENF_ECHO_BUF - dev->echo_len),
+                          ENF_TAG_LOGIC_MAXPERF, &en, 1u));
         }
         ck = ENF_Crc16(dev->echo, dev->echo_len);
         if ((uint32_t)2 + dev->echo_len > ENF_RESP_BUF) {

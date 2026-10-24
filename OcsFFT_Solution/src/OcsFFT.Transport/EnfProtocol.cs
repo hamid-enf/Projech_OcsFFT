@@ -189,6 +189,7 @@ namespace Enf.OcsFFT.Transport
         public const byte CmdLogicArm = 0x1D;
         public const byte CmdLogicStop = 0x1E;
         public const byte CmdLogicBlock = 0x1F;
+        public const byte CmdLogicMaxPerf = 0x20; // R174.12: hardware Max-Performance quiesce ([enable u8])
 
         public const byte CmdSetPwm = 0x19;
         public const byte TagPwmOutput = 0x38;       // u8: output index (the descriptor's row)

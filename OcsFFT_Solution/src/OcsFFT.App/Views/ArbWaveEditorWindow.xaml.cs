@@ -1357,6 +1357,13 @@ namespace Enf.OcsFFT.App.Views
 
         private void SendToBoard(bool channelB)
         {
+            string held = Workbench.Current.DisabledReason(WorkbenchInstruments.ArbEditor);
+            if (held != null)
+            {
+                BoardOutText.Text = "\u26a0 DAC / Arbitrary Generator held down: " + held
+                    + " — untick Max performance in the Logic Analyzer to re-enable DAC output.";
+                return;
+            }
             if (_dacUploadBusy)
             {
                 BoardOutText.Text = "Board: an upload is already in flight — waiting for its verdict.";
@@ -1542,6 +1549,13 @@ namespace Enf.OcsFFT.App.Views
         // t=0 (the tooltip and this line both say so).
         private void OnSyncDac(object sender, RoutedEventArgs e)
         {
+            string held = Workbench.Current.DisabledReason(WorkbenchInstruments.ArbEditor);
+            if (held != null)
+            {
+                BoardOutText.Text = "\u26a0 DAC / Arbitrary Generator held down: " + held
+                    + " — untick Max performance in the Logic Analyzer to re-enable DAC output.";
+                return;
+            }
             Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.ScopeTapHub.LiveBoard;
             if (board == null)
             {

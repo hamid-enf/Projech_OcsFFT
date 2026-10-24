@@ -36,6 +36,7 @@ namespace Enf.OcsFFT.Transport
             public ushort PreSamples;
             public int Groups;      // R161 (0x01 Port H, 0x02 Port D, 0x03 both)
             public int DepthMax;    // R163: the PORT's own record budget (0 = not reported)
+            public bool MaxPerf;    // R174.12: hardware Max-Performance state (tag 0x58)
         }
 
         /// <summary>R163: what one capture actually was — the words plus the
@@ -48,6 +49,7 @@ namespace Enf.OcsFFT.Transport
             public int Depth;
             public int DepthMax;
             public int Groups;
+            public int ActualRateHz;
             /// <summary>R170: what the pull had to work around (empty first
             /// read, a retry), or empty when the first attempt was clean.</summary>
             public string Note = string.Empty;
@@ -55,17 +57,20 @@ namespace Enf.OcsFFT.Transport
         }
 
         /// <summary>Send SET_LOGIC and verify the echo is what we asked for
-        /// (the app's law everywhere: the board's integers are the truth).</summary>
+        /// (the app's law everywhere: the board's integers are the truth;
+        /// R174.12 accepts the exact TIM4 240 MHz quantized rate echoed by silicon).</summary>
         public EnfLogicEcho SetLogic(int rateHz, int depth, ushort triggerMask,
             ushort triggerValue, ushort preSamples, int groups = LogicLaws.GroupBoth)
         {
+            int quantizedHz = LogicLaws.QuantizeTimerRate(rateHz);
             byte[] payload = LogicBlock.BuildConfig(rateHz, depth, triggerMask,
                 triggerValue, preSamples, groups);
             EnfCtlResponse response = SendCommand(EnfProtocol.CmdSetLogic, payload,
                 _options.CommandTimeoutMs, 2);
             RequireOk(response, "SET_LOGIC");
             EnfLogicEcho echo = ParseLogicEcho(response.Body);
-            if (echo.RateHz != rateHz || echo.Depth != depth || echo.Groups != groups)
+            if ((echo.RateHz != rateHz && echo.RateHz != quantizedHz)
+                || echo.Depth != depth || echo.Groups != groups)
             {
                 throw new InvalidOperationException("SET_LOGIC echo disagrees with the request: asked "
                     + rateHz + " Hz / " + depth + " samples / groups 0x"
@@ -74,6 +79,32 @@ namespace Enf.OcsFFT.Transport
                     + echo.Groups.ToString("X2", CultureInfo.InvariantCulture) + ".");
             }
             return echo;
+        }
+
+        /// <summary>R174.12: toggle hardware Max-Performance mode on the STM32H7
+        /// (quiesces ADC streaming, DAC/AWG, boot 20 kHz TestTones, and PWM
+        /// Pattern DMA2 transfers, unlocking 20 MS/s). Returns true when the
+        /// connected firmware supports CmdLogicMaxPerf (0x20), or false if the
+        /// board carries an older flash (gracefully issuing Stop() as fallback).</summary>
+        public bool SetLogicMaxPerf(bool enable)
+        {
+            byte[] payload = new byte[] { (byte)(enable ? 1 : 0) };
+            EnfCtlResponse response = SendCommand(EnfProtocol.CmdLogicMaxPerf, payload,
+                _options.CommandTimeoutMs, 2);
+            if (response != null && response.Status == EnfProtocol.StOk)
+            {
+                return true;
+            }
+            if (enable)
+            {
+                try { Stop(); } catch { }
+            }
+            if (response != null && response.Status == EnfProtocol.StBadCmd)
+            {
+                return false;
+            }
+            RequireOk(response, "LOGIC_MAXPERF");
+            return true;
         }
 
         /// <summary>Start the port's logic engine.</summary>
@@ -172,18 +203,21 @@ namespace Enf.OcsFFT.Transport
             {
                 preSamples = (ushort)Math.Max(0, depth - 1);
             }
-            SetLogic(rateHz, depth, triggerMask, triggerValue, preSamples, groups);
+            EnfLogicEcho applied = SetLogic(rateHz, depth, triggerMask, triggerValue, preSamples, groups);
+            int actualRate = applied.RateHz > 0 ? applied.RateHz : LogicLaws.QuantizeTimerRate(rateHz);
             var result = new EnfLogicCapture
             {
                 RequestedDepth = wanted,
                 Depth = depth,
                 DepthMax = depthMax,
-                Groups = groups
+                Groups = groups,
+                ActualRateHz = actualRate
             };
             // R170: the settle floor is the LAW's, not the caller's guess —
             // a caller may ask for more, never for less than the fill time
             // plus its margin.
-            int floor = LogicLaws.SettleMsFor(depth, rateHz);
+            int floor = Math.Max(LogicLaws.SettleMsFor(depth, rateHz),
+                LogicLaws.SettleMsFor(depth, actualRate));
             if (settleMs < floor) settleMs = floor;
             result.Words = PullRecord(depth, settleMs, ref result.Note, abort);
             return result;
@@ -344,6 +378,9 @@ namespace Enf.OcsFFT.Transport
                         break;
                     case 0x57:
                         if (len == 4) echo.DepthMax = (int)ReadU32(body, at + 2);
+                        break;
+                    case 0x58:
+                        if (len == 1) echo.MaxPerf = body[at + 2] != 0;
                         break;
                 }
                 at += 2 + len;

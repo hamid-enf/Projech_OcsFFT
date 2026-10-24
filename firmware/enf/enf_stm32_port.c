@@ -1,4 +1,4 @@
-﻿/*
+/*
  * enf_stm32_port.c — STM32H743 (EWB-STM32H743-NANO FULL V6.0) + lwIP adapter.
  *
  * THE ONLY FILE that includes HAL/lwIP headers (static check #95). The
@@ -2218,6 +2218,27 @@ static uint32_t la_depth;
 static uint16_t la_groups;
 static uint8_t  la_dma_d_on;
 static uint8_t  la_dma_h_on;
+static uint8_t  la_captured_d;  /* R174.12: survives la_disarm() so port_logic_read() reads Port D! */
+static uint8_t  la_maxperf_on;  /* R174.12: 1 when competing DMA/SDRAM engines are quiesced */
+
+/* R174.12 — 2-bit-per-pin GPIO register masks (MODER / PUPDR / OSPEEDR):
+ *   * GPIOH: PH8 (17:16), PH9 (19:18), [SKIP PH10 = TIM5_CH1 (21:20)!],
+ *            PH11..PH15 (31:22) => 0xFFCF0000u (7 real input pins).
+ *   * GPIOD: PD2..PD7 (15:4) => 0x0000FFF0u (all 6 real input pins; PD0/PD1/
+ *            PD8..10/PD14..15 are FMC SDRAM and remain untouched). */
+#define LA_GPIO_H_2BIT_MASK  0xFFCF0000u
+#define LA_GPIO_D_2BIT_MASK  0x0000FFF0u
+
+static void la_dcache_invalidate_span(const void *ptr, uint32_t bytes)
+{
+    uintptr_t raw = (uintptr_t)ptr;
+    uintptr_t aligned = raw & ~(uintptr_t)31u;
+    uint32_t span = (uint32_t)((raw - aligned) + bytes);
+    span = (span + 31u) & ~31u;
+    if (span != 0u) {
+        SCB_InvalidateDCache_by_Addr((uint32_t *)aligned, (int32_t)span);
+    }
+}
 
 /* ---- R166: THE PLACEMENT IS VERIFIED, NEVER ASSUMED ---------------------
  *
@@ -2407,33 +2428,42 @@ static int la_pick_streams(void)
 }
 
 /* one stream, from a clean handle: DeInit, clear EN by hand, configure, Init.
- * Returns 0 only when the HAL accepted it. */
+ * R174.12: takes its dedicated DMAMUX1 request (DMA_REQUEST_TIM4_UP for Port H,
+ * DMA_REQUEST_TIM4_CH1 for Port D — RM0433 forbids sharing one DMAMUX request
+ * across two channels!) and enables the 4-word hardware FIFO + INC4 memory
+ * bursts so 90 MHz FMC SDRAM refresh stalls never drop a TIM4 sample. */
 static int la_stream_init(DMA_HandleTypeDef *h, DMA_Stream_TypeDef *s)
 {
+    uint32_t dma_request = (h == &la_dma_d) ? DMA_REQUEST_TIM4_CH1
+                                            : DMA_REQUEST_TIM4_UP;
     memset(h, 0, sizeof(*h));
     h->Instance = s;
     (void)HAL_DMA_DeInit(h);
     la_stream_clear_enable(h);
-    h->Init.Request = DMA_REQUEST_TIM4_UP;
+    h->Init.Request = dma_request;
     h->Init.Direction = DMA_PERIPH_TO_MEMORY;
     h->Init.PeriphInc = DMA_PINC_DISABLE;
     h->Init.MemInc = DMA_MINC_ENABLE;
     h->Init.PeriphDataAlignment = DMA_PDATAALIGN_HALFWORD;
     h->Init.MemDataAlignment = DMA_MDATAALIGN_HALFWORD;
     h->Init.Mode = DMA_NORMAL;
-    h->Init.Priority = DMA_PRIORITY_HIGH;
-    h->Init.FIFOMode = DMA_FIFOMODE_DISABLE;
+    h->Init.Priority = DMA_PRIORITY_VERY_HIGH;
+    h->Init.FIFOMode = DMA_FIFOMODE_ENABLE;
+    h->Init.FIFOThreshold = DMA_FIFO_THRESHOLD_HALFFULL;
+    h->Init.MemBurst = DMA_MBURST_INC4;
+    h->Init.PeriphBurst = DMA_PBURST_SINGLE;
     return (HAL_DMA_Init(h) == HAL_OK) ? 0 : -1;
 }
 
 static int la_arm(uint32_t rate_hz, uint32_t depth, uint16_t groups)
 {
     uint32_t psc = 0u;
-    uint32_t arr;
-    uint32_t hz = ENF_TIM_CLK;
+    uint32_t arr = 0u;
     uint32_t ceiling;
+    uint32_t rate_cap = (la_maxperf_on != 0u) ? ENF_LOGIC_MAXPERF_RATE
+                                              : ENF_LOGIC_MAX_RATE;
 
-    if (rate_hz < ENF_LOGIC_MIN_RATE || rate_hz > ENF_LOGIC_MAX_RATE) {
+    if (rate_hz < ENF_LOGIC_MIN_RATE || rate_hz > rate_cap) {
         return ENF_LOGIC_ERR_CONFIG;
     }
     if (ENF_LogicGroupValid(groups) == 0u) {
@@ -2449,17 +2479,15 @@ static int la_arm(uint32_t rate_hz, uint32_t depth, uint16_t groups)
         return ENF_LOGIC_ERR_TIMER_OWNED;    /* TIM4 is a PWM output right now */
     }
     la_disarm();
+    la_captured_d = 0u;
     if (la_pick_streams() < ((groups & ENF_LOGIC_GROUP_D) != 0u ? 2 : 1)) {
         return ENF_LOGIC_ERR_STREAM_BUSY;   /* patterns own every DMA2 stream */
     }
 
-    /* the pace: ENF_TIM_CLK / (psc+1) / (arr+1) -- the SAME integer law the
-     * PWM/ADC blocks use, with the 16-bit ARR honoured */
-    if (hz / rate_hz > 65536u) {
-        psc = (hz / rate_hz) / 65536u;
-        hz = hz / (psc + 1u);
+    /* R174.12: exact TIM4 integer-divisor clock law (ENF_TIM_CLK = 240 MHz) */
+    if (ENF_LogicSolveTimerRate(ENF_TIM_CLK, rate_hz, &psc, &arr) == 0u) {
+        return ENF_LOGIC_ERR_CONFIG;
     }
-    arr = (hz / rate_hz) - 1u;
     if (arr == 0u || arr > 65535u) {
         return ENF_LOGIC_ERR_CONFIG;
     }
@@ -2468,32 +2496,22 @@ static int la_arm(uint32_t rate_hz, uint32_t depth, uint16_t groups)
     __HAL_RCC_DMA2_CLK_ENABLE();
 
     if ((groups & ENF_LOGIC_GROUP_H) != 0u) {
-        /* the eight lanes: input, no pull, high speed (a 10 MHz capture
-         * wants the fast pad; the FT note is the board census's) */
+        /* R174.12: 7 real Port H inputs (PH8, PH9, PH11..PH15).
+         * PH10 (bits 21:20) is TIM5_CH1 PWM output and MUST NEVER be clobbered! */
         __HAL_RCC_GPIOH_CLK_ENABLE();
-        LA_PORT_GPIO_H->MODER &= ~(0xFFu << (LA_PORT_SHIFT * 2u));
-        LA_PORT_GPIO_H->PUPDR &= ~(0xFFFFu << (LA_PORT_SHIFT * 2u));
-        LA_PORT_GPIO_H->OSPEEDR |= (0xFFFFu << (LA_PORT_SHIFT * 2u));
+        LA_PORT_GPIO_H->MODER &= ~LA_GPIO_H_2BIT_MASK;
+        LA_PORT_GPIO_H->PUPDR &= ~LA_GPIO_H_2BIT_MASK;
+        LA_PORT_GPIO_H->OSPEEDR |= LA_GPIO_H_2BIT_MASK;
     }
     if ((groups & ENF_LOGIC_GROUP_D) != 0u) {
-        /* PD2..PD7 — bits 2..7 of the low byte. PD0/PD1 are SDRAM and are
-         * NOT touched here (their mode belongs to the memory controller) */
+        /* R174.12: all 6 Port D inputs (PD2..PD7, 2-bit fields bits 15:4).
+         * PD0/PD1/PD8..10/PD14..15 belong to FMC SDRAM and remain untouched. */
         __HAL_RCC_GPIOD_CLK_ENABLE();
-        LA_PORT_GPIO_D->MODER &= ~(0x3Fu << (2u * 2u));
-        LA_PORT_GPIO_D->PUPDR &= ~(0x3Fu << (2u * 2u));
-        LA_PORT_GPIO_D->OSPEEDR |= (0x3Fu << (2u * 2u));
+        LA_PORT_GPIO_D->MODER &= ~LA_GPIO_D_2BIT_MASK;
+        LA_PORT_GPIO_D->PUPDR &= ~LA_GPIO_D_2BIT_MASK;
+        LA_PORT_GPIO_D->OSPEEDR |= LA_GPIO_D_2BIT_MASK;
     }
 
-    /* the DMA: peripheral = the port's IDR, memory = our record.
-     * BOTH streams select the SAME DMAMUX request (TIM4's update), so one
-     * timer tick fires both reads — the second stream's read trails the
-     * first by a few AHB cycles (the honest skew; the bench measures it). */
-    /* R170/R171.2 (his bench: "bad parameter" then 0x06 on every ARM):
-     * HAL_DMA_Init answers HAL_ERROR while the stream's EN bit is set, and a
-     * previous run that died mid-transfer leaves exactly that. Each candidate
-     * is taken from a CLEAN handle (DeInit clears the state machine, the EN
-     * bit cleared by hand), and a candidate that still refuses is SKIPPED for
-     * the next free stream — the honest retry, not one name cast in stone. */
     la_dma_h_on = 0u;
     {
         int i;
@@ -2523,6 +2541,12 @@ static int la_arm(uint32_t rate_hz, uint32_t depth, uint16_t groups)
             return ENF_LOGIC_ERR_DMA_D_INIT;
         }
     }
+    /* R174.12: drop any dirty WBWA D-cache lines over the target record BEFORE
+     * DMA starts so an eviction mid-capture can never overwrite live samples! */
+    la_dcache_invalidate_span(la_buf_h, depth * 2u);
+    if (la_dma_d_on != 0u) {
+        la_dcache_invalidate_span(la_buf_d, depth * 2u);
+    }
     /* the HAL's own u32 length: depth never truncates (its NDTR is 16-bit,
      * the API's parameter is not) */
     if (HAL_DMA_Start(&la_dma_h, (uint32_t)(uintptr_t)&LA_PORT_GPIO_H->IDR,
@@ -2538,7 +2562,8 @@ static int la_arm(uint32_t rate_hz, uint32_t depth, uint16_t groups)
         }
     }
 
-    /* the timer: one UEV per sample, its DMA request reads IDR */
+    /* the timer: UEV triggers la_dma_h; internal CCR1=0 triggers la_dma_d on
+     * the exact same timer period over its own independent DMAMUX1 line */
     memset(&la_tim, 0, sizeof(la_tim));
     la_tim.Instance = TIM4;
     la_tim.Init.Prescaler = psc;
@@ -2555,13 +2580,17 @@ static int la_arm(uint32_t rate_hz, uint32_t depth, uint16_t groups)
         }
         return ENF_LOGIC_ERR_TIMER_INIT;
     }
-    la_tim.Instance->DIER |= TIM_DIER_UDE;
+    la_tim.Instance->CCR1 = 0u;
+    la_tim.Instance->DIER |= TIM_DIER_UDE
+        | ((la_dma_d_on != 0u) ? TIM_DIER_CC1DE : 0u);
     la_filled = 0u;
     la_depth = depth;
     la_groups = groups;
+    la_captured_d = la_dma_d_on;
     la_running = 1u;
     if (HAL_TIM_Base_Start(&la_tim) != HAL_OK) {
         la_running = 0u;
+        la_captured_d = 0u;
         return ENF_LOGIC_ERR_TIMER_START;
     }
     return 0;
@@ -2579,7 +2608,7 @@ static void la_disarm(void)
         /* stop the pace FIRST, then the transfer: the byte that was in
          * flight is the honest end of the record */
         (void)HAL_TIM_Base_Stop(&la_tim);
-        la_tim.Instance->DIER &= ~TIM_DIER_UDE;
+        la_tim.Instance->DIER &= ~(TIM_DIER_UDE | TIM_DIER_CC1DE);
         /* the record ends where the FURTHEST stream got to: a lane pair must
          * describe the same span, never one port's extra sample */
         {
@@ -2650,21 +2679,36 @@ static uint16_t port_logic_read(void *ctx, uint32_t from,
     if ((uint32_t)count + from > la_filled) {
         count = (uint16_t)(la_filled - from);     /* the honest cut */
     }
-    /* the DMA wrote memory: drop the CPU's stale view before reading it */
+    /* the DMA wrote memory: drop the CPU's stale view before reading it
+     * (R174.12: 32-byte cache-line aligned, and gated on la_captured_d so
+     * StopLogic() -> ReadLogicBlock() never zeroes Port D!) */
     SCB_InvalidateDCache_by_Addr((uint32_t *)(uintptr_t)&la_buf_h[from],
-                                 (int32_t)(2u * count));
-    if (la_dma_d_on != 0u) {
+                                 (int32_t)(2u * (uint32_t)count));
+    la_dcache_invalidate_span(&la_buf_h[from], 2u * (uint32_t)count);
+    if (la_captured_d != 0u) {
         SCB_InvalidateDCache_by_Addr((uint32_t *)(uintptr_t)&la_buf_d[from],
-                                     (int32_t)(2u * count));
+                                     (int32_t)(2u * (uint32_t)count));
+        la_dcache_invalidate_span(&la_buf_d[from], 2u * (uint32_t)count);
     }
     /* the ONE packing law lives in enf_logic.c — the port only supplies the
      * two raw port snapshots */
     for (i = 0u; i < count; i++) {
-        uint16_t raw_d = (la_dma_d_on != 0u) ? la_buf_d[from + i] : 0u;
+        uint16_t raw_d = (la_captured_d != 0u) ? la_buf_d[from + i] : 0u;
         out[i] = ENF_LogicPackWord(la_buf_h[from + i], raw_d, la_groups);
     }
     (void)LA_PORT_SHIFT;
     return count;
+}
+
+static void port_logic_maxperf(void *ctx, uint8_t enable)
+{
+    (void)ctx;
+    la_maxperf_on = (enable != 0u) ? 1u : 0u;
+    if (enable != 0u) {
+        /* R174.12: stop the continuous boot-time 20 kHz DAC TestTones
+         * (DMA1_Stream2 + DMA1_Stream3) so DMA/bus arbitration is 100% clean. */
+        ENF_DAC_TestTones_Stop();
+    }
 }
 
 static const ENF_Port stm32_port = {
@@ -2688,7 +2732,8 @@ static const ENF_Port stm32_port = {
     port_logic_start,      /* R160: the logic capture engine (LA source) */
     port_logic_stop,
     port_logic_read,
-    port_logic_capacity    /* R163: its real record budget (RAM_D1's truth) */
+    port_logic_capacity    /* R163: its real record budget (RAM_D1's truth) */,
+    port_logic_maxperf     /* R174.12: hardware Max-Performance quiesce */
 };
 
 const ENF_Port *ENF_STM32_Port(void)

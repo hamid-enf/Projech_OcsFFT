@@ -130,6 +130,38 @@ namespace Enf.OcsFFT.Charting.Views
         private readonly StackPanel[] _railNameCol = new StackPanel[LaneCount];
         private readonly Dictionary<int, string> _customLaneNames = new Dictionary<int, string>();
         private int _renameLane = -1;
+        // R174.12: optional hardware port-group tags & skew hints per lane
+        // (e.g. "H·7p" / "H" on PH8,9,11..15 and "D·6p" / "D" on PD2..7).
+        private readonly string[] _lanePortTags = new string[LaneCount];
+        private readonly string[] _lanePortGroups = new string[LaneCount];
+        private readonly Color[] _lanePortColors = new Color[LaneCount];
+        private readonly string[] _lanePortTooltips = new string[LaneCount];
+        private readonly bool[] _hasLanePortGroup = new bool[LaneCount];
+
+        /// <summary>R174.12: widen the left lane rail when port badges + MCU pin
+        /// names are displayed (DigitalScope keeps the 96 px default).</summary>
+        public void SetLaneRailWidth(double width)
+        {
+            if (width >= 96.0 && LaneRail != null)
+            {
+                LaneRail.Width = width;
+            }
+        }
+
+        /// <summary>R174.12: stamp a lane's hardware GPIO port group on the left
+        /// rail so same-port atomic groups vs cross-port DMA skew are visible at a glance.</summary>
+        public void SetLanePortGroup(int lane, string portGroupKey, string portBadge,
+            Color accentColor, string skewTooltip)
+        {
+            if (lane < 0 || lane >= LaneCount) return;
+            _hasLanePortGroup[lane] = !string.IsNullOrEmpty(portGroupKey);
+            _lanePortGroups[lane] = portGroupKey ?? string.Empty;
+            _lanePortTags[lane] = portBadge ?? string.Empty;
+            _lanePortColors[lane] = accentColor;
+            _lanePortTooltips[lane] = skewTooltip ?? string.Empty;
+            RebuildRailLayout();
+            SyncRailToView();
+        }
 
         /// <summary>R117: a lane was renamed in the rail (lane, name —
         /// null when cleared back to D{n}). The host persists it (the
@@ -474,16 +506,54 @@ namespace Enf.OcsFFT.Charting.Views
                 };
                 _railLevel[lane] = level;
                 var rowContent = new StackPanel { Orientation = Orientation.Horizontal };
+                if (_hasLanePortGroup[lane] && !string.IsNullOrEmpty(_lanePortTags[lane]))
+                {
+                    Color pc = _lanePortColors[lane];
+                    var portPill = new Border
+                    {
+                        Background = new SolidColorBrush(Color.FromArgb(0x2E, pc.R, pc.G, pc.B)),
+                        BorderBrush = new SolidColorBrush(Color.FromArgb(0xB8, pc.R, pc.G, pc.B)),
+                        BorderThickness = new Thickness(1),
+                        CornerRadius = new CornerRadius(2),
+                        Padding = new Thickness(3, 0, 3, 0),
+                        Margin = new Thickness(0, 0, 4, 0),
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Child = new TextBlock
+                        {
+                            Text = _lanePortTags[lane],
+                            FontFamily = new FontFamily("Consolas"),
+                            FontSize = 8.5,
+                            FontWeight = FontWeights.Bold,
+                            Foreground = new SolidColorBrush(pc)
+                        }
+                    };
+                    rowContent.Children.Add(portPill);
+                }
+                chip.Margin = new Thickness(0, 0, 4, 0);
                 rowContent.Children.Add(chip);
                 rowContent.Children.Add(nameCol);
                 rowContent.Children.Add(level);
+                bool crossPortBoundary = p > 0
+                    && _hasLanePortGroup[lane]
+                    && _hasLanePortGroup[_order[p - 1]]
+                    && !string.Equals(_lanePortGroups[lane], _lanePortGroups[_order[p - 1]], StringComparison.Ordinal);
+                string defaultTip = "D" + lane + " — double-click the name to rename the pin; drag up/down to reorder the channel stack.";
                 var row = new Border
                 {
                     Child = rowContent,
                     VerticalAlignment = VerticalAlignment.Stretch,
-                    Padding = new Thickness(6, 1, 2, 1),   // D-5: breathing room between the channels
+                    Padding = new Thickness(5, 1, 2, 1),   // D-5: breathing room between the channels
+                    BorderBrush = _hasLanePortGroup[lane]
+                        ? new SolidColorBrush(Color.FromArgb(crossPortBoundary ? (byte)0xCC : (byte)0x90,
+                            _lanePortColors[lane].R, _lanePortColors[lane].G, _lanePortColors[lane].B))
+                        : null,
+                    BorderThickness = _hasLanePortGroup[lane]
+                        ? new Thickness(3, crossPortBoundary ? 1.5 : 0, 0, 0)
+                        : new Thickness(0),
                     Cursor = Cursors.Hand,
-                    ToolTip = "D" + lane + " — double-click the name to rename the pin; drag up/down to reorder the channel stack."
+                    ToolTip = (_hasLanePortGroup[lane] && !string.IsNullOrEmpty(_lanePortTooltips[lane]))
+                        ? (_lanePortTooltips[lane] + "\n" + defaultTip)
+                        : defaultTip
                 };
                 _railRow[lane] = row;   // R219: SetVisibleLanes dims it with its lane
                 Grid.SetRow(row, p);   // position p (0 = the TOP of the stack)

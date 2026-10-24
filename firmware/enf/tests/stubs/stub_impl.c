@@ -1,4 +1,4 @@
-﻿/*
+/*
  * stub_impl.c — the fake HAL/lwIP behaviours for the host adapter test.
  * The globals below are the test's control panel: the test pokes them,
  * calls the adapter through its port vtable, and asserts what the stubs
@@ -408,9 +408,11 @@ HAL_StatusTypeDef HAL_UART_Receive_DMA(UART_HandleTypeDef *huart,
 int32_t   stub_invalidate_calls;
 uint32_t *stub_invalidate_addr;
 int32_t   stub_invalidate_size;
+uint32_t *stub_invalidate_hist[8];
 
 void SCB_InvalidateDCache_by_Addr(uint32_t *addr, int32_t dsize)
 {
+    stub_invalidate_hist[(uint32_t)stub_invalidate_calls & 7u] = addr;
     stub_invalidate_calls++;
     stub_invalidate_addr = addr;
     stub_invalidate_size = dsize;

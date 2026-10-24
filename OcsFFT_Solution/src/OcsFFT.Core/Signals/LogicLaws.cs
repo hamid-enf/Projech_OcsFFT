@@ -16,24 +16,31 @@ namespace Enf.OcsFFT.Core.Signals
     public static class LogicLaws
     {
         public const int MinRateHz = 1000;
+        public const int StandardMinRateHz = 10000;
         public const int MaxRateHz = 10000000;
+        public const int MaxPerfRateHz = 20000000;
+        public const int TimerClockHz = 240000000;
         public const int DefaultRateHz = 1000000;
         public const int MinDepth = 16;
         public const int MaxDepth = 262144;
 
-        /// <summary>R174.11: canonical preset ladder for the Logic Analyzer rate
-        /// combo (index 0 = 1 MS/s default, index 3 = 10 MS/s board ceiling).
-        /// Kept in Core so preset lookup never mutates a UI ComboBox.</summary>
+        /// <summary>R174.11 / R174.12: canonical preset ladder for the Logic
+        /// Analyzer rate combo (index 0 = 1 MS/s default, index 3 = 10 MS/s
+        /// normal ceiling, index 4 = 20 MS/s Max-Performance ceiling). Every
+        /// preset in the standard 10 kS/s .. 20 MS/s bench range divides the
+        /// 240 MHz TIM4 clock with ZERO remainder.</summary>
         public static readonly int[] PresetRatesHz = new int[]
         {
             1000000,
             2000000,
             5000000,
             10000000,
+            20000000,
             500000,
             200000,
             100000,
             50000,
+            20000,
             10000,
             1000
         };
@@ -72,12 +79,18 @@ namespace Enf.OcsFFT.Core.Signals
             return bestIndex;
         }
 
-        /// <summary>R161: the two capture groups (the board census's PLAN A).
-        /// Port H's high byte is D0..D7; Port D's PD2..PD7 are D8..D13.</summary>
+        /// <summary>R161 / R174.12: the two capture groups on the real
+        /// STM32H743IIT6 board (.ioc ground truth):
+        ///   - Port H (7 inputs -> D0..D6): PH8, PH9, PH11, PH12, PH13, PH14, PH15.
+        ///     PH10 is TIM5_CH1 PWM output and is NEVER sampled or reconfigured!
+        ///   - Port D (6 inputs -> D7..D12): PD2..PD7 (FMC SDRAM pins untouched).
+        /// Total real board lanes = 7 + 6 = 13 (D0..D12).</summary>
         public const int GroupH = 0x01;
         public const int GroupD = 0x02;
         public const int GroupBoth = 0x03;
-        public const int GroupLanes = 14;
+        public const int GroupHLanes = 7;
+        public const int GroupDLanes = 6;
+        public const int GroupLanes = 13;
 
         /// <summary>At least one group, and never a bit the board cannot read.</summary>
         public static bool AcceptGroups(int groups)
@@ -85,33 +98,51 @@ namespace Enf.OcsFFT.Core.Signals
             return groups == GroupH || groups == GroupD || groups == GroupBoth;
         }
 
-        /// <summary>The lanes a group mask actually samples (8 / 6 / 14).</summary>
+        /// <summary>The lanes a group mask actually samples (7 / 6 / 13).</summary>
         public static int LanesFor(int groups)
         {
             int lanes = 0;
-            if ((groups & GroupH) != 0) lanes += 8;
-            if ((groups & GroupD) != 0) lanes += 6;
+            if ((groups & GroupH) != 0) lanes += GroupHLanes;
+            if ((groups & GroupD) != 0) lanes += GroupDLanes;
             return lanes;
         }
 
-        /// <summary>R174.2: which MCU pin a captured lane IS. The port reads
-        /// GPIOH's high byte (PH8..PH15) as D0..D7 and GPIOD's PD2..PD7 as
-        /// D8..D13; PD0/PD1 are the SDRAM's and are never touched. Lanes
-        /// above the census are named as what they are — not on this board.
-        /// ONE home: the analyzer's rail, its Lanes page, the CSV and the VCD
-        /// all read these helpers.</summary>
+        /// <summary>R174.12: which MCU pin a captured lane IS on STM32H743IIT6.
+        /// Port H carries 7 inputs (D0=PH8, D1=PH9, D2..D6=PH11..PH15 — PH10 is
+        /// TIM5_CH1 PWM output and is skipped); Port D carries 6 inputs
+        /// (D7..D12=PD2..PD7; FMC SDRAM pins untouched).</summary>
         public static string PinName(int lane)
         {
             if (lane < 0) return "?";
-            if (lane < 8)
+            if (lane < 2)
             {
                 return "PH" + (8 + lane).ToString(System.Globalization.CultureInfo.InvariantCulture);
             }
+            if (lane < GroupHLanes)
+            {
+                return "PH" + (9 + lane).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
             if (lane < GroupLanes)
             {
-                return "PD" + (lane - 6).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                return "PD" + (lane - 5).ToString(System.Globalization.CultureInfo.InvariantCulture);
             }
             return "not on this board";
+        }
+
+        /// <summary>R174.12: which GPIO port owns <paramref name="lane"/> ("Port H", "Port D", or "N/C").</summary>
+        public static string PortGroupName(int lane)
+        {
+            if (lane >= 0 && lane < GroupHLanes) return "Port H";
+            if (lane >= GroupHLanes && lane < GroupLanes) return "Port D";
+            return "N/C";
+        }
+
+        /// <summary>R174.12: compact left-rail port badge ("H" for the 7 Port H pins, "D" for the 6 Port D pins).</summary>
+        public static string PortGroupBadge(int lane)
+        {
+            if (lane >= 0 && lane < GroupHLanes) return "H";
+            if (lane >= GroupHLanes && lane < GroupLanes) return "D";
+            return "\u2014";
         }
 
         /// <summary>The lane's full name: "D3 · PH11" (the middle dot is the
@@ -168,19 +199,82 @@ namespace Enf.OcsFFT.Core.Signals
             return groups == GroupBoth ? TwoGroupSamples : OneGroupSamples;
         }
 
-        /// <summary>The lane map, mirrored: D0..D7 = PH8..PH15, D8..D13 =
-        /// PD2..PD7. A group that was not captured reads zero.</summary>
+        /// <summary>R174.12: the 13-pin lane map, mirrored bit-for-bit with
+        /// enf_logic.c (ENF_LogicPackWord):
+        ///   D0..D1  = PH8..PH9   (skipping PH10 = TIM5_CH1 PWM output!)
+        ///   D2..D6  = PH11..PH15
+        ///   D7..D12 = PD2..PD7   (FMC SDRAM pins masked off).
+        /// A group that was not captured reads zero.</summary>
         public static ushort PackWord(ushort portH, ushort portD, int groups)
         {
             ushort word = 0;
-            if ((groups & GroupH) != 0) word |= (ushort)((portH >> 8) & 0x00FF);
-            if ((groups & GroupD) != 0) word |= (ushort)(((portD >> 2) & 0x003F) << 8);
+            if ((groups & GroupH) != 0)
+            {
+                ushort hLow = (ushort)((portH >> 8) & 0x0003);
+                ushort hHigh = (ushort)(((portH >> 11) & 0x001F) << 2);
+                word |= (ushort)(hLow | hHigh);
+            }
+            if ((groups & GroupD) != 0)
+            {
+                word |= (ushort)(((portD >> 2) & 0x003F) << 7);
+            }
             return word;
         }
 
         public static bool AcceptRate(int rateHz)
         {
             return rateHz >= MinRateHz && rateHz <= MaxRateHz;
+        }
+
+        /// <summary>R174.12: mode-aware rate ceiling (10 MS/s normal, 20 MS/s when
+        /// competing DMA/SDRAM engines are hardware-quiesced via Max Performance).</summary>
+        public static int CeilingForMode(bool maxPerf)
+        {
+            return maxPerf ? MaxPerfRateHz : MaxRateHz;
+        }
+
+        public static bool AcceptRateMode(int rateHz, bool maxPerf)
+        {
+            return rateHz >= MinRateHz && rateHz <= CeilingForMode(maxPerf);
+        }
+
+        /// <summary>R174.12: standard H7 bench dial window (10 kS/s .. 10 MS/s normal,
+        /// 10 kS/s .. 20 MS/s in Max Performance).</summary>
+        public static bool AcceptStandardBoardRate(int rateHz, bool maxPerf)
+        {
+            return rateHz >= StandardMinRateHz && rateHz <= CeilingForMode(maxPerf);
+        }
+
+        /// <summary>R174.12: exact STM32H743 TIM4 (240 MHz) integer-divisor solver,
+        /// bit-identical to ENF_LogicSolveTimerRate in enf_logic.c.</summary>
+        public static int SolveTimerRate(int requestedHz, out int psc, out int arr)
+        {
+            if (requestedHz <= 0)
+            {
+                psc = 0;
+                arr = 0;
+                return 0;
+            }
+            uint req = (uint)requestedHz;
+            uint clk = (uint)TimerClockHz;
+            uint total = (clk + (req / 2u)) / req;
+            if (total < 2u) total = 2u;
+            uint uPsc = (total - 1u) / 65536u;
+            if (uPsc > 65535u) uPsc = 65535u;
+            uint pscDiv = uPsc + 1u;
+            uint period = (total + (pscDiv / 2u)) / pscDiv;
+            if (period < 2u) period = 2u;
+            if (period > 65536u) period = 65536u;
+            psc = (int)uPsc;
+            arr = (int)(period - 1u);
+            uint actualTicks = pscDiv * period;
+            return (int)((clk + (actualTicks / 2u)) / actualTicks);
+        }
+
+        public static int QuantizeTimerRate(int requestedHz)
+        {
+            int psc, arr;
+            return SolveTimerRate(requestedHz, out psc, out arr);
         }
 
         public static bool AcceptDepth(int depth)
@@ -239,9 +333,16 @@ namespace Enf.OcsFFT.Core.Signals
         public static string Explain(int rateHz, int depth, ushort mask, ushort value, int pre,
             int groups = GroupBoth)
         {
-            if (!AcceptRate(rateHz))
+            return ExplainMode(rateHz, depth, mask, value, pre, groups, false);
+        }
+
+        public static string ExplainMode(int rateHz, int depth, ushort mask, ushort value, int pre,
+            int groups, bool maxPerf)
+        {
+            int ceiling = CeilingForMode(maxPerf);
+            if (!AcceptRateMode(rateHz, maxPerf))
             {
-                return "the sample rate must be " + MinRateHz + ".." + MaxRateHz + " Hz (asked "
+                return "the sample rate must be " + MinRateHz + ".." + ceiling + " Hz (asked "
                     + rateHz + ")";
             }
             if (!AcceptDepth(depth))

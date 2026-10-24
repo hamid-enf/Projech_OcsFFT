@@ -143,15 +143,18 @@ check("the file has twenty named columns, seconds everywhere, and n/a is the onl
 
 
 def pin(lane):
-    if lane < 8:
+    if lane < 2:
         return "PH%d" % (8 + lane)
-    if lane < 14:
-        return "PD%d" % (lane - 6)
+    if lane < 7:
+        return "PH%d" % (9 + lane)
+    if lane < 13:
+        return "PD%d" % (lane - 5)
     return "not on this board"
 
 
-check("every row names its MCU pin (the same map as the rail)",
-      pin(0) == "PH8" and pin(7) == "PH15" and pin(8) == "PD2" and pin(13) == "PD7")
+check("every row names its MCU pin (the same 13-pin map as the rail)",
+      pin(0) == "PH8" and pin(1) == "PH9" and pin(2) == "PH11"
+      and pin(6) == "PH15" and pin(7) == "PD2" and pin(12) == "PD7")
 
 print("")
 print("%d/%d" % (len(PASS), len(PASS) + len(FAIL)))

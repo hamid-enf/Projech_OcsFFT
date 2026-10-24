@@ -21,7 +21,7 @@ import sys
 GROUP_H = 0x01
 GROUP_D = 0x02
 GROUP_BOTH = 0x03
-GROUP_LANES = 14
+GROUP_LANES = 13  # R174.12: 7 Port H (PH8,9,11..15; PH10=TIM5_CH1 excluded) + 6 Port D (PD2..7)
 TAG_GROUP = 0x56
 
 PORT_SAMPLES_ONE = 65536
@@ -48,7 +48,7 @@ def group_valid(groups):
 def lanes_for(groups):
     lanes = 0
     if groups & GROUP_H:
-        lanes += 8
+        lanes += 7
     if groups & GROUP_D:
         lanes += 6
     return lanes
@@ -61,9 +61,9 @@ def port_ceiling(groups):
 def pack_word(port_h, port_d, groups):
     word = 0
     if groups & GROUP_H:
-        word |= (port_h >> 8) & 0xFF
+        word |= ((port_h >> 8) & 0x03) | (((port_h >> 11) & 0x1F) << 2)
     if groups & GROUP_D:
-        word |= ((port_d >> 2) & 0x3F) << 8
+        word |= ((port_d >> 2) & 0x3F) << 7
     return word
 
 
@@ -76,24 +76,24 @@ def build_config(rate, depth, mask, value, pre, groups):
 
 
 def main():
-    print("R161 two-capture-group mirror")
+    print("R161 / R174.12 two-capture-group mirror (7 Port H + 6 Port D = 13 lanes)")
 
-    # 1) the map itself
-    h = 0x5A << 8                     # PH8..PH15 = 0x5A
-    d = (0x2A << 2) | 0x03            # PD2..PD7 = 0x2A, PD0/PD1 dirty on purpose
+    # 1) the map itself (PH10 dirty on purpose to prove it never leaks into LA)
+    h = (0x02 << 8) | (1 << 10) | (0x15 << 11)   # D0..D6 = 0x56, PH10 = 1
+    d = (0x2A << 2) | 0x03                       # PD2..PD7 = 0x2A, PD0/PD1 dirty
     both = pack_word(h, d, GROUP_BOTH)
-    check("H lands in D0..D7", both & 0x00FF, 0x5A)
-    check("D lands in D8..D13", (both >> 8) & 0x3F, 0x2A)
-    check("PD0/PD1 never leak into a lane", (both >> 8) & 0xC0, 0)
-    check("bit 14/15 stay clear", both & 0xC000, 0)
-    check("H only", pack_word(h, d, GROUP_H), 0x005A)
-    check("D only", pack_word(h, d, GROUP_D), 0x2A00)
-    check("an un-captured group reads zero", pack_word(0xFFFF, 0xFFFF, GROUP_H) & 0xFF00, 0)
+    check("H lands in D0..D6 (skipping PH10)", both & 0x007F, 0x56)
+    check("D lands in D7..D12", (both >> 7) & 0x3F, 0x2A)
+    check("PD0/PD1 never leak into a lane", (both >> 13) & 0x07, 0)
+    check("bits 13..15 stay clear", both & 0xE000, 0)
+    check("H only", pack_word(h, d, GROUP_H), 0x0056)
+    check("D only", pack_word(h, d, GROUP_D), 0x2A << 7)
+    check("an un-captured group reads zero", pack_word(0xFFFF, 0xFFFF, GROUP_H) & 0xFF80, 0)
 
     # 2) the lane count
-    check("H = 8 lanes", lanes_for(GROUP_H), 8)
+    check("H = 7 lanes", lanes_for(GROUP_H), 7)
     check("D = 6 lanes", lanes_for(GROUP_D), 6)
-    check("both = 14 lanes", lanes_for(GROUP_BOTH), GROUP_LANES)
+    check("both = 13 lanes", lanes_for(GROUP_BOTH), GROUP_LANES)
 
     # 3) the masks that must be refused
     check("0 is refused", group_valid(0), False)
@@ -116,9 +116,9 @@ def main():
     packed = [pack_word(ph, pd, GROUP_BOTH) for ph, pd in record]
     check("the packed record keeps 8 samples", len(packed), 8)
     check("D0 follows PH8 (always high)", [w & 1 for w in packed], [1] * 8)
-    check("D7 follows PH15 (toggles)", [(w >> 7) & 1 for w in packed], [0, 1] * 4)
-    check("D8 follows PD2 (always high)", [(w >> 8) & 1 for w in packed], [1] * 8)
-    check("D9 follows PD3 (toggles)", [(w >> 9) & 1 for w in packed], [0, 0, 1, 1] * 2)
+    check("D6 follows PH15 (toggles)", [(w >> 6) & 1 for w in packed], [0, 1] * 4)
+    check("D7 follows PD2 (always high)", [(w >> 7) & 1 for w in packed], [1] * 8)
+    check("D8 follows PD3 (toggles)", [(w >> 8) & 1 for w in packed], [0, 0, 1, 1] * 2)
 
     # 6) the wire: the group rides SET_LOGIC as tag 0x56, u8, AFTER the four
     cfg = build_config(1000000, 4096, 0x03, 0x01, 64, GROUP_BOTH)
