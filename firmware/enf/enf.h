@@ -387,6 +387,12 @@ typedef struct enf_device ENF_Device;   /* forward: the laws below take it */
 #define ENF_LOGIC_FLAG_RLE      0x01u
 #define ENF_LOGIC_BLOCK_MAX_PAIRS 240u    /* 17 + 240*4 = 977 B < the 1024
                                            * payload — the block's own ceiling */
+#define ENF_LOGIC_BLOCK_SCAN_MAX  8192u   /* R179: scan up to 8192 raw DMA words
+                                           * per LOGIC_BLOCK request (u16 offset
+                                           * fits <= 65535); ENF_LogicCompact still
+                                           * cuts cleanly at <= 240 RLE pairs so
+                                           * typical PWM bursts cross the wire in
+                                           * 2-3 datagrams instead of 42-103. */
 /* R161 / R174.12: the TWO capture groups on the real STM32H743IIT6 board
  * (.ioc ground truth):
  *   * Port H (7 inputs -> D0..D6): PH8, PH9, PH11, PH12, PH13, PH14, PH15.
@@ -631,9 +637,9 @@ typedef struct {
  * (in-flight, not dropped) and flushed on STOP so the finals stay exact.
  * MUST equal DG_EMIT_MIN in tools/mirrors/mirror_hw_proto.py (check #94). */
 #define ENF_DG_EMIT_MIN 700
-#define ENF_CACHE_BUF    512    /* response cache (largest response ~100 B) */
+#define ENF_CACHE_BUF    1024   /* R179: fits 3 + 977 B full 240-pair LOGIC_BLOCK */
 #define ENF_ECHO_BUF     96     /* canonical config echo (67 B) */
-#define ENF_RESP_BUF     160    /* response body (echo+cksum 69 B max in v1) */
+#define ENF_RESP_BUF     1024   /* R179: fits 17 + 240*4 = 977 B LOGIC_BLOCK payload */
 #define ENF_FW_LEN       24
 
 typedef struct {

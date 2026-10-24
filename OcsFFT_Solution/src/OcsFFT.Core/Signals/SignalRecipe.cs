@@ -368,6 +368,9 @@ namespace Enf.OcsFFT.Core.Signals
         public double SweepAmplitudeStart;
         public double SweepAmplitudeEnd;
         public int SweepStepCount;
+        /// <summary>R179: seamless Up-Down (triangle) sweep — returns smoothly to
+        /// start frequency and start amplitude at period wrap without a cliff.</summary>
+        public bool SweepBidirectional;
 
         // R222 (SL-7): the Multi-FSK tone table (3FSK/4FSK…).
         public double[] FskTonesHz;
@@ -515,6 +518,7 @@ namespace Enf.OcsFFT.Core.Signals
                 { "sweep_ampl_start", SweepAmplitudeStart },
                 { "sweep_ampl_end", SweepAmplitudeEnd },
                 { "sweep_step_count", SweepStepCount },
+                { "sweep_bidirectional", SweepBidirectional },
                 { "fsk_tones_hz", fskTonesList },
                 { "iq_order", IqOrder },
                 { "symbol_rate_hz", SymbolRateHz },
@@ -649,6 +653,7 @@ namespace Enf.OcsFFT.Core.Signals
             recipe.SweepAmplitudeStart = Dicts.AsDouble(dict, "sweep_ampl_start", 1.0);
             recipe.SweepAmplitudeEnd = Dicts.AsDouble(dict, "sweep_ampl_end", 1.0);
             recipe.SweepStepCount = Dicts.AsInt(dict, "sweep_step_count", 10);
+            recipe.SweepBidirectional = Dicts.AsBool(dict, "sweep_bidirectional", false);
             recipe.FskTonesHz = ListToDoubles(Dicts.Get(dict, "fsk_tones_hz"));
             recipe.IqOrder = Dicts.AsInt(dict, "iq_order", 16);
             recipe.SymbolRateHz = Dicts.AsDouble(dict, "symbol_rate_hz", 1000);
@@ -1195,17 +1200,20 @@ namespace Enf.OcsFFT.Core.Signals
                         return new SweepGenerator(recipe.SampleRateHz, recipe.SweepStartHz,
                                                   recipe.SweepStartHz, recipe.SweepPeriodSec,
                                                   recipe.SweepAmplitudeStart, recipe.DcOffset,
-                                                  SweepMode.Linear, recipe.SweepAmplitudeEnd);
+                                                  SweepMode.Linear, recipe.SweepAmplitudeEnd,
+                                                  recipe.SweepBidirectional);
                     }
                     if (recipe.SweepTarget == SweepTarget.FrequencyAndAmplitude)
                     {
                         return new SweepGenerator(recipe.SampleRateHz, recipe.SweepStartHz, recipe.SweepEndHz,
                                                   recipe.SweepPeriodSec, recipe.SweepAmplitudeStart,
-                                                  recipe.DcOffset, recipe.SweepMode, recipe.SweepAmplitudeEnd);
+                                                  recipe.DcOffset, recipe.SweepMode, recipe.SweepAmplitudeEnd,
+                                                  recipe.SweepBidirectional);
                     }
                     return new SweepGenerator(recipe.SampleRateHz, recipe.SweepStartHz, recipe.SweepEndHz,
                                               recipe.SweepPeriodSec, recipe.SweepAmplitudeStart,
-                                              recipe.DcOffset, recipe.SweepMode);
+                                              recipe.DcOffset, recipe.SweepMode, double.NaN,
+                                              recipe.SweepBidirectional);
 
                 case SignalRecipeKind.Arbitrary:
                     return new ArbitrarySignal(recipe.Table, recipe.SampleRateHz, true);

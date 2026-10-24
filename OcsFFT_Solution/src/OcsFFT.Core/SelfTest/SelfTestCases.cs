@@ -41333,6 +41333,50 @@ steps:
                     && Math.Abs(fromUni.Analog[0][3] - 4.0) < 1e-9
                     && fromUni.Level(3, 3) == 1,
                     "R177: MixedCapture aligns multi-rate analog + 13-lane STM32H743 digital streams and imports .enfcap UnifiedCapture");
+
+                // ---- R179: 4-instrument bench overhaul (LA contiguous live + Signal Lab math/continuity + MSO correlation + thresholded DeepMeasure)
+                var r179Ring = new LiveRecord(1024 * 1024);
+                var burstA = new uint[1000];
+                var burstB = new uint[1000];
+                for (int i = 0; i < 1000; i++)
+                {
+                    burstA[i] = (i % 100) < 50 ? 1u : 0u;
+                    burstB[i] = ((i + 37) % 100) < 50 ? 1u : 0u; // phase-uncorrelated burst across UART gap
+                }
+                r179Ring.Append(burstA, burstA.Length);
+                r179Ring.Append(burstB, burstB.Length);
+                uint[] latestContig = r179Ring.LatestContiguous(32768);
+                var segCap = new LogicCapture(r179Ring.Tail(2000), 100000.0, 1) { SegmentLength = 1000, SegmentOffset = 0 };
+                LaneMeasurementReport segM = LaneMeasurements.Measure(segCap, 0);
+
+                var r179RecA = new SignalRecipe { Kind = SignalRecipeKind.Tones, SampleRateHz = 48000.0 };
+                r179RecA.Tones.Add(new ToneRecipe { Shape = WaveShape.Sine, FrequencyHz = 1000.0, Amplitude = 1.0 });
+                var r179RecB = new SignalRecipe { Kind = SignalRecipeKind.Tones, SampleRateHz = 48000.0 };
+                r179RecB.Tones.Add(new ToneRecipe { Shape = WaveShape.Sine, FrequencyHz = 2000.0, Amplitude = 0.5 });
+                r179RecA.ChannelB = r179RecB;
+                SignalLabDacPlan mathPlan = SignalLabDacPlanner.PlanWithMath(
+                    r179RecA, SignalLabDacRoute.SumAB, SignalLabMathOp.Multiply, 1000, 3.3, true, true);
+                var sweepBidir = new SweepGenerator(10000.0, 200.0, 2000.0, 0.1, 1.0, 0.0, SweepMode.Linear, double.NaN, true);
+                double[] swSamples = sweepBidir.Generate(1000);
+                double[] swSeamless = SignalLabDacPlanner.EnforcePeriodicContinuity(swSamples, 10000.0, 10.0, false);
+                double swSeam = LoopSeam.SeamRatio(swSeamless);
+
+                MixedCapture demoMso = MixedDemo.Generate(48000.0, 4800);
+                MixedCorrelationReport corrRep = MixedCorrelationMath.Analyze(demoMso, 0, 0, true);
+                double[] demoTrap = MeasurementDemo.Generate(48000.0, 2048);
+                DeepMeasureResult dm20_80 = DeepMeasure.AnalyzeWithThresholds(
+                    demoTrap, 48000.0, ThresholdSet.Relative(20.0, 50.0, 80.0));
+
+                SelfTest.Check(latestContig.Length == 1000
+                    && Math.Abs(segM.DutyCyclePercent - 50.0) < 1e-6
+                    && Math.Abs(segM.FrequencyHz - 1000.0) < 1e-6
+                    && mathPlan.Ok && mathPlan.Codes.Length == 1000
+                    && swSeam <= 1.05
+                    && MixedCorrelationMath.SamplesForDuration(0.025, 1000000.0, 16, 4000000) == 25000
+                    && corrRep.MatchedDelayCount >= 3 && Math.Abs(corrRep.MeanDelaySec) < (2.0 / 48000.0)
+                    && dm20_80.CycleCount > 10 && dm20_80.Cycles[0].RiseSeconds.HasValue
+                    && Math.Abs(dm20_80.Cycles[0].RiseSeconds.Value - (6.0 / 48000.0)) < 1e-9,
+                    "R179: LiveRecord.LatestContiguous + MeasureSegmented, SignalLabDacPlanner.PlanWithMath + bidirectional sweep continuity, MixedCorrelationMath, and DeepMeasure.AnalyzeWithThresholds");
             }
         }
     }

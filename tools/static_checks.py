@@ -4132,16 +4132,10 @@ def check_signal_lab_r214_wiring():
                         "(R215: ENF ordered them removed - the V/div "
                         "selector is the vertical control)")
 
-    # R220 (the separation): the LEDs answer on the DIGITAL section's own
-    # tick now (OnRackPlayTick) — the analog OnPlayTick never touches them.
-    if "UpdateRackLedsFromWords(" not in lab.split("private void OnRackPlayTick")[1][:2000] \
-            or "private void UpdateRackLedsFromWords" not in lab \
-            or "private void UpdateRackLedsIdle" not in lab \
-            or "UpdateRackLedsIdle();" not in lab.split("private void StopRackPlay")[1][:1500] \
-            or "private void SetLedLevel" not in lab:
-        problems.append("the rack LEDs must answer at every stage: measured "
-                        "level in the play tick, configured level on stop, "
-                        "through the cached-step setter")
+    # R179: Digital Timing / OutputRack was retired from SignalLabWindow (lives
+    # exclusively in DigitalScopeWindow); verify zero Rack remnants remain in SignalLab.
+    if "DigitalRackExpander" in lab_xaml or "RackTraceExpander" in lab_xaml or "BuildRackPanel" in lab:
+        problems.append("R179: SignalLabWindow must not carry retired Digital Timing rack controls")
 
     if 'x:Name="LegendAo1"' not in lab_xaml \
             or 'x:Name="LegendAo2"' not in lab_xaml \
@@ -4301,11 +4295,8 @@ def check_speaker_device_and_rack_trace_wiring():
             problems.append("WaveOutSpeaker must expose the '" + token +
                             "' diagnostic")
 
-    if 'x:Name="SpeakerDeviceCombo"' not in lab_xaml \
-            or 'x:Name="RackTraceChart"' not in lab_xaml \
-            or 'x:Name="RackTraceExpander"' not in lab_xaml:
-        problems.append("the speaker device combo and the digital timing "
-                        "expander/chart must exist in the XAML")
+    if 'x:Name="SpeakerDeviceCombo"' not in lab_xaml:
+        problems.append("the speaker device combo must exist in the XAML")
 
     if "SpeakerDeviceCombo.SelectedIndex - 1" not in lab \
             or "ListDeviceNames()" not in lab \
@@ -4313,28 +4304,13 @@ def check_speaker_device_and_rack_trace_wiring():
         problems.append("StartPlay must pass the picked device and the "
                         "status must name it")
 
-    # R220 (the separation epoch): the lanes are fed by the DIGITAL
-    # section's OWN tick (OnRackPlayTick) — the analog OnPlayTick must NOT
-    # touch the rack at all. (R217's shared-stream law served its epoch;
-    # ENF's R220 order is the new law: each section its own controls.)
-    rack_tick_block = lab.split("private void OnRackPlayTick")[1][:4000]
-    if "RackTraceChart.AppendStream(rackWords" not in rack_tick_block:
-        problems.append("the DIGITAL section's own tick (OnRackPlayTick) "
-                        "must feed the rack words to the timing lanes")
+    # R179: Digital Timing section is retired from SignalLabWindow; analog
+    # OnPlayTick continues to stay pure analog/math.
     analog_tick_block = lab.split("private void OnPlayTick")[1][:3000]
     if "GenerateWords" in analog_tick_block \
             or "UpdateRackLedsFromWords" in analog_tick_block \
             or "RackTraceChart" in analog_tick_block:
-        problems.append("the analog OnPlayTick must NOT touch the rack "
-                        "(the R220 separation: each section its own play)")
-    if "RackTraceChart.BeginStream(20000)" not in lab \
-            or "RackTraceChart.ClearAll()" not in lab \
-            or "private void StartRackPlay" not in lab \
-            or "private void StopRackPlay" not in lab \
-            or "StopRackPlay();   // R220" not in lab:
-        problems.append("the digital section's lifecycle must be wired: its "
-                        "own Start/Stop (BeginStream at start, ClearAll on "
-                        "its own Clear, stopped on window close)")
+        problems.append("the analog OnPlayTick must NOT touch the rack")
     if "DEVICE WRITE ERROR" not in lab:
         problems.append("StopPlay must surface the device write error "
                         "loudly (the R217 bug class must announce itself)")
@@ -4362,12 +4338,11 @@ def check_xy_view_and_chart_scroll_wiring():
     xy = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views",
                                 "XyTraceChart.xaml.cs")).decode("utf-8-sig")
 
-    # (1) the scroll layout
+    # (1) the scroll layout (R179 retired the bottom 420px digital lane chart)
     if 'x:Name="ChartScroll"' not in lab_xaml \
-            or 'x:Name="PreviewRow"' not in lab_xaml \
-            or 'Height="420"' not in lab_xaml:
+            or 'x:Name="PreviewRow"' not in lab_xaml:
         problems.append("the scroll layout must exist: ChartScroll + the "
-                        "viewport-pinned PreviewRow + the 420px lane chart")
+                        "viewport-pinned PreviewRow")
     if "PreviewRow.MinHeight = Math.Max(320.0, viewport - 32.0);" not in lab \
             or "OnChartScrollSizeChanged" not in lab:
         problems.append("the preview row's MinHeight must be pinned to the "
@@ -4463,19 +4438,10 @@ def check_channel_b_parity_and_r219():
     if "Channel B is disabled - enable it to edit CH B." not in lab:
         problems.append("editing B while B is disabled must refuse honestly")
 
-    # (3) the digital options row + the stated axis basis
+    # (3) DigitalLaneChart API intact; Digital Timing rack retired from SignalLab in R179
     for token in ("public void SetVisibleLanes", "public void SetTimeAxisTitle"):
         if token not in lane:
             problems.append("DigitalLaneChart must expose '" + token + "'")
-    for token in ('x:Name="RackLanesCombo"', 'x:Name="RackWordText"',
-                  "OnRackTraceFit", "OnRackLanesChanged"):
-        if token not in lab_xaml and token not in lab:
-            problems.append("the digital options row needs '" + token + "'")
-    if 'RackTraceChart.SetTimeAxisTitle("Time (s)")' not in lab:
-        problems.append("the digital view must title its time axis (seconds, SI)")
-    if "X = TIME (seconds, SI ticks" not in lab_xaml:
-        problems.append("the options row must STATE the axis basis (X = "
-                        "seconds SI, Y = logic level per lane)")
 
     # (4) the output assignment - the contract, not the transport
     for token in ('x:Name="Ao1SourceCombo"', 'x:Name="Ao2SourceCombo"',
@@ -4533,26 +4499,9 @@ def check_separation_sweep_and_r220():
     selftest = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
                                       "SelfTestCases.cs")).decode("utf-8-sig")
 
-    # (1) the separation
-    for token in ('x:Name="RackPreviewButton"', 'x:Name="RackPlayButton"',
-                  'x:Name="RackTimedBox"', 'x:Name="RackTimedButton"'):
-        if token not in lab_xaml:
-            problems.append("the digital command row needs " + token)
-    for token in ("private void StartRackPlay", "private void StopRackPlay",
-                  "private void OnRackPlayTick", "private void OnRackPreview",
-                  "private void OnRackClear", "private void OnRackPlayTimed",
-                  "private void FinishRackTimedRun", "UpdateRackWordText"):
-        if token not in lab:
-            problems.append("the digital playback needs '" + token + "'")
-    if "_rackPlayTimer" not in lab or "_rackEngine" not in lab:
-        problems.append("the digital playback needs its own timer + engine")
-    if "StopRackPlay();   // R220: the digital section's own playback" not in lab:
-        problems.append("closing the window must stop the digital playback too")
-    if "new OutputRack(fs, _rackConfigs)" not in lab:
-        problems.append("the digital play must build the rack on the session fs")
-    if "_playRack" in lab or "_playRackRate" in lab:
-        problems.append("the analog path must not carry rack state anymore "
-                        "(the R220 separation)")
+    # (1) R179: Digital Timing rack retired from SignalLabWindow; analog path carries zero rack state
+    if "_playRack" in lab or "_playRackRate" in lab or "_rackPlayTimer" in lab:
+        problems.append("SignalLabWindow must not carry retired digital rack state")
 
     # (2) SL-4 the full sweep
     if "Step" not in sweep or "public enum SweepTarget" not in sweep:
@@ -4599,8 +4548,8 @@ def check_separation_sweep_and_r220():
     if "if (IsVisible) _overviewTimer.Start();" not in lane:
         problems.append("the lane chart's overview timer must run ONLY while "
                         "visible (a collapsed expander paid 4 Hz forever)")
-    if "_rackLastWordUi" not in lab:
-        problems.append("the word readout must be throttled (100 ms, human eyes)")
+    if "_rackLastWordUi" in lab:
+        problems.append("R179: retired digital rack word timer field must stay gone")
     if "use_patterns" not in open(os.path.abspath(__file__), encoding="utf-8-sig").read():
         problems.append("the type-usings check must compile its patterns once")
 
@@ -26824,8 +26773,8 @@ def check_r174_8_live_table():
                                 "LogicAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
     for token, why in (
             ("LogicCapture source = _capture;", "the table's source is the capture door"),
-            ("lock (_liveGate) { snap = _liveRecord.Tail(LiveViewSamples); }",
-             "live measures the SAME tail the chart paints"),
+            ("_liveRecord.LatestContiguous(LiveViewSamples)",
+             "live measures the SAME contiguous burst the chart paints"),
             ("FillLaneStatistics();   // R174.8: the table rides the live window too",
              "the live tick re-measures the table"),
             ("+ (_capture == null && _liveRecord != null ? \" (live)\" : \"\");",
@@ -26872,7 +26821,7 @@ def check_r174_9_live_card():
                                 "LogicAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
     for token, why in (
             ("LogicCapture source = _capture;", "the card's source is the capture door"),
-            ("tail = _liveRecord.Tail(LiveViewSamples);", "live reads the SAME tail the chart paints"),
+            ("_liveRecord.LatestContiguous(LiveViewSamples)", "live reads the SAME contiguous burst the chart paints"),
             ("double a2 = Math.Max(a, t0);", "the region is clipped to the data that exists"),
             ("RefreshMeasureCards();   // R174.9: the glass cards ride it too",
              "the live tick re-measures the cards"),
@@ -27515,6 +27464,45 @@ def check_r177a_r178_charting_arity_and_sdk_v2():
         problems.append("R178: app version must be at least 0.1.293")
 
     return problems
+
+
+def check_r179_bench_overhaul():
+    """R179 — Four-Instrument Bench Overhaul:
+      * Pillar 1 (Logic Analyzer Live): firmware 8192-word LOGIC_BLOCK scan +
+        1024B buffers, ConfigureLogicLive/PullLogicLiveFrame + 240->35 pair
+        fallback on 0x05, LiveRecord.LatestContiguous, MeasureSegmented, and
+        restored _capture in PublishCapture;
+      * Pillar 2 (Signal Lab): 4-mode ChartViewCombo, 6-op SignalLabMathOp,
+        EnforcePeriodicContinuity + bidirectional sweep, 3-column studio layout,
+        and complete retirement of Digital Timing;
+      * Pillar 3 (SimpleLineChart + Mixed Signal MSO): EnableMouseDragPan 2D
+        pan/zoom parity, Samples/Duration depth, default-off Capture Overview,
+        lockstep X-axis sync, and MixedCorrelationMath cross-domain analytics;
+      * Pillar 4 (Measurement Suite): 3-column scrollable studio, default-off
+        Capture Overviews, DeepMeasure.AnalyzeWithThresholds, % <-> V threshold
+        conversion, horizontal guides, and standardized SI Time (s) Trend axis."""
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r179_bench_overhaul.py")
+    if not os.path.exists(mirror):
+        problems.append("R179: tools/mirrors/mirror_r179_bench_overhaul.py is missing")
+    else:
+        try:
+            r = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=60)
+            if r.returncode != 0 or "14/14 passed" not in (r.stdout or ""):
+                problems.append("R179: mirror_r179_bench_overhaul.py failed:\n%s" % ((r.stdout or "") + (r.stderr or ""))[-700:])
+        except Exception as ex:
+            problems.append("R179: mirror crashed: %r" % (ex,))
+
+    cards = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig")
+    if "R179: LiveRecord.LatestContiguous + MeasureSegmented" not in cards:
+        problems.append("R179: SelfTestCases.cs missing R179 card")
+
+    ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
+    if not app_version_at_least(ver, "0.1.294"):
+        problems.append("R179: app version must be at least 0.1.294")
+
+    return problems
+
 
 
 CHECKS.extend([
@@ -37850,7 +37838,8 @@ def check_r118_dac_sync():
             # R174.12: 246 host cards (13-pin PH10-skipping map, 240 MHz TIM4
             # exact divisor law, ENF_CMD_LOGIC_MAXPERF 0x20) and 161 port-stub
             # cards (Port D disarm latch, DMAMUX1 TIM4_UP/TIM4_CH1, 2-bit masks)
-            if r.returncode != 0 or "246/246" not in out or "161/161" not in out:
+            # R179: 248 host cards (8192-word LOGIC_BLOCK scan + 1024B resp/cache)
+            if r.returncode != 0 or "248/248" not in out or "161/161" not in out:
                 problems.append("the firmware battery is not green:\n%s" % out[-2000:])
         except Exception as ex:
             problems.append("the firmware battery crashed: %r" % (ex,))
@@ -40565,6 +40554,7 @@ CHECKS.extend([
     ("R175 Honest Workbench Shell & Simulation Mode Quarantine (4 ground-truth provenance tiers HW/LIVE/FILE/SIM across all 27 rail instruments + default rail quarantine of synthetic demo windows behind ShowSimInstrumentsCheck/MenuShowSimInstruments + retired PatternOut redirection to DigitalScope). Mirror: mirror_r175_honest_workbench.py (8)", check_r175_honest_workbench),
     ("R176 + R177 Signal Lab real STM32H743 PA4/PA5 DAC output + SetDacSync, Mixed Signal MSO real 13-pin Board LA + ScopeTapHub + .enfcap alignment, Measurement Suite live ScopeTapHub + .enfcap true-rate analysis (21 real rail instruments), and R174.11 PresetRatesHz 12-entry SelfTest alignment. Mirror: mirror_r176_r177_real_streams.py (10)", check_r176_r177_real_streams),
     ("R177a + R178 MixedSignalWindow SetLanePortGroup 5-arg CS7036 fix + whole-solution Charting facade call-arity static check + zero-warning net10.0 SYSLIB0051/CA1416 pragmas + Python SDK .enfcap v2 UnifiedCapture parity (sdk/python/test_reader.py, 20 tests)", check_r177a_r178_charting_arity_and_sdk_v2),
+    ("R179 Four-Instrument Bench Overhaul: Logic Analyzer contiguous live pipeline + 8192-word firmware scan, Signal Lab 4-mode view + math engine + cycle continuity + retired Digital Timing, Mixed Signal duration/sample depth + 2D pan/zoom + MSO correlation, and Measurement Suite 3-column workbench + thresholded DeepMeasure + SI Trend axes. Mirror: mirror_r179_bench_overhaul.py (14)", check_r179_bench_overhaul),
     ("R174.8 the measurement table follows the SAME door as the chart (his standing class of bug: the picture and the readout disagree). The table measured the CAPTURE and went stale the moment Live started — the chart painted the live ring while the table still showed the last capture or 'no record'. Now a capture measures the capture; LIVE measures the live tail, the SAME window the chart paints this tick (never a full-ring snapshot per tick, which would starve the paint), and the status line names which door it measured. Mirror: mirror_r174_8_live_table.py (5)", check_r174_8_live_table),
     ("R174.7 the two named open items, proven rather than assumed: (1) the chart's X-axis window is the RECORD's own span — a fixed number of seconds did not survive a depth or a rate change (R174.1's root); (2) a view change re-emits EVERY lane from the new window — a window change that left one lane's edges stale is the picture/readout disagreement bug. The mirror models both in Python (12 pins: the span law across depths and rates, the axis unit follows the span, the zoom re-emits all fourteen lanes, a flat lane still gets its own edge list, the live follow releases on a user view change and re-arms on End, and the follow's own programmatic push does NOT release it). Mirror: mirror_r174_7_view_and_lanes.py (12)", check_r174_7_view_and_lanes),
     ("R174.6 the glass measurement reaches the same law as the table (his round-long rule: two engines that measure one thing drift, and the screen is what he believes). The card estimated the frequency as (edges / 2) / span — 20 % wrong on a 2.5-period window and blind to any non-50 % duty — summed the runs the region CUT into its min/mean/max, and printed a fat 0 where nothing could be measured. It now calls LaneMeasurements.MeasureRange: complete pulses only, the frequency from the periods INSIDE the window (n/a when there is none, never 0 Hz), the duty as the window's own proportion with its resolution stated, and the lane list is the board's fourteen lanes by MCU pin, with a switched-off lane answering honestly instead of measuring what nobody reads. Mirror: mirror_r174_6_glass_measure.py (8)", check_r174_6_glass_measure),

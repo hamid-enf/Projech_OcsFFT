@@ -223,6 +223,54 @@ namespace Enf.OcsFFT.Transport
             return result;
         }
 
+        /// <summary>R179: configure the board's logic engine ONCE before a
+        /// continuous Live loop so each frame only runs ARM -> settle -> STOP
+        /// -> LOGIC_BLOCK without re-sending SET_LOGIC(1000,16) + SET_LOGIC
+        /// between frames, and reports the exact 240 MHz TIM4 rate.</summary>
+        public EnfLogicCapture ConfigureLogicLive(int rateHz, int depth,
+            int groups = LogicLaws.GroupBoth)
+        {
+            int depthMax = QueryLogicDepthMax(groups);
+            int wanted = depth;
+            if (depthMax > 0 && depth > depthMax)
+            {
+                depth = depthMax;
+            }
+            EnfLogicEcho applied = SetLogic(rateHz, depth, 0, 0, 0, groups);
+            int actualRate = applied.RateHz > 0 ? applied.RateHz : LogicLaws.QuantizeTimerRate(rateHz);
+            return new EnfLogicCapture
+            {
+                RequestedDepth = wanted,
+                Depth = depth,
+                DepthMax = depthMax,
+                Groups = groups,
+                ActualRateHz = actualRate
+            };
+        }
+
+        /// <summary>R179: pull one unbroken DMA frame using an already-configured
+        /// Live session (zero redundant SET_LOGIC traffic per frame).</summary>
+        public EnfLogicCapture PullLogicLiveFrame(EnfLogicCapture session,
+            int settleMs, Func<bool> abort = null)
+        {
+            if (session == null) throw new ArgumentNullException("session");
+            int floor = LogicLaws.SettleMsFor(session.Depth,
+                session.ActualRateHz > 0 ? session.ActualRateHz : LogicLaws.StandardMinRateHz);
+            if (settleMs < floor) settleMs = floor;
+            string note = null;
+            ushort[] words = PullRecord(session.Depth, settleMs, ref note, abort);
+            return new EnfLogicCapture
+            {
+                RequestedDepth = session.RequestedDepth,
+                Depth = session.Depth,
+                DepthMax = session.DepthMax,
+                Groups = session.Groups,
+                ActualRateHz = session.ActualRateHz,
+                Words = words,
+                Note = note
+            };
+        }
+
         /// <summary>R170: arm → fill → stop → pull. The one retry exists
         /// because a stop that lands before the DMA's first sample makes the
         /// port answer LOGIC_BLOCK with ENF_ST_PARAM ("bad parameter") — a
@@ -300,29 +348,43 @@ namespace Enf.OcsFFT.Transport
             var words = new ushort[depth];
             uint filled = 0;
             int guard = 0;
-            int maxBlocks = (depth / 16) + 16;
+            int pairsCap = LogicBlock.MaxPairs;
+            int maxBlocks = depth + 32;
             while (filled < (uint)depth && guard++ < maxBlocks)
             {
                 if (abort != null && abort()) break;
                 LogicBlock block;
                 try
                 {
-                    block = ReadLogicBlock(filled, LogicBlock.MaxPairs);
+                    block = ReadLogicBlock(filled, pairsCap);
                 }
-                catch (InvalidOperationException)
+                catch (InvalidOperationException ex)
                 {
-                    // R170: "bad parameter" from the FIRST read means the
-                    // record was empty (enf_ctl.c answers ENF_ST_PARAM when
-                    // logic_read returns 0 words) — an empty record, and the
-                    // caller decides whether to retry. A refusal mid-pull is
-                    // a real fault and still surfaces.
-                    if (filled == 0)
+                    // R179: pre-R179 firmware had ENF_RESP_BUF == 160 (<= 35 pairs)
+                    // and answered 0x05 (OVERRUN) on dense toggle blocks when asked
+                    // for 240 pairs; fall back seamlessly to 35 pairs so unflashed
+                    // boards never fail on high-frequency signals.
+                    if (pairsCap > 35
+                        && ex.Message != null
+                        && ex.Message.IndexOf("0x05", StringComparison.OrdinalIgnoreCase) >= 0)
                     {
+                        pairsCap = 35;
+                        block = ReadLogicBlock(filled, pairsCap);
+                    }
+                    else if (filled == 0)
+                    {
+                        // R170: "bad parameter" from the FIRST read means the
+                        // record was empty (enf_ctl.c answers ENF_ST_PARAM when
+                        // logic_read returns 0 words) — an empty record, and the
+                        // caller decides whether to retry.
                         empty = true;
                         Array.Resize(ref words, 0);
                         return words;
                     }
-                    throw;
+                    else
+                    {
+                        throw;
+                    }
                 }
                 if (block.Pairs.Count == 0) break;
                 ushort[] span = block.Expand();

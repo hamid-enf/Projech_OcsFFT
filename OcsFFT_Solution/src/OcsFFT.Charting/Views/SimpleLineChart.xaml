@@ -59,7 +59,7 @@
             <s:SciChartSurface.ChartModifier>
                 <s:ModifierGroup>
                     <s:MouseWheelZoomModifier />
-                    <s:RubberBandXyZoomModifier />
+                    <s:RubberBandXyZoomModifier x:Name="RubberBandModifier" />
                 </s:ModifierGroup>
             </s:SciChartSurface.ChartModifier>
         </views:QuietSciChartSurface>

@@ -756,7 +756,7 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         uint16_t words_read;
         uint16_t idx[ENF_LOGIC_BLOCK_MAX_PAIRS];
         uint16_t wrd[ENF_LOGIC_BLOCK_MAX_PAIRS];
-        uint16_t words_local[ENF_LOGIC_BLOCK_MAX_PAIRS];
+        static uint16_t words_scan[ENF_LOGIC_BLOCK_SCAN_MAX];
         uint16_t pairs;
         uint32_t samples = 0u;
         uint32_t compacted = 1u;
@@ -773,13 +773,13 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         if (dev->port == NULL || dev->port->logic_read == NULL) {
             return ENF_ST_UNSUPPORTED;
         }
-        words_read = dev->port->logic_read(dev->port->ctx, from, words_local,
-                                           pairs_wanted);
+        words_read = dev->port->logic_read(dev->port->ctx, from, words_scan,
+                                           (uint16_t)ENF_LOGIC_BLOCK_SCAN_MAX);
         if (words_read == 0u) {
             return ENF_ST_PARAM;
         }
-        pairs = ENF_LogicCompact(words_local, words_read, idx, wrd,
-                                 pairs_wanted, &samples, &compacted);
+        pairs = (uint16_t)ENF_LogicCompact(words_scan, words_read, idx, wrd,
+                                           pairs_wanted, &samples, &compacted);
         blk = ENF_LogicBlock(dev->logic_block_seq++,
                              (uint8_t)(compacted ? ENF_LOGIC_FLAG_RLE : 0u),
                              from, samples, dev->logic.rate_hz,

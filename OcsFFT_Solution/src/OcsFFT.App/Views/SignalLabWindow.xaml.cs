@@ -60,7 +60,6 @@ namespace Enf.OcsFFT.App.Views
         private readonly PerformanceProfile _profile;
         private readonly ObservableCollection<ToneRow> _tones = new ObservableCollection<ToneRow>();
         private readonly DispatcherTimer _playTimer;
-        private readonly DispatcherTimer _rackPlayTimer;   // R220: the digital section's own
 
         private ISampleSource _playSource;
         private DualChannelSource _playPair;     // R165 (G9): dual play
@@ -72,52 +71,8 @@ namespace Enf.OcsFFT.App.Views
         private SignalRecipe _recordedRecipe;
         private CaptureData _loadedCapture;
         private bool _playing;
-        // R212 (SL-1): the 16-line digital output rack (latch / PWM per line).
-        private readonly OutputLineConfig[] _rackConfigs = OutputRack.DefaultConfigs();
 
-        // R214 (ENF's machine feedback — "the digital LEDs don't respond"):
-        // the LED now answers at every stage. IDLE shows the CONFIGURED
-        // level (latch state / PWM duty) the moment a knob changes;
-        // STREAMING shows the MEASURED level of the tick's words — a
-        // duty-weighted glow, immune to the last-word aliasing that made
-        // fast PWM lines look dead. The brushes are quantised to 17 steps
-        // and frozen once; the last-step cache keeps unchanged LEDs out of
-        // the WPF property system entirely (perf wave 1).
-        private int[] _rackHighCounts = new int[0];
-        private int[] _rackLedLastStep = new int[0];
-        private static readonly Brush[] RackLevelBrushes = BuildRackLevelBrushes();
-
-        /// <summary>The LED's always-visible ring (frozen once).</summary>
-        private static readonly Brush RackLedRingBrush = MakeFrozenBrush(0x6A, 0x6A, 0x75);
-
-        private static Brush MakeFrozenBrush(byte r, byte g, byte b)
-        {
-            var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
-            brush.Freeze();
-            return brush;
-        }
-
-        /// <summary>The LED level ramp, dark → full green, 17 frozen steps.
-        /// A fresh brush per LED per tick was avoidable garbage; one step of
-        /// 1/16 is far below what a 12 px LED can express anyway.</summary>
-        private static Brush[] BuildRackLevelBrushes()
-        {
-            var brushes = new Brush[17];
-            brushes[0] = new SolidColorBrush(Color.FromRgb(0x33, 0x33, 0x3A));
-            brushes[0].Freeze();
-            for (int step = 1; step <= 16; step++)
-            {
-                byte r = (byte)(0x24 + (0x50 - 0x24) * step / 16);
-                byte g = (byte)(0x50 + (0xE8 - 0x50) * step / 16);
-                byte b = (byte)(0x28 + (0x40 - 0x28) * step / 16);
-                var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
-                brush.Freeze();
-                brushes[step] = brush;
-            }
-            return brushes;
-        }
-
-        // R214 (perf wave 1): the play loop's sum reuses one scratch buffer
+        // R214 (perf wave 1): the play loop's math/sum reuses one scratch buffer
         // instead of allocating per tick — AppendStream copies what it
         // takes, so nothing downstream holds the reference.
         private double[] _sumScratch;
@@ -127,21 +82,6 @@ namespace Enf.OcsFFT.App.Views
         // is the thin winmm pump. Null = chart-only play.
         private SpeakerEngine _speakerEngine;
         private WaveOutSpeaker _speaker;
-
-        // R217: the rack trace rides the play stream (the words, drawn).
-        // R220: the DIGITAL section's OWN playback (the separation round) —
-        // the analog tick never touches the rack anymore; this timer, its
-        // engine and its timed-run state belong to the digital command row
-        // inside the DIGITAL TIMING expander.
-        private double _rackRate;
-        private OutputRack _rackEngine;
-        private bool _rackPlaying;
-        private bool _rackTimedActive;
-        private long _rackTimedRemaining;
-        private long _rackTimedTotal;
-        private double _rackTimedSeconds;
-        private DateTime _rackLastWordUi;      // the word readout throttle (perf)
-        private string _rackLastWordText;
 
         // R215 (ENF: "play for a duration"): the TIMED run state. The
         // duration is SIGNAL time — samples = duration x fs — and the last
@@ -160,10 +100,6 @@ namespace Enf.OcsFFT.App.Views
             0.001, 0.002, 0.005, 0.01, 0.02, 0.05,
             0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0
         };
-        private Border[] _rackLeds;                // per-line live level indicators
-        private TextBox[] _rackFreqBoxes;
-        private TextBox[] _rackDutyBoxes;
-        private CheckBox[] _rackLatchToggles;
 
         // Stage 3.8: annotations of the CURRENT capture (recorded or loaded)
         // + which context they belong to. They never leak from one capture
@@ -177,41 +113,25 @@ namespace Enf.OcsFFT.App.Views
         {
             InitializeComponent();
 
-            // R199 (wave 2): titled axes + SI ticks. R214 (ENF's machine
-            // feedback — "the Y axis grows big, nothing is legible in it"):
-            // BOTH axes in SI now — the Y axis was Plain, which prints
-            // sub-mV ticks as bare "0"s, and it carried no unit. The unit
-            // rides the title (the R211 constitution: standard units on
-            // every axis). R215: the ▲▼ toolbar buttons are GONE (ENF's
-            // call — "they are no use"); the vertical control is the
-            // V/div selector below (PanY stays as chart API, unused here).
             PreviewChart.SetAxisStyle("Time (s)", "Amplitude (V)",
                 AxisTickStyle.Si, AxisTickStyle.Si);
             PreviewChart.AutoStickyZoom = true;
+            PreviewChart.EnableMouseDragPan = true;
+            PreviewChart.IsOverviewVisible = false;
             PreviewZoomBar.Target = PreviewChart;
 
-
-            // R71: the editor column docks LEFT by default (the scope/FFT panel
-            // pattern); the preview chart owns the window centre.
+            // R71: the editor column docks LEFT by default; the preview chart owns the centre.
             SetEditorDock(EditorDockSide.Left);
 
-            // Stage 7.0: the zoom toolbar over the preview chart (its
-            // target is set once, with the axis style above).
             _profile = profile ?? PerformanceProfile.For(PerformanceTier.Balanced, HardwareCapabilities.Detect());
 
             _tones.Add(new ToneRow());
             ToneList.ItemsSource = _tones;
 
-            // R219: channel B starts as the classic default pair tone (a
-            // full Tones recipe now, not three boxes); the A stash is born
-            // on the first BuildRecipe. The view segment starts on YT.
+            // R219: channel B starts as the classic default pair tone.
             _recipeB = DefaultChannelB(48000);
             PaintSegment(YtButton, true);
             PaintSegment(XyButton, false);
-
-            // R219: the digital view states its axis basis (X = seconds SI,
-            // Y = logic level per lane D0..D15 — see the options row text).
-            RackTraceChart.SetTimeAxisTitle("Time (s)");
 
             // R76 (stage 7.2): preset RECIPE CHIPS — one click loads (the
             // combo + Load button needed three). Built from the catalogue.
@@ -248,17 +168,6 @@ namespace Enf.OcsFFT.App.Views
                 Interval = TimeSpan.FromMilliseconds(Math.Max(4.0, _profile.FrameIntervalMs))
             };
             _playTimer.Tick += OnPlayTick;
-
-            // R220: the digital section's own tick — same pacing law, its own
-            // engine (the separation: pressing the analog Play never starts
-            // this, and this never touches the analog charts).
-            _rackPlayTimer = new DispatcherTimer(DispatcherPriority.Background)
-            {
-                Interval = TimeSpan.FromMilliseconds(Math.Max(4.0, _profile.FrameIntervalMs))
-            };
-            _rackPlayTimer.Tick += OnRackPlayTick;
-
-            BuildRackPanel();
 
             // SL-2/R217: the speaker's device list (the wave mapper first —
             // a silent DEFAULT device is the classic "no sound" mystery; the
@@ -443,6 +352,10 @@ namespace Enf.OcsFFT.App.Views
                     SweepStepCountBox.Text = Num(recipe.SweepStepCount);
                     SweepListBox.Text = FormatTable(recipe.SweepListHz);
                     SweepDwellBox.Text = Num(recipe.SweepDwellSec);
+                    if (SweepBidirectionalCheck != null)
+                    {
+                        SweepBidirectionalCheck.IsChecked = recipe.SweepBidirectional;
+                    }
                     break;
 
                 case SignalRecipeKind.Arbitrary:
@@ -735,6 +648,7 @@ namespace Enf.OcsFFT.App.Views
                     recipe.SweepAmplitudeStart = Parse(SweepAmplStartBox.Text, 1, ref error, "sweep amplitude start");
                     recipe.SweepAmplitudeEnd = Parse(SweepAmplEndBox.Text, 1, ref error, "sweep amplitude end");
                     recipe.SweepStepCount = (int)Parse(SweepStepCountBox.Text, 10, ref error, "sweep step count");
+                    recipe.SweepBidirectional = SweepBidirectionalCheck == null || SweepBidirectionalCheck.IsChecked == true;
                     if (recipe.SweepMode == SweepMode.List)
                     {
                         recipe.SweepListHz = ParseTable(SweepListBox.Text);
@@ -1184,46 +1098,132 @@ namespace Enf.OcsFFT.App.Views
             PreviewChart.ClearMarkers();
             try
             {
+                int viewMode = SelectedChartViewIndex();
+                // Auto-enable Signal 2 when the user picks Signal 2, Math/Result, or Both
+                // so the chart never renders a blank or stale channel.
+                if (viewMode != 0 && recipe.ChannelB == null && ChanBEnable != null && ChanBEnable.IsChecked != true)
+                {
+                    ChanBEnable.IsChecked = true;
+                    string rebuildErr;
+                    SignalRecipe rebuilt = BuildRecipe(out rebuildErr);
+                    if (rebuildErr == null && rebuilt != null) recipe = rebuilt;
+                }
+
                 EnsureXyUsable(recipe);
                 int count = (int)Math.Min(PreviewSamples, Math.Max(1024, _profile.ScopeMaxPointsPerRender));
+                bool enforceSeamless = SeamlessLoopCheck == null || SeamlessLoopCheck.IsChecked == true;
+                SignalLabMathOp mathOp = SelectedMathOp();
+
                 if (recipe.ChannelB != null)
                 {
-                    // R165 (G9): the coherent pair - line 0 = channel A,
-                    // line 1 = channel B (post mutual AM), line 2 = the sum.
                     DualChannelSource pair = SignalFactory.CreatePair(recipe);
                     double[][] both = pair.GeneratePair(count);
+                    double[] chA = both[0];
+                    double[] chB = both[1];
+                    double loopA = EstimatePreviewLoopHz(recipe);
+                    double loopB = EstimatePreviewLoopHz(recipe.ChannelB);
+
+                    if (enforceSeamless && loopA > 0 && !SignalLabDacPlanner.IsIntentionallyDiscontinuous(recipe))
+                    {
+                        chA = SignalLabDacPlanner.EnforcePeriodicContinuity(chA, recipe.SampleRateHz, loopA, false);
+                    }
+                    if (enforceSeamless && loopB > 0 && !SignalLabDacPlanner.IsIntentionallyDiscontinuous(recipe.ChannelB))
+                    {
+                        chB = SignalLabDacPlanner.EnforcePeriodicContinuity(chB, recipe.SampleRateHz, loopB, false);
+                    }
+
+                    double[] mathTrace = SignalLabDacPlanner.ComputeMath(chA, chB, mathOp);
+                    if (enforceSeamless && loopA > 0
+                        && !SignalLabDacPlanner.IsIntentionallyDiscontinuous(recipe)
+                        && !SignalLabDacPlanner.IsIntentionallyDiscontinuous(recipe.ChannelB))
+                    {
+                        mathTrace = SignalLabDacPlanner.EnforcePeriodicContinuity(mathTrace, recipe.SampleRateHz, loopA, false);
+                    }
+
                     if (_xyMode)
                     {
+                        both[0] = chA;
+                        both[1] = chB;
                         XyChart.SetTrace(both[0], both[1], _profile.ScopeMaxPointsPerRender);
                     }
-                    PreviewChart.SetLineData(0, both[0], recipe.SampleRateHz, _profile.ScopeMaxPointsPerRender);
-                    PreviewChart.SetLineData(1, both[1], recipe.SampleRateHz, _profile.ScopeMaxPointsPerRender);
-                    ShowChannelLegend(true, true, recipe.ChannelBSumEnabled);
-                    if (recipe.ChannelBSumEnabled)
+
+                    UpdateContinuityBadge(
+                        viewMode == 1 ? chB : (viewMode == 2 ? mathTrace : chA),
+                        recipe.SampleRateHz,
+                        viewMode == 1 ? loopB : loopA,
+                        viewMode == 1
+                            ? SignalLabDacPlanner.IsIntentionallyDiscontinuous(recipe.ChannelB)
+                            : SignalLabDacPlanner.IsIntentionallyDiscontinuous(recipe));
+
+                    if (viewMode == 0)
                     {
-                        var summed = new double[both[0].Length];
-                        for (int i = 0; i < summed.Length; i++) summed[i] = both[0][i] + both[1][i];
-                        PreviewChart.SetLineData(2, summed, recipe.SampleRateHz, _profile.ScopeMaxPointsPerRender);
+                        PreviewChart.SetLineData(0, chA, recipe.SampleRateHz, _profile.ScopeMaxPointsPerRender);
+                        PreviewChart.ClearLine(1);
+                        PreviewChart.ClearLine(2);
+                        ShowChannelLegend(true, false, false);
+                        PreviewStatus.Text = "Signal 1 (CH A): " + recipe.Describe();
+                    }
+                    else if (viewMode == 1)
+                    {
+                        PreviewChart.ClearLine(0);
+                        PreviewChart.SetLineData(1, chB, recipe.SampleRateHz, _profile.ScopeMaxPointsPerRender);
+                        PreviewChart.ClearLine(2);
+                        ShowChannelLegend(false, true, false);
+                        PreviewStatus.Text = "Signal 2 (CH B): " + recipe.ChannelB.Describe();
+                    }
+                    else if (viewMode == 2)
+                    {
+                        PreviewChart.ClearLine(0);
+                        PreviewChart.ClearLine(1);
+                        PreviewChart.SetLineData(2, mathTrace, recipe.SampleRateHz, _profile.ScopeMaxPointsPerRender);
+                        ShowChannelLegend(false, false, true);
+                        PreviewStatus.Text = "Math / Result (" + MathOpShortName(mathOp) + "): CH1 ∘ CH2";
                     }
                     else
                     {
-                        PreviewChart.ClearLine(2);
+                        PreviewChart.SetLineData(0, chA, recipe.SampleRateHz, _profile.ScopeMaxPointsPerRender);
+                        PreviewChart.SetLineData(1, chB, recipe.SampleRateHz, _profile.ScopeMaxPointsPerRender);
+                        ShowChannelLegend(true, true, recipe.ChannelBSumEnabled);
+                        if (recipe.ChannelBSumEnabled)
+                        {
+                            PreviewChart.SetLineData(2, mathTrace, recipe.SampleRateHz, _profile.ScopeMaxPointsPerRender);
+                        }
+                        else
+                        {
+                            PreviewChart.ClearLine(2);
+                        }
+                        PreviewStatus.Text = "Both (CH1 + CH2): " + recipe.Describe()
+                            + (recipe.ChannelBSumEnabled ? " · +" + MathOpShortName(mathOp) : "");
                     }
-                    PreviewStatus.Text = recipe.Describe() + " · dual: CH B"
-                        + (recipe.ChannelBSumEnabled ? " · summed" : "");
-                    UpdateStatus("preview: " + both[0].Length + " samples @ " +
+
+                    if (VdivCombo != null && VdivCombo.SelectedIndex <= 0)
+                    {
+                        PreviewChart.ZoomExtents();
+                    }
+                    UpdateStatus("preview (" + ViewModeLabel(viewMode) + "): " + chA.Length + " samples @ " +
                                  Format.Points((int)Math.Min(int.MaxValue, recipe.SampleRateHz)) + " Hz");
                 }
                 else
                 {
                     ISampleSource source = SignalFactory.Create(recipe);
                     double[] samples = source.Generate(count);
+                    double loopA = EstimatePreviewLoopHz(recipe);
+                    bool intentionalStep = SignalLabDacPlanner.IsIntentionallyDiscontinuous(recipe);
+                    if (enforceSeamless && loopA > 0 && !intentionalStep)
+                    {
+                        samples = SignalLabDacPlanner.EnforcePeriodicContinuity(samples, recipe.SampleRateHz, loopA, false);
+                    }
+                    UpdateContinuityBadge(samples, recipe.SampleRateHz, loopA, intentionalStep);
                     PreviewChart.SetLineData(0, samples, recipe.SampleRateHz, _profile.ScopeMaxPointsPerRender);
                     PreviewChart.ClearLine(1);
                     PreviewChart.ClearLine(2);
                     ShowChannelLegend(true, false, false);
-                    PreviewStatus.Text = recipe.Describe();
-                    UpdateStatus("preview: " + samples.Length + " samples @ " +
+                    if (VdivCombo != null && VdivCombo.SelectedIndex <= 0)
+                    {
+                        PreviewChart.ZoomExtents();
+                    }
+                    PreviewStatus.Text = "Signal 1 (CH A): " + recipe.Describe();
+                    UpdateStatus("preview (Signal 1): " + samples.Length + " samples @ " +
                                  Format.Points((int)Math.Min(int.MaxValue, recipe.SampleRateHz)) + " Hz");
                 }
             }
@@ -1317,18 +1317,20 @@ namespace Enf.OcsFFT.App.Views
             _timedSeconds = timedSeconds;
             try
             {
+                int viewMode = SelectedChartViewIndex();
+                if (viewMode != 0 && recipe.ChannelB == null && ChanBEnable != null && ChanBEnable.IsChecked != true)
+                {
+                    ChanBEnable.IsChecked = true;
+                    string rebuildErr;
+                    SignalRecipe rebuilt = BuildRecipe(out rebuildErr);
+                    if (rebuildErr == null && rebuilt != null) recipe = rebuilt;
+                }
+
                 _playSource = SignalFactory.Create(recipe);
                 _playPair = recipe.ChannelB != null ? SignalFactory.CreatePair(recipe) : null;
                 _playPairSum = recipe.ChannelBSumEnabled;
                 playingSequenceStepCount = recipe.Kind == SignalRecipeKind.Sequence && recipe.Steps != null
                     ? recipe.Steps.Count : 0;
-
-                // R220 (the separation round): the 16-line rack does NOT ride
-                // the analog stream anymore — the DIGITAL TIMING section has
-                // its own Preview / Play / Clear / Timed command row, and it
-                // plays independently. (R212's "one stream, two consumers"
-                // law served its epoch; ENF's order is the new law: each
-                // section its own controls.)
 
                 // SL-2 (R216): the speaker audition — per ENF's tick, AO1
                 // routes LEFT and AO2 routes RIGHT; one live level. A bad
@@ -1392,12 +1394,23 @@ namespace Enf.OcsFFT.App.Views
                 if (_xyMode) XyChart.BeginTrail(20000);
 
                 _previewShows = null;
+                PreviewChart.ClearAll();
                 PreviewChart.ClearMarkers();
-                PreviewChart.BeginStream(Math.Max(10000, _profile.ScopeMaxPointsPerRender));
+                if (VdivCombo != null && VdivCombo.SelectedIndex <= 0)
+                {
+                    PreviewChart.ZoomExtents();
+                }
+                int streamCap = timed
+                    ? (int)Math.Min(200000L, Math.Max(256L, timedSamples))
+                    : Math.Max(10000, _profile.ScopeMaxPointsPerRender);
+                PreviewChart.BeginStream(streamCap);
                 _playTimer.Start();
                 _playing = true;
                 PlayButton.Content = "Stop";
                 TimedPlayButton.IsEnabled = false;
+                UpdateStatus(timed
+                    ? "timed play running (" + EngineeringFormat.Format(timedSeconds, "s") + " = " + Format.Points((int)Math.Min(int.MaxValue, timedSamples)) + " samples)…"
+                    : "streaming live (" + ViewModeLabel(viewMode) + ") @ " + Format.Points((int)Math.Min(int.MaxValue, recipe.SampleRateHz)) + " S/s");
             }
             catch (Exception ex)
             {
@@ -1421,14 +1434,10 @@ namespace Enf.OcsFFT.App.Views
                 pointsPerTick = (int)Math.Min(pointsPerTick, _timedRemaining);
             }
 
-            // R220: the rack streams ONLY from its own timer now (the
-            // digital command row inside DIGITAL TIMING) — this tick is the
-            // analog section's alone.
-
-            // R222 (SL-5): the sequence's live step readout (throttled — the
-            // word-readout law: human eyes, 10 Hz) + the Advance button arms
-            // exactly while a boundary waits.
-            var playingSequence = _playSource as SequenceSource;
+            // R222 (SL-5): check both single and dual sequence sources so
+            // Trigger-Advance works in every chart display mode!
+            var playingSequence = (_playSource as SequenceSource)
+                ?? (_playPair != null ? (_playPair.RawChannelA as SequenceSource ?? _playPair.RawChannelB as SequenceSource) : null);
             if (playingSequence != null)
             {
                 DateTime nowSeq = DateTime.UtcNow;
@@ -1447,40 +1456,56 @@ namespace Enf.OcsFFT.App.Views
                 if (SeqAdvanceButton.IsEnabled != waiting) SeqAdvanceButton.IsEnabled = waiting;
             }
 
+            int viewMode = SelectedChartViewIndex();
+            SignalLabMathOp mathOp = SelectedMathOp();
+
             if (_playPair != null)
             {
-                // R165 (G9): the coherent pair streams BOTH channels
-                // (line 0 = A, line 1 = B, line 2 = the sum when enabled).
                 double[][] both = _playPair.GeneratePair(pointsPerTick);
                 if (_speakerEngine != null) _speakerEngine.WriteChunk(both[0], both[1]);
                 if (_xyMode) XyChart.AppendTrail(both[0], both[1]);
-                PreviewChart.AppendStream(0, both[0], _playPair.SampleRateHz);
-                PreviewChart.AppendStream(1, both[1], _playPair.SampleRateHz);
-                ShowChannelLegend(true, true, _playPairSum);
-                if (_playPairSum)
+
+                bool needMath = viewMode == 2 || (viewMode == 3 && _playPairSum);
+                double[] mathChunk = null;
+                if (needMath)
                 {
-                    // R214 (perf wave 1): one scratch buffer, reused every
-                    // tick — AppendStream copies what it takes. R215a: the
-                    // buffer must be EXACTLY the chunk length (a grow-only
-                    // buffer would hand AppendStream a stale tail on the
-                    // clamped final tick of a timed run — wrong data and a
-                    // count mismatch). Exact-length-or-reallocate: the
-                    // steady state still never allocates.
                     if (_sumScratch == null || _sumScratch.Length != both[0].Length)
                     {
                         _sumScratch = new double[both[0].Length];
                     }
-                    double[] summed = _sumScratch;
-                    for (int i = 0; i < both[0].Length; i++)
-                    {
-                        summed[i] = both[0][i] + both[1][i];
-                    }
-                    PreviewChart.AppendStream(2, summed, _playPair.SampleRateHz);
+                    double[] calc = SignalLabDacPlanner.ComputeMath(both[0], both[1], mathOp);
+                    Array.Copy(calc, _sumScratch, both[0].Length);
+                    mathChunk = _sumScratch;
                 }
+
+                if (viewMode == 0)
+                {
+                    PreviewChart.AppendStream(0, both[0], _playPair.SampleRateHz);
+                    ShowChannelLegend(true, false, false);
+                }
+                else if (viewMode == 1)
+                {
+                    PreviewChart.AppendStream(1, both[1], _playPair.SampleRateHz);
+                    ShowChannelLegend(false, true, false);
+                }
+                else if (viewMode == 2)
+                {
+                    PreviewChart.AppendStream(2, mathChunk, _playPair.SampleRateHz);
+                    ShowChannelLegend(false, false, true);
+                }
+                else
+                {
+                    PreviewChart.AppendStream(0, both[0], _playPair.SampleRateHz);
+                    PreviewChart.AppendStream(1, both[1], _playPair.SampleRateHz);
+                    ShowChannelLegend(true, true, _playPairSum);
+                    if (_playPairSum && mathChunk != null)
+                    {
+                        PreviewChart.AppendStream(2, mathChunk, _playPair.SampleRateHz);
+                    }
+                }
+
                 if (_timedActive)
                 {
-                    // after the sum too — the finishing tick must not lose
-                    // its A+B samples (all three lines stay consistent)
                     _timedRemaining -= both[0].Length;
                     if (_timedRemaining <= 0)
                     {
@@ -1494,8 +1519,6 @@ namespace Enf.OcsFFT.App.Views
             double[] chunk = _playSource.Generate(pointsPerTick);
             if (chunk.Length == 0)
             {
-                // a finite source (arb table, sequence) ended before the
-                // timed duration elapsed — honest stop, not a fake finish
                 if (_timedActive)
                 {
                     long done = _timedTotal - _timedRemaining;
@@ -1521,7 +1544,7 @@ namespace Enf.OcsFFT.App.Views
         }
 
         /// <summary>R215: the timed run reached its exact sample count —
-        /// stop and say so (duration in engineering units + samples).</summary>
+        /// stop, auto-frame when V/div is on auto, and report exact sample count.</summary>
         private void FinishTimedRun()
         {
             double seconds = _timedSeconds;
@@ -1530,10 +1553,14 @@ namespace Enf.OcsFFT.App.Views
             if (_playSource != null) fs = _playSource.SampleRateHz;
             else if (_playPair != null) fs = _playPair.SampleRateHz;
             StopPlay();
+            if (VdivCombo != null && VdivCombo.SelectedIndex <= 0)
+            {
+                PreviewChart.ZoomExtents();
+            }
             UpdateStatus("timed run finished - " + EngineeringFormat.Format(seconds, "s") +
                 " = " + Format.Points((int)Math.Min(int.MaxValue, total)) + " samples" +
                 (fs > 0 ? " @ " + Format.Points((int)Math.Min(int.MaxValue, fs)) + " S/s" : "") +
-                " - the chart holds the trailing window.");
+                " - framed cleanly on chart.");
         }
 
         private void StopPlay()
@@ -1661,17 +1688,27 @@ namespace Enf.OcsFFT.App.Views
             _recordBuffer = buffer;
             _recordedRecipe = recipe;
 
+            int recordViewMode = SelectedChartViewIndex();
+            SignalLabMathOp recordMathOp = SelectedMathOp();
+
             Task.Run(delegate
             {
                 long recorded = 0;
                 try
                 {
-                    // R165 (G9): recording captures channel A - or the
-                    // SUMMED pair when Sum is enabled (how a 2-channel AWG
-                    // drives one load).
-                    ISampleSource source = recipe.ChannelB != null && recipe.ChannelBSumEnabled
-                        ? SignalFactory.CreatePair(recipe).SummedView()
-                        : SignalFactory.Create(recipe);
+                    ISampleSource source;
+                    if (recipe.ChannelB != null && (recordViewMode == 2 || recipe.ChannelBSumEnabled))
+                    {
+                        source = SignalFactory.CreatePair(recipe).MathView(recordMathOp);
+                    }
+                    else if (recipe.ChannelB != null && recordViewMode == 1)
+                    {
+                        source = SignalFactory.Create(recipe.ChannelB);
+                    }
+                    else
+                    {
+                        source = SignalFactory.Create(recipe);
+                    }
                     recorded = CaptureRecorder.Record(source, sampleCount, buffer,
                         delegate (long done)
                         {
@@ -2252,15 +2289,15 @@ namespace Enf.OcsFFT.App.Views
         private void OnWindowClosed(object sender, EventArgs e)
         {
             StopPlay();
-            StopRackPlay();   // R220: the digital section's own playback
         }
         // ------------------------------------------------------------------
-        // R71: the editor-panel dock system (the scope/FFT pattern).
+        // R71 / R179: Editor-panel dock system + Right Output/Capture Dock toggle
         // ------------------------------------------------------------------
         private enum EditorDockSide { Left, Right, Top, Bottom }
 
         private EditorDockSide _editorDock = EditorDockSide.Left;
-        private GridLength _editorPanelSize = new GridLength(400);
+        private GridLength _editorPanelSize = new GridLength(356);
+        private GridLength _rightDockSize = new GridLength(328);
 
         private void OnToggleEditorPanel(object sender, RoutedEventArgs e)
         {
@@ -2269,7 +2306,22 @@ namespace Enf.OcsFFT.App.Views
             EditorPanel.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
             EditorSplitter.Visibility = EditorPanel.Visibility;
             ApplyEditorDock();
-            EditorPanelToggle.Content = open ? "\u2715 Editor" : "\u2630 Editor";
+            EditorPanelToggle.Content = open ? "\u2715 Signal Editor" : "\u2630 Signal Editor";
+        }
+
+        private void OnToggleOutputDock(object sender, RoutedEventArgs e)
+        {
+            if (OutputDockPanel == null) return;
+            bool open = OutputDockPanel.Visibility != Visibility.Visible;
+            if (!open && RightStudioCol.ActualWidth > 40)
+            {
+                _rightDockSize = new GridLength(RightStudioCol.ActualWidth);
+            }
+            OutputDockPanel.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            OutputDockSplitter.Visibility = OutputDockPanel.Visibility;
+            RightStudioSplitCol.Width = open ? GridLength.Auto : new GridLength(0);
+            RightStudioCol.Width = open ? _rightDockSize : new GridLength(0);
+            OutputDockToggle.Content = open ? "\u2715 Output & Capture" : "\u26a1 Output & Capture";
         }
 
         private void OnDockEditorLeft(object sender, RoutedEventArgs e) { SetEditorDock(EditorDockSide.Left); }
@@ -2376,166 +2428,6 @@ namespace Enf.OcsFFT.App.Views
             RatePresetCombo.SelectedIndex = -1;
         }
 
-
-        // ------------------------------------------------------------------
-        // R212 (SL-1): the 16-line digital output rack panel. The cards are
-        // code-built (the preset-chip pattern): each line = label + mode
-        // combo + (latch toggle | PWM freq/duty boxes) + a live LED. The
-        // layout is a 2-column UniformGrid inside a MaxHeight ScrollViewer
-        // (LAW-C3/C4: collapsible, multi-row, never one long row), and the
-        // Expander starts collapsed so the chart keeps its space.
-        // ------------------------------------------------------------------
-        private void BuildRackPanel()
-        {
-            int count = _rackConfigs.Length;
-            _rackHighCounts = new int[count];
-            _rackLedLastStep = new int[count];
-            for (int k = 0; k < count; k++) _rackLedLastStep[k] = -1;
-            _rackLeds = new Border[count];
-            _rackFreqBoxes = new TextBox[count];
-            _rackDutyBoxes = new TextBox[count];
-            _rackLatchToggles = new CheckBox[count];
-
-            for (int k = 0; k < count; k++)
-            {
-                int line = k;
-                var card = new Border
-                {
-                    CornerRadius = new CornerRadius(3),
-                    Background = (Brush)FindResource("Brush.Surface"),
-                    BorderBrush = (Brush)FindResource("Brush.Border"),
-                    BorderThickness = new Thickness(1),
-                    Padding = new Thickness(6, 4, 6, 4),
-                    Margin = new Thickness(0, 0, 6, 6)
-                };
-                var row = new StackPanel { Orientation = Orientation.Horizontal };
-
-                var name = new TextBlock
-                {
-                    Text = "D" + line,
-                    Width = 34,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    FontSize = 11.5,
-                    Foreground = (Brush)FindResource("Brush.Text")
-                };
-
-                var mode = new ComboBox { Width = 66 };
-                mode.Items.Add("Latch");
-                mode.Items.Add("PWM");
-                // R214: select AFTER the items exist — the old
-                // SelectedIndex=0 rode in the object initializer, where an
-                // empty selector can drop it (the "blank combo" trap).
-                mode.SelectedIndex = 0;
-
-                var latchBox = new CheckBox
-                {
-                    Content = "High",
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Margin = new Thickness(6, 0, 0, 0)
-                };
-
-                var freqBox = new TextBox { Width = 62, Text = "1000", Margin = new Thickness(6, 0, 0, 0) };
-                var dutyBox = new TextBox { Width = 40, Text = "50", Margin = new Thickness(4, 0, 0, 0) };
-                var dutyLabel = new TextBlock
-                {
-                    Text = "%",
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Margin = new Thickness(2, 0, 0, 0),
-                    FontSize = 11
-                };
-                var pwmPanel = new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    Visibility = Visibility.Collapsed
-                };
-                pwmPanel.Children.Add(freqBox);
-                pwmPanel.Children.Add(dutyBox);
-                pwmPanel.Children.Add(dutyLabel);
-
-                // R214: a 12 px LED with an always-visible ring — the old
-                // 10 px DimGray dot vanished into the dark card surface,
-                // which read as "the LEDs do nothing".
-                var led = new Border
-                {
-                    Width = 12,
-                    Height = 12,
-                    CornerRadius = new CornerRadius(6),
-                    Background = RackLevelBrushes[0],
-                    BorderBrush = RackLedRingBrush,
-                    BorderThickness = new Thickness(1),
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Margin = new Thickness(8, 0, 0, 0),
-                    ToolTip = "The line's level. Idle: the CONFIGURED level "
-                            + "(latch state / PWM duty). Streaming: the MEASURED "
-                            + "level of this tick's words (digital simulation)."
-                };
-
-                mode.SelectionChanged += delegate
-                {
-                    bool pwm = mode.SelectedIndex == 1;
-                    pwmPanel.Visibility = pwm ? Visibility.Visible : Visibility.Collapsed;
-                    latchBox.Visibility = pwm ? Visibility.Collapsed : Visibility.Visible;
-                    _rackConfigs[line].Mode = pwm ? OutputLineMode.Pwm : OutputLineMode.Latch;
-                    UpdateRackLedsIdle();   // R214: the LED answers immediately
-                };
-                latchBox.Checked += delegate
-                {
-                    _rackConfigs[line].LatchLevel = true;
-                    UpdateRackLedsIdle();
-                };
-                latchBox.Unchecked += delegate
-                {
-                    _rackConfigs[line].LatchLevel = false;
-                    UpdateRackLedsIdle();
-                };
-                // R214: an edited duty box re-glows the LED at once (Play
-                // still re-parses and validates loudly — this is feedback,
-                // not validation).
-                freqBox.TextChanged += delegate { UpdateRackLedsIdle(); };
-                dutyBox.TextChanged += delegate { UpdateRackLedsIdle(); };
-
-                row.Children.Add(name);
-                row.Children.Add(mode);
-                row.Children.Add(latchBox);
-                row.Children.Add(pwmPanel);
-                row.Children.Add(led);
-                card.Child = row;
-                RackLinesHost.Children.Add(card);
-
-                _rackLeds[k] = led;
-                _rackFreqBoxes[k] = freqBox;
-                _rackDutyBoxes[k] = dutyBox;
-                _rackLatchToggles[k] = latchBox;
-            }
-        }
-
-        /// <summary>
-        /// Parse the PWM text boxes into the configs (duty in PERCENT on the
-        /// card; the engine wants the fraction). A non-numeric box refuses
-        /// with the line's name — never a silent default.
-        /// </summary>
-        private bool TryUpdateRackPwmValues(out string error)
-        {
-            for (int k = 0; k < _rackConfigs.Length; k++)
-            {
-                if (_rackConfigs[k].Mode != OutputLineMode.Pwm) continue;
-                double freq, dutyPercent;
-                if (!double.TryParse(_rackFreqBoxes[k].Text, NumberStyles.Float,
-                        CultureInfo.InvariantCulture, out freq)
-                    || !double.TryParse(_rackDutyBoxes[k].Text, NumberStyles.Float,
-                        CultureInfo.InvariantCulture, out dutyPercent))
-                {
-                    error = "Digital output D" + k +
-                        ": frequency and duty must be numbers (duty in percent, e.g. 50).";
-                    return false;
-                }
-                _rackConfigs[k].FrequencyHz = freq;
-                _rackConfigs[k].Duty = dutyPercent / 100.0;
-            }
-            error = null;
-            return true;
-        }
-
         // SL-3 (R218): the XY/Lissajous mode — AO2 (Y) vs AO1 (X).
         private bool _xyMode;
 
@@ -2569,337 +2461,233 @@ namespace Enf.OcsFFT.App.Views
             SetDisplayMode(true);
         }
 
-        /// <summary>R219 (the digital options row): "All 16 lanes" vs
-        /// "Active lines only" — an idle rack's dead lanes stop eating the
-        /// view. With no configured line the chart would go blind, so the
-        /// choice falls back to all 16 with an honest notice.</summary>
-        private void OnRackLanesChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (RackTraceChart == null || _rackConfigs == null) return;   // during InitializeComponent
-            if (RackLanesCombo.SelectedIndex != 1) { RackTraceChart.SetVisibleLanes(null); return; }
-            var active = new bool[DigitalLaneChart.LaneCount];
-            int count = 0;
-            for (int k = 0; k < _rackConfigs.Length && k < active.Length; k++)
-            {
-                active[k] = _rackConfigs[k].Mode == OutputLineMode.Pwm || _rackConfigs[k].LatchLevel;
-                if (active[k]) count++;
-            }
-            if (count == 0)
-            {
-                RackTraceChart.SetVisibleLanes(null);
-                UpdateStatus("no configured lines — showing all 16 lanes");
-                return;
-            }
-            RackTraceChart.SetVisibleLanes(active);
-            UpdateStatus("digital view: " + count + " active line" + (count == 1 ? "" : "s")
-                + " only (configure more lines on the rack cards)");
-        }
-
-        /// <summary>R219: fit everything captured and resume following the
-        /// live edge (zooming away is sticky — this is the way back).</summary>
-        private void OnRackTraceFit(object sender, RoutedEventArgs e)
-        {
-            RackTraceChart.ZoomExtents();
-            UpdateStatus("digital timing: fitted — following the live edge again");
-        }
-
         // ==================================================================
-        // R220 — THE DIGITAL SECTION'S OWN PLAYBACK (the separation round:
-        // ENF: "the play buttons too — each section its own; not that I
-        // press Play at the top then scroll down for the digital ones").
-        // Preview / Play / Clear / Timed live INSIDE the DIGITAL TIMING
-        // expander and drive ONLY the rack: lanes + LEDs + the word readout.
-        // The analog strip at the top never touches the rack, and this
-        // never touches the analog charts or the speaker.
+        // R179: 4-Mode Chart View Selector, Math Studio & Cycle Continuity
         // ==================================================================
 
-        /// <summary>The rack's timebase: the SESSION's sample rate (the
-        /// shared fs box — the latch and the analog stream ride one clock;
-        /// an honest parse, never a silent default).</summary>
-        private double RackTimebaseHz(out string error)
+        private int SelectedChartViewIndex()
         {
-            error = null;   // assigned before any return (the CS0177 class)
-            return Parse(SampleRateBox.Text, 48000, ref error, "rack sample rate (the session fs)");
+            return ChartViewCombo != null && ChartViewCombo.SelectedIndex >= 0
+                ? ChartViewCombo.SelectedIndex : 0;
         }
 
-        private void OnRackPlay(object sender, RoutedEventArgs e)
+        private static string ViewModeLabel(int mode)
         {
-            if (_rackPlaying)
+            switch (mode)
             {
-                StopRackPlay();
-                return;
-            }
-            StartRackPlay(false, 0, 0.0);
-        }
-
-        /// <summary>The digital timed run — the same law as the analog's
-        /// (R215): rack time, words = duration x fs, the last tick clamped
-        /// so the run LANDS ON THE WORD.</summary>
-        private void OnRackPlayTimed(object sender, RoutedEventArgs e)
-        {
-            if (_rackPlaying)
-            {
-                StopRackPlay();
-                return;
-            }
-            double value;
-            if (!double.TryParse(RackTimedBox.Text, NumberStyles.Float,
-                    CultureInfo.InvariantCulture, out value) || value <= 0)
-            {
-                MessageBox.Show(this,
-                    "The timed digital run needs a positive duration (e.g. 10 ms).",
-                    "Timed digital run", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
-            string error;
-            double fs = RackTimebaseHz(out error);
-            if (error != null)
-            {
-                MessageBox.Show(this, error, "Timed digital run",
-                    MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
-            double seconds = value * RackTimedUnitMultiplier();
-            long words = (long)Math.Round(seconds * fs, MidpointRounding.AwayFromZero);
-            if (words < 1)
-            {
-                MessageBox.Show(this,
-                    "At " + Format.Points((int)Math.Min(int.MaxValue, fs)) +
-                    " S/s the smallest duration is one word = " +
-                    EngineeringFormat.Format(1.0 / fs, "s") +
-                    " — the entered duration is below it.",
-                    "Timed digital run", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
-            StartRackPlay(true, words, seconds);
-        }
-
-        private double RackTimedUnitMultiplier()
-        {
-            switch (RackTimedUnit.SelectedIndex)
-            {
-                case 0: return 1.0;        // s
-                case 2: return 1e-6;       // µs
-                case 3: return 1e-9;       // ns
-                default: return 1e-3;      // ms
+                case 1: return "Signal 2";
+                case 2: return "Math / Result";
+                case 3: return "Both CH1+CH2";
+                default: return "Signal 1";
             }
         }
 
-        private void StartRackPlay(bool timed, long timedWords, double timedSeconds)
+        private SignalLabMathOp SelectedMathOp()
         {
-            string error;
-            double fs = RackTimebaseHz(out error);
-            if (error != null)
+            if (MathOperationCombo == null) return SignalLabMathOp.Add;
+            switch (MathOperationCombo.SelectedIndex)
             {
-                UpdateStatus("digital: " + error);
-                return;
+                case 1: return SignalLabMathOp.Subtract;
+                case 2: return SignalLabMathOp.Multiply;
+                case 3: return SignalLabMathOp.AmplitudeModulate;
+                case 4: return SignalLabMathOp.MaxEnvelope;
+                case 5: return SignalLabMathOp.SoftClipSum;
+                default: return SignalLabMathOp.Add;
             }
-            if (!TryUpdateRackPwmValues(out error))
-            {
-                MessageBox.Show(this, error, "Digital outputs",
-                    MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
-            try
-            {
-                _rackEngine = new OutputRack(fs, _rackConfigs);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(this, ex.Message, "Digital outputs",
-                    MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
-            _rackRate = fs;
-            _rackTimedActive = timed;
-            _rackTimedRemaining = timedWords;
-            _rackTimedTotal = timedWords;
-            _rackTimedSeconds = timedSeconds;
-            _rackLastWordUi = DateTime.UtcNow - TimeSpan.FromSeconds(1);   // force the first readout
-            RackTraceChart.BeginStream(20000);
-            RackStatus.Text = "16-line rack streaming @ " +
-                Format.Points((int)Math.Min(int.MaxValue, fs)) +
-                " Hz - the words the output latch will carry." +
-                (timed ? " Timed run: " + EngineeringFormat.Format(timedSeconds, "s") +
-                    " = " + Format.Points((int)Math.Min(int.MaxValue, timedWords)) +
-                    " words." : "");
-            _rackPlayTimer.Start();
-            _rackPlaying = true;
-            RackPlayButton.Content = "Stop";
-            RackTimedButton.IsEnabled = false;
-            UpdateStatus("digital timing: streaming on its own playback (the analog Play is untouched)");
         }
 
-        private void OnRackPlayTick(object sender, EventArgs e)
+        private static string MathOpShortName(SignalLabMathOp op)
         {
-            if (!_rackPlaying || _rackEngine == null) return;
-            int wordsPerTick = 2048;
-            if (_rackTimedActive)
+            switch (op)
             {
-                if (_rackTimedRemaining <= 0)
+                case SignalLabMathOp.Subtract: return "A−B";
+                case SignalLabMathOp.Multiply: return "A×B";
+                case SignalLabMathOp.AmplitudeModulate: return "AM";
+                case SignalLabMathOp.MaxEnvelope: return "max(A,B)";
+                case SignalLabMathOp.SoftClipSum: return "tanh(A+B)";
+                default: return "A+B";
+            }
+        }
+
+        private void OnChartViewModeChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (PreviewChart == null) return;   // during InitializeComponent
+            if (_playing)
+            {
+                PreviewChart.ClearLine(0);
+                PreviewChart.ClearLine(1);
+                PreviewChart.ClearLine(2);
+                int mode = SelectedChartViewIndex();
+                if (mode != 0 && _playPair == null)
                 {
-                    FinishRackTimedRun();
-                    return;
+                    if (ChanBEnable != null && ChanBEnable.IsChecked != true) ChanBEnable.IsChecked = true;
+                    string err;
+                    SignalRecipe rebuilt = BuildRecipe(out err);
+                    if (err == null && rebuilt != null && rebuilt.ChannelB != null)
+                    {
+                        _playPair = SignalFactory.CreatePair(rebuilt);
+                    }
                 }
-                wordsPerTick = (int)Math.Min(wordsPerTick, _rackTimedRemaining);
-            }
-            uint[] rackWords = _rackEngine.GenerateWords(wordsPerTick);
-            UpdateRackLedsFromWords(rackWords);
-            UpdateRackWordText(rackWords.Length > 0 ? rackWords[rackWords.Length - 1] : 0, false);
-            if (RackTraceExpander.IsExpanded)
-            {
-                RackTraceChart.AppendStream(rackWords, _rackRate);
-            }
-            if (_rackTimedActive)
-            {
-                _rackTimedRemaining -= rackWords.Length;
-                if (_rackTimedRemaining <= 0)
-                {
-                    FinishRackTimedRun();
-                }
-            }
-        }
-
-        /// <summary>R219's live word readout, now R220-throttled: a string
-        /// build + text set at most every 100 ms (the readout is for human
-        /// eyes — the words still stream at full rate into the lanes).</summary>
-        private void UpdateRackWordText(uint word, bool force)
-        {
-            DateTime now = DateTime.UtcNow;
-            if (!force && (now - _rackLastWordUi).TotalMilliseconds < 100) return;
-            _rackLastWordUi = now;
-            string text = "0x" + word.ToString("X4");
-            if (text == _rackLastWordText) return;
-            _rackLastWordText = text;
-            if (RackWordText != null) RackWordText.Text = text;
-        }
-
-        /// <summary>The digital PREVIEW: a static 50 ms capture of the
-        /// rack's words (FIFO-capped), drawn in one shot — no timer, no
-        /// playback, exactly like the analog Preview.</summary>
-        private void OnRackPreview(object sender, RoutedEventArgs e)
-        {
-            StopRackPlay();
-            string error;
-            double fs = RackTimebaseHz(out error);
-            if (error != null)
-            {
-                UpdateStatus("digital: " + error);
                 return;
             }
-            if (!TryUpdateRackPwmValues(out error))
+            if (_previewShows == "recipe")
             {
-                MessageBox.Show(this, error, "Digital outputs",
-                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                OnPreview(this, new RoutedEventArgs());
+            }
+        }
+
+        private void OnMathOperationChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (PreviewChart == null) return;
+            string shortOp = MathOpShortName(SelectedMathOp());
+            if (LegendSumText != null) LegendSumText.Text = "Math (" + shortOp + ")";
+            if (!_playing && _previewShows == "recipe" && (SelectedChartViewIndex() == 2 || ChanBSumCheck.IsChecked == true))
+            {
+                OnPreview(this, new RoutedEventArgs());
+            }
+        }
+
+        private void OnSeamlessCheckChanged(object sender, RoutedEventArgs e)
+        {
+            if (PreviewChart == null) return;
+            if (!_playing && _previewShows == "recipe")
+            {
+                OnPreview(this, new RoutedEventArgs());
+            }
+        }
+
+        private void OnSignalLabOverviewToggled(object sender, RoutedEventArgs e)
+        {
+            if (PreviewChart == null || SignalLabOverviewCheck == null) return;
+            PreviewChart.IsOverviewVisible = SignalLabOverviewCheck.IsChecked == true;
+        }
+
+        private static double EstimatePreviewLoopHz(SignalRecipe r)
+        {
+            return SignalLabDacPlanner.EstimateLoopHz(r, 1024);
+        }
+
+        private void UpdateContinuityBadge(double[] samples, double sampleRateHz, double loopHz, bool intentionalStep)
+        {
+            if (ContinuityBadgeText == null) return;
+            if (samples == null || samples.Length < 4)
+            {
+                ContinuityBadgeText.Text = "seam \u03c1 = \u2014";
                 return;
             }
-            OutputRack engine;
-            try
+            if (intentionalStep)
             {
-                engine = new OutputRack(fs, _rackConfigs);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(this, ex.Message, "Digital outputs",
-                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                ContinuityBadgeText.Text = "step edges preserved";
+                ContinuityBadgeText.Foreground = new SolidColorBrush(Color.FromRgb(0x00, 0xC8, 0xD8));
                 return;
             }
-            int count = (int)Math.Min(20000, Math.Max(64, (long)Math.Ceiling(fs * 0.05)));
-            uint[] rackWords = engine.GenerateWords(count);
-            RackTraceChart.BeginStream(20000);
-            RackTraceChart.AppendStream(rackWords, fs);
-            UpdateRackLedsFromWords(rackWords);
-            UpdateRackWordText(rackWords.Length > 0 ? rackWords[rackWords.Length - 1] : 0, true);
-            RackStatus.Text = "digital preview - " + Format.Points(count) +
-                " words = 50 ms @ " + Format.Points((int)Math.Min(int.MaxValue, fs)) + " S/s.";
-            UpdateStatus("digital preview: " + Format.Points(count) + " words = 50 ms @ " +
-                Format.Points((int)Math.Min(int.MaxValue, fs)) + " S/s (a static capture)");
-        }
-
-        private void OnRackClear(object sender, RoutedEventArgs e)
-        {
-            StopRackPlay();
-            RackTraceChart.ClearAll();
-            UpdateRackWordText(0, true);
-            UpdateStatus("digital view cleared");
-        }
-
-        private void FinishRackTimedRun()
-        {
-            double seconds = _rackTimedSeconds;
-            long total = _rackTimedTotal;
-            double fs = _rackRate;
-            StopRackPlay();
-            UpdateStatus("digital timed run finished - " + EngineeringFormat.Format(seconds, "s") +
-                " = " + Format.Points((int)Math.Min(int.MaxValue, total)) + " words @ " +
-                Format.Points((int)Math.Min(int.MaxValue, fs)) + " S/s - the lanes hold the trailing window.");
-        }
-
-        private void StopRackPlay()
-        {
-            _rackPlayTimer.Stop();
-            _rackPlaying = false;
-            _rackTimedActive = false;
-            _rackTimedRemaining = 0;
-            _rackEngine = null;
-            if (RackTimedButton != null) RackTimedButton.IsEnabled = true;
-            if (RackPlayButton != null) RackPlayButton.Content = "Play";
-            if (RackStatus != null)
+            double ratio = LoopSeam.SeamRatio(samples);
+            if (double.IsNaN(ratio) || double.IsInfinity(ratio))
             {
-                RackStatus.Text = "rack stopped - the LEDs show the configured levels.";
+                ContinuityBadgeText.Text = "seam \u03c1 = 0.00 \u2713";
+                ContinuityBadgeText.Foreground = new SolidColorBrush(Color.FromRgb(0x7A, 0xC8, 0x20));
+                return;
             }
-            UpdateRackLedsIdle();   // R214: idle = the configured level
+            bool seamless = LoopSeam.IsSeamless(samples);
+            ContinuityBadgeText.Text = "seam \u03c1 = " + ratio.ToString("0.00", CultureInfo.InvariantCulture)
+                + (seamless ? " \u2713" : " \u26a0");
+            ContinuityBadgeText.Foreground = seamless
+                ? new SolidColorBrush(Color.FromRgb(0x7A, 0xC8, 0x20))
+                : new SolidColorBrush(Color.FromRgb(0xFF, 0xA0, 0x20));
         }
 
         // ==================================================================
-        // R222 — the queue closed: live knobs (SL-13), the sequence
-        // software trigger (SL-5), the spectrum shaper (SL-12), the
-        // carrier+noise quick build (SL-14), the state store (SL-11),
-        // capture→editor (SL-13), the honest load/level readout (SL-8).
+        // R222 / R179 — Live Trim Knobs & Sequence Trigger
         // ==================================================================
 
-        /// <summary>SL-13: apply the live knobs to the PLAYING tone — no
-        /// stop, no rebuild (the engine's LiveTones handle; the play timer
-        /// and this button both run on the UI thread, so the mutation is
-        /// single-threaded by construction). Tones recipes only — anything
-        /// else gets the honest status, never a silent no-op.</summary>
         private void OnLiveKnobsApply(object sender, RoutedEventArgs e)
         {
-            var generator = _playSource as SignalGenerator;
-            if (!_playing || generator == null || generator.LiveTones.Length == 0)
-            {
-                UpdateStatus("live knobs: play a Tones recipe first (the knobs ride its first tone)");
-                return;
-            }
             double fm, am, ph;
             if (!double.TryParse(LiveFreqBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out fm) || fm <= 0
                 || !double.TryParse(LiveAmpBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out am) || am < 0
                 || !double.TryParse(LivePhaseBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out ph))
             {
-                UpdateStatus("live knobs: the multipliers must be numbers (freq > 0, amp >= 0, phase in degrees)");
+                UpdateStatus("live knobs: multipliers must be valid numbers (freq > 0, amp >= 0, phase in degrees)");
                 return;
             }
-            var tone = generator.LiveTones[0];
-            double f0 = tone.FrequencyHz;
-            tone.FrequencyHz *= fm;
-            tone.Amplitude *= am;
-            tone.PhaseDeg += ph;
-            UpdateStatus("live: tone 1 is now " + EngineeringFormat.Format(tone.FrequencyHz, "Hz") +
-                " (was " + EngineeringFormat.Format(f0, "Hz") + "), amplitude x" + am.ToString("0.###", CultureInfo.InvariantCulture) +
-                ", phase +" + ph.ToString("0.###", CultureInfo.InvariantCulture) + "°");
+
+            if (_playing)
+            {
+                var targets = new List<SignalGenerator>();
+                if (_playSource is SignalGenerator sgSingle && sgSingle.LiveTones.Length > 0)
+                {
+                    targets.Add(sgSingle);
+                }
+                if (_playPair != null)
+                {
+                    int vm = SelectedChartViewIndex();
+                    if ((vm == 0 || vm == 2 || vm == 3) && _playPair.RawChannelA is SignalGenerator sgA && sgA.LiveTones.Length > 0)
+                    {
+                        targets.Add(sgA);
+                    }
+                    if ((vm == 1 || vm == 2 || vm == 3) && _playPair.RawChannelB is SignalGenerator sgB && sgB.LiveTones.Length > 0)
+                    {
+                        targets.Add(sgB);
+                    }
+                }
+                if (targets.Count == 0)
+                {
+                    UpdateStatus("live knobs: play a Tones recipe first (the live trim rides Tone 1 phase-continuously)");
+                    return;
+                }
+                double f0 = targets[0].LiveTones[0].FrequencyHz;
+                foreach (SignalGenerator g in targets)
+                {
+                    var tone = g.LiveTones[0];
+                    tone.FrequencyHz *= fm;
+                    tone.Amplitude *= am;
+                    tone.PhaseDeg += ph;
+                }
+                double fNew = targets[0].LiveTones[0].FrequencyHz;
+                UpdateStatus("live: tone 1 is now " + EngineeringFormat.Format(fNew, "Hz") +
+                    " (was " + EngineeringFormat.Format(f0, "Hz") + "), amplitude x" + am.ToString("0.###", CultureInfo.InvariantCulture) +
+                    ", phase +" + ph.ToString("0.###", CultureInfo.InvariantCulture) + "\u00b0");
+                return;
+            }
+
+            // When stopped on a Tones recipe, apply directly to Tone 1 in the editor and re-preview!
+            if (SelectedKind() == SignalRecipeKind.Tones && _tones.Count > 0)
+            {
+                double fCur, aCur, pCur;
+                if (double.TryParse(_tones[0].FrequencyText, NumberStyles.Float, CultureInfo.InvariantCulture, out fCur)
+                    && double.TryParse(_tones[0].AmplitudeText, NumberStyles.Float, CultureInfo.InvariantCulture, out aCur)
+                    && double.TryParse(_tones[0].PhaseText, NumberStyles.Float, CultureInfo.InvariantCulture, out pCur))
+                {
+                    double fNew = fCur * fm;
+                    _tones[0].FrequencyText = Num(fNew);
+                    _tones[0].AmplitudeText = Num(aCur * am);
+                    _tones[0].PhaseText = Num(pCur + ph);
+                    ToneList.Items.Refresh();
+                    OnPreview(this, new RoutedEventArgs());
+                    UpdateStatus("live trim applied to Tone 1: " + EngineeringFormat.Format(fNew, "Hz")
+                        + " (was " + EngineeringFormat.Format(fCur, "Hz") + ")");
+                    return;
+                }
+            }
+            UpdateStatus("live knobs: select or play a Tones recipe to trim Tone 1");
         }
 
         /// <summary>SL-5: the software trigger — releases ONE step boundary
-        /// of a Trigger-advance sequence.</summary>
+        /// of a Trigger-advance sequence across single or dual-channel play.</summary>
         private void OnSeqAdvance(object sender, RoutedEventArgs e)
         {
-            var seq = _playSource as SequenceSource;
+            SequenceSource seq = (_playSource as SequenceSource)
+                ?? (_playPair != null ? (_playPair.RawChannelA as SequenceSource ?? _playPair.RawChannelB as SequenceSource) : null);
             if (seq == null || !seq.WaitingForTrigger)
             {
                 UpdateStatus("advance: nothing is waiting (play a Trigger-advance sequence to its boundary)");
                 return;
             }
             seq.SoftwareTrigger();
+            if (_playPair != null && _playPair.RawChannelB is SequenceSource seqB && seqB != seq && seqB.WaitingForTrigger)
+            {
+                seqB.SoftwareTrigger();
+            }
             UpdateStatus("sequence: trigger accepted — the next step plays");
         }
 
@@ -3311,13 +3099,22 @@ namespace Enf.OcsFFT.App.Views
 
             int reqPoints = SelectedBoardDacPoints();
             bool centerHalf = BoardDacCenterCheck != null && BoardDacCenterCheck.IsChecked == true;
+            bool enforceSeamless = SeamlessLoopCheck == null || SeamlessLoopCheck.IsChecked == true;
+            SignalLabMathOp mathOp = SelectedMathOp();
 
             SignalLabDacPlan plan1 = null;
             SignalLabDacPlan plan2 = null;
             if (sendAo1)
             {
                 SignalLabDacRoute r1 = SelectedRouteForCombo(Ao1SourceCombo);
-                plan1 = SignalLabDacPlanner.Plan(recipe, r1, reqPoints, vref, centerHalf);
+                if (r1 != SignalLabDacRoute.ChannelA && r1 != SignalLabDacRoute.Off && recipe.ChannelB == null)
+                {
+                    if (ChanBEnable != null) ChanBEnable.IsChecked = true;
+                    string reErr;
+                    SignalRecipe rebuilt = BuildRecipe(out reErr);
+                    if (reErr == null && rebuilt != null) recipe = rebuilt;
+                }
+                plan1 = SignalLabDacPlanner.PlanWithMath(recipe, r1, mathOp, reqPoints, vref, centerHalf, enforceSeamless);
                 if (!plan1.Ok)
                 {
                     BoardDacStatusText.Text = "AO1 (PA4) refused — " + plan1.Refusal;
@@ -3327,7 +3124,14 @@ namespace Enf.OcsFFT.App.Views
             if (sendAo2)
             {
                 SignalLabDacRoute r2 = SelectedRouteForCombo(Ao2SourceCombo);
-                plan2 = SignalLabDacPlanner.Plan(recipe, r2, reqPoints, vref, centerHalf);
+                if (r2 != SignalLabDacRoute.ChannelA && r2 != SignalLabDacRoute.Off && recipe.ChannelB == null)
+                {
+                    if (ChanBEnable != null) ChanBEnable.IsChecked = true;
+                    string reErr;
+                    SignalRecipe rebuilt = BuildRecipe(out reErr);
+                    if (reErr == null && rebuilt != null) recipe = rebuilt;
+                }
+                plan2 = SignalLabDacPlanner.PlanWithMath(recipe, r2, mathOp, reqPoints, vref, centerHalf, enforceSeamless);
                 if (!plan2.Ok)
                 {
                     BoardDacStatusText.Text = "AO2 (PA5) refused — " + plan2.Refusal;
@@ -3514,75 +3318,6 @@ namespace Enf.OcsFFT.App.Views
             LegendAo1.Visibility = ao1 ? Visibility.Visible : Visibility.Collapsed;
             LegendAo2.Visibility = ao2 ? Visibility.Visible : Visibility.Collapsed;
             LegendSum.Visibility = sum ? Visibility.Visible : Visibility.Collapsed;
-        }
-
-        /// <summary>Set one LED's glow from a 0..1 level. The step is
-        /// cached per LED — an unchanged line never touches the WPF
-        /// property system (perf wave 1).</summary>
-        private void SetLedLevel(int k, double level)
-        {
-            if (level < 0) level = 0;
-            if (level > 1) level = 1;
-            int step = (int)Math.Round(level * 16.0);
-            if (step == _rackLedLastStep[k]) return;
-            _rackLedLastStep[k] = step;
-            _rackLeds[k].Background = RackLevelBrushes[step];
-        }
-
-        /// <summary>R214: the IDLE glow — the CONFIGURED level. Latch lines
-        /// show their held 0/1 at once; PWM lines glow at their edited duty.
-        /// The boxes are feedback only here — Play re-parses and refuses
-        /// loudly on bad values (the no-silent-default rule stands).</summary>
-        private void UpdateRackLedsIdle()
-        {
-            if (_rackPlaying || _rackLeds == null) return;
-            for (int k = 0; k < _rackConfigs.Length; k++)
-            {
-                if (_rackLeds[k] == null) continue;   // mid-BuildRackPanel
-                OutputLineConfig cfg = _rackConfigs[k];
-                double level;
-                if (cfg.Mode == OutputLineMode.Pwm)
-                {
-                    double dutyPercent;
-                    level = _rackDutyBoxes[k] != null
-                        && double.TryParse(_rackDutyBoxes[k].Text, NumberStyles.Float,
-                            CultureInfo.InvariantCulture, out dutyPercent)
-                        && dutyPercent > 0
-                            ? Math.Min(1.0, dutyPercent / 100.0)
-                            : cfg.Duty;
-                }
-                else
-                {
-                    level = cfg.LatchLevel ? 1.0 : 0.0;
-                }
-                SetLedLevel(k, level);
-            }
-        }
-
-        /// <summary>R214: the STREAMING glow — the MEASURED level of this
-        /// tick's words, per line (bit k = line k). A duty-weighted glow
-        /// instead of the last word's instant level: the old sampling
-        /// aliased at high sample rates (a 250 Hz train at a 1 MS/s rate
-        /// never completes a period inside one tick — the LED looked
-        /// dead). One pass over the words; latch lines settle at 0/1.</summary>
-        private void UpdateRackLedsFromWords(uint[] words)
-        {
-            if (words == null || words.Length == 0) return;
-            int lines = _rackLeds.Length;
-            for (int k = 0; k < lines; k++) _rackHighCounts[k] = 0;
-            for (int w = 0; w < words.Length; w++)
-            {
-                uint word = words[w];
-                for (int k = 0; k < lines; k++)
-                {
-                    if ((word & (1u << k)) != 0) _rackHighCounts[k]++;
-                }
-            }
-            double scale = 1.0 / words.Length;
-            for (int k = 0; k < lines; k++)
-            {
-                SetLedLevel(k, _rackHighCounts[k] * scale);
-            }
         }
     }
 }

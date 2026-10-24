@@ -81,9 +81,9 @@
                     </ComboBox>
 
                     <TextBlock Text="{DynamicResource Str.Depth}" VerticalAlignment="Center" Margin="16,0,6,0" />
-                    <ComboBox x:Name="DepthCombo" MinWidth="96" SelectedIndex="1"
+                    <ComboBox x:Name="DepthCombo" MinWidth="96" SelectedIndex="2"
                               SelectionChanged="OnDepthChanged"
-                              ToolTip="Samples per RECORD (one pull from the board, or one synthetic capture). The navigator below the chart keeps the whole record drag-able at any depth; the readout names the memory it costs (4 bytes per sample).">
+                              ToolTip="Samples per RECORD (one pull from the board, or one synthetic capture). On STM32H743, 100,000 uses the full 24,576-sample dual-port DMA buffer per burst. The navigator below the chart keeps the whole record drag-able at any depth; the readout names the memory it costs (4 bytes per sample).">
                         <ComboBoxItem Content="1,000" />
                         <ComboBoxItem Content="10,000" />
                         <ComboBoxItem Content="100,000" />

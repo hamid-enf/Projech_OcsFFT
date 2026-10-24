@@ -2470,6 +2470,38 @@ namespace Enf.OcsFFT.Charting.Views
         private void OnStickyWheel(object sender, MouseWheelEventArgs e)
         {
             if (_autoStickyZoom) SetAxisAutoRange(false, false);
+            if (_enableMouseDragPan && e.Delta != 0)
+            {
+                bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+                bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+                double factor = e.Delta > 0 ? 0.8 : 1.25;
+                if (ctrl && !shift)
+                {
+                    double x0, x1;
+                    if (TryGetVisibleXRange(out x0, out x1) && x1 > x0)
+                    {
+                        double nx0, nx1;
+                        ZoomMath.ZoomRange(x0, x1, factor, out nx0, out nx1);
+                        _navX.ViewFromAxis(nx0, nx1);
+                        PushXRange(nx0, nx1);
+                        RaiseUserViewChanged();
+                        e.Handled = true;
+                    }
+                }
+                else if (shift && !ctrl)
+                {
+                    double y0, y1;
+                    if (TryGetVisibleYRange(out y0, out y1) && y1 > y0)
+                    {
+                        double ny0, ny1;
+                        ZoomMath.ZoomRange(y0, y1, factor, out ny0, out ny1);
+                        ((NumericAxis)Chart.YAxis).AutoRange = AutoRange.Never;
+                        SetYRange(ny0, ny1);
+                        RaiseUserViewChanged();
+                        e.Handled = true;
+                    }
+                }
+            }
         }
 
         private void OnStickyLeftDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
@@ -3100,6 +3132,139 @@ namespace Enf.OcsFFT.Charting.Views
             OverviewCanvas.MouseMove += OnOverviewMove;
             OverviewCanvas.MouseLeftButtonUp += OnOverviewUp;
             OverviewCanvas.SizeChanged += delegate { RedrawOverview(); };
+
+            // R179: opt-in Logic-Analyzer-parity 2D drag-pan + axis-selective
+            // wheel zoom + double-click fit (enabled via EnableMouseDragPan).
+            Chart.PreviewMouseDown += OnInteractiveMouseDown;
+            Chart.PreviewMouseMove += OnInteractiveMouseMove;
+            Chart.PreviewMouseUp += OnInteractiveMouseUp;
+            Chart.LostMouseCapture += delegate { _dragPanActive = false; };
+        }
+
+        private bool _enableMouseDragPan;
+        private bool _dragPanActive;
+        private Point _dragPanStartPt;
+        private double _dragPanStartX0, _dragPanStartX1;
+        private double _dragPanStartY0, _dragPanStartY1;
+        private MouseButton _dragPanButton;
+
+        /// <summary>R179: when true, left/right/middle mouse drag smoothly pans
+        /// the viewport in both X and Y (like DigitalLaneChart in Logic Analyzer),
+        /// Shift+Left-Drag keeps rubber-band box zoom, Ctrl+Wheel zooms X only,
+        /// Shift+Wheel zooms Y only, and double-click fits all data.</summary>
+        public bool EnableMouseDragPan
+        {
+            get { return _enableMouseDragPan; }
+            set
+            {
+                _enableMouseDragPan = value;
+                if (RubberBandModifier != null)
+                {
+                    RubberBandModifier.IsEnabled = !value;
+                }
+            }
+        }
+
+        private static bool HitEditableAnnotation(DependencyObject hit)
+        {
+            DependencyObject cur = hit;
+            while (cur != null)
+            {
+                var ann = cur as AnnotationBase;
+                if (ann != null && ann.IsEditable) return true;
+                cur = VisualTreeHelper.GetParent(cur);
+            }
+            return false;
+        }
+
+        private void OnInteractiveMouseDown(object sender, MouseButtonEventArgs e)
+        {
+            if (!_enableMouseDragPan || _editable) return;
+            bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+            if (RubberBandModifier != null)
+            {
+                RubberBandModifier.IsEnabled = shift;
+            }
+            if (e.ChangedButton == MouseButton.Left && shift)
+            {
+                return; // Shift + Left-drag = rubber-band box zoom
+            }
+            if (e.ChangedButton == MouseButton.Left && HitEditableAnnotation(e.OriginalSource as DependencyObject))
+            {
+                return; // Let draggable cursors move freely
+            }
+            if (e.ChangedButton == MouseButton.Left && e.ClickCount == 2)
+            {
+                ZoomExtents();
+                e.Handled = true;
+                return;
+            }
+            if (e.ChangedButton != MouseButton.Left
+                && e.ChangedButton != MouseButton.Right
+                && e.ChangedButton != MouseButton.Middle)
+            {
+                return;
+            }
+            double x0, x1, y0, y1;
+            if (!TryGetVisibleXRange(out x0, out x1) || !TryGetVisibleYRange(out y0, out y1))
+            {
+                return;
+            }
+            _dragPanActive = true;
+            _dragPanButton = e.ChangedButton;
+            _dragPanStartPt = e.GetPosition(Chart);
+            _dragPanStartX0 = x0;
+            _dragPanStartX1 = x1;
+            _dragPanStartY0 = y0;
+            _dragPanStartY1 = y1;
+            Chart.CaptureMouse();
+            e.Handled = true;
+        }
+
+        private void OnInteractiveMouseMove(object sender, MouseEventArgs e)
+        {
+            if (!_enableMouseDragPan || !_dragPanActive) return;
+            bool stillPressed =
+                (_dragPanButton == MouseButton.Left && e.LeftButton == MouseButtonState.Pressed) ||
+                (_dragPanButton == MouseButton.Right && e.RightButton == MouseButtonState.Pressed) ||
+                (_dragPanButton == MouseButton.Middle && e.MiddleButton == MouseButtonState.Pressed);
+            if (!stillPressed)
+            {
+                _dragPanActive = false;
+                if (Chart.IsMouseCaptured) Chart.ReleaseMouseCapture();
+                return;
+            }
+            double w = Math.Max(40.0, Chart.ActualWidth - 60.0);
+            double h = Math.Max(40.0, Chart.ActualHeight - 36.0);
+            Point now = e.GetPosition(Chart);
+            double dxPx = now.X - _dragPanStartPt.X;
+            double dyPx = now.Y - _dragPanStartPt.Y;
+            double xSpan = _dragPanStartX1 - _dragPanStartX0;
+            double ySpan = _dragPanStartY1 - _dragPanStartY0;
+            if (xSpan > 0)
+            {
+                double shiftX = -dxPx / w * xSpan;
+                double nx0 = _dragPanStartX0 + shiftX;
+                double nx1 = _dragPanStartX1 + shiftX;
+                _navX.ViewFromAxis(nx0, nx1);
+                PushXRange(nx0, nx1);
+            }
+            if (ySpan > 0)
+            {
+                double shiftY = dyPx / h * ySpan;
+                ((NumericAxis)Chart.YAxis).AutoRange = AutoRange.Never;
+                SetYRange(_dragPanStartY0 + shiftY, _dragPanStartY1 + shiftY);
+            }
+            RaiseUserViewChanged();
+            e.Handled = true;
+        }
+
+        private void OnInteractiveMouseUp(object sender, MouseButtonEventArgs e)
+        {
+            if (!_dragPanActive || e.ChangedButton != _dragPanButton) return;
+            _dragPanActive = false;
+            if (Chart.IsMouseCaptured) Chart.ReleaseMouseCapture();
+            e.Handled = true;
         }
 
         private void OnXVisibleRangeChanged(object sender, VisibleRangeChangedEventArgs e)

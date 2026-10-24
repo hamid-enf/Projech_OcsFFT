@@ -113,12 +113,14 @@ namespace Enf.OcsFFT.App.Views
         private readonly TextBlock[] _laneNameText = new TextBlock[ChannelCatalog.DigitalInputCount];
         private readonly TextBlock[] _laneEdgeText = new TextBlock[ChannelCatalog.DigitalInputCount];
         private uint[] _rawWords;              // the record as it came from the board
+        private int _rawSegmentLength;         // R179: >0 when _rawWords came from multi-burst Live
+        private int _rawSegmentOffset;         // R179: modulo offset of _rawWords[0] in SegmentLength
         private int _laneSuppressed;           // pulses the filter removed (said out loud)
         private bool _laneSetupSilent;         // building the rows must not re-publish
 
         private bool _liveFollow = true;
         private double _liveWindowSeconds;        // the window the user left behind
-        private int _liveRequestedDepth = 10000;  // the depth combo, read on the UI thread
+        private int _liveRequestedDepth = 100000; // R179: matches DepthCombo SelectedIndex=2 (full 24,576 board pool)
         /// <summary>Where the board source sits in SourceCombo (the item is
         /// LAST on purpose: the index is the switch key in OnCapture).</summary>
         private const int BoardSourceIndex = 19;
@@ -1885,6 +1887,8 @@ namespace Enf.OcsFFT.App.Views
                 TriggerText.Text = "untriggered";
             }
 
+            _rawSegmentLength = 0;
+            _rawSegmentOffset = 0;
             PublishCapture(words, depth, sourceName);
         }
 
@@ -1908,6 +1912,15 @@ namespace Enf.OcsFFT.App.Views
             LaneChart.SetVisibleLanes(LaneVisibility());
             UpdateLaneEdgeCounts(shown);
             words = shown;
+            // R179: restore _capture construction (accidentally dropped in R174.2)
+            // and carry multi-burst seam metadata when frozen from ● Live so
+            // protocol decoders, window stats, exports, and seam-honest
+            // LaneMeasurements all read the published capture truthfully.
+            _capture = new LogicCapture(words, Fs, ChannelCatalog.DigitalInputCount)
+            {
+                SegmentLength = _rawSegmentLength,
+                SegmentOffset = _rawSegmentOffset
+            };
             _laneEdgeCache.Clear();   // R106: the edge cache dies with its capture
             LaneChart.ShowCapture(words, Fs);   // R85 (S17b5-01/02): the budget FIFO + the pixel-bounded payload — a dense lane can no longer wrap the FIFO and lose its head
             // R157: the WHOLE record, with a density profile, so a deep
@@ -1929,7 +1942,7 @@ namespace Enf.OcsFFT.App.Views
 
             FillLaneStatistics();
             HintText.Text = "Captured " + words.Length.ToString("N0", CultureInfo.InvariantCulture)
-                + " samples @ 1 MS/s — " + sourceName + ". Drag the A/B markers; they snap to the selected lane's edges.";
+                + " samples @ " + FormatRate(Fs) + " — " + sourceName + ". Drag the A/B markers; they snap to the selected lane's edges.";
 
             if (MarkerCheck.IsChecked == true)
             {
@@ -2176,12 +2189,18 @@ namespace Enf.OcsFFT.App.Views
                 // the request; the board's own ceiling is the clamp.
                 int chunk = LogicLaws.LiveChunk(_liveRequestedDepth, depthMax);
                 _liveChunk = chunk;
+                // R179: configure TIM4 + DMA2 ONCE for the whole Live session
+                // (never re-send SET_LOGIC(1000,16) + SET_LOGIC on every frame!)
+                // and adopt the exact 240 MHz integer-divisor rate echoed by silicon.
+                Enf.OcsFFT.Transport.EnfDevice.EnfLogicCapture session =
+                    board.ConfigureLogicLive(_liveRate, _liveChunk, LogicLaws.GroupBoth);
+                if (session.Depth > 0) _liveChunk = session.Depth;
+                if (session.ActualRateHz > 0) _liveRate = session.ActualRateHz;
+                int settleMs = LogicLaws.SettleMsFor(_liveChunk, _liveRate);
                 while (!_liveStop)
                 {
-                    Enf.OcsFFT.Transport.EnfDevice.EnfLogicCapture captured = board.CaptureRecord(
-                        _liveRate, _liveChunk, (ushort)0, (ushort)0, (ushort)0,
-                        LogicLaws.SettleMsFor(_liveChunk, _liveRate), LogicLaws.GroupBoth,
-                        delegate { return _liveStop; });
+                    Enf.OcsFFT.Transport.EnfDevice.EnfLogicCapture captured =
+                        board.PullLogicLiveFrame(session, settleMs, delegate { return _liveStop; });
                     ushort[] span = captured.Words;
                     if (span == null || span.Length == 0)
                     {
@@ -2235,7 +2254,7 @@ namespace Enf.OcsFFT.App.Views
             lock (_liveGate)
             {
                 count = _liveRecord.Count;
-                tail = _liveRecord.Tail(LiveViewSamples);
+                tail = _liveRecord.LatestContiguous(LiveViewSamples);
             }
             if (tail.Length < 2) return;
             // R174.2: the live view reads the same lane page as a capture —
@@ -2334,6 +2353,12 @@ namespace Enf.OcsFFT.App.Views
                 + (wrapped > 0 ? ", the ring wrapped " + wrapped.ToString(
                     "N0", CultureInfo.InvariantCulture) + " older samples" : "");
             UpdateLiveText();
+            // R179: propagate exact hardware rate and DMA burst boundaries so
+            // frozen multi-chunk Live captures never measure fake seam edges.
+            _captureRate = _liveRate;
+            long droppedPlusSkipped = wrapped + (held - words.Length);
+            _rawSegmentLength = _liveChunk;
+            _rawSegmentOffset = _liveChunk > 1 ? (int)(droppedPlusSkipped % _liveChunk) : 0;
             PublishCapture(words, words.Length, source);
             HintText.Text = HintText.Text + "  \u00b7  frozen from the live record \u2014 press \u25cf Live to resume.";
         }
@@ -2481,14 +2506,16 @@ namespace Enf.OcsFFT.App.Views
             int samples = _capture != null ? _capture.SampleCount : 0;
             if (source == null && _liveRecord != null)
             {
-                // R174.8: the live table measures the SAME window the chart
-                // paints (the tail), never a full ring copy per tick — the
-                // table and the picture must agree, and a 6 M-sample
-                // snapshot every 80 ms would starve the paint.
+                // R174.8 / R179: the live table measures the SAME unbroken DMA
+                // burst (with the same lane glitch filter) that the chart paints —
+                // never splicing disjoint DMA chunks across readout dead time.
                 uint[] snap;
-                lock (_liveGate) { snap = _liveRecord.Tail(LiveViewSamples); }
+                lock (_liveGate) { snap = _liveRecord.LatestContiguous(LiveViewSamples); }
                 if (snap != null && snap.Length > 0)
                 {
+                    int ignoredSuppressed;
+                    snap = LogicFilter.Apply(snap, ChannelCatalog.DigitalInputCount,
+                        _laneMinSamples, out ignoredSuppressed);
                     source = new LogicCapture(snap, _liveRate, ChannelCatalog.DigitalInputCount);
                     samples = snap.Length;
                 }
@@ -2731,10 +2758,13 @@ namespace Enf.OcsFFT.App.Views
                 lock (_liveGate)
                 {
                     count = _liveRecord.Count;
-                    tail = _liveRecord.Tail(LiveViewSamples);
+                    tail = _liveRecord.LatestContiguous(LiveViewSamples);
                 }
                 if (tail != null && tail.Length > 1)
                 {
+                    int ignoredSuppressed;
+                    tail = LogicFilter.Apply(tail, ChannelCatalog.DigitalInputCount,
+                        _laneMinSamples, out ignoredSuppressed);
                     source = new LogicCapture(tail, _liveRate, ChannelCatalog.DigitalInputCount);
                     t0 = (count - tail.Length) / (double)_liveRate;
                 }

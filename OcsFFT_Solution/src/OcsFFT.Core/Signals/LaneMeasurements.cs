@@ -139,6 +139,10 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 throw new ArgumentNullException("capture");
             }
+            if (capture.SegmentLength > 1 && capture.SampleCount > capture.SegmentLength)
+            {
+                return MeasureSegmented(capture, lane);
+            }
             EdgeList edges = LogicAnalyzer.Edges(capture, lane);
             double fs = capture.SampleRateHz;
 
@@ -265,18 +269,36 @@ namespace Enf.OcsFFT.Core.Signals
                 return report;
             }
             double fs = capture.SampleRateHz;
+            int segLen = capture.SegmentLength;
+            int segOff = segLen > 1
+                ? ((capture.SegmentOffset % segLen) + segLen) % segLen
+                : 0;
             var edgeSamples = new List<int>();
             var edgeRising = new List<bool>();
+            var edgeEpoch = new List<int>();
+            int epoch = 0;
             int level = capture.Level(lane, i0);
             long highSamples = 0;
             for (int i = i0; i <= i1; i++)
             {
                 int here = capture.Level(lane, i);
                 if (here == 1) highSamples++;
-                if (i > i0 && here != level)
+                if (i > i0)
                 {
-                    edgeSamples.Add(i);
-                    edgeRising.Add(here == 1);
+                    if (segLen > 1 && ((i + segOff) % segLen) == 0)
+                    {
+                        // R179: DMA burst boundary — re-seed level without
+                        // fabricating a transition or chaining pulses across dead time.
+                        epoch++;
+                        level = here;
+                        continue;
+                    }
+                    if (here != level)
+                    {
+                        edgeSamples.Add(i);
+                        edgeRising.Add(here == 1);
+                        edgeEpoch.Add(epoch);
+                    }
                 }
                 level = here;
             }
@@ -291,17 +313,23 @@ namespace Enf.OcsFFT.Core.Signals
             var lows = new List<double>();
             for (int e = 0; e + 1 < edgeSamples.Count; e++)
             {
+                if (edgeEpoch[e] != edgeEpoch[e + 1]) continue;
                 double width = (edgeSamples[e + 1] - edgeSamples[e]) / fs;
                 if (edgeRising[e]) highs.Add(width);
                 else lows.Add(width);
             }
             var periods = new List<double>();
             int previousRise = -1;
+            int previousRiseEpoch = -1;
             for (int e = 0; e < edgeSamples.Count; e++)
             {
                 if (!edgeRising[e]) continue;
-                if (previousRise >= 0) periods.Add((edgeSamples[e] - previousRise) / fs);
+                if (previousRise >= 0 && previousRiseEpoch == edgeEpoch[e])
+                {
+                    periods.Add((edgeSamples[e] - previousRise) / fs);
+                }
                 previousRise = edgeSamples[e];
+                previousRiseEpoch = edgeEpoch[e];
             }
             report.HighCount = highs.Count;
             report.LowCount = lows.Count;
@@ -326,6 +354,127 @@ namespace Enf.OcsFFT.Core.Signals
                 : double.NaN;
             report.FirstEdgeSeconds = edgeSamples.Count > 0 ? edgeSamples[0] / fs : double.NaN;
             report.LastEdgeSeconds = edgeSamples.Count > 0 ? edgeSamples[edgeSamples.Count - 1] / fs : double.NaN;
+            return report;
+        }
+
+        private static LaneMeasurementReport MeasureSegmented(LogicCapture capture, int lane)
+        {
+            if (lane < 0 || lane >= capture.LaneCount)
+            {
+                throw new ArgumentOutOfRangeException("lane");
+            }
+            double fs = capture.SampleRateHz;
+            int n = capture.SampleCount;
+            int segLen = capture.SegmentLength;
+            int segOff = ((capture.SegmentOffset % segLen) + segLen) % segLen;
+            uint mask = 1u << lane;
+
+            var report = new LaneMeasurementReport();
+            var highs = new List<double>();
+            var lows = new List<double>();
+            var periods = new List<double>();
+            long totalHighInSpans = 0;
+            long totalSpanSamples = 0;
+            long totalSpanPeriods = 0;
+            int globalFirstEdge = -1;
+            int globalLastEdge = -1;
+
+            int segStart = 0;
+            while (segStart < n)
+            {
+                int rem = segLen - ((segStart + segOff) % segLen);
+                int segEnd = Math.Min(n, segStart + rem);
+                if (segEnd - segStart >= 2)
+                {
+                    var segEdges = new List<int>();
+                    var segRising = new List<bool>();
+                    int prev = (capture.Words[segStart] & mask) != 0u ? 1 : 0;
+                    for (int i = segStart + 1; i < segEnd; i++)
+                    {
+                        int here = (capture.Words[i] & mask) != 0u ? 1 : 0;
+                        if (here != prev)
+                        {
+                            segEdges.Add(i);
+                            segRising.Add(here == 1);
+                            prev = here;
+                        }
+                    }
+
+                    if (segEdges.Count > 0)
+                    {
+                        if (globalFirstEdge < 0) globalFirstEdge = segEdges[0];
+                        globalLastEdge = segEdges[segEdges.Count - 1];
+                        report.EdgeCount += segEdges.Count;
+                        int segRiseCount = 0;
+                        int firstRise = -1, lastRise = -1;
+                        for (int e = 0; e < segEdges.Count; e++)
+                        {
+                            if (segRising[e])
+                            {
+                                segRiseCount++;
+                                if (firstRise < 0) firstRise = segEdges[e];
+                                if (lastRise >= 0)
+                                {
+                                    periods.Add((segEdges[e] - lastRise) / fs);
+                                }
+                                lastRise = segEdges[e];
+                            }
+                        }
+                        report.RisingCount += segRiseCount;
+                        report.FallingCount += segEdges.Count - segRiseCount;
+
+                        for (int e = 0; e + 1 < segEdges.Count; e++)
+                        {
+                            double w = (segEdges[e + 1] - segEdges[e]) / fs;
+                            if (segRising[e]) highs.Add(w);
+                            else lows.Add(w);
+                        }
+
+                        if (segRiseCount >= 2 && lastRise > firstRise)
+                        {
+                            long segHigh = 0;
+                            for (int i = firstRise; i < lastRise; i++)
+                            {
+                                if ((capture.Words[i] & mask) != 0u) segHigh++;
+                            }
+                            totalHighInSpans += segHigh;
+                            totalSpanSamples += lastRise - firstRise;
+                            totalSpanPeriods += segRiseCount - 1;
+                        }
+                    }
+                }
+                segStart = segEnd;
+            }
+
+            report.HighCount = highs.Count;
+            report.LowCount = lows.Count;
+            report.PeriodCount = periods.Count;
+            report.HighMinSeconds = MinOf(highs);
+            report.HighMaxSeconds = MaxOf(highs);
+            report.HighMeanSeconds = MeanOf(highs);
+            report.HighStdSeconds = StdOf(highs);
+            report.LowMinSeconds = MinOf(lows);
+            report.LowMaxSeconds = MaxOf(lows);
+            report.LowMeanSeconds = MeanOf(lows);
+            report.LowStdSeconds = StdOf(lows);
+            report.PeriodMinSeconds = MinOf(periods);
+            report.PeriodMaxSeconds = MaxOf(periods);
+            report.PeriodMeanSeconds = MeanOf(periods);
+            report.PeriodStdSeconds = StdOf(periods);
+            if (totalSpanSamples > 0 && totalSpanPeriods > 0)
+            {
+                report.FrequencyHz = totalSpanPeriods / (totalSpanSamples / fs);
+                report.DutyCyclePercent = 100.0 * totalHighInSpans / totalSpanSamples;
+                report.DutyResolutionPercent = 100.0 / totalSpanSamples;
+            }
+            else
+            {
+                report.FrequencyHz = 0.0;
+                report.DutyCyclePercent = double.NaN;
+                report.DutyResolutionPercent = double.NaN;
+            }
+            report.FirstEdgeSeconds = globalFirstEdge >= 0 ? globalFirstEdge / fs : double.NaN;
+            report.LastEdgeSeconds = globalLastEdge >= 0 ? globalLastEdge / fs : double.NaN;
             return report;
         }
 

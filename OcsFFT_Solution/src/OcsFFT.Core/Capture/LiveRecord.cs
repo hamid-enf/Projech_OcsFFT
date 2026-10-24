@@ -51,6 +51,7 @@ namespace Enf.OcsFFT.Core.Capture
         private int _head;          // samples consumed at the FRONT of _chunks[0]
         private long _count;
         private long _dropped;
+        private int _lastFrameSamples; // R179: newest unbroken hardware burst length
 
         public LiveRecord(long budgetBytes)
             : this(budgetBytes, ChunkSamples)
@@ -93,6 +94,7 @@ namespace Enf.OcsFFT.Core.Capture
             _head = 0;
             _count = 0;
             _dropped = 0;
+            _lastFrameSamples = 0;
         }
 
         /// <summary>Append one block. Returns the number of samples that had
@@ -101,6 +103,7 @@ namespace Enf.OcsFFT.Core.Capture
         {
             if (words == null || count <= 0) return 0;
             if (count > words.Length) count = words.Length;
+            _lastFrameSamples = (int)Math.Min((long)count, CapacitySamples);
             long droppedNow = 0;
             int at = 0;
             while (at < count)
@@ -161,6 +164,19 @@ namespace Enf.OcsFFT.Core.Capture
                 }
             }
             return dropped;
+        }
+
+        /// <summary>R179: returns the newest unbroken hardware burst (up to
+        /// <paramref name="maxSamples"/>) so live chart painting and live
+        /// duty-cycle / pulse-width statistics never splice disjoint DMA
+        /// bursts separated by UART/UDP readout dead time.</summary>
+        public uint[] LatestContiguous(int maxSamples)
+        {
+            if (maxSamples <= 0 || _count <= 0) return new uint[0];
+            int cap = _lastFrameSamples > 0
+                ? Math.Min(maxSamples, _lastFrameSamples)
+                : maxSamples;
+            return Tail(cap);
         }
 
         /// <summary>The newest <paramref name="maxSamples"/> samples (fewer when

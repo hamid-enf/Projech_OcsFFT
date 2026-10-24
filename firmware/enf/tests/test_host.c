@@ -205,7 +205,7 @@ static int mock_pat_stop(void *ctx, uint8_t output)
  * programmable record (the portable compaction/framing is what we probe) */
 static int      mock_logic_starts, mock_logic_stops, mock_logic_reads;
 static uint32_t mock_logic_rate, mock_logic_depth;
-static uint16_t mock_logic_words[600];
+static uint16_t mock_logic_words[8192];
 static uint32_t mock_logic_count;
 
 static uint16_t mock_logic_groups;
@@ -2618,6 +2618,32 @@ int main(void)
             check("logic: STOP stops the port and disarms",
                   dg_store[dg_count - 1][17] == ENF_ST_OK
                   && mock_logic_stops == 1 && dev.logic_armed == 0u);
+
+            /* R179: 4000-sample PWM (40 RLE transitions) fits in ONE LOGIC_BLOCK
+             * datagram via ENF_LOGIC_BLOCK_SCAN_MAX (instead of 17 tiny 240-sample
+             * blocks), and dense toggle bursts still cut honestly at <= 240 pairs. */
+            mock_logic_count = 4000u;
+            for (i2 = 0; i2 < 4000; i2++) {
+                mock_logic_words[i2] = (uint16_t)((i2 % 200) < 100 ? 1u : 0u);
+            }
+            req[0] = 0; req[1] = 0; req[2] = 0; req[3] = 0;
+            req[4] = 240; req[5] = 0;
+            feed_cmd(ENF_CMD_LOGIC_BLOCK, 153, req, 6);
+            check("r179: 4000-sample PWM spans one RLE LOGIC_BLOCK datagram (40 pairs, 4000 samples)",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && ((uint32_t)dev.resp_body[7] | ((uint32_t)dev.resp_body[8] << 8)
+                      | ((uint32_t)dev.resp_body[9] << 16) | ((uint32_t)dev.resp_body[10] << 24)) == 4000u
+                  && (uint16_t)(dev.resp_body[15] | (dev.resp_body[16] << 8)) == 40u);
+
+            for (i2 = 0; i2 < 1000; i2++) {
+                mock_logic_words[i2] = (uint16_t)(i2 & 1);
+            }
+            mock_logic_count = 1000u;
+            feed_cmd(ENF_CMD_LOGIC_BLOCK, 154, req, 6);
+            check("r179: 1-sample alternating burst still cuts cleanly at 240 pairs (240 samples)",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && ((uint32_t)dev.resp_body[7] | ((uint32_t)dev.resp_body[8] << 8)) == 240u
+                  && (uint16_t)(dev.resp_body[15] | (dev.resp_body[16] << 8)) == 240u);
         }
     }
 

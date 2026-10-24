@@ -34,12 +34,26 @@ namespace Enf.OcsFFT.Core.Signals
         Off = 3
     }
 
+    /// <summary>R179: sample-synchronous dual-channel math operations in Signal Lab —
+    /// routable to the Chart ("Math / Result"), STM32H743 PA4/PA5 DACs, Arb Editor,
+    /// and Capture/Export (.enfcap, .wav, .csv).</summary>
+    public enum SignalLabMathOp
+    {
+        Sum = 0,
+        Subtract = 1,
+        Multiply = 2,
+        AmModulate = 3,
+        EnvelopeMax = 4,
+        SoftClipSum = 5
+    }
+
     /// <summary>Complete, self-describing STM32H743 DAC program built from a SignalRecipe.</summary>
     public sealed class SignalLabDacPlan
     {
         public bool Ok;
         public string Refusal;
         public SignalLabDacRoute Route;
+        public SignalLabMathOp MathOp;
         public double TargetLoopHz;
         public int RequestedPoints;
         public int EffectivePoints;
@@ -48,6 +62,10 @@ namespace Enf.OcsFFT.Core.Signals
         public double MinPinVolts;
         public double MaxPinVolts;
         public int ClippedCount;
+        public double PreSeamRatio;
+        public double PostSeamRatio;
+        public bool SeamlessClosed;
+        public string ContinuityNote;
         public DacClock.DacClockPlan ClockPlan;
         public double[] PinVolts;
         public ushort[] Codes;
@@ -60,7 +78,8 @@ namespace Enf.OcsFFT.Core.Signals
         public const double DefaultTimclkHz = 240000000.0;
         public const double DefaultVrefVolts = 3.3;
         public const int DefaultPoints = 1000;
-        public const int MaxTablePoints = 8192;
+        /// <summary>Matches firmware ENF_DAC_MAX_POINTS (4096) on STM32H743 circular DMA.</summary>
+        public const int MaxTablePoints = 4096;
 
         /// <summary>Map Signal Lab's AO source ComboBox index (0..3) to a typed route.</summary>
         public static SignalLabDacRoute RouteFromComboIndex(int selectedIndex)
@@ -83,6 +102,8 @@ namespace Enf.OcsFFT.Core.Signals
             if (s.StartsWith("Channel A", StringComparison.OrdinalIgnoreCase)) return SignalLabDacRoute.ChannelA;
             if (s.StartsWith("Channel B", StringComparison.OrdinalIgnoreCase)) return SignalLabDacRoute.ChannelB;
             if (s.IndexOf("sum", StringComparison.OrdinalIgnoreCase) >= 0
+                || s.IndexOf("math", StringComparison.OrdinalIgnoreCase) >= 0
+                || s.IndexOf("result", StringComparison.OrdinalIgnoreCase) >= 0
                 || s.StartsWith("A + B", StringComparison.OrdinalIgnoreCase)) return SignalLabDacRoute.SumAB;
             return SignalLabDacRoute.Off;
         }
@@ -99,16 +120,198 @@ namespace Enf.OcsFFT.Core.Signals
             }
         }
 
+        public static string MathOpLabel(SignalLabMathOp op)
+        {
+            switch (op)
+            {
+                case SignalLabMathOp.Subtract: return "A - B";
+                case SignalLabMathOp.Multiply: return "A * B (Ring)";
+                case SignalLabMathOp.AmModulate: return "A * (1 + 0.5*B)";
+                case SignalLabMathOp.EnvelopeMax: return "max(A, B)";
+                case SignalLabMathOp.SoftClipSum: return "3*tanh((A+B)/3)";
+                default: return "A + B";
+            }
+        }
+
+        /// <summary>R179: sample-synchronous dual-channel math evaluator.</summary>
+        public static double[] ComputeMath(double[] a, double[] b, SignalLabMathOp op)
+        {
+            if (a == null) throw new ArgumentNullException("a");
+            int n = a.Length;
+            var outBuf = new double[n];
+            if (b == null || b.Length == 0)
+            {
+                Array.Copy(a, outBuf, n);
+                return outBuf;
+            }
+            int m = Math.Min(n, b.Length);
+            switch (op)
+            {
+                case SignalLabMathOp.Subtract:
+                    for (int i = 0; i < m; i++) outBuf[i] = a[i] - b[i];
+                    break;
+                case SignalLabMathOp.Multiply:
+                    for (int i = 0; i < m; i++) outBuf[i] = a[i] * b[i];
+                    break;
+                case SignalLabMathOp.AmModulate:
+                    for (int i = 0; i < m; i++) outBuf[i] = a[i] * (1.0 + 0.5 * b[i]);
+                    break;
+                case SignalLabMathOp.EnvelopeMax:
+                    for (int i = 0; i < m; i++) outBuf[i] = a[i] >= b[i] ? a[i] : b[i];
+                    break;
+                case SignalLabMathOp.SoftClipSum:
+                    for (int i = 0; i < m; i++) outBuf[i] = 3.0 * Math.Tanh((a[i] + b[i]) / 3.0);
+                    break;
+                default:
+                    for (int i = 0; i < m; i++) outBuf[i] = a[i] + b[i];
+                    break;
+            }
+            return outBuf;
+        }
+
+        /// <summary>R179: determines whether sharp step resets are intrinsic to a single recipe.</summary>
+        public static bool IsIntentionallyDiscontinuous(SignalRecipe recipe)
+        {
+            return IsSingleDiscontinuous(recipe);
+        }
+
+        /// <summary>R179: determines whether sharp step resets are intrinsic to the
+        /// authored waveform (Square, Saw, Pulse, PRBS, PWM, BPSK/QPSK/ASK, Step)
+        /// vs continuous waveforms where wrap-around steps are undesired glitches.</summary>
+        public static bool IsIntentionallyDiscontinuous(SignalRecipe recipe, SignalLabDacRoute route)
+        {
+            if (recipe == null) return false;
+            SignalRecipe target = (route == SignalLabDacRoute.ChannelB && recipe.ChannelB != null && recipe.Kind != SignalRecipeKind.Iq)
+                ? recipe.ChannelB
+                : recipe;
+            if (IsSingleDiscontinuous(target)) return true;
+            if (route == SignalLabDacRoute.SumAB && recipe.ChannelB != null && IsSingleDiscontinuous(recipe.ChannelB))
+            {
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>R179: estimates the fundamental periodic loop rate of a recipe in Hz.</summary>
+        public static double EstimateLoopHz(SignalRecipe recipe, int requestedPoints)
+        {
+            if (recipe == null) return 0.0;
+            double loopHz;
+            double maxFreqHz;
+            ResolveSingleRecipeRates(recipe, Math.Max(16, requestedPoints), out loopHz, out maxFreqHz);
+            return loopHz;
+        }
+
+        private static bool IsSingleDiscontinuous(SignalRecipe r)
+        {
+            if (r == null) return false;
+            switch (r.Kind)
+            {
+                case SignalRecipeKind.Pulse:
+                case SignalRecipeKind.Prbs:
+                case SignalRecipeKind.Pwm:
+                case SignalRecipeKind.Bpsk:
+                case SignalRecipeKind.Qpsk:
+                case SignalRecipeKind.Ask:
+                case SignalRecipeKind.Sequence:
+                    return true;
+                case SignalRecipeKind.Tones:
+                    if (r.Tones != null)
+                    {
+                        for (int i = 0; i < r.Tones.Count; i++)
+                        {
+                            WaveShape sh = r.Tones[i].Shape;
+                            if (sh == WaveShape.Square || sh == WaveShape.Sawtooth) return true;
+                        }
+                    }
+                    return false;
+                case SignalRecipeKind.Library:
+                    string name = r.LibraryName ?? "";
+                    return string.Equals(name, "Step", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(name, "Staircase", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(name, "Ramp", StringComparison.OrdinalIgnoreCase);
+                default:
+                    return false;
+            }
+        }
+
+        /// <summary>R179: convenience overload enforcing periodic cycle-wrap continuity on a preview/export buffer.</summary>
+        public static double[] EnforcePeriodicContinuity(double[] samples, double sampleRateHz, double loopHz, bool isStepDiscontinuous)
+        {
+            double preRatio;
+            double postRatio;
+            bool closed;
+            string note;
+            return EnforcePeriodicContinuity(samples, isStepDiscontinuous, out preRatio, out postRatio, out closed, out note);
+        }
+
+        /// <summary>R179: enforces periodic cycle-wrap continuity (eliminating the
+        /// end-to-start voltage cliff when STM32H743 circular DMA wraps from N-1 -> 0)
+        /// on continuous waveforms using LoopSeam.CloseLoop + raised-cosine Crossfade
+        /// fallback, while leaving already-seamless integer cycles untouched.</summary>
+        public static double[] EnforcePeriodicContinuity(double[] samples, bool isStepDiscontinuous,
+            out double preRatio, out double postRatio, out bool closed, out string note)
+        {
+            closed = false;
+            if (samples == null || samples.Length < 16)
+            {
+                preRatio = samples != null && samples.Length >= 2 ? LoopSeam.SeamRatio(samples) : 0.0;
+                postRatio = preRatio;
+                note = "short table";
+                return samples;
+            }
+            preRatio = LoopSeam.SeamRatio(samples);
+            if (isStepDiscontinuous)
+            {
+                postRatio = preRatio;
+                note = "sharp-edge waveform preserved";
+                return samples;
+            }
+            if (LoopSeam.IsSeamless(samples))
+            {
+                postRatio = preRatio;
+                note = "exact seamless cycle";
+                return samples;
+            }
+            LoopSeam.LoopClosureReport closureRep;
+            double[] adjusted = LoopSeam.CloseLoop(samples, samples.Length, out closureRep);
+            closed = true;
+            if (adjusted == null || !LoopSeam.IsSeamless(adjusted))
+            {
+                double[] basis = adjusted ?? samples;
+                int fade = Math.Max(4, Math.Min(basis.Length / 4, basis.Length / 12));
+                adjusted = LoopSeam.Crossfade(basis, fade);
+                postRatio = LoopSeam.SeamRatio(adjusted);
+                note = "seamless crossfade closed";
+            }
+            else
+            {
+                postRatio = LoopSeam.SeamRatio(adjusted);
+                note = "Hermite phase-closed";
+            }
+            return adjusted;
+        }
+
         /// <summary>Build a circular DAC waveform table + TIM6/TIM7 clock plan for one DAC pin.</summary>
         public static SignalLabDacPlan Plan(SignalRecipe recipe, SignalLabDacRoute route,
             int requestedPoints, double vrefVolts, bool centerAtHalfVref,
             double timclkHz = DefaultTimclkHz)
+        {
+            return PlanWithMath(recipe, route, SignalLabMathOp.Sum,
+                requestedPoints, vrefVolts, centerAtHalfVref, true, timclkHz);
+        }
+
+        /// <summary>R179: full DAC planner with dual-channel math operation and periodic continuity enforcement.</summary>
+        public static SignalLabDacPlan PlanWithMath(SignalRecipe recipe, SignalLabDacRoute route,
+            SignalLabMathOp mathOp, int requestedPoints, double vrefVolts, bool centerAtHalfVref,
+            bool enforceSeamless = true, double timclkHz = DefaultTimclkHz)
         {
             var result = new SignalLabDacPlan
             {
                 Ok = false,
                 Refusal = "",
                 Route = route,
+                MathOp = mathOp,
                 RequestedPoints = requestedPoints,
                 VrefVolts = vrefVolts
             };
@@ -206,11 +409,7 @@ namespace Enf.OcsFFT.Core.Signals
                     }
                     else
                     {
-                        rawVolts = new double[effectivePoints];
-                        for (int i = 0; i < effectivePoints; i++)
-                        {
-                            rawVolts[i] = both[0][i] + both[1][i];
-                        }
+                        rawVolts = ComputeMath(both[0], both[1], mathOp);
                     }
                 }
                 else if (synthRecipe.Kind == SignalRecipeKind.Iq)
@@ -228,6 +427,24 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 result.Refusal = ex.Message;
                 return result;
+            }
+
+            double preRho;
+            double postRho;
+            bool closed;
+            string contNote;
+            if (enforceSeamless)
+            {
+                bool stepWave = IsIntentionallyDiscontinuous(synthRecipe, route);
+                rawVolts = EnforcePeriodicContinuity(rawVolts, stepWave,
+                    out preRho, out postRho, out closed, out contNote);
+            }
+            else
+            {
+                preRho = rawVolts != null && rawVolts.Length >= 4 ? LoopSeam.SeamRatio(rawVolts) : 0.0;
+                postRho = preRho;
+                closed = false;
+                contNote = "raw";
             }
 
             DacClock.DacClockPlan clock = DacClock.Solve(timclkHz, loopHz, effectivePoints, 1);
@@ -260,6 +477,10 @@ namespace Enf.OcsFFT.Core.Signals
             result.MinPinVolts = minV;
             result.MaxPinVolts = maxV;
             result.ClippedCount = clipped;
+            result.PreSeamRatio = preRho;
+            result.PostSeamRatio = postRho;
+            result.SeamlessClosed = closed;
+            result.ContinuityNote = contNote;
             result.ClockPlan = clock;
             result.PinVolts = pinVolts;
             result.Codes = codes;
@@ -279,14 +500,19 @@ namespace Enf.OcsFFT.Core.Signals
                 ? (" · CLIPPED " + plan.ClippedCount + "/" + plan.EffectivePoints + " pts")
                 : "";
             string spec = c.RateAboveSpec ? " · fs > 1 MS/s spec" : "";
+            string seam = " · seam ρ=" + plan.PostSeamRatio.ToString("0.00", CultureInfo.InvariantCulture)
+                + " (" + (plan.ContinuityNote ?? "ok") + ")";
+            string routeName = plan.Route == SignalLabDacRoute.SumAB
+                ? ("Math " + MathOpLabel(plan.MathOp))
+                : RouteLabel(plan.Route);
             double vMinClamped = Math.Max(0.0, Math.Min(plan.VrefVolts, plan.MinPinVolts));
             double vMaxClamped = Math.Max(0.0, Math.Min(plan.VrefVolts, plan.MaxPinVolts));
-            return RouteLabel(plan.Route) + " · f_out " + freq + " (" + err + ") · "
+            return routeName + " · f_out " + freq + " (" + err + ") · "
                 + plan.EffectivePoints.ToString(CultureInfo.InvariantCulture) + " pts @ " + fs
                 + " (PSC=" + c.Psc + ", ARR=" + c.Arr + ") · pin "
                 + vMinClamped.ToString("0.00", CultureInfo.InvariantCulture) + ".."
                 + vMaxClamped.ToString("0.00", CultureInfo.InvariantCulture) + " V"
-                + clip + spec;
+                + seam + clip + spec;
         }
 
         private static string FormatHz(double hz)

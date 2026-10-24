@@ -132,6 +132,165 @@ namespace Enf.OcsFFT.Core.Signals
             return Analyze(samples, sampleRateHz, null);
         }
 
+        /// <summary>R179: Per-cycle DeepMeasure analysis driven by explicit user
+        /// ThresholdSet (Low / Mid / High, relative % or absolute V). When thresholds
+        /// is null, delegates to the canonical 10%/50%/90% law.</summary>
+        public static DeepMeasureResult AnalyzeWithThresholds(
+            double[] samples, double sampleRateHz, ThresholdSet thresholds)
+        {
+            if (thresholds == null) return Analyze(samples, sampleRateHz, null);
+            if (samples == null) throw new ArgumentNullException("samples");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
+
+            var result = new DeepMeasureResult { Cycles = new List<DeepCycle>() };
+            int n = samples.Length;
+            if (n == 0) return result;
+
+            double vmin = samples[0], vmax = samples[0];
+            double sum = 0, sumSquares = 0;
+            for (int i = 0; i < n; i++)
+            {
+                double v = samples[i];
+                if (v < vmin) vmin = v;
+                if (v > vmax) vmax = v;
+                sum += v;
+                sumSquares += v * v;
+            }
+            result.Vmin = vmin;
+            result.Vmax = vmax;
+            result.Vpp = vmax - vmin;
+            result.Mean = sum / n;
+            result.Rms = Math.Sqrt(sumSquares / n);
+
+            double lowLevel, mid, highLevel;
+            thresholds.Levels(vmin, vmax, out lowLevel, out mid, out highLevel);
+            if (!(highLevel > mid && mid > lowLevel)) return result;
+
+            double spanHalf = Math.Min(mid - lowLevel, highLevel - mid);
+            double band = Math.Min(0.05 * result.Vpp, 0.25 * spanHalf);
+            if (band < 0.0) band = 0.0;
+
+            var rising = new List<int>();
+            var falling = new List<int>();
+            bool upArmed, downArmed = false;
+            if (samples[0] >= mid + band)
+            {
+                rising.Add(0);
+                upArmed = false;
+            }
+            else
+            {
+                upArmed = true;
+            }
+            for (int i = 1; i < n; i++)
+            {
+                double s = samples[i];
+                if (!upArmed)
+                {
+                    if (s < mid) upArmed = true;
+                }
+                else if (s >= mid + band)
+                {
+                    rising.Add(i);
+                    upArmed = false;
+                }
+                if (!downArmed)
+                {
+                    if (s > mid) downArmed = true;
+                }
+                else if (s <= mid - band)
+                {
+                    falling.Add(i);
+                    downArmed = false;
+                }
+            }
+            if (rising.Count < 2) return result;
+
+            int fallCursor = 0;
+            int prevFalling = 0;
+            for (int k = 0; k + 1 < rising.Count; k++)
+            {
+                int r = rising[k];
+                int rnext = rising[k + 1];
+                while (fallCursor < falling.Count && falling[fallCursor] <= r)
+                {
+                    prevFalling = falling[fallCursor];
+                    fallCursor++;
+                }
+                int f = fallCursor < falling.Count && falling[fallCursor] < rnext
+                    ? falling[fallCursor] : -1;
+
+                double cmin = samples[r], cmax = samples[r];
+                double csum = 0, csumSquares = 0;
+                for (int i = r; i < rnext; i++)
+                {
+                    double v = samples[i];
+                    if (v < cmin) cmin = v;
+                    if (v > cmax) cmax = v;
+                    csum += v;
+                    csumSquares += v * v;
+                }
+                int count = rnext - r;
+                var cycle = new DeepCycle
+                {
+                    StartIndex = r,
+                    PeriodSeconds = count / sampleRateHz,
+                    FrequencyHz = sampleRateHz / count,
+                    Duty = f >= 0 ? DutyRefined(samples, r, f, mid, prevFalling, count, r == 0) : (double?)null,
+                    Vmin = cmin,
+                    Vmax = cmax,
+                    Vpp = cmax - cmin,
+                    Mean = csum / count,
+                    Rms = Math.Sqrt(csumSquares / count)
+                };
+
+                int iLow = -1;
+                for (int i = r; i >= prevFalling; i--)
+                {
+                    if (samples[i] <= lowLevel) { iLow = i; break; }
+                }
+                int forwardBound = f >= 0 ? f : rnext;
+                int iHigh = -1;
+                for (int i = r; i <= forwardBound && i < n; i++)
+                {
+                    if (samples[i] >= highLevel) { iHigh = i; break; }
+                }
+                if (iLow >= 0 && iHigh >= 0 && iLow + 1 <= rnext && iHigh > 0)
+                {
+                    double denomL = samples[iLow + 1] - samples[iLow];
+                    double denomH = samples[iHigh] - samples[iHigh - 1];
+                    double tLow = Math.Abs(denomL) > 1e-18 ? iLow + (lowLevel - samples[iLow]) / denomL : iLow;
+                    double tHigh = Math.Abs(denomH) > 1e-18 ? (iHigh - 1) + (highLevel - samples[iHigh - 1]) / denomH : iHigh;
+                    if (tHigh > tLow) cycle.RiseSeconds = (tHigh - tLow) / sampleRateHz;
+                }
+
+                if (f >= 0)
+                {
+                    int iHighF = -1;
+                    for (int i = f; i >= r; i--)
+                    {
+                        if (samples[i] >= highLevel) { iHighF = i; break; }
+                    }
+                    int iLowF = -1;
+                    for (int i = f; i <= rnext && i < n; i++)
+                    {
+                        if (samples[i] <= lowLevel) { iLowF = i; break; }
+                    }
+                    if (iHighF >= 0 && iLowF >= 0 && iHighF + 1 < n && iLowF > 0)
+                    {
+                        double denomHF = samples[iHighF + 1] - samples[iHighF];
+                        double denomLF = samples[iLowF] - samples[iLowF - 1];
+                        double tHighF = Math.Abs(denomHF) > 1e-18 ? iHighF + (highLevel - samples[iHighF]) / denomHF : iHighF;
+                        double tLowF = Math.Abs(denomLF) > 1e-18 ? (iLowF - 1) + (lowLevel - samples[iLowF - 1]) / denomLF : iLowF;
+                        if (tLowF > tHighF) cycle.FallSeconds = (tLowF - tHighF) / sampleRateHz;
+                    }
+                }
+                result.Cycles.Add(cycle);
+            }
+            result.CycleCount = result.Cycles.Count;
+            return result;
+        }
+
         /// <summary>R65 (S7-04): analyze with the SEAM LEDGER —
         /// epochBreaks names the indices where a new epoch begins (a
         /// wire hole or a grid rebase sits before that sample; the pair

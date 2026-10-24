@@ -68,6 +68,12 @@ namespace Enf.OcsFFT.Core.Signals
 
         public double SampleRateHz { get { return _a.SampleRateHz; } }
 
+        /// <summary>R179: live access to underlying Channel A source for real-time knob / sequence updates.</summary>
+        public ISampleSource RawChannelA { get { return _a; } }
+
+        /// <summary>R179: live access to underlying Channel B source for real-time knob / sequence updates.</summary>
+        public ISampleSource RawChannelB { get { return _b; } }
+
         /// <summary>Total PAIRS emitted (one tick = one pair).</summary>
         public long SamplesEmitted { get; private set; }
 
@@ -106,6 +112,44 @@ namespace Enf.OcsFFT.Core.Signals
         public ISampleSource SummedView()
         {
             return new PairSumSource(this);
+        }
+
+        /// <summary>R179: sample-synchronous dual-channel math view (Sum, Subtract,
+        /// Multiply / Ring-Mod, AM Modulate, Envelope Max, Soft-Clip Harmonic Sum)
+        /// usable directly by CaptureRecorder, ArbEditor handoff, and DAC upload.</summary>
+        public ISampleSource MathView(SignalLabMathOp op)
+        {
+            return new PairMathSource(this, op);
+        }
+
+        private sealed class PairMathSource : ISampleSource
+        {
+            private readonly DualChannelSource _pair;
+            private readonly SignalLabMathOp _op;
+
+            public PairMathSource(DualChannelSource pair, SignalLabMathOp op)
+            {
+                _pair = pair;
+                _op = op;
+            }
+
+            public double SampleRateHz { get { return _pair.SampleRateHz; } }
+
+            public long SamplesEmitted { get; private set; }
+
+            public double[] Generate(int count)
+            {
+                double[][] pair = _pair.GeneratePair(count);
+                double[] res = SignalLabDacPlanner.ComputeMath(pair[0], pair[1], _op);
+                SamplesEmitted += res.Length;
+                return res;
+            }
+
+            public void Reset()
+            {
+                _pair.Reset();
+                SamplesEmitted = 0;
+            }
         }
 
         private sealed class PairSumSource : ISampleSource

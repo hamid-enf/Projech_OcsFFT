@@ -37,6 +37,14 @@ namespace Enf.OcsFFT.Core.Signals
         public readonly double SampleRateHz;
         /// <summary>Active lane count (bit 0..LaneCount-1).</summary>
         public readonly int LaneCount;
+        /// <summary>R179: when > 0, Words consists of concatenated hardware DMA
+        /// bursts of length SegmentLength (separated by readout dead time).
+        /// Seam indices (where (sample + SegmentOffset) % SegmentLength == 0)
+        /// are never treated as genuine intra-burst hardware transitions.</summary>
+        public int SegmentLength;
+        /// <summary>R179: sample phase offset of Words[0] modulo SegmentLength
+        /// when a rotating ring dropped older samples.</summary>
+        public int SegmentOffset;
 
         public LogicCapture(uint[] words, double sampleRateHz, int laneCount)
         {

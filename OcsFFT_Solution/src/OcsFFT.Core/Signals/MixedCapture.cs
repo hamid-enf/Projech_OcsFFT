@@ -331,4 +331,177 @@ namespace Enf.OcsFFT.Core.Signals
             i0 = (int)(Math.Min(offset, 1.0 - zoom) * total);
         }
     }
+
+    public sealed class MixedCorrelationReport
+    {
+        public double AnalogVpp;
+        public double AnalogVrms;
+        public double AnalogMidV;
+        public double AnalogFreqHz;
+        public double DigitalFreqHz;
+        public double DigitalDutyPercent;
+        public int DigitalEdgeCount;
+        public int MatchedDelayCount;
+        public double MeanDelaySec;
+        public double MinDelaySec;
+        public double MaxDelaySec;
+        public double MeanAnalogAtEdgeV;
+        public double MinAnalogAtEdgeV;
+        public double MaxAnalogAtEdgeV;
+    }
+
+    /// <summary>R179: MSO depth-duration conversion + cross-domain analog/digital
+    /// timing and strobe-sampled voltage analytics.</summary>
+    public static class MixedCorrelationMath
+    {
+        public static int SamplesForDuration(double durationSeconds, double sampleRateHz, int minSamples, int maxSamples)
+        {
+            NumericGuard.PositiveFinite(durationSeconds, "durationSeconds");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
+            double raw = Math.Round(durationSeconds * sampleRateHz, MidpointRounding.AwayFromZero);
+            if (raw < minSamples) return minSamples;
+            if (raw > maxSamples) return maxSamples;
+            return (int)raw;
+        }
+
+        public static MixedCorrelationReport Analyze(MixedCapture capture, int analogChannel, int digitalLane, bool risingDigitalEdge)
+        {
+            var r = new MixedCorrelationReport
+            {
+                AnalogFreqHz = double.NaN,
+                DigitalFreqHz = double.NaN,
+                DigitalDutyPercent = double.NaN,
+                MeanDelaySec = double.NaN,
+                MinDelaySec = double.NaN,
+                MaxDelaySec = double.NaN,
+                MeanAnalogAtEdgeV = double.NaN,
+                MinAnalogAtEdgeV = double.NaN,
+                MaxAnalogAtEdgeV = double.NaN
+            };
+            if (capture == null || capture.SampleCount < 2 || !(capture.SampleRateHz > 0)) return r;
+
+            double fs = capture.SampleRateHz;
+            double[] analog = (analogChannel >= 0 && analogChannel < capture.AnalogChannelCount)
+                ? capture.Analog[analogChannel] : null;
+
+            System.Collections.Generic.List<double> analogRisings = null;
+            if (analog != null && analog.Length >= 2)
+            {
+                double vmin = analog[0], vmax = analog[0], sumSq = 0.0;
+                for (int i = 0; i < analog.Length; i++)
+                {
+                    double v = analog[i];
+                    if (v < vmin) vmin = v;
+                    if (v > vmax) vmax = v;
+                    sumSq += v * v;
+                }
+                r.AnalogVpp = vmax - vmin;
+                r.AnalogVrms = Math.Sqrt(sumSq / analog.Length);
+                r.AnalogMidV = 0.5 * (vmin + vmax);
+
+                if (r.AnalogVpp > 1e-9)
+                {
+                    double hyst = 0.08 * r.AnalogVpp;
+                    double armLow = r.AnalogMidV - hyst;
+                    bool armed = analog[0] <= armLow;
+                    analogRisings = new System.Collections.Generic.List<double>();
+                    for (int i = 1; i < analog.Length; i++)
+                    {
+                        if (!armed && analog[i] <= armLow) armed = true;
+                        else if (armed && analog[i - 1] < r.AnalogMidV && analog[i] >= r.AnalogMidV)
+                        {
+                            double dv = analog[i] - analog[i - 1];
+                            double frac = dv > 1e-15 ? (r.AnalogMidV - analog[i - 1]) / dv : 0.0;
+                            analogRisings.Add((i - 1 + Math.Max(0.0, Math.Min(1.0, frac))) / fs);
+                            armed = false;
+                        }
+                    }
+                    if (analogRisings.Count >= 2)
+                    {
+                        double span = analogRisings[analogRisings.Count - 1] - analogRisings[0];
+                        if (span > 0) r.AnalogFreqHz = (analogRisings.Count - 1) / span;
+                    }
+                }
+            }
+
+            if (capture.Words != null && capture.Words.Length >= 2 && digitalLane >= 0 && digitalLane < 31)
+            {
+                uint mask = 1u << digitalLane;
+                uint[] words = capture.Words;
+                int highs = (words[0] & mask) != 0 ? 1 : 0;
+                var digEdgeTimes = new System.Collections.Generic.List<double>();
+                var strobeVoltages = new System.Collections.Generic.List<double>();
+                bool prev = (words[0] & mask) != 0;
+                for (int i = 1; i < words.Length; i++)
+                {
+                    bool cur = (words[i] & mask) != 0;
+                    if (cur) highs++;
+                    if (cur != prev)
+                    {
+                        r.DigitalEdgeCount++;
+                        if ((risingDigitalEdge && cur) || (!risingDigitalEdge && !cur))
+                        {
+                            digEdgeTimes.Add(i / fs);
+                            if (analog != null && i < analog.Length)
+                            {
+                                strobeVoltages.Add(analog[i]);
+                            }
+                        }
+                        prev = cur;
+                    }
+                }
+                r.DigitalDutyPercent = 100.0 * highs / words.Length;
+                if (digEdgeTimes.Count >= 2)
+                {
+                    double span = digEdgeTimes[digEdgeTimes.Count - 1] - digEdgeTimes[0];
+                    if (span > 0) r.DigitalFreqHz = (digEdgeTimes.Count - 1) / span;
+                }
+                if (strobeVoltages.Count > 0)
+                {
+                    double sMin = strobeVoltages[0], sMax = strobeVoltages[0], sSum = 0.0;
+                    for (int i = 0; i < strobeVoltages.Count; i++)
+                    {
+                        double v = strobeVoltages[i];
+                        if (v < sMin) sMin = v;
+                        if (v > sMax) sMax = v;
+                        sSum += v;
+                    }
+                    r.MeanAnalogAtEdgeV = sSum / strobeVoltages.Count;
+                    r.MinAnalogAtEdgeV = sMin;
+                    r.MaxAnalogAtEdgeV = sMax;
+                }
+                if (analogRisings != null && analogRisings.Count > 0 && digEdgeTimes.Count > 0)
+                {
+                    double maxPairWindow = r.AnalogFreqHz > 0 ? (1.0 / r.AnalogFreqHz) : double.PositiveInfinity;
+                    int ai = 0;
+                    double dMin = double.PositiveInfinity, dMax = double.NegativeInfinity, dSum = 0.0;
+                    int dCount = 0;
+                    for (int di = 0; di < digEdgeTimes.Count; di++)
+                    {
+                        double td = digEdgeTimes[di];
+                        while (ai + 1 < analogRisings.Count && analogRisings[ai + 1] <= td) ai++;
+                        if (analogRisings[ai] <= td)
+                        {
+                            double dt = td - analogRisings[ai];
+                            if (dt <= maxPairWindow)
+                            {
+                                if (dt < dMin) dMin = dt;
+                                if (dt > dMax) dMax = dt;
+                                dSum += dt;
+                                dCount++;
+                            }
+                        }
+                    }
+                    if (dCount > 0)
+                    {
+                        r.MatchedDelayCount = dCount;
+                        r.MeanDelaySec = dSum / dCount;
+                        r.MinDelaySec = dMin;
+                        r.MaxDelaySec = dMax;
+                    }
+                }
+            }
+            return r;
+        }
+    }
 }

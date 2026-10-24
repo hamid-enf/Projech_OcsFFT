@@ -49,6 +49,7 @@ namespace Enf.OcsFFT.Core.Signals
         private readonly double _amplitudeEnd;   // R220: NaN = constant (the classic sweep)
         private readonly double _dcOffset;
         private readonly SweepMode _mode;
+        private readonly bool _bidirectional;   // R179: true = seamless Up-Down triangle sweep
         private readonly double _periodSamples; // sweep length in samples (fractional)
         private double _phase;                  // carried carrier phase (radians, wrapped)
         private long _position;                 // sample index inside the current sweep
@@ -80,6 +81,24 @@ namespace Enf.OcsFFT.Core.Signals
                               double dcOffset,
                               SweepMode mode,
                               double amplitudeEnd)
+            : this(sampleRateHz, startHz, endHz, sweepPeriodSec, amplitude, dcOffset,
+                   mode, amplitudeEnd, false)
+        {
+        }
+
+        /// <summary>R179: seamless bidirectional (Up-Down triangle) sweep overload —
+        /// when bidirectional is true, [0..T/2] sweeps start->end and [T/2..T] sweeps
+        /// end->start so both instantaneous frequency and instantaneous amplitude
+        /// return smoothly to their initial value with zero wrap-around cliff.</summary>
+        public SweepGenerator(double sampleRateHz,
+                              double startHz,
+                              double endHz,
+                              double sweepPeriodSec,
+                              double amplitude,
+                              double dcOffset,
+                              SweepMode mode,
+                              double amplitudeEnd,
+                              bool bidirectional)
         {
             NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
             if (sweepPeriodSec <= 0) throw new ArgumentOutOfRangeException("sweepPeriodSec");
@@ -97,6 +116,7 @@ namespace Enf.OcsFFT.Core.Signals
             _amplitudeEnd = amplitudeEnd;
             _dcOffset = dcOffset;
             _mode = mode;
+            _bidirectional = bidirectional;
             _periodSamples = sweepPeriodSec * sampleRateHz;
             Reset();
         }
@@ -115,8 +135,10 @@ namespace Enf.OcsFFT.Core.Signals
             double twoPi = 2.0 * Math.PI;
             for (int i = 0; i < count; i++)
             {
-                double t = _position / SampleRateHz; // time inside the current sweep
-                double frac = _position / _periodSamples;   // 0..1 inside the sweep
+                double rawFrac = _position / _periodSamples;   // 0..1 inside the sweep
+                double frac = _bidirectional
+                    ? (rawFrac <= 0.5 ? 2.0 * rawFrac : 2.0 * (1.0 - rawFrac))
+                    : rawFrac;
                 double f = _mode == SweepMode.Linear
                     ? _startHz + (_endHz - _startHz) * frac
                     : _startHz * Math.Pow(_endHz / _startHz, frac);
@@ -143,7 +165,11 @@ namespace Enf.OcsFFT.Core.Signals
         /// sweep (test helper) — linear in volts; a NaN end = the constant.</summary>
         public double AmplitudeAt(double timeSec)
         {
-            double frac = timeSec * SampleRateHz / _periodSamples;
+            double rawFrac = (timeSec * SampleRateHz / _periodSamples) % 1.0;
+            if (rawFrac < 0) rawFrac += 1.0;
+            double frac = _bidirectional
+                ? (rawFrac <= 0.5 ? 2.0 * rawFrac : 2.0 * (1.0 - rawFrac))
+                : rawFrac;
             return double.IsNaN(_amplitudeEnd)
                 ? _amplitude
                 : _amplitude + (_amplitudeEnd - _amplitude) * frac;

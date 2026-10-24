@@ -1,27 +1,27 @@
 ﻿// =====================================================================
 // Enf.OcsFFT — App / Views / MeasurementSuiteWindow.xaml.cs
 // ---------------------------------------------------------------------
-// R168 (S4+S5+S6): the measurement suite window. A pure VIEW over the
-// Core engines — ThresholdSet/ThresholdMath (the user's thresholds ARE
-// the measurement engine: apply a new set and the numbers move),
-// WaveHistogram (both directions: the samples and the per-cycle
-// periods DeepMeasure extracts), and MeasurementLog (limits, the
-// alarms feed, the CSV). The demo is the alternating-period trapezoid:
-// at 10/50/90 relative the rise and fall measure EXACTLY 8 samples,
-// and the horizontal histogram shows the 48/64-period jitter as two
-// bars — the round's two pins, visible on screen.
+// R168 / R177 / R179: Precision Measurement Suite workbench:
+//   * ThresholdSet + ThresholdMath + DeepMeasure.Analyze / AnalyzeWithThresholds
+//     so user Low/Mid/High thresholds (Relative % or Absolute V) drive every
+//     metric, histogram, horizontal guide line, and per-cycle trend plot.
+//   * Standardized SI X/Y axis units on BOTH Waveform and Trend charts,
+//     full 2D drag-pan + wheel zoom parity with Logic Analyzer, and
+//     default-off Capture Overview toggles.
 // =====================================================================
 
 using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using Microsoft.Win32;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Signals;
+using Enf.OcsFFT.Core.Units;
 using Enf.OcsFFT.Charting.Views;
 using Enf.OcsFFT.App.Services;
 
@@ -32,35 +32,50 @@ namespace Enf.OcsFFT.App.Views
         private const double DemoFs = 48000;
         private const int VerticalBins = 32;
         private const int HorizontalBins = 16;
-        private const int ChartMaxPoints = 4000;
+        private const int ChartMaxPoints = 32768;
 
         private ScopeTapHub.Tap _tap;
         private double[] _samples;
         private double _sampleRateHz = DemoFs;
         private string _sourceLabel = "synthetic demo";
         private ThresholdSet _thresholds = ThresholdSet.Relative10_50_90();
+        private bool _isDefault10_50_90 = true;
         private readonly MeasurementLog _log = new MeasurementLog();
-        // R191: the trend rides the SAME DeepMeasure pass the horizontal
-        // histogram uses — one extractor, three views (histogram, trend,
-        // the log).
         private DeepMeasureResult _deep;
         private TrendSeries _trend;
+        private double[] _trendTimesSec;
+
+        private bool _updatingModeBoxes;
+        private int _lastThresholdModeIndex;
+        private bool _updatingDepthUi;
+        private int _lastDepthModeIndex;
+        private bool _syncingXAxes;
+        private GridLength _leftDockWidth = new GridLength(320);
+        private GridLength _rightDockWidth = new GridLength(346);
 
         public MeasurementSuiteWindow()
         {
             InitializeComponent();
             _tap = ScopeTapHub.Subscribe();
 
-            // R199 (wave 2): titled axes + SI ticks + the scope's toolbar
             WaveChart.SetAxisStyle("Time (s)", "Voltage (V)",
                 AxisTickStyle.Si, AxisTickStyle.Si);
             WaveChart.AutoStickyZoom = true;
+            WaveChart.EnableMouseDragPan = true;
+            WaveChart.IsOverviewVisible = false;
             WaveZoomBar.Target = WaveChart;
-            TrendChart.SetAxisStyle("Cycle", "Value",
-                AxisTickStyle.Plain, AxisTickStyle.Plain);
+
+            TrendChart.SetAxisStyle("Time (s)", "Period (s)",
+                AxisTickStyle.Si, AxisTickStyle.Si);
             TrendChart.AutoStickyZoom = true;
+            TrendChart.EnableMouseDragPan = true;
+            TrendChart.IsOverviewVisible = false;
             TrendZoomBar.Target = TrendChart;
 
+            WaveChart.UserViewChanged += OnWaveViewportChanged;
+            WaveChart.ViewFit += OnWaveViewFit;
+            TrendChart.UserViewChanged += OnTrendViewportChanged;
+            TrendChart.ViewFit += OnTrendViewFit;
         }
 
         private void OnWindowClosed(object sender, EventArgs e)
@@ -73,23 +88,186 @@ namespace Enf.OcsFFT.App.Views
         }
 
         // ------------------------------------------------------------------
-        // capture (R177: real ScopeTapHub CH1/CH2, .enfcap, or deterministic demo)
+        // Dock toggles, Overview toggles & X-Axis synchronization
         // ------------------------------------------------------------------
-        private void OnCapture(object sender, RoutedEventArgs e)
+        private void OnToggleLeftDock(object sender, RoutedEventArgs e)
         {
-            double depth;
-            if (!double.TryParse((DepthBox.Text ?? "").Trim(), NumberStyles.Float,
-                CultureInfo.InvariantCulture, out depth) || depth < MeasurementDemo.MinimumDepth || depth > 4000000)
+            if (LeftStudioPanel == null) return;
+            bool open = LeftStudioPanel.Visibility != Visibility.Visible;
+            if (!open && LeftStudioCol.ActualWidth > 40) _leftDockWidth = new GridLength(LeftStudioCol.ActualWidth);
+            LeftStudioPanel.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            LeftStudioSplitter.Visibility = LeftStudioPanel.Visibility;
+            LeftSplitCol.Width = open ? GridLength.Auto : new GridLength(0);
+            LeftStudioCol.Width = open ? _leftDockWidth : new GridLength(0);
+            LeftDockToggle.Content = open ? "\u2715 Thresholds" : "\u2630 Thresholds";
+        }
+
+        private void OnToggleRightDock(object sender, RoutedEventArgs e)
+        {
+            if (RightStudioPanel == null) return;
+            bool open = RightStudioPanel.Visibility != Visibility.Visible;
+            if (!open && RightStudioCol.ActualWidth > 40) _rightDockWidth = new GridLength(RightStudioCol.ActualWidth);
+            RightStudioPanel.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            RightStudioSplitter.Visibility = RightStudioPanel.Visibility;
+            RightSplitCol.Width = open ? GridLength.Auto : new GridLength(0);
+            RightStudioCol.Width = open ? _rightDockWidth : new GridLength(0);
+            RightDockToggle.Content = open ? "\u2715 Hist & Log" : "\u2630 Hist & Log";
+        }
+
+        private void OnOverviewToggled(object sender, RoutedEventArgs e)
+        {
+            if (WaveChart != null && WaveOverviewCheck != null)
             {
-                MessageBox.Show(this, "Samples must be a number between "
+                WaveChart.IsOverviewVisible = WaveOverviewCheck.IsChecked == true;
+            }
+            if (TrendChart != null && TrendOverviewCheck != null)
+            {
+                TrendChart.IsOverviewVisible = TrendOverviewCheck.IsChecked == true;
+            }
+        }
+
+        private void OnGuidesToggled(object sender, RoutedEventArgs e)
+        {
+            if (_samples != null) UpdateWaveformGuides();
+        }
+
+        private void OnFitCharts(object sender, RoutedEventArgs e)
+        {
+            _syncingXAxes = true;
+            try
+            {
+                WaveChart.ZoomExtents();
+                TrendChart.ZoomExtents();
+            }
+            finally
+            {
+                _syncingXAxes = false;
+            }
+        }
+
+        private bool IsTimeTrendAxisSelected()
+        {
+            return TrendXAxisCombo == null || TrendXAxisCombo.SelectedIndex == 0;
+        }
+
+        private void OnWaveViewportChanged(object sender, EventArgs e)
+        {
+            if (_syncingXAxes || _samples == null || LinkTimeAxesCheck == null || LinkTimeAxesCheck.IsChecked != true || !IsTimeTrendAxisSelected()) return;
+            double x0, x1;
+            if (!WaveChart.TryGetVisibleXRange(out x0, out x1) || !(x1 > x0)) return;
+            _syncingXAxes = true;
+            try
+            {
+                TrendChart.SetXRange(x0, x1);
+            }
+            finally
+            {
+                _syncingXAxes = false;
+            }
+        }
+
+        private void OnWaveViewFit(object sender, EventArgs e)
+        {
+            if (_syncingXAxes || LinkTimeAxesCheck == null || LinkTimeAxesCheck.IsChecked != true || !IsTimeTrendAxisSelected()) return;
+            _syncingXAxes = true;
+            try { TrendChart.ZoomExtents(); }
+            finally { _syncingXAxes = false; }
+        }
+
+        private void OnTrendViewportChanged(object sender, EventArgs e)
+        {
+            if (_syncingXAxes || _samples == null || LinkTimeAxesCheck == null || LinkTimeAxesCheck.IsChecked != true || !IsTimeTrendAxisSelected()) return;
+            double x0, x1;
+            if (!TrendChart.TryGetVisibleXRange(out x0, out x1) || !(x1 > x0)) return;
+            _syncingXAxes = true;
+            try
+            {
+                WaveChart.SetXRange(x0, x1);
+            }
+            finally
+            {
+                _syncingXAxes = false;
+            }
+        }
+
+        private void OnTrendViewFit(object sender, EventArgs e)
+        {
+            if (_syncingXAxes || LinkTimeAxesCheck == null || LinkTimeAxesCheck.IsChecked != true || !IsTimeTrendAxisSelected()) return;
+            _syncingXAxes = true;
+            try { WaveChart.ZoomExtents(); }
+            finally { _syncingXAxes = false; }
+        }
+
+        // ------------------------------------------------------------------
+        // Depth mode (Samples vs Duration s / ms) & Capture
+        // ------------------------------------------------------------------
+        private double EffectiveRefSampleRate()
+        {
+            int src = SourceCombo != null ? SourceCombo.SelectedIndex : 0;
+            if (src == 0 || src == 1)
+            {
+                ScopeTapRunHeader h = ScopeTapHub.Current;
+                if (h != null && h.SampleRateHz > 0) return h.SampleRateHz;
+            }
+            return _sampleRateHz > 0 ? _sampleRateHz : DemoFs;
+        }
+
+        private void OnDepthModeChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (DepthModeCombo == null || DepthBox == null || _updatingDepthUi) return;
+            int newMode = DepthModeCombo.SelectedIndex;
+            double fs = EffectiveRefSampleRate();
+            double raw;
+            if (double.TryParse((DepthBox.Text ?? "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out raw) && raw > 0 && fs > 0)
+            {
+                double pts = _lastDepthModeIndex == 1 ? raw * fs
+                    : (_lastDepthModeIndex == 2 ? (raw * 1e-3) * fs : raw);
+                pts = Math.Max(MeasurementDemo.MinimumDepth, Math.Min(4000000.0, Math.Round(pts)));
+                _updatingDepthUi = true;
+                try
+                {
+                    if (newMode == 0) DepthBox.Text = ((int)pts).ToString(CultureInfo.InvariantCulture);
+                    else if (newMode == 1) DepthBox.Text = (pts / fs).ToString("0.######", CultureInfo.InvariantCulture);
+                    else DepthBox.Text = ((pts / fs) * 1e3).ToString("0.###", CultureInfo.InvariantCulture);
+                }
+                finally { _updatingDepthUi = false; }
+            }
+            _lastDepthModeIndex = newMode;
+        }
+
+        private bool TryResolveRequestedSamples(double sampleRateHz, out int want)
+        {
+            double raw;
+            int dMode = DepthModeCombo != null ? DepthModeCombo.SelectedIndex : 0;
+            if (!double.TryParse((DepthBox.Text ?? "").Trim(), NumberStyles.Float,
+                CultureInfo.InvariantCulture, out raw) || raw <= 0)
+            {
+                MessageBox.Show(this,
+                    dMode == 0
+                        ? ("Samples must be a number between " + MeasurementDemo.MinimumDepth + " and 4,000,000.")
+                        : "Duration must be a positive number (s or ms).",
+                    "Capture", MessageBoxButton.OK, MessageBoxImage.Warning);
+                want = 16384;
+                return false;
+            }
+            double pts = dMode == 1 ? raw * sampleRateHz
+                : (dMode == 2 ? (raw * 1e-3) * sampleRateHz : raw);
+            if (dMode == 0 && (pts < MeasurementDemo.MinimumDepth || pts > 4000000))
+            {
+                MessageBox.Show(this, "Samples must be between "
                     + MeasurementDemo.MinimumDepth.ToString(CultureInfo.InvariantCulture)
                     + " and 4,000,000.", "Capture",
                     MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
+                want = 16384;
+                return false;
             }
-            int want = (int)depth;
-            int mode = SourceCombo != null ? SourceCombo.SelectedIndex : 0;
+            want = (int)Math.Max(MeasurementDemo.MinimumDepth, Math.Min(4000000.0, Math.Round(pts)));
+            return true;
+        }
 
+        private void OnCapture(object sender, RoutedEventArgs e)
+        {
+            int mode = SourceCombo != null ? SourceCombo.SelectedIndex : 0;
             if (mode == 2)
             {
                 OnOpenEnfcap(sender, e);
@@ -105,7 +283,9 @@ namespace Enf.OcsFFT.App.Views
                     StatusText.Text = "Scope Live Tap (CH" + (ch + 1) + ") has no active run — start Oscilloscope first, or choose .enfcap / Synthetic Demo.";
                     return;
                 }
-                var buf = new double[want];
+                int tapWant;
+                if (!TryResolveRequestedSamples(header.SampleRateHz, out tapWant)) return;
+                var buf = new double[tapWant];
                 int got = ScopeTapHub.Channels[ch].SnapshotLatest(buf);
                 if (got < 16)
                 {
@@ -125,12 +305,14 @@ namespace Enf.OcsFFT.App.Views
                 _sampleRateHz = header.SampleRateHz;
                 _sourceLabel = "Scope Live Tap CH" + (ch + 1);
                 Render();
-                StatusText.Text = "captured " + _samples.Length.ToString("N0", CultureInfo.InvariantCulture)
-                    + " samples @ " + _sampleRateHz.ToString("0.##", CultureInfo.InvariantCulture)
-                    + " Hz — " + _sourceLabel;
+                StatusText.Text = "Captured " + _samples.Length.ToString("N0", CultureInfo.InvariantCulture)
+                    + " samples (" + EngineeringFormat.Format(_samples.Length / _sampleRateHz, "s") + ") @ "
+                    + EngineeringFormat.Format(_sampleRateHz, "S/s") + " — " + _sourceLabel;
                 return;
             }
 
+            int want;
+            if (!TryResolveRequestedSamples(DemoFs, out want)) return;
             try
             {
                 _samples = MeasurementDemo.Generate(DemoFs, want);
@@ -144,9 +326,9 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             Render();
-            StatusText.Text = "captured " + _samples.Length.ToString("N0", CultureInfo.InvariantCulture)
-                + " samples @ " + _sampleRateHz.ToString("0.##", CultureInfo.InvariantCulture)
-                + " Hz — " + _sourceLabel;
+            StatusText.Text = "Captured " + _samples.Length.ToString("N0", CultureInfo.InvariantCulture)
+                + " samples (" + EngineeringFormat.Format(_samples.Length / _sampleRateHz, "s") + ") @ "
+                + EngineeringFormat.Format(_sampleRateHz, "S/s") + " — " + _sourceLabel;
         }
 
         private void OnOpenEnfcap(object sender, RoutedEventArgs e)
@@ -175,9 +357,9 @@ namespace Enf.OcsFFT.App.Views
                 _sourceLabel = Path.GetFileName(dlg.FileName) + " (" + (a0.Name ?? "CH1") + ")";
                 if (SourceCombo != null) SourceCombo.SelectedIndex = 2;
                 Render();
-                StatusText.Text = "loaded " + _samples.Length.ToString("N0", CultureInfo.InvariantCulture)
-                    + " samples @ " + _sampleRateHz.ToString("0.##", CultureInfo.InvariantCulture)
-                    + " Hz — " + _sourceLabel;
+                StatusText.Text = "Loaded " + _samples.Length.ToString("N0", CultureInfo.InvariantCulture)
+                    + " samples (" + EngineeringFormat.Format(_samples.Length / _sampleRateHz, "s") + ") @ "
+                    + EngineeringFormat.Format(_sampleRateHz, "S/s") + " — " + _sourceLabel;
             }
             catch (Exception ex)
             {
@@ -187,12 +369,11 @@ namespace Enf.OcsFFT.App.Views
         }
 
         // ------------------------------------------------------------------
-        // R195 (the scan's B8): the rainflow count rides the captured
-        // trace - the four-point extraction, the count only.
+        // R195: Rainflow fatigue count (ASTM E1049 four-point extraction)
         // ------------------------------------------------------------------
         private void UpdateRainflow()
         {
-            if (RainflowText == null) return;   // during InitializeComponent
+            if (RainflowText == null) return;
             if (_samples == null || _samples.Length == 0)
             {
                 RainflowText.Text = "no capture yet";
@@ -201,33 +382,29 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 RainflowReport report = RainflowAnalysis.Analyze(_samples);
-                var sb = new System.Text.StringBuilder();
-                sb.Append("cycles   ").Append(report.FullCycles.ToString(CultureInfo.InvariantCulture))
+                var sb = new StringBuilder();
+                sb.Append("cycles: ").Append(report.FullCycles.ToString(CultureInfo.InvariantCulture))
                     .Append(" full + ").Append(report.HalfCycles.ToString(CultureInfo.InvariantCulture))
                     .Append(" half = ").Append(report.EquivalentCycles.ToString("0.##", CultureInfo.InvariantCulture))
-                    .Append(" equivalent · max range ").Append(report.MaxRange.ToString("0.###", CultureInfo.InvariantCulture))
+                    .Append(" eq\r\nmax range: ").Append(EngineeringFormat.Format(report.MaxRange, "V"))
                     .Append(" · ").Append(report.ReversalCount.ToString(CultureInfo.InvariantCulture))
                     .Append(" reversals");
-                // the five largest-range cycles, biggest first
                 var top = new List<RainflowCycle>(report.Cycles);
-                top.Sort(delegate(RainflowCycle a, RainflowCycle b)
+                top.Sort(delegate (RainflowCycle a, RainflowCycle b)
                 {
                     return b.Range.CompareTo(a.Range);
                 });
-                int shown = Math.Min(5, top.Count);
+                int shown = Math.Min(4, top.Count);
                 if (shown > 0)
                 {
-                    sb.Append("\r\ntop ranges   ");
+                    sb.Append("\r\ntop: ");
                     for (int i = 0; i < shown; i++)
                     {
                         if (i > 0) sb.Append(" · ");
-                        sb.Append(top[i].Range.ToString("0.###", CultureInfo.InvariantCulture))
-                            .Append(" @ mean ").Append(top[i].Mean.ToString("0.###", CultureInfo.InvariantCulture))
-                            .Append(" (×").Append(top[i].Count.ToString("0.#", CultureInfo.InvariantCulture))
-                            .Append(")");
+                        sb.Append(top[i].Range.ToString("0.###", CultureInfo.InvariantCulture)).Append(" V")
+                            .Append(" (×").Append(top[i].Count.ToString("0.#", CultureInfo.InvariantCulture)).Append(")");
                     }
                 }
-                sb.Append("\r\nthe count only — no S-N curve, no damage integral (bring your own Basquin/Miner math).");
                 RainflowText.Text = sb.ToString();
             }
             catch (ArgumentException ex)
@@ -237,15 +414,98 @@ namespace Enf.OcsFFT.App.Views
         }
 
         // ------------------------------------------------------------------
-        // thresholds — the S4 engine
+        // Thresholds (S4): auto-conversion between % and V + quick presets
         // ------------------------------------------------------------------
+        private void GetReferenceBounds(out double vmin, out double vmax)
+        {
+            if (_samples != null && _samples.Length > 0)
+            {
+                vmin = _samples[0];
+                vmax = _samples[0];
+                for (int i = 1; i < _samples.Length; i++)
+                {
+                    if (_samples[i] < vmin) vmin = _samples[i];
+                    if (_samples[i] > vmax) vmax = _samples[i];
+                }
+                if (vmax - vmin > 1e-9) return;
+            }
+            vmin = 0.0;
+            vmax = 3.3;
+        }
+
+        private void OnThresholdModeChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (ModeBox == null || LowBox == null || MidBox == null || HighBox == null || _updatingModeBoxes) return;
+            int newMode = ModeBox.SelectedIndex;
+            bool toAbs = newMode == 1;
+            if (LowLabel != null) LowLabel.Text = toAbs ? "Low (V)" : "Low (%)";
+            if (MidLabel != null) MidLabel.Text = toAbs ? "Mid (V)" : "Mid (%)";
+            if (HighLabel != null) HighLabel.Text = toAbs ? "High (V)" : "High (%)";
+
+            double l, m, h;
+            if (newMode != _lastThresholdModeIndex
+                && ParseBox(LowBox, out l) && ParseBox(MidBox, out m) && ParseBox(HighBox, out h))
+            {
+                double vmin, vmax;
+                GetReferenceBounds(out vmin, out vmax);
+                double span = vmax - vmin;
+                if (span > 1e-9)
+                {
+                    _updatingModeBoxes = true;
+                    try
+                    {
+                        if (toAbs)
+                        {
+                            LowBox.Text = (vmin + (l / 100.0) * span).ToString("0.####", CultureInfo.InvariantCulture);
+                            MidBox.Text = (vmin + (m / 100.0) * span).ToString("0.####", CultureInfo.InvariantCulture);
+                            HighBox.Text = (vmin + (h / 100.0) * span).ToString("0.####", CultureInfo.InvariantCulture);
+                        }
+                        else
+                        {
+                            double lp = Math.Max(0.1, Math.Min(99.7, 100.0 * (l - vmin) / span));
+                            double mp = Math.Max(lp + 0.1, Math.Min(99.8, 100.0 * (m - vmin) / span));
+                            double hp = Math.Max(mp + 0.1, Math.Min(99.9, 100.0 * (h - vmin) / span));
+                            LowBox.Text = lp.ToString("0.##", CultureInfo.InvariantCulture);
+                            MidBox.Text = mp.ToString("0.##", CultureInfo.InvariantCulture);
+                            HighBox.Text = hp.ToString("0.##", CultureInfo.InvariantCulture);
+                        }
+                    }
+                    finally { _updatingModeBoxes = false; }
+                }
+            }
+            _lastThresholdModeIndex = newMode;
+        }
+
+        private void ApplyPresetBoxes(bool absolute, string low, string mid, string high)
+        {
+            _updatingModeBoxes = true;
+            try
+            {
+                ModeBox.SelectedIndex = absolute ? 1 : 0;
+                _lastThresholdModeIndex = ModeBox.SelectedIndex;
+                if (LowLabel != null) LowLabel.Text = absolute ? "Low (V)" : "Low (%)";
+                if (MidLabel != null) MidLabel.Text = absolute ? "Mid (V)" : "Mid (%)";
+                if (HighLabel != null) HighLabel.Text = absolute ? "High (V)" : "High (%)";
+                LowBox.Text = low;
+                MidBox.Text = mid;
+                HighBox.Text = high;
+            }
+            finally { _updatingModeBoxes = false; }
+            OnApplyThresholds(this, new RoutedEventArgs());
+        }
+
+        private void OnPreset10_90(object sender, RoutedEventArgs e) { ApplyPresetBoxes(false, "10", "50", "90"); }
+        private void OnPreset20_80(object sender, RoutedEventArgs e) { ApplyPresetBoxes(false, "20", "50", "80"); }
+        private void OnPresetCmos33(object sender, RoutedEventArgs e) { ApplyPresetBoxes(true, "0.99", "1.65", "2.31"); }
+        private void OnPresetTtl(object sender, RoutedEventArgs e) { ApplyPresetBoxes(true, "0.8", "1.4", "2.0"); }
+
         private void OnApplyThresholds(object sender, RoutedEventArgs e)
         {
             bool absolute = ModeBox.SelectedIndex == 1;
             double low, mid, high;
             if (!ParseBox(LowBox, out low) || !ParseBox(MidBox, out mid) || !ParseBox(HighBox, out high))
             {
-                MessageBox.Show(this, "The thresholds must be numbers.", "Thresholds",
+                MessageBox.Show(this, "Thresholds (Low, Mid, High) must be valid numbers.", "Thresholds",
                     MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
@@ -254,6 +514,10 @@ namespace Enf.OcsFFT.App.Views
                 _thresholds = absolute
                     ? ThresholdSet.Absolute(low, mid, high)
                     : ThresholdSet.Relative(low, mid, high);
+                _isDefault10_50_90 = !absolute
+                    && Math.Abs(low - 10.0) < 1e-9
+                    && Math.Abs(mid - 50.0) < 1e-9
+                    && Math.Abs(high - 90.0) < 1e-9;
             }
             catch (Exception ex)
             {
@@ -264,10 +528,15 @@ namespace Enf.OcsFFT.App.Views
             if (_samples != null)
             {
                 Render();
+                StatusText.Text = "Applied thresholds ("
+                    + (absolute ? "Absolute V" : "Relative %") + ": "
+                    + low.ToString("0.###", CultureInfo.InvariantCulture) + " / "
+                    + mid.ToString("0.###", CultureInfo.InvariantCulture) + " / "
+                    + high.ToString("0.###", CultureInfo.InvariantCulture) + ") — all metrics, histograms & trend updated.";
             }
             else
             {
-                StatusText.Text = "thresholds applied — capture a waveform to measure";
+                StatusText.Text = "Thresholds armed — capture or open a waveform to measure.";
             }
         }
 
@@ -277,56 +546,117 @@ namespace Enf.OcsFFT.App.Views
                 CultureInfo.InvariantCulture, out value);
         }
 
+        private void UpdateWaveformGuides()
+        {
+            if (WaveChart == null || _samples == null || _samples.Length == 0) return;
+            WaveChart.ClearMarkers();
+            if (ThresholdGuidesCheck != null && ThresholdGuidesCheck.IsChecked != true) return;
+            double vmin, vmax;
+            GetReferenceBounds(out vmin, out vmax);
+            double lo, mid, hi;
+            _thresholds.Levels(vmin, vmax, out lo, out mid, out hi);
+            WaveChart.SetHorizontalGuides(
+                new double[] { mid, lo, hi },
+                new string[]
+                {
+                    "Mid " + FormatVolts(mid) + " V",
+                    "Low " + FormatVolts(lo) + " V",
+                    "High " + FormatVolts(hi) + " V"
+                },
+                new bool[] { true, false, true });
+        }
+
         // ------------------------------------------------------------------
-        // the render — measurements, histograms, alarms
+        // Render — waveform, thresholded + multi-cycle stats, histograms, trend
         // ------------------------------------------------------------------
         private void Render()
         {
-            UpdateRainflow();   // R195: the rainflow count rides the capture
-            if (_samples == null) return;
+            UpdateRainflow();
+            if (_samples == null || _samples.Length == 0) return;
             int last = _samples.Length - 1;
 
-            // the waveform
-            WaveChart.SetLineData(0, _samples, _sampleRateHz, ChartMaxPoints);
+            _syncingXAxes = true;
+            try
+            {
+                WaveChart.SetLineData(0, _samples, _sampleRateHz, Math.Max(ChartMaxPoints, Math.Min(262144, _samples.Length)));
+                UpdateWaveformGuides();
+                WaveChart.ZoomExtents();
+            }
+            finally
+            {
+                _syncingXAxes = false;
+            }
 
-            // the thresholded measurements (the full window, one gate)
+            // DeepMeasure: canonical 10/50/90 law when default, threshold-driven law when custom
+            DeepMeasureResult deep = _isDefault10_50_90
+                ? DeepMeasure.Analyze(_samples, _sampleRateHz)
+                : DeepMeasure.AnalyzeWithThresholds(_samples, _sampleRateHz, _thresholds);
+            _deep = deep;
+
+            // ThresholdMath single-edge/cycle + robust multi-cycle fallback when sample[0] starts mid-edge
             double rise = ThresholdMath.RiseTime(_samples, _sampleRateHz, 0, last, _thresholds);
             double fall = ThresholdMath.FallTime(_samples, _sampleRateHz, 0, last, _thresholds);
             double posWidth = ThresholdMath.PositiveWidth(_samples, _sampleRateHz, 0, last, _thresholds);
             double negWidth = ThresholdMath.NegativeWidth(_samples, _sampleRateHz, 0, last, _thresholds);
             double duty = ThresholdMath.DutyCycle(_samples, _sampleRateHz, 0, last, _thresholds);
-            RiseText.Text = FormatSeconds(rise);
-            FallText.Text = FormatSeconds(fall);
+
+            double meanPeriod = double.NaN, meanFreq = double.NaN, meanDuty = double.NaN;
+            double meanRise = double.NaN, meanFall = double.NaN;
+            if (deep.Cycles != null && deep.Cycles.Count > 0)
+            {
+                double pSum = 0.0, dSum = 0.0, rSum = 0.0, fSum = 0.0;
+                int dN = 0, rN = 0, fN = 0;
+                for (int i = 0; i < deep.Cycles.Count; i++)
+                {
+                    DeepCycle c = deep.Cycles[i];
+                    pSum += c.PeriodSeconds;
+                    if (c.Duty.HasValue) { dSum += c.Duty.Value; dN++; }
+                    if (c.RiseSeconds.HasValue) { rSum += c.RiseSeconds.Value; rN++; }
+                    if (c.FallSeconds.HasValue) { fSum += c.FallSeconds.Value; fN++; }
+                }
+                meanPeriod = pSum / deep.Cycles.Count;
+                if (meanPeriod > 0) meanFreq = 1.0 / meanPeriod;
+                if (dN > 0) meanDuty = dSum / dN;
+                if (rN > 0) meanRise = rSum / rN;
+                if (fN > 0) meanFall = fSum / fN;
+
+                if (double.IsNaN(rise) && !double.IsNaN(meanRise)) rise = meanRise;
+                if (double.IsNaN(fall) && !double.IsNaN(meanFall)) fall = meanFall;
+                if (double.IsNaN(duty) && !double.IsNaN(meanDuty)) duty = meanDuty;
+                if (double.IsNaN(posWidth) && !double.IsNaN(meanPeriod) && !double.IsNaN(duty)) posWidth = meanPeriod * duty;
+                if (double.IsNaN(negWidth) && !double.IsNaN(meanPeriod) && !double.IsNaN(duty)) negWidth = meanPeriod * (1.0 - duty);
+            }
+
+            if (FreqText != null) FreqText.Text = double.IsNaN(meanFreq) ? "—" : EngineeringFormat.Format(meanFreq, "Hz");
+            if (PeriodText != null) PeriodText.Text = FormatSeconds(meanPeriod);
+            DutyText.Text = double.IsNaN(duty) ? "—" : (duty * 100.0).ToString("0.###", CultureInfo.InvariantCulture) + " %";
+            RiseText.Text = FormatSeconds(rise)
+                + (!double.IsNaN(meanRise) && deep.CycleCount > 1 ? " (avg " + FormatSeconds(meanRise) + ")" : "");
+            FallText.Text = FormatSeconds(fall)
+                + (!double.IsNaN(meanFall) && deep.CycleCount > 1 ? " (avg " + FormatSeconds(meanFall) + ")" : "");
             PosWidthText.Text = FormatSeconds(posWidth);
             NegWidthText.Text = FormatSeconds(negWidth);
-            DutyText.Text = double.IsNaN(duty) ? "—" : duty.ToString("0.####", CultureInfo.InvariantCulture);
+            if (VppText != null) VppText.Text = EngineeringFormat.Format(deep.Vpp, "Vpp")
+                + " [" + FormatVolts(deep.Vmin) + " .. " + FormatVolts(deep.Vmax) + " V]";
+            if (MeanRmsText != null) MeanRmsText.Text = EngineeringFormat.Format(deep.Mean, "V")
+                + "  /  " + EngineeringFormat.Format(deep.Rms, "Vrms");
+            if (CycleSummaryText != null) CycleSummaryText.Text = deep.CycleCount.ToString("N0", CultureInfo.InvariantCulture)
+                + " complete cycles in " + EngineeringFormat.Format(_samples.Length / _sampleRateHz, "s");
 
-            // the resolved levels readout (what the thresholds mean on THIS waveform)
-            double vmin = double.PositiveInfinity, vmax = double.NegativeInfinity;
-            for (int i = 0; i < _samples.Length; i++)
-            {
-                if (_samples[i] < vmin) vmin = _samples[i];
-                if (_samples[i] > vmax) vmax = _samples[i];
-            }
             double lo, mid, hi;
-            _thresholds.Levels(vmin, vmax, out lo, out mid, out hi);
-            LevelsText.Text = "levels: " + FormatVolts(lo) + " / " + FormatVolts(mid) + " / " + FormatVolts(hi)
-                + (_thresholds.IsAbsolute ? " V (absolute)" : " V (relative to "
-                    + FormatVolts(vmin) + ".." + FormatVolts(vmax) + ")");
+            _thresholds.Levels(deep.Vmin, deep.Vmax, out lo, out mid, out hi);
+            LevelsText.Text = "Resolved: Low " + FormatVolts(lo) + " V · Mid " + FormatVolts(mid) + " V · High " + FormatVolts(hi) + " V"
+                + (_thresholds.IsAbsolute ? " (absolute)" : " (relative to " + FormatVolts(deep.Vmin) + ".." + FormatVolts(deep.Vmax) + " V)");
 
-            // the vertical histogram — the sample distribution
+            // Vertical histogram (Voltage V)
             WaveHistogram vertical = WaveHistogram.Build(_samples, VerticalBins);
-            DrawBars(VerticalCanvas, vertical);
-            VerticalStatsText.Text = vertical.TotalCount.ToString(CultureInfo.InvariantCulture)
-                + " samples · mode " + FormatVolts(vertical.ModeLevel) + " V (bin "
-                + vertical.ModeIndex.ToString(CultureInfo.InvariantCulture) + ", "
-                + vertical.ModeCount.ToString(CultureInfo.InvariantCulture) + " hits) · mean "
-                + FormatVolts(vertical.Mean) + " V · σ " + FormatVolts(vertical.StdDev)
+            DrawBars(VerticalCanvas, vertical, true);
+            VerticalStatsText.Text = vertical.TotalCount.ToString("N0", CultureInfo.InvariantCulture)
+                + " pts · mode " + FormatVolts(vertical.ModeLevel) + " V · mean "
+                + FormatVolts(vertical.Mean) + " V · \u03c3 " + FormatVolts(vertical.StdDev)
                 + " V · median " + FormatVolts(vertical.MedianLevel) + " V";
 
-            // the horizontal histogram — the per-cycle period distribution
-            DeepMeasureResult deep = DeepMeasure.Analyze(_samples, _sampleRateHz);
-            _deep = deep;
+            // Horizontal histogram (Period s)
             var periods = new List<double>();
             foreach (DeepCycle cycle in deep.Cycles)
             {
@@ -335,17 +665,16 @@ namespace Enf.OcsFFT.App.Views
             if (periods.Count > 0)
             {
                 WaveHistogram horizontal = WaveHistogram.Build(periods.ToArray(), HorizontalBins);
-                DrawBars(HorizontalCanvas, horizontal);
-                HorizontalStatsText.Text = deep.CycleCount.ToString(CultureInfo.InvariantCulture)
-                    + " complete cycles · mode " + FormatSeconds(horizontal.ModeLevel)
+                DrawBars(HorizontalCanvas, horizontal, false);
+                HorizontalStatsText.Text = deep.CycleCount.ToString("N0", CultureInfo.InvariantCulture)
+                    + " cycles · mode " + FormatSeconds(horizontal.ModeLevel)
                     + " · mean " + FormatSeconds(horizontal.Mean)
-                    + " · σ " + FormatSeconds(horizontal.StdDev)
-                    + " (" + _sourceLabel + ")";
+                    + " · \u03c3 " + FormatSeconds(horizontal.StdDev);
             }
             else
             {
                 HorizontalCanvas.Children.Clear();
-                HorizontalStatsText.Text = "no complete cycle in the window";
+                HorizontalStatsText.Text = "no complete cycle in the window (check threshold levels)";
             }
 
             RefreshLogReadout();
@@ -353,18 +682,71 @@ namespace Enf.OcsFFT.App.Views
         }
 
         // ------------------------------------------------------------------
-        // R191: the measurement trend (the S7 engine)
+        // R191 / R179: Standardized Per-Cycle Measurement Trend
         // ------------------------------------------------------------------
+        private string SelectedTrendMetric()
+        {
+            if (TrendMetricCombo == null) return "period";
+            var item = TrendMetricCombo.SelectedItem as ComboBoxItem;
+            if (item != null && item.Content != null)
+            {
+                string s = item.Content.ToString().Trim();
+                if (s.Length > 0) return s;
+            }
+            return TrendMetricCombo.Text != null && TrendMetricCombo.Text.Trim().Length > 0
+                ? TrendMetricCombo.Text.Trim() : "period";
+        }
+
+        private static void TrendMetricAxisSpec(string metric, out string yTitle, out AxisTickStyle yStyle, out double scale, out string statUnit)
+        {
+            scale = 1.0;
+            yStyle = AxisTickStyle.Si;
+            string m = (metric ?? "period").ToLowerInvariant();
+            switch (m)
+            {
+                case "period":
+                    yTitle = "Period (s)"; statUnit = "s"; break;
+                case "frequency":
+                    yTitle = "Frequency (Hz)"; statUnit = "Hz"; break;
+                case "duty":
+                    yTitle = "Duty (%)"; yStyle = AxisTickStyle.Plain; scale = 100.0; statUnit = "%"; break;
+                case "rise":
+                    yTitle = "Rise Time (s)"; statUnit = "s"; break;
+                case "fall":
+                    yTitle = "Fall Time (s)"; statUnit = "s"; break;
+                case "vpp":
+                    yTitle = "Cycle Amplitude (Vpp)"; statUnit = "Vpp"; break;
+                case "mean":
+                    yTitle = "Cycle Mean (V)"; statUnit = "V"; break;
+                case "rms":
+                    yTitle = "Cycle RMS (Vrms)"; statUnit = "Vrms"; break;
+                default:
+                    yTitle = "Value"; yStyle = AxisTickStyle.Plain; statUnit = ""; break;
+            }
+        }
+
+        private static string FormatTrendStat(double val, string statUnit)
+        {
+            if (double.IsNaN(val) || double.IsInfinity(val)) return "—";
+            if (statUnit == "%") return val.ToString("0.###", CultureInfo.InvariantCulture) + " %";
+            if (statUnit == "s") return FormatSeconds(val);
+            if (statUnit.Length > 0) return EngineeringFormat.Format(val, statUnit);
+            return val.ToString("0.######", CultureInfo.InvariantCulture);
+        }
+
         private void UpdateTrend()
         {
-            if (TrendStatsText == null || TrendChart == null) return;   // during InitializeComponent
-            if (_deep == null)
+            if (TrendStatsText == null || TrendChart == null) return;
+            if (_deep == null || _deep.Cycles == null || _deep.Cycles.Count == 0)
             {
-                TrendStatsText.Text = "no capture yet";
+                _trend = null;
+                _trendTimesSec = null;
+                TrendChart.ClearAll();
+                TrendStatsText.Text = _samples == null ? "no capture yet" : "0 complete cycles for current thresholds";
                 return;
             }
-            string metric = TrendMetricCombo.SelectedIndex >= 0 && TrendMetricCombo.Text != null
-                ? TrendMetricCombo.Text.Trim() : "period";
+
+            string metric = SelectedTrendMetric();
             try
             {
                 _trend = TrendSeries.Build(_deep.Cycles, metric);
@@ -372,42 +754,72 @@ namespace Enf.OcsFFT.App.Views
             catch (Exception ex)
             {
                 _trend = null;
+                _trendTimesSec = null;
                 TrendChart.ClearAll();
                 TrendStatsText.Text = ex.Message;
                 return;
             }
+
+            string yTitle;
+            AxisTickStyle yStyle;
+            double yScale;
+            string statUnit;
+            TrendMetricAxisSpec(metric, out yTitle, out yStyle, out yScale, out statUnit);
+
+            bool useTimeX = IsTimeTrendAxisSelected();
+            string xTitle = useTimeX ? "Time (s)" : "Cycle (#)";
+            AxisTickStyle xStyle = useTimeX ? AxisTickStyle.Si : AxisTickStyle.Plain;
+
             int count = _trend.Count;
             var xs = new double[count];
+            var ys = new double[count];
+            _trendTimesSec = new double[count];
             for (int i = 0; i < count; i++)
             {
-                xs[i] = _trend.CycleIndices[i];
+                int cycIdx = _trend.CycleIndices[i];
+                double tSec = (cycIdx >= 0 && cycIdx < _deep.Cycles.Count && _sampleRateHz > 0)
+                    ? (_deep.Cycles[cycIdx].StartIndex / _sampleRateHz)
+                    : cycIdx;
+                _trendTimesSec[i] = tSec;
+                xs[i] = useTimeX ? tSec : cycIdx;
+                ys[i] = _trend.Values[i] * yScale;
             }
-            TrendChart.SetParametricData(0, xs, _trend.Values);
-            // R199: the trend's Y axis follows the metric's unit
-            if (metric.IndexOf("period", StringComparison.OrdinalIgnoreCase) >= 0)
+
+            _syncingXAxes = true;
+            try
             {
-                TrendChart.SetAxisStyle("Cycle", "Period (s)",
-                    AxisTickStyle.Plain, AxisTickStyle.Si);
+                TrendChart.SetAxisStyle(xTitle, yTitle, xStyle, yStyle);
+                if (count > 0)
+                {
+                    TrendChart.SetParametricData(0, xs, ys);
+                    TrendChart.ZoomExtents();
+                    if (useTimeX && _samples != null && _sampleRateHz > 0)
+                    {
+                        double w0, w1;
+                        if (LinkTimeAxesCheck != null && LinkTimeAxesCheck.IsChecked == true && WaveChart.TryGetVisibleXRange(out w0, out w1) && w1 > w0)
+                        {
+                            TrendChart.SetXRange(w0, w1);
+                        }
+                    }
+                }
+                else
+                {
+                    TrendChart.ClearAll();
+                }
             }
-            else if (metric.IndexOf("frequency", StringComparison.OrdinalIgnoreCase) >= 0)
+            finally
             {
-                TrendChart.SetAxisStyle("Cycle", "Frequency (Hz)",
-                    AxisTickStyle.Plain, AxisTickStyle.Si);
+                _syncingXAxes = false;
             }
-            else if (metric.IndexOf("duty", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                TrendChart.SetAxisStyle("Cycle", "Duty (fraction)",
-                    AxisTickStyle.Plain, AxisTickStyle.Plain);
-            }
-            TrendStatsText.Text = metric + " · " + count.ToString(CultureInfo.InvariantCulture)
+
+            TrendStatsText.Text = metric + " · " + count.ToString("N0", CultureInfo.InvariantCulture)
                 + " cycles" + (_trend.SkippedCount > 0
-                    ? " · " + _trend.SkippedCount.ToString(CultureInfo.InvariantCulture)
-                        + " skipped (no value)"
+                    ? " (" + _trend.SkippedCount.ToString(CultureInfo.InvariantCulture) + " skipped)"
                     : "")
-                + " · min " + FormatTrend(_trend.Min)
-                + " · max " + FormatTrend(_trend.Max)
-                + " · mean " + FormatTrend(_trend.Mean)
-                + " · σ " + FormatTrend(_trend.StdDev);
+                + " · min " + FormatTrendStat(_trend.Min * yScale, statUnit)
+                + " · max " + FormatTrendStat(_trend.Max * yScale, statUnit)
+                + " · mean " + FormatTrendStat(_trend.Mean * yScale, statUnit)
+                + " · \u03c3 " + FormatTrendStat(_trend.StdDev * yScale, statUnit);
         }
 
         private void OnTrendMetricChanged(object sender, SelectionChangedEventArgs e)
@@ -417,13 +829,13 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnSaveTrendCsv(object sender, RoutedEventArgs e)
         {
-            if (_trend == null)
+            if (_trend == null || _trend.Count == 0)
             {
-                StatusText.Text = "No trend to save yet — capture a waveform first.";
+                StatusText.Text = "No trend data to save yet — capture a waveform first.";
                 return;
             }
-            string metric = TrendMetricCombo.Text != null ? TrendMetricCombo.Text.Trim() : "period";
-            var dialog = new Microsoft.Win32.SaveFileDialog
+            string metric = SelectedTrendMetric();
+            var dialog = new SaveFileDialog
             {
                 Filter = "CSV trend (*.csv)|*.csv|All files|*.*",
                 FileName = "trend-" + metric + "-"
@@ -432,21 +844,19 @@ namespace Enf.OcsFFT.App.Views
             if (dialog.ShowDialog(this) != true) return;
             try
             {
-                var builder = new System.Text.StringBuilder();
-                builder.Append("cycle_index,");
-                builder.Append(metric);
-                builder.Append("\n");
+                var builder = new StringBuilder();
+                builder.Append("cycle_index,time_s,").Append(metric).Append("\n");
                 for (int i = 0; i < _trend.Count; i++)
                 {
-                    builder.Append(_trend.CycleIndices[i].ToString(
-                        CultureInfo.InvariantCulture));
-                    builder.Append(',');
-                    builder.Append(_trend.Values[i].ToString("R",
-                        CultureInfo.InvariantCulture));
-                    builder.Append("\n");
+                    double tSec = (_trendTimesSec != null && i < _trendTimesSec.Length) ? _trendTimesSec[i] : 0.0;
+                    builder.Append(_trend.CycleIndices[i].ToString(CultureInfo.InvariantCulture))
+                        .Append(',')
+                        .Append(tSec.ToString("R", CultureInfo.InvariantCulture))
+                        .Append(',')
+                        .Append(_trend.Values[i].ToString("R", CultureInfo.InvariantCulture))
+                        .Append("\n");
                 }
-                File.WriteAllText(dialog.FileName, builder.ToString(),
-                    new System.Text.UTF8Encoding(true));   // BOM: Excel opens it clean
+                File.WriteAllText(dialog.FileName, builder.ToString(), new UTF8Encoding(true));
                 StatusText.Text = "Trend saved: " + dialog.FileName;
             }
             catch (Exception ex)
@@ -455,18 +865,13 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        private static string FormatTrend(double value)
-        {
-            return value.ToString("0.######", CultureInfo.InvariantCulture);
-        }
-
         // ------------------------------------------------------------------
-        // the bar drawing (a plain Canvas — no chart control needed)
+        // Histogram canvas drawing (unit-aware X endpoint labels: V vs s)
         // ------------------------------------------------------------------
-        private void DrawBars(Canvas canvas, WaveHistogram histogram)
+        private void DrawBars(Canvas canvas, WaveHistogram histogram, bool isVoltage)
         {
             canvas.Children.Clear();
-            if (canvas.ActualWidth < 20 || canvas.ActualHeight < 20 || histogram.TotalCount == 0) return;
+            if (canvas.ActualWidth < 20 || canvas.ActualHeight < 20 || histogram.TotalCount == 0 || histogram.ModeCount == 0) return;
 
             double left = 6, right = 6, top = 6, bottom = 16;
             double plotWidth = canvas.ActualWidth - left - right;
@@ -492,9 +897,12 @@ namespace Enf.OcsFFT.App.Views
                 canvas.Children.Add(bar);
             }
 
+            string lowStr = isVoltage ? (FormatVolts(histogram.Low) + " V") : FormatSeconds(histogram.Low);
+            string highStr = isVoltage ? (FormatVolts(histogram.High) + " V") : FormatSeconds(histogram.High);
+
             var lowLabel = new TextBlock
             {
-                Text = FormatVolts(histogram.Low),
+                Text = lowStr,
                 Foreground = labelBrush,
                 FontSize = 10
             };
@@ -504,7 +912,7 @@ namespace Enf.OcsFFT.App.Views
 
             var highLabel = new TextBlock
             {
-                Text = FormatVolts(histogram.High),
+                Text = highStr,
                 Foreground = labelBrush,
                 FontSize = 10
             };
@@ -519,50 +927,72 @@ namespace Enf.OcsFFT.App.Views
             if (_samples == null) return;
             try
             {
-                DrawBars(VerticalCanvas, WaveHistogram.Build(_samples, VerticalBins));
-                DeepMeasureResult deep = DeepMeasure.Analyze(_samples, _sampleRateHz);
-                var periods = new List<double>();
-                foreach (DeepCycle cycle in deep.Cycles)
+                DrawBars(VerticalCanvas, WaveHistogram.Build(_samples, VerticalBins), true);
+                if (_deep != null && _deep.Cycles != null && _deep.Cycles.Count > 0)
                 {
-                    periods.Add(cycle.PeriodSeconds);
-                }
-                if (periods.Count > 0)
-                {
-                    DrawBars(HorizontalCanvas, WaveHistogram.Build(periods.ToArray(), HorizontalBins));
+                    var periods = new List<double>();
+                    foreach (DeepCycle cycle in _deep.Cycles) periods.Add(cycle.PeriodSeconds);
+                    DrawBars(HorizontalCanvas, WaveHistogram.Build(periods.ToArray(), HorizontalBins), false);
                 }
             }
             catch
             {
-                // a resize during a torn state must not crash the window
+                // resize during torn state ignored safely
             }
         }
 
         // ------------------------------------------------------------------
-        // the log (S6)
+        // Measurement Log & Limit Alarms (S6)
         // ------------------------------------------------------------------
         private void OnLog(object sender, RoutedEventArgs e)
         {
             if (_samples == null)
             {
-                MessageBox.Show(this, "Capture a waveform first.", "Log",
+                MessageBox.Show(this, "Capture or open a waveform first.", "Log",
                     MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
             double? minLimit = ParseLimit(MinLimitBox);
             double? maxLimit = ParseLimit(MaxLimitBox);
             int last = _samples.Length - 1;
+            int targetIdx = LogTargetCombo != null ? LogTargetCombo.SelectedIndex : 0;
+            double stampSec = _log.Entries.Count;
             int logged = 0;
+
+            double rise = ThresholdMath.RiseTime(_samples, _sampleRateHz, 0, last, _thresholds);
+            double fall = ThresholdMath.FallTime(_samples, _sampleRateHz, 0, last, _thresholds);
+            double posW = ThresholdMath.PositiveWidth(_samples, _sampleRateHz, 0, last, _thresholds);
+            double negW = ThresholdMath.NegativeWidth(_samples, _sampleRateHz, 0, last, _thresholds);
+            double duty = ThresholdMath.DutyCycle(_samples, _sampleRateHz, 0, last, _thresholds);
+            double meanPeriod = double.NaN, meanFreq = double.NaN;
+            if (_deep != null && _deep.Cycles != null && _deep.Cycles.Count > 0)
+            {
+                double pSum = 0.0;
+                foreach (DeepCycle c in _deep.Cycles) pSum += c.PeriodSeconds;
+                meanPeriod = pSum / _deep.Cycles.Count;
+                if (meanPeriod > 0) meanFreq = 1.0 / meanPeriod;
+                if (double.IsNaN(rise) && _deep.Cycles[0].RiseSeconds.HasValue) rise = _deep.Cycles[0].RiseSeconds.Value;
+                if (double.IsNaN(fall) && _deep.Cycles[0].FallSeconds.HasValue) fall = _deep.Cycles[0].FallSeconds.Value;
+                if (double.IsNaN(duty) && _deep.Cycles[0].Duty.HasValue) duty = _deep.Cycles[0].Duty.Value;
+            }
+
             try
             {
-                LogOne("Rise", ThresholdMath.RiseTime(_samples, _sampleRateHz, 0, last, _thresholds), minLimit, maxLimit, ref logged);
-                LogOne("Fall", ThresholdMath.FallTime(_samples, _sampleRateHz, 0, last, _thresholds), minLimit, maxLimit, ref logged);
-                LogOne("Width+", ThresholdMath.PositiveWidth(_samples, _sampleRateHz, 0, last, _thresholds), minLimit, maxLimit, ref logged);
-                LogOne("Width-", ThresholdMath.NegativeWidth(_samples, _sampleRateHz, 0, last, _thresholds), minLimit, maxLimit, ref logged);
-                double duty = ThresholdMath.DutyCycle(_samples, _sampleRateHz, 0, last, _thresholds);
-                if (!double.IsNaN(duty))
+                switch (targetIdx)
                 {
-                    _log.Add(0.0, "Duty", duty, minLimit, maxLimit);
-                    logged++;
+                    case 1: LogOne(stampSec, "Frequency (Hz)", meanFreq, minLimit, maxLimit, ref logged); break;
+                    case 2: LogOne(stampSec, "Period (s)", meanPeriod, minLimit, maxLimit, ref logged); break;
+                    case 3: LogOne(stampSec, "Duty (%)", double.IsNaN(duty) ? double.NaN : duty * 100.0, minLimit, maxLimit, ref logged); break;
+                    case 4: LogOne(stampSec, "Rise (s)", rise, minLimit, maxLimit, ref logged); break;
+                    case 5: LogOne(stampSec, "Fall (s)", fall, minLimit, maxLimit, ref logged); break;
+                    case 6: LogOne(stampSec, "Vpp (V)", _deep != null ? _deep.Vpp : double.NaN, minLimit, maxLimit, ref logged); break;
+                    default:
+                        LogOne(stampSec, "Rise (s)", rise, minLimit, maxLimit, ref logged);
+                        LogOne(stampSec, "Fall (s)", fall, minLimit, maxLimit, ref logged);
+                        LogOne(stampSec, "Width+ (s)", posW, minLimit, maxLimit, ref logged);
+                        LogOne(stampSec, "Width- (s)", negW, minLimit, maxLimit, ref logged);
+                        LogOne(stampSec, "Duty (%)", double.IsNaN(duty) ? double.NaN : duty * 100.0, minLimit, maxLimit, ref logged);
+                        break;
                 }
             }
             catch (Exception ex)
@@ -571,19 +1001,27 @@ namespace Enf.OcsFFT.App.Views
                     MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
-            StatusText.Text = "logged " + logged.ToString(CultureInfo.InvariantCulture)
-                + " measurements with limits ("
-                + (minLimit == null ? "-inf" : minLimit.Value.ToString("0.######", CultureInfo.InvariantCulture))
+
+            StatusText.Text = "Logged " + logged.ToString(CultureInfo.InvariantCulture)
+                + " measurement(s) with limits ["
+                + (minLimit == null ? "-\u221e" : minLimit.Value.ToString("0.######", CultureInfo.InvariantCulture))
                 + " .. "
-                + (maxLimit == null ? "+inf" : maxLimit.Value.ToString("0.######", CultureInfo.InvariantCulture))
-                + ")";
+                + (maxLimit == null ? "+\u221e" : maxLimit.Value.ToString("0.######", CultureInfo.InvariantCulture))
+                + "]";
             RefreshLogReadout();
         }
 
-        private void LogOne(string label, double value, double? minLimit, double? maxLimit, ref int logged)
+        private void OnClearLog(object sender, RoutedEventArgs e)
         {
-            if (double.IsNaN(value)) return;   // an absent measurement is not logged, not invented
-            _log.Add(0.0, label, value, minLimit, maxLimit);
+            _log.Entries.Clear();
+            RefreshLogReadout();
+            StatusText.Text = "Measurement log cleared.";
+        }
+
+        private void LogOne(double timeSec, string label, double value, double? minLimit, double? maxLimit, ref int logged)
+        {
+            if (double.IsNaN(value) || double.IsInfinity(value)) return;
+            _log.Add(timeSec, label, value, minLimit, maxLimit);
             logged++;
         }
 
@@ -600,18 +1038,27 @@ namespace Enf.OcsFFT.App.Views
 
         private void RefreshLogReadout()
         {
+            IList<MeasurementLogEntry> alarms = _log.Alarms();
             LogCountText.Text = _log.Entries.Count.ToString(CultureInfo.InvariantCulture)
-                + " entries · " + _log.Alarms().Count.ToString(CultureInfo.InvariantCulture) + " alarms";
+                + " entries · " + alarms.Count.ToString(CultureInfo.InvariantCulture) + " alarms";
             AlarmsList.Items.Clear();
-            foreach (MeasurementLogEntry alarm in _log.Alarms())
+            // Show alarms first, then recent pass entries so the log list is always informative
+            for (int i = alarms.Count - 1; i >= 0; i--)
             {
-                AlarmsList.Items.Add("#" + alarm.Index.ToString(CultureInfo.InvariantCulture)
-                    + "  " + alarm.Label + " = " + alarm.Value.ToString("0.######", CultureInfo.InvariantCulture)
-                    + "  (limits "
-                    + (alarm.MinLimit == null ? "-inf" : alarm.MinLimit.Value.ToString("0.######", CultureInfo.InvariantCulture))
-                    + " .. "
-                    + (alarm.MaxLimit == null ? "+inf" : alarm.MaxLimit.Value.ToString("0.######", CultureInfo.InvariantCulture))
-                    + ") — ALARM");
+                MeasurementLogEntry alarm = alarms[i];
+                AlarmsList.Items.Add("[ALARM] #" + alarm.Index.ToString(CultureInfo.InvariantCulture)
+                    + " " + alarm.Label + " = " + alarm.Value.ToString("0.######", CultureInfo.InvariantCulture)
+                    + " [" + (alarm.MinLimit == null ? "-\u221e" : alarm.MinLimit.Value.ToString("0.####", CultureInfo.InvariantCulture))
+                    + ".." + (alarm.MaxLimit == null ? "+\u221e" : alarm.MaxLimit.Value.ToString("0.####", CultureInfo.InvariantCulture)) + "]");
+            }
+            int passShown = 0;
+            for (int i = _log.Entries.Count - 1; i >= 0 && passShown < 25; i--)
+            {
+                MeasurementLogEntry entry = _log.Entries[i];
+                if (!entry.InLimits) continue;
+                AlarmsList.Items.Add("[PASS]  #" + entry.Index.ToString(CultureInfo.InvariantCulture)
+                    + " " + entry.Label + " = " + entry.Value.ToString("0.######", CultureInfo.InvariantCulture));
+                passShown++;
             }
         }
 
@@ -619,11 +1066,11 @@ namespace Enf.OcsFFT.App.Views
         {
             if (_log.Entries.Count == 0)
             {
-                MessageBox.Show(this, "The log is empty — log measurements first.", "Save CSV",
+                MessageBox.Show(this, "The log is empty — click Log Now first.", "Save CSV",
                     MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
-            var dialog = new Microsoft.Win32.SaveFileDialog
+            var dialog = new SaveFileDialog
             {
                 Title = "Save the measurement log",
                 Filter = "CSV files (*.csv)|*.csv|All files (*.*)|*.*",
@@ -632,7 +1079,7 @@ namespace Enf.OcsFFT.App.Views
             if (dialog.ShowDialog(this) != true) return;
             try
             {
-                File.WriteAllText(dialog.FileName, _log.ToCsv());
+                File.WriteAllText(dialog.FileName, _log.ToCsv(), new UTF8Encoding(true));
             }
             catch (Exception ex)
             {
@@ -640,18 +1087,18 @@ namespace Enf.OcsFFT.App.Views
                     MessageBoxButton.OK, MessageBoxImage.Error);
                 return;
             }
-            StatusText.Text = "saved " + dialog.FileName;
+            StatusText.Text = "Saved " + dialog.FileName;
         }
 
         // ------------------------------------------------------------------
-        // formatting helpers
+        // Formatting helpers
         // ------------------------------------------------------------------
         private static string FormatSeconds(double seconds)
         {
-            if (double.IsNaN(seconds)) return "—";
+            if (double.IsNaN(seconds) || double.IsInfinity(seconds)) return "—";
             if (seconds >= 1.0) return seconds.ToString("0.###", CultureInfo.InvariantCulture) + " s";
             if (seconds >= 1e-3) return (seconds * 1e3).ToString("0.###", CultureInfo.InvariantCulture) + " ms";
-            if (seconds >= 1e-6) return (seconds * 1e6).ToString("0.###", CultureInfo.InvariantCulture) + " µs";
+            if (seconds >= 1e-6) return (seconds * 1e6).ToString("0.###", CultureInfo.InvariantCulture) + " \u00b5s";
             return (seconds * 1e9).ToString("0.###", CultureInfo.InvariantCulture) + " ns";
         }
 
