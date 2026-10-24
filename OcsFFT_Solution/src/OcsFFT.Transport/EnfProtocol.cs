@@ -109,6 +109,8 @@ namespace Enf.OcsFFT.Transport
         public const byte TagModelName = 0x40;
         public const byte TagAdcPinNames = 0x41;
         public const byte TagPwmOutputs = 0x42;
+        public const byte TagDacCount = 0x43;
+        public const byte TagDacPinNames = 0x44;
 
         // ---- config TLV tags (the value set the C# side sends/verifies) ---
         public const byte TagChannels = 0x10;

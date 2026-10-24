@@ -295,6 +295,8 @@ extern "C" {
                                       * bit1 this pin IS the N output,
                                       * bit2 32-bit timer, bit3 advanced
                                       * (dead-time/BDTR), bit4 pattern-DMA */
+#define ENF_TAG_DAC_COUNT      0x43  /* u8: R180 hardware DAC channel count (ENF_DAC_CHANNELS) */
+#define ENF_TAG_DAC_PIN_NAMES  0x44  /* char[]: NUL-separated DAC output pin labels ("PA4\0PA5") */
 #define ENF_PWM_FLAG_COMP      0x01u
 #define ENF_PWM_FLAG_IS_N      0x02u
 #define ENF_PWM_FLAG_WIDE32    0x04u

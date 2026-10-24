@@ -82,27 +82,51 @@
                     </StackPanel>
                 </GroupBox>
 
-                <GroupBox Header="SIGNAL DEFINITION" Margin="0,10,0,0">
+                <GroupBox Header="SIGNAL DEFINITION &amp; DUAL-CHANNEL SWITCHBOARD" Margin="0,10,0,0">
                     <StackPanel>
-                        <!-- R219 (ENF: channel B must have EVERYTHING channel
-                             A has): the ONE definition editor below serves BOTH
-                             channels — pick which one you are editing. B's
-                             definition is a full recipe (any kind), not a
-                             three-box tone anymore. -->
-                        <WrapPanel x:Name="EditingSelectorPanel" Margin="0,0,0,8" Visibility="Collapsed">
-                            <TextBlock Text="Editing:" VerticalAlignment="Center" Margin="0,0,6,0"
-                                       Foreground="{DynamicResource Brush.TextDim}" />
-                            <Button x:Name="EditChAButton" Content="CH A" MinWidth="56" MinHeight="30"
-                                    Click="OnEditChA"
-                                    Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}"
-                                    BorderBrush="{DynamicResource Brush.Border}"
-                                    ToolTip="The editor below edits channel A (AO1)." />
-                            <Button x:Name="EditChBButton" Content="CH B" MinWidth="56" MinHeight="30"
-                                    Margin="4,0,0,0" Click="OnEditChB"
-                                    Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}"
-                                    BorderBrush="{DynamicResource Brush.Border}"
-                                    ToolTip="The editor below edits channel B (AO2) — the same full editor as A." />
-                        </WrapPanel>
+                        <!-- R180: Prominent top-of-panel Dual-Channel Studio Switchboard
+                             + Board Hardware DAC Topology badge (replaces hunting for a
+                             checkbox at the bottom of the panel; zero ToggleButtons). -->
+                        <Border Background="#FF1B1C22" BorderBrush="#FF363A46" BorderThickness="1"
+                                CornerRadius="4" Padding="7,6" Margin="0,0,0,8">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="BoardDacCapabilityBadge"
+                                               Text="Studio Mode (Board offline · Dual CH1+CH2 synthesis active)"
+                                               FontFamily="Consolas" FontSize="10.5"
+                                               VerticalAlignment="Center" TextWrapping="Wrap"
+                                               Foreground="#FF7AC820" />
+                                    <Button x:Name="RefreshBoardCapsButton" Grid.Column="1"
+                                            Content="Sync HW" MinWidth="60" Height="22" Margin="6,0,0,0"
+                                            Click="OnRefreshBoardDacCaps"
+                                            ToolTip="Query the connected board's hardware DAC channel count and pin map (GET_INFO 0x43/0x44)." />
+                                </Grid>
+                                <WrapPanel x:Name="EditingSelectorPanel" Visibility="Visible">
+                                    <Button x:Name="EditChAButton" Content="CH1 · Signal 1" MinWidth="92" MinHeight="28"
+                                            Click="OnEditChA"
+                                            Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}"
+                                            BorderBrush="{DynamicResource Brush.Border}"
+                                            ToolTip="Edit Channel 1 (Signal 1 / AO1) parameters below." />
+                                    <Button x:Name="EditChBButton" Content="CH2 · Signal 2" MinWidth="92" MinHeight="28"
+                                            Margin="5,0,0,0" Click="OnEditChB"
+                                            Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}"
+                                            BorderBrush="{DynamicResource Brush.Border}"
+                                            ToolTip="Activate and edit Channel 2 (Signal 2 / AO2) with full independent synthesis." />
+                                    <Button x:Name="ChanBPowerButton" Content="○ CH2 OFF" MinWidth="82" MinHeight="28"
+                                            Margin="8,0,0,0" Click="OnToggleChanBPower"
+                                            Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}"
+                                            BorderBrush="{DynamicResource Brush.Border}"
+                                            ToolTip="Enable or disable Channel 2 (Signal 2) synthesis and dual-channel math." />
+                                    <Button x:Name="TopCopyCh1Button" Content="Copy 1→2" MinWidth="68" MinHeight="28"
+                                            Margin="5,0,0,0" Click="OnCopyCh1ToCh2"
+                                            ToolTip="Clone Channel 1's entire definition into Channel 2 and activate CH2." />
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="130" />
@@ -825,16 +849,20 @@
                             </StackPanel>
                         </GroupBox>
 
-                        <!-- =========== Channel B · Dual Signal & Math Studio (R165 / R219 / R179) =========== -->
-                        <GroupBox Header="DUAL-CHANNEL &amp; MATH ENGINE (CH1 ∘ CH2)" Margin="0,12,0,0">
+                        <!-- =========== Channel B · Dual Signal & Math Studio (R165 / R219 / R179 / R180) =========== -->
+                        <GroupBox Header="DUAL-CHANNEL MATH &amp; COUPLING (CH1 ∘ CH2)" Margin="0,12,0,0">
                             <StackPanel x:Name="ChannelBPanel">
+                                <!-- Backing CheckBox kept hidden for state/self-test parity; top Switchboard owns activation -->
+                                <CheckBox x:Name="ChanBEnable" Content="Enable Signal 2 (CH B)" Visibility="Collapsed"
+                                          Checked="OnChannelBOptionChanged" Unchecked="OnChannelBOptionChanged" />
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <CheckBox x:Name="ChanBEnable" Content="Enable Signal 2 (CH B)" VerticalAlignment="Center"
-                                              Checked="OnChannelBOptionChanged" Unchecked="OnChannelBOptionChanged" />
+                                    <TextBlock x:Name="ChanBStatusPillText" Text="CH2 status: Inactive (click CH2 · Signal 2 at top to activate)"
+                                               FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource Brush.TextDim}" TextWrapping="Wrap" />
                                     <Button x:Name="ChanBCopyButton" Grid.Column="1" Content="Copy CH1 → CH2"
                                             MinWidth="112" Click="OnCopyCh1ToCh2" />
                                 </Grid>
@@ -942,12 +970,13 @@
                         <Rectangle Width="1" Height="18" Margin="10,0,8,0" VerticalAlignment="Center" Fill="{DynamicResource Brush.Border}" />
                         <TextBlock Text="Display:" VerticalAlignment="Center" Margin="0,0,5,0" FontSize="11.5"
                                    Foreground="{DynamicResource Brush.TextDim}" />
-                        <ComboBox x:Name="ChartViewCombo" Width="138" Height="26" SelectionChanged="OnChartViewModeChanged"
-                                  ToolTip="Choose which signal trace(s) to inspect on the chart: Signal 1 alone, Signal 2 alone, the Math/Result operation of CH1 &amp; CH2, or Both overlaid for comparison.">
+                        <ComboBox x:Name="ChartViewCombo" Width="168" Height="26" SelectionChanged="OnChartViewModeChanged"
+                                  ToolTip="Real-time view selector — switches immediately without re-running Play: Signal 1, Signal 2, Math/Result, Both (CH1+CH2), or All 3 (CH1+CH2+Math).">
                             <ComboBoxItem Content="Signal 1 (CH A)" IsSelected="True" />
                             <ComboBoxItem Content="Signal 2 (CH B)" />
                             <ComboBoxItem Content="Math / Result" />
                             <ComboBoxItem Content="Both (CH1 + CH2)" />
+                            <ComboBoxItem Content="All 3 (CH1 + CH2 + Math)" />
                         </ComboBox>
 
                         <Button x:Name="YtButton" Content="YT" MinWidth="36" Height="27" Margin="8,0,0,0" Click="OnYtToggle"

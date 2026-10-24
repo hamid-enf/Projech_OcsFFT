@@ -115,6 +115,10 @@ namespace Enf.OcsFFT.App.Views
         private uint[] _rawWords;              // the record as it came from the board
         private int _rawSegmentLength;         // R179: >0 when _rawWords came from multi-burst Live
         private int _rawSegmentOffset;         // R179: modulo offset of _rawWords[0] in SegmentLength
+        private int[] _lastLaneEdgeCounts;     // R180: 1-pass cached edge counts for O(1) idle-lane stats
+        private bool _deferAutoDecodeOnce;     // R180: avoid blocking UI on 5M-sample StopLive freeze
+        private bool _quickRateGuard;          // R180: reentrancy guard for QuickRateCombo
+        private bool _quickPortGuard;          // R180: reentrancy guard for QuickPortModeCombo
         private int _laneSuppressed;           // pulses the filter removed (said out loud)
         private bool _laneSetupSilent;         // building the rows must not re-publish
 
@@ -285,7 +289,10 @@ namespace Enf.OcsFFT.App.Views
             SourceCombo.SelectionChanged += OnSourceChanged;
             BudgetCombo.SelectionChanged += OnBudgetChanged;
             RateCombo.SelectionChanged += OnRateChanged;
+            if (QuickRateCombo != null) QuickRateCombo.SelectionChanged += OnQuickRateChanged;
+            if (QuickPortModeCombo != null) QuickPortModeCombo.SelectionChanged += OnQuickPortModeChanged;
             RefreshBoardState();
+            SyncQuickBarControls();
             Closed += OnAnalyzerClosed;   // R159: the last capture survives the window
             RestoreLastSession();         // R159: and comes back on the next open
             // R123: no per-decoder windows to anchor anymore (R117's
@@ -511,16 +518,24 @@ namespace Enf.OcsFFT.App.Views
                 ? uint.MaxValue : (1u << ChannelCatalog.DigitalInputCount) - 1u;
             uint previous = words[0] & mask;
             int count = 0;
-            for (int i = 1; i < words.Length; i++)
+            int n = words.Length;
+            int bucket = 0;
+            int bucketEnd = (int)((1L * n + buckets - 1) / buckets);
+            for (int i = 1; i < n; i++)
             {
+                while (i >= bucketEnd && bucket + 1 < buckets)
+                {
+                    cumulative[bucket + 1] = count;
+                    bucket++;
+                    bucketEnd = (int)(((long)(bucket + 1) * n + buckets - 1) / buckets);
+                }
                 uint here = words[i] & mask;
                 if (here != previous)
                 {
                     count++;
                     previous = here;
                 }
-                int bucket = (int)((long)i * buckets / words.Length);
-                if (bucket >= 0 && bucket < buckets) cumulative[bucket + 1] = count;
+                cumulative[bucket + 1] = count;
             }
             // make the table monotonically filled (a bucket with no sample
             // boundary keeps its predecessor's count)
@@ -704,11 +719,16 @@ namespace Enf.OcsFFT.App.Views
         private void UpdateLaneEdgeCounts(uint[] words)
         {
             if (words == null) return;
+            // R180: 1-pass bitwise XOR across all 16 lanes instead of 16 separate
+            // 5M-sample walks (cuts 80M iterations to 5M on StopLive!).
+            int[] counts = LogicFilter.EdgesOfAll(words, ChannelCatalog.DigitalInputCount);
+            _lastLaneEdgeCounts = counts;
             for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
             {
                 if (_laneEdgeText[lane] == null) continue;
+                int c = lane < counts.Length ? counts[lane] : 0;
                 _laneEdgeText[lane].Text = _laneOn[lane]
-                    ? LogicFilter.EdgesOf(words, lane).ToString("N0", CultureInfo.InvariantCulture) + " edges"
+                    ? c.ToString("N0", CultureInfo.InvariantCulture) + " edges"
                     : "off";
             }
             UpdateLaneFilterText();
@@ -903,6 +923,112 @@ namespace Enf.OcsFFT.App.Views
             {
                 _rateComboGuard = false;
             }
+            if (QuickRateCombo != null && index >= 0 && index < QuickRateCombo.Items.Count)
+            {
+                _quickRateGuard = true;
+                try { QuickRateCombo.SelectedIndex = index; }
+                finally { _quickRateGuard = false; }
+            }
+        }
+
+        private void SyncQuickBarControls()
+        {
+            if (QuickLiveButton != null)
+            {
+                QuickLiveButton.Content = _liveRunning ? "\u25a0 Stop" : "\u25cf Live";
+            }
+            if (QuickMaxPerfCheck != null && MaxPerfCheck != null)
+            {
+                bool mp = MaxPerfCheck.IsChecked == true;
+                if (QuickMaxPerfCheck.IsChecked != mp)
+                {
+                    _maxPerfGuard = true;
+                    try { QuickMaxPerfCheck.IsChecked = mp; }
+                    finally { _maxPerfGuard = false; }
+                }
+            }
+            if (QuickRateCombo != null && RateCombo != null
+                && RateCombo.SelectedIndex >= 0 && RateCombo.SelectedIndex < QuickRateCombo.Items.Count)
+            {
+                _quickRateGuard = true;
+                try { QuickRateCombo.SelectedIndex = RateCombo.SelectedIndex; }
+                finally { _quickRateGuard = false; }
+            }
+            if (QuickLiveStatusText != null && LiveText != null)
+            {
+                QuickLiveStatusText.Text = LiveText.Text;
+            }
+        }
+
+        private void OnQuickRateChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_quickRateGuard || QuickRateCombo == null || RateCombo == null) return;
+            int idx = QuickRateCombo.SelectedIndex;
+            if (idx < 0 || idx >= RateCombo.Items.Count) return;
+            if (RateCombo.SelectedIndex != idx)
+            {
+                RateCombo.SelectedIndex = idx;
+            }
+            else
+            {
+                OnRateChanged(RateCombo, e);
+            }
+        }
+
+        private void OnQuickPortModeChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_quickPortGuard || QuickPortModeCombo == null || HintText == null) return;
+            int groups = ResolveActiveCaptureGroups();
+            int burstSamples = LogicLaws.PortDepthCeiling(groups);
+            string portLabel = groups == LogicLaws.GroupH ? "Port H Only (PH8..15)"
+                : (groups == LogicLaws.GroupD ? "Port D Only (PD2..7)" : "Ports H + D (13 pins)");
+            if (_liveRecord != null && !_liveRunning) _liveRecord = null;
+            UpdateDepthReadout();
+            HintText.Text = "DMA Port Allocation: " + portLabel + " \u2192 "
+                + burstSamples.ToString("N0", CultureInfo.InvariantCulture)
+                + " unbroken hardware samples per burst ("
+                + FormatSeconds(burstSamples / Fs) + " @ " + FormatRate(Fs) + ").";
+        }
+
+        private void OnQuickMaxPerfChanged(object sender, RoutedEventArgs e)
+        {
+            if (_maxPerfGuard || QuickMaxPerfCheck == null || MaxPerfCheck == null) return;
+            bool want = QuickMaxPerfCheck.IsChecked == true;
+            if (MaxPerfCheck.IsChecked != want)
+            {
+                MaxPerfCheck.IsChecked = want;
+            }
+        }
+
+        private void OnJumpToRecordEnd(object sender, RoutedEventArgs e)
+        {
+            OnGoToRecordEnd(sender, e);
+        }
+
+        private void OnQuickFitClick(object sender, RoutedEventArgs e)
+        {
+            OnFitRecord(sender, e);
+        }
+
+        private int ResolveActiveCaptureGroups()
+        {
+            int mode = QuickPortModeCombo != null ? QuickPortModeCombo.SelectedIndex : 0;
+            if (mode == 1) return LogicLaws.GroupBoth;
+            if (mode == 2) return LogicLaws.GroupH;
+            if (mode == 3) return LogicLaws.GroupD;
+            bool anyH = false;
+            bool anyD = false;
+            for (int lane = 0; lane < LogicLaws.GroupLanes; lane++)
+            {
+                if (_laneOn[lane])
+                {
+                    if (lane < LogicLaws.GroupHLanes) anyH = true;
+                    else anyD = true;
+                }
+            }
+            if (anyH && !anyD) return LogicLaws.GroupH;
+            if (!anyH && anyD) return LogicLaws.GroupD;
+            return LogicLaws.GroupBoth;
         }
 
         private bool IsMaxPerfActive()
@@ -1035,18 +1161,18 @@ namespace Enf.OcsFFT.App.Views
             bool maxPerf = IsMaxPerfActive();
             if (!LogicLaws.AcceptRateMode((int)Math.Round(wanted), maxPerf))
             {
-                if (!maxPerf && LogicLaws.AcceptRateMode((int)Math.Round(wanted), true))
+                // R180: selecting 20 MS/s in RateCombo or QuickRateCombo automatically
+                // engages Max-Performance LA hardware+software quiesce in one click
+                // instead of silently rejecting the selection!
+                if (!maxPerf && LogicLaws.AcceptRateMode((int)Math.Round(wanted), true) && MaxPerfCheck != null)
                 {
-                    HintText.Text = "\u26a0 " + FormatRate(wanted)
-                        + " requires Max-performance LA (quiesces ADC, DAC/TestTones, and PWM Pattern DMA2) \u2014 tick Max-performance LA first; kept "
-                        + FormatRate(_captureRate) + ".";
+                    MaxPerfCheck.IsChecked = true;
+                    SyncQuickBarControls();
+                    return;
                 }
-                else
-                {
-                    HintText.Text = "\u26a0 " + FormatRate(wanted) + " is outside the board's window ("
-                        + FormatRate(LogicLaws.MinRateHz) + " .. " + FormatRate(LogicLaws.CeilingForMode(maxPerf)) + ") \u2014 kept "
-                        + FormatRate(_captureRate) + ".";
-                }
+                HintText.Text = "\u26a0 " + FormatRate(wanted) + " is outside the board's window ("
+                    + FormatRate(LogicLaws.MinRateHz) + " .. " + FormatRate(LogicLaws.CeilingForMode(maxPerf)) + ") \u2014 kept "
+                    + FormatRate(_captureRate) + ".";
                 SetRateComboIndexSilently(IndexOfRate(_captureRate));
                 return;
             }
@@ -1162,9 +1288,10 @@ namespace Enf.OcsFFT.App.Views
             {
                 HintText.Text = "\u26a0 The rate is fixed while \u25cf Live runs (the record's own rate). "
                     + "Press \u25a0 Stop, tick this, then start Live again.";
-                _maxPerfGuard = true;
-                if (MaxPerfCheck != null) MaxPerfCheck.IsChecked = false;
-                _maxPerfGuard = false;
+            _maxPerfGuard = true;
+            if (MaxPerfCheck != null) MaxPerfCheck.IsChecked = false;
+            if (QuickMaxPerfCheck != null) QuickMaxPerfCheck.IsChecked = false;
+            _maxPerfGuard = false;
                 return;
             }
             string hwNote;
@@ -1173,6 +1300,7 @@ namespace Enf.OcsFFT.App.Views
             _captureRate = hw20M ? LogicLaws.MaxPerfRateHz : LogicLaws.MaxRateHz;
             _dialRequestedRate = _captureRate;
             SetRateComboIndexSilently(IndexOfRate(_captureRate));
+            SyncQuickBarControls();
             if (RateBox != null)
             {
                 string text = _captureRate.ToString("N0", CultureInfo.InvariantCulture);
@@ -1210,6 +1338,7 @@ namespace Enf.OcsFFT.App.Views
                     + "Press \u25a0 Stop, untick this, then start Live again.";
                 _maxPerfGuard = true;
                 if (MaxPerfCheck != null) MaxPerfCheck.IsChecked = true;
+                if (QuickMaxPerfCheck != null) QuickMaxPerfCheck.IsChecked = true;
                 _maxPerfGuard = false;
                 return;
             }
@@ -1220,6 +1349,7 @@ namespace Enf.OcsFFT.App.Views
             _captureRate = 1000000.0;   // the default the rest of the window assumes
             _dialRequestedRate = _captureRate;
             SetRateComboIndexSilently(IndexOfRate(_captureRate));
+            SyncQuickBarControls();
             if (RateBox != null)
             {
                 string text = _captureRate.ToString("N0", CultureInfo.InvariantCulture);
@@ -1304,20 +1434,31 @@ namespace Enf.OcsFFT.App.Views
             }
             if (_liveRecord != null && _liveRecord.Count > 1)
             {
-                double span = _liveRecord.Count / (double)_liveRate;
+                const long FitMax = 5000000;
+                uint[] all;
+                long held;
+                long wrapped;
+                lock (_liveGate)
+                {
+                    held = _liveRecord.Count;
+                    wrapped = _liveRecord.DroppedSamples;
+                    all = held <= FitMax ? _liveRecord.Snapshot() : _liveRecord.Tail((int)FitMax);
+                }
+                double span = all.Length / (double)_liveRate;
                 _liveFollow = false;             // a fit is the user's view, not the follow's
                 _liveWindowSeconds = span;
-                uint[] all;
-                lock (_liveGate) { all = _liveRecord.Snapshot(); }
                 if (all.Length > 1)
                 {
                     all = LogicFilter.Apply(all, ChannelCatalog.DigitalInputCount,
                         _laneMinSamples, out _laneSuppressed);
+                    long droppedPlusSkipped = wrapped + (held - all.Length);
+                    int segOff = _liveChunk > 1 ? (int)(droppedPlusSkipped % _liveChunk) : 0;
+                    LaneChart.SetCaptureSegments(_liveChunk, segOff);
                     LaneChart.ShowCapture(all, _liveRate, 0.0);
-                    LaneChart.SetViewWindow(0, span, false);
+                    LaneChart.SetViewWindow(0, span, true);
                 }
                 SyncRecordNavigator();
-                HintText.Text = "Fit: the whole live record (" + FormatSeconds(span)
+                HintText.Text = "Fit: the live record (" + FormatSeconds(span)
                     + ") in view. Live is paused; End returns to the newest sample.";
                 return;
             }
@@ -1469,7 +1610,7 @@ namespace Enf.OcsFFT.App.Views
                 return null;
             }
             int rate = LogicLaws.QuantizeTimerRate((int)Math.Round(Fs));
-            const int groups = LogicLaws.GroupBoth;
+            int groups = ResolveActiveCaptureGroups();
             int lanes = LogicLaws.LanesFor(groups);
             string depthNote = "";
             ushort triggerMask = 0;
@@ -1486,7 +1627,10 @@ namespace Enf.OcsFFT.App.Views
                     {
                         continue;
                     }
-                    if (lane >= lanes)
+                    bool laneInGroups = lane < LogicLaws.GroupHLanes
+                        ? ((groups & LogicLaws.GroupH) != 0)
+                        : ((groups & LogicLaws.GroupD) != 0);
+                    if (!laneInGroups)
                     {
                         ignoredQualifiers++;      // a lane this capture does not sample
                         continue;
@@ -1922,6 +2066,7 @@ namespace Enf.OcsFFT.App.Views
                 SegmentOffset = _rawSegmentOffset
             };
             _laneEdgeCache.Clear();   // R106: the edge cache dies with its capture
+            LaneChart.SetCaptureSegments(_rawSegmentLength, _rawSegmentOffset);
             LaneChart.ShowCapture(words, Fs);   // R85 (S17b5-01/02): the budget FIFO + the pixel-bounded payload — a dense lane can no longer wrap the FIFO and lose its head
             // R157: the WHOLE record, with a density profile, so a deep
             // capture stays navigable (the profile is ints-per-column).
@@ -1938,7 +2083,6 @@ namespace Enf.OcsFFT.App.Views
             DecodeCountText.Text = "0 rows";
             ExportDecodeButton.IsEnabled = false;
             LaneChart.ClearDecoderBands();
-            RebuildTimeline(null);
 
             FillLaneStatistics();
             HintText.Text = "Captured " + words.Length.ToString("N0", CultureInfo.InvariantCulture)
@@ -1954,15 +2098,28 @@ namespace Enf.OcsFFT.App.Views
                 PlaceMarkersInView(span);
             }
             UpdateMarkerReadout();
-            // D-2 (the real-time direction, his order): the decode RIDES the
-            // capture — the stack runs the moment samples land, so the flow
-            // reads capture-then-results with no button hunt (the button and
-            // the D key stay for re-runs after a config change; the demos
-            // preset their own decoders, so their captures decode at once).
-            string decodeSummary = RunDecodersCore();
-            if (decodeSummary != null)
+            bool deferDecode = _deferAutoDecodeOnce;
+            _deferAutoDecodeOnce = false;
+            if (deferDecode)
             {
-                HintText.Text = HintText.Text + "  ·  " + decodeSummary;
+                HarvestEditor();
+                UpdateLaneBadges();
+                RebuildDecoderTabs();
+                RebuildTimeline(null);
+                HintText.Text = HintText.Text + "  \u00b7  press Decode (or D) to run protocol decoders on this deep record.";
+            }
+            else
+            {
+                // D-2 (the real-time direction, his order): the decode RIDES the
+                // capture — the stack runs the moment samples land, so the flow
+                // reads capture-then-results with no button hunt (the button and
+                // the D key stay for re-runs after a config change; the demos
+                // preset their own decoders, so their captures decode at once).
+                string decodeSummary = RunDecodersCore();
+                if (decodeSummary != null)
+                {
+                    HintText.Text = HintText.Text + "  ·  " + decodeSummary;
+                }
             }
             RefreshMeasureCards();   // D-6: the cards re-read the new capture
         }
@@ -2065,6 +2222,7 @@ namespace Enf.OcsFFT.App.Views
             Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.Device;
             BoardButton.Content = board == null ? "Connect board" : "Board connected";
             LiveText.Text = board == null ? "no board" : DescribeBoard();
+            if (QuickLiveStatusText != null) QuickLiveStatusText.Text = LiveText.Text;
         }
 
         private string DescribeBoard()
@@ -2151,11 +2309,16 @@ namespace Enf.OcsFFT.App.Views
             _liveFollow = true;
             _liveWindowSeconds = 0.0;
             _liveRunning = true;
+            _rawSegmentLength = 0;
+            _rawSegmentOffset = 0;
             LiveButton.Content = "\u25a0 Stop";
+            if (QuickLiveButton != null) QuickLiveButton.Content = "\u25a0 Stop";
             LiveText.Text = "live \u2014 0 samples";
+            if (QuickLiveStatusText != null) QuickLiveStatusText.Text = LiveText.Text;
             // the chart goes to its live shape: the whole view is the window
             // on the newest samples, and the record grows under it
             _capture = null;
+            LaneChart.SetCaptureSegments(0, 0);
             LaneChart.ClearAll();
             _liveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(LiveTickMs) };
             _liveTimer.Tick += OnLiveTick;
@@ -2181,7 +2344,8 @@ namespace Enf.OcsFFT.App.Views
             string failure = null;
             try
             {
-                int depthMax = board.QueryLogicDepthMax(LogicLaws.GroupBoth);
+                int liveGroups = ResolveActiveCaptureGroups();
+                int depthMax = board.QueryLogicDepthMax(liveGroups);
                 // R174.1 (his report: «چه عمق ۱۰۰۰۰ بذارم چه هر چی، باز همون
                 // ۳۲ میلی‌ثانیه»): the live loop ignored the depth combo and
                 // always armed the board's whole budget, so every run lasted
@@ -2193,7 +2357,7 @@ namespace Enf.OcsFFT.App.Views
                 // (never re-send SET_LOGIC(1000,16) + SET_LOGIC on every frame!)
                 // and adopt the exact 240 MHz integer-divisor rate echoed by silicon.
                 Enf.OcsFFT.Transport.EnfDevice.EnfLogicCapture session =
-                    board.ConfigureLogicLive(_liveRate, _liveChunk, LogicLaws.GroupBoth);
+                    board.ConfigureLogicLive(_liveRate, _liveChunk, liveGroups);
                 if (session.Depth > 0) _liveChunk = session.Depth;
                 if (session.ActualRateHz > 0) _liveRate = session.ActualRateHz;
                 int settleMs = LogicLaws.SettleMsFor(_liveChunk, _liveRate);
@@ -2302,6 +2466,12 @@ namespace Enf.OcsFFT.App.Views
                 + "/" + _liveRecord.CapacityMegabytes.ToString("0.#", CultureInfo.InvariantCulture) + " MB"
                 + rate
                 + (_liveRecord.Overflowed ? " \u00b7 ring wrapped" : "");
+            if (QuickLiveStatusText != null)
+            {
+                QuickLiveStatusText.Text = state + " \u00b7 "
+                    + _liveRecord.Count.ToString("N0", CultureInfo.InvariantCulture)
+                    + " smp" + rate;
+            }
         }
 
         /// <summary>Stop the worker and (optionally) freeze what it has — the
@@ -2326,6 +2496,7 @@ namespace Enf.OcsFFT.App.Views
             _liveRunning = false;
             _liveClock.Stop();
             LiveButton.Content = "\u25cf Live";
+            if (QuickLiveButton != null) QuickLiveButton.Content = "\u25cf Live";
             if (!publish || _liveRecord == null || _liveRecord.Count == 0)
             {
                 UpdateLiveText();
@@ -2359,6 +2530,8 @@ namespace Enf.OcsFFT.App.Views
             long droppedPlusSkipped = wrapped + (held - words.Length);
             _rawSegmentLength = _liveChunk;
             _rawSegmentOffset = _liveChunk > 1 ? (int)(droppedPlusSkipped % _liveChunk) : 0;
+            _deferAutoDecodeOnce = words.Length > 250000
+                && (DecodePanel == null || DecodePanel.Visibility != Visibility.Visible);
             PublishCapture(words, words.Length, source);
             HintText.Text = HintText.Text + "  \u00b7  frozen from the live record \u2014 press \u25cf Live to resume.";
         }
@@ -2526,10 +2699,27 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             bool[] shown = LaneVisibility();
+            int[] knownCounts = (source == _capture) ? _lastLaneEdgeCounts : null;
             int measured = 0;
             for (int lane = 0; lane < source.LaneCount; lane++)
             {
                 if (lane < shown.Length && !shown[lane]) continue;
+                int knownEdges = (knownCounts != null && lane < knownCounts.Length)
+                    ? knownCounts[lane] : -1;
+                if (knownEdges == 0)
+                {
+                    LaneMeasurementReport idleRep = LaneMeasurements.Measure(source, lane, 0);
+                    measured++;
+                    StatsList.Items.Add(new LaneRow(
+                        LanePinName(lane),
+                        idleRep.EdgeCount.ToString(CultureInfo.InvariantCulture),
+                        "\u2014",
+                        "\u2014",
+                        FormatWidths(idleRep.HighMinSeconds, idleRep.HighMeanSeconds, idleRep.HighMaxSeconds),
+                        FormatWidths(idleRep.LowMinSeconds, idleRep.LowMeanSeconds, idleRep.LowMaxSeconds),
+                        "\u2014"));
+                    continue;
+                }
                 LaneMeasurementReport r = LaneMeasurements.Measure(source, lane);
                 measured++;
                 StatsList.Items.Add(new LaneRow(
@@ -3077,7 +3267,24 @@ namespace Enf.OcsFFT.App.Views
                 DecoderResult result;
                 try
                 {
-                    result = decoder.Decode(_capture, inst.Config);
+                    LogicCapture decodeTarget = _capture;
+                    bool activityBounded = false;
+                    if (inst.DecoderIndex == 0 && _capture.SampleCount > 250000)
+                    {
+                        var prefix = new uint[250000];
+                        Array.Copy(_capture.Words, 0, prefix, 0, prefix.Length);
+                        decodeTarget = new LogicCapture(prefix, _capture.SampleRateHz, _capture.LaneCount)
+                        {
+                            SegmentLength = _capture.SegmentLength,
+                            SegmentOffset = _capture.SegmentOffset
+                        };
+                        activityBounded = true;
+                    }
+                    result = decoder.Decode(decodeTarget, inst.Config);
+                    if (activityBounded && result != null)
+                    {
+                        result.Warnings.Add("Activity scan bounded to first 250,000 samples for deep-record UI responsiveness");
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -3122,6 +3329,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 foreach (DecoderAnnotation annotation in result.Annotations)
                 {
+                    if (allBands.Count >= 16384) break;
                     bool isError = annotation.Label == "ERR";
                     allBands.Add(new LaneBand(annotation.Lane, annotation.StartSeconds,
                         annotation.EndSeconds, annotation.Label, isError ? BandErrorColor : color, isError));

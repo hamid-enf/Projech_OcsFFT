@@ -13,21 +13,74 @@
          timing measurements (draggable A/B markers snapped to lane edges)
          and the decoder extension point (Activity decoder now; UART/I²C/SPI
          in 6.2+). Phase 7 replaces the synthetic sources with hardware. -->
-    <DockPanel Margin="10">
+    <DockPanel Margin="6,4,6,4">
 
-        <!-- ======================= Capture ======================= -->
-        <!-- R69: collapse the capture options (proportionate: this view's
-             options are one deck; the lanes chart owns the window). -->
-        <Grid DockPanel.Dock="Top" Margin="0,0,0,8">
-            <StackPanel Orientation="Horizontal">
-                <Button x:Name="CapturePanelToggle" MinWidth="118" MinHeight="34" Click="OnToggleCapturePanel"
-                        Content="&#9881; Capture &#9662;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
-                        ToolTip="Show / hide the capture options deck." />
-            </StackPanel>
+        <!-- ======================= Capture + Global Quick Command Strip (R180) ======================= -->
+        <!-- R69 / R180: CapturePanel opens COLLAPSED so the 13-lane digital chart owns maximum vertical space,
+             while Capture, ● Live / ■ Stop, ⏭ End, ⤢ Fit, Sample Rate, Port SRAM optimizer, and ⚡ 20M Max-Perf
+             remain permanently one click away in this compact top strip. -->
+        <Grid DockPanel.Dock="Top" Margin="0,0,0,4">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="CapturePanelToggle" MinWidth="104" MinHeight="28" Padding="8,2" Click="OnToggleCapturePanel"
+                        Content="&#9881; Capture &#9652;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
+                        ToolTip="Show / hide the detailed capture, trigger, and memory options deck." />
+                <Button x:Name="QuickCaptureButton" Content="&#9654; Capture" MinWidth="82" MinHeight="28" Padding="8,2" Margin="6,0,0,0"
+                        Click="OnCapture"
+                        ToolTip="Take one finite digital capture (Space)." />
+                <Button x:Name="QuickLiveButton" Content="&#9679; Live" MinWidth="76" MinHeight="28" Padding="8,2" Margin="4,0,0,0"
+                        Click="OnToggleLive"
+                        ToolTip="Start / Stop continuous host-ring live logic capture." />
+                <Button x:Name="QuickEndButton" Content="&#9197; End" MinWidth="60" MinHeight="28" Padding="6,2" Margin="4,0,0,0"
+                        Click="OnJumpToRecordEnd"
+                        ToolTip="Jump viewport immediately to the latest tail of the record (and resume live follow if running)." />
+                <Button x:Name="QuickFitButton" Content="&#10530; Fit" MinWidth="56" MinHeight="28" Padding="6,2" Margin="4,0,0,0"
+                        Click="OnQuickFitClick"
+                        ToolTip="Fit full captured time span and visible lanes into view (Left-drag = Pan, Right-drag = Zoom, Double-Click = Fit)." />
+
+                <Rectangle Width="1" Height="18" Margin="8,0,8,0" VerticalAlignment="Center" Fill="{DynamicResource Brush.Border}" />
+
+                <TextBlock Text="Rate" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="{DynamicResource Brush.TextDim}" FontSize="11" />
+                <ComboBox x:Name="QuickRateCombo" Width="134" SelectedIndex="0" VerticalAlignment="Center"
+                          ToolTip="Quick sample-rate preset (synchronized with the Capture deck). Selecting 20 MS/s automatically activates Max-Performance hardware quiesce.">
+                    <ComboBoxItem Content="1 MS/s" />
+                    <ComboBoxItem Content="2 MS/s" />
+                    <ComboBoxItem Content="5 MS/s" />
+                    <ComboBoxItem Content="10 MS/s" />
+                    <ComboBoxItem Content="20 MS/s (Max Perf)" />
+                    <ComboBoxItem Content="500 kS/s" />
+                    <ComboBoxItem Content="200 kS/s" />
+                    <ComboBoxItem Content="100 kS/s" />
+                    <ComboBoxItem Content="50 kS/s" />
+                    <ComboBoxItem Content="20 kS/s" />
+                    <ComboBoxItem Content="10 kS/s" />
+                    <ComboBoxItem Content="1 kS/s" />
+                </ComboBox>
+
+                <ComboBox x:Name="QuickPortModeCombo" Width="148" SelectedIndex="0" Margin="6,0,0,0" VerticalAlignment="Center"
+                          ToolTip="STM32H743 96 KB DMA Pool Allocation: Single-Port mode (Port H only or Port D only) doubles contiguous hardware burst depth from 24,576 to 49,152 samples (2x longer unbroken high-rate window!).">
+                    <ComboBoxItem Content="Ports: Auto (2x 1-Port)" />
+                    <ComboBoxItem Content="Ports: H+D (24.5k)" />
+                    <ComboBoxItem Content="Port H (PH · 49k 2x)" />
+                    <ComboBoxItem Content="Port D (PD · 49k 2x)" />
+                </ComboBox>
+
+                <CheckBox x:Name="QuickMaxPerfCheck" Content="&#9889; 20M Max-Perf" VerticalAlignment="Center" Margin="8,0,0,0"
+                          FontWeight="SemiBold"
+                          Checked="OnQuickMaxPerfChanged" Unchecked="OnQuickMaxPerfChanged"
+                          ToolTip="Hardware + software Max-Performance LA mode: quiesces competing ADC/DAC/PWM DMA engines on STM32H743 to unlock jitter-free 20 MS/s capture." />
+
+                <TextBlock x:Name="QuickLiveStatusText" VerticalAlignment="Center" Margin="10,0,6,0"
+                           FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource Brush.TextDim}"
+                           Text="ready" />
+            </WrapPanel>
             <!-- D-2 (his order: the menus live UNDER the scroll, the chart owns
                  the window): the fold toggle — the decoder stack, the option
                  panels and the data tables hide behind it. -->
-            <Button x:Name="DecodePanelToggle" MinWidth="120" MinHeight="34" HorizontalAlignment="Right" Click="OnToggleDecodePanel"
+            <Button x:Name="DecodePanelToggle" Grid.Column="1" MinWidth="108" MinHeight="28" Padding="8,2" HorizontalAlignment="Right" VerticalAlignment="Center" Click="OnToggleDecodePanel"
                     Content="&#9881; Decoders &#9654;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
                     ToolTip="Show / hide the decoder panel (the dock on the right — drag its splitter to size it)." />
         </Grid>
@@ -38,7 +91,7 @@
              board) sit FIRST, the post-processing tools behind a labelled
              divider, and every element keeps its name, its handler and its
              tooltip (the wiring did not change; only the layout did). -->
-        <GroupBox x:Name="CapturePanel" DockPanel.Dock="Top" Header="{DynamicResource Str.Capture}">
+        <GroupBox x:Name="CapturePanel" DockPanel.Dock="Top" Header="{DynamicResource Str.Capture}" Visibility="Collapsed">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
@@ -257,14 +310,14 @@
              carries the round Id; the thousand-word Tag paragraph lives in the
              session provenance and the self-test header, never in a UI hint
              (nine windows carried the wall; check #256 bans the class). -->
-        <TextBlock x:Name="HintText" DockPanel.Dock="Top" Margin="0,6,0,0" FontSize="11" TextWrapping="Wrap"
+        <TextBlock x:Name="HintText" DockPanel.Dock="Top" Margin="0,3,0,0" FontSize="11" TextWrapping="Wrap"
                    Foreground="{DynamicResource Brush.TextDim}" />
 
         <!-- D-3 (his order: «دیکودر رو بیاریم سمت راست صفحه» — the scope's right-dock pattern):
              the toolbar keeps only the row that READS the chart (the A/B
              markers + the lane readout); the decoder stack lives on the
              right panel, beside the chart, never under it. -->
-        <StackPanel DockPanel.Dock="Top" Margin="0,8,0,0" Orientation="Horizontal">
+        <StackPanel DockPanel.Dock="Top" Margin="0,4,0,0" Orientation="Horizontal">
             <CheckBox x:Name="MarkerCheck" Content="{DynamicResource Str.MarkersAb}" VerticalAlignment="Center"
                       Checked="OnMarkersChanged" Unchecked="OnMarkersChanged"
                       ToolTip="Draggable time markers (amber/cyan). Positions snap to the nearest edge of the selected lane." />
@@ -293,7 +346,7 @@
              carries the decoder stack, the pin map, the option panels and
              the data tables (tabbed) — visible by default, collapsible,
              300..640 px wide. -->
-        <Grid Margin="0,10,10,10">
+        <Grid Margin="0,4,4,4">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />

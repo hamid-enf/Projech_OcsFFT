@@ -130,6 +130,44 @@ namespace Enf.OcsFFT.Core.Signals
     /// 6.1's transition layer.</summary>
     public static class LaneMeasurements
     {
+        /// <summary>R180: fast-path overload skipping the 5M-sample scan in O(1)
+        /// when LogicFilter.EdgesOfAll already proved the lane has zero transitions.</summary>
+        public static LaneMeasurementReport Measure(LogicCapture capture, int lane, int knownTotalEdges)
+        {
+            if (capture == null)
+            {
+                throw new ArgumentNullException("capture");
+            }
+            if (lane < 0 || lane >= capture.LaneCount)
+            {
+                throw new ArgumentOutOfRangeException("lane");
+            }
+            if (knownTotalEdges == 0)
+            {
+                return new LaneMeasurementReport
+                {
+                    HighMinSeconds = double.NaN,
+                    HighMaxSeconds = double.NaN,
+                    HighMeanSeconds = double.NaN,
+                    HighStdSeconds = double.NaN,
+                    LowMinSeconds = double.NaN,
+                    LowMaxSeconds = double.NaN,
+                    LowMeanSeconds = double.NaN,
+                    LowStdSeconds = double.NaN,
+                    PeriodMinSeconds = double.NaN,
+                    PeriodMaxSeconds = double.NaN,
+                    PeriodMeanSeconds = double.NaN,
+                    PeriodStdSeconds = double.NaN,
+                    FrequencyHz = 0.0,
+                    DutyCyclePercent = double.NaN,
+                    DutyResolutionPercent = double.NaN,
+                    FirstEdgeSeconds = double.NaN,
+                    LastEdgeSeconds = double.NaN
+                };
+            }
+            return Measure(capture, lane);
+        }
+
         /// <summary>Measure one lane of a logic capture. Only COMPLETE
         /// pulses are judged; NaN = not measurable (see the class
         /// header). The lane bounds follow LogicAnalyzer.Edges.</summary>

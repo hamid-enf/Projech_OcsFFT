@@ -22,6 +22,7 @@
 
 using System;
 using System.Globalization;
+using Enf.OcsFFT.Core.Devices;
 
 namespace Enf.OcsFFT.Core.Signals
 {
@@ -80,6 +81,47 @@ namespace Enf.OcsFFT.Core.Signals
         public const int DefaultPoints = 1000;
         /// <summary>Matches firmware ENF_DAC_MAX_POINTS (4096) on STM32H743 circular DMA.</summary>
         public const int MaxTablePoints = 4096;
+
+        /// <summary>R180: return how many hardware DAC channels the connected
+        /// board supports (2 in offline software-studio mode; 0, 1, or 2+ from
+        /// the connected board's GET_INFO descriptor).</summary>
+        public static int SupportedDacChannels(DeviceCapabilities caps)
+        {
+            if (caps == null) return 2;
+            if (caps.DacChannelCount < 0) return 0;
+            return caps.DacChannelCount;
+        }
+
+        /// <summary>R180: true when hardware DAC index (0 = AO1/DAC1, 1 = AO2/DAC2)
+        /// exists on the connected board (or when designing offline).</summary>
+        public static bool IsHardwareChannelSupported(DeviceCapabilities caps, int dacChannel)
+        {
+            if (dacChannel < 0) return false;
+            return dacChannel < SupportedDacChannels(caps);
+        }
+
+        /// <summary>R180: concise human-readable badge describing the board's
+        /// hardware DAC channel topology for Signal Lab.</summary>
+        public static string DescribeBoardDacCapability(DeviceCapabilities caps)
+        {
+            if (caps == null)
+            {
+                return "Studio Mode (Board offline · Dual CH1+CH2 synthesis active)";
+            }
+            int count = SupportedDacChannels(caps);
+            if (count <= 0)
+            {
+                return "Board HW: 0 DACs (Software synthesis only — HW output locked)";
+            }
+            if (count == 1)
+            {
+                string pin0 = (caps.DacPinNames != null && caps.DacPinNames.Count >= 1) ? caps.DacPinNames[0] : "PA4";
+                return "Board HW: Single DAC · AO1 (" + pin0 + ") only — CH2 HW output unavailable";
+            }
+            string p0 = (caps.DacPinNames != null && caps.DacPinNames.Count >= 1) ? caps.DacPinNames[0] : "PA4";
+            string p1 = (caps.DacPinNames != null && caps.DacPinNames.Count >= 2) ? caps.DacPinNames[1] : "PA5";
+            return "Board HW: Dual DAC · AO1 (" + p0 + ") + AO2 (" + p1 + ")";
+        }
 
         /// <summary>Map Signal Lab's AO source ComboBox index (0..3) to a typed route.</summary>
         public static SignalLabDacRoute RouteFromComboIndex(int selectedIndex)

@@ -1,0 +1,103 @@
+﻿<UserControl x:Class="Enf.OcsFFT.Charting.Views.MsoUnifiedChart"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:s="http://schemas.abtsoftware.co.uk/scichart">
+    <!-- R180: Unified Mixed-Signal Oscilloscope (MSO) surface.
+         Hosts 4 Analog channels (CH1..CH4), 13 Digital lanes (D0..D12 with
+         IsDigitalLine="True"), and 6 dynamic Cross-Domain Math traces (M1..M6)
+         on one synchronized time axis and calibrated division graticule
+         ([-4.4 .. +4.4] div with automatic headroom), plus left-gutter channel
+         badges, draggable X1/X2 + Y1/Y2 cursors, and optional overview strip. -->
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="64" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Left MSO Signal Badge Rail: tracks each visible channel's baseline YPosDiv -->
+            <Border x:Name="BadgeRail" Grid.Column="0"
+                    Background="#FF14161C" BorderBrush="#FF2E323E" BorderThickness="0,0,1,0"
+                    ClipToBounds="True">
+                <Canvas x:Name="BadgeCanvas" IsHitTestVisible="False" />
+            </Border>
+
+            <!-- Unified Oscilloscope + Logic + Math Surface -->
+            <Grid x:Name="PlotHost" Grid.Column="1" ClipToBounds="True">
+                <s:SciChartSurface x:Name="Chart"
+                                   Background="#FF16181E"
+                                   s:VisualXcceleratorEngine.IsEnabled="True"
+                                   s:VisualXcceleratorEngine.DowngradeWithoutException="True"
+                                   s:VisualXcceleratorEngine.AvoidBlacklistedGpu="True">
+                    <s:SciChartSurface.XAxis>
+                        <s:NumericAxis TickTextBrush="#FFD4D8E2" AutoRange="Never" />
+                    </s:SciChartSurface.XAxis>
+                    <s:SciChartSurface.YAxis>
+                        <s:NumericAxis TickTextBrush="#FF9AA2B4" AutoRange="Never" AxisTitle="Div" />
+                    </s:SciChartSurface.YAxis>
+                    <s:SciChartSurface.RenderableSeries>
+                        <!-- Analog CH1..CH4 -->
+                        <s:FastLineRenderableSeries x:Name="Ana0" Stroke="#FFFFD23F" StrokeThickness="2" />
+                        <s:FastLineRenderableSeries x:Name="Ana1" Stroke="#FF00D4FF" StrokeThickness="2" />
+                        <s:FastLineRenderableSeries x:Name="Ana2" Stroke="#FFFF5DA2" StrokeThickness="2" />
+                        <s:FastLineRenderableSeries x:Name="Ana3" Stroke="#FF5EE27A" StrokeThickness="2" />
+
+                        <!-- Digital D0..D12 (strictly orthogonal step geometry) -->
+                        <s:FastLineRenderableSeries x:Name="Dig0" Stroke="#FFFF8A24" StrokeThickness="1" IsDigitalLine="True" />
+                        <s:FastLineRenderableSeries x:Name="Dig1" Stroke="#FF20D8E8" StrokeThickness="1" IsDigitalLine="True" />
+                        <s:FastLineRenderableSeries x:Name="Dig2" Stroke="#FF86DC2E" StrokeThickness="1" IsDigitalLine="True" />
+                        <s:FastLineRenderableSeries x:Name="Dig3" Stroke="#FFFF4CB2" StrokeThickness="1" IsDigitalLine="True" />
+                        <s:FastLineRenderableSeries x:Name="Dig4" Stroke="#FFFFDA66" StrokeThickness="1" IsDigitalLine="True" />
+                        <s:FastLineRenderableSeries x:Name="Dig5" Stroke="#FF72A4FF" StrokeThickness="1" IsDigitalLine="True" />
+                        <s:FastLineRenderableSeries x:Name="Dig6" Stroke="#FFB874F0" StrokeThickness="1" IsDigitalLine="True" />
+                        <s:FastLineRenderableSeries x:Name="Dig7" Stroke="#FF52EAD0" StrokeThickness="1" IsDigitalLine="True" />
+                        <s:FastLineRenderableSeries x:Name="Dig8" Stroke="#FFFFA474" StrokeThickness="1" IsDigitalLine="True" />
+                        <s:FastLineRenderableSeries x:Name="Dig9" Stroke="#FFC0CADC" StrokeThickness="1" IsDigitalLine="True" />
+                        <s:FastLineRenderableSeries x:Name="Dig10" Stroke="#FFCEE854" StrokeThickness="1" IsDigitalLine="True" />
+                        <s:FastLineRenderableSeries x:Name="Dig11" Stroke="#FF58B4EA" StrokeThickness="1" IsDigitalLine="True" />
+                        <s:FastLineRenderableSeries x:Name="Dig12" Stroke="#FFEA5892" StrokeThickness="1" IsDigitalLine="True" />
+
+                        <!-- Dynamic Cross-Domain Math M1..M6 -->
+                        <s:FastLineRenderableSeries x:Name="Math0" Stroke="#FFB388FF" StrokeThickness="2" />
+                        <s:FastLineRenderableSeries x:Name="Math1" Stroke="#FFFF9E44" StrokeThickness="2" />
+                        <s:FastLineRenderableSeries x:Name="Math2" Stroke="#FF40F2B8" StrokeThickness="2" />
+                        <s:FastLineRenderableSeries x:Name="Math3" Stroke="#FFFF6E7A" StrokeThickness="2" />
+                        <s:FastLineRenderableSeries x:Name="Math4" Stroke="#FFE6EE68" StrokeThickness="2" />
+                        <s:FastLineRenderableSeries x:Name="Math5" Stroke="#FF7AE0FF" StrokeThickness="2" />
+                    </s:SciChartSurface.RenderableSeries>
+                    <s:SciChartSurface.ChartModifier>
+                        <s:ModifierGroup>
+                            <s:MouseWheelZoomModifier />
+                            <s:RubberBandXyZoomModifier x:Name="RubberBandModifier" IsEnabled="False" IsXAxisOnly="False" />
+                        </s:ModifierGroup>
+                    </s:SciChartSurface.ChartModifier>
+                </s:SciChartSurface>
+
+                <!-- Floating Oscilloscope Cursor Readout HUD -->
+                <Border x:Name="CursorHudBorder"
+                        Visibility="Collapsed"
+                        HorizontalAlignment="Right" VerticalAlignment="Top"
+                        Margin="0,8,12,0" Padding="9,5"
+                        Background="#DC151821" BorderBrush="#FF3D4558" BorderThickness="1"
+                        CornerRadius="4" IsHitTestVisible="False">
+                    <TextBlock x:Name="CursorHudText"
+                               FontFamily="Consolas" FontSize="11"
+                               Foreground="#FFE8ECF4" />
+                </Border>
+            </Grid>
+        </Grid>
+
+        <!-- Optional Capture Overview Minimap (Collapsed by default per R179/R180 law) -->
+        <Border x:Name="OverviewHost" Grid.Row="1" Height="30" Margin="64,3,0,0"
+                Visibility="Collapsed"
+                Background="#FF12141A" BorderBrush="#FF2E323E" BorderThickness="1"
+                CornerRadius="3" ClipToBounds="True">
+            <Canvas x:Name="OverviewCanvas" Background="Transparent" />
+        </Border>
+    </Grid>
+</UserControl>

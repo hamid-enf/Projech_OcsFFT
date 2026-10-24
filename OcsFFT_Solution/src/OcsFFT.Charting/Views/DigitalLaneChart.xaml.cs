@@ -93,8 +93,16 @@ namespace Enf.OcsFFT.Charting.Views
         /// threshold («وقتی لبه‌ها بیش از ۲× پهنای چارت باشند»): a lane's
         /// window payload binds at 2x the chart width in points.</summary>
         public const int PixelPayloadFactor = 2;
-        // R85: the lane re-derivation rides the band-LOD timer's cadence.
+        // R85 / R180: dedicated 16 ms (60 Hz) lane-LOD timer so zooming/panning
+        // re-derives viewport lanes crisply without stalling behind 120 ms band LOD.
         private bool _laneLodPending;
+        private readonly DispatcherTimer _laneLodTimer = new DispatcherTimer();
+        private const int FastPoolThreshold = 65536;
+        private uint[] _fastBlockOr;
+        private uint[] _fastBlockAnd;
+        private uint[] _fastBlockEndWord;
+        private int _segmentLength;
+        private int _segmentOffset;
         // R237: the lane rail's live level badges (row 0 = D0, the top lane).
         private readonly TextBlock[] _railLevel = new TextBlock[LaneCount];
         private readonly Border[] _railRow = new Border[LaneCount];
@@ -322,6 +330,9 @@ namespace Enf.OcsFFT.Charting.Views
             // R80: decoder-band LOD throttle (see ScheduleBandLod).
             _bandLodTimer.Interval = TimeSpan.FromMilliseconds(120);
             _bandLodTimer.Tick += OnBandLodTick;
+            // R180: dedicated 16 ms lane-LOD cadence for instant zoom/pan sharpness.
+            _laneLodTimer.Interval = TimeSpan.FromMilliseconds(16);
+            _laneLodTimer.Tick += OnLaneLodTick;
             // R85: a resize changes the PIXEL BUDGET — the lanes re-derive
             // at the new width (the bands' own cadence carries it).
             Chart.SizeChanged += delegate { ScheduleLaneLod(); };
@@ -337,6 +348,7 @@ namespace Enf.OcsFFT.Charting.Views
             {
                 _overviewTimer.Stop();
                 _bandLodTimer.Stop();
+                _laneLodTimer.Stop();
             };
             // R253 (the R251l frame-cap law, ported): the same
             // performance.render_max_fps config the scope chart obeys —
@@ -953,6 +965,14 @@ namespace Enf.OcsFFT.Charting.Views
             // R153: the capture's own end is the data's end (the law's
             // single source of truth — no caller can forget it).
             SetDataEnd(t0 + words.Length / sampleRateHz, null);
+            // R180: when XAxis is already zoomed into a sub-window (e.g. StopLive
+            // freezing a 5M-sample ring while viewing the newest 33 ms window),
+            // refine the active viewport immediately so zoomed points are 1:1
+            // square steps instead of coarse full-record envelope points!
+            if (((NumericAxis)Chart.XAxis).AutoRange == AutoRange.Never && _axisXMax > _axisXMin)
+            {
+                FlushViewportLanesNow();
+            }
         }
 
         /// <summary>
@@ -1150,6 +1170,18 @@ namespace Enf.OcsFFT.Charting.Views
         /// right. Nothing repainted it until a resize or a refresh forced a
         /// full pass. The emit is now callable for an EXPLICIT sample range,
         /// and ShowCapture always passes the WHOLE capture.</summary>
+        /// <summary>R180: declare unbroken hardware DMA burst geometry on the
+        /// retained capture (0 = contiguous record). When > 1, zoomed views
+        /// break traces cleanly at burst seams instead of welding half-pulses
+        /// across UART transfer dead-time into fake asymmetric pulses.</summary>
+        public void SetCaptureSegments(int segmentLength, int segmentOffset)
+        {
+            _segmentLength = segmentLength > 1 ? segmentLength : 0;
+            _segmentOffset = _segmentLength > 1
+                ? (((segmentOffset % _segmentLength) + _segmentLength) % _segmentLength)
+                : 0;
+        }
+
         private void EmitLanesForRange(int w0, int w1)
         {
             if (_retainedWords == null || _retainedWords.Length == 0 || !(_retainedRate > 0)) return;
@@ -1163,6 +1195,50 @@ namespace Enf.OcsFFT.Charting.Views
             if (w1 <= w0) return;
             int widthPx = (int)Math.Max(100.0, Chart.ActualWidth);
             int budget = PixelPayloadFactor * widthPx;
+            int segLen = _segmentLength;
+            int segOff = _segmentOffset;
+            bool segActive = segLen > 1 && n > segLen;
+
+            // R180: single-pass bitwise envelope across all 16 lanes when the
+            // requested span exceeds FastPoolThreshold (e.g. 5,000,000 samples
+            // on StopLive / Fit), reducing Stop latency from ~900 ms to ~3 ms.
+            bool fastBlockReady = (w1 - w0) > FastPoolThreshold && budget >= 4;
+            int fastBlocks = 0;
+            if (fastBlockReady)
+            {
+                fastBlocks = Math.Min(Math.Min(widthPx, w1 - w0), (budget - 1) / 3);
+                if (fastBlocks <= 0)
+                {
+                    fastBlockReady = false;
+                }
+                else
+                {
+                    if (_fastBlockOr == null || _fastBlockOr.Length < fastBlocks)
+                    {
+                        _fastBlockOr = new uint[fastBlocks];
+                        _fastBlockAnd = new uint[fastBlocks];
+                        _fastBlockEndWord = new uint[fastBlocks];
+                    }
+                    for (int c = 0; c < fastBlocks; c++)
+                    {
+                        int blkS = w0 + (int)((long)c * (w1 - w0) / fastBlocks);
+                        int blkE = Math.Max(blkS + 1, w0 + (int)((long)(c + 1) * (w1 - w0) / fastBlocks));
+                        uint accOr = words[blkS];
+                        uint accAnd = accOr;
+                        for (int i = blkS + 1; i < blkE; i++)
+                        {
+                            uint w = words[i];
+                            accOr |= w;
+                            accAnd &= w;
+                        }
+                        int eEndIdx = Math.Min(blkE, w1) - 1;
+                        if (eEndIdx < blkS) eEndIdx = blkS;
+                        _fastBlockOr[c] = accOr;
+                        _fastBlockAnd[c] = accAnd;
+                        _fastBlockEndWord[c] = words[eEndIdx];
+                    }
+                }
+            }
 
             for (int lane = 0; lane < LaneCount; lane++)
             {
@@ -1170,31 +1246,46 @@ namespace Enf.OcsFFT.Charting.Views
                 double baseY = LaneBaseY(lane);
                 double ampY = LaneAmpOf(lane);
                 int firstLevel = LevelOf(words[w0], lane);
-                int seam = w0 > 0 ? LevelOf(words[w0 - 1], lane) : firstLevel;
+                int seam = (w0 > 0 && !(segActive && ((w0 + segOff) % segLen) == 0))
+                    ? LevelOf(words[w0 - 1], lane) : firstLevel;
 
-                // ---- PASS 1 (the R237 two-pass law): the exact count and
-                // the EXACT edge walk (the readout is data, never pixels).
                 int previous = seam;
                 int pointCount = 1;                                   // the start anchor
-                if (firstLevel != previous)
+                int blocks = 0;
+
+                if (fastBlockReady)
                 {
-                    pointCount += 1;                                  // the leading vertical (the seam)
-                    previous = firstLevel;
+                    pointCount = budget + 1;                          // route directly into pooled envelope
                 }
-                for (int i = w0 + 1; i < w1; i++)
+                else
                 {
-                    int level = LevelOf(words[i], lane);
-                    if (level != previous)
+                    // ---- PASS 1 (the R237 two-pass law): the exact count and
+                    // the EXACT edge walk (the readout is data, never pixels).
+                    if (firstLevel != previous)
                     {
-                        _laneEdges[lane].Add(t0 + i * dt);
-                        pointCount += 2;
-                        previous = level;
+                        pointCount += 1;                                  // the leading vertical (the seam)
+                        previous = firstLevel;
                     }
+                    for (int i = w0 + 1; i < w1; i++)
+                    {
+                        int level = LevelOf(words[i], lane);
+                        if (segActive && ((i + segOff) % segLen) == 0)
+                        {
+                            pointCount += 3;                              // burst seam NaN break
+                            previous = level;
+                            continue;
+                        }
+                        if (level != previous)
+                        {
+                            _laneEdges[lane].Add(t0 + i * dt);
+                            pointCount += 2;
+                            previous = level;
+                        }
+                    }
+                    pointCount += 1;                                      // the end anchor
                 }
-                pointCount += 1;                                      // the end anchor
 
                 bool pooled = pointCount > budget;
-                int blocks = 0;
                 if (pooled)
                 {
                     // R174 (his «شیب مثلثی» at the right edge): the pooled
@@ -1243,6 +1334,14 @@ namespace Enf.OcsFFT.Charting.Views
                     for (int i = w0 + 1; i < w1; i++)
                     {
                         int level = LevelOf(words[i], lane);
+                        if (segActive && ((i + segOff) % segLen) == 0)
+                        {
+                            EmitInto(xs, ys, ref pc, t0 + (i - 0.75) * dt, baseY + previous * ampY);
+                            EmitInto(xs, ys, ref pc, t0 + (i - 0.50) * dt, double.NaN);
+                            EmitInto(xs, ys, ref pc, t0 + i * dt, baseY + level * ampY);
+                            previous = level;
+                            continue;
+                        }
                         if (level != previous)
                         {
                             double x = t0 + i * dt;
@@ -1260,12 +1359,22 @@ namespace Enf.OcsFFT.Charting.Views
                     {
                         int s = w0 + (int)((long)c * (w1 - w0) / blocks);
                         int e = Math.Max(s + 1, w0 + (int)((long)(c + 1) * (w1 - w0) / blocks));
-                        int lo = LevelOf(words[s], lane), hi = lo;
-                        for (int i = s + 1; i < e; i++)
+                        int lo, hi;
+                        if (fastBlockReady)
                         {
-                            int level = LevelOf(words[i], lane);
-                            if (level < lo) lo = level;
-                            if (level > hi) hi = level;
+                            lo = (int)((_fastBlockAnd[c] >> lane) & 1u);
+                            hi = (int)((_fastBlockOr[c] >> lane) & 1u);
+                        }
+                        else
+                        {
+                            lo = LevelOf(words[s], lane);
+                            hi = lo;
+                            for (int i = s + 1; i < e; i++)
+                            {
+                                int level = LevelOf(words[i], lane);
+                                if (level < lo) lo = level;
+                                if (level > hi) hi = level;
+                            }
                         }
                         EmitInto(xs, ys, ref pc, t0 + s * dt, baseY + lo * ampY);
                         EmitInto(xs, ys, ref pc, t0 + s * dt, baseY + hi * ampY);      // the dense-activity bar: BOTH levels
@@ -1322,16 +1431,36 @@ namespace Enf.OcsFFT.Charting.Views
             UpdateNavRegion();
         }
 
-        /// <summary>R85: the lane re-derivation rides the SAME 120 ms
-        /// coalescing cadence as the decoder bands (one timer, two
-        /// passes — a zoom burst re-derives once, on the trailing
-        /// edge).</summary>
+        /// <summary>R85 / R180: coalesce rapid viewport changes on the dedicated
+        /// 16 ms (60 Hz) _laneLodTimer so digital edges stay razor-sharp during zoom/pan.</summary>
         private void ScheduleLaneLod()
         {
             _laneLodPending = true;
-            if (_bandLodPending) return;   // the cadence is already armed — its tick carries us
-            _bandLodTimer.Stop();
-            _bandLodTimer.Start();
+            _laneLodTimer.Stop();
+            _laneLodTimer.Start();
+        }
+
+        private void RequestViewportLaneLod()
+        {
+            _laneLodPending = true;
+            _laneLodTimer.Stop();
+            _laneLodTimer.Start();
+        }
+
+        private void FlushViewportLanesNow()
+        {
+            if (_laneLodTimer != null) _laneLodTimer.Stop();
+            _laneLodPending = true;
+            OnBandLodTick(this, EventArgs.Empty);
+        }
+
+        private void OnLaneLodTick(object sender, EventArgs e)
+        {
+            _laneLodTimer.Stop();
+            if (_laneLodPending)
+            {
+                OnBandLodTick(this, EventArgs.Empty);
+            }
         }
 
         /// <summary>Raised while/after a time marker is dragged (slot, seconds).</summary>
@@ -1916,6 +2045,12 @@ namespace Enf.OcsFFT.Charting.Views
             // R153: EVERY push passes the end-of-data clamp (the data is
             // the truth; a caller cannot park the view in the void).
             if (_dataEndSeconds > 0) ClampViewToData();
+            // R180: PushXRange bypasses non-echo view re-derivation; refine
+            // active viewport synchronously on Fit / End / Navigator jumps!
+            if (_retainedWords != null && announceViewChange)
+            {
+                FlushViewportLanesNow();
+            }
             if (announceViewChange) RaiseUserViewChanged();
         }
 
@@ -1943,24 +2078,31 @@ namespace Enf.OcsFFT.Charting.Views
         }
 
         // ==================================================================
-        // R239: THE LANE SCROLL, actually wired. The Y view is a WINDOW
-        // onto FIXED geometry (0..LaneCount*LaneStep), never a data range,
-        // so the clamp is geometric: the span is preserved and the window
-        // rides the rail. A lane pan is NOT a time-view change — it must
-        // NOT release Follow live, so it never raises UserViewChanged.
+        // R239 / R180: UNIFIED RIGHT-DRAG 2D CURSOR-ANCHORED ZOOM.
+        // Right-drag directly zooms In/Out around the cursor grab point
+        // (drag Right = Zoom IN on X, Left = Zoom OUT on X, Up = Zoom IN on
+        // lanes, Down = Zoom OUT on lanes), matching SimpleLineChart and
+        // MsoUnifiedChart across the entire workbench.
         // ==================================================================
         private bool _lanePanActive;
-        private double _lanePanGrabY;                 // screen px
+        private Point _laneZoomAnchor;
+        private double _laneZoomAnchorSec, _laneZoomAnchorY;
         private double _lanePanGrabMin, _lanePanGrabMax;
+        private double _laneZoomXMin, _laneZoomXMax;
 
         private void OnLanePanDown(object sender, MouseButtonEventArgs e)
         {
+            var xAxis = (NumericAxis)Chart.XAxis;
             var axis = (NumericAxis)Chart.YAxis;
-            if (axis == null || axis.VisibleRange == null) return;
+            if (xAxis == null || xAxis.VisibleRange == null || axis == null || axis.VisibleRange == null) return;
             _lanePanActive = true;
-            _lanePanGrabY = e.GetPosition(Chart).Y;
+            _laneZoomAnchor = e.GetPosition(Chart);
+            _laneZoomXMin = Convert.ToDouble(xAxis.VisibleRange.Min);
+            _laneZoomXMax = Convert.ToDouble(xAxis.VisibleRange.Max);
             _lanePanGrabMin = Convert.ToDouble(axis.VisibleRange.Min);
             _lanePanGrabMax = Convert.ToDouble(axis.VisibleRange.Max);
+            _laneZoomAnchorSec = PixelToSeconds(_laneZoomAnchor.X, _laneZoomXMin, _laneZoomXMax);
+            _laneZoomAnchorY = PixelToYUnits(_laneZoomAnchor.Y, _lanePanGrabMin, _lanePanGrabMax);
             Chart.CaptureMouse();
             e.Handled = true;
         }
@@ -1968,17 +2110,38 @@ namespace Enf.OcsFFT.Charting.Views
         private void OnLanePanMove(object sender, MouseEventArgs e)
         {
             if (!_lanePanActive) return;
-            // Content follows the mouse: an UP drag pulls the lanes up and
-            // the LOWER lanes slide in from the bottom edge. Screen +Y is
-            // down, so up-drag is a negative dy moving the view toward 0.
-            double dy = e.GetPosition(Chart).Y - _lanePanGrabY;
-            // R124: the exact Y slope (PixelToYUnits decreases as the
-            // pixel grows; the grab-span is constant during the pan).
-            double delta = Chart.ActualHeight > 0
-                ? PixelToYUnits(_lanePanGrabY, _lanePanGrabMin, _lanePanGrabMax)
-                  - PixelToYUnits(_lanePanGrabY + dy, _lanePanGrabMin, _lanePanGrabMax)
-                : 0.0;
-            ApplyLaneRange(_lanePanGrabMin + delta, _lanePanGrabMax + delta);
+            if (e.RightButton != MouseButtonState.Pressed)
+            {
+                _lanePanActive = false;
+                if (Chart.IsMouseCaptured) Chart.ReleaseMouseCapture();
+                return;
+            }
+            Point p = e.GetPosition(Chart);
+            double cxDx = p.X - _laneZoomAnchor.X;
+            double cxDy = p.Y - _laneZoomAnchor.Y;
+            double xSpan = _laneZoomXMax - _laneZoomXMin;
+            if (xSpan > 0)
+            {
+                double anchorFrac = (_laneZoomAnchorSec - _laneZoomXMin) / xSpan;
+                double xFactor = Math.Exp(-cxDx / 250.0);
+                double newXSpan = Math.Max(1e-9, xSpan * xFactor);
+                double newXMin = _laneZoomAnchorSec - anchorFrac * newXSpan;
+                var xAxis = (NumericAxis)Chart.XAxis;
+                xAxis.AutoRange = AutoRange.Never;
+                xAxis.VisibleRange = new DoubleRange(newXMin, newXMin + newXSpan);
+                _navX.ViewFromAxis(newXMin, newXMin + newXSpan);
+                RequestViewportLaneLod();
+                RaiseUserViewChanged();
+            }
+            double ySpan = _lanePanGrabMax - _lanePanGrabMin;
+            if (ySpan > 0)
+            {
+                double yFactor = Math.Exp(cxDy / 250.0);
+                double newYSpan = Math.Max(LanePitchMin, Math.Min(LaneFieldSpan(), ySpan * yFactor));
+                double anchorYFrac = (_laneZoomAnchorY - _lanePanGrabMin) / ySpan;
+                double newYMin = _laneZoomAnchorY - anchorYFrac * newYSpan;
+                ApplyLaneRange(newYMin, newYMin + newYSpan);
+            }
             e.Handled = true;
         }
 
@@ -1987,18 +2150,18 @@ namespace Enf.OcsFFT.Charting.Views
             if (!_lanePanActive) return;
             _lanePanActive = false;
             if (Chart.IsMouseCaptured) Chart.ReleaseMouseCapture();
+            FlushViewportLanesNow();
             e.Handled = true;
         }
 
         // ==================================================================
-        // D-4: LEFT-DRAG TIME PAN (his order: «میشه روی سیگنال
-        // پیمایش کرد با موس ... به عقب یا جلو») — the content
-        // follows the mouse; the rubber-band zoom retired (the wheel and
-        // the toolbar own the zoom now). Bands and markers handle their
-        // own drags first, so the plain chart area is ours.
+        // D-4 / R180: LEFT-DRAG 2D PAN (X time + Y lanes) + DOUBLE-CLICK FIT
+        // + CTRL+LEFT-DRAG ZOOM.
         // ==================================================================
         private bool _timePanActive;
         private double _timePanGrabX;
+        private double _timePanGrabY;
+        private double _timePanGrabYMin, _timePanGrabYMax;
         private bool _ctrlZoomActive;
         private Point _ctrlZoomAnchor;
         private double _ctrlZoomAnchorSec, _ctrlZoomAnchorY;
@@ -2006,11 +2169,17 @@ namespace Enf.OcsFFT.Charting.Views
 
         private void OnTimePanDown(object sender, MouseButtonEventArgs e)
         {
+            if (Keyboard.Modifiers != ModifierKeys.Control && e.ClickCount == 2)
+            {
+                ZoomExtents();
+                e.Handled = true;
+                return;
+            }
             // D-7 (his order: «با کلید کنترل و کلیک چپ ... به جهت سمت راست
             // یا پایین یا بالا ... زوم»): Ctrl+left-drag is the DIRECTIONAL
             // ZOOM — X around the anchor (right = in, left = out), Y around
             // the anchor lane (up = in, down = out). Without Ctrl the drag
-            // stays the relaxed time pan.
+            // stays the relaxed time + lane pan.
             if (Keyboard.Modifiers == ModifierKeys.Control)
             {
                 _ctrlZoomActive = true;
@@ -2021,17 +2190,22 @@ namespace Enf.OcsFFT.Charting.Views
                 _ctrlZoomXMax = Convert.ToDouble(xAxis.VisibleRange.Max);
                 _ctrlZoomYMin = Convert.ToDouble(yAxis.VisibleRange.Min);
                 _ctrlZoomYMax = Convert.ToDouble(yAxis.VisibleRange.Max);
-                // R124: the anchors through the true pixel map (the
-                // full-width fractions zoomed around a point a few
-                // pixels away from the cursor).
                 _ctrlZoomAnchorSec = PixelToSeconds(_ctrlZoomAnchor.X, _ctrlZoomXMin, _ctrlZoomXMax);
                 _ctrlZoomAnchorY = PixelToYUnits(_ctrlZoomAnchor.Y, _ctrlZoomYMin, _ctrlZoomYMax);
                 Chart.CaptureMouse();
                 e.Handled = true;
                 return;
             }
+            Point pt = e.GetPosition(Chart);
             _timePanActive = true;
-            _timePanGrabX = e.GetPosition(Chart).X;
+            _timePanGrabX = pt.X;
+            _timePanGrabY = pt.Y;
+            var yAx = (NumericAxis)Chart.YAxis;
+            if (yAx != null && yAx.VisibleRange != null)
+            {
+                _timePanGrabYMin = Convert.ToDouble(yAx.VisibleRange.Min);
+                _timePanGrabYMax = Convert.ToDouble(yAx.VisibleRange.Max);
+            }
             Chart.CaptureMouse();
             e.Handled = true;
         }
@@ -2043,14 +2217,11 @@ namespace Enf.OcsFFT.Charting.Views
                 var p = e.GetPosition(Chart);
                 double cxDx = p.X - _ctrlZoomAnchor.X;
                 double cxDy = p.Y - _ctrlZoomAnchor.Y;
-                // X: anchored at the grab point — right-drag zooms IN (the
-                // point under the cursor stays put), left-drag zooms OUT.
                 double xSpan = _ctrlZoomXMax - _ctrlZoomXMin;
                 double anchorFrac = xSpan > 0 ? (_ctrlZoomAnchorSec - _ctrlZoomXMin) / xSpan : 0.5;
                 double xFactor = Math.Exp(-cxDx / 260.0);
                 double newXSpan = Math.Max(1e-9, xSpan * xFactor);
                 double newXMin = _ctrlZoomAnchorSec - anchorFrac * newXSpan;
-                // Y: up-drag zooms IN (fewer, taller lanes), down-drag OUT.
                 double ySpan = _ctrlZoomYMax - _ctrlZoomYMin;
                 double yFactor = Math.Exp(cxDy / 260.0);
                 double newYSpan = Math.Max(LanePitchMin, Math.Min(LaneFieldSpan(), ySpan * yFactor));
@@ -2059,18 +2230,19 @@ namespace Enf.OcsFFT.Charting.Views
                 var xAxis = (NumericAxis)Chart.XAxis;
                 xAxis.AutoRange = AutoRange.Never;
                 xAxis.VisibleRange = new DoubleRange(newXMin, newXMin + newXSpan);
+                _navX.ViewFromAxis(newXMin, newXMin + newXSpan);
+                RequestViewportLaneLod();
+                RaiseUserViewChanged();
                 ApplyLaneRange(newYMin, newYMin + newYSpan);
                 e.Handled = true;
                 return;
             }
             if (!_timePanActive) return;
-            double dx = e.GetPosition(Chart).X - _timePanGrabX;
+            Point cur = e.GetPosition(Chart);
+            double dx = cur.X - _timePanGrabX;
+            double dy = cur.Y - _timePanGrabY;
             if (Chart.ActualWidth > 0 && Math.Abs(dx) > 0.5)
             {
-                // R124: the exact slope — the plot is narrower than the
-                // control, so the full-width fraction dragged the content
-                // slower than the cursor. The span is constant during a
-                // pan, so the calculator difference is the true increment.
                 double frac = dx / Chart.ActualWidth;
                 try
                 {
@@ -2087,20 +2259,34 @@ namespace Enf.OcsFFT.Charting.Views
                         }
                     }
                 }
-                catch (Exception) { /* the full-width fraction above */ }
+                catch (Exception) { }
                 PanX(-frac);   // the content follows the mouse
                 ClampTimeMarkersToView();   // R150: same-frame, event-order-proof
-                _timePanGrabX = e.GetPosition(Chart).X;
+                _timePanGrabX = cur.X;
+            }
+            if (Chart.ActualHeight > 0 && Math.Abs(dy) > 0.5 && _timePanGrabYMax > _timePanGrabYMin)
+            {
+                double deltaY = PixelToYUnits(_timePanGrabY, _timePanGrabYMin, _timePanGrabYMax)
+                    - PixelToYUnits(_timePanGrabY + dy, _timePanGrabYMin, _timePanGrabYMax);
+                ApplyLaneRange(_timePanGrabYMin + deltaY, _timePanGrabYMax + deltaY);
             }
             e.Handled = true;
         }
 
         private void OnTimePanUp(object sender, MouseButtonEventArgs e)
         {
-            _ctrlZoomActive = false;
+            if (_ctrlZoomActive)
+            {
+                _ctrlZoomActive = false;
+                if (Chart.IsMouseCaptured) Chart.ReleaseMouseCapture();
+                FlushViewportLanesNow();
+                e.Handled = true;
+                return;
+            }
             if (!_timePanActive) { if (Chart.IsMouseCaptured) Chart.ReleaseMouseCapture(); e.Handled = true; return; }
             _timePanActive = false;
             ClampTimeMarkersToView();   // R150: settle on release
+            FlushViewportLanesNow();
             if (Chart.IsMouseCaptured) Chart.ReleaseMouseCapture();
             e.Handled = true;
         }
@@ -2166,42 +2352,51 @@ namespace Enf.OcsFFT.Charting.Views
             }
             int level = LevelOf(_retainedWords[i], lane);
 
-            // D-5 (his spec, verbatim): the run UNDER the cursor and the NEXT
-            // opposite run — «اگر روی سیکل مثبت باشم، یک فلش دو جهته روی سیکل مثبت و یک فلش دو جهته روی سیکل منفی بعدی».
-            var edges = _laneEdges[lane];
-            double chunkEnd = _retainedT0 + (_retainedWords.Length - 1) * dt;
-            double runStart = _retainedT0;
-            double runEnd = chunkEnd;
-            double nextEnd = chunkEnd;
-            bool haveRunEnd = false;
-            for (int k = 0; k < edges.Count; k++)
+            // D-5 / R180: walk _retainedWords directly around sample i (bounded
+            // to the active unbroken DMA burst when _segmentLength > 1) so even
+            // 5M-sample fast-pooled captures give exact cycle timings instantly
+            // without ever fusing pulses across UART dead-time seams.
+            int totalN = _retainedWords.Length;
+            int segStart = 0;
+            int segEnd = totalN;
+            if (_segmentLength > 1 && totalN > _segmentLength)
             {
-                double edge = edges[k];
-                if (edge <= xSec)
-                {
-                    runStart = edge;
-                    haveRunEnd = false;   // a later edge ≤ xSec resets the run
-                }
-                else if (!haveRunEnd)
-                {
-                    runEnd = edge;
-                    haveRunEnd = true;
-                }
-                else
-                {
-                    nextEnd = edge;   // the SECOND edge past the cursor closes the next run
-                    break;
-                }
+                int posInSeg = (i + _segmentOffset) % _segmentLength;
+                segStart = Math.Max(0, i - posInSeg);
+                segEnd = Math.Min(totalN, segStart + _segmentLength);
             }
-            if (!haveRunEnd)
+            const int MaxHoverWalk = 500000;
+            int leftBound = Math.Max(segStart, i - MaxHoverWalk);
+            int rightBound = Math.Min(segEnd, i + MaxHoverWalk);
+            int sLeft = i;
+            while (sLeft > leftBound && LevelOf(_retainedWords[sLeft - 1], lane) == level)
             {
-                runEnd = chunkEnd;   // the cursor sits in the final run
+                sLeft--;
             }
+            int sRight = i + 1;
+            while (sRight < rightBound && LevelOf(_retainedWords[sRight], lane) == level)
+            {
+                sRight++;
+            }
+            int nextLevel = 1 - level;
+            int sNextEnd = sRight;
+            while (sNextEnd < rightBound && LevelOf(_retainedWords[sNextEnd], lane) == nextLevel)
+            {
+                sNextEnd++;
+            }
+            bool seamClipped = (_segmentLength > 1 && totalN > _segmentLength)
+                && (sLeft == segStart || sRight == segEnd || sNextEnd == segEnd);
+            double runStart = _retainedT0 + sLeft * dt;
+            double runEnd = _retainedT0 + sRight * dt;
+            double edge = _retainedT0 + sNextEnd * dt;
+            double nextEnd;
+            nextEnd = edge;
             double tCur = runEnd - runStart;
             double tNext = nextEnd - runEnd;
             double tHigh = level == 1 ? tCur : tNext;
             double tLow = level == 1 ? tNext : tCur;
-            double period = tHigh + tLow;
+            double period = (!seamClipped && (tHigh + tLow) > 0.0)
+                ? (tHigh + tLow) : 0.0;
             double duty = period > 0 ? tHigh / period * 100.0 : 0.0;
 
             _hoverText.Text = "D" + lane.ToString(System.Globalization.CultureInfo.InvariantCulture)
@@ -2210,6 +2405,7 @@ namespace Enf.OcsFFT.Charting.Views
                 + (period > 0 ? " · T " + SiSeconds(period) : "")
                 + (period > 0 ? " · f " + SiHz(1.0 / period) : "")
                 + (period > 0 ? " · duty " + duty.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + " %" : "")
+                + (seamClipped ? " · [burst seam]" : "")
                 + "\nt " + SiSeconds(Math.Max(0, xSec - _retainedT0)) + " from capture start";
             _hoverBox.Visibility = Visibility.Visible;
             // follow the cursor; flip near the right edge so it never clips
@@ -2428,6 +2624,7 @@ namespace Enf.OcsFFT.Charting.Views
             _navX.ViewFromAxis(a, b);
             _navX.JumpStart();
             PushXRange(_navX.Offset, _navX.WindowMax);
+            FlushViewportLanesNow();
             RaiseUserViewChanged();
         }
 
@@ -2439,6 +2636,7 @@ namespace Enf.OcsFFT.Charting.Views
             _navX.ViewFromAxis(a, b);
             _navX.JumpEnd();
             PushXRange(_navX.Offset, _navX.WindowMax);
+            FlushViewportLanesNow();
             RaiseUserViewChanged();
         }
 
@@ -2454,6 +2652,7 @@ namespace Enf.OcsFFT.Charting.Views
             {
                 _navX.ViewFromAxis(0.0, end);
                 PushXRange(0.0, end);   // the axis leaves auto by law (PushXRange)
+                FlushViewportLanesNow(); // R180: synchronous viewport re-derive on Fit
             }
             else
             {
@@ -2644,6 +2843,7 @@ namespace Enf.OcsFFT.Charting.Views
             _navX.ViewFromAxis(a, b);
             _navX.Zoom(factor, null);
             PushXRange(_navX.Offset, _navX.WindowMax);
+            FlushViewportLanesNow();
             RaiseUserViewChanged();
         }
 

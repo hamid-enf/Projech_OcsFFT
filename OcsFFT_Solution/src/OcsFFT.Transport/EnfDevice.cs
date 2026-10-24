@@ -2398,6 +2398,35 @@ namespace Enf.OcsFFT.Transport
                     });
                 }
             }
+            // R180: read explicit hardware DAC channel count & pin names from
+            // descriptor v2 (tags 0x43 / 0x44), falling back cleanly to HwCaps
+            // bit 2 (dac = 0x04) on older firmware flashes.
+            int dacChannelCount = (hwCaps != 0 && (hwCaps & 0x04u) == 0) ? 0 : 2;
+            if (EnfProtocol.TryFindTlv(tlvs, EnfProtocol.TagDacCount, out v) && v.Length >= 1)
+            {
+                dacChannelCount = v[0];
+            }
+            var dacPins = new List<string>();
+            if (EnfProtocol.TryFindTlv(tlvs, EnfProtocol.TagDacPinNames, out v) && v.Length > 0)
+            {
+                int segStart = 0;
+                for (int i = 0; i <= v.Length; i++)
+                {
+                    if (i == v.Length || v[i] == 0)
+                    {
+                        if (i > segStart)
+                        {
+                            dacPins.Add(System.Text.Encoding.ASCII.GetString(v, segStart, i - segStart));
+                        }
+                        segStart = i + 1;
+                    }
+                }
+            }
+            if (dacPins.Count == 0 && dacChannelCount > 0)
+            {
+                dacPins.Add("PA4");
+                if (dacChannelCount >= 2) dacPins.Add("PA5");
+            }
             var caps = new DeviceCapabilities
             {
                 DeviceId = board,
@@ -2410,7 +2439,9 @@ namespace Enf.OcsFFT.Transport
                 MemorySamples = 0,           // P1 is streaming-only (records = P3)
                 SupportsTrigger = false,     // triggering arrives in P3
                 HwCaps = hwCaps,
-                PwmOutputs = pwmOutputs
+                PwmOutputs = pwmOutputs,
+                DacChannelCount = dacChannelCount,
+                DacPinNames = dacPins
             };
             // R251: the R250 board — THREE channels, one ADC each. The rate
             // bounds are the device's honest START window (the caps make the

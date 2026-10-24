@@ -41380,6 +41380,48 @@ steps:
                     && dm20_80.CycleCount > 10 && dm20_80.Cycles[0].RiseSeconds.HasValue
                     && Math.Abs(dm20_80.Cycles[0].RiseSeconds.Value - (6.0 / 48000.0)) < 1e-9,
                     "R179: LiveRecord.LatestContiguous + MeasureSegmented, SignalLabDacPlanner.PlanWithMath + bidirectional sweep continuity, MixedCorrelationMath, and DeepMeasure.AnalyzeWithThresholds");
+
+                // ---- R180: Board DAC capability gating + 1-pass EdgesOfAll/O(1) 0-edge Measure + Unified MsoMathEngine
+                var capsDualDac = new Enf.OcsFFT.Core.Devices.DeviceCapabilities
+                {
+                    DeviceId = "ENF-H743",
+                    DacChannelCount = 2,
+                    DacPinNames = new string[] { "PA4", "PA5" }
+                };
+                var capsSingleDac = new Enf.OcsFFT.Core.Devices.DeviceCapabilities
+                {
+                    DeviceId = "ENF-SINGLE",
+                    DacChannelCount = 1,
+                    DacPinNames = new string[] { "PA4" }
+                };
+                int[] fastAllEdges = LogicFilter.EdgesOfAll(segCap.Words, 16);
+                LaneMeasurementReport idleFast = LaneMeasurements.Measure(segCap, 5, 0);
+                LaneMeasurementReport activeFast = LaneMeasurements.Measure(segCap, 0, fastAllEdges[0]);
+
+                double[] msoSigA = new double[] { 0.0, 1.0, 2.0, 3.0 };
+                uint[] msoDigWords = new uint[] { 0u, 1u, 0u, 1u }; // D0 = 0, 1, 0, 1
+                double[] d0Volts = MsoMathEngine.DigitalLaneToVolts(msoDigWords, 0, 4, 3.3);
+                MsoMathResult gatedRes = MsoMathEngine.Evaluate(msoSigA, d0Volts, MsoMathOp.GateHigh, 1000.0, 3.3, 1.65);
+                MsoMathResult xorRes = MsoMathEngine.Evaluate(msoSigA, d0Volts, MsoMathOp.DigitalXor, 1000.0, 3.3, 1.5);
+                double cleanY = MsoMathEngine.SuggestCleanYPosDiv(new double[] { 2.5, 1.0, -0.5, -1.35, -2.2 });
+
+                SelfTest.Check(SignalLabDacPlanner.SupportedDacChannels(capsDualDac) == 2
+                    && SignalLabDacPlanner.IsHardwareChannelSupported(capsDualDac, 1)
+                    && SignalLabDacPlanner.SupportedDacChannels(capsSingleDac) == 1
+                    && !SignalLabDacPlanner.IsHardwareChannelSupported(capsSingleDac, 1)
+                    && SignalLabDacPlanner.DescribeBoardDacCapability(capsDualDac).Contains("PA5")
+                    && fastAllEdges[0] == LogicFilter.EdgesOf(segCap.Words, 0)
+                    && fastAllEdges[5] == 0
+                    && idleFast.EdgeCount == 0 && double.IsNaN(idleFast.DutyCyclePercent)
+                    && Math.Abs(activeFast.DutyCyclePercent - segM.DutyCyclePercent) < 1e-9
+                    && gatedRes.Samples.Length == 4
+                    && Math.Abs(gatedRes.Samples[0] - 0.0) < 1e-12 && Math.Abs(gatedRes.Samples[1] - 1.0) < 1e-12
+                    && Math.Abs(gatedRes.Samples[2] - 0.0) < 1e-12 && Math.Abs(gatedRes.Samples[3] - 3.0) < 1e-12
+                    && gatedRes.Impact != null && Math.Abs(gatedRes.Impact.ActivePercent - 50.0) < 1e-9
+                    && Math.Abs(xorRes.Samples[0] - 0.0) < 1e-12 && Math.Abs(xorRes.Samples[1] - 3.3) < 1e-12
+                    && Math.Abs(xorRes.Samples[2] - 3.3) < 1e-12 && Math.Abs(xorRes.Samples[3] - 0.0) < 1e-12
+                    && Math.Abs(cleanY - (-3.3)) < 1e-6,
+                    "R180: Board DAC capability gating (PA4/PA5), 1-pass LogicFilter.EdgesOfAll + O(1) idle LaneMeasurements, and Unified MsoMathEngine + MsoMathImpact");
             }
         }
     }

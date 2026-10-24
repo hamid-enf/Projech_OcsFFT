@@ -173,6 +173,13 @@ namespace Enf.OcsFFT.Core.Devices
         /// <summary>R148: the PWM outputs the board described (tag
         /// 0x42); empty = no PWM rack (locked honestly).</summary>
         public List<PwmOutputInfo> PwmOutputs = new List<PwmOutputInfo>();
+        /// <summary>R180: hardware DAC output channel count reported by the
+        /// board in GET_INFO (tag 0x43, or inferred from HwCaps bit 2 on
+        /// older firmware; 2 in offline/software studio mode).</summary>
+        public int DacChannelCount = 2;
+        /// <summary>R180: NUL-separated DAC output pin labels reported by the
+        /// board in GET_INFO (tag 0x44, e.g. PA4, PA5).</summary>
+        public List<string> DacPinNames = new List<string>();
         /// <summary>True = a stored-data replay device (FileBackend). Replay
         /// is the free-SKU on-ramp (A5) — the licensing acquisition policy
         /// never gates it. Live sources (simulation now, hardware in 2.6)

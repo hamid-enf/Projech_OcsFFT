@@ -61,7 +61,7 @@
                     <Button x:Name="OpenFileButton" Content="Open .enfcap…" MinWidth="102" Height="27" Margin="6,0,0,0"
                             Click="OnOpenEnfcap" />
                     <Button Content="Fit Charts" MinWidth="74" Height="27" Margin="6,0,0,0" Click="OnFitCharts"
-                            ToolTip="Fit full data extents on both Waveform and Trend charts (or double-click either chart)." />
+                            ToolTip="Fit full data extents with 12% Y headroom on both Waveform and Trend charts (Left-drag = 2D Pan, Right-drag = Smooth Zoom In/Out, Double-Click = Fit)." />
 
                     <CheckBox x:Name="ThresholdGuidesCheck" Content="Threshold Lines" IsChecked="True"
                               VerticalAlignment="Center" Margin="10,0,0,0"
@@ -84,7 +84,7 @@
 
                 <TextBlock x:Name="StatusText" Margin="0,5,0,0" FontSize="11.5" TextWrapping="Wrap"
                            Foreground="{DynamicResource Brush.TextDim}"
-                           Text="Ready — Capture pulls from Scope Live Tap (CH1/CH2), Open .enfcap…, or Synthetic Demo. Drag to pan X/Y, Wheel to zoom, Double-click to Fit." />
+                           Text="Ready — Capture pulls from Scope Live Tap (CH1/CH2), Open .enfcap…, or Synthetic Demo. Left-drag: 2D Pan · Right-drag: Zoom In/Out · Wheel: Zoom · Double-click: Fit." />
             </StackPanel>
         </Border>
 

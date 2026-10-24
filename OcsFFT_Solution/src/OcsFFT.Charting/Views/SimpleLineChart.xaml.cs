@@ -192,6 +192,9 @@ namespace Enf.OcsFFT.Charting.Views
             // R66: navigation wiring (axis echo detection + overview input)
             // and the 4 Hz overview refresh (region/envelope/minimap).
             WireNavigation();
+            // R180: default 12% vertical top/bottom headroom so auto-ranged
+            // waveforms never sit glued flush against the chart Min/Max borders.
+            SetYMarginFraction(0.12, 0.12);
             // R198: the sticky-zoom input taps (opt-in, see AutoStickyZoom)
             Chart.PreviewMouseWheel += OnStickyWheel;
             Chart.PreviewMouseLeftButtonDown += OnStickyLeftDown;
@@ -2341,6 +2344,15 @@ namespace Enf.OcsFFT.Charting.Views
             ((NumericAxis)Chart.YAxis).VisibleRange = new SciChart.Data.Model.DoubleRange(min, max);
         }
 
+        /// <summary>R180: set relative top/bottom auto-range padding around Y data extents
+        /// (default 0.12 = 12% above Max and 12% below Min).</summary>
+        public void SetYMarginFraction(double minFraction, double maxFraction)
+        {
+            if (double.IsNaN(minFraction) || double.IsInfinity(minFraction) || minFraction < 0.0) minFraction = 0.0;
+            if (double.IsNaN(maxFraction) || double.IsInfinity(maxFraction) || maxFraction < 0.0) maxFraction = 0.0;
+            ((NumericAxis)Chart.YAxis).GrowBy = new SciChart.Data.Model.DoubleRange(minFraction, maxFraction);
+        }
+
         // ------------------------------------------------------------------
         // R198 (the chart epoch, wave 1): TITLED AXES + SI TICKS + ZOOM
         // THAT STICKS. The analysis windows' complaint, three roots:
@@ -3143,15 +3155,18 @@ namespace Enf.OcsFFT.Charting.Views
 
         private bool _enableMouseDragPan;
         private bool _dragPanActive;
+        private bool _dragZoomMode;
         private Point _dragPanStartPt;
         private double _dragPanStartX0, _dragPanStartX1;
         private double _dragPanStartY0, _dragPanStartY1;
+        private double _dragZoomAnchorX, _dragZoomAnchorY;
         private MouseButton _dragPanButton;
 
-        /// <summary>R179: when true, left/right/middle mouse drag smoothly pans
-        /// the viewport in both X and Y (like DigitalLaneChart in Logic Analyzer),
-        /// Shift+Left-Drag keeps rubber-band box zoom, Ctrl+Wheel zooms X only,
-        /// Shift+Wheel zooms Y only, and double-click fits all data.</summary>
+        /// <summary>R179 / R180: unified workbench mouse ergonomics —
+        /// Left-drag (or Middle-drag) smoothly pans in 2D (X + Y),
+        /// Right-drag (or Ctrl+drag) smoothly zooms In/Out around the cursor,
+        /// Shift+Left-Drag keeps rubber-band box zoom, Wheel zooms, and
+        /// Double-Click fits all data with vertical headroom.</summary>
         public bool EnableMouseDragPan
         {
             get { return _enableMouseDragPan; }
@@ -3181,19 +3196,20 @@ namespace Enf.OcsFFT.Charting.Views
         {
             if (!_enableMouseDragPan || _editMode) return;
             bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+            bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
             if (RubberBandModifier != null)
             {
-                RubberBandModifier.IsEnabled = shift;
+                RubberBandModifier.IsEnabled = shift && !ctrl;
             }
-            if (e.ChangedButton == MouseButton.Left && shift)
+            if (e.ChangedButton == MouseButton.Left && shift && !ctrl)
             {
                 return; // Shift + Left-drag = rubber-band box zoom
             }
-            if (e.ChangedButton == MouseButton.Left && HitEditableAnnotation(e.OriginalSource as DependencyObject))
+            if (e.ChangedButton == MouseButton.Left && !ctrl && HitEditableAnnotation(e.OriginalSource as DependencyObject))
             {
                 return; // Let draggable cursors move freely
             }
-            if (e.ChangedButton == MouseButton.Left && e.ClickCount == 2)
+            if (e.ChangedButton == MouseButton.Left && !ctrl && e.ClickCount == 2)
             {
                 ZoomExtents();
                 e.Handled = true;
@@ -3210,13 +3226,39 @@ namespace Enf.OcsFFT.Charting.Views
             {
                 return;
             }
+            Point grab = e.GetPosition(Chart);
+            double fx = Math.Max(0.0, Math.Min(1.0, grab.X / Math.Max(1.0, Chart.ActualWidth)));
+            double fy = Math.Max(0.0, Math.Min(1.0, 1.0 - (grab.Y / Math.Max(1.0, Chart.ActualHeight))));
+            try
+            {
+                var xCalc = ((NumericAxis)Chart.XAxis).GetCurrentCoordinateCalculator();
+                var yCalc = ((NumericAxis)Chart.YAxis).GetCurrentCoordinateCalculator();
+                if (xCalc != null && yCalc != null)
+                {
+                    double axX = xCalc.GetDataValue(grab.X);
+                    double axY = yCalc.GetDataValue(grab.Y);
+                    if (!double.IsNaN(axX) && !double.IsInfinity(axX) && axX >= x0 && axX <= x1)
+                    {
+                        fx = (x1 > x0) ? (axX - x0) / (x1 - x0) : 0.5;
+                    }
+                    if (!double.IsNaN(axY) && !double.IsInfinity(axY) && axY >= y0 && axY <= y1)
+                    {
+                        fy = (y1 > y0) ? (axY - y0) / (y1 - y0) : 0.5;
+                    }
+                }
+            }
+            catch (Exception) { }
             _dragPanActive = true;
+            // R180 unified drag law: Right-drag (or Ctrl + drag) = 2D Zoom In/Out; Left-drag = 2D Pan.
+            _dragZoomMode = (e.ChangedButton == MouseButton.Right) || ctrl;
             _dragPanButton = e.ChangedButton;
-            _dragPanStartPt = e.GetPosition(Chart);
+            _dragPanStartPt = grab;
             _dragPanStartX0 = x0;
             _dragPanStartX1 = x1;
             _dragPanStartY0 = y0;
             _dragPanStartY1 = y1;
+            _dragZoomAnchorX = x0 + fx * (x1 - x0);
+            _dragZoomAnchorY = y0 + fy * (y1 - y0);
             Chart.CaptureMouse();
             e.Handled = true;
         }
@@ -3231,6 +3273,7 @@ namespace Enf.OcsFFT.Charting.Views
             if (!stillPressed)
             {
                 _dragPanActive = false;
+                _dragZoomMode = false;
                 if (Chart.IsMouseCaptured) Chart.ReleaseMouseCapture();
                 return;
             }
@@ -3241,6 +3284,41 @@ namespace Enf.OcsFFT.Charting.Views
             double dyPx = now.Y - _dragPanStartPt.Y;
             double xSpan = _dragPanStartX1 - _dragPanStartX0;
             double ySpan = _dragPanStartY1 - _dragPanStartY0;
+            if (_dragZoomMode)
+            {
+                // Right-drag / Ctrl+drag: drag Right (+dx) zooms IN on X; drag Up (-dy) zooms IN on Y.
+                if (xSpan > 0)
+                {
+                    double xFactor = Math.Exp(-dxPx / 240.0);
+                    double newXSpan = Math.Max(1e-12, Math.Min(1e12, xSpan * xFactor));
+                    double anchorFracX = (_dragZoomAnchorX - _dragPanStartX0) / xSpan;
+                    double nx0 = _dragZoomAnchorX - anchorFracX * newXSpan;
+                    double nx1 = nx0 + newXSpan;
+                    if (!double.IsNaN(nx0) && !double.IsInfinity(nx0)
+                        && !double.IsNaN(nx1) && !double.IsInfinity(nx1) && nx1 > nx0)
+                    {
+                        _navX.ViewFromAxis(nx0, nx1);
+                        PushXRange(nx0, nx1);
+                    }
+                }
+                if (ySpan > 0)
+                {
+                    double yFactor = Math.Exp(dyPx / 240.0);
+                    double newYSpan = Math.Max(1e-9, Math.Min(1e9, ySpan * yFactor));
+                    double anchorFracY = (_dragZoomAnchorY - _dragPanStartY0) / ySpan;
+                    double ny0 = _dragZoomAnchorY - anchorFracY * newYSpan;
+                    double ny1 = ny0 + newYSpan;
+                    if (!double.IsNaN(ny0) && !double.IsInfinity(ny0)
+                        && !double.IsNaN(ny1) && !double.IsInfinity(ny1) && ny1 > ny0)
+                    {
+                        ((NumericAxis)Chart.YAxis).AutoRange = AutoRange.Never;
+                        SetYRange(ny0, ny1);
+                    }
+                }
+                RaiseUserViewChanged();
+                e.Handled = true;
+                return;
+            }
             if (xSpan > 0)
             {
                 double shiftX = -dxPx / w * xSpan;
@@ -3263,6 +3341,7 @@ namespace Enf.OcsFFT.Charting.Views
         {
             if (!_dragPanActive || e.ChangedButton != _dragPanButton) return;
             _dragPanActive = false;
+            _dragZoomMode = false;
             if (Chart.IsMouseCaptured) Chart.ReleaseMouseCapture();
             e.Handled = true;
         }

@@ -25302,7 +25302,7 @@ def check_r166_sdram_section():
                 problems.append("triage_log could not place error.txt's errors "
                                 "— the log's paths no longer resolve")
         fixture = ("D:\\Projech_OcsFFT\\git4\\OcsFFT_Solution\\src\\OcsFFT.Transport"
-                   "\\EnfDevice.cs(2457,29): error CS0111: Type 'EnfDevice' already "
+                   "\\EnfDevice.cs(2488,29): error CS0111: Type 'EnfDevice' already "
                    "defines a member called 'ReadU32' with the same parameter types\n")
         probe = os.path.join(ROOT, "tools", "_triage_fixture.log")
         try:
@@ -37921,7 +37921,8 @@ def check_r118_dac_sync():
             # exact divisor law, ENF_CMD_LOGIC_MAXPERF 0x20) and 161 port-stub
             # cards (Port D disarm latch, DMAMUX1 TIM4_UP/TIM4_CH1, 2-bit masks)
             # R179: 248 host cards (8192-word LOGIC_BLOCK scan + 1024B resp/cache)
-            if r.returncode != 0 or "248/248" not in out or "161/161" not in out:
+            # R180: 249 host cards (+1 GET_INFO v2 DAC_COUNT/DAC_PIN_NAMES card)
+            if r.returncode != 0 or "249/249" not in out or "161/161" not in out:
                 problems.append("the firmware battery is not green:\n%s" % out[-2000:])
         except Exception as ex:
             problems.append("the firmware battery crashed: %r" % (ex,))
@@ -40626,6 +40627,53 @@ def check_r159_plan_text_csv_and_resume():
     return problems
 
 
+def check_r180_mso_and_ergonomics():
+    """R180: Post-bench architectural upgrade across Charting, Signal Lab,
+    Mixed Signal MSO, Measurement Suite, and Logic Analyzer:
+      * Shared Charting: 12% Y-axis headroom + Left-drag 2D Pan + Right-drag
+        cursor-anchored Smooth Zoom across all four instruments;
+      * Board DAC Capability + Signal Lab: ENF_TAG_DAC_COUNT (0x43) +
+        ENF_TAG_DAC_PIN_NAMES (0x44), CH2 hardware gating, top Dual-Channel
+        Studio Switchboard, 5-mode ChartViewCombo ('All 3 (CH1 + CH2 + Math)'),
+        and real-time retained playback view/math switching;
+      * Unified MSO Oscilloscope: 23-slot MsoUnifiedChart, right-dock per-slot
+        V/div + Y Pos + X Skew (CH1, CH2, D0..D2 default ON; D3..D12 off with
+        SuggestCleanYPosDiv), draggable X1/X2 & Y1/Y2 cursors, dynamic Add Math
+        (MsoMathEngine + MsoMathImpact), and Single-Port 49k + Deep Host
+        Multi-Burst MSO acquisition;
+      * Logic Analyzer: IsDigitalLine=True + FlushViewportLanesNow synchronous
+        viewport refine (fixes post-Live diagonal triangles), SetCaptureSegments
+        NaN burst-seam break (fixes 200 Hz @ 10 MS/s welded asymmetric pulses),
+        1-pass bitwise EdgesOfAll + _fastBlockOr + O(1) idle Measure + deferred
+        deep decode (zero-freeze 5M-sample Stop), and compact Quick Command Bar
+        with auto-engaging 20 MS/s Max-Perf + Single-Port 49k DMA optimizer."""
+    import subprocess
+    import sys as _sys
+
+    problems = []
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r180_mso_and_ergonomics.py")
+    if not os.path.exists(mirror):
+        problems.append("R180: tools/mirrors/mirror_r180_mso_and_ergonomics.py must exist")
+    else:
+        r = subprocess.run([_sys.executable, mirror], capture_output=True, text=True, timeout=60)
+        if r.returncode != 0:
+            problems.append("R180: mirror_r180_mso_and_ergonomics.py failed:\n" + (r.stdout + r.stderr)[-800:])
+
+    # Verify MsoUnifiedChart + MsoMathEngine exist and BuildInfo >= 0.1.298
+    for rel in (
+        os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "MsoMathEngine.cs"),
+        os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views", "MsoUnifiedChart.xaml"),
+        os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views", "MsoUnifiedChart.xaml.cs"),
+    ):
+        if not os.path.exists(rel):
+            problems.append("R180: missing required file " + os.path.relpath(rel, ROOT))
+
+    ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
+    if not app_version_at_least(ver, "0.1.298"):
+        problems.append("R180: OcsFFT.App.csproj version must be 0.1.298 or newer")
+    return problems
+
+
 CHECKS.extend([
     ("R169 his core self-test's ONE failure (`[FAIL] UNCAUGHT The lock meter (GPT-F15) — ArgumentException: A DC motor needs a PWM pin and a direction pin`): the WIRE was right and the CARD was impossible — it handed a DC slot ONE pin and expected the PWM + DIR pair back, a fixture that could never match the law it existed to prove (MotorPlanner claims two outputs; the panel's own tooltip says so). The fixture is a real two-pin slot on ONE timer now (TIM1 CH1 PA8 PWM + TIM1 CH2 PB14 DIR), and the law behind it got the round's second half: every DC refusal is NAMED and reports how many pins the slot actually carries, two pins on DIFFERENT timers refuse (the DIR line rides the PWM timer's ARR — two timers would program a period nobody chose), and a null slot / null pin entry each refuse as themselves instead of surfacing as an NRE. The failure finally became three CARDS — the honest plan, the one-pin refusal read out of its own message, and the two-timer refusal — so the shape can never regress into an uncaught exception again", check_r169_dc_fixture_and_named_refusals),
     ("R170 the analyzer-as-an-instrument round (his four orders + his bench bug): the board source is the DEFAULT and the window opens the session ITSELF (no Digital Output detour); the capture is LIVE into a host-side ring whose memory the user picks — 100 MB / 1 GB / 10 GB / 100 GB, newest samples kept, the drop counted; Pattern out leaves the rail and the menu (its surface lives in Digital Output); and his `status 0x03 (bad parameter) ... this flash predates the logic engine` is what it always was — the settle window was the fill time EXACTLY, an empty record answers ENF_ST_PARAM from LOGIC_BLOCK, and the window blamed the board. SettleMsFor = fill + max(25 ms, fill/4), one honest retry, and only status 0x07 may mention the flash age. Mirror: mirror_r170_live_record.py (17)", check_r170_live_analyzer_round),
@@ -40637,6 +40685,7 @@ CHECKS.extend([
     ("R176 + R177 Signal Lab real STM32H743 PA4/PA5 DAC output + SetDacSync, Mixed Signal MSO real 13-pin Board LA + ScopeTapHub + .enfcap alignment, Measurement Suite live ScopeTapHub + .enfcap true-rate analysis (21 real rail instruments), and R174.11 PresetRatesHz 12-entry SelfTest alignment. Mirror: mirror_r176_r177_real_streams.py (10)", check_r176_r177_real_streams),
     ("R177a + R178 MixedSignalWindow SetLanePortGroup 5-arg CS7036 fix + whole-solution Charting facade call-arity static check + zero-warning net10.0 SYSLIB0051/CA1416 pragmas + Python SDK .enfcap v2 UnifiedCapture parity (sdk/python/test_reader.py, 20 tests)", check_r177a_r178_charting_arity_and_sdk_v2),
     ("R179 Four-Instrument Bench Overhaul: Logic Analyzer contiguous live pipeline + 8192-word firmware scan, Signal Lab 4-mode view + math engine + cycle continuity + retired Digital Timing, Mixed Signal duration/sample depth + 2D pan/zoom + MSO correlation, and Measurement Suite 3-column workbench + thresholded DeepMeasure + SI Trend axes. Mirror: mirror_r179_bench_overhaul.py (14)", check_r179_bench_overhaul),
+    ("R180 Unified MSO Oscilloscope + Board DAC Capability Gating + 5-Mode Real-Time Signal Lab + Unified Left-Pan/Right-Zoom & 12% Y Headroom + High-Rate Zero-Freeze Logic Analyzer (23-slot MsoUnifiedChart, MsoMathEngine + MsoMathImpact, ENF_TAG_DAC_COUNT/PIN_NAMES 0x43/0x44, IsDigitalLine=True + FlushViewportLanesNow + SetCaptureSegments NaN burst-seam break + 1-pass EdgesOfAll/_fastBlockOr + compact Quick Command Bar). Mirror: mirror_r180_mso_and_ergonomics.py (15)", check_r180_mso_and_ergonomics),
     ("R174.8 the measurement table follows the SAME door as the chart (his standing class of bug: the picture and the readout disagree). The table measured the CAPTURE and went stale the moment Live started — the chart painted the live ring while the table still showed the last capture or 'no record'. Now a capture measures the capture; LIVE measures the live tail, the SAME window the chart paints this tick (never a full-ring snapshot per tick, which would starve the paint), and the status line names which door it measured. Mirror: mirror_r174_8_live_table.py (5)", check_r174_8_live_table),
     ("R174.7 the two named open items, proven rather than assumed: (1) the chart's X-axis window is the RECORD's own span — a fixed number of seconds did not survive a depth or a rate change (R174.1's root); (2) a view change re-emits EVERY lane from the new window — a window change that left one lane's edges stale is the picture/readout disagreement bug. The mirror models both in Python (12 pins: the span law across depths and rates, the axis unit follows the span, the zoom re-emits all fourteen lanes, a flat lane still gets its own edge list, the live follow releases on a user view change and re-arms on End, and the follow's own programmatic push does NOT release it). Mirror: mirror_r174_7_view_and_lanes.py (12)", check_r174_7_view_and_lanes),
     ("R174.6 the glass measurement reaches the same law as the table (his round-long rule: two engines that measure one thing drift, and the screen is what he believes). The card estimated the frequency as (edges / 2) / span — 20 % wrong on a 2.5-period window and blind to any non-50 % duty — summed the runs the region CUT into its min/mean/max, and printed a fat 0 where nothing could be measured. It now calls LaneMeasurements.MeasureRange: complete pulses only, the frequency from the periods INSIDE the window (n/a when there is none, never 0 Hz), the duty as the window's own proportion with its resolution stated, and the lane list is the board's fourteen lanes by MCU pin, with a switched-off lane answering honestly instead of measuring what nobody reads. Mirror: mirror_r174_6_glass_measure.py (8)", check_r174_6_glass_measure),

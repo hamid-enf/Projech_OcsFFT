@@ -220,6 +220,12 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
                                        ENF_TAG_PWM_OUTPUTS, outs,
                                        (uint8_t)sizeof(outs)));
         }
+        v[0] = (uint8_t)ENF_DAC_CHANNELS;
+        o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o,
+                                   ENF_TAG_DAC_COUNT, v, 1));
+        o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o,
+                                   ENF_TAG_DAC_PIN_NAMES,
+                                   (const uint8_t *)"PA4\0PA5", 7));
         break;
     }
 

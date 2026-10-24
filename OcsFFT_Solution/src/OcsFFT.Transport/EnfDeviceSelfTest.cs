@@ -77,8 +77,12 @@ namespace Enf.OcsFFT.Transport
                     && device.Capabilities.Channels[2].Id == "CH3"
                     && device.Capabilities.Channels[1].Profile.Unit == "V"
                     && device.Capabilities.Channels[2].Name.Contains("ADC3")
-                    && device.Capabilities.MaxSampleRateHz == 2000000.0,
-                    "capabilities from GET_INFO (fw p1f, model, CH1/CH2/CH3, 2.0 MHz cap)");
+                    && device.Capabilities.MaxSampleRateHz == 2000000.0
+                    && device.Capabilities.DacChannelCount == 2
+                    && device.Capabilities.DacPinNames.Count == 2
+                    && device.Capabilities.DacPinNames[0] == "PA4"
+                    && device.Capabilities.DacPinNames[1] == "PA5",
+                    "capabilities from GET_INFO (fw p1f, model, CH1/CH2/CH3, 2.0 MHz cap, 2x DAC PA4/PA5)");
                 SelfTest.Check(device.Capabilities.Channels[0].MinRateHz == 3663.0
                     && device.Capabilities.Channels[2].MaxRateHz == 2000000.0,
                     "the honest rate window in the caps (3663 Hz ARR floor .. 2.0 MS/s kernel ceiling)");
@@ -1606,7 +1610,10 @@ namespace Enf.OcsFFT.Transport
                             Encoding.ASCII.GetBytes("EWB-NANO-FULL V6")),
                         EnfProtocol.Tlv(EnfProtocol.TagAdcPinNames,
                             FakePwmPinNames),
-                        EnfProtocol.Tlv(EnfProtocol.TagPwmOutputs, FakePwmTable)));
+                        EnfProtocol.Tlv(EnfProtocol.TagPwmOutputs, FakePwmTable),
+                        EnfProtocol.Tlv(EnfProtocol.TagDacCount, new byte[] { 2 }),
+                        EnfProtocol.Tlv(EnfProtocol.TagDacPinNames,
+                            Encoding.ASCII.GetBytes("PA4\0PA5"))));
                     break;
                 case EnfProtocol.CmdSetPwm:
                     HandleSetPwm(cmd, seq, payload);

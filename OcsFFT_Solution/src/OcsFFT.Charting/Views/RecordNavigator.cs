@@ -130,18 +130,23 @@ namespace Enf.OcsFFT.Charting.Views
         {
             if (words == null || words.Length == 0 || bucketCount < 1) return new int[0];
             var profile = new int[bucketCount];
+            int n = words.Length;
             int lanes = laneCount < 1 ? 1 : laneCount;
             uint laneMask = lanes >= 32 ? uint.MaxValue : ((1u << lanes) - 1u);
             int lastBucket = -1;
+            int bucket = 0;
+            int bucketEnd = (int)((1L * n + bucketCount - 1) / bucketCount);
             uint previous = words[0] & laneMask;
-            for (int i = 1; i < words.Length; i++)
+            for (int i = 1; i < n; i++)
             {
+                while (i >= bucketEnd && bucket + 1 < bucketCount)
+                {
+                    bucket++;
+                    bucketEnd = (int)(((long)(bucket + 1) * n + bucketCount - 1) / bucketCount);
+                }
                 uint here = words[i] & laneMask;
                 if (here != previous)
                 {
-                    int bucket = (int)((long)i * bucketCount / words.Length);
-                    if (bucket < 0) bucket = 0;
-                    if (bucket >= bucketCount) bucket = bucketCount - 1;
                     // a bucket's bar counts the transitions that land in it
                     if (bucket != lastBucket && profile[bucket] == 0) profile[bucket] = 1;
                     else profile[bucket]++;

@@ -161,8 +161,9 @@ mso_cs = read_utf8("OcsFFT_Solution/src/OcsFFT.App/Views/MixedSignalWindow.xaml.
 check('x:Name="DepthModeCombo"' in mso_xaml
       and 'x:Name="CaptureOverviewCheck"' in mso_xaml
       and "OffsetSlider" not in mso_xaml
-      and "AnalogChart.EnableMouseDragPan = true;" in mso_cs
-      and "AnalogChart.IsOverviewVisible = false;" in mso_cs,
+      and ("MsoChart.SetOverviewVisible(false);" in mso_cs
+           or ("AnalogChart.EnableMouseDragPan = true;" in mso_cs
+               and "AnalogChart.IsOverviewVisible = false;" in mso_cs)),
       "MixedSignalWindow supports Samples/Duration depth, default-off Overview, and removes redundant slider/zoom buttons")
 
 # 11. MixedCorrelationMath cross-domain delay & strobe voltage accuracy

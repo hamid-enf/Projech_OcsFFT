@@ -1,10 +1,13 @@
 ﻿// =====================================================================
 // Enf.OcsFFT — App / Views / MixedSignalWindow.xaml.cs
 // ---------------------------------------------------------------------------
-// R167 / R177 / R179: MIXED SIGNAL OSCILLOSCOPE (MSO) — real live
-// ScopeTapHub analog channels + real STM32H743 13-pin Logic Analyzer
-// (Port H + Port D) + .enfcap v1/v2 captures + cross-domain timing
-// correlation on ONE lockstep timebase.
+// R167 / R177 / R179 / R180: UNIFIED MIXED-SIGNAL OSCILLOSCOPE (MSO) —
+// Single unified Analog + Digital + Cross-Domain Math surface (MsoUnifiedChart),
+// scrollable Right Dock with per-signal Show/Hide, V/div, Y Pos (div), and
+// X Skew (µs), draggable X1/X2 + Y1/Y2 oscilloscope cursors, dynamic multi-card
+// Cross-Domain Math (+ Add Math) with live quantitative change readouts,
+// automatic 49,152-sample single-port SRAM boost, Deep Host Multi-Burst MSO,
+// and continuous Live MSO streaming.
 // =====================================================================
 
 using System;
@@ -13,6 +16,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Microsoft.Win32;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Capture;
@@ -26,50 +30,1045 @@ namespace Enf.OcsFFT.App.Views
 {
     public partial class MixedSignalWindow : Window
     {
-        private const double DemoFs = 48000;
+        private const double DemoFs = 48000.0;
         private const int MinCaptureSamples = 16;
         private const int MaxCaptureSamples = 4000000;
 
+        private static readonly double[] AnalogVdivSteps = new double[]
+        {
+            0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0
+        };
+
+        private static readonly string[] AnalogVdivLabels = new string[]
+        {
+            "10 mV", "20 mV", "50 mV", "100 mV", "200 mV", "500 mV",
+            "1 V", "2 V", "5 V", "10 V", "20 V"
+        };
+
+        private static readonly double[] DigitalVdivSteps = new double[]
+        {
+            10.0, 6.6, 5.0, 3.3, 2.2, 1.65
+        };
+
+        private static readonly string[] DigitalVdivLabels = new string[]
+        {
+            "0.33d", "0.50d", "0.66d", "1.0d", "1.5d", "2.0d"
+        };
+
+        private sealed class DockChannelRowUi
+        {
+            public int Slot;
+            public bool IsDigital;
+            public bool HasEverBeenShown;
+            public CheckBox VisibleCheck;
+            public ComboBox VdivCombo;
+            public TextBox YPosBox;
+            public TextBox XSkewUsBox;
+        }
+
+        private sealed class MathCardState
+        {
+            public int MathIndex;
+            public bool Active;
+            public bool Visible;
+            public int SourceASlot;
+            public int SourceBSlot;
+            public MsoMathOp Op;
+            public double VoltsPerDiv;
+            public double YPosDiv;
+            public double XSkewUs;
+            public double[] EvaluatedSamples;
+            public MsoMathImpact LastImpact;
+
+            // Bound UI controls
+            public CheckBox VisibleCheck;
+            public ComboBox SourceACombo;
+            public ComboBox OpCombo;
+            public ComboBox SourceBCombo;
+            public ComboBox VdivCombo;
+            public TextBox YPosBox;
+            public TextBox XSkewBox;
+            public TextBlock ImpactText;
+        }
+
         private ScopeTapHub.Tap _tap;
         private MixedCapture _capture;
+        private int _captureSegmentLen;
         private string _sourceNote = "";
         private bool _capturing;
-        private bool _syncingViewport;
+        private bool _liveActive;
+        private readonly DispatcherTimer _liveTimer = new DispatcherTimer();
         private bool _updatingDepthUi;
+        private bool _updatingDockUi;
         private int _lastDepthModeIndex;
+        private bool _rightDockCollapsed;
+
+        private readonly DockChannelRowUi[] _channelRows = new DockChannelRowUi[MsoUnifiedChart.AnalogCount + MsoUnifiedChart.DigitalCount];
+        private readonly List<MathCardState> _mathCards = new List<MathCardState>();
 
         public MixedSignalWindow()
         {
             InitializeComponent();
             _tap = ScopeTapHub.Subscribe();
 
-            AnalogChart.SetAxisStyle("Time (s)", "Voltage (V)",
-                AxisTickStyle.Si, AxisTickStyle.Si);
-            AnalogChart.AutoStickyZoom = true;
-            AnalogChart.EnableMouseDragPan = true;
-            AnalogChart.IsOverviewVisible = false;
-            AnalogZoomBar.Target = AnalogChart;
+            MsoChart.SetOverviewVisible(false);
+            MsoChart.CursorsChanged += OnChartCursorsMoved;
 
-            LaneChart.SetLaneRailWidth(134.0);
-            LaneChart.SetTimeAxisTitle("Time (s)");
-
-            // Lockstep X-viewport synchronization between AnalogChart and LaneChart
-            AnalogChart.UserViewChanged += OnAnalogViewportChanged;
-            AnalogChart.ViewFit += OnAnalogViewFit;
-            LaneChart.UserViewChanged += OnDigitalViewportChanged;
-            LaneChart.ViewFit += OnDigitalViewFit;
-
+            BuildChannelDockRows();
+            PopulateCursorRefCombo();
             PopulateCorrelationLaneCombo(LogicLaws.GroupLanes, true);
+            ApplyDockFilter(0);
+
+            _liveTimer.Interval = TimeSpan.FromMilliseconds(160);
+            _liveTimer.Tick += OnLiveTimerTick;
+
             UpdateDepthSummary();
         }
 
         private void OnWindowClosed(object sender, EventArgs e)
         {
+            _liveActive = false;
+            _liveTimer.Stop();
             if (_tap != null)
             {
                 _tap.Dispose();
                 _tap = null;
             }
+        }
+
+        // ==================================================================
+        // Right Dock: Per-Signal Rows (CH1..CH4 + D0..D12)
+        // ==================================================================
+
+        private void BuildChannelDockRows()
+        {
+            AnalogChannelRowsPanel.Children.Clear();
+            DigitalChannelRowsPanel.Children.Clear();
+
+            for (int ch = 0; ch < MsoUnifiedChart.AnalogCount; ch++)
+            {
+                DockChannelRowUi row = CreateChannelDockRow(ch, false,
+                    "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture));
+                _channelRows[ch] = row;
+            }
+
+            for (int d = 0; d < MsoUnifiedChart.DigitalCount; d++)
+            {
+                int slot = MsoUnifiedChart.FirstDigitalSlot + d;
+                string pinLabel = d < LogicLaws.GroupLanes
+                    ? ("D" + d.ToString(CultureInfo.InvariantCulture) + " " + LogicLaws.PinName(d))
+                    : ("D" + d.ToString(CultureInfo.InvariantCulture));
+                DockChannelRowUi row = CreateChannelDockRow(slot, true, pinLabel);
+                _channelRows[slot] = row;
+            }
+        }
+
+        private DockChannelRowUi CreateChannelDockRow(int slot, bool isDigital, string title)
+        {
+            bool defVis = MsoChart.IsSlotVisible(slot);
+            double defVpd = MsoChart.GetSlotVoltsPerDiv(slot);
+            double defY = MsoChart.GetSlotYPosDiv(slot);
+            Color color = MsoChart.GetSlotColor(slot);
+
+            var rowState = new DockChannelRowUi
+            {
+                Slot = slot,
+                IsDigital = isDigital,
+                HasEverBeenShown = defVis
+            };
+
+            var card = new Border
+            {
+                Background = new SolidColorBrush(Color.FromRgb(0x16, 0x18, 0x20)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(0x88, color.R, color.G, color.B)),
+                BorderThickness = new Thickness(2, 1, 1, 1),
+                CornerRadius = new CornerRadius(3),
+                Padding = new Thickness(5, 3, 5, 3),
+                Margin = new Thickness(0, 0, 0, 4)
+            };
+
+            var stack = new StackPanel();
+
+            // Top line: [CheckBox Label]  [V/div Combo]
+            var topGrid = new Grid();
+            topGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
+            topGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var visCheck = new CheckBox
+            {
+                Content = title,
+                IsChecked = defVis,
+                FontWeight = FontWeights.SemiBold,
+                FontSize = 11,
+                Foreground = new SolidColorBrush(color),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            rowState.VisibleCheck = visCheck;
+            topGrid.Children.Add(visCheck);
+
+            var vdivWrap = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            vdivWrap.Children.Add(new TextBlock
+            {
+                Text = isDigital ? "H:" : "V/d:",
+                FontSize = 10,
+                Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0xA2, 0xB4)),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 3, 0)
+            });
+
+            var vdivCombo = new ComboBox { Width = 68, Height = 21, FontSize = 10.5 };
+            string[] labels = isDigital ? DigitalVdivLabels : AnalogVdivLabels;
+            double[] steps = isDigital ? DigitalVdivSteps : AnalogVdivSteps;
+            int selIdx = 0;
+            double bestDist = double.PositiveInfinity;
+            for (int i = 0; i < labels.Length; i++)
+            {
+                vdivCombo.Items.Add(labels[i]);
+                double dist = Math.Abs(steps[i] - defVpd);
+                if (dist < bestDist) { bestDist = dist; selIdx = i; }
+            }
+            vdivCombo.SelectedIndex = selIdx;
+            rowState.VdivCombo = vdivCombo;
+            vdivWrap.Children.Add(vdivCombo);
+            Grid.SetColumn(vdivWrap, 1);
+            topGrid.Children.Add(vdivWrap);
+            stack.Children.Add(topGrid);
+
+            // Bottom line: Y Pos [-][box][+]   X Skew (µs) [box]
+            var botWrap = new WrapPanel { Margin = new Thickness(0, 3, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            botWrap.Children.Add(new TextBlock
+            {
+                Text = "Y(div):",
+                FontSize = 10,
+                Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0xA2, 0xB4)),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 3, 0)
+            });
+            var btnDown = new Button { Content = "\u2212", Width = 20, Height = 20, FontSize = 10, Padding = new Thickness(0) };
+            var yBox = new TextBox
+            {
+                Width = 44,
+                Height = 20,
+                FontSize = 10.5,
+                FontFamily = new FontFamily("Consolas"),
+                VerticalContentAlignment = VerticalAlignment.Center,
+                Text = defY.ToString("0.##", CultureInfo.InvariantCulture),
+                Margin = new Thickness(2, 0, 2, 0)
+            };
+            var btnUp = new Button { Content = "+", Width = 20, Height = 20, FontSize = 10, Padding = new Thickness(0) };
+            rowState.YPosBox = yBox;
+            botWrap.Children.Add(btnDown);
+            botWrap.Children.Add(yBox);
+            botWrap.Children.Add(btnUp);
+
+            botWrap.Children.Add(new TextBlock
+            {
+                Text = "X(\u00b5s):",
+                FontSize = 10,
+                Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0xA2, 0xB4)),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(8, 0, 3, 0)
+            });
+            var xBox = new TextBox
+            {
+                Width = 46,
+                Height = 20,
+                FontSize = 10.5,
+                FontFamily = new FontFamily("Consolas"),
+                VerticalContentAlignment = VerticalAlignment.Center,
+                Text = "0"
+            };
+            rowState.XSkewUsBox = xBox;
+            botWrap.Children.Add(xBox);
+            stack.Children.Add(botWrap);
+
+            card.Child = stack;
+
+            visCheck.Checked += delegate
+            {
+                if (_updatingDockUi) return;
+                if (!rowState.HasEverBeenShown)
+                {
+                    rowState.HasEverBeenShown = true;
+                    double cleanY = MsoChart.SuggestCleanYPosDiv(rowState.Slot);
+                    _updatingDockUi = true;
+                    rowState.YPosBox.Text = cleanY.ToString("0.##", CultureInfo.InvariantCulture);
+                    _updatingDockUi = false;
+                }
+                PushRowToChart(rowState);
+                UpdateDepthSummary();
+            };
+            visCheck.Unchecked += delegate
+            {
+                if (_updatingDockUi) return;
+                PushRowToChart(rowState);
+                UpdateDepthSummary();
+            };
+            vdivCombo.SelectionChanged += delegate
+            {
+                if (_updatingDockUi) return;
+                PushRowToChart(rowState);
+            };
+            yBox.TextChanged += delegate
+            {
+                if (_updatingDockUi) return;
+                PushRowToChart(rowState);
+            };
+            xBox.TextChanged += delegate
+            {
+                if (_updatingDockUi) return;
+                PushRowToChart(rowState);
+            };
+            btnDown.Click += delegate { NudgeRowY(rowState, -0.25); };
+            btnUp.Click += delegate { NudgeRowY(rowState, +0.25); };
+
+            if (isDigital) DigitalChannelRowsPanel.Children.Add(card);
+            else AnalogChannelRowsPanel.Children.Add(card);
+
+            return rowState;
+        }
+
+        private void NudgeRowY(DockChannelRowUi row, double deltaDiv)
+        {
+            double cur;
+            if (!double.TryParse((row.YPosBox.Text ?? "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out cur))
+            {
+                cur = MsoChart.GetSlotYPosDiv(row.Slot);
+            }
+            double next = Math.Max(-4.2, Math.Min(4.2, Math.Round(cur + deltaDiv, 2)));
+            row.YPosBox.Text = next.ToString("0.##", CultureInfo.InvariantCulture);
+        }
+
+        private void PushRowToChart(DockChannelRowUi row)
+        {
+            bool vis = row.VisibleCheck.IsChecked == true;
+            double[] steps = row.IsDigital ? DigitalVdivSteps : AnalogVdivSteps;
+            int idx = row.VdivCombo.SelectedIndex;
+            double vpd = (idx >= 0 && idx < steps.Length) ? steps[idx] : (row.IsDigital ? 5.0 : 1.0);
+            double yDiv;
+            if (!double.TryParse((row.YPosBox.Text ?? "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out yDiv))
+            {
+                yDiv = MsoChart.GetSlotYPosDiv(row.Slot);
+            }
+            double xUs;
+            if (!double.TryParse((row.XSkewUsBox.Text ?? "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out xUs))
+            {
+                xUs = 0.0;
+            }
+            string shortLabel = row.IsDigital
+                ? ("D" + (row.Slot - MsoUnifiedChart.FirstDigitalSlot).ToString(CultureInfo.InvariantCulture))
+                : ("CH" + (row.Slot + 1).ToString(CultureInfo.InvariantCulture));
+            MsoChart.ConfigureSlot(row.Slot, vis, vpd, yDiv, xUs * 1e-6, shortLabel);
+            SyncCursorReferenceScale();
+        }
+
+        private void SyncDockRowsFromChart()
+        {
+            _updatingDockUi = true;
+            try
+            {
+                for (int s = 0; s < _channelRows.Length; s++)
+                {
+                    DockChannelRowUi row = _channelRows[s];
+                    if (row == null) continue;
+                    row.VisibleCheck.IsChecked = MsoChart.IsSlotVisible(s);
+                    row.YPosBox.Text = MsoChart.GetSlotYPosDiv(s).ToString("0.##", CultureInfo.InvariantCulture);
+                    double vpd = MsoChart.GetSlotVoltsPerDiv(s);
+                    double[] steps = row.IsDigital ? DigitalVdivSteps : AnalogVdivSteps;
+                    int best = 0;
+                    double bestDist = double.PositiveInfinity;
+                    for (int i = 0; i < steps.Length; i++)
+                    {
+                        double d = Math.Abs(steps[i] - vpd);
+                        if (d < bestDist) { bestDist = d; best = i; }
+                    }
+                    row.VdivCombo.SelectedIndex = best;
+                }
+            }
+            finally
+            {
+                _updatingDockUi = false;
+            }
+        }
+
+        private void OnPresetDefaultChannels(object sender, RoutedEventArgs e)
+        {
+            _updatingDockUi = true;
+            try
+            {
+                double[] anaY = new double[] { 2.2, 0.5, -0.5, -1.5 };
+                for (int ch = 0; ch < MsoUnifiedChart.AnalogCount; ch++)
+                {
+                    _channelRows[ch].VisibleCheck.IsChecked = ch < 2;
+                    _channelRows[ch].YPosBox.Text = anaY[ch].ToString("0.##", CultureInfo.InvariantCulture);
+                    _channelRows[ch].XSkewUsBox.Text = "0";
+                }
+                for (int d = 0; d < MsoUnifiedChart.DigitalCount; d++)
+                {
+                    int slot = MsoUnifiedChart.FirstDigitalSlot + d;
+                    bool on = d < 3;
+                    _channelRows[slot].VisibleCheck.IsChecked = on;
+                    _channelRows[slot].HasEverBeenShown = on;
+                    if (on)
+                    {
+                        _channelRows[slot].YPosBox.Text = (-1.4 - d * 1.0).ToString("0.##", CultureInfo.InvariantCulture);
+                    }
+                    _channelRows[slot].XSkewUsBox.Text = "0";
+                }
+            }
+            finally
+            {
+                _updatingDockUi = false;
+            }
+            for (int s = 0; s < _channelRows.Length; s++) PushRowToChart(_channelRows[s]);
+            UpdateDepthSummary();
+        }
+
+        private void OnPresetPortH(object sender, RoutedEventArgs e)
+        {
+            SetDigitalRangePreset(0, LogicLaws.GroupHLanes - 1);
+        }
+
+        private void OnPresetPortD(object sender, RoutedEventArgs e)
+        {
+            SetDigitalRangePreset(LogicLaws.GroupHLanes, LogicLaws.GroupLanes - 1);
+        }
+
+        private void SetDigitalRangePreset(int firstLane, int lastLane)
+        {
+            _updatingDockUi = true;
+            try
+            {
+                int count = Math.Max(1, lastLane - firstLane + 1);
+                double step = Math.Min(0.85, 4.8 / count);
+                for (int d = 0; d < MsoUnifiedChart.DigitalCount; d++)
+                {
+                    int slot = MsoUnifiedChart.FirstDigitalSlot + d;
+                    bool on = d >= firstLane && d <= lastLane;
+                    _channelRows[slot].VisibleCheck.IsChecked = on;
+                    _channelRows[slot].HasEverBeenShown = on;
+                    if (on)
+                    {
+                        double y = -0.4 - (d - firstLane) * step;
+                        _channelRows[slot].YPosBox.Text = y.ToString("0.##", CultureInfo.InvariantCulture);
+                    }
+                }
+            }
+            finally
+            {
+                _updatingDockUi = false;
+            }
+            for (int d = 0; d < MsoUnifiedChart.DigitalCount; d++)
+            {
+                PushRowToChart(_channelRows[MsoUnifiedChart.FirstDigitalSlot + d]);
+            }
+            UpdateDepthSummary();
+        }
+
+        private void OnAutoStackVisibleChannels(object sender, RoutedEventArgs e)
+        {
+            var activeSlots = new List<int>();
+            for (int s = 0; s < _channelRows.Length; s++)
+            {
+                if (_channelRows[s].VisibleCheck.IsChecked == true) activeSlots.Add(s);
+            }
+            for (int i = 0; i < _mathCards.Count; i++)
+            {
+                if (_mathCards[i].Active && _mathCards[i].Visible)
+                {
+                    activeSlots.Add(MsoUnifiedChart.FirstMathSlot + _mathCards[i].MathIndex);
+                }
+            }
+            if (activeSlots.Count == 0) return;
+
+            double top = 3.3;
+            double bottom = -3.5;
+            double step = activeSlots.Count == 1 ? 0.0 : (top - bottom) / (activeSlots.Count - 1);
+
+            _updatingDockUi = true;
+            try
+            {
+                for (int idx = 0; idx < activeSlots.Count; idx++)
+                {
+                    int slot = activeSlots[idx];
+                    double y = Math.Round(top - idx * step, 2);
+                    if (slot < _channelRows.Length)
+                    {
+                        _channelRows[slot].YPosBox.Text = y.ToString("0.##", CultureInfo.InvariantCulture);
+                    }
+                    else
+                    {
+                        int mIdx = slot - MsoUnifiedChart.FirstMathSlot;
+                        for (int m = 0; m < _mathCards.Count; m++)
+                        {
+                            if (_mathCards[m].MathIndex == mIdx)
+                            {
+                                _mathCards[m].YPosDiv = y;
+                                if (_mathCards[m].YPosBox != null)
+                                    _mathCards[m].YPosBox.Text = y.ToString("0.##", CultureInfo.InvariantCulture);
+                            }
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                _updatingDockUi = false;
+            }
+            for (int s = 0; s < _channelRows.Length; s++) PushRowToChart(_channelRows[s]);
+            ReevaluateAllMathCards();
+        }
+
+        // ==================================================================
+        // Dynamic Cross-Domain Math Studio (+ Add Math -> M1..M6)
+        // ==================================================================
+
+        private static readonly string[] MathOpLabels = new string[]
+        {
+            "A + B (Sum)",
+            "A \u2212 B (Diff)",
+            "A \u00d7 B (Multiply)",
+            "A / B (Ratio)",
+            "Gate(A | B=1)",
+            "S&H(A @ B\u2191)",
+            "AND(A, B)",
+            "OR(A, B)",
+            "XOR(A, B)",
+            "dA/dt (Deriv)",
+            "\u222b(A\u2212DC)dt"
+        };
+
+        private void OnAddMathChannel(object sender, RoutedEventArgs e)
+        {
+            int freeIdx = -1;
+            var used = new HashSet<int>();
+            for (int i = 0; i < _mathCards.Count; i++)
+            {
+                if (_mathCards[i].Active) used.Add(_mathCards[i].MathIndex);
+            }
+            for (int m = 0; m < MsoUnifiedChart.MathCount; m++)
+            {
+                if (!used.Contains(m)) { freeIdx = m; break; }
+            }
+            if (freeIdx < 0)
+            {
+                MessageBox.Show(this,
+                    "Up to 6 simultaneous Cross-Domain Math channels (M1..M6) are supported. Remove an unused card to add another.",
+                    "MSO Math Studio", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            int chartSlot = MsoUnifiedChart.FirstMathSlot + freeIdx;
+            double cleanY = MsoChart.SuggestCleanYPosDiv(chartSlot);
+            var state = new MathCardState
+            {
+                MathIndex = freeIdx,
+                Active = true,
+                Visible = true,
+                SourceASlot = 0, // CH1
+                SourceBSlot = MsoUnifiedChart.FirstDigitalSlot, // D0
+                Op = (freeIdx == 0) ? MsoMathOp.GateHigh : MsoMathOp.Add,
+                VoltsPerDiv = 1.0,
+                YPosDiv = cleanY,
+                XSkewUs = 0.0
+            };
+            _mathCards.Add(state);
+            RebuildMathCardsUi();
+            PopulateCursorRefCombo();
+            ReevaluateAllMathCards();
+        }
+
+        private List<KeyValuePair<int, string>> BuildOperandOptions(int maxMathIndexExclusive)
+        {
+            var list = new List<KeyValuePair<int, string>>();
+            for (int ch = 0; ch < MsoUnifiedChart.AnalogCount; ch++)
+            {
+                list.Add(new KeyValuePair<int, string>(ch, "CH" + (ch + 1).ToString(CultureInfo.InvariantCulture)));
+            }
+            for (int d = 0; d < MsoUnifiedChart.DigitalCount; d++)
+            {
+                string pin = d < LogicLaws.GroupLanes ? (" " + LogicLaws.PinName(d)) : "";
+                list.Add(new KeyValuePair<int, string>(
+                    MsoUnifiedChart.FirstDigitalSlot + d,
+                    "D" + d.ToString(CultureInfo.InvariantCulture) + pin));
+            }
+            for (int i = 0; i < _mathCards.Count; i++)
+            {
+                if (_mathCards[i].Active && _mathCards[i].MathIndex < maxMathIndexExclusive)
+                {
+                    int m = _mathCards[i].MathIndex;
+                    list.Add(new KeyValuePair<int, string>(
+                        MsoUnifiedChart.FirstMathSlot + m,
+                        "M" + (m + 1).ToString(CultureInfo.InvariantCulture)));
+                }
+            }
+            return list;
+        }
+
+        private void RebuildMathCardsUi()
+        {
+            MathCardsPanel.Children.Clear();
+            for (int i = 0; i < _mathCards.Count; i++)
+            {
+                MathCardState cardState = _mathCards[i];
+                if (!cardState.Active) continue;
+
+                int slot = MsoUnifiedChart.FirstMathSlot + cardState.MathIndex;
+                Color color = MsoChart.GetSlotColor(slot);
+                string mName = "M" + (cardState.MathIndex + 1).ToString(CultureInfo.InvariantCulture);
+
+                var border = new Border
+                {
+                    Background = new SolidColorBrush(Color.FromRgb(0x16, 0x18, 0x22)),
+                    BorderBrush = new SolidColorBrush(color),
+                    BorderThickness = new Thickness(2, 1, 1, 1),
+                    CornerRadius = new CornerRadius(4),
+                    Padding = new Thickness(6, 5, 6, 5),
+                    Margin = new Thickness(0, 0, 0, 6)
+                };
+
+                var sp = new StackPanel();
+
+                // Header: [x] M1   [V/div]   [Remove]
+                var hdr = new Grid();
+                hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
+                hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                var visChk = new CheckBox
+                {
+                    Content = mName,
+                    IsChecked = cardState.Visible,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = new SolidColorBrush(color),
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                cardState.VisibleCheck = visChk;
+                hdr.Children.Add(visChk);
+
+                var vdivCombo = new ComboBox { Width = 68, Height = 21, FontSize = 10.5, Margin = new Thickness(4, 0, 4, 0) };
+                int bestV = 6;
+                double bestDist = double.PositiveInfinity;
+                for (int k = 0; k < AnalogVdivLabels.Length; k++)
+                {
+                    vdivCombo.Items.Add(AnalogVdivLabels[k]);
+                    double d = Math.Abs(AnalogVdivSteps[k] - cardState.VoltsPerDiv);
+                    if (d < bestDist) { bestDist = d; bestV = k; }
+                }
+                vdivCombo.SelectedIndex = bestV;
+                cardState.VdivCombo = vdivCombo;
+                Grid.SetColumn(vdivCombo, 1);
+                hdr.Children.Add(vdivCombo);
+
+                var rmBtn = new Button { Content = "\u2715", Width = 22, Height = 21, FontSize = 10, Padding = new Thickness(0) };
+                Grid.SetColumn(rmBtn, 2);
+                hdr.Children.Add(rmBtn);
+                sp.Children.Add(hdr);
+
+                // Expression row: [Src A] [Op] [Src B]
+                List<KeyValuePair<int, string>> opts = BuildOperandOptions(cardState.MathIndex);
+                var exprGrid = new Grid { Margin = new Thickness(0, 4, 0, 0) };
+                exprGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
+                exprGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.25, GridUnitType.Star) });
+                exprGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
+
+                var cbA = new ComboBox { Height = 22, FontSize = 10.5, Margin = new Thickness(0, 0, 3, 0) };
+                var cbB = new ComboBox { Height = 22, FontSize = 10.5, Margin = new Thickness(3, 0, 0, 0) };
+                int selA = 0, selB = Math.Min(4, opts.Count - 1);
+                for (int k = 0; k < opts.Count; k++)
+                {
+                    cbA.Items.Add(opts[k].Value);
+                    cbB.Items.Add(opts[k].Value);
+                    if (opts[k].Key == cardState.SourceASlot) selA = k;
+                    if (opts[k].Key == cardState.SourceBSlot) selB = k;
+                }
+                cbA.SelectedIndex = selA;
+                cbB.SelectedIndex = selB;
+                cbB.IsEnabled = MsoMathEngine.UsesSecondOperand(cardState.Op);
+
+                var cbOp = new ComboBox { Height = 22, FontSize = 10.5 };
+                for (int k = 0; k < MathOpLabels.Length; k++) cbOp.Items.Add(MathOpLabels[k]);
+                cbOp.SelectedIndex = (int)cardState.Op;
+
+                cardState.SourceACombo = cbA;
+                cardState.OpCombo = cbOp;
+                cardState.SourceBCombo = cbB;
+                Grid.SetColumn(cbA, 0);
+                Grid.SetColumn(cbOp, 1);
+                Grid.SetColumn(cbB, 2);
+                exprGrid.Children.Add(cbA);
+                exprGrid.Children.Add(cbOp);
+                exprGrid.Children.Add(cbB);
+                sp.Children.Add(exprGrid);
+
+                // Position row: Y(div) & X(µs)
+                var posWrap = new WrapPanel { Margin = new Thickness(0, 4, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+                posWrap.Children.Add(new TextBlock
+                {
+                    Text = "Y(div):",
+                    FontSize = 10,
+                    Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0xA2, 0xB4)),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(0, 0, 3, 0)
+                });
+                var yBox = new TextBox
+                {
+                    Width = 46,
+                    Height = 20,
+                    FontSize = 10.5,
+                    FontFamily = new FontFamily("Consolas"),
+                    VerticalContentAlignment = VerticalAlignment.Center,
+                    Text = cardState.YPosDiv.ToString("0.##", CultureInfo.InvariantCulture)
+                };
+                cardState.YPosBox = yBox;
+                posWrap.Children.Add(yBox);
+
+                posWrap.Children.Add(new TextBlock
+                {
+                    Text = "X(\u00b5s):",
+                    FontSize = 10,
+                    Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0xA2, 0xB4)),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(8, 0, 3, 0)
+                });
+                var xBox = new TextBox
+                {
+                    Width = 48,
+                    Height = 20,
+                    FontSize = 10.5,
+                    FontFamily = new FontFamily("Consolas"),
+                    VerticalContentAlignment = VerticalAlignment.Center,
+                    Text = cardState.XSkewUs.ToString("0.##", CultureInfo.InvariantCulture)
+                };
+                cardState.XSkewBox = xBox;
+                posWrap.Children.Add(xBox);
+                sp.Children.Add(posWrap);
+
+                // Live Analytical Impact Readout
+                var impactTxt = new TextBlock
+                {
+                    FontFamily = new FontFamily("Consolas"),
+                    FontSize = 10,
+                    Foreground = new SolidColorBrush(Color.FromRgb(0xC8, 0xD6, 0xEC)),
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 4, 0, 0),
+                    Text = cardState.LastImpact != null ? cardState.LastImpact.SummaryText : "Capture a signal to compute live delta analytics."
+                };
+                cardState.ImpactText = impactTxt;
+                sp.Children.Add(impactTxt);
+
+                border.Child = sp;
+                MathCardsPanel.Children.Add(border);
+
+                visChk.Checked += delegate { cardState.Visible = true; ReevaluateAllMathCards(); };
+                visChk.Unchecked += delegate { cardState.Visible = false; ReevaluateAllMathCards(); };
+                vdivCombo.SelectionChanged += delegate
+                {
+                    int idx = vdivCombo.SelectedIndex;
+                    if (idx >= 0 && idx < AnalogVdivSteps.Length) cardState.VoltsPerDiv = AnalogVdivSteps[idx];
+                    ReevaluateAllMathCards();
+                };
+                cbA.SelectionChanged += delegate
+                {
+                    int idx = cbA.SelectedIndex;
+                    if (idx >= 0 && idx < opts.Count) cardState.SourceASlot = opts[idx].Key;
+                    ReevaluateAllMathCards();
+                };
+                cbB.SelectionChanged += delegate
+                {
+                    int idx = cbB.SelectedIndex;
+                    if (idx >= 0 && idx < opts.Count) cardState.SourceBSlot = opts[idx].Key;
+                    ReevaluateAllMathCards();
+                };
+                cbOp.SelectionChanged += delegate
+                {
+                    int idx = cbOp.SelectedIndex;
+                    if (idx >= 0) cardState.Op = (MsoMathOp)idx;
+                    cbB.IsEnabled = MsoMathEngine.UsesSecondOperand(cardState.Op);
+                    ReevaluateAllMathCards();
+                };
+                yBox.TextChanged += delegate
+                {
+                    double yv;
+                    if (double.TryParse((yBox.Text ?? "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out yv))
+                    {
+                        cardState.YPosDiv = yv;
+                        ReevaluateAllMathCards();
+                    }
+                };
+                xBox.TextChanged += delegate
+                {
+                    double xv;
+                    if (double.TryParse((xBox.Text ?? "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out xv))
+                    {
+                        cardState.XSkewUs = xv;
+                        ReevaluateAllMathCards();
+                    }
+                };
+                rmBtn.Click += delegate
+                {
+                    cardState.Active = false;
+                    cardState.Visible = false;
+                    int cSlot = MsoUnifiedChart.FirstMathSlot + cardState.MathIndex;
+                    MsoChart.SetMathSlotData(cardState.MathIndex, null, 0.0, null);
+                    MsoChart.ConfigureSlot(cSlot, false, 1.0, 0.0, 0.0, null);
+                    _mathCards.Remove(cardState);
+                    RebuildMathCardsUi();
+                    PopulateCursorRefCombo();
+                    ReevaluateAllMathCards();
+                };
+            }
+        }
+
+        private double[] ExtractSlotVoltageVector(int slot, int targetLength)
+        {
+            if (_capture == null || targetLength <= 0) return new double[targetLength > 0 ? targetLength : 0];
+            if (slot >= 0 && slot < MsoUnifiedChart.AnalogCount)
+            {
+                double[] src = slot < _capture.AnalogChannelCount ? _capture.Analog[slot] : null;
+                return MsoMathEngine.AlignAnalogLength(src, targetLength);
+            }
+            if (slot >= MsoUnifiedChart.FirstDigitalSlot && slot < MsoUnifiedChart.FirstMathSlot)
+            {
+                int lane = slot - MsoUnifiedChart.FirstDigitalSlot;
+                return MsoMathEngine.DigitalLaneToVolts(_capture.Words, lane, targetLength, MsoMathEngine.DefaultLogicHighVolts);
+            }
+            if (slot >= MsoUnifiedChart.FirstMathSlot && slot < MsoUnifiedChart.TotalSlotCount)
+            {
+                int mIdx = slot - MsoUnifiedChart.FirstMathSlot;
+                for (int i = 0; i < _mathCards.Count; i++)
+                {
+                    if (_mathCards[i].Active && _mathCards[i].MathIndex == mIdx && _mathCards[i].EvaluatedSamples != null)
+                    {
+                        return MsoMathEngine.AlignAnalogLength(_mathCards[i].EvaluatedSamples, targetLength);
+                    }
+                }
+            }
+            return new double[targetLength];
+        }
+
+        private void ReevaluateAllMathCards()
+        {
+            int n = _capture != null ? _capture.SampleCount : 0;
+            double fs = _capture != null ? _capture.SampleRateHz : 0.0;
+
+            for (int i = 0; i < _mathCards.Count; i++)
+            {
+                MathCardState card = _mathCards[i];
+                if (!card.Active) continue;
+                int slot = MsoUnifiedChart.FirstMathSlot + card.MathIndex;
+                string badge = "M" + (card.MathIndex + 1).ToString(CultureInfo.InvariantCulture);
+
+                if (n <= 0 || !(fs > 0.0))
+                {
+                    card.EvaluatedSamples = null;
+                    MsoChart.SetMathSlotData(card.MathIndex, null, 0.0, badge);
+                    MsoChart.ConfigureSlot(slot, card.Visible, card.VoltsPerDiv, card.YPosDiv, card.XSkewUs * 1e-6, badge);
+                    if (card.ImpactText != null)
+                    {
+                        card.ImpactText.Text = "Capture or open a record to evaluate " + MsoMathEngine.OperatorSymbol(card.Op) + ".";
+                    }
+                    continue;
+                }
+
+                double[] vecA = ExtractSlotVoltageVector(card.SourceASlot, n);
+                double[] vecB = MsoMathEngine.UsesSecondOperand(card.Op)
+                    ? ExtractSlotVoltageVector(card.SourceBSlot, n)
+                    : null;
+                MsoMathResult res = MsoMathEngine.Evaluate(vecA, vecB, card.Op, fs);
+                card.EvaluatedSamples = res.Samples;
+                card.LastImpact = res.Impact;
+
+                MsoChart.SetMathSlotData(card.MathIndex, res.Samples, fs, badge);
+                MsoChart.ConfigureSlot(slot, card.Visible, card.VoltsPerDiv, card.YPosDiv, card.XSkewUs * 1e-6, badge);
+                if (card.ImpactText != null && res.Impact != null)
+                {
+                    card.ImpactText.Text = res.Impact.SummaryText;
+                }
+            }
+            SyncCursorReferenceScale();
+        }
+
+        // ==================================================================
+        // Right Dock Filter, Collapse & Draggable Oscilloscope Cursors
+        // ==================================================================
+
+        private void ApplyDockFilter(int mode)
+        {
+            CursorsDockSection.Visibility = (mode == 0 || mode == 3) ? Visibility.Visible : Visibility.Collapsed;
+            MathDockSection.Visibility = (mode == 0 || mode == 2) ? Visibility.Visible : Visibility.Collapsed;
+            ChannelsDockSection.Visibility = (mode == 0 || mode == 1) ? Visibility.Visible : Visibility.Collapsed;
+
+            StyleFilterBtn(DockFilterAllBtn, mode == 0);
+            StyleFilterBtn(DockFilterChBtn, mode == 1);
+            StyleFilterBtn(DockFilterMathBtn, mode == 2);
+            StyleFilterBtn(DockFilterCurBtn, mode == 3);
+        }
+
+        private static void StyleFilterBtn(Button btn, bool active)
+        {
+            if (btn == null) return;
+            btn.Background = active
+                ? new SolidColorBrush(Color.FromRgb(0x2B, 0x5B, 0x84))
+                : new SolidColorBrush(Color.FromRgb(0x25, 0x28, 0x32));
+            btn.Foreground = active
+                ? Brushes.White
+                : new SolidColorBrush(Color.FromRgb(0xC8, 0xCE, 0xDC));
+        }
+
+        private void OnDockFilterAll(object sender, RoutedEventArgs e) { ApplyDockFilter(0); }
+        private void OnDockFilterChannels(object sender, RoutedEventArgs e) { ApplyDockFilter(1); }
+        private void OnDockFilterMath(object sender, RoutedEventArgs e) { ApplyDockFilter(2); }
+        private void OnDockFilterCursors(object sender, RoutedEventArgs e) { ApplyDockFilter(3); }
+
+        private void OnToggleRightDock(object sender, RoutedEventArgs e)
+        {
+            _rightDockCollapsed = !_rightDockCollapsed;
+            if (_rightDockCollapsed)
+            {
+                RightDockBorder.Visibility = Visibility.Collapsed;
+                RightDockSplitter.Visibility = Visibility.Collapsed;
+                RightDockSplitterCol.Width = new GridLength(0);
+                RightDockCol.MinWidth = 0;
+                RightDockCol.Width = new GridLength(0);
+                ToggleRightDockButton.Content = "Dock \u25b8";
+            }
+            else
+            {
+                RightDockBorder.Visibility = Visibility.Visible;
+                RightDockSplitter.Visibility = Visibility.Visible;
+                RightDockSplitterCol.Width = new GridLength(6);
+                RightDockCol.MinWidth = 280;
+                RightDockCol.Width = new GridLength(364);
+                ToggleRightDockButton.Content = "Dock \u25c2";
+            }
+        }
+
+        private void PopulateCursorRefCombo()
+        {
+            if (CursorRefCombo == null) return;
+            int prev = CursorRefCombo.SelectedIndex >= 0 ? CursorRefCombo.SelectedIndex : 0;
+            CursorRefCombo.Items.Clear();
+            for (int ch = 0; ch < MsoUnifiedChart.AnalogCount; ch++)
+            {
+                CursorRefCombo.Items.Add("CH" + (ch + 1).ToString(CultureInfo.InvariantCulture));
+            }
+            for (int i = 0; i < _mathCards.Count; i++)
+            {
+                if (_mathCards[i].Active)
+                {
+                    CursorRefCombo.Items.Add("M" + (_mathCards[i].MathIndex + 1).ToString(CultureInfo.InvariantCulture));
+                }
+            }
+            CursorRefCombo.SelectedIndex = Math.Min(prev, CursorRefCombo.Items.Count - 1);
+            SyncCursorReferenceScale();
+        }
+
+        private void SyncCursorReferenceScale()
+        {
+            if (CursorRefCombo == null || MsoChart == null) return;
+            string sel = CursorRefCombo.SelectedItem as string ?? "CH1";
+            int slot = 0;
+            if (sel.StartsWith("CH", StringComparison.Ordinal))
+            {
+                int chNum;
+                if (int.TryParse(sel.Substring(2), NumberStyles.Integer, CultureInfo.InvariantCulture, out chNum))
+                    slot = Math.Max(0, Math.Min(MsoUnifiedChart.AnalogCount - 1, chNum - 1));
+            }
+            else if (sel.StartsWith("M", StringComparison.Ordinal))
+            {
+                int mNum;
+                if (int.TryParse(sel.Substring(1), NumberStyles.Integer, CultureInfo.InvariantCulture, out mNum))
+                    slot = MsoUnifiedChart.FirstMathSlot + Math.Max(0, Math.Min(MsoUnifiedChart.MathCount - 1, mNum - 1));
+            }
+            MsoChart.SetCursorReferenceScale(sel, MsoChart.GetSlotVoltsPerDiv(slot), MsoChart.GetSlotYPosDiv(slot));
+            UpdateCursorDockReadout();
+        }
+
+        private void OnCursorCheckChanged(object sender, RoutedEventArgs e)
+        {
+            if (MsoChart == null) return;
+            MsoChart.SetTimeCursors(EnableXCursorsCheck.IsChecked == true);
+            MsoChart.SetVoltageCursors(EnableYCursorsCheck.IsChecked == true);
+            UpdateCursorDockReadout();
+        }
+
+        private void OnCursorRefChanged(object sender, SelectionChangedEventArgs e)
+        {
+            SyncCursorReferenceScale();
+        }
+
+        private void OnResetCursorsToView(object sender, RoutedEventArgs e)
+        {
+            if (MsoChart == null) return;
+            bool xOn = EnableXCursorsCheck.IsChecked == true;
+            bool yOn = EnableYCursorsCheck.IsChecked == true;
+            if (!xOn && !yOn)
+            {
+                EnableXCursorsCheck.IsChecked = true;
+                EnableYCursorsCheck.IsChecked = true;
+                return;
+            }
+            MsoChart.SetTimeCursors(false);
+            MsoChart.SetVoltageCursors(false);
+            MsoChart.SetTimeCursors(xOn);
+            MsoChart.SetVoltageCursors(yOn);
+            UpdateCursorDockReadout();
+        }
+
+        private void OnChartCursorsMoved(object sender, EventArgs e)
+        {
+            UpdateCursorDockReadout();
+        }
+
+        private void UpdateCursorDockReadout()
+        {
+            if (CursorDockReadout == null || MsoChart == null) return;
+            var lines = new List<string>();
+            double t1, t2;
+            if (MsoChart.TryGetTimeCursors(out t1, out t2))
+            {
+                double dt = t2 - t1;
+                double adt = Math.Abs(dt);
+                string fStr = adt > 1e-12 ? ("  1/\u0394t=" + EngineeringFormat.Format(1.0 / adt, "Hz")) : "";
+                lines.Add("X1=" + EngineeringFormat.Format(t1, "s") + "  X2=" + EngineeringFormat.Format(t2, "s"));
+                lines.Add("\u0394t=" + EngineeringFormat.Format(dt, "s") + fStr);
+            }
+            double v1, v2;
+            if (MsoChart.TryGetVoltageCursors(out v1, out v2))
+            {
+                string refLbl = CursorRefCombo != null && CursorRefCombo.SelectedItem != null
+                    ? CursorRefCombo.SelectedItem.ToString() : "CH1";
+                double dv = v2 - v1;
+                lines.Add("Y[" + refLbl + "] Y1=" + v1.ToString("0.###", CultureInfo.InvariantCulture)
+                    + " V  Y2=" + v2.ToString("0.###", CultureInfo.InvariantCulture) + " V");
+                lines.Add("\u0394V=" + (dv >= 0.0 ? "+" : "") + dv.ToString("0.###", CultureInfo.InvariantCulture) + " V");
+            }
+            CursorDockReadout.Text = lines.Count > 0
+                ? string.Join("\n", lines.ToArray())
+                : "Enable X1/X2 or Y1/Y2 above, then drag markers directly on the MSO chart.";
+        }
+
+        // ==================================================================
+        // Hardware Depth Law: Dual-Port 24,576 · Single-Port 49,152 · Deep Host Multi-Burst
+        // ==================================================================
+
+        private int ActiveHardwareGroupMask()
+        {
+            bool anyH = false;
+            bool anyD = false;
+            for (int d = 0; d < MsoUnifiedChart.DigitalCount; d++)
+            {
+                int slot = MsoUnifiedChart.FirstDigitalSlot + d;
+                if (_channelRows[slot] != null && _channelRows[slot].VisibleCheck.IsChecked == true)
+                {
+                    if (d < LogicLaws.GroupHLanes) anyH = true;
+                    else if (d < LogicLaws.GroupLanes) anyD = true;
+                }
+            }
+            if (anyH && !anyD) return LogicLaws.GroupH;
+            if (!anyH && anyD) return LogicLaws.GroupD;
+            return LogicLaws.GroupBoth;
         }
 
         private void PopulateCorrelationLaneCombo(int laneCount, bool stmPinNames)
@@ -90,68 +1089,15 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnOverviewToggled(object sender, RoutedEventArgs e)
         {
-            if (AnalogChart == null || CaptureOverviewCheck == null) return;
-            AnalogChart.IsOverviewVisible = CaptureOverviewCheck.IsChecked == true;
+            if (MsoChart == null || CaptureOverviewCheck == null) return;
+            MsoChart.SetOverviewVisible(CaptureOverviewCheck.IsChecked == true);
         }
 
-        private void OnAnalogViewportChanged(object sender, EventArgs e)
+        private void OnAutoScaleAnalog(object sender, RoutedEventArgs e)
         {
-            if (_syncingViewport || _capture == null) return;
-            double x0, x1;
-            if (!AnalogChart.TryGetVisibleXRange(out x0, out x1) || !(x1 > x0)) return;
-            _syncingViewport = true;
-            try
-            {
-                LaneChart.SetViewWindow(x0, x1, false);
-            }
-            finally
-            {
-                _syncingViewport = false;
-            }
-        }
-
-        private void OnAnalogViewFit(object sender, EventArgs e)
-        {
-            if (_syncingViewport || _capture == null) return;
-            _syncingViewport = true;
-            try
-            {
-                LaneChart.ZoomExtents();
-            }
-            finally
-            {
-                _syncingViewport = false;
-            }
-        }
-
-        private void OnDigitalViewportChanged(object sender, EventArgs e)
-        {
-            if (_syncingViewport || _capture == null) return;
-            double x0, x1;
-            if (!LaneChart.TryGetViewWindow(out x0, out x1) || !(x1 > x0)) return;
-            _syncingViewport = true;
-            try
-            {
-                AnalogChart.SetXRange(x0, x1);
-            }
-            finally
-            {
-                _syncingViewport = false;
-            }
-        }
-
-        private void OnDigitalViewFit(object sender, EventArgs e)
-        {
-            if (_syncingViewport || _capture == null) return;
-            _syncingViewport = true;
-            try
-            {
-                AnalogChart.ZoomExtents();
-            }
-            finally
-            {
-                _syncingViewport = false;
-            }
+            if (MsoChart == null) return;
+            MsoChart.AutoScaleVisibleAnalogWithHeadroom();
+            SyncDockRowsFromChart();
         }
 
         private void OnSourceSelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -180,24 +1126,26 @@ namespace Enf.OcsFFT.App.Views
             double val;
             if (double.TryParse((DepthBox.Text ?? "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out val) && val > 0 && fs > 0)
             {
-                // Convert current value into samples first using previous mode
-                double samples = _lastDepthModeIndex == 1 ? val * fs
-                    : (_lastDepthModeIndex == 2 ? (val * 1e-3) * fs : val);
-                samples = Math.Max(MinCaptureSamples, Math.Min(MaxCaptureSamples, Math.Round(samples)));
+                double currentSamples;
+                if (_lastDepthModeIndex == 1) currentSamples = val * fs;
+                else if (_lastDepthModeIndex == 2) currentSamples = (val * 1e-3) * fs;
+                else currentSamples = val;
+
+                currentSamples = Math.Max(MinCaptureSamples, Math.Min(MaxCaptureSamples, currentSamples));
                 _updatingDepthUi = true;
                 try
                 {
                     if (newMode == 0)
                     {
-                        DepthBox.Text = ((int)samples).ToString(CultureInfo.InvariantCulture);
+                        DepthBox.Text = ((int)Math.Round(currentSamples)).ToString(CultureInfo.InvariantCulture);
                     }
                     else if (newMode == 1)
                     {
-                        DepthBox.Text = (samples / fs).ToString("0.######", CultureInfo.InvariantCulture);
+                        DepthBox.Text = (currentSamples / fs).ToString("0.######", CultureInfo.InvariantCulture);
                     }
                     else
                     {
-                        DepthBox.Text = ((samples / fs) * 1e3).ToString("0.###", CultureInfo.InvariantCulture);
+                        DepthBox.Text = (currentSamples / fs * 1e3).ToString("0.###", CultureInfo.InvariantCulture);
                     }
                 }
                 finally
@@ -231,17 +1179,11 @@ namespace Enf.OcsFFT.App.Views
         private double EffectiveReferenceRateHz()
         {
             int src = SourceCombo != null ? SourceCombo.SelectedIndex : 0;
+            if (src == 0) return SelectedLaRateHz();
             if (src == 3) return DemoFs;
-            if (src == 1)
-            {
-                ScopeTapRunHeader h = ScopeTapHub.Current;
-                return h != null && h.SampleRateHz > 0 ? h.SampleRateHz : 48000.0;
-            }
-            if (src == 2 && _capture != null && _capture.SampleRateHz > 0)
-            {
-                return _capture.SampleRateHz;
-            }
-            return SelectedLaRateHz();
+            ScopeTapRunHeader hdr = ScopeTapHub.Current;
+            if (hdr != null && hdr.SampleRateHz > 0) return hdr.SampleRateHz;
+            return _capture != null && _capture.SampleRateHz > 0 ? _capture.SampleRateHz : 48000.0;
         }
 
         private void UpdateDepthSummary()
@@ -269,11 +1211,24 @@ namespace Enf.OcsFFT.App.Views
                 samples = (int)Math.Max(MinCaptureSamples, Math.Min(MaxCaptureSamples, Math.Round(raw)));
             }
             bool boardMode = SourceCombo != null && SourceCombo.SelectedIndex == 0;
-            int hwCap = 24576; // 96 KB dual-port SRAM pool (24,576 x 16-bit words per port)
-            string clampTag = (boardMode && samples > hwCap) ? " (LA pool 24,576 max)" : "";
+            int grpMask = ActiveHardwareGroupMask();
+            int singleShotHw = grpMask == LogicLaws.GroupBoth ? 24576 : 49152;
+            string modeTag = "";
+            if (boardMode)
+            {
+                if (samples <= singleShotHw)
+                {
+                    modeTag = singleShotHw == 49152 ? " (1-port 96KB SRAM)" : " (2-port 96KB SRAM)";
+                }
+                else
+                {
+                    int bursts = (samples + singleShotHw - 1) / singleShotHw;
+                    modeTag = " (Host Multi-Burst \u00d7" + bursts.ToString(CultureInfo.InvariantCulture) + ")";
+                }
+            }
             double durSec = samples / fs;
             DepthSummaryText.Text = "= " + samples.ToString("N0", CultureInfo.InvariantCulture)
-                + " pts \u00b7 " + EngineeringFormat.Format(durSec, "s") + clampTag;
+                + " pts \u00b7 " + EngineeringFormat.Format(durSec, "s") + modeTag;
         }
 
         private bool TryParseDepth(double sampleRateHz, out int depth)
@@ -347,14 +1302,58 @@ namespace Enf.OcsFFT.App.Views
             return true;
         }
 
+        // ==================================================================
+        // Single & Live MSO Acquisition (including Deep Host Multi-Burst)
+        // ==================================================================
+
+        private void OnToggleLiveMso(object sender, RoutedEventArgs e)
+        {
+            if (_liveActive)
+            {
+                _liveActive = false;
+                _liveTimer.Stop();
+                LiveMsoButton.Content = "\u25cf Live";
+                StatusText.Text = "Live MSO stopped — Left-drag to Pan, Right-drag to Zoom In/Out.";
+                return;
+            }
+            int src = SourceCombo != null ? SourceCombo.SelectedIndex : 0;
+            if (src == 2)
+            {
+                StatusText.Text = "Live MSO requires Board LA + Scope Tap, Scope Tap Only, or Demo source.";
+                return;
+            }
+            _liveActive = true;
+            LiveMsoButton.Content = "\u25a0 Stop";
+            RunCapturePass(true);
+            _liveTimer.Start();
+        }
+
+        private void OnLiveTimerTick(object sender, EventArgs e)
+        {
+            if (!_liveActive) { _liveTimer.Stop(); return; }
+            if (_capturing) return;
+            RunCapturePass(true);
+        }
+
         private void OnCapture(object sender, RoutedEventArgs e)
+        {
+            if (_liveActive)
+            {
+                _liveActive = false;
+                _liveTimer.Stop();
+                LiveMsoButton.Content = "\u25cf Live";
+            }
+            RunCapturePass(false);
+        }
+
+        private void RunCapturePass(bool isLiveTick)
         {
             if (_capturing) return;
 
             int mode = SourceCombo != null ? SourceCombo.SelectedIndex : 0;
             if (mode == 2)
             {
-                OnOpenEnfcap(sender, e);
+                if (!isLiveTick) OnOpenEnfcap(this, new RoutedEventArgs());
                 return;
             }
 
@@ -362,16 +1361,18 @@ namespace Enf.OcsFFT.App.Views
             {
                 int demoDepth;
                 if (!TryParseDepth(DemoFs, out demoDepth)) return;
+                if (isLiveTick) demoDepth = Math.Min(demoDepth, 65536);
                 try
                 {
                     _capture = MixedDemo.Generate(DemoFs, demoDepth);
+                    _captureSegmentLen = 0;
                     _sourceNote = "synthetic demo (777 Hz + comparator/counter)";
-                    ApplyNewCapture();
+                    ApplyNewCapture(!isLiveTick);
                 }
                 catch (Exception ex)
                 {
-                    MessageBox.Show(this, ex.Message, "Capture failed",
-                        MessageBoxButton.OK, MessageBoxImage.Error);
+                    if (!isLiveTick)
+                        MessageBox.Show(this, ex.Message, "Capture failed", MessageBoxButton.OK, MessageBoxImage.Error);
                 }
                 return;
             }
@@ -387,13 +1388,15 @@ namespace Enf.OcsFFT.App.Views
                 double onlyFs;
                 if (!TrySnapshotScopeTap(tapDepth, out onlyTap, out onlyFs))
                 {
-                    StatusText.Text = "Scope Tap has no samples yet — start a run in Oscilloscope, or pick Board LA / .enfcap / Demo.";
+                    if (!isLiveTick)
+                        StatusText.Text = "Scope Tap has no samples yet — start a run in Oscilloscope, or pick Board LA / .enfcap / Demo.";
                     return;
                 }
                 string note;
                 _capture = MixedCapture.AlignStreams(onlyTap, onlyFs, null, 0.0, 0, tapDepth, out note);
+                _captureSegmentLen = 0;
                 _sourceNote = note;
-                ApplyNewCapture();
+                ApplyNewCapture(!isLiveTick);
                 return;
             }
 
@@ -401,6 +1404,7 @@ namespace Enf.OcsFFT.App.Views
             int laRate = (int)SelectedLaRateHz();
             int depth;
             if (!TryParseDepth(laRate, out depth)) return;
+            if (isLiveTick) depth = Math.Min(depth, 49152);
 
             int tapAsk = depth;
             if (tapHdr != null && tapHdr.SampleRateHz > 0)
@@ -419,49 +1423,89 @@ namespace Enf.OcsFFT.App.Views
                 {
                     string fallbackNote;
                     _capture = MixedCapture.AlignStreams(tapAnalog, tapFs, null, 0.0, 0, tapAsk, out fallbackNote);
+                    _captureSegmentLen = 0;
                     _sourceNote = "Scope Tap only (LA held: " + held + ")";
-                    ApplyNewCapture();
+                    ApplyNewCapture(!isLiveTick);
                 }
-                else
+                else if (!isLiveTick)
                 {
                     StatusText.Text = "Logic Analyzer held (" + held + ") and Scope Tap is empty.";
                 }
                 return;
             }
 
-            int laDepth = Math.Min(depth, LogicLaws.MaxDepth);
+            int grpMask = ActiveHardwareGroupMask();
             var app = Application.Current as App;
             EnfBoardSettings link = app != null && app.Config != null
                 ? app.Config.EnfBoard : new EnfBoardSettings();
 
             _capturing = true;
-            CaptureButton.IsEnabled = false;
-            StatusText.Text = "Capturing STM32H743 13-pin LA @ " + (laRate / 1000.0).ToString("N0", CultureInfo.InvariantCulture)
-                + " kS/s (" + EngineeringFormat.Format((double)laDepth / laRate, "s") + ")"
-                + (hasTap ? " + Live Scope Tap" : "") + "\u2026";
+            if (!isLiveTick)
+            {
+                CaptureButton.IsEnabled = false;
+                StatusText.Text = "Capturing STM32H743 MSO @ " + (laRate / 1000.0).ToString("N0", CultureInfo.InvariantCulture)
+                    + " kS/s (" + EngineeringFormat.Format((double)depth / laRate, "s") + ")\u2026";
+            }
 
             System.Threading.ThreadPool.QueueUserWorkItem(delegate
             {
                 uint[] words = null;
                 double actualLaRate = laRate;
-                int clampedBudget = 0;
+                int segLen = 0;
+                int burstCount = 0;
                 string boardErr = null;
                 try
                 {
                     Enf.OcsFFT.Transport.EnfDevice board = BoardSession.Device ?? BoardSession.EnsureOpen(link);
-                    int budget = board.QueryLogicDepthMax(LogicLaws.GroupBoth);
-                    int askDepth = budget > 0 ? Math.Min(laDepth, budget) : laDepth;
-                    if (budget > 0 && depth > budget) clampedBudget = budget;
-                    Enf.OcsFFT.Transport.EnfDevice.EnfLogicCapture rec = board.CaptureRecord(
-                        laRate, askDepth, 0, 0, 0,
-                        LogicLaws.SettleMsFor(askDepth, laRate), LogicLaws.GroupBoth);
-                    if (rec.ActualRateHz > 0) actualLaRate = rec.ActualRateHz;
-                    if (rec.Words != null && rec.Words.Length > 0)
+                    int hwPoolMax = board.QueryLogicDepthMax(grpMask);
+                    if (hwPoolMax <= 0) hwPoolMax = (grpMask == LogicLaws.GroupBoth) ? 24576 : 49152;
+
+                    if (depth <= hwPoolMax)
                     {
-                        words = new uint[rec.Words.Length];
-                        for (int i = 0; i < rec.Words.Length; i++)
+                        // Single contiguous hardware DMA shot (zero seams!)
+                        Enf.OcsFFT.Transport.EnfDevice.EnfLogicCapture rec = board.CaptureRecord(
+                            laRate, depth, 0, 0, 0,
+                            LogicLaws.SettleMsFor(depth, laRate), grpMask);
+                        if (rec.ActualRateHz > 0) actualLaRate = rec.ActualRateHz;
+                        if (rec.Words != null && rec.Words.Length > 0)
                         {
-                            words[i] = (uint)(rec.Words[i] & ((1u << LogicLaws.GroupLanes) - 1u));
+                            words = UnpackGroupWords(rec.Words);
+                        }
+                        burstCount = 1;
+                    }
+                    else
+                    {
+                        // Deep Host Multi-Burst MSO: stream multiple hardware bursts into host PC RAM!
+                        int chunk = hwPoolMax;
+                        burstCount = Math.Min(160, (depth + chunk - 1) / chunk);
+                        var totalWords = new List<uint>(depth);
+                        segLen = chunk;
+                        for (int b = 0; b < burstCount && totalWords.Count < depth; b++)
+                        {
+                            int ask = Math.Min(chunk, depth - totalWords.Count);
+                            if (b < burstCount - 1) ask = chunk; // keep uniform segment stride across seams
+                            Enf.OcsFFT.Transport.EnfDevice.EnfLogicCapture rec = board.CaptureRecord(
+                                laRate, ask, 0, 0, 0,
+                                LogicLaws.SettleMsFor(ask, laRate), grpMask);
+                            if (rec.ActualRateHz > 0) actualLaRate = rec.ActualRateHz;
+                            if (rec.Words == null || rec.Words.Length == 0) break;
+                            uint[] part = UnpackGroupWords(rec.Words);
+                            int need = Math.Min(part.Length, depth - totalWords.Count);
+                            for (int i = 0; i < need; i++) totalWords.Add(part[i]);
+                        }
+                        if (totalWords.Count > 0) words = totalWords.ToArray();
+                    }
+
+                    // Re-snapshot ScopeTapHub right at the end of deep capture so analog matches newest span
+                    if (burstCount > 1)
+                    {
+                        double[][] freshTap;
+                        double freshFs;
+                        if (TrySnapshotScopeTap(tapAsk, out freshTap, out freshFs))
+                        {
+                            tapAnalog = freshTap;
+                            tapFs = freshFs;
+                            hasTap = true;
                         }
                     }
                 }
@@ -476,6 +1520,12 @@ namespace Enf.OcsFFT.App.Views
                     CaptureButton.IsEnabled = true;
                     if (words == null && !hasTap)
                     {
+                        if (_liveActive)
+                        {
+                            _liveActive = false;
+                            _liveTimer.Stop();
+                            LiveMsoButton.Content = "\u25cf Live";
+                        }
                         StatusText.Text = "Board LA unavailable (" + (boardErr ?? "no words")
                             + ") and Scope Tap is idle — connect STM32H743, start Oscilloscope, or open .enfcap / Demo.";
                         return;
@@ -488,15 +1538,14 @@ namespace Enf.OcsFFT.App.Views
                             tapAnalog, tapFs,
                             words, words != null ? actualLaRate : 0.0, LogicLaws.GroupLanes,
                             alignTarget, out alignNote);
-                        string clampInfo = clampedBudget > 0
-                            ? (" [clamped from " + depth.ToString("N0", CultureInfo.InvariantCulture)
-                                + " to hardware dual-port pool " + clampedBudget.ToString("N0", CultureInfo.InvariantCulture)
-                                + " = " + EngineeringFormat.Format(clampedBudget / actualLaRate, "s") + "]")
-                            : "";
+                        _captureSegmentLen = segLen;
+                        string depthProvenance = burstCount > 1
+                            ? (" [Deep Host Multi-Burst: " + burstCount + " bursts \u00d7 " + segLen.ToString("N0", CultureInfo.InvariantCulture) + " SRAM]")
+                            : (grpMask != LogicLaws.GroupBoth ? " [Single-Port 49k SRAM Boost]" : " [Contiguous 96KB SRAM]");
                         _sourceNote = (boardErr != null
                             ? (alignNote + " [board LA skipped: " + boardErr + "]")
-                            : alignNote) + clampInfo;
-                        ApplyNewCapture();
+                            : alignNote) + depthProvenance;
+                        ApplyNewCapture(!isLiveTick);
                     }
                     catch (Exception ex)
                     {
@@ -505,6 +1554,22 @@ namespace Enf.OcsFFT.App.Views
                 }));
             });
         }
+
+        private static uint[] UnpackGroupWords(ushort[] rawWords)
+        {
+            var res = new uint[rawWords.Length];
+            uint fullMask = (1u << LogicLaws.GroupLanes) - 1u;
+            // ENF_LogicPackWord already places GroupH in bits 0..6 and GroupD in bits 7..12!
+            for (int i = 0; i < rawWords.Length; i++)
+            {
+                res[i] = (uint)(rawWords[i] & fullMask);
+            }
+            return res;
+        }
+
+        // ==================================================================
+        // Unified .enfcap v1 / v2 File Open & Save
+        // ==================================================================
 
         private void OnOpenEnfcap(object sender, RoutedEventArgs e)
         {
@@ -528,9 +1593,10 @@ namespace Enf.OcsFFT.App.Views
 
                 string note;
                 _capture = MixedCapture.FromUnified(unified, depth, out note);
+                _captureSegmentLen = 0;
                 _sourceNote = System.IO.Path.GetFileName(dlg.FileName) + " — " + note;
                 if (SourceCombo != null) SourceCombo.SelectedIndex = 2;
-                ApplyNewCapture();
+                ApplyNewCapture(true);
             }
             catch (Exception ex)
             {
@@ -583,91 +1649,23 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        private void ApplyNewCapture()
+        // ==================================================================
+        // Unified Render + Cross-Domain Correlation
+        // ==================================================================
+
+        private void ApplyNewCapture(bool fitSpan)
         {
             if (SaveFileButton != null) SaveFileButton.IsEnabled = _capture != null;
-            ConfigureLaneRailForCapture();
             PopulateCorrelationLaneCombo(
                 _capture != null ? _capture.LaneCount : LogicLaws.GroupLanes,
                 _capture != null && _capture.LaneCount == LogicLaws.GroupLanes);
-            Render();
+            Render(fitSpan);
             UpdateCorrelationBar();
-        }
-
-        private void ConfigureLaneRailForCapture()
-        {
-            if (_capture == null || LaneChart == null) return;
-            Color portHColor = Color.FromRgb(0x38, 0xBD, 0xF8);
-            Color portDColor = Color.FromRgb(0xF5, 0x9E, 0x0B);
-            Color genericColor = Color.FromRgb(0x94, 0xA3, 0xB8);
-
-            var visible = new bool[ChannelCatalog.DigitalInputCount];
-            bool isStm13 = _capture.LaneCount == LogicLaws.GroupLanes;
-            for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
-            {
-                visible[lane] = lane < _capture.LaneCount;
-                if (isStm13)
-                {
-                    LaneChart.SetLaneName(lane, LogicLaws.LaneName(lane));
-                    string badge = LogicLaws.PortGroupBadge(lane);
-                    string group = LogicLaws.PortGroupName(lane);
-                    if (lane < LogicLaws.GroupHLanes)
-                    {
-                        LaneChart.SetLanePortGroup(
-                            lane,
-                            badge,
-                            lane == 0 ? badge + "\u00b77p" : badge,
-                            portHColor,
-                            group + " (7 pins: PH8, PH9, PH11..PH15 \u2014 PH10 is TIM5_CH1 PWM output, excluded).\n"
-                            + "Sampled atomically in one GPIOH->IDR DMA read (DMA2_Stream4 / TIM4_UP).");
-                    }
-                    else if (lane < LogicLaws.GroupLanes)
-                    {
-                        LaneChart.SetLanePortGroup(
-                            lane,
-                            badge,
-                            lane == LogicLaws.GroupHLanes ? badge + "\u00b76p" : badge,
-                            portDColor,
-                            group + " (6 pins: PD2..PD7 \u2014 FMC SDRAM pins untouched).\n"
-                            + "Sampled in a separate GPIOD->IDR DMA read (DMA2_Stream5 / TIM4_CH1).");
-                    }
-                    else
-                    {
-                        LaneChart.SetLanePortGroup(
-                            lane,
-                            "NC",
-                            group,
-                            genericColor,
-                            "Not wired on STM32H743 board (13 digital inputs total: 7 Port H + 6 Port D).");
-                    }
-                }
-                else
-                {
-                    LaneChart.SetLaneName(lane, "D" + lane.ToString(CultureInfo.InvariantCulture));
-                    LaneChart.SetLanePortGroup(
-                        lane,
-                        "D",
-                        "D",
-                        genericColor,
-                        "Digital logic lane (aligned onto shared MSO timebase).");
-                }
-            }
-            LaneChart.SetVisibleLanes(visible);
         }
 
         private void OnExtents(object sender, RoutedEventArgs e)
         {
-            if (_capture == null) return;
-            _syncingViewport = true;
-            try
-            {
-                AnalogChart.ZoomExtents();
-                LaneChart.ZoomExtents();
-            }
-            finally
-            {
-                _syncingViewport = false;
-            }
+            if (MsoChart != null) MsoChart.ZoomExtents();
         }
 
         private void OnCorrelationSelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -729,39 +1727,24 @@ namespace Enf.OcsFFT.App.Views
             CorrelationText.Text = string.Join("   |   ", parts.ToArray());
         }
 
-        private void Render()
+        private void Render(bool fitSpan)
         {
-            if (_capture == null) return;
+            if (_capture == null || MsoChart == null) return;
 
             int total = _capture.SampleCount;
             double spanSec = total / _capture.SampleRateHz;
 
-            _syncingViewport = true;
-            try
+            var analogCh = new double[MsoUnifiedChart.AnalogCount][];
+            for (int c = 0; c < MsoUnifiedChart.AnalogCount; c++)
             {
-                LaneChart.BeginStream(Math.Max(1000, total + 16));
-                LaneChart.AppendStream(_capture.Words, _capture.SampleRateHz);
-                LaneChart.SetViewWindow(0.0, spanSec, false);
+                analogCh[c] = c < _capture.AnalogChannelCount ? _capture.Analog[c] : null;
+            }
 
-                int maxPoints = Math.Min(262144, Math.Max(8192, total));
-                for (int ch = 0; ch < MixedCapture.MaxAnalogChannels; ch++)
-                {
-                    if (ch < _capture.AnalogChannelCount)
-                    {
-                        AnalogChart.SetLineData(ch, _capture.Analog[ch], _capture.SampleRateHz, maxPoints);
-                    }
-                    else
-                    {
-                        AnalogChart.ClearLine(ch);
-                    }
-                }
-                AnalogChart.ZoomExtents();
-                AnalogChart.SetXRange(0.0, spanSec);
-            }
-            finally
-            {
-                _syncingViewport = false;
-            }
+            MsoChart.SetAnalogData(analogCh, _capture.SampleRateHz, 0.0);
+            MsoChart.SetDigitalData(_capture.Words, _capture.SampleRateHz, _captureSegmentLen, 0);
+            ReevaluateAllMathCards();
+            MsoChart.RenderCapture(fitSpan);
+            UpdateCursorDockReadout();
 
             StatusText.Text = _capture.SampleCount.ToString("N0", CultureInfo.InvariantCulture) + " pts ("
                 + EngineeringFormat.Format(spanSec, "s") + ") @ "
