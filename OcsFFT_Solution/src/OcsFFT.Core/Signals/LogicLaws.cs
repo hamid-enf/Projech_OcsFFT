@@ -17,8 +17,60 @@ namespace Enf.OcsFFT.Core.Signals
     {
         public const int MinRateHz = 1000;
         public const int MaxRateHz = 10000000;
+        public const int DefaultRateHz = 1000000;
         public const int MinDepth = 16;
         public const int MaxDepth = 262144;
+
+        /// <summary>R174.11: canonical preset ladder for the Logic Analyzer rate
+        /// combo (index 0 = 1 MS/s default, index 3 = 10 MS/s board ceiling).
+        /// Kept in Core so preset lookup never mutates a UI ComboBox.</summary>
+        public static readonly int[] PresetRatesHz = new int[]
+        {
+            1000000,
+            2000000,
+            5000000,
+            10000000,
+            500000,
+            200000,
+            100000,
+            50000,
+            10000,
+            1000
+        };
+
+        /// <summary>Preset rate at <paramref name="index"/> (out-of-range returns 1 MS/s).</summary>
+        public static double PresetRateAt(int index)
+        {
+            if (index < 0 || index >= PresetRatesHz.Length) return DefaultRateHz;
+            return PresetRatesHz[index];
+        }
+
+        /// <summary>Exact preset index for <paramref name="rateHz"/>, or -1 for a custom rate.</summary>
+        public static int ExactPresetIndex(double rateHz)
+        {
+            for (int i = 0; i < PresetRatesHz.Length; i++)
+            {
+                if (Math.Abs(PresetRatesHz[i] - rateHz) < 0.5) return i;
+            }
+            return -1;
+        }
+
+        /// <summary>Pure nearest-preset lookup (never mutates UI state).</summary>
+        public static int NearestPresetIndex(double rateHz)
+        {
+            int bestIndex = 0;
+            double bestDelta = double.MaxValue;
+            for (int i = 0; i < PresetRatesHz.Length; i++)
+            {
+                double delta = Math.Abs(PresetRatesHz[i] - rateHz);
+                if (delta < bestDelta)
+                {
+                    bestDelta = delta;
+                    bestIndex = i;
+                }
+            }
+            return bestIndex;
+        }
 
         /// <summary>R161: the two capture groups (the board census's PLAN A).
         /// Port H's high byte is D0..D7; Port D's PD2..PD7 are D8..D13.</summary>

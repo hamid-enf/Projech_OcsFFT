@@ -1,8 +1,9 @@
 # ENF OcsFFT — Complete Repository Map (Files, Code & Data)
 
 > **Authoritative codebase, firmware, library, tooling, and data-format index**
-> **Snapshot base:** `63e0c41` (`R174.10`, assembly version `0.1.287`, 2026-10-24)
-> **Why this file exists:** `docs/ARCHITECTURE.md` preserves the early Phase 1–5.5 design narrative (stopping at 2026-09-16 before the 22+ instrument expansion, STM32H743 firmware, `.NET 10` migration, native `FFTA` bridge, Python SDK, and 283-script verification suite). This document maps the **entire living repository** as shipped today.
+> **Current stamp:** `R174.11` (assembly version `0.1.288` == `BuildInfo.Id = "R282.288"`, 2026-10-24) on branch `arena/ffea5d39-projech-ocsfft`
+> **Living Master Campaign & Handoff Plan:** [`docs/CAMPAIGN_MASTER_PLAN.md`](CAMPAIGN_MASTER_PLAN.md)
+> **Why this file exists:** `docs/ARCHITECTURE.md` preserves the early Phase 1–5.5 design narrative (stopping at 2026-09-16 before the 22+ instrument expansion, STM32H743 firmware, `.NET 10` migration, native `FFTA` bridge, Python SDK, and 284-script verification suite). This document maps the **entire living repository** as shipped today.
 
 ---
 
@@ -352,10 +353,14 @@ Because Linux cloud sandboxes do not run the Windows-only WPF/.NET Framework 4.7
 
 ---
 
-## 9. Known Head State at Commit `63e0c41` (`R174.10` / `0.1.287`)
+## 9. Head State Update (`R174.11` / `0.1.288` == `R282.288`)
 
-1. **Active Startup Crash in `LogicAnalyzerWindow` (`error.txt`):**
-   - **Location:** `OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml` (lines `167–168`) and `LogicAnalyzerWindow.xaml.cs` (lines `225`, `880`).
-   - **Mechanism:** `RateCombo` sets `SelectedIndex="0"` and `SelectionChanged="OnRateChanged"` directly in XAML. During `InitializeComponent()`, WPF raises `OnRateChanged` as soon as `RateCombo` is parsed — **before** `HintText` (declared later in the XAML tree) is instantiated — causing `HintText.Text = ...` at line `880` to throw `System.NullReferenceException`. (Notably, `SourceCombo` and `BudgetCombo` in the same constructor already carry an `R170` comment warning never to wire `SelectionChanged` in XAML for this exact reason.)
-2. **Version Carrier Drift (`BuildInfo.cs` vs `OcsFFT.App.csproj`):**
-   - `OcsFFT.App.csproj` `<Version>` was incremented through `0.1.287` (`R174.10`), while `OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs` remained at `Id = "R282.248"` (`2026-10-20`), which is why `error.txt` logs `build=R282.248 (2026-10-20)` alongside `Enf.OcsFFT.App 0.1.287`.
+1. **`LogicAnalyzerWindow` Startup Crash (`error.txt`) & Rate/Hold Bugs — CLOSED in `R174.11` (`0.1.288`):**
+   - Removed `SelectionChanged="OnRateChanged"` from `LogicAnalyzerWindow.xaml` and wired it post-`InitializeComponent()` in the constructor with `_rateComboGuard` + `HintText`/`LaneChart` null guards.
+   - Replaced UI-mutating `IndexOfRate` loop with pure `LogicLaws.PresetRatesHz` / `ExactPresetIndex` / `NearestPresetIndex`, prevented custom-rate overwrite in `OnRateBoxTextChanged`, and added `ReleaseAllHeld()` in `OnAnalyzerClosed`.
+   - Added global XAML `InitializeComponent()` order guard in `tools/static_checks.py` and `.NET` runtime stacktrace support in `tools/triage_log.py` (`error.txt` now triages as `STALE`). See [`docs/R174_11_LA_CRASH_AND_CARRIER_PARITY.md`](R174_11_LA_CRASH_AND_CARRIER_PARITY.md).
+2. **Version Carrier Parity (`BuildInfo.cs` == `OcsFFT.App.csproj`) — CLOSED & PINNED in `R174.11`:**
+   - Synchronized `<Version>0.1.288</Version>` with `BuildInfo.Id = "R282.288"` and pinned strict equality permanently in `check_r174_11_crash_and_carrier_parity`.
+3. **Active Multi-Phase Improvement Campaign:**
+   - Tracked in [`docs/CAMPAIGN_MASTER_PLAN.md`](CAMPAIGN_MASTER_PLAN.md) (Phases 1–4 core engineering/DSP/calibration campaign; Phase 5 custom chart rendering engine strictly deferred until after Phases 1–4 complete).
+

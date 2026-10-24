@@ -41220,6 +41220,18 @@ steps:
                 string plan = MotorWire.DescribePlan(new[] { servoDry }, 240000000.0, "Servo PB8 → 90°");
                 SelfTest.Check(plan.IndexOf("DRY RUN", StringComparison.Ordinal) >= 0,
                     "R155: a dry-run plan is labelled as such (never mistaken for a real send)", plan);
+
+                // ---- R174.11: pure preset lookup + custom-rate survival + close release
+                SelfTest.Check(LogicLaws.PresetRatesHz.Length == 10
+                    && Math.Abs(LogicLaws.PresetRateAt(0) - 1000000.0) < 0.5
+                    && Math.Abs(LogicLaws.PresetRateAt(3) - 10000000.0) < 0.5
+                    && Math.Abs(LogicLaws.PresetRateAt(9) - 1000.0) < 0.5
+                    && LogicLaws.ExactPresetIndex(2000000.0) == 1
+                    && LogicLaws.ExactPresetIndex(1500000.0) == -1
+                    && LogicLaws.NearestPresetIndex(10000000.0) == 3
+                    && LogicLaws.NearestPresetIndex(1400000.0) == 0
+                    && LogicLaws.NearestPresetIndex(1600000.0) == 1,
+                    "R174.11: preset rate lookup is pure in Core (no ComboBox mutation loop, custom rates stay distinct)");
             }
         }
     }

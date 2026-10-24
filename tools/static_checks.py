@@ -26554,7 +26554,6 @@ def check_r174_4_rate_and_ports():
                                   "LogicAnalyzerWindow.xaml")).decode("utf-8-sig")
     for token, why in (
             ('x:Name="RateCombo"', "the rate combo"),
-            ('SelectionChanged="OnRateChanged"', "its handler"),
             ('<ComboBoxItem Content="10 MS/s" />', "the board's top rate"),
             ('<ComboBoxItem Content="1 kS/s" />', "the board's bottom rate")):
         if token not in xaml:
@@ -26565,6 +26564,7 @@ def check_r174_4_rate_and_ports():
     for token, why in (
             ("private double _captureRate = 1000000.0;", "the rate as state, not a constant"),
             ("private double Fs { get { return _captureRate; } }", "the one read of it"),
+            ("RateCombo.SelectionChanged += OnRateChanged;", "the rate handler wired post-InitializeComponent"),
             ("private void OnRateChanged(object sender, SelectionChangedEventArgs e)",
              "the handler"),
             ("The rate is fixed while", "the live refusal"),
@@ -27002,6 +27002,149 @@ def check_r174_10_rate_range():
                                  "OcsFFT.App.csproj")).decode("utf-8-sig")
     if not app_version_at_least(ver, "0.1.287"):
         problems.append("the app version must be 0.1.287 or newer")
+    return problems
+
+
+def check_r174_11_crash_and_carrier_parity():
+    """R174.11 — error.txt startup NRE fix in LogicAnalyzerWindow + pure
+    non-reentrant rate preset/custom sync + Max-performance hold release on
+    close + global XAML InitializeComponent order guard + BuildInfo/App.csproj
+    carrier parity."""
+    problems = []
+
+    xaml_path = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "LogicAnalyzerWindow.xaml")
+    xaml = read_text(xaml_path).decode("utf-8-sig")
+    if 'SelectionChanged="OnRateChanged"' in xaml:
+        problems.append("R174.11: LogicAnalyzerWindow.xaml must NOT wire SelectionChanged=\"OnRateChanged\" in XAML (fires during InitializeComponent before HintText/LaneChart exist — error.txt NRE)")
+
+    la_path = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "LogicAnalyzerWindow.xaml.cs")
+    la = read_text(la_path).decode("utf-8-sig")
+    for token, why in (
+            ("private bool _rateComboGuard = false;", "the programmatic RateCombo guard"),
+            ("RateCombo.SelectionChanged += OnRateChanged;", "constructor-time RateCombo wiring"),
+            ("private void SetRateComboIndexSilently(int index)", "silent RateCombo setter"),
+            ("if (_rateComboGuard || RateCombo == null || HintText == null || LaneChart == null) return;",
+             "OnRateChanged defense-in-depth init/reentrancy guard"),
+            ("LogicLaws.NearestPresetIndex(", "pure preset index lookup without UI mutation"),
+            ("LogicLaws.PresetRateAt(index)", "single preset rate source in Core"),
+    ):
+        if token not in la:
+            problems.append("R174.11: LogicAnalyzerWindow.xaml.cs must carry " + why)
+
+    if "RateCombo.SelectedIndex = i;" in la:
+        problems.append("R174.11: IndexOfRate must never mutate RateCombo.SelectedIndex inside a loop (live-refusal recursion bug)")
+
+    closed_idx = la.find("private void OnAnalyzerClosed")
+    if closed_idx < 0 or "ReleaseAllHeld();" not in la[closed_idx:closed_idx + 900]:
+        problems.append("R174.11: OnAnalyzerClosed must call ReleaseAllHeld() so held instruments do not stay locked after close")
+
+    laws = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "LogicLaws.cs")).decode("utf-8-sig")
+    for token in ("PresetRatesHz", "PresetRateAt(", "ExactPresetIndex(", "NearestPresetIndex("):
+        if token not in laws:
+            problems.append("R174.11: LogicLaws.cs must carry " + token)
+
+    cards = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig")
+    if "R174.11: preset rate lookup is pure in Core" not in cards:
+        problems.append("R174.11: SelfTestCases.cs must keep the R174.11 pure preset lookup card")
+
+    # Permanent carrier parity: OcsFFT.App.csproj <Version>0.1.N</Version> == BuildInfo.Id "R282.N"
+    ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
+    bi = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "BuildInfo.cs")).decode("utf-8-sig")
+    m_ver = re.search(r"<Version>0\.1\.(\d+)</Version>", ver)
+    m_bi = re.search(r'public const string Id = "R282\.(\d+)";', bi)
+    if not m_ver or not m_bi:
+        problems.append("R174.11: could not parse OcsFFT.App.csproj <Version> or BuildInfo.Id")
+    else:
+        n_ver = int(m_ver.group(1))
+        n_bi = int(m_bi.group(1))
+        if n_ver < 288:
+            problems.append("R174.11: app version must be at least 0.1.288 (got 0.1.%d)" % n_ver)
+        if n_ver != n_bi:
+            problems.append("R174.11: version carrier drift — OcsFFT.App.csproj is 0.1.%d while BuildInfo.Id is R282.%d" % (n_ver, n_bi))
+
+    # Global XAML InitializeComponent order guard across all .xaml + .xaml.cs pairs
+    init_events = {
+        "SelectionChanged": ("SelectedIndex", "SelectedItem", "SelectedValue"),
+        "ValueChanged": ("Value",),
+        "TextChanged": ("Text",),
+        "Checked": ("IsChecked",),
+    }
+    for xp in sorted(iter_files("OcsFFT_Solution", {".xaml"})):
+        cp = xp + ".cs"
+        if not os.path.exists(cp):
+            continue
+        x_raw = read_text(xp).decode("utf-8-sig")
+        c_raw = read_text(cp).decode("utf-8-sig")
+        try:
+            root_el = ET.fromstring(x_raw)
+        except Exception:
+            continue
+        all_names = []
+        for el in root_el.iter():
+            for ak, av in el.attrib.items():
+                if ak.endswith("}Name") or ak == "Name":
+                    all_names.append(av)
+        seen = set()
+        for el in root_el.iter():
+            my_name = None
+            for ak, av in el.attrib.items():
+                if ak.endswith("}Name") or ak == "Name":
+                    my_name = av
+            if my_name:
+                seen.add(my_name)
+            for ev_attr, trig_attrs in init_events.items():
+                if ev_attr in el.attrib and any(ta in el.attrib for ta in trig_attrs):
+                    h_name = el.attrib[ev_attr]
+                    later_set = set(all_names) - seen
+                    if not later_set:
+                        continue
+                    mm = re.search(r"\bvoid\s+" + re.escape(h_name) + r"\s*\([^)]*\)\s*\{", c_raw)
+                    if not mm:
+                        continue
+                    idx = mm.end()
+                    depth = 1
+                    while idx < len(c_raw) and depth > 0:
+                        if c_raw[idx] == "{":
+                            depth += 1
+                        elif c_raw[idx] == "}":
+                            depth -= 1
+                        idx += 1
+                    body = c_raw[mm.end():idx - 1]
+                    # Check if handler has a valid post-element / ctor-field early return guard
+                    early = body[:420]
+                    guarded_early = False
+                    if "!IsLoaded" in early or "_initializing" in early or "_constructing" in early:
+                        guarded_early = True
+                    else:
+                        for null_m in re.finditer(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*==\s*null\b", early):
+                            gname = null_m.group(1)
+                            # Must NOT be the firing element itself; must be either a later XAML element or a ctor-allocated field
+                            if gname != my_name and (gname in later_set or gname not in seen):
+                                guarded_early = True
+                                break
+                    if guarded_early:
+                        continue
+                    for ln in sorted(later_set):
+                        use_pos = body.find(ln + ".")
+                        if use_pos >= 0:
+                            before = body[:use_pos]
+                            if (ln + " == null") not in before and (ln + " != null") not in before:
+                                problems.append(
+                                    "%s: <%s x:Name=%r> wires %s=%r with an initial value in XAML, and %s dereferences later XAML element %r without an InitializeComponent guard"
+                                    % (os.path.relpath(xp, ROOT), el.tag.split("}")[-1], my_name, ev_attr, h_name, h_name, ln)
+                                )
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r174_11_rate_and_init.py")
+    if not os.path.exists(mirror):
+        problems.append("R174.11: tools/mirrors/mirror_r174_11_rate_and_init.py is missing")
+    else:
+        try:
+            r = subprocess.run([sys.executable, mirror], capture_output=True, text=True, timeout=60)
+            if "8/8 laws passed" not in (r.stdout or ""):
+                problems.append("R174.11: mirror did not pass 8/8:\n%s" % (r.stdout or "")[-600:])
+        except Exception as ex:
+            problems.append("R174.11: mirror crashed: %r" % (ex,))
+
     return problems
 
 
@@ -40045,6 +40188,7 @@ CHECKS.extend([
     ("R170 the analyzer-as-an-instrument round (his four orders + his bench bug): the board source is the DEFAULT and the window opens the session ITSELF (no Digital Output detour); the capture is LIVE into a host-side ring whose memory the user picks — 100 MB / 1 GB / 10 GB / 100 GB, newest samples kept, the drop counted; Pattern out leaves the rail and the menu (its surface lives in Digital Output); and his `status 0x03 (bad parameter) ... this flash predates the logic engine` is what it always was — the settle window was the fill time EXACTLY, an empty record answers ENF_ST_PARAM from LOGIC_BLOCK, and the window blamed the board. SettleMsFor = fill + max(25 ms, fill/4), one honest retry, and only status 0x07 may mention the flash age. Mirror: mirror_r170_live_record.py (17)", check_r170_live_analyzer_round),
     ("R174.9 the glass card follows the SAME door as the table and the chart (his standing class of bug, the third time: the picture and the readout disagree). A card added DURING Live read '—' forever — it only knew the capture, and during Live there is no capture, only the ring. Now a capture reads the capture; LIVE reads the live tail, the region's absolute time intersected with the window the chart paints this tick; a region that fell behind the ring says so instead of a stale dash. Mirror: mirror_r174_9_live_card.py (5)", check_r174_9_live_card),
     ("R174.10 the rate-range and max-performance round (the board window named on screen + a custom-rate box + the held-down state that is not busy)", check_r174_10_rate_range),
+    ("R174.11 Logic Analyzer startup crash fix (error.txt NRE in OnRateChanged during InitializeComponent) + pure non-reentrant rate preset/custom sync + Max-performance hold release on window close + solution-wide XAML init-order guard + BuildInfo/App.csproj carrier parity (0.1.288 == R282.288). Mirror: mirror_r174_11_rate_and_init.py (8)", check_r174_11_crash_and_carrier_parity),
     ("R174.8 the measurement table follows the SAME door as the chart (his standing class of bug: the picture and the readout disagree). The table measured the CAPTURE and went stale the moment Live started — the chart painted the live ring while the table still showed the last capture or 'no record'. Now a capture measures the capture; LIVE measures the live tail, the SAME window the chart paints this tick (never a full-ring snapshot per tick, which would starve the paint), and the status line names which door it measured. Mirror: mirror_r174_8_live_table.py (5)", check_r174_8_live_table),
     ("R174.7 the two named open items, proven rather than assumed: (1) the chart's X-axis window is the RECORD's own span — a fixed number of seconds did not survive a depth or a rate change (R174.1's root); (2) a view change re-emits EVERY lane from the new window — a window change that left one lane's edges stale is the picture/readout disagreement bug. The mirror models both in Python (12 pins: the span law across depths and rates, the axis unit follows the span, the zoom re-emits all fourteen lanes, a flat lane still gets its own edge list, the live follow releases on a user view change and re-arms on End, and the follow's own programmatic push does NOT release it). Mirror: mirror_r174_7_view_and_lanes.py (12)", check_r174_7_view_and_lanes),
     ("R174.6 the glass measurement reaches the same law as the table (his round-long rule: two engines that measure one thing drift, and the screen is what he believes). The card estimated the frequency as (edges / 2) / span — 20 % wrong on a 2.5-period window and blind to any non-50 % duty — summed the runs the region CUT into its min/mean/max, and printed a fat 0 where nothing could be measured. It now calls LaneMeasurements.MeasureRange: complete pulses only, the frequency from the periods INSIDE the window (n/a when there is none, never 0 Hz), the duty as the window's own proportion with its resolution stated, and the lane list is the board's fourteen lanes by MCU pin, with a switched-off lane answering honestly instead of measuring what nobody reads. Mirror: mirror_r174_6_glass_measure.py (8)", check_r174_6_glass_measure),

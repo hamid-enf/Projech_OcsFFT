@@ -164,8 +164,11 @@
                     </ScrollViewer>
                     <TextBlock Text="rate:" Margin="14,0,6,0" VerticalAlignment="Center" FontSize="11"
                                Foreground="{DynamicResource Brush.TextDim}" />
+                    <!-- R174.11 (error.txt NRE fix): RateCombo.SelectionChanged is wired
+                         in the constructor AFTER InitializeComponent, just like SourceCombo
+                         and BudgetCombo — wiring SelectionChanged alongside SelectedIndex="0"
+                         in XAML fired OnRateChanged before HintText and LaneChart existed. -->
                     <ComboBox x:Name="RateCombo" MinWidth="88" SelectedIndex="0"
-                              SelectionChanged="OnRateChanged"
                               ToolTip="Samples per second the board is asked for (1 kHz .. 10 MS/s). The record's LENGTH is depth / rate: at 1 MS/s, 10 000 samples are 10 ms; at 100 kS/s they are 100 ms. The analyzer's time axis reads the rate back from the record itself.">
                         <ComboBoxItem Content="1 MS/s" />
                         <ComboBoxItem Content="2 MS/s" />

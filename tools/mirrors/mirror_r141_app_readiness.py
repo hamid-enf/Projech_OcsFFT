@@ -166,6 +166,9 @@ try:
     # ae0858ae (R142, the campaign's certified end); later rounds
     # touch App/tests under their own laws (R143 #409, R144 #410).
     END = "ae0858ae"
+    if (git("cat-file", "-e", BASE + "^{commit}").returncode != 0
+            or git("cat-file", "-e", END + "^{commit}").returncode != 0):
+        raise RuntimeError("shallow git clone without historical range %s..%s" % (BASE, END))
     app_files = sorted(git("diff", "--name-only", BASE + ".." + END, "--",
                            "OcsFFT_Solution/src/OcsFFT.App/").stdout.split())
     check("campaign touched exactly 3 App files (csproj stamp + 2 code-behind)",

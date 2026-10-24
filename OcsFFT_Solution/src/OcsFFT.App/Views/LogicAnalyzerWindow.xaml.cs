@@ -46,6 +46,10 @@ namespace Enf.OcsFFT.App.Views
         // as a user edit (and re-setting the combo, which would re-fill the
         // box, in a loop).
         private bool _rateBoxGuard = false;
+        // R174.11: programmatic RateCombo.SelectedIndex updates (live-refusal
+        // reverts, custom-rate nearest-preset display, Max-performance toggles)
+        // must never re-enter OnRateChanged or overwrite a typed custom rate.
+        private bool _rateComboGuard = false;
         // R174.10: the max-performance toggle is refused while Live runs (it
         // IS a rate change) and the checkbox is reverted — this guard stops
         // that revert from re-entering the handler.
@@ -271,11 +275,12 @@ namespace Enf.OcsFFT.App.Views
                 RateBox.Text = Fs.ToString("N0", CultureInfo.InvariantCulture);
                 _rateBoxGuard = false;
             }
-            // R170: wired HERE, not in XAML — SelectionChanged fires while
-            // InitializeComponent is still building the tree, when HintText
-            // and LiveText do not exist yet.
+            // R170/R174.11: wired HERE, not in XAML — SelectionChanged fires while
+            // InitializeComponent is still building the tree, when HintText,
+            // LaneChart and LiveText do not exist yet (error.txt NRE fix).
             SourceCombo.SelectionChanged += OnSourceChanged;
             BudgetCombo.SelectionChanged += OnBudgetChanged;
+            RateCombo.SelectionChanged += OnRateChanged;
             RefreshBoardState();
             Closed += OnAnalyzerClosed;   // R159: the last capture survives the window
             RestoreLastSession();         // R159: and comes back on the next open
@@ -839,18 +844,33 @@ namespace Enf.OcsFFT.App.Views
             UpdateDepthReadout();
         }
 
-        /// <summary>R174.4: the rate combo. While LIVE runs the record owns
-        /// its rate, so a change is refused by name and the combo snaps back
-        /// — never a silent mismatch between the axis and the samples.</summary>
-        private void OnRateChanged(object sender, SelectionChangedEventArgs e)
+        private void SetRateComboIndexSilently(int index)
         {
             if (RateCombo == null) return;
+            _rateComboGuard = true;
+            try
+            {
+                RateCombo.SelectedIndex = index;
+            }
+            finally
+            {
+                _rateComboGuard = false;
+            }
+        }
+
+        /// <summary>R174.4 / R174.11: the rate combo. While LIVE runs the record owns
+        /// its rate, so a change is refused by name and the combo snaps back
+        /// silently — never a silent mismatch between the axis and the samples,
+        /// and never re-entering OnRateChanged.</summary>
+        private void OnRateChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_rateComboGuard || RateCombo == null || HintText == null || LaneChart == null) return;
             double wanted = SelectedRate();
             if (_liveRunning)
             {
                 HintText.Text = "The rate is fixed while \u25cf Live runs (the record's own rate). "
                     + "Press \u25a0 Stop, change it, then start Live again.";
-                RateCombo.SelectedIndex = IndexOfRate(_captureRate);
+                SetRateComboIndexSilently(IndexOfRate(_captureRate));
                 return;
             }
             if (!LogicLaws.AcceptRate((int)Math.Round(wanted)))
@@ -858,7 +878,7 @@ namespace Enf.OcsFFT.App.Views
                 HintText.Text = "\u26a0 " + FormatRate(wanted) + " is outside the board's window ("
                     + FormatRate(LogicLaws.MinRateHz) + " .. " + FormatRate(LogicLaws.MaxRateHz) + ") — kept "
                     + FormatRate(_captureRate) + ".";
-                RateCombo.SelectedIndex = IndexOfRate(_captureRate);
+                SetRateComboIndexSilently(IndexOfRate(_captureRate));
                 return;
             }
             _captureRate = wanted;
@@ -881,11 +901,10 @@ namespace Enf.OcsFFT.App.Views
                 + " — the depth combo's duration and every decoder option follow it.";
         }
 
-        /// <summary>R174.10: the custom-rate box. A typed rate is committed
+        /// <summary>R174.10 / R174.11: the custom-rate box. A typed rate is committed
         /// only when it is a whole number inside the board's window; the
-        /// combo is moved to the nearest preset when one exists, and the
-        /// typed rate is kept when it is inside the window but not a preset
-        /// (the combo then shows the closest preset, the box the truth).</summary>
+        /// combo is moved silently to the nearest preset so OnRateChanged
+        /// never overwrites a valid custom rate or the user's text cursor.</summary>
         private void OnRateBoxTextChanged(object sender, TextChangedEventArgs e)
         {
             if (RateBox == null || _rateBoxGuard) return;
@@ -910,20 +929,10 @@ namespace Enf.OcsFFT.App.Views
             }
             // inside the window: commit it
             _captureRate = wanted;
-            // move the combo to the nearest preset (or leave it at 0 when
-            // the typed rate is between presets — the box is the truth)
-            if (RateCombo != null)
-            {
-                int nearest = -1;
-                double best = double.MaxValue;
-                for (int i = 0; i <= 9; i++)
-                {
-                    double candidate = SelectedRateAt(i);
-                    double delta = Math.Abs(candidate - wanted);
-                    if (delta < best) { best = delta; nearest = i; }
-                }
-                RateCombo.SelectedIndex = nearest;
-            }
+            // move the combo silently to the nearest preset (the box holds the
+            // exact custom rate; _rateComboGuard stops OnRateChanged from
+            // snapping _captureRate back to the preset).
+            SetRateComboIndexSilently(LogicLaws.NearestPresetIndex(wanted));
             UpdateDepthReadout();
             OnRateChangedLaneWidths();
             if (_liveRecord != null) _liveRecord = null;
@@ -935,19 +944,7 @@ namespace Enf.OcsFFT.App.Views
         /// custom-rate box without touching the combo's SelectedIndex.</summary>
         private double SelectedRateAt(int index)
         {
-            switch (index)
-            {
-                case 1: return 2000000.0;
-                case 2: return 5000000.0;
-                case 3: return 10000000.0;
-                case 4: return 500000.0;
-                case 5: return 200000.0;
-                case 6: return 100000.0;
-                case 7: return 50000.0;
-                case 8: return 10000.0;
-                case 9: return 1000.0;
-                default: return 1000000.0;
-            }
+            return LogicLaws.PresetRateAt(index);
         }
 
         /// <summary>R174.10 (his order: «حداکثر پرفورمنس لاجیک آنالایزر»):
@@ -972,7 +969,7 @@ namespace Enf.OcsFFT.App.Views
             }
             // the window maximum — the board's own law bounds it
             _captureRate = LogicLaws.MaxRateHz;
-            if (RateCombo != null) RateCombo.SelectedIndex = IndexOfRate(LogicLaws.MaxRateHz);
+            SetRateComboIndexSilently(IndexOfRate(LogicLaws.MaxRateHz));
             if (RateBox != null)
             {
                 string text = _captureRate.ToString("N0", CultureInfo.InvariantCulture);
@@ -1015,7 +1012,7 @@ namespace Enf.OcsFFT.App.Views
             }
             ReleaseAllHeld();
             _captureRate = 1000000.0;   // the default the rest of the window assumes
-            if (RateCombo != null) RateCombo.SelectedIndex = IndexOfRate(_captureRate);
+            SetRateComboIndexSilently(IndexOfRate(_captureRate));
             if (RateBox != null)
             {
                 string text = _captureRate.ToString("N0", CultureInfo.InvariantCulture);
@@ -1060,31 +1057,15 @@ namespace Enf.OcsFFT.App.Views
 
         private double SelectedRate()
         {
-            switch (RateCombo != null ? RateCombo.SelectedIndex : 0)
-            {
-                case 1: return 2000000.0;
-                case 2: return 5000000.0;
-                case 3: return 10000000.0;
-                case 4: return 500000.0;
-                case 5: return 200000.0;
-                case 6: return 100000.0;
-                case 7: return 50000.0;
-                case 8: return 10000.0;
-                case 9: return 1000.0;
-                default: return 1000000.0;
-            }
+            return SelectedRateAt(RateCombo != null ? RateCombo.SelectedIndex : 0);
         }
 
         private int IndexOfRate(double rate)
         {
-            for (int i = 0; i <= 9; i++)
-            {
-                RateCombo.SelectedIndex = i;
-                double candidate = SelectedRate();
-                if (Math.Abs(candidate - rate) < 0.5) return i;
-            }
-            RateCombo.SelectedIndex = 0;
-            return 0;
+            // R174.11: pure lookup — never mutate RateCombo.SelectedIndex inside
+            // a lookup loop (mutating SelectedIndex while _liveRunning was true
+            // re-entered OnRateChanged in an infinite recursion).
+            return LogicLaws.NearestPresetIndex(rate);
         }
 
         private void UpdateDepthReadout()
@@ -4104,6 +4085,9 @@ namespace Enf.OcsFFT.App.Views
             // and do NOT freeze its record into the courtesy slot (a live ring
             // can be gigabytes; the session file is for a real capture).
             if (_liveRunning) StopLive(false);
+            // R174.11: closing the analyzer while Max-performance LA is ticked
+            // must release Oscilloscope and Digital Output on the rail.
+            ReleaseAllHeld();
             _liveRecord = null;
             try
             {

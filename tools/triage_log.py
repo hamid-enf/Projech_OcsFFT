@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 # =====================================================================
 # triage_log.py — R166: DATE the log before fixing the error
 # ---------------------------------------------------------------------------
@@ -34,6 +34,11 @@ ERR = re.compile(
     r"^(?P<path>(?:[A-Za-z]:)?[^\s:][^\n]*?)\((?P<line>\d+),(?P<col>\d+)\):\s*"
     r"(?P<kind>error|warning)\s+(?P<code>[A-Z]+\d+):\s*(?P<msg>.*)$")
 
+STACK_EX = re.compile(r"^(?P<code>System\.[A-Za-z0-9_.]+Exception):\s*(?P<msg>.*)$")
+STACK_FRAME = re.compile(
+    r"^\s*at\s+(?P<fqm>[A-Za-z0-9_.<>`]+)\([^)]*\)\s+in\s+(?P<path>.+?):line\s+(?P<line>\d+)\s*$"
+)
+
 # the round that answered each class, so a STALE verdict can say which guard
 # already covers it (this table is what makes the tool useful, not decorative)
 GUARDS = {
@@ -46,6 +51,7 @@ GUARDS = {
               "exist on it (tools/cs_member_model.py)",
     "CS0103": "the CS0103/CS1503 sweep in static_checks",
     "CS1503": "the CS0103/CS1503 sweep in static_checks",
+    "System.NullReferenceException": "R174.11 — XAML InitializeComponent order guard (check_r174_11_crash_and_carrier_parity)",
 }
 
 # every source file in the tree, by basename (his logs carry Windows paths)
@@ -192,6 +198,64 @@ def triage(text):
                              % sym.group(1), m.group("msg")))
             continue
         findings.append((kind, code, reported, line, "LIVE", m.group("msg")))
+
+    # R174.11: also triage .NET runtime exception stacktraces (e.g. NullReferenceException
+    # during WPF InitializeComponent) when no MSBuild compiler error lines were present.
+    if not findings:
+        ex_code = None
+        ex_msg = ""
+        frames = []
+        raw_lines = text.splitlines()
+        in_init_component = any(".InitializeComponent()" in r for r in raw_lines)
+        for raw in raw_lines:
+            em = STACK_EX.match(raw.strip())
+            if em and ex_code is None:
+                ex_code = em.group("code")
+                ex_msg = em.group("msg")
+                continue
+            fm = STACK_FRAME.match(raw)
+            if fm:
+                frames.append((fm.group("fqm"), fm.group("path").strip(), int(fm.group("line"))))
+        if ex_code and frames:
+            fqm, reported, line = frames[0]
+            method = fqm.split(".")[-1]
+            path = resolve(reported)
+            if path is None:
+                findings.append(("error", ex_code, reported, line, "FILE NOT IN THIS TREE", ex_msg))
+            else:
+                try:
+                    src_lines = open(path, encoding="utf-8-sig", errors="replace").read().splitlines()
+                except OSError:
+                    src_lines = None
+                if src_lines is None:
+                    findings.append(("error", ex_code, reported, line, "UNREADABLE", ex_msg))
+                elif line > len(src_lines):
+                    findings.append(("error", ex_code, reported, line,
+                                     "STALE (the file has %d lines today)" % len(src_lines), ex_msg))
+                else:
+                    stale_reason = None
+                    if in_init_component and path.endswith(".xaml.cs"):
+                        xaml_pair = path[:-3]
+                        if os.path.exists(xaml_pair):
+                            xaml_txt = open(xaml_pair, encoding="utf-8-sig", errors="replace").read()
+                            if ('="' + method + '"') not in xaml_txt:
+                                stale_reason = (
+                                    "STALE (paired XAML no longer wires %s during InitializeComponent)"
+                                    % method
+                                )
+                    if stale_reason is None and not declared_near(path, line, method):
+                        # Check whether `line` still sits inside `method`'s body without an init guard
+                        src_full = "\n".join(src_lines)
+                        mm = re.search(r"\bvoid\s+" + re.escape(method) + r"\s*\([^)]*\)\s*\{", src_full)
+                        if mm:
+                            m_start_line = src_full[:mm.start()].count("\n") + 1
+                            if line < m_start_line:
+                                stale_reason = (
+                                    "STALE (%s now starts at line %d, after crash line %d)"
+                                    % (method, m_start_line, line)
+                                )
+                    findings.append(("error", ex_code, reported, line,
+                                     stale_reason or "LIVE", ex_msg))
     return findings
 
 
