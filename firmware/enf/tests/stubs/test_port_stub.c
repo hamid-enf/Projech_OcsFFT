@@ -1253,6 +1253,69 @@ int main(void)
               && stub_vref_poll_calls == 8);
     }
 
+    /* ---- R185: Shared TIM6_TRGO synchronous ADC pacing + DMA_CIRCULAR LA stream ---- */
+    {
+        extern uint8_t ENF_STM32_AdcOwnsAuxTimers(void);
+        uint16_t stream_out[32];
+        uint32_t dropped = 99u;
+        int tim_inits_before, tim_starts_before;
+
+        port->engine_stop(NULL);
+        stub_tim8.ARR = 0u;
+        stub_tim3.ARR = 0u;
+        tim_inits_before = stub_tim_init_calls;
+        tim_starts_before = stub_tim_start_calls;
+        port->engine_set_pacing(NULL, 1u); /* Shared TIM6_TRGO */
+        check("r185: Shared TIM6_TRGO arms all 3 ADCs on T6_TRGO and leaves TIM8 & TIM3 untouched",
+              port->engine_start(NULL, 200000u, 16u, 85u) == 0
+              && stub_adc_init_by[0].ExternalTrigConv == ADC_EXTERNALTRIG_T6_TRGO
+              && stub_adc_init_by[1].ExternalTrigConv == ADC_EXTERNALTRIG_T6_TRGO
+              && stub_adc_init_by[2].ExternalTrigConv == ADC_EXTERNALTRIG_T6_TRGO
+              && stub_tim6.ARR == 1199u
+              && stub_tim8.ARR == 0u
+              && stub_tim3.ARR == 0u
+              && (stub_tim_init_calls - tim_inits_before) == 1
+              && (stub_tim_start_calls - tim_starts_before) == 1
+              && ENF_STM32_AdcOwnsAuxTimers() == 0u);
+        port->engine_stop(NULL);
+        port->engine_set_pacing(NULL, 0u); /* Expert Independent TIM6/8/3 */
+        check("r185: Expert Independent mode restores T6/T8/T3 TRGO and claims aux timers",
+              port->engine_start(NULL, 200000u, 16u, 85u) == 0
+              && stub_adc_init_by[1].ExternalTrigConv == ADC_EXTERNALTRIG_T8_TRGO
+              && stub_adc_init_by[2].ExternalTrigConv == ADC_EXTERNALTRIG_T3_TRGO
+              && ENF_STM32_AdcOwnsAuxTimers() == 1u);
+        port->engine_stop(NULL);
+
+        /* DMA_CIRCULAR Logic Analyzer Live streaming across ring wrap */
+        stub_invalidate_calls = 0;
+        check("r185: logic_stream_start configures DMA_CIRCULAR on Port H 1-byte ring",
+              port->logic_stream_start(NULL, 1000000u, 64u, ENF_LOGIC_GROUP_H) == 0
+              && stub_dma_mode[12] == DMA_CIRCULAR
+              && stub_invalidate_calls == 1);
+        {
+            uint8_t *ring_h8 = (uint8_t *)stub_invalidate_hist[0];
+            ring_h8[0] = 0x01u; /* PH8 -> D0=1 */
+            ring_h8[1] = 0x00u;
+            ring_h8[62] = 0x02u; /* PH9 -> D1=1 */
+            ring_h8[63] = 0x80u; /* PH15 -> D6=1 */
+            stub_dma2_stream4.NDTR = 64u - 2u; /* wpos = 2 */
+            check("r185: logic_stream_read + consume advance seamlessly and wrap cleanly around circular ring",
+                  port->logic_stream_read(NULL, stream_out, 16u, &dropped) == 2u
+                  && dropped == 0u
+                  && stream_out[0] == 0x01u
+                  && stream_out[1] == 0x00u);
+            port->logic_stream_consume(NULL, 62u); /* advance rpos to 62 */
+            stub_dma2_stream4.NDTR = 64u - 1u; /* wpos wrapped to 1 -> avail = 3 (62, 63, 0) */
+            check("r185: circular wrap reads [62, 63, 0] contiguously with zero dropped samples",
+                  port->logic_stream_read(NULL, stream_out, 16u, &dropped) == 3u
+                  && dropped == 0u
+                  && stream_out[0] == 0x02u
+                  && stream_out[1] == 0x40u
+                  && stream_out[2] == 0x01u);
+            port->logic_stop(NULL);
+        }
+    }
+
     printf("\nfirmware/enf port stub tests: %d/%d\n", g_pass, g_total);
     return (g_pass == g_total) ? 0 : 1;
 }

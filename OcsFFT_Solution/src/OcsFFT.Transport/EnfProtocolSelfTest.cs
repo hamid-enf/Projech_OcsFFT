@@ -850,6 +850,32 @@ namespace Enf.OcsFFT.Transport
             {
                 wave.BuildChunkPayload(new ushort[16], 0, EnfDacWave.CodesPerChunk + 1);
             }, "R282m: a chunk over the 510-code ceiling is refused at the builder");
+
+            // R185: TagAdcPacing (0x52) golden-preserving omission on Shared TIM6_TRGO (0)
+            // + explicit [0x52, 0x01, 0x01] emission & echo verification on Expert Independent mode (1),
+            // + CmdLogicStreamArm (0x21) / CmdLogicStreamRead (0x22) wire constants
+            var r185CfgShared = new EnfAcqConfig { ChannelsMask = 0x07, RateHz = 200000, AdcPacing = 0 };
+            byte[] r185PayShared = r185CfgShared.BuildSetPayload();
+            var r185CfgIndep = new EnfAcqConfig { ChannelsMask = 0x07, RateHz = 200000, AdcPacing = 1 };
+            byte[] r185PayIndep = r185CfgIndep.BuildSetPayload();
+            var r185EchoBody = new byte[2 + r185PayIndep.Length];
+            Buffer.BlockCopy(r185PayIndep, 0, r185EchoBody, 2, r185PayIndep.Length);
+            ushort r185Ck = EnfProtocol.Crc16(r185EchoBody, 2, r185PayIndep.Length);
+            r185EchoBody[0] = (byte)(r185Ck & 0xFF);
+            r185EchoBody[1] = (byte)((r185Ck >> 8) & 0xFF);
+            EnfAcqConfig r185Parsed;
+            string r185Err;
+            bool r185EchoOk = EnfAcqConfig.TryVerifyConfigEcho(r185EchoBody, out r185Parsed, out r185Err);
+            SelfTest.Check(
+                EnfProtocol.CmdLogicStreamArm == 0x21
+                && EnfProtocol.CmdLogicStreamRead == 0x22
+                && EnfProtocol.TagAdcPacing == 0x52
+                && r185PayIndep.Length == r185PayShared.Length + 3
+                && r185PayIndep[r185PayIndep.Length - 3] == 0x52
+                && r185PayIndep[r185PayIndep.Length - 2] == 0x01
+                && r185PayIndep[r185PayIndep.Length - 1] == 0x01
+                && r185EchoOk && r185Parsed != null && r185Parsed.AdcPacingEchoed && r185Parsed.AdcPacing == 1,
+                "R185: TagAdcPacing (0x52) omits on Shared TIM6_TRGO (0), emits & verifies on Independent (1), and pins 0x21/0x22 LA stream commands");
         }
 
         // ---- helpers --------------------------------------------------------

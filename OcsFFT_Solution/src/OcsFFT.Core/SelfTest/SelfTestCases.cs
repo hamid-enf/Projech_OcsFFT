@@ -41790,6 +41790,102 @@ steps:
                     && calDacPlan.Ok && calDacPlan.DacCalibrated && calDacPlan.Codes[0] != uncalDacPlan.Codes[0]
                     && edErr == null && edWave != null && edWave.Length == 250 && Math.Abs(edLoop - 1000.0) < 1e-6 && Math.Abs(edFs - 250000.0) < 1e-3,
                     "R184: Hardware Calibration Engine (VREFINT + 2-pt/OLS ADC + DAC pre-comp + .enfcal FNV-1a-64 + provenance) & Signal Lab <-> Arb Editor handoff");
+
+                // R185: MsoSignalPeeler (3-stage AM+FM+BPSK peel & Costas recovery + harmonic LS + 0-phase filtfilt)
+                //       + LiveRecord discontinuity seam tracking + JitterClockRecovery CDR & Dual-Dirac + Shared TIM6 default
+                int[] r185TrueBits;
+                double[] r185PureBpsk;
+                const int r185N = 16000;
+                const double r185Fs = 200000.0;
+                double[] r185Comp = MsoSignalPeeler.SynthesizeCompositeAmFmBpsk(r185N, r185Fs, out r185TrueBits, out r185PureBpsk);
+
+                MsoPeelerResult r185Stage1 = MsoSignalPeeler.Process(r185Comp, null, new MsoPeelerRequest
+                {
+                    Mode = MsoPeelerMode.PeelAmLayer,
+                    SampleRateHz = r185Fs,
+                    ApproxFreqHz = 28000.0, // approximate! true = 28,350 Hz (+41 deg)
+                    BandwidthOrModHz = 2000.0,
+                    SearchTolerancePct = 8.0
+                });
+                MsoPeelerResult r185Stage2 = MsoSignalPeeler.Process(r185Stage1.OutputSamples, null, new MsoPeelerRequest
+                {
+                    Mode = MsoPeelerMode.PeelFmLayer,
+                    SampleRateHz = r185Fs,
+                    ApproxFreqHz = 52000.0,
+                    BandwidthOrModHz = 4500.0,
+                    SearchTolerancePct = 8.0
+                });
+                MsoPeelerResult r185Stage3 = MsoSignalPeeler.Process(r185Stage2.OutputSamples, null, new MsoPeelerRequest
+                {
+                    Mode = MsoPeelerMode.DemodBpskCostas,
+                    SampleRateHz = r185Fs,
+                    ApproxFreqHz = 12000.0, // approximate! true = 12,120 Hz (+28 deg)
+                    BandwidthOrModHz = 1000.0,
+                    SearchTolerancePct = 8.0
+                });
+
+                // Check bit recovery (allowing Costas 180-deg phase ambiguity: either exact match or exact bitwise complement)
+                bool r185BitsMatch = false;
+                string r185BitsStr = r185Stage3.DecodedBitsPreview ?? "";
+                if (r185BitsStr.Length >= r185TrueBits.Length)
+                {
+                    int r185Direct = 0, r185Inv = 0;
+                    for (int k = 1; k < r185TrueBits.Length - 1; k++) // skip edge-settle first/last bit
+                    {
+                        int bVal = r185BitsStr[k] == '1' ? 1 : 0;
+                        if (bVal == r185TrueBits[k]) r185Direct++;
+                        else r185Inv++;
+                    }
+                    int r185Span = r185TrueBits.Length - 2;
+                    r185BitsMatch = (r185Direct >= r185Span - 1) || (r185Inv >= r185Span - 1);
+                }
+
+                // Multi-harmonic tone LS cancellation check (fundamental + 2nd + 3rd harmonic at arbitrary phases)
+                var r185ToneMix = new double[4000];
+                for (int k = 0; k < r185ToneMix.Length; k++)
+                {
+                    double t = k / r185Fs;
+                    r185ToneMix[k] = 1.2 * Math.Cos(2.0 * Math.PI * 5040.0 * t + 0.77)
+                                   + 0.5 * Math.Cos(2.0 * Math.PI * 10080.0 * t - 1.15)
+                                   + 0.25 * Math.Cos(2.0 * Math.PI * 15120.0 * t + 2.10);
+                }
+                MsoPeelerResult r185TonePeel = MsoSignalPeeler.Process(r185ToneMix, null, new MsoPeelerRequest
+                {
+                    Mode = MsoPeelerMode.PeelToneHarmonics,
+                    SampleRateHz = r185Fs,
+                    ApproxFreqHz = 5000.0,
+                    Harmonics = 3,
+                    SearchTolerancePct = 5.0
+                });
+
+                // LiveRecord discontinuity boundary tracking
+                var r185Ring = new LiveRecord(1024);
+                r185Ring.Append(new uint[] { 1u, 1u, 0u, 0u }, 4, false);
+                r185Ring.Append(new uint[] { 1u, 0u, 1u, 0u }, 4, true);
+                int[] r185Bounds;
+                uint[] r185Tail = r185Ring.Tail(16, out r185Bounds);
+
+                // JitterClockRecovery CDR + Dual-Dirac check
+                double[] r185Prbs = JitterDemo.Generate(20e6, 1e6, 4000, 77, 0.02e-6, 0.04);
+                double r185Vth = JitterClockRecovery.EstimateThresholdVolts(r185Prbs);
+                double r185CdrHz = JitterClockRecovery.RecoverBitRateHz(r185Prbs, 20e6, r185Vth);
+                TieReport r185Tie = TieAnalysis.Analyze(r185Prbs, 20e6, 1e6, r185Vth);
+                DualDiracReport r185Dd = JitterClockRecovery.DecomposeDualDirac(r185Tie, 1e6, r185Vth);
+
+                var r185BoardCfg = new EnfBoardSettings();
+                SelfTest.Check(
+                    Math.Abs(r185Stage1.LockedFrequencyHz - 28350.0) < 25.0
+                    && r185Stage2.OutputRmsVolts < r185Stage1.InputRmsVolts * 0.70
+                    && Math.Abs(r185Stage3.LockedFrequencyHz - 12120.0) < 35.0
+                    && r185BitsMatch
+                    && Math.Abs(r185TonePeel.LockedFrequencyHz - 5040.0) < 5.0
+                    && r185TonePeel.SuppressionDb > 35.0
+                    && r185Tail.Length == 8 && r185Bounds != null && r185Bounds.Length == 1 && r185Bounds[0] == 4
+                    && Math.Abs(r185Vth) < 0.15
+                    && Math.Abs(r185CdrHz - 1e6) < 2500.0
+                    && r185Dd.TjBer12Seconds > r185Dd.RjRmsSeconds
+                    && !r185BoardCfg.IndependentAdcTimers,
+                    "R185: MsoSignalPeeler (AM+FM+BPSK peel & Costas lock + harmonic LS) + LiveRecord seam tracking + CDR/Dual-Dirac + Shared TIM6 default");
             }
         }
     }

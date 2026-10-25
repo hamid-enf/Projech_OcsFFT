@@ -764,8 +764,134 @@ namespace Enf.OcsFFT.Charting.Views
             if (!(yMax > yMin) || double.IsNaN(yMin) || double.IsInfinity(yMin)
                 || double.IsNaN(yMax) || double.IsInfinity(yMax))
                 throw new ArgumentOutOfRangeException("yMax");
+            _homeXMin = xMin;
+            _homeXMax = xMax;
+            _homeYMin = yMin;
+            _homeYMax = yMax;
+            _hasHomeBounds = true;
+            double padY = _interactiveEnabled ? (yMax - yMin) * _headroomFraction : 0.0;
             ((NumericAxis)Chart.XAxis).VisibleRange = new SciChart.Data.Model.DoubleRange(xMin, xMax);
-            ((NumericAxis)Chart.YAxis).VisibleRange = new SciChart.Data.Model.DoubleRange(yMin, yMax);
+            ((NumericAxis)Chart.YAxis).VisibleRange = new SciChart.Data.Model.DoubleRange(yMin - padY, yMax + padY);
+        }
+
+        // ---- R185: Unified Interactive Mouse Navigation (Left-Pan / Right-Zoom + Headroom) ----
+        private bool _interactiveEnabled;
+        private bool _interactiveWired;
+        private double _headroomFraction = 0.08;
+        private bool _hasHomeBounds;
+        private double _homeXMin, _homeXMax = 2.0, _homeYMin = -1.0, _homeYMax = 1.0;
+        private int _dragMode; // 0 = none, 1 = left-pan, 2 = right-zoom
+        private System.Windows.Point _dragOriginPx;
+        private double _dragStartXMin, _dragStartXMax, _dragStartYMin, _dragStartYMax;
+
+        public void EnableInteractiveNavigation(bool enable, double headroomFraction = 0.08)
+        {
+            _interactiveEnabled = enable;
+            _headroomFraction = (double.IsNaN(headroomFraction) || headroomFraction < 0.0) ? 0.0 : Math.Min(0.35, headroomFraction);
+            if (enable && !_interactiveWired)
+            {
+                _interactiveWired = true;
+                Chart.PreviewMouseLeftButtonDown += OnHeatmapMouseLeftDown;
+                Chart.PreviewMouseRightButtonDown += OnHeatmapMouseRightDown;
+                Chart.PreviewMouseMove += OnHeatmapMouseMove;
+                Chart.PreviewMouseLeftButtonUp += OnHeatmapMouseUp;
+                Chart.PreviewMouseRightButtonUp += OnHeatmapMouseUp;
+                Chart.PreviewMouseWheel += OnHeatmapMouseWheel;
+            }
+        }
+
+        public void FitToHome()
+        {
+            if (!_hasHomeBounds || !(_homeXMax > _homeXMin) || !(_homeYMax > _homeYMin)) return;
+            double padY = _interactiveEnabled ? (_homeYMax - _homeYMin) * _headroomFraction : 0.0;
+            ((NumericAxis)Chart.XAxis).VisibleRange = new SciChart.Data.Model.DoubleRange(_homeXMin, _homeXMax);
+            ((NumericAxis)Chart.YAxis).VisibleRange = new SciChart.Data.Model.DoubleRange(_homeYMin - padY, _homeYMax + padY);
+        }
+
+        private void OnHeatmapMouseLeftDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            if (!_interactiveEnabled) return;
+            if (e.ClickCount >= 2)
+            {
+                FitToHome();
+                e.Handled = true;
+                return;
+            }
+            if (!TryGetVisibleRanges(out _dragStartXMin, out _dragStartXMax, out _dragStartYMin, out _dragStartYMax))
+                return;
+            _dragOriginPx = e.GetPosition(Chart);
+            _dragMode = 1;
+            Chart.CaptureMouse();
+            e.Handled = true;
+        }
+
+        private void OnHeatmapMouseRightDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            if (!_interactiveEnabled) return;
+            if (!TryGetVisibleRanges(out _dragStartXMin, out _dragStartXMax, out _dragStartYMin, out _dragStartYMax))
+                return;
+            _dragOriginPx = e.GetPosition(Chart);
+            _dragMode = 2;
+            Chart.CaptureMouse();
+            e.Handled = true;
+        }
+
+        private void OnHeatmapMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
+        {
+            if (!_interactiveEnabled || _dragMode == 0) return;
+            double w = Math.Max(40.0, Chart.ActualWidth);
+            double h = Math.Max(40.0, Chart.ActualHeight);
+            System.Windows.Point cur = e.GetPosition(Chart);
+            double dx = cur.X - _dragOriginPx.X;
+            double dy = cur.Y - _dragOriginPx.Y;
+            double spanX = _dragStartXMax - _dragStartXMin;
+            double spanY = _dragStartYMax - _dragStartYMin;
+            if (!(spanX > 1e-18) || !(spanY > 1e-18)) return;
+
+            if (_dragMode == 1)
+            {
+                double shiftX = -(dx / w) * spanX;
+                double shiftY = +(dy / h) * spanY;
+                ((NumericAxis)Chart.XAxis).VisibleRange = new SciChart.Data.Model.DoubleRange(_dragStartXMin + shiftX, _dragStartXMax + shiftX);
+                ((NumericAxis)Chart.YAxis).VisibleRange = new SciChart.Data.Model.DoubleRange(_dragStartYMin + shiftY, _dragStartYMax + shiftY);
+            }
+            else if (_dragMode == 2)
+            {
+                double zoomX = Math.Exp(-dx * 0.008);
+                double zoomY = Math.Exp(+dy * 0.008);
+                zoomX = Math.Max(0.02, Math.Min(25.0, zoomX));
+                zoomY = Math.Max(0.02, Math.Min(25.0, zoomY));
+                double cx = 0.5 * (_dragStartXMin + _dragStartXMax);
+                double cy = 0.5 * (_dragStartYMin + _dragStartYMax);
+                double hx = 0.5 * spanX * zoomX;
+                double hy = 0.5 * spanY * zoomY;
+                ((NumericAxis)Chart.XAxis).VisibleRange = new SciChart.Data.Model.DoubleRange(cx - hx, cx + hx);
+                ((NumericAxis)Chart.YAxis).VisibleRange = new SciChart.Data.Model.DoubleRange(cy - hy, cy + hy);
+            }
+            e.Handled = true;
+        }
+
+        private void OnHeatmapMouseUp(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            if (_dragMode == 0) return;
+            _dragMode = 0;
+            if (Chart.IsMouseCaptured) Chart.ReleaseMouseCapture();
+            e.Handled = true;
+        }
+
+        private void OnHeatmapMouseWheel(object sender, System.Windows.Input.MouseWheelEventArgs e)
+        {
+            if (!_interactiveEnabled) return;
+            double x0, x1, y0, y1;
+            if (!TryGetVisibleRanges(out x0, out x1, out y0, out y1)) return;
+            double factor = e.Delta > 0 ? 0.84 : 1.19;
+            double cx = 0.5 * (x0 + x1);
+            double cy = 0.5 * (y0 + y1);
+            double hx = Math.Max(1e-12, 0.5 * (x1 - x0) * factor);
+            double hy = Math.Max(1e-12, 0.5 * (y1 - y0) * factor);
+            ((NumericAxis)Chart.XAxis).VisibleRange = new SciChart.Data.Model.DoubleRange(cx - hx, cx + hx);
+            ((NumericAxis)Chart.YAxis).VisibleRange = new SciChart.Data.Model.DoubleRange(cy - hy, cy + hy);
+            e.Handled = true;
         }
 
         /// <summary>

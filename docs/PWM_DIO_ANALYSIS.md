@@ -582,3 +582,27 @@ paces `ADC2` (`CH2` scope), so repurposing `TIM8` for PWM requires moving
   - Gains **`TIM5_CH1..CH4`** (`PH10, PH11, PH12, PI0` — 4 synchronized 32-bit PWM/DMA outputs) AND **`TIM8` hardware `BDTR` Dead-Time**: **2 clean complementary half-bridges (`PC6+PH13`, `PC8+PH15` = full H-bridge w/ hardware dead-time)** out of the box, or **all 3 complementary half-bridges (6-switch 3-phase inverter)** if `U3` (`SP3485`) is lifted from `PC7` (plus re-routing `ADC2` TRGO from `TIM8` to `TIM3`/`TIM6`).
   - Costs: LA drops from `7 -> 6` channels and `D0` (`PD2`) carries a `10 kΩ` pull-up to `+3.3 V`.
 
+---
+
+## 9. `R185` Freed `TIM8` & `TIM3` Output Pin Schematic Audit under Shared `TIM6_TRGO` ADC Pacing
+
+With `R185` switching the default STM32H743 3-ADC (`ADC1` `PA3`, `ADC2` `PA6`, `ADC3` `PF10`) pacing architecture to **Shared `TIM6_TRGO` (`adc_pacing == 0`, `0.0 ns` sample-0 skew)** and tucking **Independent Per-ADC Timers (`TIM6` / `TIM8` / `TIM3`, `adc_pacing == 1`)** inside `OscilloscopeWindow`'s `ExpertAdcPacingExpander`, both `TIM8` and `TIM3` are completely idle during normal 1–3 channel oscilloscope acquisition (`ENF_STM32_AdcOwnsAuxTimers() == 0`).
+
+### 9.1 Pin-by-Pin `EWB-STM32H743-NANO-FULL V6.0` Schematic Census for `TIM3` & `TIM8`
+
+| Pin | Header | Timer AF | Board Schematic Net / Load | Verdict |
+|---|---|---|---|---|
+| **`PB4`** | `HDR2-A` | **`TIM3_CH1` (`AF2`)** | Direct MCU -> header pin (JTAG `NJTRST` released under SWD-only debug) | **100% Clean, Unloaded General-Purpose 16-bit PWM + DMA Output** |
+| **`PI2`** | `HDR2-B` | **`TIM8_CH4` (`AF3`)** | Direct MCU -> header pin (`DCMI_D9` / `SPI2_MISO` unpopulated) | **100% Clean, Unloaded Advanced-Timer (`TIM8`) PWM + DMA Output** |
+| **`PC6`** | `HDR2-A` | **`TIM8_CH1` (`AF3`)** | Connected to `U3` (`SP3485`) `DI` (high-Z CMOS input; RS-485 transceiver idle) | **Clean Output** (drives high-Z CMOS input only) |
+| **`PC8` / `PC9`** | `HDR2-A/B` | `TIM3_CH3/CH4` (`AF2`) or `TIM8_CH3/CH4` (`AF3`) | `SDMMC1_D0/D1` with `10 kΩ` pull-ups `R18`/`R19` to `+3.3 V` | Usable **only when microSD slot is empty** |
+| **`PC7`** | `HDR2-B` | `TIM3_CH2` / `TIM8_CH2` | Connected to `U3` (`SP3485`) receiver output **`RO`**; `PA8` (`DE//RE`, `10 kΩ` pull-down `R14`) enables `RO` active push-pull drive when LOW! | **BUS CONTENTION TRAP** unless `U3` is desoldered or `PA8` is held HIGH |
+| `PA6`, `PA7`, `PB0`, `PB1` | — | `TIM3_CH1..CH4` / `TIM8_CHxN` | `PA6` = Scope `CH2`; `PA7`/`PB0` = Ethernet RMII `CRS_DV`/`RXD2`; `PB1` = `TIM1_CH3` PWM | **Occupied — Do Not Reassign** |
+| `PH13..PH15` | `HDR2` | `TIM8_CH1N..CH3N` | Assigned to 7-channel `Port H` Logic Analyzer (`D4..D6`) per owner mandate | **Occupied by LA — No `TIM8` Complementary `CHxN` Pair Free** |
+
+### 9.2 Wire ABI & Mutual-Exclusion Arbitration Law
+
+- **Why `ENF_PWM_OUTPUT_COUNT = 8` stays fixed on the v3 wire:** `enf_ctl.c` embeds `ENF_PWM_OUTPUT_COUNT * 4` bytes directly inside `GET_INFO`'s fixed binary descriptor, pinned by firmware and C# golden protocol frames (`R148`–`R154`). Existing 8 outputs (`TIM1` `PA8/PB14/PB1`, `TIM2` `PA15/PB3`, `TIM5` `PH10`, `TIM12` `PB15`, `TIM17` `PB9+PB7` hardware dead-time) remain unchanged at indices `0..7`.
+- **Clean Ownership Arbitration Hook (`ENF_STM32_AdcOwnsAuxTimers()`):** `enf_stm32_port.c` exports `uint8_t ENF_STM32_AdcOwnsAuxTimers(void)` returning `1` iff the scope is armed/streaming in Expert Independent Per-ADC Timer mode (`adc_shared_tim6 == 0`) with `CH2` or `CH3` enabled, and `0` in default Shared `TIM6_TRGO` mode — providing a deterministic hardware mutex whenever `PB4` (`TIM3_CH1`), `PI2` (`TIM8_CH4`), or `PC6` (`TIM8_CH1`) are driven in a future v4 extended-PWM descriptor without ever colliding with Expert Scope mode.
+
+

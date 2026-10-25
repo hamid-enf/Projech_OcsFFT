@@ -335,6 +335,11 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
             if ((dev->cfg.channels & 0x07u) == 0u) {
                 return ENF_ST_PARAM;
             }
+            if (dev->port->engine_set_pacing != NULL) {
+                dev->port->engine_set_pacing(
+                    dev->port->ctx,
+                    (uint8_t)(dev->cfg.adc_pacing == ENF_ADC_PACING_SHARED_TIM6 ? 1u : 0u));
+            }
             if (dev->port->engine_start(dev->port->ctx,
                                         dev->cfg.rate,
                                         dev->cfg.resolution,
@@ -823,6 +828,81 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         if (blk == 0u) {
             return ENF_ST_OVERRUN;
         }
+        o = (uint16_t)(o + blk);
+        break;
+    }
+
+    case ENF_CMD_LOGIC_STREAM_ARM: {
+        uint8_t arm_st = ENF_LogicStreamArm(dev);
+        if (arm_st != ENF_ST_OK) {
+            b[0] = 0x01u;
+            b[1] = (uint8_t)((int8_t)dev->logic_refusal);
+            dev->resp_body_len = 2u;
+            return arm_st;
+        }
+        dev->cache_valid = 0;
+        dev->echo_len = ENF_LogicEcho(&dev->logic, dev->echo, ENF_ECHO_BUF);
+        memcpy(b + o, dev->echo, dev->echo_len);
+        o = (uint16_t)(o + dev->echo_len);
+        break;
+    }
+
+    case ENF_CMD_LOGIC_STREAM_READ: {
+        uint16_t pairs_wanted = 236u;
+        uint16_t words_read;
+        uint32_t dropped_samples = 0u;
+        uint16_t idx[ENF_LOGIC_BLOCK_MAX_PAIRS];
+        uint16_t wrd[ENF_LOGIC_BLOCK_MAX_PAIRS];
+        static uint16_t stream_scan[ENF_LOGIC_BLOCK_SCAN_MAX];
+        uint16_t pairs;
+        uint32_t samples = 0u;
+        uint32_t compacted = 1u;
+        uint32_t first_idx;
+        uint16_t blk;
+        if (len != 0u && len != 2u) {
+            return ENF_ST_BAD_LEN;
+        }
+        if (payload != NULL && len == 2u) {
+            pairs_wanted = (uint16_t)((uint16_t)payload[0] | ((uint16_t)payload[1] << 8));
+        }
+        if (pairs_wanted == 0u || pairs_wanted > 236u) {
+            pairs_wanted = 236u;
+        }
+        if (dev->port == NULL || dev->port->logic_stream_read == NULL) {
+            return ENF_ST_UNSUPPORTED;
+        }
+        if (!dev->logic_armed) {
+            return ENF_ST_ORDER;
+        }
+        words_read = dev->port->logic_stream_read(dev->port->ctx, stream_scan,
+                                                  (uint16_t)ENF_LOGIC_BLOCK_SCAN_MAX,
+                                                  &dropped_samples);
+        b[o + 0] = (uint8_t)(dropped_samples & 0xFFu);
+        b[o + 1] = (uint8_t)((dropped_samples >> 8) & 0xFFu);
+        b[o + 2] = (uint8_t)((dropped_samples >> 16) & 0xFFu);
+        b[o + 3] = (uint8_t)((dropped_samples >> 24) & 0xFFu);
+        o = (uint16_t)(o + 4u);
+        if (dropped_samples != 0u) {
+            dev->logic_written += dropped_samples;
+        }
+        if (words_read == 0u) {
+            break;
+        }
+        pairs = (uint16_t)ENF_LogicCompact(stream_scan, words_read, idx, wrd,
+                                           pairs_wanted, &samples, &compacted);
+        first_idx = dev->logic_written;
+        blk = ENF_LogicBlock(dev->logic_block_seq++,
+                             (uint8_t)(compacted ? ENF_LOGIC_FLAG_RLE : 0u),
+                             first_idx, samples, dev->logic.rate_hz,
+                             idx, wrd, pairs,
+                             b + o, (uint16_t)(ENF_RESP_BUF - o));
+        if (blk == 0u) {
+            return ENF_ST_OVERRUN;
+        }
+        if (dev->port->logic_stream_consume != NULL && samples > 0u) {
+            dev->port->logic_stream_consume(dev->port->ctx, (uint16_t)samples);
+        }
+        dev->logic_written += samples;
         o = (uint16_t)(o + blk);
         break;
     }

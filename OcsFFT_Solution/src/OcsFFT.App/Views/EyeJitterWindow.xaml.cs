@@ -1,17 +1,19 @@
-﻿// R183 (S8): the Eye & Jitter analyzer window — the UI face of Core's
-// JitterAnalysis (mirror-verified). The eye renders as a persistence
-// heatmap over one unit interval (time = UI phase, voltage = the y
-// axis); the stats line reports the eye height/width and the TIE
-// jitter. The demo source is the deterministic PRBS with injected
-// jitter and slew — the whole flow is explorable with no hardware.
+﻿// R183 (S8) + R185: Eye, CDR & Dual-Dirac Jitter Analyzer window — the UI face
+// of Core's JitterAnalysis (EyeDiagram + TieAnalysis + JitterDecomposition +
+// JitterClockRecovery). Supports Demo PRBS, .enfcap files, Live Scope Tap
+// (CH1..CH4), and STM32H743 Port H Digital (D0..D6) with interactive heatmap
+// pan/zoom (Left-drag = Pan, Right-drag = Zoom).
 
 using System;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using Enf.OcsFFT.App.Services;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Capture;
+using Enf.OcsFFT.Core.Logic;
 using Enf.OcsFFT.Core.Signals;
+using Enf.OcsFFT.Core.Workbench;
 using Enf.OcsFFT.Charting.Views;
 
 namespace Enf.OcsFFT.App.Views
@@ -20,27 +22,70 @@ namespace Enf.OcsFFT.App.Views
     {
         private double[] _samples;
         private double _fs;
+        private string _sourceLabel = "demo PRBS";
 
         public EyeJitterWindow()
         {
             InitializeComponent();
 
-            // R199 (wave 2): SI ticks on both axes
+            // R199 (wave 2): SI ticks on both axes + R185 interactive mouse navigation
             EyeChart.SetAxisTicks(AxisTickStyle.Si, AxisTickStyle.Si);
+            EyeChart.EnableInteractiveNavigation(true);
 
             HintText.Text = "build " + BuildInfo.Id
-                + " — the demo PRBS (jitter + slew) is ready: press Build, or open a captured "
-                + "waveform and set its bit rate. The eye shows one unit interval; TIE is measured "
-                + "against the nominal bit rate.";
+                + " — Demo PRBS, Live Scope Tap (CH1..CH4), STM32H743 Port H (D0..D6), or .enfcap ready. "
+                + "Click Auto-CDR to lock bit rate & Vth automatically, or Capture & Build Eye (Left-drag = Pan, Right-drag = Zoom).";
             SourceCombo.SelectionChanged += delegate { UpdateSourceDeck(); };
+            UpdateSourceDeck();
         }
 
         private void UpdateSourceDeck()
         {
-            bool file = SourceCombo.SelectedIndex == 1;
+            int mode = SourceCombo.SelectedIndex;
+            bool demo = mode == 0;
+            bool file = mode == 1;
+            bool scopeTap = mode == 2;
+            bool boardPortH = mode == 3;
+
             LoadButton.Visibility = file ? Visibility.Visible : Visibility.Collapsed;
-            JitterBox.IsEnabled = !file;
-            SlewBox.IsEnabled = !file;
+            if (DemoParamsPanel != null)
+            {
+                DemoParamsPanel.Visibility = demo ? Visibility.Visible : Visibility.Collapsed;
+            }
+            JitterBox.IsEnabled = demo;
+            SlewBox.IsEnabled = demo;
+
+            if (ChannelLaneCombo != null)
+            {
+                if (scopeTap)
+                {
+                    ChannelLaneCombo.Items.Clear();
+                    ChannelLaneCombo.Items.Add("CH1");
+                    ChannelLaneCombo.Items.Add("CH2");
+                    ChannelLaneCombo.Items.Add("CH3");
+                    ChannelLaneCombo.Items.Add("CH4");
+                    ChannelLaneCombo.SelectedIndex = 0;
+                    ChannelLaneCombo.Visibility = Visibility.Visible;
+                }
+                else if (boardPortH)
+                {
+                    ChannelLaneCombo.Items.Clear();
+                    string[] phNames = new string[] { "D0 (PH8)", "D1 (PH9)", "D2 (PH11)", "D3 (PH12)", "D4 (PH13)", "D5 (PH14)", "D6 (PH15)" };
+                    for (int i = 0; i < phNames.Length; i++) ChannelLaneCombo.Items.Add(phNames[i]);
+                    ChannelLaneCombo.SelectedIndex = 0;
+                    ChannelLaneCombo.Visibility = Visibility.Visible;
+                    if (AutoThresholdCheck != null) AutoThresholdCheck.IsChecked = true;
+                }
+                else
+                {
+                    ChannelLaneCombo.Visibility = Visibility.Collapsed;
+                }
+            }
+        }
+
+        private void OnFitHome(object sender, RoutedEventArgs e)
+        {
+            EyeChart.FitToHome();
         }
 
         private void OnOpenCapture(object sender, RoutedEventArgs e)
@@ -67,11 +112,10 @@ namespace Enf.OcsFFT.App.Views
                 }
                 _samples = channel.Samples;
                 _fs = channel.SampleRateHz;
-                HintText.Text = "Loaded " + System.IO.Path.GetFileName(dialog.FileName)
-                    + " — " + channel.Name + ", "
+                _sourceLabel = System.IO.Path.GetFileName(dialog.FileName) + " (" + channel.Name + ")";
+                HintText.Text = "Loaded " + _sourceLabel + " — "
                     + _samples.Length.ToString("N0", CultureInfo.InvariantCulture)
-                    + " samples @ " + _fs.ToString("0.###", CultureInfo.InvariantCulture)
-                    + " Hz. Set the bit rate, then Build.";
+                    + " samples @ " + FormatHz(_fs) + ". Click Auto-CDR or Build.";
             }
             catch (Exception ex)
             {
@@ -80,9 +124,157 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        private bool AcquireSelectedSource(out string failReason)
+        {
+            failReason = null;
+            int mode = SourceCombo.SelectedIndex;
+            if (mode == 0)
+            {
+                string err = null;
+                double bitRate = Parse(BitRateBox.Text, 1e6, ref err, "bit rate");
+                double jitterPct = Parse(JitterBox.Text, 2, ref err, "jitter");
+                double slewPct = Parse(SlewBox.Text, 4, ref err, "slew");
+                if (err != null) { failReason = err; return false; }
+                if (bitRate <= 0) { failReason = "Bit rate must be > 0."; return false; }
+                if (jitterPct < 0 || slewPct < 0 || slewPct >= 100)
+                {
+                    failReason = "Jitter must be >= 0 and slew in [0, 100) %UI.";
+                    return false;
+                }
+                double fs = Math.Max(20e6, bitRate * 20.0);
+                try
+                {
+                    _samples = JitterDemo.Generate(fs, bitRate, 20000, 77,
+                        jitterPct / 100.0 / bitRate, slewPct / 100.0);
+                    _fs = fs;
+                    _sourceLabel = "demo PRBS (jitter " + JitterBox.Text + "%UI, slew " + SlewBox.Text + "%UI)";
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    failReason = ex.Message;
+                    return false;
+                }
+            }
+            if (mode == 1)
+            {
+                if (_samples == null || _samples.Length < 16)
+                {
+                    failReason = "No .enfcap waveform loaded yet — click Open… first.";
+                    return false;
+                }
+                return true;
+            }
+            if (mode == 2)
+            {
+                ScopeTapRunHeader hdr = ScopeTapHub.Current;
+                if (hdr == null || !(hdr.SampleRateHz > 0))
+                {
+                    failReason = "Live Scope Tap is idle — start a capture run in Oscilloscope first, or select Demo / Port H / .enfcap.";
+                    return false;
+                }
+                int ch = ChannelLaneCombo != null && ChannelLaneCombo.SelectedIndex >= 0
+                    ? Math.Min(ScopeTapHub.Channels.Length - 1, ChannelLaneCombo.SelectedIndex) : 0;
+                var buf = new double[65536];
+                int got = ScopeTapHub.Channels[ch].SnapshotLatest(buf);
+                if (got < 32)
+                {
+                    failReason = "Scope Tap CH" + (ch + 1).ToString(CultureInfo.InvariantCulture) + " has fewer than 32 samples yet.";
+                    return false;
+                }
+                if (got < buf.Length)
+                {
+                    var trimmed = new double[got];
+                    Array.Copy(buf, 0, trimmed, 0, got);
+                    _samples = trimmed;
+                }
+                else
+                {
+                    _samples = buf;
+                }
+                _fs = hdr.SampleRateHz;
+                _sourceLabel = "Live Scope Tap CH" + (ch + 1).ToString(CultureInfo.InvariantCulture) + " @ " + FormatHz(_fs);
+                return true;
+            }
+            if (mode == 3)
+            {
+                string held = Workbench.Current.DisabledReason(WorkbenchInstruments.LogicAnalyzer);
+                if (held != null)
+                {
+                    failReason = "Logic Analyzer hardware is currently held (" + held + "). Pause Logic Analyzer Live first.";
+                    return false;
+                }
+                try
+                {
+                    var app = Application.Current as App;
+                    EnfBoardSettings link = app != null && app.Config != null ? app.Config.EnfBoard : new EnfBoardSettings();
+                    Enf.OcsFFT.Transport.EnfDevice board = BoardSession.Device ?? BoardSession.EnsureOpen(link);
+                    const int askRate = 10000000;
+                    const int askDepth = 65504;
+                    Enf.OcsFFT.Transport.EnfDevice.EnfLogicCapture rec = board.CaptureRecord(
+                        askRate, askDepth, 0, 0, 0, LogicLaws.SettleMsFor(askDepth, askRate), 1);
+                    if (rec.Words == null || rec.Words.Length < 32)
+                    {
+                        failReason = "STM32H743 Port H returned too few samples.";
+                        return false;
+                    }
+                    // Map Port H single-port bits (PH8=bit8, PH9=bit9, PH11..PH15=bits 11..15, or packed 0..6)
+                    int laneIdx = ChannelLaneCombo != null && ChannelLaneCombo.SelectedIndex >= 0 ? ChannelLaneCombo.SelectedIndex : 0;
+                    int[] portHBits = new int[] { 8, 9, 11, 12, 13, 14, 15 };
+                    bool isRawPortH = board.Capabilities != null && board.Capabilities.IsPortHSinglePortLogic;
+                    uint mask = isRawPortH ? (1u << portHBits[Math.Min(6, laneIdx)]) : (1u << laneIdx);
+
+                    var wave = new double[rec.Words.Length];
+                    for (int i = 0; i < rec.Words.Length; i++)
+                    {
+                        wave[i] = (rec.Words[i] & mask) != 0 ? 3.3 : 0.0;
+                    }
+                    // Light 3-tap slew kernel (0.2, 0.6, 0.2) preserves sub-sample centroid while giving clean eye rails
+                    var shaped = new double[wave.Length];
+                    shaped[0] = wave[0];
+                    shaped[wave.Length - 1] = wave[wave.Length - 1];
+                    for (int i = 1; i < wave.Length - 1; i++)
+                    {
+                        shaped[i] = 0.20 * wave[i - 1] + 0.60 * wave[i] + 0.20 * wave[i + 1];
+                    }
+                    _samples = shaped;
+                    _fs = rec.ActualRateHz > 0 ? rec.ActualRateHz : askRate;
+                    _sourceLabel = "STM32H743 Port H D" + laneIdx.ToString(CultureInfo.InvariantCulture) + " @ " + FormatHz(_fs);
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    failReason = "Port H capture failed: " + ex.Message;
+                    return false;
+                }
+            }
+            failReason = "Unknown source mode.";
+            return false;
+        }
+
+        private void OnAutoLockCdr(object sender, RoutedEventArgs e)
+        {
+            string fail;
+            if (!AcquireSelectedSource(out fail))
+            {
+                HintText.Text = fail;
+                return;
+            }
+            double vth = JitterClockRecovery.EstimateThresholdVolts(_samples);
+            double cdrHz = JitterClockRecovery.RecoverBitRateHz(_samples, _fs, vth);
+            if (!(cdrHz > 0.0))
+            {
+                HintText.Text = "CDR could not find enough clean transitions across Vth = "
+                    + vth.ToString("0.###", CultureInfo.InvariantCulture) + " V.";
+                return;
+            }
+            ThresholdBox.Text = vth.ToString("0.###", CultureInfo.InvariantCulture);
+            BitRateBox.Text = cdrHz.ToString("0.##", CultureInfo.InvariantCulture);
+            BuildEyeFromLoadedSamples(cdrHz, vth, true);
+        }
+
         private void OnBuild(object sender, RoutedEventArgs e)
         {
-            // ---- parse -------------------------------------------------
             string error = null;
             double bitRate = Parse(BitRateBox.Text, 1e6, ref error, "bit rate");
             double threshold = Parse(ThresholdBox.Text, 0, ref error, "threshold");
@@ -97,43 +289,30 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
-            // ---- the source --------------------------------------------
-            bool demo = SourceCombo.SelectedIndex != 1;
-            if (demo)
+            string fail;
+            if (!AcquireSelectedSource(out fail))
             {
-                double fs = 20e6;
-                double jitterPct = Parse(JitterBox.Text, 2, ref error, "jitter");
-                double slewPct = Parse(SlewBox.Text, 4, ref error, "slew");
-                if (error != null)
-                {
-                    HintText.Text = error;
-                    return;
-                }
-                if (jitterPct < 0 || slewPct < 0 || slewPct >= 100)
-                {
-                    HintText.Text = "Jitter must be >= 0 and slew in [0, 100) %UI.";
-                    return;
-                }
-                try
-                {
-                    // 20,000 bits: a dense, honest eye at 20 samples/UI
-                    _samples = JitterDemo.Generate(fs, bitRate, 20000, 77,
-                        jitterPct / 100.0 / bitRate, slewPct / 100.0);
-                    _fs = fs;
-                }
-                catch (Exception ex)
-                {
-                    HintText.Text = ex.Message;
-                    return;
-                }
-            }
-            if (_samples == null || _samples.Length < 16)
-            {
-                HintText.Text = "No waveform yet — pick the demo source or open a capture first.";
+                HintText.Text = fail;
                 return;
             }
 
-            // ---- the eye + the TIE --------------------------------------
+            if (AutoThresholdCheck != null && AutoThresholdCheck.IsChecked == true)
+            {
+                threshold = JitterClockRecovery.EstimateThresholdVolts(_samples);
+                ThresholdBox.Text = threshold.ToString("0.###", CultureInfo.InvariantCulture);
+            }
+
+            BuildEyeFromLoadedSamples(bitRate, threshold, false);
+        }
+
+        private void BuildEyeFromLoadedSamples(double bitRate, double threshold, bool cdrLocked)
+        {
+            if (_samples == null || _samples.Length < 16)
+            {
+                HintText.Text = "No waveform yet — pick a source and click Capture & Build Eye.";
+                return;
+            }
+
             double ui = 1.0 / bitRate;
             double vMax = double.MinValue, vMin = double.MaxValue;
             for (int i = 0; i < _samples.Length; i++)
@@ -141,7 +320,7 @@ namespace Enf.OcsFFT.App.Views
                 if (_samples[i] < vMin) vMin = _samples[i];
                 if (_samples[i] > vMax) vMax = _samples[i];
             }
-            double pad = 0.1 * (vMax - vMin) + 0.01;
+            double pad = 0.12 * (vMax - vMin) + 0.01;
             vMin -= pad;
             vMax += pad;
             try
@@ -165,49 +344,58 @@ namespace Enf.OcsFFT.App.Views
                 EyeChart.ShowLegend(false);
 
                 TieReport tie = TieAnalysis.Analyze(_samples, _fs, bitRate, threshold);
-                string source = demo ? "demo PRBS (jitter " + JitterBox.Text + "%UI, slew "
-                    + SlewBox.Text + "%UI)" : "the loaded capture";
+                DualDiracReport dd = JitterClockRecovery.DecomposeDualDirac(tie, bitRate, threshold);
+
                 StatsText.Text =
                     "eye height  " + eye.EyeHeightV.ToString("0.000", CultureInfo.InvariantCulture) + " V"
-                    + "      eye width  " + (eye.EyeWidthSeconds / ui).ToString("0.0", CultureInfo.InvariantCulture) + " % UI"
-                    + " (" + (eye.EyeWidthSeconds * 1e9).ToString("0.0", CultureInfo.InvariantCulture) + " ns)"
+                    + "      eye width  " + (eye.EyeWidthSeconds / ui * 100.0).ToString("0.0", CultureInfo.InvariantCulture) + " %UI"
+                    + " (" + FormatTime(eye.EyeWidthSeconds) + ")"
+                    + "      bit rate  " + FormatHz(bitRate) + (cdrLocked ? " [CDR locked]" : "")
                     + "\r\nTIE edges   " + tie.EdgeCount.ToString("N0", CultureInfo.InvariantCulture)
-                    + "      TIE rms  " + (tie.RmsSeconds * 1e9).ToString("0.000", CultureInfo.InvariantCulture) + " ns"
-                    + " (" + (tie.RmsSeconds / ui * 100).ToString("0.00", CultureInfo.InvariantCulture) + " %UI)"
-                    + "      p-p  " + (tie.PeakToPeakSeconds * 1e9).ToString("0.0", CultureInfo.InvariantCulture) + " ns"
+                    + "      TIE rms  " + FormatTime(tie.RmsSeconds)
+                    + " (" + (tie.RmsSeconds / ui * 100.0).ToString("0.00", CultureInfo.InvariantCulture) + " %UI)"
+                    + "      TIE p-p  " + FormatTime(tie.PeakToPeakSeconds)
+                    + "\r\nDual-Dirac  RJ rms  " + FormatTime(dd.RjRmsSeconds)
+                    + " (" + dd.RjPercentUi.ToString("0.00", CultureInfo.InvariantCulture) + " %UI)"
+                    + "      DJ(\u03b4\u03b4)  " + FormatTime(dd.DjPeakToPeakSeconds)
+                    + " (" + dd.DjPercentUi.ToString("0.00", CultureInfo.InvariantCulture) + " %UI)"
+                    + "      TJ @ BER 10\u207b\u00b9\u00b2  " + FormatTime(dd.TjBer12Seconds)
+                    + " (" + dd.TjBer12PercentUi.ToString("0.0", CultureInfo.InvariantCulture) + " %UI)"
                     + "\r\nplaced " + eye.Placed.ToString("N0", CultureInfo.InvariantCulture)
-                    + " samples (" + source + "), dropped " + eye.Dropped.ToString("N0", CultureInfo.InvariantCulture);
-                // R195 (the scan's B1): the spectral RJ/PJ split rides the
-                // TIE the window already computed. DDJ (the data-dependent
-                // part) needs pattern context - it rides unseparated inside
-                // both numbers, stated here, never invented away.
+                    + " samples (" + _sourceLabel + "), dropped " + eye.Dropped.ToString("N0", CultureInfo.InvariantCulture);
+
                 if (tie.TieSeconds != null && tie.TieSeconds.Length >= 16)
                 {
                     try
                     {
-                        double edgeRate = tie.EdgeCount
-                            / (_samples.Length / (double)_fs);
-                        JitterSplit split = JitterDecomposition.Analyze(
-                            tie.TieSeconds, edgeRate);
+                        double edgeRate = tie.EdgeCount / (_samples.Length / (double)_fs);
+                        JitterSplit split = JitterDecomposition.Analyze(tie.TieSeconds, edgeRate);
                         StatsText.Text +=
-                            "\r\njitter split   RJ " + (split.RjSeconds * 1e9).ToString("0.000", CultureInfo.InvariantCulture) + " ns"
-                            + "      PJ " + (split.PjRmsSeconds * 1e9).ToString("0.000", CultureInfo.InvariantCulture) + " ns @ "
-                            + FormatHz(split.PjFrequencyHz)
-                            + "      TJ rms " + (split.TjRmsSeconds * 1e9).ToString("0.000", CultureInfo.InvariantCulture) + " ns"
-                            + "  (the spectral split; DDJ rides unseparated - needs pattern context)";
+                            "\r\nspectral    RJ " + FormatTime(split.RjSeconds)
+                            + "      PJ " + FormatTime(split.PjRmsSeconds) + " @ " + FormatHz(split.PjFrequencyHz)
+                            + "      TJ rms " + FormatTime(split.TjRmsSeconds);
                     }
                     catch (ArgumentException)
                     {
-                        // the honest absence - the stats above still stand
                     }
                 }
-                HintText.Text = "Eye built — " + (eye.EyeWidthSeconds / ui).ToString("0.0", CultureInfo.InvariantCulture)
-                    + "% UI open. TIE is measured against the nominal bit rate (the clock fit absorbs any constant offset).";
+                HintText.Text = "Eye built (" + _sourceLabel + ") — "
+                    + (eye.EyeWidthSeconds / ui * 100.0).ToString("0.0", CultureInfo.InvariantCulture)
+                    + "% UI open, TJ(1e-12) = " + FormatTime(dd.TjBer12Seconds)
+                    + ". Left-drag = Pan, Right-drag = Zoom, Fit Home = reset.";
             }
             catch (Exception ex)
             {
                 HintText.Text = ex.Message;
             }
+        }
+
+        private static string FormatTime(double sec)
+        {
+            double a = Math.Abs(sec);
+            if (a >= 1e-3) return (sec * 1e3).ToString("0.000", CultureInfo.InvariantCulture) + " ms";
+            if (a >= 1e-6) return (sec * 1e6).ToString("0.000", CultureInfo.InvariantCulture) + " \u00b5s";
+            return (sec * 1e9).ToString("0.000", CultureInfo.InvariantCulture) + " ns";
         }
 
         private static string FormatHz(double hz)
@@ -218,22 +406,24 @@ namespace Enf.OcsFFT.App.Views
             }
             if (hz >= 1e3)
             {
-                return (hz / 1e3).ToString("0.##", CultureInfo.InvariantCulture) + " kHz";
+                return (hz / 1e3).ToString("0.###", CultureInfo.InvariantCulture) + " kHz";
             }
-            return hz.ToString("0.##", CultureInfo.InvariantCulture) + " Hz";
+            return hz.ToString("0.###", CultureInfo.InvariantCulture) + " Hz";
         }
 
-        private static double Parse(string text, double fallback, ref string error, string field)
+        private static double Parse(string text, double fallback, ref string error, string name)
         {
             if (error != null) return fallback;
-            double value;
-            if (double.TryParse((text ?? "").Trim(), NumberStyles.Float,
-                CultureInfo.InvariantCulture, out value))
+            string s = (text ?? "").Trim();
+            if (s.Length == 0) return fallback;
+            double v;
+            if (!double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v)
+                || double.IsNaN(v) || double.IsInfinity(v))
             {
-                return value;
+                error = "Invalid " + name + ": \"" + s + "\".";
+                return fallback;
             }
-            error = field + ": not a number.";
-            return fallback;
+            return v;
         }
     }
 }

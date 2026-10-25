@@ -319,6 +319,48 @@ uint8_t ENF_LogicArm(ENF_Device *dev)
     return ENF_ST_OK;
 }
 
+uint8_t ENF_LogicStreamArm(ENF_Device *dev)
+{
+    const ENF_Port *port;
+    int started;
+    if (dev == NULL) {
+        return ENF_ST_PARAM;
+    }
+    dev->logic_refusal = 0;
+    if (dev->logic_armed) {
+        return ENF_ST_BUSY;
+    }
+    port = dev->port;
+    if (port == NULL || port->logic_stream_start == NULL) {
+        return ENF_ST_UNSUPPORTED;
+    }
+    started = port->logic_stream_start(port->ctx, dev->logic.rate_hz,
+                                       dev->logic.depth, dev->logic.groups);
+    if (started != 0) {
+        dev->logic_refusal = (int8_t)started;
+        switch (started) {
+        case ENF_LOGIC_ERR_TIMER_OWNED:
+        case ENF_LOGIC_ERR_STREAM_BUSY:
+            return ENF_ST_ORDER;
+        case ENF_LOGIC_ERR_DMA_INIT:
+        case ENF_LOGIC_ERR_DMA_START:
+        case ENF_LOGIC_ERR_DMA_D_INIT:
+        case ENF_LOGIC_ERR_DMA_D_START:
+        case ENF_LOGIC_ERR_TIMER_INIT:
+        case ENF_LOGIC_ERR_TIMER_START:
+            return ENF_ST_OVERRUN;
+        default:
+            return ENF_ST_PARAM;
+        }
+    }
+    dev->logic_armed = 1u;
+    dev->logic_triggered = 0u;
+    dev->logic_written = 0u;
+    dev->logic_first = 0u;
+    dev->logic_block_seq = 0u;
+    return ENF_ST_OK;
+}
+
 uint8_t ENF_LogicStop(ENF_Device *dev)
 {
     const ENF_Port *port;

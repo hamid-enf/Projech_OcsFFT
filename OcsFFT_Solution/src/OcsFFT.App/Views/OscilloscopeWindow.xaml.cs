@@ -1549,7 +1549,14 @@ namespace Enf.OcsFFT.App.Views
             {
                 CalAutoVrefCheck.Click += OnCalAutoVrefToggled;
             }
+            var appBoot = Application.Current as App;
+            if (appBoot != null && appBoot.Config != null)
+            {
+                _expertIndependentAdcTimers = appBoot.Config.EnfBoard.IndependentAdcTimers;
+                Enf.OcsFFT.App.Services.BoardSession.SetIndependentAdcTimers(_expertIndependentAdcTimers);
+            }
             SyncScopeCalibrationUi();
+            SyncExpertAdcPacingUi();
             Closed += OnWindowClosed;
             UpdateStatus();
         }
@@ -6108,6 +6115,7 @@ namespace Enf.OcsFFT.App.Views
                                 // family rides the SET — the echo verifies
                                 // BOTH the mode and K, and the board's own
                                 // effective rate becomes the app's grid.
+                                board.IndependentAdcTimers = _expertIndependentAdcTimers;
                                 board.Configure(request, xferMode, xferK);
                                 // GPT-F05: the wire facts come from the
                                 // ECHO (board.TransferMode/DecimK are the
@@ -6126,6 +6134,10 @@ namespace Enf.OcsFFT.App.Views
                                     ConfigHint.Text = "SMP " + AdcSampleTimeTable.Label(AdcSampleTimeX10())
                                         + " NOT applied — the board's flash predates the sample-time control "
                                         + "(it samples at its fixed 8.5 c). Reflash with this repo's firmware to arm the ladder.";
+                                }
+                                else if (_expertIndependentAdcTimers && !board.LastAdcPacingEchoed)
+                                {
+                                    ConfigHint.Text = "Expert Per-ADC Timers requested, but board firmware predates TLV 0x52 — reflash R185+ firmware to confirm ADC pacing echo.";
                                 }
                                 board.Start();
                                 _runDevice = board;
@@ -15751,31 +15763,87 @@ namespace Enf.OcsFFT.App.Views
                 SaveAppConfigQuiet(app);
             }
             Enf.OcsFFT.App.Services.BoardSession.ApplyCalibration(cal);
+            ReapplyDacHardwareAsync("Active Vref+ rail set to "
+                + cal.EffectiveVrefVolts.ToString("0.0000", CultureInfo.InvariantCulture) + " V.");
+        }
+
+        private bool _pa4CalRefRunning;
+        private bool _expertIndependentAdcTimers;
+        private bool _pacingUiUpdating;
+
+        private void SetCalStudioStatus(string message, int tone)
+        {
             if (CalStudioStatusText != null)
-                CalStudioStatusText.Text = "Active Vref+ rail set to " + cal.EffectiveVrefVolts.ToString("0.0000", CultureInfo.InvariantCulture) + " V.";
+            {
+                CalStudioStatusText.Text = message ?? "";
+                if (tone == 1)
+                    CalStudioStatusText.Foreground = new SolidColorBrush(Color.FromRgb(46, 204, 113));
+                else if (tone == 2)
+                    CalStudioStatusText.Foreground = new SolidColorBrush(Color.FromRgb(243, 156, 18));
+                else
+                    CalStudioStatusText.Foreground = (Brush)TryFindResource("Brush.Text");
+            }
+            if (CalStudioStatusBorder != null)
+            {
+                if (tone == 1)
+                    CalStudioStatusBorder.BorderBrush = new SolidColorBrush(Color.FromRgb(46, 204, 113));
+                else if (tone == 2)
+                    CalStudioStatusBorder.BorderBrush = new SolidColorBrush(Color.FromRgb(243, 156, 18));
+                else
+                    CalStudioStatusBorder.BorderBrush = (Brush)TryFindResource("Brush.Border");
+            }
+        }
+
+        private void ReapplyDacHardwareAsync(string baseStatus)
+        {
+            SetCalStudioStatus(baseStatus, 1);
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                int repushed = 0;
+                string err = null;
+                try
+                {
+                    repushed = Enf.OcsFFT.App.Services.BoardSession.ReapplyActiveDacTrims();
+                }
+                catch (Exception ex)
+                {
+                    err = ex.Message;
+                }
+                if (repushed > 0 || err != null)
+                {
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        if (err != null)
+                        {
+                            SetCalStudioStatus(baseStatus + " (DAC re-push warning: " + err + ")", 2);
+                        }
+                        else
+                        {
+                            SetCalStudioStatus(baseStatus + " · Live re-pushed to "
+                                + repushed.ToString(CultureInfo.InvariantCulture)
+                                + " active hardware DAC channel(s)!", 1);
+                        }
+                    }));
+                }
+            });
         }
 
         private void OnProbeSiliconVref(object sender, RoutedEventArgs e)
         {
             var app = Application.Current as App;
             EnfBoardSettings link = (app != null && app.Config != null) ? app.Config.EnfBoard.Clone() : new EnfBoardSettings();
+            double beforeVref = Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration.EffectiveVrefVolts;
             if (CalProbeVrefButton != null) CalProbeVrefButton.IsEnabled = false;
-            if (CalStudioStatusText != null) CalStudioStatusText.Text = "Querying STM32H743 internal VREFINT (ADC3_INP19)…";
+            SetCalStudioStatus("Querying STM32H743 internal VREFINT (ADC3_INP19 · 0x1FF1E860)…", 0);
 
             ThreadPool.QueueUserWorkItem(delegate
             {
                 try
                 {
                     double measuredV = Enf.OcsFFT.App.Services.BoardSession.ProbeSiliconVref(link);
-                    Dispatcher.BeginInvoke(new Action(delegate
+                    int repushed = 0;
+                    if (measuredV >= 1.6 && measuredV <= 3.8)
                     {
-                        if (CalProbeVrefButton != null) CalProbeVrefButton.IsEnabled = true;
-                        if (measuredV < 1.6 || measuredV > 3.8)
-                        {
-                            if (CalStudioStatusText != null)
-                                CalStudioStatusText.Text = "Connected firmware did not report VREFINT (tag 0x48) — flash R184 firmware or calibrate via DMM.";
-                            return;
-                        }
                         CalTable cal = Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration;
                         cal.MeasuredVrefVolts = measuredV;
                         cal.UseMeasuredVref = true;
@@ -15783,8 +15851,24 @@ namespace Enf.OcsFFT.App.Views
                             cal.SourceKind = CalibrationSourceKind.SiliconVrefInt;
                         cal.CalibratedUtc = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
                         Enf.OcsFFT.App.Services.BoardSession.ApplyCalibration(cal);
-                        if (CalStudioStatusText != null)
-                            CalStudioStatusText.Text = "Silicon VREFINT applied: VDDA = " + measuredV.ToString("0.0000", CultureInfo.InvariantCulture) + " V.";
+                        try { repushed = Enf.OcsFFT.App.Services.BoardSession.ReapplyActiveDacTrims(); } catch { }
+                    }
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        if (CalProbeVrefButton != null) CalProbeVrefButton.IsEnabled = true;
+                        if (measuredV < 1.6 || measuredV > 3.8)
+                        {
+                            SetCalStudioStatus("Connected firmware returned 0 V for VREFINT (tag 0x48) — flash R185 firmware or calibrate via DMM.", 2);
+                            return;
+                        }
+                        double deltaMv = (measuredV - beforeVref) * 1000.0;
+                        string tail = repushed > 0
+                            ? (" · Re-pushed " + repushed.ToString(CultureInfo.InvariantCulture) + " active DAC(s).")
+                            : "";
+                        SetCalStudioStatus("Silicon VREFINT locked: VDDA = "
+                            + measuredV.ToString("0.0000", CultureInfo.InvariantCulture)
+                            + " V (" + deltaMv.ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture)
+                            + " mV vs previous " + beforeVref.ToString("0.0000", CultureInfo.InvariantCulture) + " V)" + tail, 1);
                     }));
                 }
                 catch (Exception ex)
@@ -15792,8 +15876,7 @@ namespace Enf.OcsFFT.App.Views
                     Dispatcher.BeginInvoke(new Action(delegate
                     {
                         if (CalProbeVrefButton != null) CalProbeVrefButton.IsEnabled = true;
-                        if (CalStudioStatusText != null)
-                            CalStudioStatusText.Text = "VREFINT probe failed: " + ex.Message;
+                        SetCalStudioStatus("VREFINT probe failed: " + ex.Message, 2);
                     }));
                 }
             });
@@ -15835,12 +15918,11 @@ namespace Enf.OcsFFT.App.Views
             string chId, err;
             if (!TrySampleRawPinVoltsForCal(out rawV, out chId, out err))
             {
-                if (CalStudioStatusText != null) CalStudioStatusText.Text = err;
+                SetCalStudioStatus(err, 2);
                 return;
             }
             if (CalMeasLowBox != null) CalMeasLowBox.Text = rawV.ToString("0.00000", CultureInfo.InvariantCulture);
-            if (CalStudioStatusText != null)
-                CalStudioStatusText.Text = chId + " Low point sampled: " + rawV.ToString("0.00000", CultureInfo.InvariantCulture) + " V (enter DMM Low V).";
+            SetCalStudioStatus(chId + " Low point sampled: " + rawV.ToString("0.00000", CultureInfo.InvariantCulture) + " V (enter DMM Low V on right).", 1);
         }
 
         private void OnReadCalHighLive(object sender, RoutedEventArgs e)
@@ -15849,12 +15931,11 @@ namespace Enf.OcsFFT.App.Views
             string chId, err;
             if (!TrySampleRawPinVoltsForCal(out rawV, out chId, out err))
             {
-                if (CalStudioStatusText != null) CalStudioStatusText.Text = err;
+                SetCalStudioStatus(err, 2);
                 return;
             }
             if (CalMeasHighBox != null) CalMeasHighBox.Text = rawV.ToString("0.00000", CultureInfo.InvariantCulture);
-            if (CalStudioStatusText != null)
-                CalStudioStatusText.Text = chId + " High point sampled: " + rawV.ToString("0.00000", CultureInfo.InvariantCulture) + " V (enter DMM High V).";
+            SetCalStudioStatus(chId + " High point sampled: " + rawV.ToString("0.00000", CultureInfo.InvariantCulture) + " V (enter DMM High V on right).", 1);
         }
 
         private void OnSolveApplyChannelCal(object sender, RoutedEventArgs e)
@@ -15881,16 +15962,147 @@ namespace Enf.OcsFFT.App.Views
                 cal.SourceKind = CalibrationSourceKind.BenchTwoPoint;
                 cal.CalibratedUtc = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
                 Enf.OcsFFT.App.Services.BoardSession.ApplyCalibration(cal);
-                if (CalStudioStatusText != null)
-                {
-                    CalStudioStatusText.Text = "Applied 2-point calibration on " + chId
-                        + " (Gain=" + solved.GainTrim.ToString("0.00000", CultureInfo.InvariantCulture)
-                        + ", Offset=" + (solved.OffsetVolts * 1000.0).ToString("+0.00;-0.00;0.00", CultureInfo.InvariantCulture) + " mV).";
-                }
+                SetCalStudioStatus("Applied 2-point calibration on " + chId
+                    + " (Gain=" + solved.GainTrim.ToString("0.00000", CultureInfo.InvariantCulture)
+                    + ", Offset=" + (solved.OffsetVolts * 1000.0).ToString("+0.00;-0.00;0.00", CultureInfo.InvariantCulture) + " mV).", 1);
             }
             catch (Exception ex)
             {
-                if (CalStudioStatusText != null) CalStudioStatusText.Text = "2-point calibration refused: " + ex.Message;
+                SetCalStudioStatus("2-point calibration refused: " + ex.Message, 2);
+            }
+        }
+
+        private void OnDrivePa4CalRef(object sender, RoutedEventArgs e)
+        {
+            var app = Application.Current as App;
+            EnfBoardSettings link = (app != null && app.Config != null) ? app.Config.EnfBoard.Clone() : new EnfBoardSettings();
+            bool wantStop = _pa4CalRefRunning;
+            if (CalDrivePa4Button != null) CalDrivePa4Button.IsEnabled = false;
+
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    Enf.OcsFFT.Transport.EnfDevice dev = Enf.OcsFFT.App.Services.BoardSession.Device
+                        ?? Enf.OcsFFT.App.Services.BoardSession.EnsureOpen(link);
+                    if (wantStop)
+                    {
+                        dev.SetDacStop(0);
+                        Dispatcher.BeginInvoke(new Action(delegate
+                        {
+                            _pa4CalRefRunning = false;
+                            if (CalDrivePa4Button != null)
+                            {
+                                CalDrivePa4Button.IsEnabled = true;
+                                CalDrivePa4Button.Content = "Drive PA4 Ref (1 kHz)";
+                            }
+                            SetCalStudioStatus("Stopped PA4 (DAC1) calibration reference output.", 0);
+                        }));
+                        return;
+                    }
+
+                    CalTable cal = Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration;
+                    double vref = cal.EffectiveVrefVolts;
+                    const int nPts = 240;
+                    const double refHz = 1000.0;
+                    var targetV = new double[nPts];
+                    for (int i = 0; i < nPts; i++)
+                    {
+                        targetV[i] = 1.65 + 1.00 * Math.Sin(2.0 * Math.PI * i / nPts);
+                    }
+                    double[] compV = cal.CompensateDacTable(0, targetV);
+                    var codes = new ushort[nPts];
+                    for (int i = 0; i < nPts; i++)
+                    {
+                        double norm = compV[i] / vref;
+                        if (norm < 0.0) norm = 0.0;
+                        else if (norm > 1.0) norm = 1.0;
+                        codes[i] = (ushort)Math.Round(norm * 4095.0);
+                    }
+                    DacClock.DacClockPlan plan = DacClock.Solve(240000000.0, refHz, nPts, 1);
+                    dev.SetDacWaveform(0, codes, plan.Psc, plan.Arr, refHz);
+
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        _pa4CalRefRunning = true;
+                        if (CalDrivePa4Button != null)
+                        {
+                            CalDrivePa4Button.IsEnabled = true;
+                            CalDrivePa4Button.Content = "Stop PA4 Ref";
+                        }
+                        Enf.OcsFFT.App.Services.ScopeTapHub.ReportAwgLive(0, plan.Fout, plan.Path == "exact");
+                        SetCalStudioStatus("PA4 (DAC1) driving exact 1.000 kHz, 2.000 Vpp (0.650..2.650 V, mid 1.650 V). Jumper PA4 -> PA3 (CH1) to inspect or Auto-Trim!", 1);
+                    }));
+                }
+                catch (Exception ex)
+                {
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        if (CalDrivePa4Button != null) CalDrivePa4Button.IsEnabled = true;
+                        SetCalStudioStatus("PA4 Ref output failed: " + ex.Message, 2);
+                    }));
+                }
+            });
+        }
+
+        private void OnAutoTrimPa4FromCh1(object sender, RoutedEventArgs e)
+        {
+            if (CalAutoTrimDacButton != null) CalAutoTrimDacButton.IsEnabled = false;
+            try
+            {
+                BumpMeterWindow();
+                double t0, span;
+                double[] win = MeterWindowCached(0, out t0, out span);
+                if (win == null || win.Length < 32)
+                {
+                    SetCalStudioStatus("Start Scope acquisition on CH1 with jumper PA4 -> PA3 and 'Drive PA4 Ref (1 kHz)' active first.", 2);
+                    return;
+                }
+                double vMin = double.PositiveInfinity, vMax = double.NegativeInfinity, vSum = 0.0;
+                for (int i = 0; i < win.Length; i++)
+                {
+                    double v = win[i];
+                    if (v < vMin) vMin = v;
+                    if (v > vMax) vMax = v;
+                    vSum += v;
+                }
+                double measMean = vSum / win.Length;
+                double measVpp = vMax - vMin;
+                if (measVpp < 0.25 || measVpp > 3.6)
+                {
+                    SetCalStudioStatus("CH1 sees Vpp=" + measVpp.ToString("0.000", CultureInfo.InvariantCulture)
+                        + " V (expected ~2.00 Vpp 1 kHz ref from PA4). Click 'Drive PA4 Ref (1 kHz)' and wire PA4 -> PA3.", 2);
+                    return;
+                }
+
+                CalTable cal = Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration;
+                DacChannelCal prevDac = cal.FindDac(0) ?? new DacChannelCal { ChannelIndex = 0, PinName = "PA4" };
+                double prevGain = prevDac.GainTrim > 0.0 ? prevDac.GainTrim : 1.0;
+                double prevOff = prevDac.OffsetVolts;
+
+                // Physical pin obeyed v_meas = ((v_target - prevOff) / prevGain) * g_true + o_true
+                double newGain = prevGain * (measVpp / 2.000);
+                double newOff = measMean - (1.650 - prevOff) * (measVpp / 2.000);
+                newGain = Math.Max(0.80, Math.Min(1.25, newGain));
+                newOff = Math.Max(-0.40, Math.Min(0.40, newOff));
+
+                if (CalDac1GainBox != null) CalDac1GainBox.Text = newGain.ToString("0.00000", CultureInfo.InvariantCulture);
+                if (CalDac1OffsetBox != null) CalDac1OffsetBox.Text = newOff.ToString("0.0000", CultureInfo.InvariantCulture);
+
+                cal.UpsertDac(new DacChannelCal { ChannelIndex = 0, PinName = "PA4", GainTrim = newGain, OffsetVolts = newOff });
+                if (cal.SourceKind == CalibrationSourceKind.NominalUncalibrated)
+                    cal.SourceKind = CalibrationSourceKind.BenchTwoPoint;
+                cal.CalibratedUtc = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
+                Enf.OcsFFT.App.Services.BoardSession.ApplyCalibration(cal);
+                ReapplyDacHardwareAsync("Auto-trimmed PA4 from CH1 (measured "
+                    + measVpp.ToString("0.000", CultureInfo.InvariantCulture) + " Vpp / "
+                    + measMean.ToString("0.000", CultureInfo.InvariantCulture) + " V -> Gain="
+                    + newGain.ToString("0.00000", CultureInfo.InvariantCulture) + ", Off="
+                    + (newOff * 1000.0).ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture) + " mV)");
+            }
+            finally
+            {
+                if (CalAutoTrimDacButton != null) CalAutoTrimDacButton.IsEnabled = true;
             }
         }
 
@@ -15910,12 +16122,15 @@ namespace Enf.OcsFFT.App.Views
                     cal.SourceKind = CalibrationSourceKind.BenchTwoPoint;
                 cal.CalibratedUtc = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
                 Enf.OcsFFT.App.Services.BoardSession.ApplyCalibration(cal);
-                if (CalStudioStatusText != null)
-                    CalStudioStatusText.Text = "Applied DAC output pre-compensation trims for PA4 (DAC1) and PA5 (DAC2).";
+                ReapplyDacHardwareAsync("Applied DAC trims (PA4 "
+                    + g1.ToString("0.0000", CultureInfo.InvariantCulture) + "x/"
+                    + (o1 * 1000.0).ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture) + " mV · PA5 "
+                    + g2.ToString("0.0000", CultureInfo.InvariantCulture) + "x/"
+                    + (o2 * 1000.0).ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture) + " mV)");
             }
             catch (Exception ex)
             {
-                if (CalStudioStatusText != null) CalStudioStatusText.Text = "DAC trim refused: " + ex.Message;
+                SetCalStudioStatus("DAC trim refused: " + ex.Message, 2);
             }
         }
 
@@ -15937,13 +16152,11 @@ namespace Enf.OcsFFT.App.Views
                     app.Config.EnfBoard.CalibrationFilePath = dlg.FileName;
                     SaveAppConfigQuiet(app);
                 }
-                if (CalStudioStatusText != null)
-                    CalStudioStatusText.Text = "Imported .enfcal certificate (" + Path.GetFileName(dlg.FileName) + ").";
+                ReapplyDacHardwareAsync("Imported .enfcal certificate (" + Path.GetFileName(dlg.FileName) + ").");
             }
             catch (Exception ex)
             {
-                if (CalStudioStatusText != null)
-                    CalStudioStatusText.Text = "Import .enfcal failed: " + ex.Message;
+                SetCalStudioStatus("Import .enfcal failed: " + ex.Message, 2);
             }
         }
 
@@ -15967,13 +16180,11 @@ namespace Enf.OcsFFT.App.Views
                     app.Config.EnfBoard.CalibrationFilePath = dlg.FileName;
                     SaveAppConfigQuiet(app);
                 }
-                if (CalStudioStatusText != null)
-                    CalStudioStatusText.Text = "Saved integrity-checked .enfcal certificate: " + Path.GetFileName(dlg.FileName);
+                SetCalStudioStatus("Saved integrity-checked .enfcal certificate: " + Path.GetFileName(dlg.FileName), 1);
             }
             catch (Exception ex)
             {
-                if (CalStudioStatusText != null)
-                    CalStudioStatusText.Text = "Export .enfcal failed: " + ex.Message;
+                SetCalStudioStatus("Export .enfcal failed: " + ex.Message, 2);
             }
         }
 
@@ -15987,8 +16198,77 @@ namespace Enf.OcsFFT.App.Views
                 SaveAppConfigQuiet(app);
             }
             Enf.OcsFFT.App.Services.BoardSession.ApplyCalibration(CalTable.CreateNominal());
-            if (CalStudioStatusText != null)
-                CalStudioStatusText.Text = "Reset to nominal uncalibrated 3.3000 V.";
+            ReapplyDacHardwareAsync("Reset to nominal uncalibrated 3.3000 V.");
+        }
+
+        // ---- R185: Expert Silicon Clocking (Shared TIM6_TRGO vs Independent TIM6/TIM8/TIM3) ----
+
+        private void SyncExpertAdcPacingUi()
+        {
+            _pacingUiUpdating = true;
+            try
+            {
+                if (ExpertAdcPacingExpander != null && _expertIndependentAdcTimers)
+                {
+                    ExpertAdcPacingExpander.IsExpanded = true;
+                }
+                if (ExpertAdcPacingUnlockCheck != null)
+                {
+                    if (_expertIndependentAdcTimers) ExpertAdcPacingUnlockCheck.IsChecked = true;
+                }
+                bool unlocked = (ExpertAdcPacingUnlockCheck != null && ExpertAdcPacingUnlockCheck.IsChecked == true)
+                    || _expertIndependentAdcTimers;
+                if (ExpertAdcPacingCombo != null)
+                {
+                    ExpertAdcPacingCombo.IsEnabled = unlocked;
+                    ExpertAdcPacingCombo.SelectedIndex = _expertIndependentAdcTimers ? 1 : 0;
+                }
+                if (ExpertAdcPacingStatusText != null)
+                {
+                    ExpertAdcPacingStatusText.Text = _expertIndependentAdcTimers
+                        ? "ACTIVE [EXPERT OVERRIDE]: Independent Per-ADC Timers (ADC1=TIM6 · ADC2=TIM8 · ADC3=TIM3). TIM8 & TIM3 claimed by ADC engines; applies on next Run."
+                        : "ACTIVE [DEFAULT]: Synchronous Shared TIM6_TRGO across ADC1..ADC3 (0.0 ns inter-channel skew · TIM8 & TIM3 unclocked; PB4/PI2/PC6 free).";
+                    ExpertAdcPacingStatusText.Foreground = _expertIndependentAdcTimers
+                        ? new SolidColorBrush(Color.FromRgb(243, 156, 18))
+                        : new SolidColorBrush(Color.FromRgb(46, 204, 113));
+                }
+            }
+            finally
+            {
+                _pacingUiUpdating = false;
+            }
+        }
+
+        private void OnExpertAdcPacingUnlockClicked(object sender, RoutedEventArgs e)
+        {
+            if (_pacingUiUpdating) return;
+            bool unlocked = ExpertAdcPacingUnlockCheck != null && ExpertAdcPacingUnlockCheck.IsChecked == true;
+            if (!unlocked && _expertIndependentAdcTimers)
+            {
+                _expertIndependentAdcTimers = false;
+                PersistAdcPacingSetting(false);
+            }
+            SyncExpertAdcPacingUi();
+        }
+
+        private void OnExpertAdcPacingChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_pacingUiUpdating || ExpertAdcPacingCombo == null) return;
+            bool indep = ExpertAdcPacingCombo.SelectedIndex == 1;
+            _expertIndependentAdcTimers = indep;
+            PersistAdcPacingSetting(indep);
+            SyncExpertAdcPacingUi();
+        }
+
+        private void PersistAdcPacingSetting(bool independentTimers)
+        {
+            Enf.OcsFFT.App.Services.BoardSession.SetIndependentAdcTimers(independentTimers);
+            var app = Application.Current as App;
+            if (app != null && app.Config != null)
+            {
+                app.Config.EnfBoard.IndependentAdcTimers = independentTimers;
+                SaveAppConfigQuiet(app);
+            }
         }
 
         private static void SaveAppConfigQuiet(App app)

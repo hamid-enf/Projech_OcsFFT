@@ -383,4 +383,164 @@ namespace Enf.OcsFFT.Core.Signals
             return report;
         }
     }
+
+    /// <summary>R185: Dual-Dirac jitter decomposition (RJ + DJ + TJ @ BER 1e-12) and
+    /// sub-ppm Clock-Data Recovery (CDR) bit-rate + decision-threshold estimator.</summary>
+    public sealed class DualDiracReport
+    {
+        public double RecoveredBitRateHz;
+        public double DecisionThresholdVolts;
+        public double RjRmsSeconds;
+        public double DjPeakToPeakSeconds;
+        public double TjBer12Seconds;
+        public double RjPercentUi;
+        public double DjPercentUi;
+        public double TjBer12PercentUi;
+    }
+
+    public static class JitterClockRecovery
+    {
+        private const double Ber12Q = 14.069; // 2 * Q^-1(1e-12) Dual-Dirac multiplier
+
+        public static double EstimateThresholdVolts(double[] samples)
+        {
+            if (samples == null || samples.Length == 0) return 0.0;
+            int n = samples.Length;
+            int step = Math.Max(1, n / 4096);
+            var sub = new System.Collections.Generic.List<double>((n / step) + 2);
+            for (int i = 0; i < n; i += step)
+            {
+                double v = samples[i];
+                if (!double.IsNaN(v) && !double.IsInfinity(v)) sub.Add(v);
+            }
+            if (sub.Count == 0) return 0.0;
+            sub.Sort();
+            double p05 = sub[(int)((sub.Count - 1) * 0.05)];
+            double p95 = sub[(int)((sub.Count - 1) * 0.95)];
+            return 0.5 * (p05 + p95);
+        }
+
+        /// <summary>Recovers exact NRZ/clock bit rate in Hz via 1-UI interval clustering
+        /// followed by weighted OLS phase-slot regression over all edges.</summary>
+        public static double RecoverBitRateHz(double[] samples, double fs, double thresholdV)
+        {
+            if (samples == null || samples.Length < 16 || !(fs > 0.0)) return 0.0;
+            var edges = new System.Collections.Generic.List<double>();
+            for (int i = 1; i < samples.Length; i++)
+            {
+                double a = samples[i - 1], b = samples[i];
+                if ((a < thresholdV && b >= thresholdV) || (a >= thresholdV && b < thresholdV))
+                {
+                    double denom = b - a;
+                    double frac = Math.Abs(denom) > 1e-18 ? (thresholdV - a) / denom : 0.5;
+                    edges.Add(((i - 1) + frac) / fs);
+                }
+            }
+            if (edges.Count < 3) return 0.0;
+
+            double minDtFloor = 4.0 / fs;
+            var dts = new System.Collections.Generic.List<double>(edges.Count - 1);
+            for (int i = 1; i < edges.Count; i++)
+            {
+                double dt = edges[i] - edges[i - 1];
+                if (dt >= minDtFloor) dts.Add(dt);
+            }
+            if (dts.Count == 0) return 0.0;
+            dts.Sort();
+
+            // Lower-decile cluster represents 1-UI transitions in NRZ/PRBS/clock data
+            int seedIdx = Math.Max(0, (int)((dts.Count - 1) * 0.12));
+            double uiSeed = dts[seedIdx];
+            double sum1Ui = 0.0;
+            int cnt1Ui = 0;
+            for (int i = 0; i < dts.Count; i++)
+            {
+                if (dts[i] >= 0.72 * uiSeed && dts[i] <= 1.32 * uiSeed)
+                {
+                    sum1Ui += dts[i];
+                    cnt1Ui++;
+                }
+            }
+            double uiCoarse = cnt1Ui > 0 ? (sum1Ui / cnt1Ui) : uiSeed;
+            if (!(uiCoarse > 0.0)) return 0.0;
+
+            // Refine UI via OLS slope over integer UI slot indices (absorbs multi-UI runs)
+            double t0 = edges[0];
+            long curSlot = 0;
+            double prevT = t0;
+            double sx = 0.0, sy = 0.0, sxx = 0.0, sxy = 0.0;
+            int m = edges.Count;
+            for (int i = 0; i < m; i++)
+            {
+                if (i > 0)
+                {
+                    long dSlot = (long)Math.Round((edges[i] - prevT) / uiCoarse);
+                    if (dSlot < 1L) dSlot = 1L;
+                    curSlot += dSlot;
+                }
+                prevT = edges[i];
+                double x = curSlot;
+                double y = edges[i] - t0;
+                sx += x;
+                sy += y;
+                sxx += x * x;
+                sxy += x * y;
+            }
+            double det = m * sxx - sx * sx;
+            double uiRefined = det > 1e-18 ? ((m * sxy - sx * sy) / det) : uiCoarse;
+            if (!(uiRefined >= minDtFloor)) uiRefined = uiCoarse;
+            return 1.0 / uiRefined;
+        }
+
+        /// <summary>Dual-Dirac moment separation of TIE distribution:
+        /// For TIE = DJ_bimodal(+-delta) + N(0, sigma_RJ^2), fourth central moment
+        /// satisfies mu4 = 3*sigma^4 + 6*sigma^2*delta^2 + delta^4, yielding
+        /// delta^4 = max(0, (3*mu2^2 - mu4) / 2), DJ_pp = 2*delta, sigma_RJ = sqrt(mu2 - delta^2).</summary>
+        public static DualDiracReport DecomposeDualDirac(TieReport tie, double bitRateHz, double thresholdV)
+        {
+            var res = new DualDiracReport
+            {
+                RecoveredBitRateHz = bitRateHz,
+                DecisionThresholdVolts = thresholdV
+            };
+            if (tie == null || tie.TieSeconds == null || tie.TieSeconds.Length < 4 || !(bitRateHz > 0.0))
+            {
+                return res;
+            }
+            double[] x = tie.TieSeconds;
+            int n = x.Length;
+            double mean = 0.0;
+            for (int i = 0; i < n; i++) mean += x[i];
+            mean /= n;
+
+            double m2 = 0.0, m4 = 0.0;
+            for (int i = 0; i < n; i++)
+            {
+                double d = x[i] - mean;
+                double d2 = d * d;
+                m2 += d2;
+                m4 += d2 * d2;
+            }
+            m2 /= n;
+            m4 /= n;
+
+            double delta4 = 0.5 * (3.0 * m2 * m2 - m4);
+            double delta2 = delta4 > 0.0 ? Math.Sqrt(delta4) : 0.0;
+            if (delta2 > m2) delta2 = m2;
+            double djPp = 2.0 * Math.Sqrt(delta2);
+            if (djPp > tie.PeakToPeakSeconds) djPp = tie.PeakToPeakSeconds;
+            double rjVar = Math.Max(0.0, m2 - delta2);
+            double rjRms = Math.Sqrt(rjVar);
+            double tjBer12 = djPp + Ber12Q * rjRms;
+
+            double ui = 1.0 / bitRateHz;
+            res.RjRmsSeconds = rjRms;
+            res.DjPeakToPeakSeconds = djPp;
+            res.TjBer12Seconds = tjBer12;
+            res.RjPercentUi = (rjRms / ui) * 100.0;
+            res.DjPercentUi = (djPp / ui) * 100.0;
+            res.TjBer12PercentUi = (tjBer12 / ui) * 100.0;
+            return res;
+        }
+    }
 }

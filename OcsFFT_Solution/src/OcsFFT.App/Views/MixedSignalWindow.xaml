@@ -260,21 +260,28 @@
                                 </StackPanel>
                             </GroupBox>
 
-                            <!-- ========== 2. DYNAMIC CROSS-DOMAIN MATH (+ Add Math) ========== -->
-                            <GroupBox x:Name="MathDockSection" Header="CROSS-DOMAIN MATH STUDIO" Margin="0,0,0,8">
+                            <!-- ========== 2. DYNAMIC CROSS-DOMAIN MATH & SIGNAL PEELER STUDIO ========== -->
+                            <GroupBox x:Name="MathDockSection" Header="MATH &amp; INVERSE SIGNAL PEELER STUDIO" Margin="0,0,0,8">
                                 <StackPanel>
-                                    <Grid Margin="0,0,0,5">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock FontSize="10.5" VerticalAlignment="Center" TextWrapping="Wrap"
-                                                   Foreground="{DynamicResource Brush.TextDim}"
-                                                   Text="Combine Analog (CH1..4), Digital (D0..12 = 0/3.3V), &amp; Math with live impact deltas:" />
-                                        <Button x:Name="AddMathButton" Grid.Column="1" Content="+ Add Math"
-                                                MinWidth="84" Height="25" Margin="6,0,0,0" FontWeight="SemiBold"
-                                                Click="OnAddMathChannel" />
-                                    </Grid>
+                                    <TextBlock FontSize="10.5" TextWrapping="Wrap" Margin="0,0,0,5"
+                                               Foreground="{DynamicResource Brush.TextDim}"
+                                               Text="Combine Analog/Digital/Math OR peel/filter/decode composite AM/FM/PSK/Tone layers with automatic phase lock:" />
+                                    <WrapPanel Margin="0,0,0,6">
+                                        <Button x:Name="AddMathButton" Content="+ Add Math"
+                                                MinWidth="78" Height="24" Margin="0,0,4,3" FontSize="10.5" FontWeight="SemiBold"
+                                                Click="OnAddMathChannel"
+                                                ToolTip="Add a cross-domain algebra/gate/calculus Math channel (M1..M6)." />
+                                        <Button x:Name="AddPeelerButton" Content="+ Peel / Decode"
+                                                MinWidth="96" Height="24" Margin="0,0,4,3" FontSize="10.5" FontWeight="SemiBold"
+                                                Background="#FF192B22" Foreground="#FF8CE99A" BorderBrush="#FF3B7A4B"
+                                                Click="OnAddPeelerChannel"
+                                                ToolTip="Add an adaptive phase-locked Signal Peeler, Zero-Phase Filter (filtfilt 0°), or AM/FM/BPSK/ASK Decoder stage (chains CH1 -> M1 -> M2 -> M3)." />
+                                        <Button x:Name="DemoPeelerButton" Content="Demo: AM+FM+BPSK"
+                                                MinWidth="112" Height="24" Margin="0,0,0,3" FontSize="10.5" FontWeight="SemiBold"
+                                                Background="#FF192430" Foreground="#FF7EE8FA" BorderBrush="#FF2B5B70"
+                                                Click="OnLoadPeelerCompositeDemo"
+                                                ToolTip="Synthesize a 3-layer composite (AM 28.35 kHz + FM 52 kHz + BPSK 12.12 kHz with unknown phases) and peel + Costas-decode it step by step across M1..M3!" />
+                                    </WrapPanel>
                                     <StackPanel x:Name="MathCardsPanel" />
                                 </StackPanel>
                             </GroupBox>

@@ -500,14 +500,35 @@ namespace Enf.OcsFFT.Transport
             _calibration = copy;
         }
 
-        /// <summary>R184: queries GET_INFO on demand to refresh silicon VREFINT VDDA (tag 0x48) and returns MeasuredVrefVolts.</summary>
+        /// <summary>R184/R185: queries GET_INFO on demand to refresh silicon VREFINT VDDA (tag 0x48).
+        /// On R185 firmware, cached VREFINT is returned without interrupting streaming; on R184 firmware
+        /// where ADC3 busy caused 0 uV during streaming, transparently pauses/queries/resumes.</summary>
         public double RefreshSiliconVref()
         {
             EnfCtlResponse info = SendCommand(EnfProtocol.CmdGetInfo, null, _options.CommandTimeoutMs, 2);
             RequireOk(info, "GET_INFO");
             string fw;
-            lock (_gate) { fw = _caps != null ? _caps.Firmware : ""; }
+            bool wasStreaming;
+            lock (_gate)
+            {
+                fw = _caps != null ? _caps.Firmware : "";
+                wasStreaming = (_state == DeviceState.Streaming);
+            }
             DeviceCapabilities refreshed = BuildCapabilities(info.Body, fw);
+            if (refreshed.MeasuredVrefVolts <= 0.0 && wasStreaming)
+            {
+                Stop();
+                try
+                {
+                    info = SendCommand(EnfProtocol.CmdGetInfo, null, _options.CommandTimeoutMs, 2);
+                    RequireOk(info, "GET_INFO");
+                    refreshed = BuildCapabilities(info.Body, fw);
+                }
+                finally
+                {
+                    Start();
+                }
+            }
             lock (_gate)
             {
                 if (_caps != null) _caps.MeasuredVrefVolts = refreshed.MeasuredVrefVolts;
@@ -515,6 +536,16 @@ namespace Enf.OcsFFT.Transport
             }
             return refreshed.MeasuredVrefVolts;
         }
+
+        // R185: false = synchronous Shared TIM6_TRGO across ADC1..ADC3 (default); true = Expert Independent TIM6/TIM8/TIM3.
+        private volatile bool _independentAdcTimers;
+        private volatile bool _lastAdcPacingEchoed;
+        public bool IndependentAdcTimers
+        {
+            get { return _independentAdcTimers; }
+            set { _independentAdcTimers = value; }
+        }
+        public bool LastAdcPacingEchoed { get { return _lastAdcPacingEchoed; } }
 
         public event EventHandler<DeviceDataEventArgs> DataAvailable;
         public event EventHandler<DeviceErrorEventArgs> Error;
@@ -802,7 +833,8 @@ namespace Enf.OcsFFT.Transport
                 Transfer = transferMode,
                 K = decimK,   // R282: the wire's decimation ratio (the old K=1 rode below — CS1912, his compiler again)
                 VrefUv = calVrefUv,
-                SampleTimeX10 = smpX10
+                SampleTimeX10 = smpX10,
+                AdcPacing = _independentAdcTimers ? (byte)1 : (byte)0
             };
             EnfCtlResponse response = SendCommand(EnfProtocol.CmdSetAcqConfig,
                 config.BuildSetPayload(), _options.CommandTimeoutMs, 2);
@@ -846,6 +878,7 @@ namespace Enf.OcsFFT.Transport
                     (why ?? "values differ from the request") +
                     ") — a stale cached answer is suspected; re-Configure.");
             }
+            _lastAdcPacingEchoed = echoed.AdcPacingEchoed;
             // R278: the sample time's echo is OPTIONAL — an old flash
             // skips the tag and keeps its 8.5-cycle hardcode (flagged,
             // never fatal: a working board must keep working); a new
@@ -1068,6 +1101,7 @@ namespace Enf.OcsFFT.Transport
                 echo = VerifyDacEcho(response, codes.Length, psc, arr, sent,
                     sent == codes.Length);
             }
+            RecordActiveDacSession(channel, codes, psc, arr, targetHz);
             return echo;
         }
 
@@ -1089,6 +1123,7 @@ namespace Enf.OcsFFT.Transport
             EnfCtlResponse response = SendCommand(EnfProtocol.CmdSetDac,
                 EnfDacWave.BuildStopPayload(channel), _options.CommandTimeoutMs, 2);
             RequireOk(response, "SET_DAC (stop)");
+            ClearActiveDacSession(channel);
         }
 
         /// <summary>R118 (his dual-DAC bench: channels applied seconds
@@ -2611,6 +2646,105 @@ namespace Enf.OcsFFT.Transport
             }
             EventHandler<DeviceErrorEventArgs> handler = Error;
             if (handler != null) handler(this, new DeviceErrorEventArgs(message, ex));
+        }
+
+        // ---- R185: Live Active DAC Target-Voltage Cache for Instant Calibration Re-Push ----
+        private readonly double[][] _dacActiveTargetVolts = new double[2][];
+        private readonly int[] _dacActivePsc = new int[2];
+        private readonly int[] _dacActiveArr = new int[2];
+        private readonly double[] _dacActiveHz = new double[2];
+        private bool _reapplyingDacCal;
+
+        private void RecordActiveDacSession(int channel, ushort[] codes, int psc, int arr, double targetHz)
+        {
+            if (_reapplyingDacCal || channel < 0 || channel > 1 || codes == null) return;
+            CalTable cal = _calibration;
+            double vref = cal != null ? cal.EffectiveVrefVolts : _options.VrefVolts;
+            if (!(vref > 0.1)) vref = EnfVolts.DefaultVref;
+            DacChannelCal dCal = cal != null ? cal.FindDac(channel) : null;
+            double gain = (dCal != null && dCal.GainTrim > 0.0) ? dCal.GainTrim : 1.0;
+            double off = dCal != null ? dCal.OffsetVolts : 0.0;
+
+            var targetV = new double[codes.Length];
+            for (int i = 0; i < codes.Length; i++)
+            {
+                double vComp = (codes[i] / 4095.0) * vref;
+                targetV[i] = vComp * gain + off;
+            }
+            lock (_gate)
+            {
+                _dacActiveTargetVolts[channel] = targetV;
+                _dacActivePsc[channel] = psc;
+                _dacActiveArr[channel] = arr;
+                _dacActiveHz[channel] = targetHz;
+            }
+        }
+
+        private void ClearActiveDacSession(int channel)
+        {
+            if (channel < 0 || channel > 1) return;
+            lock (_gate)
+            {
+                _dacActiveTargetVolts[channel] = null;
+            }
+        }
+
+        /// <summary>R185: re-encodes and re-pushes any currently active DAC channel(s) using the
+        /// newly applied CalTable so physical PA4/PA5 output shifts in real time on click.</summary>
+        public int ReapplyActiveDacCalibration()
+        {
+            double[][] snapVolts = new double[2][];
+            int[] snapPsc = new int[2];
+            int[] snapArr = new int[2];
+            double[] snapHz = new double[2];
+            lock (_gate)
+            {
+                if (_state == DeviceState.Disconnected) return 0;
+                for (int c = 0; c < 2; c++)
+                {
+                    snapVolts[c] = _dacActiveTargetVolts[c];
+                    snapPsc[c] = _dacActivePsc[c];
+                    snapArr[c] = _dacActiveArr[c];
+                    snapHz[c] = _dacActiveHz[c];
+                }
+            }
+            CalTable cal = _calibration;
+            double vref = cal != null ? cal.EffectiveVrefVolts : _options.VrefVolts;
+            if (!(vref > 0.1)) vref = EnfVolts.DefaultVref;
+
+            int pushed = 0;
+            _reapplyingDacCal = true;
+            try
+            {
+                for (int c = 0; c < 2; c++)
+                {
+                    double[] targetV = snapVolts[c];
+                    if (targetV == null || targetV.Length < 16) continue;
+                    DacChannelCal dCal = cal != null ? cal.FindDac(c) : null;
+                    double invGain = (dCal != null && dCal.GainTrim > 0.0) ? (1.0 / dCal.GainTrim) : 1.0;
+                    double off = dCal != null ? dCal.OffsetVolts : 0.0;
+                    var codes = new ushort[targetV.Length];
+                    for (int i = 0; i < targetV.Length; i++)
+                    {
+                        double vComp = (targetV[i] - off) * invGain;
+                        double norm = vComp / vref;
+                        if (norm < 0.0) norm = 0.0;
+                        else if (norm > 1.0) norm = 1.0;
+                        codes[i] = (ushort)Math.Round(norm * 4095.0);
+                    }
+                    SetDacWaveform(c, codes, snapPsc[c], snapArr[c], snapHz[c]);
+                    pushed++;
+                }
+                if (pushed == 2)
+                {
+                    try { SetDacSync(); } catch { }
+                }
+            }
+            finally
+            {
+                _reapplyingDacCal = false;
+            }
+            return pushed;
         }
 
         private struct PendingFrame

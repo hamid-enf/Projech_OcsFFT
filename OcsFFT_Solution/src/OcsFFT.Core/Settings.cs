@@ -406,6 +406,8 @@ namespace Enf.OcsFFT.Core
         public string CalibrationFilePath = "";
         /// <summary>R184: when true and no .enfcal overrides it, automatically adopt STM32H743 silicon VREFINT VDDA readout.</summary>
         public bool UseSiliconVrefInt = true;
+        /// <summary>R185: expert override for independent per-ADC timers (TIM6/TIM8/TIM3); false = synchronous Shared TIM6_TRGO across ADC1..ADC3.</summary>
+        public bool IndependentAdcTimers = false;
 
         public EnfBoardSettings Clone()
         {
@@ -424,7 +426,8 @@ namespace Enf.OcsFFT.Core
                 { "dest_port", DestPort },
                 { "source_ip", SourceIp ?? "" },
                 { "calibration_file_path", CalibrationFilePath ?? "" },
-                { "use_silicon_vrefint", UseSiliconVrefInt }
+                { "use_silicon_vrefint", UseSiliconVrefInt },
+                { "independent_adc_timers", IndependentAdcTimers }
             };
         }
 
@@ -468,6 +471,7 @@ namespace Enf.OcsFFT.Core
             }
             e.CalibrationFilePath = Dicts.AsString(dict, "calibration_file_path", "").Trim();
             e.UseSiliconVrefInt = Dicts.AsBool(dict, "use_silicon_vrefint", true);
+            e.IndependentAdcTimers = Dicts.AsBool(dict, "independent_adc_timers", false);
             return e;
         }
     }

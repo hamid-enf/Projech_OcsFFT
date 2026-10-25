@@ -78,6 +78,12 @@ extern "C" {
  * DAC/AWG, boot TestTones (DMA1), and PWM/Pattern (DMA2 + SDRAM) engines so
  * the Logic Analyzer owns DMA2 + SDRAM exclusively up to 20 MS/s. */
 #define ENF_CMD_LOGIC_MAXPERF 0x20
+/* R185: continuous circular-DMA Logic Analyzer Live streaming:
+ *   LOGIC_STREAM_ARM  (0x21) start TIM4 + DMA2 in DMA_CIRCULAR mode -> echo
+ *   LOGIC_STREAM_READ (0x22) [pairs u16] -> [dropped u32] (+ LogicBlock when samples > 0)
+ * Never stops TIM4 between frames; eliminates the 65,504-sample single-shot gap. */
+#define ENF_CMD_LOGIC_STREAM_ARM  0x21
+#define ENF_CMD_LOGIC_STREAM_READ 0x22
 
 /* status codes */
 #define ENF_ST_OK            0x00
@@ -281,6 +287,13 @@ extern "C" {
 #define ENF_TAG_PAT_E_RECEIVED 0x4F  /* u16: words stored so far (progress) */
 #define ENF_TAG_PAT_E_SUM      0x50  /* u32: FNV-1a over the stored words' LE bytes */
 #define ENF_TAG_PAT_E_RUNNING  0x51  /* u8 */
+/* R185: ADC silicon pacing architecture (SET_ACQ_CONFIG / echo):
+ *   0 = Synchronous Shared TIM6_TRGO across ADC1+ADC2+ADC3 (0 ns skew, frees TIM8 & TIM3 — DEFAULT)
+ *   1 = Expert Independent Per-ADC Pacers (ADC1->TIM6, ADC2->TIM8, ADC3->TIM3)
+ * Omitted from canonical echo when 0 so default SET_ACQ_CONFIG stays byte-exact with R278 goldens. */
+#define ENF_TAG_ADC_PACING     0x52  /* u8: 0 = Shared TIM6_TRGO (default), 1 = Independent TIM6/8/3 */
+#define ENF_ADC_PACING_SHARED_TIM6 0u
+#define ENF_ADC_PACING_INDEPENDENT 1u
 
 /* ---- R148: descriptor v2 (GET_INFO, additive — old hosts skip them) ---
  * «هر برد خودش رو معرفی کنه» (docs/PWM_DIO_ANALYSIS §4): the board
@@ -441,6 +454,7 @@ void     ENF_LogicDefaults(ENF_LogicConfig *cfg);
 uint8_t  ENF_LogicCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len);
 uint16_t ENF_LogicEcho(const ENF_LogicConfig *cfg, uint8_t *out, uint16_t cap);
 uint8_t  ENF_LogicArm(ENF_Device *dev);
+uint8_t  ENF_LogicStreamArm(ENF_Device *dev);
 uint8_t  ENF_LogicStop(ENF_Device *dev);
 uint32_t ENF_LogicCompact(const uint16_t *words, uint32_t count,
                           uint16_t *out_index, uint16_t *out_word,
@@ -573,6 +587,17 @@ typedef struct ENF_Port {
      * hook returning VDDA in microvolts (0 = unavailable/unmeasured). Appended
      * LAST (the R118 law) so every positional ENF_Port initializer stays valid. */
     uint32_t (*vref_measure_uv)(void *ctx);
+    /* R185: optional ADC timer pacing selector (shared_tim6 != 0 -> synchronous
+     * TIM6_TRGO across ADC1+ADC2+ADC3, freeing TIM8 & TIM3; 0 -> independent
+     * TIM6/TIM8/TIM3 per ADC). Appended LAST (the R118 law). */
+    void     (*engine_set_pacing)(void *ctx, uint8_t shared_tim6);
+    /* R185: optional continuous circular-DMA Logic Analyzer Live streaming
+     * hooks (DMA_CIRCULAR without stopping TIM4 between reads). Appended LAST. */
+    int      (*logic_stream_start)(void *ctx, uint32_t rate_hz, uint32_t depth,
+                                   uint16_t groups);
+    uint16_t (*logic_stream_read)(void *ctx, uint16_t *out, uint16_t cap,
+                                  uint32_t *dropped_out);
+    void     (*logic_stream_consume)(void *ctx, uint16_t count);
 } ENF_Port;
 
 /* R184: exact rounded 64-bit integer VDDA calculation from ST factory
@@ -614,6 +639,7 @@ typedef struct {
                                * cycle; 85 = 8.5 cycles = the hardcoded
                                * P1 default, so old hosts and old flashes
                                * agree bit-for-bit at the default */
+    uint8_t  adc_pacing;      /* R185: 0 = Shared TIM6_TRGO (default), 1 = Independent TIM6/TIM8/TIM3 */
 } ENF_Config;
 
 /* ---- R280: the on-board FFT (his FFTA library) --------------------------

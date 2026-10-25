@@ -199,6 +199,9 @@ namespace Enf.OcsFFT.Transport
         public const byte CmdLogicStop = 0x1E;
         public const byte CmdLogicBlock = 0x1F;
         public const byte CmdLogicMaxPerf = 0x20; // R174.12: hardware Max-Performance quiesce ([enable u8])
+        public const byte CmdLogicStreamArm = 0x21;  // R185: continuous circular-DMA LA live stream arm
+        public const byte CmdLogicStreamRead = 0x22; // R185: gapless unread slice [dropped u32 LE][LogicBlock]
+        public const byte TagAdcPacing = 0x52;       // R185: 0 = Shared TIM6_TRGO (default, omitted), 1 = Independent TIM6/8/3
 
         public const byte CmdSetPwm = 0x19;
         public const byte TagPwmOutput = 0x38;       // u8: output index (the descriptor's row)
@@ -1058,6 +1061,9 @@ namespace Enf.OcsFFT.Transport
         public bool SampleTimeEchoed;
         /// <summary>R184: optional calibrated Vref+ in microvolts (0 = omit TLV so nominal 3.300 V payload stays byte-exact).</summary>
         public uint VrefUv;
+        /// <summary>R185: 0 = Shared TIM6_TRGO across ADC1..ADC3 (default, omitted on wire for golden parity); 1 = Independent TIM6/TIM8/TIM3.</summary>
+        public byte AdcPacing;
+        public bool AdcPacingEchoed;
 
         /// <summary>The SET_ACQ_CONFIG payload (the six value
         /// TLVs — the R278 TagSampleTime rides last).</summary>
@@ -1108,7 +1114,12 @@ namespace Enf.OcsFFT.Transport
                 // tag by its own config law; a new one arms the SMPR
                 // register with it. u16 tenths-of-a-cycle, self-
                 // describing (no shared index table to drift).
-                EnfProtocol.TlvU16(EnfProtocol.TagSampleTime, (ushort)SampleTimeX10)
+                EnfProtocol.TlvU16(EnfProtocol.TagSampleTime, (ushort)SampleTimeX10),
+                // R185: send TagAdcPacing (0x52) only when non-default (1 = Independent TIM6/8/3)
+                // so Shared TIM6_TRGO (0) keeps all R278..R184 SET_ACQ_CONFIG golden frames byte-exact.
+                AdcPacing == 0
+                    ? null
+                    : EnfProtocol.TlvU8(EnfProtocol.TagAdcPacing, AdcPacing)
             };
             int total = 0;
             for (int i = 0; i < tlvs.Count; i++)
@@ -1186,6 +1197,12 @@ namespace Enf.OcsFFT.Transport
             {
                 cfg.SampleTimeX10 = v[0] | (v[1] << 8);
                 cfg.SampleTimeEchoed = true;
+            }
+            if (EnfProtocol.TryFindTlv(tlvs, EnfProtocol.TagAdcPacing, out v)
+                && v.Length >= 1)
+            {
+                cfg.AdcPacing = v[0];
+                cfg.AdcPacingEchoed = true;
             }
             parsed = cfg;
             return true;

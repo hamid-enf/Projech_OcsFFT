@@ -98,7 +98,10 @@ namespace Enf.OcsFFT.App.Views
         /// record itself is as deep as the budget; the chart is a WINDOW on
         /// it (the Saleae/Logic rule: a live view shows "now").</summary>
         private const int LiveViewSamples = 32768;
-        private const int LiveTickMs = 100;
+        private const int LiveTickMs = 33; // R185: 30 FPS smooth live display (throttled stats + 1-pass viewport emit)
+        private volatile bool _liveStreamGapless;
+        private long _liveStreamOverruns;
+        private long _lastLiveStatsMs;
         /// <summary>R174.1 (his verdict: «نمودار ریال‌تایم خودش جلو نمی‌ره …
         /// باید بکشمش جلو» + «تا زمانی که ۴ تا عقب/جلو نکردم، خودش باید بره
         /// جلو؛ وقتی دستکاری کردم وایسه؛ End برش گردونه به ریال‌تایم»):
@@ -2656,6 +2659,9 @@ namespace Enf.OcsFFT.App.Views
             _liveFollow = true;
             _liveWindowSeconds = 0.0;
             _liveRunning = true;
+            _liveStreamGapless = false;
+            _liveStreamOverruns = 0;
+            _lastLiveStatsMs = -1000;
             _rawSegmentLength = 0;
             _rawSegmentOffset = 0;
             _rawSegmentStarts = null;
@@ -2682,13 +2688,13 @@ namespace Enf.OcsFFT.App.Views
             _liveWorker.Start();
             string portLabel = _liveGroups == 1 ? "7 lanes (Port H only)"
                 : (_liveGroups == 2 ? "6 lanes (Port D only)" : "13 lanes (7 Port H + 6 Port D)");
-            HintText.Text = "Live: pulling records from the board into a " + BudgetText()
+            HintText.Text = "Live: gapless circular-DMA streaming into a " + BudgetText()
                 + " host-side ring at " + (_liveRate / 1000000.0).ToString("0.###", CultureInfo.InvariantCulture)
-                + " MS/s, " + portLabel + ". Press \u25a0 Stop to freeze the record for decoding and markers.";
+                + " MS/s, " + portLabel + ". Press \u25a0 Stop to freeze the unbroken record for decoding and markers.";
         }
 
-        /// <summary>The worker: one record per cycle, appended to the ring.
-        /// Nothing here touches the UI — the timer paints.</summary>
+        /// <summary>The worker: continuous circular-DMA stream on R185+ firmware
+        /// (falls back cleanly to burst capture on older flash). Nothing here touches the UI.</summary>
         private void LiveLoop()
         {
             Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.Device;
@@ -2697,39 +2703,92 @@ namespace Enf.OcsFFT.App.Views
             {
                 int liveGroups = _liveGroups;
                 int depthMax = board.QueryLogicDepthMax(liveGroups);
-                // R174.1 (his report: «چه عمق ۱۰۰۰۰ بذارم چه هر چی، باز همون
-                // ۳۲ میلی‌ثانیه»): the live loop ignored the depth combo and
-                // always armed the board's whole budget, so every run lasted
-                // budget/rate whatever the user chose. The user's depth is
-                // the request; the board's own ceiling is the clamp.
                 int chunk = LogicLaws.LiveChunk(_liveRequestedDepth, depthMax);
                 _liveChunk = chunk;
-                // R179: configure TIM4 + DMA2 ONCE for the whole Live session
-                // (never re-send SET_LOGIC(1000,16) + SET_LOGIC on every frame!)
-                // and adopt the exact 240 MHz integer-divisor rate echoed by silicon.
                 Enf.OcsFFT.Transport.EnfDevice.EnfLogicCapture session =
                     board.ConfigureLogicLive(_liveRate, _liveChunk, liveGroups);
                 if (session.Depth > 0) _liveChunk = session.Depth;
                 if (session.ActualRateHz > 0) _liveRate = session.ActualRateHz;
-                int settleMs = LogicLaws.SettleMsFor(_liveChunk, _liveRate);
-                while (!_liveStop)
+
+                string streamRefusal;
+                bool streamArmed = board.TryArmLogicStream(out streamRefusal);
+                if (streamArmed)
                 {
-                    Enf.OcsFFT.Transport.EnfDevice.EnfLogicCapture captured =
-                        board.PullLogicLiveFrame(session, settleMs, delegate { return _liveStop; });
-                    if (_liveStop) break;
-                    ushort[] span = captured.Words;
-                    if (span == null || span.Length == 0)
+                    _liveStreamGapless = true;
+                    bool firstSlice = true;
+                    try
                     {
-                        System.Threading.Thread.Sleep(20);   // an empty cycle is not a fault
-                        continue;
+                        while (!_liveStop)
+                        {
+                            bool gotAny = false;
+                            for (int drain = 0; drain < 4 && !_liveStop; drain++)
+                            {
+                                uint dropped;
+                                uint actualRate;
+                                ushort[] span = board.ReadLogicStreamSlice(238, out dropped, out actualRate);
+                                if (actualRate > 0) _liveRate = (int)actualRate;
+                                if (span == null || span.Length == 0)
+                                {
+                                    break;
+                                }
+                                gotAny = true;
+                                var words = new uint[span.Length];
+                                for (int i = 0; i < span.Length; i++) words[i] = span[i];
+                                bool isSeam = firstSlice || dropped > 0;
+                                firstSlice = false;
+                                if (dropped > 0)
+                                {
+                                    System.Threading.Interlocked.Add(ref _liveStreamOverruns, (long)dropped);
+                                }
+                                lock (_liveGate)
+                                {
+                                    if (!_liveStop && _liveRecord != null)
+                                    {
+                                        _liveRecord.Append(words, words.Length, isSeam);
+                                    }
+                                }
+                                _liveDirty = true;
+                                if (span.Length < 4096) break;
+                            }
+                            if (!gotAny && !_liveStop)
+                            {
+                                System.Threading.Thread.Sleep(8);
+                            }
+                        }
                     }
-                    var words = new uint[span.Length];
-                    for (int i = 0; i < span.Length; i++) words[i] = span[i];
-                    lock (_liveGate)
+                    finally
                     {
-                        if (!_liveStop && _liveRecord != null) _liveRecord.Append(words, words.Length);
+                        try { board.StopLogic(); } catch { }
                     }
-                    _liveDirty = true;
+                }
+                else if (streamRefusal != null)
+                {
+                    failure = streamRefusal;
+                }
+                else
+                {
+                    // Legacy pre-R185 firmware fallback (StBadCmd on 0x21)
+                    _liveStreamGapless = false;
+                    int settleMs = LogicLaws.SettleMsFor(_liveChunk, _liveRate);
+                    while (!_liveStop)
+                    {
+                        Enf.OcsFFT.Transport.EnfDevice.EnfLogicCapture captured =
+                            board.PullLogicLiveFrame(session, settleMs, delegate { return _liveStop; });
+                        if (_liveStop) break;
+                        ushort[] span = captured.Words;
+                        if (span == null || span.Length == 0)
+                        {
+                            System.Threading.Thread.Sleep(20);
+                            continue;
+                        }
+                        var words = new uint[span.Length];
+                        for (int i = 0; i < span.Length; i++) words[i] = span[i];
+                        lock (_liveGate)
+                        {
+                            if (!_liveStop && _liveRecord != null) _liveRecord.Append(words, words.Length);
+                        }
+                        _liveDirty = true;
+                    }
                 }
             }
             catch (Exception ex)
@@ -2773,50 +2832,68 @@ namespace Enf.OcsFFT.App.Views
                 tail = _liveRecord.LatestContiguous(LiveViewSamples);
             }
             if (tail.Length < 2) return;
-            // R174.2: the live view reads the same lane page as a capture —
-            // the filter and the ticks are not a still-picture luxury.
-            int liveSuppressed;
-            tail = LogicFilter.Apply(tail, ChannelCatalog.DigitalInputCount,
-                _laneMinSamples, out liveSuppressed);
-            _laneSuppressed = liveSuppressed;
+            bool needGlitchFilter = false;
+            for (int k = 0; k < _laneMinSamples.Length; k++)
+            {
+                if (_laneOn[k] && _laneMinSamples[k] > 1) { needGlitchFilter = true; break; }
+            }
+            if (needGlitchFilter)
+            {
+                int liveSuppressed;
+                tail = LogicFilter.Apply(tail, ChannelCatalog.DigitalInputCount,
+                    _laneMinSamples, out liveSuppressed);
+                _laneSuppressed = liveSuppressed;
+            }
+            else
+            {
+                _laneSuppressed = 0;
+            }
             LaneChart.SetVisibleLanes(LaneVisibility());
             UpdateLaneEdgeCounts(tail);
-            // R174.1: the paint lands at the samples' OWN time on the axis, so
-            // the window advances instead of the signal crawling under a
-            // fixed axis (his «انگار سیگنال داره روی نمودار حرکت می‌کنه»).
             double rate = _liveRate;
             double t0 = (count - tail.Length) / rate;
             double end = count / rate;
             double span = _liveWindowSeconds > 0 && _liveWindowSeconds < end
                 ? _liveWindowSeconds
                 : tail.Length / rate;
+            if (_liveFollow)
+            {
+                LaneChart.PrepareLiveViewport(Math.Max(0.0, end - span), end);
+            }
             LaneChart.ShowCapture(tail, rate, t0);
-            LaneChart.SetViewWindow(Math.Max(0.0, end - span), end, false);
-            FillLaneStatistics();   // R174.8: the table rides the live window too
-            RefreshMeasureCards();   // R174.9: the glass cards ride it too
+            if (_liveFollow)
+            {
+                LaneChart.SetViewWindow(Math.Max(0.0, end - span), end, false);
+            }
+            if (_liveClock.ElapsedMilliseconds - _lastLiveStatsMs >= 180)
+            {
+                _lastLiveStatsMs = _liveClock.ElapsedMilliseconds;
+                FillLaneStatistics();   // R174.8: the table rides the live window too
+                RefreshMeasureCards();   // R174.9: the glass cards ride it too
+            }
             _livePushedSamples = count;
         }
 
         private void UpdateLiveText()
         {
             if (LiveText == null || _liveRecord == null) return;
-            string state = _liveRunning ? "live" : "frozen";
+            string state = _liveRunning
+                ? (_liveStreamGapless ? "live [gapless DMA]" : "live")
+                : "frozen";
             string rate = "";
             if (_liveRunning && _liveClock.ElapsedMilliseconds >= 500)
             {
-                // the board's read door sets the real throughput — say it,
-                // never imply a continuous 1 MS/s the wire is not carrying
                 rate = " \u00b7 " + (_liveRecord.Count * 1000.0 / _liveClock.ElapsedMilliseconds)
                     .ToString("0", CultureInfo.InvariantCulture) + " smp/s";
             }
-            // R174.1: the live chunk (the depth combo's own number) and the
-            // time it covers are ON the readout — the duration is a fact.
+            long ovr = System.Threading.Interlocked.Read(ref _liveStreamOverruns);
             LiveText.Text = state + " \u00b7 " + _liveRecord.Count.ToString("N0", CultureInfo.InvariantCulture)
-                + " smp \u00b7 chunk " + _liveChunk.ToString("N0", CultureInfo.InvariantCulture)
+                + " smp \u00b7 ring " + _liveChunk.ToString("N0", CultureInfo.InvariantCulture)
                 + " (" + FormatSeconds(_liveChunk / (double)_liveRate) + ")"
                 + " \u00b7 " + (_liveRecord.Count * 4.0 / (1024.0 * 1024.0)).ToString("0.0", CultureInfo.InvariantCulture)
                 + "/" + _liveRecord.CapacityMegabytes.ToString("0.#", CultureInfo.InvariantCulture) + " MB"
                 + rate
+                + (ovr > 0 ? (" \u00b7 ovr " + ovr.ToString("N0", CultureInfo.InvariantCulture)) : "")
                 + (_liveRecord.Overflowed ? " \u00b7 ring wrapped" : "");
             if (QuickLiveStatusText != null)
             {
@@ -2840,8 +2917,6 @@ namespace Enf.OcsFFT.App.Views
             }
             if (_liveWorker != null)
             {
-                // R174.1: the settle wait is abortable now, so the join is
-                // short; a 4 s block here WAS his «۳-۴ ثانیه تا آزاد شود».
                 _liveWorker.Join(600);
                 _liveWorker = null;
             }
@@ -2855,8 +2930,6 @@ namespace Enf.OcsFFT.App.Views
                 if (publish) HintText.Text = "Live stopped \u2014 it had not received a sample yet.";
                 return;
             }
-            // The frozen record: the whole ring when it is a sane size for the
-            // chart's finite path; the newest 5 M otherwise (said out loud).
             const long FreezeMax = 5000000;
             uint[] words;
             int[] burstStarts;
@@ -2870,20 +2943,19 @@ namespace Enf.OcsFFT.App.Views
                     ? _liveRecord.Snapshot(out burstStarts)
                     : _liveRecord.Tail((int)FreezeMax, out burstStarts);
             }
-            string source = "live board record \u2014 "
+            string source = (_liveStreamGapless ? "live gapless circular-DMA record \u2014 " : "live board record \u2014 ")
                 + words.Length.ToString("N0", CultureInfo.InvariantCulture) + " newest samples of "
                 + held.ToString("N0", CultureInfo.InvariantCulture) + " held ("
                 + BudgetText() + " budget)"
                 + (wrapped > 0 ? ", the ring wrapped " + wrapped.ToString(
                     "N0", CultureInfo.InvariantCulture) + " older samples" : "");
             UpdateLiveText();
-            // R179 / R182: propagate exact hardware rate AND exact per-burst seam
-            // indices, recompute _laneMinSamples for _liveRate before filtering,
-            // and clamp the frozen viewport cleanly inside [0, recordSpan].
+            // R185: gapless circular-DMA stream carries NO periodic _liveChunk burst cuts;
+            // only genuine USB overrun indices (burstStarts) mark discontinuities.
             _captureRate = _liveRate;
             long droppedPlusSkipped = wrapped + (held - words.Length);
-            _rawSegmentLength = _liveChunk;
-            _rawSegmentOffset = _liveChunk > 1 ? (int)(droppedPlusSkipped % _liveChunk) : 0;
+            _rawSegmentLength = _liveStreamGapless ? 0 : _liveChunk;
+            _rawSegmentOffset = (!_liveStreamGapless && _liveChunk > 1) ? (int)(droppedPlusSkipped % _liveChunk) : 0;
             _rawSegmentStarts = burstStarts;
             ReadLaneSetup();
             _deferAutoDecodeOnce = words.Length > 250000

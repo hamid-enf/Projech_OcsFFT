@@ -103,14 +103,30 @@ namespace Enf.OcsFFT.Core.Capture
         /// to be dropped to make room (0 when everything fit).</summary>
         public long Append(uint[] words, int count)
         {
+            return Append(words, count, true);
+        }
+
+        /// <summary>R185: append samples either as a new segmented burst
+        /// (<paramref name="isDiscontinuity"/> = true) or as a gapless
+        /// continuation of an active circular-DMA hardware stream
+        /// (<paramref name="isDiscontinuity"/> = false, zero missed clocks).</summary>
+        public long Append(uint[] words, int count, bool isDiscontinuity)
+        {
             if (words == null || count <= 0) return 0;
             if (count > words.Length) count = words.Length;
             long burstStartAbs = _dropped + _count;
-            if (_burstStartsAbs.Count == 0 || _burstStartsAbs[_burstStartsAbs.Count - 1] < burstStartAbs)
+            if (isDiscontinuity || _count == 0)
             {
-                _burstStartsAbs.Add(burstStartAbs);
+                if (_burstStartsAbs.Count == 0 || _burstStartsAbs[_burstStartsAbs.Count - 1] < burstStartAbs)
+                {
+                    _burstStartsAbs.Add(burstStartAbs);
+                }
+                _lastFrameSamples = (int)Math.Min((long)count, CapacitySamples);
             }
-            _lastFrameSamples = (int)Math.Min((long)count, CapacitySamples);
+            else
+            {
+                _lastFrameSamples = (int)Math.Min((long)_lastFrameSamples + count, CapacitySamples);
+            }
             long droppedNow = 0;
             int at = 0;
             while (at < count)

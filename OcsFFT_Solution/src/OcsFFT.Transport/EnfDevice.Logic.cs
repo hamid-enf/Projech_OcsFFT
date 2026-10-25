@@ -171,6 +171,80 @@ namespace Enf.OcsFFT.Transport
             return LogicBlock.Parse(response.Body);
         }
 
+        /// <summary>R185: arm continuous gapless circular-DMA logic streaming (CmdLogicStreamArm = 0x21).
+        /// Returns true when the connected firmware enters circular stream mode; returns false with
+        /// null refusalDetail when the board carries pre-R185 flash (StBadCmd) so Live mode can fall back
+        /// seamlessly to burst capture.</summary>
+        public bool TryArmLogicStream(out string refusalDetail)
+        {
+            refusalDetail = null;
+            EnfCtlResponse response = SendCommand(EnfProtocol.CmdLogicStreamArm, new byte[0],
+                _options.CommandTimeoutMs, 2);
+            if (response != null && response.Status == EnfProtocol.StOk)
+            {
+                return true;
+            }
+            if (response != null && response.Status == EnfProtocol.StBadCmd)
+            {
+                return false;
+            }
+            if (response != null
+                && (response.Status == EnfProtocol.StBusy || response.Status == EnfProtocol.StOrder))
+            {
+                try { StopLogic(); } catch { }
+                response = SendCommand(EnfProtocol.CmdLogicStreamArm, new byte[0],
+                    _options.CommandTimeoutMs, 2);
+                if (response != null && response.Status == EnfProtocol.StOk)
+                {
+                    return true;
+                }
+            }
+            refusalDetail = response != null
+                ? DescribeArmRefusal(response)
+                : "LOGIC_STREAM_ARM timed out with no response.";
+            return false;
+        }
+
+        /// <summary>R185: drain unread samples from the running circular-DMA logic ring without
+        /// stopping TIM4 or DMA2 (CmdLogicStreamRead = 0x22). Payload is [maxPairs u16 LE];
+        /// reply body is [droppedSamples u32 LE] followed by an optional LogicBlock when > 0 unread
+        /// words were available.</summary>
+        public ushort[] ReadLogicStreamSlice(int maxPairs, out uint droppedSamples, out uint actualRateHz)
+        {
+            droppedSamples = 0;
+            actualRateHz = 0;
+            if (maxPairs < 1) maxPairs = 1;
+            if (maxPairs > 238) maxPairs = 238;
+            byte[] payload = new byte[]
+            {
+                (byte)(maxPairs & 0xFF),
+                (byte)((maxPairs >> 8) & 0xFF)
+            };
+            EnfCtlResponse response = SendCommand(EnfProtocol.CmdLogicStreamRead, payload,
+                _options.CommandTimeoutMs, 2);
+            RequireOk(response, "LOGIC_STREAM_READ");
+            byte[] body = response.Body;
+            if (body == null || body.Length < 4)
+            {
+                return new ushort[0];
+            }
+            droppedSamples = ReadU32(body, 0);
+            if (body.Length == 4)
+            {
+                return new ushort[0];
+            }
+            int blkLen = body.Length - 4;
+            byte[] blkBytes = new byte[blkLen];
+            Buffer.BlockCopy(body, 4, blkBytes, 0, blkLen);
+            LogicBlock blk = LogicBlock.Parse(blkBytes);
+            actualRateHz = blk.Header.RateHz;
+            if (blk.Header.Samples == 0 || blk.Pairs.Count == 0)
+            {
+                return new ushort[0];
+            }
+            return blk.Expand();
+        }
+
         /// <summary>Arm, let the engine fill the record, stop, and pull every
         /// block. <paramref name="settleMs"/> covers the fill time (the
         /// caller computes depth / rate); the pull is bounded so a lying

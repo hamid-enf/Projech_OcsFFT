@@ -285,7 +285,9 @@ static ENF_Port mock_port = {
     mock_logic_read,
     mock_logic_capacity,          /* R163: its budget (the mock mirrors the port) */
     NULL,                         /* R174.12: logic_maxperf optional hook */
-    NULL                          /* R184: vref_measure_uv optional hook */
+    NULL,                         /* R184: vref_measure_uv optional hook */
+    NULL,                         /* R185: engine_set_pacing optional hook */
+    NULL, NULL, NULL              /* R185: logic_stream_* optional hooks */
 };
 
 static uint32_t mock_vref_uv_ret = 3284000u;
@@ -293,6 +295,41 @@ static uint32_t mock_vref_measure(void *ctx)
 {
     (void)ctx;
     return mock_vref_uv_ret;
+}
+
+static uint8_t  mock_adc_shared_tim6 = 99u;
+static void mock_engine_set_pacing(void *ctx, uint8_t shared_tim6)
+{
+    (void)ctx;
+    mock_adc_shared_tim6 = shared_tim6;
+}
+
+static uint32_t mock_stream_rpos;
+static uint32_t mock_stream_dropped_next;
+static int mock_logic_stream_start(void *ctx, uint32_t rate_hz, uint32_t depth, uint16_t groups)
+{
+    (void)ctx; (void)rate_hz; (void)depth; (void)groups;
+    mock_stream_rpos = 0u;
+    return 0;
+}
+static uint16_t mock_logic_stream_read(void *ctx, uint16_t *out, uint16_t cap, uint32_t *dropped_out)
+{
+    uint16_t n = 0u;
+    uint32_t i;
+    (void)ctx;
+    if (dropped_out != NULL) {
+        *dropped_out = mock_stream_dropped_next;
+        mock_stream_dropped_next = 0u;
+    }
+    for (i = mock_stream_rpos; i < mock_logic_count && n < cap; i++) {
+        out[n++] = mock_logic_words[i];
+    }
+    return n;
+}
+static void mock_logic_stream_consume(void *ctx, uint16_t count)
+{
+    (void)ctx;
+    mock_stream_rpos += count;
 }
 
 /* ---- the mock engine (P1, R246) ----------------------------------------- */
@@ -2582,7 +2619,7 @@ int main(void)
             static ENF_Port no_logic_port = {
                 NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
             };
             dev_reset();
             dev.port = &no_logic_port;
@@ -2741,7 +2778,7 @@ int main(void)
             static ENF_Port quiet_port = {
                 NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
             };
             uint8_t c[12];
             uint16_t k = 0;
@@ -2766,7 +2803,7 @@ int main(void)
             static ENF_Port refusing_port = {
                 NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
             };
             dev_reset();
             refusing_port.logic_start = mock_logic_start_refusing;
@@ -2904,6 +2941,67 @@ int main(void)
                   && dev.resp_body[rlen - 2u] == 0x32u
                   && dev.resp_body[rlen - 1u] == 0x00u
                   && dev.cfg.vref_uv == 3284000u);
+            dev_reset();
+        }
+
+        {   /* R185: ADC Shared TIM6_TRGO default vs Expert Independent (0x52) + circular LA stream (0x21/0x22) */
+            ENF_Port r185_port = mock_port;
+            uint8_t cfg_def[] = { ENF_TAG_CHANNELS, 1u, 0x07u };
+            uint8_t cfg_ind[] = { ENF_TAG_CHANNELS, 1u, 0x07u, ENF_TAG_ADC_PACING, 1u, ENF_ADC_PACING_INDEPENDENT };
+            uint8_t lcfg[] = { ENF_TAG_LOGIC_RATE, 4u, 0x40u, 0x42u, 0x0Fu, 0x00u,
+                               ENF_TAG_LOGIC_DEPTH, 4u, 0x00u, 0x10u, 0x00u, 0x00u,
+                               ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_H };
+            uint16_t def_echo_len, ind_echo_len;
+            uint32_t i2;
+
+            dev_reset();
+            r185_port.engine_start = eng_start_fn;
+            r185_port.engine_stop = eng_stop_fn;
+            r185_port.engine_status = eng_status_fn;
+            r185_port.engine_sample = eng_sample_fn;
+            r185_port.engine_set_pacing = mock_engine_set_pacing;
+            r185_port.logic_stream_start = mock_logic_stream_start;
+            r185_port.logic_stream_read = mock_logic_stream_read;
+            r185_port.logic_stream_consume = mock_logic_stream_consume;
+            dev.port = &r185_port;
+
+            mock_adc_shared_tim6 = 99u;
+            feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 195, cfg_def, sizeof(cfg_def));
+            def_echo_len = dev.echo_len;
+            feed_cmd(ENF_CMD_START, 196, NULL, 0u);
+            feed_cmd(ENF_CMD_STOP, 197, NULL, 0u);
+
+            feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 198, cfg_ind, sizeof(cfg_ind));
+            ind_echo_len = dev.echo_len;
+            check("r185: default SET_ACQ_CONFIG selects Shared TIM6_TRGO (1u) with byte-exact echo; TagAdcPacing=1 switches to Independent (0u)",
+                  mock_adc_shared_tim6 == 1u
+                  && ind_echo_len == (uint16_t)(def_echo_len + 3u)
+                  && dev.echo[ind_echo_len - 3u] == ENF_TAG_ADC_PACING
+                  && dev.echo[ind_echo_len - 1u] == ENF_ADC_PACING_INDEPENDENT);
+            feed_cmd(ENF_CMD_START, 199, NULL, 0u);
+            feed_cmd(ENF_CMD_STOP, 200, NULL, 0u);
+            check("r185: START under TagAdcPacing=1 passes shared_tim6=0 to port",
+                  mock_adc_shared_tim6 == 0u);
+
+            for (i2 = 0u; i2 < 500u; i2++) {
+                mock_logic_words[i2] = (uint16_t)((i2 < 250u) ? 1u : 0u);
+            }
+            mock_logic_count = 500u;
+            mock_stream_dropped_next = 0u;
+            feed_cmd(ENF_CMD_SET_LOGIC, 201, lcfg, sizeof(lcfg));
+            feed_cmd(ENF_CMD_LOGIC_STREAM_ARM, 202, NULL, 0u);
+            feed_cmd(ENF_CMD_LOGIC_STREAM_READ, 203, NULL, 0u);
+            check("r185: LOGIC_STREAM_ARM + LOGIC_STREAM_READ stream 500 gapless RLE samples without stopping LA",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.logic_armed == 1u
+                  && dev.logic_written == 500u
+                  && mock_stream_rpos == 500u
+                  && ((uint32_t)dev.resp_body[0] | ((uint32_t)dev.resp_body[1] << 8)) == 0u);
+            feed_cmd(ENF_CMD_LOGIC_STREAM_READ, 204, NULL, 0u);
+            check("r185: LOGIC_STREAM_READ when caught up answers 4-byte zero payload cleanly",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.resp_body_len == 4u);
+            feed_cmd(ENF_CMD_LOGIC_STOP, 205, NULL, 0u);
             dev_reset();
         }
     }

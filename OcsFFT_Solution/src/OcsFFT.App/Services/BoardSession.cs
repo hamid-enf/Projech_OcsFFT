@@ -114,6 +114,23 @@ namespace Enf.OcsFFT.App.Services
             return dev.RefreshSiliconVref();
         }
 
+        /// <summary>R185: re-encodes and re-pushes any active DAC waveforms on PA4/PA5 immediately after calibration change.</summary>
+        public static int ReapplyActiveDacTrims()
+        {
+            Enf.OcsFFT.Transport.EnfDevice dev = _published;
+            if (dev == null || dev.State == DeviceState.Disconnected) return 0;
+            return dev.ReapplyActiveDacCalibration();
+        }
+
+        /// <summary>R185: updates ADC pacing architecture (false = synchronous Shared TIM6_TRGO; true = Expert Independent TIM6/TIM8/TIM3).</summary>
+        public static void SetIndependentAdcTimers(bool enable)
+        {
+            lock (Gate)
+            {
+                if (_device != null) _device.IndependentAdcTimers = enable;
+            }
+        }
+
         private static void RaiseCalibrationChanged()
         {
             EventHandler h = CalibrationChanged;
@@ -249,6 +266,7 @@ namespace Enf.OcsFFT.App.Services
                 changed = true;
             }
             if (current != null) dev.ApplyCalibration(current);
+            dev.IndependentAdcTimers = link.IndependentAdcTimers;
         }
 
         /// <summary>Close the session (App.OnExit, after the scope

@@ -984,8 +984,27 @@ namespace Enf.OcsFFT.Charting.Views
         /// place on the time axis; otherwise the picture slides under a fixed
         /// axis and the user has to drag it. t0 = the first retained sample's
         /// time in seconds.</summary>
+        private bool _pendingLiveViewport;
+        private bool _liveViewportJustFlushed;
+        private double _pendingLiveMinSec;
+        private double _pendingLiveMaxSec;
+
+        /// <summary>R185: pre-stages the target live follow X-range so the immediately
+        /// following ShowCapture(tail, rate, t0) emits ONLY the visible viewport once
+        /// instead of 3 redundant passes per tick.</summary>
+        public void PrepareLiveViewport(double viewMinSeconds, double viewMaxSeconds)
+        {
+            if (viewMaxSeconds > viewMinSeconds)
+            {
+                _pendingLiveViewport = true;
+                _pendingLiveMinSec = viewMinSeconds;
+                _pendingLiveMaxSec = viewMaxSeconds;
+            }
+        }
+
         public void ShowCapture(uint[] words, double sampleRateHz, double t0Seconds)
         {
+            _liveViewportJustFlushed = false;
             if (words == null || words.Length == 0) return;
             if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0.0)
             {
@@ -1001,6 +1020,18 @@ namespace Enf.OcsFFT.Charting.Views
             // R174.1: the axis' own span is ABSOLUTE too, or a live window's
             // data end would sit at its length instead of its place.
             _maxTimeSeconds = t0 + words.Length / sampleRateHz;
+            if (_pendingLiveViewport)
+            {
+                _pendingLiveViewport = false;
+                UpdateNavRegion();
+                SetDataEnd(_maxTimeSeconds, null);
+                _navX.ViewFromAxis(_pendingLiveMinSec, _pendingLiveMaxSec);
+                PushXRange(_pendingLiveMinSec, _pendingLiveMaxSec);
+                if (_dataEndSeconds > 0) ClampViewToData();
+                FlushViewportLanesNow();
+                _liveViewportJustFlushed = true;
+                return;
+            }
             // R170b: the WHOLE capture, never the stale view — see
             // EmitLanesForRange's note (the triangle at the right edge).
             EmitLanesForRange(0, words.Length);
@@ -1456,7 +1487,7 @@ namespace Enf.OcsFFT.Charting.Views
                         if (ev < 0)
                         {
                             int sSample = (-ev) - 1;
-                            pointCount += 3;
+                            pointCount += 6;
                             previous = LevelOf(words[sSample], lane);
                         }
                         else
@@ -1484,7 +1515,7 @@ namespace Enf.OcsFFT.Charting.Views
                         if (seamCur < seams.Length && i == seams[seamCur])
                         {
                             seamCur++;
-                            pointCount += 3;                              // burst seam NaN break
+                            pointCount += 6;                              // burst seam vertical tick + NaN break
                             previous = level;
                             continue;
                         }
@@ -1545,9 +1576,15 @@ namespace Enf.OcsFFT.Charting.Views
                             {
                                 int sSample = (-ev) - 1;
                                 int sLvl = LevelOf(words[sSample], lane);
-                                EmitInto(xs, ys, ref pc, t0 + (sSample - 0.75) * dt, baseY + previous * ampY);
-                                EmitInto(xs, ys, ref pc, t0 + (sSample - 0.50) * dt, double.NaN);
-                                EmitInto(xs, ys, ref pc, t0 + sSample * dt, baseY + sLvl * ampY);
+                                double xL = t0 + (sSample - 0.80) * dt;
+                                double xT = t0 + (sSample - 0.45) * dt;
+                                double xR = t0 + sSample * dt;
+                                EmitInto(xs, ys, ref pc, xL, baseY + previous * ampY);
+                                EmitInto(xs, ys, ref pc, xL, double.NaN);
+                                EmitInto(xs, ys, ref pc, xT, baseY - 0.14 * ampY);
+                                EmitInto(xs, ys, ref pc, xT, baseY + 1.14 * ampY);
+                                EmitInto(xs, ys, ref pc, xT, double.NaN);
+                                EmitInto(xs, ys, ref pc, xR, baseY + sLvl * ampY);
                                 previous = sLvl;
                             }
                             else
@@ -1569,9 +1606,15 @@ namespace Enf.OcsFFT.Charting.Views
                             if (seamCur < seams.Length && i == seams[seamCur])
                             {
                                 seamCur++;
-                                EmitInto(xs, ys, ref pc, t0 + (i - 0.75) * dt, baseY + previous * ampY);
-                                EmitInto(xs, ys, ref pc, t0 + (i - 0.50) * dt, double.NaN);
-                                EmitInto(xs, ys, ref pc, t0 + i * dt, baseY + level * ampY);
+                                double xL = t0 + (i - 0.80) * dt;
+                                double xT = t0 + (i - 0.45) * dt;
+                                double xR = t0 + i * dt;
+                                EmitInto(xs, ys, ref pc, xL, baseY + previous * ampY);
+                                EmitInto(xs, ys, ref pc, xL, double.NaN);
+                                EmitInto(xs, ys, ref pc, xT, baseY - 0.14 * ampY);
+                                EmitInto(xs, ys, ref pc, xT, baseY + 1.14 * ampY);
+                                EmitInto(xs, ys, ref pc, xT, double.NaN);
+                                EmitInto(xs, ys, ref pc, xR, baseY + level * ampY);
                                 previous = level;
                                 continue;
                             }
@@ -2302,6 +2345,12 @@ namespace Enf.OcsFFT.Charting.Views
         public void SetViewWindow(double minSeconds, double maxSeconds, bool announceViewChange)
         {
             if (!(maxSeconds > minSeconds)) return;
+            if (!announceViewChange && _liveViewportJustFlushed)
+            {
+                _liveViewportJustFlushed = false;
+                return;
+            }
+            _liveViewportJustFlushed = false;
             _navX.ViewFromAxis(minSeconds, maxSeconds);
             PushXRange(minSeconds, maxSeconds);
             // R153: EVERY push passes the end-of-data clamp (the data is

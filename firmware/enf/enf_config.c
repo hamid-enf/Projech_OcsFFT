@@ -164,6 +164,7 @@ uint8_t ENF_ConfigApply(ENF_Config *cfg, const uint8_t *payload, uint16_t len)
             { ENF_TAG_POST_TRIG, 4 }, { ENF_TAG_TRIG_LEVEL, 2 },
             { ENF_TAG_TRIG_SLOPE, 1 }, { ENF_TAG_VREF_UV, 4 },
             { ENF_TAG_GAIN, 8 }, { ENF_TAG_SAMPLE_TIME, 2 },
+            { ENF_TAG_ADC_PACING, 1 },
         };
         uint32_t w;
         for (w = 0; w < sizeof(want) / sizeof(want[0]); w++) {
@@ -269,6 +270,12 @@ uint8_t ENF_ConfigApply(ENF_Config *cfg, const uint8_t *payload, uint16_t len)
             }
             break;
         }
+        case ENF_TAG_ADC_PACING:
+            if (e[i].val[0] > ENF_ADC_PACING_INDEPENDENT) {
+                return ENF_ST_PARAM;
+            }
+            c.adc_pacing = e[i].val[0];
+            break;
         default:
             break;                              /* unknown tag: skipped */
         }
@@ -391,6 +398,17 @@ uint16_t ENF_ConfigEcho(const ENF_Config *cfg, uint8_t *out, uint16_t cap)
         return 0;
     }
     o = (uint16_t)(o + w);
+
+    /* R185: emit ENF_TAG_ADC_PACING (0x52, ascending after 0x23) ONLY when
+     * non-default (1 = Expert Independent TIM6/TIM8/TIM3) so default Shared
+     * TIM6_TRGO SET_ACQ_CONFIG echoes remain byte-identical to R278 goldens. */
+    if (cfg->adc_pacing != ENF_ADC_PACING_SHARED_TIM6) {
+        w = ENF_Tlv(out + o, cap - o, ENF_TAG_ADC_PACING, &cfg->adc_pacing, 1);
+        if (!w) {
+            return 0;
+        }
+        o = (uint16_t)(o + w);
+    }
 
     return o;
 }

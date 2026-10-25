@@ -81,6 +81,14 @@ namespace Enf.OcsFFT.App.Views
             public int SourceASlot;
             public int SourceBSlot;
             public MsoMathOp Op;
+            public bool IsPeelerStage;
+            public MsoPeelerMode PeelerMode = MsoPeelerMode.PeelAmLayer;
+            public double PeelerFreqHz = 28000.0;
+            public double PeelerBwHz = 2000.0;
+            public double PeelerTolPct = 8.0;
+            public int PeelerHarmonics = 1;
+            public bool PeelerOutputExtracted;
+            public string LastPeelerSummary;
             public double VoltsPerDiv;
             public double YPosDiv;
             public double XSkewUs;
@@ -986,6 +994,163 @@ namespace Enf.OcsFFT.App.Views
             ReevaluateAllMathCards();
         }
 
+        private static readonly MsoPeelerMode[] PeelerModesList = new MsoPeelerMode[]
+        {
+            MsoPeelerMode.PeelToneHarmonics,
+            MsoPeelerMode.PeelAmLayer,
+            MsoPeelerMode.PeelFmLayer,
+            MsoPeelerMode.CancelReferenceChannel,
+            MsoPeelerMode.ZeroPhaseLowPass,
+            MsoPeelerMode.ZeroPhaseHighPass,
+            MsoPeelerMode.ZeroPhaseBandPass,
+            MsoPeelerMode.ZeroPhaseBandStop,
+            MsoPeelerMode.DemodAmEnvelope,
+            MsoPeelerMode.DemodFmDiscriminator,
+            MsoPeelerMode.DemodBpskCostas,
+            MsoPeelerMode.DemodAskOok
+        };
+
+        private void OnAddPeelerChannel(object sender, RoutedEventArgs e)
+        {
+            int freeIdx = -1;
+            int prevMathIdx = -1;
+            var used = new HashSet<int>();
+            for (int i = 0; i < _mathCards.Count; i++)
+            {
+                if (_mathCards[i].Active)
+                {
+                    used.Add(_mathCards[i].MathIndex);
+                    if (_mathCards[i].MathIndex > prevMathIdx) prevMathIdx = _mathCards[i].MathIndex;
+                }
+            }
+            for (int m = 0; m < MsoUnifiedChart.MathCount; m++)
+            {
+                if (!used.Contains(m)) { freeIdx = m; break; }
+            }
+            if (freeIdx < 0)
+            {
+                MessageBox.Show(this,
+                    "Up to 6 simultaneous Math / Peeler stages (M1..M6) are supported. Remove an unused card to add another.",
+                    "MSO Signal Peeler Studio", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            int chartSlot = MsoUnifiedChart.FirstMathSlot + freeIdx;
+            double cleanY = MsoChart.SuggestCleanYPosDiv(chartSlot);
+            int defaultSrcSlot = (prevMathIdx >= 0 && prevMathIdx < freeIdx)
+                ? (MsoUnifiedChart.FirstMathSlot + prevMathIdx)
+                : 0; // Automatically chain CH1 -> M1 -> M2 -> M3!
+
+            MsoPeelerMode defMode = freeIdx == 0 ? MsoPeelerMode.PeelAmLayer
+                : (freeIdx == 1 ? MsoPeelerMode.PeelFmLayer : MsoPeelerMode.DemodBpskCostas);
+            double defFreq = freeIdx == 0 ? 28000.0 : (freeIdx == 1 ? 52000.0 : 12000.0);
+            double defBw = freeIdx == 0 ? 2000.0 : (freeIdx == 1 ? 4500.0 : 1000.0);
+
+            var state = new MathCardState
+            {
+                MathIndex = freeIdx,
+                Active = true,
+                Visible = true,
+                IsPeelerStage = true,
+                SourceASlot = defaultSrcSlot,
+                SourceBSlot = 1, // CH2 if CancelReferenceChannel selected
+                PeelerMode = defMode,
+                PeelerFreqHz = defFreq,
+                PeelerBwHz = defBw,
+                PeelerTolPct = 8.0,
+                PeelerHarmonics = 1,
+                PeelerOutputExtracted = false,
+                VoltsPerDiv = 1.0,
+                YPosDiv = cleanY,
+                XSkewUs = 0.0
+            };
+            _mathCards.Add(state);
+            RebuildMathCardsUi();
+            PopulateCursorRefCombo();
+            ReevaluateAllMathCards();
+        }
+
+        private void OnLoadPeelerCompositeDemo(object sender, RoutedEventArgs e)
+        {
+            if (_liveActive) StopLiveMso();
+            const int nSamples = 16000;
+            const double fs = 200000.0;
+            int[] trueBits;
+            double[] pureBpsk;
+            double[] composite = MsoSignalPeeler.SynthesizeCompositeAmFmBpsk(nSamples, fs, out trueBits, out pureBpsk);
+
+            var words = new uint[nSamples];
+            double spb = fs / 1000.0;
+            for (int i = 0; i < nSamples; i++)
+            {
+                int bitIdx = ((int)(i / spb)) % trueBits.Length;
+                if (trueBits[bitIdx] != 0) words[i] |= 1u; // D0 = ground-truth BPSK NRZ bit stream
+                if (((int)(2.0 * i / spb) & 1) == 0) words[i] |= 2u; // D1 = 1 kHz symbol clock
+            }
+
+            _capture = new MixedCapture(new double[][] { composite, pureBpsk }, words, fs, LogicLaws.GroupLanes);
+            _captureSegmentLen = 0;
+            _sourceNote = "3-Layer Composite Demo (AM 28.35 kHz +41\u00b0 + FM 52 kHz \u221263\u00b0 + BPSK 12.12 kHz +28\u00b0)";
+
+            // Clear old math cards and create the 3-stage peeling + Costas recovery chain:
+            for (int m = 0; m < MsoUnifiedChart.MathCount; m++)
+            {
+                MsoChart.SetMathSlotData(m, null, 0.0, null);
+                MsoChart.ConfigureSlot(MsoUnifiedChart.FirstMathSlot + m, false, 1.0, 0.0, 0.0, null);
+            }
+            _mathCards.Clear();
+
+            // Configure clean vertical layout: CH1 (composite top), M1 (after AM peel), M2 (after FM peel = pure BPSK), M3 (Costas decoded bits), D0 (TX NRZ truth)
+            _updatingDockUi = true;
+            try
+            {
+                for (int r = 0; r < _channelRows.Length; r++)
+                {
+                    DockChannelRowUi row = _channelRows[r];
+                    bool vis = (row.Slot == 0) || (row.Slot == MsoUnifiedChart.FirstDigitalSlot);
+                    if (row.VisibleCheck != null) row.VisibleCheck.IsChecked = vis;
+                    if (row.Slot == 0 && row.YPosBox != null) row.YPosBox.Text = "3.2";
+                    if (row.Slot == MsoUnifiedChart.FirstDigitalSlot && row.YPosBox != null) row.YPosBox.Text = "-3.5";
+                }
+            }
+            finally
+            {
+                _updatingDockUi = false;
+            }
+            for (int r = 0; r < _channelRows.Length; r++) PushRowToChart(_channelRows[r]);
+
+            _mathCards.Add(new MathCardState
+            {
+                MathIndex = 0, Active = true, Visible = true, IsPeelerStage = true,
+                SourceASlot = 0, SourceBSlot = 1,
+                PeelerMode = MsoPeelerMode.PeelAmLayer,
+                PeelerFreqHz = 28000.0, PeelerBwHz = 2000.0, PeelerTolPct = 8.0, PeelerHarmonics = 1,
+                VoltsPerDiv = 1.0, YPosDiv = 1.6
+            });
+            _mathCards.Add(new MathCardState
+            {
+                MathIndex = 1, Active = true, Visible = true, IsPeelerStage = true,
+                SourceASlot = MsoUnifiedChart.FirstMathSlot + 0, SourceBSlot = 1,
+                PeelerMode = MsoPeelerMode.PeelFmLayer,
+                PeelerFreqHz = 52000.0, PeelerBwHz = 4500.0, PeelerTolPct = 8.0, PeelerHarmonics = 1,
+                VoltsPerDiv = 1.0, YPosDiv = 0.0
+            });
+            _mathCards.Add(new MathCardState
+            {
+                MathIndex = 2, Active = true, Visible = true, IsPeelerStage = true,
+                SourceASlot = MsoUnifiedChart.FirstMathSlot + 1, SourceBSlot = 1,
+                PeelerMode = MsoPeelerMode.DemodBpskCostas,
+                PeelerFreqHz = 12000.0, PeelerBwHz = 1000.0, PeelerTolPct = 8.0, PeelerHarmonics = 1,
+                VoltsPerDiv = 1.0, YPosDiv = -1.7
+            });
+
+            RebuildMathCardsUi();
+            PopulateCursorRefCombo();
+            ApplyNewCapture(true);
+            MsoChart.SetViewWindow(0.0, 0.016); // frame 16 bits cleanly on open!
+            StatusText.Text = "Loaded 3-Layer Composite Peeler Demo: CH1=Raw (AM+FM+BPSK) \u2192 M1 peels AM (locks 28.35 kHz, +41\u00b0) \u2192 M2 peels FM (locks 52 kHz) \u2192 M3 Costas-locks 12.12 kHz BPSK & recovers bits matching D0!";
+        }
+
         private List<KeyValuePair<int, string>> BuildOperandOptions(int maxMathIndexExclusive)
         {
             var list = new List<KeyValuePair<int, string>>();
@@ -1111,41 +1276,153 @@ namespace Enf.OcsFFT.App.Views
                 hdr.Children.Add(rmBtn);
                 sp.Children.Add(hdr);
 
-                // Expression row: [Src A] [Op] [Src B]
+                // Expression / Peeler Studio row
                 List<KeyValuePair<int, string>> opts = BuildOperandOptions(cardState.MathIndex);
-                var exprGrid = new Grid { Margin = new Thickness(0, 4, 0, 0) };
-                exprGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
-                exprGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.25, GridUnitType.Star) });
-                exprGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
+                ComboBox cbA = null, cbOp = null, cbB = null;
+                TextBox freqBox = null, bwBox = null, tolBox = null, harmBox = null;
+                CheckBox extChk = null;
+                Button applyPeelBtn = null;
 
-                var cbA = new ComboBox { Height = 22, FontSize = 10.5, Margin = new Thickness(0, 0, 3, 0) };
-                var cbB = new ComboBox { Height = 22, FontSize = 10.5, Margin = new Thickness(3, 0, 0, 0) };
-                int selA = 0, selB = Math.Min(4, opts.Count - 1);
-                for (int k = 0; k < opts.Count; k++)
+                if (!cardState.IsPeelerStage)
                 {
-                    cbA.Items.Add(opts[k].Value);
-                    cbB.Items.Add(opts[k].Value);
-                    if (opts[k].Key == cardState.SourceASlot) selA = k;
-                    if (opts[k].Key == cardState.SourceBSlot) selB = k;
+                    var exprGrid = new Grid { Margin = new Thickness(0, 4, 0, 0) };
+                    exprGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
+                    exprGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.25, GridUnitType.Star) });
+                    exprGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
+
+                    cbA = new ComboBox { Height = 22, FontSize = 10.5, Margin = new Thickness(0, 0, 3, 0) };
+                    cbB = new ComboBox { Height = 22, FontSize = 10.5, Margin = new Thickness(3, 0, 0, 0) };
+                    int selA = 0, selB = Math.Min(4, opts.Count - 1);
+                    for (int k = 0; k < opts.Count; k++)
+                    {
+                        cbA.Items.Add(opts[k].Value);
+                        cbB.Items.Add(opts[k].Value);
+                        if (opts[k].Key == cardState.SourceASlot) selA = k;
+                        if (opts[k].Key == cardState.SourceBSlot) selB = k;
+                    }
+                    cbA.SelectedIndex = selA;
+                    cbB.SelectedIndex = selB;
+                    cbB.IsEnabled = MsoMathEngine.UsesSecondOperand(cardState.Op);
+
+                    cbOp = new ComboBox { Height = 22, FontSize = 10.5 };
+                    for (int k = 0; k < MathOpLabels.Length; k++) cbOp.Items.Add(MathOpLabels[k]);
+                    cbOp.SelectedIndex = (int)cardState.Op;
+
+                    cardState.SourceACombo = cbA;
+                    cardState.OpCombo = cbOp;
+                    cardState.SourceBCombo = cbB;
+                    Grid.SetColumn(cbA, 0);
+                    Grid.SetColumn(cbOp, 1);
+                    Grid.SetColumn(cbB, 2);
+                    exprGrid.Children.Add(cbA);
+                    exprGrid.Children.Add(cbOp);
+                    exprGrid.Children.Add(cbB);
+                    sp.Children.Add(exprGrid);
                 }
-                cbA.SelectedIndex = selA;
-                cbB.SelectedIndex = selB;
-                cbB.IsEnabled = MsoMathEngine.UsesSecondOperand(cardState.Op);
+                else
+                {
+                    var peelTopGrid = new Grid { Margin = new Thickness(0, 4, 0, 0) };
+                    peelTopGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(68) });
+                    peelTopGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
 
-                var cbOp = new ComboBox { Height = 22, FontSize = 10.5 };
-                for (int k = 0; k < MathOpLabels.Length; k++) cbOp.Items.Add(MathOpLabels[k]);
-                cbOp.SelectedIndex = (int)cardState.Op;
+                    cbA = new ComboBox { Height = 22, FontSize = 10.5, Margin = new Thickness(0, 0, 4, 0), ToolTip = "Input channel or prior M-stage to peel/filter/decode." };
+                    cbB = new ComboBox { Height = 22, FontSize = 10.5, Width = 70, Margin = new Thickness(4, 0, 0, 0), ToolTip = "Reference channel B for 13-tap Wiener adaptive interference cancellation." };
+                    int selA = 0, selB = Math.Min(1, opts.Count - 1);
+                    for (int k = 0; k < opts.Count; k++)
+                    {
+                        cbA.Items.Add(opts[k].Value);
+                        cbB.Items.Add(opts[k].Value);
+                        if (opts[k].Key == cardState.SourceASlot) selA = k;
+                        if (opts[k].Key == cardState.SourceBSlot) selB = k;
+                    }
+                    cbA.SelectedIndex = selA;
+                    cbB.SelectedIndex = selB;
 
-                cardState.SourceACombo = cbA;
-                cardState.OpCombo = cbOp;
-                cardState.SourceBCombo = cbB;
-                Grid.SetColumn(cbA, 0);
-                Grid.SetColumn(cbOp, 1);
-                Grid.SetColumn(cbB, 2);
-                exprGrid.Children.Add(cbA);
-                exprGrid.Children.Add(cbOp);
-                exprGrid.Children.Add(cbB);
-                sp.Children.Add(exprGrid);
+                    cbOp = new ComboBox { Height = 22, FontSize = 10.5 };
+                    int selMode = 0;
+                    for (int k = 0; k < PeelerModesList.Length; k++)
+                    {
+                        cbOp.Items.Add(MsoSignalPeeler.ModeDisplayName(PeelerModesList[k]));
+                        if (PeelerModesList[k] == cardState.PeelerMode) selMode = k;
+                    }
+                    cbOp.SelectedIndex = selMode;
+
+                    cardState.SourceACombo = cbA;
+                    cardState.OpCombo = cbOp;
+                    cardState.SourceBCombo = cbB;
+                    Grid.SetColumn(cbA, 0);
+                    Grid.SetColumn(cbOp, 1);
+                    peelTopGrid.Children.Add(cbA);
+                    peelTopGrid.Children.Add(cbOp);
+                    sp.Children.Add(peelTopGrid);
+
+                    var paramWrap = new WrapPanel { Margin = new Thickness(0, 4, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+                    paramWrap.Children.Add(new TextBlock { Text = "Fc(Hz):", FontSize = 10, Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0xA2, 0xB4)), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 2, 0) });
+                    freqBox = new TextBox
+                    {
+                        Width = 58, Height = 20, FontSize = 10.5, FontFamily = new FontFamily("Consolas"),
+                        VerticalContentAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 2),
+                        Text = cardState.PeelerFreqHz.ToString("0.##", CultureInfo.InvariantCulture),
+                        ToolTip = "Approximate carrier / tone / filter cutoff frequency in Hz (peeler auto-locks exact frequency & phase within Tol%)."
+                    };
+                    paramWrap.Children.Add(freqBox);
+
+                    paramWrap.Children.Add(new TextBlock { Text = "BW/Sym:", FontSize = 10, Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0xA2, 0xB4)), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 2, 0) });
+                    bwBox = new TextBox
+                    {
+                        Width = 48, Height = 20, FontSize = 10.5, FontFamily = new FontFamily("Consolas"),
+                        VerticalContentAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 2),
+                        Text = cardState.PeelerBwHz.ToString("0.##", CultureInfo.InvariantCulture),
+                        ToolTip = "Modulation / envelope bandwidth (Hz) for AM/FM/BPF/Notch, or symbol rate (Baud) for BPSK/ASK."
+                    };
+                    paramWrap.Children.Add(bwBox);
+
+                    paramWrap.Children.Add(new TextBlock { Text = "Tol%:", FontSize = 10, Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0xA2, 0xB4)), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 2, 0) });
+                    tolBox = new TextBox
+                    {
+                        Width = 32, Height = 20, FontSize = 10.5, FontFamily = new FontFamily("Consolas"),
+                        VerticalContentAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 2),
+                        Text = cardState.PeelerTolPct.ToString("0.#", CultureInfo.InvariantCulture),
+                        ToolTip = "Frequency search lock window (+/- %) around Fc."
+                    };
+                    paramWrap.Children.Add(tolBox);
+
+                    paramWrap.Children.Add(new TextBlock { Text = "H:", FontSize = 10, Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0xA2, 0xB4)), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 2, 0) });
+                    harmBox = new TextBox
+                    {
+                        Width = 24, Height = 20, FontSize = 10.5, FontFamily = new FontFamily("Consolas"),
+                        VerticalContentAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 2),
+                        Text = cardState.PeelerHarmonics.ToString(CultureInfo.InvariantCulture),
+                        ToolTip = "Number of harmonics (1..9) when peeling Tone + Harmonics."
+                    };
+                    paramWrap.Children.Add(harmBox);
+
+                    cbB.Visibility = MsoSignalPeeler.UsesReferenceChannel(cardState.PeelerMode) ? Visibility.Visible : Visibility.Collapsed;
+                    paramWrap.Children.Add(cbB);
+
+                    extChk = new CheckBox
+                    {
+                        Content = "Show Peeled",
+                        IsChecked = cardState.PeelerOutputExtracted,
+                        FontSize = 10,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Margin = new Thickness(2, 0, 5, 2),
+                        Visibility = MsoSignalPeeler.IsDemodMode(cardState.PeelerMode) ? Visibility.Collapsed : Visibility.Visible,
+                        ToolTip = "Unchecked = output cleaned residual (signal minus peeled layer). Checked = output the isolated peeled layer itself."
+                    };
+                    paramWrap.Children.Add(extChk);
+
+                    applyPeelBtn = new Button
+                    {
+                        Content = "Lock & Peel",
+                        Height = 20, Padding = new Thickness(6, 0, 6, 0), FontSize = 10, FontWeight = FontWeights.SemiBold,
+                        Background = new SolidColorBrush(Color.FromRgb(0x19, 0x2B, 0x22)),
+                        Foreground = new SolidColorBrush(Color.FromRgb(0x8C, 0xE9, 0x9A)),
+                        BorderBrush = new SolidColorBrush(Color.FromRgb(0x3B, 0x7A, 0x4B))
+                    };
+                    paramWrap.Children.Add(applyPeelBtn);
+                    sp.Children.Add(paramWrap);
+                }
 
                 // Position row: Y(div) [-][box][+] & X(µs)
                 var posWrap = new WrapPanel { Margin = new Thickness(0, 4, 0, 0), VerticalAlignment = VerticalAlignment.Center };
@@ -1200,10 +1477,12 @@ namespace Enf.OcsFFT.App.Views
                 {
                     FontFamily = new FontFamily("Consolas"),
                     FontSize = 10,
-                    Foreground = new SolidColorBrush(Color.FromRgb(0xC8, 0xD6, 0xEC)),
+                    Foreground = new SolidColorBrush(cardState.IsPeelerStage ? Color.FromRgb(0x9E, 0xF0, 0xB8) : Color.FromRgb(0xC8, 0xD6, 0xEC)),
                     TextWrapping = TextWrapping.Wrap,
                     Margin = new Thickness(0, 4, 0, 0),
-                    Text = cardState.LastImpact != null ? cardState.LastImpact.SummaryText : "Capture a signal to compute live delta analytics."
+                    Text = cardState.IsPeelerStage
+                        ? (!string.IsNullOrEmpty(cardState.LastPeelerSummary) ? cardState.LastPeelerSummary : "Capture or load a composite signal to lock & peel.")
+                        : (cardState.LastImpact != null ? cardState.LastImpact.SummaryText : "Capture a signal to compute live delta analytics.")
                 };
                 cardState.ImpactText = impactTxt;
                 sp.Children.Add(impactTxt);
@@ -1255,13 +1534,55 @@ namespace Enf.OcsFFT.App.Views
                     if (idx >= 0 && idx < opts.Count) cardState.SourceBSlot = opts[idx].Key;
                     ReevaluateAllMathCards();
                 };
-                cbOp.SelectionChanged += delegate
+                if (!cardState.IsPeelerStage)
                 {
-                    int idx = cbOp.SelectedIndex;
-                    if (idx >= 0) cardState.Op = (MsoMathOp)idx;
-                    cbB.IsEnabled = MsoMathEngine.UsesSecondOperand(cardState.Op);
-                    ReevaluateAllMathCards();
-                };
+                    cbOp.SelectionChanged += delegate
+                    {
+                        int idx = cbOp.SelectedIndex;
+                        if (idx >= 0) cardState.Op = (MsoMathOp)idx;
+                        cbB.IsEnabled = MsoMathEngine.UsesSecondOperand(cardState.Op);
+                        ReevaluateAllMathCards();
+                    };
+                }
+                else
+                {
+                    Action commitPeelParams = delegate
+                    {
+                        double fv, bv, tv;
+                        int hv;
+                        if (freqBox != null && double.TryParse((freqBox.Text ?? "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out fv) && fv > 0.0)
+                            cardState.PeelerFreqHz = fv;
+                        if (bwBox != null && double.TryParse((bwBox.Text ?? "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out bv) && bv > 0.0)
+                            cardState.PeelerBwHz = bv;
+                        if (tolBox != null && double.TryParse((tolBox.Text ?? "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out tv) && tv >= 0.0)
+                            cardState.PeelerTolPct = tv;
+                        if (harmBox != null && int.TryParse((harmBox.Text ?? "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out hv) && hv >= 1)
+                            cardState.PeelerHarmonics = Math.Min(9, hv);
+                        ReevaluateAllMathCards();
+                    };
+                    cbOp.SelectionChanged += delegate
+                    {
+                        int idx = cbOp.SelectedIndex;
+                        if (idx >= 0 && idx < PeelerModesList.Length)
+                        {
+                            cardState.PeelerMode = PeelerModesList[idx];
+                            cbB.Visibility = MsoSignalPeeler.UsesReferenceChannel(cardState.PeelerMode) ? Visibility.Visible : Visibility.Collapsed;
+                            if (extChk != null)
+                                extChk.Visibility = MsoSignalPeeler.IsDemodMode(cardState.PeelerMode) ? Visibility.Collapsed : Visibility.Visible;
+                        }
+                        commitPeelParams();
+                    };
+                    if (extChk != null)
+                    {
+                        extChk.Checked += delegate { cardState.PeelerOutputExtracted = true; ReevaluateAllMathCards(); };
+                        extChk.Unchecked += delegate { cardState.PeelerOutputExtracted = false; ReevaluateAllMathCards(); };
+                    }
+                    if (applyPeelBtn != null) applyPeelBtn.Click += delegate { commitPeelParams(); };
+                    if (freqBox != null) freqBox.LostFocus += delegate { commitPeelParams(); };
+                    if (bwBox != null) bwBox.LostFocus += delegate { commitPeelParams(); };
+                    if (tolBox != null) tolBox.LostFocus += delegate { commitPeelParams(); };
+                    if (harmBox != null) harmBox.LostFocus += delegate { commitPeelParams(); };
+                }
                 yBox.TextChanged += delegate
                 {
                     double yv;
@@ -1390,25 +1711,57 @@ namespace Enf.OcsFFT.App.Views
                     MsoChart.SetSlotMidlineVisible(slot, card.ShowMidline);
                     if (card.ImpactText != null)
                     {
-                        card.ImpactText.Text = "Capture or open a record to evaluate " + MsoMathEngine.OperatorSymbol(card.Op) + ".";
+                        card.ImpactText.Text = card.IsPeelerStage
+                            ? "Capture or load a record to run " + MsoSignalPeeler.ModeDisplayName(card.PeelerMode) + "."
+                            : "Capture or open a record to evaluate " + MsoMathEngine.OperatorSymbol(card.Op) + ".";
                     }
                     continue;
                 }
 
                 double[] vecA = ExtractSlotVoltageVector(card.SourceASlot, n);
-                double[] vecB = MsoMathEngine.UsesSecondOperand(card.Op)
-                    ? ExtractSlotVoltageVector(card.SourceBSlot, n)
-                    : null;
-                MsoMathResult res = MsoMathEngine.Evaluate(vecA, vecB, card.Op, fs);
-                card.EvaluatedSamples = res.Samples;
-                card.LastImpact = res.Impact;
-
-                MsoChart.SetMathSlotData(card.MathIndex, res.Samples, fs, badge);
-                MsoChart.ConfigureSlot(slot, card.Visible, card.VoltsPerDiv, card.YPosDiv, card.XSkewUs * 1e-6, badge);
-                MsoChart.SetSlotMidlineVisible(slot, card.ShowMidline);
-                if (card.ImpactText != null && res.Impact != null)
+                if (card.IsPeelerStage)
                 {
-                    card.ImpactText.Text = res.Impact.SummaryText;
+                    double[] refB = MsoSignalPeeler.UsesReferenceChannel(card.PeelerMode)
+                        ? ExtractSlotVoltageVector(card.SourceBSlot, n)
+                        : null;
+                    MsoPeelerRequest preq = new MsoPeelerRequest
+                    {
+                        Mode = card.PeelerMode,
+                        SampleRateHz = fs,
+                        ApproxFreqHz = card.PeelerFreqHz,
+                        BandwidthOrModHz = card.PeelerBwHz,
+                        SearchTolerancePct = card.PeelerTolPct,
+                        Harmonics = card.PeelerHarmonics,
+                        OutputExtractedLayer = card.PeelerOutputExtracted
+                    };
+                    MsoPeelerResult pres = MsoSignalPeeler.Process(vecA, refB, preq);
+                    card.EvaluatedSamples = pres.OutputSamples;
+                    card.LastPeelerSummary = pres.TelemetrySummary;
+
+                    MsoChart.SetMathSlotData(card.MathIndex, pres.OutputSamples, fs, badge);
+                    MsoChart.ConfigureSlot(slot, card.Visible, card.VoltsPerDiv, card.YPosDiv, card.XSkewUs * 1e-6, badge);
+                    MsoChart.SetSlotMidlineVisible(slot, card.ShowMidline);
+                    if (card.ImpactText != null)
+                    {
+                        card.ImpactText.Text = pres.TelemetrySummary;
+                    }
+                }
+                else
+                {
+                    double[] vecB = MsoMathEngine.UsesSecondOperand(card.Op)
+                        ? ExtractSlotVoltageVector(card.SourceBSlot, n)
+                        : null;
+                    MsoMathResult res = MsoMathEngine.Evaluate(vecA, vecB, card.Op, fs);
+                    card.EvaluatedSamples = res.Samples;
+                    card.LastImpact = res.Impact;
+
+                    MsoChart.SetMathSlotData(card.MathIndex, res.Samples, fs, badge);
+                    MsoChart.ConfigureSlot(slot, card.Visible, card.VoltsPerDiv, card.YPosDiv, card.XSkewUs * 1e-6, badge);
+                    MsoChart.SetSlotMidlineVisible(slot, card.ShowMidline);
+                    if (card.ImpactText != null && res.Impact != null)
+                    {
+                        card.ImpactText.Text = res.Impact.SummaryText;
+                    }
                 }
             }
             SyncCursorReferenceScale();
