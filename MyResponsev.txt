@@ -1,0 +1,57 @@
+خب حالا جدا از بحث این ایرورها که باید برطرف بشن، برای بحث پیوستگی داده در لاجیک آنالایزر، خب ببین ما اینجا میتونیم از دابل بافر استفاده کنیم. مثلا ما نیاز نداریم که یک بافر استفاده کنیم. حالا ایده سیرکولار بافر خوبه، ولی تضمینی نیست که توی سیرکولار بافر مشکل پیش نیاد، چون بالاخره پیوسته است، ممکن بازم دیتای بپره. من نظرم روی دابل بافر یا حتی تریپل بافره. فکر کنم دابل بافر کارتو را میندازه و صفی درست بکنیم، پیمان ها ارسال بشن توی اترنت، توی اینکه داده زری از دست برود، توی مود سیرکولار دی ام ای و داداش میار تخلیم میکنه توی بافری که خودمون داره کرده. ولی من شکم هم رفت، حتی به ADC هم شک دارم دیگه، که این واقعا داده ها همه حفظ میشن یا نه، یه بخش از داده را میندازیم دور. خب این هم بحثی کنه حتی پس توی، چون ما که کمبود حافظه نداریم، حافظمون واقعا زیاده، هیچ مشکلی از بابت حافظه نداریم، به صورت بهینه میتونیم کار رو انجام بدیم. پس لاجیک آنالایزرمون تو لویت اول اینو به دابل بافر برسونیم و بررسی کن اگه همین مشکل هم توی اسیلوسکوپ هست که مثلا نمیدونم اگه سیرکولر بافره یا نورمال بافری هر چی هست، آیا دیتای ممکن از دست برود؟ اگر ممکنه ذری ممکن دیتا از دست برود، چون روی کلی محاسباتمون تاثیر میذاره، به دابل بافر ارتقاش بده. اینجوری دیگه مطمئنیم که دیتای از دست نمیره. ممکنه دیتا یک لحظه دیرتر نمایش داده بشه، ولی مهم نیست. مهم اینه که کیفیت داده حفظ میشه، پیوستگی داده حفظ میشه. این نکته خیلی مهمه.
+
+
+
+مسئله بعدی در باب تایمر 3 و 8 که گفتی. خب ببین، حالا ما از اون پین هایی که درد سر دارن که اصلا تحت شرایط استفاده نمی کنیم و من قرار نیست IC از روی بورد مونتاژ کنم یا دمونتاژ کنم، پس پین هایی که خطرناک هستن که اصلا در نظر نگیر. و اینکه میخوام ببینم حالا این تایمر 3 و 8 میگی حالا یه سری پین هایم در دسترس ما میذارن، ولی استفاده ازشون کلا مفید هست؟ یعنی میارزه؟ آپشن خاص به ما میده؟ ما همین الان خب بکنم 8 تا خروجی تایمر داریم، حالا شاید درست همشون هم پازیتیو نباشه، بکنم 3 تاشون هم نگاتیوه، ولی خب همین هم قابلیت زیادی ما میده. آیا اضافه کردن چند تایمر خروجی بیشتر مزیت خاصی ما میدهد؟ یا شاید مثلا بیام چیکار کنم، بیام اینا رو مثلا این تایمرها رو که داریم اگه بخش نگاتیوشون کاربرد نداره اون خونسا کنیم فرض بخش پوزیتیو منو بده. میدونم میخوام کاربردی باشه این بخش خروجی های تایمرمون، نه صرفا اضافه کردن خروجی بیشتر. همینا هم خیلی زیادن الان، چون قرار نیست که این پروژه بیاد سروها رو کنترل کنه. اگه قرار باشه مثلا استپر موتورهای زیادی رو کنترل کنیم، بلتب اونجا درایوری میذاریم، کاری انجام میدیم، قرار نیست. این فقط حالت آزمایشگاهی و تست داره. یا حتی مثلا میتونم مالتیپلکسر بذارم همین 4-5 خروجی رو کار دیگه باشه انجام بدیم. پس باید ارزش افزوده داشته باشین اضافه کردن تایمرها واسه در خروجیشون، وقتی چون کنترلشون بعدا سخت میشه.
+
+
+
+در باب توضیحات بحث چارت بومی خودمون من واقعا دلگرم شدم. خیلی خوبه که چارت خودمون میتونه خیلی قدرت باشه. پس بعد از اتمام کردن فازهایی که داریم، اون فاز 5 به سراغ چارت خودمون هم خواهیم رفت.
+
+
+
+در واقع بخش پنجره میکسید سیگنال، خب من که هنوز خب چون ارور داشتم نمیتونم قضاوتی بکنم که دقیقا خوب یا نه، ولی خب انتظار دارم کلی محاسباتش بر اساس استاندارد اصولی باشه و مهم نیست که چقدر هزینه محاسبات بگیره، چون که عملکرد ریل تایمی نیست آنچنان، بیشتر یک عملکرد کپچر محوره، پس هزینه محاسباتش مهم نیست اگر عملیاتی خاص نیازه که میتونیم داده تا جای نزدیک داده واقعی برسیم، ارزش محاسباتشو داره. بلتر وقتی مثلا اون کارا رو انجام بدیم و سیگنالی که با کیفیت به دست بیاد، بعدا همون سیگنال رو هم میتونیم انتقال بدیم به ویفرم ادیتور یا سیگنال لب که فعلا تو فازهای بعدی.
+
+
+
+در رابطه با توضیحات بخش کالیبراسیون توضیحات خود خوب بود ولی خب حضور ذهنم نمیمونه تا حافظه. برای بخش توضیحات من یک فاز جداگانه در نظر دارم که بیایم اون توضیحات مثلا روی آپشن وای میستیم اون دیالوگ رو نشون بده، دیالوگا رو فارسی کنیم و واضح و شفافشون کنیم، نه کاملا فارسی، فقط مفهوم فارسی، یعنی مخففها انگلیسی بمونن و صرفا توضیحات رو فارسی میکنیم و چون که دیالوگ و در پس زمینه فقط نشون داده میشه این زمانی که موس روی که المان میگیریم، پس مهم هم نیست چند خط میشه، ولی به جاش یک توضیح کامل اجازش می نویسیم، ولی فعلا تو این فازمون نیست.
+
+
+
+
+
+
+
+PS D:\Projech_OcsFFT\git4\OcsFFT_Solution> dotnet build -c Debug
+Restore complete (3.5s)
+  OcsFFT.Core net472 succeeded (12.0s) → src\OcsFFT.Core\bin\Debug\net472\Enf.OcsFFT.Core.dll
+  OcsFFT.Licensing net472 succeeded (1.8s) → src\OcsFFT.Licensing\bin\Debug\net472\Enf.OcsFFT.Licensing.dll
+  OcsFFT.Transport net472 succeeded (2.1s) → src\OcsFFT.Transport\bin\Debug\net472\Enf.OcsFFT.Transport.dll
+  OcsFFT.Core.Tests net472 win-x86 succeeded (0.8s) → tests\OcsFFT.Core.Tests\bin\Debug\net472\Enf.OcsFFT.Core.Tests.exe
+  OcsFFT.Charting net472 succeeded (5.5s) → src\OcsFFT.Charting\bin\Debug\net472\Enf.OcsFFT.Charting.dll
+  OcsFFT.App_33c0xaog_wpftmp net472 win-x86 failed with 2 error(s) (2.3s)
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\EyeJitterWindow.xaml.cs(14,23): error CS0234: The type or namespace name 'Logic' does not exist in the namespace 'Enf.OcsFFT.Core' (are you missing an assembly reference?)
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\EyeJitterWindow.xaml.cs(16,7): error CS0138: A 'using namespace' directive can only be applied to namespaces; 'Workbench' is a type not a namespace. Consider a 'using static' directive instead
+
+Build failed with 2 error(s) in 26.8s
+PS D:\Projech_OcsFFT\git4\OcsFFT_Solution> dotnet build -c Debug -p:EnableNet10=true
+Restore complete (4.7s)
+  OcsFFT.Core net472 succeeded (0.9s) → src\OcsFFT.Core\bin\Debug\net472\Enf.OcsFFT.Core.dll
+  OcsFFT.Core net10.0 succeeded (11.3s) → src\OcsFFT.Core\bin\Debug\net10.0\Enf.OcsFFT.Core.dll
+  OcsFFT.Transport net472 succeeded (0.3s) → src\OcsFFT.Transport\bin\Debug\net472\Enf.OcsFFT.Transport.dll
+  OcsFFT.Licensing net472 succeeded (0.7s) → src\OcsFFT.Licensing\bin\Debug\net472\Enf.OcsFFT.Licensing.dll
+  OcsFFT.Charting net472 succeeded (1.5s) → src\OcsFFT.Charting\bin\Debug\net472\Enf.OcsFFT.Charting.dll
+  OcsFFT.Licensing net10.0 succeeded (2.7s) → src\OcsFFT.Licensing\bin\Debug\net10.0\Enf.OcsFFT.Licensing.dll
+  OcsFFT.Core.Tests net472 win-x86 succeeded (0.4s) → tests\OcsFFT.Core.Tests\bin\Debug\net472\Enf.OcsFFT.Core.Tests.exe
+  OcsFFT.Transport net10.0 succeeded (3.2s) → src\OcsFFT.Transport\bin\Debug\net10.0\Enf.OcsFFT.Transport.dll
+  OcsFFT.App_w0sybkwa_wpftmp net472 win-x86 failed with 2 error(s) (1.4s)
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\EyeJitterWindow.xaml.cs(14,23): error CS0234: The type or namespace name 'Logic' does not exist in the namespace 'Enf.OcsFFT.Core' (are you missing an assembly reference?)
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\EyeJitterWindow.xaml.cs(16,7): error CS0138: A 'using namespace' directive can only be applied to namespaces; 'Workbench' is a type not a namespace. Consider a 'using static' directive instead
+  OcsFFT.Charting net10.0-windows succeeded (6.4s) → src\OcsFFT.Charting\bin\Debug\net10.0-windows\Enf.OcsFFT.Charting.dll
+  OcsFFT.App_m21ar3sf_wpftmp net10.0-windows failed with 2 error(s) (1.0s)
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\EyeJitterWindow.xaml.cs(14,23): error CS0234: The type or namespace name 'Logic' does not exist in the namespace 'Enf.OcsFFT.Core' (are you missing an assembly reference?)
+    D:\Projech_OcsFFT\git4\OcsFFT_Solution\src\OcsFFT.App\Views\EyeJitterWindow.xaml.cs(16,7): error CS0138: A 'using namespace' directive can only be applied to namespaces; 'Workbench' is a type not a namespace. Consider a 'using static' directive instead
+
+Build failed with 4 error(s) in 27.9s
+PS D:\Projech_OcsFFT\git4\OcsFFT_Solution>
+
