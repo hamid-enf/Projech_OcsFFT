@@ -833,17 +833,35 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
     }
 
     case ENF_CMD_LOGIC_STREAM_ARM: {
-        uint8_t arm_st = ENF_LogicStreamArm(dev);
+        uint8_t push_want = 0u;
+        uint8_t arm_st;
+        if (len > 1u) {
+            return ENF_ST_BAD_LEN;
+        }
+        if (payload != NULL && len == 1u && payload[0] != 0u) {
+            push_want = 1u;
+        }
+        arm_st = ENF_LogicStreamArm(dev);
         if (arm_st != ENF_ST_OK) {
             b[0] = 0x01u;
             b[1] = (uint8_t)((int8_t)dev->logic_refusal);
             dev->resp_body_len = 2u;
             return arm_st;
         }
+        if (push_want != 0u && dev->port != NULL
+            && dev->port->logic_stream_peek_rle != NULL
+            && dev->port->logic_stream_commit_rle != NULL) {
+            dev->logic_push_mode = 1u;
+        }
         dev->cache_valid = 0;
         dev->echo_len = ENF_LogicEcho(&dev->logic, dev->echo, ENF_ECHO_BUF);
         memcpy(b + o, dev->echo, dev->echo_len);
         o = (uint16_t)(o + dev->echo_len);
+        if (push_want != 0u) {
+            o = (uint16_t)(o + ENF_Tlv(b + o, (uint16_t)(ENF_RESP_BUF - o),
+                                       ENF_TAG_LOGIC_PUSH,
+                                       &dev->logic_push_mode, 1u));
+        }
         break;
     }
 

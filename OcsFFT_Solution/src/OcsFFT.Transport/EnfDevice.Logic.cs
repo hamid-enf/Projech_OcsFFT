@@ -153,11 +153,52 @@ namespace Enf.OcsFFT.Transport
             return text + " — the port says: " + why + ".";
         }
 
+        private readonly object _logicPushGate = new object();
+        private readonly Queue<EnfLogicStreamEvent> _logicPushQueue = new Queue<EnfLogicStreamEvent>();
+        private volatile bool _logicPushActive;
+        private bool _logicPushHasSample;
+        private uint _logicPushExpectedSample;
+        private const int LogicPushQueueCap = 16384;
+
+        private void DrainParserLogicPushLocked()
+        {
+            List<EnfLogicStreamEvent> src = _parser.LogicStreamEvents;
+            if (src.Count == 0) return;
+            lock (_logicPushGate)
+            {
+                for (int i = 0; i < src.Count; i++)
+                {
+                    if (_logicPushQueue.Count >= LogicPushQueueCap)
+                    {
+                        _logicPushQueue.Dequeue();
+                    }
+                    _logicPushQueue.Enqueue(src[i]);
+                }
+                Monitor.PulseAll(_logicPushGate);
+            }
+            src.Clear();
+        }
+
+        private void ResetLogicPushQueue()
+        {
+            lock (_logicPushGate)
+            {
+                _logicPushQueue.Clear();
+                _logicPushHasSample = false;
+                _logicPushExpectedSample = 0;
+            }
+        }
+
         /// <summary>Stop it (the record stays readable).</summary>
         public void StopLogic()
         {
             EnfCtlResponse response = SendCommand(EnfProtocol.CmdLogicStop, new byte[0],
                 _options.CommandTimeoutMs, 2);
+            _logicPushActive = false;
+            lock (_logicPushGate)
+            {
+                Monitor.PulseAll(_logicPushGate);
+            }
             RequireOk(response, "LOGIC_STOP");
         }
 
@@ -171,17 +212,35 @@ namespace Enf.OcsFFT.Transport
             return LogicBlock.Parse(response.Body);
         }
 
-        /// <summary>R185: arm continuous gapless circular-DMA logic streaming (CmdLogicStreamArm = 0x21).
-        /// Returns true when the connected firmware enters circular stream mode; returns false with
-        /// null refusalDetail when the board carries pre-R185 flash (StBadCmd) so Live mode can fall back
-        /// seamlessly to burst capture.</summary>
+        /// <summary>R185/R186: arm continuous gapless logic streaming (CmdLogicStreamArm = 0x21).
+        /// Requests R186 autonomous Double-Buffer -> SDRAM RLE UDP push first (payload={1});
+        /// falls back transparently to R185 circular poll (payload={}) or pre-R185 burst capture.</summary>
         public bool TryArmLogicStream(out string refusalDetail)
         {
+            bool pushActive;
+            return TryArmLogicStream(out refusalDetail, out pushActive);
+        }
+
+        public bool TryArmLogicStream(out string refusalDetail, out bool pushActive)
+        {
             refusalDetail = null;
-            EnfCtlResponse response = SendCommand(EnfProtocol.CmdLogicStreamArm, new byte[0],
+            pushActive = false;
+            _logicPushActive = false;
+            ResetLogicPushQueue();
+
+            // 1) Request R186 autonomous UDP push mode (payload = { 1 })
+            EnfCtlResponse response = SendCommand(EnfProtocol.CmdLogicStreamArm, new byte[] { 1 },
                 _options.CommandTimeoutMs, 2);
+            if (response != null && response.Status == EnfProtocol.StBadLen)
+            {
+                // R185 firmware accepted only len == 0 -> fall back cleanly
+                response = SendCommand(EnfProtocol.CmdLogicStreamArm, new byte[0],
+                    _options.CommandTimeoutMs, 2);
+            }
             if (response != null && response.Status == EnfProtocol.StOk)
             {
+                pushActive = ParseLogicPushFlag(response.Body);
+                _logicPushActive = pushActive;
                 return true;
             }
             if (response != null && response.Status == EnfProtocol.StBadCmd)
@@ -192,10 +251,18 @@ namespace Enf.OcsFFT.Transport
                 && (response.Status == EnfProtocol.StBusy || response.Status == EnfProtocol.StOrder))
             {
                 try { StopLogic(); } catch { }
-                response = SendCommand(EnfProtocol.CmdLogicStreamArm, new byte[0],
+                ResetLogicPushQueue();
+                response = SendCommand(EnfProtocol.CmdLogicStreamArm, new byte[] { 1 },
                     _options.CommandTimeoutMs, 2);
+                if (response != null && response.Status == EnfProtocol.StBadLen)
+                {
+                    response = SendCommand(EnfProtocol.CmdLogicStreamArm, new byte[0],
+                        _options.CommandTimeoutMs, 2);
+                }
                 if (response != null && response.Status == EnfProtocol.StOk)
                 {
+                    pushActive = ParseLogicPushFlag(response.Body);
+                    _logicPushActive = pushActive;
                     return true;
                 }
             }
@@ -203,6 +270,76 @@ namespace Enf.OcsFFT.Transport
                 ? DescribeArmRefusal(response)
                 : "LOGIC_STREAM_ARM timed out with no response.";
             return false;
+        }
+
+        private static bool ParseLogicPushFlag(byte[] body)
+        {
+            if (body == null || body.Length < 3) return false;
+            List<KeyValuePair<byte, byte[]>> tlvs;
+            if (!EnfProtocol.TryParseTlvs(body, 0, body.Length, out tlvs))
+            {
+                return false;
+            }
+            byte[] v;
+            if (EnfProtocol.TryFindTlv(tlvs, EnfProtocol.TagLogicPush, out v)
+                && v != null && v.Length >= 1)
+            {
+                return v[0] != 0;
+            }
+            return false;
+        }
+
+        /// <summary>R186: dequeue one autonomous UDP EvLogicStream (0x06) RLE frame,
+        /// blocking up to <paramref name="waitMs"/> when the queue is temporarily empty.
+        /// Tracks exact sample-index continuity so even an external Ethernet switch drop
+        /// is accounted in <paramref name="droppedSamples"/>.</summary>
+        public ushort[] WaitDequeueLogicStreamPush(int waitMs, out uint droppedSamples, out uint actualRateHz)
+        {
+            droppedSamples = 0;
+            actualRateHz = 0;
+            EnfLogicStreamEvent ev = null;
+            lock (_logicPushGate)
+            {
+                if (_logicPushQueue.Count == 0 && waitMs > 0 && _logicPushActive)
+                {
+                    Monitor.Wait(_logicPushGate, waitMs);
+                }
+                if (_logicPushQueue.Count > 0)
+                {
+                    ev = _logicPushQueue.Dequeue();
+                }
+            }
+            if (ev == null)
+            {
+                return new ushort[0];
+            }
+            droppedSamples = ev.DroppedSamples;
+            if (ev.BlockBytes == null || ev.BlockBytes.Length < 17)
+            {
+                if (_logicPushHasSample && droppedSamples > 0)
+                {
+                    _logicPushExpectedSample += droppedSamples;
+                }
+                return new ushort[0];
+            }
+            LogicBlock blk = LogicBlock.Parse(ev.BlockBytes);
+            actualRateHz = blk.Header.RateHz;
+            if (_logicPushHasSample)
+            {
+                uint expectedAfterDrop = _logicPushExpectedSample + droppedSamples;
+                uint netGap = blk.Header.FirstIndex - expectedAfterDrop;
+                if (netGap > 0 && netGap < 0x80000000u)
+                {
+                    droppedSamples += netGap;
+                }
+            }
+            _logicPushHasSample = true;
+            _logicPushExpectedSample = blk.Header.FirstIndex + blk.Header.Samples;
+            if (blk.Header.Samples == 0 || blk.Pairs.Count == 0)
+            {
+                return new ushort[0];
+            }
+            return blk.Expand();
         }
 
         /// <summary>R185: drain unread samples from the running circular-DMA logic ring without

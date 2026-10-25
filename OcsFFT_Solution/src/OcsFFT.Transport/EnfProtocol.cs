@@ -199,9 +199,10 @@ namespace Enf.OcsFFT.Transport
         public const byte CmdLogicStop = 0x1E;
         public const byte CmdLogicBlock = 0x1F;
         public const byte CmdLogicMaxPerf = 0x20; // R174.12: hardware Max-Performance quiesce ([enable u8])
-        public const byte CmdLogicStreamArm = 0x21;  // R185: continuous circular-DMA LA live stream arm
+        public const byte CmdLogicStreamArm = 0x21;  // R185/R186: circular/DBM LA stream arm ([push u8] optional)
         public const byte CmdLogicStreamRead = 0x22; // R185: gapless unread slice [dropped u32 LE][LogicBlock]
         public const byte TagAdcPacing = 0x52;       // R185: 0 = Shared TIM6_TRGO (default, omitted), 1 = Independent TIM6/8/3
+        public const byte TagLogicPush = 0x59;       // R186: u8 = 1 when autonomous UDP EvLogicStream push is active
 
         public const byte CmdSetPwm = 0x19;
         public const byte TagPwmOutput = 0x38;       // u8: output index (the descriptor's row)
@@ -241,6 +242,9 @@ namespace Enf.OcsFFT.Transport
         /// <summary>The 0xFC EVENT payload's event code for the FFT
         /// results (47 bytes, enf_fft.c ENF_FftResultsPacket).</summary>
         public const byte EvFftResults = 0x05;
+        /// <summary>R186: autonomous Double-Buffer -> SDRAM RLE Logic Analyzer
+        /// UDP push event ([0x06][push_seq u16 LE][dropped u32 LE][LogicBlock]).</summary>
+        public const byte EvLogicStream = 0x06;
         /// <summary>The board's overflow event (enf_stream.c
         /// ENF_EmitOverflowEvent): the wire's own loss report, TLV context
         /// of produced/sent/dropped. R280: counted by name — before, the
@@ -605,6 +609,8 @@ namespace Enf.OcsFFT.Transport
         /// <summary>R280: the FFT-results events, arrival order (the
         /// hardware-parity panel's feed).</summary>
         public readonly List<EnfFftResults> FftResults = new List<EnfFftResults>();
+        /// <summary>R186: autonomous Logic Analyzer stream push events (0xFC/0x06).</summary>
+        public readonly List<EnfLogicStreamEvent> LogicStreamEvents = new List<EnfLogicStreamEvent>();
         /// <summary>R282: the SUM32 transfer mode's per-window sums
         /// (i32, arrival order) — an energy feed, never a waveform.</summary>
         public readonly List<int> SumWindows = new List<int>();
@@ -644,6 +650,7 @@ namespace Enf.OcsFFT.Transport
             Stats.Clear();
             EndOfSession = null;
             FftResults.Clear();
+            LogicStreamEvents.Clear();
             SumWindows.Clear();
             SumWindowsByChannel.Clear();   // R282g: the per-channel sums reset with the run
             Garbage = 0;
@@ -753,6 +760,7 @@ namespace Enf.OcsFFT.Transport
             List<EnfStats> stStats = null;
             EnfEndOfSession stEos = null;
             List<EnfFftResults> stFft = null;
+            List<EnfLogicStreamEvent> stLogic = null;
             Dictionary<byte, List<short>> stChannels = null;
             List<int> stFlatSums = null;
             Dictionary<byte, List<int>> stSumsByChannel = null;
@@ -900,6 +908,7 @@ namespace Enf.OcsFFT.Transport
                     // feature it was hiding).
                     byte ev = dgram[off];
                     EnfFftResults fft;
+                    EnfLogicStreamEvent logicEv;
                     if (ev == EnfProtocol.EvFftResults && len == 47
                         && EnfFftResults.TryParse(dgram, off, out fft))
                     {
@@ -910,6 +919,19 @@ namespace Enf.OcsFFT.Transport
                     {
                         malformed = true;         // 0x05 but not 47 bytes
                         break;
+                    }
+                    else if (ev == EnfProtocol.EvLogicStream)
+                    {
+                        if (EnfLogicStreamEvent.TryParse(dgram, off, len, out logicEv))
+                        {
+                            if (stLogic == null) stLogic = new List<EnfLogicStreamEvent>();
+                            stLogic.Add(logicEv);
+                        }
+                        else
+                        {
+                            malformed = true;
+                            break;
+                        }
                     }
                     else if (ev == EnfProtocol.EvOverflow)
                     {
@@ -945,6 +967,7 @@ namespace Enf.OcsFFT.Transport
             if (stStats != null) Stats.AddRange(stStats);
             if (stEos != null) EndOfSession = stEos;
             if (stFft != null) FftResults.AddRange(stFft);
+            if (stLogic != null) LogicStreamEvents.AddRange(stLogic);
             if (stChannels != null)
             {
                 Dictionary<byte, List<short>> channels;
@@ -2076,6 +2099,50 @@ namespace Enf.OcsFFT.Transport
             if (divMin > div) div = divMin;
             if (div > 0xFFFFFFFFul) div = 0xFFFFFFFFul;
             return (uint)((tim * 2ul + div) / (2ul * div));
+        }
+    }
+
+    /// <summary>R186: autonomous Double-Buffer -> SDRAM RLE Logic Analyzer
+    /// UDP stream push event ([0x06][push_seq u16 LE][dropped u32 LE][LogicBlock]).</summary>
+    public sealed class EnfLogicStreamEvent
+    {
+        public ushort PushSeq;
+        public uint DroppedSamples;
+        public byte[] BlockBytes;
+
+        public static bool TryParse(byte[] dgram, int offset, int length, out EnfLogicStreamEvent ev)
+        {
+            ev = null;
+            if (dgram == null || offset < 0 || length < 7 || offset + length > dgram.Length)
+            {
+                return false;
+            }
+            if (dgram[offset] != EnfProtocol.EvLogicStream)
+            {
+                return false;
+            }
+            int blkLen = length - 7;
+            if (blkLen > 0 && blkLen < 17)
+            {
+                return false;
+            }
+            var parsed = new EnfLogicStreamEvent();
+            parsed.PushSeq = (ushort)(dgram[offset + 1] | (dgram[offset + 2] << 8));
+            parsed.DroppedSamples = (uint)(dgram[offset + 3]
+                | (dgram[offset + 4] << 8)
+                | (dgram[offset + 5] << 16)
+                | (dgram[offset + 6] << 24));
+            if (blkLen > 0)
+            {
+                parsed.BlockBytes = new byte[blkLen];
+                Buffer.BlockCopy(dgram, offset + 7, parsed.BlockBytes, 0, blkLen);
+            }
+            else
+            {
+                parsed.BlockBytes = new byte[0];
+            }
+            ev = parsed;
+            return true;
         }
     }
 }

@@ -387,6 +387,21 @@ namespace Enf.OcsFFT.App.Views
             RenderAll();
         }
 
+        /// <summary>R186: 1-click capture-grade waveform handoff from MixedSignalWindow
+        /// (Signal Peeler / Zero-Phase Filter / Demodulator) into ArbWaveEditor Channel A.</summary>
+        public void LoadExternalWaveform(double[] samples, double sampleRateHz, string sourceLabel)
+        {
+            if (samples == null || samples.Length == 0) return;
+            double fs = sampleRateHz > 0.0 ? sampleRateHz : 48000.0;
+            SetEditingChannel(false);
+            SampleRateBox.Text = fs.ToString("0.###", CultureInfo.InvariantCulture);
+            string label = string.IsNullOrEmpty(sourceLabel) ? "MSO Signal Peeler" : sourceLabel;
+            BuiltTable((double[])samples.Clone(), fs, label);
+            HintText.Text = "Loaded " + samples.Length.ToString(CultureInfo.InvariantCulture)
+                + " recovered samples @ " + fs.ToString("0.###", CultureInfo.InvariantCulture)
+                + " Hz from " + label + ".";
+        }
+
         private void OnBuildFromPoints(object sender, RoutedEventArgs e)
         {
             double fs;

@@ -25,8 +25,8 @@ typedef enum {
 } HAL_StatusTypeDef;
 
 /* the real macro reads the stream's counter register (H7 DMA: NDTR); CR
- * mirrors the enable bit the port's conflict guards check */
-typedef struct { volatile uint32_t CR, NDTR; } DMA_Stream_TypeDef;
+ * mirrors the enable + double-buffer target bits the port's guards check */
+typedef struct { volatile uint32_t CR, NDTR, PAR, M0AR, M1AR; } DMA_Stream_TypeDef;
 typedef struct {
     uint32_t Request, Direction, PeriphInc, MemInc, PeriphDataAlignment,
              MemDataAlignment, Mode, Priority, FIFOMode, FIFOThreshold,
@@ -281,9 +281,18 @@ extern DMA_Stream_TypeDef stub_dma2_stream5;                     /* R161: group 
 HAL_StatusTypeDef HAL_DMA_Init(DMA_HandleTypeDef *hdma);
 HAL_StatusTypeDef HAL_DMA_Start(DMA_HandleTypeDef *hdma, uint32_t SrcAddress,
                                 uint32_t DstAddress, uint32_t DataLength);
+HAL_StatusTypeDef HAL_DMAEx_MultiBufferStart(DMA_HandleTypeDef *hdma,
+                                             uint32_t SrcAddress,
+                                             uint32_t DstAddress,
+                                             uint32_t SecondMemAddress,
+                                             uint32_t DataLength);
 HAL_StatusTypeDef HAL_DMA_Abort(DMA_HandleTypeDef *hdma);
 HAL_StatusTypeDef HAL_DMA_DeInit(DMA_HandleTypeDef *hdma);
 #define DMA_SxCR_EN  0x1u                 /* real: stream CR bit 0 */
+#define DMA_SxCR_DBM (1UL << 18)          /* real: Double Buffer Mode (CR bit 18) */
+#define DMA_SxCR_CT  (1UL << 19)          /* real: Current Target 0=M0AR, 1=M1AR (CR bit 19) */
+extern uint32_t stub_dma_m1[16], stub_dma_len[16];
+extern int      stub_dma_multibuf_started[16];
 #define DMA_PRIORITY_LOW 0x0u             /* real: priority encodings 0..3 */
 #define __HAL_LINKDMA(__HANDLE__, __PPP_DMA_FIELD__, __DMA_HANDLE__)          \
     do {                                                                      \

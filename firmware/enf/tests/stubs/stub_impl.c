@@ -199,7 +199,9 @@ int      stub_dma_init_calls;
 uint32_t stub_dma_req[16];             /* DMAMUX request per stream index */
 uint32_t stub_dma_mode[16], stub_dma_dir[16];  /* Init.Mode / Init.Direction */
 uint32_t stub_dma_src[16], stub_dma_dst[16];
+uint32_t stub_dma_m1[16], stub_dma_len[16];
 int      stub_dma_started[16];         /* HAL_DMA_Start count per stream */
+int      stub_dma_multibuf_started[16];/* HAL_DMAEx_MultiBufferStart count per stream */
 int      stub_dma_aborts;              /* HAL_DMA_Abort count (any stream) */
 
 static int dma_stream_index(DMA_Stream_TypeDef *s)
@@ -276,7 +278,33 @@ HAL_StatusTypeDef HAL_DMA_Start(DMA_HandleTypeDef *hdma, uint32_t SrcAddress,
     if (i > 0) {
         stub_dma_src[i] = SrcAddress;
         stub_dma_dst[i] = DstAddress;
+        stub_dma_len[i] = DataLength;
         stub_dma_started[i]++;
+        hdma->Instance->PAR = SrcAddress;
+        hdma->Instance->M0AR = DstAddress;
+        hdma->Instance->NDTR = DataLength;
+    }
+    return HAL_OK;
+}
+
+HAL_StatusTypeDef HAL_DMAEx_MultiBufferStart(DMA_HandleTypeDef *hdma,
+                                             uint32_t SrcAddress,
+                                             uint32_t DstAddress,
+                                             uint32_t SecondMemAddress,
+                                             uint32_t DataLength)
+{
+    int i = dma_stream_index(hdma->Instance);
+    if (i > 0) {
+        stub_dma_src[i] = SrcAddress;
+        stub_dma_dst[i] = DstAddress;
+        stub_dma_m1[i] = SecondMemAddress;
+        stub_dma_len[i] = DataLength;
+        stub_dma_started[i]++;
+        stub_dma_multibuf_started[i]++;
+        hdma->Instance->CR = (hdma->Instance->CR & ~DMA_SxCR_CT) | DMA_SxCR_DBM;
+        hdma->Instance->PAR = SrcAddress;
+        hdma->Instance->M0AR = DstAddress;
+        hdma->Instance->M1AR = SecondMemAddress;
         hdma->Instance->NDTR = DataLength;
     }
     return HAL_OK;

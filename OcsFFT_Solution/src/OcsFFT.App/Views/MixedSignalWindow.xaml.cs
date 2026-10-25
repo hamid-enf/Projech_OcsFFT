@@ -1470,6 +1470,17 @@ namespace Enf.OcsFFT.App.Views
                 };
                 cardState.XSkewBox = xBox;
                 posWrap.Children.Add(xBox);
+
+                var sendArbBtn = new Button
+                {
+                    Content = "\u2192 Arb Lab",
+                    Height = 20,
+                    FontSize = 9.8,
+                    Padding = new Thickness(5, 0, 5, 0),
+                    Margin = new Thickness(6, 0, 0, 0),
+                    ToolTip = "Send this recovered/peeled waveform directly to Arbitrary Waveform Editor & DAC Lab."
+                };
+                posWrap.Children.Add(sendArbBtn);
                 sp.Children.Add(posWrap);
 
                 // Live Analytical Impact Readout
@@ -1492,6 +1503,7 @@ namespace Enf.OcsFFT.App.Views
 
                 visChk.Checked += delegate { cardState.Visible = true; ReevaluateAllMathCards(); };
                 visChk.Unchecked += delegate { cardState.Visible = false; ReevaluateAllMathCards(); };
+                sendArbBtn.Click += delegate { SendMathCardToArbEditor(cardState); };
                 midChk.Checked += delegate
                 {
                     cardState.ShowMidline = true;
@@ -1617,6 +1629,26 @@ namespace Enf.OcsFFT.App.Views
                     ReevaluateAllMathCards();
                 };
             }
+        }
+
+        private void SendMathCardToArbEditor(MathCardState cardState)
+        {
+            if (cardState == null || cardState.EvaluatedSamples == null || cardState.EvaluatedSamples.Length == 0)
+            {
+                StatusText.Text = "Capture or evaluate this Math/Peeler stage first before sending to Arb Lab.";
+                return;
+            }
+            double fs = (_capture != null && _capture.SampleRateHz > 0.0) ? _capture.SampleRateHz : 200000.0;
+            string mName = "MSO M" + (cardState.MathIndex + 1).ToString(CultureInfo.InvariantCulture)
+                + (cardState.IsPeelerStage
+                    ? (" · " + MsoSignalPeeler.ModeDisplayName(cardState.PeelerMode))
+                    : (" · " + cardState.Op.ToString()));
+            var win = new ArbWaveEditorWindow(null);
+            win.Owner = this;
+            win.Show();
+            win.LoadExternalWaveform(cardState.EvaluatedSamples, fs, mName);
+            StatusText.Text = "Sent " + cardState.EvaluatedSamples.Length.ToString(CultureInfo.InvariantCulture)
+                + " samples from " + mName + " to Arbitrary Waveform Editor.";
         }
 
         private void NudgeMathY(MathCardState card, double sign)

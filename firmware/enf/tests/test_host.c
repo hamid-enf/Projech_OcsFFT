@@ -45,9 +45,15 @@ static uint32_t set_dest_calls = 0;
 static uint32_t last_dest_ip = 0;
 static uint16_t last_dest_port = 0;
 
+static int mock_send_fail_next = 0;
+
 static int mock_stream_send(void *ctx, const uint8_t *dgram, uint16_t len)
 {
     (void)ctx;
+    if (mock_send_fail_next > 0) {
+        mock_send_fail_next--;
+        return -1;
+    }
     if (dg_count < MAX_DG) {
         memcpy(dg_store[dg_count], dgram, len);
         dg_len[dg_count] = len;
@@ -287,7 +293,8 @@ static ENF_Port mock_port = {
     NULL,                         /* R174.12: logic_maxperf optional hook */
     NULL,                         /* R184: vref_measure_uv optional hook */
     NULL,                         /* R185: engine_set_pacing optional hook */
-    NULL, NULL, NULL              /* R185: logic_stream_* optional hooks */
+    NULL, NULL, NULL,             /* R185: logic_stream_* optional hooks */
+    NULL, NULL                    /* R186: logic_stream_peek/commit_rle hooks */
 };
 
 static uint32_t mock_vref_uv_ret = 3284000u;
@@ -330,6 +337,39 @@ static void mock_logic_stream_consume(void *ctx, uint16_t count)
 {
     (void)ctx;
     mock_stream_rpos += count;
+}
+static uint16_t mock_logic_stream_peek_rle(void *ctx, uint16_t *out_index,
+                                           uint16_t *out_word, uint16_t max_pairs,
+                                           uint32_t *out_samples,
+                                           uint32_t *out_dropped)
+{
+    uint32_t avail = (mock_logic_count > mock_stream_rpos)
+                   ? (mock_logic_count - mock_stream_rpos) : 0u;
+    uint32_t samples = 0u;
+    uint32_t compacted = 1u;
+    uint16_t pairs = 0u;
+    (void)ctx;
+    if (out_dropped != NULL) {
+        *out_dropped = mock_stream_dropped_next;
+    }
+    if (avail > 65535u) {
+        avail = 65535u;
+    }
+    if (avail > 0u) {
+        pairs = (uint16_t)ENF_LogicCompact(mock_logic_words + mock_stream_rpos,
+                                           avail, out_index, out_word,
+                                           max_pairs, &samples, &compacted);
+    }
+    if (out_samples != NULL) {
+        *out_samples = samples;
+    }
+    return pairs;
+}
+static void mock_logic_stream_commit_rle(void *ctx, uint32_t samples)
+{
+    (void)ctx;
+    mock_stream_dropped_next = 0u;
+    mock_stream_rpos += samples;
 }
 
 /* ---- the mock engine (P1, R246) ----------------------------------------- */
@@ -2619,7 +2659,8 @@ int main(void)
             static ENF_Port no_logic_port = {
                 NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+                NULL, NULL
             };
             dev_reset();
             dev.port = &no_logic_port;
@@ -2778,7 +2819,8 @@ int main(void)
             static ENF_Port quiet_port = {
                 NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+                NULL, NULL
             };
             uint8_t c[12];
             uint16_t k = 0;
@@ -2803,7 +2845,8 @@ int main(void)
             static ENF_Port refusing_port = {
                 NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+                NULL, NULL
             };
             dev_reset();
             refusing_port.logic_start = mock_logic_start_refusing;
@@ -3002,6 +3045,99 @@ int main(void)
                   dg_store[dg_count - 1][17] == ENF_ST_OK
                   && dev.resp_body_len == 4u);
             feed_cmd(ENF_CMD_LOGIC_STOP, 205, NULL, 0u);
+            dev_reset();
+        }
+
+        {   /* R186: Zero-loss ADC TX backpressure hold + Autonomous LA UDP push (EvLogicStream 0x06) */
+            ENF_Port r186_port = mock_port;
+            uint8_t push_on[] = { 1u };
+            uint8_t acfg[] = { ENF_TAG_CHANNELS, 1u, 0x01u,
+                               ENF_TAG_RATE, 4u, 0x20u, 0xA1u, 0x07u, 0x00u, /* 500 kS/s */
+                               ENF_TAG_TRANSFER, 1u, ENF_TM_RAW };
+            uint8_t lcfg[] = { ENF_TAG_LOGIC_RATE, 4u, 0x40u, 0x42u, 0x0Fu, 0x00u,
+                               ENF_TAG_LOGIC_DEPTH, 4u, 0x00u, 0x40u, 0x00u, 0x00u,
+                               ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_H };
+            uint32_t k;
+
+            dev_reset();
+            r186_port.engine_start = eng_start_fn;
+            r186_port.engine_stop = eng_stop_fn;
+            r186_port.engine_status = eng_status_fn;
+            r186_port.engine_sample = eng_sample_fn;
+            r186_port.logic_stream_start = mock_logic_stream_start;
+            r186_port.logic_stream_read = mock_logic_stream_read;
+            r186_port.logic_stream_consume = mock_logic_stream_consume;
+            r186_port.logic_stream_peek_rle = mock_logic_stream_peek_rle;
+            r186_port.logic_stream_commit_rle = mock_logic_stream_commit_rle;
+            dev.port = &r186_port;
+            dev.sample_fn = eng_sample_fn;
+
+            /* 1) ADC P1 session under transient LwIP TX failure holds pack_pos with 0 drops */
+            feed_cmd(ENF_CMD_SET_ACQ_CONFIG, 210, acfg, sizeof(acfg));
+            feed_cmd(ENF_CMD_START, 211, NULL, 0u);
+            capture_reset();
+            eng_w = 1000u;
+            eng_lost_ret = 0u;
+            mock_send_fail_next = 1; /* first UDP data dgram hits transient ERR_MEM */
+            ENF_Poll(&dev);
+            check("r186: ADC stream holds pack_pos=0 on transient TX backpressure with 0 dropped samples and 0 dseq burn",
+                  dev.produced == 1000u && dev.pack_pos == 0u
+                  && dev.sent == 0u && dev.dropped == 0u && dev.ses_dseq == 0u);
+            ENF_Poll(&dev);
+            check("r186: next ENF_Poll delivers held ADC samples contiguously from sample 0",
+                  dev.sent > 0u && dev.pack_pos == dev.sent
+                  && dev.dropped == 0u && dev.ses_dseq == 1u);
+            feed_cmd(ENF_CMD_STOP, 212, NULL, 0u);
+            check("r186: ADC STOP reconciles produced == sent with 0 drops",
+                  dev.produced == 1000u && dev.sent == 1000u && dev.dropped == 0u);
+
+            /* 2) LA autonomous UDP push (0x21 payload={1} -> TagLogicPush=1 + EvLogicStream=0x06) */
+            for (k = 0u; k < 400u; k++) {
+                mock_logic_words[k] = (uint16_t)(k & 1u); /* 400 dense edges >= 128 immediate burst */
+            }
+            mock_logic_count = 400u;
+            mock_stream_dropped_next = 0u;
+            mock_now_us = 1000ull;
+            feed_cmd(ENF_CMD_SET_LOGIC, 213, lcfg, sizeof(lcfg));
+            feed_cmd(ENF_CMD_LOGIC_STREAM_ARM, 214, push_on, sizeof(push_on));
+            check("r186: LOGIC_STREAM_ARM(push=1) enables logic_push_mode and echoes ENF_TAG_LOGIC_PUSH=1",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.logic_armed == 1u && dev.logic_push_mode == 1u
+                  && dev.resp_body[dev.resp_body_len - 3u] == ENF_TAG_LOGIC_PUSH
+                  && dev.resp_body[dev.resp_body_len - 1u] == 1u);
+
+            capture_reset();
+            mock_send_fail_next = 1; /* transient UDP backpressure on EvLogicStream */
+            ENF_Poll(&dev);
+            check("r186: EvLogicStream holds SDRAM RLE queue tail on transient TX failure (0 consumed, seq=0)",
+                  dg_count == 0 && mock_stream_rpos == 0u
+                  && dev.logic_written == 0u && dev.logic_push_seq == 0u);
+
+            ENF_Poll(&dev);
+            check("r186: ENF_Poll immediately bursts 340-pair MTU EvLogicStream (0xFC/0x06) and coalesces 60-pair sub-MTU tail",
+                  dg_count == 1
+                  && dg_store[0][12] == ENF_CH_EVENT
+                  && dg_store[0][15] == ENF_EV_LOGIC_STREAM
+                  && mock_stream_rpos == 340u
+                  && dev.logic_written == 340u
+                  && dev.logic_push_seq == 1u);
+            mock_now_us += 8000ull; /* 8 ms coalesce horizon -> delivers remaining 60 pairs */
+            ENF_Poll(&dev);
+            check("r186: 8 ms coalesce tick delivers remaining 60 samples cleanly (total 400, 0 loss)",
+                  dg_count == 2
+                  && mock_stream_rpos == 400u
+                  && dev.logic_written == 400u
+                  && dev.logic_push_seq == 2u);
+
+            /* Idle tail (only 10 steady samples) flushes cleanly on LOGIC_STOP */
+            for (k = 400u; k < 410u; k++) {
+                mock_logic_words[k] = 0x05u;
+            }
+            mock_logic_count = 410u;
+            feed_cmd(ENF_CMD_LOGIC_STOP, 215, NULL, 0u);
+            check("r186: LOGIC_STOP flushes remaining SDRAM RLE tail before disarming",
+                  dev.logic_armed == 0u && dev.logic_push_mode == 0u
+                  && mock_stream_rpos == 410u && dev.logic_written == 410u);
             dev_reset();
         }
     }

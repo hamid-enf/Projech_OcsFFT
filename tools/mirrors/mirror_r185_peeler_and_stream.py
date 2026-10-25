@@ -220,10 +220,13 @@ def test_7_instrument_windows_wired():
 
 
 def test_8_version_carrier_parity():
+    import re
     bi = read_utf8(os.path.join(SOL, "OcsFFT.Core", "BuildInfo.cs"))
     csproj = read_utf8(os.path.join(SOL, "OcsFFT.App", "OcsFFT.App.csproj"))
-    assert '"R282.308"' in bi
-    assert "<Version>0.1.308</Version>" in csproj
+    m_id = re.search(r'public const string Id = "R282\.(\d+)";', bi)
+    m_ver = re.search(r"<Version>0\.1\.(\d+)</Version>", csproj)
+    assert m_id and m_ver, "missing BuildInfo.Id or App.csproj Version"
+    assert int(m_id.group(1)) == int(m_ver.group(1)) and int(m_ver.group(1)) >= 308
 
 
 def main():

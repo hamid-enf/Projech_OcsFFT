@@ -2705,54 +2705,99 @@ namespace Enf.OcsFFT.App.Views
                 int depthMax = board.QueryLogicDepthMax(liveGroups);
                 int chunk = LogicLaws.LiveChunk(_liveRequestedDepth, depthMax);
                 _liveChunk = chunk;
+                int streamArenaDepth = depthMax > 0 ? depthMax : _liveChunk;
                 Enf.OcsFFT.Transport.EnfDevice.EnfLogicCapture session =
-                    board.ConfigureLogicLive(_liveRate, _liveChunk, liveGroups);
+                    board.ConfigureLogicLive(_liveRate, streamArenaDepth, liveGroups);
                 if (session.Depth > 0) _liveChunk = session.Depth;
                 if (session.ActualRateHz > 0) _liveRate = session.ActualRateHz;
 
                 string streamRefusal;
-                bool streamArmed = board.TryArmLogicStream(out streamRefusal);
+                bool pushActive;
+                bool streamArmed = board.TryArmLogicStream(out streamRefusal, out pushActive);
                 if (streamArmed)
                 {
                     _liveStreamGapless = true;
                     bool firstSlice = true;
                     try
                     {
-                        while (!_liveStop)
+                        if (pushActive)
                         {
-                            bool gotAny = false;
-                            for (int drain = 0; drain < 4 && !_liveStop; drain++)
+                            // R186: Zero-loss autonomous Double-Buffer -> SDRAM RLE -> 100 Mbps UDP push
+                            while (!_liveStop)
                             {
-                                uint dropped;
-                                uint actualRate;
-                                ushort[] span = board.ReadLogicStreamSlice(238, out dropped, out actualRate);
-                                if (actualRate > 0) _liveRate = (int)actualRate;
-                                if (span == null || span.Length == 0)
+                                for (int batch = 0; batch < 16 && !_liveStop; batch++)
                                 {
-                                    break;
-                                }
-                                gotAny = true;
-                                var words = new uint[span.Length];
-                                for (int i = 0; i < span.Length; i++) words[i] = span[i];
-                                bool isSeam = firstSlice || dropped > 0;
-                                firstSlice = false;
-                                if (dropped > 0)
-                                {
-                                    System.Threading.Interlocked.Add(ref _liveStreamOverruns, (long)dropped);
-                                }
-                                lock (_liveGate)
-                                {
-                                    if (!_liveStop && _liveRecord != null)
+                                    uint dropped;
+                                    uint actualRate;
+                                    ushort[] span = board.WaitDequeueLogicStreamPush(
+                                        batch == 0 ? 12 : 0, out dropped, out actualRate);
+                                    if (actualRate > 0) _liveRate = (int)actualRate;
+                                    if (span == null || span.Length == 0)
                                     {
-                                        _liveRecord.Append(words, words.Length, isSeam);
+                                        if (dropped > 0)
+                                        {
+                                            System.Threading.Interlocked.Add(ref _liveStreamOverruns, (long)dropped);
+                                        }
+                                        break;
                                     }
+                                    var words = new uint[span.Length];
+                                    for (int i = 0; i < span.Length; i++) words[i] = span[i];
+                                    bool isSeam = firstSlice || dropped > 0;
+                                    firstSlice = false;
+                                    if (dropped > 0)
+                                    {
+                                        System.Threading.Interlocked.Add(ref _liveStreamOverruns, (long)dropped);
+                                    }
+                                    lock (_liveGate)
+                                    {
+                                        if (!_liveStop && _liveRecord != null)
+                                        {
+                                            _liveRecord.Append(words, words.Length, isSeam);
+                                        }
+                                    }
+                                    _liveDirty = true;
                                 }
-                                _liveDirty = true;
-                                if (span.Length < 4096) break;
                             }
-                            if (!gotAny && !_liveStop)
+                        }
+                        else
+                        {
+                            // R185 firmware fallback: circular-DMA poll via CmdLogicStreamRead (0x22)
+                            while (!_liveStop)
                             {
-                                System.Threading.Thread.Sleep(8);
+                                bool gotAny = false;
+                                for (int drain = 0; drain < 4 && !_liveStop; drain++)
+                                {
+                                    uint dropped;
+                                    uint actualRate;
+                                    ushort[] span = board.ReadLogicStreamSlice(238, out dropped, out actualRate);
+                                    if (actualRate > 0) _liveRate = (int)actualRate;
+                                    if (span == null || span.Length == 0)
+                                    {
+                                        break;
+                                    }
+                                    gotAny = true;
+                                    var words = new uint[span.Length];
+                                    for (int i = 0; i < span.Length; i++) words[i] = span[i];
+                                    bool isSeam = firstSlice || dropped > 0;
+                                    firstSlice = false;
+                                    if (dropped > 0)
+                                    {
+                                        System.Threading.Interlocked.Add(ref _liveStreamOverruns, (long)dropped);
+                                    }
+                                    lock (_liveGate)
+                                    {
+                                        if (!_liveStop && _liveRecord != null)
+                                        {
+                                            _liveRecord.Append(words, words.Length, isSeam);
+                                        }
+                                    }
+                                    _liveDirty = true;
+                                    if (span.Length < 4096) break;
+                                }
+                                if (!gotAny && !_liveStop)
+                                {
+                                    System.Threading.Thread.Sleep(8);
+                                }
                             }
                         }
                     }

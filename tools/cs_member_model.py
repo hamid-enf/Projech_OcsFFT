@@ -799,15 +799,57 @@ def member_access_problems(files):
     extensions = parse_extension_members(files, masked=masked)
     inst_arities, stat_arities = _collect_method_arities(files, masked=masked)
     rm_cache = {tn: reachable_members(model, tn) for tn in model}
-    ns_segments = set()
-    for raw in files.values():
-        for nm in re.finditer(r"^\s*(?:namespace|using)\s+([A-Za-z_][\w.]*)", raw, re.M):
-            for seg in nm.group(1).split("."):
+    ns_segments = {"System", "Microsoft", "SciChart"}
+    declared_namespaces = set()
+    fq_types = set()
+    file_namespaces = {}
+    for p_ns, text_ns in masked.items():
+        cur_ns_list = []
+        for nm in re.finditer(r"^\s*namespace\s+([A-Za-z_][\w.]*)", text_ns, re.M):
+            full_ns = nm.group(1)
+            cur_ns_list.append(full_ns)
+            parts = full_ns.split(".")
+            for k in range(1, len(parts) + 1):
+                declared_namespaces.add(".".join(parts[:k]))
+            for seg in parts:
                 ns_segments.add(seg)
+        file_namespaces[p_ns] = cur_ns_list
+        for tm in TYPE_DECL.finditer(text_ns):
+            tshort = tm.group(2)
+            for full_ns in cur_ns_list:
+                fq_types.add(full_ns + "." + tshort)
+
+    project_roots = {ns.split(".")[0] for ns in declared_namespaces}
 
     problems = []
     for path, raw in files.items():
         text = masked[path]
+        # R186: Validate `using Namespace;` directives across project namespaces:
+        #   - CS0138: `using` applied to a declared type (e.g. `using Enf.OcsFFT.Core.Workbench;`)
+        #   - CS0234: nonexistent sub-namespace under a project root (e.g. `using Enf.OcsFFT.Core.Logic;`)
+        cur_file_ns = file_namespaces.get(path) or []
+        for um in re.finditer(
+                r"^\s*using\s+(?!static\b)(?![A-Za-z_]\w*\s*=)([A-Za-z_][\w.]*)\s*;",
+                text, re.M):
+            target = um.group(1)
+            candidates = [target]
+            for fn in cur_file_ns:
+                parts = fn.split(".")
+                for k in range(len(parts), 0, -1):
+                    candidates.append(".".join(parts[:k]) + "." + target)
+            if any(c in declared_namespaces for c in candidates):
+                continue
+            hit_type = next((c for c in candidates if c in fq_types), None)
+            root_seg = target.split(".")[0]
+            if hit_type is not None:
+                parent, leaf = hit_type.rsplit(".", 1)
+                line = text.count("\n", 0, um.start()) + 1
+                problems.append((path, line, parent, leaf))
+            elif root_seg in project_roots and "." in target:
+                parent, leaf = target.rsplit(".", 1)
+                line = text.count("\n", 0, um.start()) + 1
+                problems.append((path, line, parent, leaf))
+
         problems.extend(_object_initializer_problems_in_text(path, text, model))
 
         # R184a: Static `TypeName.Member` existence (`CS0117`) + static method

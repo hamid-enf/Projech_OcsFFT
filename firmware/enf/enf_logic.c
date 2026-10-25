@@ -313,6 +313,7 @@ uint8_t ENF_LogicArm(ENF_Device *dev)
         }
     }
     dev->logic_armed = 1u;
+    dev->logic_push_mode = 0u;
     dev->logic_triggered = 0u;
     dev->logic_written = 0u;
     dev->logic_first = 0u;
@@ -354,6 +355,9 @@ uint8_t ENF_LogicStreamArm(ENF_Device *dev)
         }
     }
     dev->logic_armed = 1u;
+    dev->logic_push_mode = 0u;
+    dev->logic_push_seq = 0u;
+    dev->logic_last_push_us = (port->now_us != NULL) ? port->now_us(port->ctx) : 0ull;
     dev->logic_triggered = 0u;
     dev->logic_written = 0u;
     dev->logic_first = 0u;
@@ -367,12 +371,82 @@ uint8_t ENF_LogicStop(ENF_Device *dev)
     if (dev == NULL) {
         return ENF_ST_PARAM;
     }
+    if (dev->logic_armed && dev->logic_push_mode) {
+        ENF_LogicStreamPoll(dev, 1u);
+    }
     port = dev->port;
     if (port != NULL && port->logic_stop != NULL) {
         port->logic_stop(port->ctx);
     }
     dev->logic_armed = 0u;
+    dev->logic_push_mode = 0u;
     return ENF_ST_OK;
+}
+
+void ENF_LogicStreamPoll(ENF_Device *dev, uint8_t flush)
+{
+    const ENF_Port *port;
+    uint16_t idx[ENF_LOGIC_STREAM_MAX_PAIRS];
+    uint16_t wrd[ENF_LOGIC_STREAM_MAX_PAIRS];
+    uint8_t  blk_buf[ENF_LOGIC_BLOCK_HEADER + ENF_LOGIC_STREAM_MAX_PAIRS * 4u];
+    uint8_t  budget = flush ? 16u : 4u;
+    uint8_t  step;
+
+    if (dev == NULL || !dev->logic_armed || !dev->logic_push_mode) {
+        return;
+    }
+    port = dev->port;
+    if (port == NULL || port->logic_stream_peek_rle == NULL
+        || port->logic_stream_commit_rle == NULL) {
+        return;
+    }
+
+    for (step = 0u; step < budget; step++) {
+        uint32_t samples = 0u;
+        uint32_t dropped = 0u;
+        uint64_t now_us = (port->now_us != NULL) ? port->now_us(port->ctx) : 0ull;
+        uint16_t pairs = port->logic_stream_peek_rle(
+            port->ctx, idx, wrd, (uint16_t)ENF_LOGIC_STREAM_MAX_PAIRS,
+            &samples, &dropped);
+        uint16_t blk_len = 0u;
+        uint32_t first_idx;
+
+        if (pairs == 0u && dropped == 0u) {
+            break;
+        }
+        /* R186: avoid flooding Ethernet with tiny packets when lines are idle;
+         * burst immediately on >=128 edges or >=32768 samples, else emit at
+         * smooth 8 ms (125 FPS) cadence. */
+        if (!flush && dropped == 0u && pairs < 128u && samples < 32768u
+            && (now_us >= dev->logic_last_push_us)
+            && (now_us - dev->logic_last_push_us) < 8000ull) {
+            break;
+        }
+
+        first_idx = dev->logic_written + dropped;
+        if (pairs > 0u && samples > 0u) {
+            blk_len = ENF_LogicBlock(dev->logic_block_seq,
+                                     (uint8_t)ENF_LOGIC_FLAG_RLE,
+                                     first_idx, samples, dev->logic.rate_hz,
+                                     idx, wrd, pairs,
+                                     blk_buf, (uint16_t)sizeof(blk_buf));
+            if (blk_len == 0u) {
+                break;
+            }
+        }
+        if (ENF_EmitLogicStream(dev, dev->logic_push_seq, dropped,
+                                blk_buf, blk_len) != 0) {
+            /* Non-destructive backpressure: hold RLE queue tail in SDRAM */
+            break;
+        }
+        port->logic_stream_commit_rle(port->ctx, samples);
+        dev->logic_written = first_idx + samples;
+        if (pairs > 0u && samples > 0u) {
+            dev->logic_block_seq++;
+        }
+        dev->logic_push_seq++;
+        dev->logic_last_push_us = now_us;
+    }
 }
 
 /* ---- the group laws (R161) -------------------------------------------- */

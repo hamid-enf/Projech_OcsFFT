@@ -165,7 +165,7 @@ namespace Enf.OcsFFT.Core.Signals
             }
         }
 
-        // ---- 1. Tone + Harmonics Exact Phase/Amplitude Peeler -------------
+        // ---- 1. Tone + Harmonics Exact VARPRO + Joint Gram Peeler ---------
 
         private static MsoPeelerResult RunPeelToneHarmonics(double[] x, double fs, MsoPeelerRequest req, double inRms)
         {
@@ -175,45 +175,57 @@ namespace Enf.OcsFFT.Core.Signals
             double tol = Clamp(req.SearchTolerancePct, 0.05, 45.0) * 0.01;
             double fLo = Math.Max(0.05, fApprox * (1.0 - tol));
             double fHi = Math.Min(nyq, fApprox * (1.0 + tol));
-            double fLock = LockToneFrequencyHz(x, fs, fLo, fHi);
+            double fCoarse = LockToneFrequencyHz(x, fs, fLo, fHi);
 
             int maxH = Math.Max(1, Math.Min(9, req.Harmonics));
-            var extracted = new double[n];
-            double fundAmp = 0.0;
-            double fundPhaseDeg = 0.0;
-
-            var residual = (double[])x.Clone();
-            double mean = ComputeMean(residual);
-            var ac = new double[n];
-            for (int i = 0; i < n; i++) ac[i] = residual[i] - mean;
-
+            int activeH = 0;
             for (int h = 1; h <= maxH; h++)
             {
-                double fh = h * fLock;
-                if (fh >= nyq) break;
-                double aCos, bSin;
-                SolveSinusoidLeastSquares(ac, fs, fh, out aCos, out bSin);
-                if (h == 1)
+                if (h * fCoarse < nyq) activeH = h;
+                else break;
+            }
+            if (activeH < 1) activeH = 1;
+
+            // R186 VARPRO: refine fundamental fLock by maximizing exact joint multi-harmonic
+            // projection energy over [fCoarse - 1.5*fs/N, fCoarse + 1.5*fs/N].
+            double fLock = RefineVarproFundamentalHz(x, fs, fCoarse, fLo, fHi, activeH, nyq);
+
+            activeH = 0;
+            for (int h = 1; h <= maxH; h++)
+            {
+                if (h * fLock < nyq) activeH = h;
+                else break;
+            }
+            if (activeH < 1) activeH = 1;
+
+            double[] coeffs = SolveHarmonicGramSystem(x, fs, fLock, activeH);
+            // coeffs layout: [0]=DC, [2*(h-1)+1]=cos(h*w*n), [2*(h-1)+2]=sin(h*w*n)
+            double a1 = coeffs[1];
+            double b1 = coeffs[2];
+            double fundAmp = Math.Sqrt(a1 * a1 + b1 * b1);
+            double fundPhaseDeg = Math.Atan2(-b1, a1) * (180.0 / Math.PI);
+
+            var extracted = new double[n];
+            var cleaned = new double[n];
+            double w0 = 2.0 * Math.PI * fLock / fs;
+            for (int i = 0; i < n; i++)
+            {
+                double baseAng = w0 * i;
+                double sumH = 0.0;
+                for (int h = 1; h <= activeH; h++)
                 {
-                    fundAmp = Math.Sqrt(aCos * aCos + bSin * bSin);
-                    fundPhaseDeg = Math.Atan2(-bSin, aCos) * (180.0 / Math.PI);
+                    double ang = h * baseAng;
+                    sumH += coeffs[2 * h - 1] * Math.Cos(ang) + coeffs[2 * h] * Math.Sin(ang);
                 }
-                double w = 2.0 * Math.PI * fh / fs;
-                for (int i = 0; i < n; i++)
-                {
-                    double comp = aCos * Math.Cos(w * i) + bSin * Math.Sin(w * i);
-                    extracted[i] += comp;
-                    ac[i] -= comp;
-                }
+                extracted[i] = sumH;
+                cleaned[i] = x[i] - sumH;
             }
 
-            var cleaned = new double[n];
-            for (int i = 0; i < n; i++) cleaned[i] = x[i] - extracted[i];
             return BuildPeelResult(req, cleaned, extracted, fLock, fundPhaseDeg, fundAmp, inRms,
-                "Tone Lock " + FormatHz(fLock) + " (H=" + maxH.ToString(CultureInfo.InvariantCulture) + ")");
+                "VARPRO Tone Lock " + FormatHz(fLock) + " (H=" + activeH.ToString(CultureInfo.InvariantCulture) + ")");
         }
 
-        // ---- 2. Adaptive AM Layer Peeler ----------------------------------
+        // ---- 2. Adaptive 8th-Order Zero-Phase AM Layer Peeler -------------
 
         private static MsoPeelerResult RunPeelAmLayer(double[] x, double fs, MsoPeelerRequest req, double inRms)
         {
@@ -221,7 +233,10 @@ namespace Enf.OcsFFT.Core.Signals
             double nyq = 0.49 * fs;
             double fApprox = Clamp(req.ApproxFreqHz, 1.0, nyq);
             double tol = Clamp(req.SearchTolerancePct, 0.1, 40.0) * 0.01;
-            double fLock = LockToneFrequencyHz(x, fs, Math.Max(0.5, fApprox * (1.0 - tol)), Math.Min(nyq, fApprox * (1.0 + tol)));
+            double fLo = Math.Max(0.5, fApprox * (1.0 - tol));
+            double fHi = Math.Min(nyq, fApprox * (1.0 + tol));
+            double fCoarse = LockToneFrequencyHz(x, fs, fLo, fHi);
+            double fLock = RefineVarproFundamentalHz(x, fs, fCoarse, fLo, fHi, 1, nyq);
             double bwHz = Clamp(req.BandwidthOrModHz * 1.45, Math.Max(2.0, fs / n), Math.Min(0.42 * fs, 0.80 * fLock));
 
             double w = 2.0 * Math.PI * fLock / fs;
@@ -234,39 +249,88 @@ namespace Enf.OcsFFT.Core.Signals
                 qRaw[i] = -2.0 * x[i] * Math.Sin(ang);
             }
 
-            double[] iLp = FiltFiltButterworth2(iRaw, fs, bwHz, false);
-            double[] qLp = FiltFiltButterworth2(qRaw, fs, bwHz, false);
+            double[] iLp = FiltFiltButterworth4(iRaw, fs, bwHz, false);
+            double[] qLp = FiltFiltButterworth4(qRaw, fs, bwHz, false);
 
-            var extracted = new double[n];
-            var cleaned = new double[n];
+            // Synthesize in-phase & quadrature passband templates and solve exact 2x2 LS polish
+            var uAm = new double[n];
+            var vAm = new double[n];
             double meanI = 0.0, meanQ = 0.0;
             for (int i = 0; i < n; i++)
             {
                 meanI += iLp[i];
                 meanQ += qLp[i];
                 double ang = w * i;
-                double sAm = iLp[i] * Math.Cos(ang) - qLp[i] * Math.Sin(ang);
+                double c = Math.Cos(ang);
+                double s = Math.Sin(ang);
+                uAm[i] = iLp[i] * c - qLp[i] * s;
+                vAm[i] = iLp[i] * s + qLp[i] * c;
+            }
+            double gI, gQ;
+            SolveTwoBasisLeastSquares(x, uAm, vAm, out gI, out gQ);
+            if (Math.Abs(gI - 1.0) > 0.25 || Math.Abs(gQ) > 0.25)
+            {
+                gI = 1.0;
+                gQ = 0.0;
+            }
+
+            var extracted = new double[n];
+            var cleaned = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                double sAm = gI * uAm[i] + gQ * vAm[i];
                 extracted[i] = sAm;
                 cleaned[i] = x[i] - sAm;
             }
             meanI /= n;
             meanQ /= n;
-            double carrierAmp = Math.Sqrt(meanI * meanI + meanQ * meanQ);
-            double carrierPhaseDeg = Math.Atan2(meanQ, meanI) * (180.0 / Math.PI);
+            double scaleMag = Math.Sqrt(gI * gI + gQ * gQ);
+            double carrierAmp = Math.Sqrt(meanI * meanI + meanQ * meanQ) * scaleMag;
+            double carrierPhaseDeg = (Math.Atan2(meanQ, meanI) - Math.Atan2(gQ, gI)) * (180.0 / Math.PI);
 
             return BuildPeelResult(req, cleaned, extracted, fLock, carrierPhaseDeg, carrierAmp, inRms,
-                "AM Lock Fc=" + FormatHz(fLock) + ", EnvBW=" + FormatHz(bwHz));
+                "AM 8th-Ord Lock Fc=" + FormatHz(fLock) + ", EnvBW=" + FormatHz(bwHz));
         }
 
-        // ---- 3. Adaptive Constant-Envelope FM Layer Peeler ----------------
+        // ---- 3. Centroid-Locked 2-Pass Iterative Constant-Envelope FM Peeler
 
         private static MsoPeelerResult RunPeelFmLayer(double[] x, double fs, MsoPeelerRequest req, double inRms)
         {
             int n = x.Length;
             double nyq = 0.49 * fs;
-            double fCenter = Clamp(req.ApproxFreqHz, 2.0, nyq);
-            double halfBw = Clamp(req.BandwidthOrModHz * 1.35, Math.Max(5.0, 2.0 * fs / n), Math.Min(0.42 * fs, 0.85 * fCenter));
+            double fApprox = Clamp(req.ApproxFreqHz, 2.0, nyq);
+            double tolFrac = Clamp(req.SearchTolerancePct, 0.1, 35.0) * 0.01;
+            double halfBw = Clamp(req.BandwidthOrModHz * 1.35, Math.Max(5.0, 2.0 * fs / n), Math.Min(0.42 * fs, 0.85 * fApprox));
 
+            // Step A: Estimate energy-weighted FM carrier centroid inside search window
+            double searchHalf = Clamp(halfBw + fApprox * tolFrac, halfBw, Math.Min(0.44 * fs, 0.90 * fApprox));
+            double w0 = 2.0 * Math.PI * fApprox / fs;
+            var iWide = new double[n];
+            var qWide = new double[n];
+            for (int i = 0; i < n; i++)
+            {
+                double ang = w0 * i;
+                iWide[i] = 2.0 * x[i] * Math.Cos(ang);
+                qWide[i] = -2.0 * x[i] * Math.Sin(ang);
+            }
+            iWide = FiltFiltButterworth4(iWide, fs, searchHalf, false);
+            qWide = FiltFiltButterworth4(qWide, fs, searchHalf, false);
+            double numDf = 0.0, denDf = 0.0;
+            double scaleHz = fs / (2.0 * Math.PI);
+            for (int i = 1; i < n; i++)
+            {
+                double re = iWide[i] * iWide[i - 1] + qWide[i] * qWide[i - 1];
+                double im = qWide[i] * iWide[i - 1] - iWide[i] * qWide[i - 1];
+                double pwr = iWide[i] * iWide[i] + qWide[i] * qWide[i];
+                numDf += pwr * Math.Atan2(im, re) * scaleHz;
+                denDf += pwr;
+            }
+            double dfCentroid = denDf > 1e-18
+                ? Clamp(numDf / denDf, -fApprox * tolFrac, +fApprox * tolFrac)
+                : 0.0;
+            double fCenter = Clamp(fApprox + dfCentroid, 2.0, nyq);
+
+            // Step B (Pass 1): Re-center at fCenter and filter with 8th-order zero-phase Butterworth
             double w = 2.0 * Math.PI * fCenter / fs;
             var iRaw = new double[n];
             var qRaw = new double[n];
@@ -276,40 +340,51 @@ namespace Enf.OcsFFT.Core.Signals
                 iRaw[i] = 2.0 * x[i] * Math.Cos(ang);
                 qRaw[i] = -2.0 * x[i] * Math.Sin(ang);
             }
+            double[] iBand = FiltFiltButterworth4(iRaw, fs, halfBw, false);
+            double[] qBand = FiltFiltButterworth4(qRaw, fs, halfBw, false);
 
-            double[] iBand = FiltFiltButterworth2(iRaw, fs, halfBw, false);
-            double[] qBand = FiltFiltButterworth2(qRaw, fs, halfBw, false);
-
-            // Build unit-envelope instantaneous-phase basis u[n]=cos(wc*n+theta[n]), v[n]=sin(wc*n+theta[n])
-            // and solve exact 2x2 Least-Squares against x[n] so out-of-band interferers cannot corrupt FM amplitude.
+            var totPhase = new double[n];
             var uBasis = new double[n];
             var vBasis = new double[n];
-            double sUU = 0.0, sVV = 0.0, sUV = 0.0, sXU = 0.0, sXV = 0.0;
             for (int i = 0; i < n; i++)
             {
-                double theta = Math.Atan2(qBand[i], iBand[i]);
-                double totAng = w * i + theta;
-                double u = Math.Cos(totAng);
-                double v = Math.Sin(totAng);
-                uBasis[i] = u;
-                vBasis[i] = v;
-                sUU += u * u;
-                sVV += v * v;
-                sUV += u * v;
-                sXU += x[i] * u;
-                sXV += x[i] * v;
+                double ph = w * i + Math.Atan2(qBand[i], iBand[i]);
+                totPhase[i] = ph;
+                uBasis[i] = Math.Cos(ph);
+                vBasis[i] = Math.Sin(ph);
             }
-            double det = sUU * sVV - sUV * sUV;
-            double alpha = 0.0, beta = 0.0;
-            if (Math.Abs(det) > 1e-12)
-            {
-                alpha = (sVV * sXU - sUV * sXV) / det;
-                beta = (sUU * sXV - sUV * sXU) / det;
-            }
+            double alpha, beta;
+            SolveTwoBasisLeastSquares(x, uBasis, vBasis, out alpha, out beta);
             double fmAmp = Math.Sqrt(alpha * alpha + beta * beta);
-            double initPhaseDeg = Math.Atan2(qBand[0], iBand[0]) * (180.0 / Math.PI)
-                                - Math.Atan2(beta, alpha) * (180.0 / Math.PI);
 
+            // Step C (Pass 2): Quadrature residual phase refinement (cancels phase bias from adjacent carriers)
+            if (fmAmp > 1e-9)
+            {
+                double carrierPsi = Math.Atan2(beta, alpha); // alpha*cos(ph)+beta*sin(ph) = fmAmp*cos(ph - carrierPsi)
+                var qErrRaw = new double[n];
+                double invAmp = 2.0 / fmAmp;
+                for (int i = 0; i < n; i++)
+                {
+                    double est = alpha * uBasis[i] + beta * vBasis[i];
+                    double res = x[i] - est;
+                    // For s(t) = A cos(Phi), d s / d Phi = -A sin(Phi) -> quadrature error drives delta_Phi
+                    double phiTrue = totPhase[i] - carrierPsi;
+                    qErrRaw[i] = -res * Math.Sin(phiTrue) * invAmp;
+                }
+                double[] dPhi = FiltFiltButterworth4(qErrRaw, fs, halfBw, false);
+                for (int i = 0; i < n; i++)
+                {
+                    double adj = Clamp(dPhi[i], -0.35, 0.35);
+                    double ph2 = totPhase[i] + adj;
+                    totPhase[i] = ph2;
+                    uBasis[i] = Math.Cos(ph2);
+                    vBasis[i] = Math.Sin(ph2);
+                }
+                SolveTwoBasisLeastSquares(x, uBasis, vBasis, out alpha, out beta);
+                fmAmp = Math.Sqrt(alpha * alpha + beta * beta);
+            }
+
+            double initPhaseDeg = (totPhase[0] - Math.Atan2(beta, alpha)) * (180.0 / Math.PI);
             var extracted = new double[n];
             var cleaned = new double[n];
             for (int i = 0; i < n; i++)
@@ -319,10 +394,10 @@ namespace Enf.OcsFFT.Core.Signals
                 cleaned[i] = x[i] - sFm;
             }
             return BuildPeelResult(req, cleaned, extracted, fCenter, initPhaseDeg, fmAmp, inRms,
-                "FM Const-Env Lock Fc=" + FormatHz(fCenter) + ", \u00b1BW=" + FormatHz(halfBw));
+                "FM 2-Pass Lock Fc=" + FormatHz(fCenter) + ", \u00b1BW=" + FormatHz(halfBw));
         }
 
-        // ---- 4. Cross-Channel Symmetric Wiener Reference Canceler ---------
+        // ---- 4. Cross-Channel 41-Tap Symmetric Wiener Reference Canceler --
 
         private static MsoPeelerResult RunCancelReference(double[] x, double[] refB, double fs, MsoPeelerRequest req, double inRms)
         {
@@ -333,7 +408,7 @@ namespace Enf.OcsFFT.Core.Signals
                     "Ref B empty — select an active reference channel");
             }
             double[] b = MsoMathEngine.AlignAnalogLength(refB, n);
-            const int halfTaps = 6; // 13 symmetric taps + 1 DC bias = 14 parameters
+            const int halfTaps = 20; // 41 symmetric FIR taps (+-20 samples group-delay span) + 1 DC bias = 42 parameters
             const int dim = 2 * halfTaps + 2;
 
             var ata = new double[dim, dim];
@@ -387,10 +462,10 @@ namespace Enf.OcsFFT.Core.Signals
             }
             double centerGain = weights[halfTaps];
             return BuildPeelResult(req, cleaned, extracted, 0.0, 0.0, Math.Abs(centerGain), inRms,
-                "13-Tap Wiener Ref Lock (w0=" + centerGain.ToString("+0.000;-0.000;0.000", CultureInfo.InvariantCulture) + ")");
+                "41-Tap Wiener Ref Lock (w0=" + centerGain.ToString("+0.000;-0.000;0.000", CultureInfo.InvariantCulture) + ")");
         }
 
-        // ---- 5. Zero-Phase Surgical Filters (filtfilt 0 deg) --------------
+        // ---- 5. Zero-Phase 8th-Order Surgical Filters (filtfilt 0 deg) ----
 
         private static MsoPeelerResult RunZeroPhaseFilter(double[] x, double fs, MsoPeelerRequest req, double inRms)
         {
@@ -403,30 +478,30 @@ namespace Enf.OcsFFT.Core.Signals
 
             if (req.Mode == MsoPeelerMode.ZeroPhaseLowPass)
             {
-                y = FiltFiltButterworth2(x, fs, f1, false);
-                label = "Zero-Phase LPF Fc=" + FormatHz(f1);
+                y = FiltFiltButterworth4(x, fs, f1, false);
+                label = "Zero-Phase 8th-Ord LPF Fc=" + FormatHz(f1);
             }
             else if (req.Mode == MsoPeelerMode.ZeroPhaseHighPass)
             {
-                y = FiltFiltButterworth2(x, fs, f1, true);
-                label = "Zero-Phase HPF Fc=" + FormatHz(f1);
+                y = FiltFiltButterworth4(x, fs, f1, true);
+                label = "Zero-Phase 8th-Ord HPF Fc=" + FormatHz(f1);
             }
             else
             {
                 double fLo = Clamp(f1 - 0.5 * bw, 0.5, nyq * 0.96);
                 double fHi = Clamp(f1 + 0.5 * bw, fLo + Math.Max(1.0, 0.002 * fs), nyq);
-                double[] hp = FiltFiltButterworth2(x, fs, fLo, true);
-                double[] bp = FiltFiltButterworth2(hp, fs, fHi, false);
+                double[] hp = FiltFiltButterworth4(x, fs, fLo, true);
+                double[] bp = FiltFiltButterworth4(hp, fs, fHi, false);
                 if (req.Mode == MsoPeelerMode.ZeroPhaseBandPass)
                 {
                     y = bp;
-                    label = "Zero-Phase BPF [" + FormatHz(fLo) + " .. " + FormatHz(fHi) + "]";
+                    label = "Zero-Phase 8th-Ord BPF [" + FormatHz(fLo) + " .. " + FormatHz(fHi) + "]";
                 }
                 else
                 {
                     y = new double[n];
                     for (int i = 0; i < n; i++) y[i] = x[i] - bp[i];
-                    label = "Zero-Phase Notch [" + FormatHz(fLo) + " .. " + FormatHz(fHi) + "]";
+                    label = "Zero-Phase 8th-Ord Notch [" + FormatHz(fLo) + " .. " + FormatHz(fHi) + "]";
                 }
             }
 
@@ -455,8 +530,8 @@ namespace Enf.OcsFFT.Core.Signals
                 iRaw[i] = 2.0 * x[i] * Math.Cos(ang);
                 qRaw[i] = -2.0 * x[i] * Math.Sin(ang);
             }
-            double[] iLp = FiltFiltButterworth2(iRaw, fs, bwHz, false);
-            double[] qLp = FiltFiltButterworth2(qRaw, fs, bwHz, false);
+            double[] iLp = FiltFiltButterworth4(iRaw, fs, bwHz, false);
+            double[] qLp = FiltFiltButterworth4(qRaw, fs, bwHz, false);
 
             var env = new double[n];
             double meanEnv = 0.0;
@@ -499,8 +574,8 @@ namespace Enf.OcsFFT.Core.Signals
                 iRaw[i] = 2.0 * x[i] * Math.Cos(ang);
                 qRaw[i] = -2.0 * x[i] * Math.Sin(ang);
             }
-            double[] iBand = FiltFiltButterworth2(iRaw, fs, halfBw, false);
-            double[] qBand = FiltFiltButterworth2(qRaw, fs, halfBw, false);
+            double[] iBand = FiltFiltButterworth4(iRaw, fs, halfBw, false);
+            double[] qBand = FiltFiltButterworth4(qRaw, fs, halfBw, false);
 
             var instHz = new double[n];
             double scaleHz = fs / (2.0 * Math.PI);
@@ -514,7 +589,7 @@ namespace Enf.OcsFFT.Core.Signals
             if (n > 1) instHz[0] = instHz[1];
 
             double smoothCut = Clamp(0.45 * halfBw, Math.Max(2.0, fs / n), 0.42 * fs);
-            double[] smoothHz = FiltFiltButterworth2(instHz, fs, smoothCut, false);
+            double[] smoothHz = FiltFiltButterworth4(instHz, fs, smoothCut, false);
             double meanHz = ComputeMean(smoothHz);
             double normHz = Math.Max(1.0, req.BandwidthOrModHz);
             var outVolts = new double[n];
@@ -545,7 +620,7 @@ namespace Enf.OcsFFT.Core.Signals
             double symRate = Clamp(req.BandwidthOrModHz, Math.Max(1.0, fs / n), 0.40 * fApprox);
             double lpfHz = Clamp(1.65 * symRate, Math.Max(2.0, fs / n), Math.Min(0.44 * fs, 0.85 * fApprox));
 
-            // Mix down at fApprox and apply zero-phase channel filter
+            // Mix down at fApprox and apply 8th-order zero-phase channel filter
             double w0 = 2.0 * Math.PI * fApprox / fs;
             var iRaw = new double[n];
             var qRaw = new double[n];
@@ -555,8 +630,8 @@ namespace Enf.OcsFFT.Core.Signals
                 iRaw[i] = 2.0 * x[i] * Math.Cos(ang);
                 qRaw[i] = -2.0 * x[i] * Math.Sin(ang);
             }
-            double[] iCh = FiltFiltButterworth2(iRaw, fs, lpfHz, false);
-            double[] qCh = FiltFiltButterworth2(qRaw, fs, lpfHz, false);
+            double[] iCh = FiltFiltButterworth4(iRaw, fs, lpfHz, false);
+            double[] qCh = FiltFiltButterworth4(qRaw, fs, lpfHz, false);
 
             // Squaring-loop (Costas 2*theta): z^2[n] wipes +-1 BPSK modulation so 2*df and 2*phi0 stand as a pure complex tone!
             var sqRe = new double[n];
@@ -582,8 +657,8 @@ namespace Enf.OcsFFT.Core.Signals
                 double s = Math.Sin(rot);
                 baseband[i] = iCh[i] * c + qCh[i] * s;
             }
-            double matchHz = Clamp(0.85 * symRate, Math.Max(2.0, fs / n), 0.42 * fs);
-            double[] matched = FiltFiltButterworth2(baseband, fs, matchHz, false);
+            double matchHz = Clamp(0.95 * symRate, Math.Max(2.0, fs / n), 0.42 * fs);
+            double[] matched = FiltFiltButterworth4(baseband, fs, matchHz, false);
             string bits = SliceSymbolsToBits(matched, fs, symRate, 0.0);
             double outRms = ComputeRmsAc(matched);
 
@@ -621,8 +696,8 @@ namespace Enf.OcsFFT.Core.Signals
                 iRaw[i] = 2.0 * x[i] * Math.Cos(ang);
                 qRaw[i] = -2.0 * x[i] * Math.Sin(ang);
             }
-            double[] iLp = FiltFiltButterworth2(iRaw, fs, lpfHz, false);
-            double[] qLp = FiltFiltButterworth2(qRaw, fs, lpfHz, false);
+            double[] iLp = FiltFiltButterworth4(iRaw, fs, lpfHz, false);
+            double[] qLp = FiltFiltButterworth4(qRaw, fs, lpfHz, false);
 
             var env = new double[n];
             double minE = double.PositiveInfinity, maxE = double.NegativeInfinity;
@@ -723,8 +798,8 @@ namespace Enf.OcsFFT.Core.Signals
             double[] chosen = req.OutputExtractedLayer ? extracted : cleaned;
             double cleanRms = ComputeRmsAc(cleaned);
             double outRms = ComputeRmsAc(chosen);
-            double suppDb = (inRms > 1e-12 && cleanRms > 1e-15)
-                ? (20.0 * Math.Log10(cleanRms / inRms))
+            double suppDb = (inRms > 1e-12)
+                ? (20.0 * Math.Log10(inRms / Math.Max(cleanRms, inRms * 1e-7)))
                 : 0.0;
             return new MsoPeelerResult
             {
@@ -742,9 +817,28 @@ namespace Enf.OcsFFT.Core.Signals
                         ? (" · \u03c6=" + lockedPhaseDeg.ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture) + "\u00b0")
                         : "")
                     + " · Amp=" + lockedAmpV.ToString("0.000", CultureInfo.InvariantCulture) + " V"
-                    + " · \u0394RMS=" + suppDb.ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture) + " dB"
+                    + " · Supp=" + suppDb.ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture) + " dB"
                     + (req.OutputExtractedLayer ? " [Extracted Layer]" : " [Cleaned Residual]")
             };
+        }
+
+        private static double SampleCatmullRom(double[] y, double pos)
+        {
+            int n = y.Length;
+            if (pos <= 0.0) return y[0];
+            if (pos >= n - 1) return y[n - 1];
+            int i1 = (int)Math.Floor(pos);
+            double t = pos - i1;
+            int i0 = i1 > 0 ? i1 - 1 : 0;
+            int i2 = i1 + 1 < n ? i1 + 1 : n - 1;
+            int i3 = i1 + 2 < n ? i1 + 2 : n - 1;
+            double y0 = y[i0], y1 = y[i1], y2 = y[i2], y3 = y[i3];
+            double t2 = t * t;
+            double t3 = t2 * t;
+            return 0.5 * ((2.0 * y1)
+                + (-y0 + y2) * t
+                + (2.0 * y0 - 5.0 * y1 + 4.0 * y2 - y3) * t2
+                + (-y0 + 3.0 * y1 - 3.0 * y2 + y3) * t3);
         }
 
         private static string SliceSymbolsToBits(double[] wave, double fs, double symRate, double threshold)
@@ -753,8 +847,8 @@ namespace Enf.OcsFFT.Core.Signals
             double spb = fs / symRate;
             if (spb < 3.0) return "";
 
-            // Align symbol sampling instant away from zero crossings via half-symbol energy comparison
-            int phaseCandidates = 8;
+            // Fine 16-phase sub-sample Catmull-Rom eye-opening search + central 50%-eye integrate-and-dump
+            const int phaseCandidates = 16;
             int bestSub = 0;
             double bestScore = -1.0;
             for (int p = 0; p < phaseCandidates; p++)
@@ -764,7 +858,10 @@ namespace Enf.OcsFFT.Core.Signals
                 int cnt = 0;
                 for (double pos = offset; pos < wave.Length - 1 && cnt < 64; pos += spb)
                 {
-                    score += Math.Abs(wave[(int)Math.Round(pos)] - threshold);
+                    double acc = 0.50 * (SampleCatmullRom(wave, pos) - threshold)
+                               + 0.25 * (SampleCatmullRom(wave, pos - 0.18 * spb) - threshold)
+                               + 0.25 * (SampleCatmullRom(wave, pos + 0.18 * spb) - threshold);
+                    score += Math.Abs(acc);
                     cnt++;
                 }
                 if (cnt > 0 && (score / cnt) > bestScore)
@@ -776,11 +873,13 @@ namespace Enf.OcsFFT.Core.Signals
 
             double startPos = (bestSub + 0.5) * spb / phaseCandidates;
             var sb = new StringBuilder();
-            int maxBits = 24;
+            const int maxBits = 24;
             for (double pos = startPos; pos < wave.Length - 1 && sb.Length < maxBits; pos += spb)
             {
-                int idx = (int)Math.Round(pos);
-                sb.Append(wave[idx] >= threshold ? '1' : '0');
+                double acc = 0.50 * (SampleCatmullRom(wave, pos) - threshold)
+                           + 0.25 * (SampleCatmullRom(wave, pos - 0.18 * spb) - threshold)
+                           + 0.25 * (SampleCatmullRom(wave, pos + 0.18 * spb) - threshold);
+                sb.Append(acc >= 0.0 ? '1' : '0');
             }
             return sb.ToString();
         }
@@ -958,32 +1057,260 @@ namespace Enf.OcsFFT.Core.Signals
             }
         }
 
-        private static void SolveSinusoidLeastSquares(double[] x, double fs, double freqHz, out double aCos, out double bSin)
+        private static void SolveTwoBasisLeastSquares(double[] x, double[] u, double[] v, out double alpha, out double beta)
         {
             int n = x.Length;
-            double w = 2.0 * Math.PI * freqHz / fs;
-            double sCC = 0.0, sSS = 0.0, sCS = 0.0, sXC = 0.0, sXS = 0.0;
+            double sUU = 0.0, sVV = 0.0, sUV = 0.0, sXU = 0.0, sXV = 0.0;
             for (int i = 0; i < n; i++)
             {
-                double ang = w * i;
-                double c = Math.Cos(ang);
-                double s = Math.Sin(ang);
-                double v = x[i];
-                sCC += c * c;
-                sSS += s * s;
-                sCS += c * s;
-                sXC += v * c;
-                sXS += v * s;
+                double ui = u[i];
+                double vi = v[i];
+                double xi = x[i];
+                sUU += ui * ui;
+                sVV += vi * vi;
+                sUV += ui * vi;
+                sXU += xi * ui;
+                sXV += xi * vi;
             }
-            double det = sCC * sSS - sCS * sCS;
+            double det = sUU * sVV - sUV * sUV;
             if (Math.Abs(det) < 1e-12)
             {
-                aCos = 0.0;
-                bSin = 0.0;
+                alpha = 0.0;
+                beta = 0.0;
                 return;
             }
-            aCos = (sSS * sXC - sCS * sXS) / det;
-            bSin = (sCC * sXS - sCS * sXC) / det;
+            alpha = (sVV * sXU - sUV * sXV) / det;
+            beta = (sUU * sXV - sUV * sXU) / det;
+        }
+
+        private static double[] SolveHarmonicGramSystem(double[] x, double fs, double f0Hz, int harmonics)
+        {
+            int n = x.Length;
+            int dim = 2 * harmonics + 1;
+            var ata = new double[dim, dim];
+            var atx = new double[dim];
+            var row = new double[dim];
+            double w0 = 2.0 * Math.PI * f0Hz / fs;
+            double cosW0 = Math.Cos(w0);
+            double sinW0 = Math.Sin(w0);
+            double c1 = 1.0, s1 = 0.0;
+
+            for (int i = 0; i < n; i++)
+            {
+                row[0] = 1.0;
+                // Chebyshev recurrence across harmonics h = 1..harmonics
+                double ch = c1, sh = s1;
+                row[1] = ch;
+                row[2] = sh;
+                for (int h = 2; h <= harmonics; h++)
+                {
+                    double nextCh = ch * c1 - sh * s1;
+                    sh = sh * c1 + ch * s1;
+                    ch = nextCh;
+                    row[2 * h - 1] = ch;
+                    row[2 * h] = sh;
+                }
+
+                double xi = x[i];
+                for (int r = 0; r < dim; r++)
+                {
+                    double vr = row[r];
+                    atx[r] += vr * xi;
+                    for (int c = r; c < dim; c++)
+                    {
+                        ata[r, c] += vr * row[c];
+                    }
+                }
+
+                double nextC1 = c1 * cosW0 - s1 * sinW0;
+                s1 = s1 * cosW0 + c1 * sinW0;
+                c1 = nextC1;
+                if ((i & 511) == 511)
+                {
+                    double ang = w0 * (i + 1);
+                    c1 = Math.Cos(ang);
+                    s1 = Math.Sin(ang);
+                }
+            }
+
+            double ridge = 1e-12 * Math.Max(1.0, n);
+            for (int r = 0; r < dim; r++)
+            {
+                ata[r, r] += ridge;
+                for (int c = 0; c < r; c++) ata[r, c] = ata[c, r];
+            }
+            return SolveLinearSystem(ata, atx, dim);
+        }
+
+        private static double EvalVarproEnergy(double[] xAc, double fs, double f0Hz, int maxH, double nyq)
+        {
+            int activeH = 0;
+            for (int h = 1; h <= maxH; h++)
+            {
+                if (h * f0Hz < nyq) activeH = h;
+                else break;
+            }
+            if (activeH < 1) return 0.0;
+            int n = xAc.Length;
+            int dim = 2 * activeH;
+            var ata = new double[dim, dim];
+            var atx = new double[dim];
+            var row = new double[dim];
+            double w0 = 2.0 * Math.PI * f0Hz / fs;
+            double cosW0 = Math.Cos(w0), sinW0 = Math.Sin(w0);
+            double c1 = 1.0, s1 = 0.0;
+
+            for (int i = 0; i < n; i++)
+            {
+                double ch = c1, sh = s1;
+                row[0] = ch;
+                row[1] = sh;
+                for (int h = 2; h <= activeH; h++)
+                {
+                    double nextCh = ch * c1 - sh * s1;
+                    sh = sh * c1 + ch * s1;
+                    ch = nextCh;
+                    row[2 * h - 2] = ch;
+                    row[2 * h - 1] = sh;
+                }
+                double xi = xAc[i];
+                for (int r = 0; r < dim; r++)
+                {
+                    double vr = row[r];
+                    atx[r] += vr * xi;
+                    for (int c = r; c < dim; c++) ata[r, c] += vr * row[c];
+                }
+                double nextC1 = c1 * cosW0 - s1 * sinW0;
+                s1 = s1 * cosW0 + c1 * sinW0;
+                c1 = nextC1;
+                if ((i & 511) == 511)
+                {
+                    double ang = w0 * (i + 1);
+                    c1 = Math.Cos(ang);
+                    s1 = Math.Sin(ang);
+                }
+            }
+            double ridge = 1e-12 * Math.Max(1.0, n);
+            for (int r = 0; r < dim; r++)
+            {
+                ata[r, r] += ridge;
+                for (int c = 0; c < r; c++) ata[r, c] = ata[c, r];
+            }
+            double[] cVec = SolveLinearSystem(ata, atx, dim);
+            double projEnergy = 0.0;
+            for (int r = 0; r < dim; r++) projEnergy += cVec[r] * atx[r];
+            return projEnergy;
+        }
+
+        private static double RefineVarproFundamentalHz(
+            double[] x, double fs, double fInit, double fLo, double fHi, int maxH, double nyq)
+        {
+            int n = x.Length;
+            if (n < 8) return fInit;
+            double mean = ComputeMean(x);
+            var xAc = new double[n];
+            for (int i = 0; i < n; i++) xAc[i] = x[i] - mean;
+
+            double halfSpan = Math.Max(1.5 * fs / n, 1e-4 * fInit);
+            double a = Math.Max(fLo, fInit - halfSpan);
+            double b = Math.Min(fHi, fInit + halfSpan);
+            if (b <= a) return fInit;
+
+            const double invPhi = 0.6180339887498948;
+            double cPt = b - invPhi * (b - a);
+            double dPt = a + invPhi * (b - a);
+            double ec = EvalVarproEnergy(xAc, fs, cPt, maxH, nyq);
+            double ed = EvalVarproEnergy(xAc, fs, dPt, maxH, nyq);
+            for (int it = 0; it < 22; it++)
+            {
+                if (ec >= ed)
+                {
+                    b = dPt; dPt = cPt; ed = ec;
+                    cPt = b - invPhi * (b - a);
+                    ec = EvalVarproEnergy(xAc, fs, cPt, maxH, nyq);
+                }
+                else
+                {
+                    a = cPt; cPt = dPt; ec = ed;
+                    dPt = a + invPhi * (b - a);
+                    ed = EvalVarproEnergy(xAc, fs, dPt, maxH, nyq);
+                }
+            }
+            return 0.5 * (a + b);
+        }
+
+        /// <summary>R186 Capture-Grade Zero-Phase 8th-Order Butterworth Filter:
+        /// cascades two 2nd-order Butterworth sections (angles pi/8 and 3*pi/8) forward
+        /// and backward (filtfilt) with pre-warped -3.0103 dB composite cutoff compensation
+        /// and up to 4,096-sample odd-symmetric endpoint reflection (-48 dB/octave, 0.000 deg phase).</summary>
+        public static double[] FiltFiltButterworth4(double[] x, double fs, double cutoffHz, bool highPass)
+        {
+            int n = x.Length;
+            if (n < 4) return (double[])x.Clone();
+
+            // Pre-scale prototype corner so |H_4(j*wc)|^2 = 1/sqrt(2) (-3.0103 dB after forward+backward!)
+            const double filtfiltCornerScale = 1.1164830352627392; // (sqrt(2) - 1)^(-1/8)
+            double fcReq = Clamp(cutoffHz, 0.0002 * fs, 0.485 * fs);
+            double fcSec = !highPass
+                ? Clamp(fcReq * filtfiltCornerScale, 0.0002 * fs, 0.488 * fs)
+                : Clamp(fcReq / filtfiltCornerScale, 0.0002 * fs, 0.488 * fs);
+
+            double ita = 1.0 / Math.Tan(Math.PI * fcSec / fs);
+            const double d1 = 1.8477590650225735; // 2 * cos(pi / 8)
+            const double d2 = 0.7653668647301795; // 2 * cos(3 * pi / 8)
+
+            double b10, b11, b12, a11, a12;
+            double b20, b21, b22, a21, a22;
+            ComputeButterworthSection(ita, d1, highPass, out b10, out b11, out b12, out a11, out a12);
+            ComputeButterworthSection(ita, d2, highPass, out b20, out b21, out b22, out a21, out a22);
+
+            int pad = Math.Min(n - 1, Math.Max(24, (int)Math.Ceiling(4.0 * fs / fcReq)));
+            if (pad > 4096) pad = Math.Min(n - 1, 4096);
+            int total = n + 2 * pad;
+            var work = new double[total];
+            double left0 = x[0];
+            double rightN = x[n - 1];
+            for (int i = 0; i < pad; i++)
+            {
+                work[i] = 2.0 * left0 - x[pad - i];
+            }
+            Array.Copy(x, 0, work, pad, n);
+            for (int i = 0; i < pad; i++)
+            {
+                work[pad + n + i] = 2.0 * rightN - x[n - 2 - i];
+            }
+
+            // Forward cascade (Section 1 -> Section 2), then Backward cascade (Section 2 -> Section 1)
+            RunBiquadInPlace(work, b10, b11, b12, a11, a12, false);
+            RunBiquadInPlace(work, b20, b21, b22, a21, a22, false);
+            RunBiquadInPlace(work, b20, b21, b22, a21, a22, true);
+            RunBiquadInPlace(work, b10, b11, b12, a11, a12, true);
+
+            var res = new double[n];
+            Array.Copy(work, pad, res, 0, n);
+            return res;
+        }
+
+        private static void ComputeButterworthSection(
+            double ita, double damp, bool highPass,
+            out double b0, out double b1, out double b2, out double a1, out double a2)
+        {
+            double ita2 = ita * ita;
+            double norm = 1.0 / (1.0 + damp * ita + ita2);
+            if (!highPass)
+            {
+                b0 = norm;
+                b1 = 2.0 * b0;
+                b2 = b0;
+            }
+            else
+            {
+                b0 = ita2 * norm;
+                b1 = -2.0 * b0;
+                b2 = b0;
+            }
+            a1 = 2.0 * (1.0 - ita2) * norm;
+            a2 = (1.0 - damp * ita + ita2) * norm;
         }
 
         /// <summary>Zero-phase forward-backward (filtfilt) 2nd-order Butterworth filter

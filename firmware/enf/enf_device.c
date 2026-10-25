@@ -1,4 +1,4 @@
-﻿/*
+/*
  * enf_device.c — ENF_Init + ENF_Poll: the main-loop heartbeat.
  *
  * ENF_Poll runs in thread context (never IRQ): it drains the command
@@ -160,5 +160,10 @@ void ENF_Poll(ENF_Device *dev)
             dev->last_stats_us = now;
             (void)ENF_EmitStats(dev);
         }
+    }
+
+    /* 3. R186: autonomous Double-Buffer -> SDRAM RLE Logic Analyzer UDP push */
+    if (dev->logic_armed && dev->logic_push_mode) {
+        ENF_LogicStreamPoll(dev, 0u);
     }
 }

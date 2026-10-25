@@ -41886,6 +41886,45 @@ steps:
                     && r185Dd.TjBer12Seconds > r185Dd.RjRmsSeconds
                     && !r185BoardCfg.IndependentAdcTimers,
                     "R185: MsoSignalPeeler (AM+FM+BPSK peel & Costas lock + harmonic LS) + LiveRecord seam tracking + CDR/Dual-Dirac + Shared TIM6 default");
+
+                // R186: Capture-grade VARPRO joint harmonic Gram peeler + 8th-order zero-phase FiltFiltButterworth4
+                var r186CornerIn = new double[4096];
+                var r186StopIn = new double[4096];
+                for (int k = 0; k < 4096; k++)
+                {
+                    double t = k / r185Fs;
+                    r186CornerIn[k] = Math.Cos(2.0 * Math.PI * 10000.0 * t + 0.42);
+                    r186StopIn[k] = Math.Cos(2.0 * Math.PI * 30000.0 * t - 0.85);
+                }
+                double[] r186CornerOut = MsoSignalPeeler.FiltFiltButterworth4(r186CornerIn, r185Fs, 10000.0, false);
+                double[] r186StopOut = MsoSignalPeeler.FiltFiltButterworth4(r186StopIn, r185Fs, 10000.0, false);
+                double r186CornerGain = 0.0, r186StopGain = 0.0;
+                for (int k = 1024; k < 3072; k++)
+                {
+                    r186CornerGain += r186CornerOut[k] * r186CornerOut[k];
+                    r186StopGain += r186StopOut[k] * r186StopOut[k];
+                }
+                r186CornerGain = Math.Sqrt(r186CornerGain / 1024.0); // ideal = 1/sqrt(2) = 0.7071
+                r186StopGain = Math.Sqrt(r186StopGain / 1024.0);     // 3x corner -> -76 dB
+
+                // Measure interior correlation between 2-stage peeled signal (r185Stage2.OutputSamples) and true BPSK layer (r185PureBpsk)
+                double r186Dot = 0.0, r186NormA = 0.0, r186NormB = 0.0;
+                for (int k = 1500; k < r185N - 1500; k++)
+                {
+                    double a = r185Stage2.OutputSamples[k];
+                    double b = r185PureBpsk[k];
+                    r186Dot += a * b;
+                    r186NormA += a * a;
+                    r186NormB += b * b;
+                }
+                double r186Corr = r186Dot / Math.Max(1e-12, Math.Sqrt(r186NormA * r186NormB));
+                SelfTest.Check(
+                    Math.Abs(r186CornerGain - 0.70710678) < 0.015
+                    && r186StopGain < 0.002
+                    && r185TonePeel.SuppressionDb > 75.0
+                    && Math.Abs(r185TonePeel.LockedFrequencyHz - 5040.0) < 0.05
+                    && r186Corr > 0.985,
+                    "R186: Capture-grade MsoSignalPeeler (VARPRO joint harmonic Gram >75 dB + FiltFiltButterworth4 exact -3 dB + >0.985 3-layer peel correlation)");
             }
         }
     }

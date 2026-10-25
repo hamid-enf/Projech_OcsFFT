@@ -1349,6 +1349,34 @@ namespace Enf.OcsFFT.Transport
                     devCal.ApplyCalibration(null);
                     SelfTest.Check(devCal.Calibration == null && Math.Abs(devCal.EffectiveVrefVolts - 3.3) < 1e-9,
                         "R184: ApplyCalibration(null) restores nominal 3.300 V");
+
+                    // R186: autonomous EvLogicStream (0xFC / 0x06) UDP push decode + queue drain
+                    byte[] rleBlk = new byte[17 + 8]; // 2 RLE pairs covering 64 samples @ 2 MHz
+                    rleBlk[2] = 0x01; // RLE flag
+                    rleBlk[7] = 64;   // sample_count = 64
+                    rleBlk[11] = 0x80; rleBlk[12] = 0x84; rleBlk[13] = 0x1E; rleBlk[14] = 0x00; // 2,000,000 Hz
+                    rleBlk[15] = 2;   // pair_count = 2
+                    rleBlk[17] = 0; rleBlk[18] = 0; rleBlk[19] = 0x01; rleBlk[20] = 0x00;       // [0..31] = 0x0001
+                    rleBlk[21] = 32; rleBlk[22] = 0; rleBlk[23] = 0x02; rleBlk[24] = 0x00;      // [32..63] = 0x0002
+                    byte[] evBody = new byte[7 + rleBlk.Length];
+                    evBody[0] = EnfProtocol.EvLogicStream;
+                    evBody[1] = 0x07; evBody[2] = 0x00; // push_seq = 7
+                    Buffer.BlockCopy(rleBlk, 0, evBody, 7, rleBlk.Length);
+                    byte[] pushDg = EnfTestBytes.Concat(
+                        EnfProtocol.StreamHeader(0, 0, 99),
+                        EnfProtocol.Chunk(EnfProtocol.ChEvent, evBody));
+                    var pushParser = new EnfStreamParser();
+                    SelfTest.Check(pushParser.Feed(pushDg)
+                        && pushParser.LogicStreamEvents.Count == 1
+                        && pushParser.LogicStreamEvents[0].PushSeq == 7
+                        && pushParser.LogicStreamEvents[0].DroppedSamples == 0,
+                        "R186: EnfStreamParser decodes EvLogicStream (0x06) atomically");
+                    fakeCal.PushData(pushDg);
+                    uint pushDropped = 99u, pushRate = 0u;
+                    ushort[] pushWords = devCal.WaitDequeueLogicStreamPush(200, out pushDropped, out pushRate);
+                    SelfTest.Check(pushWords.Length == 64 && pushDropped == 0u && pushRate == 2000000u
+                        && pushWords[0] == 1 && pushWords[31] == 1 && pushWords[32] == 2 && pushWords[63] == 2,
+                        "R186: EnfDevice queues and expands autonomous UDP EvLogicStream frames with zero loss");
                 }
             }
         }

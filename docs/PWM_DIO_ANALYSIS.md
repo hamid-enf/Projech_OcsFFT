@@ -605,4 +605,18 @@ With `R185` switching the default STM32H743 3-ADC (`ADC1` `PA3`, `ADC2` `PA6`, `
 - **Why `ENF_PWM_OUTPUT_COUNT = 8` stays fixed on the v3 wire:** `enf_ctl.c` embeds `ENF_PWM_OUTPUT_COUNT * 4` bytes directly inside `GET_INFO`'s fixed binary descriptor, pinned by firmware and C# golden protocol frames (`R148`–`R154`). Existing 8 outputs (`TIM1` `PA8/PB14/PB1`, `TIM2` `PA15/PB3`, `TIM5` `PH10`, `TIM12` `PB15`, `TIM17` `PB9+PB7` hardware dead-time) remain unchanged at indices `0..7`.
 - **Clean Ownership Arbitration Hook (`ENF_STM32_AdcOwnsAuxTimers()`):** `enf_stm32_port.c` exports `uint8_t ENF_STM32_AdcOwnsAuxTimers(void)` returning `1` iff the scope is armed/streaming in Expert Independent Per-ADC Timer mode (`adc_shared_tim6 == 0`) with `CH2` or `CH3` enabled, and `0` in default Shared `TIM6_TRGO` mode — providing a deterministic hardware mutex whenever `PB4` (`TIM3_CH1`), `PI2` (`TIM8_CH4`), or `PC6` (`TIM8_CH1`) are driven in a future v4 extended-PWM descriptor without ever colliding with Expert Scope mode.
 
+---
+
+## 10. `R186` Final Practical Engineering Verdict: Keep 8 Clean Outputs (`ENF_PWM_BOARD[8]`) + Exact `CHxN` Polarity Law
+
+Per the owner's strict engineering mandate (`MyResponsev.txt`: **zero IC desoldering / zero board rework, zero risky bus-contention pins such as `PC7` vs `U3`, and no pin-count inflation that adds control complexity without real lab value**):
+
+1. **Do NOT inflate `ENF_PWM_BOARD` with `TIM3`/`TIM8` pins:**
+   - The board already provides **8 clean, conflict-free hardware outputs across 5 independent timers** (`TIM1`: `PA8`, `PB14`, `PB1`; `TIM12`: `PB15`; `TIM16`: `PB8`; `TIM17`: `PB9 + PB7` hardware `BDTR` dead-time pair; `TIM5`: `PH10` 32-bit PWM/DMA).
+   - Because `PH13..PH15` are permanently assigned to the 7-channel `Port H` Logic Analyzer, `TIM8` has **no accessible complementary `CHx + CHxN` dead-time pair** on this board, and `PC7` (`U3` `SP3485` `RO`) is strictly excluded. Adding single-ended `PB4` (`TIM3_CH1`) or `PI2` (`TIM8_CH4`) would only break the v3 `GET_INFO` 8-row wire ABI and create mutual-exclusion friction with `OscilloscopeWindow`'s Expert Independent Per-ADC Timers (`TIM6`/`TIM8`/`TIM3`) while adding zero new capability class. Keeping `TIM8` and `TIM3` dedicated to auxiliary internal/ADC pacing is the cleanest, safest engineering architecture.
+2. **Exact Silicon Polarity Law for the 3 `CHxN` Outputs (`PB14 = TIM1_CH2N`, `PB1 = TIM1_CH3N`, `PB7 = TIM17_CH1N`):**
+   - **Standalone Active-High Positive Duty (`0..100%`) Already Works Out of the Box (`enf_stm32_port.c:2166-2189`):** When `PB14` or `PB1` runs standalone (`CCxE = 0, CCxNE = 1`) with `BDTR.OSSR = 1` + `BDTR.MOE = 1` and `OCPolarity = HIGH, OCNPolarity = HIGH` (`Invert = 0`), RM0433 Table 325 drives **`OCxN = OCxREF`** directly! Thus `Duty = 25%` produces a **true `25%` HIGH (`+3.3 V`) / `75%` LOW (`0 V`) positive-polarity waveform** — NOT `75%` inverted!
+   - **Phase Alignment Relative to `PA8` (`TIM1_CH1`) When Used Together on `TIM1`:** In upcounting `PWM1` (`CNT < CCR`), `OCxREF` starts HIGH at `CNT = 0` on both `PA8` (`CH1`) and standalone `PB14`/`PB1` (`CH2N`/`CH3N` with `CCxE = 0, OSSR = 1`). Only when **both** halves of the **same** channel (`PB9 = TIM17_CH1` AND `PB7 = TIM17_CH1N`, i.e., `CC1E = 1 && CC1NE = 1`) are simultaneously enabled as a complementary half-bridge pair does hardware `BDTR` invert `OC1N = !OC1REF + dead-time`. And whenever an inverted waveform (`Invert = 1`) is explicitly requested on a standalone `CHxN` row, `enf_stm32_port.c` switches `CCxNP` cleanly (`100% - duty` if phase-inversion at `CNT = 0` is desired).
+
+
 

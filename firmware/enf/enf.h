@@ -129,6 +129,12 @@ extern "C" {
  * little-endian, the layout enf_fft.c owns). Rides the session dseq
  * like STATS (a session product, not a control answer). */
 #define ENF_EV_FFT_RESULTS   0x05
+/* R186: autonomous Double-Buffer DMA -> SDRAM RLE Logic Analyzer stream push
+ * event on ENF_CH_EVENT (0xFC) with sid=0 (ctl_dseq):
+ *   [0x06][push_seq u16 LE][dropped_samples u32 LE][ENF_LogicBlock ...]
+ * Eliminates UART command-poll round-trip latency and streams continuously
+ * over 100 Mbps Ethernet UDP with non-destructive TX backpressure hold. */
+#define ENF_EV_LOGIC_STREAM  0x06
 
 /* transfer modes */
 #define ENF_TM_RAW           0
@@ -253,6 +259,7 @@ extern "C" {
                                       * these groups — the host clamps to THIS
                                       * number instead of guessing one */
 #define ENF_TAG_LOGIC_MAXPERF  0x58  /* u8: R174.12 hardware max-performance state (0/1) */
+#define ENF_TAG_LOGIC_PUSH     0x59  /* u8: R186 autonomous UDP stream push active (0/1) */
 #define ENF_TAG_LOGIC_FROM     0x54  /* u32: the block's first sample (request) */
 #define ENF_TAG_LOGIC_PAIRS    0x55  /* u16: the pair budget (request) */
 #define ENF_TAG_PWM_E_OUTPUT   0x47  /* u8 */
@@ -407,6 +414,7 @@ typedef struct enf_device ENF_Device;   /* forward: the laws below take it */
 #define ENF_LOGIC_FLAG_RLE      0x01u
 #define ENF_LOGIC_BLOCK_MAX_PAIRS 240u    /* 17 + 240*4 = 977 B < the 1024
                                            * payload — the block's own ceiling */
+#define ENF_LOGIC_STREAM_MAX_PAIRS 340u   /* R186: 12+3+7+17 + 340*4 = 1399 B <= 1440 MTU */
 #define ENF_LOGIC_BLOCK_SCAN_MAX  8192u   /* R179: scan up to 8192 raw DMA words
                                            * per LOGIC_BLOCK request (u16 offset
                                            * fits <= 65535); ENF_LogicCompact still
@@ -456,6 +464,7 @@ uint16_t ENF_LogicEcho(const ENF_LogicConfig *cfg, uint8_t *out, uint16_t cap);
 uint8_t  ENF_LogicArm(ENF_Device *dev);
 uint8_t  ENF_LogicStreamArm(ENF_Device *dev);
 uint8_t  ENF_LogicStop(ENF_Device *dev);
+void     ENF_LogicStreamPoll(ENF_Device *dev, uint8_t flush);
 uint32_t ENF_LogicCompact(const uint16_t *words, uint32_t count,
                           uint16_t *out_index, uint16_t *out_word,
                           uint32_t cap_pairs, uint32_t *out_count,
@@ -598,6 +607,16 @@ typedef struct ENF_Port {
     uint16_t (*logic_stream_read)(void *ctx, uint16_t *out, uint16_t cap,
                                   uint32_t *dropped_out);
     void     (*logic_stream_consume)(void *ctx, uint16_t count);
+    /* R186: optional Double-Buffer DMA -> SDRAM RLE staging queue hooks for
+     * autonomous zero-loss 100 Mbps UDP push (ENF_EV_LOGIC_STREAM = 0x06).
+     * peek_rle drains completed DMA banks into the SDRAM RLE ring and peeks
+     * up to max_pairs without consuming; commit_rle advances the queue tail
+     * only after UDP TX succeeds. Appended LAST (the R118 law). */
+    uint16_t (*logic_stream_peek_rle)(void *ctx, uint16_t *out_index,
+                                      uint16_t *out_word, uint16_t max_pairs,
+                                      uint32_t *out_samples,
+                                      uint32_t *out_dropped);
+    void     (*logic_stream_commit_rle)(void *ctx, uint32_t samples);
 } ENF_Port;
 
 /* R184: exact rounded 64-bit integer VDDA calculation from ST factory
@@ -813,6 +832,9 @@ typedef struct enf_device {
     uint32_t   logic_written;
     uint32_t   logic_first;
     uint16_t   logic_block_seq;
+    uint8_t    logic_push_mode;    /* R186: 1 = autonomous UDP EvLogicStream push */
+    uint16_t   logic_push_seq;     /* R186: monotonic push sequence on EvLogicStream */
+    uint64_t   logic_last_push_us; /* R186: last UDP push timestamp (8 ms idle coalesce) */
 
     /* session */
     uint8_t    streaming;

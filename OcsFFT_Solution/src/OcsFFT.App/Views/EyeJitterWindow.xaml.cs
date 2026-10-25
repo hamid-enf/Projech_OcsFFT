@@ -11,9 +11,7 @@ using System.Windows.Controls;
 using Enf.OcsFFT.App.Services;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Capture;
-using Enf.OcsFFT.Core.Logic;
 using Enf.OcsFFT.Core.Signals;
-using Enf.OcsFFT.Core.Workbench;
 using Enf.OcsFFT.Charting.Views;
 
 namespace Enf.OcsFFT.App.Views

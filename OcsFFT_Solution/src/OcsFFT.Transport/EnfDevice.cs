@@ -153,7 +153,7 @@ namespace Enf.OcsFFT.Transport
             _client = new UdpClient(new IPEndPoint(IPAddress.Any, _listenPort));
             // the bench's buffer discipline: a 1 MS/s stream floods a small
             // socket buffer during any UI hitch — 4 MB, like the bench.
-            _client.Client.ReceiveBufferSize = 4 * 1024 * 1024;
+            _client.Client.ReceiveBufferSize = 16 * 1024 * 1024;
             // The classic Windows UDP trap (SIO_UDP_CONNRESET): a stray
             // ICMP connection-reset would make every later Receive throw
             // SocketException(10054) — the pump would die silently while
@@ -1784,11 +1784,11 @@ namespace Enf.OcsFFT.Transport
                 }
                 if (_parser.FftResults.Count > 0)
                 {
-                    // R280: the hardware-parity feed — snap the batch out
-                    // under the lock, fire on the pump thread below.
                     fftEvents = new List<EnfFftResults>(_parser.FftResults);
                     _parser.FftResults.Clear();
                 }
+                if (_parser.LogicStreamEvents.Count > 0)
+                    DrainParserLogicPushLocked();
                 // GPT-F03: consume the session's own truth — the board's
                 // EOS (the FIRMWARE's shape: chunk len 8, SID from the
                 // datagram header). Read and CLEARED under the lock: a

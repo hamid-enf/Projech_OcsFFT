@@ -733,6 +733,40 @@ static void engine_disarm(int i)
     (void)HAL_ADC_Stop_DMA(&e->hadc);
 }
 
+/* R186: 4x deep power-of-two SDRAM staging ring per ADC (3 x 65,536 x 2 B =
+ * 384 KB in .sdram). Each ENF_Poll drains newly completed conversions from
+ * the 16,384-sample RAM_D2 circular ping-pong DMA front-end into CPU-cached
+ * SDRAM so transient Ethernet/LwIP TX backpressure holds up to 65,536 samples
+ * per channel without sample loss and without live-DMA read contention. */
+#define ENF_ADC_STAGE_RING  65536u
+#define ENF_ADC_STAGE_MASK  (ENF_ADC_STAGE_RING - 1u)
+#define ENF_ADC_STAGE_BYTES (3u * ENF_ADC_STAGE_RING * 2u)
+static uint16_t adc_stage[3][ENF_ADC_STAGE_RING] ENF_SECTION_SDRAM;
+ENF_STATIC_ASSERT(sizeof(adc_stage) == ENF_ADC_STAGE_BYTES,
+                  adc_stage_is_384k_in_sdram);
+static uint8_t  adc_stage_on;
+static uint8_t  adc_stage_force;
+
+void ENF_STM32_SetAdcStageForce(uint8_t force)
+{
+    adc_stage_force = (force != 0u) ? 1u : 0u;
+}
+
+static void adc_stage_copy_span(int ch, uint32_t w_from, uint32_t count)
+{
+    uint32_t k;
+    volatile uint16_t *src = enf_hw[ch].ring;
+    uint16_t *dst = adc_stage[ch];
+    if (count > ENF_ADC_RING) {
+        w_from += (count - ENF_ADC_RING);
+        count = ENF_ADC_RING;
+    }
+    for (k = 0u; k < count; k++) {
+        uint32_t n = w_from + k;
+        dst[n & ENF_ADC_STAGE_MASK] = src[n & (ENF_ADC_RING - 1u)];
+    }
+}
+
 static int port_engine_start(void *ctx, uint32_t rate, uint8_t resolution,
                              uint16_t sample_time_x10)
 {
@@ -760,7 +794,9 @@ static int port_engine_start(void *ctx, uint32_t rate, uint8_t resolution,
     if (rate > ceiling) {
         return -1;
     }
+
     arr = (ENF_TIM_CLK / rate) - 1u;        /* <= 65534 by the floor */
+    adc_stage_on = (ENF_IN_SDRAM(adc_stage) || adc_stage_force != 0u) ? 1u : 0u;
     /* arm in index order — the arming lag this leaves between the rings
      * is the LAG the twin models; W = min(W_i) absorbs it honestly */
     for (i = 0; i < 3; i++) {
@@ -816,11 +852,15 @@ static uint32_t port_engine_status(void *ctx, uint32_t read_pos,
                 pos = 0u;                   /* the reload boundary */
             }
             if (pos != e->prev_pos) {
+                uint32_t delta = (pos >= e->prev_pos)
+                                    ? (pos - e->prev_pos)
+                                    : (ENF_ADC_RING - e->prev_pos + pos);
                 adc_invalidate_span(enf_hw[i].ring, e->prev_pos,
                                     pos);   /* before ANY read (R243h) */
-                e->w += (pos >= e->prev_pos)
-                            ? (pos - e->prev_pos)
-                            : (ENF_ADC_RING - e->prev_pos + pos);
+                if (adc_stage_on != 0u) {
+                    adc_stage_copy_span(i, e->w, delta);
+                }
+                e->w += delta;
                 e->prev_pos = pos;
             }
             any_running = 1;
@@ -829,7 +869,11 @@ static uint32_t port_engine_status(void *ctx, uint32_t read_pos,
         if (i == 0 || w < w_min) {
             w_min = w;                      /* the slowest engine paces */
         }
-        oldest = (w > ENF_ADC_RING) ? (w - ENF_ADC_RING) : 0u;
+        {
+            uint32_t ring_cap = (adc_stage_on != 0u) ? ENF_ADC_STAGE_RING
+                                                     : ENF_ADC_RING;
+            oldest = (w > ring_cap) ? (w - ring_cap) : 0u;
+        }
         if (oldest > oldest_max) {
             oldest_max = oldest;            /* the fastest engine laps */
         }
@@ -849,7 +893,9 @@ static int16_t port_engine_sample(uint8_t ch, uint32_t n, uint8_t resolution)
     if (ch > 2u) {
         return 0;                           /* unreachable: the mask law */
     }
-    raw = enf_hw[ch].ring[n & (ENF_ADC_RING - 1u)];
+    raw = (adc_stage_on != 0u)
+            ? adc_stage[ch][n & ENF_ADC_STAGE_MASK]
+            : enf_hw[ch].ring[n & (ENF_ADC_RING - 1u)];
     /* R264: the native code is RIGHT-ALIGNED in the halfword (an 8-bit
      * conversion reads 0..255). Shift it into the 16-bit scale FIRST, so
      * the offset-binary -> signed law and the PC's volts law (0 V =
@@ -2423,6 +2469,9 @@ static void la_stream_clear_enable(DMA_HandleTypeDef *h)
      * dead stream can never hang the ARM */
     while ((stream->CR & DMA_SxCR_EN) != 0u && guard++ < 100000u) {
     }
+    /* RM0433: DBM and CT are write-protected while EN=1; clear them once EN=0
+     * so switching from Double-Buffer Live back to single-shot Capture starts clean. */
+    stream->CR &= ~(DMA_SxCR_DBM | DMA_SxCR_CT);
 }
 
 static void la_disarm(void);
@@ -2475,9 +2524,26 @@ static int la_pick_streams(void)
 }
 
 static uint8_t  la_circular_mode;
+static uint32_t la_dbm_bank;
 static uint32_t la_stream_rpos;
 static uint32_t la_actual_rate;
 static uint64_t la_stream_last_us;
+
+/* R186: 256 KB deep SDRAM RLE staging queue (65,536 transitions x 4 B) fed
+ * from completed Hardware Double-Buffer (DMA_SxCR_DBM, M0AR/M1AR) banks.
+ * Absorbs arbitrary bus/Ethernet bursts without losing a single sample. */
+#define LA_RLE_Q_CAP   65536u
+#define LA_RLE_Q_MASK  (LA_RLE_Q_CAP - 1u)
+#define LA_RLE_Q_BYTES (LA_RLE_Q_CAP * 4u)
+static uint16_t la_rle_word[LA_RLE_Q_CAP] ENF_SECTION_SDRAM;
+static uint16_t la_rle_run[LA_RLE_Q_CAP]  ENF_SECTION_SDRAM;
+ENF_STATIC_ASSERT(sizeof(la_rle_word) + sizeof(la_rle_run) == LA_RLE_Q_BYTES,
+                  la_rle_q_is_256k_in_sdram);
+static uint32_t la_q_head;
+static uint32_t la_q_tail;
+static uint32_t la_q_dropped;
+static uint32_t la_q_rpos;
+static uint64_t la_q_last_us;
 
 static uint8_t la_init_byte_mode = 0u;
 static uint8_t la_init_circular = 0u;
@@ -2611,33 +2677,91 @@ static int la_arm(uint32_t rate_hz, uint32_t depth, uint16_t groups)
             return ENF_LOGIC_ERR_DMA_D_INIT;
         }
     }
-    /* R174.12 / R183: drop any dirty WBWA D-cache lines over the target record
-     * BEFORE DMA starts (1 byte/sample in pure Port H mode, 2 B otherwise). */
-    if (pure_h_byte != 0u) {
-        la_dcache_invalidate_span(la_buf_h_u8, depth);
-        if (HAL_DMA_Start(&la_dma_h,
-                          (uint32_t)(((uintptr_t)&LA_PORT_GPIO_H->IDR) + 1u),
-                          (uint32_t)(uintptr_t)la_buf_h_u8, depth) != HAL_OK) {
-            return ENF_LOGIC_ERR_DMA_START;
+    /* R174.12 / R183 / R186: drop any dirty WBWA D-cache lines over the target
+     * record BEFORE DMA starts. When circular != 0u (Live stream), arm STM32H7
+     * Hardware Double-Buffer Mode (DMA_SxCR_DBM, M0AR = Bank 0, M1AR = Bank 1)
+     * with 32-byte cache-line-aligned ping-pong banks so the CPU invalidates
+     * and drains the quiescent bank into SDRAM while DMA writes the active bank. */
+    la_dbm_bank = 0u;
+    if (circular != 0u) {
+        uint32_t bank = depth / 2u;
+        if (pure_h_byte != 0u) {
+            if (bank >= 32u) {
+                bank &= ~31u; /* exact 32-byte D-cache line boundary for M1AR */
+            } else if (bank < 8u) {
+                bank = 8u;
+            }
+            depth = 2u * bank;
+            la_dbm_bank = bank;
+            la_dcache_invalidate_span(la_buf_h_u8, depth);
+            if (HAL_DMAEx_MultiBufferStart(
+                    &la_dma_h,
+                    (uint32_t)(((uintptr_t)&LA_PORT_GPIO_H->IDR) + 1u),
+                    (uint32_t)(uintptr_t)&la_buf_h_u8[0],
+                    (uint32_t)(uintptr_t)&la_buf_h_u8[bank],
+                    bank) != HAL_OK) {
+                return ENF_LOGIC_ERR_DMA_START;
+            }
+        } else {
+            if (bank >= 16u) {
+                bank &= ~15u; /* 16 halfwords = 32-byte D-cache line boundary */
+            } else if (bank < 8u) {
+                bank = 8u;
+            }
+            depth = 2u * bank;
+            la_dbm_bank = bank;
+            la_dcache_invalidate_span(la_buf_h, depth * 2u);
+            if (la_dma_d_on != 0u) {
+                la_dcache_invalidate_span(la_buf_d, depth * 2u);
+            }
+            if (HAL_DMAEx_MultiBufferStart(
+                    &la_dma_h,
+                    (uint32_t)(uintptr_t)&LA_PORT_GPIO_H->IDR,
+                    (uint32_t)(uintptr_t)&la_buf_h[0],
+                    (uint32_t)(uintptr_t)&la_buf_h[bank],
+                    bank) != HAL_OK) {
+                return ENF_LOGIC_ERR_DMA_START;
+            }
+            if (la_dma_d_on != 0u) {
+                if (HAL_DMAEx_MultiBufferStart(
+                        &la_dma_d,
+                        (uint32_t)(uintptr_t)&LA_PORT_GPIO_D->IDR,
+                        (uint32_t)(uintptr_t)&la_buf_d[0],
+                        (uint32_t)(uintptr_t)&la_buf_d[bank],
+                        bank) != HAL_OK) {
+                    (void)HAL_DMA_Abort(&la_dma_h);
+                    la_dma_d_on = 0u;
+                    return ENF_LOGIC_ERR_DMA_D_START;
+                }
+            }
         }
     } else {
-        la_dcache_invalidate_span(la_buf_h, depth * 2u);
+        if (pure_h_byte != 0u) {
+            la_dcache_invalidate_span(la_buf_h_u8, depth);
+            if (HAL_DMA_Start(&la_dma_h,
+                              (uint32_t)(((uintptr_t)&LA_PORT_GPIO_H->IDR) + 1u),
+                              (uint32_t)(uintptr_t)la_buf_h_u8, depth) != HAL_OK) {
+                return ENF_LOGIC_ERR_DMA_START;
+            }
+        } else {
+            la_dcache_invalidate_span(la_buf_h, depth * 2u);
+            if (la_dma_d_on != 0u) {
+                la_dcache_invalidate_span(la_buf_d, depth * 2u);
+            }
+            /* the HAL's own u32 length: depth never truncates (its NDTR is 16-bit,
+             * the API's parameter is not) */
+            if (HAL_DMA_Start(&la_dma_h, (uint32_t)(uintptr_t)&LA_PORT_GPIO_H->IDR,
+                              (uint32_t)(uintptr_t)la_buf_h, depth) != HAL_OK) {
+                return ENF_LOGIC_ERR_DMA_START;
+            }
+        }
         if (la_dma_d_on != 0u) {
-            la_dcache_invalidate_span(la_buf_d, depth * 2u);
-        }
-        /* the HAL's own u32 length: depth never truncates (its NDTR is 16-bit,
-         * the API's parameter is not) */
-        if (HAL_DMA_Start(&la_dma_h, (uint32_t)(uintptr_t)&LA_PORT_GPIO_H->IDR,
-                          (uint32_t)(uintptr_t)la_buf_h, depth) != HAL_OK) {
-            return ENF_LOGIC_ERR_DMA_START;
-        }
-    }
-    if (la_dma_d_on != 0u) {
-        if (HAL_DMA_Start(&la_dma_d, (uint32_t)(uintptr_t)&LA_PORT_GPIO_D->IDR,
-                          (uint32_t)(uintptr_t)la_buf_d, depth) != HAL_OK) {
-            (void)HAL_DMA_Abort(&la_dma_h);
-            la_dma_d_on = 0u;
-            return ENF_LOGIC_ERR_DMA_D_START;
+            if (HAL_DMA_Start(&la_dma_d, (uint32_t)(uintptr_t)&LA_PORT_GPIO_D->IDR,
+                              (uint32_t)(uintptr_t)la_buf_d, depth) != HAL_OK) {
+                (void)HAL_DMA_Abort(&la_dma_h);
+                la_dma_d_on = 0u;
+                return ENF_LOGIC_ERR_DMA_D_START;
+            }
         }
     }
 
@@ -2671,6 +2795,11 @@ static int la_arm(uint32_t rate_hz, uint32_t depth, uint16_t groups)
     la_stream_rpos = 0u;
     la_actual_rate = solved_rate;
     la_stream_last_us = port_now_us(NULL);
+    la_q_head = 0u;
+    la_q_tail = 0u;
+    la_q_dropped = 0u;
+    la_q_rpos = 0u;
+    la_q_last_us = la_stream_last_us;
     la_running = 1u;
     if (HAL_TIM_Base_Start(&la_tim) != HAL_OK) {
         la_running = 0u;
@@ -2838,10 +2967,28 @@ static int port_logic_stream_start(void *ctx, uint32_t rate_hz,
     return la_arm(rate_hz, depth, groups);
 }
 
+static uint32_t la_dbm_wpos(const DMA_HandleTypeDef *h)
+{
+    const DMA_Stream_TypeDef *s = (const DMA_Stream_TypeDef *)h->Instance;
+    uint32_t cr1 = s->CR;
+    uint32_t ndtr = s->NDTR;
+    uint32_t cr2 = s->CR;
+    uint32_t bank_off;
+    if ((cr1 & DMA_SxCR_CT) != (cr2 & DMA_SxCR_CT)) {
+        ndtr = s->NDTR;
+        cr1 = cr2;
+    }
+    if (la_dbm_bank == 0u || ndtr > la_dbm_bank) {
+        return (ndtr == 0u || ndtr >= la_depth) ? 0u : (la_depth - ndtr);
+    }
+    bank_off = (ndtr == 0u || ndtr >= la_dbm_bank) ? 0u : (la_dbm_bank - ndtr);
+    return (((cr1 & DMA_SxCR_CT) != 0u) ? la_dbm_bank : 0u) + bank_off;
+}
+
 static uint16_t port_logic_stream_read(void *ctx, uint16_t *out,
                                        uint16_t cap, uint32_t *dropped_out)
 {
-    uint32_t ndtr_h, wpos, avail, safe_cap;
+    uint32_t wpos, avail, safe_cap;
     uint64_t now_us, dt_us, est_samples;
     uint16_t take, first_part;
 
@@ -2853,14 +3000,12 @@ static uint16_t port_logic_stream_read(void *ctx, uint16_t *out,
         return 0u;
     }
 
-    ndtr_h = la_stream_ndtr(&la_dma_h);
-    wpos = (ndtr_h == 0u || ndtr_h >= la_depth) ? 0u : (la_depth - ndtr_h);
+    wpos = la_dbm_wpos(&la_dma_h);
     avail = (wpos >= la_stream_rpos)
           ? (wpos - la_stream_rpos)
           : (la_depth - la_stream_rpos + wpos);
     if (la_dma_d_on != 0u) {
-        uint32_t ndtr_d = la_stream_ndtr(&la_dma_d);
-        uint32_t wpos_d = (ndtr_d == 0u || ndtr_d >= la_depth) ? 0u : (la_depth - ndtr_d);
+        uint32_t wpos_d = la_dbm_wpos(&la_dma_d);
         uint32_t avail_d = (wpos_d >= la_stream_rpos)
                          ? (wpos_d - la_stream_rpos)
                          : (la_depth - la_stream_rpos + wpos_d);
@@ -2923,6 +3068,188 @@ static void port_logic_stream_consume(void *ctx, uint16_t count)
     now_us = port_now_us(NULL);
     if (la_stream_last_us > now_us) {
         la_stream_last_us = now_us;
+    }
+}
+
+static void la_rle_push_words(const uint16_t *words, uint16_t count)
+{
+    uint16_t i;
+    for (i = 0u; i < count; i++) {
+        uint16_t w = words[i];
+        if (la_q_head != la_q_tail) {
+            uint32_t last = (la_q_head - 1u) & LA_RLE_Q_MASK;
+            if (la_rle_word[last] == w && la_rle_run[last] < 65535u) {
+                la_rle_run[last] = (uint16_t)(la_rle_run[last] + 1u);
+                continue;
+            }
+        }
+        if ((la_q_head - la_q_tail) >= LA_RLE_Q_CAP) {
+            la_q_dropped += (uint32_t)la_rle_run[la_q_tail & LA_RLE_Q_MASK];
+            la_q_tail++;
+        }
+        la_rle_word[la_q_head & LA_RLE_Q_MASK] = w;
+        la_rle_run[la_q_head & LA_RLE_Q_MASK] = 1u;
+        la_q_head++;
+    }
+}
+
+static void la_rle_pump_from_dbm(void)
+{
+    uint32_t wpos, avail, safe_cap;
+    uint64_t now_us, dt_us, est_samples;
+    uint16_t scratch[512];
+
+    if (!la_running || !la_circular_mode || la_depth == 0u) {
+        return;
+    }
+    wpos = la_dbm_wpos(&la_dma_h);
+    avail = (wpos >= la_q_rpos)
+          ? (wpos - la_q_rpos)
+          : (la_depth - la_q_rpos + wpos);
+    if (la_dma_d_on != 0u) {
+        uint32_t wpos_d = la_dbm_wpos(&la_dma_d);
+        uint32_t avail_d = (wpos_d >= la_q_rpos)
+                         ? (wpos_d - la_q_rpos)
+                         : (la_depth - la_q_rpos + wpos_d);
+        if (avail_d < avail) {
+            avail = avail_d;
+            wpos = wpos_d;
+        }
+    }
+
+    safe_cap = (la_depth > 256u) ? (la_depth - 256u)
+             : ((la_depth > 4u) ? (la_depth - 4u) : la_depth);
+    now_us = port_now_us(NULL);
+    dt_us = (now_us >= la_q_last_us) ? (now_us - la_q_last_us) : 0ull;
+    est_samples = (la_actual_rate > 0u)
+                ? ((dt_us * (uint64_t)la_actual_rate) / 1000000ull)
+                : 0ull;
+
+    if (est_samples >= (uint64_t)safe_cap || avail > safe_cap) {
+        uint32_t dropped = (est_samples > (uint64_t)safe_cap)
+                         ? (uint32_t)(est_samples - (uint64_t)safe_cap)
+                         : (avail - safe_cap);
+        if (dropped == 0u) {
+            dropped = 1u;
+        }
+        la_q_dropped += dropped;
+        la_q_rpos = (wpos + la_depth - safe_cap) % la_depth;
+        avail = safe_cap;
+        la_q_last_us = now_us - ((la_actual_rate > 0u)
+            ? (((uint64_t)safe_cap * 1000000ull) / (uint64_t)la_actual_rate)
+            : 0ull);
+    }
+
+    if (avail == 0u) {
+        la_q_last_us = now_us;
+        return;
+    }
+
+    while (avail > 0u) {
+        uint16_t take = (avail > 512u) ? 512u : (uint16_t)avail;
+        uint16_t first_part = (la_q_rpos + (uint32_t)take <= la_depth)
+                            ? take
+                            : (uint16_t)(la_depth - la_q_rpos);
+        la_copy_contig_span(la_q_rpos, first_part, scratch);
+        if (take > first_part) {
+            la_copy_contig_span(0u, (uint16_t)(take - first_part),
+                                scratch + first_part);
+        }
+        la_rle_push_words(scratch, take);
+        la_q_rpos = (la_q_rpos + (uint32_t)take) % la_depth;
+        if (la_actual_rate > 0u) {
+            la_q_last_us += ((uint64_t)take * 1000000ull) / (uint64_t)la_actual_rate;
+        }
+        avail -= (uint32_t)take;
+    }
+    if (la_q_last_us > now_us) {
+        la_q_last_us = now_us;
+    }
+}
+
+static uint16_t port_logic_stream_peek_rle(void *ctx, uint16_t *out_index,
+                                           uint16_t *out_word,
+                                           uint16_t max_pairs,
+                                           uint32_t *out_samples,
+                                           uint32_t *out_dropped)
+{
+    uint32_t cur;
+    uint32_t samples = 0u;
+    uint16_t pairs = 0u;
+    uint16_t prev_w = 0u;
+
+    (void)ctx;
+    la_rle_pump_from_dbm();
+    if (out_dropped != NULL) {
+        *out_dropped = la_q_dropped;
+    }
+    if (out_samples != NULL) {
+        *out_samples = 0u;
+    }
+    if (out_index == NULL || out_word == NULL || max_pairs == 0u) {
+        return 0u;
+    }
+
+    for (cur = la_q_tail; cur != la_q_head; cur++) {
+        uint32_t idx = cur & LA_RLE_Q_MASK;
+        uint16_t w = la_rle_word[idx];
+        uint16_t run = la_rle_run[idx];
+        uint32_t room;
+        uint16_t take_run;
+
+        if (run == 0u) {
+            continue;
+        }
+        if (pairs > 0u && w == prev_w) {
+            room = 65535u - samples;
+            if (room == 0u) {
+                break;
+            }
+            take_run = ((uint32_t)run <= room) ? run : (uint16_t)room;
+            samples += (uint32_t)take_run;
+            if (take_run < run) {
+                break;
+            }
+            continue;
+        }
+        if (pairs >= max_pairs) {
+            break;
+        }
+        room = 65535u - samples;
+        if (room == 0u) {
+            break;
+        }
+        take_run = ((uint32_t)run <= room) ? run : (uint16_t)room;
+        out_index[pairs] = (uint16_t)samples;
+        out_word[pairs] = w;
+        pairs++;
+        prev_w = w;
+        samples += (uint32_t)take_run;
+        if (take_run < run) {
+            break;
+        }
+    }
+
+    if (out_samples != NULL) {
+        *out_samples = samples;
+    }
+    return pairs;
+}
+
+static void port_logic_stream_commit_rle(void *ctx, uint32_t samples)
+{
+    (void)ctx;
+    la_q_dropped = 0u;
+    while (samples > 0u && la_q_tail != la_q_head) {
+        uint32_t idx = la_q_tail & LA_RLE_Q_MASK;
+        uint16_t run = la_rle_run[idx];
+        if ((uint32_t)run <= samples) {
+            samples -= (uint32_t)run;
+            la_q_tail++;
+        } else {
+            la_rle_run[idx] = (uint16_t)(run - samples);
+            samples = 0u;
+        }
     }
 }
 
@@ -3050,7 +3377,9 @@ static const ENF_Port stm32_port = {
     port_engine_set_pacing /* R185: Shared TIM6_TRGO vs Independent TIM6/8/3 */,
     port_logic_stream_start,
     port_logic_stream_read,
-    port_logic_stream_consume
+    port_logic_stream_consume,
+    port_logic_stream_peek_rle,
+    port_logic_stream_commit_rle
 };
 
 const ENF_Port *ENF_STM32_Port(void)

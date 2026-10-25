@@ -1316,6 +1316,91 @@ int main(void)
         }
     }
 
+    /* ---- R186: Double-Buffer DMA (DBM + M0AR/M1AR + CT) & Deep SDRAM Staging ---- */
+    {
+        extern void ENF_STM32_SetAdcStageForce(uint8_t force);
+        uint16_t rle_idx[32], rle_wrd[32];
+        uint32_t rle_samples = 0u, rle_dropped = 99u, adc_lost = 99u;
+        uint16_t pairs;
+        uint32_t k;
+
+        /* 1) ADC 65,536-sample deep SDRAM staging ring across 3x RAM_D2 wraps */
+        ENF_STM32_SetAdcStageForce(1u);
+        check("r186: ADC deep SDRAM staging arms cleanly",
+              port->engine_start(NULL, 500000u, 16u, 85u) == 0);
+        /* Batch 1: 12,000 samples [0..11999] */
+        for (k = 0u; k < 12000u; k++) {
+            stub_adc_ring[0][k] = (uint16_t)(0x8000u + (k & 0x0FFFu));
+        }
+        stub_dma1_stream1.NDTR = ENF_ADC_RING - 12000u;
+        stub_dma1_stream4.NDTR = ENF_ADC_RING - 12000u;
+        stub_dma1_stream5.NDTR = ENF_ADC_RING - 12000u;
+        (void)port->engine_status(NULL, 0u, &adc_lost);
+        /* Batch 2: wrap past 16,384 to 26,000 (overwrites RAM_D2 [0..9615]!) */
+        for (k = 12000u; k < 26000u; k++) {
+            stub_adc_ring[0][k & (ENF_ADC_RING - 1u)] = (uint16_t)(0x8000u + 5000u + (k & 0x0FFFu));
+        }
+        stub_dma1_stream1.NDTR = ENF_ADC_RING - (26000u & (ENF_ADC_RING - 1u));
+        stub_dma1_stream4.NDTR = ENF_ADC_RING - (26000u & (ENF_ADC_RING - 1u));
+        stub_dma1_stream5.NDTR = ENF_ADC_RING - (26000u & (ENF_ADC_RING - 1u));
+        /* Batch 3: wrap again to 40,000 total samples (still <= 65,536 SDRAM stage!) */
+        (void)port->engine_status(NULL, 0u, &adc_lost);
+        for (k = 26000u; k < 40000u; k++) {
+            stub_adc_ring[0][k & (ENF_ADC_RING - 1u)] = (uint16_t)(0x8000u + 9000u + (k & 0x0FFFu));
+        }
+        stub_dma1_stream1.NDTR = ENF_ADC_RING - (40000u & (ENF_ADC_RING - 1u));
+        stub_dma1_stream4.NDTR = ENF_ADC_RING - (40000u & (ENF_ADC_RING - 1u));
+        stub_dma1_stream5.NDTR = ENF_ADC_RING - (40000u & (ENF_ADC_RING - 1u));
+        check("r186: 40,000 ADC samples across 3x RAM_D2 wraps stage into 65,536-sample SDRAM ring with 0 loss and preserve early sample #500",
+              port->engine_status(NULL, 0u, &adc_lost) == 40000u
+              && adc_lost == 0u
+              && port->engine_sample(0u, 500u, 16u) == (int16_t)(500u & 0x0FFFu)
+              && port->engine_sample(0u, 39500u, 16u) == (int16_t)(9000u + (39500u & 0x0FFFu)));
+        port->engine_stop(NULL);
+        ENF_STM32_SetAdcStageForce(0u);
+
+        /* 2) LA Hardware Double-Buffer (HAL_DMAEx_MultiBufferStart: DBM, M0AR, M1AR, CT) + SDRAM RLE queue */
+        stub_dma_multibuf_started[12] = 0;
+        stub_invalidate_calls = 0;
+        check("r186: logic_stream_start arms HAL_DMAEx_MultiBufferStart with DMA_SxCR_DBM and 32-byte aligned M0AR/M1AR banks",
+              port->logic_stream_start(NULL, 2000000u, 128u, ENF_LOGIC_GROUP_H) == 0
+              && stub_dma_multibuf_started[12] == 1
+              && (stub_dma2_stream4.CR & DMA_SxCR_DBM) != 0u
+              && stub_dma_len[12] == 64u
+              && (stub_dma2_stream4.M1AR - stub_dma2_stream4.M0AR) == 64u
+              && (stub_dma2_stream4.M1AR & 31u) == 0u);
+        {
+            uint8_t *m0 = (uint8_t *)stub_invalidate_hist[0];
+            uint8_t *m1 = m0 + 64u;
+            /* Fill Bank 0 [0..63] with 0x01 (D0=1) and flip hardware CT=1 (DMA now in Bank 1, 10 samples in) */
+            for (k = 0u; k < 64u; k++) {
+                m0[k] = 0x01u;
+            }
+            for (k = 0u; k < 10u; k++) {
+                m1[k] = 0x02u; /* PH9 -> D1=1 */
+            }
+            stub_dma2_stream4.CR |= DMA_SxCR_CT;
+            stub_dma2_stream4.NDTR = 64u - 10u; /* wpos = 64 + 10 = 74 */
+
+            pairs = port->logic_stream_peek_rle(NULL, rle_idx, rle_wrd, 16u, &rle_samples, &rle_dropped);
+            check("r186: peek_rle drains Bank 0 + Bank 1 across CT=1 into SDRAM RLE queue without consuming",
+                  pairs == 2u && rle_samples == 74u && rle_dropped == 0u
+                  && rle_idx[0] == 0u && rle_wrd[0] == 0x01u
+                  && rle_idx[1] == 64u && rle_wrd[1] == 0x02u);
+            /* Peek again before commit -> non-destructive hold returns identical 74 samples! */
+            pairs = port->logic_stream_peek_rle(NULL, rle_idx, rle_wrd, 16u, &rle_samples, &rle_dropped);
+            check("r186: non-destructive peek_rle holds all 74 samples intact until commit_rle",
+                  pairs == 2u && rle_samples == 74u);
+            port->logic_stream_commit_rle(NULL, 74u);
+            pairs = port->logic_stream_peek_rle(NULL, rle_idx, rle_wrd, 16u, &rle_samples, &rle_dropped);
+            check("r186: commit_rle advances SDRAM RLE queue tail cleanly",
+                  pairs == 0u && rle_samples == 0u);
+            port->logic_stop(NULL);
+            check("r186: logic_stop clears DMA_SxCR_DBM and DMA_SxCR_CT when disarming",
+                  (stub_dma2_stream4.CR & (DMA_SxCR_DBM | DMA_SxCR_CT)) == 0u);
+        }
+    }
+
     printf("\nfirmware/enf port stub tests: %d/%d\n", g_pass, g_total);
     return (g_pass == g_total) ? 0 : 1;
 }

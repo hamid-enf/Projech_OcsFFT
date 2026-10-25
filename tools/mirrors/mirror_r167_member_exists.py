@@ -199,6 +199,29 @@ def main():
                     " void G(double[] t) { _undoA.Push(t); _undoA.Push(t, \"ok\"); } } }")),
           [("ArbEditStack", "Push")])
 
+    r186_ns_model = ("namespace Enf.OcsFFT.Core {\n"
+                     " public sealed class Workbench { public int X; }\n"
+                     "}\n"
+                     "namespace Enf.OcsFFT.Core.Signals {\n"
+                     " public static class LogicLaws {}\n"
+                     "}\n")
+    check("R186: bogus using sub-namespace (CS0234) + using type without static (CS0138) caught",
+          found(two(r186_ns_model,
+                    "using Enf.OcsFFT.Core;\n"
+                    "using Enf.OcsFFT.Core.Signals;\n"
+                    "using Enf.OcsFFT.Core.Logic;\n"
+                    "using Enf.OcsFFT.Core.Workbench;\n"
+                    "namespace Enf.OcsFFT.App { class W {} }\n")),
+          [("Enf.OcsFFT.Core", "Logic"), ("Enf.OcsFFT.Core", "Workbench")])
+    check("R186: valid project + using static + framework using directives stay quiet",
+          found(two(r186_ns_model,
+                    "using System;\n"
+                    "using Enf.OcsFFT.Core;\n"
+                    "using Enf.OcsFFT.Core.Signals;\n"
+                    "using static Enf.OcsFFT.Core.Signals.LogicLaws;\n"
+                    "namespace Enf.OcsFFT.App { class W {} }\n")),
+          [])
+
     print()
     print("mirror_r167_member_exists: %d/%d" % (_pass, _pass + _fail))
     return 0 if _fail == 0 else 1

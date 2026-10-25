@@ -73,6 +73,9 @@ int ENF_EmitCtlResponse(ENF_Device *dev, const uint8_t *chunk, uint16_t len);
 int ENF_EmitStats(ENF_Device *dev);
 int ENF_EmitEndOfSession(ENF_Device *dev);
 int ENF_EmitOverflowEvent(ENF_Device *dev);
+int ENF_EmitLogicStream(ENF_Device *dev, uint16_t push_seq,
+                        uint32_t dropped_samples,
+                        const uint8_t *blk, uint16_t blk_len);
 
 /* Pack n_count samples from n_from (whole windows, per-channel chunks,
  * tstamp of the first sample, <= ENF_MTU_PAYLOAD per datagram) and send.

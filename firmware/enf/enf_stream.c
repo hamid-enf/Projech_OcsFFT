@@ -91,6 +91,31 @@ int ENF_EmitCtlResponse(ENF_Device *dev, const uint8_t *chunk, uint16_t len)
     return enf_tx(dev, dev->dg, (uint16_t)(h + 3 + len));
 }
 
+int ENF_EmitLogicStream(ENF_Device *dev, uint16_t push_seq,
+                        uint32_t dropped_samples,
+                        const uint8_t *blk, uint16_t blk_len)
+{
+    uint16_t body_len = (uint16_t)(7u + blk_len);
+    uint16_t h = dgram_header(0, 0x0000u, dev->ctl_dseq, 0, dev->dg);
+    int rc;
+    if ((uint32_t)h + 3u + (uint32_t)body_len > ENF_MTU_PAYLOAD) {
+        return -1;
+    }
+    dev->dg[h] = ENF_CH_EVENT;
+    wr16(dev->dg + h + 1, body_len);
+    dev->dg[h + 3] = ENF_EV_LOGIC_STREAM;
+    wr16(dev->dg + h + 4, push_seq);
+    wr32(dev->dg + h + 6, dropped_samples);
+    if (blk != NULL && blk_len > 0u) {
+        memcpy(dev->dg + h + 10, blk, blk_len);
+    }
+    rc = enf_tx(dev, dev->dg, (uint16_t)(h + 3u + body_len));
+    if (rc == 0) {
+        dev->ctl_dseq++;
+    }
+    return rc;
+}
+
 int ENF_EmitStats(ENF_Device *dev)
 {
     uint16_t h = dgram_header(dev->sid, 0x0010u, dev->ses_dseq, 0, dev->dg);
@@ -384,18 +409,26 @@ void ENF_StreamDataBatch(ENF_Device *dev, uint32_t n_from, uint32_t n_count,
         if (h > ENF_MTU_PAYLOAD) {
             return;
         }
-        dev->ses_dseq++;
         if (enf_tx(dev, dev->dg, h) != 0) {
+            if (!flush && dev->port != NULL && dev->port->engine_status != NULL) {
+                /* R186: transient UDP TX backpressure (e.g. LwIP pbuf pool
+                 * temporarily full) during live hardware streaming — HOLD n
+                 * in the deep SDRAM staging ring without advancing ses_dseq or
+                 * dropping samples, so the next ENF_Poll re-sends seamlessly. */
+                break;
+            }
             /* R250 grid law: the counters are in GRID units — a datagram
              * with wcount windows carries wcount*K units NO MATTER how many
              * channel chunks ride it (the chunks are the same window, one
              * per channel; the single-channel numbers are unchanged). */
+            dev->ses_dseq++;
             dev->dropped += (uint32_t)wcount * k;
             if (!dev->overflow_evented) {
                 dev->overflow_evented = 1;
                 (void)ENF_EmitOverflowEvent(dev);
             }
         } else {
+            dev->ses_dseq++;
             dev->sent += (uint32_t)wcount * k;          /* grid units (R250) */
         }
         n += (uint32_t)wcount * k;
