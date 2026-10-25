@@ -40876,6 +40876,59 @@ def check_r181_bench_fixes_and_ieee():
     return problems
 
 
+def check_r182_la_mso_ieee():
+    """R182 (0.1.301 == R282.301): Seam-aware LA Stop/LiveRecord/LogicFilter/LaneMeasurements + Glitch Studio, MSO dashed midlines & fine engineering steps, and IEEE 181/1057/1241/2414 Measurement Suite."""
+    problems = []
+
+    # 1. Logic Analyzer seam-aware pipeline + mid-burst abort + Glitch Studio
+    live_rec = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Capture", "LiveRecord.cs")).decode("utf-8-sig")
+    lfilt = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "LogicFilter.cs")).decode("utf-8-sig")
+    la_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "LogicAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
+    la_xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "LogicAnalyzerWindow.xaml")).decode("utf-8-sig")
+    if "Snapshot(out int[] burstStarts)" not in live_rec or "Tail(int maxSamples, out int[] burstStarts)" not in live_rec:
+        problems.append("R182: LiveRecord.cs missing seam-aware Snapshot/Tail overloads")
+    if "BuildSeamIndexArray(" not in lfilt:
+        problems.append("R182: LogicFilter.cs missing BuildSeamIndexArray")
+    if 'x:Name="QuickGlitchButton"' not in la_xaml or 'x:Name="DockWorkspaceBar"' not in la_xaml:
+        problems.append("R182: LogicAnalyzerWindow.xaml missing QuickGlitchButton or DockWorkspaceBar")
+    if "ApplyGlitchWidthToTarget(" not in la_cs:
+        problems.append("R182: LogicAnalyzerWindow.xaml.cs missing ApplyGlitchWidthToTarget")
+
+    # 2. Mixed Signal dashed midlines + fine engineering step selector (0.01..100, div/uV/mV/V)
+    mso_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views", "MsoUnifiedChart.xaml.cs")).decode("utf-8-sig")
+    mso_win_xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "MixedSignalWindow.xaml")).decode("utf-8-sig")
+    mso_win_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "MixedSignalWindow.xaml.cs")).decode("utf-8-sig")
+    if "SetSlotMidlineVisible(" not in mso_cs or "TryGetSlotMidlineDiv(" not in mso_cs:
+        problems.append("R182: MsoUnifiedChart.xaml.cs missing dashed midline API")
+    if 'x:Name="VerticalAlignmentSection"' not in mso_win_xaml or 'x:Name="StepUnitCombo"' not in mso_win_xaml:
+        problems.append("R182: MixedSignalWindow.xaml missing VerticalAlignmentSection / StepUnitCombo")
+    if "OnSnapMidlines(" not in mso_win_cs or "TryParseEngineeringVolts(" not in mso_win_cs:
+        problems.append("R182: MixedSignalWindow.xaml.cs missing OnSnapMidlines / TryParseEngineeringVolts")
+
+    # 3. Measurement Suite Welford/Integer-Cycle/OLS-TIE/IEEE-1241 Spectral + Lower Right-Edge StudioDockRibbon
+    ieee_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "IeeePulseMetrics.cs")).decode("utf-8-sig")
+    ms_xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "MeasurementSuiteWindow.xaml")).decode("utf-8-sig")
+    ms_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "MeasurementSuiteWindow.xaml.cs")).decode("utf-8-sig")
+    for tok in ("AnalyzeSpectralQuality(", "TieRmsSeconds", "CycleMean", "CycleRms", "IntegrateLinearSpan("):
+        if tok not in ieee_cs:
+            problems.append("R182: IeeePulseMetrics.cs missing " + tok)
+    if 'x:Name="StudioDockRibbon"' not in ms_xaml or 'x:Name="MultiCaptureStatsGroup"' not in ms_xaml:
+        problems.append("R182: MeasurementSuiteWindow.xaml missing StudioDockRibbon or MultiCaptureStatsGroup")
+    if "WelfordMetricAccumulator" not in ms_cs:
+        problems.append("R182: MeasurementSuiteWindow.xaml.cs missing WelfordMetricAccumulator")
+
+    # 4. Run R182 mirror suite
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r182_la_mso_ieee.py")
+    if not os.path.exists(mirror):
+        problems.append("R182: tools/mirrors/mirror_r182_la_mso_ieee.py missing")
+    else:
+        r = subprocess.run([sys.executable, mirror], cwd=ROOT, capture_output=True, text=True, timeout=60)
+        if r.returncode != 0:
+            problems.append("R182: mirror_r182_la_mso_ieee.py failed:\n" + (r.stdout + r.stderr)[-600:])
+
+    return problems
+
+
 CHECKS.extend([
     ("R169 his core self-test's ONE failure (`[FAIL] UNCAUGHT The lock meter (GPT-F15) — ArgumentException: A DC motor needs a PWM pin and a direction pin`): the WIRE was right and the CARD was impossible — it handed a DC slot ONE pin and expected the PWM + DIR pair back, a fixture that could never match the law it existed to prove (MotorPlanner claims two outputs; the panel's own tooltip says so). The fixture is a real two-pin slot on ONE timer now (TIM1 CH1 PA8 PWM + TIM1 CH2 PB14 DIR), and the law behind it got the round's second half: every DC refusal is NAMED and reports how many pins the slot actually carries, two pins on DIFFERENT timers refuse (the DIR line rides the PWM timer's ARR — two timers would program a period nobody chose), and a null slot / null pin entry each refuse as themselves instead of surfacing as an NRE. The failure finally became three CARDS — the honest plan, the one-pin refusal read out of its own message, and the two-timer refusal — so the shape can never regress into an uncaught exception again", check_r169_dc_fixture_and_named_refusals),
     ("R170 the analyzer-as-an-instrument round (his four orders + his bench bug): the board source is the DEFAULT and the window opens the session ITSELF (no Digital Output detour); the capture is LIVE into a host-side ring whose memory the user picks — 100 MB / 1 GB / 10 GB / 100 GB, newest samples kept, the drop counted; Pattern out leaves the rail and the menu (its surface lives in Digital Output); and his `status 0x03 (bad parameter) ... this flash predates the logic engine` is what it always was — the settle window was the fill time EXACTLY, an empty record answers ENF_ST_PARAM from LOGIC_BLOCK, and the window blamed the board. SettleMsFor = fill + max(25 ms, fill/4), one honest retry, and only status 0x07 may mention the flash age. Mirror: mirror_r170_live_record.py (17)", check_r170_live_analyzer_round),
@@ -40889,6 +40942,7 @@ CHECKS.extend([
     ("R179 Four-Instrument Bench Overhaul: Logic Analyzer contiguous live pipeline + 8192-word firmware scan, Signal Lab 4-mode view + math engine + cycle continuity + retired Digital Timing, Mixed Signal duration/sample depth + 2D pan/zoom + MSO correlation, and Measurement Suite 3-column workbench + thresholded DeepMeasure + SI Trend axes. Mirror: mirror_r179_bench_overhaul.py (14)", check_r179_bench_overhaul),
     ("R180 Unified MSO Oscilloscope + Board DAC Capability Gating + 5-Mode Real-Time Signal Lab + Unified Left-Pan/Right-Zoom & 12% Y Headroom + High-Rate Zero-Freeze Logic Analyzer (23-slot MsoUnifiedChart, MsoMathEngine + MsoMathImpact, ENF_TAG_DAC_COUNT/PIN_NAMES 0x43/0x44, IsDigitalLine=True + FlushViewportLanesNow + SetCaptureSegments NaN burst-seam break + 1-pass EdgesOfAll/_fastBlockOr + compact Quick Command Bar). Mirror: mirror_r180_mso_and_ergonomics.py (15)", check_r180_mso_and_ergonomics),
     ("R181 Bench-Feedback Closure & IEEE Precision Upgrade: Core SelfTest GPT-F15 16-lane segCap16 fix (0 failures), Logic Analyzer UI-thread-safe LivePump + viewport-synced Live + sub-pixel LaneRail alignment, Signal Lab 2x2 Channel Switchboard + lightweight 10-20 ms preview synthesis + wall-clock Play/Play-for/XY engine, Mixed Signal sub-pixel baseline badges + 4-pod Acquisition Header & Footer Dock Pod, and single-pass IEEE Std 181-2011 / IEEE 1057 / JEDEC JESD65B Measurement Suite with Zoom Gate & Live Auto. Mirror: mirror_r181_bench_fixes_and_ieee.py (7)", check_r181_bench_fixes_and_ieee),
+    ("R182 Seam-Aware Logic Analyzer Stop & Glitch Studio, MSO Dashed Midlines & Fine Engineering Steps, and IEEE 181/1057/1241/2414 Measurement Suite: burst-seam-aware LiveRecord/LogicFilter/LaneMeasurements/DigitalLaneChart/RecordNavigator + PullOnce mid-burst abort return + duplicate-decoder guard + 3-mode DockWorkspaceBar & PH/PD Glitch Studio, MSO per-channel/math (Max+Min)/2 dashed midlines + Snap Align Midlines + 0.01/div/uV/mV/V fine vertical controls, and Welford cancellation-free AC RMS + sub-sample integer-period CycleMean/CycleRms + OLS TIE clock jitter + IEEE 1241 SINAD/ENOB/THD/SFDR + Welford multi-capture stats + lower right-edge StudioDockRibbon. Mirror: mirror_r182_la_mso_ieee.py (8)", check_r182_la_mso_ieee),
     ("R174.8 the measurement table follows the SAME door as the chart (his standing class of bug: the picture and the readout disagree). The table measured the CAPTURE and went stale the moment Live started — the chart painted the live ring while the table still showed the last capture or 'no record'. Now a capture measures the capture; LIVE measures the live tail, the SAME window the chart paints this tick (never a full-ring snapshot per tick, which would starve the paint), and the status line names which door it measured. Mirror: mirror_r174_8_live_table.py (5)", check_r174_8_live_table),
     ("R174.7 the two named open items, proven rather than assumed: (1) the chart's X-axis window is the RECORD's own span — a fixed number of seconds did not survive a depth or a rate change (R174.1's root); (2) a view change re-emits EVERY lane from the new window — a window change that left one lane's edges stale is the picture/readout disagreement bug. The mirror models both in Python (12 pins: the span law across depths and rates, the axis unit follows the span, the zoom re-emits all fourteen lanes, a flat lane still gets its own edge list, the live follow releases on a user view change and re-arms on End, and the follow's own programmatic push does NOT release it). Mirror: mirror_r174_7_view_and_lanes.py (12)", check_r174_7_view_and_lanes),
     ("R174.6 the glass measurement reaches the same law as the table (his round-long rule: two engines that measure one thing drift, and the screen is what he believes). The card estimated the frequency as (edges / 2) / span — 20 % wrong on a 2.5-period window and blind to any non-50 % duty — summed the runs the region CUT into its min/mean/max, and printed a fat 0 where nothing could be measured. It now calls LaneMeasurements.MeasureRange: complete pulses only, the frequency from the periods INSIDE the window (n/a when there is none, never 0 Hz), the duty as the window's own proportion with its resolution stated, and the lane list is the board's fourteen lanes by MCU pin, with a switched-off lane answering honestly instead of measuring what nobody reads. Mirror: mirror_r174_6_glass_measure.py (8)", check_r174_6_glass_measure),

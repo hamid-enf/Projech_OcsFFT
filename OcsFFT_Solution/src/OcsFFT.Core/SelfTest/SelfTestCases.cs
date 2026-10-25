@@ -41476,6 +41476,94 @@ steps:
                     && SignalLabDacPlanner.ComputePreviewSampleCount(48000.0, 1000.0) == 576
                     && SignalLabDacPlanner.ComputePreviewSampleCount(48000.0, 500.0) == 960,
                     "R181: IeeePulseMetrics (IEEE 181 Vtop/Vbase + overshoot, IEEE 1057 AC RMS + crest, sub-sample crossings + JEDEC C2C/TIE jitter) + lightweight Signal Lab preview window");
+
+                // ---- R182: Seam-aware LiveRecord/LogicFilter/LaneMeasurements + Welford/Integer-Cycle/OLS-TIE/Spectral IEEE 1241-2414
+                var liveSeamRec = new LiveRecord(600);
+                // 200 Hz @ 100 kS/s => 500 samples/period (250 high, 250 low), pushed as gapped 200-sample bursts
+                for (int b = 0; b < 4; b++)
+                {
+                    var burst = new uint[200];
+                    // Each burst sits at an arbitrary phase jump across inter-burst USB gaps,
+                    // except bursts 2 & 3 contain one clean 100-sample pulse inside burst 2..3
+                    int phaseBase = b * 635; // non-contiguous phase across bursts!
+                    for (int s = 0; s < 200; s++)
+                    {
+                        burst[s] = (((phaseBase + s) % 100) < 50) ? 1u : 0u;
+                    }
+                    liveSeamRec.Push(burst);
+                }
+                int[] snapSeams;
+                uint[] snapWords = liveSeamRec.Snapshot(out snapSeams);
+                int[] tailSeams;
+                uint[] tailWords = liveSeamRec.Tail(350, out tailSeams);
+                int[] mergedSeams = LogicFilter.BuildSeamIndexArray(snapWords.Length, 0, 0, snapSeams);
+                var seamMinPulse = new int[16];
+                for (int lp = 0; lp < seamMinPulse.Length; lp++) seamMinPulse[lp] = 4;
+                int seamSuppressed;
+                uint[] seamFiltered = LogicFilter.Apply(snapWords, 16, seamMinPulse, 0, 0, mergedSeams, out seamSuppressed);
+                int seamEdges0 = LogicFilter.EdgesOf(seamFiltered, 0, 0, 0, mergedSeams);
+                int[] seamEdgesAll = LogicFilter.EdgesOfAll(seamFiltered, 16, 0, 0, mergedSeams);
+                var seamCap = new LogicCapture(seamFiltered, 100000.0, 16)
+                {
+                    SegmentStarts = mergedSeams
+                };
+                LaneMeasurementReport seamLaneM = LaneMeasurements.Measure(seamCap, 0, seamEdgesAll[0]);
+                LaneStats seamStats0 = seamCap.Statistics(0);
+
+                // Welford 100 uV ripple on +12 V DC + 3.5-cycle fractional gate vs integer-period CycleMean/CycleRms
+                var hiBiasRipple = new double[4000];
+                for (int i = 0; i < hiBiasRipple.Length; i++)
+                {
+                    hiBiasRipple[i] = 12.0 + 1e-4 * Math.Sin(2.0 * Math.PI * i / 100.0);
+                }
+                IeeePulseReport welfordRep = IeeePulseMetrics.Analyze(
+                    hiBiasRipple, 100000.0, ThresholdSet.Relative10_50_90(), IeeeReferenceMode.PeakMinMax);
+
+                var fracSine35 = new double[350]; // 3.5 cycles of 1 kHz @ 100 kS/s
+                for (int i = 0; i < fracSine35.Length; i++)
+                {
+                    fracSine35[i] = Math.Sin(2.0 * Math.PI * i / 100.0);
+                }
+                IeeePulseReport fracRep = IeeePulseMetrics.Analyze(
+                    fracSine35, 100000.0, ThresholdSet.Relative10_50_90(), IeeeReferenceMode.PeakMinMax);
+
+                // Spectral IEEE 1241 SINAD / ENOB / THD / SFDR on tone + -40 dBc (1%) H3 spur
+                var specWave = new double[4096];
+                for (int i = 0; i < specWave.Length; i++)
+                {
+                    double ph = 2.0 * Math.PI * 1015.625 * i / 100000.0;
+                    specWave[i] = 1.65 + 1.0 * Math.Sin(ph) + 0.01 * Math.Sin(3.0 * ph) + 1e-4 * Math.Cos(7.3 * ph);
+                }
+                IeeeSpectralReport specRep = IeeePulseMetrics.AnalyzeSpectralQuality(specWave, 100000.0);
+                IeeeSpectralReport specGateRep = IeeePulseMetrics.AnalyzeSpectralQuality(specWave, 100000.0, 0, 2047);
+
+                SelfTest.Check(snapWords.Length == 600 && snapSeams != null && snapSeams.Length == 2
+                    && snapSeams[0] == 200 && snapSeams[1] == 400
+                    && tailWords.Length == 350 && tailSeams != null && tailSeams.Length == 1 && tailSeams[0] == 150
+                    && seamEdges0 == seamEdgesAll[0] && seamCap.Edges(0).Count == seamEdges0
+                    && seamStats0.EdgeCount == seamEdges0 && seamSuppressed >= 0
+                    && Math.Abs(seamLaneM.FrequencyHz - 1000.0) < 1e-6
+                    && Math.Abs(seamLaneM.DutyCyclePercent - 50.0) < 1e-6
+                    && Math.Abs(welfordRep.AcRms - (1e-4 / Math.Sqrt(2.0))) < 1e-11
+                    && Math.Abs(fracRep.Mean) > 0.05 && Math.Abs(fracRep.CycleMean) < 1e-3
+                    && Math.Abs(fracRep.CycleRms - (1.0 / Math.Sqrt(2.0))) < 2e-3
+                    && Math.Abs(fracRep.CycleAcRms - (1.0 / Math.Sqrt(2.0))) < 2e-3
+                    && Math.Abs(fracRep.PulseAreaVoltSeconds) < 1e-6
+                    && Math.Abs(ieeeJitter.OlsClockFrequencyHz - (48000.0 / 56.0)) < 1e-6
+                    && Math.Abs(ieeeJitter.TieRmsSeconds - (4.0 * Math.Sqrt(440.0 / 441.0) / 48000.0)) < 1e-9
+                    && Math.Abs(ieeeJitter.TiePpSeconds - (8.0 / 48000.0)) < 1e-9
+                    && Math.Abs(Math.Abs(ieeeJitter.Cycles[1].TieSeconds - ieeeJitter.Cycles[0].TieSeconds) - (8.0 / 48000.0)) < 1e-9
+                    && ieeeJitter.Cycles[0].AreaVoltSeconds > 0.0
+                    && specRep.IsValid && specGateRep.IsValid && specRep.FftLength == 4096
+                    && Math.Abs(specRep.FundamentalHz - 1015.625) < 0.5
+                    && Math.Abs(specRep.ThdDb - (-40.0)) < 0.4
+                    && Math.Abs(specRep.ThdPercent - 1.0) < 0.06
+                    && Math.Abs(specRep.SinadDb - 40.0) < 0.5
+                    && Math.Abs(specRep.ThdPlusNDb - (-specRep.SinadDb)) < 1e-9
+                    && specRep.ThdPlusNPercent > 0.9 && specRep.Enob > 6.0
+                    && specRep.SnrDb > 70.0 && Math.Abs(specRep.SfdrDb - 40.0) < 0.6
+                    && specRep.SpurHz > 3000.0 && specRep.NoiseFloorDb < -80.0,
+                    "R182: Seam-aware LiveRecord/LogicFilter/LaneMeasurements + Welford AC RMS, sub-sample CycleMean/CycleRms, OLS TIE jitter, and IEEE 1241 SINAD/ENOB/THD/SFDR");
             }
         }
     }

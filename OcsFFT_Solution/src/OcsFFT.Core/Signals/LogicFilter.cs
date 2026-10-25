@@ -22,12 +22,77 @@
 // =====================================================================
 
 using System;
+using System.Collections.Generic;
 
 namespace Enf.OcsFFT.Core.Signals
 {
     /// <summary>R174.2: the per-lane glitch filter (minimum pulse width).</summary>
     public static class LogicFilter
     {
+        /// <summary>R182: builds the sorted, strictly increasing array of burst
+        /// seam sample indices in [1 .. totalSamples - 1]. Explicit
+        /// <paramref name="segmentStarts"/> takes precedence when non-null
+        /// (including an empty array for a single contiguous live burst);
+        /// otherwise uniform <paramref name="segmentLength"/> +
+        /// <paramref name="segmentOffset"/> modulo boundaries are generated.</summary>
+        public static int[] BuildSeamIndexArray(
+            int totalSamples,
+            int segmentLength,
+            int segmentOffset,
+            int[] segmentStarts)
+        {
+            if (totalSamples <= 1) return new int[0];
+            if (segmentStarts != null)
+            {
+                if (segmentStarts.Length == 0) return new int[0];
+                var valid = new List<int>(segmentStarts.Length);
+                int last = 0;
+                bool sorted = true;
+                for (int i = 0; i < segmentStarts.Length; i++)
+                {
+                    int s = segmentStarts[i];
+                    if (s <= 0 || s >= totalSamples) continue;
+                    if (s <= last) sorted = false;
+                    valid.Add(s);
+                    last = s;
+                }
+                if (valid.Count == 0) return new int[0];
+                if (!sorted)
+                {
+                    valid.Sort();
+                    var dedup = new List<int>(valid.Count);
+                    int prev = -1;
+                    for (int i = 0; i < valid.Count; i++)
+                    {
+                        if (valid[i] != prev)
+                        {
+                            dedup.Add(valid[i]);
+                            prev = valid[i];
+                        }
+                    }
+                    return dedup.ToArray();
+                }
+                return valid.ToArray();
+            }
+
+            if (segmentLength <= 1 || totalSamples <= segmentLength)
+            {
+                return new int[0];
+            }
+
+            int segOff = ((segmentOffset % segmentLength) + segmentLength) % segmentLength;
+            int firstSeam = segOff == 0 ? segmentLength : (segmentLength - segOff);
+            if (firstSeam >= totalSamples) return new int[0];
+
+            int count = 1 + (totalSamples - 1 - firstSeam) / segmentLength;
+            var seams = new int[count];
+            int idx = 0;
+            for (int s = firstSeam; s < totalSamples && idx < count; s += segmentLength)
+            {
+                seams[idx++] = s;
+            }
+            return seams;
+        }
         /// <summary>The width in SAMPLES for a width in microseconds — the
         /// unit the panel takes (0 µs = off). Rounded down, never below 1,
         /// because a width of 0 samples means "off" and a width of half a
@@ -121,6 +186,80 @@ namespace Enf.OcsFFT.Core.Signals
             return output;
         }
 
+        /// <summary>R182: segment-aware per-lane minimum-pulse-width filter.
+        /// Runs the zero-timing-bias filter independently inside each DMA burst
+        /// segment so cross-burst dead-time seams never leak filter state or
+        /// swallow/fabricate edges across disjoint bursts.</summary>
+        public static uint[] Apply(uint[] words, int laneCount, int[] minSamples, int segmentLength, int segmentOffset, int[] segmentStarts, out int suppressed)
+        {
+            suppressed = 0;
+            if (words == null || words.Length == 0) return words;
+            if (minSamples == null || IsOff(minSamples)) return words;
+            int[] seams = BuildSeamIndexArray(words.Length, segmentLength, segmentOffset, segmentStarts);
+            if (seams.Length == 0)
+            {
+                return Apply(words, laneCount, minSamples, out suppressed);
+            }
+            if (laneCount > 32) laneCount = 32;
+            var output = new uint[words.Length];
+            Array.Copy(words, output, words.Length);
+            int n = words.Length;
+
+            for (int lane = 0; lane < laneCount && lane < minSamples.Length; lane++)
+            {
+                int min = minSamples[lane];
+                if (min <= 1) continue;
+                uint mask = 1u << lane;
+
+                int segStart = 0;
+                for (int sIdx = 0; sIdx <= seams.Length; sIdx++)
+                {
+                    int segEnd = sIdx < seams.Length ? seams[sIdx] : n;
+                    if (segEnd - segStart >= 2)
+                    {
+                        int level = (words[segStart] & mask) != 0u ? 1 : 0;
+                        int pendingStart = -1;
+                        int pendingLength = 0;
+                        for (int i = segStart + 1; i < segEnd; i++)
+                        {
+                            int sample = (words[i] & mask) != 0u ? 1 : 0;
+                            if (sample == level)
+                            {
+                                if (pendingLength > 0)
+                                {
+                                    suppressed++;
+                                    pendingLength = 0;
+                                    pendingStart = -1;
+                                }
+                                continue;
+                            }
+                            if (pendingLength == 0) pendingStart = i;
+                            pendingLength++;
+                            if (pendingLength >= min)
+                            {
+                                for (int k = pendingStart; k <= i; k++)
+                                {
+                                    if (sample == 1) output[k] |= mask;
+                                    else output[k] &= ~mask;
+                                }
+                                level = sample;
+                                pendingLength = 0;
+                                pendingStart = -1;
+                            }
+                            else
+                            {
+                                if (level == 1) output[i] |= mask;
+                                else output[i] &= ~mask;
+                            }
+                        }
+                        if (pendingLength > 0) suppressed++;
+                    }
+                    segStart = segEnd;
+                }
+            }
+            return output;
+        }
+
         /// <summary>Transitions per lane — the number the filter must reduce,
         /// used by the panel's readout and by the self-test.</summary>
         public static int EdgesOf(uint[] words, int lane)
@@ -132,6 +271,34 @@ namespace Enf.OcsFFT.Core.Signals
             for (int i = 1; i < words.Length; i++)
             {
                 int level = (words[i] & mask) != 0u ? 1 : 0;
+                if (level != previous)
+                {
+                    edges++;
+                    previous = level;
+                }
+            }
+            return edges;
+        }
+
+        /// <summary>R182: seam-aware single-lane transition counter.</summary>
+        public static int EdgesOf(uint[] words, int lane, int segmentLength, int segmentOffset, int[] segmentStarts)
+        {
+            if (words == null || words.Length < 2) return 0;
+            int[] seams = BuildSeamIndexArray(words.Length, segmentLength, segmentOffset, segmentStarts);
+            if (seams.Length == 0) return EdgesOf(words, lane);
+            uint mask = 1u << lane;
+            int edges = 0;
+            int seamCursor = 0;
+            int previous = (words[0] & mask) != 0u ? 1 : 0;
+            for (int i = 1; i < words.Length; i++)
+            {
+                int level = (words[i] & mask) != 0u ? 1 : 0;
+                if (seamCursor < seams.Length && i == seams[seamCursor])
+                {
+                    seamCursor++;
+                    previous = level;
+                    continue;
+                }
                 if (level != previous)
                 {
                     edges++;
@@ -155,6 +322,50 @@ namespace Enf.OcsFFT.Core.Signals
             for (int i = 1; i < words.Length; i++)
             {
                 uint cur = words[i] & mask;
+                uint diff = cur ^ prev;
+                if (diff == 0u) continue;
+                prev = cur;
+                int lane = 0;
+                while (diff != 0u && lane < laneCount)
+                {
+                    if ((diff & 1u) != 0u) counts[lane]++;
+                    diff >>= 1;
+                    lane++;
+                }
+            }
+            return counts;
+        }
+
+        /// <summary>R182: seam-aware single-pass bitwise XOR edge counter across
+        /// all lanes simultaneously — skips cross-burst DMA boundaries so stopping
+        /// Live never counts inter-burst phase jumps as lane edges.</summary>
+        public static int[] EdgesOfAll(uint[] words, int laneCount, int segmentLength, int segmentOffset, int[] segmentStarts)
+        {
+            if (words == null || words.Length < 2)
+            {
+                return EdgesOfAll(words, laneCount);
+            }
+            int[] seams = BuildSeamIndexArray(words.Length, segmentLength, segmentOffset, segmentStarts);
+            if (seams.Length == 0)
+            {
+                return EdgesOfAll(words, laneCount);
+            }
+            if (laneCount < 0) laneCount = 0;
+            if (laneCount > 32) laneCount = 32;
+            var counts = new int[laneCount];
+            if (laneCount == 0) return counts;
+            uint mask = laneCount >= 32 ? uint.MaxValue : ((1u << laneCount) - 1u);
+            uint prev = words[0] & mask;
+            int seamCursor = 0;
+            for (int i = 1; i < words.Length; i++)
+            {
+                uint cur = words[i] & mask;
+                if (seamCursor < seams.Length && i == seams[seamCursor])
+                {
+                    seamCursor++;
+                    prev = cur;
+                    continue;
+                }
                 uint diff = cur ^ prev;
                 if (diff == 0u) continue;
                 prev = cur;

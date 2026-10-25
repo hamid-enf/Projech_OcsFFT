@@ -116,6 +116,8 @@ namespace Enf.OcsFFT.App.Views
         private uint[] _rawWords;              // the record as it came from the board
         private int _rawSegmentLength;         // R179: >0 when _rawWords came from multi-burst Live
         private int _rawSegmentOffset;         // R179: modulo offset of _rawWords[0] in SegmentLength
+        private int[] _rawSegmentStarts;       // R182: exact relative burst-start seam indices
+        private int _dockWorkspaceMode;        // R182: 0 = Protocol Decode, 1 = PH/PD Glitch & Pins, 2 = Timing & Stats
         private int[] _lastLaneEdgeCounts;     // R180: 1-pass cached edge counts for O(1) idle-lane stats
         private bool _deferAutoDecodeOnce;     // R180: avoid blocking UI on 5M-sample StopLive freeze
         private bool _quickRateGuard;          // R180: reentrancy guard for QuickRateCombo
@@ -294,56 +296,48 @@ namespace Enf.OcsFFT.App.Views
             if (QuickPortModeCombo != null) QuickPortModeCombo.SelectionChanged += OnQuickPortModeChanged;
             RefreshBoardState();
             SyncQuickBarControls();
-            Closed += OnAnalyzerClosed;   // R159: the last capture survives the window
-            RestoreLastSession();         // R159: and comes back on the next open
-            // R123: no per-decoder windows to anchor anymore (R117's
-            // double-click-to-window + the close-all sweep retired with
-            // them) — a decoder's home is its tab + page in the dock.
-            // R181 (the free-SKU polish): the keyboard map — Space Capture,
-            // D Decode, F pattern search (the scope's guarded pattern).
-            PreviewKeyDown += OnWindowPreviewKeyDown;
 
-            // Stage 7.0 zoom toolbar + D-2: the lane pan rides it too (the
-            // R238/R239 scrollable lane rail; the R66 'X only' note retired).
-            LaneZoomBar.Target = LaneChart;
-
-            // R69: the capture deck is collapsible (the chart owns the window).
-            UpdateCaptureToggle();
-            // D-2: the data fold opens COLLAPSED (his order: the chart owns
-            // the window; the decoder panels and tables wait under the fold).
-            UpdateDecodePanelToggle();
-            // The profile keeps the window-factory signature uniform; the
-            // lane chart carries its own point discipline (edge-preserving).
-            HintText.Text = "build " + BuildInfo.Id
-                + " — pick a source and depth, then Capture.";
+            // R182: populate LaneCombo and DecoderCombo BEFORE RestoreLastSession()
+            // so restored session instances bind cleanly, and only create a default
+            // Activity instance when RestoreLastSession() left _instances empty
+            // (eliminates duplicate Activity decoders multiplying across opens!).
             LaneCombo.Items.Clear();
             for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
             {
                 LaneCombo.Items.Add(ChannelCatalog.DigitalInputName(lane));
             }
             LaneCombo.SelectedIndex = 0;
+            DecoderCombo.Items.Clear();
             foreach (IDecoder decoder in _decoders)
             {
                 DecoderCombo.Items.Add(decoder.Name);
             }
-            // Set here, NOT in the XAML: the SelectionChanged handler would
-            // fire during InitializeComponent while the options panel does not
-            // exist yet (the R59b lesson, applied to combo boxes too).
-            // D-1: the stack's first instance (Activity — harmless on any
-            // capture). The editor below edits THIS instance until another
-            // is selected or added; the demos that preset a decoder type
-            // change it on this same instance.
-            DecoderInstanceCfg firstInstance = new DecoderInstanceCfg();
-            firstInstance.DecoderIndex = 0;
-            _instances.Add(firstInstance);
-            _selectedInstance = 0;
-            DecoderCombo.SelectedIndex = 0;
-            // R123: build the tab strip and open the first decoder's
-            // page — its stored settings paint at once (the page is
-            // always bound; there is nothing to "open to edit").
-            RebuildDecoderTabs();
-            LoadEditor(firstInstance);
-            RefreshPageSummary();
+
+            Closed += OnAnalyzerClosed;   // R159: the last capture survives the window
+            RestoreLastSession();         // R159: and comes back on the next open
+
+            PreviewKeyDown += OnWindowPreviewKeyDown;
+
+            LaneZoomBar.Target = LaneChart;
+
+            UpdateCaptureToggle();
+            UpdateDecodePanelToggle();
+            ApplyDockWorkspaceMode(0);
+            HintText.Text = "build " + BuildInfo.Id
+                + " — pick a source and depth, then Capture.";
+
+            if (_instances.Count == 0)
+            {
+                DecoderInstanceCfg firstInstance = new DecoderInstanceCfg();
+                firstInstance.DecoderIndex = 0;
+                _instances.Add(firstInstance);
+                _selectedInstance = 0;
+                DecoderCombo.SelectedIndex = 0;
+                RebuildDecoderTabs();
+                LoadEditor(firstInstance);
+                RefreshPageSummary();
+            }
+            UpdateLaneFilterText();
             // R123: THE PAGE IS LIVE — every option control writes its
             // instance the moment it changes (set once, stays set; the
             // _loadingEditor guard keeps paints from writing). Wired
@@ -517,6 +511,9 @@ namespace Enf.OcsFFT.App.Views
             var cumulative = new int[buckets + 1];
             uint mask = ChannelCatalog.DigitalInputCount >= 32
                 ? uint.MaxValue : (1u << ChannelCatalog.DigitalInputCount) - 1u;
+            int[] seams = LogicFilter.BuildSeamIndexArray(
+                words.Length, _rawSegmentLength, _rawSegmentOffset, _rawSegmentStarts);
+            int seamCur = 0;
             uint previous = words[0] & mask;
             int count = 0;
             int n = words.Length;
@@ -531,6 +528,13 @@ namespace Enf.OcsFFT.App.Views
                     bucketEnd = (int)(((long)(bucket + 1) * n + buckets - 1) / buckets);
                 }
                 uint here = words[i] & mask;
+                if (seamCur < seams.Length && i == seams[seamCur])
+                {
+                    seamCur++;
+                    previous = here;
+                    cumulative[bucket + 1] = count;
+                    continue;
+                }
                 if (here != previous)
                 {
                     count++;
@@ -593,7 +597,9 @@ namespace Enf.OcsFFT.App.Views
             int columns = RecordNav.ActualWidth > 8
                 ? (int)Math.Max(64, Math.Min(4096, RecordNav.ActualWidth))
                 : 1024;
-            int[] profile = RecordNavigator.DensityProfile(words, ChannelCatalog.DigitalInputCount, columns);
+            int[] profile = RecordNavigator.DensityProfile(
+                words, ChannelCatalog.DigitalInputCount, columns,
+                _rawSegmentLength, _rawSegmentOffset, _rawSegmentStarts);
             RecordNav.SetRecord(words.Length / Fs, profile);
             RecordNav.SetView(0, words.Length / Fs);
             if (RecordNavHeader != null)
@@ -719,10 +725,15 @@ namespace Enf.OcsFFT.App.Views
 
         private void UpdateLaneEdgeCounts(uint[] words)
         {
+            UpdateLaneEdgeCounts(words, 0, 0, null);
+        }
+
+        private void UpdateLaneEdgeCounts(uint[] words, int segLen, int segOff, int[] segStarts)
+        {
             if (words == null) return;
-            // R180: 1-pass bitwise XOR across all 16 lanes instead of 16 separate
-            // 5M-sample walks (cuts 80M iterations to 5M on StopLive!).
-            int[] counts = LogicFilter.EdgesOfAll(words, ChannelCatalog.DigitalInputCount);
+            // R180 / R182: 1-pass seam-aware bitwise XOR across all 16 lanes.
+            int[] counts = LogicFilter.EdgesOfAll(
+                words, ChannelCatalog.DigitalInputCount, segLen, segOff, segStarts);
             _lastLaneEdgeCounts = counts;
             for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
             {
@@ -812,6 +823,145 @@ namespace Enf.OcsFFT.App.Views
             SetAllLanes(false);
         }
 
+        private void OnPortHOnlyOn(object sender, RoutedEventArgs e)
+        {
+            SetPortRangeLanes(0, LogicLaws.GroupHLanes);
+        }
+
+        private void OnPortDOnlyOn(object sender, RoutedEventArgs e)
+        {
+            SetPortRangeLanes(LogicLaws.GroupHLanes, LogicLaws.GroupLanes);
+        }
+
+        private void SetPortRangeLanes(int fromInclusive, int toExclusive)
+        {
+            _laneSetupSilent = true;
+            for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
+            {
+                bool on = lane >= fromInclusive && lane < toExclusive && LogicLaws.LaneExists(lane);
+                if (_laneEnable[lane] != null) _laneEnable[lane].IsChecked = on;
+            }
+            _laneSetupSilent = false;
+            ReadLaneSetup();
+            RepublishWithLaneSetup();
+        }
+
+        private void OnOpenGlitchWorkspace(object sender, RoutedEventArgs e)
+        {
+            if (DecodePanel != null && DecodePanel.Visibility != Visibility.Visible)
+            {
+                DecodePanel.Visibility = Visibility.Visible;
+                UpdateDecodePanelToggle();
+            }
+            ApplyDockWorkspaceMode(1);
+        }
+
+        private void OnSelectDockModeDecode(object sender, RoutedEventArgs e)
+        {
+            ApplyDockWorkspaceMode(0);
+        }
+
+        private void OnSelectDockModeGlitch(object sender, RoutedEventArgs e)
+        {
+            ApplyDockWorkspaceMode(1);
+        }
+
+        private void OnSelectDockModeMeasure(object sender, RoutedEventArgs e)
+        {
+            ApplyDockWorkspaceMode(2);
+        }
+
+        private void ApplyDockWorkspaceMode(int mode)
+        {
+            _dockWorkspaceMode = mode;
+            bool showProtocol = (mode == 0);
+            Visibility protoVis = showProtocol ? Visibility.Visible : Visibility.Collapsed;
+            if (DecodeAddRow != null) DecodeAddRow.Visibility = protoVis;
+            if (DecodeTabsBorder != null) DecodeTabsBorder.Visibility = protoVis;
+            if (DecoderEditor != null) DecoderEditor.Visibility = protoVis;
+            if (DecodeFilterRow != null) DecodeFilterRow.Visibility = protoVis;
+            if (DecodeResultsTabs != null)
+            {
+                DecodeResultsTabs.Height = showProtocol ? 320.0 : 560.0;
+                if (mode == 1 && DecodeResultsTabs.Items.Count > 2)
+                {
+                    DecodeResultsTabs.SelectedIndex = 2; // Lanes & Hardware Glitch studio
+                }
+                else if (mode == 2 && DecodeResultsTabs.Items.Count > 3)
+                {
+                    if (DecodeResultsTabs.SelectedIndex != 1 && DecodeResultsTabs.SelectedIndex != 3)
+                    {
+                        DecodeResultsTabs.SelectedIndex = 3; // Lane stats (or Measurements)
+                    }
+                }
+                else if (mode == 0 && DecodeResultsTabs.Items.Count > 0
+                    && DecodeResultsTabs.SelectedIndex == 2)
+                {
+                    DecodeResultsTabs.SelectedIndex = 0; // Decode rows
+                }
+            }
+            StyleDockModeButton(DockModeDecodeBtn, mode == 0, Color.FromRgb(0x38, 0xBD, 0xF8));
+            StyleDockModeButton(DockModeGlitchBtn, mode == 1, Color.FromRgb(0xF5, 0x9E, 0x0B));
+            StyleDockModeButton(DockModeMeasureBtn, mode == 2, Color.FromRgb(0x34, 0xD3, 0x99));
+        }
+
+        private static void StyleDockModeButton(Button btn, bool active, Color accent)
+        {
+            if (btn == null) return;
+            if (active)
+            {
+                btn.Background = new SolidColorBrush(Color.FromArgb(0x3A, accent.R, accent.G, accent.B));
+                btn.Foreground = new SolidColorBrush(Colors.White);
+                btn.BorderBrush = new SolidColorBrush(accent);
+            }
+            else
+            {
+                btn.Background = new SolidColorBrush(Color.FromRgb(0x21, 0x24, 0x30));
+                btn.Foreground = new SolidColorBrush(Color.FromRgb(0xA8, 0xB2, 0xC6));
+                btn.BorderBrush = new SolidColorBrush(Color.FromRgb(0x32, 0x38, 0x4A));
+            }
+        }
+
+        private void OnGlitchPresetClick(object sender, RoutedEventArgs e)
+        {
+            Button btn = sender as Button;
+            if (btn == null || btn.Tag == null) return;
+            string usText = btn.Tag.ToString().Trim();
+            if (GlitchCustomUsBox != null && usText != "0") GlitchCustomUsBox.Text = usText;
+            ApplyGlitchWidthToTarget(usText);
+        }
+
+        private void OnApplyCustomGlitchPreset(object sender, RoutedEventArgs e)
+        {
+            string raw = GlitchCustomUsBox != null ? (GlitchCustomUsBox.Text ?? "").Trim() : "0";
+            double us;
+            if (!double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out us) || us < 0)
+            {
+                HintText.Text = "Glitch filter width must be >= 0 µs (e.g. 0.1, 0.5, 1, 5).";
+                return;
+            }
+            ApplyGlitchWidthToTarget(us.ToString("0.######", CultureInfo.InvariantCulture));
+        }
+
+        private void ApplyGlitchWidthToTarget(string usText)
+        {
+            BuildLaneSetup();
+            int target = GlitchTargetCombo != null ? GlitchTargetCombo.SelectedIndex : 0;
+            int from = 0;
+            int to = LogicLaws.GroupLanes;
+            if (target == 1) { from = 0; to = LogicLaws.GroupHLanes; }
+            else if (target == 2) { from = LogicLaws.GroupHLanes; to = LogicLaws.GroupLanes; }
+
+            _laneSetupSilent = true;
+            for (int lane = from; lane < to && lane < ChannelCatalog.DigitalInputCount; lane++)
+            {
+                if (_laneFilter[lane] != null) _laneFilter[lane].Text = usText;
+            }
+            _laneSetupSilent = false;
+            ReadLaneSetup();
+            RepublishWithLaneSetup();
+        }
+
         private void SetAllLanes(bool on)
         {
             _laneSetupSilent = true;
@@ -836,11 +986,18 @@ namespace Enf.OcsFFT.App.Views
             RepublishWithLaneSetup();
         }
 
+        private int EffectiveFilterRateHz()
+        {
+            if (_liveRunning && _liveRate > 0) return _liveRate;
+            return (int)Math.Max(1.0, Math.Round(Fs));
+        }
+
         /// <summary>Read the page into the two arrays the law reads. A box
         /// that does not parse keeps its previous width and is marked
         /// (never silently zeroed — his «نباید الکی نویز نبینم»).</summary>
         private void ReadLaneSetup()
         {
+            int filterRateHz = EffectiveFilterRateHz();
             for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
             {
                 if (_laneEnable[lane] != null)
@@ -855,7 +1012,7 @@ namespace Enf.OcsFFT.App.Views
                     if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out us)
                         && us >= 0)
                     {
-                        _laneMinSamples[lane] = LogicFilter.SamplesFor(us, (int)Math.Round(Fs));
+                        _laneMinSamples[lane] = LogicFilter.SamplesFor(us, filterRateHz);
                     }
                     else if (text.Length == 0)
                     {
@@ -868,18 +1025,38 @@ namespace Enf.OcsFFT.App.Views
 
         private void UpdateLaneFilterText()
         {
-            if (LaneFilterText == null) return;
             int active = 0;
+            int maxMinSamples = 0;
+            double repUs = 0.0;
             for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
             {
-                if (_laneMinSamples[lane] > 1) active++;
+                if (_laneMinSamples[lane] > 1)
+                {
+                    active++;
+                    if (_laneMinSamples[lane] > maxMinSamples) maxMinSamples = _laneMinSamples[lane];
+                    if (repUs <= 0.0 && _laneFilter[lane] != null)
+                    {
+                        double.TryParse((_laneFilter[lane].Text ?? "").Trim(),
+                            NumberStyles.Float, CultureInfo.InvariantCulture, out repUs);
+                    }
+                }
             }
+            if (QuickGlitchButton != null)
+            {
+                QuickGlitchButton.Content = active == 0
+                    ? "Glitch: Off"
+                    : "Glitch: " + (repUs > 0.0 ? repUs.ToString("0.###", CultureInfo.InvariantCulture) + " \u00b5s" : (maxMinSamples + " smp"))
+                      + " (" + active.ToString(CultureInfo.InvariantCulture) + ")";
+            }
+            if (LaneFilterText == null) return;
             LaneFilterText.Text = active == 0
-                ? "no filter on any lane"
-                : active.ToString(CultureInfo.InvariantCulture) + " lane(s) filtered"
+                ? "no filter active (0 \u00b5s — raw hardware edges)"
+                : active.ToString(CultureInfo.InvariantCulture) + " pin(s) filtered (\u2265 "
+                  + maxMinSamples.ToString(CultureInfo.InvariantCulture) + " smp @ "
+                  + FormatRate(EffectiveFilterRateHz()) + ")"
                   + (_laneSuppressed > 0
                       ? " \u00b7 " + _laneSuppressed.ToString("N0", CultureInfo.InvariantCulture)
-                        + " pulse(s) removed from the last record"
+                        + " glitch pulse(s) suppressed"
                       : "");
         }
 
@@ -1437,13 +1614,16 @@ namespace Enf.OcsFFT.App.Views
             {
                 const long FitMax = 5000000;
                 uint[] all;
+                int[] fitBurstStarts;
                 long held;
                 long wrapped;
                 lock (_liveGate)
                 {
                     held = _liveRecord.Count;
                     wrapped = _liveRecord.DroppedSamples;
-                    all = held <= FitMax ? _liveRecord.Snapshot() : _liveRecord.Tail((int)FitMax);
+                    all = held <= FitMax
+                        ? _liveRecord.Snapshot(out fitBurstStarts)
+                        : _liveRecord.Tail((int)FitMax, out fitBurstStarts);
                 }
                 double span = all.Length / (double)_liveRate;
                 _liveFollow = false;             // a fit is the user's view, not the follow's
@@ -1451,10 +1631,10 @@ namespace Enf.OcsFFT.App.Views
                 if (all.Length > 1)
                 {
                     all = LogicFilter.Apply(all, ChannelCatalog.DigitalInputCount,
-                        _laneMinSamples, out _laneSuppressed);
+                        _laneMinSamples, _liveChunk, 0, fitBurstStarts, out _laneSuppressed);
                     long droppedPlusSkipped = wrapped + (held - all.Length);
                     int segOff = _liveChunk > 1 ? (int)(droppedPlusSkipped % _liveChunk) : 0;
-                    LaneChart.SetCaptureSegments(_liveChunk, segOff);
+                    LaneChart.SetCaptureSegments(_liveChunk, segOff, fitBurstStarts);
                     LaneChart.ShowCapture(all, _liveRate, 0.0);
                     LaneChart.SetViewWindow(0, span, true);
                 }
@@ -2034,6 +2214,7 @@ namespace Enf.OcsFFT.App.Views
 
             _rawSegmentLength = 0;
             _rawSegmentOffset = 0;
+            _rawSegmentStarts = null;
             PublishCapture(words, depth, sourceName);
         }
 
@@ -2045,29 +2226,34 @@ namespace Enf.OcsFFT.App.Views
         /// are set up by the same code, in the same order, every time.</summary>
         private void PublishCapture(uint[] words, int depth, string sourceName)
         {
-            // R174.2: the LANE PAGE is applied HERE, at the one door every
-            // record walks through (a capture, a session, the live freeze, a
-            // tick or a width change). The board's raw record is kept so a
-            // change never needs a new capture, and the exports keep reading
-            // the same filtered words the chart drew — one record, never a
-            // picture that disagrees with the decode.
+            // R174.2 / R182: apply the per-lane glitch filter in a seam-honest
+            // pass so multi-burst frozen Live records never smear filter state
+            // across DMA burst boundaries.
             _rawWords = words;
+            ReadLaneSetup();
             uint[] shown = LogicFilter.Apply(words, ChannelCatalog.DigitalInputCount,
-                _laneMinSamples, out _laneSuppressed);
+                _laneMinSamples, _rawSegmentLength, _rawSegmentOffset, _rawSegmentStarts, out _laneSuppressed);
             LaneChart.SetVisibleLanes(LaneVisibility());
-            UpdateLaneEdgeCounts(shown);
+            UpdateLaneEdgeCounts(shown, _rawSegmentLength, _rawSegmentOffset, _rawSegmentStarts);
             words = shown;
-            // R179: restore _capture construction (accidentally dropped in R174.2)
-            // and carry multi-burst seam metadata when frozen from ● Live so
-            // protocol decoders, window stats, exports, and seam-honest
+            // R179 / R182: carry exact multi-burst seam metadata when frozen from ● Live
+            // so protocol decoders, window stats, exports, and seam-honest
             // LaneMeasurements all read the published capture truthfully.
             _capture = new LogicCapture(words, Fs, ChannelCatalog.DigitalInputCount)
             {
                 SegmentLength = _rawSegmentLength,
-                SegmentOffset = _rawSegmentOffset
+                SegmentOffset = _rawSegmentOffset,
+                SegmentStarts = _rawSegmentStarts
             };
             _laneEdgeCache.Clear();   // R106: the edge cache dies with its capture
-            LaneChart.SetCaptureSegments(_rawSegmentLength, _rawSegmentOffset);
+            if (_rawSegmentStarts == null || _rawSegmentStarts.Length == 0)
+            {
+                LaneChart.SetCaptureSegments(_rawSegmentLength, _rawSegmentOffset);
+            }
+            else
+            {
+                LaneChart.SetCaptureSegments(_rawSegmentLength, _rawSegmentOffset, _rawSegmentStarts);
+            }
             LaneChart.ShowCapture(words, Fs);   // R85 (S17b5-01/02): the budget FIFO + the pixel-bounded payload — a dense lane can no longer wrap the FIFO and lose its head
             // R157: the WHOLE record, with a density profile, so a deep
             // capture stays navigable (the profile is ints-per-column).
@@ -2313,6 +2499,8 @@ namespace Enf.OcsFFT.App.Views
             _liveRunning = true;
             _rawSegmentLength = 0;
             _rawSegmentOffset = 0;
+            _rawSegmentStarts = null;
+            ReadLaneSetup();
             if (SourceCombo.SelectedIndex != BoardSourceIndex)
             {
                 SourceCombo.SelectedIndex = BoardSourceIndex;   // the live record IS the board
@@ -2369,6 +2557,7 @@ namespace Enf.OcsFFT.App.Views
                 {
                     Enf.OcsFFT.Transport.EnfDevice.EnfLogicCapture captured =
                         board.PullLogicLiveFrame(session, settleMs, delegate { return _liveStop; });
+                    if (_liveStop) break;
                     ushort[] span = captured.Words;
                     if (span == null || span.Length == 0)
                     {
@@ -2379,7 +2568,7 @@ namespace Enf.OcsFFT.App.Views
                     for (int i = 0; i < span.Length; i++) words[i] = span[i];
                     lock (_liveGate)
                     {
-                        if (_liveRecord != null) _liveRecord.Append(words, words.Length);
+                        if (!_liveStop && _liveRecord != null) _liveRecord.Append(words, words.Length);
                     }
                     _liveDirty = true;
                 }
@@ -2511,6 +2700,7 @@ namespace Enf.OcsFFT.App.Views
             // chart's finite path; the newest 5 M otherwise (said out loud).
             const long FreezeMax = 5000000;
             uint[] words;
+            int[] burstStarts;
             long held;
             long wrapped;
             lock (_liveGate)
@@ -2518,8 +2708,8 @@ namespace Enf.OcsFFT.App.Views
                 held = _liveRecord.Count;
                 wrapped = _liveRecord.DroppedSamples;
                 words = held <= FreezeMax
-                    ? _liveRecord.Snapshot()
-                    : _liveRecord.Tail((int)FreezeMax);
+                    ? _liveRecord.Snapshot(out burstStarts)
+                    : _liveRecord.Tail((int)FreezeMax, out burstStarts);
             }
             string source = "live board record \u2014 "
                 + words.Length.ToString("N0", CultureInfo.InvariantCulture) + " newest samples of "
@@ -2528,15 +2718,30 @@ namespace Enf.OcsFFT.App.Views
                 + (wrapped > 0 ? ", the ring wrapped " + wrapped.ToString(
                     "N0", CultureInfo.InvariantCulture) + " older samples" : "");
             UpdateLiveText();
-            // R179: propagate exact hardware rate and DMA burst boundaries so
-            // frozen multi-chunk Live captures never measure fake seam edges.
+            // R179 / R182: propagate exact hardware rate AND exact per-burst seam
+            // indices, recompute _laneMinSamples for _liveRate before filtering,
+            // and clamp the frozen viewport cleanly inside [0, recordSpan].
             _captureRate = _liveRate;
             long droppedPlusSkipped = wrapped + (held - words.Length);
             _rawSegmentLength = _liveChunk;
             _rawSegmentOffset = _liveChunk > 1 ? (int)(droppedPlusSkipped % _liveChunk) : 0;
+            _rawSegmentStarts = burstStarts;
+            ReadLaneSetup();
             _deferAutoDecodeOnce = words.Length > 250000
                 && (DecodePanel == null || DecodePanel.Visibility != Visibility.Visible);
             PublishCapture(words, words.Length, source);
+            double recordSpan = words.Length / Fs;
+            if (recordSpan > 0.0)
+            {
+                double liveBurstSpan = Math.Min(recordSpan, Math.Max(1.0 / Fs, Math.Min(LiveViewSamples, _liveChunk > 0 ? _liveChunk : LiveViewSamples) / Fs));
+                double viewSpan = (_liveWindowSeconds > 0.0 && _liveWindowSeconds <= recordSpan)
+                    ? _liveWindowSeconds
+                    : liveBurstSpan;
+                double frozenFrom = Math.Max(0.0, recordSpan - viewSpan);
+                LaneChart.SetViewWindow(frozenFrom, recordSpan, false);
+                SyncRecordNavigator();
+                UpdateWindowStats();
+            }
             HintText.Text = HintText.Text + "  \u00b7  frozen from the live record \u2014 press \u25cf Live to resume.";
         }
 
@@ -3277,10 +3482,22 @@ namespace Enf.OcsFFT.App.Views
                     {
                         var prefix = new uint[250000];
                         Array.Copy(_capture.Words, 0, prefix, 0, prefix.Length);
+                        int[] clippedSeams = null;
+                        if (_capture.SegmentStarts != null)
+                        {
+                            var seamSub = new List<int>();
+                            for (int si = 0; si < _capture.SegmentStarts.Length; si++)
+                            {
+                                int sv = _capture.SegmentStarts[si];
+                                if (sv > 0 && sv < prefix.Length) seamSub.Add(sv);
+                            }
+                            clippedSeams = seamSub.ToArray();
+                        }
                         decodeTarget = new LogicCapture(prefix, _capture.SampleRateHz, _capture.LaneCount)
                         {
                             SegmentLength = _capture.SegmentLength,
-                            SegmentOffset = _capture.SegmentOffset
+                            SegmentOffset = _capture.SegmentOffset,
+                            SegmentStarts = clippedSeams
                         };
                         activityBounded = true;
                     }
@@ -4610,6 +4827,36 @@ namespace Enf.OcsFFT.App.Views
                 LaSessionDocument document = LaSessionFile.Load(path);
                 if (document == null || document.Words == null || document.Words.Length == 0) return;
                 ApplyLaSessionDocument(document, "the previous session");
+                // R182: self-heal prior 0.1.300 courtesy sessions where redundant
+                // parameterless Activity (DecoderIndex == 0) tabs had accumulated.
+                if (_instances.Count > 1)
+                {
+                    bool seenActivity = false;
+                    bool pruned = false;
+                    for (int i = 0; i < _instances.Count; i++)
+                    {
+                        if (_instances[i].DecoderIndex == 0)
+                        {
+                            if (seenActivity)
+                            {
+                                _instances.RemoveAt(i);
+                                i--;
+                                pruned = true;
+                            }
+                            else
+                            {
+                                seenActivity = true;
+                            }
+                        }
+                    }
+                    if (pruned && _instances.Count > 0)
+                    {
+                        if (_selectedInstance >= _instances.Count) _selectedInstance = 0;
+                        RebuildDecoderTabs();
+                        LoadEditor(_instances[_selectedInstance]);
+                        RefreshPageSummary();
+                    }
+                }
             }
             catch (Exception)
             {

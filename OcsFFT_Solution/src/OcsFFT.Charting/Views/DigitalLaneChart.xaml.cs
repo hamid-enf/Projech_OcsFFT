@@ -98,11 +98,17 @@ namespace Enf.OcsFFT.Charting.Views
         private bool _laneLodPending;
         private readonly DispatcherTimer _laneLodTimer = new DispatcherTimer();
         private const int FastPoolThreshold = 65536;
+        private uint[] _fastBlockFirstWord;
         private uint[] _fastBlockOr;
         private uint[] _fastBlockAnd;
         private uint[] _fastBlockEndWord;
+        private bool[] _fastBlockHasSeam;
+        private readonly List<int>[] _fastLaneEvents = new List<int>[LaneCount];
+        private readonly bool[] _fastLaneOverflow = new bool[LaneCount];
+        private readonly int[] _fastLanePointEst = new int[LaneCount];
         private int _segmentLength;
         private int _segmentOffset;
+        private int[] _segmentStarts;
         // R237: the lane rail's live level badges (row 0 = D0, the top lane).
         private readonly TextBlock[] _railLevel = new TextBlock[LaneCount];
         private readonly Border[] _railRow = new Border[LaneCount];
@@ -215,6 +221,7 @@ namespace Enf.OcsFFT.Charting.Views
                 _lanePitch[i] = LaneStep;
                 _order[i] = i;
                 _laneEdges[i] = new List<double>();
+                _fastLaneEvents[i] = new List<int>();
             }
 
             RebuildRailLayout();   // R237 + D-4: names, chips, levels, badges, drag, resize
@@ -1209,16 +1216,71 @@ namespace Enf.OcsFFT.Charting.Views
         /// right. Nothing repainted it until a resize or a refresh forced a
         /// full pass. The emit is now callable for an EXPLICIT sample range,
         /// and ShowCapture always passes the WHOLE capture.</summary>
-        /// <summary>R180: declare unbroken hardware DMA burst geometry on the
-        /// retained capture (0 = contiguous record). When > 1, zoomed views
-        /// break traces cleanly at burst seams instead of welding half-pulses
-        /// across UART transfer dead-time into fake asymmetric pulses.</summary>
+        /// <summary>R180 / R182: declare unbroken hardware DMA burst geometry on the
+        /// retained capture (0 = contiguous record). When > 1 or explicit
+        /// <paramref name="segmentStarts"/> are supplied, traces break cleanly
+        /// at burst seams instead of welding half-pulses across dead time.</summary>
         public void SetCaptureSegments(int segmentLength, int segmentOffset)
+        {
+            SetCaptureSegments(segmentLength, segmentOffset, null);
+        }
+
+        public void SetCaptureSegments(int segmentLength, int segmentOffset, int[] segmentStarts)
         {
             _segmentLength = segmentLength > 1 ? segmentLength : 0;
             _segmentOffset = _segmentLength > 1
                 ? (((segmentOffset % _segmentLength) + _segmentLength) % _segmentLength)
                 : 0;
+            _segmentStarts = segmentStarts;
+        }
+
+        private int[] BuildChartSeams(int totalSamples)
+        {
+            if (totalSamples <= 1) return new int[0];
+            if (_segmentStarts != null)
+            {
+                if (_segmentStarts.Length == 0) return new int[0];
+                var valid = new List<int>(_segmentStarts.Length);
+                int last = 0;
+                for (int i = 0; i < _segmentStarts.Length; i++)
+                {
+                    int s = _segmentStarts[i];
+                    if (s <= 0 || s >= totalSamples) continue;
+                    if (s > last)
+                    {
+                        valid.Add(s);
+                        last = s;
+                    }
+                }
+                return valid.ToArray();
+            }
+            if (_segmentLength <= 1 || totalSamples <= _segmentLength)
+            {
+                return new int[0];
+            }
+            int firstSeam = _segmentOffset == 0 ? _segmentLength : (_segmentLength - _segmentOffset);
+            if (firstSeam >= totalSamples) return new int[0];
+            int count = 1 + (totalSamples - 1 - firstSeam) / _segmentLength;
+            var seams = new int[count];
+            int idx = 0;
+            for (int s = firstSeam; s < totalSamples && idx < count; s += _segmentLength)
+            {
+                seams[idx++] = s;
+            }
+            return seams;
+        }
+
+        private static int FindFirstSeamAtOrAbove(int[] seams, int target)
+        {
+            int lo = 0;
+            int hi = seams.Length;
+            while (lo < hi)
+            {
+                int mid = lo + ((hi - lo) >> 1);
+                if (seams[mid] < target) lo = mid + 1;
+                else hi = mid;
+            }
+            return lo;
         }
 
         private void EmitLanesForRange(int w0, int w1)
@@ -1234,14 +1296,24 @@ namespace Enf.OcsFFT.Charting.Views
             if (w1 <= w0) return;
             int widthPx = (int)Math.Max(100.0, Chart.ActualWidth);
             int budget = PixelPayloadFactor * widthPx;
-            int segLen = _segmentLength;
-            int segOff = _segmentOffset;
-            bool segActive = segLen > 1 && n > segLen;
+            int[] seams = BuildChartSeams(n);
+            int seamStartIdx = FindFirstSeamAtOrAbove(seams, w0 + 1);
+            bool w0IsSeam = w0 > 0
+                && seamStartIdx > 0
+                && seams[seamStartIdx - 1] == w0;
+            if (!w0IsSeam && w0 > 0)
+            {
+                int w0Pos = FindFirstSeamAtOrAbove(seams, w0);
+                if (w0Pos < seams.Length && seams[w0Pos] == w0) w0IsSeam = true;
+            }
 
-            // R180: single-pass bitwise envelope across all 16 lanes when the
-            // requested span exceeds FastPoolThreshold (e.g. 5,000,000 samples
-            // on StopLive / Fit), reducing Stop latency from ~900 ms to ~3 ms.
-            bool fastBlockReady = (w1 - w0) > FastPoolThreshold && budget >= 4;
+            // R180 / R182: single-pass bitwise scan across all 16 lanes when
+            // (w1 - w0) > FastPoolThreshold. Tracks exact transitions per lane
+            // up to budget so sparse/medium signals (e.g. 200 Hz..10 kHz over 5M
+            // samples) render 100% EXACT non-pooled digital steps in ~2 ms, while
+            // ultra-dense signals (> budget points) use direction-preserving,
+            // seam-breaking envelopes without edge-reversal spikes.
+            bool fastBlockReady = (w1 - w0) > FastPoolThreshold && budget >= 8;
             int fastBlocks = 0;
             if (fastBlockReady)
             {
@@ -1254,27 +1326,99 @@ namespace Enf.OcsFFT.Charting.Views
                 {
                     if (_fastBlockOr == null || _fastBlockOr.Length < fastBlocks)
                     {
+                        _fastBlockFirstWord = new uint[fastBlocks];
                         _fastBlockOr = new uint[fastBlocks];
                         _fastBlockAnd = new uint[fastBlocks];
                         _fastBlockEndWord = new uint[fastBlocks];
+                        _fastBlockHasSeam = new bool[fastBlocks];
                     }
+                    for (int lane = 0; lane < LaneCount; lane++)
+                    {
+                        _fastLaneEvents[lane].Clear();
+                        _fastLaneOverflow[lane] = false;
+                        _fastLanePointEst[lane] = 3; // start anchor + leading step headroom + end anchor
+                    }
+                    uint exactTrackMask = (1u << LaneCount) - 1u;
+                    int seamCur = seamStartIdx;
+                    uint prevW = words[w0] & exactTrackMask;
+
                     for (int c = 0; c < fastBlocks; c++)
                     {
                         int blkS = w0 + (int)((long)c * (w1 - w0) / fastBlocks);
                         int blkE = Math.Max(blkS + 1, w0 + (int)((long)(c + 1) * (w1 - w0) / fastBlocks));
-                        uint accOr = words[blkS];
-                        uint accAnd = accOr;
-                        for (int i = blkS + 1; i < blkE; i++)
+                        if (blkE > w1) blkE = w1;
+                        uint firstW = words[blkS];
+                        uint accOr = firstW;
+                        uint accAnd = firstW;
+                        bool blkSeam = false;
+
+                        int startI = c == 0 ? (blkS + 1) : blkS;
+                        for (int i = startI; i < blkE; i++)
                         {
                             uint w = words[i];
                             accOr |= w;
                             accAnd &= w;
+
+                            if (seamCur < seams.Length && i == seams[seamCur])
+                            {
+                                seamCur++;
+                                blkSeam = true;
+                                if (exactTrackMask != 0u)
+                                {
+                                    int encSeam = -(i + 1);
+                                    for (int lane = 0; lane < LaneCount; lane++)
+                                    {
+                                        uint bit = 1u << lane;
+                                        if ((exactTrackMask & bit) == 0u) continue;
+                                        _fastLanePointEst[lane] += 3;
+                                        if (_fastLanePointEst[lane] > budget)
+                                        {
+                                            _fastLaneOverflow[lane] = true;
+                                            exactTrackMask &= ~bit;
+                                        }
+                                        else
+                                        {
+                                            _fastLaneEvents[lane].Add(encSeam);
+                                        }
+                                    }
+                                }
+                                prevW = w & ((1u << LaneCount) - 1u);
+                                continue;
+                            }
+
+                            uint curMasked = w & ((1u << LaneCount) - 1u);
+                            uint diff = (curMasked ^ prevW) & exactTrackMask;
+                            prevW = curMasked;
+                            if (diff != 0u)
+                            {
+                                int lane = 0;
+                                while (diff != 0u && lane < LaneCount)
+                                {
+                                    if ((diff & 1u) != 0u)
+                                    {
+                                        _fastLanePointEst[lane] += 2;
+                                        if (_fastLanePointEst[lane] > budget)
+                                        {
+                                            _fastLaneOverflow[lane] = true;
+                                            exactTrackMask &= ~(1u << lane);
+                                        }
+                                        else
+                                        {
+                                            _fastLaneEvents[lane].Add(i);
+                                        }
+                                    }
+                                    diff >>= 1;
+                                    lane++;
+                                }
+                            }
                         }
                         int eEndIdx = Math.Min(blkE, w1) - 1;
                         if (eEndIdx < blkS) eEndIdx = blkS;
+                        _fastBlockFirstWord[c] = firstW;
                         _fastBlockOr[c] = accOr;
                         _fastBlockAnd[c] = accAnd;
                         _fastBlockEndWord[c] = words[eEndIdx];
+                        _fastBlockHasSeam[c] = blkSeam;
                     }
                 }
             }
@@ -1285,16 +1429,44 @@ namespace Enf.OcsFFT.Charting.Views
                 double baseY = LaneBaseY(lane);
                 double ampY = LaneAmpOf(lane);
                 int firstLevel = LevelOf(words[w0], lane);
-                int seam = (w0 > 0 && !(segActive && ((w0 + segOff) % segLen) == 0))
+                int seam = (w0 > 0 && !w0IsSeam)
                     ? LevelOf(words[w0 - 1], lane) : firstLevel;
 
                 int previous = seam;
                 int pointCount = 1;                                   // the start anchor
                 int blocks = 0;
+                bool useFastExact = fastBlockReady && !_fastLaneOverflow[lane];
 
-                if (fastBlockReady)
+                if (fastBlockReady && _fastLaneOverflow[lane])
                 {
-                    pointCount = budget + 1;                          // route directly into pooled envelope
+                    pointCount = budget + 1;                          // route into direction-safe pooled envelope
+                }
+                else if (useFastExact)
+                {
+                    if (firstLevel != previous)
+                    {
+                        pointCount += 1;
+                        previous = firstLevel;
+                    }
+                    List<int> evs = _fastLaneEvents[lane];
+                    List<double> laneEdgeOut = _laneEdges[lane];
+                    for (int eIdx = 0; eIdx < evs.Count; eIdx++)
+                    {
+                        int ev = evs[eIdx];
+                        if (ev < 0)
+                        {
+                            int sSample = (-ev) - 1;
+                            pointCount += 3;
+                            previous = LevelOf(words[sSample], lane);
+                        }
+                        else
+                        {
+                            laneEdgeOut.Add(t0 + ev * dt);
+                            pointCount += 2;
+                            previous = LevelOf(words[ev], lane);
+                        }
+                    }
+                    pointCount += 1;                                  // the end anchor
                 }
                 else
                 {
@@ -1305,11 +1477,13 @@ namespace Enf.OcsFFT.Charting.Views
                         pointCount += 1;                                  // the leading vertical (the seam)
                         previous = firstLevel;
                     }
+                    int seamCur = seamStartIdx;
                     for (int i = w0 + 1; i < w1; i++)
                     {
                         int level = LevelOf(words[i], lane);
-                        if (segActive && ((i + segOff) % segLen) == 0)
+                        if (seamCur < seams.Length && i == seams[seamCur])
                         {
+                            seamCur++;
                             pointCount += 3;                              // burst seam NaN break
                             previous = level;
                             continue;
@@ -1327,15 +1501,6 @@ namespace Enf.OcsFFT.Charting.Views
                 bool pooled = pointCount > budget;
                 if (pooled)
                 {
-                    // R174 (his «شیب مثلثی» at the right edge): the pooled
-                    // paint emitted ONLY the bar (x_s, lo)-(x_s, hi) and let
-                    // SciChart join it to the NEXT block's bar with one
-                    // diagonal — a dense zigzag that reads as a sawtooth
-                    // ramp wherever a view is dense. Every block now ends on
-                    // its own last sample (x_e, level(e-1)), so the join
-                    // between blocks is VERTICAL and the envelope is bars +
-                    // plateaus, exactly what min/max pooling is for.
-                    // blocks <= (budget-1)/3 keeps the payload inside the FIFO.
                     blocks = Math.Min(Math.Min(widthPx, w1 - w0), (budget - 1) / 3);
                     pointCount = 1;                                   // the end anchor
                     pointCount += blocks * 3;
@@ -1357,7 +1522,7 @@ namespace Enf.OcsFFT.Charting.Views
                 if (w0 > 0)
                 {
                     EmitInto(xs, ys, ref pc, t0, baseY + LevelOf(words[0], lane) * ampY);
-                    EmitInto(xs, ys, ref pc, t0 + w0 * dt, baseY + seam * ampY);
+                    EmitInto(xs, ys, ref pc, t0 + w0 * dt, w0IsSeam ? double.NaN : (baseY + seam * ampY));
                 }
 
                 // ---- PASS 2: the SAME geometry, emitted.
@@ -1370,23 +1535,53 @@ namespace Enf.OcsFFT.Charting.Views
                         EmitInto(xs, ys, ref pc, t0 + w0 * dt, baseY + firstLevel * ampY);
                         previous = firstLevel;
                     }
-                    for (int i = w0 + 1; i < w1; i++)
+                    if (useFastExact)
                     {
-                        int level = LevelOf(words[i], lane);
-                        if (segActive && ((i + segOff) % segLen) == 0)
+                        List<int> evs = _fastLaneEvents[lane];
+                        for (int eIdx = 0; eIdx < evs.Count; eIdx++)
                         {
-                            EmitInto(xs, ys, ref pc, t0 + (i - 0.75) * dt, baseY + previous * ampY);
-                            EmitInto(xs, ys, ref pc, t0 + (i - 0.50) * dt, double.NaN);
-                            EmitInto(xs, ys, ref pc, t0 + i * dt, baseY + level * ampY);
-                            previous = level;
-                            continue;
+                            int ev = evs[eIdx];
+                            if (ev < 0)
+                            {
+                                int sSample = (-ev) - 1;
+                                int sLvl = LevelOf(words[sSample], lane);
+                                EmitInto(xs, ys, ref pc, t0 + (sSample - 0.75) * dt, baseY + previous * ampY);
+                                EmitInto(xs, ys, ref pc, t0 + (sSample - 0.50) * dt, double.NaN);
+                                EmitInto(xs, ys, ref pc, t0 + sSample * dt, baseY + sLvl * ampY);
+                                previous = sLvl;
+                            }
+                            else
+                            {
+                                int eLvl = LevelOf(words[ev], lane);
+                                double x = t0 + ev * dt;
+                                EmitInto(xs, ys, ref pc, x, baseY + previous * ampY);
+                                EmitInto(xs, ys, ref pc, x, baseY + eLvl * ampY);
+                                previous = eLvl;
+                            }
                         }
-                        if (level != previous)
+                    }
+                    else
+                    {
+                        int seamCur = seamStartIdx;
+                        for (int i = w0 + 1; i < w1; i++)
                         {
-                            double x = t0 + i * dt;
-                            EmitInto(xs, ys, ref pc, x, baseY + previous * ampY);
-                            EmitInto(xs, ys, ref pc, x, baseY + level * ampY);
-                            previous = level;
+                            int level = LevelOf(words[i], lane);
+                            if (seamCur < seams.Length && i == seams[seamCur])
+                            {
+                                seamCur++;
+                                EmitInto(xs, ys, ref pc, t0 + (i - 0.75) * dt, baseY + previous * ampY);
+                                EmitInto(xs, ys, ref pc, t0 + (i - 0.50) * dt, double.NaN);
+                                EmitInto(xs, ys, ref pc, t0 + i * dt, baseY + level * ampY);
+                                previous = level;
+                                continue;
+                            }
+                            if (level != previous)
+                            {
+                                double x = t0 + i * dt;
+                                EmitInto(xs, ys, ref pc, x, baseY + previous * ampY);
+                                EmitInto(xs, ys, ref pc, x, baseY + level * ampY);
+                                previous = level;
+                            }
                         }
                     }
                     EmitInto(xs, ys, ref pc, t0 + (w1 - 1) * dt, baseY + previous * ampY);
@@ -1394,48 +1589,72 @@ namespace Enf.OcsFFT.Charting.Views
                 }
                 else
                 {
+                    int seamCur = seamStartIdx;
                     for (int c = 0; c < blocks; c++)
                     {
                         int s = w0 + (int)((long)c * (w1 - w0) / blocks);
                         int e = Math.Max(s + 1, w0 + (int)((long)(c + 1) * (w1 - w0) / blocks));
-                        int lo, hi;
-                        if (fastBlockReady)
+                        if (e > w1) e = w1;
+                        int eEnd = Math.Min(e, w1) - 1;
+                        if (eEnd < s) eEnd = s;
+
+                        int startLvl;
+                        int lo;
+                        int hi;
+                        int endLvl;
+                        bool hasSeam = false;
+
+                        if (fastBlockReady && blocks == fastBlocks)
                         {
+                            startLvl = (int)((_fastBlockFirstWord[c] >> lane) & 1u);
                             lo = (int)((_fastBlockAnd[c] >> lane) & 1u);
                             hi = (int)((_fastBlockOr[c] >> lane) & 1u);
+                            endLvl = (int)((_fastBlockEndWord[c] >> lane) & 1u);
+                            hasSeam = _fastBlockHasSeam[c];
                         }
                         else
                         {
-                            lo = LevelOf(words[s], lane);
-                            hi = lo;
+                            startLvl = LevelOf(words[s], lane);
+                            lo = startLvl;
+                            hi = startLvl;
+                            while (seamCur < seams.Length && seams[seamCur] < s) seamCur++;
                             for (int i = s + 1; i < e; i++)
                             {
+                                if (seamCur < seams.Length && i == seams[seamCur])
+                                {
+                                    seamCur++;
+                                    hasSeam = true;
+                                }
                                 int level = LevelOf(words[i], lane);
                                 if (level < lo) lo = level;
                                 if (level > hi) hi = level;
                             }
+                            endLvl = LevelOf(words[eEnd], lane);
                         }
-                        EmitInto(xs, ys, ref pc, t0 + s * dt, baseY + lo * ampY);
-                        EmitInto(xs, ys, ref pc, t0 + s * dt, baseY + hi * ampY);      // the dense-activity bar: BOTH levels
-                        // R174: the block's own END level — the joint between
-                        // two blocks is a vertical step, never a diagonal.
-                        // R174.1 (his crash: "Data has been Appended to a
-                        // DataSeries which is unsorted in the X-Direction"):
-                        // this point used the block's EXCLUSIVE end, so the
-                        // LAST block emitted at `w1 * dt` — one whole sample
-                        // PAST the end anchor that follows it. SciChart threw
-                        // on the decreasing x and the whole preview froze on
-                        // the previous picture (which is why the repeats
-                        // control looked frequency-dependent). A block now
-                        // ends on its own LAST sample, always inside the
-                        // range, and the series is strictly non-decreasing.
-                        int eEnd = Math.Min(e, w1) - 1;
-                        if (eEnd < s) eEnd = s;
-                        EmitInto(xs, ys, ref pc, t0 + eEnd * dt,
-                                 baseY + LevelOf(words[eEnd], lane) * ampY);
+
+                        if (hasSeam)
+                        {
+                            EmitInto(xs, ys, ref pc, t0 + s * dt, baseY + startLvl * ampY);
+                            EmitInto(xs, ys, ref pc, t0 + s * dt, double.NaN);
+                            EmitInto(xs, ys, ref pc, t0 + eEnd * dt, baseY + endLvl * ampY);
+                        }
+                        else if (startLvl == 0)
+                        {
+                            EmitInto(xs, ys, ref pc, t0 + s * dt, baseY + lo * ampY);
+                            EmitInto(xs, ys, ref pc, t0 + s * dt, baseY + hi * ampY);
+                            EmitInto(xs, ys, ref pc, t0 + eEnd * dt, baseY + endLvl * ampY);
+                        }
+                        else
+                        {
+                            int firstBar = hi;
+                            int secondBar = lo;
+                            EmitInto(xs, ys, ref pc, t0 + s * dt, baseY + firstBar * ampY);
+                            EmitInto(xs, ys, ref pc, t0 + s * dt, baseY + secondBar * ampY);
+                            EmitInto(xs, ys, ref pc, t0 + eEnd * dt, baseY + endLvl * ampY);
+                        }
                     }
                     int lastLevel = LevelOf(words[w1 - 1], lane);
-                    EmitInto(xs, ys, ref pc, t0 + (w1 - 1) * dt, baseY + lastLevel * ampY);   // the end anchor: the view edge stays honest
+                    EmitInto(xs, ys, ref pc, t0 + (w1 - 1) * dt, baseY + lastLevel * ampY);
                     _lastLevel[lane] = lastLevel;
                 }
                 _hasLastLevel[lane] = true;

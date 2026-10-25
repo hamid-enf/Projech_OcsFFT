@@ -27,23 +27,19 @@
     <Grid Margin="10">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
         <!-- ==================== TOP CAPTURE, GATING & VIEW BAR ==================== -->
-        <Border Grid.Row="0" Margin="0,0,0,8" Padding="8,6"
+        <Border Grid.Row="0" Margin="0,0,0,5" Padding="8,6"
                 Background="#FF1C1E26" BorderBrush="#FF323746" BorderThickness="1" CornerRadius="4">
             <StackPanel>
                 <WrapPanel VerticalAlignment="Center">
-                    <Button x:Name="LeftDockToggle" Content="&#10005; Thresholds" MinWidth="92" Height="26" Margin="0,0,8,0"
-                            Click="OnToggleLeftDock"
-                            Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
-                            ToolTip="Show or hide the left Thresholds &amp; IEEE Measurements studio." />
-
                     <TextBlock Text="Source:" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}" />
-                    <ComboBox x:Name="SourceCombo" Width="212" Height="26" Margin="5,0,6,0"
+                    <ComboBox x:Name="SourceCombo" Width="216" Height="26" Margin="5,0,6,0"
                               SelectionChanged="OnSourceComboChanged"
-                              ToolTip="Select live Oscilloscope tap (CH1..CH4), .enfcap capture file, JEDEC 48/64 jitter demo, or IEEE 181 ringing pulse demo.">
+                              ToolTip="Select live Oscilloscope tap (CH1..CH4), .enfcap capture file, JEDEC 48/64 jitter demo, IEEE 181 ringing pulse demo, or IEEE 1241 ADC tone demo.">
                         <ComboBoxItem Content="Scope Live Tap (CH1)" IsSelected="True" />
                         <ComboBoxItem Content="Scope Live Tap (CH2)" />
                         <ComboBoxItem Content="Scope Live Tap (CH3)" />
@@ -51,6 +47,7 @@
                         <ComboBoxItem Content=".enfcap Capture File" />
                         <ComboBoxItem Content="Demo: 48/64 Period Jitter" />
                         <ComboBoxItem Content="Demo: IEEE 181 Ringing Clock" />
+                        <ComboBoxItem Content="Demo: IEEE 1241 12-Bit Sine" />
                     </ComboBox>
 
                     <ComboBox x:Name="EnfcapChannelCombo" Width="82" Height="26" Margin="0,0,8,0"
@@ -82,7 +79,7 @@
                     <TextBlock Text="Gate:" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}" />
                     <ComboBox x:Name="GateModeCombo" Width="126" Height="26" Margin="4,0,8,0"
                               SelectionChanged="OnGateModeChanged"
-                              ToolTip="Full Record analyzes all captured samples; Zoom Window gates every IEEE metric, histogram, and jitter calculation to the visible WaveChart X-axis span.">
+                              ToolTip="Full Record analyzes all captured samples; Zoom Window gates every IEEE metric, spectral SINAD/ENOB, histogram, and jitter calculation to the visible WaveChart X-axis span.">
                         <ComboBoxItem Content="Full Record" IsSelected="True" />
                         <ComboBoxItem Content="Zoom Window" />
                     </ComboBox>
@@ -99,21 +96,52 @@
                               VerticalAlignment="Center" Margin="8,0,0,0"
                               Checked="OnOverviewToggled" Unchecked="OnOverviewToggled"
                               ToolTip="Show or hide the Capture Overview minimap under the bottom trend chart (off by default)." />
-
-                    <Button x:Name="RightDockToggle" Content="&#10005; Hist &amp; Log" MinWidth="92" Height="26" Margin="8,0,0,0"
-                            Click="OnToggleRightDock"
-                            Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
-                            ToolTip="Show or hide the right Histograms &amp; Measurement Log studio." />
                 </WrapPanel>
 
                 <TextBlock x:Name="StatusText" Margin="0,5,0,0" FontSize="11" TextWrapping="Wrap"
                            Foreground="{DynamicResource Brush.TextDim}"
-                           Text="Ready — IEEE Std 181-2011 / 1057 + JEDEC JESD65B engine active. Left-drag: 2D Pan · Right-drag: Zoom In/Out · Wheel: Zoom · Double-click: Fit." />
+                           Text="Ready — IEEE Std 181-2011 / 1057 / 1241 / 2414 engine active. Left-drag: 2D Pan · Right-drag: Zoom In/Out · Wheel: Zoom · Double-click: Fit." />
             </StackPanel>
         </Border>
 
+        <!-- ==================== LOWER STUDIO DOCK HEADER RIBBON (RIGHT-ANCHORED DOCK CAPSULE) ==================== -->
+        <Grid Grid.Row="1" Margin="0,0,0,6">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <Border Grid.Column="0" HorizontalAlignment="Left" VerticalAlignment="Center"
+                    Background="#FF191C24" BorderBrush="#FF2D3342" BorderThickness="1" CornerRadius="4" Padding="8,3">
+                <WrapPanel VerticalAlignment="Center">
+                    <TextBlock Text="STANDARDS:" FontSize="10" FontWeight="Bold" Foreground="#FF7CC4FA" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <TextBlock x:Name="StandardsBadgeText" FontSize="10.5" FontFamily="Consolas" Foreground="#FFB8C4D8" VerticalAlignment="Center"
+                               Text="IEEE 181-2011 · IEEE 1057 · IEEE 1241 (SINAD/ENOB) · IEEE 2414 (OLS TIE)" />
+                </WrapPanel>
+            </Border>
+
+            <!-- Right-Edge Cohesive Studio Dock Capsule (Thresholds + Hist & Log grouped together above Right Studio) -->
+            <Border x:Name="StudioDockRibbon" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
+                    Background="#FF1A1E28" BorderBrush="#FF364156" BorderThickness="1" CornerRadius="4" Padding="7,3">
+                <WrapPanel VerticalAlignment="Center">
+                    <TextBlock Text="STUDIO PANELS:" FontSize="10" FontWeight="Bold" Foreground="#FF8EA0BC"
+                               VerticalAlignment="Center" Margin="2,0,7,0" />
+                    <Button x:Name="LeftDockToggle" Content="&#10005; Thresholds" MinWidth="102" Height="24" Margin="0,0,5,0"
+                            Padding="8,1" FontSize="11" FontWeight="SemiBold"
+                            Click="OnToggleLeftDock"
+                            Background="#FF1E2D3D" Foreground="#FFD8EEFF" BorderBrush="#FF3E6B89"
+                            ToolTip="Show or hide the Thresholds, IEEE 181/1057/2414 &amp; Spectral SINAD/ENOB studio." />
+                    <Button x:Name="RightDockToggle" Content="&#10005; Hist &amp; Log" MinWidth="102" Height="24"
+                            Padding="8,1" FontSize="11" FontWeight="SemiBold"
+                            Click="OnToggleRightDock"
+                            Background="#FF1E2D3D" Foreground="#FFD8EEFF" BorderBrush="#FF3E6B89"
+                            ToolTip="Show or hide the Multi-Capture Statistics, Histograms &amp; Pass/Fail Limit Log studio." />
+                </WrapPanel>
+            </Border>
+        </Grid>
+
         <!-- ==================== 3-COLUMN WORKBENCH ==================== -->
-        <Grid Grid.Row="1">
+        <Grid Grid.Row="2">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition x:Name="LeftStudioCol" Width="336" />
                 <ColumnDefinition x:Name="LeftSplitCol" Width="Auto" />
@@ -189,13 +217,15 @@
                             </StackPanel>
                         </GroupBox>
 
-                        <GroupBox Header="IEEE 181 / 1057 &amp; JEDEC MEASUREMENTS" Margin="0,10,0,0">
+                        <GroupBox Header="IEEE 181 / 1057 / 2414 MEASUREMENTS" Margin="0,10,0,0">
                             <Grid Margin="2,4,2,2">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="96" />
+                                    <ColumnDefinition Width="98" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
                                 <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
@@ -251,11 +281,49 @@
                                 <TextBlock Grid.Row="12" Text="AC RMS / Crest:" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2" />
                                 <TextBlock Grid.Row="12" Grid.Column="1" x:Name="AcRmsCrestText" FontFamily="Consolas" Text="—" Margin="0,2" />
 
-                                <TextBlock Grid.Row="13" Text="Jitter (TIE/C2C):" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2" />
-                                <TextBlock Grid.Row="13" Grid.Column="1" x:Name="JitterText" FontFamily="Consolas" Foreground="#FFFFC068" Text="—" Margin="0,2" TextWrapping="Wrap" />
+                                <TextBlock Grid.Row="13" Text="Cycle μ / RMS:" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2"
+                                           ToolTip="Exact integer-period sub-sample piecewise-linear Cycle Mean and Cycle RMS (zero fractional-cycle bias)." />
+                                <TextBlock Grid.Row="13" Grid.Column="1" x:Name="CycleMomentsText" FontFamily="Consolas" Foreground="#FFA5F3FC" Text="—" Margin="0,2" TextWrapping="Wrap" />
 
-                                <TextBlock Grid.Row="14" Text="Gate / Cycles:" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2" />
-                                <TextBlock Grid.Row="14" Grid.Column="1" x:Name="CycleSummaryText" FontFamily="Consolas" Text="—" Margin="0,2" TextWrapping="Wrap" />
+                                <TextBlock Grid.Row="14" Text="Cycle σ / Area:" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2"
+                                           ToolTip="Integer-period AC RMS (σ) and single-cycle integral area ∫v(t)dt in Volt-seconds." />
+                                <TextBlock Grid.Row="14" Grid.Column="1" x:Name="PulseAreaText" FontFamily="Consolas" Text="—" Margin="0,2" TextWrapping="Wrap" />
+
+                                <TextBlock Grid.Row="15" Text="Jitter (TIE/C2C):" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2"
+                                           ToolTip="IEEE Std 2414 OLS clock-recovered TIE phase jitter, JEDEC Period jitter, and Cycle-to-Cycle jitter." />
+                                <TextBlock Grid.Row="15" Grid.Column="1" x:Name="JitterText" FontFamily="Consolas" Foreground="#FFFFC068" Text="—" Margin="0,2" TextWrapping="Wrap" />
+
+                                <TextBlock Grid.Row="16" Text="Gate / Cycles:" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2" />
+                                <TextBlock Grid.Row="16" Grid.Column="1" x:Name="CycleSummaryText" FontFamily="Consolas" Text="—" Margin="0,2" TextWrapping="Wrap" />
+                            </Grid>
+                        </GroupBox>
+
+                        <GroupBox Header="DYNAMIC SPECTRAL QUALITY (IEEE 1241 / 1057)" Margin="0,10,0,0">
+                            <Grid Margin="2,4,2,2">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="98" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <TextBlock Grid.Row="0" Text="SINAD / ENOB:" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2"
+                                           ToolTip="IEEE Std 1241-2010 Signal-to-Noise-and-Distortion ratio and Effective Number of Bits: (SINAD - 1.7609) / 6.0206." />
+                                <TextBlock Grid.Row="0" Grid.Column="1" x:Name="SinadEnobText" FontFamily="Consolas" FontWeight="SemiBold" Foreground="#FF8CE99A" Text="—" Margin="0,2" TextWrapping="Wrap" />
+
+                                <TextBlock Grid.Row="1" Text="THD / SNR:" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2"
+                                           ToolTip="Total Harmonic Distortion (H2..H10) and harmonic-excluded Signal-to-Noise Ratio." />
+                                <TextBlock Grid.Row="1" Grid.Column="1" x:Name="ThdSnrText" FontFamily="Consolas" Text="—" Margin="0,2" TextWrapping="Wrap" />
+
+                                <TextBlock Grid.Row="2" Text="SFDR / Spur:" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2"
+                                           ToolTip="Spurious-Free Dynamic Range (dBc) and dominant non-carrier spur frequency." />
+                                <TextBlock Grid.Row="2" Grid.Column="1" x:Name="SfdrSpurText" FontFamily="Consolas" Text="—" Margin="0,2" TextWrapping="Wrap" />
+
+                                <TextBlock Grid.Row="3" Text="Carrier / FFT:" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2" />
+                                <TextBlock Grid.Row="3" Grid.Column="1" x:Name="SpectralMetaText" FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" Text="—" Margin="0,2" TextWrapping="Wrap" />
                             </Grid>
                         </GroupBox>
 
@@ -312,10 +380,12 @@
                                 <ComboBoxItem Content="fall" />
                                 <ComboBoxItem Content="slew +" />
                                 <ComboBoxItem Content="slew -" />
+                                <ComboBoxItem Content="tie jitter" />
                                 <ComboBoxItem Content="c2c jitter" />
                                 <ComboBoxItem Content="vpp" />
                                 <ComboBoxItem Content="mean" />
                                 <ComboBoxItem Content="rms" />
+                                <ComboBoxItem Content="area" />
                             </ComboBox>
 
                             <TextBlock Text="X-Axis:" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}" />
@@ -351,12 +421,50 @@
                           HorizontalAlignment="Center" VerticalAlignment="Stretch"
                           Background="#FF3A3A42" />
 
-            <!-- ==================== RIGHT SCROLLABLE STUDIO: Histograms + Measurement Log ==================== -->
+            <!-- ==================== RIGHT SCROLLABLE STUDIO: Multi-Capture Stats + Histograms + Log ==================== -->
             <Border x:Name="RightStudioPanel" Grid.Column="4"
                     Background="#FF20222A" BorderBrush="#FF343846" BorderThickness="1" CornerRadius="4">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="8">
-                        <GroupBox Header="VERTICAL HISTOGRAM — VOLTAGE (V)">
+                        <GroupBox x:Name="MultiCaptureStatsGroup" Header="ACQUISITION STATISTICS (&#956; / &#963; / MIN / MAX)">
+                            <StackPanel>
+                                <Grid Margin="0,2,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ComboBox x:Name="StatsMetricCombo" Height="23" SelectedIndex="0"
+                                              SelectionChanged="OnStatsMetricChanged"
+                                              ToolTip="Inspect Welford multi-capture μ, σ, Min, Max, and drift across all acquisitions since last reset.">
+                                        <ComboBoxItem Content="Frequency (Hz)" IsSelected="True" />
+                                        <ComboBoxItem Content="Period (s)" />
+                                        <ComboBoxItem Content="Duty (%)" />
+                                        <ComboBoxItem Content="Rise Time (s)" />
+                                        <ComboBoxItem Content="Fall Time (s)" />
+                                        <ComboBoxItem Content="Vpp (V)" />
+                                        <ComboBoxItem Content="Cycle RMS (V)" />
+                                        <ComboBoxItem Content="AC RMS (V)" />
+                                        <ComboBoxItem Content="Overshoot + (%)" />
+                                        <ComboBoxItem Content="TIE Jitter RMS (s)" />
+                                        <ComboBoxItem Content="C2C Jitter RMS (s)" />
+                                        <ComboBoxItem Content="SINAD (dB)" />
+                                        <ComboBoxItem Content="ENOB (bits)" />
+                                    </ComboBox>
+                                    <Button x:Name="ResetStatsButton" Grid.Column="1" Content="Reset Stats"
+                                            Height="23" Padding="7,1" Margin="5,0,0,0"
+                                            Click="OnResetCaptureStats"
+                                            ToolTip="Reset multi-capture Welford statistics (N, μ, σ, Min, Max)." />
+                                </Grid>
+                                <Border Background="#FF171A22" BorderBrush="#FF2C3242" BorderThickness="1"
+                                        CornerRadius="3" Padding="6,5" Margin="0,6,0,0">
+                                    <TextBlock x:Name="CaptureStatsText" FontFamily="Consolas" FontSize="10.8"
+                                               Foreground="#FFD8E4F8" TextWrapping="Wrap"
+                                               Text="N = 0 captures — run Capture or ● Live" />
+                                </Border>
+                            </StackPanel>
+                        </GroupBox>
+
+                        <GroupBox Header="VERTICAL HISTOGRAM — VOLTAGE (V)" Margin="0,10,0,0">
                             <StackPanel>
                                 <Border BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" Height="130" Margin="0,2,0,0">
                                     <Canvas x:Name="VerticalCanvas" SizeChanged="OnCanvasSizeChanged" />
@@ -385,7 +493,7 @@
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Text="Metric:" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}" />
                                     <ComboBox x:Name="LogTargetCombo" Grid.Column="1" SelectedIndex="0"
-                                              ToolTip="Choose which IEEE / JEDEC measurement(s) to append and test against Min/Max pass-fail limits.">
+                                              ToolTip="Choose which IEEE / JEDEC / Spectral measurement(s) to append and test against Min/Max pass-fail limits.">
                                         <ComboBoxItem Content="All Core Pulse Metrics" IsSelected="True" />
                                         <ComboBoxItem Content="Frequency (Hz)" />
                                         <ComboBoxItem Content="Period (s)" />
@@ -396,6 +504,10 @@
                                         <ComboBoxItem Content="AC RMS (V)" />
                                         <ComboBoxItem Content="Overshoot + (%)" />
                                         <ComboBoxItem Content="C2C Jitter RMS (s)" />
+                                        <ComboBoxItem Content="Cycle RMS (V)" />
+                                        <ComboBoxItem Content="TIE Jitter RMS (s)" />
+                                        <ComboBoxItem Content="SINAD (dB)" />
+                                        <ComboBoxItem Content="ENOB (bits)" />
                                     </ComboBox>
                                 </Grid>
 

@@ -53,6 +53,7 @@ namespace Enf.OcsFFT.Charting.Views
         private sealed class SlotConfig
         {
             public bool Visible;
+            public bool ShowMidline;
             public double VoltsPerDiv;
             public double YPosDiv;
             public double XOffsetSec;
@@ -63,9 +64,12 @@ namespace Enf.OcsFFT.Charting.Views
         private readonly FastLineRenderableSeries[] _series = new FastLineRenderableSeries[TotalSlotCount];
         private readonly XyDataSeries<double, double>[] _dataSeries = new XyDataSeries<double, double>[TotalSlotCount];
         private readonly SlotConfig[] _slots = new SlotConfig[TotalSlotCount];
+        private readonly List<AnnotationBase> _midlineAnnotations = new List<AnnotationBase>();
 
         // Retained raw data for zero-latency per-signal V/div, YPos, XPos & viewport LOD
         private readonly double[][] _analogRaw = new double[AnalogCount][];
+        private readonly double[] _analogMidVolts = new double[AnalogCount];
+        private readonly bool[] _hasAnalogMid = new bool[AnalogCount];
         private double _analogRateHz;
         private double _analogSkewSec;
 
@@ -75,6 +79,8 @@ namespace Enf.OcsFFT.Charting.Views
         private int _digitalSegmentOff;
 
         private readonly double[][] _mathRaw = new double[MathCount][];
+        private readonly double[] _mathMidVolts = new double[MathCount];
+        private readonly bool[] _hasMathMid = new bool[MathCount];
         private double _mathRateHz;
 
         private double _captureSpanSec = 0.001;
@@ -282,8 +288,121 @@ namespace Enf.OcsFFT.Charting.Views
             }
             _series[slot].IsVisible = visible;
             EmitSingleSlotForViewport(slot);
+            RedrawMidlines();
             RedrawBadges();
             UpdateCursorHud();
+        }
+
+        public void SetSlotMidlineVisible(int slot, bool showMidline)
+        {
+            if (slot < 0 || slot >= TotalSlotCount) return;
+            _slots[slot].ShowMidline = showMidline;
+            RedrawMidlines();
+        }
+
+        public bool IsSlotMidlineVisible(int slot)
+        {
+            if (slot < 0 || slot >= TotalSlotCount) return false;
+            return _slots[slot].ShowMidline;
+        }
+
+        public bool TryGetSlotMidlineDiv(int slot, out double yMidDiv, out double midOffsetDiv, out double midVolts)
+        {
+            yMidDiv = 0.0;
+            midOffsetDiv = 0.0;
+            midVolts = 0.0;
+            if (slot < 0 || slot >= TotalSlotCount) return false;
+            SlotConfig cfg = _slots[slot];
+            if (slot < FirstDigitalSlot)
+            {
+                midVolts = _hasAnalogMid[slot] ? _analogMidVolts[slot] : 0.0;
+                midOffsetDiv = midVolts / Math.Max(1e-9, cfg.VoltsPerDiv);
+                yMidDiv = cfg.YPosDiv + midOffsetDiv;
+                return true;
+            }
+            if (slot < FirstMathSlot)
+            {
+                midVolts = 1.65;
+                double heightDiv = Math.Max(0.18, Math.Min(3.5, 3.3 / Math.Max(0.1, cfg.VoltsPerDiv)));
+                midOffsetDiv = 0.5 * heightDiv;
+                yMidDiv = cfg.YPosDiv + midOffsetDiv;
+                return true;
+            }
+            int m = slot - FirstMathSlot;
+            midVolts = (m >= 0 && m < MathCount && _hasMathMid[m]) ? _mathMidVolts[m] : 0.0;
+            midOffsetDiv = midVolts / Math.Max(1e-9, cfg.VoltsPerDiv);
+            yMidDiv = cfg.YPosDiv + midOffsetDiv;
+            return true;
+        }
+
+        private static string FormatMidVoltsTag(double volts)
+        {
+            double av = Math.Abs(volts);
+            if (av >= 1.0 || av == 0.0)
+            {
+                return volts.ToString("0.###", CultureInfo.InvariantCulture) + " V";
+            }
+            if (av >= 1e-3)
+            {
+                return (volts * 1e3).ToString("0.##", CultureInfo.InvariantCulture) + " mV";
+            }
+            return (volts * 1e6).ToString("0.#", CultureInfo.InvariantCulture) + " \u00b5V";
+        }
+
+        private void RedrawMidlines()
+        {
+            if (Chart == null || Chart.Annotations == null) return;
+            for (int i = 0; i < _midlineAnnotations.Count; i++)
+            {
+                Chart.Annotations.Remove(_midlineAnnotations[i]);
+            }
+            _midlineAnnotations.Clear();
+
+            for (int slot = 0; slot < TotalSlotCount; slot++)
+            {
+                SlotConfig cfg = _slots[slot];
+                if (cfg == null || !cfg.Visible || !cfg.ShowMidline) continue;
+
+                double yMidDiv;
+                double midOffsetDiv;
+                double midVolts;
+                if (!TryGetSlotMidlineDiv(slot, out yMidDiv, out midOffsetDiv, out midVolts)) continue;
+
+                Color c = cfg.BadgeColor;
+                var lineBrush = new SolidColorBrush(Color.FromArgb(0xCC, c.R, c.G, c.B));
+                lineBrush.Freeze();
+                var textBrush = new SolidColorBrush(c);
+                textBrush.Freeze();
+
+                var hLine = new HorizontalLineAnnotation
+                {
+                    Y1 = yMidDiv,
+                    Stroke = lineBrush,
+                    StrokeThickness = 1.25,
+                    StrokeDashArray = new DoubleCollection { 5, 3 },
+                    IsEditable = false
+                };
+                string tagText = slot >= FirstDigitalSlot && slot < FirstMathSlot
+                    ? (cfg.Label + " mid")
+                    : (cfg.Label + " mid " + FormatMidVoltsTag(midVolts));
+                var tag = new TextAnnotation
+                {
+                    CoordinateMode = AnnotationCoordinateMode.RelativeX,
+                    X1 = 0.988,
+                    Y1 = yMidDiv,
+                    Text = tagText,
+                    Foreground = textBrush,
+                    Background = CursorChipBg,
+                    FontSize = 10.0,
+                    HorizontalAnchorPoint = HorizontalAnchorPoint.Right,
+                    VerticalAnchorPoint = VerticalAnchorPoint.Center,
+                    IsEditable = false
+                };
+                Chart.Annotations.Add(hLine);
+                Chart.Annotations.Add(tag);
+                _midlineAnnotations.Add(hLine);
+                _midlineAnnotations.Add(tag);
+            }
         }
 
         public bool IsSlotVisible(int slot)
@@ -348,9 +467,23 @@ namespace Enf.OcsFFT.Charting.Views
                 ? analogSkewSec : 0.0;
             for (int ch = 0; ch < AnalogCount; ch++)
             {
-                _analogRaw[ch] = (channels != null && ch < channels.Length) ? channels[ch] : null;
+                double[] chData = (channels != null && ch < channels.Length) ? channels[ch] : null;
+                _analogRaw[ch] = chData;
+                if (chData != null && chData.Length > 0)
+                {
+                    double mid;
+                    ComputePeakToPeak(chData, out mid);
+                    _analogMidVolts[ch] = mid;
+                    _hasAnalogMid[ch] = true;
+                }
+                else
+                {
+                    _analogMidVolts[ch] = 0.0;
+                    _hasAnalogMid[ch] = false;
+                }
             }
             RecomputeCaptureSpan();
+            RedrawMidlines();
         }
 
         public void SetDigitalData(uint[] words, double sampleRateHz, int segmentLength, int segmentOffset)
@@ -363,12 +496,25 @@ namespace Enf.OcsFFT.Charting.Views
                 ? (((segmentOffset % _digitalSegmentLen) + _digitalSegmentLen) % _digitalSegmentLen)
                 : 0;
             RecomputeCaptureSpan();
+            RedrawMidlines();
         }
 
         public void SetMathSlotData(int mathIndex, double[] samples, double sampleRateHz, string label)
         {
             if (mathIndex < 0 || mathIndex >= MathCount) return;
             _mathRaw[mathIndex] = samples;
+            if (samples != null && samples.Length > 0)
+            {
+                double mid;
+                ComputePeakToPeak(samples, out mid);
+                _mathMidVolts[mathIndex] = mid;
+                _hasMathMid[mathIndex] = true;
+            }
+            else
+            {
+                _mathMidVolts[mathIndex] = 0.0;
+                _hasMathMid[mathIndex] = false;
+            }
             if (sampleRateHz > 0.0 && !double.IsNaN(sampleRateHz) && !double.IsInfinity(sampleRateHz))
             {
                 _mathRateHz = sampleRateHz;
@@ -380,6 +526,7 @@ namespace Enf.OcsFFT.Charting.Views
             }
             RecomputeCaptureSpan();
             EmitSingleSlotForViewport(slot);
+            RedrawMidlines();
             RedrawBadges();
         }
 
@@ -400,14 +547,18 @@ namespace Enf.OcsFFT.Charting.Views
         /// inside their upper/mid graticule bands with comfortable vertical headroom.</summary>
         public void AutoScaleVisibleAnalogWithHeadroom()
         {
-            double[] niceSteps = new double[] { 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0 };
+            double[] niceSteps = new double[]
+            {
+                0.0001, 0.0002, 0.0005, 0.001, 0.002, 0.005,
+                0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0
+            };
             double mid;
             for (int ch = 0; ch < AnalogCount; ch++)
             {
                 if (!_slots[ch].Visible || _analogRaw[ch] == null || _analogRaw[ch].Length == 0) continue;
                 double vpp = ComputePeakToPeak(_analogRaw[ch], out mid);
                 double targetDivSpan = 2.0; // occupy ~2.0 div out of 8.8 div -> plentiful headroom
-                double rawVpd = Math.Max(0.01, vpp / targetDivSpan);
+                double rawVpd = Math.Max(0.0001, vpp / targetDivSpan);
                 double chosen = niceSteps[niceSteps.Length - 1];
                 for (int k = 0; k < niceSteps.Length; k++)
                 {
@@ -420,7 +571,7 @@ namespace Enf.OcsFFT.Charting.Views
                 int slot = FirstMathSlot + m;
                 if (!_slots[slot].Visible || _mathRaw[m] == null || _mathRaw[m].Length == 0) continue;
                 double vpp = ComputePeakToPeak(_mathRaw[m], out mid);
-                double rawVpd = Math.Max(0.01, vpp / 1.8);
+                double rawVpd = Math.Max(0.0001, vpp / 1.8);
                 double chosen = niceSteps[niceSteps.Length - 1];
                 for (int k = 0; k < niceSteps.Length; k++)
                 {
@@ -429,6 +580,7 @@ namespace Enf.OcsFFT.Charting.Views
                 _slots[slot].VoltsPerDiv = chosen;
             }
             EmitAllSlotsForViewport();
+            RedrawMidlines();
             RedrawBadges();
             UpdateCursorHud();
         }
@@ -1070,6 +1222,7 @@ namespace Enf.OcsFFT.Charting.Views
                 WatchCursor(_yLine2, AnnotationBase.Y1Property);
             }
 
+            RedrawMidlines();
             UpdateCursorHud();
         }
 

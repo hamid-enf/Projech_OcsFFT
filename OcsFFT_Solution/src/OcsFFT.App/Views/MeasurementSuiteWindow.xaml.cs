@@ -55,6 +55,45 @@ namespace Enf.OcsFFT.App.Views
         private const int SrcEnfcap = 4;
         private const int SrcJitterDemo = 5;
         private const int SrcRingingDemo = 6;
+        private const int SrcAdcSineDemo = 7;
+        private const int StatMetricCount = 13;
+
+        private sealed class WelfordMetricAccumulator
+        {
+            public int Count;
+            public double Last = double.NaN;
+            public double Mean;
+            public double M2;
+            public double Min = double.PositiveInfinity;
+            public double Max = double.NegativeInfinity;
+
+            public void Push(double v)
+            {
+                if (double.IsNaN(v) || double.IsInfinity(v)) return;
+                Last = v;
+                Count++;
+                if (v < Min) Min = v;
+                if (v > Max) Max = v;
+                double delta = v - Mean;
+                Mean += delta / Count;
+                M2 += delta * (v - Mean);
+            }
+
+            public double StdDev
+            {
+                get { return Count > 1 ? Math.Sqrt(Math.Max(0.0, M2 / Count)) : 0.0; }
+            }
+
+            public void Reset()
+            {
+                Count = 0;
+                Last = double.NaN;
+                Mean = 0.0;
+                M2 = 0.0;
+                Min = double.PositiveInfinity;
+                Max = double.NegativeInfinity;
+            }
+        }
 
         private ScopeTapHub.Tap _tap;
         private DispatcherTimer _liveTimer;
@@ -71,6 +110,15 @@ namespace Enf.OcsFFT.App.Views
         private bool _isDefault10_50_90 = true;
         private DeepMeasureResult _deep;
         private IeeePulseReport _ieee;
+        private IeeeSpectralReport _spectral;
+        private readonly WelfordMetricAccumulator[] _statAccums = CreateStatAccumulators();
+
+        private static WelfordMetricAccumulator[] CreateStatAccumulators()
+        {
+            var arr = new WelfordMetricAccumulator[StatMetricCount];
+            for (int i = 0; i < arr.Length; i++) arr[i] = new WelfordMetricAccumulator();
+            return arr;
+        }
 
         private WaveHistogram _cachedVertHist;
         private WaveHistogram _cachedHorizHist;
@@ -163,6 +211,21 @@ namespace Enf.OcsFFT.App.Views
                 : IeeeReferenceMode.Ieee181TopBase;
         }
 
+        private static void StyleStudioDockButton(Button btn, bool open, string title)
+        {
+            if (btn == null) return;
+            btn.Content = (open ? "\u2715 " : "\u2630 ") + title;
+            btn.Background = new SolidColorBrush(open
+                ? Color.FromRgb(0x1E, 0x2D, 0x3D)
+                : Color.FromRgb(0x23, 0x26, 0x32));
+            btn.Foreground = new SolidColorBrush(open
+                ? Color.FromRgb(0xD8, 0xEE, 0xFF)
+                : Color.FromRgb(0x9C, 0xA8, 0xBE));
+            btn.BorderBrush = new SolidColorBrush(open
+                ? Color.FromRgb(0x3E, 0x6B, 0x89)
+                : Color.FromRgb(0x36, 0x3C, 0x4E));
+        }
+
         private void OnToggleLeftDock(object sender, RoutedEventArgs e)
         {
             if (LeftStudioPanel == null) return;
@@ -172,7 +235,7 @@ namespace Enf.OcsFFT.App.Views
             LeftStudioSplitter.Visibility = LeftStudioPanel.Visibility;
             LeftSplitCol.Width = open ? GridLength.Auto : new GridLength(0);
             LeftStudioCol.Width = open ? _leftDockWidth : new GridLength(0);
-            LeftDockToggle.Content = open ? "\u2715 Thresholds" : "\u2630 Thresholds";
+            StyleStudioDockButton(LeftDockToggle, open, "Thresholds");
         }
 
         private void OnToggleRightDock(object sender, RoutedEventArgs e)
@@ -184,7 +247,7 @@ namespace Enf.OcsFFT.App.Views
             RightStudioSplitter.Visibility = RightStudioPanel.Visibility;
             RightSplitCol.Width = open ? GridLength.Auto : new GridLength(0);
             RightStudioCol.Width = open ? _rightDockWidth : new GridLength(0);
-            RightDockToggle.Content = open ? "\u2715 Hist & Log" : "\u2630 Hist & Log";
+            StyleStudioDockButton(RightDockToggle, open, "Hist & Log");
         }
 
         private void OnOverviewToggled(object sender, RoutedEventArgs e)
@@ -319,6 +382,7 @@ namespace Enf.OcsFFT.App.Views
             }
             if (src == SrcJitterDemo) return DemoFs;
             if (src == SrcRingingDemo) return 1000000.0;
+            if (src == SrcAdcSineDemo) return 100000.0;
             return _sampleRateHz > 0 ? _sampleRateHz : DemoFs;
         }
 
@@ -385,6 +449,7 @@ namespace Enf.OcsFFT.App.Views
         {
             if (!IsLoaded || SourceCombo == null) return;
             int idx = SourceCombo.SelectedIndex;
+            ResetAllStatAccumulators();
             if (EnfcapChannelCombo != null && idx != SrcEnfcap)
             {
                 EnfcapChannelCombo.Visibility = Visibility.Collapsed;
@@ -511,6 +576,18 @@ namespace Enf.OcsFFT.App.Views
                     + " samples (" + EngineeringFormat.Format(_samples.Length / _sampleRateHz, "s") + ") @ "
                     + EngineeringFormat.Format(_sampleRateHz, "S/s") + " — " + _sourceLabel;
                 MaybeAutoLog();
+                return;
+            }
+
+            if (mode == SrcAdcSineDemo)
+            {
+                int wantSine;
+                if (!TryResolveRequestedSamples(100000.0, interactiveErrors, out wantSine)) return;
+                LoadSyntheticAdcSineDemo(wantSine, preserveZoom: preserveZoomOnLive);
+                StatusText.Text = "Captured " + _samples.Length.ToString("N0", CultureInfo.InvariantCulture)
+                    + " samples (" + EngineeringFormat.Format(_samples.Length / _sampleRateHz, "s") + ") @ "
+                    + EngineeringFormat.Format(_sampleRateHz, "S/s") + " — " + _sourceLabel;
+                MaybeAutoLog();
             }
         }
 
@@ -592,6 +669,32 @@ namespace Enf.OcsFFT.App.Views
             _samples = samples;
             _sampleRateHz = fs;
             _sourceLabel = "Demo IEEE-181 3.3V Ringing Clock";
+            RenderFullCapture(fitWaveform: !preserveZoom);
+        }
+
+        private void LoadSyntheticAdcSineDemo(int sampleCount, bool preserveZoom)
+        {
+            const double fs = 100000.0; // 100 kS/s -> 1.015625 kHz coherent/non-integer tone
+            const double f0 = 1015.625;
+            const double fullScaleVpp = 3.30;
+            const double lsb = fullScaleVpp / 4096.0; // Ideal 12-bit ADC quantization step
+            var samples = new double[sampleCount];
+            double phase0 = _liveMeasuring ? (DateTime.UtcNow.Millisecond * 0.006283185) : 0.17;
+            double twoPiF = 2.0 * Math.PI * f0 / fs;
+            for (int n = 0; n < sampleCount; n++)
+            {
+                double ph = twoPiF * n + phase0;
+                double analog = 1.65
+                    + 1.62 * Math.Sin(ph)
+                    + 0.00020 * Math.Sin(3.0 * ph + 0.4); // ~-78 dBc H3 distortion
+                double code = Math.Round((analog / lsb));
+                if (code < 0.0) code = 0.0;
+                else if (code > 4095.0) code = 4095.0;
+                samples[n] = code * lsb;
+            }
+            _samples = samples;
+            _sampleRateHz = fs;
+            _sourceLabel = "Demo IEEE-1241 12-Bit ADC Sine";
             RenderFullCapture(fitWaveform: !preserveZoom);
         }
 
@@ -678,6 +781,7 @@ namespace Enf.OcsFFT.App.Views
                 ? ("CH" + (chIdx + 1).ToString(CultureInfo.InvariantCulture))
                 : aCh.Name;
             _sourceLabel = _loadedFileName + " (" + name + ")";
+            ResetAllStatAccumulators();
 
             RenderFullCapture(fitWaveform: true);
             StatusText.Text = "Loaded " + _samples.Length.ToString("N0", CultureInfo.InvariantCulture)
@@ -902,6 +1006,8 @@ namespace Enf.OcsFFT.App.Views
             }
 
             RefreshMeasurementsOnly();
+            AccumulateCaptureStatistics();
+            UpdateCaptureStatsCard();
         }
 
         private void RefreshMeasurementsOnly()
@@ -915,21 +1021,113 @@ namespace Enf.OcsFFT.App.Views
             if (gateStart == 0 && gateEnd == _samples.Length - 1)
             {
                 _ieee = IeeePulseMetrics.Analyze(_samples, _sampleRateHz, _thresholds, refMode);
+                _spectral = IeeePulseMetrics.AnalyzeSpectralQuality(_samples, _sampleRateHz);
             }
             else
             {
                 _ieee = IeeePulseMetrics.Analyze(_samples, _sampleRateHz, gateStart, gateEnd, _thresholds, refMode);
+                _spectral = IeeePulseMetrics.AnalyzeSpectralQuality(_samples, _sampleRateHz, gateStart, gateEnd);
             }
 
             UpdateWaveformGuides();
-            UpdateLeftMeasurements(_ieee);
+            UpdateLeftMeasurements(_ieee, _spectral);
             UpdateRainflow(gateStart, gateEnd);
             UpdateHistograms(gateStart, gateEnd);
+            UpdateCaptureStatsCard();
             RefreshLogReadout();
             UpdateTrend();
         }
 
-        private void UpdateLeftMeasurements(IeeePulseReport r)
+        private void ResetAllStatAccumulators()
+        {
+            for (int i = 0; i < _statAccums.Length; i++)
+            {
+                _statAccums[i].Reset();
+            }
+            UpdateCaptureStatsCard();
+        }
+
+        private void OnResetCaptureStats(object sender, RoutedEventArgs e)
+        {
+            ResetAllStatAccumulators();
+            if (_ieee != null)
+            {
+                AccumulateCaptureStatistics();
+                UpdateCaptureStatsCard();
+            }
+            StatusText.Text = "Multi-capture Welford statistics (μ / σ / Min / Max / N) reset.";
+        }
+
+        private void OnStatsMetricChanged(object sender, SelectionChangedEventArgs e)
+        {
+            UpdateCaptureStatsCard();
+        }
+
+        private void AccumulateCaptureStatistics()
+        {
+            if (_ieee == null) return;
+            _statAccums[0].Push(_ieee.MeanFrequencyHz);
+            _statAccums[1].Push(_ieee.MeanPeriodSeconds);
+            _statAccums[2].Push(double.IsNaN(_ieee.MeanDuty) ? double.NaN : (_ieee.MeanDuty * 100.0));
+            _statAccums[3].Push(_ieee.MeanRiseSeconds);
+            _statAccums[4].Push(_ieee.MeanFallSeconds);
+            _statAccums[5].Push(_ieee.Vpp);
+            _statAccums[6].Push(double.IsNaN(_ieee.CycleRms) ? _ieee.Rms : _ieee.CycleRms);
+            _statAccums[7].Push(_ieee.AcRms);
+            _statAccums[8].Push(_ieee.OvershootPosPercent);
+            _statAccums[9].Push(_ieee.TieRmsSeconds);
+            _statAccums[10].Push(_ieee.C2CJitterRmsSeconds);
+            if (_spectral != null && _spectral.IsValid)
+            {
+                _statAccums[11].Push(_spectral.SinadDb);
+                _statAccums[12].Push(_spectral.Enob);
+            }
+        }
+
+        private static string FormatStatMetricValue(int idx, double val)
+        {
+            if (double.IsNaN(val) || double.IsInfinity(val)) return "—";
+            switch (idx)
+            {
+                case 0: return EngineeringFormat.Format(val, "Hz");
+                case 1:
+                case 3:
+                case 4:
+                case 9:
+                case 10: return FormatSeconds(Math.Abs(val));
+                case 2:
+                case 8: return val.ToString("0.###", CultureInfo.InvariantCulture) + " %";
+                case 5: return EngineeringFormat.Format(val, "Vpp");
+                case 6: return EngineeringFormat.Format(val, "Vrms");
+                case 7: return EngineeringFormat.Format(val, "V");
+                case 11: return val.ToString("0.##", CultureInfo.InvariantCulture) + " dB";
+                case 12: return val.ToString("0.###", CultureInfo.InvariantCulture) + " bits";
+                default: return val.ToString("0.#####", CultureInfo.InvariantCulture);
+            }
+        }
+
+        private void UpdateCaptureStatsCard()
+        {
+            if (CaptureStatsText == null) return;
+            int idx = StatsMetricCombo != null ? StatsMetricCombo.SelectedIndex : 0;
+            if (idx < 0 || idx >= _statAccums.Length) idx = 0;
+            WelfordMetricAccumulator acc = _statAccums[idx];
+            if (acc.Count <= 0)
+            {
+                CaptureStatsText.Text = "N = 0 valid acquisitions for selected metric";
+                return;
+            }
+            double span = acc.Max - acc.Min;
+            CaptureStatsText.Text = "N = " + acc.Count.ToString("N0", CultureInfo.InvariantCulture)
+                + "  \u00b7  Now " + FormatStatMetricValue(idx, acc.Last)
+                + "\r\n\u03bc = " + FormatStatMetricValue(idx, acc.Mean)
+                + "  \u00b7  \u03c3 = " + FormatStatMetricValue(idx, acc.StdDev)
+                + "\r\nMin " + FormatStatMetricValue(idx, acc.Min)
+                + "  \u00b7  Max " + FormatStatMetricValue(idx, acc.Max)
+                + " (\u0394 " + FormatStatMetricValue(idx, span) + ")";
+        }
+
+        private void UpdateLeftMeasurements(IeeePulseReport r, IeeeSpectralReport s)
         {
             if (r == null) return;
 
@@ -998,18 +1196,32 @@ namespace Enf.OcsFFT.App.Views
                         ? "—"
                         : r.CrestFactor.ToString("0.###", CultureInfo.InvariantCulture));
             }
+            if (CycleMomentsText != null)
+            {
+                CycleMomentsText.Text = (double.IsNaN(r.CycleMean) || double.IsNaN(r.CycleRms))
+                    ? "need \u2265 1 cycle"
+                    : (EngineeringFormat.Format(r.CycleMean, "V")
+                        + "  /  " + EngineeringFormat.Format(r.CycleRms, "Vrms"));
+            }
+            if (PulseAreaText != null)
+            {
+                PulseAreaText.Text = (double.IsNaN(r.CycleAcRms) || double.IsNaN(r.PulseAreaVoltSeconds))
+                    ? "—"
+                    : (EngineeringFormat.Format(r.CycleAcRms, "V\u03c3")
+                        + "  \u00b7  " + EngineeringFormat.Format(r.PulseAreaVoltSeconds, "V\u00b7s"));
+            }
             if (JitterText != null)
             {
                 if (r.CycleCount < 2 || double.IsNaN(r.PeriodJitterRmsSeconds))
                 {
-                    JitterText.Text = r.CycleCount == 1 ? "need ≥ 2 cycles" : "—";
+                    JitterText.Text = r.CycleCount == 1 ? "need \u2265 2 cycles" : "—";
                 }
                 else
                 {
-                    JitterText.Text = "TIE\u03c3 " + FormatSeconds(r.PeriodJitterRmsSeconds)
-                        + " (pp " + FormatSeconds(r.PeriodJitterPpSeconds) + ") · C2C "
-                        + FormatSeconds(r.C2CJitterRmsSeconds)
-                        + " (pp " + FormatSeconds(r.C2CJitterPpSeconds) + ")";
+                    JitterText.Text = "TIE\u03c3 " + FormatSeconds(r.TieRmsSeconds)
+                        + " (pp " + FormatSeconds(r.TiePpSeconds) + ")"
+                        + " \u00b7 Per\u03c3 " + FormatSeconds(r.PeriodJitterRmsSeconds)
+                        + " \u00b7 C2C\u03c3 " + FormatSeconds(r.C2CJitterRmsSeconds);
                 }
             }
             if (CycleSummaryText != null)
@@ -1022,6 +1234,40 @@ namespace Enf.OcsFFT.App.Views
                 CycleSummaryText.Text = r.CycleCount.ToString("N0", CultureInfo.InvariantCulture)
                     + " cyc · " + r.SampleCount.ToString("N0", CultureInfo.InvariantCulture)
                     + " pts · " + gateTag;
+            }
+
+            if (SinadEnobText != null)
+            {
+                if (s == null || !s.IsValid)
+                {
+                    SinadEnobText.Text = "need \u2265 64 AC samples";
+                    if (ThdSnrText != null) ThdSnrText.Text = "—";
+                    if (SfdrSpurText != null) SfdrSpurText.Text = "—";
+                    if (SpectralMetaText != null) SpectralMetaText.Text = "—";
+                }
+                else
+                {
+                    SinadEnobText.Text = s.SinadDb.ToString("0.##", CultureInfo.InvariantCulture)
+                        + " dB  \u00b7  " + s.Enob.ToString("0.##", CultureInfo.InvariantCulture) + " bits";
+                    if (ThdSnrText != null)
+                    {
+                        string thdStr = s.ThdDb <= -135.0
+                            ? "< -135 dB"
+                            : (s.ThdDb.ToString("0.#", CultureInfo.InvariantCulture) + " dB ("
+                                + s.ThdPercent.ToString("0.####", CultureInfo.InvariantCulture) + "%)");
+                        ThdSnrText.Text = thdStr + "  \u00b7  SNR " + s.SnrDb.ToString("0.#", CultureInfo.InvariantCulture) + " dB";
+                    }
+                    if (SfdrSpurText != null)
+                    {
+                        SfdrSpurText.Text = s.SfdrDb.ToString("0.#", CultureInfo.InvariantCulture)
+                            + " dBc @ " + EngineeringFormat.Format(s.SpurHz, "Hz");
+                    }
+                    if (SpectralMetaText != null)
+                    {
+                        SpectralMetaText.Text = "f\u2080 " + EngineeringFormat.Format(s.FundamentalHz, "Hz")
+                            + " \u00b7 " + s.FftLength.ToString("N0", CultureInfo.InvariantCulture) + "-pt BH4";
+                    }
+                }
             }
         }
 
@@ -1202,6 +1448,8 @@ namespace Enf.OcsFFT.App.Views
                     yTitle = "Slew + (V/s)"; statUnit = "V/s"; break;
                 case "slew -":
                     yTitle = "Slew − (V/s)"; statUnit = "V/s"; break;
+                case "tie jitter":
+                    yTitle = "TIE Phase Error (s)"; statUnit = "s"; break;
                 case "c2c jitter":
                     yTitle = "|ΔPeriod| C2C (s)"; statUnit = "s"; break;
                 case "vpp":
@@ -1210,6 +1458,8 @@ namespace Enf.OcsFFT.App.Views
                     yTitle = "Cycle Mean (V)"; statUnit = "V"; break;
                 case "rms":
                     yTitle = "Cycle RMS (Vrms)"; statUnit = "Vrms"; break;
+                case "area":
+                    yTitle = "Cycle Area (V·s)"; statUnit = "V·s"; break;
                 default:
                     yTitle = "Value"; yStyle = AxisTickStyle.Plain; statUnit = ""; break;
             }
@@ -1228,10 +1478,12 @@ namespace Enf.OcsFFT.App.Views
                 case "fall": return c.FallSeconds;
                 case "slew +": return c.RisingSlewVoltsPerSec;
                 case "slew -": return c.FallingSlewVoltsPerSec;
+                case "tie jitter": return c.TieSeconds;
                 case "c2c jitter": return c.C2CJitterSeconds;
                 case "vpp": return c.Vpp + 0.0 * (c.Vmax - c.Vmin);
                 case "mean": return c.Mean;
                 case "rms": return c.Rms;
+                case "area": return c.AreaVoltSeconds;
                 default: return c.PeriodSeconds;
             }
         }
@@ -1240,7 +1492,7 @@ namespace Enf.OcsFFT.App.Views
         {
             if (double.IsNaN(val) || double.IsInfinity(val)) return "—";
             if (statUnit == "%") return val.ToString("0.###", CultureInfo.InvariantCulture) + " %";
-            if (statUnit == "s") return FormatSeconds(val);
+            if (statUnit == "s") return (val < 0.0 ? "-" : "") + FormatSeconds(Math.Abs(val));
             if (statUnit.Length > 0) return EngineeringFormat.Format(val, statUnit);
             return val.ToString("0.######", CultureInfo.InvariantCulture);
         }
@@ -1515,6 +1767,14 @@ namespace Enf.OcsFFT.App.Views
                     case 7: LogOne(stampSec, "AC RMS (V)", _ieee.AcRms, minLimit, maxLimit, ref logged); break;
                     case 8: LogOne(stampSec, "Overshoot + (%)", _ieee.OvershootPosPercent, minLimit, maxLimit, ref logged); break;
                     case 9: LogOne(stampSec, "C2C Jitter RMS (s)", _ieee.C2CJitterRmsSeconds, minLimit, maxLimit, ref logged); break;
+                    case 10: LogOne(stampSec, "Cycle RMS (V)", double.IsNaN(_ieee.CycleRms) ? _ieee.Rms : _ieee.CycleRms, minLimit, maxLimit, ref logged); break;
+                    case 11: LogOne(stampSec, "TIE Jitter RMS (s)", _ieee.TieRmsSeconds, minLimit, maxLimit, ref logged); break;
+                    case 12:
+                        if (_spectral != null && _spectral.IsValid) LogOne(stampSec, "SINAD (dB)", _spectral.SinadDb, minLimit, maxLimit, ref logged);
+                        break;
+                    case 13:
+                        if (_spectral != null && _spectral.IsValid) LogOne(stampSec, "ENOB (bits)", _spectral.Enob, minLimit, maxLimit, ref logged);
+                        break;
                     default:
                         LogOne(stampSec, "Rise (s)", _ieee.MeanRiseSeconds, minLimit, maxLimit, ref logged);
                         LogOne(stampSec, "Fall (s)", _ieee.MeanFallSeconds, minLimit, maxLimit, ref logged);

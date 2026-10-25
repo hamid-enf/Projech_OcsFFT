@@ -207,6 +207,59 @@
                                 </StackPanel>
                             </GroupBox>
 
+                            <!-- ========== 1B. R182: AXIS STEP (µV / mV / V / div) & MIDLINE OVERLAY STUDIO ========== -->
+                            <GroupBox x:Name="VerticalAlignmentSection" Header="AXIS STEP &amp; MIDLINE ALIGNMENT" Margin="0,0,0,8">
+                                <StackPanel>
+                                    <WrapPanel VerticalAlignment="Center" Margin="0,1,0,5">
+                                        <TextBlock Text="Step:" FontSize="10.5" VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource Brush.TextDim}" Margin="0,0,4,0" />
+                                        <ComboBox x:Name="StepValueCombo" Width="64" Height="22" FontSize="10.5"
+                                                  IsEditable="True" Text="0.1"
+                                                  ToolTip="Fine step magnitude for Offset (Y) and Scale (V/div) −/+ buttons (type any value, e.g. 0.01, 0.05, 2.5).">
+                                            <ComboBoxItem Content="0.01" />
+                                            <ComboBoxItem Content="0.02" />
+                                            <ComboBoxItem Content="0.05" />
+                                            <ComboBoxItem Content="0.1" IsSelected="True" />
+                                            <ComboBoxItem Content="0.25" />
+                                            <ComboBoxItem Content="0.5" />
+                                            <ComboBoxItem Content="1" />
+                                            <ComboBoxItem Content="2" />
+                                            <ComboBoxItem Content="5" />
+                                            <ComboBoxItem Content="10" />
+                                            <ComboBoxItem Content="50" />
+                                            <ComboBoxItem Content="100" />
+                                        </ComboBox>
+                                        <TextBlock Text="Unit:" FontSize="10.5" VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource Brush.TextDim}" Margin="7,0,4,0" />
+                                        <ComboBox x:Name="StepUnitCombo" Width="58" Height="22" FontSize="10.5"
+                                                  SelectedIndex="0"
+                                                  ToolTip="Engineering axis step unit: graticule divisions (div) or practical voltage units (µV, mV, V).">
+                                            <ComboBoxItem Content="div" IsSelected="True" />
+                                            <ComboBoxItem Content="µV" />
+                                            <ComboBoxItem Content="mV" />
+                                            <ComboBoxItem Content="V" />
+                                        </ComboBox>
+                                        <Button Content="0.01" Height="22" Padding="5,0" Margin="5,0,0,0" FontSize="10"
+                                                Click="OnQuickStep001" ToolTip="Set fine 0.01 step." />
+                                        <Button Content="0.1" Height="22" Padding="5,0" Margin="3,0,0,0" FontSize="10"
+                                                Click="OnQuickStep01" ToolTip="Set 0.1 step." />
+                                    </WrapPanel>
+
+                                    <WrapPanel VerticalAlignment="Center">
+                                        <Button x:Name="SnapMidlinesButton" Content="Snap Midlines" Height="22" Padding="7,1"
+                                                FontSize="10.5" FontWeight="SemiBold" Click="OnSnapMidlines"
+                                                Background="#FF1B2B38" Foreground="#FF7EE8FA" BorderBrush="#FF2E5973"
+                                                ToolTip="Align all visible Mid-enabled signals so their (Max + Min)/2 dashed center lines sit directly on top of each other." />
+                                        <Button Content="All Mid" Height="22" Padding="6,1" Margin="4,0,0,0" FontSize="10.5"
+                                                Click="OnEnableVisibleMidlines"
+                                                ToolTip="Show dashed (Max + Min)/2 midline guides on all currently visible signals." />
+                                        <Button Content="Clear Mid" Height="22" Padding="6,1" Margin="4,0,0,0" FontSize="10.5"
+                                                Click="OnClearAllMidlines"
+                                                ToolTip="Hide all dashed midline guides." />
+                                    </WrapPanel>
+                                </StackPanel>
+                            </GroupBox>
+
                             <!-- ========== 2. DYNAMIC CROSS-DOMAIN MATH (+ Add Math) ========== -->
                             <GroupBox x:Name="MathDockSection" Header="CROSS-DOMAIN MATH STUDIO" Margin="0,0,0,8">
                                 <StackPanel>

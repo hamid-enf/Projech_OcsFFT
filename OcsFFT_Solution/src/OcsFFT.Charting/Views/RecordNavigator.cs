@@ -128,11 +128,27 @@ namespace Enf.OcsFFT.Charting.Views
         /// the control's width). One linear pass, no per-sample allocation.</summary>
         public static int[] DensityProfile(uint[] words, int laneCount, int bucketCount)
         {
+            return DensityProfile(words, laneCount, bucketCount, 0, 0, null);
+        }
+
+        /// <summary>R182: seam-aware density profile — resets previous state on
+        /// DMA burst boundaries so inter-burst phase jumps never draw fake
+        /// high-density spikes on the RecordNavigator strip.</summary>
+        public static int[] DensityProfile(
+            uint[] words,
+            int laneCount,
+            int bucketCount,
+            int segmentLength,
+            int segmentOffset,
+            int[] segmentStarts)
+        {
             if (words == null || words.Length == 0 || bucketCount < 1) return new int[0];
             var profile = new int[bucketCount];
             int n = words.Length;
             int lanes = laneCount < 1 ? 1 : laneCount;
             uint laneMask = lanes >= 32 ? uint.MaxValue : ((1u << lanes) - 1u);
+            int[] seams = BuildSeamIndices(n, segmentLength, segmentOffset, segmentStarts);
+            int seamCur = 0;
             int lastBucket = -1;
             int bucket = 0;
             int bucketEnd = (int)((1L * n + bucketCount - 1) / bucketCount);
@@ -145,6 +161,12 @@ namespace Enf.OcsFFT.Charting.Views
                     bucketEnd = (int)(((long)(bucket + 1) * n + bucketCount - 1) / bucketCount);
                 }
                 uint here = words[i] & laneMask;
+                if (seamCur < seams.Length && i == seams[seamCur])
+                {
+                    seamCur++;
+                    previous = here;
+                    continue;
+                }
                 if (here != previous)
                 {
                     // a bucket's bar counts the transitions that land in it
@@ -155,6 +177,40 @@ namespace Enf.OcsFFT.Charting.Views
                 }
             }
             return profile;
+        }
+
+        private static int[] BuildSeamIndices(int totalSamples, int segmentLength, int segmentOffset, int[] segmentStarts)
+        {
+            if (totalSamples <= 1) return new int[0];
+            if (segmentStarts != null)
+            {
+                if (segmentStarts.Length == 0) return new int[0];
+                var valid = new List<int>(segmentStarts.Length);
+                int last = 0;
+                for (int i = 0; i < segmentStarts.Length; i++)
+                {
+                    int s = segmentStarts[i];
+                    if (s <= 0 || s >= totalSamples) continue;
+                    if (s > last)
+                    {
+                        valid.Add(s);
+                        last = s;
+                    }
+                }
+                return valid.ToArray();
+            }
+            if (segmentLength <= 1 || totalSamples <= segmentLength) return new int[0];
+            int segOff = ((segmentOffset % segmentLength) + segmentLength) % segmentLength;
+            int firstSeam = segOff == 0 ? segmentLength : (segmentLength - segOff);
+            if (firstSeam >= totalSamples) return new int[0];
+            int count = 1 + (totalSamples - 1 - firstSeam) / segmentLength;
+            var seams = new int[count];
+            int idx = 0;
+            for (int s = firstSeam; s < totalSamples && idx < count; s += segmentLength)
+            {
+                seams[idx++] = s;
+            }
+            return seams;
         }
 
         protected override void OnRender(DrawingContext dc)

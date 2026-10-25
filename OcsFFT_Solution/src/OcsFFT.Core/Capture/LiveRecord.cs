@@ -48,6 +48,7 @@ namespace Enf.OcsFFT.Core.Capture
         private readonly int _chunkSamples = ChunkSamples;
         private readonly List<uint[]> _chunks = new List<uint[]>();
         private readonly List<int> _chunkCounts = new List<int>();
+        private readonly List<long> _burstStartsAbs = new List<long>(); // R182: exact cumulative burst start indices
         private int _head;          // samples consumed at the FRONT of _chunks[0]
         private long _count;
         private long _dropped;
@@ -91,6 +92,7 @@ namespace Enf.OcsFFT.Core.Capture
         {
             _chunks.Clear();
             _chunkCounts.Clear();
+            _burstStartsAbs.Clear();
             _head = 0;
             _count = 0;
             _dropped = 0;
@@ -103,6 +105,11 @@ namespace Enf.OcsFFT.Core.Capture
         {
             if (words == null || count <= 0) return 0;
             if (count > words.Length) count = words.Length;
+            long burstStartAbs = _dropped + _count;
+            if (_burstStartsAbs.Count == 0 || _burstStartsAbs[_burstStartsAbs.Count - 1] < burstStartAbs)
+            {
+                _burstStartsAbs.Add(burstStartAbs);
+            }
             _lastFrameSamples = (int)Math.Min((long)count, CapacitySamples);
             long droppedNow = 0;
             int at = 0;
@@ -130,7 +137,37 @@ namespace Enf.OcsFFT.Core.Capture
                 droppedNow += TrimToCapacity();
             }
             _dropped += droppedNow;
+            PruneBurstStarts();
             return droppedNow;
+        }
+
+        private void PruneBurstStarts()
+        {
+            long windowStartAbs = _dropped;
+            int dropIdx = 0;
+            while (dropIdx < _burstStartsAbs.Count && _burstStartsAbs[dropIdx] <= windowStartAbs)
+            {
+                dropIdx++;
+            }
+            if (dropIdx > 0)
+            {
+                _burstStartsAbs.RemoveRange(0, dropIdx);
+            }
+        }
+
+        private int[] ProjectBurstStarts(long sliceStartAbs, int sliceLength)
+        {
+            if (sliceLength <= 1 || _burstStartsAbs.Count == 0) return new int[0];
+            long sliceEndAbs = sliceStartAbs + sliceLength;
+            var list = new List<int>();
+            for (int i = 0; i < _burstStartsAbs.Count; i++)
+            {
+                long b = _burstStartsAbs[i];
+                if (b <= sliceStartAbs) continue;
+                if (b >= sliceEndAbs) break;
+                list.Add((int)(b - sliceStartAbs));
+            }
+            return list.ToArray();
         }
 
         /// <summary>Drop the OLDEST samples until the record fits the budget.
@@ -183,7 +220,16 @@ namespace Enf.OcsFFT.Core.Capture
         /// the record is shorter). This is what a live chart draws.</summary>
         public uint[] Tail(int maxSamples)
         {
-            if (maxSamples <= 0) return new uint[0];
+            int[] unused;
+            return Tail(maxSamples, out unused);
+        }
+
+        /// <summary>R182: returns the newest <paramref name="maxSamples"/> samples
+        /// plus exact relative burst-start indices in [1 .. result.Length - 1].</summary>
+        public uint[] Tail(int maxSamples, out int[] burstStarts)
+        {
+            burstStarts = new int[0];
+            if (maxSamples <= 0 || _count <= 0) return new uint[0];
             long want = Math.Min((long)maxSamples, _count);
             var result = new uint[want];
             long skip = _count - want;
@@ -203,10 +249,14 @@ namespace Enf.OcsFFT.Core.Capture
                 }
                 chunkStart = chunkEnd;
             }
-            if (written == want) return result;
-            var shorter = new uint[written];
-            Array.Copy(result, shorter, (int)written);
-            return shorter;
+            if (written < want)
+            {
+                var shorter = new uint[written];
+                Array.Copy(result, shorter, (int)written);
+                result = shorter;
+            }
+            burstStarts = ProjectBurstStarts(_dropped + (_count - result.Length), result.Length);
+            return result;
         }
 
         /// <summary>The whole record in one array. Past the array ceiling it
@@ -214,9 +264,17 @@ namespace Enf.OcsFFT.Core.Capture
         /// OutOfMemory mid-copy.</summary>
         public uint[] Snapshot()
         {
+            int[] unused;
+            return Snapshot(out unused);
+        }
+
+        /// <summary>R182: returns the whole record in one array plus exact
+        /// relative burst-start seam indices in [1 .. result.Length - 1].</summary>
+        public uint[] Snapshot(out int[] burstStarts)
+        {
             if (_count > int.MaxValue - 64)
             {
-                return Tail(int.MaxValue - 64);
+                return Tail(int.MaxValue - 64, out burstStarts);
             }
             var all = new uint[_count];
             long written = 0;
@@ -228,10 +286,14 @@ namespace Enf.OcsFFT.Core.Capture
                 Array.Copy(_chunks[c], front, all, (int)written, have);
                 written += have;
             }
-            if (written == _count) return all;
-            var shorter = new uint[written];
-            Array.Copy(all, shorter, (int)written);
-            return shorter;
+            if (written < _count)
+            {
+                var shorter = new uint[written];
+                Array.Copy(all, shorter, (int)written);
+                all = shorter;
+            }
+            burstStarts = ProjectBurstStarts(_dropped + (_count - all.Length), all.Length);
+            return all;
         }
 
         /// <summary>The honest one-line summary the status bar prints.</summary>

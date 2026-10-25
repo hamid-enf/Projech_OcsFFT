@@ -25,6 +25,7 @@
 
 using System;
 using System.Collections.Generic;
+using Enf.OcsFFT.Core.Fft;
 
 namespace Enf.OcsFFT.Core.Signals
 {
@@ -38,7 +39,7 @@ namespace Enf.OcsFFT.Core.Signals
         PeakMinMax = 1
     }
 
-    /// <summary>Sub-sample precision metrics of one complete rising-to-rising cycle.</summary>
+    /// <summary>Sub-sample precision metrics of one complete active-edge cycle.</summary>
     public sealed class IeeeCycleRecord
     {
         public double StartTimeSeconds;
@@ -52,21 +53,43 @@ namespace Enf.OcsFFT.Core.Signals
         public double RisingSlewVoltsPerSec;
         public double FallingSlewVoltsPerSec;
         public double C2CJitterSeconds;
+        /// <summary>IEEE Std 2414-2020 Time Interval Error (phase error vs OLS ideal linear clock) in seconds.</summary>
+        public double TieSeconds;
         public double Vmin;
         public double Vmax;
         public double Vpp;
         public double Mean;
         public double Rms;
+        /// <summary>Sub-sample piecewise-linear single-cycle integral ∫ v(t) dt in Volt-seconds (V·s).</summary>
+        public double AreaVoltSeconds;
     }
 
-    /// <summary>Complete IEEE 181 / IEEE 1057 / JEDEC JESD65B measurement report over [StartIndex..EndIndex].</summary>
+    /// <summary>IEEE Std 1241-2010 / IEEE Std 1057 dynamic spectral quality report.</summary>
+    public sealed class IeeeSpectralReport
+    {
+        public bool IsValid;
+        public int FftLength;
+        public double FundamentalHz;
+        public double SinadDb;
+        public double Enob;
+        public double ThdPlusNDb;
+        public double ThdPlusNPercent;
+        public double ThdDb;
+        public double ThdPercent;
+        public double SnrDb;
+        public double SfdrDb;
+        public double SpurHz;
+        public double NoiseFloorDb;
+    }
+
+    /// <summary>Complete IEEE 181 / IEEE 1057 / IEEE 2414 / JEDEC JESD65B measurement report over [StartIndex..EndIndex].</summary>
     public sealed class IeeePulseReport
     {
         public int StartIndex;
         public int EndIndex;
         public int SampleCount;
 
-        // IEEE 1057 Block Moments
+        // IEEE 1057 Full-Gate Block Moments (Welford cancellation-free)
         public double Vmin;
         public double Vmax;
         public double Vpp;
@@ -74,6 +97,12 @@ namespace Enf.OcsFFT.Core.Signals
         public double Rms;
         public double AcRms;
         public double CrestFactor;
+
+        // IEEE 1057 Exact Sub-Sample Integer-Period Moments (zero fractional-cycle leakage)
+        public double CycleMean;
+        public double CycleRms;
+        public double CycleAcRms;
+        public double PulseAreaVoltSeconds;
 
         // IEEE 181 State Levels & Aberrations
         public bool IsBimodal;
@@ -98,7 +127,10 @@ namespace Enf.OcsFFT.Core.Signals
         public double MeanRisingSlewVoltsPerSec;
         public double MeanFallingSlewVoltsPerSec;
 
-        // JEDEC JESD65B Clock Jitter
+        // IEEE Std 2414-2020 & JEDEC JESD65B Clock Jitter
+        public double OlsClockFrequencyHz;
+        public double TieRmsSeconds;
+        public double TiePpSeconds;
         public double PeriodJitterRmsSeconds;
         public double PeriodJitterPpSeconds;
         public double C2CJitterRmsSeconds;
@@ -150,11 +182,11 @@ namespace Enf.OcsFFT.Core.Signals
             var report = EmptyReport(i0, i1);
             report.SampleCount = n;
 
-            // ---- Fused Pass 1: IEEE 1057 moments + min/max ----
+            // ---- Fused Pass 1: Welford cancellation-free IEEE 1057 moments + min/max ----
             double vmin = double.PositiveInfinity;
             double vmax = double.NegativeInfinity;
-            double sum = 0.0;
-            double sumSq = 0.0;
+            double wMean = 0.0;
+            double wM2 = 0.0;
             int validCount = 0;
             for (int i = i0; i <= i1; i++)
             {
@@ -162,9 +194,10 @@ namespace Enf.OcsFFT.Core.Signals
                 if (double.IsNaN(v) || double.IsInfinity(v)) continue;
                 if (v < vmin) vmin = v;
                 if (v > vmax) vmax = v;
-                sum += v;
-                sumSq += v * v;
                 validCount++;
+                double delta = v - wMean;
+                wMean += delta / validCount;
+                wM2 += delta * (v - wMean);
             }
             if (validCount == 0)
             {
@@ -172,11 +205,10 @@ namespace Enf.OcsFFT.Core.Signals
             }
 
             double vpp = vmax - vmin;
-            double mean = sum / validCount;
-            double meanSq = sumSq / validCount;
-            double rms = Math.Sqrt(Math.Max(0.0, meanSq));
-            double acVar = Math.Max(0.0, meanSq - mean * mean);
+            double mean = wMean;
+            double acVar = Math.Max(0.0, wM2 / validCount);
             double acRms = Math.Sqrt(acVar);
+            double rms = Math.Sqrt(mean * mean + acVar);
             double peakAbs = Math.Max(Math.Abs(vmin), Math.Abs(vmax));
 
             report.Vmin = vmin;
@@ -366,11 +398,13 @@ namespace Enf.OcsFFT.Core.Signals
                 }
             }
 
-            // Single-edge fallback when fewer than 2 rising crossings exist in a short gate
-            if (riseIdx.Count < 2)
+            // Single-edge fallback when neither polarity has >= 2 crossings in a short gate.
+            // Uses resolved (lowV, midV, highV) directly so IEEE Std 181 Vbase/Vtop reference law is honored.
+            if (riseIdx.Count < 2 && fallIdx.Count < 2)
             {
-                double singleRise = ThresholdMath.RiseTime(samples, sampleRateHz, i0, i1, thresholds);
-                double singleFall = ThresholdMath.FallTime(samples, sampleRateHz, i0, i1, thresholds);
+                ThresholdSet resolvedSet = ThresholdSet.Absolute(lowV, midV, highV);
+                double singleRise = ThresholdMath.RiseTime(samples, sampleRateHz, i0, i1, resolvedSet);
+                double singleFall = ThresholdMath.FallTime(samples, sampleRateHz, i0, i1, resolvedSet);
                 report.MeanRiseSeconds = singleRise;
                 report.MeanFallSeconds = singleFall;
                 if (!double.IsNaN(singleRise) && singleRise > 1e-15)
@@ -384,8 +418,16 @@ namespace Enf.OcsFFT.Core.Signals
                 return report;
             }
 
-            int fallCur = 0;
-            int prevFallSample = i0;
+            bool risingAnchor = riseIdx.Count >= 2;
+            List<int> priIdx = risingAnchor ? riseIdx : fallIdx;
+            List<double> priTime = risingAnchor ? riseTime : fallTime;
+            List<int> secIdx = risingAnchor ? fallIdx : riseIdx;
+            List<double> secTime = risingAnchor ? fallTime : riseTime;
+            var activeEdgeTimes = new List<double>(priTime.Count);
+
+            double invFs = 1.0 / sampleRateHz;
+            int secCur = 0;
+            int prevSecSample = i0;
             double sumPeriod = 0.0;
             double sumPosW = 0.0;
             double sumNegW = 0.0;
@@ -399,59 +441,87 @@ namespace Enf.OcsFFT.Core.Signals
             int slewPosN = 0;
             double sumSlewNeg = 0.0;
             int slewNegN = 0;
+            double sumD1Total = 0.0;
+            double sumD2Total = 0.0;
+            double sumSpanSamples = 0.0;
 
-            for (int k = 0; k + 1 < riseIdx.Count; k++)
+            for (int k = 0; k + 1 < priIdx.Count; k++)
             {
-                int rIdx = riseIdx[k];
-                double rT = riseTime[k];
-                int rnIdx = riseIdx[k + 1];
-                double rnT = riseTime[k + 1];
-                if (rnT <= rT || rnIdx <= rIdx) continue;
+                int aIdx = priIdx[k];
+                double aT = priTime[k];
+                int anIdx = priIdx[k + 1];
+                double anT = priTime[k + 1];
+                if (anT <= aT || anIdx <= aIdx) continue;
 
-                while (fallCur < fallIdx.Count && fallTime[fallCur] <= rT)
+                if (activeEdgeTimes.Count == 0)
                 {
-                    prevFallSample = fallIdx[fallCur];
-                    fallCur++;
+                    activeEdgeTimes.Add(aT);
                 }
-                bool hasFall = fallCur < fallIdx.Count && fallTime[fallCur] < rnT;
-                int fIdx = hasFall ? fallIdx[fallCur] : -1;
-                double fT = hasFall ? fallTime[fallCur] : 0.0;
+                activeEdgeTimes.Add(anT);
 
-                double periodSec = (rnT - rT) / sampleRateHz;
+                while (secCur < secIdx.Count && secTime[secCur] <= aT)
+                {
+                    prevSecSample = secIdx[secCur];
+                    secCur++;
+                }
+                bool hasSec = secCur < secIdx.Count && secTime[secCur] < anT;
+                int bIdx = hasSec ? secIdx[secCur] : -1;
+                double bT = hasSec ? secTime[secCur] : 0.0;
+
+                double periodSec = (anT - aT) * invFs;
                 double freqHz = 1.0 / periodSec;
-                double posW = hasFall ? ((fT - rT) / sampleRateHz) : double.NaN;
-                double negW = hasFall ? ((rnT - fT) / sampleRateHz) : double.NaN;
-                double duty = hasFall ? (posW / periodSec) : double.NaN;
+                double firstHalf = hasSec ? ((bT - aT) * invFs) : double.NaN;
+                double secondHalf = hasSec ? ((anT - bT) * invFs) : double.NaN;
+                double posW = risingAnchor ? firstHalf : secondHalf;
+                double negW = risingAnchor ? secondHalf : firstHalf;
+                double duty = hasSec ? (posW / periodSec) : double.NaN;
 
-                // Per-cycle block stats over [rIdx .. rnIdx)
-                double cMin = samples[rIdx];
-                double cMax = samples[rIdx];
-                double cSum = 0.0;
-                double cSq = 0.0;
-                int cCount = rnIdx - rIdx;
-                for (int m = rIdx; m < rnIdx; m++)
+                // Per-cycle min/max + exact sub-sample piecewise-linear moments over [aT .. anT]
+                double cMin = samples[aIdx];
+                double cMax = samples[aIdx];
+                for (int m = aIdx; m < anIdx; m++)
                 {
                     double cv = samples[m];
                     if (cv < cMin) cMin = cv;
                     if (cv > cMax) cMax = cv;
-                    cSum += cv;
-                    cSq += cv * cv;
                 }
+                double cycMeanV;
+                double cycAcRmsV;
+                double cycRmsV;
+                double cycAreaVs;
+                double segD1;
+                double segD2;
+                IntegrateLinearSpan(samples, aT, anT, mean, invFs,
+                    out cycMeanV, out cycAcRmsV, out cycRmsV, out cycAreaVs, out segD1, out segD2);
+                sumD1Total += segD1;
+                sumD2Total += segD2;
+                sumSpanSamples += (anT - aT);
 
-                // Bounded sub-sample Rise Time & Rising Slew Rate
-                int endRise = hasFall ? fIdx : rnIdx;
-                double riseSec = ComputeBoundedRiseSeconds(samples, i0, prevFallSample, rIdx, endRise, lowV, highV, sampleRateHz);
+                // Bounded sub-sample Rise Time & Fall Time
+                double riseSec;
+                double fallSec;
+                if (risingAnchor)
+                {
+                    int endRise = hasSec ? bIdx : anIdx;
+                    riseSec = ComputeBoundedRiseSeconds(samples, i0, prevSecSample, aIdx, endRise, lowV, highV, sampleRateHz);
+                    fallSec = hasSec
+                        ? ComputeBoundedFallSeconds(samples, i0, aIdx, bIdx, anIdx, lowV, highV, sampleRateHz)
+                        : double.NaN;
+                }
+                else
+                {
+                    int endFall = hasSec ? bIdx : anIdx;
+                    fallSec = ComputeBoundedFallSeconds(samples, i0, prevSecSample, aIdx, endFall, lowV, highV, sampleRateHz);
+                    riseSec = hasSec
+                        ? ComputeBoundedRiseSeconds(samples, i0, aIdx, bIdx, anIdx, lowV, highV, sampleRateHz)
+                        : double.NaN;
+                }
                 double slewPos = (!double.IsNaN(riseSec) && riseSec > 1e-15) ? ((highV - lowV) / riseSec) : double.NaN;
-
-                // Bounded sub-sample Fall Time & Falling Slew Rate
-                double fallSec = hasFall
-                    ? ComputeBoundedFallSeconds(samples, i0, rIdx, fIdx, rnIdx, lowV, highV, sampleRateHz)
-                    : double.NaN;
                 double slewNeg = (!double.IsNaN(fallSec) && fallSec > 1e-15) ? ((highV - lowV) / fallSec) : double.NaN;
 
                 var rec = new IeeeCycleRecord
                 {
-                    StartTimeSeconds = (rT - i0) / sampleRateHz,
+                    StartTimeSeconds = (aT - i0) * invFs,
                     PeriodSeconds = periodSec,
                     FrequencyHz = freqHz,
                     PositiveWidthSeconds = posW,
@@ -462,16 +532,18 @@ namespace Enf.OcsFFT.Core.Signals
                     RisingSlewVoltsPerSec = slewPos,
                     FallingSlewVoltsPerSec = slewNeg,
                     C2CJitterSeconds = 0.0,
+                    TieSeconds = 0.0,
                     Vmin = cMin,
                     Vmax = cMax,
                     Vpp = cMax - cMin,
-                    Mean = cSum / cCount,
-                    Rms = Math.Sqrt(Math.Max(0.0, cSq / cCount))
+                    Mean = cycMeanV,
+                    Rms = cycRmsV,
+                    AreaVoltSeconds = cycAreaVs
                 };
                 report.Cycles.Add(rec);
 
                 sumPeriod += periodSec;
-                if (hasFall)
+                if (hasSec)
                 {
                     sumPosW += posW;
                     sumNegW += negW;
@@ -506,6 +578,16 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 report.MeanPeriodSeconds = sumPeriod / cycN;
                 report.MeanFrequencyHz = report.MeanPeriodSeconds > 0.0 ? (1.0 / report.MeanPeriodSeconds) : double.NaN;
+                if (sumSpanSamples > 0.0)
+                {
+                    double meanDelta = sumD1Total / sumSpanSamples;
+                    double cycMean = mean + meanDelta;
+                    double cycAcVar = Math.Max(0.0, (sumD2Total / sumSpanSamples) - meanDelta * meanDelta);
+                    report.CycleMean = cycMean;
+                    report.CycleAcRms = Math.Sqrt(cycAcVar);
+                    report.CycleRms = Math.Sqrt(cycMean * cycMean + cycAcVar);
+                    report.PulseAreaVoltSeconds = cycMean * (sumSpanSamples * invFs / cycN);
+                }
                 if (dutyN > 0)
                 {
                     report.MeanPositiveWidthSeconds = sumPosW / dutyN;
@@ -518,11 +600,59 @@ namespace Enf.OcsFFT.Core.Signals
                 if (slewNegN > 0) report.MeanFallingSlewVoltsPerSec = sumSlewNeg / slewNegN;
             }
 
-            // ---- JEDEC JESD65B Period Jitter (TIE) & Cycle-to-Cycle Jitter (J_cc) ----
+            // ---- IEEE Std 2414-2020 OLS Clock TIE + JEDEC JESD65B Period & C2C Jitter ----
+            if (cycN >= 1 && activeEdgeTimes.Count == cycN + 1)
+            {
+                if (cycN == 1)
+                {
+                    report.OlsClockFrequencyHz = report.MeanFrequencyHz;
+                }
+                else
+                {
+                    int edgeK = activeEdgeTimes.Count;
+                    double kMean = 0.5 * (edgeK - 1);
+                    double tMean = 0.0;
+                    for (int k = 0; k < edgeK; k++)
+                    {
+                        tMean += (activeEdgeTimes[k] - i0) * invFs;
+                    }
+                    tMean /= edgeK;
+
+                    double sKK = (double)edgeK * ((double)edgeK * edgeK - 1.0) / 12.0;
+                    double sKT = 0.0;
+                    for (int k = 0; k < edgeK; k++)
+                    {
+                        double tk = (activeEdgeTimes[k] - i0) * invFs;
+                        sKT += (k - kMean) * (tk - tMean);
+                    }
+                    double tOls = sKK > 0.0 ? (sKT / sKK) : report.MeanPeriodSeconds;
+                    double t0Ols = tMean - kMean * tOls;
+                    report.OlsClockFrequencyHz = tOls > 0.0 ? (1.0 / tOls) : report.MeanFrequencyHz;
+
+                    double tieSq = 0.0;
+                    double tieMin = double.PositiveInfinity;
+                    double tieMax = double.NegativeInfinity;
+                    for (int k = 0; k < edgeK; k++)
+                    {
+                        double tk = (activeEdgeTimes[k] - i0) * invFs;
+                        double tie = tk - (t0Ols + k * tOls);
+                        tieSq += tie * tie;
+                        if (tie < tieMin) tieMin = tie;
+                        if (tie > tieMax) tieMax = tie;
+                        if (k < cycN)
+                        {
+                            report.Cycles[k].TieSeconds = tie;
+                        }
+                    }
+                    report.TieRmsSeconds = Math.Sqrt(tieSq / edgeK);
+                    report.TiePpSeconds = tieMax - tieMin;
+                }
+            }
+
             if (cycN >= 2)
             {
                 double pMean = report.MeanPeriodSeconds;
-                double tieVar = 0.0;
+                double pVar = 0.0;
                 double pMin = report.Cycles[0].PeriodSeconds;
                 double pMax = pMin;
                 double c2cSq = 0.0;
@@ -532,7 +662,7 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     double p = report.Cycles[k].PeriodSeconds;
                     double dp = p - pMean;
-                    tieVar += dp * dp;
+                    pVar += dp * dp;
                     if (p < pMin) pMin = p;
                     if (p > pMax) pMax = p;
 
@@ -545,13 +675,247 @@ namespace Enf.OcsFFT.Core.Signals
                     }
                 }
                 report.Cycles[0].C2CJitterSeconds = report.Cycles[1].C2CJitterSeconds;
-                report.PeriodJitterRmsSeconds = Math.Sqrt(tieVar / cycN);
+                report.PeriodJitterRmsSeconds = Math.Sqrt(pVar / cycN);
                 report.PeriodJitterPpSeconds = pMax - pMin;
                 report.C2CJitterRmsSeconds = Math.Sqrt(c2cSq / (cycN - 1));
                 report.C2CJitterPpSeconds = c2cMax;
             }
 
             return report;
+        }
+
+        // IEEE Std 1241-2010 Eq. (90) exact constants: 10*log10(1.5) and 20*log10(2).
+        private static readonly double IdealQuantizationOffsetDb = 10.0 * Math.Log10(1.5);
+        private static readonly double IdealDbPerBit = 20.0 * Math.Log10(2.0);
+
+        /// <summary>IEEE Std 1241-2010 / IEEE Std 1057 spectral dynamic quality over the full sample array.</summary>
+        public static IeeeSpectralReport AnalyzeSpectralQuality(double[] samples, double sampleRateHz)
+        {
+            if (samples == null) throw new ArgumentNullException("samples");
+            if (samples.Length < 64) return EmptySpectralReport();
+            return AnalyzeSpectralQuality(samples, sampleRateHz, 0, samples.Length - 1);
+        }
+
+        /// <summary>
+        /// IEEE Std 1241-2010 / IEEE Std 1057 dynamic spectral quality analyzer over [i0..i1].
+        /// Uses DC-removed 4-term Blackman-Harris windowing + Quinn sub-bin carrier estimator
+        /// and exact Parseval one-sided bin power integration (SINAD, ENOB, THD+N, THD, SNR, SFDR).
+        /// </summary>
+        public static IeeeSpectralReport AnalyzeSpectralQuality(
+            double[] samples, double sampleRateHz, int i0, int i1)
+        {
+            if (samples == null) throw new ArgumentNullException("samples");
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0.0)
+            {
+                return EmptySpectralReport();
+            }
+            if (i0 < 0) i0 = 0;
+            if (i1 >= samples.Length) i1 = samples.Length - 1;
+            int span = i1 - i0 + 1;
+            if (span < 64) return EmptySpectralReport();
+
+            int cap = Math.Min(65536, span);
+            int fftN = 64;
+            while ((fftN << 1) <= cap) fftN <<= 1;
+
+            int offset = i0 + (span - fftN) / 2;
+            var block = new double[fftN];
+            double minV = double.PositiveInfinity;
+            double maxV = double.NegativeInfinity;
+            for (int i = 0; i < fftN; i++)
+            {
+                double v = samples[offset + i];
+                if (double.IsNaN(v) || double.IsInfinity(v)) return EmptySpectralReport();
+                if (v < minV) minV = v;
+                if (v > maxV) maxV = v;
+                block[i] = v;
+            }
+            if (maxV - minV <= 1e-14) return EmptySpectralReport();
+
+            SpectrumResult spec = SpectrumAnalyzer.Analyze(
+                block, sampleRateHz, WindowKind.BlackmanHarris, 10,
+                null, InterpolationMethod.WindowMatched, true, true, false);
+            if (spec == null || spec.NonFiniteSamples > 0 || spec.Re == null || spec.Im == null)
+            {
+                return EmptySpectralReport();
+            }
+
+            int bins = fftN / 2 + 1;
+            int guard = WindowFunctions.MainLobeHalfWidthBins(WindowKind.BlackmanHarris, null);
+            int searchStart = (bins > guard + 4) ? (guard + 1) : 1;
+            int peak = searchStart;
+            double peakPow = -1.0;
+            for (int k = searchStart; k < bins; k++)
+            {
+                double w = (k == bins - 1) ? 1.0 : 2.0;
+                double p = w * (spec.Re[k] * spec.Re[k] + spec.Re[k] * 0.0 + spec.Im[k] * spec.Im[k]);
+                if (p > peakPow)
+                {
+                    peakPow = p;
+                    peak = k;
+                }
+            }
+            if (!(peakPow > 0.0)) return EmptySpectralReport();
+
+            int sigLo = Math.Max(1, peak - guard);
+            int sigHi = Math.Min(bins - 1, peak + guard);
+            int dcPocket = Math.Min(guard, Math.Max(0, sigLo - 1));
+            double pSig = 0.0;
+            for (int k = sigLo; k <= sigHi; k++)
+            {
+                double w = (k == bins - 1) ? 1.0 : 2.0;
+                pSig += w * (spec.Re[k] * spec.Re[k] + spec.Im[k] * spec.Im[k]);
+            }
+            if (!(pSig > 0.0)) return EmptySpectralReport();
+
+            double f0 = (spec.FundamentalHz > 0.0 && Math.Abs((spec.FundamentalHz * fftN / sampleRateHz) - peak) <= 1.5
+                && spec.InterpolatedFundamentalHz > 0.0)
+                ? spec.InterpolatedFundamentalHz
+                : (peak * sampleRateHz / fftN);
+            double k0Exact = f0 * fftN / sampleRateHz;
+            var isHarm = new bool[bins];
+            for (int h = 2; h <= 10; h++)
+            {
+                int hk = (int)Math.Round(h * k0Exact);
+                if (hk <= sigHi + guard || hk >= bins) continue;
+                int hLo = Math.Max(sigHi + 1, hk - guard);
+                int hHi = Math.Min(bins - 1, hk + guard);
+                for (int k = hLo; k <= hHi; k++) isHarm[k] = true;
+            }
+
+            double pNad = 0.0;
+            double pHarm = 0.0;
+            int spurBin = 0;
+            double spurDb = SpectrumAnalyzer.DbFloor;
+            for (int k = dcPocket + 1; k < bins; k++)
+            {
+                if (k >= sigLo && k <= sigHi) continue;
+                double w = (k == bins - 1) ? 1.0 : 2.0;
+                double p = w * (spec.Re[k] * spec.Re[k] + spec.Im[k] * spec.Im[k]);
+                pNad += p;
+                if (isHarm[k]) pHarm += p;
+                if (spec.Db != null && k < spec.Db.Length && (spurBin == 0 || spec.Db[k] > spurDb))
+                {
+                    spurBin = k;
+                    spurDb = spec.Db[k];
+                }
+            }
+
+            double pNoise = Math.Max(0.0, pNad - pHarm);
+            double sinadDb = pNad > 0.0 ? (10.0 * Math.Log10(pSig / pNad)) : 140.0;
+            double thdDb = pHarm > 0.0 ? (10.0 * Math.Log10(pHarm / pSig)) : -140.0;
+            double snrDb = pNoise > 0.0 ? (10.0 * Math.Log10(pSig / pNoise)) : 140.0;
+            double enob = Math.Max(0.0, (sinadDb - IdealQuantizationOffsetDb) / IdealDbPerBit);
+
+            double carrierDb = spec.LobeFitAmplitude > 0.0
+                ? (20.0 * Math.Log10(spec.LobeFitAmplitude))
+                : (spec.Db != null && peak < spec.Db.Length ? spec.Db[peak] : 0.0);
+            double sfdrDb = spurBin > 0 ? Math.Max(0.0, carrierDb - spurDb) : 140.0;
+
+            return new IeeeSpectralReport
+            {
+                IsValid = true,
+                FftLength = fftN,
+                FundamentalHz = f0,
+                SinadDb = sinadDb,
+                Enob = enob,
+                ThdPlusNDb = -sinadDb,
+                ThdPlusNPercent = pNad > 0.0 ? (100.0 * Math.Sqrt(pNad / pSig)) : 0.0,
+                ThdDb = thdDb,
+                ThdPercent = pHarm > 0.0 ? (100.0 * Math.Sqrt(pHarm / pSig)) : 0.0,
+                SnrDb = snrDb,
+                SfdrDb = sfdrDb,
+                SpurHz = spurBin > 0 ? (spurBin * sampleRateHz / fftN) : 0.0,
+                NoiseFloorDb = spec.NoiseFloorDb - carrierDb
+            };
+        }
+
+        private static IeeeSpectralReport EmptySpectralReport()
+        {
+            return new IeeeSpectralReport
+            {
+                IsValid = false,
+                FftLength = 0,
+                FundamentalHz = double.NaN,
+                SinadDb = double.NaN,
+                Enob = double.NaN,
+                ThdPlusNDb = double.NaN,
+                ThdPlusNPercent = double.NaN,
+                ThdDb = double.NaN,
+                ThdPercent = double.NaN,
+                SnrDb = double.NaN,
+                SfdrDb = double.NaN,
+                SpurHz = double.NaN,
+                NoiseFloorDb = double.NaN
+            };
+        }
+
+        private static void IntegrateLinearSpan(
+            double[] x, double tA, double tB, double anchor, double invFs,
+            out double meanV, out double acRmsV, out double rmsV, out double areaVs,
+            out double intD1, out double intD2)
+        {
+            intD1 = 0.0;
+            intD2 = 0.0;
+            int lastIdx = x.Length - 1;
+            if (tA < 0.0) tA = 0.0;
+            if (tB > lastIdx) tB = lastIdx;
+            double span = tB - tA;
+            if (!(span > 1e-15))
+            {
+                int idx = Math.Max(0, Math.Min(lastIdx, (int)Math.Round(tA)));
+                meanV = x[idx];
+                acRmsV = 0.0;
+                rmsV = Math.Abs(meanV);
+                areaVs = 0.0;
+                return;
+            }
+
+            int mStart = (int)Math.Floor(tA);
+            if (mStart >= lastIdx) mStart = lastIdx - 1;
+            int mEnd = (int)Math.Floor(tB);
+            if (mEnd >= lastIdx) mEnd = lastIdx - 1;
+
+            if (mStart == mEnd)
+            {
+                AccumulateLinearSegment(x, mStart, tA, tB, anchor, ref intD1, ref intD2);
+            }
+            else
+            {
+                AccumulateLinearSegment(x, mStart, tA, mStart + 1.0, anchor, ref intD1, ref intD2);
+                for (int m = mStart + 1; m < mEnd; m++)
+                {
+                    double d0 = x[m] - anchor;
+                    double d1 = x[m + 1] - anchor;
+                    intD1 += 0.5 * (d0 + d1);
+                    intD2 += (d0 * d0 + d0 * d1 + d1 * d1) / 3.0;
+                }
+                if (tB > mEnd)
+                {
+                    AccumulateLinearSegment(x, mEnd, mEnd, tB, anchor, ref intD1, ref intD2);
+                }
+            }
+
+            double meanDelta = intD1 / span;
+            meanV = anchor + meanDelta;
+            double acVar = Math.Max(0.0, (intD2 / span) - meanDelta * meanDelta);
+            acRmsV = Math.Sqrt(acVar);
+            rmsV = Math.Sqrt(meanV * meanV + acVar);
+            areaVs = meanV * (span * invFs);
+        }
+
+        private static void AccumulateLinearSegment(
+            double[] x, int m, double u0, double u1, double anchor,
+            ref double intD1, ref double intD2)
+        {
+            double dt = u1 - u0;
+            if (dt <= 0.0) return;
+            double xa = x[m];
+            double slope = x[m + 1] - xa;
+            double d0 = (xa + (u0 - m) * slope) - anchor;
+            double d1 = (xa + (u1 - m) * slope) - anchor;
+            intD1 += dt * 0.5 * (d0 + d1);
+            intD2 += dt * ((d0 * d0 + d0 * d1 + d1 * d1) / 3.0);
         }
 
         private static IeeePulseReport EmptyReport(int i0, int i1)
@@ -561,6 +925,10 @@ namespace Enf.OcsFFT.Core.Signals
                 StartIndex = i0,
                 EndIndex = i1,
                 SampleCount = 0,
+                CycleMean = double.NaN,
+                CycleRms = double.NaN,
+                CycleAcRms = double.NaN,
+                PulseAreaVoltSeconds = double.NaN,
                 MeanPeriodSeconds = double.NaN,
                 MeanFrequencyHz = double.NaN,
                 MeanPositiveWidthSeconds = double.NaN,
@@ -570,6 +938,9 @@ namespace Enf.OcsFFT.Core.Signals
                 MeanFallSeconds = double.NaN,
                 MeanRisingSlewVoltsPerSec = double.NaN,
                 MeanFallingSlewVoltsPerSec = double.NaN,
+                OlsClockFrequencyHz = double.NaN,
+                TieRmsSeconds = double.NaN,
+                TiePpSeconds = double.NaN,
                 PeriodJitterRmsSeconds = double.NaN,
                 PeriodJitterPpSeconds = double.NaN,
                 C2CJitterRmsSeconds = double.NaN,

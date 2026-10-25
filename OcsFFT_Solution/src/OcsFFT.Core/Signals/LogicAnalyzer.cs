@@ -45,6 +45,10 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>R179: sample phase offset of Words[0] modulo SegmentLength
         /// when a rotating ring dropped older samples.</summary>
         public int SegmentOffset;
+        /// <summary>R182: exact relative burst-start seam indices in [1 .. SampleCount - 1]
+        /// recorded by LiveRecord across fixed or variable-length hardware bursts.
+        /// When non-null, takes precedence over uniform SegmentLength / SegmentOffset.</summary>
+        public int[] SegmentStarts;
 
         public LogicCapture(uint[] words, double sampleRateHz, int laneCount)
         {
@@ -127,12 +131,21 @@ namespace Enf.OcsFFT.Core.Signals
             if (lane < 0 || lane >= capture.LaneCount) throw new ArgumentOutOfRangeException("lane");
             uint[] words = capture.Words;
             uint mask = 1u << lane;
+            int[] seams = LogicFilter.BuildSeamIndexArray(
+                words.Length, capture.SegmentLength, capture.SegmentOffset, capture.SegmentStarts);
             var indices = new System.Collections.Generic.List<long>();
             var rising = new System.Collections.Generic.List<bool>();
+            int seamCursor = 0;
             bool prev = (words[0] & mask) != 0u;
             for (int i = 1; i < words.Length; i++)
             {
                 bool level = (words[i] & mask) != 0u;
+                if (seamCursor < seams.Length && i == seams[seamCursor])
+                {
+                    seamCursor++;
+                    prev = level;
+                    continue;
+                }
                 if (level != prev)
                 {
                     indices.Add(i);
@@ -146,6 +159,15 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>Per-lane statistics (see LaneStats; nulls = not measurable).</summary>
         public static LaneStats Statistics(LogicCapture capture, int lane)
         {
+            if (capture == null) throw new ArgumentNullException("capture");
+            if (lane < 0 || lane >= capture.LaneCount) throw new ArgumentOutOfRangeException("lane");
+            int[] seams = LogicFilter.BuildSeamIndexArray(
+                capture.Words.Length, capture.SegmentLength, capture.SegmentOffset, capture.SegmentStarts);
+            if (seams.Length > 0)
+            {
+                return StatisticsSegmented(capture, lane, seams);
+            }
+
             EdgeList edges = Edges(capture, lane);
             int risingCount = 0;
             foreach (bool r in edges.Rising) { if (r) risingCount++; }
@@ -208,6 +230,116 @@ namespace Enf.OcsFFT.Core.Signals
                 ? (risingCount - 1) / ((double)(lastRising - firstRising) / capture.SampleRateHz)
                 : 0.0;
             return stats;
+        }
+
+        private static LaneStats StatisticsSegmented(LogicCapture capture, int lane, int[] seams)
+        {
+            uint[] words = capture.Words;
+            int n = words.Length;
+            uint mask = 1u << lane;
+
+            long highs = 0;
+            int totalEdges = 0;
+            int totalRising = 0;
+            long firstEdge = -1;
+            long lastEdge = -1;
+            int? minHigh = null;
+            int? maxHigh = null;
+            int? minLow = null;
+            int? maxLow = null;
+            int? minPeriod = null;
+            int? maxPeriod = null;
+            long totalSpanSamples = 0;
+            long totalSpanPeriods = 0;
+
+            int segStart = 0;
+            for (int sIdx = 0; sIdx <= seams.Length; sIdx++)
+            {
+                int segEnd = sIdx < seams.Length ? seams[sIdx] : n;
+                if (segEnd > segStart)
+                {
+                    var segEdges = new System.Collections.Generic.List<int>();
+                    var segRise = new System.Collections.Generic.List<bool>();
+                    bool prev = (words[segStart] & mask) != 0u;
+                    if (prev) highs++;
+                    for (int i = segStart + 1; i < segEnd; i++)
+                    {
+                        bool level = (words[i] & mask) != 0u;
+                        if (level) highs++;
+                        if (level != prev)
+                        {
+                            segEdges.Add(i);
+                            segRise.Add(level);
+                            prev = level;
+                        }
+                    }
+
+                    if (segEdges.Count > 0)
+                    {
+                        if (firstEdge < 0) firstEdge = segEdges[0];
+                        lastEdge = segEdges[segEdges.Count - 1];
+                        totalEdges += segEdges.Count;
+
+                        for (int e = 0; e + 1 < segEdges.Count; e++)
+                        {
+                            int width = segEdges[e + 1] - segEdges[e];
+                            if (segRise[e])
+                            {
+                                if (minHigh == null || width < minHigh.Value) minHigh = width;
+                                if (maxHigh == null || width > maxHigh.Value) maxHigh = width;
+                            }
+                            else
+                            {
+                                if (minLow == null || width < minLow.Value) minLow = width;
+                                if (maxLow == null || width > maxLow.Value) maxLow = width;
+                            }
+                        }
+
+                        int segRisingCount = 0;
+                        int firstSegRise = -1;
+                        int lastSegRise = -1;
+                        for (int e = 0; e < segEdges.Count; e++)
+                        {
+                            if (!segRise[e]) continue;
+                            segRisingCount++;
+                            if (firstSegRise < 0) firstSegRise = segEdges[e];
+                            if (lastSegRise >= 0)
+                            {
+                                int p = segEdges[e] - lastSegRise;
+                                if (minPeriod == null || p < minPeriod.Value) minPeriod = p;
+                                if (maxPeriod == null || p > maxPeriod.Value) maxPeriod = p;
+                            }
+                            lastSegRise = segEdges[e];
+                        }
+                        totalRising += segRisingCount;
+                        if (segRisingCount >= 2 && lastSegRise > firstSegRise)
+                        {
+                            totalSpanSamples += (lastSegRise - firstSegRise);
+                            totalSpanPeriods += (segRisingCount - 1);
+                        }
+                    }
+                }
+                segStart = segEnd;
+            }
+
+            return new LaneStats
+            {
+                EdgeCount = totalEdges,
+                RisingCount = totalRising,
+                FallingCount = totalEdges - totalRising,
+                HighFraction = (double)highs / n,
+                MinHighSamples = minHigh,
+                MaxHighSamples = maxHigh,
+                MinLowSamples = minLow,
+                MaxLowSamples = maxLow,
+                MinPeriodSamples = minPeriod,
+                MaxPeriodSamples = maxPeriod,
+                FirstEdgeSample = firstEdge,
+                LastEdgeSample = lastEdge,
+                FrequencyHz = totalSpanPeriods > 0 && totalSpanSamples > 0
+                    ? totalSpanPeriods / ((double)totalSpanSamples / capture.SampleRateHz)
+                    : 0.0
+            };
         }
 
         /// <summary>

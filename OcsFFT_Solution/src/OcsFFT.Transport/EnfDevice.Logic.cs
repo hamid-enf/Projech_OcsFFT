@@ -398,6 +398,7 @@ namespace Enf.OcsFFT.Transport
                 // swept for members that do not exist on it.
                 if (block.Header.Samples == 0) break;
             }
+            if (abort != null && abort()) return new ushort[0];
             if (filled < (uint)depth)
             {
                 Array.Resize(ref words, (int)filled);

@@ -177,9 +177,11 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 throw new ArgumentNullException("capture");
             }
-            if (capture.SegmentLength > 1 && capture.SampleCount > capture.SegmentLength)
+            int[] seams = LogicFilter.BuildSeamIndexArray(
+                capture.SampleCount, capture.SegmentLength, capture.SegmentOffset, capture.SegmentStarts);
+            if (seams.Length > 0)
             {
-                return MeasureSegmented(capture, lane);
+                return MeasureSegmented(capture, lane, seams);
             }
             EdgeList edges = LogicAnalyzer.Edges(capture, lane);
             double fs = capture.SampleRateHz;
@@ -307,10 +309,13 @@ namespace Enf.OcsFFT.Core.Signals
                 return report;
             }
             double fs = capture.SampleRateHz;
-            int segLen = capture.SegmentLength;
-            int segOff = segLen > 1
-                ? ((capture.SegmentOffset % segLen) + segLen) % segLen
-                : 0;
+            int[] seams = LogicFilter.BuildSeamIndexArray(
+                n, capture.SegmentLength, capture.SegmentOffset, capture.SegmentStarts);
+            int seamCursor = 0;
+            while (seamCursor < seams.Length && seams[seamCursor] <= i0)
+            {
+                seamCursor++;
+            }
             var edgeSamples = new List<int>();
             var edgeRising = new List<bool>();
             var edgeEpoch = new List<int>();
@@ -323,10 +328,11 @@ namespace Enf.OcsFFT.Core.Signals
                 if (here == 1) highSamples++;
                 if (i > i0)
                 {
-                    if (segLen > 1 && ((i + segOff) % segLen) == 0)
+                    if (seamCursor < seams.Length && i == seams[seamCursor])
                     {
-                        // R179: DMA burst boundary — re-seed level without
+                        // R179 / R182: DMA burst boundary — re-seed level without
                         // fabricating a transition or chaining pulses across dead time.
+                        seamCursor++;
                         epoch++;
                         level = here;
                         continue;
@@ -395,7 +401,7 @@ namespace Enf.OcsFFT.Core.Signals
             return report;
         }
 
-        private static LaneMeasurementReport MeasureSegmented(LogicCapture capture, int lane)
+        private static LaneMeasurementReport MeasureSegmented(LogicCapture capture, int lane, int[] seams)
         {
             if (lane < 0 || lane >= capture.LaneCount)
             {
@@ -403,8 +409,6 @@ namespace Enf.OcsFFT.Core.Signals
             }
             double fs = capture.SampleRateHz;
             int n = capture.SampleCount;
-            int segLen = capture.SegmentLength;
-            int segOff = ((capture.SegmentOffset % segLen) + segLen) % segLen;
             uint mask = 1u << lane;
 
             var report = new LaneMeasurementReport();
@@ -418,10 +422,9 @@ namespace Enf.OcsFFT.Core.Signals
             int globalLastEdge = -1;
 
             int segStart = 0;
-            while (segStart < n)
+            for (int sIdx = 0; sIdx <= seams.Length; sIdx++)
             {
-                int rem = segLen - ((segStart + segOff) % segLen);
-                int segEnd = Math.Min(n, segStart + rem);
+                int segEnd = sIdx < seams.Length ? seams[sIdx] : n;
                 if (segEnd - segStart >= 2)
                 {
                     var segEdges = new List<int>();

@@ -36,11 +36,16 @@ namespace Enf.OcsFFT.App.Views
 
         private static readonly double[] AnalogVdivSteps = new double[]
         {
-            0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0
+            0.0001, 0.0002, 0.0005,
+            0.001, 0.002, 0.005,
+            0.01, 0.02, 0.05, 0.1, 0.2, 0.5,
+            1.0, 2.0, 5.0, 10.0, 20.0
         };
 
         private static readonly string[] AnalogVdivLabels = new string[]
         {
+            "100 µV", "200 µV", "500 µV",
+            "1 mV", "2 mV", "5 mV",
             "10 mV", "20 mV", "50 mV", "100 mV", "200 mV", "500 mV",
             "1 V", "2 V", "5 V", "10 V", "20 V"
         };
@@ -61,6 +66,7 @@ namespace Enf.OcsFFT.App.Views
             public bool IsDigital;
             public bool HasEverBeenShown;
             public CheckBox VisibleCheck;
+            public CheckBox MidlineCheck;
             public ComboBox VdivCombo;
             public TextBox YPosBox;
             public TextBox XSkewUsBox;
@@ -71,6 +77,7 @@ namespace Enf.OcsFFT.App.Views
             public int MathIndex;
             public bool Active;
             public bool Visible;
+            public bool ShowMidline;
             public int SourceASlot;
             public int SourceBSlot;
             public MsoMathOp Op;
@@ -82,6 +89,7 @@ namespace Enf.OcsFFT.App.Views
 
             // Bound UI controls
             public CheckBox VisibleCheck;
+            public CheckBox MidlineCheck;
             public ComboBox SourceACombo;
             public ComboBox OpCombo;
             public ComboBox SourceBCombo;
@@ -189,9 +197,10 @@ namespace Enf.OcsFFT.App.Views
 
             var stack = new StackPanel();
 
-            // Top line: [CheckBox Label]  [V/div Combo]
+            // Top line: [CheckBox Label]  [Mid CheckBox]  [-][V/div Combo][+]
             var topGrid = new Grid();
             topGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
+            topGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             topGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             var visCheck = new CheckBox
@@ -206,6 +215,20 @@ namespace Enf.OcsFFT.App.Views
             rowState.VisibleCheck = visCheck;
             topGrid.Children.Add(visCheck);
 
+            var midCheck = new CheckBox
+            {
+                Content = "Mid",
+                IsChecked = MsoChart.IsSlotMidlineVisible(slot),
+                FontSize = 10,
+                Foreground = new SolidColorBrush(Color.FromRgb(0xB8, 0xC6, 0xDC)),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(4, 0, 5, 0),
+                ToolTip = "Toggle dashed (Max + Min)/2 center midline guide on this signal for overlay alignment."
+            };
+            rowState.MidlineCheck = midCheck;
+            Grid.SetColumn(midCheck, 1);
+            topGrid.Children.Add(midCheck);
+
             var vdivWrap = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             vdivWrap.Children.Add(new TextBlock
             {
@@ -213,10 +236,24 @@ namespace Enf.OcsFFT.App.Views
                 FontSize = 10,
                 Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0xA2, 0xB4)),
                 VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 3, 0)
+                Margin = new Thickness(0, 0, 2, 0)
             });
 
-            var vdivCombo = new ComboBox { Width = 68, Height = 21, FontSize = 10.5 };
+            Button scaleDownBtn = null;
+            Button scaleUpBtn = null;
+            if (!isDigital)
+            {
+                scaleDownBtn = new Button { Content = "\u2212", Width = 17, Height = 20, FontSize = 10, Padding = new Thickness(0), Margin = new Thickness(0, 0, 1, 0), ToolTip = "Decrease V/div by current Step & Unit." };
+                vdivWrap.Children.Add(scaleDownBtn);
+            }
+
+            var vdivCombo = new ComboBox
+            {
+                Width = isDigital ? 62 : 70,
+                Height = 21,
+                FontSize = 10.5,
+                IsEditable = !isDigital
+            };
             string[] labels = isDigital ? DigitalVdivLabels : AnalogVdivLabels;
             double[] steps = isDigital ? DigitalVdivSteps : AnalogVdivSteps;
             int selIdx = 0;
@@ -230,7 +267,14 @@ namespace Enf.OcsFFT.App.Views
             vdivCombo.SelectedIndex = selIdx;
             rowState.VdivCombo = vdivCombo;
             vdivWrap.Children.Add(vdivCombo);
-            Grid.SetColumn(vdivWrap, 1);
+
+            if (!isDigital)
+            {
+                scaleUpBtn = new Button { Content = "+", Width = 17, Height = 20, FontSize = 10, Padding = new Thickness(0), Margin = new Thickness(1, 0, 0, 0), ToolTip = "Increase V/div by current Step & Unit." };
+                vdivWrap.Children.Add(scaleUpBtn);
+            }
+
+            Grid.SetColumn(vdivWrap, 2);
             topGrid.Children.Add(vdivWrap);
             stack.Children.Add(topGrid);
 
@@ -244,18 +288,19 @@ namespace Enf.OcsFFT.App.Views
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(0, 0, 3, 0)
             });
-            var btnDown = new Button { Content = "\u2212", Width = 20, Height = 20, FontSize = 10, Padding = new Thickness(0) };
+            var btnDown = new Button { Content = "\u2212", Width = 20, Height = 20, FontSize = 10, Padding = new Thickness(0), ToolTip = "Shift vertical offset down by selected Step & Unit (div / µV / mV / V)." };
             var yBox = new TextBox
             {
-                Width = 44,
+                Width = 52,
                 Height = 20,
                 FontSize = 10.5,
                 FontFamily = new FontFamily("Consolas"),
                 VerticalContentAlignment = VerticalAlignment.Center,
-                Text = defY.ToString("0.##", CultureInfo.InvariantCulture),
-                Margin = new Thickness(2, 0, 2, 0)
+                Text = FormatAxisNumber(defY),
+                Margin = new Thickness(2, 0, 2, 0),
+                ToolTip = "Vertical position in divisions (or type voltage offset such as 150mV, -500uV, 1.2V)."
             };
-            var btnUp = new Button { Content = "+", Width = 20, Height = 20, FontSize = 10, Padding = new Thickness(0) };
+            var btnUp = new Button { Content = "+", Width = 20, Height = 20, FontSize = 10, Padding = new Thickness(0), ToolTip = "Shift vertical offset up by selected Step & Unit (div / µV / mV / V)." };
             rowState.YPosBox = yBox;
             botWrap.Children.Add(btnDown);
             botWrap.Children.Add(yBox);
@@ -292,7 +337,7 @@ namespace Enf.OcsFFT.App.Views
                     rowState.HasEverBeenShown = true;
                     double cleanY = MsoChart.SuggestCleanYPosDiv(rowState.Slot);
                     _updatingDockUi = true;
-                    rowState.YPosBox.Text = cleanY.ToString("0.##", CultureInfo.InvariantCulture);
+                    rowState.YPosBox.Text = FormatAxisNumber(cleanY);
                     _updatingDockUi = false;
                 }
                 PushRowToChart(rowState);
@@ -304,11 +349,29 @@ namespace Enf.OcsFFT.App.Views
                 PushRowToChart(rowState);
                 UpdateDepthSummary();
             };
+            midCheck.Checked += delegate
+            {
+                if (_updatingDockUi) return;
+                MsoChart.SetSlotMidlineVisible(rowState.Slot, true);
+            };
+            midCheck.Unchecked += delegate
+            {
+                if (_updatingDockUi) return;
+                MsoChart.SetSlotMidlineVisible(rowState.Slot, false);
+            };
             vdivCombo.SelectionChanged += delegate
             {
                 if (_updatingDockUi) return;
                 PushRowToChart(rowState);
             };
+            if (!isDigital)
+            {
+                vdivCombo.LostFocus += delegate
+                {
+                    if (_updatingDockUi) return;
+                    PushRowToChart(rowState);
+                };
+            }
             yBox.TextChanged += delegate
             {
                 if (_updatingDockUi) return;
@@ -319,8 +382,10 @@ namespace Enf.OcsFFT.App.Views
                 if (_updatingDockUi) return;
                 PushRowToChart(rowState);
             };
-            btnDown.Click += delegate { NudgeRowY(rowState, -0.25); };
-            btnUp.Click += delegate { NudgeRowY(rowState, +0.25); };
+            btnDown.Click += delegate { NudgeRowY(rowState, -1.0); };
+            btnUp.Click += delegate { NudgeRowY(rowState, +1.0); };
+            if (scaleDownBtn != null) scaleDownBtn.Click += delegate { NudgeRowScale(rowState, -1.0); };
+            if (scaleUpBtn != null) scaleUpBtn.Click += delegate { NudgeRowScale(rowState, +1.0); };
 
             if (isDigital) DigitalChannelRowsPanel.Children.Add(card);
             else AnalogChannelRowsPanel.Children.Add(card);
@@ -328,25 +393,191 @@ namespace Enf.OcsFFT.App.Views
             return rowState;
         }
 
-        private void NudgeRowY(DockChannelRowUi row, double deltaDiv)
+        private static string FormatAxisNumber(double val)
         {
+            if (Math.Abs(val) < 1e-9) return "0";
+            return val.ToString("0.######", CultureInfo.InvariantCulture);
+        }
+
+        private static string FormatScaleVolts(double vpd)
+        {
+            double av = Math.Abs(vpd);
+            if (av >= 1.0) return vpd.ToString("0.####", CultureInfo.InvariantCulture) + " V";
+            if (av >= 1e-3) return (vpd * 1e3).ToString("0.####", CultureInfo.InvariantCulture) + " mV";
+            return (vpd * 1e6).ToString("0.###", CultureInfo.InvariantCulture) + " \u00b5V";
+        }
+
+        private double ActiveStepMagnitude()
+        {
+            if (StepValueCombo == null) return 0.1;
+            string raw = (StepValueCombo.Text ?? "").Trim();
+            if (raw.Length == 0 && StepValueCombo.SelectedItem is ComboBoxItem)
+            {
+                object c = ((ComboBoxItem)StepValueCombo.SelectedItem).Content;
+                if (c != null) raw = c.ToString().Trim();
+            }
+            double v;
+            if (double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out v) && v > 0.0 && !double.IsInfinity(v))
+            {
+                return v;
+            }
+            return 0.1;
+        }
+
+        private int ActiveStepUnitIndex()
+        {
+            return StepUnitCombo != null && StepUnitCombo.SelectedIndex >= 0
+                ? StepUnitCombo.SelectedIndex
+                : 0; // 0 = div, 1 = µV, 2 = mV, 3 = V
+        }
+
+        private static double UnitIndexVoltsScale(int unitIdx)
+        {
+            if (unitIdx == 1) return 1e-6; // µV
+            if (unitIdx == 2) return 1e-3; // mV
+            return 1.0;                    // V
+        }
+
+        private static bool TryParseEngineeringVolts(string raw, out double volts, out bool hadUnitSuffix)
+        {
+            volts = 0.0;
+            hadUnitSuffix = false;
+            if (string.IsNullOrWhiteSpace(raw)) return false;
+            string s = raw.Trim();
+            double mul = 1.0;
+            if (s.EndsWith("uV", StringComparison.OrdinalIgnoreCase)
+                || s.EndsWith("\u00b5V", StringComparison.OrdinalIgnoreCase)
+                || s.EndsWith("\u03bcV", StringComparison.OrdinalIgnoreCase))
+            {
+                mul = 1e-6;
+                hadUnitSuffix = true;
+                s = s.Substring(0, s.Length - 2).Trim();
+            }
+            else if (s.EndsWith("mV", StringComparison.OrdinalIgnoreCase))
+            {
+                mul = 1e-3;
+                hadUnitSuffix = true;
+                s = s.Substring(0, s.Length - 2).Trim();
+            }
+            else if (s.EndsWith("V", StringComparison.OrdinalIgnoreCase))
+            {
+                mul = 1.0;
+                hadUnitSuffix = true;
+                s = s.Substring(0, s.Length - 1).Trim();
+            }
+            double num;
+            if (!double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out num)
+                || double.IsNaN(num) || double.IsInfinity(num))
+            {
+                return false;
+            }
+            volts = num * mul;
+            return true;
+        }
+
+        private static double ResolveRowVoltsPerDiv(DockChannelRowUi row)
+        {
+            if (row.IsDigital)
+            {
+                int idx = row.VdivCombo.SelectedIndex;
+                return (idx >= 0 && idx < DigitalVdivSteps.Length) ? DigitalVdivSteps[idx] : 5.0;
+            }
+            int sIdx = row.VdivCombo.SelectedIndex;
+            if (sIdx >= 0 && sIdx < AnalogVdivSteps.Length)
+            {
+                string expected = AnalogVdivLabels[sIdx];
+                string curTxt = (row.VdivCombo.Text ?? "").Trim();
+                if (curTxt.Length == 0 || string.Equals(curTxt, expected, StringComparison.OrdinalIgnoreCase))
+                {
+                    return AnalogVdivSteps[sIdx];
+                }
+            }
+            double parsedV;
+            bool hadSuffix;
+            if (TryParseEngineeringVolts(row.VdivCombo.Text, out parsedV, out hadSuffix) && parsedV >= 1e-5)
+            {
+                return Math.Min(100.0, parsedV);
+            }
+            return (sIdx >= 0 && sIdx < AnalogVdivSteps.Length) ? AnalogVdivSteps[sIdx] : 1.0;
+        }
+
+        private void NudgeRowY(DockChannelRowUi row, double sign)
+        {
+            double vpd = ResolveRowVoltsPerDiv(row);
             double cur;
-            if (!double.TryParse((row.YPosBox.Text ?? "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out cur))
+            double parsedV;
+            bool hadSuffix;
+            if (TryParseEngineeringVolts(row.YPosBox.Text, out parsedV, out hadSuffix))
+            {
+                cur = hadSuffix ? (parsedV / Math.Max(1e-9, vpd)) : parsedV;
+            }
+            else
             {
                 cur = MsoChart.GetSlotYPosDiv(row.Slot);
             }
-            double next = Math.Max(-4.2, Math.Min(4.2, Math.Round(cur + deltaDiv, 2)));
-            row.YPosBox.Text = next.ToString("0.##", CultureInfo.InvariantCulture);
+            double stepMag = ActiveStepMagnitude();
+            int unitIdx = ActiveStepUnitIndex();
+            double deltaDiv = unitIdx == 0
+                ? (sign * stepMag)
+                : (sign * stepMag * UnitIndexVoltsScale(unitIdx) / Math.Max(1e-9, vpd));
+            double next = Math.Max(-4.35, Math.Min(4.35, cur + deltaDiv));
+            row.YPosBox.Text = FormatAxisNumber(next);
+        }
+
+        private void NudgeRowScale(DockChannelRowUi row, double sign)
+        {
+            if (row == null || row.IsDigital) return;
+            double curVpd = ResolveRowVoltsPerDiv(row);
+            double stepMag = ActiveStepMagnitude();
+            int unitIdx = ActiveStepUnitIndex();
+            double nextVpd;
+            if (unitIdx == 0)
+            {
+                if (stepMag >= 1.0)
+                {
+                    int best = 0;
+                    double bestDist = double.PositiveInfinity;
+                    for (int i = 0; i < AnalogVdivSteps.Length; i++)
+                    {
+                        double d = Math.Abs(AnalogVdivSteps[i] - curVpd);
+                        if (d < bestDist) { bestDist = d; best = i; }
+                    }
+                    int nextIdx = Math.Max(0, Math.Min(AnalogVdivSteps.Length - 1, best + (sign > 0 ? 1 : -1)));
+                    row.VdivCombo.SelectedIndex = nextIdx;
+                    return;
+                }
+                nextVpd = curVpd * Math.Max(0.05, 1.0 + sign * stepMag);
+            }
+            else
+            {
+                nextVpd = curVpd + sign * stepMag * UnitIndexVoltsScale(unitIdx);
+            }
+            nextVpd = Math.Max(1e-5, Math.Min(100.0, nextVpd));
+            _updatingDockUi = true;
+            try
+            {
+                row.VdivCombo.SelectedIndex = -1;
+                row.VdivCombo.Text = FormatScaleVolts(nextVpd);
+            }
+            finally
+            {
+                _updatingDockUi = false;
+            }
+            PushRowToChart(row);
         }
 
         private void PushRowToChart(DockChannelRowUi row)
         {
             bool vis = row.VisibleCheck.IsChecked == true;
-            double[] steps = row.IsDigital ? DigitalVdivSteps : AnalogVdivSteps;
-            int idx = row.VdivCombo.SelectedIndex;
-            double vpd = (idx >= 0 && idx < steps.Length) ? steps[idx] : (row.IsDigital ? 5.0 : 1.0);
+            double vpd = ResolveRowVoltsPerDiv(row);
             double yDiv;
-            if (!double.TryParse((row.YPosBox.Text ?? "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out yDiv))
+            double parsedV;
+            bool hadSuffix;
+            if (TryParseEngineeringVolts(row.YPosBox.Text, out parsedV, out hadSuffix))
+            {
+                yDiv = hadSuffix ? (parsedV / Math.Max(1e-9, vpd)) : parsedV;
+            }
+            else
             {
                 yDiv = MsoChart.GetSlotYPosDiv(row.Slot);
             }
@@ -359,6 +590,10 @@ namespace Enf.OcsFFT.App.Views
                 ? ("D" + (row.Slot - MsoUnifiedChart.FirstDigitalSlot).ToString(CultureInfo.InvariantCulture))
                 : ("CH" + (row.Slot + 1).ToString(CultureInfo.InvariantCulture));
             MsoChart.ConfigureSlot(row.Slot, vis, vpd, yDiv, xUs * 1e-6, shortLabel);
+            if (row.MidlineCheck != null)
+            {
+                MsoChart.SetSlotMidlineVisible(row.Slot, row.MidlineCheck.IsChecked == true);
+            }
             SyncCursorReferenceScale();
         }
 
@@ -372,7 +607,11 @@ namespace Enf.OcsFFT.App.Views
                     DockChannelRowUi row = _channelRows[s];
                     if (row == null) continue;
                     row.VisibleCheck.IsChecked = MsoChart.IsSlotVisible(s);
-                    row.YPosBox.Text = MsoChart.GetSlotYPosDiv(s).ToString("0.##", CultureInfo.InvariantCulture);
+                    if (row.MidlineCheck != null)
+                    {
+                        row.MidlineCheck.IsChecked = MsoChart.IsSlotMidlineVisible(s);
+                    }
+                    row.YPosBox.Text = FormatAxisNumber(MsoChart.GetSlotYPosDiv(s));
                     double vpd = MsoChart.GetSlotVoltsPerDiv(s);
                     double[] steps = row.IsDigital ? DigitalVdivSteps : AnalogVdivSteps;
                     int best = 0;
@@ -382,13 +621,173 @@ namespace Enf.OcsFFT.App.Views
                         double d = Math.Abs(steps[i] - vpd);
                         if (d < bestDist) { bestDist = d; best = i; }
                     }
-                    row.VdivCombo.SelectedIndex = best;
+                    if (!row.IsDigital && bestDist > 1e-7 * Math.Max(1.0, vpd))
+                    {
+                        row.VdivCombo.SelectedIndex = -1;
+                        row.VdivCombo.Text = FormatScaleVolts(vpd);
+                    }
+                    else
+                    {
+                        row.VdivCombo.SelectedIndex = best;
+                    }
                 }
             }
             finally
             {
                 _updatingDockUi = false;
             }
+        }
+
+        private void OnQuickStep001(object sender, RoutedEventArgs e)
+        {
+            if (StepValueCombo != null) StepValueCombo.Text = "0.01";
+        }
+
+        private void OnQuickStep01(object sender, RoutedEventArgs e)
+        {
+            if (StepValueCombo != null) StepValueCombo.Text = "0.1";
+        }
+
+        private void OnEnableVisibleMidlines(object sender, RoutedEventArgs e)
+        {
+            _updatingDockUi = true;
+            try
+            {
+                for (int s = 0; s < _channelRows.Length; s++)
+                {
+                    if (_channelRows[s] == null) continue;
+                    bool on = _channelRows[s].VisibleCheck.IsChecked == true;
+                    if (_channelRows[s].MidlineCheck != null) _channelRows[s].MidlineCheck.IsChecked = on;
+                    MsoChart.SetSlotMidlineVisible(s, on);
+                }
+                for (int i = 0; i < _mathCards.Count; i++)
+                {
+                    MathCardState mc = _mathCards[i];
+                    if (!mc.Active) continue;
+                    mc.ShowMidline = mc.Visible;
+                    if (mc.MidlineCheck != null) mc.MidlineCheck.IsChecked = mc.ShowMidline;
+                    MsoChart.SetSlotMidlineVisible(MsoUnifiedChart.FirstMathSlot + mc.MathIndex, mc.ShowMidline);
+                }
+            }
+            finally
+            {
+                _updatingDockUi = false;
+            }
+        }
+
+        private void OnClearAllMidlines(object sender, RoutedEventArgs e)
+        {
+            _updatingDockUi = true;
+            try
+            {
+                for (int s = 0; s < _channelRows.Length; s++)
+                {
+                    if (_channelRows[s] != null && _channelRows[s].MidlineCheck != null)
+                    {
+                        _channelRows[s].MidlineCheck.IsChecked = false;
+                    }
+                    MsoChart.SetSlotMidlineVisible(s, false);
+                }
+                for (int i = 0; i < _mathCards.Count; i++)
+                {
+                    _mathCards[i].ShowMidline = false;
+                    if (_mathCards[i].MidlineCheck != null) _mathCards[i].MidlineCheck.IsChecked = false;
+                    MsoChart.SetSlotMidlineVisible(MsoUnifiedChart.FirstMathSlot + _mathCards[i].MathIndex, false);
+                }
+            }
+            finally
+            {
+                _updatingDockUi = false;
+            }
+        }
+
+        private void OnSnapMidlines(object sender, RoutedEventArgs e)
+        {
+            var targets = new List<int>();
+            for (int s = 0; s < _channelRows.Length; s++)
+            {
+                if (_channelRows[s] != null
+                    && _channelRows[s].VisibleCheck.IsChecked == true
+                    && _channelRows[s].MidlineCheck != null
+                    && _channelRows[s].MidlineCheck.IsChecked == true)
+                {
+                    targets.Add(s);
+                }
+            }
+            for (int i = 0; i < _mathCards.Count; i++)
+            {
+                if (_mathCards[i].Active && _mathCards[i].Visible && _mathCards[i].ShowMidline)
+                {
+                    targets.Add(MsoUnifiedChart.FirstMathSlot + _mathCards[i].MathIndex);
+                }
+            }
+
+            // If fewer than 2 signals currently have Mid enabled, enable Mid on all visible signals first
+            if (targets.Count < 2)
+            {
+                OnEnableVisibleMidlines(sender, e);
+                targets.Clear();
+                for (int s = 0; s < _channelRows.Length; s++)
+                {
+                    if (_channelRows[s] != null && _channelRows[s].VisibleCheck.IsChecked == true) targets.Add(s);
+                }
+                for (int i = 0; i < _mathCards.Count; i++)
+                {
+                    if (_mathCards[i].Active && _mathCards[i].Visible)
+                    {
+                        targets.Add(MsoUnifiedChart.FirstMathSlot + _mathCards[i].MathIndex);
+                    }
+                }
+            }
+            if (targets.Count == 0) return;
+
+            double anchorMidDiv;
+            double anchorOffsetDiv;
+            double unusedVolts;
+            if (!MsoChart.TryGetSlotMidlineDiv(targets[0], out anchorMidDiv, out anchorOffsetDiv, out unusedVolts))
+            {
+                anchorMidDiv = 0.0;
+            }
+            anchorMidDiv = Math.Max(-3.5, Math.Min(3.5, anchorMidDiv));
+
+            _updatingDockUi = true;
+            try
+            {
+                for (int k = 0; k < targets.Count; k++)
+                {
+                    int slot = targets[k];
+                    double curMidDiv;
+                    double midOffsetDiv;
+                    double midV;
+                    if (!MsoChart.TryGetSlotMidlineDiv(slot, out curMidDiv, out midOffsetDiv, out midV)) continue;
+                    double newYPos = Math.Max(-4.35, Math.Min(4.35, anchorMidDiv - midOffsetDiv));
+                    if (slot < _channelRows.Length && _channelRows[slot] != null)
+                    {
+                        _channelRows[slot].YPosBox.Text = FormatAxisNumber(newYPos);
+                    }
+                    else
+                    {
+                        int mIdx = slot - MsoUnifiedChart.FirstMathSlot;
+                        for (int m = 0; m < _mathCards.Count; m++)
+                        {
+                            if (_mathCards[m].Active && _mathCards[m].MathIndex == mIdx)
+                            {
+                                _mathCards[m].YPosDiv = newYPos;
+                                if (_mathCards[m].YPosBox != null)
+                                {
+                                    _mathCards[m].YPosBox.Text = FormatAxisNumber(newYPos);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                _updatingDockUi = false;
+            }
+            for (int s = 0; s < _channelRows.Length; s++) PushRowToChart(_channelRows[s]);
+            ReevaluateAllMathCards();
         }
 
         private void OnPresetDefaultChannels(object sender, RoutedEventArgs e)
@@ -629,9 +1028,10 @@ namespace Enf.OcsFFT.App.Views
 
                 var sp = new StackPanel();
 
-                // Header: [x] M1   [V/div]   [Remove]
+                // Header: [x] M1   [Mid]   [-][V/div][+]   [Remove]
                 var hdr = new Grid();
                 hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
+                hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 hdr.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
@@ -646,8 +1046,24 @@ namespace Enf.OcsFFT.App.Views
                 cardState.VisibleCheck = visChk;
                 hdr.Children.Add(visChk);
 
-                var vdivCombo = new ComboBox { Width = 68, Height = 21, FontSize = 10.5, Margin = new Thickness(4, 0, 4, 0) };
-                int bestV = 6;
+                var midChk = new CheckBox
+                {
+                    Content = "Mid",
+                    IsChecked = cardState.ShowMidline,
+                    FontSize = 10,
+                    Foreground = new SolidColorBrush(Color.FromRgb(0xB8, 0xC6, 0xDC)),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(4, 0, 4, 0),
+                    ToolTip = "Toggle dashed (Max + Min)/2 center midline guide on this Math trace."
+                };
+                cardState.MidlineCheck = midChk;
+                Grid.SetColumn(midChk, 1);
+                hdr.Children.Add(midChk);
+
+                var mScaleWrap = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 4, 0) };
+                var mScaleDown = new Button { Content = "\u2212", Width = 17, Height = 21, FontSize = 10, Padding = new Thickness(0), Margin = new Thickness(0, 0, 1, 0) };
+                var vdivCombo = new ComboBox { Width = 68, Height = 21, FontSize = 10.5, IsEditable = true };
+                int bestV = 12;
                 double bestDist = double.PositiveInfinity;
                 for (int k = 0; k < AnalogVdivLabels.Length; k++)
                 {
@@ -655,13 +1071,25 @@ namespace Enf.OcsFFT.App.Views
                     double d = Math.Abs(AnalogVdivSteps[k] - cardState.VoltsPerDiv);
                     if (d < bestDist) { bestDist = d; bestV = k; }
                 }
-                vdivCombo.SelectedIndex = bestV;
+                if (bestDist > 1e-7 * Math.Max(1.0, cardState.VoltsPerDiv))
+                {
+                    vdivCombo.SelectedIndex = -1;
+                    vdivCombo.Text = FormatScaleVolts(cardState.VoltsPerDiv);
+                }
+                else
+                {
+                    vdivCombo.SelectedIndex = bestV;
+                }
                 cardState.VdivCombo = vdivCombo;
-                Grid.SetColumn(vdivCombo, 1);
-                hdr.Children.Add(vdivCombo);
+                var mScaleUp = new Button { Content = "+", Width = 17, Height = 21, FontSize = 10, Padding = new Thickness(0), Margin = new Thickness(1, 0, 0, 0) };
+                mScaleWrap.Children.Add(mScaleDown);
+                mScaleWrap.Children.Add(vdivCombo);
+                mScaleWrap.Children.Add(mScaleUp);
+                Grid.SetColumn(mScaleWrap, 2);
+                hdr.Children.Add(mScaleWrap);
 
                 var rmBtn = new Button { Content = "\u2715", Width = 22, Height = 21, FontSize = 10, Padding = new Thickness(0) };
-                Grid.SetColumn(rmBtn, 2);
+                Grid.SetColumn(rmBtn, 3);
                 hdr.Children.Add(rmBtn);
                 sp.Children.Add(hdr);
 
@@ -701,7 +1129,7 @@ namespace Enf.OcsFFT.App.Views
                 exprGrid.Children.Add(cbB);
                 sp.Children.Add(exprGrid);
 
-                // Position row: Y(div) & X(µs)
+                // Position row: Y(div) [-][box][+] & X(µs)
                 var posWrap = new WrapPanel { Margin = new Thickness(0, 4, 0, 0), VerticalAlignment = VerticalAlignment.Center };
                 posWrap.Children.Add(new TextBlock
                 {
@@ -711,17 +1139,22 @@ namespace Enf.OcsFFT.App.Views
                     VerticalAlignment = VerticalAlignment.Center,
                     Margin = new Thickness(0, 0, 3, 0)
                 });
+                var mYDown = new Button { Content = "\u2212", Width = 20, Height = 20, FontSize = 10, Padding = new Thickness(0) };
                 var yBox = new TextBox
                 {
-                    Width = 46,
+                    Width = 52,
                     Height = 20,
                     FontSize = 10.5,
                     FontFamily = new FontFamily("Consolas"),
                     VerticalContentAlignment = VerticalAlignment.Center,
-                    Text = cardState.YPosDiv.ToString("0.##", CultureInfo.InvariantCulture)
+                    Margin = new Thickness(2, 0, 2, 0),
+                    Text = FormatAxisNumber(cardState.YPosDiv)
                 };
+                var mYUp = new Button { Content = "+", Width = 20, Height = 20, FontSize = 10, Padding = new Thickness(0) };
                 cardState.YPosBox = yBox;
+                posWrap.Children.Add(mYDown);
                 posWrap.Children.Add(yBox);
+                posWrap.Children.Add(mYUp);
 
                 posWrap.Children.Add(new TextBlock
                 {
@@ -762,12 +1195,36 @@ namespace Enf.OcsFFT.App.Views
 
                 visChk.Checked += delegate { cardState.Visible = true; ReevaluateAllMathCards(); };
                 visChk.Unchecked += delegate { cardState.Visible = false; ReevaluateAllMathCards(); };
+                midChk.Checked += delegate
+                {
+                    cardState.ShowMidline = true;
+                    MsoChart.SetSlotMidlineVisible(MsoUnifiedChart.FirstMathSlot + cardState.MathIndex, true);
+                };
+                midChk.Unchecked += delegate
+                {
+                    cardState.ShowMidline = false;
+                    MsoChart.SetSlotMidlineVisible(MsoUnifiedChart.FirstMathSlot + cardState.MathIndex, false);
+                };
                 vdivCombo.SelectionChanged += delegate
                 {
                     int idx = vdivCombo.SelectedIndex;
                     if (idx >= 0 && idx < AnalogVdivSteps.Length) cardState.VoltsPerDiv = AnalogVdivSteps[idx];
                     ReevaluateAllMathCards();
                 };
+                vdivCombo.LostFocus += delegate
+                {
+                    double customVpd;
+                    bool hadSuf;
+                    if (vdivCombo.SelectedIndex < 0 && TryParseEngineeringVolts(vdivCombo.Text, out customVpd, out hadSuf) && customVpd >= 1e-5)
+                    {
+                        cardState.VoltsPerDiv = Math.Min(100.0, customVpd);
+                        ReevaluateAllMathCards();
+                    }
+                };
+                mScaleDown.Click += delegate { NudgeMathScale(cardState, -1.0); };
+                mScaleUp.Click += delegate { NudgeMathScale(cardState, +1.0); };
+                mYDown.Click += delegate { NudgeMathY(cardState, -1.0); };
+                mYUp.Click += delegate { NudgeMathY(cardState, +1.0); };
                 cbA.SelectionChanged += delegate
                 {
                     int idx = cbA.SelectedIndex;
@@ -790,9 +1247,10 @@ namespace Enf.OcsFFT.App.Views
                 yBox.TextChanged += delegate
                 {
                     double yv;
-                    if (double.TryParse((yBox.Text ?? "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out yv))
+                    bool hadSuf;
+                    if (TryParseEngineeringVolts(yBox.Text, out yv, out hadSuf))
                     {
-                        cardState.YPosDiv = yv;
+                        cardState.YPosDiv = hadSuf ? (yv / Math.Max(1e-9, cardState.VoltsPerDiv)) : yv;
                         ReevaluateAllMathCards();
                     }
                 };
@@ -809,7 +1267,9 @@ namespace Enf.OcsFFT.App.Views
                 {
                     cardState.Active = false;
                     cardState.Visible = false;
+                    cardState.ShowMidline = false;
                     int cSlot = MsoUnifiedChart.FirstMathSlot + cardState.MathIndex;
+                    MsoChart.SetSlotMidlineVisible(cSlot, false);
                     MsoChart.SetMathSlotData(cardState.MathIndex, null, 0.0, null);
                     MsoChart.ConfigureSlot(cSlot, false, 1.0, 0.0, 0.0, null);
                     _mathCards.Remove(cardState);
@@ -818,6 +1278,51 @@ namespace Enf.OcsFFT.App.Views
                     ReevaluateAllMathCards();
                 };
             }
+        }
+
+        private void NudgeMathY(MathCardState card, double sign)
+        {
+            if (card == null) return;
+            double vpd = Math.Max(1e-9, card.VoltsPerDiv);
+            double stepMag = ActiveStepMagnitude();
+            int unitIdx = ActiveStepUnitIndex();
+            double deltaDiv = unitIdx == 0
+                ? (sign * stepMag)
+                : (sign * stepMag * UnitIndexVoltsScale(unitIdx) / vpd);
+            card.YPosDiv = Math.Max(-4.35, Math.Min(4.35, card.YPosDiv + deltaDiv));
+            if (card.YPosBox != null) card.YPosBox.Text = FormatAxisNumber(card.YPosDiv);
+            ReevaluateAllMathCards();
+        }
+
+        private void NudgeMathScale(MathCardState card, double sign)
+        {
+            if (card == null) return;
+            double curVpd = Math.Max(1e-5, card.VoltsPerDiv);
+            double stepMag = ActiveStepMagnitude();
+            int unitIdx = ActiveStepUnitIndex();
+            if (unitIdx == 0 && stepMag >= 1.0 && card.VdivCombo != null)
+            {
+                int best = 0;
+                double bestDist = double.PositiveInfinity;
+                for (int i = 0; i < AnalogVdivSteps.Length; i++)
+                {
+                    double d = Math.Abs(AnalogVdivSteps[i] - curVpd);
+                    if (d < bestDist) { bestDist = d; best = i; }
+                }
+                int nextIdx = Math.Max(0, Math.Min(AnalogVdivSteps.Length - 1, best + (sign > 0 ? 1 : -1)));
+                card.VdivCombo.SelectedIndex = nextIdx;
+                return;
+            }
+            double nextVpd = unitIdx == 0
+                ? (curVpd * Math.Max(0.05, 1.0 + sign * stepMag))
+                : (curVpd + sign * stepMag * UnitIndexVoltsScale(unitIdx));
+            card.VoltsPerDiv = Math.Max(1e-5, Math.Min(100.0, nextVpd));
+            if (card.VdivCombo != null)
+            {
+                card.VdivCombo.SelectedIndex = -1;
+                card.VdivCombo.Text = FormatScaleVolts(card.VoltsPerDiv);
+            }
+            ReevaluateAllMathCards();
         }
 
         private double[] ExtractSlotVoltageVector(int slot, int targetLength)
@@ -864,6 +1369,7 @@ namespace Enf.OcsFFT.App.Views
                     card.EvaluatedSamples = null;
                     MsoChart.SetMathSlotData(card.MathIndex, null, 0.0, badge);
                     MsoChart.ConfigureSlot(slot, card.Visible, card.VoltsPerDiv, card.YPosDiv, card.XSkewUs * 1e-6, badge);
+                    MsoChart.SetSlotMidlineVisible(slot, card.ShowMidline);
                     if (card.ImpactText != null)
                     {
                         card.ImpactText.Text = "Capture or open a record to evaluate " + MsoMathEngine.OperatorSymbol(card.Op) + ".";
@@ -881,6 +1387,7 @@ namespace Enf.OcsFFT.App.Views
 
                 MsoChart.SetMathSlotData(card.MathIndex, res.Samples, fs, badge);
                 MsoChart.ConfigureSlot(slot, card.Visible, card.VoltsPerDiv, card.YPosDiv, card.XSkewUs * 1e-6, badge);
+                MsoChart.SetSlotMidlineVisible(slot, card.ShowMidline);
                 if (card.ImpactText != null && res.Impact != null)
                 {
                     card.ImpactText.Text = res.Impact.SummaryText;
@@ -896,6 +1403,11 @@ namespace Enf.OcsFFT.App.Views
         private void ApplyDockFilter(int mode)
         {
             CursorsDockSection.Visibility = (mode == 0 || mode == 3) ? Visibility.Visible : Visibility.Collapsed;
+            if (VerticalAlignmentSection != null)
+            {
+                VerticalAlignmentSection.Visibility = (mode == 0 || mode == 1 || mode == 2)
+                    ? Visibility.Visible : Visibility.Collapsed;
+            }
             MathDockSection.Visibility = (mode == 0 || mode == 2) ? Visibility.Visible : Visibility.Collapsed;
             ChannelsDockSection.Visibility = (mode == 0 || mode == 1) ? Visibility.Visible : Visibility.Collapsed;
 

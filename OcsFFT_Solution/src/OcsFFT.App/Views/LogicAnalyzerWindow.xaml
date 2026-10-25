@@ -336,6 +336,12 @@
             <CheckBox x:Name="TimelineCheck" Content="event timeline" IsChecked="True" VerticalAlignment="Center" Margin="12,0,0,0"
                       Checked="OnToggleDecks" Unchecked="OnToggleDecks"
                       ToolTip="Show / hide the EVENT TIMELINE strip (decode events and annotations over the view). Hiding it gives the chart the height." />
+            <Rectangle Width="1" Height="18" Margin="14,0,10,0" VerticalAlignment="Center"
+                       Fill="{DynamicResource Brush.Border}" />
+            <Button x:Name="QuickGlitchButton" Content="Glitch: Off" Height="22" Padding="8,1"
+                    VerticalAlignment="Center" Click="OnOpenGlitchWorkspace"
+                    Background="#FF1C2736" Foreground="#FF7DD3FC" BorderBrush="#FF2E4D6B"
+                    ToolTip="Open the PH/PD Hardware Glitch &amp; Pin Noise Suppression studio on the right dock." />
         </StackPanel>
 
         <!-- ======================= Lanes + event timeline (R99) ======================= -->
@@ -427,13 +433,32 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
+
+                    <!-- R182: 3-Mode Right Studio Switcher so Protocol Decode, PH/PD Glitch & Pin Filter,
+                         and Timing & Stats each get clean, uncluttered full-dock focus without crowding. -->
+                    <Border x:Name="DockWorkspaceBar" Grid.Row="0" Margin="0,4,0,4" Padding="3"
+                            Background="#FF171922" BorderBrush="#FF32374A" BorderThickness="1" CornerRadius="5">
+                        <UniformGrid Columns="3">
+                            <Button x:Name="DockModeDecodeBtn" Content="Protocol Decode" Height="25" Margin="0,0,2,0"
+                                    FontSize="11" FontWeight="SemiBold" Click="OnSelectDockModeDecode"
+                                    ToolTip="Focus on multi-instance protocol decoders, pin maps, and decoded frame stream." />
+                            <Button x:Name="DockModeGlitchBtn" Content="PH/PD Glitch &amp; Pins" Height="25" Margin="1,0,1,0"
+                                    FontSize="11" FontWeight="SemiBold" Click="OnSelectDockModeGlitch"
+                                    ToolTip="Dedicated Port H (PH8..PH15) &amp; Port D (PD2..PD7) minimum-pulse glitch filter and pin enable studio." />
+                            <Button x:Name="DockModeMeasureBtn" Content="Timing &amp; Stats" Height="25" Margin="2,0,0,0"
+                                    FontSize="11" FontWeight="SemiBold" Click="OnSelectDockModeMeasure"
+                                    ToolTip="Full-height per-lane frequency/duty/pulse table and interactive glass measurement cards." />
+                        </UniformGrid>
+                    </Border>
+
                     <!-- D-5 (his order: «دکمه add decoder بیاد، بگذاره چه دیکدری
                          میخوای ... یک مینی پنلی باز بشه جلوم که روی کدوم پینها
                          تنظیمش کنیم و دیگه بره تو اونجا خودش مخفی بشه»): the ADD
                          button + the decoder LIST live on top; the editor (type +
                          pins + options) opens as a mini panel and hides again. -->
-                    <WrapPanel Grid.Row="0" Margin="0,6,0,0">
+                    <WrapPanel x:Name="DecodeAddRow" Grid.Row="1" Margin="0,4,0,0">
                         <Button x:Name="AddDecoderButton" Content="&#xFF0B; Add decoder" MinWidth="110" Click="OnAddDecoder"
                                 ToolTip="Add a decoder: it gets its OWN PAGE in the tabs below — set its type, pins and options once, on its page; they stay set there. Every decoder decodes on every capture and every change." />
                                                 <TextBlock x:Name="DecodeHint" TextWrapping="Wrap" Margin="10,0,0,0" FontSize="11" VerticalAlignment="Center"
@@ -448,7 +473,7 @@
                      decoder's page — its type, pins and options live there,
                      set once and staying set; clicking a tab views them as
                      they are. The R117 separate windows are retired. -->
-                <Border Grid.Row="1" Margin="0,2,0,0" BorderThickness="0,0,0,1"
+                <Border x:Name="DecodeTabsBorder" Grid.Row="2" Margin="0,2,0,0" BorderThickness="0,0,0,1"
                         BorderBrush="{DynamicResource Brush.TextDim}">
                     <WrapPanel x:Name="DecoderTabs" Orientation="Horizontal" />
                 </Border>
@@ -457,7 +482,7 @@
                          options + this decoder's own summary at the foot.
                          Changes are LIVE (written to the instance at once);
                          there is no Done and nothing is ever asked twice. -->
-                    <GroupBox x:Name="DecoderEditor" Grid.Row="2" Header="decoder" Margin="0,6,0,0">
+                    <GroupBox x:Name="DecoderEditor" Grid.Row="3" Header="decoder" Margin="0,6,0,0">
                         <!-- R117 -> R124: the editor NEVER EATS THE RESULTS
                              became THE PANEL SCROLLS (his newer order) —
                              the page shows its FULL height and the panel's
@@ -678,7 +703,7 @@
                      clicking a row zooms the chart to that frame; clicking an
                      inline band selects its row; Export writes every row that
                      matches the filter (not just the visible page). -->
-                <WrapPanel Grid.Row="3" Margin="0,6,0,2">
+                <WrapPanel x:Name="DecodeFilterRow" Grid.Row="4" Margin="0,6,0,2">
                     <TextBlock Text="{DynamicResource Str.Filter}" VerticalAlignment="Center" />
                     <TextBox x:Name="DecodeFilterBox" MinWidth="150" Margin="6,0,0,0" VerticalAlignment="Center"
                              TextChanged="OnDecodeFilterChanged"
@@ -699,7 +724,7 @@
                                FontSize="11" FontFamily="Consolas"
                                Foreground="{DynamicResource Brush.TextDim}" Text="" />
                 </WrapPanel>
-                    <TabControl x:Name="DecodeResultsTabs" Grid.Row="4" Margin="0,8,0,0" Height="320">
+                    <TabControl x:Name="DecodeResultsTabs" Grid.Row="5" Margin="0,8,0,0" Height="320">
                         <TabItem Header="Decode rows">
 <ListView x:Name="DecodeList" Grid.Column="0" FontSize="11.5" ScrollViewer.HorizontalScrollBarVisibility="Auto"
                               SelectionChanged="OnDecodeRowSelected">
@@ -746,20 +771,65 @@
                                  The rows are built in code (BuildLaneSetup), the
                                  same shape the trigger strip uses. -->
                             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                                <StackPanel Margin="4,8,4,8">
-                                    <TextBlock Text="Tick a lane to have the analyzer read it; its box is the smallest pulse it believes (µs, 0 = no filter)."
-                                               FontSize="10.5" TextWrapping="Wrap" Margin="0,0,0,6"
-                                               Foreground="{DynamicResource Brush.TextDim}" />
+                                <StackPanel Margin="4,6,4,8">
+                                    <!-- R182: Dedicated Port H (PH8..PH15) & Port D (PD2..PD7) Glitch / Noise Suppression Card -->
+                                    <Border Padding="8,7" Margin="0,0,0,8" Background="#FF191D28"
+                                            BorderBrush="#FF2F3B52" BorderThickness="1" CornerRadius="5">
+                                        <StackPanel>
+                                            <TextBlock Text="HARDWARE GLITCH &amp; SINGLE-PULSE NOISE FILTER"
+                                                       FontSize="10.5" FontWeight="Bold" Foreground="#FF7DD3FC" />
+                                            <TextBlock Text="Suppress narrow EMI / ringing pulses smaller than width (µs) with zero edge-timing shift:"
+                                                       FontSize="10" TextWrapping="Wrap" Margin="0,2,0,6"
+                                                       Foreground="{DynamicResource Brush.TextDim}" />
+                                            <WrapPanel Margin="0,0,0,5">
+                                                <TextBlock Text="Target:" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,5,0"
+                                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                                <ComboBox x:Name="GlitchTargetCombo" Width="168" Height="23" FontSize="10.5" SelectedIndex="0">
+                                                    <ComboBoxItem Content="All 13 Pins (PH + PD)" />
+                                                    <ComboBoxItem Content="Port H Only (D0..D6 · PH)" />
+                                                    <ComboBoxItem Content="Port D Only (D7..D12 · PD)" />
+                                                </ComboBox>
+                                                <TextBox x:Name="GlitchCustomUsBox" Width="54" Height="23" Margin="6,0,4,0"
+                                                         VerticalContentAlignment="Center" FontFamily="Consolas" FontSize="11" Text="1.0"
+                                                         ToolTip="Custom minimum pulse width in microseconds (µs)." />
+                                                <TextBlock Text="µs" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,5,0"
+                                                           Foreground="{DynamicResource Brush.TextDim}" />
+                                                <Button Content="Apply" Height="23" Padding="8,1" FontSize="10.5" FontWeight="SemiBold"
+                                                        Click="OnApplyCustomGlitchPreset" />
+                                            </WrapPanel>
+                                            <WrapPanel>
+                                                <Button Content="Off (0)" Height="22" Padding="6,1" Margin="0,0,4,3" FontSize="10.5"
+                                                        Tag="0" Click="OnGlitchPresetClick" />
+                                                <Button Content="100 ns" Height="22" Padding="6,1" Margin="0,0,4,3" FontSize="10.5"
+                                                        Tag="0.1" Click="OnGlitchPresetClick" />
+                                                <Button Content="500 ns" Height="22" Padding="6,1" Margin="0,0,4,3" FontSize="10.5"
+                                                        Tag="0.5" Click="OnGlitchPresetClick" />
+                                                <Button Content="1 µs" Height="22" Padding="6,1" Margin="0,0,4,3" FontSize="10.5"
+                                                        Tag="1" Click="OnGlitchPresetClick" />
+                                                <Button Content="5 µs" Height="22" Padding="6,1" Margin="0,0,4,3" FontSize="10.5"
+                                                        Tag="5" Click="OnGlitchPresetClick" />
+                                                <Button Content="10 µs" Height="22" Padding="6,1" Margin="0,0,0,3" FontSize="10.5"
+                                                        Tag="10" Click="OnGlitchPresetClick" />
+                                            </WrapPanel>
+                                            <TextBlock x:Name="LaneFilterText" Margin="0,4,0,0" TextWrapping="Wrap"
+                                                       FontFamily="Consolas" FontSize="10.5"
+                                                       Foreground="#FF93C5FD" Text="no filter on any lane" />
+                                        </StackPanel>
+                                    </Border>
+
                                     <WrapPanel Margin="0,0,0,6">
-                                        <Button x:Name="LaneAllOnButton" Content="All on" MinWidth="60" Margin="0,0,6,0" Click="OnLaneAllOn"
-                                                ToolTip="Every lane this board samples (D0..D12: 7 Port H + 6 Port D)." />
-                                        <Button x:Name="LaneAllOffButton" Content="All off" MinWidth="60" Margin="0,0,6,0" Click="OnLaneAllOff"
-                                                ToolTip="Not one lane — the chart shows the time axis alone." />
-                                        <Button x:Name="LaneClearFilterButton" Content="No filter" MinWidth="70" Margin="0,0,6,0" Click="OnLaneClearFilter"
-                                                ToolTip="Clear every lane's width back to 0 µs (the default)." />
-                                        <TextBlock x:Name="LaneFilterText" VerticalAlignment="Center" Margin="6,0,0,0"
-                                                   FontFamily="Consolas" FontSize="10.5"
-                                                   Foreground="{DynamicResource Brush.TextDim}" Text="" />
+                                        <Button x:Name="LaneAllOnButton" Content="All 13 On" MinWidth="68" Margin="0,0,5,3" Click="OnLaneAllOn"
+                                                ToolTip="Enable all 13 hardware pins (D0..D6 Port H + D7..D12 Port D)." />
+                                        <Button Content="Port H On" MinWidth="66" Margin="0,0,5,3" Click="OnPortHOnlyOn"
+                                                Foreground="#FF38BDF8"
+                                                ToolTip="Enable only Port H atomic pins (D0..D6: PH8, PH9, PH11..PH15)." />
+                                        <Button Content="Port D On" MinWidth="66" Margin="0,0,5,3" Click="OnPortDOnlyOn"
+                                                Foreground="#FFF59E0B"
+                                                ToolTip="Enable only Port D atomic pins (D7..D12: PD2..PD7)." />
+                                        <Button x:Name="LaneAllOffButton" Content="All Off" MinWidth="56" Margin="0,0,5,3" Click="OnLaneAllOff"
+                                                ToolTip="Disable all lanes." />
+                                        <Button x:Name="LaneClearFilterButton" Content="Clear Glitch" MinWidth="74" Margin="0,0,0,3" Click="OnLaneClearFilter"
+                                                ToolTip="Reset every lane's glitch filter back to 0 µs (off)." />
                                     </WrapPanel>
                                     <StackPanel x:Name="LaneSetupList" />
                                 </StackPanel>
