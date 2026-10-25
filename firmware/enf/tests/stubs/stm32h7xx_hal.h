@@ -129,10 +129,18 @@ extern uint16_t stub_adc_ring[3][16384];   /* [engine 0/1/2][sample] */
  * reads the CFGR RES field after HAL_ADC_Init (the real ADC_TypeDef has
  * it; the stub only models the words the port touches). */
 typedef struct { volatile uint32_t CFGR, DR; } ADC_TypeDef;
+typedef struct { volatile uint32_t CCR; } ADC_Common_TypeDef;
 extern ADC_TypeDef stub_adc1, stub_adc2, stub_adc3;
+extern ADC_Common_TypeDef stub_adc3_common;
+extern volatile uint16_t stub_vrefint_cal;
+extern uint16_t stub_vrefint_raw;
+extern int stub_vref_poll_calls;
 #define ADC1               (&stub_adc1)
 #define ADC2               (&stub_adc2)
 #define ADC3               (&stub_adc3)
+#define ADC3_COMMON        (&stub_adc3_common)
+#define ADC_CCR_VREFEN     0x00400000u
+#define ENF_VREFINT_CAL_PTR (&stub_vrefint_cal)
 
 typedef struct {
     uint32_t ClockPrescaler, Resolution, ScanConvMode, EOCSelection,
@@ -178,12 +186,16 @@ typedef struct { ADC_TypeDef *Instance; ADC_InitTypeDef Init; void *DMA_Handle; 
 #define ADC_EXTERNALTRIG_T6_TRGO      0xDu
 #define ADC_EXTERNALTRIG_T8_TRGO      0x8u
 #define ADC_EXTERNALTRIG_T3_TRGO      0x3u
+#define ADC_SOFTWARE_START            0x0u
+#define ADC_EXTERNALTRIGCONVEDGE_NONE 0x0u
 #define ADC_EXTERNALTRIGCONVEDGE_RISING 0x1u
+#define ADC_CONVERSIONDATA_DR         0x0u
 #define ADC_CONVERSIONDATA_DMA_CIRCULAR 0x3u
 #define ADC_OVR_DATA_OVERWRITTEN      0x1u
 #define ADC_LEFTBITSHIFT_NONE         0x0u
 #define ADC_CHANNEL_3                 0x3u   /* PA6 = ADC12_INP3, PF7 = ADC3_INP3 */
 #define ADC_CHANNEL_15                0xFu   /* PA3 = ADC1_INP15 */
+#define ADC_CHANNEL_VREFINT           0x13u  /* ADC3_INP19 = internal 1.212 V bandgap */
 #define ADC_REGULAR_RANK_1            0x1u
 /* R278: the H7's full SMPR ladder (AN2834 Table 2, the STM32H7 column) —
  * the field values ARE the SMP code 0..7. 8.5 cycles was the P1 hardcode. */
@@ -210,6 +222,11 @@ HAL_StatusTypeDef HAL_ADCEx_Calibration_Start(ADC_HandleTypeDef *hadc,
 HAL_StatusTypeDef HAL_ADC_Start_DMA(ADC_HandleTypeDef *hadc, uint32_t *pData,
                                     uint32_t Length);
 HAL_StatusTypeDef HAL_ADC_Stop_DMA(ADC_HandleTypeDef *hadc);
+HAL_StatusTypeDef HAL_ADC_Start(ADC_HandleTypeDef *hadc);
+HAL_StatusTypeDef HAL_ADC_PollForConversion(ADC_HandleTypeDef *hadc,
+                                            uint32_t Timeout);
+uint32_t          HAL_ADC_GetValue(ADC_HandleTypeDef *hadc);
+HAL_StatusTypeDef HAL_ADC_Stop(ADC_HandleTypeDef *hadc);
 
 extern DMA_Stream_TypeDef stub_dma1_stream1, stub_dma1_stream2, stub_dma1_stream3,
                           stub_dma1_stream4, stub_dma1_stream5;

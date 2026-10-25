@@ -25302,7 +25302,7 @@ def check_r166_sdram_section():
                 problems.append("triage_log could not place error.txt's errors "
                                 "— the log's paths no longer resolve")
         fixture = ("D:\\Projech_OcsFFT\\git4\\OcsFFT_Solution\\src\\OcsFFT.Transport"
-                   "\\EnfDevice.cs(2531,29): error CS0111: Type 'EnfDevice' already "
+                   "\\EnfDevice.cs(2592,29): error CS0111: Type 'EnfDevice' already "
                    "defines a member called 'ReadU32' with the same parameter types\n")
         probe = os.path.join(ROOT, "tools", "_triage_fixture.log")
         try:
@@ -37924,7 +37924,9 @@ def check_r118_dac_sync():
             # R180: 249 host cards (+1 GET_INFO v2 DAC_COUNT/DAC_PIN_NAMES card)
             # R183: 250 host cards (+1 GET_INFO v2 LA_COUNT/PIN_NAMES/GROUPS card) and
             #       163 port-stub cards (7-pin Port H 1-byte GPIOH->IDR+1 65,504-sample DMA)
-            if r.returncode != 0 or "250/250" not in out or "163/163" not in out:
+            # R184: 251 host cards (+1 ENF_CalcVrefUv + TagVrefMeasUv 0x48 card) and
+            #       164 port-stub cards (+1 ADC3_INP19 810.5c VREFINT + DMA cache card)
+            if r.returncode != 0 or "251/251" not in out or "164/164" not in out:
                 problems.append("the firmware battery is not green:\n%s" % out[-2000:])
         except Exception as ex:
             problems.append("the firmware battery crashed: %r" % (ex,))
@@ -41035,6 +41037,47 @@ def check_r183a_object_initializer_guard():
     return problems
 
 
+def check_r184_calibration_and_handoff():
+    problems = []
+    enf_h = read_text(os.path.join(ROOT, "firmware", "enf", "enf.h")).decode("utf-8")
+    for tok in ("ENF_TAG_VREF_MEAS_UV", "ENF_CalcVrefUv", "vref_measure_uv"):
+        if tok not in enf_h:
+            problems.append("R184: firmware/enf/enf.h missing %r" % tok)
+
+    cal_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Calibration", "HardwareCalibration.cs")).decode("utf-8-sig")
+    for tok in ("public sealed class CalTable", "public static class EnfCalFile", "SolveTwoPoint(", "SolveLeastSquares(", "CompensateDacTable("):
+        if tok not in cal_cs:
+            problems.append("R184: HardwareCalibration.cs missing %r" % tok)
+
+    dev_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport", "EnfDevice.cs")).decode("utf-8-sig")
+    for tok in ("public void ApplyCalibration(CalTable table)", "public double RefreshSiliconVref()", "EnfProtocol.TagVrefMeasUv"):
+        if tok not in dev_cs:
+            problems.append("R184: EnfDevice.cs missing %r" % tok)
+
+    osc_xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml")).decode("utf-8-sig")
+    for tok in ('x:Name="CalJumpButton"', 'x:Name="HardwareCalibrationExpander"', "OnProbeSiliconVref", "OnSolveApplyChannelCal", "OnExportEnfCal"):
+        if tok not in osc_xaml:
+            problems.append("R184: OscilloscopeWindow.xaml missing %r" % tok)
+
+    lab_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "SignalLabWindow.xaml.cs")).decode("utf-8-sig")
+    arb_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "ArbWaveEditorWindow.xaml.cs")).decode("utf-8-sig")
+    if "OnSendToArbEditor(" not in lab_cs or "OnSendPairToArbEditor(" not in lab_cs:
+        problems.append("R184: SignalLabWindow.xaml.cs missing ArbWaveEditorWindow hand-off handlers")
+    if "public void LoadExternalWave(" not in arb_cs or "public void LoadExternalPair(" not in arb_cs:
+        problems.append("R184: ArbWaveEditorWindow.xaml.cs missing LoadExternalWave/LoadExternalPair")
+
+    ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
+    if not app_version_at_least(ver, "0.1.306"):
+        problems.append("R184: app version must be at least 0.1.306")
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r184_calibration_and_handoff.py")
+    r = subprocess.run([sys.executable, mirror], cwd=ROOT, capture_output=True, text=True, timeout=60)
+    if r.returncode != 0 or "5/5" not in (r.stdout or ""):
+        problems.append("R184: mirror_r184_calibration_and_handoff.py did not pass 5/5:\n" + (r.stdout + r.stderr)[-600:])
+
+    return problems
+
+
 CHECKS.extend([
     ("R169 his core self-test's ONE failure (`[FAIL] UNCAUGHT The lock meter (GPT-F15) — ArgumentException: A DC motor needs a PWM pin and a direction pin`): the WIRE was right and the CARD was impossible — it handed a DC slot ONE pin and expected the PWM + DIR pair back, a fixture that could never match the law it existed to prove (MotorPlanner claims two outputs; the panel's own tooltip says so). The fixture is a real two-pin slot on ONE timer now (TIM1 CH1 PA8 PWM + TIM1 CH2 PB14 DIR), and the law behind it got the round's second half: every DC refusal is NAMED and reports how many pins the slot actually carries, two pins on DIFFERENT timers refuse (the DIR line rides the PWM timer's ARR — two timers would program a period nobody chose), and a null slot / null pin entry each refuse as themselves instead of surfacing as an NRE. The failure finally became three CARDS — the honest plan, the one-pin refusal read out of its own message, and the two-timer refusal — so the shape can never regress into an uncaught exception again", check_r169_dc_fixture_and_named_refusals),
     ("R170 the analyzer-as-an-instrument round (his four orders + his bench bug): the board source is the DEFAULT and the window opens the session ITSELF (no Digital Output detour); the capture is LIVE into a host-side ring whose memory the user picks — 100 MB / 1 GB / 10 GB / 100 GB, newest samples kept, the drop counted; Pattern out leaves the rail and the menu (its surface lives in Digital Output); and his `status 0x03 (bad parameter) ... this flash predates the logic engine` is what it always was — the settle window was the fill time EXACTLY, an empty record answers ENF_ST_PARAM from LOGIC_BLOCK, and the window blamed the board. SettleMsFor = fill + max(25 ms, fill/4), one honest retry, and only status 0x07 may mention the flash age. Mirror: mirror_r170_live_record.py (17)", check_r170_live_analyzer_round),
@@ -41051,6 +41094,7 @@ CHECKS.extend([
     ("R182 Seam-Aware Logic Analyzer Stop & Glitch Studio, MSO Dashed Midlines & Fine Engineering Steps, and IEEE 181/1057/1241/2414 Measurement Suite: burst-seam-aware LiveRecord/LogicFilter/LaneMeasurements/DigitalLaneChart/RecordNavigator + PullOnce mid-burst abort return + duplicate-decoder guard + 3-mode DockWorkspaceBar & PH/PD Glitch Studio, MSO per-channel/math (Max+Min)/2 dashed midlines + Snap Align Midlines + 0.01/div/uV/mV/V fine vertical controls, and Welford cancellation-free AC RMS + sub-sample integer-period CycleMean/CycleRms + OLS TIE clock jitter + IEEE 1241 SINAD/ENOB/THD/SFDR + Welford multi-capture stats + lower right-edge StudioDockRibbon. Mirror: mirror_r182_la_mso_ieee.py (8)", check_r182_la_mso_ieee),
     ("R183 7-Pin Single-Port Port H LA Auto-Detect & 65504-Sample 1-Byte DMA, Signal Lab Universal Multi-Layer Mixer & FM DAC LUT Closure, Safe Disarmed-by-Default Explicit Motor Pin Selection, MSO V/div Readability Fix, and IEEE 181/1057 AC/DC/DSP Zero-Phase Conditioning & 4-Parameter Matrix Sine-Fit. Mirror: mirror_r183_bench_upgrade.py (5)", check_r183_bench_upgrade),
     ("R183a + R183b SelfTestCases CS0117/CS0200 + MeasurementSuiteWindow ScopeTapHub.Channels[ch].SnapshotLatest CS1061 Build Fixes, Whole-Solution Object-Initializer & Nested Outer.Inner : IDisposable Compiler Guard in cs_member_model.py, and Coherent 3-Parameter Mains-Notch Metrology. Mirror: mirror_r167_member_exists.py (19)", check_r183a_object_initializer_guard),
+    ("R184 End-to-End Hardware Calibration Engine (Firmware ADC3_INP19 810.5c VREFINT + TagVrefMeasUv 0x48, OcsFFT.Core CalTable 2-Point/OLS ADC & PA4/PA5 DAC Pre-Compensation + .enfcal FNV-1a-64 Certificate, EnfDevice/BoardSession Live Apply, ScopeChannel/.enfcap Provenance, Oscilloscope Calibration Studio) & Bidirectional SignalLab <-> ArbWaveEditor Hand-Off. Mirror: mirror_r184_calibration_and_handoff.py (5)", check_r184_calibration_and_handoff),
     ("R174.8 the measurement table follows the SAME door as the chart (his standing class of bug: the picture and the readout disagree). The table measured the CAPTURE and went stale the moment Live started — the chart painted the live ring while the table still showed the last capture or 'no record'. Now a capture measures the capture; LIVE measures the live tail, the SAME window the chart paints this tick (never a full-ring snapshot per tick, which would starve the paint), and the status line names which door it measured. Mirror: mirror_r174_8_live_table.py (5)", check_r174_8_live_table),
     ("R174.7 the two named open items, proven rather than assumed: (1) the chart's X-axis window is the RECORD's own span — a fixed number of seconds did not survive a depth or a rate change (R174.1's root); (2) a view change re-emits EVERY lane from the new window — a window change that left one lane's edges stale is the picture/readout disagreement bug. The mirror models both in Python (12 pins: the span law across depths and rates, the axis unit follows the span, the zoom re-emits all fourteen lanes, a flat lane still gets its own edge list, the live follow releases on a user view change and re-arms on End, and the follow's own programmatic push does NOT release it). Mirror: mirror_r174_7_view_and_lanes.py (12)", check_r174_7_view_and_lanes),
     ("R174.6 the glass measurement reaches the same law as the table (his round-long rule: two engines that measure one thing drift, and the screen is what he believes). The card estimated the frequency as (edges / 2) / span — 20 % wrong on a 2.5-period window and blind to any non-50 % duty — summed the runs the region CUT into its min/mean/max, and printed a fat 0 where nothing could be measured. It now calls LaneMeasurements.MeasureRange: complete pulses only, the frequency from the periods INSIDE the window (n/a when there is none, never 0 Hz), the duty as the window's own proportion with its resolution stated, and the lane list is the board's fourteen lanes by MCU pin, with a switched-off lane answering honestly instead of measuring what nobody reads. Mirror: mirror_r174_6_glass_measure.py (8)", check_r174_6_glass_measure),

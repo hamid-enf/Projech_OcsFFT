@@ -300,6 +300,8 @@ extern "C" {
 #define ENF_TAG_LA_COUNT       0x45  /* u8: R183 hardware Logic Analyzer lane count (ENF_BOARD_LA_LANES = 7 on STM32H743; 16+ on FPGA) */
 #define ENF_TAG_LA_PIN_NAMES   0x46  /* char[]: R183 NUL-separated LA pin labels ("PH8\0PH9\0PH11\0PH12\0PH13\0PH14\0PH15") */
 #define ENF_TAG_LA_GROUPS      0x47  /* u8: R183 board-supported capture group mask (ENF_BOARD_LA_GROUPS = 0x01 on STM32H743 Port H) */
+#define ENF_TAG_VREF_MEAS_UV   0x48  /* u32: R184 factory-trimmed VREFINT (0x1FF1E860) measured VDDA in uV */
+#define ENF_VREFINT_CAL_UV     3300000u /* RM0433 s25.4.32: ST factory VREFINT calibration rail (3.300000 V @ 30 C) */
 #define ENF_PWM_FLAG_COMP      0x01u
 #define ENF_PWM_FLAG_IS_N      0x02u
 #define ENF_PWM_FLAG_WIDE32    0x04u
@@ -567,7 +569,30 @@ typedef struct ENF_Port {
     /* R174.12: optional hardware Max-Performance quiesce hook (stops board-level
      * background DMA engines such as boot DAC test tones when enable != 0). */
     void     (*logic_maxperf)(void *ctx, uint8_t enable);
+    /* R184: optional silicon VREFINT (1.212 V @ 0x1FF1E860) rail measurement
+     * hook returning VDDA in microvolts (0 = unavailable/unmeasured). Appended
+     * LAST (the R118 law) so every positional ENF_Port initializer stays valid. */
+    uint32_t (*vref_measure_uv)(void *ctx);
 } ENF_Port;
+
+/* R184: exact rounded 64-bit integer VDDA calculation from ST factory
+ * VREFINT_CAL (measured at 3.300000 V, 30 C) and live 16-bit VREFINT_DATA.
+ * Returns 0u when either input is 0 or result falls outside [1.60 V .. 3.80 V]. */
+static inline uint32_t ENF_CalcVrefUv(uint16_t vrefint_cal, uint16_t vrefint_raw)
+{
+    uint64_t num;
+    uint32_t uv;
+    if (vrefint_cal == 0u || vrefint_raw == 0u) {
+        return 0u;
+    }
+    num = (uint64_t)ENF_VREFINT_CAL_UV * (uint64_t)vrefint_cal
+        + ((uint64_t)vrefint_raw / 2ull);
+    uv = (uint32_t)(num / (uint64_t)vrefint_raw);
+    if (uv < 1600000u || uv > 3800000u) {
+        return 0u;
+    }
+    return uv;
+}
 
 /* ---- the effective acquisition config (echoed canonically) ------------ */
 

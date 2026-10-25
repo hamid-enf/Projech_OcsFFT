@@ -240,6 +240,21 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         v[0] = (uint8_t)ENF_BOARD_LA_GROUPS;
         o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o,
                                    ENF_TAG_LA_GROUPS, v, 1));
+        /* R184: when the silicon port provides a factory-trimmed VREFINT
+         * measurement (0x1FF1E860 / ADC3_INP19), advertise exact VDDA in
+         * microvolts (tag 0x48) and seed the default config rail before any
+         * explicit host override so on-board FFTA shares the true Vref. */
+        if (dev->port != NULL && dev->port->vref_measure_uv != NULL) {
+            uint32_t mv_uv = dev->port->vref_measure_uv(dev->port->ctx);
+            if (mv_uv >= 1600000u && mv_uv <= 3800000u) {
+                wr32b(v, mv_uv);
+                o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o,
+                                           ENF_TAG_VREF_MEAS_UV, v, 4));
+                if (!dev->has_config) {
+                    dev->cfg.vref_uv = mv_uv;
+                }
+            }
+        }
         break;
     }
 

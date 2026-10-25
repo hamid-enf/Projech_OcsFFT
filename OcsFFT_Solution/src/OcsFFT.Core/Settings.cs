@@ -402,6 +402,10 @@ namespace Enf.OcsFFT.Core
         /// pin (who is allowed to send TO US). The documented bench
         /// wiring: the device is 192.168.137.2.</summary>
         public string SourceIp = "192.168.137.2";
+        /// <summary>R184: optional path to a persisted .enfcal hardware calibration certificate.</summary>
+        public string CalibrationFilePath = "";
+        /// <summary>R184: when true and no .enfcal overrides it, automatically adopt STM32H743 silicon VREFINT VDDA readout.</summary>
+        public bool UseSiliconVrefInt = true;
 
         public EnfBoardSettings Clone()
         {
@@ -418,7 +422,9 @@ namespace Enf.OcsFFT.Core
                 { "vref_volts", VrefVolts },
                 { "dest_ip", DestIp ?? "" },
                 { "dest_port", DestPort },
-                { "source_ip", SourceIp ?? "" }
+                { "source_ip", SourceIp ?? "" },
+                { "calibration_file_path", CalibrationFilePath ?? "" },
+                { "use_silicon_vrefint", UseSiliconVrefInt }
             };
         }
 
@@ -460,6 +466,8 @@ namespace Enf.OcsFFT.Core
             {
                 e.SourceIp = sourceIp;
             }
+            e.CalibrationFilePath = Dicts.AsString(dict, "calibration_file_path", "").Trim();
+            e.UseSiliconVrefInt = Dicts.AsBool(dict, "use_silicon_vrefint", true);
             return e;
         }
     }

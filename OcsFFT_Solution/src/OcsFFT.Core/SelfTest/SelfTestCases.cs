@@ -19,6 +19,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Enf.OcsFFT.Core.Capture;
+using Enf.OcsFFT.Core.Calibration;
 using Enf.OcsFFT.Core.Audio;
 using Enf.OcsFFT.Core.Units;
 using Enf.OcsFFT.Core.StaticIo;
@@ -41698,6 +41699,97 @@ steps:
                     && Math.Abs(dualRep.SkewSeconds - 125e-6) < 3e-6
                     && Math.Abs(dualRep.GainDb - 6.0206) < 0.1,
                     "R183: 7-pin Port H auto-detect & 65504 DMA depth + Signal Lab arbitrary Layers & FM DAC continuity + safe explicit motor arming + IEEE 181/1057 AC/DC/DSP & 4-param sine-fit");
+
+                // R184 (Phase 2 Step 2.1): End-to-End Hardware Calibration Engine + SignalLab <-> ArbWaveEditor Handoff
+                CalTable nomCal = CalTable.CreateNominal();
+                bool nomUncal = !nomCal.IsCalibrated
+                    && nomCal.ProvenanceBadge.StartsWith("UNCAL", StringComparison.Ordinal)
+                    && Math.Abs(nomCal.ConvertSignedWireSample(0, 0) - ((32768.0 / 65535.0) * 3.3)) < 1e-12;
+
+                CalTable vrefCal = CalTable.CreateFromSiliconVref(3.280, "EWB-NANO-FULL V6", "enf-hw 0.1.0-p1f");
+                AdcChannelCal twoPt = AdcChannelCal.SolveTwoPoint("CH1", 0.105, 1.000, 3.005, 30.000, 10.0);
+                double olsMaxResMv;
+                AdcChannelCal olsCal = AdcChannelCal.SolveLeastSquares(
+                    "CH2",
+                    new[] { 0.200, 1.000, 2.000, 3.000 },
+                    new[] { 0.210, 1.018, 2.028, 3.038 },
+                    1.0,
+                    out olsMaxResMv);
+                DacChannelCal dac1Cal = DacChannelCal.SolveTwoPoint(0, "PA4", 0.500, 0.510, 2.500, 2.530);
+                vrefCal.UpsertAdc(twoPt);
+                vrefCal.UpsertAdc(olsCal);
+                vrefCal.UpsertDac(dac1Cal);
+                vrefCal.Validate();
+
+                // Verify exact 2-point & DAC inverse recovery
+                bool twoPtExact = Math.Abs(twoPt.ApplyPinVolts(0.105) - 1.000) < 1e-9
+                    && Math.Abs(twoPt.ApplyPinVolts(3.005) - 30.000) < 1e-9
+                    && olsMaxResMv < 0.05;
+                double dacCmdFor2V = dac1Cal.PrecompensateVolts(2.0);
+                bool dacInverseExact = Math.Abs((dacCmdFor2V * dac1Cal.GainTrim + dac1Cal.OffsetVolts) - 2.0) < 1e-12;
+
+                // Verify ApplyAdcInPlace & CompensateDacTable
+                double[] rawArr = new[] { 0.105 * (3.3 / 3.280), 3.005 * (3.3 / 3.280) };
+                vrefCal.ApplyAdcInPlace("CH1", rawArr, 3.3);
+                double[] dacTbl = vrefCal.CompensateDacTable(0, new[] { 0.510, 2.530 });
+                bool batchOk = Math.Abs(rawArr[0] - 1.000) < 1e-9
+                    && Math.Abs(rawArr[1] - 30.000) < 1e-9
+                    && Math.Abs(dacTbl[0] - 0.500) < 1e-9
+                    && Math.Abs(dacTbl[1] - 2.500) < 1e-9
+                    && vrefCal.FindAdcByIndex(0) != null;
+
+                // Verify .enfcal FNV-1a-64 round-trip & tamper detection
+                string tmpCalPath = Path.Combine(Path.GetTempPath(), "r184_test_" + Guid.NewGuid().ToString("N") + ".enfcal");
+                CalTable loadedCal;
+                bool tamperCaught = false;
+                try
+                {
+                    EnfCalFile.Save(tmpCalPath, vrefCal);
+                    loadedCal = EnfCalFile.Load(tmpCalPath);
+                    string jsonText = File.ReadAllText(tmpCalPath, Encoding.UTF8);
+                    string tampered = jsonText.Replace("\"nominal_vref_v\":3.3", "\"nominal_vref_v\":3.25");
+                    if (tampered == jsonText) tampered = jsonText.Replace("3.28", "3.27");
+                    try
+                    {
+                        EnfCalFile.Deserialize(tampered);
+                    }
+                    catch (InvalidDataException)
+                    {
+                        tamperCaught = true;
+                    }
+                }
+                finally
+                {
+                    if (File.Exists(tmpCalPath)) File.Delete(tmpCalPath);
+                }
+
+                // Verify ScopeChannel provenance & .enfcap SourceParams stamping
+                var scCh = new ScopeChannel();
+                scCh.SetCalibrationProvenance(loadedCal.IsCalibrated, loadedCal.ProvenanceSummary);
+                ChannelFrontEndState feSnap = scCh.SnapshotFrontEnd();
+                var srcParams = new Dictionary<string, object>();
+                loadedCal.StampCaptureProvenance(srcParams);
+
+                // Verify SignalLabDacPlanner calibrated DAC code planning + SynthesizeEditorTable handoff
+                var handoffRecipe = new SignalRecipe { Kind = SignalRecipeKind.Tones, SampleRateHz = 100000.0 };
+                handoffRecipe.Tones.Add(new ToneComponent { FrequencyHz = 1000.0, Amplitude = 1.0, Shape = WaveShape.Sine });
+                SignalLabDacPlan uncalDacPlan = SignalLabDacPlanner.PlanWithMath(handoffRecipe, SignalLabDacRoute.ChannelA, SignalLabMathOp.Sum, 200, 3.280, true, true, SignalLabDacPlanner.DefaultTimclkHz, null);
+                SignalLabDacPlan calDacPlan = SignalLabDacPlanner.PlanWithMath(handoffRecipe, SignalLabDacRoute.ChannelA, SignalLabMathOp.Sum, 200, 3.280, true, true, SignalLabDacPlanner.DefaultTimclkHz, dac1Cal);
+                double edFs, edLoop;
+                string edErr;
+                double[] edWave = SignalLabDacPlanner.SynthesizeEditorTable(handoffRecipe, SignalLabDacRoute.ChannelA, SignalLabMathOp.Sum, 250, true, out edFs, out edLoop, out edErr);
+
+                SelfTest.Check(nomUncal && twoPtExact && dacInverseExact && batchOk
+                    && loadedCal != null && loadedCal.IsCalibrated
+                    && loadedCal.SourceKind == CalibrationSourceKind.LoadedCertificate
+                    && Math.Abs(loadedCal.EffectiveVrefVolts - 3.280) < 1e-9
+                    && tamperCaught
+                    && scCh.IsCalibrated && scCh.CalibrationLabel.IndexOf("Calibrated", StringComparison.Ordinal) >= 0 && feSnap.Calibrated && feSnap.CalibrationSummary.IndexOf("Calibrated", StringComparison.Ordinal) >= 0
+                    && Equals(srcParams["calibration_status"], "calibrated")
+                    && uncalDacPlan.Ok && !uncalDacPlan.DacCalibrated
+                    && calDacPlan.Ok && calDacPlan.DacCalibrated && calDacPlan.Codes[0] != uncalDacPlan.Codes[0]
+                    && edErr == null && edWave != null && edWave.Length == 250 && Math.Abs(edLoop - 1000.0) < 1e-6 && Math.Abs(edFs - 250000.0) < 1e-3,
+                    "R184: Hardware Calibration Engine (VREFINT + 2-pt/OLS ADC + DAC pre-comp + .enfcal FNV-1a-64 + provenance) & Signal Lab <-> Arb Editor handoff");
             }
         }
     }

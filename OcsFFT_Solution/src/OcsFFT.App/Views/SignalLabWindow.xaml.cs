@@ -24,6 +24,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Audio;
+using Enf.OcsFFT.Core.Calibration;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Units;
 using Enf.OcsFFT.Core.Signals;
@@ -208,8 +209,10 @@ namespace Enf.OcsFFT.App.Views
             // collapsed expander's header so a closed rack shows no scrollbar.
             ChartScroll.SizeChanged += OnChartScrollSizeChanged;
 
+            Enf.OcsFFT.App.Services.BoardSession.CalibrationChanged += OnLabBoardCalibrationChanged;
             Closed += OnWindowClosed;
             UpdateEditingSelector();
+            SyncLabCalibrationUi();
             RefreshBoardDacCapabilities();
             UpdateValidation();
             UpdateArbCount();
@@ -2590,6 +2593,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnWindowClosed(object sender, EventArgs e)
         {
+            Enf.OcsFFT.App.Services.BoardSession.CalibrationChanged -= OnLabBoardCalibrationChanged;
             StopPlay();
         }
         // ------------------------------------------------------------------
@@ -4147,6 +4151,7 @@ namespace Enf.OcsFFT.App.Views
             bool enforceSeamless = SeamlessLoopCheck == null || SeamlessLoopCheck.IsChecked == true;
             SignalLabMathOp mathOp = SelectedMathOp();
 
+            CalTable activeCal = Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration;
             SignalLabDacPlan plan1 = null;
             SignalLabDacPlan plan2 = null;
             if (sendAo1)
@@ -4159,7 +4164,7 @@ namespace Enf.OcsFFT.App.Views
                     SignalRecipe rebuilt = BuildRecipe(out reErr);
                     if (reErr == null && rebuilt != null) recipe = rebuilt;
                 }
-                plan1 = SignalLabDacPlanner.PlanWithMath(recipe, r1, mathOp, reqPoints, vref, centerHalf, enforceSeamless);
+                plan1 = SignalLabDacPlanner.PlanWithMath(recipe, r1, mathOp, reqPoints, vref, centerHalf, enforceSeamless, SignalLabDacPlanner.DefaultTimclkHz, activeCal.FindDac(0));
                 if (!plan1.Ok)
                 {
                     BoardDacStatusText.Text = "AO1 (PA4) refused — " + plan1.Refusal;
@@ -4176,7 +4181,7 @@ namespace Enf.OcsFFT.App.Views
                     SignalRecipe rebuilt = BuildRecipe(out reErr);
                     if (reErr == null && rebuilt != null) recipe = rebuilt;
                 }
-                plan2 = SignalLabDacPlanner.PlanWithMath(recipe, r2, mathOp, reqPoints, vref, centerHalf, enforceSeamless);
+                plan2 = SignalLabDacPlanner.PlanWithMath(recipe, r2, mathOp, reqPoints, vref, centerHalf, enforceSeamless, SignalLabDacPlanner.DefaultTimclkHz, activeCal.FindDac(1));
                 if (!plan2.Ok)
                 {
                     BoardDacStatusText.Text = "AO2 (PA5) refused — " + plan2.Refusal;
@@ -4374,6 +4379,101 @@ namespace Enf.OcsFFT.App.Views
             LegendAo1.Visibility = ao1 ? Visibility.Visible : Visibility.Collapsed;
             LegendAo2.Visibility = ao2 ? Visibility.Visible : Visibility.Collapsed;
             LegendSum.Visibility = sum ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        // ==================================================================
+        // R184: Calibration sync + Signal Lab <-> Arb Wave Editor hand-off
+        // ==================================================================
+
+        private void OnLabBoardCalibrationChanged(object sender, EventArgs e)
+        {
+            Dispatcher.BeginInvoke(new Action(SyncLabCalibrationUi));
+        }
+
+        private void SyncLabCalibrationUi()
+        {
+            CalTable cal = Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration;
+            if (BoardDacVrefBox != null)
+                BoardDacVrefBox.Text = cal.EffectiveVrefVolts.ToString("0.0000", CultureInfo.InvariantCulture);
+            if (BoardDacCalBadge != null)
+            {
+                BoardDacCalBadge.Text = "Metro: " + cal.ProvenanceBadge;
+                BoardDacCalBadge.Foreground = cal.IsCalibrated
+                    ? new SolidColorBrush(Color.FromRgb(46, 204, 113))
+                    : (Brush)TryFindResource("Brush.TextDim");
+            }
+        }
+
+        private ArbWaveEditorWindow AcquireArbEditorWindow()
+        {
+            if (Application.Current != null)
+            {
+                foreach (Window w in Application.Current.Windows)
+                {
+                    var existing = w as ArbWaveEditorWindow;
+                    if (existing != null && existing.IsLoaded)
+                        return existing;
+                }
+            }
+            return new ArbWaveEditorWindow(_profile) { Owner = this.Owner ?? this };
+        }
+
+        private void OnSendToArbEditor(object sender, RoutedEventArgs e)
+        {
+            string err;
+            SignalRecipe recipe = BuildRecipe(out err);
+            if (recipe == null)
+            {
+                UpdateStatus("Arb Editor hand-off refused — " + (err ?? "invalid recipe"));
+                return;
+            }
+            SignalLabDacRoute route = _editingB && (recipe.ChannelB != null || recipe.Kind == SignalRecipeKind.Iq)
+                ? SignalLabDacRoute.ChannelB
+                : SignalLabDacRoute.ChannelA;
+            int pts = SelectedBoardDacPoints();
+            bool seamless = SeamlessLoopCheck == null || SeamlessLoopCheck.IsChecked == true;
+            double fsHz, loopHz;
+            string synthErr;
+            double[] table = SignalLabDacPlanner.SynthesizeEditorTable(recipe, route, SelectedMathOp(), pts, seamless, out fsHz, out loopHz, out synthErr);
+            if (table == null)
+            {
+                UpdateStatus("Arb Editor hand-off refused — " + synthErr);
+                return;
+            }
+            ArbWaveEditorWindow editor = AcquireArbEditorWindow();
+            editor.LoadExternalWave(table, fsHz, "Signal Lab (" + (route == SignalLabDacRoute.ChannelB ? "Signal 2" : "Signal 1") + ", f0=" + loopHz.ToString("0.###", CultureInfo.InvariantCulture) + " Hz)");
+            editor.Show();
+            editor.Activate();
+            UpdateStatus("Opened " + table.Length.ToString("N0", CultureInfo.InvariantCulture) + "-pt seamless period in Arb Wave Editor.");
+        }
+
+        private void OnSendPairToArbEditor(object sender, RoutedEventArgs e)
+        {
+            if (ChanBEnable != null && ChanBEnable.IsChecked != true)
+                ChanBEnable.IsChecked = true;
+            string err;
+            SignalRecipe recipe = BuildRecipe(out err);
+            if (recipe == null)
+            {
+                UpdateStatus("Arb Editor pair hand-off refused — " + (err ?? "invalid recipe"));
+                return;
+            }
+            int pts = SelectedBoardDacPoints();
+            bool seamless = SeamlessLoopCheck == null || SeamlessLoopCheck.IsChecked == true;
+            double fsA, loopA, fsB, loopB;
+            string errA, errB;
+            double[] tableA = SignalLabDacPlanner.SynthesizeEditorTable(recipe, SignalLabDacRoute.ChannelA, SelectedMathOp(), pts, seamless, out fsA, out loopA, out errA);
+            double[] tableB = SignalLabDacPlanner.SynthesizeEditorTable(recipe, SignalLabDacRoute.ChannelB, SelectedMathOp(), pts, seamless, out fsB, out loopB, out errB);
+            if (tableA == null || tableB == null)
+            {
+                UpdateStatus("Arb Editor pair hand-off refused — " + (errA ?? errB ?? "dual synthesis failed"));
+                return;
+            }
+            ArbWaveEditorWindow editor = AcquireArbEditorWindow();
+            editor.LoadExternalPair(tableA, fsA, tableB, fsB, "Signal Lab Pair");
+            editor.Show();
+            editor.Activate();
+            UpdateStatus("Opened Signal 1 (" + tableA.Length.ToString("N0", CultureInfo.InvariantCulture) + " pts) + Signal 2 (" + tableB.Length.ToString("N0", CultureInfo.InvariantCulture) + " pts) in Arb Wave Editor.");
         }
     }
 }

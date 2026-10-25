@@ -1297,9 +1297,27 @@
                             <TextBlock x:Name="OutputAssignmentText" Visibility="Collapsed" FontSize="10.5" Margin="0,6,0,0"
                                        TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}"
                                        Text="AO1 (PA4) ← Channel A · AO2 (PA5) ← Channel B — nothing pretends to send automatically; click a DAC button above to program silicon." />
+                            <TextBlock x:Name="BoardDacCalBadge" FontSize="10.5" FontFamily="Consolas" Margin="0,4,0,0"
+                                       Foreground="{DynamicResource Brush.TextDim}"
+                                       Text="Metro: UNCAL · 3.300V NOM" />
                             <TextBlock x:Name="BoardDacStatusText" FontSize="11" Margin="0,6,0,0"
                                        TextWrapping="Wrap" Foreground="{DynamicResource Brush.Text}"
                                        Text="Board DAC ready — select Signal 1, Signal 2, or Math/Result per pin and upload." />
+                        </StackPanel>
+                    </GroupBox>
+
+                    <GroupBox Header="ARBITRARY POINT EDITOR HAND-OFF" Margin="0,10,0,0">
+                        <StackPanel>
+                            <TextBlock FontSize="10.5" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}"
+                                       Text="Signal Lab authors live parametric, modulated &amp; multi-layer math signals. Send a seamless cycle to Arb Wave Editor for sample-by-sample freehand pen, anchor, or CSV surgery." />
+                            <UniformGrid Columns="2" Margin="0,7,0,0">
+                                <Button x:Name="SendToArbEditorButton" Content="&#9998; Edit Wave" Height="27" Margin="0,0,3,0"
+                                        Click="OnSendToArbEditor" FontWeight="SemiBold"
+                                        ToolTip="Synthesize one seamless circular period of the active Signal Lab channel and open it in Arb Wave Editor." />
+                                <Button x:Name="SendPairToArbEditorButton" Content="&#8646; Edit Pair (A+B)" Height="27" Margin="3,0,0,0"
+                                        Click="OnSendPairToArbEditor"
+                                        ToolTip="Synthesize seamless circular periods of Signal 1 (A) and Signal 2 (B) into Arb Wave Editor." />
+                            </UniformGrid>
                         </StackPanel>
                     </GroupBox>
 

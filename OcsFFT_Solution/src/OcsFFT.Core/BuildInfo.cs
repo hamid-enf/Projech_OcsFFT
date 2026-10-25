@@ -28,7 +28,7 @@ namespace Enf.OcsFFT.Core
         /// self-test asserts its VERBATIM presence; R153’s “zones &amp; search
         /// marks” broke that on ENF’s machine. Guarded by static check #33
         /// (check_build_tag_html_safe).</summary>
-        public const string Tag = "R282.305 \u00b7 2026-10-25 \u2014 R183b MeasurementSuite ScopeTapHub.Channels SnapshotLatest CS1061 Fix and Nested-Type BCL-Interface Compiler Guard.";
+        public const string Tag = "R282.306 \u00b7 2026-10-25 \u2014 R184 End-to-End Hardware Calibration Engine VREFINT 2-Point OLS DAC Trim .enfcal Provenance and SignalLab-ArbEditor Bridge.";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";
@@ -53,6 +53,6 @@ namespace Enf.OcsFFT.Core
         /// paper; a crash log from any of those builds named the WRONG
         /// round). Both carriers (this id and the App exe version) are
         /// back on the every-round law from here.</summary>
-        public const string Id = "R282.305";
+        public const string Id = "R282.306";
     }
 }

@@ -28,6 +28,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using Enf.OcsFFT.Core;
+using Enf.OcsFFT.Core.Calibration;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Signals;
 using Enf.OcsFFT.Core.Units;
@@ -1428,6 +1429,8 @@ namespace Enf.OcsFFT.App.Views
             // [!] warning line verbatim.
             double dcOffset;
             int dacBits, clipped, codeMin, codeMax;
+            CalTable activeCal = Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration;
+            loop = activeCal.CompensateDacTable(channelB ? 1 : 0, loop);
             ushort[] codes = EncodeForPin(loop, vref,
                 out dcOffset, out dacBits, out clipped, out codeMin, out codeMax);
             // R282ah: the pin's own volts + the ZOH number ride the verdict
@@ -1437,7 +1440,17 @@ namespace Enf.OcsFFT.App.Views
             string pinVolts = BuildPinVoltsNote(codeMin, codeMax, vref);
             double zohGain = DacClock.ZohGain(plan.Fout, plan.Fs);
             ch.PinVoltsNote = pinVolts;
-            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.ScopeTapHub.LiveBoard;
+            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.ScopeTapHub.LiveBoard
+                ?? Enf.OcsFFT.App.Services.BoardSession.Device;
+            if (board == null)
+            {
+                var appRef = Application.Current as App;
+                if (appRef != null && appRef.Config != null && !string.IsNullOrWhiteSpace(appRef.Config.EnfBoard.Port))
+                {
+                    try { board = Enf.OcsFFT.App.Services.BoardSession.EnsureOpen(appRef.Config.EnfBoard); }
+                    catch (Exception) { board = null; }
+                }
+            }
             if (board == null)
             {
                 BoardOutText.Text = "Board: NO live board — start a board run on the scope first"
@@ -2120,8 +2133,87 @@ namespace Enf.OcsFFT.App.Views
         }
 
         // ==================================================================
-        // Hand-off (A alone, or the PAIR)
+        // Hand-off (A alone, or the PAIR) <-> Signal Lab bidirectional bridge
         // ==================================================================
+        private SignalLabWindow AcquireSignalLabWindow()
+        {
+            if (Application.Current != null)
+            {
+                foreach (Window w in Application.Current.Windows)
+                {
+                    var existing = w as SignalLabWindow;
+                    if (existing != null && existing.IsLoaded)
+                        return existing;
+                }
+            }
+            return new SignalLabWindow(_profile) { Owner = this.Owner ?? this };
+        }
+
+        public void LoadExternalWave(double[] samples, double sampleRateHz, string sourceNote)
+        {
+            if (samples == null || samples.Length == 0) throw new ArgumentException("External waveform needs at least one sample.");
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0) throw new ArgumentOutOfRangeException(nameof(sampleRateHz));
+            _undoA.Push(_chA.Table);
+            _chA.Table = (double[])samples.Clone();
+            _chA.Fs = sampleRateHz;
+            _chA.LengthText = samples.Length.ToString(CultureInfo.InvariantCulture);
+            _chA.ScaleText = "1";
+            _chA.OffsetText = "0";
+            _chA.Invert = false;
+            _chA.RangeFit = false;
+            _chA.SourceNote = string.IsNullOrWhiteSpace(sourceNote) ? "Signal Lab" : sourceNote.Trim();
+            if (AvDivCombo != null) AvDivCombo.SelectedIndex = 0;
+            if (AsDivCombo != null) AsDivCombo.SelectedIndex = 0;
+            SetEditingChannel(false);
+            UpdateOpButtons();
+            RenderAll();
+            if (HintText != null)
+            {
+                HintText.Text = "Loaded " + samples.Length.ToString("N0", CultureInfo.InvariantCulture)
+                    + " samples from " + _chA.SourceNote + " into Channel A — ready for pen, anchor, or CSV editing.";
+            }
+        }
+
+        public void LoadExternalPair(double[] samplesA, double fsA, double[] samplesB, double fsB, string sourceNote)
+        {
+            if (samplesA == null || samplesA.Length == 0 || samplesB == null || samplesB.Length == 0)
+                throw new ArgumentException("External waveform pair requires non-empty A and B sample tables.");
+            if (fsA <= 0 || double.IsNaN(fsA) || fsB <= 0 || double.IsNaN(fsB))
+                throw new ArgumentOutOfRangeException(nameof(fsA));
+            _undoA.Push(_chA.Table);
+            _undoB.Push(_chB.Table);
+            string baseNote = string.IsNullOrWhiteSpace(sourceNote) ? "Signal Lab" : sourceNote.Trim();
+            _chA.Table = (double[])samplesA.Clone();
+            _chA.Fs = fsA;
+            _chA.LengthText = samplesA.Length.ToString(CultureInfo.InvariantCulture);
+            _chA.ScaleText = "1";
+            _chA.OffsetText = "0";
+            _chA.Invert = false;
+            _chA.RangeFit = false;
+            _chA.SourceNote = baseNote + " (A)";
+            _chB.Table = (double[])samplesB.Clone();
+            _chB.Fs = fsB;
+            _chB.LengthText = samplesB.Length.ToString(CultureInfo.InvariantCulture);
+            _chB.ScaleText = "1";
+            _chB.OffsetText = "0";
+            _chB.Invert = false;
+            _chB.RangeFit = false;
+            _chB.SourceNote = baseNote + " (B)";
+            if (AvDivCombo != null) AvDivCombo.SelectedIndex = 0;
+            if (AsDivCombo != null) AsDivCombo.SelectedIndex = 0;
+            if (BvDivCombo != null) BvDivCombo.SelectedIndex = 0;
+            if (BsDivCombo != null) BsDivCombo.SelectedIndex = 0;
+            SetEditingChannel(false);
+            UpdateOpButtons();
+            RenderAll();
+            if (HintText != null)
+            {
+                HintText.Text = "Loaded pair from " + baseNote + ": A ("
+                    + samplesA.Length.ToString("N0", CultureInfo.InvariantCulture) + " smp) + B ("
+                    + samplesB.Length.ToString("N0", CultureInfo.InvariantCulture) + " smp).";
+            }
+        }
+
         private void OnSendToSignalLab(object sender, RoutedEventArgs e)
         {
             double[] table = Effective(_chA);
@@ -2132,9 +2224,10 @@ namespace Enf.OcsFFT.App.Views
             }
             try
             {
-                var lab = new SignalLabWindow(_profile) { Owner = this };
+                SignalLabWindow lab = AcquireSignalLabWindow();
                 lab.LoadArbitraryTable(table, _chA.Fs);
                 lab.Show();
+                lab.Activate();
                 HintText.Text = "Sent A's output table (" + table.Length.ToString("N0", CultureInfo.InvariantCulture)
                     + " samples) to the Signal Lab.";
             }
@@ -2155,9 +2248,10 @@ namespace Enf.OcsFFT.App.Views
             }
             try
             {
-                var lab = new SignalLabWindow(_profile) { Owner = this };
+                SignalLabWindow lab = AcquireSignalLabWindow();
                 lab.LoadArbitraryPair(tableA, _chA.Fs, tableB, _chB.Fs);
                 lab.Show();
+                lab.Activate();
                 HintText.Text = "Sent the PAIR to the Signal Lab: A (" + tableA.Length.ToString("N0", CultureInfo.InvariantCulture)
                     + " smp) + B (" + tableB.Length.ToString("N0", CultureInfo.InvariantCulture)
                     + " smp) — B lands as the lab's Channel B.";

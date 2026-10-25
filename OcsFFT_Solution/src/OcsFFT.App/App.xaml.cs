@@ -99,6 +99,7 @@ namespace Enf.OcsFFT.App
 
             ConfigLoadResult loaded = store.Load();
             Config = loaded.Config;
+            Services.BoardSession.InitializeFromSettings(Config.EnfBoard);
 
             string notice = loaded.Describe();
             if (notice != null)

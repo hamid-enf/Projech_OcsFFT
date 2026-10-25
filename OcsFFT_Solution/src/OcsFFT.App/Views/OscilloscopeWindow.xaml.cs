@@ -40,6 +40,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Automation;
+using Enf.OcsFFT.Core.Calibration;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Devices;
 using Enf.OcsFFT.Core.Channels;
@@ -1538,6 +1539,17 @@ namespace Enf.OcsFFT.App.Views
             // (the device is borrowed per run now — one stable
             // subscription for the window's life, dropped on close).
             Enf.OcsFFT.App.Services.BoardSession.Error += OnBoardSessionError;
+            Enf.OcsFFT.App.Services.BoardSession.CalibrationChanged += OnBoardCalibrationChanged;
+            if (CalChannelCombo != null)
+            {
+                CalChannelCombo.SelectedIndex = 0;
+                CalChannelCombo.SelectionChanged += OnCalChannelSelectionChanged;
+            }
+            if (CalAutoVrefCheck != null)
+            {
+                CalAutoVrefCheck.Click += OnCalAutoVrefToggled;
+            }
+            SyncScopeCalibrationUi();
             Closed += OnWindowClosed;
             UpdateStatus();
         }
@@ -14093,6 +14105,7 @@ namespace Enf.OcsFFT.App.Views
                 var parameters = new Dictionary<string, object>();
                 parameters["channel"] = "CH" + (channel + 1).ToString(CultureInfo.InvariantCulture);
                 parameters["maskFails"] = result.FailCount;
+                Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration.StampCaptureProvenance(parameters);
                 // R67 (S8-04): the path and the data are built on the
                 // CALLER (cheap — the window rides BY REFERENCE, safe
                 // under replace-by-reference); the WRITE runs on the one
@@ -15504,6 +15517,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnWindowClosed(object sender, EventArgs e)
         {
             Enf.OcsFFT.App.Services.BoardSession.Error -= OnBoardSessionError;   // R152: the session outlives this window
+            Enf.OcsFFT.App.Services.BoardSession.CalibrationChanged -= OnBoardCalibrationChanged;
             // R282at part B (the stop-path matrix, row 10): the close path
             // does not funnel through Stop() — the drain's retire signal
             // goes out HERE, BEFORE FinalizeRecording, so the worker's
@@ -15594,6 +15608,397 @@ namespace Enf.OcsFFT.App.Views
                 return fallback;
             }
             return value;
+        }
+
+        // ==================================================================
+        // R184 (Phase 2 Step 2.1): End-to-End Hardware Calibration Studio
+        // ==================================================================
+
+        private bool _calUiUpdating;
+
+        private void OnBoardCalibrationChanged(object sender, EventArgs e)
+        {
+            Dispatcher.BeginInvoke(new Action(SyncScopeCalibrationUi));
+        }
+
+        private void SyncScopeCalibrationUi()
+        {
+            CalTable cal = Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration;
+            if (_chanCfg != null)
+            {
+                for (int c = 0; c < _chanCfg.Length; c++)
+                {
+                    if (_chanCfg[c] != null)
+                        _chanCfg[c].SetCalibrationProvenance(cal.IsCalibrated, cal.ProvenanceSummary);
+                }
+            }
+
+            if (CalJumpButton != null)
+            {
+                CalJumpButton.Content = cal.ProvenanceBadge;
+                CalJumpButton.ToolTip = (_chanCfg != null && _chanCfg.Length > 0 && _chanCfg[0] != null)
+                    ? _chanCfg[0].CalibrationLabel
+                    : cal.ProvenanceSummary;
+                CalJumpButton.BorderBrush = cal.IsCalibrated
+                    ? new SolidColorBrush(Color.FromRgb(46, 204, 113))
+                    : (Brush)TryFindResource("Brush.Border");
+            }
+            if (CalProvenanceText != null) CalProvenanceText.Text = cal.ProvenanceSummary;
+
+            _calUiUpdating = true;
+            try
+            {
+                if (CalNominalVrefBox != null)
+                    CalNominalVrefBox.Text = cal.NominalVrefVolts.ToString("0.0000", CultureInfo.InvariantCulture);
+                if (CalAutoVrefCheck != null)
+                    CalAutoVrefCheck.IsChecked = cal.UseMeasuredVref;
+                if (CalVrefReadoutText != null)
+                {
+                    if (cal.MeasuredVrefVolts >= 1.6 && cal.MeasuredVrefVolts <= 3.8)
+                    {
+                        double deltaMv = (cal.MeasuredVrefVolts - cal.NominalVrefVolts) * 1000.0;
+                        CalVrefReadoutText.Text = "VDDA measured: "
+                            + cal.MeasuredVrefVolts.ToString("0.0000", CultureInfo.InvariantCulture)
+                            + " V (" + deltaMv.ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture) + " mV vs nominal)";
+                    }
+                    else
+                    {
+                        CalVrefReadoutText.Text = "VDDA measured: — (click Probe VREFINT or import .enfcal)";
+                    }
+                }
+                RefreshSelectedCalChannelFields(cal);
+                DacChannelCal d1 = cal.FindDac(0);
+                DacChannelCal d2 = cal.FindDac(1);
+                if (d1 != null && CalDac1GainBox != null && CalDac1OffsetBox != null)
+                {
+                    CalDac1GainBox.Text = d1.GainTrim.ToString("0.00000", CultureInfo.InvariantCulture);
+                    CalDac1OffsetBox.Text = d1.OffsetVolts.ToString("0.0000", CultureInfo.InvariantCulture);
+                }
+                if (d2 != null && CalDac2GainBox != null && CalDac2OffsetBox != null)
+                {
+                    CalDac2GainBox.Text = d2.GainTrim.ToString("0.00000", CultureInfo.InvariantCulture);
+                    CalDac2OffsetBox.Text = d2.OffsetVolts.ToString("0.0000", CultureInfo.InvariantCulture);
+                }
+            }
+            finally
+            {
+                _calUiUpdating = false;
+            }
+        }
+
+        private void RefreshSelectedCalChannelFields(CalTable cal)
+        {
+            int idx = (CalChannelCombo != null && CalChannelCombo.SelectedIndex >= 0) ? CalChannelCombo.SelectedIndex : 0;
+            string chId = "CH" + (idx + 1).ToString(CultureInfo.InvariantCulture);
+            AdcChannelCal adc = cal.FindAdc(chId) ?? new AdcChannelCal { ChannelId = chId };
+            if (CalProbeTrimBox != null)
+                CalProbeTrimBox.Text = adc.ProbeTrim.ToString("0.####", CultureInfo.InvariantCulture);
+            if (CalAdcTrimSummaryText != null)
+            {
+                CalAdcTrimSummaryText.Text = chId + ": Gain "
+                    + adc.GainTrim.ToString("0.00000", CultureInfo.InvariantCulture)
+                    + " · Offset " + (adc.OffsetVolts * 1000.0).ToString("+0.00;-0.00;0.00", CultureInfo.InvariantCulture)
+                    + " mV · Probe " + adc.ProbeTrim.ToString("0.###", CultureInfo.InvariantCulture) + "x";
+            }
+        }
+
+        private void OnJumpToCalibration(object sender, RoutedEventArgs e)
+        {
+            if (OptionsPanel != null && OptionsPanel.Visibility != Visibility.Visible)
+                OnToggleOptionsPanel(sender, e);
+            SelectOptionsTab(0);
+            if (HardwareCalibrationExpander != null)
+            {
+                HardwareCalibrationExpander.IsExpanded = true;
+                HardwareCalibrationExpander.BringIntoView();
+            }
+        }
+
+        private void OnCalChannelSelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_calUiUpdating) return;
+            RefreshSelectedCalChannelFields(Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration);
+        }
+
+        private void OnCalAutoVrefToggled(object sender, RoutedEventArgs e)
+        {
+            if (_calUiUpdating) return;
+            CalTable cal = Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration;
+            double nomV;
+            if (CalNominalVrefBox != null && double.TryParse(CalNominalVrefBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out nomV)
+                && nomV >= 0.5 && nomV <= 10.0)
+            {
+                cal.NominalVrefVolts = nomV;
+            }
+            bool wantAuto = CalAutoVrefCheck != null && CalAutoVrefCheck.IsChecked == true;
+            if (wantAuto && (cal.MeasuredVrefVolts < 1.6 || cal.MeasuredVrefVolts > 3.8))
+            {
+                if (CalStudioStatusText != null)
+                    CalStudioStatusText.Text = "Click 'Probe VREFINT' first to measure the STM32H743 VDDA rail.";
+                _calUiUpdating = true;
+                CalAutoVrefCheck.IsChecked = false;
+                _calUiUpdating = false;
+                return;
+            }
+            cal.UseMeasuredVref = wantAuto;
+            if (wantAuto && cal.SourceKind == CalibrationSourceKind.NominalUncalibrated)
+                cal.SourceKind = CalibrationSourceKind.SiliconVrefInt;
+            var app = Application.Current as App;
+            if (app != null && app.Config != null)
+            {
+                app.Config.EnfBoard.UseSiliconVrefInt = wantAuto;
+                app.Config.EnfBoard.VrefVolts = cal.NominalVrefVolts;
+                SaveAppConfigQuiet(app);
+            }
+            Enf.OcsFFT.App.Services.BoardSession.ApplyCalibration(cal);
+            if (CalStudioStatusText != null)
+                CalStudioStatusText.Text = "Active Vref+ rail set to " + cal.EffectiveVrefVolts.ToString("0.0000", CultureInfo.InvariantCulture) + " V.";
+        }
+
+        private void OnProbeSiliconVref(object sender, RoutedEventArgs e)
+        {
+            var app = Application.Current as App;
+            EnfBoardSettings link = (app != null && app.Config != null) ? app.Config.EnfBoard.Clone() : new EnfBoardSettings();
+            if (CalProbeVrefButton != null) CalProbeVrefButton.IsEnabled = false;
+            if (CalStudioStatusText != null) CalStudioStatusText.Text = "Querying STM32H743 internal VREFINT (ADC3_INP19)…";
+
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    double measuredV = Enf.OcsFFT.App.Services.BoardSession.ProbeSiliconVref(link);
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        if (CalProbeVrefButton != null) CalProbeVrefButton.IsEnabled = true;
+                        if (measuredV < 1.6 || measuredV > 3.8)
+                        {
+                            if (CalStudioStatusText != null)
+                                CalStudioStatusText.Text = "Connected firmware did not report VREFINT (tag 0x48) — flash R184 firmware or calibrate via DMM.";
+                            return;
+                        }
+                        CalTable cal = Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration;
+                        cal.MeasuredVrefVolts = measuredV;
+                        cal.UseMeasuredVref = true;
+                        if (cal.SourceKind == CalibrationSourceKind.NominalUncalibrated)
+                            cal.SourceKind = CalibrationSourceKind.SiliconVrefInt;
+                        cal.CalibratedUtc = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
+                        Enf.OcsFFT.App.Services.BoardSession.ApplyCalibration(cal);
+                        if (CalStudioStatusText != null)
+                            CalStudioStatusText.Text = "Silicon VREFINT applied: VDDA = " + measuredV.ToString("0.0000", CultureInfo.InvariantCulture) + " V.";
+                    }));
+                }
+                catch (Exception ex)
+                {
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        if (CalProbeVrefButton != null) CalProbeVrefButton.IsEnabled = true;
+                        if (CalStudioStatusText != null)
+                            CalStudioStatusText.Text = "VREFINT probe failed: " + ex.Message;
+                    }));
+                }
+            });
+        }
+
+        private bool TrySampleRawPinVoltsForCal(out double rawPinVolts, out string channelId, out string error)
+        {
+            rawPinVolts = 0.0;
+            int idx = (CalChannelCombo != null && CalChannelCombo.SelectedIndex >= 0) ? CalChannelCombo.SelectedIndex : 0;
+            if (idx > 2) idx = 0;
+            channelId = "CH" + (idx + 1).ToString(CultureInfo.InvariantCulture);
+            BumpMeterWindow();
+            double t0, span;
+            double[] win = MeterWindowCached(idx, out t0, out span);
+            if (win == null || win.Length == 0)
+            {
+                error = "No live samples on " + channelId + " — start acquisition first (or enter voltage manually).";
+                return false;
+            }
+            double sum = 0.0;
+            for (int i = 0; i < win.Length; i++) sum += win[i];
+            double meanCond = sum / win.Length;
+            double afterAdcCal = (_chanCfg != null && idx < _chanCfg.Length && _chanCfg[idx] != null)
+                ? _chanCfg[idx].RawFromVolts(meanCond)
+                : meanCond;
+            CalTable cal = Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration;
+            AdcChannelCal prev = cal.FindAdc(channelId);
+            if (prev != null && !prev.IsIdentity && prev.ProbeTrim != 0.0 && prev.GainTrim != 0.0)
+                rawPinVolts = ((afterAdcCal / prev.ProbeTrim) - prev.OffsetVolts) / prev.GainTrim;
+            else
+                rawPinVolts = afterAdcCal;
+            error = null;
+            return true;
+        }
+
+        private void OnReadCalLowLive(object sender, RoutedEventArgs e)
+        {
+            double rawV;
+            string chId, err;
+            if (!TrySampleRawPinVoltsForCal(out rawV, out chId, out err))
+            {
+                if (CalStudioStatusText != null) CalStudioStatusText.Text = err;
+                return;
+            }
+            if (CalMeasLowBox != null) CalMeasLowBox.Text = rawV.ToString("0.00000", CultureInfo.InvariantCulture);
+            if (CalStudioStatusText != null)
+                CalStudioStatusText.Text = chId + " Low point sampled: " + rawV.ToString("0.00000", CultureInfo.InvariantCulture) + " V (enter DMM Low V).";
+        }
+
+        private void OnReadCalHighLive(object sender, RoutedEventArgs e)
+        {
+            double rawV;
+            string chId, err;
+            if (!TrySampleRawPinVoltsForCal(out rawV, out chId, out err))
+            {
+                if (CalStudioStatusText != null) CalStudioStatusText.Text = err;
+                return;
+            }
+            if (CalMeasHighBox != null) CalMeasHighBox.Text = rawV.ToString("0.00000", CultureInfo.InvariantCulture);
+            if (CalStudioStatusText != null)
+                CalStudioStatusText.Text = chId + " High point sampled: " + rawV.ToString("0.00000", CultureInfo.InvariantCulture) + " V (enter DMM High V).";
+        }
+
+        private void OnSolveApplyChannelCal(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                int idx = (CalChannelCombo != null && CalChannelCombo.SelectedIndex >= 0) ? CalChannelCombo.SelectedIndex : 0;
+                string chId = "CH" + (idx + 1).ToString(CultureInfo.InvariantCulture);
+                double mLow = double.Parse(CalMeasLowBox.Text.Trim(), CultureInfo.InvariantCulture);
+                double dLow = double.Parse(CalDmmLowBox.Text.Trim(), CultureInfo.InvariantCulture);
+                double mHigh = double.Parse(CalMeasHighBox.Text.Trim(), CultureInfo.InvariantCulture);
+                double dHigh = double.Parse(CalDmmHighBox.Text.Trim(), CultureInfo.InvariantCulture);
+                double probeTrim = double.Parse(CalProbeTrimBox.Text.Trim(), CultureInfo.InvariantCulture);
+
+                AdcChannelCal solved = AdcChannelCal.SolveTwoPoint(chId, mLow, dLow, mHigh, dHigh, probeTrim);
+                CalTable cal = Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration;
+                double nomV;
+                if (CalNominalVrefBox != null && double.TryParse(CalNominalVrefBox.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out nomV)
+                    && nomV >= 0.5 && nomV <= 10.0)
+                {
+                    cal.NominalVrefVolts = nomV;
+                }
+                cal.UpsertAdc(solved);
+                cal.SourceKind = CalibrationSourceKind.BenchTwoPoint;
+                cal.CalibratedUtc = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
+                Enf.OcsFFT.App.Services.BoardSession.ApplyCalibration(cal);
+                if (CalStudioStatusText != null)
+                {
+                    CalStudioStatusText.Text = "Applied 2-point calibration on " + chId
+                        + " (Gain=" + solved.GainTrim.ToString("0.00000", CultureInfo.InvariantCulture)
+                        + ", Offset=" + (solved.OffsetVolts * 1000.0).ToString("+0.00;-0.00;0.00", CultureInfo.InvariantCulture) + " mV).";
+                }
+            }
+            catch (Exception ex)
+            {
+                if (CalStudioStatusText != null) CalStudioStatusText.Text = "2-point calibration refused: " + ex.Message;
+            }
+        }
+
+        private void OnApplyDacCal(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                double g1 = double.Parse(CalDac1GainBox.Text.Trim(), CultureInfo.InvariantCulture);
+                double o1 = double.Parse(CalDac1OffsetBox.Text.Trim(), CultureInfo.InvariantCulture);
+                double g2 = double.Parse(CalDac2GainBox.Text.Trim(), CultureInfo.InvariantCulture);
+                double o2 = double.Parse(CalDac2OffsetBox.Text.Trim(), CultureInfo.InvariantCulture);
+
+                CalTable cal = Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration;
+                cal.UpsertDac(new DacChannelCal { ChannelIndex = 0, PinName = "PA4", GainTrim = g1, OffsetVolts = o1 });
+                cal.UpsertDac(new DacChannelCal { ChannelIndex = 1, PinName = "PA5", GainTrim = g2, OffsetVolts = o2 });
+                if (cal.SourceKind == CalibrationSourceKind.NominalUncalibrated)
+                    cal.SourceKind = CalibrationSourceKind.BenchTwoPoint;
+                cal.CalibratedUtc = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
+                Enf.OcsFFT.App.Services.BoardSession.ApplyCalibration(cal);
+                if (CalStudioStatusText != null)
+                    CalStudioStatusText.Text = "Applied DAC output pre-compensation trims for PA4 (DAC1) and PA5 (DAC2).";
+            }
+            catch (Exception ex)
+            {
+                if (CalStudioStatusText != null) CalStudioStatusText.Text = "DAC trim refused: " + ex.Message;
+            }
+        }
+
+        private void OnImportEnfCal(object sender, RoutedEventArgs e)
+        {
+            var dlg = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Import Hardware Calibration Certificate (.enfcal)",
+                Filter = "ENF Calibration Certificate (*.enfcal)|*.enfcal|JSON Files (*.json)|*.json|All Files (*.*)|*.*"
+            };
+            if (dlg.ShowDialog(this) != true) return;
+            try
+            {
+                CalTable loaded = EnfCalFile.Load(dlg.FileName);
+                Enf.OcsFFT.App.Services.BoardSession.ApplyCalibration(loaded);
+                var app = Application.Current as App;
+                if (app != null && app.Config != null)
+                {
+                    app.Config.EnfBoard.CalibrationFilePath = dlg.FileName;
+                    SaveAppConfigQuiet(app);
+                }
+                if (CalStudioStatusText != null)
+                    CalStudioStatusText.Text = "Imported .enfcal certificate (" + Path.GetFileName(dlg.FileName) + ").";
+            }
+            catch (Exception ex)
+            {
+                if (CalStudioStatusText != null)
+                    CalStudioStatusText.Text = "Import .enfcal failed: " + ex.Message;
+            }
+        }
+
+        private void OnExportEnfCal(object sender, RoutedEventArgs e)
+        {
+            var dlg = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "Export Hardware Calibration Certificate (.enfcal)",
+                Filter = "ENF Calibration Certificate (*.enfcal)|*.enfcal|All Files (*.*)|*.*",
+                DefaultExt = ".enfcal",
+                FileName = "stm32h743_board.enfcal"
+            };
+            if (dlg.ShowDialog(this) != true) return;
+            try
+            {
+                CalTable cal = Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration;
+                EnfCalFile.Save(dlg.FileName, cal);
+                var app = Application.Current as App;
+                if (app != null && app.Config != null)
+                {
+                    app.Config.EnfBoard.CalibrationFilePath = dlg.FileName;
+                    SaveAppConfigQuiet(app);
+                }
+                if (CalStudioStatusText != null)
+                    CalStudioStatusText.Text = "Saved integrity-checked .enfcal certificate: " + Path.GetFileName(dlg.FileName);
+            }
+            catch (Exception ex)
+            {
+                if (CalStudioStatusText != null)
+                    CalStudioStatusText.Text = "Export .enfcal failed: " + ex.Message;
+            }
+        }
+
+        private void OnResetNominalCal(object sender, RoutedEventArgs e)
+        {
+            var app = Application.Current as App;
+            if (app != null && app.Config != null)
+            {
+                app.Config.EnfBoard.CalibrationFilePath = "";
+                app.Config.EnfBoard.VrefVolts = CalTable.DefaultNominalVrefVolts;
+                SaveAppConfigQuiet(app);
+            }
+            Enf.OcsFFT.App.Services.BoardSession.ApplyCalibration(CalTable.CreateNominal());
+            if (CalStudioStatusText != null)
+                CalStudioStatusText.Text = "Reset to nominal uncalibrated 3.3000 V.";
+        }
+
+        private static void SaveAppConfigQuiet(App app)
+        {
+            try
+            {
+                if (app != null && app.Store != null && app.Config != null)
+                    app.Store.Save(app.Config);
+            }
+            catch (Exception) { }
         }
     }
 }

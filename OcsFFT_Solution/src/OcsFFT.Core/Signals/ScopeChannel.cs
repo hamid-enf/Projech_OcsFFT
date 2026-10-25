@@ -98,15 +98,20 @@ namespace Enf.OcsFFT.Core.Signals
         /// chain by name ("applied · AC · 10X · inverted", and the
         /// passthrough note when the chain is the identity).</summary>
         public readonly string Summary;
+        /// <summary>R184: true when underlying ADC samples carry active metrology calibration.</summary>
+        public bool Calibrated { get; private set; }
+        /// <summary>R184: calibration provenance note ("Calibrated ..." vs "Uncalibrated (Vref nominal 3.3000 V)").</summary>
+        public string CalibrationSummary { get; private set; }
 
-        internal ChannelFrontEndState(bool applied, ChannelCoupling coupling, double probe,
-            double scale, double offset, bool bwLimit, bool invert, double sampleRateHz)
+        internal ChannelFrontEndState(bool applied, ChannelCoupling coupling, double probe, double scale, double offset, bool bwLimit, bool invert, double sampleRateHz)
         {
             Applied = applied;
             Coupling = coupling;
             Probe = probe;
             Scale = scale;
             Offset = offset;
+            Calibrated = false;
+            CalibrationSummary = "Uncalibrated (Vref nominal 3.3000 V)";
             BwLimit = bwLimit;
             Invert = invert;
             Passthrough = applied
@@ -149,6 +154,15 @@ namespace Enf.OcsFFT.Core.Signals
             }
         }
 
+        internal ChannelFrontEndState WithCalibration(bool calibrated, string calibrationSummary)
+        {
+            Calibrated = calibrated;
+            CalibrationSummary = string.IsNullOrEmpty(calibrationSummary)
+                ? (calibrated ? "Calibrated" : "Uncalibrated (Vref nominal 3.3000 V)")
+                : calibrationSummary;
+            return this;
+        }
+
         /// <summary>The not-applied verdict: a feed that genuinely
         /// bypassed the channel front end. The only state whose summary
         /// may be shown as RAW/pre-coupling (GPT-F14).</summary>
@@ -178,6 +192,8 @@ namespace Enf.OcsFFT.Core.Signals
         private bool _bwLimit;
         private bool _invert;
         private double _fs = 1.0;
+        private bool _isCalibrated;
+        private string _calibrationLabel = "Uncalibrated (Vref nominal 3.3000 V)";
 
         // the AC high-pass: y[n] = a * (y[n-1] + x[n] - x[n-1]),
         // a = e^(-2*pi*fc*dt) — the exact pole (the DC-blocker form)
@@ -231,7 +247,23 @@ namespace Enf.OcsFFT.Core.Signals
         /// exact catch).</summary>
         public ChannelFrontEndState SnapshotFrontEnd()
         {
-            return new ChannelFrontEndState(true, _coupling, _probe, _scale, _offset, _bwLimit, _invert, _fs);
+            var state = new ChannelFrontEndState(true, _coupling, _probe, _scale, _offset, _bwLimit, _invert, _fs);
+            return state.WithCalibration(_isCalibrated, _calibrationLabel);
+        }
+
+        /// <summary>R184: true when the ADC feed driving this channel carries active metrology calibration.</summary>
+        public bool IsCalibrated { get { return _isCalibrated; } }
+
+        /// <summary>R184: calibration provenance string attached to this channel.</summary>
+        public string CalibrationLabel { get { return _calibrationLabel; } }
+
+        /// <summary>R184: updates metrology provenance so ScopeTapHub and .enfcap exports reflect real calibration state.</summary>
+        public void SetCalibrationProvenance(bool calibrated, string label)
+        {
+            _isCalibrated = calibrated;
+            _calibrationLabel = string.IsNullOrWhiteSpace(label)
+                ? (calibrated ? "Calibrated" : "Uncalibrated (Vref nominal 3.3000 V)")
+                : label.Trim();
         }
 
         /// <summary>The 20 MHz bandwidth limiter's state.</summary>

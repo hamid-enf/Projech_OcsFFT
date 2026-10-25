@@ -1228,6 +1228,31 @@ int main(void)
               ENF_IN_SDRAM(fake_bank) == 0);
     }
 
+    /* ---- R184: silicon VREFINT measurement + non-intrusive streaming cache ---- */
+    {
+        uint32_t uv_idle;
+        uint32_t uv_live;
+        int polls_before;
+        port->engine_stop(NULL);
+        stub_vrefint_cal = 24075u;
+        stub_vrefint_raw = 24222u; /* 3.279973 V rail */
+        stub_adc3_common.CCR = 0u;
+        stub_vref_poll_calls = 0;
+        uv_idle = port->vref_measure_uv(NULL);
+        /* Arm engines and verify vref_measure_uv returns cached VDDA without touching ADC3 */
+        (void)port->engine_start(NULL, 1000000u, 16u, 85u);
+        polls_before = stub_vref_poll_calls;
+        stub_vrefint_raw = 20000u;
+        uv_live = port->vref_measure_uv(NULL);
+        port->engine_stop(NULL);
+        check("r184: vref_measure_uv averages 8 VREFINT samples @ 810.5c when idle and caches during DMA",
+              uv_idle == 3279973u
+              && (stub_adc3_common.CCR & ADC_CCR_VREFEN) != 0u
+              && polls_before == 8
+              && uv_live == 3279973u
+              && stub_vref_poll_calls == 8);
+    }
+
     printf("\nfirmware/enf port stub tests: %d/%d\n", g_pass, g_total);
     return (g_pass == g_total) ? 0 : 1;
 }

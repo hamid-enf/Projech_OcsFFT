@@ -23,6 +23,10 @@ static int adc_index(ADC_TypeDef *adc)
 }
 
 ADC_TypeDef        stub_adc1, stub_adc2, stub_adc3;
+ADC_Common_TypeDef stub_adc3_common;
+volatile uint16_t  stub_vrefint_cal = 24075u; /* 1.212 V @ 3.300 V, 16-bit */
+uint16_t           stub_vrefint_raw = 24075u;
+int                stub_vref_poll_calls = 0;
 int                stub_adc_res_corrupt = 0;   /* R265: the readback test hook */
 DMA_Stream_TypeDef stub_dma1_stream1, stub_dma1_stream2, stub_dma1_stream3,
                    stub_dma1_stream4, stub_dma1_stream5;
@@ -160,6 +164,34 @@ HAL_StatusTypeDef HAL_ADC_Stop_DMA(ADC_HandleTypeDef *hadc)
 {
     (void)hadc;
     stub_adc_stopdma_calls++;
+    return HAL_OK;
+}
+
+HAL_StatusTypeDef HAL_ADC_Start(ADC_HandleTypeDef *hadc)
+{
+    if (hadc != NULL && hadc->Instance != NULL) {
+        hadc->Instance->DR = stub_vrefint_raw;
+    }
+    return HAL_OK;
+}
+
+HAL_StatusTypeDef HAL_ADC_PollForConversion(ADC_HandleTypeDef *hadc,
+                                            uint32_t Timeout)
+{
+    (void)hadc;
+    (void)Timeout;
+    stub_vref_poll_calls++;
+    return HAL_OK;
+}
+
+uint32_t HAL_ADC_GetValue(ADC_HandleTypeDef *hadc)
+{
+    return (hadc != NULL && hadc->Instance != NULL) ? hadc->Instance->DR : 0u;
+}
+
+HAL_StatusTypeDef HAL_ADC_Stop(ADC_HandleTypeDef *hadc)
+{
+    (void)hadc;
     return HAL_OK;
 }
 

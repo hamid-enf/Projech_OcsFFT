@@ -2163,6 +2163,7 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 var unified = new UnifiedCapture { CreatedUtc = DateTime.UtcNow };
+                Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration.StampCaptureProvenance(unified.SourceParams);
                 for (int c = 0; c < _capture.AnalogChannelCount; c++)
                 {
                     unified.Analog.Add(new AnalogChannel

@@ -42,7 +42,9 @@
 
 using System;
 using System.Globalization;
+using System.IO;
 using Enf.OcsFFT.Core;
+using Enf.OcsFFT.Core.Calibration;
 using Enf.OcsFFT.Core.Devices;
 
 namespace Enf.OcsFFT.App.Services
@@ -52,11 +54,75 @@ namespace Enf.OcsFFT.App.Services
         private static readonly object Gate = new object();
         private static Enf.OcsFFT.Transport.EnfDevice _device;
         private static volatile Enf.OcsFFT.Transport.EnfDevice _published;
+        private static volatile CalTable _activeCal = CalTable.CreateNominal();
         private static string _endpointKey;
 
         /// <summary>The session device's faults (one stable wiring —
         /// subscribe once per window, unsubscribe on close).</summary>
         public static event EventHandler<DeviceErrorEventArgs> Error;
+
+        /// <summary>R184: raised whenever the active hardware calibration table changes.</summary>
+        public static event EventHandler CalibrationChanged;
+
+        /// <summary>R184: returns an immutable snapshot of the active hardware calibration table.</summary>
+        public static CalTable ActiveCalibration
+        {
+            get
+            {
+                CalTable cal = _activeCal;
+                return cal != null ? cal.Clone() : CalTable.CreateNominal();
+            }
+        }
+
+        /// <summary>R184: applies a new hardware calibration table (or resets to nominal when null) across the session.</summary>
+        public static void ApplyCalibration(CalTable table)
+        {
+            CalTable next = table != null ? table.Clone() : CalTable.CreateNominal();
+            next.EnsureDefaultChannels();
+            next.Validate();
+            lock (Gate)
+            {
+                _activeCal = next;
+                if (_device != null) _device.ApplyCalibration(next);
+            }
+            RaiseCalibrationChanged();
+        }
+
+        /// <summary>R184: initializes session calibration from persisted EnfBoardSettings (.enfcal certificate if configured).</summary>
+        public static void InitializeFromSettings(EnfBoardSettings link)
+        {
+            if (link == null) return;
+            if (!string.IsNullOrWhiteSpace(link.CalibrationFilePath) && File.Exists(link.CalibrationFilePath))
+            {
+                try
+                {
+                    ApplyCalibration(EnfCalFile.Load(link.CalibrationFilePath));
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    Log.Warn("Calibration file load skipped (" + link.CalibrationFilePath + "): " + ex.Message);
+                }
+            }
+            ApplyCalibration(CalTable.CreateNominal(link.VrefVolts));
+        }
+
+        /// <summary>R184: queries STM32H743 silicon VREFINT (ADC3_INP19 / 0x1FF1E860) on demand and returns measured VDDA in Volts.</summary>
+        public static double ProbeSiliconVref(EnfBoardSettings link)
+        {
+            Enf.OcsFFT.Transport.EnfDevice dev = _published ?? EnsureOpen(link);
+            return dev.RefreshSiliconVref();
+        }
+
+        private static void RaiseCalibrationChanged()
+        {
+            EventHandler h = CalibrationChanged;
+            if (h != null)
+            {
+                try { h(null, EventArgs.Empty); }
+                catch (Exception) { }
+            }
+        }
 
         /// <summary>The open session's device, or null when no session
         /// is open. Lock-free read (volatile snapshot): after a device
@@ -93,6 +159,8 @@ namespace Enf.OcsFFT.App.Services
                     "ENF board: no COM port configured (settings: enf_board.port).");
             }
             string key = KeyOf(link);
+            bool notifyCal = false;
+            Enf.OcsFFT.Transport.EnfDevice resultDev;
             lock (Gate)
             {
                 if (_device != null)
@@ -100,10 +168,6 @@ namespace Enf.OcsFFT.App.Services
                     DeviceState state = _device.State;
                     if (state != DeviceState.Disconnected)
                     {
-                        // Open already: same endpoint, hand it back. A
-                        // changed endpoint mid-stream is NOT honoured
-                        // here — the run owns the wire until it stops;
-                        // the next idle EnsureOpen rebuilds.
                         if (key == _endpointKey || state == DeviceState.Streaming)
                         {
                             return _device;
@@ -121,8 +185,10 @@ namespace Enf.OcsFFT.App.Services
                             RetireLocked();
                             throw;
                         }
+                        SyncCalibrationOnOpenLocked(_device, link, out notifyCal);
                         PublishLocked(_device);
-                        return _device;
+                        resultDev = _device;
+                        goto DoneOpen;
                     }
                     else
                     {
@@ -147,9 +213,42 @@ namespace Enf.OcsFFT.App.Services
                 }
                 _device = fresh;
                 _endpointKey = key;
+                SyncCalibrationOnOpenLocked(fresh, link, out notifyCal);
                 PublishLocked(fresh);
-                return _device;
+                resultDev = _device;
             }
+        DoneOpen:
+            if (notifyCal) RaiseCalibrationChanged();
+            return resultDev;
+        }
+
+        private static void SyncCalibrationOnOpenLocked(Enf.OcsFFT.Transport.EnfDevice dev, EnfBoardSettings link, out bool changed)
+        {
+            changed = false;
+            CalTable current = _activeCal;
+            if (!string.IsNullOrWhiteSpace(link.CalibrationFilePath) && File.Exists(link.CalibrationFilePath)
+                && (current == null || current.SourceKind != CalibrationSourceKind.LoadedCertificate))
+            {
+                try
+                {
+                    current = EnfCalFile.Load(link.CalibrationFilePath);
+                    _activeCal = current;
+                    changed = true;
+                }
+                catch (Exception ex)
+                {
+                    Log.Warn("Calibration certificate load failed: " + ex.Message);
+                }
+            }
+            else if ((current == null || !current.IsCalibrated)
+                && link.UseSiliconVrefInt
+                && dev.Capabilities != null && dev.Capabilities.HasMeasuredVref)
+            {
+                current = CalTable.CreateFromSiliconVref(dev.Capabilities.MeasuredVrefVolts, dev.Capabilities.Model, dev.Capabilities.Firmware);
+                _activeCal = current;
+                changed = true;
+            }
+            if (current != null) dev.ApplyCalibration(current);
         }
 
         /// <summary>Close the session (App.OnExit, after the scope

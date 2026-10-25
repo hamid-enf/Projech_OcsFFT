@@ -190,6 +190,10 @@ namespace Enf.OcsFFT.Core.Devices
         /// <summary>R183: bitmask of hardware digital capture groups supported by
         /// the connected board (tag 0x47: 0x01 = Port H only on STM32H743).</summary>
         public int LaSupportedGroups = 0x01;
+        /// <summary>R184: factory-trimmed silicon VREFINT (0x1FF1E860 / ADC3_INP19)
+        /// measured VDDA rail in Volts advertised by GET_INFO tag 0x48 (0 = not reported).</summary>
+        public double MeasuredVrefVolts;
+        public bool HasMeasuredVref { get { return MeasuredVrefVolts >= 1.6 && MeasuredVrefVolts <= 3.8; } }
         /// <summary>True = a stored-data replay device (FileBackend). Replay
         /// is the free-SKU on-ramp (A5) — the licensing acquisition policy
         /// never gates it. Live sources (simulation now, hardware in 2.6)

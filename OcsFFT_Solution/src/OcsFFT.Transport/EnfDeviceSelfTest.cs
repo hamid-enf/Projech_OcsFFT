@@ -29,6 +29,7 @@ using System.Globalization;
 using System.Text;
 using System.Threading;
 using Enf.OcsFFT.Core;
+using Enf.OcsFFT.Core.Calibration;
 using Enf.OcsFFT.Core.Devices;
 using Enf.OcsFFT.Core.Signals;
 
@@ -1314,6 +1315,42 @@ namespace Enf.OcsFFT.Transport
                             + " gap=" + deviceFall.WireGapSamples);
                 }
             }
+
+            // ---- R184: GET_INFO TagVrefMeasUv (0x48) + ApplyCalibration live ADC conversion ----
+            {
+                var fakeCal = new FakeEnfBoard();
+                using (var devCal = new EnfDevice(fakeCal, fakeCal.Source, new EnfDeviceOptions()))
+                {
+                    devCal.Open();
+                    SelfTest.Check(devCal.Capabilities.HasMeasuredVref
+                        && Math.Abs(devCal.Capabilities.MeasuredVrefVolts - 3.284) < 1e-6
+                        && Math.Abs(devCal.RefreshSiliconVref() - 3.284) < 1e-6,
+                        "R184: GET_INFO TagVrefMeasUv (0x48) + RefreshSiliconVref report 3.284000 V VDDA");
+
+                    CalTable cal = CalTable.CreateFromSiliconVref(3.284, devCal.Capabilities.Model, devCal.Capabilities.Firmware);
+                    cal.UpsertAdc(new AdcChannelCal { ChannelId = "CH1", GainTrim = 1.01, OffsetVolts = -0.005, ProbeTrim = 10.0 });
+                    devCal.ApplyCalibration(cal);
+                    SelfTest.Check(devCal.Calibration != null && Math.Abs(devCal.EffectiveVrefVolts - 3.284) < 1e-6,
+                        "R184: ApplyCalibration updates EffectiveVrefVolts");
+
+                    var reqCal = new AcquisitionRequest { SampleRateHz = 1000000 };
+                    reqCal.Channels.Add(new ChannelRequest { ChannelId = "CH1" });
+                    devCal.Configure(reqCal);
+                    var calFrames = new List<DeviceFrame>();
+                    devCal.DataAvailable += delegate(object s, DeviceDataEventArgs e) { lock (calFrames) calFrames.Add(e.Frame); };
+                    devCal.Start();
+                    short[] halfScale = new short[16]; // signed 0 -> raw u16 32768 -> 32768/65535 * 3.284
+                    fakeCal.PushData(MultiChannelDatagram(0, I16Data(halfScale)));
+                    WaitFor(delegate { lock (calFrames) return calFrames.Count >= 1; }, 5000);
+                    double expectedV = (((0 + 32768) / 65535.0) * 3.284 * 1.01 - 0.005) * 10.0;
+                    SelfTest.Check(calFrames.Count == 1
+                        && Math.Abs(calFrames[0].Channels[0].Analog[0] - expectedV) < 1e-9,
+                        "R184: live ADC stream applies calibrated Vref + GainTrim + OffsetVolts + ProbeTrim");
+                    devCal.ApplyCalibration(null);
+                    SelfTest.Check(devCal.Calibration == null && Math.Abs(devCal.EffectiveVrefVolts - 3.3) < 1e-9,
+                        "R184: ApplyCalibration(null) restores nominal 3.300 V");
+                }
+            }
         }
 
         // ------------------------------------------------------------------
@@ -1622,7 +1659,8 @@ namespace Enf.OcsFFT.Transport
                         EnfProtocol.Tlv(EnfProtocol.TagLaCount, new byte[] { 7 }),
                         EnfProtocol.Tlv(EnfProtocol.TagLaPinNames,
                             Encoding.ASCII.GetBytes("PH8\0PH9\0PH11\0PH12\0PH13\0PH14\0PH15")),
-                        EnfProtocol.Tlv(EnfProtocol.TagLaGroups, new byte[] { 0x01 })));
+                        EnfProtocol.Tlv(EnfProtocol.TagLaGroups, new byte[] { 0x01 }),
+                        EnfProtocol.TlvU32(EnfProtocol.TagVrefMeasUv, 3284000u)));
                     break;
                 case EnfProtocol.CmdSetPwm:
                     HandleSetPwm(cmd, seq, payload);

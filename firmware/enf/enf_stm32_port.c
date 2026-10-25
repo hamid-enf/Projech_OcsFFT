@@ -389,6 +389,10 @@ static uint64_t port_now_us(void *ctx)
 #define ENF_ADC_RING_PTR2 ((volatile uint16_t *)0x30014000u)
 #define ENF_ADC_RING_PTR3 ((volatile uint16_t *)0x3001C000u)
 #endif
+#ifndef ENF_VREFINT_CAL_PTR
+/* RM0433 s25.4.32 / DS12110 Table 24: ST factory VREFINT_CAL word (3.300 V @ 30 C) */
+#define ENF_VREFINT_CAL_PTR ((const volatile uint16_t *)0x1FF1E860u)
+#endif
 /* the 16-bit ARR floor: 240 MHz/65536 = 3662.1 Hz -> the first
  * representable integer rate is 3663. Below it: honest rejection, never
  * a silently truncated ARR (the latent -p1a..-p1e bug). */
@@ -2757,6 +2761,92 @@ static void port_logic_maxperf(void *ctx, uint8_t enable)
     }
 }
 
+/* R184: on-demand silicon VREFINT (ADC3_INP19, 1.212 V bandgap calibrated by
+ * ST at 0x1FF1E860 @ 3.300000 V, 30 C). Strictly lazy: never runs at boot or
+ * while ADC3 DMA streaming is active (returns cached value when running).
+ * Averages 8 single-shot 16-bit conversions at maximum 810.5-cycle sampling
+ * (~22.5 us per sample @ 36 MHz, comfortably exceeding RM0433's 4.3 us min). */
+static uint32_t vref_cached_uv;
+
+static uint32_t port_vref_measure_uv(void *ctx)
+{
+    ADC_HandleTypeDef h;
+    ADC_ChannelConfTypeDef vref_cfg;
+    volatile uint32_t clk_readback;
+    uint16_t cal;
+    uint32_t acc = 0u;
+    uint32_t got = 0u;
+    uint32_t k;
+    uint32_t uv;
+    (void)ctx;
+
+    if (enf_eng[2].running) {
+        return vref_cached_uv;
+    }
+    cal = *ENF_VREFINT_CAL_PTR;
+    if (cal == 0u || cal == 0xFFFFu) {
+        return vref_cached_uv;
+    }
+
+    RCC->AHB4ENR |= RCC_AHB4ENR_ADC3EN;
+    clk_readback = RCC->AHB4ENR;
+    (void)clk_readback;
+    ADC3_COMMON->CCR |= ADC_CCR_VREFEN;
+
+    memset(&h, 0, sizeof(h));
+    h.Instance = ADC3;
+    h.Init.ClockPrescaler           = ADC_CLOCK_ASYNC_DIV1;
+    h.Init.Resolution               = ADC_RESOLUTION_16B;
+    h.Init.ScanConvMode             = ADC_SCAN_DISABLE;
+    h.Init.EOCSelection             = ADC_EOC_SINGLE_CONV;
+    h.Init.LowPowerAutoWait         = DISABLE;
+    h.Init.ContinuousConvMode       = DISABLE;
+    h.Init.NbrOfConversion          = 1u;
+    h.Init.DiscontinuousConvMode    = DISABLE;
+    h.Init.ExternalTrigConv         = ADC_SOFTWARE_START;
+    h.Init.ExternalTrigConvEdge     = ADC_EXTERNALTRIGCONVEDGE_NONE;
+    h.Init.ConversionDataManagement = ADC_CONVERSIONDATA_DR;
+    h.Init.Overrun                  = ADC_OVR_DATA_OVERWRITTEN;
+    h.Init.LeftBitShift             = ADC_LEFTBITSHIFT_NONE;
+    h.Init.OversamplingMode         = DISABLE;
+    if (HAL_ADC_Init(&h) != HAL_OK) {
+        return vref_cached_uv;
+    }
+    if (HAL_ADCEx_Calibration_Start(&h, ADC_CALIB_OFFSET,
+                                    ADC_SINGLE_ENDED) != HAL_OK) {
+        return vref_cached_uv;
+    }
+
+    memset(&vref_cfg, 0, sizeof(vref_cfg));
+    vref_cfg.Channel      = ADC_CHANNEL_VREFINT;
+    vref_cfg.Rank         = ADC_REGULAR_RANK_1;
+    vref_cfg.SamplingTime = ADC_SAMPLETIME_810CYCLES_5;
+    vref_cfg.SingleDiff   = ADC_SINGLE_ENDED;
+    vref_cfg.OffsetNumber = ADC_OFFSET_NONE;
+    vref_cfg.Offset       = 0;
+    if (HAL_ADC_ConfigChannel(&h, &vref_cfg) != HAL_OK) {
+        return vref_cached_uv;
+    }
+
+    for (k = 0u; k < 8u; k++) {
+        if (HAL_ADC_Start(&h) == HAL_OK) {
+            if (HAL_ADC_PollForConversion(&h, 10u) == HAL_OK) {
+                acc += (HAL_ADC_GetValue(&h) & 0xFFFFu);
+                got++;
+            }
+            (void)HAL_ADC_Stop(&h);
+        }
+    }
+    if (got == 0u) {
+        return vref_cached_uv;
+    }
+    uv = ENF_CalcVrefUv(cal, (uint16_t)((acc + (got / 2u)) / got));
+    if (uv != 0u) {
+        vref_cached_uv = uv;
+    }
+    return vref_cached_uv;
+}
+
 static const ENF_Port stm32_port = {
     NULL,
     port_stream_send,
@@ -2779,7 +2869,8 @@ static const ENF_Port stm32_port = {
     port_logic_stop,
     port_logic_read,
     port_logic_capacity    /* R163: its real record budget (RAM_D1's truth) */,
-    port_logic_maxperf     /* R174.12: hardware Max-Performance quiesce */
+    port_logic_maxperf     /* R174.12: hardware Max-Performance quiesce */,
+    port_vref_measure_uv   /* R184: factory VREFINT VDDA rail measurement */
 };
 
 const ENF_Port *ENF_STM32_Port(void)

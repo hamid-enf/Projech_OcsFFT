@@ -43,6 +43,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Threading;
 using System.Text;
+using Enf.OcsFFT.Core.Calibration;
 using Enf.OcsFFT.Core.Devices;
 
 namespace Enf.OcsFFT.Transport
@@ -474,6 +475,47 @@ namespace Enf.OcsFFT.Transport
         /// <summary>The finals of the last stopped session.</summary>
         public EnfSessionFinals LastFinals;
 
+        // R184: active hardware calibration table (null = uncalibrated nominal Vref).
+        private volatile CalTable _calibration;
+        public CalTable Calibration { get { return _calibration; } }
+        public double EffectiveVrefVolts
+        {
+            get
+            {
+                CalTable cal = _calibration;
+                return cal != null ? cal.EffectiveVrefVolts : _options.VrefVolts;
+            }
+        }
+
+        /// <summary>R184: applies or clears the active <see cref="CalTable"/> immediately without dropping the UDP session.</summary>
+        public void ApplyCalibration(CalTable table)
+        {
+            if (table == null || !table.IsCalibrated)
+            {
+                _calibration = null;
+                return;
+            }
+            CalTable copy = table.Clone();
+            copy.Validate();
+            _calibration = copy;
+        }
+
+        /// <summary>R184: queries GET_INFO on demand to refresh silicon VREFINT VDDA (tag 0x48) and returns MeasuredVrefVolts.</summary>
+        public double RefreshSiliconVref()
+        {
+            EnfCtlResponse info = SendCommand(EnfProtocol.CmdGetInfo, null, _options.CommandTimeoutMs, 2);
+            RequireOk(info, "GET_INFO");
+            string fw;
+            lock (_gate) { fw = _caps != null ? _caps.Firmware : ""; }
+            DeviceCapabilities refreshed = BuildCapabilities(info.Body, fw);
+            lock (_gate)
+            {
+                if (_caps != null) _caps.MeasuredVrefVolts = refreshed.MeasuredVrefVolts;
+                else _caps = refreshed;
+            }
+            return refreshed.MeasuredVrefVolts;
+        }
+
         public event EventHandler<DeviceDataEventArgs> DataAvailable;
         public event EventHandler<DeviceErrorEventArgs> Error;
 
@@ -745,6 +787,12 @@ namespace Enf.OcsFFT.Transport
                         System.Globalization.CultureInfo.InvariantCulture)
                     + " Hz (a shorter sampling rung or a lower rate).");
             }
+            CalTable activeCal = _calibration;
+            uint calVrefUv = 0;
+            if (activeCal != null && activeCal.IsCalibrated && Math.Abs(activeCal.EffectiveVrefVolts - EnfVolts.DefaultVref) > 1e-6)
+            {
+                calVrefUv = (uint)Math.Round(activeCal.EffectiveVrefVolts * 1000000.0);
+            }
             var config = new EnfAcqConfig
             {
                 ChannelsMask = mask,
@@ -753,6 +801,7 @@ namespace Enf.OcsFFT.Transport
                 Mode = 0,
                 Transfer = transferMode,
                 K = decimK,   // R282: the wire's decimation ratio (the old K=1 rode below — CS1912, his compiler again)
+                VrefUv = calVrefUv,
                 SampleTimeX10 = smpX10
             };
             EnfCtlResponse response = SendCommand(EnfProtocol.CmdSetAcqConfig,
@@ -2033,15 +2082,20 @@ namespace Enf.OcsFFT.Transport
                     ? EffectiveSampleRateHz
                     : request.SampleRateHz
             };
+            CalTable activeCal = _calibration;
+            double effVref = activeCal != null ? activeCal.EffectiveVrefVolts : _options.VrefVolts;
             for (int c = 0; c < pending.Channels.Length; c++)
             {
                 DeviceChannel channel = pending.Channels[c];
                 short[] raw = pending.RawChannels[c];
                 double[] analog = new double[raw.Length];
                 SensorProfile profile = channel.Profile;
+                AdcChannelCal adcTrim = activeCal != null ? activeCal.FindAdc(channel.Id) : null;
+                bool hasTrim = adcTrim != null && !adcTrim.IsIdentity;
                 for (int i = 0; i < raw.Length; i++)
                 {
-                    double volts = EnfVolts.ToVolts(raw[i], _options.VrefVolts);
+                    double volts = EnfVolts.ToVolts(raw[i], effVref);
+                    if (hasTrim) volts = adcTrim.ApplyPinVolts(volts);
                     analog[i] = profile != null ? profile.ToEngineering(volts) : volts;
                 }
                 deviceFrame.Channels.Add(new DeviceChannelData
@@ -2467,6 +2521,12 @@ namespace Enf.OcsFFT.Transport
             {
                 laGroups = v[0];
             }
+            double measuredVrefV = 0.0;
+            if (EnfProtocol.TryFindTlv(tlvs, EnfProtocol.TagVrefMeasUv, out v) && v.Length >= 4)
+            {
+                uint uv = (uint)(v[0] | (v[1] << 8) | (v[2] << 16) | (v[3] << 24));
+                if (uv >= 1600000u && uv <= 3800000u) measuredVrefV = uv / 1000000.0;
+            }
             var caps = new DeviceCapabilities
             {
                 DeviceId = board,
@@ -2484,7 +2544,8 @@ namespace Enf.OcsFFT.Transport
                 DacPinNames = dacPins,
                 LaChannelCount = laChannelCount,
                 LaPinNames = laPins,
-                LaSupportedGroups = laGroups
+                LaSupportedGroups = laGroups,
+                MeasuredVrefVolts = measuredVrefV
             };
             // R251: the R250 board — THREE channels, one ADC each. The rate
             // bounds are the device's honest START window (the caps make the

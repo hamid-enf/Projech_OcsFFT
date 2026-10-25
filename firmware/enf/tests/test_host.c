@@ -284,8 +284,16 @@ static ENF_Port mock_port = {
     mock_logic_stop,
     mock_logic_read,
     mock_logic_capacity,          /* R163: its budget (the mock mirrors the port) */
-    NULL                          /* R174.12: logic_maxperf optional hook */
+    NULL,                         /* R174.12: logic_maxperf optional hook */
+    NULL                          /* R184: vref_measure_uv optional hook */
 };
+
+static uint32_t mock_vref_uv_ret = 3284000u;
+static uint32_t mock_vref_measure(void *ctx)
+{
+    (void)ctx;
+    return mock_vref_uv_ret;
+}
 
 /* ---- the mock engine (P1, R246) ----------------------------------------- */
 
@@ -2574,7 +2582,7 @@ int main(void)
             static ENF_Port no_logic_port = {
                 NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL, NULL, NULL, NULL, NULL, NULL, NULL
+                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
             };
             dev_reset();
             dev.port = &no_logic_port;
@@ -2733,7 +2741,7 @@ int main(void)
             static ENF_Port quiet_port = {
                 NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL, NULL, NULL, NULL, NULL, NULL, NULL
+                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
             };
             uint8_t c[12];
             uint16_t k = 0;
@@ -2758,7 +2766,7 @@ int main(void)
             static ENF_Port refusing_port = {
                 NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL, NULL, NULL, NULL, NULL, NULL, NULL
+                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
             };
             dev_reset();
             refusing_port.logic_start = mock_logic_start_refusing;
@@ -2867,6 +2875,36 @@ int main(void)
                   dg_store[dg_count - 1][17] == ENF_ST_OK
                   && dev.logic.maxperf == 0u
                   && dev.logic.rate_hz == 1000000u);
+        }
+
+        {   /* R184: ENF_CalcVrefUv + GET_INFO TagVrefMeasUv (0x48) */
+            ENF_Port cal_port = mock_port;
+            uint32_t cal_3280 = ENF_CalcVrefUv(24075u, 24222u);
+            uint32_t cal_exact = ENF_CalcVrefUv(24075u, 24075u);
+            uint32_t cal_bad = ENF_CalcVrefUv(24075u, 500u);
+            uint16_t rlen;
+            dev_reset();
+            cal_port.vref_measure_uv = mock_vref_measure;
+            mock_vref_uv_ret = 3284000u; /* 0x00321C20 LE = 20 1C 32 00 */
+            dev.port = &cal_port;
+            feed_cmd(ENF_CMD_GET_INFO, 194, NULL, 0u);
+            rlen = (uint16_t)(dg_len[dg_count - 1] - 18u); /* 12B dgram + 3B chunk + 3B (cmd,seq,status) */
+            check("r184: ENF_CalcVrefUv + GET_INFO TagVrefMeasUv (0x48) report calibrated VDDA",
+                  cal_exact == 3300000u
+                  && cal_3280 == 3279973u
+                  && cal_bad == 0u
+                  && ENF_CalcVrefUv(0u, 24075u) == 0u
+                  && ENF_CalcVrefUv(24075u, 0u) == 0u
+                  && dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && rlen >= 6u
+                  && dev.resp_body[rlen - 6u] == ENF_TAG_VREF_MEAS_UV
+                  && dev.resp_body[rlen - 5u] == 4u
+                  && dev.resp_body[rlen - 4u] == 0x20u
+                  && dev.resp_body[rlen - 3u] == 0x1Cu
+                  && dev.resp_body[rlen - 2u] == 0x32u
+                  && dev.resp_body[rlen - 1u] == 0x00u
+                  && dev.cfg.vref_uv == 3284000u);
+            dev_reset();
         }
     }
 

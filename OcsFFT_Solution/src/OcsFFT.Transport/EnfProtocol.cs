@@ -114,6 +114,8 @@ namespace Enf.OcsFFT.Transport
         public const byte TagLaCount = 0x45;
         public const byte TagLaPinNames = 0x46;
         public const byte TagLaGroups = 0x47;
+        /// <summary>R184: factory-trimmed silicon VREFINT (0x1FF1E860 / ADC3_INP19) measured VDDA in uV.</summary>
+        public const byte TagVrefMeasUv = 0x48;
 
         // ---- config TLV tags (the value set the C# side sends/verifies) ---
         public const byte TagChannels = 0x10;
@@ -122,6 +124,8 @@ namespace Enf.OcsFFT.Transport
         public const byte TagMode = 0x13;
         public const byte TagTransfer = 0x14;
         public const byte TagDecimK = 0x15;
+        /// <summary>R184: calibrated Vref+ rail in microvolts (ENF_TAG_VREF_UV = 0x20 in enf.h).</summary>
+        public const byte TagVrefUv = 0x20;
         /// <summary>R278 (his sample-time order): the ADC sampling
         /// time in TENTHS of an ADC-clock cycle (the H7 ladder
         /// 15/25/85/165/325/645/3875/8105). 0x23 sits after the
@@ -1052,6 +1056,8 @@ namespace Enf.OcsFFT.Transport
         /// (a flash without the control never echoes it).</summary>
         public int SampleTimeX10 = 85;
         public bool SampleTimeEchoed;
+        /// <summary>R184: optional calibrated Vref+ in microvolts (0 = omit TLV so nominal 3.300 V payload stays byte-exact).</summary>
+        public uint VrefUv;
 
         /// <summary>The SET_ACQ_CONFIG payload (the six value
         /// TLVs — the R278 TagSampleTime rides last).</summary>
@@ -1093,6 +1099,11 @@ namespace Enf.OcsFFT.Transport
                 Transfer == EnfProtocol.TmRaw
                     ? null
                     : EnfProtocol.TlvU16(EnfProtocol.TagDecimK, K),
+                // R184: send TagVrefUv (0x20) only when calibrated away from default
+                // so uncalibrated SET_ACQ_CONFIG remains byte-identical to R278 goldens.
+                VrefUv == 0
+                    ? null
+                    : EnfProtocol.TlvU32(EnfProtocol.TagVrefUv, VrefUv),
                 // R278: always sent — an old flash skips the unknown
                 // tag by its own config law; a new one arms the SMPR
                 // register with it. u16 tenths-of-a-cycle, self-
@@ -1161,6 +1172,11 @@ namespace Enf.OcsFFT.Transport
                 && v.Length >= 1) cfg.Transfer = v[0];
             if (EnfProtocol.TryFindTlv(tlvs, EnfProtocol.TagDecimK, out v)
                 && v.Length >= 2) cfg.K = (ushort)(v[0] | (v[1] << 8));
+            if (EnfProtocol.TryFindTlv(tlvs, EnfProtocol.TagVrefUv, out v)
+                && v.Length >= 4)
+            {
+                cfg.VrefUv = (uint)(v[0] | (v[1] << 8) | (v[2] << 16) | (v[3] << 24));
+            }
             // R278: OPTIONAL — a flash that predates the control
             // echoes no TagSampleTime (it skipped the tag); the
             // caller reads SampleTimeEchoed to say so instead of

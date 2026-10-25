@@ -45,6 +45,10 @@
             <Button x:Name="DockBottomButton" MinWidth="38" MinHeight="34" Margin="3,0,0,0" Click="OnDockPanelBottom"
                     Content="&#9660;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
                     ToolTip="Dock the options panel BOTTOM" />
+            <Button x:Name="CalJumpButton" MinHeight="34" Padding="10,0" Margin="12,0,0,0" Click="OnJumpToCalibration"
+                    Content="UNCAL · 3.300V NOM" FontFamily="Consolas" FontSize="11.5" FontWeight="SemiBold"
+                    Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
+                    ToolTip="Hardware Metrology Calibration status — click to open the VREFINT / 2-Point / .enfcal Calibration Studio." />
         </StackPanel>
 
         <!-- ======================= Acquisition deck (collapsible; R67: the knob lives HERE, docked left) ======================= -->
@@ -673,6 +677,142 @@
                         </DockPanel>
                     </StackPanel>
                 </GroupBox>
+
+                <!-- R184 (Phase 2 Step 2.1): End-to-End Hardware Calibration Studio
+                     (STM32H743 silicon VREFINT 1.212 V rail readout, live 2-point ADC
+                     channel solver, PA4/PA5 DAC output pre-compensation, and .enfcal
+                     integrity-checked certificate import/export). -->
+                <Expander x:Name="HardwareCalibrationExpander" Header="HARDWARE CALIBRATION · VREFINT &amp; .ENFCAL"
+                          Margin="0,10,0,0" IsExpanded="False">
+                    <StackPanel Margin="4,6,4,4">
+                        <TextBlock x:Name="CalProvenanceText" Text="Uncalibrated (Vref nominal 3.3000 V)"
+                                   FontFamily="Consolas" FontSize="11" FontWeight="SemiBold"
+                                   TextWrapping="Wrap" Foreground="{DynamicResource Brush.Text}" />
+
+                        <Border Margin="0,6,0,0" Padding="6" BorderThickness="1" CornerRadius="3"
+                                BorderBrush="{DynamicResource Brush.Border}" Background="{DynamicResource Brush.Surface}">
+                            <StackPanel>
+                                <TextBlock Text="1 · SILICON VREFINT RAIL (ADC3_INP19 · 0x1FF1E860)" FontSize="10.5"
+                                           FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextDim}" />
+                                <Grid Margin="0,5,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="64" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Nominal Vref (V):" VerticalAlignment="Center" Margin="0,0,6,0" FontSize="11" />
+                                    <TextBox Grid.Column="1" x:Name="CalNominalVrefBox" Text="3.3000" FontFamily="Consolas" />
+                                    <Button Grid.Column="2" x:Name="CalProbeVrefButton" Content="Probe VREFINT"
+                                            MinHeight="26" Margin="6,0,0,0" Click="OnProbeSiliconVref"
+                                            ToolTip="Query STM32H743 factory-trimmed 1.212 V internal reference (GET_INFO tag 0x48) to measure exact VDDA." />
+                                </Grid>
+                                <CheckBox x:Name="CalAutoVrefCheck" Content="Use measured silicon VREFINT VDDA rail"
+                                          IsChecked="True" Margin="0,5,0,0" FontSize="11" />
+                                <TextBlock x:Name="CalVrefReadoutText" Text="VDDA measured: — (connect board or load .enfcal)"
+                                           Margin="0,4,0,0" FontSize="10.5" FontFamily="Consolas"
+                                           TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Margin="0,6,0,0" Padding="6" BorderThickness="1" CornerRadius="3"
+                                BorderBrush="{DynamicResource Brush.Border}" Background="{DynamicResource Brush.Surface}">
+                            <StackPanel>
+                                <TextBlock Text="2 · 2-POINT ADC CHANNEL WIZARD (CH1..CH3)" FontSize="10.5"
+                                           FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextDim}" />
+                                <Grid Margin="0,5,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="78" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="58" />
+                                    </Grid.ColumnDefinitions>
+                                    <ComboBox x:Name="CalChannelCombo">
+                                        <ComboBoxItem Content="CH1 (PA3)" />
+                                        <ComboBoxItem Content="CH2 (PA6)" />
+                                        <ComboBoxItem Content="CH3 (PF7)" />
+                                    </ComboBox>
+                                    <TextBlock Grid.Column="1" Text="Probe trim:" VerticalAlignment="Center"
+                                               HorizontalAlignment="Right" Margin="6,0,4,0" FontSize="11" />
+                                    <TextBox Grid.Column="2" x:Name="CalProbeTrimBox" Text="1.0" FontFamily="Consolas"
+                                             ToolTip="Fine probe attenuation trim (e.g. 1.000 for 1X or 10.02 for trimmed 10X)." />
+                                </Grid>
+                                <Grid Margin="0,5,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="CalMeasLowBox" Text="0.1000" FontFamily="Consolas"
+                                             ToolTip="Measured pin voltage at Low reference point (V)." />
+                                    <Button Grid.Column="1" Content="Read Low" MinHeight="24" Padding="6,0" Margin="4,0"
+                                            Click="OnReadCalLowLive" ToolTip="Average current live scope window into Measured Low (V)." />
+                                    <TextBox Grid.Column="2" x:Name="CalDmmLowBox" Text="0.1000" FontFamily="Consolas"
+                                             ToolTip="External DMM true voltage at Low reference point (V)." />
+                                </Grid>
+                                <Grid Margin="0,4,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="CalMeasHighBox" Text="3.0000" FontFamily="Consolas"
+                                             ToolTip="Measured pin voltage at High reference point (V)." />
+                                    <Button Grid.Column="1" Content="Read High" MinHeight="24" Padding="6,0" Margin="4,0"
+                                            Click="OnReadCalHighLive" ToolTip="Average current live scope window into Measured High (V)." />
+                                    <TextBox Grid.Column="2" x:Name="CalDmmHighBox" Text="3.0000" FontFamily="Consolas"
+                                             ToolTip="External DMM true voltage at High reference point (V)." />
+                                </Grid>
+                                <Button Content="Solve &amp; Apply 2-Point Channel Trim" MinHeight="26" Margin="0,5,0,0"
+                                        Click="OnSolveApplyChannelCal" FontWeight="SemiBold" />
+                                <TextBlock x:Name="CalAdcTrimSummaryText" Text="CH1: Gain 1.00000 · Offset +0.00 mV · Probe 1.000x"
+                                           Margin="0,4,0,0" FontSize="10.5" FontFamily="Consolas"
+                                           TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Margin="0,6,0,0" Padding="6" BorderThickness="1" CornerRadius="3"
+                                BorderBrush="{DynamicResource Brush.Border}" Background="{DynamicResource Brush.Surface}">
+                            <StackPanel>
+                                <TextBlock Text="3 · DAC OUTPUT PRE-COMPENSATION (PA4 / PA5)" FontSize="10.5"
+                                           FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextDim}" />
+                                <Grid Margin="0,5,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="62" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="PA4 DAC1" VerticalAlignment="Center" FontSize="11" FontFamily="Consolas" />
+                                    <TextBox Grid.Column="1" x:Name="CalDac1GainBox" Text="1.0000" Margin="4,0,2,0" FontFamily="Consolas"
+                                             ToolTip="PA4 (DAC1_OUT1) physical gain trim." />
+                                    <TextBox Grid.Column="2" x:Name="CalDac1OffsetBox" Text="0.0000" Margin="2,0,0,0" FontFamily="Consolas"
+                                             ToolTip="PA4 (DAC1_OUT1) physical offset trim in Volts." />
+                                </Grid>
+                                <Grid Margin="0,4,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="62" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="PA5 DAC2" VerticalAlignment="Center" FontSize="11" FontFamily="Consolas" />
+                                    <TextBox Grid.Column="1" x:Name="CalDac2GainBox" Text="1.0000" Margin="4,0,2,0" FontFamily="Consolas"
+                                             ToolTip="PA5 (DAC1_OUT2) physical gain trim." />
+                                    <TextBox Grid.Column="2" x:Name="CalDac2OffsetBox" Text="0.0000" Margin="2,0,0,0" FontFamily="Consolas"
+                                             ToolTip="PA5 (DAC1_OUT2) physical offset trim in Volts." />
+                                </Grid>
+                                <Button Content="Apply DAC Output Trims" MinHeight="25" Margin="0,5,0,0"
+                                        Click="OnApplyDacCal" />
+                            </StackPanel>
+                        </Border>
+
+                        <UniformGrid Columns="3" Margin="0,6,0,0">
+                            <Button Content="Import .enfcal…" MinHeight="27" Margin="0,0,2,0" Click="OnImportEnfCal" />
+                            <Button Content="Export .enfcal…" MinHeight="27" Margin="2,0,2,0" Click="OnExportEnfCal" />
+                            <Button Content="Reset Nominal" MinHeight="27" Margin="2,0,0,0" Click="OnResetNominalCal" />
+                        </UniformGrid>
+                        <TextBlock x:Name="CalStudioStatusText" Text="Ready — nominal 3.3000 V or silicon VREFINT / .enfcal."
+                                   Margin="0,5,0,0" FontSize="10.5" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
+                    </StackPanel>
+                </Expander>
 
                 <!-- R104 (E1.3/E1.4 UI): the MATH channel + the gated STATISTICS
                      panel. Math runs on the R100 engine over RAW volts (CH1..CH2

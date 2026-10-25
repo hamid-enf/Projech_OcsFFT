@@ -247,7 +247,8 @@ static ENF_Port mock_port = {
     NULL, NULL,            /* R151: no pattern engine either */
     NULL, NULL, NULL,      /* R160: no logic engine on this mock */
     NULL,                  /* R163: no capacity hook either */
-    NULL                   /* R174.12: no logic_maxperf hook either */
+    NULL,                  /* R174.12: no logic_maxperf hook either */
+    NULL                   /* R184: no vref_measure_uv hook either */
 };
 
 static ENF_Device dev;

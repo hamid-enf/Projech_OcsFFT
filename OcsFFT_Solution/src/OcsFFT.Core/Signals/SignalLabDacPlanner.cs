@@ -22,6 +22,7 @@
 
 using System;
 using System.Globalization;
+using Enf.OcsFFT.Core.Calibration;
 using Enf.OcsFFT.Core.Devices;
 
 namespace Enf.OcsFFT.Core.Signals
@@ -70,6 +71,7 @@ namespace Enf.OcsFFT.Core.Signals
         public DacClock.DacClockPlan ClockPlan;
         public double[] PinVolts;
         public ushort[] Codes;
+        public bool DacCalibrated;
         public string Summary;
     }
 
@@ -354,10 +356,8 @@ namespace Enf.OcsFFT.Core.Signals
                 requestedPoints, vrefVolts, centerAtHalfVref, true, timclkHz);
         }
 
-        /// <summary>R179: full DAC planner with dual-channel math operation and periodic continuity enforcement.</summary>
-        public static SignalLabDacPlan PlanWithMath(SignalRecipe recipe, SignalLabDacRoute route,
-            SignalLabMathOp mathOp, int requestedPoints, double vrefVolts, bool centerAtHalfVref,
-            bool enforceSeamless = true, double timclkHz = DefaultTimclkHz)
+        /// <summary>R179/R184: full DAC planner with dual-channel math operation, periodic continuity, and optional DAC output trim.</summary>
+        public static SignalLabDacPlan PlanWithMath(SignalRecipe recipe, SignalLabDacRoute route, SignalLabMathOp mathOp, int requestedPoints, double vrefVolts, bool centerAtHalfVref, bool enforceSeamless = true, double timclkHz = DefaultTimclkHz, DacChannelCal dacCal = null)
         {
             var result = new SignalLabDacPlan
             {
@@ -509,19 +509,22 @@ namespace Enf.OcsFFT.Core.Signals
             }
 
             double dcBias = centerAtHalfVref ? (0.5 * vrefVolts) : 0.0;
+            bool applyDacTrim = dacCal != null && !dacCal.IsIdentity;
             var pinVolts = new double[effectivePoints];
+            var cmdVolts = applyDacTrim ? new double[effectivePoints] : pinVolts;
             double minV = double.PositiveInfinity;
             double maxV = double.NegativeInfinity;
             for (int i = 0; i < effectivePoints; i++)
             {
                 double v = rawVolts[i] + dcBias;
                 pinVolts[i] = v;
+                if (applyDacTrim) cmdVolts[i] = dacCal.PrecompensateVolts(v);
                 if (v < minV) minV = v;
                 if (v > maxV) maxV = v;
             }
 
             int clipped;
-            ushort[] codes = DacClock.EncodeCodes(pinVolts, vrefVolts, 12, out clipped);
+            ushort[] codes = DacClock.EncodeCodes(cmdVolts, vrefVolts, 12, out clipped);
 
             result.Ok = true;
             result.TargetLoopHz = loopHz;
@@ -537,8 +540,26 @@ namespace Enf.OcsFFT.Core.Signals
             result.ClockPlan = clock;
             result.PinVolts = pinVolts;
             result.Codes = codes;
+            result.DacCalibrated = applyDacTrim;
             result.Summary = FormatSummary(result);
             return result;
+        }
+
+        /// <summary>R184: synthesizes a zero-seam bipolar period table of any Signal Lab recipe for direct editing in ArbWaveEditorWindow.</summary>
+        public static double[] SynthesizeEditorTable(SignalRecipe recipe, SignalLabDacRoute route, SignalLabMathOp mathOp, int requestedPoints, bool enforceSeamless, out double sampleRateHz, out double loopHz, out string error)
+        {
+            sampleRateHz = 0.0;
+            loopHz = 0.0;
+            error = null;
+            SignalLabDacPlan plan = PlanWithMath(recipe, route, mathOp, requestedPoints, DefaultVrefVolts, false, enforceSeamless);
+            if (!plan.Ok || plan.PinVolts == null || plan.PinVolts.Length == 0)
+            {
+                error = string.IsNullOrEmpty(plan.Refusal) ? "Unable to synthesize editor waveform table." : plan.Refusal;
+                return null;
+            }
+            loopHz = plan.TargetLoopHz;
+            sampleRateHz = plan.EffectivePoints * plan.TargetLoopHz;
+            return plan.PinVolts;
         }
 
         private static string FormatSummary(SignalLabDacPlan plan)
@@ -560,12 +581,13 @@ namespace Enf.OcsFFT.Core.Signals
                 : RouteLabel(plan.Route);
             double vMinClamped = Math.Max(0.0, Math.Min(plan.VrefVolts, plan.MinPinVolts));
             double vMaxClamped = Math.Max(0.0, Math.Min(plan.VrefVolts, plan.MaxPinVolts));
+            string calTag = plan.DacCalibrated ? " · CAL-TRIM" : "";
             return routeName + " · f_out " + freq + " (" + err + ") · "
                 + plan.EffectivePoints.ToString(CultureInfo.InvariantCulture) + " pts @ " + fs
                 + " (PSC=" + c.Psc + ", ARR=" + c.Arr + ") · pin "
                 + vMinClamped.ToString("0.00", CultureInfo.InvariantCulture) + ".."
                 + vMaxClamped.ToString("0.00", CultureInfo.InvariantCulture) + " V"
-                + seam + clip + spec;
+                + seam + calTag + clip + spec;
         }
 
         private static string FormatHz(double hz)
