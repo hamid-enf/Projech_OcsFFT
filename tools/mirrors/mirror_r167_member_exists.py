@@ -132,6 +132,11 @@ def main():
     check("a sibling type's member is still caught", found(two(*sib)),
           [("Reply", "Rate")])
 
+    var_new = ("namespace N {\n public sealed class Ring { public void Append(int x) {} }\n}",
+               "namespace N { class U { void G() { var r = new Ring(); r.Push(1); } } }")
+    check("R182a: var x = new T() missing member is caught", found(two(*var_new)),
+          [("Ring", "Push")])
+
     print()
     print("mirror_r167_member_exists: %d/%d" % (_pass, _pass + _fail))
     return 0 if _fail == 0 else 1

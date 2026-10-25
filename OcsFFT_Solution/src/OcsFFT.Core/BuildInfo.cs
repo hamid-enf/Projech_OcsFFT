@@ -28,7 +28,7 @@ namespace Enf.OcsFFT.Core
         /// self-test asserts its VERBATIM presence; R153’s “zones &amp; search
         /// marks” broke that on ENF’s machine. Guarded by static check #33
         /// (check_build_tag_html_safe).</summary>
-        public const string Tag = "R282.301 \u00b7 2026-10-25 \u2014 R182 Seam-Aware Logic Analyzer Stop and Glitch Studio, MSO Dashed Midlines and Fine Engineering Steps, and IEEE 181-1057-1241-2414 Measurement Suite.";
+        public const string Tag = "R282.302 \u00b7 2026-10-25 \u2014 R182a SelfTestCases LiveRecord-LogicAnalyzer CS1061 Fix and var-new Member Guard on R182 LA-MSO-IEEE Suite.";
 
         /// <summary>Phase/stage label for window titles.</summary>
         public const string Stage = "3.7–3.9 · 4.3 · 5.2–5.5";
@@ -53,6 +53,6 @@ namespace Enf.OcsFFT.Core
         /// paper; a crash log from any of those builds named the WRONG
         /// round). Both carriers (this id and the App exe version) are
         /// back on the every-round law from here.</summary>
-        public const string Id = "R282.301";
+        public const string Id = "R282.302";
     }
 }

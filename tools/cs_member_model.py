@@ -340,6 +340,11 @@ LOCAL_DECL = re.compile(
     r"(?:^|[;{}])[ \t]*(?:" + MODIFIERS + r")" +
     r"([A-Za-z_]\w*)\s+([a-z_]\w*)\s*(?==|;|,|\))", re.M)
 
+# R182a: infer `var name = new TypeName(...)` / `var name = new TypeName { ... }`
+# so `var`-typed locals of project types cannot bypass the CS1061 member guard.
+VAR_NEW_DECL = re.compile(
+    r"(?:^|[;{}])[ \t]*var\s+([a-z_]\w*)\s*=\s*new\s+([A-Za-z_]\w*)\s*(?:<[^>]*>)?\s*[\(\{]", re.M)
+
 
 def block_spans(text):
     """[(open, close)] for every brace block, innermost-last."""
@@ -382,6 +387,11 @@ def member_access_problems(files):
                 # begins right after `{` would otherwise fall outside that
                 # block and be judged against the whole class (the shadowing
                 # fixture caught exactly that).
+                scope = innermost_span(spans, m.start(1))
+                declared.append((var, type_name, scope, m.start(1)))
+        for m in VAR_NEW_DECL.finditer(text):
+            var, type_name = m.group(1), m.group(2)
+            if type_name in model and var not in KEYWORDS:
                 scope = innermost_span(spans, m.start(1))
                 declared.append((var, type_name, scope, m.start(1)))
         if not declared:

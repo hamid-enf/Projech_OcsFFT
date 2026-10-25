@@ -41477,20 +41477,19 @@ steps:
                     && SignalLabDacPlanner.ComputePreviewSampleCount(48000.0, 500.0) == 960,
                     "R181: IeeePulseMetrics (IEEE 181 Vtop/Vbase + overshoot, IEEE 1057 AC RMS + crest, sub-sample crossings + JEDEC C2C/TIE jitter) + lightweight Signal Lab preview window");
 
-                // ---- R182: Seam-aware LiveRecord/LogicFilter/LaneMeasurements + Welford/Integer-Cycle/OLS-TIE/Spectral IEEE 1241-2414
-                var liveSeamRec = new LiveRecord(600);
-                // 200 Hz @ 100 kS/s => 500 samples/period (250 high, 250 low), pushed as gapped 200-sample bursts
+                // ---- R182 / R182a: Seam-aware LiveRecord/LogicFilter/LaneMeasurements + Welford/Integer-Cycle/OLS-TIE/Spectral IEEE 1241-2414
+                var liveSeamRec = new LiveRecord(600 * 4L, 100);
+                // 1000 Hz @ 100 kS/s => 100 samples/period (50 high, 50 low), appended as gapped 200-sample bursts
                 for (int b = 0; b < 4; b++)
                 {
                     var burst = new uint[200];
-                    // Each burst sits at an arbitrary phase jump across inter-burst USB gaps,
-                    // except bursts 2 & 3 contain one clean 100-sample pulse inside burst 2..3
+                    // Each burst sits at an arbitrary phase jump across inter-burst USB gaps
                     int phaseBase = b * 635; // non-contiguous phase across bursts!
                     for (int s = 0; s < 200; s++)
                     {
                         burst[s] = (((phaseBase + s) % 100) < 50) ? 1u : 0u;
                     }
-                    liveSeamRec.Push(burst);
+                    liveSeamRec.Append(burst, burst.Length);
                 }
                 int[] snapSeams;
                 uint[] snapWords = liveSeamRec.Snapshot(out snapSeams);
@@ -41508,7 +41507,7 @@ steps:
                     SegmentStarts = mergedSeams
                 };
                 LaneMeasurementReport seamLaneM = LaneMeasurements.Measure(seamCap, 0, seamEdgesAll[0]);
-                LaneStats seamStats0 = seamCap.Statistics(0);
+                LaneStats seamStats0 = LogicAnalyzer.Statistics(seamCap, 0);
 
                 // Welford 100 uV ripple on +12 V DC + 3.5-cycle fractional gate vs integer-period CycleMean/CycleRms
                 var hiBiasRipple = new double[4000];
@@ -41540,7 +41539,7 @@ steps:
                 SelfTest.Check(snapWords.Length == 600 && snapSeams != null && snapSeams.Length == 2
                     && snapSeams[0] == 200 && snapSeams[1] == 400
                     && tailWords.Length == 350 && tailSeams != null && tailSeams.Length == 1 && tailSeams[0] == 150
-                    && seamEdges0 == seamEdgesAll[0] && seamCap.Edges(0).Count == seamEdges0
+                    && seamEdges0 == seamEdgesAll[0] && LogicAnalyzer.Edges(seamCap, 0).Count == seamEdges0
                     && seamStats0.EdgeCount == seamEdges0 && seamSuppressed >= 0
                     && Math.Abs(seamLaneM.FrequencyHz - 1000.0) < 1e-6
                     && Math.Abs(seamLaneM.DutyCyclePercent - 50.0) < 1e-6
