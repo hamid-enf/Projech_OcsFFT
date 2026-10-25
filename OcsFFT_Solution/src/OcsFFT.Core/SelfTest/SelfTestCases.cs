@@ -41747,7 +41747,7 @@ steps:
                     EnfCalFile.Save(tmpCalPath, vrefCal);
                     loadedCal = EnfCalFile.Load(tmpCalPath);
                     string jsonText = File.ReadAllText(tmpCalPath, Encoding.UTF8);
-                    string tampered = jsonText.Replace("\"nominal_vref_v\":3.3", "\"nominal_vref_v\":3.25");
+                    string tampered = jsonText.Replace("\"nominal_vref_v\": 3.3", "\"nominal_vref_v\": 3.25");
                     if (tampered == jsonText) tampered = jsonText.Replace("3.28", "3.27");
                     try
                     {
@@ -41771,8 +41771,8 @@ steps:
                 loadedCal.StampCaptureProvenance(srcParams);
 
                 // Verify SignalLabDacPlanner calibrated DAC code planning + SynthesizeEditorTable handoff
-                var handoffRecipe = new SignalRecipe { Kind = SignalRecipeKind.Tones, SampleRateHz = 100000.0 };
-                handoffRecipe.Tones.Add(new ToneComponent { FrequencyHz = 1000.0, Amplitude = 1.0, Shape = WaveShape.Sine });
+                var handoffRecipe = new SignalRecipe { Kind = SignalRecipeKind.Tones, SampleRateHz = 100000.0, Tones = new List<ToneRecipe>() };
+                handoffRecipe.Tones.Add(new ToneRecipe { FrequencyHz = 1000.0, Amplitude = 1.0, Shape = WaveShape.Sine });
                 SignalLabDacPlan uncalDacPlan = SignalLabDacPlanner.PlanWithMath(handoffRecipe, SignalLabDacRoute.ChannelA, SignalLabMathOp.Sum, 200, 3.280, true, true, SignalLabDacPlanner.DefaultTimclkHz, null);
                 SignalLabDacPlan calDacPlan = SignalLabDacPlanner.PlanWithMath(handoffRecipe, SignalLabDacRoute.ChannelA, SignalLabMathOp.Sum, 200, 3.280, true, true, SignalLabDacPlanner.DefaultTimclkHz, dac1Cal);
                 double edFs, edLoop;

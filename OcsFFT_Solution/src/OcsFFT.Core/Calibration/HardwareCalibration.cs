@@ -599,24 +599,36 @@ namespace Enf.OcsFFT.Core.Calibration
             if (string.IsNullOrWhiteSpace(json))
                 throw new InvalidDataException("Empty .enfcal calibration certificate.");
 
-            IDictionary<string, object> d = Json.ReadObject(json);
-            string schema = Json.GetString(d, "schema", "");
+            object parsedRoot;
+            try
+            {
+                parsedRoot = Json.Read(json);
+            }
+            catch (Exception ex)
+            {
+                throw new InvalidDataException("Malformed .enfcal calibration JSON: " + ex.Message, ex);
+            }
+            var d = parsedRoot as IDictionary<string, object>;
+            if (d == null)
+                throw new InvalidDataException("Invalid .enfcal calibration certificate root object.");
+
+            string schema = Dicts.AsString(d, "schema", "");
             if (!string.Equals(schema, FormatSchema, StringComparison.Ordinal))
                 throw new InvalidDataException("Unsupported .enfcal schema '" + schema + "' (expected '" + FormatSchema + "').");
 
             var table = new CalTable
             {
                 Schema = FormatSchema,
-                BoardModel = Json.GetString(d, "board_model", "STM32H743IIT6"),
-                FirmwareVersion = Json.GetString(d, "firmware_version", ""),
-                CalibratedUtc = Json.GetString(d, "calibrated_utc", ""),
-                NominalVrefVolts = Json.GetDouble(d, "nominal_vref_v", CalTable.DefaultNominalVrefVolts),
-                MeasuredVrefVolts = Json.GetDouble(d, "measured_vref_v", 0.0),
-                UseMeasuredVref = Json.GetBool(d, "use_measured_vref", false),
-                Notes = Json.GetString(d, "notes", "")
+                BoardModel = Dicts.AsString(d, "board_model", "STM32H743IIT6"),
+                FirmwareVersion = Dicts.AsString(d, "firmware_version", ""),
+                CalibratedUtc = Dicts.AsString(d, "calibrated_utc", ""),
+                NominalVrefVolts = Dicts.AsDouble(d, "nominal_vref_v", CalTable.DefaultNominalVrefVolts),
+                MeasuredVrefVolts = Dicts.AsDouble(d, "measured_vref_v", 0.0),
+                UseMeasuredVref = Dicts.AsBool(d, "use_measured_vref", false),
+                Notes = Dicts.AsString(d, "notes", "")
             };
 
-            string srcRaw = Json.GetString(d, "source_kind", "LoadedCertificate");
+            string srcRaw = Dicts.AsString(d, "source_kind", "LoadedCertificate");
             CalibrationSourceKind parsedKind;
             if (Enum.TryParse(srcRaw, true, out parsedKind))
                 table.SourceKind = parsedKind == CalibrationSourceKind.NominalUncalibrated
@@ -624,8 +636,9 @@ namespace Enf.OcsFFT.Core.Calibration
             else
                 table.SourceKind = CalibrationSourceKind.LoadedCertificate;
 
-            object adcObj;
-            if (d.TryGetValue("adc_channels", out adcObj) && adcObj is System.Collections.IEnumerable adcSeq)
+            object adcObj = Dicts.Get(d, "adc_channels");
+            var adcSeq = adcObj as System.Collections.IEnumerable;
+            if (adcSeq != null && !(adcObj is string))
             {
                 foreach (object item in adcSeq)
                 {
@@ -633,16 +646,17 @@ namespace Enf.OcsFFT.Core.Calibration
                     if (row == null) continue;
                     table.AdcChannels.Add(new AdcChannelCal
                     {
-                        ChannelId = Json.GetString(row, "channel_id", "CH1"),
-                        GainTrim = Json.GetDouble(row, "gain_trim", 1.0),
-                        OffsetVolts = Json.GetDouble(row, "offset_v", 0.0),
-                        ProbeTrim = Json.GetDouble(row, "probe_trim", 1.0)
+                        ChannelId = Dicts.AsString(row, "channel_id", "CH1"),
+                        GainTrim = Dicts.AsDouble(row, "gain_trim", 1.0),
+                        OffsetVolts = Dicts.AsDouble(row, "offset_v", 0.0),
+                        ProbeTrim = Dicts.AsDouble(row, "probe_trim", 1.0)
                     });
                 }
             }
 
-            object dacObj;
-            if (d.TryGetValue("dac_channels", out dacObj) && dacObj is System.Collections.IEnumerable dacSeq)
+            object dacObj = Dicts.Get(d, "dac_channels");
+            var dacSeq = dacObj as System.Collections.IEnumerable;
+            if (dacSeq != null && !(dacObj is string))
             {
                 foreach (object item in dacSeq)
                 {
@@ -650,10 +664,10 @@ namespace Enf.OcsFFT.Core.Calibration
                     if (row == null) continue;
                     table.DacChannels.Add(new DacChannelCal
                     {
-                        ChannelIndex = Json.GetInt(row, "channel_index", 0),
-                        PinName = Json.GetString(row, "pin_name", "PA4"),
-                        GainTrim = Json.GetDouble(row, "gain_trim", 1.0),
-                        OffsetVolts = Json.GetDouble(row, "offset_v", 0.0)
+                        ChannelIndex = Dicts.AsInt(row, "channel_index", 0),
+                        PinName = Dicts.AsString(row, "pin_name", "PA4"),
+                        GainTrim = Dicts.AsDouble(row, "gain_trim", 1.0),
+                        OffsetVolts = Dicts.AsDouble(row, "offset_v", 0.0)
                     });
                 }
             }
@@ -661,7 +675,7 @@ namespace Enf.OcsFFT.Core.Calibration
             table.EnsureDefaultChannels();
             table.Validate();
 
-            string expectedHash = Json.GetString(d, "integrity_fnv1a64", "");
+            string expectedHash = Dicts.AsString(d, "integrity_fnv1a64", "");
             if (!string.IsNullOrEmpty(expectedHash))
             {
                 string actualHash = ComputeCanonicalHashHex(table, table.CalibratedUtc);
@@ -694,8 +708,8 @@ namespace Enf.OcsFFT.Core.Calibration
             sb.Append(FormatSchema).Append('|');
             sb.Append(table.BoardModel ?? "").Append('|');
             sb.Append(stampUtc ?? "").Append('|');
-            sb.Append(table.NominalVrefVolts.ToString("R", CultureInfo.InvariantCulture)).Append('|');
-            sb.Append(table.MeasuredVrefVolts.ToString("R", CultureInfo.InvariantCulture)).Append('|');
+            sb.Append(table.NominalVrefVolts.ToString("G12", CultureInfo.InvariantCulture)).Append('|');
+            sb.Append(table.MeasuredVrefVolts.ToString("G12", CultureInfo.InvariantCulture)).Append('|');
             sb.Append(table.UseMeasuredVref ? '1' : '0').Append('|');
             if (table.AdcChannels != null)
             {
@@ -704,9 +718,9 @@ namespace Enf.OcsFFT.Core.Calibration
                     AdcChannelCal c = table.AdcChannels[i];
                     if (c == null) continue;
                     sb.Append(c.ChannelId).Append(':')
-                      .Append(c.GainTrim.ToString("R", CultureInfo.InvariantCulture)).Append(':')
-                      .Append(c.OffsetVolts.ToString("R", CultureInfo.InvariantCulture)).Append(':')
-                      .Append(c.ProbeTrim.ToString("R", CultureInfo.InvariantCulture)).Append(';');
+                      .Append(c.GainTrim.ToString("G12", CultureInfo.InvariantCulture)).Append(':')
+                      .Append(c.OffsetVolts.ToString("G12", CultureInfo.InvariantCulture)).Append(':')
+                      .Append(c.ProbeTrim.ToString("G12", CultureInfo.InvariantCulture)).Append(';');
                 }
             }
             sb.Append('|');
@@ -717,8 +731,8 @@ namespace Enf.OcsFFT.Core.Calibration
                     DacChannelCal d = table.DacChannels[i];
                     if (d == null) continue;
                     sb.Append(d.ChannelIndex.ToString(CultureInfo.InvariantCulture)).Append(':')
-                      .Append(d.GainTrim.ToString("R", CultureInfo.InvariantCulture)).Append(':')
-                      .Append(d.OffsetVolts.ToString("R", CultureInfo.InvariantCulture)).Append(';');
+                      .Append(d.GainTrim.ToString("G12", CultureInfo.InvariantCulture)).Append(':')
+                      .Append(d.OffsetVolts.ToString("G12", CultureInfo.InvariantCulture)).Append(';');
                 }
             }
             byte[] utf8 = Encoding.UTF8.GetBytes(sb.ToString());

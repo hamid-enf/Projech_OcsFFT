@@ -132,6 +132,23 @@ def test_5_end_to_end_calibration_and_handoff_wiring():
     assert "public void LoadExternalWave(" in arb_cs and "public void LoadExternalPair(" in arb_cs
 
 
+def test_6_r184a_cross_runtime_json_dicts_and_arb_undo_arity():
+    cal_cs = open(os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Core", "Calibration", "HardwareCalibration.cs"), encoding="utf-8-sig").read()
+    for forbidden in ("Json.ReadObject", "Json.GetString", "Json.GetDouble", "Json.GetBool", "Json.GetInt", 'ToString("R"'):
+        assert forbidden not in cal_cs, f"Forbidden R184a token {forbidden} found in HardwareCalibration.cs"
+    assert "Json.Read(" in cal_cs and "Dicts.AsDouble(" in cal_cs and 'ToString("G12"' in cal_cs
+
+    st_cs = open(os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs"), encoding="utf-8-sig").read()
+    assert "ToneComponent" not in st_cs
+    assert '"\\"nominal_vref_v\\": 3.3"' in st_cs
+
+    arb_cs = open(os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.App", "Views", "ArbWaveEditorWindow.xaml.cs"), encoding="utf-8-sig").read()
+    assert "_undoA.Push(_chA.Table)" not in arb_cs
+    assert "_undoB.Push(_chB.Table)" not in arb_cs
+    assert '_undoA.Push(_chA.Table, "load Signal Lab wave")' in arb_cs
+    assert '_undoB.Push(_chB.Table, "load Signal Lab pair")' in arb_cs
+
+
 def main():
     tests = [
         test_1_stm32h7_vrefint_exact_integer_math,
@@ -139,6 +156,7 @@ def main():
         test_3_dac_precompensation_and_code_quantization,
         test_4_enfcal_fnv1a64_integrity_and_tamper_detection,
         test_5_end_to_end_calibration_and_handoff_wiring,
+        test_6_r184a_cross_runtime_json_dicts_and_arb_undo_arity,
     ]
     for fn in tests:
         fn()

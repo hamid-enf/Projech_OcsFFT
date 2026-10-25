@@ -2153,7 +2153,7 @@ namespace Enf.OcsFFT.App.Views
         {
             if (samples == null || samples.Length == 0) throw new ArgumentException("External waveform needs at least one sample.");
             if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0) throw new ArgumentOutOfRangeException(nameof(sampleRateHz));
-            _undoA.Push(_chA.Table);
+            if (_chA.Table != null && _chA.Table.Length > 0) _undoA.Push(_chA.Table, "load Signal Lab wave");
             _chA.Table = (double[])samples.Clone();
             _chA.Fs = sampleRateHz;
             _chA.LengthText = samples.Length.ToString(CultureInfo.InvariantCulture);
@@ -2180,8 +2180,8 @@ namespace Enf.OcsFFT.App.Views
                 throw new ArgumentException("External waveform pair requires non-empty A and B sample tables.");
             if (fsA <= 0 || double.IsNaN(fsA) || fsB <= 0 || double.IsNaN(fsB))
                 throw new ArgumentOutOfRangeException(nameof(fsA));
-            _undoA.Push(_chA.Table);
-            _undoB.Push(_chB.Table);
+            if (_chA.Table != null && _chA.Table.Length > 0) _undoA.Push(_chA.Table, "load Signal Lab pair");
+            if (_chB.Table != null && _chB.Table.Length > 0) _undoB.Push(_chB.Table, "load Signal Lab pair");
             string baseNote = string.IsNullOrWhiteSpace(sourceNote) ? "Signal Lab" : sourceNote.Trim();
             _chA.Table = (double[])samplesA.Clone();
             _chA.Fs = fsA;

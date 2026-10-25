@@ -41031,8 +41031,8 @@ def check_r183a_object_initializer_guard():
 
     mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r167_member_exists.py")
     r = subprocess.run([sys.executable, mirror], cwd=ROOT, capture_output=True, text=True, timeout=90)
-    if r.returncode != 0 or "19/19" not in (r.stdout or ""):
-        problems.append("R183b: mirror_r167_member_exists.py did not pass 19/19:\n" + (r.stdout + r.stderr)[-600:])
+    if r.returncode != 0 or "21/21" not in (r.stdout or ""):
+        problems.append("R183b/R184a: mirror_r167_member_exists.py did not pass 21/21:\n" + (r.stdout + r.stderr)[-600:])
 
     return problems
 
@@ -41045,9 +41045,12 @@ def check_r184_calibration_and_handoff():
             problems.append("R184: firmware/enf/enf.h missing %r" % tok)
 
     cal_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Calibration", "HardwareCalibration.cs")).decode("utf-8-sig")
-    for tok in ("public sealed class CalTable", "public static class EnfCalFile", "SolveTwoPoint(", "SolveLeastSquares(", "CompensateDacTable("):
+    for tok in ("public sealed class CalTable", "public static class EnfCalFile", "SolveTwoPoint(", "SolveLeastSquares(", "CompensateDacTable(", "Json.Read(", "Dicts.AsDouble(", 'ToString("G12"'):
         if tok not in cal_cs:
-            problems.append("R184: HardwareCalibration.cs missing %r" % tok)
+            problems.append("R184/R184a: HardwareCalibration.cs missing %r" % tok)
+    for bad in ("Json.ReadObject", "Json.GetString", "Json.GetDouble", "Json.GetBool", "Json.GetInt", 'ToString("R"'):
+        if bad in cal_cs:
+            problems.append("R184a: HardwareCalibration.cs still carries invalid token %r" % bad)
 
     dev_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport", "EnfDevice.cs")).decode("utf-8-sig")
     for tok in ("public void ApplyCalibration(CalTable table)", "public double RefreshSiliconVref()", "EnfProtocol.TagVrefMeasUv"):
@@ -41065,15 +41068,17 @@ def check_r184_calibration_and_handoff():
         problems.append("R184: SignalLabWindow.xaml.cs missing ArbWaveEditorWindow hand-off handlers")
     if "public void LoadExternalWave(" not in arb_cs or "public void LoadExternalPair(" not in arb_cs:
         problems.append("R184: ArbWaveEditorWindow.xaml.cs missing LoadExternalWave/LoadExternalPair")
+    if "_undoA.Push(_chA.Table)" in arb_cs or "_undoB.Push(_chB.Table)" in arb_cs:
+        problems.append("R184a: ArbWaveEditorWindow.xaml.cs still calls 1-arg _undo.Push(table)")
 
     ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
-    if not app_version_at_least(ver, "0.1.306"):
-        problems.append("R184: app version must be at least 0.1.306")
+    if not app_version_at_least(ver, "0.1.307"):
+        problems.append("R184a: app version must be at least 0.1.307")
 
     mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r184_calibration_and_handoff.py")
     r = subprocess.run([sys.executable, mirror], cwd=ROOT, capture_output=True, text=True, timeout=60)
-    if r.returncode != 0 or "5/5" not in (r.stdout or ""):
-        problems.append("R184: mirror_r184_calibration_and_handoff.py did not pass 5/5:\n" + (r.stdout + r.stderr)[-600:])
+    if r.returncode != 0 or "6/6" not in (r.stdout or ""):
+        problems.append("R184a: mirror_r184_calibration_and_handoff.py did not pass 6/6:\n" + (r.stdout + r.stderr)[-600:])
 
     return problems
 

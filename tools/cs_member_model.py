@@ -178,19 +178,39 @@ def _strip_attributes(head):
     return "".join(out)
 
 
+def _strip_trailing_type_params(part):
+    p = part.strip().rstrip(")").strip()
+    while p.endswith(">") and "<" in p:
+        depth = 0
+        for k in range(len(p) - 1, -1, -1):
+            if p[k] == ">":
+                depth += 1
+            elif p[k] == "<":
+                depth -= 1
+                if depth == 0:
+                    p = p[:k].strip()
+                    break
+        else:
+            break
+    return p
+
+
 def _member_names(head):
     """Every name a declaration head introduces (a field list has several).
 
     `public IReadOnlyList<Profile> Profiles`          -> [Profiles]
     `private static ushort[] PullRecord(int d)`       -> [PullRecord]
     `public bool HasOutput, HasPsc, HasArr;`          -> [HasOutput, HasPsc, HasArr]
+    `public static void CheckEqual<T>)`               -> [CheckEqual]  (R184a)
+    `public static T Coerce<T>) where T : struct`     -> [Coerce]      (R184a)
     """
     head = _strip_attributes(head).strip()
     if not head:
         return []
+    head = re.sub(r"\bwhere\s+[A-Za-z_]\w*\s*:.*$", "", head, flags=re.S).strip()
     if "(" in head:
-        head = head[:head.index("(")]
-        names = IDENT.findall(head)
+        head = _strip_trailing_type_params(head[:head.index("(")])
+        names = [n for n in IDENT.findall(head) if n not in MODIFIER_WORDS]
         return [names[-1]] if names else []
     # comma-separated declarators, at angle-bracket depth 0
     parts = []
@@ -200,7 +220,7 @@ def _member_names(head):
         if ch == "<":
             angle += 1
         elif ch == ">":
-            angle -= 1
+            angle = max(0, angle - 1)
         if ch == "," and angle == 0:
             parts.append(current)
             current = ""
@@ -209,7 +229,8 @@ def _member_names(head):
     parts.append(current)
     out = []
     for part in parts:
-        names = [n for n in IDENT.findall(part) if n not in MODIFIER_WORDS]
+        clean = _strip_trailing_type_params(part)
+        names = [n for n in IDENT.findall(clean) if n not in MODIFIER_WORDS]
         if names:
             out.append(names[-1])
     return out
@@ -352,11 +373,11 @@ def _scan_writable_members(body):
     return writable
 
 
-def parse_types(files):
+def parse_types(files, masked=None):
     """{type_name: {bases: [...], members: set(), writable: set(), kind: str, files: [...]}}"""
     model = {}
     for path, raw in files.items():
-        text = mask(raw)
+        text = masked[path] if masked is not None else mask(raw)
         for m in TYPE_DECL.finditer(text):
             kind, name = m.group(1), m.group(2)
             bases = _split_bases(m.group(3))
@@ -377,12 +398,12 @@ def parse_types(files):
     return model
 
 
-def parse_extension_members(files):
+def parse_extension_members(files, masked=None):
     """Every `this T x` first parameter's method name — a name any receiver
     could reach through an extension method (conservative: type ignored)."""
     names = set()
-    for _path, raw in files.items():
-        text = mask(raw)
+    for path, raw in files.items():
+        text = masked[path] if masked is not None else mask(raw)
         for m in re.finditer(r"\(\s*this\s+[A-Za-z_][\w<>\[\],\.\?]*\s+[A-Za-z_]\w*",
                             text):
             back = text[max(0, m.start() - 160):m.start()]
@@ -599,17 +620,239 @@ def _object_initializer_problems_in_text(path, text, model):
     return out
 
 
+METHOD_SIG = re.compile(
+    r"(?:^|[;{}])[ \t]*(?:(?:public|private|protected|internal|static|virtual|override|"
+    r"abstract|sealed|new|async|unsafe|extern|partial)[ \t]+)+"
+    r"([A-Za-z_][\w.<>\[\], ?]*?)[ \t]+([A-Za-z_]\w*)[ \t]*(?:<[^>{};()]*>)?[ \t]*\(([^)]*)\)",
+    re.M,
+)
+
+
+def _parse_param_arity(param_str, skip_extension=False):
+    s = param_str.strip()
+    if not s:
+        return (0, 0)
+    parts = []
+    depth = 0
+    cur = []
+    for ch in s:
+        if ch in "<([":
+            depth += 1
+        elif ch in ">)]":
+            depth = max(0, depth - 1)
+        elif ch == "," and depth == 0:
+            parts.append("".join(cur).strip())
+            cur = []
+            continue
+        cur.append(ch)
+    if "".join(cur).strip():
+        parts.append("".join(cur).strip())
+    if skip_extension and parts and re.match(r"^this\b", parts[0]):
+        return None
+    mn = 0
+    mx = 0
+    for part in parts:
+        if re.search(r"\bparams\b", part):
+            return (mn, 999)
+        mx += 1
+        if "=" not in part:
+            mn += 1
+    return (mn, mx)
+
+
+def _collect_method_arities(files, masked=None):
+    instance_arities = {}
+    static_arities = {}
+    for path, raw in files.items():
+        text = masked[path] if masked is not None else mask(raw)
+        tspans = [
+            (tm.end() - 1, _match_brace(text, tm.end() - 1), tm.group(2))
+            for tm in TYPE_DECL.finditer(text)
+        ]
+        tspans.sort(key=lambda x: x[1] - x[0])
+        for mm in METHOD_SIG.finditer(text):
+            mname = mm.group(2)
+            if mname in KEYWORDS:
+                continue
+            pos = mm.start(2)
+            owner = next((tn for o, c, tn in tspans if o < pos < c), None)
+            if not owner or mname == owner:
+                continue
+            ar_inst = _parse_param_arity(mm.group(3), skip_extension=True)
+            if ar_inst is not None:
+                instance_arities.setdefault((owner, mname), []).append(ar_inst)
+            ar_stat = _parse_param_arity(mm.group(3), skip_extension=False)
+            if ar_stat is not None:
+                static_arities.setdefault((owner, mname), []).append(ar_stat)
+    return instance_arities, static_arities
+
+
+def _reachable_method_arities(model, arity_map, type_name, method_name):
+    if type_name not in model:
+        return None
+    seen = set()
+    stack = [type_name]
+    out = []
+    while stack:
+        cur = stack.pop()
+        if cur in seen:
+            continue
+        seen.add(cur)
+        info = model.get(cur)
+        if info is None:
+            return None
+        out.extend(arity_map.get((cur, method_name), []))
+        for b in info["bases"]:
+            stack.append(b)
+    return out
+
+
+def _count_call_args(raw, open_paren):
+    n = len(raw)
+    i = open_paren + 1
+    d_par = 1
+    buf = []
+    while i < n and d_par > 0:
+        c = raw[i]
+        if c == "/" and i + 1 < n and raw[i + 1] == "/":
+            nl = raw.find("\n", i + 2)
+            i = n if nl < 0 else nl + 1
+            continue
+        if c == "/" and i + 1 < n and raw[i + 1] == "*":
+            end = raw.find("*/", i + 2)
+            i = n if end < 0 else end + 2
+            continue
+        if c == "@" and i + 1 < n and raw[i + 1] == "\"":
+            i += 2
+            while i < n:
+                if raw[i] == "\"":
+                    if i + 1 < n and raw[i + 1] == "\"":
+                        i += 2
+                        continue
+                    i += 1
+                    break
+                i += 1
+            buf.append("_")
+            continue
+        if c in ("\"", "'"):
+            q = c
+            i += 1
+            while i < n:
+                if raw[i] == "\\":
+                    i += 2
+                    continue
+                if raw[i] == q:
+                    i += 1
+                    break
+                i += 1
+            buf.append("_")
+            continue
+        if c == "(":
+            d_par += 1
+            buf.append(c)
+        elif c == ")":
+            d_par -= 1
+            if d_par == 0:
+                break
+            buf.append(c)
+        else:
+            buf.append(c)
+        i += 1
+    s = "".join(buf)
+    prev = None
+    while prev != s:
+        prev = s
+        s = re.sub(r"(?<=[A-Za-z0-9_])\s*<[A-Za-z0-9_., \t\r\n\[\]?]+>", "", s)
+    if not s.strip():
+        return 0
+    d_par = 0
+    d_br = 0
+    d_sq = 0
+    commas = 0
+    for ch in s:
+        if ch == "(":
+            d_par += 1
+        elif ch == ")":
+            d_par = max(0, d_par - 1)
+        elif ch == "{":
+            d_br += 1
+        elif ch == "}":
+            d_br = max(0, d_br - 1)
+        elif ch == "[":
+            d_sq += 1
+        elif ch == "]":
+            d_sq = max(0, d_sq - 1)
+        elif ch == "," and d_par == 0 and d_br == 0 and d_sq == 0:
+            commas += 1
+    return commas + 1
+
+
 def member_access_problems(files):
     """[(path, line, type_name, member)] for a member that cannot resolve on a
-    receiver whose project type is known, OR an object-initializer assignment
+    receiver whose project type is known, an object-initializer assignment
     (`new T { Member = ... }`) referencing an unknown (`CS0117`) or read-only
-    (`CS0200`) member."""
-    model = parse_types(files)
-    extensions = parse_extension_members(files)
+    (`CS0200`) member, a nonexistent static `TypeName.Member` (`CS0117`), or a
+    method call whose argument count matches no declared overload (`CS7036` /
+    `CS1501`)."""
+    masked = {p: mask(r) for p, r in files.items()}
+    model = parse_types(files, masked=masked)
+    extensions = parse_extension_members(files, masked=masked)
+    inst_arities, stat_arities = _collect_method_arities(files, masked=masked)
+    rm_cache = {tn: reachable_members(model, tn) for tn in model}
+    ns_segments = set()
+    for raw in files.values():
+        for nm in re.finditer(r"^\s*(?:namespace|using)\s+([A-Za-z_][\w.]*)", raw, re.M):
+            for seg in nm.group(1).split("."):
+                ns_segments.add(seg)
+
     problems = []
     for path, raw in files.items():
-        text = mask(raw)
+        text = masked[path]
         problems.extend(_object_initializer_problems_in_text(path, text, model))
+
+        # R184a: Static `TypeName.Member` existence (`CS0117`) + static method
+        # call arity (`CS1501`/`CS7036`) when `TypeName` is a known project type
+        # and not shadowed by a PascalCase property/field of another type.
+        cap_fields = {}
+        for fm in re.finditer(r"\b([A-Za-z_][\w.<>\[\]]*)\s+([A-Z]\w*)\s*(?:;|\{|=|,|\))", text):
+            ft = fm.group(1).split("<")[0].split("[")[0].split(".")[-1]
+            cap_fields[fm.group(2)] = ft if ft in model else "__OTHER__"
+
+        for sm in re.finditer(r"(?<![\w.])([A-Z]\w*)\s*\.\s*([A-Za-z_]\w*)", text):
+            tname, member = sm.group(1), sm.group(2)
+            if tname not in model or tname in ns_segments or cap_fields.get(tname) == "__OTHER__":
+                continue
+            cand_types = [tname] + ([cap_fields[tname]] if tname in cap_fields else [])
+            ok_member = False
+            for ct in cand_types:
+                rm = rm_cache.get(ct)
+                if (rm is None or member in rm or member in OBJECT_MEMBERS
+                        or member in extensions or member in model or member in ns_segments):
+                    ok_member = True
+                    break
+            if not ok_member:
+                line = text.count("\n", 0, sm.start()) + 1
+                problems.append((path, line, tname, member))
+                continue
+            # Check static call arity if immediately followed by `<...>?(`
+            tail = text[sm.end():sm.end() + 80]
+            cm_open = re.match(r"^\s*(?:<[^>{};()]*>)?\s*\(", tail)
+            if cm_open and member not in OBJECT_MEMBERS and member not in extensions:
+                ars = []
+                unknown_ar = False
+                for ct in cand_types:
+                    r_ar = _reachable_method_arities(model, stat_arities, ct, member)
+                    if r_ar is None:
+                        unknown_ar = True
+                        break
+                    ars.extend(r_ar)
+                if not unknown_ar and ars:
+                    open_paren = sm.end() + cm_open.end() - 1
+                    nargs = _count_call_args(raw, open_paren)
+                    if not any(mn <= nargs <= mx for mn, mx in ars):
+                        line = text.count("\n", 0, sm.start()) + 1
+                        problems.append((path, line, tname, member))
+
         spans = block_spans(text)
         span_map = {o: c for o, c in spans}
         # locals/fields/params: Type name = / ; / , / ) — each with the block it lives in
@@ -642,37 +885,28 @@ def member_access_problems(files):
                    and s2[0] < scope[0] and s2[1] > scope[1]
                    for v, _t, s2, _a in declared):
                 continue        # an enclosing scope reuses the name: ambiguous
-            members = reachable_members(model, type_name)
+            members = rm_cache.get(type_name)
             if members is None:
                 continue
             lo, hi = scope if scope else (0, len(text))
-            for m in re.finditer(r"(?<![\w.])%s\s*\.\s*([A-Za-z_]\w*)" % var,
-                                 text[lo:hi]):
+            sub = text[lo:hi]
+            for m in re.finditer(r"(?<![\w.])%s\s*\.\s*([A-Za-z_]\w*)" % re.escape(var),
+                                 sub):
                 member = m.group(1)
-                if member in members or member in OBJECT_MEMBERS:
+                if member not in members and member not in OBJECT_MEMBERS and member not in extensions:
+                    line = text.count("\n", 0, lo + m.start()) + 1
+                    problems.append((path, line, type_name, member))
                     continue
-                if member in extensions:
+                if member in OBJECT_MEMBERS or member in extensions:
                     continue
-                line = text.count("\n", 0, lo + m.start()) + 1
-                problems.append((path, line, type_name, member))
-        # static accesses are NOT judged here (R167 scoped itself honestly):
-        # enum values, static events and const tables make `Type.Member` far
-        # noisier than a local's surface, and the compiler catches those in
-        # the same build. The local-variable shape is the one that shipped
-        # broken, so it is the one that is guarded.
-        for type_name in []:
-            members = reachable_members(model, type_name)
-            if members is None:
-                continue
-            for m in re.finditer(r"(?<![\w.])%s\s*\.\s*([A-Za-z_]\w*)" % type_name, text):
-                member = m.group(1)
-                if member in members or member in OBJECT_MEMBERS:
-                    continue
-                if member in extensions:
-                    continue
-                prefix = text[max(0, m.start() - 40):m.start()]
-                if re.search(r"\b(class|struct|interface|enum|new)\s*$", prefix):
-                    continue
-                line = text.count("\n", 0, m.start()) + 1
-                problems.append((path, line, type_name, member))
+                tail = sub[m.end():m.end() + 80]
+                cm_open = re.match(r"^\s*(?:<[^>{};()]*>)?\s*\(", tail)
+                if cm_open:
+                    ars = _reachable_method_arities(model, inst_arities, type_name, member)
+                    if ars:
+                        open_paren = lo + m.end() + cm_open.end() - 1
+                        nargs = _count_call_args(raw, open_paren)
+                        if not any(mn <= nargs <= mx for mn, mx in ars):
+                            line = text.count("\n", 0, lo + m.start()) + 1
+                            problems.append((path, line, type_name, member))
     return problems

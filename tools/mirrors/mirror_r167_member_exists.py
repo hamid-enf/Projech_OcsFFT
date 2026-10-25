@@ -175,6 +175,30 @@ def main():
     check("R183b: method parameter scope does not leak into sibling overload (quiet)",
           found({os.path.join(ROOT, "A.cs"): param_scope}), [])
 
+    r184a_static = ("namespace N {\n"
+                    " public static class Json {\n"
+                    "  public static string Write(object v) { return \"\"; }\n"
+                    "  public static object Read(string s) { return null; }\n"
+                    "  public static void CheckEqual<T>(T a, T b) {}\n"
+                    " }\n}")
+    check("R184a: nonexistent static TypeName.Member (CS0117) + wrong static arity (CS1501) caught",
+          found(two(r184a_static,
+                    "namespace N { class U { void G() {"
+                    " var d = Json.ReadObject(\"{}\");"
+                    " var x = Json.Read(\"a\", \"b\");"
+                    " Json.CheckEqual(1, 1); } } }")),
+          [("Json", "Read"), ("Json", "ReadObject")])
+
+    r184a_arity = ("namespace N {\n"
+                   " public sealed class ArbEditStack {\n"
+                   "  public void Push(double[] snapshot, string label) {}\n"
+                   " }\n}")
+    check("R184a: instance method call missing required argument (CS7036) caught",
+          found(two(r184a_arity,
+                    "namespace N { class U { private ArbEditStack _undoA;"
+                    " void G(double[] t) { _undoA.Push(t); _undoA.Push(t, \"ok\"); } } }")),
+          [("ArbEditStack", "Push")])
+
     print()
     print("mirror_r167_member_exists: %d/%d" % (_pass, _pass + _fail))
     return 0 if _fail == 0 else 1
