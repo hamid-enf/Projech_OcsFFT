@@ -252,9 +252,14 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (_tap == null) return null;
                 int ch = idx - 1;
+                ScopeTapRunHeader header = ScopeTapHub.Current;
+                if (header == null || !(header.SampleRateHz > 0.0) || ch < 0 || ch >= ScopeTapHub.Channels.Length)
+                {
+                    return null;
+                }
+                double fs = header.SampleRateHz;
                 var buf = new double[_samples.Length];
-                double fs;
-                int got = _tap.Snapshot(ch, buf, out fs);
+                int got = ScopeTapHub.Channels[ch].SnapshotLatest(buf);
                 if (got < 16) return null;
                 if (got < buf.Length)
                 {

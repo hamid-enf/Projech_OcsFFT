@@ -157,6 +157,24 @@ def main():
                                 " var a = new OutInfo { Timer = 1, Flags = 16, Tags = { 1, 2 } }; } } }")),
           [])
 
+    nested_tap = ("namespace N {\n"
+                  " public static class Hub {\n"
+                  "  public sealed class Tap : IDisposable { public void Dispose() {} }\n"
+                  " }\n}")
+    check("R183b: nested Outer.Inner : IDisposable field CS1061 caught",
+          found(two(nested_tap, "namespace N { class U { private Hub.Tap _tap;"
+                                " void G() { _tap.Dispose(); int k = _tap.Snapshot(); } } }")),
+          [("Tap", "Snapshot")])
+
+    param_scope = ("namespace N {\n"
+                   " public sealed class Outer { public sealed class DeepRing { public int Count; } }\n"
+                   " public static class Xy {\n"
+                   "  public static int Build(double[] xs) { return xs.Length; }\n"
+                   "  public static int BuildRing(Outer.DeepRing xs) { return xs.Count; }\n"
+                   " }\n}")
+    check("R183b: method parameter scope does not leak into sibling overload (quiet)",
+          found({os.path.join(ROOT, "A.cs"): param_scope}), [])
+
     print()
     print("mirror_r167_member_exists: %d/%d" % (_pass, _pass + _fail))
     return 0 if _fail == 0 else 1

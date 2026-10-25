@@ -392,6 +392,14 @@ def parse_extension_members(files):
     return names
 
 
+KNOWN_BCL_INTERFACES = {
+    "IDisposable": {"Dispose"},
+    "ICloneable": {"Clone"},
+    "IComparable": {"CompareTo"},
+    "IEquatable": {"Equals"},
+}
+
+
 def reachable_members(model, type_name, seen=None):
     """The members a variable of `type_name` can reach WITHOUT leaving the
     project: its own, its project bases'. Returns None when the chain leaves
@@ -410,6 +418,9 @@ def reachable_members(model, type_name, seen=None):
     for base in entry["bases"]:
         if base in ("object", "Object"):
             continue
+        if base in KNOWN_BCL_INTERFACES:
+            members |= KNOWN_BCL_INTERFACES[base]
+            continue
         sub = reachable_members(model, base, seen)
         if sub is None:
             if base in model:
@@ -419,18 +430,16 @@ def reachable_members(model, type_name, seen=None):
     return members
 
 
-# A declaration is anchored at a statement boundary — the start of a line, or
-# just after `;`, `{` or `}`. Free-floating `Type name` shapes matched
-# `typeof(Type)`, casts and `new Type()` and produced 900+ false positives
-# before this anchor (the R167 calibration, measured on the real tree).
+# A declaration is anchored at a statement/parameter boundary — the start of a
+# line, or just after `;`, `{`, `}`, `,`, or `(`. R183b extends type matching
+# to qualified/nested types (`ScopeTapHub.Tap _tap`).
 LOCAL_DECL = re.compile(
-    r"(?:^|[;{}])[ \t]*(?:" + MODIFIERS + r")" +
-    r"([A-Za-z_]\w*)\s+([a-z_]\w*)\s*(?==|;|,|\))", re.M)
+    r"(?:^|[;{},(])[ \t]*(?:" + MODIFIERS + r"(?:out|ref|in|params)\s+)*(?:" + MODIFIERS + r")" +
+    r"([A-Za-z_][\w.]*)\s+([a-z_]\w*)\s*(?==|;|,|\))", re.M)
 
-# R182a: infer `var name = new TypeName(...)` / `var name = new TypeName { ... }`
-# so `var`-typed locals of project types cannot bypass the CS1061 member guard.
+# R182a / R183b: infer `var name = new Outer.TypeName(...)` / `{ ... }`
 VAR_NEW_DECL = re.compile(
-    r"(?:^|[;{}])[ \t]*var\s+([a-z_]\w*)\s*=\s*new\s+([A-Za-z_]\w*)\s*(?:<[^>]*>)?\s*[\(\{]", re.M)
+    r"(?:^|[;{}])[ \t]*var\s+([a-z_]\w*)\s*=\s*new\s+([A-Za-z_][\w.]*)\s*(?:<[^>]*>)?\s*[\(\{]", re.M)
 
 
 def block_spans(text):
@@ -455,6 +464,35 @@ def innermost_span(spans, at):
     return best
 
 
+def _declaration_scope(text, spans, span_map, pos):
+    """R183b: when `pos` sits inside a method/for/catch/using header `(...)`,
+    its scope is the `{ ... }` body immediately following the closing `)`,
+    never the enclosing class body."""
+    sp = innermost_span(spans, pos)
+    lo = sp[0] + 1 if sp else 0
+    pdepth = 0
+    for ch in text[lo:pos]:
+        if ch == "(":
+            pdepth += 1
+        elif ch == ")":
+            pdepth = max(0, pdepth - 1)
+    if pdepth > 0:
+        k = pos
+        n = len(text)
+        while k < n and pdepth > 0:
+            if text[k] == "(":
+                pdepth += 1
+            elif text[k] == ")":
+                pdepth -= 1
+            k += 1
+        while k < n and text[k] not in "{;":
+            k += 1
+        if k < n and text[k] == "{" and k in span_map:
+            return (k, span_map[k])
+        return None
+    return sp
+
+
 def reachable_writable(model, type_name, seen=None):
     """R183a: writable fields + settable properties reachable on `type_name`
     without leaving the project. Returns None when a framework base exists."""
@@ -468,7 +506,7 @@ def reachable_writable(model, type_name, seen=None):
         return None
     writable = set(entry.get("writable", set()))
     for base in entry["bases"]:
-        if base in ("object", "Object"):
+        if base in ("object", "Object") or base in KNOWN_BCL_INTERFACES:
             continue
         sub = reachable_writable(model, base, seen)
         if sub is None:
@@ -508,7 +546,7 @@ def _split_initializer_clauses(block):
     return clauses
 
 
-NEW_OBJ_HEAD = re.compile(r"\bnew\s+([A-Za-z_]\w*)\s*(?:<[^>{};]*>)?")
+NEW_OBJ_HEAD = re.compile(r"\bnew\s+([A-Za-z_][\w.]*)\s*(?:<[^>{};]*>)?")
 INIT_ASSIGN = re.compile(r"^\s*([A-Za-z_]\w*)\s*=(?![=>])\s*(.*)$", re.S)
 
 
@@ -518,7 +556,7 @@ def _object_initializer_problems_in_text(path, text, model):
     out = []
     n = len(text)
     for nm in NEW_OBJ_HEAD.finditer(text):
-        type_name = nm.group(1)
+        type_name = nm.group(1).split(".")[-1]
         if type_name not in model:
             continue
         j = nm.end()
@@ -573,23 +611,21 @@ def member_access_problems(files):
         text = mask(raw)
         problems.extend(_object_initializer_problems_in_text(path, text, model))
         spans = block_spans(text)
-        # locals: Type name = / ; / , / )  — each with the block it lives in
+        span_map = {o: c for o, c in spans}
+        # locals/fields/params: Type name = / ; / , / ) — each with the block it lives in
         declared = []
         for m in LOCAL_DECL.finditer(text):
-            type_name, var = m.group(1), m.group(2)
+            type_name, var = m.group(1).split(".")[-1], m.group(2)
             if type_name in model and var not in KEYWORDS:
-                # the scope is looked up at the TYPE token, not at the
-                # statement boundary the pattern starts on: a declaration that
-                # begins right after `{` would otherwise fall outside that
-                # block and be judged against the whole class (the shadowing
-                # fixture caught exactly that).
-                scope = innermost_span(spans, m.start(1))
-                declared.append((var, type_name, scope, m.start(1)))
+                scope = _declaration_scope(text, spans, span_map, m.start(1))
+                if scope is not None:
+                    declared.append((var, type_name, scope, m.start(1)))
         for m in VAR_NEW_DECL.finditer(text):
-            var, type_name = m.group(1), m.group(2)
+            var, type_name = m.group(1), m.group(2).split(".")[-1]
             if type_name in model and var not in KEYWORDS:
                 scope = innermost_span(spans, m.start(1))
-                declared.append((var, type_name, scope, m.start(1)))
+                if scope is not None:
+                    declared.append((var, type_name, scope, m.start(1)))
         if not declared:
             continue
         # a name declared twice inside ONE scope is not resolvable by this
