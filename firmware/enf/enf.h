@@ -297,6 +297,9 @@ extern "C" {
                                       * (dead-time/BDTR), bit4 pattern-DMA */
 #define ENF_TAG_DAC_COUNT      0x43  /* u8: R180 hardware DAC channel count (ENF_DAC_CHANNELS) */
 #define ENF_TAG_DAC_PIN_NAMES  0x44  /* char[]: NUL-separated DAC output pin labels ("PA4\0PA5") */
+#define ENF_TAG_LA_COUNT       0x45  /* u8: R183 hardware Logic Analyzer lane count (ENF_BOARD_LA_LANES = 7 on STM32H743; 16+ on FPGA) */
+#define ENF_TAG_LA_PIN_NAMES   0x46  /* char[]: R183 NUL-separated LA pin labels ("PH8\0PH9\0PH11\0PH12\0PH13\0PH14\0PH15") */
+#define ENF_TAG_LA_GROUPS      0x47  /* u8: R183 board-supported capture group mask (ENF_BOARD_LA_GROUPS = 0x01 on STM32H743 Port H) */
 #define ENF_PWM_FLAG_COMP      0x01u
 #define ENF_PWM_FLAG_IS_N      0x02u
 #define ENF_PWM_FLAG_WIDE32    0x04u
@@ -409,7 +412,13 @@ typedef struct enf_device ENF_Device;   /* forward: the laws below take it */
 #define ENF_LOGIC_GROUP_BOTH    0x03u
 #define ENF_LOGIC_GROUP_H_LANES 7u
 #define ENF_LOGIC_GROUP_D_LANES 6u
-#define ENF_LOGIC_GROUP_LANES   13u       /* 7 + 6: true STM32H743 board input census */
+#define ENF_LOGIC_GROUP_LANES   13u       /* 7 + 6: portable two-group protocol width */
+/* R183: STM32H743 v1 board LA hardware profile — pure 7-pin single-port
+ * Port H (PH8, PH9, PH11..PH15; PH10 = TIM5_CH1 excluded; Port D retired from
+ * LA so capture runs 1-byte atomic GPIOH->IDR[15:8] DMA with zero skew).
+ * Future FPGA boards report wider counts via GET_INFO tags 0x45/0x46/0x47. */
+#define ENF_BOARD_LA_LANES      7u
+#define ENF_BOARD_LA_GROUPS     ENF_LOGIC_GROUP_H
 
 typedef struct {
     uint32_t rate_hz;

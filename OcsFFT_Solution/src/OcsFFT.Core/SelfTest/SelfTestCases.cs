@@ -41563,6 +41563,135 @@ steps:
                     && specRep.SnrDb > 70.0 && Math.Abs(specRep.SfdrDb - 40.0) < 0.6
                     && specRep.SpurHz > 3000.0 && specRep.NoiseFloorDb < -80.0,
                     "R182: Seam-aware LiveRecord/LogicFilter/LaneMeasurements + Welford AC RMS, sub-sample CycleMean/CycleRms, OLS TIE jitter, and IEEE 1241 SINAD/ENOB/THD/SFDR");
+
+                // ----------------------------------------------------------
+                // R183: 7-Pin Single-Port LA Auto-Detect, Multi-Layer Signal Lab
+                // Mixer + FM DAC Continuity, Safe Explicit Motor Arming, and
+                // IEEE 181/1057 AC/DC/DSP Conditioning & 4-Param Sine-Fit
+                // ----------------------------------------------------------
+                int defLanes = LogicLaws.DetectedBoardLanes(null);
+                int defDepth = LogicLaws.BoardDepthCeiling(LogicLaws.GroupH, null);
+                bool lane6Ok = LogicLaws.BoardLaneExists(null, 6) && !LogicLaws.BoardLaneExists(null, 7);
+                string defPin0 = LogicLaws.BoardPinName(null, 0);
+                string defPin6 = LogicLaws.BoardPinName(null, 6);
+                DeviceCapabilities fpgaCaps = new DeviceCapabilities
+                {
+                    LaChannelCount = 16,
+                    LaSupportedGroups = LogicLaws.GroupBoth,
+                    LaPinNames = new List<string> { "FP0", "FP1", "FP2", "FP3", "FP4", "FP5", "FP6", "FP7", "FP8", "FP9", "FP10", "FP11", "FP12", "FP13", "FP14", "FP15" }
+                };
+                int fpgaLanes = LogicLaws.DetectedBoardLanes(fpgaCaps);
+                string fpgaPin15 = LogicLaws.BoardPinName(fpgaCaps, 15);
+
+                // Multi-layer arbitrary SignalRecipeKind stack + FM circular DAC continuity
+                var baseFm = new SignalRecipe
+                {
+                    Kind = SignalRecipeKind.Fm,
+                    SampleRateHz = 100000.0,
+                    CarrierHz = 5000.0,
+                    ModFreqHz = 1000.0,
+                    DeviationHz = 1500.0,
+                    ModAmplitude = 0.6
+                };
+                var layerAsk = new SignalRecipe
+                {
+                    Kind = SignalRecipeKind.Ask,
+                    SampleRateHz = 100000.0,
+                    CarrierHz = 10000.0,
+                    ModFreqHz = 2000.0,
+                    ModDepth = 0.8,
+                    ModAmplitude = 0.3
+                };
+                baseFm.Layers.Add(new SignalLayerRecipe
+                {
+                    Label = "ASK Overlay",
+                    Enabled = true,
+                    Gain = 1.0,
+                    Recipe = layerAsk
+                });
+                Dictionary<string, object> stackedDict = baseFm.ToDict();
+                SignalRecipe roundTripStack = SignalRecipe.FromDict(stackedDict);
+                ISampleSource stackedSrc = SignalFactory.Create(roundTripStack);
+                double[] stackBuf = stackedSrc.Generate(200);
+
+                var pureFm = new SignalRecipe
+                {
+                    Kind = SignalRecipeKind.Fm,
+                    SampleRateHz = 100000.0,
+                    CarrierHz = 5000.0,
+                    ModFreqHz = 1000.0,
+                    DeviationHz = 1370.0,
+                    ModAmplitude = 0.8
+                };
+                SignalLabDacPlan fmPlan = SignalLabDacPlanner.Plan(pureFm, SignalLabDacRoute.ChannelA, 200, 3.3, true);
+                double fmJump = (fmPlan.Ok && fmPlan.Codes != null && fmPlan.Codes.Length >= 8)
+                    ? Math.Abs((int)fmPlan.Codes[fmPlan.Codes.Length - 1] - (int)fmPlan.Codes[0])
+                    : 9999.0;
+                double fmStep1 = (fmPlan.Ok && fmPlan.Codes != null && fmPlan.Codes.Length >= 8)
+                    ? Math.Abs((int)fmPlan.Codes[1] - (int)fmPlan.Codes[0])
+                    : 1.0;
+
+                // Validate() catches Nyquist violations on DsbSc / Qpsk / MultiFsk
+                var badQpsk = new SignalRecipe { Kind = SignalRecipeKind.Qpsk, SampleRateHz = 10000.0, CarrierHz = 8000.0 };
+                bool qpskRejected = false;
+                try { badQpsk.Validate(); } catch (ArgumentOutOfRangeException) { qpskRejected = true; }
+
+                // Safe explicit motor pin selection & disarmed-by-default safety gate
+                List<PwmOutputInfo> mOuts = new List<PwmOutputInfo>
+                {
+                    new PwmOutputInfo { Index = 0, Pin = "PA8", Timer = 1, TimerChannel = 1, PatternCapable = true },
+                    new PwmOutputInfo { Index = 1, Pin = "PB14", Timer = 1, TimerChannel = 2, PatternCapable = false },
+                    new PwmOutputInfo { Index = 2, Pin = "PE9", Timer = 8, TimerChannel = 1, PatternCapable = true }
+                };
+                MotorPlanner mp = new MotorPlanner(mOuts);
+                MotorSlot dcDisarmed = new MotorSlot { Kind = MotorKind.Dc, Name = "DC 1" };
+                bool startsDisarmed = !dcDisarmed.Armed && dcDisarmed.Pins.Count == 0;
+                MotorAllocation crossTimRefusal = mp.AllocateExplicit(dcDisarmed, new int[] { 0, 2 });
+                MotorAllocation dcExplicitOk = mp.AllocateExplicit(dcDisarmed, new int[] { 0, 1 });
+                MotorSlot servoConflict = new MotorSlot { Kind = MotorKind.Servo, Name = "Servo 1" };
+                MotorAllocation dupPinRefusal = mp.AllocateExplicit(servoConflict, new int[] { 0 });
+
+                // Zero-phase filtfilt DSP + AC/DC Ripple/FormFactor + Settling + IEEE 1057 4-Param Sine-Fit + Dual-CH
+                double fs183 = 100000.0;
+                var noisy50 = new double[4000];
+                for (int i = 0; i < noisy50.Length; i++)
+                {
+                    double t = i / fs183;
+                    noisy50[i] = 5.0 + 0.05 * Math.Sin(2.0 * Math.PI * 1000.0 * t) + 0.5 * Math.Sin(2.0 * Math.PI * 50.0 * t);
+                }
+                double[] notched = IeeePulseMetrics.ConditionWave(noisy50, fs183, DspConditionMode.ZeroPhaseNotch50Hz);
+                IeeePulseReport railRep = IeeePulseMetrics.Analyze(notched, fs183, ThresholdSet.Relative10_50_90(), IeeeReferenceMode.PeakMinMax);
+
+                // Non-integer 2.37-cycle sine for IEEE 1057 4-parameter matrix sine-fit + -45 deg dual-channel lag
+                var shortSine = new double[237];
+                var refSine = new double[237];
+                for (int i = 0; i < shortSine.Length; i++)
+                {
+                    double ph = 2.0 * Math.PI * 1000.0 * (i / fs183) + (Math.PI / 6.0);
+                    shortSine[i] = 0.25 + 1.5 * Math.Sin(ph);
+                    refSine[i] = 0.10 + 0.75 * Math.Sin(ph + (Math.PI / 4.0)); // primary lags ref by 45 deg (+125 us), +6.02 dB gain
+                }
+                IeeeSineFitReport fit1057 = IeeePulseMetrics.AnalyzeSineFit(shortSine, fs183, 0, shortSine.Length - 1, 990.0);
+                IeeeDualChannelReport dualRep = IeeePulseMetrics.AnalyzeDualChannel(shortSine, refSine, fs183, 0, shortSine.Length - 1, 1000.0);
+
+                SelfTest.Check(defLanes == 7 && defDepth == 65504 && lane6Ok && defPin0 == "PH8" && defPin6 == "PH15"
+                    && fpgaLanes == 16 && fpgaPin15 == "FP15"
+                    && roundTripStack.Layers != null && roundTripStack.Layers.Count == 1
+                    && roundTripStack.Layers[0].Recipe.Kind == SignalRecipeKind.Ask
+                    && stackBuf != null && stackBuf.Length == 200
+                    && fmPlan.Ok && fmPlan.EffectivePoints == 200 && fmPlan.SeamlessClosed && fmJump <= fmStep1 * 2.5 + 4.0
+                    && qpskRejected
+                    && startsDisarmed && !crossTimRefusal.Ok && dcExplicitOk.Ok && !dupPinRefusal.Ok
+                    && Math.Abs(railRep.Mean - 5.0) < 0.02
+                    && railRep.RippleFactorPercent > 0.5 && railRep.RippleFactorPercent < 1.2
+                    && Math.Abs(railRep.FormFactor - (Math.PI / (2.0 * Math.Sqrt(2.0)))) < 0.03
+                    && fit1057.IsValid && Math.Abs(fit1057.FittedFrequencyHz - 1000.0) < 0.2
+                    && Math.Abs(fit1057.AmplitudePeak - 1.5) < 1e-3 && Math.Abs(fit1057.DcOffset - 0.25) < 1e-3
+                    && fit1057.SinadDb > 90.0 && fit1057.Enob > 14.0
+                    && dualRep.IsValid && Math.Abs(dualRep.PhaseDiffDeg - (-45.0)) < 1.0
+                    && Math.Abs(dualRep.SkewSeconds - 125e-6) < 3e-6
+                    && Math.Abs(dualRep.GainDb - 6.0206) < 0.1,
+                    "R183: 7-pin Port H auto-detect & 65504 DMA depth + Signal Lab arbitrary Layers & FM DAC continuity + safe explicit motor arming + IEEE 181/1057 AC/DC/DSP & 4-param sine-fit");
             }
         }
     }

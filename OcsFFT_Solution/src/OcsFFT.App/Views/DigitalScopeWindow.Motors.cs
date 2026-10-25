@@ -131,39 +131,124 @@ namespace Enf.OcsFFT.App.Views
         private StackPanel _servoList;
         private TextBlock _servoSummary;
 
+        private ComboBox CreateMotorPinSelector(int suggestedIndex, double width)
+        {
+            var box = new ComboBox
+            {
+                Width = width,
+                Height = 24,
+                Padding = new Thickness(5, 1, 3, 1),
+                FontSize = 11,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            IList<PwmOutputInfo> outputs = _motorPlanner != null ? _motorPlanner.Outputs : null;
+            if (outputs != null)
+            {
+                for (int i = 0; i < outputs.Count; i++)
+                {
+                    PwmOutputInfo o = outputs[i];
+                    string dma = o.PatternCapable ? " [DMA]" : "";
+                    string taken = (_motorPlanner != null && _motorPlanner.IsClaimed(i)) ? " (in use)" : "";
+                    box.Items.Add(o.PinName + " · TIM" + o.Timer.ToString(CultureInfo.InvariantCulture)
+                        + " CH" + o.Channel.ToString(CultureInfo.InvariantCulture) + dma + taken);
+                }
+            }
+            if (box.Items.Count > 0)
+            {
+                box.SelectedIndex = (suggestedIndex >= 0 && suggestedIndex < box.Items.Count) ? suggestedIndex : 0;
+            }
+            return box;
+        }
+
+        private static void StyleArmButton(Button btn, bool armed)
+        {
+            if (btn == null) return;
+            btn.Content = armed ? "\u25cf ARMED (Disarm)" : "\u25cb Arm Output";
+            btn.FontWeight = FontWeights.SemiBold;
+            btn.Background = new SolidColorBrush(armed
+                ? Color.FromRgb(0x16, 0x35, 0x26)
+                : Color.FromRgb(0x28, 0x21, 0x17));
+            btn.BorderBrush = new SolidColorBrush(armed
+                ? Color.FromRgb(0x34, 0xD3, 0x99)
+                : Color.FromRgb(0xF5, 0x9E, 0x0B));
+            btn.Foreground = new SolidColorBrush(armed
+                ? Color.FromRgb(0x6E, 0xE7, 0xB7)
+                : Color.FromRgb(0xFB, 0xBF, 0x24));
+        }
+
         private void AddServo()
         {
-            if (_motorPlanner == null) { HintText.Text = "Connect a board first — a servo drives a real pin."; return; }
-            var slot = new MotorSlot { Kind = MotorKind.Servo, Name = "Servo " + (_servos.Count + 1) };
-            MotorAllocation alloc = _motorPlanner.Allocate(slot);
-            if (!alloc.Ok)
+            if (_motorPlanner == null || _motorPlanner.Outputs.Count == 0)
             {
-                HintText.Text = "⚠ " + alloc.Refusal;
+                HintText.Text = "Connect a board first — a servo requires choosing a physical PWM pin.";
                 return;
             }
+            var slot = new MotorSlot
+            {
+                Kind = MotorKind.Servo,
+                Name = "Servo " + (_servos.Count + 1),
+                Setpoint = 90.0,
+                Armed = false
+            };
             _servos.Add(slot);
-            slot.Setpoint = 90.0;
             _servoList.Children.Add(BuildServoRow(slot));
-            SendServoAngle(slot, 90.0);
             RefreshMotorSummary();
-            LockRackRowsForMotors();
+            HintText.Text = slot.Name + " added DISARMED (output safe OFF) — select its PWM pin and click Arm Output when ready.";
         }
 
         private UIElement BuildServoRow(MotorSlot slot)
         {
-            MotorPin pin = slot.Pins[0];
-            var card = MotorCard("Servo " + (_servos.IndexOf(slot) + 1) + "  ·  " + pin.PinName,
-                "One pin, one servo. 50 Hz frame; 0.5 ms = 0°, 1.5 ms = 90°, 2.5 ms = 180°.");
+            int[] suggested = _motorPlanner.SuggestDefaultOutputs(MotorKind.Servo, StepperWiring.DriverStepDir, slot);
+            int defIdx = suggested.Length > 0 ? suggested[0] : 0;
+
+            var card = MotorCard(slot.Name + "  ·  [DISARMED — Select Pin]",
+                "Select the physical PWM pin wired to this servo, then click Arm Output. 50 Hz frame; 0.5 ms = 0°, 1.5 ms = 90°, 2.5 ms = 180°.");
+            var titleBlock = card.Children[0] as TextBlock;
+
+            var pinBar = new WrapPanel { Margin = new Thickness(0, 4, 0, 2) };
+            pinBar.Children.Add(MotorLabel("PWM Pin:", "Choose the exact STM32H743 PWM output pin connected to your servo signal wire."));
+            ComboBox pinCombo = CreateMotorPinSelector(defIdx, 176);
+            pinBar.Children.Add(pinCombo);
+
+            var armBtn = new Button
+            {
+                MinWidth = 116,
+                Height = 24,
+                Margin = new Thickness(8, 0, 0, 0),
+                Padding = new Thickness(8, 1, 8, 1),
+                ToolTip = "Safety gate: claims the selected pin and enables live 50 Hz servo PWM output (or parks & releases the pin when disarmed)."
+            };
+            StyleArmButton(armBtn, false);
+            pinBar.Children.Add(armBtn);
+
+            var rel = new Button
+            {
+                Content = "Remove",
+                MinWidth = 64,
+                Height = 24,
+                Margin = new Thickness(6, 0, 0, 0),
+                ToolTip = "Park this output (duty 0), release any claimed pin, and remove this servo card."
+            };
+            pinBar.Children.Add(rel);
+            card.Children.Add(pinBar);
 
             var row = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
             var slider = new Slider
             {
-                Minimum = 0, Maximum = 180, Value = 90, Width = 220,
+                Minimum = 0, Maximum = 180, Value = 90, Width = 210,
                 IsMoveToPointEnabled = true,
                 VerticalAlignment = VerticalAlignment.Center,
-                ToolTip = "The commanded angle. Live: every move is one SET_PWM (the duty is the pulse)."
+                ToolTip = "Commanded servo angle (0..180°). Transmits to hardware only while Armed."
             };
             var box = new TextBox { Width = 54, Text = "90", Margin = new Thickness(8, 0, 0, 0) };
+            var sendBtn = new Button
+            {
+                Content = "Send Angle",
+                MinWidth = 76,
+                Height = 24,
+                Margin = new Thickness(8, 0, 0, 0),
+                ToolTip = "Transmit the current servo angle pulse (requires Arm Output)."
+            };
             var readout = new TextBlock
             {
                 Margin = new Thickness(10, 0, 0, 0),
@@ -175,21 +260,59 @@ namespace Enf.OcsFFT.App.Views
             Action<double> show = delegate(double deg)
             {
                 double pulse = ServoLaw.PulseUs(deg);
-                double res = MotorWire.ServoResolutionDegrees(deg, _timerClockHz, pin.Info != null && pin.Info.Wide32);
-                readout.Text = pulse.ToString("0", CultureInfo.InvariantCulture) + " us · duty "
+                int selPin = pinCombo.SelectedIndex;
+                bool wide32 = selPin >= 0 && selPin < _motorPlanner.Outputs.Count && _motorPlanner.Outputs[selPin].Wide32;
+                double res = MotorWire.ServoResolutionDegrees(deg, _timerClockHz, wide32);
+                string stateTag = slot.Armed ? "ARMED" : "SAFE OFF";
+                readout.Text = "[" + stateTag + "] " + pulse.ToString("0", CultureInfo.InvariantCulture) + " us · duty "
                     + ServoLaw.DutyPercent(deg).ToString("0.00", CultureInfo.InvariantCulture) + " % · "
-                    + (double.IsNaN(res) ? "resolution n/a"
-                        : res.ToString("0.00", CultureInfo.InvariantCulture) + " deg/count");
+                    + (double.IsNaN(res) ? "res n/a" : res.ToString("0.00", CultureInfo.InvariantCulture) + " deg/cnt");
             };
+
+            armBtn.Click += delegate
+            {
+                if (!slot.Armed)
+                {
+                    MotorAllocation alloc = _motorPlanner.AllocateExplicit(slot, new int[] { pinCombo.SelectedIndex });
+                    if (!alloc.Ok)
+                    {
+                        HintText.Text = "⚠ " + alloc.Refusal;
+                        return;
+                    }
+                    slot.Armed = true;
+                    pinCombo.IsEnabled = false;
+                    StyleArmButton(armBtn, true);
+                    if (titleBlock != null) titleBlock.Text = slot.Name + "  ·  " + slot.Pins[0].PinName + " (ARMED)";
+                    RefreshMotorSummary();
+                    LockRackRowsForMotors();
+                    show(slider.Value);
+                    SendServoAngle(slot, slider.Value);
+                }
+                else
+                {
+                    SendMotorStop(slot);
+                    _motorPlanner.Release(slot);
+                    pinCombo.IsEnabled = true;
+                    StyleArmButton(armBtn, false);
+                    if (titleBlock != null) titleBlock.Text = slot.Name + "  ·  [DISARMED — Select Pin]";
+                    RefreshMotorSummary();
+                    LockRackRowsForMotors();
+                    show(slider.Value);
+                    HintText.Text = slot.Name + " disarmed — pin parked & released.";
+                }
+            };
+
             bool sync = false;
+            pinCombo.SelectionChanged += delegate { show(slider.Value); };
             slider.ValueChanged += delegate
             {
                 if (sync) return;
                 sync = true;
                 box.Text = slider.Value.ToString("0.#", CultureInfo.InvariantCulture);
                 sync = false;
+                slot.Setpoint = slider.Value;
                 show(slider.Value);
-                SendServoAngle(slot, slider.Value);
+                if (slot.Armed) SendServoAngle(slot, slider.Value);
             };
             box.TextChanged += delegate
             {
@@ -202,29 +325,32 @@ namespace Enf.OcsFFT.App.Views
                 sync = true;
                 slider.Value = deg;
                 sync = false;
+                slot.Setpoint = deg;
                 show(deg);
-                SendServoAngle(slot, deg);
+                if (slot.Armed) SendServoAngle(slot, deg);
             };
-            row.Children.Add(slider);
-            row.Children.Add(box);
-            row.Children.Add(new TextBlock { Text = "deg", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0) });
-            var rel = new Button
+            sendBtn.Click += delegate
             {
-                Content = "Release",
-                MinWidth = 66,
-                Margin = new Thickness(8, 0, 0, 0),
-                ToolTip = "Park this output (duty 0) and free the pin for the rack."
+                if (!slot.Armed)
+                {
+                    HintText.Text = "⚠ " + slot.Name + " is Disarmed — select its PWM pin and click Arm Output first.";
+                    return;
+                }
+                SendServoAngle(slot, slider.Value);
             };
             rel.Click += delegate
             {
-                SendMotorStop(slot);
+                if (slot.Armed && slot.Pins.Count > 0) SendMotorStop(slot);
                 _motorPlanner.Release(slot);
                 _servos.Remove(slot);
                 _servoList.Children.Remove(card);
                 RefreshMotorSummary();
                 LockRackRowsForMotors();
             };
-            row.Children.Add(rel);
+            row.Children.Add(slider);
+            row.Children.Add(box);
+            row.Children.Add(new TextBlock { Text = "deg", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0) });
+            row.Children.Add(sendBtn);
             row.Children.Add(readout);
             card.Children.Add(row);
             show(90);
@@ -233,6 +359,11 @@ namespace Enf.OcsFFT.App.Views
 
         private void SendServoAngle(MotorSlot slot, double angleDeg)
         {
+            if (slot == null || !slot.Armed || slot.Pins.Count == 0)
+            {
+                HintText.Text = "⚠ Servo is Disarmed — select its PWM pin and click Arm Output before driving hardware.";
+                return;
+            }
             slot.Setpoint = angleDeg;
             MotorWireAction action;
             try { action = MotorWire.Servo(slot.Pins[0], angleDeg, _timerClockHz); }
@@ -243,7 +374,19 @@ namespace Enf.OcsFFT.App.Views
 
         private void CentreAllServos()
         {
-            foreach (MotorSlot slot in _servos) SendServoAngle(slot, 90.0);
+            int armedCount = 0;
+            foreach (MotorSlot slot in _servos)
+            {
+                if (slot.Armed && slot.Pins.Count > 0)
+                {
+                    SendServoAngle(slot, 90.0);
+                    armedCount++;
+                }
+            }
+            if (armedCount == 0)
+            {
+                HintText.Text = "No armed servos — select each servo's PWM pin and click Arm Output first.";
+            }
         }
 
         // ---------------------------------------------------------------
@@ -291,35 +434,73 @@ namespace Enf.OcsFFT.App.Views
 
         private void AddDcMotor()
         {
-            if (_motorPlanner == null) { HintText.Text = "Connect a board first — a motor drives real pins."; return; }
-            var slot = new MotorSlot { Kind = MotorKind.Dc, Name = "DC " + (_dcMotors.Count + 1) };
-            MotorAllocation alloc = _motorPlanner.Allocate(slot);
-            if (!alloc.Ok)
+            if (_motorPlanner == null || _motorPlanner.Outputs.Count < 2)
             {
-                HintText.Text = "⚠ " + alloc.Refusal;
+                HintText.Text = "Connect a board first — a DC motor requires choosing PWM + DIR pins.";
                 return;
             }
+            var slot = new MotorSlot
+            {
+                Kind = MotorKind.Dc,
+                Name = "DC " + (_dcMotors.Count + 1),
+                Armed = false
+            };
             _dcMotors.Add(slot);
             _dcList.Children.Add(BuildDcRow(slot));
             RefreshMotorSummary();
-            LockRackRowsForMotors();
+            HintText.Text = slot.Name + " added DISARMED (0% duty, pins safe OFF) — choose PWM & DIR pins (same timer) and click Arm Output.";
         }
 
         private UIElement BuildDcRow(MotorSlot slot)
         {
-            MotorPin pwm = slot.Pins[0], dir = slot.Pins[1];
-            var card = MotorCard("DC " + (_dcMotors.IndexOf(slot) + 1) + "  ·  " + pwm.PinName + " PWM · " + dir.PinName + " DIR",
-                "PWM sets the speed, DIR the rotation. The ramp is an S-curve (no current spike).");
+            int[] suggested = _motorPlanner.SuggestDefaultOutputs(MotorKind.Dc, StepperWiring.DriverStepDir, slot);
+            int defPwm = suggested.Length > 0 ? suggested[0] : 0;
+            int defDir = suggested.Length > 1 ? suggested[1] : Math.Min(1, _motorPlanner.Outputs.Count - 1);
+
+            var card = MotorCard(slot.Name + "  ·  [DISARMED — Select PWM & DIR Pins]",
+                "Select PWM (speed) + DIR (direction) pins on the SAME timer, then click Arm Output.");
+            var titleBlock = card.Children[0] as TextBlock;
+
+            var pinBar = new WrapPanel { Margin = new Thickness(0, 4, 0, 2) };
+            pinBar.Children.Add(MotorLabel("PWM:", "Speed PWM output pin."));
+            ComboBox pwmCombo = CreateMotorPinSelector(defPwm, 160);
+            pinBar.Children.Add(pwmCombo);
+
+            pinBar.Children.Add(new TextBlock { Text = "DIR:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 5, 0), ToolTip = "Direction output pin (must share the same TIMx as PWM)." });
+            ComboBox dirPinCombo = CreateMotorPinSelector(defDir, 160);
+            pinBar.Children.Add(dirPinCombo);
+
+            var armBtn = new Button
+            {
+                MinWidth = 116,
+                Height = 24,
+                Margin = new Thickness(8, 0, 0, 0),
+                Padding = new Thickness(8, 1, 8, 1),
+                ToolTip = "Safety gate: validates & claims PWM + DIR pins (0% initial speed) or parks & releases pins when disarmed."
+            };
+            StyleArmButton(armBtn, false);
+            pinBar.Children.Add(armBtn);
+
+            var rel = new Button
+            {
+                Content = "Remove",
+                MinWidth = 64,
+                Height = 24,
+                Margin = new Thickness(6, 0, 0, 0),
+                ToolTip = "Stop, release claimed pins, and remove this DC motor card."
+            };
+            pinBar.Children.Add(rel);
+            card.Children.Add(pinBar);
 
             var row = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
             var speed = new Slider
             {
-                Minimum = 0, Maximum = 100, Value = 0, Width = 200,
+                Minimum = 0, Maximum = 100, Value = 0, Width = 190,
                 IsMoveToPointEnabled = true,
                 VerticalAlignment = VerticalAlignment.Center,
-                ToolTip = "Target speed as a percentage of the supply. 0 = stopped."
+                ToolTip = "Target speed as a percentage of the supply (0 = stopped). Drives hardware only while Armed."
             };
-            var dirBox = new ComboBox { Width = 76, Margin = new Thickness(8, 0, 0, 0) };
+            var dirBox = new ComboBox { Width = 80, Margin = new Thickness(8, 0, 0, 0) };
             dirBox.Items.Add("Forward");
             dirBox.Items.Add("Reverse");
             dirBox.SelectedIndex = 0;
@@ -352,18 +533,62 @@ namespace Enf.OcsFFT.App.Views
                 double duty = DcLaw.DutyPercent(speed.Value, 8.0);
                 double rpm = DcLaw.RpmEstimate(duty, supplyV(), kvV(), ohmsV(), 2.5);
                 double amps = DcLaw.StallAmps(duty, supplyV(), ohmsV());
-                readout.Text = "duty " + duty.ToString("0.0", CultureInfo.InvariantCulture) + " % · est "
+                string stateTag = slot.Armed ? "ARMED" : "SAFE OFF";
+                readout.Text = "[" + stateTag + "] duty " + duty.ToString("0.0", CultureInfo.InvariantCulture) + " % · est "
                     + rpm.ToString("0", CultureInfo.InvariantCulture) + " rpm · stall "
                     + amps.ToString("0.00", CultureInfo.InvariantCulture) + " A";
             };
-            speed.ValueChanged += delegate { update(); SendDc(slot, speed.Value, dirBox.SelectedIndex == 0); };
+
+            armBtn.Click += delegate
+            {
+                if (!slot.Armed)
+                {
+                    MotorAllocation alloc = _motorPlanner.AllocateExplicit(slot, new int[] { pwmCombo.SelectedIndex, dirPinCombo.SelectedIndex });
+                    if (!alloc.Ok)
+                    {
+                        HintText.Text = "⚠ " + alloc.Refusal;
+                        return;
+                    }
+                    slot.Armed = true;
+                    pwmCombo.IsEnabled = false;
+                    dirPinCombo.IsEnabled = false;
+                    StyleArmButton(armBtn, true);
+                    if (titleBlock != null)
+                        titleBlock.Text = slot.Name + "  ·  " + slot.Pins[0].PinName + " PWM · " + slot.Pins[1].PinName + " DIR (ARMED)";
+                    RefreshMotorSummary();
+                    LockRackRowsForMotors();
+                    update();
+                    HintText.Text = slot.Name + " ARMED on " + slot.PinsText() + " (parked at 0% until you move speed or press Apply).";
+                }
+                else
+                {
+                    speed.Value = 0;
+                    SendMotorStop(slot);
+                    _motorPlanner.Release(slot);
+                    pwmCombo.IsEnabled = true;
+                    dirPinCombo.IsEnabled = true;
+                    StyleArmButton(armBtn, false);
+                    if (titleBlock != null)
+                        titleBlock.Text = slot.Name + "  ·  [DISARMED — Select PWM & DIR Pins]";
+                    RefreshMotorSummary();
+                    LockRackRowsForMotors();
+                    update();
+                    HintText.Text = slot.Name + " disarmed — PWM & DIR pins parked and released.";
+                }
+            };
+
+            speed.ValueChanged += delegate
+            {
+                update();
+                if (slot.Armed) SendDc(slot, speed.Value, dirBox.SelectedIndex == 0);
+            };
 
             var apply = new Button
             {
                 Content = "Apply",
                 MinWidth = 60,
                 Margin = new Thickness(8, 0, 0, 0),
-                ToolTip = "Send the duty + direction now."
+                ToolTip = "Send the duty + direction now (requires Arm Output)."
             };
             apply.Click += delegate { update(); SendDc(slot, speed.Value, dirBox.SelectedIndex == 0); };
             var coast = new Button
@@ -373,25 +598,18 @@ namespace Enf.OcsFFT.App.Views
                 Margin = new Thickness(6, 0, 0, 0),
                 ToolTip = "Duty 0 — the motor free-wheels (the driver's outputs off)."
             };
-            coast.Click += delegate { speed.Value = 0; SendMotorStop(slot); };
+            coast.Click += delegate { speed.Value = 0; if (slot.Armed) SendMotorStop(slot); };
             var brake = new Button
             {
                 Content = "Brake",
                 MinWidth = 60,
                 Margin = new Thickness(6, 0, 0, 0),
-                ToolTip = "Both bridge sides on — a shorting brake (fast stop, current limited by the winding)."
+                ToolTip = "Both bridge sides on — a shorting brake (requires Arm Output)."
             };
-            brake.Click += delegate { SendDc(slot, 100.0, true); speed.Value = 0; };
-            var rel = new Button
-            {
-                Content = "Release",
-                MinWidth = 66,
-                Margin = new Thickness(6, 0, 0, 0),
-                ToolTip = "Stop and give the two pins back to the rack."
-            };
+            brake.Click += delegate { if (slot.Armed) SendDc(slot, 100.0, true); speed.Value = 0; };
             rel.Click += delegate
             {
-                SendMotorStop(slot);
+                if (slot.Armed && slot.Pins.Count > 0) SendMotorStop(slot);
                 _motorPlanner.Release(slot);
                 _dcMotors.Remove(slot);
                 _dcList.Children.Remove(card);
@@ -409,7 +627,6 @@ namespace Enf.OcsFFT.App.Views
             row.Children.Add(apply);
             row.Children.Add(coast);
             row.Children.Add(brake);
-            row.Children.Add(rel);
             row.Children.Add(readout);
             card.Children.Add(row);
             update();
@@ -418,6 +635,11 @@ namespace Enf.OcsFFT.App.Views
 
         private void SendDc(MotorSlot slot, double speedPercent, bool forward)
         {
+            if (slot == null || !slot.Armed || slot.Pins.Count < 2)
+            {
+                HintText.Text = "⚠ DC motor is Disarmed — select PWM & DIR pins (same timer) and click Arm Output first.";
+                return;
+            }
             MotorWireAction[] actions;
             try { actions = MotorWire.Dc(slot, DcLaw.DutyPercent(speedPercent, 8.0), forward, _timerClockHz, 20000.0, slot.MaxDutyPercent); }
             catch (Exception ex) { HintText.Text = "⚠ " + ex.Message; return; }
@@ -488,32 +710,76 @@ namespace Enf.OcsFFT.App.Views
 
         private void AddStepper(StepperWiring wiring)
         {
-            if (_motorPlanner == null) { HintText.Text = "Connect a board first — a stepper drives real pins."; return; }
+            int need = MotorPlanner.OutputCount(MotorKind.Stepper, wiring);
+            if (_motorPlanner == null || _motorPlanner.Outputs.Count < need)
+            {
+                HintText.Text = "Connect a board first — a stepper requires choosing " + need + " physical pins.";
+                return;
+            }
             var slot = new MotorSlot
             {
                 Kind = MotorKind.Stepper,
                 Wiring = wiring,
                 Mode = StepperMode.Full,
-                Name = "Stepper " + (_steppers.Count + 1)
+                Name = "Stepper " + (_steppers.Count + 1),
+                Armed = false
             };
-            MotorAllocation alloc = _motorPlanner.Allocate(slot);
-            if (!alloc.Ok)
-            {
-                HintText.Text = "⚠ " + alloc.Refusal;
-                return;
-            }
             _steppers.Add(slot);
             _stepperList.Children.Add(BuildStepperRow(slot));
             RefreshMotorSummary();
-            LockRackRowsForMotors();
+            HintText.Text = slot.Name + " added DISARMED (pins safe OFF) — select its physical pins and click Arm Output.";
         }
 
         private UIElement BuildStepperRow(MotorSlot slot)
         {
             bool driver = slot.Wiring == StepperWiring.DriverStepDir;
-            var card = MotorCard("Stepper " + (_steppers.IndexOf(slot) + 1) + "  ·  " + slot.PinsText(),
-                driver ? "STEP is a DMA pattern (exact pulses, zero CPU); DIR is static."
-                       : "Four coils on four pins, clocked by the app (respect the ceiling).");
+            int need = MotorPlanner.OutputCount(MotorKind.Stepper, slot.Wiring);
+            int[] suggested = _motorPlanner.SuggestDefaultOutputs(MotorKind.Stepper, slot.Wiring, slot);
+            string[] roleLabels = driver
+                ? new string[] { "STEP (DMA):", "DIR:" }
+                : new string[] { "A+:", "A-:", "B+:", "B-:" };
+
+            var card = MotorCard(slot.Name + "  ·  [DISARMED — Select " + (driver ? "STEP & DIR" : "4 Coil") + " Pins]",
+                driver ? "Select a [DMA]-capable STEP pin + DIR pin on the SAME timer, then click Arm Output."
+                       : "Select four pins on the SAME timer for coils A+/A-/B+/B-, then click Arm Output.");
+            var titleBlock = card.Children[0] as TextBlock;
+
+            var pinBar = new WrapPanel { Margin = new Thickness(0, 4, 0, 2) };
+            var pinCombos = new ComboBox[need];
+            for (int k = 0; k < need; k++)
+            {
+                pinBar.Children.Add(new TextBlock
+                {
+                    Text = roleLabels[k],
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(k == 0 ? 0 : 6, 0, 4, 0)
+                });
+                int sug = k < suggested.Length ? suggested[k] : k;
+                pinCombos[k] = CreateMotorPinSelector(sug, driver ? 156 : 124);
+                pinBar.Children.Add(pinCombos[k]);
+            }
+
+            var armBtn = new Button
+            {
+                MinWidth = 116,
+                Height = 24,
+                Margin = new Thickness(8, 0, 0, 0),
+                Padding = new Thickness(8, 1, 8, 1),
+                ToolTip = "Safety gate: validates & claims the selected pins (keeping coils stopped) or parks & releases pins when disarmed."
+            };
+            StyleArmButton(armBtn, false);
+            pinBar.Children.Add(armBtn);
+
+            var rel = new Button
+            {
+                Content = "Remove",
+                MinWidth = 64,
+                Height = 24,
+                Margin = new Thickness(6, 0, 0, 0),
+                ToolTip = "Stop, release claimed pins, and remove this stepper card."
+            };
+            pinBar.Children.Add(rel);
+            card.Children.Add(pinBar);
 
             var row = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
             var mode = new ComboBox { Width = 96, VerticalAlignment = VerticalAlignment.Center };
@@ -556,20 +822,57 @@ namespace Enf.OcsFFT.App.Views
                 if (!double.TryParse((rpm.Text ?? "").Trim(), NumberStyles.Float,
                     CultureInfo.InvariantCulture, out r)) r = 60;
                 double hz = StepperLaw.StepRateHz(r, m);
-                readout.Text = hz.ToString("0", CultureInfo.InvariantCulture) + " steps/s · "
+                string stateTag = slot.Armed ? "ARMED" : "SAFE OFF";
+                readout.Text = "[" + stateTag + "] " + hz.ToString("0", CultureInfo.InvariantCulture) + " steps/s · "
                     + StepperLaw.EffectiveStepsPerRev(m).ToString(CultureInfo.InvariantCulture) + " steps/rev"
                     + (driver ? "" : " · host-clocked");
             };
             mode.SelectionChanged += delegate { update(); };
             rpm.TextChanged += delegate { update(); };
 
+            armBtn.Click += delegate
+            {
+                if (!slot.Armed)
+                {
+                    var chosen = new int[need];
+                    for (int k = 0; k < need; k++) chosen[k] = pinCombos[k].SelectedIndex;
+                    MotorAllocation alloc = _motorPlanner.AllocateExplicit(slot, chosen);
+                    if (!alloc.Ok)
+                    {
+                        HintText.Text = "⚠ " + alloc.Refusal;
+                        return;
+                    }
+                    slot.Armed = true;
+                    for (int k = 0; k < need; k++) pinCombos[k].IsEnabled = false;
+                    StyleArmButton(armBtn, true);
+                    if (titleBlock != null) titleBlock.Text = slot.Name + "  ·  " + slot.PinsText() + " (ARMED)";
+                    RefreshMotorSummary();
+                    LockRackRowsForMotors();
+                    update();
+                    HintText.Text = slot.Name + " ARMED on " + slot.PinsText() + " (idle until you press " + (driver ? "Run" : "Step") + ").";
+                }
+                else
+                {
+                    SendMotorStop(slot);
+                    _motorPlanner.Release(slot);
+                    for (int k = 0; k < need; k++) pinCombos[k].IsEnabled = true;
+                    StyleArmButton(armBtn, false);
+                    if (titleBlock != null)
+                        titleBlock.Text = slot.Name + "  ·  [DISARMED — Select " + (driver ? "STEP & DIR" : "4 Coil") + " Pins]";
+                    RefreshMotorSummary();
+                    LockRackRowsForMotors();
+                    update();
+                    HintText.Text = slot.Name + " disarmed — pins parked & released.";
+                }
+            };
+
             var run = new Button
             {
                 Content = driver ? "Run" : "Step",
                 MinWidth = 60,
                 Margin = new Thickness(8, 0, 0, 0),
-                ToolTip = driver ? "Upload the pulse table — the motor turns until Stop."
-                                 : "Turn a number of steps (see the Step button's own box)."
+                ToolTip = driver ? "Upload the pulse table — the motor turns until Stop (requires Arm Output)."
+                                 : "Turn a number of steps (requires Arm Output)."
             };
             run.Click += delegate
             {
@@ -586,16 +889,10 @@ namespace Enf.OcsFFT.App.Views
                 Margin = new Thickness(6, 0, 0, 0),
                 ToolTip = "Park every pin of this stepper (the coils are de-energised)."
             };
-            stop.Click += delegate { SendMotorStop(slot); };
-            var rel = new Button
-            {
-                Content = "Release",
-                MinWidth = 66,
-                Margin = new Thickness(6, 0, 0, 0)
-            };
+            stop.Click += delegate { if (slot.Armed) SendMotorStop(slot); };
             rel.Click += delegate
             {
-                SendMotorStop(slot);
+                if (slot.Armed && slot.Pins.Count > 0) SendMotorStop(slot);
                 _motorPlanner.Release(slot);
                 _steppers.Remove(slot);
                 _stepperList.Children.Remove(card);
@@ -608,7 +905,6 @@ namespace Enf.OcsFFT.App.Views
             row.Children.Add(dir);
             row.Children.Add(run);
             row.Children.Add(stop);
-            row.Children.Add(rel);
             row.Children.Add(readout);
             card.Children.Add(row);
             update();
@@ -617,6 +913,11 @@ namespace Enf.OcsFFT.App.Views
 
         private void SendStepper(MotorSlot slot, StepperMode mode, double rpm, bool forward)
         {
+            if (slot == null || !slot.Armed || slot.Pins.Count == 0)
+            {
+                HintText.Text = "⚠ Stepper is Disarmed — select its pins and click Arm Output before running.";
+                return;
+            }
             slot.Mode = mode;
             double stepHz = StepperLaw.StepRateHz(rpm, mode);
             try

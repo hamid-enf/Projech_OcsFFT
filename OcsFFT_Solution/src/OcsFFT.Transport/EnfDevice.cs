@@ -2427,6 +2427,46 @@ namespace Enf.OcsFFT.Transport
                 dacPins.Add("PA4");
                 if (dacChannelCount >= 2) dacPins.Add("PA5");
             }
+            // R183: read explicit hardware Logic Analyzer lane count, pin map,
+            // and capture group mask from descriptor v2 (tags 0x45 / 0x46 / 0x47),
+            // defaulting to STM32H743's 7-pin single-port Port H profile and
+            // auto-scaling when a future FPGA board reports wider capabilities.
+            int laChannelCount = 7;
+            if (EnfProtocol.TryFindTlv(tlvs, EnfProtocol.TagLaCount, out v) && v.Length >= 1)
+            {
+                laChannelCount = v[0];
+            }
+            var laPins = new List<string>();
+            if (EnfProtocol.TryFindTlv(tlvs, EnfProtocol.TagLaPinNames, out v) && v.Length > 0)
+            {
+                int segStart = 0;
+                for (int i = 0; i <= v.Length; i++)
+                {
+                    if (i == v.Length || v[i] == 0)
+                    {
+                        if (i > segStart)
+                        {
+                            laPins.Add(System.Text.Encoding.ASCII.GetString(v, segStart, i - segStart));
+                        }
+                        segStart = i + 1;
+                    }
+                }
+            }
+            if (laPins.Count == 0 && laChannelCount > 0)
+            {
+                string[] defaultPortHPins = { "PH8", "PH9", "PH11", "PH12", "PH13", "PH14", "PH15" };
+                for (int i = 0; i < laChannelCount; i++)
+                {
+                    laPins.Add(i < defaultPortHPins.Length
+                        ? defaultPortHPins[i]
+                        : ("D" + i.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+                }
+            }
+            int laGroups = 0x01;
+            if (EnfProtocol.TryFindTlv(tlvs, EnfProtocol.TagLaGroups, out v) && v.Length >= 1 && v[0] != 0)
+            {
+                laGroups = v[0];
+            }
             var caps = new DeviceCapabilities
             {
                 DeviceId = board,
@@ -2441,7 +2481,10 @@ namespace Enf.OcsFFT.Transport
                 HwCaps = hwCaps,
                 PwmOutputs = pwmOutputs,
                 DacChannelCount = dacChannelCount,
-                DacPinNames = dacPins
+                DacPinNames = dacPins,
+                LaChannelCount = laChannelCount,
+                LaPinNames = laPins,
+                LaSupportedGroups = laGroups
             };
             // R251: the R250 board — THREE channels, one ADC each. The rate
             // bounds are the device's honest START window (the caps make the

@@ -99,7 +99,9 @@ namespace Enf.OcsFFT.App.Views
         private DispatcherTimer _liveTimer;
         private bool _liveMeasuring;
 
+        private double[] _rawSamples;
         private double[] _samples;
+        private double[] _refSamples;
         private double _sampleRateHz = DemoFs;
         private string _sourceLabel = "synthetic demo";
         private UnifiedCapture _loadedUnified;
@@ -111,6 +113,8 @@ namespace Enf.OcsFFT.App.Views
         private DeepMeasureResult _deep;
         private IeeePulseReport _ieee;
         private IeeeSpectralReport _spectral;
+        private IeeeSineFitReport _sineFit;
+        private IeeeDualChannelReport _dualChannel;
         private readonly WelfordMetricAccumulator[] _statAccums = CreateStatAccumulators();
 
         private static WelfordMetricAccumulator[] CreateStatAccumulators()
@@ -153,6 +157,8 @@ namespace Enf.OcsFFT.App.Views
             WaveChart.AutoStickyZoom = true;
             WaveChart.EnableMouseDragPan = true;
             WaveChart.IsOverviewVisible = false;
+            WaveChart.SetLineStroke(1, 0xFF, 0xC0, 0x68, 1.6, new double[] { 5.0, 3.0 });
+            WaveChart.SetLineVisible(1, false);
             WaveZoomBar.Target = WaveChart;
 
             TrendChart.SetAxisStyle("Time (s)", "Period (s)",
@@ -209,6 +215,85 @@ namespace Enf.OcsFFT.App.Views
             return (RefModeCombo != null && RefModeCombo.SelectedIndex == 1)
                 ? IeeeReferenceMode.PeakMinMax
                 : IeeeReferenceMode.Ieee181TopBase;
+        }
+
+        private DspConditionMode SelectedDspMode()
+        {
+            int idx = DspModeCombo != null ? DspModeCombo.SelectedIndex : 0;
+            switch (idx)
+            {
+                case 1: return DspConditionMode.AcCoupled;
+                case 2: return DspConditionMode.ZeroPhaseLpfWide;
+                case 3: return DspConditionMode.ZeroPhaseLpfTight;
+                case 4: return DspConditionMode.ZeroPhaseNotch50Hz;
+                case 5: return DspConditionMode.ZeroPhaseNotch60Hz;
+                default: return DspConditionMode.Raw;
+            }
+        }
+
+        private void OnDspModeChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded || _rawSamples == null) return;
+            RenderFullCapture(fitWaveform: false);
+        }
+
+        private void OnRefChannelChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded || _rawSamples == null) return;
+            RenderFullCapture(fitWaveform: false);
+        }
+
+        private double[] ResolveReferenceWave()
+        {
+            int idx = RefChannelCombo != null ? RefChannelCombo.SelectedIndex : 0;
+            if (idx <= 0 || _samples == null || _samples.Length < 16) return null;
+
+            if (idx >= 1 && idx <= 4)
+            {
+                if (_tap == null) return null;
+                int ch = idx - 1;
+                var buf = new double[_samples.Length];
+                double fs;
+                int got = _tap.Snapshot(ch, buf, out fs);
+                if (got < 16) return null;
+                if (got < buf.Length)
+                {
+                    var trimmed = new double[got];
+                    Array.Copy(buf, 0, trimmed, 0, got);
+                    return IeeePulseMetrics.ConditionWave(trimmed, fs > 0.0 ? fs : _sampleRateHz, SelectedDspMode());
+                }
+                return IeeePulseMetrics.ConditionWave(buf, fs > 0.0 ? fs : _sampleRateHz, SelectedDspMode());
+            }
+
+            if (idx == 5)
+            {
+                if (_loadedUnified == null || _loadedUnified.Analog == null || _loadedUnified.Analog.Count < 2) return null;
+                int primIdx = EnfcapChannelCombo != null && EnfcapChannelCombo.SelectedIndex >= 0 ? EnfcapChannelCombo.SelectedIndex : 0;
+                int refIdx = (primIdx + 1) % _loadedUnified.Analog.Count;
+                AnalogChannel aCh = _loadedUnified.Analog[refIdx];
+                if (aCh.Samples == null || aCh.Samples.Length < 16) return null;
+                double scale = aCh.ProbeScale == 0.0 ? 1.0 : aCh.ProbeScale;
+                var scaled = new double[aCh.Samples.Length];
+                for (int i = 0; i < scaled.Length; i++) scaled[i] = aCh.Samples[i] * scale;
+                return IeeePulseMetrics.ConditionWave(scaled, _sampleRateHz, SelectedDspMode());
+            }
+
+            if (idx == 6)
+            {
+                // Exact synthetic -45 deg delayed reference (verifies quadrature lock-in Δφ & Δt on bench)
+                IeeeSpectralReport sp = IeeePulseMetrics.AnalyzeSpectralQuality(_samples, _sampleRateHz);
+                double f0 = (sp != null && sp.IsValid && sp.FundamentalHz > 0.0) ? sp.FundamentalHz : (_sampleRateHz / 64.0);
+                int shiftSamples = Math.Max(1, (int)Math.Round((_sampleRateHz / f0) * (45.0 / 360.0)));
+                var delayed = new double[_samples.Length];
+                for (int i = 0; i < delayed.Length; i++)
+                {
+                    int src = i + shiftSamples;
+                    if (src >= _samples.Length) src = src % _samples.Length;
+                    delayed[i] = _samples[src] * 0.7071067811865476; // -3.01 dB reference
+                }
+                return delayed;
+            }
+            return null;
         }
 
         private static void StyleStudioDockButton(Button btn, bool open, string title)
@@ -546,7 +631,8 @@ namespace Enf.OcsFFT.App.Views
                 if (!TryResolveRequestedSamples(DemoFs, interactiveErrors, out want)) return;
                 try
                 {
-                    _samples = MeasurementDemo.Generate(DemoFs, want);
+                    _rawSamples = MeasurementDemo.Generate(DemoFs, want);
+                    _samples = _rawSamples;
                     _sampleRateHz = DemoFs;
                     _sourceLabel = "Demo 48/64 Period Jitter";
                 }
@@ -617,10 +703,12 @@ namespace Enf.OcsFFT.App.Views
             {
                 var trimmed = new double[got];
                 Array.Copy(buf, 0, trimmed, 0, got);
+                _rawSamples = trimmed;
                 _samples = trimmed;
             }
             else
             {
+                _rawSamples = buf;
                 _samples = buf;
             }
             _sampleRateHz = header.SampleRateHz;
@@ -666,6 +754,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 samples[n] = v;
             }
+            _rawSamples = samples;
             _samples = samples;
             _sampleRateHz = fs;
             _sourceLabel = "Demo IEEE-181 3.3V Ringing Clock";
@@ -692,6 +781,7 @@ namespace Enf.OcsFFT.App.Views
                 else if (code > 4095.0) code = 4095.0;
                 samples[n] = code * lsb;
             }
+            _rawSamples = samples;
             _samples = samples;
             _sampleRateHz = fs;
             _sourceLabel = "Demo IEEE-1241 12-Bit ADC Sine";
@@ -775,6 +865,7 @@ namespace Enf.OcsFFT.App.Views
             var scaled = new double[aCh.Samples.Length];
             for (int i = 0; i < scaled.Length; i++) scaled[i] = aCh.Samples[i] * scale;
 
+            _rawSamples = scaled;
             _samples = scaled;
             _sampleRateHz = aCh.SampleRateHz > 0 ? aCh.SampleRateHz : DemoFs;
             string name = string.IsNullOrWhiteSpace(aCh.Name)
@@ -985,7 +1076,13 @@ namespace Enf.OcsFFT.App.Views
 
         private void RenderFullCapture(bool fitWaveform)
         {
+            if (_rawSamples != null && _rawSamples.Length > 0)
+            {
+                _samples = IeeePulseMetrics.ConditionWave(_rawSamples, _sampleRateHz, SelectedDspMode());
+            }
             if (_samples == null || _samples.Length == 0) return;
+
+            _refSamples = ResolveReferenceWave();
 
             _deep = _isDefault10_50_90
                 ? DeepMeasure.Analyze(_samples, _sampleRateHz)
@@ -995,6 +1092,16 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 WaveChart.SetLineData(0, _samples, _sampleRateHz, Math.Max(ChartMaxPoints, Math.Min(262144, _samples.Length)));
+                if (_refSamples != null && _refSamples.Length >= 16)
+                {
+                    WaveChart.SetLineData(1, _refSamples, _sampleRateHz, Math.Max(ChartMaxPoints, Math.Min(262144, _refSamples.Length)));
+                    WaveChart.SetLineVisible(1, true);
+                }
+                else
+                {
+                    WaveChart.ClearLine(1);
+                    WaveChart.SetLineVisible(1, false);
+                }
                 if (fitWaveform)
                 {
                     WaveChart.ZoomExtents();
@@ -1028,6 +1135,14 @@ namespace Enf.OcsFFT.App.Views
                 _ieee = IeeePulseMetrics.Analyze(_samples, _sampleRateHz, gateStart, gateEnd, _thresholds, refMode);
                 _spectral = IeeePulseMetrics.AnalyzeSpectralQuality(_samples, _sampleRateHz, gateStart, gateEnd);
             }
+
+            double freqHint = (_ieee != null && !double.IsNaN(_ieee.MeanFrequencyHz) && _ieee.MeanFrequencyHz > 0.0)
+                ? _ieee.MeanFrequencyHz
+                : ((_spectral != null && _spectral.IsValid) ? _spectral.FundamentalHz : double.NaN);
+            _sineFit = IeeePulseMetrics.AnalyzeSineFit(_samples, _sampleRateHz, gateStart, gateEnd, freqHint);
+            _dualChannel = (_refSamples != null && _refSamples.Length >= 16)
+                ? IeeePulseMetrics.AnalyzeDualChannel(_samples, _refSamples, _sampleRateHz, gateStart, gateEnd, freqHint)
+                : null;
 
             UpdateWaveformGuides();
             UpdateLeftMeasurements(_ieee, _spectral);
@@ -1267,6 +1382,71 @@ namespace Enf.OcsFFT.App.Views
                         SpectralMetaText.Text = "f\u2080 " + EngineeringFormat.Format(s.FundamentalHz, "Hz")
                             + " \u00b7 " + s.FftLength.ToString("N0", CultureInfo.InvariantCulture) + "-pt BH4";
                     }
+                }
+            }
+
+            // ---- R183: AC/DC Power, Step Settling, IEEE 1057 4-Param Sine-Fit & Dual-CH Transfer ----
+            if (SettlingTimeText != null)
+            {
+                SettlingTimeText.Text = double.IsNaN(r.SettlingTime2PctSeconds)
+                    ? "— (no settled step)"
+                    : FormatSeconds(r.SettlingTime2PctSeconds);
+            }
+            if (RippleFactorText != null)
+            {
+                RippleFactorText.Text = double.IsNaN(r.RippleFactorPercent)
+                    ? "AC-centered (Vdc \u2248 0 V)"
+                    : ("\u03b3 " + r.RippleFactorPercent.ToString("0.###", CultureInfo.InvariantCulture)
+                        + "% rms  \u00b7  " + r.RipplePpPercent.ToString("0.##", CultureInfo.InvariantCulture) + "% pp");
+            }
+            if (FormFactorDriftText != null)
+            {
+                string kfStr = double.IsNaN(r.FormFactor)
+                    ? "kf —"
+                    : ("kf " + r.FormFactor.ToString("0.####", CultureInfo.InvariantCulture));
+                string driftStr = EngineeringFormat.Format(r.DcDriftVoltsPerSec, "V/s");
+                FormFactorDriftText.Text = kfStr + "  \u00b7  Drift " + driftStr;
+            }
+            if (SineFitText != null)
+            {
+                if (_sineFit == null || !_sineFit.IsValid)
+                {
+                    SineFitText.Text = "—";
+                }
+                else
+                {
+                    SineFitText.Text = EngineeringFormat.Format(_sineFit.AmplitudePeak, "Vpk")
+                        + " \u2220" + _sineFit.PhaseDeg.ToString("0.##", CultureInfo.InvariantCulture) + "\u00b0"
+                        + " \u00b7 " + _sineFit.SinadDb.ToString("0.#", CultureInfo.InvariantCulture) + " dB ("
+                        + _sineFit.Enob.ToString("0.##", CultureInfo.InvariantCulture) + "b)";
+                }
+            }
+            if (DualChannelText != null)
+            {
+                int refSel = RefChannelCombo != null ? RefChannelCombo.SelectedIndex : 0;
+                if (refSel <= 0)
+                {
+                    DualChannelText.Text = "Select Ref above";
+                }
+                else if (_dualChannel == null || !_dualChannel.IsValid)
+                {
+                    DualChannelText.Text = "Ref channel has no data";
+                }
+                else
+                {
+                    string phiStr = double.IsNaN(_dualChannel.PhaseDiffDeg)
+                        ? "\u0394\u03c6 —"
+                        : ("\u0394\u03c6 " + _dualChannel.PhaseDiffDeg.ToString("+0.##;-0.##;0", CultureInfo.InvariantCulture) + "\u00b0");
+                    string dtStr = double.IsNaN(_dualChannel.SkewSeconds)
+                        ? ""
+                        : (" (" + (_dualChannel.SkewSeconds >= 0 ? "+" : "\u2212") + FormatSeconds(Math.Abs(_dualChannel.SkewSeconds)) + ")");
+                    string gainStr = double.IsNaN(_dualChannel.GainDb)
+                        ? ""
+                        : (" \u00b7 " + _dualChannel.GainDb.ToString("+0.##;-0.##;0.00", CultureInfo.InvariantCulture) + " dB");
+                    string corrStr = double.IsNaN(_dualChannel.CorrelationR)
+                        ? ""
+                        : (" \u00b7 r=" + _dualChannel.CorrelationR.ToString("0.###", CultureInfo.InvariantCulture));
+                    DualChannelText.Text = phiStr + dtStr + gainStr + corrStr;
                 }
             }
         }

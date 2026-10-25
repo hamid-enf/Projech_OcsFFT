@@ -1401,38 +1401,47 @@ int main(void)
                 t++;
                 off = (uint16_t)(off + 2 + b[off + 1]);
             }
-            if (t != 11) {
+            if (t != 14) {
                 ok = 0;
             } else {
-                uint8_t want[11] = { 0x01, 0x02, 0x03, 0x04, 0x05, 0x06,
-                                     0x40, 0x41, 0x42, 0x43, 0x44 };
-                for (i = 0; i < 11; i++) {
+                uint8_t want[14] = { 0x01, 0x02, 0x03, 0x04, 0x05, 0x06,
+                                     0x40, 0x41, 0x42, 0x43, 0x44,
+                                     0x45, 0x46, 0x47 };
+                for (i = 0; i < 14; i++) {
                     if (tags[i] != want[i]) {
                         ok = 0;
                     }
                 }
             }
-            check("info: descriptor TLVs ascending 01..06 then v2 40..44", ok);
+            check("info: descriptor TLVs ascending 01..06 then v2 40..47", ok);
             /* hw_caps (tag 0x04, index 3) now declares pwm + comp pair;
              * the pwm_outputs blob (index 8) is the board table verbatim:
              * 8 outputs x 4 B, PA8 first, PH10 (0x7A) last with WIDE32;
-             * R180 adds dac_count (0x43, index 9) and dac_pin_names (0x44, index 10). */
+             * R180 adds dac_count (0x43, index 9) and dac_pin_names (0x44, index 10);
+             * R183 adds la_count (0x45, index 11), la_pin_names (0x46, index 12),
+             * and la_groups (0x47, index 13). */
             check("info: hw_caps carries the R148 output bits + R151 pattern",
-                  t == 11 && b[offs[3] + 1] == 4u
+                  t == 14 && b[offs[3] + 1] == 4u
                   && (uint32_t)(b[offs[3] + 2] | (b[offs[3] + 3] << 8)
                       | ((uint32_t)b[offs[3] + 4] << 16)
                       | ((uint32_t)b[offs[3] + 5] << 24))
                      == (0x0Fu | ENF_CAPS_PWM | ENF_CAPS_PATTERN_PWM | ENF_CAPS_COMP_PAIR));
             check("info: pwm_outputs blob is the board table (32 B)",
-                  t == 11 && b[offs[8] + 1] == 32u
+                  t == 14 && b[offs[8] + 1] == 32u
                   && b[offs[8] + 2] == 1u && b[offs[8] + 4] == 0x08u
                   && b[offs[8] + 2 + 28] == 5u
                   && b[offs[8] + 2 + 30] == 0x7Au
                   && b[offs[8] + 2 + 31] == (ENF_PWM_FLAG_WIDE32 | ENF_PWM_FLAG_PATTERN));
             check("info: dac_count + dac_pin_names introduce PA4/PA5 hardware DAC channels",
-                  t == 11 && b[offs[9] + 1] == 1u && b[offs[9] + 2] == ENF_DAC_CHANNELS
+                  t == 14 && b[offs[9] + 1] == 1u && b[offs[9] + 2] == ENF_DAC_CHANNELS
                   && b[offs[10] + 1] == 7u
                   && memcmp(b + offs[10] + 2, "PA4\0PA5", 7) == 0);
+            check("info: R183 la_count + la_pin_names + la_groups advertise 7-pin Port H STM32H743 LA",
+                  t == 14 && b[offs[11] + 1] == 1u && b[offs[11] + 2] == ENF_BOARD_LA_LANES
+                  && ENF_BOARD_LA_LANES == 7u
+                  && b[offs[12] + 1] == 33u
+                  && memcmp(b + offs[12] + 2, "PH8\0PH9\0PH11\0PH12\0PH13\0PH14\0PH15", 33) == 0
+                  && b[offs[13] + 1] == 1u && b[offs[13] + 2] == ENF_LOGIC_GROUP_H);
         }
         /* R282a (the external audit's F-01, ASan-proven): a version
          * string of 17+ chars used to write 8 bytes past v[16] on

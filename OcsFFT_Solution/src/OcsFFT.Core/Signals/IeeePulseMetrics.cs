@@ -39,6 +39,43 @@ namespace Enf.OcsFFT.Core.Signals
         PeakMinMax = 1
     }
 
+    /// <summary>R183: Zero-phase DSP front-end conditioning modes for Measurement Suite.</summary>
+    public enum DspConditionMode
+    {
+        Raw = 0,
+        AcCoupled = 1,
+        ZeroPhaseLpfWide = 2,
+        ZeroPhaseLpfTight = 3,
+        ZeroPhaseNotch50Hz = 4,
+        ZeroPhaseNotch60Hz = 5
+    }
+
+    /// <summary>R183: IEEE Std 1057-2017 Clause 4.1 4-Parameter Matrix Least-Squares Sine-Fit report.</summary>
+    public sealed class IeeeSineFitReport
+    {
+        public bool IsValid;
+        public double FittedFrequencyHz;
+        public double AmplitudePeak;
+        public double AmplitudeRms;
+        public double PhaseDeg;
+        public double DcOffset;
+        public double ResidualRms;
+        public double SinadDb;
+        public double Enob;
+    }
+
+    /// <summary>R183: Dual-channel quadrature lock-in phase, propagation skew, gain, and correlation report.</summary>
+    public sealed class IeeeDualChannelReport
+    {
+        public bool IsValid;
+        public double ReferenceFrequencyHz;
+        public double PhaseDiffDeg;
+        public double SkewSeconds;
+        public double GainDb;
+        public double AmplitudeRatio;
+        public double CorrelationR;
+    }
+
     /// <summary>Sub-sample precision metrics of one complete active-edge cycle.</summary>
     public sealed class IeeeCycleRecord
     {
@@ -97,6 +134,16 @@ namespace Enf.OcsFFT.Core.Signals
         public double Rms;
         public double AcRms;
         public double CrestFactor;
+
+        // R183: IEEE AC/DC Power & Step-Response Metrology
+        public double MeanAbsRectified;
+        public double AcMeanAbsRectified;
+        public double FormFactor;
+        public double RippleFactorPercent;
+        public double RipplePpPercent;
+        public double DcDriftVoltsPerSec;
+        /// <summary>IEEE Std 181-2011 step settling time from 50% transition to within ±2% of Vamp around Vtop/Vbase.</summary>
+        public double SettlingTime2PctSeconds;
 
         // IEEE 1057 Exact Sub-Sample Integer-Period Moments (zero fractional-cycle leakage)
         public double CycleMean;
@@ -218,6 +265,35 @@ namespace Enf.OcsFFT.Core.Signals
             report.Rms = rms;
             report.AcRms = acRms;
             report.CrestFactor = rms > 1e-15 ? (peakAbs / rms) : 0.0;
+
+            // ---- R183: Rectified Mean, Form Factor, DC Ripple %, & OLS DC Drift (V/s) ----
+            double sumAbs = 0.0;
+            double sumAcAbs = 0.0;
+            double idxMean = 0.5 * (i0 + i1);
+            double sXX = 0.0;
+            double sXY = 0.0;
+            for (int i = i0; i <= i1; i++)
+            {
+                double v = samples[i];
+                if (double.IsNaN(v) || double.IsInfinity(v)) continue;
+                sumAbs += Math.Abs(v);
+                double dv = v - mean;
+                sumAcAbs += Math.Abs(dv);
+                double di = i - idxMean;
+                sXX += di * di;
+                sXY += di * dv;
+            }
+            double rectMean = sumAbs / validCount;
+            double acRectMean = sumAcAbs / validCount;
+            report.MeanAbsRectified = rectMean;
+            report.AcMeanAbsRectified = acRectMean;
+            report.FormFactor = acRectMean > 1e-12
+                ? (acRms / acRectMean)
+                : (rectMean > 1e-12 ? (rms / rectMean) : double.NaN);
+            double absDc = Math.Abs(mean);
+            report.RippleFactorPercent = absDc > 1e-6 ? (100.0 * acRms / absDc) : double.NaN;
+            report.RipplePpPercent = absDc > 1e-6 ? (100.0 * vpp / absDc) : double.NaN;
+            report.DcDriftVoltsPerSec = sXX > 0.0 ? ((sXY / sXX) * sampleRateHz) : 0.0;
 
             // ---- IEEE Std 181-2011 256-bin Bimodal State Level Extraction ----
             double vbase = vmin;
@@ -415,6 +491,16 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     report.MeanFallingSlewVoltsPerSec = (highV - lowV) / singleFall;
                 }
+                if (riseIdx.Count == 1)
+                {
+                    int endPlat = fallIdx.Count >= 1 && fallIdx[0] > riseIdx[0] ? fallIdx[0] : i1;
+                    report.SettlingTime2PctSeconds = ComputeSettlingSeconds(samples, riseIdx[0], riseTime[0], endPlat, refHi, 0.02 * (refHi - refLo), sampleRateHz);
+                }
+                else if (fallIdx.Count == 1)
+                {
+                    int endPlat = riseIdx.Count >= 1 && riseIdx[0] > fallIdx[0] ? riseIdx[0] : i1;
+                    report.SettlingTime2PctSeconds = ComputeSettlingSeconds(samples, fallIdx[0], fallTime[0], endPlat, refLo, 0.02 * (refHi - refLo), sampleRateHz);
+                }
                 return report;
             }
 
@@ -441,6 +527,9 @@ namespace Enf.OcsFFT.Core.Signals
             int slewPosN = 0;
             double sumSlewNeg = 0.0;
             int slewNegN = 0;
+            double sumSettle = 0.0;
+            int settleN = 0;
+            double settleBand = 0.02 * Math.Max(1e-12, refHi - refLo);
             double sumD1Total = 0.0;
             double sumD2Total = 0.0;
             double sumSpanSamples = 0.0;
@@ -570,10 +659,24 @@ namespace Enf.OcsFFT.Core.Signals
                     sumSlewNeg += slewNeg;
                     slewNegN++;
                 }
+                if (hasSec)
+                {
+                    double targetLevel = risingAnchor ? refHi : refLo;
+                    double ts = ComputeSettlingSeconds(samples, aIdx, aT, bIdx, targetLevel, settleBand, sampleRateHz);
+                    if (!double.IsNaN(ts))
+                    {
+                        sumSettle += ts;
+                        settleN++;
+                    }
+                }
             }
 
             int cycN = report.Cycles.Count;
             report.CycleCount = cycN;
+            if (settleN > 0)
+            {
+                report.SettlingTime2PctSeconds = sumSettle / settleN;
+            }
             if (cycN > 0)
             {
                 report.MeanPeriodSeconds = sumPeriod / cycN;
@@ -925,6 +1028,10 @@ namespace Enf.OcsFFT.Core.Signals
                 StartIndex = i0,
                 EndIndex = i1,
                 SampleCount = 0,
+                FormFactor = double.NaN,
+                RippleFactorPercent = double.NaN,
+                RipplePpPercent = double.NaN,
+                SettlingTime2PctSeconds = double.NaN,
                 CycleMean = double.NaN,
                 CycleRms = double.NaN,
                 CycleAcRms = double.NaN,
@@ -1034,6 +1141,437 @@ namespace Enf.OcsFFT.Core.Signals
 
             double dt = (InterpolateCrossing(x, stepLo, lowV) - InterpolateCrossing(x, stepHi, highV)) / fs;
             return dt >= 0.0 ? dt : double.NaN;
+        }
+
+        private static double ComputeSettlingSeconds(double[] x, int edgeIdx, double edgeMidTime, int plateauEndIdx, double targetLevel, double tolVolts, double fs)
+        {
+            if (x == null || !(tolVolts > 0.0) || !(fs > 0.0)) return double.NaN;
+            int guardEnd = plateauEndIdx - Math.Max(1, (plateauEndIdx - edgeIdx) / 10);
+            if (guardEnd <= edgeIdx + 1 || guardEnd >= x.Length) return double.NaN;
+            if (Math.Abs(x[guardEnd] - targetLevel) > tolVolts) return double.NaN;
+
+            int lastOut = -1;
+            for (int i = guardEnd - 1; i >= edgeIdx; i--)
+            {
+                if (Math.Abs(x[i] - targetLevel) > tolVolts)
+                {
+                    lastOut = i;
+                    break;
+                }
+            }
+            if (lastOut < 0) return 0.0;
+            if (lastOut + 1 >= x.Length) return double.NaN;
+
+            double err0 = Math.Abs(x[lastOut] - targetLevel);
+            double err1 = Math.Abs(x[lastOut + 1] - targetLevel);
+            double denom = err0 - err1;
+            double frac = denom > 1e-30 ? Math.Max(0.0, Math.Min(1.0, (err0 - tolVolts) / denom)) : 1.0;
+            double settleSample = lastOut + frac;
+            double dt = (settleSample - edgeMidTime) / fs;
+            return dt >= 0.0 ? dt : 0.0;
+        }
+
+        /// <summary>R183: Zero-phase DSP front-end conditioning (Welford AC coupling, 4th-order zero-phase
+        /// forward-backward Butterworth LPF with odd-symmetric mirror boundary padding, and zero-phase 50/60 Hz notch).</summary>
+        public static double[] ConditionWave(double[] raw, double sampleRateHz, DspConditionMode mode)
+        {
+            if (raw == null) return null;
+            int n = raw.Length;
+            if (n == 0 || mode == DspConditionMode.Raw || !(sampleRateHz > 0.0)) return raw;
+
+            var y = new double[n];
+            if (mode == DspConditionMode.AcCoupled)
+            {
+                double mean = 0.0;
+                int cnt = 0;
+                for (int i = 0; i < n; i++)
+                {
+                    double v = raw[i];
+                    if (double.IsNaN(v) || double.IsInfinity(v)) continue;
+                    cnt++;
+                    mean += (v - mean) / cnt;
+                }
+                for (int i = 0; i < n; i++) y[i] = raw[i] - mean;
+                return y;
+            }
+
+            if (n < 8)
+            {
+                Array.Copy(raw, y, n);
+                return y;
+            }
+
+            double b0, b1, b2, a1, a2;
+            if (mode == DspConditionMode.ZeroPhaseLpfWide || mode == DspConditionMode.ZeroPhaseLpfTight)
+            {
+                double fc = mode == DspConditionMode.ZeroPhaseLpfWide ? (0.10 * sampleRateHz) : (0.02 * sampleRateHz);
+                ComputeButterworthLpfBiquad(fc, sampleRateHz, out b0, out b1, out b2, out a1, out a2);
+            }
+            else
+            {
+                double fNotch = mode == DspConditionMode.ZeroPhaseNotch60Hz ? 60.0 : 50.0;
+                if (fNotch >= 0.48 * sampleRateHz)
+                {
+                    Array.Copy(raw, y, n);
+                    return y;
+                }
+                ComputeNotchBiquad(fNotch, sampleRateHz, 30.0, out b0, out b1, out b2, out a1, out a2);
+            }
+
+            return ZeroPhaseFiltFilt(raw, b0, b1, b2, a1, a2);
+        }
+
+        private static void ComputeButterworthLpfBiquad(double fcHz, double fsHz, out double b0, out double b1, out double b2, out double a1, out double a2)
+        {
+            double ratio = Math.Max(1e-4, Math.Min(0.45, fcHz / fsHz));
+            double k = Math.Tan(Math.PI * ratio);
+            double k2 = k * k;
+            double root2k = 1.4142135623730951 * k;
+            double norm = 1.0 / (1.0 + root2k + k2);
+            b0 = k2 * norm;
+            b1 = 2.0 * b0;
+            b2 = b0;
+            a1 = 2.0 * (k2 - 1.0) * norm;
+            a2 = (1.0 - root2k + k2) * norm;
+        }
+
+        private static void ComputeNotchBiquad(double f0Hz, double fsHz, double q, out double b0, out double b1, out double b2, out double a1, out double a2)
+        {
+            double w0 = 2.0 * Math.PI * (f0Hz / fsHz);
+            double cosW = Math.Cos(w0);
+            double alpha = Math.Sin(w0) / (2.0 * Math.Max(1.0, q));
+            double norm = 1.0 / (1.0 + alpha);
+            b0 = norm;
+            b1 = -2.0 * cosW * norm;
+            b2 = norm;
+            a1 = -2.0 * cosW * norm;
+            a2 = (1.0 - alpha) * norm;
+        }
+
+        private static double[] ZeroPhaseFiltFilt(double[] x, double b0, double b1, double b2, double a1, double a2)
+        {
+            int n = x.Length;
+            int pad = Math.Min(n - 1, 48);
+            int m = n + 2 * pad;
+            var buf = new double[m];
+            double x0 = x[0];
+            double xLast = x[n - 1];
+            for (int i = 0; i < pad; i++) buf[i] = 2.0 * x0 - x[pad - i];
+            Array.Copy(x, 0, buf, pad, n);
+            for (int i = 0; i < pad; i++) buf[pad + n + i] = 2.0 * xLast - x[n - 2 - i];
+
+            // Steady-state step initialization prevents startup transient
+            double sumDen = 1.0 + a1 + a2;
+            double dcGain = Math.Abs(sumDen) > 1e-12 ? ((b0 + b1 + b2) / sumDen) : 1.0;
+
+            // Forward pass (Direct Form II Transposed)
+            double z1 = (dcGain - b0) * buf[0];
+            double z2 = (b2 - dcGain * a2) * buf[0];
+            for (int i = 0; i < m; i++)
+            {
+                double xi = buf[i];
+                double yi = b0 * xi + z1;
+                z1 = b1 * xi - a1 * yi + z2;
+                z2 = b2 * xi - a2 * yi;
+                buf[i] = yi;
+            }
+
+            // Backward pass -> exact zero phase (0.0 rad phase shift across all frequencies)
+            z1 = (dcGain - b0) * buf[m - 1];
+            z2 = (b2 - dcGain * a2) * buf[m - 1];
+            for (int i = m - 1; i >= 0; i--)
+            {
+                double xi = buf[i];
+                double yi = b0 * xi + z1;
+                z1 = b1 * xi - a1 * yi + z2;
+                z2 = b2 * xi - a2 * yi;
+                buf[i] = yi;
+            }
+
+            var outArr = new double[n];
+            Array.Copy(buf, pad, outArr, 0, n);
+            return outArr;
+        }
+
+        /// <summary>R183: IEEE Std 1057-2017 Clause 4.1 4-Parameter Matrix Least-Squares Sine-Fit
+        /// (solves x[n] = A*cos(w*u_n) + B*sin(w*u_n) + C with golden-section frequency refinement).</summary>
+        public static IeeeSineFitReport AnalyzeSineFit(double[] samples, double sampleRateHz, int i0, int i1, double freqHintHz)
+        {
+            var empty = new IeeeSineFitReport
+            {
+                IsValid = false,
+                FittedFrequencyHz = double.NaN,
+                AmplitudePeak = double.NaN,
+                AmplitudeRms = double.NaN,
+                PhaseDeg = double.NaN,
+                DcOffset = double.NaN,
+                ResidualRms = double.NaN,
+                SinadDb = double.NaN,
+                Enob = double.NaN
+            };
+            if (samples == null || !(sampleRateHz > 0.0)) return empty;
+            if (i0 < 0) i0 = 0;
+            if (i1 >= samples.Length) i1 = samples.Length - 1;
+            int span = i1 - i0 + 1;
+            if (span < 16) return empty;
+
+            // Cap matrix fit at 16,384 samples for crisp <2 ms interactive response
+            int stride = span > 16384 ? ((span + 16383) / 16384) : 1;
+            int m = (span + stride - 1) / stride;
+            double effFs = sampleRateHz / stride;
+
+            if (double.IsNaN(freqHintHz) || freqHintHz <= 0.0 || freqHintHz >= 0.49 * sampleRateHz)
+            {
+                IeeeSpectralReport spec = AnalyzeSpectralQuality(samples, sampleRateHz, i0, i1);
+                if (spec != null && spec.IsValid && spec.FundamentalHz > 0.0)
+                {
+                    freqHintHz = spec.FundamentalHz;
+                }
+                else
+                {
+                    return empty;
+                }
+            }
+            if (freqHintHz >= 0.49 * effFs) return empty;
+
+            double df = Math.Max(0.5 * sampleRateHz / span, 0.02 * freqHintHz);
+            double fLo = Math.Max(1e-3, freqHintHz - df);
+            double fHi = Math.Min(0.485 * effFs, freqHintHz + df);
+            const double invPhi = 0.6180339887498949;
+
+            double f1 = fHi - invPhi * (fHi - fLo);
+            double f2 = fLo + invPhi * (fHi - fLo);
+            double a, b, c;
+            double ssr1 = Solve3ParamSineFit(samples, i0, stride, m, effFs, f1, out a, out b, out c);
+            double ssr2 = Solve3ParamSineFit(samples, i0, stride, m, effFs, f2, out a, out b, out c);
+
+            for (int iter = 0; iter < 28; iter++)
+            {
+                if (ssr1 < ssr2)
+                {
+                    fHi = f2;
+                    f2 = f1;
+                    ssr2 = ssr1;
+                    f1 = fHi - invPhi * (fHi - fLo);
+                    ssr1 = Solve3ParamSineFit(samples, i0, stride, m, effFs, f1, out a, out b, out c);
+                }
+                else
+                {
+                    fLo = f1;
+                    f1 = f2;
+                    ssr1 = ssr2;
+                    f2 = fLo + invPhi * (fHi - fLo);
+                    ssr2 = Solve3ParamSineFit(samples, i0, stride, m, effFs, f2, out a, out b, out c);
+                }
+            }
+
+            double fBest = 0.5 * (fLo + fHi);
+            double ssrBest = Solve3ParamSineFit(samples, i0, stride, m, effFs, fBest, out a, out b, out c);
+            if (double.IsInfinity(ssrBest) || double.IsNaN(ssrBest)) return empty;
+
+            double ampPeak = Math.Sqrt(a * a + b * b);
+            if (!(ampPeak > 1e-12)) return empty;
+
+            double ampRms = ampPeak / 1.4142135623730951;
+            double resRms = Math.Sqrt(Math.Max(0.0, ssrBest / m));
+            double sinadDb = resRms > 1e-18 ? (20.0 * Math.Log10(ampRms / resRms)) : 140.0;
+            if (sinadDb > 140.0) sinadDb = 140.0;
+            double enob = Math.Max(0.0, (sinadDb - IdealQuantizationOffsetDb) / IdealDbPerBit);
+
+            // Convert centered phase back to gate start t = i0 / fs
+            double halfCenter = 0.5 * (m - 1);
+            double wRadPerSample = 2.0 * Math.PI * fBest / effFs;
+            // x[k] = A*cos(w*(k - kc)) + B*sin(w*(k - kc)) = R*sin(w*(k - kc) + phi_c) where sin(phi_c)=A/R, cos(phi_c)=B/R
+            double phiCenter = Math.Atan2(a, b);
+            double phiStart = phiCenter - wRadPerSample * halfCenter;
+            double phaseDeg = (phiStart * 180.0 / Math.PI) % 360.0;
+            if (phaseDeg > 180.0) phaseDeg -= 360.0;
+            if (phaseDeg <= -180.0) phaseDeg += 360.0;
+
+            return new IeeeSineFitReport
+            {
+                IsValid = true,
+                FittedFrequencyHz = fBest,
+                AmplitudePeak = ampPeak,
+                AmplitudeRms = ampRms,
+                PhaseDeg = phaseDeg,
+                DcOffset = c,
+                ResidualRms = resRms,
+                SinadDb = sinadDb,
+                Enob = enob
+            };
+        }
+
+        private static double Solve3ParamSineFit(double[] x, int i0, int stride, int m, double effFs, double freqHz, out double a, out double b, out double c)
+        {
+            a = 0.0;
+            b = 0.0;
+            c = 0.0;
+            double w = 2.0 * Math.PI * freqHz / effFs;
+            double kc = 0.5 * (m - 1);
+
+            double sCC = 0.0, sCS = 0.0, sC1 = 0.0;
+            double sSS = 0.0, sS1 = 0.0;
+            double sYC = 0.0, sYS = 0.0, sY1 = 0.0;
+
+            // Trigonometric recurrence around center kc avoids O(M) sin/cos calls!
+            double theta0 = -w * kc;
+            double cosT = Math.Cos(theta0);
+            double sinT = Math.Sin(theta0);
+            double cosW = Math.Cos(w);
+            double sinW = Math.Sin(w);
+
+            for (int k = 0; k < m; k++)
+            {
+                double y = x[i0 + k * stride];
+                sCC += cosT * cosT;
+                sCS += cosT * sinT;
+                sC1 += cosT;
+                sSS += sinT * sinT;
+                sS1 += sinT;
+                sYC += y * cosT;
+                sYS += y * sinT;
+                sY1 += y;
+
+                double nextCos = cosT * cosW - sinT * sinW;
+                double nextSin = sinT * cosW + cosT * sinW;
+                cosT = nextCos;
+                sinT = nextSin;
+            }
+
+            double n = m;
+            // Solve symmetric 3x3 normal system M * [a, b, c]^T = rhs via Cramer's / cofactor inversion
+            double m00 = sCC, m01 = sCS, m02 = sC1;
+            double m11 = sSS, m12 = sS1, m22 = n;
+
+            double c00 = m11 * m22 - m12 * m12;
+            double c01 = -(m01 * m22 - m12 * m02);
+            double c02 = m01 * m12 - m11 * m02;
+            double det = m00 * c00 + m01 * c01 + m02 * c02;
+            if (Math.Abs(det) <= 1e-18) return double.PositiveInfinity;
+
+            double c11 = m00 * m22 - m02 * m02;
+            double c12 = -(m00 * m12 - m01 * m02);
+            double c22 = m00 * m11 - m01 * m01;
+            double invDet = 1.0 / det;
+
+            a = (c00 * sYC + c01 * sYS + c02 * sY1) * invDet;
+            b = (c01 * sYC + c11 * sYS + c12 * sY1) * invDet;
+            c = (c02 * sYC + c12 * sYS + c22 * sY1) * invDet;
+
+            // Compute exact residual sum of squares in a second recurrence pass (cancellation-free)
+            cosT = Math.Cos(theta0);
+            sinT = Math.Sin(theta0);
+            double ssr = 0.0;
+            for (int k = 0; k < m; k++)
+            {
+                double r = x[i0 + k * stride] - (a * cosT + b * sinT + c);
+                ssr += r * r;
+                double nextCos = cosT * cosW - sinT * sinW;
+                double nextSin = sinT * cosW + cosT * sinW;
+                cosT = nextCos;
+                sinT = nextSin;
+            }
+            return ssr;
+        }
+
+        /// <summary>R183: Dual-channel transfer metrology (quadrature lock-in phase difference Δφ°,
+        /// propagation delay Δt, AC RMS gain in dB, and Pearson correlation coefficient r).</summary>
+        public static IeeeDualChannelReport AnalyzeDualChannel(double[] primary, double[] reference, double sampleRateHz, int i0, int i1, double freqHintHz)
+        {
+            var empty = new IeeeDualChannelReport
+            {
+                IsValid = false,
+                ReferenceFrequencyHz = double.NaN,
+                PhaseDiffDeg = double.NaN,
+                SkewSeconds = double.NaN,
+                GainDb = double.NaN,
+                AmplitudeRatio = double.NaN,
+                CorrelationR = double.NaN
+            };
+            if (primary == null || reference == null || !(sampleRateHz > 0.0)) return empty;
+            int maxEnd = Math.Min(primary.Length, reference.Length) - 1;
+            if (i0 < 0) i0 = 0;
+            if (i1 > maxEnd) i1 = maxEnd;
+            int n = i1 - i0 + 1;
+            if (n < 16) return empty;
+
+            double meanX = 0.0, meanY = 0.0;
+            for (int i = i0; i <= i1; i++)
+            {
+                meanX += primary[i];
+                meanY += reference[i];
+            }
+            meanX /= n;
+            meanY /= n;
+
+            double varX = 0.0, varY = 0.0, covXY = 0.0;
+            for (int i = i0; i <= i1; i++)
+            {
+                double dx = primary[i] - meanX;
+                double dy = reference[i] - meanY;
+                varX += dx * dx;
+                varY += dy * dy;
+                covXY += dx * dy;
+            }
+            double rmsX = Math.Sqrt(varX / n);
+            double rmsY = Math.Sqrt(varY / n);
+            double denom = Math.Sqrt(varX * varY);
+            double corrR = denom > 1e-18 ? Math.Max(-1.0, Math.Min(1.0, covXY / denom)) : double.NaN;
+            double ratio = rmsY > 1e-12 ? (rmsX / rmsY) : double.NaN;
+            double gainDb = (!double.IsNaN(ratio) && ratio > 1e-12) ? (20.0 * Math.Log10(ratio)) : double.NaN;
+
+            double f0 = freqHintHz;
+            if (double.IsNaN(f0) || f0 <= 0.0 || f0 >= 0.49 * sampleRateHz)
+            {
+                IeeeSpectralReport sp = AnalyzeSpectralQuality(reference, sampleRateHz, i0, i1);
+                if (sp != null && sp.IsValid && sp.FundamentalHz > 0.0) f0 = sp.FundamentalHz;
+            }
+
+            double phaseDeg = double.NaN;
+            double skewSec = double.NaN;
+            if (!double.IsNaN(f0) && f0 > 0.0 && f0 < 0.49 * sampleRateHz && rmsX > 1e-12 && rmsY > 1e-12)
+            {
+                // Windowed quadrature lock-in projection over an integer cycle count (or Hann-weighted span)
+                double w = 2.0 * Math.PI * f0 / sampleRateHz;
+                double cosW = Math.Cos(w);
+                double sinW = Math.Sin(w);
+                double cosT = 1.0, sinT = 0.0;
+                double ix = 0.0, qx = 0.0, iy = 0.0, qy = 0.0;
+                for (int k = 0; k < n; k++)
+                {
+                    double win = 0.5 - 0.5 * Math.Cos(2.0 * Math.PI * k / (n - 1));
+                    double dx = (primary[i0 + k] - meanX) * win;
+                    double dy = (reference[i0 + k] - meanY) * win;
+                    ix += dx * cosT;
+                    qx -= dx * sinT;
+                    iy += dy * cosT;
+                    qy -= dy * sinT;
+                    double nc = cosT * cosW - sinT * sinW;
+                    double ns = sinT * cosW + cosT * sinW;
+                    cosT = nc;
+                    sinT = ns;
+                }
+                // Cross-phasor Z = P_x * conj(P_y) -> angle(Z) = phi_primary - phi_reference
+                double crossRe = ix * iy + qx * qy;
+                double crossIm = qx * iy - ix * qy;
+                if (crossRe * crossRe + crossIm * crossIm > 1e-24)
+                {
+                    phaseDeg = Math.Atan2(crossIm, crossRe) * (180.0 / Math.PI);
+                    skewSec = -(phaseDeg / 360.0) / f0; // positive skew = primary delayed relative to reference
+                }
+            }
+
+            return new IeeeDualChannelReport
+            {
+                IsValid = true,
+                ReferenceFrequencyHz = f0,
+                PhaseDiffDeg = phaseDeg,
+                SkewSeconds = skewSec,
+                GainDb = gainDb,
+                AmplitudeRatio = ratio,
+                CorrelationR = corrR
+            };
         }
     }
 }

@@ -77,11 +77,36 @@
 
                     <Rectangle Width="1" Height="16" Margin="8,0,8,0" VerticalAlignment="Center" Fill="#FF363C4D" />
                     <TextBlock Text="Gate:" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}" />
-                    <ComboBox x:Name="GateModeCombo" Width="126" Height="26" Margin="4,0,8,0"
+                    <ComboBox x:Name="GateModeCombo" Width="120" Height="26" Margin="4,0,6,0"
                               SelectionChanged="OnGateModeChanged"
                               ToolTip="Full Record analyzes all captured samples; Zoom Window gates every IEEE metric, spectral SINAD/ENOB, histogram, and jitter calculation to the visible WaveChart X-axis span.">
                         <ComboBoxItem Content="Full Record" IsSelected="True" />
                         <ComboBoxItem Content="Zoom Window" />
+                    </ComboBox>
+
+                    <TextBlock Text="DSP:" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}" />
+                    <ComboBox x:Name="DspModeCombo" Width="146" Height="26" Margin="4,0,6,0"
+                              SelectionChanged="OnDspModeChanged"
+                              ToolTip="Zero-Phase Front-End Conditioning (filtfilt forward-backward Butterworth/Notch preserves 0.0 s edge group delay!).">
+                        <ComboBoxItem Content="Raw (Direct)" IsSelected="True" />
+                        <ComboBoxItem Content="AC Coupled (−DC)" />
+                        <ComboBoxItem Content="Zero-Phase LPF (0.1·fs)" />
+                        <ComboBoxItem Content="Zero-Phase LPF (0.02·fs)" />
+                        <ComboBoxItem Content="50 Hz Hum Notch" />
+                        <ComboBoxItem Content="60 Hz Hum Notch" />
+                    </ComboBox>
+
+                    <TextBlock Text="Ref:" VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextDim}" />
+                    <ComboBox x:Name="RefChannelCombo" Width="118" Height="26" Margin="4,0,8,0"
+                              SelectionChanged="OnRefChannelChanged"
+                              ToolTip="Dual-Channel Quadrature Lock-In Reference: measures Phase Δφ°, Propagation Skew Δt, Gain (dB), and Correlation r against a reference channel.">
+                        <ComboBoxItem Content="Off" IsSelected="True" />
+                        <ComboBoxItem Content="Scope Tap CH1" />
+                        <ComboBoxItem Content="Scope Tap CH2" />
+                        <ComboBoxItem Content="Scope Tap CH3" />
+                        <ComboBoxItem Content="Scope Tap CH4" />
+                        <ComboBoxItem Content=".enfcap Next CH" />
+                        <ComboBoxItem Content="Demo −45° Ref" />
                     </ComboBox>
 
                     <CheckBox x:Name="ThresholdGuidesCheck" Content="Guides" IsChecked="True"
@@ -324,6 +349,42 @@
 
                                 <TextBlock Grid.Row="3" Text="Carrier / FFT:" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2" />
                                 <TextBlock Grid.Row="3" Grid.Column="1" x:Name="SpectralMetaText" FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" Text="—" Margin="0,2" TextWrapping="Wrap" />
+                            </Grid>
+                        </GroupBox>
+
+                        <GroupBox x:Name="AcDcDspGroup" Header="AC / DC POWER, SETTLING &amp; SINE-FIT (IEEE 181 / 1057)" Margin="0,10,0,0">
+                            <Grid Margin="2,4,2,2">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="98" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+
+                                <TextBlock Grid.Row="0" Text="Settling (±2%):" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2"
+                                           ToolTip="IEEE Std 181-2011 step settling time from 50% transition crossing until waveform remains inside ±2% of Vamp around Vtop/Vbase." />
+                                <TextBlock Grid.Row="0" Grid.Column="1" x:Name="SettlingTimeText" FontFamily="Consolas" Foreground="#FF7EE8FA" Text="—" Margin="0,2" TextWrapping="Wrap" />
+
+                                <TextBlock Grid.Row="1" Text="DC Ripple / γ:" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2"
+                                           ToolTip="Power-rail AC ripple factor γ = Vac,rms / |Vdc| (%) and peak-to-peak ripple Vpp / |Vdc| (%)." />
+                                <TextBlock Grid.Row="1" Grid.Column="1" x:Name="RippleFactorText" FontFamily="Consolas" Text="—" Margin="0,2" TextWrapping="Wrap" />
+
+                                <TextBlock Grid.Row="2" Text="Form / Drift:" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2"
+                                           ToolTip="AC Form Factor kf = Vrms / Vrect (1.1107 = sine, 1.000 = square, 1.1547 = triangle) and OLS linear DC drift slope (V/s)." />
+                                <TextBlock Grid.Row="2" Grid.Column="1" x:Name="FormFactorDriftText" FontFamily="Consolas" Text="—" Margin="0,2" TextWrapping="Wrap" />
+
+                                <TextBlock Grid.Row="3" Text="1057 Sine-Fit:" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2"
+                                           ToolTip="IEEE Std 1057-2017 Clause 4.1 4-Parameter Matrix Least-Squares Sine-Fit (accurate even on non-integer short gates without FFT leakage)." />
+                                <TextBlock Grid.Row="3" Grid.Column="1" x:Name="SineFitText" FontFamily="Consolas" Foreground="#FF8CE99A" Text="—" Margin="0,2" TextWrapping="Wrap" />
+
+                                <TextBlock Grid.Row="4" Text="Dual-CH Δφ/Δt:" Foreground="{DynamicResource Brush.TextDim}" Margin="0,2"
+                                           ToolTip="Quadrature lock-in Phase Difference Δφ°, Propagation Delay Δt, Gain (dB), and Pearson Correlation r vs selected Reference channel." />
+                                <TextBlock Grid.Row="4" Grid.Column="1" x:Name="DualChannelText" FontFamily="Consolas" Foreground="#FFFFC068" Text="Select Ref above" Margin="0,2" TextWrapping="Wrap" />
                             </Grid>
                         </GroupBox>
 

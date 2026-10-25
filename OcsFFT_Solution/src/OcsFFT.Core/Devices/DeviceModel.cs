@@ -180,6 +180,16 @@ namespace Enf.OcsFFT.Core.Devices
         /// <summary>R180: NUL-separated DAC output pin labels reported by the
         /// board in GET_INFO (tag 0x44, e.g. PA4, PA5).</summary>
         public List<string> DacPinNames = new List<string>();
+        /// <summary>R183: hardware Logic Analyzer digital input lane count
+        /// reported by the board in GET_INFO (tag 0x45: 7 on STM32H743 single-port
+        /// Port H; 16+ on future FPGA boards).</summary>
+        public int LaChannelCount = 7;
+        /// <summary>R183: NUL-separated Logic Analyzer input pin labels reported
+        /// by the board in GET_INFO (tag 0x46, e.g. PH8, PH9, PH11..PH15).</summary>
+        public List<string> LaPinNames = new List<string>();
+        /// <summary>R183: bitmask of hardware digital capture groups supported by
+        /// the connected board (tag 0x47: 0x01 = Port H only on STM32H743).</summary>
+        public int LaSupportedGroups = 0x01;
         /// <summary>True = a stored-data replay device (FileBackend). Replay
         /// is the free-SKU on-ramp (A5) — the licensing acquisition policy
         /// never gates it. Live sources (simulation now, hardware in 2.6)

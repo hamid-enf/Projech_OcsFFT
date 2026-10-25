@@ -226,6 +226,20 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o,
                                    ENF_TAG_DAC_PIN_NAMES,
                                    (const uint8_t *)"PA4\0PA5", 7));
+        /* R183: advertise this board's real digital Logic Analyzer topology
+         * (7 single-port Port H pins PH8,PH9,PH11..PH15, group mask 0x01) so
+         * the host auto-detects 7 active lanes on STM32H743 and scales
+         * seamlessly to 16+ lanes when connected to a future FPGA board. */
+        v[0] = (uint8_t)ENF_BOARD_LA_LANES;
+        o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o,
+                                   ENF_TAG_LA_COUNT, v, 1));
+        o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o,
+                                   ENF_TAG_LA_PIN_NAMES,
+                                   (const uint8_t *)"PH8\0PH9\0PH11\0PH12\0PH13\0PH14\0PH15",
+                                   33));
+        v[0] = (uint8_t)ENF_BOARD_LA_GROUPS;
+        o = (uint16_t)(o + ENF_Tlv(b + o, ENF_RESP_BUF - o,
+                                   ENF_TAG_LA_GROUPS, v, 1));
         break;
     }
 

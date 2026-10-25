@@ -25302,7 +25302,7 @@ def check_r166_sdram_section():
                 problems.append("triage_log could not place error.txt's errors "
                                 "— the log's paths no longer resolve")
         fixture = ("D:\\Projech_OcsFFT\\git4\\OcsFFT_Solution\\src\\OcsFFT.Transport"
-                   "\\EnfDevice.cs(2488,29): error CS0111: Type 'EnfDevice' already "
+                   "\\EnfDevice.cs(2531,29): error CS0111: Type 'EnfDevice' already "
                    "defines a member called 'ReadU32' with the same parameter types\n")
         probe = os.path.join(ROOT, "tools", "_triage_fixture.log")
         try:
@@ -37922,7 +37922,9 @@ def check_r118_dac_sync():
             # cards (Port D disarm latch, DMAMUX1 TIM4_UP/TIM4_CH1, 2-bit masks)
             # R179: 248 host cards (8192-word LOGIC_BLOCK scan + 1024B resp/cache)
             # R180: 249 host cards (+1 GET_INFO v2 DAC_COUNT/DAC_PIN_NAMES card)
-            if r.returncode != 0 or "249/249" not in out or "161/161" not in out:
+            # R183: 250 host cards (+1 GET_INFO v2 LA_COUNT/PIN_NAMES/GROUPS card) and
+            #       163 port-stub cards (7-pin Port H 1-byte GPIOH->IDR+1 65,504-sample DMA)
+            if r.returncode != 0 or "250/250" not in out or "163/163" not in out:
                 problems.append("the firmware battery is not green:\n%s" % out[-2000:])
         except Exception as ex:
             problems.append("the firmware battery crashed: %r" % (ex,))
@@ -40929,6 +40931,72 @@ def check_r182_la_mso_ieee():
     return problems
 
 
+def check_r183_bench_upgrade():
+    """R183 (0.1.303 == R282.303): 7-pin single-port Port H LA auto-detection & 65,504-sample 1-byte DMA, Signal Lab universal multi-layer mixer & FM DAC LUT closure, Digital Output disarmed-by-default explicit motor pin safety, MSO V/div ComboBox readability, and IEEE 181/1057 AC/DC/DSP & 4-parameter Sine-Fit."""
+    problems = []
+
+    # 1. Firmware + Host 7-pin Port H auto-detection & 65,504-sample 1-byte DMA
+    enf_h = read_text(os.path.join(ROOT, "firmware", "enf", "enf.h")).decode("utf-8-sig")
+    stm32_c = read_text(os.path.join(ROOT, "firmware", "enf", "enf_stm32_port.c")).decode("utf-8-sig")
+    laws_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "LogicLaws.cs")).decode("utf-8-sig")
+    la_xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "LogicAnalyzerWindow.xaml")).decode("utf-8-sig")
+    if "ENF_TAG_LA_COUNT" not in enf_h or "ENF_TAG_LA_PIN_NAMES" not in enf_h or "ENF_TAG_LA_GROUPS" not in enf_h:
+        problems.append("R183: firmware/enf/enf.h missing ENF_TAG_LA_COUNT / ENF_TAG_LA_PIN_NAMES / ENF_TAG_LA_GROUPS")
+    if "LA_PORT_SAMPLES_H1B" not in stm32_c or "DMA_PDATAALIGN_BYTE" not in stm32_c:
+        problems.append("R183: firmware/enf/enf_stm32_port.c missing LA_PORT_SAMPLES_H1B or DMA_PDATAALIGN_BYTE")
+    if "DetectedBoardLanes(" not in laws_cs or "BoardDepthCeiling(" not in laws_cs:
+        problems.append("R183: LogicLaws.cs missing DetectedBoardLanes or BoardDepthCeiling")
+    if 'x:Name="BoardLaCapabilityBadge"' not in la_xaml or 'x:Name="SyncBoardLaCapsButton"' not in la_xaml:
+        problems.append("R183: LogicAnalyzerWindow.xaml missing BoardLaCapabilityBadge or SyncBoardLaCapsButton")
+
+    # 2. Signal Lab universal multi-layer arbitrary-kind mixer + FM DAC circular continuity
+    rec_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "SignalRecipe.cs")).decode("utf-8-sig")
+    dac_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "SignalLabDacPlanner.cs")).decode("utf-8-sig")
+    sl_xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "SignalLabWindow.xaml")).decode("utf-8-sig")
+    if "public sealed class SignalLayerRecipe" not in rec_cs or "LayeredSampleSource" not in rec_cs:
+        problems.append("R183: SignalRecipe.cs missing SignalLayerRecipe or LayeredSampleSource")
+    if "ApplySampleRateRecursive(r.Layers[i].Recipe, fs)" not in dac_cs:
+        problems.append("R183: SignalLabDacPlanner.cs missing multi-layer frequency recursion")
+    if 'x:Name="SignalLayerMixerBorder"' not in sl_xaml or "Stack FM + ASK" not in sl_xaml:
+        problems.append("R183: SignalLabWindow.xaml missing SignalLayerMixerBorder or Stack FM + ASK quick build")
+
+    # 3. Digital Output motor safety gate & explicit pin allocation
+    mp_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Motion", "MotorPlanner.cs")).decode("utf-8-sig")
+    dm_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "DigitalScopeWindow.Motors.cs")).decode("utf-8-sig")
+    if "public bool Armed;" not in mp_cs or "public MotorAllocation AllocateExplicit(" not in mp_cs:
+        problems.append("R183: MotorPlanner.cs missing MotorSlot.Armed or AllocateExplicit")
+    if "CreateMotorPinSelector(" not in dm_cs or "StyleArmButton(" not in dm_cs:
+        problems.append("R183: DigitalScopeWindow.Motors.cs missing CreateMotorPinSelector or StyleArmButton")
+
+    # 4. Mixed Signal V/div editable ComboBox readability
+    dark_xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Themes", "Dark.xaml")).decode("utf-8-sig")
+    mso_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "MixedSignalWindow.xaml.cs")).decode("utf-8-sig")
+    if 'x:Name="PART_EditableTextBox"' not in dark_xaml or 'Padding="0"' not in dark_xaml:
+        problems.append("R183: Themes/Dark.xaml missing PART_EditableTextBox Padding=0 fix")
+    if "Width = 92" not in mso_cs or "RightDockCol.Width = new GridLength(388)" not in mso_cs:
+        problems.append("R183: MixedSignalWindow.xaml.cs missing widened vdivCombo (92 px) or RightDockCol (388 px)")
+
+    # 5. Measurement Suite IEEE AC/DC/DSP & 4-Parameter Matrix Sine-Fit
+    ieee_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "IeeePulseMetrics.cs")).decode("utf-8-sig")
+    ms_xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "MeasurementSuiteWindow.xaml")).decode("utf-8-sig")
+    for tok in ("ConditionWave(", "AnalyzeSineFit(", "AnalyzeDualChannel(", "SettlingTime2PctSeconds", "RippleFactorPercent"):
+        if tok not in ieee_cs:
+            problems.append("R183: IeeePulseMetrics.cs missing " + tok)
+    if 'x:Name="DspModeCombo"' not in ms_xaml or 'x:Name="RefChannelCombo"' not in ms_xaml or 'x:Name="AcDcDspGroup"' not in ms_xaml:
+        problems.append("R183: MeasurementSuiteWindow.xaml missing DspModeCombo / RefChannelCombo / AcDcDspGroup")
+
+    # 6. Run R183 mirror suite
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r183_bench_upgrade.py")
+    if not os.path.exists(mirror):
+        problems.append("R183: tools/mirrors/mirror_r183_bench_upgrade.py missing")
+    else:
+        r = subprocess.run([sys.executable, mirror], cwd=ROOT, capture_output=True, text=True, timeout=60)
+        if r.returncode != 0:
+            problems.append("R183: mirror_r183_bench_upgrade.py failed:\n" + (r.stdout + r.stderr)[-600:])
+
+    return problems
+
+
 CHECKS.extend([
     ("R169 his core self-test's ONE failure (`[FAIL] UNCAUGHT The lock meter (GPT-F15) — ArgumentException: A DC motor needs a PWM pin and a direction pin`): the WIRE was right and the CARD was impossible — it handed a DC slot ONE pin and expected the PWM + DIR pair back, a fixture that could never match the law it existed to prove (MotorPlanner claims two outputs; the panel's own tooltip says so). The fixture is a real two-pin slot on ONE timer now (TIM1 CH1 PA8 PWM + TIM1 CH2 PB14 DIR), and the law behind it got the round's second half: every DC refusal is NAMED and reports how many pins the slot actually carries, two pins on DIFFERENT timers refuse (the DIR line rides the PWM timer's ARR — two timers would program a period nobody chose), and a null slot / null pin entry each refuse as themselves instead of surfacing as an NRE. The failure finally became three CARDS — the honest plan, the one-pin refusal read out of its own message, and the two-timer refusal — so the shape can never regress into an uncaught exception again", check_r169_dc_fixture_and_named_refusals),
     ("R170 the analyzer-as-an-instrument round (his four orders + his bench bug): the board source is the DEFAULT and the window opens the session ITSELF (no Digital Output detour); the capture is LIVE into a host-side ring whose memory the user picks — 100 MB / 1 GB / 10 GB / 100 GB, newest samples kept, the drop counted; Pattern out leaves the rail and the menu (its surface lives in Digital Output); and his `status 0x03 (bad parameter) ... this flash predates the logic engine` is what it always was — the settle window was the fill time EXACTLY, an empty record answers ENF_ST_PARAM from LOGIC_BLOCK, and the window blamed the board. SettleMsFor = fill + max(25 ms, fill/4), one honest retry, and only status 0x07 may mention the flash age. Mirror: mirror_r170_live_record.py (17)", check_r170_live_analyzer_round),
@@ -40943,6 +41011,7 @@ CHECKS.extend([
     ("R180 Unified MSO Oscilloscope + Board DAC Capability Gating + 5-Mode Real-Time Signal Lab + Unified Left-Pan/Right-Zoom & 12% Y Headroom + High-Rate Zero-Freeze Logic Analyzer (23-slot MsoUnifiedChart, MsoMathEngine + MsoMathImpact, ENF_TAG_DAC_COUNT/PIN_NAMES 0x43/0x44, IsDigitalLine=True + FlushViewportLanesNow + SetCaptureSegments NaN burst-seam break + 1-pass EdgesOfAll/_fastBlockOr + compact Quick Command Bar). Mirror: mirror_r180_mso_and_ergonomics.py (15)", check_r180_mso_and_ergonomics),
     ("R181 Bench-Feedback Closure & IEEE Precision Upgrade: Core SelfTest GPT-F15 16-lane segCap16 fix (0 failures), Logic Analyzer UI-thread-safe LivePump + viewport-synced Live + sub-pixel LaneRail alignment, Signal Lab 2x2 Channel Switchboard + lightweight 10-20 ms preview synthesis + wall-clock Play/Play-for/XY engine, Mixed Signal sub-pixel baseline badges + 4-pod Acquisition Header & Footer Dock Pod, and single-pass IEEE Std 181-2011 / IEEE 1057 / JEDEC JESD65B Measurement Suite with Zoom Gate & Live Auto. Mirror: mirror_r181_bench_fixes_and_ieee.py (7)", check_r181_bench_fixes_and_ieee),
     ("R182 Seam-Aware Logic Analyzer Stop & Glitch Studio, MSO Dashed Midlines & Fine Engineering Steps, and IEEE 181/1057/1241/2414 Measurement Suite: burst-seam-aware LiveRecord/LogicFilter/LaneMeasurements/DigitalLaneChart/RecordNavigator + PullOnce mid-burst abort return + duplicate-decoder guard + 3-mode DockWorkspaceBar & PH/PD Glitch Studio, MSO per-channel/math (Max+Min)/2 dashed midlines + Snap Align Midlines + 0.01/div/uV/mV/V fine vertical controls, and Welford cancellation-free AC RMS + sub-sample integer-period CycleMean/CycleRms + OLS TIE clock jitter + IEEE 1241 SINAD/ENOB/THD/SFDR + Welford multi-capture stats + lower right-edge StudioDockRibbon. Mirror: mirror_r182_la_mso_ieee.py (8)", check_r182_la_mso_ieee),
+    ("R183 7-Pin Single-Port Port H LA Auto-Detect & 65504-Sample 1-Byte DMA, Signal Lab Universal Multi-Layer Mixer & FM DAC LUT Closure, Safe Disarmed-by-Default Explicit Motor Pin Selection, MSO V/div Readability Fix, and IEEE 181/1057 AC/DC/DSP Zero-Phase Conditioning & 4-Parameter Matrix Sine-Fit. Mirror: mirror_r183_bench_upgrade.py (5)", check_r183_bench_upgrade),
     ("R174.8 the measurement table follows the SAME door as the chart (his standing class of bug: the picture and the readout disagree). The table measured the CAPTURE and went stale the moment Live started — the chart painted the live ring while the table still showed the last capture or 'no record'. Now a capture measures the capture; LIVE measures the live tail, the SAME window the chart paints this tick (never a full-ring snapshot per tick, which would starve the paint), and the status line names which door it measured. Mirror: mirror_r174_8_live_table.py (5)", check_r174_8_live_table),
     ("R174.7 the two named open items, proven rather than assumed: (1) the chart's X-axis window is the RECORD's own span — a fixed number of seconds did not survive a depth or a rate change (R174.1's root); (2) a view change re-emits EVERY lane from the new window — a window change that left one lane's edges stale is the picture/readout disagreement bug. The mirror models both in Python (12 pins: the span law across depths and rates, the axis unit follows the span, the zoom re-emits all fourteen lanes, a flat lane still gets its own edge list, the live follow releases on a user view change and re-arms on End, and the follow's own programmatic push does NOT release it). Mirror: mirror_r174_7_view_and_lanes.py (12)", check_r174_7_view_and_lanes),
     ("R174.6 the glass measurement reaches the same law as the table (his round-long rule: two engines that measure one thing drift, and the screen is what he believes). The card estimated the frequency as (edges / 2) / span — 20 % wrong on a 2.5-period window and blind to any non-50 % duty — summed the runs the region CUT into its min/mean/max, and printed a fat 0 where nothing could be measured. It now calls LaneMeasurements.MeasureRange: complete pulses only, the frequency from the periods INSIDE the window (n/a when there is none, never 0 Hz), the duty as the window's own proportion with its resolution stated, and the lane list is the board's fourteen lanes by MCU pin, with a switched-off lane answering honestly instead of measuring what nobody reads. Mirror: mirror_r174_6_glass_measure.py (8)", check_r174_6_glass_measure),

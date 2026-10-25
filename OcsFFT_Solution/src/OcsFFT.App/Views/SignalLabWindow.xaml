@@ -180,17 +180,13 @@
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="130" />
                                 <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="112" />
+                                <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <Label Content="Sample rate (Hz)" />
                             <TextBox Grid.Column="1" x:Name="SampleRateBox" Text="48000" TextChanged="OnParameterTextChanged" />
-                            <!-- R72: the STANDARD rate ladder preset (identical to
-                                 the oscilloscope's: 1 MHz..10 GS/s, 13 rungs) — the
-                                 box stays free-form (audio 48 kS/s and arbitrary rates
-                                 are part of this lab's nature). -->
-                            <ComboBox Grid.Column="2" x:Name="RatePresetCombo" Margin="6,0,0,0"
-                                      SelectedIndex="-1" SelectionChanged="OnRatePresetChanged"
-                                      ToolTip="Fill the sample-rate box with a standard rung (1 MHz..10 GS/s, 1-2.5-5 per decade).">
+                            <!-- R183: collapsed oscilloscope 10 GS/s preset ladder that cluttered SampleRateBox -->
+                            <ComboBox Grid.Column="2" x:Name="RatePresetCombo" Visibility="Collapsed"
+                                      SelectedIndex="-1" SelectionChanged="OnRatePresetChanged">
                                 <ComboBoxItem Content="preset…" IsEnabled="False" />
                                 <ComboBoxItem Content="1 MS/s" />
                                 <ComboBoxItem Content="2.5 MS/s" />
@@ -207,6 +203,71 @@
                                 <ComboBoxItem Content="10 GS/s" />
                             </ComboBox>
                         </Grid>
+
+                        <!-- =========== R183: Universal Multi-Kind Signal Layer Mixer =========== -->
+                        <Border x:Name="SignalLayerMixerBorder" Margin="0,10,0,2" Padding="8,7"
+                                Background="#FF171A23" BorderBrush="#FF2E384D" BorderThickness="1" CornerRadius="4">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,5">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="MULTI-LAYER SIGNAL STACK (MIX ANY KINDS)"
+                                               FontSize="10.5" FontWeight="Bold" Foreground="#FF7DD3FC"
+                                               VerticalAlignment="Center" />
+                                    <Button x:Name="ClearLayersBtn" Grid.Column="1" Content="Clear Stack"
+                                            Height="21" Padding="6,0" FontSize="10"
+                                            Click="OnClearSignalLayers"
+                                            ToolTip="Remove all stacked overlay layers on this channel and return to Layer 0 (Base)." />
+                                </Grid>
+
+                                <TextBlock x:Name="EditingLayerStatusText" FontSize="10.5" Margin="0,0,0,5"
+                                           FontFamily="Consolas" Foreground="#FFDCE4F2" TextWrapping="Wrap"
+                                           Text="Editing: Base Layer (L0) — stack FM, ASK, Chirp, Pulse, BPSK, Harmonics, or any kind below:" />
+
+                                <StackPanel x:Name="LayerStackListPanel" Margin="0,0,0,5" />
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ComboBox x:Name="AddLayerKindCombo" Grid.Column="0" Height="25" FontSize="11" SelectedIndex="4"
+                                              ToolTip="Choose any Signal Lab waveform kind to stack onto the active channel.">
+                                        <ComboBoxItem Content="Tones (Sine/Sq/Tri/Saw)" />
+                                        <ComboBoxItem Content="Sweep (Chirp)" />
+                                        <ComboBoxItem Content="AM (Amplitude Mod.)" />
+                                        <ComboBoxItem Content="FM (Frequency Mod.)" />
+                                        <ComboBoxItem Content="ASK (Amplitude Shift Key)" />
+                                        <ComboBoxItem Content="FSK (2-Frequency Key)" />
+                                        <ComboBoxItem Content="PM (Phase Mod.)" />
+                                        <ComboBoxItem Content="BPSK (Binary Phase Key)" />
+                                        <ComboBoxItem Content="QPSK (4-Quadrant Key)" />
+                                        <ComboBoxItem Content="DSB-SC (Suppressed Carrier)" />
+                                        <ComboBoxItem Content="Multi-FSK (N-Tone Key)" />
+                                        <ComboBoxItem Content="Pulse (Precision Edges)" />
+                                        <ComboBoxItem Content="Burst (N-Cycle Gate)" />
+                                        <ComboBoxItem Content="Harmonic Series" />
+                                        <ComboBoxItem Content="Arb Library / Formula" />
+                                        <ComboBoxItem Content="PRBS (PN3..PN32)" />
+                                        <ComboBoxItem Content="Noise (Band-Limited)" />
+                                        <ComboBoxItem Content="PWM (Digital 0/1)" />
+                                    </ComboBox>
+                                    <Button x:Name="AddLayerBtn" Grid.Column="1" Content="+ Add Layer"
+                                            Height="25" MinWidth="82" Margin="5,0,0,0" Padding="7,1"
+                                            FontSize="10.8" FontWeight="SemiBold"
+                                            Background="#FF1D3549" Foreground="#FF7EE8FA" BorderBrush="#FF2E6385"
+                                            Click="OnAddSignalLayer"
+                                            ToolTip="Add a new signal layer of the selected kind onto this channel and open its full parameters." />
+                                    <Button x:Name="CloneBaseLayerBtn" Grid.Column="2" Content="+ Copy"
+                                            Height="25" MinWidth="52" Margin="4,0,0,0" Padding="6,1" FontSize="10.5"
+                                            Click="OnCloneCurrentLayer"
+                                            ToolTip="Duplicate the currently edited signal definition as another stacked layer." />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
 
                         <!-- =========== Tones panel =========== -->
                         <StackPanel x:Name="TonesPanel" Margin="0,10,0,0">
@@ -235,42 +296,43 @@
                                     <TextBox Grid.Column="1" x:Name="SeedBox" Text="1" TextChanged="OnParameterTextChanged" />
                             </Grid>
 
-                            <!-- R282at-B24: the fault injection — poison the channel on
-                                 purpose (applies to EVERY signal kind; deterministic) -->
-                            <TextBlock Text="CHANNEL IMPERFECTIONS (FAULT INJECTION)" Margin="0,12,0,4" FontSize="11"
-                                       Foreground="{DynamicResource Brush.TextDim}" />
-                            <Grid Margin="0,6,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="130" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <Label Content="Extra noise &#963; (V)" />
-                                <TextBox Grid.Column="1" x:Name="ImperNoiseBox" Text="0" TextChanged="OnParameterTextChanged" />
-                            </Grid>
-                            <Grid Margin="0,6,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="130" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <Label Content="Droop (%/s)" />
-                                <TextBox Grid.Column="1" x:Name="ImperDroopBox" Text="0" TextChanged="OnParameterTextChanged" />
-                            </Grid>
-                            <Grid Margin="0,6,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="130" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <Label Content="Runt every N pulses" />
-                                <TextBox Grid.Column="1" x:Name="ImperRuntBox" Text="0" TextChanged="OnParameterTextChanged" />
-                            </Grid>
-                            <Grid Margin="0,6,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="130" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <Label Content="Runt amplitude (0..1)" />
-                                <TextBox Grid.Column="1" x:Name="ImperRuntFracBox" Text="0.4" TextChanged="OnParameterTextChanged" />
-                            </Grid>
+                            <!-- R282at-B24 / R183: Channel Fault Injection tucked cleanly inside a collapsed Expander -->
+                            <Expander Header="CHANNEL IMPERFECTIONS (FAULT INJECTION)" Margin="0,10,0,2" IsExpanded="False">
+                                <StackPanel Margin="0,4,0,2">
+                                    <Grid Margin="0,2,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="130" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Label Content="Extra noise &#963; (V)" />
+                                        <TextBox Grid.Column="1" x:Name="ImperNoiseBox" Text="0" TextChanged="OnParameterTextChanged" />
+                                    </Grid>
+                                    <Grid Margin="0,6,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="130" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Label Content="Droop (%/s)" />
+                                        <TextBox Grid.Column="1" x:Name="ImperDroopBox" Text="0" TextChanged="OnParameterTextChanged" />
+                                    </Grid>
+                                    <Grid Margin="0,6,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="130" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Label Content="Runt every N pulses" />
+                                        <TextBox Grid.Column="1" x:Name="ImperRuntBox" Text="0" TextChanged="OnParameterTextChanged" />
+                                    </Grid>
+                                    <Grid Margin="0,6,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="130" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Label Content="Runt amplitude (0..1)" />
+                                        <TextBox Grid.Column="1" x:Name="ImperRuntFracBox" Text="0.4" TextChanged="OnParameterTextChanged" />
+                                    </Grid>
+                                </StackPanel>
+                            </Expander>
 
                             <TextBlock Text="TONES" Margin="0,12,0,4" FontSize="11"
                                        Foreground="{DynamicResource Brush.TextDim}" />
@@ -850,19 +912,33 @@
                             </StackPanel>
                         </GroupBox>
 
-                        <!-- =========== Quick builds (R222, SL-14) =========== -->
+                        <!-- =========== Quick builds (R222, SL-14 · R183 spacious 2-row layout + Multi-Kind Stack preset) =========== -->
                         <GroupBox Header="QUICK BUILDS" Margin="0,12,0,0">
                             <StackPanel>
-                                <WrapPanel>
-                                    <TextBlock Text="Carrier (Hz):" VerticalAlignment="Center" Margin="0,0,5,0"
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="12" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="Carrier (Hz):" VerticalAlignment="Center" Margin="0,0,6,0"
                                                Foreground="{DynamicResource Brush.TextDim}" />
-                                    <TextBox x:Name="CnCarrierBox" Width="70" Text="1000" />
-                                    <TextBlock Text="SNR (dB):" VerticalAlignment="Center" Margin="10,0,5,0"
+                                    <TextBox Grid.Column="1" x:Name="CnCarrierBox" Height="25" VerticalContentAlignment="Center" Text="1000" />
+                                    <TextBlock Grid.Column="3" Text="SNR (dB):" VerticalAlignment="Center" Margin="0,0,6,0"
                                                Foreground="{DynamicResource Brush.TextDim}" />
-                                    <TextBox x:Name="CnSnrBox" Width="54" Text="20" />
-                                    <Button Content="Carrier + noise" MinWidth="108" Margin="10,0,0,0" Click="OnBuildCarrierNoise"
-                                            ToolTip="One click: a sine carrier plus band noise weighted to hit the entered carrier-to-noise ratio exactly (the honest SNR math — 20log10 of RMS ratios)." />
-                                </WrapPanel>
+                                    <TextBox Grid.Column="4" x:Name="CnSnrBox" Height="25" VerticalContentAlignment="Center" Text="20" />
+                                </Grid>
+                                <UniformGrid Columns="2" Margin="0,8,0,0">
+                                    <Button Content="Carrier + noise" Height="27" Margin="0,0,4,0" Padding="8,2"
+                                            Click="OnBuildCarrierNoise"
+                                            ToolTip="One click: a sine carrier plus white noise weighted to hit the entered carrier-to-noise ratio (exact IEEE 20·log10 RMS ratio)." />
+                                    <Button x:Name="QuickStackFmAskBtn" Content="Stack FM + ASK" Height="27" Margin="4,0,0,0" Padding="8,2"
+                                            Click="OnQuickStackFmAsk"
+                                            Background="#FF1C2D3D" Foreground="#FF7EE8FA" BorderBrush="#FF2E5973"
+                                            ToolTip="One click: build an IEEE-continuous FM + ASK composite multi-layer stack on the active channel." />
+                                </UniformGrid>
                             </StackPanel>
                         </GroupBox>
 
@@ -1155,7 +1231,8 @@
                                 </ComboBox>
                             </Grid>
 
-                            <Grid Margin="0,8,0,0">
+                            <!-- R183: display-only load impedance readout has zero effect on waveform or STM32 DAC codes; collapsed -->
+                            <Grid Visibility="Collapsed" Margin="0,8,0,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="92" />
                                     <ColumnDefinition Width="*" />
@@ -1173,7 +1250,7 @@
                                          Visibility="Collapsed" TextChanged="OnParameterTextChanged"
                                          ToolTip="Custom load impedance in ohms." />
                             </Grid>
-                            <TextBlock x:Name="OutputLevelText" FontSize="11" Margin="0,5,0,0"
+                            <TextBlock x:Name="OutputLevelText" Visibility="Collapsed" FontSize="11" Margin="0,5,0,0"
                                        TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}"
                                        Text="Level: build a recipe to see Vpp + dBm." />
 
@@ -1217,7 +1294,7 @@
                                         Click="OnStopAo2BoardDac" ToolTip="Stop STM32H743 DAC2 (PA5)." />
                             </UniformGrid>
 
-                            <TextBlock x:Name="OutputAssignmentText" FontSize="10.5" Margin="0,6,0,0"
+                            <TextBlock x:Name="OutputAssignmentText" Visibility="Collapsed" FontSize="10.5" Margin="0,6,0,0"
                                        TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextDim}"
                                        Text="AO1 (PA4) ← Channel A · AO2 (PA5) ← Channel B — nothing pretends to send automatically; click a DAC button above to program silicon." />
                             <TextBlock x:Name="BoardDacStatusText" FontSize="11" Margin="0,6,0,0"
@@ -1286,7 +1363,8 @@
                         </StackPanel>
                     </Expander>
 
-                    <Expander Header="CAPTURE ANNOTATIONS" Margin="0,10,0,0" IsExpanded="False">
+                    <!-- R183: text-only capture notes have zero effect on signal generation; collapsed -->
+                    <Expander Header="CAPTURE ANNOTATIONS" Visibility="Collapsed" Margin="0,10,0,0" IsExpanded="False">
                         <StackPanel Margin="2,6,0,0">
                             <Grid>
                                 <Grid.ColumnDefinitions>

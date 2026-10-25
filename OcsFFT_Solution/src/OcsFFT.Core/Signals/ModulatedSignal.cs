@@ -241,8 +241,7 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     _phase += twoPi * _carrierHz / SampleRateHz;
                 }
-                if (_phase >= twoPi) _phase -= twoPi * Math.Floor(_phase / twoPi);
-                if (_phase < 0) _phase += twoPi;
+                if (_phase >= twoPi || _phase < 0.0) _phase -= twoPi * Math.Floor(_phase / twoPi);
 
                 double value;
                 if (_mode == ModulationMode.Amplitude)

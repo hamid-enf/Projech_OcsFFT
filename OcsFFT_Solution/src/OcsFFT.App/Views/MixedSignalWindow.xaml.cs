@@ -160,13 +160,19 @@ namespace Enf.OcsFFT.App.Views
                 _channelRows[ch] = row;
             }
 
+            Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = BoardSession.Device != null ? BoardSession.Device.Capabilities : null;
+            int initHwLanes = LogicLaws.DetectedBoardLanes(caps);
             for (int d = 0; d < MsoUnifiedChart.DigitalCount; d++)
             {
                 int slot = MsoUnifiedChart.FirstDigitalSlot + d;
-                string pinLabel = d < LogicLaws.GroupLanes
-                    ? ("D" + d.ToString(CultureInfo.InvariantCulture) + " " + LogicLaws.PinName(d))
-                    : ("D" + d.ToString(CultureInfo.InvariantCulture));
+                string pinLabel = d < initHwLanes
+                    ? ("D" + d.ToString(CultureInfo.InvariantCulture) + " " + LogicLaws.BoardPinName(caps, d))
+                    : ("D" + d.ToString(CultureInfo.InvariantCulture) + " (FPGA/File)");
                 DockChannelRowUi row = CreateChannelDockRow(slot, true, pinLabel);
+                if (d >= initHwLanes && (SourceCombo == null || SourceCombo.SelectedIndex == 0))
+                {
+                    row.VisibleCheck.IsChecked = false;
+                }
                 _channelRows[slot] = row;
             }
         }
@@ -243,15 +249,18 @@ namespace Enf.OcsFFT.App.Views
             Button scaleUpBtn = null;
             if (!isDigital)
             {
-                scaleDownBtn = new Button { Content = "\u2212", Width = 17, Height = 20, FontSize = 10, Padding = new Thickness(0), Margin = new Thickness(0, 0, 1, 0), ToolTip = "Decrease V/div by current Step & Unit." };
+                scaleDownBtn = new Button { Content = "\u2212", Width = 18, Height = 24, FontSize = 10.5, Padding = new Thickness(0), Margin = new Thickness(0, 0, 2, 0), ToolTip = "Decrease V/div by current Step & Unit." };
                 vdivWrap.Children.Add(scaleDownBtn);
             }
 
             var vdivCombo = new ComboBox
             {
-                Width = isDigital ? 62 : 70,
-                Height = 21,
-                FontSize = 10.5,
+                Width = isDigital ? 76 : 94,
+                MinWidth = isDigital ? 76 : 94,
+                Height = 24,
+                Padding = new Thickness(5, 1, 3, 1),
+                FontSize = 11,
+                VerticalContentAlignment = VerticalAlignment.Center,
                 IsEditable = !isDigital
             };
             string[] labels = isDigital ? DigitalVdivLabels : AnalogVdivLabels;
@@ -270,7 +279,7 @@ namespace Enf.OcsFFT.App.Views
 
             if (!isDigital)
             {
-                scaleUpBtn = new Button { Content = "+", Width = 17, Height = 20, FontSize = 10, Padding = new Thickness(0), Margin = new Thickness(1, 0, 0, 0), ToolTip = "Increase V/div by current Step & Unit." };
+                scaleUpBtn = new Button { Content = "+", Width = 18, Height = 24, FontSize = 10.5, Padding = new Thickness(0), Margin = new Thickness(2, 0, 0, 0), ToolTip = "Increase V/div by current Step & Unit." };
                 vdivWrap.Children.Add(scaleUpBtn);
             }
 
@@ -1061,8 +1070,17 @@ namespace Enf.OcsFFT.App.Views
                 hdr.Children.Add(midChk);
 
                 var mScaleWrap = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 4, 0) };
-                var mScaleDown = new Button { Content = "\u2212", Width = 17, Height = 21, FontSize = 10, Padding = new Thickness(0), Margin = new Thickness(0, 0, 1, 0) };
-                var vdivCombo = new ComboBox { Width = 68, Height = 21, FontSize = 10.5, IsEditable = true };
+                var mScaleDown = new Button { Content = "\u2212", Width = 18, Height = 24, FontSize = 10.5, Padding = new Thickness(0), Margin = new Thickness(0, 0, 2, 0) };
+                var vdivCombo = new ComboBox
+                {
+                    Width = 92,
+                    MinWidth = 92,
+                    Height = 24,
+                    Padding = new Thickness(5, 1, 3, 1),
+                    FontSize = 11,
+                    VerticalContentAlignment = VerticalAlignment.Center,
+                    IsEditable = true
+                };
                 int bestV = 12;
                 double bestDist = double.PositiveInfinity;
                 for (int k = 0; k < AnalogVdivLabels.Length; k++)
@@ -1081,14 +1099,14 @@ namespace Enf.OcsFFT.App.Views
                     vdivCombo.SelectedIndex = bestV;
                 }
                 cardState.VdivCombo = vdivCombo;
-                var mScaleUp = new Button { Content = "+", Width = 17, Height = 21, FontSize = 10, Padding = new Thickness(0), Margin = new Thickness(1, 0, 0, 0) };
+                var mScaleUp = new Button { Content = "+", Width = 18, Height = 24, FontSize = 10.5, Padding = new Thickness(0), Margin = new Thickness(2, 0, 0, 0) };
                 mScaleWrap.Children.Add(mScaleDown);
                 mScaleWrap.Children.Add(vdivCombo);
                 mScaleWrap.Children.Add(mScaleUp);
                 Grid.SetColumn(mScaleWrap, 2);
                 hdr.Children.Add(mScaleWrap);
 
-                var rmBtn = new Button { Content = "\u2715", Width = 22, Height = 21, FontSize = 10, Padding = new Thickness(0) };
+                var rmBtn = new Button { Content = "\u2715", Width = 22, Height = 24, FontSize = 10.5, Padding = new Thickness(0) };
                 Grid.SetColumn(rmBtn, 3);
                 hdr.Children.Add(rmBtn);
                 sp.Children.Add(hdr);
@@ -1452,7 +1470,7 @@ namespace Enf.OcsFFT.App.Views
                 RightDockSplitter.Visibility = Visibility.Visible;
                 RightDockSplitterCol.Width = new GridLength(6);
                 RightDockCol.MinWidth = 280;
-                RightDockCol.Width = new GridLength(364);
+                RightDockCol.Width = new GridLength(388);
                 ToggleRightDockButton.Content = "Signal Dock \u25b8";
                 if (FloatingExpandDockButton != null) FloatingExpandDockButton.Visibility = Visibility.Collapsed;
             }
@@ -1569,6 +1587,12 @@ namespace Enf.OcsFFT.App.Views
 
         private int ActiveHardwareGroupMask()
         {
+            Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = BoardSession.Device != null ? BoardSession.Device.Capabilities : null;
+            int supported = LogicLaws.DetectedBoardGroups(caps);
+            if ((supported & LogicLaws.GroupD) == 0)
+            {
+                return LogicLaws.GroupH;
+            }
             bool anyH = false;
             bool anyD = false;
             for (int d = 0; d < MsoUnifiedChart.DigitalCount; d++)
@@ -1590,11 +1614,13 @@ namespace Enf.OcsFFT.App.Views
             if (CorrLaneCombo == null) return;
             int prev = CorrLaneCombo.SelectedIndex >= 0 ? CorrLaneCombo.SelectedIndex : 0;
             CorrLaneCombo.Items.Clear();
-            int count = Math.Max(1, laneCount);
+            Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = BoardSession.Device != null ? BoardSession.Device.Capabilities : null;
+            int hwLanes = LogicLaws.DetectedBoardLanes(caps);
+            int count = Math.Max(1, stmPinNames ? hwLanes : laneCount);
             for (int lane = 0; lane < count; lane++)
             {
-                string label = stmPinNames && lane < LogicLaws.GroupLanes
-                    ? LogicLaws.LaneName(lane)
+                string label = stmPinNames
+                    ? LogicLaws.BoardLaneName(caps, lane, 0)
                     : ("D" + lane.ToString(CultureInfo.InvariantCulture));
                 CorrLaneCombo.Items.Add(label);
             }
@@ -1725,14 +1751,17 @@ namespace Enf.OcsFFT.App.Views
                 samples = (int)Math.Max(MinCaptureSamples, Math.Min(MaxCaptureSamples, Math.Round(raw)));
             }
             bool boardMode = SourceCombo != null && SourceCombo.SelectedIndex == 0;
+            Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = BoardSession.Device != null ? BoardSession.Device.Capabilities : null;
             int grpMask = ActiveHardwareGroupMask();
-            int singleShotHw = grpMask == LogicLaws.GroupBoth ? 24576 : 49152;
+            int singleShotHw = LogicLaws.BoardDepthCeiling(grpMask, caps);
             string modeTag = "";
             if (boardMode)
             {
                 if (samples <= singleShotHw)
                 {
-                    modeTag = singleShotHw == 49152 ? " (1-port 96KB SRAM)" : " (2-port 96KB SRAM)";
+                    modeTag = singleShotHw == LogicLaws.PortHByteSamples
+                        ? " (1-Byte Port H 65.5k DMA)"
+                        : (singleShotHw == 49152 ? " (1-port 96KB SRAM)" : " (2-port 96KB SRAM)");
                 }
                 else
                 {
@@ -1972,7 +2001,7 @@ namespace Enf.OcsFFT.App.Views
                 {
                     Enf.OcsFFT.Transport.EnfDevice board = BoardSession.Device ?? BoardSession.EnsureOpen(link);
                     int hwPoolMax = board.QueryLogicDepthMax(grpMask);
-                    if (hwPoolMax <= 0) hwPoolMax = (grpMask == LogicLaws.GroupBoth) ? 24576 : 49152;
+                    if (hwPoolMax <= 0) hwPoolMax = LogicLaws.BoardDepthCeiling(grpMask, board.Capabilities);
 
                     if (depth <= hwPoolMax)
                     {
@@ -2047,15 +2076,17 @@ namespace Enf.OcsFFT.App.Views
                     try
                     {
                         int alignTarget = words != null ? words.Length : depth;
+                        Enf.OcsFFT.Core.Devices.DeviceCapabilities hwCaps = BoardSession.Device != null ? BoardSession.Device.Capabilities : null;
+                        int boardLanes = LogicLaws.DetectedBoardLanes(hwCaps);
                         string alignNote;
                         _capture = MixedCapture.AlignStreams(
                             tapAnalog, tapFs,
-                            words, words != null ? actualLaRate : 0.0, LogicLaws.GroupLanes,
+                            words, words != null ? actualLaRate : 0.0, boardLanes,
                             alignTarget, out alignNote);
                         _captureSegmentLen = segLen;
                         string depthProvenance = burstCount > 1
                             ? (" [Deep Host Multi-Burst: " + burstCount + " bursts \u00d7 " + segLen.ToString("N0", CultureInfo.InvariantCulture) + " SRAM]")
-                            : (grpMask != LogicLaws.GroupBoth ? " [Single-Port 49k SRAM Boost]" : " [Contiguous 96KB SRAM]");
+                            : (grpMask == LogicLaws.GroupH ? " [7-Pin Port H 1-Byte 65.5k DMA]" : " [Contiguous 96KB SRAM]");
                         _sourceNote = (boardErr != null
                             ? (alignNote + " [board LA skipped: " + boardErr + "]")
                             : alignNote) + depthProvenance;

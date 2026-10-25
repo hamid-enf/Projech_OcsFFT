@@ -130,7 +130,7 @@
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition x:Name="RightDockSplitterCol" Width="6" />
-                <ColumnDefinition x:Name="RightDockCol" Width="364" MinWidth="280" MaxWidth="540" />
+                <ColumnDefinition x:Name="RightDockCol" Width="388" MinWidth="300" MaxWidth="560" />
             </Grid.ColumnDefinitions>
 
             <!-- Unified Single-Screen MSO Surface + Quick Re-open Dock Edge Tab -->
@@ -213,7 +213,7 @@
                                     <WrapPanel VerticalAlignment="Center" Margin="0,1,0,5">
                                         <TextBlock Text="Step:" FontSize="10.5" VerticalAlignment="Center"
                                                    Foreground="{DynamicResource Brush.TextDim}" Margin="0,0,4,0" />
-                                        <ComboBox x:Name="StepValueCombo" Width="64" Height="22" FontSize="10.5"
+                                        <ComboBox x:Name="StepValueCombo" Width="78" Height="24" Padding="5,1,3,1" FontSize="11"
                                                   IsEditable="True" Text="0.1"
                                                   ToolTip="Fine step magnitude for Offset (Y) and Scale (V/div) −/+ buttons (type any value, e.g. 0.01, 0.05, 2.5).">
                                             <ComboBoxItem Content="0.01" />
@@ -231,7 +231,7 @@
                                         </ComboBox>
                                         <TextBlock Text="Unit:" FontSize="10.5" VerticalAlignment="Center"
                                                    Foreground="{DynamicResource Brush.TextDim}" Margin="7,0,4,0" />
-                                        <ComboBox x:Name="StepUnitCombo" Width="58" Height="22" FontSize="10.5"
+                                        <ComboBox x:Name="StepUnitCombo" Width="64" Height="24" Padding="5,1,3,1" FontSize="11"
                                                   SelectedIndex="0"
                                                   ToolTip="Engineering axis step unit: graticule divisions (div) or practical voltage units (µV, mV, V).">
                                             <ComboBoxItem Content="div" IsSelected="True" />
@@ -286,12 +286,12 @@
                                         <Button Content="Default (2A+3D)" MinWidth="92" Height="22" FontSize="10.5"
                                                 Click="OnPresetDefaultChannels"
                                                 ToolTip="Show CH1, CH2, and D0..D2 cleanly spaced; hide remaining channels." />
-                                        <Button Content="Port H" MinWidth="50" Height="22" FontSize="10.5" Margin="4,0,0,0"
+                                        <Button Content="Port H (7p)" MinWidth="66" Height="22" FontSize="10.5" Margin="4,0,0,0"
                                                 Click="OnPresetPortH"
-                                                ToolTip="Enable D0..D6 (Port H — single-port 49,152-sample SRAM boost!)." />
-                                        <Button Content="Port D" MinWidth="50" Height="22" FontSize="10.5" Margin="4,0,0,0"
+                                                ToolTip="Enable D0..D6 (Port H — 1-byte atomic DMA, 0 ns skew, 65,504-sample single-shot depth)." />
+                                        <Button x:Name="MsoPortDPresetBtn" Content="Port D" Visibility="Collapsed" MinWidth="50" Height="22" FontSize="10.5" Margin="4,0,0,0"
                                                 Click="OnPresetPortD"
-                                                ToolTip="Enable D7..D12 (Port D — single-port 49,152-sample SRAM boost!)." />
+                                                ToolTip="Enable secondary group lanes on multi-port / FPGA hardware." />
                                         <Button Content="Auto Stack" MinWidth="66" Height="22" FontSize="10.5" Margin="4,0,0,0"
                                                 Click="OnAutoStackVisibleChannels"
                                                 ToolTip="Evenly distribute all currently visible channels across the vertical graticule." />
@@ -301,7 +301,8 @@
                                                Foreground="#FFFFD23F" Margin="0,2,0,3" />
                                     <StackPanel x:Name="AnalogChannelRowsPanel" />
 
-                                    <TextBlock Text="DIGITAL LANES (STM32H743 13-Pin LA · D3..D12 off by default)"
+                                    <TextBlock x:Name="MsoDigitalLanesHeader"
+                                               Text="DIGITAL LANES (STM32H743 7-Pin Port H · PH8, PH9, PH11..PH15 · 65,504 pts)"
                                                FontSize="10.5" FontWeight="SemiBold"
                                                Foreground="#FF38BDF8" Margin="0,8,0,3" TextWrapping="Wrap" />
                                     <StackPanel x:Name="DigitalChannelRowsPanel" />

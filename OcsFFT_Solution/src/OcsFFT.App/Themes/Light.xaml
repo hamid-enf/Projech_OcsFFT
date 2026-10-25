@@ -260,8 +260,9 @@
 
                         <!-- 4b) Editable area (IsEditable=true) -->
                         <TextBox x:Name="PART_EditableTextBox" Grid.Column="0" Visibility="Collapsed"
-                                 Margin="{TemplateBinding Padding}"
+                                 Margin="{TemplateBinding Padding}" Padding="0"
                                  HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                                 VerticalContentAlignment="Center"
                                  Background="Transparent" BorderThickness="0"
                                  Foreground="{TemplateBinding Foreground}"
                                  CaretBrush="{TemplateBinding Foreground}"

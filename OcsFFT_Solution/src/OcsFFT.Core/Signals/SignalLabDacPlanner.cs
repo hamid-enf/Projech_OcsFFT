@@ -247,6 +247,17 @@ namespace Enf.OcsFFT.Core.Signals
         private static bool IsSingleDiscontinuous(SignalRecipe r)
         {
             if (r == null) return false;
+            if (r.Layers != null)
+            {
+                for (int i = 0; i < r.Layers.Count; i++)
+                {
+                    SignalLayerRecipe layer = r.Layers[i];
+                    if (layer != null && layer.Enabled && layer.Gain != 0.0 && IsSingleDiscontinuous(layer.Recipe))
+                    {
+                        return true;
+                    }
+                }
+            }
             switch (r.Kind)
             {
                 case SignalRecipeKind.Pulse:
@@ -568,6 +579,10 @@ namespace Enf.OcsFFT.Core.Signals
         {
             if (r == null) return;
             r.SampleRateHz = fs;
+            if (r.Kind == SignalRecipeKind.NoiseBand && r.NoiseCutoffHz >= fs * 0.5)
+            {
+                r.NoiseCutoffHz = fs * 0.45;
+            }
             if (r.Modulator != null) ApplySampleRateRecursive(r.Modulator, fs);
             if (r.ChannelB != null) ApplySampleRateRecursive(r.ChannelB, fs);
             if (r.Steps != null)
@@ -577,6 +592,16 @@ namespace Enf.OcsFFT.Core.Signals
                     if (r.Steps[i] != null && r.Steps[i].Recipe != null)
                     {
                         ApplySampleRateRecursive(r.Steps[i].Recipe, fs);
+                    }
+                }
+            }
+            if (r.Layers != null)
+            {
+                for (int i = 0; i < r.Layers.Count; i++)
+                {
+                    if (r.Layers[i] != null && r.Layers[i].Recipe != null)
+                    {
+                        ApplySampleRateRecursive(r.Layers[i].Recipe, fs);
                     }
                 }
             }
@@ -622,8 +647,27 @@ namespace Enf.OcsFFT.Core.Signals
             loopHz = loopA;
         }
 
-        private static void ResolveSingleRecipeRates(SignalRecipe r, int requestedPoints,
-            out double loopHz, out double maxFreqHz)
+        private static void ResolveSingleRecipeRates(SignalRecipe r, int requestedPoints, out double loopHz, out double maxFreqHz)
+        {
+            ResolveCoreRecipeRates(r, requestedPoints, out loopHz, out maxFreqHz);
+            if (r != null && r.Layers != null)
+            {
+                for (int i = 0; i < r.Layers.Count; i++)
+                {
+                    SignalLayerRecipe layer = r.Layers[i];
+                    if (layer != null && layer.Enabled && layer.Gain != 0.0 && layer.Recipe != null)
+                    {
+                        double lLoop;
+                        double lMax;
+                        ResolveSingleRecipeRates(layer.Recipe, requestedPoints, out lLoop, out lMax);
+                        if (lMax > maxFreqHz) maxFreqHz = lMax;
+                        if (lLoop > 0.0) loopHz = CombineHarmonically(loopHz, lLoop);
+                    }
+                }
+            }
+        }
+
+        private static void ResolveCoreRecipeRates(SignalRecipe r, int requestedPoints, out double loopHz, out double maxFreqHz)
         {
             loopHz = 1000.0;
             maxFreqHz = 1000.0;
@@ -734,17 +778,26 @@ namespace Enf.OcsFFT.Core.Signals
                     double modLoop;
                     double modMax;
                     ResolveSingleRecipeRates(r.Modulator, requestedPoints, out modLoop, out modMax);
+                    // R183: IEEE FM/PM/AM/ASK/PSK carrier phase advances at CarrierHz (not CarrierHz + DeviationHz);
+                    // DeviationHz expands Nyquist bandwidth (maxFreqHz), while exact circular DMA period closure
+                    // locks onto the harmonic GCD of CarrierHz and the periodic Modulator loop!
+                    double carrierPeriodHz = r.CarrierHz > 0.0 ? r.CarrierHz : 1000.0;
+                    if (r.Kind == SignalRecipeKind.Fsk && r.MarkHz > 0.0)
+                    {
+                        carrierPeriodHz = CombineHarmonically(carrierPeriodHz, r.MarkHz);
+                    }
                     double hiCarrier = r.CarrierHz;
-                    if (r.Kind == SignalRecipeKind.Fm && r.DeviationHz > 0) hiCarrier += r.DeviationHz;
+                    if (r.Kind == SignalRecipeKind.Fm && Math.Abs(r.DeviationHz) > 0.0) hiCarrier += Math.Abs(r.DeviationHz);
                     if (r.Kind == SignalRecipeKind.Fsk && r.MarkHz > hiCarrier) hiCarrier = r.MarkHz;
                     maxFreqHz = Math.Max(hiCarrier, modMax);
-                    if (r.Modulator != null && modLoop > 0 && hiCarrier / modLoop <= 128.0)
+                    double maxRatio = MaxTablePoints / 8.0; // up to 512 carrier cycles per LUT with >= 8 pts/cycle
+                    if (r.Modulator != null && modLoop > 0.0 && carrierPeriodHz / modLoop <= maxRatio)
                     {
-                        loopHz = CombineHarmonically(hiCarrier, modLoop);
+                        loopHz = CombineHarmonically(carrierPeriodHz, modLoop);
                     }
                     else
                     {
-                        loopHz = hiCarrier > 0 ? hiCarrier : 1000.0;
+                        loopHz = carrierPeriodHz;
                     }
                     return;
 
@@ -834,11 +887,11 @@ namespace Enf.OcsFFT.Core.Signals
             if (f2 <= 0) return f1;
             double lo = Math.Min(f1, f2);
             double hi = Math.Max(f1, f2);
-            for (int k = 1; k <= 16; k++)
+            for (int k = 1; k <= 24; k++)
             {
                 double f0 = lo / k;
                 double m = hi / f0;
-                if (Math.Abs(m - Math.Round(m)) <= 1e-4 && m <= 256.0)
+                if (Math.Abs(m - Math.Round(m)) <= 1e-4 && m <= (MaxTablePoints / 8.0))
                 {
                     return f0;
                 }

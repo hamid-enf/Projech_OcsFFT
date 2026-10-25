@@ -113,6 +113,9 @@ namespace Enf.OcsFFT.App.Views
         private string _annotationsTarget;               // "recorded" | "loaded" | null
         private readonly List<string> _annDisplay = new List<string>();
         private string _previewShows;                    // "recipe" | "recorded" | "loaded" | null
+        private int _editingLayerIndexA = -1;            // -1 = Base Layer (L0); 0..N-1 = _recipeA.Layers[i]
+        private int _editingLayerIndexB = -1;            // -1 = Base Layer (L0); 0..N-1 = _recipeB.Layers[i]
+        private bool _layerUiGuard;
 
         public SignalLabWindow(PerformanceProfile profile)
         {
@@ -219,6 +222,7 @@ namespace Enf.OcsFFT.App.Views
             PrbsOrderCombo.Items.Add("PN31");
             PrbsOrderCombo.Items.Add("PN32");
             PrbsOrderCombo.SelectedIndex = 4;   // PN7
+            RefreshLayerStackUi();
         }
 
         /// <summary>
@@ -312,11 +316,14 @@ namespace Enf.OcsFFT.App.Views
                 // a SINGLE-channel recipe (a preset) loads into the channel
                 // being edited — B — as a deep copy, so the two stashes can
                 // never alias one object.
+                _editingLayerIndexB = -1;
                 _recipeB = CloneRecipe(recipe);
                 LoadChannelIntoFields(_recipeB);
             }
             else
             {
+                _editingLayerIndexA = -1;
+                _editingLayerIndexB = -1;
                 SignalRecipe edited = _editingB ? recipe.ChannelB : recipe;
                 _recipeA = recipe;
                 if (recipe.ChannelB != null) _recipeB = recipe.ChannelB;
@@ -329,6 +336,7 @@ namespace Enf.OcsFFT.App.Views
                 ChanBSumCheck.IsChecked = recipe.ChannelBSumEnabled;
             }
             UpdateEditingSelector();
+            RefreshLayerStackUi();
         }
 
         /// <summary>Deep copy via the round-trip dict — the same cloning
@@ -842,6 +850,55 @@ namespace Enf.OcsFFT.App.Views
         /// its stash. Both channels share the sample-rate box (the model's
         /// coherence rule); the pair-level knobs (track / mutual AM / sum)
         /// ride the base recipe as before.</summary>
+        private SignalRecipe CommitPanelsIntoChannel(bool channelB, SignalRecipe panels)
+        {
+            if (panels == null) return null;
+            SignalRecipe root = channelB ? _recipeB : _recipeA;
+            int layerIdx = channelB ? _editingLayerIndexB : _editingLayerIndexA;
+            if (layerIdx < 0 || root == null || root.Layers == null || layerIdx >= root.Layers.Count)
+            {
+                if (root != null && root.Layers != null && root.Layers.Count > 0 && (panels.Layers == null || panels.Layers.Count == 0))
+                {
+                    panels.Layers = root.Layers;
+                }
+                PropagateChannelSampleRate(panels, panels.SampleRateHz);
+                if (channelB) { _editingLayerIndexB = -1; _recipeB = panels; }
+                else { _editingLayerIndexA = -1; _recipeA = panels; }
+                return panels;
+            }
+            panels.Layers = new List<SignalLayerRecipe>();
+            root.Layers[layerIdx].Recipe = panels;
+            PropagateChannelSampleRate(root, panels.SampleRateHz);
+            return root;
+        }
+
+        private static void PropagateChannelSampleRate(SignalRecipe r, double fs)
+        {
+            if (r == null || !(fs > 0.0)) return;
+            r.SampleRateHz = fs;
+            if (r.Kind == SignalRecipeKind.NoiseBand && r.NoiseCutoffHz >= fs * 0.5)
+            {
+                r.NoiseCutoffHz = fs * 0.45;
+            }
+            if (r.Modulator != null) PropagateChannelSampleRate(r.Modulator, fs);
+            if (r.Steps != null)
+            {
+                for (int i = 0; i < r.Steps.Count; i++)
+                {
+                    if (r.Steps[i] != null && r.Steps[i].Recipe != null)
+                        PropagateChannelSampleRate(r.Steps[i].Recipe, fs);
+                }
+            }
+            if (r.Layers != null)
+            {
+                for (int i = 0; i < r.Layers.Count; i++)
+                {
+                    if (r.Layers[i] != null && r.Layers[i].Recipe != null)
+                        PropagateChannelSampleRate(r.Layers[i].Recipe, fs);
+                }
+            }
+        }
+
         private SignalRecipe BuildRecipe(out string error)
         {
             SignalRecipe edited = BuildPanelsRecipe(out error);
@@ -860,17 +917,19 @@ namespace Enf.OcsFFT.App.Views
                     error = "Channel A has no definition yet - switch to CH A and build one.";
                     return null;
                 }
-                _recipeB = edited;
+                _recipeB = CommitPanelsIntoChannel(true, edited);
+                PropagateChannelSampleRate(_recipeA, edited.SampleRateHz);
                 pair = _recipeA;
                 pair.ChannelB = _recipeB;
             }
             else
             {
-                _recipeA = edited;
-                pair = edited;
+                _recipeA = CommitPanelsIntoChannel(false, edited);
+                pair = _recipeA;
                 if (ChanBEnable.IsChecked == true)
                 {
                     if (_recipeB == null) _recipeB = DefaultChannelB(pair.SampleRateHz);
+                    PropagateChannelSampleRate(_recipeB, pair.SampleRateHz);
                     pair.ChannelB = _recipeB;
                 }
             }
@@ -882,7 +941,7 @@ namespace Enf.OcsFFT.App.Views
                 pair.ChannelBTrackRatio = Parse(ChanBTrackBox.Text, 0, ref error, "channel B track ratio");
                 pair.ChannelBMutualAmDepth = Parse(ChanBAmBox.Text, 0, ref error, "channel B mutual AM depth");
                 pair.ChannelBSumEnabled = ChanBSumCheck.IsChecked == true;
-                if (pair.ChannelB != null) pair.ChannelB.SampleRateHz = pair.SampleRateHz;
+                if (pair.ChannelB != null) PropagateChannelSampleRate(pair.ChannelB, pair.SampleRateHz);
             }
             else if (pair.ChannelB != null)
             {
@@ -2255,6 +2314,7 @@ namespace Enf.OcsFFT.App.Views
             NoisePanel.Visibility = kind == SignalRecipeKind.NoiseBand ? Visibility.Visible : Visibility.Collapsed;
             HarmonicPanel.Visibility = kind == SignalRecipeKind.Harmonic ? Visibility.Visible : Visibility.Collapsed;
             UpdateValidation();
+            RefreshLayerStackUi();
         }
 
         /// <summary>R157: per-kind row visibility in the shared modulation
@@ -2342,16 +2402,20 @@ namespace Enf.OcsFFT.App.Views
                 UpdateStatus("copy: fix the definition first (" + error + ")");
                 return;
             }
-            SignalRecipe source = _editingB ? _recipeA : current;
+            if (_editingB) CommitPanelsIntoChannel(true, current);
+            else CommitPanelsIntoChannel(false, current);
+            SignalRecipe source = _recipeA;
             if (source == null)
             {
                 UpdateStatus("copy: channel A has no definition yet");
                 return;
             }
+            _editingLayerIndexB = -1;
             _recipeB = CloneRecipe(source);
             ChanBEnable.IsChecked = true;
             if (_editingB) LoadChannelIntoFields(_recipeB);
             UpdateEditingSelector();
+            RefreshLayerStackUi();
             UpdateStatus("copied channel A's full definition to channel B (kind: " + _recipeB.Kind + ")");
         }
 
@@ -2366,7 +2430,7 @@ namespace Enf.OcsFFT.App.Views
                 UpdateStatus("enable Channel B first — then CH B becomes editable");
                 return;
             }
-            if (b == _editingB) { UpdateEditingSelector(); return; }
+            if (b == _editingB) { UpdateEditingSelector(); RefreshLayerStackUi(); return; }
             string error;
             SignalRecipe panels = BuildPanelsRecipe(out error);
             if (panels == null)
@@ -2374,10 +2438,16 @@ namespace Enf.OcsFFT.App.Views
                 UpdateStatus("switch: fix the current definition first (" + error + ")");
                 return;
             }
-            if (_editingB) _recipeB = panels; else _recipeA = panels;
+            CommitPanelsIntoChannel(_editingB, panels);
             _editingB = b;
-            LoadChannelIntoFields(b ? _recipeB : _recipeA);
+            SignalRecipe targetRoot = b ? _recipeB : _recipeA;
+            int targetIdx = b ? _editingLayerIndexB : _editingLayerIndexA;
+            SignalRecipe toLoad = (targetIdx >= 0 && targetRoot != null && targetRoot.Layers != null && targetIdx < targetRoot.Layers.Count)
+                ? targetRoot.Layers[targetIdx].Recipe
+                : targetRoot;
+            LoadChannelIntoFields(toLoad);
             UpdateEditingSelector();
+            RefreshLayerStackUi();
             UpdateValidation();
         }
 
@@ -3225,14 +3295,502 @@ namespace Enf.OcsFFT.App.Views
             noise.Kind = SignalRecipeKind.NoiseBand;
             noise.SampleRateHz = fs;
             noise.NoiseRms = 1.0;
+            noise.NoiseCutoffHz = fs * 0.5;
             noise.Seed = 1;
             recipe.Modulator = noise;
             string error = recipe.Validate();
             if (error != null) { UpdateStatus("carrier+noise: " + error); return; }
             ApplyRecipeToForm(recipe);
+            OnPreview(sender, e);
             UpdateStatus("carrier+noise: " + EngineeringFormat.Format(carrierHz, "Hz") + " @ 1 V plus noise RMS " +
                 EngineeringFormat.Format(noiseRms, "V") + " = SNR " + snrDb.ToString("0.##", CultureInfo.InvariantCulture) +
                 " dB (the Sum recipe — tweak anything you like)");
+        }
+
+        // ==================================================================
+        // R183 — Universal Multi-Kind Signal Layer Stacker
+        // ==================================================================
+        private static SignalRecipeKind LayerPickerKindFromIndex(int idx)
+        {
+            switch (idx)
+            {
+                case 1: return SignalRecipeKind.Sweep;
+                case 2: return SignalRecipeKind.Am;
+                case 3: return SignalRecipeKind.Fm;
+                case 4: return SignalRecipeKind.Ask;
+                case 5: return SignalRecipeKind.Fsk;
+                case 6: return SignalRecipeKind.Pm;
+                case 7: return SignalRecipeKind.Bpsk;
+                case 8: return SignalRecipeKind.Qpsk;
+                case 9: return SignalRecipeKind.DsbSc;
+                case 10: return SignalRecipeKind.MultiFsk;
+                case 11: return SignalRecipeKind.Pulse;
+                case 12: return SignalRecipeKind.Burst;
+                case 13: return SignalRecipeKind.Harmonic;
+                case 14: return SignalRecipeKind.Library;
+                case 15: return SignalRecipeKind.Prbs;
+                case 16: return SignalRecipeKind.NoiseBand;
+                case 17: return SignalRecipeKind.Pwm;
+                default: return SignalRecipeKind.Tones;
+            }
+        }
+
+        private static SignalRecipe CreateDefaultLayerRecipe(SignalRecipeKind kind, double fs, int ordinal)
+        {
+            if (!(fs > 0.0)) fs = 48000.0;
+            double safeCarrier = Math.Min(fs * 0.12, 2000.0 + ordinal * 1500.0);
+            if (safeCarrier <= 0.0 || safeCarrier >= fs * 0.45) safeCarrier = fs * 0.1;
+            double safeMod = Math.Max(1.0, Math.Min(safeCarrier * 0.1, 250.0));
+
+            var r = new SignalRecipe();
+            r.Kind = kind;
+            r.SampleRateHz = fs;
+            r.Seed = 1 + ordinal;
+
+            var mod = new SignalRecipe { Kind = SignalRecipeKind.Tones, SampleRateHz = fs };
+            mod.Tones.Add(new ToneRecipe { FrequencyHz = safeMod, Amplitude = 1.0, Shape = kind == SignalRecipeKind.Ask || kind == SignalRecipeKind.Fsk || kind == SignalRecipeKind.Bpsk ? WaveShape.Square : WaveShape.Sine, Duty = 0.5 });
+
+            switch (kind)
+            {
+                case SignalRecipeKind.Sweep:
+                    r.SweepStartHz = Math.Max(10.0, safeCarrier * 0.25);
+                    r.SweepEndHz = Math.Min(fs * 0.4, safeCarrier * 2.0);
+                    r.SweepPeriodSec = 0.010;
+                    r.SweepAmplitudeStart = 0.6;
+                    r.SweepAmplitudeEnd = 0.6;
+                    r.SweepBidirectional = true;
+                    break;
+                case SignalRecipeKind.Am:
+                    r.CarrierHz = safeCarrier;
+                    r.CarrierAmplitude = 0.6;
+                    r.Depth = 0.7;
+                    r.Modulator = mod;
+                    break;
+                case SignalRecipeKind.Fm:
+                    r.CarrierHz = safeCarrier;
+                    r.CarrierAmplitude = 0.7;
+                    r.DeviationHz = Math.Min(safeCarrier * 0.25, fs * 0.08);
+                    r.Modulator = mod;
+                    break;
+                case SignalRecipeKind.Ask:
+                    r.CarrierHz = safeCarrier;
+                    r.CarrierAmplitude = 0.6;
+                    r.Depth = 0.85;
+                    r.Modulator = mod;
+                    break;
+                case SignalRecipeKind.Fsk:
+                    r.CarrierHz = safeCarrier * 0.75;
+                    r.MarkHz = Math.Min(fs * 0.42, safeCarrier * 1.5);
+                    r.CarrierAmplitude = 0.6;
+                    r.Modulator = mod;
+                    break;
+                case SignalRecipeKind.Pm:
+                    r.CarrierHz = safeCarrier;
+                    r.CarrierAmplitude = 0.6;
+                    r.PhaseDeviationDeg = 90.0;
+                    r.Modulator = mod;
+                    break;
+                case SignalRecipeKind.Bpsk:
+                case SignalRecipeKind.Qpsk:
+                case SignalRecipeKind.DsbSc:
+                    r.CarrierHz = safeCarrier;
+                    r.CarrierAmplitude = 0.6;
+                    r.Modulator = mod;
+                    break;
+                case SignalRecipeKind.MultiFsk:
+                    r.CarrierAmplitude = 0.6;
+                    r.FskTonesHz = new double[] { safeCarrier * 0.5, safeCarrier, Math.Min(fs * 0.4, safeCarrier * 1.5), Math.Min(fs * 0.44, safeCarrier * 2.0) };
+                    r.Modulator = mod;
+                    break;
+                case SignalRecipeKind.Pulse:
+                    r.PulsePeriodSec = 1.0 / Math.Max(50.0, safeMod * 2.0);
+                    r.PulseWidthSec = r.PulsePeriodSec * 0.25;
+                    r.PulseRiseSec = r.PulsePeriodSec * 0.02;
+                    r.PulseFallSec = r.PulsePeriodSec * 0.02;
+                    r.PulseHighLevel = 0.5;
+                    r.PulseLowLevel = 0.0;
+                    break;
+                case SignalRecipeKind.Burst:
+                    r.BurstDurationSec = 3.0 / safeCarrier;
+                    r.BurstPeriodSec = 8.0 / safeCarrier;
+                    r.BurstCount = 3;
+                    r.BurstIdleLevel = 0.0;
+                    var carrier = new SignalRecipe { Kind = SignalRecipeKind.Tones, SampleRateHz = fs };
+                    carrier.Tones.Add(new ToneRecipe { FrequencyHz = safeCarrier, Amplitude = 0.6 });
+                    r.Modulator = carrier;
+                    break;
+                case SignalRecipeKind.Harmonic:
+                    r.HarmonicFundamentalHz = Math.Max(50.0, safeMod * 2.0);
+                    r.HarmonicAmps = new double[] { 0.6, 0.2, 0.1 };
+                    r.HarmonicPhasesDeg = new double[] { 0.0, 0.0, 0.0 };
+                    break;
+                case SignalRecipeKind.Library:
+                    r.LibraryName = "Sinc";
+                    r.LibraryPoints = 256;
+                    break;
+                case SignalRecipeKind.Prbs:
+                    r.PrbsOrder = 7;
+                    r.PrbsBitRateHz = Math.Min(fs * 0.2, safeCarrier);
+                    r.PrbsSeed = 127;
+                    break;
+                case SignalRecipeKind.NoiseBand:
+                    r.NoiseRms = 0.15;
+                    r.NoiseCutoffHz = fs * 0.25;
+                    break;
+                case SignalRecipeKind.Pwm:
+                    r.PwmFrequencyHz = Math.Min(fs * 0.2, safeCarrier);
+                    r.PwmDuty = 0.5;
+                    break;
+                default:
+                    r.Tones.Add(new ToneRecipe { FrequencyHz = safeCarrier, Amplitude = 0.5, Shape = WaveShape.Sine, Duty = 0.5 });
+                    break;
+            }
+            return r;
+        }
+
+        private void SelectEditingLayerSlot(int layerIndex)
+        {
+            string err;
+            SignalRecipe panels = BuildPanelsRecipe(out err);
+            if (panels != null) CommitPanelsIntoChannel(_editingB, panels);
+
+            SignalRecipe root = _editingB ? _recipeB : _recipeA;
+            if (root == null) return;
+            if (layerIndex < 0 || root.Layers == null || layerIndex >= root.Layers.Count)
+            {
+                if (_editingB) _editingLayerIndexB = -1; else _editingLayerIndexA = -1;
+                LoadChannelIntoFields(root);
+            }
+            else
+            {
+                if (_editingB) _editingLayerIndexB = layerIndex; else _editingLayerIndexA = layerIndex;
+                LoadChannelIntoFields(root.Layers[layerIndex].Recipe);
+            }
+            RefreshLayerStackUi();
+            UpdateValidation();
+        }
+
+        private void OnAddSignalLayer(object sender, RoutedEventArgs e)
+        {
+            string err;
+            SignalRecipe panels = BuildPanelsRecipe(out err);
+            if (panels == null)
+            {
+                UpdateStatus("layer stack: fix current parameters before adding a layer (" + err + ")");
+                return;
+            }
+            SignalRecipe root = CommitPanelsIntoChannel(_editingB, panels);
+            if (root == null) return;
+            if (root.Layers == null) root.Layers = new List<SignalLayerRecipe>();
+            if (root.Layers.Count >= 32)
+            {
+                UpdateStatus("layer stack: maximum 32 layers per channel reached.");
+                return;
+            }
+            SignalRecipeKind kind = LayerPickerKindFromIndex(AddLayerKindCombo != null ? AddLayerKindCombo.SelectedIndex : 3);
+            SignalRecipe layerRec = CreateDefaultLayerRecipe(kind, root.SampleRateHz, root.Layers.Count + 1);
+            var layer = new SignalLayerRecipe
+            {
+                Name = "L" + (root.Layers.Count + 1).ToString(CultureInfo.InvariantCulture) + " " + kind.Label(),
+                Enabled = true,
+                Gain = 1.0,
+                Recipe = layerRec
+            };
+            root.Layers.Add(layer);
+            int newIdx = root.Layers.Count - 1;
+            if (_editingB) _editingLayerIndexB = newIdx; else _editingLayerIndexA = newIdx;
+            LoadChannelIntoFields(layer.Recipe);
+            RefreshLayerStackUi();
+            OnPreview(sender, e);
+            UpdateStatus("Stacked Layer L" + (newIdx + 1).ToString(CultureInfo.InvariantCulture) + " (" + kind.Label()
+                + ") — tweak its full parameters below or add more layers!");
+        }
+
+        private void OnCloneCurrentLayer(object sender, RoutedEventArgs e)
+        {
+            string err;
+            SignalRecipe panels = BuildPanelsRecipe(out err);
+            if (panels == null)
+            {
+                UpdateStatus("layer clone: fix current parameters first (" + err + ")");
+                return;
+            }
+            SignalRecipe root = CommitPanelsIntoChannel(_editingB, panels);
+            if (root == null) return;
+            if (root.Layers == null) root.Layers = new List<SignalLayerRecipe>();
+            if (root.Layers.Count >= 32) return;
+            SignalRecipe copy = CloneRecipe(panels);
+            copy.Layers = new List<SignalLayerRecipe>();
+            var layer = new SignalLayerRecipe
+            {
+                Name = "L" + (root.Layers.Count + 1).ToString(CultureInfo.InvariantCulture) + " " + copy.Kind.Label(),
+                Enabled = true,
+                Gain = 0.5,
+                Recipe = copy
+            };
+            root.Layers.Add(layer);
+            int newIdx = root.Layers.Count - 1;
+            if (_editingB) _editingLayerIndexB = newIdx; else _editingLayerIndexA = newIdx;
+            LoadChannelIntoFields(layer.Recipe);
+            RefreshLayerStackUi();
+            OnPreview(sender, e);
+        }
+
+        private void OnClearSignalLayers(object sender, RoutedEventArgs e)
+        {
+            string err;
+            SignalRecipe panels = BuildPanelsRecipe(out err);
+            if (panels != null) CommitPanelsIntoChannel(_editingB, panels);
+            SignalRecipe root = _editingB ? _recipeB : _recipeA;
+            if (root == null) return;
+            root.Layers = new List<SignalLayerRecipe>();
+            if (_editingB) _editingLayerIndexB = -1; else _editingLayerIndexA = -1;
+            LoadChannelIntoFields(root);
+            RefreshLayerStackUi();
+            OnPreview(sender, e);
+            UpdateStatus("Cleared stacked overlay layers; returned to Base Layer (L0).");
+        }
+
+        private void OnQuickStackFmAsk(object sender, RoutedEventArgs e)
+        {
+            string fsErr = null;
+            double fs = Parse(SampleRateBox != null ? SampleRateBox.Text : "48000", 48000, ref fsErr, "sample rate");
+            if (!(fs >= 16000.0)) fs = 48000.0;
+
+            var baseFm = new SignalRecipe { Kind = SignalRecipeKind.Fm, SampleRateHz = fs, CarrierHz = Math.Min(fs * 0.08, 4000.0), CarrierAmplitude = 0.75, DeviationHz = Math.Min(fs * 0.025, 1200.0) };
+            var fmMod = new SignalRecipe { Kind = SignalRecipeKind.Tones, SampleRateHz = fs };
+            fmMod.Tones.Add(new ToneRecipe { FrequencyHz = 250.0, Amplitude = 1.0, Shape = WaveShape.Sine, Duty = 0.5 });
+            baseFm.Modulator = fmMod;
+
+            var askLayerRec = new SignalRecipe { Kind = SignalRecipeKind.Ask, SampleRateHz = fs, CarrierHz = Math.Min(fs * 0.18, 9000.0), CarrierAmplitude = 0.55, Depth = 0.90 };
+            var askMod = new SignalRecipe { Kind = SignalRecipeKind.Tones, SampleRateHz = fs };
+            askMod.Tones.Add(new ToneRecipe { FrequencyHz = 500.0, Amplitude = 1.0, Shape = WaveShape.Square, Duty = 0.5 });
+            askLayerRec.Modulator = askMod;
+
+            baseFm.Layers.Add(new SignalLayerRecipe
+            {
+                Name = "L1 ASK",
+                Enabled = true,
+                Gain = 1.0,
+                Recipe = askLayerRec
+            });
+
+            if (_editingB && ChanBEnable.IsChecked == true)
+            {
+                _editingLayerIndexB = -1;
+                _recipeB = baseFm;
+                LoadChannelIntoFields(_recipeB);
+                RefreshLayerStackUi();
+            }
+            else
+            {
+                _editingLayerIndexA = -1;
+                if (_recipeA != null && _recipeA.ChannelB != null) baseFm.ChannelB = _recipeA.ChannelB;
+                _recipeA = baseFm;
+                LoadChannelIntoFields(_recipeA);
+                RefreshLayerStackUi();
+            }
+            OnPreview(sender, e);
+            UpdateStatus("Built IEEE-continuous FM + ASK multi-layer stack (L0 = FM 4 kHz ±1.2 kHz + L1 = ASK 9 kHz OOK) — click Edit on L0 or L1 or + Add Layer for more!");
+        }
+
+        private void RefreshLayerStackUi()
+        {
+            if (LayerStackListPanel == null || _layerUiGuard) return;
+            _layerUiGuard = true;
+            try
+            {
+                LayerStackListPanel.Children.Clear();
+                SignalRecipe root = _editingB ? _recipeB : _recipeA;
+                int activeIdx = _editingB ? _editingLayerIndexB : _editingLayerIndexA;
+                string chTag = _editingB ? "CH2" : "CH1";
+                int extraCount = (root != null && root.Layers != null) ? root.Layers.Count : 0;
+                if (ClearLayersBtn != null) ClearLayersBtn.Visibility = extraCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+                if (EditingLayerStatusText != null)
+                {
+                    if (activeIdx < 0 || root == null || root.Layers == null || activeIdx >= root.Layers.Count)
+                    {
+                        string baseKind = root != null ? root.Kind.Label() : "Tones";
+                        EditingLayerStatusText.Text = "Editing " + chTag + " \u00b7 L0 Base (" + baseKind + ")"
+                            + (extraCount > 0 ? (" + " + extraCount.ToString(CultureInfo.InvariantCulture) + " stacked layer(s)") : " \u2014 stack FM, ASK, Chirp, Pulse, or any kind:");
+                    }
+                    else
+                    {
+                        EditingLayerStatusText.Text = "Editing " + chTag + " \u00b7 Layer L"
+                            + (activeIdx + 1).ToString(CultureInfo.InvariantCulture) + " ("
+                            + root.Layers[activeIdx].Recipe.Kind.Label() + ") \u2014 parameters below edit THIS layer:";
+                    }
+                }
+
+                if (root == null) return;
+
+                // Row 0: Base Layer (L0)
+                bool baseSelected = activeIdx < 0;
+                var baseRow = new Border
+                {
+                    Background = new SolidColorBrush(baseSelected ? Color.FromRgb(0x21, 0x2F, 0x42) : Color.FromRgb(0x1B, 0x1F, 0x29)),
+                    BorderBrush = new SolidColorBrush(baseSelected ? Color.FromRgb(0x38, 0xBD, 0xF8) : Color.FromRgb(0x2E, 0x35, 0x46)),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(3),
+                    Padding = new Thickness(6, 3, 6, 3),
+                    Margin = new Thickness(0, 0, 0, 3)
+                };
+                var baseGrid = new Grid();
+                baseGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
+                baseGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                var baseTxt = new TextBlock
+                {
+                    Text = (baseSelected ? "\u25cf " : "\u25cb ") + "L0 Base \u00b7 " + root.Kind.Label(),
+                    FontFamily = new FontFamily("Consolas"),
+                    FontSize = 11,
+                    FontWeight = baseSelected ? FontWeights.SemiBold : FontWeights.Normal,
+                    Foreground = new SolidColorBrush(baseSelected ? Color.FromRgb(0x7E, 0xE8, 0xFA) : Color.FromRgb(0xD4, 0xDC, 0xEC)),
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                baseGrid.Children.Add(baseTxt);
+                var editBaseBtn = new Button
+                {
+                    Content = baseSelected ? "Editing" : "Edit L0",
+                    Height = 21,
+                    MinWidth = 56,
+                    Padding = new Thickness(6, 0, 6, 0),
+                    FontSize = 10
+                };
+                editBaseBtn.Click += delegate { SelectEditingLayerSlot(-1); };
+                Grid.SetColumn(editBaseBtn, 1);
+                baseGrid.Children.Add(editBaseBtn);
+                baseRow.Child = baseGrid;
+                LayerStackListPanel.Children.Add(baseRow);
+
+                if (root.Layers == null) return;
+                for (int i = 0; i < root.Layers.Count; i++)
+                {
+                    int idx = i;
+                    SignalLayerRecipe layer = root.Layers[idx];
+                    if (layer == null || layer.Recipe == null) continue;
+                    bool sel = activeIdx == idx;
+
+                    var rowBorder = new Border
+                    {
+                        Background = new SolidColorBrush(sel ? Color.FromRgb(0x21, 0x2F, 0x42) : Color.FromRgb(0x1B, 0x1F, 0x29)),
+                        BorderBrush = new SolidColorBrush(sel ? Color.FromRgb(0x38, 0xBD, 0xF8) : Color.FromRgb(0x2E, 0x35, 0x46)),
+                        BorderThickness = new Thickness(1),
+                        CornerRadius = new CornerRadius(3),
+                        Padding = new Thickness(5, 3, 5, 3),
+                        Margin = new Thickness(0, 0, 0, 3)
+                    };
+                    var g = new Grid();
+                    g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
+                    g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                    var chk = new CheckBox
+                    {
+                        IsChecked = layer.Enabled,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Margin = new Thickness(0, 0, 5, 0),
+                        ToolTip = "Enable or mute this signal layer."
+                    };
+                    chk.Checked += delegate { layer.Enabled = true; OnPreview(this, new RoutedEventArgs()); };
+                    chk.Unchecked += delegate { layer.Enabled = false; OnPreview(this, new RoutedEventArgs()); };
+                    g.Children.Add(chk);
+
+                    var lbl = new TextBlock
+                    {
+                        Text = (sel ? "\u25cf " : "") + "L" + (idx + 1).ToString(CultureInfo.InvariantCulture) + " \u00b7 " + layer.Recipe.Kind.Label(),
+                        FontFamily = new FontFamily("Consolas"),
+                        FontSize = 11,
+                        FontWeight = sel ? FontWeights.SemiBold : FontWeights.Normal,
+                        Foreground = new SolidColorBrush(sel ? Color.FromRgb(0x7E, 0xE8, 0xFA) : Color.FromRgb(0xD4, 0xDC, 0xEC)),
+                        VerticalAlignment = VerticalAlignment.Center
+                    };
+                    Grid.SetColumn(lbl, 1);
+                    g.Children.Add(lbl);
+
+                    var gainWrap = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 4, 0) };
+                    gainWrap.Children.Add(new TextBlock
+                    {
+                        Text = "\u00d7",
+                        FontSize = 10.5,
+                        Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0xA4, 0xB8)),
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Margin = new Thickness(0, 0, 2, 0)
+                    });
+                    var gainBox = new TextBox
+                    {
+                        Width = 42,
+                        Height = 21,
+                        Padding = new Thickness(3, 1, 3, 1),
+                        FontSize = 10.5,
+                        FontFamily = new FontFamily("Consolas"),
+                        VerticalContentAlignment = VerticalAlignment.Center,
+                        Text = layer.Gain.ToString("0.###", CultureInfo.InvariantCulture),
+                        ToolTip = "Linear mixing gain for this layer (e.g. 1.0, 0.5, -0.5)."
+                    };
+                    gainBox.LostFocus += delegate
+                    {
+                        double gv;
+                        if (double.TryParse(gainBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out gv) && !double.IsNaN(gv) && !double.IsInfinity(gv))
+                        {
+                            layer.Gain = gv;
+                            OnPreview(this, new RoutedEventArgs());
+                        }
+                    };
+                    gainWrap.Children.Add(gainBox);
+                    Grid.SetColumn(gainWrap, 2);
+                    g.Children.Add(gainWrap);
+
+                    var editBtn = new Button
+                    {
+                        Content = sel ? "Editing" : "Edit",
+                        Height = 21,
+                        MinWidth = 48,
+                        Padding = new Thickness(5, 0, 5, 0),
+                        FontSize = 10,
+                        Margin = new Thickness(0, 0, 3, 0)
+                    };
+                    editBtn.Click += delegate { SelectEditingLayerSlot(idx); };
+                    Grid.SetColumn(editBtn, 3);
+                    g.Children.Add(editBtn);
+
+                    var delBtn = new Button
+                    {
+                        Content = "\u2715",
+                        Width = 22,
+                        Height = 21,
+                        Padding = new Thickness(0),
+                        FontSize = 10,
+                        ToolTip = "Delete this layer from the stack."
+                    };
+                    delBtn.Click += delegate
+                    {
+                        string pErr;
+                        SignalRecipe curPanels = BuildPanelsRecipe(out pErr);
+                        if (curPanels != null) CommitPanelsIntoChannel(_editingB, curPanels);
+                        if (idx >= 0 && idx < root.Layers.Count) root.Layers.RemoveAt(idx);
+                        int curEdit = _editingB ? _editingLayerIndexB : _editingLayerIndexA;
+                        if (curEdit == idx) curEdit = -1;
+                        else if (curEdit > idx) curEdit--;
+                        if (_editingB) _editingLayerIndexB = curEdit; else _editingLayerIndexA = curEdit;
+                        SignalRecipe nextLoad = (curEdit >= 0 && curEdit < root.Layers.Count) ? root.Layers[curEdit].Recipe : root;
+                        LoadChannelIntoFields(nextLoad);
+                        RefreshLayerStackUi();
+                        OnPreview(this, new RoutedEventArgs());
+                    };
+                    Grid.SetColumn(delBtn, 4);
+                    g.Children.Add(delBtn);
+
+                    rowBorder.Child = g;
+                    LayerStackListPanel.Children.Add(rowBorder);
+                }
+            }
+            finally
+            {
+                _layerUiGuard = false;
+            }
         }
 
         /// <summary>SL-11: save the whole lab state — the A/B pair recipe +

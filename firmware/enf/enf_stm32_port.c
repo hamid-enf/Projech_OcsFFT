@@ -2193,11 +2193,16 @@ static void port_fft_poll(void *ctx, ENF_Device *dev)
  * with it. Moving the pool to SDRAM would need a section in the .ld (Cube's
  * file) — that is the owner's call, not a silent edit here. */
 #define LA_POOL_BYTES     98304u
-#define LA_PORT_SAMPLES   (LA_POOL_BYTES / 2u)          /* 49152, one group */
+#define LA_PORT_SAMPLES   (LA_POOL_BYTES / 2u)          /* 49152, single-port halfword */
 #define LA_PORT_SAMPLES2  (LA_POOL_BYTES / 4u)          /* 24576, two groups */
+/* R183: pure 7-pin Port H (PH8,PH9,PH11..PH15) 1-byte upper-IDR DMA ceiling:
+ * 65,504 = 2047 * 32 bytes (exact 32 B Cortex-M7 D-cache line multiple,
+ * safely <= 65,535 16-bit DMA_SxNDTR single-shot register limit, 1 byte/sample
+ * inside the 96 KB la_pool = 4x lower SDRAM bus load vs 2-port halfword). */
+#define LA_PORT_SAMPLES_H1B 65504u
 #define LA_PORT_GPIO_H    GPIOH
 #define LA_PORT_GPIO_D    GPIOD
-#define LA_PORT_SHIFT     8u          /* Port H high byte: PH8..PH15 */
+#define LA_PORT_SHIFT       8u          /* Port H high byte: PH8..PH15 */
 
 /* ONE pool, two views: the H record always starts at 0, the D record follows
  * the half the caller may use — so a two-group capture never exceeds the
@@ -2208,8 +2213,9 @@ static void port_fft_poll(void *ctx, ENF_Device *dev)
 static uint16_t la_pool[LA_POOL_BYTES / 2u] ENF_SECTION_SDRAM;
 ENF_STATIC_ASSERT(sizeof(la_pool) == LA_POOL_BYTES,
                   the_record_pool_is_the_ledgers_96k);
-#define la_buf_h (la_pool)
-#define la_buf_d (la_pool + (LA_POOL_BYTES / 4u))
+#define la_buf_h    (la_pool)
+#define la_buf_h_u8 ((uint8_t *)la_pool)
+#define la_buf_d    (la_pool + (LA_POOL_BYTES / 4u))
 static DMA_HandleTypeDef la_dma_h;
 static DMA_HandleTypeDef la_dma_d;
 static TIM_HandleTypeDef la_tim;
@@ -2219,6 +2225,7 @@ static uint16_t la_groups;
 static uint8_t  la_dma_d_on;
 static uint8_t  la_dma_h_on;
 static uint8_t  la_captured_d;  /* R174.12: survives la_disarm() so port_logic_read() reads Port D! */
+static uint8_t  la_byte_mode_h; /* R183: 1 when Port H ran 1-byte GPIOH->IDR[15:8] atomic DMA */
 static uint8_t  la_maxperf_on;  /* R174.12: 1 when competing DMA/SDRAM engines are quiesced */
 
 /* R174.12 — 2-bit-per-pin GPIO register masks (MODER / PUPDR / OSPEEDR):
@@ -2427,12 +2434,21 @@ static int la_pick_streams(void)
     return la_cand_n;
 }
 
-/* one stream, from a clean handle: DeInit, clear EN by hand, configure, Init.
- * R174.12: takes its dedicated DMAMUX1 request (DMA_REQUEST_TIM4_UP for Port H,
- * DMA_REQUEST_TIM4_CH1 for Port D — RM0433 forbids sharing one DMAMUX request
- * across two channels!) and enables the 4-word hardware FIFO + INC4 memory
- * bursts so 90 MHz FMC SDRAM refresh stalls never drop a TIM4 sample. */
+static int la_stream_init_mode(DMA_HandleTypeDef *h, DMA_Stream_TypeDef *s,
+                               uint8_t byte_mode);
+
 static int la_stream_init(DMA_HandleTypeDef *h, DMA_Stream_TypeDef *s)
+{
+    return la_stream_init_mode(h, s, 0u);
+}
+
+/* one stream, from a clean handle: DeInit, clear EN by hand, configure, Init.
+ * R174.12 / R183: dedicated DMAMUX1 request (DMA_REQUEST_TIM4_UP for Port H,
+ * DMA_REQUEST_TIM4_CH1 for Port D), 4-word hardware FIFO + INC4 memory bursts,
+ * and R183 1-byte mode (DMA_PDATAALIGN_BYTE / DMA_MDATAALIGN_BYTE) when
+ * capturing pure 7-pin Port H (GPIOH->IDR upper byte at offset +1). */
+static int la_stream_init_mode(DMA_HandleTypeDef *h, DMA_Stream_TypeDef *s,
+                               uint8_t byte_mode)
 {
     uint32_t dma_request = (h == &la_dma_d) ? DMA_REQUEST_TIM4_CH1
                                             : DMA_REQUEST_TIM4_UP;
@@ -2444,8 +2460,10 @@ static int la_stream_init(DMA_HandleTypeDef *h, DMA_Stream_TypeDef *s)
     h->Init.Direction = DMA_PERIPH_TO_MEMORY;
     h->Init.PeriphInc = DMA_PINC_DISABLE;
     h->Init.MemInc = DMA_MINC_ENABLE;
-    h->Init.PeriphDataAlignment = DMA_PDATAALIGN_HALFWORD;
-    h->Init.MemDataAlignment = DMA_MDATAALIGN_HALFWORD;
+    h->Init.PeriphDataAlignment = (byte_mode != 0u) ? DMA_PDATAALIGN_BYTE
+                                                   : DMA_PDATAALIGN_HALFWORD;
+    h->Init.MemDataAlignment = (byte_mode != 0u) ? DMA_MDATAALIGN_BYTE
+                                                : DMA_MDATAALIGN_HALFWORD;
     h->Init.Mode = DMA_NORMAL;
     h->Init.Priority = DMA_PRIORITY_VERY_HIGH;
     h->Init.FIFOMode = DMA_FIFOMODE_ENABLE;
@@ -2460,6 +2478,7 @@ static int la_arm(uint32_t rate_hz, uint32_t depth, uint16_t groups)
     uint32_t psc = 0u;
     uint32_t arr = 0u;
     uint32_t ceiling;
+    uint8_t  pure_h_byte = (groups == ENF_LOGIC_GROUP_H) ? 1u : 0u;
     uint32_t rate_cap = (la_maxperf_on != 0u) ? ENF_LOGIC_MAXPERF_RATE
                                               : ENF_LOGIC_MAX_RATE;
 
@@ -2469,9 +2488,11 @@ static int la_arm(uint32_t rate_hz, uint32_t depth, uint16_t groups)
     if (ENF_LogicGroupValid(groups) == 0u) {
         return ENF_LOGIC_ERR_CONFIG;     /* a group the board cannot read */
     }
-    /* the record ceiling is the port's OWN memory, and it halves when both
-     * ports are captured (two buffers, one budget) — refused by name */
-    ceiling = (groups == ENF_LOGIC_GROUP_BOTH) ? LA_PORT_SAMPLES2 : LA_PORT_SAMPLES;
+    /* R183: pure Port H (7 pins in GPIOH->IDR[15:8]) uses 1-byte DMA up to
+     * LA_PORT_SAMPLES_H1B (65,504 samples <= 65,535 NDTR); Port D uses 49,152
+     * halfwords; combined H+D splits the pool into 24,576 per port. */
+    ceiling = (groups == ENF_LOGIC_GROUP_H) ? LA_PORT_SAMPLES_H1B
+            : ((groups == ENF_LOGIC_GROUP_BOTH) ? LA_PORT_SAMPLES2 : LA_PORT_SAMPLES);
     if (depth < 16u || depth > ceiling) {
         return ENF_LOGIC_ERR_CONFIG;
     }
@@ -2480,6 +2501,7 @@ static int la_arm(uint32_t rate_hz, uint32_t depth, uint16_t groups)
     }
     la_disarm();
     la_captured_d = 0u;
+    la_byte_mode_h = 0u;
     if (la_pick_streams() < ((groups & ENF_LOGIC_GROUP_D) != 0u ? 2 : 1)) {
         return ENF_LOGIC_ERR_STREAM_BUSY;   /* patterns own every DMA2 stream */
     }
@@ -2516,7 +2538,7 @@ static int la_arm(uint32_t rate_hz, uint32_t depth, uint16_t groups)
     {
         int i;
         for (i = 0; i < la_cand_n && la_dma_h_on == 0u; i++) {
-            if (la_stream_init(&la_dma_h, la_cand[i]) == 0) {
+            if (la_stream_init_mode(&la_dma_h, la_cand[i], pure_h_byte) == 0) {
                 la_stream_h = la_cand[i];
                 la_dma_h_on = 1u;
             }
@@ -2541,17 +2563,26 @@ static int la_arm(uint32_t rate_hz, uint32_t depth, uint16_t groups)
             return ENF_LOGIC_ERR_DMA_D_INIT;
         }
     }
-    /* R174.12: drop any dirty WBWA D-cache lines over the target record BEFORE
-     * DMA starts so an eviction mid-capture can never overwrite live samples! */
-    la_dcache_invalidate_span(la_buf_h, depth * 2u);
-    if (la_dma_d_on != 0u) {
-        la_dcache_invalidate_span(la_buf_d, depth * 2u);
-    }
-    /* the HAL's own u32 length: depth never truncates (its NDTR is 16-bit,
-     * the API's parameter is not) */
-    if (HAL_DMA_Start(&la_dma_h, (uint32_t)(uintptr_t)&LA_PORT_GPIO_H->IDR,
-                      (uint32_t)(uintptr_t)la_buf_h, depth) != HAL_OK) {
-        return ENF_LOGIC_ERR_DMA_START;
+    /* R174.12 / R183: drop any dirty WBWA D-cache lines over the target record
+     * BEFORE DMA starts (1 byte/sample in pure Port H mode, 2 B otherwise). */
+    if (pure_h_byte != 0u) {
+        la_dcache_invalidate_span(la_buf_h_u8, depth);
+        if (HAL_DMA_Start(&la_dma_h,
+                          (uint32_t)(((uintptr_t)&LA_PORT_GPIO_H->IDR) + 1u),
+                          (uint32_t)(uintptr_t)la_buf_h_u8, depth) != HAL_OK) {
+            return ENF_LOGIC_ERR_DMA_START;
+        }
+    } else {
+        la_dcache_invalidate_span(la_buf_h, depth * 2u);
+        if (la_dma_d_on != 0u) {
+            la_dcache_invalidate_span(la_buf_d, depth * 2u);
+        }
+        /* the HAL's own u32 length: depth never truncates (its NDTR is 16-bit,
+         * the API's parameter is not) */
+        if (HAL_DMA_Start(&la_dma_h, (uint32_t)(uintptr_t)&LA_PORT_GPIO_H->IDR,
+                          (uint32_t)(uintptr_t)la_buf_h, depth) != HAL_OK) {
+            return ENF_LOGIC_ERR_DMA_START;
+        }
     }
     if (la_dma_d_on != 0u) {
         if (HAL_DMA_Start(&la_dma_d, (uint32_t)(uintptr_t)&LA_PORT_GPIO_D->IDR,
@@ -2587,10 +2618,12 @@ static int la_arm(uint32_t rate_hz, uint32_t depth, uint16_t groups)
     la_depth = depth;
     la_groups = groups;
     la_captured_d = la_dma_d_on;
+    la_byte_mode_h = pure_h_byte;
     la_running = 1u;
     if (HAL_TIM_Base_Start(&la_tim) != HAL_OK) {
         la_running = 0u;
         la_captured_d = 0u;
+        la_byte_mode_h = 0u;
         return ENF_LOGIC_ERR_TIMER_START;
     }
     return 0;
@@ -2638,12 +2671,15 @@ static void la_disarm(void)
     la_running = 0u;
 }
 
-/* R163: the port's own record budget, asked by ENF_LogicDepthMax */
+/* R163 / R183: the port's own record budget, asked by ENF_LogicDepthMax */
 static uint32_t port_logic_capacity(void *ctx, uint16_t groups)
 {
     (void)ctx;
     if (ENF_LogicGroupValid(groups) == 0u) {
         return 0u;
+    }
+    if (groups == ENF_LOGIC_GROUP_H) {
+        return LA_PORT_SAMPLES_H1B;
     }
     return (groups == ENF_LOGIC_GROUP_BOTH) ? LA_PORT_SAMPLES2 : LA_PORT_SAMPLES;
 }
@@ -2678,6 +2714,16 @@ static uint16_t port_logic_read(void *ctx, uint32_t from,
     }
     if ((uint32_t)count + from > la_filled) {
         count = (uint16_t)(la_filled - from);     /* the honest cut */
+    }
+    if (la_byte_mode_h != 0u) {
+        SCB_InvalidateDCache_by_Addr((uint32_t *)(uintptr_t)&la_buf_h_u8[from],
+                                     (int32_t)count);
+        la_dcache_invalidate_span(&la_buf_h_u8[from], (uint32_t)count);
+        for (i = 0u; i < count; i++) {
+            uint16_t raw_h = (uint16_t)(((uint16_t)la_buf_h_u8[from + i]) << 8);
+            out[i] = ENF_LogicPackWord(raw_h, 0u, la_groups);
+        }
+        return count;
     }
     /* the DMA wrote memory: drop the CPU's stale view before reading it
      * (R174.12: 32-byte cache-line aligned, and gated on la_captured_d so

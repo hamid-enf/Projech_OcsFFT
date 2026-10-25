@@ -10,6 +10,8 @@
 // =====================================================================
 
 using System;
+using System.Collections.Generic;
+using Enf.OcsFFT.Core.Devices;
 
 namespace Enf.OcsFFT.Core.Signals
 {
@@ -91,6 +93,103 @@ namespace Enf.OcsFFT.Core.Signals
         public const int GroupHLanes = 7;
         public const int GroupDLanes = 6;
         public const int GroupLanes = 13;
+        /// <summary>R183: STM32H743 v1 board LA hardware profile — 7 real digital inputs
+        /// on Port H (PH8, PH9, PH11..PH15; PH10 = TIM5_CH1 excluded; Port D retired
+        /// from LA so capture runs 1-byte atomic GPIOH->IDR[15:8] DMA with zero skew).</summary>
+        public const int Stm32BoardLanes = 7;
+        public const int Stm32BoardGroups = GroupH;
+        /// <summary>R183: 1-byte upper-IDR Port H single-shot DMA ceiling (2047 * 32 = 65,504
+        /// samples, 32-byte D-cache line aligned and safely &lt;= 65,535 16-bit NDTR).</summary>
+        public const int PortHByteSamples = 65504;
+
+        /// <summary>R183: auto-detected hardware digital lane count from GET_INFO (tag 0x45),
+        /// defaulting to 7 lanes on STM32H743 and scaling to 16+ on future FPGA boards.</summary>
+        public static int DetectedBoardLanes(DeviceCapabilities caps)
+        {
+            if (caps != null && caps.LaChannelCount > 0) return Math.Min(16, caps.LaChannelCount);
+            return Stm32BoardLanes;
+        }
+
+        /// <summary>R183: auto-detected hardware capture group mask from GET_INFO (tag 0x47),
+        /// defaulting to GroupH (0x01) on STM32H743.</summary>
+        public static int DetectedBoardGroups(DeviceCapabilities caps)
+        {
+            if (caps != null && caps.LaSupportedGroups > 0) return caps.LaSupportedGroups;
+            return Stm32BoardGroups;
+        }
+
+        /// <summary>R183: true when digital lane <paramref name="lane"/> is wired on the
+        /// connected board (or within an offline capture of width <paramref name="captureLanes"/>).</summary>
+        public static bool BoardLaneExists(DeviceCapabilities caps, int lane, int captureLanes = 0)
+        {
+            int limit = Math.Max(DetectedBoardLanes(caps), captureLanes);
+            return lane >= 0 && lane < limit;
+        }
+
+        /// <summary>R183: pin name reported by the connected board for <paramref name="lane"/>.</summary>
+        public static string BoardPinName(DeviceCapabilities caps, int lane)
+        {
+            if (lane < 0) return "?";
+            if (caps != null && caps.LaPinNames != null && lane < caps.LaPinNames.Count && !string.IsNullOrEmpty(caps.LaPinNames[lane]))
+            {
+                return caps.LaPinNames[lane];
+            }
+            int hwLanes = DetectedBoardLanes(caps);
+            if (lane < hwLanes)
+            {
+                return lane < GroupLanes ? PinName(lane) : ("FPGA" + lane.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+            return "unwired (FPGA)";
+        }
+
+        /// <summary>R183: full lane label for the connected board ("D0 · PH8" or "D8 · unwired (FPGA)").</summary>
+        public static string BoardLaneName(DeviceCapabilities caps, int lane, int captureLanes = 0)
+        {
+            if (captureLanes > DetectedBoardLanes(caps) && lane >= DetectedBoardLanes(caps) && lane < captureLanes)
+            {
+                return "D" + lane.ToString(System.Globalization.CultureInfo.InvariantCulture) + " · file/synth";
+            }
+            return "D" + lane.ToString(System.Globalization.CultureInfo.InvariantCulture) + " · " + BoardPinName(caps, lane);
+        }
+
+        /// <summary>R183: real STM32H743 / FPGA single-shot record capacity for <paramref name="groups"/>
+        /// (65,504 samples in 1-byte Port H mode; 24,576 in two-port mode; 49,152 in Port D halfword mode).</summary>
+        public static int BoardDepthCeiling(int groups, DeviceCapabilities caps = null)
+        {
+            if (caps != null && caps.MemorySamples > PortHByteSamples) return (int)Math.Min(MaxDepth, caps.MemorySamples);
+            if (groups == GroupH) return PortHByteSamples;
+            return groups == GroupBoth ? TwoGroupSamples : OneGroupSamples;
+        }
+
+        /// <summary>R183: concise human-readable hardware capability badge for Logic Analyzer &amp; MSO.</summary>
+        public static string DescribeBoardLaCapability(DeviceCapabilities caps)
+        {
+            int lanes = DetectedBoardLanes(caps);
+            int groups = DetectedBoardGroups(caps);
+            if (caps == null)
+            {
+                return "HW Profile: STM32H743 · 7 Digital Inputs (Port H: PH8, PH9, PH11..PH15) · 1-Byte DMA · 65,504 pts";
+            }
+            string pins = "";
+            if (caps.LaPinNames != null && caps.LaPinNames.Count > 0)
+            {
+                int show = Math.Min(caps.LaPinNames.Count, 8);
+                var head = new List<string>(show);
+                for (int i = 0; i < show; i++) head.Add(caps.LaPinNames[i]);
+                pins = string.Join(",", head) + (caps.LaPinNames.Count > show ? "…" : "");
+            }
+            else
+            {
+                pins = lanes <= 7 ? "PH8,PH9,PH11..PH15" : ("D0..D" + (lanes - 1).ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+            if (lanes <= 7 && (groups & GroupD) == 0)
+            {
+                return "Auto-Detected HW: " + lanes.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    + " Lanes · Port H (" + pins + ") · 1-Byte Atomic DMA · 0 ns Skew · 65,504 pts";
+            }
+            return "Auto-Detected HW: " + lanes.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                + " Digital Lanes (" + pins + ") · FPGA/Wide Bus Active";
+        }
 
         /// <summary>At least one group, and never a bit the board cannot read.</summary>
         public static bool AcceptGroups(int groups)

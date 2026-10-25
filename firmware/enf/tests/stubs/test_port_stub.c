@@ -1097,9 +1097,10 @@ int main(void)
               && stub_dma_started[12] == 0 && stub_dma_started[13] == 0);
         memset(stub_dma_init_refuse, 0, sizeof(stub_dma_init_refuse));
 
-        check("r172: the real record budget is the pool's (24576 both, 49152 one)",
+        check("r172/r183: the real record budget is the pool's (24576 both, 65504 Port H 1-byte, 49152 Port D)",
               port->logic_capacity(NULL, ENF_LOGIC_GROUP_BOTH) == 24576u
-              && port->logic_capacity(NULL, ENF_LOGIC_GROUP_H) == 49152u
+              && port->logic_capacity(NULL, ENF_LOGIC_GROUP_H) == 65504u
+              && port->logic_capacity(NULL, ENF_LOGIC_GROUP_D) == 49152u
               && port->logic_capacity(NULL, 0u) == 0u);
         check("r172: a depth past that budget is CONFIG (-1), not a short record",
               port->logic_start(NULL, 1000000u, 24577u, 0u, 0u, 0u,
@@ -1163,6 +1164,47 @@ int main(void)
               && stub_tim4.ARR == 11u && stub_tim4.PSC == 0u);
         port->logic_stop(NULL);
         port->logic_maxperf(NULL, 0u);
+
+        /* R183: pure 7-pin Port H 1-byte atomic GPIOH->IDR[15:8] DMA optimization:
+         *  - single DMA2 stream (Stream 4 = TIM4_UP only; Stream 5 & CC1DE idle);
+         *  - GPIOD clock & pins untouched;
+         *  - source address = ((uintptr_t)&GPIOH->IDR) + 1u (upper byte only);
+         *  - 65,504-sample single-shot depth (<= 65,535 16-bit NDTR);
+         *  - logic_read unpacks D0..D6 = PH8,PH9,PH11..PH15 while stripping PH10. */
+        reset_stubs();
+        port->logic_stop(NULL);
+        reset_stubs();
+        stub_gpioh.MODER = 0xFFFFFFFFu;
+        stub_gpioh.MODER = (stub_gpioh.MODER & ~(0x3u << 20)) | (0x2u << 20); /* PH10 = AF */
+        stub_gpiod.MODER = 0x55555555u;
+        check("r183: pure Port H arms 1-byte GPIOH->IDR+1 DMA up to 65504 samples on 1 stream",
+              port->logic_start(NULL, 10000000u, 65504u, 0u, 0u, 0u,
+                                ENF_LOGIC_GROUP_H) == 0
+              && stub_dma_started[12] == 1 && stub_dma_started[13] == 0
+              && stub_dma_src[12] == (uint32_t)(((uintptr_t)&stub_gpioh.IDR) + 1u)
+              && stub_dma2_stream4.NDTR == 65504u
+              && (stub_tim4.DIER & TIM_DIER_UDE) != 0u
+              && (stub_tim4.DIER & TIM_DIER_CC1DE) == 0u
+              && stub_gpiod.MODER == 0x55555555u
+              && stub_invalidate_calls == 1);
+        {
+            uint8_t *buf_h8 = (uint8_t *)stub_invalidate_hist[0];
+            uint16_t out_h[4];
+            /* PH8=1 (bit 0), PH9=0 (bit 1), PH10=1 PWM noise (bit 2), PH11=1 (bit 3), PH15=1 (bit 7) */
+            buf_h8[0] = (uint8_t)(0x01u | 0x04u | 0x08u | 0x80u);
+            /* PH8=0, PH9=1 (bit 1), PH10=0, PH12=1 (bit 4) */
+            buf_h8[1] = (uint8_t)(0x02u | 0x10u);
+            buf_h8[2] = 0xFFu;
+            buf_h8[3] = 0x04u; /* only PH10=1 -> LA lanes D0..D6 must read 0! */
+            stub_dma2_stream4.NDTR = 65500u; /* 4 samples captured */
+            port->logic_stop(NULL);
+            check("r183: 1-byte Port H read unpacks D0..D6 = PH8,9,11..15 and strips PH10",
+                  port->logic_read(NULL, 0u, out_h, 4u) == 4u
+                  && out_h[0] == (uint16_t)((1u << 0) | (1u << 2) | (1u << 6))
+                  && out_h[1] == (uint16_t)((1u << 1) | (1u << 3))
+                  && out_h[2] == 0x007Fu
+                  && out_h[3] == 0x0000u);
+        }
     }
 
     /* ---- R166: SDRAM is a section, and the window test says so ----------

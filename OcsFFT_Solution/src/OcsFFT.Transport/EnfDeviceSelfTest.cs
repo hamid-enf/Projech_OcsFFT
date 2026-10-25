@@ -81,8 +81,13 @@ namespace Enf.OcsFFT.Transport
                     && device.Capabilities.DacChannelCount == 2
                     && device.Capabilities.DacPinNames.Count == 2
                     && device.Capabilities.DacPinNames[0] == "PA4"
-                    && device.Capabilities.DacPinNames[1] == "PA5",
-                    "capabilities from GET_INFO (fw p1f, model, CH1/CH2/CH3, 2.0 MHz cap, 2x DAC PA4/PA5)");
+                    && device.Capabilities.DacPinNames[1] == "PA5"
+                    && device.Capabilities.LaChannelCount == 7
+                    && device.Capabilities.LaPinNames.Count == 7
+                    && device.Capabilities.LaPinNames[0] == "PH8"
+                    && device.Capabilities.LaPinNames[2] == "PH11"
+                    && device.Capabilities.LaSupportedGroups == 0x01,
+                    "capabilities from GET_INFO (fw p1f, model, CH1/CH2/CH3, 2.0 MHz cap, 2x DAC PA4/PA5, 7x Port H LA)");
                 SelfTest.Check(device.Capabilities.Channels[0].MinRateHz == 3663.0
                     && device.Capabilities.Channels[2].MaxRateHz == 2000000.0,
                     "the honest rate window in the caps (3663 Hz ARR floor .. 2.0 MS/s kernel ceiling)");
@@ -1613,7 +1618,11 @@ namespace Enf.OcsFFT.Transport
                         EnfProtocol.Tlv(EnfProtocol.TagPwmOutputs, FakePwmTable),
                         EnfProtocol.Tlv(EnfProtocol.TagDacCount, new byte[] { 2 }),
                         EnfProtocol.Tlv(EnfProtocol.TagDacPinNames,
-                            Encoding.ASCII.GetBytes("PA4\0PA5"))));
+                            Encoding.ASCII.GetBytes("PA4\0PA5")),
+                        EnfProtocol.Tlv(EnfProtocol.TagLaCount, new byte[] { 7 }),
+                        EnfProtocol.Tlv(EnfProtocol.TagLaPinNames,
+                            Encoding.ASCII.GetBytes("PH8\0PH9\0PH11\0PH12\0PH13\0PH14\0PH15")),
+                        EnfProtocol.Tlv(EnfProtocol.TagLaGroups, new byte[] { 0x01 })));
                     break;
                 case EnfProtocol.CmdSetPwm:
                     HandleSetPwm(cmd, seq, payload);

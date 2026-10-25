@@ -16,6 +16,99 @@ using System.Collections.Generic;
 
 namespace Enf.OcsFFT.Core.Signals
 {
+    /// <summary>R183: one arbitrary-kind signal layer in a channel's multi-kind mixer stack.
+    /// Every layer holds a full SignalRecipe (FM, ASK, Sweep, Pulse, Tones, Harmonics, BPSK, etc.)
+    /// with independent mute/enable and linear mixing weight.</summary>
+    public sealed class SignalLayerRecipe
+    {
+        public string Name;
+        public bool Enabled;
+        public double Gain;
+        public SignalRecipe Recipe;
+
+        public SignalLayerRecipe()
+        {
+            Name = "";
+            Enabled = true;
+            Gain = 1.0;
+        }
+
+        public Dictionary<string, object> ToDict()
+        {
+            var d = new Dictionary<string, object>
+            {
+                { "name", Name ?? "" },
+                { "enabled", Enabled },
+                { "gain", Gain }
+            };
+            if (Recipe != null) d["recipe"] = Recipe.ToDict();
+            return d;
+        }
+
+        public static SignalLayerRecipe FromDict(object raw)
+        {
+            var dict = raw as IDictionary<string, object>;
+            if (dict == null) return null;
+            object inner = Dicts.Get(dict, "recipe");
+            if (!(inner is IDictionary<string, object>)) return null;
+            var layer = new SignalLayerRecipe();
+            layer.Name = Dicts.AsString(dict, "name", "");
+            layer.Enabled = Dicts.AsBool(dict, "enabled", true);
+            layer.Gain = Dicts.AsDouble(dict, "gain", 1.0);
+            layer.Recipe = SignalRecipe.FromDict(inner);
+            return layer;
+        }
+    }
+
+    /// <summary>R183: sample-synchronous superposition of a base ISampleSource
+    /// plus N arbitrary-kind weighted ISampleSource layers.</summary>
+    public sealed class LayeredSampleSource : ISampleSource
+    {
+        private readonly ISampleSource _baseSource;
+        private readonly ISampleSource[] _layers;
+        private readonly double[] _gains;
+
+        public double SampleRateHz { get { return _baseSource.SampleRateHz; } }
+        public long SamplesEmitted { get; private set; }
+
+        public LayeredSampleSource(ISampleSource baseSource, ISampleSource[] layers, double[] gains)
+        {
+            if (baseSource == null) throw new ArgumentNullException("baseSource");
+            _baseSource = baseSource;
+            _layers = layers ?? new ISampleSource[0];
+            _gains = gains ?? new double[0];
+        }
+
+        public void Reset()
+        {
+            _baseSource.Reset();
+            for (int i = 0; i < _layers.Length; i++)
+            {
+                if (_layers[i] != null) _layers[i].Reset();
+            }
+            SamplesEmitted = 0;
+        }
+
+        public double[] Generate(int count)
+        {
+            double[] acc = _baseSource.Generate(count);
+            int n = acc.Length;
+            for (int k = 0; k < _layers.Length && k < _gains.Length; k++)
+            {
+                ISampleSource layer = _layers[k];
+                double g = _gains[k];
+                if (layer == null || g == 0.0) continue;
+                double[] sub = layer.Generate(n);
+                int m = Math.Min(n, sub.Length);
+                for (int i = 0; i < m; i++)
+                {
+                    acc[i] += g * sub[i];
+                }
+            }
+            SamplesEmitted += n;
+            return acc;
+        }
+    }
     /// <summary>What kind of source a recipe describes.</summary>
     public enum SignalRecipeKind
     {
@@ -451,6 +544,11 @@ namespace Enf.OcsFFT.Core.Signals
         /// drives one load).</summary>
         public bool ChannelBSumEnabled;
 
+        /// <summary>R183: universal multi-kind signal stack — stack any number of
+        /// FM, ASK, AM, Sweep, Pulse, Tones, Harmonics, PRBS, or Arb layers onto
+        /// this channel with per-layer enable and gain.</summary>
+        public List<SignalLayerRecipe> Layers;
+
         public SignalRecipe()
         {
             Kind = SignalRecipeKind.Tones;
@@ -470,6 +568,7 @@ namespace Enf.OcsFFT.Core.Signals
             SeqAdvanceMode = SequenceAdvanceMode.Auto;
             SumWeight = 0.5;
             Steps = new List<SequenceStepRecipe>();
+            Layers = new List<SignalLayerRecipe>();
             BurstCount = 1;
             LibraryName = "Sinc";
             LibraryPoints = 128;
@@ -572,6 +671,15 @@ namespace Enf.OcsFFT.Core.Signals
                 foreach (SequenceStepRecipe s in Steps) steps.Add(s.ToDict());
             }
             dict["steps"] = steps;
+            if (Layers != null && Layers.Count > 0)
+            {
+                var layerList = new List<object>();
+                foreach (SignalLayerRecipe l in Layers)
+                {
+                    if (l != null && l.Recipe != null) layerList.Add(l.ToDict());
+                }
+                dict["layers"] = layerList;
+            }
             if (Modulator != null) dict["modulator"] = Modulator.ToDict();
             return dict;
         }
@@ -746,6 +854,15 @@ namespace Enf.OcsFFT.Core.Signals
                     if (step != null && step.Recipe != null) recipe.Steps.Add(step);
                 }
             }
+            var layers = Dicts.Get(dict, "layers") as System.Collections.IList;
+            if (layers != null)
+            {
+                foreach (object l in layers)
+                {
+                    SignalLayerRecipe layer = SignalLayerRecipe.FromDict(l);
+                    if (layer != null && layer.Recipe != null) recipe.Layers.Add(layer);
+                }
+            }
             object modulator = Dicts.Get(dict, "modulator");
             if (modulator is IDictionary<string, object>)
             {
@@ -910,6 +1027,27 @@ namespace Enf.OcsFFT.Core.Signals
                     return "Mutual AM needs channel B enabled.";
             }
 
+            if (Layers != null && Layers.Count > 0)
+            {
+                if (Layers.Count > 32)
+                    return "A channel holds at most 32 stacked signal layers.";
+                for (int li = 0; li < Layers.Count; li++)
+                {
+                    SignalLayerRecipe layer = Layers[li];
+                    if (layer == null || layer.Recipe == null)
+                        return "Layer " + (li + 1) + " is missing its recipe.";
+                    if (double.IsNaN(layer.Gain) || double.IsInfinity(layer.Gain))
+                        return "Layer " + (li + 1) + " gain must be finite.";
+                    if (!layer.Enabled) continue;
+                    if (layer.Recipe.SampleRateHz != SampleRateHz)
+                        return "Layer " + (li + 1) + " sample rate (" + layer.Recipe.SampleRateHz.ToString("0.##")
+                            + " Hz) must match the channel sample rate (" + SampleRateHz.ToString("0.##") + " Hz).";
+                    string layerErr = layer.Recipe.Validate();
+                    if (layerErr != null)
+                        return "Layer " + (li + 1) + " (" + layer.Recipe.Kind.Label() + "): " + layerErr;
+                }
+            }
+
             switch (Kind)
             {
                 case SignalRecipeKind.Sweep:
@@ -961,6 +1099,8 @@ namespace Enf.OcsFFT.Core.Signals
                 case SignalRecipeKind.Bpsk:
                 case SignalRecipeKind.Ask:
                 case SignalRecipeKind.Sum:
+                case SignalRecipeKind.DsbSc:
+                case SignalRecipeKind.Qpsk:
                     if (CarrierHz <= 0 || CarrierHz >= nyquist) return "Carrier must be > 0 and below Nyquist (" + nyquist.ToString("0.##") + " Hz).";
                     if (Kind == SignalRecipeKind.Fsk && (MarkHz <= 0 || MarkHz >= nyquist))
                         return "FSK mark must be > 0 and below Nyquist (" + nyquist.ToString("0.##") + " Hz).";
@@ -968,16 +1108,18 @@ namespace Enf.OcsFFT.Core.Signals
                         return "ASK depth must be between 0 and 1.";
                     if (Kind == SignalRecipeKind.Sum && SumWeight < 0)
                         return "Sum weight cannot be negative.";
-                    if (Kind == SignalRecipeKind.MultiFsk)
+                    if (Modulator == null) return "The modulation needs a modulator signal.";
+                    if (Modulator.SampleRateHz != SampleRateHz) return "Modulator sample rate must match the carrier sample rate.";
+                    return Modulator.Validate();
+
+                case SignalRecipeKind.MultiFsk:
+                    if (FskTonesHz == null || FskTonesHz.Length < 2)
+                        return "Multi-FSK needs at least 2 tones (use FSK for 2).";
+                    foreach (double f in FskTonesHz)
                     {
-                        if (FskTonesHz == null || FskTonesHz.Length < 2)
-                            return "Multi-FSK needs at least 2 tones (use FSK for 2).";
-                        foreach (double f in FskTonesHz)
-                        {
-                            if (f <= 0 || f >= nyquist)
-                                return "Multi-FSK tone must be > 0 and below Nyquist (" +
-                                       nyquist.ToString("0.##") + " Hz).";
-                        }
+                        if (f <= 0 || f >= nyquist)
+                            return "Multi-FSK tone must be > 0 and below Nyquist (" +
+                                   nyquist.ToString("0.##") + " Hz).";
                     }
                     if (Modulator == null) return "The modulation needs a modulator signal.";
                     if (Modulator.SampleRateHz != SampleRateHz) return "Modulator sample rate must match the carrier sample rate.";
@@ -1147,6 +1289,24 @@ namespace Enf.OcsFFT.Core.Signals
             // switch below stays the pure "what the recipe is" and never
             // learns about the poisoning.
             ISampleSource source = CreateInner(recipe);
+            if (recipe.Layers != null && recipe.Layers.Count > 0)
+            {
+                var activeSources = new List<ISampleSource>();
+                var activeGains = new List<double>();
+                for (int i = 0; i < recipe.Layers.Count; i++)
+                {
+                    SignalLayerRecipe layer = recipe.Layers[i];
+                    if (layer != null && layer.Enabled && layer.Recipe != null && layer.Gain != 0.0)
+                    {
+                        activeSources.Add(Create(layer.Recipe));
+                        activeGains.Add(layer.Gain);
+                    }
+                }
+                if (activeSources.Count > 0)
+                {
+                    source = new LayeredSampleSource(source, activeSources.ToArray(), activeGains.ToArray());
+                }
+            }
             if (recipe.NoiseSigmaVolts > 0 || recipe.DroopPercentPerSecond > 0
                 || recipe.RuntEveryNPulses > 0)
             {

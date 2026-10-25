@@ -246,6 +246,8 @@ extern DMA_Stream_TypeDef stub_dma2_stream5;                     /* R161: group 
 #define DMA_MEMORY_TO_PERIPH   0x1u
 #define DMA_PINC_DISABLE       0x0u
 #define DMA_MINC_ENABLE        0x1u
+#define DMA_PDATAALIGN_BYTE     0x0u   /* R183: 1-byte GPIOH->IDR[15:8] DMA */
+#define DMA_MDATAALIGN_BYTE     0x0u
 #define DMA_PDATAALIGN_HALFWORD 0x1u
 #define DMA_MDATAALIGN_HALFWORD 0x1u
 #define DMA_PDATAALIGN_WORD     0x2u   /* R151 */

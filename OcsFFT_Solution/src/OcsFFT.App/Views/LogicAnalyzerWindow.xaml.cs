@@ -260,10 +260,11 @@ namespace Enf.OcsFFT.App.Views
             // PH8, PH9, PH11..PH15 [PH10 is TIM5_CH1 PWM output, excluded] +
             // 6 Port D inputs: PD2..PD7 = 13 lanes total; D13..D15 dimmed).
             var laneOn = new bool[ChannelCatalog.DigitalInputCount];
+            int initActiveLanes = EffectiveActiveLanes();
             for (int laneIdx = 0; laneIdx < ChannelCatalog.DigitalInputCount; laneIdx++)
             {
-                LaneChart.SetLaneName(laneIdx, LanePinName(laneIdx));
-                laneOn[laneIdx] = laneIdx < LogicLaws.GroupLanes;
+                LaneChart.SetLaneName(laneIdx, ActiveBoardLaneName(laneIdx));
+                laneOn[laneIdx] = laneIdx < initActiveLanes;
             }
             ApplyHardwarePortGroupsToRail();
             LaneChart.SetVisibleLanes(laneOn);
@@ -616,75 +617,97 @@ namespace Enf.OcsFFT.App.Views
         /// (LanePinName) instead of a copy in XAML.</summary>
         private void BuildLaneSetup()
         {
-            if (LaneSetupList == null || LaneSetupList.Children.Count > 0) return;
+            if (LaneSetupList == null) return;
+            LaneSetupList.Children.Clear();
             _laneSetupSilent = true;
+            Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = CurrentBoardCapabilities();
+            int hwLanes = LogicLaws.DetectedBoardLanes(caps);
+            int supportedGroups = LogicLaws.DetectedBoardGroups(caps);
+            int activeLimit = EffectiveActiveLanes();
+            bool hasPortD = (supportedGroups & LogicLaws.GroupD) != 0 || activeLimit > LogicLaws.GroupHLanes;
             for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
             {
-                // R174.4 (his order: «تعیین کنی … این ۷ تا رو یه پورت، اون ۵ تا
-                // رو یه پورت»): the page groups the lanes by the PORT the board
-                // reads them from — the group is the wire's own granularity,
-                // so a user can see why switching one lane off saves painting
-                // but not a transfer.
-                if (lane == 0) LaneSetupList.Children.Add(LaneGroupHeader(
-                    "PORT H (7 PINS) \u2014 PH8, PH9, PH11..PH15 (D0..D6) \u00b7 atomic GPIOH->IDR DMA read (PH10 = TIM5_CH1 PWM, excluded)"));
-                if (lane == LogicLaws.GroupHLanes) LaneSetupList.Children.Add(LaneGroupHeader(
-                    "PORT D (6 PINS) \u2014 PD2..PD7 (D7..D12) \u00b7 separate GPIOD->IDR DMA read (~15-25 ns inter-port skew vs Port H)"));
-                if (lane == LogicLaws.GroupLanes) LaneSetupList.Children.Add(LaneGroupHeader(
-                    "NOT ON THIS BOARD \u2014 STM32H743 board exposes 13 LA inputs (7 Port H + 6 Port D)"));
+                if (lane == 0)
+                {
+                    LaneSetupList.Children.Add(LaneGroupHeader(
+                        hwLanes > LogicLaws.GroupLanes
+                            ? ("AUTO-DETECTED WIDE FPGA BUS (" + hwLanes.ToString(CultureInfo.InvariantCulture) + " DIGITAL LANES)")
+                            : "PORT H (7 PINS) \u2014 PH8, PH9, PH11..PH15 (D0..D6) \u00b7 1-Byte Atomic GPIOH->IDR[15:8] DMA \u00b7 0 ns Skew \u00b7 65,504 pts"));
+                }
+                if (lane == LogicLaws.GroupHLanes && hasPortD && hwLanes <= LogicLaws.GroupLanes)
+                {
+                    LaneSetupList.Children.Add(LaneGroupHeader(
+                        activeLimit > hwLanes
+                            ? "OFFLINE / SYNTHETIC CHANNELS (D7..D15) \u2014 active for file/synthetic view (unwired on 7-pin STM32H743)"
+                            : "SECONDARY PORT GROUP (D7..D12)"));
+                }
+                if (lane == activeLimit)
+                {
+                    LaneSetupList.Children.Add(LaneGroupHeader(
+                        "UNWIRED ON THIS BOARD \u2014 STM32H743 v1 exposes " + hwLanes.ToString(CultureInfo.InvariantCulture)
+                        + " Port H LA inputs (auto-expands to 16+ on future FPGA board)"));
+                }
+                bool laneAvailable = lane < activeLimit;
                 var row = new WrapPanel { Margin = new Thickness(0, 1, 0, 1) };
                 var tick = new CheckBox
                 {
-                    IsChecked = lane < LogicLaws.GroupLanes,
+                    IsChecked = laneAvailable,
+                    IsEnabled = laneAvailable,
                     MinWidth = 18,
                     VerticalAlignment = VerticalAlignment.Center,
-                    ToolTip = lane < LogicLaws.GroupLanes
+                    ToolTip = laneAvailable
                         ? "Read this lane: it is painted, decoded and its statistics counted."
-                        : "This lane is not on the board's census (D0..D12 = 13 inputs is what the port reads)."
+                        : "Unwired on the connected " + hwLanes.ToString(CultureInfo.InvariantCulture) + "-pin STM32H743 board (activates automatically when an FPGA board or wider capture is loaded)."
                 };
                 _laneEnable[lane] = tick;
-                _laneOn[lane] = lane < LogicLaws.GroupLanes;
+                _laneOn[lane] = laneAvailable;
                 tick.Checked += OnLaneEnableChanged;
                 tick.Unchecked += OnLaneEnableChanged;
-                if (lane >= LogicLaws.GroupLanes) tick.IsEnabled = false;
                 row.Children.Add(tick);
                 var name = new TextBlock
                 {
-                    Text = LanePinName(lane),
+                    Text = ActiveBoardLaneName(lane),
                     FontFamily = new FontFamily("Consolas"),
                     FontSize = 11,
                     MinWidth = 150,
                     Margin = new Thickness(2, 0, 6, 0),
                     VerticalAlignment = VerticalAlignment.Center,
-                    Foreground = TryFindResource("Brush.Text") as System.Windows.Media.Brush
+                    Foreground = TryFindResource(laneAvailable ? "Brush.Text" : "Brush.TextDim") as System.Windows.Media.Brush
                 };
                 _laneNameText[lane] = name;
                 row.Children.Add(name);
-                if (lane < LogicLaws.GroupLanes)
+                if (lane < ChannelCatalog.DigitalInputCount)
                 {
                     var box = new TextBox
                     {
-                        Text = "0",
+                        Text = _laneFilter[lane] != null ? _laneFilter[lane].Text : "0",
                         MinWidth = 58,
                         FontSize = 11,
+                        IsEnabled = laneAvailable,
+                        Visibility = laneAvailable ? Visibility.Visible : Visibility.Collapsed,
                         VerticalAlignment = VerticalAlignment.Center,
                         ToolTip = "Smallest pulse this lane believes, in µs. 0 = no filter (the default). A narrower pulse is noise: it is absorbed and the drawn line stays continuous."
                     };
                     _laneFilter[lane] = box;
                     box.TextChanged += OnLaneFilterChanged;
                     row.Children.Add(box);
-                    row.Children.Add(new TextBlock
+                    if (laneAvailable)
                     {
-                        Text = " \u00b5s",
-                        FontSize = 10,
-                        Margin = new Thickness(3, 0, 8, 0),
-                        VerticalAlignment = VerticalAlignment.Center,
-                        Foreground = TryFindResource("Brush.TextDim") as System.Windows.Media.Brush
-                    });
+                        row.Children.Add(new TextBlock
+                        {
+                            Text = " \u00b5s",
+                            FontSize = 10,
+                            Margin = new Thickness(3, 0, 8, 0),
+                            VerticalAlignment = VerticalAlignment.Center,
+                            Foreground = TryFindResource("Brush.TextDim") as System.Windows.Media.Brush
+                        });
+                    }
                     var edges = new TextBlock
                     {
                         Text = "",
                         FontFamily = new FontFamily("Consolas"),
                         FontSize = 10,
+                        Visibility = laneAvailable ? Visibility.Visible : Visibility.Collapsed,
                         VerticalAlignment = VerticalAlignment.Center,
                         Foreground = TryFindResource("Brush.TextDim") as System.Windows.Media.Brush
                     };
@@ -714,11 +737,14 @@ namespace Enf.OcsFFT.App.Views
         /// so the picture never renumbers under the user.</summary>
         private bool[] LaneVisibility()
         {
+            int activeLimit = EffectiveActiveLanes();
             var map = new bool[ChannelCatalog.DigitalInputCount];
             for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
             {
-                // R174.3: "exists" is the board's census, in ONE home.
-                map[lane] = _laneOn[lane] && LogicLaws.LaneExists(lane);
+                // R174.3 / R183: "exists" follows the auto-detected board census
+                // (7 Port H lanes on STM32H743; up to 16 on FPGA or offline captures).
+                bool boardOk = activeLimit > LogicLaws.GroupLanes ? (lane < activeLimit) : (LogicLaws.LaneExists(lane) && lane < activeLimit);
+                map[lane] = _laneOn[lane] && boardOk;
             }
             return map;
         }
@@ -756,17 +782,139 @@ namespace Enf.OcsFFT.App.Views
             return LogicLaws.LaneName(lane);
         }
 
+        private Enf.OcsFFT.Core.Devices.DeviceCapabilities CurrentBoardCapabilities()
+        {
+            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.Device;
+            return board != null ? board.Capabilities : null;
+        }
+
+        private int EffectiveActiveLanes()
+        {
+            Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = CurrentBoardCapabilities();
+            int hwLanes = LogicLaws.DetectedBoardLanes(caps);
+            if (SourceCombo != null && SourceCombo.SelectedIndex > 0)
+            {
+                return Math.Max(hwLanes, LogicLaws.GroupLanes);
+            }
+            return hwLanes;
+        }
+
+        private string ActiveBoardLaneName(int lane)
+        {
+            Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = CurrentBoardCapabilities();
+            int captureLanes = (SourceCombo != null && SourceCombo.SelectedIndex > 0)
+                ? ChannelCatalog.DigitalInputCount
+                : 0;
+            return LogicLaws.BoardLaneName(caps, lane, captureLanes);
+        }
+
+        private void OnSyncBoardLaCaps(object sender, RoutedEventArgs e)
+        {
+            SyncHardwareLaCapabilities();
+            Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = CurrentBoardCapabilities();
+            if (HintText != null)
+            {
+                HintText.Text = LogicLaws.DescribeBoardLaCapability(caps);
+            }
+        }
+
+        private void SyncHardwareLaCapabilities()
+        {
+            Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = CurrentBoardCapabilities();
+            int hwLanes = LogicLaws.DetectedBoardLanes(caps);
+            int supportedGroups = LogicLaws.DetectedBoardGroups(caps);
+            int activeLimit = EffectiveActiveLanes();
+            bool hasPortD = (supportedGroups & LogicLaws.GroupD) != 0;
+
+            if (BoardLaCapabilityBadge != null)
+            {
+                BoardLaCapabilityBadge.Text = LogicLaws.DescribeBoardLaCapability(caps);
+            }
+            if (LaneAllOnButton != null)
+            {
+                LaneAllOnButton.Content = "All " + activeLimit.ToString(CultureInfo.InvariantCulture) + " On";
+            }
+            if (PortDOnlyButton != null)
+            {
+                PortDOnlyButton.Visibility = hasPortD ? Visibility.Visible : Visibility.Collapsed;
+            }
+            if (QuickPortModeCombo != null)
+            {
+                _quickPortGuard = true;
+                try
+                {
+                    if (QuickPortModeCombo.Items.Count >= 4)
+                    {
+                        var itemBoth = QuickPortModeCombo.Items[2] as ComboBoxItem;
+                        var itemD = QuickPortModeCombo.Items[3] as ComboBoxItem;
+                        if (itemBoth != null) itemBoth.IsEnabled = hasPortD;
+                        if (itemD != null) itemD.IsEnabled = hasPortD;
+                    }
+                    if (!hasPortD && QuickPortModeCombo.SelectedIndex >= 2)
+                    {
+                        QuickPortModeCombo.SelectedIndex = 0;
+                    }
+                }
+                finally
+                {
+                    _quickPortGuard = false;
+                }
+            }
+            if (TriggerLanes != null)
+            {
+                for (int lane = 0; lane < LogicLaws.GroupLanes; lane++)
+                {
+                    if (_triggerQualifiers[lane] != null)
+                    {
+                        bool ok = lane < activeLimit;
+                        _triggerQualifiers[lane].IsEnabled = ok;
+                        if (!ok && _triggerQualifiers[lane].SelectedIndex != 0)
+                        {
+                            _triggerQualifiers[lane].SelectedIndex = 0;
+                        }
+                    }
+                }
+            }
+            BuildLaneSetup();
+            if (LaneChart != null)
+            {
+                for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
+                {
+                    LaneChart.SetLaneName(lane, ActiveBoardLaneName(lane));
+                }
+                ApplyHardwarePortGroupsToRail();
+                LaneChart.SetVisibleLanes(LaneVisibility());
+            }
+            UpdateDepthReadout();
+        }
+
         private void ApplyHardwarePortGroupsToRail()
         {
             if (LaneChart == null) return;
+            Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = CurrentBoardCapabilities();
+            int hwLanes = LogicLaws.DetectedBoardLanes(caps);
+            int supportedGroups = LogicLaws.DetectedBoardGroups(caps);
+            int activeLimit = EffectiveActiveLanes();
+            bool hasPortD = (supportedGroups & LogicLaws.GroupD) != 0;
             Color portHColor = Color.FromRgb(0x38, 0xBD, 0xF8); // sky-cyan (7 Port H pins)
-            Color portDColor = Color.FromRgb(0xF5, 0x9E, 0x0B); // warm-amber (6 Port D pins)
+            Color portDColor = Color.FromRgb(0xF5, 0x9E, 0x0B); // warm-amber (secondary / file lanes)
+            Color fpgaColor = Color.FromRgb(0x34, 0xD3, 0x99);  // emerald (wide FPGA bus)
             Color ncColor = Color.FromRgb(0x6B, 0x72, 0x80);
             for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
             {
                 string groupName = LogicLaws.PortGroupName(lane);
                 string badge = LogicLaws.PortGroupBadge(lane);
-                if (lane < LogicLaws.GroupHLanes)
+                if (hwLanes > LogicLaws.GroupLanes && lane < hwLanes)
+                {
+                    LaneChart.SetLanePortGroup(
+                        lane,
+                        "FP",
+                        lane == 0 ? "FPGA\u00b7" + hwLanes.ToString(CultureInfo.InvariantCulture) : "FP",
+                        fpgaColor,
+                        "Auto-detected wide FPGA digital input D" + lane.ToString(CultureInfo.InvariantCulture)
+                        + " (" + LogicLaws.BoardPinName(caps, lane) + ").");
+                }
+                else if (lane < Math.Min(LogicLaws.GroupHLanes, activeLimit))
                 {
                     LaneChart.SetLanePortGroup(
                         lane,
@@ -774,18 +922,18 @@ namespace Enf.OcsFFT.App.Views
                         lane == 0 ? badge + "\u00b77p" : badge,
                         portHColor,
                         groupName + " (7 pins: PH8, PH9, PH11..PH15 \u2014 PH10 is TIM5_CH1 PWM output, excluded).\n"
-                        + "Sampled atomically in one GPIOH->IDR DMA read (DMA2_Stream4 / TIM4_UP).");
+                        + "Sampled atomically via 1-byte GPIOH->IDR[15:8] DMA (DMA2_Stream4 / TIM4_UP \u00b7 0 ns skew \u00b7 65,504 pts).");
                 }
-                else if (lane < LogicLaws.GroupLanes)
+                else if (lane < activeLimit)
                 {
                     LaneChart.SetLanePortGroup(
                         lane,
-                        badge,
-                        lane == LogicLaws.GroupHLanes ? badge + "\u00b76p" : badge,
+                        hasPortD ? badge : "SIM",
+                        hasPortD ? (lane == LogicLaws.GroupHLanes ? badge + "\u00b76p" : badge) : "SIM",
                         portDColor,
-                        groupName + " (6 pins: PD2..PD7 \u2014 FMC SDRAM pins untouched).\n"
-                        + "Sampled in a separate GPIOD->IDR DMA read (DMA2_Stream5 / TIM4_CH1).\n"
-                        + "\u26a0 Inter-port skew: ~15\u201325 ns vs Port H \u2014 keep high-speed clock+data pairs on the SAME port.");
+                        hasPortD
+                            ? (groupName + " (PD2..PD7).\nSampled in secondary DMA group.")
+                            : "Synthetic / file channel (unwired on 7-pin STM32H743 Port H hardware; auto-activates on FPGA).");
                 }
                 else
                 {
@@ -794,7 +942,7 @@ namespace Enf.OcsFFT.App.Views
                         "NC",
                         groupName,
                         ncColor,
-                        "Not wired on STM32H743 board (13 digital inputs total: 7 Port H + 6 Port D).");
+                        "Unwired on 7-pin STM32H743 Port H board (activates automatically when connected to a wider FPGA board).");
                 }
             }
         }
@@ -835,10 +983,11 @@ namespace Enf.OcsFFT.App.Views
 
         private void SetPortRangeLanes(int fromInclusive, int toExclusive)
         {
+            int activeLimit = EffectiveActiveLanes();
             _laneSetupSilent = true;
             for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
             {
-                bool on = lane >= fromInclusive && lane < toExclusive && LogicLaws.LaneExists(lane);
+                bool on = lane >= fromInclusive && lane < toExclusive && lane < activeLimit;
                 if (_laneEnable[lane] != null) _laneEnable[lane].IsChecked = on;
             }
             _laneSetupSilent = false;
@@ -964,10 +1113,11 @@ namespace Enf.OcsFFT.App.Views
 
         private void SetAllLanes(bool on)
         {
+            int activeLimit = EffectiveActiveLanes();
             _laneSetupSilent = true;
-            for (int lane = 0; lane < LogicLaws.GroupLanes; lane++)
+            for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
             {
-                if (_laneEnable[lane] != null) _laneEnable[lane].IsChecked = on;
+                if (_laneEnable[lane] != null) _laneEnable[lane].IsChecked = on && lane < activeLimit;
             }
             _laneSetupSilent = false;
             ReadLaneSetup();
@@ -1157,15 +1307,15 @@ namespace Enf.OcsFFT.App.Views
         {
             if (_quickPortGuard || QuickPortModeCombo == null || HintText == null) return;
             int groups = ResolveActiveCaptureGroups();
-            int burstSamples = LogicLaws.PortDepthCeiling(groups);
-            string portLabel = groups == LogicLaws.GroupH ? "Port H Only (PH8..15)"
-                : (groups == LogicLaws.GroupD ? "Port D Only (PD2..7)" : "Ports H + D (13 pins)");
+            int burstSamples = LogicLaws.BoardDepthCeiling(groups, CurrentBoardCapabilities());
+            string portLabel = groups == LogicLaws.GroupH ? "Port H 1-Byte Atomic DMA (PH8,PH9,PH11..PH15)"
+                : (groups == LogicLaws.GroupD ? "Port D Only" : "Multi-Port");
             if (_liveRecord != null && !_liveRunning) _liveRecord = null;
             UpdateDepthReadout();
             HintText.Text = "DMA Port Allocation: " + portLabel + " \u2192 "
                 + burstSamples.ToString("N0", CultureInfo.InvariantCulture)
                 + " unbroken hardware samples per burst ("
-                + FormatSeconds(burstSamples / Fs) + " @ " + FormatRate(Fs) + ").";
+                + FormatSeconds(burstSamples / Fs) + " @ " + FormatRate(Fs) + " \u00b7 0 ns skew).";
         }
 
         private void OnQuickMaxPerfChanged(object sender, RoutedEventArgs e)
@@ -1190,9 +1340,15 @@ namespace Enf.OcsFFT.App.Views
 
         private int ResolveActiveCaptureGroups()
         {
+            Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = CurrentBoardCapabilities();
+            int supported = LogicLaws.DetectedBoardGroups(caps);
+            if ((supported & LogicLaws.GroupD) == 0)
+            {
+                return LogicLaws.GroupH;
+            }
             int mode = QuickPortModeCombo != null ? QuickPortModeCombo.SelectedIndex : 0;
-            if (mode == 1) return LogicLaws.GroupBoth;
-            if (mode == 2) return LogicLaws.GroupH;
+            if (mode == 1) return LogicLaws.GroupH;
+            if (mode == 2) return LogicLaws.GroupBoth;
             if (mode == 3) return LogicLaws.GroupD;
             bool anyH = false;
             bool anyD = false;
@@ -2393,6 +2549,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnSourceChanged(object sender, SelectionChangedEventArgs e)
         {
             if (HintText == null) return;
+            SyncHardwareLaCapabilities();
             if (SourceCombo.SelectedIndex != BoardSourceIndex) return;
             Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.Device;
             HintText.Text = board == null
@@ -2410,6 +2567,7 @@ namespace Enf.OcsFFT.App.Views
             BoardButton.Content = board == null ? "Connect board" : "Board connected";
             LiveText.Text = board == null ? "no board" : DescribeBoard();
             if (QuickLiveStatusText != null) QuickLiveStatusText.Text = LiveText.Text;
+            SyncHardwareLaCapabilities();
         }
 
         private string DescribeBoard()
@@ -2420,7 +2578,8 @@ namespace Enf.OcsFFT.App.Views
                 ? board.Capabilities.DeviceId : "the board";
             string fw = board.Capabilities != null && !string.IsNullOrEmpty(board.Capabilities.Firmware)
                 ? " \u00b7 " + board.Capabilities.Firmware : "";
-            return id + fw;
+            int laLanes = LogicLaws.DetectedBoardLanes(board.Capabilities);
+            return id + fw + " \u00b7 " + laLanes.ToString(CultureInfo.InvariantCulture) + "ch LA";
         }
 
         private long SelectedBudgetBytes()
