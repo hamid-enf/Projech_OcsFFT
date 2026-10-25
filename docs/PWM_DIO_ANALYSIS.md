@@ -1,4 +1,4 @@
-﻿# ENF OcsFFT — PWM + Digital I/O Phase: Pin Adjudication & Capability Design
+# ENF OcsFFT — PWM + Digital I/O Phase: Pin Adjudication & Capability Design
 
 > **ENF (2026-10-21):** «بیاییم روی PWM و خروجی دیجیتال هم کار کنیم» —
 > adjudicate the candidate timers/pins against the schematic exactly
@@ -518,3 +518,67 @@ map printed from this table once silkscreen-verified.
 Next: ENF runs the §5 CubeMX pass and pushes the new .ioc; the
 implementation round (firmware `enf_dio`, descriptor v2 on both
 ends, the C# output/LA racks, mirrors, bench cards) syncs onto it.
+
+---
+
+## 8. R183a SILICON & SCHEMATIC COMPARATIVE STUDY — FREED `PD2..PD7` VS `PH8, PH9, PH11..PH15` FOR TIMER & HARDWARE DEAD-TIME EXPANSION (INVESTIGATION ONLY)
+
+After `R183` moved the STM32H743 Logic Analyzer to pure 7-pin single-port
+`GPIOH[15:8]` (`PH8, PH9, PH11..PH15`), `PD2..PD7` became unallocated.
+This section records the exact `STM32H743IIT6` (`DS12110` Table 12) +
+`EWB-STM32H743-NANO-FULL V6.0` schematic answers to two questions
+(**analysis only — no hardware/firmware pin-swap applied**):
+
+### 8.1 Question A — Can Timer PWM or Hardware Dead-Time Run Directly on Freed `PD2..PD7`?
+
+**Answer: NO (`0` timer compare outputs exist on `PD2..PD7` in STM32H743 silicon).**
+
+| Pin | Header | Onboard Load | STM32H743 Timer AF (`AF1/AF2/AF3`) | Other Usable AFs |
+|---|---|---|---|---|
+| `PD2` | `HDR2-A` | `10 kΩ` pull-up `R22` (`SDMMC1_CMD`) | `TIM3_ETR` (external trigger **input only**, no PWM) | `UART5_RX`, GPIO |
+| `PD3` | `HDR2-B` | None | **None** | `USART2_CTS`, `SPI2_SCK`, GPIO |
+| `PD4` | `HDR2-A` | None | `HRTIM_FLT3` (fault **input only**, no PWM) | `USART2_DE`, GPIO |
+| `PD5` | `HDR2-A` | None | `HRTIM_EEV3` (event **input only**, no PWM) | `USART2_TX`, GPIO |
+| `PD6` | `HDR2-A` | None | **None** | `USART2_RX`, `SPI3_MOSI`, GPIO |
+| `PD7` | `HDR2-A` | None | **None** | `USART2_CK`, `SPI1_MOSI`, GPIO |
+
+*Note on the rest of Port D:* `TIM4_CH1..CH4` sit on `PD12..PD15` (`AF2`),
+where `PD14/PD15` are hardwired to 16-bit FMC SDRAM (`FMC_D0/D1`), `TIM4`
+has **no `BDTR` dead-time / no `CHxN`**, and `TIM4` already paces Logic
+Analyzer `DMA2` (and `DAC1_OUT2` legacy trigger). Thus freeing `PD2..PD7`
+yields **6 static GPIO digital I/O lines** (or a clean `USART2` port),
+**not** timer PWM channels.
+
+### 8.2 Question B — What Happens If `PD2..PD7` Take LA (6 Lanes) and `PH8, PH9, PH11..PH15` Are Freed for Timers / Dead-Time?
+
+Unlike `PD2..PD7`, **`Port H` (`PH9, PH11..PH15`) sits directly on `TIM12`,
+32-bit `TIM5`, and Advanced 3-Phase Timer `TIM8` complementary (`CHxN`) silicon!**
+
+| Port H Pin | Header | STM32H743 Timer AF | Capability Unlocked if Freed from LA |
+|---|---|---|---|
+| `PH8` | `HDR1-B` | `TIM5_ETR` (input only) | Static GPIO / `I2C3_SDA` (no PWM output) |
+| `PH9` | `HDR1-A` | `TIM12_CH2` (`AF2`) | Duplicate of `PB15` (`TIM12_CH2` already active; no dead-time, no DMA) |
+| `PH11` | `HDR1-A` | **`TIM5_CH2` (`AF2`)** | Joins `PH10` (`TIM5_CH1`) + `PH12` (`TIM5_CH3`) + `PI0` (`TIM5_CH4` on `HDR2-B`) -> **full 4-channel 32-bit DMA-capable `TIM5` group** (3-phase SPWM / 4 servos on one 32-bit timer, **no hardware dead-time**) |
+| `PH12` | `HDR1-B` | **`TIM5_CH3` (`AF2`)** | 3rd channel of 32-bit `TIM5` (see above) |
+| **`PH13`** | `HDR2-A` | **`TIM8_CH1N` (`AF3`)** | **Hardware Dead-Time Low-Side #1** when paired with **`PC6 = TIM8_CH1` (`AF3`, `HDR2-A`)**! (`PC6` goes to `U3` `SP3485` CMOS input `DI` — benign since RS485 is already sacrificed) |
+| **`PH14`** | `HDR2-B` | **`TIM8_CH2N` (`AF3`)** | **Hardware Dead-Time Low-Side #2** when paired with **`PC7 = TIM8_CH2` (`AF3`, `HDR2-B`)** — **ELECTRICAL CAVEAT**: `PC7` is wired to `U3` (`SP3485`) receiver output `RO`; when `PA8` (`DE//RE`, `10 kΩ` pull-down `R14`) is LOW, `U3` actively drives `PC7`! Usable **only** if `U3` (`SP3485`) is desoldered/lifted or `/RE` is held HIGH |
+| **`PH15`** | `HDR2-A` | **`TIM8_CH3N` (`AF3`)** | **Hardware Dead-Time Low-Side #3** when paired with **`PC8 = TIM8_CH3` (`AF3`, `HDR2-A`)**! (`PC8` is `SDMMC1_D0` with benign `10 kΩ` pull-up `R18` when microSD slot is empty) |
+
+*Why `TIM1` cannot gain hardware Dead-Time from Port H:* `TIM1`'s missing
+complementary pins (`PE8..PE13` or `PA7/PA9/PA10`) are hardwired to **FMC
+SDRAM**, **Ethernet RMII (`CRS_DV`)**, and **`USART1` host link** — Port H
+carries `TIM8_CH1N..3N`, never `TIM1`. Furthermore, `TIM8_TRGO` currently
+paces `ADC2` (`CH2` scope), so repurposing `TIM8` for PWM requires moving
+`ADC2` trigger to `TIM6_TRGO` (synchronous `CH1+CH2`) or `TIM3_TRGO`
+(retired `CH3` pacer).
+
+### 8.3 Engineering Trade-Off Summary
+
+- **Keep Current `R183` Map (LA = 7-pin `Port H`, PWM = 8-pin `ENF_PWM_BOARD`)** — **Recommended unless driving bare half-bridge MOSFET gates directly**:
+  - Logic Analyzer keeps **7 pure Hi-Z pull-free channels** (`65,504` pts, 1-byte DMA, `0 ns` skew; avoids `PD2`'s `10 kΩ` SD pull-up and losing the 7th channel).
+  - `TIM17` (`PB9 + PB7`) already provides **1 hardware `BDTR` Dead-Time complementary pair**, and `TIM1` (`PA8, PB14, PB1`) provides 3 synchronized channels for 3-input gate drivers / motors.
+  - Freed `PD2..PD7` remain available for **6 static GPIO digital outputs (`SET_DIO`)** or auxiliary `USART2`.
+- **Swap LA -> `PD2..PD7` (6-pin 1-byte low-IDR DMA, `65,504` pts) & Move `Port H` -> PWM** — **Worthwhile ONLY if multi-leg hardware `BDTR` Dead-Time (`TIM8`) or 4-ch 32-bit `TIM5` is specifically required**:
+  - Gains **`TIM5_CH1..CH4`** (`PH10, PH11, PH12, PI0` — 4 synchronized 32-bit PWM/DMA outputs) AND **`TIM8` hardware `BDTR` Dead-Time**: **2 clean complementary half-bridges (`PC6+PH13`, `PC8+PH15` = full H-bridge w/ hardware dead-time)** out of the box, or **all 3 complementary half-bridges (6-switch 3-phase inverter)** if `U3` (`SP3485`) is lifted from `PC7` (plus re-routing `ADC2` TRGO from `TIM8` to `TIM3`/`TIM6`).
+  - Costs: LA drops from `7 -> 6` channels and `D0` (`PD2`) carries a `10 kΩ` pull-up to `+3.3 V`.
+

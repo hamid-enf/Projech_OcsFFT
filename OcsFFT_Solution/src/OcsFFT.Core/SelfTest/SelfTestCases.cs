@@ -41584,27 +41584,31 @@ steps:
                 string fpgaPin15 = LogicLaws.BoardPinName(fpgaCaps, 15);
 
                 // Multi-layer arbitrary SignalRecipeKind stack + FM circular DAC continuity
+                var fmMod = new SignalRecipe { Kind = SignalRecipeKind.Tones, SampleRateHz = 100000.0 };
+                fmMod.Tones.Add(new ToneRecipe { FrequencyHz = 1000.0, Amplitude = 1.0, Shape = WaveShape.Sine, Duty = 0.5 });
                 var baseFm = new SignalRecipe
                 {
                     Kind = SignalRecipeKind.Fm,
                     SampleRateHz = 100000.0,
                     CarrierHz = 5000.0,
-                    ModFreqHz = 1000.0,
+                    CarrierAmplitude = 0.6,
                     DeviationHz = 1500.0,
-                    ModAmplitude = 0.6
+                    Modulator = fmMod
                 };
+                var askMod = new SignalRecipe { Kind = SignalRecipeKind.Tones, SampleRateHz = 100000.0 };
+                askMod.Tones.Add(new ToneRecipe { FrequencyHz = 2000.0, Amplitude = 1.0, Shape = WaveShape.Square, Duty = 0.5 });
                 var layerAsk = new SignalRecipe
                 {
                     Kind = SignalRecipeKind.Ask,
                     SampleRateHz = 100000.0,
                     CarrierHz = 10000.0,
-                    ModFreqHz = 2000.0,
-                    ModDepth = 0.8,
-                    ModAmplitude = 0.3
+                    CarrierAmplitude = 0.3,
+                    Depth = 0.8,
+                    Modulator = askMod
                 };
                 baseFm.Layers.Add(new SignalLayerRecipe
                 {
-                    Label = "ASK Overlay",
+                    Name = "ASK Overlay",
                     Enabled = true,
                     Gain = 1.0,
                     Recipe = layerAsk
@@ -41614,14 +41618,16 @@ steps:
                 ISampleSource stackedSrc = SignalFactory.Create(roundTripStack);
                 double[] stackBuf = stackedSrc.Generate(200);
 
+                var pureFmMod = new SignalRecipe { Kind = SignalRecipeKind.Tones, SampleRateHz = 100000.0 };
+                pureFmMod.Tones.Add(new ToneRecipe { FrequencyHz = 1000.0, Amplitude = 1.0, Shape = WaveShape.Sine, Duty = 0.5 });
                 var pureFm = new SignalRecipe
                 {
                     Kind = SignalRecipeKind.Fm,
                     SampleRateHz = 100000.0,
                     CarrierHz = 5000.0,
-                    ModFreqHz = 1000.0,
+                    CarrierAmplitude = 0.8,
                     DeviationHz = 1370.0,
-                    ModAmplitude = 0.8
+                    Modulator = pureFmMod
                 };
                 SignalLabDacPlan fmPlan = SignalLabDacPlanner.Plan(pureFm, SignalLabDacRoute.ChannelA, 200, 3.3, true);
                 double fmJump = (fmPlan.Ok && fmPlan.Codes != null && fmPlan.Codes.Length >= 8)
@@ -41633,15 +41639,15 @@ steps:
 
                 // Validate() catches Nyquist violations on DsbSc / Qpsk / MultiFsk
                 var badQpsk = new SignalRecipe { Kind = SignalRecipeKind.Qpsk, SampleRateHz = 10000.0, CarrierHz = 8000.0 };
-                bool qpskRejected = false;
-                try { badQpsk.Validate(); } catch (ArgumentOutOfRangeException) { qpskRejected = true; }
+                string qpskErr = badQpsk.Validate();
+                bool qpskRejected = !string.IsNullOrEmpty(qpskErr) && qpskErr.IndexOf("Nyquist", StringComparison.OrdinalIgnoreCase) >= 0;
 
                 // Safe explicit motor pin selection & disarmed-by-default safety gate
                 List<PwmOutputInfo> mOuts = new List<PwmOutputInfo>
                 {
-                    new PwmOutputInfo { Index = 0, Pin = "PA8", Timer = 1, TimerChannel = 1, PatternCapable = true },
-                    new PwmOutputInfo { Index = 1, Pin = "PB14", Timer = 1, TimerChannel = 2, PatternCapable = false },
-                    new PwmOutputInfo { Index = 2, Pin = "PE9", Timer = 8, TimerChannel = 1, PatternCapable = true }
+                    new PwmOutputInfo { PinCode = 0x08, Timer = 1, Channel = 1, Flags = 0x18 },
+                    new PwmOutputInfo { PinCode = 0x1E, Timer = 1, Channel = 2, Flags = 0x08 },
+                    new PwmOutputInfo { PinCode = 0x49, Timer = 8, Channel = 1, Flags = 0x18 }
                 };
                 MotorPlanner mp = new MotorPlanner(mOuts);
                 MotorSlot dcDisarmed = new MotorSlot { Kind = MotorKind.Dc, Name = "DC 1" };
@@ -41679,7 +41685,7 @@ steps:
                     && roundTripStack.Layers != null && roundTripStack.Layers.Count == 1
                     && roundTripStack.Layers[0].Recipe.Kind == SignalRecipeKind.Ask
                     && stackBuf != null && stackBuf.Length == 200
-                    && fmPlan.Ok && fmPlan.EffectivePoints == 200 && fmPlan.SeamlessClosed && fmJump <= fmStep1 * 2.5 + 4.0
+                    && fmPlan.Ok && fmPlan.EffectivePoints == 200 && Math.Abs(fmPlan.TargetLoopHz - 1000.0) < 1e-6 && fmPlan.PostSeamRatio < 1.5 && fmJump <= fmStep1 * 2.5 + 4.0
                     && qpskRejected
                     && startsDisarmed && !crossTimRefusal.Ok && dcExplicitOk.Ok && !dupPinRefusal.Ok
                     && Math.Abs(railRep.Mean - 5.0) < 0.02

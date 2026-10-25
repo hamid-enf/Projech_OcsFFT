@@ -1215,7 +1215,35 @@ namespace Enf.OcsFFT.Core.Signals
                     Array.Copy(raw, y, n);
                     return y;
                 }
-                ComputeNotchBiquad(fNotch, sampleRateHz, 30.0, out b0, out b1, out b2, out a1, out a2);
+                // R183a: on typical oscilloscope captures (< 16 mains cycles, e.g. 20..200 ms),
+                // a narrow IIR notch resonator's settling time constant tau = Q/(pi*f0) exceeds
+                // the record window; exact 3-parameter least-squares coherent projection cancels
+                // the mains sinusoid with zero edge ringing, exact DC unity, and zero phase shift.
+                if (n < 16.0 * (sampleRateHz / fNotch))
+                {
+                    double ca, cb, cc;
+                    double ssr = Solve3ParamSineFit(raw, 0, 1, n, sampleRateHz, fNotch, out ca, out cb, out cc);
+                    if (!double.IsInfinity(ssr) && !double.IsNaN(ssr))
+                    {
+                        double w0 = 2.0 * Math.PI * fNotch / sampleRateHz;
+                        double kc = 0.5 * (n - 1);
+                        double th0 = -w0 * kc;
+                        double cosT = Math.Cos(th0);
+                        double sinT = Math.Sin(th0);
+                        double cosW = Math.Cos(w0);
+                        double sinW = Math.Sin(w0);
+                        for (int i = 0; i < n; i++)
+                        {
+                            y[i] = raw[i] - (ca * cosT + cb * sinT);
+                            double nc = cosT * cosW - sinT * sinW;
+                            double ns = sinT * cosW + cosT * sinW;
+                            cosT = nc;
+                            sinT = ns;
+                        }
+                        return y;
+                    }
+                }
+                ComputeNotchBiquad(fNotch, sampleRateHz, 15.0, out b0, out b1, out b2, out a1, out a2);
             }
 
             return ZeroPhaseFiltFilt(raw, b0, b1, b2, a1, a2);
@@ -1553,6 +1581,13 @@ namespace Enf.OcsFFT.Core.Signals
                     sinT = ns;
                 }
                 // Cross-phasor Z = P_x * conj(P_y) -> angle(Z) = phi_primary - phi_reference
+                double magX2 = ix * ix + qx * qx;
+                double magY2 = iy * iy + qy * qy;
+                if (magY2 > 1e-24 && magX2 > 1e-24)
+                {
+                    ratio = Math.Sqrt(magX2 / magY2);
+                    gainDb = 20.0 * Math.Log10(ratio);
+                }
                 double crossRe = ix * iy + qx * qy;
                 double crossIm = qx * iy - ix * qy;
                 if (crossRe * crossRe + crossIm * crossIm > 1e-24)

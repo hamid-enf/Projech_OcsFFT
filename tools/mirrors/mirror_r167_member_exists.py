@@ -51,11 +51,15 @@ def found(files):
 
 def load_solution():
     files = {}
-    for dirpath, _dirnames, filenames in os.walk(os.path.join(ROOT, "OcsFFT_Solution", "src")):
-        for filename in filenames:
-            if filename.endswith(".cs"):
-                path = os.path.join(dirpath, filename)
-                files[path] = open(path, encoding="utf-8-sig", errors="replace").read()
+    for sub in ("src", "tests"):
+        base = os.path.join(ROOT, "OcsFFT_Solution", sub)
+        if not os.path.isdir(base):
+            continue
+        for dirpath, _dirnames, filenames in os.walk(base):
+            for filename in filenames:
+                if filename.endswith(".cs"):
+                    path = os.path.join(dirpath, filename)
+                    files[path] = open(path, encoding="utf-8-sig", errors="replace").read()
     return files
 
 
@@ -136,6 +140,22 @@ def main():
                "namespace N { class U { void G() { var r = new Ring(); r.Push(1); } } }")
     check("R182a: var x = new T() missing member is caught", found(two(*var_new)),
           [("Ring", "Push")])
+
+    init_model = ("namespace N {\n"
+                  " public sealed class OutInfo {\n"
+                  "  public int Timer;\n"
+                  "  public int Flags { get; set; }\n"
+                  "  public bool PatternCapable { get { return (Flags & 16) != 0; } }\n"
+                  "  public System.Collections.Generic.List<int> Tags { get { return null; } }\n"
+                  " }\n}")
+    check("R183a: object initializer CS0117 + CS0200 caught",
+          found(two(init_model, "namespace N { class U { void G() {"
+                                " var a = new OutInfo { Pin = \"PA8\", PatternCapable = true }; } } }")),
+          [("OutInfo", "PatternCapable"), ("OutInfo", "Pin")])
+    check("R183a: object initializer writable field + setter + nested collection quiet",
+          found(two(init_model, "namespace N { class U { void G() {"
+                                " var a = new OutInfo { Timer = 1, Flags = 16, Tags = { 1, 2 } }; } } }")),
+          [])
 
     print()
     print("mirror_r167_member_exists: %d/%d" % (_pass, _pass + _fail))

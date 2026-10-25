@@ -40997,6 +40997,39 @@ def check_r183_bench_upgrade():
     return problems
 
 
+def check_r183a_object_initializer_guard():
+    """R183a (0.1.304 == R282.304): SelfTestCases.cs CS0117/CS0200 object-initializer
+    compile fix + whole-solution object-initializer member & setter static guard in
+    tools/cs_member_model.py + coherent 3-param mains-notch cancellation on short records."""
+    problems = []
+
+    st_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig")
+    for bad in ("ModFreqHz", "ModDepth", "ModAmplitude", "TimerChannel"):
+        if bad in st_cs:
+            problems.append("R183a: SelfTestCases.cs still carries invalid initializer member %r" % bad)
+    for good in ("new PwmOutputInfo { PinCode = 0x08, Timer = 1, Channel = 1, Flags = 0x18 }",
+                 "Name = \"ASK Overlay\"",
+                 "string qpskErr = badQpsk.Validate();"):
+        if good not in st_cs:
+            problems.append("R183a: SelfTestCases.cs missing %r" % good)
+
+    cm_py = read_text(os.path.join(ROOT, "tools", "cs_member_model.py")).decode("utf-8-sig")
+    for tok in ("def _scan_writable_members(", "def reachable_writable(", "def _object_initializer_problems_in_text("):
+        if tok not in cm_py:
+            problems.append("R183a: tools/cs_member_model.py missing %r" % tok)
+
+    ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
+    if not app_version_at_least(ver, "0.1.304"):
+        problems.append("R183a: app version must be at least 0.1.304")
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r167_member_exists.py")
+    r = subprocess.run([sys.executable, mirror], cwd=ROOT, capture_output=True, text=True, timeout=90)
+    if r.returncode != 0 or "17/17" not in (r.stdout or ""):
+        problems.append("R183a: mirror_r167_member_exists.py did not pass 17/17:\n" + (r.stdout + r.stderr)[-600:])
+
+    return problems
+
+
 CHECKS.extend([
     ("R169 his core self-test's ONE failure (`[FAIL] UNCAUGHT The lock meter (GPT-F15) — ArgumentException: A DC motor needs a PWM pin and a direction pin`): the WIRE was right and the CARD was impossible — it handed a DC slot ONE pin and expected the PWM + DIR pair back, a fixture that could never match the law it existed to prove (MotorPlanner claims two outputs; the panel's own tooltip says so). The fixture is a real two-pin slot on ONE timer now (TIM1 CH1 PA8 PWM + TIM1 CH2 PB14 DIR), and the law behind it got the round's second half: every DC refusal is NAMED and reports how many pins the slot actually carries, two pins on DIFFERENT timers refuse (the DIR line rides the PWM timer's ARR — two timers would program a period nobody chose), and a null slot / null pin entry each refuse as themselves instead of surfacing as an NRE. The failure finally became three CARDS — the honest plan, the one-pin refusal read out of its own message, and the two-timer refusal — so the shape can never regress into an uncaught exception again", check_r169_dc_fixture_and_named_refusals),
     ("R170 the analyzer-as-an-instrument round (his four orders + his bench bug): the board source is the DEFAULT and the window opens the session ITSELF (no Digital Output detour); the capture is LIVE into a host-side ring whose memory the user picks — 100 MB / 1 GB / 10 GB / 100 GB, newest samples kept, the drop counted; Pattern out leaves the rail and the menu (its surface lives in Digital Output); and his `status 0x03 (bad parameter) ... this flash predates the logic engine` is what it always was — the settle window was the fill time EXACTLY, an empty record answers ENF_ST_PARAM from LOGIC_BLOCK, and the window blamed the board. SettleMsFor = fill + max(25 ms, fill/4), one honest retry, and only status 0x07 may mention the flash age. Mirror: mirror_r170_live_record.py (17)", check_r170_live_analyzer_round),
@@ -41012,6 +41045,7 @@ CHECKS.extend([
     ("R181 Bench-Feedback Closure & IEEE Precision Upgrade: Core SelfTest GPT-F15 16-lane segCap16 fix (0 failures), Logic Analyzer UI-thread-safe LivePump + viewport-synced Live + sub-pixel LaneRail alignment, Signal Lab 2x2 Channel Switchboard + lightweight 10-20 ms preview synthesis + wall-clock Play/Play-for/XY engine, Mixed Signal sub-pixel baseline badges + 4-pod Acquisition Header & Footer Dock Pod, and single-pass IEEE Std 181-2011 / IEEE 1057 / JEDEC JESD65B Measurement Suite with Zoom Gate & Live Auto. Mirror: mirror_r181_bench_fixes_and_ieee.py (7)", check_r181_bench_fixes_and_ieee),
     ("R182 Seam-Aware Logic Analyzer Stop & Glitch Studio, MSO Dashed Midlines & Fine Engineering Steps, and IEEE 181/1057/1241/2414 Measurement Suite: burst-seam-aware LiveRecord/LogicFilter/LaneMeasurements/DigitalLaneChart/RecordNavigator + PullOnce mid-burst abort return + duplicate-decoder guard + 3-mode DockWorkspaceBar & PH/PD Glitch Studio, MSO per-channel/math (Max+Min)/2 dashed midlines + Snap Align Midlines + 0.01/div/uV/mV/V fine vertical controls, and Welford cancellation-free AC RMS + sub-sample integer-period CycleMean/CycleRms + OLS TIE clock jitter + IEEE 1241 SINAD/ENOB/THD/SFDR + Welford multi-capture stats + lower right-edge StudioDockRibbon. Mirror: mirror_r182_la_mso_ieee.py (8)", check_r182_la_mso_ieee),
     ("R183 7-Pin Single-Port Port H LA Auto-Detect & 65504-Sample 1-Byte DMA, Signal Lab Universal Multi-Layer Mixer & FM DAC LUT Closure, Safe Disarmed-by-Default Explicit Motor Pin Selection, MSO V/div Readability Fix, and IEEE 181/1057 AC/DC/DSP Zero-Phase Conditioning & 4-Parameter Matrix Sine-Fit. Mirror: mirror_r183_bench_upgrade.py (5)", check_r183_bench_upgrade),
+    ("R183a SelfTestCases CS0117/CS0200 Object-Initializer Build Fix, Whole-Solution Object-Initializer Member & Writability Compiler Guard in cs_member_model.py, and Coherent 3-Parameter Mains-Notch Metrology. Mirror: mirror_r167_member_exists.py (17)", check_r183a_object_initializer_guard),
     ("R174.8 the measurement table follows the SAME door as the chart (his standing class of bug: the picture and the readout disagree). The table measured the CAPTURE and went stale the moment Live started — the chart painted the live ring while the table still showed the last capture or 'no record'. Now a capture measures the capture; LIVE measures the live tail, the SAME window the chart paints this tick (never a full-ring snapshot per tick, which would starve the paint), and the status line names which door it measured. Mirror: mirror_r174_8_live_table.py (5)", check_r174_8_live_table),
     ("R174.7 the two named open items, proven rather than assumed: (1) the chart's X-axis window is the RECORD's own span — a fixed number of seconds did not survive a depth or a rate change (R174.1's root); (2) a view change re-emits EVERY lane from the new window — a window change that left one lane's edges stale is the picture/readout disagreement bug. The mirror models both in Python (12 pins: the span law across depths and rates, the axis unit follows the span, the zoom re-emits all fourteen lanes, a flat lane still gets its own edge list, the live follow releases on a user view change and re-arms on End, and the follow's own programmatic push does NOT release it). Mirror: mirror_r174_7_view_and_lanes.py (12)", check_r174_7_view_and_lanes),
     ("R174.6 the glass measurement reaches the same law as the table (his round-long rule: two engines that measure one thing drift, and the screen is what he believes). The card estimated the frequency as (edges / 2) / span — 20 % wrong on a 2.5-period window and blind to any non-50 % duty — summed the runs the region CUT into its min/mean/max, and printed a fat 0 where nothing could be measured. It now calls LaneMeasurements.MeasureRange: complete pulses only, the frequency from the periods INSIDE the window (n/a when there is none, never 0 Hz), the duty as the window's own proportion with its resolution stated, and the lane list is the board's fourteen lanes by MCU pin, with a switched-off lane answering honestly instead of measuring what nobody reads. Mirror: mirror_r174_6_glass_measure.py (8)", check_r174_6_glass_measure),

@@ -103,15 +103,23 @@ def mask(text):
 
 
 def _match_brace(text, open_at):
-    depth = 0
-    for j in range(open_at, len(text)):
-        if text[j] == "{":
+    depth = 1
+    pos = open_at + 1
+    n = len(text)
+    while pos < n and depth > 0:
+        no = text.find("{", pos)
+        nc = text.find("}", pos)
+        if nc < 0:
+            return n - 1
+        if 0 <= no < nc:
             depth += 1
-        elif text[j] == "}":
+            pos = no + 1
+        else:
             depth -= 1
             if depth == 0:
-                return j
-    return len(text) - 1
+                return nc
+            pos = nc + 1
+    return n - 1
 
 
 TYPE_DECL = re.compile(
@@ -227,9 +235,9 @@ def _top_level_declarations(body, enum=False):
                 skipping = False
                 buf = []
             continue
-        if ch == "<":
+        if ch == "<" and brace == 0 and paren == 0:
             angle += 1
-        elif ch == ">":
+        elif ch == ">" and brace == 0 and paren == 0:
             angle = max(0, angle - 1)
         elif ch == "(":
             paren += 1
@@ -268,8 +276,84 @@ def _top_level_declarations(body, enum=False):
         yield "".join(buf)
 
 
+def _scan_writable_members(body):
+    """R183a: return set of member names declared directly on this type body
+    that can be assigned via `Prop = expr` in an object initializer (non-const,
+    non-readonly fields, or properties carrying a `set`/`init` accessor)."""
+    writable = set()
+    buf = []
+    brace = 0
+    paren = 0
+    square = 0
+    angle = 0
+    skipping = False
+    i = 0
+    n = len(body)
+    while i < n:
+        ch = body[i]
+        if skipping:
+            if ch == ";":
+                skipping = False
+                buf = []
+            i += 1
+            continue
+        if ch == "<" and brace == 0 and paren == 0:
+            angle += 1
+        elif ch == ">" and brace == 0 and paren == 0:
+            angle = max(0, angle - 1)
+        elif ch == "(":
+            paren += 1
+        elif ch == ")":
+            paren = max(0, paren - 1)
+        elif ch == "[":
+            square += 1
+        elif ch == "]":
+            square = max(0, square - 1)
+        elif ch == "{":
+            if brace == 0 and paren == 0:
+                head = "".join(buf)
+                close_at = _match_brace(body, i)
+                inner = body[i + 1:close_at]
+                hs = _strip_attributes(head)
+                if "(" not in hs and not re.search(r"\b(class|struct|interface|enum)\b", hs):
+                    if re.search(r"\b(set|init|add)\b", inner):
+                        for mem in _member_names(head):
+                            if mem and mem not in KEYWORDS:
+                                writable.add(mem)
+                buf = []
+                i = close_at + 1
+                continue
+            brace += 1
+            i += 1
+            continue
+        elif ch == "}":
+            brace = max(0, brace - 1)
+            i += 1
+            continue
+        if brace == 0 and paren == 0:
+            is_eq = (ch == "=" and angle == 0 and (i + 1 >= n or body[i + 1] != ">"))
+            if ch == ";" or is_eq:
+                head = "".join(buf)
+                hs = _strip_attributes(head)
+                if "(" not in hs and "=>" not in hs:
+                    mods = set(IDENT.findall(hs))
+                    if "readonly" not in mods and "const" not in mods:
+                        for mem in _member_names(head):
+                            if mem and mem not in KEYWORDS:
+                                writable.add(mem)
+                if is_eq:
+                    skipping = True
+                buf = []
+                i += 1
+                continue
+        if brace == 0 and paren == 0:
+            buf.append(ch)
+        i += 1
+    return writable
+
+
 def parse_types(files):
-    """{type_name: {bases: [...], members: set(), kind: str, files: [...]}}"""
+    """{type_name: {bases: [...], members: set(), writable: set(), kind: str, files: [...]}}"""
     model = {}
     for path, raw in files.items():
         text = mask(raw)
@@ -280,6 +364,7 @@ def parse_types(files):
             close_at = _match_brace(text, open_at)
             body = text[open_at + 1:close_at]
             entry = model.setdefault(name, {"bases": [], "members": set(),
+                                            "writable": set(),
                                             "kind": kind, "files": []})
             entry["bases"] = entry["bases"] or bases
             entry["files"].append(path)
@@ -287,6 +372,8 @@ def parse_types(files):
                 for member in _member_names(head):
                     if member and member not in KEYWORDS:
                         entry["members"].add(member)
+            if kind != "enum":
+                entry["writable"] |= _scan_writable_members(body)
     return model
 
 
@@ -368,14 +455,123 @@ def innermost_span(spans, at):
     return best
 
 
+def reachable_writable(model, type_name, seen=None):
+    """R183a: writable fields + settable properties reachable on `type_name`
+    without leaving the project. Returns None when a framework base exists."""
+    if seen is None:
+        seen = set()
+    if type_name in seen:
+        return set()
+    seen.add(type_name)
+    entry = model.get(type_name)
+    if entry is None:
+        return None
+    writable = set(entry.get("writable", set()))
+    for base in entry["bases"]:
+        if base in ("object", "Object"):
+            continue
+        sub = reachable_writable(model, base, seen)
+        if sub is None:
+            return None
+        writable |= sub
+    return writable
+
+
+def _split_initializer_clauses(block):
+    clauses = []
+    cur = []
+    brace = 0
+    paren = 0
+    square = 0
+    start = 0
+    for idx, ch in enumerate(block):
+        if ch == "{":
+            brace += 1
+        elif ch == "}":
+            brace = max(0, brace - 1)
+        elif ch == "(":
+            paren += 1
+        elif ch == ")":
+            paren = max(0, paren - 1)
+        elif ch == "[":
+            square += 1
+        elif ch == "]":
+            square = max(0, square - 1)
+        elif ch == "," and brace == 0 and paren == 0 and square == 0:
+            clauses.append((start, "".join(cur)))
+            cur = []
+            start = idx + 1
+            continue
+        cur.append(ch)
+    if "".join(cur).strip():
+        clauses.append((start, "".join(cur)))
+    return clauses
+
+
+NEW_OBJ_HEAD = re.compile(r"\bnew\s+([A-Za-z_]\w*)\s*(?:<[^>{};]*>)?")
+INIT_ASSIGN = re.compile(r"^\s*([A-Za-z_]\w*)\s*=(?![=>])\s*(.*)$", re.S)
+
+
+def _object_initializer_problems_in_text(path, text, model):
+    """R183a: catch CS0117 (non-existent member) and CS0200 (read-only property /
+    const / readonly field assigned `Prop = expr`) inside `new T(...) { ... }`."""
+    out = []
+    n = len(text)
+    for nm in NEW_OBJ_HEAD.finditer(text):
+        type_name = nm.group(1)
+        if type_name not in model:
+            continue
+        j = nm.end()
+        while j < n and text[j].isspace():
+            j += 1
+        if j < n and text[j] == "[":
+            continue  # array creation `new T[...] { ... }`
+        if j < n and text[j] == "(":
+            depth = 0
+            for k in range(j, n):
+                if text[k] == "(":
+                    depth += 1
+                elif text[k] == ")":
+                    depth -= 1
+                    if depth == 0:
+                        j = k + 1
+                        break
+            while j < n and text[j].isspace():
+                j += 1
+        if j >= n or text[j] != "{":
+            continue
+        close_at = _match_brace(text, j)
+        members = reachable_members(model, type_name)
+        if members is None:
+            continue
+        wmembers = reachable_writable(model, type_name)
+        block = text[j + 1:close_at]
+        for off, clause in _split_initializer_clauses(block):
+            am = INIT_ASSIGN.match(clause)
+            if not am:
+                continue
+            prop, rhs = am.group(1), am.group(2).lstrip()
+            if prop in KEYWORDS:
+                continue
+            line = text.count("\n", 0, j + 1 + off) + 1
+            if prop not in members:
+                out.append((path, line, type_name, prop))
+            elif wmembers is not None and prop not in wmembers and not rhs.startswith("{"):
+                out.append((path, line, type_name, prop))
+    return out
+
+
 def member_access_problems(files):
     """[(path, line, type_name, member)] for a member that cannot resolve on a
-    receiver whose project type is known."""
+    receiver whose project type is known, OR an object-initializer assignment
+    (`new T { Member = ... }`) referencing an unknown (`CS0117`) or read-only
+    (`CS0200`) member."""
     model = parse_types(files)
     extensions = parse_extension_members(files)
     problems = []
     for path, raw in files.items():
         text = mask(raw)
+        problems.extend(_object_initializer_problems_in_text(path, text, model))
         spans = block_spans(text)
         # locals: Type name = / ; / , / )  — each with the block it lives in
         declared = []
