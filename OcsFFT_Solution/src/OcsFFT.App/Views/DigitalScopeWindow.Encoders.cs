@@ -1,7 +1,8 @@
 ﻿// =====================================================================
 // ENF OcsFFT — App / Views / DigitalScopeWindow.Encoders.cs (partial)
 // ---------------------------------------------------------------------------
-// R189 — Hardware Timer + DMA Protocol Encoder & 64-Command TX Queue Studio
+// R189 / R189b — Hardware Timer + DMA Protocol Encoder, 64-Command TX Queue,
+// Per-Command Bus-Idle Delay & Adjustable Repeat Interval / Rate Studio
 //
 // Drives STM32H743 independent timer + DMA2 outputs (TIM5 PH10, TIM1 PA8,
 // TIM16 PB8, TIM17 PB9 — leaving the 4th DMA2 stream dedicated to Port H
@@ -10,13 +11,16 @@
 //     UART, Modbus RTU, LIN 2.x, 1-Wire, NEC IR, Manchester, CAN 2.0A Wire,
 //     I2C Master, SMBus (+PEC), SPI Master (Mode 0..3), I2S Philips Stereo.
 //   * 3 TX modes: 1x Single-Shot, Nx Finite Burst, ∞ Continuous Loop.
-//   * Up to 64 queued bus commands compiled into atomic <=4096-pt DMA tables
-//     or automatic sequential bursts, with <10 ns multi-wire synchronous
-//     timer launch via CmdPwmSyncStart (0x23).
+//   * Adjustable Repeat Interval / Rate (ms, us, s, Hz rep/s, ticks) — baked
+//     directly into circular/burst DMA when <=4096 pts or Stopwatch-paced
+//     with parked-idle pins across arbitrary millisecond/second intervals.
+//   * Up to 64 queued bus commands with independent Per-Command Delays
+//     (us, ms, s, ticks) + <10 ns multi-wire CmdPwmSyncStart (0x23).
 // =====================================================================
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.Threading;
 using System.Windows;
@@ -41,12 +45,16 @@ namespace Enf.OcsFFT.App.Views
         private readonly ComboBox[] _encRolePinCombos = new ComboBox[3];
         private ComboBox _encRepeatModeCombo;
         private TextBox _encRepeatCountBox;
+        private TextBox _encRepeatIntervalBox;
+        private ComboBox _encRepeatUnitCombo;
+        private WrapPanel _encRepeatTimingPanel;
         private ListBox _encQueueList;
         private TextBox _encCmdAddrBox;
         private TextBox _encCmdSubBox;
         private CheckBox _encCmdFlagCheck;
         private TextBox _encCmdPayloadBox;
         private TextBox _encCmdGapBox;
+        private ComboBox _encCmdDelayUnitCombo;
         private Button _encRunBtn;
         private Button _encStopBtn;
         private TextBlock _encVerdictText;
@@ -69,7 +77,7 @@ namespace Enf.OcsFFT.App.Views
 
             root.Children.Add(new TextBlock
             {
-                Text = "PROTOCOL ENCODER & 64-CMD TX QUEUE (HW TIMER + DMA)",
+                Text = "PROTOCOL ENCODER & TIMED 64-CMD TX QUEUE (HW DMA)",
                 FontFamily = new FontFamily("Consolas"),
                 FontSize = 11.5,
                 FontWeight = FontWeights.Bold,
@@ -126,29 +134,44 @@ namespace Enf.OcsFFT.App.Views
             _encPinSelectorsPanel = new StackPanel { Margin = new Thickness(0, 0, 0, 6) };
             root.Children.Add(_encPinSelectorsPanel);
 
-            // 3. Transmission Mode (1x / Nx / ∞)
-            var txModeRow = new WrapPanel { Margin = new Thickness(0, 2, 0, 8) };
-            txModeRow.Children.Add(EncLabel("TX Mode:", "1x = single hardware DMA_NORMAL shot then park idle; Nx = exact N repetitions then park; ∞ = continuous hardware DMA_CIRCULAR loop."));
+            // 3. Transmission Mode (1x / Nx / ∞) + Adjustable Repeat Interval / Rate
+            var txModeRow = new WrapPanel { Margin = new Thickness(0, 2, 0, 4) };
+            txModeRow.Children.Add(EncLabel("TX Mode:", "1x = single hardware DMA_NORMAL shot then park idle; Nx = exact N repetitions then park; ∞ = continuous loop."));
             _encRepeatModeCombo = new ComboBox { MinWidth = 128, FontSize = 11, Margin = new Thickness(0, 0, 8, 0) };
             _encRepeatModeCombo.Items.Add("1x Single-Shot");
             _encRepeatModeCombo.Items.Add("Nx Finite Burst");
             _encRepeatModeCombo.Items.Add("\u221e Continuous Loop");
             _encRepeatModeCombo.SelectedIndex = 0;
-            _encRepeatModeCombo.SelectionChanged += delegate
-            {
-                if (_encRepeatCountBox != null)
-                {
-                    _encRepeatCountBox.IsEnabled = _encRepeatModeCombo.SelectedIndex == 1;
-                }
-            };
+            _encRepeatModeCombo.SelectionChanged += delegate { SyncEncoderRepeatUiState(); };
             txModeRow.Children.Add(_encRepeatModeCombo);
 
             txModeRow.Children.Add(EncLabel("N:", "Number of burst repetitions in Nx Finite Burst mode (1..10000)."));
-            _encRepeatCountBox = new TextBox { MinWidth = 54, Text = "3", FontSize = 11, IsEnabled = false };
+            _encRepeatCountBox = new TextBox { MinWidth = 54, Text = "5", FontSize = 11, IsEnabled = false };
             txModeRow.Children.Add(_encRepeatCountBox);
             root.Children.Add(txModeRow);
 
-            // 4. 64-Command TX Queue
+            _encRepeatTimingPanel = new WrapPanel { Margin = new Thickness(0, 0, 0, 8), IsEnabled = false, Opacity = 0.55 };
+            _encRepeatTimingPanel.Children.Add(EncLabel("Repeat Gap / Rate:", "Idle interval between consecutive Nx or ∞ repeats (or target repeat rate in Hz). Short gaps bake directly into STM32 DMA; longer gaps pace cleanly on bus-idle."));
+            _encRepeatIntervalBox = new TextBox { MinWidth = 52, Text = "10", FontSize = 11, Margin = new Thickness(0, 0, 4, 0) };
+            _encRepeatTimingPanel.Children.Add(_encRepeatIntervalBox);
+
+            _encRepeatUnitCombo = new ComboBox { MinWidth = 78, FontSize = 11, Margin = new Thickness(0, 0, 6, 0) };
+            _encRepeatUnitCombo.Items.Add("ms");
+            _encRepeatUnitCombo.Items.Add("\u00b5s");
+            _encRepeatUnitCombo.Items.Add("s");
+            _encRepeatUnitCombo.Items.Add("Hz (rep/s)");
+            _encRepeatUnitCombo.Items.Add("ticks");
+            _encRepeatUnitCombo.SelectedIndex = 0; // ms default
+            _encRepeatTimingPanel.Children.Add(_encRepeatUnitCombo);
+
+            _encRepeatTimingPanel.Children.Add(MakeRepeatPresetChip("Max", "0", 0));
+            _encRepeatTimingPanel.Children.Add(MakeRepeatPresetChip("500\u00b5s", "500", 1));
+            _encRepeatTimingPanel.Children.Add(MakeRepeatPresetChip("10ms", "10", 0));
+            _encRepeatTimingPanel.Children.Add(MakeRepeatPresetChip("100ms", "100", 0));
+            _encRepeatTimingPanel.Children.Add(MakeRepeatPresetChip("10Hz", "10", 3));
+            root.Children.Add(_encRepeatTimingPanel);
+
+            // 4. 64-Command TX Queue + Per-Command Delay
             var qBorder = new Border
             {
                 BorderBrush = new SolidColorBrush(Color.FromRgb(0x36, 0x3C, 0x4E)),
@@ -161,7 +184,7 @@ namespace Enf.OcsFFT.App.Views
             var qStack = new StackPanel();
             qStack.Children.Add(new TextBlock
             {
-                Text = "TX COMMAND QUEUE (UP TO 64 COMMANDS)",
+                Text = "TX COMMAND QUEUE (UP TO 64 TIMED COMMANDS)",
                 FontFamily = new FontFamily("Consolas"),
                 FontSize = 10.5,
                 FontWeight = FontWeights.SemiBold,
@@ -171,7 +194,7 @@ namespace Enf.OcsFFT.App.Views
 
             _encQueueList = new ListBox
             {
-                Height = 104,
+                Height = 106,
                 FontFamily = new FontFamily("Consolas"),
                 FontSize = 10.5,
                 Margin = new Thickness(0, 0, 0, 6)
@@ -193,15 +216,30 @@ namespace Enf.OcsFFT.App.Views
                 Content = "Read / Enh / +CRC8",
                 FontSize = 10.5,
                 VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 6, 0),
+                Margin = new Thickness(0, 0, 4, 0),
                 ToolTip = "I2C/SMBus: Read bit (1); LIN: Enhanced checksum; 1-Wire: append CRC-8."
             };
             editRow1.Children.Add(_encCmdFlagCheck);
-
-            editRow1.Children.Add(EncLabel("Gap:", "Post-command bus-idle ticks before the next queued command."));
-            _encCmdGapBox = new TextBox { MinWidth = 40, Text = "8", FontSize = 11 };
-            editRow1.Children.Add(_encCmdGapBox);
             qStack.Children.Add(editRow1);
+
+            var delayRow = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
+            delayRow.Children.Add(EncLabel("Cmd Delay:", "Bus-idle wait inserted right after THIS command before the next command in the queue (e.g. 100 us inter-frame gap or 25 ms sensor conversion wait)."));
+            _encCmdGapBox = new TextBox { MinWidth = 48, Text = "100", FontSize = 11, Margin = new Thickness(0, 0, 4, 0) };
+            delayRow.Children.Add(_encCmdGapBox);
+
+            _encCmdDelayUnitCombo = new ComboBox { MinWidth = 60, FontSize = 11, Margin = new Thickness(0, 0, 6, 0) };
+            _encCmdDelayUnitCombo.Items.Add("\u00b5s");
+            _encCmdDelayUnitCombo.Items.Add("ms");
+            _encCmdDelayUnitCombo.Items.Add("s");
+            _encCmdDelayUnitCombo.Items.Add("ticks");
+            _encCmdDelayUnitCombo.SelectedIndex = 0; // us default
+            delayRow.Children.Add(_encCmdDelayUnitCombo);
+
+            delayRow.Children.Add(MakeCmdDelayPresetChip("50\u00b5s", "50", 0));
+            delayRow.Children.Add(MakeCmdDelayPresetChip("1ms", "1", 1));
+            delayRow.Children.Add(MakeCmdDelayPresetChip("10ms", "10", 1));
+            delayRow.Children.Add(MakeCmdDelayPresetChip("50ms", "50", 1));
+            qStack.Children.Add(delayRow);
 
             var editRow2 = new DockPanel { Margin = new Thickness(0, 0, 0, 5) };
             TextBlock payLbl = EncLabel("Data:", "Hex bytes ('45 4E 46') or ASCII text ('text:Hello\\r\\n').");
@@ -212,23 +250,31 @@ namespace Enf.OcsFFT.App.Views
             qStack.Children.Add(editRow2);
 
             var qBtns = new WrapPanel();
-            var addBtn = new Button { Content = "+ Add Cmd", MinWidth = 72, Padding = new Thickness(6, 2, 6, 2), Margin = new Thickness(0, 0, 4, 0) };
+            var addBtn = new Button { Content = "+ Add", MinWidth = 54, Padding = new Thickness(6, 2, 6, 2), Margin = new Thickness(0, 0, 4, 0) };
             addBtn.Click += OnEncoderAddCommand;
             qBtns.Children.Add(addBtn);
 
-            var updBtn = new Button { Content = "Update Selected", MinWidth = 96, Padding = new Thickness(6, 2, 6, 2), Margin = new Thickness(0, 0, 4, 0) };
+            var updBtn = new Button { Content = "Update", MinWidth = 56, Padding = new Thickness(6, 2, 6, 2), Margin = new Thickness(0, 0, 4, 0) };
             updBtn.Click += OnEncoderUpdateCommand;
             qBtns.Children.Add(updBtn);
 
-            var remBtn = new Button { Content = "Remove", MinWidth = 58, Padding = new Thickness(6, 2, 6, 2), Margin = new Thickness(0, 0, 4, 0) };
+            var upBtn = new Button { Content = "\u2191", MinWidth = 24, Padding = new Thickness(4, 2, 4, 2), Margin = new Thickness(0, 0, 3, 0), ToolTip = "Move selected command earlier in TX queue." };
+            upBtn.Click += delegate { MoveSelectedEncoderCommand(-1); };
+            qBtns.Children.Add(upBtn);
+
+            var dnBtn = new Button { Content = "\u2193", MinWidth = 24, Padding = new Thickness(4, 2, 4, 2), Margin = new Thickness(0, 0, 4, 0), ToolTip = "Move selected command later in TX queue." };
+            dnBtn.Click += delegate { MoveSelectedEncoderCommand(+1); };
+            qBtns.Children.Add(dnBtn);
+
+            var remBtn = new Button { Content = "Remove", MinWidth = 56, Padding = new Thickness(6, 2, 6, 2), Margin = new Thickness(0, 0, 4, 0) };
             remBtn.Click += OnEncoderRemoveCommand;
             qBtns.Children.Add(remBtn);
 
-            var clrBtn = new Button { Content = "Clear", MinWidth = 48, Padding = new Thickness(6, 2, 6, 2), Margin = new Thickness(0, 0, 4, 0) };
+            var clrBtn = new Button { Content = "Clear", MinWidth = 46, Padding = new Thickness(6, 2, 6, 2), Margin = new Thickness(0, 0, 4, 0) };
             clrBtn.Click += OnEncoderClearQueue;
             qBtns.Children.Add(clrBtn);
 
-            var demoBtn = new Button { Content = "Demo Queue", MinWidth = 78, Padding = new Thickness(6, 2, 6, 2) };
+            var demoBtn = new Button { Content = "Demo", MinWidth = 50, Padding = new Thickness(6, 2, 6, 2) };
             demoBtn.Click += delegate { LoadDefaultEncoderPreset(SelectedEncoderProtocol()); };
             qBtns.Children.Add(demoBtn);
             qStack.Children.Add(qBtns);
@@ -256,7 +302,7 @@ namespace Enf.OcsFFT.App.Views
                 FontWeight = FontWeights.SemiBold,
                 Padding = new Thickness(8, 4, 8, 4),
                 Margin = new Thickness(0, 0, 6, 0),
-                ToolTip = "Upload compiled DMA compare table(s) to STM32H743 and fire synchronously (1x / Nx / \u221e)."
+                ToolTip = "Upload compiled DMA compare table(s) to STM32H743 and fire synchronously (1x / Nx / \u221e) with exact inter-command and inter-repeat timing."
             };
             _encRunBtn.Click += OnEncoderRunHardware;
             actionRow.Children.Add(_encRunBtn);
@@ -278,11 +324,68 @@ namespace Enf.OcsFFT.App.Views
                 FontSize = 10.5,
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = TryFindResource("Brush.Text") as Brush,
-                Text = "Ready \u2014 pick a protocol, review the TX queue, then Preview or Run Hardware TX."
+                Text = "Ready \u2014 pick a protocol, tune command/repeat delays, then Preview or Run Hardware TX."
             };
             root.Children.Add(_encVerdictText);
 
             return root;
+        }
+
+        private void SyncEncoderRepeatUiState()
+        {
+            int mode = _encRepeatModeCombo != null ? _encRepeatModeCombo.SelectedIndex : 0;
+            if (_encRepeatCountBox != null)
+            {
+                _encRepeatCountBox.IsEnabled = (mode == 1);
+            }
+            if (_encRepeatTimingPanel != null)
+            {
+                bool active = (mode == 1 || mode == 2);
+                _encRepeatTimingPanel.IsEnabled = active;
+                _encRepeatTimingPanel.Opacity = active ? 1.0 : 0.55;
+            }
+        }
+
+        private Button MakeRepeatPresetChip(string label, string valText, int unitIndex)
+        {
+            var b = new Button
+            {
+                Content = label,
+                FontSize = 9.5,
+                Padding = new Thickness(4, 1, 4, 1),
+                Margin = new Thickness(0, 0, 3, 0),
+                MinWidth = 34
+            };
+            b.Click += delegate
+            {
+                if (_encRepeatIntervalBox != null) _encRepeatIntervalBox.Text = valText;
+                if (_encRepeatUnitCombo != null && unitIndex >= 0 && unitIndex < _encRepeatUnitCombo.Items.Count)
+                {
+                    _encRepeatUnitCombo.SelectedIndex = unitIndex;
+                }
+            };
+            return b;
+        }
+
+        private Button MakeCmdDelayPresetChip(string label, string valText, int unitIndex)
+        {
+            var b = new Button
+            {
+                Content = label,
+                FontSize = 9.5,
+                Padding = new Thickness(4, 1, 4, 1),
+                Margin = new Thickness(0, 0, 3, 0),
+                MinWidth = 34
+            };
+            b.Click += delegate
+            {
+                if (_encCmdGapBox != null) _encCmdGapBox.Text = valText;
+                if (_encCmdDelayUnitCombo != null && unitIndex >= 0 && unitIndex < _encCmdDelayUnitCombo.Items.Count)
+                {
+                    _encCmdDelayUnitCombo.SelectedIndex = unitIndex;
+                }
+            };
+            return b;
         }
 
         private static TextBlock EncLabel(string text, string tip)
@@ -346,7 +449,6 @@ namespace Enf.OcsFFT.App.Views
             _encPinSelectorsPanel.Children.Clear();
             string[] roles = ProtocolEncoderEngine.RolesFor(kind);
 
-            // Preferred distinct DMA-capable timers: PH10 (TIM5) first for 1-wire, then PA8 (TIM1), PB8 (TIM16), PB9 (TIM17)
             int[] preferredTimers = roles.Length == 1
                 ? new[] { 5, 1, 16, 17 }
                 : new[] { 1, 16, 17, 5 };
@@ -427,7 +529,23 @@ namespace Enf.OcsFFT.App.Views
             if (_encCmdSubBox != null) _encCmdSubBox.Text = "0x" + cmd.SubCommand.ToString("X2", CultureInfo.InvariantCulture);
             if (_encCmdFlagCheck != null) _encCmdFlagCheck.IsChecked = cmd.Flag;
             if (_encCmdPayloadBox != null) _encCmdPayloadBox.Text = cmd.Payload ?? "";
-            if (_encCmdGapBox != null) _encCmdGapBox.Text = cmd.PostGapTicks.ToString(CultureInfo.InvariantCulture);
+            if (_encCmdGapBox != null && _encCmdDelayUnitCombo != null)
+            {
+                if (cmd.PostDelayValue > 0.0)
+                {
+                    _encCmdGapBox.Text = cmd.PostDelayValue.ToString("0.###", CultureInfo.InvariantCulture);
+                    int uiIdx = 0;
+                    if (cmd.PostDelayUnit == EncoderTimeUnit.Milliseconds) uiIdx = 1;
+                    else if (cmd.PostDelayUnit == EncoderTimeUnit.Seconds) uiIdx = 2;
+                    else if (cmd.PostDelayUnit == EncoderTimeUnit.Ticks) uiIdx = 3;
+                    _encCmdDelayUnitCombo.SelectedIndex = uiIdx;
+                }
+                else
+                {
+                    _encCmdGapBox.Text = cmd.PostGapTicks.ToString(CultureInfo.InvariantCulture);
+                    _encCmdDelayUnitCombo.SelectedIndex = 3; // ticks
+                }
+            }
         }
 
         private static int ParseHexOrInt(string raw, int fallback)
@@ -449,19 +567,63 @@ namespace Enf.OcsFFT.App.Views
             return fallback;
         }
 
+        private static EncoderTimeUnit MapCmdDelayUnitIndex(int sel)
+        {
+            switch (sel)
+            {
+                case 1: return EncoderTimeUnit.Milliseconds;
+                case 2: return EncoderTimeUnit.Seconds;
+                case 3: return EncoderTimeUnit.Ticks;
+                default: return EncoderTimeUnit.Microseconds;
+            }
+        }
+
+        private static EncoderTimeUnit MapRepeatUnitIndex(int sel)
+        {
+            switch (sel)
+            {
+                case 1: return EncoderTimeUnit.Microseconds;
+                case 2: return EncoderTimeUnit.Seconds;
+                case 3: return EncoderTimeUnit.RateHz;
+                case 4: return EncoderTimeUnit.Ticks;
+                default: return EncoderTimeUnit.Milliseconds;
+            }
+        }
+
         private ProtocolQueueCommand ReadCommandFromEditor()
         {
-            int gap = ParseHexOrInt(_encCmdGapBox != null ? _encCmdGapBox.Text : "8", 8);
-            if (gap < 2) gap = 2;
-            if (gap > 512) gap = 512;
+            double dlyVal = 0.0;
+            if (_encCmdGapBox != null)
+            {
+                double.TryParse((_encCmdGapBox.Text ?? "0").Trim(),
+                    NumberStyles.Float, CultureInfo.InvariantCulture, out dlyVal);
+            }
+            if (dlyVal < 0.0 || double.IsNaN(dlyVal) || double.IsInfinity(dlyVal)) dlyVal = 0.0;
+            EncoderTimeUnit unit = MapCmdDelayUnitIndex(_encCmdDelayUnitCombo != null ? _encCmdDelayUnitCombo.SelectedIndex : 0);
+            int legacyTicks = unit == EncoderTimeUnit.Ticks ? Math.Max(2, (int)Math.Round(dlyVal)) : 8;
             return new ProtocolQueueCommand
             {
                 Address = ParseHexOrInt(_encCmdAddrBox != null ? _encCmdAddrBox.Text : "0x50", 0x50),
                 SubCommand = ParseHexOrInt(_encCmdSubBox != null ? _encCmdSubBox.Text : "0x01", 0x01),
                 Flag = _encCmdFlagCheck != null && _encCmdFlagCheck.IsChecked == true,
                 Payload = _encCmdPayloadBox != null ? (_encCmdPayloadBox.Text ?? "") : "",
-                PostGapTicks = gap
+                PostGapTicks = legacyTicks,
+                PostDelayValue = dlyVal,
+                PostDelayUnit = unit
             };
+        }
+
+        private void MoveSelectedEncoderCommand(int delta)
+        {
+            if (_encQueueList == null) return;
+            int idx = _encQueueList.SelectedIndex;
+            int dst = idx + delta;
+            if (idx < 0 || idx >= _encoderQueue.Count || dst < 0 || dst >= _encoderQueue.Count) return;
+            ProtocolQueueCommand item = _encoderQueue[idx];
+            _encoderQueue.RemoveAt(idx);
+            _encoderQueue.Insert(dst, item);
+            RefreshEncoderQueueList();
+            _encQueueList.SelectedIndex = dst;
         }
 
         private void OnEncoderAddCommand(object sender, RoutedEventArgs e)
@@ -544,9 +706,19 @@ namespace Enf.OcsFFT.App.Views
             }
             int repCount = ParseHexOrInt(_encRepeatCountBox != null ? _encRepeatCountBox.Text : "1", 1);
 
-            return ProtocolEncoderEngine.Compile(
+            double repVal = 0.0;
+            if (_encRepeatIntervalBox != null)
+            {
+                double.TryParse((_encRepeatIntervalBox.Text ?? "0").Trim(),
+                    NumberStyles.Float, CultureInfo.InvariantCulture, out repVal);
+            }
+            if (repVal < 0.0 || double.IsNaN(repVal) || double.IsInfinity(repVal)) repVal = 0.0;
+            EncoderTimeUnit repUnit = MapRepeatUnitIndex(_encRepeatUnitCombo != null ? _encRepeatUnitCombo.SelectedIndex : 0);
+
+            return ProtocolEncoderEngine.CompileWithTiming(
                 kind, _encoderQueue, rateHz, parity, cpol, cpha,
-                repMode, repCount, outputs, timers, patCap, allWide32, _timerClockHz);
+                repMode, repCount, outputs, timers, patCap,
+                allWide32, _timerClockHz, repVal, repUnit);
         }
 
         private void PaintEncoderPlanOnPreview(CompiledProtocolPlan plan)
@@ -590,30 +762,105 @@ namespace Enf.OcsFFT.App.Views
             LaneChart.SetViewWindow(0.0, LaneChart.MaxViewSeconds > 0 ? LaneChart.MaxViewSeconds : spanSec, false);
         }
 
+        private static string FormatDurationEngineering(double sec)
+        {
+            if (sec <= 0.0) return "0 \u00b5s";
+            if (sec < 1e-3) return (sec * 1e6).ToString("0.##", CultureInfo.InvariantCulture) + " \u00b5s";
+            if (sec < 1.0) return (sec * 1e3).ToString("0.###", CultureInfo.InvariantCulture) + " ms";
+            return sec.ToString("0.###", CultureInfo.InvariantCulture) + " s";
+        }
+
         private void OnEncoderPreviewAndVerify(object sender, RoutedEventArgs e)
         {
             try
             {
-                int parity, cpol, cpha;
+                int parity = 0, cpol = 0, cpha = 0;
                 CompiledProtocolPlan plan = BuildCurrentEncoderPlan(out parity, out cpol, out cpha);
                 PaintEncoderPlanOnPreview(plan);
                 DecoderResult decoded = ProtocolEncoderEngine.VerifyDecodeRoundTrip(plan, parity, cpol, cpha);
                 int frames = decoded != null ? decoded.Annotations.Count : 0;
                 string sampleFrame = (decoded != null && decoded.Annotations.Count > 0)
                     ? decoded.Annotations[0].Label : "none";
+                string engineTag = plan.SingleAtomicDmaBuffer && !plan.PacedRepeat
+                    ? "Pure 1-Table Hardware DMA (0% CPU)"
+                    : (plan.PacedRepeat
+                        ? ("Hybrid HW DMA Burst + Pacer (" + FormatDurationEngineering(plan.SinglePassDurationSeconds)
+                            + "/pass, " + plan.EffectiveRepeatRateHz.ToString("0.##", CultureInfo.InvariantCulture) + " Hz)")
+                        : "Multi-Segment Hardware DMA");
                 _encVerdictText.Text = "\u2713 Compiled " + plan.CommandCount + " cmd(s) -> "
-                    + plan.TotalCompiledTicks.ToString("N0", CultureInfo.InvariantCulture) + " DMA ticks ("
-                    + plan.Segments.Count + " hw segment(s), PSC=" + plan.Clock.Psc
+                    + engineTag + " \u00b7 PSC=" + plan.Clock.Psc
                     + ", ARR=" + plan.Clock.Arr + ", bit rate "
-                    + plan.ActualBitRateHz.ToString("N1", CultureInfo.InvariantCulture) + " Hz, "
-                    + (plan.SinglePassDurationSeconds * 1000.0).ToString("0.###", CultureInfo.InvariantCulture) + " ms/pass).\n"
-                    + "Decoder self-check: " + frames + " annotation(s) \u00b7 first: [" + sampleFrame + "]";
+                    + plan.ActualBitRateHz.ToString("N1", CultureInfo.InvariantCulture) + " Hz, wire active "
+                    + FormatDurationEngineering(plan.ActiveWireDurationSeconds)
+                    + (plan.RepeatMode != EncoderRepeatMode.SingleShot
+                        ? (", repeat gap " + FormatDurationEngineering(plan.RepeatIntervalSeconds))
+                        : "")
+                    + ".\nDecoder self-check: " + frames + " annotation(s) \u00b7 first: [" + sampleFrame + "]";
                 HintText.Text = "Encoder preview verified with OcsFFT Logic Analyzer decoder (" + frames + " annotations).";
             }
             catch (Exception ex)
             {
                 _encVerdictText.Text = "\u26a0 " + ex.Message;
             }
+        }
+
+        private void WaitPreciseCancelable(double seconds)
+        {
+            if (seconds <= 0.0 || _encoderCancel) return;
+            Stopwatch sw = Stopwatch.StartNew();
+            while (!_encoderCancel)
+            {
+                double rem = seconds - sw.Elapsed.TotalSeconds;
+                if (rem <= 0.0) break;
+                if (rem > 0.025)
+                {
+                    Thread.Sleep(15);
+                }
+                else if (rem > 0.002)
+                {
+                    Thread.Sleep(1);
+                }
+                else
+                {
+                    Thread.SpinWait(64);
+                }
+            }
+        }
+
+        private bool FireHardwareBurstSegment(EnfDevice board, CompiledProtocolPlan plan, ProtocolBurstSegment seg)
+        {
+            bool multiWire = plan.Outputs.Length > 1;
+            byte syncMask = 0;
+            bool syncUsed = false;
+            for (int r = 0; r < plan.Outputs.Length; r++)
+            {
+                int outIdx = plan.Outputs[r];
+                bool isNeg = (outIdx >= 0 && outIdx < _encoderBoardOutputs.Count)
+                    && _encoderBoardOutputs[outIdx].IsNegative;
+                uint[] ccrTable = PwmPatterns.CcrTable(seg.RoleDuties[r], plan.Clock.Arr, isNeg);
+                var req = new EnfPwmPatternRequest
+                {
+                    Output = outIdx,
+                    Psc = plan.Clock.Psc,
+                    Arr = plan.Clock.Arr,
+                    Points = ccrTable.Length,
+                    Dtg = -1,
+                    Invert = 0,
+                    RepeatCount = seg.HardwareRepeatCount,
+                    HoldStart = multiWire
+                };
+                board.SetPwmPatternEx(req, ccrTable);
+                if (outIdx >= 0 && outIdx < 8)
+                {
+                    syncMask |= (byte)(1 << outIdx);
+                }
+            }
+            if (multiWire)
+            {
+                byte started;
+                syncUsed = board.TrySyncStartPwmPatterns(syncMask, out started);
+            }
+            return syncUsed;
         }
 
         private void OnEncoderRunHardware(object sender, RoutedEventArgs e)
@@ -632,7 +879,7 @@ namespace Enf.OcsFFT.App.Views
             }
 
             CompiledProtocolPlan plan;
-            int parity, cpol, cpha;
+            int parity = 0, cpol = 0, cpha = 0;
             try
             {
                 plan = BuildCurrentEncoderPlan(out parity, out cpol, out cpha);
@@ -654,60 +901,70 @@ namespace Enf.OcsFFT.App.Views
             {
                 string err = null;
                 bool syncUsed = false;
+                long completedPasses = 0;
                 try
                 {
-                    bool multiWire = plan.Outputs.Length > 1;
-                    for (int segIdx = 0; segIdx < plan.Segments.Count && !_encoderCancel; segIdx++)
+                    if (!plan.PacedRepeat)
                     {
-                        ProtocolBurstSegment seg = plan.Segments[segIdx];
-                        byte syncMask = 0;
-                        for (int r = 0; r < plan.Outputs.Length; r++)
+                        for (int segIdx = 0; segIdx < plan.Segments.Count && !_encoderCancel; segIdx++)
                         {
-                            int outIdx = plan.Outputs[r];
-                            bool isNeg = (outIdx >= 0 && outIdx < _encoderBoardOutputs.Count)
-                                && _encoderBoardOutputs[outIdx].IsNegative;
-                            uint[] ccrTable = PwmPatterns.CcrTable(seg.RoleDuties[r], plan.Clock.Arr, isNeg);
-                            var req = new EnfPwmPatternRequest
+                            ProtocolBurstSegment seg = plan.Segments[segIdx];
+                            syncUsed = FireHardwareBurstSegment(board, plan, seg);
+                            if (seg.HardwareRepeatCount == 0)
                             {
-                                Output = outIdx,
-                                Psc = plan.Clock.Psc,
-                                Arr = plan.Clock.Arr,
-                                Points = ccrTable.Length,
-                                Dtg = -1,
-                                Invert = 0,
-                                RepeatCount = seg.HardwareRepeatCount,
-                                HoldStart = multiWire
-                            };
-                            board.SetPwmPatternEx(req, ccrTable);
-                            if (outIdx >= 0 && outIdx < 8)
+                                // Autonomous 100% hardware DMA_CIRCULAR loop running on silicon!
+                                break;
+                            }
+                            double wireSec = (seg.Points * Math.Max(1, seg.HardwareRepeatCount)) / Math.Max(1.0, plan.Clock.Fout);
+                            if (seg.PostDelaySeconds > 0.0 || segIdx + 1 < plan.Segments.Count)
                             {
-                                syncMask |= (byte)(1 << outIdx);
+                                WaitPreciseCancelable(wireSec + seg.PostDelaySeconds + 0.0015);
                             }
                         }
+                        completedPasses = plan.RepeatMode == EncoderRepeatMode.BurstCount
+                            ? plan.RequestedRepeatCount : 1;
+                    }
+                    else
+                    {
+                        bool infinite = (plan.RepeatMode == EncoderRepeatMode.ContinuousLoop);
+                        int maxPasses = infinite ? int.MaxValue : Math.Max(1, plan.RequestedRepeatCount);
+                        Stopwatch uiTick = Stopwatch.StartNew();
 
-                        if (multiWire)
+                        for (int pass = 0; (infinite || pass < maxPasses) && !_encoderCancel; pass++)
                         {
-                            byte started;
-                            syncUsed = board.TrySyncStartPwmPatterns(syncMask, out started);
-                        }
-
-                        if (seg.HardwareRepeatCount == 0)
-                        {
-                            // Continuous hardware DMA_CIRCULAR loop is now running autonomously on silicon!
-                            break;
-                        }
-
-                        // Wait for finite burst completion if another segment follows
-                        if (segIdx + 1 < plan.Segments.Count)
-                        {
-                            double segSec = (seg.Points * Math.Max(1, seg.HardwareRepeatCount)) / Math.Max(1.0, plan.Clock.Fout);
-                            int waitMs = Math.Max(4, (int)Math.Ceiling(segSec * 1000.0) + 4);
-                            int waited = 0;
-                            while (waited < waitMs && !_encoderCancel)
+                            for (int s = 0; s < plan.PassTemplateSegments.Count && !_encoderCancel; s++)
                             {
-                                int step = Math.Min(20, waitMs - waited);
-                                Thread.Sleep(step);
-                                waited += step;
+                                ProtocolBurstSegment seg = plan.PassTemplateSegments[s];
+                                syncUsed = FireHardwareBurstSegment(board, plan, seg);
+                                double wireSec = (seg.Points * Math.Max(1, seg.HardwareRepeatCount)) / Math.Max(1.0, plan.Clock.Fout);
+                                bool hasMoreInPass = (s + 1 < plan.PassTemplateSegments.Count);
+                                bool hasNextPass = infinite || (pass + 1 < maxPasses);
+                                if (hasMoreInPass || seg.PostDelaySeconds > 0.0)
+                                {
+                                    WaitPreciseCancelable(wireSec + seg.PostDelaySeconds);
+                                }
+                                else if (hasNextPass)
+                                {
+                                    WaitPreciseCancelable(wireSec + plan.TailRepeatWaitSeconds);
+                                }
+                            }
+                            completedPasses++;
+                            if (uiTick.ElapsedMilliseconds >= 180)
+                            {
+                                uiTick.Restart();
+                                long snap = completedPasses;
+                                double hz = plan.EffectiveRepeatRateHz;
+                                Dispatcher.BeginInvoke(new Action(delegate
+                                {
+                                    if (_encoderRunning && !_encoderCancel)
+                                    {
+                                        _encVerdictText.Text = "\u25cf Paced Hardware DMA TX active \u2014 Pass #"
+                                            + snap.ToString("N0", CultureInfo.InvariantCulture)
+                                            + (infinite ? " (\u221e)" : (" / " + maxPasses.ToString("N0", CultureInfo.InvariantCulture)))
+                                            + " \u00b7 ~" + hz.ToString("0.##", CultureInfo.InvariantCulture) + " Hz ("
+                                            + FormatDurationEngineering(plan.RepeatIntervalSeconds) + " idle gap)";
+                                    }
+                                }));
                             }
                         }
                     }
@@ -728,14 +985,17 @@ namespace Enf.OcsFFT.App.Views
                     }
                     if (_encoderCancel)
                     {
-                        _encVerdictText.Text = "Hardware TX sequence cancelled.";
+                        _encVerdictText.Text = "Hardware TX sequence stopped after "
+                            + completedPasses.ToString("N0", CultureInfo.InvariantCulture) + " pass(es).";
                         return;
                     }
                     string modeText = plan.RepeatMode == EncoderRepeatMode.ContinuousLoop
-                        ? "Continuous \u221e DMA loop active on silicon (0% CPU)"
+                        ? ("Continuous \u221e DMA loop active on silicon (0% CPU, gap "
+                            + FormatDurationEngineering(plan.RepeatIntervalSeconds) + ")")
                         : (plan.RepeatMode == EncoderRepeatMode.SingleShot
                             ? "1x Single-Shot hardware DMA burst transmitted & parked idle"
-                            : (plan.RequestedRepeatCount + "x Finite Hardware DMA burst transmitted & parked idle"));
+                            : (plan.RequestedRepeatCount + "x Finite Hardware DMA burst transmitted & parked idle (gap "
+                                + FormatDurationEngineering(plan.RepeatIntervalSeconds) + ")"));
                     _encVerdictText.Text = "\u2713 " + modeText
                         + (plan.Outputs.Length > 1
                             ? (syncUsed ? " \u00b7 <10 ns CmdPwmSyncStart." : " \u00b7 sequential start (pre-R189 fw).")

@@ -42045,7 +42045,8 @@ steps:
                     && LogicTrigger.MatchesCompiled(0x03u, 0x02u, true, m1, m0, mR, mF, mE)
                     && !LogicTrigger.MatchesCompiled(0x03u, 0x03u, true, m1, m0, mR, mF, mE);
 
-                // R189: (3) ProtocolEncoderEngine round-trip verification across ALL 11 protocols + 64-command queue
+                // R189 + R189b: (3) ProtocolEncoderEngine round-trip verification across ALL 11 protocols
+                // (zero error rows!), SPI Modes 0..3, per-command delays (us/ms/s/ticks), and Nx/∞ repeat pacing.
                 bool r189AllProtosDecode = true;
                 int[] r189AllTimers = { 1, 16, 17, 5 };
                 bool[] r189AllCap = { true, true, true, true };
@@ -42067,19 +42068,89 @@ steps:
                         0, 0, 0, EncoderRepeatMode.SingleShot, 1, outs, tims, caps);
                     Enf.OcsFFT.Core.Signals.Decoders.DecoderResult dr =
                         ProtocolEncoderEngine.VerifyDecodeRoundTrip(cp, 0, 0, 0);
-                    if (dr == null || dr.Annotations.Count == 0)
+                    if (dr == null || dr.Error != null || dr.Rows.Count == 0 || dr.Annotations.Count == 0)
                     {
                         r189AllProtosDecode = false;
                     }
+                    else
+                    {
+                        for (int ri = 0; ri < dr.Rows.Count; ri++)
+                        {
+                            if (dr.Rows[ri].Kind.IndexOf("error", StringComparison.OrdinalIgnoreCase) >= 0)
+                            {
+                                r189AllProtosDecode = false;
+                            }
+                        }
+                    }
                 }
+
+                // R189b: Verify SPI Modes 0..3 all compile + round-trip cleanly with zero error rows
+                bool r189bSpiModesOk = true;
+                List<ProtocolQueueCommand> spiDemo = ProtocolEncoderEngine.DefaultDemoQueue(EncoderProtocolKind.Spi);
+                for (int sm = 0; sm < 4; sm++)
+                {
+                    int cpol = (sm == 2 || sm == 3) ? 1 : 0;
+                    int cpha = (sm == 1 || sm == 3) ? 1 : 0;
+                    CompiledProtocolPlan spiPlan = ProtocolEncoderEngine.Compile(
+                        EncoderProtocolKind.Spi, spiDemo, 250000.0, 0, cpol, cpha,
+                        EncoderRepeatMode.SingleShot, 1, new[] { 0, 1, 2 }, new[] { 1, 16, 17 }, new[] { true, true, true });
+                    Enf.OcsFFT.Core.Signals.Decoders.DecoderResult spiDr =
+                        ProtocolEncoderEngine.VerifyDecodeRoundTrip(spiPlan, 0, cpol, cpha);
+                    if (spiDr == null || spiDr.Error != null || spiDr.Annotations.Count < 2)
+                    {
+                        r189bSpiModesOk = false;
+                    }
+                    else
+                    {
+                        for (int ri = 0; ri < spiDr.Rows.Count; ri++)
+                        {
+                            if (spiDr.Rows[ri].Kind.IndexOf("error", StringComparison.OrdinalIgnoreCase) >= 0)
+                                r189bSpiModesOk = false;
+                        }
+                    }
+                }
+
+                // R189b: 64-command queue + sub-table repeat gap (baked 1-table DMA) + macro per-command & Hz repeat pacing
                 var r189Queue64 = new List<ProtocolQueueCommand>(64);
                 for (int q = 0; q < 64; q++)
                 {
-                    r189Queue64.Add(new ProtocolQueueCommand { Payload = "text:A", PostGapTicks = 4 });
+                    r189Queue64.Add(new ProtocolQueueCommand
+                    {
+                        Payload = "text:A",
+                        PostGapTicks = 4,
+                        PostDelayValue = 0.0,
+                        PostDelayUnit = EncoderTimeUnit.Microseconds
+                    });
                 }
-                CompiledProtocolPlan r189Plan64 = ProtocolEncoderEngine.Compile(
+                CompiledProtocolPlan r189Plan64 = ProtocolEncoderEngine.CompileWithTiming(
                     EncoderProtocolKind.Uart, r189Queue64, 115200.0, 0, 0, 0,
-                    EncoderRepeatMode.BurstCount, 3, new[] { 0 }, new[] { 5 }, new[] { true });
+                    EncoderRepeatMode.BurstCount, 3, new[] { 0 }, new[] { 5 }, new[] { true },
+                    true, 240000000.0, 50.0, EncoderTimeUnit.Microseconds);
+
+                var r189bTimedQueue = new List<ProtocolQueueCommand>
+                {
+                    new ProtocolQueueCommand
+                    {
+                        Address = 0x50,
+                        Payload = "00 10 AA",
+                        PostDelayValue = 15.0,
+                        PostDelayUnit = EncoderTimeUnit.Milliseconds
+                    },
+                    new ProtocolQueueCommand
+                    {
+                        Address = 0x50,
+                        Flag = true,
+                        Payload = "5A A5",
+                        PostDelayValue = 250.0,
+                        PostDelayUnit = EncoderTimeUnit.Microseconds
+                    }
+                };
+                string r189bBadge = r189bTimedQueue[0].DelayBadgeText();
+                double r189bUnitCheck = ProtocolEncoderEngine.UnitToSeconds(10.0, EncoderTimeUnit.Milliseconds, 100000.0);
+                CompiledProtocolPlan r189bLoop10Hz = ProtocolEncoderEngine.CompileWithTiming(
+                    EncoderProtocolKind.I2c, r189bTimedQueue, 100000.0, 0, 0, 0,
+                    EncoderRepeatMode.ContinuousLoop, 1, new[] { 0, 1 }, new[] { 1, 16 }, new[] { true, true },
+                    true, 240000000.0, 10.0, EncoderTimeUnit.RateHz);
 
                 SelfTest.Check(
                     r189UnmaskedRuns.Count == 4096
@@ -42091,10 +42162,20 @@ steps:
                     && r189Last == 4
                     && r189CompHit
                     && r189AllProtosDecode
+                    && r189bSpiModesOk
                     && r189Plan64.SingleAtomicDmaBuffer
+                    && !r189Plan64.PacedRepeat
                     && r189Plan64.Segments.Count == 1
-                    && r189Plan64.Segments[0].HardwareRepeatCount == 3,
-                    "R189: Masked RLE (4096->1 run on noisy disabled pins), Either-edge/FindLast/Compiled trigger, and 11-protocol + 64-cmd Timer+DMA encoder round-trip");
+                    && r189Plan64.Segments[0].HardwareRepeatCount == 3
+                    && r189Plan64.TotalCompiledTicks <= ProtocolEncoderEngine.MaxDmaPoints
+                    && r189bBadge == "+15ms"
+                    && Math.Abs(r189bUnitCheck - 0.010) < 1e-9
+                    && r189bLoop10Hz.PacedRepeat
+                    && r189bLoop10Hz.PassTemplateSegments.Count == 2
+                    && r189bLoop10Hz.IntraPassMacroDelaySeconds > 0.014
+                    && r189bLoop10Hz.TailRepeatWaitSeconds > 0.070
+                    && Math.Abs(r189bLoop10Hz.EffectiveRepeatRateHz - 10.0) < 0.15,
+                    "R189+R189b: Masked RLE, 7-pin trigger, zero-error 11-protocol + SPI Mode 0..3 round-trip, and micro/macro timed TX queue + Hz repeat pacing");
             }
         }
     }

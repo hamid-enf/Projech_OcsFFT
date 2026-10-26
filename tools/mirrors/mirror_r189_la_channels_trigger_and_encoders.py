@@ -231,6 +231,204 @@ def check_10_multitimer_zero_drift():
         assert 0 <= psc <= 65535 and 1 <= arr <= 65535
 
 
+def check_11_spi_4tick_and_modes_0_to_3():
+    # Exact replica of SpiPattern.ToWords(data, samplesPerBit=2, cpol, cpha) + SpiDecoder
+    def spi_to_words(data, spb, cpol, cpha):
+        assert spb >= 2, "SpiPattern.ToWords requires samplesPerBit >= 2!"
+        idle = (1 << 0) | ((cpol & 1) << 1)
+        out = [idle] * (spb * 2)
+        for b in data:
+            for bit in range(7, -1, -1):
+                mosi = ((b >> bit) & 1) << 2
+                if cpha == 0:
+                    sck_a, sck_b = cpol, 1 - cpol
+                else:
+                    sck_a, sck_b = 1 - cpol, cpol
+                for _ in range(spb):
+                    out.append(mosi | (sck_a << 1))
+                for _ in range(spb):
+                    out.append(mosi | (sck_b << 1))
+        out.extend([idle] * (spb * 2))
+        return out
+
+    def spi_decode_mosi(words, cpol, cpha):
+        sample_rising = (cpol == cpha)
+        decoded = []
+        acc = 0
+        nbits = 0
+        prev = words[0]
+        for w in words[1:]:
+            if (w & 1) != 0:
+                acc = 0
+                nbits = 0
+            else:
+                psck = (prev >> 1) & 1
+                csck = (w >> 1) & 1
+                edge = (psck == 0 and csck == 1) if sample_rising else (psck == 1 and csck == 0)
+                if edge:
+                    acc = ((acc << 1) | ((w >> 2) & 1)) & 0xFF
+                    nbits += 1
+                    if nbits == 8:
+                        decoded.append(acc)
+                        acc = 0
+                        nbits = 0
+            prev = w
+        return decoded
+
+    for mode in range(4):
+        cpol = 1 if mode in (2, 3) else 0
+        cpha = 1 if mode in (1, 3) else 0
+        w = spi_to_words([0x9F, 0xA5, 0x5A], 2, cpol, cpha)
+        assert spi_decode_mosi(w, cpol, cpha) == [0x9F, 0xA5, 0x5A]
+
+    enc_cs = open(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.Core/Signals/ProtocolEncoderEngine.cs"), encoding="utf-8-sig").read()
+    assert "case EncoderProtocolKind.Spi:\n                    return 4;" in enc_cs
+    assert "SpiPattern.ToWords(data, 2," in enc_cs
+
+
+def check_12_i2s_philips_1bit_ws_delay_decode():
+    # Exact replica of AppendI2sFrame + I2sDecoder.Decode (1-bit Philips WS delay)
+    def encode_i2s(samples16):
+        out = []
+
+        def emit_sck(ws_bit, sd_bit):
+            base = ((ws_bit & 1) << 1) | ((sd_bit & 1) << 2)
+            out.append(base)
+            out.append(base | 1)
+
+        for _ in range(4):
+            emit_sck(1, 0)
+        last_ws = 1
+        for idx, val in enumerate(samples16):
+            cur_ws = 0 if (idx & 1) == 0 else 1
+            emit_sck(cur_ws, 0)  # 1-SCK Philips WS transition setup clock
+            for bit in range(15, -1, -1):
+                emit_sck(cur_ws, (val >> bit) & 1)
+            last_ws = cur_ws
+        trail_ws = 1 - last_ws
+        for _ in range(3):
+            emit_sck(trail_ws, 0)
+        return out
+
+    def decode_i2s(words):
+        in_word = False
+        word_ws = 0
+        prev_rise_ws = 0
+        bit_pos = 0
+        acc = 0
+        frames = []
+        for i in range(1, len(words)):
+            if ((words[i - 1] & 1) == 0) and ((words[i] & 1) == 1):
+                ws_now = (words[i] >> 1) & 1
+                sd_now = (words[i] >> 2) & 1
+                if not in_word:
+                    in_word = True
+                    word_ws = ws_now
+                    prev_rise_ws = ws_now
+                    bit_pos = -1
+                    acc = 0
+                elif ws_now != prev_rise_ws:
+                    if bit_pos >= 16:
+                        frames.append(("L" if word_ws == 0 else "R", acc & 0xFFFF))
+                    word_ws = ws_now
+                    prev_rise_ws = ws_now
+                    bit_pos = -1
+                    acc = 0
+                if bit_pos == -1:
+                    bit_pos = 0
+                elif bit_pos < 16:
+                    acc = (acc << 1) | sd_now
+                    bit_pos += 1
+        if in_word and bit_pos >= 16:
+            frames.append(("L" if word_ws == 0 else "R", acc & 0xFFFF))
+        return frames
+
+    w = encode_i2s([0x1234, 0x5678, 0xCAFE, 0xBEEF])
+    assert decode_i2s(w) == [("L", 0x1234), ("R", 0x5678), ("L", 0xCAFE), ("R", 0xBEEF)]
+
+
+def check_13_manchester_resync_and_modbus_t35():
+    # Exact replica of ProtocolEncoderEngine Manchester + ManchesterDecoder.DecodeLane
+    def encode_manchester_ieee(cmds):
+        out = [1] * 6  # lead idle high
+        for data in cmds:
+            first = True
+            last_half = 1
+            for b in data:
+                for bit in range(7, -1, -1):
+                    v = (b >> bit) & 1
+                    first_half = 0 if v == 0 else 1
+                    second_half = 1 if v == 0 else 0
+                    if first:
+                        out.extend([first_half] * 4)
+                        first = False
+                    out.append(first_half)
+                    out.append(second_half)
+                    last_half = second_half
+            out.extend([last_half] * 4)
+            out.extend([1] * 16)
+        sampled = []
+        for w in out:
+            sampled.extend([w] * 8)
+        return sampled
+
+    def decode_manchester_ieee(sampled, spb=16.0):
+        tol = spb / 4.0
+        bits = []
+        next_mid = None
+        out_bytes = []
+
+        def emit_burst():
+            for k in range(0, (len(bits) // 8) * 8, 8):
+                val = 0
+                for j in range(8):
+                    val = (val << 1) | bits[k + j]
+                out_bytes.append(val)
+
+        for i in range(1, len(sampled)):
+            if (sampled[i - 1] & 1) == (sampled[i] & 1):
+                continue
+            rising = 1 if (sampled[i] & 1) == 1 else 0
+            bit = 0 if rising == 1 else 1
+            if next_mid is None:
+                bits.append(bit)
+                next_mid = i + spb
+            elif abs(i - next_mid) <= tol:
+                bits.append(bit)
+                next_mid += spb
+            elif abs(i - (next_mid - spb / 2.0)) <= tol:
+                pass
+            else:
+                emit_burst()
+                bits = [bit]
+                next_mid = i + spb
+        emit_burst()
+        return out_bytes
+
+    for b in range(256):
+        assert decode_manchester_ieee(encode_manchester_ieee([[b]])) == [b]
+    assert decode_manchester_ieee(encode_manchester_ieee([[0x45, 0x4E, 0x46], [0xAA, 0x55]])) == [0x45, 0x4E, 0x46, 0xAA, 0x55]
+
+    # Verify Modbus RTU > 19,200 baud t3.5 >= 1.75 ms silence law
+    baud = 115200.0
+    min_gap_ticks = int(-(-0.00185 * baud // 1))  # ceil(0.00185 * 115200) = 214
+    assert min_gap_ticks >= 214
+    assert (min_gap_ticks / baud) > 0.00175
+
+
+def check_14_micro_macro_queue_and_repeat_pacing():
+    enc_cs = open(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.Core/Signals/ProtocolEncoderEngine.cs"), encoding="utf-8-sig").read()
+    ui_cs = open(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.App/Views/DigitalScopeWindow.Encoders.cs"), encoding="utf-8-sig").read()
+    assert "public enum EncoderTimeUnit" in enc_cs
+    assert "RateHz = 4" in enc_cs
+    assert "public bool PacedRepeat" in enc_cs
+    assert "public double TailRepeatWaitSeconds" in enc_cs
+    assert "_encRepeatIntervalBox" in ui_cs
+    assert "_encRepeatUnitCombo" in ui_cs
+    assert "_encCmdDelayUnitCombo" in ui_cs
+    assert "WaitPreciseCancelable(" in ui_cs
+
+
 def main():
     tests = [
         check_1_masked_rle,
@@ -243,6 +441,10 @@ def main():
         check_8_firmware_finite_burst_unroll,
         check_9_protocol_checksums,
         check_10_multitimer_zero_drift,
+        check_11_spi_4tick_and_modes_0_to_3,
+        check_12_i2s_philips_1bit_ws_delay_decode,
+        check_13_manchester_resync_and_modbus_t35,
+        check_14_micro_macro_queue_and_repeat_pacing,
     ]
     for fn in tests:
         fn()

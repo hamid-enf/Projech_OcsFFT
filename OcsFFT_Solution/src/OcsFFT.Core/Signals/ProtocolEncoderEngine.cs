@@ -1,7 +1,8 @@
 ﻿// =====================================================================
 // ENF OcsFFT — Core / Signals / ProtocolEncoderEngine.cs
 // ---------------------------------------------------------------------------
-// R189 — Hardware Timer + DMA Protocol Encoder & 64-Command TX Queue Engine
+// R189 / R189b — Hardware Timer + DMA Protocol Encoder, 64-Command TX Queue,
+// Per-Command Bus-Idle Delay & Adjustable Repeat Interval / Rate Engine
 //
 // Compiles 1-wire, 2-wire, and 3-wire digital bus protocols into exact
 // STM32H743 240 MHz timer + DMA2 compare tables (0% CPU jitter) paired
@@ -9,11 +10,11 @@
 //
 //   1-Wire (1 DMA timer pin — e.g. PH10 [TIM5] or PA8 [TIM1]):
 //     * UART (8N1 / 8E1 / 8O1 — ASCII text or hex bytes)
-//     * Modbus RTU (Addr + Func + Data + automatic CRC-16/MODBUS + 3.5-char idle)
+//     * Modbus RTU (Addr + Func + Data + automatic CRC-16/MODBUS + >=1.8ms / 3.5-char idle)
 //     * LIN 2.x (13-bit Sync Break + 0x55 + Protected ID + Data + Classic/Enhanced CS)
-//     * 1-Wire (Reset/Presence + Write-0 60 us / Write-1 6 us slots + optional CRC-8)
+//     * 1-Wire (Reset/Presence + Write-0 60 us / Write-1 10 us slots + optional CRC-8)
 //     * NEC IR (9 ms leader + 4.5 ms space + 32-bit Addr/~Addr/Cmd/~Cmd + 560 us stop)
-//     * Manchester (IEEE 802.3 / G.E. Thomas mid-bit transitions)
+//     * Manchester (IEEE 802.3 mid-bit transitions with resync-safe framing)
 //     * CAN 2.0A Wire (SOF + 11-bit ID + DLC + Data + CRC-15 + bit stuffing + ACK + EOF)
 //
 //   2-Wire (2 independent DMA timers started within <10 ns via CmdPwmSyncStart):
@@ -21,19 +22,17 @@
 //     * SMBus (I2C framing + automatic SMBus CRC-8 PEC byte)
 //
 //   3-Wire (3 independent DMA timers started within <10 ns via CmdPwmSyncStart):
-//     * SPI Master Frame (SCLK, MOSI, active-low CS; Mode 0..3 CPOL/CPHA)
-//     * I2S Philips Stereo (SCK/BCLK, WS, SD; 16-bit stereo words)
+//     * SPI Master Frame (SCLK, MOSI, active-low CS; Mode 0..3 CPOL/CPHA, 2 ticks/half-clk)
+//     * I2S Philips Stereo (SCK/BCLK, WS, SD; 1-clock WS delay + 16-bit stereo words)
 //
-// Transmission Modes:
-//   * SingleShot (1x)     — DMA_NORMAL plays once and parks every wire on bus idle
-//   * BurstCount (Nx)     — DMA_NORMAL / multi-burst plays exact N repetitions then parks
-//   * ContinuousLoop (∞)  — DMA_CIRCULAR loops hardware table continuously (0% CPU)
-//
-// TX Command Queue (up to 64 commands):
-//   * Packs queued commands + inter-command idle gaps into ONE atomic <= 4096-pt
-//     hardware DMA table whenever total ticks <= 4096 (0 ns inter-command jitter),
-//     and automatically partitions into sequential hardware bursts when a large
-//     64-command script exceeds 4096 ticks.
+// Precision Timing & TX Command Queue (up to 64 commands):
+//   * Per-Command Delay (us / ms / s / ticks): bakes short delays directly into
+//     the <=4096-pt STM32 DMA2 compare table (0.000 ns jitter) and automatically
+//     splits macro-delays (e.g. 25 ms sensor conversion wait) into parked-idle
+//     DMA_NORMAL bursts with exact host Stopwatch pacing.
+//   * Repeat Interval / Rate (ms / us / s / Hz / ticks): bakes short repeat
+//     intervals directly into circular/burst hardware DMA (0% CPU) and paces
+//     longer repeat intervals / Hz rates cleanly across both Nx and ∞ modes.
 // =====================================================================
 
 using System;
@@ -66,6 +65,15 @@ namespace Enf.OcsFFT.Core.Signals
         ContinuousLoop = 2
     }
 
+    public enum EncoderTimeUnit
+    {
+        Microseconds = 0,
+        Milliseconds = 1,
+        Seconds = 2,
+        Ticks = 3,
+        RateHz = 4
+    }
+
     public sealed class ProtocolQueueCommand
     {
         /// <summary>Target 7-bit address (I2C/SMBus/NEC), Slave ID (Modbus),
@@ -78,45 +86,71 @@ namespace Enf.OcsFFT.Core.Signals
         public int SubCommand = 0x01;
         /// <summary>Hex byte list ("45 4E 46" or "0x00, 0x42") or UART text ("text:Hello ENF\r\n").</summary>
         public string Payload = "45 4E 46";
-        /// <summary>Idle ticks inserted after this command before the next queued command.</summary>
+        /// <summary>Legacy/tick idle count after this command (used when PostDelayValue &lt;= 0
+        /// or PostDelayUnit == Ticks).</summary>
         public int PostGapTicks = 8;
+        /// <summary>R189b: Explicit post-command bus-idle delay value in PostDelayUnit
+        /// (0 = use PostGapTicks).</summary>
+        public double PostDelayValue;
+        /// <summary>R189b: Physical unit for PostDelayValue (us, ms, s, or ticks).</summary>
+        public EncoderTimeUnit PostDelayUnit = EncoderTimeUnit.Microseconds;
+
+        public string DelayBadgeText()
+        {
+            if (PostDelayValue > 0.0 && PostDelayUnit != EncoderTimeUnit.Ticks)
+            {
+                string val = PostDelayValue.ToString("0.###", CultureInfo.InvariantCulture);
+                switch (PostDelayUnit)
+                {
+                    case EncoderTimeUnit.Microseconds: return "+" + val + " us";
+                    case EncoderTimeUnit.Milliseconds: return "+" + val + " ms";
+                    case EncoderTimeUnit.Seconds: return "+" + val + " s";
+                    default: break;
+                }
+            }
+            int t = PostDelayValue > 0.0 && PostDelayUnit == EncoderTimeUnit.Ticks
+                ? (int)Math.Round(PostDelayValue)
+                : PostGapTicks;
+            return "+" + Math.Max(0, t).ToString(CultureInfo.InvariantCulture) + "t";
+        }
 
         public string Summary(EncoderProtocolKind kind)
         {
             string p = (Payload ?? string.Empty).Trim();
-            if (p.Length > 28) p = p.Substring(0, 25) + "...";
+            if (p.Length > 26) p = p.Substring(0, 23) + "...";
+            string dly = "  " + DelayBadgeText();
             switch (kind)
             {
                 case EncoderProtocolKind.Uart:
-                    return "UART [" + p + "] +" + PostGapTicks.ToString(CultureInfo.InvariantCulture) + "t";
+                    return "UART [" + p + "]" + dly;
                 case EncoderProtocolKind.ModbusRtu:
-                    return "MB Slave 0x" + (Address & 0xFF).ToString("X2", CultureInfo.InvariantCulture)
+                    return "MB 0x" + (Address & 0xFF).ToString("X2", CultureInfo.InvariantCulture)
                         + " Fn 0x" + (SubCommand & 0xFF).ToString("X2", CultureInfo.InvariantCulture)
-                        + " [" + p + "] +CRC16";
+                        + " [" + p + "] +CRC16" + dly;
                 case EncoderProtocolKind.Lin:
                     return "LIN ID 0x" + (Address & 0x3F).ToString("X2", CultureInfo.InvariantCulture)
-                        + (Flag ? " Enh" : " Cls") + " [" + p + "]";
+                        + (Flag ? " Enh" : " Cls") + " [" + p + "]" + dly;
                 case EncoderProtocolKind.OneWire:
-                    return "1-Wire Reset + [" + p + "]" + (Flag ? " +CRC8" : "");
+                    return "1-Wire Reset + [" + p + "]" + (Flag ? " +CRC8" : "") + dly;
                 case EncoderProtocolKind.NecIr:
                     return "NEC Addr 0x" + (Address & 0xFF).ToString("X2", CultureInfo.InvariantCulture)
-                        + " Cmd 0x" + (SubCommand & 0xFF).ToString("X2", CultureInfo.InvariantCulture);
+                        + " Cmd 0x" + (SubCommand & 0xFF).ToString("X2", CultureInfo.InvariantCulture) + dly;
                 case EncoderProtocolKind.Manchester:
-                    return "Manch [" + p + "] +" + PostGapTicks.ToString(CultureInfo.InvariantCulture) + "t";
+                    return "Manch [" + p + "]" + dly;
                 case EncoderProtocolKind.CanWire:
                     return "CAN ID 0x" + (Address & 0x7FF).ToString("X3", CultureInfo.InvariantCulture)
-                        + " [" + p + "] +CRC15";
+                        + " [" + p + "] +CRC15" + dly;
                 case EncoderProtocolKind.I2c:
                     return "I2C 0x" + (Address & 0x7F).ToString("X2", CultureInfo.InvariantCulture)
-                        + (Flag ? " R" : " W") + " [" + p + "]";
+                        + (Flag ? " R" : " W") + " [" + p + "]" + dly;
                 case EncoderProtocolKind.Smbus:
                     return "SMBus 0x" + (Address & 0x7F).ToString("X2", CultureInfo.InvariantCulture)
                         + " Cmd 0x" + (SubCommand & 0xFF).ToString("X2", CultureInfo.InvariantCulture)
-                        + " [" + p + "] +PEC";
+                        + " [" + p + "] +PEC" + dly;
                 case EncoderProtocolKind.Spi:
-                    return "SPI CS [" + p + "] +" + PostGapTicks.ToString(CultureInfo.InvariantCulture) + "t";
+                    return "SPI CS [" + p + "]" + dly;
                 default:
-                    return "I2S [" + p + "]";
+                    return "I2S [" + p + "]" + dly;
             }
         }
     }
@@ -127,8 +161,11 @@ namespace Enf.OcsFFT.Core.Signals
         public uint[] Words = new uint[0];
         /// <summary>Per-role duty fractions (0.0 or 1.0) of length Words.Length.</summary>
         public double[][] RoleDuties = new double[0][];
-        /// <summary>Hardware RepeatCount for this segment (0 = infinite circular, >=1 = finite DMA_NORMAL).</summary>
+        /// <summary>Hardware RepeatCount for this segment (0 = infinite circular, &gt;=1 = finite DMA_NORMAL).</summary>
         public int HardwareRepeatCount = 1;
+        /// <summary>R189b: Host-paced bus-idle wait (seconds) after this burst finishes
+        /// when a macro-delay exceeds the 4,096-point DMA table.</summary>
+        public double PostDelaySeconds;
 
         public int Points { get { return Words != null ? Words.Length : 0; } }
     }
@@ -147,13 +184,28 @@ namespace Enf.OcsFFT.Core.Signals
         public int RequestedRepeatCount = 1;
         public int CommandCount;
         public bool SingleAtomicDmaBuffer;
+        /// <summary>R189b: True when Nx or ∞ repeat is paced across passes on the host
+        /// (e.g. macro inter-command delay or macro repeat interval &gt; 4,096 DMA ticks).</summary>
+        public bool PacedRepeat;
+        /// <summary>R189b: Requested idle interval between consecutive pass repeats (seconds).</summary>
+        public double RepeatIntervalSeconds;
+        /// <summary>R189b: Remaining host wait after the last segment of a pass before
+        /// firing the next pass (0 when baked directly into the single DMA table).</summary>
+        public double TailRepeatWaitSeconds;
+        /// <summary>R189b: Sum of macro inter-command delays inside one pass (seconds).</summary>
+        public double IntraPassMacroDelaySeconds;
         public readonly List<ProtocolBurstSegment> Segments = new List<ProtocolBurstSegment>();
-        /// <summary>Full preview words across the compiled queue (bit r = role r).</summary>
+        /// <summary>Single-pass template segments used when PacedRepeat == true.</summary>
+        public readonly List<ProtocolBurstSegment> PassTemplateSegments = new List<ProtocolBurstSegment>();
+        /// <summary>Full preview words across one compiled pass (bit r = role r).</summary>
         public uint[] PreviewWords = new uint[0];
         /// <summary>Idle level (0 or 1) per wire role for clean post-burst parking.</summary>
         public int[] IdleLevels = new int[0];
+        /// <summary>True when LIN queue uses Enhanced (LIN 2.x) checksum so VerifyDecodeRoundTrip matches.</summary>
+        public bool LinEnhancedChecksum;
 
         public int TotalCompiledTicks { get { return PreviewWords != null ? PreviewWords.Length : 0; } }
+
         public double ActualBitRateHz
         {
             get
@@ -163,13 +215,36 @@ namespace Enf.OcsFFT.Core.Signals
                     : 0.0;
             }
         }
+
+        public double ActiveWireDurationSeconds
+        {
+            get
+            {
+                if (Clock == null || Clock.Refused || Clock.Fout <= 0.0) return 0.0;
+                long ticks = 0;
+                IList<ProtocolBurstSegment> src = PassTemplateSegments.Count > 0 ? PassTemplateSegments : Segments;
+                for (int i = 0; i < src.Count; i++)
+                {
+                    ticks += src[i].Points;
+                }
+                return ticks / Clock.Fout;
+            }
+        }
+
         public double SinglePassDurationSeconds
         {
             get
             {
-                return (Clock != null && !Clock.Refused && Clock.Fout > 0.0)
-                    ? (TotalCompiledTicks / Clock.Fout)
-                    : 0.0;
+                return ActiveWireDurationSeconds + IntraPassMacroDelaySeconds + TailRepeatWaitSeconds;
+            }
+        }
+
+        public double EffectiveRepeatRateHz
+        {
+            get
+            {
+                double p = SinglePassDurationSeconds;
+                return p > 0.0 ? (1.0 / p) : 0.0;
             }
         }
     }
@@ -254,41 +329,41 @@ namespace Enf.OcsFFT.Core.Signals
             switch (kind)
             {
                 case EncoderProtocolKind.Uart:
-                    list.Add(new ProtocolQueueCommand { Payload = "text:ENF", PostGapTicks = 6 });
-                    list.Add(new ProtocolQueueCommand { Payload = "text:OK\\r\\n", PostGapTicks = 8 });
+                    list.Add(new ProtocolQueueCommand { Payload = "text:ENF", PostDelayValue = 100, PostDelayUnit = EncoderTimeUnit.Microseconds, PostGapTicks = 12 });
+                    list.Add(new ProtocolQueueCommand { Payload = "text:OK\\r\\n", PostDelayValue = 200, PostDelayUnit = EncoderTimeUnit.Microseconds, PostGapTicks = 24 });
                     break;
                 case EncoderProtocolKind.ModbusRtu:
-                    list.Add(new ProtocolQueueCommand { Address = 0x01, SubCommand = 0x03, Payload = "00 00 00 02", PostGapTicks = 40 });
-                    list.Add(new ProtocolQueueCommand { Address = 0x01, SubCommand = 0x06, Payload = "00 10 12 34", PostGapTicks = 40 });
+                    list.Add(new ProtocolQueueCommand { Address = 0x01, SubCommand = 0x03, Payload = "00 00 00 02", PostDelayValue = 2.0, PostDelayUnit = EncoderTimeUnit.Milliseconds, PostGapTicks = 230 });
+                    list.Add(new ProtocolQueueCommand { Address = 0x01, SubCommand = 0x06, Payload = "00 10 12 34", PostDelayValue = 2.0, PostDelayUnit = EncoderTimeUnit.Milliseconds, PostGapTicks = 230 });
                     break;
                 case EncoderProtocolKind.Lin:
-                    list.Add(new ProtocolQueueCommand { Address = 0x10, Flag = false, Payload = "2A 01", PostGapTicks = 12 });
+                    list.Add(new ProtocolQueueCommand { Address = 0x10, Flag = false, Payload = "2A 01", PostDelayValue = 1.0, PostDelayUnit = EncoderTimeUnit.Milliseconds, PostGapTicks = 20 });
                     break;
                 case EncoderProtocolKind.OneWire:
-                    list.Add(new ProtocolQueueCommand { Flag = true, Payload = "33", PostGapTicks = 20 });
+                    list.Add(new ProtocolQueueCommand { Flag = true, Payload = "33", PostDelayValue = 200, PostDelayUnit = EncoderTimeUnit.Microseconds, PostGapTicks = 20 });
                     break;
                 case EncoderProtocolKind.NecIr:
-                    list.Add(new ProtocolQueueCommand { Address = 0x04, SubCommand = 0x1A, Payload = "", PostGapTicks = 20 });
+                    list.Add(new ProtocolQueueCommand { Address = 0x04, SubCommand = 0x1A, Payload = "", PostDelayValue = 12, PostDelayUnit = EncoderTimeUnit.Milliseconds, PostGapTicks = 22 });
                     break;
                 case EncoderProtocolKind.Manchester:
-                    list.Add(new ProtocolQueueCommand { Payload = "45 4E 46", PostGapTicks = 8 });
+                    list.Add(new ProtocolQueueCommand { Payload = "45 4E 46", PostDelayValue = 100, PostDelayUnit = EncoderTimeUnit.Microseconds, PostGapTicks = 20 });
                     break;
                 case EncoderProtocolKind.CanWire:
-                    list.Add(new ProtocolQueueCommand { Address = 0x123, Payload = "45 4E 46", PostGapTicks = 12 });
+                    list.Add(new ProtocolQueueCommand { Address = 0x123, Payload = "45 4E 46", PostDelayValue = 100, PostDelayUnit = EncoderTimeUnit.Microseconds, PostGapTicks = 12 });
                     break;
                 case EncoderProtocolKind.I2c:
-                    list.Add(new ProtocolQueueCommand { Address = 0x50, Flag = false, Payload = "00 42 A5", PostGapTicks = 8 });
-                    list.Add(new ProtocolQueueCommand { Address = 0x50, Flag = true, Payload = "7F", PostGapTicks = 8 });
+                    list.Add(new ProtocolQueueCommand { Address = 0x50, Flag = false, Payload = "00 42 A5", PostDelayValue = 50, PostDelayUnit = EncoderTimeUnit.Microseconds, PostGapTicks = 20 });
+                    list.Add(new ProtocolQueueCommand { Address = 0x50, Flag = true, Payload = "7F", PostDelayValue = 50, PostDelayUnit = EncoderTimeUnit.Microseconds, PostGapTicks = 20 });
                     break;
                 case EncoderProtocolKind.Smbus:
-                    list.Add(new ProtocolQueueCommand { Address = 0x50, Flag = false, SubCommand = 0x01, Payload = "2A", PostGapTicks = 10 });
+                    list.Add(new ProtocolQueueCommand { Address = 0x50, Flag = false, SubCommand = 0x01, Payload = "2A", PostDelayValue = 50, PostDelayUnit = EncoderTimeUnit.Microseconds, PostGapTicks = 20 });
                     break;
                 case EncoderProtocolKind.Spi:
-                    list.Add(new ProtocolQueueCommand { Payload = "9F 45 4E", PostGapTicks = 8 });
-                    list.Add(new ProtocolQueueCommand { Payload = "06", PostGapTicks = 8 });
+                    list.Add(new ProtocolQueueCommand { Payload = "9F 45 4E", PostDelayValue = 20, PostDelayUnit = EncoderTimeUnit.Microseconds, PostGapTicks = 20 });
+                    list.Add(new ProtocolQueueCommand { Payload = "06", PostDelayValue = 20, PostDelayUnit = EncoderTimeUnit.Microseconds, PostGapTicks = 20 });
                     break;
                 default:
-                    list.Add(new ProtocolQueueCommand { Payload = "12 34 56 78", PostGapTicks = 4 });
+                    list.Add(new ProtocolQueueCommand { Payload = "12 34 56 78", PostDelayValue = 20, PostDelayUnit = EncoderTimeUnit.Microseconds, PostGapTicks = 8 });
                     break;
             }
             return list;
@@ -402,7 +477,38 @@ namespace Enf.OcsFFT.Core.Signals
             return string.Empty;
         }
 
+        public static double UnitToSeconds(double value, EncoderTimeUnit unit, double carrierHz)
+        {
+            if (value <= 0.0 || double.IsNaN(value) || double.IsInfinity(value)) return 0.0;
+            switch (unit)
+            {
+                case EncoderTimeUnit.Microseconds: return value * 1e-6;
+                case EncoderTimeUnit.Milliseconds: return value * 1e-3;
+                case EncoderTimeUnit.Seconds: return value;
+                case EncoderTimeUnit.Ticks: return carrierHz > 0.0 ? (value / carrierHz) : 0.0;
+                default: return 0.0;
+            }
+        }
+
         public static CompiledProtocolPlan Compile(
+            EncoderProtocolKind kind,
+            IList<ProtocolQueueCommand> commands,
+            double nominalRateHz,
+            int uartParityMode,
+            int spiCpol,
+            int spiCpha,
+            EncoderRepeatMode repeatMode,
+            int repeatCount,
+            int[] outputs,
+            int[] outputTimers,
+            bool[] outputPatternCapable)
+        {
+            return CompileWithTiming(kind, commands, nominalRateHz, uartParityMode, spiCpol, spiCpha,
+                repeatMode, repeatCount, outputs, outputTimers, outputPatternCapable,
+                false, DefaultTimerClockHz, 0.0, EncoderTimeUnit.Milliseconds);
+        }
+
+        public static CompiledProtocolPlan CompileWithTiming(
             EncoderProtocolKind kind,
             IList<ProtocolQueueCommand> commands,
             double nominalRateHz,
@@ -414,8 +520,10 @@ namespace Enf.OcsFFT.Core.Signals
             int[] outputs,
             int[] outputTimers,
             bool[] outputPatternCapable,
-            bool allTimersWide32 = false,
-            double timerClockHz = DefaultTimerClockHz)
+            bool allTimersWide32,
+            double timerClockHz,
+            double repeatIntervalValue,
+            EncoderTimeUnit repeatIntervalUnit)
         {
             if (commands == null || commands.Count == 0)
             {
@@ -439,6 +547,10 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 throw new ArgumentException("Repeat count must be 1..10000.");
             }
+            if (repeatIntervalValue < 0.0 || double.IsNaN(repeatIntervalValue) || double.IsInfinity(repeatIntervalValue))
+            {
+                throw new ArgumentException("Repeat interval / rate must be >= 0.");
+            }
 
             int ticksPerBit = TicksPerBitFor(kind);
             double carrierHz = CarrierHzFor(kind, nominalRateHz, ticksPerBit);
@@ -453,19 +565,47 @@ namespace Enf.OcsFFT.Core.Signals
             string[] roles = RolesFor(kind);
             int[] idleLevels = IdleLevelsFor(kind, spiCpol);
             uint idleWord = PackIdleWord(idleLevels);
+            int minPostTicks = MinPostCommandTicksFor(kind, clk.Fout);
 
-            var commandBlobs = new List<uint[]>(commands.Count);
+            var commandFrames = new List<uint[]>(commands.Count);
+            var commandGapTicksExact = new List<long>(commands.Count);
             for (int c = 0; c < commands.Count; c++)
             {
                 ProtocolQueueCommand cmd = commands[c];
                 if (cmd == null) throw new ArgumentException("Command #" + (c + 1) + " is null.");
-                uint[] cmdWords = EncodeSingleCommand(kind, cmd, uartParityMode, spiCpol, spiCpha, idleWord);
-                if (cmdWords.Length > MaxDmaPoints)
+                uint[] coreWords = EncodeSingleCommandCore(kind, cmd, uartParityMode, spiCpol, spiCpha);
+                int leadNeed = LeadIdleTicksFor(kind, clk.Fout);
+                if (coreWords.Length + 2 > MaxDmaPoints)
                 {
                     throw new ArgumentException("Command #" + (c + 1) + " compiles to "
-                        + cmdWords.Length + " timer ticks, exceeding the 4,096-point hardware DMA ceiling.");
+                        + coreWords.Length + " timer ticks, exceeding the 4,096-point hardware DMA ceiling.");
                 }
-                commandBlobs.Add(cmdWords);
+                long reqTicks = 0;
+                if (cmd.PostDelayValue > 0.0 && cmd.PostDelayUnit != EncoderTimeUnit.Ticks)
+                {
+                    double sec = UnitToSeconds(cmd.PostDelayValue, cmd.PostDelayUnit, clk.Fout);
+                    reqTicks = (long)Math.Round(sec * clk.Fout);
+                }
+                else if (cmd.PostDelayValue > 0.0 && cmd.PostDelayUnit == EncoderTimeUnit.Ticks)
+                {
+                    reqTicks = (long)Math.Round(cmd.PostDelayValue);
+                }
+                else
+                {
+                    reqTicks = Math.Max(0, cmd.PostGapTicks);
+                }
+                if (reqTicks < minPostTicks && c + 1 < commands.Count)
+                {
+                    reqTicks = minPostTicks;
+                }
+                else if (reqTicks < 2)
+                {
+                    reqTicks = Math.Max(2, minPostTicks > 8 ? 8 : minPostTicks);
+                }
+                // Keep unused variable warning away while preserving clarity
+                if (leadNeed < 1) leadNeed = 1;
+                commandFrames.Add(coreWords);
+                commandGapTicksExact.Add(reqTicks);
             }
 
             var plan = new CompiledProtocolPlan
@@ -483,107 +623,201 @@ namespace Enf.OcsFFT.Core.Signals
                     ? 1
                     : (repeatMode == EncoderRepeatMode.ContinuousLoop ? 0 : Math.Max(1, repeatCount)),
                 CommandCount = commands.Count,
-                IdleLevels = idleLevels
+                IdleLevels = idleLevels,
+                LinEnhancedChecksum = (kind == EncoderProtocolKind.Lin && commands.Count > 0 && commands[0] != null && commands[0].Flag)
             };
 
-            // Pack commands sequentially into <= 4096-point hardware DMA tables
-            var rawSegments = new List<uint[]>();
-            var cur = new List<uint>();
-            AppendRepeat(cur, idleWord, LeadIdleTicksFor(kind));
+            // Pack commands into <= 4096-point hardware DMA segments.
+            // Short post-command delays are baked directly as bus-idle DMA ticks (0 ns jitter);
+            // macro post-command delays close the segment cleanly on idle and attach PostDelaySeconds.
+            int leadTicks = LeadIdleTicksFor(kind, clk.Fout);
+            var passSegments = new List<ProtocolBurstSegment>();
+            var preview = new List<uint>();
+            AppendRepeat(preview, idleWord, leadTicks);
 
-            for (int c = 0; c < commandBlobs.Count; c++)
+            var cur = new List<uint>();
+            AppendRepeat(cur, idleWord, leadTicks);
+            double intraMacroSec = 0.0;
+
+            for (int c = 0; c < commandFrames.Count; c++)
             {
-                uint[] blob = commandBlobs[c];
-                if (cur.Count + blob.Length + 2 > MaxDmaPoints && cur.Count > LeadIdleTicksFor(kind))
+                uint[] core = commandFrames[c];
+                long gapTicks = commandGapTicksExact[c];
+                bool isLastCmd = (c + 1 == commandFrames.Count);
+
+                // Visual/decoder preview gets full protocol-legal gap capped at 320 ticks so macro-delays stay instant
+                preview.AddRange(core);
+                int previewGap = (int)Math.Min(Math.Max((long)(isLastCmd ? 4 : minPostTicks), gapTicks), 320L);
+                AppendRepeat(preview, idleWord, previewGap);
+
+                if (cur.Count + core.Length + 2 > MaxDmaPoints && cur.Count > leadTicks)
                 {
-                    AppendRepeat(cur, idleWord, 2);
-                    rawSegments.Add(cur.ToArray());
-                    cur.Clear();
-                    AppendRepeat(cur, idleWord, LeadIdleTicksFor(kind));
-                }
-                if (cur.Count + blob.Length + 1 > MaxDmaPoints)
-                {
-                    // Single large command near 4096 ceiling: minimal lead/trail idle
-                    cur.Clear();
-                    cur.Add(idleWord);
-                    cur.AddRange(blob);
                     if (cur.Count < MaxDmaPoints) cur.Add(idleWord);
                     else cur[cur.Count - 1] = idleWord;
-                    rawSegments.Add(cur.ToArray());
+                    passSegments.Add(BuildSegment(cur.ToArray(), roles.Length, 1, 0.0));
                     cur.Clear();
-                    AppendRepeat(cur, idleWord, LeadIdleTicksFor(kind));
-                    continue;
+                    AppendRepeat(cur, idleWord, Math.Min(leadTicks, Math.Max(1, MaxDmaPoints - core.Length - 1)));
                 }
-                cur.AddRange(blob);
-            }
-            if (cur.Count > LeadIdleTicksFor(kind))
-            {
-                if (cur.Count < MaxDmaPoints) cur.Add(idleWord);
-                else cur[cur.Count - 1] = idleWord;
-                rawSegments.Add(cur.ToArray());
-            }
 
-            // Build full preview stream
-            var preview = new List<uint>();
-            for (int s = 0; s < rawSegments.Count; s++)
-            {
-                preview.AddRange(rawSegments[s]);
-            }
-            plan.PreviewWords = preview.ToArray();
-
-            if (rawSegments.Count == 1)
-            {
-                uint[] segWords = rawSegments[0];
-                if (repeatMode == EncoderRepeatMode.ContinuousLoop)
+                if (cur.Count + core.Length + 1 > MaxDmaPoints)
                 {
-                    plan.SingleAtomicDmaBuffer = true;
-                    plan.Segments.Add(BuildSegment(segWords, roles.Length, 0));
+                    cur.Clear();
+                    cur.Add(idleWord);
+                    cur.AddRange(core);
+                    if (cur.Count < MaxDmaPoints) cur.Add(idleWord);
+                    else cur[cur.Count - 1] = idleWord;
                 }
                 else
                 {
-                    int totalWanted = repeatMode == EncoderRepeatMode.SingleShot ? 1 : Math.Max(1, repeatCount);
-                    int maxHwRepsPerBurst = Math.Max(1, (MaxDmaPoints + 1) / Math.Max(1, segWords.Length));
-                    if (totalWanted <= maxHwRepsPerBurst)
+                    cur.AddRange(core);
+                }
+
+                if (!isLastCmd)
+                {
+                    // Can we bake the inter-command gap + at least the next command into this same 4096-pt DMA table?
+                    int nextCoreLen = commandFrames[c + 1].Length;
+                    if (gapTicks <= MaxDmaPoints && (cur.Count + (int)gapTicks + nextCoreLen + 2 <= MaxDmaPoints))
                     {
-                        plan.SingleAtomicDmaBuffer = true;
-                        plan.Segments.Add(BuildSegment(segWords, roles.Length, totalWanted));
+                        AppendRepeat(cur, idleWord, (int)gapTicks);
                     }
                     else
                     {
-                        plan.SingleAtomicDmaBuffer = false;
-                        int rem = totalWanted;
-                        while (rem > 0)
-                        {
-                            int take = Math.Min(rem, maxHwRepsPerBurst);
-                            plan.Segments.Add(BuildSegment(segWords, roles.Length, take));
-                            rem -= take;
-                        }
+                        // Bake minimal idle parking tail into hardware DMA, then host-pace the remaining delay
+                        int trailTicks = Math.Min(8, Math.Max(1, MaxDmaPoints - cur.Count));
+                        AppendRepeat(cur, idleWord, trailTicks);
+                        double remSec = Math.Max(0.0, (gapTicks - trailTicks) / clk.Fout);
+                        intraMacroSec += remSec;
+                        passSegments.Add(BuildSegment(cur.ToArray(), roles.Length, 1, remSec));
+                        cur.Clear();
+                        AppendRepeat(cur, idleWord, leadTicks);
                     }
                 }
-            }
-            else
-            {
-                plan.SingleAtomicDmaBuffer = false;
-                if (repeatMode == EncoderRepeatMode.ContinuousLoop)
+                else
                 {
-                    throw new ArgumentException("The " + commands.Count
-                        + "-command queue compiles to " + plan.PreviewWords.Length
-                        + " ticks (> 4,096 single circular DMA buffer). Use 1x Single-Shot or Nx Burst mode (which streams multi-segment queues automatically), or shorten the queue for Continuous ∞ loop.");
-                }
-                int passes = repeatMode == EncoderRepeatMode.SingleShot ? 1 : Math.Max(1, repeatCount);
-                for (int r = 0; r < passes; r++)
-                {
-                    for (int s = 0; s < rawSegments.Count; s++)
-                    {
-                        plan.Segments.Add(BuildSegment(rawSegments[s], roles.Length, 1));
-                    }
+                    // Last command in pass: if SingleShot, bake trailing gap if small else park immediately
+                    int minTrail = Math.Min(Math.Max(2, minPostTicks > 16 ? 8 : minPostTicks), Math.Max(1, MaxDmaPoints - cur.Count));
+                    AppendRepeat(cur, idleWord, minTrail);
                 }
             }
 
+            if (cur.Count > leadTicks)
+            {
+                if (cur[cur.Count - 1] != idleWord)
+                {
+                    if (cur.Count < MaxDmaPoints) cur.Add(idleWord);
+                    else cur[cur.Count - 1] = idleWord;
+                }
+                passSegments.Add(BuildSegment(cur.ToArray(), roles.Length, 1, 0.0));
+            }
+
+            plan.PreviewWords = preview.ToArray();
+            plan.IntraPassMacroDelaySeconds = intraMacroSec;
+
+            // Compute active pass duration before repeat gap
+            long activePassTicks = 0;
+            for (int i = 0; i < passSegments.Count; i++) activePassTicks += passSegments[i].Points;
+            double activePassPlusIntraSec = (activePassTicks / clk.Fout) + intraMacroSec;
+
+            // Resolve Repeat Interval / Rate (applies to BurstCount Nx and ContinuousLoop ∞)
+            double repeatGapSec = 0.0;
+            if (repeatMode != EncoderRepeatMode.SingleShot && repeatIntervalValue > 0.0)
+            {
+                if (repeatIntervalUnit == EncoderTimeUnit.RateHz)
+                {
+                    double targetPeriodSec = 1.0 / repeatIntervalValue;
+                    repeatGapSec = Math.Max(0.0, targetPeriodSec - activePassPlusIntraSec);
+                }
+                else
+                {
+                    repeatGapSec = UnitToSeconds(repeatIntervalValue, repeatIntervalUnit, clk.Fout);
+                }
+            }
+            plan.RepeatIntervalSeconds = repeatGapSec;
+
+            long repeatGapTicks = (long)Math.Round(repeatGapSec * clk.Fout);
+            // Ensure Modbus / LIN / CAN circular loops also respect minimum inter-frame silence at wrap boundary
+            if (repeatMode != EncoderRepeatMode.SingleShot && passSegments.Count == 1 && repeatGapTicks < minPostTicks)
+            {
+                repeatGapTicks = minPostTicks;
+            }
+
+            for (int i = 0; i < passSegments.Count; i++)
+            {
+                plan.PassTemplateSegments.Add(passSegments[i]);
+            }
+
+            if (repeatMode == EncoderRepeatMode.SingleShot)
+            {
+                plan.SingleAtomicDmaBuffer = (passSegments.Count == 1);
+                plan.PacedRepeat = false;
+                for (int i = 0; i < passSegments.Count; i++)
+                {
+                    plan.Segments.Add(passSegments[i]);
+                }
+                return plan;
+            }
+
+            // Can one entire pass + repeatGapTicks sit inside ONE single <= 4096-point DMA table?
+            if (passSegments.Count == 1 && (passSegments[0].Points + repeatGapTicks) <= MaxDmaPoints)
+            {
+                uint[] baseWords = passSegments[0].Words;
+                uint[] paddedWords = baseWords;
+                if (repeatGapTicks > 0)
+                {
+                    var padList = new List<uint>(baseWords.Length + (int)repeatGapTicks);
+                    padList.AddRange(baseWords);
+                    AppendRepeat(padList, idleWord, (int)repeatGapTicks);
+                    paddedWords = padList.ToArray();
+                }
+
+                plan.PassTemplateSegments.Clear();
+                plan.PassTemplateSegments.Add(BuildSegment(paddedWords, roles.Length, 1, 0.0));
+
+                if (repeatMode == EncoderRepeatMode.ContinuousLoop)
+                {
+                    plan.SingleAtomicDmaBuffer = true;
+                    plan.PacedRepeat = false;
+                    plan.TailRepeatWaitSeconds = 0.0;
+                    plan.Segments.Add(BuildSegment(paddedWords, roles.Length, 0, 0.0));
+                    return plan;
+                }
+
+                // BurstCount (Nx)
+                int totalWanted = Math.Max(1, repeatCount);
+                int maxHwRepsPerBurst = Math.Max(1, (MaxDmaPoints + 1) / Math.Max(1, paddedWords.Length));
+                if (totalWanted <= maxHwRepsPerBurst)
+                {
+                    plan.SingleAtomicDmaBuffer = true;
+                    plan.PacedRepeat = false;
+                    plan.TailRepeatWaitSeconds = 0.0;
+                    plan.Segments.Add(BuildSegment(paddedWords, roles.Length, totalWanted, 0.0));
+                    return plan;
+                }
+
+                plan.SingleAtomicDmaBuffer = false;
+                plan.PacedRepeat = false;
+                int rem = totalWanted;
+                while (rem > 0)
+                {
+                    int take = Math.Min(rem, maxHwRepsPerBurst);
+                    plan.Segments.Add(BuildSegment(paddedWords, roles.Length, take, 0.0));
+                    rem -= take;
+                }
+                return plan;
+            }
+
+            // Macro repeat interval or multi-segment queue: pace passes cleanly via PassTemplateSegments + Stopwatch!
+            plan.SingleAtomicDmaBuffer = false;
+            plan.PacedRepeat = true;
+            plan.TailRepeatWaitSeconds = repeatGapSec;
+            for (int i = 0; i < passSegments.Count; i++)
+            {
+                plan.Segments.Add(passSegments[i]);
+            }
             return plan;
         }
 
-        private static ProtocolBurstSegment BuildSegment(uint[] words, int roleCount, int hwRepeat)
+        private static ProtocolBurstSegment BuildSegment(uint[] words, int roleCount, int hwRepeat, double postDelaySec)
         {
             var duties = new double[roleCount][];
             for (int r = 0; r < roleCount; r++)
@@ -599,7 +833,8 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 Words = words,
                 RoleDuties = duties,
-                HardwareRepeatCount = hwRepeat
+                HardwareRepeatCount = hwRepeat,
+                PostDelaySeconds = postDelaySec
             };
         }
 
@@ -618,8 +853,9 @@ namespace Enf.OcsFFT.Core.Signals
                 case EncoderProtocolKind.Smbus:
                     return 4; // 4 quarter-cells per SCL cycle (START/STOP + data setup + SCL high)
                 case EncoderProtocolKind.Spi:
+                    return 4; // 2 ticks per half-clock (SpiPattern samplesPerBit = 2)
                 case EncoderProtocolKind.I2s:
-                    return 2; // 2 half-clocks per SCLK/SCK cycle
+                    return 2; // 2 half-clocks per SCK cycle
                 case EncoderProtocolKind.OneWire:
                     return 1; // 1 tick = 10 us at 100 kHz carrier
                 case EncoderProtocolKind.NecIr:
@@ -642,14 +878,45 @@ namespace Enf.OcsFFT.Core.Signals
             return rateHz * ticksPerBit;
         }
 
-        private static int LeadIdleTicksFor(EncoderProtocolKind kind)
+        private static int LeadIdleTicksFor(EncoderProtocolKind kind, double carrierHz)
         {
             switch (kind)
             {
                 case EncoderProtocolKind.ModbusRtu:
-                    return 40; // >= 3.5 character times (> 38.5 bit times)
-                case EncoderProtocolKind.NecIr:
+                    return carrierHz > 19200.0
+                        ? Math.Min(512, Math.Max(42, (int)Math.Ceiling(0.00185 * carrierHz)))
+                        : 42;
+                case EncoderProtocolKind.Manchester:
+                    return 6;
+                default:
                     return 4;
+            }
+        }
+
+        private static int MinPostCommandTicksFor(EncoderProtocolKind kind, double carrierHz)
+        {
+            switch (kind)
+            {
+                case EncoderProtocolKind.ModbusRtu:
+                    // Above 19,200 baud Modbus RTU spec mandates fixed t3.5 >= 1.75 ms silence
+                    return carrierHz > 19200.0
+                        ? Math.Min(1024, Math.Max(42, (int)Math.Ceiling(0.00185 * carrierHz)))
+                        : 42;
+                case EncoderProtocolKind.Lin:
+                    return 12;
+                case EncoderProtocolKind.OneWire:
+                    return 12;
+                case EncoderProtocolKind.NecIr:
+                    return 12;
+                case EncoderProtocolKind.Manchester:
+                    return 8;
+                case EncoderProtocolKind.CanWire:
+                    return 6;
+                case EncoderProtocolKind.I2c:
+                case EncoderProtocolKind.Smbus:
+                    return 8;
+                case EncoderProtocolKind.Spi:
+                    return 8;
                 default:
                     return 4;
             }
@@ -670,16 +937,14 @@ namespace Enf.OcsFFT.Core.Signals
             for (int i = 0; i < count; i++) outWords.Add(word);
         }
 
-        private static uint[] EncodeSingleCommand(
+        private static uint[] EncodeSingleCommandCore(
             EncoderProtocolKind kind,
             ProtocolQueueCommand cmd,
             int uartParityMode,
             int spiCpol,
-            int spiCpha,
-            uint idleWord)
+            int spiCpha)
         {
             var w = new List<uint>();
-            int gap = Math.Max(2, Math.Min(512, cmd.PostGapTicks));
 
             switch (kind)
             {
@@ -691,7 +956,6 @@ namespace Enf.OcsFFT.Core.Signals
                     {
                         AppendUartByte(w, bytes[i], uartParityMode);
                     }
-                    AppendRepeat(w, 1u, gap);
                     break;
                 }
                 case EncoderProtocolKind.ModbusRtu:
@@ -708,7 +972,6 @@ namespace Enf.OcsFFT.Core.Signals
                     {
                         AppendUartByte(w, (byte)frame[i], 0);
                     }
-                    AppendRepeat(w, 1u, Math.Max(40, gap)); // >= 3.5-char silence
                     break;
                 }
                 case EncoderProtocolKind.Lin:
@@ -728,7 +991,6 @@ namespace Enf.OcsFFT.Core.Signals
                     AppendUartByte(w, (byte)pid, 0);
                     for (int i = 0; i < data.Length; i++) AppendUartByte(w, data[i], 0);
                     AppendUartByte(w, (byte)cs, 0);
-                    AppendRepeat(w, 1u, gap);
                     break;
                 }
                 case EncoderProtocolKind.OneWire:
@@ -764,7 +1026,6 @@ namespace Enf.OcsFFT.Core.Signals
                             }
                         }
                     }
-                    AppendRepeat(w, 1u, Math.Max(8, gap));
                     break;
                 }
                 case EncoderProtocolKind.NecIr:
@@ -786,7 +1047,6 @@ namespace Enf.OcsFFT.Core.Signals
                         }
                     }
                     AppendRepeat(w, 0u, 1); // trailing 560 us stop burst
-                    AppendRepeat(w, 1u, Math.Max(10, gap));
                     break;
                 }
                 case EncoderProtocolKind.Manchester:
@@ -794,6 +1054,7 @@ namespace Enf.OcsFFT.Core.Signals
                     byte[] data = ParsePayloadBytes(cmd.Payload, false);
                     if (data.Length == 0) throw new ArgumentException("Manchester command requires at least 1 byte.");
                     bool first = true;
+                    uint lastHalf = 1u;
                     for (int bi = 0; bi < data.Length; bi++)
                     {
                         int v = data[bi];
@@ -804,16 +1065,17 @@ namespace Enf.OcsFFT.Core.Signals
                             uint secondHalf = bit == 0 ? 1u : 0u;
                             if (first)
                             {
-                                w.Add(firstHalf);
+                                // 4 extra half-bits (2.5 bit-times total before first mid-bit) so any idle->start edge resyncs cleanly
+                                AppendRepeat(w, firstHalf, 4);
                                 first = false;
                             }
                             w.Add(firstHalf);
                             w.Add(secondHalf);
+                            lastHalf = secondHalf;
                         }
                     }
-                    uint last = w.Count > 0 ? w[w.Count - 1] : 1u;
-                    AppendRepeat(w, last, Math.Max(6, gap));
-                    AppendRepeat(w, 1u, 4);
+                    // Hold final level 4 extra half-bits so trailing return-to-idle never alters the final byte
+                    AppendRepeat(w, lastHalf, 4);
                     break;
                 }
                 case EncoderProtocolKind.CanWire:
@@ -850,7 +1112,7 @@ namespace Enf.OcsFFT.Core.Signals
                     w.Add(1u); // CRC delimiter
                     w.Add(0u); // ACK slot (dominant)
                     w.Add(1u); // ACK delimiter
-                    AppendRepeat(w, 1u, 7 + Math.Max(3, gap)); // EOF (7) + intermission
+                    AppendRepeat(w, 1u, 7); // 7-bit recessive EOF
                     break;
                 }
                 case EncoderProtocolKind.I2c:
@@ -858,7 +1120,6 @@ namespace Enf.OcsFFT.Core.Signals
                     byte[] data = ParsePayloadBytes(cmd.Payload, false);
                     byte addrByte = (byte)(((cmd.Address & 0x7F) << 1) | (cmd.Flag ? 1 : 0));
                     AppendI2cTransaction(w, addrByte, data);
-                    AppendRepeat(w, idleWord, gap);
                     break;
                 }
                 case EncoderProtocolKind.Smbus:
@@ -875,16 +1136,15 @@ namespace Enf.OcsFFT.Core.Signals
                     for (int i = 0; i < data.Length; i++) fullPayload[1 + i] = data[i];
                     fullPayload[fullPayload.Length - 1] = (byte)(pec & 0xFF);
                     AppendI2cTransaction(w, addrByte, fullPayload);
-                    AppendRepeat(w, idleWord, gap);
                     break;
                 }
                 case EncoderProtocolKind.Spi:
                 {
                     byte[] data = ParsePayloadBytes(cmd.Payload, false);
                     if (data.Length == 0) throw new ArgumentException("SPI command requires at least 1 byte.");
-                    uint[] spiWords = SpiPattern.ToWords(data, 1, spiCpol != 0 ? 1 : 0, spiCpha != 0 ? 1 : 0);
+                    // samplesPerBit = 2 -> 4 carrier ticks per bit (2 idle + 2 active), satisfying SpiPattern contract >= 2
+                    uint[] spiWords = SpiPattern.ToWords(data, 2, spiCpol != 0 ? 1 : 0, spiCpha != 0 ? 1 : 0);
                     w.AddRange(spiWords);
-                    AppendRepeat(w, idleWord, gap);
                     break;
                 }
                 default:
@@ -901,10 +1161,9 @@ namespace Enf.OcsFFT.Core.Signals
                     {
                         int b0 = (2 * s < data.Length) ? data[2 * s] : 0;
                         int b1 = (2 * s + 1 < data.Length) ? data[2 * s + 1] : 0;
-                        samples[s] = (short)((b0 << 8) | b1);
+                        samples[s] = (b0 << 8) | b1;
                     }
                     AppendI2sFrame(w, samples, 16);
-                    AppendRepeat(w, idleWord, gap);
                     break;
                 }
             }
@@ -942,10 +1201,6 @@ namespace Enf.OcsFFT.Core.Signals
 
         private static void AppendI2cTransaction(List<uint> w, byte addrByte, byte[] data)
         {
-            // 4 quarter-ticks per SCL bit:
-            //   START: (SCL=1,SDA=1) -> (SCL=1,SDA=0) -> (SCL=0,SDA=0)
-            //   Each bit: Q0(SCL=0,SDA=d), Q1(SCL=1,SDA=d), Q2(SCL=1,SDA=d), Q3(SCL=0,SDA=d)
-            //   STOP:  (SCL=0,SDA=0) -> (SCL=1,SDA=0) -> (SCL=1,SDA=1)
             EmitI2cCell(w, 1, 1);
             EmitI2cCell(w, 1, 0); // START: SDA falls while SCL high
             EmitI2cCell(w, 0, 0);
@@ -988,28 +1243,39 @@ namespace Enf.OcsFFT.Core.Signals
         private static void AppendI2sFrame(List<uint> w, int[] samples, int bits)
         {
             // Role 0 = SCK, Role 1 = WS (0 = Left, 1 = Right), Role 2 = SD
-            // Philips I2S 1-bit delay: WS transitions 1 SCK cycle before MSB
-            EmitI2s(w, 0, 1, 0);
-            EmitI2s(w, 1, 1, 0);
-            int prevWs = 0; // first word is Left (WS=0), announced 1 SCK before MSB
-            EmitI2s(w, 0, prevWs, 0);
-            EmitI2s(w, 1, prevWs, 0);
+            // Philips I2S standard (pinned by I2sDecoder):
+            //   - Lead SCK cycles at opposite WS (1) so first Left (0) word sees a clean WS edge;
+            //   - Each word starts with 1 delay SCK cycle at curWs (consumed, not sampled),
+            //     followed by `bits` data SCK cycles MSB-first at curWs;
+            //   - Trailing SCK cycles flip WS so the final word closes cleanly.
+            for (int c = 0; c < 4; c++)
+            {
+                EmitI2s(w, 0, 1, 0);
+                EmitI2s(w, 1, 1, 0);
+            }
+            int lastWs = 1;
             for (int s = 0; s < samples.Length; s++)
             {
                 int curWs = (s % 2 == 0) ? 0 : 1;
-                int nextWs = ((s + 1) % 2 == 0) ? 0 : 1;
+                lastWs = curWs;
+                // 1-clock Philips WS setup delay slot
+                EmitI2s(w, 0, curWs, 0);
+                EmitI2s(w, 1, curWs, 0);
                 int val = samples[s];
                 for (int b = bits - 1; b >= 0; b--)
                 {
                     int sd = (val >> b) & 1;
-                    int wsLine = (b == 0) ? nextWs : curWs;
-                    EmitI2s(w, 0, wsLine, sd);
-                    EmitI2s(w, 1, wsLine, sd);
+                    EmitI2s(w, 0, curWs, sd);
+                    EmitI2s(w, 1, curWs, sd);
                 }
             }
-            // Complete trailing word's MSB setup + park
+            int trailWs = 1 - lastWs;
+            for (int c = 0; c < 3; c++)
+            {
+                EmitI2s(w, 0, trailWs, 0);
+                EmitI2s(w, 1, trailWs, 0);
+            }
             EmitI2s(w, 0, 1, 0);
-            EmitI2s(w, 1, 1, 0);
         }
 
         private static void EmitI2s(List<uint> w, int sck, int ws, int sd)
@@ -1031,8 +1297,12 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 uint v = src[i];
                 int baseIdx = i * oversample;
-                for (int k = 0; k < oversample; k++) sampled[baseIdx + k] = v;
+                for (int k = 0; k < oversample; k++)
+                {
+                    sampled[baseIdx + k] = v;
+                }
             }
+
             double sampleRate = plan.Clock.Fout * oversample;
             var capture = new LogicCapture(sampled, sampleRate, Math.Max(4, plan.Roles.Length));
             var cfg = new DecoderConfig();
@@ -1055,6 +1325,7 @@ namespace Enf.OcsFFT.Core.Signals
                     decoder = new LinDecoder();
                     cfg.MapPin(LinDecoder.RxPin, 0);
                     cfg.SetOption(LinDecoder.BaudOption, ((int)Math.Round(plan.ActualBitRateHz)).ToString(CultureInfo.InvariantCulture));
+                    cfg.SetOption(LinDecoder.ChecksumOption, plan.LinEnhancedChecksum ? "enhanced" : "classic");
                     break;
                 case EncoderProtocolKind.OneWire:
                     decoder = new OneWireDecoder();

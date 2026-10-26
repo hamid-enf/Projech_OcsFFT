@@ -41314,8 +41314,8 @@ def check_r189_la_channels_trigger_and_encoders():
         problems.append("R189: LogicAnalyzerWindow.xaml missing QuickChannelStrip or D0..D6 trigger header")
     if "CaptureTriggeredRecord(" not in la_cs or "ActiveLaneMask16(" not in la_cs:
         problems.append("R189: LogicAnalyzerWindow.xaml.cs missing CaptureTriggeredRecord or ActiveLaneMask16")
-    if "VerifyDecodeRoundTrip(" not in enc_cs or "MaxQueueCommands = 64" not in enc_cs:
-        problems.append("R189: ProtocolEncoderEngine.cs missing VerifyDecodeRoundTrip or 64-command queue")
+    if "VerifyDecodeRoundTrip(" not in enc_cs or "MaxQueueCommands = 64" not in enc_cs or "CompileWithTiming(" not in enc_cs:
+        problems.append("R189: ProtocolEncoderEngine.cs missing VerifyDecodeRoundTrip, 64-command queue, or CompileWithTiming")
     if "#define ENF_TAG_LOGIC_LANE_MASK 0x5A" not in enf_h or "#define ENF_CMD_PWM_SYNC_START    0x23" not in enf_h:
         problems.append("R189: firmware/enf/enf.h missing 0x5A or 0x23")
 
@@ -41324,7 +41324,7 @@ def check_r189_la_channels_trigger_and_encoders():
         problems.append("R189: tools/mirrors/mirror_r189_la_channels_trigger_and_encoders.py missing")
     else:
         r = subprocess.run([sys.executable, mirror], cwd=ROOT, capture_output=True, text=True, timeout=60)
-        if r.returncode != 0 or "10/10 PASS" not in (r.stdout or ""):
+        if r.returncode != 0 or "14/14 PASS" not in (r.stdout or ""):
             problems.append("R189: mirror_r189_la_channels_trigger_and_encoders.py failed:\n" + (r.stdout + r.stderr)[-600:])
 
     return problems
