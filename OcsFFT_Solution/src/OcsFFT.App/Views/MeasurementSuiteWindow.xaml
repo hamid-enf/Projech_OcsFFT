@@ -412,6 +412,7 @@
                 <Grid Grid.Row="0">
                     <charting:SimpleLineChart x:Name="WaveChart" />
                     <charting:ZoomToolbar x:Name="WaveZoomBar"
+                                          Visibility="Collapsed" IsHitTestVisible="False"
                                           HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,8,8,0" />
                 </Grid>
 
@@ -468,6 +469,7 @@
                         <Grid Grid.Row="1">
                             <charting:SimpleLineChart x:Name="TrendChart" MinHeight="120" />
                             <charting:ZoomToolbar x:Name="TrendZoomBar"
+                                                  Visibility="Collapsed" IsHitTestVisible="False"
                                                   HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,6,6,0" />
                         </Grid>
 

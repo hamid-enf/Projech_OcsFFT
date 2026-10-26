@@ -131,6 +131,13 @@ namespace Enf.OcsFFT.App.Views
 
         private bool _liveFollow = true;
         private double _liveWindowSeconds;        // the window the user left behind
+        private bool _userPinnedLiveZoom;         // R188: preserve user's chosen zoom span across Live & End
+        private bool _boardCaptureBusy;           // R188: off-UI-thread board capture active
+        private volatile bool _boardCaptureCancel;
+        private double _boardCaptureExpectedSec;
+        private int _boardCaptureRateHz;
+        private readonly System.Diagnostics.Stopwatch _boardCaptureStopwatch = new System.Diagnostics.Stopwatch();
+        private DispatcherTimer _boardCaptureProgressTimer;
         private int _liveRequestedDepth = 100000; // R179: matches DepthCombo SelectedIndex=2 (full 24,576 board pool)
         /// <summary>Where the board source sits in SourceCombo (the item is
         /// LAST on purpose: the index is the switch key in OnCapture).</summary>
@@ -387,19 +394,36 @@ namespace Enf.OcsFFT.App.Views
             // MaxSpan lookback index (O(log N + window)).
             LaneChart.UserViewChanged += delegate
             {
-                if (_liveRunning)
+                double from, to;
+                if (LaneChart.TryGetViewWindow(out from, out to) && to > from)
                 {
-                    // R174.1: his «وقتی ۴ تا عقب/جلو کردم، دیگه اتوماتیک وایس»
-                    double from, to;
-                    if (LaneChart.TryGetViewWindow(out from, out to) && to > from)
+                    if (!LaneChart.LastUserViewChangeWasPan)
+                    {
+                        _liveWindowSeconds = to - from;
+                        _userPinnedLiveZoom = true;
+                    }
+                    else if (_liveRunning)
                     {
                         _liveWindowSeconds = to - from;
                     }
-                    if (_liveFollow)
+                }
+                if (_liveRunning)
+                {
+                    // R188: ONLY horizontal panning pauses Live follow; zooming (Wheel / Right-drag / Ctrl+drag)
+                    // stays in real-time Live mode at the user's new zoom window!
+                    if (LaneChart.LastUserViewChangeWasPan)
                     {
-                        _liveFollow = false;
-                        HintText.Text = "Live paused \u2014 the view is yours and the record keeps filling "
-                            + "behind it. Press End to ride the newest sample again.";
+                        if (_liveFollow)
+                        {
+                            _liveFollow = false;
+                            HintText.Text = "Live paused \u2014 panned to inspect history while the ring keeps filling. "
+                                + "Press End to ride the newest sample again at your current zoom.";
+                        }
+                    }
+                    else if (_liveFollow)
+                    {
+                        _liveDirty = true;
+                        OnLiveTick(this, EventArgs.Empty);
                     }
                 }
                 SyncTimelineWindow();
@@ -1815,6 +1839,7 @@ namespace Enf.OcsFFT.App.Views
                 double span = all.Length / (double)_liveRate;
                 _liveFollow = false;             // a fit is the user's view, not the follow's
                 _liveWindowSeconds = span;
+                _userPinnedLiveZoom = false;
                 if (all.Length > 1)
                 {
                     all = LogicFilter.Apply(all, ChannelCatalog.DigitalInputCount,
@@ -1837,15 +1862,19 @@ namespace Enf.OcsFFT.App.Views
         /// the "live" edge of a deep capture).</summary>
         private void OnGoToRecordEnd(object sender, RoutedEventArgs e)
         {
-            // R174.1: End is the LIVE door too — it re-arms the follow and
-            // puts the view back on the newest sample (his exact ask).
+            // R174.1 / R188: End re-arms Live follow while PRESERVING the user's active zoom span!
             if (_capture == null && _liveRecord != null && _liveRecord.Count > 1)
             {
+                double liveFrom, liveTo;
+                if (LaneChart.TryGetViewWindow(out liveFrom, out liveTo) && liveTo > liveFrom)
+                {
+                    _liveWindowSeconds = liveTo - liveFrom;
+                    _userPinnedLiveZoom = true;
+                }
                 _liveFollow = true;
-                _liveWindowSeconds = 0.0;
                 _liveDirty = true;
                 OnLiveTick(this, EventArgs.Empty);
-                HintText.Text = "End \u2014 riding the newest sample again.";
+                HintText.Text = "End \u2014 riding the newest sample again (zoom span preserved).";
                 return;
             }
             if (_capture == null) return;
@@ -1853,9 +1882,10 @@ namespace Enf.OcsFFT.App.Views
             double from, to;
             if (!LaneChart.TryGetViewWindow(out from, out to)) { from = 0; to = span; }
             double window = Math.Max(span * 1e-6, to - from);
-            LaneChart.SetViewWindow(Math.Max(0, span - window), span);
+            LaneChart.SetViewWindow(Math.Max(0, span - window), span, false);
             SyncRecordNavigator();
-            HintText.Text = "End of the record — the newest sample is at the right edge.";
+            UpdateWindowStats();
+            HintText.Text = "End of the record — the newest sample is at the right edge (zoom span preserved).";
         }
 
         private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
@@ -2124,8 +2154,206 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        private void StartAsyncBoardCapture(int depth)
+        {
+            int requestedBoardHz = (int)Math.Round(Fs);
+            if (_rateOverCeiling || !LogicLaws.AcceptStandardBoardRate(requestedBoardHz, IsMaxPerfActive()))
+            {
+                int ceiling = LogicLaws.CeilingForMode(IsMaxPerfActive());
+                HintText.Text = "\u26a0 Board capture refused: sample rate "
+                    + FormatRate(_rateOverCeiling ? _dialRequestedRate : Fs)
+                    + " is outside the standard STM32H743 board window ("
+                    + FormatRate(LogicLaws.StandardMinRateHz) + " .. " + FormatRate(ceiling) + "). Adjust the rate"
+                    + (!IsMaxPerfActive() && _dialRequestedRate <= LogicLaws.MaxPerfRateHz && Fs >= LogicLaws.StandardMinRateHz
+                        ? " or tick Max-performance LA (20 MS/s)."
+                        : " into [10 kS/s .. " + FormatRate(ceiling) + "] before running.");
+                return;
+            }
+            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.Device;
+            if (board == null)
+            {
+                _captureAfterOpen = true;
+                HintText.Text = "Board capture: no session open yet \u2014 opening it from here, then capturing\u2026";
+                OnConnectBoard(CaptureButton, new RoutedEventArgs());
+                return;
+            }
+            int rate = LogicLaws.QuantizeTimerRate((int)Math.Round(Fs));
+            int groups = ResolveActiveCaptureGroups();
+            int lanes = LogicLaws.LanesFor(groups);
+            ushort triggerMask = 0;
+            ushort triggerValue = 0;
+            int ignoredQualifiers = 0;
+            if (TriggerCheck.IsChecked == true)
+            {
+                for (int lane = 0; lane < LogicLaws.GroupLanes; lane++)
+                {
+                    int level = _triggerQualifiers[lane].SelectedIndex;
+                    if (level != 1 && level != 2) continue;
+                    bool laneInGroups = lane < LogicLaws.GroupHLanes
+                        ? ((groups & LogicLaws.GroupH) != 0)
+                        : ((groups & LogicLaws.GroupD) != 0);
+                    if (!laneInGroups || !_laneOn[lane])
+                    {
+                        ignoredQualifiers++;
+                        continue;
+                    }
+                    triggerMask |= (ushort)(1 << lane);
+                    if (level == 1) triggerValue |= (ushort)(1 << lane);
+                }
+            }
+            string mpSyncNote = "";
+            if ((IsMaxPerfActive() || rate > LogicLaws.MaxRateHz) && !board.IsLogicMaxPerfActive)
+            {
+                bool mpOk = TryApplyHardwareMaxPerf(true, out mpSyncNote);
+                if (!mpOk && rate > LogicLaws.MaxRateHz)
+                {
+                    rate = LogicLaws.MaxRateHz;
+                }
+            }
+
+            Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = board.Capabilities;
+            int effDepthHint = Math.Min(depth, LogicLaws.BoardDepthCeiling(groups, caps));
+            int settleMs = LogicLaws.SettleMsFor(depth, rate);
+
+            _boardCaptureBusy = true;
+            _boardCaptureCancel = false;
+            _boardCaptureRateHz = rate;
+            _boardCaptureExpectedSec = Math.Max(0.05, effDepthHint / (double)Math.Max(1, rate));
+            _boardCaptureStopwatch.Restart();
+
+            CaptureButton.Content = "\u2715 Cancel";
+            LiveButton.IsEnabled = false;
+            if (QuickLiveButton != null) QuickLiveButton.IsEnabled = false;
+            HintText.Text = "Capturing STM32H743 @ " + FormatRate(rate)
+                + " (" + FormatSeconds(_boardCaptureExpectedSec) + " record) \u2014 click \u2715 Cancel to abort\u2026";
+
+            if (_boardCaptureProgressTimer == null)
+            {
+                _boardCaptureProgressTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
+                _boardCaptureProgressTimer.Tick += delegate
+                {
+                    if (!_boardCaptureBusy) return;
+                    double elapsed = _boardCaptureStopwatch.Elapsed.TotalSeconds;
+                    HintText.Text = "Capturing STM32H743 @ " + FormatRate(_boardCaptureRateHz)
+                        + " (" + elapsed.ToString("0.1", CultureInfo.InvariantCulture)
+                        + " / " + _boardCaptureExpectedSec.ToString("0.1", CultureInfo.InvariantCulture)
+                        + " s) \u2014 UI unlocked; click \u2715 Cancel to abort\u2026";
+                };
+            }
+            _boardCaptureProgressTimer.Start();
+
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate
+            {
+                Enf.OcsFFT.Transport.EnfDevice.EnfLogicCapture captured = default(Enf.OcsFFT.Transport.EnfDevice.EnfLogicCapture);
+                Exception workerEx = null;
+                try
+                {
+                    captured = board.CaptureRecord(
+                        rate, depth, triggerMask, triggerValue, 0,
+                        settleMs, groups, delegate { return _boardCaptureCancel; });
+                }
+                catch (Exception ex)
+                {
+                    workerEx = ex;
+                }
+
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    _boardCaptureBusy = false;
+                    if (_boardCaptureProgressTimer != null) _boardCaptureProgressTimer.Stop();
+                    CaptureButton.Content = "Capture";
+                    LiveButton.IsEnabled = true;
+                    if (QuickLiveButton != null) QuickLiveButton.IsEnabled = true;
+
+                    if (_boardCaptureCancel)
+                    {
+                        HintText.Text = "Board capture cancelled cleanly \u2014 previous capture preserved.";
+                        return;
+                    }
+                    if (workerEx != null)
+                    {
+                        string text = "Board capture failed: " + workerEx.Message;
+                        if (workerEx.Message.IndexOf("0x07", StringComparison.OrdinalIgnoreCase) >= 0
+                            || workerEx.Message.IndexOf("unsupported", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            text = text + " \u2014 status 0x07 is the ONE 'no engine' answer: this flash predates R160.";
+                        }
+                        else if (workerEx.Message.IndexOf("the port says:", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            text = text + " \u2014 that is the BOARD's own diagnosis of the failing call; the previous capture is untouched.";
+                        }
+                        else
+                        {
+                            text = text + " \u2014 capture stopped and the previous data is untouched.";
+                        }
+                        HintText.Text = text;
+                        return;
+                    }
+
+                    string depthNote = "";
+                    ushort[] span = captured.Words;
+                    if (captured.Clamped)
+                    {
+                        depthNote = " (the requested "
+                            + captured.RequestedDepth.ToString("N0", CultureInfo.InvariantCulture)
+                            + " samples exceed the board's own budget of "
+                            + captured.DepthMax.ToString("N0", CultureInfo.InvariantCulture)
+                            + " for " + lanes.ToString(CultureInfo.InvariantCulture)
+                            + " lanes \u2014 the record is that long, not longer)";
+                    }
+                    if (span == null || span.Length == 0)
+                    {
+                        HintText.Text = "Board capture: the engine returned no samples \u2014 "
+                            + (string.IsNullOrEmpty(captured.Note) ? "the record was empty" : captured.Note)
+                            + ". The previous capture is untouched; the board is fine, its record was empty.";
+                        return;
+                    }
+                    var words = new uint[span.Length];
+                    for (int i = 0; i < span.Length; i++) words[i] = span[i];
+
+                    int actualRate = captured.ActualRateHz > 0 ? captured.ActualRateHz : rate;
+                    _captureRate = actualRate;
+                    if (CaptureFacts != null)
+                    {
+                        CaptureFacts.Text = span.Length.ToString("N0", CultureInfo.InvariantCulture)
+                            + " samples of " + depth.ToString("N0", CultureInfo.InvariantCulture)
+                            + " requested"
+                            + (captured.Clamped
+                                ? " (board budget " + captured.DepthMax.ToString("N0", CultureInfo.InvariantCulture) + ")"
+                                : "")
+                            + " \u00b7 " + FormatRate(actualRate)
+                            + " \u00b7 " + FormatSeconds(span.Length / (double)actualRate);
+                    }
+                    string sourceName = "the board's logic engine \u2014 " + span.Length.ToString("N0", CultureInfo.InvariantCulture)
+                        + " samples at " + actualRate.ToString("N0", CultureInfo.InvariantCulture) + " S/s, "
+                        + lanes.ToString(CultureInfo.InvariantCulture) + " lanes (Port H 7p D0..D6)"
+                        + (triggerMask != 0 ? ", software trigger 0x" + triggerMask.ToString("X2", CultureInfo.InvariantCulture)
+                            + "=0x" + triggerValue.ToString("X2", CultureInfo.InvariantCulture) : ", untriggered");
+                    if (!string.IsNullOrEmpty(captured.Note))
+                    {
+                        depthNote = depthNote + " (" + captured.Note + ")";
+                    }
+                    if (depthNote.Length != 0 || ignoredQualifiers != 0)
+                    {
+                        HintText.Text = "Board capture:" + depthNote
+                            + (ignoredQualifiers != 0
+                                ? " " + ignoredQualifiers.ToString(CultureInfo.InvariantCulture)
+                                    + " trigger condition(s) sat on lanes this capture does not sample and were skipped."
+                                : "");
+                    }
+                    FinishTriggeredPublish(words, depth, sourceName);
+                }));
+            });
+        }
+
         private void OnCapture(object sender, RoutedEventArgs e)
         {
+            if (_boardCaptureBusy)
+            {
+                _boardCaptureCancel = true;
+                HintText.Text = "Cancelling board capture\u2026";
+                return;
+            }
             if (_offlineWideLaneCount != 0)
             {
                 _offlineWideLaneCount = 0;
@@ -2143,8 +2371,8 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             int depth = SelectedDepth();
-            uint[] words;
-            string sourceName;
+            uint[] words = null;
+            string sourceName = "";
             switch (SourceCombo.SelectedIndex)
             {
                 case 0:
@@ -2336,21 +2564,27 @@ namespace Enf.OcsFFT.App.Views
                     FdDataBox.Text = "500000";
                     break;
                 case 19:
-                    // R160: THE REAL SOURCE. The board's logic engine fills the
-                    // record; every number comes from the board (rate, depth and
-                    // the record itself). No board, no engine, or a refusal =
-                    // a named message and NO capture — never a fake record.
-                    words = CaptureFromBoard(depth, out sourceName);
-                    if (words == null)
+                    // R160 / R188: Non-blocking off-UI-thread board capture so low sample rates
+                    // (e.g. 10 kS/s @ 65,504 pts = 6.55 s) keep the WPF UI 60 fps responsive with ✕ Cancel!
+                    if (!Dispatcher.CheckAccess())
                     {
-                        return;
+                        words = CaptureFromBoard(depth, out sourceName);
+                        if (words == null) return;
+                        break;
                     }
-                    break;
+                    StartAsyncBoardCapture(depth);
+                    return;
                 default:
                     words = new DigitalBusGenerator(Fs, DigitalBusPattern.WalkingOne).Generate(depth);
                     sourceName = "walking one";
                     break;
             }
+
+            FinishTriggeredPublish(words, depth, sourceName);
+        }
+
+        private void FinishTriggeredPublish(uint[] words, int depth, string sourceName)
+        {
 
             // ------------------------------------------------------------------
             // Pattern trigger (6.5): when armed and a lane is qualified, the
@@ -2723,8 +2957,23 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
             _liveGroups = ResolveActiveCaptureGroups(); // R181: snapshot UI combo on Dispatcher thread before starting worker
+            double existingFrom, existingTo;
+            if (!_userPinnedLiveZoom && _capture != null && LaneChart.TryGetViewWindow(out existingFrom, out existingTo) && existingTo > existingFrom)
+            {
+                double fullCapSpan = _capture.SampleCount / _capture.SampleRateHz;
+                if ((existingTo - existingFrom) < fullCapSpan * 0.92)
+                {
+                    _liveWindowSeconds = existingTo - existingFrom;
+                    _userPinnedLiveZoom = true;
+                }
+            }
             _liveFollow = true;
-            _liveWindowSeconds = 0.0;
+            if (!_userPinnedLiveZoom || _liveWindowSeconds <= 0.0)
+            {
+                // Default to a crisp, readable zoomed-in live window (~4096 samples, clamped to [16 samples .. 25 ms])
+                double optSamples = Math.Max(16.0, Math.Min(4096.0, _liveRequestedDepth));
+                _liveWindowSeconds = Math.Min(0.025, optSamples / Math.Max(1.0, (double)_liveRate));
+            }
             _liveRunning = true;
             _liveStreamGapless = false;
             _liveStreamOverruns = 0;
@@ -2938,10 +3187,21 @@ namespace Enf.OcsFFT.App.Views
             _liveDirty = false;
             long count;
             uint[] tail;
+            int wantedTail = LiveViewSamples;
+            if (_liveWindowSeconds > 0.0 && _liveRate > 0)
+            {
+                long zoomSamples = (long)Math.Ceiling(_liveWindowSeconds * _liveRate * 1.15);
+                if (zoomSamples > wantedTail)
+                {
+                    wantedTail = (int)Math.Min(1048576L, zoomSamples);
+                }
+            }
             lock (_liveGate)
             {
                 count = _liveRecord.Count;
-                tail = _liveRecord.LatestContiguous(LiveViewSamples);
+                tail = wantedTail == LiveViewSamples
+                    ? _liveRecord.LatestContiguous(LiveViewSamples)
+                    : _liveRecord.LatestContiguous(wantedTail);
             }
             if (tail.Length < 2) return;
             bool needGlitchFilter = false;
@@ -2965,9 +3225,10 @@ namespace Enf.OcsFFT.App.Views
             double rate = _liveRate;
             double t0 = (count - tail.Length) / rate;
             double end = count / rate;
-            double span = _liveWindowSeconds > 0 && _liveWindowSeconds < end
-                ? _liveWindowSeconds
-                : tail.Length / rate;
+            double tailSpan = tail.Length / rate;
+            double span = _liveWindowSeconds > 0.0
+                ? Math.Min(_liveWindowSeconds, Math.Max(1.0 / Math.Max(1.0, rate), tailSpan))
+                : tailSpan;
             if (_liveFollow)
             {
                 LaneChart.PrepareLiveViewport(Math.Max(0.0, end - span), end);
@@ -3090,6 +3351,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnClear(object sender, RoutedEventArgs e)
         {
+            if (_boardCaptureBusy) _boardCaptureCancel = true;
             if (_liveRunning)
             {
                 // R170: Clear owns the live loop too — a cleared window must
@@ -5174,6 +5436,7 @@ namespace Enf.OcsFFT.App.Views
             // R174.11: closing the analyzer while Max-performance LA is ticked
             // must release Oscilloscope, Digital Output, and ArbEditor on the rail.
             ReleaseAllHeld();
+            if (_boardCaptureBusy) _boardCaptureCancel = true;
             _liveRecord = null;
             try
             {

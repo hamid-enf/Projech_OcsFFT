@@ -260,6 +260,7 @@ namespace Enf.OcsFFT.Core.Signals
                     }
                 }
             }
+            if (!r.BaseEnabled) return false;
             switch (r.Kind)
             {
                 case SignalRecipeKind.Pulse:
@@ -671,6 +672,35 @@ namespace Enf.OcsFFT.Core.Signals
 
         private static void ResolveSingleRecipeRates(SignalRecipe r, int requestedPoints, out double loopHz, out double maxFreqHz)
         {
+            if (r != null && !r.BaseEnabled && r.Layers != null)
+            {
+                double stackedLoop = 0.0;
+                double stackedMax = 0.0;
+                bool anyActive = false;
+                for (int i = 0; i < r.Layers.Count; i++)
+                {
+                    SignalLayerRecipe layer = r.Layers[i];
+                    if (layer != null && layer.Enabled && layer.Gain != 0.0 && layer.Recipe != null)
+                    {
+                        double lLoop;
+                        double lMax;
+                        ResolveSingleRecipeRates(layer.Recipe, requestedPoints, out lLoop, out lMax);
+                        if (lMax > stackedMax) stackedMax = lMax;
+                        if (lLoop > 0.0)
+                        {
+                            stackedLoop = anyActive ? CombineHarmonically(stackedLoop, lLoop) : lLoop;
+                        }
+                        anyActive = true;
+                    }
+                }
+                if (anyActive && stackedLoop > 0.0)
+                {
+                    loopHz = stackedLoop;
+                    maxFreqHz = Math.Max(stackedLoop, stackedMax);
+                    return;
+                }
+            }
+
             ResolveCoreRecipeRates(r, requestedPoints, out loopHz, out maxFreqHz);
             if (r != null && r.Layers != null)
             {
@@ -900,16 +930,16 @@ namespace Enf.OcsFFT.Core.Signals
             return (int)pts;
         }
 
-        /// <summary>Find a clean fundamental period covering both f1 and f2 when
-        /// their ratio is a small rational (&lt;= 16 cycles of the lower tone);
-        /// otherwise fall back to the lower frequency.</summary>
+        /// <summary>Find an exact fundamental period covering both f1 and f2 when
+        /// their ratio fits inside the circular DAC LUT with &gt;= 8 pts/cycle
+        /// (up to 512 cycles of the higher tone per table); otherwise fall back to lo.</summary>
         private static double CombineHarmonically(double f1, double f2)
         {
             if (f1 <= 0) return f2;
             if (f2 <= 0) return f1;
             double lo = Math.Min(f1, f2);
             double hi = Math.Max(f1, f2);
-            for (int k = 1; k <= 24; k++)
+            for (int k = 1; k <= 512; k++)
             {
                 double f0 = lo / k;
                 double m = hi / f0;

@@ -224,17 +224,19 @@
 
                                 <TextBlock x:Name="EditingLayerStatusText" FontSize="10.5" Margin="0,0,0,5"
                                            FontFamily="Consolas" Foreground="#FFDCE4F2" TextWrapping="Wrap"
-                                           Text="Editing: Base Layer (L0) — stack FM, ASK, Chirp, Pulse, BPSK, Harmonics, or any kind below:" />
+                                           Text="Editing: Base Layer (L0) — layers sum linearly: y(t) = L0 + Σ Gain·Lk (uncheck L0 to mute Base)." />
 
                                 <StackPanel x:Name="LayerStackListPanel" Margin="0,0,0,5" />
 
+                                <TextBlock Text="New overlay layer kind to stack (+ Add Layer):"
+                                           FontSize="10" Foreground="{DynamicResource Brush.TextDim}" Margin="0,1,0,3" />
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <ComboBox x:Name="AddLayerKindCombo" Grid.Column="0" Height="25" FontSize="11" SelectedIndex="4"
+                                    <ComboBox x:Name="AddLayerKindCombo" Grid.Column="0" Height="25" FontSize="11" SelectedIndex="0"
                                               ToolTip="Choose any Signal Lab waveform kind to stack onto the active channel.">
                                         <ComboBoxItem Content="Tones (Sine/Sq/Tri/Saw)" />
                                         <ComboBoxItem Content="Sweep (Chirp)" />

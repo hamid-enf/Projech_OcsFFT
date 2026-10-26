@@ -519,15 +519,58 @@ namespace Enf.OcsFFT.Charting.Views
             {
                 _mathRateHz = sampleRateHz;
             }
-            int slot = FirstMathSlot + mathIndex;
-            if (!string.IsNullOrEmpty(label))
+            else
             {
-                _slots[slot].Label = label;
+                bool anyMath = false;
+                for (int m = 0; m < MathCount; m++)
+                {
+                    if (_mathRaw[m] != null && _mathRaw[m].Length > 0) { anyMath = true; break; }
+                }
+                if (!anyMath) _mathRateHz = 0.0;
             }
+            int slot = FirstMathSlot + mathIndex;
+            _slots[slot].Label = !string.IsNullOrEmpty(label)
+                ? label
+                : ("M" + (mathIndex + 1).ToString(CultureInfo.InvariantCulture));
             RecomputeCaptureSpan();
             EmitSingleSlotForViewport(slot);
             RedrawMidlines();
             RedrawBadges();
+            RedrawOverview();
+            UpdateCursorHud();
+        }
+
+        public void ResetMathSlot(int mathIndex)
+        {
+            if (mathIndex < 0 || mathIndex >= MathCount) return;
+            int slot = FirstMathSlot + mathIndex;
+            _mathRaw[mathIndex] = null;
+            _mathMidVolts[mathIndex] = 0.0;
+            _hasMathMid[mathIndex] = false;
+            bool anyMath = false;
+            for (int m = 0; m < MathCount; m++)
+            {
+                if (_mathRaw[m] != null && _mathRaw[m].Length > 0) { anyMath = true; break; }
+            }
+            if (!anyMath) _mathRateHz = 0.0;
+
+            SlotConfig cfg = _slots[slot];
+            cfg.Visible = false;
+            cfg.ShowMidline = false;
+            cfg.VoltsPerDiv = 1.0;
+            cfg.YPosDiv = 1.3 - mathIndex * 0.9;
+            cfg.XOffsetSec = 0.0;
+            cfg.Label = "M" + (mathIndex + 1).ToString(CultureInfo.InvariantCulture);
+            _series[slot].IsVisible = false;
+            using (_dataSeries[slot].SuspendUpdates())
+            {
+                _dataSeries[slot].Clear();
+            }
+            RecomputeCaptureSpan();
+            RedrawMidlines();
+            RedrawBadges();
+            RedrawOverview();
+            UpdateCursorHud();
         }
 
         public void RenderCapture(bool fitFullSpan)

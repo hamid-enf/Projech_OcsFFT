@@ -275,7 +275,11 @@
                                                 MinWidth="96" Height="24" Margin="0,0,4,3" FontSize="10.5" FontWeight="SemiBold"
                                                 Background="#FF192B22" Foreground="#FF8CE99A" BorderBrush="#FF3B7A4B"
                                                 Click="OnAddPeelerChannel"
-                                                ToolTip="Add an adaptive phase-locked Signal Peeler, Zero-Phase Filter (filtfilt 0°), or AM/FM/BPSK/ASK Decoder stage (chains CH1 -> M1 -> M2 -> M3)." />
+                                                ToolTip="Add an auto-guided Signal Peeler, Zero-Phase Filter (filtfilt 0°), or AM/FM/BPSK/ASK Decoder stage (auto-detects Fc &amp; Fm/Baud and chains CH1 -> M1 -> M2 -> M3)." />
+                                        <Button x:Name="ClearStagesButton" Content="Clear Stages"
+                                                MinWidth="76" Height="24" Margin="0,0,4,3" FontSize="10.5"
+                                                Click="OnClearAllMathStages"
+                                                ToolTip="Remove all Math &amp; Peeler stages (M1..M6) and cleanly restore the original channel view." />
                                         <Button x:Name="DemoPeelerButton" Content="Demo: AM+FM+BPSK"
                                                 MinWidth="112" Height="24" Margin="0,0,0,3" FontSize="10.5" FontWeight="SemiBold"
                                                 Background="#FF192430" Foreground="#FF7EE8FA" BorderBrush="#FF2B5B70"

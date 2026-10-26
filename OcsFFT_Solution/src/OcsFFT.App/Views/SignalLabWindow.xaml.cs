@@ -641,6 +641,68 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        private static int LayerPickerIndexFromKind(SignalRecipeKind kind)
+        {
+            switch (kind)
+            {
+                case SignalRecipeKind.Tones: return 0;
+                case SignalRecipeKind.Sweep: return 1;
+                case SignalRecipeKind.Am: return 2;
+                case SignalRecipeKind.Fm: return 3;
+                case SignalRecipeKind.Ask: return 4;
+                case SignalRecipeKind.Fsk: return 5;
+                case SignalRecipeKind.Pm: return 6;
+                case SignalRecipeKind.Bpsk: return 7;
+                case SignalRecipeKind.Qpsk: return 8;
+                case SignalRecipeKind.DsbSc: return 9;
+                case SignalRecipeKind.MultiFsk: return 10;
+                case SignalRecipeKind.Pulse: return 11;
+                case SignalRecipeKind.Burst: return 12;
+                case SignalRecipeKind.Harmonic: return 13;
+                case SignalRecipeKind.Library: return 14;
+                case SignalRecipeKind.Prbs: return 15;
+                case SignalRecipeKind.NoiseBand: return 16;
+                case SignalRecipeKind.Pwm: return 17;
+                default: return -1;
+            }
+        }
+
+        private static string SummarizeLayerCompact(SignalRecipe r)
+        {
+            if (r == null) return "none";
+            switch (r.Kind)
+            {
+                case SignalRecipeKind.Tones:
+                    if (r.Tones != null && r.Tones.Count > 0)
+                    {
+                        ToneRecipe t0 = r.Tones[0];
+                        string extra = r.Tones.Count > 1 ? (" +" + (r.Tones.Count - 1).ToString(CultureInfo.InvariantCulture)) : "";
+                        return "Tones (" + EngineeringFormat.Format(t0.FrequencyHz, "Hz") + " " + t0.Shape + extra + ")";
+                    }
+                    return "Tones (DC)";
+                case SignalRecipeKind.Sweep:
+                    return "Sweep (" + EngineeringFormat.Format(r.SweepStartHz, "Hz") + "\u2192" + EngineeringFormat.Format(r.SweepEndHz, "Hz") + ")";
+                case SignalRecipeKind.Am:
+                case SignalRecipeKind.Fm:
+                case SignalRecipeKind.Ask:
+                case SignalRecipeKind.Fsk:
+                case SignalRecipeKind.Pm:
+                case SignalRecipeKind.Bpsk:
+                case SignalRecipeKind.Qpsk:
+                case SignalRecipeKind.DsbSc:
+                    return r.Kind.Label() + " (Fc " + EngineeringFormat.Format(r.CarrierHz, "Hz") + ")";
+                case SignalRecipeKind.Harmonic:
+                    return "Harmonic (" + EngineeringFormat.Format(r.HarmonicFundamentalHz, "Hz") + ")";
+                case SignalRecipeKind.Pwm:
+                    return "PWM (" + EngineeringFormat.Format(r.PwmFrequencyHz, "Hz") + ")";
+                case SignalRecipeKind.Pulse:
+                    double pf = r.PulsePeriodSec > 0.0 ? (1.0 / r.PulsePeriodSec) : 0.0;
+                    return "Pulse (" + EngineeringFormat.Format(pf, "Hz") + ")";
+                default:
+                    return r.Kind.Label();
+            }
+        }
+
         /// <summary>Build a recipe from the form. Returns null + error text on parse failure.</summary>
         /// <summary>The EDITED channel's recipe from the panels (no pair
         /// assembly, no pair validation — the switching path uses this to
@@ -860,9 +922,13 @@ namespace Enf.OcsFFT.App.Views
             int layerIdx = channelB ? _editingLayerIndexB : _editingLayerIndexA;
             if (layerIdx < 0 || root == null || root.Layers == null || layerIdx >= root.Layers.Count)
             {
-                if (root != null && root.Layers != null && root.Layers.Count > 0 && (panels.Layers == null || panels.Layers.Count == 0))
+                if (root != null)
                 {
-                    panels.Layers = root.Layers;
+                    panels.BaseEnabled = root.BaseEnabled;
+                    if (root.Layers != null && root.Layers.Count > 0 && (panels.Layers == null || panels.Layers.Count == 0))
+                    {
+                        panels.Layers = root.Layers;
+                    }
                 }
                 PropagateChannelSampleRate(panels, panels.SampleRateHz);
                 if (channelB) { _editingLayerIndexB = -1; _recipeB = panels; }
@@ -2316,6 +2382,11 @@ namespace Enf.OcsFFT.App.Views
             PrbsPanel.Visibility = kind == SignalRecipeKind.Prbs ? Visibility.Visible : Visibility.Collapsed;
             NoisePanel.Visibility = kind == SignalRecipeKind.NoiseBand ? Visibility.Visible : Visibility.Collapsed;
             HarmonicPanel.Visibility = kind == SignalRecipeKind.Harmonic ? Visibility.Visible : Visibility.Collapsed;
+            int mappedAddIdx = LayerPickerIndexFromKind(kind);
+            if (AddLayerKindCombo != null && mappedAddIdx >= 0 && AddLayerKindCombo.SelectedIndex != mappedAddIdx)
+            {
+                AddLayerKindCombo.SelectedIndex = mappedAddIdx;
+            }
             UpdateValidation();
             RefreshLayerStackUi();
         }
@@ -3547,6 +3618,7 @@ namespace Enf.OcsFFT.App.Views
             if (panels != null) CommitPanelsIntoChannel(_editingB, panels);
             SignalRecipe root = _editingB ? _recipeB : _recipeA;
             if (root == null) return;
+            root.BaseEnabled = true;
             root.Layers = new List<SignalLayerRecipe>();
             if (_editingB) _editingLayerIndexB = -1; else _editingLayerIndexA = -1;
             LoadChannelIntoFields(root);
@@ -3613,23 +3685,30 @@ namespace Enf.OcsFFT.App.Views
 
                 if (EditingLayerStatusText != null)
                 {
-                    if (activeIdx < 0 || root == null || root.Layers == null || activeIdx >= root.Layers.Count)
+                    var activeTerms = new List<string>();
+                    if (root != null && root.BaseEnabled) activeTerms.Add("L0(" + SummarizeLayerCompact(root) + ")");
+                    if (root != null && root.Layers != null)
                     {
-                        string baseKind = root != null ? root.Kind.Label() : "Tones";
-                        EditingLayerStatusText.Text = "Editing " + chTag + " \u00b7 L0 Base (" + baseKind + ")"
-                            + (extraCount > 0 ? (" + " + extraCount.ToString(CultureInfo.InvariantCulture) + " stacked layer(s)") : " \u2014 stack FM, ASK, Chirp, Pulse, or any kind:");
+                        for (int k = 0; k < root.Layers.Count; k++)
+                        {
+                            SignalLayerRecipe sl = root.Layers[k];
+                            if (sl != null && sl.Enabled && sl.Gain != 0.0 && sl.Recipe != null)
+                            {
+                                string gStr = sl.Gain == 1.0 ? "" : (sl.Gain.ToString("0.##", CultureInfo.InvariantCulture) + "\u00d7");
+                                activeTerms.Add(gStr + "L" + (k + 1).ToString(CultureInfo.InvariantCulture) + "(" + SummarizeLayerCompact(sl.Recipe) + ")");
+                            }
+                        }
                     }
-                    else
-                    {
-                        EditingLayerStatusText.Text = "Editing " + chTag + " \u00b7 Layer L"
-                            + (activeIdx + 1).ToString(CultureInfo.InvariantCulture) + " ("
-                            + root.Layers[activeIdx].Recipe.Kind.Label() + ") \u2014 parameters below edit THIS layer:";
-                    }
+                    string sumExpr = activeTerms.Count > 0 ? string.Join(" + ", activeTerms.ToArray()) : "0 V (all layers muted)";
+                    string editingWho = (activeIdx < 0 || root == null || root.Layers == null || activeIdx >= root.Layers.Count)
+                        ? "L0 Base"
+                        : ("L" + (activeIdx + 1).ToString(CultureInfo.InvariantCulture));
+                    EditingLayerStatusText.Text = chTag + " Output = " + sumExpr + "  [Editing " + editingWho + "]";
                 }
 
                 if (root == null) return;
 
-                // Row 0: Base Layer (L0)
+                // Row 0: Base Layer (L0) — with explicit Enable/Mute checkbox + live parameter summary
                 bool baseSelected = activeIdx < 0;
                 var baseRow = new Border
                 {
@@ -3637,21 +3716,37 @@ namespace Enf.OcsFFT.App.Views
                     BorderBrush = new SolidColorBrush(baseSelected ? Color.FromRgb(0x38, 0xBD, 0xF8) : Color.FromRgb(0x2E, 0x35, 0x46)),
                     BorderThickness = new Thickness(1),
                     CornerRadius = new CornerRadius(3),
-                    Padding = new Thickness(6, 3, 6, 3),
+                    Padding = new Thickness(5, 3, 6, 3),
                     Margin = new Thickness(0, 0, 0, 3)
                 };
                 var baseGrid = new Grid();
+                baseGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 baseGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
                 baseGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                var baseChk = new CheckBox
+                {
+                    IsChecked = root.BaseEnabled,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(0, 0, 5, 0),
+                    ToolTip = "Enable or mute L0 Base Layer (uncheck to output ONLY your stacked L1..LN layers without L0)."
+                };
+                baseChk.Checked += delegate { root.BaseEnabled = true; RefreshLayerStackUi(); OnPreview(this, new RoutedEventArgs()); };
+                baseChk.Unchecked += delegate { root.BaseEnabled = false; RefreshLayerStackUi(); OnPreview(this, new RoutedEventArgs()); };
+                baseGrid.Children.Add(baseChk);
+
                 var baseTxt = new TextBlock
                 {
-                    Text = (baseSelected ? "\u25cf " : "\u25cb ") + "L0 Base \u00b7 " + root.Kind.Label(),
+                    Text = (baseSelected ? "\u25cf " : "") + "L0 Base \u00b7 " + SummarizeLayerCompact(root) + (root.BaseEnabled ? "" : " [Muted]"),
                     FontFamily = new FontFamily("Consolas"),
                     FontSize = 11,
                     FontWeight = baseSelected ? FontWeights.SemiBold : FontWeights.Normal,
-                    Foreground = new SolidColorBrush(baseSelected ? Color.FromRgb(0x7E, 0xE8, 0xFA) : Color.FromRgb(0xD4, 0xDC, 0xEC)),
+                    Foreground = new SolidColorBrush(!root.BaseEnabled
+                        ? Color.FromRgb(0x7C, 0x85, 0x98)
+                        : (baseSelected ? Color.FromRgb(0x7E, 0xE8, 0xFA) : Color.FromRgb(0xD4, 0xDC, 0xEC))),
                     VerticalAlignment = VerticalAlignment.Center
                 };
+                Grid.SetColumn(baseTxt, 1);
                 baseGrid.Children.Add(baseTxt);
                 var editBaseBtn = new Button
                 {
@@ -3662,7 +3757,7 @@ namespace Enf.OcsFFT.App.Views
                     FontSize = 10
                 };
                 editBaseBtn.Click += delegate { SelectEditingLayerSlot(-1); };
-                Grid.SetColumn(editBaseBtn, 1);
+                Grid.SetColumn(editBaseBtn, 2);
                 baseGrid.Children.Add(editBaseBtn);
                 baseRow.Child = baseGrid;
                 LayerStackListPanel.Children.Add(baseRow);
@@ -3698,13 +3793,13 @@ namespace Enf.OcsFFT.App.Views
                         Margin = new Thickness(0, 0, 5, 0),
                         ToolTip = "Enable or mute this signal layer."
                     };
-                    chk.Checked += delegate { layer.Enabled = true; OnPreview(this, new RoutedEventArgs()); };
-                    chk.Unchecked += delegate { layer.Enabled = false; OnPreview(this, new RoutedEventArgs()); };
+                    chk.Checked += delegate { layer.Enabled = true; RefreshLayerStackUi(); OnPreview(this, new RoutedEventArgs()); };
+                    chk.Unchecked += delegate { layer.Enabled = false; RefreshLayerStackUi(); OnPreview(this, new RoutedEventArgs()); };
                     g.Children.Add(chk);
 
                     var lbl = new TextBlock
                     {
-                        Text = (sel ? "\u25cf " : "") + "L" + (idx + 1).ToString(CultureInfo.InvariantCulture) + " \u00b7 " + layer.Recipe.Kind.Label(),
+                        Text = (sel ? "\u25cf " : "") + "L" + (idx + 1).ToString(CultureInfo.InvariantCulture) + " \u00b7 " + SummarizeLayerCompact(layer.Recipe),
                         FontFamily = new FontFamily("Consolas"),
                         FontSize = 11,
                         FontWeight = sel ? FontWeights.SemiBold : FontWeights.Normal,

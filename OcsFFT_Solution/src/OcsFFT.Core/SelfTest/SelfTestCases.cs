@@ -41933,6 +41933,91 @@ steps:
                     && Math.Abs(r185TonePeel.LockedFrequencyHz - 5040.0) < 0.05
                     && r186Corr > 0.985,
                     "R186: Capture-grade MsoSignalPeeler (VARPRO joint harmonic Gram >75 dB + FiltFiltButterworth4 exact -3 dB + >0.985 3-layer peel correlation)");
+
+                // R188: Bench-proven 1 kHz Base + AM [3.5 kHz / 250 Hz] & ASK [5 kHz / 250 Hz] peeling,
+                // symmetric-sideband AutoEstimateCarrierAndMod, SignalRecipe.BaseEnabled mute, and 512-cycle LUT closure
+                const int r188N = 12000;
+                const double r188Fs = 200000.0;
+                var r188Base = new double[r188N];
+                var r188BasePlusAm = new double[r188N];
+                var r188BasePlusAsk = new double[r188N];
+                for (int k = 0; k < r188N; k++)
+                {
+                    double t = k / r188Fs;
+                    double sBase = 1.0 * Math.Sin(2.0 * Math.PI * 1000.0 * t + 0.35);
+                    double sAm = 0.60 * (1.0 + 0.70 * Math.Sin(2.0 * Math.PI * 250.0 * t + 0.60))
+                               * Math.Sin(2.0 * Math.PI * 3506.0 * t - 0.45);
+                    double sq = Math.Sin(2.0 * Math.PI * 250.0 * t + 0.20) >= 0.0 ? 1.0 : -1.0;
+                    double sAsk = 0.60 * Math.Max(0.0, 1.0 + 0.85 * sq) * Math.Sin(2.0 * Math.PI * 5008.0 * t + 0.80);
+                    r188Base[k] = sBase;
+                    r188BasePlusAm[k] = sBase + sAm;
+                    r188BasePlusAsk[k] = sBase + sAsk;
+                }
+                double r188AutoFc, r188AutoFm;
+                bool r188AutoOk = MsoSignalPeeler.AutoEstimateCarrierAndMod(
+                    r188BasePlusAm, r188Fs, MsoPeelerMode.PeelAmLayer, out r188AutoFc, out r188AutoFm);
+                MsoPeelerResult r188AmPeel = MsoSignalPeeler.Process(r188BasePlusAm, null, new MsoPeelerRequest
+                {
+                    Mode = MsoPeelerMode.PeelAmLayer,
+                    SampleRateHz = r188Fs,
+                    ApproxFreqHz = r188AutoFc,
+                    BandwidthOrModHz = r188AutoFm,
+                    SearchTolerancePct = 12.0
+                });
+                MsoPeelerResult r188AskPeel = MsoSignalPeeler.Process(r188BasePlusAsk, null, new MsoPeelerRequest
+                {
+                    Mode = MsoPeelerMode.PeelAskLayer,
+                    SampleRateHz = r188Fs,
+                    ApproxFreqHz = 5000.0,
+                    BandwidthOrModHz = 250.0,
+                    SearchTolerancePct = 12.0
+                });
+                double r188ErrAm = 0.0, r188ErrAsk = 0.0, r188RefPwr = 0.0;
+                for (int k = 0; k < r188N; k++)
+                {
+                    double da = r188AmPeel.OutputSamples[k] - r188Base[k];
+                    double dk = r188AskPeel.OutputSamples[k] - r188Base[k];
+                    r188ErrAm += da * da;
+                    r188ErrAsk += dk * dk;
+                    r188RefPwr += r188Base[k] * r188Base[k];
+                }
+                double r188AmSnrDb = 10.0 * Math.Log10(r188RefPwr / Math.Max(1e-18, r188ErrAm));
+                double r188AskSnrDb = 10.0 * Math.Log10(r188RefPwr / Math.Max(1e-18, r188ErrAsk));
+
+                var r188Rec = new SignalRecipe { Kind = SignalRecipeKind.Tones, SampleRateHz = 48000.0, BaseEnabled = false };
+                r188Rec.Tones.Add(new ToneRecipe { FrequencyHz = 1000.0, Amplitude = 1.0, Shape = WaveShape.Sine, Duty = 0.5 });
+                var r188Overlay = new SignalRecipe { Kind = SignalRecipeKind.Tones, SampleRateHz = 48000.0 };
+                r188Overlay.Tones.Add(new ToneRecipe { FrequencyHz = 3500.0, Amplitude = 0.5, Shape = WaveShape.Sine, Duty = 0.5 });
+                r188Rec.Layers.Add(new SignalLayerRecipe { Name = "L1", Enabled = true, Gain = 1.0, Recipe = r188Overlay });
+                SignalRecipe r188RoundTrip = SignalRecipe.FromDict(r188Rec.ToDict());
+                double[] r188MutedOut = SignalFactory.Create(r188RoundTrip).Generate(480);
+                double r188MutedPeak = 0.0;
+                for (int k = 0; k < r188MutedOut.Length; k++)
+                {
+                    double av = Math.Abs(r188MutedOut[k]);
+                    if (av > r188MutedPeak) r188MutedPeak = av;
+                }
+
+                var r188DacRec = new SignalRecipe { Kind = SignalRecipeKind.Tones, SampleRateHz = 48000.0, BaseEnabled = true };
+                r188DacRec.Tones.Add(new ToneRecipe { FrequencyHz = 1000.0, Amplitude = 0.8, Shape = WaveShape.Sine, Duty = 0.5 });
+                var r188AmLayer = new SignalRecipe { Kind = SignalRecipeKind.Am, SampleRateHz = 48000.0, CarrierHz = 3500.0, CarrierAmplitude = 0.5, Depth = 0.7 };
+                var r188AmMod = new SignalRecipe { Kind = SignalRecipeKind.Tones, SampleRateHz = 48000.0 };
+                r188AmMod.Tones.Add(new ToneRecipe { FrequencyHz = 250.0, Amplitude = 1.0, Shape = WaveShape.Sine, Duty = 0.5 });
+                r188AmLayer.Modulator = r188AmMod;
+                r188DacRec.Layers.Add(new SignalLayerRecipe { Name = "L1 AM", Enabled = true, Gain = 1.0, Recipe = r188AmLayer });
+                SignalLabDacPlan r188Plan = SignalLabDacPlanner.Plan(r188DacRec, SignalLabDacRoute.ChannelA, 4096, 3.3, true, true);
+
+                SelfTest.Check(
+                    r188AutoOk
+                    && Math.Abs(r188AutoFc - 3506.0) < 35.0
+                    && Math.Abs(r188AutoFm - 250.0) < 25.0
+                    && r188AmSnrDb > 38.0
+                    && r188AskSnrDb > 38.0
+                    && !r188RoundTrip.BaseEnabled
+                    && Math.Abs(r188MutedPeak - 0.5) < 0.02
+                    && r188Plan.Ok
+                    && Math.Abs(r188Plan.TargetLoopHz - 250.0) < 1e-6,
+                    "R188: Parametric AM-sideband & Viterbi-Oblique ASK peeler (>38 dB on 1 kHz + AM/ASK) + symmetric-sideband AutoDetect + BaseEnabled mute + 250 Hz exact LUT closure");
             }
         }
     }

@@ -15,6 +15,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Win32;
@@ -65,6 +66,7 @@ namespace Enf.OcsFFT.App.Views
             public int Slot;
             public bool IsDigital;
             public bool HasEverBeenShown;
+            public Border CardBorder;
             public CheckBox VisibleCheck;
             public CheckBox MidlineCheck;
             public ComboBox VdivCombo;
@@ -121,6 +123,9 @@ namespace Enf.OcsFFT.App.Views
 
         private readonly DockChannelRowUi[] _channelRows = new DockChannelRowUi[MsoUnifiedChart.AnalogCount + MsoUnifiedChart.DigitalCount];
         private readonly List<MathCardState> _mathCards = new List<MathCardState>();
+        private bool _hasPreDemoLayout;
+        private readonly bool[] _preDemoVisible = new bool[MsoUnifiedChart.AnalogCount + MsoUnifiedChart.DigitalCount];
+        private readonly string[] _preDemoYPos = new string[MsoUnifiedChart.AnalogCount + MsoUnifiedChart.DigitalCount];
 
         public MixedSignalWindow()
         {
@@ -183,6 +188,32 @@ namespace Enf.OcsFFT.App.Views
                 }
                 _channelRows[slot] = row;
             }
+            RefreshBoardDigitalLaneVisibility();
+        }
+
+        private void RefreshBoardDigitalLaneVisibility()
+        {
+            bool boardMode = SourceCombo == null || SourceCombo.SelectedIndex == 0;
+            Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = BoardSession.Device != null ? BoardSession.Device.Capabilities : null;
+            int hwLanes = LogicLaws.DetectedBoardLanes(caps);
+            for (int d = 0; d < MsoUnifiedChart.DigitalCount; d++)
+            {
+                int slot = MsoUnifiedChart.FirstDigitalSlot + d;
+                DockChannelRowUi row = _channelRows[slot];
+                if (row == null) continue;
+                bool unsupportedOnBoard = boardMode && d >= hwLanes;
+                if (row.CardBorder != null)
+                {
+                    row.CardBorder.Visibility = unsupportedOnBoard ? Visibility.Collapsed : Visibility.Visible;
+                }
+                if (unsupportedOnBoard && row.VisibleCheck != null && row.VisibleCheck.IsChecked == true)
+                {
+                    _updatingDockUi = true;
+                    try { row.VisibleCheck.IsChecked = false; }
+                    finally { _updatingDockUi = false; }
+                    PushRowToChart(row);
+                }
+            }
         }
 
         private DockChannelRowUi CreateChannelDockRow(int slot, bool isDigital, string title)
@@ -208,6 +239,7 @@ namespace Enf.OcsFFT.App.Views
                 Padding = new Thickness(5, 3, 5, 3),
                 Margin = new Thickness(0, 0, 0, 4)
             };
+            rowState.CardBorder = card;
 
             var stack = new StackPanel();
 
@@ -998,6 +1030,8 @@ namespace Enf.OcsFFT.App.Views
         {
             MsoPeelerMode.PeelToneHarmonics,
             MsoPeelerMode.PeelAmLayer,
+            MsoPeelerMode.PeelAskLayer,
+            MsoPeelerMode.PeelBpskLayer,
             MsoPeelerMode.PeelFmLayer,
             MsoPeelerMode.CancelReferenceChannel,
             MsoPeelerMode.ZeroPhaseLowPass,
@@ -1009,6 +1043,82 @@ namespace Enf.OcsFFT.App.Views
             MsoPeelerMode.DemodBpskCostas,
             MsoPeelerMode.DemodAskOok
         };
+
+        private void AutoDetectCardPeelerParameters(MathCardState cardState, out bool detectedFromSignal)
+        {
+            detectedFromSignal = false;
+            if (cardState == null) return;
+            int n = _capture != null ? _capture.SampleCount : 0;
+            double fs = _capture != null ? _capture.SampleRateHz : 0.0;
+            if (n >= 32 && fs > 0.0)
+            {
+                double[] srcVec = ExtractSlotVoltageVector(cardState.SourceASlot, n);
+                double estFc, estBw;
+                if (MsoSignalPeeler.AutoEstimateCarrierAndMod(srcVec, fs, cardState.PeelerMode, out estFc, out estBw))
+                {
+                    cardState.PeelerFreqHz = Math.Round(estFc, 2);
+                    cardState.PeelerBwHz = Math.Round(estBw, 2);
+                    detectedFromSignal = true;
+                    return;
+                }
+            }
+            cardState.PeelerFreqHz = 3500.0;
+            cardState.PeelerBwHz = 250.0;
+        }
+
+        private void SavePreDemoChannelLayoutIfNeeded()
+        {
+            if (_hasPreDemoLayout) return;
+            for (int r = 0; r < _channelRows.Length; r++)
+            {
+                DockChannelRowUi row = _channelRows[r];
+                if (row == null) continue;
+                _preDemoVisible[r] = row.VisibleCheck != null && row.VisibleCheck.IsChecked == true;
+                _preDemoYPos[r] = row.YPosBox != null ? (row.YPosBox.Text ?? "0") : "0";
+            }
+            _hasPreDemoLayout = true;
+        }
+
+        private void RestorePreDemoChannelLayoutIfActive()
+        {
+            if (!_hasPreDemoLayout) return;
+            _updatingDockUi = true;
+            try
+            {
+                for (int r = 0; r < _channelRows.Length; r++)
+                {
+                    DockChannelRowUi row = _channelRows[r];
+                    if (row == null) continue;
+                    if (row.VisibleCheck != null) row.VisibleCheck.IsChecked = _preDemoVisible[r];
+                    if (row.YPosBox != null && !string.IsNullOrEmpty(_preDemoYPos[r])) row.YPosBox.Text = _preDemoYPos[r];
+                }
+            }
+            finally
+            {
+                _updatingDockUi = false;
+            }
+            _hasPreDemoLayout = false;
+            RefreshBoardDigitalLaneVisibility();
+            for (int r = 0; r < _channelRows.Length; r++)
+            {
+                if (_channelRows[r] != null) PushRowToChart(_channelRows[r]);
+            }
+        }
+
+        private void OnClearAllMathStages(object sender, RoutedEventArgs e)
+        {
+            for (int m = 0; m < MsoUnifiedChart.MathCount; m++)
+            {
+                MsoChart.ResetMathSlot(m);
+            }
+            _mathCards.Clear();
+            RestorePreDemoChannelLayoutIfActive();
+            RebuildMathCardsUi();
+            PopulateCursorRefCombo();
+            ReevaluateAllMathCards();
+            MsoChart.RenderCapture(false);
+            StatusText.Text = "Cleared all Math & Signal Peeler stages (M1..M6) and restored original channel layout.";
+        }
 
         private void OnAddPeelerChannel(object sender, RoutedEventArgs e)
         {
@@ -1035,6 +1145,9 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
+            // Ensure any pending upstream stages are freshly evaluated before auto-detecting the next stage's spectrum
+            if (_mathCards.Count > 0) ReevaluateAllMathCards();
+
             int chartSlot = MsoUnifiedChart.FirstMathSlot + freeIdx;
             double cleanY = MsoChart.SuggestCleanYPosDiv(chartSlot);
             int defaultSrcSlot = (prevMathIdx >= 0 && prevMathIdx < freeIdx)
@@ -1042,9 +1155,7 @@ namespace Enf.OcsFFT.App.Views
                 : 0; // Automatically chain CH1 -> M1 -> M2 -> M3!
 
             MsoPeelerMode defMode = freeIdx == 0 ? MsoPeelerMode.PeelAmLayer
-                : (freeIdx == 1 ? MsoPeelerMode.PeelFmLayer : MsoPeelerMode.DemodBpskCostas);
-            double defFreq = freeIdx == 0 ? 28000.0 : (freeIdx == 1 ? 52000.0 : 12000.0);
-            double defBw = freeIdx == 0 ? 2000.0 : (freeIdx == 1 ? 4500.0 : 1000.0);
+                : (freeIdx == 1 ? MsoPeelerMode.PeelAskLayer : MsoPeelerMode.PeelToneHarmonics);
 
             var state = new MathCardState
             {
@@ -1055,19 +1166,27 @@ namespace Enf.OcsFFT.App.Views
                 SourceASlot = defaultSrcSlot,
                 SourceBSlot = 1, // CH2 if CancelReferenceChannel selected
                 PeelerMode = defMode,
-                PeelerFreqHz = defFreq,
-                PeelerBwHz = defBw,
-                PeelerTolPct = 8.0,
+                PeelerFreqHz = 3500.0,
+                PeelerBwHz = 250.0,
+                PeelerTolPct = 12.0,
                 PeelerHarmonics = 1,
                 PeelerOutputExtracted = false,
-                VoltsPerDiv = 1.0,
+                VoltsPerDiv = MsoChart.GetSlotVoltsPerDiv(0),
                 YPosDiv = cleanY,
                 XSkewUs = 0.0
             };
+            bool autoDetected;
+            AutoDetectCardPeelerParameters(state, out autoDetected);
             _mathCards.Add(state);
             RebuildMathCardsUi();
             PopulateCursorRefCombo();
             ReevaluateAllMathCards();
+            if (autoDetected && StatusText != null)
+            {
+                StatusText.Text = "M" + (freeIdx + 1).ToString(CultureInfo.InvariantCulture)
+                    + " Auto-Guided: " + MsoSignalPeeler.ModeDisplayName(state.PeelerMode)
+                    + " \u2192 " + (state.LastPeelerSummary ?? "");
+            }
         }
 
         private void OnLoadPeelerCompositeDemo(object sender, RoutedEventArgs e)
@@ -1098,10 +1217,10 @@ namespace Enf.OcsFFT.App.Views
             _sourceNote = "3-Layer Composite Demo (AM 28.35 kHz +41\u00b0 + FM 52 kHz \u221263\u00b0 + BPSK 12.12 kHz +28\u00b0)";
 
             // Clear old math cards and create the 3-stage peeling + Costas recovery chain:
+            SavePreDemoChannelLayoutIfNeeded();
             for (int m = 0; m < MsoUnifiedChart.MathCount; m++)
             {
-                MsoChart.SetMathSlotData(m, null, 0.0, null);
-                MsoChart.ConfigureSlot(MsoUnifiedChart.FirstMathSlot + m, false, 1.0, 0.0, 0.0, null);
+                MsoChart.ResetMathSlot(m);
             }
             _mathCards.Clear();
 
@@ -1283,10 +1402,11 @@ namespace Enf.OcsFFT.App.Views
 
                 // Expression / Peeler Studio row
                 List<KeyValuePair<int, string>> opts = BuildOperandOptions(cardState.MathIndex);
-                ComboBox cbA = null, cbOp = null, cbB = null;
+                ComboBox cbA = null, cbOp = null, cbB = null, outModeCombo = null;
+                TextBlock freqLbl = null, bwLbl = null, tolLbl = null, harmLbl = null;
                 TextBox freqBox = null, bwBox = null, tolBox = null, harmBox = null;
-                CheckBox extChk = null;
-                Button applyPeelBtn = null;
+                Button autoPeelBtn = null, applyPeelBtn = null;
+                Action refreshPeelParamVisibility = null;
 
                 if (!cardState.IsPeelerStage)
                 {
@@ -1304,6 +1424,11 @@ namespace Enf.OcsFFT.App.Views
                         cbB.Items.Add(opts[k].Value);
                         if (opts[k].Key == cardState.SourceASlot) selA = k;
                         if (opts[k].Key == cardState.SourceBSlot) selB = k;
+                    }
+                    if (opts.Count > 0)
+                    {
+                        cardState.SourceASlot = opts[selA].Key;
+                        cardState.SourceBSlot = opts[selB].Key;
                     }
                     cbA.SelectedIndex = selA;
                     cbB.SelectedIndex = selB;
@@ -1331,7 +1456,7 @@ namespace Enf.OcsFFT.App.Views
                     peelTopGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.0, GridUnitType.Star) });
 
                     cbA = new ComboBox { Height = 22, FontSize = 10.5, Margin = new Thickness(0, 0, 4, 0), ToolTip = "Input channel or prior M-stage to peel/filter/decode." };
-                    cbB = new ComboBox { Height = 22, FontSize = 10.5, Width = 70, Margin = new Thickness(4, 0, 0, 0), ToolTip = "Reference channel B for 13-tap Wiener adaptive interference cancellation." };
+                    cbB = new ComboBox { Height = 22, FontSize = 10.5, Width = 78, Margin = new Thickness(0, 0, 5, 2), ToolTip = "Reference channel B for 41-tap Wiener adaptive interference cancellation." };
                     int selA = 0, selB = Math.Min(1, opts.Count - 1);
                     for (int k = 0; k < opts.Count; k++)
                     {
@@ -1339,6 +1464,11 @@ namespace Enf.OcsFFT.App.Views
                         cbB.Items.Add(opts[k].Value);
                         if (opts[k].Key == cardState.SourceASlot) selA = k;
                         if (opts[k].Key == cardState.SourceBSlot) selB = k;
+                    }
+                    if (opts.Count > 0)
+                    {
+                        cardState.SourceASlot = opts[selA].Key;
+                        cardState.SourceBSlot = opts[selB].Key;
                     }
                     cbA.SelectedIndex = selA;
                     cbB.SelectedIndex = selB;
@@ -1362,71 +1492,121 @@ namespace Enf.OcsFFT.App.Views
                     sp.Children.Add(peelTopGrid);
 
                     var paramWrap = new WrapPanel { Margin = new Thickness(0, 4, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-                    paramWrap.Children.Add(new TextBlock { Text = "Fc(Hz):", FontSize = 10, Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0xA2, 0xB4)), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 2, 0) });
+                    freqLbl = new TextBlock { FontSize = 10, Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0xA2, 0xB4)), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 3, 2) };
                     freqBox = new TextBox
                     {
-                        Width = 58, Height = 20, FontSize = 10.5, FontFamily = new FontFamily("Consolas"),
-                        VerticalContentAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 2),
+                        Width = 62, Height = 20, FontSize = 10.5, FontFamily = new FontFamily("Consolas"),
+                        VerticalContentAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 2),
                         Text = cardState.PeelerFreqHz.ToString("0.##", CultureInfo.InvariantCulture),
-                        ToolTip = "Approximate carrier / tone / filter cutoff frequency in Hz (peeler auto-locks exact frequency & phase within Tol%)."
+                        ToolTip = "Approximate carrier / tone / filter cutoff in Hz (Peeler automatically locks exact sub-Hz frequency & phase within ±Tol%)."
                     };
+                    paramWrap.Children.Add(freqLbl);
                     paramWrap.Children.Add(freqBox);
 
-                    paramWrap.Children.Add(new TextBlock { Text = "BW/Sym:", FontSize = 10, Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0xA2, 0xB4)), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 2, 0) });
+                    bwLbl = new TextBlock { FontSize = 10, Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0xA2, 0xB4)), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 3, 2) };
                     bwBox = new TextBox
                     {
-                        Width = 48, Height = 20, FontSize = 10.5, FontFamily = new FontFamily("Consolas"),
-                        VerticalContentAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 2),
+                        Width = 52, Height = 20, FontSize = 10.5, FontFamily = new FontFamily("Consolas"),
+                        VerticalContentAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 2),
                         Text = cardState.PeelerBwHz.ToString("0.##", CultureInfo.InvariantCulture),
-                        ToolTip = "Modulation / envelope bandwidth (Hz) for AM/FM/BPF/Notch, or symbol rate (Baud) for BPSK/ASK."
+                        ToolTip = "Modulation / sideband frequency (Hz) for AM, symbol rate (Baud) for ASK/BPSK, peak deviation (Hz) for FM, or bandwidth (Hz) for BPF/Notch."
                     };
+                    paramWrap.Children.Add(bwLbl);
                     paramWrap.Children.Add(bwBox);
 
-                    paramWrap.Children.Add(new TextBlock { Text = "Tol%:", FontSize = 10, Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0xA2, 0xB4)), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 2, 0) });
-                    tolBox = new TextBox
-                    {
-                        Width = 32, Height = 20, FontSize = 10.5, FontFamily = new FontFamily("Consolas"),
-                        VerticalContentAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 2),
-                        Text = cardState.PeelerTolPct.ToString("0.#", CultureInfo.InvariantCulture),
-                        ToolTip = "Frequency search lock window (+/- %) around Fc."
-                    };
-                    paramWrap.Children.Add(tolBox);
-
-                    paramWrap.Children.Add(new TextBlock { Text = "H:", FontSize = 10, Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0xA2, 0xB4)), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 2, 0) });
+                    harmLbl = new TextBlock { Text = "Harmonics:", FontSize = 10, Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0xA2, 0xB4)), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 3, 2) };
                     harmBox = new TextBox
                     {
-                        Width = 24, Height = 20, FontSize = 10.5, FontFamily = new FontFamily("Consolas"),
-                        VerticalContentAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 2),
+                        Width = 28, Height = 20, FontSize = 10.5, FontFamily = new FontFamily("Consolas"),
+                        VerticalContentAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 2),
                         Text = cardState.PeelerHarmonics.ToString(CultureInfo.InvariantCulture),
-                        ToolTip = "Number of harmonics (1..9) when peeling Tone + Harmonics."
+                        ToolTip = "Number of harmonics (1..9) to lock & peel jointly with fundamental f0."
                     };
+                    paramWrap.Children.Add(harmLbl);
                     paramWrap.Children.Add(harmBox);
 
-                    cbB.Visibility = MsoSignalPeeler.UsesReferenceChannel(cardState.PeelerMode) ? Visibility.Visible : Visibility.Collapsed;
-                    paramWrap.Children.Add(cbB);
-
-                    extChk = new CheckBox
+                    tolLbl = new TextBlock { Text = "\u00b1Tol%:", FontSize = 10, Foreground = new SolidColorBrush(Color.FromRgb(0x9A, 0xA2, 0xB4)), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 2, 2) };
+                    tolBox = new TextBox
                     {
-                        Content = "Show Peeled",
-                        IsChecked = cardState.PeelerOutputExtracted,
-                        FontSize = 10,
-                        VerticalAlignment = VerticalAlignment.Center,
-                        Margin = new Thickness(2, 0, 5, 2),
-                        Visibility = MsoSignalPeeler.IsDemodMode(cardState.PeelerMode) ? Visibility.Collapsed : Visibility.Visible,
-                        ToolTip = "Unchecked = output cleaned residual (signal minus peeled layer). Checked = output the isolated peeled layer itself."
+                        Width = 34, Height = 20, FontSize = 10.5, FontFamily = new FontFamily("Consolas"),
+                        VerticalContentAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 5, 2),
+                        Text = cardState.PeelerTolPct.ToString("0.#", CultureInfo.InvariantCulture),
+                        ToolTip = "Automatic carrier search window (±%) around Fc."
                     };
-                    paramWrap.Children.Add(extChk);
+                    paramWrap.Children.Add(tolLbl);
+                    paramWrap.Children.Add(tolBox);
+
+                    paramWrap.Children.Add(cbB);
+                    sp.Children.Add(paramWrap);
+
+                    var actionWrap = new WrapPanel { Margin = new Thickness(0, 3, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+                    outModeCombo = new ComboBox
+                    {
+                        Height = 20, FontSize = 10, Width = 148, Margin = new Thickness(0, 0, 5, 2),
+                        ToolTip = "Choose whether this M-stage displays the Cleaned Residual (after removing the layer) or the Removed Layer itself."
+                    };
+                    outModeCombo.Items.Add("Out: Cleaned Residual");
+                    outModeCombo.Items.Add("Out: Removed Layer");
+                    outModeCombo.SelectedIndex = cardState.PeelerOutputExtracted ? 1 : 0;
+                    actionWrap.Children.Add(outModeCombo);
+
+                    autoPeelBtn = new Button
+                    {
+                        Content = "Auto Detect",
+                        Height = 20, Padding = new Thickness(6, 0, 6, 0), Margin = new Thickness(0, 0, 4, 2),
+                        FontSize = 10, FontWeight = FontWeights.SemiBold,
+                        Background = new SolidColorBrush(Color.FromRgb(0x1B, 0x26, 0x38)),
+                        Foreground = new SolidColorBrush(Color.FromRgb(0x7E, 0xE8, 0xFA)),
+                        BorderBrush = new SolidColorBrush(Color.FromRgb(0x2E, 0x59, 0x73)),
+                        ToolTip = "Automatically scan the input signal spectrum to detect Carrier Fc and Mod Fm / Baud for the selected mode."
+                    };
+                    actionWrap.Children.Add(autoPeelBtn);
 
                     applyPeelBtn = new Button
                     {
                         Content = "Lock & Peel",
-                        Height = 20, Padding = new Thickness(6, 0, 6, 0), FontSize = 10, FontWeight = FontWeights.SemiBold,
+                        Height = 20, Padding = new Thickness(7, 0, 7, 0), Margin = new Thickness(0, 0, 0, 2),
+                        FontSize = 10, FontWeight = FontWeights.SemiBold,
                         Background = new SolidColorBrush(Color.FromRgb(0x19, 0x2B, 0x22)),
                         Foreground = new SolidColorBrush(Color.FromRgb(0x8C, 0xE9, 0x9A)),
-                        BorderBrush = new SolidColorBrush(Color.FromRgb(0x3B, 0x7A, 0x4B))
+                        BorderBrush = new SolidColorBrush(Color.FromRgb(0x3B, 0x7A, 0x4B)),
+                        ToolTip = "Lock onto exact carrier frequency & phase and apply this Peel / Filter / Decode stage."
                     };
-                    paramWrap.Children.Add(applyPeelBtn);
-                    sp.Children.Add(paramWrap);
+                    actionWrap.Children.Add(applyPeelBtn);
+                    sp.Children.Add(actionWrap);
+
+                    refreshPeelParamVisibility = delegate
+                    {
+                        MsoPeelerMode pm = cardState.PeelerMode;
+                        bool hasFc = MsoSignalPeeler.UsesPrimaryFrequencyParam(pm);
+                        bool hasBw = MsoSignalPeeler.UsesBandwidthParam(pm);
+                        bool hasTol = MsoSignalPeeler.UsesToleranceParam(pm);
+                        bool hasHarm = MsoSignalPeeler.UsesHarmonicsParam(pm);
+                        bool hasRefB = MsoSignalPeeler.UsesReferenceChannel(pm);
+                        bool hasOutToggle = MsoSignalPeeler.SupportsOutputLayerToggle(pm);
+
+                        freqLbl.Text = MsoSignalPeeler.PrimaryFrequencyLabel(pm);
+                        freqLbl.Visibility = hasFc ? Visibility.Visible : Visibility.Collapsed;
+                        freqBox.Visibility = hasFc ? Visibility.Visible : Visibility.Collapsed;
+
+                        bwLbl.Text = MsoSignalPeeler.SecondaryBandwidthLabel(pm);
+                        bwLbl.Visibility = hasBw ? Visibility.Visible : Visibility.Collapsed;
+                        bwBox.Visibility = hasBw ? Visibility.Visible : Visibility.Collapsed;
+
+                        harmLbl.Text = MsoSignalPeeler.HarmonicsParamLabel(pm);
+                        harmLbl.Visibility = hasHarm ? Visibility.Visible : Visibility.Collapsed;
+                        harmBox.Visibility = hasHarm ? Visibility.Visible : Visibility.Collapsed;
+
+                        tolLbl.Visibility = hasTol ? Visibility.Visible : Visibility.Collapsed;
+                        tolBox.Visibility = hasTol ? Visibility.Visible : Visibility.Collapsed;
+
+                        cbB.Visibility = hasRefB ? Visibility.Visible : Visibility.Collapsed;
+                        outModeCombo.Visibility = hasOutToggle ? Visibility.Visible : Visibility.Collapsed;
+                        autoPeelBtn.Visibility = hasFc ? Visibility.Visible : Visibility.Collapsed;
+                        applyPeelBtn.Content = MsoSignalPeeler.IsDemodMode(pm) ? "Lock & Demod"
+                            : (hasOutToggle ? "Lock & Peel" : "Apply Filter");
+                    };
+                    refreshPeelParamVisibility();
                 }
 
                 // Position row: Y(div) [-][box][+] & X(µs)
@@ -1583,22 +1763,67 @@ namespace Enf.OcsFFT.App.Views
                         if (idx >= 0 && idx < PeelerModesList.Length)
                         {
                             cardState.PeelerMode = PeelerModesList[idx];
-                            cbB.Visibility = MsoSignalPeeler.UsesReferenceChannel(cardState.PeelerMode) ? Visibility.Visible : Visibility.Collapsed;
-                            if (extChk != null)
-                                extChk.Visibility = MsoSignalPeeler.IsDemodMode(cardState.PeelerMode) ? Visibility.Collapsed : Visibility.Visible;
+                            if (refreshPeelParamVisibility != null) refreshPeelParamVisibility();
+                            bool det;
+                            AutoDetectCardPeelerParameters(cardState, out det);
+                            if (det)
+                            {
+                                if (freqBox != null) freqBox.Text = cardState.PeelerFreqHz.ToString("0.##", CultureInfo.InvariantCulture);
+                                if (bwBox != null) bwBox.Text = cardState.PeelerBwHz.ToString("0.##", CultureInfo.InvariantCulture);
+                            }
                         }
                         commitPeelParams();
                     };
-                    if (extChk != null)
+                    if (outModeCombo != null)
                     {
-                        extChk.Checked += delegate { cardState.PeelerOutputExtracted = true; ReevaluateAllMathCards(); };
-                        extChk.Unchecked += delegate { cardState.PeelerOutputExtracted = false; ReevaluateAllMathCards(); };
+                        outModeCombo.SelectionChanged += delegate
+                        {
+                            cardState.PeelerOutputExtracted = outModeCombo.SelectedIndex == 1;
+                            ReevaluateAllMathCards();
+                        };
                     }
-                    if (applyPeelBtn != null) applyPeelBtn.Click += delegate { commitPeelParams(); };
-                    if (freqBox != null) freqBox.LostFocus += delegate { commitPeelParams(); };
-                    if (bwBox != null) bwBox.LostFocus += delegate { commitPeelParams(); };
-                    if (tolBox != null) tolBox.LostFocus += delegate { commitPeelParams(); };
-                    if (harmBox != null) harmBox.LostFocus += delegate { commitPeelParams(); };
+                    if (autoPeelBtn != null)
+                    {
+                        autoPeelBtn.Click += delegate
+                        {
+                            bool det;
+                            AutoDetectCardPeelerParameters(cardState, out det);
+                            if (freqBox != null) freqBox.Text = cardState.PeelerFreqHz.ToString("0.##", CultureInfo.InvariantCulture);
+                            if (bwBox != null) bwBox.Text = cardState.PeelerBwHz.ToString("0.##", CultureInfo.InvariantCulture);
+                            ReevaluateAllMathCards();
+                            if (StatusText != null)
+                            {
+                                StatusText.Text = det
+                                    ? (mName + " Auto-Detected: " + (cardState.LastPeelerSummary ?? ""))
+                                    : (mName + ": capture or load a signal first to auto-detect Fc & Fm/Baud.");
+                            }
+                        };
+                    }
+                    if (applyPeelBtn != null)
+                    {
+                        applyPeelBtn.Click += delegate
+                        {
+                            commitPeelParams();
+                            if (StatusText != null)
+                            {
+                                StatusText.Text = mName + " Applied \u2192 " + (cardState.LastPeelerSummary ?? "Capture a signal first.");
+                            }
+                        };
+                    }
+                    KeyEventHandler enterCommit = delegate(object s, KeyEventArgs ke)
+                    {
+                        if (ke.Key == Key.Enter)
+                        {
+                            commitPeelParams();
+                            if (StatusText != null && !string.IsNullOrEmpty(cardState.LastPeelerSummary))
+                                StatusText.Text = mName + " Applied \u2192 " + cardState.LastPeelerSummary;
+                            ke.Handled = true;
+                        }
+                    };
+                    if (freqBox != null) { freqBox.LostFocus += delegate { commitPeelParams(); }; freqBox.KeyDown += enterCommit; }
+                    if (bwBox != null) { bwBox.LostFocus += delegate { commitPeelParams(); }; bwBox.KeyDown += enterCommit; }
+                    if (tolBox != null) { tolBox.LostFocus += delegate { commitPeelParams(); }; tolBox.KeyDown += enterCommit; }
+                    if (harmBox != null) { harmBox.LostFocus += delegate { commitPeelParams(); }; harmBox.KeyDown += enterCommit; }
                 }
                 yBox.TextChanged += delegate
                 {
@@ -1621,17 +1846,34 @@ namespace Enf.OcsFFT.App.Views
                 };
                 rmBtn.Click += delegate
                 {
+                    int removedSlot = MsoUnifiedChart.FirstMathSlot + cardState.MathIndex;
+                    int upstreamFallbackSlot = cardState.SourceASlot;
+                    if (upstreamFallbackSlot == removedSlot) upstreamFallbackSlot = 0;
+
                     cardState.Active = false;
                     cardState.Visible = false;
                     cardState.ShowMidline = false;
-                    int cSlot = MsoUnifiedChart.FirstMathSlot + cardState.MathIndex;
-                    MsoChart.SetSlotMidlineVisible(cSlot, false);
-                    MsoChart.SetMathSlotData(cardState.MathIndex, null, 0.0, null);
-                    MsoChart.ConfigureSlot(cSlot, false, 1.0, 0.0, 0.0, null);
+                    cardState.EvaluatedSamples = null;
+
+                    // Re-link any downstream stages that were chained to this deleted M-slot so no card points to a dead slot!
+                    for (int k = 0; k < _mathCards.Count; k++)
+                    {
+                        MathCardState downstream = _mathCards[k];
+                        if (downstream == null || downstream == cardState) continue;
+                        if (downstream.SourceASlot == removedSlot) downstream.SourceASlot = upstreamFallbackSlot;
+                        if (downstream.SourceBSlot == removedSlot) downstream.SourceBSlot = 0;
+                    }
+
+                    MsoChart.ResetMathSlot(cardState.MathIndex);
                     _mathCards.Remove(cardState);
+                    if (_mathCards.Count == 0)
+                    {
+                        RestorePreDemoChannelLayoutIfActive();
+                    }
                     RebuildMathCardsUi();
                     PopulateCursorRefCombo();
                     ReevaluateAllMathCards();
+                    MsoChart.RenderCapture(false);
                 };
             }
         }
@@ -2034,6 +2276,7 @@ namespace Enf.OcsFFT.App.Views
         {
             if (LaRateCombo == null) return;
             LaRateCombo.IsEnabled = SourceCombo.SelectedIndex == 0;
+            RefreshBoardDigitalLaneVisibility();
             UpdateDepthSummary();
         }
 
@@ -2429,8 +2672,8 @@ namespace Enf.OcsFFT.App.Views
                         if (totalWords.Count > 0) words = totalWords.ToArray();
                     }
 
-                    // Re-snapshot ScopeTapHub right at the end of deep capture so analog matches newest span
-                    if (burstCount > 1)
+                    // Always re-snapshot ScopeTapHub right at the end of capture so analog & digital span the same newest window
+                    if (burstCount >= 1)
                     {
                         double[][] freshTap;
                         double freshFs;
@@ -2477,9 +2720,10 @@ namespace Enf.OcsFFT.App.Views
                         string depthProvenance = burstCount > 1
                             ? (" [Deep Host Multi-Burst: " + burstCount + " bursts \u00d7 " + segLen.ToString("N0", CultureInfo.InvariantCulture) + " SRAM]")
                             : (grpMask == LogicLaws.GroupH ? " [7-Pin Port H 1-Byte 65.5k DMA]" : " [Contiguous 96KB SRAM]");
+                        string tapHint = hasTap ? "" : " · [Tip: Start Oscilloscope to feed Analog CH1..CH4 via Scope Tap]";
                         _sourceNote = (boardErr != null
                             ? (alignNote + " [board LA skipped: " + boardErr + "]")
-                            : alignNote) + depthProvenance;
+                            : alignNote) + depthProvenance + tapHint;
                         ApplyNewCapture(!isLiveTick);
                     }
                     catch (Exception ex)

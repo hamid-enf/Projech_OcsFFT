@@ -2279,8 +2279,13 @@ namespace Enf.OcsFFT.Charting.Views
         // window: drag = pan, edge-drag = resize, double-click = fit.
         // ==================================================================
 
-        /// <summary>The user moved the view (zoom/pan) — live windows freeze their writes.</summary>
+        /// <summary>The user moved the view (zoom/pan).</summary>
         public event EventHandler UserViewChanged;
+
+        /// <summary>R188: true when the most recent UserViewChanged came from a horizontal pan / jump
+        /// (which pauses Live follow), false when it came from a zoom gesture (wheel, right-drag zoom,
+        /// Ctrl+drag zoom, ZoomIn/Out) so Live mode stays real-time at the user's chosen zoom window.</summary>
+        public bool LastUserViewChangeWasPan { get; private set; }
 
         /// <summary>Fit was requested — live windows resume following their data.</summary>
         public event EventHandler ViewFit;
@@ -2363,6 +2368,7 @@ namespace Enf.OcsFFT.Charting.Views
             {
                 FlushViewportLanesNow();
             }
+            LastUserViewChangeWasPan = announceViewChange;
             if (announceViewChange) RaiseUserViewChanged();
         }
 
@@ -2386,7 +2392,7 @@ namespace Enf.OcsFFT.Charting.Views
             _navX.ViewFromAxis(a, b);
             _navX.Pan(fractionOfWidth);
             PushXRange(_navX.Offset, _navX.WindowMax);
-            RaiseUserViewChanged();
+            RaiseUserViewChanged(true);
         }
 
         // ==================================================================
@@ -2438,12 +2444,10 @@ namespace Enf.OcsFFT.Charting.Views
                 double xFactor = Math.Exp(-cxDx / 250.0);
                 double newXSpan = Math.Max(1e-9, xSpan * xFactor);
                 double newXMin = _laneZoomAnchorSec - anchorFrac * newXSpan;
-                var xAxis = (NumericAxis)Chart.XAxis;
-                xAxis.AutoRange = AutoRange.Never;
-                xAxis.VisibleRange = new DoubleRange(newXMin, newXMin + newXSpan);
+                PushXRange(newXMin, newXMin + newXSpan);
                 _navX.ViewFromAxis(newXMin, newXMin + newXSpan);
                 RequestViewportLaneLod();
-                RaiseUserViewChanged();
+                RaiseUserViewChanged(false);
             }
             double ySpan = _lanePanGrabMax - _lanePanGrabMin;
             if (ySpan > 0)
@@ -2539,12 +2543,10 @@ namespace Enf.OcsFFT.Charting.Views
                 double newYSpan = Math.Max(LanePitchMin, Math.Min(LaneFieldSpan(), ySpan * yFactor));
                 double anchorYFrac = ySpan > 0 ? (_ctrlZoomAnchorY - _ctrlZoomYMin) / ySpan : 0.5;
                 double newYMin = _ctrlZoomAnchorY - anchorYFrac * newYSpan;
-                var xAxis = (NumericAxis)Chart.XAxis;
-                xAxis.AutoRange = AutoRange.Never;
-                xAxis.VisibleRange = new DoubleRange(newXMin, newXMin + newXSpan);
+                PushXRange(newXMin, newXMin + newXSpan);
                 _navX.ViewFromAxis(newXMin, newXMin + newXSpan);
                 RequestViewportLaneLod();
-                RaiseUserViewChanged();
+                RaiseUserViewChanged(false);
                 ApplyLaneRange(newYMin, newYMin + newYSpan);
                 e.Handled = true;
                 return;
@@ -2937,7 +2939,7 @@ namespace Enf.OcsFFT.Charting.Views
             _navX.JumpStart();
             PushXRange(_navX.Offset, _navX.WindowMax);
             FlushViewportLanesNow();
-            RaiseUserViewChanged();
+            RaiseUserViewChanged(true);
         }
 
         /// <summary>Jump the window to the newest data.</summary>
@@ -2949,7 +2951,7 @@ namespace Enf.OcsFFT.Charting.Views
             _navX.JumpEnd();
             PushXRange(_navX.Offset, _navX.WindowMax);
             FlushViewportLanesNow();
-            RaiseUserViewChanged();
+            RaiseUserViewChanged(false);
         }
 
         /// <summary>Fit the whole capture (lanes stay pinned).
@@ -3156,7 +3158,7 @@ namespace Enf.OcsFFT.Charting.Views
             _navX.Zoom(factor, null);
             PushXRange(_navX.Offset, _navX.WindowMax);
             FlushViewportLanesNow();
-            RaiseUserViewChanged();
+            RaiseUserViewChanged(false);
         }
 
         private bool TryGetVisibleXRange(out double a, out double b)
@@ -3192,6 +3194,12 @@ namespace Enf.OcsFFT.Charting.Views
         {
             EventHandler handler = UserViewChanged;
             if (handler != null) handler(this, EventArgs.Empty);
+        }
+
+        private void RaiseUserViewChanged(bool isPan)
+        {
+            LastUserViewChangeWasPan = isPan;
+            RaiseUserViewChanged();
         }
 
         private void WireNavigation()
@@ -3237,7 +3245,7 @@ namespace Enf.OcsFFT.Charting.Views
                 ClampViewToData();
             }
             _navX.ViewFromAxis(a, b);
-            RaiseUserViewChanged();
+            RaiseUserViewChanged(false);
         }
 
         private static bool TryGetRangeValues(IRange range, out double a, out double b)

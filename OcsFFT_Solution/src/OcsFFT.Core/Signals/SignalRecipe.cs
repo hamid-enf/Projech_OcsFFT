@@ -67,16 +67,18 @@ namespace Enf.OcsFFT.Core.Signals
         private readonly ISampleSource _baseSource;
         private readonly ISampleSource[] _layers;
         private readonly double[] _gains;
+        private readonly double _baseGain;
 
         public double SampleRateHz { get { return _baseSource.SampleRateHz; } }
         public long SamplesEmitted { get; private set; }
 
-        public LayeredSampleSource(ISampleSource baseSource, ISampleSource[] layers, double[] gains)
+        public LayeredSampleSource(ISampleSource baseSource, ISampleSource[] layers, double[] gains, double baseGain = 1.0)
         {
             if (baseSource == null) throw new ArgumentNullException("baseSource");
             _baseSource = baseSource;
             _layers = layers ?? new ISampleSource[0];
             _gains = gains ?? new double[0];
+            _baseGain = baseGain;
         }
 
         public void Reset()
@@ -93,6 +95,17 @@ namespace Enf.OcsFFT.Core.Signals
         {
             double[] acc = _baseSource.Generate(count);
             int n = acc.Length;
+            if (_baseGain != 1.0)
+            {
+                if (_baseGain == 0.0)
+                {
+                    Array.Clear(acc, 0, n);
+                }
+                else
+                {
+                    for (int i = 0; i < n; i++) acc[i] *= _baseGain;
+                }
+            }
             for (int k = 0; k < _layers.Length && k < _gains.Length; k++)
             {
                 ISampleSource layer = _layers[k];
@@ -544,6 +557,10 @@ namespace Enf.OcsFFT.Core.Signals
         /// drives one load).</summary>
         public bool ChannelBSumEnabled;
 
+        /// <summary>R188: enables or mutes Layer 0 (Base) when stacking overlay layers
+        /// (defaults to true so all single-layer and legacy recipes behave identically).</summary>
+        public bool BaseEnabled = true;
+
         /// <summary>R183: universal multi-kind signal stack — stack any number of
         /// FM, ASK, AM, Sweep, Pulse, Tones, Harmonics, PRBS, or Arb layers onto
         /// this channel with per-layer enable and gain.</summary>
@@ -671,6 +688,10 @@ namespace Enf.OcsFFT.Core.Signals
                 foreach (SequenceStepRecipe s in Steps) steps.Add(s.ToDict());
             }
             dict["steps"] = steps;
+            if (!BaseEnabled)
+            {
+                dict["base_enabled"] = false;
+            }
             if (Layers != null && Layers.Count > 0)
             {
                 var layerList = new List<object>();
@@ -854,6 +875,7 @@ namespace Enf.OcsFFT.Core.Signals
                     if (step != null && step.Recipe != null) recipe.Steps.Add(step);
                 }
             }
+            recipe.BaseEnabled = Dicts.AsBool(dict, "base_enabled", true);
             var layers = Dicts.Get(dict, "layers") as System.Collections.IList;
             if (layers != null)
             {
@@ -1289,22 +1311,26 @@ namespace Enf.OcsFFT.Core.Signals
             // switch below stays the pure "what the recipe is" and never
             // learns about the poisoning.
             ISampleSource source = CreateInner(recipe);
-            if (recipe.Layers != null && recipe.Layers.Count > 0)
+            double baseGain = recipe.BaseEnabled ? 1.0 : 0.0;
+            if ((recipe.Layers != null && recipe.Layers.Count > 0) || !recipe.BaseEnabled)
             {
                 var activeSources = new List<ISampleSource>();
                 var activeGains = new List<double>();
-                for (int i = 0; i < recipe.Layers.Count; i++)
+                if (recipe.Layers != null)
                 {
-                    SignalLayerRecipe layer = recipe.Layers[i];
-                    if (layer != null && layer.Enabled && layer.Recipe != null && layer.Gain != 0.0)
+                    for (int i = 0; i < recipe.Layers.Count; i++)
                     {
-                        activeSources.Add(Create(layer.Recipe));
-                        activeGains.Add(layer.Gain);
+                        SignalLayerRecipe layer = recipe.Layers[i];
+                        if (layer != null && layer.Enabled && layer.Recipe != null && layer.Gain != 0.0)
+                        {
+                            activeSources.Add(Create(layer.Recipe));
+                            activeGains.Add(layer.Gain);
+                        }
                     }
                 }
-                if (activeSources.Count > 0)
+                if (activeSources.Count > 0 || !recipe.BaseEnabled)
                 {
-                    source = new LayeredSampleSource(source, activeSources.ToArray(), activeGains.ToArray());
+                    source = new LayeredSampleSource(source, activeSources.ToArray(), activeGains.ToArray(), baseGain);
                 }
             }
             if (recipe.NoiseSigmaVolts > 0 || recipe.DroopPercentPerSecond > 0

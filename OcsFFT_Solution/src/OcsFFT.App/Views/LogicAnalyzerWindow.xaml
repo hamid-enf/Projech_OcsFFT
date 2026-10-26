@@ -377,6 +377,7 @@
                     <!-- D-2: the lane pan rides the toolbar again (the R66 'X axis
                          only' note predates the R238/R239 scrollable lane rail). -->
                     <charting:ZoomToolbar x:Name="LaneZoomBar" HorizontalAlignment="Right"
+                                          Visibility="Collapsed" IsHitTestVisible="False"
                                           VerticalAlignment="Top" Margin="0,8,8,0"
                                           VerticalPanEnabled="True" />
                 </Grid>

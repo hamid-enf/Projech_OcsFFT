@@ -41213,6 +41213,58 @@ def check_r187_la_integrity_and_maxperf():
     return problems
 
 
+def check_r188_mso_peeler_and_la_live():
+    """R188 (0.1.313 == R282.313): Parametric AM-sideband & Viterbi-Oblique ASK/BPSK
+    MSO Signal Peeler, symmetric-sideband AutoEstimateCarrierAndMod & auto-guided UI,
+    MSO card-deletion downstream re-linking & ResetMathSlot, Signal Lab BaseEnabled
+    mute + 512-cycle LUT closure + synced AddLayerKindCombo, Logic Analyzer Live-Zoom
+    preservation (LastUserViewChangeWasPan + End zoom retention + async cancelable
+    Capture), and collapsed ZoomToolbars in LogicAnalyzerWindow & MeasurementSuiteWindow."""
+    import subprocess
+    problems = []
+
+    peeler_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "MsoSignalPeeler.cs")).decode("utf-8-sig")
+    for tok in ("PeelAskLayer = 12", "PeelBpskLayer = 13", "AutoEstimateCarrierAndMod(",
+                "SolveAmSidebandProjection(", "SolveJointAskOblique(", "DetectInterfererSafeAmBw(",
+                "maxAliasFreeStride"):
+        if tok not in peeler_cs:
+            problems.append("R188: MsoSignalPeeler.cs missing " + tok)
+
+    mso_chart = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views", "MsoUnifiedChart.xaml.cs")).decode("utf-8-sig")
+    if "public void ResetMathSlot(int mathIndex)" not in mso_chart:
+        problems.append("R188: MsoUnifiedChart.xaml.cs missing ResetMathSlot")
+
+    mso_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "MixedSignalWindow.xaml.cs")).decode("utf-8-sig")
+    for tok in ("MsoChart.ResetMathSlot(", "downstream.SourceASlot = upstreamFallbackSlot",
+                "OnClearAllMathStages(", "AutoDetectCardPeelerParameters("):
+        if tok not in mso_cs:
+            problems.append("R188: MixedSignalWindow.xaml.cs missing " + tok)
+
+    rec_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "SignalRecipe.cs")).decode("utf-8-sig")
+    dac_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "SignalLabDacPlanner.cs")).decode("utf-8-sig")
+    if "public bool BaseEnabled = true;" not in rec_cs or "double baseGain = 1.0" not in rec_cs:
+        problems.append("R188: SignalRecipe.cs missing BaseEnabled or LayeredSampleSource baseGain")
+    if "for (int k = 1; k <= 512; k++)" not in dac_cs:
+        problems.append("R188: SignalLabDacPlanner.cs CombineHarmonically missing k <= 512")
+
+    dlc_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views", "DigitalLaneChart.xaml.cs")).decode("utf-8-sig")
+    la_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "LogicAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
+    if "public bool LastUserViewChangeWasPan" not in dlc_cs:
+        problems.append("R188: DigitalLaneChart.xaml.cs missing LastUserViewChangeWasPan")
+    if "StartAsyncBoardCapture(" not in la_cs or "LaneChart.LastUserViewChangeWasPan" not in la_cs:
+        problems.append("R188: LogicAnalyzerWindow.xaml.cs missing StartAsyncBoardCapture or LastUserViewChangeWasPan check")
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r188_mso_peeler_and_la_live.py")
+    if not os.path.exists(mirror):
+        problems.append("R188: tools/mirrors/mirror_r188_mso_peeler_and_la_live.py missing")
+    else:
+        r = subprocess.run([sys.executable, mirror], cwd=ROOT, capture_output=True, text=True, timeout=60)
+        if r.returncode != 0 or "8/8 PASS" not in (r.stdout or ""):
+            problems.append("R188: mirror_r188_mso_peeler_and_la_live.py failed:\n" + (r.stdout + r.stderr)[-600:])
+
+    return problems
+
+
 CHECKS.extend([
     ("R169 his core self-test's ONE failure (`[FAIL] UNCAUGHT The lock meter (GPT-F15) — ArgumentException: A DC motor needs a PWM pin and a direction pin`): the WIRE was right and the CARD was impossible — it handed a DC slot ONE pin and expected the PWM + DIR pair back, a fixture that could never match the law it existed to prove (MotorPlanner claims two outputs; the panel's own tooltip says so). The fixture is a real two-pin slot on ONE timer now (TIM1 CH1 PA8 PWM + TIM1 CH2 PB14 DIR), and the law behind it got the round's second half: every DC refusal is NAMED and reports how many pins the slot actually carries, two pins on DIFFERENT timers refuse (the DIR line rides the PWM timer's ARR — two timers would program a period nobody chose), and a null slot / null pin entry each refuse as themselves instead of surfacing as an NRE. The failure finally became three CARDS — the honest plan, the one-pin refusal read out of its own message, and the two-timer refusal — so the shape can never regress into an uncaught exception again", check_r169_dc_fixture_and_named_refusals),
     ("R170 the analyzer-as-an-instrument round (his four orders + his bench bug): the board source is the DEFAULT and the window opens the session ITSELF (no Digital Output detour); the capture is LIVE into a host-side ring whose memory the user picks — 100 MB / 1 GB / 10 GB / 100 GB, newest samples kept, the drop counted; Pattern out leaves the rail and the menu (its surface lives in Digital Output); and his `status 0x03 (bad parameter) ... this flash predates the logic engine` is what it always was — the settle window was the fill time EXACTLY, an empty record answers ENF_ST_PARAM from LOGIC_BLOCK, and the window blamed the board. SettleMsFor = fill + max(25 ms, fill/4), one honest retry, and only status 0x07 may mention the flash age. Mirror: mirror_r170_live_record.py (17)", check_r170_live_analyzer_round),
@@ -41235,6 +41287,7 @@ CHECKS.extend([
     ("R186a EnfDevice.Logic LogicBlockHeader.First Fix + 340-Pair UDP EvLogicStream Ceiling (LogicBlock.MaxStreamPairs), Proactive EyeJitterWindow Port H Packed Lane Mask & CS1061 Fix, and Multi-Hop .M1.M2 + var Return-Type Static Compiler Guard across all 335 .cs files. Mirror: mirror_r167_member_exists.py (25)", check_r186a_multihop_and_stream_pairs),
     ("R186b MixedSignalWindow Peeler Demo StopLive & MsoUnifiedChart.SetViewportRange Fixes (CS0103 + CS1061), Per-Concrete-Type XAML/C# UserControl Member & Arity Guard across all 13 UI controls, and Whole-Solution Unqualified Method Call (CS0103) Guard across all 335 .cs files. Mirror: mirror_r167_member_exists.py (27)", check_r186b_mso_and_cs0103_guard),
     ("R187 Core SelfTest Zero-Failure Fix (R186a flags=0), Pure 7-Pin Port H Logic Analyzer Lock & Complete Port D Retirement on STM32H743, DBM NDTR==0 Bank-Wrap Replay Elimination + Direct-Mode DMA <=2 MS/s + 16-Byte FIFO Holdback >2 MS/s + Exact Sub-us Remainder Tracking, End-to-End 20 MS/s MaxPerf Host/Firmware Unlock (LogicBlock.BuildConfig maxPerf + TLV 0x58), and Seamless DAC PA4/PA5 & Oscilloscope Auto-Pause/Resume Restoration. Mirror: mirror_r187_la_integrity_and_maxperf.py (8)", check_r187_la_integrity_and_maxperf),
+    ("R188 MSO Parametric AM-Sideband & Viterbi-Oblique ASK/BPSK Signal Peeler + Symmetric-Sideband AutoDetect + Mode-Aware Peeler Studio + Card-Deletion Downstream Re-Link & ResetMathSlot, Signal Lab BaseEnabled Mute + 512-Cycle LUT Closure + Synced AddLayerKindCombo, Logic Analyzer Live-Zoom Preservation (LastUserViewChangeWasPan + End Zoom Retention + Async Cancelable Capture), and Collapsed ZoomToolbars in LogicAnalyzer & MeasurementSuite. Mirror: mirror_r188_mso_peeler_and_la_live.py (8)", check_r188_mso_peeler_and_la_live),
     ("R174.8 the measurement table follows the SAME door as the chart (his standing class of bug: the picture and the readout disagree). The table measured the CAPTURE and went stale the moment Live started — the chart painted the live ring while the table still showed the last capture or 'no record'. Now a capture measures the capture; LIVE measures the live tail, the SAME window the chart paints this tick (never a full-ring snapshot per tick, which would starve the paint), and the status line names which door it measured. Mirror: mirror_r174_8_live_table.py (5)", check_r174_8_live_table),
     ("R174.7 the two named open items, proven rather than assumed: (1) the chart's X-axis window is the RECORD's own span — a fixed number of seconds did not survive a depth or a rate change (R174.1's root); (2) a view change re-emits EVERY lane from the new window — a window change that left one lane's edges stale is the picture/readout disagreement bug. The mirror models both in Python (12 pins: the span law across depths and rates, the axis unit follows the span, the zoom re-emits all fourteen lanes, a flat lane still gets its own edge list, the live follow releases on a user view change and re-arms on End, and the follow's own programmatic push does NOT release it). Mirror: mirror_r174_7_view_and_lanes.py (12)", check_r174_7_view_and_lanes),
     ("R174.6 the glass measurement reaches the same law as the table (his round-long rule: two engines that measure one thing drift, and the screen is what he believes). The card estimated the frequency as (edges / 2) / span — 20 % wrong on a 2.5-period window and blind to any non-50 % duty — summed the runs the region CUT into its min/mean/max, and printed a fat 0 where nothing could be measured. It now calls LaneMeasurements.MeasureRange: complete pulses only, the frequency from the periods INSIDE the window (n/a when there is none, never 0 Hz), the duty as the window's own proportion with its resolution stated, and the lane list is the board's fourteen lanes by MCU pin, with a switched-off lane answering honestly instead of measuring what nobody reads. Mirror: mirror_r174_6_glass_measure.py (8)", check_r174_6_glass_measure),
