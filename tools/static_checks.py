@@ -27396,22 +27396,32 @@ def check_r177a_r178_charting_arity_and_sdk_v2():
     decl_re = re.compile(
         r"\bpublic\s+(?:[A-Za-z0-9_<>,.\[\]?]+\s+)+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)\s*(?:\{|=>)"
     )
+    cls_re = re.compile(r"\bclass\s+([A-Za-z_][A-Za-z0-9_]*)\b")
     chart_methods = {}
+    per_chart_methods = {}
     views_dir = os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views")
     for fname in sorted(os.listdir(views_dir)):
         if not fname.endswith(".cs"):
             continue
         txt = _strip_cs(read_text(os.path.join(views_dir, fname)).decode("utf-8-sig"))
+        cm_cls = cls_re.search(txt)
+        cls_name = cm_cls.group(1) if cm_cls else None
+        cls_map = per_chart_methods.setdefault(cls_name, {}) if cls_name else None
         for m in decl_re.finditer(txt):
             mname, pstr = m.group(1), m.group(2)
             if "params " in pstr:
                 chart_methods.setdefault(mname, set()).add(-1)
+                if cls_map is not None:
+                    cls_map.setdefault(mname, set()).add(-1)
                 continue
             plist = _split_top(pstr)
             req = sum(1 for x in plist if "=" not in x)
             s_ar = chart_methods.setdefault(mname, set())
+            c_ar = cls_map.setdefault(mname, set()) if cls_map is not None else None
             for k in range(req, len(plist) + 1):
                 s_ar.add(k)
+                if c_ar is not None:
+                    c_ar.add(k)
 
     prefixes = ("Set", "Begin", "Append", "Clear", "Fit", "Add", "Update", "Reset")
     tracked = {k: v for k, v in chart_methods.items() if -1 not in v and k.startswith(prefixes)}
@@ -27426,10 +27436,14 @@ def check_r177a_r178_charting_arity_and_sdk_v2():
                 continue
             fpath = os.path.join(root_d, fname)
             txt = _strip_cs(read_text(fpath).decode("utf-8-sig"))
+            xaml_types = {}
+            if fpath.endswith(".xaml.cs") and os.path.exists(fpath[:-3]):
+                xraw = read_text(fpath[:-3]).decode("utf-8-sig")
+                for xm in re.finditer(r"<(?:[A-Za-z0-9_]+:)?([A-Za-z_][A-Za-z0-9_]*)\b[^>]*?\bx:Name=\"([A-Za-z_][A-Za-z0-9_]*)\"", xraw, re.S):
+                    if xm.group(1) in per_chart_methods:
+                        xaml_types[xm.group(2)] = xm.group(1)
             for m in call_re.finditer(txt):
                 recv, mname = m.group(1), m.group(2)
-                if mname not in tracked:
-                    continue
                 pos = m.end()
                 depth = 1
                 while pos < len(txt) and depth > 0:
@@ -27440,6 +27454,27 @@ def check_r177a_r178_charting_arity_and_sdk_v2():
                     pos += 1
                 arg_body = txt[m.end():pos - 1]
                 argc = len(_split_top(arg_body)) if arg_body.strip() else 0
+                c_cls = xaml_types.get(recv)
+                if c_cls in per_chart_methods and mname.startswith(prefixes):
+                    cmap = per_chart_methods[c_cls]
+                    if mname not in cmap:
+                        lineno = txt.count("\n", 0, m.start()) + 1
+                        rel = os.path.relpath(fpath, ROOT)
+                        problems.append(
+                            "%s:%d: %s (%s) has no public method %s"
+                            % (rel, lineno, recv, c_cls, mname)
+                        )
+                        continue
+                    if -1 not in cmap[mname] and argc not in cmap[mname]:
+                        lineno = txt.count("\n", 0, m.start()) + 1
+                        rel = os.path.relpath(fpath, ROOT)
+                        problems.append(
+                            "%s:%d: %s.%s (%s) called with %d arg(s); declares %s"
+                            % (rel, lineno, recv, mname, c_cls, argc, sorted(cmap[mname]))
+                        )
+                        continue
+                if mname not in tracked:
+                    continue
                 if argc not in tracked[mname]:
                     lineno = txt.count("\n", 0, m.start()) + 1
                     rel = os.path.relpath(fpath, ROOT)
@@ -41035,8 +41070,8 @@ def check_r183a_object_initializer_guard():
 
     mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r167_member_exists.py")
     r = subprocess.run([sys.executable, mirror], cwd=ROOT, capture_output=True, text=True, timeout=120)
-    if r.returncode != 0 or "25/25" not in (r.stdout or ""):
-        problems.append("R183b/R186a: mirror_r167_member_exists.py did not pass 25/25:\n" + (r.stdout + r.stderr)[-600:])
+    if r.returncode != 0 or "27/27" not in (r.stdout or ""):
+        problems.append("R183b/R186b: mirror_r167_member_exists.py did not pass 27/27:\n" + (r.stdout + r.stderr)[-600:])
 
     return problems
 
@@ -41134,8 +41169,30 @@ def check_r186a_multihop_and_stream_pairs():
 
     mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r167_member_exists.py")
     r = subprocess.run([sys.executable, mirror], cwd=ROOT, capture_output=True, text=True, timeout=120)
-    if r.returncode != 0 or "25/25" not in (r.stdout or ""):
-        problems.append("R186a: mirror_r167_member_exists.py did not pass 25/25:\n" + (r.stdout + r.stderr)[-600:])
+    if r.returncode != 0 or "27/27" not in (r.stdout or ""):
+        problems.append("R186a/R186b: mirror_r167_member_exists.py did not pass 27/27:\n" + (r.stdout + r.stderr)[-600:])
+
+    return problems
+
+
+def check_r186b_mso_and_cs0103_guard():
+    problems = []
+    ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
+    if not app_version_at_least(ver, "0.1.311"):
+        problems.append("R186b: app version must be at least 0.1.311")
+
+    mso_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "MixedSignalWindow.xaml.cs")).decode("utf-8-sig")
+    if "StopLiveMso" in mso_cs:
+        problems.append("R186b: MixedSignalWindow.xaml.cs still calls nonexistent StopLiveMso()")
+    if "MsoChart.SetViewWindow" in mso_cs:
+        problems.append("R186b: MixedSignalWindow.xaml.cs still calls nonexistent MsoChart.SetViewWindow")
+    if "MsoChart.SetViewportRange(0.0, 0.016, MsoUnifiedChart.DefaultYMinDiv, MsoUnifiedChart.DefaultYMaxDiv);" not in mso_cs:
+        problems.append("R186b: MixedSignalWindow.xaml.cs OnLoadPeelerCompositeDemo missing MsoChart.SetViewportRange(0.0, 0.016, ...)")
+
+    cm_py = read_text(os.path.join(ROOT, "tools", "cs_member_model.py")).decode("utf-8")
+    for tok in ("WPF_CONTROL_BASES", "FW_BASE_METHODS", "R186b-1:", "R186b-2:"):
+        if tok not in cm_py:
+            problems.append("R186b: tools/cs_member_model.py missing %r" % tok)
 
     return problems
 
@@ -41160,6 +41217,7 @@ CHECKS.extend([
     ("R185 Shared TIM6_TRGO 0ns 3-ADC Sync + Expert Per-ADC Mode & TIM3/TIM8 Audit, Gapless Circular-DMA Logic Stream (0x21/0x22) + 30 FPS Single-Pass Viewport Render & 6-Pt Discontinuity Ticks, MSO 12-Mode Phase-Locked Inverse Signal Peeler & Costas Demod Studio, Live DAC Calibration Re-Push & PA4 Loopback Auto-Trim, and Calibrated STM32H743 FRA / LCR Impedance / CDR Dual-Dirac Eye Analyzers. Mirror: mirror_r185_peeler_and_stream.py (8)", check_r185_peeler_and_stream),
     ("R186 EyeJitterWindow CS0234/CS0138 Fix & Whole-Solution Using Guard, Zero-Loss STM32H743 Hardware Double-Buffer LA + 256 KB .sdram RLE Queue + 100 Mbps UDP EvLogicStream (0x06) Push, Zero-Loss 384 KB .sdram ADC Staging Ring & Non-Destructive UDP TX Hold + 16 MB Host Socket, and Capture-Grade VARPRO Joint Harmonic Gram + 8th-Order Zero-Phase FiltFiltButterworth4 + 2-Pass FM MSO Peeler & Arb Lab Handoff. Mirror: mirror_r186_zero_loss_and_peeler.py (8)", check_r186_zero_loss_and_peeler),
     ("R186a EnfDevice.Logic LogicBlockHeader.First Fix + 340-Pair UDP EvLogicStream Ceiling (LogicBlock.MaxStreamPairs), Proactive EyeJitterWindow Port H Packed Lane Mask & CS1061 Fix, and Multi-Hop .M1.M2 + var Return-Type Static Compiler Guard across all 335 .cs files. Mirror: mirror_r167_member_exists.py (25)", check_r186a_multihop_and_stream_pairs),
+    ("R186b MixedSignalWindow Peeler Demo StopLive & MsoUnifiedChart.SetViewportRange Fixes (CS0103 + CS1061), Per-Concrete-Type XAML/C# UserControl Member & Arity Guard across all 13 UI controls, and Whole-Solution Unqualified Method Call (CS0103) Guard across all 335 .cs files. Mirror: mirror_r167_member_exists.py (27)", check_r186b_mso_and_cs0103_guard),
     ("R174.8 the measurement table follows the SAME door as the chart (his standing class of bug: the picture and the readout disagree). The table measured the CAPTURE and went stale the moment Live started — the chart painted the live ring while the table still showed the last capture or 'no record'. Now a capture measures the capture; LIVE measures the live tail, the SAME window the chart paints this tick (never a full-ring snapshot per tick, which would starve the paint), and the status line names which door it measured. Mirror: mirror_r174_8_live_table.py (5)", check_r174_8_live_table),
     ("R174.7 the two named open items, proven rather than assumed: (1) the chart's X-axis window is the RECORD's own span — a fixed number of seconds did not survive a depth or a rate change (R174.1's root); (2) a view change re-emits EVERY lane from the new window — a window change that left one lane's edges stale is the picture/readout disagreement bug. The mirror models both in Python (12 pins: the span law across depths and rates, the axis unit follows the span, the zoom re-emits all fourteen lanes, a flat lane still gets its own edge list, the live follow releases on a user view change and re-arms on End, and the follow's own programmatic push does NOT release it). Mirror: mirror_r174_7_view_and_lanes.py (12)", check_r174_7_view_and_lanes),
     ("R174.6 the glass measurement reaches the same law as the table (his round-long rule: two engines that measure one thing drift, and the screen is what he believes). The card estimated the frequency as (edges / 2) / span — 20 % wrong on a 2.5-period window and blind to any non-50 % duty — summed the runs the region CUT into its min/mean/max, and printed a fat 0 where nothing could be measured. It now calls LaneMeasurements.MeasureRange: complete pulses only, the frequency from the periods INSIDE the window (n/a when there is none, never 0 Hz), the duty as the window's own proportion with its resolution stated, and the lane list is the board's fourteen lanes by MCU pin, with a switched-off lane answering honestly instead of measuring what nobody reads. Mirror: mirror_r174_6_glass_measure.py (8)", check_r174_6_glass_measure),

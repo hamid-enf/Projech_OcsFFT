@@ -1072,7 +1072,12 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnLoadPeelerCompositeDemo(object sender, RoutedEventArgs e)
         {
-            if (_liveActive) StopLiveMso();
+            if (_liveActive)
+            {
+                _liveActive = false;
+                _liveTimer.Stop();
+                LiveMsoButton.Content = "\u25cf Live";
+            }
             const int nSamples = 16000;
             const double fs = 200000.0;
             int[] trueBits;
@@ -1147,7 +1152,7 @@ namespace Enf.OcsFFT.App.Views
             RebuildMathCardsUi();
             PopulateCursorRefCombo();
             ApplyNewCapture(true);
-            MsoChart.SetViewWindow(0.0, 0.016); // frame 16 bits cleanly on open!
+            MsoChart.SetViewportRange(0.0, 0.016, MsoUnifiedChart.DefaultYMinDiv, MsoUnifiedChart.DefaultYMaxDiv); // frame 16 bits cleanly on open!
             StatusText.Text = "Loaded 3-Layer Composite Peeler Demo: CH1=Raw (AM+FM+BPSK) \u2192 M1 peels AM (locks 28.35 kHz, +41\u00b0) \u2192 M2 peels FM (locks 52 kHz) \u2192 M3 Costas-locks 12.12 kHz BPSK & recovers bits matching D0!";
         }
 

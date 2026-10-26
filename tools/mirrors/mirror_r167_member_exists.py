@@ -255,6 +255,43 @@ def main():
                     "} } }\n")),
           [])
 
+    r186b_ui = ("namespace N {\n"
+                " public partial class DigitalLaneChart : UserControl {\n"
+                "  public void SetViewWindow(double t0, double t1) {}\n"
+                " }\n"
+                " public partial class MsoUnifiedChart : UserControl {\n"
+                "  public const double DefaultYMinDiv = -4.4;\n"
+                "  public const double DefaultYMaxDiv = 4.4;\n"
+                "  public void SetViewportRange(double x0, double x1, double y0, double y1) {}\n"
+                " }\n"
+                "}\n")
+    check("R186b: per-type UserControl SetViewWindow + wrong-arity SetViewportRange + unqualified StopLiveMso (CS0103) caught",
+          found({"m.cs": r186b_ui,
+                 "w.xaml.cs": "namespace N { public partial class MixedSignalWindow : Window {\n"
+                              " MsoUnifiedChart MsoChart;\n"
+                              " void OnDemo() {\n"
+                              "  StopLiveMso();\n"
+                              "  MsoChart.SetViewWindow(0.0, 0.016);\n"
+                              "  MsoChart.SetViewportRange(0.0, 0.016);\n"
+                              " }\n"
+                              "} }\n"}),
+          [("MixedSignalWindow", "StopLiveMso"),
+           ("MsoUnifiedChart", "SetViewWindow"),
+           ("MsoUnifiedChart", "SetViewportRange")])
+    check("R186b: valid MsoUnifiedChart.SetViewportRange(4 args) + Window InitializeComponent + declared helper stay quiet",
+          found({"m.cs": r186b_ui,
+                 "w.xaml.cs": "namespace N { public partial class MixedSignalWindow : Window {\n"
+                              " MsoUnifiedChart MsoChart;\n"
+                              " void Helper() {}\n"
+                              " void OnDemo() {\n"
+                              "  InitializeComponent();\n"
+                              "  Helper();\n"
+                              "  MsoChart.SetViewportRange(0.0, 0.016, MsoUnifiedChart.DefaultYMinDiv, MsoUnifiedChart.DefaultYMaxDiv);\n"
+                              "  MsoChart.InvalidateVisual();\n"
+                              " }\n"
+                              "} }\n"}),
+          [])
+
     print()
     print("mirror_r167_member_exists: %d/%d" % (_pass, _pass + _fail))
     return 0 if _fail == 0 else 1

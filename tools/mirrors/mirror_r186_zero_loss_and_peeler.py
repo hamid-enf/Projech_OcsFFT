@@ -231,6 +231,12 @@ def test_7_two_pass_fm_peel_and_arb_handoff():
     assert "FM 2-Pass Lock" in peeler_cs and "41-Tap Wiener" in peeler_cs
     assert "public void LoadExternalWaveform(" in arb_cs
     assert "SendMathCardToArbEditor(" in mso_cs
+    assert "StopLiveMso" not in mso_cs
+    assert "MsoChart.SetViewWindow" not in mso_cs
+    assert (
+        "MsoChart.SetViewportRange(0.0, 0.016, MsoUnifiedChart.DefaultYMinDiv, MsoUnifiedChart.DefaultYMaxDiv);"
+        in mso_cs
+    )
 
     # Verify 3-layer composite peeling waveform correlation > 0.99
     fs = 200000.0

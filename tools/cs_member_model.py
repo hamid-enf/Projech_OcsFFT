@@ -29,10 +29,51 @@
 # The static access `TypeName.Member` is judged the same way (a const, a
 # static field, a nested type, an enum member).
 # =====================================================================
+import os
 import re
+import xml.etree.ElementTree as ET
 
 OBJECT_MEMBERS = {"ToString", "Equals", "GetHashCode", "GetType",
                   "MemberwiseClone", "ReferenceEquals"}
+
+WPF_CONTROL_BASES = {"UserControl", "Control", "FrameworkElement", "Canvas", "Border", "Panel"}
+
+WPF_CONTROL_MEMBERS = {
+    "Visibility", "IsEnabled", "IsVisible", "IsLoaded", "IsFocused", "IsMouseOver",
+    "IsKeyboardFocusWithin", "Focusable", "Width", "Height", "MinWidth", "MaxWidth",
+    "MinHeight", "MaxHeight", "ActualWidth", "ActualHeight", "Margin", "Padding",
+    "HorizontalAlignment", "VerticalAlignment", "HorizontalContentAlignment", "VerticalContentAlignment",
+    "Background", "Foreground", "BorderBrush", "BorderThickness", "Opacity", "Cursor",
+    "ToolTip", "Tag", "Uid", "Name", "DataContext", "Resources", "Style", "Parent",
+    "RenderTransform", "LayoutTransform", "RenderTransformOrigin", "ClipToBounds", "Clip",
+    "SnapsToDevicePixels", "UseLayoutRounding", "Effect", "ContextMenu", "InputBindings",
+    "CommandBindings", "Triggers", "Dispatcher", "DesiredSize", "RenderSize",
+    "Focus", "CaptureMouse", "ReleaseMouseCapture", "InvalidateVisual", "InvalidateMeasure",
+    "InvalidateArrange", "UpdateLayout", "Measure", "Arrange", "ApplyTemplate",
+    "FindName", "FindResource", "TryFindResource", "SetResourceReference", "BringIntoView",
+    "PointToScreen", "PointFromScreen", "TransformToAncestor", "TransformToDescendant",
+    "TransformToVisual", "GetValue", "SetValue", "ClearValue", "AddHandler", "RemoveHandler",
+    "BeginAnimation", "Loaded", "Unloaded", "SizeChanged", "LayoutUpdated", "IsVisibleChanged",
+    "MouseDown", "MouseUp", "MouseMove", "MouseEnter", "MouseLeave", "MouseWheel",
+    "MouseLeftButtonDown", "MouseLeftButtonUp", "MouseRightButtonDown", "MouseRightButtonUp",
+    "MouseDoubleClick", "PreviewMouseDown", "PreviewMouseUp", "PreviewMouseMove", "PreviewMouseWheel",
+    "PreviewMouseLeftButtonDown", "PreviewMouseLeftButtonUp", "PreviewMouseRightButtonDown",
+    "KeyDown", "KeyUp", "PreviewKeyDown", "PreviewKeyUp", "GotFocus", "LostFocus",
+    "ContextMenuOpening", "ToolTipOpening",
+} | OBJECT_MEMBERS
+
+FW_BASE_METHODS = {
+    "InitializeComponent", "Close", "Show", "ShowDialog", "Activate", "Hide", "DragMove",
+    "Focus", "CaptureMouse", "ReleaseMouseCapture", "InvalidateVisual", "InvalidateMeasure",
+    "InvalidateArrange", "UpdateLayout", "BringIntoView", "TryFindResource", "FindResource",
+    "SetResourceReference", "GetValue", "SetValue", "ClearValue", "PointToScreen", "PointFromScreen",
+    "ApplyTemplate", "GetTemplateChild", "OnStartup", "OnExit", "Shutdown", "BeginInit", "EndInit",
+    "OnRender", "OnMouseDown", "OnMouseUp", "OnMouseMove", "OnMouseWheel", "OnMouseLeave",
+    "OnMouseEnter", "OnMouseLeftButtonDown", "OnMouseLeftButtonUp", "OnMouseRightButtonDown",
+    "OnMouseRightButtonUp", "OnKeyDown", "OnKeyUp", "OnPreviewKeyDown", "OnClosed", "OnClosing",
+    "OnSourceInitialized", "OnContentRendered", "OnPropertyChanged", "VerifyAccess", "CheckAccess",
+    "Dispose", "Finalize", "GetEnumerator",
+} | OBJECT_MEMBERS
 
 KEYWORDS = {
     "if", "else", "for", "foreach", "while", "do", "switch", "case", "return",
@@ -846,6 +887,10 @@ def _reachable_method_arities(model, arity_map, type_name, method_name):
             return None
         out.extend(arity_map.get((cur, method_name), []))
         for b in info["bases"]:
+            if b in KNOWN_BCL_INTERFACES:
+                continue
+            if b in WPF_CONTROL_BASES and method_name not in WPF_CONTROL_MEMBERS:
+                continue
             stack.append(b)
     return out
 
@@ -963,10 +1008,176 @@ def member_access_problems(files):
                 fq_types.add(full_ns + "." + tshort)
 
     project_roots = {ns.split(".")[0] for ns in declared_namespaces}
+    ui_ctrl_types = {
+        tn for tn, info in model.items()
+        if any(b in WPF_CONTROL_BASES for b in info["bases"])
+    }
+    ui_ctrl_re = (
+        re.compile(r"\b(" + "|".join(re.escape(u) for u in sorted(ui_ctrl_types))
+                   + r")\s+([A-Za-z_]\w*)\s*(?:;|\{|=|,|\))")
+        if ui_ctrl_types else None
+    )
+    non_call_words = KEYWORDS | {
+        "nameof", "typeof", "sizeof", "default", "checked", "unchecked", "delegate",
+        "catch", "using", "lock", "fixed", "when", "where", "base", "this", "return", "throw", "new", "await",
+    }
+
+    def _ui_control_members(tname, seen=None):
+        seen = seen or set()
+        if tname in seen or tname not in model:
+            return set()
+        seen.add(tname)
+        out = set(model[tname]["members"]) | WPF_CONTROL_MEMBERS | extensions
+        for b in model[tname]["bases"]:
+            if b in model:
+                out |= _ui_control_members(b, seen)
+            elif b in KNOWN_BCL_INTERFACES:
+                out |= KNOWN_BCL_INTERFACES[b]
+        return out
+
+    def _all_class_callables(tname, seen=None):
+        seen = seen or set()
+        if tname in seen or tname not in model:
+            return set()
+        seen.add(tname)
+        out = set(model[tname]["members"])
+        for b in model[tname]["bases"]:
+            if b in model:
+                out |= _all_class_callables(b, seen)
+            elif b not in ("object", "Object") and b not in KNOWN_BCL_INTERFACES:
+                out |= FW_BASE_METHODS
+        return out
+
+    def _mask_attributes(s):
+        out = list(s)
+        n = len(s)
+        i = 0
+        while i < n:
+            if out[i] == "[":
+                k = i - 1
+                while k >= 0 and out[k] in " \t\r\n":
+                    k -= 1
+                prev_c = out[k] if k >= 0 else ";"
+                if not (prev_c.isalnum() or prev_c in "_)]"):
+                    depth = 1
+                    j = i + 1
+                    while j < n and depth > 0:
+                        if out[j] == "[":
+                            depth += 1
+                        elif out[j] == "]":
+                            depth -= 1
+                        j += 1
+                    for m_idx in range(i, j):
+                        if out[m_idx] != "\n":
+                            out[m_idx] = " "
+                    i = j
+                    continue
+            i += 1
+        return "".join(out)
+
+    ui_members_cache = {tn: _ui_control_members(tn) for tn in ui_ctrl_types}
+    class_callables_cache = {tn: _all_class_callables(tn) for tn in model}
 
     problems = []
     for path, raw in files.items():
         text = masked[path]
+        # R186b-1: Per-concrete-type XAML & field project UI-control member + arity check
+        xctrl_map = {}
+        if ui_ctrl_types and path.endswith(".xaml.cs"):
+            xf = path[:-3]
+            xaml_src = files.get(xf)
+            if xaml_src is None and os.path.exists(xf):
+                try:
+                    xaml_src = open(xf, encoding="utf-8-sig", errors="replace").read()
+                except OSError:
+                    xaml_src = None
+            if xaml_src:
+                try:
+                    xroot = ET.fromstring(xaml_src)
+                    for el in xroot.iter():
+                        tag_short = el.tag.split("}")[-1]
+                        if tag_short in ui_ctrl_types:
+                            for ak, av in el.attrib.items():
+                                if ak.split("}")[-1] == "Name":
+                                    xctrl_map[av] = tag_short
+                except Exception:
+                    pass
+        if ui_ctrl_re is not None:
+            for fm_ui in ui_ctrl_re.finditer(text):
+                xctrl_map[fm_ui.group(2)] = fm_ui.group(1)
+        for cname, ctype in xctrl_map.items():
+            allowed_ui = ui_members_cache.get(ctype, set())
+            for m_ui in re.finditer(r"(?<![.\w])%s\s*\.\s*([A-Za-z_]\w*)" % re.escape(cname), text):
+                mem_ui = m_ui.group(1)
+                if mem_ui not in allowed_ui:
+                    line = text.count("\n", 0, m_ui.start()) + 1
+                    problems.append((path, line, ctype, mem_ui))
+                    continue
+                tail_ui = text[m_ui.end():m_ui.end() + 80]
+                cm_ui = re.match(r"^\s*(?:<[^>{};()]*>)?\s*\(", tail_ui)
+                if cm_ui and mem_ui not in WPF_CONTROL_MEMBERS and mem_ui not in extensions:
+                    ars_ui = _reachable_method_arities(model, inst_arities, ctype, mem_ui)
+                    if ars_ui:
+                        open_p_ui = m_ui.end() + cm_ui.end() - 1
+                        nargs_ui = _count_call_args(raw, open_p_ui)
+                        if not any(mn <= nargs_ui <= mx for mn, mx in ars_ui):
+                            line = text.count("\n", 0, m_ui.start()) + 1
+                            problems.append((path, line, ctype, mem_ui))
+
+        # R186b-2: Whole-solution unqualified method call check (CS0103)
+        static_imports = set()
+        for usm in re.finditer(r"^\s*using\s+static\s+([A-Za-z_][\w.]*)\s*;", text, re.M):
+            st_t = usm.group(1).split(".")[-1]
+            if st_t in model:
+                static_imports |= model[st_t]["members"]
+        tspans_call = []
+        for tm_c in TYPE_DECL.finditer(text):
+            if tm_c.group(1) == "enum":
+                continue
+            ob_c = text.rindex("{", tm_c.start(), tm_c.end())
+            cb_c = _match_brace(text, ob_c)
+            tspans_call.append((ob_c, cb_c, tm_c.group(2)))
+        if tspans_call:
+            tspans_call.sort(key=lambda x: x[1] - x[0])
+            txt_no_attr = _mask_attributes(text)
+            txt_flat_gen = txt_no_attr
+            prev_fg = None
+            while prev_fg != txt_flat_gen:
+                prev_fg = txt_flat_gen
+                txt_flat_gen = re.sub(
+                    r"<[A-Za-z0-9_., \t\r\n\[\]\?]+>",
+                    lambda mg: " " * len(mg.group(0)),
+                    txt_flat_gen)
+            for ob_c, cb_c, tname_c in tspans_call:
+                allowed_calls = set(static_imports) | OBJECT_MEMBERS
+                for ob2, cb2, tn2 in tspans_call:
+                    if ob2 <= ob_c and cb_c <= cb2:
+                        allowed_calls |= class_callables_cache.get(tn2, set())
+                body_c = txt_no_attr[ob_c + 1:cb_c]
+                body_fg = txt_flat_gen[ob_c + 1:cb_c]
+                local_decls = set(re.findall(
+                    r"\b[A-Za-z_][\w.]*(?:\[\])?\s+([a-z_]\w*)\s*(?:=|,|\)|;)", body_fg))
+                local_fns = set(re.findall(
+                    r"\b[A-Za-z_][\w.]*(?:\[\])?\s+([A-Za-z_]\w*)\s*\(", body_fg))
+                allowed_here = allowed_calls | local_decls | local_fns
+                for cm_hit in re.finditer(
+                        r"(?<![.\w])([A-Za-z_]\w*)\s*(?:<[A-Za-z0-9_., \t\[\]]+>)?\s*\(",
+                        body_c):
+                    fn_c = cm_hit.group(1)
+                    if fn_c in non_call_words or fn_c == tname_c or fn_c in allowed_here:
+                        continue
+                    pre_c = body_fg[max(0, cm_hit.start() - 60):cm_hit.start()]
+                    if re.search(r"(?:\bnew|\bdelegate|\bevent|\bclass|\bstruct|\binterface)\s+$", pre_c):
+                        continue
+                    if (re.search(r"[A-Za-z0-9_>\[\]\?]\s+$", pre_c)
+                            and not re.search(r"\b(?:return|throw|await|yield|case|else)\s+$", pre_c)):
+                        continue
+                    abs_pos_c = ob_c + 1 + cm_hit.start()
+                    innermost_c = next((tn2 for o2, c2, tn2 in tspans_call if o2 < abs_pos_c < c2), None)
+                    if innermost_c != tname_c:
+                        continue
+                    line = text.count("\n", 0, abs_pos_c) + 1
+                    problems.append((path, line, tname_c, fn_c))
         # R186: Validate `using Namespace;` directives across project namespaces:
         #   - CS0138: `using` applied to a declared type (e.g. `using Enf.OcsFFT.Core.Workbench;`)
         #   - CS0234: nonexistent sub-namespace under a project root (e.g. `using Enf.OcsFFT.Core.Logic;`)
