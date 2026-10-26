@@ -168,6 +168,11 @@
                                 <ContentControl x:Name="MotorStepperHost" Margin="6,4,6,6" />
                             </ScrollViewer>
                         </TabItem>
+                        <TabItem Header="Encoders" ToolTip="Hardware Timer + DMA Protocol Encoders (UART, Modbus, LIN, 1-Wire, NEC IR, Manchester, CAN, I2C, SMBus, SPI, I2S) with 1x / Nx / ∞ repeat modes and 64-command TX queue.">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <ContentControl x:Name="ProtocolEncoderHost" Margin="6,4,6,6" />
+                            </ScrollViewer>
+                        </TabItem>
                     </TabControl>
                 </DockPanel>
             </Border>

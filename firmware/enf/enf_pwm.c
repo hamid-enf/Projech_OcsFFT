@@ -1,4 +1,4 @@
-﻿/*
+/*
  * enf_pwm.c — R148: the PWM-output command core (the portable half of
  * his «اول بریم روی بخش خروجی ها» — outputs first).
  *
@@ -312,22 +312,35 @@ uint16_t ENF_PwmPatternEcho(const ENF_PwmState *pwm, uint8_t output,
     out[n++] = ENF_TAG_PAT_E_RUNNING;
     out[n++] = 1u;
     out[n++] = q->running ? 1u : 0u;
+    /* R189: additive finite-repeat + held-sync echo tags (omitted at 0 so
+     * circular default echoes stay byte-exact with R151/R152 goldens). */
+    if (q->repeat_count != 0u && (uint32_t)n + 4u <= cap) {
+        out[n++] = ENF_TAG_PAT_E_REPEAT;
+        out[n++] = 2u;
+        out[n++] = (uint8_t)(q->repeat_count & 0xFFu);
+        out[n++] = (uint8_t)(q->repeat_count >> 8);
+    }
+    if (q->hold_start != 0u && (uint32_t)n + 3u <= cap) {
+        out[n++] = ENF_TAG_PAT_E_HOLD;
+        out[n++] = 1u;
+        out[n++] = 1u;
+    }
     return n;
 }
 
 uint8_t ENF_PwmPatternCommand(ENF_Device *dev, const uint8_t *payload,
                               uint16_t len)
 {
-    ENF_TlvEntry e[8];
-    int n = ENF_TlvParse(payload, len, e, 8);
+    ENF_TlvEntry e[12];
+    int n = ENF_TlvParse(payload, len, e, 12);
     int i;
     uint8_t have_output = 0, output = 0;
     uint8_t have_enable = 0, enable = 1;
     uint8_t have_psc = 0, have_arr = 0, have_points = 0;
     uint8_t have_dtg = 0, have_invert = 0;
-    uint16_t psc = 0, points = 0;
+    uint16_t psc = 0, points = 0, repeat_count = 0;
     uint32_t arr = 0;
-    uint8_t dtg = 0, invert = 0;
+    uint8_t dtg = 0, invert = 0, hold_start = 0;
     ENF_PwmPattern *q;
     uint8_t k;
 
@@ -378,6 +391,15 @@ uint8_t ENF_PwmPatternCommand(ENF_Device *dev, const uint8_t *payload,
             points = (uint16_t)(e[i].val[0] | ((uint16_t)e[i].val[1] << 8));
             have_points = 1;
             break;
+        case ENF_TAG_PAT_REPEAT:
+            if (e[i].len != 2u) return ENF_ST_PARAM;
+            repeat_count = (uint16_t)(e[i].val[0] | ((uint16_t)e[i].val[1] << 8));
+            break;
+        case ENF_TAG_PAT_HOLD:
+            if (e[i].len != 1u) return ENF_ST_PARAM;
+            if (e[i].val[0] > 1u) return ENF_ST_PARAM;
+            hold_start = e[i].val[0];
+            break;
         default:
             break;                      /* the forward-compatible law */
         }
@@ -390,7 +412,7 @@ uint8_t ENF_PwmPatternCommand(ENF_Device *dev, const uint8_t *payload,
 
     /* ---- the STOP frame ------------------------------------------------ */
     if (have_enable && enable == 0u) {
-        if (q->running) {
+        if (q->running || q->hold_start) {
             if (dev->port->pwm_pattern_stop == NULL) {
                 return ENF_ST_PARAM;
             }
@@ -398,6 +420,7 @@ uint8_t ENF_PwmPatternCommand(ENF_Device *dev, const uint8_t *payload,
                 return ENF_ST_PARAM;
             }
             q->running = 0;
+            q->hold_start = 0;
         }
         return ENF_ST_OK;               /* stopping a silent pattern is a no-op */
     }
@@ -410,6 +433,13 @@ uint8_t ENF_PwmPatternCommand(ENF_Device *dev, const uint8_t *payload,
         return ENF_ST_PARAM;            /* no partial plans on the wire */
     }
     if (points < 1u || (uint32_t)points > ENF_PAT_MAX_POINTS) {
+        return ENF_ST_PARAM;
+    }
+    /* R189: finite DMA_NORMAL burst unrolls repeat_count x points + 1 idle
+     * guard word (active=seq[0], preload=seq[1], DMA=seq[2..M] = M-1 words).
+     * Refuse honestly when M-1 > ENF_PAT_MAX_POINTS (host chunks bigger R). */
+    if (repeat_count > 0u && points > 1u
+            && ((uint32_t)repeat_count * (uint32_t)points) > ((uint32_t)ENF_PAT_MAX_POINTS + 1u)) {
         return ENF_ST_PARAM;
     }
     if (arr < 1u) {
@@ -430,6 +460,8 @@ uint8_t ENF_PwmPatternCommand(ENF_Device *dev, const uint8_t *payload,
     q->points = points;
     q->dtg = dtg;
     q->invert = invert;
+    q->repeat_count = repeat_count;
+    q->hold_start = hold_start;
     q->configured = 1;
     q->received = 0;
     q->sum = 2166136261u;               /* the FNV-1a offset basis */
@@ -507,16 +539,31 @@ uint8_t ENF_PwmPatternDataCommand(ENF_Device *dev, const uint8_t *payload,
         if (hst != ENF_ST_OK) {
             return hst;
         }
-        if (dev->port->pwm_pattern_apply == NULL) {
-            return ENF_ST_PARAM;
+        if (dev->port->pwm_pattern_apply_ex != NULL) {
+            if (dev->port->pwm_pattern_apply_ex(dev->port->ctx, output,
+                    dev->pwm.pat_table, q->points, q->psc, q->arr,
+                    q->dtg, q->invert, q->repeat_count, q->hold_start) != 0) {
+                q->running = 0;
+                q->hold_start = 0;
+                return ENF_ST_PARAM;
+            }
+        } else {
+            if (q->repeat_count != 0u || q->hold_start != 0u) {
+                q->running = 0;
+                q->hold_start = 0;
+                return ENF_ST_UNSUPPORTED;
+            }
+            if (dev->port->pwm_pattern_apply == NULL) {
+                return ENF_ST_PARAM;
+            }
+            if (dev->port->pwm_pattern_apply(dev->port->ctx, output,
+                    dev->pwm.pat_table, q->points, q->psc, q->arr,
+                    q->dtg, q->invert) != 0) {
+                q->running = 0;
+                return ENF_ST_PARAM;
+            }
         }
-        if (dev->port->pwm_pattern_apply(dev->port->ctx, output,
-                dev->pwm.pat_table, q->points, q->psc, q->arr,
-                q->dtg, q->invert) != 0) {
-            q->running = 0;
-            return ENF_ST_PARAM;
-        }
-        q->running = 1;
+        q->running = q->hold_start ? 0u : 1u;
         /* the owner law: the channel's static state is no longer
          * "driving a held duty" (its pin may stay enabled by the
          * pattern — the pattern echo carries that truth) */
@@ -532,10 +579,59 @@ uint8_t ENF_PwmPatternDataCommand(ENF_Device *dev, const uint8_t *payload,
              * echo must say so, never claim two live DMA loops */
             if (m != output
                     && ENF_PWM_BOARD[m].timer == ENF_PWM_BOARD[output].timer
-                    && dev->pwm.pat[m].running) {
+                    && (dev->pwm.pat[m].running || dev->pwm.pat[m].hold_start)) {
                 dev->pwm.pat[m].running = 0;
+                dev->pwm.pat[m].hold_start = 0;
             }
         }
     }
     return ENF_ST_OK;
+}
+
+uint8_t ENF_PwmSyncStartCommand(ENF_Device *dev, const uint8_t *payload,
+                                uint16_t len, uint8_t *started_mask_out)
+{
+    uint8_t mask;
+    uint8_t started;
+    uint8_t m;
+    if (started_mask_out != NULL) {
+        *started_mask_out = 0u;
+    }
+    if (dev == NULL || dev->port == NULL) {
+        return ENF_ST_BAD_CMD;
+    }
+    if (payload == NULL || len != 1u) {
+        return ENF_ST_BAD_LEN;
+    }
+    if (dev->port->pwm_pattern_sync_start == NULL) {
+        return ENF_ST_UNSUPPORTED;
+    }
+    mask = payload[0];
+    started = dev->port->pwm_pattern_sync_start(dev->port->ctx, mask);
+    for (m = 0; m < ENF_PWM_OUTPUT_COUNT; m++) {
+        if ((started & (uint8_t)(1u << m)) != 0u) {
+            dev->pwm.pat[m].hold_start = 0u;
+            dev->pwm.pat[m].running = 1u;
+        }
+    }
+    if (started_mask_out != NULL) {
+        *started_mask_out = started;
+    }
+    return ENF_ST_OK;
+}
+
+void ENF_PwmPoll(ENF_Device *dev)
+{
+    uint8_t m;
+    if (dev == NULL || dev->port == NULL || dev->port->pwm_pattern_is_running == NULL) {
+        return;
+    }
+    for (m = 0; m < ENF_PWM_OUTPUT_COUNT; m++) {
+        ENF_PwmPattern *q = &dev->pwm.pat[m];
+        if (q->running && q->repeat_count != 0u) {
+            if (!dev->port->pwm_pattern_is_running(dev->port->ctx, m)) {
+                q->running = 0u;
+            }
+        }
+    }
 }

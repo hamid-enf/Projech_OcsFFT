@@ -42018,6 +42018,83 @@ steps:
                     && r188Plan.Ok
                     && Math.Abs(r188Plan.TargetLoopHz - 250.0) < 1e-6,
                     "R188: Parametric AM-sideband & Viterbi-Oblique ASK peeler (>38 dB on 1 kHz + AM/ASK) + symmetric-sideband AutoDetect + BaseEnabled mute + 250 Hz exact LUT closure");
+
+                // R189: (1) Masked RLE compaction (0x5A) eliminates noisy disabled-channel run breaks with 0 sample loss
+                var r189Raw = new ushort[4096];
+                for (int k = 0; k < r189Raw.Length; k++)
+                {
+                    // D0..D1 steady 0x0001 while disabled D2..D6 toggle wildly every sample
+                    r189Raw[k] = (ushort)(0x0001 | (((k & 1) != 0) ? 0x007C : 0x0000));
+                }
+                List<KeyValuePair<ushort, ushort>> r189UnmaskedRuns = LogicBlock.Compact(r189Raw);
+                List<KeyValuePair<ushort, ushort>> r189MaskedRuns = LogicBlock.CompactMasked(r189Raw, 0x0003);
+                byte[] r189CfgDef = LogicBlock.BuildConfig(1000000, 16384, 0, 0, 0, LogicLaws.GroupH, false, 0xFFFF);
+                byte[] r189CfgMsk = LogicBlock.BuildConfig(1000000, 16384, 0, 0, 0, LogicLaws.GroupH, false, 0x0003);
+
+                // R189: (2) LogicTrigger Either-edge (↕), FindLast, and compiled fast mask matcher
+                var r189TrigWords = new uint[] { 0x00, 0x02, 0x03, 0x03, 0x02, 0x02 };
+                var r189TrigCap = new LogicCapture(r189TrigWords, 1000000.0, 7);
+                var r189Pat = new LogicPattern();
+                r189Pat.SetLane(0, LogicQualifier.Either);
+                r189Pat.SetLane(1, LogicQualifier.High);
+                int r189First = LogicTrigger.Find(r189TrigCap, r189Pat, 0);     // rising D0 while D1=1 @ idx 2
+                int r189Last = LogicTrigger.FindLast(r189TrigCap, r189Pat, 5);  // falling D0 while D1=1 @ idx 4
+                uint m1, m0, mR, mF, mE;
+                LogicTrigger.CompileMasks(r189Pat, 7, out m1, out m0, out mR, out mF, out mE);
+                bool r189CompHit = LogicTrigger.MatchesCompiled(0x02u, 0x03u, true, m1, m0, mR, mF, mE)
+                    && LogicTrigger.MatchesCompiled(0x03u, 0x02u, true, m1, m0, mR, mF, mE)
+                    && !LogicTrigger.MatchesCompiled(0x03u, 0x03u, true, m1, m0, mR, mF, mE);
+
+                // R189: (3) ProtocolEncoderEngine round-trip verification across ALL 11 protocols + 64-command queue
+                bool r189AllProtosDecode = true;
+                int[] r189AllTimers = { 1, 16, 17, 5 };
+                bool[] r189AllCap = { true, true, true, true };
+                foreach (EncoderProtocolKind pk in Enum.GetValues(typeof(EncoderProtocolKind)))
+                {
+                    string[] roles = ProtocolEncoderEngine.RolesFor(pk);
+                    int[] outs = new int[roles.Length];
+                    int[] tims = new int[roles.Length];
+                    bool[] caps = new bool[roles.Length];
+                    for (int r = 0; r < roles.Length; r++)
+                    {
+                        outs[r] = r;
+                        tims[r] = r189AllTimers[r];
+                        caps[r] = r189AllCap[r];
+                    }
+                    List<ProtocolQueueCommand> demoQ = ProtocolEncoderEngine.DefaultDemoQueue(pk);
+                    CompiledProtocolPlan cp = ProtocolEncoderEngine.Compile(
+                        pk, demoQ, ProtocolEncoderEngine.DefaultRateFor(pk),
+                        0, 0, 0, EncoderRepeatMode.SingleShot, 1, outs, tims, caps);
+                    Enf.OcsFFT.Core.Signals.Decoders.DecoderResult dr =
+                        ProtocolEncoderEngine.VerifyDecodeRoundTrip(cp, 0, 0, 0);
+                    if (dr == null || dr.Annotations.Count == 0)
+                    {
+                        r189AllProtosDecode = false;
+                    }
+                }
+                var r189Queue64 = new List<ProtocolQueueCommand>(64);
+                for (int q = 0; q < 64; q++)
+                {
+                    r189Queue64.Add(new ProtocolQueueCommand { Payload = "text:A", PostGapTicks = 4 });
+                }
+                CompiledProtocolPlan r189Plan64 = ProtocolEncoderEngine.Compile(
+                    EncoderProtocolKind.Uart, r189Queue64, 115200.0, 0, 0, 0,
+                    EncoderRepeatMode.BurstCount, 3, new[] { 0 }, new[] { 5 }, new[] { true });
+
+                SelfTest.Check(
+                    r189UnmaskedRuns.Count == 4096
+                    && r189MaskedRuns.Count == 1
+                    && r189MaskedRuns[0].Value == 4096
+                    && r189CfgMsk.Length == r189CfgDef.Length + 4
+                    && r189Pat.HasEdgeQualifier
+                    && r189First == 2
+                    && r189Last == 4
+                    && r189CompHit
+                    && r189AllProtosDecode
+                    && r189Plan64.SingleAtomicDmaBuffer
+                    && r189Plan64.Segments.Count == 1
+                    && r189Plan64.Segments[0].HardwareRepeatCount == 3,
+                    "R189: Masked RLE (4096->1 run on noisy disabled pins), Either-edge/FindLast/Compiled trigger, and 11-protocol + 64-cmd Timer+DMA encoder round-trip");
             }
         }
     }

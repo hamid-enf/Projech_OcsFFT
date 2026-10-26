@@ -84,6 +84,39 @@
                     Content="&#9881; Decoders &#9654;" Background="{DynamicResource Brush.Surface}" Foreground="{DynamicResource Brush.Text}" BorderBrush="{DynamicResource Brush.Border}"
                     ToolTip="Show / hide the decoder panel (the dock on the right — drag its splitter to size it)." />
         </Grid>
+
+        <!-- R189: Always-visible Per-Channel Visibility & Hardware RLE Mask Bar + Quick Trigger Bar -->
+        <Border x:Name="QuickChannelBar" DockPanel.Dock="Top" Margin="0,0,0,4" Padding="6,3"
+                Background="#181C26" BorderBrush="{DynamicResource Brush.Border}" BorderThickness="1" CornerRadius="3">
+            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="Ch:" VerticalAlignment="Center" Margin="0,0,5,0" FontSize="11" FontWeight="SemiBold"
+                           Foreground="{DynamicResource Brush.TextDim}"
+                           ToolTip="Click any Port H channel (D0..D6) to show/hide it immediately. Hidden channels collapse on the chart AND are masked in STM32 RLE compression + host math so noisy unused pins create zero wire/CPU overhead." />
+                <StackPanel x:Name="QuickChannelStrip" Orientation="Horizontal" VerticalAlignment="Center" />
+                <Rectangle Width="1" Height="16" Margin="6,0,6,0" VerticalAlignment="Center" Fill="{DynamicResource Brush.Border}" />
+                <Button x:Name="QuickPreset1Btn" Content="1ch" MinWidth="34" Height="22" Padding="5,0" Margin="0,0,3,0" FontSize="10.5"
+                        Click="OnQuickPreset1Ch" ToolTip="Show only D0 [PH8] (single-wire UART / 1-Wire / NEC-IR / PWM)." />
+                <Button x:Name="QuickPreset2Btn" Content="2ch" MinWidth="34" Height="22" Padding="5,0" Margin="0,0,3,0" FontSize="10.5"
+                        Click="OnQuickPreset2Ch" ToolTip="Show only D0..D1 [PH8, PH9] (2-wire I2C / SMBus / UART TX+RX)." />
+                <Button x:Name="QuickPreset3Btn" Content="3ch" MinWidth="34" Height="22" Padding="5,0" Margin="0,0,3,0" FontSize="10.5"
+                        Click="OnQuickPreset3Ch" ToolTip="Show only D0..D2 [PH8, PH9, PH11] (3-wire SPI / I2S)." />
+                <Button x:Name="QuickPresetActiveBtn" Content="Active" MinWidth="46" Height="22" Padding="6,0" Margin="0,0,3,0" FontSize="10.5"
+                        Click="OnQuickPresetActive" ToolTip="Keep ONLY channels that actually transitioned in the current/live capture (instantly hides flat idle lines)." />
+                <Button x:Name="QuickPresetAllBtn" Content="All 7" MinWidth="42" Height="22" Padding="6,0" FontSize="10.5"
+                        Click="OnQuickPresetAll7" ToolTip="Enable all 7 STM32H743 Port H inputs (D0..D6)." />
+
+                <Rectangle Width="1" Height="16" Margin="8,0,8,0" VerticalAlignment="Center" Fill="{DynamicResource Brush.Border}" />
+                <Button x:Name="QuickTriggerToggleBtn" Content="Trig: OFF" MinWidth="88" Height="22" Padding="7,0" Margin="0,0,4,0"
+                        FontFamily="Consolas" FontSize="10.5" Click="OnQuickTriggerToggle"
+                        ToolTip="Enable / disable hardware-streamed pattern &amp; edge trigger (X / 0 / 1 / ↑ / ↓ / ↕ across D0..D6)." />
+                <Button x:Name="QuickTriggerSetupBtn" Content="&#9881; Trig Setup" MinWidth="78" Height="22" Padding="6,0" Margin="0,0,4,0"
+                        FontSize="10.5" Click="OnOpenTriggerSetup"
+                        ToolTip="Expand the Capture &amp; Trigger configuration bar (D0..D6 levels/edges, Pre-trigger samples, Auto/Normal mode, and Live Trigger mode)." />
+                <Button x:Name="QuickTriggerClearBtn" Content="All X" MinWidth="40" Height="22" Padding="5,0"
+                        FontSize="10.5" Click="OnClearTriggerQualifiers"
+                        ToolTip="Reset all D0..D6 trigger qualifiers to X (don't care) and clear the T marker." />
+            </WrapPanel>
+        </Border>
         <!-- R170b (his verdict: «این پنل بالا زیادی شلوغ‌پلوغ به‌هم‌ریخته شده …
              ترتمیز و حرفه‌ای بچین»): the deck is THREE rows, each with ONE
              job — where the samples come from, when they start, and what you
@@ -200,23 +233,49 @@
 
                 </WrapPanel>
 
-                <!-- ROW 2 — TRIGGER QUALIFIERS: the 13 real hardware inputs
-                     (7 Port H: PH8, PH9, PH11..PH15 + 6 Port D: PD2..PD7;
-                     PH10 is TIM5_CH1 PWM output and excluded). -->
+                <!-- ROW 2 — TRIGGER QUALIFIERS (R189): the 7 real STM32H743 Port H inputs
+                     (D0..D6 = PH8, PH9, PH11..PH15; Port D is completely retired/disabled). -->
                 <WrapPanel Grid.Row="2" Margin="0,8,0,0">
                     <CheckBox x:Name="TriggerCheck" Content="trigger" VerticalAlignment="Center"
-                              ToolTip="Capture starts at the FIRST sample where the lane pattern matches. X = don't care, 0/1 = levels, ↑/↓ = edges (the capture's first sample is never an edge)." />
-                    <TextBlock Text="D0..D12:" Margin="10,0,6,0" VerticalAlignment="Center" FontSize="10"
+                              ToolTip="Arm digital pattern &amp; edge trigger across Port H (D0..D6). X = don't care, 0/1 = levels, ↑/↓/↕ = rising/falling/either edge (combinational AND across qualified channels)." />
+                    <TextBlock Text="D0..D6:" Margin="10,0,6,0" VerticalAlignment="Center" FontSize="10.5" FontWeight="SemiBold"
                                Foreground="{DynamicResource Brush.TextDim}" />
                     <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"
                                   MaxHeight="30" VerticalAlignment="Center"
-                                  ToolTip="One qualifier per real hardware lane (7 Port H + 6 Port D = 13 lanes): X = don't care, 0 / 1 = level, arrows = edge.">
+                                  ToolTip="7 real Port H hardware inputs (D0..D6 = PH8, PH9, PH11..PH15): X = don't care, 0 = Low, 1 = High, ↑ = Rising, ↓ = Falling, ↕ = Either edge.">
                         <StackPanel x:Name="TriggerLanes" Orientation="Horizontal" VerticalAlignment="Center" />
                     </ScrollViewer>
-                    <TextBlock Text="pre:" Margin="12,0,4,0" VerticalAlignment="Center" FontSize="11"
+                    <TextBlock Text="mode:" Margin="10,0,4,0" VerticalAlignment="Center" FontSize="11"
                                Foreground="{DynamicResource Brush.TextDim}" />
-                    <TextBox x:Name="TriggerPreBox" MinWidth="52" Text="0" VerticalAlignment="Center"
-                             ToolTip="Samples kept BEFORE the trigger match (0 = the old slice-from-the-match shape)." />
+                    <ComboBox x:Name="TriggerModeCombo" MinWidth="82" SelectedIndex="0" VerticalAlignment="Center"
+                              ToolTip="Auto = display free-running signal if trigger does not fire before timeout; Normal = wait strictly for trigger match and keep previous capture if timeout expires.">
+                        <ComboBoxItem Content="Auto" />
+                        <ComboBoxItem Content="Normal" />
+                    </ComboBox>
+                    <TextBlock Text="wait:" Margin="8,0,4,0" VerticalAlignment="Center" FontSize="11"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <ComboBox x:Name="TriggerTimeoutCombo" MinWidth="68" SelectedIndex="1" VerticalAlignment="Center"
+                              ToolTip="Maximum time Capture waits for a trigger match before rolling over (Auto) or stopping cleanly (Normal).">
+                        <ComboBoxItem Content="250 ms" />
+                        <ComboBoxItem Content="1 s" />
+                        <ComboBoxItem Content="3 s" />
+                        <ComboBoxItem Content="10 s" />
+                    </ComboBox>
+                    <TextBlock Text="live:" Margin="8,0,4,0" VerticalAlignment="Center" FontSize="11"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <ComboBox x:Name="LiveTriggerModeCombo" MinWidth="92" SelectedIndex="0" VerticalAlignment="Center"
+                              ToolTip="Behavior of ● Live when trigger is ticked: Align on T = stabilize repeating frames on the latest trigger match; Hold on T = single-shot auto-freeze ● Live the instant the trigger fires; Free Run = scroll normally.">
+                        <ComboBoxItem Content="Align on T" />
+                        <ComboBoxItem Content="Hold on T" />
+                        <ComboBoxItem Content="Free Run" />
+                    </ComboBox>
+                    <TextBlock Text="pre:" Margin="10,0,4,0" VerticalAlignment="Center" FontSize="11"
+                               Foreground="{DynamicResource Brush.TextDim}" />
+                    <TextBox x:Name="TriggerPreBox" MinWidth="54" Text="256" VerticalAlignment="Center"
+                             ToolTip="Pre-trigger history kept BEFORE the trigger match: enter sample count (e.g. 256) or percentage of depth (e.g. 25%)." />
+                    <Button x:Name="TriggerClearButton" Content="All X" MinWidth="44" Padding="6,1" Margin="6,0,0,0"
+                            Click="OnClearTriggerQualifiers" VerticalAlignment="Center"
+                            ToolTip="Reset all D0..D6 trigger qualifiers to X." />
                     <TextBlock x:Name="TriggerText" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="11"
                                FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" Text="untriggered" />
                 </WrapPanel>

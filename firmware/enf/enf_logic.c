@@ -109,6 +109,7 @@ void ENF_LogicDefaults(ENF_LogicConfig *cfg)
     cfg->pre_samples = 0u;
     cfg->groups = ENF_LOGIC_GROUP_BOTH;   /* R161: both ports by default */
     cfg->maxperf = 0u;
+    cfg->lane_mask = 0xFFFFu;             /* R189: all lanes active by default */
 }
 
 /* ---- the depth law (R163) --------------------------------------------- *
@@ -195,6 +196,15 @@ uint8_t ENF_LogicCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len)
             }
             next.maxperf = v[0];
             break;
+        case ENF_TAG_LOGIC_LANE_MASK:
+            if (entries[i].len != 2u) {
+                return ENF_ST_BAD_LEN;
+            }
+            next.lane_mask = (uint16_t)((uint16_t)v[0] | ((uint16_t)v[1] << 8));
+            if (next.lane_mask == 0u) {
+                return ENF_ST_PARAM;
+            }
+            break;
         default:
             /* the forward-compatible law: an unknown tag is skipped */
             break;
@@ -230,8 +240,29 @@ uint8_t ENF_LogicCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len)
     if (next.depth > ENF_LogicDepthMax(dev, next.groups)) {
         return ENF_ST_PARAM;
     }
+    /* R189: if an autonomous live stream is ALREADY armed and ONLY lane_mask
+     * changed, update the RLE bitmask in-place without disarming TIM4/DMA2 so
+     * toggling channel visibility mid-Live drops zero samples. */
+    if (dev->logic_armed != 0u
+        && next.rate_hz == dev->logic.rate_hz
+        && next.depth == dev->logic.depth
+        && next.trigger_mask == dev->logic.trigger_mask
+        && next.trigger_value == dev->logic.trigger_value
+        && next.pre_samples == dev->logic.pre_samples
+        && next.groups == dev->logic.groups
+        && next.maxperf == dev->logic.maxperf) {
+        dev->logic.lane_mask = next.lane_mask;
+        if (dev->port != NULL && dev->port->logic_set_lane_mask != NULL) {
+            dev->port->logic_set_lane_mask(dev->port->ctx, next.lane_mask);
+        }
+        return ENF_ST_OK;
+    }
     dev->logic = next;
+    if (dev->port != NULL && dev->port->logic_set_lane_mask != NULL) {
+        dev->port->logic_set_lane_mask(dev->port->ctx, next.lane_mask);
+    }
     dev->logic_armed = 0u;
+    dev->logic_push_mode = 0u;
     dev->logic_triggered = 0u;
     dev->logic_written = 0u;
     dev->logic_first = 0u;
@@ -265,6 +296,11 @@ uint16_t ENF_LogicEcho(const ENF_LogicConfig *cfg, uint8_t *out, uint16_t cap)
     o = (uint16_t)(o + ENF_Tlv(out + o, (uint16_t)(cap - o), ENF_TAG_LOGIC_PRE, value, 2u));
     value[0] = (uint8_t)(cfg->groups & 0xFFu);
     o = (uint16_t)(o + ENF_Tlv(out + o, (uint16_t)(cap - o), ENF_TAG_LOGIC_GROUP, value, 1u));
+    if (cfg->lane_mask != 0u && cfg->lane_mask != 0xFFFFu) {
+        value[0] = (uint8_t)(cfg->lane_mask & 0xFFu);
+        value[1] = (uint8_t)((cfg->lane_mask >> 8) & 0xFFu);
+        o = (uint16_t)(o + ENF_Tlv(out + o, (uint16_t)(cap - o), ENF_TAG_LOGIC_LANE_MASK, value, 2u));
+    }
     return o;
 }
 
@@ -285,6 +321,10 @@ uint8_t ENF_LogicArm(ENF_Device *dev)
     if (port == NULL || port->logic_start == NULL) {
         /* no engine on this build: SAY SO (the host locks its source) */
         return ENF_ST_UNSUPPORTED;
+    }
+    if (port->logic_set_lane_mask != NULL) {
+        port->logic_set_lane_mask(port->ctx,
+            dev->logic.lane_mask != 0u ? dev->logic.lane_mask : 0xFFFFu);
     }
     started = port->logic_start(port->ctx, dev->logic.rate_hz, dev->logic.depth,
                                 dev->logic.trigger_mask, dev->logic.trigger_value,
@@ -334,6 +374,10 @@ uint8_t ENF_LogicStreamArm(ENF_Device *dev)
     port = dev->port;
     if (port == NULL || port->logic_stream_start == NULL) {
         return ENF_ST_UNSUPPORTED;
+    }
+    if (port->logic_set_lane_mask != NULL) {
+        port->logic_set_lane_mask(port->ctx,
+            dev->logic.lane_mask != 0u ? dev->logic.lane_mask : 0xFFFFu);
     }
     started = port->logic_stream_start(port->ctx, dev->logic.rate_hz,
                                        dev->logic.depth, dev->logic.groups);
@@ -502,14 +546,16 @@ uint16_t ENF_LogicPackWord(uint16_t port_h, uint16_t port_d, uint16_t groups)
  * and a busy one costs two pairs per edge.
  *
  * Returns the pair count. `out_count` = the samples the block covers. */
-uint32_t ENF_LogicCompact(const uint16_t *words, uint32_t count,
-                          uint16_t *out_index, uint16_t *out_word,
-                          uint32_t cap_pairs, uint32_t *out_count,
-                          uint32_t *compacted)
+uint32_t ENF_LogicCompactMasked(const uint16_t *words, uint32_t count,
+                                uint16_t lane_mask,
+                                uint16_t *out_index, uint16_t *out_word,
+                                uint32_t cap_pairs, uint32_t *out_count,
+                                uint32_t *compacted)
 {
     uint32_t pairs = 0u;
     uint32_t i;
     uint16_t previous = 0u;
+    uint16_t eff_mask = (lane_mask != 0u) ? lane_mask : 0xFFFFu;
     int have = 0;
     if (out_count != NULL) {
         *out_count = count;
@@ -521,7 +567,7 @@ uint32_t ENF_LogicCompact(const uint16_t *words, uint32_t count,
         return 0u;
     }
     for (i = 0u; i < count; i++) {
-        uint16_t here = words[i];
+        uint16_t here = (uint16_t)(words[i] & eff_mask);
         if (have && here == previous) {
             continue;
         }
@@ -543,6 +589,16 @@ uint32_t ENF_LogicCompact(const uint16_t *words, uint32_t count,
         have = 1;
     }
     return pairs;
+}
+
+uint32_t ENF_LogicCompact(const uint16_t *words, uint32_t count,
+                          uint16_t *out_index, uint16_t *out_word,
+                          uint32_t cap_pairs, uint32_t *out_count,
+                          uint32_t *compacted)
+{
+    return ENF_LogicCompactMasked(words, count, 0xFFFFu,
+                                  out_index, out_word, cap_pairs,
+                                  out_count, compacted);
 }
 
 /* Build a block payload the host parses with LogicBlock.Parse:

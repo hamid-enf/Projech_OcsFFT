@@ -1476,6 +1476,50 @@ int main(void)
                   pairs == 1u && rle_samples == 24u && rle_wrd[0] == 0x01u
                   && (stub_dac1.CR & (DAC_CR_EN1 | (DAC_CR_EN1 << 16))) == (DAC_CR_EN1 | (DAC_CR_EN1 << 16)));
         }
+
+        /* R189: port-level active LA lane_mask RLE compaction + DMA_NORMAL finite burst + 2-timer sync start */
+        reset_stubs();
+        port->logic_set_lane_mask(NULL, 0x0001u); /* D0 only; D1..D6 noisy toggles ignored */
+        (void)port->logic_stream_start(NULL, 1000000u, 128u, ENF_LOGIC_GROUP_H);
+        {
+            uint8_t *m0 = (uint8_t *)stub_invalidate_hist[0];
+            for (k = 0u; k < 48u; k++) {
+                /* PH8 (bit 8 -> D0) = 1 steady; PH9..PH15 toggle wildly every tick */
+                m0[k] = (uint8_t)(0x01u | ((k & 1u) ? 0xFAu : 0x00u));
+            }
+            stub_dma2_stream4.CR &= ~DMA_SxCR_CT;
+            stub_dma2_stream4.NDTR = 64u - 48u;
+            pairs = port->logic_stream_peek_rle(NULL, rle_idx, rle_wrd, 16u, &rle_samples, &rle_dropped);
+            port->logic_stream_commit_rle(NULL, 48u);
+            port->logic_stop(NULL);
+            port->logic_set_lane_mask(NULL, 0xFFFFu);
+            check("r189: port_logic_set_lane_mask(0x0001) collapses 48 noisy multi-pin samples into 1 SDRAM RLE pair",
+                  pairs == 1u && rle_samples == 48u && rle_dropped == 0u && rle_wrd[0] == 0x01u);
+        }
+
+        reset_stubs();
+        {
+            /* 2-wire held start on PA8 (output 0, TIM1) + PB8 (output 4, TIM16), 2x finite burst */
+            uint32_t scl_tbl[4] = { 100u, 0u, 100u, 100u };
+            uint32_t sda_tbl[4] = { 100u, 0u, 0u,   100u };
+            int rc0 = port->pwm_pattern_apply_ex(NULL, 0u, scl_tbl, 4u, 0u, 99u, 0u, 0u, 2u, 1u);
+            int rc4 = port->pwm_pattern_apply_ex(NULL, 4u, sda_tbl, 4u, 0u, 99u, 0u, 0u, 2u, 1u);
+            uint8_t pre_cen = (uint8_t)(((TIM1->CR1 & TIM_CR1_CEN) != 0u) || ((TIM16->CR1 & TIM_CR1_CEN) != 0u));
+            uint8_t started = port->pwm_pattern_sync_start(NULL, (uint8_t)((1u << 0) | (1u << 4)));
+            uint8_t post_cen = (uint8_t)(((TIM1->CR1 & TIM_CR1_CEN) != 0u) && ((TIM16->CR1 & TIM_CR1_CEN) != 0u));
+            uint8_t run_before_done = port->pwm_pattern_is_running(NULL, 0u);
+            /* Simulate DMA_NORMAL completion (NDTR = 0) on Stream0 */
+            stub_dma2_stream0.NDTR = 0u;
+            uint8_t run_after_done = port->pwm_pattern_is_running(NULL, 0u);
+            (void)port->pwm_pattern_stop(NULL, 0u);
+            (void)port->pwm_pattern_stop(NULL, 4u);
+            check("r189: port_pwm_pattern_apply_ex arms DMA_NORMAL held at CNT=0, sync_start starts TIM1+TIM16 together, and NDTR=0 reaps slot",
+                  rc0 == 0 && rc4 == 0 && pre_cen == 0u
+                  && started == (uint8_t)((1u << 0) | (1u << 4))
+                  && post_cen == 1u
+                  && run_before_done == 1u
+                  && run_after_done == 0u);
+        }
     }
 
     printf("\nfirmware/enf port stub tests: %d/%d\n", g_pass, g_total);

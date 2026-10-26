@@ -37,7 +37,9 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>Rising edge (0 -> 1).</summary>
         Rising = 3,
         /// <summary>Falling edge (1 -> 0).</summary>
-        Falling = 4
+        Falling = 4,
+        /// <summary>R189: Either edge (0 -> 1 or 1 -> 0).</summary>
+        Either = 5
     }
 
     /// <summary>A trigger pattern: one optional qualifier per lane.</summary>
@@ -79,13 +81,15 @@ namespace Enf.OcsFFT.Core.Signals
         }
 
         /// <summary>True when any qualified lane wants an edge.</summary>
-        internal bool HasEdgeQualifier
+        public bool HasEdgeQualifier
         {
             get
             {
                 for (int i = 0; i < _lanes.Length; i++)
                 {
-                    if (_lanes[i] == LogicQualifier.Rising || _lanes[i] == LogicQualifier.Falling)
+                    if (_lanes[i] == LogicQualifier.Rising
+                        || _lanes[i] == LogicQualifier.Falling
+                        || _lanes[i] == LogicQualifier.Either)
                     {
                         return true;
                     }
@@ -145,6 +149,7 @@ namespace Enf.OcsFFT.Core.Signals
             // falling -> (prev & ~w & fall) == fall. First-match
             // semantics identical (the mirror's 2000-case equivalence).
             uint mustOne = 0, mustZero = 0, riseMask = 0, fallMask = 0;
+            uint eitherMask = 0;
             for (int lane = 0; lane < capture.LaneCount; lane++)
             {
                 LogicQualifier q = lanes[lane];
@@ -153,6 +158,7 @@ namespace Enf.OcsFFT.Core.Signals
                 else if (q == LogicQualifier.High) mustOne |= bit;
                 else if (q == LogicQualifier.Rising) riseMask |= bit;
                 else if (q == LogicQualifier.Falling) fallMask |= bit;
+                else if (q == LogicQualifier.Either) eitherMask |= bit;
             }
             uint[] words = capture.Words;
             uint prev = start > 0 ? words[start - 1] : 0;
@@ -162,13 +168,97 @@ namespace Enf.OcsFFT.Core.Signals
                 if ((w & mustOne) == mustOne
                     && (w & mustZero) == 0
                     && (~prev & w & riseMask) == riseMask
-                    && (prev & ~w & fallMask) == fallMask)
+                    && (prev & ~w & fallMask) == fallMask
+                    && ((prev ^ w) & eitherMask) == eitherMask)
                 {
                     return s;
                 }
                 prev = w;
             }
             return -1;
+        }
+
+        /// <summary>R189: find the LAST matching sample across the whole capture.</summary>
+        public static int FindLast(LogicCapture capture, LogicPattern pattern)
+        {
+            if (capture == null) throw new ArgumentNullException("capture");
+            return FindLast(capture, pattern, 0, capture.SampleCount - 1);
+        }
+
+        /// <summary>R189: find the LAST matching sample at or below <paramref name="maxIndex"/>.</summary>
+        public static int FindLast(LogicCapture capture, LogicPattern pattern, int maxIndex)
+        {
+            return FindLast(capture, pattern, 0, maxIndex);
+        }
+
+        /// <summary>R189: find the LAST matching sample at or below <paramref name="maxIndex"/>
+        /// (with at least <paramref name="minIndex"/> pre-samples before it) so oscilloscope-style
+        /// Live Triggered mode ("Align on T") locks cleanly onto the freshest trigger event.</summary>
+        public static int FindLast(LogicCapture capture, LogicPattern pattern, int minIndex, int maxIndex)
+        {
+            if (capture == null) throw new ArgumentNullException("capture");
+            if (pattern == null) throw new ArgumentNullException("pattern");
+            if (pattern.IsEmpty) return -1;
+            int n = capture.SampleCount;
+            if (n <= 0) return -1;
+            int lo = Math.Max(0, minIndex);
+            if (pattern.HasEdgeQualifier && lo == 0) lo = 1;
+            int hi = Math.Min(n - 1, maxIndex);
+            if (hi < lo) return -1;
+
+            uint mustOne, mustZero, riseMask, fallMask, eitherMask;
+            CompileMasks(pattern, capture.LaneCount,
+                out mustOne, out mustZero, out riseMask, out fallMask, out eitherMask);
+            uint[] words = capture.Words;
+            for (int s = hi; s >= lo; s--)
+            {
+                uint w = words[s];
+                uint prev = s > 0 ? words[s - 1] : w;
+                if (MatchesCompiled(prev, w, s > 0, mustOne, mustZero, riseMask, fallMask, eitherMask))
+                {
+                    return s;
+                }
+            }
+            return -1;
+        }
+
+        /// <summary>R189: compile a pattern into 5 bitmasks once for zero-allocation streaming trigger scans.</summary>
+        public static void CompileMasks(LogicPattern pattern, int laneCount,
+            out uint mustOne, out uint mustZero, out uint riseMask, out uint fallMask, out uint eitherMask)
+        {
+            mustOne = 0;
+            mustZero = 0;
+            riseMask = 0;
+            fallMask = 0;
+            eitherMask = 0;
+            if (pattern == null) return;
+            LogicQualifier[] lanes = pattern.Lanes;
+            int cap = Math.Min(laneCount, lanes.Length);
+            for (int lane = 0; lane < cap; lane++)
+            {
+                LogicQualifier q = lanes[lane];
+                uint bit = 1u << lane;
+                if (q == LogicQualifier.Low) mustZero |= bit;
+                else if (q == LogicQualifier.High) mustOne |= bit;
+                else if (q == LogicQualifier.Rising) riseMask |= bit;
+                else if (q == LogicQualifier.Falling) fallMask |= bit;
+                else if (q == LogicQualifier.Either) eitherMask |= bit;
+            }
+        }
+
+        /// <summary>R189: O(1) single-sample match against precompiled trigger bitmasks.</summary>
+        public static bool MatchesCompiled(uint prev, uint cur, bool hasPrev,
+            uint mustOne, uint mustZero, uint riseMask, uint fallMask, uint eitherMask)
+        {
+            if ((riseMask != 0u || fallMask != 0u || eitherMask != 0u) && !hasPrev)
+            {
+                return false;
+            }
+            return (cur & mustOne) == mustOne
+                && (cur & mustZero) == 0u
+                && (~prev & cur & riseMask) == riseMask
+                && (prev & ~cur & fallMask) == fallMask
+                && ((prev ^ cur) & eitherMask) == eitherMask;
         }
     }
 }

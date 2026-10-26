@@ -124,6 +124,12 @@ namespace Enf.OcsFFT.Charting.Views
         // the rail, the pan clamp) reads the mapping helpers — never a
         // LaneStep multiply again.
         private readonly double[] _lanePitch = new double[LaneCount];
+        private readonly bool[] _laneVisible = new bool[LaneCount];
+
+        /// <summary>R189: when true, hidden lanes collapse to zero vertical
+        /// pitch on both the waveform field and the left rail so enabled
+        /// channels expand cleanly to fill the chart without empty gaps.</summary>
+        public bool CompactHiddenLanes { get; set; }
         private readonly int[] _order = new int[LaneCount];   // _order[position] = lane; position 0 = TOP
         // The last AppendStream chunk (the finite-capture law) — a remap
         // re-emits it at the SAME t0; the LA's captures are single chunks.
@@ -219,6 +225,7 @@ namespace Enf.OcsFFT.Charting.Views
             for (int i = 0; i < LaneCount; i++)
             {
                 _lanePitch[i] = LaneStep;
+                _laneVisible[i] = true;
                 _order[i] = i;
                 _laneEdges[i] = new List<double>();
                 _fastLaneEvents[i] = new List<int>();
@@ -380,16 +387,25 @@ namespace Enf.OcsFFT.Charting.Views
         // sums the pitches of the lanes ABOVE it. The waveform is the
         // slot's lower half, the band home its upper half.
         // ==================================================================
+        private double EffectiveLanePitch(int lane)
+        {
+            if (CompactHiddenLanes && lane >= 0 && lane < LaneCount && !_laneVisible[lane])
+            {
+                return 0.0;
+            }
+            return _lanePitch[lane];
+        }
+
         private double LaneFieldSpan()
         {
             double sum = 0;
-            for (int p = 0; p < LaneCount; p++) sum += _lanePitch[_order[p]];
-            return sum;
+            for (int p = 0; p < LaneCount; p++) sum += EffectiveLanePitch(_order[p]);
+            return Math.Max(LanePitchMin, sum);
         }
 
         private double LaneAmpOf(int lane)
         {
-            return _lanePitch[lane] * 0.5;
+            return EffectiveLanePitch(lane) * 0.5;
         }
 
         private double LaneBaseY(int lane)
@@ -399,10 +415,11 @@ namespace Enf.OcsFFT.Charting.Views
             for (int p = 0; p < LaneCount; p++)
             {
                 int l = _order[p];
-                if (l == lane) return span - below - _lanePitch[lane];
-                below += _lanePitch[l];
+                double lp = EffectiveLanePitch(l);
+                if (l == lane) return span - below - lp;
+                below += lp;
             }
-            return span - _lanePitch[lane];
+            return span - EffectiveLanePitch(lane);
         }
 
         private int LanePositionOf(int lane)
@@ -449,6 +466,18 @@ namespace Enf.OcsFFT.Charting.Views
             {
                 if (box != null) box.Y2 = span;   // D-6: the glass keeps covering the whole stack
             }
+            if (_triggerText != null)
+            {
+                _triggerText.Y1 = span - 1.5;
+            }
+            if (_dataEndBand != null)
+            {
+                _dataEndBand.Y2 = span;
+            }
+            if (_dataEndText != null)
+            {
+                _dataEndText.Y1 = span - 2.0;
+            }
             RenderBandsForViewport();
             UpdateNavRegion();
             RebuildRailLayout();
@@ -468,7 +497,7 @@ namespace Enf.OcsFFT.Charting.Views
             {
                 int lane = _order[p];
                 LaneRailGrid.RowDefinitions.Add(
-                    new RowDefinition { Height = new GridLength(_lanePitch[lane], GridUnitType.Star) });
+                    new RowDefinition { Height = new GridLength(EffectiveLanePitch(lane), GridUnitType.Star) });
                 var chipBrush = new SolidColorBrush(OverviewLaneColors[lane]);
                 chipBrush.Freeze();
                 var chip = new System.Windows.Shapes.Ellipse
@@ -579,6 +608,12 @@ namespace Enf.OcsFFT.Charting.Views
                         ? (_lanePortTooltips[lane] + "\n" + defaultTip)
                         : defaultTip
                 };
+                bool laneVis = _laneVisible[lane];
+                row.Opacity = laneVis ? 1.0 : 0.3;
+                if (CompactHiddenLanes && !laneVis)
+                {
+                    row.Visibility = Visibility.Collapsed;
+                }
                 _railRow[lane] = row;   // R219: SetVisibleLanes dims it with its lane
                 Grid.SetRow(row, p);   // position p (0 = the TOP of the stack)
                 // D-4: LEFT-drag on the row reorders the stack (the state
@@ -604,6 +639,7 @@ namespace Enf.OcsFFT.Charting.Views
                     HorizontalAlignment = HorizontalAlignment.Stretch,
                     Background = System.Windows.Media.Brushes.Transparent,
                     Cursor = Cursors.SizeNS,
+                    Visibility = (CompactHiddenLanes && !laneVis) ? Visibility.Collapsed : Visibility.Visible,
                     ToolTip = "Drag to resize this channel (4..24)."
                 };
                 Grid.SetRow(grip, p);
@@ -649,9 +685,15 @@ namespace Enf.OcsFFT.Charting.Views
             {
                 int lane = _order[p];
                 if (p >= LaneRailGrid.RowDefinitions.Count) break;
+                double lp = EffectiveLanePitch(lane);
+                if (lp <= 0.0)
+                {
+                    LaneRailGrid.RowDefinitions[p].Height = new GridLength(0);
+                    continue;
+                }
                 double below = 0;
-                for (int q = 0; q < p; q++) below += _lanePitch[_order[q]];
-                double slotBottom = span - below - _lanePitch[lane];
+                for (int q = 0; q < p; q++) below += EffectiveLanePitch(_order[q]);
+                double slotBottom = span - below - lp;
                 double top = span - below;
                 double visibleTop = Math.Min(top, yMax);
                 double visibleBottom = Math.Max(slotBottom, yMin);
@@ -746,24 +788,32 @@ namespace Enf.OcsFFT.Charting.Views
                 {
                     double yVal = PixelToYUnits(yPx, yMin, yMax);
                     double below = 0.0;
+                    int lastVisible = -1;
                     for (int p = 0; p < LaneCount; p++)
                     {
+                        double lp = EffectiveLanePitch(_order[p]);
+                        if (lp <= 0.0) continue;
+                        lastVisible = p;
                         double top = span - below;
-                        double bottom = top - _lanePitch[_order[p]];
+                        double bottom = top - lp;
                         if (yVal >= bottom) return p;
-                        below += _lanePitch[_order[p]];
+                        below += lp;
                     }
-                    return LaneCount - 1;
+                    return lastVisible >= 0 ? lastVisible : (LaneCount - 1);
                 }
             }
             double acc = 0;
+            int fallbackVisible = -1;
             for (int p = 0; p < LaneCount; p++)
             {
-                double slotH = _lanePitch[_order[p]] / span * LaneRail.ActualHeight;
+                double lp = EffectiveLanePitch(_order[p]);
+                if (lp <= 0.0) continue;
+                fallbackVisible = p;
+                double slotH = lp / span * LaneRail.ActualHeight;
                 if (yPx < acc + slotH) return p;
                 acc += slotH;
             }
-            return LaneCount - 1;
+            return fallbackVisible >= 0 ? fallbackVisible : (LaneCount - 1);
         }
 
         /// <summary>D-4: the decoder badge — the protocol name sits ON its
@@ -1096,6 +1146,12 @@ namespace Enf.OcsFFT.Charting.Views
                     BeginStream(100000);
                     series = (XyDataSeries<double, double>)_lanes[lane].DataSeries;
                 }
+                if (CompactHiddenLanes && !_laneVisible[lane])
+                {
+                    series.Clear();
+                    _hasLastLevel[lane] = false;
+                    continue;
+                }
 
                 double baseY = LaneBaseY(lane);   // D-4: the variable-pitch field
                 double ampY = LaneAmpOf(lane);
@@ -1370,6 +1426,15 @@ namespace Enf.OcsFFT.Charting.Views
                         _fastLanePointEst[lane] = 3; // start anchor + leading step headroom + end anchor
                     }
                     uint exactTrackMask = (1u << LaneCount) - 1u;
+                    if (CompactHiddenLanes)
+                    {
+                        uint visMask = 0u;
+                        for (int lane = 0; lane < LaneCount; lane++)
+                        {
+                            if (_laneVisible[lane]) visMask |= (1u << lane);
+                        }
+                        exactTrackMask &= visMask;
+                    }
                     int seamCur = seamStartIdx;
                     uint prevW = words[w0] & exactTrackMask;
 
@@ -1457,6 +1522,13 @@ namespace Enf.OcsFFT.Charting.Views
             for (int lane = 0; lane < LaneCount; lane++)
             {
                 _laneEdges[lane].Clear();   // rebuilt from THIS pass — EXACT, pooled or not
+                if (CompactHiddenLanes && !_laneVisible[lane])
+                {
+                    var hiddenSeries = _lanes[lane].DataSeries as XyDataSeries<double, double>;
+                    if (hiddenSeries != null) hiddenSeries.Clear();
+                    _hasLastLevel[lane] = false;
+                    continue;
+                }
                 double baseY = LaneBaseY(lane);
                 double ampY = LaneAmpOf(lane);
                 int firstLevel = LevelOf(words[w0], lane);
@@ -2006,13 +2078,31 @@ namespace Enf.OcsFFT.Charting.Views
         /// map[k] = line Dk visible; null = all visible.</summary>
         public void SetVisibleLanes(bool[] map)
         {
+            bool changed = false;
             for (int i = 0; i < LaneCount; i++)
             {
                 bool visible = map == null || i >= map.Length || map[i];
+                if (_laneVisible[i] != visible) changed = true;
+                _laneVisible[i] = visible;
                 _lanes[i].Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
                 if (_railRow[i] != null)
                 {
                     _railRow[i].Opacity = visible ? 1.0 : 0.3;   // R237: the rail dims with its lane
+                    if (CompactHiddenLanes)
+                    {
+                        _railRow[i].Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+                    }
+                }
+            }
+            if (CompactHiddenLanes && changed)
+            {
+                RemapLanes();
+                double span = LaneFieldSpan();
+                var yAxis = Chart != null ? Chart.YAxis as NumericAxis : null;
+                if (yAxis != null)
+                {
+                    yAxis.VisibleRangeLimit = new DoubleRange(0, span);
+                    ApplyLaneRange(0.0, span);
                 }
             }
         }
@@ -2195,7 +2285,8 @@ namespace Enf.OcsFFT.Charting.Views
             // SAME pitch/amplitude as the traces, or a band for lane 0 would
             // land on lane ~11's slot (the old *2 pitch escaped the geometry
             // change; caught while writing the R238 card).
-            double pitch = _lanePitch[band.Lane];   // D-4: the band home scales with the lane
+            double pitch = EffectiveLanePitch(band.Lane);   // D-4: the band home scales with the lane
+            if (pitch <= 0.0) return;
             double baseY = LaneBaseY(band.Lane);
             Color color = band.IsError ? BandErrorColor : band.Color;
             var box = new BoxAnnotation
@@ -2245,6 +2336,7 @@ namespace Enf.OcsFFT.Charting.Views
         {
             // R153/R154: the END marker dies with the data it marked.
             ClearDataEnd();
+            ClearTriggerMarker();
             for (int i = 0; i < LaneCount; i++)
             {
                 _lanes[i].DataSeries = null;
@@ -2644,7 +2736,8 @@ namespace Enf.OcsFFT.Charting.Views
             for (int p = 0; p < LaneCount; p++)
             {
                 int l = _order[p];
-                double pitch = _lanePitch[l];
+                double pitch = EffectiveLanePitch(l);
+                if (pitch <= 0.0) continue;
                 if (yUnits >= span - below - pitch && yUnits <= span - below) { lane = l; break; }
                 below += pitch;
             }
@@ -3080,6 +3173,64 @@ namespace Enf.OcsFFT.Charting.Views
             if (_dataEndBand != null) { Chart.Annotations.Remove(_dataEndBand); _dataEndBand = null; }
             if (_dataEndText != null) { Chart.Annotations.Remove(_dataEndText); _dataEndText = null; }
             _dataEndSeconds = 0;
+        }
+
+        // ==================================================================
+        // R189: Trigger Marker ("T") — vertical dashed amber marker + top badge
+        // marking the exact sample timestamp where the trigger pattern fired.
+        // ==================================================================
+        private VerticalLineAnnotation _triggerLine;
+        private TextAnnotation _triggerText;
+
+        public void SetTriggerMarker(double? timeSeconds, string label = "T")
+        {
+            if (!timeSeconds.HasValue
+                || double.IsNaN(timeSeconds.Value)
+                || double.IsInfinity(timeSeconds.Value)
+                || timeSeconds.Value < 0.0)
+            {
+                ClearTriggerMarker();
+                return;
+            }
+            double tSec = timeSeconds.Value;
+            string badge = string.IsNullOrEmpty(label) ? "T" : label;
+            if (_triggerLine == null)
+            {
+                _triggerLine = new VerticalLineAnnotation
+                {
+                    IsEditable = false,
+                    Stroke = new SolidColorBrush(Color.FromRgb(0xFF, 0xB7, 0x4D)),
+                    StrokeThickness = 1.6,
+                    StrokeDashArray = new DoubleCollection(new double[] { 5, 3 }),
+                    ShowLabel = false
+                };
+                Chart.Annotations.Add(_triggerLine);
+            }
+            _triggerLine.X1 = tSec;
+            if (_triggerText == null)
+            {
+                _triggerText = new TextAnnotation
+                {
+                    HorizontalAnchorPoint = HorizontalAnchorPoint.Left,
+                    VerticalAnchorPoint = VerticalAnchorPoint.Top,
+                    FontFamily = new FontFamily("Consolas"),
+                    FontSize = 10.5,
+                    FontWeight = FontWeights.Bold,
+                    Background = new SolidColorBrush(Color.FromArgb(0xC8, 0x26, 0x1A, 0x08)),
+                    Padding = new Thickness(4, 1, 4, 1),
+                    Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0xD5, 0x4F))
+                };
+                Chart.Annotations.Add(_triggerText);
+            }
+            _triggerText.X1 = tSec;
+            _triggerText.Y1 = LaneFieldSpan() - 1.5;
+            _triggerText.Text = badge;
+        }
+
+        public void ClearTriggerMarker()
+        {
+            if (_triggerLine != null) { Chart.Annotations.Remove(_triggerLine); _triggerLine = null; }
+            if (_triggerText != null) { Chart.Annotations.Remove(_triggerText); _triggerText = null; }
         }
 
         /// <summary>The clamp: a view may start at 0 and may end at the

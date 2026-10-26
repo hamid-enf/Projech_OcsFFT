@@ -179,14 +179,25 @@ namespace Enf.OcsFFT.Core.Signals
         /// every change, with the offset counted INSIDE the block.</summary>
         public static List<KeyValuePair<ushort, ushort>> Compact(ushort[] words)
         {
+            return CompactMasked(words, 0xFFFF);
+        }
+
+        /// <summary>R189: active-lane-masked RLE compaction (mirrors firmware
+        /// ENF_LogicCompactMasked so toggling disabled lanes never fracture runs).</summary>
+        public static List<KeyValuePair<ushort, ushort>> CompactMasked(ushort[] words, ushort laneMask)
+        {
             var pairs = new List<KeyValuePair<ushort, ushort>>();
             if (words == null || words.Length == 0) return pairs;
-            pairs.Add(new KeyValuePair<ushort, ushort>(0, words[0]));
+            ushort mask = laneMask != 0 ? laneMask : (ushort)0xFFFF;
+            ushort prev = (ushort)(words[0] & mask);
+            pairs.Add(new KeyValuePair<ushort, ushort>(0, prev));
             for (int i = 1; i < words.Length; i++)
             {
-                if (words[i] != words[i - 1])
+                ushort here = (ushort)(words[i] & mask);
+                if (here != prev)
                 {
-                    pairs.Add(new KeyValuePair<ushort, ushort>((ushort)i, words[i]));
+                    pairs.Add(new KeyValuePair<ushort, ushort>((ushort)i, here));
+                    prev = here;
                 }
             }
             return pairs;
@@ -229,6 +240,15 @@ namespace Enf.OcsFFT.Core.Signals
         public static byte[] BuildConfig(int rateHz, int depth, ushort triggerMask,
             ushort triggerValue, ushort preSamples, int groups, bool maxPerf)
         {
+            return BuildConfig(rateHz, depth, triggerMask, triggerValue, preSamples,
+                groups, maxPerf, 0xFFFF);
+        }
+
+        /// <summary>R189: SET_LOGIC builder with optional active RLE lane_mask
+        /// (TLV 0x5A, omitted when 0xFFFF so canonical frames stay byte-exact).</summary>
+        public static byte[] BuildConfig(int rateHz, int depth, ushort triggerMask,
+            ushort triggerValue, ushort preSamples, int groups, bool maxPerf, ushort laneMask)
+        {
             string refusal = LogicLaws.ExplainMode(rateHz, depth, triggerMask, triggerValue,
                 preSamples, groups, maxPerf);
             if (refusal.Length != 0)
@@ -253,6 +273,12 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 payload.Add(0x58); payload.Add(1);      // R187: inline TagLogicMaxPerf = 1
                 payload.Add(1);
+            }
+            if (laneMask != 0 && laneMask != 0xFFFF)
+            {
+                payload.Add(0x5A); payload.Add(2);      // R189: active RLE lane bitmask
+                payload.Add((byte)(laneMask & 0xFF));
+                payload.Add((byte)((laneMask >> 8) & 0xFF));
             }
             return payload.ToArray();
         }

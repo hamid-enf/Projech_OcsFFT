@@ -708,11 +708,12 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
                 }
             }
             for (m = 0u; m < ENF_PWM_OUTPUT_COUNT; m++) {
-                if (dev->pwm.pat[m].running != 0u) {
+                if (dev->pwm.pat[m].running != 0u || dev->pwm.pat[m].hold_start != 0u) {
                     if (dev->port != NULL && dev->port->pwm_pattern_stop != NULL) {
                         (void)dev->port->pwm_pattern_stop(dev->port->ctx, m);
                     }
                     dev->pwm.pat[m].running = 0u;
+                    dev->pwm.pat[m].hold_start = 0u;
                 }
             }
             if (dev->port != NULL && dev->port->logic_maxperf != NULL) {
@@ -818,8 +819,11 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         if (words_read == 0u) {
             return ENF_ST_PARAM;
         }
-        pairs = (uint16_t)ENF_LogicCompact(words_scan, words_read, idx, wrd,
-                                           pairs_wanted, &samples, &compacted);
+        pairs = (uint16_t)(dev->logic.lane_mask == 0xFFFFu
+            ? ENF_LogicCompact(words_scan, words_read,
+                               idx, wrd, pairs_wanted, &samples, &compacted)
+            : ENF_LogicCompactMasked(words_scan, words_read, dev->logic.lane_mask,
+                                     idx, wrd, pairs_wanted, &samples, &compacted));
         blk = ENF_LogicBlock(dev->logic_block_seq++,
                              (uint8_t)(compacted ? ENF_LOGIC_FLAG_RLE : 0u),
                              from, samples, dev->logic.rate_hz,
@@ -906,8 +910,9 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         if (words_read == 0u) {
             break;
         }
-        pairs = (uint16_t)ENF_LogicCompact(stream_scan, words_read, idx, wrd,
-                                           pairs_wanted, &samples, &compacted);
+        pairs = (uint16_t)ENF_LogicCompactMasked(
+            stream_scan, words_read, dev->logic.lane_mask,
+            idx, wrd, pairs_wanted, &samples, &compacted);
         first_idx = dev->logic_written;
         blk = ENF_LogicBlock(dev->logic_block_seq++,
                              (uint8_t)(compacted ? ENF_LOGIC_FLAG_RLE : 0u),
@@ -922,6 +927,17 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
         }
         dev->logic_written += samples;
         o = (uint16_t)(o + blk);
+        break;
+    }
+
+    case ENF_CMD_PWM_SYNC_START: {
+        uint8_t started_mask = 0u;
+        uint8_t sync_st = ENF_PwmSyncStartCommand(dev, payload, len, &started_mask);
+        if (sync_st != ENF_ST_OK) {
+            return sync_st;
+        }
+        dev->cache_valid = 0u;
+        b[o++] = started_mask;
         break;
     }
 

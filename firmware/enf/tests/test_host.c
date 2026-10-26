@@ -294,7 +294,8 @@ static ENF_Port mock_port = {
     NULL,                         /* R184: vref_measure_uv optional hook */
     NULL,                         /* R185: engine_set_pacing optional hook */
     NULL, NULL, NULL,             /* R185: logic_stream_* optional hooks */
-    NULL, NULL                    /* R186: logic_stream_peek/commit_rle hooks */
+    NULL, NULL,                   /* R186: logic_stream_peek/commit_rle hooks */
+    NULL, NULL, NULL, NULL        /* R189: lane_mask / pat_ex / sync hooks */
 };
 
 static uint32_t mock_vref_uv_ret = 3284000u;
@@ -302,6 +303,41 @@ static uint32_t mock_vref_measure(void *ctx)
 {
     (void)ctx;
     return mock_vref_uv_ret;
+}
+
+static uint16_t mock_lane_mask_seen = 0xFFFFu;
+static void mock_logic_set_lane_mask(void *ctx, uint16_t lane_mask)
+{
+    (void)ctx;
+    mock_lane_mask_seen = lane_mask;
+}
+
+static uint16_t mock_pat_ex_repeat = 0u;
+static uint8_t  mock_pat_ex_hold = 0u;
+static uint8_t  mock_pat_sync_mask = 0u;
+static uint8_t  mock_pat_running_flag = 1u;
+static int mock_pat_apply_ex(void *ctx, uint8_t output, const uint32_t *table,
+                             uint16_t points, uint16_t psc, uint32_t arr,
+                             uint8_t dtg, uint8_t invert,
+                             uint16_t repeat_count, uint8_t hold_start)
+{
+    mock_pat_ex_repeat = repeat_count;
+    mock_pat_ex_hold = hold_start;
+    mock_pat_running_flag = hold_start ? 0u : 1u;
+    return mock_pat_apply(ctx, output, table, points, psc, arr, dtg, invert);
+}
+static uint8_t mock_pat_sync_start(void *ctx, uint8_t output_mask)
+{
+    (void)ctx;
+    mock_pat_sync_mask = output_mask;
+    mock_pat_running_flag = 1u;
+    return output_mask;
+}
+static uint8_t mock_pat_is_running(void *ctx, uint8_t output)
+{
+    (void)ctx;
+    (void)output;
+    return mock_pat_running_flag;
 }
 
 static uint8_t  mock_adc_shared_tim6 = 99u;
@@ -2660,7 +2696,7 @@ int main(void)
                 NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL, NULL
+                NULL, NULL, NULL, NULL, NULL, NULL
             };
             dev_reset();
             dev.port = &no_logic_port;
@@ -2820,7 +2856,7 @@ int main(void)
                 NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL, NULL
+                NULL, NULL, NULL, NULL, NULL, NULL
             };
             uint8_t c[12];
             uint16_t k = 0;
@@ -2846,7 +2882,7 @@ int main(void)
                 NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL, NULL
+                NULL, NULL, NULL, NULL, NULL, NULL
             };
             dev_reset();
             refusing_port.logic_start = mock_logic_start_refusing;
@@ -3163,6 +3199,98 @@ int main(void)
                   && dev.logic.maxperf == 1u
                   && dev.logic.rate_hz == 20000000u
                   && dev.logic.groups == ENF_LOGIC_GROUP_H);
+            dev_reset();
+        }
+
+        {   /* R189: ENF_TAG_LOGIC_LANE_MASK (0x5A) RLE compaction + live update,
+             *       ENF_TAG_PAT_REPEAT (0x5B), ENF_TAG_PAT_HOLD (0x5C),
+             *       and ENF_CMD_PWM_SYNC_START (0x23) */
+            ENF_Port r189_port = mock_port;
+            uint8_t cfg_d0_only[] = {
+                ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_H,
+                ENF_TAG_LOGIC_LANE_MASK, 2u, 0x01u, 0x00u /* D0 only */
+            };
+            uint8_t cfg_d0_d1[] = {
+                ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_H,
+                ENF_TAG_LOGIC_LANE_MASK, 2u, 0x03u, 0x00u /* D0 + D1 */
+            };
+            uint8_t blk_req[] = { 0u, 0u, 0u, 0u, 240u, 0u };
+            uint8_t pat_plan[] = {
+                ENF_TAG_PWM_OUTPUT, 1u, 0u,
+                ENF_TAG_PWM_ENABLE, 1u, 1u,
+                ENF_TAG_PWM_PSC,    2u, 0u, 0u,
+                ENF_TAG_PWM_ARR,    4u, 99u, 0u, 0u, 0u,
+                ENF_TAG_PAT_POINTS, 2u, 4u, 0u,
+                ENF_TAG_PAT_REPEAT, 2u, 3u, 0u, /* 3x finite burst */
+                ENF_TAG_PAT_HOLD,   1u, 1u      /* held start */
+            };
+            uint8_t pat_data[4u + 4u * 4u];
+            uint8_t sync_mask = 0x01u;
+            uint16_t k;
+
+            r189_port.logic_set_lane_mask = mock_logic_set_lane_mask;
+            r189_port.logic_stream_start = mock_logic_stream_start;
+            r189_port.pwm_pattern_apply_ex = mock_pat_apply_ex;
+            r189_port.pwm_pattern_sync_start = mock_pat_sync_start;
+            r189_port.pwm_pattern_is_running = mock_pat_is_running;
+
+            dev_reset();
+            dev.port = &r189_port;
+            mock_lane_mask_seen = 0xFFFFu;
+
+            /* D0 stays steady HIGH (0x01) while disabled D1..D6 toggle every sample */
+            mock_logic_count = 120u;
+            for (k = 0u; k < 120u; k++) {
+                mock_logic_words[k] = (uint16_t)(0x01u | ((k & 1u) ? 0x7Eu : 0x00u));
+            }
+            feed_cmd(ENF_CMD_SET_LOGIC, 220, cfg_d0_only, sizeof(cfg_d0_only));
+            feed_cmd(ENF_CMD_LOGIC_ARM, 221, NULL, 0u);
+            feed_cmd(ENF_CMD_LOGIC_BLOCK, 222, blk_req, sizeof(blk_req));
+            check("r189: lane_mask=0x0001 masks noisy D1..D6 toggles into 1 clean RLE pair across all 120 samples",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && mock_lane_mask_seen == 0x0001u
+                  && (uint16_t)(dev.resp_body[15] | (dev.resp_body[16] << 8)) == 1u
+                  && (uint32_t)(dev.resp_body[7] | (dev.resp_body[8] << 8)) == 120u
+                  && (uint16_t)(dev.resp_body[19] | (dev.resp_body[20] << 8)) == 0x01u);
+            feed_cmd(ENF_CMD_LOGIC_STOP, 223, NULL, 0u);
+
+            /* Live stream in-place lane_mask update keeps logic_armed=1 */
+            feed_cmd(ENF_CMD_LOGIC_STREAM_ARM, 224, NULL, 0u);
+            feed_cmd(ENF_CMD_SET_LOGIC, 225, cfg_d0_d1, sizeof(cfg_d0_d1));
+            check("r189: changing only lane_mask while stream is armed updates mask in-place without disarming",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.logic_armed == 1u
+                  && dev.logic.lane_mask == 0x0003u
+                  && mock_lane_mask_seen == 0x0003u);
+            feed_cmd(ENF_CMD_LOGIC_STOP, 226, NULL, 0u);
+
+            /* Pattern finite repeat (3x) + held start + PWM_SYNC_START + completion reap */
+            memset(pat_data, 0, sizeof(pat_data));
+            pat_data[0] = 0u; /* output 0 */
+            pat_data[2] = 4u; /* 4 words */
+            pat_data[4]  = 100u; /* idle HIGH */
+            pat_data[8]  = 0u;   /* start bit LOW */
+            pat_data[12] = 100u; /* data bit HIGH */
+            pat_data[16] = 100u; /* stop/idle HIGH */
+            feed_cmd(ENF_CMD_SET_PWM_PATTERN, 227, pat_plan, sizeof(pat_plan));
+            feed_cmd(ENF_CMD_SET_PWM_PATTERN_DATA, 228, pat_data, sizeof(pat_data));
+            check("r189: SET_PWM_PATTERN accepts repeat=3, hold=1 and arms halted (running=0 until sync)",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && mock_pat_ex_repeat == 3u
+                  && mock_pat_ex_hold == 1u
+                  && dev.pwm.pat[0].repeat_count == 3u
+                  && dev.pwm.pat[0].hold_start == 1u
+                  && dev.pwm.pat[0].running == 0u);
+            feed_cmd(ENF_CMD_PWM_SYNC_START, 229, &sync_mask, 1u);
+            check("r189: PWM_SYNC_START releases held outputs atomically and transitions running=1",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.resp_body[0] == 0x01u
+                  && dev.pwm.pat[0].hold_start == 0u
+                  && dev.pwm.pat[0].running == 1u);
+            mock_pat_running_flag = 0u; /* simulate DMA_NORMAL NDTR reaching 0 */
+            ENF_Poll(&dev);
+            check("r189: ENF_Poll reaps completed finite DMA_NORMAL burst cleanly (running -> 0)",
+                  dev.pwm.pat[0].running == 0u);
             dev_reset();
         }
     }

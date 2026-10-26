@@ -60,6 +60,7 @@ namespace Enf.OcsFFT.Transport
         public const byte StOrder = 0x04;
         public const byte StBusy = 0x05;
         public const byte StOverrun = 0x06;
+        public const byte StUnsupported = 0x07;
 
         // ---- chunk ids (ENF-STREAM) ---------------------------------------
         public const byte ChEvent = 0xFC;
@@ -201,8 +202,14 @@ namespace Enf.OcsFFT.Transport
         public const byte CmdLogicMaxPerf = 0x20; // R174.12: hardware Max-Performance quiesce ([enable u8])
         public const byte CmdLogicStreamArm = 0x21;  // R185/R186: circular/DBM LA stream arm ([push u8] optional)
         public const byte CmdLogicStreamRead = 0x22; // R185: gapless unread slice [dropped u32 LE][LogicBlock]
+        public const byte CmdPwmSyncStart = 0x23;    // R189: <10 ns synchronous multi-timer PWM pattern release ([mask u8])
         public const byte TagAdcPacing = 0x52;       // R185: 0 = Shared TIM6_TRGO (default, omitted), 1 = Independent TIM6/8/3
         public const byte TagLogicPush = 0x59;       // R186: u8 = 1 when autonomous UDP EvLogicStream push is active
+        public const byte TagLogicLaneMask = 0x5A;   // R189: u16 active RLE lane bitmask (omitted when 0xFFFF)
+        public const byte TagPatRepeat = 0x5B;       // R189: u16 finite DMA_NORMAL repeat count (0 = infinite circular)
+        public const byte TagPatHold = 0x5C;         // R189: u8 = 1 arm halted at CNT=0 awaiting CmdPwmSyncStart
+        public const byte TagPatEchoRepeat = 0x5D;   // R189: u16 echoed finite repeat count
+        public const byte TagPatEchoHold = 0x5E;     // R189: u8 echoed held-start flag
 
         public const byte CmdSetPwm = 0x19;
         public const byte TagPwmOutput = 0x38;       // u8: output index (the descriptor's row)
@@ -1705,6 +1712,11 @@ namespace Enf.OcsFFT.Transport
         public int Dtg = -1;
         /// <summary>-1 = leave; 0/1 = set the polarity.</summary>
         public int Invert = -1;
+        /// <summary>R189: 0 = infinite circular loop (default, omitted on wire);
+        /// 1..65535 = hardware DMA_NORMAL finite repeat count.</summary>
+        public int RepeatCount;
+        /// <summary>R189: true = arm timer+DMA halted at CNT=0 awaiting CmdPwmSyncStart.</summary>
+        public bool HoldStart;
 
         public byte[] BuildPayload()
         {
@@ -1739,7 +1751,12 @@ namespace Enf.OcsFFT.Transport
                 throw new ArgumentOutOfRangeException("Invert",
                     "Invert must be -1 (keep), 0 or 1, got " + Invert + ".");
             }
-            var parts = new List<byte[]>(7)
+            if (RepeatCount < 0 || RepeatCount > 65535)
+            {
+                throw new ArgumentOutOfRangeException("RepeatCount",
+                    "RepeatCount must be 0..65535, got " + RepeatCount + ".");
+            }
+            var parts = new List<byte[]>(9)
             {
                 EnfProtocol.TlvU8(EnfProtocol.TagPwmOutput, (byte)Output),
                 EnfProtocol.TlvU8(EnfProtocol.TagPwmEnable, 1),
@@ -1749,6 +1766,8 @@ namespace Enf.OcsFFT.Transport
             };
             if (Dtg >= 0) parts.Add(EnfProtocol.TlvU8(EnfProtocol.TagPwmDtg, (byte)Dtg));
             if (Invert >= 0) parts.Add(EnfProtocol.TlvU8(EnfProtocol.TagPwmInvert, (byte)Invert));
+            if (RepeatCount > 0) parts.Add(EnfProtocol.TlvU16(EnfProtocol.TagPatRepeat, (ushort)RepeatCount));
+            if (HoldStart) parts.Add(EnfProtocol.TlvU8(EnfProtocol.TagPatHold, 1));
             int total = 0;
             for (int i = 0; i < parts.Count; i++) total += parts[i].Length;
             var payload = new byte[total];
@@ -1838,7 +1857,10 @@ namespace Enf.OcsFFT.Transport
         public int Received;
         public uint Sum;
         public bool Running;
+        public int RepeatCount;
+        public bool HoldStart;
         public bool HasOutput, HasPsc, HasArr, HasPoints, HasReceived, HasSum, HasRunning;
+        public bool HasRepeatCount, HasHoldStart;
 
         public static bool TryVerifyEcho(byte[] body, out EnfPwmPatternEcho parsed,
                                          out string error)
@@ -1889,6 +1911,10 @@ namespace Enf.OcsFFT.Transport
                 }
                 else if (tag == EnfProtocol.TagPatEchoRunning && v.Length == 1)
                 { echo.Running = v[0] != 0; echo.HasRunning = true; any = true; }
+                else if (tag == EnfProtocol.TagPatEchoRepeat && v.Length == 2)
+                { echo.RepeatCount = v[0] | (v[1] << 8); echo.HasRepeatCount = true; any = true; }
+                else if (tag == EnfProtocol.TagPatEchoHold && v.Length == 1)
+                { echo.HoldStart = v[0] != 0; echo.HasHoldStart = true; any = true; }
             }
             if (!any)
             {

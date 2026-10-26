@@ -84,6 +84,10 @@ extern "C" {
  * Never stops TIM4 between frames; eliminates the 65,504-sample single-shot gap. */
 #define ENF_CMD_LOGIC_STREAM_ARM  0x21
 #define ENF_CMD_LOGIC_STREAM_READ 0x22
+/* R189: synchronous multi-timer PWM pattern release ([mask u8] -> [started_mask u8]).
+ * Releases held timers (armed via ENF_TAG_PAT_HOLD = 1) back-to-back at CNT = 0
+ * so 2-wire (I2C/SMBus) and 3-wire (SPI/I2S) protocol encoders start with <10 ns skew. */
+#define ENF_CMD_PWM_SYNC_START    0x23
 
 /* status codes */
 #define ENF_ST_OK            0x00
@@ -260,6 +264,11 @@ extern "C" {
                                       * number instead of guessing one */
 #define ENF_TAG_LOGIC_MAXPERF  0x58  /* u8: R174.12 hardware max-performance state (0/1) */
 #define ENF_TAG_LOGIC_PUSH     0x59  /* u8: R186 autonomous UDP stream push active (0/1) */
+#define ENF_TAG_LOGIC_LANE_MASK 0x5A /* u16: R189 active RLE lane bitmask (0xFFFF = all lanes, omitted at default) */
+#define ENF_TAG_PAT_REPEAT     0x5B  /* u16: R189 0 = infinite circular loop (default), 1..65535 = finite DMA_NORMAL burst count */
+#define ENF_TAG_PAT_HOLD       0x5C  /* u8:  R189 1 = arm halted at CNT=0 awaiting ENF_CMD_PWM_SYNC_START */
+#define ENF_TAG_PAT_E_REPEAT   0x5D  /* u16: R189 echoed when repeat_count != 0 */
+#define ENF_TAG_PAT_E_HOLD     0x5E  /* u8:  R189 echoed when hold_start != 0 */
 #define ENF_TAG_LOGIC_FROM     0x54  /* u32: the block's first sample (request) */
 #define ENF_TAG_LOGIC_PAIRS    0x55  /* u16: the pair budget (request) */
 #define ENF_TAG_PWM_E_OUTPUT   0x47  /* u8 */
@@ -451,6 +460,7 @@ typedef struct {
     uint16_t pre_samples;
     uint16_t groups;        /* R161: which ports are captured (0x01/0x02/0x03) */
     uint8_t  maxperf;       /* R174.12: 1 when competing HW engines are quiesced */
+    uint16_t lane_mask;     /* R189: active RLE lane bitmask (0xFFFF = all lanes) */
 } ENF_LogicConfig;
 
 uint32_t ENF_LogicMaxDepth(void);
@@ -469,6 +479,11 @@ uint32_t ENF_LogicCompact(const uint16_t *words, uint32_t count,
                           uint16_t *out_index, uint16_t *out_word,
                           uint32_t cap_pairs, uint32_t *out_count,
                           uint32_t *compacted);
+uint32_t ENF_LogicCompactMasked(const uint16_t *words, uint32_t count,
+                                uint16_t lane_mask,
+                                uint16_t *out_index, uint16_t *out_word,
+                                uint32_t cap_pairs, uint32_t *out_count,
+                                uint32_t *compacted);
 uint16_t ENF_LogicBlock(uint16_t seq, uint8_t flags, uint32_t first, uint32_t samples,
                         uint32_t rate, const uint16_t *index, const uint16_t *word,
                         uint16_t pairs, uint8_t *out, uint16_t cap);
@@ -617,6 +632,20 @@ typedef struct ENF_Port {
                                       uint32_t *out_samples,
                                       uint32_t *out_dropped);
     void     (*logic_stream_commit_rle)(void *ctx, uint32_t samples);
+    /* R189: active LA lane bitmask applied before firmware RLE run comparison
+     * so toggling/noisy disabled channels never fracture RLE runs on SDRAM/wire.
+     * Appended LAST (the R118 law). */
+    void     (*logic_set_lane_mask)(void *ctx, uint16_t lane_mask);
+    /* R189: hardware finite-repeat (DMA_NORMAL 1x/Nx or 0=DMA_CIRCULAR) +
+     * optional held-start multi-timer sync for 2-wire/3-wire protocol encoders.
+     * Appended LAST (the R118 law). */
+    int      (*pwm_pattern_apply_ex)(void *ctx, uint8_t output,
+                                     const uint32_t *table, uint16_t points,
+                                     uint16_t psc, uint32_t arr, uint8_t dtg,
+                                     uint8_t invert, uint16_t repeat_count,
+                                     uint8_t hold_start);
+    uint8_t  (*pwm_pattern_sync_start)(void *ctx, uint8_t output_mask);
+    uint8_t  (*pwm_pattern_is_running)(void *ctx, uint8_t output);
 } ENF_Port;
 
 /* R184: exact rounded 64-bit integer VDDA calculation from ST factory
@@ -785,6 +814,8 @@ typedef struct {
     uint32_t arr;
     uint8_t  dtg;
     uint8_t  invert;
+    uint16_t repeat_count; /* R189: 0 = infinite circular loop, >=1 = finite burst */
+    uint8_t  hold_start;   /* R189: 1 = arm halted awaiting ENF_CMD_PWM_SYNC_START */
     uint32_t sum;          /* FNV-1a over the uploaded words (echo truth) */
 } ENF_PwmPattern;
 
@@ -922,6 +953,9 @@ uint8_t ENF_PwmPatternCommand(ENF_Device *dev, const uint8_t *payload, uint16_t 
 uint8_t ENF_PwmPatternDataCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len);
 uint16_t ENF_PwmPatternEcho(const ENF_PwmState *pwm, uint8_t output,
                      uint8_t *out, uint16_t cap);
+uint8_t ENF_PwmSyncStartCommand(ENF_Device *dev, const uint8_t *payload,
+                                uint16_t len, uint8_t *started_mask_out);
+void    ENF_PwmPoll(ENF_Device *dev);
 
 uint8_t ENF_FftConfigApply(ENF_FftConfig *cfg, const uint8_t *payload,
                            uint16_t len);

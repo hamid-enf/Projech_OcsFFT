@@ -166,4 +166,7 @@ void ENF_Poll(ENF_Device *dev)
     if (dev->logic_armed && dev->logic_push_mode) {
         ENF_LogicStreamPoll(dev, 0u);
     }
+
+    /* 4. R189: reap completed DMA_NORMAL finite PWM/encoder bursts */
+    ENF_PwmPoll(dev);
 }

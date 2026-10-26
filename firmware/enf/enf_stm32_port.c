@@ -1184,6 +1184,9 @@ typedef struct {
     uint8_t  used;
     uint8_t  tim_slot;
     uint32_t channel;      /* TIM_CHANNEL_x of the patterned channel */
+    uint8_t  output_idx;   /* R189: descriptor output index (0..7) */
+    uint8_t  finite_mode;  /* R189: 1 when DMA_NORMAL burst (1x / Nx) */
+    uint8_t  held;         /* R189: 1 while timer counter held at CNT=0 */
 } PatSlot;
 
 static PatSlot pat_slots[PAT_POOL];
@@ -1273,10 +1276,11 @@ static void pat_halt_channel(uint8_t tim_slot, uint32_t channel)
     }
 }
 
-static int port_pwm_pattern_apply(void *ctx, uint8_t output,
-                                  const uint32_t *table, uint16_t points,
-                                  uint16_t psc, uint32_t arr, uint8_t dtg,
-                                  uint8_t invert)
+static int port_pwm_pattern_apply_ex(void *ctx, uint8_t output,
+                                     const uint32_t *table, uint16_t points,
+                                     uint16_t psc, uint32_t arr, uint8_t dtg,
+                                     uint8_t invert, uint16_t repeat_count,
+                                     uint8_t hold_start)
 {
     const PwmHw *hw;
     PatSlot *s;
@@ -1284,20 +1288,36 @@ static int port_pwm_pattern_apply(void *ctx, uint8_t output,
     uint32_t chIdx;
     volatile uint32_t *ccr_reg;
     uint32_t i;
+    uint32_t dma_words = 0u;
     (void)ctx;
     if (output >= ENF_PWM_OUTPUT_COUNT || table == NULL || points < 1u) {
         return -1;
     }
     hw = &pwm_hw[output];
     pat_ensure_init();
+    /* reap any already-completed finite DMA_NORMAL slots first so their
+     * DMA2 streams return to the pool immediately */
+    for (i = 0; i < PAT_POOL; i++) {
+        if (pat_slots[i].used && pat_slots[i].finite_mode && !pat_slots[i].held) {
+            const DMA_Stream_TypeDef *st =
+                (const DMA_Stream_TypeDef *)pat_slots[i].hdma.Instance;
+            if (st == NULL || st->NDTR == 0u) {
+                pat_halt_slot((int8_t)i);
+            }
+        }
+    }
     /* one driver per channel: any pattern on THIS channel dies first */
     pat_halt_channel(hw->tim_slot, hw->channel);
-    if (points == 1u) {
+    if (points == 1u && hold_start == 0u) {
         /* a 1-word pattern IS a static duty — no DMA claimed */
         return pwm_engine_apply(output, psc, arr, table[0], dtg, invert);
     }
     if (pat_request_for(hw->tim_slot) == 0u) {
         return -1;                      /* no DMA path (core guards too) */
+    }
+    if (repeat_count > 0u && points > 1u
+            && ((uint32_t)repeat_count * (uint32_t)points) > ((uint32_t)ENF_PAT_MAX_POINTS + 1u)) {
+        return -1;
     }
     /* the timer has ONE update request: a pattern on a sister channel
      * of this timer yields to the new one (last wins, like PSC/ARR) */
@@ -1322,6 +1342,23 @@ static int port_pwm_pattern_apply(void *ctx, uint8_t output,
     if (pwm_engine_apply(output, psc, arr, table[0], dtg, invert) != 0) {
         return -1;
     }
+    if (hold_start != 0u) {
+        /* R189: freeze timer counter at CNT=0 while keeping CCxE/MOE active
+         * so the pin sits cleanly on table[0] (the protocol idle level)
+         * until ENF_CMD_PWM_SYNC_START releases all bus wires together. */
+        hw->tim->CR1 &= ~TIM_CR1_CEN;
+        hw->tim->CNT = 0u;
+    }
+    if (points == 1u) {
+        s->tim_slot = hw->tim_slot;
+        s->channel = hw->channel;
+        s->output_idx = output;
+        s->finite_mode = (repeat_count > 0u) ? 1u : 0u;
+        s->held = (hold_start != 0u) ? 1u : 0u;
+        s->used = 1u;
+        pat_by_tim[hw->tim_slot] = idx;
+        return 0;
+    }
     chIdx = (hw->channel >> 2) & 0x3u;
     ccr_reg = (volatile uint32_t *)(&hw->tim->CCR1) + chIdx;
     /* preload ON for this channel (OCxPE: CCMR1 ch1/2, CCMR2 ch3/4) */
@@ -1336,21 +1373,41 @@ static int port_pwm_pattern_apply(void *ctx, uint8_t output,
     *ccr_reg = table[0];
     hw->tim->EGR = TIM_EGR_UG;
     *ccr_reg = table[1];
-    /* the rotate-by-two buffer: DMA feeds T2..Tn-1,T0,T1 cyclically */
-    for (i = 0; i < points; i++) {
-        pat_buf[idx][i] = table[(i + 2u) % points];
+    if (repeat_count == 0u) {
+        /* infinite loop: rotate-by-two buffer feeds T2..Tn-1,T0,T1 cyclically */
+        for (i = 0; i < points; i++) {
+            pat_buf[idx][i] = table[(i + 2u) % points];
+        }
+        dma_words = points;
+    } else {
+        /* R189 finite DMA_NORMAL burst (1x or Nx):
+         * Period 0 plays active=seq[0], Period 1 plays preload=seq[1],
+         * DMA feeds seq[2 .. M-1] + final idle_ccr=table[points-1] at seq[M]
+         * (total dma_words = M - 1 <= ENF_PAT_MAX_POINTS). On UEV #M,
+         * preload loads idle_ccr, DMA EN=0 in hardware, and the pin holds
+         * the protocol idle state permanently with 0 ns CPU jitter. */
+        uint32_t m_total = (uint32_t)repeat_count * (uint32_t)points;
+        uint32_t idle_ccr = table[points - 1u];
+        dma_words = m_total - 1u;
+        for (i = 0; i < dma_words; i++) {
+            uint32_t seq_k = i + 2u;
+            pat_buf[idx][i] = (seq_k < m_total)
+                            ? table[seq_k % (uint32_t)points]
+                            : idle_ccr;
+        }
     }
     SCB_CleanDCache_by_Addr((uint32_t *)pat_buf[idx],
-                            (int32_t)(points * 4u));
+                            (int32_t)(dma_words * 4u));
     memset(&s->hdma, 0, sizeof(s->hdma));
     s->hdma.Instance = pat_streams[idx];
+    (void)HAL_DMA_DeInit(&s->hdma);
     s->hdma.Init.Request = pat_request_for(hw->tim_slot);
     s->hdma.Init.Direction = DMA_MEMORY_TO_PERIPH;
     s->hdma.Init.PeriphInc = DMA_PINC_DISABLE;
     s->hdma.Init.MemInc = DMA_MINC_ENABLE;
     s->hdma.Init.PeriphDataAlignment = DMA_PDATAALIGN_WORD;
     s->hdma.Init.MemDataAlignment = DMA_MDATAALIGN_WORD;
-    s->hdma.Init.Mode = DMA_CIRCULAR;
+    s->hdma.Init.Mode = (repeat_count == 0u) ? DMA_CIRCULAR : DMA_NORMAL;
     s->hdma.Init.Priority = DMA_PRIORITY_HIGH;
     s->hdma.Init.FIFOMode = DMA_FIFOMODE_DISABLE;
     if (HAL_DMA_Init(&s->hdma) != HAL_OK) {
@@ -1358,16 +1415,112 @@ static int port_pwm_pattern_apply(void *ctx, uint8_t output,
     }
     s->tim_slot = hw->tim_slot;
     s->channel = hw->channel;
+    s->output_idx = output;
+    s->finite_mode = (repeat_count > 0u) ? 1u : 0u;
+    s->held = (hold_start != 0u) ? 1u : 0u;
     s->used = 1;
     pat_by_tim[hw->tim_slot] = idx;
     if (HAL_DMA_Start(&s->hdma, (uint32_t)(uintptr_t)pat_buf[idx],
-                      (uint32_t)(uintptr_t)ccr_reg, points) != HAL_OK) {
+                      (uint32_t)(uintptr_t)ccr_reg, dma_words) != HAL_OK) {
         s->used = 0;
+        s->held = 0;
         pat_by_tim[hw->tim_slot] = -1;
         return -1;
     }
     hw->tim->DIER |= TIM_DIER_UDE;
     return 0;
+}
+
+static int port_pwm_pattern_apply(void *ctx, uint8_t output,
+                                  const uint32_t *table, uint16_t points,
+                                  uint16_t psc, uint32_t arr, uint8_t dtg,
+                                  uint8_t invert)
+{
+    return port_pwm_pattern_apply_ex(ctx, output, table, points,
+                                     psc, arr, dtg, invert, 0u, 0u);
+}
+
+static uint8_t port_pwm_pattern_sync_start(void *ctx, uint8_t output_mask)
+{
+    TIM_TypeDef *tims[PAT_POOL];
+    uint8_t tim_count = 0u;
+    uint8_t started_mask = 0u;
+    uint32_t i, k;
+    (void)ctx;
+    pat_ensure_init();
+    for (i = 0; i < PAT_POOL; i++) {
+        PatSlot *s = &pat_slots[i];
+        if (!s->used || !s->held || s->output_idx >= ENF_PWM_OUTPUT_COUNT) {
+            continue;
+        }
+        if ((output_mask & (uint8_t)(1u << s->output_idx)) == 0u) {
+            continue;
+        }
+        {
+            TIM_TypeDef *t = pwm_hw[s->output_idx].tim;
+            uint8_t seen = 0u;
+            for (k = 0; k < tim_count; k++) {
+                if (tims[k] == t) {
+                    seen = 1u;
+                    break;
+                }
+            }
+            if (!seen && tim_count < PAT_POOL) {
+                t->CNT = 0u;
+                tims[tim_count++] = t;
+            }
+            s->held = 0u;
+            started_mask |= (uint8_t)(1u << s->output_idx);
+        }
+    }
+    /* back-to-back register writes: starts 2-wire/3-wire timers within a
+     * handful of 480 MHz core cycles (< 10 ns inter-wire phase skew). */
+    for (k = 0; k < tim_count; k++) {
+        tims[k]->CR1 |= TIM_CR1_CEN;
+    }
+    return started_mask;
+}
+
+static uint8_t port_pwm_pattern_is_running(void *ctx, uint8_t output)
+{
+    const PwmHw *hw;
+    int8_t idx;
+    PatSlot *s;
+    const DMA_Stream_TypeDef *st;
+    (void)ctx;
+    if (output >= ENF_PWM_OUTPUT_COUNT) {
+        return 0u;
+    }
+    pat_ensure_init();
+    hw = &pwm_hw[output];
+    idx = pat_by_tim[hw->tim_slot];
+    if (idx < 0 || idx >= PAT_POOL) {
+        return 0u;
+    }
+    s = &pat_slots[idx];
+    if (!s->used || s->output_idx != output) {
+        return 0u;
+    }
+    if (s->held) {
+        return 0u;
+    }
+    if (!s->finite_mode) {
+        return 1u;
+    }
+    st = (const DMA_Stream_TypeDef *)s->hdma.Instance;
+    if (st == NULL || st->NDTR == 0u) {
+        /* DMA_NORMAL burst completed; pin already holds idle_ccr — release
+         * the DMA2 stream back to the pool without parking the idle level. */
+        hw->tim->DIER &= ~TIM_DIER_UDE;
+        (void)HAL_DMA_Abort(&s->hdma);
+        s->used = 0u;
+        s->finite_mode = 0u;
+        if (pat_by_tim[hw->tim_slot] == idx) {
+            pat_by_tim[hw->tim_slot] = -1;
+        }
+        return 0u;
+    }
+    return 1u;
 }
 
 static int port_pwm_pattern_stop(void *ctx, uint8_t output)
@@ -2549,6 +2702,7 @@ static uint64_t la_q_rem_num;
 static uint64_t la_stream_rem_num;
 static uint32_t la_fifo_hold;
 static uint8_t  la_tones_paused_by_maxperf;
+static uint16_t la_lane_mask = 0xFFFFu; /* R189: active RLE lane bitmask */
 
 static uint8_t la_init_byte_mode = 0u;
 static uint8_t la_init_circular = 0u;
@@ -3138,11 +3292,18 @@ static void port_logic_stream_consume(void *ctx, uint16_t count)
     }
 }
 
+static void port_logic_set_lane_mask(void *ctx, uint16_t lane_mask)
+{
+    (void)ctx;
+    la_lane_mask = (lane_mask != 0u) ? lane_mask : 0xFFFFu;
+}
+
 static void la_rle_push_words(const uint16_t *words, uint16_t count)
 {
     uint16_t i;
+    uint16_t mask = (la_lane_mask != 0u) ? la_lane_mask : 0xFFFFu;
     for (i = 0u; i < count; i++) {
-        uint16_t w = words[i];
+        uint16_t w = (uint16_t)(words[i] & mask);
         if (la_q_head != la_q_tail) {
             uint32_t last = (la_q_head - 1u) & LA_RLE_Q_MASK;
             if (la_rle_word[last] == w && la_rle_run[last] < 65535u) {
@@ -3463,7 +3624,11 @@ static const ENF_Port stm32_port = {
     port_logic_stream_read,
     port_logic_stream_consume,
     port_logic_stream_peek_rle,
-    port_logic_stream_commit_rle
+    port_logic_stream_commit_rle,
+    port_logic_set_lane_mask,     /* R189: active LA lane RLE bitmask */
+    port_pwm_pattern_apply_ex,    /* R189: DMA_NORMAL finite bursts + held sync */
+    port_pwm_pattern_sync_start,  /* R189: <10 ns multi-timer sync release */
+    port_pwm_pattern_is_running   /* R189: DMA_NORMAL burst completion reap */
 };
 
 const ENF_Port *ENF_STM32_Port(void)

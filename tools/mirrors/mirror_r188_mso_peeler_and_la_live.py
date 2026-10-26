@@ -313,8 +313,10 @@ def test_8_collapsed_zoombars_and_version_parity():
     assert 'x:Name="LaneZoomBar"' in la_xaml and 'Visibility="Collapsed"' in la_xaml
     assert 'x:Name="WaveZoomBar"' in ms_xaml and 'x:Name="TrendZoomBar"' in ms_xaml
     assert ms_xaml.count('Visibility="Collapsed" IsHitTestVisible="False"') >= 2
-    assert 'public const string Id = "R282.315";' in bi_cs
-    assert "<Version>0.1.315</Version>" in csproj
+    import re
+    m_bi = re.search(r'public const string Id = "R282\.(\d+)";', bi_cs)
+    m_ver = re.search(r"<Version>0\.1\.(\d+)</Version>", csproj)
+    assert m_bi and m_ver and int(m_bi.group(1)) == int(m_ver.group(1)) and int(m_bi.group(1)) >= 315
 
 
 def main():

@@ -876,6 +876,41 @@ namespace Enf.OcsFFT.Transport
                 && r185PayIndep[r185PayIndep.Length - 1] == 0x01
                 && r185EchoOk && r185Parsed != null && r185Parsed.AdcPacingEchoed && r185Parsed.AdcPacing == 1,
                 "R185: TagAdcPacing (0x52) omits on Shared TIM6_TRGO (0), emits & verifies on Independent (1), and pins 0x21/0x22 LA stream commands");
+
+            // R189: CmdPwmSyncStart (0x23) + TagPatRepeat (0x5B) / TagPatHold (0x5C) / Echo (0x5D, 0x5E) + TagLogicLaneMask (0x5A)
+            var r189PatDef = new EnfPwmPatternRequest { Output = 7, Psc = 9, Arr = 239, Points = 32, RepeatCount = 0, HoldStart = false };
+            byte[] r189PayDef = r189PatDef.BuildPayload();
+            var r189PatBurst = new EnfPwmPatternRequest { Output = 7, Psc = 9, Arr = 239, Points = 32, RepeatCount = 3, HoldStart = true };
+            byte[] r189PayBurst = r189PatBurst.BuildPayload();
+            byte[] r189EchoTlv = new byte[] {
+                0x29, 0x01, 0x07,
+                0x2A, 0x02, 0x09, 0x00,
+                0x2B, 0x04, 0xEF, 0x00, 0x00, 0x00,
+                0x45, 0x02, 0x20, 0x00,
+                0x46, 0x02, 0x20, 0x00,
+                0x47, 0x04, 0x10, 0x00, 0x00, 0x00,
+                0x48, 0x01, 0x00,
+                0x5D, 0x02, 0x03, 0x00,
+                0x5E, 0x01, 0x01
+            };
+            byte[] r189EchoBody = new byte[2 + r189EchoTlv.Length];
+            Buffer.BlockCopy(r189EchoTlv, 0, r189EchoBody, 2, r189EchoTlv.Length);
+            ushort r189Ck = EnfProtocol.Crc16(r189EchoBody, 2, r189EchoTlv.Length);
+            r189EchoBody[0] = (byte)(r189Ck & 0xFF);
+            r189EchoBody[1] = (byte)((r189Ck >> 8) & 0xFF);
+            EnfPwmPatternEcho r189PatEcho;
+            string r189PatErr;
+            bool r189PatOk = EnfPwmPatternEcho.TryVerifyEcho(r189EchoBody, out r189PatEcho, out r189PatErr);
+            SelfTest.Check(
+                EnfProtocol.CmdPwmSyncStart == 0x23
+                && EnfProtocol.TagLogicLaneMask == 0x5A
+                && EnfProtocol.TagPatRepeat == 0x5B
+                && EnfProtocol.TagPatHold == 0x5C
+                && r189PayBurst.Length == r189PayDef.Length + 7
+                && r189PatOk
+                && r189PatEcho.HasRepeatCount && r189PatEcho.RepeatCount == 3
+                && r189PatEcho.HasHoldStart && r189PatEcho.HoldStart,
+                "R189: CmdPwmSyncStart (0x23), TagLogicLaneMask (0x5A), and TagPatRepeat/Hold (0x5B..0x5E) serialize and echo cleanly");
         }
 
         // ---- helpers --------------------------------------------------------

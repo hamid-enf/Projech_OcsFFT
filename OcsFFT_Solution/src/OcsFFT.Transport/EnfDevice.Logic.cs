@@ -38,6 +38,7 @@ namespace Enf.OcsFFT.Transport
             public int Groups;      // R161 (0x01 Port H, 0x02 Port D, 0x03 both)
             public int DepthMax;    // R163: the PORT's own record budget (0 = not reported)
             public bool MaxPerf;    // R174.12: hardware Max-Performance state (tag 0x58)
+            public ushort LaneMask = 0xFFFF; // R189: active RLE lane bitmask (tag 0x5A)
         }
 
         /// <summary>R163: what one capture actually was — the words plus the
@@ -51,6 +52,9 @@ namespace Enf.OcsFFT.Transport
             public int DepthMax;
             public int Groups;
             public int ActualRateHz;
+            public bool Triggered;
+            public bool AutoRolled;
+            public int TriggerSampleIndex = -1;
             /// <summary>R170: what the pull had to work around (empty first
             /// read, a retry), or empty when the first attempt was clean.</summary>
             public string Note = string.Empty;
@@ -69,9 +73,26 @@ namespace Enf.OcsFFT.Transport
         public EnfLogicEcho SetLogic(int rateHz, int depth, ushort triggerMask,
             ushort triggerValue, ushort preSamples, int groups = LogicLaws.GroupBoth)
         {
+            return SetLogic(rateHz, depth, triggerMask, triggerValue, preSamples, groups, 0xFFFF);
+        }
+
+        /// <summary>R189: SET_LOGIC with active RLE lane_mask (0x5A) so disabled
+        /// noisy/toggling channels produce zero RLE wire overhead.</summary>
+        public EnfLogicEcho SetLogic(int rateHz, int depth, ushort triggerMask,
+            ushort triggerValue, ushort preSamples, int groups, ushort laneMask)
+        {
             int quantizedHz = LogicLaws.QuantizeTimerRate(rateHz);
-            byte[] payload = LogicBlock.BuildConfig(rateHz, depth, triggerMask,
-                triggerValue, preSamples, groups, _logicMaxPerfActive);
+            byte[] payload = null;
+            if (laneMask == 0xFFFF)
+            {
+                payload = LogicBlock.BuildConfig(rateHz, depth, triggerMask,
+                    triggerValue, preSamples, groups, _logicMaxPerfActive);
+            }
+            else
+            {
+                payload = LogicBlock.BuildConfig(rateHz, depth, triggerMask,
+                    triggerValue, preSamples, groups, _logicMaxPerfActive, laneMask);
+            }
             EnfCtlResponse response = SendCommand(EnfProtocol.CmdSetLogic, payload,
                 _options.CommandTimeoutMs, 2);
             RequireOk(response, "SET_LOGIC");
@@ -426,6 +447,15 @@ namespace Enf.OcsFFT.Transport
             ushort triggerValue, ushort preSamples, int settleMs,
             int groups = LogicLaws.GroupBoth, Func<bool> abort = null)
         {
+            return CaptureRecord(rateHz, depth, triggerMask, triggerValue, preSamples,
+                settleMs, groups, 0xFFFF, abort);
+        }
+
+        /// <summary>R189: pull the whole record with active RLE laneMask (0x5A).</summary>
+        public EnfLogicCapture CaptureRecord(int rateHz, int depth, ushort triggerMask,
+            ushort triggerValue, ushort preSamples, int settleMs,
+            int groups, ushort laneMask, Func<bool> abort = null)
+        {
             if (settleMs < 0) settleMs = 0;
             int depthMax = QueryLogicDepthMax(groups);
             int wanted = depth;
@@ -437,7 +467,7 @@ namespace Enf.OcsFFT.Transport
             {
                 preSamples = (ushort)Math.Max(0, depth - 1);
             }
-            EnfLogicEcho applied = SetLogic(rateHz, depth, triggerMask, triggerValue, preSamples, groups);
+            EnfLogicEcho applied = SetLogic(rateHz, depth, triggerMask, triggerValue, preSamples, groups, laneMask);
             int actualRate = applied.RateHz > 0 ? applied.RateHz : LogicLaws.QuantizeTimerRate(rateHz);
             var result = new EnfLogicCapture
             {
@@ -457,12 +487,228 @@ namespace Enf.OcsFFT.Transport
             return result;
         }
 
+        /// <summary>R189: real armed stream-backed triggered capture with circular
+        /// pre-trigger ring buffer. Streams continuously at zero sample loss via
+        /// R186/R185 circular/DBM DMA while scanning every sample against <paramref name="pattern"/>
+        /// (X / 0 / 1 / ↑ / ↓ / ↕ combinational AND across D0..D6).
+        /// In Auto mode (<paramref name="autoRollover"/> = true), if no match fires
+        /// within <paramref name="timeoutMs"/>, returns the latest free-running
+        /// window with AutoRolled = true; in Normal mode, disarms cleanly with
+        /// Triggered = false so the previous capture is preserved.</summary>
+        public EnfLogicCapture CaptureTriggeredRecord(int rateHz, int depth,
+            LogicPattern pattern, int preSamples, int groups, ushort laneMask,
+            int timeoutMs, bool autoRollover, Func<bool> abort = null)
+        {
+            if (pattern == null || pattern.IsEmpty)
+            {
+                int plainSettle = LogicLaws.SettleMsFor(depth, rateHz);
+                return CaptureRecord(rateHz, depth, 0, 0, 0, plainSettle, groups, laneMask, abort);
+            }
+
+            int depthMax = QueryLogicDepthMax(groups);
+            int wanted = depth;
+            if (depth <= 0) depth = 16384;
+            int ringCap = depthMax > 0 ? Math.Min(65504, depthMax) : 65504;
+            if (ringCap < 1024) ringCap = Math.Max(16, depthMax);
+            if (preSamples < 0) preSamples = 0;
+            if (preSamples >= depth) preSamples = Math.Max(0, depth - 1);
+
+            EnfLogicEcho applied = SetLogic(rateHz, ringCap, 0, 0, 0, groups, laneMask);
+            int actualRate = applied.RateHz > 0 ? applied.RateHz : LogicLaws.QuantizeTimerRate(rateHz);
+            string armRefusal;
+            bool pushActive;
+            if (!TryArmLogicStream(out armRefusal, out pushActive))
+            {
+                // Pre-R185 legacy flash fallback: finite capture + software trigger search
+                int fallbackSettle = LogicLaws.SettleMsFor(Math.Min(depth, ringCap), actualRate);
+                return CaptureRecord(rateHz, Math.Min(depth, ringCap), 0, 0, 0,
+                    fallbackSettle, groups, laneMask, abort);
+            }
+
+            uint mustOne, mustZero, riseMask, fallMask, eitherMask;
+            LogicTrigger.CompileMasks(pattern, LogicCapture.MaxLanes,
+                out mustOne, out mustZero, out riseMask, out fallMask, out eitherMask);
+
+            int preCap = Math.Max(1, preSamples);
+            var preRing = new ushort[preCap];
+            int preWrite = 0;
+            int preCount = 0;
+
+            int autoCap = Math.Max(16, depth);
+            var autoRing = autoRollover ? new ushort[autoCap] : null;
+            int autoWrite = 0;
+            int autoCount = 0;
+
+            ushort[] outWords = null;
+            int outFilled = 0;
+            int triggerInWindow = -1;
+            bool triggered = false;
+            bool hasPrev = false;
+            uint prevWord = 0;
+            long deadlineTicks = DateTime.UtcNow.Ticks + (long)Math.Max(60, timeoutMs) * TimeSpan.TicksPerMillisecond;
+
+            try
+            {
+                while (true)
+                {
+                    if (abort != null && abort())
+                    {
+                        break;
+                    }
+                    uint dropped;
+                    uint chunkRate;
+                    ushort[] chunk = pushActive
+                        ? WaitDequeueLogicStreamPush(20, out dropped, out chunkRate)
+                        : ReadLogicStreamSlice(236, out dropped, out chunkRate);
+                    if (chunkRate > 0) actualRate = (int)chunkRate;
+
+                    if (chunk == null || chunk.Length == 0)
+                    {
+                        if (!pushActive) Thread.Sleep(4);
+                        if (!triggered && DateTime.UtcNow.Ticks >= deadlineTicks)
+                        {
+                            break;
+                        }
+                        continue;
+                    }
+
+                    for (int i = 0; i < chunk.Length; i++)
+                    {
+                        ushort w = chunk[i];
+                        if (autoRing != null && !triggered)
+                        {
+                            autoRing[autoWrite] = w;
+                            autoWrite = (autoWrite + 1) % autoCap;
+                            if (autoCount < autoCap) autoCount++;
+                        }
+
+                        if (!triggered)
+                        {
+                            if (preSamples == 0 || preCount >= Math.Min(preSamples, 1))
+                            {
+                                if (LogicTrigger.MatchesCompiled(prevWord, w, hasPrev,
+                                    mustOne, mustZero, riseMask, fallMask, eitherMask))
+                                {
+                                    triggered = true;
+                                    int keepPre = Math.Min(preSamples, preCount);
+                                    outWords = new ushort[depth];
+                                    int readStart = (preWrite - keepPre + preCap) % preCap;
+                                    for (int p = 0; p < keepPre; p++)
+                                    {
+                                        outWords[p] = preRing[(readStart + p) % preCap];
+                                    }
+                                    triggerInWindow = keepPre;
+                                    outWords[keepPre] = w;
+                                    outFilled = keepPre + 1;
+                                    if (outFilled >= depth)
+                                    {
+                                        break;
+                                    }
+                                    prevWord = w;
+                                    hasPrev = true;
+                                    continue;
+                                }
+                            }
+                            if (preSamples > 0)
+                            {
+                                preRing[preWrite] = w;
+                                preWrite = (preWrite + 1) % preCap;
+                                if (preCount < preSamples) preCount++;
+                            }
+                        }
+                        else
+                        {
+                            outWords[outFilled++] = w;
+                            if (outFilled >= depth)
+                            {
+                                break;
+                            }
+                        }
+                        prevWord = w;
+                        hasPrev = true;
+                    }
+
+                    if (triggered && outFilled >= depth)
+                    {
+                        break;
+                    }
+                    if (!triggered && DateTime.UtcNow.Ticks >= deadlineTicks)
+                    {
+                        break;
+                    }
+                }
+            }
+            finally
+            {
+                try { StopLogic(); } catch { }
+            }
+
+            if (abort != null && abort())
+            {
+                return null;
+            }
+
+            if (triggered && outWords != null)
+            {
+                if (outFilled < outWords.Length)
+                {
+                    Array.Resize(ref outWords, outFilled);
+                }
+                return new EnfLogicCapture
+                {
+                    RequestedDepth = wanted,
+                    Depth = outWords.Length,
+                    DepthMax = Math.Max(depthMax, depth),
+                    Groups = groups,
+                    ActualRateHz = actualRate,
+                    Words = outWords,
+                    Triggered = true,
+                    TriggerSampleIndex = triggerInWindow
+                };
+            }
+
+            if (autoRollover && autoRing != null && autoCount > 0)
+            {
+                var freeRun = new ushort[autoCount];
+                int start = (autoWrite - autoCount + autoCap) % autoCap;
+                for (int k = 0; k < autoCount; k++)
+                {
+                    freeRun[k] = autoRing[(start + k) % autoCap];
+                }
+                return new EnfLogicCapture
+                {
+                    RequestedDepth = wanted,
+                    Depth = freeRun.Length,
+                    DepthMax = Math.Max(depthMax, depth),
+                    Groups = groups,
+                    ActualRateHz = actualRate,
+                    Words = freeRun,
+                    Triggered = false,
+                    AutoRolled = true,
+                    TriggerSampleIndex = -1
+                };
+            }
+
+            return new EnfLogicCapture
+            {
+                RequestedDepth = wanted,
+                Depth = 0,
+                DepthMax = depthMax,
+                Groups = groups,
+                ActualRateHz = actualRate,
+                Words = new ushort[0],
+                Triggered = false,
+                AutoRolled = false,
+                TriggerSampleIndex = -1
+            };
+        }
+
         /// <summary>R179: configure the board's logic engine ONCE before a
         /// continuous Live loop so each frame only runs ARM -> settle -> STOP
         /// -> LOGIC_BLOCK without re-sending SET_LOGIC(1000,16) + SET_LOGIC
         /// between frames, and reports the exact 240 MHz TIM4 rate.</summary>
         public EnfLogicCapture ConfigureLogicLive(int rateHz, int depth,
-            int groups = LogicLaws.GroupBoth)
+            int groups = LogicLaws.GroupBoth, ushort laneMask = 0xFFFF)
         {
             int depthMax = QueryLogicDepthMax(groups);
             int wanted = depth;
@@ -470,7 +716,7 @@ namespace Enf.OcsFFT.Transport
             {
                 depth = depthMax;
             }
-            EnfLogicEcho applied = SetLogic(rateHz, depth, 0, 0, 0, groups);
+            EnfLogicEcho applied = SetLogic(rateHz, depth, 0, 0, 0, groups, laneMask);
             int actualRate = applied.RateHz > 0 ? applied.RateHz : LogicLaws.QuantizeTimerRate(rateHz);
             return new EnfLogicCapture
             {
@@ -678,6 +924,9 @@ namespace Enf.OcsFFT.Transport
                         break;
                     case 0x58:
                         if (len == 1) echo.MaxPerf = body[at + 2] != 0;
+                        break;
+                    case 0x5A:
+                        if (len == 2) echo.LaneMask = (ushort)(body[at + 2] | (body[at + 3] << 8));
                         break;
                 }
                 at += 2 + len;

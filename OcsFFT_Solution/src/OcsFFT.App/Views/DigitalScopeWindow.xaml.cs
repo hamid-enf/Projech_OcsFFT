@@ -335,6 +335,7 @@ namespace Enf.OcsFFT.App.Views
             // R154: the motor planner is rebuilt from THIS board's
             // descriptor; every motor claim dies with the old board.
             ResetMotorsFor(outputs);
+            ResetEncodersFor(outputs);
             // R159: bring the previous session's rack back (once per board
             // identity — the assumed list first, then the live descriptor).
             RestoreLastRack(_hardwareLive ? "live" : "assumed");
@@ -2010,6 +2011,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnWindowClosed(object sender, EventArgs e)
         {
+            _encoderCancel = true;
             SaveLastRackOnClose();   // R159: the rack survives the window
             Enf.OcsFFT.App.Services.BoardSession.Error -= OnBoardSessionError;
             _statusTimer.Stop();

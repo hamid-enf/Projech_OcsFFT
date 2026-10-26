@@ -128,6 +128,11 @@ namespace Enf.OcsFFT.App.Views
         private bool _quickPortGuard;          // R180: reentrancy guard for QuickPortModeCombo
         private int _laneSuppressed;           // pulses the filter removed (said out loud)
         private bool _laneSetupSilent;         // building the rows must not re-publish
+        private readonly Button[] _quickChannelChips = new Button[LogicLaws.GroupHLanes];
+        private int _pendingLiveLaneMask = -1; // R189: non-disarming live STM32 RLE lane mask update
+        private bool _triggerUiSilent;
+        private double? _pendingTriggerMarkerSec;
+        private string _pendingTriggerMarkerLabel;
 
         private bool _liveFollow = true;
         private double _liveWindowSeconds;        // the window the user left behind
@@ -255,6 +260,7 @@ namespace Enf.OcsFFT.App.Views
             InitializeComponent();
             // R181: build the lane chart FIRST, then hand it to the host.
             LaneChart = new DigitalLaneChart();
+            LaneChart.CompactHiddenLanes = true; // R189: collapse hidden lanes so active channels fill the chart
             // R117 (his order: remove the detach): the lane chart
             // lives in its dock grid again — no DetachableHost in the
             // analyzer (the host control survives in the FFT window,
@@ -280,6 +286,8 @@ namespace Enf.OcsFFT.App.Views
             ApplyHardwarePortGroupsToRail();
             LaneChart.SetVisibleLanes(laneOn);
             BuildLaneSetup();   // R174.2: the Lanes page, built from the same names
+            BuildQuickChannelStrip();
+            SyncQuickChannelChips();
             UpdateDepthReadout();   // R157: the depth's cost is visible before the first capture
             // R174.10 / R174.12: the board's window IS the range, named on screen.
             if (RateRangeText != null)
@@ -438,28 +446,23 @@ namespace Enf.OcsFFT.App.Views
                 SyncRecordNavigator();
             };
             TimelineStrip.EventClicked += OnTimelineEventClicked;
-            // Pattern trigger qualifiers (6.5): one small combo per lane,
-            // X/0/1/↑/↓, built here (the DigitalScope lane-row pattern).
-            // No handlers — the pattern is read at Capture time only.
+            // R189: Pattern & edge trigger qualifiers across the 7 real Port H inputs
+            // (D0..D6 = PH8, PH9, PH11..PH15; Port D is completely retired/disabled).
             var dimBrush = TryFindResource("Brush.TextDim") as System.Windows.Media.Brush;
-            string[] qualifiers = { "X", "0", "1", "↑", "↓" };
-            // R174.4: the strip carries the lanes the board HAS (fourteen),
-            // grouped by port — a qualifier for a lane nobody can sample was
-            // a control that could only ever be ignored.
-            for (int lane = 0; lane < LogicLaws.GroupLanes; lane++)
+            string[] qualifiers = { "X", "0", "1", "\u2191", "\u2193", "\u2195" };
+            for (int lane = 0; lane < LogicLaws.GroupHLanes; lane++)
             {
-                if (lane == 0 || lane == LogicLaws.GroupHLanes)
+                int capturedLane = lane;
+                if (lane == 0)
                 {
                     TriggerLanes.Children.Add(new TextBlock
                     {
-                        Text = lane == 0 ? "H(7):" : "D(6):",
-                        ToolTip = lane == 0
-                            ? "Port H (7 pins) \u2014 PH8, PH9, PH11..PH15 (D0..D6; PH10 is TIM5_CH1 PWM output, excluded)"
-                            : "Port D (6 pins) \u2014 PD2..PD7 (D7..D12; ~15-25 ns inter-port DMA skew vs Port H)",
+                        Text = "Port H:",
+                        ToolTip = "Port H (7 pins) \u2014 PH8, PH9, PH11..PH15 (D0..D6; 1-byte atomic GPIOH->IDR[15:8] DMA)",
                         FontSize = 10,
                         FontWeight = FontWeights.SemiBold,
                         VerticalAlignment = VerticalAlignment.Center,
-                        Margin = new Thickness(lane == 0 ? 0 : 10, 0, 4, 0),
+                        Margin = new Thickness(0, 0, 5, 0),
                         Foreground = TryFindResource("Brush.Text") as System.Windows.Media.Brush
                     });
                 }
@@ -468,19 +471,54 @@ namespace Enf.OcsFFT.App.Views
                     Text = "D" + lane,
                     ToolTip = LanePinName(lane),
                     FontSize = 10,
+                    FontWeight = FontWeights.SemiBold,
                     VerticalAlignment = VerticalAlignment.Center,
-                    Margin = new Thickness(lane == 0 ? 0 : 6, 0, 2, 0),
+                    Margin = new Thickness(lane == 0 ? 0 : 7, 0, 2, 0),
                     Foreground = dimBrush
                 });
-                var combo = new ComboBox { MinWidth = 42, FontSize = 11 };
+                var combo = new ComboBox
+                {
+                    MinWidth = 44,
+                    FontSize = 11,
+                    FontFamily = new FontFamily("Consolas"),
+                    ToolTip = LanePinName(lane) + " trigger qualifier: X = ignore, 0 = Low, 1 = High, \u2191 = Rising, \u2193 = Falling, \u2195 = Either edge"
+                };
                 foreach (string q in qualifiers)
                 {
                     combo.Items.Add(q);
                 }
                 combo.SelectedIndex = 0;
+                combo.SelectionChanged += delegate
+                {
+                    if (_triggerUiSilent) return;
+                    if (combo.SelectedIndex > 0)
+                    {
+                        if (TriggerCheck != null && TriggerCheck.IsChecked != true)
+                        {
+                            _triggerUiSilent = true;
+                            TriggerCheck.IsChecked = true;
+                            _triggerUiSilent = false;
+                        }
+                        if (!_laneOn[capturedLane] && _laneEnable[capturedLane] != null)
+                        {
+                            _laneEnable[capturedLane].IsChecked = true;
+                        }
+                    }
+                    SyncQuickTriggerBadge();
+                };
                 TriggerLanes.Children.Add(combo);
                 _triggerQualifiers[lane] = combo;
             }
+            if (TriggerCheck != null)
+            {
+                TriggerCheck.Checked += OnTriggerControlChanged;
+                TriggerCheck.Unchecked += OnTriggerControlChanged;
+            }
+            if (TriggerModeCombo != null) TriggerModeCombo.SelectionChanged += OnTriggerControlChanged;
+            if (TriggerTimeoutCombo != null) TriggerTimeoutCombo.SelectionChanged += OnTriggerControlChanged;
+            if (LiveTriggerModeCombo != null) LiveTriggerModeCombo.SelectionChanged += OnTriggerControlChanged;
+            if (TriggerPreBox != null) TriggerPreBox.TextChanged += OnTriggerPreTextChanged;
+            SyncQuickTriggerBadge();
 
             // D-3 (his order: the stack is ALWAYS ON — put a protocol on some
             // inputs and it works, immediately, and keeps working; add another
@@ -538,8 +576,7 @@ namespace Enf.OcsFFT.App.Views
             if (words == null || words.Length < 2) return;
             int buckets = Math.Min(4096, words.Length);
             var cumulative = new int[buckets + 1];
-            uint mask = ChannelCatalog.DigitalInputCount >= 32
-                ? uint.MaxValue : (1u << ChannelCatalog.DigitalInputCount) - 1u;
+            uint mask = ActiveLaneMask32();
             int[] seams = LogicFilter.BuildSeamIndexArray(
                 words.Length, _rawSegmentLength, _rawSegmentOffset, _rawSegmentStarts);
             int seamCur = 0;
@@ -1203,6 +1240,11 @@ namespace Enf.OcsFFT.App.Views
                     _laneOn[lane] = _laneEnable[lane].IsChecked == true
                         && LogicLaws.LaneExists(lane);
                 }
+                if (!_laneOn[lane])
+                {
+                    _laneMinSamples[lane] = 0;
+                    continue;
+                }
                 double us;
                 if (_laneFilter[lane] != null)
                 {
@@ -1219,6 +1261,12 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
             UpdateLaneFilterText();
+            SyncQuickChannelChips();
+            SyncQuickTriggerBadge();
+            if (_liveRunning)
+            {
+                System.Threading.Interlocked.Exchange(ref _pendingLiveLaneMask, (int)ActiveLaneMask16());
+            }
         }
 
         private void UpdateLaneFilterText()
@@ -1263,11 +1311,358 @@ namespace Enf.OcsFFT.App.Views
         /// for a new capture.</summary>
         private void RepublishWithLaneSetup()
         {
+            if (LaneChart != null)
+            {
+                LaneChart.SetVisibleLanes(LaneVisibility());
+            }
+            if (_liveRunning)
+            {
+                _liveDirty = true;
+                OnLiveTick(this, EventArgs.Empty);
+                return;
+            }
             if (_rawWords != null && _rawWords.Length > 1)
             {
                 PublishCapture(_rawWords, _rawWords.Length,
                     "the same record, re-read with the lane setup");
             }
+        }
+
+        // ==================================================================
+        // R189: Always-visible Quick Channel Strip (D0..D6) + Hardware Lane
+        // Mask (0x5A) + Real Armed Trigger Helpers
+        // ==================================================================
+        private static readonly Color[] QuickLanePalette = new Color[]
+        {
+            Color.FromRgb(0x4D, 0xC3, 0xFF),
+            Color.FromRgb(0xFF, 0xB8, 0x3D),
+            Color.FromRgb(0x7A, 0xC8, 0x20),
+            Color.FromRgb(0xFF, 0x5C, 0xA8),
+            Color.FromRgb(0xB4, 0x8C, 0xFF),
+            Color.FromRgb(0x00, 0xD2, 0xB4),
+            Color.FromRgb(0xFF, 0x78, 0x5A)
+        };
+
+        private static string ShortPortHPin(int lane)
+        {
+            switch (lane)
+            {
+                case 0: return "PH8";
+                case 1: return "PH9";
+                case 2: return "PH11";
+                case 3: return "PH12";
+                case 4: return "PH13";
+                case 5: return "PH14";
+                case 6: return "PH15";
+                default: return "D" + lane.ToString(CultureInfo.InvariantCulture);
+            }
+        }
+
+        private void BuildQuickChannelStrip()
+        {
+            if (QuickChannelStrip == null) return;
+            QuickChannelStrip.Children.Clear();
+            for (int lane = 0; lane < LogicLaws.GroupHLanes; lane++)
+            {
+                int capturedLane = lane;
+                var chip = new Button
+                {
+                    Content = "D" + lane.ToString(CultureInfo.InvariantCulture) + "\u00b7" + ShortPortHPin(lane),
+                    MinWidth = 58,
+                    Height = 22,
+                    Padding = new Thickness(5, 0, 5, 0),
+                    Margin = new Thickness(0, 0, 3, 0),
+                    FontFamily = new FontFamily("Consolas"),
+                    FontSize = 10.5,
+                    FontWeight = FontWeights.SemiBold,
+                    ToolTip = LanePinName(lane) + " \u2014 Left-click: toggle ON/OFF; Right-click: solo only this channel."
+                };
+                chip.Click += delegate
+                {
+                    if (_laneEnable[capturedLane] != null)
+                    {
+                        _laneEnable[capturedLane].IsChecked = !(_laneEnable[capturedLane].IsChecked == true);
+                    }
+                };
+                chip.MouseRightButtonUp += delegate(object s, MouseButtonEventArgs args)
+                {
+                    args.Handled = true;
+                    SetPortRangeLanes(capturedLane, capturedLane + 1);
+                };
+                _quickChannelChips[lane] = chip;
+                QuickChannelStrip.Children.Add(chip);
+            }
+        }
+
+        private void SyncQuickChannelChips()
+        {
+            for (int lane = 0; lane < LogicLaws.GroupHLanes; lane++)
+            {
+                Button chip = _quickChannelChips[lane];
+                if (chip == null) continue;
+                bool on = _laneOn[lane];
+                Color c = QuickLanePalette[lane % QuickLanePalette.Length];
+                if (on)
+                {
+                    chip.Background = new SolidColorBrush(Color.FromArgb(0x36, c.R, c.G, c.B));
+                    chip.BorderBrush = new SolidColorBrush(c);
+                    chip.Foreground = new SolidColorBrush(Colors.White);
+                }
+                else
+                {
+                    chip.Background = new SolidColorBrush(Color.FromRgb(0x1E, 0x22, 0x2D));
+                    chip.BorderBrush = new SolidColorBrush(Color.FromRgb(0x34, 0x3B, 0x4E));
+                    chip.Foreground = new SolidColorBrush(Color.FromRgb(0x6E, 0x77, 0x8C));
+                }
+            }
+        }
+
+        private ushort ActiveLaneMask16()
+        {
+            int activeLimit = Math.Min(16, EffectiveActiveLanes());
+            ushort mask = 0;
+            bool allOn = true;
+            for (int lane = 0; lane < activeLimit; lane++)
+            {
+                if (_laneOn[lane])
+                {
+                    mask |= (ushort)(1u << lane);
+                }
+                else
+                {
+                    allOn = false;
+                }
+            }
+            if (allOn) return 0xFFFF;
+            return mask;
+        }
+
+        private uint ActiveLaneMask32()
+        {
+            uint mask = 0u;
+            for (int lane = 0; lane < ChannelCatalog.DigitalInputCount && lane < 32; lane++)
+            {
+                if (_laneOn[lane]) mask |= (1u << lane);
+            }
+            return mask;
+        }
+
+        private void OnQuickPreset1Ch(object sender, RoutedEventArgs e)
+        {
+            SetPortRangeLanes(0, 1);
+        }
+
+        private void OnQuickPreset2Ch(object sender, RoutedEventArgs e)
+        {
+            SetPortRangeLanes(0, 2);
+        }
+
+        private void OnQuickPreset3Ch(object sender, RoutedEventArgs e)
+        {
+            SetPortRangeLanes(0, 3);
+        }
+
+        private void OnQuickPresetAll7(object sender, RoutedEventArgs e)
+        {
+            SetPortRangeLanes(0, LogicLaws.GroupHLanes);
+        }
+
+        private void OnQuickPresetActive(object sender, RoutedEventArgs e)
+        {
+            uint[] sampleWords = _rawWords;
+            if (_liveRunning && _liveRecord != null)
+            {
+                lock (_liveGate)
+                {
+                    sampleWords = _liveRecord.LatestContiguous(LiveViewSamples);
+                }
+            }
+            if (sampleWords == null || sampleWords.Length < 2)
+            {
+                HintText.Text = "Active-channel filter: capture or start \u25cf Live first so toggling channels can be detected.";
+                return;
+            }
+            uint seenXor = 0u;
+            uint first = sampleWords[0];
+            for (int i = 1; i < sampleWords.Length; i++)
+            {
+                seenXor |= (sampleWords[i] ^ first);
+            }
+            int limit = EffectiveActiveLanes();
+            uint activeMask = seenXor & ((limit >= 32) ? uint.MaxValue : ((1u << limit) - 1u));
+            if (activeMask == 0u)
+            {
+                // Keep D0 visible so chart never turns completely blank when all inputs are DC idle
+                activeMask = 1u;
+                HintText.Text = "No transitions detected across Port H in the current window \u2014 keeping D0 [PH8] visible.";
+            }
+            _laneSetupSilent = true;
+            for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
+            {
+                bool on = lane < limit && ((activeMask >> lane) & 1u) != 0u;
+                if (_laneEnable[lane] != null) _laneEnable[lane].IsChecked = on;
+            }
+            _laneSetupSilent = false;
+            ReadLaneSetup();
+            RepublishWithLaneSetup();
+        }
+
+        private void OnQuickTriggerToggle(object sender, RoutedEventArgs e)
+        {
+            if (TriggerCheck == null) return;
+            TriggerCheck.IsChecked = !(TriggerCheck.IsChecked == true);
+        }
+
+        private void OnOpenTriggerSetup(object sender, RoutedEventArgs e)
+        {
+            if (CapturePanel != null && CapturePanel.Visibility != Visibility.Visible)
+            {
+                CapturePanel.Visibility = Visibility.Visible;
+                UpdateCaptureToggle();
+            }
+        }
+
+        private void OnClearTriggerQualifiers(object sender, RoutedEventArgs e)
+        {
+            _triggerUiSilent = true;
+            for (int lane = 0; lane < LogicLaws.GroupHLanes; lane++)
+            {
+                if (_triggerQualifiers[lane] != null)
+                {
+                    _triggerQualifiers[lane].SelectedIndex = 0;
+                }
+            }
+            if (TriggerCheck != null) TriggerCheck.IsChecked = false;
+            _triggerUiSilent = false;
+            _pendingTriggerMarkerSec = null;
+            _pendingTriggerMarkerLabel = null;
+            if (LaneChart != null) LaneChart.ClearTriggerMarker();
+            if (TriggerText != null) TriggerText.Text = "untriggered";
+            SyncQuickTriggerBadge();
+        }
+
+        private void OnTriggerControlChanged(object sender, RoutedEventArgs e)
+        {
+            if (_triggerUiSilent) return;
+            if (TriggerCheck != null && TriggerCheck.IsChecked != true && LaneChart != null)
+            {
+                LaneChart.ClearTriggerMarker();
+                if (TriggerText != null) TriggerText.Text = "untriggered";
+            }
+            SyncQuickTriggerBadge();
+        }
+
+        private void OnTriggerPreTextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_triggerUiSilent) return;
+            SyncQuickTriggerBadge();
+        }
+
+        private LogicPattern BuildActiveTriggerPattern(out int ignoredOffLanes)
+        {
+            ignoredOffLanes = 0;
+            var pattern = new LogicPattern();
+            for (int lane = 0; lane < LogicLaws.GroupHLanes; lane++)
+            {
+                if (_triggerQualifiers[lane] == null) continue;
+                var q = (LogicQualifier)Math.Max(0, _triggerQualifiers[lane].SelectedIndex);
+                if (q == LogicQualifier.Ignore) continue;
+                if (!_laneOn[lane])
+                {
+                    ignoredOffLanes++;
+                    continue;
+                }
+                pattern.SetLane(lane, q);
+            }
+            return pattern;
+        }
+
+        private static string QualifierSymbol(LogicQualifier q)
+        {
+            switch (q)
+            {
+                case LogicQualifier.Low: return "0";
+                case LogicQualifier.High: return "1";
+                case LogicQualifier.Rising: return "\u2191";
+                case LogicQualifier.Falling: return "\u2193";
+                case LogicQualifier.Either: return "\u2195";
+                default: return "X";
+            }
+        }
+
+        private static string DescribeTriggerPattern(LogicPattern pattern)
+        {
+            if (pattern == null || pattern.IsEmpty) return "all X";
+            var sb = new StringBuilder();
+            for (int lane = 0; lane < LogicLaws.GroupHLanes; lane++)
+            {
+                LogicQualifier q = pattern.QualifierOf(lane);
+                if (q == LogicQualifier.Ignore) continue;
+                if (sb.Length > 0) sb.Append(" & ");
+                sb.Append("D").Append(lane.ToString(CultureInfo.InvariantCulture))
+                  .Append("=").Append(QualifierSymbol(q));
+            }
+            return sb.Length > 0 ? sb.ToString() : "all X";
+        }
+
+        private int ParseTriggerPreSamples(int depth)
+        {
+            string raw = TriggerPreBox != null ? (TriggerPreBox.Text ?? "0").Trim() : "0";
+            if (raw.EndsWith("%", StringComparison.Ordinal))
+            {
+                double pct;
+                if (double.TryParse(raw.Substring(0, raw.Length - 1).Trim(),
+                    NumberStyles.Float, CultureInfo.InvariantCulture, out pct))
+                {
+                    if (pct < 0.0) pct = 0.0;
+                    if (pct > 95.0) pct = 95.0;
+                    return Math.Max(0, Math.Min(Math.Max(0, depth - 1), (int)Math.Round(depth * pct / 100.0)));
+                }
+            }
+            int pre;
+            int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out pre);
+            if (pre < 0) pre = 0;
+            if (depth > 0 && pre >= depth) pre = depth - 1;
+            return pre;
+        }
+
+        private bool IsTriggerAutoMode()
+        {
+            return TriggerModeCombo == null || TriggerModeCombo.SelectedIndex <= 0;
+        }
+
+        private int ResolveTriggerTimeoutMs(out string label)
+        {
+            int idx = TriggerTimeoutCombo != null ? TriggerTimeoutCombo.SelectedIndex : 1;
+            switch (idx)
+            {
+                case 0: label = "250 ms"; return 250;
+                case 2: label = "3 s"; return 3000;
+                case 3: label = "10 s"; return 10000;
+                default: label = "1 s"; return 1000;
+            }
+        }
+
+        private void SyncQuickTriggerBadge()
+        {
+            if (QuickTriggerToggleBtn == null) return;
+            bool armed = TriggerCheck != null && TriggerCheck.IsChecked == true;
+            int ignored;
+            LogicPattern pat = BuildActiveTriggerPattern(out ignored);
+            if (!armed)
+            {
+                QuickTriggerToggleBtn.Content = "Trig: OFF";
+                QuickTriggerToggleBtn.Background = new SolidColorBrush(Color.FromRgb(0x1E, 0x22, 0x2D));
+                QuickTriggerToggleBtn.BorderBrush = new SolidColorBrush(Color.FromRgb(0x34, 0x3B, 0x4E));
+                QuickTriggerToggleBtn.Foreground = new SolidColorBrush(Color.FromRgb(0x9C, 0xA6, 0xBA));
+                return;
+            }
+            string desc = DescribeTriggerPattern(pat);
+            string modeTag = IsTriggerAutoMode() ? "Auto" : "Norm";
+            QuickTriggerToggleBtn.Content = "Trig: " + desc + " \u00b7 " + modeTag;
+            QuickTriggerToggleBtn.Background = new SolidColorBrush(Color.FromArgb(0x3C, 0xF5, 0x9E, 0x0B));
+            QuickTriggerToggleBtn.BorderBrush = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B));
+            QuickTriggerToggleBtn.Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0xE0, 0x8A));
         }
 
         /// <summary>The chart's window, mirrored into the glass.</summary>
@@ -2010,40 +2405,17 @@ namespace Enf.OcsFFT.App.Views
             int rate = LogicLaws.QuantizeTimerRate((int)Math.Round(Fs));
             int groups = ResolveActiveCaptureGroups();
             int lanes = LogicLaws.LanesFor(groups);
+            ushort laneMask = ActiveLaneMask16();
             string depthNote = "";
-            ushort triggerMask = 0;
-            ushort triggerValue = 0;
             int ignoredQualifiers = 0;
+            LogicPattern triggerPattern = null;
+            int preTriggerSamples = ParseTriggerPreSamples(depth);
+            string timeoutLabel = "1 s";
+            int timeoutMs = ResolveTriggerTimeoutMs(out timeoutLabel);
+            bool autoMode = IsTriggerAutoMode();
             if (TriggerCheck.IsChecked == true)
             {
-                // R174.4: the strip only carries real lanes, so the walk is
-                // bounded by the board's census too.
-                for (int lane = 0; lane < LogicLaws.GroupLanes; lane++)
-                {
-                    int level = _triggerQualifiers[lane].SelectedIndex;
-                    if (level != 1 && level != 2)
-                    {
-                        continue;
-                    }
-                    bool laneInGroups = lane < LogicLaws.GroupHLanes
-                        ? ((groups & LogicLaws.GroupH) != 0)
-                        : ((groups & LogicLaws.GroupD) != 0);
-                    if (!laneInGroups)
-                    {
-                        ignoredQualifiers++;      // a lane this capture does not sample
-                        continue;
-                    }
-                    if (!_laneOn[lane])
-                    {
-                        ignoredQualifiers++;      // R174.2: a lane the LANE PAGE reads as off
-                        continue;
-                    }
-                    triggerMask |= (ushort)(1 << lane);
-                    if (level == 1)
-                    {
-                        triggerValue |= (ushort)(1 << lane);
-                    }
-                }
+                triggerPattern = BuildActiveTriggerPattern(out ignoredQualifiers);
             }
             string mpSyncNote = "";
             if ((IsMaxPerfActive() || rate > LogicLaws.MaxRateHz) && !board.IsLogicMaxPerfActive)
@@ -2056,17 +2428,21 @@ namespace Enf.OcsFFT.App.Views
             }
             try
             {
-                // R163: the depth is clamped by the BOARD's own reported budget
-                // (tag 0x57), never by a number guessed on this side.
-                // R170: the settle time is the LAW's (fill time + margin) —
-                // the old `depth * 1000 / rate` was the fill time EXACTLY, so
-                // STOP could beat the DMA's first sample and the pull asked
-                // for a block of an empty record: LOGIC_BLOCK answers "bad
-                // parameter" for that, and the window blamed the flash.
-                Enf.OcsFFT.Transport.EnfDevice.EnfLogicCapture captured = board.CaptureRecord(
-                    rate, depth, triggerMask, triggerValue, 0,
-                    LogicLaws.SettleMsFor(depth, rate), groups);
+                Enf.OcsFFT.Transport.EnfDevice.EnfLogicCapture captured =
+                    (triggerPattern != null && !triggerPattern.IsEmpty)
+                        ? board.CaptureTriggeredRecord(rate, depth, triggerPattern, preTriggerSamples,
+                            groups, laneMask, timeoutMs, autoMode)
+                        : board.CaptureRecord(rate, depth, 0, 0, 0,
+                            LogicLaws.SettleMsFor(depth, rate), groups, laneMask);
                 ushort[] span = captured.Words;
+                if (triggerPattern != null && !triggerPattern.IsEmpty
+                    && !captured.Triggered && !captured.AutoRolled)
+                {
+                    TriggerText.Text = "waiting timed out (" + timeoutLabel + ", Normal mode)";
+                    HintText.Text = "Normal trigger (" + DescribeTriggerPattern(triggerPattern)
+                        + ") did not fire within " + timeoutLabel + " \u2014 previous capture preserved.";
+                    return null;
+                }
                 if (captured.Clamped)
                 {
                     depthNote = " (the requested "
@@ -2088,13 +2464,26 @@ namespace Enf.OcsFFT.App.Views
                 {
                     words[i] = span[i];
                 }
-                // R174.1 (his question: «چه عمق ۱۰۰۰۰ بذارم چه هر چی، همون ۳۲
-                // میلی‌ثانیه»): the capture states the three numbers that
-                // decide its duration — what was ASKED, what the board's own
-                // budget allowed, and what actually came back — so a record
-                // that ignores the depth is a fact on screen, not a theory.
                 int actualRate = captured.ActualRateHz > 0 ? captured.ActualRateHz : rate;
                 _captureRate = actualRate;
+                if (captured.Triggered && captured.TriggerSampleIndex >= 0)
+                {
+                    int tIdx = captured.TriggerSampleIndex;
+                    _pendingTriggerMarkerSec = tIdx / (double)actualRate;
+                    _pendingTriggerMarkerLabel = "T \u00b7 " + DescribeTriggerPattern(triggerPattern);
+                    TriggerText.Text = "trigger @ sample "
+                        + tIdx.ToString(CultureInfo.InvariantCulture)
+                        + " \u00b7 t = " + FormatSeconds(tIdx / (double)actualRate)
+                        + " \u00b7 pre " + tIdx.ToString(CultureInfo.InvariantCulture)
+                        + " \u00b7 " + (words.Length - tIdx).ToString("N0", CultureInfo.InvariantCulture)
+                        + " post-trigger samples";
+                }
+                else if (captured.AutoRolled)
+                {
+                    _pendingTriggerMarkerSec = null;
+                    _pendingTriggerMarkerLabel = null;
+                    TriggerText.Text = "auto (no match in " + timeoutLabel + " \u2014 free-run)";
+                }
                 if (CaptureFacts != null)
                 {
                     CaptureFacts.Text = span.Length.ToString("N0", CultureInfo.InvariantCulture)
@@ -2108,10 +2497,9 @@ namespace Enf.OcsFFT.App.Views
                 }
                 sourceName = "the board's logic engine \u2014 " + span.Length.ToString("N0", CultureInfo.InvariantCulture)
                     + " samples at " + actualRate.ToString("N0", CultureInfo.InvariantCulture) + " S/s, "
-                    + lanes.ToString(CultureInfo.InvariantCulture) + " lanes (Port H 7p D0..D6, Port D 6p D7..D"
-                    + (lanes - 1).ToString(CultureInfo.InvariantCulture) + ")"
-                    + (triggerMask != 0 ? ", software trigger 0x" + triggerMask.ToString("X2", CultureInfo.InvariantCulture)
-                        + "=0x" + triggerValue.ToString("X2", CultureInfo.InvariantCulture) : ", untriggered");
+                    + lanes.ToString(CultureInfo.InvariantCulture) + " lanes (Port H 7p D0..D6)"
+                    + (captured.Triggered ? (", triggered on " + DescribeTriggerPattern(triggerPattern))
+                        : (captured.AutoRolled ? ", auto free-run" : ", untriggered"));
                 if (!string.IsNullOrEmpty(captured.Note))
                 {
                     depthNote = depthNote + " (" + captured.Note + ")";
@@ -2121,7 +2509,7 @@ namespace Enf.OcsFFT.App.Views
                     HintText.Text = "Board capture:" + depthNote
                         + (ignoredQualifiers != 0
                             ? " " + ignoredQualifiers.ToString(CultureInfo.InvariantCulture)
-                                + " trigger condition(s) sat on lanes this capture does not sample and were skipped."
+                                + " trigger condition(s) sat on lanes switched off and were skipped."
                             : "");
                 }
                 return words;
@@ -2180,27 +2568,19 @@ namespace Enf.OcsFFT.App.Views
             int rate = LogicLaws.QuantizeTimerRate((int)Math.Round(Fs));
             int groups = ResolveActiveCaptureGroups();
             int lanes = LogicLaws.LanesFor(groups);
-            ushort triggerMask = 0;
-            ushort triggerValue = 0;
+            ushort laneMask = ActiveLaneMask16();
             int ignoredQualifiers = 0;
+            LogicPattern triggerPattern = null;
+            int preTriggerSamples = ParseTriggerPreSamples(depth);
+            string timeoutLabel = "1 s";
+            int timeoutMs = ResolveTriggerTimeoutMs(out timeoutLabel);
+            bool autoMode = IsTriggerAutoMode();
             if (TriggerCheck.IsChecked == true)
             {
-                for (int lane = 0; lane < LogicLaws.GroupLanes; lane++)
-                {
-                    int level = _triggerQualifiers[lane].SelectedIndex;
-                    if (level != 1 && level != 2) continue;
-                    bool laneInGroups = lane < LogicLaws.GroupHLanes
-                        ? ((groups & LogicLaws.GroupH) != 0)
-                        : ((groups & LogicLaws.GroupD) != 0);
-                    if (!laneInGroups || !_laneOn[lane])
-                    {
-                        ignoredQualifiers++;
-                        continue;
-                    }
-                    triggerMask |= (ushort)(1 << lane);
-                    if (level == 1) triggerValue |= (ushort)(1 << lane);
-                }
+                triggerPattern = BuildActiveTriggerPattern(out ignoredQualifiers);
             }
+            bool useArmedTrigger = triggerPattern != null && !triggerPattern.IsEmpty;
+            string triggerDesc = useArmedTrigger ? DescribeTriggerPattern(triggerPattern) : "";
             string mpSyncNote = "";
             if ((IsMaxPerfActive() || rate > LogicLaws.MaxRateHz) && !board.IsLogicMaxPerfActive)
             {
@@ -2218,14 +2598,24 @@ namespace Enf.OcsFFT.App.Views
             _boardCaptureBusy = true;
             _boardCaptureCancel = false;
             _boardCaptureRateHz = rate;
-            _boardCaptureExpectedSec = Math.Max(0.05, effDepthHint / (double)Math.Max(1, rate));
+            _boardCaptureExpectedSec = useArmedTrigger
+                ? (timeoutMs / 1000.0)
+                : Math.Max(0.05, effDepthHint / (double)Math.Max(1, rate));
             _boardCaptureStopwatch.Restart();
 
             CaptureButton.Content = "\u2715 Cancel";
             LiveButton.IsEnabled = false;
             if (QuickLiveButton != null) QuickLiveButton.IsEnabled = false;
-            HintText.Text = "Capturing STM32H743 @ " + FormatRate(rate)
-                + " (" + FormatSeconds(_boardCaptureExpectedSec) + " record) \u2014 click \u2715 Cancel to abort\u2026";
+            if (useArmedTrigger && TriggerText != null)
+            {
+                TriggerText.Text = "armed (" + triggerDesc + ") \u2014 waiting\u2026";
+            }
+            HintText.Text = useArmedTrigger
+                ? ("Armed for trigger [" + triggerDesc + "] @ " + FormatRate(rate)
+                    + " (wait up to " + timeoutLabel + ", pre " + preTriggerSamples.ToString("N0", CultureInfo.InvariantCulture)
+                    + ") \u2014 send signal now or click \u2715 Cancel\u2026")
+                : ("Capturing STM32H743 @ " + FormatRate(rate)
+                    + " (" + FormatSeconds(_boardCaptureExpectedSec) + " record) \u2014 click \u2715 Cancel to abort\u2026");
 
             if (_boardCaptureProgressTimer == null)
             {
@@ -2248,9 +2638,15 @@ namespace Enf.OcsFFT.App.Views
                 Exception workerEx = null;
                 try
                 {
-                    captured = board.CaptureRecord(
-                        rate, depth, triggerMask, triggerValue, 0,
-                        settleMs, groups, delegate { return _boardCaptureCancel; });
+                    captured = useArmedTrigger
+                        ? board.CaptureTriggeredRecord(
+                            rate, depth, triggerPattern, preTriggerSamples,
+                            groups, laneMask, timeoutMs, autoMode,
+                            delegate { return _boardCaptureCancel; })
+                        : board.CaptureRecord(
+                            rate, depth, 0, 0, 0,
+                            settleMs, groups, laneMask,
+                            delegate { return _boardCaptureCancel; });
                 }
                 catch (Exception ex)
                 {
@@ -2267,6 +2663,7 @@ namespace Enf.OcsFFT.App.Views
 
                     if (_boardCaptureCancel)
                     {
+                        if (useArmedTrigger && TriggerText != null) TriggerText.Text = "cancelled";
                         HintText.Text = "Board capture cancelled cleanly \u2014 previous capture preserved.";
                         return;
                     }
@@ -2292,6 +2689,16 @@ namespace Enf.OcsFFT.App.Views
                     if (captured == null)
                     {
                         HintText.Text = "Board capture cancelled cleanly \u2014 previous capture preserved.";
+                        return;
+                    }
+                    if (useArmedTrigger && !captured.Triggered && !captured.AutoRolled)
+                    {
+                        if (TriggerText != null)
+                        {
+                            TriggerText.Text = "waiting timed out (" + timeoutLabel + ", Normal mode)";
+                        }
+                        HintText.Text = "Normal trigger [" + triggerDesc + "] did not fire within "
+                            + timeoutLabel + " \u2014 capture disarmed cleanly; previous capture kept.";
                         return;
                     }
 
@@ -2332,8 +2739,8 @@ namespace Enf.OcsFFT.App.Views
                     string sourceName = "the board's logic engine \u2014 " + span.Length.ToString("N0", CultureInfo.InvariantCulture)
                         + " samples at " + actualRate.ToString("N0", CultureInfo.InvariantCulture) + " S/s, "
                         + lanes.ToString(CultureInfo.InvariantCulture) + " lanes (Port H 7p D0..D6)"
-                        + (triggerMask != 0 ? ", software trigger 0x" + triggerMask.ToString("X2", CultureInfo.InvariantCulture)
-                            + "=0x" + triggerValue.ToString("X2", CultureInfo.InvariantCulture) : ", untriggered");
+                        + (captured.Triggered ? (", triggered on " + triggerDesc)
+                            : (captured.AutoRolled ? ", auto free-run" : ", untriggered"));
                     if (!string.IsNullOrEmpty(captured.Note))
                     {
                         depthNote = depthNote + " (" + captured.Note + ")";
@@ -2343,8 +2750,35 @@ namespace Enf.OcsFFT.App.Views
                         HintText.Text = "Board capture:" + depthNote
                             + (ignoredQualifiers != 0
                                 ? " " + ignoredQualifiers.ToString(CultureInfo.InvariantCulture)
-                                    + " trigger condition(s) sat on lanes this capture does not sample and were skipped."
+                                    + " trigger condition(s) sat on lanes switched off and were skipped."
                                 : "");
+                    }
+                    if (useArmedTrigger && (captured.Triggered || captured.AutoRolled))
+                    {
+                        if (captured.Triggered && captured.TriggerSampleIndex >= 0)
+                        {
+                            int tIdx = captured.TriggerSampleIndex;
+                            _pendingTriggerMarkerSec = tIdx / (double)actualRate;
+                            _pendingTriggerMarkerLabel = "T \u00b7 " + triggerDesc;
+                            TriggerText.Text = "trigger @ sample "
+                                + tIdx.ToString(CultureInfo.InvariantCulture)
+                                + " (in-window " + tIdx.ToString(CultureInfo.InvariantCulture) + ")"
+                                + " \u00b7 t = " + FormatSeconds(tIdx / (double)actualRate)
+                                + " \u00b7 pre " + tIdx.ToString(CultureInfo.InvariantCulture)
+                                + " \u00b7 " + (words.Length - tIdx).ToString("N0", CultureInfo.InvariantCulture)
+                                + " post-trigger samples";
+                        }
+                        else
+                        {
+                            _pendingTriggerMarkerSec = null;
+                            _pendingTriggerMarkerLabel = null;
+                            TriggerText.Text = "auto (no match in " + timeoutLabel + " \u2014 free-run)";
+                        }
+                        _rawSegmentLength = 0;
+                        _rawSegmentOffset = 0;
+                        _rawSegmentStarts = null;
+                        PublishCapture(words, depth, sourceName);
+                        return;
                     }
                     FinishTriggeredPublish(words, depth, sourceName);
                 }));
@@ -2599,17 +3033,12 @@ namespace Enf.OcsFFT.App.Views
             // ------------------------------------------------------------------
             if (TriggerCheck.IsChecked == true)
             {
-                var pattern = new LogicPattern();
-                for (int lane = 0; lane < LogicLaws.GroupLanes; lane++)
-                {
-                    var qualifier = (LogicQualifier)Math.Max(0, _triggerQualifiers[lane].SelectedIndex);
-                    if (qualifier != LogicQualifier.Ignore)
-                    {
-                        pattern.SetLane(lane, qualifier);
-                    }
-                }
+                int ignoredOff;
+                LogicPattern pattern = BuildActiveTriggerPattern(out ignoredOff);
                 if (pattern.IsEmpty)
                 {
+                    _pendingTriggerMarkerSec = null;
+                    _pendingTriggerMarkerLabel = null;
                     TriggerText.Text = "all X — captured untriggered";
                 }
                 else
@@ -2618,37 +3047,57 @@ namespace Enf.OcsFFT.App.Views
                     int triggerIndex = LogicTrigger.Find(fullCapture, pattern, 0);
                     if (triggerIndex < 0)
                     {
-                        HintText.Text = "Trigger pattern not found in "
-                            + depth.ToString("N0", CultureInfo.InvariantCulture)
-                            + " samples — capture aborted (the previous capture is kept).";
-                        return;
+                        if (IsTriggerAutoMode())
+                        {
+                            _pendingTriggerMarkerSec = null;
+                            _pendingTriggerMarkerLabel = null;
+                            TriggerText.Text = "auto (no match in window \u2014 free-run)";
+                        }
+                        else
+                        {
+                            HintText.Text = "Trigger pattern not found in "
+                                + depth.ToString("N0", CultureInfo.InvariantCulture)
+                                + " samples — capture aborted (the previous capture is kept).";
+                            return;
+                        }
                     }
-                    // R106 (S17b4-04, his V2 audit): THE PRE-TRIGGER — the
-                    // old slice started AT the match (zero pre-trigger
-                    // samples; TriggeredWordAcquisition had a pre-trigger
-                    // the UI never used). THE LAW: the window starts at
-                    // max(0, trigger - pre) — the pre-trigger samples are
-                    // KEPT, and the readout names the in-window index.
-                    int preTrigger;
-                    int.TryParse((TriggerPreBox.Text ?? "0").Trim(),
-                        NumberStyles.Integer, CultureInfo.InvariantCulture, out preTrigger);
-                    if (preTrigger < 0) preTrigger = 0;
-                    if (preTrigger > triggerIndex) preTrigger = triggerIndex;
-                    int windowStart = triggerIndex - preTrigger;
-                    var sliced = new uint[words.Length - windowStart];
-                    Array.Copy(words, windowStart, sliced, 0, sliced.Length);
-                    words = sliced;
-                    TriggerText.Text = "trigger @ sample "
-                        + triggerIndex.ToString(CultureInfo.InvariantCulture)
-                        + " (in-window " + preTrigger.ToString(CultureInfo.InvariantCulture) + ")"
-                        + " · t = " + FormatSeconds(triggerIndex / Fs)
-                        + " · pre " + preTrigger.ToString(CultureInfo.InvariantCulture)
-                        + " · " + sliced.Length.ToString("N0", CultureInfo.InvariantCulture)
-                        + " post-trigger samples";
+                    else
+                    {
+                        // R106 (S17b4-04, his V2 audit): THE PRE-TRIGGER — the
+                        // old slice started AT the match (zero pre-trigger
+                        // samples; TriggeredWordAcquisition had a pre-trigger
+                        // the UI never used). THE LAW: the window starts at
+                        // max(0, trigger - pre) — the pre-trigger samples are
+                        // KEPT, and the readout names the in-window index.
+                        int preTrigger = 0;
+                        string rawPre = (TriggerPreBox.Text ?? "0").Trim();
+                        if (!int.TryParse(rawPre,
+                            NumberStyles.Integer, CultureInfo.InvariantCulture, out preTrigger))
+                        {
+                            preTrigger = ParseTriggerPreSamples(words.Length);
+                        }
+                        if (preTrigger < 0) preTrigger = 0;
+                        if (preTrigger > triggerIndex) preTrigger = triggerIndex;
+                        int windowStart = triggerIndex - preTrigger;
+                        var sliced = new uint[words.Length - windowStart];
+                        Array.Copy(words, windowStart, sliced, 0, sliced.Length);
+                        words = sliced;
+                        _pendingTriggerMarkerSec = preTrigger / Fs;
+                        _pendingTriggerMarkerLabel = "T \u00b7 " + DescribeTriggerPattern(pattern);
+                        TriggerText.Text = "trigger @ sample "
+                            + triggerIndex.ToString(CultureInfo.InvariantCulture)
+                            + " (in-window " + preTrigger.ToString(CultureInfo.InvariantCulture) + ")"
+                            + " · t = " + FormatSeconds(triggerIndex / Fs)
+                            + " · pre " + preTrigger.ToString(CultureInfo.InvariantCulture)
+                            + " · " + sliced.Length.ToString("N0", CultureInfo.InvariantCulture)
+                            + " post-trigger samples";
+                    }
                 }
             }
             else
             {
+                _pendingTriggerMarkerSec = null;
+                _pendingTriggerMarkerLabel = null;
                 TriggerText.Text = "untriggered";
             }
 
@@ -2695,6 +3144,14 @@ namespace Enf.OcsFFT.App.Views
                 LaneChart.SetCaptureSegments(_rawSegmentLength, _rawSegmentOffset, _rawSegmentStarts);
             }
             LaneChart.ShowCapture(words, Fs);   // R85 (S17b5-01/02): the budget FIFO + the pixel-bounded payload — a dense lane can no longer wrap the FIFO and lose its head
+            if (_pendingTriggerMarkerSec.HasValue)
+            {
+                LaneChart.SetTriggerMarker(_pendingTriggerMarkerSec.Value, _pendingTriggerMarkerLabel);
+            }
+            else
+            {
+                LaneChart.ClearTriggerMarker();
+            }
             // R157: the WHOLE record, with a density profile, so a deep
             // capture stays navigable (the profile is ints-per-column).
             PublishRecordToNavigator(words);
@@ -3027,8 +3484,10 @@ namespace Enf.OcsFFT.App.Views
                 int chunk = LogicLaws.LiveChunk(_liveRequestedDepth, depthMax);
                 _liveChunk = chunk;
                 int streamArenaDepth = depthMax > 0 ? depthMax : _liveChunk;
+                ushort initialMask = ActiveLaneMask16();
+                System.Threading.Interlocked.Exchange(ref _pendingLiveLaneMask, -1);
                 Enf.OcsFFT.Transport.EnfDevice.EnfLogicCapture session =
-                    board.ConfigureLogicLive(_liveRate, streamArenaDepth, liveGroups);
+                    board.ConfigureLogicLive(_liveRate, streamArenaDepth, liveGroups, initialMask);
                 if (session.Depth > 0) _liveChunk = session.Depth;
                 if (session.ActualRateHz > 0) _liveRate = session.ActualRateHz;
 
@@ -3046,6 +3505,11 @@ namespace Enf.OcsFFT.App.Views
                             // R186: Zero-loss autonomous Double-Buffer -> SDRAM RLE -> 100 Mbps UDP push
                             while (!_liveStop)
                             {
+                                int updatedMask = System.Threading.Interlocked.Exchange(ref _pendingLiveLaneMask, -1);
+                                if (updatedMask >= 0 && !_liveStop)
+                                {
+                                    try { board.SetLogic(_liveRate, streamArenaDepth, 0, 0, 0, liveGroups, (ushort)updatedMask); } catch { }
+                                }
                                 for (int batch = 0; batch < 16 && !_liveStop; batch++)
                                 {
                                     uint dropped;
@@ -3085,6 +3549,11 @@ namespace Enf.OcsFFT.App.Views
                             // R185 firmware fallback: circular-DMA poll via CmdLogicStreamRead (0x22)
                             while (!_liveStop)
                             {
+                                int updatedMask = System.Threading.Interlocked.Exchange(ref _pendingLiveLaneMask, -1);
+                                if (updatedMask >= 0 && !_liveStop)
+                                {
+                                    try { board.SetLogic(_liveRate, streamArenaDepth, 0, 0, 0, liveGroups, (ushort)updatedMask); } catch { }
+                                }
                                 bool gotAny = false;
                                 for (int drain = 0; drain < 4 && !_liveStop; drain++)
                                 {
@@ -3234,14 +3703,122 @@ namespace Enf.OcsFFT.App.Views
             double span = _liveWindowSeconds > 0.0
                 ? Math.Min(_liveWindowSeconds, Math.Max(1.0 / Math.Max(1.0, rate), tailSpan))
                 : tailSpan;
+
+            int liveTrigMode = LiveTriggerModeCombo != null ? LiveTriggerModeCombo.SelectedIndex : 0;
+            bool liveTrigArmed = TriggerCheck != null && TriggerCheck.IsChecked == true && liveTrigMode != 2;
+            LogicPattern livePattern = null;
+            if (liveTrigArmed)
+            {
+                int ignoredLiveOff;
+                livePattern = BuildActiveTriggerPattern(out ignoredLiveOff);
+                if (livePattern.IsEmpty) liveTrigArmed = false;
+            }
+
+            if (liveTrigArmed && liveTrigMode == 1)
+            {
+                // Hold on T: single-shot auto-freeze ● Live the instant the trigger matches
+                var holdCap = new LogicCapture(tail, rate, ChannelCatalog.DigitalInputCount);
+                int holdIdx = LogicTrigger.Find(holdCap, livePattern, 0);
+                if (holdIdx >= 0)
+                {
+                    double tHold = t0 + holdIdx / rate;
+                    string holdDesc = DescribeTriggerPattern(livePattern);
+                    _pendingTriggerMarkerSec = null;
+                    StopLive(true);
+                    if (_capture != null)
+                    {
+                        int frozenTrig = LogicTrigger.FindLast(_capture, livePattern);
+                        if (frozenTrig >= 0)
+                        {
+                            double frozenSec = frozenTrig / _capture.SampleRateHz;
+                            LaneChart.SetTriggerMarker(frozenSec, "T \u00b7 " + holdDesc);
+                            int preSmp = ParseTriggerPreSamples((int)Math.Max(16, Math.Round(span * _capture.SampleRateHz)));
+                            double preS = preSmp / _capture.SampleRateHz;
+                            double vMin = Math.Max(0.0, frozenSec - preS);
+                            LaneChart.SetViewWindow(vMin, vMin + span, false);
+                        }
+                    }
+                    if (TriggerText != null)
+                    {
+                        TriggerText.Text = "live hold @ t = " + FormatSeconds(tHold) + " (" + holdDesc + ")";
+                    }
+                    HintText.Text = "\u25cf Live Hold on T matched [" + holdDesc + "] \u2014 stream frozen for protocol decode & cursor timing.";
+                    return;
+                }
+            }
+
+            double alignedMin = Math.Max(0.0, end - span);
+            double alignedMax = end;
+            double? liveMarkerSec = null;
+            string liveMarkerLabel = null;
+            bool useCustomAlignedView = false;
+
+            if (liveTrigArmed && liveTrigMode == 0)
+            {
+                // Align on T: stabilize repeating waveforms on the latest trigger match in tail
+                int viewSamples = Math.Max(16, (int)Math.Round(span * rate));
+                int preSmp = Math.Min(viewSamples - 2, ParseTriggerPreSamples(viewSamples));
+                int postNeeded = Math.Max(1, viewSamples - preSmp);
+                int maxIdx = Math.Max(1, tail.Length - postNeeded);
+                var alignCap = new LogicCapture(tail, rate, ChannelCatalog.DigitalInputCount);
+                int matchIdx = LogicTrigger.FindLast(alignCap, livePattern, maxIdx);
+                if (matchIdx < 0)
+                {
+                    matchIdx = LogicTrigger.FindLast(alignCap, livePattern, tail.Length - 1);
+                }
+                if (matchIdx >= 0)
+                {
+                    double tTrig = t0 + matchIdx / rate;
+                    double preSec = preSmp / rate;
+                    alignedMin = Math.Max(t0, Math.Min(Math.Max(t0, end - span), tTrig - preSec));
+                    alignedMax = Math.Min(end, alignedMin + span);
+                    useCustomAlignedView = true;
+                    liveMarkerSec = tTrig;
+                    liveMarkerLabel = "T \u00b7 " + DescribeTriggerPattern(livePattern);
+                    if (TriggerText != null)
+                    {
+                        TriggerText.Text = "live T @ " + FormatSeconds(tTrig) + " (" + DescribeTriggerPattern(livePattern) + ")";
+                    }
+                }
+                else if (TriggerText != null)
+                {
+                    TriggerText.Text = IsTriggerAutoMode() ? "live auto (free-run)" : "live waiting for T\u2026";
+                    if (!IsTriggerAutoMode())
+                    {
+                        // Normal mode in Live: hold existing frame steady until next trigger arrives!
+                        _livePushedSamples = count;
+                        return;
+                    }
+                }
+            }
+            else
+            {
+                LaneChart.ClearTriggerMarker();
+            }
+
             if (_liveFollow)
             {
-                LaneChart.PrepareLiveViewport(Math.Max(0.0, end - span), end);
+                LaneChart.PrepareLiveViewport(alignedMin, alignedMax);
             }
             LaneChart.ShowCapture(tail, rate, t0);
+            if (liveMarkerSec.HasValue)
+            {
+                LaneChart.SetTriggerMarker(liveMarkerSec.Value, liveMarkerLabel);
+            }
+            else if (liveTrigArmed)
+            {
+                LaneChart.ClearTriggerMarker();
+            }
             if (_liveFollow)
             {
-                LaneChart.SetViewWindow(Math.Max(0.0, end - span), end, false);
+                if (useCustomAlignedView)
+                {
+                    LaneChart.SetViewWindow(alignedMin, alignedMax, false);
+                }
+                else
+                {
+                    LaneChart.SetViewWindow(Math.Max(0.0, end - span), end, false);
+                }
             }
             if (_liveClock.ElapsedMilliseconds - _lastLiveStatsMs >= 180)
             {
