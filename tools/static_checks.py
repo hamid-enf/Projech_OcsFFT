@@ -37965,7 +37965,9 @@ def check_r118_dac_sync():
             #       and 169 port-stub cards (+5 Shared TIM6_TRGO + DMA_CIRCULAR wrap cards)
             # R186: 263 host cards (+8 EvLogicStream 0x06 UDP push + TagLogicPush 0x59 + TX hold)
             #       and 176 port-stub cards (+7 HAL_DMAEx_MultiBufferStart + .sdram RLE & ADC stage)
-            if r.returncode != 0 or "263/263" not in out or "176/176" not in out:
+            # R187: 265 host cards (+2 LOGIC_MAXPERF auto-disarm + inline TagLogicMaxPerf 20 MS/s)
+            #       and 181 port-stub cards (+5 Direct-Mode <=2MS/s, NDTR==0 bank-wrap, FIFO holdback & DAC restore)
+            if r.returncode != 0 or "265/265" not in out or "181/181" not in out:
                 problems.append("the firmware battery is not green:\n%s" % out[-2000:])
         except Exception as ex:
             problems.append("the firmware battery crashed: %r" % (ex,))
@@ -41197,6 +41199,20 @@ def check_r186b_mso_and_cs0103_guard():
     return problems
 
 
+def check_r187_la_integrity_and_maxperf():
+    problems = []
+    ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
+    if not app_version_at_least(ver, "0.1.312"):
+        problems.append("R187: app version must be at least 0.1.312")
+
+    mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r187_la_integrity_and_maxperf.py")
+    r = subprocess.run([sys.executable, mirror], cwd=ROOT, capture_output=True, text=True, timeout=90)
+    if r.returncode != 0 or "8/8 PASS" not in (r.stdout or ""):
+        problems.append("R187: mirror_r187_la_integrity_and_maxperf.py did not pass 8/8:\n" + (r.stdout + r.stderr)[-600:])
+
+    return problems
+
+
 CHECKS.extend([
     ("R169 his core self-test's ONE failure (`[FAIL] UNCAUGHT The lock meter (GPT-F15) — ArgumentException: A DC motor needs a PWM pin and a direction pin`): the WIRE was right and the CARD was impossible — it handed a DC slot ONE pin and expected the PWM + DIR pair back, a fixture that could never match the law it existed to prove (MotorPlanner claims two outputs; the panel's own tooltip says so). The fixture is a real two-pin slot on ONE timer now (TIM1 CH1 PA8 PWM + TIM1 CH2 PB14 DIR), and the law behind it got the round's second half: every DC refusal is NAMED and reports how many pins the slot actually carries, two pins on DIFFERENT timers refuse (the DIR line rides the PWM timer's ARR — two timers would program a period nobody chose), and a null slot / null pin entry each refuse as themselves instead of surfacing as an NRE. The failure finally became three CARDS — the honest plan, the one-pin refusal read out of its own message, and the two-timer refusal — so the shape can never regress into an uncaught exception again", check_r169_dc_fixture_and_named_refusals),
     ("R170 the analyzer-as-an-instrument round (his four orders + his bench bug): the board source is the DEFAULT and the window opens the session ITSELF (no Digital Output detour); the capture is LIVE into a host-side ring whose memory the user picks — 100 MB / 1 GB / 10 GB / 100 GB, newest samples kept, the drop counted; Pattern out leaves the rail and the menu (its surface lives in Digital Output); and his `status 0x03 (bad parameter) ... this flash predates the logic engine` is what it always was — the settle window was the fill time EXACTLY, an empty record answers ENF_ST_PARAM from LOGIC_BLOCK, and the window blamed the board. SettleMsFor = fill + max(25 ms, fill/4), one honest retry, and only status 0x07 may mention the flash age. Mirror: mirror_r170_live_record.py (17)", check_r170_live_analyzer_round),
@@ -41218,6 +41234,7 @@ CHECKS.extend([
     ("R186 EyeJitterWindow CS0234/CS0138 Fix & Whole-Solution Using Guard, Zero-Loss STM32H743 Hardware Double-Buffer LA + 256 KB .sdram RLE Queue + 100 Mbps UDP EvLogicStream (0x06) Push, Zero-Loss 384 KB .sdram ADC Staging Ring & Non-Destructive UDP TX Hold + 16 MB Host Socket, and Capture-Grade VARPRO Joint Harmonic Gram + 8th-Order Zero-Phase FiltFiltButterworth4 + 2-Pass FM MSO Peeler & Arb Lab Handoff. Mirror: mirror_r186_zero_loss_and_peeler.py (8)", check_r186_zero_loss_and_peeler),
     ("R186a EnfDevice.Logic LogicBlockHeader.First Fix + 340-Pair UDP EvLogicStream Ceiling (LogicBlock.MaxStreamPairs), Proactive EyeJitterWindow Port H Packed Lane Mask & CS1061 Fix, and Multi-Hop .M1.M2 + var Return-Type Static Compiler Guard across all 335 .cs files. Mirror: mirror_r167_member_exists.py (25)", check_r186a_multihop_and_stream_pairs),
     ("R186b MixedSignalWindow Peeler Demo StopLive & MsoUnifiedChart.SetViewportRange Fixes (CS0103 + CS1061), Per-Concrete-Type XAML/C# UserControl Member & Arity Guard across all 13 UI controls, and Whole-Solution Unqualified Method Call (CS0103) Guard across all 335 .cs files. Mirror: mirror_r167_member_exists.py (27)", check_r186b_mso_and_cs0103_guard),
+    ("R187 Core SelfTest Zero-Failure Fix (R186a flags=0), Pure 7-Pin Port H Logic Analyzer Lock & Complete Port D Retirement on STM32H743, DBM NDTR==0 Bank-Wrap Replay Elimination + Direct-Mode DMA <=2 MS/s + 16-Byte FIFO Holdback >2 MS/s + Exact Sub-us Remainder Tracking, End-to-End 20 MS/s MaxPerf Host/Firmware Unlock (LogicBlock.BuildConfig maxPerf + TLV 0x58), and Seamless DAC PA4/PA5 & Oscilloscope Auto-Pause/Resume Restoration. Mirror: mirror_r187_la_integrity_and_maxperf.py (8)", check_r187_la_integrity_and_maxperf),
     ("R174.8 the measurement table follows the SAME door as the chart (his standing class of bug: the picture and the readout disagree). The table measured the CAPTURE and went stale the moment Live started — the chart painted the live ring while the table still showed the last capture or 'no record'. Now a capture measures the capture; LIVE measures the live tail, the SAME window the chart paints this tick (never a full-ring snapshot per tick, which would starve the paint), and the status line names which door it measured. Mirror: mirror_r174_8_live_table.py (5)", check_r174_8_live_table),
     ("R174.7 the two named open items, proven rather than assumed: (1) the chart's X-axis window is the RECORD's own span — a fixed number of seconds did not survive a depth or a rate change (R174.1's root); (2) a view change re-emits EVERY lane from the new window — a window change that left one lane's edges stale is the picture/readout disagreement bug. The mirror models both in Python (12 pins: the span law across depths and rates, the axis unit follows the span, the zoom re-emits all fourteen lanes, a flat lane still gets its own edge list, the live follow releases on a user view change and re-arms on End, and the follow's own programmatic push does NOT release it). Mirror: mirror_r174_7_view_and_lanes.py (12)", check_r174_7_view_and_lanes),
     ("R174.6 the glass measurement reaches the same law as the table (his round-long rule: two engines that measure one thing drift, and the screen is what he believes). The card estimated the frequency as (edges / 2) / span — 20 % wrong on a 2.5-period window and blind to any non-50 % duty — summed the runs the region CUT into its min/mean/max, and printed a fat 0 where nothing could be measured. It now calls LaneMeasurements.MeasureRange: complete pulses only, the frequency from the periods INSIDE the window (n/a when there is none, never 0 Hz), the duty as the window's own proportion with its resolution stated, and the lane list is the board's fourteen lanes by MCU pin, with a switched-off lane answering honestly instead of measuring what nobody reads. Mirror: mirror_r174_6_glass_measure.py (8)", check_r174_6_glass_measure),

@@ -276,8 +276,10 @@ extern DMA_Stream_TypeDef stub_dma2_stream5;                     /* R161: group 
 #define DMA_FIFOMODE_DISABLE   0x0u
 #define DMA_FIFOMODE_ENABLE    0x4u
 #define DMA_FIFO_THRESHOLD_HALFFULL 0x1u
+#define DMA_MBURST_SINGLE      0x0u
 #define DMA_MBURST_INC4        0x800000u
 #define DMA_PBURST_SINGLE      0x0u
+static inline void __DSB(void) {}
 HAL_StatusTypeDef HAL_DMA_Init(DMA_HandleTypeDef *hdma);
 HAL_StatusTypeDef HAL_DMA_Start(DMA_HandleTypeDef *hdma, uint32_t SrcAddress,
                                 uint32_t DstAddress, uint32_t DataLength);

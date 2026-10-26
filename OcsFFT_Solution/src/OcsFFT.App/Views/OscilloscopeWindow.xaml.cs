@@ -156,6 +156,7 @@ namespace Enf.OcsFFT.App.Views
         // run: rebuilt on every Start, closed on Stop/window-close — the
         // border lifecycle, driven by the UI.
         private IAcquisitionDevice _runDevice;
+        private bool _autoPausedByMaxPerf;
         // R255-b (the stop-path freeze law): the CURRENT run's device
         // teardown task — device.Stop (a wire roundtrip with retries), the
         // finals log, Close and Dispose all run OFF the UI thread, chained
@@ -3373,9 +3374,11 @@ namespace Enf.OcsFFT.App.Views
             }
             if (_running)
             {
+                _autoPausedByMaxPerf = false;
                 Stop("Stopped.");
                 return;
             }
+            _autoPausedByMaxPerf = false;
             _singleRollingPending = false;   // R269: a manual Run cancels any pending one-window single
             RetireLazyScan();   // R22: a live run owns the screen — the pending file scan is retired
             int modeSel = Math.Max(0, ModeCombo.SelectedIndex);
@@ -10108,6 +10111,19 @@ namespace Enf.OcsFFT.App.Views
         private void OnStatusTick(object sender, EventArgs e)
         {
             Enf.OcsFFT.Core.UiStallTrail.Mark("ui-tick");   // R282at-B9: the census/status timer's own beat (the t=33 skip class — the timer starves inside a long handler)
+            if (_running && _runDevice != null
+                && Workbench.Current.IsDisabled(WorkbenchInstruments.Oscilloscope))
+            {
+                _autoPausedByMaxPerf = true;
+                Stop("Paused while Logic Analyzer 20 MS/s Max-Perf owns the board.");
+            }
+            else if (_autoPausedByMaxPerf && !_running
+                && !Workbench.Current.IsDisabled(WorkbenchInstruments.Oscilloscope)
+                && (_deviceTeardown == null || _deviceTeardown.IsCompleted))
+            {
+                _autoPausedByMaxPerf = false;
+                OnRunStop(this, new RoutedEventArgs());
+            }
             UpdateStatus();
             Enf.OcsFFT.Core.UiStallTrail.Mark("ui-tick-end");
         }

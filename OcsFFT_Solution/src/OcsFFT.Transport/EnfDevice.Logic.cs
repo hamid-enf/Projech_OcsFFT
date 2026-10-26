@@ -18,6 +18,7 @@
 
 using System;
 using System.Collections.Generic;
+using Enf.OcsFFT.Core.Devices;
 using System.Globalization;
 using System.Threading;
 using Enf.OcsFFT.Core.Signals;
@@ -56,6 +57,12 @@ namespace Enf.OcsFFT.Transport
             public bool Clamped { get { return DepthMax > 0 && RequestedDepth > DepthMax; } }
         }
 
+        private volatile bool _logicMaxPerfActive;
+
+        /// <summary>R187: true when hardware Max-Performance (20 MS/s ceiling)
+        /// is currently enabled on the connected board.</summary>
+        public bool IsLogicMaxPerfActive { get { return _logicMaxPerfActive; } }
+
         /// <summary>Send SET_LOGIC and verify the echo is what we asked for
         /// (the app's law everywhere: the board's integers are the truth;
         /// R174.12 accepts the exact TIM4 240 MHz quantized rate echoed by silicon).</summary>
@@ -64,7 +71,7 @@ namespace Enf.OcsFFT.Transport
         {
             int quantizedHz = LogicLaws.QuantizeTimerRate(rateHz);
             byte[] payload = LogicBlock.BuildConfig(rateHz, depth, triggerMask,
-                triggerValue, preSamples, groups);
+                triggerValue, preSamples, groups, _logicMaxPerfActive);
             EnfCtlResponse response = SendCommand(EnfProtocol.CmdSetLogic, payload,
                 _options.CommandTimeoutMs, 2);
             RequireOk(response, "SET_LOGIC");
@@ -81,24 +88,40 @@ namespace Enf.OcsFFT.Transport
             return echo;
         }
 
-        /// <summary>R174.12: toggle hardware Max-Performance mode on the STM32H7
+        /// <summary>R174.12 / R187: toggle hardware Max-Performance mode on the STM32H7
         /// (quiesces ADC streaming, DAC/AWG, boot 20 kHz TestTones, and PWM
-        /// Pattern DMA2 transfers, unlocking 20 MS/s). Returns true when the
-        /// connected firmware supports CmdLogicMaxPerf (0x20), or false if the
-        /// board carries an older flash (gracefully issuing Stop() as fallback).</summary>
+        /// Pattern DMA2 transfers, unlocking 20 MS/s). Synchronizes host _state
+        /// via Stop() before enabling, and re-applies any active host DAC/AWG
+        /// waveforms via ReapplyActiveDacCalibration() upon disabling.</summary>
         public bool SetLogicMaxPerf(bool enable)
         {
-            byte[] payload = new byte[] { (byte)(enable ? 1 : 0) };
-            EnfCtlResponse response = SendCommand(EnfProtocol.CmdLogicMaxPerf, payload,
-                _options.CommandTimeoutMs, 2);
-            if (response != null && response.Status == EnfProtocol.StOk)
-            {
-                return true;
-            }
-            if (enable)
+            if (enable && _state == DeviceState.Streaming)
             {
                 try { Stop(); } catch { }
             }
+            if (!enable)
+            {
+                _logicMaxPerfActive = false;
+            }
+            byte[] payload = new byte[] { (byte)(enable ? 1 : 0) };
+            EnfCtlResponse response = SendCommand(EnfProtocol.CmdLogicMaxPerf, payload,
+                _options.CommandTimeoutMs, 2);
+            if (response != null && response.Status == EnfProtocol.StBusy)
+            {
+                try { StopLogic(); } catch { }
+                response = SendCommand(EnfProtocol.CmdLogicMaxPerf, payload,
+                    _options.CommandTimeoutMs, 2);
+            }
+            if (response != null && response.Status == EnfProtocol.StOk)
+            {
+                _logicMaxPerfActive = enable;
+                if (!enable)
+                {
+                    try { ReapplyActiveDacCalibration(); } catch { }
+                }
+                return true;
+            }
+            _logicMaxPerfActive = false;
             if (response != null && response.Status == EnfProtocol.StBadCmd)
             {
                 return false;

@@ -60,12 +60,12 @@
                     <ComboBoxItem Content="1 kS/s" />
                 </ComboBox>
 
-                <ComboBox x:Name="QuickPortModeCombo" Width="168" SelectedIndex="0" Margin="6,0,0,0" VerticalAlignment="Center"
-                          ToolTip="Auto-detected Digital Capture Mode: STM32H743 runs pure 7-pin Port H (PH8,PH9,PH11..PH15) via 1-byte atomic GPIOH-&gt;IDR[15:8] DMA (65,504 samples/burst, 0 ns skew, 4x lower SDRAM bus load). Scales automatically on future FPGA boards.">
-                    <ComboBoxItem Content="Auto HW (7p Port H · 65.5k)" />
+                <ComboBox x:Name="QuickPortModeCombo" Width="168" SelectedIndex="0" IsEnabled="False" Margin="6,0,0,0" VerticalAlignment="Center"
+                          ToolTip="Hardware Digital Capture Mode: STM32H743 exposes 7 Port H inputs (PH8,PH9,PH11..PH15) via 1-byte atomic GPIOH-&gt;IDR[15:8] DMA (65,504 samples/burst, 0 ns skew). Port D is retired/disabled on STM32H743; scales automatically on future FPGA boards.">
+                    <ComboBoxItem Content="Port H Only (7p · PH8,9,11..15)" />
                     <ComboBoxItem Content="Port H 1-Byte (65.5k)" />
-                    <ComboBoxItem Content="Multi-Port H+D (FPGA/Legacy)" />
-                    <ComboBoxItem Content="Port D Only (Legacy)" />
+                    <ComboBoxItem Content="Multi-Port H+D (Disabled)" IsEnabled="False" Visibility="Collapsed" />
+                    <ComboBoxItem Content="Port D Only (Disabled)" IsEnabled="False" Visibility="Collapsed" />
                 </ComboBox>
 
                 <CheckBox x:Name="QuickMaxPerfCheck" Content="&#9889; 20M Max-Perf" VerticalAlignment="Center" Margin="8,0,0,0"
@@ -785,9 +785,9 @@
                                                 <TextBlock Text="Target:" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,5,0"
                                                            Foreground="{DynamicResource Brush.TextDim}" />
                                                 <ComboBox x:Name="GlitchTargetCombo" Width="168" Height="23" FontSize="10.5" SelectedIndex="0">
-                                                    <ComboBoxItem Content="All 13 Pins (PH + PD)" />
+                                                    <ComboBoxItem Content="All Active Pins (Port H · 7p)" />
                                                     <ComboBoxItem Content="Port H Only (D0..D6 · PH)" />
-                                                    <ComboBoxItem Content="Port D Only (D7..D12 · PD)" />
+                                                    <ComboBoxItem Content="Port D (Disabled)" IsEnabled="False" Visibility="Collapsed" />
                                                 </ComboBox>
                                                 <TextBox x:Name="GlitchCustomUsBox" Width="54" Height="23" Margin="6,0,4,0"
                                                          VerticalContentAlignment="Center" FontFamily="Consolas" FontSize="11" Text="1.0"

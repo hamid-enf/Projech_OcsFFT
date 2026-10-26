@@ -3140,6 +3140,31 @@ int main(void)
                   && mock_stream_rpos == 410u && dev.logic_written == 410u);
             dev_reset();
         }
+
+        {   /* R187: LOGIC_MAXPERF auto-disarms active LA run (never fails ST_BUSY)
+             *       and SET_LOGIC accepts inline ENF_TAG_LOGIC_MAXPERF (0x58) + 20 MS/s */
+            uint8_t mp_on = 1u, mp_off = 0u;
+            uint8_t hi_mp[] = {
+                ENF_TAG_LOGIC_RATE, 4u, 0x00u, 0x2Du, 0x31u, 0x01u, /* 20,000,000 Hz */
+                ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_H,
+                ENF_TAG_LOGIC_MAXPERF, 1u, 1u
+            };
+            dev_reset();
+            feed_cmd(ENF_CMD_LOGIC_STREAM_ARM, 216, NULL, 0u);
+            feed_cmd(ENF_CMD_LOGIC_MAXPERF, 217, &mp_on, 1u);
+            check("r187: LOGIC_MAXPERF(1) cleanly disarms active LA stream instead of refusing ST_BUSY",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.logic_armed == 0u
+                  && dev.logic.maxperf == 1u);
+            feed_cmd(ENF_CMD_LOGIC_MAXPERF, 218, &mp_off, 1u);
+            feed_cmd(ENF_CMD_SET_LOGIC, 219, hi_mp, sizeof(hi_mp));
+            check("r187: SET_LOGIC accepts inline TagLogicMaxPerf=1 with 20 MS/s Port H config",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.logic.maxperf == 1u
+                  && dev.logic.rate_hz == 20000000u
+                  && dev.logic.groups == ENF_LOGIC_GROUP_H);
+            dev_reset();
+        }
     }
 
     printf("\nfirmware/enf host tests: %d/%d\n", g_pass, g_total);

@@ -1401,6 +1401,83 @@ int main(void)
         }
     }
 
+    /* ---- R187: DBM NDTR==0 bank-wrap continuity, Direct-Mode <=2MS/s vs FIFO >2MS/s, & MaxPerf DAC restore ---- */
+    {
+        uint16_t rle_idx[16], rle_wrd[16];
+        uint32_t rle_samples = 0u, rle_dropped = 99u;
+        uint16_t pairs;
+        uint32_t k;
+
+        /* 1) <= 2 MS/s (e.g. 200 kS/s & 50 kS/s) uses Direct Mode (FIFOMode=DISABLE, MemBurst=SINGLE) */
+        stub_invalidate_calls = 0;
+        check("r187: 200 kS/s Live LA uses Direct Mode (DMA_FIFOMODE_DISABLE, MBURST_SINGLE) with zero FIFO hold delay",
+              port->logic_stream_start(NULL, 200000u, 128u, ENF_LOGIC_GROUP_H) == 0
+              && stub_last_dma != NULL
+              && stub_last_dma->Init.FIFOMode == DMA_FIFOMODE_DISABLE
+              && stub_last_dma->Init.MemBurst == DMA_MBURST_SINGLE);
+        {
+            /* Simulate the exact 1-2 AHB clock end-of-bank transition on STM32H7:
+             * Bank 0 [0..63] has finished all 64 samples (0x01 -> D0=1), Bank 1 [64..127]
+             * still contains stale 0x80 (D6=1) from the previous revolution, and CPU polls
+             * DMA2 while CT==0 and NDTR==0 right before CT flips to 1! */
+            uint8_t *m0 = (uint8_t *)stub_invalidate_hist[0];
+            uint8_t *m1 = m0 + 64u;
+            for (k = 0u; k < 64u; k++) {
+                m0[k] = 0x01u; /* fresh Bank 0 */
+                m1[k] = 0x80u; /* stale unwritten Bank 1 — MUST NEVER BE READ! */
+            }
+            stub_dma2_stream4.CR &= ~DMA_SxCR_CT; /* CT still 0 */
+            stub_dma2_stream4.NDTR = 0u;          /* NDTR hit 0 at end of Bank 0 */
+            pairs = port->logic_stream_peek_rle(NULL, rle_idx, rle_wrd, 16u, &rle_samples, &rle_dropped);
+            check("r187: CT=0, NDTR=0 end-of-bank transition advances wpos to 64 (never jumps back to 0 or replays stale Bank 1)",
+                  pairs == 1u && rle_samples == 64u && rle_dropped == 0u
+                  && rle_idx[0] == 0u && rle_wrd[0] == 0x01u);
+            port->logic_stream_commit_rle(NULL, 64u);
+
+            /* Now Bank 1 completes (CT=1, NDTR=0 before wrap back to CT=0) */
+            for (k = 0u; k < 64u; k++) {
+                m1[k] = 0x02u; /* fresh Bank 1 (D1=1) */
+                m0[k] = 0x40u; /* stale Bank 0 — MUST NEVER BE READ! */
+            }
+            stub_dma2_stream4.CR |= DMA_SxCR_CT;
+            stub_dma2_stream4.NDTR = 0u;
+            pairs = port->logic_stream_peek_rle(NULL, rle_idx, rle_wrd, 16u, &rle_samples, &rle_dropped);
+            check("r187: CT=1, NDTR=0 wrap transition advances wpos to 0 cleanly (64 fresh Bank 1 samples, 0 stale)",
+                  pairs == 1u && rle_samples == 64u && rle_dropped == 0u
+                  && rle_idx[0] == 0u && rle_wrd[0] == 0x02u);
+            port->logic_stream_commit_rle(NULL, 64u);
+            port->logic_stop(NULL);
+        }
+
+        /* 2) > 2 MS/s (e.g. 20 MS/s Max-Perf) uses FIFO + INC4 and holds back 16 uncommitted tail bytes */
+        reset_stubs();
+        (void)ENF_DAC_TestTones();
+        port->logic_maxperf(NULL, 1u);
+        stub_invalidate_calls = 0;
+        check("r187: 20 MS/s Live LA uses FIFO + MBURST_INC4 and holds back 16 uncommitted FIFO bytes from SDRAM read",
+              port->logic_stream_start(NULL, 20000000u, 128u, ENF_LOGIC_GROUP_H) == 0
+              && stub_last_dma != NULL
+              && stub_last_dma->Init.FIFOMode == DMA_FIFOMODE_ENABLE
+              && stub_last_dma->Init.MemBurst == DMA_MBURST_INC4);
+        {
+            uint8_t *m0 = (uint8_t *)stub_invalidate_hist[0];
+            for (k = 0u; k < 24u; k++) {
+                m0[k] = 0x01u; /* 24 committed bytes */
+            }
+            for (k = 24u; k < 40u; k++) {
+                m0[k] = 0x80u; /* 16 tail bytes still sitting in DMA2 FIFO -> stale SDRAM! */
+            }
+            stub_dma2_stream4.CR &= ~DMA_SxCR_CT;
+            stub_dma2_stream4.NDTR = 64u - 40u; /* wpos = 40 -> committed = 40 - 16 = 24 */
+            pairs = port->logic_stream_peek_rle(NULL, rle_idx, rle_wrd, 16u, &rle_samples, &rle_dropped);
+            port->logic_stop(NULL);
+            port->logic_maxperf(NULL, 0u);
+            check("r187: 20 MS/s FIFO holdback reads only 24 flushed SDRAM bytes and logic_maxperf(0) restores DAC1 PA4/PA5 outputs",
+                  pairs == 1u && rle_samples == 24u && rle_wrd[0] == 0x01u
+                  && (stub_dac1.CR & (DAC_CR_EN1 | (DAC_CR_EN1 << 16))) == (DAC_CR_EN1 | (DAC_CR_EN1 << 16)));
+        }
+    }
+
     printf("\nfirmware/enf port stub tests: %d/%d\n", g_pass, g_total);
     return (g_pass == g_total) ? 0 : 1;
 }

@@ -1401,13 +1401,33 @@ namespace Enf.OcsFFT.Transport
                     wideEv[1] = 0x08; wideEv[2] = 0x00;
                     Buffer.BlockCopy(wideBlk, 0, wideEv, 7, wideBlk.Length);
                     fakeCal.PushData(EnfTestBytes.Concat(
-                        EnfProtocol.StreamHeader(0, 1, 99),
+                        EnfProtocol.StreamHeader(0, 0, 100),
                         EnfProtocol.Chunk(EnfProtocol.ChEvent, wideEv)));
                     uint wideDropped = 0u, wideRate = 0u;
                     ushort[] wideWords = devCal.WaitDequeueLogicStreamPush(200, out wideDropped, out wideRate);
                     SelfTest.Check(wideWords.Length == widePairs && wideDropped == 16u && wideRate == 2000000u
                         && wideWords[0] == 0x0005 && wideWords[1] == 0x000A && wideWords[299] == 0x000A,
                         "R186a: WaitDequeueLogicStreamPush accepts 300-pair UDP EvLogicStream frames (MaxStreamPairs=340) and accounts Header.First gaps");
+
+                    // R187: SetLogicMaxPerf synchronizes host ADC streaming state, unlocks 20 MS/s Port H,
+                    //       and restores active DAC/AWG channels cleanly when exiting Max-Perf.
+                    ushort[] dacWave = new ushort[16];
+                    for (int k = 0; k < dacWave.Length; k++) dacWave[k] = 2048;
+                    devCal.SetDacWaveform(0, dacWave, 0, 239, 1000.0);
+                    bool refusedBeforeMaxPerf = false;
+                    try { devCal.SetLogic(20000000, 65504, 0, 0, 0, LogicLaws.GroupH); }
+                    catch (ArgumentException) { refusedBeforeMaxPerf = true; }
+                    bool mpEnabled = devCal.SetLogicMaxPerf(true);
+                    bool hostStopped = (devCal.State == DeviceState.Idle);
+                    bool dacQuiesced = !fakeCal.DacIsRunning(0);
+                    EnfDevice.EnfLogicEcho echo20M = devCal.SetLogic(20000000, 65504, 0, 0, 0, LogicLaws.GroupH);
+                    bool mpDisabled = devCal.SetLogicMaxPerf(false);
+                    bool dacRestored = fakeCal.DacIsRunning(0);
+                    SelfTest.Check(refusedBeforeMaxPerf && mpEnabled
+                        && hostStopped && dacQuiesced
+                        && echo20M.RateHz == 20000000 && echo20M.Depth == 65504 && echo20M.Groups == LogicLaws.GroupH
+                        && mpDisabled && !devCal.IsLogicMaxPerfActive && dacRestored,
+                        "R187: SetLogicMaxPerf syncs host Stop(), unlocks 20 MS/s Port H, and restores active DAC on exit");
                 }
             }
         }
@@ -1944,8 +1964,68 @@ namespace Enf.OcsFFT.Transport
                     Respond(cmd, seq, EnfProtocol.StOk, BuildDacEcho(ch));
                     break;
                 }
+                case EnfProtocol.CmdLogicMaxPerf:
+                {
+                    if (payload == null || payload.Length < 1 || payload[0] > 1)
+                    {
+                        Respond(cmd, seq, EnfProtocol.StParam, new byte[0]);
+                        break;
+                    }
+                    bool mpOn = payload[0] != 0;
+                    _fakeLogicMaxPerf = mpOn;
+                    if (mpOn)
+                    {
+                        _dac[0].Running = false;
+                        _dac[1].Running = false;
+                    }
+                    byte[] mpTags = EnfProtocol.TlvU8(0x58, (byte)(mpOn ? 1 : 0));
+                    ushort mpCk = EnfProtocol.Crc16(mpTags, 0, mpTags.Length);
+                    Respond(cmd, seq, EnfProtocol.StOk,
+                        EnfTestBytes.Concat(new[] { (byte)(mpCk & 0xFF), (byte)((mpCk >> 8) & 0xFF) }, mpTags));
+                    break;
+                }
+                case EnfProtocol.CmdSetLogic:
+                {
+                    List<KeyValuePair<byte, byte[]>> lTlvs;
+                    if (!EnfProtocol.TryParseTlvs(payload, 0, payload.Length, out lTlvs))
+                    {
+                        Respond(cmd, seq, EnfProtocol.StParam, new byte[0]);
+                        break;
+                    }
+                    uint lRate = 1000000u, lDepth = 4096u;
+                    byte lGroups = LogicLaws.GroupBoth;
+                    foreach (KeyValuePair<byte, byte[]> kv in lTlvs)
+                    {
+                        byte[] v = kv.Value;
+                        if (kv.Key == 0x50 && v.Length == 4)
+                            lRate = (uint)(v[0] | (v[1] << 8) | (v[2] << 16) | (v[3] << 24));
+                        else if (kv.Key == 0x51 && v.Length == 4)
+                            lDepth = (uint)(v[0] | (v[1] << 8) | (v[2] << 16) | (v[3] << 24));
+                        else if (kv.Key == 0x56 && v.Length == 1)
+                            lGroups = v[0];
+                        else if (kv.Key == 0x58 && v.Length == 1)
+                            _fakeLogicMaxPerf = v[0] != 0;
+                    }
+                    uint maxR = _fakeLogicMaxPerf ? (uint)LogicLaws.MaxPerfRateHz : (uint)LogicLaws.MaxRateHz;
+                    if (lRate < (uint)LogicLaws.MinRateHz || lRate > maxR)
+                    {
+                        Respond(cmd, seq, EnfProtocol.StParam, new byte[0]);
+                        break;
+                    }
+                    byte[] lEchoTags = EnfTestBytes.Concat(
+                        EnfProtocol.TlvU32(0x50, lRate),
+                        EnfProtocol.TlvU32(0x51, lDepth),
+                        EnfProtocol.TlvU8(0x56, lGroups),
+                        EnfProtocol.TlvU8(0x58, (byte)(_fakeLogicMaxPerf ? 1 : 0)));
+                    ushort lCk = EnfProtocol.Crc16(lEchoTags, 0, lEchoTags.Length);
+                    Respond(cmd, seq, EnfProtocol.StOk,
+                        EnfTestBytes.Concat(new[] { (byte)(lCk & 0xFF), (byte)((lCk >> 8) & 0xFF) }, lEchoTags));
+                    break;
+                }
             }
         }
+
+        private bool _fakeLogicMaxPerf;
 
         /// <summary>The board's own DAC state as TLVs, ck-prefixed (the
         /// device law - the same shape enf_dac.c's ENF_DacEcho builds).</summary>

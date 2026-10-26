@@ -88,7 +88,8 @@ namespace Enf.OcsFFT.App.Views
         private bool _liveBoardOpening;
         private int _liveRate = 1000000;   // the default rate; OnRateChanged re-pins it
         private int _liveChunk = 24576;
-        private int _liveGroups = 3;       // R181: captured on UI thread in StartLive (never touch WPF ComboBox on worker thread!)
+        private int _liveGroups = LogicLaws.GroupH; // R187: STM32H743 captures Port H only (Port D retired/disabled)
+        private int _offlineWideLaneCount;          // >7 only when an explicit external wide file is opened via Open Session
         private long _livePushedSamples;
         private readonly System.Diagnostics.Stopwatch _liveClock = new System.Diagnostics.Stopwatch();
         /// <summary>The ring is written by the worker and read by the UI — one
@@ -795,9 +796,9 @@ namespace Enf.OcsFFT.App.Views
         {
             Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = CurrentBoardCapabilities();
             int hwLanes = LogicLaws.DetectedBoardLanes(caps);
-            if (SourceCombo != null && SourceCombo.SelectedIndex > 0)
+            if (_offlineWideLaneCount > hwLanes)
             {
-                return Math.Max(hwLanes, LogicLaws.GroupLanes);
+                return Math.Min(ChannelCatalog.DigitalInputCount, _offlineWideLaneCount);
             }
             return hwLanes;
         }
@@ -805,10 +806,7 @@ namespace Enf.OcsFFT.App.Views
         private string ActiveBoardLaneName(int lane)
         {
             Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = CurrentBoardCapabilities();
-            int captureLanes = (SourceCombo != null && SourceCombo.SelectedIndex > 0)
-                ? ChannelCatalog.DigitalInputCount
-                : 0;
-            return LogicLaws.BoardLaneName(caps, lane, captureLanes);
+            return LogicLaws.BoardLaneName(caps, lane, _offlineWideLaneCount);
         }
 
         private void OnSyncBoardLaCaps(object sender, RoutedEventArgs e)
@@ -846,14 +844,23 @@ namespace Enf.OcsFFT.App.Views
                 _quickPortGuard = true;
                 try
                 {
+                    QuickPortModeCombo.IsEnabled = hasPortD;
                     if (QuickPortModeCombo.Items.Count >= 4)
                     {
                         var itemBoth = QuickPortModeCombo.Items[2] as ComboBoxItem;
                         var itemD = QuickPortModeCombo.Items[3] as ComboBoxItem;
-                        if (itemBoth != null) itemBoth.IsEnabled = hasPortD;
-                        if (itemD != null) itemD.IsEnabled = hasPortD;
+                        if (itemBoth != null)
+                        {
+                            itemBoth.IsEnabled = hasPortD;
+                            itemBoth.Visibility = hasPortD ? Visibility.Visible : Visibility.Collapsed;
+                        }
+                        if (itemD != null)
+                        {
+                            itemD.IsEnabled = hasPortD;
+                            itemD.Visibility = hasPortD ? Visibility.Visible : Visibility.Collapsed;
+                        }
                     }
-                    if (!hasPortD && QuickPortModeCombo.SelectedIndex >= 2)
+                    if (!hasPortD && QuickPortModeCombo.SelectedIndex != 0)
                     {
                         QuickPortModeCombo.SelectedIndex = 0;
                     }
@@ -861,6 +868,19 @@ namespace Enf.OcsFFT.App.Views
                 finally
                 {
                     _quickPortGuard = false;
+                }
+            }
+            if (GlitchTargetCombo != null && GlitchTargetCombo.Items.Count >= 3)
+            {
+                var itemGlitchD = GlitchTargetCombo.Items[2] as ComboBoxItem;
+                if (itemGlitchD != null)
+                {
+                    itemGlitchD.IsEnabled = hasPortD;
+                    itemGlitchD.Visibility = hasPortD ? Visibility.Visible : Visibility.Collapsed;
+                }
+                if (!hasPortD && GlitchTargetCombo.SelectedIndex == 2)
+                {
+                    GlitchTargetCombo.SelectedIndex = 0;
                 }
             }
             if (TriggerLanes != null)
@@ -1098,11 +1118,12 @@ namespace Enf.OcsFFT.App.Views
         private void ApplyGlitchWidthToTarget(string usText)
         {
             BuildLaneSetup();
+            int activeLimit = EffectiveActiveLanes();
             int target = GlitchTargetCombo != null ? GlitchTargetCombo.SelectedIndex : 0;
             int from = 0;
-            int to = LogicLaws.GroupLanes;
-            if (target == 1) { from = 0; to = LogicLaws.GroupHLanes; }
-            else if (target == 2) { from = LogicLaws.GroupHLanes; to = LogicLaws.GroupLanes; }
+            int to = activeLimit;
+            if (target == 1) { from = 0; to = Math.Min(activeLimit, LogicLaws.GroupHLanes); }
+            else if (target == 2) { from = LogicLaws.GroupHLanes; to = Math.Min(activeLimit, LogicLaws.GroupLanes); }
 
             _laneSetupSilent = true;
             for (int lane = from; lane < to && lane < ChannelCatalog.DigitalInputCount; lane++)
@@ -1633,6 +1654,13 @@ namespace Enf.OcsFFT.App.Views
             }
             string hwNote;
             bool hw20M = TryApplyHardwareMaxPerf(true, out hwNote);
+            if (!hw20M && Enf.OcsFFT.App.Services.BoardSession.Device != null)
+            {
+                _maxPerfGuard = true;
+                if (MaxPerfCheck != null) MaxPerfCheck.IsChecked = false;
+                if (QuickMaxPerfCheck != null) QuickMaxPerfCheck.IsChecked = false;
+                _maxPerfGuard = false;
+            }
             _rateOverCeiling = false;
             _captureRate = hw20M ? LogicLaws.MaxPerfRateHz : LogicLaws.MaxRateHz;
             _dialRequestedRate = _captureRate;
@@ -1987,6 +2015,15 @@ namespace Enf.OcsFFT.App.Views
                     }
                 }
             }
+            string mpSyncNote = "";
+            if ((IsMaxPerfActive() || rate > LogicLaws.MaxRateHz) && !board.IsLogicMaxPerfActive)
+            {
+                bool mpOk = TryApplyHardwareMaxPerf(true, out mpSyncNote);
+                if (!mpOk && rate > LogicLaws.MaxRateHz)
+                {
+                    rate = LogicLaws.MaxRateHz;
+                }
+            }
             try
             {
                 // R163: the depth is clamped by the BOARD's own reported budget
@@ -2089,6 +2126,11 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnCapture(object sender, RoutedEventArgs e)
         {
+            if (_offlineWideLaneCount != 0)
+            {
+                _offlineWideLaneCount = 0;
+                SyncHardwareLaCapabilities();
+            }
             // R174.10: a held-down instrument is blocked from the board. The
             // LA holds the others down; nothing holds it, but the door is
             // the same one — if a future holder appears, this refuses by name
@@ -2481,7 +2523,18 @@ namespace Enf.OcsFFT.App.Views
             if (Enf.OcsFFT.App.Services.BoardSession.Device != null)
             {
                 RefreshBoardState();
-                HintText.Text = "Board: " + DescribeBoard()
+                string mpReadyNote = "";
+                if (IsMaxPerfActive() && !Enf.OcsFFT.App.Services.BoardSession.Device.IsLogicMaxPerfActive)
+                {
+                    bool hw20M = TryApplyHardwareMaxPerf(true, out mpReadyNote);
+                    if (!hw20M && _captureRate > LogicLaws.MaxRateHz)
+                    {
+                        _captureRate = LogicLaws.MaxRateHz;
+                        SyncRateDialFromHz(_captureRate);
+                        UpdateRateDialVerdict(_captureRate, false);
+                    }
+                }
+                HintText.Text = "Board: " + DescribeBoard() + mpReadyNote
                     + ". Press \u25cf Live for a continuous record, or Capture for one finite one.";
                 return;
             }
@@ -2648,6 +2701,11 @@ namespace Enf.OcsFFT.App.Views
         {
             Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.Device;
             if (board == null) return;
+            if (_offlineWideLaneCount != 0)
+            {
+                _offlineWideLaneCount = 0;
+                SyncHardwareLaCapabilities();
+            }
             _liveRecord = new LiveRecord(SelectedBudgetBytes());
             _liveClock.Restart();
             _liveStop = false;
@@ -2655,6 +2713,15 @@ namespace Enf.OcsFFT.App.Views
             _livePushedSamples = 0;
             _liveRequestedDepth = SelectedDepth();   // R174.1: the depth applies to LIVE too
             _liveRate = (int)Math.Round(Fs);         // R174.4: so does the rate
+            if ((IsMaxPerfActive() || _liveRate > LogicLaws.MaxRateHz) && !board.IsLogicMaxPerfActive)
+            {
+                string mpLiveNote;
+                bool mpLiveOk = TryApplyHardwareMaxPerf(true, out mpLiveNote);
+                if (!mpLiveOk && _liveRate > LogicLaws.MaxRateHz)
+                {
+                    _liveRate = LogicLaws.MaxRateHz;
+                }
+            }
             _liveGroups = ResolveActiveCaptureGroups(); // R181: snapshot UI combo on Dispatcher thread before starting worker
             _liveFollow = true;
             _liveWindowSeconds = 0.0;
@@ -4798,10 +4865,38 @@ namespace Enf.OcsFFT.App.Views
         /// restored capture is exactly a loaded one.</summary>
         private void ApplyLaSessionDocument(LaSessionDocument document, string source)
         {
-            _capture = new LogicCapture(document.Words, document.SampleRateHz,
-                document.LaneCount);
+            bool isAutoResume = string.Equals(source, "the previous session", StringComparison.Ordinal);
+            Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = CurrentBoardCapabilities();
+            int hwLanes = LogicLaws.DetectedBoardLanes(caps);
+            uint highBits = 0u;
+            if (!isAutoResume && document.LaneCount > hwLanes && document.Words != null)
+            {
+                uint hwMask = hwLanes >= 32 ? uint.MaxValue : ((1u << hwLanes) - 1u);
+                for (int i = 0; i < document.Words.Length; i++)
+                {
+                    highBits |= (document.Words[i] & ~hwMask);
+                    if (highBits != 0u) break;
+                }
+            }
+            _offlineWideLaneCount = (!isAutoResume && highBits != 0u)
+                ? Math.Min(ChannelCatalog.DigitalInputCount, document.LaneCount)
+                : 0;
+            SyncHardwareLaCapabilities();
+            int effLanes = EffectiveActiveLanes();
+            if (document.Words != null && effLanes < ChannelCatalog.DigitalInputCount)
+            {
+                uint mask = (1u << effLanes) - 1u;
+                var cleanWords = new uint[document.Words.Length];
+                for (int i = 0; i < document.Words.Length; i++)
+                {
+                    cleanWords[i] = document.Words[i] & mask;
+                }
+                document.Words = cleanWords;
+            }
+            _capture = new LogicCapture(document.Words, document.SampleRateHz, effLanes);
             _laneEdgeCache.Clear();   // R106: the edge cache dies with its capture
             LaneChart.ShowCapture(document.Words, document.SampleRateHz);   // R85: the same law on the document load
+            LaneChart.SetVisibleLanes(LaneVisibility());
             DecodeButton.IsEnabled = true;
             DecodeList.Items.Clear();
             _decodeRows.Clear();
@@ -4817,7 +4912,7 @@ namespace Enf.OcsFFT.App.Views
             HintText.Text = "Session loaded — " + source
                 + " (" + document.Words.Length.ToString("N0", CultureInfo.InvariantCulture)
                 + " samples @ " + document.SampleRateHz.ToString("0.###", CultureInfo.InvariantCulture)
-                + " Hz, " + document.LaneCount + " lanes"
+                + " Hz, " + effLanes + " lanes"
                 + (document.Config.Count > 0 ? ", the decoder setup restored" : "")
                 + "). Decode runs on demand.";
         }
@@ -4869,9 +4964,10 @@ namespace Enf.OcsFFT.App.Views
             // legacy top-level keys stay (an older build still reads the
             // selected instance); a session without instance.* keys (an
             // OLD session) still loads exactly as before.
-            // R117: the rail's custom pin names (flat scalars, the same
-            // forward-compatible contract — an old build ignores them).
-            for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
+            // R117 / R187: only persist custom names for active lanes so unwired/Port D
+            // slots never pollute last.enfla across upgrades.
+            int activeSaveLimit = EffectiveActiveLanes();
+            for (int lane = 0; lane < activeSaveLimit; lane++)
             {
                 string laneName = LaneChart.LaneNameOf(lane);
                 if (laneName != null)
@@ -4918,10 +5014,16 @@ namespace Enf.OcsFFT.App.Views
             ApplyCombo(CpolCombo, config, "cpol");
             ApplyCombo(CphaCombo, config, "cpha");
             ApplyCombo(BitOrderCombo, config, "bitorder");
-            // R117: restore the rail's custom pin names (programmatic —
-            // a load is not an edit, no rename events).
+            // R117 / R187: restore custom pin names ONLY for active lanes; disabled / Port D
+            // lanes stay pinned to ActiveBoardLaneName ("D7 · unwired (FPGA)").
+            int activeRestoreLimit = EffectiveActiveLanes();
             for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
             {
+                if (lane >= activeRestoreLimit)
+                {
+                    LaneChart.SetLaneName(lane, ActiveBoardLaneName(lane));
+                    continue;
+                }
                 object laneNameObj;
                 if (config.TryGetValue("lanename." + lane.ToString(CultureInfo.InvariantCulture), out laneNameObj)
                     && laneNameObj is string)
@@ -5063,7 +5165,8 @@ namespace Enf.OcsFFT.App.Views
             // and do NOT freeze its record into the courtesy slot (a live ring
             // can be gigabytes; the session file is for a real capture).
             if (_liveRunning) StopLive(false);
-            if (IsMaxPerfActive())
+            Enf.OcsFFT.Transport.EnfDevice closingDev = Enf.OcsFFT.App.Services.BoardSession.Device;
+            if (IsMaxPerfActive() || (closingDev != null && closingDev.IsLogicMaxPerfActive))
             {
                 string hwNote;
                 TryApplyHardwareMaxPerf(false, out hwNote);

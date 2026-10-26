@@ -220,8 +220,17 @@ namespace Enf.OcsFFT.Core.Signals
         public static byte[] BuildConfig(int rateHz, int depth, ushort triggerMask,
             ushort triggerValue, ushort preSamples, int groups = LogicLaws.GroupBoth)
         {
-            string refusal = LogicLaws.Explain(rateHz, depth, triggerMask, triggerValue,
-                preSamples, groups);
+            return BuildConfig(rateHz, depth, triggerMask, triggerValue, preSamples, groups, false);
+        }
+
+        /// <summary>R187: Max-Performance-aware SET_LOGIC builder — validates
+        /// against LogicLaws.ExplainMode (10 MS/s normal, 20 MS/s when maxPerf
+        /// is active) and appends TLV 0x58 (TagLogicMaxPerf = 1) when maxPerf is true.</summary>
+        public static byte[] BuildConfig(int rateHz, int depth, ushort triggerMask,
+            ushort triggerValue, ushort preSamples, int groups, bool maxPerf)
+        {
+            string refusal = LogicLaws.ExplainMode(rateHz, depth, triggerMask, triggerValue,
+                preSamples, groups, maxPerf);
             if (refusal.Length != 0)
             {
                 throw new ArgumentException("SET_LOGIC refused: " + refusal + ".");
@@ -240,6 +249,11 @@ namespace Enf.OcsFFT.Core.Signals
             payload.Add((byte)(preSamples & 0xFF)); payload.Add((byte)((preSamples >> 8) & 0xFF));
             payload.Add(0x56); payload.Add(1);          // R161: the capture groups
             payload.Add((byte)(groups & 0xFF));
+            if (maxPerf)
+            {
+                payload.Add(0x58); payload.Add(1);      // R187: inline TagLogicMaxPerf = 1
+                payload.Add(1);
+            }
             return payload.ToArray();
         }
     }

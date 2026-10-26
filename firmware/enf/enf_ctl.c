@@ -683,7 +683,7 @@ static uint8_t enf_execute(ENF_Device *dev, uint8_t cmd, uint8_t seq,
             return ENF_ST_PARAM;
         }
         if (dev->logic_armed != 0u) {
-            return ENF_ST_BUSY;
+            (void)ENF_LogicStop(dev);
         }
         if (en != 0u) {
             uint8_t c, m;

@@ -40830,6 +40830,14 @@ steps:
                     && logicConfig[22] == 0x56,
                     "R160: SET_LOGIC frames the firmware's TLVs in tag order (four + the R161 groups tag)",
                     "len=" + logicConfig.Length.ToString(CultureInfo.InvariantCulture));
+                bool mp20RefusedOff = false;
+                try { LogicBlock.BuildConfig(20000000, 65504, 0, 0, 0, LogicLaws.GroupH, false); }
+                catch (ArgumentException) { mp20RefusedOff = true; }
+                byte[] mp20Config = LogicBlock.BuildConfig(20000000, 65504, 0, 0, 0, LogicLaws.GroupH, true);
+                SelfTest.Check(mp20RefusedOff
+                    && mp20Config.Length == 28 && mp20Config[22] == 0x56 && mp20Config[24] == LogicLaws.GroupH
+                    && mp20Config[25] == 0x58 && mp20Config[26] == 1 && mp20Config[27] == 1,
+                    "R187: LogicBlock.BuildConfig refuses 20 MS/s when maxPerf=false and frames TLV 0x58=1 at 20 MS/s Port H when maxPerf=true");
 
                 // ---- R170: the live ring + the settle law -----------------
                 // His bench report: depth 10,000 at 1 MS/s failed with
