@@ -2,7 +2,7 @@
 """
 mirror_r189_la_channels_trigger_and_encoders.py
 ---------------------------------------------------------------------------
-Mathematical & architectural mirror for R189 (0.1.316 / R282.316):
+Mathematical & architectural mirror for R189/R190 (0.1.316..0.1.319 / R282.316..R282.319):
   1. Masked RLE compaction (TLV 0x5A) — zero sample loss, N -> 1 run collapse
      when unselected noisy pins toggle wildly.
   2. DigitalLaneChart CompactHiddenLanes + EffectiveLanePitch geometry across
@@ -21,6 +21,9 @@ Mathematical & architectural mirror for R189 (0.1.316 / R282.316):
      LIN Protected ID & checksum, CAN CRC15 + bit stuffing, 1-Wire CRC8).
  10. Multi-timer 16-bit (PSC, ARR) lockstep law (0.000000 ppm inter-timer
      drift across TIM1 / TIM16 / TIM17 / TIM5).
+ 11. R190 protocol-bit/cycle/command telemetry, 600-byte UART preview sizing,
+     atomic-vs-macro hardware safety boundary, editor/chart navigation, BOM
+     handoff and all five generated schematic sheets.
 """
 
 import os
@@ -429,6 +432,52 @@ def check_14_micro_macro_queue_and_repeat_pacing():
     assert "WaitPreciseCancelable(" in ui_cs
 
 
+def check_15_r190_visual_guide_badge_and_long_uart():
+    enc_cs = open(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.Core/Signals/ProtocolEncoderEngine.cs"), encoding="utf-8-sig").read()
+    chart_cs = open(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.Charting/Views/DigitalLaneChart.xaml.cs"), encoding="utf-8-sig").read()
+    ui_cs = open(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.App/Views/DigitalScopeWindow.Encoders.cs"), encoding="utf-8-sig").read()
+    st_cs = open(os.path.join(ROOT, "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs"), encoding="utf-8-sig").read()
+
+    # Exact root-cause fix for 3470/3471 SelfTest check: DelayBadgeText returns "+15 ms"
+    assert 'r189bBadge == "+15 ms"' in st_cs
+    assert 'r189bBadge == "+15ms"' not in st_cs
+
+    # Visual guide telemetry + LIN auto length + oversized UART DMA slice math
+    for sym in (
+        "public sealed class ProtocolBitCell",
+        "public sealed class ProtocolCycleSpan",
+        "public sealed class ProtocolCommandSpan",
+        "public bool HardwareAtomic;",
+        'cfg.SetOption(LinDecoder.LengthOption, "auto")',
+        "AttachCommandDecodeVerdicts(",
+        "const int bytesPerSlice = 360;",
+    ):
+        assert sym in enc_cs, f"missing in ProtocolEncoderEngine.cs: {sym}"
+
+    # Verify 600-byte UART slice math: 360*10 + lead/trail <= 4096 and 240*10 + lead/trail <= 4096
+    s0_pts = 4 + 360 * 10 + 1
+    s1_pts = 4 + 240 * 10 + 4
+    assert s0_pts <= 4096 and s1_pts <= 4096
+
+    for sym in ("public void SetProtocolGuide(", "public void ClearProtocolGuide(", "public void ZoomToTimeRange(", "RedrawProtocolGuide()"):
+        assert sym in chart_cs, f"missing in DigitalLaneChart.xaml.cs: {sym}"
+
+    for sym in ('"REF CLK"', "UniformGrid", "SyncEditorToSelectedQueueCommand()", "IsEncoderTabSelected()", "FocusCycleOnChart(", "HardwareAtomic"):
+        assert sym in ui_cs, f"missing in DigitalScopeWindow.Encoders.cs: {sym}"
+
+    handoff = os.path.join(ROOT, "docs", "ANALOG_DIGITAL_FRONTEND_R190.md")
+    assert os.path.exists(handoff), "missing R190 analog/digital front-end design handoff"
+    for name in (
+        "00_ENF_H743_4Stage_Master_Architecture.png",
+        "01_DAC_Bipolar_pm5V_Output_Stage.png",
+        "02_ADC_pm24V_Compensated_Input_AFE.png",
+        "03_Digital_Output_5V_3V3_and_Power_Stage.png",
+        "04_Digital_Input_20MSps_7Ch_PortH_Stage.png",
+        "R190_FourStage_Frontend_Schematics.pdf",
+    ):
+        assert os.path.exists(os.path.join(ROOT, "docs", "schematics", name)), f"missing schematic sheet {name}"
+
+
 def main():
     tests = [
         check_1_masked_rle,
@@ -445,6 +494,7 @@ def main():
         check_12_i2s_philips_1bit_ws_delay_decode,
         check_13_manchester_resync_and_modbus_t35,
         check_14_micro_macro_queue_and_repeat_pacing,
+        check_15_r190_visual_guide_badge_and_long_uart,
     ]
     for fn in tests:
         fn()

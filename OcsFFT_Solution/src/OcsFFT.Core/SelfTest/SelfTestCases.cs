@@ -42068,7 +42068,12 @@ steps:
                         0, 0, 0, EncoderRepeatMode.SingleShot, 1, outs, tims, caps);
                     Enf.OcsFFT.Core.Signals.Decoders.DecoderResult dr =
                         ProtocolEncoderEngine.VerifyDecodeRoundTrip(cp, 0, 0, 0);
-                    if (dr == null || dr.Error != null || dr.Rows.Count == 0 || dr.Annotations.Count == 0)
+                    if (dr == null || dr.Error != null || dr.Rows.Count == 0 || dr.Annotations.Count == 0
+                        || cp.CommandSpans.Count != demoQ.Count
+                        || cp.CycleSpans.Count == 0
+                        || cp.BitCells.Count == 0
+                        || !cp.CommandSpans[0].VerifiedOk
+                        || string.IsNullOrEmpty(cp.CommandSpans[0].DecodedLabel))
                     {
                         r189AllProtosDecode = false;
                     }
@@ -42152,6 +42157,28 @@ steps:
                     EncoderRepeatMode.ContinuousLoop, 1, new[] { 0, 1 }, new[] { 1, 16 }, new[] { true, true },
                     true, 240000000.0, 10.0, EncoderTimeUnit.RateHz);
 
+                // R190: 600-char oversized single UART command -> auto-sliced <=4096 DMA segments + full 600-byte preview & decode
+                var r190LongUartQ = new List<ProtocolQueueCommand>
+                {
+                    new ProtocolQueueCommand { Payload = "text:" + new string('Z', 600), PostDelayValue = 50.0, PostDelayUnit = EncoderTimeUnit.Microseconds }
+                };
+                CompiledProtocolPlan r190LongUart = ProtocolEncoderEngine.Compile(
+                    EncoderProtocolKind.Uart, r190LongUartQ, 115200.0, 0, 0, 0,
+                    EncoderRepeatMode.SingleShot, 1, new[] { 0 }, new[] { 5 }, new[] { true });
+                Enf.OcsFFT.Core.Signals.Decoders.DecoderResult r190LongUartDr =
+                    ProtocolEncoderEngine.VerifyDecodeRoundTrip(r190LongUart, 0, 0, 0);
+
+                // R190: 4-byte LIN 2.x custom payload round-trip (verifies LinDecoder.LengthOption = "auto")
+                var r190Lin4Q = new List<ProtocolQueueCommand>
+                {
+                    new ProtocolQueueCommand { Address = 0x21, Flag = true, Payload = "11 22 33 44", PostDelayValue = 100.0, PostDelayUnit = EncoderTimeUnit.Microseconds }
+                };
+                CompiledProtocolPlan r190Lin4 = ProtocolEncoderEngine.Compile(
+                    EncoderProtocolKind.Lin, r190Lin4Q, 19200.0, 0, 0, 0,
+                    EncoderRepeatMode.SingleShot, 1, new[] { 0 }, new[] { 5 }, new[] { true });
+                Enf.OcsFFT.Core.Signals.Decoders.DecoderResult r190Lin4Dr =
+                    ProtocolEncoderEngine.VerifyDecodeRoundTrip(r190Lin4, 0, 0, 0);
+
                 SelfTest.Check(
                     r189UnmaskedRuns.Count == 4096
                     && r189MaskedRuns.Count == 1
@@ -42168,14 +42195,22 @@ steps:
                     && r189Plan64.Segments.Count == 1
                     && r189Plan64.Segments[0].HardwareRepeatCount == 3
                     && r189Plan64.TotalCompiledTicks <= ProtocolEncoderEngine.MaxDmaPoints
-                    && r189bBadge == "+15ms"
+                    && r189bBadge == "+15 ms"
                     && Math.Abs(r189bUnitCheck - 0.010) < 1e-9
                     && r189bLoop10Hz.PacedRepeat
                     && r189bLoop10Hz.PassTemplateSegments.Count == 2
                     && r189bLoop10Hz.IntraPassMacroDelaySeconds > 0.014
                     && r189bLoop10Hz.TailRepeatWaitSeconds > 0.070
-                    && Math.Abs(r189bLoop10Hz.EffectiveRepeatRateHz - 10.0) < 0.15,
-                    "R189+R189b: Masked RLE, 7-pin trigger, zero-error 11-protocol + SPI Mode 0..3 round-trip, and micro/macro timed TX queue + Hz repeat pacing");
+                    && Math.Abs(r189bLoop10Hz.EffectiveRepeatRateHz - 10.0) < 0.15
+                    && r190LongUart.Segments.Count == 2
+                    && r190LongUart.Segments[0].Points <= ProtocolEncoderEngine.MaxDmaPoints
+                    && r190LongUart.Segments[1].Points <= ProtocolEncoderEngine.MaxDmaPoints
+                    && r190LongUart.CycleSpans.Count == 600
+                    && r190LongUart.BitCells.Count == 6000
+                    && !r190LongUart.CommandSpans[0].HardwareAtomic
+                    && r190LongUartDr != null && r190LongUartDr.Error == null && r190LongUartDr.Annotations.Count == 600
+                    && r190Lin4Dr != null && r190Lin4Dr.Error == null && r190Lin4.CommandSpans[0].VerifiedOk,
+                    "R189+R189b+R190: Masked RLE, 7-pin trigger, 11-protocol bit/cycle telemetry + round-trip, 600-char UART DMA slicing, and timed TX queue");
             }
         }
     }

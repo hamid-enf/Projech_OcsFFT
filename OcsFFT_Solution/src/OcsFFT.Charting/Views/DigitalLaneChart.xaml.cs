@@ -20,6 +20,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
+using Enf.OcsFFT.Core.Signals;
 using Enf.OcsFFT.Core.Ui;
 using SciChart.Charting.Model.DataSeries;
 using SciChart.Charting.Visuals.Annotations;
@@ -296,9 +297,11 @@ namespace Enf.OcsFFT.Charting.Views
                 VerticalAlignment = VerticalAlignment.Top
             };
             _hoverCanvas = new Canvas { IsHitTestVisible = false };
+            _protocolGuideCanvas = new Canvas { IsHitTestVisible = false, ClipToBounds = true };
             var chartCell = ChartCell;   // D-7: chart-relative coords (the rail owns its own column)
             if (chartCell != null)
             {
+                chartCell.Children.Add(_protocolGuideCanvas);
                 chartCell.Children.Add(_hoverCanvas);   // D-5: the cycle arrows ride UNDER the box
                 chartCell.Children.Add(_hoverBox);
             }
@@ -323,6 +326,8 @@ namespace Enf.OcsFFT.Charting.Views
             // an outside marker back to the edge (the markers-in-view
             // law, now for the marker's whole life, not just its birth).
             ((NumericAxis)Chart.XAxis).VisibleRangeChanged += delegate { ClampTimeMarkersToView(); };
+            ((NumericAxis)Chart.YAxis).VisibleRangeChanged += delegate { RedrawProtocolGuide(); };
+            ((NumericAxis)Chart.XAxis).VisibleRangeChanged += delegate { RedrawProtocolGuide(); };
             LaneRail.SizeChanged += delegate { SyncRailToView(); };   // D-7: px heights re-track
             SyncRailToView();
 
@@ -351,7 +356,8 @@ namespace Enf.OcsFFT.Charting.Views
             // R85: a resize changes the PIXEL BUDGET — the lanes re-derive
             // at the new width (the bands' own cadence carries it).
             Chart.SizeChanged += delegate { ScheduleLaneLod(); };
-            Loaded += delegate { RedrawOverview(); };
+            Chart.SizeChanged += delegate { RedrawProtocolGuide(); };
+            Loaded += delegate { RedrawOverview(); RedrawProtocolGuide(); };
             // R253 (the chart lifecycle — the R252-c law, ported to the
             // digital chart): a DispatcherTimer's Tick holds its owner
             // alive, so a timer without an unload stop is a SELF-LEAK —
@@ -3067,6 +3073,432 @@ namespace Enf.OcsFFT.Charting.Views
             }
             EventHandler fit = ViewFit;
             if (fit != null) fit(this, EventArgs.Empty);
+        }
+
+        /// <summary>R190: Deterministically focus the X time viewport onto [startSeconds, endSeconds]
+        /// (clamped to data extent) for Encoder command / byte / symbol navigation.</summary>
+        public void ZoomToTimeRange(double startSeconds, double endSeconds)
+        {
+            if (double.IsNaN(startSeconds) || double.IsNaN(endSeconds) || !(endSeconds > startSeconds)) return;
+            double maxEnd = _dataEndSeconds > 0 ? MaxViewSeconds : _maxTimeSeconds;
+            double lo = Math.Max(0.0, startSeconds);
+            double hi = maxEnd > 0.0 ? Math.Min(maxEnd, endSeconds) : endSeconds;
+            if (!(hi > lo))
+            {
+                hi = lo + Math.Max(1e-9, endSeconds - startSeconds);
+            }
+            _navX.ViewFromAxis(lo, hi);
+            PushXRange(lo, hi);
+            FlushViewportLanesNow();
+            RedrawProtocolGuide();
+        }
+
+        // ==================================================================
+        // R190 — ENCODER PROTOCOL VISUAL GUIDE OVERLAY
+        // Pure WPF Canvas in ChartCell (zero SciChart native annotation churn):
+        //   * Command start/end ribbons + live decoded round-trip verdict
+        //   * Cycle / Byte / Word start-end dividers & framing pills
+        //   * Dashed vertical Reference-Clock bit grid + 0 / 1 / framing badges
+        // ==================================================================
+        private Canvas _protocolGuideCanvas;
+        private CompiledProtocolPlan _guidePlan;
+        private bool _guideHasRefClock;
+        private bool _guideShowGrid = true;
+        private bool _guideShowBits = true;
+        private bool _guideShowCycles = true;
+
+        private static readonly SolidColorBrush GuideCmdLineBrush = MakeFrozenBrush(0xCC, 0x3F, 0xB9, 0x50);
+        private static readonly SolidColorBrush GuideCmdBgBrush = MakeFrozenBrush(0xD8, 0x10, 0x26, 0x1C);
+        private static readonly SolidColorBrush GuideCmdErrBgBrush = MakeFrozenBrush(0xD8, 0x2E, 0x14, 0x18);
+        private static readonly SolidColorBrush GuideCmdTextBrush = MakeFrozenBrush(0xFF, 0xB8, 0xF5, 0xC8);
+        private static readonly SolidColorBrush GuideCycleDataLineBrush = MakeFrozenBrush(0xA8, 0x58, 0xA6, 0xFF);
+        private static readonly SolidColorBrush GuideCycleFrameLineBrush = MakeFrozenBrush(0xA8, 0xD2, 0xA8, 0xFF);
+        private static readonly SolidColorBrush GuideCycleEvenTintBrush = MakeFrozenBrush(0x12, 0x38, 0x8B, 0xFD);
+        private static readonly SolidColorBrush GuideCycleOddTintBrush = MakeFrozenBrush(0x12, 0xA3, 0x71, 0xF7);
+        private static readonly SolidColorBrush GuideCycleBgBrush = MakeFrozenBrush(0xDF, 0x16, 0x1E, 0x2E);
+        private static readonly SolidColorBrush GuideCycleFrameBgBrush = MakeFrozenBrush(0xDF, 0x24, 0x19, 0x34);
+        private static readonly SolidColorBrush GuideCycleTextBrush = MakeFrozenBrush(0xFF, 0xD5, 0xE8, 0xFF);
+        private static readonly SolidColorBrush GuideBitGridBrush = MakeFrozenBrush(0x5A, 0x4E, 0xC9, 0xFF);
+        private static readonly SolidColorBrush GuideBitZeroBgBrush = MakeFrozenBrush(0xD8, 0x0D, 0x25, 0x38);
+        private static readonly SolidColorBrush GuideBitZeroBorderBrush = MakeFrozenBrush(0x98, 0x38, 0x8B, 0xFD);
+        private static readonly SolidColorBrush GuideBitZeroTextBrush = MakeFrozenBrush(0xFF, 0x6C, 0xC6, 0xFF);
+        private static readonly SolidColorBrush GuideBitOneBgBrush = MakeFrozenBrush(0xD8, 0x0E, 0x2D, 0x1F);
+        private static readonly SolidColorBrush GuideBitOneBorderBrush = MakeFrozenBrush(0x98, 0x2E, 0xA0, 0x43);
+        private static readonly SolidColorBrush GuideBitOneTextBrush = MakeFrozenBrush(0xFF, 0x56, 0xE3, 0x9F);
+        private static readonly SolidColorBrush GuideBitTagBgBrush = MakeFrozenBrush(0xD8, 0x2C, 0x1E, 0x38);
+        private static readonly SolidColorBrush GuideBitTagBorderBrush = MakeFrozenBrush(0x98, 0xA3, 0x71, 0xF7);
+        private static readonly SolidColorBrush GuideBitTagTextBrush = MakeFrozenBrush(0xFF, 0xE2, 0xC5, 0xFF);
+
+        private static SolidColorBrush MakeFrozenBrush(byte a, byte r, byte g, byte b)
+        {
+            var br = new SolidColorBrush(Color.FromArgb(a, r, g, b));
+            br.Freeze();
+            return br;
+        }
+
+        public void SetProtocolGuide(
+            CompiledProtocolPlan plan,
+            bool hasRefClockLane,
+            bool showDashedGrid,
+            bool showBitValues,
+            bool showCycleBoundaries)
+        {
+            _guidePlan = plan;
+            _guideHasRefClock = hasRefClockLane;
+            _guideShowGrid = showDashedGrid;
+            _guideShowBits = showBitValues;
+            _guideShowCycles = showCycleBoundaries;
+            RedrawProtocolGuide();
+        }
+
+        public void ClearProtocolGuide()
+        {
+            _guidePlan = null;
+            if (_protocolGuideCanvas != null)
+            {
+                _protocolGuideCanvas.Children.Clear();
+            }
+        }
+
+        private static int LowerBoundCmdSpan(List<ProtocolCommandSpan> list, double minTick)
+        {
+            int lo = 0, hi = list.Count;
+            while (lo < hi)
+            {
+                int mid = lo + ((hi - lo) >> 1);
+                if (list[mid].EndTick < minTick) lo = mid + 1;
+                else hi = mid;
+            }
+            return lo;
+        }
+
+        private static int LowerBoundCycleSpan(List<ProtocolCycleSpan> list, double minTick)
+        {
+            int lo = 0, hi = list.Count;
+            while (lo < hi)
+            {
+                int mid = lo + ((hi - lo) >> 1);
+                if (list[mid].EndTick < minTick) lo = mid + 1;
+                else hi = mid;
+            }
+            return lo;
+        }
+
+        private static int LowerBoundBitCell(List<ProtocolBitCell> list, double minTick)
+        {
+            int lo = 0, hi = list.Count;
+            while (lo < hi)
+            {
+                int mid = lo + ((hi - lo) >> 1);
+                if (list[mid].EndTick < minTick) lo = mid + 1;
+                else hi = mid;
+            }
+            return lo;
+        }
+
+        private void RedrawProtocolGuide()
+        {
+            if (_protocolGuideCanvas == null) return;
+            _protocolGuideCanvas.Children.Clear();
+            if (_guidePlan == null || _guidePlan.Clock == null || _guidePlan.Clock.Fout <= 0.0) return;
+            if (Chart == null || Chart.ActualWidth < 40.0 || Chart.ActualHeight < 30.0) return;
+
+            double xMin = 0.0, xMax = 0.0;
+            if (!TryGetVisibleXRange(out xMin, out xMax) || !(xMax > xMin)) return;
+
+            var yAxis = Chart.YAxis as NumericAxis;
+            if (yAxis == null || yAxis.VisibleRange == null) return;
+            double yMin = Convert.ToDouble(yAxis.VisibleRange.Min);
+            double yMax = Convert.ToDouble(yAxis.VisibleRange.Max);
+            if (!(yMax > yMin)) return;
+
+            double fout = _guidePlan.Clock.Fout;
+            double minVisTick = xMin * fout;
+            double maxVisTick = xMax * fout;
+
+            double plotLeft = PlotOriginX();
+            double plotRight = Math.Max(plotLeft + 4.0, Chart.ActualWidth - 2.0);
+            double plotTop = PlotOriginY();
+            double plotBottom = Math.Max(plotTop + 12.0, Chart.ActualHeight - PlotBottomInset());
+
+            int roleCount = _guidePlan.Roles != null ? _guidePlan.Roles.Length : 1;
+            int busOffset = _guideHasRefClock ? 1 : 0;
+            int lastActiveLane = Math.Min(LaneCount - 1, Math.Max(0, busOffset + roleCount - 1));
+
+            double topLaneUnits = LaneBaseY(0) + EffectiveLanePitch(0);
+            double botLaneUnits = LaneBaseY(lastActiveLane);
+            double yTopPx = Math.Max(plotTop, Math.Min(plotBottom, YToPixel(topLaneUnits, yMin, yMax)));
+            double yBotPx = Math.Max(plotTop, Math.Min(plotBottom, YToPixel(botLaneUnits, yMin, yMax)));
+            if (yBotPx < yTopPx + 16.0)
+            {
+                yTopPx = plotTop;
+                yBotPx = plotBottom;
+            }
+
+            // 1. Cycle / Byte / Word start-end spans (alternating subtle tint + boundary dividers + labels)
+            if (_guideShowCycles && _guidePlan.CycleSpans.Count > 0)
+            {
+                int cIdx = LowerBoundCycleSpan(_guidePlan.CycleSpans, minVisTick);
+                int drawnCycles = 0;
+                for (int i = cIdx; i < _guidePlan.CycleSpans.Count; i++)
+                {
+                    ProtocolCycleSpan cy = _guidePlan.CycleSpans[i];
+                    if (cy.StartTick > maxVisTick) break;
+                    double x0 = XToPixel(cy.StartTick / fout, xMin, xMax);
+                    double x1 = XToPixel(cy.EndTick / fout, xMin, xMax);
+                    double cx0 = Math.Max(plotLeft, x0);
+                    double cx1 = Math.Min(plotRight, x1);
+                    double visW = cx1 - cx0;
+                    if (visW < 5.0) continue;
+                    if (drawnCycles >= 110) break;
+                    drawnCycles++;
+
+                    if ((x1 - x0) >= 14.0)
+                    {
+                        var tint = new Rectangle
+                        {
+                            Width = visW,
+                            Height = Math.Max(2.0, yBotPx - yTopPx),
+                            Fill = (i & 1) == 0 ? GuideCycleEvenTintBrush : GuideCycleOddTintBrush,
+                            IsHitTestVisible = false
+                        };
+                        Canvas.SetLeft(tint, cx0);
+                        Canvas.SetTop(tint, yTopPx);
+                        _protocolGuideCanvas.Children.Add(tint);
+                    }
+
+                    SolidColorBrush lineBr = cy.IsFraming ? GuideCycleFrameLineBrush : GuideCycleDataLineBrush;
+                    if (x0 >= plotLeft && x0 <= plotRight)
+                    {
+                        _protocolGuideCanvas.Children.Add(new Line
+                        {
+                            X1 = x0, X2 = x0, Y1 = yTopPx + 20.0, Y2 = yBotPx,
+                            Stroke = lineBr, StrokeThickness = 1.25, IsHitTestVisible = false
+                        });
+                    }
+                    if (x1 >= plotLeft && x1 <= plotRight)
+                    {
+                        _protocolGuideCanvas.Children.Add(new Line
+                        {
+                            X1 = x1, X2 = x1, Y1 = yTopPx + 20.0, Y2 = yBotPx,
+                            Stroke = lineBr, StrokeThickness = 1.25, IsHitTestVisible = false
+                        });
+                    }
+
+                    if ((x1 - x0) >= 34.0 && visW >= 28.0 && !string.IsNullOrEmpty(cy.Label))
+                    {
+                        string lbl = cy.Label;
+                        if (visW < 68.0 && lbl.Length > 8)
+                        {
+                            int sp = lbl.IndexOf(' ');
+                            if (sp > 0 && sp < lbl.Length) lbl = lbl.Substring(0, Math.Min(lbl.Length, sp + 5));
+                        }
+                        var badge = new Border
+                        {
+                            Background = cy.IsFraming ? GuideCycleFrameBgBrush : GuideCycleBgBrush,
+                            BorderBrush = lineBr,
+                            BorderThickness = new Thickness(1),
+                            CornerRadius = new CornerRadius(3),
+                            Width = Math.Max(20.0, visW - 2.0),
+                            Height = 16.0,
+                            Padding = new Thickness(3, 0, 3, 0),
+                            Child = new TextBlock
+                            {
+                                Text = lbl,
+                                FontFamily = new FontFamily("Consolas"),
+                                FontSize = 9.5,
+                                FontWeight = FontWeights.SemiBold,
+                                Foreground = GuideCycleTextBrush,
+                                HorizontalAlignment = HorizontalAlignment.Center,
+                                VerticalAlignment = VerticalAlignment.Center,
+                                TextTrimming = TextTrimming.CharacterEllipsis
+                            }
+                        };
+                        Canvas.SetLeft(badge, cx0 + 1.0);
+                        Canvas.SetTop(badge, plotTop + 22.0);
+                        _protocolGuideCanvas.Children.Add(badge);
+                    }
+                }
+            }
+
+            // 2. Dashed Reference-Clock Bit Grid + 0 / 1 / Framing Pills
+            if ((_guideShowGrid || _guideShowBits) && _guidePlan.BitCells.Count > 0)
+            {
+                int bIdx = LowerBoundBitCell(_guidePlan.BitCells, minVisTick);
+                int drawnBits = 0;
+                double lastGridX = -9999.0;
+                for (int i = bIdx; i < _guidePlan.BitCells.Count; i++)
+                {
+                    ProtocolBitCell bc = _guidePlan.BitCells[i];
+                    if (bc.StartTick > maxVisTick) break;
+                    double x0 = XToPixel(bc.StartTick / fout, xMin, xMax);
+                    double x1 = XToPixel(bc.EndTick / fout, xMin, xMax);
+                    double cellW = x1 - x0;
+                    if (cellW < 7.5) continue;
+                    if (drawnBits >= 180) break;
+                    drawnBits++;
+
+                    if (_guideShowGrid)
+                    {
+                        if (x0 >= plotLeft && x0 <= plotRight && Math.Abs(x0 - lastGridX) >= 3.0)
+                        {
+                            var dl = new Line
+                            {
+                                X1 = x0, X2 = x0,
+                                Y1 = Math.Max(plotTop + 38.0, yTopPx + 4.0),
+                                Y2 = yBotPx,
+                                Stroke = GuideBitGridBrush,
+                                StrokeThickness = 0.9,
+                                StrokeDashArray = new DoubleCollection { 3.0, 3.0 },
+                                IsHitTestVisible = false
+                            };
+                            _protocolGuideCanvas.Children.Add(dl);
+                            lastGridX = x0;
+                        }
+                        bool endSeparated = (i + 1 >= _guidePlan.BitCells.Count)
+                            || (_guidePlan.BitCells[i + 1].StartTick != bc.EndTick);
+                        if (endSeparated && x1 >= plotLeft && x1 <= plotRight)
+                        {
+                            var dlEnd = new Line
+                            {
+                                X1 = x1, X2 = x1,
+                                Y1 = Math.Max(plotTop + 38.0, yTopPx + 4.0),
+                                Y2 = yBotPx,
+                                Stroke = GuideBitGridBrush,
+                                StrokeThickness = 0.9,
+                                StrokeDashArray = new DoubleCollection { 3.0, 3.0 },
+                                IsHitTestVisible = false
+                            };
+                            _protocolGuideCanvas.Children.Add(dlEnd);
+                            lastGridX = x1;
+                        }
+                    }
+
+                    if (_guideShowBits && cellW >= 13.5 && !string.IsNullOrEmpty(bc.Tag))
+                    {
+                        double cx0 = Math.Max(plotLeft, x0);
+                        double cx1 = Math.Min(plotRight, x1);
+                        double visW = cx1 - cx0;
+                        if (visW >= 11.0)
+                        {
+                            int dataLane = Math.Min(LaneCount - 1, Math.Max(0, busOffset + bc.DataRoleIndex));
+                            double baseY = LaneBaseY(dataLane);
+                            double ampY = LaneAmpOf(dataLane);
+                            double pillCenterY = YToPixel(baseY + ampY * 1.24, yMin, yMax);
+                            pillCenterY = Math.Max(plotTop + 40.0, Math.Min(plotBottom - 16.0, pillCenterY - 7.5));
+
+                            SolidColorBrush bg = GuideBitTagBgBrush;
+                            SolidColorBrush bd = GuideBitTagBorderBrush;
+                            SolidColorBrush fg = GuideBitTagTextBrush;
+                            if (bc.BitValue == 0 && bc.Tag == "0")
+                            {
+                                bg = GuideBitZeroBgBrush; bd = GuideBitZeroBorderBrush; fg = GuideBitZeroTextBrush;
+                            }
+                            else if (bc.BitValue == 1 && bc.Tag == "1")
+                            {
+                                bg = GuideBitOneBgBrush; bd = GuideBitOneBorderBrush; fg = GuideBitOneTextBrush;
+                            }
+
+                            double pillW = Math.Min(Math.Max(11.0, visW - 2.0), Math.Max(22.0, bc.Tag.Length * 7.5 + 8.0));
+                            double pillLeft = cx0 + 0.5 * (visW - pillW);
+                            var pill = new Border
+                            {
+                                Background = bg,
+                                BorderBrush = bd,
+                                BorderThickness = new Thickness(0.9),
+                                CornerRadius = new CornerRadius(2.5),
+                                Width = pillW,
+                                Height = 14.5,
+                                Child = new TextBlock
+                                {
+                                    Text = bc.Tag,
+                                    FontFamily = new FontFamily("Consolas"),
+                                    FontSize = 9.0,
+                                    FontWeight = FontWeights.Bold,
+                                    Foreground = fg,
+                                    HorizontalAlignment = HorizontalAlignment.Center,
+                                    VerticalAlignment = VerticalAlignment.Center
+                                }
+                            };
+                            Canvas.SetLeft(pill, pillLeft);
+                            Canvas.SetTop(pill, pillCenterY);
+                            _protocolGuideCanvas.Children.Add(pill);
+                        }
+                    }
+                }
+            }
+
+            // 3. Command Start/End Ribbons + Live Decoded Verdicts (always drawn on top)
+            if (_guidePlan.CommandSpans.Count > 0)
+            {
+                int kIdx = LowerBoundCmdSpan(_guidePlan.CommandSpans, minVisTick);
+                int drawnCmds = 0;
+                for (int i = kIdx; i < _guidePlan.CommandSpans.Count; i++)
+                {
+                    ProtocolCommandSpan cs = _guidePlan.CommandSpans[i];
+                    if (cs.StartTick > maxVisTick) break;
+                    double x0 = XToPixel(cs.StartTick / fout, xMin, xMax);
+                    double x1 = XToPixel(cs.EndTick / fout, xMin, xMax);
+                    double cx0 = Math.Max(plotLeft, x0);
+                    double cx1 = Math.Min(plotRight, x1);
+                    double visW = cx1 - cx0;
+                    if (visW < 3.0) continue;
+                    if (drawnCmds >= 64) break;
+                    drawnCmds++;
+
+                    if (x0 >= plotLeft && x0 <= plotRight)
+                    {
+                        _protocolGuideCanvas.Children.Add(new Line
+                        {
+                            X1 = x0, X2 = x0, Y1 = plotTop + 2.0, Y2 = yBotPx,
+                            Stroke = GuideCmdLineBrush, StrokeThickness = 1.7, IsHitTestVisible = false
+                        });
+                    }
+                    if (x1 >= plotLeft && x1 <= plotRight)
+                    {
+                        _protocolGuideCanvas.Children.Add(new Line
+                        {
+                            X1 = x1, X2 = x1, Y1 = plotTop + 2.0, Y2 = yBotPx,
+                            Stroke = GuideCmdLineBrush, StrokeThickness = 1.7, IsHitTestVisible = false
+                        });
+                    }
+
+                    if (visW >= 26.0)
+                    {
+                        string hdr = cs.SummaryLabel;
+                        if (!string.IsNullOrEmpty(cs.DecodedLabel) && visW >= 140.0)
+                        {
+                            hdr = hdr + "  |  " + cs.DecodedLabel;
+                        }
+                        var cmdBanner = new Border
+                        {
+                            Background = (cs.DecodedLabel != null && cs.DecodedLabel.StartsWith("✗", StringComparison.Ordinal))
+                                ? GuideCmdErrBgBrush
+                                : GuideCmdBgBrush,
+                            BorderBrush = GuideCmdLineBrush,
+                            BorderThickness = new Thickness(1.1),
+                            CornerRadius = new CornerRadius(3),
+                            Width = Math.Max(22.0, visW - 2.0),
+                            Height = 18.0,
+                            Padding = new Thickness(5, 0, 5, 0),
+                            Child = new TextBlock
+                            {
+                                Text = hdr,
+                                FontFamily = new FontFamily("Consolas"),
+                                FontSize = 10.0,
+                                FontWeight = FontWeights.Bold,
+                                Foreground = GuideCmdTextBrush,
+                                HorizontalAlignment = HorizontalAlignment.Left,
+                                VerticalAlignment = VerticalAlignment.Center,
+                                TextTrimming = TextTrimming.CharacterEllipsis
+                            }
+                        };
+                        Canvas.SetLeft(cmdBanner, cx0 + 1.0);
+                        Canvas.SetTop(cmdBanner, plotTop + 2.0);
+                        _protocolGuideCanvas.Children.Add(cmdBanner);
+                    }
+                }
+            }
         }
 
         // ==================================================================

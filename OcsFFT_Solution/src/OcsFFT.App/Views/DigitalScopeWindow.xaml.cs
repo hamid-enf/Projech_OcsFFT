@@ -1299,6 +1299,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void RenderPreview()
         {
+            if (IsEncoderTabSelected()) return;
             // R154: the signature gate — the same picture is never
             // repainted (and a FAILED bake still repaints, because the
             // duties changed before the wire). A forced repaint (the

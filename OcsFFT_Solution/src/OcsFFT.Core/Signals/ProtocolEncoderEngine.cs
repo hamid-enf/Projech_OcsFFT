@@ -170,6 +170,36 @@ namespace Enf.OcsFFT.Core.Signals
         public int Points { get { return Words != null ? Words.Length : 0; } }
     }
 
+    public sealed class ProtocolBitCell
+    {
+        public int StartTick;
+        public int EndTick;
+        public int BitValue;      // 0 or 1, or -1 for framing marker (S / P / Sp / RST / PRS / LDR / WS)
+        public string Tag = "";   // "0", "1", "S", "P", "Sp", "ACK", "STF", "RST", "PRS", "LDR", "SPC", "WS"
+        public int DataRoleIndex; // 0 for 1-wire, 1 (SDA/MOSI) for I2C/SMBus/SPI, 2 (SD) for I2S
+    }
+
+    public sealed class ProtocolCycleSpan
+    {
+        public int CommandIndex;
+        public int StartTick;
+        public int EndTick;
+        public string Label = "";
+        public bool IsFraming;
+    }
+
+    public sealed class ProtocolCommandSpan
+    {
+        public int CommandIndex;
+        public int StartTick;
+        public int EndTick;
+        public string SummaryLabel = "";
+        public string DecodedLabel = "";
+        public bool VerifiedOk;
+        /// <summary>True only when this command fits one atomic hardware DMA table. Oversized commands remain fully previewable/decode-verifiable but cannot be sent as a false multi-burst approximation.</summary>
+        public bool HardwareAtomic;
+    }
+
     public sealed class CompiledProtocolPlan
     {
         public EncoderProtocolKind Protocol;
@@ -203,6 +233,12 @@ namespace Enf.OcsFFT.Core.Signals
         public int[] IdleLevels = new int[0];
         /// <summary>True when LIN queue uses Enhanced (LIN 2.x) checksum so VerifyDecodeRoundTrip matches.</summary>
         public bool LinEnhancedChecksum;
+        /// <summary>R190: Per-command start/end spans + decoded round-trip verdicts for chart preview.</summary>
+        public readonly List<ProtocolCommandSpan> CommandSpans = new List<ProtocolCommandSpan>();
+        /// <summary>R190: Per-byte/word/symbol cycle spans with protocol-standard start/end boundaries.</summary>
+        public readonly List<ProtocolCycleSpan> CycleSpans = new List<ProtocolCycleSpan>();
+        /// <summary>R190: Per-bit cells (0 / 1 / Start / Stop / ACK / Stuff) driving the Reference Clock &amp; dashed grid.</summary>
+        public readonly List<ProtocolBitCell> BitCells = new List<ProtocolBitCell>();
 
         public int TotalCompiledTicks { get { return PreviewWords != null ? PreviewWords.Length : 0; } }
 
@@ -567,19 +603,13 @@ namespace Enf.OcsFFT.Core.Signals
             uint idleWord = PackIdleWord(idleLevels);
             int minPostTicks = MinPostCommandTicksFor(kind, clk.Fout);
 
-            var commandFrames = new List<uint[]>(commands.Count);
+            var commandTelemetry = new List<EncodedCommandTelemetry>(commands.Count);
             var commandGapTicksExact = new List<long>(commands.Count);
             for (int c = 0; c < commands.Count; c++)
             {
                 ProtocolQueueCommand cmd = commands[c];
                 if (cmd == null) throw new ArgumentException("Command #" + (c + 1) + " is null.");
-                uint[] coreWords = EncodeSingleCommandCore(kind, cmd, uartParityMode, spiCpol, spiCpha);
-                int leadNeed = LeadIdleTicksFor(kind, clk.Fout);
-                if (coreWords.Length + 2 > MaxDmaPoints)
-                {
-                    throw new ArgumentException("Command #" + (c + 1) + " compiles to "
-                        + coreWords.Length + " timer ticks, exceeding the 4,096-point hardware DMA ceiling.");
-                }
+                EncodedCommandTelemetry enc = EncodeSingleCommandWithTelemetry(kind, cmd, c, uartParityMode, spiCpol, spiCpha);
                 long reqTicks = 0;
                 if (cmd.PostDelayValue > 0.0 && cmd.PostDelayUnit != EncoderTimeUnit.Ticks)
                 {
@@ -602,9 +632,7 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     reqTicks = Math.Max(2, minPostTicks > 8 ? 8 : minPostTicks);
                 }
-                // Keep unused variable warning away while preserving clarity
-                if (leadNeed < 1) leadNeed = 1;
-                commandFrames.Add(coreWords);
+                commandTelemetry.Add(enc);
                 commandGapTicksExact.Add(reqTicks);
             }
 
@@ -627,9 +655,8 @@ namespace Enf.OcsFFT.Core.Signals
                 LinEnhancedChecksum = (kind == EncoderProtocolKind.Lin && commands.Count > 0 && commands[0] != null && commands[0].Flag)
             };
 
-            // Pack commands into <= 4096-point hardware DMA segments.
-            // Short post-command delays are baked directly as bus-idle DMA ticks (0 ns jitter);
-            // macro post-command delays close the segment cleanly on idle and attach PostDelaySeconds.
+            // Pack commands into <= 4096-point hardware DMA segments while building the
+            // continuous interactive preview + bit/cycle/command telemetry across 1..2048+ byte payloads.
             int leadTicks = LeadIdleTicksFor(kind, clk.Fout);
             var passSegments = new List<ProtocolBurstSegment>();
             var preview = new List<uint>();
@@ -639,50 +666,102 @@ namespace Enf.OcsFFT.Core.Signals
             AppendRepeat(cur, idleWord, leadTicks);
             double intraMacroSec = 0.0;
 
-            for (int c = 0; c < commandFrames.Count; c++)
+            for (int c = 0; c < commandTelemetry.Count; c++)
             {
-                uint[] core = commandFrames[c];
+                EncodedCommandTelemetry enc = commandTelemetry[c];
+                uint[] core = enc.CoreWords;
                 long gapTicks = commandGapTicksExact[c];
-                bool isLastCmd = (c + 1 == commandFrames.Count);
+                bool isLastCmd = (c + 1 == commandTelemetry.Count);
 
-                // Visual/decoder preview gets full protocol-legal gap capped at 320 ticks so macro-delays stay instant
+                // Offset command/cycle/bit telemetry onto the continuous preview timeline
+                int cmdPreviewStart = preview.Count;
                 preview.AddRange(core);
+                int cmdPreviewEnd = preview.Count;
+                plan.CommandSpans.Add(new ProtocolCommandSpan
+                {
+                    CommandIndex = c,
+                    StartTick = cmdPreviewStart,
+                    EndTick = cmdPreviewEnd,
+                    SummaryLabel = "#" + (c + 1).ToString(CultureInfo.InvariantCulture) + " " + commands[c].Summary(kind),
+                    DecodedLabel = "",
+                    VerifiedOk = false,
+                    HardwareAtomic = enc.HardwareSlices.Count == 1 && enc.HardwareSlices[0].Length + leadTicks + 2 <= MaxDmaPoints
+                });
+                for (int ci = 0; ci < enc.Cycles.Count; ci++)
+                {
+                    ProtocolCycleSpan cy = enc.Cycles[ci];
+                    plan.CycleSpans.Add(new ProtocolCycleSpan
+                    {
+                        CommandIndex = c,
+                        StartTick = cmdPreviewStart + cy.StartTick,
+                        EndTick = cmdPreviewStart + cy.EndTick,
+                        Label = cy.Label,
+                        IsFraming = cy.IsFraming
+                    });
+                }
+                for (int bi = 0; bi < enc.Bits.Count; bi++)
+                {
+                    ProtocolBitCell bc = enc.Bits[bi];
+                    plan.BitCells.Add(new ProtocolBitCell
+                    {
+                        StartTick = cmdPreviewStart + bc.StartTick,
+                        EndTick = cmdPreviewStart + bc.EndTick,
+                        BitValue = bc.BitValue,
+                        Tag = bc.Tag,
+                        DataRoleIndex = bc.DataRoleIndex
+                    });
+                }
+
                 int previewGap = (int)Math.Min(Math.Max((long)(isLastCmd ? 4 : minPostTicks), gapTicks), 320L);
                 AppendRepeat(preview, idleWord, previewGap);
 
-                if (cur.Count + core.Length + 2 > MaxDmaPoints && cur.Count > leadTicks)
+                // Emit one or more <=4096-point hardware DMA slices for this command
+                for (int si = 0; si < enc.HardwareSlices.Count; si++)
                 {
-                    if (cur.Count < MaxDmaPoints) cur.Add(idleWord);
-                    else cur[cur.Count - 1] = idleWord;
-                    passSegments.Add(BuildSegment(cur.ToArray(), roles.Length, 1, 0.0));
-                    cur.Clear();
-                    AppendRepeat(cur, idleWord, Math.Min(leadTicks, Math.Max(1, MaxDmaPoints - core.Length - 1)));
-                }
+                    uint[] slice = enc.HardwareSlices[si];
+                    bool isLastSlice = (si + 1 == enc.HardwareSlices.Count);
 
-                if (cur.Count + core.Length + 1 > MaxDmaPoints)
-                {
-                    cur.Clear();
-                    cur.Add(idleWord);
-                    cur.AddRange(core);
-                    if (cur.Count < MaxDmaPoints) cur.Add(idleWord);
-                    else cur[cur.Count - 1] = idleWord;
-                }
-                else
-                {
-                    cur.AddRange(core);
+                    if (cur.Count + slice.Length + 2 > MaxDmaPoints && cur.Count > leadTicks)
+                    {
+                        if (cur.Count < MaxDmaPoints) cur.Add(idleWord);
+                        else cur[cur.Count - 1] = idleWord;
+                        passSegments.Add(BuildSegment(cur.ToArray(), roles.Length, 1, 0.0));
+                        cur.Clear();
+                        AppendRepeat(cur, idleWord, Math.Min(leadTicks, Math.Max(1, MaxDmaPoints - slice.Length - 1)));
+                    }
+
+                    if (cur.Count + slice.Length + 1 > MaxDmaPoints)
+                    {
+                        cur.Clear();
+                        cur.Add(idleWord);
+                        cur.AddRange(slice);
+                        if (cur.Count < MaxDmaPoints) cur.Add(idleWord);
+                        else cur[cur.Count - 1] = idleWord;
+                    }
+                    else
+                    {
+                        cur.AddRange(slice);
+                    }
+
+                    if (!isLastSlice)
+                    {
+                        if (cur.Count < MaxDmaPoints) cur.Add(idleWord);
+                        else cur[cur.Count - 1] = idleWord;
+                        passSegments.Add(BuildSegment(cur.ToArray(), roles.Length, 1, 0.0));
+                        cur.Clear();
+                        AppendRepeat(cur, idleWord, Math.Min(leadTicks, 4));
+                    }
                 }
 
                 if (!isLastCmd)
                 {
-                    // Can we bake the inter-command gap + at least the next command into this same 4096-pt DMA table?
-                    int nextCoreLen = commandFrames[c + 1].Length;
-                    if (gapTicks <= MaxDmaPoints && (cur.Count + (int)gapTicks + nextCoreLen + 2 <= MaxDmaPoints))
+                    int nextFirstSliceLen = commandTelemetry[c + 1].HardwareSlices[0].Length;
+                    if (gapTicks <= MaxDmaPoints && (cur.Count + (int)gapTicks + nextFirstSliceLen + 2 <= MaxDmaPoints))
                     {
                         AppendRepeat(cur, idleWord, (int)gapTicks);
                     }
                     else
                     {
-                        // Bake minimal idle parking tail into hardware DMA, then host-pace the remaining delay
                         int trailTicks = Math.Min(8, Math.Max(1, MaxDmaPoints - cur.Count));
                         AppendRepeat(cur, idleWord, trailTicks);
                         double remSec = Math.Max(0.0, (gapTicks - trailTicks) / clk.Fout);
@@ -694,7 +773,6 @@ namespace Enf.OcsFFT.Core.Signals
                 }
                 else
                 {
-                    // Last command in pass: if SingleShot, bake trailing gap if small else park immediately
                     int minTrail = Math.Min(Math.Max(2, minPostTicks > 16 ? 8 : minPostTicks), Math.Max(1, MaxDmaPoints - cur.Count));
                     AppendRepeat(cur, idleWord, minTrail);
                 }
@@ -937,14 +1015,62 @@ namespace Enf.OcsFFT.Core.Signals
             for (int i = 0; i < count; i++) outWords.Add(word);
         }
 
-        private static uint[] EncodeSingleCommandCore(
+        private sealed class EncodedCommandTelemetry
+        {
+            public uint[] CoreWords = new uint[0];
+            public readonly List<ProtocolCycleSpan> Cycles = new List<ProtocolCycleSpan>();
+            public readonly List<ProtocolBitCell> Bits = new List<ProtocolBitCell>();
+            public readonly List<uint[]> HardwareSlices = new List<uint[]>();
+        }
+
+        private static string FormatByteCycleLabel(string prefix, byte v)
+        {
+            string hex = "0x" + v.ToString("X2", CultureInfo.InvariantCulture);
+            if (v >= 0x20 && v <= 0x7E)
+            {
+                return prefix + " " + hex + " '" + ((char)v) + "'";
+            }
+            if (v == 0x0D) return prefix + " " + hex + " \\r";
+            if (v == 0x0A) return prefix + " " + hex + " \\n";
+            if (v == 0x09) return prefix + " " + hex + " \\t";
+            return prefix + " " + hex;
+        }
+
+        private static void AddBitCell(List<ProtocolBitCell> bits, int s, int e, int val, string tag, int role)
+        {
+            bits.Add(new ProtocolBitCell
+            {
+                StartTick = s,
+                EndTick = e,
+                BitValue = val,
+                Tag = tag,
+                DataRoleIndex = role
+            });
+        }
+
+        private static void AddCycleSpan(List<ProtocolCycleSpan> cycles, int cmdIdx, int s, int e, string label, bool isFraming)
+        {
+            cycles.Add(new ProtocolCycleSpan
+            {
+                CommandIndex = cmdIdx,
+                StartTick = s,
+                EndTick = e,
+                Label = label,
+                IsFraming = isFraming
+            });
+        }
+
+        private static EncodedCommandTelemetry EncodeSingleCommandWithTelemetry(
             EncoderProtocolKind kind,
             ProtocolQueueCommand cmd,
+            int cmdIdx,
             int uartParityMode,
             int spiCpol,
             int spiCpha)
         {
+            var res = new EncodedCommandTelemetry();
             var w = new List<uint>();
+            const int maxBytesPerCommand = 4096;
 
             switch (kind)
             {
@@ -952,15 +1078,36 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     byte[] bytes = ParsePayloadBytes(cmd.Payload, true);
                     if (bytes.Length == 0) throw new ArgumentException("UART command payload is empty.");
+                    if (bytes.Length > maxBytesPerCommand) throw new ArgumentException("UART command exceeds 4,096 bytes.");
                     for (int i = 0; i < bytes.Length; i++)
                     {
-                        AppendUartByte(w, bytes[i], uartParityMode);
+                        int c0 = w.Count;
+                        AppendUartByteWithTelemetry(w, res.Bits, bytes[i], uartParityMode);
+                        AddCycleSpan(res.Cycles, cmdIdx, c0, w.Count,
+                            FormatByteCycleLabel("B" + i.ToString(CultureInfo.InvariantCulture), bytes[i]), false);
+                    }
+                    // Slice hardware DMA every 360 bytes (<= 3,960 ticks) so 1,000+ char commands stream cleanly
+                    const int bytesPerSlice = 360;
+                    if (bytes.Length <= bytesPerSlice)
+                    {
+                        res.HardwareSlices.Add(w.ToArray());
+                    }
+                    else
+                    {
+                        for (int off = 0; off < bytes.Length; off += bytesPerSlice)
+                        {
+                            int n = Math.Min(bytesPerSlice, bytes.Length - off);
+                            var sw = new List<uint>(n * 11);
+                            for (int k = 0; k < n; k++) AppendUartByte(sw, bytes[off + k], uartParityMode);
+                            res.HardwareSlices.Add(sw.ToArray());
+                        }
                     }
                     break;
                 }
                 case EncoderProtocolKind.ModbusRtu:
                 {
                     byte[] body = ParsePayloadBytes(cmd.Payload, false);
+                    if (body.Length > 252) throw new ArgumentException("Modbus RTU ADU data supports at most 252 bytes.");
                     var frame = new List<int>(2 + body.Length + 2);
                     frame.Add(cmd.Address & 0xFF);
                     frame.Add(cmd.SubCommand & 0xFF);
@@ -970,8 +1117,19 @@ namespace Enf.OcsFFT.Core.Signals
                     frame.Add((crc >> 8) & 0xFF);
                     for (int i = 0; i < frame.Count; i++)
                     {
-                        AppendUartByte(w, (byte)frame[i], 0);
+                        int c0 = w.Count;
+                        byte bv = (byte)frame[i];
+                        AppendUartByteWithTelemetry(w, res.Bits, bv, 0);
+                        string lbl = "";
+                        bool isFrm = false;
+                        if (i == 0) { lbl = "Addr 0x" + bv.ToString("X2", CultureInfo.InvariantCulture); isFrm = true; }
+                        else if (i == 1) { lbl = "Fn 0x" + bv.ToString("X2", CultureInfo.InvariantCulture); isFrm = true; }
+                        else if (i == frame.Count - 2) { lbl = "CRC-L 0x" + bv.ToString("X2", CultureInfo.InvariantCulture); isFrm = true; }
+                        else if (i == frame.Count - 1) { lbl = "CRC-H 0x" + bv.ToString("X2", CultureInfo.InvariantCulture); isFrm = true; }
+                        else { lbl = FormatByteCycleLabel("D" + (i - 2).ToString(CultureInfo.InvariantCulture), bv); }
+                        AddCycleSpan(res.Cycles, cmdIdx, c0, w.Count, lbl, isFrm);
                     }
+                    res.HardwareSlices.Add(w.ToArray());
                     break;
                 }
                 case EncoderProtocolKind.Lin:
@@ -985,34 +1143,71 @@ namespace Enf.OcsFFT.Core.Signals
                     var dataInts = new int[data.Length];
                     for (int i = 0; i < data.Length; i++) dataInts[i] = data[i];
                     int cs = Lin.Checksum(cmd.Flag, pid, dataInts);
-                    AppendRepeat(w, 0u, 13); // 13-bit dominant Sync Break
-                    AppendRepeat(w, 1u, 2);  // Break delimiter
-                    AppendUartByte(w, 0x55, 0);
-                    AppendUartByte(w, (byte)pid, 0);
-                    for (int i = 0; i < data.Length; i++) AppendUartByte(w, data[i], 0);
-                    AppendUartByte(w, (byte)cs, 0);
+
+                    int brk0 = w.Count;
+                    for (int k = 0; k < 13; k++)
+                    {
+                        AddBitCell(res.Bits, w.Count, w.Count + 1, 0, "0", 0);
+                        w.Add(0u);
+                    }
+                    for (int k = 0; k < 2; k++)
+                    {
+                        AddBitCell(res.Bits, w.Count, w.Count + 1, 1, "1", 0);
+                        w.Add(1u);
+                    }
+                    AddCycleSpan(res.Cycles, cmdIdx, brk0, w.Count, "Break (13b)", true);
+
+                    int s0 = w.Count;
+                    AppendUartByteWithTelemetry(w, res.Bits, 0x55, 0);
+                    AddCycleSpan(res.Cycles, cmdIdx, s0, w.Count, "Sync 0x55", true);
+
+                    int p0 = w.Count;
+                    AppendUartByteWithTelemetry(w, res.Bits, (byte)pid, 0);
+                    AddCycleSpan(res.Cycles, cmdIdx, p0, w.Count, "PID 0x" + pid.ToString("X2", CultureInfo.InvariantCulture), true);
+
+                    for (int i = 0; i < data.Length; i++)
+                    {
+                        int d0 = w.Count;
+                        AppendUartByteWithTelemetry(w, res.Bits, data[i], 0);
+                        AddCycleSpan(res.Cycles, cmdIdx, d0, w.Count,
+                            FormatByteCycleLabel("D" + i.ToString(CultureInfo.InvariantCulture), data[i]), false);
+                    }
+
+                    int cs0 = w.Count;
+                    AppendUartByteWithTelemetry(w, res.Bits, (byte)cs, 0);
+                    AddCycleSpan(res.Cycles, cmdIdx, cs0, w.Count, "CS 0x" + (cs & 0xFF).ToString("X2", CultureInfo.InvariantCulture), true);
+                    res.HardwareSlices.Add(w.ToArray());
                     break;
                 }
                 case EncoderProtocolKind.OneWire:
                 {
                     byte[] raw = ParsePayloadBytes(cmd.Payload, false);
                     if (raw.Length == 0) throw new ArgumentException("1-Wire command requires at least 1 byte (e.g. 33 or CC 44).");
+                    if (raw.Length > maxBytesPerCommand) throw new ArgumentException("1-Wire command exceeds 4,096 bytes.");
                     var all = new List<int>(raw.Length + 1);
                     for (int i = 0; i < raw.Length; i++) all.Add(raw[i]);
                     if (cmd.Flag)
                     {
                         all.Add(OneWire.RomCrc8(all));
                     }
-                    // 10 us per tick at 100 kHz: Reset 500 us (50t) + wait 20 us (2t) + Presence 100 us (10t) + recov 100 us (10t)
+                    // Reset 500 us (50t) + wait 20 us (2t) + Presence 100 us (10t) + recov 100 us (10t)
+                    AddBitCell(res.Bits, 0, 50, -1, "RST", 0);
                     AppendRepeat(w, 0u, 50);
                     AppendRepeat(w, 1u, 2);
+                    AddCycleSpan(res.Cycles, cmdIdx, 0, 52, "Reset 500µs", true);
+
+                    AddBitCell(res.Bits, 52, 62, -1, "PRS", 0);
                     AppendRepeat(w, 0u, 10);
                     AppendRepeat(w, 1u, 10);
+                    AddCycleSpan(res.Cycles, cmdIdx, 52, 72, "Presence", true);
+
                     for (int bi = 0; bi < all.Count; bi++)
                     {
                         int v = all[bi];
+                        int bStart = w.Count;
                         for (int b = 0; b < 8; b++)
                         {
+                            int slot0 = w.Count;
                             int bit = (v >> b) & 1;
                             if (bit != 0)
                             {
@@ -1024,6 +1219,34 @@ namespace Enf.OcsFFT.Core.Signals
                                 AppendRepeat(w, 0u, 6); // 60 us low
                                 AppendRepeat(w, 1u, 1); // 10 us recovery
                             }
+                            AddBitCell(res.Bits, slot0, w.Count, bit, bit == 1 ? "1" : "0", 0);
+                        }
+                        bool isCrc = cmd.Flag && (bi == all.Count - 1);
+                        string lbl = isCrc
+                            ? ("CRC8 0x" + (v & 0xFF).ToString("X2", CultureInfo.InvariantCulture))
+                            : FormatByteCycleLabel("B" + bi.ToString(CultureInfo.InvariantCulture), (byte)v);
+                        AddCycleSpan(res.Cycles, cmdIdx, bStart, w.Count, lbl, isCrc);
+                    }
+                    if (w.Count + 2 <= MaxDmaPoints)
+                    {
+                        res.HardwareSlices.Add(w.ToArray());
+                    }
+                    else
+                    {
+                        // Slice at exact 56-tick byte boundaries after Reset+Presence
+                        int pos = 0;
+                        int firstEnd = Math.Min(w.Count, 72 + 64 * 56);
+                        var firstSlice = new uint[firstEnd];
+                        w.CopyTo(0, firstSlice, 0, firstEnd);
+                        res.HardwareSlices.Add(firstSlice);
+                        pos = firstEnd;
+                        while (pos < w.Count)
+                        {
+                            int take = Math.Min(w.Count - pos, 68 * 56);
+                            var sub = new uint[take];
+                            w.CopyTo(pos, sub, 0, take);
+                            res.HardwareSlices.Add(sub);
+                            pos += take;
                         }
                     }
                     break;
@@ -1033,49 +1256,96 @@ namespace Enf.OcsFFT.Core.Signals
                     int addr = cmd.Address & 0xFF;
                     int command = cmd.SubCommand & 0xFF;
                     int[] necBytes = { addr, (~addr) & 0xFF, command, (~command) & 0xFF };
-                    // 1 tick = 560 us: Leader 9 ms = 16 ticks LOW, Space 4.5 ms = 8 ticks HIGH
+                    string[] necNames = { "Addr", "~Addr", "Cmd", "~Cmd" };
+                    AddBitCell(res.Bits, 0, 16, -1, "LDR", 0);
                     AppendRepeat(w, 0u, 16);
+                    AddBitCell(res.Bits, 16, 24, -1, "SPC", 0);
                     AppendRepeat(w, 1u, 8);
+                    AddCycleSpan(res.Cycles, cmdIdx, 0, 24, "Leader 9ms+4.5ms", true);
                     for (int bi = 0; bi < 4; bi++)
                     {
                         int v = necBytes[bi];
-                        for (int b = 0; b < 8; b++) // LSB first
+                        int b0 = w.Count;
+                        for (int b = 0; b < 8; b++)
                         {
+                            int s0 = w.Count;
                             int bit = (v >> b) & 1;
-                            AppendRepeat(w, 0u, 1);                 // 560 us burst LOW
-                            AppendRepeat(w, 1u, bit != 0 ? 3 : 1);  // 1680 us (3t) for 1, 560 us (1t) for 0
+                            AppendRepeat(w, 0u, 1);
+                            AppendRepeat(w, 1u, bit != 0 ? 3 : 1);
+                            AddBitCell(res.Bits, s0, w.Count, bit, bit == 1 ? "1" : "0", 0);
                         }
+                        AddCycleSpan(res.Cycles, cmdIdx, b0, w.Count,
+                            necNames[bi] + " 0x" + v.ToString("X2", CultureInfo.InvariantCulture), (bi & 1) == 1);
                     }
-                    AppendRepeat(w, 0u, 1); // trailing 560 us stop burst
+                    AddBitCell(res.Bits, w.Count, w.Count + 1, -1, "Sp", 0);
+                    AppendRepeat(w, 0u, 1);
+                    res.HardwareSlices.Add(w.ToArray());
                     break;
                 }
                 case EncoderProtocolKind.Manchester:
                 {
                     byte[] data = ParsePayloadBytes(cmd.Payload, false);
                     if (data.Length == 0) throw new ArgumentException("Manchester command requires at least 1 byte.");
+                    if (data.Length > maxBytesPerCommand) throw new ArgumentException("Manchester command exceeds 4,096 bytes.");
                     bool first = true;
                     uint lastHalf = 1u;
                     for (int bi = 0; bi < data.Length; bi++)
                     {
                         int v = data[bi];
+                        int byteStart = -1;
                         for (int b = 7; b >= 0; b--)
                         {
                             int bit = (v >> b) & 1;
-                            uint firstHalf = bit == 0 ? 0u : 1u;  // IEEE 802.3: 0 = rising (0->1), 1 = falling (1->0)
+                            uint firstHalf = bit == 0 ? 0u : 1u;
                             uint secondHalf = bit == 0 ? 1u : 0u;
                             if (first)
                             {
-                                // 4 extra half-bits (2.5 bit-times total before first mid-bit) so any idle->start edge resyncs cleanly
+                                AddCycleSpan(res.Cycles, cmdIdx, w.Count, w.Count + 4, "Pre-Sync", true);
                                 AppendRepeat(w, firstHalf, 4);
                                 first = false;
                             }
+                            if (byteStart < 0) byteStart = w.Count;
+                            int bitStart = w.Count;
                             w.Add(firstHalf);
                             w.Add(secondHalf);
+                            AddBitCell(res.Bits, bitStart, w.Count, bit, bit == 1 ? "1" : "0", 0);
                             lastHalf = secondHalf;
                         }
+                        AddCycleSpan(res.Cycles, cmdIdx, byteStart, w.Count,
+                            FormatByteCycleLabel("B" + bi.ToString(CultureInfo.InvariantCulture), (byte)v), false);
                     }
-                    // Hold final level 4 extra half-bits so trailing return-to-idle never alters the final byte
                     AppendRepeat(w, lastHalf, 4);
+                    const int manchBytesPerSlice = 220;
+                    if (data.Length <= manchBytesPerSlice)
+                    {
+                        res.HardwareSlices.Add(w.ToArray());
+                    }
+                    else
+                    {
+                        for (int off = 0; off < data.Length; off += manchBytesPerSlice)
+                        {
+                            int n = Math.Min(manchBytesPerSlice, data.Length - off);
+                            var sw = new List<uint>(n * 16 + 12);
+                            bool sf = true;
+                            uint sl = 1u;
+                            for (int k = 0; k < n; k++)
+                            {
+                                int sv = data[off + k];
+                                for (int b = 7; b >= 0; b--)
+                                {
+                                    int bit = (sv >> b) & 1;
+                                    uint fh = bit == 0 ? 0u : 1u;
+                                    uint sh = bit == 0 ? 1u : 0u;
+                                    if (sf) { AppendRepeat(sw, fh, 4); sf = false; }
+                                    sw.Add(fh);
+                                    sw.Add(sh);
+                                    sl = sh;
+                                }
+                            }
+                            AppendRepeat(sw, sl, 4);
+                            res.HardwareSlices.Add(sw.ToArray());
+                        }
+                    }
                     break;
                 }
                 case EncoderProtocolKind.CanWire:
@@ -1083,16 +1353,19 @@ namespace Enf.OcsFFT.Core.Signals
                     byte[] data = ParsePayloadBytes(cmd.Payload, false);
                     if (data.Length > 8) throw new ArgumentException("CAN 2.0A DLC supports 0..8 bytes.");
                     var rawBits = new List<int>();
-                    rawBits.Add(0); // SOF
-                    AppendMsbBits(rawBits, cmd.Address & 0x7FF, 11);
-                    rawBits.Add(0); // RTR = data
-                    rawBits.Add(0); // IDE = standard
-                    rawBits.Add(0); // r0
-                    AppendMsbBits(rawBits, data.Length, 4);
+                    rawBits.Add(0); // SOF (idx 0)
+                    AppendMsbBits(rawBits, cmd.Address & 0x7FF, 11); // idx 1..11
+                    rawBits.Add(0); // RTR (12)
+                    rawBits.Add(0); // IDE (13)
+                    rawBits.Add(0); // r0  (14)
+                    AppendMsbBits(rawBits, data.Length, 4); // DLC (15..18)
                     for (int i = 0; i < data.Length; i++) AppendMsbBits(rawBits, data[i], 8);
+                    int crcStartRaw = rawBits.Count;
                     int crc15 = CanWire.Crc15(rawBits);
                     AppendMsbBits(rawBits, crc15, 15);
 
+                    var rawStartTick = new int[rawBits.Count];
+                    var rawEndTick = new int[rawBits.Count];
                     int run = 0;
                     int lastBit = -1;
                     for (int i = 0; i < rawBits.Count; i++)
@@ -1101,30 +1374,78 @@ namespace Enf.OcsFFT.Core.Signals
                         if (run == 5)
                         {
                             int stuff = 1 - lastBit;
+                            AddBitCell(res.Bits, w.Count, w.Count + 1, stuff, "STF", 0);
                             w.Add((uint)stuff);
                             lastBit = stuff;
                             run = 1;
                         }
+                        rawStartTick[i] = w.Count;
+                        AddBitCell(res.Bits, w.Count, w.Count + 1, bit, i == 0 ? "SOF" : (bit == 1 ? "1" : "0"), 0);
                         w.Add((uint)bit);
+                        rawEndTick[i] = w.Count;
                         if (bit == lastBit) run++;
                         else { lastBit = bit; run = 1; }
                     }
+
+                    AddCycleSpan(res.Cycles, cmdIdx, rawStartTick[1], rawEndTick[11],
+                        "ID 0x" + (cmd.Address & 0x7FF).ToString("X3", CultureInfo.InvariantCulture), true);
+                    AddCycleSpan(res.Cycles, cmdIdx, rawStartTick[12], rawEndTick[18],
+                        "DLC=" + data.Length.ToString(CultureInfo.InvariantCulture), true);
+                    for (int bi = 0; bi < data.Length; bi++)
+                    {
+                        int r0 = 19 + bi * 8;
+                        int r1 = r0 + 7;
+                        AddCycleSpan(res.Cycles, cmdIdx, rawStartTick[r0], rawEndTick[r1],
+                            FormatByteCycleLabel("D" + bi.ToString(CultureInfo.InvariantCulture), data[bi]), false);
+                    }
+                    AddCycleSpan(res.Cycles, cmdIdx, rawStartTick[crcStartRaw], rawEndTick[crcStartRaw + 14],
+                        "CRC15 0x" + crc15.ToString("X4", CultureInfo.InvariantCulture), true);
+
+                    int eof0 = w.Count;
+                    AddBitCell(res.Bits, w.Count, w.Count + 1, 1, "1", 0);
                     w.Add(1u); // CRC delimiter
-                    w.Add(0u); // ACK slot (dominant)
+                    AddBitCell(res.Bits, w.Count, w.Count + 1, 0, "ACK", 0);
+                    w.Add(0u); // ACK slot
+                    AddBitCell(res.Bits, w.Count, w.Count + 1, 1, "1", 0);
                     w.Add(1u); // ACK delimiter
-                    AppendRepeat(w, 1u, 7); // 7-bit recessive EOF
+                    for (int k = 0; k < 7; k++)
+                    {
+                        AddBitCell(res.Bits, w.Count, w.Count + 1, 1, "1", 0);
+                        w.Add(1u);
+                    }
+                    AddCycleSpan(res.Cycles, cmdIdx, eof0, w.Count, "ACK+EOF", true);
+                    res.HardwareSlices.Add(w.ToArray());
                     break;
                 }
                 case EncoderProtocolKind.I2c:
                 {
                     byte[] data = ParsePayloadBytes(cmd.Payload, false);
+                    if (data.Length > maxBytesPerCommand) throw new ArgumentException("I2C command exceeds 4,096 bytes.");
                     byte addrByte = (byte)(((cmd.Address & 0x7F) << 1) | (cmd.Flag ? 1 : 0));
-                    AppendI2cTransaction(w, addrByte, data);
+                    AppendI2cTransactionWithTelemetry(w, res.Cycles, res.Bits, cmdIdx, addrByte, data, false, 0);
+                    const int i2cBytesPerSlice = 100;
+                    if (data.Length <= i2cBytesPerSlice)
+                    {
+                        res.HardwareSlices.Add(w.ToArray());
+                    }
+                    else
+                    {
+                        for (int off = 0; off < data.Length; off += i2cBytesPerSlice)
+                        {
+                            int n = Math.Min(i2cBytesPerSlice, data.Length - off);
+                            var sub = new byte[n];
+                            Array.Copy(data, off, sub, 0, n);
+                            var sw = new List<uint>(36 * (n + 2));
+                            AppendI2cTransaction(sw, addrByte, sub);
+                            res.HardwareSlices.Add(sw.ToArray());
+                        }
+                    }
                     break;
                 }
                 case EncoderProtocolKind.Smbus:
                 {
                     byte[] data = ParsePayloadBytes(cmd.Payload, false);
+                    if (data.Length > 64) throw new ArgumentException("SMBus block payload supports at most 64 bytes.");
                     byte addrByte = (byte)(((cmd.Address & 0x7F) << 1) | (cmd.Flag ? 1 : 0));
                     var pecInput = new int[2 + data.Length];
                     pecInput[0] = addrByte;
@@ -1135,27 +1456,57 @@ namespace Enf.OcsFFT.Core.Signals
                     fullPayload[0] = (byte)(cmd.SubCommand & 0xFF);
                     for (int i = 0; i < data.Length; i++) fullPayload[1 + i] = data[i];
                     fullPayload[fullPayload.Length - 1] = (byte)(pec & 0xFF);
-                    AppendI2cTransaction(w, addrByte, fullPayload);
+                    AppendI2cTransactionWithTelemetry(w, res.Cycles, res.Bits, cmdIdx, addrByte, fullPayload, true, pec & 0xFF);
+                    res.HardwareSlices.Add(w.ToArray());
                     break;
                 }
                 case EncoderProtocolKind.Spi:
                 {
                     byte[] data = ParsePayloadBytes(cmd.Payload, false);
                     if (data.Length == 0) throw new ArgumentException("SPI command requires at least 1 byte.");
-                    // samplesPerBit = 2 -> 4 carrier ticks per bit (2 idle + 2 active), satisfying SpiPattern contract >= 2
+                    if (data.Length > maxBytesPerCommand) throw new ArgumentException("SPI command exceeds 4,096 bytes.");
                     uint[] spiWords = SpiPattern.ToWords(data, 2, spiCpol != 0 ? 1 : 0, spiCpha != 0 ? 1 : 0);
                     w.AddRange(spiWords);
+                    // SpiPattern(samplesPerBit=2): 2 idle words (CS=1) + 2 CS-setup words (CS=0) = 4 lead words before bit 0
+                    AddCycleSpan(res.Cycles, cmdIdx, 2, 4, "CS↓", true);
+                    int spiOff = 4;
+                    for (int bi = 0; bi < data.Length; bi++)
+                    {
+                        int bStart = spiOff;
+                        byte v = data[bi];
+                        for (int b = 7; b >= 0; b--)
+                        {
+                            int bit = (v >> b) & 1;
+                            AddBitCell(res.Bits, spiOff, spiOff + 4, bit, bit == 1 ? "1" : "0", 1);
+                            spiOff += 4;
+                        }
+                        AddCycleSpan(res.Cycles, cmdIdx, bStart, spiOff,
+                            FormatByteCycleLabel("MOSI B" + bi.ToString(CultureInfo.InvariantCulture), v), false);
+                    }
+                    const int spiBytesPerSlice = 120;
+                    if (data.Length <= spiBytesPerSlice)
+                    {
+                        res.HardwareSlices.Add(w.ToArray());
+                    }
+                    else
+                    {
+                        for (int off = 0; off < data.Length; off += spiBytesPerSlice)
+                        {
+                            int n = Math.Min(spiBytesPerSlice, data.Length - off);
+                            var sub = new byte[n];
+                            Array.Copy(data, off, sub, 0, n);
+                            res.HardwareSlices.Add(SpiPattern.ToWords(sub, 2, spiCpol != 0 ? 1 : 0, spiCpha != 0 ? 1 : 0));
+                        }
+                    }
                     break;
                 }
                 default:
                 {
                     byte[] data = ParsePayloadBytes(cmd.Payload, false);
                     if (data.Length < 2) throw new ArgumentException("I2S requires at least 2 bytes (16-bit word).");
+                    if (data.Length > maxBytesPerCommand) throw new ArgumentException("I2S command exceeds 4,096 bytes.");
                     int sampleCount = data.Length / 2;
-                    if (sampleCount < 2)
-                    {
-                        sampleCount = 2; // L + R stereo pair
-                    }
+                    if (sampleCount < 2) sampleCount = 2;
                     var samples = new int[sampleCount];
                     for (int s = 0; s < sampleCount; s++)
                     {
@@ -1163,11 +1514,57 @@ namespace Enf.OcsFFT.Core.Signals
                         int b1 = (2 * s + 1 < data.Length) ? data[2 * s + 1] : 0;
                         samples[s] = (b0 << 8) | b1;
                     }
-                    AppendI2sFrame(w, samples, 16);
+                    AppendI2sFrameWithTelemetry(w, res.Cycles, res.Bits, cmdIdx, samples, 16);
+                    const int wordsPerSlice = 100;
+                    if (samples.Length <= wordsPerSlice)
+                    {
+                        res.HardwareSlices.Add(w.ToArray());
+                    }
+                    else
+                    {
+                        for (int off = 0; off < samples.Length; off += wordsPerSlice)
+                        {
+                            int n = Math.Min(wordsPerSlice, samples.Length - off);
+                            var sub = new int[n];
+                            Array.Copy(samples, off, sub, 0, n);
+                            var sw = new List<uint>(n * 36 + 20);
+                            AppendI2sFrame(sw, sub, 16);
+                            res.HardwareSlices.Add(sw.ToArray());
+                        }
+                    }
                     break;
                 }
             }
-            return w.ToArray();
+            res.CoreWords = w.ToArray();
+            return res;
+        }
+
+        private static void AppendUartByteWithTelemetry(List<uint> w, List<ProtocolBitCell> bits, byte value, int parityMode)
+        {
+            AddBitCell(bits, w.Count, w.Count + 1, -1, "S", 0);
+            w.Add(0u);
+            int ones = 0;
+            for (int b = 0; b < 8; b++)
+            {
+                int bit = (value >> b) & 1;
+                ones += bit;
+                AddBitCell(bits, w.Count, w.Count + 1, bit, bit == 1 ? "1" : "0", 0);
+                w.Add((uint)bit);
+            }
+            if (parityMode == 1)
+            {
+                int p = ones & 1;
+                AddBitCell(bits, w.Count, w.Count + 1, p, "P", 0);
+                w.Add((uint)p);
+            }
+            else if (parityMode == 2)
+            {
+                int p = (ones & 1) ^ 1;
+                AddBitCell(bits, w.Count, w.Count + 1, p, "P", 0);
+                w.Add((uint)p);
+            }
+            AddBitCell(bits, w.Count, w.Count + 1, -1, "Sp", 0);
+            w.Add(1u);
         }
 
         private static void AppendUartByte(List<uint> w, byte value, int parityMode)
@@ -1197,6 +1594,86 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 dst.Add((val >> b) & 1);
             }
+        }
+
+        private static void AppendI2cTransactionWithTelemetry(
+            List<uint> w,
+            List<ProtocolCycleSpan> cycles,
+            List<ProtocolBitCell> bits,
+            int cmdIdx,
+            byte addrByte,
+            byte[] data,
+            bool isSmbus,
+            int smbusPec)
+        {
+            int st0 = w.Count;
+            EmitI2cCell(w, 1, 1);
+            EmitI2cCell(w, 1, 0);
+            EmitI2cCell(w, 0, 0);
+            AddBitCell(bits, st0, w.Count, -1, "S", 1);
+            AddCycleSpan(cycles, cmdIdx, st0, w.Count, "START", true);
+
+            int a0 = w.Count;
+            AppendI2cByteCellsWithTelemetry(w, bits, addrByte);
+            int addr7 = (addrByte >> 1) & 0x7F;
+            bool isRead = (addrByte & 1) != 0;
+            AddCycleSpan(cycles, cmdIdx, a0, w.Count,
+                "Addr 0x" + addr7.ToString("X2", CultureInfo.InvariantCulture) + (isRead ? " R" : " W") + " +ACK", true);
+
+            if (data != null)
+            {
+                for (int i = 0; i < data.Length; i++)
+                {
+                    int b0 = w.Count;
+                    AppendI2cByteCellsWithTelemetry(w, bits, data[i]);
+                    string lbl = "";
+                    bool isFrm = false;
+                    if (isSmbus && i == 0)
+                    {
+                        lbl = "Cmd 0x" + data[i].ToString("X2", CultureInfo.InvariantCulture) + " +ACK";
+                        isFrm = true;
+                    }
+                    else if (isSmbus && i == data.Length - 1)
+                    {
+                        lbl = "PEC 0x" + (smbusPec & 0xFF).ToString("X2", CultureInfo.InvariantCulture) + " +ACK";
+                        isFrm = true;
+                    }
+                    else
+                    {
+                        int dIdx = isSmbus ? (i - 1) : i;
+                        lbl = FormatByteCycleLabel("B" + dIdx.ToString(CultureInfo.InvariantCulture), data[i]) + " +ACK";
+                    }
+                    AddCycleSpan(cycles, cmdIdx, b0, w.Count, lbl, isFrm);
+                }
+            }
+
+            int sp0 = w.Count;
+            EmitI2cCell(w, 0, 0);
+            EmitI2cCell(w, 1, 0);
+            EmitI2cCell(w, 1, 1);
+            EmitI2cCell(w, 1, 1);
+            AddBitCell(bits, sp0, w.Count, -1, "P", 1);
+            AddCycleSpan(cycles, cmdIdx, sp0, w.Count, "STOP", true);
+        }
+
+        private static void AppendI2cByteCellsWithTelemetry(List<uint> w, List<ProtocolBitCell> bits, byte val)
+        {
+            for (int b = 7; b >= 0; b--)
+            {
+                int bit = (val >> b) & 1;
+                int s0 = w.Count;
+                EmitI2cCell(w, 0, bit);
+                EmitI2cCell(w, 1, bit);
+                EmitI2cCell(w, 1, bit);
+                EmitI2cCell(w, 0, bit);
+                AddBitCell(bits, s0, w.Count, bit, bit == 1 ? "1" : "0", 1);
+            }
+            int ack0 = w.Count;
+            EmitI2cCell(w, 0, 0);
+            EmitI2cCell(w, 1, 0);
+            EmitI2cCell(w, 1, 0);
+            EmitI2cCell(w, 0, 0);
+            AddBitCell(bits, ack0, w.Count, 0, "ACK", 1);
         }
 
         private static void AppendI2cTransaction(List<uint> w, byte addrByte, byte[] data)
@@ -1238,6 +1715,49 @@ namespace Enf.OcsFFT.Core.Signals
         private static void EmitI2cCell(List<uint> w, int scl, int sda)
         {
             w.Add((uint)((scl != 0 ? 1 : 0) | ((sda != 0 ? 1 : 0) << 1)));
+        }
+
+        private static void AppendI2sFrameWithTelemetry(
+            List<uint> w,
+            List<ProtocolCycleSpan> cycles,
+            List<ProtocolBitCell> bits,
+            int cmdIdx,
+            int[] samples,
+            int wordBits)
+        {
+            for (int c = 0; c < 4; c++)
+            {
+                EmitI2s(w, 0, 1, 0);
+                EmitI2s(w, 1, 1, 0);
+            }
+            int lastWs = 1;
+            for (int s = 0; s < samples.Length; s++)
+            {
+                int curWs = (s % 2 == 0) ? 0 : 1;
+                lastWs = curWs;
+                int word0 = w.Count;
+                AddBitCell(bits, w.Count, w.Count + 2, -1, "WS", 2);
+                EmitI2s(w, 0, curWs, 0);
+                EmitI2s(w, 1, curWs, 0);
+                int val = samples[s];
+                for (int b = wordBits - 1; b >= 0; b--)
+                {
+                    int sd = (val >> b) & 1;
+                    int b0 = w.Count;
+                    EmitI2s(w, 0, curWs, sd);
+                    EmitI2s(w, 1, curWs, sd);
+                    AddBitCell(bits, b0, w.Count, sd, sd == 1 ? "1" : "0", 2);
+                }
+                AddCycleSpan(cycles, cmdIdx, word0, w.Count,
+                    (curWs == 0 ? "Left" : "Right") + " 0x" + (val & 0xFFFF).ToString("X4", CultureInfo.InvariantCulture), false);
+            }
+            int trailWs = 1 - lastWs;
+            for (int c = 0; c < 3; c++)
+            {
+                EmitI2s(w, 0, trailWs, 0);
+                EmitI2s(w, 1, trailWs, 0);
+            }
+            EmitI2s(w, 0, 1, 0);
         }
 
         private static void AppendI2sFrame(List<uint> w, int[] samples, int bits)
@@ -1290,8 +1810,8 @@ namespace Enf.OcsFFT.Core.Signals
             CompiledProtocolPlan plan, int uartParityMode, int spiCpol, int spiCpha)
         {
             if (plan == null) throw new ArgumentNullException("plan");
-            const int oversample = 8;
             uint[] src = plan.PreviewWords ?? new uint[0];
+            int oversample = src.Length > 32768 ? 4 : 8;
             var sampled = new uint[src.Length * oversample];
             for (int i = 0; i < src.Length; i++)
             {
@@ -1307,7 +1827,7 @@ namespace Enf.OcsFFT.Core.Signals
             var capture = new LogicCapture(sampled, sampleRate, Math.Max(4, plan.Roles.Length));
             var cfg = new DecoderConfig();
 
-            IDecoder decoder;
+            IDecoder decoder = null;
             switch (plan.Protocol)
             {
                 case EncoderProtocolKind.Uart:
@@ -1325,6 +1845,7 @@ namespace Enf.OcsFFT.Core.Signals
                     decoder = new LinDecoder();
                     cfg.MapPin(LinDecoder.RxPin, 0);
                     cfg.SetOption(LinDecoder.BaudOption, ((int)Math.Round(plan.ActualBitRateHz)).ToString(CultureInfo.InvariantCulture));
+                    cfg.SetOption(LinDecoder.LengthOption, "auto");
                     cfg.SetOption(LinDecoder.ChecksumOption, plan.LinEnhancedChecksum ? "enhanced" : "classic");
                     break;
                 case EncoderProtocolKind.OneWire:
@@ -1372,7 +1893,67 @@ namespace Enf.OcsFFT.Core.Signals
                     cfg.SetOption(I2sDecoder.WordBitsOption, "16");
                     break;
             }
-            return decoder.Decode(capture, cfg);
+            DecoderResult result = decoder.Decode(capture, cfg);
+            AttachCommandDecodeVerdicts(plan, result);
+            return result;
+        }
+
+        private static void AttachCommandDecodeVerdicts(CompiledProtocolPlan plan, DecoderResult decoded)
+        {
+            if (plan == null || decoded == null || plan.Clock == null || plan.Clock.Fout <= 0.0) return;
+            bool globalOk = string.IsNullOrEmpty(decoded.Error);
+            for (int c = 0; c < plan.CommandSpans.Count; c++)
+            {
+                ProtocolCommandSpan span = plan.CommandSpans[c];
+                double t0 = (span.StartTick - 1.5) / plan.Clock.Fout;
+                double t1 = (span.EndTick + 2.5) / plan.Clock.Fout;
+                int rowCount = 0;
+                bool hasErr = !globalOk;
+                var sb = new StringBuilder();
+                if (decoded.Rows != null)
+                {
+                    for (int r = 0; r < decoded.Rows.Count; r++)
+                    {
+                        DecoderRow row = decoded.Rows[r];
+                        if (row == null) continue;
+                        if (row.EndSeconds < t0 || row.StartSeconds > t1) continue;
+                        string k = row.Kind ?? string.Empty;
+                        if (k.IndexOf("error", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            hasErr = true;
+                        }
+                        if (k == "start" || k == "stop" || k == "activity"
+                            || k == "i2c-start" || k == "i2c-stop" || k == "i2c-restart") continue;
+                        rowCount++;
+                        if (sb.Length < 44 && !string.IsNullOrEmpty(row.Text))
+                        {
+                            if (sb.Length > 0) sb.Append(" \u00b7 ");
+                            sb.Append(row.Text);
+                        }
+                    }
+                }
+                if (rowCount == 0 && decoded.Annotations != null)
+                {
+                    for (int a = 0; a < decoded.Annotations.Count; a++)
+                    {
+                        DecoderAnnotation ann = decoded.Annotations[a];
+                        if (ann == null) continue;
+                        if (ann.EndSeconds < t0 || ann.StartSeconds > t1) continue;
+                        rowCount++;
+                        if (sb.Length < 44 && !string.IsNullOrEmpty(ann.Label))
+                        {
+                            if (sb.Length > 0) sb.Append(" ");
+                            sb.Append(ann.Label);
+                        }
+                    }
+                }
+                span.VerifiedOk = !hasErr && rowCount > 0;
+                string txt = sb.ToString();
+                if (txt.Length > 46) txt = txt.Substring(0, 43) + "...";
+                span.DecodedLabel = span.VerifiedOk
+                    ? ("✓ " + (txt.Length > 0 ? txt : (rowCount.ToString(CultureInfo.InvariantCulture) + " items")))
+                    : (hasErr ? "✗ Decode Err" : "");
+            }
         }
     }
 }
