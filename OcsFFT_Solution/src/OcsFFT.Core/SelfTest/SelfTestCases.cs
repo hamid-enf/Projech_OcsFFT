@@ -42005,7 +42005,7 @@ steps:
                 r188AmMod.Tones.Add(new ToneRecipe { FrequencyHz = 250.0, Amplitude = 1.0, Shape = WaveShape.Sine, Duty = 0.5 });
                 r188AmLayer.Modulator = r188AmMod;
                 r188DacRec.Layers.Add(new SignalLayerRecipe { Name = "L1 AM", Enabled = true, Gain = 1.0, Recipe = r188AmLayer });
-                SignalLabDacPlan r188Plan = SignalLabDacPlanner.Plan(r188DacRec, SignalLabDacRoute.ChannelA, 4096, 3.3, true, true);
+                SignalLabDacPlan r188Plan = SignalLabDacPlanner.Plan(r188DacRec, SignalLabDacRoute.ChannelA, 4096, 3.3, true);
 
                 SelfTest.Check(
                     r188AutoOk

@@ -41226,9 +41226,14 @@ def check_r188_mso_peeler_and_la_live():
     peeler_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "MsoSignalPeeler.cs")).decode("utf-8-sig")
     for tok in ("PeelAskLayer = 12", "PeelBpskLayer = 13", "AutoEstimateCarrierAndMod(",
                 "SolveAmSidebandProjection(", "SolveJointAskOblique(", "DetectInterfererSafeAmBw(",
+                "ComputeHannWelchSpectrum(", "RefineClockedGateSlots(", "Radix2FftInPlace(",
                 "maxAliasFreeStride"):
         if tok not in peeler_cs:
             problems.append("R188: MsoSignalPeeler.cs missing " + tok)
+
+    st_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig")
+    if "SignalLabDacPlanner.Plan(r188DacRec, SignalLabDacRoute.ChannelA, 4096, 3.3, true);" not in st_cs:
+        problems.append("R188a: SelfTestCases.cs must call 5-arg SignalLabDacPlanner.Plan(..., 4096, 3.3, true) without bool 6th arg")
 
     mso_chart = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Charting", "Views", "MsoUnifiedChart.xaml.cs")).decode("utf-8-sig")
     if "public void ResetMathSlot(int mathIndex)" not in mso_chart:

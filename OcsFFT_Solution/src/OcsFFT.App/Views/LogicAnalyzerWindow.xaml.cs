@@ -2289,6 +2289,11 @@ namespace Enf.OcsFFT.App.Views
                         HintText.Text = text;
                         return;
                     }
+                    if (captured == null)
+                    {
+                        HintText.Text = "Board capture cancelled cleanly \u2014 previous capture preserved.";
+                        return;
+                    }
 
                     string depthNote = "";
                     ushort[] span = captured.Words;

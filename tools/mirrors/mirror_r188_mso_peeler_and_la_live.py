@@ -231,8 +231,8 @@ def test_8_collapsed_zoombars_and_version_parity():
     assert 'x:Name="LaneZoomBar"' in la_xaml and 'Visibility="Collapsed"' in la_xaml
     assert 'x:Name="WaveZoomBar"' in ms_xaml and 'x:Name="TrendZoomBar"' in ms_xaml
     assert ms_xaml.count('Visibility="Collapsed" IsHitTestVisible="False"') >= 2
-    assert 'public const string Id = "R282.313";' in bi_cs
-    assert "<Version>0.1.313</Version>" in csproj
+    assert 'public const string Id = "R282.314";' in bi_cs
+    assert "<Version>0.1.314</Version>" in csproj
 
 
 def main():
@@ -244,7 +244,7 @@ def main():
         ("5. MSO card-deletion downstream re-link & ResetMathSlot", test_5_mso_card_deletion_relink),
         ("6. Signal Lab BaseEnabled mute & 512-cycle LUT closure", test_6_signal_lab_base_mute_and_lut_closure),
         ("7. LA Live-Zoom preservation & async Cancelable Capture", test_7_la_live_zoom_and_async_capture),
-        ("8. Collapsed ZoomToolbars & 0.1.313 == R282.313 parity", test_8_collapsed_zoombars_and_version_parity),
+        ("8. Collapsed ZoomToolbars & 0.1.314 == R282.314 parity", test_8_collapsed_zoombars_and_version_parity),
     ]
     passed = 0
     for title, fn in tests:

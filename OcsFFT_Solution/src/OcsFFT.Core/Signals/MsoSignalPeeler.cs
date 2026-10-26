@@ -241,59 +241,51 @@ namespace Enf.OcsFFT.Core.Signals
             double fMax = Math.Min(nyq, 0.45 * fs);
             if (fMax <= fMin) return false;
 
-            // Coarse Hann-windowed spectral scan up to fMax (keep stride alias-free up to fMax)
-            int maxAliasFreeStride = Math.Max(1, (int)Math.Floor(0.42 * fs / Math.Max(1.0, fMax)));
-            int stride = Math.Min(maxAliasFreeStride, Math.Max(1, n / 8192));
-            int m = (n + stride - 1) / stride;
-            var xw = new double[m];
-            for (int k = 0; k < m; k++)
-            {
-                double hann = 0.5 * (1.0 - Math.Cos(2.0 * Math.PI * k / Math.Max(1, m - 1)));
-                xw[k] = xAc[k * stride] * hann;
-            }
-            double fsEff = fs / stride;
-            int gridCount = 640;
-            var gridF = new double[gridCount + 1];
-            var gridP = new double[gridCount + 1];
+            // Full-band alias-free Hann Welch Radix-2 FFT power spectrum (zero blind spots across [0 .. fs/2]!)
+            int fftLen;
+            int segLen;
+            double[] specP = ComputeHannWelchSpectrum(xAc, true, out fftLen, out segLen);
+            double df = fs / fftLen;
+            int bMin = Math.Max(2, (int)Math.Ceiling(fMin / df));
+            int bMax = Math.Min(specP.Length - 2, (int)Math.Floor(fMax / df));
+            if (bMax <= bMin) return false;
+
             double maxGridP = 0.0;
-            for (int g = 0; g <= gridCount; g++)
+            for (int b = bMin; b <= bMax; b++)
             {
-                double f = fMin + (fMax - fMin) * g / gridCount;
-                double p = WindowedPowerAt(xw, fsEff, f);
-                gridF[g] = f;
-                gridP[g] = p;
-                if (p > maxGridP) maxGridP = p;
+                if (specP[b] > maxGridP) maxGridP = specP[b];
             }
             if (maxGridP <= 1e-18) return false;
 
-            // Collect up to 6 well-separated spectral peak candidates
+            // Collect up to 6 well-separated spectral peak candidates across ALL FFT bins
             var peaks = new List<KeyValuePair<double, double>>();
-            double minSepHz = Math.Max(180.0, 4.0 * fs / n);
+            double minSepHz = Math.Max(180.0, 4.0 * fs / Math.Max(16, segLen));
             for (int pass = 0; pass < 6; pass++)
             {
-                int bestG = -1;
-                double bestP = 0.04 * maxGridP; // at least -14 dB relative to strongest line
-                for (int g = 1; g < gridCount; g++)
+                int bestB = -1;
+                double bestP = 0.02 * maxGridP; // at least -17 dB relative to strongest line
+                for (int b = bMin; b <= bMax; b++)
                 {
-                    if (gridP[g] >= gridP[g - 1] && gridP[g] >= gridP[g + 1] && gridP[g] > bestP)
+                    double p = specP[b];
+                    if (p >= specP[b - 1] && p >= specP[b + 1] && p > bestP)
                     {
+                        double candHz = b * df;
                         bool tooClose = false;
                         for (int q = 0; q < peaks.Count; q++)
                         {
-                            if (Math.Abs(gridF[g] - peaks[q].Key) < minSepHz) { tooClose = true; break; }
+                            if (Math.Abs(candHz - peaks[q].Key) < minSepHz) { tooClose = true; break; }
                         }
                         if (!tooClose)
                         {
-                            bestP = gridP[g];
-                            bestG = g;
+                            bestP = p;
+                            bestB = b;
                         }
                     }
                 }
-                if (bestG < 0) break;
-                double stepF = (fMax - fMin) / gridCount;
+                if (bestB < 0) break;
                 double refined = LockToneFrequencyHz(xAc, fs,
-                    Math.Max(fMin, gridF[bestG] - 2.0 * stepF),
-                    Math.Min(fMax, gridF[bestG] + 2.0 * stepF));
+                    Math.Max(fMin, (bestB - 2.0) * df),
+                    Math.Min(fMax, (bestB + 2.0) * df));
                 peaks.Add(new KeyValuePair<double, double>(refined, bestP));
             }
             if (peaks.Count == 0) return false;
@@ -308,19 +300,19 @@ namespace Enf.OcsFFT.Core.Signals
             }
 
             // For modulated modes (AM / ASK / FM / BPSK), score each candidate peak by its
-            // symmetric sideband modulation energy so a modulated 3.5 kHz carrier is automatically
-            // preferred over an unmodulated 1.0 kHz pure baseband sine!
+            // symmetric sideband modulation energy outside the carrier's own Hann mainlobe skirt
+            // so a modulated 3.5 kHz carrier is automatically preferred over an unmodulated 1.0 kHz base sine!
             double bestModScore = -1.0;
             double chosenFc = peaks[0].Key;
             double chosenFm = Math.Max(50.0, Math.Round(0.08 * chosenFc, 1));
+            double minSidebandOffsetHz = Math.Max(25.0, 4.2 * fs / Math.Max(16, segLen));
             for (int q = 0; q < peaks.Count; q++)
             {
                 double fcCand = peaks[q].Key;
                 if (fcCand < 80.0) continue;
                 double fmEst;
-                double sbPower = EstimateBestSymmetricSidebandHz(xw, fsEff, fcCand,
-                    Math.Max(10.0, 1.5 * fs / n), Math.Min(0.45 * fcCand, 8000.0), out fmEst);
-                // Mild preference for true sideband-bearing carriers above baseband
+                double sbPower = EstimateBestSymmetricSidebandHz(specP, df, fcCand,
+                    minSidebandOffsetHz, Math.Min(0.45 * fcCand, 8000.0), out fmEst);
                 double score = sbPower * (1.0 + 0.15 * Math.Log10(Math.Max(1.0, fcCand / 100.0)));
                 if (score > bestModScore)
                 {
@@ -351,18 +343,19 @@ namespace Enf.OcsFFT.Core.Signals
         }
 
         private static double EstimateBestSymmetricSidebandHz(
-            double[] xw, double fsEff, double fcHz, double fmMin, double fmMax, out double bestFmHz)
+            double[] specP, double df, double fcHz, double fmMin, double fmMax, out double bestFmHz)
         {
             bestFmHz = Math.Max(25.0, 0.08 * fcHz);
-            if (fmMax <= fmMin) return 0.0;
-            int steps = 180;
+            if (fmMax <= fmMin || df <= 0.0) return 0.0;
+            int steps = Math.Min(4096, Math.Max(240, (int)Math.Ceiling((fmMax - fmMin) / Math.Max(0.5, 0.35 * df))));
+            double maxHz = (specP.Length - 2) * df;
             double bestScore = 0.0;
             for (int s = 0; s <= steps; s++)
             {
                 double fm = fmMin + (fmMax - fmMin) * s / steps;
-                if (fcHz - fm <= 5.0 || fcHz + fm >= 0.48 * fsEff) continue;
-                double pL = WindowedPowerAt(xw, fsEff, fcHz - fm);
-                double pU = WindowedPowerAt(xw, fsEff, fcHz + fm);
+                if (fcHz - fm <= 5.0 || fcHz + fm >= maxHz) continue;
+                double pL = InterpolateSpectrumBin(specP, (fcHz - fm) / df);
+                double pU = InterpolateSpectrumBin(specP, (fcHz + fm) / df);
                 double sym = Math.Sqrt(pL * pU);
                 if (sym > bestScore)
                 {
@@ -371,6 +364,14 @@ namespace Enf.OcsFFT.Core.Signals
                 }
             }
             return bestScore;
+        }
+
+        private static double InterpolateSpectrumBin(double[] specP, double binPos)
+        {
+            if (binPos <= 0.0 || binPos >= specP.Length - 1) return 0.0;
+            int b0 = (int)binPos;
+            double frac = binPos - b0;
+            return (1.0 - frac) * specP[b0] + frac * specP[b0 + 1];
         }
 
         public static MsoPeelerResult Process(double[] input, double[] referenceB, MsoPeelerRequest req)
@@ -706,12 +707,17 @@ namespace Enf.OcsFFT.Core.Signals
                 r0, mask, fs, fLock, Math.Max(120.0, 0.45 * modOrSymHz), 4);
             double[] xPureAsk = SubtractMaskedBasis(xAc, r0, mask, intCols);
 
-            // Exact O(N) 2-state Viterbi sample-level gate segmentation on interferer-cancelled ASK
-            double ampDiffSq = (th0[0] - th0[2]) * (th0[0] - th0[2]) + (th0[1] - th0[3]) * (th0[1] - th0[3]);
+            // Re-estimate unbiased 4-basis ASK levels on interferer-cancelled interior samples
+            double[] thPure = SolveAskFourBasisMasked(xPureAsk, mask, fs, fLock, gate, th0);
+
+            // Exact O(N) 2-state Viterbi sample-level gate segmentation + Boundary-Aware Symbol-Slot ML Clock Polish
+            double ampDiffSq = (thPure[0] - thPure[2]) * (thPure[0] - thPure[2]) + (thPure[1] - thPure[3]) * (thPure[1] - thPure[3]);
             if (ampDiffSq > 1e-12)
             {
                 double minHoldSamples = Clamp(0.08 * fs / Math.Max(5.0, modOrSymHz), 4.0, Math.Max(8.0, 0.20 * n));
                 double swPen = minHoldSamples * 0.5 * ampDiffSq;
+                var c0Arr = new double[n];
+                var c1Arr = new double[n];
                 var ptr0 = new byte[n];
                 var ptr1 = new byte[n];
                 double dp0 = 0.0, dp1 = 0.0;
@@ -719,12 +725,14 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     double ang = w0 * i;
                     double c = Math.Cos(ang), s = Math.Sin(ang);
-                    double offW = th0[2] * c + th0[3] * s;
-                    double onW = th0[0] * c + th0[1] * s;
+                    double offW = thPure[2] * c + thPure[3] * s;
+                    double onW = thPure[0] * c + thPure[1] * s;
                     double e0 = xPureAsk[i] - offW;
                     double e1 = xPureAsk[i] - onW;
                     double c0 = e0 * e0;
                     double c1 = e1 * e1;
+                    c0Arr[i] = c0;
+                    c1Arr[i] = c1;
                     if (i == 0)
                     {
                         dp0 = c0;
@@ -747,6 +755,7 @@ namespace Enf.OcsFFT.Core.Signals
                     gate[i] = st;
                     st = (st == 0) ? ptr0[i] : ptr1[i];
                 }
+                gate = RefineClockedGateSlots(gate, c0Arr, c1Arr);
             }
 
             // Joint Oblique Carrier Polish & Projection: solve [ASK_4Basis | OutOfBandInterferers] together
@@ -1549,10 +1558,10 @@ namespace Enf.OcsFFT.Core.Signals
             }
             double fsEff = fs / stride;
             double binHz = fsEff / Math.Max(16, m);
-            double stepHz = Math.Max((fHi - fLo) / 160.0, 0.25 * binHz);
-            int steps = (int)Math.Ceiling((fHi - fLo) / stepHz);
-            if (steps < 8) steps = 8;
-            if (steps > 320) steps = 320;
+            double stepHz = Math.Min((fHi - fLo) / 32.0, Math.Max(0.25, 0.55 * binHz));
+            int steps = (int)Math.Ceiling((fHi - fLo) / Math.Max(1e-6, stepHz));
+            if (steps < 16) steps = 16;
+            if (steps > 2048) steps = 2048;
 
             double bestF = 0.5 * (fLo + fHi);
             double bestE = -1.0;
@@ -2139,8 +2148,9 @@ namespace Enf.OcsFFT.Core.Signals
             }
             double fsEff = fs / stride;
             double carrierP = Math.Max(1e-18, WindowedPowerAt(xw, fsEff, fLock));
+            double binHz = fsEff / Math.Max(16, m);
 
-            int steps = 96;
+            int steps = Math.Min(2048, Math.Max(96, (int)Math.Ceiling((bwNom - dfStart) / Math.Max(0.5, 0.55 * binHz))));
             double nearestInterfererDf = double.PositiveInfinity;
             for (int s = 1; s <= steps; s++)
             {
@@ -2182,8 +2192,9 @@ namespace Enf.OcsFFT.Core.Signals
             }
             double fsEff = fs / stride;
             double carrierP = Math.Max(1e-18, WindowedPowerAt(xw, fsEff, fcHz));
+            double binHz = fsEff / Math.Max(16, m);
 
-            int steps = 240;
+            int steps = Math.Min(2048, Math.Max(240, (int)Math.Ceiling((fmMax - fmMin) / Math.Max(0.5, 0.55 * binHz))));
             double bestSym = 0.0;
             for (int s = 0; s <= steps; s++)
             {
@@ -2454,34 +2465,34 @@ namespace Enf.OcsFFT.Core.Signals
 
             for (int t = 0; t < maxTones; t++)
             {
-                int maxStride = Math.Max(1, (int)Math.Floor(0.42 * fs / Math.Max(1.0, fMax)));
-                int stride = Math.Min(maxStride, Math.Max(1, n / 4096));
-                int m = (n + stride - 1) / stride;
-                var xw = new double[m];
-                for (int k = 0; k < m; k++) xw[k] = maskedWork[k * stride];
-                double fsEff = fs / stride;
+                int fftLen;
+                int segLen;
+                double[] specP = ComputeHannWelchSpectrum(maskedWork, false, out fftLen, out segLen);
+                double df = fs / fftLen;
+                int bMin = Math.Max(1, (int)Math.Ceiling(fMin / df));
+                int bMax = Math.Min(specP.Length - 2, (int)Math.Floor(fMax / df));
+                if (bMax <= bMin) break;
 
-                int grid = 320;
-                double bestF = -1.0;
+                int bestB = -1;
                 double bestP = 0.0;
-                for (int g = 0; g <= grid; g++)
+                for (int b = bMin; b <= bMax; b++)
                 {
-                    double f = fMin + (fMax - fMin) * g / grid;
+                    double f = b * df;
                     if (Math.Abs(f - fcProtectedHz) < minGuardHz) continue;
-                    double p = WindowedPowerAt(xw, fsEff, f);
+                    double p = specP[b];
                     if (p > bestP)
                     {
                         bestP = p;
-                        bestF = f;
+                        bestB = b;
                     }
                 }
-                if (bestF <= 0.0) break;
+                if (bestB < 0 || bestP <= 1e-18) break;
 
-                double stepF = (fMax - fMin) / grid;
+                double bestF = bestB * df;
                 double fRef = GoldenSectionMax(
                     delegate(double f) { return WindowedPowerAt(maskedWork, fs, f); },
-                    Math.Max(fMin, bestF - 1.8 * stepF),
-                    Math.Min(fMax, bestF + 1.8 * stepF),
+                    Math.Max(fMin, bestF - 2.0 * df),
+                    Math.Min(fMax, bestF + 2.0 * df),
                     24);
                 if (Math.Abs(fRef - fcProtectedHz) < minGuardHz) break;
 
@@ -2654,6 +2665,293 @@ namespace Enf.OcsFFT.Core.Signals
                 for (int c = 0; c < r; c++) ata[r, c] = ata[c, r];
             }
             return SolveLinearSystem(ata, atx, dim);
+        }
+
+        private static double[] SolveAskFourBasisMasked(
+            double[] x, bool[] mask, double fs, double fcHz, double[] gate, double[] fallback)
+        {
+            int n = x.Length;
+            int valid = 0;
+            for (int i = 0; i < n; i++) if (mask[i]) valid++;
+            if (valid < 16) return fallback;
+
+            var ata = new double[4, 4];
+            var atx = new double[4];
+            var row = new double[4];
+            double w = 2.0 * Math.PI * fcHz / fs;
+            double cosS = Math.Cos(w), sinS = Math.Sin(w);
+            double cCur = 1.0, sCur = 0.0;
+            for (int i = 0; i < n; i++)
+            {
+                if (mask[i])
+                {
+                    double g = gate[i];
+                    double om = 1.0 - g;
+                    row[0] = g * cCur;
+                    row[1] = g * sCur;
+                    row[2] = om * cCur;
+                    row[3] = om * sCur;
+                    double xi = x[i];
+                    for (int r = 0; r < 4; r++)
+                    {
+                        double rr = row[r];
+                        atx[r] += rr * xi;
+                        for (int c = r; c < 4; c++) ata[r, c] += rr * row[c];
+                    }
+                }
+                double nc = cCur * cosS - sCur * sinS;
+                sCur = sCur * cosS + cCur * sinS;
+                cCur = nc;
+            }
+            double ridge = 1e-12 * Math.Max(1.0, valid);
+            for (int r = 0; r < 4; r++)
+            {
+                ata[r, r] += ridge;
+                for (int c = 0; c < r; c++) ata[r, c] = ata[c, r];
+            }
+            return SolveLinearSystem(ata, atx, 4);
+        }
+
+        private static double[] RefineClockedGateSlots(double[] rawGate, double[] c0Arr, double[] c1Arr)
+        {
+            int n = rawGate.Length;
+            var edges = new List<int>();
+            for (int i = 1; i < n; i++)
+            {
+                if (rawGate[i] != rawGate[i - 1]) edges.Add(i);
+            }
+            if (edges.Count < 4) return rawGate;
+
+            int dCount = edges.Count - 1;
+            var diffs = new double[dCount];
+            for (int k = 0; k < dCount; k++) diffs[k] = edges[k + 1] - edges[k];
+            double q20 = PercentileCopy(diffs, 0.20);
+            if (q20 < 6.0) return rawGate;
+
+            var unitList = new List<double>();
+            for (int k = 0; k < dCount; k++)
+            {
+                if (diffs[k] <= 1.45 * q20) unitList.Add(diffs[k]);
+            }
+            if (unitList.Count == 0) return rawGate;
+            double tBit = PercentileCopy(unitList.ToArray(), 0.50);
+            if (tBit < 6.0) return rawGate;
+
+            int eCount = edges.Count;
+            var ks = new double[eCount];
+            double e0Hat = edges[0];
+            for (int iter = 0; iter < 3; iter++)
+            {
+                ks[0] = 0.0;
+                for (int k = 0; k < dCount; k++)
+                {
+                    double step = Math.Max(1.0, Math.Round(diffs[k] / tBit));
+                    ks[k + 1] = ks[k] + step;
+                }
+                double s1 = eCount, sK = 0.0, sKK = 0.0, sE = 0.0, sKE = 0.0;
+                for (int k = 0; k < eCount; k++)
+                {
+                    double kv = ks[k];
+                    double ev = edges[k];
+                    sK += kv;
+                    sKK += kv * kv;
+                    sE += ev;
+                    sKE += kv * ev;
+                }
+                double det = s1 * sKK - sK * sK;
+                if (Math.Abs(det) <= 1e-12) return rawGate;
+                e0Hat = (sKK * sE - sK * sKE) / det;
+                tBit = (s1 * sKE - sK * sE) / det;
+                if (tBit < 6.0) return rawGate;
+            }
+
+            var absErrs = new double[eCount];
+            for (int k = 0; k < eCount; k++)
+            {
+                absErrs[k] = Math.Abs(edges[k] - (e0Hat + ks[k] * tBit));
+            }
+            if (PercentileCopy(absErrs, 0.50) >= 0.08 * tBit) return rawGate;
+
+            // Prefix sums evaluate exact per-symbol-slot ML decisions across [0, n) including truncated boundary slots!
+            var ps0 = new double[n + 1];
+            var ps1 = new double[n + 1];
+            double bestCost = 0.0;
+            for (int i = 0; i < n; i++)
+            {
+                ps0[i + 1] = ps0[i] + c0Arr[i];
+                ps1[i + 1] = ps1[i] + c1Arr[i];
+                bestCost += rawGate[i] >= 0.5 ? c1Arr[i] : c0Arr[i];
+            }
+
+            double maxK = Math.Max(1.0, ks[eCount - 1]);
+            int mMin = (int)Math.Floor(-e0Hat / tBit) - 1;
+            int mMax = (int)Math.Ceiling((n - e0Hat) / tBit) + 1;
+            double bestDe0 = 0.0;
+            double bestTb = tBit;
+            bool improved = false;
+
+            var cuts = new List<int>(mMax - mMin + 4);
+            for (int si = -10; si <= 10; si++)
+            {
+                double tb = tBit + (si * 0.10) / maxK;
+                if (tb < 6.0) continue;
+                for (int di = -15; di <= 15; di++)
+                {
+                    double de0 = di * 0.10;
+                    cuts.Clear();
+                    cuts.Add(0);
+                    int prevCut = 0;
+                    for (int m = mMin; m <= mMax; m++)
+                    {
+                        int idx = (int)Math.Ceiling((e0Hat + de0 + m * tb) - 0.5);
+                        if (idx > prevCut && idx < n)
+                        {
+                            cuts.Add(idx);
+                            prevCut = idx;
+                        }
+                    }
+                    cuts.Add(n);
+                    double cost = 0.0;
+                    for (int s = 0; s < cuts.Count - 1; s++)
+                    {
+                        int a = cuts[s];
+                        int b = cuts[s + 1];
+                        double eOff = ps0[b] - ps0[a];
+                        double eOn = ps1[b] - ps1[a];
+                        cost += eOn < eOff ? eOn : eOff;
+                    }
+                    if (cost < bestCost - 1e-12)
+                    {
+                        bestCost = cost;
+                        bestDe0 = de0;
+                        bestTb = tb;
+                        improved = true;
+                    }
+                }
+            }
+            if (!improved) return rawGate;
+
+            cuts.Clear();
+            cuts.Add(0);
+            int lastCut = 0;
+            for (int m = mMin; m <= mMax; m++)
+            {
+                int idx = (int)Math.Ceiling((e0Hat + bestDe0 + m * bestTb) - 0.5);
+                if (idx > lastCut && idx < n)
+                {
+                    cuts.Add(idx);
+                    lastCut = idx;
+                }
+            }
+            cuts.Add(n);
+            var refined = new double[n];
+            for (int s = 0; s < cuts.Count - 1; s++)
+            {
+                int a = cuts[s];
+                int b = cuts[s + 1];
+                double val = (ps1[b] - ps1[a]) < (ps0[b] - ps0[a]) ? 1.0 : 0.0;
+                for (int i = a; i < b; i++) refined[i] = val;
+            }
+            return refined;
+        }
+
+        private static double[] ComputeHannWelchSpectrum(
+            double[] xAc, bool applyHann, out int fftLen, out int segLen)
+        {
+            int n = xAc.Length;
+            fftLen = 4096;
+            int target = Math.Min(65536, Math.Max(4096, n * 2));
+            while (fftLen < target) fftLen <<= 1;
+
+            int half = fftLen >> 1;
+            var acc = new double[half + 1];
+            segLen = Math.Min(n, n <= 32768 ? (fftLen >> 1) : fftLen);
+            int hop = Math.Max(1, segLen >> 1);
+
+            var win = new double[segLen];
+            if (applyHann)
+            {
+                int denom = Math.Max(1, segLen - 1);
+                for (int i = 0; i < segLen; i++)
+                {
+                    win[i] = 0.5 * (1.0 - Math.Cos(2.0 * Math.PI * i / denom));
+                }
+            }
+            else
+            {
+                for (int i = 0; i < segLen; i++) win[i] = 1.0;
+            }
+
+            var re = new double[fftLen];
+            var im = new double[fftLen];
+            int segCount = 0;
+            int maxStart = Math.Max(0, n - segLen);
+            for (int st = 0; st <= maxStart; st += hop)
+            {
+                Array.Clear(re, 0, fftLen);
+                Array.Clear(im, 0, fftLen);
+                int take = Math.Min(segLen, n - st);
+                for (int i = 0; i < take; i++) re[i] = xAc[st + i] * win[i];
+                Radix2FftInPlace(re, im);
+                for (int b = 0; b <= half; b++)
+                {
+                    acc[b] += re[b] * re[b] + im[b] * im[b];
+                }
+                segCount++;
+                if (segLen >= n) break;
+            }
+            if (segCount > 1)
+            {
+                double inv = 1.0 / segCount;
+                for (int b = 0; b <= half; b++) acc[b] *= inv;
+            }
+            return acc;
+        }
+
+        private static void Radix2FftInPlace(double[] re, double[] im)
+        {
+            int n = re.Length;
+            int j = 0;
+            for (int i = 1; i < n; i++)
+            {
+                int bit = n >> 1;
+                while ((j & bit) != 0)
+                {
+                    j ^= bit;
+                    bit >>= 1;
+                }
+                j ^= bit;
+                if (i < j)
+                {
+                    double tr = re[i]; re[i] = re[j]; re[j] = tr;
+                    double ti = im[i]; im[i] = im[j]; im[j] = ti;
+                }
+            }
+            for (int len = 2; len <= n; len <<= 1)
+            {
+                int half = len >> 1;
+                double ang = -2.0 * Math.PI / len;
+                double wLenRe = Math.Cos(ang);
+                double wLenIm = Math.Sin(ang);
+                for (int i = 0; i < n; i += len)
+                {
+                    double wRe = 1.0, wIm = 0.0;
+                    for (int k = 0; k < half; k++)
+                    {
+                        int u = i + k;
+                        int v = u + half;
+                        double vr = re[v] * wRe - im[v] * wIm;
+                        double vi = re[v] * wIm + im[v] * wRe;
+                        re[v] = re[u] - vr;
+                        im[v] = im[u] - vi;
+                        re[u] += vr;
+                        im[u] += vi;
+                        double nwRe = wRe * wLenRe - wIm * wLenIm;
+                        wIm = wRe * wLenIm + wIm * wLenRe;
+                        wRe = nwRe;
+                    }
+                }
+            }
         }
 
         private static double ComputeMean(double[] x)
