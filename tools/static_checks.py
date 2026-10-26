@@ -3776,19 +3776,36 @@ def check_static_receivers_resolve():
     locals, enums, BCL beyond the table) - the FILE-STEM shadow is: a
     stem that names no type is a name nobody can legally write."""
     type_names = set()
-    for path in list(iter_files(SOLUTION, (".cs",))):
+    all_prop_field_names = set()
+    cs_files = list(iter_files(SOLUTION, (".cs",)))
+    for path in cs_files:
         code = read_text(path).decode("utf-8-sig")
         stripped = "".join(c for _kind, c in scan_csharp(code))
         for d in re.finditer(
                 r"\b(?:class|struct|interface|enum)\s+(\w+)", stripped):
             type_names.add(d.group(1))
+        all_prop_field_names |= set(re.findall(
+            r"\b[A-Za-z_][\w.<>\[\]]*\s+([A-Z]\w*)\s*(?:\{|=|;|,|\))",
+            stripped))
+    all_xaml_names = set()
+    for xp in list(iter_files(SOLUTION, (".xaml",))):
+        all_xaml_names |= set(re.findall(
+            r'x:Name="(\w+)"',
+            read_text(xp).decode("utf-8-sig", "replace")))
     stems = set()
-    for path in list(iter_files(SOLUTION, (".cs",))):
+    for path in cs_files:
         stem = os.path.splitext(os.path.basename(path))[0]
         if stem not in type_names and stem not in BCL_TYPE_NAMESPACES:
             stems.add(stem)
+    util_re = re.compile(
+        r"(?<![\w.])([A-Z]\w*(?:Builder|Engine|Helper|Planner|Solver|Decoder|"
+        r"Encoder|Generator|Protocol|Catalog|Laws|Patterns|Calibration|"
+        r"Serializer|Parser|Export))\s*\.\s*([A-Z]\w*)\s*\(")
+    known_bcl_utils = (set(BCL_TYPE_NAMESPACES.keys())
+                       | {"StringBuilder", "UriBuilder", "Encoder", "Decoder",
+                          "FocusManager"})
     problems = []
-    for path in list(iter_files(SOLUTION, (".cs",))):
+    for path in cs_files:
         code = read_text(path).decode("utf-8-sig")
         stripped = "".join(c for _kind, c in scan_csharp(code))
         # anything the file itself declares or names (locals, params,
@@ -3819,6 +3836,17 @@ def check_static_receivers_resolve():
                     "(R193a CS0103)"
                     % (os.path.relpath(path, SOLUTION),
                        code.count("\n", 0, m.start()) + 1, stem, stem))
+        for um in util_re.finditer(stripped):
+            recv = um.group(1)
+            if (recv not in type_names and recv not in known_bcl_utils
+                    and recv not in named and recv not in all_xaml_names
+                    and recv not in all_prop_field_names and recv not in stems):
+                problems.append(
+                    "%s:%d: '%s.%s(' uses an unknown static utility receiver "
+                    "(%s names no type anywhere in the solution) (R189a CS0103)"
+                    % (os.path.relpath(path, SOLUTION),
+                       code.count("\n", 0, um.start()) + 1,
+                       recv, um.group(2), recv))
     return problems
 
 
@@ -41074,8 +41102,8 @@ def check_r183a_object_initializer_guard():
 
     mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r167_member_exists.py")
     r = subprocess.run([sys.executable, mirror], cwd=ROOT, capture_output=True, text=True, timeout=120)
-    if r.returncode != 0 or "27/27" not in (r.stdout or ""):
-        problems.append("R183b/R186b: mirror_r167_member_exists.py did not pass 27/27:\n" + (r.stdout + r.stderr)[-600:])
+    if r.returncode != 0 or "28/28" not in (r.stdout or ""):
+        problems.append("R183b/R189a: mirror_r167_member_exists.py did not pass 28/28:\n" + (r.stdout + r.stderr)[-600:])
 
     return problems
 
@@ -41173,8 +41201,8 @@ def check_r186a_multihop_and_stream_pairs():
 
     mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r167_member_exists.py")
     r = subprocess.run([sys.executable, mirror], cwd=ROOT, capture_output=True, text=True, timeout=120)
-    if r.returncode != 0 or "27/27" not in (r.stdout or ""):
-        problems.append("R186a/R186b: mirror_r167_member_exists.py did not pass 27/27:\n" + (r.stdout + r.stderr)[-600:])
+    if r.returncode != 0 or "28/28" not in (r.stdout or ""):
+        problems.append("R186a/R189a: mirror_r167_member_exists.py did not pass 28/28:\n" + (r.stdout + r.stderr)[-600:])
 
     return problems
 

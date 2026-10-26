@@ -600,7 +600,7 @@ namespace Enf.OcsFFT.App.Views
                 DecoderResult decoded = ProtocolEncoderEngine.VerifyDecodeRoundTrip(plan, parity, cpol, cpha);
                 int frames = decoded != null ? decoded.Annotations.Count : 0;
                 string sampleFrame = (decoded != null && decoded.Annotations.Count > 0)
-                    ? decoded.Annotations[0].Text : "none";
+                    ? decoded.Annotations[0].Label : "none";
                 _encVerdictText.Text = "\u2713 Compiled " + plan.CommandCount + " cmd(s) -> "
                     + plan.TotalCompiledTicks.ToString("N0", CultureInfo.InvariantCulture) + " DMA ticks ("
                     + plan.Segments.Count + " hw segment(s), PSC=" + plan.Clock.Psc
@@ -664,7 +664,9 @@ namespace Enf.OcsFFT.App.Views
                         for (int r = 0; r < plan.Outputs.Length; r++)
                         {
                             int outIdx = plan.Outputs[r];
-                            uint[] ccrTable = PwmPatternBuilder.Quantize(seg.RoleDuties[r], plan.Clock.Arr);
+                            bool isNeg = (outIdx >= 0 && outIdx < _encoderBoardOutputs.Count)
+                                && _encoderBoardOutputs[outIdx].IsNegative;
+                            uint[] ccrTable = PwmPatterns.CcrTable(seg.RoleDuties[r], plan.Clock.Arr, isNeg);
                             var req = new EnfPwmPatternRequest
                             {
                                 Output = outIdx,

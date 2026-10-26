@@ -460,6 +460,61 @@ def _declared_member_type(head):
     return short_t
 
 
+def _declared_element_type(head):
+    """R189a: extract unambiguous element project type `T` when declaration head
+    has collection/array type `T[]`, `List<T>`, `IList<T>`, or `IReadOnlyList<T>`."""
+    h = re.sub(r"^\s*(?:\[[^\]]*\]\s*)+", "", head.strip()).strip()
+    if not h:
+        return "__COMPLEX__"
+    h = re.sub(r"\bwhere\s+[A-Za-z_]\w*\s*:.*$", "", h, flags=re.S).strip()
+    if "(" in h:
+        pre = h[:h.index("(")].strip()
+        if pre.endswith(">"):
+            return "__COMPLEX__"
+        toks = pre.split()
+    else:
+        first = []
+        ang = 0
+        for ch in h:
+            if ch == "<":
+                ang += 1
+            elif ch == ">":
+                ang = max(0, ang - 1)
+            if ch == "," and ang == 0:
+                break
+            first.append(ch)
+        toks = "".join(first).strip().split()
+    toks = [t for t in toks if t not in MODIFIER_WORDS]
+    if len(toks) < 2:
+        return "__COMPLEX__"
+    type_tok = "".join(toks[:-1]).strip()
+    m_arr = re.match(r"^([A-Za-z_][\w.]*)\[\]$", type_tok)
+    if m_arr:
+        short_t = m_arr.group(1).split(".")[-1]
+        return short_t if (short_t not in KEYWORDS and short_t != "void") else "__COMPLEX__"
+    m_lst = re.match(r"^(?:[\w.]*\.)?(?:List|IList|IReadOnlyList)<([A-Za-z_][\w.]*)>$", type_tok)
+    if m_lst:
+        short_t = m_lst.group(1).split(".")[-1]
+        return short_t if (short_t not in KEYWORDS and short_t != "void") else "__COMPLEX__"
+    return "__COMPLEX__"
+
+
+def _match_square(text, open_at):
+    depth = 1
+    pos = open_at + 1
+    n = len(text)
+    while pos < n and depth > 0:
+        ch = text[pos]
+        if ch == "[":
+            depth += 1
+        elif ch == "]":
+            depth -= 1
+            if depth == 0:
+                return pos
+        pos += 1
+    return -1
+
+
 def _match_paren(text, open_at):
     depth = 1
     pos = open_at + 1
@@ -490,12 +545,14 @@ def parse_types(files, masked=None):
             entry = model.setdefault(name, {"bases": [], "members": set(),
                                             "writable": set(),
                                             "member_types": {},
+                                            "elem_types": {},
                                             "instance_fields": {},
                                             "kind": kind, "files": []})
             entry["bases"] = entry["bases"] or bases
             entry["files"].append(path)
             for head in _top_level_declarations(body, enum=(kind == "enum")):
                 mtype = _declared_member_type(head) if kind != "enum" else "__COMPLEX__"
+                etype = _declared_element_type(head) if kind != "enum" else "__COMPLEX__"
                 is_callable = "(" in _strip_attributes(head)
                 for member in _member_names(head):
                     if member and member not in KEYWORDS:
@@ -506,6 +563,11 @@ def parse_types(files, masked=None):
                                 entry["member_types"][member] = mtype
                             elif prev != mtype:
                                 entry["member_types"][member] = "__COMPLEX__"
+                            prev_e = entry["elem_types"].get(member)
+                            if prev_e is None:
+                                entry["elem_types"][member] = etype
+                            elif prev_e != etype:
+                                entry["elem_types"][member] = "__COMPLEX__"
                             if not is_callable and member[:1].islower() or member.startswith("_"):
                                 prev_f = entry["instance_fields"].get(member)
                                 if prev_f is None:
@@ -518,12 +580,15 @@ def parse_types(files, masked=None):
 
 
 def _walk_chained_hops(path, text, raw, start_pos, cur_type, prev_member,
-                       model, rm_cache, inst_arities, extensions, problems):
-    """R186a: starting right after `receiver.prev_member` (or `receiver.Method(...)`),
-    walk any chained `.M2.M3...` hops, checking member existence AND call arity
-    at every hop."""
+                       model, rm_cache, inst_arities, extensions, problems, indexed=False):
+    """R186a / R189a: starting right after `receiver.prev_member`, `receiver.Method(...)`,
+    or `receiver.Collection[idx]`, walk any chained `.M2.M3...` (including `[idx]`
+    hops on `List<T>`/`IList<T>`/`IReadOnlyList<T>`/`T[]`), checking member existence
+    AND call arity at every hop."""
     pos = start_pos
-    host_type = _resolve_member_project_type(model, rm_cache, cur_type, prev_member)
+    host_type = (_resolve_member_element_type(model, rm_cache, cur_type, prev_member)
+                 if indexed
+                 else _resolve_member_project_type(model, rm_cache, cur_type, prev_member))
     while host_type is not None:
         m_next = re.match(r"^\s*\.\s*([A-Za-z_]\w*)", text[pos:pos + 96])
         if not m_next:
@@ -553,13 +618,49 @@ def _walk_chained_hops(path, text, raw, start_pos, cur_type, prev_member,
             close_paren = _match_paren(text, open_paren)
             if close_paren < 0:
                 break
+            after_call = text[close_paren + 1:close_paren + 40]
+            m_sq_call = re.match(r"^\s*\[", after_call)
+            if m_sq_call:
+                open_sq = close_paren + 1 + m_sq_call.end() - 1
+                close_sq = _match_square(text, open_sq)
+                if close_sq < 0 or "," in text[open_sq + 1:close_sq]:
+                    break
+                pos = close_sq + 1
+                host_type = _resolve_member_element_type(model, rm_cache, host_type, nxt_mem)
+                continue
             pos = close_paren + 1
             host_type = _resolve_member_project_type(model, rm_cache, host_type, nxt_mem)
             continue
-        if re.match(r"^\s*\[", tail):
-            break
+        m_sq = re.match(r"^\s*\[", tail)
+        if m_sq:
+            open_sq = nxt_end + m_sq.end() - 1
+            close_sq = _match_square(text, open_sq)
+            if close_sq < 0 or "," in text[open_sq + 1:close_sq]:
+                break
+            pos = close_sq + 1
+            host_type = _resolve_member_element_type(model, rm_cache, host_type, nxt_mem)
+            continue
         pos = nxt_end
         host_type = _resolve_member_project_type(model, rm_cache, host_type, nxt_mem)
+
+
+def _resolve_member_element_type(model, rm_cache, type_name, member, visited=None):
+    """R189a: resolve element project type `T` of `receiver.member[idx]`."""
+    visited = visited or set()
+    if type_name in visited or type_name not in model or rm_cache.get(type_name) is None:
+        return None
+    visited.add(type_name)
+    entry = model[type_name]
+    et = entry.get("elem_types", {}).get(member)
+    if et is not None:
+        return et if (et in model and et != "__COMPLEX__") else None
+    for base in entry["bases"]:
+        if base in ("object", "Object", "ValueType", "Enum") or base in KNOWN_BCL_INTERFACES:
+            continue
+        sub = _resolve_member_element_type(model, rm_cache, base, member, visited)
+        if sub is not None:
+            return sub
+    return None
 
 
 def _resolve_member_project_type(model, rm_cache, type_name, member, visited=None):
@@ -1381,7 +1482,14 @@ def member_access_problems(files):
                     if close_paren >= 0:
                         _walk_chained_hops(path, text, raw, close_paren + 1, type_name, member,
                                            model, rm_cache, inst_arities, extensions, problems)
-                elif not re.match(r"^\s*\[", tail):
+                elif re.match(r"^\s*\[", tail):
+                    m_sq0 = re.match(r"^\s*\[", tail)
+                    open_sq0 = lo + m.end() + m_sq0.end() - 1
+                    close_sq0 = _match_square(text, open_sq0)
+                    if close_sq0 >= 0 and "," not in text[open_sq0 + 1:close_sq0]:
+                        _walk_chained_hops(path, text, raw, close_sq0 + 1, type_name, member,
+                                           model, rm_cache, inst_arities, extensions, problems, indexed=True)
+                else:
                     _walk_chained_hops(path, text, raw, lo + m.end(), type_name, member,
                                        model, rm_cache, inst_arities, extensions, problems)
     return problems

@@ -291,6 +291,21 @@ def main():
                               " }\n"
                               "} }\n"}),
           [])
+    check("R189a: indexed List<T>[i].Member and T[][i].Member CS1061 caught while real field stays quiet",
+          found({"m.cs": "namespace N {\n"
+                         " public sealed class DecoderAnnotation { public readonly string Label; }\n"
+                         " public sealed class DecoderResult {\n"
+                         "  public readonly List<DecoderAnnotation> Annotations = new List<DecoderAnnotation>();\n"
+                         "  public DecoderAnnotation[] RawArray;\n"
+                         " }\n"
+                         "}\n",
+                 "u.cs": "namespace N { class U { void M(DecoderResult r) {\n"
+                         " var a = r.Annotations[0].Label;\n"
+                         " var b = r.Annotations[0].Text;\n"
+                         " var c = r.RawArray[0].Bad;\n"
+                         "} } }\n"}),
+          [("DecoderAnnotation", "Bad"),
+           ("DecoderAnnotation", "Text")])
 
     print()
     print("mirror_r167_member_exists: %d/%d" % (_pass, _pass + _fail))
