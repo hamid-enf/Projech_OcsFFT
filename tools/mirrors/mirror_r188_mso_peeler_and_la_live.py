@@ -87,59 +87,137 @@ def test_1_nyquist_safe_tone_lock():
     assert abs(f_est - 52340.0) < 0.25, f"Expected ~52340 Hz, got {f_est}"
 
 
+def scan_symmetric_sideband_carrier_sub(x_ac, fs, fc_hz, fm_min, fm_max):
+    n = len(x_ac)
+    max_scan_hz = min(0.48 * fs, fc_hz + fm_max)
+    max_stride = max(1, int(math.floor(0.42 * fs / max(1.0, max_scan_hz))))
+    stride = min(max_stride, max(1, n // 8192))
+    m = (n + stride - 1) // stride
+    fs_eff = fs / stride
+    idx = np.arange(m, dtype=np.float64)
+    xd = x_ac[idx.astype(int) * stride]
+    hann = 0.5 * (1.0 - np.cos(2.0 * math.pi * idx / max(1, m - 1)))
+    carrier_p = max(1e-18, windowed_power_at(xd * hann, fs_eff, fc_hz))
+
+    # Verbatim C# carrier subtraction before Hann-windowed sideband scan
+    wc = 2.0 * math.pi * fc_hz / fs_eff
+    cc = np.cos(wc * idx)
+    ss = np.sin(wc * idx)
+    a00 = float(np.dot(cc, cc)) + 1e-12
+    a01 = float(np.dot(cc, ss))
+    a11 = float(np.dot(ss, ss)) + 1e-12
+    b0 = float(np.dot(cc, xd))
+    b1 = float(np.dot(ss, xd))
+    det = a00 * a11 - a01 * a01
+    ac = (a11 * b0 - a01 * b1) / det
+    bs = (-a01 * b0 + a00 * b1) / det
+    xw = (xd - (ac * cc + bs * ss)) * hann
+
+    bin_hz = fs_eff / max(16, m)
+    fm_lo = max(fm_min, 1.85 * bin_hz)
+    if fm_max <= fm_lo:
+        return 0.0, 0.5 * (fm_min + fm_max)
+    steps = min(2048, max(240, int(math.ceil((fm_max - fm_lo) / max(0.5, 0.55 * bin_hz)))))
+    best_sym = 0.0
+    best_fm = fm_lo
+    for s in range(steps + 1):
+        fm = fm_lo + (fm_max - fm_lo) * s / steps
+        if fc_hz - fm <= 2.0 or fc_hz + fm >= 0.48 * fs_eff:
+            continue
+        pl = windowed_power_at(xw, fs_eff, fc_hz - fm)
+        pu = windowed_power_at(xw, fs_eff, fc_hz + fm)
+        sym = math.sqrt(pl * pu)
+        if sym > best_sym:
+            best_sym = sym
+            best_fm = fm
+    if best_sym < 2.5e-5 * carrier_p:
+        return 0.0, best_fm
+    return best_sym * (16.0 / max(1.0, float(m * m))), best_fm
+
+
 def test_2_symmetric_sideband_autodetect():
-    fs = 500000.0
-    n = 24576
-    t = np.arange(n) / fs
-    # Stronger 1.0 V unmodulated 1000 Hz base sine + weaker 0.60 V 3506 Hz AM carrier (fm=250 Hz)
-    x = (1.0 * np.sin(2.0 * math.pi * 1000.0 * t + 0.3)
-         + 0.60 * (1.0 + 0.70 * np.sin(2.0 * math.pi * 250.0 * t + 0.6))
-         * np.sin(2.0 * math.pi * 3506.0 * t - 0.4))
-    xw = (x - np.mean(x)) * np.hanning(n)
-    candidates = [1000.0, 3506.0]
-    scores = {}
-    for fc in candidates:
-        best_sym = 0.0
-        best_fm = 0.0
-        for fm in np.linspace(40.0, 800.0, 160):
-            pl = windowed_power_at(xw[::4], fs / 4, fc - fm)
-            pu = windowed_power_at(xw[::4], fs / 4, fc + fm)
-            sym = math.sqrt(pl * pu)
-            if sym > best_sym:
-                best_sym = sym
-                best_fm = fm
-        scores[fc] = (best_sym, best_fm)
-    assert scores[3506.0][0] > 50.0 * scores[1000.0][0], f"Sideband score failed: {scores}"
-    assert abs(scores[3506.0][1] - 250.0) < 12.0
+    # Verbatim R188 self-test vector (fs=200k, N=12000) AND short 500k N=8192 capture!
+    for fs, n in [(200000.0, 12000), (500000.0, 8192), (500000.0, 24576)]:
+        t = np.arange(n, dtype=np.float64) / fs
+        x = (1.0 * np.sin(2.0 * math.pi * 1000.0 * t + 0.35)
+             + 0.60 * (1.0 + 0.70 * np.sin(2.0 * math.pi * 250.0 * t + 0.60))
+             * np.sin(2.0 * math.pi * 3506.0 * t - 0.45))
+        x_ac = x - np.mean(x)
+        # Even when fm_min = 0.8 * fs / n (which previously hit the carrier Hann mainlobe!),
+        # carrier subtraction + fm_lo >= 1.85*bin_hz locks cleanly onto 250 Hz!
+        fm_min = max(0.8 * fs / n, 2.0)
+        sb_1k, _ = scan_symmetric_sideband_carrier_sub(x_ac, fs, 1000.0, 15.0, 450.0)
+        sb_am, fm_est = scan_symmetric_sideband_carrier_sub(x_ac, fs, 3506.0, fm_min, 360.0)
+        assert sb_am > 0.01 and sb_1k == 0.0, f"fs={fs}, n={n}: sb_am={sb_am}, sb_1k={sb_1k}"
+        assert abs(fm_est - 250.0) < 8.0, f"fs={fs}, n={n}: expected ~250 Hz, got {fm_est}"
 
 
 def test_3_parametric_am_sideband_peeler():
-    rng = np.random.default_rng(188)
-    fs = 500000.0
-    n = 24576
-    t = np.arange(n) / fs
-    s_base = 1.0 * np.sin(2.0 * math.pi * 1000.0 * t + 0.37)
-    s_am = (0.60 * (1.0 + 0.70 * np.sin(2.0 * math.pi * 250.5 * t + 0.62))
-            * np.sin(2.0 * math.pi * 3506.2 * t - 0.48))
-    lsb = 3.3 / 4095.0
-    x = np.round((s_base + s_am) / lsb) * lsb + rng.normal(0.0, 0.0008, n)
+    # Verbatim R188 self-test AM case (200 kS/s, N=12000, exact SelfTestCases.cs amplitudes/phases)
+    fs = 200000.0
+    n = 12000
+    t = np.arange(n, dtype=np.float64) / fs
+    s_base = 1.0 * np.sin(2.0 * math.pi * 1000.0 * t + 0.35)
+    s_am = (0.60 * (1.0 + 0.70 * np.sin(2.0 * math.pi * 250.0 * t + 0.60))
+            * np.sin(2.0 * math.pi * 3506.0 * t - 0.45))
+    x = s_base + s_am
     x_ac = x - np.mean(x)
 
-    fc = lock_tone_nyquist_safe(x_ac, fs, 3100.0, 3900.0)
-    fm = 250.5
-    freqs = [fc] + [fc - h * fm for h in range(1, 5)] + [fc + h * fm for h in range(1, 5)]
-    cols = []
-    for f in freqs:
-        ang = 2.0 * math.pi * f * t
-        cols.append(np.cos(ang))
-        cols.append(np.sin(ang))
-    b_mat = np.column_stack(cols)
-    sol, _, _, _ = np.linalg.lstsq(b_mat, x_ac, rcond=None)
-    extracted = b_mat @ sol
-    cleaned = x_ac - extracted
-    snr_db = 10.0 * math.log10(np.sum(s_base ** 2) / np.sum((cleaned - s_base) ** 2))
-    corr = float(np.corrcoef(cleaned, s_base)[0, 1])
-    assert snr_db > 42.0 and corr > 0.9999, f"AM peel SNR={snr_db:.2f} dB, corr={corr:.6f}"
+    f_lock = lock_tone_nyquist_safe(x_ac, fs, 3506.0 * 0.88, 3506.0 * 1.12)
+    fm_min = max(1.85 * fs / n, 2.0)
+    sb_p, fm_coarse = scan_symmetric_sideband_carrier_sub(x_ac, fs, f_lock, fm_min, 250.0 * 1.45)
+    assert sb_p > 0.0 and abs(fm_coarse - 250.0) < 3.0
+
+    # Oblique interferer columns at 1000 Hz + AM sideband VARPRO polish
+    f_int = lock_tone_nyquist_safe(x_ac, fs, 950.0, 1050.0)
+    int_cols = [np.cos(2.0 * math.pi * f_int * t), np.sin(2.0 * math.pi * f_int * t)]
+
+    def eval_oblique(fc_cand, fm_cand):
+        cols = []
+        for f in (fc_cand, fc_cand - fm_cand, fc_cand + fm_cand):
+            ang = 2.0 * math.pi * f * t
+            cols.append(np.cos(ang))
+            cols.append(np.sin(ang))
+        v = np.column_stack(cols + int_cols)
+        ata = v.T @ v + (1e-12 * n) * np.eye(v.shape[1])
+        atx = v.T @ x_ac
+        sol = np.linalg.solve(ata, atx)
+        return float(np.dot(sol, atx)), np.column_stack(cols) @ sol[:6]
+
+    phi = 0.6180339887498948
+    df_bin = fs / n
+    lo, hi = fm_coarse - 1.8 * df_bin, fm_coarse + 1.8 * df_bin
+    c, d = hi - phi * (hi - lo), lo + phi * (hi - lo)
+    ec, ed = eval_oblique(f_lock, c)[0], eval_oblique(f_lock, d)[0]
+    for _ in range(22):
+        if ec < ed:
+            lo, c, ec = c, d, ed
+            d = lo + phi * (hi - lo)
+            ed = eval_oblique(f_lock, d)[0]
+        else:
+            hi, d, ed = d, c, ec
+            c = hi - phi * (hi - lo)
+            ec = eval_oblique(f_lock, c)[0]
+    fm_lock = 0.5 * (lo + hi)
+
+    lo_c, hi_c = f_lock - 1.2 * df_bin, f_lock + 1.2 * df_bin
+    c, d = hi_c - phi * (hi_c - lo_c), lo_c + phi * (hi_c - lo_c)
+    ec, ed = eval_oblique(c, fm_lock)[0], eval_oblique(d, fm_lock)[0]
+    for _ in range(18):
+        if ec < ed:
+            lo_c, c, ec = c, d, ed
+            d = lo_c + phi * (hi_c - lo_c)
+            ed = eval_oblique(d, fm_lock)[0]
+        else:
+            hi_c, d, ed = d, c, ec
+            c = hi_c - phi * (hi_c - lo_c)
+            ec = eval_oblique(c, fm_lock)[0]
+    fc_lock2 = 0.5 * (lo_c + hi_c)
+
+    _, extracted = eval_oblique(fc_lock2, fm_lock)
+    cleaned = x - extracted
+    snr_db = 10.0 * math.log10(np.sum(s_base ** 2) / max(1e-24, np.sum((cleaned - s_base) ** 2)))
+    assert snr_db > 80.0, f"Verbatim R188 AM peel SNR={snr_db:.2f} dB (expected >80 dB, SelfTest gate >38 dB)"
 
 
 def test_4_viterbi_oblique_ask_peeler():
@@ -187,6 +265,10 @@ def test_5_mso_card_deletion_relink():
     assert "OnClearAllMathStages" in mso_cs
     assert "PeelAskLayer = 12" in peeler_cs and "PeelBpskLayer = 13" in peeler_cs
     assert "AutoEstimateCarrierAndMod(" in peeler_cs
+    assert "ExtractOutOfBandToneCols(" in peeler_cs
+    assert "double fmLo = Math.Max(fmMin, 1.85 * binHz);" in peeler_cs
+    assert "RefineClockedGateSlots(" in peeler_cs
+    assert "ComputeHannWelchSpectrum(" in peeler_cs
 
 
 def test_6_signal_lab_base_mute_and_lut_closure():
@@ -231,20 +313,20 @@ def test_8_collapsed_zoombars_and_version_parity():
     assert 'x:Name="LaneZoomBar"' in la_xaml and 'Visibility="Collapsed"' in la_xaml
     assert 'x:Name="WaveZoomBar"' in ms_xaml and 'x:Name="TrendZoomBar"' in ms_xaml
     assert ms_xaml.count('Visibility="Collapsed" IsHitTestVisible="False"') >= 2
-    assert 'public const string Id = "R282.314";' in bi_cs
-    assert "<Version>0.1.314</Version>" in csproj
+    assert 'public const string Id = "R282.315";' in bi_cs
+    assert "<Version>0.1.315</Version>" in csproj
 
 
 def main():
     tests = [
         ("1. Nyquist-safe LockToneFrequencyHz on 65k @ 500 kS/s", test_1_nyquist_safe_tone_lock),
-        ("2. Symmetric-sideband AutoEstimateCarrierAndMod ranking", test_2_symmetric_sideband_autodetect),
-        ("3. Parametric AM sideband Gram peeler (>42 dB SNR)", test_3_parametric_am_sideband_peeler),
+        ("2. Carrier-subtracted symmetric-sideband AutoDetect & scan", test_2_symmetric_sideband_autodetect),
+        ("3. Verbatim R188 Oblique AM sideband VARPRO peeler (>80 dB SNR)", test_3_parametric_am_sideband_peeler),
         ("4. Viterbi-Oblique ASK peeler (>45 dB SNR on AM+ASK)", test_4_viterbi_oblique_ask_peeler),
-        ("5. MSO card-deletion downstream re-link & ResetMathSlot", test_5_mso_card_deletion_relink),
+        ("5. MSO card-deletion downstream re-link & peeler invariants", test_5_mso_card_deletion_relink),
         ("6. Signal Lab BaseEnabled mute & 512-cycle LUT closure", test_6_signal_lab_base_mute_and_lut_closure),
         ("7. LA Live-Zoom preservation & async Cancelable Capture", test_7_la_live_zoom_and_async_capture),
-        ("8. Collapsed ZoomToolbars & 0.1.314 == R282.314 parity", test_8_collapsed_zoombars_and_version_parity),
+        ("8. Collapsed ZoomToolbars & 0.1.315 == R282.315 parity", test_8_collapsed_zoombars_and_version_parity),
     ]
     passed = 0
     for title, fn in tests:

@@ -300,19 +300,19 @@ namespace Enf.OcsFFT.Core.Signals
             }
 
             // For modulated modes (AM / ASK / FM / BPSK), score each candidate peak by its
-            // symmetric sideband modulation energy outside the carrier's own Hann mainlobe skirt
-            // so a modulated 3.5 kHz carrier is automatically preferred over an unmodulated 1.0 kHz base sine!
-            double bestModScore = -1.0;
+            // carrier-subtracted symmetric sideband power so a modulated 3.5 kHz / 5 kHz carrier
+            // is automatically preferred over an unmodulated 1.0 kHz base sine even on short captures!
+            double bestModScore = 0.0;
             double chosenFc = peaks[0].Key;
             double chosenFm = Math.Max(50.0, Math.Round(0.08 * chosenFc, 1));
-            double minSidebandOffsetHz = Math.Max(25.0, 4.2 * fs / Math.Max(16, segLen));
             for (int q = 0; q < peaks.Count; q++)
             {
                 double fcCand = peaks[q].Key;
                 if (fcCand < 80.0) continue;
                 double fmEst;
-                double sbPower = EstimateBestSymmetricSidebandHz(specP, df, fcCand,
-                    minSidebandOffsetHz, Math.Min(0.45 * fcCand, 8000.0), out fmEst);
+                double sbPower = ScanSymmetricSidebandPeakHz(xAc, fs, fcCand,
+                    15.0, Math.Min(0.45 * fcCand, 8000.0), out fmEst);
+                if (sbPower <= 0.0) continue;
                 double score = sbPower * (1.0 + 0.15 * Math.Log10(Math.Max(1.0, fcCand / 100.0)));
                 if (score > bestModScore)
                 {
@@ -323,7 +323,7 @@ namespace Enf.OcsFFT.Core.Signals
             }
 
             // If no peak exhibited distinct sidebands, pick the highest-frequency strong carrier
-            if (bestModScore <= 1e-6 * maxGridP && peaks.Count > 1)
+            if (bestModScore <= 0.0 && peaks.Count > 1)
             {
                 double hiF = peaks[0].Key;
                 for (int q = 1; q < peaks.Count; q++)
@@ -340,38 +340,6 @@ namespace Enf.OcsFFT.Core.Signals
             carrierHz = Math.Round(chosenFc, 2);
             bwOrModHz = Math.Round(Clamp(chosenFm, 5.0, 0.45 * carrierHz), 2);
             return true;
-        }
-
-        private static double EstimateBestSymmetricSidebandHz(
-            double[] specP, double df, double fcHz, double fmMin, double fmMax, out double bestFmHz)
-        {
-            bestFmHz = Math.Max(25.0, 0.08 * fcHz);
-            if (fmMax <= fmMin || df <= 0.0) return 0.0;
-            int steps = Math.Min(4096, Math.Max(240, (int)Math.Ceiling((fmMax - fmMin) / Math.Max(0.5, 0.35 * df))));
-            double maxHz = (specP.Length - 2) * df;
-            double bestScore = 0.0;
-            for (int s = 0; s <= steps; s++)
-            {
-                double fm = fmMin + (fmMax - fmMin) * s / steps;
-                if (fcHz - fm <= 5.0 || fcHz + fm >= maxHz) continue;
-                double pL = InterpolateSpectrumBin(specP, (fcHz - fm) / df);
-                double pU = InterpolateSpectrumBin(specP, (fcHz + fm) / df);
-                double sym = Math.Sqrt(pL * pU);
-                if (sym > bestScore)
-                {
-                    bestScore = sym;
-                    bestFmHz = fm;
-                }
-            }
-            return bestScore;
-        }
-
-        private static double InterpolateSpectrumBin(double[] specP, double binPos)
-        {
-            if (binPos <= 0.0 || binPos >= specP.Length - 1) return 0.0;
-            int b0 = (int)binPos;
-            double frac = binPos - b0;
-            return (1.0 - frac) * specP[b0] + frac * specP[b0 + 1];
         }
 
         public static MsoPeelerResult Process(double[] input, double[] referenceB, MsoPeelerRequest req)
@@ -511,10 +479,10 @@ namespace Enf.OcsFFT.Core.Signals
             double bwSafe = DetectInterfererSafeAmBw(xAc, fs, fLock, userBw);
             int maxSbOrder = Math.Max(1, Math.Min(5, req.Harmonics));
 
-            // Attempt exact periodic sideband (Fc +- k*Fm) Joint VARPRO lock first:
-            // geometric-mean LSB*USB detection is 100% immune to single-sided interferers
-            // (such as a 1 kHz base sine sitting 2.5 kHz away from a 3.5 kHz AM carrier!).
-            double fmMin = Math.Max(0.8 * fs / Math.Max(16, n), 2.0);
+            // Attempt exact periodic sideband (Fc +- k*Fm) Joint Oblique VARPRO lock first:
+            // carrier-subtracted LSB*USB geometric-mean detection + oblique out-of-band interferer
+            // nulling eliminates carrier mainlobe self-locking and finite-window base-tone leakage!
+            double fmMin = Math.Max(1.85 * fs / Math.Max(16, n), 2.0);
             double fmMax = Clamp(userBw * 1.45, Math.Max(fmMin + 1.0, 3.0 * fs / Math.Max(16, n)),
                 Math.Min(0.44 * fs, 0.85 * fLock));
 
@@ -524,22 +492,25 @@ namespace Enf.OcsFFT.Core.Signals
                 double symPeak = ScanSymmetricSidebandPeakHz(xAc, fs, fLock, fmMin, fmMax, out fmCoarse);
                 if (symPeak > 0.0)
                 {
+                    List<double[]> intCols = ExtractOutOfBandToneCols(
+                        xAc, fs, fLock, Math.Max(bwSafe * 1.15, 120.0), 4);
+                    int lockOrder = Math.Max(1, Math.Min(2, maxSbOrder));
                     double dfBin = fs / Math.Max(16, n);
                     double fmSpan = Math.Max(1.8 * dfBin, 0.04 * fmCoarse);
                     double fmLock = GoldenSectionMax(
-                        delegate(double fm) { return EvalAmSidebandEnergy(xAc, fs, fLock, fm, maxSbOrder, nyq); },
+                        delegate(double fm) { return EvalAmSidebandEnergy(xAc, fs, fLock, fm, lockOrder, nyq, intCols); },
                         Math.Max(fmMin, fmCoarse - fmSpan),
                         Math.Min(fmMax, fmCoarse + fmSpan),
                         24);
                     double fcLock2 = GoldenSectionMax(
-                        delegate(double fc) { return EvalAmSidebandEnergy(xAc, fs, fc, fmLock, maxSbOrder, nyq); },
+                        delegate(double fc) { return EvalAmSidebandEnergy(xAc, fs, fc, fmLock, lockOrder, nyq, intCols); },
                         Math.Max(fLo, fLock - 1.2 * dfBin),
                         Math.Min(fHi, fLock + 1.2 * dfBin),
                         20);
 
                     double[] paramExtracted;
                     double paramCarrierAmp, paramCarrierPhaseDeg;
-                    SolveAmSidebandProjection(xAc, fs, fcLock2, fmLock, maxSbOrder, nyq,
+                    SolveAmSidebandProjection(xAc, fs, fcLock2, fmLock, maxSbOrder, nyq, intCols,
                         out paramExtracted, out paramCarrierAmp, out paramCarrierPhaseDeg);
 
                     // Verify whether parametric sidebands captured the envelope inside bwSafe
@@ -551,6 +522,19 @@ namespace Enf.OcsFFT.Core.Signals
                     double checkBw = Math.Min(bwSafe, Math.Max(1.35 * fmLock * maxSbOrder, 2.5 * dfBin));
                     double envBefore = NarrowbandEnvelopeAcEnergy(xAc, fs, fcLock2, checkBw);
                     double envAfter = NarrowbandEnvelopeAcEnergy(residualCheck, fs, fcLock2, checkBw);
+                    if (maxSbOrder == 1 && envBefore > 1e-16 && envAfter > 0.12 * envBefore)
+                    {
+                        int autoOrder = Math.Min(3, (int)Math.Floor(0.95 * bwSafe / Math.Max(1.0, fmLock)));
+                        if (autoOrder >= 2)
+                        {
+                            SolveAmSidebandProjection(xAc, fs, fcLock2, fmLock, autoOrder, nyq, intCols,
+                                out paramExtracted, out paramCarrierAmp, out paramCarrierPhaseDeg);
+                            for (int i = 0; i < n; i++) residualCheck[i] = xAc[i] - paramExtracted[i];
+                            checkBw = Math.Min(bwSafe, Math.Max(1.35 * fmLock * autoOrder, 2.5 * dfBin));
+                            envBefore = NarrowbandEnvelopeAcEnergy(xAc, fs, fcLock2, checkBw);
+                            envAfter = NarrowbandEnvelopeAcEnergy(residualCheck, fs, fcLock2, checkBw);
+                        }
+                    }
                     if (envBefore <= 1e-16 || envAfter <= 0.12 * envBefore)
                     {
                         var cleanedParam = new double[n];
@@ -1337,43 +1321,49 @@ namespace Enf.OcsFFT.Core.Signals
         {
             int n = x.Length;
             double nyq = 0.49 * fs;
+            double tol = Clamp(req.SearchTolerancePct, 0.1, 40.0) * 0.01;
             double fApprox = Clamp(req.ApproxFreqHz, 2.0, nyq);
-            double symRate = Clamp(req.BandwidthOrModHz, Math.Max(1.0, fs / n), 0.40 * fApprox);
-            double lpfHz = Clamp(1.2 * symRate, Math.Max(2.0, fs / n), 0.42 * fs);
-            double w = 2.0 * Math.PI * fApprox / fs;
+            double fLo = Math.Max(1.0, fApprox * (1.0 - tol));
+            double fHi = Math.Min(nyq, fApprox * (1.0 + tol));
+            double fCoarse = LockToneFrequencyHz(x, fs, fLo, fHi);
+            double fLock = RefineVarproFundamentalHz(x, fs, fCoarse, fLo, fHi, 1, nyq);
 
+            double symRate = Clamp(req.BandwidthOrModHz, Math.Max(1.0, fs / Math.Max(16, n)), 0.40 * fLock);
+            double lpfHz = Clamp(2.1 * symRate, Math.Max(4.0, 2.0 * fs / Math.Max(16, n)), Math.Min(0.42 * fs, 0.50 * fLock));
+            double w = 2.0 * Math.PI * fLock / fs;
+
+            double meanX = ComputeMean(x);
             var iRaw = new double[n];
             var qRaw = new double[n];
             for (int i = 0; i < n; i++)
             {
                 double ang = w * i;
-                iRaw[i] = 2.0 * x[i] * Math.Cos(ang);
-                qRaw[i] = -2.0 * x[i] * Math.Sin(ang);
+                double xa = x[i] - meanX;
+                iRaw[i] = 2.0 * xa * Math.Cos(ang);
+                qRaw[i] = -2.0 * xa * Math.Sin(ang);
             }
             double[] iLp = FiltFiltButterworth4(iRaw, fs, lpfHz, false);
             double[] qLp = FiltFiltButterworth4(qRaw, fs, lpfHz, false);
 
             var env = new double[n];
-            double minE = double.PositiveInfinity, maxE = double.NegativeInfinity;
             for (int i = 0; i < n; i++)
             {
-                double e = Math.Sqrt(iLp[i] * iLp[i] + qLp[i] * qLp[i]);
-                env[i] = e;
-                if (e < minE) minE = e;
-                if (e > maxE) maxE = e;
+                env[i] = Math.Sqrt(iLp[i] * iLp[i] + qLp[i] * qLp[i]);
             }
-            double mid = 0.5 * (minE + maxE);
+            double loE = PercentileCopy(env, 0.15);
+            double hiE = PercentileCopy(env, 0.85);
+            double mid = 0.5 * (loE + hiE);
             string bits = SliceSymbolsToBits(env, fs, symRate, mid);
             return new MsoPeelerResult
             {
                 OutputSamples = env,
                 ExtractedComponent = env,
-                LockedFrequencyHz = fApprox,
-                LockedAmplitudeVolts = maxE - minE,
+                LockedFrequencyHz = fLock,
+                LockedAmplitudeVolts = Math.Max(0.0, hiE - loE),
                 InputRmsVolts = inRms,
                 OutputRmsVolts = ComputeRmsAc(env),
                 DecodedBitsPreview = bits,
-                TelemetrySummary = "ASK/OOK Envelope · Fc=" + FormatHz(fApprox)
+                TelemetrySummary = "ASK/OOK Envelope · Fc=" + FormatHz(fLock)
                     + " · Thr=" + mid.ToString("0.000", CultureInfo.InvariantCulture) + " V"
                     + (bits.Length > 0 ? (" · Bits: " + bits) : "")
             };
@@ -2184,21 +2174,74 @@ namespace Enf.OcsFFT.Core.Signals
             int maxStride = Math.Max(1, (int)Math.Floor(0.42 * fs / Math.Max(1.0, maxScanHz)));
             int stride = Math.Min(maxStride, Math.Max(1, n / 8192));
             int m = (n + stride - 1) / stride;
-            var xw = new double[m];
+            double fsEff = fs / stride;
+
+            var xd = new double[m];
+            var xwRaw = new double[m];
+            double wc = 2.0 * Math.PI * fcHz / fsEff;
+            double cosWc = Math.Cos(wc), sinWc = Math.Sin(wc);
+            double cCur = 1.0, sCur = 0.0;
+            double a00 = 1e-12, a01 = 0.0, a11 = 1e-12, b0 = 0.0, b1 = 0.0;
+            int denom = Math.Max(1, m - 1);
             for (int k = 0; k < m; k++)
             {
-                double hann = 0.5 * (1.0 - Math.Cos(2.0 * Math.PI * k / Math.Max(1, m - 1)));
-                xw[k] = xAc[k * stride] * hann;
+                double v = xAc[k * stride];
+                xd[k] = v;
+                double hann = 0.5 * (1.0 - Math.Cos(2.0 * Math.PI * k / denom));
+                xwRaw[k] = v * hann;
+                a00 += cCur * cCur;
+                a01 += cCur * sCur;
+                a11 += sCur * sCur;
+                b0 += cCur * v;
+                b1 += sCur * v;
+                double nc = cCur * cosWc - sCur * sinWc;
+                sCur = sCur * cosWc + cCur * sinWc;
+                cCur = nc;
+                if ((k & 511) == 511)
+                {
+                    double ang = wc * (k + 1);
+                    cCur = Math.Cos(ang);
+                    sCur = Math.Sin(ang);
+                }
             }
-            double fsEff = fs / stride;
-            double carrierP = Math.Max(1e-18, WindowedPowerAt(xw, fsEff, fcHz));
-            double binHz = fsEff / Math.Max(16, m);
+            double carrierP = Math.Max(1e-18, WindowedPowerAt(xwRaw, fsEff, fcHz));
 
-            int steps = Math.Min(2048, Math.Max(240, (int)Math.Ceiling((fmMax - fmMin) / Math.Max(0.5, 0.55 * binHz))));
+            // Subtract fitted pure carrier at fcHz before scanning symmetric sidebands so the
+            // carrier's Hann mainlobe & sidelobes cannot masquerade as low-frequency AM sidebands!
+            double det = a00 * a11 - a01 * a01;
+            double ac = 0.0, bs = 0.0;
+            if (Math.Abs(det) > 1e-18)
+            {
+                ac = (a11 * b0 - a01 * b1) / det;
+                bs = (-a01 * b0 + a00 * b1) / det;
+            }
+            var xw = new double[m];
+            cCur = 1.0;
+            sCur = 0.0;
+            for (int k = 0; k < m; k++)
+            {
+                double hann = 0.5 * (1.0 - Math.Cos(2.0 * Math.PI * k / denom));
+                xw[k] = (xd[k] - (ac * cCur + bs * sCur)) * hann;
+                double nc = cCur * cosWc - sCur * sinWc;
+                sCur = sCur * cosWc + cCur * sinWc;
+                cCur = nc;
+                if ((k & 511) == 511)
+                {
+                    double ang = wc * (k + 1);
+                    cCur = Math.Cos(ang);
+                    sCur = Math.Sin(ang);
+                }
+            }
+
+            double binHz = fsEff / Math.Max(16, m);
+            double fmLo = Math.Max(fmMin, 1.85 * binHz);
+            if (fmMax <= fmLo) return 0.0;
+
+            int steps = Math.Min(2048, Math.Max(240, (int)Math.Ceiling((fmMax - fmLo) / Math.Max(0.5, 0.55 * binHz))));
             double bestSym = 0.0;
             for (int s = 0; s <= steps; s++)
             {
-                double fm = fmMin + (fmMax - fmMin) * s / steps;
+                double fm = fmLo + (fmMax - fmLo) * s / steps;
                 if (fcHz - fm <= 2.0 || fcHz + fm >= 0.48 * fsEff) continue;
                 double pL = WindowedPowerAt(xw, fsEff, fcHz - fm);
                 double pU = WindowedPowerAt(xw, fsEff, fcHz + fm);
@@ -2209,8 +2252,85 @@ namespace Enf.OcsFFT.Core.Signals
                     bestFmHz = fm;
                 }
             }
-            // Require sidebands to be meaningful (> -46 dB relative to carrier power)
-            return bestSym >= 2.5e-5 * carrierP ? bestSym : 0.0;
+            if (bestSym < 2.5e-5 * carrierP) return 0.0;
+            double normScale = 16.0 / Math.Max(1.0, (double)m * m);
+            return bestSym * normScale;
+        }
+
+        private static List<double[]> ExtractOutOfBandToneCols(
+            double[] xAc, double fs, double fcHz, double guardBwHz, int maxTones)
+        {
+            var cols = new List<double[]>();
+            int n = xAc.Length;
+            if (n < 32 || maxTones <= 0) return cols;
+
+            int fftLen;
+            int segLen;
+            double[] specP = ComputeHannWelchSpectrum(xAc, true, out fftLen, out segLen);
+            double df = fs / fftLen;
+            double nyq = 0.49 * fs;
+            double maxP = 0.0;
+            for (int b = 2; b < specP.Length - 2; b++)
+            {
+                if (specP[b] > maxP) maxP = specP[b];
+            }
+            if (maxP <= 1e-18) return cols;
+
+            int exclBins = Math.Max(3, (int)Math.Ceiling(2.5 * fftLen / Math.Max(16, segLen)));
+            double exclGuard = Math.Max(guardBwHz, 3.5 * fs / Math.Max(16, segLen));
+            var pickedBins = new List<int>();
+            for (int pass = 0; pass < maxTones; pass++)
+            {
+                double bestP = 1e-4 * maxP;
+                int bestB = -1;
+                for (int b = 2; b < specP.Length - 2; b++)
+                {
+                    double fBin = b * df;
+                    if (fBin < 10.0 || fBin > nyq) continue;
+                    if (Math.Abs(fBin - fcHz) <= exclGuard) continue;
+                    double p = specP[b];
+                    if (p < specP[b - 1] || p < specP[b + 1] || p <= bestP) continue;
+                    bool nearPrev = false;
+                    for (int q = 0; q < pickedBins.Count; q++)
+                    {
+                        if (Math.Abs(b - pickedBins[q]) <= exclBins) { nearPrev = true; break; }
+                    }
+                    if (!nearPrev)
+                    {
+                        bestP = p;
+                        bestB = b;
+                    }
+                }
+                if (bestB < 0) break;
+                pickedBins.Add(bestB);
+                double fRef = LockToneFrequencyHz(xAc, fs,
+                    Math.Max(5.0, (bestB - 2.0) * df),
+                    Math.Min(nyq, (bestB + 2.0) * df));
+                if (Math.Abs(fRef - fcHz) <= guardBwHz) continue;
+
+                var cVec = new double[n];
+                var sVec = new double[n];
+                double w = 2.0 * Math.PI * fRef / fs;
+                double cw = Math.Cos(w), sw = Math.Sin(w);
+                double cc = 1.0, ss = 0.0;
+                for (int i = 0; i < n; i++)
+                {
+                    cVec[i] = cc;
+                    sVec[i] = ss;
+                    double nc = cc * cw - ss * sw;
+                    ss = ss * cw + cc * sw;
+                    cc = nc;
+                    if ((i & 511) == 511)
+                    {
+                        double ang = w * (i + 1);
+                        cc = Math.Cos(ang);
+                        ss = Math.Sin(ang);
+                    }
+                }
+                cols.Add(cVec);
+                cols.Add(sVec);
+            }
+            return cols;
         }
 
         private static List<double> BuildAmSidebandFreqList(double fcHz, double fmHz, int maxOrder, double nyq)
@@ -2229,11 +2349,13 @@ namespace Enf.OcsFFT.Core.Signals
         }
 
         private static double EvalAmSidebandEnergy(
-            double[] xAc, double fs, double fcHz, double fmHz, int maxOrder, double nyq)
+            double[] xAc, double fs, double fcHz, double fmHz, int maxOrder, double nyq, List<double[]> intCols)
         {
             List<double> freqs = BuildAmSidebandFreqList(fcHz, fmHz, maxOrder, nyq);
             int kCount = freqs.Count;
-            int dim = 2 * kCount;
+            int amDim = 2 * kCount;
+            int extra = intCols != null ? intCols.Count : 0;
+            int dim = amDim + extra;
             int n = xAc.Length;
             var cosStep = new double[kCount];
             var sinStep = new double[kCount];
@@ -2259,6 +2381,10 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     row[2 * k] = cCur[k];
                     row[2 * k + 1] = sCur[k];
+                }
+                for (int e = 0; e < extra; e++)
+                {
+                    row[amDim + e] = intCols[e][i];
                 }
                 double xi = xAc[i];
                 for (int r = 0; r < dim; r++)
@@ -2303,13 +2429,16 @@ namespace Enf.OcsFFT.Core.Signals
             double fmHz,
             int maxOrder,
             double nyq,
+            List<double[]> intCols,
             out double[] extracted,
             out double carrierAmp,
             out double carrierPhaseDeg)
         {
             List<double> freqs = BuildAmSidebandFreqList(fcHz, fmHz, maxOrder, nyq);
             int kCount = freqs.Count;
-            int dim = 2 * kCount;
+            int amDim = 2 * kCount;
+            int extra = intCols != null ? intCols.Count : 0;
+            int dim = amDim + extra;
             int n = xAc.Length;
             var cosStep = new double[kCount];
             var sinStep = new double[kCount];
@@ -2335,6 +2464,10 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     row[2 * k] = cCur[k];
                     row[2 * k + 1] = sCur[k];
+                }
+                for (int e = 0; e < extra; e++)
+                {
+                    row[amDim + e] = intCols[e][i];
                 }
                 double xi = xAc[i];
                 for (int r = 0; r < dim; r++)
