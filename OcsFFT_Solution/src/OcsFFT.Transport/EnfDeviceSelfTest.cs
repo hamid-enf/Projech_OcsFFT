@@ -1377,6 +1377,37 @@ namespace Enf.OcsFFT.Transport
                     SelfTest.Check(pushWords.Length == 64 && pushDropped == 0u && pushRate == 2000000u
                         && pushWords[0] == 1 && pushWords[31] == 1 && pushWords[32] == 2 && pushWords[63] == 2,
                         "R186: EnfDevice queues and expands autonomous UDP EvLogicStream frames with zero loss");
+
+                    // R186a: 300-pair (>240 UART MaxPairs, <=340 UDP MaxStreamPairs) EvLogicStream frame + First gap check
+                    const int widePairs = 300;
+                    byte[] wideBlk = new byte[17 + widePairs * 4];
+                    wideBlk[0] = 0x08; wideBlk[1] = 0x00;
+                    wideBlk[2] = 0x01; // RLE flag
+                    wideBlk[3] = 80;   // Header.First = 80 (previous ended at 64 -> 16-sample network gap!)
+                    wideBlk[7] = (byte)(widePairs & 0xFF); wideBlk[8] = (byte)((widePairs >> 8) & 0xFF); // 300 samples
+                    wideBlk[11] = 0x80; wideBlk[12] = 0x84; wideBlk[13] = 0x1E; wideBlk[14] = 0x00;
+                    wideBlk[15] = (byte)(widePairs & 0xFF); wideBlk[16] = (byte)((widePairs >> 8) & 0xFF);
+                    for (int p = 0; p < widePairs; p++)
+                    {
+                        int at = 17 + p * 4;
+                        wideBlk[at] = (byte)(p & 0xFF);
+                        wideBlk[at + 1] = (byte)((p >> 8) & 0xFF);
+                        ushort w = (ushort)((p & 1) == 0 ? 0x0005 : 0x000A);
+                        wideBlk[at + 2] = (byte)(w & 0xFF);
+                        wideBlk[at + 3] = (byte)((w >> 8) & 0xFF);
+                    }
+                    byte[] wideEv = new byte[7 + wideBlk.Length];
+                    wideEv[0] = EnfProtocol.EvLogicStream;
+                    wideEv[1] = 0x08; wideEv[2] = 0x00;
+                    Buffer.BlockCopy(wideBlk, 0, wideEv, 7, wideBlk.Length);
+                    fakeCal.PushData(EnfTestBytes.Concat(
+                        EnfProtocol.StreamHeader(0, 1, 99),
+                        EnfProtocol.Chunk(EnfProtocol.ChEvent, wideEv)));
+                    uint wideDropped = 0u, wideRate = 0u;
+                    ushort[] wideWords = devCal.WaitDequeueLogicStreamPush(200, out wideDropped, out wideRate);
+                    SelfTest.Check(wideWords.Length == widePairs && wideDropped == 16u && wideRate == 2000000u
+                        && wideWords[0] == 0x0005 && wideWords[1] == 0x000A && wideWords[299] == 0x000A,
+                        "R186a: WaitDequeueLogicStreamPush accepts 300-pair UDP EvLogicStream frames (MaxStreamPairs=340) and accounts Header.First gaps");
                 }
             }
         }

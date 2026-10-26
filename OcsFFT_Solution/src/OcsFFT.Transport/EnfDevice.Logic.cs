@@ -322,19 +322,19 @@ namespace Enf.OcsFFT.Transport
                 }
                 return new ushort[0];
             }
-            LogicBlock blk = LogicBlock.Parse(ev.BlockBytes);
+            LogicBlock blk = LogicBlock.Parse(ev.BlockBytes, LogicBlock.MaxStreamPairs);
             actualRateHz = blk.Header.RateHz;
             if (_logicPushHasSample)
             {
                 uint expectedAfterDrop = _logicPushExpectedSample + droppedSamples;
-                uint netGap = blk.Header.FirstIndex - expectedAfterDrop;
+                uint netGap = blk.Header.First - expectedAfterDrop;
                 if (netGap > 0 && netGap < 0x80000000u)
                 {
                     droppedSamples += netGap;
                 }
             }
             _logicPushHasSample = true;
-            _logicPushExpectedSample = blk.Header.FirstIndex + blk.Header.Samples;
+            _logicPushExpectedSample = blk.Header.First + blk.Header.Samples;
             if (blk.Header.Samples == 0 || blk.Pairs.Count == 0)
             {
                 return new ushort[0];

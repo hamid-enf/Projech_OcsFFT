@@ -222,6 +222,39 @@ def main():
                     "namespace Enf.OcsFFT.App { class W {} }\n")),
           [])
 
+    r186a_chain = ("namespace N {\n"
+                   " public sealed class LogicBlockHeader { public uint First; public uint Samples; }\n"
+                   " public sealed class LogicBlock {\n"
+                   "  public readonly LogicBlockHeader Header;\n"
+                   "  public static LogicBlock Parse(byte[] b) { return null; }\n"
+                   " }\n"
+                   " public sealed class Caps { public int LaChannelCount; }\n"
+                   " public sealed class Dev { public Caps Capabilities { get { return null; } } }\n"
+                   " public sealed class DecoderResult { public string[] Rows; }\n"
+                   " public sealed class Decoder { public DecoderResult Decode() { return null; } }\n"
+                   "}\n")
+    check("R186a: multi-hop blk.Header.FirstIndex + board.Capabilities.IsPortHSinglePortLogic + post-call Parse().Header.FirstIndex caught",
+          found(two(r186a_chain,
+                    "namespace N { class U { void G(byte[] raw, Dev board) {\n"
+                    " var blk = LogicBlock.Parse(raw);\n"
+                    " uint a = blk.Header.FirstIndex;\n"
+                    " bool b = board.Capabilities.IsPortHSinglePortLogic;\n"
+                    " uint c = LogicBlock.Parse(raw).Header.FirstIndex;\n"
+                    "} } }\n")),
+          [("Caps", "IsPortHSinglePortLogic"),
+           ("LogicBlockHeader", "FirstIndex"),
+           ("LogicBlockHeader", "FirstIndex")])
+    check("R186a: valid multi-hop blk.Header.First + var rows = dec.Decode().Rows stay quiet",
+          found(two(r186a_chain,
+                    "namespace N { class U { void G(byte[] raw, Dev board, Decoder dec) {\n"
+                    " var blk = LogicBlock.Parse(raw);\n"
+                    " uint a = blk.Header.First + blk.Header.Samples;\n"
+                    " int ch = board.Capabilities.LaChannelCount;\n"
+                    " var rows = dec.Decode().Rows;\n"
+                    " int len = rows.Length;\n"
+                    "} } }\n")),
+          [])
+
     print()
     print("mirror_r167_member_exists: %d/%d" % (_pass, _pass + _fail))
     return 0 if _fail == 0 else 1

@@ -129,6 +129,7 @@ def test_4_host_udp_push_and_line_2627_pin():
     proto = read_utf8(os.path.join(SOL, "OcsFFT.Transport", "EnfProtocol.cs"))
     dev = read_utf8(os.path.join(SOL, "OcsFFT.Transport", "EnfDevice.cs"))
     dev_la = read_utf8(os.path.join(SOL, "OcsFFT.Transport", "EnfDevice.Logic.cs"))
+    blk_cs = read_utf8(os.path.join(SOL, "OcsFFT.Core", "Signals", "LogicBlock.cs"))
     la_win = read_utf8(os.path.join(SOL, "OcsFFT.App", "Views", "LogicAnalyzerWindow.xaml.cs"))
 
     assert "EvLogicStream = 0x06;" in proto and "TagLogicPush = 0x59;" in proto
@@ -137,6 +138,9 @@ def test_4_host_udp_push_and_line_2627_pin():
     dev_lines = dev.splitlines()
     assert "private static uint ReadU32(byte[] d, int o)" in dev_lines[2626], dev_lines[2626]
     assert "WaitDequeueLogicStreamPush(" in dev_la
+    assert "MaxStreamPairs = 340;" in blk_cs
+    assert "LogicBlock.Parse(ev.BlockBytes, LogicBlock.MaxStreamPairs)" in dev_la
+    assert "blk.Header.First" in dev_la and "FirstIndex" not in dev_la
     assert "int streamArenaDepth = depthMax > 0 ? depthMax : _liveChunk;" in la_win
 
 

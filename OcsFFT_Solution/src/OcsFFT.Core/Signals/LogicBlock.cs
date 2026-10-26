@@ -40,8 +40,11 @@ namespace Enf.OcsFFT.Core.Signals
     {
         /// <summary>17 bytes of header (the firmware's ENF_LOGIC_BLOCK_HEADER).</summary>
         public const int HeaderBytes = 17;
-        /// <summary>The firmware's pair ceiling (17 + 240*4 = 977 &lt; 1024).</summary>
+        /// <summary>The firmware's UART LOGIC_BLOCK pair ceiling (17 + 240*4 = 977 &lt; 1024).</summary>
         public const int MaxPairs = 240;
+        /// <summary>R186a: the firmware's autonomous UDP EvLogicStream pair ceiling
+        /// (ENF_LOGIC_STREAM_MAX_PAIRS = 340; 7 + 17 + 340*4 = 1384 &lt; 1440-byte UDP payload).</summary>
+        public const int MaxStreamPairs = 340;
         public const int FlagRunLength = 0x01;
 
         public readonly LogicBlockHeader Header;
@@ -54,12 +57,19 @@ namespace Enf.OcsFFT.Core.Signals
             Header = header;
         }
 
-        /// <summary>Parse a LOGIC_BLOCK response payload. A short or
-        /// self-contradictory block throws with the byte count named — the
-        /// transport turns that into its own honest error.</summary>
+        /// <summary>Parse a LOGIC_BLOCK response payload (enforces the 240-pair UART ceiling).</summary>
         public static LogicBlock Parse(byte[] payload)
         {
+            return Parse(payload, MaxPairs);
+        }
+
+        /// <summary>Parse a LOGIC_BLOCK or EvLogicStream payload up to <paramref name="maxPairs"/> pairs.
+        /// A short or self-contradictory block throws with the byte count named — the
+        /// transport turns that into its own honest error.</summary>
+        public static LogicBlock Parse(byte[] payload, int maxPairs)
+        {
             if (payload == null) throw new ArgumentNullException("payload");
+            if (maxPairs < 1) throw new ArgumentOutOfRangeException("maxPairs");
             if (payload.Length < HeaderBytes)
             {
                 throw new ArgumentException("A logic block needs at least " + HeaderBytes
@@ -74,9 +84,9 @@ namespace Enf.OcsFFT.Core.Signals
                 RateHz = (uint)(payload[11] | (payload[12] << 8) | (payload[13] << 16) | (payload[14] << 24)),
                 Pairs = payload[15] | (payload[16] << 8)
             };
-            if (header.Pairs < 0 || header.Pairs > MaxPairs)
+            if (header.Pairs < 0 || header.Pairs > maxPairs)
             {
-                throw new ArgumentException("A logic block carries at most " + MaxPairs
+                throw new ArgumentException("A logic block carries at most " + maxPairs
                     + " pairs, the header says " + header.Pairs + ".");
             }
             if (header.RateHz == 0)

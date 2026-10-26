@@ -373,8 +373,70 @@ def _scan_writable_members(body):
     return writable
 
 
+def _declared_member_type(head):
+    """R186a: extract the declared return/field/property type name from a
+    top-level member head when it is a plain non-array, non-generic type
+    (e.g. `public readonly LogicBlockHeader Header` -> `'LogicBlockHeader'`,
+    `public static LogicBlock Parse(byte[] payload)` -> `'LogicBlock'`).
+    Returns `'__COMPLEX__'` for arrays/generics/nullables/constructors so
+    downstream multi-hop resolution stays 100% false-positive-free."""
+    # Strip only leading `[Attr(...)]` blocks before modifiers/type, keeping `T[]` / `T[,]` intact!
+    h = re.sub(r"^\s*(?:\[[^\[\]]+\]\s*)+", "", head).strip()
+    if not h or "~" in h or "operator" in h:
+        return "__COMPLEX__"
+    if re.search(r"\b(class|struct|interface|enum|delegate)\b", h):
+        return "__COMPLEX__"
+    h = re.sub(r"\bwhere\s+[A-Za-z_]\w*\s*:.*$", "", h, flags=re.S).strip()
+    is_method = "(" in h
+    if is_method:
+        pre = h[:h.index("(")].strip()
+        if pre.endswith(">"):
+            return "__COMPLEX__"
+        toks = pre.split()
+    else:
+        first = []
+        ang = 0
+        for ch in h:
+            if ch == "<":
+                ang += 1
+            elif ch == ">":
+                ang = max(0, ang - 1)
+            if ch == "," and ang == 0:
+                break
+            first.append(ch)
+        toks = "".join(first).strip().split()
+    toks = [t for t in toks if t not in MODIFIER_WORDS]
+    if len(toks) < 2:
+        return "__COMPLEX__"
+    type_tok = "".join(toks[:-1]).strip()
+    if not type_tok or any(ch in type_tok for ch in "<>[]?*"):
+        return "__COMPLEX__"
+    if not re.match(r"^[A-Za-z_][\w.]*$", type_tok):
+        return "__COMPLEX__"
+    short_t = type_tok.split(".")[-1]
+    if short_t in KEYWORDS or short_t == "void":
+        return "__COMPLEX__"
+    return short_t
+
+
+def _match_paren(text, open_at):
+    depth = 1
+    pos = open_at + 1
+    n = len(text)
+    while pos < n and depth > 0:
+        ch = text[pos]
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return pos
+        pos += 1
+    return -1
+
+
 def parse_types(files, masked=None):
-    """{type_name: {bases: [...], members: set(), writable: set(), kind: str, files: [...]}}"""
+    """{type_name: {bases: [...], members: set(), writable: set(), member_types: {}, instance_fields: {}, kind: str, files: [...]}}"""
     model = {}
     for path, raw in files.items():
         text = masked[path] if masked is not None else mask(raw)
@@ -386,16 +448,97 @@ def parse_types(files, masked=None):
             body = text[open_at + 1:close_at]
             entry = model.setdefault(name, {"bases": [], "members": set(),
                                             "writable": set(),
+                                            "member_types": {},
+                                            "instance_fields": {},
                                             "kind": kind, "files": []})
             entry["bases"] = entry["bases"] or bases
             entry["files"].append(path)
             for head in _top_level_declarations(body, enum=(kind == "enum")):
+                mtype = _declared_member_type(head) if kind != "enum" else "__COMPLEX__"
+                is_callable = "(" in _strip_attributes(head)
                 for member in _member_names(head):
                     if member and member not in KEYWORDS:
                         entry["members"].add(member)
+                        if kind != "enum":
+                            prev = entry["member_types"].get(member)
+                            if prev is None:
+                                entry["member_types"][member] = mtype
+                            elif prev != mtype:
+                                entry["member_types"][member] = "__COMPLEX__"
+                            if not is_callable and member[:1].islower() or member.startswith("_"):
+                                prev_f = entry["instance_fields"].get(member)
+                                if prev_f is None:
+                                    entry["instance_fields"][member] = mtype
+                                elif prev_f != mtype:
+                                    entry["instance_fields"][member] = "__COMPLEX__"
             if kind != "enum":
                 entry["writable"] |= _scan_writable_members(body)
     return model
+
+
+def _walk_chained_hops(path, text, raw, start_pos, cur_type, prev_member,
+                       model, rm_cache, inst_arities, extensions, problems):
+    """R186a: starting right after `receiver.prev_member` (or `receiver.Method(...)`),
+    walk any chained `.M2.M3...` hops, checking member existence AND call arity
+    at every hop."""
+    pos = start_pos
+    host_type = _resolve_member_project_type(model, rm_cache, cur_type, prev_member)
+    while host_type is not None:
+        m_next = re.match(r"^\s*\.\s*([A-Za-z_]\w*)", text[pos:pos + 96])
+        if not m_next:
+            break
+        nxt_mem = m_next.group(1)
+        nxt_end = pos + m_next.end()
+        nxt_members = rm_cache.get(host_type)
+        if nxt_members is None:
+            break
+        if nxt_mem not in nxt_members and nxt_mem not in OBJECT_MEMBERS and nxt_mem not in extensions:
+            line = text.count("\n", 0, pos + m_next.start(1)) + 1
+            problems.append((path, line, host_type, nxt_mem))
+            break
+        if nxt_mem in OBJECT_MEMBERS or nxt_mem in extensions:
+            break
+        tail = text[nxt_end:nxt_end + 80]
+        cm_open = re.match(r"^\s*(?:<[^>{};()]*>)?\s*\(", tail)
+        if cm_open:
+            open_paren = nxt_end + cm_open.end() - 1
+            ars = _reachable_method_arities(model, inst_arities, host_type, nxt_mem)
+            if ars:
+                nargs = _count_call_args(raw, open_paren)
+                if not any(mn <= nargs <= mx for mn, mx in ars):
+                    line = text.count("\n", 0, pos + m_next.start(1)) + 1
+                    problems.append((path, line, host_type, nxt_mem))
+                    break
+            close_paren = _match_paren(text, open_paren)
+            if close_paren < 0:
+                break
+            pos = close_paren + 1
+            host_type = _resolve_member_project_type(model, rm_cache, host_type, nxt_mem)
+            continue
+        if re.match(r"^\s*\[", tail):
+            break
+        pos = nxt_end
+        host_type = _resolve_member_project_type(model, rm_cache, host_type, nxt_mem)
+
+
+def _resolve_member_project_type(model, rm_cache, type_name, member, visited=None):
+    """R186a: resolve the static type of `receiver.member` when `receiver` is a
+    closed project type `type_name` and `member` has an unambiguous project type."""
+    visited = visited or set()
+    if type_name in visited or type_name not in model or rm_cache.get(type_name) is None:
+        return None
+    visited.add(type_name)
+    entry = model[type_name]
+    mt = entry.get("member_types", {}).get(member)
+    if mt is not None:
+        return mt if (mt in model and mt != "__COMPLEX__") else None
+    for base in entry["bases"]:
+        if base in ("object", "Object", "ValueType", "Enum") or base in KNOWN_BCL_INTERFACES:
+            continue
+        sub = _resolve_member_project_type(model, rm_cache, base, member, visited)
+        if sub is not None:
+            return sub
+    return None
 
 
 def parse_extension_members(files, masked=None):
@@ -894,23 +1037,94 @@ def member_access_problems(files):
                     if not any(mn <= nargs <= mx for mn, mx in ars):
                         line = text.count("\n", 0, sm.start()) + 1
                         problems.append((path, line, tname, member))
+                        continue
+                if tname not in cap_fields and member not in model:
+                    close_paren = _match_paren(text, sm.end() + cm_open.end() - 1)
+                    if close_paren >= 0:
+                        _walk_chained_hops(path, text, raw, close_paren + 1, tname, member,
+                                           model, rm_cache, inst_arities, extensions, problems)
+            elif (not cm_open and not re.match(r"^\s*\[", tail)
+                  and tname not in cap_fields and member not in OBJECT_MEMBERS
+                  and member not in extensions and member not in model):
+                _walk_chained_hops(path, text, raw, sm.end(), tname, member,
+                                   model, rm_cache, inst_arities, extensions, problems)
 
         spans = block_spans(text)
         span_map = {o: c for o, c in spans}
         # locals/fields/params: Type name = / ; / , / ) — each with the block it lives in
         declared = []
+        file_local_names_in_span = set()
         for m in LOCAL_DECL.finditer(text):
             type_name, var = m.group(1).split(".")[-1], m.group(2)
             if type_name in model and var not in KEYWORDS:
                 scope = _declaration_scope(text, spans, span_map, m.start(1))
                 if scope is not None:
                     declared.append((var, type_name, scope, m.start(1)))
+                    file_local_names_in_span.add((scope, var))
+        # R186a: propagate project-typed instance fields across `partial` class files
+        for tm in TYPE_DECL.finditer(text):
+            tname_part = tm.group(2)
+            tentry = model.get(tname_part)
+            if tentry and len(tentry.get("files", ())) > 1:
+                open_b = text.rindex("{", tm.start(), tm.end())
+                close_b = _match_brace(text, open_b)
+                cscope = (open_b, close_b)
+                for fname, ftype in tentry.get("instance_fields", {}).items():
+                    if ftype in model and ftype != "__COMPLEX__" and (cscope, fname) not in file_local_names_in_span:
+                        if not re.search(r"\b" + re.escape(fname) + r"\s*(?:=|;|,|\))", text[open_b:close_b]):
+                            declared.append((fname, ftype, cscope, open_b + 1))
         for m in VAR_NEW_DECL.finditer(text):
             var, type_name = m.group(1), m.group(2).split(".")[-1]
             if type_name in model and var not in KEYWORDS:
                 scope = innermost_span(spans, m.start(1))
                 if scope is not None:
                     declared.append((var, type_name, scope, m.start(1)))
+
+        def _finish_var_rhs_type(cur_t, delim, delim_pos):
+            if cur_t is None:
+                return None
+            if delim == ";":
+                return cur_t
+            cp = _match_paren(text, delim_pos)
+            if cp < 0:
+                return None
+            rest = text[cp + 1:cp + 80]
+            if re.match(r"^\s*;", rest):
+                return cur_t
+            m_prop = re.match(r"^\s*\.\s*([A-Za-z_]\w*)\s*;", rest)
+            if m_prop:
+                return _resolve_member_project_type(model, rm_cache, cur_t, m_prop.group(1))
+            return None
+
+        # R186a: `var x = TypeName.Factory(...)` or `var x = TypeName.Prop;`
+        for m in re.finditer(
+                r"\bvar\s+([A-Za-z_]\w*)\s*=\s*([A-Z]\w*)\s*\.\s*([A-Za-z_]\w*)\s*(\(|;)",
+                text):
+            var, tsrc, msrc, delim = m.group(1), m.group(2), m.group(3), m.group(4)
+            if (var not in KEYWORDS and tsrc in model and tsrc not in ns_segments
+                    and tsrc not in cap_fields):
+                base_t = _resolve_member_project_type(model, rm_cache, tsrc, msrc)
+                inferred = _finish_var_rhs_type(base_t, delim, m.end() - 1)
+                if inferred is not None:
+                    scope = innermost_span(spans, m.start(1))
+                    if scope is not None:
+                        declared.append((var, inferred, scope, m.start(1)))
+        # R186a: `var y = receiver.Member(...)` or `var y = receiver.Prop;` from known locals/fields
+        known_by_name = {}
+        for v_nm, t_nm, _sc, _at in declared:
+            known_by_name.setdefault(v_nm, set()).add(t_nm)
+        for m in re.finditer(
+                r"\bvar\s+([A-Za-z_]\w*)\s*=\s*([a-z_]\w*)\s*\.\s*([A-Za-z_]\w*)\s*(\(|;)",
+                text):
+            var, rcv, msrc, delim = m.group(1), m.group(2), m.group(3), m.group(4)
+            if var not in KEYWORDS and len(known_by_name.get(rcv, ())) == 1:
+                rcv_t = next(iter(known_by_name[rcv]))
+                base_t = _resolve_member_project_type(model, rm_cache, rcv_t, msrc)
+                inferred = _finish_var_rhs_type(base_t, delim, m.end() - 1)
+                if inferred is not None:
+                    scope = innermost_span(spans, m.start(1))
+                    if scope is not None:
+                        declared.append((var, inferred, scope, m.start(1)))
         if not declared:
             continue
         # a name declared twice inside ONE scope is not resolvable by this
@@ -944,11 +1158,19 @@ def member_access_problems(files):
                 tail = sub[m.end():m.end() + 80]
                 cm_open = re.match(r"^\s*(?:<[^>{};()]*>)?\s*\(", tail)
                 if cm_open:
+                    open_paren = lo + m.end() + cm_open.end() - 1
                     ars = _reachable_method_arities(model, inst_arities, type_name, member)
                     if ars:
-                        open_paren = lo + m.end() + cm_open.end() - 1
                         nargs = _count_call_args(raw, open_paren)
                         if not any(mn <= nargs <= mx for mn, mx in ars):
                             line = text.count("\n", 0, lo + m.start()) + 1
                             problems.append((path, line, type_name, member))
+                            continue
+                    close_paren = _match_paren(text, open_paren)
+                    if close_paren >= 0:
+                        _walk_chained_hops(path, text, raw, close_paren + 1, type_name, member,
+                                           model, rm_cache, inst_arities, extensions, problems)
+                elif not re.match(r"^\s*\[", tail):
+                    _walk_chained_hops(path, text, raw, lo + m.end(), type_name, member,
+                                       model, rm_cache, inst_arities, extensions, problems)
     return problems

@@ -216,11 +216,9 @@ namespace Enf.OcsFFT.App.Views
                         failReason = "STM32H743 Port H returned too few samples.";
                         return false;
                     }
-                    // Map Port H single-port bits (PH8=bit8, PH9=bit9, PH11..PH15=bits 11..15, or packed 0..6)
+                    // ENF_LogicPackWord on STM32H743 packs PH8->bit0, PH9->bit1, PH11..PH15->bits 2..6 into lanes 0..6
                     int laneIdx = ChannelLaneCombo != null && ChannelLaneCombo.SelectedIndex >= 0 ? ChannelLaneCombo.SelectedIndex : 0;
-                    int[] portHBits = new int[] { 8, 9, 11, 12, 13, 14, 15 };
-                    bool isRawPortH = board.Capabilities != null && board.Capabilities.IsPortHSinglePortLogic;
-                    uint mask = isRawPortH ? (1u << portHBits[Math.Min(6, laneIdx)]) : (1u << laneIdx);
+                    uint mask = 1u << Math.Min(15, laneIdx);
 
                     var wave = new double[rec.Words.Length];
                     for (int i = 0; i < rec.Words.Length; i++)
