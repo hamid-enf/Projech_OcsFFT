@@ -42179,38 +42179,45 @@ steps:
                 Enf.OcsFFT.Core.Signals.Decoders.DecoderResult r190Lin4Dr =
                     ProtocolEncoderEngine.VerifyDecodeRoundTrip(r190Lin4, 0, 0, 0);
 
+                // R191: split the old omnibus assertion into named checks so an owner-provided
+                // Windows failure identifies the exact invariant; no acceptance condition is removed.
                 SelfTest.Check(
                     r189UnmaskedRuns.Count == 4096
-                    && r189MaskedRuns.Count == 1
-                    && r189MaskedRuns[0].Value == 4096
+                    && r189MaskedRuns.Count == 1 && r189MaskedRuns[0].Value == 4096
                     && r189CfgMsk.Length == r189CfgDef.Length + 4
-                    && r189Pat.HasEdgeQualifier
-                    && r189First == 2
-                    && r189Last == 4
-                    && r189CompHit
-                    && r189AllProtosDecode
-                    && r189bSpiModesOk
-                    && r189Plan64.SingleAtomicDmaBuffer
-                    && !r189Plan64.PacedRepeat
+                    && r189Pat.HasEdgeQualifier && r189First == 2 && r189Last == 4 && r189CompHit,
+                    "R189: masked RLE, trigger mask, edge qualifiers, and first/last trigger indices remain exact");
+                SelfTest.Check(r189AllProtosDecode,
+                    "R189/R190: all 11 protocols expose bit/cycle/command telemetry and zero-error decoder round-trip");
+                SelfTest.Check(r189bSpiModesOk,
+                    "R189b: SPI Modes 0..3 compile and round-trip without decoder errors");
+                SelfTest.Check(
+                    r189Plan64.SingleAtomicDmaBuffer && !r189Plan64.PacedRepeat
                     && r189Plan64.Segments.Count == 1
                     && r189Plan64.Segments[0].HardwareRepeatCount == 3
-                    && r189Plan64.TotalCompiledTicks <= ProtocolEncoderEngine.MaxDmaPoints
-                    && r189bBadge == "+15 ms"
-                    && Math.Abs(r189bUnitCheck - 0.010) < 1e-9
-                    && r189bLoop10Hz.PacedRepeat
-                    && r189bLoop10Hz.PassTemplateSegments.Count == 2
+                    && r189Plan64.TotalCompiledTicks <= ProtocolEncoderEngine.MaxDmaPoints,
+                    "R189b: 64-command TX queue remains one atomic table with hardware Nx repeat");
+                SelfTest.Check(
+                    r189bBadge == "+15 ms" && Math.Abs(r189bUnitCheck - 0.010) < 1e-9
+                    && r189bLoop10Hz.PacedRepeat && r189bLoop10Hz.PassTemplateSegments.Count == 2
                     && r189bLoop10Hz.IntraPassMacroDelaySeconds > 0.014
                     && r189bLoop10Hz.TailRepeatWaitSeconds > 0.070
-                    && Math.Abs(r189bLoop10Hz.EffectiveRepeatRateHz - 10.0) < 0.15
-                    && r190LongUart.Segments.Count == 2
+                    && Math.Abs(r189bLoop10Hz.EffectiveRepeatRateHz - 10.0) < 0.15,
+                    "R189b: per-command delay units/badge and 10 Hz paced continuous repeat are exact");
+                SelfTest.Check(
+                    r190LongUart.Segments.Count == 2
                     && r190LongUart.Segments[0].Points <= ProtocolEncoderEngine.MaxDmaPoints
                     && r190LongUart.Segments[1].Points <= ProtocolEncoderEngine.MaxDmaPoints
-                    && r190LongUart.CycleSpans.Count == 600
-                    && r190LongUart.BitCells.Count == 6000
-                    && !r190LongUart.CommandSpans[0].HardwareAtomic
-                    && r190LongUartDr != null && r190LongUartDr.Error == null && r190LongUartDr.Annotations.Count == 600
-                    && r190Lin4Dr != null && r190Lin4Dr.Error == null && r190Lin4.CommandSpans[0].VerifiedOk,
-                    "R189+R189b+R190: Masked RLE, 7-pin trigger, 11-protocol bit/cycle telemetry + round-trip, 600-char UART DMA slicing, and timed TX queue");
+                    && r190LongUart.CycleSpans.Count == 600 && r190LongUart.BitCells.Count == 6000
+                    && !r190LongUart.CommandSpans[0].HardwareAtomic,
+                    "R190: 600-byte UART preview is complete, DMA segments bounded, and hardware TX classified non-atomic");
+                SelfTest.Check(
+                    r190LongUartDr != null && r190LongUartDr.Error == null && r190LongUartDr.Annotations.Count == 600,
+                    "R190: 600-byte UART preview decoder returns all 600 annotations with no errors");
+                SelfTest.Check(
+                    r190Lin4Dr != null && r190Lin4Dr.Error == null
+                    && r190Lin4.CommandSpans.Count == 1 && r190Lin4.CommandSpans[0].VerifiedOk,
+                    "R190: 4-byte LIN 2.x custom payload decodes with auto length and verifies");
             }
         }
     }
