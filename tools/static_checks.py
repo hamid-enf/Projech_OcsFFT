@@ -41584,6 +41584,53 @@ CHECKS.append(("ERES bounded offline file, seam and exclusive-export contract (s
                check_eres_offline_contract))
 
 
+def check_impedance_divider_contract():
+    """Guard LCR's ill-conditioned refusal and shared Core law; not board calibration."""
+    paths = {
+        "core": "OcsFFT_Solution/src/OcsFFT.Core/Signals/ImpedanceDivider.cs",
+        "magnitude": "OcsFFT_Solution/src/OcsFFT.Core/Signals/ImpedanceMath.cs",
+        "ui": "OcsFFT_Solution/src/OcsFFT.App/Views/ImpedanceAnalyzerWindow.xaml.cs",
+        "tests": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/ImpedanceDividerTests.cs",
+        "runner": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTest.cs",
+    }
+    source = {}
+    problems = []
+    for label, path in paths.items():
+        try:
+            source[label] = read_text(os.path.join(ROOT, path)).decode("utf-8-sig")
+        except Exception as ex:
+            problems.append("LCR divider %s missing or unreadable: %s" % (label, ex))
+    if problems:
+        return problems
+    start = source["ui"].find("private static Impedance DividerTransferToImpedance(")
+    end = source["ui"].find("private void OnRunSweep(", start)
+    entry = source["ui"][start:end] if start >= 0 and end > start else ""
+    required = {
+        "core": (source["core"], ("MinimumDenominatorSquared = 1e-9", "if (scale == 0.0)",
+                                  "scale < Math.Sqrt(MinimumDenominatorSquared / denominator)",
+                                  "impedance estimate is ill-conditioned", "double.IsNegativeInfinity(gainDb)",
+                                  "double nr = dr / scale, ni = di / scale", "double.IsInfinity(result.MagnitudeOhms)")),
+        "magnitude": (source["magnitude"], ("largest * Math.Sqrt(1.0 + ratio * ratio)",)),
+        "UI divider": (entry, ("ImpedanceDivider.FromTransfer(gainDb, phaseDeg, rRefOhms)",)),
+        "UI failure": (source["ui"], ("No new result was published; any previous sweep remains displayed.",)),
+        "self-test": (source["tests"], ("exact H=1 is undefined", "near-open H=0.999999 is refused",
+                                       "scaled complex division avoids squaring overflow",
+                                       "finite large and small magnitudes do not overflow or underflow")),
+        "runner": (source["runner"], ("ImpedanceDividerTests.Run",)),
+    }
+    for label, (text, pins) in required.items():
+        for pin in pins:
+            if pin not in text:
+                problems.append("LCR divider %s guard lost: %s" % (label, pin))
+    if "den = 1e-9" in entry:
+        problems.append("LCR divider UI must not restore the false low-impedance clamp")
+    return problems
+
+
+CHECKS.append(("LCR divider ill-conditioned refusal and shared Core conversion (static only)",
+               check_impedance_divider_contract))
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

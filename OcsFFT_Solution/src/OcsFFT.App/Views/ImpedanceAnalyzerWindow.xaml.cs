@@ -92,19 +92,9 @@ namespace Enf.OcsFFT.App.Views
 
         private static Impedance DividerTransferToImpedance(double gainDb, double phaseDeg, double rRefOhms)
         {
-            double g = Math.Pow(10.0, gainDb / 20.0);
-            double phi = phaseDeg * (Math.PI / 180.0);
-            double hr = g * Math.Cos(phi);
-            double hi = g * Math.Sin(phi);
-            // Z_dut = R_ref * H / (1 - H) = R_ref * ((hr - |H|^2) + j*hi) / ((1 - hr)^2 + hi^2)
-            double dr = 1.0 - hr;
-            double den = dr * dr + hi * hi;
-            if (den < 1e-9) den = 1e-9; // open-circuit ceiling guard (~1e9 * R_ref)
-            double h2 = hr * hr + hi * hi;
-            var z = new Impedance();
-            z.ReOhms = rRefOhms * (hr - h2) / den;
-            z.ImOhms = rRefOhms * hi / den;
-            return z;
+            // H = Vdut/Vin with a physical series reference resistor.
+            // The shared Core law refuses ill-conditioned near-open points.
+            return ImpedanceDivider.FromTransfer(gainDb, phaseDeg, rRefOhms);
         }
 
         private void OnRunSweep(object sender, RoutedEventArgs e)
@@ -174,7 +164,8 @@ namespace Enf.OcsFFT.App.Views
                         {
                             _busy = false;
                             RunButton.IsEnabled = true;
-                            HintText.Text = "Hardware LCR sweep failed: " + ex.Message;
+                            HintText.Text = "Hardware LCR sweep failed: " + ex.Message
+                                + " No new result was published; any previous sweep remains displayed.";
                         }));
                     }
                 });

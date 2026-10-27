@@ -103,7 +103,7 @@ Status legend: ✅ Completed · 🔶 In Progress / Next Up · ⬜ Queued · 🏛
 | Step | Round / Version | Deliverable | Key Files | Status |
 |---|---|---|---|---|
 | **4.1** | `R185` | **CAN / CAN-FD `.dbc` Signal Unpacking & Live Watch Plotting + Modbus RTU/ASCII Complete Audit:** Parse standard `.dbc` message/signal bitfields (Intel/Motorola endianness, scale/offset, multiplexor bits) onto time-domain trend traces in `CanAnalyzerWindow`. | `OcsFFT.Core/Decoders/`, `CanAnalyzerWindow.xaml.cs` | 🔶 Classic DBC [fixes + simple M/mN](CAN_DBC_LIMITS.md); extended mux/FD/watch open |
-| **4.2** | `R186` | **Touchstone `.s1p`/`.s2p` Export & Smith/Polar Overlay + Full Bench Regression Certification:** Export real `FRA` / `Impedance` sweeps to standard Touchstone files, complete `Strings.fa.xaml` RTL audit across new controls, and certify zero-warning Windows build + full console SelfTest run. | `OcsFFT.Core/Containers/TouchstoneFile.cs`, `Strings.fa.xaml`, `docs/TEST_QUEUE.md` | ⬜ Queued |
+| **4.2** | `R186` | **Touchstone `.s1p`/`.s2p` Export & Smith/Polar Overlay + Full Bench Regression Certification:** Export real `FRA` / `Impedance` sweeps to standard Touchstone files, complete `Strings.fa.xaml` RTL audit across new controls, and certify zero-warning Windows build + full console SelfTest run. | `OcsFFT.Core/Containers/TouchstoneFile.cs`, `Strings.fa.xaml`, `docs/TEST_QUEUE.md` | 🔶 [LCR divider guard only](IMPEDANCE_DIVIDER_2026-10-28.md); Touchstone/Smith/Polar and bench certification open |
 
 ---
 
@@ -147,7 +147,7 @@ Static check `App never references SciChart directly` enforces that **zero** fil
 
 ## 2. Current Cursor & Immediate Next Action
 
-**2026-10-28 cursor:** bounded file ERES is implemented and locally probed, not accepted on Windows. Continue Phase 1–4 work: coherent Live snapshots and scope gate, pyramid integration/seams, switching power, SIMD/fallback, CAN-FD/watch, Modbus, RF export and regression/packaging. A Touchstone conversion from impedance requires an explicit Z0; FRA voltage ratios are not automatically S21. Keep SciChart until Phase 1–4 acceptance.
+**2026-10-28 cursor:** bounded file ERES and the LCR near-open divider guard are implemented and locally probed, not accepted on Windows or hardware. Continue Phase 1–4 work: coherent Live snapshots and scope gate, pyramid integration/seams, switching power, SIMD/fallback, CAN-FD/watch, Modbus, RF export and regression/packaging. A Touchstone conversion from impedance requires an explicit Z0; FRA voltage ratios are not automatically S21. Keep SciChart until Phase 1–4 acceptance.
 
 **Current priority:** finish verifying the seven-input STM32 profile and preserve wider sessions; then continue the Phase 1–4 backlog and acceptance gates. CAN-M1 and LA-A5-S passed by user report. No current hardware flash/board test is claimed.
 
@@ -256,6 +256,7 @@ Static check `App never references SciChart directly` enforces that **zero** fil
 
 | Date | Source Artifact | Scope / Summary | Adjudication Status | Mapped Round(s) |
 |---|---|---|---|---|
+| 2026-10-28 | Local LCR divider audit | Existing `H≈1` denominator clamp produced a false low impedance | Guarded refusal, scaled complex division and magnitude; RF synthetic **79/0**, complex and magnitude oracles each **100000/100000**, UI stubs **6/6**; not board/WPF. | Preliminary RF correctness; Touchstone remains open |
 | 2026-10-28 | Local ERES file-snapshot probes | K=2..64 block means, reported seams, file UI and CSV | Synthetic **553/0**, SciPy **12/12**, control-stub **20/20**; not Windows/WPF/board acceptance. | Phase 3.3 partial; see ERES report |
 | 2026-10-27 | User report and board decision | CAN-M1 and LA-A5-S passed; current STM32 LA Port D retired, seven Port H inputs only | Report recorded; profile and firmware guarded in source and host tests. WPF on new code, ARM/flash and real-board verification remain open. | Current session; not a phase-completion certificate |
 | 2026-10-27 | Local full-tree Roslyn syntax probe | Detected existing missing comma in `PowerAnalysis.cs`; the older text-only suite missed it. | Repaired and locally re-parsed 347 C# files; narrow R77 guard tested red/green. Windows/WPF build and complete SelfTest still unrun. | Current session; not a phase-completion certificate |

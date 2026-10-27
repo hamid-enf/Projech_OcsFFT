@@ -302,6 +302,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Correlation, coherence and cepstrum (R193)", CorrelationMathTests.Run);
             RunCase("The jitter decomposition - RJ/PJ split (R195)", JitterDecompositionTests.Run);
             RunCase("The impedance math - RLC, V/I, the model readout (R196)", ImpedanceTests.Run);
+            RunCase("LCR divider transfer, conditioning and numeric range", ImpedanceDividerTests.Run);
             RunCase("The digital modulation analysis (R200)", ModulationMathTests.Run);
             RunCase("The PSK/APSK modulation families (R205)", PskApskTests.Run);
             Area("Automation");

@@ -48,7 +48,14 @@ namespace Enf.OcsFFT.Core.Signals
         {
             get
             {
-                return Math.Sqrt(ReOhms * ReOhms + ImOhms * ImOhms);
+                // Scale before squaring: finite large/small components must
+                // not turn into an infinite or zero magnitude prematurely.
+                double re = Math.Abs(ReOhms), im = Math.Abs(ImOhms);
+                if (double.IsNaN(re) || double.IsNaN(im)) return double.NaN;
+                double largest = Math.Max(re, im), smallest = Math.Min(re, im);
+                if (double.IsInfinity(largest) || largest == 0.0) return largest;
+                double ratio = smallest / largest;
+                return largest * Math.Sqrt(1.0 + ratio * ratio);
             }
         }
 

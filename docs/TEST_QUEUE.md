@@ -1,6 +1,6 @@
 ﻿# TEST_QUEUE — صف تست‌های نیازمند کاربر
 
-> **آخرین گزارش کاربر، 2026-10-27:** پس از ارائهٔ کارت‌های پروفایل Port H گفت «تست‌ها اکی هست» و خواست فازها ادامه یابند. این گزارش کلی پذیرفته است، اما commit، تعداد و دامنهٔ دقیق تست‌ها و اجرای موارد اختیاری seam/برد بیان نشده‌اند؛ برای هیچ کارت یا سخت‌افزار خاصی جزئیات اختراع نکنید. پیش‌تر روی `d32cd0a` build Windows دو target و Core self-test ‏**3707/0** گزارش شده بود (runner/TFM/scope نامعلوم) و CAN-M1 و LA-A5-S جداگانه پاس شده بودند. پذیرش همهٔ فازها باز است؛ Welch و ERES فایل بعد از گزارش اخیر اضافه شده‌اند و هنوز اجرای Windows/WPF آنها گزارش نشده است.
+> **آخرین گزارش کاربر، 2026-10-27:** پس از ارائهٔ کارت‌های پروفایل Port H گفت «تست‌ها اکی هست» و خواست فازها ادامه یابند. این گزارش کلی پذیرفته است، اما commit، تعداد و دامنهٔ دقیق تست‌ها و اجرای موارد اختیاری seam/برد بیان نشده‌اند؛ برای هیچ کارت یا سخت‌افزار خاصی جزئیات اختراع نکنید. پیش‌تر روی `d32cd0a` build Windows دو target و Core self-test ‏**3707/0** گزارش شده بود (runner/TFM/scope نامعلوم) و CAN-M1 و LA-A5-S جداگانه پاس شده بودند. پذیرش همهٔ فازها باز است؛ Welch و ERES فایل و اصلاح divider در LCR بعد از گزارش اخیر اضافه شده‌اند و هنوز اجرای Windows/WPF آنها گزارش نشده است.
 >
 > **دستور دائمی کاربر:** در هر پاسخ، جایگاه در نقشهٔ شش‌فازی و کارهای مانده را کوتاه و دقیق یادآوری کنید؛ آزمون‌های تعاملی را جز در صورت درخواست، تکرار نکنید. بررسی SPI فرکانس بالا فعلاً به ایجنت‌های دیگر واگذار است.
 >
@@ -11,6 +11,15 @@
 >
 > **تاریخچهٔ تحویل 2026-10-19:** بنچ آن زمان سه حکم داد — 3204/11 (R113)، 3229/4 (R115)،
 > سپس 3233/0 (R116، استمپ R282.217). این آمار تاریخی است و وضعیت build/self-test شاخهٔ امروز را نشان نمی‌دهد.
+
+## LCR-D1 — تبدیل divider و مرز نزدیک مدار باز (در صف؛ فقط هنگام درخواست کاربر)
+
+1. commit جاری همین شاخه را شناسایی و build Windows و self-test موجود را اجرا کنید. **انتظار:** build موفق و بخش `LCR divider transfer, conditioning and numeric range` بدون FAIL؛ تعداد کل را از خروجی واقعی بخوانید. این گام به برد نیاز ندارد.
+2. اگر SDK ‏.NET 10 و Python آماده‌اند، در PowerShell از ریشهٔ checkout دستورهای `$out = Join-Path $env:TEMP ("lcr-" + [guid]::NewGuid().ToString("N") + ".csv")`، سپس `dotnet run --project tools/ImpedanceDividerProbe -p:EnableNet10=true -- $out` و `python tools/ImpedanceDividerProbe/compare_complex.py $out` را اجرا کنید. **انتظار:** `100000 complex-division comparisons passed`؛ خطای حداکثر `1e-11`. بدون پیش‌نیاز، گام انجام‌نشده است.
+3. با همان پیش‌نیازها `$mag = Join-Path $env:TEMP ("lcr-mag-" + [guid]::NewGuid().ToString("N") + ".csv")`، سپس `dotnet run --project tools/ImpedanceDividerProbe -p:EnableNet10=true -- --magnitude $mag` و `python tools/ImpedanceDividerProbe/compare_magnitude.py $mag` را اجرا کنید. **انتظار:** `100000 magnitude-hypot comparisons passed`؛ خطای حداکثر `1e-14`. بدون پیش‌نیاز، گام انجام‌نشده است.
+4. بدون برد، در پنجرهٔ Impedance/LCR گزینهٔ مدل `Resistor 100 Ω` و تنظیمات پیش‌فرض sweep را انتخاب و `Run sweep` بزنید. **انتظار:** جدول مدل در همهٔ نقاط `100 Ω` و فاز `0` را نشان دهد؛ این فقط regression مدل مصنوعی است، نه اجرای مسیر divider سخت‌افزاری.
+
+رفتار مدار باز/short واقعی، دقت front-end، WPF مسیر خطای sweep سخت‌افزاری و Touchstone با این کارت تأیید نمی‌شوند. حد عددی نزدیک `H=1`، جزئیات failure و تمایز `Rref` از `Z0` در [`IMPEDANCE_DIVIDER_2026-10-28.md`](IMPEDANCE_DIVIDER_2026-10-28.md) است.
 
 ## ERES-F1 — میانگین بلوک فایل اسکوپ و CSV (در صف؛ فقط هنگام درخواست کاربر)
 
