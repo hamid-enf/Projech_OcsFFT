@@ -84,6 +84,11 @@ namespace Enf.OcsFFT.App.Views
         private bool _encTabHooked;
         private DependencyPropertyDescriptor _laneDockIndexDescriptor;
         private int _observedLaneDockIndex = -1;
+        private bool _rackChartStateSaved;
+        private double _rackChartViewMin;
+        private double _rackChartViewMax;
+        private double? _rackChartMarkerA;
+        private double? _rackChartMarkerB;
         private volatile bool _encoderCancel;
         private bool _encoderRunning;
         private int[] _activeEncoderOutputs = new int[0];
@@ -125,17 +130,79 @@ namespace Enf.OcsFFT.App.Views
                 if (LaneDock == null || LaneDock.SelectedIndex != selected) return;
                 if (selected == 4)
                 {
-                    // Keep the encoder's last viewport; do not reset to Fit on
-                    // every return from Servo/DC/Rack.
+                    SaveRackChartStateBeforeEncoder();
+                    // The shared chart is about to be replaced by encoder data;
+                    // its own encoder viewport is still preserved by the painter.
                     RefreshEncoderLivePreview(true);
                     return;
                 }
 
-                if (_encLivePreviewTimer != null) _encLivePreviewTimer.Stop();
-                if (LaneChart == null) return;
-                LaneChart.ClearProtocolGuide();
-                LaneChart.CompactHiddenLanes = false;
-                _previewPaintedSig = null;   // force the rack/motor preview back onto the shared chart
+                RestoreRackChartAfterEncoder();
+            }));
+        }
+
+        private void SaveRackChartStateBeforeEncoder()
+        {
+            _rackChartStateSaved = false;
+            _rackChartViewMin = 0.0;
+            _rackChartViewMax = 0.0;
+            _rackChartMarkerA = null;
+            _rackChartMarkerB = null;
+            if (LaneChart == null) return;
+            _rackChartMarkerA = LaneChart.TimeMarkerPosition(0);
+            _rackChartMarkerB = LaneChart.TimeMarkerPosition(1);
+            double lo, hi;
+            if (LaneChart.TryGetViewWindow(out lo, out hi) && hi > lo)
+            {
+                _rackChartViewMin = lo;
+                _rackChartViewMax = hi;
+                _rackChartStateSaved = true;
+            }
+            _rackChartStateSaved = _rackChartStateSaved
+                || _rackChartMarkerA.HasValue || _rackChartMarkerB.HasValue;
+        }
+
+        private void RestoreRackChartAfterEncoder()
+        {
+            if (_encLivePreviewTimer != null) _encLivePreviewTimer.Stop();
+            if (LaneChart == null) return;
+
+            // Encoder preview and rack preview share this chart. Merely calling
+            // ShowCapture on top of the encoder render is not sufficient: the
+            // chart retains encoder lane metadata, bands, and view-derived state.
+            // Detach that dataset, then rebuild the rack from its live model.
+            LaneChart.ClearProtocolGuide();
+            LaneChart.ClearLaneBadges();
+            LaneChart.CompactHiddenLanes = false;
+            LaneChart.ClearAll();
+            _previewSpanSeconds = 0.0;
+            _previewPaintedSpan = 0.0;
+            _previewPaintedSig = null;
+            _previewDirty = false;
+
+            // Run after the TabControl has committed the selected content and
+            // the chart has had a layout pass. This is deliberately a forced,
+            // model-derived Rack/Servo/DC/Stepper redraw, not a stale bitmap.
+            Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(delegate
+            {
+                if (LaneDock == null || LaneDock.SelectedIndex == 4 || LaneChart == null) return;
+                RenderPreviewCore(PreviewSignature());
+                if (_previewSpanSeconds <= 0.0) return;
+
+                if (_rackChartStateSaved)
+                {
+                    double lo = Math.Max(0.0, _rackChartViewMin);
+                    double hi = Math.Min(LaneChart.MaxViewSeconds, _rackChartViewMax);
+                    if (hi > lo) LaneChart.SetViewWindow(lo, hi, false);
+                    if (MarkerCheck != null && MarkerCheck.IsChecked == true)
+                    {
+                        if (_rackChartMarkerA.HasValue)
+                            LaneChart.AddTimeMarker(0, Math.Max(0.0, Math.Min(_rackChartMarkerA.Value, _previewSpanSeconds)));
+                        if (_rackChartMarkerB.HasValue)
+                            LaneChart.AddTimeMarker(1, Math.Max(0.0, Math.Min(_rackChartMarkerB.Value, _previewSpanSeconds)));
+                    }
+                }
+                _rackChartStateSaved = false;
                 RequestPreview();
             }));
         }

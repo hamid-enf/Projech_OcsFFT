@@ -203,6 +203,8 @@ namespace Enf.OcsFFT.App.Views
         private int[] _edgeCumulative;
         private int _edgeBuckets;
         private readonly Dictionary<string, ComboBox> _pinMapCombos = new Dictionary<string, ComboBox>();
+        private int _pinMapDefaultAnchorLane = -1;
+        private bool _remappingDefaultPins;
         // R106 (S17b4-04/S17b3-02, his V2 audit): the per-(capture, lane)
         // edge cache — the marker readout used to recompute Edges() on
         // EVERY marker move (O(N) per mouse move, then the old linear
@@ -224,6 +226,9 @@ namespace Enf.OcsFFT.App.Views
         // mutation (type, pins, options, instances, the marker lane)
         // re-decodes after this debounce; the capture path decodes at once.
         private readonly DispatcherTimer _autoDecodeTimer;
+        private long _lastLiveDecodeScheduleMs;
+        private const int LiveDecodeMaxSamples = 250000;
+        private const int LiveDecodeMaxRowsPerInstance = 8192;
         private readonly List<string> _rowSources = new List<string>();       // parallel to _decodeRows (the src column)
         private readonly List<string> _visibleSources = new List<string>();   // parallel to _visibleRows
         private static readonly Color[] InstancePalette = new Color[]
@@ -529,7 +534,7 @@ namespace Enf.OcsFFT.App.Views
             _autoDecodeTimer.Tick += delegate
             {
                 _autoDecodeTimer.Stop();
-                if (_capture == null) return;
+                if (_capture == null && !_liveRunning) return;
                 string summary = RunDecodersCore();
                 if (summary != null) HintText.Text = summary;
             };
@@ -3404,6 +3409,7 @@ namespace Enf.OcsFFT.App.Views
             }
             _liveRecord = new LiveRecord(SelectedBudgetBytes());
             _liveClock.Restart();
+            _lastLiveDecodeScheduleMs = -500;
             _liveStop = false;
             _liveDirty = false;
             _livePushedSamples = 0;
@@ -3649,6 +3655,7 @@ namespace Enf.OcsFFT.App.Views
         {
             if (_liveRecord == null) return;
             UpdateLiveText();
+            if (_liveDirty) ScheduleLiveAutoDecode();
             if (!_liveDirty) return;
             if (!_liveFollow)
             {
@@ -3969,9 +3976,10 @@ namespace Enf.OcsFFT.App.Views
         /// <summary>Rebuild the event capture + database (whole replacement):
         /// the logic capture bridged to UnifiedCapture, plus the decode
         /// output as typed events. Null capture clears.</summary>
-        private void RebuildTimeline(List<KeyValuePair<string, DecoderResult>> results)
+        private void RebuildTimeline(List<KeyValuePair<string, DecoderResult>> results, LogicCapture captureOverride = null)
         {
-            _eventCapture = _capture == null ? null : UnifiedCapture.FromLogic(_capture, "LA");
+            LogicCapture timelineSource = captureOverride ?? _capture;
+            _eventCapture = timelineSource == null ? null : UnifiedCapture.FromLogic(timelineSource, "LA");
             if (_eventCapture != null && results != null)
             {
                 // D-1: every stack instance's rows join the SAME event
@@ -4462,8 +4470,80 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnLaneChanged(object sender, SelectionChangedEventArgs e)
         {
+            RemapUneditedRequiredPinsToLaneAnchor();
             UpdateMarkerReadout();
-            ScheduleAutoDecode();   // D-3: the marker lane anchors the required-pin defaults
+            ScheduleAutoDecode();   // D-3: the marker lane anchors required-pin defaults
+        }
+
+        /// <summary>
+        /// Keep the explicit decoder pin map aligned with the marker lane only
+        /// for roles which still match the previous automatic consecutive-lane
+        /// defaults. A manually remapped role is left untouched. This makes
+        /// changing the primary lane from D0 actually move default SCK/MOSI,
+        /// TX/RX, etc. instead of merely moving the marker readout.
+        /// </summary>
+        private void RemapUneditedRequiredPinsToLaneAnchor()
+        {
+            int nextAnchor = Math.Max(0, LaneCombo != null ? LaneCombo.SelectedIndex : 0);
+            int previousAnchor = _pinMapDefaultAnchorLane;
+            _pinMapDefaultAnchorLane = nextAnchor;
+            if (_loadingEditor || previousAnchor < 0 || previousAnchor == nextAnchor
+                || DecoderCombo == null || DecoderCombo.SelectedIndex < 0
+                || DecoderCombo.SelectedIndex >= _decoders.Length)
+            {
+                return;
+            }
+
+            IDecoder decoder = _decoders[DecoderCombo.SelectedIndex];
+            DecoderPin[] pins = decoder.Pins;
+            if (pins == null || pins.Length == 0) return;
+
+            bool changed = false;
+            int requiredOffset = 0;
+            _remappingDefaultPins = true;
+            try
+            {
+                for (int i = 0; i < pins.Length; i++)
+                {
+                    if (!pins[i].Required) continue;
+                    ComboBox combo;
+                    if (!_pinMapCombos.TryGetValue(pins[i].Role, out combo) || combo == null)
+                    {
+                        requiredOffset++;
+                        continue;
+                    }
+
+                    int oldDefault = previousAnchor + requiredOffset;
+                    int newDefault = nextAnchor + requiredOffset;
+                    int selectedLane = combo.SelectedIndex - 1; // index 0 is unmapped
+                    bool stillDefault = oldDefault < ChannelCatalog.DigitalInputCount
+                        ? selectedLane == oldDefault
+                        : selectedLane < 0;
+                    if (stillDefault)
+                    {
+                        int targetIndex = newDefault < ChannelCatalog.DigitalInputCount
+                            ? newDefault + 1 : 0;
+                        if (combo.SelectedIndex != targetIndex)
+                        {
+                            combo.SelectedIndex = targetIndex;
+                            changed = true;
+                        }
+                    }
+                    requiredOffset++;
+                }
+            }
+            finally
+            {
+                _remappingDefaultPins = false;
+            }
+
+            if (changed && !_loadingEditor)
+            {
+                UpdateDecodeHint();
+                HarvestEditor();
+                RebuildDecoderTabs();
+                RefreshPageSummary();
+            }
         }
 
         private void UpdateMarkerReadout()
@@ -4607,9 +4687,21 @@ namespace Enf.OcsFFT.App.Views
 
         private void ScheduleAutoDecode()
         {
-            if (_loadingEditor || _autoDecodeTimer == null || _capture == null) return;
+            if (_loadingEditor || _autoDecodeTimer == null || (_capture == null && !_liveRunning)) return;
             _autoDecodeTimer.Stop();
             _autoDecodeTimer.Start();
+        }
+
+        /// <summary>Live decode is coalesced to at most 2 updates/second.
+        /// The newest real burst is copied only by RunDecodersCore; a dirty
+        /// stream never queues a backlog of UI decode work.</summary>
+        private void ScheduleLiveAutoDecode()
+        {
+            if (_loadingEditor || !_liveRunning || _liveRecord == null || _autoDecodeTimer == null) return;
+            long now = _liveClock.ElapsedMilliseconds;
+            if (now - _lastLiveDecodeScheduleMs < 500) return;
+            _lastLiveDecodeScheduleMs = now;
+            if (!_autoDecodeTimer.IsEnabled) _autoDecodeTimer.Start();
         }
 
         /// <summary>D-2 (his order — the real-time direction): the decode
@@ -4617,11 +4709,52 @@ namespace Enf.OcsFFT.App.Views
         /// appends the summary line), the button re-runs after a config
         /// change. Returns the one-line summary, or null when there is
         /// nothing to decode yet (the bail keeps its own hint).</summary>
+        private static DecoderResult OffsetDecoderResult(DecoderResult source, double offsetSeconds)
+        {
+            if (source == null || offsetSeconds == 0.0) return source;
+            var shifted = new DecoderResult { Error = source.Error };
+            foreach (string warning in source.Warnings) shifted.Warnings.Add(warning);
+            foreach (DecoderRow row in source.Rows)
+            {
+                shifted.Rows.Add(new DecoderRow(row.StartSeconds + offsetSeconds,
+                    row.EndSeconds + offsetSeconds, row.Kind, row.Text, row.Lane, row.Stream));
+            }
+            foreach (DecoderAnnotation annotation in source.Annotations)
+            {
+                shifted.Annotations.Add(new DecoderAnnotation(
+                    annotation.StartSeconds + offsetSeconds,
+                    annotation.EndSeconds + offsetSeconds,
+                    annotation.Lane, annotation.Label));
+            }
+            return shifted;
+        }
+
         private string RunDecodersCore()
         {
-            if (_capture == null)
+            LogicCapture decodeCapture = _liveRunning ? null : _capture;
+            bool liveSnapshot = false;
+            double liveTimeOffset = 0.0;
+            if (_liveRunning && _liveRecord != null)
             {
-                HintText.Text = "Capture a signal first — the decoder needs samples.";
+                uint[] words;
+                long heldCount;
+                lock (_liveGate)
+                {
+                    heldCount = _liveRecord.Count;
+                    words = _liveRecord.LatestContiguous(LiveDecodeMaxSamples);
+                }
+                if (words != null && words.Length > 1 && _liveRate > 0)
+                {
+                    int lanes = LogicLaws.LanesFor(_liveGroups);
+                    if (lanes < 1) lanes = LogicLaws.GroupHLanes;
+                    decodeCapture = new LogicCapture(words, _liveRate, lanes);
+                    liveTimeOffset = Math.Max(0.0, heldCount - words.Length) / _liveRate;
+                    liveSnapshot = true;
+                }
+            }
+            if (decodeCapture == null)
+            {
+                HintText.Text = "Capture or start Live first — the decoder needs real samples.";
                 return null;
             }
             HarvestEditor();   // D-1: the editor's panels + pin map -> the selected instance
@@ -4663,32 +4796,52 @@ namespace Enf.OcsFFT.App.Views
                 DecoderResult result;
                 try
                 {
-                    LogicCapture decodeTarget = _capture;
+                    LogicCapture decodeTarget = decodeCapture;
                     bool activityBounded = false;
-                    if (inst.DecoderIndex == 0 && _capture.SampleCount > 250000)
+                    if (inst.DecoderIndex == 0 && decodeCapture.SampleCount > 250000)
                     {
                         var prefix = new uint[250000];
-                        Array.Copy(_capture.Words, 0, prefix, 0, prefix.Length);
+                        Array.Copy(decodeCapture.Words, 0, prefix, 0, prefix.Length);
                         int[] clippedSeams = null;
-                        if (_capture.SegmentStarts != null)
+                        if (decodeCapture.SegmentStarts != null)
                         {
                             var seamSub = new List<int>();
-                            for (int si = 0; si < _capture.SegmentStarts.Length; si++)
+                            for (int si = 0; si < decodeCapture.SegmentStarts.Length; si++)
                             {
-                                int sv = _capture.SegmentStarts[si];
+                                int sv = decodeCapture.SegmentStarts[si];
                                 if (sv > 0 && sv < prefix.Length) seamSub.Add(sv);
                             }
                             clippedSeams = seamSub.ToArray();
                         }
-                        decodeTarget = new LogicCapture(prefix, _capture.SampleRateHz, _capture.LaneCount)
+                        decodeTarget = new LogicCapture(prefix, decodeCapture.SampleRateHz, decodeCapture.LaneCount)
                         {
-                            SegmentLength = _capture.SegmentLength,
-                            SegmentOffset = _capture.SegmentOffset,
+                            SegmentLength = decodeCapture.SegmentLength,
+                            SegmentOffset = decodeCapture.SegmentOffset,
                             SegmentStarts = clippedSeams
                         };
                         activityBounded = true;
                     }
                     result = decoder.Decode(decodeTarget, inst.Config);
+                    if (liveSnapshot && result != null)
+                    {
+                        bool clippedLiveRows = result.Rows.Count > LiveDecodeMaxRowsPerInstance;
+                        bool clippedLiveBands = result.Annotations.Count > LiveDecodeMaxRowsPerInstance;
+                        if (clippedLiveRows)
+                        {
+                            result.Rows.RemoveRange(0, result.Rows.Count - LiveDecodeMaxRowsPerInstance);
+                        }
+                        if (clippedLiveBands)
+                        {
+                            result.Annotations.RemoveRange(0, result.Annotations.Count - LiveDecodeMaxRowsPerInstance);
+                        }
+                        if (clippedLiveRows || clippedLiveBands)
+                        {
+                            result.Warnings.Add("Live display kept the newest "
+                                + LiveDecodeMaxRowsPerInstance.ToString(CultureInfo.InvariantCulture)
+                                + " rows/annotations for responsiveness");
+                        }
+                        result = OffsetDecoderResult(result, liveTimeOffset);
+                    }
                     if (activityBounded && result != null)
                     {
                         result.Warnings.Add("Activity scan bounded to first 250,000 samples for deep-record UI responsiveness");
@@ -4777,7 +4930,7 @@ namespace Enf.OcsFFT.App.Views
             RebuildDecodeTable();
             ExportDecodeButton.IsEnabled = _decodeRows.Count > 0;
             LaneChart.SetDecoderBands(allBands);
-            RebuildTimeline(timeline);
+            RebuildTimeline(timeline, liveSnapshot ? decodeCapture : null);
             RefreshPageSummary();   // R123: the selected page's summary re-reads its own result
             return "Decoded " + okCount.ToString(CultureInfo.InvariantCulture)
                 + " instance(s)" + (failCount > 0 ? " · " + failCount.ToString(CultureInfo.InvariantCulture) + " error(s)" : "")
@@ -4787,6 +4940,10 @@ namespace Enf.OcsFFT.App.Views
                     : "")
                 + " · " + summary.ToString()
                 + _decodeRows.Count.ToString("N0", CultureInfo.InvariantCulture) + " rows total"
+                + (liveSnapshot
+                    ? " · Live latest contiguous " + decodeCapture.SampleCount.ToString("N0", CultureInfo.InvariantCulture)
+                      + " samples at " + FormatRate((int)decodeCapture.SampleRateHz)
+                    : "")
                 + " (one band colour per instance; errors stay red)";
         }
 
@@ -4978,6 +5135,7 @@ namespace Enf.OcsFFT.App.Views
             DecoderInstanceCfg inst = _selectedInstance >= 0 && _selectedInstance < _instances.Count
                 ? _instances[_selectedInstance] : null;
             int lane = Math.Max(0, LaneCombo.SelectedIndex);
+            _pinMapDefaultAnchorLane = lane;
             DecoderPin[] pins = decoder.Pins;
             var dimBrush = TryFindResource("Brush.TextDim") as System.Windows.Media.Brush;
             if (pins == null || pins.Length == 0)
@@ -5023,7 +5181,12 @@ namespace Enf.OcsFFT.App.Views
                         selected = stored.Value + 1;   // the instance's own mapping wins
                     }
                     combo.SelectedIndex = selected;
-                    combo.SelectionChanged += delegate { UpdateDecodeHint(); OnPageSettingChanged(null, null); };   // R123: pins write the instance live (and retitle its tab)
+                    combo.SelectionChanged += delegate
+                    {
+                        if (_remappingDefaultPins) return;
+                        UpdateDecodeHint();
+                        OnPageSettingChanged(null, null);
+                    };   // R123: pins write the instance live (and retitle its tab)
                     _pinMapCombos[role] = combo;
                     PinMapPanel.Children.Add(combo);
                 }
