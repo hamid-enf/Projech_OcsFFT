@@ -105,7 +105,16 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             DecodeList.Items.Clear();
-            List<CanDecodedSignal> rows = CanDecoder.DecodeFrame(_database, id, data);
+            List<CanDecodedSignal> rows;
+            try
+            {
+                rows = CanDecoder.DecodeFrame(_database, id, data);
+            }
+            catch (ArgumentException ex)
+            {
+                SetStatus("INVALID - " + ex.Message, FailBrush);
+                return;
+            }
             if (rows == null)
             {
                 SetStatus("id 0x" + id.ToString("X8") + " is not in the database "
@@ -152,6 +161,7 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             LogList.Items.Clear();
+            _logFrames.Clear();
             int ok = 0, unknown = 0, skipped = 0;
             for (int i = 0; i < lines.Length; i++)
             {
@@ -176,6 +186,12 @@ namespace Enf.OcsFFT.App.Views
                     if (double.TryParse(parts[0], NumberStyles.Float,
                         CultureInfo.InvariantCulture, out explicitTime))
                     {
+                        if (double.IsNaN(explicitTime) || double.IsInfinity(explicitTime) || explicitTime < 0)
+                        {
+                            AddLogRow(i + 1, "?", "", "", "SKIPPED - invalid timestamp");
+                            skipped++;
+                            continue;
+                        }
                         timeSeconds = explicitTime;
                         idIndex = 1;
                     }
@@ -198,15 +214,27 @@ namespace Enf.OcsFFT.App.Views
                     skipped++;
                     continue;
                 }
+                CanMessage message;
+                _database.TryGetMessage(id, out message);
+                List<CanDecodedSignal> rows;
+                try
+                {
+                    rows = CanDecoder.DecodeFrame(_database, id, data);
+                }
+                catch (ArgumentException ex)
+                {
+                    AddLogRow(i + 1, "0x" + id.ToString("X8"), "", "",
+                        "SKIPPED - " + ex.Message);
+                    skipped++;
+                    continue;
+                }
+                // Only frames the timeline can reproduce are retained.
                 _logFrames.Add(new CanLogFrame
                 {
                     TimeSeconds = timeSeconds,
                     Id = id,
                     Data = data
                 });
-                CanMessage message;
-                _database.TryGetMessage(id, out message);
-                List<CanDecodedSignal> rows = CanDecoder.DecodeFrame(_database, id, data);
                 if (rows == null)
                 {
                     AddLogRow(i + 1, "0x" + id.ToString("X8"),

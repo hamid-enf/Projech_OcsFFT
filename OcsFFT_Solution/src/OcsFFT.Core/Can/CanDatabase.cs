@@ -12,7 +12,8 @@
 // Metadata blocks (VERSION / NS_ / BS_ / BU_ / CM_ / BA_) are skipped
 // by design. MULTIPLEXED signals (the M/m markers) are REFUSED with a
 // line-numbered error \u2014 an honest 'not supported yet', never a wrong
-// decode. Every parse error carries its line number.
+// decode. Extended SG_MUL_VAL_ multiplexing is also refused, not skipped
+// as metadata. Every parse error carries its line number.
 // Goldens mirrored in Python BEFORE this code (the J1939 EEC1 fixture).
 // =====================================================================
 
@@ -109,6 +110,13 @@ namespace Enf.OcsFFT.Core.Can
                     {
                         ParseValueTable(database, line);
                     }
+                    else if (line.StartsWith("SG_MUL_VAL_ ", StringComparison.Ordinal)
+                        || line.StartsWith("SG_MUL_VAL_\t", StringComparison.Ordinal))
+                    {
+                        // This is signal semantics, not ignorable metadata.
+                        // Silently dropping it can activate the wrong branch.
+                        throw new ArgumentException("extended multiplexing (SG_MUL_VAL_) is not supported yet");
+                    }
                     // else: metadata (VERSION/NS_/BS_/BU_/CM_/BA_) - skipped
                 }
                 catch (Exception ex)
@@ -196,11 +204,15 @@ namespace Enf.OcsFFT.Core.Can
                 throw new ArgumentException("bad signal type '" + dtype
                     + "' (expected e.g. @1+ or @0-)");
             }
-            if (start < 0 || length < 1 || start + length > 64)
-            {
-                throw new ArgumentException("signal " + namePart + " spans "
-                    + start + "+" + length + " bits - outside a CAN frame");
-            }
+            if (start < 0 || start >= current.Length * 8 || length < 1 || length > 64)
+                throw new ArgumentException("signal " + namePart + " has an invalid start or width");
+            // DBC Motorola start numbers the MSB in sawtooth byte order,
+            // so start+length is not a valid bounds check in that case.
+            int linearStart = dtype[0] == '1' ? start
+                : (start / 8) * 8 + (7 - start % 8);
+            if (linearStart + length > current.Length * 8)
+                throw new ArgumentException("signal " + namePart + " reaches outside the "
+                    + current.Length + "-byte frame");
             int closeParen = rest.IndexOf(')');
             if (closeParen < 0)
             {

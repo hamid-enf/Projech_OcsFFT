@@ -270,6 +270,7 @@ namespace Enf.OcsFFT.Core
             RunCase("The I2C/SPI packet builders - the round trips (R196)", PacketPatternTests.Run);
             Area("CAN bus");
             RunCase("Can/DBC + decode (E4.3)", CanTests.Run);
+            RunCase("Can/DBC 64-bit and bounds", Can64Tests.Run);
             RunCase("Can/Event DB bridge (E4.3)", CanEventBridgeTests.Run);
             RunCase("CAN from lanes - the wire-level bridge (E4.7)", CanWireTests.Run);
             RunCase("CAN FD from lanes - the two-rate wire decoder (R192)", CanFdWireDecoderTests.Run);

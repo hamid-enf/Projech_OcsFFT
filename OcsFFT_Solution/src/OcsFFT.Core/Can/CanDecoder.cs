@@ -8,6 +8,8 @@
 //   label = the VAL_ table entry when one exists (else null)
 // A frame shorter than the message's DLC is REFUSED; bytes beyond the
 // DLC are ignored (logs sometimes pad - documented, never silent).
+// Unsigned raw values above Int64.MaxValue are refused because the existing
+// public RawValue field is signed. VAL_ keys remain int-sized.
 // An id missing from the database decodes to NULL - an honest
 // "not in the database", never a guess.
 // =====================================================================
@@ -50,8 +52,11 @@ namespace Enf.OcsFFT.Core.Can
             foreach (CanSignal signal in message.Signals)
             {
                 long raw = ExtractRaw(data, message.Length, signal);
-                string label;
-                signal.Choices.TryGetValue((int)raw, out label);
+                // VAL_ keys are int-sized. Do not truncate a wider raw
+                // value and accidentally alias a different enum label.
+                string label = null;
+                if (raw >= int.MinValue && raw <= int.MaxValue)
+                    signal.Choices.TryGetValue((int)raw, out label);
                 rows.Add(new CanDecodedSignal
                 {
                     SignalName = signal.Name,
@@ -77,23 +82,27 @@ namespace Enf.OcsFFT.Core.Can
 
         private static long ExtractRaw(byte[] data, int dlc, CanSignal signal)
         {
-            long value = 0;
+            if (signal.StartBit < 0 || signal.BitLength < 1 || signal.BitLength > 64)
+                throw new ArgumentException("signal " + signal.Name
+                    + " needs a non-negative start and 1..64 bits");
+            if (dlc <= 0 || (long)signal.StartBit >= (long)dlc * 8)
+                throw new ArgumentException("signal " + signal.Name
+                    + " starts outside the " + dlc + "-byte frame");
+            ulong value = 0;
             if (signal.IsIntel)
             {
                 for (int i = 0; i < signal.BitLength; i++)
                 {
-                    int bit = signal.StartBit + i;
+                    long bit = (long)signal.StartBit + i;
                     if (bit / 8 >= dlc)
                     {
                         throw new ArgumentException("signal " + signal.Name
                             + " reaches byte " + bit / 8 + " - outside the "
                             + dlc + "-byte frame");
                     }
-                    // CS0675-clean: no sign-extended casts - set bits via
-                    // the 1L constant instead of casting an int to long.
-                    if (((data[bit / 8] >> (bit % 8)) & 1) != 0)
+                    if (((data[(int)(bit / 8)] >> (int)(bit % 8)) & 1) != 0)
                     {
-                        value |= 1L << i;
+                        value |= 1UL << i;
                     }
                 }
             }
@@ -101,11 +110,11 @@ namespace Enf.OcsFFT.Core.Can
             {
                 // Motorola sawtooth: the start bit names the MSB within
                 // its byte; linearize to a big-endian MSB-first stream.
-                int linear = (signal.StartBit / 8) * 8
+                long linear = ((long)signal.StartBit / 8) * 8
                     + (7 - signal.StartBit % 8);
                 for (int i = 0; i < signal.BitLength; i++)
                 {
-                    int bit = linear + i;
+                    long bit = linear + i;
                     if (bit / 8 >= dlc)
                     {
                         throw new ArgumentException("signal " + signal.Name
@@ -113,17 +122,28 @@ namespace Enf.OcsFFT.Core.Can
                             + dlc + "-byte frame");
                     }
                     value <<= 1;
-                    if (((data[bit / 8] >> (7 - bit % 8)) & 1) != 0)
+                    if (((data[(int)(bit / 8)] >> (7 - (int)(bit % 8))) & 1) != 0)
                     {
-                        value |= 1L;
+                        value |= 1UL;
                     }
                 }
             }
-            if (signal.IsSigned && value >= (1L << (signal.BitLength - 1)))
+            if (signal.IsSigned)
             {
-                value -= 1L << signal.BitLength;
+                // In C# a shift by 64 is masked to a shift by zero. Handle
+                // a full-width signed signal directly instead of subtracting
+                // (1L << 64), and sign-extend narrower signals explicitly.
+                if (signal.BitLength < 64
+                    && (value & (1UL << (signal.BitLength - 1))) != 0)
+                    value |= ulong.MaxValue << signal.BitLength;
+                return unchecked((long)value);
             }
-            return value;
+            // RawValue is a long in the existing public API. Refuse values
+            // it cannot represent rather than returning a negative reading.
+            if (value > long.MaxValue)
+                throw new ArgumentException("signal " + signal.Name
+                    + " has an unsigned raw value beyond Int64.MaxValue");
+            return (long)value;
         }
     }
 }

@@ -8579,3 +8579,9 @@ CURRENT.
 ### ادامهٔ ۲۰۲۶-۱۰-۲۷ — پایهٔ آزمایشی هرم پوششی
 
 یک index عددی snapshot-only در Core افزوده شد: بلوک پایهٔ ۱۶ نمونه، سطوح دوتایی، min/max دقیق برای بازهٔ نیمه‌باز، علامت دادهٔ غیرمتناهی و buffer قابل استفادهٔ مجدد. این کد هنوز incremental، seam-aware یا متصل به acquisition/نمودار نیست و SciChart تغییر نکرده است. ownership دادهٔ borrowed به caller وابسته است؛ snapshot کپی می‌خواهد. آزمون محدود C# با این کلاس **588/0**، و oracle مستقل **11,000 بازه / 241,872 bucket** پاس شد. اجرای مصنوعی ۵M/۵۰M، هزینهٔ build، حافظه، p50/p95/p99، بیشینه و دستور تکرار در [`ENVELOPE_PYRAMID_PROBE.md`](ENVELOPE_PYRAMID_PROBE.md) ثبت‌اند؛ در یک viewport حداکثر 0.6856 ms بود. نه UI/render و نه هدف زیر 0.5 ms فاز ۳ پذیرفته نشده‌اند.
+
+### ادامهٔ ۲۰۲۶-۱۰-۲۷ — خطای ۶۴‌بیتی DBC
+
+یک probe روی کد واقعی نشان داد سیگنال signed 64-bit با مقدار ۵ قبلاً ۴، مقدار −۱ را −۲ و حداقل signed را حداکثر نشان می‌داد؛ unsigned بالاتر از `Int64.MaxValue` نیز منفی دیده می‌شد. استخراج و sign-extension اصلاح شد و unsigned خارج ظرفیت API به‌جای مقدار نادرست صریحاً رد می‌شود. bounds موتورولا مطابق numbering و طول پیام، و alias اشتباه جدول `VAL_` نیز اصلاح شد. `SG_MUL_VAL_` واقعی دیگر به‌عنوان metadata بی‌صدا نادیده گرفته نمی‌شود و با خطا رد می‌شود؛ اعلام صرف آن در `NS_` مجاز است. UI خطای frame را نشان می‌دهد، frame نامعتبر را وارد timeline نمی‌کند و load دوباره log را جایگزین می‌کند.
+
+شواهد: harness محدود مشترک **611/0**؛ oracle مستقل `BigInteger` برای **12,800** fixture و هر دو endian پاس؛ self-test محدود CAN شامل موارد قبلی و جدید **23/0**؛ probe متدهای UI با کنترل و dialog ساختگی **5/0**. اینها Windows/WPF، CAN واقعی یا تکمیل فاز ۴ نیستند. multiplex، CAN-FD DBC، live watch و unsigned ۶۴‌بیتِ خارج ظرفیت API بازند؛ دستور بازتولید و محدودیت‌ها در [`CAN_DBC_LIMITS.md`](CAN_DBC_LIMITS.md) است.
