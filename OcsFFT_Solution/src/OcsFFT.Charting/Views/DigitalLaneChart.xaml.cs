@@ -2913,6 +2913,41 @@ namespace Enf.OcsFFT.Charting.Views
         private TextBlock _hoverText;
         private Canvas _hoverCanvas;   // D-5: the cycle arrows (double-headed, per run)
 
+        /// <summary>Average complete digital periods around the cursor. A single
+        /// period is quantized to an integer number of samples (e.g. 16 or 17
+        /// samples at 10 MS/s near 600 kHz); averaging many periods recovers the
+        /// long-term rate without pretending the individual edge samples were fractional.</summary>
+        private bool TryMeasureAverageCycles(int lane, int risingStart, int searchStart,
+            int searchEnd, int captureSegmentStart, out int cycles, out double highSamples,
+            out double lowSamples)
+        {
+            cycles = 0;
+            highSamples = 0.0;
+            lowSamples = 0.0;
+            if (_retainedWords == null || lane < 0 || lane >= LaneCount
+                || risingStart <= captureSegmentStart || risingStart < searchStart
+                || risingStart >= searchEnd
+                || LevelOf(_retainedWords[risingStart - 1], lane) != 0
+                || LevelOf(_retainedWords[risingStart], lane) != 1) return false;
+            int cursor = risingStart;
+            const int MaxAverageCycles = 64;
+            while (cycles < MaxAverageCycles && cursor < searchEnd)
+            {
+                if (LevelOf(_retainedWords[cursor], lane) != 1) break;
+                int highEnd = cursor + 1;
+                while (highEnd < searchEnd && LevelOf(_retainedWords[highEnd], lane) == 1) highEnd++;
+                if (highEnd >= searchEnd) break;
+                int lowEnd = highEnd;
+                while (lowEnd < searchEnd && LevelOf(_retainedWords[lowEnd], lane) == 0) lowEnd++;
+                if (lowEnd >= searchEnd) break;
+                highSamples += highEnd - cursor;
+                lowSamples += lowEnd - highEnd;
+                cycles++;
+                cursor = lowEnd;
+            }
+            return cycles > 0 && highSamples + lowSamples > 0.0;
+        }
+
         private void OnChartHover(object sender, MouseEventArgs e)
         {
             if (_hoverBox == null || _retainedWords == null || _retainedWords.Length == 0
@@ -3009,14 +3044,34 @@ namespace Enf.OcsFFT.Charting.Views
             double period = (!seamClipped && (tHigh + tLow) > 0.0)
                 ? (tHigh + tLow) : 0.0;
             double duty = period > 0 ? tHigh / period * 100.0 : 0.0;
+            int avgCycles = 0;
+            double avgHighSamples = 0.0, avgLowSamples = 0.0;
+            int risingStart = level == 1 ? sLeft : sRight;
+            // Keep hover work within the same bounded window used by the
+            // single-cycle walk; a slow/irregular lane must not scan millions
+            // of retained samples on every pointer move.
+            int averageStart = Math.Max(segStart, leftBound);
+            int averageEnd = Math.Min(segEnd, rightBound);
+            bool hasAverage = !seamClipped && TryMeasureAverageCycles(lane, risingStart,
+                averageStart, averageEnd, segStart, out avgCycles, out avgHighSamples, out avgLowSamples);
+            double avgPeriod = hasAverage
+                ? (avgHighSamples + avgLowSamples) / _retainedRate : 0.0;
+            double avgDuty = hasAverage
+                ? avgHighSamples / (avgHighSamples + avgLowSamples) * 100.0 : duty;
+            double oneSampleStepPercent = hasAverage
+                ? 100.0 / (avgHighSamples + avgLowSamples) : 0.0;
 
             string decoderText = DecoderTextAt(lane, xSec);
             _hoverText.Text = "D" + lane.ToString(System.Globalization.CultureInfo.InvariantCulture)
                 + " · " + level
                 + "\nT₁ " + SiSeconds(tHigh) + " · T₀ " + SiSeconds(tLow)
-                + (period > 0 ? " · T " + SiSeconds(period) : "")
-                + (period > 0 ? " · f " + SiHz(1.0 / period) : "")
-                + (period > 0 ? " · duty " + duty.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + " %" : "")
+                + (period > 0 ? " · T(single) " + SiSeconds(period) : "")
+                + (avgPeriod > 0 ? " · f avg " + SiHz(1.0 / avgPeriod)
+                    + " (" + avgCycles.ToString(System.Globalization.CultureInfo.InvariantCulture) + " cyc)"
+                    : (period > 0 ? " · f " + SiHz(1.0 / period) : ""))
+                + (period > 0 ? " · " + (hasAverage ? "duty avg " : "duty ")
++                    + avgDuty.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + " %" : "")
+                + (oneSampleStepPercent > 0 ? " · single-cycle bin ~" + oneSampleStepPercent.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + "%" : "")
                 + (seamClipped ? " · [burst seam]" : "")
                 + (decoderText.Length > 0 ? "\nDecode: " + decoderText : "")
                 + "\nt " + SiSeconds(Math.Max(0, xSec - _retainedT0)) + " from capture start";

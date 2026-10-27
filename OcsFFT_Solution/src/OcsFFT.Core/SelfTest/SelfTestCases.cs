@@ -11356,6 +11356,28 @@ namespace Enf.OcsFFT.Core
                 "R193: SPI sample-quality warning marks <8 samples/SCLK and clears at 10x, without changing decoded bytes",
                 string.Join(" · ", sparseSpi.Warnings.ToArray()));
 
+            // R194: reproduce the reported 250 kHz SCLK at 1 MS/s (4
+            // samples/clock), then double the capture density without changing
+            // the wire's physical timing. The decoder must retain both words.
+            uint[] spi250k = BuildSpiStream(new[] { 0xA5 }, new[] { 0x3C }, 0, 0, 2);
+            DecoderResult at1Ms = spi.Decode(new LogicCapture(spi250k, 1000000.0, 10), config);
+            var spi250k2x = new uint[spi250k.Length * 2];
+            for (int sample = 0; sample < spi250k.Length; sample++)
+            {
+                spi250k2x[sample * 2] = spi250k[sample];
+                spi250k2x[sample * 2 + 1] = spi250k[sample];
+            }
+            DecoderResult at2Ms = spi.Decode(new LogicCapture(spi250k2x, 2000000.0, 10), config);
+            bool highRateWarning = at2Ms.Warnings.Exists(delegate(string warning)
+            { return warning.IndexOf("SPI sampling is sparse", StringComparison.Ordinal) >= 0; });
+            SelfTest.Check(at1Ms.Error == null && at1Ms.Rows.Count == 2
+                && at1Ms.Rows[0].Text == "0xA5" && at1Ms.Rows[1].Text == "0x3C"
+                && at2Ms.Error == null && at2Ms.Rows.Count == 2
+                && at2Ms.Rows[0].Text == at1Ms.Rows[0].Text
+                && at2Ms.Rows[1].Text == at1Ms.Rows[1].Text && !highRateWarning,
+                "R194: 250 kHz SPI decodes identically at 1 MS/s and 2 MS/s (4 vs 8 samples/clock)",
+                at2Ms.Error ?? ("1 MS/s rows=" + at1Ms.Rows.Count + ", 2 MS/s rows=" + at2Ms.Rows.Count));
+
             // ---- R81 (S17a4-01, his V2 audit): the row's OWN lane --------
             // Full-duplex SPI decodes MOSI and MISO at the SAME
             // StartSeconds; the adapter's old time-keyed map (first-wins)
@@ -11690,28 +11712,31 @@ namespace Enf.OcsFFT.Core
         }
 
         /// <summary>
-        /// One CS-low SPI frame (100 kHz at 1 MS/s = 10 samples per clock).
+        /// One CS-low SPI frame (default: 100 kHz at 1 MS/s = 10 samples per
+        /// clock). The optional half-period allows exact sparse-rate fixtures.
         /// Clock: CPHA=0 toggles right after CS assert; CPHA=1 starts with
         /// the classic half period at the idle level. Data: CPHA=0 changes
         /// on trailing edges, CPHA=1 on leading edges (the drive rules).
         /// </summary>
-        private static uint[] BuildSpiStream(int[] mosiBytes, int[] misoBytes, int cpol, int cpha)
+        private static uint[] BuildSpiStream(int[] mosiBytes, int[] misoBytes, int cpol,
+            int cpha, int halfPeriodSamples = 5)
         {
             int nb = Math.Max(mosiBytes == null ? 0 : mosiBytes.Length,
                 misoBytes == null ? 0 : misoBytes.Length);
             var clock = new List<int>();
             if (cpha == 1)
             {
-                for (int i = 0; i < 5; i++) clock.Add(cpol);
+                for (int i = 0; i < halfPeriodSamples; i++) clock.Add(cpol);
             }
             int active = 1 - cpol;
             for (int m = 0; m < 8 * nb; m++)
             {
-                for (int i = 0; i < 5; i++) clock.Add(active);
-                for (int i = 0; i < 5; i++) clock.Add(1 - active);
+                for (int i = 0; i < halfPeriodSamples; i++) clock.Add(active);
+                for (int i = 0; i < halfPeriodSamples; i++) clock.Add(1 - active);
             }
 
-            const int idle = 10, gap = 5, tail = 10;
+            int idle = 2 * halfPeriodSamples, gap = halfPeriodSamples;
+            int tail = 2 * halfPeriodSamples;
             int lo0 = idle + gap;
             int lo1 = lo0 + clock.Count;
             int total = lo1 + gap + tail;

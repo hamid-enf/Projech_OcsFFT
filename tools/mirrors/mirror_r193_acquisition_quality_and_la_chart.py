@@ -17,6 +17,10 @@ def track_rows(track_ids):
     return slots, len(slots)
 
 
+def average_rate(periods, sample_rate):
+    return sample_rate * len(periods) / sum(periods)
+
+
 def main():
     assert samples_per_clock([4] * 12) == 4
     assert samples_per_clock([8] * 12) == 8
@@ -25,6 +29,13 @@ def main():
     two, n2 = track_rows([0, 1, 0, 1])
     assert n1 == 1 and one[0] == 0
     assert n2 == 2 and two[0] == 0 and two[1] == 1
+    # At 10 MS/s a 600 kHz period is 16.667 samples: a one-cycle readout
+    # alternates between 625 kHz and 588.235 kHz, while three-cycle average
+    # recovers 600 kHz (the exact symptom reported on the bench).
+    periods = [16, 17, 17]
+    assert 10_000_000 / periods[0] == 625_000
+    assert abs(10_000_000 / periods[1] - 588_235.294) < 0.01
+    assert average_rate(periods, 10_000_000) == 600_000
 
     xaml = (ROOT / "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml").read_text(encoding="utf-8-sig")
     ui = (ROOT / "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs").read_text(encoding="utf-8-sig")
@@ -44,8 +55,10 @@ def main():
         assert token in ui, token
     assert "samplesPerClock < 8.0" in spi and "8 or more are recommended" in spi
     assert "R193: SPI sample-quality warning" in tests
+    assert "R194: 250 kHz SPI decodes identically at 1 MS/s and 2 MS/s" in tests
+    assert "halfPeriodSamples = 5" in tests
 
-    for token in ("public readonly int Track", "_decoderTrackSlots", "DrawDecoderBoundaries",
+    for token in ("TryMeasureAverageCycles", "f avg ", "single-cycle bin ~", "public readonly int Track", "_decoderTrackSlots", "DrawDecoderBoundaries",
                   "StrokeDashArray = new DoubleCollection { 3.0, 2.0 }", "labelMinPx", "rowPixels >= 11.0"):
         assert token in chart, token
     assert "isError, bandTrack, decoder.Name" in ui
