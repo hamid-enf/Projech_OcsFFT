@@ -6880,6 +6880,9 @@ namespace Enf.OcsFFT.App.Views
         private void ApplyDecoderGuideOptions()
         {
             if (LaneChart == null) return;
+            // This editor owns visibility per instance. Keep the compatible
+            // chart-wide gates open so they cannot override those choices.
+            LaneChart.SetDecoderGuideOptions(true, true, true);
             var options = new List<Enf.OcsFFT.Charting.Views.DecoderGuideOptions>(_instances.Count);
             foreach (DecoderInstanceCfg inst in _instances)
                 options.Add(new Enf.OcsFFT.Charting.Views.DecoderGuideOptions(
