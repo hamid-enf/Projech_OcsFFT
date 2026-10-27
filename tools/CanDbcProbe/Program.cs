@@ -1,10 +1,52 @@
 // Seeded independent BigInteger oracle for the actual classic DBC code.
 using System;
 using System.Numerics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
 using Enf.OcsFFT.Core.Can;
 internal static class CanBitOracle
 {
-    static void Main()
+    static int Main(string[] args)
+    {
+        if (args.Length == 2 && args[0] == "--mux-stdin") return MuxStdin(args[1]);
+        if (args.Length != 0)
+        {
+            Console.Error.WriteLine("Usage: CanDbcProbe [--mux-stdin <dbc-file>]");
+            return 2;
+        }
+        CheckBitOracle();
+        return 0;
+    }
+
+    // Small line-oriented adapter for the optional independent cantools oracle.
+    private static int MuxStdin(string path)
+    {
+        try
+        {
+            CanDatabase db = CanDatabase.Parse(File.ReadAllText(path));
+            string line;
+            while ((line = Console.ReadLine()) != null)
+            {
+                if ((line.Length & 1) != 0) throw new ArgumentException("hex input has odd length");
+                var data = new byte[line.Length / 2];
+                for (int i = 0; i < data.Length; i++)
+                    data[i] = byte.Parse(line.Substring(2 * i, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+                var rows = CanDecoder.DecodeFrame(db, 16, data);
+                if (rows == null) throw new ArgumentException("oracle fixture lacks message 16");
+                Console.WriteLine(string.Join(",", rows.OrderBy(x => x.SignalName, StringComparer.Ordinal)
+                    .Select(x => x.SignalName + "=" + x.RawValue.ToString(CultureInfo.InvariantCulture))));
+            }
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ex.Message);
+            return 1;
+        }
+    }
+
+    private static void CheckBitOracle()
     {
         var random = new Random(125912);
         int total = 0, refused = 0;

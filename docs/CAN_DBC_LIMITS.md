@@ -25,12 +25,29 @@ a new log is loaded.
 This UI behavior was exercised only through extracted methods and fake
 controls/dialogs, **not** in a Windows/WPF build.
 
-Both standard multiplex markers `M`/`mN` and actual extended
-`SG_MUL_VAL_ ...` statements are still explicitly refused. Merely declaring
-`SG_MUL_VAL_` in an `NS_` list is not a multiplex statement. Classic message
-payloads remain limited to eight bytes; CAN-FD DBC/live watch, full unsigned
-64-bit raw representation, multiplex decoding and broader DBC grammar remain
-open. The separate wire decoder is not evidence of DBC/CAN-FD completion.
+## Simple multiplexing (Phase 4.1, partial)
+
+A classic message can now contain one selector `M`, zero or more exact-value
+`mN` variants, and ordinary signals. The selector may appear after the variants;
+it is decoded first. Only branches whose non-negative decimal `N` equals the
+selector's decoded raw value are emitted. Common signals and the selector are
+always emitted; an unlisted selector value emits **only** those. An inactive
+branch is not extracted at all. Both Intel and Motorola bit ordering and signed
+selector fields are supported. For a signed selector, a negative raw value
+matches no `mN` branch. Selector scale must currently be 1 and offset 0; a
+selector needing other scaling is explicitly refused rather than guessed.
+
+Orphan variants, duplicate selectors/names, impossible `mN` values, identifiers
+above `Int64.MaxValue`, nested `mNM` and actual extended `SG_MUL_VAL_ ...`
+statements are refused. Actual `SIG_VALTYPE_ ...` statements are also refused
+(even explicit integer type 0), so an IEEE-float signal is not misread as an
+integer. Namespace declarations without arguments remain accepted. These are
+intentional subset limits, not full DBC support.
+
+Classic message payloads remain limited to eight bytes; extended multiplexing,
+CAN-FD DBC/live watch, full unsigned 64-bit raw representation and broader DBC
+grammar remain open. The separate wire decoder is not evidence of
+DBC/CAN-FD completion.
 
 ## Reproducible probe
 
@@ -48,3 +65,23 @@ Linux/.NET Core 3.1 limited harness it passed **12,800/12,800**, including
 cases passed **23/23** in that harness. The extracted UI/fake-control checks
 passed **5/5**; no Windows full self-test, physical CAN bus or board test was
 performed.
+
+### Optional independent mux comparison
+
+In addition to the built-in self-test, an optional comparison against `cantools`
+constructs its own DBC fixtures and compares 16,000 frame results for all 16
+selector/data endian and signedness combinations. It requires a .NET 10 SDK
+and the optional Python dependency (tested with `cantools==45.1.0`):
+
+```text
+dotnet build tools/CanDbcProbe -c Release
+python -m pip install cantools==45.1.0
+python tools/CanDbcProbe/compare_cantools.py dotnet tools/CanDbcProbe/bin/Release/net10.0/CanDbcProbe.dll
+```
+
+The local Linux/.NET Core 3.1 harness compiled the actual parser/decoder: the
+independent comparison passed **16,000/16,000**, the full CAN section of a
+synthetic Core self-test passed **81/81**, and extracted UI methods with fake
+controls passed **9/9**. These are not a Windows/WPF build, live CAN, or board
+test. The reproducible manual fixture is `docs/fixtures/simple_mux.dbc`; the
+corresponding numbered card is in [`TEST_QUEUE.md`](TEST_QUEUE.md).

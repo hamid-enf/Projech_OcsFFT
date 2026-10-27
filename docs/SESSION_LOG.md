@@ -8593,3 +8593,11 @@ CURRENT.
 harness محدود با کد واقعی و fake/fixture شامل LA/session، DBC و CAN/CAN-FD سنتزی، pyramid و تست‌های موجود single/three-phase، کارایی، profiler و محدودیت‌های هارمونیکی **722/0** شد؛ این به‌معنای تکمیل switching-power suite یا تست سخت‌افزاری نیست. آخرین اجرای جامع static روی snapshot قبل از کشف خطای build متوقف شد؛ نتیجهٔ نهایی باید جداگانه پس از اجرای کامل روی snapshot جدید ثبت شود.
 
 همان probe هرم با گزینهٔ بازتولیدپذیر `--exhaustive` اکنون تمام بازه‌های نیمه‌باز برای طول‌های ۰ تا ۶۵ و budgetهای ۱ تا ۱۶ را با oracle مستقیم مقایسه می‌کند: **801,856 بازه / 4,184,222 bucket** پاس. این فقط درستی عددی نمونهٔ کوچک است، نه benchmark یا تست رندر.
+
+### ادامهٔ ۲۰۲۶-۱۰-۲۷ — multiplex سادهٔ DBC و نتایج گسترده‌تر
+
+در Core برای یک selector از نوع `M` و شاخه‌های دقیق `mN`، تنها شاخهٔ فعال همراه سیگنال‌های مشترک و selector دیکد می‌شود؛ ترتیب اعلان تعیین‌کننده نیست. selector فقط scale=1/offset=0 را می‌پذیرد؛ حالت ناشناخته تنها مشترک‌ها/selector را نشان می‌دهد. nested، چند selector، `SG_MUL_VAL_`، هر دستور واقعی `SIG_VALTYPE_`، شاخهٔ ناممکن یا نام تکراری با خطا رد می‌شوند. دامنهٔ دقیق و رفتار منفی selector امضادار در [`CAN_DBC_LIMITS.md`](CAN_DBC_LIMITS.md) آمده است. CAN-FD DBC، multiplex پیشرفته و live watch تکمیل نشده‌اند.
+
+شواهد: مقایسهٔ مستقل با **cantools 45.1.0** روی **16000 فریم** برای ۱۶ ترکیب endian/امضا؛ بخش CAN از runner Core آزمایشی **81/0**؛ UI استخراج‌شده با fake **9/0**. اجرای استاتیک کامل روی snapshot پیش از multiplex، commit `0fc6560`، **469/469** بود و برای snapshot جدید نیازمند اجرای مجدد است.
+
+کل Core در محیط مصنوعی Linux/.NET Core 3.1، با مسیر شرطی `NET10_0_OR_GREATER` و stub برای WMI کامپایل شد. runner موقت با حذف تست SCPI/TCP و skip بومی FFTA و ScriptHost، **3459 پاس / 2 شکست** داد؛ دو شکست مربوط به fixtureهای مسیر ویندوز در لینوکس‌اند (رد `D:\\...` توسط `Path.IsPathRooted` و برداشت `Path.GetFileName` از backslash در header notebook). اجرای بدون حذف TCP در `TcpListener.Stop` متوقف ماند؛ یک برنامهٔ مستقل با listener خام نیز در همان runtime همان گیر را داشت. این بررسی‌ها build واقعی .NET Framework/Windows، WPF، تست کامل self-test ویندوز، ARM یا برد نیستند.
