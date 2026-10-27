@@ -13,8 +13,10 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — Logic Analyzer queue (2026-10-27; not requested yet)
+## Current card — CAN / Logic Analyzer queue (2026-10-27; requested)
 
+> **گزارش جدید کاربر:** build ویندوز دو target روی `d32cd0a` موفق و Core self-test برابر **3707/0** گزارش شده است؛ runner/scope دقیق مشخص نیست. کاربر اکنون تست خواسته: ابتدا کارت‌های بدون برد CAN-M1 و LA-A5-S در [`TEST_QUEUE.md`](TEST_QUEUE.md). در هر پاسخ وضعیت مسیر و کارهای مانده را کوتاه یادآوری کنید.
+>
 > **به‌روزرسانی نشست فعلی ۲۰۲۶-۱۰-۲۷:** کارت‌های جاری LA-A1 تا LA-A8 در [`TEST_QUEUE.md`](TEST_QUEUE.md) قرار دارند و جایگزین کارت زیرند. LA-A7 راهنمای مستقل decoder و LA-A8 جزئیات regression اتصال دیرهنگام را پوشش می‌دهند؛ کاربر رفع الزام اتصال پیش از اجرای برنامه را تأیید کرده و LA-A8 فقط اختیاری است. وضعیت انتقال تغییرات شاخهٔ فعلی را از git و اثرانگشت کارت LA-A1 بررسی کنید؛ دستور pull شاخهٔ قبلی در کارت تاریخی زیر دستور این نشست نیست. اصلاح firmware فقط در host stub آزموده شده و ARM build/flash انجام نشده است. گزارش: [`LOGIC_ANALYZER_AUDIT_2026-10-27.md`](LOGIC_ANALYZER_AUDIT_2026-10-27.md).
 
 ## Previous card — R193/R194 Logic Analyzer acceptance (historical; superseded)

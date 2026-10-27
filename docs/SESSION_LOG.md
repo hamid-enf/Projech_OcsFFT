@@ -14,8 +14,8 @@
 | **Current work** | ممیزی LA و اصلاح capture/session و persistence؛ شاخص snapshot فاز ۳.۱ بدون اتصال UI/seam؛ اصلاح DBC کلاسیک و multiplex سادهٔ تک-selector. جزئیات و محدودیت‌ها در [`CAPTURE_FORMATS.md`](CAPTURE_FORMATS.md)، [`ENVELOPE_PYRAMID_PROBE.md`](ENVELOPE_PYRAMID_PROBE.md) و [`CAN_DBC_LIMITS.md`](CAN_DBC_LIMITS.md). |
 | **What's next** | ادامهٔ کار باقی‌ماندهٔ فازهای ۱–۴ و آماده‌سازی gate پذیرش: integration/performance فاز ۳، power و DSP، CAN-FD DBC/live watch، Modbus و regression/packaging. کارت‌های Windows/WPF و برد در `TEST_QUEUE.md` صف‌اند و فقط هنگام انتخاب کاربر اجرا می‌شوند؛ SPI فرکانس بالا طبق تصمیم او به ایجنت‌های دیگر واگذار است. |
 | **Blockers / open risks** | UART پس از seam ممکن است ترافیک معتبر را حذف کند؛ همهٔ decoderها مستقل محافظت نشده‌اند. seam در `.enfcap` v3 و `.enfla` v2 ذخیره می‌شود، اما مدت دادهٔ مفقود، session-ID مستقل push، provenance چندگروهی matcher، CSV/VCD و snapshotهای ناهم‌زمان Live همچنان محدودند. firmware overrun count تخمینی است؛ کیفیت برد اثبات نشده است. |
-| **Build / truth rule** | static کامل snapshot `8765448`: **469/469** با exit 0. کامپایل مستقل Core/Transport/Licensing/runner با referenceهای net472 موفق شد، ولی MSBuild/Windows/WPF یا اجرای آن نیست: [`NET472_COMPILE_PROBE.md`](NET472_COMPILE_PROBE.md). runner مصنوعی Linux با حذف TCP و skipهای FFTA/ScriptHost برابر 3459 پاس / 2 شکست مسیر ویندوز است؛ build و self-test واقعی ویندوز، ARM/flash و برد انجام نشده‌اند. |
-| **Current report** | [`NEXT_AGENT_HANDOFF_2026-10-27.md`](NEXT_AGENT_HANDOFF_2026-10-27.md)، [`CAMPAIGN_MASTER_PLAN.md`](CAMPAIGN_MASTER_PLAN.md) و [`TEST_QUEUE.md`](TEST_QUEUE.md)؛ کارت‌های تعاملی صف‌اند، نه درخواست فوری. SciChart تا پذیرش فازهای ۱–۴ محفوظ است. |
+| **Build / truth rule** | کاربر روی `d32cd0a` موفقیت `dotnet build -c Debug -p:EnableNet10=true` برای App/Charting و سایر پروژه‌ها در Windows و Core self-test **3707/0** را گزارش کرد؛ scope/runner خودآزمایی و جمع نهایی console نامعلوم است. static snapshot `8765448` برابر **469/469** بود. اجرای واقعی UI، ARM/flash و برد تأیید نشده‌اند. |
+| **Current report** | [`NEXT_AGENT_HANDOFF_2026-10-27.md`](NEXT_AGENT_HANDOFF_2026-10-27.md)، [`CAMPAIGN_MASTER_PLAN.md`](CAMPAIGN_MASTER_PLAN.md) و [`TEST_QUEUE.md`](TEST_QUEUE.md)؛ کاربر آزمون خواسته، کارت‌های CAN-M1 و LA-A5-S پیشنهاد شده‌اند و بقیه در صف می‌مانند. SciChart تا پذیرش فازهای ۱–۴ محفوظ است. |
 
 ---
 
@@ -8614,3 +8614,14 @@ harness محدود با کد واقعی و fake/fixture شامل LA/session، DB
 **تکمیل مستقل:** oracle موقت selector در عرض‌های 1–64، دو ترتیب endian و دو نوع signed/unsigned، **510 مرز، 128 selector منفی و 2 سرریزِ صریح** را پاس کرد؛ این ad-hoc است، نه جای oracle قابل‌بازتولید cantools. probe بازکامپایل‌شدهٔ pyramid از snapshot کد: **11000 range / 241872 bucket** و exhaustive **801856 range / 4184222 bucket** گذشت. `firmware/enf/tests/run.sh` پس از push کد: firmware عادی و sanitizer هرکدام **270/270**، FFTA هر backend **27/27**، port stub عادی و sanitizer هرکدام **187/187**؛ host stub است، نه ARM/برد.
 
 **بعدی و پذیرش:** Windows/WPF، full self-test ویندوز، ARM/برد، integration واقعی pyramid و باقی فازهای ۳–۴ همچنان بازند. SPI فرکانس بالا مطابق دستور کاربر منتظر گزارش دیگر ایجنت‌هاست و سد این مرحله نیست. SciChart حفظ می‌شود و فاز ۵ تا پذیرش فازهای قبلی آغاز نمی‌شود.
+
+
+---
+
+## گزارش کاربر — ۲۰۲۶-۱۰-۲۷ — build ویندوز و شروع آزمون تعاملی
+
+کاربر پس از fast-forward از `f83eb6fb` به `d32cd0ae`، روی Windows فرمان `dotnet build -c Debug -p:EnableNet10=true` را اجرا کرد: Core، Transport، Licensing، Charting و App برای targetهای گزارش‌شدهٔ net472 و net10/net10.0-windows موفق و Core.Tests ‏net472 win-x86 نیز build شد. زمان گزارش‌شده 57.4 s است؛ از خلاصهٔ ارائه‌شده تعداد warning یا clean/rebuild بودن معلوم نیست. کاربر همچنین خروجی `Core self-test — Passed: 3707 Failed: 0` را گزارش کرد؛ runner/TFM و master/filtered بودن و جمع نهایی console integration در قطعه مشخص نشده‌اند. دستور `Start-Process` برای net10 App ثبت شده ولی صرف فرمان، بازشدن یا کارکرد UI را اثبات نمی‌کند. هیچ نتیجهٔ ARM/flash یا برد اعلام نشده است.
+
+تغییر local `PowerAnalysis.cs` در stash کاربر، همان افزودن کاما به initializer است با قالب‌بندی تک‌خطی؛ نسخهٔ منتشرشده همان معنا را با شکست خط دارد، پس اعمال stash برای این اصلاح لازم نیست. فایل‌ها و پوشهٔ untracked ماشین کاربر دست‌نخورده بمانند.
+
+کاربر اکنون تست خواسته و دستور دائمی داده در هر پاسخ وضعیت مسیر و باقی‌مانده یادآوری شود. تست‌های پیشنهادی شماره‌دار **CAN-M1** و **LA-A5-S** در `TEST_QUEUE.md`، هر دو synthetic/file و بدون نیاز به برد هستند. بازبینی منبع `d32cd0a` دو مورد نمایشی باز را نشان داد: tooltipهای Save/Open session هنوز دربارهٔ gap قدیمی‌اند، و متن خلاصهٔ نرخ فیلتر بعد از بارگذاری رکوردی با نرخ متفاوت ممکن است به نرخ capture بعدی اشاره کند؛ اینها یافتهٔ منبع‌اند، نه نتیجهٔ مشاهده‌شدهٔ کاربر و به معنی خراب‌بودن خود داده نیستند.
