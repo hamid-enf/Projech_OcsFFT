@@ -192,6 +192,8 @@
                     <Button x:Name="AnalyzeButton" Content="Analyze" MinWidth="88" Click="OnAnalyze" />
                     <Button x:Name="ExportButton" Content="Export…" MinWidth="80" Margin="8,0,0,0"
                             IsEnabled="False" Click="OnExport" />
+                    <Button Content="Welch PSD…" MinWidth="100" Margin="8,0,0,0" Click="OnWelchPsd"
+                            ToolTip="Open an independent PSD measurement from a frozen prefix of a loaded single-analog v1 capture. Live and unified multi-channel files are not yet supported here." />
                 </StackPanel>
 
                 <!-- R240: the completed window family — the parametric

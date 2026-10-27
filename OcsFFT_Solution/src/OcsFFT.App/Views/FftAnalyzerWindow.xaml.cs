@@ -45,6 +45,7 @@ namespace Enf.OcsFFT.App.Views
 
         private CaptureData _loadedCapture;
         private string _loadedFileName;
+        private string _loadedFilePath;
         // R257 (the live law): the demo generator is retired — the sources
         // are the scope's LIVE tap and a loaded .enfcap. One tap handle, one
         // refresh timer, one reusable snapshot buffer; the analysis itself
@@ -1184,6 +1185,7 @@ namespace Enf.OcsFFT.App.Views
             StopLive();   // a file pick ends the live session (the file becomes the source)
             _loadedCapture = loaded;
             _loadedFileName = System.IO.Path.GetFileName(dialog.FileName);
+            _loadedFilePath = System.IO.Path.GetFullPath(dialog.FileName);
             HintText.Text = "File: " + _loadedFileName
                 + "  ·  " + loaded.Samples.Length.ToString("N0", CultureInfo.InvariantCulture)
                 + " samples @ " + FormatRate(loaded.SampleRateHz) + "S/s"
@@ -1197,6 +1199,37 @@ namespace Enf.OcsFFT.App.Views
         private void OnAnalyze(object sender, RoutedEventArgs e)
         {
             RunAnalysis();
+        }
+
+        private void OnWelchPsd(object sender, RoutedEventArgs e)
+        {
+            // The existing live ring can retain samples across a same-run
+            // provenance/rate transition, and triggered-window size is read
+            // separately from the copy. Until those boundaries are paired
+            // with the tap's samples, live PSD metrology must not inherit a
+            // plausible-looking but unproven RAW block from this window.
+            if (_liveRunning)
+            {
+                HintText.Text = "Welch PSD: live snapshot metrology is not enabled yet. Stop Live and open a verified analog .enfcap file.";
+                return;
+            }
+            if (_loadedCapture == null || _loadedCapture.Samples == null)
+            {
+                HintText.Text = "Welch PSD: first open a verified analog .enfcap file.";
+                return;
+            }
+            try
+            {
+                WelchPsdCaptureSnapshot snapshot = WelchPsdCaptureSnapshot.FromCapture(
+                    _loadedCapture, SelectedBlock(), _loadedFileName);
+                var window = new WelchPsdWindow(snapshot, _loadedFilePath, SelectedWindow(), BuildWindowParams());
+                window.Owner = this;
+                window.Show();
+            }
+            catch (Exception ex)
+            {
+                HintText.Text = "Welch PSD refused: " + ex.Message;
+            }
         }
 
         /// <summary>

@@ -9127,8 +9127,8 @@ def check_r282o_app_icons():
         if ('Icon="/Resources/app.ico"' not in head
                 and 'Icon="/OcsFFT.App;component/Resources/app.ico"' not in head):
             missing.append(os.path.relpath(f, ROOT))
-    if windows != 39:   # R123: -1 (the per-decoder window retired); R117 was +1
-        problems.append("the tree's Window count changed (39 expected - R123 retired the per-decoder window, %d found) - "
+    if windows != 40:   # Welch PSD adds one icon-bearing App window to the 39-window R123 tree.
+        problems.append("the tree's Window count changed (40 expected after the Welch PSD window, %d found) - "
                         "the icon law must follow every new window" % windows)
     if missing:
         problems.append("windows still on the default icon: %s" % missing)

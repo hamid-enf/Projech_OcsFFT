@@ -229,6 +229,7 @@ namespace Enf.OcsFFT.Core
             RunCase("The mask library + run statistics (R194)", MaskLibraryTests.Run);
             Area("FFT & spectrum");
             RunCase("FFT", FftTests.Run);
+            RunCase("Welch PSD and known discontinuities", WelchPsdTests.Run);
             RunCase("FFT editor", FftEditorTests.Run);
             RunCase("FFTA native", FftaNativeTests.Run);
             RunCase("STFT", FftStftTests.Run);
