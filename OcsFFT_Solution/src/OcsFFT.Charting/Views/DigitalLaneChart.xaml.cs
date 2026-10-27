@@ -205,6 +205,12 @@ namespace Enf.OcsFFT.Charting.Views
         // against the official AnnotationsAreEasy example: BoxAnnotation
         // uses Background/BorderBrush, NOT Fill).
         private readonly List<AnnotationBase> _bandAnnotations = new List<AnnotationBase>();
+        // R193: independent canvas for decoder boundaries plus adaptive per-lane
+        // subrows, kept separate from protocol-encoder preview guides.
+        private Canvas _decoderGuideCanvas;
+        private readonly Dictionary<int, int>[] _decoderTrackSlots =
+            new Dictionary<int, int>[LaneCount];
+        private readonly int[] _decoderTrackCounts = new int[LaneCount];
 
         // R80 (stage 7.4): zoom-level-of-detail for the inline decoder bands
         // (the Saleae pattern). The FULL band set is kept; at render time the
