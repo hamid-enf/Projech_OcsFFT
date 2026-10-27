@@ -2013,10 +2013,10 @@ namespace Enf.OcsFFT.App.Views
         private void OnWindowClosed(object sender, EventArgs e)
         {
             _encoderCancel = true;
-            if (_laneDockIndexDescriptor != null && LaneDock != null)
+            if (_encTabHooked && LaneDock != null)
             {
-                _laneDockIndexDescriptor.RemoveValueChanged(LaneDock, OnLaneDockSelectedIndexChanged);
-                _laneDockIndexDescriptor = null;
+                LaneDock.SelectionChanged -= OnLaneDockSelectionChanged;
+                _encTabHooked = false;
             }
             SaveLastRackOnClose();   // R159: the rack survives the window
             Enf.OcsFFT.App.Services.BoardSession.Error -= OnBoardSessionError;

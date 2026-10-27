@@ -19,6 +19,32 @@ def remap_default_roles(previous_anchor, next_anchor, selected_lanes, lane_count
     return result
 
 
+def band_hover(bands, lane, seconds):
+    selected = sorted((b for b in bands if b[0] == lane), key=lambda b: (b[1], b[2]))
+    prefix_max = []
+    end = float("-inf")
+    for band in selected:
+        end = max(end, band[2])
+        prefix_max.append(end)
+    lo, hi = 0, len(selected)
+    while lo < hi:
+        mid = lo + ((hi - lo) >> 1)
+        if selected[mid][1] <= seconds:
+            lo = mid + 1
+        else:
+            hi = mid
+    labels = []
+    for i in range(lo - 1, -1, -1):
+        if prefix_max[i] < seconds:
+            break
+        if selected[i][2] >= seconds and selected[i][3]:
+            labels.append(selected[i][3])
+            if len(labels) == 3:
+                break
+    labels.reverse()
+    return labels
+
+
 def main():
     # A primary-lane change moves required-role defaults together.
     assert remap_default_roles(0, 4, [0, 1], 13) == [4, 5]
@@ -28,6 +54,16 @@ def main():
     # selected anchor makes it available; it remains unmapped if still out.
     assert remap_default_roles(12, 11, [12, -1], 13) == [11, 12]
     assert remap_default_roles(12, 12, [12, -1], 13) == [12, -1]
+
+    decoded_bands = [
+        (2, 0.0, 0.5, "START"),
+        (2, 1.0, 2.0, "0x41 'A'"),
+        (2, 1.2, 2.2, "0x42 'B'"),
+        (2, 5.0, 6.0, "0x43 'C'"),
+    ]
+    assert band_hover(decoded_bands, 2, 1.5) == ["0x41 'A'", "0x42 'B'"]
+    assert band_hover(decoded_bands, 2, 3.0) == []
+    assert band_hover(decoded_bands, 3, 1.5) == []
 
     logic = (ROOT / "OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs").read_text(encoding="utf-8-sig")
     assert "RemapUneditedRequiredPinsToLaneAnchor();" in logic
@@ -46,14 +82,29 @@ def main():
     assert "RebuildTimeline(timeline, liveSnapshot ? decodeCapture : null);" in logic
 
     enc = (ROOT / "OcsFFT_Solution/src/OcsFFT.App/Views/DigitalScopeWindow.Encoders.cs").read_text(encoding="utf-8-sig")
+    chart = (ROOT / "OcsFFT_Solution/src/OcsFFT.Charting/Views/DigitalLaneChart.xaml.cs").read_text(encoding="utf-8-sig")
+    main = (ROOT / "OcsFFT_Solution/src/OcsFFT.App/Views/DigitalScopeWindow.xaml.cs").read_text(encoding="utf-8-sig")
+    assert "LaneDock.SelectionChanged += OnLaneDockSelectionChanged;" in enc
+    assert "bool dockEvent = false;" in enc
+    assert "e.AddedItems[i] is TabItem" in enc and "e.RemovedItems[i] is TabItem" in enc
     assert "_rackChartMarkerA = LaneChart.TimeMarkerPosition(0);" in enc
     assert "_rackChartMarkerB = LaneChart.TimeMarkerPosition(1);" in enc
     assert "LaneChart.ClearAll();" in enc
     assert "_previewPaintedSig = null;" in enc
     assert "RenderPreviewCore(PreviewSignature());" in enc
-    assert "DispatcherPriority.ContextIdle" in enc
+    restore = enc[enc.index("private void RestoreRackChartAfterEncoder()") : enc.index("private void ResetEncodersFor(")]
+    assert restore.index("LaneChart.ClearAll();") < restore.index("RenderPreviewCore(PreviewSignature());")
+    assert "Dispatcher.BeginInvoke" not in restore
+    assert "bool restored = LaneChart.HasCaptureData && _previewSpanSeconds > 0.0;" in enc
+    assert "public bool HasCaptureData" in chart
+    assert "RebuildDecoderBandIndex(bands);" in chart
+    assert "PrefixMaxEnd" in chart and "DecoderTextAt(lane, xSec)" in chart
+    assert "Decode: " in chart and "scanned > 64" in chart
+    assert "labels.Count == 3" in chart and "TextWrapping = TextWrapping.Wrap" in chart
+    assert "LaneDock.SelectionChanged -= OnLaneDockSelectionChanged;" in main
+    assert "DispatcherPriority.ContextIdle" not in enc
     assert "Math.Max(0.0, Math.Min(_rackChartMarkerA.Value, _previewSpanSeconds))" in enc
-    print("R193 mirror: lane-anchor remap + coalesced bounded live decode + Rack chart/marker restore PASS")
+    print("R193 mirror: lane-anchor remap + coalesced live decode + synchronous Rack chart/marker restoration PASS")
 
 
 if __name__ == "__main__":

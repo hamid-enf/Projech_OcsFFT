@@ -42,13 +42,14 @@ def main():
 
     enc = (ROOT / "OcsFFT_Solution/src/OcsFFT.App/Views/DigitalScopeWindow.Encoders.cs").read_text(encoding="utf-8-sig")
     main = (ROOT / "OcsFFT_Solution/src/OcsFFT.App/Views/DigitalScopeWindow.xaml.cs").read_text(encoding="utf-8-sig")
-    assert "DependencyPropertyDescriptor.FromProperty(" in enc
-    assert "Selector.SelectedIndexProperty, typeof(TabControl)" in enc
-    assert "if (LaneDock == null || LaneDock.SelectedIndex != selected) return;" in enc
+    assert "LaneDock.SelectionChanged += OnLaneDockSelectionChanged;" in enc
+    assert "if (!dockEvent) return;" in enc
+    assert "RestoreRackChartAfterEncoder();" in enc
     assert "RefreshEncoderLivePreview(true);" in enc
-    assert "_previewPaintedSig = null;" in enc and "RequestPreview();" in enc
+    assert "RenderPreviewCore(PreviewSignature());" in enc
+    assert "_previewPaintedSig = null;" in enc and "RenderPreviewCore(PreviewSignature());" in enc
     assert "LaneChart.ClearProtocolGuide();" in enc and "LaneChart.CompactHiddenLanes = false;" in enc
-    assert "RemoveValueChanged(LaneDock, OnLaneDockSelectedIndexChanged)" in main
+    assert "LaneDock.SelectionChanged -= OnLaneDockSelectionChanged;" in main
     print("R192 mirror: RLE tuple semantics + 7 diagnostic assertions + shared-chart dock restore PASS")
 
 

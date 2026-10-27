@@ -18,13 +18,11 @@
 
 using System;
 using System.Collections.Generic;
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Enf.OcsFFT.Core.Devices;
@@ -82,7 +80,6 @@ namespace Enf.OcsFFT.App.Views
         private DispatcherTimer _encLivePreviewTimer;
         private bool _encUiGuard;
         private bool _encTabHooked;
-        private DependencyPropertyDescriptor _laneDockIndexDescriptor;
         private int _observedLaneDockIndex = -1;
         private bool _rackChartStateSaved;
         private double _rackChartViewMin;
@@ -103,42 +100,41 @@ namespace Enf.OcsFFT.App.Views
             if (_encTabHooked || LaneDock == null) return;
             _encTabHooked = true;
             _observedLaneDockIndex = LaneDock.SelectedIndex;
-            // SelectionChanged is a bubbling routed event: selecting a
-            // ComboBox/ListBox inside Encoder content can reach LaneDock too.
-            // Observe the TabControl's SelectedIndex dependency property
-            // instead, so only an actual dock-tab transition swaps chart mode.
-            _laneDockIndexDescriptor = DependencyPropertyDescriptor.FromProperty(
-                Selector.SelectedIndexProperty, typeof(TabControl));
-            if (_laneDockIndexDescriptor != null)
-            {
-                _laneDockIndexDescriptor.AddValueChanged(LaneDock, OnLaneDockSelectedIndexChanged);
-            }
+            // Attach after InitializeComponent so constructor-time XAML
+            // selection events cannot run against a half-built chart. The
+            // handler explicitly rejects SelectionChanged events bubbled from
+            // the Encoder editor's child ComboBoxes/ListBoxes.
+            LaneDock.SelectionChanged += OnLaneDockSelectionChanged;
         }
 
-        private void OnLaneDockSelectedIndexChanged(object sender, EventArgs e)
+        private void OnLaneDockSelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (LaneDock == null) return;
+            if (!ReferenceEquals(sender, LaneDock) || LaneDock == null) return;
+            bool dockEvent = false;
+            for (int i = 0; i < e.AddedItems.Count && !dockEvent; i++)
+                dockEvent = e.AddedItems[i] is TabItem;
+            for (int i = 0; i < e.RemovedItems.Count && !dockEvent; i++)
+                dockEvent = e.RemovedItems[i] is TabItem;
+            if (!dockEvent) return; // ignore child ComboBox/ListBox selection bubbles
             int selected = LaneDock.SelectedIndex;
             if (selected == _observedLaneDockIndex) return;
+            int previous = _observedLaneDockIndex;
             _observedLaneDockIndex = selected;
 
-            // Let TabControl finish changing its selected content before the
-            // chart owner paints. Ignore stale queued transitions if the user
-            // changes tabs again before this callback runs.
-            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(delegate
+            if (selected == 4)
             {
-                if (LaneDock == null || LaneDock.SelectedIndex != selected) return;
-                if (selected == 4)
-                {
-                    SaveRackChartStateBeforeEncoder();
-                    // The shared chart is about to be replaced by encoder data;
-                    // its own encoder viewport is still preserved by the painter.
-                    RefreshEncoderLivePreview(true);
-                    return;
-                }
-
+                SaveRackChartStateBeforeEncoder();
+                // The shared chart is replaced synchronously after the tab
+                // selection commits; the encoder painter owns its viewport.
+                RefreshEncoderLivePreview(true);
+            }
+            else if (previous == 4)
+            {
+                // Do not defer chart ownership to a later dispatcher turn:
+                // the prior deferred restore still left the chart empty in the
+                // owner's repeated test. Rebuild before the tab event returns.
                 RestoreRackChartAfterEncoder();
-            }));
+            }
         }
 
         private void SaveRackChartStateBeforeEncoder()
@@ -167,10 +163,9 @@ namespace Enf.OcsFFT.App.Views
             if (_encLivePreviewTimer != null) _encLivePreviewTimer.Stop();
             if (LaneChart == null) return;
 
-            // Encoder preview and rack preview share this chart. Merely calling
-            // ShowCapture on top of the encoder render is not sufficient: the
-            // chart retains encoder lane metadata, bands, and view-derived state.
-            // Detach that dataset, then rebuild the rack from its live model.
+            // Encoder preview and Rack preview share this chart. Explicitly
+            // detach the encoder dataset/metadata, then synchronously rebuild
+            // the output preview before returning from the tab-change event.
             LaneChart.ClearProtocolGuide();
             LaneChart.ClearLaneBadges();
             LaneChart.CompactHiddenLanes = false;
@@ -180,31 +175,32 @@ namespace Enf.OcsFFT.App.Views
             _previewPaintedSig = null;
             _previewDirty = false;
 
-            // Run after the TabControl has committed the selected content and
-            // the chart has had a layout pass. This is deliberately a forced,
-            // model-derived Rack/Servo/DC/Stepper redraw, not a stale bitmap.
-            Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(delegate
+            if (LaneDock != null && LaneDock.SelectedIndex != 4)
             {
-                if (LaneDock == null || LaneDock.SelectedIndex == 4 || LaneChart == null) return;
                 RenderPreviewCore(PreviewSignature());
-                if (_previewSpanSeconds <= 0.0) return;
+            }
 
-                if (_rackChartStateSaved)
+            bool restored = LaneChart.HasCaptureData && _previewSpanSeconds > 0.0;
+            if (restored && _rackChartStateSaved)
+            {
+                double lo = Math.Max(0.0, _rackChartViewMin);
+                double hi = Math.Min(LaneChart.MaxViewSeconds, _rackChartViewMax);
+                if (hi > lo) LaneChart.SetViewWindow(lo, hi, false);
+                if (MarkerCheck != null && MarkerCheck.IsChecked == true)
                 {
-                    double lo = Math.Max(0.0, _rackChartViewMin);
-                    double hi = Math.Min(LaneChart.MaxViewSeconds, _rackChartViewMax);
-                    if (hi > lo) LaneChart.SetViewWindow(lo, hi, false);
-                    if (MarkerCheck != null && MarkerCheck.IsChecked == true)
-                    {
-                        if (_rackChartMarkerA.HasValue)
-                            LaneChart.AddTimeMarker(0, Math.Max(0.0, Math.Min(_rackChartMarkerA.Value, _previewSpanSeconds)));
-                        if (_rackChartMarkerB.HasValue)
-                            LaneChart.AddTimeMarker(1, Math.Max(0.0, Math.Min(_rackChartMarkerB.Value, _previewSpanSeconds)));
-                    }
+                    if (_rackChartMarkerA.HasValue)
+                        LaneChart.AddTimeMarker(0, Math.Max(0.0, Math.Min(_rackChartMarkerA.Value, _previewSpanSeconds)));
+                    if (_rackChartMarkerB.HasValue)
+                        LaneChart.AddTimeMarker(1, Math.Max(0.0, Math.Min(_rackChartMarkerB.Value, _previewSpanSeconds)));
                 }
-                _rackChartStateSaved = false;
-                RequestPreview();
-            }));
+                UpdateMarkerReadout();
+            }
+
+            _rackChartStateSaved = false;
+            if (!restored && _rows != null && _rows.Count > 0 && HintText != null)
+            {
+                HintText.Text = "Rack chart restore failed: output rows exist, but the chart retained no samples. Change a preview setting or reopen Digital Output.";
+            }
         }
 
         private void ResetEncodersFor(List<PwmOutputInfo> outputs)

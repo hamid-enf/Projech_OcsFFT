@@ -208,6 +208,13 @@ namespace Enf.OcsFFT.Charting.Views
         // DOUBLES until the box count fits the budget — the App-side fixed
         // band cap is replaced by LOD density.
         private IList<LaneBand> _decoderBands;
+        private sealed class DecoderBandLaneIndex
+        {
+            public readonly List<LaneBand> Bands = new List<LaneBand>();
+            public double[] PrefixMaxEnd;
+        }
+        private readonly Dictionary<int, DecoderBandLaneIndex> _decoderBandIndex =
+            new Dictionary<int, DecoderBandLaneIndex>();
         private readonly DispatcherTimer _bandLodTimer = new DispatcherTimer();
         private bool _bandLodPending;
         private bool _bandLodQueued;
@@ -281,11 +288,14 @@ namespace Enf.OcsFFT.Charting.Views
             {
                 FontFamily = new FontFamily("Consolas"),
                 FontSize = 10.5,
+                TextWrapping = TextWrapping.Wrap,
+                MaxWidth = 320,
                 Foreground = new SolidColorBrush(Color.FromRgb(0xE8, 0xE8, 0xEE))
             };
             _hoverBox = new Border
             {
                 Child = _hoverText,
+                MaxWidth = 340,
                 Background = new SolidColorBrush(Color.FromArgb(0xE8, 0x20, 0x20, 0x28)),
                 BorderBrush = new SolidColorBrush(Color.FromRgb(0x4A, 0x4A, 0x55)),
                 BorderThickness = new Thickness(1),
@@ -2075,7 +2085,86 @@ namespace Enf.OcsFFT.Charting.Views
         public void SetDecoderBands(IList<LaneBand> bands)
         {
             _decoderBands = bands;
+            RebuildDecoderBandIndex(bands);
             RenderBandsForViewport();
+        }
+
+        /// <summary>Build a lane/time index once per decode update so hover
+        /// can reveal the exact decoded value even when zoom-LOD hides labels.
+        /// The prefix maximum makes the query stop as soon as no earlier band
+        /// can overlap the cursor time.</summary>
+        private void RebuildDecoderBandIndex(IList<LaneBand> bands)
+        {
+            _decoderBandIndex.Clear();
+            if (bands == null) return;
+            for (int i = 0; i < bands.Count; i++)
+            {
+                LaneBand band = bands[i];
+                if (band == null || band.Lane < 0 || band.Lane >= LaneCount
+                    || double.IsNaN(band.StartSeconds) || double.IsInfinity(band.StartSeconds)
+                    || double.IsNaN(band.EndSeconds) || double.IsInfinity(band.EndSeconds)
+                    || band.EndSeconds < band.StartSeconds) continue;
+                DecoderBandLaneIndex laneIndex;
+                if (!_decoderBandIndex.TryGetValue(band.Lane, out laneIndex))
+                {
+                    laneIndex = new DecoderBandLaneIndex();
+                    _decoderBandIndex.Add(band.Lane, laneIndex);
+                }
+                laneIndex.Bands.Add(band);
+            }
+            foreach (DecoderBandLaneIndex laneIndex in _decoderBandIndex.Values)
+            {
+                laneIndex.Bands.Sort(delegate(LaneBand a, LaneBand b)
+                {
+                    int byStart = a.StartSeconds.CompareTo(b.StartSeconds);
+                    return byStart != 0 ? byStart : a.EndSeconds.CompareTo(b.EndSeconds);
+                });
+                laneIndex.PrefixMaxEnd = new double[laneIndex.Bands.Count];
+                double maxEnd = double.NegativeInfinity;
+                for (int i = 0; i < laneIndex.Bands.Count; i++)
+                {
+                    maxEnd = Math.Max(maxEnd, laneIndex.Bands[i].EndSeconds);
+                    laneIndex.PrefixMaxEnd[i] = maxEnd;
+                }
+            }
+        }
+
+        private string DecoderTextAt(int lane, double seconds)
+        {
+            DecoderBandLaneIndex laneIndex;
+            if (!_decoderBandIndex.TryGetValue(lane, out laneIndex)
+                || laneIndex.Bands.Count == 0 || double.IsNaN(seconds) || double.IsInfinity(seconds))
+                return string.Empty;
+            int lo = 0, hi = laneIndex.Bands.Count;
+            while (lo < hi)
+            {
+                int mid = lo + ((hi - lo) >> 1);
+                if (laneIndex.Bands[mid].StartSeconds <= seconds) lo = mid + 1;
+                else hi = mid;
+            }
+            var labels = new List<string>(3);
+            bool more = false;
+            int scanned = 0;
+            for (int i = lo - 1; i >= 0; i--)
+            {
+                if (laneIndex.PrefixMaxEnd[i] < seconds) break;
+                if (++scanned > 64)
+                {
+                    more = true;
+                    break;
+                }
+                LaneBand band = laneIndex.Bands[i];
+                if (band.EndSeconds < seconds || string.IsNullOrWhiteSpace(band.Label)) continue;
+                if (labels.Count == 3)
+                {
+                    more = true;
+                    break;
+                }
+                labels.Add((band.IsError ? "ERR: " : "") + band.Label);
+            }
+            if (labels.Count == 0) return string.Empty;
+            labels.Reverse();
+            return string.Join(" · ", labels.ToArray()) + (more ? " · …" : "");
         }
 
         /// <summary>Remove all inline decoder bands (and forget them).</summary>
@@ -2157,6 +2246,7 @@ namespace Enf.OcsFFT.Charting.Views
         {
             ClearBandAnnotations();
             _decoderBands = null;
+            _decoderBandIndex.Clear();
         }
 
         private void ClearBandAnnotations()
@@ -2812,6 +2902,7 @@ namespace Enf.OcsFFT.Charting.Views
                 ? (tHigh + tLow) : 0.0;
             double duty = period > 0 ? tHigh / period * 100.0 : 0.0;
 
+            string decoderText = DecoderTextAt(lane, xSec);
             _hoverText.Text = "D" + lane.ToString(System.Globalization.CultureInfo.InvariantCulture)
                 + " · " + level
                 + "\nT₁ " + SiSeconds(tHigh) + " · T₀ " + SiSeconds(tLow)
@@ -2819,12 +2910,18 @@ namespace Enf.OcsFFT.Charting.Views
                 + (period > 0 ? " · f " + SiHz(1.0 / period) : "")
                 + (period > 0 ? " · duty " + duty.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + " %" : "")
                 + (seamClipped ? " · [burst seam]" : "")
+                + (decoderText.Length > 0 ? "\nDecode: " + decoderText : "")
                 + "\nt " + SiSeconds(Math.Max(0, xSec - _retainedT0)) + " from capture start";
             _hoverBox.Visibility = Visibility.Visible;
-            // follow the cursor; flip near the right edge so it never clips
+            // follow the cursor; size from the actual multi-line value block
+            // and flip at either chart edge so decoded text cannot clip off-screen.
+            double boxWidth = Math.Max(210.0, _hoverBox.ActualWidth);
+            double boxHeight = Math.Max(70.0, _hoverBox.ActualHeight);
             double boxX = pos.X + 16, boxY = pos.Y + 16;
-            if (boxX > Chart.ActualWidth - 210) boxX = pos.X - 210;
-            if (boxY > Chart.ActualHeight - 70) boxY = pos.Y - 70;
+            if (boxX > Chart.ActualWidth - boxWidth - 8) boxX = pos.X - boxWidth - 16;
+            if (boxY > Chart.ActualHeight - boxHeight - 8) boxY = pos.Y - boxHeight - 16;
+            boxX = Math.Max(4.0, Math.Min(boxX, Math.Max(4.0, Chart.ActualWidth - boxWidth - 4.0)));
+            boxY = Math.Max(4.0, Math.Min(boxY, Math.Max(4.0, Chart.ActualHeight - boxHeight - 4.0)));
             _hoverBox.Margin = new Thickness(boxX, boxY, 0, 0);
 
             // D-5: the two DOUBLE-HEADED ARROWS on the cycle — one on the
@@ -3524,6 +3621,12 @@ namespace Enf.OcsFFT.Charting.Views
         /// zone beside it — his law: «از کجا به بعد دیتا نیست باید دقیق
         /// معلوم باشه»، never an unexplained slope.</summary>
         public const double NoDataPadFraction = 0.06;
+
+        /// <summary>True when a finite capture is currently retained for re-render/zoom.</summary>
+        public bool HasCaptureData
+        {
+            get { return _retainedWords != null && _retainedWords.Length > 0; }
+        }
 
         /// <summary>R154: the widest second the view may show (the data
         /// plus the NO-DATA zone).</summary>
