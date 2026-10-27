@@ -252,7 +252,8 @@ static ENF_Port mock_port = {
     NULL,                  /* R185: no engine_set_pacing hook either */
     NULL, NULL, NULL,      /* R185: no logic_stream_* hooks either */
     NULL, NULL,            /* R186: no logic_stream_peek/commit_rle hooks */
-    NULL, NULL, NULL, NULL /* R189: no lane_mask / pat_ex / sync hooks */
+    NULL, NULL, NULL, NULL, /* R189: no lane_mask / pat_ex / sync hooks */
+    NULL, NULL             /* no physical LA profile */
 };
 
 static ENF_Device dev;

@@ -469,6 +469,8 @@ uint8_t  ENF_LogicCheckRateMode(uint32_t rate_hz, uint8_t maxperf);
 uint32_t ENF_LogicSolveTimerRate(uint32_t tim_clk_hz, uint32_t requested_hz,
                                  uint32_t *out_psc, uint32_t *out_arr);
 void     ENF_LogicDefaults(ENF_LogicConfig *cfg);
+/* Apply the port's optional physical group profile to a fresh device. */
+void     ENF_LogicInitDeviceDefaults(ENF_Device *dev);
 uint8_t  ENF_LogicCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len);
 uint16_t ENF_LogicEcho(const ENF_LogicConfig *cfg, uint8_t *out, uint16_t cap);
 uint8_t  ENF_LogicArm(ENF_Device *dev);
@@ -646,6 +648,11 @@ typedef struct ENF_Port {
                                      uint8_t hold_start);
     uint8_t  (*pwm_pattern_sync_start)(void *ctx, uint8_t output_mask);
     uint8_t  (*pwm_pattern_is_running)(void *ctx, uint8_t output);
+    /* Optional physical LA profile. NULL keeps the portable legacy protocol
+     * behaviour. If provided, unsupported groups/trigger/lane bits are
+     * rejected at SET_LOGIC before a hardware ARM. Appended LAST. */
+    uint16_t (*logic_supported_groups)(void *ctx);
+    uint16_t (*logic_supported_lanes)(void *ctx);
 } ENF_Port;
 
 /* R184: exact rounded 64-bit integer VDDA calculation from ST factory

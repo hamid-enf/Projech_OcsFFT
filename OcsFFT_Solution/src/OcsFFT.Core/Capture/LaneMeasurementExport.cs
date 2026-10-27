@@ -24,6 +24,7 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using Enf.OcsFFT.Core.Signals;
+using Enf.OcsFFT.Core.Devices;
 
 namespace Enf.OcsFFT.Core.Capture
 {
@@ -50,8 +51,7 @@ namespace Enf.OcsFFT.Core.Capture
 
         private static bool Shown(bool[] laneMask, int lane)
         {
-            if (laneMask == null || lane >= laneMask.Length) return true;
-            return laneMask[lane];
+            return laneMask == null || (lane < laneMask.Length && laneMask[lane]);
         }
 
         /// <summary>Write the table and return the number of lane rows.
@@ -59,9 +59,16 @@ namespace Enf.OcsFFT.Core.Capture
         /// lanes the mask keeps are measured and written.</summary>
         public static int Save(string path, LogicCapture capture, bool[] laneMask, int laneCount)
         {
+            return Save(path, capture, laneMask, laneCount, null);
+        }
+
+        /// <summary>Write selected lanes, naming pins from the given board profile.</summary>
+        public static int Save(string path, LogicCapture capture, bool[] laneMask, int laneCount, DeviceCapabilities caps)
+        {
             if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("A CSV path is required.");
             if (capture == null) throw new ArgumentNullException("capture");
             if (laneCount <= 0 || laneCount > 32) laneCount = capture.LaneCount;
+            laneCount = Math.Min(laneCount, capture.LaneCount);
             int rows = 0;
             using (var writer = new StreamWriter(path, false, new UTF8Encoding(false)))
             {
@@ -78,7 +85,7 @@ namespace Enf.OcsFFT.Core.Capture
                 {
                     if (!Shown(laneMask, lane)) continue;
                     writer.Write(' ');
-                    writer.Write(LogicLaws.LaneName(lane));
+                    writer.Write(LogicLaws.BoardLaneName(caps, lane, capture.LaneCount));
                 }
                 writer.WriteLine();
                 for (int c = 0; c < Columns.Length; c++)
@@ -94,7 +101,9 @@ namespace Enf.OcsFFT.Core.Capture
                     LaneMeasurementReport r = LaneMeasurements.Measure(capture, lane);
                     writer.Write(lane.ToString(CultureInfo.InvariantCulture));
                     writer.Write(',');
-                    writer.Write(LogicLaws.PinName(lane));
+                    string pinName = LogicLaws.BoardPinName(caps, lane);
+                    writer.Write(pinName.IndexOfAny(new char[] { ',', '"', '\r', '\n' }) >= 0
+                        ? "\"" + pinName.Replace("\"", "\"\"") + "\"" : pinName);
                     writer.Write(',');
                     writer.Write(r.EdgeCount.ToString(CultureInfo.InvariantCulture));
                     writer.Write(',');

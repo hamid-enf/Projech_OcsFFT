@@ -6,7 +6,7 @@ mirror_r180_mso_and_ergonomics.py — Mathematical & protocol mirror for R180:
   4..6:   Signal Lab & Board DAC Capability (ENF_TAG_DAC_COUNT=0x43,
           ENF_TAG_DAC_PIN_NAMES=0x44 "PA4\\0PA5", single-DAC gating, 5-mode
           All 3 CH1+CH2+Math view, and real-time retained playback switching).
-  7..10:  Unified MSO Oscilloscope (MsoUnifiedChart 23-slot coordinate law,
+  7..10:  Unified MSO Oscilloscope (MsoUnifiedChart 26-slot coordinate law,
           MsoMathEngine 11 cross-domain ops + AnalyzeImpact + SuggestCleanYPosDiv,
           and Single-Port 49,152 vs Dual-Port 24,576 + Multi-Burst Host Depth).
   11..15: Logic Analyzer High-Rate & 5M-Sample StopLive Engine (IsDigitalLine=True,
@@ -159,8 +159,10 @@ check(
     abs(mso_slot_to_world_y(2.0, 1.0, 2.5) - 4.5) < 1e-12
     and 'x:Name="MsoChart"' in mso_win_xaml
     and "DigitalLaneChart" not in mso_win_xaml
-    and "TotalSlotCount = AnalogCount + DigitalCount + MathCount" in mso_cs,
-    "MixedSignalWindow merges Analog + 13 Digital + 6 Math traces onto one unified 23-slot MsoUnifiedChart",
+    and "TotalSlotCount = AnalogCount + DigitalCount + MathCount" in mso_cs
+    and "DigitalCount = ChannelCatalog.DigitalInputCount" in mso_cs
+    and all(('x:Name="Dig%d"' % i) in mso_xaml for i in range(16)),
+    "MixedSignalWindow retains a unified 4 analog + 16 digital + 6 math surface",
 )
 
 check(

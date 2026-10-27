@@ -1015,12 +1015,7 @@ int main(void)
         ENF_DAC_TestTones_Stop();               /* leave the panel clean */
     }
 
-    /* ---- R171.2: the logic capture's ARM, on the REAL adapter -----------
-     * His bench answered 0x06 on every ARM, and the code could not say which
-     * call refused. These cards pin the ordering and the retry that answer
-     * him: DeInit IMMEDIATELY before Init on the SAME stream, both groups on
-     * two DISTINCT streams, a stream that refuses Init SKIPPED for the next,
-     * and a disarm that aborts both streams even when the run never started. */
+    /* ---- STM32 adapter: one Port H DMA stream; Port D retired --------- */
     {
         const ENF_Port *port = ENF_STM32_Port();
         int aborts_before;
@@ -1028,140 +1023,75 @@ int main(void)
         int pairs = 0;
 
         reset_stubs();
-        port->logic_stop(NULL);                  /* no state from a previous card */
+        port->logic_stop(NULL);
         reset_stubs();
-        check("r172: ARM both groups takes the pair it always used (4 then 5)",
+        check("STM32 LA: ARM uses one Port H DMA stream",
               port->logic_start(NULL, 1000000u, 1024u, 0u, 0u, 0u,
-                                ENF_LOGIC_GROUP_BOTH) == 0
-              && stub_dma_started[12] == 1 && stub_dma_started[13] == 1);
+                                ENF_LOGIC_GROUP_H) == 0
+              && stub_dma_started[12] == 1 && stub_dma_started[13] == 0);
         for (i = 1; i < stub_dma_op_n; i++) {
             if (stub_dma_op_kind[i - 1] == 1 && stub_dma_op_kind[i] == 2
-                && stub_dma_op_stream[i - 1] == stub_dma_op_stream[i]) {
-                pairs++;
-            }
+                && stub_dma_op_stream[i - 1] == stub_dma_op_stream[i]) pairs++;
         }
-        check("r172: DeInit comes IMMEDIATELY before Init, on BOTH streams",
-              pairs >= 2 && stub_dma_deinit_calls >= 2);
-        check("r172/r174.12: Port H asks TIM4_UP and Port D asks TIM4_CH1 (no DMAMUX collision)",
+        check("STM32 LA: DeInit immediately precedes Init on the selected stream",
+              pairs >= 1 && stub_dma_deinit_calls >= 1);
+        check("STM32 LA: only TIM4_UP requests a peripheral-to-memory normal transfer",
               stub_dma_req[12] == DMA_REQUEST_TIM4_UP
-              && stub_dma_req[13] == DMA_REQUEST_TIM4_CH1
               && stub_dma_dir[12] == DMA_PERIPH_TO_MEMORY
-              && stub_dma_dir[13] == DMA_PERIPH_TO_MEMORY
-              && stub_dma_mode[12] == DMA_NORMAL && stub_dma_mode[13] == DMA_NORMAL);
-        check("r172/r174.12: depth reaches NDTR whole, and TIM4 fires UDE + CC1DE",
-              stub_dma2_stream4.NDTR == 1024u && stub_dma2_stream5.NDTR == 1024u
+              && stub_dma_mode[12] == DMA_NORMAL
+              && stub_dma2_stream4.NDTR == 1024u
               && (stub_tim4.CR1 & TIM_CR1_CEN) != 0u
               && (stub_tim4.DIER & TIM_DIER_UDE) != 0u
-              && (stub_tim4.DIER & TIM_DIER_CC1DE) != 0u);
+              && (stub_tim4.DIER & TIM_DIER_CC1DE) == 0u);
         aborts_before = stub_dma_aborts;
         port->logic_stop(NULL);
-        check("r172: STOP aborts BOTH streams and clears both TIM4 DMA triggers",
-              stub_dma_aborts == aborts_before + 2
+        check("STM32 LA: STOP aborts DMA and clears TIM4 triggers",
+              stub_dma_aborts >= aborts_before + 1
               && (stub_tim4.CR1 & TIM_CR1_CEN) == 0u
               && (stub_tim4.DIER & (TIM_DIER_UDE | TIM_DIER_CC1DE)) == 0u);
         aborts_before = stub_dma_aborts;
         port->logic_stop(NULL);
-        check("r172: a SECOND stop still aborts both (no enabled stream is left)",
-              stub_dma_aborts == aborts_before + 2);
-
-        /* his bench's wedge, exactly: a dead run left EN set with the handle
-         * READY, and HAL_DMA_Abort REFUSES that handle (State != BUSY) without
-         * touching EN — so the STOP has to clear EN itself. */
+        check("STM32 LA: a second STOP remains safe", stub_dma_aborts >= aborts_before + 1);
         stub_dma2_stream4.CR = DMA_SxCR_EN;
-        stub_dma2_stream5.CR = DMA_SxCR_EN;
         port->logic_stop(NULL);
-        check("r172: STOP clears EN by hand even when HAL_DMA_Abort refuses",
-              (stub_dma2_stream4.CR & DMA_SxCR_EN) == 0u
-              && (stub_dma2_stream5.CR & DMA_SxCR_EN) == 0u);
+        check("STM32 LA: STOP clears a stuck EN bit even when HAL abort refuses",
+              (stub_dma2_stream4.CR & DMA_SxCR_EN) == 0u);
 
-        /* his bench's symptom: a stream that another owner left armed makes
-         * HAL_DMA_Init answer HAL_ERROR — the ARM skips it, it does not die */
         reset_stubs();
         port->logic_stop(NULL);
         reset_stubs();
         stub_dma_init_refuse[12] = 1;
-        check("r172: a stream that refuses Init is SKIPPED for the next free one",
+        check("STM32 LA: a stream that refuses Init is skipped for the next free stream",
               port->logic_start(NULL, 1000000u, 512u, 0u, 0u, 0u,
-                                ENF_LOGIC_GROUP_BOTH) == 0
-              && stub_dma_started[12] == 0
-              && stub_dma_started[13] == 1 && stub_dma_started[8] == 1);
-        port->logic_stop(NULL);
-
-        reset_stubs();
+                                ENF_LOGIC_GROUP_H) == 0
+              && stub_dma_started[12] == 0 && stub_dma_started[13] == 1);
         port->logic_stop(NULL);
         reset_stubs();
         memset(stub_dma_init_refuse, 1, sizeof(stub_dma_init_refuse));
-        check("r172: when EVERY stream refuses Init the ARM is DMA_INIT (-3)",
+        check("STM32 LA: refusing every stream reports DMA_INIT",
               port->logic_start(NULL, 1000000u, 512u, 0u, 0u, 0u,
-                                ENF_LOGIC_GROUP_BOTH) == ENF_LOGIC_ERR_DMA_INIT
-              && stub_dma_started[12] == 0 && stub_dma_started[13] == 0);
+                                ENF_LOGIC_GROUP_H) == ENF_LOGIC_ERR_DMA_INIT);
         memset(stub_dma_init_refuse, 0, sizeof(stub_dma_init_refuse));
-
-        check("r172/r183: the real record budget is the pool's (24576 both, 65504 Port H 1-byte, 49152 Port D)",
-              port->logic_capacity(NULL, ENF_LOGIC_GROUP_BOTH) == 24576u
-              && port->logic_capacity(NULL, ENF_LOGIC_GROUP_H) == 65504u
-              && port->logic_capacity(NULL, ENF_LOGIC_GROUP_D) == 49152u
-              && port->logic_capacity(NULL, 0u) == 0u);
-        check("r172: a depth past that budget is CONFIG (-1), not a short record",
-              port->logic_start(NULL, 1000000u, 24577u, 0u, 0u, 0u,
-                                ENF_LOGIC_GROUP_BOTH) == ENF_LOGIC_ERR_CONFIG);
+        check("STM32 LA: depth over the H-only capacity is refused, not truncated",
+              port->logic_start(NULL, 1000000u, 65505u, 0u, 0u, 0u,
+                                ENF_LOGIC_GROUP_H) == ENF_LOGIC_ERR_CONFIG);
         port->logic_stop(NULL);
 
-        /* R174.12 silicon-bench regression battery:
-         *  1) PH10 (TIM5_CH1 AF2 = MODER bits 21:20 = 0b10) MUST stay untouched
-         *     when Port H is armed, while PH8, PH9, PH11..PH15 become inputs;
-         *  2) GPIOD PD2..PD7 (MODER bits 15:4) MUST all become inputs while
-         *     PD0..PD1 (bits 3:0) and PD8..PD15 (bits 31:16, FMC SDRAM) stay
-         *     untouched;
-         *  3) logic_start -> DMA fill -> logic_stop -> logic_read MUST keep
-         *     Port D data alive (fixing the bug where la_disarm zeroed Port D);
-         *  4) logic_maxperf(1) stops boot TestTones (DAC1.CR == 0) and unlocks
-         *     20 MS/s (ARR = 11 on 240 MHz TIM4). */
         reset_stubs();
-        port->logic_stop(NULL);
-        reset_stubs();
-        stub_gpioh.MODER = 0xFFFFFFFFu;
-        stub_gpioh.MODER = (stub_gpioh.MODER & ~(0x3u << 20)) | (0x2u << 20); /* PH10 = AF mode */
-        stub_gpiod.MODER = 0xAAAAAAAAu; /* FMC AF mode across PD0..PD15 */
-        check("r174.12: ARM configures 7 Port H + 6 Port D pins and pre-invalidates D-cache",
-              port->logic_start(NULL, 10000000u, 16u, 0u, 0u, 0u,
-                                ENF_LOGIC_GROUP_BOTH) == 0
-              && stub_invalidate_calls == 2);
-        check("r174.12: PH10 AF mode (bits 21:20) is NEVER clobbered; PH8,9,11..15 are input (00)",
-              ((stub_gpioh.MODER >> 20) & 0x3u) == 0x2u
-              && (stub_gpioh.MODER & 0xFFCF0000u) == 0u
-              && (stub_gpioh.MODER & 0x0000FFFFu) == 0x0000FFFFu);
-        check("r174.12: PD2..PD7 (bits 15:4) are all input (00); FMC SDRAM pins stay AF (10)",
-              (stub_gpiod.MODER & 0x0000FFF0u) == 0u
-              && (stub_gpiod.MODER & 0x0000000Fu) == 0x0000000Au
-              && (stub_gpiod.MODER & 0xFFFF0000u) == 0xAAAA0000u);
-        {
-            uint16_t *buf_h = (uint16_t *)stub_invalidate_hist[0];
-            uint16_t *buf_d = (uint16_t *)stub_invalidate_hist[1];
-            uint16_t out[16];
-            int k;
-            for (k = 0; k < 16; k++) {
-                /* PH8=1, PH10=(k&1) PWM noise, PH15=1; PD2=1, PD7=(k&1) */
-                buf_h[k] = (uint16_t)((1u << 8) | (((uint16_t)(k & 1)) << 10) | (1u << 15));
-                buf_d[k] = (uint16_t)((1u << 2) | (((uint16_t)(k & 1)) << 7) | 0x0003u);
-            }
-            stub_dma2_stream4.NDTR = 0u;
-            stub_dma2_stream5.NDTR = 0u;
-            port->logic_stop(NULL); /* host PullOnce calls StopLogic BEFORE ReadLogicBlock! */
-            check("r174.12: logic_read AFTER logic_stop keeps Port D alive and strips PH10",
-                  port->logic_read(NULL, 0u, out, 16u) == 16u
-                  && out[0] == (uint16_t)((1u << 0) | (1u << 6) | (1u << 7))
-                  && out[1] == (uint16_t)((1u << 0) | (1u << 6) | (1u << 7) | (1u << 12)));
-        }
-        check("r174.12: 20 MS/s is refused when Max-Performance is off",
+        stub_gpioh.MODER = (0xFFFFFFFFu & ~(0x3u << 20)) | (0x2u << 20);
+        stub_gpiod.MODER = 0xAAAAAAAAu;
+        check("STM32 LA: 20 MS/s needs Max-Performance",
               port->logic_start(NULL, 20000000u, 64u, 0u, 0u, 0u,
-                                ENF_LOGIC_GROUP_BOTH) == ENF_LOGIC_ERR_CONFIG);
-        check("r174.12: Max-Performance stops boot DAC TestTones and unlocks 20 MS/s (ARR=11)",
+                                ENF_LOGIC_GROUP_H) == ENF_LOGIC_ERR_CONFIG);
+        check("STM32 LA: Max-Performance stops boot tones and allows H-only 20 MS/s",
               ENF_DAC_TestTones() == 0 && stub_dac1.CR != 0u
               && (port->logic_maxperf(NULL, 1u), stub_dac1.CR == 0u)
               && port->logic_start(NULL, 20000000u, 64u, 0u, 0u, 0u,
-                                   ENF_LOGIC_GROUP_BOTH) == 0
-              && stub_tim4.ARR == 11u && stub_tim4.PSC == 0u);
+                                   ENF_LOGIC_GROUP_H) == 0
+              && stub_tim4.ARR == 11u && stub_tim4.PSC == 0u
+              && ((stub_gpioh.MODER >> 20) & 0x3u) == 0x2u
+              && (stub_gpioh.MODER & 0xFFCF0000u) == 0u
+              && stub_gpiod.MODER == 0xAAAAAAAAu);
         port->logic_stop(NULL);
         port->logic_maxperf(NULL, 0u);
 
@@ -1205,6 +1135,60 @@ int main(void)
                   && out_h[2] == 0x007Fu
                   && out_h[3] == 0x0000u);
         }
+    }
+
+    /* Current STM32 profile: SET_LOGIC and both ARM paths must refuse
+     * retired Port D without touching its GPIO or starting a DMA stream. */
+    {
+        const ENF_Port *board_port = ENF_STM32_Port();
+        ENF_Device logic_dev;
+        uint8_t group_d[] = { ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_D };
+        uint8_t group_both[] = { ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_BOTH };
+        uint8_t trigger_d7[] = { ENF_TAG_LOGIC_TRIGGER, 4u, 0x80u, 0u, 0x80u, 0u };
+        uint8_t lane_d7[] = { ENF_TAG_LOGIC_LANE_MASK, 2u, 0x80u, 0u };
+        uint8_t lane_h[] = { ENF_TAG_LOGIC_LANE_MASK, 2u, 0x40u, 0u };
+        memset(&logic_dev, 0, sizeof(logic_dev));
+        logic_dev.port = board_port;
+        ENF_LogicInitDeviceDefaults(&logic_dev);
+        check("STM32 LA: default group is H and the catalogue remains a 16-bit word",
+              logic_dev.logic.groups == ENF_LOGIC_GROUP_H && sizeof(logic_dev.logic.lane_mask) == 2u);
+        check("STM32 LA: SET_LOGIC refuses D and H+D without changing the group",
+              ENF_LogicCommand(&logic_dev, group_d, sizeof(group_d)) == ENF_ST_PARAM
+              && ENF_LogicCommand(&logic_dev, group_both, sizeof(group_both)) == ENF_ST_PARAM
+              && logic_dev.logic.groups == ENF_LOGIC_GROUP_H);
+        check("STM32 LA: trigger or explicit lane mask on D7 is refused; D6 is accepted",
+              ENF_LogicCommand(&logic_dev, trigger_d7, sizeof(trigger_d7)) == ENF_ST_PARAM
+              && ENF_LogicCommand(&logic_dev, lane_d7, sizeof(lane_d7)) == ENF_ST_PARAM
+              && ENF_LogicCommand(&logic_dev, lane_h, sizeof(lane_h)) == ENF_ST_OK);
+        board_port->logic_set_lane_mask(NULL, 0xFFFFu); /* isolate later streaming tests */
+        check("STM32 LA: only H has capacity",
+              board_port->logic_capacity(NULL, ENF_LOGIC_GROUP_H) == 65504u
+              && board_port->logic_capacity(NULL, ENF_LOGIC_GROUP_D) == 0u
+              && board_port->logic_capacity(NULL, ENF_LOGIC_GROUP_BOTH) == 0u);
+
+        board_port->logic_stop(NULL);
+        reset_stubs();
+        stub_gpiod.MODER = 0xA5A5A5A5u;
+        stub_gpiod.PUPDR = 0x5A5A5A5Au;
+        stub_gpiod.OSPEEDR = 0xC3C3C3C3u;
+        check("STM32 LA: direct single-shot D and H+D arms are refused before GPIO/DMA",
+              board_port->logic_start(NULL, 1000000u, 64u, 0u, 0u, 0u,
+                                      ENF_LOGIC_GROUP_D) == ENF_LOGIC_ERR_CONFIG
+              && board_port->logic_start(NULL, 1000000u, 64u, 0u, 0u, 0u,
+                                         ENF_LOGIC_GROUP_BOTH) == ENF_LOGIC_ERR_CONFIG
+              && stub_gpiod.MODER == 0xA5A5A5A5u
+              && stub_gpiod.PUPDR == 0x5A5A5A5Au
+              && stub_gpiod.OSPEEDR == 0xC3C3C3C3u
+              && stub_dma_started[12] == 0 && stub_dma_started[13] == 0);
+        board_port->logic_stop(NULL);
+        reset_stubs();
+        check("STM32 LA: direct live D and H+D arms are refused before GPIO/DMA",
+              board_port->logic_stream_start(NULL, 1000000u, 64u,
+                                              ENF_LOGIC_GROUP_D) == ENF_LOGIC_ERR_CONFIG
+              && board_port->logic_stream_start(NULL, 1000000u, 64u,
+                                               ENF_LOGIC_GROUP_BOTH) == ENF_LOGIC_ERR_CONFIG
+              && stub_dma_started[12] == 0 && stub_dma_started[13] == 0);
+        board_port->logic_stop(NULL);
     }
 
     /* ---- R166: SDRAM is a section, and the window test says so ----------

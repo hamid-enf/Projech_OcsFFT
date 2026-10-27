@@ -85,17 +85,10 @@ namespace Enf.OcsFFT.Transport
             ushort triggerValue, ushort preSamples, int groups, ushort laneMask)
         {
             int quantizedHz = LogicLaws.QuantizeTimerRate(rateHz);
-            byte[] payload = null;
-            if (laneMask == 0xFFFF)
-            {
-                payload = LogicBlock.BuildConfig(rateHz, depth, triggerMask,
-                    triggerValue, preSamples, groups, _logicMaxPerfActive);
-            }
-            else
-            {
-                payload = LogicBlock.BuildConfig(rateHz, depth, triggerMask,
-                    triggerValue, preSamples, groups, _logicMaxPerfActive, laneMask);
-            }
+            // SET_LOGIC is sticky. Always transmit the requested mask, even
+            // the all-lanes sentinel, so a previous subset cannot persist.
+            byte[] payload = LogicBlock.BuildConfig(rateHz, depth, triggerMask,
+                triggerValue, preSamples, groups, _logicMaxPerfActive, laneMask);
             EnfCtlResponse response = SendCommand(EnfProtocol.CmdSetLogic, payload,
                 _options.CommandTimeoutMs, 2);
             RequireOk(response, "SET_LOGIC");

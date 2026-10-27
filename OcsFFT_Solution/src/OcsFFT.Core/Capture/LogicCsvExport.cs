@@ -21,6 +21,7 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using Enf.OcsFFT.Core.Signals;
+using Enf.OcsFFT.Core.Devices;
 
 namespace Enf.OcsFFT.Core.Capture
 {
@@ -38,11 +39,11 @@ namespace Enf.OcsFFT.Core.Capture
         /// export can never disagree with the picture the user framed.</summary>
         private static bool LaneShown(bool[] laneMask, int lane)
         {
-            if (laneMask == null || lane >= laneMask.Length) return true;
-            return laneMask[lane];
+            return laneMask == null || (lane < laneMask.Length && laneMask[lane]);
         }
 
-        private static void Header(TextWriter writer, LogicCapture capture, string comment, bool[] laneMask)
+        private static void Header(TextWriter writer, LogicCapture capture, string comment, bool[] laneMask,
+            DeviceCapabilities caps)
         {
             writer.Write("# ENF logic record — ");
             writer.WriteLine(comment);
@@ -75,14 +76,14 @@ namespace Enf.OcsFFT.Core.Capture
             {
                 if (!LaneShown(laneMask, lane)) continue;
                 writer.Write(' ');
-                writer.Write(LogicLaws.LaneName(lane));
+                writer.Write(LogicLaws.BoardLaneName(caps, lane, capture.LaneCount));
             }
             writer.WriteLine();
         }
 
-        private static void Row(TextWriter writer, LogicCapture capture, int sample, bool[] laneMask)
+        private static void Row(TextWriter writer, LogicCapture capture, int sample, bool[] laneMask, uint wordMask)
         {
-            uint word = capture.Words[sample];
+            uint word = capture.Words[sample] & wordMask;
             writer.Write(sample.ToString(CultureInfo.InvariantCulture));
             writer.Write(',');
             writer.Write(Inv(sample / capture.SampleRateHz, "0.#########"));
@@ -107,20 +108,27 @@ namespace Enf.OcsFFT.Core.Capture
         /// <summary>The same file with a lane mask (R174.2).</summary>
         public static int SaveRunLength(string path, LogicCapture capture, bool[] laneMask)
         {
+            return SaveRunLength(path, capture, laneMask, null);
+        }
+
+        /// <summary>Selected lanes only, with optional board-specific labels.</summary>
+        public static int SaveRunLength(string path, LogicCapture capture, bool[] laneMask, DeviceCapabilities caps)
+        {
             if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("A CSV path is required.");
             if (capture == null) throw new ArgumentNullException("capture");
             int rows = 0;
+            uint wordMask = LogicLaws.ExportWordMask(laneMask, capture.LaneCount);
             using (var writer = new StreamWriter(path, false, new UTF8Encoding(false)))
             {
-                Header(writer, capture, "run-length: one row per CHANGE (lossless)", laneMask);
-                Row(writer, capture, 0, laneMask);
+                Header(writer, capture, "run-length: one row per selected-lane CHANGE (lossless for selected lanes)", laneMask, caps);
+                Row(writer, capture, 0, laneMask, wordMask);
                 rows++;
-                uint previous = capture.Words[0];
+                uint previous = capture.Words[0] & wordMask;
                 for (int i = 1; i < capture.SampleCount; i++)
                 {
-                    uint here = capture.Words[i];
+                    uint here = capture.Words[i] & wordMask;
                     if (here == previous) continue;
-                    Row(writer, capture, i, laneMask);
+                    Row(writer, capture, i, laneMask, wordMask);
                     rows++;
                     previous = here;
                 }
@@ -138,22 +146,29 @@ namespace Enf.OcsFFT.Core.Capture
         /// <summary>The same grid with a lane mask (R174.2).</summary>
         public static int SaveSamples(string path, LogicCapture capture, int stride, bool[] laneMask)
         {
+            return SaveSamples(path, capture, stride, laneMask, null);
+        }
+
+        /// <summary>Selected lanes on a uniform grid, with optional board-specific labels.</summary>
+        public static int SaveSamples(string path, LogicCapture capture, int stride, bool[] laneMask, DeviceCapabilities caps)
+        {
             if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("A CSV path is required.");
             if (capture == null) throw new ArgumentNullException("capture");
             if (stride < 1) stride = 1;
             int rows = 0;
+            uint wordMask = LogicLaws.ExportWordMask(laneMask, capture.LaneCount);
             using (var writer = new StreamWriter(path, false, new UTF8Encoding(false)))
             {
-                Header(writer, capture, "uniform grid, stride " + stride.ToString(CultureInfo.InvariantCulture), laneMask);
+                Header(writer, capture, "uniform grid, stride " + stride.ToString(CultureInfo.InvariantCulture), laneMask, caps);
                 for (int i = 0; i < capture.SampleCount; i += stride)
                 {
-                    Row(writer, capture, i, laneMask);
+                    Row(writer, capture, i, laneMask, wordMask);
                     rows++;
                 }
                 int last = capture.SampleCount - 1;
                 if (last >= 0 && last % stride != 0)
                 {
-                    Row(writer, capture, last, laneMask);
+                    Row(writer, capture, last, laneMask, wordMask);
                     rows++;
                 }
             }

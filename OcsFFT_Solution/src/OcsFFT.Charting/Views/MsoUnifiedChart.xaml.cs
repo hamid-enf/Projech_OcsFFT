@@ -3,7 +3,7 @@
 // ---------------------------------------------------------------------------
 // R180 — UNIFIED MIXED-SIGNAL OSCILLOSCOPE (MSO) SURFACE.
 //
-// Displays Analog (CH1..CH4), Digital (D0..D12, strictly orthogonal steps),
+// Displays Analog (CH1..CH4), Digital (D0..D15, strictly orthogonal steps),
 // and dynamic Cross-Domain Math (M1..M6) signals together on one calibrated
 // division graticule (default [-4.4 .. +4.4] div with automatic top/bottom
 // headroom) with per-signal Show/Hide, V/div, Y Position (div), and X Position
@@ -23,6 +23,7 @@ using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using Enf.OcsFFT.Core.Ui;
+using Enf.OcsFFT.Core.Channels;
 using Enf.OcsFFT.Charting;
 using SciChart.Charting;
 using SciChart.Charting.ChartModifiers;
@@ -39,7 +40,7 @@ namespace Enf.OcsFFT.Charting.Views
     public partial class MsoUnifiedChart : UserControl, IZoomableChart, IVerticalPanChart
     {
         public const int AnalogCount = 4;
-        public const int DigitalCount = 13;
+        public const int DigitalCount = ChannelCatalog.DigitalInputCount;
         public const int MathCount = 6;
         public const int TotalSlotCount = AnalogCount + DigitalCount + MathCount;
         public const int FirstDigitalSlot = AnalogCount;
@@ -121,7 +122,7 @@ namespace Enf.OcsFFT.Charting.Views
             Color.FromRgb(0x00, 0xD4, 0xFF),
             Color.FromRgb(0xFF, 0x5D, 0xA2),
             Color.FromRgb(0x5E, 0xE2, 0x7A),
-            // D0..D12
+            // D0..D15
             Color.FromRgb(0xFF, 0x8A, 0x24),
             Color.FromRgb(0x20, 0xD8, 0xE8),
             Color.FromRgb(0x86, 0xDC, 0x2E),
@@ -135,6 +136,9 @@ namespace Enf.OcsFFT.Charting.Views
             Color.FromRgb(0xCE, 0xE8, 0x54),
             Color.FromRgb(0x58, 0xB4, 0xEA),
             Color.FromRgb(0xEA, 0x58, 0x92),
+            Color.FromRgb(0xFF, 0xC8, 0x87),
+            Color.FromRgb(0x81, 0xD4, 0xAF),
+            Color.FromRgb(0xD9, 0x9C, 0xF1),
             // M1..M6
             Color.FromRgb(0xB3, 0x88, 0xFF),
             Color.FromRgb(0xFF, 0x9E, 0x44),
@@ -159,9 +163,10 @@ namespace Enf.OcsFFT.Charting.Views
             _series[4] = Dig0; _series[5] = Dig1; _series[6] = Dig2; _series[7] = Dig3;
             _series[8] = Dig4; _series[9] = Dig5; _series[10] = Dig6; _series[11] = Dig7;
             _series[12] = Dig8; _series[13] = Dig9; _series[14] = Dig10; _series[15] = Dig11;
-            _series[16] = Dig12;
-            _series[17] = Math0; _series[18] = Math1; _series[19] = Math2;
-            _series[20] = Math3; _series[21] = Math4; _series[22] = Math5;
+            _series[16] = Dig12; _series[17] = Dig13; _series[18] = Dig14; _series[19] = Dig15;
+            _series[FirstMathSlot] = Math0; _series[FirstMathSlot + 1] = Math1;
+            _series[FirstMathSlot + 2] = Math2; _series[FirstMathSlot + 3] = Math3;
+            _series[FirstMathSlot + 4] = Math4; _series[FirstMathSlot + 5] = Math5;
 
             InitDefaultSlots();
 
@@ -236,8 +241,8 @@ namespace Enf.OcsFFT.Charting.Views
                 };
             }
 
-            // Digital D0..D12: only D0, D1, D2 visible by default in lower graticule;
-            // D3..D12 unchecked by default and cleanly spaced when turned on.
+            // Digital D0..D15: only D0, D1, D2 visible by default in lower graticule;
+            // D3..D15 unchecked by default and cleanly spaced when turned on.
             for (int d = 0; d < DigitalCount; d++)
             {
                 int slot = FirstDigitalSlot + d;

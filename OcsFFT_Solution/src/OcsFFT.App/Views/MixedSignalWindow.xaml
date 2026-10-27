@@ -6,13 +6,13 @@
      Oscilloscope-style scrollable Right Signal Dock (per-channel Show/Hide,
      V/div, Y Pos, X Pos; default CH1, CH2 + D0..D2 ON), draggable X1/X2 &
      Y1/Y2 cursors, dynamic multi-expression Cross-Domain Math (+ Add Math)
-     with live delta analytics, and Single-Port 49k / Deep Multi-Burst MSO.
+     with live delta analytics and board-profiled Deep Multi-Burst MSO.
      ===================================================================== -->
 <Window Icon="/Resources/app.ico" x:Class="Enf.OcsFFT.App.Views.MixedSignalWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:charting="clr-namespace:Enf.OcsFFT.Charting.Views;assembly=Enf.OcsFFT.Charting"
-        Title="Mixed Signal Oscilloscope (MSO) — Unified Analog + 13-Pin LA + Cross-Domain Math"
+        Title="Mixed Signal Oscilloscope (MSO) — Unified Analog + Logic Analyzer + Cross-Domain Math"
         Width="1360" Height="820" MinWidth="1020" MinHeight="620"
         WindowStartupLocation="CenterOwner"
         Closed="OnWindowClosed"
@@ -37,10 +37,10 @@
                                        Margin="0,0,5,0" Foreground="#FF8C96AA" />
                             <ComboBox x:Name="SourceCombo" Width="204" Height="25" Margin="0,0,8,0"
                                       SelectionChanged="OnSourceSelectionChanged"
-                                      ToolTip="Select real STM32H743 LA + Scope Tap MSO capture, Scope Tap only, .enfcap file, or coherent synthetic demo.">
+                                      ToolTip="Select board LA + Scope Tap capture, Scope Tap only, .enfcap file, or coherent synthetic demo.">
                                 <ComboBoxItem Content="Board LA + Scope Tap (Live MSO)" IsSelected="True" />
                                 <ComboBoxItem Content="Scope Tap Only (Analog)" />
-                                <ComboBoxItem Content=".enfcap Capture File (v1 / v2)" />
+                                <ComboBoxItem Content=".enfcap Capture File (v1–v3)" />
                                 <ComboBoxItem Content="Synthetic Demo (777 Hz coherent)" />
                             </ComboBox>
                             <Rectangle Width="1" Height="16" Margin="0,0,7,0" VerticalAlignment="Center" Fill="#FF363C4D" />
@@ -71,7 +71,7 @@
                                        Margin="0,0,5,0" Foreground="#FF8C96AA" />
                             <ComboBox x:Name="DepthModeCombo" Width="100" Height="25" Margin="0,0,4,0"
                                       SelectionChanged="OnDepthModeChanged"
-                                      ToolTip="Configure capture depth by exact sample count OR duration (seconds / milliseconds). Beyond single-shot SRAM (24,576 dual-port / 49,152 single-port), Deep Host Multi-Burst streams into PC RAM.">
+                                      ToolTip="Configure depth by sample count or duration. The current STM32 Port H single-shot limit is 65,504 samples; beyond the board-reported limit, Deep Host Multi-Burst records separate bursts in PC RAM.">
                                 <ComboBoxItem Content="Samples" IsSelected="True" />
                                 <ComboBoxItem Content="Duration (s)" />
                                 <ComboBoxItem Content="Duration (ms)" />
@@ -111,10 +111,10 @@
                             CornerRadius="4" Padding="6,3" Margin="0,0,0,3">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Button x:Name="OpenFileButton" Content="Open…" MinWidth="60" Height="25"
-                                    Click="OnOpenEnfcap" ToolTip="Open .enfcap (v1 or v2 unified) file." />
+                                    Click="OnOpenEnfcap" ToolTip="Open unified .enfcap v1–v3 as an aligned, potentially cropped view. Recorded gaps are not displayed." />
                             <Button x:Name="SaveFileButton" Content="Save…" MinWidth="58" Height="25" Margin="4,0,0,0"
                                     IsEnabled="False" Click="OnSaveEnfcap"
-                                    ToolTip="Save aligned MSO capture as .enfcap v2." />
+                                    ToolTip="Export the aligned MSO view as .enfcap v2, not a lossless source copy. Extra groups, events, metadata and gap markers are not preserved." />
                         </StackPanel>
                     </Border>
                 </WrapPanel>
@@ -297,7 +297,7 @@
                                         <Button Content="Default (2A+3D)" MinWidth="92" Height="22" FontSize="10.5"
                                                 Click="OnPresetDefaultChannels"
                                                 ToolTip="Show CH1, CH2, and D0..D2 cleanly spaced; hide remaining channels." />
-                                        <Button Content="Port H (7p)" MinWidth="66" Height="22" FontSize="10.5" Margin="4,0,0,0"
+                                        <Button x:Name="MsoPortHPresetBtn" Content="Port H (7p)" MinWidth="66" Height="22" FontSize="10.5" Margin="4,0,0,0"
                                                 Click="OnPresetPortH"
                                                 ToolTip="Enable D0..D6 (Port H — 1-byte atomic DMA, 0 ns skew, 65,504-sample single-shot depth)." />
                                         <Button x:Name="MsoPortDPresetBtn" Content="Port D" Visibility="Collapsed" MinWidth="50" Height="22" FontSize="10.5" Margin="4,0,0,0"

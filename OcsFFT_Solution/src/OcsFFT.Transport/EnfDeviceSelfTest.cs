@@ -37,10 +37,67 @@ namespace Enf.OcsFFT.Transport
 {
     public static class EnfDeviceSelfTest
     {
+        internal static void CheckLaProfileDescriptors()
+        {
+            byte[] staleInfo = EnfTestBytes.Concat(
+                EnfProtocol.Tlv(EnfProtocol.TagBoardId, Encoding.ASCII.GetBytes("ENF-H743")),
+                EnfProtocol.Tlv(EnfProtocol.TagLaCount, new byte[] { 16 }),
+                EnfProtocol.Tlv(EnfProtocol.TagLaGroups, new byte[] { 3 }));
+            DeviceCapabilities stale = EnfDevice.BuildCapabilities(staleInfo, "test");
+            SelfTest.Check(LogicLaws.DetectedBoardLanes(stale) == 7
+                && LogicLaws.DetectedBoardGroups(stale) == LogicLaws.GroupH,
+                "GET_INFO: legacy STM32 descriptor cannot reactivate retired Port D");
+
+            byte[] futureInfo = EnfTestBytes.Concat(
+                EnfProtocol.Tlv(EnfProtocol.TagBoardId, Encoding.ASCII.GetBytes("FPGA-TEST")),
+                EnfProtocol.Tlv(EnfProtocol.TagModelName, Encoding.ASCII.GetBytes("Future FPGA")),
+                EnfProtocol.Tlv(EnfProtocol.TagLaCount, new byte[] { 16 }),
+                EnfProtocol.Tlv(EnfProtocol.TagLaGroups, new byte[] { 3 }),
+                EnfProtocol.Tlv(EnfProtocol.TagLaPinNames, Encoding.ASCII.GetBytes(
+                    "FP0\0FP1\0FP2\0FP3\0FP4\0FP5\0FP6\0FP7\0FP8\0FP9\0FP10\0FP11\0FP12\0FP13\0FP14\0FP15")));
+            DeviceCapabilities future = EnfDevice.BuildCapabilities(futureInfo, "test");
+            SelfTest.Check(LogicLaws.DetectedBoardLanes(future) == 16
+                && LogicLaws.DetectedBoardGroups(future) == LogicLaws.GroupBoth
+                && LogicLaws.BoardPinName(future, 15) == "FP15",
+                "GET_INFO: an explicit future board retains its 16 lanes and its own pin names");
+
+            byte[] unnamedInfo = EnfTestBytes.Concat(
+                EnfProtocol.Tlv(EnfProtocol.TagBoardId, Encoding.ASCII.GetBytes("FPGA-NO-PINS")),
+                EnfProtocol.Tlv(EnfProtocol.TagLaCount, new byte[] { 16 }),
+                EnfProtocol.Tlv(EnfProtocol.TagLaGroups, new byte[] { 3 }));
+            DeviceCapabilities unnamed = EnfDevice.BuildCapabilities(unnamedInfo, "test");
+            SelfTest.Check(LogicLaws.BoardPinName(unnamed, 0) == "D0"
+                && LogicLaws.BoardPinName(unnamed, 15) == "D15",
+                "GET_INFO: a future board without pin names never inherits STM32 pins");
+
+            var futureBoard = new FakeEnfBoard
+            {
+                BoardId = "FPGA-TEST",
+                BoardModel = "Future FPGA",
+                LogicCount = 16,
+                LogicGroups = 3,
+                LogicPinNames = "FP0\0FP1\0FP2\0FP3\0FP4\0FP5\0FP6\0FP7\0FP8\0FP9\0FP10\0FP11\0FP12\0FP13\0FP14\0FP15"
+            };
+            using (var device = new EnfDevice(futureBoard, futureBoard.Source, null))
+            {
+                device.Open();
+                SelfTest.Check(device.State == DeviceState.Idle
+                    && LogicLaws.DetectedBoardLanes(device.Capabilities) == 16
+                    && LogicLaws.BoardPinName(device.Capabilities, 15) == "FP15",
+                    "GET_INFO: fake-board Open publishes the explicit future LA descriptor");
+                device.SetLogic(1000000, 1024, 0, 0, 0, LogicLaws.GroupBoth, 0x0001);
+                bool subsetApplied = futureBoard.LogicLaneMask == 0x0001;
+                device.SetLogic(1000000, 1024, 0, 0, 0, LogicLaws.GroupBoth, 0xFFFF);
+                SelfTest.Check(subsetApplied && futureBoard.LogicLaneMask == 0xFFFF,
+                    "SET_LOGIC: explicit all-lanes mask resets a previously selected subset");
+            }
+        }
+
         public static void Run()
         {
             SelfTest.Section("Transport/ENF device (R248)");
             LogicTriggerTransportTests.Run();
+            CheckLaProfileDescriptors();
 
             // ---- the builders reproduce the golden response datagram -------
             // StreamHeader(sid 0, flags 0, dseq 0) + CTL_RESPONSE chunk must
@@ -1632,6 +1689,15 @@ namespace Enf.OcsFFT.Transport
         public bool Silent;
         public bool DoubleRespond;   // R62 (S1-16's cache law): re-emit every response twice — the straggler laws must survive it
         public bool CorruptEcho;
+        // Configurable descriptors test parsing/handshake only; this fake does
+        // not claim to implement a future board's acquisition engine.
+        public string BoardId = "ENF-H743";
+        public string BoardModel = "EWB-NANO-FULL V6";
+        public byte LogicCount = 7;
+        public byte LogicGroups = 0x01;
+        // Mirrors the device's sticky TLV semantics, not its acquisition engine.
+        public ushort LogicLaneMask = 0xFFFF;
+        public string LogicPinNames = "PH8\0PH9\0PH11\0PH12\0PH13\0PH14\0PH15";
         // Scripted logic replies used by LogicTriggerTransportTests. They
         // exercise the real command/response parser, not physical hardware.
         public byte LogicStreamArmStatus = EnfProtocol.StBadCmd;
@@ -1783,24 +1849,24 @@ namespace Enf.OcsFFT.Transport
                     }
                     Respond(cmd, seq, EnfProtocol.StOk, EnfTestBytes.Concat(
                         EnfProtocol.Tlv(EnfProtocol.TagBoardId,
-                            Encoding.ASCII.GetBytes("ENF-H743")),
+                            Encoding.ASCII.GetBytes(BoardId)),
                         EnfProtocol.Tlv(EnfProtocol.TagFwVersion,
                             Encoding.ASCII.GetBytes("enf-hw 0.1.0-p1f")),
                         EnfProtocol.Tlv(EnfProtocol.TagAdcCount, new byte[] { 3 }),
                         EnfProtocol.Tlv(EnfProtocol.TagHwCaps, EnfTestBytes.U32(0x19F)),
                         EnfProtocol.Tlv(EnfProtocol.TagSdramBytes, EnfTestBytes.U32(32 * 1024 * 1024)),
                         EnfProtocol.Tlv(EnfProtocol.TagModelName,
-                            Encoding.ASCII.GetBytes("EWB-NANO-FULL V6")),
+                            Encoding.ASCII.GetBytes(BoardModel)),
                         EnfProtocol.Tlv(EnfProtocol.TagAdcPinNames,
                             FakePwmPinNames),
                         EnfProtocol.Tlv(EnfProtocol.TagPwmOutputs, FakePwmTable),
                         EnfProtocol.Tlv(EnfProtocol.TagDacCount, new byte[] { 2 }),
                         EnfProtocol.Tlv(EnfProtocol.TagDacPinNames,
                             Encoding.ASCII.GetBytes("PA4\0PA5")),
-                        EnfProtocol.Tlv(EnfProtocol.TagLaCount, new byte[] { 7 }),
+                        EnfProtocol.Tlv(EnfProtocol.TagLaCount, new byte[] { LogicCount }),
                         EnfProtocol.Tlv(EnfProtocol.TagLaPinNames,
-                            Encoding.ASCII.GetBytes("PH8\0PH9\0PH11\0PH12\0PH13\0PH14\0PH15")),
-                        EnfProtocol.Tlv(EnfProtocol.TagLaGroups, new byte[] { 0x01 }),
+                            Encoding.ASCII.GetBytes(LogicPinNames)),
+                        EnfProtocol.Tlv(EnfProtocol.TagLaGroups, new byte[] { LogicGroups }),
                         EnfProtocol.TlvU32(EnfProtocol.TagVrefMeasUv, 3284000u)));
                     break;
                 case EnfProtocol.CmdSetPwm:
@@ -2115,6 +2181,8 @@ namespace Enf.OcsFFT.Transport
                             lGroups = v[0];
                         else if (kv.Key == 0x58 && v.Length == 1)
                             _fakeLogicMaxPerf = v[0] != 0;
+                        else if (kv.Key == EnfProtocol.TagLogicLaneMask && v.Length == 2)
+                            LogicLaneMask = (ushort)(v[0] | (v[1] << 8));
                     }
                     uint maxR = _fakeLogicMaxPerf ? (uint)LogicLaws.MaxPerfRateHz : (uint)LogicLaws.MaxRateHz;
                     if (lRate < (uint)LogicLaws.MinRateHz || lRate > maxR)

@@ -240,15 +240,29 @@ namespace Enf.OcsFFT.Core.Signals
         public static byte[] BuildConfig(int rateHz, int depth, ushort triggerMask,
             ushort triggerValue, ushort preSamples, int groups, bool maxPerf)
         {
-            return BuildConfig(rateHz, depth, triggerMask, triggerValue, preSamples,
-                groups, maxPerf, 0xFFFF);
+            // Keep the original canonical payload for direct legacy callers.
+            // Omitting the TLV retains the device's existing mask.
+            return BuildConfigCore(rateHz, depth, triggerMask, triggerValue, preSamples,
+                groups, maxPerf, 0xFFFF, false);
         }
 
-        /// <summary>R189: SET_LOGIC builder with optional active RLE lane_mask
-        /// (TLV 0x5A, omitted when 0xFFFF so canonical frames stay byte-exact).</summary>
+        /// <summary>SET_LOGIC with an explicit active RLE mask. Even 0xFFFF
+        /// must be sent: omitted TLVs leave the previous device mask intact.</summary>
         public static byte[] BuildConfig(int rateHz, int depth, ushort triggerMask,
             ushort triggerValue, ushort preSamples, int groups, bool maxPerf, ushort laneMask)
         {
+            return BuildConfigCore(rateHz, depth, triggerMask, triggerValue, preSamples,
+                groups, maxPerf, laneMask, true);
+        }
+
+        private static byte[] BuildConfigCore(int rateHz, int depth, ushort triggerMask,
+            ushort triggerValue, ushort preSamples, int groups, bool maxPerf, ushort laneMask, bool includeLaneMask)
+        {
+            // The protocol rejects TLV 0x5A = 0; omitting it would silently
+            // retain or restore a nonzero mask. Refuse rather than misrepresent
+            // an all-off selection as a valid hardware capture.
+            if (laneMask == 0)
+                throw new ArgumentOutOfRangeException("laneMask", "At least one logic lane must be enabled.");
             string refusal = LogicLaws.ExplainMode(rateHz, depth, triggerMask, triggerValue,
                 preSamples, groups, maxPerf);
             if (refusal.Length != 0)
@@ -274,7 +288,7 @@ namespace Enf.OcsFFT.Core.Signals
                 payload.Add(0x58); payload.Add(1);      // R187: inline TagLogicMaxPerf = 1
                 payload.Add(1);
             }
-            if (laneMask != 0 && laneMask != 0xFFFF)
+            if (includeLaneMask)
             {
                 payload.Add(0x5A); payload.Add(2);      // R189: active RLE lane bitmask
                 payload.Add((byte)(laneMask & 0xFF));

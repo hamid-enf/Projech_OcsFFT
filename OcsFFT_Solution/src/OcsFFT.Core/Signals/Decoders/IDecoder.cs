@@ -229,6 +229,13 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
 
         public DecoderResult Decode(LogicCapture capture, DecoderConfig config)
         {
+            return Decode(capture, config, null);
+        }
+
+        /// <summary>Scan only selected lanes; null retains the legacy all-lane
+        /// behaviour and a short non-null mask fails closed.</summary>
+        public DecoderResult Decode(LogicCapture capture, DecoderConfig config, bool[] laneMask)
+        {
             if (capture == null) throw new ArgumentNullException("capture");
             var result = new DecoderResult();
             if (config == null) config = new DecoderConfig();
@@ -241,11 +248,17 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 return result;
             }
 
+            if (focus != null && laneMask != null
+                && (focus.Value >= laneMask.Length || !laneMask[focus.Value]))
+            {
+                result.Error = "Focus lane " + focus.Value + " is not enabled.";
+                return result;
+            }
             double fs = capture.SampleRateHz;
             for (int lane = 0; lane < capture.LaneCount; lane++)
             {
                 if (focus != null && lane != focus.Value) continue;
-                EdgeList edges = LogicAnalyzer.Edges(capture, lane);
+                if (laneMask != null && (lane >= laneMask.Length || !laneMask[lane])) continue;
                 LaneStats stats = LogicAnalyzer.Statistics(capture, lane);
                 double first = stats.FirstEdgeSample >= 0 ? stats.FirstEdgeSample / fs : 0.0;
                 double last = stats.LastEdgeSample >= 0 ? stats.LastEdgeSample / fs : (capture.SampleCount - 1) / fs;

@@ -16,7 +16,7 @@
     <DockPanel Margin="6,4,6,4">
 
         <!-- ======================= Capture + Global Quick Command Strip (R180) ======================= -->
-        <!-- R69 / R180: CapturePanel opens COLLAPSED so the 13-lane digital chart owns maximum vertical space,
+        <!-- R69 / R180: CapturePanel opens COLLAPSED so the digital chart owns maximum vertical space,
              while Capture, ● Live / ■ Stop, ⏭ End, ⤢ Fit, Sample Rate, Port SRAM optimizer, and ⚡ 20M Max-Perf
              remain permanently one click away in this compact top strip. -->
         <Grid DockPanel.Dock="Top" Margin="0,0,0,4">
@@ -61,7 +61,7 @@
                 </ComboBox>
 
                 <ComboBox x:Name="QuickPortModeCombo" Width="168" SelectedIndex="0" IsEnabled="False" Margin="6,0,0,0" VerticalAlignment="Center"
-                          ToolTip="Hardware Digital Capture Mode: STM32H743 exposes 7 Port H inputs (PH8,PH9,PH11..PH15) via 1-byte atomic GPIOH-&gt;IDR[15:8] DMA (65,504 samples/burst, 0 ns skew). Port D is retired/disabled on STM32H743; scales automatically on future FPGA boards.">
+                          ToolTip="Hardware Digital Capture Mode: STM32H743 exposes 7 Port H inputs (PH8,PH9,PH11..PH15) via 1-byte atomic GPIOH-&gt;IDR[15:8] DMA (65,504 samples/burst, 0 ns skew). Port D is retired/disabled on STM32H743; other boards use all advertised groups because lane-to-group mapping is not supplied.">
                     <ComboBoxItem Content="Port H Only (7p · PH8,9,11..15)" />
                     <ComboBoxItem Content="Port H 1-Byte (65.5k)" />
                     <ComboBoxItem Content="Multi-Port H+D (Disabled)" IsEnabled="False" Visibility="Collapsed" />
@@ -91,19 +91,19 @@
             <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <TextBlock Text="Ch:" VerticalAlignment="Center" Margin="0,0,5,0" FontSize="11" FontWeight="SemiBold"
                            Foreground="{DynamicResource Brush.TextDim}"
-                           ToolTip="Click any Port H channel (D0..D6) to show/hide it immediately. Hidden channels collapse on the chart AND are masked in STM32 RLE compression + host math so noisy unused pins create zero wire/CPU overhead." />
+                           ToolTip="Show or hide the first seven available inputs; use the Lanes page for any remaining inputs. Selected lanes drive display, decode and export; supported firmware may also mask them during RLE streaming." />
                 <StackPanel x:Name="QuickChannelStrip" Orientation="Horizontal" VerticalAlignment="Center" />
                 <Rectangle Width="1" Height="16" Margin="6,0,6,0" VerticalAlignment="Center" Fill="{DynamicResource Brush.Border}" />
                 <Button x:Name="QuickPreset1Btn" Content="1ch" MinWidth="34" Height="22" Padding="5,0" Margin="0,0,3,0" FontSize="10.5"
-                        Click="OnQuickPreset1Ch" ToolTip="Show only D0 [PH8] (single-wire UART / 1-Wire / NEC-IR / PWM)." />
+                        Click="OnQuickPreset1Ch" ToolTip="Show only D0 (single-wire UART / 1-Wire / NEC-IR / PWM)." />
                 <Button x:Name="QuickPreset2Btn" Content="2ch" MinWidth="34" Height="22" Padding="5,0" Margin="0,0,3,0" FontSize="10.5"
-                        Click="OnQuickPreset2Ch" ToolTip="Show only D0..D1 [PH8, PH9] (2-wire I2C / SMBus / UART TX+RX)." />
+                        Click="OnQuickPreset2Ch" ToolTip="Show only D0..D1 (2-wire I2C / SMBus / UART TX+RX)." />
                 <Button x:Name="QuickPreset3Btn" Content="3ch" MinWidth="34" Height="22" Padding="5,0" Margin="0,0,3,0" FontSize="10.5"
-                        Click="OnQuickPreset3Ch" ToolTip="Show only D0..D2 [PH8, PH9, PH11] (3-wire SPI / I2S)." />
+                        Click="OnQuickPreset3Ch" ToolTip="Show only D0..D2 (3-wire SPI / I2S)." />
                 <Button x:Name="QuickPresetActiveBtn" Content="Active" MinWidth="46" Height="22" Padding="6,0" Margin="0,0,3,0" FontSize="10.5"
                         Click="OnQuickPresetActive" ToolTip="Keep ONLY channels that actually transitioned in the current/live capture (instantly hides flat idle lines)." />
                 <Button x:Name="QuickPresetAllBtn" Content="All 7" MinWidth="42" Height="22" Padding="6,0" FontSize="10.5"
-                        Click="OnQuickPresetAll7" ToolTip="Enable all 7 STM32H743 Port H inputs (D0..D6)." />
+                        Click="OnQuickPresetAll7" ToolTip="Enable the first seven available inputs (D0..D6; Port H on STM32H743)." />
 
                 <Rectangle Width="1" Height="16" Margin="8,0,8,0" VerticalAlignment="Center" Fill="{DynamicResource Brush.Border}" />
                 <Button x:Name="QuickTriggerToggleBtn" Content="Trig: OFF" MinWidth="88" Height="22" Padding="7,0" Margin="0,0,4,0"
@@ -169,7 +169,7 @@
                     <TextBlock Text="{DynamicResource Str.Depth}" VerticalAlignment="Center" Margin="16,0,6,0" />
                     <ComboBox x:Name="DepthCombo" MinWidth="96" SelectedIndex="2"
                               SelectionChanged="OnDepthChanged"
-                              ToolTip="Samples per RECORD (one pull from the board, or one synthetic capture). On STM32H743, 100,000 uses the full 24,576-sample dual-port DMA buffer per burst. The navigator below the chart keeps the whole record drag-able at any depth; the readout names the memory it costs (4 bytes per sample).">
+                              ToolTip="Samples per RECORD. The current STM32 Port H single-shot capacity is at most 65,504 samples; larger requests are clamped to the board-reported capacity. Host live memory is separate and its discontinuities are marked.">
                         <ComboBoxItem Content="1,000" />
                         <ComboBoxItem Content="10,000" />
                         <ComboBoxItem Content="100,000" />
@@ -354,7 +354,7 @@
                     <Button x:Name="DetectButton" Content="Detect protocol" MinWidth="120" Margin="8,0,0,0" Click="OnDetectProtocol"
                             ToolTip="Guess the protocol and the lanes from the capture itself (PWM · I2C · SPI · UART, ranked by evidence) and configure the decoder accordingly — pin map, and the baud for UART. No recognition below the evidence gates: an unknown capture returns nothing rather than a fabricated guess." />
                     <Button x:Name="RecordCsvButton" Content="Record CSV…" MinWidth="108" Margin="6,0,0,0" Click="OnExportRecordCsv"
-                            ToolTip="Export the displayed capture as CSV. Active filters may have changed samples; gap markers are not saved. Default: one row per change. Hold Shift for a downsampled uniform grid." />
+                            ToolTip="Export the selected displayed lanes as CSV. Other word bits are masked. Filters may have changed samples; gap markers are not saved. Hold Shift for a downsampled uniform grid." />
                     <Button x:Name="ExportVcdButton" Content="VCD…" MinWidth="72" Margin="6,0,0,0" Click="OnExportVcd"
                             ToolTip="Export the displayed capture as VCD for GTKWave or Vivado. Active filters may have changed samples; gap markers are not saved." />
                     <Button x:Name="ArmDecodeButton" Content="Go to decode match" MinWidth="132" Margin="6,0,0,0" Click="OnGoToDecodeMatch"
@@ -364,9 +364,9 @@
                     <Rectangle Width="1" Height="18" Margin="10,0,6,0" VerticalAlignment="Center"
                                Fill="{DynamicResource Brush.Border}" />
                     <Button x:Name="SaveSessionButton" Content="Save session…" MinWidth="104" Click="OnSaveLaSession"
-                            ToolTip="Save the displayed capture and decoder setup as .enfla. Active filters may have changed samples; gap markers are not saved." />
+                            ToolTip="Save .enfla with the original unfiltered words when available, or displayed/unknown-origin words otherwise. The v2 format records known gap boundaries, not their missing duration." />
                     <Button x:Name="OpenSessionButton" Content="Open session…" MinWidth="104" Margin="6,0,0,0" Click="OnOpenLaSession"
-                            ToolTip="Load a .enfla session with its sample payload, rate and decoder setup. The payload checksum is verified; gap markers are not restored." />
+                            ToolTip="Load a checksum-verified .enfla session. V2 restores known gap boundaries; older v1 files have none. A wider stored record is retained without enabling unwired pins." />
                 </WrapPanel>
             </Grid>
         </GroupBox>
@@ -405,7 +405,7 @@
             <Button x:Name="QuickGlitchButton" Content="Glitch: Off" Height="22" Padding="8,1"
                     VerticalAlignment="Center" Click="OnOpenGlitchWorkspace"
                     Background="#FF1C2736" Foreground="#FF7DD3FC" BorderBrush="#FF2E4D6B"
-                    ToolTip="Open the PH/PD Hardware Glitch &amp; Pin Noise Suppression studio on the right dock." />
+                    ToolTip="Open the host-side minimum-pulse filter and lane setup studio." />
         </StackPanel>
 
         <!-- ======================= Lanes + event timeline (R99) ======================= -->
@@ -501,7 +501,7 @@
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
-                    <!-- R182: 3-Mode Right Studio Switcher so Protocol Decode, PH/PD Glitch & Pin Filter,
+                    <!-- R182: 3-Mode Right Studio Switcher so Protocol Decode, Glitch & Pin Filter,
                          and Timing & Stats each get clean, uncluttered full-dock focus without crowding. -->
                     <Border x:Name="DockWorkspaceBar" Grid.Row="0" Margin="0,4,0,4" Padding="3"
                             Background="#FF171922" BorderBrush="#FF32374A" BorderThickness="1" CornerRadius="5">
@@ -509,9 +509,9 @@
                             <Button x:Name="DockModeDecodeBtn" Content="Protocol Decode" Height="25" Margin="0,0,2,0"
                                     FontSize="11" FontWeight="SemiBold" Click="OnSelectDockModeDecode"
                                     ToolTip="Focus on multi-instance protocol decoders, pin maps, and decoded frame stream." />
-                            <Button x:Name="DockModeGlitchBtn" Content="PH/PD Glitch &amp; Pins" Height="25" Margin="1,0,1,0"
+                            <Button x:Name="DockModeGlitchBtn" Content="Glitch &amp; Pins" Height="25" Margin="1,0,1,0"
                                     FontSize="11" FontWeight="SemiBold" Click="OnSelectDockModeGlitch"
-                                    ToolTip="Dedicated Port H (PH8..PH15) &amp; Port D (PD2..PD7) minimum-pulse glitch filter and pin enable studio." />
+                                    ToolTip="Enable available lanes and configure their host-side minimum-pulse filter. The current STM32 profile uses PH8, PH9, and PH11..PH15 only." />
                             <Button x:Name="DockModeMeasureBtn" Content="Timing &amp; Stats" Height="25" Margin="2,0,0,0"
                                     FontSize="11" FontWeight="SemiBold" Click="OnSelectDockModeMeasure"
                                     ToolTip="Full-height per-lane frequency/duty/pulse table and interactive glass measurement cards." />
@@ -700,6 +700,15 @@
 </StackPanel>
                     </WrapPanel>
                 </StackPanel>
+                <!-- Parallel bus width is explicit: the current board has seven
+                     lanes, while future board profiles may expose up to 16. -->
+                <StackPanel x:Name="ParallelOptionsPanel" Margin="0,6,0,0" Visibility="Collapsed">
+                    <WrapPanel>
+                        <TextBlock Text="bus width (1–16):" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <TextBox x:Name="ParallelWidthBox" Width="48" Text="7"
+                                 ToolTip="Consecutive lanes from the mapped d0; every lane and optional clock must be enabled." />
+                    </WrapPanel>
+                </StackPanel>
                 <!-- Manchester options (R193): polarity convention + explicit
                      first-edge phase for captures that begin at a bit boundary. -->
                 <StackPanel x:Name="ManchesterOptionsPanel" Margin="0,6,0,0" Visibility="Collapsed">
@@ -863,13 +872,13 @@
                                  same shape the trigger strip uses. -->
                             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                                 <StackPanel Margin="4,6,4,8">
-                                    <!-- R182: Dedicated Port H (PH8..PH15) & Port D (PD2..PD7) Glitch / Noise Suppression Card -->
+                                    <!-- R182: Host-side per-lane minimum-pulse filter -->
                                     <Border Padding="8,7" Margin="0,0,0,8" Background="#FF191D28"
                                             BorderBrush="#FF2F3B52" BorderThickness="1" CornerRadius="5">
                                         <StackPanel>
-                                            <TextBlock Text="HARDWARE GLITCH &amp; SINGLE-PULSE NOISE FILTER"
+                                            <TextBlock Text="HOST-SIDE MINIMUM-PULSE FILTER"
                                                        FontSize="10.5" FontWeight="Bold" Foreground="#FF7DD3FC" />
-                                            <TextBlock Text="Suppress narrow EMI / ringing pulses smaller than width (µs) with zero edge-timing shift:"
+                                            <TextBlock Text="After acquisition, suppress pulses shorter than the quantized width. Surviving edges retain their recorded sample positions; 0 is off:"
                                                        FontSize="10" TextWrapping="Wrap" Margin="0,2,0,6"
                                                        Foreground="{DynamicResource Brush.TextDim}" />
                                             <WrapPanel Margin="0,0,0,5">
@@ -932,8 +941,8 @@
 
                                     <WrapPanel Margin="0,0,0,6">
                                         <Button x:Name="LaneAllOnButton" Content="All 7 On" MinWidth="68" Margin="0,0,5,3" Click="OnLaneAllOn"
-                                                ToolTip="Enable all active digital lanes detected on the connected board (7 Port H pins on STM32H743; 16+ on FPGA)." />
-                                        <Button Content="Port H (7p)" MinWidth="68" Margin="0,0,5,3" Click="OnPortHOnlyOn"
+                                                ToolTip="Enable all active digital lanes detected on the connected board (7 Port H pins on STM32H743; up to 16 on a supported future board)." />
+                                        <Button x:Name="PortHOnlyButton" Content="Port H (7p)" MinWidth="68" Margin="0,0,5,3" Click="OnPortHOnlyOn"
                                                 Foreground="#FF38BDF8"
                                                 ToolTip="Enable Port H atomic 1-byte DMA pins (D0..D6: PH8, PH9, PH11..PH15 — 0 ns skew, 65,504 pts)." />
                                         <Button x:Name="PortDOnlyButton" Content="Port D" MinWidth="56" Margin="0,0,5,3" Click="OnPortDOnlyOn"

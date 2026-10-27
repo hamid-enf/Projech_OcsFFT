@@ -2399,13 +2399,11 @@ static void port_fft_poll(void *ctx, ENF_Device *dev)
  * 16-bit snapshot of the whole port per sample, ZERO CPU in the loop.
  *
  *   pace   TIM4 (APB1, ENF_TIM_CLK) — refused if a PWM output owns it
- *   lane   Port H high byte: PH8..PH15 -> D0..D7 (PH10 is our PWM out,
- *          so the LAW is: read the byte, let the host mask the lane)
- *   DMA    DMA2 Stream4, PERIPH->MEMORY, halfword, NORMAL (one record)
- *   depth  96 KB pool (LA_POOL_BYTES): 49152 samples for one group, 24576
- *          per port when both are captured. This is the number his linker
- *          allows — RAM_D1 would not hold two 128 KB records (R163), and the
- *          ceiling is REPORTED (capacity hook + echo tag 0x57), never guessed
+ *   lane   PH8, PH9, PH11..PH15 -> D0..D6. PH10 is PWM and is
+ *          removed by ENF_LogicPackWord; Port D is retired for this board.
+ *   DMA    one DMA2 stream reads the GPIOH high byte per sample.
+ *   depth  up to 65,504 samples in H-only byte mode; the port reports
+ *          its capacity through the hook and echo tag 0x57.
  *
  * Honest limits, stated here so nobody discovers them on the bench:
  *   - one port, one byte lane, ONE capture at a time;
@@ -2702,7 +2700,7 @@ static uint64_t la_q_rem_num;
 static uint64_t la_stream_rem_num;
 static uint32_t la_fifo_hold;
 static uint8_t  la_tones_paused_by_maxperf;
-static uint16_t la_lane_mask = 0xFFFFu; /* R189: active RLE lane bitmask */
+static uint16_t la_lane_mask = (1u << ENF_BOARD_LA_LANES) - 1u; /* physical RLE mask */
 
 static uint8_t la_init_byte_mode = 0u;
 static uint8_t la_init_circular = 0u;
@@ -2760,8 +2758,9 @@ static int la_arm(uint32_t rate_hz, uint32_t depth, uint16_t groups)
     if (rate_hz < ENF_LOGIC_MIN_RATE || rate_hz > rate_cap) {
         return ENF_LOGIC_ERR_CONFIG;
     }
-    if (ENF_LogicGroupValid(groups) == 0u) {
-        return ENF_LOGIC_ERR_CONFIG;     /* a group the board cannot read */
+    if (ENF_LogicGroupValid(groups) == 0u
+        || (groups & (uint16_t)~ENF_BOARD_LA_GROUPS) != 0u) {
+        return ENF_LOGIC_ERR_CONFIG;     /* retired groups never touch GPIO/DMA */
     }
     /* R183: pure Port H (7 pins in GPIOH->IDR[15:8]) uses 1-byte DMA up to
      * LA_PORT_SAMPLES_H1B (65,504 samples <= 65,535 NDTR); Port D uses 49,152
@@ -3038,13 +3037,8 @@ static void la_disarm(void)
 static uint32_t port_logic_capacity(void *ctx, uint16_t groups)
 {
     (void)ctx;
-    if (ENF_LogicGroupValid(groups) == 0u) {
-        return 0u;
-    }
-    if (groups == ENF_LOGIC_GROUP_H) {
-        return LA_PORT_SAMPLES_H1B;
-    }
-    return (groups == ENF_LOGIC_GROUP_BOTH) ? LA_PORT_SAMPLES2 : LA_PORT_SAMPLES;
+    if (groups != ENF_LOGIC_GROUP_H) return 0u;
+    return LA_PORT_SAMPLES_H1B;
 }
 
 static int port_logic_start(void *ctx, uint32_t rate_hz, uint32_t depth,
@@ -3292,10 +3286,23 @@ static void port_logic_stream_consume(void *ctx, uint16_t count)
     }
 }
 
+static uint16_t port_logic_supported_groups(void *ctx)
+{
+    (void)ctx;
+    return ENF_BOARD_LA_GROUPS;
+}
+
+static uint16_t port_logic_supported_lanes(void *ctx)
+{
+    (void)ctx;
+    return (uint16_t)((1u << ENF_BOARD_LA_LANES) - 1u);
+}
+
 static void port_logic_set_lane_mask(void *ctx, uint16_t lane_mask)
 {
     (void)ctx;
-    la_lane_mask = (lane_mask != 0u) ? lane_mask : 0xFFFFu;
+    /* The portable 0xFFFF sentinel means every *physical* input, not D7+. */
+    la_lane_mask = (uint16_t)(lane_mask & port_logic_supported_lanes(ctx));
 }
 
 /* A loss count is a u32 wire value. Saturate rather than wrapping to zero
@@ -3324,7 +3331,7 @@ static void la_rle_discard_queue(void)
 static void la_rle_push_words(const uint16_t *words, uint16_t count)
 {
     uint16_t i;
-    uint16_t mask = (la_lane_mask != 0u) ? la_lane_mask : 0xFFFFu;
+    uint16_t mask = la_lane_mask;
     for (i = 0u; i < count; i++) {
         uint16_t w = (uint16_t)(words[i] & mask);
         if (la_q_head != la_q_tail) {
@@ -3652,7 +3659,9 @@ static const ENF_Port stm32_port = {
     port_logic_set_lane_mask,     /* R189: active LA lane RLE bitmask */
     port_pwm_pattern_apply_ex,    /* R189: DMA_NORMAL finite bursts + held sync */
     port_pwm_pattern_sync_start,  /* R189: <10 ns multi-timer sync release */
-    port_pwm_pattern_is_running   /* R189: DMA_NORMAL burst completion reap */
+    port_pwm_pattern_is_running,  /* R189: DMA_NORMAL burst completion reap */
+    port_logic_supported_groups,
+    port_logic_supported_lanes
 };
 
 const ENF_Port *ENF_STM32_Port(void)

@@ -7,6 +7,14 @@ JSON-header length, the UTF-8 JSON header, and the payload.
 Payload checksums are FNV-1a-64; they detect accidental corruption, not
 malicious modification or capture loss.
 
+## Current board profile and storage width
+
+The current STM32 LA exposes only D0..D6 (PH8, PH9, PH11..PH15); PH10 is PWM and Port D is retired. A loaded capture is intersected with that profile for display, trigger, decoding, statistics, selected-lane CSV/VCD and MSO math. This availability rule is **not** a migration that rewrites sample words. LA session `.enfla` preserves raw 16-bit words, saved lane settings and known seam indices where available; the unified Core serializer likewise retains 16-lane group words and seam indices. Future boards require an explicit descriptor; the current descriptor does not define per-group topology for a wider board, so an ambiguous partial-group capture is refused rather than guessed.
+
+**MSO is a derived view, not a lossless `.enfcap` editor.** Opening aligns/crops or resamples the first digital group and may ignore other groups; chart/math do not represent recorded seam indices. Export saves the aligned view, not all source groups, events, metadata or seam markers. To protect data, the open source path cannot be overwritten by that export and a warning requires confirmation; new multiburst captures also warn that their aligned export loses seam markers. Keep the original file. Normalized path comparison protects the ordinary same-path case, not every possible filesystem alias. Extracted control-stub tests are not a real WPF test.
+
+Legacy `.enfla` data of unknown provenance is retained as received and saved with unknown/displayed provenance; it cannot be recovered as original raw data. Newly chosen display filters can be applied while viewing it, but their post-reload reconstruction is not guaranteed for unknown-provenance input. CSV/VCD are selected-display exports, not lossless substitutes for the original session and not carriers of seam durations.
+
 ## `.enfcap` unified capture
 
 * Schema 1 is the original analog capture; schema 2 is a unified analog and/or

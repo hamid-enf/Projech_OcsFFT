@@ -139,7 +139,11 @@ def main():
     ctl_c = read_utf8("firmware/enf/enf_ctl.c")
     assert "LogicLaws.ExplainMode(rateHz, depth, triggerMask, triggerValue," in blk_cs
     assert "payload.Add(0x58); payload.Add(1);" in blk_cs
-    assert "preSamples, groups, _logicMaxPerfActive);" in dev_la
+    # Explicit mask must ride alongside MaxPerf, including 0xFFFF, because
+    # SET_LOGIC retains the prior mask when TLV 0x5A is absent.
+    assert "preSamples, groups, _logicMaxPerfActive, laneMask);" in dev_la
+    assert "groups, maxPerf, laneMask, true)" in blk_cs
+    assert "if (includeLaneMask)" in blk_cs
     assert "(void)ENF_LogicStop(dev);" in ctl_c
     print("  ok   [6/8] 20 MS/s Max-Perf unlocked in LogicBlock.BuildConfig, EnfDevice.SetLogic, and CMD_LOGIC_MAXPERF")
     passed += 1

@@ -253,6 +253,7 @@ namespace Enf.OcsFFT.Core
             RunCase("The spectrum mask (R197)", SpectrumMaskTests.Run);
             Area("Logic analyzer & decoders");
             RunCase("Logic analyzer", LogicAnalyzerTests.Run);
+            RunCase("Logic Analyzer board profile and stored width", LogicBoardProfileTests.Run);
             RunCase("UART decoder", UartTests.Run);
             RunCase("I2C decoder", I2cTests.Run);
             RunCase("SPI decoder", SpiTests.Run);

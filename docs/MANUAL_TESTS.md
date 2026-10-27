@@ -13,9 +13,9 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — CAN / Logic Analyzer queue (2026-10-27; requested)
+## Current cards — CAN / Logic Analyzer reports and queue (2026-10-27)
 
-> **گزارش جدید کاربر:** build ویندوز دو target روی `d32cd0a` موفق و Core self-test برابر **3707/0** گزارش شده است؛ runner/scope دقیق مشخص نیست. کاربر اکنون تست خواسته: ابتدا کارت‌های بدون برد CAN-M1 و LA-A5-S در [`TEST_QUEUE.md`](TEST_QUEUE.md). در هر پاسخ وضعیت مسیر و کارهای مانده را کوتاه یادآوری کنید.
+> **گزارش کاربر:** build دو target روی `d32cd0a` موفق و Core self-test برابر **3707/0** گزارش شد؛ runner/scope دقیق مشخص نیست. سپس CAN-M1 و LA-A5-S نیز به گزارش کاربر پاس شدند. نتیجهٔ آنها دربارهٔ firmware یا پروفایل جدید Port H نیست؛ کارت‌های جدید در [`TEST_QUEUE.md`](TEST_QUEUE.md) فقط برای زمان درخواست کاربر جمع می‌شوند. در هر پاسخ جایگاه مسیر و کارهای مانده را کوتاه یادآوری کنید.
 >
 > **به‌روزرسانی نشست فعلی ۲۰۲۶-۱۰-۲۷:** کارت‌های جاری LA-A1 تا LA-A8 در [`TEST_QUEUE.md`](TEST_QUEUE.md) قرار دارند و جایگزین کارت زیرند. LA-A7 راهنمای مستقل decoder و LA-A8 جزئیات regression اتصال دیرهنگام را پوشش می‌دهند؛ کاربر رفع الزام اتصال پیش از اجرای برنامه را تأیید کرده و LA-A8 فقط اختیاری است. وضعیت انتقال تغییرات شاخهٔ فعلی را از git و اثرانگشت کارت LA-A1 بررسی کنید؛ دستور pull شاخهٔ قبلی در کارت تاریخی زیر دستور این نشست نیست. اصلاح firmware فقط در host stub آزموده شده و ARM build/flash انجام نشده است. گزارش: [`LOGIC_ANALYZER_AUDIT_2026-10-27.md`](LOGIC_ANALYZER_AUDIT_2026-10-27.md).
 

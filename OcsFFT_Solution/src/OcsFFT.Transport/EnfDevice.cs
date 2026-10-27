@@ -2439,7 +2439,7 @@ namespace Enf.OcsFFT.Transport
             }
         }
 
-        private static DeviceCapabilities BuildCapabilities(byte[] infoBody, string fw)
+        internal static DeviceCapabilities BuildCapabilities(byte[] infoBody, string fw)
         {
             List<KeyValuePair<byte, byte[]>> tlvs;
             if (!EnfProtocol.TryParseTlvs(infoBody, 0, infoBody.Length, out tlvs))
@@ -2472,6 +2472,10 @@ namespace Enf.OcsFFT.Transport
             {
                 modelName = DecodeString(v, 0);
             }
+            // An explicitly different board must not inherit STM32 pin
+            // names when its descriptor omits its own list.
+            bool stmBoard = board == "ENF board"
+                || board.IndexOf("H743", StringComparison.OrdinalIgnoreCase) >= 0;
             var pwmOutputs = new List<PwmOutputInfo>();
             if (EnfProtocol.TryFindTlv(tlvs, EnfProtocol.TagPwmOutputs, out v)
                 && v.Length >= 4 && v.Length % 4 == 0)
@@ -2541,7 +2545,7 @@ namespace Enf.OcsFFT.Transport
                     }
                 }
             }
-            if (laPins.Count == 0 && laChannelCount > 0)
+            if (stmBoard && laPins.Count == 0 && laChannelCount > 0)
             {
                 string[] defaultPortHPins = { "PH8", "PH9", "PH11", "PH12", "PH13", "PH14", "PH15" };
                 for (int i = 0; i < laChannelCount; i++)
@@ -2562,12 +2566,18 @@ namespace Enf.OcsFFT.Transport
                 uint uv = (uint)(v[0] | (v[1] << 8) | (v[2] << 16) | (v[3] << 24));
                 if (uv >= 1600000u && uv <= 3800000u) measuredVrefV = uv / 1000000.0;
             }
+            // Do not stamp an explicitly different future board with an
+            // STM32 identity: its advertised LA width would then be clamped
+            // to the current H-only profile. Missing identity remains the
+            // conservative legacy STM32 default.
+            string displayModel = stmBoard
+                ? (modelName != null ? modelName + " — " : "")
+                    + "STM32H743 ENF (3-engine front end: PA3/PA6/PF7, one ADC per channel)"
+                : (!string.IsNullOrEmpty(modelName) ? modelName : board);
             var caps = new DeviceCapabilities
             {
                 DeviceId = board,
-                Model = modelName != null
-                    ? modelName + " — STM32H743 ENF (3-engine front end: PA3/PA6/PF7, one ADC per channel)"
-                    : "STM32H743 ENF (3-engine front end: PA3/PA6/PF7, one ADC per channel)",
+                Model = displayModel,
                 Firmware = fw,
                 IsReplayOnly = false,
                 MaxSampleRateHz = EnfDeviceOptions.RateCeilingHz,

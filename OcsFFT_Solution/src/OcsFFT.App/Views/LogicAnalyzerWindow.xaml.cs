@@ -98,7 +98,13 @@ namespace Enf.OcsFFT.App.Views
         private string _liveLaneEdgeSummary = "";
         private int _liveChunk = 24576;
         private int _liveGroups = LogicLaws.GroupH; // R187: STM32H743 captures Port H only (Port D retired/disabled)
+        private int _liveLaneExtent = LogicLaws.GroupHLanes; // snapshot the selected board profile at Live start
         private int _offlineCaptureLaneCount;       // file/session lane width; 0 uses board capabilities
+        private Dictionary<string, object> _loadedSessionConfig;
+        private DateTime? _loadedSessionCreatedUtc;
+        private int? _loadedUnavailableAnchor;
+        private bool _restoringSession;
+        private bool _syncingLaneAnchor;
         private long _livePushedSamples;
         private readonly System.Diagnostics.Stopwatch _liveClock = new System.Diagnostics.Stopwatch();
         /// <summary>The ring is written by the worker and read by the UI — one
@@ -131,7 +137,7 @@ namespace Enf.OcsFFT.App.Views
         private int _rawSegmentLength;         // R179: >0 when _rawWords came from multi-burst Live
         private int _rawSegmentOffset;         // R179: modulo offset of _rawWords[0] in SegmentLength
         private int[] _rawSegmentStarts;       // R182: exact relative burst-start seam indices
-        private int _dockWorkspaceMode;        // R182: 0 = Protocol Decode, 1 = PH/PD Glitch & Pins, 2 = Timing & Stats
+        private int _dockWorkspaceMode;        // R182: 0 = Protocol Decode, 1 = host Glitch & Pins, 2 = Timing & Stats
         private int[] _lastLaneEdgeCounts;     // R180: 1-pass cached edge counts for O(1) idle-lane stats
         private bool _deferAutoDecodeOnce;     // R180: avoid blocking UI on 5M-sample StopLive freeze
         private bool _quickRateGuard;          // R180: reentrancy guard for QuickRateCombo
@@ -153,7 +159,7 @@ namespace Enf.OcsFFT.App.Views
         private int _boardCaptureRateHz;
         private readonly System.Diagnostics.Stopwatch _boardCaptureStopwatch = new System.Diagnostics.Stopwatch();
         private DispatcherTimer _boardCaptureProgressTimer;
-        private int _liveRequestedDepth = 100000; // R179: matches DepthCombo SelectedIndex=2 (full 24,576 board pool)
+        private int _liveRequestedDepth = 100000; // R179: matches DepthCombo SelectedIndex=2 (board capacity is queried)
         /// <summary>Where the board source sits in SourceCombo (the item is
         /// LAST on purpose: the index is the switch key in OnCapture).</summary>
         private const int BoardSourceIndex = 19;
@@ -296,10 +302,8 @@ namespace Enf.OcsFFT.App.Views
             // formatter now owns it (s/ms/µs/ns by zoom, like a bench LA).
             LaneChart.SetTimeAxisTitle("Time");
             LaneChart.SetLaneRailWidth(134.0);
-            // R174.1 / R174.12: every lane NAMES its real STM32H743IIT6 MCU pin
-            // and its GPIO PORT GROUP on the left rail (7 Port H inputs:
-            // PH8, PH9, PH11..PH15 [PH10 is TIM5_CH1 PWM output, excluded] +
-            // 6 Port D inputs: PD2..PD7 = 13 lanes total; D13..D15 dimmed).
+            // The current profile has seven Port H inputs (PH10 is PWM).
+            // Keep all 16 catalogue slots, but disable unwired ones.
             var laneOn = new bool[ChannelCatalog.DigitalInputCount];
             int initActiveLanes = EffectiveActiveLanes();
             for (int laneIdx = 0; laneIdx < ChannelCatalog.DigitalInputCount; laneIdx++)
@@ -352,8 +356,9 @@ namespace Enf.OcsFFT.App.Views
             LaneCombo.Items.Clear();
             for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
             {
-                LaneCombo.Items.Add(ChannelCatalog.DigitalInputName(lane));
+                LaneCombo.Items.Add(new ComboBoxItem { Content = ChannelCatalog.DigitalInputName(lane) });
             }
+            UpdateLaneChoiceAvailability(LaneCombo, 0, true, false);
             LaneCombo.SelectedIndex = 0;
             DecoderCombo.Items.Clear();
             foreach (IDecoder decoder in _decoders)
@@ -410,6 +415,7 @@ namespace Enf.OcsFFT.App.Views
             I2sBitsBox.TextChanged += OnPageSettingText;
             NecToleranceBox.TextChanged += OnPageSettingText;
             DmxBaudBox.TextChanged += OnPageSettingText;
+            ParallelWidthBox.TextChanged += OnPageSettingText;
             FdArbBox.TextChanged += OnPageSettingText;
             FdDataBox.TextChanged += OnPageSettingText;
             SmbusPecCheck.Checked += OnPageSettingChanged;
@@ -493,8 +499,8 @@ namespace Enf.OcsFFT.App.Views
                 {
                     TriggerLanes.Children.Add(new TextBlock
                     {
-                        Text = "Port H:",
-                        ToolTip = "Port H (7 pins) \u2014 PH8, PH9, PH11..PH15 (D0..D6; 1-byte atomic GPIOH->IDR[15:8] DMA)",
+                        Text = "Inputs:",
+                        ToolTip = "Trigger qualifiers for the available board inputs.",
                         FontSize = 10,
                         FontWeight = FontWeights.SemiBold,
                         VerticalAlignment = VerticalAlignment.Center,
@@ -703,7 +709,7 @@ namespace Enf.OcsFFT.App.Views
                 : 1024;
             int[] profile = RecordNavigator.DensityProfile(
                 words, ChannelCatalog.DigitalInputCount, columns,
-                _rawSegmentLength, _rawSegmentOffset, _rawSegmentStarts);
+                _rawSegmentLength, _rawSegmentOffset, _rawSegmentStarts, ActiveLaneMask32());
             RecordNav.SetRecord(words.Length / recordRateHz, profile);
             RecordNav.SetView(0, words.Length / recordRateHz);
             if (RecordNavHeader != null)
@@ -725,38 +731,34 @@ namespace Enf.OcsFFT.App.Views
             _laneSetupSilent = true;
             Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = CurrentBoardCapabilities();
             int hwLanes = LogicLaws.DetectedBoardLanes(caps);
-            int supportedGroups = LogicLaws.DetectedBoardGroups(caps);
             int activeLimit = EffectiveActiveLanes();
-            bool hasPortD = (supportedGroups & LogicLaws.GroupD) != 0 || activeLimit > LogicLaws.GroupHLanes;
             for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
             {
                 if (lane == 0)
                 {
                     LaneSetupList.Children.Add(LaneGroupHeader(
-                        hwLanes > LogicLaws.GroupLanes
-                            ? ("AUTO-DETECTED WIDE FPGA BUS (" + hwLanes.ToString(CultureInfo.InvariantCulture) + " DIGITAL LANES)")
-                            : "PORT H (7 PINS) \u2014 PH8, PH9, PH11..PH15 (D0..D6) \u00b7 1-Byte Atomic GPIOH->IDR[15:8] DMA \u00b7 0 ns Skew \u00b7 65,504 pts"));
-                }
-                if (lane == LogicLaws.GroupHLanes && hasPortD && hwLanes <= LogicLaws.GroupLanes)
-                {
-                    LaneSetupList.Children.Add(LaneGroupHeader(
-                        activeLimit > hwLanes
-                            ? "OFFLINE / SYNTHETIC CHANNELS (D7..D15) \u2014 active for file/synthetic view (unwired on 7-pin STM32H743)"
-                            : "SECONDARY PORT GROUP (D7..D12)"));
+                        LogicLaws.IsStm32BoardProfile(caps)
+                            ? "PORT H (7 PINS) \u2014 PH8, PH9, PH11..PH15 (D0..D6) \u00b7 1-Byte Atomic GPIOH->IDR[15:8] DMA \u00b7 0 ns Skew \u00b7 65,504 pts"
+                            : ("DETECTED DIGITAL INPUTS (" + hwLanes.ToString(CultureInfo.InvariantCulture) + " LANES)")));
                 }
                 if (lane == activeLimit)
                 {
                     LaneSetupList.Children.Add(LaneGroupHeader(
-                        _offlineCaptureLaneCount > 0 && activeLimit < hwLanes
-                            ? "NOT PRESENT IN THIS FILE \u2014 the connected board may expose additional inputs"
-                            : "UNWIRED ON THIS BOARD \u2014 STM32H743 v1 exposes " + hwLanes.ToString(CultureInfo.InvariantCulture)
-                                + " Port H LA inputs (auto-expands to 16+ on future FPGA board)"));
+                        activeLimit < hwLanes
+                            ? "NOT PRESENT IN THIS CAPTURE \u2014 additional board inputs remain unavailable here"
+                            : "UNAVAILABLE ON THE CURRENT BOARD PROFILE \u2014 stored wider words are retained"));
                 }
                 bool laneAvailable = lane < activeLimit;
+                // Preserve the user's ticks when merely refreshing capabilities.
+                // A newly available lane starts on; a formerly unavailable one
+                // cannot carry an enabled tick into the current profile.
+                CheckBox oldTick = _laneEnable[lane];
+                bool laneChecked = laneAvailable && (oldTick == null
+                    || !oldTick.IsEnabled || oldTick.IsChecked == true);
                 var row = new WrapPanel { Margin = new Thickness(0, 1, 0, 1) };
                 var tick = new CheckBox
                 {
-                    IsChecked = laneAvailable,
+                    IsChecked = laneChecked,
                     IsEnabled = laneAvailable,
                     MinWidth = 18,
                     VerticalAlignment = VerticalAlignment.Center,
@@ -764,11 +766,10 @@ namespace Enf.OcsFFT.App.Views
                         ? "Read this lane: it is painted, decoded and its statistics counted."
                         : (_offlineCaptureLaneCount > 0 && lane < hwLanes
                             ? "This lane is not present in the loaded file; board capabilities return on Capture or Live."
-                            : "Unwired on the connected " + hwLanes.ToString(CultureInfo.InvariantCulture)
-                                + "-pin STM32H743 board (activates automatically when an FPGA board or wider capture is loaded).")
+                            : "Unavailable on the current board profile; a wider capture does not enable it.")
                 };
                 _laneEnable[lane] = tick;
-                _laneOn[lane] = laneAvailable;
+                _laneOn[lane] = laneChecked;
                 tick.Checked += OnLaneEnableChanged;
                 tick.Unchecked += OnLaneEnableChanged;
                 row.Children.Add(tick);
@@ -849,10 +850,7 @@ namespace Enf.OcsFFT.App.Views
             var map = new bool[ChannelCatalog.DigitalInputCount];
             for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
             {
-                // R174.3 / R183: "exists" follows the auto-detected board census
-                // (7 Port H lanes on STM32H743; up to 16 on FPGA or offline captures).
-                bool boardOk = activeLimit > LogicLaws.GroupLanes ? (lane < activeLimit) : (LogicLaws.LaneExists(lane) && lane < activeLimit);
-                map[lane] = _laneOn[lane] && boardOk;
+                map[lane] = _laneOn[lane] && lane < activeLimit;
             }
             return map;
         }
@@ -862,7 +860,8 @@ namespace Enf.OcsFFT.App.Views
             UpdateLaneEdgeCounts(words, 0, 0, null);
         }
 
-        private void UpdateLaneEdgeCounts(uint[] words, int segLen, int segOff, int[] segStarts)
+        private void UpdateLaneEdgeCounts(uint[] words, int segLen, int segOff, int[] segStarts,
+            int? filterRateHz = null)
         {
             if (words == null) return;
             // R180 / R182: 1-pass seam-aware bitwise XOR across all 16 lanes.
@@ -877,17 +876,13 @@ namespace Enf.OcsFFT.App.Views
                     ? c.ToString("N0", CultureInfo.InvariantCulture) + " edges"
                     : "off";
             }
-            UpdateLaneFilterText();
+            UpdateLaneFilterText(filterRateHz);
         }
 
-        /// <summary>The ONE place a lane's MCU pin is written down: Port H's
-        /// 7 real inputs are D0..D6 = PH8, PH9, PH11..PH15 (PH10 is TIM5_CH1
-        /// PWM output, excluded); Port D's 6 real inputs are D7..D12 = PD2..PD7.</summary>
-        private static string LanePinName(int lane)
+        /// <summary>The current board/capture label, shared by controls and stats.</summary>
+        private string LanePinName(int lane)
         {
-            // R174.2 / R174.12: the map has ONE home (Core), so the rail, the Lanes
-            // page, the CSV and the VCD cannot drift apart.
-            return LogicLaws.LaneName(lane);
+            return ActiveBoardLaneName(lane);
         }
 
         private Enf.OcsFFT.Core.Devices.DeviceCapabilities CurrentBoardCapabilities()
@@ -898,13 +893,7 @@ namespace Enf.OcsFFT.App.Views
 
         private int EffectiveActiveLanes()
         {
-            Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = CurrentBoardCapabilities();
-            int hwLanes = LogicLaws.DetectedBoardLanes(caps);
-            if (_offlineCaptureLaneCount > 0)
-            {
-                return Math.Min(ChannelCatalog.DigitalInputCount, _offlineCaptureLaneCount);
-            }
-            return hwLanes;
+            return LogicLaws.AvailableBoardLanes(CurrentBoardCapabilities(), _offlineCaptureLaneCount);
         }
 
         private string ActiveBoardLaneName(int lane)
@@ -926,10 +915,12 @@ namespace Enf.OcsFFT.App.Views
         private void SyncHardwareLaCapabilities()
         {
             Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = CurrentBoardCapabilities();
-            int hwLanes = LogicLaws.DetectedBoardLanes(caps);
             int supportedGroups = LogicLaws.DetectedBoardGroups(caps);
             int activeLimit = EffectiveActiveLanes();
             bool hasPortD = (supportedGroups & LogicLaws.GroupD) != 0;
+            // No other board's descriptor specifies a lane-to-group map,
+            // including devices narrower than the legacy 13-lane mapping.
+            bool unknownGroupTopology = !LogicLaws.IsStm32BoardProfile(caps);
 
             if (BoardLaCapabilityBadge != null)
             {
@@ -939,32 +930,45 @@ namespace Enf.OcsFFT.App.Views
             {
                 LaneAllOnButton.Content = "All " + activeLimit.ToString(CultureInfo.InvariantCulture) + " On";
             }
+            if (PortHOnlyButton != null)
+            {
+                PortHOnlyButton.Content = unknownGroupTopology ? "D0..D6" : "Port H (7p)";
+                PortHOnlyButton.ToolTip = unknownGroupTopology
+                    ? "Enable available lanes D0..D6; the board does not report their group mapping."
+                    : "Enable D0..D6 on PH8, PH9, PH11..PH15.";
+            }
             if (PortDOnlyButton != null)
             {
-                PortDOnlyButton.Visibility = hasPortD ? Visibility.Visible : Visibility.Collapsed;
+                PortDOnlyButton.Visibility = hasPortD && !unknownGroupTopology ? Visibility.Visible : Visibility.Collapsed;
             }
             if (QuickPortModeCombo != null)
             {
                 _quickPortGuard = true;
                 try
                 {
-                    QuickPortModeCombo.IsEnabled = hasPortD;
+                    QuickPortModeCombo.IsEnabled = hasPortD && !unknownGroupTopology;
                     if (QuickPortModeCombo.Items.Count >= 4)
                     {
+                        var itemAuto = QuickPortModeCombo.Items[0] as ComboBoxItem;
+                        if (itemAuto != null)
+                            itemAuto.Content = unknownGroupTopology ? "All advertised groups"
+                                : (hasPortD ? "Auto (enabled groups)" : "Port H Only (7p · PH8,9,11..15)");
                         var itemBoth = QuickPortModeCombo.Items[2] as ComboBoxItem;
                         var itemD = QuickPortModeCombo.Items[3] as ComboBoxItem;
                         if (itemBoth != null)
                         {
                             itemBoth.IsEnabled = hasPortD;
+                            itemBoth.Content = "Both capture groups";
                             itemBoth.Visibility = hasPortD ? Visibility.Visible : Visibility.Collapsed;
                         }
                         if (itemD != null)
                         {
-                            itemD.IsEnabled = hasPortD;
-                            itemD.Visibility = hasPortD ? Visibility.Visible : Visibility.Collapsed;
+                            itemD.IsEnabled = hasPortD && !unknownGroupTopology;
+                            itemD.Content = "Secondary group only";
+                            itemD.Visibility = hasPortD && !unknownGroupTopology ? Visibility.Visible : Visibility.Collapsed;
                         }
                     }
-                    if (!hasPortD && QuickPortModeCombo.SelectedIndex != 0)
+                    if ((!hasPortD || unknownGroupTopology) && QuickPortModeCombo.SelectedIndex != 0)
                     {
                         QuickPortModeCombo.SelectedIndex = 0;
                     }
@@ -976,13 +980,19 @@ namespace Enf.OcsFFT.App.Views
             }
             if (GlitchTargetCombo != null && GlitchTargetCombo.Items.Count >= 3)
             {
+                GlitchTargetCombo.IsEnabled = !unknownGroupTopology;
+                var allGlitch = GlitchTargetCombo.Items[0] as ComboBoxItem;
+                if (allGlitch != null)
+                    allGlitch.Content = unknownGroupTopology ? "All available lanes" : "All Active Pins (Port H · 7p)";
+                if (unknownGroupTopology && GlitchTargetCombo.SelectedIndex != 0)
+                    GlitchTargetCombo.SelectedIndex = 0;
                 var itemGlitchD = GlitchTargetCombo.Items[2] as ComboBoxItem;
                 if (itemGlitchD != null)
                 {
-                    itemGlitchD.IsEnabled = hasPortD;
-                    itemGlitchD.Visibility = hasPortD ? Visibility.Visible : Visibility.Collapsed;
+                    itemGlitchD.IsEnabled = hasPortD && !unknownGroupTopology;
+                    itemGlitchD.Visibility = hasPortD && !unknownGroupTopology ? Visibility.Visible : Visibility.Collapsed;
                 }
-                if (!hasPortD && GlitchTargetCombo.SelectedIndex == 2)
+                if ((!hasPortD || unknownGroupTopology) && GlitchTargetCombo.SelectedIndex == 2)
                 {
                     GlitchTargetCombo.SelectedIndex = 0;
                 }
@@ -995,6 +1005,8 @@ namespace Enf.OcsFFT.App.Views
                     {
                         bool ok = lane < activeLimit;
                         _triggerQualifiers[lane].IsEnabled = ok;
+                        _triggerQualifiers[lane].ToolTip = LanePinName(lane)
+                            + " trigger qualifier: X = ignore, 0 = Low, 1 = High, ↑ = Rising, ↓ = Falling, ↕ = Either edge";
                         if (!ok && _triggerQualifiers[lane].SelectedIndex != 0)
                         {
                             _triggerQualifiers[lane].SelectedIndex = 0;
@@ -1003,6 +1015,19 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
             BuildLaneSetup();
+            ReadLaneSetup();
+            _syncingLaneAnchor = true;
+            try
+            {
+                UpdateLaneChoiceAvailability(LaneCombo, 0, true, false);
+                if (_loadedUnavailableAnchor.HasValue && _loadedUnavailableAnchor.Value < activeLimit)
+                    LaneCombo.SelectedIndex = _loadedUnavailableAnchor.Value;
+            }
+            finally { _syncingLaneAnchor = false; }
+            foreach (ComboBox combo in _pinMapCombos.Values)
+                UpdateLaneChoiceAvailability(combo, 1, false, false);
+            foreach (MeasureCard card in _measureCards)
+                UpdateLaneChoiceAvailability(card.LaneBox, 0, true, true);
             if (LaneChart != null)
             {
                 for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
@@ -1015,66 +1040,66 @@ namespace Enf.OcsFFT.App.Views
             UpdateDepthReadout();
         }
 
+        // Keep indices stable for old session pin maps while making
+        // unsupported entries unselectable. Stored decoder mappings are
+        // retained, but decoding skips them until that lane is available.
+        private void UpdateLaneChoiceAvailability(ComboBox combo, int offset,
+            bool resetUnavailableSelection, bool showPinName)
+        {
+            if (combo == null) return;
+            int limit = EffectiveActiveLanes();
+            for (int lane = 0; lane < ChannelCatalog.DigitalInputCount && lane + offset < combo.Items.Count; lane++)
+            {
+                ComboBoxItem item = combo.Items[lane + offset] as ComboBoxItem;
+                if (item == null) continue;
+                item.IsEnabled = lane < limit;
+                item.ToolTip = ActiveBoardLaneName(lane);
+                if (showPinName) item.Content = ActiveBoardLaneName(lane);
+            }
+            if (resetUnavailableSelection && combo.SelectedIndex >= offset
+                && combo.SelectedIndex - offset >= limit)
+            {
+                combo.SelectedIndex = offset;
+            }
+        }
+
         private void ApplyHardwarePortGroupsToRail()
         {
             if (LaneChart == null) return;
             Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = CurrentBoardCapabilities();
             int hwLanes = LogicLaws.DetectedBoardLanes(caps);
-            int supportedGroups = LogicLaws.DetectedBoardGroups(caps);
             int activeLimit = EffectiveActiveLanes();
-            bool hasPortD = (supportedGroups & LogicLaws.GroupD) != 0;
-            Color portHColor = Color.FromRgb(0x38, 0xBD, 0xF8); // sky-cyan (7 Port H pins)
-            Color portDColor = Color.FromRgb(0xF5, 0x9E, 0x0B); // warm-amber (secondary / file lanes)
-            Color fpgaColor = Color.FromRgb(0x34, 0xD3, 0x99);  // emerald (wide FPGA bus)
+            bool hasPortD = (LogicLaws.DetectedBoardGroups(caps) & LogicLaws.GroupD) != 0;
+            Color portHColor = Color.FromRgb(0x38, 0xBD, 0xF8);
+            Color portDColor = Color.FromRgb(0xF5, 0x9E, 0x0B);
+            Color fpgaColor = Color.FromRgb(0x34, 0xD3, 0x99);
             Color ncColor = Color.FromRgb(0x6B, 0x72, 0x80);
             for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
             {
-                string groupName = LogicLaws.PortGroupName(lane);
-                string badge = LogicLaws.PortGroupBadge(lane);
-                if (_offlineCaptureLaneCount > 0 && lane >= activeLimit)
+                if (lane >= activeLimit)
                 {
-                    LaneChart.SetLanePortGroup(lane, "NC", groupName, ncColor,
-                        "This lane is not present in the loaded file; board capabilities return on Capture or Live.");
+                    LaneChart.SetLanePortGroup(lane, "NC", "Unavailable", ncColor,
+                        lane < hwLanes
+                            ? "This lane is not present in the loaded capture."
+                            : "This lane is unavailable on the current board profile; wider stored words are retained.");
                 }
-                else if (hwLanes > LogicLaws.GroupLanes && lane < hwLanes)
+                else if (!LogicLaws.IsStm32BoardProfile(caps))
                 {
-                    LaneChart.SetLanePortGroup(
-                        lane,
-                        "FP",
-                        lane == 0 ? "FPGA\u00b7" + hwLanes.ToString(CultureInfo.InvariantCulture) : "FP",
-                        fpgaColor,
-                        "Auto-detected wide FPGA digital input D" + lane.ToString(CultureInfo.InvariantCulture)
-                        + " (" + LogicLaws.BoardPinName(caps, lane) + ").");
+                    LaneChart.SetLanePortGroup(lane, "DIG", lane == 0 ? "DIG\u00b7"
+                        + hwLanes.ToString(CultureInfo.InvariantCulture) : "DIG", fpgaColor,
+                        "Detected digital input " + LogicLaws.BoardLaneName(caps, lane));
                 }
-                else if (lane < Math.Min(LogicLaws.GroupHLanes, activeLimit))
+                else if (lane < LogicLaws.GroupHLanes)
                 {
-                    LaneChart.SetLanePortGroup(
-                        lane,
-                        badge,
-                        lane == 0 ? badge + "\u00b77p" : badge,
-                        portHColor,
-                        groupName + " (7 pins: PH8, PH9, PH11..PH15 \u2014 PH10 is TIM5_CH1 PWM output, excluded).\n"
-                        + "Sampled atomically via 1-byte GPIOH->IDR[15:8] DMA (DMA2_Stream4 / TIM4_UP \u00b7 0 ns skew \u00b7 65,504 pts).");
-                }
-                else if (lane < activeLimit)
-                {
-                    LaneChart.SetLanePortGroup(
-                        lane,
-                        hasPortD ? badge : "SIM",
-                        hasPortD ? (lane == LogicLaws.GroupHLanes ? badge + "\u00b76p" : badge) : "SIM",
-                        portDColor,
-                        hasPortD
-                            ? (groupName + " (PD2..PD7).\nSampled in secondary DMA group.")
-                            : "Synthetic / file channel (unwired on 7-pin STM32H743 Port H hardware; auto-activates on FPGA).");
+                    LaneChart.SetLanePortGroup(lane, "H", lane == 0 ? "H\u00b77p" : "H", portHColor,
+                        "Port H: PH8, PH9, PH11..PH15 (PH10 is PWM and is excluded).\n"
+                        + "1-byte GPIOH->IDR[15:8] DMA; capacity 65,504 samples.");
                 }
                 else
                 {
-                    LaneChart.SetLanePortGroup(
-                        lane,
-                        "NC",
-                        groupName,
-                        ncColor,
-                        "Unwired on 7-pin STM32H743 Port H board (activates automatically when connected to a wider FPGA board).");
+                    LaneChart.SetLanePortGroup(lane, hasPortD ? "D" : "DIG",
+                        hasPortD ? "D" : "DIG", portDColor,
+                        "Detected digital input " + LogicLaws.BoardLaneName(caps, lane));
                 }
             }
         }
@@ -1272,6 +1297,8 @@ namespace Enf.OcsFFT.App.Views
         private int EffectiveFilterRateHz()
         {
             if (_liveRunning && _liveRate > 0) return _liveRate;
+            if (_capture != null && _capture.SampleRateHz > 0)
+                return (int)Math.Max(1.0, Math.Min(int.MaxValue, Math.Round(_capture.SampleRateHz)));
             return (int)Math.Max(1.0, Math.Round(Fs));
         }
 
@@ -1281,12 +1308,13 @@ namespace Enf.OcsFFT.App.Views
         private void ReadLaneSetup(int? rateOverrideHz = null)
         {
             int filterRateHz = rateOverrideHz ?? EffectiveFilterRateHz();
+            int activeLimit = EffectiveActiveLanes();
             for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
             {
                 if (_laneEnable[lane] != null)
                 {
                     _laneOn[lane] = _laneEnable[lane].IsChecked == true
-                        && LogicLaws.LaneExists(lane);
+                        && _laneEnable[lane].IsEnabled && lane < activeLimit;
                 }
                 if (!_laneOn[lane])
                 {
@@ -1313,7 +1341,16 @@ namespace Enf.OcsFFT.App.Views
             SyncQuickTriggerBadge();
             if (_liveRunning)
             {
-                System.Threading.Interlocked.Exchange(ref _pendingLiveLaneMask, (int)ActiveLaneMask16());
+                ushort mask = ActiveLaneMask16();
+                if (mask == 0)
+                {
+                    // The wire protocol rejects a zero lane mask. Do not send
+                    // an omitted TLV that would keep the previous live mask.
+                    System.Threading.Interlocked.Exchange(ref _pendingLiveLaneMask, -1);
+                    StopLive(true);
+                    HintText.Text = "Live stopped: enable at least one lane before capturing.";
+                }
+                else System.Threading.Interlocked.Exchange(ref _pendingLiveLaneMask, (int)mask);
             }
         }
 
@@ -1449,7 +1486,12 @@ namespace Enf.OcsFFT.App.Views
             {
                 Button chip = _quickChannelChips[lane];
                 if (chip == null) continue;
-                bool on = _laneOn[lane];
+                chip.IsEnabled = lane < EffectiveActiveLanes();
+                string logical = "D" + lane.ToString(CultureInfo.InvariantCulture);
+                string pin = chip.IsEnabled ? LogicLaws.BoardPinName(CurrentBoardCapabilities(), lane) : "—";
+                chip.Content = pin == logical ? logical : logical + "·" + pin;
+                chip.ToolTip = LanePinName(lane) + " — Left-click: toggle ON/OFF; Right-click: solo only this channel.";
+                bool on = _laneOn[lane] && chip.IsEnabled;
                 Color c = QuickLanePalette[lane % QuickLanePalette.Length];
                 if (on)
                 {
@@ -1470,26 +1512,18 @@ namespace Enf.OcsFFT.App.Views
         {
             int activeLimit = Math.Min(16, EffectiveActiveLanes());
             ushort mask = 0;
-            bool allOn = true;
             for (int lane = 0; lane < activeLimit; lane++)
             {
-                if (_laneOn[lane])
-                {
-                    mask |= (ushort)(1u << lane);
-                }
-                else
-                {
-                    allOn = false;
-                }
+                if (_laneOn[lane]) mask |= (ushort)(1u << lane);
             }
-            if (allOn) return 0xFFFF;
             return mask;
         }
 
         private uint ActiveLaneMask32()
         {
             uint mask = 0u;
-            for (int lane = 0; lane < ChannelCatalog.DigitalInputCount && lane < 32; lane++)
+            int activeLimit = EffectiveActiveLanes();
+            for (int lane = 0; lane < activeLimit; lane++)
             {
                 if (_laneOn[lane]) mask |= (1u << lane);
             }
@@ -1543,7 +1577,8 @@ namespace Enf.OcsFFT.App.Views
             {
                 // Keep D0 visible so chart never turns completely blank when all inputs are DC idle
                 activeMask = 1u;
-                HintText.Text = "No transitions detected across Port H in the current window \u2014 keeping D0 [PH8] visible.";
+                HintText.Text = "No transitions detected across available inputs in the current window \u2014 keeping "
+                    + ActiveBoardLaneName(0) + " visible.";
             }
             _laneSetupSilent = true;
             for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
@@ -1799,15 +1834,17 @@ namespace Enf.OcsFFT.App.Views
         {
             if (_quickPortGuard || QuickPortModeCombo == null || HintText == null) return;
             int groups = ResolveActiveCaptureGroups();
-            int burstSamples = LogicLaws.BoardDepthCeiling(groups, CurrentBoardCapabilities());
-            string portLabel = groups == LogicLaws.GroupH ? "Port H 1-Byte Atomic DMA (PH8,PH9,PH11..PH15)"
-                : (groups == LogicLaws.GroupD ? "Port D Only" : "Multi-Port");
+            Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = CurrentBoardCapabilities();
+            int burstSamples = LogicLaws.BoardDepthCeiling(groups, caps);
+            bool stm = LogicLaws.IsStm32BoardProfile(caps);
+            string portLabel = stm ? "Port H 1-Byte Atomic DMA (PH8,PH9,PH11..PH15)"
+                : "advertised board groups 0x" + groups.ToString("X", CultureInfo.InvariantCulture);
             if (_liveRecord != null && !_liveRunning) _liveRecord = null;
             UpdateDepthReadout();
             HintText.Text = "DMA Port Allocation: " + portLabel + " \u2192 "
                 + burstSamples.ToString("N0", CultureInfo.InvariantCulture)
-                + " unbroken hardware samples per burst ("
-                + FormatSeconds(burstSamples / Fs) + " @ " + FormatRate(Fs) + " \u00b7 0 ns skew).";
+                + " samples per burst (host estimate: "
+                + FormatSeconds(burstSamples / Fs) + " @ " + FormatRate(Fs) + ").";
         }
 
         private void OnQuickMaxPerfChanged(object sender, RoutedEventArgs e)
@@ -1832,29 +1869,9 @@ namespace Enf.OcsFFT.App.Views
 
         private int ResolveActiveCaptureGroups()
         {
-            Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = CurrentBoardCapabilities();
-            int supported = LogicLaws.DetectedBoardGroups(caps);
-            if ((supported & LogicLaws.GroupD) == 0)
-            {
-                return LogicLaws.GroupH;
-            }
-            int mode = QuickPortModeCombo != null ? QuickPortModeCombo.SelectedIndex : 0;
-            if (mode == 1) return LogicLaws.GroupH;
-            if (mode == 2) return LogicLaws.GroupBoth;
-            if (mode == 3) return LogicLaws.GroupD;
-            bool anyH = false;
-            bool anyD = false;
-            for (int lane = 0; lane < LogicLaws.GroupLanes; lane++)
-            {
-                if (_laneOn[lane])
-                {
-                    if (lane < LogicLaws.GroupHLanes) anyH = true;
-                    else anyD = true;
-                }
-            }
-            if (anyH && !anyD) return LogicLaws.GroupH;
-            if (!anyH && anyD) return LogicLaws.GroupD;
-            return LogicLaws.GroupBoth;
+            // The descriptor reports a total lane count, not a mapping for
+            // each group. Keep the full advertised selection for any width.
+            return LogicLaws.DetectedBoardGroups(CurrentBoardCapabilities());
         }
 
         private bool IsMaxPerfActive()
@@ -2430,8 +2447,8 @@ namespace Enf.OcsFFT.App.Views
         }
 
         /// <summary>R160/R161: pull a real record from the board's logic engine.
-        /// Both capture groups are sampled (14 lanes); the depth is clamped to
-        /// the port's own memory and the clamp is SAID, never silent.
+        /// The active board profile selects the groups; the depth is clamped
+        /// to the port's own memory and the clamp is SAID, never silent.
         /// Returns null when it could not be done — the caller then leaves the
         /// previous capture alone and the hint says why.</summary>
         private uint[] CaptureFromBoard(int depth, out string sourceName)
@@ -2464,8 +2481,18 @@ namespace Enf.OcsFFT.App.Views
             }
             int rate = LogicLaws.QuantizeTimerRate((int)Math.Round(Fs));
             int groups = ResolveActiveCaptureGroups();
-            int lanes = LogicLaws.LanesFor(groups);
+            int lanes = LogicLaws.CaptureLaneExtent(board.Capabilities, groups);
+            if (lanes == 0)
+            {
+                HintText.Text = "Board capture refused: the selected group width is not described by this board.";
+                return null;
+            }
             ushort laneMask = ActiveLaneMask16();
+            if (laneMask == 0)
+            {
+                HintText.Text = "Board capture refused: enable at least one lane.";
+                return null;
+            }
             string depthNote = "";
             int ignoredQualifiers = 0;
             LogicPattern triggerPattern = null;
@@ -2569,7 +2596,8 @@ namespace Enf.OcsFFT.App.Views
                 }
                 sourceName = "the board's logic engine \u2014 " + span.Length.ToString("N0", CultureInfo.InvariantCulture)
                     + " samples at " + actualRate.ToString("N0", CultureInfo.InvariantCulture) + " S/s, "
-                    + lanes.ToString(CultureInfo.InvariantCulture) + " lanes (Port H 7p D0..D6)"
+                    + lanes.ToString(CultureInfo.InvariantCulture) + " lanes"
+                    + (LogicLaws.IsStm32BoardProfile(board.Capabilities) ? " (Port H)" : " (advertised profile)")
                     + (captured.Triggered ? (", triggered on " + DescribeTriggerPattern(triggerPattern))
                         : (captured.AutoRolled ? ", auto free-run" : ", untriggered"));
                 if (!string.IsNullOrEmpty(captured.Note))
@@ -2642,8 +2670,18 @@ namespace Enf.OcsFFT.App.Views
             }
             int rate = LogicLaws.QuantizeTimerRate((int)Math.Round(Fs));
             int groups = ResolveActiveCaptureGroups();
-            int lanes = LogicLaws.LanesFor(groups);
+            int lanes = LogicLaws.CaptureLaneExtent(board.Capabilities, groups);
+            if (lanes == 0)
+            {
+                HintText.Text = "Board capture refused: the selected group width is not described by this board.";
+                return;
+            }
             ushort laneMask = ActiveLaneMask16();
+            if (laneMask == 0)
+            {
+                HintText.Text = "Board capture refused: enable at least one lane.";
+                return;
+            }
             int ignoredQualifiers = 0;
             LogicPattern triggerPattern = null;
             int preTriggerSamples = ParseTriggerPreSamples(depth);
@@ -2689,7 +2727,7 @@ namespace Enf.OcsFFT.App.Views
                 ? ("Armed for trigger [" + triggerDesc + "] @ " + FormatRate(rate)
                     + " (wait up to " + timeoutLabel + ", pre " + preTriggerSamples.ToString("N0", CultureInfo.InvariantCulture)
                     + ") \u2014 send signal now or click \u2715 Cancel\u2026")
-                : ("Capturing STM32H743 @ " + FormatRate(rate)
+                : ("Capturing board @ " + FormatRate(rate)
                     + " (" + FormatSeconds(_boardCaptureExpectedSec) + " record) \u2014 click \u2715 Cancel to abort\u2026");
 
             if (_boardCaptureProgressTimer == null)
@@ -2699,7 +2737,7 @@ namespace Enf.OcsFFT.App.Views
                 {
                     if (!_boardCaptureBusy) return;
                     double elapsed = _boardCaptureStopwatch.Elapsed.TotalSeconds;
-                    HintText.Text = "Capturing STM32H743 @ " + FormatRate(_boardCaptureRateHz)
+                    HintText.Text = "Capturing board @ " + FormatRate(_boardCaptureRateHz)
                         + " (" + elapsed.ToString("0.1", CultureInfo.InvariantCulture)
                         + " / " + _boardCaptureExpectedSec.ToString("0.1", CultureInfo.InvariantCulture)
                         + " s) \u2014 UI unlocked; click \u2715 Cancel to abort\u2026";
@@ -2820,7 +2858,8 @@ namespace Enf.OcsFFT.App.Views
                     }
                     string sourceName = "the board's logic engine \u2014 " + span.Length.ToString("N0", CultureInfo.InvariantCulture)
                         + " samples at " + actualRate.ToString("N0", CultureInfo.InvariantCulture) + " S/s, "
-                        + lanes.ToString(CultureInfo.InvariantCulture) + " lanes (Port H 7p D0..D6)"
+                        + lanes.ToString(CultureInfo.InvariantCulture) + " lanes"
+                        + (LogicLaws.IsStm32BoardProfile(board.Capabilities) ? " (Port H)" : " (advertised profile)")
                         + (captured.Triggered ? (", triggered on " + triggerDesc)
                             : (captured.AutoRolled ? ", auto free-run" : ", untriggered"));
                     if (!string.IsNullOrEmpty(captured.Note))
@@ -2864,14 +2903,10 @@ namespace Enf.OcsFFT.App.Views
                         _rawSegmentLength = 0;
                         _rawSegmentOffset = 0;
                         _rawSegmentStarts = null;
-                        int laneExtent = (groups & LogicLaws.GroupD) != 0
-                            ? LogicLaws.GroupLanes : LogicLaws.GroupHLanes;
-                        PublishCapture(words, depth, sourceName, recordLanes: laneExtent);
+                        PublishCapture(words, depth, sourceName, recordLanes: lanes);
                         return;
                     }
-                    int boardLaneExtent = (groups & LogicLaws.GroupD) != 0
-                        ? LogicLaws.GroupLanes : LogicLaws.GroupHLanes;
-                    FinishTriggeredPublish(words, depth, sourceName, boardLaneExtent);
+                    FinishTriggeredPublish(words, depth, sourceName, lanes);
                 }));
             });
         }
@@ -3110,9 +3145,17 @@ namespace Enf.OcsFFT.App.Views
                     break;
             }
 
-            int? boardLaneExtent = SourceCombo.SelectedIndex == 19
-                ? (int?)(((ResolveActiveCaptureGroups() & LogicLaws.GroupD) != 0)
-                    ? LogicLaws.GroupLanes : LogicLaws.GroupHLanes) : null;
+            int? boardLaneExtent = SourceCombo.SelectedIndex == BoardSourceIndex
+                ? (int?)LogicLaws.CaptureLaneExtent(CurrentBoardCapabilities(), ResolveActiveCaptureGroups()) : null;
+            if (SourceCombo.SelectedIndex != BoardSourceIndex)
+            {
+                // New synthetic records follow the same profile. Existing
+                // wide files are never modified by this generation path.
+                int lanes = EffectiveActiveLanes();
+                uint allowed = (1u << lanes) - 1u;
+                for (int i = 0; i < words.Length; i++) words[i] &= allowed;
+                boardLaneExtent = lanes;
+            }
             FinishTriggeredPublish(words, depth, sourceName, boardLaneExtent);
         }
 
@@ -3210,6 +3253,14 @@ namespace Enf.OcsFFT.App.Views
         private void PublishCapture(uint[] words, int depth, string sourceName,
             double? recordRateHz = null, int? recordLanes = null, bool wordsAreUnfiltered = true)
         {
+            // Re-reading the same raw array retains opaque loaded metadata;
+            // a genuinely new capture starts a fresh session configuration.
+            if (!_restoringSession && !object.ReferenceEquals(words, _rawWords))
+            {
+                _loadedSessionConfig = null;
+                _loadedSessionCreatedUtc = null;
+                _loadedUnavailableAnchor = null;
+            }
             double publishedRate = recordRateHz ?? Fs;
             // R174.2 / R182: apply the per-lane glitch filter in a seam-honest
             // pass so multi-burst frozen Live records never smear filter state
@@ -3221,7 +3272,7 @@ namespace Enf.OcsFFT.App.Views
             uint[] shown = LogicFilter.Apply(words, ChannelCatalog.DigitalInputCount,
                 _laneMinSamples, _rawSegmentLength, _rawSegmentOffset, _rawSegmentStarts, out _laneSuppressed);
             LaneChart.SetVisibleLanes(LaneVisibility());
-            UpdateLaneEdgeCounts(shown, _rawSegmentLength, _rawSegmentOffset, _rawSegmentStarts);
+            UpdateLaneEdgeCounts(shown, _rawSegmentLength, _rawSegmentOffset, _rawSegmentStarts, filterRate);
             words = shown;
             // R179 / R182: carry exact multi-burst seam metadata when frozen from ● Live
             // so protocol decoders, window stats, exports, and seam-honest
@@ -3551,6 +3602,21 @@ namespace Enf.OcsFFT.App.Views
                 _offlineCaptureLaneCount = 0;
                 SyncHardwareLaCapabilities();
             }
+            ReadLaneSetup();
+            if (ActiveLaneMask16() == 0)
+            {
+                HintText.Text = "Live refused: enable at least one lane.";
+                return;
+            }
+            int requestedGroups = ResolveActiveCaptureGroups();
+            int requestedExtent = LogicLaws.CaptureLaneExtent(board.Capabilities, requestedGroups);
+            if (requestedExtent == 0)
+            {
+                HintText.Text = "Live refused: the selected group width is not described by this board.";
+                return;
+            }
+            _liveGroups = requestedGroups;
+            _liveLaneExtent = requestedExtent;
             _liveRecord = new LiveRecord(SelectedBudgetBytes());
             _liveClock.Restart();
             _lastLiveDiagMs = -1000;
@@ -3573,7 +3639,6 @@ namespace Enf.OcsFFT.App.Views
                     _liveRate = LogicLaws.MaxRateHz;
                 }
             }
-            _liveGroups = ResolveActiveCaptureGroups(); // R181: snapshot UI combo on Dispatcher thread before starting worker
             double existingFrom, existingTo;
             if (!_userPinnedLiveZoom && _capture != null && LaneChart.TryGetViewWindow(out existingFrom, out existingTo) && existingTo > existingFrom)
             {
@@ -3619,8 +3684,8 @@ namespace Enf.OcsFFT.App.Views
             _liveWorker.IsBackground = true;
             _liveWorker.Name = "ENF logic live";
             _liveWorker.Start();
-            string portLabel = _liveGroups == 1 ? "7 lanes (Port H only)"
-                : (_liveGroups == 2 ? "6 lanes (Port D only)" : "13 lanes (7 Port H + 6 Port D)");
+            string portLabel = _liveLaneExtent.ToString(CultureInfo.InvariantCulture) + "-lane capture word"
+                + (LogicLaws.IsStm32BoardProfile(board.Capabilities) ? " (Port H)" : " (advertised board profile)");
             HintText.Text = "Live: collecting into a " + BudgetText()
                 + " host-side ring at the requested " + (_liveRate / 1000000.0).ToString("0.###", CultureInfo.InvariantCulture)
                 + " MS/s, " + portLabel + ". Press \u25a0 Stop to freeze the record. "
@@ -4041,7 +4106,7 @@ namespace Enf.OcsFFT.App.Views
             int[] edges = tail.Length > 1
                 ? LogicFilter.EdgesOfAll(tail, ChannelCatalog.DigitalInputCount, 0, 0, null)
                 : new int[ChannelCatalog.DigitalInputCount];
-            int laneCount = LogicLaws.LanesFor(_liveGroups);
+            int laneCount = _liveLaneExtent;
             var edgeText = new StringBuilder("last ")
                 .Append(tail.Length.ToString("N0", CultureInfo.InvariantCulture)).Append(" samples: ");
             bool anyEdge = false;
@@ -4175,9 +4240,7 @@ namespace Enf.OcsFFT.App.Views
             ReadLaneSetup();
             _deferAutoDecodeOnce = words.Length > 250000
                 && (DecodePanel == null || DecodePanel.Visibility != Visibility.Visible);
-            int liveLaneExtent = (_liveGroups & LogicLaws.GroupD) != 0
-                ? LogicLaws.GroupLanes : LogicLaws.GroupHLanes;
-            PublishCapture(words, words.Length, source, recordLanes: liveLaneExtent);
+            PublishCapture(words, words.Length, source, recordLanes: _liveLaneExtent);
             double recordSpan = words.Length / Fs;
             if (recordSpan > 0.0)
             {
@@ -4207,6 +4270,9 @@ namespace Enf.OcsFFT.App.Views
             _capture = null;
             _rawWords = null;
             _rawRecordIsUnfiltered = false;
+            _loadedSessionConfig = null;
+            _loadedSessionCreatedUtc = null;
+            _loadedUnavailableAnchor = null;
             _rawSegmentLength = 0;
             _rawSegmentOffset = 0;
             _rawSegmentStarts = null;
@@ -4457,7 +4523,8 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 int rows = Enf.OcsFFT.Core.Capture.LaneMeasurementExport.Save(
-                    dialog.FileName, _capture, LaneVisibility(), ChannelCatalog.DigitalInputCount);
+                    dialog.FileName, _capture, LaneVisibility(), ChannelCatalog.DigitalInputCount,
+                    CurrentBoardCapabilities());
                 HintText.Text = "Measurement table written: " + rows.ToString(CultureInfo.InvariantCulture)
                     + " lane row(s) — seconds everywhere, n/a where a pulse is incomplete, "
                     + "and the header names the rate and each lane's pin.";
@@ -4523,14 +4590,15 @@ namespace Enf.OcsFFT.App.Views
 
         private MeasureCard BuildMeasureCard(int regionId)
         {
-            // R174.6: the card's lane list is the BOARD's fourteen lanes and
-            // each item names its MCU pin (one map, the same as the rail).
+            // Keep all catalogue indices for wider future profiles, with
+            // unavailable entries disabled under the current board/capture.
             var laneBox = new ComboBox { MinWidth = 58, FontSize = 11 };
-            for (int lane = 0; lane < LogicLaws.GroupLanes; lane++)
+            for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
             {
-                laneBox.Items.Add(LanePinName(lane));
+                laneBox.Items.Add(new ComboBoxItem { Content = LanePinName(lane) });
             }
-            laneBox.SelectedIndex = Math.Max(0, Math.Min(LogicLaws.GroupLanes - 1,
+            UpdateLaneChoiceAvailability(laneBox, 0, true, true);
+            laneBox.SelectedIndex = Math.Max(0, Math.Min(EffectiveActiveLanes() - 1,
                 LaneCombo.SelectedIndex));
             var card = new MeasureCard { RegionId = regionId, LaneBox = laneBox };
             var title = new TextBlock
@@ -4738,7 +4806,13 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnLaneChanged(object sender, SelectionChangedEventArgs e)
         {
-            RemapUneditedRequiredPinsToLaneAnchor();
+            if (_restoringSession || _syncingLaneAnchor)
+                _pinMapDefaultAnchorLane = Math.Max(0, LaneCombo.SelectedIndex);
+            else
+            {
+                if (!_loadingEditor) _loadedUnavailableAnchor = null;
+                RemapUneditedRequiredPinsToLaneAnchor();
+            }
             UpdateMarkerReadout();
             ScheduleAutoDecode();   // D-3: the marker lane anchors required-pin defaults
         }
@@ -4789,7 +4863,7 @@ namespace Enf.OcsFFT.App.Views
                         : selectedLane < 0;
                     if (stillDefault)
                     {
-                        int targetIndex = newDefault < ChannelCatalog.DigitalInputCount
+                        int targetIndex = newDefault < EffectiveActiveLanes()
                             ? newDefault + 1 : 0;
                         if (combo.SelectedIndex != targetIndex)
                         {
@@ -4822,6 +4896,11 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             int lane = Math.Max(0, LaneCombo.SelectedIndex);
+            if (lane >= EffectiveActiveLanes() || lane >= _capture.LaneCount || !_laneOn[lane])
+            {
+                MarkerText.Text = "Selected lane is off or unavailable.";
+                return;
+            }
             EdgeList edges = LaneEdges(lane);
             double? ta = LaneChart.TimeMarkerPosition(0);
             double? tb = LaneChart.TimeMarkerPosition(1);
@@ -4870,6 +4949,8 @@ namespace Enf.OcsFFT.App.Views
                 serialOptions ? Visibility.Visible : Visibility.Collapsed;
             SpiOptionsPanel.Visibility =
                 DecoderCombo.SelectedIndex == 3 ? Visibility.Visible : Visibility.Collapsed;
+            ParallelOptionsPanel.Visibility =
+                DecoderCombo.SelectedIndex == 6 ? Visibility.Visible : Visibility.Collapsed;
             // R87 (S17b4-02): the LIN options own their panel (index 7) —
             // the length/checksum door the report asked for.
             LinOptionsPanel.Visibility =
@@ -5025,8 +5106,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 if (words != null && words.Length > 1 && snapshotRate > 0)
                 {
-                    int lanes = LogicLaws.LanesFor(_liveGroups);
-                    if (lanes < 1) lanes = LogicLaws.GroupHLanes;
+                    int lanes = _liveLaneExtent;
                     // The live chart uses the lane glitch filters. Decode the
                     // same kind of filtered samples, not the untouched ring;
                     // the ring itself stays raw for freezing and re-filtering.
@@ -5074,7 +5154,8 @@ namespace Enf.OcsFFT.App.Views
                 bool pinsOff = false;
                 foreach (KeyValuePair<string, int> pin in inst.Config.PinMap)
                 {
-                    if (pin.Value >= 0 && pin.Value < _laneOn.Length && !_laneOn[pin.Value])
+                    if (pin.Value < 0 || pin.Value >= decodeCapture.LaneCount
+                        || pin.Value >= _laneOn.Length || !_laneOn[pin.Value])
                     {
                         pinsOff = true;
                         break;
@@ -5082,6 +5163,7 @@ namespace Enf.OcsFFT.App.Views
                 }
                 if (pinsOff)
                 {
+                    inst.LastResult = null;
                     offLaneSkips++;
                     continue;
                 }
@@ -5113,7 +5195,14 @@ namespace Enf.OcsFFT.App.Views
                         };
                         activityBounded = true;
                     }
-                    result = decoder.Decode(decodeTarget, inst.Config);
+                    ActivityDecoder activity = decoder as ActivityDecoder;
+                    ParallelBusDecoder parallel = decoder as ParallelBusDecoder;
+                    bool[] availableLanes = LaneVisibility();
+                    result = activity != null
+                        ? activity.Decode(decodeTarget, inst.Config, availableLanes)
+                        : (parallel != null
+                            ? parallel.Decode(decodeTarget, inst.Config, availableLanes)
+                            : decoder.Decode(decodeTarget, inst.Config));
                     // Multi-lane decoders can append all MOSI before MISO.
                     // Caps must be chronological, not insertion-order/lane caps.
                     DecoderDisplayOrder.SortChronologically(result);
@@ -5440,6 +5529,11 @@ namespace Enf.OcsFFT.App.Views
                 config.SetOption(SmbusDecoder.PecOption,
                     SmbusPecCheck.IsChecked == true ? "on" : "off");
             }
+            ParallelBusDecoder parallel = decoder as ParallelBusDecoder;
+            if (parallel != null)
+            {
+                config.SetOption(ParallelBusDecoder.WidthOption, ParallelWidthBox.Text.Trim());
+            }
             NecIrDecoder necIr = decoder as NecIrDecoder;
             if (necIr != null)
             {
@@ -5516,13 +5610,13 @@ namespace Enf.OcsFFT.App.Views
                     combo.Items.Add("—");   // unmapped
                     for (int l = 0; l < ChannelCatalog.DigitalInputCount; l++)
                     {
-                        combo.Items.Add(ChannelCatalog.DigitalInputName(l));
+                        combo.Items.Add(new ComboBoxItem { Content = ChannelCatalog.DigitalInputName(l) });
                     }
                     int selected = 0;   // "—": an optional pin starts unmapped
                     if (pins[i].Required)
                     {
                         int def = lane + offset;
-                        if (def < ChannelCatalog.DigitalInputCount) selected = def + 1;
+                        if (def < EffectiveActiveLanes()) selected = def + 1;
                         offset++;
                     }
                     int? stored = inst != null ? inst.Config.LaneOf(role) : (int?)null;
@@ -5530,6 +5624,7 @@ namespace Enf.OcsFFT.App.Views
                     {
                         selected = stored.Value + 1;   // the instance's own mapping wins
                     }
+                    UpdateLaneChoiceAvailability(combo, 1, false, false);
                     combo.SelectedIndex = selected;
                     combo.SelectionChanged += delegate
                     {
@@ -5686,6 +5781,7 @@ namespace Enf.OcsFFT.App.Views
             NecToleranceBox.Text = config.Option(NecIrDecoder.ToleranceOption, NecToleranceBox.Text);
             NecActiveLevelCombo.SelectedIndex =
                 config.Option(NecIrDecoder.ActiveLevelOption, "low") == "high" ? 1 : 0;
+            ParallelWidthBox.Text = config.Option(ParallelBusDecoder.WidthOption, ParallelWidthBox.Text);
             DmxBaudBox.Text = config.Option(DmxDecoder.BaudOption, DmxBaudBox.Text);
             FdArbBox.Text = config.Option(CanFdWireDecoder.BitrateOption, FdArbBox.Text);
             FdDataBox.Text = config.Option(CanFdWireDecoder.DataBitrateOption, FdDataBox.Text);
@@ -5989,8 +6085,12 @@ namespace Enf.OcsFFT.App.Views
                         int? lane = inst.Config.LaneOf(pin.Role);
                         if (lane == null) continue;
                         sb.Append(firstEdge ? " \u00b7 edges: " : ", ")
-                            .Append(LaneChart.LaneDisplayName(lane.Value)).Append(' ')
-                            .Append(LaneEdges(lane.Value).Count.ToString("N0", CultureInfo.InvariantCulture));
+                            .Append(LaneChart.LaneDisplayName(lane.Value)).Append(' ');
+                        if (lane.Value < 0 || lane.Value >= _capture.LaneCount
+                            || lane.Value >= EffectiveActiveLanes() || !_laneOn[lane.Value])
+                            sb.Append("off");
+                        else
+                            sb.Append(LaneEdges(lane.Value).Count.ToString("N0", CultureInfo.InvariantCulture));
                         firstEdge = false;
                     }
                 }
@@ -6176,16 +6276,18 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         private LaSessionDocument BuildLaSessionDocument(string name)
         {
-            bool haveOriginal = _rawRecordIsUnfiltered && _rawWords != null
-                && _rawWords.Length == _capture.SampleCount;
+            // Even when provenance is unknown, retain the exact loaded words.
+            // A later display filter must not replace the stored input array.
+            bool haveInput = _rawWords != null && _rawWords.Length == _capture.SampleCount;
             return new LaSessionDocument
             {
                 Name = name,
                 AppTag = Enf.OcsFFT.Core.BuildInfo.Tag,
+                CreatedUtc = _loadedSessionCreatedUtc ?? DateTime.UtcNow,
                 SampleRateHz = _capture.SampleRateHz,
                 LaneCount = _capture.LaneCount,
-                Words = haveOriginal ? _rawWords : _capture.Words,
-                WordsAreUnfiltered = haveOriginal,
+                Words = haveInput ? _rawWords : _capture.Words,
+                WordsAreUnfiltered = haveInput && _rawRecordIsUnfiltered,
                 SegmentStarts = LogicFilter.BuildSeamIndexArray(_capture.SampleCount,
                     _capture.SegmentLength, _capture.SegmentOffset, _capture.SegmentStarts),
                 Config = CollectSessionConfig()
@@ -6268,28 +6370,37 @@ namespace Enf.OcsFFT.App.Views
             _capture = null;
             _rawWords = null;
             _rawRecordIsUnfiltered = false;
-            // The declared lane count is authoritative even when a lane is
-            // constantly low. Lanes outside the board are labeled file/synth;
-            // Capture/Live reset this display-only override to board capabilities.
-            _offlineCaptureLaneCount = Math.Min(ChannelCatalog.DigitalInputCount, document.LaneCount);
-            SyncHardwareLaCapabilities();
-            int effLanes = EffectiveActiveLanes();
-            // Do not mask the stored word array to the currently connected
-            // hardware: offline lanes may become visible again on another
-            // board. Visibility and lane count govern the display, not data
-            // destruction. Restore the saved filter controls silently.
-            ApplyLaneSessionConfig(document.Config, document.WordsAreUnfiltered);
-            _rawSegmentLength = 0;
-            _rawSegmentOffset = 0;
-            _rawSegmentStarts = document.SegmentStarts == null
-                ? new int[0] : (int[])document.SegmentStarts.Clone();
-            _pendingTriggerMarkerSec = null;
-            _pendingTriggerMarkerLabel = null;
-            _deferAutoDecodeOnce = true;
-            PublishCapture(document.Words, document.Words.Length, source,
-                document.SampleRateHz, document.LaneCount, document.WordsAreUnfiltered);
-            ApplySessionConfig(document.Config);
+            _loadedSessionConfig = document.Config != null
+                ? new Dictionary<string, object>(document.Config) : new Dictionary<string, object>();
+            _loadedSessionCreatedUtc = document.CreatedUtc;
+            _loadedUnavailableAnchor = null;
+            _restoringSession = true;
+            try
+            {
+                // The declared lane count is authoritative even when a lane is
+                // constantly low. It limits the board profile, never widens it;
+                // Capture/Live reset this display-only limit to board capabilities.
+                _offlineCaptureLaneCount = Math.Min(ChannelCatalog.DigitalInputCount, document.LaneCount);
+                SyncHardwareLaCapabilities();
+                // Do not mask the stored word array to the currently connected
+                // hardware: offline lanes may become visible again on another
+                // board. Visibility and lane count govern the display, not data
+                // destruction. Restore the saved filter controls silently.
+                ApplyLaneSessionConfig(document.Config, document.WordsAreUnfiltered);
+                _rawSegmentLength = 0;
+                _rawSegmentOffset = 0;
+                _rawSegmentStarts = document.SegmentStarts == null
+                    ? new int[0] : (int[])document.SegmentStarts.Clone();
+                _pendingTriggerMarkerSec = null;
+                _pendingTriggerMarkerLabel = null;
+                _deferAutoDecodeOnce = true;
+                PublishCapture(document.Words, document.Words.Length, source,
+                    document.SampleRateHz, document.LaneCount, document.WordsAreUnfiltered);
+                ApplySessionConfig(document.Config);
+            }
+            finally { _restoringSession = false; }
             if (_autoDecodeTimer != null) _autoDecodeTimer.Stop();
+            int effLanes = EffectiveActiveLanes();
             HintText.Text = "Session loaded — " + source
                 + " (" + document.Words.Length.ToString("N0", CultureInfo.InvariantCulture)
                 + " samples @ " + document.SampleRateHz.ToString("0.###", CultureInfo.InvariantCulture)
@@ -6339,9 +6450,24 @@ namespace Enf.OcsFFT.App.Views
         /// interprets; unknown keys survive round-trips).</summary>
         private Dictionary<string, object> CollectSessionConfig()
         {
-            var config = new Dictionary<string, object>();
+            // Start from the original opaque settings so unavailable lanes and
+            // future-version keys survive a read/save on this narrower board.
+            var config = _loadedSessionConfig != null
+                ? new Dictionary<string, object>(_loadedSessionConfig) : new Dictionary<string, object>();
+            // Remove known pin keys before writing current maps, so an explicit
+            // unmap cannot resurrect a stale known mapping. Unknown roles stay.
+            foreach (IDecoder decoder in _decoders)
+            {
+                if (decoder.Pins == null) continue;
+                foreach (DecoderPin pin in decoder.Pins)
+                {
+                    config.Remove("pin." + pin.Role);
+                    for (int i = 0; i < _instances.Count; i++)
+                        config.Remove("instance." + i.ToString(CultureInfo.InvariantCulture) + ".pin." + pin.Role);
+                }
+            }
             config["decoder"] = (long)Math.Max(0, DecoderCombo.SelectedIndex);
-            config["lane"] = (long)Math.Max(0, LaneCombo.SelectedIndex);
+            config["lane"] = (long)(_loadedUnavailableAnchor ?? Math.Max(0, LaneCombo.SelectedIndex));
             config["baud"] = BaudBox.Text ?? "";
             config["databits"] = (long)Math.Max(0, DataBitsCombo.SelectedIndex);
             config["stopbits"] = (long)Math.Max(0, StopBitsCombo.SelectedIndex);
@@ -6424,7 +6550,17 @@ namespace Enf.OcsFFT.App.Views
         {
             if (config == null || config.Count == 0) return;
             ApplyCombo(DecoderCombo, config, "decoder");
-            ApplyCombo(LaneCombo, config, "lane");
+            int savedLane = Dicts.AsInt(config, "lane", -1);
+            if (savedLane >= 0 && savedLane < ChannelCatalog.DigitalInputCount)
+            {
+                if (savedLane >= EffectiveActiveLanes())
+                {
+                    _loadedUnavailableAnchor = savedLane;
+                    LaneCombo.SelectedIndex = 0;
+                }
+                else LaneCombo.SelectedIndex = savedLane;
+            }
+            UpdateLaneChoiceAvailability(LaneCombo, 0, true, false);
             object baud;
             if (config.TryGetValue("baud", out baud) && baud != null
                 && !(baud is string && ((string)baud).Length == 0))
@@ -6438,7 +6574,7 @@ namespace Enf.OcsFFT.App.Views
             ApplyCombo(CphaCombo, config, "cpha");
             ApplyCombo(BitOrderCombo, config, "bitorder");
             // R117 / R187: restore custom pin names ONLY for active lanes; disabled / Port D
-            // lanes stay pinned to ActiveBoardLaneName ("D7 · unwired (FPGA)").
+            // lanes stay pinned to the board-aware ActiveBoardLaneName.
             int activeRestoreLimit = EffectiveActiveLanes();
             for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
             {
@@ -6679,7 +6815,7 @@ namespace Enf.OcsFFT.App.Views
             List<ProtocolGuess> guesses;
             try
             {
-                guesses = ProtocolAutoDetect.Detect(_capture);
+                guesses = ProtocolAutoDetect.Detect(_capture, LaneVisibility());
             }
             catch (Exception ex)
             {
@@ -6791,11 +6927,11 @@ namespace Enf.OcsFFT.App.Views
                 bool[] csvMask = LaneVisibility();
                 int rows = uniform
                     ? LogicCsvExport.SaveSamples(dialog.FileName, _capture,
-                        LogicCsvExport.StrideFor(_capture.SampleCount, 200000), csvMask)
-                    : LogicCsvExport.SaveRunLength(dialog.FileName, _capture, csvMask);
+                        LogicCsvExport.StrideFor(_capture.SampleCount, 200000), csvMask, CurrentBoardCapabilities())
+                    : LogicCsvExport.SaveRunLength(dialog.FileName, _capture, csvMask, CurrentBoardCapabilities());
                 HintText.Text = "Record written: " + rows.ToString("N0", CultureInfo.InvariantCulture)
                     + (uniform ? " row(s) on a downsampled uniform grid" : " row(s), one per change")
-                    + " of the displayed capture. Active filters may have changed samples; gap markers are not saved.";
+                    + " of the selected lanes. Other bits are masked in the word column; filters may have changed samples; gap markers are not saved.";
             }
             catch (Exception ex)
             {

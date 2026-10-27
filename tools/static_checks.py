@@ -24781,7 +24781,10 @@ def check_r161_two_capture_groups():
         if token not in device:
             problems.append("EnfDevice.Logic must carry " + why)
     window = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "LogicAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
-    for token, why in (("int lanes = LogicLaws.LanesFor(groups)", "the lane count in the source line"),
+    for token, why in (("int lanes = LogicLaws.CaptureLaneExtent(board.Capabilities, groups)",
+                        "the board-aware lane extent"),
+                       ('lanes.ToString(CultureInfo.InvariantCulture) + " lanes"',
+                        "the lane count in the source line"),
                        ("board.CaptureRecord(", "the budget-aware capture call (R163 owns the clamp)"),
                        ("were skipped", "the honest note about out-of-mask trigger lanes")):
         if token not in window:
@@ -24909,10 +24912,14 @@ def check_r163_record_budget():
         if stale in port:
             problems.append("a separate large LA buffer survived: " + stale)
     stub = read_text(os.path.join(ROOT, "firmware", "enf", "tests", "test_host.c")).decode("utf-8-sig")
-    for token, why in (("static uint32_t mock_logic_capacity(", "the mock's budget"),
-                       ("== 24576u);   /* R163", "the echo's budget assertion")):
-        if token not in stub:
-            problems.append("the C battery must carry " + why)
+    if "static uint32_t mock_logic_capacity(" not in stub:
+        problems.append("the C battery must carry the mock's budget")
+    echo_start = stub.find('check("logic: SET_LOGIC echoes its CRC')
+    echo_end = stub.find('/* the four named refusals', echo_start)
+    echo_card = stub[echo_start:echo_end] if echo_start >= 0 and echo_end > echo_start else ""
+    for token in ("ENF_TAG_LOGIC_DEPTH_MAX", "== 24576u)"):
+        if token not in echo_card:
+            problems.append("the C echo card must check the mock's two-group depth budget: " + token)
     laws = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "LogicLaws.cs")).decode("utf-8-sig")
     for token, why in (("public const int OneGroupSamples = 49152;", "the one-group figure"),
                        ("public const int TwoGroupSamples = 24576;", "the two-group figure"),
@@ -25339,24 +25346,35 @@ def check_r166_sdram_section():
                 # his log locates an error we cannot place: say it out loud
                 problems.append("triage_log could not place error.txt's errors "
                                 "— the log's paths no longer resolve")
-        fixture = ("D:\\Projech_OcsFFT\\git4\\OcsFFT_Solution\\src\\OcsFFT.Transport"
-                   "\\EnfDevice.cs(2627,29): error CS0111: Type 'EnfDevice' already "
-                   "defines a member called 'ReadU32' with the same parameter types\n")
-        probe = os.path.join(ROOT, "tools", "_triage_fixture.log")
-        try:
-            with open(probe, "w", encoding="utf-8", newline="") as fh:
-                fh.write(fixture)
-            run = subprocess.run([sys.executable, triage, probe, "--quiet"],
-                                 capture_output=True, text=True, timeout=120)
-            if "LIVE" not in run.stdout:
-                problems.append("triage_log must call a log LIVE when its location "
-                                "really matches this tree (it answered: %s)"
-                                % run.stdout.strip()[:120])
-        finally:
+        # Derive a current declaration line instead of freezing line 2627: source
+        # edits move it. Test both a genuine LIVE location and an out-of-range
+        # STALE location, so the dating tool cannot pass by always saying LIVE.
+        dev_source = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Transport", "EnfDevice.cs"))
+        dev_lines = dev_source.decode("utf-8-sig").splitlines()
+        declaration = "private static uint ReadU32(byte[] d, int o)"
+        declaration_lines = [i + 1 for i, line in enumerate(dev_lines) if declaration in line]
+        if len(declaration_lines) != 1:
+            problems.append("triage fixture requires the one current ReadU32 declaration")
+        else:
+            probe = os.path.join(ROOT, "tools", "_triage_fixture.log")
             try:
-                os.remove(probe)
-            except OSError:
-                pass
+                for line_no, expected in ((declaration_lines[0], "LIVE"),
+                                          (len(dev_lines) + 100, "STALE")):
+                    fixture = ("D:\\Projech_OcsFFT\\git4\\OcsFFT_Solution\\src\\OcsFFT.Transport"
+                               "\\EnfDevice.cs(%d,29): error CS0111: Type 'EnfDevice' already "
+                               "defines a member called 'ReadU32' with the same parameter types\n") % line_no
+                    with open(probe, "w", encoding="utf-8", newline="") as fh:
+                        fh.write(fixture)
+                    run = subprocess.run([sys.executable, triage, probe, "--quiet"],
+                                         capture_output=True, text=True, timeout=120)
+                    if "VERDICT: " + expected not in run.stdout:
+                        problems.append("triage_log must classify the %s fixture correctly (answered: %s)"
+                                        % (expected, run.stdout.strip()[:120]))
+            finally:
+                try:
+                    os.remove(probe)
+                except OSError:
+                    pass
 
     ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
     if not app_version_at_least(ver, "0.1.268"):
@@ -25687,7 +25705,7 @@ def check_r170_live_analyzer_round():
             ("new LiveRecord(SelectedBudgetBytes())", "the ring built at the user budget"),
             ("_liveRecord.Append(words, words.Length)", "every received block lands in the ring"),
             ("private void StopLive(bool publish)", "the freeze door"),
-            ("PublishCapture(words, words.Length, source, recordLanes: liveLaneExtent)", "a frozen record rides the normal publish path with its lane extent")):
+            ("PublishCapture(words, words.Length, source, recordLanes: _liveLaneExtent)", "a frozen record rides the normal publish path with its snapshotted lane extent")):
         if token not in la:
             problems.append("R170: the analyzer must keep " + why)
     if "SourceCombo.SelectionChanged += OnSourceChanged" not in la:
@@ -26020,13 +26038,13 @@ def check_r172_bench_diagnosis():
         if token not in host:
             problems.append("R171.2: the host battery must keep " + why)
     for token, why in (
-            ("r172: DeInit comes IMMEDIATELY before Init, on BOTH streams",
-             "the order card"),
-            ("r172: a stream that refuses Init is SKIPPED for the next free one",
+            ("STM32 LA: DeInit immediately precedes Init on the selected stream",
+             "the H-stream DeInit/Init order card"),
+            ("STM32 LA: a stream that refuses Init is skipped for the next free stream",
              "the retry card"),
-            ("r172: STOP clears EN by hand even when HAL_DMA_Abort refuses",
+            ("STM32 LA: STOP clears a stuck EN bit even when HAL abort refuses",
              "the EN-clear card"),
-            ("r172: when EVERY stream refuses Init the ARM is DMA_INIT (-3)",
+            ("STM32 LA: refusing every stream reports DMA_INIT",
              "the all-refuse card")):
         if token not in stub:
             problems.append("R171.2: the port battery must keep " + why)
@@ -26388,7 +26406,7 @@ def check_r174_2_lane_filter():
             ("uint[] shown = LogicFilter.Apply(words, ChannelCatalog.DigitalInputCount,",
              "the one publish door applying the page"),
             ("private void BuildLaneSetup()", "the Lanes page"),
-            ("private static string LanePinName(int lane)", "one home for the pin names"),
+            ("private string LanePinName(int lane)", "one board-aware home for the pin names"),
             ("LaneChart.SetVisibleLanes(LaneVisibility());", "the tick reaching the chart"),
             ("RepublishWithLaneSetup();", "a tick or a width re-reading the record already held"),
             ("if (!_laneOn[lane])", "a trigger on a lane the page switched off")):
@@ -26461,7 +26479,7 @@ def check_r174_3_exports_and_pattern_truth():
              "the grid mask"),
             ("a lane switched off in the analyzer is not a column here",
              "the header saying it"),
-            ("LogicLaws.LaneName(lane)", "the pin names in the header")):
+            ("LogicLaws.BoardLaneName(caps, lane, capture.LaneCount)", "the board-aware pin names in the header")):
         if token not in csv:
             problems.append("R174.3: the CSV must carry " + why)
 
@@ -26483,7 +26501,7 @@ def check_r174_3_exports_and_pattern_truth():
             ("offLaneSkips++;", "a decoder on a switched-off lane being skipped"),
             ("skipped (its pins are switched off on the Lanes page)",
              "the skip being counted out loud"),
-            ("return LogicLaws.LaneName(lane);", "the one home for the pin names")):
+            ("return LogicLaws.BoardLaneName(caps, lane, _offlineCaptureLaneCount);", "the board/capture-aware home for the pin names")):
         if token not in la:
             problems.append("R174.3: the analyzer must carry " + why)
 
@@ -26534,8 +26552,7 @@ def check_r174_4_rate_and_ports():
     """R174.4 — the analyzer's left panel became an instrument: the RATE is a
     real control (it is the number that turns a depth into a duration), and
     the lanes are grouped by the PORT that reads them (his «این ۷ تا رو یه
-    پورت، اون ۵ تا رو یه پورت»), with the trigger strip offering only the
-    fourteen lanes the board has.
+    پورت، اون ۵ تا رو یه پورت»), with the trigger strip limited by the current board/capture profile.
     """
     problems = []
     xaml = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
@@ -26564,13 +26581,13 @@ def check_r174_4_rate_and_ports():
             ("LaneGroupHeader(", "the port headers"),
             ("for (int lane = 0; lane < LogicLaws.GroupLanes; lane++)",
              "the trigger strip bounded by the census"),
-            ("LogicLaws.LaneExists(lane)", "the census in one home")):
+            ("LogicLaws.AvailableBoardLanes(CurrentBoardCapabilities(), _offlineCaptureLaneCount)", "the board/capture census in one home")):
         if token not in la:
             problems.append("R174.4: the analyzer must carry " + why)
 
     cards = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest",
                                    "SelfTestCases.cs")).decode("utf-8-sig")
-    if "R174.4: the lane map is the board's own" not in cards:
+    if "LA board map: seven Port H inputs; the 13-lane Port D map is legacy protocol only" not in cards:
         problems.append("R174.4: the self-test must keep the lane-map card")
 
     mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r174_4_rate_and_ports.py")
@@ -26612,7 +26629,7 @@ def check_r174_5_lane_measure():
             ("if (double.IsNaN(value) || double.IsInfinity(value)) return \"n/a\";",
              "n/a rather than a fabricated zero"),
             ("LaneMeasurements.Measure(capture, lane)", "the one measurement law"),
-            ("LogicLaws.PinName(lane)", "the pin in every row"),
+            ("LogicLaws.BoardPinName(caps, lane)", "the board-aware pin in every row"),
             ("if (!Shown(laneMask, lane)) continue;", "the lane mask")):
         if token not in exp:
             problems.append("R174.5: the export must carry " + why)
@@ -27334,7 +27351,7 @@ def check_r176_r177_real_streams():
     cards = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "SelfTest", "SelfTestCases.cs")).decode("utf-8-sig")
     for token in ("LogicLaws.PresetRatesHz.Length == 12",
                   "R176: SignalLabDacPlanner synthesizes zero-seam PA4/PA5 tables",
-                  "R177: MixedCapture aligns multi-rate analog + 13-lane STM32H743 digital streams"):
+                  "R177: MixedCapture aligns multi-rate analog + generic 13-lane digital streams"):
         if token not in cards:
             problems.append("R176/R177: SelfTestCases.cs missing %r" % token)
 
@@ -36199,9 +36216,11 @@ def check_r102_mat_vcd_export():
             problems.append("the R102 drift law lost a piece (missing %r)" % pin)
 
     # (4) THE CAPACITY LAW
-    for pin in ("private static int CapacityFor(LogicCapture capture)",
+    for pin in ("private static int CapacityFor(LogicCapture capture, bool[] laneMask)",
                 "96 + capture.LaneCount * 36 + changes * (24 + 3 * capture.LaneCount)",
-                "new StringBuilder(CapacityFor(capture))",
+                "new StringBuilder(CapacityFor(capture, laneMask))",
+                "uint mask = LogicLaws.ExportWordMask(laneMask, capture.LaneCount);",
+                "uint wordMask = LogicLaws.ExportWordMask(laneMask, capture.LaneCount);",
                 "new StreamWriter(path, false, new UTF8Encoding(false), 64 * 1024)",
                 "private static void WriteVcd(TextWriter writer, LogicCapture capture, bool[] laneMask)"):
         if pin not in vcd_code:
@@ -40708,7 +40727,7 @@ def check_r159_plan_text_csv_and_resume():
     la_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "LogicAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
     for token, why in (("private void OnDetectProtocol(", "the detect handler"),
                        ("private bool ApplyProtocolGuess(", "the auto-configure step"),
-                       ("ProtocolAutoDetect.Detect(_capture)", "the detector call"),
+                       ("ProtocolAutoDetect.Detect(_capture, LaneVisibility())", "the profile-masked detector call"),
                        ("private void OnExportRecordCsv(", "the record CSV handler"),
                        ("LogicCsvExport.SaveRunLength(", "the lossless export call"),
                        ("private void OnAnalyzerClosed(", "the close save"),
@@ -40944,8 +40963,10 @@ def check_r181_bench_fixes_and_ieee():
 
     # 2. Logic Analyzer LiveLoop UI-thread safety + DigitalLaneChart sub-pixel rail sync
     la_cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "LogicAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
-    if "_liveGroups = ResolveActiveCaptureGroups();" not in la_cs:
-        problems.append("R181: StartLive must snapshot _liveGroups = ResolveActiveCaptureGroups() on the Dispatcher thread")
+    for token in ("int requestedGroups = ResolveActiveCaptureGroups();",
+                  "_liveGroups = requestedGroups;", "_liveLaneExtent = requestedExtent;"):
+        if token not in la_cs:
+            problems.append("R181: StartLive must snapshot groups and board width on the Dispatcher thread: " + token)
     pump_body = la_cs.split("private void LiveLoop()")[1].split("private void OnLiveTick")[0]
     pump_before_disp = pump_body.split("Dispatcher.BeginInvoke")[0]
     for forbidden in ("ResolveActiveCaptureGroups(", "PortModeCombo.", "RateCombo.", "DepthCombo.", "SourceCombo.", "MaxPerfCheck."):
@@ -41386,10 +41407,10 @@ CHECKS.extend([
     ("R174.11 Logic Analyzer startup crash fix (error.txt NRE in OnRateChanged during InitializeComponent) + pure non-reentrant rate preset/custom sync + Max-performance hold release on window close + solution-wide XAML init-order guard + BuildInfo/App.csproj carrier parity (0.1.288 == R282.288). Mirror: mirror_r174_11_rate_and_init.py (8)", check_r174_11_crash_and_carrier_parity),
     ("R174.12 Real-Silicon STM32H743 Logic Analyzer bench fix (13 real pins excluding PH10=TIM5_CH1 + dead Port D fix across la_disarm latch, DMAMUX1 TIM4_UP/TIM4_CH1 separation, 0x0000FFF0 2-bit GPIO mask, and D-Cache/FIFO bursts + 240 MHz TIM4 exact integer-divisor quantization + Oscilloscope-style dual-selector & dual-slider rate control 10 kS/s..10/20 MS/s + left-rail 7 Port H vs 6 Port D badges + ENF_CMD_LOGIC_MAXPERF 0x20 hardware+software quiesce). Mirror: mirror_r174_12_silicon_bench.py (12)", check_r174_12_silicon_bench),
     ("R175 Honest Workbench Shell & Simulation Mode Quarantine (4 ground-truth provenance tiers HW/LIVE/FILE/SIM across all 27 rail instruments + default rail quarantine of synthetic demo windows behind ShowSimInstrumentsCheck/MenuShowSimInstruments + retired PatternOut redirection to DigitalScope). Mirror: mirror_r175_honest_workbench.py (8)", check_r175_honest_workbench),
-    ("R176 + R177 Signal Lab real STM32H743 PA4/PA5 DAC output + SetDacSync, Mixed Signal MSO real 13-pin Board LA + ScopeTapHub + .enfcap alignment, Measurement Suite live ScopeTapHub + .enfcap true-rate analysis (21 real rail instruments), and R174.11 PresetRatesHz 12-entry SelfTest alignment. Mirror: mirror_r176_r177_real_streams.py (10)", check_r176_r177_real_streams),
+    ("R176 + R177 Signal Lab real STM32H743 PA4/PA5 DAC output + SetDacSync, Mixed Signal MSO board-profile LA + ScopeTapHub + .enfcap alignment, Measurement Suite live ScopeTapHub + .enfcap true-rate analysis (21 real rail instruments), and R174.11 PresetRatesHz 12-entry SelfTest alignment. Mirror: mirror_r176_r177_real_streams.py (10)", check_r176_r177_real_streams),
     ("R177a + R178 MixedSignalWindow SetLanePortGroup 5-arg CS7036 fix + whole-solution Charting facade call-arity static check + zero-warning net10.0 SYSLIB0051/CA1416 pragmas + Python SDK .enfcap v2 UnifiedCapture parity (sdk/python/test_reader.py, 20 tests)", check_r177a_r178_charting_arity_and_sdk_v2),
     ("R179 Four-Instrument Bench Overhaul: Logic Analyzer contiguous live pipeline + 8192-word firmware scan, Signal Lab 4-mode view + math engine + cycle continuity + retired Digital Timing, Mixed Signal duration/sample depth + 2D pan/zoom + MSO correlation, and Measurement Suite 3-column workbench + thresholded DeepMeasure + SI Trend axes. Mirror: mirror_r179_bench_overhaul.py (14)", check_r179_bench_overhaul),
-    ("R180 Unified MSO Oscilloscope + Board DAC Capability Gating + 5-Mode Real-Time Signal Lab + Unified Left-Pan/Right-Zoom & 12% Y Headroom + High-Rate Zero-Freeze Logic Analyzer (23-slot MsoUnifiedChart, MsoMathEngine + MsoMathImpact, ENF_TAG_DAC_COUNT/PIN_NAMES 0x43/0x44, IsDigitalLine=True + FlushViewportLanesNow + SetCaptureSegments NaN burst-seam break + 1-pass EdgesOfAll/_fastBlockOr + compact Quick Command Bar). Mirror: mirror_r180_mso_and_ergonomics.py (15)", check_r180_mso_and_ergonomics),
+    ("R180 Unified MSO Oscilloscope + Board DAC Capability Gating + 5-Mode Real-Time Signal Lab + Unified Left-Pan/Right-Zoom & 12% Y Headroom + High-Rate Zero-Freeze Logic Analyzer (26-slot MsoUnifiedChart, MsoMathEngine + MsoMathImpact, ENF_TAG_DAC_COUNT/PIN_NAMES 0x43/0x44, IsDigitalLine=True + FlushViewportLanesNow + SetCaptureSegments NaN burst-seam break + 1-pass EdgesOfAll/_fastBlockOr + compact Quick Command Bar). Mirror: mirror_r180_mso_and_ergonomics.py (15)", check_r180_mso_and_ergonomics),
     ("R181 Bench-Feedback Closure & IEEE Precision Upgrade: Core SelfTest GPT-F15 16-lane segCap16 fix (0 failures), Logic Analyzer UI-thread-safe LivePump + viewport-synced Live + sub-pixel LaneRail alignment, Signal Lab 2x2 Channel Switchboard + lightweight 10-20 ms preview synthesis + wall-clock Play/Play-for/XY engine, Mixed Signal sub-pixel baseline badges + 4-pod Acquisition Header & Footer Dock Pod, and single-pass IEEE Std 181-2011 / IEEE 1057 / JEDEC JESD65B Measurement Suite with Zoom Gate & Live Auto. Mirror: mirror_r181_bench_fixes_and_ieee.py (7)", check_r181_bench_fixes_and_ieee),
     ("R182 Seam-Aware Logic Analyzer Stop & Glitch Studio, MSO Dashed Midlines & Fine Engineering Steps, and IEEE 181/1057/1241/2414 Measurement Suite: burst-seam-aware LiveRecord/LogicFilter/LaneMeasurements/DigitalLaneChart/RecordNavigator + PullOnce mid-burst abort return + duplicate-decoder guard + 3-mode DockWorkspaceBar & PH/PD Glitch Studio, MSO per-channel/math (Max+Min)/2 dashed midlines + Snap Align Midlines + 0.01/div/uV/mV/V fine vertical controls, and Welford cancellation-free AC RMS + sub-sample integer-period CycleMean/CycleRms + OLS TIE clock jitter + IEEE 1241 SINAD/ENOB/THD/SFDR + Welford multi-capture stats + lower right-edge StudioDockRibbon. Mirror: mirror_r182_la_mso_ieee.py (8)", check_r182_la_mso_ieee),
     ("R183 7-Pin Single-Port Port H LA Auto-Detect & 65504-Sample 1-Byte DMA, Signal Lab Universal Multi-Layer Mixer & FM DAC LUT Closure, Safe Disarmed-by-Default Explicit Motor Pin Selection, MSO V/div Readability Fix, and IEEE 181/1057 AC/DC/DSP Zero-Phase Conditioning & 4-Parameter Matrix Sine-Fit. Mirror: mirror_r183_bench_upgrade.py (5)", check_r183_bench_upgrade),
@@ -41404,11 +41425,11 @@ CHECKS.extend([
     ("R189/R190 Logic Analyzer compact 7-lane trigger + 11-protocol DMA encoders; cycle-accurate REF CLK/bit/cycle preview, responsive command queue, safe oversized-command refusal, and four external front-end design sheets/BOM research. Mirror: mirror_r189_la_channels_trigger_and_encoders.py (15)", check_r189_la_channels_trigger_and_encoders),
     ("R174.8 the measurement table follows the SAME door as the chart (his standing class of bug: the picture and the readout disagree). The table measured the CAPTURE and went stale the moment Live started — the chart painted the live ring while the table still showed the last capture or 'no record'. Now a capture measures the capture; LIVE measures the live tail, the SAME window the chart paints this tick (never a full-ring snapshot per tick, which would starve the paint), and the status line names which door it measured. Mirror: mirror_r174_8_live_table.py (5)", check_r174_8_live_table),
     ("R174.7 the two named open items, proven rather than assumed: (1) the chart's X-axis window is the RECORD's own span — a fixed number of seconds did not survive a depth or a rate change (R174.1's root); (2) a view change re-emits EVERY lane from the new window — a window change that left one lane's edges stale is the picture/readout disagreement bug. The mirror models both in Python (12 pins: the span law across depths and rates, the axis unit follows the span, the zoom re-emits all fourteen lanes, a flat lane still gets its own edge list, the live follow releases on a user view change and re-arms on End, and the follow's own programmatic push does NOT release it). Mirror: mirror_r174_7_view_and_lanes.py (12)", check_r174_7_view_and_lanes),
-    ("R174.6 the glass measurement reaches the same law as the table (his round-long rule: two engines that measure one thing drift, and the screen is what he believes). The card estimated the frequency as (edges / 2) / span — 20 % wrong on a 2.5-period window and blind to any non-50 % duty — summed the runs the region CUT into its min/mean/max, and printed a fat 0 where nothing could be measured. It now calls LaneMeasurements.MeasureRange: complete pulses only, the frequency from the periods INSIDE the window (n/a when there is none, never 0 Hz), the duty as the window's own proportion with its resolution stated, and the lane list is the board's fourteen lanes by MCU pin, with a switched-off lane answering honestly instead of measuring what nobody reads. Mirror: mirror_r174_6_glass_measure.py (8)", check_r174_6_glass_measure),
+    ("R174.6 the glass measurement reaches the same law as the table (his round-long rule: two engines that measure one thing drift, and the screen is what he believes). The card estimated the frequency as (edges / 2) / span — 20 % wrong on a 2.5-period window and blind to any non-50 % duty — summed the runs the region CUT into its min/mean/max, and printed a fat 0 where nothing could be measured. It now calls LaneMeasurements.MeasureRange: complete pulses only, the frequency from the periods INSIDE the window (n/a when there is none, never 0 Hz), the duty as the window's own proportion with its resolution stated, and the lane list follows the active board/capture profile, with a switched-off lane answering honestly instead of measuring what nobody reads. Mirror: mirror_r174_6_glass_measure.py (8)", check_r174_6_glass_measure),
     ("R174.5 the per-lane measurement table he ordered («اینا را هم بایستی وقت داده بشن با داده واقعی»): the Lane stats tab printed SAMPLE COUNTS and measured every lane including the ones switched off. It now runs LaneMeasurements' own report (the R154 law: complete pulses only, NaN where nothing can be measured) over the lanes the Lanes page READS, formats every time in the unit that fits it (us/ms/s, never a bare count), names the lane by its MCU pin, and writes the same table as CSV — twenty named columns, seconds everywhere, `n/a` as the only cannot-measure, the rate and each lane's pin in the header. Mirror: mirror_r174_5_lane_measure.py (9)", check_r174_5_lane_measure),
-    ("R174.4 the analyzer's left panel as an instrument: the RATE is a real control now (his bench saw one duration for every depth because the record was always the same tail — the duration is depth / rate, and the rate belongs on the panel: 1 kS/s .. 10 MS/s, inside the board's own window, refused while Live runs so a record is never re-labelled, with the depth readout, the decoders' options and every lane's microsecond filter width re-derived at the new rate), and the lanes are grouped by the PORT that reads them («این ۷ تا رو یه پورت، اون ۵ تا رو یه پورت»): PORT H — PH8..PH15 (D0..D7), PORT D — PD2..PD7 (D8..D13, PD0/PD1 the SDRAM's), and NOT ON THIS BOARD for D14/D15 — the trigger strip built for the fourteen real lanes only. Mirror: mirror_r174_4_rate_and_ports.py (11)", check_r174_4_rate_and_ports),
+    ("R174.4 the analyzer's left panel as an instrument: the RATE is a real control now (his bench saw one duration for every depth because the record was always the same tail — the duration is depth / rate, and the rate belongs on the panel: 1 kS/s .. 10 MS/s, inside the board's own window, refused while Live runs so a record is never re-labelled, with the depth readout, the decoders' options and every lane's microsecond filter width re-derived at the new rate), and the current STM32 profile exposes only D0..D6 on PH8, PH9, PH11..PH15; the 16-lane catalogue and legacy group vocabulary remain portable. Mirror: mirror_r174_4_rate_and_ports.py (11)", check_r174_4_rate_and_ports),
     ("R174.3 the two doors R174.2 left open: the LANE PAGE now reaches the exports and the decoders (a lane switched off is not a CSV column, not a VCD net, and a decoder whose PINS are off is skipped and counted — decoding a lane nobody reads would be a fiction with a green tick), and the PATTERN TRUTH for his doubt («آیا واقعاً این فرکانسی که اونجا تنظیم می‌شه همون فرکانس کار می‌کنه، تعداد پوینت‌هاش واقعاً در نظر گرفته می‌شه»): the DMA advances the table once per CARRIER PERIOD, so the carrier IS the update rate, the table's length is a TIME and the smallest shape detail is one carrier period. PatternTruth states carrier / points / loop / per-point (and the ppm the solver reported), the preview's facts line prints it beside its own window arithmetic, and a timer with no DMA request is refused by name instead of falling back. Mirror: mirror_r174_3_pattern_truth.py (8)", check_r174_3_exports_and_pattern_truth),
-    ("R174.2 the per-lane setup he ordered: a TICK per lane (read it or not — the chart dims the ones you switch off, the trigger skips them, and the analyzer will not decode what it does not read) and a per-lane NOISE WIDTH in microseconds (his «اگر داده توی اون محدوده بود دیگه تشخیصش نده … روی چارت همون خط پیوسته ادامه خط پیوسته‌ش باشه»). The law is in Core (LogicFilter): a pulse narrower than the width is absorbed into the level before it, a pulse at or above it keeps BOTH edges at their exact samples — zero timing bias, because a filter that shifted edges would move every decode by its width — and a width of 0 returns the very same array, so the default filter touches nothing. The width is per lane (his «روی فلان ورودی»), the record's length never changes, the raw board record is kept so a tick or a width re-reads what is already held instead of asking the board again, and the exports/decoders see the same filtered words the chart drew. The pin map finally has ONE home (D0..D13 = PH8..PH15 / PD2..PD7; D14/D15 named as what the board cannot read). Mirror: mirror_r174_2_lane_filter.py (10)", check_r174_2_lane_filter),
+    ("R174.2 the per-lane setup he ordered: a TICK per lane (read it or not — the chart dims the ones you switch off, the trigger skips them, and the analyzer will not decode what it does not read) and a per-lane NOISE WIDTH in microseconds (his «اگر داده توی اون محدوده بود دیگه تشخیصش نده … روی چارت همون خط پیوسته ادامه خط پیوسته‌ش باشه»). The law is in Core (LogicFilter): a pulse narrower than the width is absorbed into the level before it, a pulse at or above it keeps BOTH edges at their exact samples — zero timing bias, because a filter that shifted edges would move every decode by its width — and a width of 0 returns the very same array, so the default filter touches nothing. The width is per lane (his «روی فلان ورودی»), the record's length never changes, the raw board record is kept so a tick or a width re-reads what is already held instead of asking the board again, and the exports/decoders see the same filtered words the chart drew. The pin map has one board-aware home; the current STM32 profile reads only D0..D6. Mirror: mirror_r174_2_lane_filter.py (10)", check_r174_2_lane_filter),
     ("R174.1 his bench straight after R174: the crash (a pooled block ended one sample past the end anchor, so SciChart threw on an unsorted append and the preview froze on an older picture — which is why the repeats control looked frequency-dependent), his loop counts (a 20 % tolerance kept an old zoom through a span change, and a flat 4 000 000-tick ceiling refused every real pattern loop), and his Logic Analyzer report (the live view repainted the same 32 768-sample tail every tick, so the signal crawled under a fixed axis and every depth lasted 32 ms; Fit/End returned early because the record lives in the live ring; Stop waited on a 4 s join over an uninterruptible settle; the analyzer's X is a Time axis whose unit follows the span, so it reads ns/us/ms by itself once the window moves). The window fits whenever its span moves at all and says the numbers it drew (PreviewFacts); the ceiling is the SAMPLE budget; live rides an absolute time, stands still on the user's pan, returns on End, takes its chunk from the depth combo and aborts its settle in 20 ms slices. Mirror: mirror_r174_1_preview_and_live.py (15)", check_r174_1_preview_and_live),
     ("R174 his third Digital Output report, both halves in the DRAWING: `پریودها رو ×۲ کنم چیزی تغییر نمی‌کنه` (the repeats control did not multiply — the window was the carriers' LCM rounded UP to whole pattern loops, so 1 and 2 were one picture and 4 / 8 / 16 drew 2 / 2 / 4 loops) and the sawtooth ramp at the right edge (the POOLED paint emitted only each block's min/max BAR and let the chart join two bars with one diagonal). The window is now exactly `periods` copies of a DESIGN UNIT — the pattern's own loop, then the carriers' LCM — with one home in Core (PreviewDensity.DesignUnit, ceiling-refused, mirrored in Python) and the loop marks taken from the SAME unit, so the control and the chart cannot disagree; the pooled emit adds each block's own end level, so the joint between blocks is a vertical step and the envelope is bars + plateaus. His analyzer deck is four rows with one job each, the fourteen lane qualifiers on ONE scrolling line. Mirror: mirror_r174_design_unit.py (12)", check_r174_periods_and_envelope),
     ("R173 his third report, split the way he said it (`the calculations are fine, the DISPLAY is wrong`; 1 = 2, and 4 / 8 / 16 each showed the picture of the value before it until a resize): Digital Output's repaint gate carried the pattern table's LENGTH and its FIRST and LAST duty — and every PulseTrain table of a length starts at 1 and ends at 0 whatever `n` is, so n = 1 and n = 2 were ONE signature for every table of 32 points or more and the chart kept the old picture while the design and the wire had already changed. The signature is a hash over the WHOLE table now (Core/Signals/PatternSignature.cs: FNV-1a over length + every duty's IEEE bits, 0 reserved for `no table`, mirrored in Python) so one changed sample is a different picture. Same round, the generator's own degenerate corner: at n == points every sample was 1.0 (a FLAT HIGH lane, his short-table readings), so a pulse train clamps to points/2 — the most pulses a table can show. Self-test cards pin the collision, the one-sample case and the alternating train. Mirror: mirror_r173_preview_signature.py (28)", check_r173_preview_repaint),
@@ -41421,7 +41442,7 @@ CHECKS.extend([
     ("R164 his CS0111 (`Type 'EnfDevice' already defines a member called 'ReadU32'`): the R160 partial file had re-declared a helper the main file already owns — it is deleted, the one reader is used and now bounds-checks its offset (the logic echo feeds it lengths the board chose), and the whole solution is swept as ONE corpus so a method a single type declares twice across files is refused by name (nested chains included, so look-alike inner types stay quiet)", check_r164_partial_members),
     ("R163 his linker overflow (`.bss' will not fit in RAM_D1, by 129,376 bytes): the logic record stops being two 128 KB arrays and becomes ONE 96 KB pool (49,152 samples for one group, 24,576 per port for two), and the budget stops being guessed anywhere — the port reports it through a capacity hook, SET_LOGIC echoes it as tag 0x57, SET refuses an impossible depth at once (a silent port still refuses at ARM instead of recording short), and the host clamps with the ECHO and says the word 'clamped'. Mirror: mirror_r163_record_budget.py (29) + C battery 232/138", check_r163_record_budget),
     ("R162 his two build errors and their CLASSES: CS0136 (a nested block re-declared the enclosing block's `line` local — the R159 CSV loop against the R155 dry-run card) is fixed AND swept for across every .cs file in the solution by a brace-scope scanner that also catches CS0128; and the STM32 port's `h->Instance->NDTR` is now la_stream_ndtr(), because the H7 HAL declares `void *Instance` (verified in stm32h7xx_hal_dma.h) and his bench refused the inline member access", check_r162_scope_class),
-    ("R161 two capture groups (his «ادامه» on the LA's real source): the board census's PLAN A becomes real — ONE pacing timer (TIM4) fires TWO DMA2 streams (Stream4 = GPIOH->IDR, Stream5 = GPIOD->IDR), so 14 lanes are simultaneous by construction; the lane map lives once (D0..D7 = PH8..PH15, D8..D13 = PD2..PD7 with PD0/PD1 untouched, an un-captured group reading zero) and is called by the port rather than re-implemented; a mask the board cannot read is refused at SET time; the record is one 128 KB budget so a second buffer halves the depth (65536 -> 32768) and the app CLAMPS to that number and says so, while trigger conditions on lanes the capture does not sample are reported as skipped. Mirror: mirror_r161_two_capture_groups.py (28); R163 replaced its two-buffer law with one pool", check_r161_two_capture_groups),
+    ("R161 legacy two-group protocol (retained for future boards; current STM32 is H-only): the former board census's PLAN A became real — ONE pacing timer (TIM4) fires TWO DMA2 streams (Stream4 = GPIOH->IDR, Stream5 = GPIOD->IDR), so 14 lanes are simultaneous by construction; the lane map lives once (D0..D7 = PH8..PH15, D8..D13 = PD2..PD7 with PD0/PD1 untouched, an un-captured group reading zero) and is called by the port rather than re-implemented; a mask the board cannot read is refused at SET time; the record is one 128 KB budget so a second buffer halves the depth (65536 -> 32768) and the app CLAMPS to that number and says so, while trigger conditions on lanes the capture does not sample are reported as skipped. Mirror: mirror_r161_two_capture_groups.py (28); R163 replaced its two-buffer law with one pool", check_r161_two_capture_groups),
     ("R160 the logic capture engine (the LA's real source): the firmware's portable half (enf_logic.c: the config command with four named refusals, arm/stop, the run-length compaction, the 17-byte block framer, the software trigger) and the STM32 port's silicon half (TIM4 paces DMA2 reading GPIOH->IDR, one atomic port snapshot per sample, zero CPU, cache-coherent reads, a build with no engine answering UNSUPPORTED); the host's parser/framer (LogicBlock), the one law home (LogicLaws) and the transport verbs (SetLogic/ArmLogic/ReadLogicBlock/CaptureLogic) with SET_LOGIC's CRC-prefixed echo; the analyzer's REAL 'Board capture' source beside its synthetic ones, refusing by name when no board or no engine. Mirror: mirror_r160_logic_engine.py (47) + C batteries 230/138; R161 grew the port to two groups", check_r160_logic_engine),
     ("R159 both sections finished (his «هر دو بخش رو کامل کن»): Digital Output exports the COMPUTED plan (file + clipboard: PSC/ARR per timer with the real frequency and error, CCR/polarity/inversion/pattern/dead-time per pin, computed by the solver's own call) and remembers the rack across sessions; the Logic Analyzer exports the RAW record as CSV (lossless run-length by default, a uniform grid on demand), WIRES the evidence-based protocol detector to the UI (ranked guesses + auto-configured pin map and baud), and resumes the last capture and decoder setup on open. Mirror: mirror_r159_plan_and_csv.py (17)", check_r159_plan_text_csv_and_resume),
     ("R158 the two remaining gaps closed (Digital Output's persistence + the Logic Analyzer's jump): the rack saves and loads a versioned ENFRACK text file (rows matched by timer+channel+polarity, a foreign or newer file refused whole, bad rows reported and skipped, numbers clamped), and the analyzer's post-capture ARM decodes the record with the active decoder and moves the view to the earliest row matching the decode filter — honestly labelled as arithmetic on an in-memory record, never a hardware trigger; plus the window's own statistics (span, samples, lane edges, edge rate) from a 4096-bucket cumulative index. Mirror: mirror_r158_rack_file_and_arm.py (14)", check_r158_rack_file_and_protocol_arm),
@@ -41435,6 +41456,74 @@ CHECKS.extend([
     ("R150 the live-fader round (his bench: 2 selftest fails on the new duty law's anchor + the marker leak persisted + his order for a per-channel live duty slider under Apply): AnchorFrac's bounded extrapolation lands the born-mid-pulse cycle (R282i cards ride the current law); the marker leak is closed at every door (ClipToBounds cell, no stock label, live+pan-synchronous clamps, boxes too); each PWM channel grows a 0..100 Live fader — two-way with the % box, ~12 Hz trailing-edge sends moving only the CCR, pair mutual-exclusion, echo-truth readouts. Mirror: mirror_r149_duty_precision.py (38 laws)", check_r150_live_fader_round),
     ("R149 the duty-precision round (his bench: duty decimals too weak + a marker visual bug + ONE stale selftest golden): DeepMeasure duty refines both edges to their MID crossings (the integer (f-r)/count law retires; every pinned fixture stays exact); LaneMeasurements duty becomes the span ratio with a reported resolution (the trailing-high flaw dies); F3 percent everywhere duty is read; the facade clamps time markers into the visible window + hard-limits the X axis to the data region (no more marker in the rail); WireSelfTest's full-frame golden trued to the CRC-16 v2 literal with the v1-rejection card beside it. Mirror-first: mirror_r149_duty_precision.py (31 laws)", check_r149_duty_precision_round),
 ])
+
+
+def check_stm32_la_porth_profile():
+    """Structural guard for the current seven-input board, not a hardware test."""
+    files = {
+        "laws": ("OcsFFT_Solution/src/OcsFFT.Core/Signals/LogicLaws.cs", (
+            "public const int Stm32BoardLanes = 7;",
+            "public const int Stm32BoardGroups = GroupH;",
+            "public static int AvailableBoardLanes(",
+            "public static int CaptureLaneExtent(",
+            "return groups == supported ? lanes : 0;",
+            "public static uint ExportWordMask(")),
+        "capture": ("OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml.cs", (
+            "ProtocolAutoDetect.Detect(_capture, LaneVisibility())",
+            "activity.Decode(decodeTarget, inst.Config, availableLanes)",
+            "parallel.Decode(decodeTarget, inst.Config, availableLanes)",
+            "_rawSegmentStarts, ActiveLaneMask32())",
+            "Words = haveInput ? _rawWords : _capture.Words",
+            "bool unknownGroupTopology = !LogicLaws.IsStm32BoardProfile(caps);",
+            "PortHOnlyButton.Content = unknownGroupTopology ?",
+            "return LogicLaws.DetectedBoardGroups(CurrentBoardCapabilities());",
+            "StopLive(true);",
+            "if (laneMask == 0)")),
+        "capture xaml": ("OcsFFT_Solution/src/OcsFFT.App/Views/LogicAnalyzerWindow.xaml", (
+            'x:Name="PortHOnlyButton"',)),
+        "wire": ("OcsFFT_Solution/src/OcsFFT.Core/Signals/LogicBlock.cs", (
+            'throw new ArgumentOutOfRangeException("laneMask"',
+            "groups, maxPerf, laneMask, true)", "if (includeLaneMask)")),
+        "mso": ("OcsFFT_Solution/src/OcsFFT.App/Views/MixedSignalWindow.xaml.cs", (
+            "LogicLaws.AvailableBoardLanes(CurrentBoardCapabilities()",
+            "IsUnavailableMathInput(card.SourceASlot)",
+            "IsUnavailableDigitalSlot(opts[k].Key)",
+            "capturedLaneExtent = LogicLaws.CaptureLaneExtent(board.Capabilities, grpMask)",
+            "grpMask = LogicLaws.DetectedBoardGroups(board.Capabilities);",
+            "return LogicLaws.DetectedBoardGroups(CurrentBoardCapabilities());",
+            'if (singleShotHw <= 0) return " (board capacity unknown)";',
+            "res[i] = rawWords[i];",
+            "IsOpenedCapturePath(dlg.FileName, _openedEnfcapPath)",
+            "object.ReferenceEquals(_capture, _openedEnfcapView)",
+            "MessageBoxResult.Yes) return;",
+            "recorded gaps not displayed; correlation may cross gaps")),
+        "port": ("firmware/enf/enf_stm32_port.c", (
+            "port_logic_supported_groups", "port_logic_supported_lanes",
+            "(groups & (uint16_t)~ENF_BOARD_LA_GROUPS) != 0u")),
+        "tests": ("OcsFFT_Solution/src/OcsFFT.Core/SelfTest/LogicBoardProfileTests.cs", (
+            "LA wire mask: zero is refused", "LA parallel bus: every consecutive",
+            "LA wire mask: explicit all-lanes resets sticky masks",
+            "LA capture width: full descriptors retain 16 lanes",
+            "LA capture width: even a narrower future descriptor must not guess group topology",
+            "LA profile: a 16-lane session retains raw high bits")),
+    }
+    problems = []
+    for label, (path, pins) in files.items():
+        full = os.path.join(ROOT, path)
+        if not os.path.exists(full):
+            problems.append(label + " profile source is missing: " + path)
+            continue
+        code = read_text(full).decode("utf-8-sig", errors="replace")
+        for pin in pins:
+            if pin not in code:
+                problems.append(label + " profile guard lost: " + pin)
+        if label == "capture" and "SECONDARY CAPTURE GROUP (D7..D12)" in code:
+            problems.append("unknown future group topology must not be labelled as a known lane split")
+    return problems
+
+
+CHECKS.append(("STM32 LA H-only profile (static guard; 16-lane storage retained)",
+               check_stm32_la_porth_profile))
 
 
 def main():

@@ -107,7 +107,7 @@ void ENF_LogicDefaults(ENF_LogicConfig *cfg)
     cfg->trigger_mask = 0u;
     cfg->trigger_value = 0u;
     cfg->pre_samples = 0u;
-    cfg->groups = ENF_LOGIC_GROUP_BOTH;   /* R161: both ports by default */
+    cfg->groups = ENF_LOGIC_GROUP_BOTH;   /* generic legacy protocol default */
     cfg->maxperf = 0u;
     cfg->lane_mask = 0xFFFFu;             /* R189: all lanes active by default */
 }
@@ -118,11 +118,28 @@ void ENF_LogicDefaults(ENF_LogicConfig *cfg)
  * the build has no hook (or the hook answers 0). One law, asked in three
  * places: the SET_LOGIC refusal, the echo, and the host's plan.
  */
+void ENF_LogicInitDeviceDefaults(ENF_Device *dev)
+{
+    if (dev == NULL) return;
+    ENF_LogicDefaults(&dev->logic);
+    if (dev->port != NULL && dev->port->logic_supported_groups != NULL) {
+        /* A port with no usable groups remains invalid, rather than falling
+         * back to groups that the hardware cannot sample. */
+        dev->logic.groups = (uint16_t)(dev->port->logic_supported_groups(dev->port->ctx)
+            & ENF_LOGIC_GROUP_BOTH);
+    }
+}
+
 uint32_t ENF_LogicDepthMax(const ENF_Device *dev, uint16_t groups)
 {
     uint32_t max;
     if (ENF_LogicGroupValid(groups) == 0u) {
         return 0u;                       /* no such group: no record at all */
+    }
+    if (dev != NULL && dev->port != NULL
+        && dev->port->logic_supported_groups != NULL
+        && (groups & (uint16_t)~dev->port->logic_supported_groups(dev->port->ctx)) != 0u) {
+        return 0u;
     }
     if (dev != NULL && dev->port != NULL && dev->port->logic_capacity != NULL) {
         max = dev->port->logic_capacity(dev->port->ctx, groups);
@@ -231,9 +248,22 @@ uint8_t ENF_LogicCommand(ENF_Device *dev, const uint8_t *payload, uint16_t len)
     if ((next.trigger_value & (uint16_t)~next.trigger_mask) != 0u) {
         return ENF_ST_PARAM;
     }
-    /* R161: at least one group, and never a bit the board cannot read */
+    /* The generic wire vocabulary is wider than a physical port. Ask that
+     * port before accepting any group or trigger/lane bit it cannot sample.
+     * 0xFFFF remains the protocol's backwards-compatible "all lanes" value. */
     if (ENF_LogicGroupValid(next.groups) == 0u) {
         return ENF_ST_PARAM;
+    }
+    if (dev->port != NULL && dev->port->logic_supported_groups != NULL
+        && (next.groups & (uint16_t)~dev->port->logic_supported_groups(dev->port->ctx)) != 0u) {
+        return ENF_ST_PARAM;
+    }
+    if (dev->port != NULL && dev->port->logic_supported_lanes != NULL) {
+        uint16_t allowed = dev->port->logic_supported_lanes(dev->port->ctx);
+        if ((next.trigger_mask & (uint16_t)~allowed) != 0u
+            || (next.lane_mask != 0xFFFFu && (next.lane_mask & (uint16_t)~allowed) != 0u)) {
+            return ENF_ST_PARAM;
+        }
     }
     /* R163: the port's own record ceiling — refused HERE, so the host learns
      * the real budget in the same answer that carries the number */

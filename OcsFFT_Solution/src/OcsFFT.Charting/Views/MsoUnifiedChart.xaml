@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:s="http://schemas.abtsoftware.co.uk/scichart">
     <!-- R180: Unified Mixed-Signal Oscilloscope (MSO) surface.
-         Hosts 4 Analog channels (CH1..CH4), 13 Digital lanes (D0..D12 with
+         Hosts 4 Analog channels (CH1..CH4), 16 Digital lanes (D0..D15 with
          IsDigitalLine="True"), and 6 dynamic Cross-Domain Math traces (M1..M6)
          on one synchronized time axis and calibrated division graticule
          ([-4.4 .. +4.4] div with automatic headroom), plus left-gutter channel
@@ -47,7 +47,7 @@
                         <s:FastLineRenderableSeries x:Name="Ana2" Stroke="#FFFF5DA2" StrokeThickness="2" />
                         <s:FastLineRenderableSeries x:Name="Ana3" Stroke="#FF5EE27A" StrokeThickness="2" />
 
-                        <!-- Digital D0..D12 (strictly orthogonal step geometry) -->
+                        <!-- Digital D0..D15 (strictly orthogonal step geometry) -->
                         <s:FastLineRenderableSeries x:Name="Dig0" Stroke="#FFFF8A24" StrokeThickness="1" IsDigitalLine="True" />
                         <s:FastLineRenderableSeries x:Name="Dig1" Stroke="#FF20D8E8" StrokeThickness="1" IsDigitalLine="True" />
                         <s:FastLineRenderableSeries x:Name="Dig2" Stroke="#FF86DC2E" StrokeThickness="1" IsDigitalLine="True" />
@@ -61,6 +61,9 @@
                         <s:FastLineRenderableSeries x:Name="Dig10" Stroke="#FFCEE854" StrokeThickness="1" IsDigitalLine="True" />
                         <s:FastLineRenderableSeries x:Name="Dig11" Stroke="#FF58B4EA" StrokeThickness="1" IsDigitalLine="True" />
                         <s:FastLineRenderableSeries x:Name="Dig12" Stroke="#FFEA5892" StrokeThickness="1" IsDigitalLine="True" />
+                        <s:FastLineRenderableSeries x:Name="Dig13" Stroke="#FFFFC887" StrokeThickness="1" IsDigitalLine="True" />
+                        <s:FastLineRenderableSeries x:Name="Dig14" Stroke="#FF81D4AF" StrokeThickness="1" IsDigitalLine="True" />
+                        <s:FastLineRenderableSeries x:Name="Dig15" Stroke="#FFD99CF1" StrokeThickness="1" IsDigitalLine="True" />
 
                         <!-- Dynamic Cross-Domain Math M1..M6 -->
                         <s:FastLineRenderableSeries x:Name="Math0" Stroke="#FFB388FF" StrokeThickness="2" />

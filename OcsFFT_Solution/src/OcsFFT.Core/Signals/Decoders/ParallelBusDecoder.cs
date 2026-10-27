@@ -58,6 +58,13 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
 
         public DecoderResult Decode(LogicCapture capture, DecoderConfig config)
         {
+            return Decode(capture, config, null);
+        }
+
+        /// <summary>Refuse a bus or clock that includes a disabled lane.
+        /// Null preserves all lanes; a short mask fails closed.</summary>
+        public DecoderResult Decode(LogicCapture capture, DecoderConfig config, bool[] laneMask)
+        {
             if (capture == null) throw new ArgumentNullException("capture");
             var result = new DecoderResult();
             if (config == null) config = new DecoderConfig();
@@ -95,6 +102,22 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 result.Error = "The bus needs lanes " + d0.Value + ".." + (d0.Value + width - 1)
                     + " but this capture has " + capture.LaneCount + " lanes.";
                 return result;
+            }
+            if (laneMask != null)
+            {
+                for (int lane = d0.Value; lane < d0.Value + width; lane++)
+                {
+                    if (lane >= laneMask.Length || !laneMask[lane])
+                    {
+                        result.Error = "Bus lane D" + lane + " is not enabled.";
+                        return result;
+                    }
+                }
+                if (clk != null && (clk.Value >= laneMask.Length || !laneMask[clk.Value]))
+                {
+                    result.Error = "Clock lane D" + clk.Value + " is not enabled.";
+                    return result;
+                }
             }
             string format = config.Option(FormatOption, "hex").Trim();
             if (format != "hex" && format != "dec" && format != "bin")

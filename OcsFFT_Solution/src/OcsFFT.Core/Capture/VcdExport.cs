@@ -71,7 +71,7 @@ namespace Enf.OcsFFT.Core.Capture
             // R102: the counting pass sizes the builder — never born empty
             // to double its way up (a flat capture sizes tiny, a busy one
             // full; the capture's own truth, never a magic constant)
-            var sb = new StringBuilder(CapacityFor(capture));
+            var sb = new StringBuilder(CapacityFor(capture, laneMask));
             using (var writer = new StringWriter(sb, CultureInfo.InvariantCulture))
             {
                 WriteVcd(writer, capture, laneMask);
@@ -99,8 +99,7 @@ namespace Enf.OcsFFT.Core.Capture
 
         private static bool Shown(bool[] laneMask, int lane)
         {
-            if (laneMask == null || lane >= laneMask.Length) return true;
-            return laneMask[lane];
+            return laneMask == null || (lane < laneMask.Length && laneMask[lane]);
         }
 
         /// <summary>R102: the builder's capacity, from the capture's own
@@ -109,14 +108,16 @@ namespace Enf.OcsFFT.Core.Capture
         /// plus the #0 initial value line (3) plus header slack; a change
         /// block is '#'+digits+'\\n' plus 3 chars per changed lane (an
         /// upper bound at every lane width).</summary>
-        private static int CapacityFor(LogicCapture capture)
+        private static int CapacityFor(LogicCapture capture, bool[] laneMask)
         {
             int changes = 0;
-            uint previous = capture.Words[0];
+            uint mask = LogicLaws.ExportWordMask(laneMask, capture.LaneCount);
+            uint previous = capture.Words[0] & mask;
             for (int s = 1; s < capture.Words.Length; s++)
             {
-                if (capture.Words[s] != previous) changes++;
-                previous = capture.Words[s];
+                uint word = capture.Words[s] & mask;
+                if (word != previous) changes++;
+                previous = word;
             }
             return 96 + capture.LaneCount * 36 + changes * (24 + 3 * capture.LaneCount);
         }
@@ -183,10 +184,11 @@ namespace Enf.OcsFFT.Core.Capture
                 writer.Write((char)(33 + lane));
                 writer.Write('\n');
             }
-            uint previous = capture.Words[0];
+            uint wordMask = LogicLaws.ExportWordMask(laneMask, capture.LaneCount);
+            uint previous = capture.Words[0] & wordMask;
             for (int s = 1; s < capture.Words.Length; s++)
             {
-                uint word = capture.Words[s];
+                uint word = capture.Words[s] & wordMask;
                 if (word == previous) continue;   // no change -> no timestamp
                 // R102 (S17a3-08) THE DRIFT LAW: the integral arm keeps the
                 // exact long arithmetic (s * step — bit-identical to every

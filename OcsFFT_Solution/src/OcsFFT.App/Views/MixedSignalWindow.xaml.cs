@@ -6,7 +6,7 @@
 // scrollable Right Dock with per-signal Show/Hide, V/div, Y Pos (div), and
 // X Skew (µs), draggable X1/X2 + Y1/Y2 oscilloscope cursors, dynamic multi-card
 // Cross-Domain Math (+ Add Math) with live quantitative change readouts,
-// automatic 49,152-sample single-port SRAM boost, Deep Host Multi-Burst MSO,
+// board-profiled single-shot capacity, Deep Host Multi-Burst MSO,
 // and continuous Live MSO streaming.
 // =====================================================================
 
@@ -112,10 +112,18 @@ namespace Enf.OcsFFT.App.Views
         private ScopeTapHub.Tap _tap;
         private MixedCapture _capture;
         private int _captureSegmentLen;
+        // An aligned MSO view is not a lossless representation of an opened
+        // unified capture. Protect the input path and warn before exporting it.
+        private string _openedEnfcapPath;
+        private MixedCapture _openedEnfcapView;
+        private bool _openedEnfcapHasSeams;
         private string _sourceNote = "";
         private bool _capturing;
         private bool _liveActive;
         private readonly DispatcherTimer _liveTimer = new DispatcherTimer();
+        private readonly DispatcherTimer _boardMonitorTimer = new DispatcherTimer();
+        private Enf.OcsFFT.Transport.EnfDevice _displayedBoard;
+        private int _appliedMathLaneLimit = -1;
         private bool _updatingDepthUi;
         private bool _updatingDockUi;
         private int _lastDepthModeIndex;
@@ -142,6 +150,10 @@ namespace Enf.OcsFFT.App.Views
 
             _liveTimer.Interval = TimeSpan.FromMilliseconds(160);
             _liveTimer.Tick += OnLiveTimerTick;
+            _displayedBoard = BoardSession.UsableDevice;
+            _boardMonitorTimer.Interval = TimeSpan.FromSeconds(1);
+            _boardMonitorTimer.Tick += OnBoardMonitorTick;
+            _boardMonitorTimer.Start();
 
             UpdateDepthSummary();
         }
@@ -150,6 +162,8 @@ namespace Enf.OcsFFT.App.Views
         {
             _liveActive = false;
             _liveTimer.Stop();
+            _boardMonitorTimer.Stop();
+            _boardMonitorTimer.Tick -= OnBoardMonitorTick;
             if (_tap != null)
             {
                 _tap.Dispose();
@@ -158,7 +172,7 @@ namespace Enf.OcsFFT.App.Views
         }
 
         // ==================================================================
-        // Right Dock: Per-Signal Rows (CH1..CH4 + D0..D12)
+        // Right Dock: Per-Signal Rows (CH1..CH4 + D0..D15)
         // ==================================================================
 
         private void BuildChannelDockRows()
@@ -173,16 +187,16 @@ namespace Enf.OcsFFT.App.Views
                 _channelRows[ch] = row;
             }
 
-            Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = BoardSession.Device != null ? BoardSession.Device.Capabilities : null;
+            Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = CurrentBoardCapabilities();
             int initHwLanes = LogicLaws.DetectedBoardLanes(caps);
             for (int d = 0; d < MsoUnifiedChart.DigitalCount; d++)
             {
                 int slot = MsoUnifiedChart.FirstDigitalSlot + d;
                 string pinLabel = d < initHwLanes
                     ? ("D" + d.ToString(CultureInfo.InvariantCulture) + " " + LogicLaws.BoardPinName(caps, d))
-                    : ("D" + d.ToString(CultureInfo.InvariantCulture) + " (FPGA/File)");
+                    : LogicLaws.BoardLaneName(caps, d);
                 DockChannelRowUi row = CreateChannelDockRow(slot, true, pinLabel);
-                if (d >= initHwLanes && (SourceCombo == null || SourceCombo.SelectedIndex == 0))
+                if (d >= initHwLanes)
                 {
                     row.VisibleCheck.IsChecked = false;
                 }
@@ -191,28 +205,73 @@ namespace Enf.OcsFFT.App.Views
             RefreshBoardDigitalLaneVisibility();
         }
 
+        private Enf.OcsFFT.Core.Devices.DeviceCapabilities CurrentBoardCapabilities()
+        {
+            Enf.OcsFFT.Transport.EnfDevice board = BoardSession.UsableDevice;
+            return board != null ? board.Capabilities : null;
+        }
+
+        private int ActiveDigitalLaneLimit()
+        {
+            if (_capture != null && _capture.LaneCount <= 0) return 0;
+            return LogicLaws.AvailableBoardLanes(CurrentBoardCapabilities(),
+                _capture != null ? _capture.LaneCount : 0);
+        }
+
+        private void OnBoardMonitorTick(object sender, EventArgs e)
+        {
+            Enf.OcsFFT.Transport.EnfDevice board = BoardSession.UsableDevice;
+            if (object.ReferenceEquals(board, _displayedBoard)) return;
+            _displayedBoard = board;
+            RefreshBoardDigitalLaneVisibility();
+            PopulateCorrelationLaneCombo(_capture != null ? _capture.LaneCount : 0, true);
+            if (_capture != null) Render(false);
+            UpdateCorrelationBar();
+            UpdateDepthSummary();
+        }
+
         private void RefreshBoardDigitalLaneVisibility()
         {
-            bool boardMode = SourceCombo == null || SourceCombo.SelectedIndex == 0;
-            Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = BoardSession.Device != null ? BoardSession.Device.Capabilities : null;
-            int hwLanes = LogicLaws.DetectedBoardLanes(caps);
+            Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = CurrentBoardCapabilities();
+            int limit = ActiveDigitalLaneLimit();
             for (int d = 0; d < MsoUnifiedChart.DigitalCount; d++)
             {
                 int slot = MsoUnifiedChart.FirstDigitalSlot + d;
                 DockChannelRowUi row = _channelRows[slot];
                 if (row == null) continue;
-                bool unsupportedOnBoard = boardMode && d >= hwLanes;
-                if (row.CardBorder != null)
+                bool available = d < limit;
+                if (row.CardBorder != null) row.CardBorder.IsEnabled = available;
+                if (row.VisibleCheck != null)
                 {
-                    row.CardBorder.Visibility = unsupportedOnBoard ? Visibility.Collapsed : Visibility.Visible;
+                    row.VisibleCheck.Content = LogicLaws.BoardLaneName(caps, d,
+                        _capture != null ? _capture.LaneCount : 0);
+                    if (!available && row.VisibleCheck.IsChecked == true)
+                    {
+                        _updatingDockUi = true;
+                        try { row.VisibleCheck.IsChecked = false; }
+                        finally { _updatingDockUi = false; }
+                    }
                 }
-                if (unsupportedOnBoard && row.VisibleCheck != null && row.VisibleCheck.IsChecked == true)
-                {
-                    _updatingDockUi = true;
-                    try { row.VisibleCheck.IsChecked = false; }
-                    finally { _updatingDockUi = false; }
-                    PushRowToChart(row);
-                }
+                if (!available) PushRowToChart(row);
+            }
+            if (MsoPortHPresetBtn != null)
+            {
+                bool stm = LogicLaws.IsStm32BoardProfile(caps);
+                MsoPortHPresetBtn.Content = stm ? "Port H (7p)" : "D0..D6";
+                MsoPortHPresetBtn.ToolTip = stm
+                    ? "Enable D0..D6 (PH8, PH9, PH11..PH15)."
+                    : "Enable available lanes D0..D6; board-specific pin names appear in the list.";
+            }
+            // No current board exposes Port D, and future descriptors do not
+            // define a lane-to-group topology. Individual lanes remain usable.
+            if (MsoPortDPresetBtn != null) MsoPortDPresetBtn.Visibility = Visibility.Collapsed;
+            if (MsoDigitalLanesHeader != null)
+                MsoDigitalLanesHeader.Text = LogicLaws.DescribeBoardLaCapability(caps)
+                    + " · " + limit.ToString(CultureInfo.InvariantCulture) + " available in this view";
+            if (_appliedMathLaneLimit != limit)
+            {
+                _appliedMathLaneLimit = limit;
+                if (_mathCards.Count > 0) RebuildMathCardsUi();
             }
         }
 
@@ -617,7 +676,8 @@ namespace Enf.OcsFFT.App.Views
 
         private void PushRowToChart(DockChannelRowUi row)
         {
-            bool vis = row.VisibleCheck.IsChecked == true;
+            bool vis = row.VisibleCheck.IsChecked == true
+                && (!row.IsDigital || row.Slot - MsoUnifiedChart.FirstDigitalSlot < ActiveDigitalLaneLimit());
             double vpd = ResolveRowVoltsPerDiv(row);
             double yDiv;
             double parsedV;
@@ -892,7 +952,7 @@ namespace Enf.OcsFFT.App.Views
                 for (int d = 0; d < MsoUnifiedChart.DigitalCount; d++)
                 {
                     int slot = MsoUnifiedChart.FirstDigitalSlot + d;
-                    bool on = d >= firstLane && d <= lastLane;
+                    bool on = d >= firstLane && d <= lastLane && d < ActiveDigitalLaneLimit();
                     _channelRows[slot].VisibleCheck.IsChecked = on;
                     _channelRows[slot].HasEverBeenShown = on;
                     if (on)
@@ -1212,7 +1272,8 @@ namespace Enf.OcsFFT.App.Views
                 if (((int)(2.0 * i / spb) & 1) == 0) words[i] |= 2u; // D1 = 1 kHz symbol clock
             }
 
-            _capture = new MixedCapture(new double[][] { composite, pureBpsk }, words, fs, LogicLaws.GroupLanes);
+            _capture = new MixedCapture(new double[][] { composite, pureBpsk }, words, fs,
+                LogicLaws.DetectedBoardLanes(CurrentBoardCapabilities()));
             _captureSegmentLen = 0;
             _sourceNote = "3-Layer Composite Demo (AM 28.35 kHz +41\u00b0 + FM 52 kHz \u221263\u00b0 + BPSK 12.12 kHz +28\u00b0)";
 
@@ -1284,10 +1345,10 @@ namespace Enf.OcsFFT.App.Views
             }
             for (int d = 0; d < MsoUnifiedChart.DigitalCount; d++)
             {
-                string pin = d < LogicLaws.GroupLanes ? (" " + LogicLaws.PinName(d)) : "";
                 list.Add(new KeyValuePair<int, string>(
                     MsoUnifiedChart.FirstDigitalSlot + d,
-                    "D" + d.ToString(CultureInfo.InvariantCulture) + pin));
+                    LogicLaws.BoardLaneName(CurrentBoardCapabilities(), d,
+                        _capture != null ? _capture.LaneCount : 0)));
             }
             for (int i = 0; i < _mathCards.Count; i++)
             {
@@ -1420,8 +1481,9 @@ namespace Enf.OcsFFT.App.Views
                     int selA = 0, selB = Math.Min(4, opts.Count - 1);
                     for (int k = 0; k < opts.Count; k++)
                     {
-                        cbA.Items.Add(opts[k].Value);
-                        cbB.Items.Add(opts[k].Value);
+                        bool allowed = !IsUnavailableDigitalSlot(opts[k].Key);
+                        cbA.Items.Add(new ComboBoxItem { Content = opts[k].Value, IsEnabled = allowed });
+                        cbB.Items.Add(new ComboBoxItem { Content = opts[k].Value, IsEnabled = allowed });
                         if (opts[k].Key == cardState.SourceASlot) selA = k;
                         if (opts[k].Key == cardState.SourceBSlot) selB = k;
                     }
@@ -1460,8 +1522,9 @@ namespace Enf.OcsFFT.App.Views
                     int selA = 0, selB = Math.Min(1, opts.Count - 1);
                     for (int k = 0; k < opts.Count; k++)
                     {
-                        cbA.Items.Add(opts[k].Value);
-                        cbB.Items.Add(opts[k].Value);
+                        bool allowed = !IsUnavailableDigitalSlot(opts[k].Key);
+                        cbA.Items.Add(new ComboBoxItem { Content = opts[k].Value, IsEnabled = allowed });
+                        cbB.Items.Add(new ComboBoxItem { Content = opts[k].Value, IsEnabled = allowed });
                         if (opts[k].Key == cardState.SourceASlot) selA = k;
                         if (opts[k].Key == cardState.SourceBSlot) selB = k;
                     }
@@ -1943,9 +2006,29 @@ namespace Enf.OcsFFT.App.Views
             ReevaluateAllMathCards();
         }
 
+        private bool IsUnavailableDigitalSlot(int slot)
+        {
+            return slot >= MsoUnifiedChart.FirstDigitalSlot && slot < MsoUnifiedChart.FirstMathSlot
+                && slot - MsoUnifiedChart.FirstDigitalSlot >= ActiveDigitalLaneLimit();
+        }
+
+        private bool IsUnavailableMathInput(int slot)
+        {
+            if (IsUnavailableDigitalSlot(slot)) return true;
+            if (slot >= MsoUnifiedChart.FirstMathSlot && slot < MsoUnifiedChart.TotalSlotCount)
+            {
+                int index = slot - MsoUnifiedChart.FirstMathSlot;
+                foreach (MathCardState item in _mathCards)
+                    if (item.Active && item.MathIndex == index) return item.EvaluatedSamples == null;
+                return true;
+            }
+            return false;
+        }
+
         private double[] ExtractSlotVoltageVector(int slot, int targetLength)
         {
-            if (_capture == null || targetLength <= 0) return new double[targetLength > 0 ? targetLength : 0];
+            if (_capture == null || targetLength <= 0 || IsUnavailableDigitalSlot(slot))
+                return new double[0];
             if (slot >= 0 && slot < MsoUnifiedChart.AnalogCount)
             {
                 double[] src = slot < _capture.AnalogChannelCount ? _capture.Analog[slot] : null;
@@ -1997,6 +2080,17 @@ namespace Enf.OcsFFT.App.Views
                     continue;
                 }
 
+                bool needsB = card.IsPeelerStage
+                    ? MsoSignalPeeler.UsesReferenceChannel(card.PeelerMode)
+                    : MsoMathEngine.UsesSecondOperand(card.Op);
+                if (IsUnavailableMathInput(card.SourceASlot)
+                    || (needsB && IsUnavailableMathInput(card.SourceBSlot)))
+                {
+                    card.EvaluatedSamples = null;
+                    MsoChart.SetMathSlotData(card.MathIndex, null, 0.0, badge);
+                    if (card.ImpactText != null) card.ImpactText.Text = "Input is unavailable on this board/capture.";
+                    continue;
+                }
                 double[] vecA = ExtractSlotVoltageVector(card.SourceASlot, n);
                 if (card.IsPeelerStage)
                 {
@@ -2214,31 +2308,13 @@ namespace Enf.OcsFFT.App.Views
         }
 
         // ==================================================================
-        // Hardware Depth Law: Dual-Port 24,576 · Single-Port 49,152 · Deep Host Multi-Burst
+        // Hardware Depth Law: board-reported single-shot capacity · Deep Host Multi-Burst
         // ==================================================================
 
         private int ActiveHardwareGroupMask()
         {
-            Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = BoardSession.Device != null ? BoardSession.Device.Capabilities : null;
-            int supported = LogicLaws.DetectedBoardGroups(caps);
-            if ((supported & LogicLaws.GroupD) == 0)
-            {
-                return LogicLaws.GroupH;
-            }
-            bool anyH = false;
-            bool anyD = false;
-            for (int d = 0; d < MsoUnifiedChart.DigitalCount; d++)
-            {
-                int slot = MsoUnifiedChart.FirstDigitalSlot + d;
-                if (_channelRows[slot] != null && _channelRows[slot].VisibleCheck.IsChecked == true)
-                {
-                    if (d < LogicLaws.GroupHLanes) anyH = true;
-                    else if (d < LogicLaws.GroupLanes) anyD = true;
-                }
-            }
-            if (anyH && !anyD) return LogicLaws.GroupH;
-            if (!anyH && anyD) return LogicLaws.GroupD;
-            return LogicLaws.GroupBoth;
+            // No descriptor currently defines per-group lane mapping.
+            return LogicLaws.DetectedBoardGroups(CurrentBoardCapabilities());
         }
 
         private void PopulateCorrelationLaneCombo(int laneCount, bool stmPinNames)
@@ -2246,17 +2322,16 @@ namespace Enf.OcsFFT.App.Views
             if (CorrLaneCombo == null) return;
             int prev = CorrLaneCombo.SelectedIndex >= 0 ? CorrLaneCombo.SelectedIndex : 0;
             CorrLaneCombo.Items.Clear();
-            Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = BoardSession.Device != null ? BoardSession.Device.Capabilities : null;
-            int hwLanes = LogicLaws.DetectedBoardLanes(caps);
-            int count = Math.Max(1, stmPinNames ? hwLanes : laneCount);
+            Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = CurrentBoardCapabilities();
+            int count = ActiveDigitalLaneLimit();
             for (int lane = 0; lane < count; lane++)
             {
-                string label = stmPinNames
-                    ? LogicLaws.BoardLaneName(caps, lane, 0)
-                    : ("D" + lane.ToString(CultureInfo.InvariantCulture));
+                string label = LogicLaws.BoardLaneName(caps, lane,
+                    _capture != null ? _capture.LaneCount : 0);
                 CorrLaneCombo.Items.Add(label);
             }
-            CorrLaneCombo.SelectedIndex = Math.Min(prev, CorrLaneCombo.Items.Count - 1);
+            CorrLaneCombo.SelectedIndex = CorrLaneCombo.Items.Count > 0
+                ? Math.Min(prev, CorrLaneCombo.Items.Count - 1) : -1;
         }
 
         private void OnOverviewToggled(object sender, RoutedEventArgs e)
@@ -2359,6 +2434,25 @@ namespace Enf.OcsFFT.App.Views
             return _capture != null && _capture.SampleRateHz > 0 ? _capture.SampleRateHz : 48000.0;
         }
 
+        private static string DescribeDepthPlan(int samples, int singleShotHw,
+            Enf.OcsFFT.Core.Devices.DeviceCapabilities caps, int groups)
+        {
+            // This is a host-side estimate until the capture queries the port.
+            // An unknown/unsupported group must not divide the UI by zero.
+            if (singleShotHw <= 0) return " (board capacity unknown)";
+            if (samples <= singleShotHw)
+            {
+                if (LogicLaws.IsStm32BoardProfile(caps) && groups == LogicLaws.GroupH
+                    && singleShotHw == LogicLaws.PortHByteSamples)
+                    return " (Port H 65.5k DMA; host estimate)";
+                return " (single-shot capacity " + singleShotHw.ToString("N0", CultureInfo.InvariantCulture)
+                    + " pts; host estimate)";
+            }
+            long bursts = ((long)samples + singleShotHw - 1) / singleShotHw;
+            return " (Host Multi-Burst \u00d7" + bursts.ToString(CultureInfo.InvariantCulture)
+                + "; capacity estimate)";
+        }
+
         private void UpdateDepthSummary()
         {
             if (DepthSummaryText == null || DepthBox == null || DepthModeCombo == null) return;
@@ -2384,24 +2478,10 @@ namespace Enf.OcsFFT.App.Views
                 samples = (int)Math.Max(MinCaptureSamples, Math.Min(MaxCaptureSamples, Math.Round(raw)));
             }
             bool boardMode = SourceCombo != null && SourceCombo.SelectedIndex == 0;
-            Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = BoardSession.Device != null ? BoardSession.Device.Capabilities : null;
+            Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = CurrentBoardCapabilities();
             int grpMask = ActiveHardwareGroupMask();
             int singleShotHw = LogicLaws.BoardDepthCeiling(grpMask, caps);
-            string modeTag = "";
-            if (boardMode)
-            {
-                if (samples <= singleShotHw)
-                {
-                    modeTag = singleShotHw == LogicLaws.PortHByteSamples
-                        ? " (1-Byte Port H 65.5k DMA)"
-                        : (singleShotHw == 49152 ? " (1-port 96KB SRAM)" : " (2-port 96KB SRAM)");
-                }
-                else
-                {
-                    int bursts = (samples + singleShotHw - 1) / singleShotHw;
-                    modeTag = " (Host Multi-Burst \u00d7" + bursts.ToString(CultureInfo.InvariantCulture) + ")";
-                }
-            }
+            string modeTag = boardMode ? DescribeDepthPlan(samples, singleShotHw, caps, grpMask) : "";
             double durSec = samples / fs;
             DepthSummaryText.Text = "= " + samples.ToString("N0", CultureInfo.InvariantCulture)
                 + " pts \u00b7 " + EngineeringFormat.Format(durSec, "s") + modeTag;
@@ -2619,7 +2699,7 @@ namespace Enf.OcsFFT.App.Views
             if (!isLiveTick)
             {
                 CaptureButton.IsEnabled = false;
-                StatusText.Text = "Capturing STM32H743 MSO @ " + (laRate / 1000.0).ToString("N0", CultureInfo.InvariantCulture)
+                StatusText.Text = "Capturing board MSO @ " + (laRate / 1000.0).ToString("N0", CultureInfo.InvariantCulture)
                     + " kS/s (" + EngineeringFormat.Format((double)depth / laRate, "s") + ")\u2026";
             }
 
@@ -2629,12 +2709,23 @@ namespace Enf.OcsFFT.App.Views
                 double actualLaRate = laRate;
                 int segLen = 0;
                 int burstCount = 0;
+                int capturedLaneExtent = 0;
+                bool capturedOnStm32 = false;
                 string boardErr = null;
                 try
                 {
                     Enf.OcsFFT.Transport.EnfDevice board = BoardSession.Device ?? BoardSession.EnsureOpen(link);
+                    // Opening the board may change the descriptor after the UI
+                    // snapshot; always acquire its full advertised groups.
+                    grpMask = LogicLaws.DetectedBoardGroups(board.Capabilities);
+                    capturedOnStm32 = LogicLaws.IsStm32BoardProfile(board.Capabilities);
+                    capturedLaneExtent = LogicLaws.CaptureLaneExtent(board.Capabilities, grpMask);
+                    if (capturedLaneExtent <= 0)
+                        throw new InvalidOperationException("The selected group width is not described by this board.");
                     int hwPoolMax = board.QueryLogicDepthMax(grpMask);
                     if (hwPoolMax <= 0) hwPoolMax = LogicLaws.BoardDepthCeiling(grpMask, board.Capabilities);
+                    if (hwPoolMax <= 0)
+                        throw new InvalidOperationException("The board did not report a usable LA capture capacity.");
 
                     if (depth <= hwPoolMax)
                     {
@@ -2709,17 +2800,18 @@ namespace Enf.OcsFFT.App.Views
                     try
                     {
                         int alignTarget = words != null ? words.Length : depth;
-                        Enf.OcsFFT.Core.Devices.DeviceCapabilities hwCaps = BoardSession.Device != null ? BoardSession.Device.Capabilities : null;
-                        int boardLanes = LogicLaws.DetectedBoardLanes(hwCaps);
                         string alignNote;
                         _capture = MixedCapture.AlignStreams(
                             tapAnalog, tapFs,
-                            words, words != null ? actualLaRate : 0.0, boardLanes,
+                            words, words != null ? actualLaRate : 0.0,
+                            words != null ? capturedLaneExtent : 0,
                             alignTarget, out alignNote);
                         _captureSegmentLen = segLen;
-                        string depthProvenance = burstCount > 1
-                            ? (" [Deep Host Multi-Burst: " + burstCount + " bursts \u00d7 " + segLen.ToString("N0", CultureInfo.InvariantCulture) + " SRAM]")
-                            : (grpMask == LogicLaws.GroupH ? " [7-Pin Port H 1-Byte 65.5k DMA]" : " [Contiguous 96KB SRAM]");
+                        string depthProvenance = words == null ? " [no board LA words]"
+                            : (burstCount > 1
+                                ? (" [Deep Host Multi-Burst: " + burstCount + " bursts \u00d7 " + segLen.ToString("N0", CultureInfo.InvariantCulture) + " samples]")
+                                : (capturedOnStm32 ? " [7-Pin Port H 1-Byte 65.5k DMA]"
+                                    : " [" + capturedLaneExtent.ToString(CultureInfo.InvariantCulture) + " advertised digital lanes]"));
                         string tapHint = hasTap ? "" : " · [Tip: Start Oscilloscope to feed Analog CH1..CH4 via Scope Tap]";
                         _sourceNote = (boardErr != null
                             ? (alignNote + " [board LA skipped: " + boardErr + "]")
@@ -2737,11 +2829,12 @@ namespace Enf.OcsFFT.App.Views
         private static uint[] UnpackGroupWords(ushort[] rawWords)
         {
             var res = new uint[rawWords.Length];
-            uint fullMask = (1u << LogicLaws.GroupLanes) - 1u;
-            // ENF_LogicPackWord already places GroupH in bits 0..6 and GroupD in bits 7..12!
+            // Preserve every bit from the wire. The profile gates visibility
+            // and the current STM32 firmware itself masks its seven inputs;
+            // truncating here would corrupt wider boards and saved captures.
             for (int i = 0; i < rawWords.Length; i++)
             {
-                res[i] = (uint)(rawWords[i] & fullMask);
+                res[i] = rawWords[i];
             }
             return res;
         }
@@ -2749,6 +2842,13 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         // Unified .enfcap v1 / v2 File Open & Save
         // ==================================================================
+
+        private static bool IsOpenedCapturePath(string candidate, string openedPath)
+        {
+            if (string.IsNullOrWhiteSpace(candidate) || string.IsNullOrWhiteSpace(openedPath)) return false;
+            return string.Equals(System.IO.Path.GetFullPath(candidate), System.IO.Path.GetFullPath(openedPath),
+                StringComparison.OrdinalIgnoreCase);
+        }
 
         private void OnOpenEnfcap(object sender, RoutedEventArgs e)
         {
@@ -2773,7 +2873,23 @@ namespace Enf.OcsFFT.App.Views
                 string note;
                 _capture = MixedCapture.FromUnified(unified, depth, out note);
                 _captureSegmentLen = 0;
-                _sourceNote = System.IO.Path.GetFileName(dlg.FileName) + " — " + note;
+                _openedEnfcapPath = System.IO.Path.GetFullPath(dlg.FileName);
+                _openedEnfcapView = _capture;
+                _openedEnfcapHasSeams = false;
+                if (unified.Digital != null)
+                {
+                    foreach (DigitalGroup group in unified.Digital)
+                    {
+                        if (group != null && group.SegmentStarts != null && group.SegmentStarts.Length > 0)
+                        {
+                            _openedEnfcapHasSeams = true;
+                            break;
+                        }
+                    }
+                }
+                _sourceNote = System.IO.Path.GetFileName(dlg.FileName) + " — " + note
+                    + " [aligned view; Save exports a derived file]"
+                    + (_openedEnfcapHasSeams ? " [recorded gaps not displayed; correlation may cross gaps]" : "");
                 if (SourceCombo != null) SourceCombo.SelectedIndex = 2;
                 ApplyNewCapture(true);
             }
@@ -2789,13 +2905,28 @@ namespace Enf.OcsFFT.App.Views
             if (_capture == null) return;
             var dlg = new SaveFileDialog
             {
-                Title = "Save Aligned MSO Capture (.enfcap v2)",
+                Title = "Export Aligned MSO View (.enfcap v2)",
                 Filter = "ENF Unified Capture (*.enfcap)|*.enfcap|All Files (*.*)|*.*",
-                FileName = "mso_capture.enfcap"
+                FileName = "mso_aligned.enfcap"
             };
             if (dlg.ShowDialog(this) != true) return;
             try
             {
+                if (IsOpenedCapturePath(dlg.FileName, _openedEnfcapPath))
+                {
+                    MessageBox.Show(this, "Choose a different file name. The opened capture is protected from an aligned export.",
+                        "Original capture protected", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                bool openedView = object.ReferenceEquals(_capture, _openedEnfcapView);
+                if (openedView || _captureSegmentLen > 1)
+                {
+                    string warning = openedView
+                        ? "This export contains the aligned MSO view, not the original file. Samples may be cropped or resampled; extra groups, events, metadata and any recorded gap markers are not preserved. The original file will not be overwritten."
+                        : "This aligned export does not preserve the capture's gap markers. Those boundaries cannot be recovered from the exported file.";
+                    if (MessageBox.Show(this, warning + "\n\nExport anyway?", "Export derived MSO view",
+                        MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+                }
                 var unified = new UnifiedCapture { CreatedUtc = DateTime.UtcNow };
                 Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration.StampCaptureProvenance(unified.SourceParams);
                 for (int c = 0; c < _capture.AnalogChannelCount; c++)
@@ -2820,7 +2951,7 @@ namespace Enf.OcsFFT.App.Views
                     });
                 }
                 CaptureFile.SaveUnified(dlg.FileName, unified);
-                StatusText.Text = "Saved unified MSO .enfcap v2: " + dlg.FileName;
+                StatusText.Text = "Exported aligned MSO view (.enfcap v2): " + dlg.FileName;
             }
             catch (Exception ex)
             {
@@ -2836,6 +2967,7 @@ namespace Enf.OcsFFT.App.Views
         private void ApplyNewCapture(bool fitSpan)
         {
             if (SaveFileButton != null) SaveFileButton.IsEnabled = _capture != null;
+            RefreshBoardDigitalLaneVisibility();
             PopulateCorrelationLaneCombo(
                 _capture != null ? _capture.LaneCount : LogicLaws.GroupLanes,
                 _capture != null && _capture.LaneCount == LogicLaws.GroupLanes);
@@ -2862,7 +2994,8 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             int aCh = CorrAnalogCombo != null && CorrAnalogCombo.SelectedIndex >= 0 ? CorrAnalogCombo.SelectedIndex : 0;
-            int dLane = CorrLaneCombo != null && CorrLaneCombo.SelectedIndex >= 0 ? CorrLaneCombo.SelectedIndex : 0;
+            int dLane = CorrLaneCombo != null && CorrLaneCombo.SelectedIndex >= 0 ? CorrLaneCombo.SelectedIndex : -1;
+            if (dLane >= ActiveDigitalLaneLimit()) dLane = -1;
             bool rising = CorrEdgeCombo == null || CorrEdgeCombo.SelectedIndex == 0;
 
             MixedCorrelationReport rep = MixedCorrelationMath.Analyze(_capture, aCh, dLane, rising);
@@ -2878,10 +3011,9 @@ namespace Enf.OcsFFT.App.Views
                 parts.Add("CH" + (aCh + 1) + ": not active");
             }
 
-            if (dLane < _capture.LaneCount)
+            if (dLane >= 0 && dLane < _capture.LaneCount)
             {
-                string dName = _capture.LaneCount == LogicLaws.GroupLanes && dLane < LogicLaws.GroupLanes
-                    ? LogicLaws.LaneName(dLane) : ("D" + dLane);
+                string dName = LogicLaws.BoardLaneName(CurrentBoardCapabilities(), dLane, _capture.LaneCount);
                 parts.Add(dName + ": "
                     + (double.IsNaN(rep.DigitalDutyPercent) ? "n/a" : rep.DigitalDutyPercent.ToString("0.1", CultureInfo.InvariantCulture) + "% duty")
                     + (double.IsNaN(rep.DigitalFreqHz) ? "" : " @ " + EngineeringFormat.Format(rep.DigitalFreqHz, "Hz"))
@@ -2929,7 +3061,8 @@ namespace Enf.OcsFFT.App.Views
             StatusText.Text = _capture.SampleCount.ToString("N0", CultureInfo.InvariantCulture) + " pts ("
                 + EngineeringFormat.Format(spanSec, "s") + ") @ "
                 + EngineeringFormat.Format(_capture.SampleRateHz, "S/s") + "  \u00b7  "
-                + _capture.AnalogChannelCount + " analog + " + _capture.LaneCount + " digital lanes  \u00b7  "
+                + _capture.AnalogChannelCount + " analog + " + _capture.LaneCount + " stored digital lanes ("
+                + ActiveDigitalLaneLimit().ToString(CultureInfo.InvariantCulture) + " available)  \u00b7  "
                 + _sourceNote;
             UpdateDepthSummary();
         }

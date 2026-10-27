@@ -62,6 +62,13 @@ namespace Enf.OcsFFT.Core.Signals
 
         public static List<ProtocolGuess> Detect(LogicCapture capture)
         {
+            return Detect(capture, null);
+        }
+
+        /// <summary>Detect only enabled lanes without changing the capture's
+        /// words. A null mask enables all lanes; a short mask fails closed.</summary>
+        public static List<ProtocolGuess> Detect(LogicCapture capture, bool[] laneMask)
+        {
             if (capture == null) throw new ArgumentNullException("capture");
             var guesses = new List<ProtocolGuess>();
 
@@ -70,6 +77,13 @@ namespace Enf.OcsFFT.Core.Signals
             var claimed = new bool[lanes];
             for (int lane = 0; lane < lanes; lane++)
             {
+                bool enabled = laneMask == null || (lane < laneMask.Length && laneMask[lane]);
+                if (!enabled)
+                {
+                    edges[lane] = new EdgeList(new long[0], new bool[0]);
+                    claimed[lane] = true;
+                    continue;
+                }
                 edges[lane] = LogicAnalyzer.Edges(capture, lane);
                 ProtocolGuess pwm = ScorePwm(capture, lane, edges[lane]);
                 if (pwm != null)

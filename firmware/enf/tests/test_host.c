@@ -217,7 +217,7 @@ static uint32_t mock_logic_count;
 static uint16_t mock_logic_groups;
 static int      mock_logic_refusal;    /* R170: what the refusing mock answers */
 
-/* R163: the mock's budget mirrors the real port's (his linker's truth) */
+/* R163: generic two-group mock budget (not the current STM32 profile). */
 static uint32_t mock_logic_capacity(void *ctx, uint16_t groups)
 {
     (void)ctx;
@@ -295,7 +295,8 @@ static ENF_Port mock_port = {
     NULL,                         /* R185: engine_set_pacing optional hook */
     NULL, NULL, NULL,             /* R185: logic_stream_* optional hooks */
     NULL, NULL,                   /* R186: logic_stream_peek/commit_rle hooks */
-    NULL, NULL, NULL, NULL        /* R189: lane_mask / pat_ex / sync hooks */
+    NULL, NULL, NULL, NULL,       /* R189: lane_mask / pat_ex / sync hooks */
+    NULL, NULL                    /* no physical LA profile: generic protocol */
 };
 
 static uint32_t mock_vref_uv_ret = 3284000u;
@@ -2615,7 +2616,7 @@ int main(void)
               && dev.resp_body[27] == ENF_TAG_LOGIC_DEPTH_MAX
               && (uint32_t)(dev.resp_body[29] | (dev.resp_body[30] << 8)
                   | (dev.resp_body[31] << 16) | ((uint32_t)dev.resp_body[32] << 24))
-                  == 24576u);   /* R163: the port's own budget, not a guess */
+                  == 24576u);   /* generic mock keeps its two-group default */
 
         {   /* the four named refusals — a number is refused, never clamped */
             uint8_t bad[16];
@@ -2696,7 +2697,7 @@ int main(void)
                 NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL, NULL, NULL, NULL, NULL, NULL
+                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
             };
             dev_reset();
             dev.port = &no_logic_port;
@@ -2784,7 +2785,7 @@ int main(void)
     }
 
 
-    /* ---- R161 / R174.12: TWO capture groups (Port H 7p + Port D 6p = 13 lanes) ---- */
+    /* ---- Legacy generic wire-protocol vectors (not current board wiring) ---- */
     {
         /* the lane map, in one law:
          *   D0..D1  = PH8..PH9,  [PH10 = TIM5_CH1 PWM, skipped!], D2..D6 = PH11..PH15
@@ -2856,7 +2857,7 @@ int main(void)
                 NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL, NULL, NULL, NULL, NULL, NULL
+                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
             };
             uint8_t c[12];
             uint16_t k = 0;
@@ -2882,7 +2883,7 @@ int main(void)
                 NULL, mock_stream_send, mock_set_dest, mock_uart_rx, mock_now,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-                NULL, NULL, NULL, NULL, NULL, NULL
+                NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
             };
             dev_reset();
             refusing_port.logic_start = mock_logic_start_refusing;
@@ -2943,8 +2944,12 @@ int main(void)
             for (i3 = 0; i3 < 64; i3++) {
                 mock_logic_words[i3] = (uint16_t)((i3 < 32) ? 0x0001u : 0x0101u);
             }
+            {
+                uint8_t generic_both[] = { ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_BOTH };
+                feed_cmd(ENF_CMD_SET_LOGIC, 163, generic_both, (uint16_t)sizeof(generic_both));
+            }
             feed_cmd(ENF_CMD_LOGIC_ARM, 164, NULL, 0);
-            check("logic: ARM passes the group mask to the port (both ports by default)",
+            check("generic logic protocol: ARM passes the explicitly selected two-group mask",
                   dg_store[dg_count - 1][17] == ENF_ST_OK
                   && mock_logic_groups == ENF_LOGIC_GROUP_BOTH);
             req[k++] = 0; req[k++] = 0; req[k++] = 0; req[k++] = 0;
@@ -3214,6 +3219,10 @@ int main(void)
                 ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_H,
                 ENF_TAG_LOGIC_LANE_MASK, 2u, 0x03u, 0x00u /* D0 + D1 */
             };
+            uint8_t cfg_all_lanes[] = {
+                ENF_TAG_LOGIC_GROUP, 1u, ENF_LOGIC_GROUP_H,
+                ENF_TAG_LOGIC_LANE_MASK, 2u, 0xFFu, 0xFFu
+            };
             uint8_t blk_req[] = { 0u, 0u, 0u, 0u, 240u, 0u };
             uint8_t pat_plan[] = {
                 ENF_TAG_PWM_OUTPUT, 1u, 0u,
@@ -3262,7 +3271,12 @@ int main(void)
                   && dev.logic_armed == 1u
                   && dev.logic.lane_mask == 0x0003u
                   && mock_lane_mask_seen == 0x0003u);
-            feed_cmd(ENF_CMD_LOGIC_STOP, 226, NULL, 0u);
+            feed_cmd(ENF_CMD_SET_LOGIC, 226, cfg_all_lanes, sizeof(cfg_all_lanes));
+            check("r189: explicit all-lanes sentinel replaces an earlier sticky subset",
+                  dg_store[dg_count - 1][17] == ENF_ST_OK
+                  && dev.logic_armed == 1u && dev.logic.lane_mask == 0xFFFFu
+                  && mock_lane_mask_seen == 0xFFFFu);
+            feed_cmd(ENF_CMD_LOGIC_STOP, 227, NULL, 0u);
 
             /* Pattern finite repeat (3x) + held start + PWM_SYNC_START + completion reap */
             memset(pat_data, 0, sizeof(pat_data));
@@ -3272,8 +3286,8 @@ int main(void)
             pat_data[8]  = 0u;   /* start bit LOW */
             pat_data[12] = 100u; /* data bit HIGH */
             pat_data[16] = 100u; /* stop/idle HIGH */
-            feed_cmd(ENF_CMD_SET_PWM_PATTERN, 227, pat_plan, sizeof(pat_plan));
-            feed_cmd(ENF_CMD_SET_PWM_PATTERN_DATA, 228, pat_data, sizeof(pat_data));
+            feed_cmd(ENF_CMD_SET_PWM_PATTERN, 228, pat_plan, sizeof(pat_plan));
+            feed_cmd(ENF_CMD_SET_PWM_PATTERN_DATA, 229, pat_data, sizeof(pat_data));
             check("r189: SET_PWM_PATTERN accepts repeat=3, hold=1 and arms halted (running=0 until sync)",
                   dg_store[dg_count - 1][17] == ENF_ST_OK
                   && mock_pat_ex_repeat == 3u
@@ -3281,7 +3295,7 @@ int main(void)
                   && dev.pwm.pat[0].repeat_count == 3u
                   && dev.pwm.pat[0].hold_start == 1u
                   && dev.pwm.pat[0].running == 0u);
-            feed_cmd(ENF_CMD_PWM_SYNC_START, 229, &sync_mask, 1u);
+            feed_cmd(ENF_CMD_PWM_SYNC_START, 230, &sync_mask, 1u);
             check("r189: PWM_SYNC_START releases held outputs atomically and transitions running=1",
                   dg_store[dg_count - 1][17] == ENF_ST_OK
                   && dev.resp_body[0] == 0x01u

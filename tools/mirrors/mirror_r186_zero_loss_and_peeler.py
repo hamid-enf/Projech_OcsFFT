@@ -5,7 +5,7 @@
    256 KB .sdram RLE queue la_rle_word/la_rle_run + ENF_EV_LOGIC_STREAM 0x06 + ENF_TAG_LOGIC_PUSH 0x59).
 3. Firmware Zero-Loss ADC Oscilloscope pipeline (384 KB .sdram adc_stage[3][65536] +
    enf_tx checked BEFORE ses_dseq++ and non-destructive pack_pos hold on transient ERR_MEM).
-4. Host UDP EvLogicStream (0x06) parser + 16 MB ReceiveBufferSize + EnfDevice.cs:2627 ReadU32 pin +
+4. Host UDP EvLogicStream (0x06) parser + 16 MB ReceiveBufferSize + unique bounds-checked ReadU32 +
    WaitDequeueLogicStreamPush + LogicAnalyzerWindow full Double-Buffer arena depth.
 5. Capture-grade MsoSignalPeeler.FiltFiltButterworth4 math: exact -3.0103 dB corner, 0.000 deg phase,
    and >74 dB stopband rejection at 3x corner.
@@ -125,7 +125,7 @@ def test_3_firmware_adc_zero_loss_sdram_ring_and_tx_hold():
     assert "dev->pack_pos = n;" in stream_c
 
 
-def test_4_host_udp_push_and_line_2627_pin():
+def test_4_host_udp_push_and_read_u32_guard():
     proto = read_utf8(os.path.join(SOL, "OcsFFT.Transport", "EnfProtocol.cs"))
     dev = read_utf8(os.path.join(SOL, "OcsFFT.Transport", "EnfDevice.cs"))
     dev_la = read_utf8(os.path.join(SOL, "OcsFFT.Transport", "EnfDevice.Logic.cs"))
@@ -135,8 +135,16 @@ def test_4_host_udp_push_and_line_2627_pin():
     assert "EvLogicStream = 0x06;" in proto and "TagLogicPush = 0x59;" in proto
     assert "class EnfLogicStreamEvent" in proto
     assert "16 * 1024 * 1024" in dev
-    dev_lines = dev.splitlines()
-    assert "private static uint ReadU32(byte[] d, int o)" in dev_lines[2626], dev_lines[2626]
+    # Its location is not the invariant: source changes move it. Preserve one
+    # reader across the partial type, its range check, and LE byte order.
+    signature = "private static uint ReadU32(byte[] d, int o)"
+    assert dev.count(signature) == 1 and signature not in dev_la
+    start = dev.index(signature)
+    end = dev.index("\n        }", start)
+    reader = dev[start:end]
+    assert "o < 0" in reader and "o + 4 > d.Length" in reader
+    assert "throw new ArgumentException" in reader
+    assert "d[o] | (d[o + 1] << 8) | (d[o + 2] << 16) | (d[o + 3] << 24)" in reader
     assert "WaitDequeueLogicStreamPush(" in dev_la
     assert "MaxStreamPairs = 340;" in blk_cs
     assert "LogicBlock.Parse(ev.BlockBytes, LogicBlock.MaxStreamPairs)" in dev_la
@@ -301,7 +309,7 @@ def main():
         test_1_eyejitter_using_fix_and_guard,
         test_2_firmware_la_double_buffer_and_sdram_rle_push,
         test_3_firmware_adc_zero_loss_sdram_ring_and_tx_hold,
-        test_4_host_udp_push_and_line_2627_pin,
+        test_4_host_udp_push_and_read_u32_guard,
         test_5_filtfilt_butterworth4_precision,
         test_6_varpro_joint_harmonic_gram,
         test_7_two_pass_fm_peel_and_arb_handoff,

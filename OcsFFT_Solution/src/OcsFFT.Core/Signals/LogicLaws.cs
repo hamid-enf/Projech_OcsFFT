@@ -81,12 +81,9 @@ namespace Enf.OcsFFT.Core.Signals
             return bestIndex;
         }
 
-        /// <summary>R161 / R174.12: the two capture groups on the real
-        /// STM32H743IIT6 board (.ioc ground truth):
-        ///   - Port H (7 inputs -> D0..D6): PH8, PH9, PH11, PH12, PH13, PH14, PH15.
-        ///     PH10 is TIM5_CH1 PWM output and is NEVER sampled or reconfigured!
-        ///   - Port D (6 inputs -> D7..D12): PD2..PD7 (FMC SDRAM pins untouched).
-        /// Total real board lanes = 7 + 6 = 13 (D0..D12).</summary>
+        /// <summary>Legacy two-group wire vocabulary, retained for portable
+        /// protocol/file compatibility. It is NOT the current board profile:
+        /// the STM32H743 LA exposes Port H only (D0..D6).</summary>
         public const int GroupH = 0x01;
         public const int GroupD = 0x02;
         public const int GroupBoth = 0x03;
@@ -102,60 +99,104 @@ namespace Enf.OcsFFT.Core.Signals
         /// samples, 32-byte D-cache line aligned and safely &lt;= 65,535 16-bit NDTR).</summary>
         public const int PortHByteSamples = 65504;
 
-        /// <summary>R183: auto-detected hardware digital lane count from GET_INFO (tag 0x45),
-        /// defaulting to 7 lanes on STM32H743 and scaling to 16+ on future FPGA boards.</summary>
-        public static int DetectedBoardLanes(DeviceCapabilities caps)
+        /// <summary>Whether these capabilities identify the current fixed
+        /// STM32H743 profile. A missing device uses that profile offline.
+        /// Other explicitly described devices may advertise wider buses.</summary>
+        public static bool IsStm32BoardProfile(DeviceCapabilities caps)
         {
-            if (caps != null && caps.LaChannelCount > 0) return Math.Min(16, caps.LaChannelCount);
-            return Stm32BoardLanes;
+            if (caps == null) return true;
+            // Board identity wins over a conflicting display-model label.
+            if (!string.IsNullOrEmpty(caps.DeviceId)
+                && (caps.DeviceId.IndexOf("H743", StringComparison.OrdinalIgnoreCase) >= 0
+                    || caps.DeviceId.IndexOf("EWB-NANO-FULL V6", StringComparison.OrdinalIgnoreCase) >= 0))
+                return true;
+            if (string.IsNullOrEmpty(caps.Model)) return true; // unknown identity fails closed
+            return caps.Model.IndexOf("H743", StringComparison.OrdinalIgnoreCase) >= 0
+                || caps.Model.IndexOf("EWB-NANO-FULL V6", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
-        /// <summary>R183: auto-detected hardware capture group mask from GET_INFO (tag 0x47),
-        /// defaulting to GroupH (0x01) on STM32H743.</summary>
+        /// <summary>Hardware lane count, bounded by the software catalogue.
+        /// Conflicting older STM32 descriptors cannot revive retired Port D.</summary>
+        public static int DetectedBoardLanes(DeviceCapabilities caps)
+        {
+            int lanes = caps != null && caps.LaChannelCount > 0
+                ? Math.Min(16, caps.LaChannelCount) : Stm32BoardLanes;
+            return IsStm32BoardProfile(caps) ? Math.Min(Stm32BoardLanes, lanes) : lanes;
+        }
+
+        /// <summary>Hardware group mask. The current STM32 is H-only even if
+        /// an older descriptor advertises retired groups.</summary>
         public static int DetectedBoardGroups(DeviceCapabilities caps)
         {
+            if (IsStm32BoardProfile(caps)) return Stm32BoardGroups;
             if (caps != null && caps.LaSupportedGroups > 0) return caps.LaSupportedGroups;
             return Stm32BoardGroups;
         }
 
-        /// <summary>R183: true when digital lane <paramref name="lane"/> is wired on the
-        /// connected board (or within an offline capture of width <paramref name="captureLanes"/>).</summary>
-        public static bool BoardLaneExists(DeviceCapabilities caps, int lane, int captureLanes = 0)
+        /// <summary>Usable width is the board census intersected with a loaded
+        /// capture's width. Zero captureLanes means no capture width is set.
+        /// This is a view/selection limit; stored sample words are not masked.</summary>
+        public static int AvailableBoardLanes(DeviceCapabilities caps, int captureLanes = 0)
         {
-            int limit = Math.Max(DetectedBoardLanes(caps), captureLanes);
-            return lane >= 0 && lane < limit;
+            int lanes = DetectedBoardLanes(caps);
+            return captureLanes > 0 ? Math.Min(lanes, captureLanes) : lanes;
         }
 
-        /// <summary>R183: pin name reported by the connected board for <paramref name="lane"/>.</summary>
+        /// <summary>Mask used when exporting a selected subset of a capture.
+        /// Null preserves the legacy full word; a short non-null mask fails
+        /// closed. This masks output only, never the stored session words.</summary>
+        public static uint ExportWordMask(bool[] laneMask, int laneCount)
+        {
+            if (laneMask == null) return uint.MaxValue;
+            uint wordMask = 0u;
+            int limit = Math.Min(32, Math.Min(Math.Max(0, laneCount), laneMask.Length));
+            for (int lane = 0; lane < limit; lane++)
+                if (laneMask[lane]) wordMask |= 1u << lane;
+            return wordMask;
+        }
+
+        /// <summary>True only if the lane exists both in the active board
+        /// profile and, when supplied, in the loaded capture.</summary>
+        public static bool BoardLaneExists(DeviceCapabilities caps, int lane, int captureLanes = 0)
+        {
+            return lane >= 0 && lane < AvailableBoardLanes(caps, captureLanes);
+        }
+
+        /// <summary>Pin name reported by the board; never expose stale pin
+        /// names outside its effective hardware census.</summary>
         public static string BoardPinName(DeviceCapabilities caps, int lane)
         {
             if (lane < 0) return "?";
-            if (caps != null && caps.LaPinNames != null && lane < caps.LaPinNames.Count && !string.IsNullOrEmpty(caps.LaPinNames[lane]))
+            if (!BoardLaneExists(caps, lane)) return "not available on board";
+            if (IsStm32BoardProfile(caps)) return LegacyTwoGroupPinName(lane);
+            if (caps != null && caps.LaPinNames != null && lane < caps.LaPinNames.Count
+                && !string.IsNullOrEmpty(caps.LaPinNames[lane]))
             {
                 return caps.LaPinNames[lane];
             }
-            int hwLanes = DetectedBoardLanes(caps);
-            if (lane < hwLanes)
-            {
-                return lane < GroupLanes ? PinName(lane) : ("FPGA" + lane.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            }
-            return "unwired (FPGA)";
+            // An unidentified future pin is a logical lane, not a claim that
+            // it is wired to any of the retired STM32 Port D pins.
+            return "D" + lane.ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
 
-        /// <summary>R183: full lane label for the connected board ("D0 · PH8" or "D8 · unwired (FPGA)").</summary>
+        /// <summary>Full board label. A capture can remove a lane from the
+        /// view, but can never make an unwired lane active.</summary>
         public static string BoardLaneName(DeviceCapabilities caps, int lane, int captureLanes = 0)
         {
-            if (captureLanes > DetectedBoardLanes(caps) && lane >= DetectedBoardLanes(caps) && lane < captureLanes)
+            if (caps == null && captureLanes <= 0) return LaneName(lane);
+            string pin = BoardPinName(caps, lane);
+            if (BoardLaneExists(caps, lane) && !BoardLaneExists(caps, lane, captureLanes))
             {
-                return "D" + lane.ToString(System.Globalization.CultureInfo.InvariantCulture) + " · file/synth";
+                pin += " (not in capture)";
             }
-            return "D" + lane.ToString(System.Globalization.CultureInfo.InvariantCulture) + " · " + BoardPinName(caps, lane);
+            return "D" + lane.ToString(System.Globalization.CultureInfo.InvariantCulture) + " · " + pin;
         }
 
         /// <summary>R183: real STM32H743 / FPGA single-shot record capacity for <paramref name="groups"/>
         /// (65,504 samples in 1-byte Port H mode; 24,576 in two-port mode; 49,152 in Port D halfword mode).</summary>
         public static int BoardDepthCeiling(int groups, DeviceCapabilities caps = null)
         {
+            if (!AcceptGroups(groups) || (groups & ~DetectedBoardGroups(caps)) != 0) return 0;
             if (caps != null && caps.MemorySamples > PortHByteSamples) return (int)Math.Min(MaxDepth, caps.MemorySamples);
             if (groups == GroupH) return PortHByteSamples;
             return groups == GroupBoth ? TwoGroupSamples : OneGroupSamples;
@@ -171,24 +212,28 @@ namespace Enf.OcsFFT.Core.Signals
                 return "HW Profile: STM32H743 · 7 Digital Inputs (Port H: PH8, PH9, PH11..PH15) · 1-Byte DMA · 65,504 pts";
             }
             string pins = "";
-            if (caps.LaPinNames != null && caps.LaPinNames.Count > 0)
+            if (IsStm32BoardProfile(caps))
             {
-                int show = Math.Min(caps.LaPinNames.Count, 8);
+                pins = "PH8,PH9,PH11..PH15";
+            }
+            else if (caps.LaPinNames != null && caps.LaPinNames.Count > 0)
+            {
+                int show = Math.Min(Math.Min(caps.LaPinNames.Count, lanes), 8);
                 var head = new List<string>(show);
                 for (int i = 0; i < show; i++) head.Add(caps.LaPinNames[i]);
                 pins = string.Join(",", head) + (caps.LaPinNames.Count > show ? "…" : "");
             }
             else
             {
-                pins = lanes <= 7 ? "PH8,PH9,PH11..PH15" : ("D0..D" + (lanes - 1).ToString(System.Globalization.CultureInfo.InvariantCulture));
+                pins = "D0..D" + (lanes - 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
             }
-            if (lanes <= 7 && (groups & GroupD) == 0)
+            if (IsStm32BoardProfile(caps) && lanes <= 7 && (groups & GroupD) == 0)
             {
                 return "Auto-Detected HW: " + lanes.ToString(System.Globalization.CultureInfo.InvariantCulture)
                     + " Lanes · Port H (" + pins + ") · 1-Byte Atomic DMA · 0 ns Skew · 65,504 pts";
             }
             return "Auto-Detected HW: " + lanes.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                + " Digital Lanes (" + pins + ") · FPGA/Wide Bus Active";
+                + " Digital Lanes (" + pins + ") · Advertised board profile";
         }
 
         /// <summary>At least one group, and never a bit the board cannot read.</summary>
@@ -206,11 +251,27 @@ namespace Enf.OcsFFT.Core.Signals
             return lanes;
         }
 
-        /// <summary>R174.12: which MCU pin a captured lane IS on STM32H743IIT6.
-        /// Port H carries 7 inputs (D0=PH8, D1=PH9, D2..D6=PH11..PH15 — PH10 is
-        /// TIM5_CH1 PWM output and is skipped); Port D carries 6 inputs
-        /// (D7..D12=PD2..PD7; FMC SDRAM pins untouched).</summary>
+        /// <summary>Extent of the word produced by the selected groups.
+        /// A complete board selection uses its advertised lane count. A board
+        /// descriptor does not define per-group lane topology, regardless of
+        /// its width, so a partial selection is refused rather than guessed.</summary>
+        public static int CaptureLaneExtent(DeviceCapabilities caps, int groups)
+        {
+            int supported = DetectedBoardGroups(caps);
+            if (!AcceptGroups(groups) || (groups & ~supported) != 0) return 0;
+            int lanes = DetectedBoardLanes(caps);
+            return groups == supported ? lanes : 0;
+        }
+
+        /// <summary>Pin name for the default/current board profile.</summary>
         public static string PinName(int lane)
+        {
+            return BoardPinName(null, lane);
+        }
+
+        /// <summary>Historical two-group protocol mapping, not the current
+        /// STM32 board's LA wiring. Kept for portable legacy records/boards.</summary>
+        public static string LegacyTwoGroupPinName(int lane)
         {
             if (lane < 0) return "?";
             if (lane < 2)
@@ -225,10 +286,10 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 return "PD" + (lane - 5).ToString(System.Globalization.CultureInfo.InvariantCulture);
             }
-            return "not on this board";
+            return "not in legacy two-group map";
         }
 
-        /// <summary>R174.12: which GPIO port owns <paramref name="lane"/> ("Port H", "Port D", or "N/C").</summary>
+        /// <summary>Legacy two-group protocol port for a lane (not a board capability check).</summary>
         public static string PortGroupName(int lane)
         {
             if (lane >= 0 && lane < GroupHLanes) return "Port H";
@@ -236,7 +297,7 @@ namespace Enf.OcsFFT.Core.Signals
             return "N/C";
         }
 
-        /// <summary>R174.12: compact left-rail port badge ("H" for the 7 Port H pins, "D" for the 6 Port D pins).</summary>
+        /// <summary>Legacy two-group protocol badge (not a board capability check).</summary>
         public static string PortGroupBadge(int lane)
         {
             if (lane >= 0 && lane < GroupHLanes) return "H";
@@ -252,10 +313,10 @@ namespace Enf.OcsFFT.Core.Signals
                 + " · " + PinName(lane);
         }
 
-        /// <summary>R174.2: the lanes this board actually samples.</summary>
+        /// <summary>The lanes sampled by the default/current board.</summary>
         public static bool LaneExists(int lane)
         {
-            return lane >= 0 && lane < GroupLanes;
+            return BoardLaneExists(null, lane);
         }
 
         /// <summary>R163: a PLANNING figure only. The board's real budget is

@@ -41,7 +41,7 @@ void ENF_Init(ENF_Device *dev, const ENF_Port *port, const char *fw_version)
     dev->fft_seq = 0u;
     /* R160: the logic capture's defaults — 1 MS/s, 10 k samples, no trigger.
      * Sticky like cfg until SET_LOGIC says else. */
-    ENF_LogicDefaults(&dev->logic);
+    ENF_LogicInitDeviceDefaults(dev);
     dev->logic_armed = 0u;
     dev->logic_triggered = 0u;
     dev->logic_written = 0u;

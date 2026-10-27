@@ -42144,7 +42144,8 @@ steps:
                     "R163: a group with no port behind it has no budget at all");
 
                 // R161 / R174.12: the two capture groups — 7 Port H (PH8,PH9,PH11..PH15;
-                // PH10 = TIM5_CH1 PWM excluded) + 6 Port D (PD2..PD7) = 13 lanes.
+                // Legacy two-group wire map: PH10 excluded, then Port D (PD2..PD7).
+                // This protocol-vector test does not describe the current STM32 board.
                 ushort hSample = (ushort)((0x02 << 8) | (1 << 10) | (0x15 << 11)); // D0..D6 = 0x56, PH10=1
                 ushort packedBoth = LogicLaws.PackWord(hSample, (ushort)((0x2A << 2) | 0x03),
                     LogicLaws.GroupBoth);
@@ -42473,9 +42474,10 @@ steps:
                     "R174.4: 10 000 samples are 10 ms at 1 MS/s and 100 ms at 100 kS/s (the rate turns a depth into a time)");
                 SelfTest.Check(LogicLaws.PinName(0) == "PH8" && LogicLaws.PinName(1) == "PH9"
                     && LogicLaws.PinName(2) == "PH11" && LogicLaws.PinName(6) == "PH15"
-                    && LogicLaws.PinName(7) == "PD2" && LogicLaws.PinName(12) == "PD7"
-                    && !LogicLaws.LaneExists(13) && !LogicLaws.LaneExists(14) && !LogicLaws.LaneExists(15),
-                    "R174.4: the lane map is the board's own (PH8,PH9,PH11..PH15, PD2..PD7; thirteen lanes)");
+                    && LogicLaws.LaneExists(6) && !LogicLaws.LaneExists(7) && !LogicLaws.LaneExists(15)
+                    && LogicLaws.LegacyTwoGroupPinName(7) == "PD2"
+                    && LogicLaws.LegacyTwoGroupPinName(12) == "PD7",
+                    "LA board map: seven Port H inputs; the 13-lane Port D map is legacy protocol only");
 
                 // ---- R174.12: real STM32H743 silicon bench laws
                 SelfTest.Check(LogicLaws.QuantizeTimerRate(10000) == 10000
@@ -42489,7 +42491,7 @@ steps:
                     && !LogicLaws.AcceptRateMode(20000001, true)
                     && LogicLaws.PortGroupName(0) == "Port H" && LogicLaws.PortGroupBadge(6) == "H"
                     && LogicLaws.PortGroupName(7) == "Port D" && LogicLaws.PortGroupBadge(12) == "D",
-                    "R174.12: 240 MHz TIM4 quantization, 10 kS/s..20 MS/s window, and 7+6 port badges hold");
+                    "R174.12: TIM4 quantization/rate window and legacy 7+6 protocol badges hold");
 
                 // ---- R175 / R176 / R177: Honest Workbench provenance & simulation quarantine
                 SelfTest.Check(WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.HardwareBoard) == 7
@@ -42740,7 +42742,7 @@ steps:
                     && fromUni.SampleCount == 4
                     && Math.Abs(fromUni.Analog[0][3] - 4.0) < 1e-9
                     && fromUni.Level(3, 3) == 1,
-                    "R177: MixedCapture aligns multi-rate analog + 13-lane STM32H743 digital streams and imports .enfcap UnifiedCapture");
+                    "R177: MixedCapture aligns multi-rate analog + generic 13-lane digital streams and imports .enfcap UnifiedCapture");
 
                 // ---- R179: 4-instrument bench overhaul (LA contiguous live + Signal Lab math/continuity + MSO correlation + thresholded DeepMeasure)
                 var r179Ring = new LiveRecord(1024 * 1024);
@@ -42984,6 +42986,9 @@ steps:
                 string defPin6 = LogicLaws.BoardPinName(null, 6);
                 DeviceCapabilities fpgaCaps = new DeviceCapabilities
                 {
+                    // A wider future profile must explicitly identify itself;
+                    // an anonymous descriptor conservatively stays STM32/H-only.
+                    Model = "Future FPGA",
                     LaChannelCount = 16,
                     LaSupportedGroups = LogicLaws.GroupBoth,
                     LaPinNames = new List<string> { "FP0", "FP1", "FP2", "FP3", "FP4", "FP5", "FP6", "FP7", "FP8", "FP9", "FP10", "FP11", "FP12", "FP13", "FP14", "FP15" }
@@ -43638,7 +43643,11 @@ steps:
                 SelfTest.Check(r189MaskedRuns.Count == 1 && r189MaskedRuns[0].Key == 0
                     && r189MaskedRuns[0].Value == 0x0001 && r189Raw.Length == 4096,
                     "R189: masked RLE is one (offset=0, state=0x0001) transition; sample count remains 4096");
-                SelfTest.Check(r189CfgMsk.Length == r189CfgDef.Length + 4
+                SelfTest.Check(r189CfgMsk.Length == r189CfgDef.Length
+                    && r189CfgDef[r189CfgDef.Length - 4] == 0x5A
+                    && r189CfgDef[r189CfgDef.Length - 3] == 2
+                    && r189CfgDef[r189CfgDef.Length - 2] == 0xFF
+                    && r189CfgDef[r189CfgDef.Length - 1] == 0xFF
                     && r189CfgMsk[r189CfgMsk.Length - 4] == 0x5A
                     && r189CfgMsk[r189CfgMsk.Length - 3] == 2
                     && r189CfgMsk[r189CfgMsk.Length - 2] == 0x03

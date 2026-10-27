@@ -142,11 +142,21 @@ namespace Enf.OcsFFT.Charting.Views
             int segmentOffset,
             int[] segmentStarts)
         {
+            return DensityProfile(words, laneCount, bucketCount, segmentLength,
+                segmentOffset, segmentStarts, uint.MaxValue);
+        }
+
+        /// <summary>Seam-aware density for only the selected lanes. The raw
+        /// record stays untouched; a zero mask yields an empty profile.</summary>
+        public static int[] DensityProfile(
+            uint[] words, int laneCount, int bucketCount, int segmentLength,
+            int segmentOffset, int[] segmentStarts, uint selectedMask)
+        {
             if (words == null || words.Length == 0 || bucketCount < 1) return new int[0];
             var profile = new int[bucketCount];
             int n = words.Length;
             int lanes = laneCount < 1 ? 1 : laneCount;
-            uint laneMask = lanes >= 32 ? uint.MaxValue : ((1u << lanes) - 1u);
+            uint laneMask = (lanes >= 32 ? uint.MaxValue : ((1u << lanes) - 1u)) & selectedMask;
             int[] seams = BuildSeamIndices(n, segmentLength, segmentOffset, segmentStarts);
             int seamCur = 0;
             int lastBucket = -1;
