@@ -17,13 +17,12 @@
 //   * G.E. Thomas (the 1949 original): the INVERSE — 0 = HIGH-to-LOW,
 //     1 = LOW-to-HIGH. The two conventions differ only by polarity.
 //
-// THE V1 SYNC ASSUMPTION (documented honestly): after an idle (the line
-// stable for more than ~1.5 bit times) the decoder assumes the FIRST
-// transition is the mid-bit transition of the first bit — i.e. the burst
-// begins with its first half-bit at the idle level. A transmitter that
-// starts a burst the other way is misdecoded by one bit time; real
-// Manchester streams resolve this with a known preamble, which is data
-// we do not have. The demo encoder starts bursts the assumed way.
+// START PHASE: generic Manchester has no universal frame preamble, so a
+// raw capture may begin either at a mid-bit transition or at the boundary
+// entering the first half-bit. The default preserves the original mid-bit
+// assumption; the explicit "boundary" option skips the first edge and
+// reacquires at the following mid-bit. No payload heuristic silently picks
+// a phase when the wire itself carries no framing information.
 //
 // HONESTY RULES:
 //   * a partial byte at a burst's end (fewer than 8 bits) is NEVER
@@ -31,7 +30,7 @@
 //   * bit rate needs at least 4 samples per bit at the capture rate —
 //     below that the mid/boundary windows overlap and the decoder
 //     refuses HONESTLY (an Error, never a guess);
-//   * config problems (bad bitrate, bad convention, unmapped pin) go to
+//   * config problems (bad bitrate, convention, start phase, unmapped pin) go to
 //     DecoderResult.Error BEFORE any decoding.
 //
 // All semantics were verified by the Python mirror (mirror_r177.py)
@@ -47,8 +46,9 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
 {
     /// <summary>
     /// Manchester decoder: one data pin (rx, required; tx optional on the
-    /// next lane — the UART pattern). Options: bitrate (default 100000)
-    /// and convention (ieee8023|thomas, default ieee8023).
+    /// next lane — the UART pattern). Options: bitrate (default 100000),
+    /// convention (ieee8023|thomas, default ieee8023), and start phase
+    /// (mid|boundary, default mid).
     /// </summary>
     public sealed class ManchesterDecoder : IDecoder
     {
@@ -60,6 +60,8 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         public const string BitrateOption = "bitrate";
         /// <summary>Option: ieee8023 (default) or thomas.</summary>
         public const string ConventionOption = "convention";
+        /// <summary>Option: first observed edge is a data mid-bit (default) or frame boundary.</summary>
+        public const string StartModeOption = "start";
         /// <summary>The default bit rate (the demo class).</summary>
         public const long DefaultBitrate = 100000;
 
@@ -70,7 +72,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             {
                 return "Manchester line code: the mid-bit transition carries the data (IEEE "
                     + "802.3: 0 = rising, 1 = falling; G.E. Thomas: the inverse). Boundary "
-                    + "transitions carry none.";
+                    + "transitions carry none. Select the first-edge phase when the capture has no preamble.";
             }
         }
         public DecoderPin[] Pins
@@ -121,6 +123,14 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     + bitrateText + "'.";
                 return result;
             }
+            string startMode = config.Option(StartModeOption, "mid");
+            if (startMode != "mid" && startMode != "boundary")
+            {
+                result.Error = "Manchester start mode must be mid or boundary, got '"
+                    + startMode + "'.";
+                return result;
+            }
+
             double spb = capture.SampleRateHz / bitrate;
             if (spb < 4.0)
             {
@@ -130,7 +140,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 return result;
             }
 
-            DecodeLane(capture, rx.Value, "byte", convention, bitrate, result);
+            DecodeLane(capture, rx.Value, "byte", convention, startMode, bitrate, result);
 
             int? tx = config.LaneOf(TxPin);
             if (tx != null)
@@ -141,16 +151,17 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                         + (capture.LaneCount - 1) + " lanes.";
                     return result;
                 }
-                DecodeLane(capture, tx.Value, "byte", convention, bitrate, result);
+                DecodeLane(capture, tx.Value, "byte", convention, startMode, bitrate, result);
             }
             return result;
         }
 
         /// <summary>Decode one lane: walk the transitions, classify each as
         /// the expected mid-bit, a boundary, or an idle resync; group the
-        /// bits into MSB-first bytes. Partial bytes are never invented.</summary>
+        /// bits into MSB-first bytes. Partial bytes are never invented. The
+        /// configured start phase is reapplied after an idle resync.</summary>
         private static void DecodeLane(LogicCapture capture, int lane, string kind,
-            string convention, long bitrate, DecoderResult result)
+            string convention, string startMode, long bitrate, DecoderResult result)
         {
             double fs = capture.SampleRateHz;
             double spb = fs / bitrate;
@@ -178,6 +189,13 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
 
                 if (double.IsNaN(nextMid))
                 {
+                    if (startMode == "boundary")
+                    {
+                        // The first edge enters the first half-bit; it carries
+                        // no data. The next transition is the first mid-bit.
+                        nextMid = i + spb / 2.0;
+                        continue;
+                    }
                     bits.Add(bit);
                     mids.Add(i);
                     nextMid = i + spb;
@@ -197,9 +215,18 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     EmitBurst(bits, mids, spb, fs, captureEnd, kind, lane, result);
                     bits.Clear();
                     mids.Clear();
-                    bits.Add(bit);
-                    mids.Add(i);
-                    nextMid = i + spb;
+                    if (startMode == "boundary")
+                    {
+                        // A long idle gap starts another burst: discard its
+                        // boundary edge and reacquire at the first mid-bit.
+                        nextMid = i + spb / 2.0;
+                    }
+                    else
+                    {
+                        bits.Add(bit);
+                        mids.Add(i);
+                        nextMid = i + spb;
+                    }
                 }
             }
             EmitBurst(bits, mids, spb, fs, captureEnd, kind, lane, result);

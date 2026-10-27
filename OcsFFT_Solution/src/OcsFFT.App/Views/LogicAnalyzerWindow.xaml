@@ -682,8 +682,8 @@
 </StackPanel>
                     </WrapPanel>
                 </StackPanel>
-                <!-- Manchester options (R177) — the convention picker; the
-                     bit rate comes from the shared serial panel's baud box. -->
+                <!-- Manchester options (R193): polarity convention + explicit
+                     first-edge phase for captures that begin at a bit boundary. -->
                 <StackPanel x:Name="ManchesterOptionsPanel" Margin="0,6,0,0" Visibility="Collapsed">
                     <WrapPanel>
                     <StackPanel Width="140" Margin="0,0,10,6">
@@ -693,8 +693,15 @@
                             <ComboBoxItem Content="G.E. Thomas" />
                         </ComboBox>
 </StackPanel>
+                    <StackPanel Width="170" Margin="0,0,10,6">
+<TextBlock Text="first edge after idle" FontSize="10.5" Margin="0,0,0,2" Foreground="{DynamicResource Brush.TextDim}" />
+<ComboBox x:Name="ManchesterStartCombo" MinWidth="150" SelectedIndex="0">
+                            <ComboBoxItem Content="is mid-bit (default)" />
+                            <ComboBoxItem Content="is frame boundary" />
+                        </ComboBox>
+</StackPanel>
                     </WrapPanel>
-                    <TextBlock Text="0 = rising mid-bit (IEEE) · the bit rate is the baud box" VerticalAlignment="Center"
+                    <TextBlock Text="IEEE: 0 = rising mid-bit. Choose frame boundary when the first edge starts the first half-bit; baud comes from the baud box." VerticalAlignment="Center"
                                Margin="0,2,0,0" FontSize="10.5" Foreground="{DynamicResource Brush.TextDim}" />
                 </StackPanel>
                 <!-- SMBus options (R177) — the PEC toggle; the wiring is the

@@ -378,6 +378,7 @@ namespace Enf.OcsFFT.App.Views
             SpiCsPolarityCombo.SelectionChanged += OnPageSettingSelected;
             I2sFormatCombo.SelectionChanged += OnPageSettingSelected;
             ManchesterConventionCombo.SelectionChanged += OnPageSettingSelected;
+            ManchesterStartCombo.SelectionChanged += OnPageSettingSelected;
             BaudBox.TextChanged += OnPageSettingText;
             LinLengthBox.TextChanged += OnPageSettingText;
             SpiBitsBox.TextChanged += OnPageSettingText;
@@ -548,6 +549,7 @@ namespace Enf.OcsFFT.App.Views
             I2sFormatCombo.SelectionChanged += delegate { ScheduleAutoDecode(); };
             I2sBitsBox.TextChanged += delegate { ScheduleAutoDecode(); };
             ManchesterConventionCombo.SelectionChanged += delegate { ScheduleAutoDecode(); };
+            ManchesterStartCombo.SelectionChanged += delegate { ScheduleAutoDecode(); };
             SmbusPecCheck.Checked += delegate { ScheduleAutoDecode(); };
             SmbusPecCheck.Unchecked += delegate { ScheduleAutoDecode(); };
             NecToleranceBox.TextChanged += delegate { ScheduleAutoDecode(); };
@@ -5092,6 +5094,8 @@ namespace Enf.OcsFFT.App.Views
                 config.SetOption(ManchesterDecoder.BitrateOption, BaudBox.Text.Trim());
                 config.SetOption(ManchesterDecoder.ConventionOption,
                     ManchesterConventionCombo.SelectedIndex == 1 ? "thomas" : "ieee8023");
+                config.SetOption(ManchesterDecoder.StartModeOption,
+                    ManchesterStartCombo.SelectedIndex == 1 ? "boundary" : "mid");
             }
             SmbusDecoder smbus = decoder as SmbusDecoder;
             if (smbus != null)
@@ -5333,6 +5337,8 @@ namespace Enf.OcsFFT.App.Views
             I2sBitsBox.Text = config.Option(I2sDecoder.WordBitsOption, I2sBitsBox.Text);
             ManchesterConventionCombo.SelectedIndex =
                 config.Option(ManchesterDecoder.ConventionOption, "ieee8023") == "thomas" ? 1 : 0;
+            ManchesterStartCombo.SelectedIndex =
+                config.Option(ManchesterDecoder.StartModeOption, "mid") == "boundary" ? 1 : 0;
             SmbusPecCheck.IsChecked = config.Option(SmbusDecoder.PecOption, "off") == "on";
             NecToleranceBox.Text = config.Option(NecIrDecoder.ToleranceOption, NecToleranceBox.Text);
             DmxBaudBox.Text = config.Option(DmxDecoder.BaudOption, DmxBaudBox.Text);
@@ -5513,6 +5519,7 @@ namespace Enf.OcsFFT.App.Views
                 CopyOptionsIfPresent(src.Config, inst.Config, I2sDecoder.WordBitsOption);
                 CopyOptionsIfPresent(src.Config, inst.Config, ManchesterDecoder.BitrateOption);
                 CopyOptionsIfPresent(src.Config, inst.Config, ManchesterDecoder.ConventionOption);
+                CopyOptionsIfPresent(src.Config, inst.Config, ManchesterDecoder.StartModeOption);
                 CopyOptionsIfPresent(src.Config, inst.Config, SmbusDecoder.PecOption);
                 CopyOptionsIfPresent(src.Config, inst.Config, NecIrDecoder.ToleranceOption);
                 CopyOptionsIfPresent(src.Config, inst.Config, DmxDecoder.BaudOption);

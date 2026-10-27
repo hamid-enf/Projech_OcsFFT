@@ -26419,6 +26419,17 @@ VAL_ 300 Bbb 0 ""x"" ;
                 && thomas.Rows[2].Text == "0xB9",
                 "manchester thomas inversion: the SAME wire under the Thomas convention = every byte complemented (the two conventions differ only by polarity)");
 
+            // A real capture may begin with a long idle at the opposite level,
+            // making its first edge the frame boundary rather than a data mid-bit.
+            DecoderResult boundaryStart = man.Decode(
+                new LogicCapture(ManchesterBoundaryWire(new[] { 0x45, 0x4E },
+                    "ieee8023", 10, 1), fs, lanes),
+                ManConfigStart("ieee8023", 100000, "boundary"));
+            SelfTest.Check(boundaryStart.Error == null && boundaryStart.Rows.Count == 2
+                && boundaryStart.Rows[0].Text == "0x45 'E'"
+                && boundaryStart.Rows[1].Text == "0x4E 'N'",
+                "manchester start phase: explicitly skip the initial frame-boundary edge and decode the first mid-bit instead");
+
             // ---- Manchester: runs, resync, partial honesty ----------------------
             DecoderResult runs = man.Decode(
                 new LogicCapture(ManchesterWire(new[] { 0x00, 0xFF }, "ieee8023", 10),
@@ -26463,8 +26474,10 @@ VAL_ 300 Bbb 0 ""x"" ;
                 && man.Decode(new LogicCapture(ManchesterWire(new[] { 0x45 }, "ieee8023", 10), fs, lanes),
                     ManConfig("ieee8023", 300000)).Error != null
                 && man.Decode(new LogicCapture(ManchesterWire(new[] { 0x45 }, "ieee8023", 10), fs, lanes),
-                    ManConfigText("convention", "banana")).Error != null,
-                "manchester refusals: a zero/non-numeric bitrate, fewer than 4 samples per bit, a bad convention -> honest Errors");
+                    ManConfigText("convention", "banana")).Error != null
+                && man.Decode(new LogicCapture(ManchesterWire(new[] { 0x45 }, "ieee8023", 10), fs, lanes),
+                    ManConfigText(ManchesterDecoder.StartModeOption, "banana")).Error != null,
+                "manchester refusals: a zero/non-numeric bitrate, fewer than 4 samples per bit, a bad convention or start phase -> honest Errors");
 
             // ---- SMBus: the PEC goldens ------------------------------------------
             int wbPec = SmbusDecoder.Crc8(new[] { 0xA0, 0x01, 0x2A });
@@ -26665,6 +26678,30 @@ VAL_ 300 Bbb 0 ""x"" ;
             return WordsOf(new List<int>[] { levels }, 0, 1);
         }
 
+        /// <summary>A Manchester burst with an explicit idle level before
+        /// the first half-bit, so the capture begins with a frame-boundary
+        /// edge when that idle differs from the first data half.</summary>
+        private static uint[] ManchesterBoundaryWire(int[] data, string convention,
+            int spb, int idleLevel)
+        {
+            var levels = new List<int>();
+            for (int i = 0; i < 40; i++) levels.Add(idleLevel);
+            for (int b = 0; b < data.Length; b++)
+            {
+                for (int k = 7; k >= 0; k--)
+                {
+                    int bit = (data[b] >> k) & 1;
+                    int first = convention == "thomas"
+                        ? (bit == 0 ? 1 : 0) : (bit == 0 ? 0 : 1);
+                    int second = 1 - first;
+                    for (int i = 0; i < spb / 2; i++) levels.Add(first);
+                    for (int i = 0; i < spb / 2; i++) levels.Add(second);
+                }
+            }
+            for (int i = 0; i < 40; i++) levels.Add(levels[levels.Count - 1]);
+            return WordsOf(new List<int>[] { levels }, 0, 1);
+        }
+
         private static void AppendManchesterBits(List<int> levels, int[] data,
             string convention, int spb)
         {
@@ -26816,6 +26853,14 @@ VAL_ 300 Bbb 0 ""x"" ;
             config.SetOption(ManchesterDecoder.ConventionOption, convention);
             config.SetOption(ManchesterDecoder.BitrateOption,
                 bitrate.ToString(CultureInfo.InvariantCulture));
+            return config;
+        }
+
+        private static DecoderConfig ManConfigStart(string convention, long bitrate,
+            string startMode)
+        {
+            DecoderConfig config = ManConfig(convention, bitrate);
+            config.SetOption(ManchesterDecoder.StartModeOption, startMode);
             return config;
         }
 
