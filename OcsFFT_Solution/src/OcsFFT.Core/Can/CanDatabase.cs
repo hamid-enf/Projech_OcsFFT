@@ -9,11 +9,11 @@
 //     (@1 = Intel/little-endian, @0 = Motorola/big-endian sawtooth
 //     numbering; + / \u2212 = unsigned / signed two's complement)
 //   \u00b7 VAL_ <id> <signal> <n> "<label>" ... ;       \u2014 value tables
+// A single selector M and its mN branches are supported for integer
+// selectors with scale 1 and offset 0. Extended/nested multiplexing and
+// signal extended value types are refused rather than silently ignored.
 // Metadata blocks (VERSION / NS_ / BS_ / BU_ / CM_ / BA_) are skipped
-// by design. MULTIPLEXED signals (the M/m markers) are REFUSED with a
-// line-numbered error \u2014 an honest 'not supported yet', never a wrong
-// decode. Extended SG_MUL_VAL_ multiplexing is also refused, not skipped
-// as metadata. Every parse error carries its line number.
+// by design. Every parse error carries its line number.
 // Goldens mirrored in Python BEFORE this code (the J1939 EEC1 fixture).
 // =====================================================================
 
@@ -22,10 +22,17 @@ using System.Collections.Generic;
 
 namespace Enf.OcsFFT.Core.Can
 {
+    /// <summary>Simple (single-selector) DBC multiplex role.</summary>
+    public enum CanMultiplexRole { None, Selector, Variant }
+
     /// <summary>One signal definition.</summary>
     public sealed class CanSignal
     {
         public string Name;
+        public CanMultiplexRole MultiplexRole;
+        /// <summary>The unsigned decimal mN branch value for a Variant.</summary>
+        public long MultiplexValue;
+        internal int DbcLine;
         public int StartBit;
         public int BitLength;
         /// <summary>true = Intel (little-endian, LSB-numbered),
@@ -50,6 +57,55 @@ namespace Enf.OcsFFT.Core.Can
         public int Length;
         public string Sender;
         public List<CanSignal> Signals = new List<CanSignal>();
+
+        // Also used at the decode boundary because the public model is mutable
+        // and callers may create messages without parsing a DBC.
+        internal CanSignal ValidateMultiplexer(bool reportLine)
+        {
+            CanSignal selector = null, firstVariant = null;
+            foreach (CanSignal signal in Signals)
+            {
+                if (signal == null) throw new ArgumentException("message has a null signal");
+                if (signal.MultiplexRole == CanMultiplexRole.Selector)
+                {
+                    if (selector != null) MuxError(signal, reportLine, "multiple multiplex selectors require extended multiplexing");
+                    selector = signal;
+                }
+                else if (signal.MultiplexRole == CanMultiplexRole.Variant)
+                {
+                    if (signal.MultiplexValue < 0) MuxError(signal, reportLine, "multiplex branch must be non-negative");
+                    if (firstVariant == null) firstVariant = signal;
+                }
+                else if (signal.MultiplexRole != CanMultiplexRole.None)
+                {
+                    MuxError(signal, reportLine, "unknown multiplex role");
+                }
+            }
+            if (selector == null)
+            {
+                if (firstVariant != null) MuxError(firstVariant, reportLine, "multiplexed signal has no selector M");
+                return null;
+            }
+            // Until non-unity selector scaling semantics are independently
+            // verified, reject it rather than select a potentially wrong branch.
+            if (selector.Scale != 1.0 || selector.Offset != 0.0)
+                MuxError(selector, reportLine, "multiplex selector must have scale 1 and offset 0");
+            if (selector.BitLength < 1 || selector.BitLength > 64)
+                MuxError(selector, reportLine, "multiplex selector needs 1..64 bits");
+            int usableBits = selector.BitLength - (selector.IsSigned ? 1 : 0);
+            long largest = usableBits >= 63 ? long.MaxValue : ((1L << usableBits) - 1);
+            foreach (CanSignal signal in Signals)
+            {
+                if (signal.MultiplexRole == CanMultiplexRole.Variant && signal.MultiplexValue > largest)
+                    MuxError(signal, reportLine, "multiplex branch value cannot be represented by selector " + selector.Name);
+            }
+            return selector;
+        }
+
+        private static void MuxError(CanSignal signal, bool reportLine, string text)
+        {
+            throw new ArgumentException((reportLine && signal.DbcLine > 0 ? "DBC line " + signal.DbcLine + ": " : "") + text);
+        }
     }
 
     /// <summary>A parsed DBC database.</summary>
@@ -98,15 +154,18 @@ namespace Enf.OcsFFT.Core.Can
                 if (line.Length == 0) continue;
                 try
                 {
-                    if (line.StartsWith("BO_ ", StringComparison.Ordinal))
+                    if (line.StartsWith("BO_ ", StringComparison.Ordinal)
+                        || line.StartsWith("BO_\t", StringComparison.Ordinal))
                     {
                         current = ParseMessage(database, line);
                     }
-                    else if (line.StartsWith("SG_ ", StringComparison.Ordinal))
+                    else if (line.StartsWith("SG_ ", StringComparison.Ordinal)
+                        || line.StartsWith("SG_\t", StringComparison.Ordinal))
                     {
-                        ParseSignal(current, line);
+                        ParseSignal(current, line, i + 1);
                     }
-                    else if (line.StartsWith("VAL_ ", StringComparison.Ordinal))
+                    else if (line.StartsWith("VAL_ ", StringComparison.Ordinal)
+                        || line.StartsWith("VAL_\t", StringComparison.Ordinal))
                     {
                         ParseValueTable(database, line);
                     }
@@ -117,6 +176,13 @@ namespace Enf.OcsFFT.Core.Can
                         // Silently dropping it can activate the wrong branch.
                         throw new ArgumentException("extended multiplexing (SG_MUL_VAL_) is not supported yet");
                     }
+                    else if (line.StartsWith("SIG_VALTYPE_ ", StringComparison.Ordinal)
+                        || line.StartsWith("SIG_VALTYPE_\t", StringComparison.Ordinal))
+                    {
+                        // An actual value-type statement changes signal semantics;
+                        // never silently decode a declared float as an integer.
+                        throw new ArgumentException("extended signal value types (SIG_VALTYPE_) are not supported yet");
+                    }
                     // else: metadata (VERSION/NS_/BS_/BU_/CM_/BA_) - skipped
                 }
                 catch (Exception ex)
@@ -125,6 +191,7 @@ namespace Enf.OcsFFT.Core.Can
                         + ex.Message, ex);
                 }
             }
+            foreach (CanMessage message in database.Messages) message.ValidateMultiplexer(true);
             return database;
         }
 
@@ -164,7 +231,7 @@ namespace Enf.OcsFFT.Core.Can
             return message;
         }
 
-        private static void ParseSignal(CanMessage current, string line)
+        private static void ParseSignal(CanMessage current, string line, int lineNumber)
         {
             if (current == null)
             {
@@ -178,10 +245,31 @@ namespace Enf.OcsFFT.Core.Can
             {
                 throw new ArgumentException("SG_ without a name");
             }
-            if (namePart.IndexOfAny(new[] { ' ', '\t', '[' }) >= 0)
+            string[] nameTokens = namePart.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+            if (nameTokens.Length < 1 || nameTokens.Length > 2 || nameTokens[0].IndexOf('[') >= 0)
+                throw new ArgumentException("invalid signal name or multiplex indicator '" + namePart + "'");
+            string signalName = nameTokens[0];
+            foreach (CanSignal existing in current.Signals)
+                if (string.Equals(existing.Name, signalName, StringComparison.Ordinal))
+                    throw new ArgumentException("duplicate signal name '" + signalName + "' in " + current.Name);
+            CanMultiplexRole muxRole = CanMultiplexRole.None;
+            long muxValue = 0;
+            if (nameTokens.Length == 2)
             {
-                throw new ArgumentException("multiplexed signals are not "
-                    + "supported yet ('" + namePart + "')");
+                string marker = nameTokens[1];
+                if (marker == "M") muxRole = CanMultiplexRole.Selector;
+                else if (marker.Length > 1 && marker[0] == 'm')
+                {
+                    string digits = marker.Substring(1);
+                    foreach (char c in digits)
+                        if (c < '0' || c > '9')
+                            throw new ArgumentException("unsupported multiplex indicator '" + marker + "'");
+                    if (!long.TryParse(digits, System.Globalization.NumberStyles.None,
+                            System.Globalization.CultureInfo.InvariantCulture, out muxValue))
+                        throw new ArgumentException("multiplex branch value exceeds Int64 range");
+                    muxRole = CanMultiplexRole.Variant;
+                }
+                else throw new ArgumentException("unsupported multiplex indicator '" + marker + "'");
             }
             string rest = body.Substring(colon + 1);
             int paren = rest.IndexOf('(');
@@ -242,7 +330,10 @@ namespace Enf.OcsFFT.Core.Can
 
             current.Signals.Add(new CanSignal
             {
-                Name = namePart,
+                Name = signalName,
+                MultiplexRole = muxRole,
+                MultiplexValue = muxValue,
+                DbcLine = lineNumber,
                 StartBit = start,
                 BitLength = length,
                 IsIntel = dtype[0] == '1',

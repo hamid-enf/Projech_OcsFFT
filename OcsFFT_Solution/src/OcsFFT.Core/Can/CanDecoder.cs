@@ -6,6 +6,8 @@
 //   raw   = bit extraction (Intel LSB-numbered or Motorola sawtooth)
 //   value = raw x scale + offset
 //   label = the VAL_ table entry when one exists (else null)
+// A simple M/mN mux emits common signals, the selector, and only active
+// branch signals. Unmapped selector values emit common + selector only.
 // A frame shorter than the message's DLC is REFUSED; bytes beyond the
 // DLC are ignored (logs sometimes pad - documented, never silent).
 // Unsigned raw values above Int64.MaxValue are refused because the existing
@@ -48,10 +50,15 @@ namespace Enf.OcsFFT.Core.Can
                     + " byte(s), message " + message.Name + " needs "
                     + message.Length);
             }
+            CanSignal selector = message.ValidateMultiplexer(false);
+            long selectorRaw = selector == null ? 0 : ExtractRaw(data, message.Length, selector);
             var rows = new List<CanDecodedSignal>(message.Signals.Count);
             foreach (CanSignal signal in message.Signals)
             {
-                long raw = ExtractRaw(data, message.Length, signal);
+                if (signal.MultiplexRole == CanMultiplexRole.Variant && signal.MultiplexValue != selectorRaw)
+                    continue; // no inactive signal is decoded or reported
+                long raw = object.ReferenceEquals(signal, selector)
+                    ? selectorRaw : ExtractRaw(data, message.Length, signal);
                 // VAL_ keys are int-sized. Do not truncate a wider raw
                 // value and accidentally alias a different enum label.
                 string label = null;

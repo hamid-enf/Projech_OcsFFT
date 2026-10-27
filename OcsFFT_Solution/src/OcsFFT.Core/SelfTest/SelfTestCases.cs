@@ -20842,11 +20842,12 @@ BO_ 100 X: 8 E
             {
                 CanDatabase.Parse(@"BO_ 200 Y: 8 E
  SG_ Selector M : 0|8@1+ (1,0) [0|255] """" E
+ SG_ Nested m1M : 8|8@1+ (1,0) [0|255] """" E
 ");
             }
-            catch (ArgumentException ex) { muxed = ex.Message.Contains("multiplexed"); }
+            catch (ArgumentException ex) { muxed = ex.Message.Contains("unsupported multiplex"); }
             SelfTest.Check(muxed,
-                "dbc: multiplexed signals (the M/m markers) are refused honestly \u2014 not supported yet, never a wrong decode");
+                "dbc: nested mNM multiplexing is refused explicitly rather than decoded as simple mux");
 
             bool badVal = false;
             try
