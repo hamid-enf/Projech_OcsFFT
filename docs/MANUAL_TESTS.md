@@ -15,7 +15,7 @@ and what appeared instead.
 
 ## Current card — Logic Analyzer queue (2026-10-27; not requested yet)
 
-> **به‌روزرسانی نشست فعلی ۲۰۲۶-۱۰-۲۷:** کارت‌های جاری LA-A1 تا LA-A8 در [`TEST_QUEUE.md`](TEST_QUEUE.md) قرار دارند و جایگزین کارت زیرند. LA-A7 راهنمای مستقل decoder و LA-A8 اتصال دیرهنگام را پوشش می‌دهند؛ هر دو هنوز بازند. وضعیت انتقال تغییرات شاخهٔ فعلی را از git و اثرانگشت کارت LA-A1 بررسی کنید؛ دستور pull شاخهٔ قبلی در کارت تاریخی زیر دستور این نشست نیست. اصلاح firmware فقط در host stub آزموده شده و ARM build/flash انجام نشده است. گزارش: [`LOGIC_ANALYZER_AUDIT_2026-10-27.md`](LOGIC_ANALYZER_AUDIT_2026-10-27.md).
+> **به‌روزرسانی نشست فعلی ۲۰۲۶-۱۰-۲۷:** کارت‌های جاری LA-A1 تا LA-A8 در [`TEST_QUEUE.md`](TEST_QUEUE.md) قرار دارند و جایگزین کارت زیرند. LA-A7 راهنمای مستقل decoder و LA-A8 جزئیات regression اتصال دیرهنگام را پوشش می‌دهند؛ کاربر رفع الزام اتصال پیش از اجرای برنامه را تأیید کرده و LA-A8 فقط اختیاری است. وضعیت انتقال تغییرات شاخهٔ فعلی را از git و اثرانگشت کارت LA-A1 بررسی کنید؛ دستور pull شاخهٔ قبلی در کارت تاریخی زیر دستور این نشست نیست. اصلاح firmware فقط در host stub آزموده شده و ARM build/flash انجام نشده است. گزارش: [`LOGIC_ANALYZER_AUDIT_2026-10-27.md`](LOGIC_ANALYZER_AUDIT_2026-10-27.md).
 
 ## Previous card — R193/R194 Logic Analyzer acceptance (historical; superseded)
 

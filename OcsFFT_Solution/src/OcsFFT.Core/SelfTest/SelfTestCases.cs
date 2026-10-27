@@ -15298,6 +15298,64 @@ namespace Enf.OcsFFT.Core
     // v2: same container as v1 (magic + header JSON + payload + FNV-1a-64),
     // N analog blocks then M digital blocks; v1 files load transparently.
     // ====================================================================
+    // Test-only container mutator. A malformed payload is rechecksummed so
+    // the reader's semantic checks, not just the checksum gate, are exercised.
+    internal static class SegmentFileTestSupport
+    {
+        public static void Rewrite(string source, string destination,
+            Action<Dictionary<string, object>, byte[]> mutate)
+        {
+            byte[] original = File.ReadAllBytes(source);
+            int magicLength = Encoding.ASCII.GetString(original, 0, CaptureFile.Magic.Length) == CaptureFile.Magic
+                ? CaptureFile.Magic.Length : LaSessionFile.Magic.Length;
+            int headerOffset = magicLength + 4;
+            int headerLength = BitConverter.ToInt32(original, magicLength);
+            var header = (Dictionary<string, object>)Json.Read(
+                Encoding.UTF8.GetString(original, headerOffset, headerLength));
+            var payload = new byte[original.Length - headerOffset - headerLength];
+            Buffer.BlockCopy(original, headerOffset + headerLength, payload, 0, payload.Length);
+            mutate(header, payload);
+            ulong checksum = 14695981039346656037UL;
+            unchecked
+            {
+                for (int i = 0; i < payload.Length; i++)
+                {
+                    checksum ^= payload[i];
+                    checksum *= 1099511628211UL;
+                }
+            }
+            header["payload_checksum"] = checksum.ToString("X16", CultureInfo.InvariantCulture);
+            byte[] json = new UTF8Encoding(false).GetBytes(Json.Write(header));
+            using (var stream = new FileStream(destination, FileMode.Create, FileAccess.Write))
+            {
+                stream.Write(original, 0, magicLength);
+                byte[] length = BitConverter.GetBytes(json.Length);
+                stream.Write(length, 0, length.Length);
+                stream.Write(json, 0, json.Length);
+                stream.Write(payload, 0, payload.Length);
+            }
+        }
+
+        public static bool RefusedFor(Action action, string messagePart)
+        {
+            try { action(); }
+            catch (InvalidDataException ex)
+            {
+                return ex.Message.IndexOf(messagePart, StringComparison.OrdinalIgnoreCase) >= 0
+                    && ex.Message.IndexOf("checksum", StringComparison.OrdinalIgnoreCase) < 0;
+            }
+            return false;
+        }
+
+        public static void PutUInt32(byte[] payload, int offset, uint value)
+        {
+            payload[offset] = (byte)value;
+            payload[offset + 1] = (byte)(value >> 8);
+            payload[offset + 2] = (byte)(value >> 16);
+            payload[offset + 3] = (byte)(value >> 24);
+        }
+    }
+
     internal static class UnifiedCaptureTests
     {
         public static void Run()
@@ -15608,7 +15666,7 @@ namespace Enf.OcsFFT.Core
                 writeR81(3, "r81-mismatch.enfcap",
                     "R81 validate before allocate: a header declaring 3 samples (24 bytes) against a 16-byte payload is refused by the pass-1 length check — no extraction, no allocation, the plain-language mismatch");
 
-                var futureHeader = new Dictionary<string, object> { { "schema_version", 3 } };
+                var futureHeader = new Dictionary<string, object> { { "schema_version", 4 } };
                 byte[] futureBytes = new UTF8Encoding(false).GetBytes(Json.Write(futureHeader));
                 string futurePath = Path.Combine(dir, "future.enfcap");
                 using (var stream = new FileStream(futurePath, FileMode.Create, FileAccess.Write))
@@ -15622,7 +15680,135 @@ namespace Enf.OcsFFT.Core
                 SelfTest.CheckThrows<InvalidDataException>(delegate
                 {
                     CaptureFile.LoadUnified(futurePath);
-                }, "integrity: schema v3 is refused with the documented unsupported-version error");
+                }, "integrity: schema v4 is refused with the documented unsupported-version error");
+
+                // A seam is an integrity boundary, not optional annotation.
+                // A new schema must preserve it in the checksum-protected
+                // payload and make older readers refuse rather than ignore it.
+                uint[] seamWords = I2cTests.TwoTransactions(0, 1, true);
+                var seamLogic = new LogicCapture(seamWords, 1000000.0, 10)
+                {
+                    SegmentStarts = new int[] { 286 }
+                };
+                var seamConfig = new DecoderConfig();
+                seamConfig.MapPin("scl", 0);
+                seamConfig.MapPin("sda", 1);
+                DecoderResult seamDecode = new I2cDecoder().Decode(seamLogic, seamConfig);
+                UnifiedCapture withSeam = UnifiedCapture.FromLogic(seamLogic, "LA");
+                DecodeEvents.AddTo(withSeam, "I2C", seamDecode);
+                ProtocolPattern crossSeamPattern = ProtocolPattern.Parse("42 50");
+                crossSeamPattern.Source = "i2c";
+                string seamPath = Path.Combine(dir, "segment-boundary.enfcap");
+                CaptureFile.SaveUnified(seamPath, withSeam);
+                UnifiedCapture seamLoaded = CaptureFile.LoadUnified(seamPath);
+                SelfTest.Check(seamLoaded.Digital[0].SegmentStarts != null
+                    && seamLoaded.Digital[0].SegmentStarts.Length == 1
+                    && seamLoaded.Digital[0].SegmentStarts[0] == 286
+                    && seamLoaded.ToLogic().SegmentStarts[0] == 286,
+                    "segment persistence: a digital gap survives unified save/load and the logic bridge");
+                SelfTest.Check(ProtocolMatcher.Find(new EventDatabase(withSeam), crossSeamPattern, null, null, null).Count == 0
+                    && ProtocolMatcher.Find(new EventDatabase(seamLoaded), crossSeamPattern, null, null, null).Count == 0,
+                    "segment persistence: an I2C byte pattern cannot match across a saved gap");
+                byte[] seamFile = File.ReadAllBytes(seamPath);
+                int seamHeaderLength = BitConverter.ToInt32(seamFile, CaptureFile.Magic.Length);
+                var seamHeader = (Dictionary<string, object>)Json.Read(Encoding.UTF8.GetString(
+                    seamFile, CaptureFile.Magic.Length + 4, seamHeaderLength));
+                SelfTest.Check(Dicts.AsInt(seamHeader, "schema_version", 0) == 3,
+                    "segment persistence: a gap uses schema 3 so legacy v2 readers refuse it");
+                seamFile[seamFile.Length - 1] ^= 0x01;
+                string badSeamPath = Path.Combine(dir, "damaged-segment.enfcap");
+                File.WriteAllBytes(badSeamPath, seamFile);
+                SelfTest.CheckThrows<InvalidDataException>(delegate
+                {
+                    CaptureFile.LoadUnified(badSeamPath);
+                }, "segment persistence: the seam payload is checksum-protected");
+
+                var invalidSeams = UnifiedCapture.FromLogic(seamLogic, "LA");
+                invalidSeams.Digital[0].SegmentStarts = new int[] { 5, 5 };
+                SelfTest.CheckThrows<ValidationError>(delegate
+                {
+                    CaptureFile.SaveUnified(Path.Combine(dir, "invalid-segments.enfcap"), invalidSeams);
+                }, "segment persistence: duplicate seam indices are rejected on save");
+
+                SelfTest.CheckThrows<InvalidDataException>(delegate
+                {
+                    int badOffset = 0;
+                    CaptureSegments.Read(new byte[] { 0, 0, 0, 0 }, ref badOffset, 1, 6);
+                }, "segment persistence: zero boundary refuses even with a valid payload checksum");
+                SelfTest.CheckThrows<InvalidDataException>(delegate
+                {
+                    int badOffset = 0;
+                    CaptureSegments.Read(new byte[] { 2, 0, 0, 0, 2, 0, 0, 0 }, ref badOffset, 2, 6);
+                }, "segment persistence: duplicate boundary refuses on load");
+                SelfTest.CheckThrows<InvalidDataException>(delegate
+                {
+                    CaptureSegments.RequiredCount(new Dictionary<string, object> { { "segment_count", 1.5 } }, 6);
+                }, "segment persistence: a fractional boundary count cannot be rounded");
+                SelfTest.CheckThrows<InvalidDataException>(delegate
+                {
+                    CaptureSegments.RequiredSampleCount(new Dictionary<string, object> { { "sample_count", "6" } }, "sample_count");
+                }, "segment persistence: a string sample count cannot be coerced");
+
+                // These are real files with a RECOMPUTED checksum: a valid
+                // FNV value must not make an illegal seam or descriptor safe.
+                string badValidChecksum = Path.Combine(dir, "invalid-valid-checksum.enfcap");
+                SegmentFileTestSupport.Rewrite(seamPath, badValidChecksum, delegate(Dictionary<string, object> h, byte[] payload) { });
+                SelfTest.Check(CaptureFile.LoadUnified(badValidChecksum).Digital[0].SegmentStarts[0] == 286,
+                    "segment persistence: test writer recomputes a loadable .enfcap checksum");
+                foreach (uint illegal in new uint[] { 0, (uint)seamWords.Length, uint.MaxValue })
+                {
+                    SegmentFileTestSupport.Rewrite(seamPath, badValidChecksum, delegate(Dictionary<string, object> h, byte[] payload)
+                    {
+                        SegmentFileTestSupport.PutUInt32(payload, payload.Length - 4, illegal);
+                    });
+                    SelfTest.Check(SegmentFileTestSupport.RefusedFor(delegate { CaptureFile.LoadUnified(badValidChecksum); }, "segment start"),
+                        "segment persistence: checksum-valid .enfcap rejects boundary " + illegal);
+                }
+                object[] invalidCounts = new object[] { null, true, 1.5, "1", -1L, (long)seamWords.Length };
+                foreach (object badCount in invalidCounts)
+                {
+                    SegmentFileTestSupport.Rewrite(seamPath, badValidChecksum, delegate(Dictionary<string, object> h, byte[] payload)
+                    {
+                        var entry = (Dictionary<string, object>)((System.Collections.IList)h["digital"])[0];
+                        if (badCount == null) entry.Remove("segment_count");
+                        else entry["segment_count"] = badCount;
+                    });
+                    SelfTest.CheckThrows<InvalidDataException>(delegate { CaptureFile.LoadUnified(badValidChecksum); },
+                        "segment persistence: .enfcap refuses missing, mistyped or out-of-range segment count");
+                }
+                SegmentFileTestSupport.Rewrite(seamPath, badValidChecksum, delegate(Dictionary<string, object> h, byte[] payload)
+                {
+                    var entry = (Dictionary<string, object>)((System.Collections.IList)h["digital"])[0];
+                    entry["sample_count"] = 1.5;
+                });
+                SelfTest.CheckThrows<InvalidDataException>(delegate { CaptureFile.LoadUnified(badValidChecksum); },
+                    "segment persistence: .enfcap refuses a non-integer sample count in a complete file");
+
+                var multiSegment = new UnifiedCapture();
+                multiSegment.Analog.Add(new AnalogChannel { Name = "A", Samples = new double[] { 1, 2 }, SampleRateHz = 1 });
+                multiSegment.Digital.Add(new DigitalGroup { Name = "D1", Words = new uint[] { 0, 1, 0, 1, 0 },
+                    LaneCount = 1, SampleRateHz = 10, SegmentStarts = new int[] { 2, 4 } });
+                multiSegment.Digital.Add(new DigitalGroup { Name = "D2", Words = new uint[] { 0, 1, 0 },
+                    LaneCount = 1, SampleRateHz = 20, SegmentStarts = new int[] { 1 } });
+                multiSegment.Digital.Add(new DigitalGroup { Name = "D3", Words = new uint[] { 1, 0 },
+                    LaneCount = 1, SampleRateHz = 30 });
+                string multiSegmentPath = Path.Combine(dir, "multiple-segments.enfcap");
+                CaptureFile.SaveUnified(multiSegmentPath, multiSegment);
+                UnifiedCapture multiRead = CaptureFile.LoadUnified(multiSegmentPath);
+                SelfTest.Check(multiRead.Analog.Count == 1 && multiRead.Digital.Count == 3
+                    && multiRead.Digital[0].SegmentStarts.Length == 2 && multiRead.Digital[0].SegmentStarts[1] == 4
+                    && multiRead.Digital[1].SegmentStarts.Length == 1 && multiRead.Digital[1].SegmentStarts[0] == 1
+                    && multiRead.Digital[1].Words[1] == 1
+                    && multiRead.Digital[2].SegmentStarts != null && multiRead.Digital[2].SegmentStarts.Length == 0
+                    && multiRead.Digital[2].Words[0] == 1,
+                    "segment persistence: mixed capture with independent and empty group seams and rates round-trips");
+                SegmentFileTestSupport.Rewrite(multiSegmentPath, badValidChecksum, delegate(Dictionary<string, object> h, byte[] payload)
+                {
+                    // Analog[2] doubles + D1[5], D2[3], D3[2] words precede D1's indices.
+                    SegmentFileTestSupport.PutUInt32(payload, 16 + 20 + 12 + 8 + 4, 2);
+                });
+                SelfTest.Check(SegmentFileTestSupport.RefusedFor(delegate { CaptureFile.LoadUnified(badValidChecksum); }, "segment start"),
+                    "segment persistence: checksum-valid mixed .enfcap refuses duplicate group boundaries");
 
                 // ---- the metadata-only capture ------------------------------
                 var empty = new UnifiedCapture();
@@ -29494,6 +29680,114 @@ VAL_ 300 Bbb 0 ""x"" ;
                 catch (ArgumentException) { refusals++; }
                 SelfTest.Check(refusals == 3,
                     "la session save refusals: empty words, lane count 0, sample rate 0 - refused at save, never written");
+
+                // Segmented or original-word sessions need a new version:
+                // old readers must not silently lose a discontinuity or
+                // misinterpret the new unfiltered-words contract.
+                string segmentsPath = Path.Combine(dir, "segments.enfla");
+                var segments = new LaSessionDocument
+                {
+                    SampleRateHz = 1e6,
+                    LaneCount = 4,
+                    Words = new uint[] { 0, 1, 0, 1, 0, 1 },
+                    SegmentStarts = new int[] { 2, 5 },
+                    WordsAreUnfiltered = true
+                };
+                segments.Config["lane.0.filter_us"] = "4.5";
+                LaSessionFile.Save(segmentsPath, segments);
+                LaSessionDocument restoredSegments = LaSessionFile.Load(segmentsPath);
+                SelfTest.Check(restoredSegments.WordsAreUnfiltered
+                    && restoredSegments.SegmentStarts != null
+                    && restoredSegments.SegmentStarts.Length == 2
+                    && restoredSegments.SegmentStarts[0] == 2 && restoredSegments.SegmentStarts[1] == 5
+                    && restoredSegments.Words.Length == 6
+                    && (string)restoredSegments.Config["lane.0.filter_us"] == "4.5",
+                    "la session segments: original words, boundaries and filter setup survive the round trip");
+                byte[] segmentBytes = File.ReadAllBytes(segmentsPath);
+                int segmentHeaderLength = BitConverter.ToInt32(segmentBytes, 8);
+                var segmentHeader = (Dictionary<string, object>)Json.Read(
+                    Encoding.UTF8.GetString(segmentBytes, 12, segmentHeaderLength));
+                SelfTest.Check(Dicts.AsInt(segmentHeader, "schema_version", 0) == 2,
+                    "la session segments: version 2 makes legacy readers reject rather than discard boundaries");
+                segmentBytes[segmentBytes.Length - 1] ^= 1;
+                string badSegmentsPath = Path.Combine(dir, "damaged-segments.enfla");
+                File.WriteAllBytes(badSegmentsPath, segmentBytes);
+                SelfTest.Check(RefusesToLoad(badSegmentsPath, "checksum"),
+                    "la session segments: boundary bytes are covered by the payload checksum");
+                segments.SegmentStarts = new int[] { 2, 2 };
+                SelfTest.CheckThrows<ArgumentException>(delegate
+                {
+                    LaSessionFile.Save(Path.Combine(dir, "invalid-segments.enfla"), segments);
+                }, "la session segments: duplicate boundaries refuse at save");
+
+                string badValidChecksum = Path.Combine(dir, "invalid-valid-checksum.enfla");
+                SegmentFileTestSupport.Rewrite(segmentsPath, badValidChecksum, delegate(Dictionary<string, object> h, byte[] payload) { });
+                SelfTest.Check(LaSessionFile.Load(badValidChecksum).SegmentStarts[1] == 5,
+                    "la session segments: test writer recomputes a loadable .enfla checksum");
+                foreach (uint illegal in new uint[] { 0, 2, 6, uint.MaxValue })
+                {
+                    SegmentFileTestSupport.Rewrite(segmentsPath, badValidChecksum, delegate(Dictionary<string, object> h, byte[] payload)
+                    {
+                        // The second boundary is changed to zero, duplicate, out of range or uint max.
+                        SegmentFileTestSupport.PutUInt32(payload, payload.Length - 4, illegal);
+                    });
+                    SelfTest.Check(SegmentFileTestSupport.RefusedFor(delegate { LaSessionFile.Load(badValidChecksum); }, "segment start"),
+                        "la session segments: checksum-valid file refuses boundary " + illegal);
+                }
+                object[] invalidCounts = new object[] { null, true, 1.5, "2", -1L, 6L };
+                foreach (object badCount in invalidCounts)
+                {
+                    SegmentFileTestSupport.Rewrite(segmentsPath, badValidChecksum, delegate(Dictionary<string, object> h, byte[] payload)
+                    {
+                        if (badCount == null) h.Remove("segment_count");
+                        else h["segment_count"] = badCount;
+                    });
+                    SelfTest.CheckThrows<InvalidDataException>(delegate { LaSessionFile.Load(badValidChecksum); },
+                        "la session segments: missing, mistyped or out-of-range count is refused");
+                }
+                SegmentFileTestSupport.Rewrite(segmentsPath, badValidChecksum, delegate(Dictionary<string, object> h, byte[] payload)
+                {
+                    h["words_count"] = "6";
+                });
+                SelfTest.CheckThrows<InvalidDataException>(delegate { LaSessionFile.Load(badValidChecksum); },
+                    "la session segments: complete file refuses a string words_count");
+                SegmentFileTestSupport.Rewrite(segmentsPath, badValidChecksum, delegate(Dictionary<string, object> h, byte[] payload)
+                {
+                    h.Remove("words_kind");
+                });
+                SelfTest.CheckThrows<InvalidDataException>(delegate { LaSessionFile.Load(badValidChecksum); },
+                    "la session segments: complete file refuses absent words provenance");
+
+                segments.SegmentStarts = new int[] { 2, 5 };
+                segments.WordsAreUnfiltered = false;
+                string displayedPath = Path.Combine(dir, "displayed-segments.enfla");
+                LaSessionFile.Save(displayedPath, segments);
+                LaSessionDocument displayed = LaSessionFile.Load(displayedPath);
+                SelfTest.Check(!displayed.WordsAreUnfiltered && displayed.SegmentStarts.Length == 2
+                    && displayed.SegmentStarts[1] == 5 && displayed.Words[1] == 1,
+                    "la session segments: v2 displayed/unknown-origin words and boundaries survive without claiming raw");
+
+                segments.WordsAreUnfiltered = true;
+                segments.SegmentStarts = new int[0];
+                string rawOnlyPath = Path.Combine(dir, "unfiltered-contiguous.enfla");
+                LaSessionFile.Save(rawOnlyPath, segments);
+                byte[] rawOnlyBytes = File.ReadAllBytes(rawOnlyPath);
+                int rawOnlyHeaderLength = BitConverter.ToInt32(rawOnlyBytes, 8);
+                var rawOnlyHeader = (Dictionary<string, object>)Json.Read(
+                    Encoding.UTF8.GetString(rawOnlyBytes, 12, rawOnlyHeaderLength));
+                SelfTest.Check(Dicts.AsInt(rawOnlyHeader, "schema_version", 0) == 2
+                    && LaSessionFile.Load(rawOnlyPath).WordsAreUnfiltered,
+                    "la session original words: even a continuous raw record uses the new contract and survives load");
+                SegmentFileTestSupport.Rewrite(rawOnlyPath, badValidChecksum, delegate(Dictionary<string, object> h, byte[] payload)
+                {
+                    h["words_kind"] = "displayed";
+                });
+                LaSessionDocument continuousDisplayed = LaSessionFile.Load(badValidChecksum);
+                SelfTest.Check(!continuousDisplayed.WordsAreUnfiltered && continuousDisplayed.SegmentStarts.Length == 0
+                    && continuousDisplayed.Words[1] == 1,
+                    "la session: v2 displayed words without boundaries load without claiming raw");
+                SelfTest.Check(!loaded.WordsAreUnfiltered && loaded.SegmentStarts == null,
+                    "la session legacy: v1 still loads, with unfiltered provenance unknown and no invented seams");
 
                 // ---- R97 (S17a4-04, his catch): the BIRTH TIME ------------
                 // Save wrote created_utc but Load minted DateTime.UtcNow —

@@ -34,8 +34,11 @@ def describe(path):
                     print("    analog    : %r — %d samples @ %g Hz (x%g %s)"
                           % (ch.name, len(ch), ch.sample_rate, ch.probe_scale, ch.unit))
                 for grp in uni.digital:
-                    print("    digital   : %r — %d words (%d lanes) @ %g Hz"
-                          % (grp.name, len(grp), grp.lane_count, grp.sample_rate))
+                    print("    digital   : %r — %d words (%d lanes) @ %g Hz; %d gap boundary/boundaries"
+                          % (grp.name, len(grp), grp.lane_count, grp.sample_rate, len(grp.segment_starts)))
+                if any(grp.segment_starts for grp in uni.digital):
+                    print("  time warning: duration/time axes use retained samples only; "
+                          "missing time at gaps is unknown")
                 if uni.events:
                     print("  events      : %d event(s)" % len(uni.events))
             if uni.annotations:

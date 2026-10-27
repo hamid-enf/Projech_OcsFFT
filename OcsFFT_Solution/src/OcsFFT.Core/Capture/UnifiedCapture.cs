@@ -52,8 +52,9 @@ namespace Enf.OcsFFT.Core.Capture
         public uint[] Words;
         public int LaneCount;
         public double SampleRateHz;
-        /// <summary>In-memory sample indices where a new continuous segment
-        /// starts. Currently not persisted by the unified capture file format.</summary>
+        /// <summary>Sample indices where a new continuous segment starts.
+        /// A seam marks unknown continuity, not its missing duration. Nonempty
+        /// arrays are persisted in checksum-protected unified schema v3.</summary>
         public int[] SegmentStarts;
     }
 
@@ -245,11 +246,13 @@ namespace Enf.OcsFFT.Core.Capture
                 {
                     return "Analog channel '" + channel.Name + "' needs at least one sample.";
                 }
-                if (double.IsNaN(channel.SampleRateHz) || channel.SampleRateHz <= 0)
+                if (double.IsNaN(channel.SampleRateHz) || double.IsInfinity(channel.SampleRateHz)
+                    || channel.SampleRateHz <= 0)
                 {
                     return "Analog channel '" + channel.Name + "' needs a positive sample rate.";
                 }
-                if (double.IsNaN(channel.ProbeScale) || channel.ProbeScale <= 0)
+                if (double.IsNaN(channel.ProbeScale) || double.IsInfinity(channel.ProbeScale)
+                    || channel.ProbeScale <= 0)
                 {
                     return "Analog channel '" + channel.Name + "' needs a positive probe scale.";
                 }
@@ -283,9 +286,15 @@ namespace Enf.OcsFFT.Core.Capture
                     return "Digital group '" + group.Name + "' lane count must be 1..32 (got "
                         + group.LaneCount + ").";
                 }
-                if (double.IsNaN(group.SampleRateHz) || group.SampleRateHz <= 0)
+                if (double.IsNaN(group.SampleRateHz) || double.IsInfinity(group.SampleRateHz)
+                    || group.SampleRateHz <= 0)
                 {
-                    return "Digital group '" + group.Name + "' needs a positive sample rate.";
+                    return "Digital group '" + group.Name + "' needs a positive finite sample rate.";
+                }
+                string segmentProblem = CaptureSegments.Validate(group.SegmentStarts, group.Words.Length);
+                if (segmentProblem != null)
+                {
+                    return "Digital group '" + group.Name + "': " + segmentProblem;
                 }
             }
             foreach (CaptureEvent entry in Events)

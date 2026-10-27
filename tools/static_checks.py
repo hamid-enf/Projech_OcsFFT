@@ -17850,7 +17850,7 @@ def check_r152_pattern_room_and_session():
     if "BoardSession.Shutdown()" not in app:
         problems.append("App.OnExit must close the board session")
     win = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "DigitalScopeWindow.xaml.cs")).decode("utf-8-sig")
-    for token, why in (("BoardSession.Device", "the session read"),
+    for token, why in (("BoardSession.UsableDevice", "the ready-only session read"),
                        ("EnsureBoardAsync", "the rack opens the connection itself"),
                        ("SyncPatternRowUi", "the per-shape row honesty"),
                        ("PatternFormulaBox", "the formula text"),
@@ -25687,7 +25687,7 @@ def check_r170_live_analyzer_round():
             ("new LiveRecord(SelectedBudgetBytes())", "the ring built at the user budget"),
             ("_liveRecord.Append(words, words.Length)", "every received block lands in the ring"),
             ("private void StopLive(bool publish)", "the freeze door"),
-            ("PublishCapture(words, words.Length, source)", "a frozen record rides the normal publish path")):
+            ("PublishCapture(words, words.Length, source, recordLanes: liveLaneExtent)", "a frozen record rides the normal publish path with its lane extent")):
         if token not in la:
             problems.append("R170: the analyzer must keep " + why)
     if "SourceCombo.SelectionChanged += OnSourceChanged" not in la:
@@ -34218,9 +34218,13 @@ def check_r85_lane_fifo_and_pixel_budget_round():
     win_path = os.path.join(ROOT, 'OcsFFT_Solution', 'src', 'OcsFFT.App', 'Views', 'LogicAnalyzerWindow.xaml.cs')
     with open(win_path, 'r', encoding='utf-8-sig') as f:
         lw_raw = f.read()
-    if lw_raw.count('LaneChart.ShowCapture(words, Fs);') != 1 \
-            or lw_raw.count('LaneChart.ShowCapture(document.Words, document.SampleRateHz);') != 1:
-        problems.append('BOTH LA sites (the capture and the document load) must ride ShowCapture')
+    # Session restore now goes through the SAME publish path, so chart,
+    # decoder, rate, navigator, raw words and seams cannot diverge.
+    if lw_raw.count('LaneChart.ShowCapture(words, publishedRate);') != 1 \
+            or 'PublishCapture(document.Words, document.Words.Length, source,' not in lw_raw \
+            or 'document.SampleRateHz, document.LaneCount, document.WordsAreUnfiltered);' not in lw_raw \
+            or 'LaneChart.SetCaptureSegments(_rawSegmentLength, _rawSegmentOffset, _rawSegmentStarts);' not in lw_raw:
+        problems.append('capture and session restore must share the seam-aware ShowCapture publish path')
     if 'BeginStream(Math.Max(100000' in lw_raw:
         problems.append('the old depth-sized FIFO call must be GONE from the LA window (it beheaded dense lanes)')
 
@@ -35403,7 +35407,8 @@ def check_r97_la_session_and_capture_ring_round():
 
     with open(os.path.join(CORE, 'Capture', 'LaSessionFile.cs'), 'r', encoding='utf-8-sig') as f:
         la = f.read()
-    for tok in ('Buffer.BlockCopy(document.Words, 0, payload, 0, payload.Length);',
+    for tok in ('Buffer.BlockCopy(document.Words, 0, payload, 0, wordsBytes);',
+                'CaptureSegments.Write(document.SegmentStarts, payload, ref segmentOffset);',
                 'DateTime createdUtc = DateTime.UtcNow;',
                 'System.Globalization.DateTimeStyles.RoundtripKind, out parsedCreatedUtc)',
                 'createdUtc = parsedCreatedUtc.ToUniversalTime();',
@@ -38023,7 +38028,17 @@ def check_r118_dac_sync():
             #       and 181 port-stub cards (+5 Direct-Mode <=2MS/s, NDTR==0 bank-wrap, FIFO holdback & DAC restore)
             # R189: 270 host cards (+5 lane_mask RLE + finite pat_repeat + hold/sync_start)
             #       and 183 port-stub cards (+2 live logic_set_lane_mask + finite burst & pwm_sync_start)
-            if r.returncode != 0 or "270/270" not in out or "183/183" not in out:
+            # LA audit: four additional port-stub assertions cover RLE overrun,
+            # ambiguous-tail discard and the subsequent discontinuity marker.
+            # Require genuine report lines and a nondecreasing minimum, not
+            # a historical fixed total that fails when new checks are added.
+            def clean_counts(label, minimum):
+                rows = re.findall(r"^firmware/enf " + re.escape(label)
+                                  + r" tests: (\d+)/(\d+)$", out, re.MULTILINE)
+                return bool(rows) and all(int(passed) == int(total) and int(total) >= minimum
+                                          for passed, total in rows)
+            if (r.returncode != 0 or not clean_counts("host", 270)
+                    or not clean_counts("FFTA parity", 27) or not clean_counts("port stub", 187)):
                 problems.append("the firmware battery is not green:\n%s" % out[-2000:])
         except Exception as ex:
             problems.append("the firmware battery crashed: %r" % (ex,))
@@ -40484,7 +40499,8 @@ def check_r157_record_navigator_and_deep_records():
             problems.append("the Logic Analyzer must carry " + why)
 
     cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "LogicAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
-    for token, why in (("private void PublishRecordToNavigator(uint[] words)", "the publish step"),
+    for token, why in (("private void PublishRecordToNavigator(uint[] words, double recordRateHz)", "the record-rate publish step"),
+                       ("PublishRecordToNavigator(words, publishedRate);", "the capture's own rate reaches the navigator"),
                        ("private void SyncRecordNavigator()", "the two-way sync"),
                        ("private void NavigateByKey(Key key)", "the keyboard navigation"),
                        ("private void OnFitRecord(", "Fit"),

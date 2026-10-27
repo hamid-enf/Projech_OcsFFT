@@ -9,23 +9,26 @@
 // decoder selection and its options; Core carries it, never interprets
 // it, the same contract as SessionDocument.Config).
 //
-// The layout (the .enfsession v1 shape, digital):
-//   0        8     ASCII magic "ENFLAS01" (the trailing digit = schema)
+// The layout (the .enfsession shape, digital):
+//   0        8     ASCII magic "ENFLAS01" (schema_version is in the header)
 //   8        4     header length, little-endian int
 //   12       ...   JSON header (UTF-8): schema_version, name,
 //                  created_utc, app_tag, sample_rate, lane_count,
 //                  words_count, config{}, checksum_fn "fnv1a64",
 //                  payload_checksum
-//   ...      ...   payload: the words, little-endian uint32
+//   ...      ...   payload: the words, then (v2) the seam indices,
+//                  little-endian uint32. V2 also declares segment_count
+//                  and words_kind ("unfiltered" or "displayed"). Legacy
+//                  readers refuse v2 rather than lose seam metadata.
 //
-// Integrity (the v1 rules): the FNV-1a-64 checksum covers the WHOLE
+// Integrity: the FNV-1a-64 checksum covers the WHOLE
 // payload — one flipped byte is caught; words_count must match the
 // payload exactly; strict loads — any inconsistency throws
 // InvalidDataException, never a silent partial restore; atomic save
 // (".tmp" then move); validation on BOTH ends.
 //
-// Bound: MaxLaWords = 50,000,000 words (200 MB payload) — documented,
-// enforced on save AND load.
+// Bound: MaxLaWords = 50,000,000 words (200 MB of samples), enforced
+// on save AND load. V2 seam indices can add almost another 200 MB.
 // =====================================================================
 
 using System;
@@ -49,6 +52,12 @@ namespace Enf.OcsFFT.Core.Capture
         public int LaneCount;
         /// <summary>The capture words (bit k = lane k). At least one.</summary>
         public uint[] Words;
+        /// <summary>Strictly increasing sample indices of discontinuities.
+        /// A boundary carries no claim about the length of missing time.</summary>
+        public int[] SegmentStarts;
+        /// <summary>True only when the stored words are the original,
+        /// unfiltered input; old v1 sessions leave this false (unknown).</summary>
+        public bool WordsAreUnfiltered;
         /// <summary>Opaque UI settings (string -> JSON scalar) — the
         /// decoder selection and options. Core carries, the App
         /// interprets. Unknown keys survive round-trips.</summary>
@@ -59,7 +68,8 @@ namespace Enf.OcsFFT.Core.Capture
     {
         public const string Magic = "ENFLAS01";   // 8 bytes, schema 1
         public const int SchemaVersion = 1;
-        public const long MaxLaWords = 50 * 1000 * 1000;   // 200 MB payload ceiling
+        public const int SegmentedSchemaVersion = 2;
+        public const long MaxLaWords = 50 * 1000 * 1000;   // 200 MB of words; seams are additional
         private const long MaxHeaderBytes = 8L * 1024 * 1024;
 
         // ------------------------------------------------------------------
@@ -91,18 +101,29 @@ namespace Enf.OcsFFT.Core.Capture
             {
                 throw new ArgumentException("LA session config dictionary is null.");
             }
+            string segmentProblem = CaptureSegments.Validate(document.SegmentStarts, document.Words.Length);
+            if (segmentProblem != null) throw new ArgumentException(segmentProblem);
+            int segmentCount = document.SegmentStarts == null ? 0 : document.SegmentStarts.Length;
+            bool modern = document.WordsAreUnfiltered || segmentCount > 0;
 
             // R97 (S17a4-04, his catch): the words ARE little-endian 4-byte
             // groups on every supported platform — Buffer.BlockCopy, ONE
             // call, byte-identical to the old per-word loop (which minted
             // a short-lived 4-byte array per word: 50M words = 50M
             // objects per save).
-            byte[] payload = new byte[document.Words.Length * 4];
-            Buffer.BlockCopy(document.Words, 0, payload, 0, payload.Length);
+            int wordsBytes = document.Words.Length * 4;
+            byte[] payload = new byte[wordsBytes + segmentCount * 4];
+            Buffer.BlockCopy(document.Words, 0, payload, 0, wordsBytes);
+            if (!BitConverter.IsLittleEndian)
+            {
+                for (int i = 0; i < wordsBytes; i += 4) Array.Reverse(payload, i, 4);
+            }
+            int segmentOffset = wordsBytes;
+            CaptureSegments.Write(document.SegmentStarts, payload, ref segmentOffset);
 
             var root = new Dictionary<string, object>
             {
-                { "schema_version", SchemaVersion },
+                { "schema_version", modern ? SegmentedSchemaVersion : SchemaVersion },
                 { "name", document.Name ?? "" },
                 { "created_utc", document.CreatedUtc.ToUniversalTime().ToString("o") },
                 { "app_tag", document.AppTag ?? "" },
@@ -113,6 +134,11 @@ namespace Enf.OcsFFT.Core.Capture
                 { "checksum_fn", "fnv1a64" },
                 { "payload_checksum", Fnv1a64Hex(payload) }
             };
+            if (modern)
+            {
+                root["segment_count"] = segmentCount;
+                root["words_kind"] = document.WordsAreUnfiltered ? "unfiltered" : "displayed";
+            }
             byte[] headerBytes = new UTF8Encoding(false).GetBytes(Json.Write(root));
 
             using (var stream = new FileStream(path + ".tmp", FileMode.Create, FileAccess.Write))
@@ -155,10 +181,12 @@ namespace Enf.OcsFFT.Core.Capture
             {
                 throw Corrupt("payload length is not a multiple of 4");
             }
-            long wordsCount = payloadLength / 4;
-            if (wordsCount > MaxLaWords)
+            // At most one boundary between each pair of words. Check a
+            // combined upper bound before copying payload or allocating arrays;
+            // exact word/seam counts are verified from the header below.
+            if (payloadLength / 4 > MaxLaWords * 2 - 1)
             {
-                throw Corrupt("payload exceeds the LA session word ceiling");
+                throw Corrupt("payload exceeds the LA session word and boundary ceiling");
             }
 
             string headerJson = new UTF8Encoding(false).GetString(all, headerOffset, headerLength);
@@ -167,9 +195,32 @@ namespace Enf.OcsFFT.Core.Capture
             if (root == null) throw Corrupt("header is not a JSON object");
 
             int version = Dicts.AsInt(root, "schema_version", 0);
-            if (version != SchemaVersion)
+            if (version != SchemaVersion && version != SegmentedSchemaVersion)
             {
                 throw Corrupt("Unsupported .enfla schema version: " + version + ".");
+            }
+            bool modern = version == SegmentedSchemaVersion;
+            long wordsCount = modern ? CaptureSegments.RequiredSampleCount(root, "words_count")
+                : Dicts.AsLong(root, "words_count", -1);
+            if (wordsCount <= 0 || wordsCount > MaxLaWords)
+            {
+                throw Corrupt("words_count is outside the LA session word ceiling");
+            }
+            int segmentCount = modern ? CaptureSegments.RequiredCount(root, (int)wordsCount) : 0;
+            if ((wordsCount + segmentCount) * 4L != payloadLength)
+            {
+                throw Corrupt("payload does not match words_count and segment_count");
+            }
+            bool wordsAreUnfiltered = false;
+            if (modern)
+            {
+                object kindRaw;
+                if (!root.TryGetValue("words_kind", out kindRaw) || !(kindRaw is string)
+                    || ((string)kindRaw != "unfiltered" && (string)kindRaw != "displayed"))
+                {
+                    throw Corrupt("segmented session requires a valid words_kind");
+                }
+                wordsAreUnfiltered = (string)kindRaw == "unfiltered";
             }
 
             var payload = new byte[payloadLength];
@@ -185,13 +236,6 @@ namespace Enf.OcsFFT.Core.Capture
                 throw Corrupt("payload checksum mismatch — file is damaged");
             }
 
-            long declared = Dicts.AsLong(root, "words_count", -1);
-            if (declared != wordsCount)
-            {
-                throw Corrupt("words_count " + declared.ToString(CultureInfo.InvariantCulture)
-                    + " does not match the payload ("
-                    + wordsCount.ToString(CultureInfo.InvariantCulture) + ")");
-            }
             int lanes = Dicts.AsInt(root, "lane_count", 0);
             if (lanes < 1 || lanes > Signals.LogicCapture.MaxLanes)
             {
@@ -199,16 +243,26 @@ namespace Enf.OcsFFT.Core.Capture
                     + Signals.LogicCapture.MaxLanes + ".");
             }
             double rate = Dicts.AsDouble(root, "sample_rate", 0.0);
-            if (rate <= 0)
+            if (double.IsNaN(rate) || double.IsInfinity(rate) || rate <= 0)
             {
-                throw Corrupt("sample rate must be > 0.");
+                throw Corrupt("sample rate must be finite and > 0.");
             }
 
             var words = new uint[wordsCount];
-            for (long i = 0; i < wordsCount; i++)
+            Buffer.BlockCopy(payload, 0, words, 0, (int)wordsCount * 4);
+            if (!BitConverter.IsLittleEndian)
             {
-                words[i] = BitConverter.ToUInt32(payload, (int)(i * 4));
+                for (int i = 0; i < words.Length; i++)
+                {
+                    uint w = words[i];
+                    words[i] = (w << 24) | ((w & 0x0000FF00u) << 8)
+                        | ((w & 0x00FF0000u) >> 8) | (w >> 24);
+                }
             }
+            int segmentOffset = (int)wordsCount * 4;
+            int[] segmentStarts = modern
+                ? CaptureSegments.Read(payload, ref segmentOffset, segmentCount, (int)wordsCount)
+                : null;
 
             var config = new Dictionary<string, object>();
             object configRaw;
@@ -252,6 +306,8 @@ namespace Enf.OcsFFT.Core.Capture
                 SampleRateHz = rate,
                 LaneCount = lanes,
                 Words = words,
+                SegmentStarts = segmentStarts,
+                WordsAreUnfiltered = wordsAreUnfiltered,
                 Config = config
             };
         }

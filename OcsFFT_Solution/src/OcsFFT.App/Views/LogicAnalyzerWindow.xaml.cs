@@ -98,7 +98,7 @@ namespace Enf.OcsFFT.App.Views
         private string _liveLaneEdgeSummary = "";
         private int _liveChunk = 24576;
         private int _liveGroups = LogicLaws.GroupH; // R187: STM32H743 captures Port H only (Port D retired/disabled)
-        private int _offlineWideLaneCount;          // >7 only when an explicit external wide file is opened via Open Session
+        private int _offlineCaptureLaneCount;       // file/session lane width; 0 uses board capabilities
         private long _livePushedSamples;
         private readonly System.Diagnostics.Stopwatch _liveClock = new System.Diagnostics.Stopwatch();
         /// <summary>The ring is written by the worker and read by the UI — one
@@ -126,7 +126,8 @@ namespace Enf.OcsFFT.App.Views
         private readonly int[] _laneMinSamples = new int[ChannelCatalog.DigitalInputCount];
         private readonly TextBlock[] _laneNameText = new TextBlock[ChannelCatalog.DigitalInputCount];
         private readonly TextBlock[] _laneEdgeText = new TextBlock[ChannelCatalog.DigitalInputCount];
-        private uint[] _rawWords;              // the record as it came from the board
+        private uint[] _rawWords;              // original input when available, before display filtering
+        private bool _rawRecordIsUnfiltered;   // false for legacy sessions with unknown/displayed words
         private int _rawSegmentLength;         // R179: >0 when _rawWords came from multi-burst Live
         private int _rawSegmentOffset;         // R179: modulo offset of _rawWords[0] in SegmentLength
         private int[] _rawSegmentStarts;       // R182: exact relative burst-start seam indices
@@ -689,7 +690,7 @@ namespace Enf.OcsFFT.App.Views
         /// a transition-density profile, one bucket per pixel column (a few
         /// thousand ints — a 5 M-sample record costs kilobytes here, the
         /// samples themselves stay in the chart's own store).</summary>
-        private void PublishRecordToNavigator(uint[] words)
+        private void PublishRecordToNavigator(uint[] words, double recordRateHz)
         {
             if (RecordNav == null) return;
             if (words == null || words.Length == 0)
@@ -703,12 +704,12 @@ namespace Enf.OcsFFT.App.Views
             int[] profile = RecordNavigator.DensityProfile(
                 words, ChannelCatalog.DigitalInputCount, columns,
                 _rawSegmentLength, _rawSegmentOffset, _rawSegmentStarts);
-            RecordNav.SetRecord(words.Length / Fs, profile);
-            RecordNav.SetView(0, words.Length / Fs);
+            RecordNav.SetRecord(words.Length / recordRateHz, profile);
+            RecordNav.SetView(0, words.Length / recordRateHz);
             if (RecordNavHeader != null)
             {
                 RecordNavHeader.Text = "RECORD NAVIGATOR — " + words.Length.ToString("N0", CultureInfo.InvariantCulture)
-                    + " samples · " + (words.Length / Fs * 1e3).ToString("0.###", CultureInfo.InvariantCulture)
+                    + " samples · " + (words.Length / recordRateHz * 1e3).ToString("0.###", CultureInfo.InvariantCulture)
                     + " ms · the whole record, drag to move / edges to zoom / double-click to fit";
             }
         }
@@ -746,8 +747,10 @@ namespace Enf.OcsFFT.App.Views
                 if (lane == activeLimit)
                 {
                     LaneSetupList.Children.Add(LaneGroupHeader(
-                        "UNWIRED ON THIS BOARD \u2014 STM32H743 v1 exposes " + hwLanes.ToString(CultureInfo.InvariantCulture)
-                        + " Port H LA inputs (auto-expands to 16+ on future FPGA board)"));
+                        _offlineCaptureLaneCount > 0 && activeLimit < hwLanes
+                            ? "NOT PRESENT IN THIS FILE \u2014 the connected board may expose additional inputs"
+                            : "UNWIRED ON THIS BOARD \u2014 STM32H743 v1 exposes " + hwLanes.ToString(CultureInfo.InvariantCulture)
+                                + " Port H LA inputs (auto-expands to 16+ on future FPGA board)"));
                 }
                 bool laneAvailable = lane < activeLimit;
                 var row = new WrapPanel { Margin = new Thickness(0, 1, 0, 1) };
@@ -759,7 +762,10 @@ namespace Enf.OcsFFT.App.Views
                     VerticalAlignment = VerticalAlignment.Center,
                     ToolTip = laneAvailable
                         ? "Read this lane: it is painted, decoded and its statistics counted."
-                        : "Unwired on the connected " + hwLanes.ToString(CultureInfo.InvariantCulture) + "-pin STM32H743 board (activates automatically when an FPGA board or wider capture is loaded)."
+                        : (_offlineCaptureLaneCount > 0 && lane < hwLanes
+                            ? "This lane is not present in the loaded file; board capabilities return on Capture or Live."
+                            : "Unwired on the connected " + hwLanes.ToString(CultureInfo.InvariantCulture)
+                                + "-pin STM32H743 board (activates automatically when an FPGA board or wider capture is loaded).")
                 };
                 _laneEnable[lane] = tick;
                 _laneOn[lane] = laneAvailable;
@@ -894,9 +900,9 @@ namespace Enf.OcsFFT.App.Views
         {
             Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = CurrentBoardCapabilities();
             int hwLanes = LogicLaws.DetectedBoardLanes(caps);
-            if (_offlineWideLaneCount > hwLanes)
+            if (_offlineCaptureLaneCount > 0)
             {
-                return Math.Min(ChannelCatalog.DigitalInputCount, _offlineWideLaneCount);
+                return Math.Min(ChannelCatalog.DigitalInputCount, _offlineCaptureLaneCount);
             }
             return hwLanes;
         }
@@ -904,7 +910,7 @@ namespace Enf.OcsFFT.App.Views
         private string ActiveBoardLaneName(int lane)
         {
             Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = CurrentBoardCapabilities();
-            return LogicLaws.BoardLaneName(caps, lane, _offlineWideLaneCount);
+            return LogicLaws.BoardLaneName(caps, lane, _offlineCaptureLaneCount);
         }
 
         private void OnSyncBoardLaCaps(object sender, RoutedEventArgs e)
@@ -1025,7 +1031,12 @@ namespace Enf.OcsFFT.App.Views
             {
                 string groupName = LogicLaws.PortGroupName(lane);
                 string badge = LogicLaws.PortGroupBadge(lane);
-                if (hwLanes > LogicLaws.GroupLanes && lane < hwLanes)
+                if (_offlineCaptureLaneCount > 0 && lane >= activeLimit)
+                {
+                    LaneChart.SetLanePortGroup(lane, "NC", groupName, ncColor,
+                        "This lane is not present in the loaded file; board capabilities return on Capture or Live.");
+                }
+                else if (hwLanes > LogicLaws.GroupLanes && lane < hwLanes)
                 {
                     LaneChart.SetLanePortGroup(
                         lane,
@@ -1267,9 +1278,9 @@ namespace Enf.OcsFFT.App.Views
         /// <summary>Read the page into the two arrays the law reads. A box
         /// that does not parse keeps its previous width and is marked
         /// (never silently zeroed — his «نباید الکی نویز نبینم»).</summary>
-        private void ReadLaneSetup()
+        private void ReadLaneSetup(int? rateOverrideHz = null)
         {
-            int filterRateHz = EffectiveFilterRateHz();
+            int filterRateHz = rateOverrideHz ?? EffectiveFilterRateHz();
             for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
             {
                 if (_laneEnable[lane] != null)
@@ -1297,7 +1308,7 @@ namespace Enf.OcsFFT.App.Views
                     }
                 }
             }
-            UpdateLaneFilterText();
+            UpdateLaneFilterText(filterRateHz);
             SyncQuickChannelChips();
             SyncQuickTriggerBadge();
             if (_liveRunning)
@@ -1306,7 +1317,7 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
-        private void UpdateLaneFilterText()
+        private void UpdateLaneFilterText(int? rateOverrideHz = null)
         {
             int active = 0;
             int maxMinSamples = 0;
@@ -1336,7 +1347,7 @@ namespace Enf.OcsFFT.App.Views
                 ? "no filter active (0 \u00b5s — raw hardware edges)"
                 : active.ToString(CultureInfo.InvariantCulture) + " pin(s) filtered (\u2265 "
                   + maxMinSamples.ToString(CultureInfo.InvariantCulture) + " smp @ "
-                  + FormatRate(EffectiveFilterRateHz()) + ")"
+                  + FormatRate(rateOverrideHz ?? EffectiveFilterRateHz()) + ")"
                   + (_laneSuppressed > 0
                       ? " \u00b7 " + _laneSuppressed.ToString("N0", CultureInfo.InvariantCulture)
                         + " glitch pulse(s) suppressed"
@@ -1358,10 +1369,11 @@ namespace Enf.OcsFFT.App.Views
                 OnLiveTick(this, EventArgs.Empty);
                 return;
             }
-            if (_rawWords != null && _rawWords.Length > 1)
+            if (_capture != null && _rawWords != null && _rawWords.Length > 1)
             {
                 PublishCapture(_rawWords, _rawWords.Length,
-                    "the same record, re-read with the lane setup");
+                    "the same record, re-read with the lane setup",
+                    _capture.SampleRateHz, _capture.LaneCount, _rawRecordIsUnfiltered);
             }
         }
 
@@ -2213,7 +2225,18 @@ namespace Enf.OcsFFT.App.Views
         /// (a width in TIME is the user's; its sample count is the rate's).</summary>
         private void OnRateChangedLaneWidths()
         {
-            ReadLaneSetup();
+            // A new acquisition rate does not rewrite an already loaded
+            // record's sample clock or its time-based filter widths.
+            if (!_liveRunning && _capture != null)
+            {
+                int recordRate = (int)Math.Max(1.0, Math.Min(int.MaxValue,
+                    Math.Round(_capture.SampleRateHz)));
+                ReadLaneSetup(recordRate);
+            }
+            else
+            {
+                ReadLaneSetup();
+            }
         }
 
         private double SelectedRate()
@@ -2841,10 +2864,14 @@ namespace Enf.OcsFFT.App.Views
                         _rawSegmentLength = 0;
                         _rawSegmentOffset = 0;
                         _rawSegmentStarts = null;
-                        PublishCapture(words, depth, sourceName);
+                        int laneExtent = (groups & LogicLaws.GroupD) != 0
+                            ? LogicLaws.GroupLanes : LogicLaws.GroupHLanes;
+                        PublishCapture(words, depth, sourceName, recordLanes: laneExtent);
                         return;
                     }
-                    FinishTriggeredPublish(words, depth, sourceName);
+                    int boardLaneExtent = (groups & LogicLaws.GroupD) != 0
+                        ? LogicLaws.GroupLanes : LogicLaws.GroupHLanes;
+                    FinishTriggeredPublish(words, depth, sourceName, boardLaneExtent);
                 }));
             });
         }
@@ -2857,9 +2884,9 @@ namespace Enf.OcsFFT.App.Views
                 HintText.Text = "Cancelling board capture\u2026";
                 return;
             }
-            if (_offlineWideLaneCount != 0)
+            if (_offlineCaptureLaneCount != 0)
             {
-                _offlineWideLaneCount = 0;
+                _offlineCaptureLaneCount = 0;
                 SyncHardwareLaCapabilities();
             }
             // R174.10: a held-down instrument is blocked from the board. The
@@ -3083,10 +3110,13 @@ namespace Enf.OcsFFT.App.Views
                     break;
             }
 
-            FinishTriggeredPublish(words, depth, sourceName);
+            int? boardLaneExtent = SourceCombo.SelectedIndex == 19
+                ? (int?)(((ResolveActiveCaptureGroups() & LogicLaws.GroupD) != 0)
+                    ? LogicLaws.GroupLanes : LogicLaws.GroupHLanes) : null;
+            FinishTriggeredPublish(words, depth, sourceName, boardLaneExtent);
         }
 
-        private void FinishTriggeredPublish(uint[] words, int depth, string sourceName)
+        private void FinishTriggeredPublish(uint[] words, int depth, string sourceName, int? recordLanes = null)
         {
 
             // ------------------------------------------------------------------
@@ -3168,7 +3198,7 @@ namespace Enf.OcsFFT.App.Views
             _rawSegmentLength = 0;
             _rawSegmentOffset = 0;
             _rawSegmentStarts = null;
-            PublishCapture(words, depth, sourceName);
+            PublishCapture(words, depth, sourceName, recordLanes: recordLanes);
         }
 
         /// <summary>R170 (his order: the analyzer is its own instrument,
@@ -3177,13 +3207,17 @@ namespace Enf.OcsFFT.App.Views
         /// capture, a frozen live record) lands here, so the chart, the
         /// navigator, the window index, the markers and the decoder stack
         /// are set up by the same code, in the same order, every time.</summary>
-        private void PublishCapture(uint[] words, int depth, string sourceName)
+        private void PublishCapture(uint[] words, int depth, string sourceName,
+            double? recordRateHz = null, int? recordLanes = null, bool wordsAreUnfiltered = true)
         {
+            double publishedRate = recordRateHz ?? Fs;
             // R174.2 / R182: apply the per-lane glitch filter in a seam-honest
             // pass so multi-burst frozen Live records never smear filter state
             // across DMA burst boundaries.
             _rawWords = words;
-            ReadLaneSetup();
+            _rawRecordIsUnfiltered = wordsAreUnfiltered;
+            int filterRate = (int)Math.Max(1.0, Math.Min(int.MaxValue, Math.Round(publishedRate)));
+            ReadLaneSetup(filterRate);
             uint[] shown = LogicFilter.Apply(words, ChannelCatalog.DigitalInputCount,
                 _laneMinSamples, _rawSegmentLength, _rawSegmentOffset, _rawSegmentStarts, out _laneSuppressed);
             LaneChart.SetVisibleLanes(LaneVisibility());
@@ -3192,7 +3226,7 @@ namespace Enf.OcsFFT.App.Views
             // R179 / R182: carry exact multi-burst seam metadata when frozen from ● Live
             // so protocol decoders, window stats, exports, and seam-honest
             // LaneMeasurements all read the published capture truthfully.
-            _capture = new LogicCapture(words, Fs, ChannelCatalog.DigitalInputCount)
+            _capture = new LogicCapture(words, publishedRate, recordLanes ?? ChannelCatalog.DigitalInputCount)
             {
                 SegmentLength = _rawSegmentLength,
                 SegmentOffset = _rawSegmentOffset,
@@ -3202,7 +3236,7 @@ namespace Enf.OcsFFT.App.Views
             // Null falls back to uniform seams; an explicit empty array means
             // the record is contiguous and must not be replaced by that fallback.
             LaneChart.SetCaptureSegments(_rawSegmentLength, _rawSegmentOffset, _rawSegmentStarts);
-            LaneChart.ShowCapture(words, Fs);   // R85 (S17b5-01/02): the budget FIFO + the pixel-bounded payload — a dense lane can no longer wrap the FIFO and lose its head
+            LaneChart.ShowCapture(words, publishedRate);   // R85 (S17b5-01/02): the budget FIFO + the pixel-bounded payload — a dense lane can no longer wrap the FIFO and lose its head
             if (_pendingTriggerMarkerSec.HasValue)
             {
                 LaneChart.SetTriggerMarker(_pendingTriggerMarkerSec.Value, _pendingTriggerMarkerLabel);
@@ -3213,7 +3247,7 @@ namespace Enf.OcsFFT.App.Views
             }
             // R157: the WHOLE record, with a density profile, so a deep
             // capture stays navigable (the profile is ints-per-column).
-            PublishRecordToNavigator(words);
+            PublishRecordToNavigator(words, publishedRate);
             BuildWindowIndex(words);
             UpdateWindowStats();   // after the index exists (its numbers come from it)
             UpdateDepthReadout();
@@ -3229,7 +3263,7 @@ namespace Enf.OcsFFT.App.Views
 
             FillLaneStatistics();
             HintText.Text = "Captured " + words.Length.ToString("N0", CultureInfo.InvariantCulture)
-                + " samples @ " + FormatRate(Fs) + " — " + sourceName + ". Drag the A/B markers; they snap to the selected lane's edges.";
+                + " samples @ " + FormatRate(publishedRate) + " — " + sourceName + ". Drag the A/B markers; they snap to the selected lane's edges.";
 
             if (MarkerCheck.IsChecked == true)
             {
@@ -3237,7 +3271,7 @@ namespace Enf.OcsFFT.App.Views
                 // the A/B pair is born INSIDE the VISIBLE window (30/70 % of
                 // the view — the R271 cursor-basis law, LA edition), never at a
                 // quarter of the whole capture where a zoomed view cannot see it.
-                double span = (depth - 1) / Fs;
+                double span = (depth - 1) / publishedRate;
                 PlaceMarkersInView(span);
             }
             UpdateMarkerReadout();
@@ -3512,9 +3546,9 @@ namespace Enf.OcsFFT.App.Views
         {
             Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
             if (board == null) return;
-            if (_offlineWideLaneCount != 0)
+            if (_offlineCaptureLaneCount != 0)
             {
-                _offlineWideLaneCount = 0;
+                _offlineCaptureLaneCount = 0;
                 SyncHardwareLaCapabilities();
             }
             _liveRecord = new LiveRecord(SelectedBudgetBytes());
@@ -4141,7 +4175,9 @@ namespace Enf.OcsFFT.App.Views
             ReadLaneSetup();
             _deferAutoDecodeOnce = words.Length > 250000
                 && (DecodePanel == null || DecodePanel.Visibility != Visibility.Visible);
-            PublishCapture(words, words.Length, source);
+            int liveLaneExtent = (_liveGroups & LogicLaws.GroupD) != 0
+                ? LogicLaws.GroupLanes : LogicLaws.GroupHLanes;
+            PublishCapture(words, words.Length, source, recordLanes: liveLaneExtent);
             double recordSpan = words.Length / Fs;
             if (recordSpan > 0.0)
             {
@@ -4169,6 +4205,19 @@ namespace Enf.OcsFFT.App.Views
             _liveRecord = null;
             _livePushedSamples = 0;
             _capture = null;
+            _rawWords = null;
+            _rawRecordIsUnfiltered = false;
+            _rawSegmentLength = 0;
+            _rawSegmentOffset = 0;
+            _rawSegmentStarts = null;
+            _pendingTriggerMarkerSec = null;
+            _pendingTriggerMarkerLabel = null;
+            if (_autoDecodeTimer != null) _autoDecodeTimer.Stop();
+            if (_offlineCaptureLaneCount != 0)
+            {
+                _offlineCaptureLaneCount = 0;
+                SyncHardwareLaCapabilities();
+            }
             LaneChart.ClearAll();
             RebuildTimeline(null);
             DecodeList.Items.Clear();
@@ -6125,8 +6174,33 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         // R180 (L9): the .enfla session — the round trip the LA lacked
         // ==================================================================
+        private LaSessionDocument BuildLaSessionDocument(string name)
+        {
+            bool haveOriginal = _rawRecordIsUnfiltered && _rawWords != null
+                && _rawWords.Length == _capture.SampleCount;
+            return new LaSessionDocument
+            {
+                Name = name,
+                AppTag = Enf.OcsFFT.Core.BuildInfo.Tag,
+                SampleRateHz = _capture.SampleRateHz,
+                LaneCount = _capture.LaneCount,
+                Words = haveOriginal ? _rawWords : _capture.Words,
+                WordsAreUnfiltered = haveOriginal,
+                SegmentStarts = LogicFilter.BuildSeamIndexArray(_capture.SampleCount,
+                    _capture.SegmentLength, _capture.SegmentOffset, _capture.SegmentStarts),
+                Config = CollectSessionConfig()
+            };
+        }
+
         private void OnSaveLaSession(object sender, RoutedEventArgs e)
         {
+            // Live paints its ring separately from the last frozen _capture.
+            // Saving while it runs would silently write the previous record.
+            if (_liveRunning || _boardCaptureBusy || _liveBoardOpening)
+            {
+                HintText.Text = "Stop Live and wait for any board capture/connection before saving a session.";
+                return;
+            }
             if (_capture == null)
             {
                 HintText.Text = "Session save: capture something first.";
@@ -6141,19 +6215,14 @@ namespace Enf.OcsFFT.App.Views
             if (dialog.ShowDialog(this) != true) return;
             try
             {
-                var document = new LaSessionDocument
-                {
-                    Name = System.IO.Path.GetFileNameWithoutExtension(dialog.FileName),
-                    AppTag = Enf.OcsFFT.Core.BuildInfo.Tag,
-                    SampleRateHz = _capture.SampleRateHz,
-                    LaneCount = _capture.LaneCount,
-                    Words = _capture.Words,
-                    Config = CollectSessionConfig()
-                };
+                LaSessionDocument document = BuildLaSessionDocument(
+                    System.IO.Path.GetFileNameWithoutExtension(dialog.FileName));
                 LaSessionFile.Save(dialog.FileName, document);
                 HintText.Text = "Session saved — " + System.IO.Path.GetFileName(dialog.FileName)
-                    + " (" + _capture.Words.Length.ToString("N0", CultureInfo.InvariantCulture)
-                    + " displayed samples + decoder setup). Active filters may have changed samples; gap markers are not saved.";
+                    + " (" + document.Words.Length.ToString("N0", CultureInfo.InvariantCulture)
+                    + (document.WordsAreUnfiltered ? " unfiltered input samples" : " displayed/unknown-origin samples")
+                    + ", " + document.SegmentStarts.Length.ToString(CultureInfo.InvariantCulture)
+                    + " gap boundary/boundaries + decoder/filter setup). Missing durations are unknown.";
             }
             catch (Exception ex)
             {
@@ -6164,6 +6233,11 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnOpenLaSession(object sender, RoutedEventArgs e)
         {
+            if (_liveRunning || _boardCaptureBusy || _liveBoardOpening)
+            {
+                HintText.Text = "Stop Live and wait for any board capture/connection before opening a session.";
+                return;
+            }
             var dialog = new Microsoft.Win32.OpenFileDialog
             {
                 Title = "Open an LA session",
@@ -6189,56 +6263,75 @@ namespace Enf.OcsFFT.App.Views
         /// restored capture is exactly a loaded one.</summary>
         private void ApplyLaSessionDocument(LaSessionDocument document, string source)
         {
-            bool isAutoResume = string.Equals(source, "the previous session", StringComparison.Ordinal);
-            Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = CurrentBoardCapabilities();
-            int hwLanes = LogicLaws.DetectedBoardLanes(caps);
-            uint highBits = 0u;
-            if (!isAutoResume && document.LaneCount > hwLanes && document.Words != null)
-            {
-                uint hwMask = hwLanes >= 32 ? uint.MaxValue : ((1u << hwLanes) - 1u);
-                for (int i = 0; i < document.Words.Length; i++)
-                {
-                    highBits |= (document.Words[i] & ~hwMask);
-                    if (highBits != 0u) break;
-                }
-            }
-            _offlineWideLaneCount = (!isAutoResume && highBits != 0u)
-                ? Math.Min(ChannelCatalog.DigitalInputCount, document.LaneCount)
-                : 0;
+            if (_autoDecodeTimer != null) _autoDecodeTimer.Stop();
+            _liveRecord = null;
+            _capture = null;
+            _rawWords = null;
+            _rawRecordIsUnfiltered = false;
+            // The declared lane count is authoritative even when a lane is
+            // constantly low. Lanes outside the board are labeled file/synth;
+            // Capture/Live reset this display-only override to board capabilities.
+            _offlineCaptureLaneCount = Math.Min(ChannelCatalog.DigitalInputCount, document.LaneCount);
             SyncHardwareLaCapabilities();
             int effLanes = EffectiveActiveLanes();
-            if (document.Words != null && effLanes < ChannelCatalog.DigitalInputCount)
-            {
-                uint mask = (1u << effLanes) - 1u;
-                var cleanWords = new uint[document.Words.Length];
-                for (int i = 0; i < document.Words.Length; i++)
-                {
-                    cleanWords[i] = document.Words[i] & mask;
-                }
-                document.Words = cleanWords;
-            }
-            _capture = new LogicCapture(document.Words, document.SampleRateHz, effLanes);
-            _laneEdgeCache.Clear();   // R106: the edge cache dies with its capture
-            LaneChart.ShowCapture(document.Words, document.SampleRateHz);   // R85: the same law on the document load
-            LaneChart.SetVisibleLanes(LaneVisibility());
-            DecodeButton.IsEnabled = true;
-            DecodeList.Items.Clear();
-            _decodeRows.Clear();
-            _rowSources.Clear();
-            _visibleRows.Clear();
-            _visibleSources.Clear();
-            DecodeCountText.Text = "0 rows";
-            ExportDecodeButton.IsEnabled = false;
-            LaneChart.ClearDecoderBands();
-            RebuildTimeline(null);
-            FillLaneStatistics();
+            // Do not mask the stored word array to the currently connected
+            // hardware: offline lanes may become visible again on another
+            // board. Visibility and lane count govern the display, not data
+            // destruction. Restore the saved filter controls silently.
+            ApplyLaneSessionConfig(document.Config, document.WordsAreUnfiltered);
+            _rawSegmentLength = 0;
+            _rawSegmentOffset = 0;
+            _rawSegmentStarts = document.SegmentStarts == null
+                ? new int[0] : (int[])document.SegmentStarts.Clone();
+            _pendingTriggerMarkerSec = null;
+            _pendingTriggerMarkerLabel = null;
+            _deferAutoDecodeOnce = true;
+            PublishCapture(document.Words, document.Words.Length, source,
+                document.SampleRateHz, document.LaneCount, document.WordsAreUnfiltered);
             ApplySessionConfig(document.Config);
+            if (_autoDecodeTimer != null) _autoDecodeTimer.Stop();
             HintText.Text = "Session loaded — " + source
                 + " (" + document.Words.Length.ToString("N0", CultureInfo.InvariantCulture)
                 + " samples @ " + document.SampleRateHz.ToString("0.###", CultureInfo.InvariantCulture)
-                + " Hz, " + effLanes + " lanes"
-                + (document.Config.Count > 0 ? ", the decoder setup restored" : "")
-                + "). Decode runs on demand.";
+                + " Hz, " + document.LaneCount.ToString(CultureInfo.InvariantCulture) + " stored lanes / "
+                + effLanes.ToString(CultureInfo.InvariantCulture) + " available here, "
+                + _rawSegmentStarts.Length.ToString(CultureInfo.InvariantCulture) + " gap boundary/boundaries"
+                + (document.WordsAreUnfiltered ? ", unfiltered input retained" : ", original input unavailable/unknown")
+                + "). New capture settings are unchanged; decode runs on demand.";
+        }
+
+        private void ApplyLaneSessionConfig(Dictionary<string, object> config, bool unfiltered)
+        {
+            if (config == null) config = new Dictionary<string, object>();
+            _laneSetupSilent = true;
+            try
+            {
+                int limit = EffectiveActiveLanes();
+                for (int lane = 0; lane < ChannelCatalog.DigitalInputCount; lane++)
+                {
+                    string prefix = "lane." + lane.ToString(CultureInfo.InvariantCulture) + ".";
+                    _laneMinSamples[lane] = 0; // no stale width if an old or malformed setting is loaded
+                    object value;
+                    if (_laneEnable[lane] != null && lane < limit
+                        && config.TryGetValue(prefix + "enabled", out value) && value is bool)
+                    {
+                        _laneEnable[lane].IsChecked = (bool)value;
+                    }
+                    if (_laneFilter[lane] != null)
+                    {
+                        // Legacy sessions contain displayed/unknown words. Do
+                        // not silently filter them a second time, or inherit a
+                        // width from the capture that was on screen before.
+                        _laneFilter[lane].Text = unfiltered
+                            && config.TryGetValue(prefix + "filter_us", out value) && value is string
+                            ? (string)value : "0";
+                    }
+                }
+            }
+            finally
+            {
+                _laneSetupSilent = false;
+            }
         }
 
         /// <summary>The decoder + options UI state, as opaque scalars (the
@@ -6293,6 +6386,9 @@ namespace Enf.OcsFFT.App.Views
             int activeSaveLimit = EffectiveActiveLanes();
             for (int lane = 0; lane < activeSaveLimit; lane++)
             {
+                string prefix = "lane." + lane.ToString(CultureInfo.InvariantCulture) + ".";
+                if (_laneEnable[lane] != null) config[prefix + "enabled"] = _laneEnable[lane].IsChecked == true;
+                if (_laneFilter[lane] != null) config[prefix + "filter_us"] = _laneFilter[lane].Text ?? "0";
                 string laneName = LaneChart.LaneNameOf(lane);
                 if (laneName != null)
                 {
@@ -6516,15 +6612,7 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 if (_capture == null || _capture.SampleCount > AutoResumeMaxSamples) return;
-                var document = new LaSessionDocument
-                {
-                    Name = "last",
-                    AppTag = Enf.OcsFFT.Core.BuildInfo.Tag,
-                    SampleRateHz = _capture.SampleRateHz,
-                    LaneCount = _capture.LaneCount,
-                    Words = _capture.Words,
-                    Config = CollectSessionConfig()
-                };
+                LaSessionDocument document = BuildLaSessionDocument("last");
                 LaSessionFile.Save(Enf.OcsFFT.Core.AppPaths.LastLaSessionFile(), document);
             }
             catch (Exception)

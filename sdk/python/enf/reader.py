@@ -30,10 +30,11 @@ __all__ = [
     "read_capture", "read_unified", "read_session",
 ]
 
-CAPTURE_MAGIC = b"ENFCAP1"     # 7 bytes — schema 1 & schema 2 (unified)
+CAPTURE_MAGIC = b"ENFCAP1"     # 7 bytes — v1 analog, v2/v3 unified
 SESSION_MAGIC = b"ENFSESS1"    # 8 bytes — schema 1
 SCHEMA_VERSION = 1
 UNIFIED_SCHEMA_VERSION = 2
+SEGMENTED_UNIFIED_SCHEMA_VERSION = 3
 MAX_SAMPLES = 50_000_000       # the documented 400 MB v1 payload ceiling
 MAX_UNIFIED_PAYLOAD_BYTES = 1024 * 1024 * 1024  # 1 GiB v2 payload ceiling
 HEADER_MAX_BYTES = 1024 * 1024
@@ -222,13 +223,18 @@ class AnalogChannel:
 
 
 class DigitalGroup:
-    """One packed digital lane group inside a schema-2 UnifiedCapture (.enfcap v2)."""
+    """Packed digital lanes; segment starts mark unknown continuity, not its duration.
 
-    def __init__(self, name, words, lane_count, sample_rate):
+    The duration property uses retained samples only. It omits unknown time
+    at discontinuities and is not an authoritative wall-clock duration.
+    """
+
+    def __init__(self, name, words, lane_count, sample_rate, segment_starts=None):
         self.name = str(name)
         self.words = words            # list[int] (uint32 bitmasks; bit 0 = lane 0)
         self.lane_count = int(lane_count)
         self.sample_rate = float(sample_rate)
+        self.segment_starts = list(segment_starts or [])
 
     def __len__(self):
         return len(self.words)
@@ -284,7 +290,7 @@ class CaptureEvent:
 
 
 class UnifiedCapture:
-    """Multi-domain capture (.enfcap schema 2, or transparently upgraded schema 1)."""
+    """Multi-domain capture (.enfcap schema 2/3, or transparently upgraded schema 1)."""
 
     def __init__(self, schema_version, created_utc, source_type, source_params,
                  analog, digital, annotations, events, trigger=None, notes=None):
@@ -337,15 +343,12 @@ class UnifiedCapture:
 
 
 def read_unified(path) -> UnifiedCapture:
-    """Load a .enfcap file as a UnifiedCapture (schema 2 native, schema 1 transparent).
+    """Load .enfcap v2/v3 natively, or transparently wrap v1 analog.
 
-    Enforces the exact same integrity rules as Core/Capture/CaptureFile.Unified.cs:
-      * 7-byte ENFCAP1 magic + bounded JSON header;
-      * schema_version 1 delegates to read_capture and wraps as CH1;
-      * schema_version 2 verifies FNV-1a 64 over the raw payload bytes, enforces
-        the 1 GiB load-before-allocate ceiling, checks exact descriptor byte sum,
-        and validates unique channel/group names, lane counts (1..32), positive
-        finite sample rates/probe scales, and non-negative finite event times.
+    Both unified schemas verify the FNV-1a 64 payload checksum and all
+    descriptor lengths before unpacking. V3 appends checksum-protected seam
+    indices per digital group, with mandatory strict integer counts. A seam
+    marks unknown continuity, not a known length of missing time.
     """
     with open(path, "rb") as handle:
         raw = handle.read()
@@ -383,10 +386,11 @@ def read_unified(path) -> UnifiedCapture:
             annotations=v1.annotations,
             events=[],
         )
-    if version != UNIFIED_SCHEMA_VERSION:
+    if version not in (UNIFIED_SCHEMA_VERSION, SEGMENTED_UNIFIED_SCHEMA_VERSION):
         raise EnfSchemaError(
-            ".enfcap: unsupported schema version: %r (this SDK reads v1 and v2)"
+            ".enfcap: unsupported schema version: %r (this SDK reads v1, v2 and v3)"
             % (version,))
+    segmented = version == SEGMENTED_UNIFIED_SCHEMA_VERSION
 
     if payload_length > MAX_UNIFIED_PAYLOAD_BYTES:
         raise EnfFormatError(
@@ -432,6 +436,12 @@ def read_unified(path) -> UnifiedCapture:
             if not isinstance(count, int) or isinstance(count, bool) or count <= 0:
                 raise EnfFormatError(".enfcap: digital group needs a positive integer sample_count")
             expected_bytes += 4 * count
+            if segmented:
+                seam_count = entry.get("segment_count")
+                if (not isinstance(seam_count, int) or isinstance(seam_count, bool)
+                        or seam_count < 0 or seam_count >= count):
+                    raise EnfFormatError(".enfcap: invalid or missing segment_count")
+                expected_bytes += 4 * seam_count
             digital_entries.append(entry)
 
     if expected_bytes > MAX_UNIFIED_PAYLOAD_BYTES:
@@ -485,6 +495,18 @@ def read_unified(path) -> UnifiedCapture:
         cursor += 4 * count
         digital_groups.append(DigitalGroup(name, words, lanes, fs))
 
+    if segmented:
+        for entry, group in zip(digital_entries, digital_groups):
+            count = entry["segment_count"]
+            starts = list(struct.unpack_from("<%dI" % count, payload, cursor))
+            cursor += 4 * count
+            previous = 0
+            for start in starts:
+                if start <= previous or start >= len(group.words):
+                    raise EnfFormatError(".enfcap: segment starts must be strictly increasing inside the group")
+                previous = start
+            group.segment_starts = starts
+
     events = []
     raw_events = header.get("events")
     if isinstance(raw_events, list):
@@ -515,7 +537,7 @@ def read_unified(path) -> UnifiedCapture:
     notes = header.get("notes") if isinstance(header.get("notes"), str) else None
 
     return UnifiedCapture(
-        schema_version=UNIFIED_SCHEMA_VERSION,
+        schema_version=version,
         created_utc=_parse_timestamp(header.get("created_utc", "")),
         source_type=header.get("source_type", "") or "",
         source_params=header.get("source_params") if isinstance(header.get("source_params"), dict) else {},

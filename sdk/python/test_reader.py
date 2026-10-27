@@ -210,12 +210,19 @@ def write_unified_enfcap(analog_specs, digital_specs, events=None,
     for spec in digital_specs:
         words = spec["words"]
         payload_parts.append(struct.pack("<%dI" % len(words), *words))
-        digital_hdr.append({
+        entry = {
             "name": spec["name"],
             "lane_count": spec["lane_count"],
             "sample_rate": spec["sample_rate"],
             "sample_count": spec.get("sample_count", len(words)),
-        })
+        }
+        if schema == 3:
+            entry["segment_count"] = spec.get("segment_count", len(spec.get("segment_starts", [])))
+        digital_hdr.append(entry)
+    if schema == 3:
+        for spec in digital_specs:
+            starts = spec.get("segment_starts", [])
+            payload_parts.append(struct.pack("<%dI" % len(starts), *starts))
     payload = b"".join(payload_parts) + extra_tail
     header = {
         "schema_version": schema,
@@ -321,14 +328,89 @@ class UnifiedV2Tests(unittest.TestCase):
         with self.assertRaises(enf.EnfFormatError):
             enf.read_unified(self.path(raw))
 
-    def test_schema_v3_rejected(self):
+    def test_future_schema_rejected(self):
         raw = write_unified_enfcap(
             analog_specs=[{"name": "CH1", "sample_rate": 1000.0, "samples": [1.0]}],
             digital_specs=[],
-            schema=3,
+            schema=4,
         )
         with self.assertRaises(enf.EnfSchemaError):
             enf.read_unified(self.path(raw))
+
+    def test_v3_segmented_groups_round_trip(self):
+        raw = write_unified_enfcap(
+            analog_specs=[{"name": "CH1", "sample_rate": 2.0, "samples": [0.5, 1.0]}],
+            digital_specs=[
+                {"name": "LA1", "lane_count": 2, "sample_rate": 10.0,
+                 "words": [0, 1, 2, 3, 0, 1], "segment_starts": [2, 5]},
+                {"name": "LA2", "lane_count": 1, "sample_rate": 20.0,
+                 "words": [0, 1, 0], "segment_starts": [1]},
+                {"name": "LA3", "lane_count": 1, "sample_rate": 30.0,
+                 "words": [1, 0], "segment_starts": []},
+            ], schema=3)
+        cap = enf.read_unified(self.path(raw))
+        self.assertEqual(cap.schema_version, 3)
+        self.assertEqual(cap.group("LA1").segment_starts, [2, 5])
+        self.assertEqual(cap.group("LA2").segment_starts, [1])
+        self.assertEqual(cap.group("LA2").words, [0, 1, 0])
+        self.assertEqual(cap.group("LA3").segment_starts, [])
+        self.assertEqual(cap.group("LA3").words, [1, 0])
+
+    def test_v3_rejects_missing_and_mistyped_counts_in_header(self):
+        original = write_unified_enfcap(
+            analog_specs=[], digital_specs=[{"name": "LA", "lane_count": 1,
+                "sample_rate": 10.0, "words": [0, 1, 0], "segment_starts": [1]}], schema=3)
+        magic_length = len(b"ENFCAP1")
+        header_length = struct.unpack_from("<I", original, magic_length)[0]
+        header_start = magic_length + 4
+        payload = original[header_start + header_length:]
+        for key, value in [("segment_count", None), ("segment_count", True),
+                           ("segment_count", 1.5), ("segment_count", "1"),
+                           ("segment_count", -1), ("segment_count", 3),
+                           ("sample_count", None), ("sample_count", True),
+                           ("sample_count", 3.0), ("sample_count", "3")]:
+            header = json.loads(original[header_start:header_start + header_length])
+            entry = header["digital"][0]
+            if value is None:
+                del entry[key]
+            else:
+                entry[key] = value
+            encoded = json.dumps(header, separators=(",", ":")).encode("utf-8")
+            modified = original[:magic_length] + struct.pack("<I", len(encoded)) + encoded + payload
+            with self.subTest(key=key, value=value):
+                with self.assertRaises(enf.EnfFormatError):
+                    enf.read_unified(self.path(modified))
+
+    def test_v3_rejects_invalid_seams_and_count(self):
+        for starts, declared in [([0], 1), ([3], 1), ([2, 1], 2), ([1, 1], 2), ([1], 2)]:
+            raw = write_unified_enfcap(
+                analog_specs=[], digital_specs=[{"name": "LA", "lane_count": 1,
+                    "sample_rate": 1.0, "words": [0, 1, 0],
+                    "segment_starts": starts, "segment_count": declared}], schema=3)
+            with self.subTest(starts=starts, declared=declared):
+                with self.assertRaises(enf.EnfFormatError):
+                    enf.read_unified(self.path(raw))
+
+    def test_v3_seam_bytes_are_checksum_protected(self):
+        raw = bytearray(write_unified_enfcap(
+            analog_specs=[], digital_specs=[{"name": "LA", "lane_count": 1,
+                "sample_rate": 10.0, "words": [0, 1, 0], "segment_starts": [1]}], schema=3))
+        raw[-1] ^= 1
+        with self.assertRaises(enf.EnfFormatError):
+            enf.read_unified(self.path(raw))
+
+    def test_cli_warns_that_gap_duration_is_unknown(self):
+        import contextlib
+        import io
+        from enf import __main__ as cli
+        p = self.path(write_unified_enfcap(
+            analog_specs=[], digital_specs=[{"name": "LA", "lane_count": 1,
+                "sample_rate": 10.0, "words": [0, 1, 0], "segment_starts": [1]}], schema=3))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(cli.main([p]), 0)
+        self.assertIn("1 gap boundary", out.getvalue())
+        self.assertIn("missing time at gaps is unknown", out.getvalue())
 
     def test_cli_describes_v2(self):
         from enf import __main__ as cli

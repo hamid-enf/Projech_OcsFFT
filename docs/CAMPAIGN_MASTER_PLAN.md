@@ -9,7 +9,7 @@
 
 ## 0. Fast Cross-Session Handoff Card (Read First in Any New Session)
 
-**2026-10-27 evidence update:** The phase matrix and detailed completion claims below are historical status reports, not current acceptance certificates. In this session the Logic Analyzer audit found open `.enfcap` gap persistence and other issues; Linux subset/firmware-host checks do not substitute for a Windows/WPF build, ARM flash, or a physical-board test. Phase 3's matrix remains queued; Phase 4 is not declared complete. Current priorities and evidence are in [`LOGIC_ANALYZER_AUDIT_2026-10-27.md`](LOGIC_ANALYZER_AUDIT_2026-10-27.md), [`TEST_QUEUE.md`](TEST_QUEUE.md), and Section 2 below.
+**2026-10-27 evidence update:** The phase matrix and detailed completion claims below are historical status reports, not current acceptance certificates. The previously observed `.enfcap` gap persistence defect has been fixed in source and exercised in C#/Python subset tests; `.enfla` session persistence now carries gap/word provenance too. Mixed/multi-group matcher provenance and real Windows/WPF and board verification remain open. Linux subset/firmware-host checks do not substitute for a Windows/WPF build, ARM flash, or a physical-board test. Phase 3's matrix remains queued; Phase 4 is not declared complete. Current priorities and evidence are in [`LOGIC_ANALYZER_AUDIT_2026-10-27.md`](LOGIC_ANALYZER_AUDIT_2026-10-27.md), [`TEST_QUEUE.md`](TEST_QUEUE.md), and Section 2 below.
 
 If a session resets, times out, or moves to a new agent, read this card before touching any file:
 
@@ -35,6 +35,8 @@ If a session resets, times out, or moves to a new agent, read this card before t
 ---
 
 ## 1. Master Campaign Progress Matrix (Phases 1 → 5)
+
+Current persistence update: `.enfcap` v3 and `.enfla` v2 carry discontinuity indices with a checksum; old files remain readable but cannot recover lost history. Source-level round-trips are not complete Phase 2 acceptance. See [`CAPTURE_FORMATS.md`](CAPTURE_FORMATS.md). Phase 3/4 work remains; no replacement chart engine has been started.
 
 The individual ✅/⬜ cells are preserved as historical planning marks. Phases 1–2 were marked complete there, but the current LA acquisition/capture findings mean their present hardware and persistence acceptance remains open; Phase 3 is queued in this matrix, Phase 4 is queued, and Phases 5–6 remain future work. A user-requested LA decoder audit does not by itself complete Phase 4.
 
@@ -127,7 +129,7 @@ Static check `App never references SciChart directly` enforces that **zero** fil
 
 ## 2. Current Cursor & Immediate Next Action
 
-**2026-10-27 current cursor:** Review and publish the existing LA safety/audit changes on the current session branch; then investigate late board connection and add optional protocol-accurate LA visualization at the user's request. Preserve the outstanding `.enfcap` gap, historical poll-order, Windows/WPF and real-board verification tasks; see the LA audit and test queue. The original cursor below is preserved as historical context, not a claim of 100% current acceptance.
+**2026-10-27 current cursor:** Continue remaining Phase 3 DSP/deep-memory/power and Phase 4 protocol/packaging work without replacing SciChart. The capture/session seam persistence issue has source-level tests; Windows/WPF and real-board acceptance, mixed/multi-group matcher provenance, missing gap duration, other unverified decoders and push session identity remain open. The owner reports startup without a board is fixed and has assigned the high-rate SPI issue to other agents. See [`CAPTURE_FORMATS.md`](CAPTURE_FORMATS.md), the LA audit, and the test queue. The historical cursor below is not a current completion claim.
 
 - **Historical report: Just Completed (Phase 1 — 100% Complete):**
   - **Step 1.1b (`R174.12` / `0.1.289` / `R282.289`):** Full STM32H743IIT6 silicon bench fix for Logic Analyzer — 13 real pins (`PH10 = TIM5_CH1` excluded and protected via `0xFFCF0000` mask), dead Port D (`PD2..PD7`) fixed across `la_captured_d` disarm latch + `DMAMUX1` dual-stream separation (`TIM4_UP` vs `TIM4_CH1`) + `0x0000FFF0` 2-bit GPIO mask + 32B D-Cache & 4-word FIFO bursts, exact `240 MHz` `TIM4` integer-divisor rate law (`10 kS/s .. 10/20 MS/s`) with Oscilloscope-style dual-selector & dual-slider bar, left-rail `H` (7) vs `D` (6) port badges, and `ENF_CMD_LOGIC_MAXPERF (0x20)` hardware + software quiesce.
@@ -227,6 +229,8 @@ Static check `App never references SciChart directly` enforces that **zero** fil
 ## 4. External Audit & Report Intake Log (Claude / GPT / Bench Logs)
 
 *Whenever the project owner shares a new external audit report (e.g., from Claude or GPT) or a Windows compiler/runtime/bench log, record it here, verify every claim against live source code before editing, and map verified items into Section 1.*
+
+**Owner decision 2026-10-27:** startup-before-board requirement is reported resolved; do not re-open it as the focus. High-frequency SPI is assigned to other agents, pending their report. Neither decision is proof of Windows, flash or real-board behavior for unrelated changes.
 
 | Date | Source Artifact | Scope / Summary | Adjudication Status | Mapped Round(s) |
 |---|---|---|---|---|

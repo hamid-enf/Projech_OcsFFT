@@ -74,14 +74,24 @@ def main():
     assert "HarvestEditor();" in logic
     assert "private const int LiveDecodeMaxSamples = 250000;" in logic
     assert "private const int LiveDecodeMaxRowsPerInstance = 8192;" in logic
-    assert "result.Rows.RemoveRange(0, result.Rows.Count - LiveDecodeMaxRowsPerInstance);" in logic
+    # Decoders can emit lanes out of order; the shared cap must sort first,
+    # then trim all three result collections by time, not insertion order.
+    assert "DecoderDisplayOrder.SortChronologically(result);" in logic
+    assert "DecoderDisplayOrder.KeepLatest(result, LiveDecodeMaxRowsPerInstance)" in logic
+    order = (ROOT / "OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/DecoderDisplayOrder.cs").read_text(encoding="utf-8-sig")
+    assert "Trim(result.Rows, count)" in order
+    assert "Trim(result.Annotations, count)" in order
+    assert "Trim(result.BitAnnotations, count)" in order
+    assert "list.RemoveRange(0, list.Count - count);" in order
     assert "ScheduleLiveAutoDecode();" in logic
-    assert "words = _liveRecord.LatestContiguous(LiveDecodeMaxSamples);" in logic
+    assert "words = _liveRecord.LatestContiguousWithGapContext(LiveDecodeMaxSamples, out liveSeams);" in logic
+    assert "LogicFilter.Apply(words, ChannelCatalog.DigitalInputCount," in logic
+    assert "SegmentStarts = liveSeams" in logic
     assert "now - _lastLiveDecodeScheduleMs < 500" in logic
     assert "OffsetDecoderResult(result, liveTimeOffset)" in logic
     assert "RebuildTimeline(timeline, liveSnapshot ? decodeCapture : null);" in logic
     assert "snapshotRate = _liveRate;" in logic
-    assert "new LogicCapture(words, snapshotRate, lanes)" in logic
+    assert "new LogicCapture(shown, snapshotRate, lanes)" in logic
     assert "liveTimeOffset = Math.Max(0.0, heldCount - words.Length) / snapshotRate;" in logic
     assert "new LogicCapture(words, _liveRate, lanes)" not in logic
     assert logic.count("if (actualRate > 0) _liveRate = (int)actualRate;") == 2
@@ -117,7 +127,7 @@ def main():
     paint = enc[enc.index("private void PaintEncoderPlanOnPreview(") : enc.index("private static string FormatDurationEngineering(")]
     assert "EncoderChart." in paint and "LaneChart" not in paint
     assert "EncoderChart.ShowCapture(chartWords, sampleRate);" in paint
-    assert "public bool HasCaptureData" in chart
+    # Separate charts no longer need the unused HasCaptureData property.
     assert "RebuildDecoderBandIndex(bands);" in chart
     assert "PrefixMaxEnd" in chart and "DecoderTextAt(lane, xSec)" in chart
     assert "Decode: " in chart and "scanned > 64" in chart

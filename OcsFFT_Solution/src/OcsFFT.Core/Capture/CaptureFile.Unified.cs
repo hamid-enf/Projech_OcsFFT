@@ -1,12 +1,12 @@
 ﻿// =====================================================================
 // ENF OcsFFT — Core / Capture / CaptureFile.Unified.cs
 // ---------------------------------------------------------------------------
-// Epoch 1.1: .enfcap SCHEMA v2 — the unified (mixed-signal) capture.
-// Same container as v1 (magic, header length, JSON header, payload,
-// FNV-1a-64 checksum, atomic save); the header's schema_version is 2 and
-// the payload carries N analog blocks (doubles, little-endian) followed
-// by M digital blocks (uints, little-endian), each block with its OWN
-// sample rate and count declared in the header.
+// Unified .enfcap: schema v2 for continuous captures; schema v3 when a
+// digital group has discontinuities. The payload holds analog blocks, then
+// digital word blocks, then (v3 only) one uint32 seam-index block per group.
+// Seam counts are mandatory v3 descriptors; checksum covers samples AND
+// seam indices. Older v2 readers refuse v3 instead of silently discarding
+// a boundary. Seams never invent a missing duration.
 //
 // Compatibility (the data-integrity rules of v1 carry over):
 //   * v1 files load transparently as one-channel captures ("CH1");
@@ -36,13 +36,17 @@ namespace Enf.OcsFFT.Core.Capture
         /// <summary>The unified (mixed-signal) schema this build writes.</summary>
         public const int UnifiedSchemaVersion = 2;
 
-        /// <summary>Honest payload ceiling for v2 files (1 GiB; keeps offsets in int range).</summary>
+        /// <summary>Version required when digital discontinuities are present.</summary>
+        public const int SegmentedUnifiedSchemaVersion = 3;
+
+        /// <summary>Honest payload ceiling for unified files (1 GiB; keeps offsets in int range).</summary>
         public const long MaxUnifiedPayloadBytes = 1024L * 1024 * 1024;
 
         // ------------------------------------------------------------------
         // Save (schema v2)
         // ------------------------------------------------------------------
-        /// <summary>Atomically save a unified capture as .enfcap schema v2.</summary>
+        /// <summary>Atomically save a unified capture. Continuous data uses
+        /// schema v2; a digital seam requires schema v3.</summary>
         public static void SaveUnified(string path, UnifiedCapture capture)
         {
             if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
@@ -53,6 +57,14 @@ namespace Enf.OcsFFT.Core.Capture
                 throw new ValidationError("Unified capture invalid: " + problem);
             }
 
+            bool segmented = false;
+            foreach (DigitalGroup group in capture.Digital)
+            {
+                if (group.SegmentStarts != null && group.SegmentStarts.Length > 0)
+                {
+                    segmented = true;
+                }
+            }
             long payloadLength = 0;
             foreach (AnalogChannel channel in capture.Analog)
             {
@@ -61,6 +73,10 @@ namespace Enf.OcsFFT.Core.Capture
             foreach (DigitalGroup group in capture.Digital)
             {
                 payloadLength += 4L * group.Words.Length;
+                if (segmented && group.SegmentStarts != null)
+                {
+                    payloadLength += 4L * group.SegmentStarts.Length;
+                }
             }
             if (payloadLength > MaxUnifiedPayloadBytes)
             {
@@ -81,10 +97,17 @@ namespace Enf.OcsFFT.Core.Capture
                 Buffer.BlockCopy(block, 0, payload, offset, block.Length);
                 offset += block.Length;
             }
+            if (segmented)
+            {
+                foreach (DigitalGroup group in capture.Digital)
+                {
+                    CaptureSegments.Write(group.SegmentStarts, payload, ref offset);
+                }
+            }
 
             var header = new Dictionary<string, object>
             {
-                { "schema_version", UnifiedSchemaVersion },
+                { "schema_version", segmented ? SegmentedUnifiedSchemaVersion : UnifiedSchemaVersion },
                 { "created_utc", capture.CreatedUtc.ToUniversalTime().ToString("o") },
                 { "source_type", capture.SourceType ?? "" },
                 { "source_params", capture.SourceParams ?? new Dictionary<string, object>() }
@@ -113,13 +136,18 @@ namespace Enf.OcsFFT.Core.Capture
             var digitalList = new List<object>();
             foreach (DigitalGroup group in capture.Digital)
             {
-                digitalList.Add(new Dictionary<string, object>
+                var descriptor = new Dictionary<string, object>
                 {
                     { "name", group.Name },
                     { "lane_count", group.LaneCount },
                     { "sample_count", (long)group.Words.Length },
                     { "sample_rate", group.SampleRateHz }
-                });
+                };
+                if (segmented)
+                {
+                    descriptor["segment_count"] = group.SegmentStarts == null ? 0 : group.SegmentStarts.Length;
+                }
+                digitalList.Add(descriptor);
             }
             header["digital"] = digitalList;
             if (capture.Annotations != null && capture.Annotations.Count > 0)
@@ -156,8 +184,8 @@ namespace Enf.OcsFFT.Core.Capture
         // Load (v2, with transparent v1)
         // ------------------------------------------------------------------
         /// <summary>
-        /// Load a .enfcap file: schema v2 loads natively; schema v1 loads
-        /// transparently as a one-channel capture. Everything else throws.
+        /// Load schema v2/v3 natively, or transparently wrap a v1 analog
+        /// capture. Unknown schemas are refused.
         /// </summary>
         public static UnifiedCapture LoadUnified(string path)
         {
@@ -190,11 +218,12 @@ namespace Enf.OcsFFT.Core.Capture
             {
                 return UnifiedCapture.FromAnalog(Load(path));   // v1: transparent
             }
-            if (version != UnifiedSchemaVersion)
+            if (version != UnifiedSchemaVersion && version != SegmentedUnifiedSchemaVersion)
             {
                 throw new InvalidDataException("Unsupported .enfcap schema version: " + version
-                    + " (this build reads v1 and v2).");
+                    + " (this build reads v1, v2 and v3).");
             }
+            bool segmented = version == SegmentedUnifiedSchemaVersion;
 
             string checksumFn = Dicts.AsString(header, "checksum_fn", "");
             if (checksumFn != "fnv1a64") throw Corrupt("unknown checksum function: " + checksumFn);
@@ -251,7 +280,8 @@ namespace Enf.OcsFFT.Core.Capture
                 {
                     var entry = item as IDictionary<string, object>;
                     if (entry == null) throw Corrupt("analog channel descriptor is not an object");
-                    int count = Dicts.AsInt(entry, "sample_count", -1);
+                    int count = segmented ? CaptureSegments.RequiredSampleCount(entry, "sample_count")
+                        : Dicts.AsInt(entry, "sample_count", -1);
                     if (count < 0) throw Corrupt("analog channel declares a negative sample count");
                     expectedLength += 8L * count;
                     analogEntries.Add(entry);
@@ -265,9 +295,14 @@ namespace Enf.OcsFFT.Core.Capture
                 {
                     var entry = item as IDictionary<string, object>;
                     if (entry == null) throw Corrupt("digital group descriptor is not an object");
-                    int count = Dicts.AsInt(entry, "sample_count", -1);
+                    int count = segmented ? CaptureSegments.RequiredSampleCount(entry, "sample_count")
+                        : Dicts.AsInt(entry, "sample_count", -1);
                     if (count < 0) throw Corrupt("digital group declares a negative sample count");
                     expectedLength += 4L * count;
+                    if (segmented)
+                    {
+                        expectedLength += 4L * CaptureSegments.RequiredCount(entry, count);
+                    }
                     digitalEntries.Add(entry);
                 }
             }
@@ -314,6 +349,18 @@ namespace Enf.OcsFFT.Core.Capture
                 group.Words = WordsFromLittleEndianBytes(block, count);
                 capture.Digital.Add(group);
                 offset += 4 * count;
+            }
+            if (segmented)
+            {
+                for (int i = 0; i < digitalEntries.Count; i++)
+                {
+                    DigitalGroup group = capture.Digital[i];
+                    int count = CaptureSegments.RequiredCount(digitalEntries[i], group.Words.Length);
+                    // Read from the full file at the checksum-verified payload offset.
+                    int absolute = payloadBase + offset;
+                    group.SegmentStarts = CaptureSegments.Read(all, ref absolute, count, group.Words.Length);
+                    offset += 4 * count;
+                }
             }
 
             capture.Annotations = CaptureAnnotations.FromDict(Dicts.Get(header, "annotations"));

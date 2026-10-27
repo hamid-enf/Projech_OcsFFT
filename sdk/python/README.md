@@ -24,6 +24,10 @@ cap.times()           # [0.0, 1e-5, …] time axis
 cap.numpy()           # np.float64 array (needs numpy)
 cap.annotations       # {"points": [{"t":…, "label":…}], "regions": […]}
 
+mixed = enf.read_unified("capture.enfcap")   # v1, v2 or segmented v3
+la = mixed.group("LA")
+la.segment_starts     # sample indices where continuity is unknown
+
 session = enf.read_session("run.enfsession")
 session.name, session.app_tag, session.config, session.results
 cap0 = session.captures[0]
@@ -37,7 +41,7 @@ CLI inspection:
 python -m enf FILE [FILE …]
 ```
 
-## File formats (schema 1)
+## File formats
 
 ```
 .enfcap     [7-byte magic "ENFCAP1"][4-byte LE header length]
@@ -46,6 +50,19 @@ python -m enf FILE [FILE …]
             [JSON header][payload: every channel's float64s,
              captures in order, channels in order]
 ```
+
+Unified `.enfcap` v2 holds analog and digital groups. A capture with digital
+discontinuities uses v3: analog blocks, digital word blocks, then a
+little-endian `uint32` segment-index block per digital group. Each group
+has a required integer `segment_count` descriptor. Both the words and seam
+indices are covered by the payload checksum. Continuous captures still use
+v2. Old readers reject v3 rather than silently joining data across a gap.
+
+A segment start marks unknown continuity; it does **not** give the number
+of lost samples or reconstruct elapsed time. The SDK duration and time axes
+for such a record describe the compressed stored-sample grid only. Files
+written by older versions after discarding their seam metadata cannot recover
+that information automatically.
 
 Integrity (identical to the C# engine — Core/Capture/CaptureFile.cs,
 SessionFile.cs): the FNV-1a 64 payload checksum is ALWAYS verified;
@@ -65,9 +82,11 @@ mirror of the container.
 
 ## Scope (honest)
 
-* v1 reads `.enfcap` (schema 1) and `.enfsession` (schema 1).
-* Unified v2 captures (mixed analog+digital, e.g. `mixed_2ch.enfcap`) are
-  the next SDK increment.
+* `read_capture` reads analog `.enfcap` v1; `read_unified` reads unified
+  v2/v3 and transparently wraps v1. `read_session` reads `.enfsession` v1.
+* Segment indices are available as `DigitalGroup.segment_starts`. This
+  does not by itself establish event-to-group provenance for matching in a
+  mixed or multi-group capture.
 * MATLAB lands via the MAT export (roadmap 3.5), not this SDK.
 * Large payloads: checksum verification is a sequential pass (seconds for
   very large files) — deliberate: no silent data loss.
