@@ -13,7 +13,9 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — R193/R194 Logic Analyzer acceptance (2026-10-27; Windows + optional hardware)
+> **به‌روزرسانی نشست فعلی ۲۰۲۶-۱۰-۲۷:** کارت‌های جاری LA-A1 تا LA-A6 در [`TEST_QUEUE.md`](TEST_QUEUE.md) قرار دارند و جایگزین کارت زیرند. وضعیت انتقال تغییرات شاخهٔ فعلی را از git و اثرانگشت کارت LA-A1 بررسی کنید؛ دستور pull شاخهٔ قبلی در کارت تاریخی زیر دستور این نشست نیست. اصلاح firmware فقط در host stub آزموده شده و ARM build/flash انجام نشده است. گزارش: [`LOGIC_ANALYZER_AUDIT_2026-10-27.md`](LOGIC_ANALYZER_AUDIT_2026-10-27.md).
+
+## Previous card — R193/R194 Logic Analyzer acceptance (historical; superseded)
 
 **Purpose:** validate the latest frequency diagnostics, SPI fast-rate regression and protocol-aware decoder guides. This card does not claim a hardware defect is fixed; the actual SPI issue and acquisition integrity are still open.
 

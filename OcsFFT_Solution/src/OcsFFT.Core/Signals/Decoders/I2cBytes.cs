@@ -8,16 +8,17 @@
 // core now serves every I2C-level protocol — the one-truth rule: the bytes
 // an SMBus transaction is judged on are the SAME bytes the I2C view shows.
 //
-// The algorithm is the shipped I2cDecoder.Decode walk verbatim (its
-// mirror63-verified semantics, unchanged): START/RESTART = SDA falls while
-// SCL is high; STOP = SDA rises while SCL is high; data bits sampled at
-// SCL rising edges, MSB-first; the 9th clock of a byte is ACK (low = ACK).
-// I2cDecoder now formats its rows FROM these items — the existing I2C
-// self-tests are the byte-identical regression net.
+// The shared walk recognises START/RESTART = SDA falls while SCL is high;
+// STOP = SDA rises while SCL is high; data bits are sampled in SCL high
+// phases, MSB-first; the 9th clock of a byte is ACK (low = ACK).
+// I2cDecoder formats its rows FROM these items, and SMBus groups the same
+// items into transactions. Capture discontinuities reset the walk: no
+// transition is inferred across a gap, and decoding resumes at a START
+// observed entirely in the next continuous segment.
 //
-// Honesty rules (unchanged):
-//   * a partial byte (fewer than 9 clocks at the capture end) is never
-//     invented — extraction simply stops contributing it;
+// Honesty rules:
+//   * a partial byte (fewer than 9 clocks at the capture end or a gap) is
+//     never invented — extraction simply stops contributing it;
 //   * data-level problems are FLAGS on the items (Acked false = NACK);
 //   * argument problems (null capture, lanes outside the capture) throw:
 //     programmer error, checked by the callers before decoding.
@@ -90,6 +91,11 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             }
 
             int n = capture.SampleCount;
+            int[] seams = LogicFilter.BuildSeamIndexArray(n, capture.SegmentLength,
+                capture.SegmentOffset, capture.SegmentStarts);
+            int seamIndex = 0;
+            int segmentStart = 0;
+            int segmentEnd = seams.Length > 0 ? seams[0] : n;
             var items = new List<I2cItem>();
             bool inTransaction = false;
             bool isFirstByte = false;
@@ -100,6 +106,20 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             int i = 1;
             while (i < n)
             {
+                if (i >= segmentEnd)
+                {
+                    // A gap has no observed transition: discard a partial
+                    // byte and wait for a new START within the next segment.
+                    segmentStart = segmentEnd;
+                    seamIndex++;
+                    segmentEnd = seamIndex < seams.Length ? seams[seamIndex] : n;
+                    inTransaction = false;
+                    isFirstByte = false;
+                    bitCount = 0;
+                    value = 0;
+                    i = segmentStart + 1;
+                    continue;
+                }
                 bool sclBothHigh = capture.Level(scl, i - 1) == 1
                     && capture.Level(scl, i) == 1;
                 bool sdaFalls = capture.Level(sda, i - 1) == 1
@@ -122,8 +142,8 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 // condition on the settling transition and KILLED the
                 // whole transaction.
                 bool sclPaused = sclBothHigh
-                    && ((i >= 2 && capture.Level(scl, i - 2) == 1)
-                        || (i + 2 < n && capture.Level(scl, i + 1) == 1
+                    && ((i >= segmentStart + 2 && capture.Level(scl, i - 2) == 1)
+                        || (i + 2 < segmentEnd && capture.Level(scl, i + 1) == 1
                             && capture.Level(scl, i + 2) == 1));
                 if (sclPaused && sdaFalls)          // START / RESTART
                 {
@@ -165,7 +185,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     // constant phase reads its centre, exactly as
                     // R105 shaped it.
                     int highEnd = i;
-                    while (highEnd + 1 < n && capture.Level(scl, highEnd + 1) == 1)
+                    while (highEnd + 1 < segmentEnd && capture.Level(scl, highEnd + 1) == 1)
                     {
                         highEnd++;
                     }
@@ -177,7 +197,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                             segStart = j;
                         }
                     }
-                    int sampleAt = (highEnd == n - 1 && segStart > i)
+                    int sampleAt = (highEnd == segmentEnd - 1 && segStart > i)
                         ? i + (segStart - 1 - i) / 2
                         : segStart + (highEnd - segStart) / 2;
                     int bit = capture.Level(sda, sampleAt);
@@ -210,6 +230,15 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             if (capture == null || items == null || result == null) return;
             const int MaxBitAnnotations = 8192;
             double fs = capture.SampleRateHz;
+            int[] seams = LogicFilter.BuildSeamIndexArray(capture.SampleCount,
+                capture.SegmentLength, capture.SegmentOffset, capture.SegmentStarts);
+            if (seams.Length > 0)
+            {
+                result.Warnings.Add("I2C/SMBus capture has discontinuities: byte extraction resets "
+                    + "at each gap and resumes at an observed START. Partial bytes or SMBus "
+                    + "transactions may be omitted; missing samples cannot be verified.");
+            }
+            int omitted = 0;
             for (int b = 0; b < items.Count && result.BitAnnotations.Count < MaxBitAnnotations; b++)
             {
                 I2cItem item = items[b];
@@ -217,15 +246,19 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     || item.StartSample >= capture.SampleCount) continue;
                 var risingEdges = new List<int>(9);
                 int start = (int)item.StartSample;
-                if (start > 0 && capture.Level(scl, start - 1) == 0
+                int segmentStart, segmentEnd;
+                LogicFilter.SegmentBoundsAt(capture.SampleCount, start, seams,
+                    out segmentStart, out segmentEnd);
+                if (item.EndSample > segmentEnd) { omitted++; continue; }
+                if (start > segmentStart && capture.Level(scl, start - 1) == 0
                     && capture.Level(scl, start) == 1) risingEdges.Add(start);
-                for (int i = start + 1; i < capture.SampleCount && risingEdges.Count < 9; i++)
+                for (int i = start + 1; i < segmentEnd && risingEdges.Count < 9; i++)
                 {
                     if (capture.Level(scl, i - 1) == 0 && capture.Level(scl, i) == 1)
                         risingEdges.Add(i);
                 }
-                if (risingEdges.Count != 9) continue;
-                for (int bit = 0; bit < 8; bit++)
+                if (risingEdges.Count != 9) { omitted++; continue; }
+                for (int bit = 0; bit < 8 && result.BitAnnotations.Count < MaxBitAnnotations; bit++)
                 {
                     int value = (item.Value >> (7 - bit)) & 1;
                     result.BitAnnotations.Add(new DecoderAnnotation(
@@ -233,20 +266,31 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                         "b" + (7 - bit) + "=" + value, 1));
                 }
                 int ackStart = risingEdges[8];
-                int ackEnd = Math.Min(capture.SampleCount, (int)Math.Ceiling(item.EndSample));
-                for (int i = ackStart + 1; i < capture.SampleCount; i++)
+                int ackEnd = -1;
+                for (int i = ackStart + 1; i < segmentEnd; i++)
                 {
                     if (capture.Level(scl, i - 1) == 1 && capture.Level(scl, i) == 0)
                     {
                         ackEnd = i;
                         break;
                     }
+                    // A bus condition while SCL is held high can end the
+                    // transaction before the next clock. Do not stretch ACK
+                    // to a later transaction's falling edge.
+                    if (capture.Level(scl, i - 1) == 1 && capture.Level(scl, i) == 1
+                        && capture.Level(sda, i - 1) != capture.Level(sda, i)) break;
                     if (capture.Level(scl, i - 1) == 0 && capture.Level(scl, i) == 1)
                         break;
                 }
                 if (ackEnd > ackStart && result.BitAnnotations.Count < MaxBitAnnotations)
                     result.BitAnnotations.Add(new DecoderAnnotation(ackStart / fs,
                         ackEnd / fs, sda, item.Acked ? "ACK=0" : "NACK=1", 1));
+                else if (ackEnd < 0) omitted++;
+            }
+            if (omitted > 0)
+            {
+                result.Warnings.Add("I2C bit-cell guide(s) omitted because clock boundaries "
+                    + "were not observed in one continuous segment; decoded rows are unaffected.");
             }
             if (result.BitAnnotations.Count >= MaxBitAnnotations)
                 result.Warnings.Add("I2C bit-cell chart guides are capped at "

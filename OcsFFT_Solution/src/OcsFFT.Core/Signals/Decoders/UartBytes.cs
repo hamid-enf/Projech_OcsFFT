@@ -7,17 +7,16 @@
 // serves every serial-framed protocol - the one-truth rule: the bytes a
 // protocol decoder frames are the SAME bytes the UART view shows.
 //
-// The algorithm is the shipped UartDecoder.DecodeLane verbatim (its
-// mirror62-verified semantics, unchanged): start-candidate scan (a 1->0
-// transition on the idle-high line), CENTRE-OF-BIT sampling, an optional
-// parity bit, 1..2 stop bits, and the exact resume positions (after a
-// clean frame: the frame end; after a framing error: one sample past the
-// last data/parity bit). UartDecoder now formats its rows FROM these
-// items - the existing UART tests are the byte-identical regression net.
+// The shared walk scans for a 1->0 start candidate, samples near bit
+// centres with optional parity and 1..2 stop bits, and resumes after the
+// frame or framing error. It never samples or infers an edge across a
+// capture discontinuity. After a gap, the general UART path requires an
+// observed frame-time of idle-high before trying another start. A protocol
+// with its own observed break can supply a stronger independent anchor.
 //
-// Honesty rules (unchanged):
-//   * a frame whose bits run off the capture end is NOT invented -
-//     extraction stops at the last complete frame;
+// Honesty rules:
+//   * a frame whose required bit centres run off a continuous segment is
+//     NOT invented - extraction continues in the next segment;
 //   * data-level problems are FLAGS on the items (StopHigh false = the
 //     stop bit was low; ParityBit != WantParity = a parity mismatch) -
 //     never thrown, never silently dropped;
@@ -66,10 +65,11 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         /// <summary>R105 (S17b-04, his V2 audit): a THREE-SAMPLE majority
         /// around a bit's centre — a single centre sample reads a glitch
         /// AT the centre as data. The centre wins a tie (it is the bit's
-        /// canonical position); a voter outside the capture is skipped.
-        /// At d = 0 (spb &lt; 4) this is exactly the old single-sample
-        /// read.</summary>
-        private static int SampleBit(LogicCapture capture, int lane, long centre, int d)
+        /// canonical position); a voter outside the continuous segment is
+        /// skipped. At d = 0 (spb &lt; 4) this is exactly the old
+        /// single-sample read.</summary>
+        private static int SampleBit(LogicCapture capture, int lane, long centre, int d,
+            int segmentStart, int segmentEnd)
         {
             if (d <= 0)
             {
@@ -77,14 +77,14 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             }
             int ones = 0;
             int votes = 0;
-            if (centre - d >= 0)
+            if (centre - d >= segmentStart)
             {
                 votes++;
                 if (capture.Level(lane, (int)(centre - d)) == 1) ones++;
             }
             votes++;
             if (capture.Level(lane, (int)centre) == 1) ones++;
-            if (centre + d < capture.SampleCount)
+            if (centre + d < segmentEnd)
             {
                 votes++;
                 if (capture.Level(lane, (int)(centre + d)) == 1) ones++;
@@ -95,10 +95,25 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         }
 
         /// <summary>Extract every UART frame on one lane as byte items.
-        /// Data-level problems are flags on the items; incomplete frames
-        /// (running off the capture end) are not invented.</summary>
+        /// Data-level problems are flags on the items; frames whose required
+        /// samples fall outside one continuous segment are not invented.</summary>
         public static List<UartByte> Extract(LogicCapture capture, int lane,
             long baud, int dataBits, int stopBits, string parity)
+        {
+            return ExtractCore(capture, lane, baud, dataBits, stopBits, parity, true);
+        }
+
+        // Only a caller that independently requires an observed break in the
+        // same segment may use this path. LIN bounds every framed byte to
+        // such a break; arbitrary candidates outside those frames are ignored.
+        internal static List<UartByte> ExtractForBreakDelimitedProtocol(LogicCapture capture,
+            int lane, long baud, int dataBits, int stopBits, string parity)
+        {
+            return ExtractCore(capture, lane, baud, dataBits, stopBits, parity, false);
+        }
+
+        private static List<UartByte> ExtractCore(LogicCapture capture, int lane,
+            long baud, int dataBits, int stopBits, string parity, bool requireIdleAfterGap)
         {
             if (capture == null) throw new ArgumentNullException("capture");
             if (lane < 0 || lane >= capture.LaneCount)
@@ -136,12 +151,31 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             int voteD = (int)Math.Floor(spb / 4.0);
 
             int n = capture.SampleCount;
+            int[] seams = LogicFilter.BuildSeamIndexArray(n, capture.SegmentLength,
+                capture.SegmentOffset, capture.SegmentStarts);
+            int seamIndex = 0;
+            int segmentStart = 0;
+            int segmentEnd = seams.Length > 0 ? seams[0] : n;
             bool hasParity = parity != "none";
+            double frameSamples = (1 + dataBits + (hasParity ? 1 : 0) + stopBits) * spb;
+            long idleSamples = frameSamples >= n ? (long)n + 1 : (long)Math.Ceiling(frameSamples);
+            bool waitingForIdle = false;
             var items = new List<UartByte>();
 
             int s = 1;
             while (s < n)
             {
+                if (s >= segmentEnd)
+                {
+                    segmentStart = segmentEnd;
+                    seamIndex++;
+                    segmentEnd = seamIndex < seams.Length ? seams[seamIndex] : n;
+                    waitingForIdle = requireIdleAfterGap;
+                    // The samples on opposite sides of the gap are not an
+                    // observed edge; scan from within the new segment.
+                    s = segmentStart + 1;
+                    continue;
+                }
                 // A start candidate is a 1 -> 0 transition (idle-high line).
                 if (capture.Level(lane, s - 1) != 1 || capture.Level(lane, s) != 0)
                 {
@@ -149,10 +183,15 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     continue;
                 }
                 int start = s;
+                if (waitingForIdle && !ObservedIdleBefore(capture, lane, start, segmentStart, idleSamples))
+                {
+                    s++;
+                    continue;
+                }
 
                 // Centre of the start bit; if it is high this was a glitch.
                 long centre = (long)Math.Floor(start + 0.5 * spb + 0.5);
-                if (centre >= n) break;
+                if (centre >= segmentEnd) { s = segmentEnd; continue; }
                 if (capture.Level(lane, (int)centre) != 0)
                 {
                     s++;
@@ -164,17 +203,17 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 for (int k = 0; k < dataBits; k++)
                 {
                     long idx = (long)Math.Floor(start + (1.5 + k) * spb + 0.5);
-                    if (idx >= n) { incomplete = true; break; }
-                    if (SampleBit(capture, lane, idx, voteD) == 1) value |= 1 << k;
+                    if (idx >= segmentEnd) { incomplete = true; break; }
+                    if (SampleBit(capture, lane, idx, voteD, segmentStart, segmentEnd) == 1) value |= 1 << k;
                 }
-                if (incomplete) break;   // frame runs off the capture end
+                if (incomplete) { s = segmentEnd; continue; }
 
                 int parityBit = -1;
                 if (hasParity)
                 {
                     long pidx = (long)Math.Floor(start + (1.5 + dataBits) * spb + 0.5);
-                    if (pidx >= n) break;
-                    parityBit = SampleBit(capture, lane, pidx, voteD);
+                    if (pidx >= segmentEnd) { s = segmentEnd; continue; }
+                    parityBit = SampleBit(capture, lane, pidx, voteD, segmentStart, segmentEnd);
                 }
 
                 double baseOffset = 1.5 + dataBits + (hasParity ? 1 : 0);
@@ -183,17 +222,17 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 for (int j = 0; j < stopBits; j++)
                 {
                     long sidx = (long)Math.Floor(start + (baseOffset + j) * spb + 0.5);
-                    if (sidx >= n) { stopComplete = false; break; }
-                    if (SampleBit(capture, lane, sidx, voteD) != 1) stopHigh = false;
+                    if (sidx >= segmentEnd) { stopComplete = false; break; }
+                    if (SampleBit(capture, lane, sidx, voteD, segmentStart, segmentEnd) != 1) stopHigh = false;
                 }
-                if (!stopComplete) break;
+                if (!stopComplete) { s = segmentEnd; continue; }
 
                 double frameEnd = start
                     + (1 + dataBits + (hasParity ? 1 : 0) + stopBits) * spb;
-                // R89: the guards verify bit CENTRES inside the capture, so a
-                // fully verified frame can still nominally end half a bit
-                // beyond the final sample - the declared span stays inside.
-                if (frameEnd > n) frameEnd = n;
+                // R89 accepts the observed stop centre even when the
+                // nominal end extends beyond the record. The same clipping
+                // applies at a gap; the span cannot cross a discontinuity.
+                if (frameEnd > segmentEnd) frameEnd = segmentEnd;
 
                 int want = -1;
                 if (hasParity)
@@ -207,6 +246,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 }
                 items.Add(new UartByte(value, start, frameEnd, stopHigh,
                     parityBit, want));
+                if (stopHigh) waitingForIdle = false;
 
                 long resume;
                 if (stopHigh)
@@ -218,13 +258,40 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     resume = (long)Math.Floor(
                         start + (1 + dataBits + (hasParity ? 1 : 0)) * spb) + 1;
                 }
-                if (resume > n) resume = n;
+                if (resume > segmentEnd) resume = segmentEnd;
                 s = (int)resume;
             }
             return items;
         }
 
-        /// <summary>Add exact asynchronous UART start/data/parity/stop cells to
+        private static bool ObservedIdleBefore(LogicCapture capture, int lane,
+            int start, int segmentStart, long requiredSamples)
+        {
+            if ((long)start - segmentStart < requiredSamples) return false;
+            int first = (int)(start - requiredSamples);
+            for (int sample = first; sample < start; sample++)
+            {
+                if (capture.Level(lane, sample) != 1) return false;
+            }
+            return true;
+        }
+
+        /// <summary>Warn once per result when a UART-based protocol has
+        /// missing samples. A later falling edge cannot by itself prove that
+        /// the preceding line state was a real idle/stop bit.</summary>
+        internal static void AddDiscontinuityWarning(LogicCapture capture, DecoderResult result)
+        {
+            if (capture == null || result == null) return;
+            int[] seams = LogicFilter.BuildSeamIndexArray(capture.SampleCount,
+                capture.SegmentLength, capture.SegmentOffset, capture.SegmentStarts);
+            if (seams.Length == 0 || result.Warnings.Exists(delegate(string warning)
+                { return warning.StartsWith("UART-based capture has discontinuities:", StringComparison.Ordinal); })) return;
+            result.Warnings.Add("UART-based capture has discontinuities: sampling does not cross gaps. "
+                + "After a gap UART/Modbus waits for a full frame time of observed idle-high; LIN uses "
+                + "its observed BREAK. Partial frames or continuous traffic may be omitted; missing samples remain unknown.");
+        }
+
+        /// <summary>Add asynchronous UART start/data/parity/stop cells to
         /// the visualization stream. This is shared by UART, Modbus and LIN so
         /// their chart badges use the same byte extraction and bit timing.</summary>
         public static void AddBitAnnotations(LogicCapture capture, int lane, long baud,
@@ -232,39 +299,52 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             DecoderResult result)
         {
             if (capture == null || result == null || items == null || baud <= 0) return;
+            AddDiscontinuityWarning(capture, result);
             const int MaxBitAnnotations = 8192;
             double fs = capture.SampleRateHz;
             double samplesPerBit = fs / baud;
+            int voteD = (int)Math.Floor(samplesPerBit / 4.0);
             bool hasParity = parity != "none";
+            int[] seams = LogicFilter.BuildSeamIndexArray(capture.SampleCount,
+                capture.SegmentLength, capture.SegmentOffset, capture.SegmentStarts);
             for (int i = 0; i < items.Count && result.BitAnnotations.Count < MaxBitAnnotations; i++)
             {
                 UartByte item = items[i];
+                if (item.StartSample < 0 || item.StartSample >= capture.SampleCount) continue;
+                int segmentStart, segmentEnd;
+                LogicFilter.SegmentBoundsAt(capture.SampleCount, (int)item.StartSample, seams,
+                    out segmentStart, out segmentEnd);
+                double frameEnd = Math.Min(item.EndSample, segmentEnd);
                 double start = item.StartSample;
-                AddBitAnnotation(result, lane, start, start + samplesPerBit, "S=0", fs, item.EndSample);
+                AddBitAnnotation(result, lane, start, start + samplesPerBit, "S=0", fs, frameEnd);
                 for (int bit = 0; bit < dataBits; bit++)
                 {
                     int value = (item.Value >> bit) & 1;
                     double cellStart = start + (1 + bit) * samplesPerBit;
                     AddBitAnnotation(result, lane, cellStart, cellStart + samplesPerBit,
                         "b" + bit.ToString(CultureInfo.InvariantCulture) + "="
-                            + value.ToString(CultureInfo.InvariantCulture), fs, item.EndSample);
+                            + value.ToString(CultureInfo.InvariantCulture), fs, frameEnd);
                 }
                 double nextCell = start + (1 + dataBits) * samplesPerBit;
                 if (hasParity)
                 {
                     AddBitAnnotation(result, lane, nextCell, nextCell + samplesPerBit,
-                        "P=" + item.ParityBit.ToString(CultureInfo.InvariantCulture), fs, item.EndSample);
+                        "P=" + item.ParityBit.ToString(CultureInfo.InvariantCulture), fs, frameEnd);
                     nextCell += samplesPerBit;
                 }
                 for (int stop = 0; stop < stopBits; stop++)
                 {
                     double cellStart = nextCell + stop * samplesPerBit;
-                    long center = (long)Math.Floor(cellStart + 0.5 * samplesPerBit + 0.5);
-                    int stopValue = center >= 0 && center < capture.SampleCount
-                        ? capture.Level(lane, (int)center) : (item.StopHigh ? 1 : 0);
+                    // Use exactly the extraction centre and vote for each stop
+                    // bit; a single centre glitch must not contradict the row.
+                    double stopOffset = 1.5 + dataBits + (hasParity ? 1 : 0) + stop;
+                    long center = (long)Math.Floor(start + stopOffset * samplesPerBit + 0.5);
+                    int stopValue = center >= segmentStart && center < segmentEnd
+                        ? SampleBit(capture, lane, center, voteD, segmentStart, segmentEnd)
+                        : (item.StopHigh ? 1 : 0);
                     AddBitAnnotation(result, lane, cellStart, cellStart + samplesPerBit,
                         "STOP" + (stop + 1).ToString(CultureInfo.InvariantCulture) + "="
-                            + stopValue.ToString(CultureInfo.InvariantCulture), fs, item.EndSample);
+                            + stopValue.ToString(CultureInfo.InvariantCulture), fs, frameEnd);
                 }
             }
             if (result.BitAnnotations.Count >= MaxBitAnnotations

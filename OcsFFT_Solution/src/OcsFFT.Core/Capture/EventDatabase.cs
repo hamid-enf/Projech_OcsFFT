@@ -36,6 +36,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Enf.OcsFFT.Core.Signals;
 
 namespace Enf.OcsFFT.Core.Capture
 {
@@ -50,11 +51,13 @@ namespace Enf.OcsFFT.Core.Capture
         private readonly Dictionary<string, List<CaptureEvent>> _bySource;
         private readonly Dictionary<int, List<CaptureEvent>> _byLane;
         private readonly Dictionary<int, List<CaptureEvent>> _byChannel;
+        private readonly double[] _singleGroupDiscontinuities;
 
         /// <summary>Index a capture: its events + its annotations (as virtual events).</summary>
         public EventDatabase(UnifiedCapture capture)
         {
             if (capture == null) throw new ArgumentNullException("capture");
+            _singleGroupDiscontinuities = SingleGroupDiscontinuities(capture);
             _events = new List<CaptureEvent>();
             int refusedStarts = 0;   // R101 (S17a3-06): the birth door's counter
             if (capture.Events != null)
@@ -151,6 +154,36 @@ namespace Enf.OcsFFT.Core.Capture
                 if (entry.Lane >= 0) AddIndex(_byLane, entry.Lane, entry);
                 if (entry.Channel >= 0) AddIndex(_byChannel, entry.Channel, entry);
             }
+        }
+
+        // A decode event does not identify its source group. The single
+        // digital-only group case is unambiguous; mixed/multiple groups need
+        // explicit per-event provenance before applying a seam to a stream.
+        private static double[] SingleGroupDiscontinuities(UnifiedCapture capture)
+        {
+            if (capture.Digital == null || capture.Digital.Count != 1
+                || (capture.Analog != null && capture.Analog.Count > 0)) return new double[0];
+            DigitalGroup group = capture.Digital[0];
+            if (group == null || group.Words == null || group.SegmentStarts == null
+                || group.SampleRateHz <= 0 || double.IsNaN(group.SampleRateHz)
+                || double.IsInfinity(group.SampleRateHz)) return new double[0];
+            int[] seams = LogicFilter.BuildSeamIndexArray(group.Words.Length, 0, 0, group.SegmentStarts);
+            var times = new double[seams.Length];
+            for (int i = 0; i < seams.Length; i++) times[i] = seams[i] / group.SampleRateHz;
+            return times;
+        }
+
+        // True for a seam in (start, end] or (start, end). The distinction
+        // lets a byte END exactly at a seam but not JOIN a following byte
+        // whose start is that seam.
+        internal bool HasDiscontinuity(double start, double end, bool includeEnd)
+        {
+            if (_singleGroupDiscontinuities.Length == 0 || end <= start) return false;
+            int index = Array.BinarySearch(_singleGroupDiscontinuities, start);
+            index = index >= 0 ? index + 1 : ~index;
+            if (index >= _singleGroupDiscontinuities.Length) return false;
+            return includeEnd ? _singleGroupDiscontinuities[index] <= end
+                : _singleGroupDiscontinuities[index] < end;
         }
 
         /// <summary>Total indexed events (stored events + virtual annotations).</summary>

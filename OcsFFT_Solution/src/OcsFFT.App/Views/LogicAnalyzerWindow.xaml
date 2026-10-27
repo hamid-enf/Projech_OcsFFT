@@ -349,9 +349,9 @@
                     <Button x:Name="DetectButton" Content="Detect protocol" MinWidth="120" Margin="8,0,0,0" Click="OnDetectProtocol"
                             ToolTip="Guess the protocol and the lanes from the capture itself (PWM · I2C · SPI · UART, ranked by evidence) and configure the decoder accordingly — pin map, and the baud for UART. No recognition below the evidence gates: an unknown capture returns nothing rather than a fabricated guess." />
                     <Button x:Name="RecordCsvButton" Content="Record CSV…" MinWidth="108" Margin="6,0,0,0" Click="OnExportRecordCsv"
-                            ToolTip="Write the RAW record as CSV: one row per CHANGE (lossless, small) plus a header naming the rate, the sample count and every lane. For a uniform grid hold Shift when clicking." />
+                            ToolTip="Export the displayed capture as CSV. Active filters may have changed samples; gap markers are not saved. Default: one row per change. Hold Shift for a downsampled uniform grid." />
                     <Button x:Name="ExportVcdButton" Content="VCD…" MinWidth="72" Margin="6,0,0,0" Click="OnExportVcd"
-                            ToolTip="Write the capture as a Value Change Dump (.vcd) — opens in GTKWave, Icarus, ModelSim and Vivado (the FPGA path)." />
+                            ToolTip="Export the displayed capture as VCD for GTKWave or Vivado. Active filters may have changed samples; gap markers are not saved." />
                     <Button x:Name="ArmDecodeButton" Content="Go to decode match" MinWidth="132" Margin="6,0,0,0" Click="OnGoToDecodeMatch"
                             ToolTip="Post-capture arm: decode the record with the ACTIVE decoder and jump the view to the first row matching the decode filter (leave the filter empty for the first row of any kind). The record is already in memory, so nothing is lost — this is not a hardware trigger and does not pretend to be one." />
                     <Button x:Name="CheckDecodersButton" Content="Check decoders" MinWidth="116" Margin="6,0,0,0" Click="OnCheckDecoders"
@@ -359,9 +359,9 @@
                     <Rectangle Width="1" Height="18" Margin="10,0,6,0" VerticalAlignment="Center"
                                Fill="{DynamicResource Brush.Border}" />
                     <Button x:Name="SaveSessionButton" Content="Save session…" MinWidth="104" Click="OnSaveLaSession"
-                            ToolTip="R180 (L9): save the capture + the decoder setup as one .enfla file — load it back and everything is restored (the .enfsession house style, digital edition)." />
+                            ToolTip="Save the displayed capture and decoder setup as .enfla. Active filters may have changed samples; gap markers are not saved." />
                     <Button x:Name="OpenSessionButton" Content="Open session…" MinWidth="104" Margin="6,0,0,0" Click="OnOpenLaSession"
-                            ToolTip="Load a .enfla session — the capture, the lanes, the sample rate and the decoder setup come back (checksum-verified, strict)." />
+                            ToolTip="Load a .enfla session with its sample payload, rate and decoder setup. The payload checksum is verified; gap markers are not restored." />
                 </WrapPanel>
             </Grid>
         </GroupBox>

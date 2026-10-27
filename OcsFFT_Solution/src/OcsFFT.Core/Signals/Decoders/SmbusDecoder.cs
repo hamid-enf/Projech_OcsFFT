@@ -153,8 +153,20 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             // protocols are one transaction across the repeated start).
             var transactions = new List<Transaction>();
             Transaction current = null;
+            int[] seams = LogicFilter.BuildSeamIndexArray(capture.SampleCount,
+                capture.SegmentLength, capture.SegmentOffset, capture.SegmentStarts);
+            int seamIndex = 0;
             foreach (I2cItem item in items)
             {
+                long itemStart = item.Kind == I2cItem.KindByte
+                    ? item.StartSample : item.ConditionSample;
+                while (seamIndex < seams.Length && itemStart >= seams[seamIndex])
+                {
+                    // A partial SMBus transaction cannot be judged across a
+                    // gap, even when completed I2C bytes preceded the gap.
+                    current = null;
+                    seamIndex++;
+                }
                 if (item.Kind == I2cItem.KindStart)
                 {
                     if (current != null)
@@ -190,7 +202,9 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     }
                 }
             }
-            if (current != null)
+            // There may be no item after the last gap to trigger the loop
+            // above; an open transaction from before that gap is incomplete.
+            if (current != null && seamIndex == seams.Length)
             {
                 transactions.Add(current);
             }

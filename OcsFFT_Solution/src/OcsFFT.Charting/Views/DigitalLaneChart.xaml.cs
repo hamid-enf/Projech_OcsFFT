@@ -118,6 +118,8 @@ namespace Enf.OcsFFT.Charting.Views
         private int _segmentLength;
         private int _segmentOffset;
         private int[] _segmentStarts;
+        private int[] _chartSeamCache;
+        private int _chartSeamCacheSamples = -1;
         // R237: the lane rail's live level badges (row 0 = D0, the top lane).
         private readonly TextBlock[] _railLevel = new TextBlock[LaneCount];
         private readonly Border[] _railRow = new Border[LaneCount];
@@ -1354,43 +1356,22 @@ namespace Enf.OcsFFT.Charting.Views
             _segmentOffset = _segmentLength > 1
                 ? (((segmentOffset % _segmentLength) + _segmentLength) % _segmentLength)
                 : 0;
-            _segmentStarts = segmentStarts;
+            // A non-null empty list explicitly means one contiguous segment.
+            // Keep a private copy so the cache cannot be invalidated by a caller.
+            _segmentStarts = segmentStarts == null ? null : (int[])segmentStarts.Clone();
+            _chartSeamCache = null;
+            _chartSeamCacheSamples = -1;
         }
 
         private int[] BuildChartSeams(int totalSamples)
         {
-            if (totalSamples <= 1) return new int[0];
-            if (_segmentStarts != null)
+            if (_chartSeamCache == null || _chartSeamCacheSamples != totalSamples)
             {
-                if (_segmentStarts.Length == 0) return new int[0];
-                var valid = new List<int>(_segmentStarts.Length);
-                int last = 0;
-                for (int i = 0; i < _segmentStarts.Length; i++)
-                {
-                    int s = _segmentStarts[i];
-                    if (s <= 0 || s >= totalSamples) continue;
-                    if (s > last)
-                    {
-                        valid.Add(s);
-                        last = s;
-                    }
-                }
-                return valid.ToArray();
+                _chartSeamCache = LogicFilter.BuildSeamIndexArray(totalSamples,
+                    _segmentLength, _segmentOffset, _segmentStarts);
+                _chartSeamCacheSamples = totalSamples;
             }
-            if (_segmentLength <= 1 || totalSamples <= _segmentLength)
-            {
-                return new int[0];
-            }
-            int firstSeam = _segmentOffset == 0 ? _segmentLength : (_segmentLength - _segmentOffset);
-            if (firstSeam >= totalSamples) return new int[0];
-            int count = 1 + (totalSamples - 1 - firstSeam) / _segmentLength;
-            var seams = new int[count];
-            int idx = 0;
-            for (int s = firstSeam; s < totalSamples && idx < count; s += _segmentLength)
-            {
-                seams[idx++] = s;
-            }
-            return seams;
+            return _chartSeamCache;
         }
 
         private static int FindFirstSeamAtOrAbove(int[] seams, int target)
@@ -3031,19 +3012,12 @@ namespace Enf.OcsFFT.Charting.Views
             }
             int level = LevelOf(_retainedWords[i], lane);
 
-            // D-5 / R180: walk _retainedWords directly around sample i (bounded
-            // to the active unbroken DMA burst when _segmentLength > 1) so even
-            // 5M-sample fast-pooled captures give exact cycle timings instantly
-            // without ever fusing pulses across UART dead-time seams.
+            // Use the same explicit-or-uniform seams as the rendered trace,
+            // including short offset tails. Never walk a cycle across a gap.
             int totalN = _retainedWords.Length;
-            int segStart = 0;
-            int segEnd = totalN;
-            if (_segmentLength > 1 && totalN > _segmentLength)
-            {
-                int posInSeg = (i + _segmentOffset) % _segmentLength;
-                segStart = Math.Max(0, i - posInSeg);
-                segEnd = Math.Min(totalN, segStart + _segmentLength);
-            }
+            int[] seams = BuildChartSeams(totalN);
+            int segStart, segEnd;
+            LogicFilter.SegmentBoundsAt(totalN, i, seams, out segStart, out segEnd);
             const int MaxHoverWalk = 500000;
             int leftBound = Math.Max(segStart, i - MaxHoverWalk);
             int rightBound = Math.Min(segEnd, i + MaxHoverWalk);
@@ -3063,8 +3037,9 @@ namespace Enf.OcsFFT.Charting.Views
             {
                 sNextEnd++;
             }
-            bool seamClipped = (_segmentLength > 1 && totalN > _segmentLength)
-                && (sLeft == segStart || sRight == segEnd || sNextEnd == segEnd);
+            bool seamClipped = (segStart > 0 && sLeft == segStart)
+                || (segEnd < totalN && (sRight == segEnd || sNextEnd == segEnd));
+            bool cycleIncomplete = sLeft == leftBound || sRight == rightBound || sNextEnd == rightBound;
             double runStart = _retainedT0 + sLeft * dt;
             double runEnd = _retainedT0 + sRight * dt;
             double edge = _retainedT0 + sNextEnd * dt;
@@ -3074,7 +3049,7 @@ namespace Enf.OcsFFT.Charting.Views
             double tNext = nextEnd - runEnd;
             double tHigh = level == 1 ? tCur : tNext;
             double tLow = level == 1 ? tNext : tCur;
-            double period = (!seamClipped && (tHigh + tLow) > 0.0)
+            double period = (!cycleIncomplete && (tHigh + tLow) > 0.0)
                 ? (tHigh + tLow) : 0.0;
             double duty = period > 0 ? tHigh / period * 100.0 : 0.0;
             int avgCycles = 0;
@@ -3085,10 +3060,11 @@ namespace Enf.OcsFFT.Charting.Views
             // of retained samples on every pointer move.
             int averageStart = Math.Max(segStart, leftBound);
             int averageEnd = Math.Min(segEnd, rightBound);
-            bool hasAverage = !seamClipped && TryMeasureAverageCycles(lane, risingStart,
+            bool hasAverage = TryMeasureAverageCycles(lane, risingStart,
                 averageStart, averageEnd, segStart, out avgCycles, out avgHighSamples, out avgLowSamples);
             double avgPeriod = hasAverage
-                ? (avgHighSamples + avgLowSamples) / _retainedRate : 0.0;
+                ? LaneMeasurements.AverageCyclePeriodSeconds(avgCycles, avgHighSamples,
+                    avgLowSamples, _retainedRate) : 0.0;
             double avgDuty = hasAverage
                 ? avgHighSamples / (avgHighSamples + avgLowSamples) * 100.0 : duty;
             double oneSampleStepPercent = hasAverage
@@ -3104,7 +3080,7 @@ namespace Enf.OcsFFT.Charting.Views
                     : (period > 0 ? " · f " + SiHz(1.0 / period) : ""))
                 + (period > 0 ? " · " + (hasAverage ? "duty avg " : "duty ")
                     + avgDuty.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + " %" : "")
-                + (oneSampleStepPercent > 0 ? " · single-cycle bin ~" + oneSampleStepPercent.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + "%" : "")
+                + (oneSampleStepPercent > 0 ? " · avg span bin ~" + oneSampleStepPercent.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + "%" : "")
                 + (seamClipped ? " · [burst seam]" : "")
                 + (decoderText.Length > 0 ? "\nDecode: " + decoderText : "")
                 + "\nt " + SiSeconds(Math.Max(0, xSec - _retainedT0)) + " from capture start";

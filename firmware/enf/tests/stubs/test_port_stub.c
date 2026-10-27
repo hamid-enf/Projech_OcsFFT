@@ -1401,6 +1401,55 @@ int main(void)
         }
     }
 
+    /* A raw DMA overrun can occur while older RLE samples are still held
+     * for UDP. The reported loss precedes the next payload, so that payload
+     * must not contain both the old queue and the new post-gap tail. */
+    {
+        uint16_t idx[16], wrd[16], pairs;
+        uint32_t samples = 0u, dropped = 0u, k;
+        uint8_t *ring;
+        reset_stubs();
+        (void)ENF_STM32_Init();
+        stub_invalidate_calls = 0;
+        (void)port->logic_stream_start(NULL, 1000000u, 128u, ENF_LOGIC_GROUP_H);
+        ring = (uint8_t *)stub_invalidate_hist[0];
+        for (k = 0u; k < 128u; k++) ring[k] = (uint8_t)(k >= 5u ? 1u : 0u);
+        stub_dma2_stream4.CR &= ~DMA_SxCR_CT;
+        stub_dma2_stream4.NDTR = 64u - 10u;
+        pairs = port->logic_stream_peek_rle(NULL, idx, wrd, 16u, &samples, &dropped);
+        check("logic RLE overrun setup: retain two old runs without committing",
+              pairs == 2u && samples == 10u && dropped == 0u
+              && idx[0] == 0u && wrd[0] == 0u && idx[1] == 5u && wrd[1] == 1u);
+
+        /* After 200 new sample periods the DMA has lapped its safe tail.
+         * Conservatively discard that ambiguous raw tail AND the ten old
+         * queued samples; report them without joining either to new data. */
+        for (k = 0u; k < 128u; k++) ring[k] = 1u;
+        stub_dwt.CYCCNT += 200u * 480u;
+        pairs = port->logic_stream_peek_rle(NULL, idx, wrd, 16u, &samples, &dropped);
+        check("logic RLE overrun: report loss separately, without joining old and new data",
+              pairs == 0u && samples == 0u && dropped == 210u);
+        port->logic_stream_commit_rle(NULL, 0u);
+        stub_dwt.CYCCNT += 8u * 480u;
+        stub_dma2_stream4.NDTR = 64u - 18u;
+        pairs = port->logic_stream_peek_rle(NULL, idx, wrd, 16u, &samples, &dropped);
+        check("logic RLE overrun: fresh post-gap samples follow the cleared loss",
+              pairs == 1u && samples == 8u && dropped == 0u
+              && idx[0] == 0u && wrd[0] == 1u);
+        port->logic_stop(NULL);
+
+        /* Repeated loss-only peeks without commit exceed u32 in simulated
+         * time. A pending report must saturate, not wrap to a small count. */
+        (void)port->logic_stream_start(NULL, 1000000u, 128u, ENF_LOGIC_GROUP_H);
+        for (k = 0u; k < 8590u; k++) {
+            stub_dwt.CYCCNT += 500000u * 480u;
+            pairs = port->logic_stream_peek_rle(NULL, idx, wrd, 16u, &samples, &dropped);
+        }
+        check("logic RLE overrun: pending loss count saturates at u32 max",
+              pairs == 0u && samples == 0u && dropped == 0xFFFFFFFFu);
+        port->logic_stop(NULL);
+    }
+
     /* ---- R187: DBM NDTR==0 bank-wrap continuity, Direct-Mode <=2MS/s vs FIFO >2MS/s, & MaxPerf DAC restore ---- */
     {
         uint16_t rle_idx[16], rle_wrd[16];

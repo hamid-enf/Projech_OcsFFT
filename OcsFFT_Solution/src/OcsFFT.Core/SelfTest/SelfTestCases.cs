@@ -10569,6 +10569,37 @@ namespace Enf.OcsFFT.Core
                 "lane statistics: counts, high fraction 5/16, complete-pulse widths 2..3 high / 6 low, period 8, f = 125 kHz exactly (mirror-exact)",
                 "f " + stats.FrequencyHz.ToString("F0", CultureInfo.InvariantCulture) + " Hz");
 
+            // Total sampled duration is not one period: divide by the
+            // number of complete cycles before inverting to frequency.
+            double meanThree = LaneMeasurements.AverageCyclePeriodSeconds(3, 25, 25, 10000000.0);
+            double meanSixty = LaneMeasurements.AverageCyclePeriodSeconds(60, 500, 500, 10000000.0);
+            double oneCycle = LaneMeasurements.AverageCyclePeriodSeconds(1, 8, 8, 10000000.0);
+            SelfTest.Check(Math.Abs(1.0 / meanThree - 600000.0) < 1e-6
+                && Math.Abs(1.0 / meanSixty - 600000.0) < 1e-6
+                && Math.Abs(1.0 / oneCycle - 625000.0) < 1e-6,
+                "LA audit: a 16/17/17-sample clock averages 600 kHz at 10 MS/s; one 16-sample period is 625 kHz");
+            SelfTest.Check(LaneMeasurements.AverageCyclePeriodSeconds(0, 25, 25, 10000000.0) == 0.0
+                && LaneMeasurements.AverageCyclePeriodSeconds(3, 0, 25, 10000000.0) == 0.0
+                && LaneMeasurements.AverageCyclePeriodSeconds(3, 25, 25, double.NaN) == 0.0,
+                "LA audit: no average period is fabricated from missing cycles, pulses or rate");
+
+            int[] exactSeams = LogicFilter.BuildSeamIndexArray(20, 0, 0,
+                new[] { 12, 4, 4, -1, 99, 8 });
+            int segmentStart, segmentEnd;
+            LogicFilter.SegmentBoundsAt(20, 4, exactSeams, out segmentStart, out segmentEnd);
+            bool segmentAtSeam = segmentStart == 4 && segmentEnd == 8;
+            LogicFilter.SegmentBoundsAt(20, 19, exactSeams, out segmentStart, out segmentEnd);
+            bool segmentLast = segmentStart == 12 && segmentEnd == 20;
+            int[] shortSeams = LogicFilter.BuildSeamIndexArray(7, 20, 17, null);
+            LogicFilter.SegmentBoundsAt(7, 2, shortSeams, out segmentStart, out segmentEnd);
+            bool shortBefore = segmentStart == 0 && segmentEnd == 3;
+            LogicFilter.SegmentBoundsAt(7, 3, shortSeams, out segmentStart, out segmentEnd);
+            bool shortAfter = segmentStart == 3 && segmentEnd == 7;
+            SelfTest.Check(exactSeams.Length == 3 && segmentAtSeam && segmentLast
+                && shortSeams.Length == 1 && shortBefore && shortAfter
+                && LogicFilter.BuildSeamIndexArray(7, 2, 0, new int[0]).Length == 0,
+                "LA audit: hover bounds follow sorted explicit seams and short offset tails; an empty list stays contiguous");
+
             LaneStats dc = LogicAnalyzer.Statistics(new LogicCapture(new uint[16], Fs, 10), 0);
             SelfTest.Check(dc.EdgeCount == 0 && dc.FrequencyHz == 0.0 && dc.MinHighSamples == null
                 && dc.FirstEdgeSample == -1 && dc.HighFraction == 0.0,
@@ -10853,6 +10884,155 @@ namespace Enf.OcsFFT.Core
                     r.Error ?? (r.Rows.Count > 0 ? r.Rows[0].Text : "no rows"));
             }
 
+            // A stop badge must use the SAME three-sample vote as the
+            // frame verdict, including independently for two stop bits.
+            {
+                uint[] oneGlitch = (uint[])twoStop.Clone();
+                oneGlitch[125] = 0u; // first stop centre; the two voters remain high
+                DecoderResult voted = uart.Decode(new LogicCapture(oneGlitch, Fs, 10), stopConfig);
+                SelfTest.Check(voted.Error == null && voted.Rows.Count == 1
+                    && voted.Rows[0].Text == "0x48 'H'"
+                    && voted.BitAnnotations.Count == 11
+                    && voted.BitAnnotations[9].Label == "STOP1=1"
+                    && voted.BitAnnotations[10].Label == "STOP2=1",
+                    "LA audit: UART stop-bit guides agree with the voted frame verdict despite a centre glitch",
+                    voted.Error ?? (voted.BitAnnotations.Count > 9 ? voted.BitAnnotations[9].Label : "missing bit guide"));
+
+                uint[] badSecond = (uint[])oneGlitch.Clone();
+                for (int i = 130; i < 140; i++) badSecond[i] = 0u;
+                DecoderResult mixed = uart.Decode(new LogicCapture(badSecond, Fs, 10), stopConfig);
+                SelfTest.Check(mixed.Error == null && mixed.Rows.Count >= 1
+                    && mixed.Rows[0].Text.Contains("framing error")
+                    && mixed.BitAnnotations.Count >= 11
+                    && mixed.BitAnnotations[9].Label == "STOP1=1"
+                    && mixed.BitAnnotations[10].Label == "STOP2=0",
+                    "LA audit: UART two-stop-bit guides report their own votes, not the aggregate frame verdict",
+                    mixed.Error ?? (mixed.BitAnnotations.Count > 10
+                        ? mixed.BitAnnotations[9].Label + ", " + mixed.BitAnnotations[10].Label : "missing bit guides"));
+
+                uint[] fractional = BuildStream(StreamBits(new[] { 0x55 }, 8, "none", 1, 3, 2), 9600.0, Fs);
+                var fractionalBefore = new LogicCapture(fractional, Fs, 10);
+                List<UartByte> fractionalItems = UartBytes.Extract(fractionalBefore, 0, 9600, 8, 1, "none");
+                if (fractionalItems.Count > 0)
+                {
+                    int center = (int)Math.Floor(fractionalItems[0].StartSample + 9.5 * Fs / 9600.0 + 0.5);
+                    fractional[center] = 0u;
+                }
+                DecoderResult fractionalResult = uart.Decode(new LogicCapture(fractional, Fs, 10), slowConfig);
+                SelfTest.Check(fractionalItems.Count == 1 && fractionalResult.Error == null
+                    && fractionalResult.Rows.Count == 1 && fractionalResult.Rows[0].Text == "0x55 'U'"
+                    && fractionalResult.BitAnnotations.Count == 10
+                    && fractionalResult.BitAnnotations[9].Label == "STOP1=1",
+                    "LA audit: UART stop guide uses the extraction vote at fractional samples per bit");
+
+                const double lowFs = 300000.0; // three samples/bit: no majority vote
+                uint[] lowDensity = BuildStream(StreamBits(new[] { 0x48 }, 8, "none", 1, 3, 2),
+                    100000.0, lowFs);
+                lowDensity[38] = 0u; // rounded stop centre, with voteD == 0
+                DecoderResult lowResult = uart.Decode(new LogicCapture(lowDensity, lowFs, 10), config);
+                SelfTest.Check(lowResult.Error == null && lowResult.Rows.Count >= 1
+                    && lowResult.Rows[0].Text.Contains("framing error")
+                    && lowResult.BitAnnotations.Count >= 10
+                    && lowResult.BitAnnotations[9].Label == "STOP1=0",
+                    "LA audit: UART stop guide retains the single-sample rule below four samples per bit");
+            }
+
+            // A dropped sample interval must not be treated as an edge,
+            // a source of vote samples, or the middle of a verified frame.
+            {
+                var separatedBits = new List<int>(StreamBits(new[] { 0xA5 }, 8, "none", 1, 3, 10));
+                separatedBits.AddRange(StreamBits(new[] { 0x48 }, 8, "none", 1, 0, 2));
+                uint[] serial = BuildStream(separatedBits.ToArray(), 100000.0, Fs);
+                var gap = new LogicCapture(serial, Fs, 10) { SegmentStarts = new[] { 75 } };
+                DecoderResult split = uart.Decode(gap, config);
+                bool splitRow = split.Rows.Exists(delegate(DecoderRow row)
+                    { return row.StartSeconds < 75 / Fs && row.EndSeconds > 75 / Fs; });
+                bool splitGuide = split.BitAnnotations.Exists(delegate(DecoderAnnotation cell)
+                    { return cell.StartSeconds < 75 / Fs && cell.EndSeconds > 75 / Fs; });
+                bool recovered = split.Rows.Exists(delegate(DecoderRow row)
+                    { return row.StartSeconds > 75 / Fs && row.Text == "0x48 'H'"; });
+                SelfTest.Check(split.Error == null && !splitRow && !splitGuide && recovered
+                    && split.Warnings.Exists(delegate(string warning)
+                    { return warning.IndexOf("discontinuit", StringComparison.OrdinalIgnoreCase) >= 0; }),
+                    "LA audit: UART drops a split frame, warns and resumes on a later observed start");
+                uint[] onePartial = BuildStream(StreamBits(new[] { 0xA5 }, 8, "none", 1, 3, 15),
+                    100000.0, Fs);
+                DecoderResult noPhantom = uart.Decode(new LogicCapture(onePartial, Fs, 10)
+                    { SegmentStarts = new[] { 75 } }, config);
+                SelfTest.Check(noPhantom.Error == null && noPhantom.Rows.Count == 0,
+                    "LA audit: UART does not reinterpret a data edge after a gap as a fresh 0xFF frame",
+                    "rows " + noPhantom.Rows.Count);
+
+                var liveRing = new LiveRecord(4096, 64);
+                var beforeGap = new uint[75];
+                var afterGap = new uint[onePartial.Length - beforeGap.Length];
+                Array.Copy(onePartial, beforeGap, beforeGap.Length);
+                Array.Copy(onePartial, beforeGap.Length, afterGap, 0, afterGap.Length);
+                liveRing.Append(beforeGap, beforeGap.Length, false);
+                liveRing.MarkNextAppendDiscontinuous();
+                liveRing.Append(afterGap, afterGap.Length, false);
+                int[] liveSeams;
+                uint[] liveWindow = liveRing.LatestContiguousWithGapContext(1000, out liveSeams);
+                int suppressed;
+                uint[] filteredWindow = LogicFilter.Apply(liveWindow, 10, new int[] { 2 },
+                    0, 0, liveSeams, out suppressed);
+                DecoderResult liveResult = uart.Decode(new LogicCapture(filteredWindow, Fs, 10)
+                    { SegmentStarts = liveSeams }, config);
+                SelfTest.Check(liveSeams.Length == 1 && liveSeams[0] == 1
+                    && liveWindow.Length == afterGap.Length + 1 && liveWindow[0] == beforeGap[74]
+                    && liveResult.Error == null && liveResult.Rows.Count == 0,
+                    "LA audit: live decode preserves the known gap context and does not invent 0xFF",
+                    "rows " + liveResult.Rows.Count);
+
+                var startGap = new LogicCapture(serial, Fs, 10) { SegmentStarts = new[] { 30 } };
+                DecoderResult skippedStart = uart.Decode(startGap, config);
+                SelfTest.Check(skippedStart.Error == null
+                    && !skippedStart.Rows.Exists(delegate(DecoderRow row)
+                        { return row.StartSeconds == 30 / Fs; })
+                    && skippedStart.Rows.Exists(delegate(DecoderRow row)
+                        { return row.Text == "0x48 'H'"; }),
+                    "LA audit: UART cannot infer a start edge across a seam");
+                var uniformGap = new LogicCapture(serial, Fs, 10)
+                    { SegmentLength = 1000, SegmentOffset = 925 };
+                var explicitNoGap = new LogicCapture(serial, Fs, 10)
+                    { SegmentLength = 1000, SegmentOffset = 925, SegmentStarts = new int[0] };
+                DecoderResult uniformUart = uart.Decode(uniformGap, config);
+                DecoderResult contiguousUart = uart.Decode(explicitNoGap, config);
+                SelfTest.Check(uniformUart.Error == null
+                    && !uniformUart.Rows.Exists(delegate(DecoderRow row)
+                        { return row.StartSeconds < 75 / Fs && row.EndSeconds > 75 / Fs; })
+                    && contiguousUart.Error == null && contiguousUart.Rows.Count == 2
+                    && contiguousUart.Warnings.Count == 0,
+                    "LA audit: UART honors uniform seams and explicit empty seam metadata means continuous");
+
+                uint[] votedStop = BuildStream(StreamBits(new[] { 0x48 }, 8, "none", 1, 3, 2), 100000.0, Fs);
+                votedStop[125] = 0u;
+                var voteGap = new LogicCapture(votedStop, Fs, 10) { SegmentStarts = new[] { 127 } };
+                List<UartByte> votedItems = UartBytes.Extract(voteGap, 0, 100000, 8, 1, "none");
+                DecoderResult votedRows = uart.Decode(voteGap, config);
+                SelfTest.Check(votedItems.Count == 1 && !votedItems[0].StopHigh
+                    && votedItems[0].EndSample == 127 && votedRows.BitAnnotations.Count == 10
+                    && votedRows.BitAnnotations[9].Label == "STOP1=0"
+                    && votedRows.BitAnnotations[9].EndSeconds == 127 / Fs,
+                    "LA audit: UART stop vote and guide exclude samples across a seam");
+
+                int crossed = 0;
+                for (int seam = 1; seam < serial.Length; seam++)
+                {
+                    var eachGap = new LogicCapture(serial, Fs, 10) { SegmentStarts = new[] { seam } };
+                    DecoderResult each = uart.Decode(eachGap, config);
+                    double gapTime = seam / Fs;
+                    if (each.Error != null || each.Rows.Exists(delegate(DecoderRow row)
+                        { return row.StartSeconds < gapTime - 1e-12 && row.EndSeconds > gapTime + 1e-12; })
+                        || each.BitAnnotations.Exists(delegate(DecoderAnnotation cell)
+                        { return cell.StartSeconds < gapTime - 1e-12 && cell.EndSeconds > gapTime + 1e-12; }))
+                        crossed++;
+                }
+                SelfTest.Check(crossed == 0,
+                    "LA audit: no UART row or bit guide bridges any single-sample seam position in the fixture",
+                    crossed.ToString(CultureInfo.InvariantCulture) + " seam positions crossed");
+            }
+
             // ---- R105 (S17b-04): the BREAK verdict --------------------
             // A held-low frame (start 0, all data 0, stop 0) is the
             // sender's deliberate out-of-band signal — not "0x00 —
@@ -11035,12 +11215,152 @@ namespace Enf.OcsFFT.Core
                 && r.Annotations[7].EndSeconds == r.Rows[7].EndSeconds,
                 "annotations: one per byte AND per condition on the SDA lane, byte labels without the ack suffix",
                 r.Error ?? ("count " + r.Annotations.Count));
-            SelfTest.Check(r.Error == null && r.BitAnnotations.Count == 45
+            SelfTest.Check(r.Error == null && r.BitAnnotations.Count == 44
                 && r.BitAnnotations[0].Lane == 1 && r.BitAnnotations[0].Label == "b7=1"
                 && r.BitAnnotations[0].StartSeconds == 16e-6
                 && r.BitAnnotations[0].EndSeconds == 26e-6
-                && r.BitAnnotations[8].Label == "ACK=0",
-                "I2C bit guides: exact SCL-edge boundaries with MSB-first data and ACK labels on SDA");
+                && r.BitAnnotations[8].Label == "ACK=0"
+                && r.Warnings.Exists(delegate(string warning)
+                { return warning.IndexOf("omitted", StringComparison.OrdinalIgnoreCase) >= 0; }),
+                "I2C bit guides: exact SCL-edge boundaries for data and ACK labels on SDA; an ACK ending at STOP has no observed closing clock edge");
+
+            // ACK's sampling edge does not by itself establish the end of
+            // its clock cell. A capture cut, STOP, or seam must not stretch
+            // that guide to a guessed boundary or a later transaction.
+            {
+                var ackCut = new uint[97];
+                Array.Copy(bus, ackCut, ackCut.Length); // final sample is ACK's SCL rise
+                DecoderResult cut = i2c.Decode(new LogicCapture(ackCut, Fs, 10), config);
+                SelfTest.Check(cut.Error == null && cut.Rows.Count == 2
+                    && cut.Rows[1].Text == "0x50 W · ACK"
+                    && cut.BitAnnotations.Count == 8
+                    && cut.Warnings.Exists(delegate(string warning)
+                    { return warning.IndexOf("omitted", StringComparison.OrdinalIgnoreCase) >= 0; }),
+                    "LA audit: I2C ACK guide is omitted when no closing clock edge is observed");
+
+                var stopThenNext = new List<uint>();
+                for (int i = 0; i < 101; i++) stopThenNext.Add(bus[i]);
+                stopThenNext.Add(3u); // SDA rises while SCL is held high: STOP
+                for (int i = 0; i < 20; i++) stopThenNext.Add(3u);
+                stopThenNext.AddRange(bus); // the next transaction has its own clock edges
+                DecoderResult stopped = i2c.Decode(new LogicCapture(stopThenNext.ToArray(), Fs, 10), config);
+                bool firstAckDrawn = stopped.BitAnnotations.Exists(delegate(DecoderAnnotation cell)
+                { return cell.Label == "ACK=0" && cell.StartSeconds == 96 / Fs; });
+                SelfTest.Check(stopped.Error == null && !firstAckDrawn
+                    && stopped.Warnings.Exists(delegate(string warning)
+                    { return warning.IndexOf("omitted", StringComparison.OrdinalIgnoreCase) >= 0; }),
+                    "LA audit: I2C ACK guide does not reach past STOP to the next transaction's clock");
+
+                var seamCapture = new LogicCapture(bus, Fs, 10) { SegmentStarts = new[] { 55 } };
+                DecoderResult seamed = i2c.Decode(seamCapture, config);
+                bool crossingGuide = seamed.BitAnnotations.Exists(delegate(DecoderAnnotation cell)
+                { return cell.StartSeconds < 55 / Fs && cell.EndSeconds > 55 / Fs; });
+                SelfTest.Check(seamed.Error == null && !crossingGuide
+                    && seamed.Warnings.Exists(delegate(string warning)
+                    { return warning.IndexOf("discontinuit", StringComparison.OrdinalIgnoreCase) >= 0; }),
+                    "LA audit: I2C guides never bridge a capture seam and the discontinuity is reported");
+
+                bool crossRows = false, sawWrite = false, sawRead = false;
+                foreach (DecoderRow row in seamed.Rows)
+                {
+                    if (row.StartSeconds < 55 / Fs && row.EndSeconds > 55 / Fs) crossRows = true;
+                    if (row.Kind == "i2c-addr" && row.Text.StartsWith("0x50 W", StringComparison.Ordinal)) sawWrite = true;
+                    if (row.Kind == "i2c-addr" && row.Text.StartsWith("0x50 R", StringComparison.Ordinal)) sawRead = true;
+                }
+                SelfTest.Check(!crossRows && !sawWrite && sawRead,
+                    "LA audit: I2C drops the split address and resumes at the next observed START");
+
+                var seamAtStart = new LogicCapture(bus, Fs, 10) { SegmentStarts = new[] { 10 } };
+                DecoderResult boundary = i2c.Decode(seamAtStart, config);
+                bool boundaryWrite = boundary.Rows.Exists(delegate(DecoderRow row)
+                { return row.Kind == "i2c-addr" && row.Text.StartsWith("0x50 W", StringComparison.Ordinal); });
+                bool boundaryRead = boundary.Rows.Exists(delegate(DecoderRow row)
+                { return row.Kind == "i2c-addr" && row.Text.StartsWith("0x50 R", StringComparison.Ordinal); });
+                SelfTest.Check(boundary.Error == null && !boundaryWrite && boundaryRead,
+                    "LA audit: the unobserved edge across a seam cannot become a synthetic I2C START");
+
+                var seamIdle = new LogicCapture(bus, Fs, 10) { SegmentStarts = new[] { 286 } };
+                DecoderResult idleGap = i2c.Decode(seamIdle, config);
+                var uniformGap = new LogicCapture(bus, Fs, 10) { SegmentLength = 1000, SegmentOffset = 945 };
+                DecoderResult uniformI2c = i2c.Decode(uniformGap, config);
+                var explicitNoGap = new LogicCapture(bus, Fs, 10)
+                    { SegmentLength = 1000, SegmentOffset = 945, SegmentStarts = new int[0] };
+                DecoderResult contiguousI2c = i2c.Decode(explicitNoGap, config);
+                SelfTest.Check(idleGap.Error == null && idleGap.Rows.Count == 9
+                    && uniformI2c.Error == null
+                    && !uniformI2c.Rows.Exists(delegate(DecoderRow row)
+                    { return row.StartSeconds < 55 / Fs && row.EndSeconds > 55 / Fs; })
+                    && contiguousI2c.Error == null && contiguousI2c.Rows.Count == 9,
+                    "LA audit: I2C honors idle and uniform seams, while an explicit empty list stays contiguous");
+                var eventCapture = UnifiedCapture.FromLogic(seamIdle, "LA");
+                DecodeEvents.AddTo(eventCapture, "I2C", idleGap);
+                var eventDb = new EventDatabase(eventCapture);
+                var acrossPattern = ProtocolPattern.Parse("42 50");
+                acrossPattern.Source = "i2c";
+                var withinPattern = ProtocolPattern.Parse("50 7F");
+                withinPattern.Source = "i2c";
+                List<ProtocolMatch> falseAcross = ProtocolMatcher.Find(eventDb, acrossPattern);
+                List<ProtocolMatch> validWithin = ProtocolMatcher.Find(eventDb, withinPattern);
+                SelfTest.Check(falseAcross.Count == 0 && validWithin.Count == 1
+                    && ProtocolMatcher.Find(eventDb, acrossPattern, null, null, 1.0).Count == 0
+                    && ProtocolMatcher.FindNext(eventDb, acrossPattern, 0.0) == null,
+                    "LA audit: search and trigger never join I2C bytes across a capture seam, even with a permissive max gap",
+                    "across=" + falseAcross.Count + ", within=" + validWithin.Count);
+                LogicCapture roundTrip = eventCapture.ToLogic();
+                bool seamRetained = roundTrip.SegmentStarts != null && roundTrip.SegmentStarts.Length == 1
+                    && roundTrip.SegmentStarts[0] == 286;
+                if (seamRetained) roundTrip.SegmentStarts[0] = 1;
+                SelfTest.Check(seamRetained && eventCapture.Digital[0].SegmentStarts[0] == 286,
+                    "LA audit: the in-memory logic/unified bridge carries seam indices defensively");
+                var uniformIdle = new LogicCapture(bus, Fs, 10)
+                    { SegmentLength = 1000, SegmentOffset = 714 };
+                var uniformEventCapture = UnifiedCapture.FromLogic(uniformIdle, "LA");
+                DecodeEvents.AddTo(uniformEventCapture, "I2C", i2c.Decode(uniformIdle, config));
+                var explicitIdle = new LogicCapture(bus, Fs, 10)
+                    { SegmentLength = 1000, SegmentOffset = 714, SegmentStarts = new int[0] };
+                var contiguousEventCapture = UnifiedCapture.FromLogic(explicitIdle, "LA");
+                DecodeEvents.AddTo(contiguousEventCapture, "I2C", i2c.Decode(explicitIdle, config));
+                SelfTest.Check(ProtocolMatcher.Find(new EventDatabase(uniformEventCapture), acrossPattern).Count == 0
+                    && ProtocolMatcher.Find(new EventDatabase(contiguousEventCapture), acrossPattern).Count == 1,
+                    "LA audit: event search honors uniform seam offsets and explicit empty seam metadata");
+                var boundaryCapture = UnifiedCapture.FromLogic(new LogicCapture(new uint[100], Fs, 10)
+                    { SegmentStarts = new[] { 50 } }, "LA");
+                var boundaryRows = new DecoderResult();
+                boundaryRows.Rows.Add(new DecoderRow(40 / Fs, 50 / Fs, "uart-rx", "0x11", 0));
+                boundaryRows.Rows.Add(new DecoderRow(50 / Fs, 60 / Fs, "uart-rx", "0x22", 0));
+                boundaryRows.Rows.Add(new DecoderRow(45 / Fs, 55 / Fs, "spi-mosi", "0x33", 1));
+                DecodeEvents.AddTo(boundaryCapture, "fixture", boundaryRows);
+                var boundaryDb = new EventDatabase(boundaryCapture);
+                var boundaryPair = ProtocolPattern.Parse("11 22");
+                boundaryPair.Source = "uart-rx";
+                SelfTest.Check(ProtocolMatcher.Find(boundaryDb, ProtocolPattern.Parse("11")).Count == 1
+                    && ProtocolMatcher.Find(boundaryDb, ProtocolPattern.Parse("22")).Count == 1
+                    && ProtocolMatcher.Find(boundaryDb, boundaryPair).Count == 0
+                    && ProtocolMatcher.Find(boundaryDb, ProtocolPattern.Parse("33")).Count == 0,
+                    "LA audit: boundary-touching events stay valid but cannot join; a single crossing event is rejected");
+
+                int crossed = 0;
+                for (int seam = 1; seam < bus.Length; seam++)
+                {
+                    var eachGap = new LogicCapture(bus, Fs, 10) { SegmentStarts = new[] { seam } };
+                    DecoderResult each = i2c.Decode(eachGap, config);
+                    double gapTime = seam / Fs;
+                    if (each.Error != null || each.Rows.Exists(delegate(DecoderRow row)
+                        { return row.StartSeconds < gapTime - 1e-12 && row.EndSeconds > gapTime + 1e-12; }))
+                        crossed++;
+                }
+                SelfTest.Check(crossed == 0,
+                    "LA audit: no I2C row bridges any single-sample seam position in the fixture",
+                    crossed.ToString(CultureInfo.InvariantCulture) + " seam positions crossed");
+
+                var longBus = new List<uint>();
+                for (int i = 0; i < 200; i++) longBus.AddRange(bus);
+                DecoderResult capped = i2c.Decode(new LogicCapture(longBus.ToArray(), Fs, 10), config);
+                SelfTest.Check(capped.Error == null && capped.BitAnnotations.Count == 8192
+                    && capped.Warnings.Exists(delegate(string warning)
+                    { return warning.IndexOf("capped", StringComparison.OrdinalIgnoreCase) >= 0; }),
+                    "LA audit: I2C per-result guide cap is exact even in the middle of a byte");
+            }
 
             // ---- R103 (S17b-02): one stream, one source — the search ------
             // crosses the address->data boundary. The old kind->source
@@ -11395,9 +11715,10 @@ namespace Enf.OcsFFT.Core
                     + (at2Ms.Rows.Count > 0 ? at2Ms.Rows[0].Text : "<missing>") + ", "
                     + (at2Ms.Rows.Count > 1 ? at2Ms.Rows[1].Text : "<missing>")
                     + " · warnings: " + string.Join(" · ", at2Ms.Warnings.ToArray())));
-            SelfTest.Check(at1Ms.BitAnnotations.Count == 16 && at2Ms.BitAnnotations.Count == 16
-                && at1Ms.BitAnnotations[0].Label == "b7=1"
+            SelfTest.Check(at1Ms.BitAnnotations.Count == 14 && at2Ms.BitAnnotations.Count == 14
+                && at1Ms.BitAnnotations[0].Label == "b6=0"
                 && at1Ms.BitAnnotations[0].Lane == 1 && at1Ms.BitAnnotations[0].Track == 1
+                && at1Ms.BitAnnotations[7].Lane == 2
                 && Math.Abs(at1Ms.BitAnnotations[0].StartSeconds
                     - at2Ms.BitAnnotations[0].StartSeconds) < 1e-12
                 && Math.Abs(at1Ms.BitAnnotations[0].EndSeconds
@@ -11405,6 +11726,332 @@ namespace Enf.OcsFFT.Core
                 "R194: SPI bit-cell bands carry bit index/value on a separate track with rate-invariant timing",
                 "1 MS/s=" + at1Ms.BitAnnotations.Count + " bit cells; 2 MS/s="
                     + at2Ms.BitAnnotations.Count + " bit cells");
+
+            // SPI cell boundaries come from observed launch-clock edges,
+            // not CS framing or sample spacing extrapolated into an unknown future.
+            {
+                uint[] cellsWire = BuildSpiStream(new[] { 0xA5 }, null, 0, 0, 2);
+                var cellsCfg = new DecoderConfig();
+                cellsCfg.MapPin(SpiDecoder.SclkPin, 0);
+                cellsCfg.MapPin(SpiDecoder.MosiPin, 1);
+                cellsCfg.MapPin(SpiDecoder.CsPin, 3);
+                DecoderResult cells = spi.Decode(new LogicCapture(cellsWire, Fs, 10), cellsCfg);
+                SelfTest.Check(cells.Error == null && cells.Rows.Count == 1
+                    && cells.BitAnnotations.Count == 7
+                    && cells.BitAnnotations[0].Label == "b6=0"
+                    && cells.BitAnnotations[0].StartSeconds == 8 / Fs
+                    && cells.BitAnnotations[0].EndSeconds == 12 / Fs
+                    && cells.BitAnnotations[1].StartSeconds == 12 / Fs
+                    && cells.BitAnnotations[1].EndSeconds == 16 / Fs
+                    && cells.BitAnnotations[6].EndSeconds == 36 / Fs,
+                    "LA audit: SPI mode 0 uses observed trailing clock edges and omits the unknown first boundary");
+
+                // CS may assert arbitrarily early, before the first data bit
+                // has even been driven. That framing edge is not evidence of
+                // a clock-defined start for the first CPHA=0 bit cell.
+                var earlyCs = new uint[cellsWire.Length + 100];
+                Array.Copy(cellsWire, 0, earlyCs, 0, 6);
+                for (int i = 6; i < 106; i++) earlyCs[i] = 0u;
+                Array.Copy(cellsWire, 6, earlyCs, 106, cellsWire.Length - 6);
+                DecoderResult earlyCsResult = spi.Decode(new LogicCapture(earlyCs, Fs, 10), cellsCfg);
+                SelfTest.Check(earlyCsResult.Error == null && earlyCsResult.Rows.Count == 1
+                    && earlyCsResult.Rows[0].Text == "0xA5"
+                    && earlyCsResult.BitAnnotations.Count == 7
+                    && earlyCsResult.BitAnnotations[0].Label == "b6=0"
+                    && earlyCsResult.BitAnnotations[0].StartSeconds == 108 / Fs
+                    && earlyCsResult.Warnings.Exists(delegate(string warning)
+                    { return warning.IndexOf("omitted", StringComparison.OrdinalIgnoreCase) >= 0; }),
+                    "LA audit: early CS assertion is not a clock edge and cannot stretch the first CPHA=0 bit cell");
+
+                int csRelease = -1;
+                for (int i = 1; i < cellsWire.Length; i++)
+                    if ((cellsWire[i - 1] & 8u) == 0u && (cellsWire[i] & 8u) != 0u)
+                    { csRelease = i; break; }
+                var paused = new uint[cellsWire.Length + 100];
+                Array.Copy(cellsWire, 0, paused, 0, csRelease);
+                for (int i = 0; i < 100; i++) paused[csRelease + i] = cellsWire[csRelease - 1];
+                Array.Copy(cellsWire, csRelease, paused, csRelease + 100, cellsWire.Length - csRelease);
+                DecoderResult pausedResult = spi.Decode(new LogicCapture(paused, Fs, 10), cellsCfg);
+                SelfTest.Check(pausedResult.Error == null && pausedResult.Rows.Count == 1
+                    && pausedResult.BitAnnotations.Count == 7
+                    && pausedResult.BitAnnotations[6].EndSeconds == 36 / Fs,
+                    "LA audit: delayed CS release does not stretch the last SPI bit across an idle-clock pause");
+
+                uint[] phaseWire = BuildSpiStream(new[] { 0xA5 }, null, 0, 1, 2);
+                var phaseCfg = new DecoderConfig();
+                phaseCfg.MapPin(SpiDecoder.SclkPin, 0);
+                phaseCfg.MapPin(SpiDecoder.MosiPin, 1);
+                phaseCfg.MapPin(SpiDecoder.CsPin, 3);
+                phaseCfg.SetOption(SpiDecoder.CphaOption, "1");
+                DecoderResult phaseResult = spi.Decode(new LogicCapture(phaseWire, Fs, 10), phaseCfg);
+                SelfTest.Check(phaseResult.Error == null && phaseResult.Rows.Count == 1
+                    && phaseResult.Rows[0].Text == "0xA5"
+                    && phaseResult.BitAnnotations.Count == 7
+                    && phaseResult.BitAnnotations[0].StartSeconds == 8 / Fs
+                    && phaseResult.BitAnnotations[0].EndSeconds == 12 / Fs
+                    && phaseResult.Warnings.Exists(delegate(string warning)
+                    { return warning.IndexOf("omitted", StringComparison.OrdinalIgnoreCase) >= 0; }),
+                    "LA audit: SPI mode 1 uses leading edges and omits an unclosed final bit cell");
+
+                var cutWire = new uint[35];
+                Array.Copy(cellsWire, cutWire, cutWire.Length); // 8th sample edge, no trailing edge
+                DecoderResult cutResult = spi.Decode(new LogicCapture(cutWire, Fs, 10), cellsCfg);
+                SelfTest.Check(cutResult.Error == null && cutResult.Rows.Count == 1
+                    && cutResult.BitAnnotations.Count == 6
+                    && cutResult.Warnings.Exists(delegate(string warning)
+                    { return warning.IndexOf("omitted", StringComparison.OrdinalIgnoreCase) >= 0; }),
+                    "LA audit: an unobserved SPI cell boundary is omitted, not extrapolated from the previous period");
+
+                var fourBitCfg = new DecoderConfig();
+                fourBitCfg.MapPin(SpiDecoder.SclkPin, 0);
+                fourBitCfg.MapPin(SpiDecoder.MosiPin, 1);
+                fourBitCfg.MapPin(SpiDecoder.CsPin, 3);
+                fourBitCfg.SetOption(SpiDecoder.BitsOption, "4");
+                DecoderResult fourBitResult = spi.Decode(new LogicCapture(cellsWire, Fs, 10), fourBitCfg);
+                SelfTest.Check(fourBitResult.Error == null && fourBitResult.Rows.Count == 2
+                    && fourBitResult.Rows[0].Text == "0xA" && fourBitResult.Rows[1].Text == "0x5"
+                    && fourBitResult.BitAnnotations.Count == 7
+                    && fourBitResult.BitAnnotations[0].Label == "b2=0"
+                    && fourBitResult.BitAnnotations[3].Label == "b3=0",
+                    "LA audit: observed SPI bit cells restart their bit indices for each configured 4-bit word");
+                var wideCfg = new DecoderConfig();
+                wideCfg.MapPin(SpiDecoder.SclkPin, 0);
+                wideCfg.MapPin(SpiDecoder.MosiPin, 1);
+                wideCfg.MapPin(SpiDecoder.CsPin, 3);
+                wideCfg.SetOption(SpiDecoder.BitsOption, "32");
+                uint[] wideWire = BuildSpiStream(new[] { 0xA5, 0x5A, 0x3C, 0x69 }, null, 0, 0, 2);
+                DecoderResult wideResult = spi.Decode(new LogicCapture(wideWire, Fs, 10), wideCfg);
+                SelfTest.Check(wideResult.Error == null && wideResult.Rows.Count == 1
+                    && wideResult.Rows[0].Text == "0xA55A3C69"
+                    && wideResult.BitAnnotations.Count == 31
+                    && wideResult.BitAnnotations[0].Label == "b30=0"
+                    && wideResult.BitAnnotations[30].Label == "b0=1",
+                    "LA audit: observed SPI cell indices and word value hold at 32 bits");
+
+                var cellsNoCs = new DecoderConfig();
+                cellsNoCs.MapPin(SpiDecoder.SclkPin, 0);
+                cellsNoCs.MapPin(SpiDecoder.MosiPin, 1);
+                DecoderResult noFirstBoundary = spi.Decode(new LogicCapture(cellsWire, Fs, 10), cellsNoCs);
+                SelfTest.Check(noFirstBoundary.Error == null && noFirstBoundary.Rows.Count == 1
+                    && noFirstBoundary.BitAnnotations.Count == 7
+                    && noFirstBoundary.BitAnnotations[0].Label == "b6=0"
+                    && noFirstBoundary.Warnings.Exists(delegate(string warning)
+                    { return warning.IndexOf("omitted", StringComparison.OrdinalIgnoreCase) >= 0; }),
+                    "LA audit: SPI without CS omits its first bit cell when no preceding launch edge was observed");
+
+                for (int cpol = 0; cpol <= 1; cpol++)
+                for (int cpha = 0; cpha <= 1; cpha++)
+                for (int polarity = 0; polarity <= 1; polarity++)
+                for (int order = 0; order <= 1; order++)
+                {
+                    uint[] modeWire = BuildSpiStream(new[] { 0xA5 }, null, cpol, cpha, 2);
+                    if (polarity == 1)
+                        for (int i = 0; i < modeWire.Length; i++) modeWire[i] ^= 1u << 3;
+                    var modeCfg = new DecoderConfig();
+                    modeCfg.MapPin(SpiDecoder.SclkPin, 0);
+                    modeCfg.MapPin(SpiDecoder.MosiPin, 1);
+                    modeCfg.MapPin(SpiDecoder.CsPin, 3);
+                    modeCfg.SetOption(SpiDecoder.CpolOption, cpol.ToString(CultureInfo.InvariantCulture));
+                    modeCfg.SetOption(SpiDecoder.CphaOption, cpha.ToString(CultureInfo.InvariantCulture));
+                    modeCfg.SetOption(SpiDecoder.CsPolarityOption, polarity == 0 ? "low" : "high");
+                    modeCfg.SetOption(SpiDecoder.BitOrderOption, order == 0 ? "msb" : "lsb");
+                    DecoderResult mode = spi.Decode(new LogicCapture(modeWire, Fs, 10), modeCfg);
+                    SelfTest.Check(mode.Error == null && mode.Rows.Count == 1
+                        && mode.Rows[0].Text == "0xA5"
+                        && mode.BitAnnotations.Count == 7
+                        && mode.BitAnnotations[0].Label == (cpha == 0
+                            ? (order == 0 ? "b6=0" : "b1=0")
+                            : (order == 0 ? "b7=1" : "b0=1"))
+                        && mode.BitAnnotations[0].StartSeconds == 8 / Fs
+                        && mode.BitAnnotations[0].EndSeconds == 12 / Fs,
+                        "LA audit: observed SPI cell edges for CPOL=" + cpol + ", CPHA=" + cpha
+                            + ", CS=" + polarity + ", order=" + order,
+                        mode.Error ?? ("bits " + mode.BitAnnotations.Count));
+                }
+            }
+
+            // The two sides of a dropped-sample seam are not one SPI
+            // transaction. With CS still active, grouping may resume only
+            // after a real deselect/reselect; no-CS streams cannot realign.
+            {
+                uint[] before = BuildSpiStream(new[] { 0xA5, 0x5A }, null, 0, 0, 2);
+                uint[] after = BuildSpiStream(new[] { 0x3C }, null, 0, 0, 2);
+                var combined = new uint[before.Length + after.Length];
+                Array.Copy(before, 0, combined, 0, before.Length);
+                Array.Copy(after, 0, combined, before.Length, after.Length);
+                const int seam = 20; // CS active; four sampling edges precede it
+                var seamConfig = new DecoderConfig();
+                seamConfig.MapPin(SpiDecoder.SclkPin, 0);
+                seamConfig.MapPin(SpiDecoder.MosiPin, 1);
+                seamConfig.MapPin(SpiDecoder.CsPin, 3);
+                var split = new LogicCapture(combined, Fs, 10) { SegmentStarts = new[] { seam } };
+                DecoderResult across = spi.Decode(split, seamConfig);
+                SelfTest.Check(across.Error == null && across.Rows.Count == 1
+                    && across.Rows[0].Text == "0x3C '<'"
+                    && across.Rows[0].StartSeconds >= before.Length / Fs,
+                    "LA audit: SPI discards a partial word and waits for CS idle after a gap before re-aligning",
+                    across.Error ?? ("rows " + across.Rows.Count));
+                bool crossesSeam = false;
+                foreach (DecoderAnnotation bitCell in across.BitAnnotations)
+                {
+                    if (bitCell.StartSeconds < seam / Fs && bitCell.EndSeconds > seam / Fs)
+                        crossesSeam = true;
+                }
+                SelfTest.Check(!crossesSeam && across.Warnings.Exists(delegate(string warning)
+                    { return warning.IndexOf("discontinuit", StringComparison.OrdinalIgnoreCase) >= 0; }),
+                    "LA audit: SPI bit guides never bridge a seam and a discontinuity warning is visible");
+
+                var seamNoCs = new DecoderConfig();
+                seamNoCs.MapPin(SpiDecoder.SclkPin, 0);
+                seamNoCs.MapPin(SpiDecoder.MosiPin, 1);
+                DecoderResult unaligned = spi.Decode(split, seamNoCs);
+                SelfTest.Check(unaligned.Error == null && unaligned.Rows.Count == 0
+                    && unaligned.Warnings.Exists(delegate(string warning)
+                    { return warning.IndexOf("CS", StringComparison.OrdinalIgnoreCase) >= 0; }),
+                    "LA audit: SPI without CS does not invent word alignment after a capture gap",
+                    unaligned.Error ?? ("rows " + unaligned.Rows.Count));
+
+                var uniform = new LogicCapture(combined, Fs, 10)
+                { SegmentLength = seam, SegmentOffset = 0 };
+                DecoderResult uniformResult = spi.Decode(uniform, seamConfig);
+                SelfTest.Check(uniformResult.Error == null && uniformResult.Rows.Count == 0,
+                    "LA audit: SPI honours uniform capture seams as well as explicit ones",
+                    uniformResult.Error ?? ("rows " + uniformResult.Rows.Count));
+
+                var explicitContiguous = new LogicCapture(combined, Fs, 10)
+                { SegmentLength = seam, SegmentStarts = new int[0] };
+                DecoderResult contiguousResult = spi.Decode(explicitContiguous, seamConfig);
+                SelfTest.Check(contiguousResult.Error == null && contiguousResult.Rows.Count == 3
+                    && contiguousResult.Rows[0].Text == "0xA5"
+                    && contiguousResult.Rows[1].Text == "0x5A 'Z'"
+                    && contiguousResult.Rows[2].Text == "0x3C '<'",
+                    "LA audit: an explicit empty seam list preserves contiguous SPI and takes precedence",
+                    contiguousResult.Error ?? ("rows " + contiguousResult.Rows.Count));
+
+                var gapWhileIdle = new LogicCapture(combined, Fs, 10)
+                { SegmentStarts = new[] { before.Length } };
+                DecoderResult idleResult = spi.Decode(gapWhileIdle, seamConfig);
+                SelfTest.Check(idleResult.Error == null && idleResult.Rows.Count == 3,
+                    "LA audit: SPI recovers a complete next transaction when the gap ends with CS idle",
+                    idleResult.Error ?? ("rows " + idleResult.Rows.Count));
+
+                var laterSplit = new LogicCapture(combined, Fs, 10)
+                { SegmentStarts = new[] { seam + 32 } };
+                DecoderResult laterResult = spi.Decode(laterSplit, seamConfig);
+                SelfTest.Check(laterResult.Error == null && laterResult.Rows.Count == 2
+                    && laterResult.Rows[0].Text == "0xA5"
+                    && laterResult.Rows[1].Text == "0x3C '<'",
+                    "LA audit: SPI retains complete words before a gap and resumes after a new CS transaction",
+                    laterResult.Error ?? ("rows " + laterResult.Rows.Count));
+
+                // A retained tail can be shorter than the original burst and
+                // still contain a uniform seam when its phase offset is nonzero.
+                uint[] oneWord = BuildSpiStream(new[] { 0xA5 }, null, 0, 0, 2);
+                var shortTail = new LogicCapture(oneWord, Fs, 10)
+                { SegmentLength = 100, SegmentOffset = 80 };
+                DecoderResult tailResult = spi.Decode(shortTail, seamConfig);
+                SelfTest.Check(tailResult.Error == null && tailResult.Rows.Count == 0
+                    && LogicFilter.BuildSeamIndexArray(oneWord.Length, 100, 80, null).Length == 1,
+                    "LA audit: a short, offset tail still reports the uniform seam inside it",
+                    tailResult.Error ?? ("rows " + tailResult.Rows.Count));
+
+                var filterWidths = new int[10];
+                filterWidths[0] = 3; // removes the two-sample SCLK pulses
+                int suppressed;
+                uint[] displayed = LogicFilter.Apply(oneWord, 10, filterWidths, out suppressed);
+                DecoderResult rawDecode = spi.Decode(new LogicCapture(oneWord, Fs, 10), seamConfig);
+                DecoderResult shownDecode = spi.Decode(new LogicCapture(displayed, Fs, 10), seamConfig);
+                SelfTest.Check(suppressed > 0 && !object.ReferenceEquals(oneWord, displayed)
+                    && rawDecode.Rows.Count == 1 && rawDecode.Rows[0].Text == "0xA5"
+                    && shownDecode.Rows.Count == 0,
+                    "LA audit: filtering can change SPI decoding, and the raw sample buffer remains separate");
+
+                var pendingRing = new LiveRecord(256, 16);
+                pendingRing.Append(new uint[] { 1u, 2u, 3u }, 3, false);
+                pendingRing.MarkNextAppendDiscontinuous();
+                pendingRing.MarkNextAppendDiscontinuous();
+                pendingRing.Append(new uint[0], 1, false); // no payload must not consume the gap
+                pendingRing.Append(new uint[] { 4u, 5u }, 2, false);
+                pendingRing.Append(new uint[] { 6u }, 1, false);
+                int[] pendingStarts;
+                uint[] pendingSnapshot = pendingRing.Snapshot(out pendingStarts);
+                SelfTest.Check(pendingSnapshot.Length == 6 && pendingStarts.Length == 1
+                    && pendingStarts[0] == 3 && pendingRing.LatestContiguous(16).Length == 3,
+                    "LA audit: an empty dropped-sample report marks the next nonempty live block as a seam");
+                int[] contextSeams;
+                uint[] context = pendingRing.LatestContiguousWithGapContext(16, out contextSeams);
+                SelfTest.Check(context.Length == 4 && context[0] == 3u && context[1] == 4u
+                    && contextSeams.Length == 1 && contextSeams[0] == 1,
+                    "LA audit: live decode includes one real pre-gap sample and the projected seam");
+                uint[] clippedContext = pendingRing.LatestContiguousWithGapContext(2, out contextSeams);
+                SelfTest.Check(clippedContext.Length == 2 && clippedContext[0] == 5u
+                    && contextSeams.Length == 0,
+                    "LA audit: a bounded live tail starting inside a segment does not invent a seam");
+                SelfTest.Check(LiveRecord.SaturateFrameSamples((long)int.MaxValue + 100, 3000000000L) == int.MaxValue
+                    && LiveRecord.SaturateFrameSamples(100, 16) == 16,
+                    "LA audit: very long live segments saturate the count instead of wrapping across old seams");
+                pendingRing.MarkNextAppendDiscontinuous();
+                pendingRing.Reset();
+                pendingRing.Append(new uint[] { 7u }, 1, false);
+                pendingRing.Append(new uint[] { 8u }, 1, false);
+                pendingRing.Snapshot(out pendingStarts);
+                SelfTest.Check(pendingStarts.Length == 0 && pendingRing.LatestContiguous(16).Length == 2,
+                    "LA audit: resetting the live ring clears an unconsumed discontinuity");
+
+                var wrappedRing = new LiveRecord(64, 16);
+                wrappedRing.Append(new uint[12], 12, false);
+                wrappedRing.MarkNextAppendDiscontinuous();
+                wrappedRing.Append(new uint[10], 10, false);
+                wrappedRing.Snapshot(out pendingStarts);
+                SelfTest.Check(wrappedRing.DroppedSamples == 6 && pendingStarts.Length == 1
+                    && pendingStarts[0] == 6 && wrappedRing.LatestContiguous(16).Length == 10,
+                    "LA audit: a pending live seam is projected correctly after ring eviction");
+                context = wrappedRing.LatestContiguousWithGapContext(16, out contextSeams);
+                SelfTest.Check(context.Length == 11 && contextSeams.Length == 1 && contextSeams[0] == 1,
+                    "LA audit: live gap context survives partial ring eviction when its preceding sample remains");
+                var evictedContextRing = new LiveRecord(64, 16);
+                evictedContextRing.Append(new uint[8], 8, false);
+                evictedContextRing.Append(new uint[16], 16, true);
+                context = evictedContextRing.LatestContiguousWithGapContext(16, out contextSeams);
+                SelfTest.Check(context.Length == 16 && contextSeams.Length == 0,
+                    "LA audit: live decode does not fabricate pre-gap context after it has been evicted");
+
+                for (int cpol = 0; cpol <= 1; cpol++)
+                for (int cpha = 0; cpha <= 1; cpha++)
+                for (int polarity = 0; polarity <= 1; polarity++)
+                for (int order = 0; order <= 1; order++)
+                {
+                    uint[] modeBefore = BuildSpiStream(new[] { 0xA5, 0x5A },
+                        new[] { 0x33, 0xCC }, cpol, cpha, 2);
+                    uint[] modeAfter = BuildSpiStream(new[] { 0x3E },
+                        new[] { 0x69 }, cpol, cpha, 2);
+                    var modeWords = new uint[modeBefore.Length + modeAfter.Length];
+                    Array.Copy(modeBefore, 0, modeWords, 0, modeBefore.Length);
+                    Array.Copy(modeAfter, 0, modeWords, modeBefore.Length, modeAfter.Length);
+                    if (polarity == 1)
+                        for (int i = 0; i < modeWords.Length; i++) modeWords[i] ^= 1u << 3;
+                    int modeSeam = cpha == 0 ? 20 : 24;
+                    var modeCapture = new LogicCapture(modeWords, Fs, 10)
+                    { SegmentStarts = new[] { modeSeam } };
+                    var modeConfig = new DecoderConfig();
+                    modeConfig.MapPin(SpiDecoder.SclkPin, 0);
+                    modeConfig.MapPin(SpiDecoder.MosiPin, 1);
+                    modeConfig.MapPin(SpiDecoder.MisoPin, 2);
+                    modeConfig.MapPin(SpiDecoder.CsPin, 3);
+                    modeConfig.SetOption(SpiDecoder.CpolOption, cpol.ToString(CultureInfo.InvariantCulture));
+                    modeConfig.SetOption(SpiDecoder.CphaOption, cpha.ToString(CultureInfo.InvariantCulture));
+                    modeConfig.SetOption(SpiDecoder.CsPolarityOption, polarity == 0 ? "low" : "high");
+                    modeConfig.SetOption(SpiDecoder.BitOrderOption, order == 0 ? "msb" : "lsb");
+                    DecoderResult modeResult = spi.Decode(modeCapture, modeConfig);
+                    SelfTest.Check(modeResult.Error == null && modeResult.Rows.Count == 2
+                        && modeResult.Rows[0].Text == (order == 0 ? "0x3E '>'" : "0x7C '|'")
+                        && modeResult.Rows[1].Text == (order == 0 ? "0x69 'i'" : "0x96")
+                        && modeResult.Rows[0].Lane == 1 && modeResult.Rows[1].Lane == 2,
+                        "LA audit: seam recovery preserves full-duplex SPI mode "
+                            + cpol + cpha + ", CS=" + polarity + ", order=" + order,
+                        modeResult.Error ?? ("rows " + modeResult.Rows.Count));
+                }
+            }
 
             // ---- R81 (S17a4-01, his V2 audit): the row's OWN lane --------
             // Full-duplex SPI decodes MOSI and MISO at the SAME
@@ -11524,6 +12171,15 @@ namespace Enf.OcsFFT.Core
                 && r.Rows[0].Text == "0x45 'E'",
                 "no cs mapped: bytes group continuously",
                 r.Error ?? ("rows " + r.Rows.Count));
+            uint[] alreadyActive = new uint[wire.Length - 46];
+            Array.Copy(wire, 46, alreadyActive, 0, alreadyActive.Length);
+            DecoderResult activeStart = spi.Decode(new LogicCapture(alreadyActive, Fs, 10), config);
+            SelfTest.Check(activeStart.Error == null && activeStart.Warnings.Exists(delegate(string warning)
+                { return warning.IndexOf("begins while CS is active", StringComparison.OrdinalIgnoreCase) >= 0; })
+                && r.Warnings.Exists(delegate(string warning)
+                { return warning.IndexOf("without CS", StringComparison.OrdinalIgnoreCase) >= 0
+                    && warning.IndexOf("alignment", StringComparison.OrdinalIgnoreCase) >= 0; }),
+                "LA audit: SPI warns when capture begins with active CS or when word alignment lacks CS");
 
             // ---- incomplete tail ---------------------------------------------------
             // Full-duplex config (the same 4 pins as above): BOTH lanes'
@@ -11631,7 +12287,8 @@ namespace Enf.OcsFFT.Core
                 abortConfig.MapPin("cs", 3);
                 r = spi.Decode(new LogicCapture(abortWords, Fs, 10), abortConfig);
                 SelfTest.Check(r.Error == null && r.Rows.Count == 1
-                    && r.Rows[0].Text == "0x5A 'Z'" && r.Warnings.Count == 0,
+                    && r.Rows[0].Text == "0x5A 'Z'"
+                    && r.Warnings.TrueForAll(delegate(string warning) { return warning.Contains("bit-cell"); }),
                     "R104/the CS abort: CS deselects WITHOUT a clock edge and returns — the aborted partial dies AT THE SAMPLE and the next transaction decodes clean (one row, 0x5A 'Z'; the old walk mixed the 3 leftover bits into it)",
                     r.Error ?? (r.Rows.Count + " rows"));
             }
@@ -11664,7 +12321,8 @@ namespace Enf.OcsFFT.Core
                 r = spi.Decode(new LogicCapture(hiWords, Fs, 10), hiConfig);
                 SelfTest.Check(r.Error == null && r.Rows.Count == 1
                     && r.Rows[0].Text == "0x1234" && r.Annotations.Count == 1
-                    && r.Annotations[0].Label == "0x1234" && r.Warnings.Count == 0,
+                    && r.Annotations[0].Label == "0x1234"
+                    && r.Warnings.TrueForAll(delegate(string warning) { return warning.Contains("bit-cell"); }),
                     "R104/the options: an ACTIVE-HIGH CS gating a 16-bit word decodes (0x1234 — the old decoder could not even express it)",
                     r.Error ?? (r.Rows.Count + " rows"));
 
@@ -11730,11 +12388,13 @@ namespace Enf.OcsFFT.Core
                 rightCpol.MapPin("cs", 3);
                 rightCpol.SetOption("cpol", "1");
                 DecoderResult rRight = spi.Decode(new LogicCapture(hiIdle, Fs, 10), rightCpol);
-                SelfTest.Check(r.Error == null && r.Warnings.Count == 1
-                    && r.Warnings[0].Contains("CPOL")
-                    && rRight.Error == null && rRight.Warnings.Count == 0
+                int cpolWarnings = r.Warnings.FindAll(delegate(string warning)
+                { return warning.Contains("CPOL"); }).Count;
+                SelfTest.Check(r.Error == null && cpolWarnings == 1
+                    && rRight.Error == null && !rRight.Warnings.Exists(delegate(string warning)
+                    { return warning.Contains("CPOL"); })
                     && rRight.Rows.Count == 1 && rRight.Rows[0].Text == "0x45 'E'",
-                    "R104/the CPOL silence: a mode-2 wire decoded with CPOL=0 gets ONE warning naming the levels and the fix while the decode still runs (Error stays null — the fuzz battery's zero-error law holds); the correct CPOL stays silent and decodes 'E'",
+                    "R104/the CPOL silence: a mode-2 wire decoded with CPOL=0 gets one CPOL warning naming the levels and the fix while the decode still runs; the correct CPOL stays silent and decodes 'E'",
                     r.Error ?? ("warnings " + r.Warnings.Count));
             }
         }
@@ -11950,6 +12610,131 @@ namespace Enf.OcsFFT.Core
                 "disjoint high ranges: the AND never holds -> -1");
             SelfTest.Check(LogicTrigger.Find(captureA, onlyD0, 16) == -1,
                 "from beyond the capture -> -1 (honest)");
+
+            // A seam joins retained samples, not an observed transition.
+            // Level matches are still valid on either side; edge qualifiers
+            // must skip the boundary while preserving real later edges.
+            uint[] gapWords = { 0u, 0u, 1u, 1u, 0u, 1u, 0u, 1u };
+            var gapCapture = new LogicCapture(gapWords, Fs, 10) { SegmentStarts = new[] { 2, 5 } };
+            var either = new LogicPattern();
+            either.SetLane(0, LogicQualifier.Either);
+            SelfTest.Check(LogicTrigger.Find(gapCapture, rising, 0) == 7
+                && LogicTrigger.Find(gapCapture, rising, 2) == 7
+                && LogicTrigger.FindLast(gapCapture, rising, 5) == -1
+                && LogicTrigger.FindLast(gapCapture, rising) == 7
+                && LogicTrigger.Find(gapCapture, either, 0) == 4
+                && LogicTrigger.FindLast(gapCapture, either, 5) == 4,
+                "LA audit: trigger search never invents edge qualifiers across known capture seams");
+            SelfTest.Check(LogicTrigger.Find(gapCapture, onlyD0, 0) == 2
+                && LogicTrigger.FindLast(gapCapture, onlyD0, 5) == 5,
+                "LA audit: a level-only trigger can match real samples at a seam");
+            var uniformCapture = new LogicCapture(gapWords, Fs, 10)
+                { SegmentLength = 3, SegmentOffset = 1 };
+            var noGapCapture = new LogicCapture(gapWords, Fs, 10)
+                { SegmentLength = 3, SegmentOffset = 1, SegmentStarts = new int[0] };
+            SelfTest.Check(LogicTrigger.Find(uniformCapture, rising, 0) == 7
+                && LogicTrigger.FindLast(uniformCapture, rising, 5) == -1
+                && LogicTrigger.Find(noGapCapture, rising, 0) == 2
+                && LogicTrigger.FindLast(noGapCapture, rising, 5) == 5,
+                "LA audit: trigger search honors uniform seams and an explicitly empty seam list");
+            var random = new Random(42719);
+            int disagreement = 0;
+            for (int trial = 0; trial < 2000; trial++)
+            {
+                var words = new uint[64];
+                var splitAt = new bool[words.Length];
+                var splits = new List<int>();
+                for (int s = 0; s < words.Length; s++)
+                {
+                    words[s] = (uint)random.Next(8);
+                    if (s > 0 && random.Next(7) == 0) { splitAt[s] = true; splits.Add(s); }
+                }
+                var query = new LogicPattern();
+                for (int lane = 0; lane < 3; lane++)
+                    query.SetLane(lane, (LogicQualifier)random.Next(6));
+                if (query.IsEmpty) query.SetLane(0, LogicQualifier.High);
+                var fixture = new LogicCapture(words, Fs, 3) { SegmentStarts = splits.ToArray() };
+                uint ones, zeros, rises, falls, edges;
+                LogicTrigger.CompileMasks(query, 3, out ones, out zeros, out rises, out falls, out edges);
+                int from = random.Next(words.Length), max = random.Next(words.Length);
+                int first = -1, last = -1;
+                for (int s = 0; s < words.Length; s++)
+                {
+                    bool hasPrev = s > 0 && !splitAt[s];
+                    uint prev = s > 0 ? words[s - 1] : 0u;
+                    bool match = LogicTrigger.MatchesCompiled(prev, words[s], hasPrev,
+                        ones, zeros, rises, falls, edges);
+                    if (match && s >= from && first < 0) first = s;
+                    if (match && s <= max) last = s;
+                }
+                if (LogicTrigger.Find(fixture, query, from) != first
+                    || LogicTrigger.FindLast(fixture, query, max) != last) disagreement++;
+            }
+            SelfTest.Check(disagreement == 0,
+                "LA audit: 2000 randomized segmented trigger searches match a per-sample seam oracle",
+                disagreement.ToString(CultureInfo.InvariantCulture) + " disagreements");
+
+            var triggerStream = new LogicTriggeredCollector(4, 1, rising, false);
+            triggerStream.Append(new ushort[] { 0, 0 }, 0);
+            triggerStream.Append(null, 9); // a gap can arrive without payload
+            triggerStream.Append(new ushort[] { 1, 1 }, 0);
+            bool falseEdgeSuppressed = !triggerStream.Triggered;
+            triggerStream.Append(new ushort[] { 0, 1, 1, 1 }, 0);
+            ushort[] triggeredWords = triggerStream.TriggeredWords();
+            SelfTest.Check(falseEdgeSuppressed && triggerStream.Complete
+                && triggerStream.TriggerSampleIndex == 1 && triggerStream.ReportedDroppedSamples == 9
+                && triggeredWords.Length == 4 && triggeredWords[0] == 0 && triggeredWords[1] == 1,
+                "LA audit: trigger stream resets on an empty gap report, then accepts a real later edge");
+
+            var payloadGap = new LogicTriggeredCollector(5, 3, rising, false);
+            payloadGap.Append(new ushort[] { 0, 0, 0 }, 0);
+            payloadGap.Append(new ushort[] { 1, 0, 1, 1, 1 }, 5);
+            ushort[] postGap = payloadGap.TriggeredWords();
+            SelfTest.Check(payloadGap.Complete && payloadGap.TriggerSampleIndex == 2
+                && postGap.Length == 5 && postGap[0] == 1 && postGap[1] == 0
+                && postGap[2] == 1 && payloadGap.ReportedDroppedSamples == 5,
+                "LA audit: a gap with payload discards pre-trigger history from the previous segment");
+
+            var interrupted = new LogicTriggeredCollector(6, 1, rising, false);
+            interrupted.Append(new ushort[] { 0, 1 }, 0);
+            interrupted.Append(new ushort[0], 4);
+            interrupted.Append(new ushort[] { 1, 1, 1, 1 }, 0);
+            SelfTest.Check(interrupted.Triggered && interrupted.InterruptedAfterTrigger
+                && !interrupted.Complete && interrupted.TriggeredSampleCount == 2,
+                "LA audit: a post-trigger gap interrupts the window instead of welding later samples to it");
+
+            var autoTail = new LogicTriggeredCollector(3, 0, rising, true);
+            autoTail.Append(new ushort[] { 1, 1, 1 }, 0);
+            autoTail.Append(null, 2);
+            autoTail.Append(new ushort[] { 0, 0, 0, 0 }, 0);
+            ushort[] tailWords = autoTail.AutoTail();
+            SelfTest.Check(!autoTail.Triggered && tailWords.Length == 3
+                && tailWords[0] == 0 && tailWords[1] == 0 && tailWords[2] == 0,
+                "LA audit: Auto keeps only its latest bounded post-gap tail");
+
+            ushort[] streamWords = { 0, 0, 0, 1, 1, 0, 1, 1, 1, 0, 0 };
+            ushort[] expectedWindow = { 0, 0, 1, 1, 0, 1 };
+            bool chunkInvariant = true;
+            for (int chunkSize = 1; chunkSize <= 8; chunkSize++)
+            {
+                var collector = new LogicTriggeredCollector(6, 2, rising, true);
+                for (int offset = 0; offset < streamWords.Length && !collector.Complete; offset += chunkSize)
+                {
+                    int take = Math.Min(chunkSize, streamWords.Length - offset);
+                    var piece = new ushort[take];
+                    Array.Copy(streamWords, offset, piece, 0, take);
+                    collector.Append(piece, 0);
+                }
+                ushort[] got = collector.TriggeredWords();
+                if (!collector.Complete || collector.TriggerSampleIndex != 2 || got.Length != expectedWindow.Length)
+                    chunkInvariant = false;
+                else for (int i = 0; i < got.Length; i++)
+                    if (got[i] != expectedWindow[i]) chunkInvariant = false;
+            }
+            var oneLevel = new LogicTriggeredCollector(1, 0, onlyD0, false);
+            oneLevel.Append(new ushort[] { 1 }, 0);
+            SelfTest.Check(chunkInvariant && oneLevel.Complete && oneLevel.TriggerSampleIndex == 0,
+                "LA audit: trigger collection is chunk-invariant and a level can match its first real sample");
 
             // ---- qualifier outside the capture ----------------------------------------
             var outside = new LogicPattern();
@@ -21721,6 +22506,47 @@ VAL_ 300 Bbb 0 ""x"" ;
                 && rtuRows.Rows[1].StartSeconds == 2700e-6 && rtuRows.Rows[1].EndSeconds == 5200e-6
                 && rtuRows.Rows[2].StartSeconds == 7000e-6 && rtuRows.Rows[2].EndSeconds == 7200e-6,
                 "rtu golden: the row spans are the byte spans (query 100..900 us, response 2700..5200 us, short 7000..7200 us — the R104 1800-sample gaps)");
+            var rtuGapped = new LogicCapture(
+                EncodeRtuFrames(new[] { wire.ToArray(), wire.ToArray() }, 1800), fs, lanes)
+                { SegmentStarts = new[] { 400 } };
+            DecoderResult rtuSplit = rtu.Decode(rtuGapped, SerialConfig(0, baud));
+            SelfTest.Check(rtuSplit.Error == null
+                && !rtuSplit.Rows.Exists(delegate(DecoderRow row)
+                    { return row.StartSeconds < 400 / fs && row.EndSeconds > 400 / fs; })
+                && rtuSplit.Rows.Exists(delegate(DecoderRow row)
+                    { return row.StartSeconds == 2700 / fs && row.Kind == "rtu" && row.Text.Contains("CRC OK"); })
+                && rtuSplit.Warnings.Exists(delegate(string warning)
+                    { return warning.IndexOf("discontinuit", StringComparison.OrdinalIgnoreCase) >= 0; }),
+                "LA audit: RTU never frames across a seam and a later complete frame survives");
+            uint[] twoRtu = EncodeRtuFrames(new[] { wire.ToArray(), wire.ToArray() }, 1800);
+            DecoderResult earlyGap = rtu.Decode(new LogicCapture(twoRtu, fs, lanes)
+                { SegmentStarts = new[] { 950 } }, SerialConfig(0, baud));
+            DecoderResult lateGap = rtu.Decode(new LogicCapture(twoRtu, fs, lanes)
+                { SegmentStarts = new[] { 2650 } }, SerialConfig(0, baud));
+            DecoderResult shortBefore = rtu.Decode(new LogicCapture(twoRtu, fs, lanes)
+                { SegmentStarts = new[] { 951 } }, SerialConfig(0, baud));
+            DecoderResult shortAfter = rtu.Decode(new LogicCapture(twoRtu, fs, lanes)
+                { SegmentStarts = new[] { 2649 } }, SerialConfig(0, baud));
+            SelfTest.Check(earlyGap.Error == null && lateGap.Error == null
+                && earlyGap.Rows.Count == 2 && earlyGap.Rows[0].Kind == "error"
+                && earlyGap.Rows[1].Kind == "rtu" && earlyGap.Rows[1].Text.Contains("CRC OK")
+                && lateGap.Rows.Count == 1 && lateGap.Rows[0].Kind == "rtu"
+                && lateGap.Rows[0].Text.Contains("CRC OK")
+                && shortBefore.Rows.Count == 2 && shortBefore.Rows[1].Kind == "error"
+                && shortAfter.Rows.Count == 1 && shortAfter.Rows[0].Kind == "error",
+                "LA audit: RTU needs the observed t3.5 silence beside a seam (1750 samples passes; 1749 does not)",
+                "row counts early/late/short-before/short-after=" + earlyGap.Rows.Count + "/"
+                    + lateGap.Rows.Count + "/" + shortBefore.Rows.Count + "/" + shortAfter.Rows.Count);
+            uint[] slowRtu = EncodeRtuFrames(new[] { wire.ToArray(), wire.ToArray() }, 400);
+            DecoderResult slowExact = rtu.Decode(new LogicCapture(slowRtu, 96000.0, lanes)
+                { SegmentStarts = new[] { 915 } }, SerialConfig(0, 9600));
+            DecoderResult slowShort = rtu.Decode(new LogicCapture(slowRtu, 96000.0, lanes)
+                { SegmentStarts = new[] { 916 } }, SerialConfig(0, 9600));
+            SelfTest.Check(slowExact.Error == null && slowShort.Error == null
+                && slowExact.Rows.Count == 2 && slowExact.Rows[1].Kind == "rtu"
+                && slowExact.Rows[1].Text.Contains("CRC OK")
+                && slowShort.Rows.Count == 2 && slowShort.Rows[1].Kind == "error",
+                "LA audit: RTU also requires the classic t3.5 beside a seam (385 samples passes; 384 does not)");
             // R282a (the external audit's F-02): a stray SINGLE byte on the
             // lane used to THROW (the items[from+1] read sat above the
             // count<4 guard) and kill the whole decode pass. The
@@ -21787,6 +22613,28 @@ VAL_ 300 Bbb 0 ""x"" ;
                 && asciiRows.Rows[0].Text == "ASCII addr 1 · read holding registers (0x03) · 7 bytes · LRC OK",
                 "ascii golden: ':0103006B0003' + LRC 0x8E + CRLF -> one LRC-OK row",
                 asciiRows.Error ?? ("rows " + asciiRows.Rows.Count));
+            var asciiTwice = new List<uint>(SerialWords(asciiWire.ToArray()));
+            for (int idle = 0; idle < 100; idle++) asciiTwice.Add(1u);
+            asciiTwice.AddRange(SerialWords(asciiWire.ToArray()));
+            var asciiGapped = new LogicCapture(asciiTwice.ToArray(), fs, lanes)
+                { SegmentStarts = new[] { 630 } };
+            DecoderResult asciiSplit = asciiDecoder.Decode(asciiGapped, SerialConfig(0, baud));
+            SelfTest.Check(asciiSplit.Error == null
+                && !asciiSplit.Rows.Exists(delegate(DecoderRow row)
+                    { return row.StartSeconds < 630 / fs && row.EndSeconds > 630 / fs; })
+                && asciiSplit.Rows.Exists(delegate(DecoderRow row)
+                    { return row.StartSeconds > 630 / fs && row.Kind == "ascii" && row.Text.Contains("LRC OK"); })
+                && asciiSplit.Warnings.Exists(delegate(string warning)
+                    { return warning.IndexOf("discontinuit", StringComparison.OrdinalIgnoreCase) >= 0; }),
+                "LA audit: ASCII cannot join colon and CRLF across a seam; a later frame survives");
+            var crlfGap = new LogicCapture(SerialWords(asciiWire.ToArray()), fs, lanes)
+                { SegmentStarts = new[] { 1630 } };
+            DecoderResult missingLf = asciiDecoder.Decode(crlfGap, SerialConfig(0, baud));
+            SelfTest.Check(missingLf.Error == null && missingLf.Rows.Count == 1
+                && missingLf.Rows[0].Kind == "error"
+                && missingLf.Rows[0].Text.Contains("discontinuity")
+                && missingLf.Rows[0].EndSeconds <= 1630 / fs,
+                "LA audit: a CR before a seam and LF after it cannot close an ASCII frame");
             var badLrcWire = new List<int>(asciiWire);
             badLrcWire[13] = 'F';                                // flip the LRC hi digit 8 -> F
             DecoderResult badLrc = asciiDecoder.Decode(
@@ -22090,6 +22938,31 @@ VAL_ 300 Bbb 0 ""x"" ;
                 && golden.Rows[0].Text == "LIN id 0x10 \u00b7 PID 0x50 \u00b7 2 data bytes \u00b7 classic checksum OK",
                 "lin golden: break + 55 + 50 + 2A 01 + ck -> one OK row (kind + text)",
                 golden.Error ?? ("rows " + golden.Rows.Count));
+            var linGapped = new LogicCapture(LinWire(new[] { frame, frame }), fs, lanes)
+                { SegmentStarts = new[] { 500 } };
+            DecoderResult linSplit = lin.Decode(linGapped, LinConfig(baud));
+            SelfTest.Check(linSplit.Error == null
+                && !linSplit.Rows.Exists(delegate(DecoderRow row)
+                    { return row.StartSeconds < 500 / fs && row.EndSeconds > 500 / fs; })
+                && linSplit.Rows.Exists(delegate(DecoderRow row)
+                    { return row.StartSeconds > 500 / fs && row.Kind == "lin" && row.Text.Contains("checksum OK"); })
+                && linSplit.Warnings.Exists(delegate(string warning)
+                    { return warning.IndexOf("discontinuit", StringComparison.OrdinalIgnoreCase) >= 0; }),
+                "LA audit: LIN cannot attach bytes across a seam; the next BREAK yields a complete frame");
+            var linBreakGap = new LogicCapture(LinWire(new[] { frame }), fs, lanes)
+                { SegmentStarts = new[] { 175 } };
+            DecoderResult splitBreak = lin.Decode(linBreakGap, LinConfig(baud));
+            var linBreakEdgeGap = new LogicCapture(LinWire(new[] { frame }), fs, lanes)
+                { SegmentStarts = new[] { 100 } };
+            DecoderResult missingBreakEdge = lin.Decode(linBreakEdgeGap, LinConfig(baud));
+            SelfTest.Check(splitBreak.Error == null && splitBreak.Rows.Count == 0
+                && missingBreakEdge.Error == null && missingBreakEdge.Rows.Count == 0,
+                "LA audit: LIN BREAK duration and falling edge cannot be inferred across a seam");
+            DecoderResult linAutoSplit = lin.Decode(linGapped, LinConfigLength(baud, "auto"));
+            SelfTest.Check(linAutoSplit.Error == null && linAutoSplit.Rows.Count == 2
+                && linAutoSplit.Rows[0].Kind == "error" && linAutoSplit.Rows[0].Text.Contains("discontinuity")
+                && linAutoSplit.Rows[1].Kind == "lin" && linAutoSplit.Rows[1].Text.Contains("checksum OK"),
+                "LA audit: LIN auto length cannot treat a seam as the end of a break-to-break window");
             SelfTest.Check(golden.Rows[0].StartSeconds == 100e-6,
                 "lin golden: the span starts at the BREAK sample (100 us in)");
             int[] enhFrame = { 0x55, 0x50, 0x2A, 0x01, ckEnhanced };
@@ -26567,6 +27440,54 @@ VAL_ 300 Bbb 0 ""x"" ;
                 && readWord.Rows[0].Text == "Read Word 0x50 cmd 0x07 = 0x0242 (578) \u00b7 PEC ok",
                 "smbus write/read: Write Byte + PEC ok; Read Word is LITTLE-ENDIAN (42 02 -> 0x0242) and the PEC spans the repeated start (both address bytes in the message)",
                 writeByte.Error ?? readWord.Error);
+            uint[] smbusGapWire = I2cWire(new int[][][]
+                { new[] { new[] { 0x50, 0, 0x01, 0x2A, wbPec } } });
+            var smbusGapCapture = new LogicCapture(smbusGapWire, fs, lanes)
+                { SegmentStarts = new[] { 55 } };
+            DecoderResult smbusGap = smbus.Decode(smbusGapCapture, SmbusConfig(true));
+            SelfTest.Check(smbusGap.Error == null && smbusGap.Warnings.Exists(delegate(string warning)
+                { return warning.IndexOf("discontinuit", StringComparison.OrdinalIgnoreCase) >= 0
+                    && warning.IndexOf("byte extraction", StringComparison.OrdinalIgnoreCase) >= 0; }),
+                "LA audit: SMBus reports the shared I2C extraction's discontinuity");
+            uint[] smbusTwoTransactions = I2cWire(new int[][][]
+                { new[] { new[] { 0x50, 0, 0x01, 0x2A } }, new[] { new[] { 0x51, 0 } } });
+            var smbusMidByteGap = new LogicCapture(smbusTwoTransactions, fs, lanes)
+                { SegmentStarts = new[] { 135 } };
+            DecoderResult smbusRecovered = smbus.Decode(smbusMidByteGap, SmbusConfig(false));
+            SelfTest.Check(smbusRecovered.Error == null && smbusRecovered.Rows.Count == 1
+                && smbusRecovered.Rows[0].Text == "Quick Command 0x51 W"
+                && smbusRecovered.Rows[0].StartSeconds > 135 / fs,
+                "LA audit: SMBus discards a transaction cut by a seam and recovers at the next START",
+                smbusRecovered.Error ?? ("rows " + smbusRecovered.Rows.Count));
+            var smbusTailGap = new LogicCapture(smbusGapWire, fs, lanes)
+                { SegmentStarts = new[] { smbusGapWire.Length - 5 } };
+            DecoderResult smbusComplete = smbus.Decode(smbusTailGap, SmbusConfig(true));
+            SelfTest.Check(smbusComplete.Error == null && smbusComplete.Rows.Count == 1
+                && smbusComplete.Rows[0].Text == writeByte.Rows[0].Text,
+                "LA audit: an SMBus transaction completed before a later idle seam is preserved");
+            List<I2cItem> completeItems = I2cBytes.Extract(new LogicCapture(smbusGapWire, fs, lanes), 0, 1);
+            int stopSample = -1;
+            foreach (I2cItem item in completeItems)
+                if (item.Kind == I2cItem.KindStop) stopSample = (int)item.ConditionSample;
+            var stopGap = new LogicCapture(smbusGapWire, fs, lanes)
+                { SegmentStarts = new[] { stopSample } };
+            DecoderResult smbusLostStop = smbus.Decode(stopGap, SmbusConfig(true));
+            SelfTest.Check(stopSample > 0 && smbusLostStop.Error == null && smbusLostStop.Rows.Count == 0,
+                "LA audit: SMBus drops an open transaction when the missing STOP is the last seam",
+                "stop=" + stopSample + ", rows=" + smbusLostStop.Rows.Count);
+            int smbusCrossed = 0;
+            for (int seam = 1; seam < smbusGapWire.Length; seam++)
+            {
+                var eachGap = new LogicCapture(smbusGapWire, fs, lanes) { SegmentStarts = new[] { seam } };
+                DecoderResult each = smbus.Decode(eachGap, SmbusConfig(true));
+                double gapTime = seam / fs;
+                if (each.Error != null || each.Rows.Exists(delegate(DecoderRow row)
+                    { return row.StartSeconds < gapTime - 1e-12 && row.EndSeconds > gapTime + 1e-12; }))
+                    smbusCrossed++;
+            }
+            SelfTest.Check(smbusCrossed == 0,
+                "LA audit: no SMBus transaction bridges any single-sample seam position in the fixture",
+                smbusCrossed.ToString(CultureInfo.InvariantCulture) + " seam positions crossed");
             DecoderResult badPec = smbus.Decode(
                 new LogicCapture(I2cWire(new int[][][] { new[] { new[] { 0x50, 0, 0x01, 0x2A, wbPec ^ 0x01 } } }), fs, lanes),
                 SmbusConfig(true));

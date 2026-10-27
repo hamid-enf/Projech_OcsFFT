@@ -40,6 +40,7 @@ namespace Enf.OcsFFT.Transport
         public static void Run()
         {
             SelfTest.Section("Transport/ENF device (R248)");
+            LogicTriggerTransportTests.Run();
 
             // ---- the builders reproduce the golden response datagram -------
             // StreamHeader(sid 0, flags 0, dseq 0) + CTL_RESPONSE chunk must
@@ -1409,6 +1410,59 @@ namespace Enf.OcsFFT.Transport
                         && wideWords[0] == 0x0005 && wideWords[1] == 0x000A && wideWords[299] == 0x000A,
                         "R186a: WaitDequeueLogicStreamPush accepts 300-pair UDP EvLogicStream frames (MaxStreamPairs=340) and accounts Header.First gaps");
 
+                    // Logic events use SID 0, for which the general datagram
+                    // parser does not reject duplicates or late packets.
+                    fakeCal.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(0, 0, 100),
+                        EnfProtocol.Chunk(EnfProtocol.ChEvent, wideEv))); // duplicate seq 8
+                    ushort[] duplicate = devCal.WaitDequeueLogicStreamPush(0, out pushDropped, out pushRate);
+                    SelfTest.Check(duplicate.Length == 0 && pushDropped == 0,
+                        "logic push: a duplicate event cannot replay samples");
+                    fakeCal.PushData(pushDg); // old seq 7 after seq 8
+                    ushort[] late = devCal.WaitDequeueLogicStreamPush(0, out pushDropped, out pushRate);
+                    SelfTest.Check(late.Length == 0 && pushDropped == 0,
+                        "logic push: a late event cannot replay earlier samples");
+                    byte[] overlapEv = (byte[])wideEv.Clone();
+                    overlapEv[1] = 9; // next seq, but First=80 overlaps the accepted end at 380
+                    fakeCal.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(0, 0, 101),
+                        EnfProtocol.Chunk(EnfProtocol.ChEvent, overlapEv)));
+                    bool overlapRefused = false;
+                    try { devCal.WaitDequeueLogicStreamPush(0, out pushDropped, out pushRate); }
+                    catch (InvalidOperationException ex) { overlapRefused = ex.Message.Contains("overlap"); }
+                    SelfTest.Check(overlapRefused, "logic push: a forward event with overlapping samples is refused");
+                    byte[] missingEv = (byte[])wideEv.Clone();
+                    missingEv[1] = 10; // seq 9 was rejected, so 10 is not contiguous
+                    missingEv[7 + 3] = 124; missingEv[7 + 4] = 1; // First=380
+                    fakeCal.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(0, 0, 102),
+                        EnfProtocol.Chunk(EnfProtocol.ChEvent, missingEv)));
+                    bool missingRefused = false;
+                    try { devCal.WaitDequeueLogicStreamPush(0, out pushDropped, out pushRate); }
+                    catch (InvalidOperationException ex) { missingRefused = ex.Message.Contains("sequence"); }
+                    SelfTest.Check(missingRefused, "logic push: a missing event is not silently stitched");
+
+                    for (int queued = 0; queued < 16385; queued++) fakeCal.PushData(pushDg);
+                    bool queueRefused = false;
+                    try { devCal.WaitDequeueLogicStreamPush(0, out pushDropped, out pushRate); }
+                    catch (InvalidOperationException ex) { queueRefused = ex.Message.Contains("overflow"); }
+                    SelfTest.Check(queueRefused, "logic push: host queue eviction cannot be silent");
+                    // Arm resets the test queue and sequence before the next test.
+                    fakeCal.LogicStreamArmStatus = EnfProtocol.StOk;
+                    string resetRefusal;
+                    bool resetPush;
+                    devCal.TryArmLogicStream(out resetRefusal, out resetPush);
+                    devCal.StopLogic();
+                    byte[] wrapA = (byte[])evBody.Clone();
+                    wrapA[1] = 0xFF; wrapA[2] = 0xFF;
+                    byte[] wrapB = (byte[])evBody.Clone();
+                    wrapB[1] = wrapB[2] = 0; wrapB[7 + 3] = 64; // next sample after first 64
+                    fakeCal.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(0, 0, 103),
+                        EnfProtocol.Chunk(EnfProtocol.ChEvent, wrapA)));
+                    ushort[] wrapWordsA = devCal.WaitDequeueLogicStreamPush(0, out pushDropped, out pushRate);
+                    fakeCal.PushData(EnfTestBytes.Concat(EnfProtocol.StreamHeader(0, 0, 104),
+                        EnfProtocol.Chunk(EnfProtocol.ChEvent, wrapB)));
+                    ushort[] wrapWordsB = devCal.WaitDequeueLogicStreamPush(0, out pushDropped, out pushRate);
+                    SelfTest.Check(wrapWordsA.Length == 64 && wrapWordsB.Length == 64 && pushDropped == 0,
+                        "logic push: u16 sequence wrap 65535 to 0 remains contiguous");
+
                     // R187: SetLogicMaxPerf synchronizes host ADC streaming state, unlocks 20 MS/s Port H,
                     //       and restores active DAC/AWG channels cleanly when exiting Max-Perf.
                     ushort[] dacWave = new ushort[16];
@@ -1578,6 +1632,14 @@ namespace Enf.OcsFFT.Transport
         public bool Silent;
         public bool DoubleRespond;   // R62 (S1-16's cache law): re-emit every response twice — the straggler laws must survive it
         public bool CorruptEcho;
+        // Scripted logic replies used by LogicTriggerTransportTests. They
+        // exercise the real command/response parser, not physical hardware.
+        public byte LogicStreamArmStatus = EnfProtocol.StBadCmd;
+        public bool LogicStreamPushMode;
+        public ushort LogicStreamPushFirstSeq;
+        public readonly Queue<KeyValuePair<uint, ushort[]>> LogicStreamSlices =
+            new Queue<KeyValuePair<uint, ushort[]>>();
+        public ushort[] LogicFiniteWords = new ushort[0];
         public bool ResolveEchoRate;      // R282q: the R243 ladder — echo the RESOLVED rate (enf_config.c's own law)
         public uint RateEchoOverride;     // R282q: a lying/stale rate in the echo (the refusal row)
         // R282m: the AWG plane's test hooks - a faithful mini enf_dac.c
@@ -1964,6 +2026,54 @@ namespace Enf.OcsFFT.Transport
                     Respond(cmd, seq, EnfProtocol.StOk, BuildDacEcho(ch));
                     break;
                 }
+                case EnfProtocol.CmdLogicStreamArm:
+                {
+                    bool push = LogicStreamPushMode && LogicStreamArmStatus == EnfProtocol.StOk;
+                    Respond(cmd, seq, LogicStreamArmStatus,
+                        push ? EnfProtocol.TlvU8(EnfProtocol.TagLogicPush, 1) : new byte[0]);
+                    if (push)
+                    {
+                        uint first = 0;
+                        ushort pushSeq = LogicStreamPushFirstSeq;
+                        while (LogicStreamSlices.Count > 0)
+                        {
+                            KeyValuePair<uint, ushort[]> slice = LogicStreamSlices.Dequeue();
+                            first += slice.Key;
+                            byte[] ev = EnfTestBytes.Concat(
+                                new byte[] { EnfProtocol.EvLogicStream, (byte)pushSeq, (byte)(pushSeq >> 8) },
+                                EnfTestBytes.U32(slice.Key), FakeLogicBlock(slice.Value, first, false));
+                            Source.Raise(EnfTestBytes.Concat(EnfProtocol.StreamHeader(0, 0, _dseq++),
+                                EnfProtocol.Chunk(EnfProtocol.ChEvent, ev)));
+                            first += (uint)(slice.Value == null ? 0 : slice.Value.Length);
+                            pushSeq++;
+                        }
+                    }
+                    break;
+                }
+                case EnfProtocol.CmdLogicStreamRead:
+                {
+                    KeyValuePair<uint, ushort[]> slice = LogicStreamSlices.Count > 0
+                        ? LogicStreamSlices.Dequeue()
+                        : new KeyValuePair<uint, ushort[]>(0, new ushort[0]);
+                    Respond(cmd, seq, EnfProtocol.StOk, EnfTestBytes.Concat(
+                        EnfTestBytes.U32(slice.Key), FakeLogicBlock(slice.Value, 0, false)));
+                    break;
+                }
+                case EnfProtocol.CmdLogicArm:
+                case EnfProtocol.CmdLogicStop:
+                    Respond(cmd, seq, EnfProtocol.StOk, new byte[0]);
+                    break;
+                case EnfProtocol.CmdLogicBlock:
+                {
+                    uint from = payload.Length >= 4
+                        ? (uint)(payload[0] | (payload[1] << 8) | (payload[2] << 16) | (payload[3] << 24))
+                        : 0;
+                    int start = (int)Math.Min((long)from, LogicFiniteWords.Length);
+                    var remaining = new ushort[LogicFiniteWords.Length - start];
+                    Array.Copy(LogicFiniteWords, start, remaining, 0, remaining.Length);
+                    Respond(cmd, seq, EnfProtocol.StOk, FakeLogicBlock(remaining, from, true));
+                    break;
+                }
                 case EnfProtocol.CmdLogicMaxPerf:
                 {
                     if (payload == null || payload.Length < 1 || payload[0] > 1)
@@ -2026,6 +2136,32 @@ namespace Enf.OcsFFT.Transport
         }
 
         private bool _fakeLogicMaxPerf;
+
+        // Tiny test fixtures use one valid RLE pair per sample. Poll-mode
+        // empty replies carry only the dropped-count prefix; finite reads
+        // instead need a valid zero-pair block to mark the end of a record.
+        private static byte[] FakeLogicBlock(ushort[] words, uint first, bool emptyHeader)
+        {
+            if (words == null) words = new ushort[0];
+            if (words.Length == 0 && !emptyHeader) return new byte[0];
+            if (words.Length > LogicBlock.MaxPairs) throw new ArgumentException("Test block too large.");
+            byte[] bytes = new byte[LogicBlock.HeaderBytes + words.Length * 4];
+            bytes[2] = LogicBlock.FlagRunLength;
+            Buffer.BlockCopy(EnfTestBytes.U32(first), 0, bytes, 3, 4);
+            Buffer.BlockCopy(EnfTestBytes.U32((uint)words.Length), 0, bytes, 7, 4);
+            Buffer.BlockCopy(EnfTestBytes.U32(1000000), 0, bytes, 11, 4);
+            bytes[15] = (byte)(words.Length & 0xFF);
+            bytes[16] = (byte)((words.Length >> 8) & 0xFF);
+            for (int i = 0; i < words.Length; i++)
+            {
+                int at = LogicBlock.HeaderBytes + i * 4;
+                bytes[at] = (byte)(i & 0xFF);
+                bytes[at + 1] = (byte)((i >> 8) & 0xFF);
+                bytes[at + 2] = (byte)(words[i] & 0xFF);
+                bytes[at + 3] = (byte)((words[i] >> 8) & 0xFF);
+            }
+            return bytes;
+        }
 
         /// <summary>The board's own DAC state as TLVs, ck-prefixed (the
         /// device law - the same shape enf_dac.c's ENF_DacEcho builds).</summary>

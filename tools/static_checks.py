@@ -36519,7 +36519,8 @@ def check_r105_i2c_uart_surface():
 
     # (1) the pause margin
     for pin in ("bool sclPaused = sclBothHigh",
-                "(i >= 2 && capture.Level(scl, i - 2) == 1)",
+                "(i >= segmentStart + 2 && capture.Level(scl, i - 2) == 1)",
+                "i + 2 < segmentEnd",
                 "capture.Level(scl, i + 1) == 1",
                 "if (sclPaused && sdaFalls)",
                 "if (sclPaused && sdaRises)"):
@@ -36532,7 +36533,7 @@ def check_r105_i2c_uart_surface():
     # with no SDA change, segStart == i and sampleAt is the run's
     # centre, exactly R105's shape — see check #382)
     for pin in ("int highEnd = i;",
-                "int sampleAt = (highEnd == n - 1 && segStart > i)",
+                "int sampleAt = (highEnd == segmentEnd - 1 && segStart > i)",
                 ": segStart + (highEnd - segStart) / 2;",
                 "int bit = capture.Level(sda, sampleAt);"):
         if pin not in ib_c:
@@ -36546,14 +36547,16 @@ def check_r105_i2c_uart_surface():
             problems.append("the R105 condition rows lost a piece (missing %r)" % pin)
 
     # (4) the majority vote
-    for pin in ("private static int SampleBit(LogicCapture capture, int lane, long centre, int d)",
+    for pin in ("private static int SampleBit(LogicCapture capture, int lane, long centre, int d,",
+                "int segmentStart, int segmentEnd)",
                 "int voteD = (int)Math.Floor(spb / 4.0);",
-                "if (SampleBit(capture, lane, idx, voteD) == 1) value |= 1 << k;",
-                "parityBit = SampleBit(capture, lane, pidx, voteD);",
-                "if (SampleBit(capture, lane, sidx, voteD) != 1) stopHigh = false;",
+                "if (SampleBit(capture, lane, idx, voteD, segmentStart, segmentEnd) == 1) value |= 1 << k;",
+                "parityBit = SampleBit(capture, lane, pidx, voteD, segmentStart, segmentEnd);",
+                "if (SampleBit(capture, lane, sidx, voteD, segmentStart, segmentEnd) != 1) stopHigh = false;",
                 "return capture.Level(lane, (int)centre);   // the tie breaks to the centre",
                 "if (ones * 2 > votes) return 1;",
-                "if (centre - d >= 0)",
+                "if (centre - d >= segmentStart)",
+                "if (centre + d < segmentEnd)",
                 "if (d <= 0)"):
         if pin not in ub_c:
             problems.append("the R105 majority vote lost a piece (missing %r)" % pin)
@@ -37633,7 +37636,7 @@ def check_r115_bench_verdict():
     # the FIRST segment, never the post-STOP idle.
     i2b = body(os.path.join("src", "OcsFFT.Core", "Signals", "Decoders", "I2cBytes.cs"))
     if i2b is not None:
-        for pin in ("int sampleAt = (highEnd == n - 1 && segStart > i)",
+        for pin in ("int sampleAt = (highEnd == segmentEnd - 1 && segStart > i)",
                     "? i + (segStart - 1 - i) / 2",
                     "the post-STOP idle belongs to no bit (the R115"):
             if pin not in i2b:
@@ -37725,7 +37728,7 @@ def check_r116_settled_segment():
         for pin in ("THE BIT-SAMPLING LAW (R105 + R115 + R116, his two",
                     "int segStart = i;",
                     "if (capture.Level(sda, j) != capture.Level(sda, j - 1))",
-                    "int sampleAt = (highEnd == n - 1 && segStart > i)",
+                    "int sampleAt = (highEnd == segmentEnd - 1 && segStart > i)",
                     ": segStart + (highEnd - segStart) / 2;",
                     "int bit = capture.Level(sda, sampleAt);"):
             if pin not in i2b:

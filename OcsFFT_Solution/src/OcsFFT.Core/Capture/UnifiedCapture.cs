@@ -52,6 +52,9 @@ namespace Enf.OcsFFT.Core.Capture
         public uint[] Words;
         public int LaneCount;
         public double SampleRateHz;
+        /// <summary>In-memory sample indices where a new continuous segment
+        /// starts. Currently not persisted by the unified capture file format.</summary>
+        public int[] SegmentStarts;
     }
 
     /// <summary>One typed event on the capture timeline (the Epoch-1.2 substrate).</summary>
@@ -365,7 +368,9 @@ namespace Enf.OcsFFT.Core.Capture
                 Name = string.IsNullOrWhiteSpace(groupName) ? "LA" : groupName,
                 Words = logic.Words,
                 LaneCount = logic.LaneCount,
-                SampleRateHz = logic.SampleRateHz
+                SampleRateHz = logic.SampleRateHz,
+                SegmentStarts = LogicFilter.BuildSeamIndexArray(logic.SampleCount,
+                    logic.SegmentLength, logic.SegmentOffset, logic.SegmentStarts)
             });
             return capture;
         }
@@ -384,7 +389,10 @@ namespace Enf.OcsFFT.Core.Capture
                 throw new ValidationError("Group '" + group.Name + "' carries " + group.LaneCount
                     + " lanes; LogicCapture supports at most " + LogicCapture.MaxLanes + ".");
             }
-            return new LogicCapture(group.Words, group.SampleRateHz, group.LaneCount);
+            return new LogicCapture(group.Words, group.SampleRateHz, group.LaneCount)
+            {
+                SegmentStarts = group.SegmentStarts == null ? null : (int[])group.SegmentStarts.Clone()
+            };
         }
     }
 }

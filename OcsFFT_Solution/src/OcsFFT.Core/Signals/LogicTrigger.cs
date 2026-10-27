@@ -161,10 +161,23 @@ namespace Enf.OcsFFT.Core.Signals
                 else if (q == LogicQualifier.Either) eitherMask |= bit;
             }
             uint[] words = capture.Words;
+            bool needsEdge = (riseMask | fallMask | eitherMask) != 0u;
+            int[] seams = needsEdge ? LogicFilter.BuildSeamIndexArray(n, capture.SegmentLength,
+                capture.SegmentOffset, capture.SegmentStarts) : null;
+            int seamIndex = needsEdge ? Array.BinarySearch(seams, start) : 0;
+            if (needsEdge && seamIndex < 0) seamIndex = ~seamIndex;
             uint prev = start > 0 ? words[start - 1] : 0;
             for (int s = start; s < n; s++)
             {
                 uint w = words[s];
+                if (needsEdge && seamIndex < seams.Length && seams[seamIndex] == s)
+                {
+                    // Samples on opposite sides of a gap do not establish
+                    // an edge. The first new sample may still seed the next.
+                    seamIndex++;
+                    prev = w;
+                    continue;
+                }
                 if ((w & mustOne) == mustOne
                     && (w & mustZero) == 0
                     && (~prev & w & riseMask) == riseMask
@@ -210,8 +223,18 @@ namespace Enf.OcsFFT.Core.Signals
             CompileMasks(pattern, capture.LaneCount,
                 out mustOne, out mustZero, out riseMask, out fallMask, out eitherMask);
             uint[] words = capture.Words;
+            bool needsEdge = (riseMask | fallMask | eitherMask) != 0u;
+            int[] seams = needsEdge ? LogicFilter.BuildSeamIndexArray(n, capture.SegmentLength,
+                capture.SegmentOffset, capture.SegmentStarts) : null;
+            int seamIndex = needsEdge ? Array.BinarySearch(seams, hi) : -1;
+            if (needsEdge && seamIndex < 0) seamIndex = ~seamIndex - 1;
             for (int s = hi; s >= lo; s--)
             {
+                if (needsEdge && seamIndex >= 0 && seams[seamIndex] == s)
+                {
+                    seamIndex--;
+                    continue; // no predecessor is observed across this gap
+                }
                 uint w = words[s];
                 uint prev = s > 0 ? words[s - 1] : w;
                 if (MatchesCompiled(prev, w, s > 0, mustOne, mustZero, riseMask, fallMask, eitherMask))

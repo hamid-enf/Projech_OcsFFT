@@ -213,11 +213,24 @@ namespace Enf.OcsFFT.Core.Capture
             int? runLane = null;
             bool haveRun = false;
             double prevEndSeconds = double.NaN;      // R96 (S17a4-05): the previous byte's end
+            double prevStartSeconds = double.NaN;
             double lastIntervalSeconds = double.NaN; // R96: the previous inter-byte interval (the baseline)
 
             foreach (CaptureEvent entry in events)
             {
                 byte? value = ParseLabelByte(entry.Label);
+                // A byte-shaped row from a decoder that did not respect a
+                // seam is itself unsafe, even for a one-byte search.
+                if (value.HasValue && entry.EndSeconds.HasValue
+                    && database.HasDiscontinuity(entry.TimeSeconds, entry.EndSeconds.Value, false))
+                {
+                    filled = 0;
+                    haveRun = false;
+                    prevStartSeconds = double.NaN;
+                    prevEndSeconds = double.NaN;
+                    lastIntervalSeconds = double.NaN;
+                    continue;
+                }
                 bool sameRun = haveRun && entry.Source == runSource && entry.Lane == runLane;
                 // R116 (his bench — the R103 whole-stream search, 'whole
                 // 0'): THE INVISIBLE-CONDITIONS LAW. A FOREIGN event
@@ -241,6 +254,7 @@ namespace Enf.OcsFFT.Core.Capture
                     runSource = entry.Source;
                     runLane = entry.Lane;
                     haveRun = true;
+                    prevStartSeconds = double.NaN;
                     prevEndSeconds = double.NaN;      // R96: the gap ledger dies with the run
                     lastIntervalSeconds = double.NaN;
                 }
@@ -248,9 +262,17 @@ namespace Enf.OcsFFT.Core.Capture
                 if (!value.HasValue)
                 {
                     filled = 0;   // unknown content breaks the sequence
+                    prevStartSeconds = double.NaN;
                     prevEndSeconds = double.NaN;   // R96: the gap ledger dies with the run
                     lastIntervalSeconds = double.NaN;
                     continue;
+                }
+                if (!double.IsNaN(prevStartSeconds)
+                    && database.HasDiscontinuity(prevStartSeconds, entry.TimeSeconds, true))
+                {
+                    filled = 0;
+                    prevEndSeconds = double.NaN;
+                    lastIntervalSeconds = double.NaN;
                 }
 
                 // R96 (S17a4-05, his catch): THE TEMPORAL WALL — a run is
@@ -321,6 +343,7 @@ namespace Enf.OcsFFT.Core.Capture
                 window[filled % n] = value.Value;
                 starts[filled % n] = entry.TimeSeconds;
                 ends = entry.EndSeconds.HasValue ? entry.EndSeconds.Value : entry.TimeSeconds;
+                prevStartSeconds = entry.TimeSeconds;
                 prevEndSeconds = ends;   // R96: the next byte's gap measures from HERE
                 filled++;
 

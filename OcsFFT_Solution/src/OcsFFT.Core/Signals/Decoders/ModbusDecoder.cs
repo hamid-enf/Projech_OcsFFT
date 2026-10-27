@@ -248,18 +248,57 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             double gap = baud > 19200
                 ? 0.00175 * fs
                 : 3.5 * 11.0 * fs / baud;
+            int[] seams = LogicFilter.BuildSeamIndexArray(capture.SampleCount,
+                capture.SegmentLength, capture.SegmentOffset, capture.SegmentStarts);
+            long idleSamples = gap >= capture.SampleCount
+                ? (long)capture.SampleCount + 1 : (long)Math.Ceiling(gap);
             int i = 0;
             while (i < clean.Count)
             {
+                int segmentStart, segmentEnd;
+                LogicFilter.SegmentBoundsAt(capture.SampleCount, (int)clean[i].StartSample,
+                    seams, out segmentStart, out segmentEnd);
                 int j = i;
-                while (j + 1 < clean.Count
+                while (j + 1 < clean.Count && clean[j + 1].StartSample < segmentEnd
                     && clean[j + 1].StartSample - clean[j].EndSample < gap)
                 {
                     j++;
                 }
-                JudgeRtu(clean, i, j, fs, lane, kind, result);
+
+                // A gap is not silence. Beside a seam, a frame boundary is
+                // known only when t3.5 idle-high samples were observed on
+                // that side. Do not turn a truncated fragment into CRC OK.
+                long before = clean[i].StartSample;
+                long after = (long)Math.Ceiling(clean[j].EndSample);
+                bool startKnown = segmentStart == 0 || ObservedIdle(capture, lane,
+                    before - idleSamples, before, segmentStart, segmentEnd);
+                bool endKnown = segmentEnd == capture.SampleCount || ObservedIdle(capture, lane,
+                    after, after + idleSamples, segmentStart, segmentEnd);
+                if (!startKnown || !endKnown)
+                {
+                    double startSeconds = clean[i].StartSample / fs;
+                    double endSeconds = clean[j].EndSample / fs;
+                    result.Rows.Add(new DecoderRow(startSeconds, endSeconds, "error",
+                        "RTU frame may be incomplete at capture discontinuity"));
+                    result.Annotations.Add(new DecoderAnnotation(startSeconds, endSeconds, lane, "ERR"));
+                }
+                else
+                {
+                    JudgeRtu(clean, i, j, fs, lane, kind, result);
+                }
                 i = j + 1;
             }
+        }
+
+        private static bool ObservedIdle(LogicCapture capture, int lane, long from, long to,
+            int segmentStart, int segmentEnd)
+        {
+            if (from < segmentStart || to > segmentEnd || from >= to) return false;
+            for (long sample = from; sample < to; sample++)
+            {
+                if (capture.Level(lane, (int)sample) != 1) return false;
+            }
+            return true;
         }
 
         private static void JudgeRtu(List<UartByte> items, int from, int to,
@@ -409,6 +448,8 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             List<UartByte> items = UartBytes.Extract(capture, lane, baud, dataBits, stopBits, parity);
             UartBytes.AddBitAnnotations(capture, lane, baud, dataBits, stopBits,
                 parity, items, result);
+            int[] seams = LogicFilter.BuildSeamIndexArray(capture.SampleCount,
+                capture.SegmentLength, capture.SegmentOffset, capture.SegmentStarts);
             int i = 0;
             while (i < items.Count)
             {
@@ -418,13 +459,17 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     continue;
                 }
                 int startIdx = i;
+                int segmentStart, segmentEnd;
+                LogicFilter.SegmentBoundsAt(capture.SampleCount, (int)items[i].StartSample,
+                    seams, out segmentStart, out segmentEnd);
                 int j = i + 1;
                 bool closed = false;
-                while (j < items.Count)
+                while (j < items.Count && items[j].StartSample < segmentEnd)
                 {
                     int v = items[j].Value;
                     if (v == 0x3A) break;          // a ':' restarts the frame
-                    if (v == 0x0D && j + 1 < items.Count && items[j + 1].Value == 0x0A)
+                    if (v == 0x0D && j + 1 < items.Count
+                        && items[j + 1].StartSample < segmentEnd && items[j + 1].Value == 0x0A)
                     {
                         closed = true;
                         break;
@@ -446,9 +491,12 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     // DOUBLE (StartSample is the long) — the span's end
                     // rides the same type, fs-divided at the row below.
                     double errorEnd = items[j - 1].EndSample;
+                    bool interrupted = segmentEnd < capture.SampleCount
+                        && (j >= items.Count || items[j].StartSample >= segmentEnd);
                     result.Rows.Add(new DecoderRow(items[startIdx].StartSample / fs,
-                        errorEnd / fs, "error",
-                        "ASCII frame: missing CRLF (unterminated)"));
+                        errorEnd / fs, "error", interrupted
+                            ? "ASCII frame interrupted by capture discontinuity"
+                            : "ASCII frame: missing CRLF (unterminated)"));
                     result.Annotations.Add(new DecoderAnnotation(
                         items[startIdx].StartSample / fs,
                         errorEnd / fs, lane, "ERR"));

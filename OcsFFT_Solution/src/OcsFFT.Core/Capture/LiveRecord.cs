@@ -54,6 +54,7 @@ namespace Enf.OcsFFT.Core.Capture
         private long _dropped;
         private long _totalAppended;
         private int _lastFrameSamples; // R179: newest unbroken hardware burst length
+        private bool _pendingDiscontinuity;
 
         public LiveRecord(long budgetBytes)
             : this(budgetBytes, ChunkSamples)
@@ -103,6 +104,15 @@ namespace Enf.OcsFFT.Core.Capture
             _dropped = 0;
             _totalAppended = 0;
             _lastFrameSamples = 0;
+            _pendingDiscontinuity = false;
+        }
+
+        /// <summary>Remember a stream gap reported without a sample payload.
+        /// The next non-empty append starts a new segment. Like Append, call
+        /// this under the record's external lock when shared across threads.</summary>
+        public void MarkNextAppendDiscontinuous()
+        {
+            _pendingDiscontinuity = true;
         }
 
         /// <summary>Append one block. Returns the number of samples that had
@@ -120,6 +130,9 @@ namespace Enf.OcsFFT.Core.Capture
         {
             if (words == null || count <= 0) return 0;
             if (count > words.Length) count = words.Length;
+            if (count <= 0) return 0; // an empty append must not consume a pending gap
+            isDiscontinuity = isDiscontinuity || _pendingDiscontinuity;
+            _pendingDiscontinuity = false;
             _totalAppended += count;
             long burstStartAbs = _dropped + _count;
             if (isDiscontinuity || _count == 0)
@@ -128,11 +141,11 @@ namespace Enf.OcsFFT.Core.Capture
                 {
                     _burstStartsAbs.Add(burstStartAbs);
                 }
-                _lastFrameSamples = (int)Math.Min((long)count, CapacitySamples);
+                _lastFrameSamples = SaturateFrameSamples(count, CapacitySamples);
             }
             else
             {
-                _lastFrameSamples = (int)Math.Min((long)_lastFrameSamples + count, CapacitySamples);
+                _lastFrameSamples = SaturateFrameSamples((long)_lastFrameSamples + count, CapacitySamples);
             }
             long droppedNow = 0;
             int at = 0;
@@ -162,6 +175,14 @@ namespace Enf.OcsFFT.Core.Capture
             _dropped += droppedNow;
             PruneBurstStarts();
             return droppedNow;
+        }
+
+        // A long-running stream can exceed Int32.MaxValue even when the host
+        // budget is larger. LatestContiguous only needs a saturated length;
+        // wrapping this counter negative could make it cross an older seam.
+        internal static int SaturateFrameSamples(long samples, long capacity)
+        {
+            return (int)Math.Min((long)int.MaxValue, Math.Min(samples, capacity));
         }
 
         private void PruneBurstStarts()
@@ -237,6 +258,27 @@ namespace Enf.OcsFFT.Core.Capture
                 ? Math.Min(maxSamples, _lastFrameSamples)
                 : maxSamples;
             return Tail(cap);
+        }
+
+        /// <summary>Return the newest contiguous decode window with one real
+        /// preceding sample and an explicit seam when the retained window
+        /// starts exactly at a reported discontinuity. The extra sample lets
+        /// seam-aware decoders reset before processing the new segment; it is
+        /// not an invented edge. If the ring has evicted it or the bounded
+        /// tail starts inside a segment, no seam can be projected here.</summary>
+        public uint[] LatestContiguousWithGapContext(int maxSamples, out int[] burstStarts)
+        {
+            burstStarts = new int[0];
+            if (maxSamples <= 0 || _count <= 0) return new uint[0];
+            int cap = _lastFrameSamples > 0 ? Math.Min(maxSamples, _lastFrameSamples) : maxSamples;
+            int want = (int)Math.Min((long)cap, _count);
+            long sliceStart = _dropped + (_count - want);
+            if (want < int.MaxValue && _count > want && _burstStartsAbs.Count > 0
+                && _burstStartsAbs[_burstStartsAbs.Count - 1] == sliceStart)
+            {
+                return Tail(want + 1, out burstStarts);
+            }
+            return Tail(want);
         }
 
         /// <summary>The newest <paramref name="maxSamples"/> samples (fewer when

@@ -236,7 +236,10 @@ ref_counts = [
 
 check(
     seam_index_detected
-    and "SetCaptureSegments(_rawSegmentLength, _rawSegmentOffset)" in la_cs
+    # Explicit seam indices (including an empty contiguous list) must reach
+    # the same chart path; null still requests the uniform-offset fallback.
+    and "SetCaptureSegments(_rawSegmentLength, _rawSegmentOffset, _rawSegmentStarts)" in la_cs
+    and "LogicFilter.BuildSeamIndexArray(totalSamples" in dlc_cs
     and "double.NaN" in dlc_cs,
     "DigitalLaneChart breaks multi-burst seams with double.NaN so 200 Hz @ 10 MS/s never welds disjoint half-pulses into fake asymmetric pulses",
 )

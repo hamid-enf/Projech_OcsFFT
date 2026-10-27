@@ -75,11 +75,13 @@ namespace Enf.OcsFFT.Core.Signals
                 return valid.ToArray();
             }
 
-            if (segmentLength <= 1 || totalSamples <= segmentLength)
+            if (segmentLength <= 1)
             {
                 return new int[0];
             }
 
+            // Even a tail shorter than one burst can contain its next seam
+            // when its first sample has a nonzero phase within the burst.
             int segOff = ((segmentOffset % segmentLength) + segmentLength) % segmentLength;
             int firstSeam = segOff == 0 ? segmentLength : (segmentLength - segOff);
             if (firstSeam >= totalSamples) return new int[0];
@@ -93,6 +95,28 @@ namespace Enf.OcsFFT.Core.Signals
             }
             return seams;
         }
+
+        /// <summary>Find the half-open contiguous segment containing a sample.
+        /// <paramref name="seams"/> must be the sorted result of
+        /// <see cref="BuildSeamIndexArray"/>. A sample at a seam belongs to
+        /// the following segment.</summary>
+        public static void SegmentBoundsAt(int totalSamples, int sample, int[] seams,
+            out int start, out int end)
+        {
+            if (totalSamples <= 0) throw new ArgumentOutOfRangeException("totalSamples");
+            if (sample < 0 || sample >= totalSamples) throw new ArgumentOutOfRangeException("sample");
+            if (seams == null || seams.Length == 0)
+            {
+                start = 0;
+                end = totalSamples;
+                return;
+            }
+            int position = Array.BinarySearch(seams, sample);
+            int next = position >= 0 ? position + 1 : ~position;
+            start = next > 0 ? seams[next - 1] : 0;
+            end = next < seams.Length ? seams[next] : totalSamples;
+        }
+
         /// <summary>The width in SAMPLES for a width in microseconds — the
         /// unit the panel takes (0 µs = off). Rounded down, never below 1,
         /// because a width of 0 samples means "off" and a width of half a

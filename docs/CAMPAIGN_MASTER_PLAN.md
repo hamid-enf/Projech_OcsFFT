@@ -1,7 +1,7 @@
 # ENF OcsFFT — Master Improvement Campaign & Living Handoff Report
 
 > **Document Role:** Living Master Roadmap, Progress Tracker & Cross-Session Agent Handoff Ledger
-> **Active Branch:** `arena/ffea5d39-projech-ocsfft` (**NEVER modify or push to `main`**)
+> **Active Session Branch:** `arena/bd917ae7-projech-ocsfft` (based on `7c5abd0`; **NEVER modify or push to `main`**). Consult git for current commit/push state; branch names in older entries are historical.
 > **Current Stamp:** `0.1.330` (`OcsFFT.App.csproj`) == `R282.330` (`OcsFFT.Core/BuildInfo.cs`) — Round **`R193`** (2026-10-27)
 > **Companion Index:** [`docs/REPO_MAP.md`](REPO_MAP.md) (complete file/code/protocol map) · [`docs/TASK_LEDGER.md`](docs/TASK_LEDGER.md)
 
@@ -9,10 +9,12 @@
 
 ## 0. Fast Cross-Session Handoff Card (Read First in Any New Session)
 
+**2026-10-27 evidence update:** The phase matrix and detailed completion claims below are historical status reports, not current acceptance certificates. In this session the Logic Analyzer audit found open `.enfcap` gap persistence and other issues; Linux subset/firmware-host checks do not substitute for a Windows/WPF build, ARM flash, or a physical-board test. Phase 3's matrix remains queued; Phase 4 is not declared complete. Current priorities and evidence are in [`LOGIC_ANALYZER_AUDIT_2026-10-27.md`](LOGIC_ANALYZER_AUDIT_2026-10-27.md), [`TEST_QUEUE.md`](TEST_QUEUE.md), and Section 2 below.
+
 If a session resets, times out, or moves to a new agent, read this card before touching any file:
 
 1. **Branch & Git Rule (Hard Constraint):**
-   - Work **exclusively** on the active Arena session branch (`arena/ffea5d39-projech-ocsfft` or its successor Arena branch).
+   - Work **exclusively** on the current Arena session branch (`arena/bd917ae7-projech-ocsfft` here), or the branch explicitly assigned to a future session.
    - **Never** touch, merge into, or alter `main` (`به سورس اصلی دست نزنیم`).
 2. **Chart Engine Rule (Hard Sequencing Constraint):**
    - **Do NOT replace `SciChart` during Phases 1–4.** Keep `OcsFFT.Charting` intact as the sole rendering boundary while all stability, honest UX, hardware calibration, and DSP upgrades are completed.
@@ -33,6 +35,8 @@ If a session resets, times out, or moves to a new agent, read this card before t
 ---
 
 ## 1. Master Campaign Progress Matrix (Phases 1 → 5)
+
+The individual ✅/⬜ cells are preserved as historical planning marks. Phases 1–2 were marked complete there, but the current LA acquisition/capture findings mean their present hardware and persistence acceptance remains open; Phase 3 is queued in this matrix, Phase 4 is queued, and Phases 5–6 remain future work. A user-requested LA decoder audit does not by itself complete Phase 4.
 
 Status legend: ✅ Completed · 🔶 In Progress / Next Up · ⬜ Queued · 🏛️ Long-Term Final Phase (Post-Core Completion)
 
@@ -123,7 +127,9 @@ Static check `App never references SciChart directly` enforces that **zero** fil
 
 ## 2. Current Cursor & Immediate Next Action
 
-- **Just Completed (Phase 1 — 100% Complete):**
+**2026-10-27 current cursor:** Review and publish the existing LA safety/audit changes on the current session branch; then investigate late board connection and add optional protocol-accurate LA visualization at the user's request. Preserve the outstanding `.enfcap` gap, historical poll-order, Windows/WPF and real-board verification tasks; see the LA audit and test queue. The original cursor below is preserved as historical context, not a claim of 100% current acceptance.
+
+- **Historical report: Just Completed (Phase 1 — 100% Complete):**
   - **Step 1.1b (`R174.12` / `0.1.289` / `R282.289`):** Full STM32H743IIT6 silicon bench fix for Logic Analyzer — 13 real pins (`PH10 = TIM5_CH1` excluded and protected via `0xFFCF0000` mask), dead Port D (`PD2..PD7`) fixed across `la_captured_d` disarm latch + `DMAMUX1` dual-stream separation (`TIM4_UP` vs `TIM4_CH1`) + `0x0000FFF0` 2-bit GPIO mask + 32B D-Cache & 4-word FIFO bursts, exact `240 MHz` `TIM4` integer-divisor rate law (`10 kS/s .. 10/20 MS/s`) with Oscilloscope-style dual-selector & dual-slider bar, left-rail `H` (7) vs `D` (6) port badges, and `ENF_CMD_LOGIC_MAXPERF (0x20)` hardware + software quiesce.
   - **Step 1.2 (`R175` / `0.1.290` / `R282.290`):** Honest Workbench Shell & Simulation Mode Quarantine — `WorkbenchInstrumentTier` (`HW`, `LIVE`, `FILE`, `SIM`) badges across all 27 rail instruments, default rail quarantine of synthetic demo windows, and transparent `PatternOut -> DigitalScope` resolution.
   - **Step 1.3 (`R176` / `0.1.291` / `R282.291`):** Real STM32H743 `PA4` (`DAC1` / `AO1`) & `PA5` (`DAC2` / `AO2`) hardware output + `SetDacSync` phase alignment inside `SignalLabWindow` via `SignalLabDacPlanner` (zero-seam circular tables, automatic `<= 1 MS/s` AN4566 settling cap, `+Vref/2` center bias, LA `Max-Performance` hold-down).
@@ -224,6 +230,7 @@ Static check `App never references SciChart directly` enforces that **zero** fil
 
 | Date | Source Artifact | Scope / Summary | Adjudication Status | Mapped Round(s) |
 |---|---|---|---|---|
+| 2026-10-27 | Current LA audit and user report | LA decoder/seam/trigger/stream safety; late board attachment and optional per-decoder chart visualization | Linux subset and host-firmware evidence documented; Windows, ARM and physical-board verification outstanding. Late-connect and visualization work requested; see current session status and test queue. | Current session; not a phase-completion certificate |
 | 2026-10-19 | `Agent_reports*.txt`, `ReportClaudeV2.txt`, `ReportClaudeV3Udates.txt` | Historical multi-agent DSP, stream, trigger, parser, and scope front-end audits | Adjudicated prior to `R174.10` (`docs/AUDIT_V3_ADJUDICATION.md` & `TASK_LEDGER.md` `T-15`..`T-190`) | `R282.62`..`R282.247` (`R147`) |
 | 2026-10-24 | `error.txt` (from `63e0c41` / `0.1.287`) | WPF startup `NullReferenceException` at `LogicAnalyzerWindow.OnRateChanged` (`:880`) inside `InitializeComponent()` (`:225`) | **Verified & Fixed** (+ 3 sibling rate/close bugs uncovered in same code path; `triage_log.py` now classifies `error.txt` as `STALE`) | `R174.11` (`0.1.288`) ✅ |
 | 2026-10-24 | Arena Comprehensive Architecture & Commercial Audit | Full 29-window hardware audit, XAML init scan, version drift (`0.1.287` vs `R282.226`), zero-calibration finding, power/pyramid/SIMD gaps, SciChart deferment | **Approved as Master Roadmap** (`Phases 1–4` core campaign + `Phase 5` post-completion Custom Chart Engine) | `R174.11`..`Phase 5` |

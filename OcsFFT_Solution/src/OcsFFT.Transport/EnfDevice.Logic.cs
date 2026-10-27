@@ -21,6 +21,7 @@ using System.Collections.Generic;
 using Enf.OcsFFT.Core.Devices;
 using System.Globalization;
 using System.Threading;
+using System.Diagnostics;
 using Enf.OcsFFT.Core.Signals;
 
 namespace Enf.OcsFFT.Transport
@@ -54,6 +55,8 @@ namespace Enf.OcsFFT.Transport
             public int ActualRateHz;
             public bool Triggered;
             public bool AutoRolled;
+            /// <summary>One finite snapshot was searched because stream arm is unsupported.</summary>
+            public bool FiniteFallback;
             public int TriggerSampleIndex = -1;
             /// <summary>R170: what the pull had to work around (empty first
             /// read, a retry), or empty when the first attempt was clean.</summary>
@@ -202,6 +205,9 @@ namespace Enf.OcsFFT.Transport
         private volatile bool _logicPushActive;
         private bool _logicPushHasSample;
         private uint _logicPushExpectedSample;
+        private bool _logicPushHasSequence;
+        private ushort _logicPushLastSequence;
+        private bool _logicPushQueueOverflowed;
         private const int LogicPushQueueCap = 16384;
 
         private void DrainParserLogicPushLocked()
@@ -215,6 +221,7 @@ namespace Enf.OcsFFT.Transport
                     if (_logicPushQueue.Count >= LogicPushQueueCap)
                     {
                         _logicPushQueue.Dequeue();
+                        _logicPushQueueOverflowed = true;
                     }
                     _logicPushQueue.Enqueue(src[i]);
                 }
@@ -230,6 +237,9 @@ namespace Enf.OcsFFT.Transport
                 _logicPushQueue.Clear();
                 _logicPushHasSample = false;
                 _logicPushExpectedSample = 0;
+                _logicPushHasSequence = false;
+                _logicPushLastSequence = 0;
+                _logicPushQueueOverflowed = false;
             }
         }
 
@@ -348,6 +358,10 @@ namespace Enf.OcsFFT.Transport
                 {
                     Monitor.Wait(_logicPushGate, waitMs);
                 }
+                if (_logicPushQueueOverflowed)
+                {
+                    throw new InvalidOperationException("Logic push queue overflowed on the host; stream continuity is unknown.");
+                }
                 if (_logicPushQueue.Count > 0)
                 {
                     ev = _logicPushQueue.Dequeue();
@@ -357,28 +371,52 @@ namespace Enf.OcsFFT.Transport
             {
                 return new ushort[0];
             }
+            // Logic push uses SID 0, so the general SID ledger does not
+            // reject duplicates or reorderings. Its own u16 push sequence
+            // starts at zero on arm and advances for every event, including
+            // loss-only events. A missing event has an unknown payload and is
+            // refused rather than inventing a number of missing samples.
+            if (!_logicPushHasSequence)
+            {
+                if (_logicPushActive && ev.PushSeq != 0)
+                    throw new InvalidOperationException("Logic push sequence did not start at zero; earlier events may be missing.");
+            }
+            else
+            {
+                ushort sequenceDelta = unchecked((ushort)(ev.PushSeq - _logicPushLastSequence));
+                if (sequenceDelta == 0 || sequenceDelta > 0x8000)
+                    return new ushort[0]; // duplicate or late event; never replay it
+                if (sequenceDelta != 1)
+                    throw new InvalidOperationException("Logic push sequence is discontinuous; the missing event's contents are unknown.");
+            }
+
             droppedSamples = ev.DroppedSamples;
             if (ev.BlockBytes == null || ev.BlockBytes.Length < 17)
             {
                 if (_logicPushHasSample && droppedSamples > 0)
-                {
-                    _logicPushExpectedSample += droppedSamples;
-                }
+                    _logicPushExpectedSample = unchecked(_logicPushExpectedSample + droppedSamples);
+                _logicPushHasSequence = true;
+                _logicPushLastSequence = ev.PushSeq;
                 return new ushort[0];
             }
             LogicBlock blk = LogicBlock.Parse(ev.BlockBytes, LogicBlock.MaxStreamPairs);
             actualRateHz = blk.Header.RateHz;
             if (_logicPushHasSample)
             {
-                uint expectedAfterDrop = _logicPushExpectedSample + droppedSamples;
-                uint netGap = blk.Header.First - expectedAfterDrop;
-                if (netGap > 0 && netGap < 0x80000000u)
+                uint expectedAfterDrop = unchecked(_logicPushExpectedSample + droppedSamples);
+                uint netGap = unchecked(blk.Header.First - expectedAfterDrop);
+                if (netGap >= 0x80000000u)
+                    throw new InvalidOperationException("Logic push samples overlap or move backwards; the block was discarded.");
+                if (netGap > 0)
                 {
-                    droppedSamples += netGap;
+                    ulong sum = (ulong)droppedSamples + netGap;
+                    droppedSamples = sum > uint.MaxValue ? uint.MaxValue : (uint)sum;
                 }
             }
+            _logicPushHasSequence = true;
+            _logicPushLastSequence = ev.PushSeq;
             _logicPushHasSample = true;
-            _logicPushExpectedSample = blk.Header.First + blk.Header.Samples;
+            _logicPushExpectedSample = unchecked(blk.Header.First + blk.Header.Samples);
             if (blk.Header.Samples == 0 || blk.Pairs.Count == 0)
             {
                 return new ushort[0];
@@ -487,14 +525,16 @@ namespace Enf.OcsFFT.Transport
             return result;
         }
 
-        /// <summary>R189: real armed stream-backed triggered capture with circular
-        /// pre-trigger ring buffer. Streams continuously at zero sample loss via
-        /// R186/R185 circular/DBM DMA while scanning every sample against <paramref name="pattern"/>
-        /// (X / 0 / 1 / ↑ / ↓ / ↕ combinational AND across D0..D6).
-        /// In Auto mode (<paramref name="autoRollover"/> = true), if no match fires
-        /// within <paramref name="timeoutMs"/>, returns the latest free-running
-        /// window with AutoRolled = true; in Normal mode, disarms cleanly with
-        /// Triggered = false so the previous capture is preserved.</summary>
+        /// <summary>R189: armed stream-backed pattern capture with a circular
+        /// pre-trigger buffer. Poll-mode gaps reset trigger history; any
+        /// push-mode loss is refused because older firmware can hide a seam
+        /// inside its queued RLE payload. A gap in the triggered window is
+        /// refused rather than silently stitched. A five-second absence of
+        /// samples after the trigger also aborts the incomplete window. Auto
+        /// returns the latest contiguous tail on timeout; Normal leaves
+        /// the previous capture untouched when no match is found. A legacy
+        /// board without stream support is checked using one finite snapshot;
+        /// that fallback cannot provide the same continuous waiting guarantee.</summary>
         public EnfLogicCapture CaptureTriggeredRecord(int rateHz, int depth,
             LogicPattern pattern, int preSamples, int groups, ushort laneMask,
             int timeoutMs, bool autoRollover, Func<bool> abort = null)
@@ -519,42 +559,62 @@ namespace Enf.OcsFFT.Transport
             bool pushActive;
             if (!TryArmLogicStream(out armRefusal, out pushActive))
             {
-                // Pre-R185 legacy flash fallback: finite capture + software trigger search
-                int fallbackSettle = LogicLaws.SettleMsFor(Math.Min(depth, ringCap), actualRate);
-                return CaptureRecord(rateHz, Math.Min(depth, ringCap), 0, 0, 0,
+                // Only the explicit unsupported-command case has a null
+                // refusal. A busy, timed-out or otherwise refused arm is not
+                // evidence of old firmware and must not silently fall back.
+                if (!string.IsNullOrEmpty(armRefusal))
+                    throw new InvalidOperationException("Logic streaming could not be armed: " + armRefusal);
+                int fallbackDepth = Math.Min(depth, ringCap);
+                int fallbackSettle = LogicLaws.SettleMsFor(fallbackDepth, actualRate);
+                EnfLogicCapture finite = CaptureRecord(rateHz, fallbackDepth, 0, 0, 0,
                     fallbackSettle, groups, laneMask, abort);
+                if (finite == null || (abort != null && abort())) return null;
+
+                // One finite snapshot is not continuous triggering, but it
+                // must still search the requested pattern and distinguish
+                // Normal (no match) from Auto (untriggered free-run).
+                var fallback = new LogicTriggeredCollector(fallbackDepth, preSamples, pattern, autoRollover);
+                fallback.Append(finite.Words, 0);
+                ushort[] fallbackTail = autoRollover && !fallback.Triggered ? fallback.AutoTail() : null;
+                finite.RequestedDepth = wanted;
+                finite.Groups = groups;
+                finite.FiniteFallback = true;
+                finite.Triggered = fallback.Triggered;
+                finite.AutoRolled = false;
+                finite.TriggerSampleIndex = fallback.Triggered ? fallback.TriggerSampleIndex : -1;
+                string originalNote = finite.Note;
+                finite.Note = "Logic streaming unsupported: one finite snapshot was checked for the requested trigger";
+                if (fallback.Triggered)
+                {
+                    finite.Words = fallback.TriggeredWords();
+                    if (!fallback.Complete) finite.Note += "; the post-trigger window is shorter than requested";
+                }
+                else if (fallbackTail != null && fallbackTail.Length > 0)
+                {
+                    finite.Words = fallbackTail;
+                    finite.AutoRolled = true;
+                    finite.Note += "; no match, Auto returns the finite snapshot";
+                }
+                else
+                {
+                    finite.Words = new ushort[0];
+                    finite.Note += "; no match";
+                }
+                finite.Depth = finite.Words.Length;
+                if (!string.IsNullOrEmpty(originalNote)) finite.Note += "; " + originalNote;
+                return finite;
             }
 
-            uint mustOne, mustZero, riseMask, fallMask, eitherMask;
-            LogicTrigger.CompileMasks(pattern, LogicCapture.MaxLanes,
-                out mustOne, out mustZero, out riseMask, out fallMask, out eitherMask);
-
-            int preCap = Math.Max(1, preSamples);
-            var preRing = new ushort[preCap];
-            int preWrite = 0;
-            int preCount = 0;
-
-            int autoCap = Math.Max(16, depth);
-            var autoRing = autoRollover ? new ushort[autoCap] : null;
-            int autoWrite = 0;
-            int autoCount = 0;
-
-            ushort[] outWords = null;
-            int outFilled = 0;
-            int triggerInWindow = -1;
-            bool triggered = false;
-            bool hasPrev = false;
-            uint prevWord = 0;
-            long deadlineTicks = DateTime.UtcNow.Ticks + (long)Math.Max(60, timeoutMs) * TimeSpan.TicksPerMillisecond;
-
+            LogicTriggeredCollector collector;
+            const int postTriggerStallMs = 5000;
+            long lastTriggeredDataMs = 0;
+            var elapsed = Stopwatch.StartNew();
             try
             {
+                collector = new LogicTriggeredCollector(depth, preSamples, pattern, autoRollover);
                 while (true)
                 {
-                    if (abort != null && abort())
-                    {
-                        break;
-                    }
+                    if (abort != null && abort()) break;
                     uint dropped;
                     uint chunkRate;
                     ushort[] chunk = pushActive
@@ -562,80 +622,36 @@ namespace Enf.OcsFFT.Transport
                         : ReadLogicStreamSlice(236, out dropped, out chunkRate);
                     if (chunkRate > 0) actualRate = (int)chunkRate;
 
-                    if (chunk == null || chunk.Length == 0)
+                    // Older push firmware may join pre- and post-overrun RLE
+                    // runs inside one payload. There is no capability bit to
+                    // identify a fixed board, so do not trust any push payload
+                    // after a reported loss, even before the trigger.
+                    if (pushActive && dropped > 0)
                     {
-                        if (!pushActive) Thread.Sleep(4);
-                        if (!triggered && DateTime.UtcNow.Ticks >= deadlineTicks)
-                        {
-                            break;
-                        }
-                        continue;
+                        string phase = collector.Triggered ? "after the trigger" : "before a trigger";
+                        throw new InvalidOperationException("Logic push stream reported "
+                            + dropped.ToString(CultureInfo.InvariantCulture) + " dropped sample(s) "
+                            + phase + "; the capture was discarded because buffered data may contain an unmarked gap.");
                     }
-
-                    for (int i = 0; i < chunk.Length; i++)
+                    // A poll report can carry no payload. It still invalidates
+                    // pre-trigger history and may interrupt a triggered window.
+                    collector.Append(chunk, dropped);
+                    if (collector.InterruptedAfterTrigger)
                     {
-                        ushort w = chunk[i];
-                        if (autoRing != null && !triggered)
-                        {
-                            autoRing[autoWrite] = w;
-                            autoWrite = (autoWrite + 1) % autoCap;
-                            if (autoCount < autoCap) autoCount++;
-                        }
-
-                        if (!triggered)
-                        {
-                            if (preSamples == 0 || preCount >= Math.Min(preSamples, 1))
-                            {
-                                if (LogicTrigger.MatchesCompiled(prevWord, w, hasPrev,
-                                    mustOne, mustZero, riseMask, fallMask, eitherMask))
-                                {
-                                    triggered = true;
-                                    int keepPre = Math.Min(preSamples, preCount);
-                                    outWords = new ushort[depth];
-                                    int readStart = (preWrite - keepPre + preCap) % preCap;
-                                    for (int p = 0; p < keepPre; p++)
-                                    {
-                                        outWords[p] = preRing[(readStart + p) % preCap];
-                                    }
-                                    triggerInWindow = keepPre;
-                                    outWords[keepPre] = w;
-                                    outFilled = keepPre + 1;
-                                    if (outFilled >= depth)
-                                    {
-                                        break;
-                                    }
-                                    prevWord = w;
-                                    hasPrev = true;
-                                    continue;
-                                }
-                            }
-                            if (preSamples > 0)
-                            {
-                                preRing[preWrite] = w;
-                                preWrite = (preWrite + 1) % preCap;
-                                if (preCount < preSamples) preCount++;
-                            }
-                        }
-                        else
-                        {
-                            outWords[outFilled++] = w;
-                            if (outFilled >= depth)
-                            {
-                                break;
-                            }
-                        }
-                        prevWord = w;
-                        hasPrev = true;
+                        throw new InvalidOperationException("Logic stream reported "
+                            + dropped.ToString(CultureInfo.InvariantCulture)
+                            + " dropped sample(s) after the trigger; the incomplete window was discarded.");
                     }
-
-                    if (triggered && outFilled >= depth)
+                    if (collector.Complete) break;
+                    if (collector.Triggered)
                     {
-                        break;
+                        if (chunk != null && chunk.Length > 0)
+                            lastTriggeredDataMs = elapsed.ElapsedMilliseconds;
+                        else if (elapsed.ElapsedMilliseconds - lastTriggeredDataMs >= postTriggerStallMs)
+                            throw new TimeoutException("Logic stream produced no samples for 5 seconds after the trigger; the incomplete window was discarded.");
                     }
-                    if (!triggered && DateTime.UtcNow.Ticks >= deadlineTicks)
-                    {
-                        break;
-                    }
+                    else if (elapsed.ElapsedMilliseconds >= Math.Max(60, timeoutMs)) break;
+                    if ((chunk == null || chunk.Length == 0) && !pushActive) Thread.Sleep(4);
                 }
             }
             finally
@@ -643,38 +659,31 @@ namespace Enf.OcsFFT.Transport
                 try { StopLogic(); } catch { }
             }
 
-            if (abort != null && abort())
+            if (abort != null && abort()) return null;
+            string lossNote = collector.ReportedDroppedSamples > 0
+                ? "the stream reported " + collector.ReportedDroppedSamples.ToString(CultureInfo.InvariantCulture)
+                    + " dropped sample(s) before the result; earlier segments were discarded"
+                : string.Empty;
+            if (collector.Triggered)
             {
-                return null;
-            }
-
-            if (triggered && outWords != null)
-            {
-                if (outFilled < outWords.Length)
-                {
-                    Array.Resize(ref outWords, outFilled);
-                }
+                ushort[] words = collector.TriggeredWords();
                 return new EnfLogicCapture
                 {
                     RequestedDepth = wanted,
-                    Depth = outWords.Length,
+                    Depth = words.Length,
                     DepthMax = Math.Max(depthMax, depth),
                     Groups = groups,
                     ActualRateHz = actualRate,
-                    Words = outWords,
+                    Words = words,
                     Triggered = true,
-                    TriggerSampleIndex = triggerInWindow
+                    TriggerSampleIndex = collector.TriggerSampleIndex,
+                    Note = lossNote
                 };
             }
 
-            if (autoRollover && autoRing != null && autoCount > 0)
+            ushort[] freeRun = autoRollover ? collector.AutoTail() : null;
+            if (freeRun != null && freeRun.Length > 0)
             {
-                var freeRun = new ushort[autoCount];
-                int start = (autoWrite - autoCount + autoCap) % autoCap;
-                for (int k = 0; k < autoCount; k++)
-                {
-                    freeRun[k] = autoRing[(start + k) % autoCap];
-                }
                 return new EnfLogicCapture
                 {
                     RequestedDepth = wanted,
@@ -685,7 +694,8 @@ namespace Enf.OcsFFT.Transport
                     Words = freeRun,
                     Triggered = false,
                     AutoRolled = true,
-                    TriggerSampleIndex = -1
+                    TriggerSampleIndex = -1,
+                    Note = lossNote
                 };
             }
 
@@ -699,7 +709,8 @@ namespace Enf.OcsFFT.Transport
                 Words = new ushort[0],
                 Triggered = false,
                 AutoRolled = false,
-                TriggerSampleIndex = -1
+                TriggerSampleIndex = -1,
+                Note = lossNote
             };
         }
 

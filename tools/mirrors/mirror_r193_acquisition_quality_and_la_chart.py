@@ -42,6 +42,7 @@ def main():
     live = (ROOT / "OcsFFT_Solution/src/OcsFFT.Core/Capture/LiveRecord.cs").read_text(encoding="utf-8-sig")
     spi = (ROOT / "OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/SpiDecoder.cs").read_text(encoding="utf-8-sig")
     chart = (ROOT / "OcsFFT_Solution/src/OcsFFT.Charting/Views/DigitalLaneChart.xaml.cs").read_text(encoding="utf-8-sig")
+    measurements = (ROOT / "OcsFFT_Solution/src/OcsFFT.Core/Signals/LaneMeasurements.cs").read_text(encoding="utf-8-sig")
     tests = (ROOT / "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs").read_text(encoding="utf-8-sig")
     uart_bytes = (ROOT / "OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/UartBytes.cs").read_text(encoding="utf-8-sig")
     i2c_bytes = (ROOT / "OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/I2cBytes.cs").read_text(encoding="utf-8-sig")
@@ -63,9 +64,15 @@ def main():
     assert "halfPeriodSamples = 5" in tests
     assert "annotation.Track" in ui and "result.BitAnnotations" in ui
 
-    for token in ("TryMeasureAverageCycles", "f avg ", "single-cycle bin ~", "public readonly int Track", "_decoderTrackSlots", "DrawDecoderBoundaries",
+    for token in ("TryMeasureAverageCycles", "f avg ", "avg span bin ~", "public readonly int Track", "_decoderTrackSlots", "DrawDecoderBoundaries",
                   ": new DoubleCollection { 3.0, 2.0 }", "labelMinPx", "rowPixels >= 11.0"):
         assert token in chart, token
+    # The old token-only check passed even when the UI inverted the TOTAL
+    # multi-cycle duration. Pin the shared implementation wiring too; this
+    # remains a static check, not a WPF execution test.
+    assert "LaneMeasurements.AverageCyclePeriodSeconds(avgCycles" in chart
+    assert "return (totalSamples / cycles) / sampleRateHz;" in measurements
+    assert "LogicFilter.SegmentBoundsAt(totalN, i, seams" in chart
     assert "isError, bandTrack * 2 + annotation.Track" in ui
     assert "bandTrack * 2 + 1" in ui
     assert "DecoderBitGridCheck" in ui and "DecoderBitValuesCheck" in ui
@@ -76,8 +83,27 @@ def main():
     assert "Replace all inline decoder bands" in chart
     assert "AddBitAnnotations" in uart_bytes and '"b" + bit.ToString(CultureInfo.InvariantCulture)' in uart_bytes
     assert "AddBitAnnotations" in i2c_bytes and "risingEdges[bit + 1]" in i2c_bytes
+    # This only checks that the WPF dispatch surfaces the limitation; it
+    # does not execute a decoder or prove its gap behavior.
+    assert "This decoder has not been verified for capture discontinuities" in ui
+    assert "decodeTarget.SegmentStarts).Length > 0" in ui
+    # Wiring only: a real pre-gap sample and seam reach the live decoder
+    # where available; a bounded start without context is explicitly uncertain.
+    assert "LatestContiguousWithGapContext(LiveDecodeMaxSamples, out liveSeams)" in ui
+    assert "_laneMinSamples, 0, 0, liveSeams" in ui and "SegmentStarts = liveSeams" in ui
+    assert "live decode window may begin mid-frame" in ui
+    assert "LatestContiguousWithGapContext(int maxSamples, out int[] burstStarts)" in live
+    # Text/wiring checks only: UI behavior still needs an actual WPF run.
+    assert "freezeAfterPushInterruption" in ui and "affected payload was not accepted" in ui
+    assert ui.count("no trigger in finite snapshot (Normal mode)") == 2
+    assert ui.count('sourceName += " [" + captured.Note + "]";') == 2
     assert "UART bit guides: exact start/data-cell timing" in tests
     assert "I2C bit guides: exact SCL-edge boundaries" in tests
+    # The export uses _capture (which can already be filtered) and does not
+    # persist gap markers. A raw/lossless-hardware claim would be misleading.
+    assert "Export the displayed capture as CSV" in xaml
+    assert "RAW record as CSV" not in xaml
+    assert "gap markers are not saved" in xaml and "gap markers are not saved" in ui
     assert "bitBands.Count >= 8192" in ui and "allBands.Add(bitBands[i])" in ui
     assert "source + (band.IsError ? \"ERR: \" : \"\") + band.Label" in chart
     print("R193 acquisition/chart mirror: opt-in overlays, 4x/8x SPI advisory, RX/drop counters, single/dual decoder tracks PASS")

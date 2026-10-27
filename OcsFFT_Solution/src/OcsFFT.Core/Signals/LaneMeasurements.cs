@@ -130,6 +130,22 @@ namespace Enf.OcsFFT.Core.Signals
     /// 6.1's transition layer.</summary>
     public static class LaneMeasurements
     {
+        /// <summary>Mean period in seconds from the total high and low samples
+        /// of a known number of complete cycles. Returns 0 when the inputs do
+        /// not describe measurable complete cycles.</summary>
+        public static double AverageCyclePeriodSeconds(int cycles, double highSamples,
+            double lowSamples, double sampleRateHz)
+        {
+            if (cycles <= 0 || double.IsNaN(highSamples) || double.IsInfinity(highSamples)
+                || double.IsNaN(lowSamples) || double.IsInfinity(lowSamples)
+                || highSamples <= 0.0 || lowSamples <= 0.0
+                || double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz)
+                || sampleRateHz <= 0.0) return 0.0;
+            double totalSamples = highSamples + lowSamples;
+            if (double.IsInfinity(totalSamples)) return 0.0;
+            return (totalSamples / cycles) / sampleRateHz;
+        }
+
         /// <summary>R180: fast-path overload skipping the 5M-sample scan in O(1)
         /// when LogicFilter.EdgesOfAll already proved the lane has zero transitions.</summary>
         public static LaneMeasurementReport Measure(LogicCapture capture, int lane, int knownTotalEdges)

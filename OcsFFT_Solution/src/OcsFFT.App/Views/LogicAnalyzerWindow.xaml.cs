@@ -2458,9 +2458,19 @@ namespace Enf.OcsFFT.App.Views
                 if (triggerPattern != null && !triggerPattern.IsEmpty
                     && !captured.Triggered && !captured.AutoRolled)
                 {
-                    TriggerText.Text = "waiting timed out (" + timeoutLabel + ", Normal mode)";
-                    HintText.Text = "Normal trigger (" + DescribeTriggerPattern(triggerPattern)
-                        + ") did not fire within " + timeoutLabel + " \u2014 previous capture preserved.";
+                    if (captured.FiniteFallback)
+                    {
+                        TriggerText.Text = "no trigger in finite snapshot (Normal mode)";
+                        HintText.Text = "Streaming unsupported; one finite snapshot did not match the Normal trigger. Previous capture preserved. "
+                            + captured.Note;
+                    }
+                    else
+                    {
+                        TriggerText.Text = "waiting timed out (" + timeoutLabel + ", Normal mode)";
+                        HintText.Text = "Normal trigger (" + DescribeTriggerPattern(triggerPattern)
+                            + ") did not fire within " + timeoutLabel + " \u2014 previous capture preserved."
+                            + (string.IsNullOrEmpty(captured.Note) ? "" : " " + captured.Note);
+                    }
                     return null;
                 }
                 if (captured.Clamped)
@@ -2502,7 +2512,9 @@ namespace Enf.OcsFFT.App.Views
                 {
                     _pendingTriggerMarkerSec = null;
                     _pendingTriggerMarkerLabel = null;
-                    TriggerText.Text = "auto (no match in " + timeoutLabel + " \u2014 free-run)";
+                    TriggerText.Text = captured.FiniteFallback
+                        ? "auto (no match in finite snapshot \u2014 free-run)"
+                        : "auto (no match in " + timeoutLabel + " \u2014 free-run)";
                 }
                 if (CaptureFacts != null)
                 {
@@ -2523,6 +2535,9 @@ namespace Enf.OcsFFT.App.Views
                 if (!string.IsNullOrEmpty(captured.Note))
                 {
                     depthNote = depthNote + " (" + captured.Note + ")";
+                    // PublishCapture replaces HintText; carry acquisition
+                    // limitations into its final, visible source description.
+                    sourceName += " [" + captured.Note + "]";
                 }
                 if (depthNote.Length != 0 || ignoredQualifiers != 0)
                 {
@@ -2713,12 +2728,19 @@ namespace Enf.OcsFFT.App.Views
                     }
                     if (useArmedTrigger && !captured.Triggered && !captured.AutoRolled)
                     {
-                        if (TriggerText != null)
+                        if (captured.FiniteFallback)
                         {
-                            TriggerText.Text = "waiting timed out (" + timeoutLabel + ", Normal mode)";
+                            if (TriggerText != null) TriggerText.Text = "no trigger in finite snapshot (Normal mode)";
+                            HintText.Text = "Streaming unsupported; one finite snapshot did not match the Normal trigger. Previous capture kept. "
+                                + captured.Note;
                         }
-                        HintText.Text = "Normal trigger [" + triggerDesc + "] did not fire within "
-                            + timeoutLabel + " \u2014 capture disarmed cleanly; previous capture kept.";
+                        else
+                        {
+                            if (TriggerText != null) TriggerText.Text = "waiting timed out (" + timeoutLabel + ", Normal mode)";
+                            HintText.Text = "Normal trigger [" + triggerDesc + "] did not fire within "
+                                + timeoutLabel + " \u2014 capture disarmed cleanly; previous capture kept."
+                                + (string.IsNullOrEmpty(captured.Note) ? "" : " " + captured.Note);
+                        }
                         return;
                     }
 
@@ -2764,6 +2786,9 @@ namespace Enf.OcsFFT.App.Views
                     if (!string.IsNullOrEmpty(captured.Note))
                     {
                         depthNote = depthNote + " (" + captured.Note + ")";
+                        // PublishCapture replaces HintText; retain the note
+                        // in its final, visible source description.
+                        sourceName += " [" + captured.Note + "]";
                     }
                     if (depthNote.Length != 0 || ignoredQualifiers != 0)
                     {
@@ -2792,7 +2817,9 @@ namespace Enf.OcsFFT.App.Views
                         {
                             _pendingTriggerMarkerSec = null;
                             _pendingTriggerMarkerLabel = null;
-                            TriggerText.Text = "auto (no match in " + timeoutLabel + " \u2014 free-run)";
+                            TriggerText.Text = captured.FiniteFallback
+                                ? "auto (no match in finite snapshot \u2014 free-run)"
+                                : "auto (no match in " + timeoutLabel + " \u2014 free-run)";
                         }
                         _rawSegmentLength = 0;
                         _rawSegmentOffset = 0;
@@ -3155,14 +3182,9 @@ namespace Enf.OcsFFT.App.Views
                 SegmentStarts = _rawSegmentStarts
             };
             _laneEdgeCache.Clear();   // R106: the edge cache dies with its capture
-            if (_rawSegmentStarts == null || _rawSegmentStarts.Length == 0)
-            {
-                LaneChart.SetCaptureSegments(_rawSegmentLength, _rawSegmentOffset);
-            }
-            else
-            {
-                LaneChart.SetCaptureSegments(_rawSegmentLength, _rawSegmentOffset, _rawSegmentStarts);
-            }
+            // Null falls back to uniform seams; an explicit empty array means
+            // the record is contiguous and must not be replaced by that fallback.
+            LaneChart.SetCaptureSegments(_rawSegmentLength, _rawSegmentOffset, _rawSegmentStarts);
             LaneChart.ShowCapture(words, Fs);   // R85 (S17b5-01/02): the budget FIFO + the pixel-bounded payload — a dense lane can no longer wrap the FIFO and lose its head
             if (_pendingTriggerMarkerSec.HasValue)
             {
@@ -3492,9 +3514,10 @@ namespace Enf.OcsFFT.App.Views
             _liveWorker.Start();
             string portLabel = _liveGroups == 1 ? "7 lanes (Port H only)"
                 : (_liveGroups == 2 ? "6 lanes (Port D only)" : "13 lanes (7 Port H + 6 Port D)");
-            HintText.Text = "Live: gapless circular-DMA streaming into a " + BudgetText()
-                + " host-side ring at " + (_liveRate / 1000000.0).ToString("0.###", CultureInfo.InvariantCulture)
-                + " MS/s, " + portLabel + ". Press \u25a0 Stop to freeze the unbroken record for decoding and markers.";
+            HintText.Text = "Live: collecting into a " + BudgetText()
+                + " host-side ring at the requested " + (_liveRate / 1000000.0).ToString("0.###", CultureInfo.InvariantCulture)
+                + " MS/s, " + portLabel + ". Press \u25a0 Stop to freeze the record. "
+                + "Poll gaps are marked; push stops on reported loss. A zero counter does not prove lossless capture.";
         }
 
         /// <summary>The worker: continuous circular-DMA stream on R185+ firmware
@@ -3503,6 +3526,7 @@ namespace Enf.OcsFFT.App.Views
         {
             Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.Device;
             string failure = null;
+            bool freezeAfterPushInterruption = false;
             try
             {
                 int liveGroups = _liveGroups;
@@ -3528,7 +3552,9 @@ namespace Enf.OcsFFT.App.Views
                     {
                         if (pushActive)
                         {
-                            // R186: Zero-loss autonomous Double-Buffer -> SDRAM RLE -> 100 Mbps UDP push
+                            // R186: Double-Buffer -> SDRAM RLE -> 100 Mbps UDP push.
+                            // Older firmware can hide an overrun seam inside an
+                            // RLE payload, so stop before accepting a lossy push.
                             while (!_liveStop)
                             {
                                 int updatedMask = System.Threading.Interlocked.Exchange(ref _pendingLiveLaneMask, -1);
@@ -3540,24 +3566,30 @@ namespace Enf.OcsFFT.App.Views
                                 {
                                     uint dropped;
                                     uint actualRate;
-                                    ushort[] span = board.WaitDequeueLogicStreamPush(
-                                        batch == 0 ? 12 : 0, out dropped, out actualRate);
-                                    if (span == null || span.Length == 0)
+                                    ushort[] span;
+                                    try
                                     {
-                                        if (dropped > 0)
-                                        {
-                                            System.Threading.Interlocked.Add(ref _liveStreamOverruns, (long)dropped);
-                                        }
-                                        break;
+                                        span = board.WaitDequeueLogicStreamPush(
+                                            batch == 0 ? 12 : 0, out dropped, out actualRate);
                                     }
-                                    var words = new uint[span.Length];
-                                    for (int i = 0; i < span.Length; i++) words[i] = span[i];
-                                    bool isSeam = firstSlice || dropped > 0;
-                                    firstSlice = false;
+                                    catch
+                                    {
+                                        freezeAfterPushInterruption = true;
+                                        throw;
+                                    }
                                     if (dropped > 0)
                                     {
                                         System.Threading.Interlocked.Add(ref _liveStreamOverruns, (long)dropped);
+                                        freezeAfterPushInterruption = true;
+                                        throw new InvalidOperationException("push stream reported "
+                                            + dropped.ToString(CultureInfo.InvariantCulture)
+                                            + " dropped sample(s); the affected payload was not accepted because an older board may hide a gap inside it");
                                     }
+                                    if (span == null || span.Length == 0) break;
+                                    var words = new uint[span.Length];
+                                    for (int i = 0; i < span.Length; i++) words[i] = span[i];
+                                    bool isSeam = firstSlice;
+                                    firstSlice = false;
                                     lock (_liveGate)
                                     {
                                         if (!_liveStop && _liveRecord != null)
@@ -3590,6 +3622,14 @@ namespace Enf.OcsFFT.App.Views
                                     ushort[] span = board.ReadLogicStreamSlice(238, out dropped, out actualRate);
                                     if (span == null || span.Length == 0)
                                     {
+                                        if (dropped > 0)
+                                        {
+                                            System.Threading.Interlocked.Add(ref _liveStreamOverruns, (long)dropped);
+                                            lock (_liveGate)
+                                            {
+                                                if (_liveRecord != null) _liveRecord.MarkNextAppendDiscontinuous();
+                                            }
+                                        }
                                         break;
                                     }
                                     gotAny = true;
@@ -3665,12 +3705,23 @@ namespace Enf.OcsFFT.App.Views
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
                     if (!_liveRunning) return;
-                    StopLive(false);
-                    bool named = failure.IndexOf("the port says:", StringComparison.OrdinalIgnoreCase) >= 0;
-                    HintText.Text = "Live stopped \u2014 the board refused: " + failure
-                        + (named
-                            ? " \u2014 that is the board's own step (R171.2), not a guess of this window."
-                            : " (the samples already received are still here).");
+                    bool hadSamples;
+                    lock (_liveGate) { hadSamples = _liveRecord != null && _liveRecord.Count > 0; }
+                    StopLive(freezeAfterPushInterruption);
+                    if (freezeAfterPushInterruption)
+                    {
+                        HintText.Text = "Live stopped: " + failure + ". "
+                            + (hadSamples ? "Earlier samples were frozen." : "No earlier samples were available to freeze.")
+                            + " Restart Live after resolving the loss.";
+                    }
+                    else
+                    {
+                        bool named = failure.IndexOf("the port says:", StringComparison.OrdinalIgnoreCase) >= 0;
+                        HintText.Text = "Live stopped \u2014 the board refused: " + failure
+                            + (named
+                                ? " \u2014 that is the board's own step (R171.2), not a guess of this window."
+                                : " (the samples already received are still here).");
+                    }
                 }));
             }
         }
@@ -3923,7 +3974,7 @@ namespace Enf.OcsFFT.App.Views
             if (LiveText == null || _liveRecord == null) return;
             RefreshLiveQualitySnapshot();
             string state = _liveRunning
-                ? (_liveStreamGapless ? "live [gapless DMA]" : "live")
+                ? (_liveStreamGapless ? "live [DMA stream]" : "live")
                 : "frozen";
             long ovr = System.Threading.Interlocked.Read(ref _liveStreamOverruns);
             long held, totalReceived, ringDropped;
@@ -4000,15 +4051,15 @@ namespace Enf.OcsFFT.App.Views
                     ? _liveRecord.Snapshot(out burstStarts)
                     : _liveRecord.Tail((int)FreezeMax, out burstStarts);
             }
-            string source = (_liveStreamGapless ? "live gapless circular-DMA record \u2014 " : "live board record \u2014 ")
+            string source = (_liveStreamGapless ? "live circular-DMA stream record \u2014 " : "live board record \u2014 ")
                 + words.Length.ToString("N0", CultureInfo.InvariantCulture) + " newest samples of "
                 + held.ToString("N0", CultureInfo.InvariantCulture) + " held ("
                 + BudgetText() + " budget)"
                 + (wrapped > 0 ? ", the ring wrapped " + wrapped.ToString(
                     "N0", CultureInfo.InvariantCulture) + " older samples" : "");
             UpdateLiveText();
-            // R185: gapless circular-DMA stream carries NO periodic _liveChunk burst cuts;
-            // only genuine USB overrun indices (burstStarts) mark discontinuities.
+            // R185: streaming mode has no periodic _liveChunk burst cuts.
+            // burstStarts records reported discontinuities; undetected loss remains unknown.
             _captureRate = _liveRate;
             long droppedPlusSkipped = wrapped + (held - words.Length);
             _rawSegmentLength = _liveStreamGapless ? 0 : _liveChunk;
@@ -4839,19 +4890,29 @@ namespace Enf.OcsFFT.App.Views
             if (_liveRunning && _liveRecord != null)
             {
                 uint[] words;
+                int[] liveSeams;
                 long heldCount;
                 int snapshotRate;
                 lock (_liveGate)
                 {
                     heldCount = _liveRecord.Count;
-                    words = _liveRecord.LatestContiguous(LiveDecodeMaxSamples);
+                    words = _liveRecord.LatestContiguousWithGapContext(LiveDecodeMaxSamples, out liveSeams);
                     snapshotRate = _liveRate;
                 }
                 if (words != null && words.Length > 1 && snapshotRate > 0)
                 {
                     int lanes = LogicLaws.LanesFor(_liveGroups);
                     if (lanes < 1) lanes = LogicLaws.GroupHLanes;
-                    decodeCapture = new LogicCapture(words, snapshotRate, lanes);
+                    // The live chart uses the lane glitch filters. Decode the
+                    // same kind of filtered samples, not the untouched ring;
+                    // the ring itself stays raw for freezing and re-filtering.
+                    int ignoredSuppressed;
+                    uint[] shown = LogicFilter.Apply(words, ChannelCatalog.DigitalInputCount,
+                        _laneMinSamples, 0, 0, liveSeams, out ignoredSuppressed);
+                    decodeCapture = new LogicCapture(shown, snapshotRate, lanes)
+                    {
+                        SegmentStarts = liveSeams
+                    };
                     liveTimeOffset = Math.Max(0.0, heldCount - words.Length) / snapshotRate;
                     liveSnapshot = true;
                 }
@@ -4929,8 +4990,27 @@ namespace Enf.OcsFFT.App.Views
                         activityBounded = true;
                     }
                     result = decoder.Decode(decodeTarget, inst.Config);
+                    // The protocols below explicitly handle capture seams.
+                    // Other decoders must not silently imply that a frozen
+                    // multi-segment capture is one continuous waveform.
+                    bool seamChecked = decoder is SpiDecoder || decoder is I2cDecoder
+                        || decoder is SmbusDecoder || decoder is UartDecoder
+                        || decoder is LinDecoder || decoder is ModbusRtuDecoder
+                        || decoder is ModbusAsciiDecoder;
+                    if (result != null && !seamChecked
+                        && LogicFilter.BuildSeamIndexArray(decodeTarget.SampleCount,
+                            decodeTarget.SegmentLength, decodeTarget.SegmentOffset,
+                            decodeTarget.SegmentStarts).Length > 0)
+                    {
+                        result.Warnings.Add("This decoder has not been verified for capture discontinuities; "
+                            + "rows may combine samples across a gap. Verify against a continuous segment.");
+                    }
                     if (liveSnapshot && result != null)
                     {
+                        if (decodeCapture.SegmentStarts == null || decodeCapture.SegmentStarts.Length == 0)
+                        {
+                            result.Warnings.Add("The live decode window may begin mid-frame; initial alignment may be uncertain.");
+                        }
                         bool clippedLiveRows = result.Rows.Count > LiveDecodeMaxRowsPerInstance;
                         bool clippedLiveBands = result.Annotations.Count > LiveDecodeMaxRowsPerInstance;
                         bool clippedLiveBits = result.BitAnnotations.Count > LiveDecodeMaxRowsPerInstance;
@@ -5979,7 +6059,7 @@ namespace Enf.OcsFFT.App.Views
                 LaSessionFile.Save(dialog.FileName, document);
                 HintText.Text = "Session saved — " + System.IO.Path.GetFileName(dialog.FileName)
                     + " (" + _capture.Words.Length.ToString("N0", CultureInfo.InvariantCulture)
-                    + " samples, the capture + the decoder setup).";
+                    + " displayed samples + decoder setup). Active filters may have changed samples; gap markers are not saved.";
             }
             catch (Exception ex)
             {
@@ -6492,10 +6572,10 @@ namespace Enf.OcsFFT.App.Views
             return true;
         }
 
-        /// <summary>R159: the RAW record as CSV. Lossless run-length by
-        /// default (one row per change); Shift = a uniform grid, with the
-        /// stride chosen so a 5 M-sample record stays near 200 k rows and
-        /// the stride written into the file's header.</summary>
+        /// <summary>R159: export the displayed capture as CSV. The default
+        /// change rows preserve those samples, which may already be filtered;
+        /// neither export records discontinuities. Shift selects a downsampled
+        /// uniform grid with the stride written into the file's header.</summary>
         private void OnExportRecordCsv(object sender, RoutedEventArgs e)
         {
             if (_capture == null)
@@ -6506,7 +6586,7 @@ namespace Enf.OcsFFT.App.Views
             bool uniform = (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift;
             var dialog = new Microsoft.Win32.SaveFileDialog
             {
-                Title = uniform ? "Export the record (uniform grid)" : "Export the record (lossless, per change)",
+                Title = uniform ? "Export displayed capture (uniform grid)" : "Export displayed capture (per change)",
                 Filter = "CSV files (*.csv)|*.csv|All files (*.*)|*.*",
                 FileName = uniform ? "record-grid.csv" : "record.csv"
             };
@@ -6519,8 +6599,8 @@ namespace Enf.OcsFFT.App.Views
                         LogicCsvExport.StrideFor(_capture.SampleCount, 200000), csvMask)
                     : LogicCsvExport.SaveRunLength(dialog.FileName, _capture, csvMask);
                 HintText.Text = "Record written: " + rows.ToString("N0", CultureInfo.InvariantCulture)
-                    + (uniform ? " row(s) on a uniform grid" : " row(s), one per change (lossless)")
-                    + " — sample, time, bus word and every lane the Lanes page reads. Header names the rate and each lane's MCU pin.";
+                    + (uniform ? " row(s) on a downsampled uniform grid" : " row(s), one per change")
+                    + " of the displayed capture. Active filters may have changed samples; gap markers are not saved.";
             }
             catch (Exception ex)
             {
@@ -6637,7 +6717,7 @@ namespace Enf.OcsFFT.App.Views
                     + " (" + vcdShown.ToString(CultureInfo.InvariantCulture) + " of "
                     + _capture.LaneCount + " lanes @ "
                     + _capture.SampleRateHz.ToString("0.###", CultureInfo.InvariantCulture)
-                    + " Hz) — opens in GTKWave / Vivado.";
+                    + " Hz). Active filters may have changed samples; gap markers are not saved.";
             }
             catch (Exception ex)
             {

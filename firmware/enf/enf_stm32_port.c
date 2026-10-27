@@ -3298,6 +3298,29 @@ static void port_logic_set_lane_mask(void *ctx, uint16_t lane_mask)
     la_lane_mask = (lane_mask != 0u) ? lane_mask : 0xFFFFu;
 }
 
+/* A loss count is a u32 wire value. Saturate rather than wrapping to zero
+ * if prolonged backpressure exceeds what one report can represent. */
+static void la_rle_note_drop(uint32_t count)
+{
+    if (count > 0xFFFFFFFFu - la_q_dropped) {
+        la_q_dropped = 0xFFFFFFFFu;
+    } else {
+        la_q_dropped += count;
+    }
+}
+
+/* The wire can mark a gap only BEFORE a block, not inside it. On a raw DMA
+ * overrun, discard older queued runs as well so they cannot be joined to
+ * the new tail under a single pre-block loss report. This scan runs only
+ * on the exceptional overrun path, not once per captured sample. */
+static void la_rle_discard_queue(void)
+{
+    while (la_q_tail != la_q_head) {
+        la_rle_note_drop((uint32_t)la_rle_run[la_q_tail & LA_RLE_Q_MASK]);
+        la_q_tail++;
+    }
+}
+
 static void la_rle_push_words(const uint16_t *words, uint16_t count)
 {
     uint16_t i;
@@ -3312,7 +3335,7 @@ static void la_rle_push_words(const uint16_t *words, uint16_t count)
             }
         }
         if ((la_q_head - la_q_tail) >= LA_RLE_Q_CAP) {
-            la_q_dropped += (uint32_t)la_rle_run[la_q_tail & LA_RLE_Q_MASK];
+            la_rle_note_drop((uint32_t)la_rle_run[la_q_tail & LA_RLE_Q_MASK]);
             la_q_tail++;
         }
         la_rle_word[la_q_head & LA_RLE_Q_MASK] = w;
@@ -3354,19 +3377,20 @@ static void la_rle_pump_from_dbm(void)
                 : 0ull;
 
     if (est_samples >= (uint64_t)safe_cap || raw_avail > safe_cap) {
-        uint32_t dropped = (est_samples > (uint64_t)safe_cap)
-                         ? (uint32_t)(est_samples - (uint64_t)safe_cap)
-                         : (raw_avail - safe_cap);
-        if (dropped == 0u) {
-            dropped = 1u;
-        }
-        la_q_dropped += dropped;
-        la_q_rpos = (wpos + la_depth - safe_cap) % la_depth;
-        raw_avail = safe_cap;
-        la_q_last_us = now_us - ((la_actual_rate > 0u)
-            ? (((uint64_t)safe_cap * 1000000ull) / (uint64_t)la_actual_rate)
-            : 0ull);
+        /* The raw ring may already have lapped while the RLE queue still
+         * holds older runs. There is no in-block seam on the wire. Discard
+         * both the queue and the ambiguous raw tail, then emit a loss-only
+         * notice before later samples. The elapsed-time count is an estimate;
+         * saturation keeps an extended loss from wrapping to zero. */
+        uint64_t pending = est_samples > (uint64_t)raw_avail
+                         ? est_samples : (uint64_t)raw_avail;
+        uint32_t dropped = pending > 0xFFFFFFFFull ? 0xFFFFFFFFu : (uint32_t)pending;
+        la_rle_discard_queue();
+        la_rle_note_drop(dropped == 0u ? 1u : dropped);
+        la_q_rpos = wpos;
+        la_q_last_us = now_us;
         la_q_rem_num = 0ull;
+        return;
     }
 
     if (raw_avail == 0u) {

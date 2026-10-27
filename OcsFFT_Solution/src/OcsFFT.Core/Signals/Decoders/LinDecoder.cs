@@ -160,13 +160,25 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             }
 
             double fs = capture.SampleRateHz;
-            List<long> breaks = FindBreaks(capture, rx.Value, samplesPerBit);
-            List<UartByte> items = UartBytes.Extract(capture, rx.Value, baud, 8, 1, "none");
+            int[] seams = LogicFilter.BuildSeamIndexArray(capture.SampleCount,
+                capture.SegmentLength, capture.SegmentOffset, capture.SegmentStarts);
+            List<long> breaks = FindBreaks(capture, rx.Value, samplesPerBit, seams);
+            // A LIN BREAK supplies its own resynchronization anchor; the
+            // frame loop below accepts only bytes after that observed break
+            // and before the next break or seam in the same segment.
+            List<UartByte> items = UartBytes.ExtractForBreakDelimitedProtocol(
+                capture, rx.Value, baud, 8, 1, "none");
+            UartBytes.AddDiscontinuityWarning(capture, result);
             bool enhanced = checksumMode == "enhanced";
 
             for (int b = 0; b < breaks.Count; b++)
             {
-                long bound = b + 1 < breaks.Count ? breaks[b + 1] : long.MaxValue;
+                int segmentStart, segmentEnd;
+                LogicFilter.SegmentBoundsAt(capture.SampleCount, (int)breaks[b], seams,
+                    out segmentStart, out segmentEnd);
+                long nextBreak = b + 1 < breaks.Count ? breaks[b + 1] : long.MaxValue;
+                long bound = Math.Min(nextBreak, segmentEnd);
+                bool interrupted = segmentEnd < capture.SampleCount && nextBreak >= segmentEnd;
                 var frameBytes = new List<UartByte>();
                 foreach (UartByte item in items)
                 {
@@ -174,6 +186,18 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     if (item.StartSample <= breaks[b]) continue;
                     if (item.StartSample >= bound) break;
                     frameBytes.Add(item);
+                }
+                if (lengthAuto && interrupted)
+                {
+                    // AUTO derives length from the entire break-to-break
+                    // window. A seam is not an observed end of that window.
+                    double start = breaks[b] / fs;
+                    double end = frameBytes.Count > 0
+                        ? frameBytes[frameBytes.Count - 1].EndSample / fs : start;
+                    result.Rows.Add(new DecoderRow(start, end, "error",
+                        "LIN frame may be incomplete at capture discontinuity (auto length)"));
+                    result.Annotations.Add(new DecoderAnnotation(start, end, rx.Value, "ERR"));
+                    continue;
                 }
                 // R87 (S17b4-02): the per-frame length — under AUTO the
                 // frame itself says how long it is (his law: the whole
@@ -264,22 +288,33 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             return result;
         }
 
-        /// <summary>The break scan: low runs >= 11 bit times (the spec's
-        /// slave detection threshold) at the raw-lane level.</summary>
-        private static List<long> FindBreaks(LogicCapture capture, int lane, double samplesPerBit)
+        /// <summary>The break scan: an observed falling edge followed by
+        /// at least 11 bit times low within one continuous segment.</summary>
+        private static List<long> FindBreaks(LogicCapture capture, int lane,
+            double samplesPerBit, int[] seams)
         {
             var breaks = new List<long>();
             uint[] words = capture.Words;
             uint mask = 1u << lane;
             int n = words.Length;
             double threshold = 11.0 * samplesPerBit;
+            int seamIndex = 0;
+            int segmentEnd = seams.Length > 0 ? seams[0] : n;
             int i = 1;
             while (i < n)
             {
+                if (i >= segmentEnd)
+                {
+                    int segmentStart = segmentEnd;
+                    seamIndex++;
+                    segmentEnd = seamIndex < seams.Length ? seams[seamIndex] : n;
+                    i = segmentStart + 1;
+                    continue;
+                }
                 if (((words[i - 1] & mask) != 0u) && ((words[i] & mask) == 0u))
                 {
                     int j = i;
-                    while (j < n && (words[j] & mask) == 0u) j++;
+                    while (j < segmentEnd && (words[j] & mask) == 0u) j++;
                     if (j - i >= threshold) breaks.Add(i);
                     i = j;
                 }

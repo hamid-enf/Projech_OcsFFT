@@ -193,7 +193,30 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 }
             }
 
-            double samplesPerClock = EstimateSamplesPerClock(capture, sclk.Value, cs, csActive);
+            if (cs == null)
+            {
+                result.Warnings.Add("SPI without CS: word alignment assumes the first sampled clock "
+                    + "belongs to the start of a word; verify it independently.");
+            }
+            else if (capture.Level(cs.Value, 0) == csActive)
+            {
+                result.Warnings.Add("SPI capture begins while CS is active: the initial word alignment "
+                    + "is unknown. Capture the preceding idle and CS assertion to verify it.");
+            }
+
+            int[] seams = LogicFilter.BuildSeamIndexArray(n, capture.SegmentLength,
+                capture.SegmentOffset, capture.SegmentStarts);
+            if (seams.Length > 0)
+            {
+                result.Warnings.Add("SPI capture has " + seams.Length.ToString(CultureInfo.InvariantCulture)
+                    + " discontinuity boundary/boundaries. Partial words are discarded; "
+                    + (cs != null
+                        ? "if CS is active after a gap, decoding waits for CS to go idle before the next transaction. "
+                        : "without CS, word alignment after a gap is unknown and later segments are skipped. ")
+                    + "Times after gaps use retained-sample positions; missing duration is not known.");
+            }
+
+            double samplesPerClock = EstimateSamplesPerClock(capture, sclk.Value, cs, csActive, seams);
             if (samplesPerClock > 0.0 && samplesPerClock < 8.0)
             {
                 result.Warnings.Add("SPI sampling is sparse: the observed SCLK has about "
@@ -206,12 +229,12 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             if (mosi != null)
             {
                 DecodeLane(capture, sclk.Value, mosi.Value, "spi-mosi", cs, csActive, cpol,
-                    cpha, bitOrder == "msb", wordBits, result);
+                    cpha, bitOrder == "msb", wordBits, seams, result);
             }
             if (miso != null)
             {
                 DecodeLane(capture, sclk.Value, miso.Value, "spi-miso", cs, csActive, cpol,
-                    cpha, bitOrder == "msb", wordBits, result);
+                    cpha, bitOrder == "msb", wordBits, seams, result);
             }
             return result;
         }
@@ -221,14 +244,22 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         /// inflating the estimate when CS is not connected; at least four cycles
         /// are required before reporting a sampling-quality warning.</summary>
         private static double EstimateSamplesPerClock(LogicCapture capture, int sclk,
-            int? cs, int csActive)
+            int? cs, int csActive, int[] seams)
         {
             if (capture == null || capture.SampleCount < 4) return 0.0;
             var periods = new List<int>(256);
             int lastRise = -1;
             int previous = capture.Level(sclk, 0);
+            int seamIndex = 0;
             for (int i = 1; i < capture.SampleCount; i++)
             {
+                if (seamIndex < seams.Length && i == seams[seamIndex])
+                {
+                    seamIndex++;
+                    lastRise = -1;
+                    previous = capture.Level(sclk, i);
+                    continue; // no observed edge or period crosses this boundary
+                }
                 if (cs != null && capture.Level(cs.Value, i) != csActive)
                 {
                     lastRise = -1;
@@ -298,7 +329,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         /// and the word size ride the options).</summary>
         private static void DecodeLane(LogicCapture capture, int sclk, int lane, string kind,
             int? cs, int csActive, int cpol, int cpha, bool msbFirst, int wordBits,
-            DecoderResult result)
+            int[] seams, DecoderResult result)
         {
             double fs = capture.SampleRateHz;
             int n = capture.SampleCount;
@@ -309,11 +340,36 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             int pendingBitStart = -1;
             int pendingBitIndex = 0;
             int pendingBitValue = 0;
-            int lastBitPeriod = 0;
+            int launchStart = -1;
+            bool pendingBit = false;
+            int omittedBitAnnotations = 0;
             int bitAnnotationsAdded = 0;
+            int seamIndex = 0;
+            bool waitForCsIdle = false;
+            bool unalignedWithoutCs = false;
 
             for (int i = 1; i < n; i++)
             {
+                if (seamIndex < seams.Length && i == seams[seamIndex])
+                {
+                    seamIndex++;
+                    // There is no observed edge across a gap, and neither a
+                    // partial word nor a bit guide may carry over it. CS active
+                    // after the gap cannot identify this word's first bit: wait
+                    // for a real deselect/reselect. Without CS no such framing
+                    // point exists, so do not invent a new byte alignment.
+                    bitCount = 0;
+                    value = 0;
+                    if (pendingBit) omittedBitAnnotations++;
+                    pendingBit = false;
+                    pendingBitStart = -1;
+                    launchStart = -1;
+                    if (cs == null) unalignedWithoutCs = true;
+                    else waitForCsIdle = capture.Level(cs.Value, i) == csActive;
+                    continue;
+                }
+                if (unalignedWithoutCs) continue;
+
                 // R104 (S17b-03, his V2 audit): THE CS-ABORT HOLE — the old
                 // walk reset the partial only at a SAMPLING EDGE while CS
                 // was deselected, so a deselection WITHOUT a clock (the
@@ -322,34 +378,56 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 // THE LAW: deselection resets the partial AT THE SAMPLE —
                 // clock or no clock — and gates all sampling while it sits
                 // inactive.
-                if (cs != null && capture.Level(cs.Value, i) != csActive)
-                {
-                    if (pendingBitStart >= 0 && i > pendingBitStart)
-                    {
-                        AddBitCellAnnotation(result, lane, pendingBitStart, i,
-                            pendingBitIndex, pendingBitValue, fs, ref bitAnnotationsAdded);
-                        pendingBitStart = -1;
-                    }
-                    bitCount = 0;   // deselected: drop the partial
-                    value = 0;
-                    continue;
-                }
-
                 bool rising = capture.Level(sclk, i - 1) == 0 && capture.Level(sclk, i) == 1;
                 bool falling = capture.Level(sclk, i - 1) == 1 && capture.Level(sclk, i) == 0;
                 bool leading = cpol == 0 ? rising : falling;
                 bool trailing = cpol == 0 ? falling : rising;
-                if (!(cpha == 0 ? leading : trailing)) continue;
+                bool sampleEdge = cpha == 0 ? leading : trailing;
+                bool launchEdge = cpha == 0 ? trailing : leading;
 
-                if (pendingBitStart >= 0)
+                if (cs != null && capture.Level(cs.Value, i) != csActive)
                 {
-                    lastBitPeriod = i - pendingBitStart;
-                    AddBitCellAnnotation(result, lane, pendingBitStart, i,
-                        pendingBitIndex, pendingBitValue, fs, ref bitAnnotationsAdded);
+                    waitForCsIdle = false;
+                    if (pendingBit)
+                    {
+                        // A clock launch edge simultaneous with deselection is
+                        // still observed. CS by itself is not a clock-cell end.
+                        if (launchEdge && pendingBitStart >= 0)
+                            AddBitCellAnnotation(result, lane, pendingBitStart, i,
+                                pendingBitIndex, pendingBitValue, fs, ref bitAnnotationsAdded);
+                        else omittedBitAnnotations++;
+                        pendingBit = false;
+                    }
+                    launchStart = -1;
+                    bitCount = 0;   // deselected: drop the partial
+                    value = 0;
+                    continue;
                 }
+                if (waitForCsIdle) continue;
+
+                // CPHA=0 cells use trailing clock edges; CPHA=1 cells use
+                // leading clock edges. CS frames the transaction, but it can
+                // assert arbitrarily early and is not a clock-cell boundary.
+                // When a launch boundary was not observed, omit that guide
+                // instead of extending it to CS or predicting it from a period.
+                if (launchEdge)
+                {
+                    if (pendingBit)
+                    {
+                        if (pendingBitStart >= 0)
+                            AddBitCellAnnotation(result, lane, pendingBitStart, i,
+                                pendingBitIndex, pendingBitValue, fs, ref bitAnnotationsAdded);
+                        else omittedBitAnnotations++;
+                        pendingBit = false;
+                    }
+                    launchStart = i;
+                }
+                if (!sampleEdge) continue;
+
                 int bit = capture.Level(lane, i);
                 if (bitCount == 0) start = i;
-                pendingBitStart = i;
+                pendingBit = true;
+                pendingBitStart = launchStart;
                 pendingBitIndex = msbFirst ? wordBits - 1 - bitCount : bitCount;
                 pendingBitValue = bit;
                 if (msbFirst)
@@ -383,14 +461,13 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     value = 0;
                 }
             }
-            // If the capture ends while CS remains active (or CS is unmapped),
-            // close the final visible cell using the measured clock period,
-            // clipped to the retained samples. This avoids a zero-width last bit.
-            if (pendingBitStart >= 0 && lastBitPeriod > 0)
+            if (pendingBit) omittedBitAnnotations++;
+            if (omittedBitAnnotations > 0)
             {
-                int endSample = Math.Min(n - 1, pendingBitStart + lastBitPeriod);
-                AddBitCellAnnotation(result, lane, pendingBitStart, endSample,
-                    pendingBitIndex, pendingBitValue, fs, ref bitAnnotationsAdded);
+                result.Warnings.Add("SPI D" + lane.ToString(CultureInfo.InvariantCulture) + ": "
+                    + omittedBitAnnotations.ToString(CultureInfo.InvariantCulture)
+                    + " bit-cell guide(s) omitted because a start or end boundary was not observed; "
+                    + "decoded words are unaffected.");
             }
             if (bitAnnotationsAdded >= MaxBitCellAnnotationsPerLane)
             {
