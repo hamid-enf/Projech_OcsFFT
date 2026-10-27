@@ -82,11 +82,6 @@ namespace Enf.OcsFFT.App.Views
         private bool _encUiGuard;
         private bool _encTabHooked;
         private int _observedLaneDockIndex = -1;
-        private bool _rackChartStateSaved;
-        private double _rackChartViewMin;
-        private double _rackChartViewMax;
-        private double? _rackChartMarkerA;
-        private double? _rackChartMarkerB;
         private volatile bool _encoderCancel;
         private bool _encoderRunning;
         private int[] _activeEncoderOutputs = new int[0];
@@ -111,7 +106,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void HandleLaneDockSelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (LaneChart == null || !ReferenceEquals(sender, LaneDock) || LaneDock == null) return;
+            if (EncoderChart == null || !ReferenceEquals(sender, LaneDock) || LaneDock == null) return;
             bool dockEvent = ReferenceEquals(e.OriginalSource, LaneDock);
             for (int i = 0; i < e.AddedItems.Count && !dockEvent; i++)
                 dockEvent = e.AddedItems[i] is TabItem;
@@ -123,7 +118,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnEncoderHostVisibilityChanged(object sender, DependencyPropertyChangedEventArgs e)
         {
-            if (LaneChart == null || LaneDock == null || ProtocolEncoderHost == null) return;
+            if (EncoderChart == null || LaneDock == null || ProtocolEncoderHost == null) return;
             ProcessLaneDockSelection(LaneDock.SelectedIndex);
         }
 
@@ -135,83 +130,21 @@ namespace Enf.OcsFFT.App.Views
 
             if (selected == 4)
             {
-                SaveRackChartStateBeforeEncoder();
-                // The shared chart is replaced synchronously after the tab
-                // selection commits; the encoder painter owns its viewport.
+                // The Rack chart remains populated and retains its exact zoom;
+                // Encoder gets its own chart/control set and cannot mutate it.
+                LaneChart.Visibility = Visibility.Collapsed;
+                LaneZoomBar.Visibility = Visibility.Collapsed;
+                EncoderChart.Visibility = Visibility.Visible;
+                EncoderZoomBar.Visibility = Visibility.Visible;
                 RefreshEncoderLivePreview(true);
             }
             else if (previous == 4)
             {
-                // Do not defer chart ownership to a later dispatcher turn:
-                // the prior deferred restore still left the chart empty in the
-                // owner's repeated test. Rebuild before the tab event returns.
-                RestoreRackChartAfterEncoder();
-            }
-        }
-
-        private void SaveRackChartStateBeforeEncoder()
-        {
-            _rackChartStateSaved = false;
-            _rackChartViewMin = 0.0;
-            _rackChartViewMax = 0.0;
-            _rackChartMarkerA = null;
-            _rackChartMarkerB = null;
-            if (LaneChart == null) return;
-            _rackChartMarkerA = LaneChart.TimeMarkerPosition(0);
-            _rackChartMarkerB = LaneChart.TimeMarkerPosition(1);
-            double lo, hi;
-            if (LaneChart.TryGetViewWindow(out lo, out hi) && hi > lo)
-            {
-                _rackChartViewMin = lo;
-                _rackChartViewMax = hi;
-                _rackChartStateSaved = true;
-            }
-            _rackChartStateSaved = _rackChartStateSaved
-                || _rackChartMarkerA.HasValue || _rackChartMarkerB.HasValue;
-        }
-
-        private void RestoreRackChartAfterEncoder()
-        {
-            if (_encLivePreviewTimer != null) _encLivePreviewTimer.Stop();
-            if (LaneChart == null) return;
-
-            // Encoder preview and Rack preview share this chart. Explicitly
-            // detach the encoder dataset/metadata, then synchronously rebuild
-            // the output preview before returning from the tab-change event.
-            LaneChart.ClearProtocolGuide();
-            LaneChart.ClearLaneBadges();
-            LaneChart.CompactHiddenLanes = false;
-            LaneChart.ClearAll();
-            _previewSpanSeconds = 0.0;
-            _previewPaintedSpan = 0.0;
-            _previewPaintedSig = null;
-            _previewDirty = false;
-
-            if (LaneDock != null && LaneDock.SelectedIndex != 4)
-            {
-                RenderPreviewCore(PreviewSignature());
-            }
-
-            bool restored = LaneChart.HasCaptureData && _previewSpanSeconds > 0.0;
-            if (restored && _rackChartStateSaved)
-            {
-                double lo = Math.Max(0.0, _rackChartViewMin);
-                double hi = Math.Min(LaneChart.MaxViewSeconds, _rackChartViewMax);
-                if (hi > lo) LaneChart.SetViewWindow(lo, hi, false);
-                if (MarkerCheck != null && MarkerCheck.IsChecked == true)
-                {
-                    if (_rackChartMarkerA.HasValue)
-                        LaneChart.AddTimeMarker(0, Math.Max(0.0, Math.Min(_rackChartMarkerA.Value, _previewSpanSeconds)));
-                    if (_rackChartMarkerB.HasValue)
-                        LaneChart.AddTimeMarker(1, Math.Max(0.0, Math.Min(_rackChartMarkerB.Value, _previewSpanSeconds)));
-                }
-                UpdateMarkerReadout();
-            }
-
-            _rackChartStateSaved = false;
-            if (!restored && _rows != null && _rows.Count > 0 && HintText != null)
-            {
-                HintText.Text = "Rack chart restore failed: output rows exist, but the chart retained no samples. Change a preview setting or reopen Digital Output.";
+                if (_encLivePreviewTimer != null) _encLivePreviewTimer.Stop();
+                EncoderChart.Visibility = Visibility.Collapsed;
+                EncoderZoomBar.Visibility = Visibility.Collapsed;
+                LaneChart.Visibility = Visibility.Visible;
+                LaneZoomBar.Visibility = Visibility.Visible;
             }
         }
 
@@ -465,7 +398,7 @@ namespace Enf.OcsFFT.App.Views
 
             var navGrid = new UniformGrid { Columns = 4, Margin = new Thickness(0, 0, 0, 3) };
             var fitAllBtn = MakeCompactBtn("Fit All", "Zoom chart out to show all queued commands.");
-            fitAllBtn.Click += delegate { if (LaneChart != null) LaneChart.ZoomExtents(); };
+            fitAllBtn.Click += delegate { if (EncoderChart != null) EncoderChart.ZoomExtents(); };
             navGrid.Children.Add(fitAllBtn);
 
             var prevCmdBtn = MakeCompactBtn("\u25c0 Cmd", "Focus previous command on waveform chart.");
@@ -1241,10 +1174,10 @@ namespace Enf.OcsFFT.App.Views
             _encoderQueue.Clear();
             RefreshEncoderQueueList();
             _lastEncoderPlan = null;
-            if (LaneChart != null)
+            if (EncoderChart != null)
             {
-                LaneChart.ClearProtocolGuide();
-                LaneChart.ClearAll();
+                EncoderChart.ClearProtocolGuide();
+                EncoderChart.ClearAll();
             }
             _encVerdictText.Text = "Queue cleared \u2014 click '+ Cmd' or '\u21ba Load Demo Preset' to build a TX sequence.";
         }
@@ -1322,7 +1255,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void PaintEncoderPlanOnPreview(CompiledProtocolPlan plan, bool preserveZoomIfValid)
         {
-            if (plan == null || LaneChart == null || plan.PreviewWords.Length == 0) return;
+            if (plan == null || EncoderChart == null || plan.PreviewWords.Length == 0) return;
             _lastEncoderPlan = plan;
 
             bool showRefClk = _encShowRefClockCheck == null || _encShowRefClockCheck.IsChecked == true;
@@ -1373,14 +1306,14 @@ namespace Enf.OcsFFT.App.Views
                 }
             }
 
-            LaneChart.CompactHiddenLanes = true;
-            LaneChart.ClearLaneBadges();
+            EncoderChart.CompactHiddenLanes = true;
+            EncoderChart.ClearLaneBadges();
             var vis = new bool[16];
             if (showRefClk)
             {
                 vis[0] = true;
-                LaneChart.SetLaneName(0, "REF CLK");
-                LaneChart.SetLaneBadge(0, "BIT SLOT");
+                EncoderChart.SetLaneName(0, "REF CLK");
+                EncoderChart.SetLaneBadge(0, "BIT SLOT");
             }
             for (int r = 0; r < roleCount; r++)
             {
@@ -1391,17 +1324,16 @@ namespace Enf.OcsFFT.App.Views
                 string pinLabel = (outIdx >= 0 && outIdx < _encoderBoardOutputs.Count)
                     ? ("#" + outIdx.ToString(CultureInfo.InvariantCulture) + " " + _encoderBoardOutputs[outIdx].PinName)
                     : ("OUT" + r.ToString(CultureInfo.InvariantCulture));
-                LaneChart.SetLaneName(dstLane, pinLabel);
-                LaneChart.SetLaneBadge(dstLane, plan.Roles[r]);
+                EncoderChart.SetLaneName(dstLane, pinLabel);
+                EncoderChart.SetLaneBadge(dstLane, plan.Roles[r]);
             }
-            LaneChart.SetVisibleLanes(vis);
+            EncoderChart.SetVisibleLanes(vis);
 
             double sampleRate = plan.Clock.Fout * sub;
             double spanSec = chartWords.Length / sampleRate;
-            _previewSpanSeconds = spanSec;
 
-            LaneChart.ShowCapture(chartWords, sampleRate);
-            LaneChart.SetDataEnd(spanSec,
+            EncoderChart.ShowCapture(chartWords, sampleRate);
+            EncoderChart.SetDataEnd(spanSec,
                 plan.RepeatMode == EncoderRepeatMode.ContinuousLoop ? "LOOP BOUNDARY" : "BURST END (IDLE)");
 
             if (!preserveZoomIfValid)
@@ -1412,15 +1344,15 @@ namespace Enf.OcsFFT.App.Views
                 {
                     int lastCy = Math.Min(plan.CycleSpans.Count - 1, 11);
                     double focusEnd = Math.Min(spanSec, (plan.CycleSpans[lastCy].EndTick + 8.0) / plan.Clock.Fout);
-                    LaneChart.ZoomToTimeRange(0.0, focusEnd);
+                    EncoderChart.ZoomToTimeRange(0.0, focusEnd);
                 }
                 else
                 {
-                    LaneChart.SetViewWindow(0.0, LaneChart.MaxViewSeconds > 0 ? LaneChart.MaxViewSeconds : spanSec, false);
+                    EncoderChart.SetViewWindow(0.0, EncoderChart.MaxViewSeconds > 0 ? EncoderChart.MaxViewSeconds : spanSec, false);
                 }
             }
 
-            LaneChart.SetProtocolGuide(plan, showRefClk, showGrid, showBits, showCycles);
+            EncoderChart.SetProtocolGuide(plan, showRefClk, showGrid, showBits, showCycles);
             _focusedCycleIndex = Math.Max(0, Math.Min(_focusedCycleIndex, plan.CycleSpans.Count - 1));
             if (_encCycleNavText != null)
             {
@@ -1434,7 +1366,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void FocusCommandOnChart(int cmdIndex)
         {
-            if (_lastEncoderPlan == null || LaneChart == null || _lastEncoderPlan.CommandSpans.Count == 0) return;
+            if (_lastEncoderPlan == null || EncoderChart == null || _lastEncoderPlan.CommandSpans.Count == 0) return;
             if (cmdIndex < 0) cmdIndex = 0;
             if (cmdIndex >= _lastEncoderPlan.CommandSpans.Count) cmdIndex = _lastEncoderPlan.CommandSpans.Count - 1;
             _focusedCommandIndex = cmdIndex;
@@ -1449,12 +1381,12 @@ namespace Enf.OcsFFT.App.Views
             double fout = Math.Max(1.0, _lastEncoderPlan.Clock.Fout);
             double dur = Math.Max(4.0 / fout, (cs.EndTick - cs.StartTick) / fout);
             double pad = dur * 0.08;
-            LaneChart.ZoomToTimeRange(Math.Max(0.0, cs.StartTick / fout - pad), cs.EndTick / fout + pad);
+            EncoderChart.ZoomToTimeRange(Math.Max(0.0, cs.StartTick / fout - pad), cs.EndTick / fout + pad);
         }
 
         private void FocusCycleOnChart(int cycleIndex)
         {
-            if (_lastEncoderPlan == null || LaneChart == null || _lastEncoderPlan.Clock == null
+            if (_lastEncoderPlan == null || EncoderChart == null || _lastEncoderPlan.Clock == null
                 || _lastEncoderPlan.CycleSpans.Count == 0) return;
             if (cycleIndex < 0) cycleIndex = 0;
             if (cycleIndex >= _lastEncoderPlan.CycleSpans.Count) cycleIndex = _lastEncoderPlan.CycleSpans.Count - 1;
@@ -1463,7 +1395,7 @@ namespace Enf.OcsFFT.App.Views
             double fout = Math.Max(1.0, _lastEncoderPlan.Clock.Fout);
             double dur = Math.Max(2.0 / fout, (cy.EndTick - cy.StartTick) / fout);
             double pad = Math.Max(2.0 / fout, dur * 0.12);
-            LaneChart.ZoomToTimeRange(Math.Max(0.0, cy.StartTick / fout - pad), cy.EndTick / fout + pad);
+            EncoderChart.ZoomToTimeRange(Math.Max(0.0, cy.StartTick / fout - pad), cy.EndTick / fout + pad);
             if (_encCycleNavText != null)
             {
                 _encCycleNavText.Text = (cycleIndex + 1).ToString("N0", CultureInfo.InvariantCulture)
@@ -1488,7 +1420,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void ZoomToFirstByteCycle()
         {
-            if (_lastEncoderPlan == null || LaneChart == null || _lastEncoderPlan.Clock == null) return;
+            if (_lastEncoderPlan == null || EncoderChart == null || _lastEncoderPlan.Clock == null) return;
             if (_lastEncoderPlan.CycleSpans.Count > 0)
             {
                 FocusCycleOnChart(0);

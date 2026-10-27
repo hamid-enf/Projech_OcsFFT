@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""R192 regression mirror: pin the R189 tuple contract and shared-chart mode switch."""
+"""R192 regression mirror: pin the R189 tuple contract and independent chart mode switch."""
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -43,14 +43,20 @@ def main():
     enc = (ROOT / "OcsFFT_Solution/src/OcsFFT.App/Views/DigitalScopeWindow.Encoders.cs").read_text(encoding="utf-8-sig")
     xaml = (ROOT / "OcsFFT_Solution/src/OcsFFT.App/Views/DigitalScopeWindow.xaml").read_text(encoding="utf-8-sig")
     assert 'SelectionChanged="OnLaneDockSelectionChanged"' in xaml
-    assert "if (!dockEvent) return;" in enc
-    assert "RestoreRackChartAfterEncoder();" in enc
-    assert "RefreshEncoderLivePreview(true);" in enc
-    assert "RenderPreviewCore(PreviewSignature());" in enc
-    assert "_previewPaintedSig = null;" in enc and "RenderPreviewCore(PreviewSignature());" in enc
-    assert "LaneChart.ClearProtocolGuide();" in enc and "LaneChart.CompactHiddenLanes = false;" in enc
-    assert "LaneDock.SelectionChanged += OnLaneDockSelectionChanged;" not in enc
-    print("R192 mirror: RLE tuple semantics + 7 diagnostic assertions + shared-chart dock restore PASS")
+    assert '<charting:DigitalLaneChart x:Name="LaneChart" />' in xaml
+    assert '<charting:DigitalLaneChart x:Name="EncoderChart" Visibility="Collapsed" />' in xaml
+    assert "ProcessLaneDockSelection(LaneDock.SelectedIndex);" in enc
+    assert "LaneChart.Visibility = Visibility.Collapsed;" in enc
+    assert "EncoderChart.Visibility = Visibility.Visible;" in enc
+    assert "EncoderChart.Visibility = Visibility.Collapsed;" in enc
+    assert "LaneChart.Visibility = Visibility.Visible;" in enc
+    assert "RestoreRackChartAfterEncoder" not in enc
+    import re
+    lane_chart_calls = re.findall(r"\bLaneChart\.(\w+)", enc)
+    assert set(lane_chart_calls) == {"Visibility"}, lane_chart_calls
+    assert "LaneChart.ClearAll" not in enc and "LaneChart.ShowCapture" not in enc
+    assert "_previewSpanSeconds = spanSec;" not in enc
+    print("R192 mirror: RLE tuple semantics + 7 diagnostic assertions + independent Rack/Encoder chart lifecycle PASS")
 
 
 if __name__ == "__main__":

@@ -182,12 +182,19 @@
 
             <!-- ======================= Preview chart (always the centre cell) ======================= -->
             <Grid Grid.Row="2" Grid.Column="2">
-            <charting:DigitalLaneChart x:Name="LaneChart" />
-            <!-- R66: full navigation (the Logic Analyzer's idiom). R238:
-                 the Y view SCROLLS — the toolbar's pan arrows go vertical. -->
-            <charting:ZoomToolbar x:Name="LaneZoomBar" HorizontalAlignment="Right"
-                                  VerticalAlignment="Top" Margin="0,8,8,0"
-                                  VerticalPanEnabled="True" />   <!-- R238: the lanes scroll -->
+                <!-- Rack/motor preview keeps its own retained capture and view. -->
+                <charting:DigitalLaneChart x:Name="LaneChart" />
+                <!-- R66/R238: Rack chart navigation (the Y view scrolls). -->
+                <charting:ZoomToolbar x:Name="LaneZoomBar" HorizontalAlignment="Right"
+                                      VerticalAlignment="Top" Margin="0,8,8,0"
+                                      VerticalPanEnabled="True" />
+
+                <!-- Encoder preview owns a separate chart: protocol guides,
+                     compact lanes and its zoom can never overwrite Rack data. -->
+                <charting:DigitalLaneChart x:Name="EncoderChart" Visibility="Collapsed" />
+                <charting:ZoomToolbar x:Name="EncoderZoomBar" HorizontalAlignment="Right"
+                                      VerticalAlignment="Top" Margin="0,8,8,0"
+                                      VerticalPanEnabled="True" Visibility="Collapsed" />
             </Grid>
         </Grid>
 

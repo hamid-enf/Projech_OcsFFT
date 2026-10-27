@@ -93,23 +93,32 @@ def main():
     assert "private void HandleLaneDockSelectionChanged(" in enc
     assert "private void OnLaneDockSelectionChanged(" in main
     assert "e.AddedItems[i] is TabItem" in enc and "e.RemovedItems[i] is TabItem" in enc
-    assert "_rackChartMarkerA = LaneChart.TimeMarkerPosition(0);" in enc
-    assert "_rackChartMarkerB = LaneChart.TimeMarkerPosition(1);" in enc
-    assert "LaneChart.ClearAll();" in enc
-    assert "_previewPaintedSig = null;" in enc
-    assert "RenderPreviewCore(PreviewSignature());" in enc
-    restore = enc[enc.index("private void RestoreRackChartAfterEncoder()") : enc.index("private void ResetEncodersFor(")]
-    assert restore.index("LaneChart.ClearAll();") < restore.index("RenderPreviewCore(PreviewSignature());")
-    assert "Dispatcher.BeginInvoke" not in restore
-    assert "bool restored = LaneChart.HasCaptureData && _previewSpanSeconds > 0.0;" in enc
+    assert '<charting:DigitalLaneChart x:Name="LaneChart" />' in xaml
+    assert '<charting:DigitalLaneChart x:Name="EncoderChart" Visibility="Collapsed" />' in xaml
+    assert 'x:Name="LaneZoomBar"' in xaml and 'x:Name="EncoderZoomBar"' in xaml
+    import re
+    lane_chart_calls = re.findall(r"\bLaneChart\.(\w+)", enc)
+    assert set(lane_chart_calls) == {"Visibility"}, lane_chart_calls
+    assert "LaneChart.ClearAll" not in enc and "LaneChart.ShowCapture" not in enc
+    assert "_previewSpanSeconds = spanSec;" not in enc
+    mode = enc[enc.index("private void ProcessLaneDockSelection(") : enc.index("private void ResetEncodersFor(")]
+    assert "LaneChart.Visibility = Visibility.Collapsed;" in mode
+    assert "EncoderChart.Visibility = Visibility.Visible;" in mode
+    assert "EncoderChart.Visibility = Visibility.Collapsed;" in mode
+    assert "LaneChart.Visibility = Visibility.Visible;" in mode
+    assert "SaveRackChartStateBeforeEncoder" not in enc
+    assert "RestoreRackChartAfterEncoder" not in enc
+    paint = enc[enc.index("private void PaintEncoderPlanOnPreview(") : enc.index("private static string FormatDurationEngineering(")]
+    assert "EncoderChart." in paint and "LaneChart" not in paint
+    assert "EncoderChart.ShowCapture(chartWords, sampleRate);" in paint
     assert "public bool HasCaptureData" in chart
     assert "RebuildDecoderBandIndex(bands);" in chart
     assert "PrefixMaxEnd" in chart and "DecoderTextAt(lane, xSec)" in chart
     assert "Decode: " in chart and "scanned > 64" in chart
     assert "labels.Count == 3" in chart and "TextWrapping = TextWrapping.Wrap" in chart
     assert "DispatcherPriority.ContextIdle" not in enc
-    assert "Math.Max(0.0, Math.Min(_rackChartMarkerA.Value, _previewSpanSeconds))" in enc
-    print("R193 mirror: lane-anchor remap + coalesced live decode + synchronous Rack chart/marker restoration PASS")
+    assert "_rackChart" not in enc
+    print("R193 mirror: lane-anchor remap + coalesced live decode + independent Rack/Encoder chart lifecycle PASS")
 
 
 if __name__ == "__main__":

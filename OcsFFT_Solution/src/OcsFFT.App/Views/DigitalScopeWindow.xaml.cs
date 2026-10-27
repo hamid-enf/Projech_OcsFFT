@@ -136,6 +136,10 @@ namespace Enf.OcsFFT.App.Views
             LaneZoomBar.Target = LaneChart;
             LaneChart.SetTimeAxisTitle("Time (s)");
             LaneChart.TimeMarkerMoved += delegate { UpdateMarkerReadout(); };
+            EncoderZoomBar.Target = EncoderChart;
+            EncoderChart.SetTimeAxisTitle("Time (s)");
+            EncoderChart.Visibility = Visibility.Collapsed;
+            EncoderZoomBar.Visibility = Visibility.Collapsed;
 
             // R69: the rack panel docks LEFT by default.
             SetLanesDock(LanesDockSide.Left);
