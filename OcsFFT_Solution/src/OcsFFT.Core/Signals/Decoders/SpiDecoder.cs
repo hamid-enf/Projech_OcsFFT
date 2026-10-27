@@ -471,9 +471,9 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             }
             if (bitAnnotationsAdded >= MaxBitCellAnnotationsPerLane)
             {
-                result.Warnings.Add("SPI bit-cell chart guides are capped at "
+                result.Warnings.Add("SPI bit-cell chart guides are capped at the first "
                     + MaxBitCellAnnotationsPerLane.ToString(CultureInfo.InvariantCulture)
-                    + " per data lane for responsiveness; decoded words are unaffected.");
+                    + " per data lane; later cells may be missing, even in Live. Decoded words are unaffected.");
             }
         }
     }

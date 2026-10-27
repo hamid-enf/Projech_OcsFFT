@@ -293,8 +293,8 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     + "were not observed in one continuous segment; decoded rows are unaffected.");
             }
             if (result.BitAnnotations.Count >= MaxBitAnnotations)
-                result.Warnings.Add("I2C bit-cell chart guides are capped at "
-                    + MaxBitAnnotations + " per decoder result for responsiveness; decoded words are unaffected.");
+                result.Warnings.Add("I2C bit-cell chart guides are capped at the first "
+                    + MaxBitAnnotations + " per decoder result; later cells may be missing, even in Live. Decoded words are unaffected.");
         }
     }
 }

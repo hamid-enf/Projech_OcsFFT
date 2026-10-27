@@ -73,7 +73,7 @@ def main():
     assert "LaneMeasurements.AverageCyclePeriodSeconds(avgCycles" in chart
     assert "return (totalSamples / cycles) / sampleRateHz;" in measurements
     assert "LogicFilter.SegmentBoundsAt(totalN, i, seams" in chart
-    assert "isError, bandTrack * 2 + annotation.Track" in ui
+    assert "isError, bandTrack * 2 + Math.Min(1, annotation.Track)" in ui
     assert "bandTrack * 2 + 1" in ui
     assert "DecoderBitGridCheck" in ui and "DecoderBitValuesCheck" in ui
     assert "DecoderWordSpansCheck" in ui and "SetDecoderGuideOptions" in chart
@@ -104,7 +104,8 @@ def main():
     assert "Export the displayed capture as CSV" in xaml
     assert "RAW record as CSV" not in xaml
     assert "gap markers are not saved" in xaml and "gap markers are not saved" in ui
-    assert "bitBands.Count >= 8192" in ui and "allBands.Add(bitBands[i])" in ui
+    assert "bitBands.Count < 8192" in ui and "8192 / Math.Max(1, _instances.Count)" in ui
+    assert "DecoderDisplayOrder.SortChronologically(result)" in ui and "allBands.Add(bitBands[i])" in ui
     assert "source + (band.IsError ? \"ERR: \" : \"\") + band.Label" in chart
     print("R193 acquisition/chart mirror: opt-in overlays, 4x/8x SPI advisory, RX/drop counters, single/dual decoder tracks PASS")
 

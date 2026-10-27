@@ -43,6 +43,8 @@
 using System;
 using System.Globalization;
 using System.IO;
+using System.IO.Ports;
+using System.Threading;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Calibration;
 using Enf.OcsFFT.Core.Devices;
@@ -56,6 +58,11 @@ namespace Enf.OcsFFT.App.Services
         private static volatile Enf.OcsFFT.Transport.EnfDevice _published;
         private static volatile CalTable _activeCal = CalTable.CreateNominal();
         private static string _endpointKey;
+        private static readonly object AutoGate = new object();
+        private static bool _autoOpenPending;
+        private static long _nextAutoAttemptTick; // Stopwatch's monotonic time, not wall-clock time
+        private static int _settingsRevision;
+        private static volatile bool _shuttingDown;
 
         /// <summary>The session device's faults (one stable wiring —
         /// subscribe once per window, unsubscribe on close).</summary>
@@ -151,15 +158,143 @@ namespace Enf.OcsFFT.App.Services
             get { return _published; }
         }
 
-        /// <summary>True when a session is open (the device may be
-        /// idle, armed, or streaming — outputs only need the ctl
-        /// plane, which works in every non-Disconnected state).</summary>
-        public static bool IsOpen
+        /// <summary>A usable published handle, or null after a fault/close.
+        /// Non-null is not proof the physical link has remained alive; the
+        /// next command can still reveal an unplugged or unresponsive board.</summary>
+        public static Enf.OcsFFT.Transport.EnfDevice UsableDevice
         {
             get
             {
                 Enf.OcsFFT.Transport.EnfDevice d = _published;
-                return d != null && d.State != DeviceState.Disconnected;
+                if (d == null) return null;
+                DeviceState state = d.State;
+                return state == DeviceState.Idle || state == DeviceState.Armed
+                    || state == DeviceState.Streaming ? d : null;
+            }
+        }
+
+        /// <summary>True for an idle, armed, or streaming session. A
+        /// Faulted handle is not an open control plane.</summary>
+        public static bool IsOpen { get { return UsableDevice != null; } }
+
+        /// <summary>Change the configured board COM port without blocking the
+        /// UI or replacing an active shared session. This is separate from
+        /// the terminal's serial-port selector. The next open uses the new
+        /// port; an output is never applied by this operation.</summary>
+        public static bool TryConfigurePort(EnfBoardSettings link, string text, out string reason)
+        {
+            reason = null;
+            if (link == null) { reason = "Board settings are unavailable."; return false; }
+            string port = (text ?? "").Trim().ToUpperInvariant();
+            int number;
+            if (!port.StartsWith("COM", StringComparison.Ordinal)
+                || !int.TryParse(port.Substring(3), NumberStyles.None,
+                    CultureInfo.InvariantCulture, out number) || number < 1 || number > 65535)
+            {
+                reason = "Enter a Windows COM port such as COM5.";
+                return false;
+            }
+            port = "COM" + number.ToString(CultureInfo.InvariantCulture);
+            if (!Monitor.TryEnter(Gate))
+            {
+                reason = "A board connection is being opened; wait and try again.";
+                return false;
+            }
+            try
+            {
+                if (_shuttingDown) { reason = "The application is closing."; return false; }
+                if (string.Equals(link.Port, port, StringComparison.OrdinalIgnoreCase)) return true;
+                if (UsableDevice != null)
+                {
+                    reason = "The shared board session is active; changing ports would interrupt it. Close the app first.";
+                    return false;
+                }
+                link.Port = port;
+                _settingsRevision++;
+                lock (AutoGate) { _nextAutoAttemptTick = 0; }
+                return true;
+            }
+            finally { Monitor.Exit(Gate); }
+        }
+
+        /// <summary>When a window needs the board, retry a cold/disconnected
+        /// session only on the configured COM port, at most once per ten
+        /// seconds across the app. Enumeration and opening run on a worker.
+        /// A Faulted session requires an explicit retry, so an active fault
+        /// is not silently torn down. Opening uses the existing blind-STOP
+        /// handshake; it never applies PWM, starts Live, or captures data.</summary>
+        public static void RequestAutomaticConnection(EnfBoardSettings link)
+        {
+            if (link == null || string.IsNullOrWhiteSpace(link.Port) || _shuttingDown) return;
+            Enf.OcsFFT.Transport.EnfDevice current = _published;
+            if (current != null && current.State != DeviceState.Disconnected) return;
+            int revision;
+            EnfBoardSettings snapshot;
+            lock (AutoGate)
+            {
+                long now = System.Diagnostics.Stopwatch.GetTimestamp();
+                if (_autoOpenPending || now < _nextAutoAttemptTick) return;
+                _autoOpenPending = true;
+                _nextAutoAttemptTick = now + 10L * System.Diagnostics.Stopwatch.Frequency;
+                revision = _settingsRevision;
+                snapshot = link.Clone();
+            }
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    bool present = false;
+                    foreach (string candidate in SerialPort.GetPortNames())
+                    {
+                        if (string.Equals(candidate, snapshot.Port, StringComparison.OrdinalIgnoreCase))
+                        {
+                            present = true;
+                            break;
+                        }
+                    }
+                    if (!present) return;
+                    lock (Gate)
+                    {
+                        // A user-selected port or a different open wins the
+                        // race against an already-queued automatic attempt.
+                        if (_shuttingDown || revision != _settingsRevision
+                            || (_device != null && _device.State != DeviceState.Disconnected)) return;
+                        EnsureOpen(snapshot);
+                    }
+                }
+                catch (Exception)
+                {
+                    // This is a retry, not acceptance: the explicit Connect
+                    // path shows the detailed error and remains available.
+                }
+                finally { lock (AutoGate) { _autoOpenPending = false; } }
+            });
+        }
+
+        /// <summary>Open a worker's settings snapshot only while its COM
+        /// port is still the user's configured port. Port changes and opens
+        /// are serialized so a queued click cannot open an obsolete port.</summary>
+        public static Enf.OcsFFT.Transport.EnfDevice EnsureOpenForConfiguredPort(
+            EnfBoardSettings snapshot, EnfBoardSettings configured)
+        {
+            if (snapshot == null || configured == null) throw new ArgumentNullException("snapshot");
+            lock (Gate)
+            {
+                if (_shuttingDown) throw new InvalidOperationException("The application is closing.");
+                if (!string.Equals(snapshot.Port, configured.Port, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("The board COM port changed; retry the connection.");
+                Enf.OcsFFT.Transport.EnfDevice usable = UsableDevice;
+                if (usable != null)
+                {
+                    // Another window may have opened the shared session while
+                    // this worker was queued. Never replace a usable session
+                    // (and stop active PWM) merely because network settings
+                    // changed in its snapshot.
+                    if (_endpointKey == null || !_endpointKey.StartsWith(snapshot.Port + "|", StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException("A different board COM port already owns the shared session.");
+                    return usable;
+                }
+                return EnsureOpen(snapshot);
             }
         }
 
@@ -180,10 +315,17 @@ namespace Enf.OcsFFT.App.Services
             Enf.OcsFFT.Transport.EnfDevice resultDev;
             lock (Gate)
             {
+                if (_shuttingDown) throw new InvalidOperationException("The application is closing.");
                 if (_device != null)
                 {
                     DeviceState state = _device.State;
-                    if (state != DeviceState.Disconnected)
+                    if (state == DeviceState.Faulted)
+                    {
+                        // An explicit retry must retire the faulted handle;
+                        // Open cannot be called again while it is Faulted.
+                        RetireLocked();
+                    }
+                    else if (state != DeviceState.Disconnected)
                     {
                         if (key == _endpointKey || state == DeviceState.Streaming)
                         {
@@ -274,6 +416,7 @@ namespace Enf.OcsFFT.App.Services
         /// the board — a leftover session never outlives the app.</summary>
         public static void Shutdown()
         {
+            _shuttingDown = true;
             lock (Gate)
             {
                 RetireLocked();

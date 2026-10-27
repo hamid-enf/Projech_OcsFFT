@@ -142,6 +142,10 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
 
             double fs = capture.SampleRateHz;
             int n = capture.SampleCount;
+            int[] seams = LogicFilter.BuildSeamIndexArray(n, capture.SegmentLength,
+                capture.SegmentOffset, capture.SegmentStarts);
+            int[] wordEdges = new int[wordBits];
+            int omittedGuides = 0;
 
             int bitPos = -1;          // -1 = the pending i2s delay slot
             int wordWs = 0;
@@ -181,6 +185,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                             value = 0;
                             bitCount = 0;
                         }
+                        wordEdges[bitCount] = i;
                         value = (value << 1) | capture.Level(sd.Value, i);
                         bitCount++;
                         lastRise = i;
@@ -196,6 +201,12 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 havePrevRiseWs = true;
             }
             CloseWord();
+            if (omittedGuides > 0)
+                result.Warnings.Add("I2S bit guides omitted where both clock-cell boundaries "
+                    + "were not observed within one continuous segment or the display cap was reached.");
+            if (result.BitAnnotations.Count >= ObservedClockBitGuide.MaxAnnotations)
+                result.Warnings.Add("I2S bit guides are capped at the first "
+                    + ObservedClockBitGuide.MaxAnnotations + "; later cells may be missing, even in Live.");
             return result;
 
             void CloseWord()
@@ -217,6 +228,17 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                         + value.ToString(CultureInfo.InvariantCulture)));
                     result.Annotations.Add(new DecoderAnnotation(startRise / fs,
                         (lastRise + 1) / fs, sd.Value, channel + " " + hex));
+                    if (ObservedClockBitGuide.SameSegment(capture, wordEdges[0],
+                        wordEdges[wordBits - 1], seams))
+                    {
+                        for (int b = 0; b < wordBits; b++)
+                        {
+                            string label = "b" + (wordBits - b - 1).ToString(CultureInfo.InvariantCulture);
+                            if (!ObservedClockBitGuide.TryAdd(capture, sck.Value, sd.Value,
+                                wordEdges[b], true, label, seams, result)) omittedGuides++;
+                        }
+                    }
+                    else omittedGuides += wordBits;
                 }
                 bitPos = -1;
                 wordOpen = false;

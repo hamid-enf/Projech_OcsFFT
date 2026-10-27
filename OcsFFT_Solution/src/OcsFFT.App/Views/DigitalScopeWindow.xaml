@@ -39,9 +39,14 @@
                         ToolTip="Copy the computed plan to the clipboard (no dialog)." />
                 <Button x:Name="OpenRackButton" Content="Open rack…" MinWidth="96" Margin="4,0,0,0" Click="OnOpenRack"
                         ToolTip="Load a .rack file. Rows are matched by TIMER + CHANNEL + POLARITY; a row this board does not have is reported and skipped, and a file this build does not understand is refused whole." />
+                <TextBlock Text="Board COM:" VerticalAlignment="Center" Margin="8,0,4,0" />
+                <TextBox x:Name="BoardPortBox" Width="72" VerticalAlignment="Center"
+                         ToolTip="Board command port, separate from the terminal. Enter the COM name from Windows Device Manager, then press Use port. When this port appears, automatic opening sends the existing STOP and SET_NET handshake; it does not start an output." />
+                <Button x:Name="BoardPortUseButton" Content="Use port" Margin="4,0,0,0" Click="OnUseBoardPort"
+                        ToolTip="Update the app's shared board COM port. An active session is never replaced automatically." />
                 <Button x:Name="RefreshButton" Content="Refresh board" MinWidth="102" Margin="8,0,0,0"
                         Click="OnRefreshBoard"
-                        ToolTip="Re-read the live board (the scope session's device) and rebuild the rack from ITS descriptor." />
+                        ToolTip="Open or retry the shared board session, then use its PWM descriptor. This does not apply outputs." />
 
                 <TextBlock Text="Preview:" VerticalAlignment="Center" Margin="18,0,6,0" />
                 <ComboBox x:Name="PeriodsCombo" MinWidth="108" SelectedIndex="1" SelectionChanged="OnPeriodsChanged"

@@ -98,6 +98,9 @@ namespace Enf.OcsFFT.App.Views
         private double _timerClockHz = 240000000.0;
         private bool _applyBusy;
         private bool _connecting;       // R152: a BoardSession open is in flight
+        private bool _windowClosed;
+        private Enf.OcsFFT.Transport.EnfDevice _displayedBoard;
+        private string _displayedPort;
 
         // R152: the pattern combo's layout — indices 1..11 are the
         // built-in shapes ((PwmPatternKind)(sel-1)); then the two
@@ -129,6 +132,12 @@ namespace Enf.OcsFFT.App.Views
         public DigitalScopeWindow(PerformanceProfile profile)
         {
             InitializeComponent();
+            var app = Application.Current as App;
+            if (app != null && app.Config != null && app.Config.EnfBoard != null)
+            {
+                _displayedPort = app.Config.EnfBoard.Port;
+                BoardPortBox.Text = _displayedPort;
+            }
 
             // R156: the motor tabs live in the LEFT dock, beside the rack.
             InitMotorTabs();
@@ -172,9 +181,29 @@ namespace Enf.OcsFFT.App.Views
         private void OnExportPlan(object sender, RoutedEventArgs e) { ExportRackPlanToFile(); }
         private void OnCopyPlan(object sender, RoutedEventArgs e) { CopyRackPlanToClipboard(); }
 
+        private void OnUseBoardPort(object sender, RoutedEventArgs e)
+        {
+            var app = Application.Current as App;
+            if (app == null || app.Config == null || app.Config.EnfBoard == null) return;
+            string reason;
+            if (!Enf.OcsFFT.App.Services.BoardSession.TryConfigurePort(
+                app.Config.EnfBoard, BoardPortBox.Text, out reason))
+            {
+                HintText.Text = reason;
+                return;
+            }
+            _displayedPort = app.Config.EnfBoard.Port;
+            BoardPortBox.Text = _displayedPort;
+            HintText.Text = "Board COM set to " + BoardPortBox.Text
+                + ". Opening the shared session does not apply outputs.";
+            EnsureBoardAsync();
+        }
+
         private void OnRefreshBoard(object sender, RoutedEventArgs e)
         {
-            // R152: with no session, Refresh MEANS connect.
+            // A usable shared session is only refreshed, never replaced:
+            // changing unrelated network settings must not interrupt PWM.
+            // A missing/faulted handle takes the explicit retry path.
             if (SessionBoard() != null) RefreshBoard();
             else EnsureBoardAsync();
         }
@@ -207,7 +236,53 @@ namespace Enf.OcsFFT.App.Views
                     : "Board: " + (caps != null && caps.DeviceId.Length > 0 ? caps.DeviceId : "the live board") + " describes no PWM outputs (a pre-R148 flash?) — showing the ASSUMED rack (Apply locked).";
                 HintText.Text = "Design and preview freely; nothing reaches a wire until a board introduces ITSELF with a PWM descriptor (the caps law). This window opens the board connection itself — no scope run needed.";
             }
-            BuildRack(outputs);
+            if (board != _displayedBoard)
+            {
+                // No pending live-slider send may follow a disconnect or a
+                // newly opened session. Re-arming Live is a user action.
+                _liveTimer.Stop();
+                foreach (PwmRow row in _rows)
+                {
+                    row.LivePending = false;
+                    if (row.LiveBox != null) row.LiveBox.IsChecked = false;
+                }
+            }
+            _displayedBoard = board;
+            if (!RackMatches(outputs))
+            {
+                // A genuinely different descriptor needs new controls. Save
+                // editable values first; re-map only matching timer/channel
+                // identities and report missing rows. Never send them here.
+                List<RackPin> prior = _rows.Count > 0 ? SnapshotRack() : null;
+                var frequencies = new Dictionary<int, string>();
+                var deadTimes = new Dictionary<int, string>();
+                foreach (PwmGroup group in _groups)
+                {
+                    if (group.FreqBox != null) frequencies[group.Timer] = group.FreqBox.Text;
+                    if (group.DeadBox != null) deadTimes[group.Timer] = group.DeadBox.Text;
+                }
+                BuildRack(outputs);
+                if (prior != null)
+                {
+                    var doc = new RackDocument();
+                    doc.Rows.AddRange(prior);
+                    ApplyRackDocument(doc);
+                    _building = true;
+                    try
+                    {
+                        foreach (PwmGroup group in _groups)
+                        {
+                            string value;
+                            if (group.FreqBox != null && frequencies.TryGetValue(group.Timer, out value))
+                                group.FreqBox.Text = value;
+                            if (group.DeadBox != null && deadTimes.TryGetValue(group.Timer, out value))
+                                group.DeadBox.Text = value;
+                        }
+                    }
+                    finally { _building = false; }
+                    HintText.Text += " Board descriptor changed; motor/encoder mappings were rebuilt. Check the plan before Apply.";
+                }
+            }
             SeedReadoutsFromBoard(board);
             ApplyAllButton.IsEnabled = _hardwareLive && !_applyBusy;
             StopAllButton.IsEnabled = _hardwareLive && !_applyBusy;
@@ -217,6 +292,18 @@ namespace Enf.OcsFFT.App.Views
             UpdateStatus();
         }
 
+        private bool RackMatches(IList<PwmOutputInfo> outputs)
+        {
+            if (outputs == null || _rows.Count == 0 || outputs.Count != _rows.Count) return false;
+            for (int i = 0; i < outputs.Count; i++)
+            {
+                PwmOutputInfo a = _rows[i].Info, b = outputs[i];
+                if (a == null || b == null || a.Timer != b.Timer || a.Channel != b.Channel
+                    || a.PinCode != b.PinCode || a.Flags != b.Flags) return false;
+            }
+            return true;
+        }
+
         // R152: THE BOARD IS THE APP'S (BoardSession) — this window
         // opens the connection itself and drives pins with the scope
         // stopped, closed, or never opened. SessionBoard() is the one
@@ -224,25 +311,28 @@ namespace Enf.OcsFFT.App.Views
         // bind + PING/GET_INFO can take seconds against a dead link).
         private Enf.OcsFFT.Transport.EnfDevice SessionBoard()
         {
-            return Enf.OcsFFT.App.Services.BoardSession.Device;
+            return Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
         }
 
         private void EnsureBoardAsync()
         {
-            if (_connecting || SessionBoard() != null) return;
-            var app = (App)Application.Current;
-            EnfBoardSettings link = app != null && app.Config != null
+            if (_connecting || _windowClosed) return;
+            if (SessionBoard() != null) { RefreshBoard(); return; }
+            var app = Application.Current as App;
+            EnfBoardSettings configured = app != null && app.Config != null && app.Config.EnfBoard != null
                 ? app.Config.EnfBoard : new EnfBoardSettings();
+            EnfBoardSettings link = configured.Clone();
             _connecting = true;
             RefreshButton.IsEnabled = false;
             BoardText.Text = "Board: connecting (" + link.Port + ")\u2026";
             System.Threading.ThreadPool.QueueUserWorkItem(delegate
             {
                 string failure = null;
-                try { Enf.OcsFFT.App.Services.BoardSession.EnsureOpen(link); }
+                try { Enf.OcsFFT.App.Services.BoardSession.EnsureOpenForConfiguredPort(link, configured); }
                 catch (Exception ex) { failure = ex.Message; }
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
+                    if (_windowClosed) return;
                     _connecting = false;
                     RefreshButton.IsEnabled = true;
                     if (failure == null)
@@ -1971,6 +2061,21 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         private void OnStatusTick(object sender, EventArgs e)
         {
+            Enf.OcsFFT.Transport.EnfDevice board = SessionBoard();
+            if (!_connecting && !_applyBusy && board != _displayedBoard) RefreshBoard();
+            var app = Application.Current as App;
+            if (app != null && app.Config != null && app.Config.EnfBoard != null)
+            {
+                if (!BoardPortBox.IsKeyboardFocusWithin
+                    && string.Equals(BoardPortBox.Text, _displayedPort, StringComparison.Ordinal)
+                    && !string.Equals(_displayedPort, app.Config.EnfBoard.Port, StringComparison.Ordinal))
+                {
+                    _displayedPort = app.Config.EnfBoard.Port;
+                    BoardPortBox.Text = _displayedPort;
+                }
+                if (board == null && !_connecting && !_applyBusy)
+                    Enf.OcsFFT.App.Services.BoardSession.RequestAutomaticConnection(app.Config.EnfBoard);
+            }
             UpdateStatus();
         }
 
@@ -2010,7 +2115,7 @@ namespace Enf.OcsFFT.App.Views
         {
             Dispatcher.BeginInvoke(new Action(delegate
             {
-                HintText.Text = "Board error: " + ev.Message;
+                if (!_windowClosed) HintText.Text = "Board error: " + ev.Message;
             }));
         }
 
@@ -2024,12 +2129,14 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnWindowClosed(object sender, EventArgs e)
         {
+            _windowClosed = true;
             _encoderCancel = true;
             if (ProtocolEncoderHost != null)
                 ProtocolEncoderHost.IsVisibleChanged -= OnEncoderHostVisibilityChanged;
             SaveLastRackOnClose();   // R159: the rack survives the window
             Enf.OcsFFT.App.Services.BoardSession.Error -= OnBoardSessionError;
             _statusTimer.Stop();
+            _liveTimer.Stop();
             Workbench.Current.SetBusy(WorkbenchInstruments.DigitalScope, false, null);
         }
 

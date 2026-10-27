@@ -6560,8 +6560,9 @@ def check_r238_guard_verdict_and_4x_lanes():
     # + the hover.
     if chart.count("double baseY = LaneBaseY(lane);") != 3:
         problems.append("the baseY sites (EmitChunk + the hover + the R85 view emitter) must use the mapping")
-    if chart.count("double baseY = LaneBaseY(band.Lane);") != 1:
-        problems.append("the decoder bands' baseY must use the mapping (the third geometry site)")
+    # Each band box AND its dashed-guide overlay uses the same lane map.
+    if chart.count("double baseY = LaneBaseY(band.Lane);") < 2:
+        problems.append("decoder boxes and guide lines must both use the lane mapping")
     if chart.count("* ampY") < 5:
         problems.append("the emit geometry must scale every level by the lane's own amplitude (the anchors + the transitions)")
     # AMENDED (R282.62 D-7 build-fix): the overview's own level detection
@@ -6575,8 +6576,12 @@ def check_r238_guard_verdict_and_4x_lanes():
     band_block = chart.split("private void AddBandAnnotation")[1].split("private static int LevelOf")[0]
     if "double baseY = LaneBaseY(band.Lane);" not in band_block:
         problems.append("AddBandAnnotation's baseY must use the mapping (the bands ride the traces' pitch)")
-    for token in ("Y1 = baseY + pitch * 0.55,", "Y2 = baseY + pitch * 0.95,",
-                  "Y1 = baseY + pitch * 0.75,"):
+    # R193 added adaptive per-decoder subrows inside that same lane pitch.
+    for token in ("double areaTop = baseY + pitch * 0.54;",
+                  "double areaHeight = pitch * 0.42;",
+                  "double rowHeight = areaHeight / Math.Max(1, trackCount);",
+                  "Y1 = rowTop + rowHeight * 0.08,", "Y2 = rowBottom - rowHeight * 0.08,",
+                  "Y1 = rowTop + rowHeight * 0.5,"):
         if token not in band_block:
             problems.append("the band box/label must scale with the lane's pitch (missing '" + token + "')")
 
@@ -13467,11 +13472,16 @@ def check_r28256_d2_chart_owns_window():
     cs = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
                                 "LogicAnalyzerWindow.xaml.cs")).decode("utf-8-sig")
     for tok in ("private string RunDecodersCore()", "private void ScheduleAutoDecode()",
-                "_autoDecodeTimer.Tick", "combo.SelectionChanged += delegate { UpdateDecodeHint(); OnPageSettingChanged(null, null); };",
-                "string decodeSummary = RunDecodersCore();",
+                "_autoDecodeTimer.Tick", "string decodeSummary = RunDecodersCore();",
                 "ScheduleAutoDecode();   // D-3: a new type decodes at once (the always-on law)"):
         if tok not in cs:
             problems.append("the always-on decode machinery lost a pin (missing %r)" % tok)
+    # The pin-map callback gained a reentrancy guard, but must still update
+    # the hint and schedule the edited instance's decode after that guard.
+    pinmap = cs.split("private void RebuildPinMap()", 1)[-1].split("private void UpdateDecodeHint()", 1)[0]
+    if ("_pinMapCombos[role] = combo;" not in pinmap
+            or not re.search(r'combo\.SelectionChanged\s*\+=\s*delegate\s*\{[^}]*UpdateDecodeHint\(\);[^}]*OnPageSettingChanged\(null,\s*null\);', pinmap, re.S)):
+        problems.append("the pin-map callback must update the hint and notify the always-on decoder")
     return problems
 
 
@@ -25649,9 +25659,10 @@ def check_r170_live_analyzer_round():
                         "(SourceCombo SelectedIndex=19) — his first order")
     if 'x:Name="BoardButton"' not in xaml:
         problems.append("R170: the capture panel must carry its own Connect board button")
-    if "Enf.OcsFFT.App.Services.BoardSession.EnsureOpen(link)" not in la:
-        problems.append("R170: the analyzer must open the board session itself "
-                        "(BoardSession.EnsureOpen) — never a Digital Output detour")
+    if ("BoardSession.EnsureOpenForConfiguredPort(link, configured)" not in la
+            or "EnfBoardSettings link = configured.Clone();" not in la):
+        problems.append("R170: the analyzer must open the shared board session itself "
+                        "using the configured-port race guard — never a Digital Output detour")
     if "_captureAfterOpen" not in la:
         problems.append("R170: a capture that needed the session must re-run itself once it opens")
     for stale in ("the Digital Output window's", "Open the port (the Digital Output"):
@@ -27012,7 +27023,9 @@ def check_r174_11_crash_and_carrier_parity():
         problems.append("R174.11: IndexOfRate must never mutate RateCombo.SelectedIndex inside a loop (live-refusal recursion bug)")
 
     closed_idx = la.find("private void OnAnalyzerClosed")
-    if closed_idx < 0 or "ReleaseAllHeld();" not in la[closed_idx:closed_idx + 900]:
+    next_method = la.find("\n        private ", closed_idx + 1) if closed_idx >= 0 else -1
+    closed_body = la[closed_idx:next_method if next_method >= 0 else len(la)] if closed_idx >= 0 else ""
+    if "ReleaseAllHeld();" not in closed_body:
         problems.append("R174.11: OnAnalyzerClosed must call ReleaseAllHeld() so held instruments do not stay locked after close")
 
     laws = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "LogicLaws.cs")).decode("utf-8-sig")
@@ -35609,6 +35622,13 @@ def check_r98b_compile_shadow_round():
             if 'UartByte' not in code:
                 continue          # CanBit.EndSample is the LONG twin — not this law
             for m in integral_end.finditer(code):
+                # An explicit conversion of the whole rounded double is legal;
+                # do not mistake `long x = (long)Math.Ceiling(item.EndSample)`
+                # for the original uncast implicit assignment.
+                semicolon = code.find(';', m.end())
+                statement = code[m.start():semicolon + 1] if semicolon >= 0 else m.group(0)
+                if _re.fullmatch(r'(long|int|ulong|short|uint)\s+\w+\s*=\s*\(\s*\1\s*\)\s*Math\.(?:Ceiling|Floor|Round)\s*\([^;()]*\.EndSample[^;()]*\)\s*;', statement):
+                    continue
                 problems.append('%s: CS0266 shape — integral local assigned from UartByte .EndSample (a double): %r'
                                 % (os.path.relpath(path, ROOT), m.group(0)))
 

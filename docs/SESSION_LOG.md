@@ -8555,3 +8555,13 @@ CURRENT.
 **اعتبارسنجی و وضعیت:** runner محدود Roslyn/runtime ‏3.1 با کد واقعی Core، parser، `EnfDevice`, fake board و `EnfDeviceSelfTest`: **508/0**؛ serial/reporting و بعضی وابستگی‌های بیرون مسیر stub، chart method و Dicts استخراج شده‌اند. یکی از قبولی‌ها بازتولید نقص باز `.enfcap` است، نه رفع آن. این full Windows self-test، اجرای WPF یا تست سخت‌افزار نیست. شاخه تغییر نکرد، هیچ commit/push انجام نشد. کارت LA-A6 در صف ذخیره شد و تست‌های تعاملی فقط در زمان انتخاب کاربر اجرا می‌شوند.
 
 **کنترل پایانی همان snapshot:** ۴۲ چک استاتیک منتخب (R167 پس از افزودن مسیر import به runner مجدداً و جداگانه)، ۹ mirror مرتبط، XML ‏XAML، مقایسهٔ BOM/line ending، parser نحوی Roslyn برای ۲۰ فایل C# و `struct_scan.py` برای ۳۳۹ فایل گذشتند. اینها build یا اجرای بصری نیستند؛ کل suite استاتیک ۴۶۹تایی دوباره اجرا نشده است.
+
+### ادامهٔ ۲۰۲۶-۱۰-۲۷ — راهنمای مستقل، اتصال دیرهنگام و انتشار
+
+**وضعیت شاخه:** commit ممیزی `7d05173` روی `arena/bd917ae7-projech-ocsfft` پوش شد؛ عبارت «بدون commit/push» در بخش قبل وضعیت همان زمان بود، نه حکم وضعیت جاری. برای commit و push تکمیل حاضر از `git log` و `git status` استفاده شود؛ `main` دست‌نخورده است.
+
+**کار جدید:** سه کنترل word/grid/value برای هر decoder instance مستقل و در session ذخیره شدند. راهنمای I²S و PS/2 از لبه‌های مشاهده‌شدهٔ clock در یک segment می‌آید؛ start در PS/2 عمداً حذف است، و بازهٔ PS/2 فاز clock است نه تضمین سطح data. برای پروتکل‌های بدون پوشش، word/frame-only اعلام می‌شود. policy چارت gap را پر نمی‌کند، سقف نمایش دارد و ترتیب زمانی دو lane پیش از truncation بررسی می‌شود. producerهای محدود ممکن است bitهای جدید Live را حذف کنند؛ این محدودیت و عدم بازیابی با zoom اعلام می‌شود.
+
+**اتصال:** COM مشترک برد با terminal جداست؛ retry خودکار فقط همان COM و در worker است، Faulted با retry صریح باز می‌شود و تغییر COM session فعال را قطع نمی‌کند. opening خودکار PWM/Live/Capture آغاز نمی‌کند اما handshake شامل STOP و SET_NET است. rack در descriptor یکسان حفظ و در descriptor متفاوت با هشدار remap می‌شود. دستگاه یا قطع کابل واقعی و UI هنوز آزموده نشده‌اند.
+
+**شواهد:** اجرای محدود Roslyn با کد واقعی و fake ‏529/0؛ probe واقعی `BoardSession.cs` با دستگاه ساختگی 20/0؛ probe واقعی policy با band/color ساختگی 11/0؛ اینها build ویندوز/WPF، ARM یا تست برد نیستند. بررسی استاتیک R282w پس از حذف property بلااستفاده پاس شد؛ کل suite قبلی حین ویرایش به timeout رسید، بنابراین قبولی کامل ادعا نمی‌شود. کارت‌های LA-A7 و LA-A8 به صف تعاملی افزوده شدند، نه اینکه به کاربر برای اجرای فوری تحمیل شوند.

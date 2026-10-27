@@ -86,6 +86,10 @@ namespace Enf.OcsFFT.App.Views
         private bool _liveStartPending;
         private bool _captureAfterOpen;
         private bool _liveBoardOpening;
+        private bool _analyzerClosed;
+        private readonly DispatcherTimer _boardMonitorTimer = new DispatcherTimer();
+        private Enf.OcsFFT.Transport.EnfDevice _displayedBoard;
+        private string _displayedPort;
         private int _liveRate = 1000000;   // timer rate echoed by the board
         private int _liveRequestedRate = 1000000;
         private long _lastLiveDiagMs = -1000;
@@ -182,6 +186,9 @@ namespace Enf.OcsFFT.App.Views
         {
             public int DecoderIndex;
             public DecoderConfig Config = new DecoderConfig();
+            public bool ShowWordSpans = true;
+            public bool ShowBitGrid = true;
+            public bool ShowBitValues = true;
             // R117: this instance's own last decode result — its page
             // summary reads it (null before the first decode / after a throw).
             public DecoderResult LastResult;
@@ -268,6 +275,12 @@ namespace Enf.OcsFFT.App.Views
         public LogicAnalyzerWindow(PerformanceProfile profile)
         {
             InitializeComponent();
+            var boardApp = Application.Current as App;
+            if (boardApp != null && boardApp.Config != null && boardApp.Config.EnfBoard != null)
+            {
+                _displayedPort = boardApp.Config.EnfBoard.Port;
+                BoardPortBox.Text = _displayedPort;
+            }
             // R181: build the lane chart FIRST, then hand it to the host.
             LaneChart = new DigitalLaneChart();
             LaneChart.CompactHiddenLanes = true; // R189: collapse hidden lanes so active channels fill the chart
@@ -325,6 +338,10 @@ namespace Enf.OcsFFT.App.Views
             if (QuickRateCombo != null) QuickRateCombo.SelectionChanged += OnQuickRateChanged;
             if (QuickPortModeCombo != null) QuickPortModeCombo.SelectionChanged += OnQuickPortModeChanged;
             RefreshBoardState();
+            _displayedBoard = Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
+            _boardMonitorTimer.Interval = TimeSpan.FromSeconds(1);
+            _boardMonitorTimer.Tick += OnBoardMonitorTick;
+            _boardMonitorTimer.Start();
             SyncQuickBarControls();
 
             // R182: populate LaneCombo and DecoderCombo BEFORE RestoreLastSession()
@@ -869,7 +886,7 @@ namespace Enf.OcsFFT.App.Views
 
         private Enf.OcsFFT.Core.Devices.DeviceCapabilities CurrentBoardCapabilities()
         {
-            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.Device;
+            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
             return board != null ? board.Capabilities : null;
         }
 
@@ -2051,11 +2068,11 @@ namespace Enf.OcsFFT.App.Views
         private bool TryApplyHardwareMaxPerf(bool enable, out string hwNote)
         {
             hwNote = string.Empty;
-            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.Device;
+            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
             if (board == null)
             {
                 hwNote = enable
-                    ? " (hardware quiesce will apply automatically when the board connects)"
+                    ? " (hardware quiesce will be requested when you start a board capture)"
                     : string.Empty;
                 return true;
             }
@@ -2093,7 +2110,7 @@ namespace Enf.OcsFFT.App.Views
             }
             string hwNote;
             bool hw20M = TryApplyHardwareMaxPerf(true, out hwNote);
-            if (!hw20M && Enf.OcsFFT.App.Services.BoardSession.Device != null)
+            if (!hw20M && Enf.OcsFFT.App.Services.BoardSession.UsableDevice != null)
             {
                 _maxPerfGuard = true;
                 if (MaxPerfCheck != null) MaxPerfCheck.IsChecked = false;
@@ -2410,7 +2427,7 @@ namespace Enf.OcsFFT.App.Views
                         : " into [10 kS/s .. " + FormatRate(ceiling) + "] before running.");
                 return null;
             }
-            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.Device;
+            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
             if (board == null)
             {
                 // R170 (his order: the analyzer is its own instrument): no
@@ -2592,7 +2609,7 @@ namespace Enf.OcsFFT.App.Views
                         : " into [10 kS/s .. " + FormatRate(ceiling) + "] before running.");
                 return;
             }
-            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.Device;
+            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
             if (board == null)
             {
                 _captureAfterOpen = true;
@@ -3253,16 +3270,58 @@ namespace Enf.OcsFFT.App.Views
         // ==================================================================
         // R170 — the board connection (the analyzer opens it itself)
         // ==================================================================
+        private void OnUseBoardPort(object sender, RoutedEventArgs e)
+        {
+            var app = Application.Current as App;
+            if (app == null || app.Config == null || app.Config.EnfBoard == null) return;
+            string reason;
+            if (!Enf.OcsFFT.App.Services.BoardSession.TryConfigurePort(
+                app.Config.EnfBoard, BoardPortBox.Text, out reason))
+            {
+                HintText.Text = reason;
+                return;
+            }
+            _displayedPort = app.Config.EnfBoard.Port;
+            BoardPortBox.Text = _displayedPort;
+            OnConnectBoard(sender, e);
+        }
+
+        private void OnBoardMonitorTick(object sender, EventArgs e)
+        {
+            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
+            if (board != _displayedBoard && !_liveBoardOpening && !_boardCaptureBusy && !_liveRunning)
+            {
+                _displayedBoard = board;
+                RefreshBoardState();
+                if (board != null)
+                    HintText.Text = "Board session available — " + DescribeBoard()
+                        + ". Choose Capture or Live; no acquisition started automatically.";
+                else
+                    HintText.Text = "Board session closed or faulted. Capture is stopped; Connect board retries it.";
+            }
+            var app = Application.Current as App;
+            if (app == null || app.Config == null || app.Config.EnfBoard == null) return;
+            if (!BoardPortBox.IsKeyboardFocusWithin
+                && string.Equals(BoardPortBox.Text, _displayedPort, StringComparison.Ordinal)
+                && !string.Equals(_displayedPort, app.Config.EnfBoard.Port, StringComparison.Ordinal))
+            {
+                _displayedPort = app.Config.EnfBoard.Port;
+                BoardPortBox.Text = _displayedPort;
+            }
+            if (board == null && !_liveBoardOpening && !_boardCaptureBusy && !_liveRunning)
+                Enf.OcsFFT.App.Services.BoardSession.RequestAutomaticConnection(app.Config.EnfBoard);
+        }
+
         /// <summary>The board session is the APP's single serial link
         /// (BoardSession). This window BORROWS it — it never closes it — but
         /// it no longer needs anybody else to open it first.</summary>
         private void OnConnectBoard(object sender, RoutedEventArgs e)
         {
-            if (Enf.OcsFFT.App.Services.BoardSession.Device != null)
+            if (Enf.OcsFFT.App.Services.BoardSession.UsableDevice != null)
             {
                 RefreshBoardState();
                 string mpReadyNote = "";
-                if (IsMaxPerfActive() && !Enf.OcsFFT.App.Services.BoardSession.Device.IsLogicMaxPerfActive)
+                if (IsMaxPerfActive() && !Enf.OcsFFT.App.Services.BoardSession.UsableDevice.IsLogicMaxPerfActive)
                 {
                     bool hw20M = TryApplyHardwareMaxPerf(true, out mpReadyNote);
                     if (!hw20M && _captureRate > LogicLaws.MaxRateHz)
@@ -3274,12 +3333,25 @@ namespace Enf.OcsFFT.App.Views
                 }
                 HintText.Text = "Board: " + DescribeBoard() + mpReadyNote
                     + ". Press \u25cf Live for a continuous record, or Capture for one finite one.";
+                // The automatic connector may win between the caller's null
+                // check and this method. Preserve the user's pending action.
+                if (_liveStartPending)
+                {
+                    _liveStartPending = false;
+                    StartLive();
+                }
+                else if (_captureAfterOpen)
+                {
+                    _captureAfterOpen = false;
+                    OnCapture(CaptureButton, new RoutedEventArgs());
+                }
                 return;
             }
             if (_liveBoardOpening) return;
             var app = Application.Current as App;
-            EnfBoardSettings link = app != null && app.Config != null
+            EnfBoardSettings configured = app != null && app.Config != null && app.Config.EnfBoard != null
                 ? app.Config.EnfBoard : new EnfBoardSettings();
+            EnfBoardSettings link = configured.Clone();
             _liveBoardOpening = true;
             BoardButton.IsEnabled = false;
             LiveText.Text = "connecting " + link.Port + "\u2026";
@@ -3288,10 +3360,11 @@ namespace Enf.OcsFFT.App.Views
             System.Threading.ThreadPool.QueueUserWorkItem(delegate
             {
                 string failure = null;
-                try { Enf.OcsFFT.App.Services.BoardSession.EnsureOpen(link); }
+                try { Enf.OcsFFT.App.Services.BoardSession.EnsureOpenForConfiguredPort(link, configured); }
                 catch (Exception ex) { failure = ex.Message; }
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
+                    if (_analyzerClosed) return;
                     _liveBoardOpening = false;
                     BoardButton.IsEnabled = true;
                     if (failure == null)
@@ -3345,7 +3418,7 @@ namespace Enf.OcsFFT.App.Views
             if (HintText == null) return;
             SyncHardwareLaCapabilities();
             if (SourceCombo.SelectedIndex != BoardSourceIndex) return;
-            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.Device;
+            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
             HintText.Text = board == null
                 ? "Source: the board's logic engine \u2014 no session is open yet. Press Connect board "
                     + "(or \u25cf Live, which opens it for you) \u2014 nothing is faked here."
@@ -3357,7 +3430,7 @@ namespace Enf.OcsFFT.App.Views
         private void RefreshBoardState()
         {
             if (BoardButton == null) return;
-            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.Device;
+            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
             BoardButton.Content = board == null ? "Connect board" : "Board connected";
             LiveText.Text = board == null ? "no board" : DescribeBoard();
             if (QuickLiveStatusText != null) QuickLiveStatusText.Text = LiveText.Text;
@@ -3366,7 +3439,7 @@ namespace Enf.OcsFFT.App.Views
 
         private string DescribeBoard()
         {
-            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.Device;
+            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
             if (board == null) return "no board";
             string id = board.Capabilities != null && !string.IsNullOrEmpty(board.Capabilities.DeviceId)
                 ? board.Capabilities.DeviceId : "the board";
@@ -3425,7 +3498,7 @@ namespace Enf.OcsFFT.App.Views
                     + FormatRate(LogicLaws.StandardMinRateHz) + " .. " + FormatRate(ceiling) + ").";
                 return;
             }
-            if (Enf.OcsFFT.App.Services.BoardSession.Device == null)
+            if (Enf.OcsFFT.App.Services.BoardSession.UsableDevice == null)
             {
                 _liveStartPending = true;
                 HintText.Text = "\u25cf Live needs the board \u2014 opening the session first\u2026";
@@ -3437,7 +3510,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void StartLive()
         {
-            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.Device;
+            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
             if (board == null) return;
             if (_offlineWideLaneCount != 0)
             {
@@ -3524,7 +3597,7 @@ namespace Enf.OcsFFT.App.Views
         /// (falls back cleanly to burst capture on older flash). Nothing here touches the UI.</summary>
         private void LiveLoop()
         {
-            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.Device;
+            Enf.OcsFFT.Transport.EnfDevice board = Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
             string failure = null;
             bool freezeAfterPushInterruption = false;
             try
@@ -4793,6 +4866,8 @@ namespace Enf.OcsFFT.App.Views
             // never shows a stale type between here and the next harvest.
             if (!_loadingEditor) HarvestEditorByIndex(DecoderCombo.SelectedIndex);
             if (!_loadingEditor) RebuildDecoderTabs();   // R123: the tab retitles with the new type
+            if (!_loadingEditor && _selectedInstance >= 0 && _selectedInstance < _instances.Count)
+                RefreshDecoderGuideSupport(_instances[_selectedInstance]);
             ScheduleAutoDecode();   // D-3: a new type decodes at once (the always-on law)
         }
 
@@ -4990,6 +5065,9 @@ namespace Enf.OcsFFT.App.Views
                         activityBounded = true;
                     }
                     result = decoder.Decode(decodeTarget, inst.Config);
+                    // Multi-lane decoders can append all MOSI before MISO.
+                    // Caps must be chronological, not insertion-order/lane caps.
+                    DecoderDisplayOrder.SortChronologically(result);
                     // The protocols below explicitly handle capture seams.
                     // Other decoders must not silently imply that a frozen
                     // multi-segment capture is one continuous waveform.
@@ -5011,26 +5089,21 @@ namespace Enf.OcsFFT.App.Views
                         {
                             result.Warnings.Add("The live decode window may begin mid-frame; initial alignment may be uncertain.");
                         }
-                        bool clippedLiveRows = result.Rows.Count > LiveDecodeMaxRowsPerInstance;
-                        bool clippedLiveBands = result.Annotations.Count > LiveDecodeMaxRowsPerInstance;
-                        bool clippedLiveBits = result.BitAnnotations.Count > LiveDecodeMaxRowsPerInstance;
-                        if (clippedLiveRows)
+                        if (DecoderDisplayOrder.KeepLatest(result, LiveDecodeMaxRowsPerInstance))
                         {
-                            result.Rows.RemoveRange(0, result.Rows.Count - LiveDecodeMaxRowsPerInstance);
-                        }
-                        if (clippedLiveBands)
-                        {
-                            result.Annotations.RemoveRange(0, result.Annotations.Count - LiveDecodeMaxRowsPerInstance);
-                        }
-                        if (clippedLiveBits)
-                        {
-                            result.BitAnnotations.RemoveRange(0, result.BitAnnotations.Count - LiveDecodeMaxRowsPerInstance);
-                        }
-                        if (clippedLiveRows || clippedLiveBands || clippedLiveBits)
-                        {
-                            result.Warnings.Add("Live display kept the newest "
+                            result.Warnings.Add("Live display kept up to the newest "
                                 + LiveDecodeMaxRowsPerInstance.ToString(CultureInfo.InvariantCulture)
-                                + " rows/word/bit annotations for responsiveness");
+                                + " available rows/word/bit annotations; producer caps may omit later bit guides.");
+                        }
+                        bool producerCapped = result.Warnings.Exists(delegate(string warning)
+                        {
+                            return warning.IndexOf("bit", StringComparison.OrdinalIgnoreCase) >= 0
+                                && warning.IndexOf("capped", StringComparison.OrdinalIgnoreCase) >= 0;
+                        });
+                        if (producerCapped)
+                        {
+                            result.Warnings.Add("Use a shorter capture for later bit guides; "
+                                + "zoom alone cannot recover cells omitted by the producer cap.");
                         }
                         result = OffsetDecoderResult(result, liveTimeOffset);
                     }
@@ -5080,24 +5153,34 @@ namespace Enf.OcsFFT.App.Views
                     _decodeRows.Add(row);
                     _rowSources.Add(decoder.Name);
                 }
-                foreach (DecoderAnnotation annotation in result.Annotations)
+                // Give every instance its own share: a dense first decoder
+                // must not consume all chart guides for later instances.
+                int perInstanceBudget = Math.Max(1, 8192 / Math.Max(1, _instances.Count));
+                int wordStart = liveSnapshot ? Math.Max(0, result.Annotations.Count - perInstanceBudget) : 0;
+                int wordEnd = Math.Min(result.Annotations.Count, wordStart + perInstanceBudget);
+                for (int ai = wordStart; ai < wordEnd && allBands.Count < 8192; ai++)
                 {
-                    if (allBands.Count >= 16384) break;
+                    DecoderAnnotation annotation = result.Annotations[ai];
                     bool isError = annotation.Label == "ERR";
                     allBands.Add(new LaneBand(annotation.Lane, annotation.StartSeconds,
                         annotation.EndSeconds, annotation.Label, isError ? BandErrorColor : color,
-                        isError, bandTrack * 2 + annotation.Track,
-                        decoder.Name + " #" + (bandTrack + 1).ToString(CultureInfo.InvariantCulture)));
+                        isError, bandTrack * 2 + Math.Min(1, annotation.Track),
+                        decoder.Name + " #" + (bandTrack + 1).ToString(CultureInfo.InvariantCulture),
+                        false, bandTrack));
                 }
-                foreach (DecoderAnnotation annotation in result.BitAnnotations)
+                int bitStart = liveSnapshot ? Math.Max(0, result.BitAnnotations.Count - perInstanceBudget) : 0;
+                int bitEnd = Math.Min(result.BitAnnotations.Count, bitStart + perInstanceBudget);
+                for (int ai = bitStart; ai < bitEnd && bitBands.Count < 8192; ai++)
                 {
-                    if (bitBands.Count >= 8192) break;
+                    DecoderAnnotation annotation = result.BitAnnotations[ai];
                     bitBands.Add(new LaneBand(annotation.Lane, annotation.StartSeconds,
                         annotation.EndSeconds, annotation.Label, color, false,
                         bandTrack * 2 + 1,
                         decoder.Name + " #" + (bandTrack + 1).ToString(CultureInfo.InvariantCulture) + " bits",
-                        true));
+                        true, bandTrack));
                 }
+                if (result.Annotations.Count > perInstanceBudget || result.BitAnnotations.Count > perInstanceBudget)
+                    summary.Append(decoder.Name).Append(" (!) chart guides capped per instance; decoded rows are intact · ");
                 summary.Append(decoder.Name).Append(' ')
                     .Append(result.Rows.Count.ToString("N0", CultureInfo.InvariantCulture))
                     .Append(" rows · ");
@@ -5142,6 +5225,7 @@ namespace Enf.OcsFFT.App.Views
             }
             RebuildDecodeTable();
             ExportDecodeButton.IsEnabled = _decodeRows.Count > 0;
+            ApplyDecoderGuideOptions();
             LaneChart.SetDecoderBands(allBands);
             RebuildTimeline(timeline, liveSnapshot ? decodeCapture : null);
             RefreshPageSummary();   // R123: the selected page's summary re-reads its own result
@@ -5483,12 +5567,16 @@ namespace Enf.OcsFFT.App.Views
                 if (DecoderCombo.SelectedIndex != di) DecoderCombo.SelectedIndex = di;
                 RebuildPinMap();   // restores the combos from inst.Config
                 ApplyOptionsToPanels(inst.Config);
+                if (DecoderWordSpansCheck != null) DecoderWordSpansCheck.IsChecked = inst.ShowWordSpans;
+                if (DecoderBitGridCheck != null) DecoderBitGridCheck.IsChecked = inst.ShowBitGrid;
+                if (DecoderBitValuesCheck != null) DecoderBitValuesCheck.IsChecked = inst.ShowBitValues;
             }
             finally
             {
                 _loadingEditor = false;
             }
             PaintDecoderTabs();
+            RefreshDecoderGuideSupport(inst);
             // R123: the page carries its decoder's own title (the same
             // words as its tab — one decoder, one page, one heading).
             if (DecoderEditor != null && _selectedInstance >= 0 && _selectedInstance < _instances.Count)
@@ -5703,6 +5791,9 @@ namespace Enf.OcsFFT.App.Views
             {
                 DecoderInstanceCfg src = _instances[_selectedInstance];
                 inst.DecoderIndex = src.DecoderIndex;
+                inst.ShowWordSpans = src.ShowWordSpans;
+                inst.ShowBitGrid = src.ShowBitGrid;
+                inst.ShowBitValues = src.ShowBitValues;
                 DecoderPin[] srcPins = src.DecoderIndex >= 0 && src.DecoderIndex < _decoders.Length
                     ? _decoders[src.DecoderIndex].Pins : null;
                 if (srcPins != null)
@@ -5744,6 +5835,7 @@ namespace Enf.OcsFFT.App.Views
             _selectedInstance = _instances.Count - 1;
             RebuildDecoderTabs();   // R123: the new decoder's page joins the strip (selected)
             LoadEditor(inst);
+            ApplyDecoderGuideOptions();
             RefreshPageSummary();
             HintText.Text = "Decoder " + _instances.Count.ToString(CultureInfo.InvariantCulture)
                 + " \u2014 its page is open below: set its type, pins and options there (they stay set on its page).";
@@ -5769,6 +5861,8 @@ namespace Enf.OcsFFT.App.Views
             // takes the editor — its stored settings paint as they are.
             RebuildDecoderTabs();
             LoadEditor(_instances[_selectedInstance]);
+            LaneChart.ClearDecoderBands(); // instance indices changed; rebuild before showing any old bands
+            ApplyDecoderGuideOptions();
             RefreshPageSummary();
             HintText.Text = "Decoder removed \u2014 "
                 + _instances.Count.ToString(CultureInfo.InvariantCulture) + " left in the stack.";
@@ -6212,6 +6306,9 @@ namespace Enf.OcsFFT.App.Views
                 DecoderInstanceCfg stackInst = _instances[i];
                 string prefix = "instance." + i.ToString(CultureInfo.InvariantCulture) + ".";
                 config[prefix + "decoder"] = (long)stackInst.DecoderIndex;
+                config[prefix + "guide.words"] = stackInst.ShowWordSpans;
+                config[prefix + "guide.grid"] = stackInst.ShowBitGrid;
+                config[prefix + "guide.values"] = stackInst.ShowBitValues;
                 foreach (KeyValuePair<string, int> pin in stackInst.Config.PinMap)
                 {
                     config[prefix + "pin." + pin.Key] = (long)pin.Value;
@@ -6311,6 +6408,11 @@ namespace Enf.OcsFFT.App.Views
                     if (di < 0 || di >= _decoders.Length) continue;
                     var stackInst = new DecoderInstanceCfg();
                     stackInst.DecoderIndex = di;
+                    // Old sessions predate per-instance controls: preserve
+                    // their original default of all overlays enabled.
+                    stackInst.ShowWordSpans = Dicts.AsBool(config, prefix + "guide.words", true);
+                    stackInst.ShowBitGrid = Dicts.AsBool(config, prefix + "guide.grid", true);
+                    stackInst.ShowBitValues = Dicts.AsBool(config, prefix + "guide.values", true);
                     DecoderPin[] pins = _decoders[di].Pins;
                     if (pins != null)
                     {
@@ -6391,11 +6493,16 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnAnalyzerClosed(object sender, EventArgs e)
         {
+            _analyzerClosed = true;
+            _boardMonitorTimer.Stop();
+            _boardMonitorTimer.Tick -= OnBoardMonitorTick;
+            _liveStartPending = false;
+            _captureAfterOpen = false;
             // R170: a live worker must not outlive its window — stop it first,
             // and do NOT freeze its record into the courtesy slot (a live ring
             // can be gigabytes; the session file is for a real capture).
             if (_liveRunning) StopLive(false);
-            Enf.OcsFFT.Transport.EnfDevice closingDev = Enf.OcsFFT.App.Services.BoardSession.Device;
+            Enf.OcsFFT.Transport.EnfDevice closingDev = Enf.OcsFFT.App.Services.BoardSession.UsableDevice;
             if (IsMaxPerfActive() || (closingDev != null && closingDev.IsLogicMaxPerfActive))
             {
                 string hwNote;
@@ -6745,19 +6852,39 @@ namespace Enf.OcsFFT.App.Views
             LaneChart.SetViewWindow(row.StartSeconds - pad, row.EndSeconds + pad);
         }
 
+        private void RefreshDecoderGuideSupport(DecoderInstanceCfg inst)
+        {
+            if (DecoderGuideSupportText == null || inst == null
+                || inst.DecoderIndex < 0 || inst.DecoderIndex >= _decoders.Length) return;
+            IDecoder decoder = _decoders[inst.DecoderIndex];
+            if (decoder is SpiDecoder || decoder is I2cDecoder || decoder is SmbusDecoder
+                || decoder is I2sDecoder || decoder is Ps2Decoder)
+                DecoderGuideSupportText.Text = "Bit guides: observed clock edges; incomplete cells omitted.";
+            else if (decoder is UartDecoder || decoder is ModbusRtuDecoder
+                || decoder is ModbusAsciiDecoder || decoder is LinDecoder)
+                DecoderGuideSupportText.Text = "Bit guides: nominal baud from each observed start; not measured bit edges.";
+            else
+                DecoderGuideSupportText.Text = "This decoder supplies word/frame overlays only; no bit timing is invented.";
+        }
+
         private void OnDecoderGuideOptionsChanged(object sender, RoutedEventArgs e)
         {
+            if (_loadingEditor || _selectedInstance < 0 || _selectedInstance >= _instances.Count) return;
+            DecoderInstanceCfg inst = _instances[_selectedInstance];
+            inst.ShowWordSpans = DecoderWordSpansCheck.IsChecked == true;
+            inst.ShowBitGrid = DecoderBitGridCheck.IsChecked == true;
+            inst.ShowBitValues = DecoderBitValuesCheck.IsChecked == true;
             ApplyDecoderGuideOptions();
         }
 
         private void ApplyDecoderGuideOptions()
         {
-            if (LaneChart == null || DecoderBitGridCheck == null
-                || DecoderBitValuesCheck == null || DecoderWordSpansCheck == null) return;
-            LaneChart.SetDecoderGuideOptions(
-                DecoderBitGridCheck.IsChecked == true,
-                DecoderBitValuesCheck.IsChecked == true,
-                DecoderWordSpansCheck.IsChecked == true);
+            if (LaneChart == null) return;
+            var options = new List<Enf.OcsFFT.Charting.Views.DecoderGuideOptions>(_instances.Count);
+            foreach (DecoderInstanceCfg inst in _instances)
+                options.Add(new Enf.OcsFFT.Charting.Views.DecoderGuideOptions(
+                    inst.ShowWordSpans, inst.ShowBitGrid, inst.ShowBitValues));
+            LaneChart.SetDecoderInstanceGuideOptions(options);
         }
 
         private void OnBandClicked(int lane, double startSeconds)

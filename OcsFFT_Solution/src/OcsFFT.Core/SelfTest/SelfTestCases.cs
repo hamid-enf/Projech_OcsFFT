@@ -11727,6 +11727,27 @@ namespace Enf.OcsFFT.Core
                 "1 MS/s=" + at1Ms.BitAnnotations.Count + " bit cells; 2 MS/s="
                     + at2Ms.BitAnnotations.Count + " bit cells");
 
+            // The full-duplex decoder appends one whole lane then the other.
+            // A Live display cap must select by time, not by insertion/lane.
+            {
+                var display = new DecoderResult();
+                for (int lane = 1; lane <= 2; lane++)
+                    for (int t = 0; t < 3; t++)
+                    {
+                        display.Rows.Add(new DecoderRow(t, t + 1, "spi", "lane" + lane, lane));
+                        display.Annotations.Add(new DecoderAnnotation(t, t + 1, lane, "word"));
+                        display.BitAnnotations.Add(new DecoderAnnotation(t, t + 1, lane, "bit"));
+                    }
+                DecoderDisplayOrder.SortChronologically(display);
+                bool clipped = DecoderDisplayOrder.KeepLatest(display, 2);
+                SelfTest.Check(clipped && display.Rows.Count == 2
+                    && display.Rows[0].StartSeconds == 2 && display.Rows[0].Lane == 1
+                    && display.Rows[1].StartSeconds == 2 && display.Rows[1].Lane == 2
+                    && display.Annotations[0].Lane == 1 && display.Annotations[1].Lane == 2
+                    && display.BitAnnotations[0].Lane == 1 && display.BitAnnotations[1].Lane == 2,
+                    "LA display: capped full-duplex rows and guides keep the newest time on both lanes");
+            }
+
             // SPI cell boundaries come from observed launch-clock edges,
             // not CS framing or sample spacing extrapolated into an unknown future.
             {
@@ -27281,6 +27302,22 @@ VAL_ 300 Bbb 0 ""x"" ;
                 && Math.Abs(philips.Rows[0].StartSeconds - 95e-6) < 1e-12
                 && Math.Abs(philips.Rows[0].EndSeconds - 246e-6) < 1e-12,
                 "i2s spans: the word starts at its FIRST data clock and ends one sample past the last");
+            SelfTest.Check(philips.BitAnnotations.Count == 64
+                && philips.BitAnnotations[0].Lane == 2
+                && philips.BitAnnotations[0].Label == "b15=0"
+                && Math.Abs(philips.BitAnnotations[0].StartSeconds - 90e-6) < 1e-12
+                && Math.Abs(philips.BitAnnotations[0].EndSeconds - 100e-6) < 1e-12
+                && philips.BitAnnotations[3].Label == "b12=1",
+                "i2s bit guides: mapped SD lane, sampled values and observed SCK falling boundaries");
+            var splitI2s = new LogicCapture(I2sWire(pairs, "i2s", 16, 0, 0), fs, lanes)
+            { SegmentStarts = new[] { 155 } };
+            DecoderResult splitI2sResult = i2s.Decode(splitI2s, I2sConfig("i2s", 16));
+            bool crossedI2s = false;
+            foreach (DecoderAnnotation bit in splitI2sResult.BitAnnotations)
+                if (bit.StartSeconds < 155 / fs && bit.EndSeconds > 155 / fs) crossedI2s = true;
+            SelfTest.Check(!crossedI2s && splitI2sResult.BitAnnotations.Count == 48
+                && splitI2sResult.Warnings.Count > 0,
+                "i2s bit guides: a word crossing a seam contributes no bit cells; later words remain");
 
             // ---- I2S: the one-clock delay proven BOTH ways -------------------
             DecoderResult asLeft = i2s.Decode(
@@ -28537,6 +28574,17 @@ VAL_ 300 Bbb 0 ""x"" ;
                 && eKey.Annotations[0].Label == "0x24",
                 "ps2: the 'E' make-code golden - text, span, annotation on the data lane",
                 eKey.Error ?? ("" + eKey.Rows.Count));
+            SelfTest.Check(eKey.BitAnnotations.Count == 10
+                && eKey.BitAnnotations[0].Lane == 1 && eKey.BitAnnotations[0].Label == "b0=0"
+                && Math.Abs(eKey.BitAnnotations[0].StartSeconds - 550 / fs) < 1e-12
+                && Math.Abs(eKey.BitAnnotations[0].EndSeconds - 650 / fs) < 1e-12
+                && eKey.BitAnnotations[9].Label == "STOP=1",
+                "ps2 bit guides: sampled values between observed clock rises; no guessed start cell");
+            var splitPs2 = new LogicCapture(Ps2Words(new int[][] { new[] { 0x24, -1, 1 } }, 0), fs, lanes)
+            { SegmentStarts = new[] { 950 } };
+            DecoderResult splitPs2Result = ps2.Decode(splitPs2, Ps2Config());
+            SelfTest.Check(splitPs2Result.BitAnnotations.Count == 0 && splitPs2Result.Warnings.Count > 0,
+                "ps2 bit guides: a frame crossing a seam produces no claimed cells");
 
             DecoderResult enf = ps2.Decode(
                 new LogicCapture(Ps2Words(new int[][]

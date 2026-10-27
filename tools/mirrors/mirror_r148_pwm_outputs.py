@@ -298,8 +298,9 @@ def t_source_shape():
     check("C#: solver radius = the mirror's", "SearchRadius = 8192" in solver)
     win = _read("OcsFFT_Solution/src/OcsFFT.App/Views/DigitalScopeWindow.xaml.cs")
     check("C#: no simulator in the rack window", "new DigitalBusGenerator" not in win and "_generator" not in win)
-    check("C#: the one-session board", "BoardSession.Device" in win
-          and "CreateSerialUdp" not in win)   # R152: the session is the APP's (BoardSession) — the window borrows it and opens it, never a second device
+    check("C#: the one-session board", "BoardSession.UsableDevice" in win
+          and "BoardSession.EnsureOpenForConfiguredPort" in win
+          and "CreateSerialUdp" not in win)   # R152: the window borrows the app's usable session; never creates a second device
     check("C#: the wire verbs", "captured.SetPwm(action.Run)" in win and "captured.SetPwmStop(" in win)
     selft = _read("OcsFFT_Solution/src/OcsFFT.Transport/EnfDeviceSelfTest.cs")
     check("C#: the selftest pins the golden", "echo.Ccr == 18000" in selft)

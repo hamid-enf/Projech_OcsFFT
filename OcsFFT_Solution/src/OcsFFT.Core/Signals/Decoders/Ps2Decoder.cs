@@ -98,6 +98,9 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
 
             double fs = capture.SampleRateHz;
             uint[] words = capture.Words;
+            int[] seams = LogicFilter.BuildSeamIndexArray(capture.SampleCount,
+                capture.SegmentLength, capture.SegmentOffset, capture.SegmentStarts);
+            int omittedGuides = 0;
 
             // the falling edges of the clock lane
             var falling = new List<int>();
@@ -126,6 +129,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             }
 
             int frameStart = -1;
+            int frameFirstEdge = -1;
             int bitCount = 0;
             int dataBits = 0;
             int parityBit = 0;
@@ -142,6 +146,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     if (bit == 0)
                     {
                         frameStart = edge;
+                        frameFirstEdge = e;
                         bitCount = 1;
                         dataBits = 0;
                         parityBit = 0;
@@ -187,6 +192,21 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                         "ps2-byte", text));
                     result.Annotations.Add(new DecoderAnnotation(frameStart / fs,
                         (edge + 1) / fs, dat.Value, Hex(dataBits)));
+                    if (ObservedClockBitGuide.SameSegment(capture, frameStart, edge, seams))
+                    {
+                        // The first falling edge can follow an arbitrarily
+                        // long idle-high interval; do not stretch its start
+                        // guide back to a previous transaction's clock.
+                        for (int cell = 1; cell < 11; cell++)
+                        {
+                            string label = cell <= 8
+                                ? "b" + (cell - 1).ToString(CultureInfo.InvariantCulture)
+                                : (cell == 9 ? "P" : "STOP");
+                            if (!ObservedClockBitGuide.TryAdd(capture, clk.Value, dat.Value,
+                                falling[frameFirstEdge + cell], false, label, seams, result)) omittedGuides++;
+                        }
+                    }
+                    else omittedGuides += 10;
                     frameStart = -1;
                 }
             }
@@ -196,6 +216,12 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     "ps2-desync", skippedCount.ToString(CultureInfo.InvariantCulture)
                     + " clock edge(s) skipped while resyncing"));
             }
+            if (omittedGuides > 0)
+                result.Warnings.Add("PS/2 bit guides omitted where both clock-cell boundaries "
+                    + "were not observed within one continuous segment or the display cap was reached.");
+            if (result.BitAnnotations.Count >= ObservedClockBitGuide.MaxAnnotations)
+                result.Warnings.Add("PS/2 bit guides are capped at the first "
+                    + ObservedClockBitGuide.MaxAnnotations + "; later cells may be missing, even in Live.");
             return result;
         }
 

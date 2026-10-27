@@ -214,9 +214,14 @@
                     <Button x:Name="LiveButton" Content="&#9679; Live" MinWidth="84" Margin="8,0,0,0"
                             Click="OnToggleLive"
                             ToolTip="Continuous capture: keeps pulling records from the board into the host-side ring at the chosen memory budget. Press again to stop and freeze the record for decoding, markers and the navigator." />
+                    <TextBlock Text="Board COM:" VerticalAlignment="Center" Margin="8,0,4,0" />
+                    <TextBox x:Name="BoardPortBox" Width="72" VerticalAlignment="Center"
+                             ToolTip="Board command port, separate from the terminal. Enter the COM name from Windows Device Manager, then press Use port. When this port appears, automatic opening sends the existing STOP and SET_NET handshake; it does not start a capture." />
+                    <Button x:Name="BoardPortUseButton" Content="Use port" Margin="4,0,0,0" Click="OnUseBoardPort"
+                            ToolTip="Update the app's shared board COM port. An active session is never replaced automatically." />
                     <Button x:Name="BoardButton" Content="Connect board" MinWidth="112" Margin="8,0,0,0"
                             Click="OnConnectBoard"
-                            ToolTip="Open the ENF board session from here (the analyzer is its own instrument). The session is the app's single serial link; the analyzer borrows it, never closes it." />
+                            ToolTip="Open or explicitly retry the shared ENF board session. Opening uses a STOP handshake but does not start a capture." />
                     <TextBlock x:Name="LiveText" VerticalAlignment="Center" Margin="12,0,0,0" FontSize="11"
                                FontFamily="Consolas" Foreground="{DynamicResource Brush.TextDim}" Text="" />
                     <!-- R174.10 (his order: «حداکثر پرفورمنس لاجیک آنالایزر … باید بخش ADC
@@ -521,15 +526,19 @@
                     <WrapPanel x:Name="DecodeAddRow" Grid.Row="1" Margin="0,4,0,0">
                         <Button x:Name="AddDecoderButton" Content="&#xFF0B; Add decoder" MinWidth="110" Click="OnAddDecoder"
                                 ToolTip="Add a decoder: it gets its OWN PAGE in the tabs below — set its type, pins and options once, on its page; they stay set there. Every decoder decodes on every capture and every change." />
+                        <TextBlock Text="Selected decoder:" Margin="10,0,2,0" VerticalAlignment="Center" FontSize="10"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
                         <CheckBox x:Name="DecoderWordSpansCheck" Content="Word spans" IsChecked="True"
-                                  Margin="8,0,5,0" VerticalAlignment="Center" FontSize="10"
-                                  ToolTip="Show decoded byte/word annotations for every decoder instance, on that result's mapped input lane." />
+                                  Margin="5,0" VerticalAlignment="Center" FontSize="10"
+                                  ToolTip="Show this decoder instance's decoded word/frame labels on its mapped lanes. Other instances are unchanged." />
                         <CheckBox x:Name="DecoderBitGridCheck" Content="Dashed bit grid" IsChecked="True"
                                   Margin="5,0" VerticalAlignment="Center" FontSize="10"
-                                  ToolTip="Show exact dashed boundaries for decoder-produced bit cells." />
+                                  ToolTip="Show this instance's decoder-provided bit-cell boundaries. Zoom for detail; missing boundaries are not guessed." />
                         <CheckBox x:Name="DecoderBitValuesCheck" Content="0/1 bit values" IsChecked="True"
                                   Margin="5,0" VerticalAlignment="Center" FontSize="10"
-                                  ToolTip="Show bit index/value badges where the decoder provides exact bit-cell timing." />
+                                  ToolTip="Show this instance's bit values where that decoder supplies cell timing. Unsupported protocols keep word/frame labels only; dense views may omit bands until zoomed." />
+                        <TextBlock x:Name="DecoderGuideSupportText" TextWrapping="Wrap" Margin="8,0,0,0" FontSize="10" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource Brush.TextDim}" />
                         <TextBlock x:Name="DecodeHint" TextWrapping="Wrap" Margin="10,0,0,0" FontSize="11" VerticalAlignment="Center"
                                    Foreground="{DynamicResource Brush.TextDim}"
                                    Text="Each decoder has its own page below — its settings stay set on its page." />

@@ -351,9 +351,9 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 && !result.Warnings.Exists(delegate(string warning)
                 { return warning.IndexOf("UART bit-cell chart guides are capped", StringComparison.Ordinal) >= 0; }))
             {
-                result.Warnings.Add("UART bit-cell chart guides are capped at "
+                result.Warnings.Add("UART bit-cell chart guides are capped near the first "
                     + MaxBitAnnotations.ToString(CultureInfo.InvariantCulture)
-                    + " per decoder result for responsiveness; decoded words are unaffected.");
+                    + " per decoder result; later cells may be missing, even in Live. Decoded words are unaffected.");
             }
         }
 

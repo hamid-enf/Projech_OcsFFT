@@ -220,7 +220,7 @@ namespace Enf.OcsFFT.Core.Capture
             {
                 byte? value = ParseLabelByte(entry.Label);
                 // A byte-shaped row from a decoder that did not respect a
-                // seam is itself unsafe, even for a one-byte search.
+                // seam is itself unreliable, even for a one-byte search.
                 if (value.HasValue && entry.EndSeconds.HasValue
                     && database.HasDiscontinuity(entry.TimeSeconds, entry.EndSeconds.Value, false))
                 {

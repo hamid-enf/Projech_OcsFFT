@@ -45,13 +45,16 @@ namespace Enf.OcsFFT.Charting.Views
         public readonly Color Color;
         /// <summary>R80: error bands stay RED through zoom-LOD merging.</summary>
         public readonly bool IsError;
-        /// <summary>Decoder instance index; simultaneous decoders get separate adaptive overlay rows.</summary>
+        /// <summary>Visual subtrack; simultaneous decoders get separate adaptive rows.</summary>
         public readonly int Track;
         public readonly string Source;
         /// <summary>True for a decoder-produced single bit-cell annotation.</summary>
         public readonly bool IsBitCell;
+        /// <summary>Owner in the decoder stack; -1 uses the chart-wide defaults.</summary>
+        public readonly int DecoderInstance;
         public LaneBand(int lane, double startSeconds, double endSeconds, string label, Color color,
-            bool isError = false, int track = 0, string source = null, bool isBitCell = false)
+            bool isError = false, int track = 0, string source = null, bool isBitCell = false,
+            int decoderInstance = -1)
         {
             Lane = lane;
             StartSeconds = startSeconds;
@@ -62,6 +65,21 @@ namespace Enf.OcsFFT.Charting.Views
             Track = Math.Max(0, track);
             Source = source ?? string.Empty;
             IsBitCell = isBitCell;
+            DecoderInstance = decoderInstance;
+        }
+    }
+
+    /// <summary>Independent chart controls for one decoder instance.</summary>
+    public sealed class DecoderGuideOptions
+    {
+        public bool WordSpans;
+        public bool BitGrid;
+        public bool BitValues;
+        public DecoderGuideOptions(bool wordSpans, bool bitGrid, bool bitValues)
+        {
+            WordSpans = wordSpans;
+            BitGrid = bitGrid;
+            BitValues = bitValues;
         }
     }
 
@@ -237,6 +255,7 @@ namespace Enf.OcsFFT.Charting.Views
         private bool _decoderShowBitGrid = true;
         private bool _decoderShowBitValues = true;
         private bool _decoderShowWordSpans = true;
+        private readonly List<DecoderGuideOptions> _decoderInstanceOptions = new List<DecoderGuideOptions>();
         private const int BandBoxBudget = 240;
         private static readonly Color BandErrorColor = Color.FromRgb(0xE0, 0x5A, 0x5A);
 
@@ -2087,7 +2106,39 @@ namespace Enf.OcsFFT.Charting.Views
             _decoderShowBitGrid = showBitGrid;
             _decoderShowBitValues = showBitValues;
             _decoderShowWordSpans = showWordSpans;
+            RebuildDecoderBandIndex(_decoderBands);
             RenderBandsForViewport();
+        }
+
+        /// <summary>Apply one visibility triple per decoder stack entry.
+        /// Other instances and the underlying decode/table are unaffected.</summary>
+        public void SetDecoderInstanceGuideOptions(IList<DecoderGuideOptions> options)
+        {
+            _decoderInstanceOptions.Clear();
+            if (options != null)
+            {
+                foreach (DecoderGuideOptions option in options)
+                    _decoderInstanceOptions.Add(option == null ? null
+                        : new DecoderGuideOptions(option.WordSpans, option.BitGrid, option.BitValues));
+            }
+            RebuildDecoderBandIndex(_decoderBands);
+            RenderBandsForViewport();
+        }
+
+        private bool ShowBandGrid(LaneBand band)
+        {
+            return DecoderBandPolicy.ShowBitGrid(band, _decoderInstanceOptions, _decoderShowBitGrid);
+        }
+
+        private bool ShowBandValue(LaneBand band)
+        {
+            return DecoderBandPolicy.ShowBitValue(band, _decoderInstanceOptions, _decoderShowBitValues);
+        }
+
+        private bool ShowBand(LaneBand band)
+        {
+            return DecoderBandPolicy.ShowBand(band, _decoderInstanceOptions,
+                _decoderShowBitGrid, _decoderShowBitValues, _decoderShowWordSpans);
         }
 
         /// <summary>
@@ -2115,13 +2166,15 @@ namespace Enf.OcsFFT.Charting.Views
             for (int lane = 0; lane < LaneCount; lane++)
                 _decoderTrackSlots[lane] = new Dictionary<int, int>();
             if (bands == null) return;
+            double[] gaps = DecoderGapTimes();
             for (int i = 0; i < bands.Count; i++)
             {
                 LaneBand band = bands[i];
-                if (band == null || band.Lane < 0 || band.Lane >= LaneCount
+                if (band == null || band.Lane < 0 || band.Lane >= LaneCount || !ShowBand(band)
                     || double.IsNaN(band.StartSeconds) || double.IsInfinity(band.StartSeconds)
                     || double.IsNaN(band.EndSeconds) || double.IsInfinity(band.EndSeconds)
-                    || band.EndSeconds < band.StartSeconds) continue;
+                    || band.EndSeconds < band.StartSeconds
+                    || DecoderBandPolicy.CrossesGap(band.StartSeconds, band.EndSeconds, gaps)) continue;
                 DecoderBandLaneIndex laneIndex;
                 if (!_decoderBandIndex.TryGetValue(band.Lane, out laneIndex))
                 {
@@ -2182,7 +2235,8 @@ namespace Enf.OcsFFT.Charting.Views
                     break;
                 }
                 LaneBand band = laneIndex.Bands[i];
-                if (band.EndSeconds < seconds || string.IsNullOrWhiteSpace(band.Label)) continue;
+                if (band.EndSeconds < seconds || string.IsNullOrWhiteSpace(band.Label)
+                    || (band.IsBitCell && !ShowBandValue(band))) continue;
                 if (labels.Count == 3)
                 {
                     more = true;
@@ -2334,14 +2388,18 @@ namespace Enf.OcsFFT.Charting.Views
             double widthPx = Math.Max(100.0, Chart.ActualWidth);
             double viewSeconds = _axisXMax - _axisXMin;
             double minBandSeconds = 8.0 * viewSeconds / widthPx;
-            List<LaneBand> lod = BuildLodBands(minBandSeconds);
+            double[] gaps = DecoderGapTimes();
+            List<LaneBand> lod = BuildLodBands(minBandSeconds, gaps);
             int guard = 0;
             while (lod.Count > BandBoxBudget && guard < 12)
             {
                 minBandSeconds *= 2.0;   // LOD density replaces the fixed cap
-                lod = BuildLodBands(minBandSeconds);
+                lod = BuildLodBands(minBandSeconds, gaps);
                 guard++;
             }
+            // Never fill gaps merely to fit the display budget. Zoom/hover
+            // still sees the full indexed result.
+            lod = DecoderBandPolicy.Limit(lod, BandBoxBudget);
             double secondsPerPx = viewSeconds / widthPx;
             foreach (LaneBand band in lod)
             {
@@ -2351,76 +2409,25 @@ namespace Enf.OcsFFT.Charting.Views
                 int tracks = band.Lane >= 0 && band.Lane < LaneCount
                     ? Math.Max(1, _decoderTrackCounts[band.Lane]) : 1;
                 AddBandAnnotation(band, secondsPerPx, slot, tracks,
-                    !band.IsBitCell || _decoderShowBitValues);
+                    !band.IsBitCell || ShowBandValue(band));
             }
             DrawDecoderBoundaries(lod);
         }
 
-        private List<LaneBand> BuildLodBands(double minBandSeconds)
+        private double[] DecoderGapTimes()
         {
-            var byTrack = new Dictionary<long, List<LaneBand>>();
-            foreach (LaneBand band in _decoderBands)
-            {
-                if (band == null || band.Lane < 0 || band.Lane >= LaneCount) continue;
-                if (band.IsBitCell)
-                {
-                    if (!_decoderShowBitGrid && !_decoderShowBitValues) continue;
-                }
-                else if (!_decoderShowWordSpans) continue;
-                long key = ((long)band.Lane << 32) | (uint)band.Track;
-                List<LaneBand> list;
-                if (!byTrack.TryGetValue(key, out list))
-                {
-                    list = new List<LaneBand>();
-                    byTrack[key] = list;
-                }
-                list.Add(band);
-            }
-            var result = new List<LaneBand>();
-            foreach (KeyValuePair<long, List<LaneBand>> pair in byTrack)
-            {
-                List<LaneBand> laneBands = pair.Value;
-                laneBands.Sort(delegate(LaneBand x, LaneBand y)
-                {
-                    return x.StartSeconds.CompareTo(y.StartSeconds);
-                });
-                int i = 0;
-                while (i < laneBands.Count)
-                {
-                    if (laneBands[i].EndSeconds - laneBands[i].StartSeconds >= minBandSeconds)
-                    {
-                        result.Add(laneBands[i]);   // wide enough to stand alone
-                        i++;
-                        continue;
-                    }
-                    // A run of too-narrow bands merges into one "N×" block;
-                    // a red run stays red (errors are never hidden by LOD).
-                    int runStart = i;
-                    int count = 0;
-                    bool hasError = false;
-                    while (i < laneBands.Count
-                        && laneBands[i].EndSeconds - laneBands[i].StartSeconds < minBandSeconds)
-                    {
-                        count++;
-                        if (laneBands[i].IsError) hasError = true;
-                        i++;
-                    }
-                    LaneBand first = laneBands[runStart];
-                    if (count == 1)
-                    {
-                        result.Add(first);
-                    }
-                    else
-                    {
-                        LaneBand last = laneBands[i - 1];
-                        result.Add(new LaneBand(first.Lane, first.StartSeconds, last.EndSeconds,
-                            count + "×",
-                            hasError ? BandErrorColor : first.Color, hasError, first.Track, first.Source,
-                            first.IsBitCell));
-                    }
-                }
-            }
-            return result;
+            if (_retainedWords == null || !(_retainedRate > 0)) return new double[0];
+            int[] seams = BuildChartSeams(_retainedWords.Length);
+            var gaps = new double[seams.Length];
+            for (int i = 0; i < seams.Length; i++) gaps[i] = _retainedT0 + seams[i] / _retainedRate;
+            return gaps;
+        }
+
+        private List<LaneBand> BuildLodBands(double minBandSeconds, double[] gaps)
+        {
+            return DecoderBandPolicy.BuildLod(_decoderBands, _decoderInstanceOptions,
+                _decoderShowBitGrid, _decoderShowBitValues, _decoderShowWordSpans,
+                LaneCount, _axisXMin, _axisXMax, minBandSeconds, BandErrorColor, gaps);
         }
 
         private void AddBandAnnotation(LaneBand band, double secondsPerPx, int trackSlot,
@@ -2506,7 +2513,7 @@ namespace Enf.OcsFFT.Charting.Views
             {
                 LaneBand band = bands[i];
                 if (band == null || band.Lane < 0 || band.Lane >= LaneCount
-                    || (band.IsBitCell && !_decoderShowBitGrid)) continue;
+                    || (band.IsBitCell && !ShowBandGrid(band))) continue;
                 int slot = 0;
                 _decoderTrackSlots[band.Lane].TryGetValue(band.Track, out slot);
                 int tracks = Math.Max(1, _decoderTrackCounts[band.Lane]);
@@ -3793,12 +3800,6 @@ namespace Enf.OcsFFT.Charting.Views
         /// zone beside it — his law: «از کجا به بعد دیتا نیست باید دقیق
         /// معلوم باشه»، never an unexplained slope.</summary>
         public const double NoDataPadFraction = 0.06;
-
-        /// <summary>True when a finite capture is currently retained for re-render/zoom.</summary>
-        public bool HasCaptureData
-        {
-            get { return _retainedWords != null && _retainedWords.Length > 0; }
-        }
 
         /// <summary>R154: the widest second the view may show (the data
         /// plus the NO-DATA zone).</summary>
