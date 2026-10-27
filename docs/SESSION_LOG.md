@@ -11,11 +11,11 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/bd917ae7-projech-ocsfft`؛ checkout کم‌عمق از `7c5abd0`. وضعیت فعلی commit/push را با git بررسی کنید؛ شاخهٔ قبلیِ پایین‌تر تاریخچه است. |
-| **Current work** | ممیزی LA از firmware و transport تا فیلتر، decoder، chart و session؛ اصلاح فرکانس، guide، محافظ گسست دیکدرهای منتخب، تریگر، ترتیب/overflow push و overrun صف firmware. bridge تک‌گروه دیجیتال و matcher seam حافظه را رعایت می‌کنند. |
-| **What's next** | بعد از انتقال همین تغییرات با توافق کاربر، Windows VS2022 Rebuild و full self-test؛ سپس در زمان دلخواه کارت‌های LA-A1 تا LA-A6 در `TEST_QUEUE.md`. ARM build/flash جدا و فقط با توافق؛ raw SPI و تنظیمات کامل هنوز لازم‌اند. |
-| **Blockers / open risks** | UART پس از seam ممکن است ترافیک معتبر را حذف کند؛ سایر دیکدرها مستقل محافظت نشده‌اند. persistence گسست در `.enfla`/`.enfcap`، session-ID مخصوص push، provenance چندگروهی matcher و snapshotهای ناهم‌زمان Live بازند. firmware overrun count تخمینی است؛ کیفیت برد و علت SPI واقعی نامعلوم‌اند. |
-| **Build / truth rule** | build کامل، WPF، self-test ویندوز، ARM build/flash و برد اجرا نشده‌اند. Roslyn/runtime موقت subset واقعی Core/Transport و fake board را اجرا کرده: 508/0؛ یک بررسی بازتولید نقص باز persistence است. این عدد self-test کامل نیست. telemetry/mirror اثبات lossless یا صحت برد نیست. |
-| **Current report** | [`LOGIC_ANALYZER_AUDIT_2026-10-27.md`](LOGIC_ANALYZER_AUDIT_2026-10-27.md) — یافته‌ها، مسیر، محدودیت‌ها و شواهد؛ [`TEST_QUEUE.md`](TEST_QUEUE.md) — کارت‌های تعاملی. |
+| **Current work** | ممیزی LA و اصلاح capture/session و persistence؛ شاخص snapshot فاز ۳.۱ بدون اتصال UI/seam؛ اصلاح DBC کلاسیک و multiplex سادهٔ تک-selector. جزئیات و محدودیت‌ها در [`CAPTURE_FORMATS.md`](CAPTURE_FORMATS.md)، [`ENVELOPE_PYRAMID_PROBE.md`](ENVELOPE_PYRAMID_PROBE.md) و [`CAN_DBC_LIMITS.md`](CAN_DBC_LIMITS.md). |
+| **What's next** | ادامهٔ کار باقی‌ماندهٔ فازهای ۱–۴ و آماده‌سازی gate پذیرش: integration/performance فاز ۳، power و DSP، CAN-FD DBC/live watch، Modbus و regression/packaging. کارت‌های Windows/WPF و برد در `TEST_QUEUE.md` صف‌اند و فقط هنگام انتخاب کاربر اجرا می‌شوند؛ SPI فرکانس بالا طبق تصمیم او به ایجنت‌های دیگر واگذار است. |
+| **Blockers / open risks** | UART پس از seam ممکن است ترافیک معتبر را حذف کند؛ همهٔ decoderها مستقل محافظت نشده‌اند. seam در `.enfcap` v3 و `.enfla` v2 ذخیره می‌شود، اما مدت دادهٔ مفقود، session-ID مستقل push، provenance چندگروهی matcher، CSV/VCD و snapshotهای ناهم‌زمان Live همچنان محدودند. firmware overrun count تخمینی است؛ کیفیت برد اثبات نشده است. |
+| **Build / truth rule** | static کامل snapshot `8765448`: **469/469** با exit 0. کامپایل مستقل Core/Transport/Licensing/runner با referenceهای net472 موفق شد، ولی MSBuild/Windows/WPF یا اجرای آن نیست: [`NET472_COMPILE_PROBE.md`](NET472_COMPILE_PROBE.md). runner مصنوعی Linux با حذف TCP و skipهای FFTA/ScriptHost برابر 3459 پاس / 2 شکست مسیر ویندوز است؛ build و self-test واقعی ویندوز، ARM/flash و برد انجام نشده‌اند. |
+| **Current report** | [`NEXT_AGENT_HANDOFF_2026-10-27.md`](NEXT_AGENT_HANDOFF_2026-10-27.md)، [`CAMPAIGN_MASTER_PLAN.md`](CAMPAIGN_MASTER_PLAN.md) و [`TEST_QUEUE.md`](TEST_QUEUE.md)؛ کارت‌های تعاملی صف‌اند، نه درخواست فوری. SciChart تا پذیرش فازهای ۱–۴ محفوظ است. |
 
 ---
 
@@ -8601,3 +8601,16 @@ harness محدود با کد واقعی و fake/fixture شامل LA/session، DB
 شواهد: مقایسهٔ مستقل با **cantools 45.1.0** روی **16000 فریم** برای ۱۶ ترکیب endian/امضا؛ بخش CAN از runner Core آزمایشی **81/0**؛ UI استخراج‌شده با fake **9/0**. اجرای استاتیک کامل روی snapshot پیش از multiplex، commit `0fc6560`، **469/469** بود و برای snapshot جدید نیازمند اجرای مجدد است.
 
 کل Core در محیط مصنوعی Linux/.NET Core 3.1، با مسیر شرطی `NET10_0_OR_GREATER` و stub برای WMI کامپایل شد. runner موقت با حذف تست SCPI/TCP و skip بومی FFTA و ScriptHost، **3459 پاس / 2 شکست** داد؛ دو شکست مربوط به fixtureهای مسیر ویندوز در لینوکس‌اند (رد `D:\\...` توسط `Path.IsPathRooted` و برداشت `Path.GetFileName` از backslash در header notebook). اجرای بدون حذف TCP در `TcpListener.Stop` متوقف ماند؛ یک برنامهٔ مستقل با listener خام نیز در همان runtime همان گیر را داشت. این بررسی‌ها build واقعی .NET Framework/Windows، WPF، تست کامل self-test ویندوز، ARM یا برد نیستند.
+
+
+---
+
+## تکمیل شواهد — ۲۰۲۶-۱۰-۲۷ — snapshot پس از CAN multiplex
+
+**static:** اجرای کامل `tools/static_checks.py` روی snapshot `8765448` با exit 0 و **469/469** پایان یافت؛ خروجی 469 ردیف PASS و صفر FAIL داشت. این اجرا پس از commitهای CAN بود. `57533ed` پس از آن فقط helper و مستند compiler probe را اضافه کرد؛ ادعای اجرای کامل static روی commitهای بعدی نمی‌شود. وضعیت commit/push را از git بخوانید.
+
+**compile و مرز آن:** با referenceهای net472 تولیدشده در `mono/reference-assemblies` و Roslyn ‏2.3.2 روی .NET Core ‏3.1.23، کد Framework شامل ScriptHost و SelfTest برای Core ‏253 فایل، Transport ‏15، Licensing ‏4 و runner ‏1 فایل type-check/compile شد. فایل‌های حاصل اجرا نشدند؛ این MSBuild یا Windows/WPF نیست. ابزار و مراحل در [`NET472_COMPILE_PROBE.md`](NET472_COMPILE_PROBE.md) ثبت شده‌اند؛ خروجی با مسیر دارای فاصله موفق شد و fake compiler بدون binary با exit 1 رد شد.
+
+**تکمیل مستقل:** oracle موقت selector در عرض‌های 1–64، دو ترتیب endian و دو نوع signed/unsigned، **510 مرز، 128 selector منفی و 2 سرریزِ صریح** را پاس کرد؛ این ad-hoc است، نه جای oracle قابل‌بازتولید cantools. probe بازکامپایل‌شدهٔ pyramid از snapshot کد: **11000 range / 241872 bucket** و exhaustive **801856 range / 4184222 bucket** گذشت. `firmware/enf/tests/run.sh` پس از push کد: firmware عادی و sanitizer هرکدام **270/270**، FFTA هر backend **27/27**، port stub عادی و sanitizer هرکدام **187/187**؛ host stub است، نه ARM/برد.
+
+**بعدی و پذیرش:** Windows/WPF، full self-test ویندوز، ARM/برد، integration واقعی pyramid و باقی فازهای ۳–۴ همچنان بازند. SPI فرکانس بالا مطابق دستور کاربر منتظر گزارش دیگر ایجنت‌هاست و سد این مرحله نیست. SciChart حفظ می‌شود و فاز ۵ تا پذیرش فازهای قبلی آغاز نمی‌شود.
