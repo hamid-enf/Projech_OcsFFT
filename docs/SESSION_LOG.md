@@ -6,15 +6,16 @@
 
 ---
 
-## Current status (read this first)
+## Current status (read this first — updated 2026-10-27)
 
 | | |
 | --- | --- |
-| **Branch** | `arena/01a0aa09-projech-ocsfft` (pushed to origin) |
-| **Phase** | **HARDWARE EPOCH P1 🔶 the ADC engine BUILT (R246, mirror-first): port engine self-contained (ADC1 PA3/INP15 · TIM6-paced · DMA1_S1 ring 16384 · 30 MHz kernel · ceiling 1.6 MS/s) + library hooks + twin/host-C/stub/benchsim all green — awaiting the `-p1a` flash (which also carries the R245a pack_pos fix; 3 runs on one boot = the proof)** · P0 ✅ closed on the board (12/12 across boots) · machine run 2590/0 ✅ PAID · software 0–6 ✅ · 10 licensing pending ENF |
-| **What's next** | ENF: the `-p1a` flash (pull → replace `firmware/enf/` → main.c version `enf-hw 0.1.0-p1a`, prints stay) → **3 consecutive bench runs on one boot** (expect 12/12 ×3; samples are now whatever PA3 sees — jumper a voltage for the first real analog) → the 1 MHz acceptance run. Then the C# scope wiring. Owed: MANUAL_TESTS rows 171-187. |
-| **Blockers** | None. Sandbox cannot build .NET — user's VS2022 is the build environment (procedure: pull → reopen → rebuild; `sync-workspace.bat` if VS acts stale; zombie MSBuild lock → close VS, `taskkill /F /IM MSBuild.exe`, Clean, Rebuild per BUILD.md). |
-| **How to build** | Open `OcsFFT_Solution/OcsFFT.sln` in VS2022 → no NuGet restore needed → F5. Details: [`BUILD.md`](BUILD.md) |
+| **Branch** | `arena/ffea5d39-projech-ocsfft` — active and pushed to origin; code baseline `186329c`, plus the current docs-only handoff refresh on this same branch. Never switch to or push another branch. |
+| **Current work** | R193/R194 Logic Analyzer frequency/diagnostics/SPI/decoder-overlay round. R194's synthetic 250 kHz SPI checks span 1 MS/s and 2 MS/s; decoder bit guides are being extended only from exact protocol timing. |
+| **What's next** | User: Windows VS2022 Rebuild + full self-test after `10d66bf` and `186329c`; then manually inspect Logic Analyzer checkboxes/word spans/bit cells, frequency at non-integer samples per cycle, and if possible provide a raw hardware SPI capture with full settings. Exact checklist: [`MANUAL_TESTS.md`](MANUAL_TESTS.md) and [`TEST_QUEUE.md`](TEST_QUEUE.md). |
+| **Blockers / open risks** | The prior reported self-test was 3489 pass / 1 failure; its printable-byte expectation was fixed in `10d66bf`, but rerun is unconfirmed. `186329c` adds two further checks, so take the count from the actual run. No build/runtime confirmation after `186329c`. Real-hardware SPI cause and any acquisition loss remain unknown. Several decoders still lack exact `BitAnnotations`; never synthesize cells by dividing word spans. |
+| **Build / truth rule** | This Linux agent has no `dotnet`, `msbuild`, or `csc`; user VS2022 is the build environment. Mirrors/static checks do not prove WPF runtime, decoder correctness on hardware, or lossless capture. See [`BUILD.md`](BUILD.md). |
+| **Authoritative handoff** | [`NEXT_AGENT_HANDOFF_2026-10-27.md`](NEXT_AGENT_HANDOFF_2026-10-27.md) — current scope, commits, known results, open issues, and a ready-to-paste next-agent prompt. |
 
 ---
 
@@ -8511,3 +8512,17 @@ are one law.
 
 **Batteries.** mirror_r174_9 **5/5** · static check clean · verify_checkout
 CURRENT.
+
+---
+
+## Session 3.251 — 2026-10-27 — R193/R194 Logic Analyzer follow-up and handoff
+
+**Branch / code state.** Work continued only on `arena/ffea5d39-projech-ocsfft`. Commits `65096c0` (CS0023 hover-label fix), `10d66bf` (SPI printable-suffix self-test expectation) and `186329c` (decoder guide controls and exact UART/I2C-family timing) are on the branch and pushed. `10d66bf` corrected the user's reported 3489-pass/1-fail self-test expectation (`0x3C` displays with printable suffix `'<';`); the user has not yet confirmed a rerun.
+
+**Implemented.** Logic Analyzer exposes default-on `Word spans`, `Dashed bit grid` and `0/1 bit values`; word annotations remain per decoder and use their mapped lanes. Bit guides stay in the separate `DecoderResult.BitAnnotations` stream. Exact timing support now exists for SPI, UART, Modbus RTU/ASCII, LIN, I2C and SMBus. UART-family cells follow configured baud/data/parity/stop timing; I2C data cells follow detected SCL rising edges and render on SDA. The old XML documentation immediately before `SetDecoderBands` is restored. Two regression assertions cover UART and I2C bit labels/timing.
+
+**Important limitation.** The other decoders have not all been audited or given bit-cell timing. Until their real protocol boundaries and tests exist, show their word spans only—never subdivide a word annotation by guess. Mapping, visual behavior, and the full set of checkboxes have not yet been built or visually verified on Windows.
+
+**Validation / evidence.** `mirror_r193_acquisition_quality_and_la_chart.py` PASS; XAML XML parse PASS; `git diff --check` PASS. These are static checks only. The sandbox has no .NET compiler, so neither WPF build nor C# self-test ran. `186329c` adds two self-test checks; read the actual console count rather than relying on the old number. Hardware SPI/capture loss remains undiagnosed; telemetry and mirrors do not prove lossless capture.
+
+**Next.** Pull the active branch, Rebuild in VS2022, run the full self-test, report the actual total/failure block, then follow the top card in `MANUAL_TESTS.md`: inspect guides and frequency readout, and provide raw capture/settings if hardware SPI still differs. Continue other decoder timing only one protocol at a time with exact boundaries and regressions. Full handoff/pasteable prompt: [`NEXT_AGENT_HANDOFF_2026-10-27.md`](NEXT_AGENT_HANDOFF_2026-10-27.md).

@@ -15,17 +15,17 @@
 | 1 | Serial console (C# port of the Python app) | 🔶 code complete — **awaiting acceptance test on hardware** ([checklist](docs/phases/PHASE1_REPORT.md)) |
 | 2 | SciChart deep-dive + competitor research | ✅ done (SciChart v8 integrated; five competitor scans in `docs/research/`) |
 | 3–5 | Oscilloscope → FFT analyzer → signal lab/logic → the analyzer packs | ✅ software delivered — stages 3.7–3.9 · 4.3 · 5.2–5.5, the 22-instrument workbench (details: [`docs/ROADMAP.md`](docs/ROADMAP.md)) |
-| 6 | High-speed transports (the hardware epoch: STM32H7 + real AFE) | 🔶 P0 ✅ closed on the board (protocol bench 12/12 across boots, µs-clock 1.00×, link 100M); ADC engine (P1) next |
+| 6 | High-speed transports (STM32H7 + real AFE) | 🔶 Firmware/host acquisition stack is present; P0 was historically reported 12/12 on-board. Real-rate capture integrity and the current high-rate SPI behavior still require raw-capture/bench confirmation; software counters are not proof of losslessness. |
 | 7 | Licensing activation | ⬜ model decision pending (the `OcsFFT.Licensing` engine is wired) |
 
-Full roadmap: [`docs/ROADMAP.md`](docs/ROADMAP.md) · Continuity log: [`docs/SESSION_LOG.md`](docs/SESSION_LOG.md)
+Full roadmap: [`docs/ROADMAP.md`](docs/ROADMAP.md) · Continuity log: [`docs/SESSION_LOG.md`](docs/SESSION_LOG.md) · Current agent handoff (2026-10-27): [`docs/NEXT_AGENT_HANDOFF_2026-10-27.md`](docs/NEXT_AGENT_HANDOFF_2026-10-27.md)
 
 ## Build (Windows / VS2022)
 
 ```text
 1. Open OcsFFT_Solution/OcsFFT.sln     (no NuGet restore needed — zero packages)
 2. F5                                    → Enf.OcsFFT.App.exe
-3. tests/run-tests.bat                   → core test suite (2159 checks + the licensing/transport integration tests)
+3. tests/run-tests.bat                   → run the current Core/integration self-tests; record the actual pass/fail count from this checkout (the count changes over time)
 ```
 
 Details & troubleshooting: [`docs/BUILD.md`](docs/BUILD.md)

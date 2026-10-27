@@ -1,0 +1,82 @@
+# انتقال کار به ایجنت بعدی — 2026-10-27
+
+> این سند خلاصهٔ معتبرِ وضعیت همین شاخه در زمان بستن سشن است. تاریخچهٔ قدیمی در `docs/SESSION_LOG.md` و برنامهٔ کلی در `docs/ROADMAP.md` باقی است؛ برای تصمیم‌های جاری، این سند و کارت تازهٔ `docs/MANUAL_TESTS.md` را مقدم بدانید.
+
+## 1) نقطهٔ شروع قطعی
+
+- مخزن: `hamid-enf/Projech_OcsFFT`
+- شاخهٔ فعال و مجاز: `arena/ffea5d39-projech-ocsfft`؛ شاخهٔ `main` را تغییر ندهید.
+- baseline کد این handoff: `186329c24cf2ecc3b5ad7e99eeeecb0a542a773f` (`Add protocol-aware Logic Analyzer bit guides`). این سند و گزارش‌های همراه به‌صورت docs-only روی همان شاخه افزوده می‌شوند؛ commit جاری را از `git log -1` بخوانید.
+- تاریخ: 2026-10-27. زبان پاسخ و اسناد کاربر: فارسی؛ عبری ننویسید.
+- کاربر build و self-test ویندوز را اجرا می‌کند. این محیط `dotnet`، `msbuild` و `csc` ندارد؛ build یا قبولی self-test را بدون گزارش صریح کاربر اعلام نکنید.
+
+## 1a) زمینهٔ کوتاهِ commitهای اخیر شاخه
+
+- `R188b`: ارتقای `MsoSignalPeeler` برای حذف sideband متقارن/interferer (جزئیات کامل در commit/docs تاریخی).
+- `R189/R189a/R189b`: کانال‌های Logic Analyzer، masked RLE و trigger، اصلاح build، و صف encoder زمان‌بندی‌شده با 11 پروتکل.
+- `R190/R191/R192`: preview چرخه/bit در Encoder و طراحی‌های front-end، شماتیک‌ها و chart-restore.
+- `R193`: bounded live decode/chart restore، telemetry نرخ LA، average/sample-rate synchronization، Manchester phase و جداسازی restore چارت‌ها.
+- `R194`: average multi-cycle frequency + synthetic fast-SPI، SPI bit-cell annotations، fix خطای tooltip و self-test suffix.
+- این فهرست زمینه است، نه گزارش قبولی end-to-end؛ هر acceptance باید از build/run واقعی بیاید.
+
+## 2) هدف جاری کاربر
+
+راهنمای بصری Logic Analyzer را به‌صورت مشابه Encoder تکمیل کنید: باندهای word/byte، مرزهای خط‌چین bit-cell، مقدارهای 0/1 و mapping درست به lane/pin هر نمونهٔ decoder. هر مرز و bit-cell باید از timing معتبر همان پروتکل بیاید؛ تقسیم یکنواخت span یک annotation یا حدس از طول word ممنوع است. هم‌زمان سه موضوع را دنبال کنید: اندازه‌گیری فرکانس، تنظیمات/دیکد SPI و مرزهای bit. telemetry یا آینهٔ نرم‌افزاری به‌تنهایی اثبات صحت capture سخت‌افزاری نیست.
+
+## 3) وضعیت پیاده‌سازی فعلی
+
+### انجام‌شده در `186329c`
+
+- `LogicAnalyzerWindow.xaml`: سه گزینهٔ `Word spans`، `Dashed bit grid` و `0/1 bit values`؛ هر سه به‌طور پیش‌فرض روشن‌اند.
+- `LogicAnalyzerWindow.xaml.cs` و `DigitalLaneChart.xaml.cs`: اتصال گزینه‌ها به chart، تفکیک `LaneBand.IsBitCell`، نمایش/مخفی‌کردن باندها و labelها، و خطوط مرزی خط‌چین کم‌رنگ‌تر برای bit-cell. باندهای word از annotationهای decoderها می‌آیند و lane از `annotation.Lane` گرفته می‌شود.
+- `DecoderResult.BitAnnotations` از word annotations جدا مانده تا تعداد/معنای ردیف‌های جدول تغییر نکند.
+- Bit-cell دقیق فعلاً برای SPI، UART، Modbus RTU/ASCII، LIN، I2C و SMBus تولید می‌شود. UART-family از تنظیمات واقعی baud/data/parity/stop و byte engine مشترک استفاده می‌کند؛ I2C از لبه‌های واقعی SCL استفاده می‌کند و باند روی SDA قرار می‌گیرد. SPI timing موجود از مسیر قبلی حفظ شده است.
+- برای decoderهای دیگر هنوز پوشش bit-cell اثبات/تکمیل نشده است (از جمله CAN/CAN FD، DMX، I2S، JTAG، Manchester، NEC IR، OneWire، Parallel Bus و PS/2). فعلاً word span عمومی است؛ برای این decoderها bit boundaries نسازید مگر timing معتبر و regression test به دست آید.
+- self-testهای UART و I2C برای label/timing دقیق اضافه شده‌اند؛ اجرای C# آن‌ها هنوز گزارش نشده است.
+- توضیح XML اصلی پیش از `DigitalLaneChart.SetDecoderBands` بازگردانده شده است.
+
+### پیشرفت مرتبط R193/R194 که باید حفظ شود
+
+- R193 به Logic Analyzer اندازه‌گیری میانگین چند سیکل و diagnostics نرخ/داده اضافه کرد؛ mirrorهای قبلی ابزار نمونه‌گیری دوره‌ای نشان می‌دهند که مثلاً در 10 MS/s، دوره‌های 16/17/17 نمونه میانگین 600 kHz می‌دهند، درحالی‌که اندازه‌گیری تک‌دوره‌ای می‌تواند 625 kHz یا 588.235 kHz نشان دهد.
+- R194 مسیر fast-SPI مصنوعی 250 kHz را در 1 MS/s و 2 MS/s با 2/4 نمونه به‌ازای هر سیکل بررسی می‌کند و SPI bit-cell annotation را اضافه کرده است.
+- کاربر قبلاً 3489 پاس و 1 شکست گزارش کرد؛ هر دو نرخ 2 ردیف دادند. شکست assertion بود: MISO printable byte به صورت `0x3C '<'` چاپ می‌شود. انتظار در `10d66bf` اصلاح شد، اما اجرای مجدد کاربر پس از آن هنوز تأیید نشده است.
+- build ویندوز قبلی در `DigitalLaneChart.xaml.cs` با `CS0023` شکست خورد؛ `+` اضافی در `65096c0` اصلاح شد. build پس از آن و پس از `186329c` هنوز تأیید نشده است.
+- علت رفتار SPI روی سخت‌افزار واقعی، نرخ‌های بالا یا احتمال از دست رفتن نمونه‌ها معلوم نیست. برای بررسی لازم است capture خام، sample rate گزارش‌شده، SCLK/CS، lane mapping، CPOL/CPHA، word bits و diagnostics همان run دریافت شود.
+- R186 در firmware/host شامل double-buffer DMA و buffering است؛ این طراحی به‌تنهایی تضمین نمی‌کند که روی سخت‌افزار هیچ نمونه‌ای از دست نرود. اثبات باید از bench/capture خام و شمارنده‌های قابل‌مقایسه بیاید.
+
+## 4) اعتبارسنجی انجام‌شده و انجام‌نشده
+
+در sandbox، برای commit کد:
+
+- `python3 tools/mirrors/mirror_r193_acquisition_quality_and_la_chart.py` — PASS (آینهٔ static؛ runtime/C# را اثبات نمی‌کند).
+- XML parse برای `LogicAnalyzerWindow.xaml` — PASS.
+- `git diff --check` — PASS.
+- build کامل WPF و C# self-test — اجرا نشده؛ ابزار .NET حاضر نیست.
+- UI و capture سخت‌افزاری — تأیید نشده.
+
+از کاربر بخواهید ابتدا `git pull` کند، در VS2022 فایل `OcsFFT_Solution/OcsFFT.sln` را Rebuild کند، سپس self-test کامل را اجرا و شمار کل/شکست‌ها یا فقط بلوک `FAILURES` را بفرستد. چون در `186329c` دو assertion جدید اضافه شده، تعداد نهایی را حدس نزنید؛ عدد واقعی کنسول را ثبت کنید.
+
+## 5) شروع پیشنهادی برای ایجنت بعدی
+
+1. پیش از هر تغییر `git status --short --branch` و `git log -5 --oneline` را بررسی کنید؛ ابتدا این سند، `docs/SESSION_LOG.md`, `docs/TEST_QUEUE.md`, `docs/MANUAL_TESTS.md` و `docs/ROADMAP.md` بخوانید.
+2. اگر کاربر build/self-test ویندوز فرستاده، اول failure block را دقیق triage کنید؛ build را خودتان ادعا نکنید. خطای `CS0023` قدیمی در commit `65096c0` اصلاح شده، پس اگر بازگشت باید بررسی شود که checkout واقعاً روی commit جدید است.
+3. ادامهٔ bit-cell coverage را decoder به decoder انجام دهید: timing source واقعی را پیدا کنید، pin/lane mapping را بررسی کنید، تست‌های timing و label اضافه کنید، سپس فقط mirrorهای مرتبط را اجرا کنید. برای decoder بدون edge/sample boundaries معتبر، فقط word span باقی بماند.
+4. فرکانس: مقدار average را با محاسبهٔ دستی چند دوره‌ای بسنجید و یک دوره را با میانگین اشتباه نگیرید. نرخ اکتساب نرم‌افزار را مدرک صحت سخت‌افزار نخوانید.
+5. SPI واقعی: در صورت امکان capture خام/فایل و تنظیمات دقیق بگیرید؛ پیش از تغییر تنظیمات یا الگوریتم، نرخ SCLK، تعداد نمونه در هر سیکل، CS، polarity/phase، pin map و chunk boundaries را مستند کنید.
+6. فقط روی `arena/ffea5d39-projech-ocsfft` کار کنید. پیش از staging/commit/push diff مربوط را جداگانه مرور کنید؛ reset/checkout و `git add -A` یا staging کلی نکنید. اگر push لازم شد، فقط `git push origin arena/ffea5d39-projech-ocsfft`.
+
+## 6) پرامپت آماده برای سشن بعدی
+
+```text
+ادامهٔ کار را از docs/NEXT_AGENT_HANDOFF_2026-10-27.md آغاز کن و حتماً docs/SESSION_LOG.md، docs/TEST_QUEUE.md، docs/MANUAL_TESTS.md و docs/ROADMAP.md را هم بخوان. فقط روی شاخهٔ arena/ffea5d39-projech-ocsfft کار کن؛ main را تغییر نده.
+
+کار جاری: تکمیل راهنمای Logic Analyzer (word spans، bit boundaries خط‌چین، مقدار 0/1 و mapping به lane/pin decoderها) با timing واقعی هر پروتکل. هیچ bit-cell را با تقسیم حدسی span annotation تولید نکن. در commit 186329c گزینه‌های UI اضافه شده و timing-based BitAnnotations برای SPI، UART، Modbus، LIN، I2C و SMBus وجود دارد؛ سایر decoderها هنوز باید audit شوند. اول وضعیت build/self-test ویندوز را از من بپرس/بررسی کن و failure را دقیق رفع کن؛ این sandbox dotnet ندارد، پس build را ادعا نکن.
+
+هم‌زمان این سه محور را نگه دار: (1) frequency measurement در نرخ‌های غیرصحیح نمونه‌برسیکل—average چند سیکل را از عدد تک‌دوره‌ای جدا کن؛ (2) تنظیمات و دیکد SPI—علت مسئلهٔ سخت‌افزار واقعی هنوز نامشخص است و باید برای triage capture خام و تنظیمات کامل بگیری؛ (3) مرزهای bit—فقط timing معتبر پروتکل. telemetry/mirror را اثبات صحت capture نخوان. R194 در 10d66bf assertion printable suffix را اصلاح کرده، اما self-test پس از آن هنوز از طرف من تأیید نشده؛ 186329c دو assertion جدید UART/I2C دارد، پس count را حدس نزن.
+
+ابتدا git status/log و diff را بررسی کن؛ تغییرها را کوچک و پروتکل‌محور نگه دار، self-test و mirror مرتبط اضافه/اجرا کن، محدودیت build را شفاف بنویس. قبل از commit/push فایل‌های مربوط را جداگانه مرور و فقط همان‌ها را stage کن؛ reset/checkout و git add -A نکن. پاسخ و گزارش فارسی باشد، عبری ننویس.
+```
+
+## 7) نکته دربارهٔ اسناد قدیمی
+
+`Agent_reports*`, `ReportClaude*`, `MyResponsev.txt` و گزارش‌های بنچ R282 فایل‌های تاریخی/خام‌اند؛ آن‌ها را بازنویسی نکنید و محتوای قدیمی را به‌عنوان وضعیت امروز تکرار نکنید. این سند به‌همراه Session Log، Roadmap، Task Ledger، Test Queue و Manual Test Card نقطهٔ ورود فعلی است.
