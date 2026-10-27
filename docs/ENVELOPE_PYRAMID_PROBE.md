@@ -36,12 +36,16 @@ With a .NET 10 SDK, from the repository root:
 
 ```text
 dotnet run --project tools/EnvelopePyramidProbe -c Release
+dotnet run --project tools/EnvelopePyramidProbe -c Release -- --exhaustive
 dotnet run --project tools/EnvelopePyramidProbe -c Release -- --benchmark
 ```
 
 The first command runs 11,000 seeded randomized viewports against an
 independent direct-scan oracle (including non-finite samples and snapshot
-ownership). The optional benchmark allocates at least 506 MB, plus runtime/GC
+ownership). `--exhaustive` additionally enumerates every half-open range for
+source sizes 0–65 and every budget 1–16 against a direct scan; locally this
+passed **801,856 ranges / 4,184,222 buckets**. The optional benchmark allocates
+at least 506 MB, plus runtime/GC
 and existing process memory; ensure enough RAM. It builds 5M and 50M arrays,
 checks preservation of isolated impulses, warms the queries, then measures
 2,000 near-full and 0.1%-zoom viewports per size, plus a span sweep at 5M.

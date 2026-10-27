@@ -75,6 +75,55 @@ internal static class EnvelopePyramidProbe
         Console.WriteLine("ORACLE ranges=11000 buckets=" + checkedBuckets + " PASSED");
     }
 
+    private static void CheckExhaustive()
+    {
+        long ranges = 0, buckets = 0;
+        var output = new EnvelopeBucket[16];
+        for (int n = 0; n <= 65; n++)
+        {
+            var source = new double[n];
+            for (int i = 0; i < n; i++)
+                source[i] = i % 13 == 0 ? double.NaN
+                    : i % 17 == 0 ? double.PositiveInfinity
+                    : i % 19 == 0 ? double.NegativeInfinity : (i % 7) - 4;
+            EnvelopePyramid pyramid = EnvelopePyramid.BuildBorrowed(source);
+            for (int from = 0; from <= n; from++)
+            for (int to = from; to <= n; to++)
+            for (int budget = 1; budget <= 16; budget++)
+            {
+                int written = pyramid.FillBuckets(from, to, budget, output);
+                int next = from;
+                if (written > budget || (from == to && written != 0)
+                    || (from != to && written == 0))
+                    throw new InvalidOperationException("Invalid exhaustive bucket count.");
+                for (int j = 0; j < written; j++)
+                {
+                    EnvelopeBucket item = output[j];
+                    if (item.StartIndex != next || item.EndExclusive <= next || item.EndExclusive > to)
+                        throw new InvalidOperationException("Exhaustive range is not partitioned exactly.");
+                    next = item.EndExclusive;
+                    double lo = double.PositiveInfinity, hi = double.NegativeInfinity;
+                    bool any = false, hole = false;
+                    for (int i = item.StartIndex; i < item.EndExclusive; i++)
+                    {
+                        double value = source[i];
+                        if (double.IsNaN(value) || double.IsInfinity(value)) { hole = true; continue; }
+                        if (!any || value < lo) lo = value;
+                        if (!any || value > hi) hi = value;
+                        any = true;
+                    }
+                    if (!any) { lo = double.NaN; hi = double.NaN; }
+                    if (!EqualOrNaN(lo, item.Minimum) || !EqualOrNaN(hi, item.Maximum) || hole != item.HasGap)
+                        throw new InvalidOperationException("Exhaustive extrema/gap mismatch.");
+                    buckets++;
+                }
+                if (next != to) throw new InvalidOperationException("Exhaustive range coverage is incomplete.");
+                ranges++;
+            }
+        }
+        Console.WriteLine("EXHAUSTIVE ranges=" + ranges + " buckets=" + buckets + " PASSED");
+    }
+
     private static void Measure(EnvelopePyramid pyramid, int n, int[] starts, int[] ends,
         EnvelopeBucket[] output, string label)
     {
@@ -138,21 +187,25 @@ internal static class EnvelopePyramidProbe
     private static int Main(string[] args)
     {
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-        if (args.Length > 1 || (args.Length == 1 && args[0] != "--benchmark"))
+        if (args.Length > 1 || (args.Length == 1 && args[0] != "--benchmark" && args[0] != "--exhaustive"))
         {
-            Console.Error.WriteLine("Usage: EnvelopePyramidProbe [--benchmark]");
+            Console.Error.WriteLine("Usage: EnvelopePyramidProbe [--benchmark|--exhaustive]");
             return 2;
         }
         Console.WriteLine("Runtime: " + RuntimeInformation.FrameworkDescription
             + "; process: " + RuntimeInformation.ProcessArchitecture);
         CheckOracle();
-        if (args.Length == 1)
+        if (args.Length == 1 && args[0] == "--benchmark")
         {
             foreach (int n in new[] { 5000000, 50000000 }) Benchmark(n);
         }
+        else if (args.Length == 1 && args[0] == "--exhaustive")
+        {
+            CheckExhaustive();
+        }
         else
         {
-            Console.WriteLine("Pass --benchmark to measure 5M and 50M samples; this allocates at least 506 MB.");
+            Console.WriteLine("Pass --exhaustive for all small ranges, or --benchmark for 5M/50M samples (at least 506 MB).");
         }
         return 0;
     }
