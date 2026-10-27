@@ -54,14 +54,19 @@ def main():
     for token in (" request ", " / timer ", "host RX", "LatestContiguous(4096)", "stream drops", "ring evicted", "enabled lanes identical"):
         assert token in ui, token
     assert "samplesPerClock < 8.0" in spi and "8 or more are recommended" in spi
+    assert "MaxBitCellAnnotationsPerLane" in spi and "result.BitAnnotations.Add" in spi
     assert "R193: SPI sample-quality warning" in tests
     assert "R194: 250 kHz SPI decodes identically at 1 MS/s and 2 MS/s" in tests
+    assert "SPI bit-cell bands carry bit index/value" in tests
     assert "halfPeriodSamples = 5" in tests
+    assert "annotation.Track" in ui and "result.BitAnnotations" in ui
 
     for token in ("TryMeasureAverageCycles", "f avg ", "single-cycle bin ~", "public readonly int Track", "_decoderTrackSlots", "DrawDecoderBoundaries",
                   "StrokeDashArray = new DoubleCollection { 3.0, 2.0 }", "labelMinPx", "rowPixels >= 11.0"):
         assert token in chart, token
-    assert "isError, bandTrack, decoder.Name" in ui
+    assert "isError, bandTrack * 2 + annotation.Track" in ui
+    assert "bandTrack * 2 + 1" in ui
+    assert "bitBands.Count >= 8192" in ui and "allBands.Add(bitBands[i])" in ui
     assert "source + (band.IsError ? \"ERR: \" : \"\") + band.Label" in chart
     print("R193 acquisition/chart mirror: opt-in overlays, 4x/8x SPI advisory, RX/drop counters, single/dual decoder tracks PASS")
 

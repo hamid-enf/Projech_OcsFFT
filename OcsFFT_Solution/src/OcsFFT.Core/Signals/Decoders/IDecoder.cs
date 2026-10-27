@@ -157,12 +157,21 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         public readonly double EndSeconds;
         public readonly int Lane;
         public readonly string Label;
+        /// <summary>Optional annotation subtrack on the lane (0 = data words,
+        /// 1 = finer bit cells). The chart keeps overlapping levels readable.</summary>
+        public readonly int Track;
         public DecoderAnnotation(double startSeconds, double endSeconds, int lane, string label)
+            : this(startSeconds, endSeconds, lane, label, 0)
+        {
+        }
+        public DecoderAnnotation(double startSeconds, double endSeconds, int lane,
+            string label, int track)
         {
             StartSeconds = startSeconds;
             EndSeconds = endSeconds;
             Lane = lane;
             Label = label ?? "";
+            Track = Math.Max(0, track);
         }
     }
 
@@ -171,6 +180,9 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
     {
         public readonly List<DecoderRow> Rows = new List<DecoderRow>();
         public readonly List<DecoderAnnotation> Annotations = new List<DecoderAnnotation>();
+        /// <summary>Optional fine-grained bit-cell overlays, kept separate so
+        /// protocol word annotation counts and table semantics remain unchanged.</summary>
+        public readonly List<DecoderAnnotation> BitAnnotations = new List<DecoderAnnotation>();
         /// <summary>R104 (S17b-03, his V2 audit): advisory, decode-surviving
         /// notices — the CPOL idle mismatch. Unlike Error, the rows are
         /// still honest work: the decode runs, the notice is NAMED, and

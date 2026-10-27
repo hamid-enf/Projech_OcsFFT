@@ -11377,6 +11377,16 @@ namespace Enf.OcsFFT.Core
                 && at2Ms.Rows[1].Text == at1Ms.Rows[1].Text && !highRateWarning,
                 "R194: 250 kHz SPI decodes identically at 1 MS/s and 2 MS/s (4 vs 8 samples/clock)",
                 at2Ms.Error ?? ("1 MS/s rows=" + at1Ms.Rows.Count + ", 2 MS/s rows=" + at2Ms.Rows.Count));
+            SelfTest.Check(at1Ms.BitAnnotations.Count == 16 && at2Ms.BitAnnotations.Count == 16
+                && at1Ms.BitAnnotations[0].Label == "b7=1"
+                && at1Ms.BitAnnotations[0].Lane == 1 && at1Ms.BitAnnotations[0].Track == 1
+                && Math.Abs(at1Ms.BitAnnotations[0].StartSeconds
+                    - at2Ms.BitAnnotations[0].StartSeconds) < 1e-12
+                && Math.Abs(at1Ms.BitAnnotations[0].EndSeconds
+                    - at2Ms.BitAnnotations[0].EndSeconds) < 1e-12,
+                "R194: SPI bit-cell bands carry bit index/value on a separate track with rate-invariant timing",
+                "1 MS/s=" + at1Ms.BitAnnotations.Count + " bit cells; 2 MS/s="
+                    + at2Ms.BitAnnotations.Count + " bit cells");
 
             // ---- R81 (S17a4-01, his V2 audit): the row's OWN lane --------
             // Full-duplex SPI decodes MOSI and MISO at the SAME

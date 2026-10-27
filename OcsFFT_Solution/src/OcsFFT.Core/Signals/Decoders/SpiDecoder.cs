@@ -280,6 +280,19 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             return value == 0 || value == 1;
         }
 
+        private const int MaxBitCellAnnotationsPerLane = 8192;
+
+        private static void AddBitCellAnnotation(DecoderResult result, int lane, int startSample,
+            int endSample, int bitIndex, int bitValue, double sampleRate, ref int added)
+        {
+            if (added >= MaxBitCellAnnotationsPerLane || endSample <= startSample) return;
+            string label = "b" + bitIndex.ToString(CultureInfo.InvariantCulture) + "="
+                + bitValue.ToString(CultureInfo.InvariantCulture);
+            result.BitAnnotations.Add(new DecoderAnnotation(startSample / sampleRate,
+                endSample / sampleRate, lane, label, 1));
+            added++;
+        }
+
         /// <summary>Decode one data lane (the mirror64 algorithm, R104-trued:
         /// deselection resets the partial AT THE SAMPLE, and the CS polarity
         /// and the word size ride the options).</summary>
@@ -293,6 +306,11 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             int bitCount = 0;
             int value = 0;
             int start = 0;
+            int pendingBitStart = -1;
+            int pendingBitIndex = 0;
+            int pendingBitValue = 0;
+            int lastBitPeriod = 0;
+            int bitAnnotationsAdded = 0;
 
             for (int i = 1; i < n; i++)
             {
@@ -306,6 +324,12 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 // inactive.
                 if (cs != null && capture.Level(cs.Value, i) != csActive)
                 {
+                    if (pendingBitStart >= 0 && i > pendingBitStart)
+                    {
+                        AddBitCellAnnotation(result, lane, pendingBitStart, i,
+                            pendingBitIndex, pendingBitValue, fs, ref bitAnnotationsAdded);
+                        pendingBitStart = -1;
+                    }
                     bitCount = 0;   // deselected: drop the partial
                     value = 0;
                     continue;
@@ -317,8 +341,17 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 bool trailing = cpol == 0 ? falling : rising;
                 if (!(cpha == 0 ? leading : trailing)) continue;
 
+                if (pendingBitStart >= 0)
+                {
+                    lastBitPeriod = i - pendingBitStart;
+                    AddBitCellAnnotation(result, lane, pendingBitStart, i,
+                        pendingBitIndex, pendingBitValue, fs, ref bitAnnotationsAdded);
+                }
                 int bit = capture.Level(lane, i);
                 if (bitCount == 0) start = i;
+                pendingBitStart = i;
+                pendingBitIndex = msbFirst ? wordBits - 1 - bitCount : bitCount;
+                pendingBitValue = bit;
                 if (msbFirst)
                 {
                     value = (value << 1) | bit;
@@ -349,6 +382,21 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     bitCount = 0;
                     value = 0;
                 }
+            }
+            // If the capture ends while CS remains active (or CS is unmapped),
+            // close the final visible cell using the measured clock period,
+            // clipped to the retained samples. This avoids a zero-width last bit.
+            if (pendingBitStart >= 0 && lastBitPeriod > 0)
+            {
+                int endSample = Math.Min(n - 1, pendingBitStart + lastBitPeriod);
+                AddBitCellAnnotation(result, lane, pendingBitStart, endSample,
+                    pendingBitIndex, pendingBitValue, fs, ref bitAnnotationsAdded);
+            }
+            if (bitAnnotationsAdded >= MaxBitCellAnnotationsPerLane)
+            {
+                result.Warnings.Add("SPI bit-cell chart guides are capped at "
+                    + MaxBitCellAnnotationsPerLane.ToString(CultureInfo.InvariantCulture)
+                    + " per data lane for responsiveness; decoded words are unaffected.");
             }
         }
     }

@@ -4812,7 +4812,14 @@ namespace Enf.OcsFFT.App.Views
                 shifted.Annotations.Add(new DecoderAnnotation(
                     annotation.StartSeconds + offsetSeconds,
                     annotation.EndSeconds + offsetSeconds,
-                    annotation.Lane, annotation.Label));
+                    annotation.Lane, annotation.Label, annotation.Track));
+            }
+            foreach (DecoderAnnotation annotation in source.BitAnnotations)
+            {
+                shifted.BitAnnotations.Add(new DecoderAnnotation(
+                    annotation.StartSeconds + offsetSeconds,
+                    annotation.EndSeconds + offsetSeconds,
+                    annotation.Lane, annotation.Label, annotation.Track));
             }
             return shifted;
         }
@@ -4856,6 +4863,7 @@ namespace Enf.OcsFFT.App.Views
             _visibleRows.Clear();
             _visibleSources.Clear();
             var allBands = new List<LaneBand>();
+            var bitBands = new List<LaneBand>();
             var timeline = new List<KeyValuePair<string, DecoderResult>>();
             var summary = new StringBuilder();
             int okCount = 0;
@@ -4918,6 +4926,7 @@ namespace Enf.OcsFFT.App.Views
                     {
                         bool clippedLiveRows = result.Rows.Count > LiveDecodeMaxRowsPerInstance;
                         bool clippedLiveBands = result.Annotations.Count > LiveDecodeMaxRowsPerInstance;
+                        bool clippedLiveBits = result.BitAnnotations.Count > LiveDecodeMaxRowsPerInstance;
                         if (clippedLiveRows)
                         {
                             result.Rows.RemoveRange(0, result.Rows.Count - LiveDecodeMaxRowsPerInstance);
@@ -4926,11 +4935,15 @@ namespace Enf.OcsFFT.App.Views
                         {
                             result.Annotations.RemoveRange(0, result.Annotations.Count - LiveDecodeMaxRowsPerInstance);
                         }
-                        if (clippedLiveRows || clippedLiveBands)
+                        if (clippedLiveBits)
+                        {
+                            result.BitAnnotations.RemoveRange(0, result.BitAnnotations.Count - LiveDecodeMaxRowsPerInstance);
+                        }
+                        if (clippedLiveRows || clippedLiveBands || clippedLiveBits)
                         {
                             result.Warnings.Add("Live display kept the newest "
                                 + LiveDecodeMaxRowsPerInstance.ToString(CultureInfo.InvariantCulture)
-                                + " rows/annotations for responsiveness");
+                                + " rows/word/bit annotations for responsiveness");
                         }
                         result = OffsetDecoderResult(result, liveTimeOffset);
                     }
@@ -4986,11 +4999,30 @@ namespace Enf.OcsFFT.App.Views
                     bool isError = annotation.Label == "ERR";
                     allBands.Add(new LaneBand(annotation.Lane, annotation.StartSeconds,
                         annotation.EndSeconds, annotation.Label, isError ? BandErrorColor : color,
-                        isError, bandTrack, decoder.Name + " #" + (bandTrack + 1).ToString(CultureInfo.InvariantCulture)));
+                        isError, bandTrack * 2 + annotation.Track,
+                        decoder.Name + " #" + (bandTrack + 1).ToString(CultureInfo.InvariantCulture)));
+                }
+                foreach (DecoderAnnotation annotation in result.BitAnnotations)
+                {
+                    if (bitBands.Count >= 8192) break;
+                    bitBands.Add(new LaneBand(annotation.Lane, annotation.StartSeconds,
+                        annotation.EndSeconds, annotation.Label, color, false,
+                        bandTrack * 2 + 1,
+                        decoder.Name + " #" + (bandTrack + 1).ToString(CultureInfo.InvariantCulture) + " bits"));
                 }
                 summary.Append(decoder.Name).Append(' ')
                     .Append(result.Rows.Count.ToString("N0", CultureInfo.InvariantCulture))
                     .Append(" rows · ");
+            }
+            // Reserve half the overlay budget for fine SPI bit cells when
+            // present, so long captures cannot let word labels crowd them out.
+            if (bitBands.Count > 0)
+            {
+                if (allBands.Count > 8192)
+                    allBands.RemoveRange(8192, allBands.Count - 8192);
+                int remainingBitBudget = Math.Max(0, 16384 - allBands.Count);
+                int bitsToAdd = Math.Min(remainingBitBudget, bitBands.Count);
+                for (int i = 0; i < bitsToAdd; i++) allBands.Add(bitBands[i]);
             }
             // merge the rows in time order (stable — decode order breaks ties)
             if (_decodeRows.Count > 1)
