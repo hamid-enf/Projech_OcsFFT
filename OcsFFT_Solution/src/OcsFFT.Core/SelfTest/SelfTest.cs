@@ -350,6 +350,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Workbench shell", WorkbenchTests.Run);
             RunCase("UX foundation", UxFoundationTests.Run);
             RunCase("Navigation model", NavigationModelTests.Run);
+            RunCase("Streams/EnvelopePyramid (snapshot index)", EnvelopePyramidTests.Run);
             RunCase("Streams/FrameCodec", FrameCodecTests.Run);
             RunCase("Streams/StreamSimulator", StreamSimulatorTests.Run);
             RunCase("Hardening/soak", SoakTests.Run);
