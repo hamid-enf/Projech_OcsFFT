@@ -49,6 +49,8 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         public const string IrPin = "ir";
         /// <summary>Option: acceptance tolerance in percent (default "25").</summary>
         public const string ToleranceOption = "tolerance";
+        /// <summary>Option: active pulse level, low (usual demodulator) or high (inverted input).</summary>
+        public const string ActiveLevelOption = "active_level";
 
         private const double LeaderUs = 9000.0;
         private const double FspaceUs = 4500.0;
@@ -71,7 +73,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             {
                 return "NEC infrared remote frames on a demodulated line: "
                     + "9 ms leader, 32 pulse-distance bits (addr · !addr · cmd · !cmd, LSB first), "
-                    + "the repeat code, and loud refusals for erratic timings.";
+                    + "the repeat code, selectable active-low/high polarity, and loud refusals for erratic timings.";
             }
         }
         public DecoderPin[] Pins
@@ -105,6 +107,15 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 result.Error = "The tolerance must be a percent in (0, 50].";
                 return result;
             }
+            string activeLevelText = config.Option(ActiveLevelOption, "low");
+            int activeLevel = activeLevelText == "low" ? 0
+                : (activeLevelText == "high" ? 1 : -1);
+            if (activeLevel < 0)
+            {
+                result.Error = "NEC active level must be low or high, got '" + activeLevelText + "'.";
+                return result;
+            }
+
             double fs = capture.SampleRateHz;
             double burstSamples = BurstUs * fs / 1e6;
             if (burstSamples < 4)
@@ -124,7 +135,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             double oneLo = OneUs * (1 - tol), oneHi = OneUs * (1 + tol);
             int rspaceSamples = (int)Math.Round(RspaceUs * fs / 1e6);
 
-            var runs = BuildRuns(capture, ir.Value);
+            var runs = BuildRuns(capture, ir.Value, activeLevel);
             int i = 0;
             while (i < runs.Count)
             {
@@ -261,17 +272,21 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             return result;
         }
 
-        private static List<NecRun> BuildRuns(LogicCapture capture, int lane)
+        private static List<NecRun> BuildRuns(LogicCapture capture, int lane, int activeLevel)
         {
             var runs = new List<NecRun>();
             uint[] words = capture.Words;
             int i = 0;
             while (i < words.Length)
             {
-                int level = (int)((words[i] >> lane) & 1);
+                int raw = (int)((words[i] >> lane) & 1);
+                int level = raw == activeLevel ? 0 : 1; // normalize active pulse to low
                 int j = i;
-                while (j < words.Length && (int)((words[j] >> lane) & 1) == level)
+                while (j < words.Length)
                 {
+                    int currentRaw = (int)((words[j] >> lane) & 1);
+                    int currentLevel = currentRaw == activeLevel ? 0 : 1;
+                    if (currentLevel != level) break;
                     j++;
                 }
                 NecRun run;

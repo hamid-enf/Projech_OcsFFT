@@ -86,7 +86,12 @@ namespace Enf.OcsFFT.App.Views
         private bool _liveStartPending;
         private bool _captureAfterOpen;
         private bool _liveBoardOpening;
-        private int _liveRate = 1000000;   // the default rate; OnRateChanged re-pins it
+        private int _liveRate = 1000000;   // timer rate echoed by the board
+        private int _liveRequestedRate = 1000000;
+        private long _lastLiveDiagMs = -1000;
+        private long _lastLiveDiagTotal;
+        private double _liveMeasuredRxRate;
+        private string _liveLaneEdgeSummary = "";
         private int _liveChunk = 24576;
         private int _liveGroups = LogicLaws.GroupH; // R187: STM32H743 captures Port H only (Port D retired/disabled)
         private int _offlineWideLaneCount;          // >7 only when an explicit external wide file is opened via Open Session
@@ -347,6 +352,7 @@ namespace Enf.OcsFFT.App.Views
 
             UpdateCaptureToggle();
             UpdateDecodePanelToggle();
+            OnToggleDecks(null, new RoutedEventArgs()); // navigator/timeline are opt-in on a fresh window
             ApplyDockWorkspaceMode(0);
             HintText.Text = "build " + BuildInfo.Id
                 + " — pick a source and depth, then Capture.";
@@ -379,6 +385,7 @@ namespace Enf.OcsFFT.App.Views
             I2sFormatCombo.SelectionChanged += OnPageSettingSelected;
             ManchesterConventionCombo.SelectionChanged += OnPageSettingSelected;
             ManchesterStartCombo.SelectionChanged += OnPageSettingSelected;
+            NecActiveLevelCombo.SelectionChanged += OnPageSettingSelected;
             BaudBox.TextChanged += OnPageSettingText;
             LinLengthBox.TextChanged += OnPageSettingText;
             SpiBitsBox.TextChanged += OnPageSettingText;
@@ -390,10 +397,8 @@ namespace Enf.OcsFFT.App.Views
             SmbusPecCheck.Checked += OnPageSettingChanged;
             SmbusPecCheck.Unchecked += OnPageSettingChanged;
 
-            // Markers ON by default — set HERE (never IsChecked="True" in the
-            // XAML: that fires Checked during InitializeComponent, the R59b
-            // lesson). The handler no-ops until a capture exists.
-            MarkerCheck.IsChecked = true;
+            // R193: marker overlays are opt-in; a fresh analyzer opens without
+            // A/B markers, navigator, or event-timeline clutter.
             LaneChart.TimeMarkerMoved += delegate { UpdateMarkerReadout(); };
             // R80: clicking an inline band selects its decode row (and the
             // row-selection handler zooms the chart to that frame).
@@ -553,6 +558,7 @@ namespace Enf.OcsFFT.App.Views
             SmbusPecCheck.Checked += delegate { ScheduleAutoDecode(); };
             SmbusPecCheck.Unchecked += delegate { ScheduleAutoDecode(); };
             NecToleranceBox.TextChanged += delegate { ScheduleAutoDecode(); };
+            NecActiveLevelCombo.SelectionChanged += delegate { ScheduleAutoDecode(); };
             DmxBaudBox.TextChanged += delegate { ScheduleAutoDecode(); };
             FdArbBox.TextChanged += delegate { ScheduleAutoDecode(); };
             FdDataBox.TextChanged += delegate { ScheduleAutoDecode(); };
@@ -3411,12 +3417,17 @@ namespace Enf.OcsFFT.App.Views
             }
             _liveRecord = new LiveRecord(SelectedBudgetBytes());
             _liveClock.Restart();
+            _lastLiveDiagMs = -1000;
+            _lastLiveDiagTotal = 0;
+            _liveMeasuredRxRate = 0.0;
+            _liveLaneEdgeSummary = "";
             _lastLiveDecodeScheduleMs = -500;
             _liveStop = false;
             _liveDirty = false;
             _livePushedSamples = 0;
             _liveRequestedDepth = SelectedDepth();   // R174.1: the depth applies to LIVE too
-            _liveRate = (int)Math.Round(Fs);         // R174.4: so does the rate
+            _liveRequestedRate = (int)Math.Round(Fs);
+            _liveRate = _liveRequestedRate;         // R174.4: so does the rate
             if ((IsMaxPerfActive() || _liveRate > LogicLaws.MaxRateHz) && !board.IsLogicMaxPerfActive)
             {
                 string mpLiveNote;
@@ -3843,32 +3854,101 @@ namespace Enf.OcsFFT.App.Views
             _livePushedSamples = count;
         }
 
+        private void RefreshLiveQualitySnapshot(bool force = false)
+        {
+            if (_liveRecord == null || (!_liveRunning && !force)) return;
+            long now = _liveClock.ElapsedMilliseconds;
+            if (!force && now - _lastLiveDiagMs < 500) return;
+            uint[] tail;
+            long total, ringDropped;
+            lock (_liveGate)
+            {
+                total = _liveRecord.TotalAppendedSamples;
+                ringDropped = _liveRecord.DroppedSamples;
+                tail = _liveRecord.LatestContiguous(4096);
+            }
+            long elapsed = now - _lastLiveDiagMs;
+            if (_lastLiveDiagMs >= 0 && elapsed > 0 && total >= _lastLiveDiagTotal)
+                _liveMeasuredRxRate = (total - _lastLiveDiagTotal) * 1000.0 / elapsed;
+            _lastLiveDiagMs = now;
+            _lastLiveDiagTotal = total;
+
+            int[] edges = tail.Length > 1
+                ? LogicFilter.EdgesOfAll(tail, ChannelCatalog.DigitalInputCount, 0, 0, null)
+                : new int[ChannelCatalog.DigitalInputCount];
+            int laneCount = LogicLaws.LanesFor(_liveGroups);
+            var edgeText = new StringBuilder("last ")
+                .Append(tail.Length.ToString("N0", CultureInfo.InvariantCulture)).Append(" samples: ");
+            bool anyEdge = false;
+            int enabledLanes = 0;
+            int referenceLane = -1;
+            bool allEnabledLanesIdentical = true;
+            for (int lane = 0; lane < laneCount && lane < _laneOn.Length; lane++)
+            {
+                if (!_laneOn[lane]) continue;
+                enabledLanes++;
+                if (referenceLane < 0) referenceLane = lane;
+                else
+                {
+                    for (int sample = 0; sample < tail.Length; sample++)
+                    {
+                        if (((tail[sample] >> referenceLane) & 1u) != ((tail[sample] >> lane) & 1u))
+                        {
+                            allEnabledLanesIdentical = false;
+                            break;
+                        }
+                    }
+                }
+                int count = lane < edges.Length ? edges[lane] : 0;
+                if (count > 0) anyEdge = true;
+                if (edgeText[edgeText.Length - 1] != ' ') edgeText.Append(' ');
+                edgeText.Append("D").Append(lane.ToString(CultureInfo.InvariantCulture)).Append('=')
+                    .Append(count.ToString("N0", CultureInfo.InvariantCulture));
+            }
+            if (!anyEdge && tail.Length > 1) edgeText.Append("  [all enabled lanes flat]");
+            else if (tail.Length > 1 && enabledLanes > 1 && allEnabledLanesIdentical)
+                edgeText.Append("  [enabled lanes identical]");
+            _liveLaneEdgeSummary = edgeText.ToString();
+        }
+
         private void UpdateLiveText()
         {
             if (LiveText == null || _liveRecord == null) return;
+            RefreshLiveQualitySnapshot();
             string state = _liveRunning
                 ? (_liveStreamGapless ? "live [gapless DMA]" : "live")
                 : "frozen";
-            string rate = "";
-            if (_liveRunning && _liveClock.ElapsedMilliseconds >= 500)
-            {
-                rate = " \u00b7 " + (_liveRecord.Count * 1000.0 / _liveClock.ElapsedMilliseconds)
-                    .ToString("0", CultureInfo.InvariantCulture) + " smp/s";
-            }
             long ovr = System.Threading.Interlocked.Read(ref _liveStreamOverruns);
-            LiveText.Text = state + " \u00b7 " + _liveRecord.Count.ToString("N0", CultureInfo.InvariantCulture)
-                + " smp \u00b7 ring " + _liveChunk.ToString("N0", CultureInfo.InvariantCulture)
-                + " (" + FormatSeconds(_liveChunk / (double)_liveRate) + ")"
-                + " \u00b7 " + (_liveRecord.Count * 4.0 / (1024.0 * 1024.0)).ToString("0.0", CultureInfo.InvariantCulture)
+            long held, totalReceived, ringDropped;
+            int timerRate;
+            lock (_liveGate)
+            {
+                held = _liveRecord.Count;
+                totalReceived = _liveRecord.TotalAppendedSamples;
+                ringDropped = _liveRecord.DroppedSamples;
+                timerRate = _liveRate;
+            }
+            string rates = " request " + FormatRate(_liveRequestedRate)
+                + " / timer " + FormatRate(timerRate)
+                + " / host RX " + FormatRate((int)Math.Max(0.0, Math.Min(int.MaxValue, _liveMeasuredRxRate)));
+            string quality = _liveLaneEdgeSummary.Length == 0 ? "" : "  ·  " + _liveLaneEdgeSummary;
+            string loss = "  ·  stream drops " + ovr.ToString("N0", CultureInfo.InvariantCulture)
+                + "  ·  ring evicted " + ringDropped.ToString("N0", CultureInfo.InvariantCulture);
+            LiveText.Text = state + " · " + totalReceived.ToString("N0", CultureInfo.InvariantCulture)
+                + " received / " + held.ToString("N0", CultureInfo.InvariantCulture) + " held"
+                + " · ring " + _liveChunk.ToString("N0", CultureInfo.InvariantCulture)
+                + " (" + FormatSeconds(_liveChunk / (double)Math.Max(1, timerRate)) + ")"
+                + " · " + (totalReceived * 4.0 / (1024.0 * 1024.0)).ToString("0.0", CultureInfo.InvariantCulture)
                 + "/" + _liveRecord.CapacityMegabytes.ToString("0.#", CultureInfo.InvariantCulture) + " MB"
-                + rate
-                + (ovr > 0 ? (" \u00b7 ovr " + ovr.ToString("N0", CultureInfo.InvariantCulture)) : "")
-                + (_liveRecord.Overflowed ? " \u00b7 ring wrapped" : "");
+                + rates + quality + loss;
             if (QuickLiveStatusText != null)
             {
-                QuickLiveStatusText.Text = state + " \u00b7 "
-                    + _liveRecord.Count.ToString("N0", CultureInfo.InvariantCulture)
-                    + " smp" + rate;
+                QuickLiveStatusText.Text = state + " · "
+                    + totalReceived.ToString("N0", CultureInfo.InvariantCulture) + " smp · RX "
+                    + FormatRate((int)Math.Max(0.0, Math.Min(int.MaxValue, _liveMeasuredRxRate)))
+                    + " / " + FormatRate(timerRate)
+                    + (ovr > 0 ? " · drops " + ovr.ToString("N0", CultureInfo.InvariantCulture) : "");
+                QuickLiveStatusText.ToolTip = _liveLaneEdgeSummary + loss;
             }
         }
 
@@ -3891,6 +3971,7 @@ namespace Enf.OcsFFT.App.Views
             }
             _liveRunning = false;
             _liveClock.Stop();
+            RefreshLiveQualitySnapshot(true);
             LiveButton.Content = "\u25cf Live";
             if (QuickLiveButton != null) QuickLiveButton.Content = "\u25cf Live";
             if (!publish || _liveRecord == null || _liveRecord.Count == 0)
@@ -4781,8 +4862,10 @@ namespace Enf.OcsFFT.App.Views
             int failCount = 0;
             int colorIndex = 0;
             int offLaneSkips = 0;
+            int instanceTrack = 0;
             foreach (DecoderInstanceCfg inst in _instances)
             {
+                int bandTrack = instanceTrack++;
                 if (inst.DecoderIndex < 0 || inst.DecoderIndex >= _decoders.Length) continue;
                 IDecoder decoder = _decoders[inst.DecoderIndex];
                 // R174.2: a decoder whose PINS are switched off on the Lanes
@@ -4902,7 +4985,8 @@ namespace Enf.OcsFFT.App.Views
                     if (allBands.Count >= 16384) break;
                     bool isError = annotation.Label == "ERR";
                     allBands.Add(new LaneBand(annotation.Lane, annotation.StartSeconds,
-                        annotation.EndSeconds, annotation.Label, isError ? BandErrorColor : color, isError));
+                        annotation.EndSeconds, annotation.Label, isError ? BandErrorColor : color,
+                        isError, bandTrack, decoder.Name + " #" + (bandTrack + 1).ToString(CultureInfo.InvariantCulture)));
                 }
                 summary.Append(decoder.Name).Append(' ')
                     .Append(result.Rows.Count.ToString("N0", CultureInfo.InvariantCulture))
@@ -5108,6 +5192,8 @@ namespace Enf.OcsFFT.App.Views
             {
                 config.SetOption(NecIrDecoder.ToleranceOption,
                     NecToleranceBox.Text.Trim());
+                config.SetOption(NecIrDecoder.ActiveLevelOption,
+                    NecActiveLevelCombo.SelectedIndex == 1 ? "high" : "low");
             }
             DmxDecoder dmx = decoder as DmxDecoder;
             if (dmx != null)
@@ -5341,6 +5427,8 @@ namespace Enf.OcsFFT.App.Views
                 config.Option(ManchesterDecoder.StartModeOption, "mid") == "boundary" ? 1 : 0;
             SmbusPecCheck.IsChecked = config.Option(SmbusDecoder.PecOption, "off") == "on";
             NecToleranceBox.Text = config.Option(NecIrDecoder.ToleranceOption, NecToleranceBox.Text);
+            NecActiveLevelCombo.SelectedIndex =
+                config.Option(NecIrDecoder.ActiveLevelOption, "low") == "high" ? 1 : 0;
             DmxBaudBox.Text = config.Option(DmxDecoder.BaudOption, DmxBaudBox.Text);
             FdArbBox.Text = config.Option(CanFdWireDecoder.BitrateOption, FdArbBox.Text);
             FdDataBox.Text = config.Option(CanFdWireDecoder.DataBitrateOption, FdDataBox.Text);
@@ -5522,6 +5610,7 @@ namespace Enf.OcsFFT.App.Views
                 CopyOptionsIfPresent(src.Config, inst.Config, ManchesterDecoder.StartModeOption);
                 CopyOptionsIfPresent(src.Config, inst.Config, SmbusDecoder.PecOption);
                 CopyOptionsIfPresent(src.Config, inst.Config, NecIrDecoder.ToleranceOption);
+                CopyOptionsIfPresent(src.Config, inst.Config, NecIrDecoder.ActiveLevelOption);
                 CopyOptionsIfPresent(src.Config, inst.Config, DmxDecoder.BaudOption);
                 CopyOptionsIfPresent(src.Config, inst.Config, CanFdWireDecoder.BitrateOption);
                 CopyOptionsIfPresent(src.Config, inst.Config, CanFdWireDecoder.DataBitrateOption);

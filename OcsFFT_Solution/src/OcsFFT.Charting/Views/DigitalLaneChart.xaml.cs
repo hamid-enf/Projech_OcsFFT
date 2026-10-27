@@ -45,8 +45,11 @@ namespace Enf.OcsFFT.Charting.Views
         public readonly Color Color;
         /// <summary>R80: error bands stay RED through zoom-LOD merging.</summary>
         public readonly bool IsError;
+        /// <summary>Decoder instance index; simultaneous decoders get separate adaptive overlay rows.</summary>
+        public readonly int Track;
+        public readonly string Source;
         public LaneBand(int lane, double startSeconds, double endSeconds, string label, Color color,
-            bool isError = false)
+            bool isError = false, int track = 0, string source = null)
         {
             Lane = lane;
             StartSeconds = startSeconds;
@@ -54,6 +57,8 @@ namespace Enf.OcsFFT.Charting.Views
             Label = label ?? "";
             Color = color;
             IsError = isError;
+            Track = Math.Max(0, track);
+            Source = source ?? string.Empty;
         }
     }
 
@@ -308,10 +313,12 @@ namespace Enf.OcsFFT.Charting.Views
             };
             _hoverCanvas = new Canvas { IsHitTestVisible = false };
             _protocolGuideCanvas = new Canvas { IsHitTestVisible = false, ClipToBounds = true };
+            _decoderGuideCanvas = new Canvas { IsHitTestVisible = false, ClipToBounds = true };
             var chartCell = ChartCell;   // D-7: chart-relative coords (the rail owns its own column)
             if (chartCell != null)
             {
                 chartCell.Children.Add(_protocolGuideCanvas);
+                chartCell.Children.Add(_decoderGuideCanvas);
                 chartCell.Children.Add(_hoverCanvas);   // D-5: the cycle arrows ride UNDER the box
                 chartCell.Children.Add(_hoverBox);
             }
@@ -336,7 +343,7 @@ namespace Enf.OcsFFT.Charting.Views
             // an outside marker back to the edge (the markers-in-view
             // law, now for the marker's whole life, not just its birth).
             ((NumericAxis)Chart.XAxis).VisibleRangeChanged += delegate { ClampTimeMarkersToView(); };
-            ((NumericAxis)Chart.YAxis).VisibleRangeChanged += delegate { RedrawProtocolGuide(); };
+            ((NumericAxis)Chart.YAxis).VisibleRangeChanged += delegate { RedrawProtocolGuide(); ScheduleBandLod(); };
             ((NumericAxis)Chart.XAxis).VisibleRangeChanged += delegate { RedrawProtocolGuide(); };
             LaneRail.SizeChanged += delegate { SyncRailToView(); };   // D-7: px heights re-track
             SyncRailToView();
@@ -366,6 +373,7 @@ namespace Enf.OcsFFT.Charting.Views
             // R85: a resize changes the PIXEL BUDGET — the lanes re-derive
             // at the new width (the bands' own cadence carries it).
             Chart.SizeChanged += delegate { ScheduleLaneLod(); };
+            Chart.SizeChanged += delegate { ScheduleBandLod(); };
             Chart.SizeChanged += delegate { RedrawProtocolGuide(); };
             Loaded += delegate { RedrawOverview(); RedrawProtocolGuide(); };
             // R253 (the chart lifecycle — the R252-c law, ported to the
@@ -2096,6 +2104,9 @@ namespace Enf.OcsFFT.Charting.Views
         private void RebuildDecoderBandIndex(IList<LaneBand> bands)
         {
             _decoderBandIndex.Clear();
+            Array.Clear(_decoderTrackCounts, 0, _decoderTrackCounts.Length);
+            for (int lane = 0; lane < LaneCount; lane++)
+                _decoderTrackSlots[lane] = new Dictionary<int, int>();
             if (bands == null) return;
             for (int i = 0; i < bands.Count; i++)
             {
@@ -2111,6 +2122,16 @@ namespace Enf.OcsFFT.Charting.Views
                     _decoderBandIndex.Add(band.Lane, laneIndex);
                 }
                 laneIndex.Bands.Add(band);
+                if (!_decoderTrackSlots[band.Lane].ContainsKey(band.Track))
+                    _decoderTrackSlots[band.Lane].Add(band.Track, 0);
+            }
+            for (int lane = 0; lane < LaneCount; lane++)
+            {
+                var tracks = new List<int>(_decoderTrackSlots[lane].Keys);
+                tracks.Sort();
+                for (int slot = 0; slot < tracks.Count; slot++)
+                    _decoderTrackSlots[lane][tracks[slot]] = slot;
+                _decoderTrackCounts[lane] = tracks.Count;
             }
             foreach (DecoderBandLaneIndex laneIndex in _decoderBandIndex.Values)
             {
@@ -2160,7 +2181,8 @@ namespace Enf.OcsFFT.Charting.Views
                     more = true;
                     break;
                 }
-                labels.Add((band.IsError ? "ERR: " : "") + band.Label);
+                string source = string.IsNullOrWhiteSpace(band.Source) ? "" : band.Source + ": ";
+                labels.Add(source + (band.IsError ? "ERR: " : "") + band.Label);
             }
             if (labels.Count == 0) return string.Empty;
             labels.Reverse();
@@ -2247,6 +2269,10 @@ namespace Enf.OcsFFT.Charting.Views
             ClearBandAnnotations();
             _decoderBands = null;
             _decoderBandIndex.Clear();
+            Array.Clear(_decoderTrackCounts, 0, _decoderTrackCounts.Length);
+            for (int lane = 0; lane < LaneCount; lane++)
+                _decoderTrackSlots[lane] = new Dictionary<int, int>();
+            if (_decoderGuideCanvas != null) _decoderGuideCanvas.Children.Clear();
         }
 
         private void ClearBandAnnotations()
@@ -2295,6 +2321,7 @@ namespace Enf.OcsFFT.Charting.Views
         private void RenderBandsForViewport()
         {
             ClearBandAnnotations();
+            if (_decoderGuideCanvas != null) _decoderGuideCanvas.Children.Clear();
             if (_decoderBands == null || _decoderBands.Count == 0) return;
             if (_axisXMax <= _axisXMin) return;   // no view yet — the first range change renders
             double widthPx = Math.Max(100.0, Chart.ActualWidth);
@@ -2311,26 +2338,33 @@ namespace Enf.OcsFFT.Charting.Views
             double secondsPerPx = viewSeconds / widthPx;
             foreach (LaneBand band in lod)
             {
-                AddBandAnnotation(band, secondsPerPx);
+                int slot = 0;
+                if (band.Lane >= 0 && band.Lane < LaneCount)
+                    _decoderTrackSlots[band.Lane].TryGetValue(band.Track, out slot);
+                int tracks = band.Lane >= 0 && band.Lane < LaneCount
+                    ? Math.Max(1, _decoderTrackCounts[band.Lane]) : 1;
+                AddBandAnnotation(band, secondsPerPx, slot, tracks);
             }
+            DrawDecoderBoundaries(lod);
         }
 
         private List<LaneBand> BuildLodBands(double minBandSeconds)
         {
-            var byLane = new Dictionary<int, List<LaneBand>>();
+            var byTrack = new Dictionary<long, List<LaneBand>>();
             foreach (LaneBand band in _decoderBands)
             {
                 if (band == null || band.Lane < 0 || band.Lane >= LaneCount) continue;
+                long key = ((long)band.Lane << 32) | (uint)band.Track;
                 List<LaneBand> list;
-                if (!byLane.TryGetValue(band.Lane, out list))
+                if (!byTrack.TryGetValue(key, out list))
                 {
                     list = new List<LaneBand>();
-                    byLane[band.Lane] = list;
+                    byTrack[key] = list;
                 }
                 list.Add(band);
             }
             var result = new List<LaneBand>();
-            foreach (KeyValuePair<int, List<LaneBand>> pair in byLane)
+            foreach (KeyValuePair<long, List<LaneBand>> pair in byTrack)
             {
                 List<LaneBand> laneBands = pair.Value;
                 laneBands.Sort(delegate(LaneBand x, LaneBand y)
@@ -2368,34 +2402,33 @@ namespace Enf.OcsFFT.Charting.Views
                         LaneBand last = laneBands[i - 1];
                         result.Add(new LaneBand(first.Lane, first.StartSeconds, last.EndSeconds,
                             count + "×",
-                            hasError ? BandErrorColor : first.Color, hasError));
+                            hasError ? BandErrorColor : first.Color, hasError, first.Track, first.Source));
                     }
                 }
             }
             return result;
         }
 
-        private void AddBandAnnotation(LaneBand band, double secondsPerPx)
+        private void AddBandAnnotation(LaneBand band, double secondsPerPx, int trackSlot, int trackCount)
         {
-            // R238: the 4x lane geometry — the decoder bands must ride the
-            // SAME pitch/amplitude as the traces, or a band for lane 0 would
-            // land on lane ~11's slot (the old *2 pitch escaped the geometry
-            // change; caught while writing the R238 card).
-            double pitch = EffectiveLanePitch(band.Lane);   // D-4: the band home scales with the lane
+            double pitch = EffectiveLanePitch(band.Lane);
             if (pitch <= 0.0) return;
             double baseY = LaneBaseY(band.Lane);
+            double areaTop = baseY + pitch * 0.54;
+            double areaHeight = pitch * 0.42;
+            double rowHeight = areaHeight / Math.Max(1, trackCount);
+            double rowTop = areaTop + areaHeight - (Math.Max(0, trackSlot) + 1) * rowHeight;
+            double rowBottom = rowTop + rowHeight;
             Color color = band.IsError ? BandErrorColor : band.Color;
             var box = new BoxAnnotation
             {
                 X1 = band.StartSeconds,
                 X2 = band.EndSeconds,
-                Y1 = baseY + pitch * 0.55,
-                Y2 = baseY + pitch * 0.95,
-                Background = new SolidColorBrush(
-                    Color.FromArgb(0x30, color.R, color.G, color.B)),
-                BorderBrush = new SolidColorBrush(
-                    Color.FromArgb(band.IsError ? (byte)0xFF : (byte)0x80, color.R, color.G, color.B)),
-                BorderThickness = new Thickness(1),
+                Y1 = rowTop + rowHeight * 0.08,
+                Y2 = rowBottom - rowHeight * 0.08,
+                Background = new SolidColorBrush(Color.FromArgb(trackCount > 1 ? (byte)0x4C : (byte)0x38, color.R, color.G, color.B)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(band.IsError ? (byte)0xFF : (byte)0xD8, color.R, color.G, color.B)),
+                BorderThickness = new Thickness(trackCount > 1 ? 1.1 : 0.9),
                 CornerRadius = new CornerRadius(2)
             };
             LaneBand clicked = band;
@@ -2407,24 +2440,93 @@ namespace Enf.OcsFFT.Charting.Views
             };
             Chart.Annotations.Add(box);
             _bandAnnotations.Add(box);
-            // Labels hide below ~40 px of width (LOD); the box always stays.
-            if (band.Label.Length > 0
-                && band.EndSeconds - band.StartSeconds >= 40.0 * secondsPerPx)
+            var yAxis = Chart.YAxis as NumericAxis;
+            double rowPixels = 0.0;
+            if (yAxis != null && yAxis.VisibleRange != null)
+            {
+                double yMin = Convert.ToDouble(yAxis.VisibleRange.Min);
+                double yMax = Convert.ToDouble(yAxis.VisibleRange.Max);
+                rowPixels = Math.Abs(YToPixel(rowBottom, yMin, yMax) - YToPixel(rowTop, yMin, yMax));
+            }
+            double labelMinPx = Math.Max(38.0, Math.Min(96.0, band.Label.Length * 6.2 + 14.0));
+            if (band.Label.Length > 0 && rowPixels >= 11.0
+                && band.EndSeconds - band.StartSeconds >= labelMinPx * secondsPerPx)
             {
                 var label = new TextAnnotation
                 {
                     X1 = (band.StartSeconds + band.EndSeconds) / 2.0,
-                    Y1 = baseY + pitch * 0.75,
+                    Y1 = rowTop + rowHeight * 0.5,
                     Text = band.Label,
                     HorizontalAnchorPoint = HorizontalAnchorPoint.Center,
                     VerticalAnchorPoint = VerticalAnchorPoint.Center,
-                    FontSize = 10,
-                    Foreground = new SolidColorBrush(
-                        Color.FromRgb(color.R, color.G, color.B))
+                    FontSize = rowPixels < 15.0 ? 8.0 : 9.5,
+                    Foreground = new SolidColorBrush(Color.FromRgb(color.R, color.G, color.B))
                 };
                 Chart.Annotations.Add(label);
                 _bandAnnotations.Add(label);
             }
+        }
+
+        /// <summary>R193: dashed start/end guides use the same per-lane decoder
+        /// subrows as the labels. Their count is bounded by the current band LOD.</summary>
+        private void DrawDecoderBoundaries(IList<LaneBand> bands)
+        {
+            if (_decoderGuideCanvas == null) return;
+            _decoderGuideCanvas.Children.Clear();
+            if (bands == null || bands.Count == 0 || Chart == null
+                || Chart.ActualWidth < 40.0 || Chart.ActualHeight < 30.0) return;
+            double xMin, xMax;
+            if (!TryGetVisibleXRange(out xMin, out xMax) || !(xMax > xMin)) return;
+            var yAxis = Chart.YAxis as NumericAxis;
+            if (yAxis == null || yAxis.VisibleRange == null) return;
+            double yMin = Convert.ToDouble(yAxis.VisibleRange.Min);
+            double yMax = Convert.ToDouble(yAxis.VisibleRange.Max);
+            if (!(yMax > yMin)) return;
+            double left = PlotOriginX();
+            double right = Math.Max(left + 4.0, Chart.ActualWidth - 2.0);
+            double top = PlotOriginY();
+            double bottom = Math.Max(top + 12.0, Chart.ActualHeight - PlotBottomInset());
+            int drawn = 0;
+            for (int i = 0; i < bands.Count && drawn < BandBoxBudget * 2; i++)
+            {
+                LaneBand band = bands[i];
+                if (band == null || band.Lane < 0 || band.Lane >= LaneCount) continue;
+                int slot = 0;
+                _decoderTrackSlots[band.Lane].TryGetValue(band.Track, out slot);
+                int tracks = Math.Max(1, _decoderTrackCounts[band.Lane]);
+                double pitch = EffectiveLanePitch(band.Lane);
+                if (pitch <= 0.0) continue;
+                double baseY = LaneBaseY(band.Lane);
+                double areaTop = baseY + pitch * 0.54;
+                double rowHeight = pitch * 0.42 / tracks;
+                double y0 = YToPixel(areaTop + pitch * 0.42 - (slot + 1) * rowHeight, yMin, yMax);
+                double y1 = YToPixel(areaTop + pitch * 0.42 - slot * rowHeight, yMin, yMax);
+                y0 = Math.Max(top, Math.Min(bottom, y0));
+                y1 = Math.Max(top, Math.Min(bottom, y1));
+                AddDecoderGuideLine(band.StartSeconds, xMin, xMax, left, right, y0, y1, band.Color, band.IsError);
+                AddDecoderGuideLine(band.EndSeconds, xMin, xMax, left, right, y0, y1, band.Color, band.IsError);
+                drawn += 2;
+            }
+        }
+
+        private void AddDecoderGuideLine(double seconds, double xMin, double xMax,
+            double left, double right, double y0, double y1, Color color, bool error)
+        {
+            if (seconds < xMin || seconds > xMax) return;
+            double x = XToPixel(seconds, xMin, xMax);
+            if (x < left || x > right) return;
+            var line = new Line
+            {
+                X1 = x, X2 = x, Y1 = y0, Y2 = y1,
+                Stroke = new SolidColorBrush(Color.FromArgb(error ? (byte)0xF0 : (byte)0xD0,
+                    error ? BandErrorColor.R : color.R,
+                    error ? BandErrorColor.G : color.G,
+                    error ? BandErrorColor.B : color.B)),
+                StrokeThickness = error ? 1.6 : 1.2,
+                StrokeDashArray = new DoubleCollection { 3.0, 2.0 },
+                IsHitTestVisible = false
+            };
+            _decoderGuideCanvas.Children.Add(line);
         }
 
         /// <summary>Detach all lane data (chart goes blank; nothing retained).</summary>

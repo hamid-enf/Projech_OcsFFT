@@ -11341,6 +11341,21 @@ namespace Enf.OcsFFT.Core
                 "annotations: one per byte on the data lanes, hex labels",
                 r.Error ?? ("count " + r.Annotations.Count));
 
+            uint[] sparseWire = new uint[(wire.Length + 1) / 2];
+            for (int i = 0; i < sparseWire.Length; i++) sparseWire[i] = wire[i * 2];
+            Enf.OcsFFT.Core.Signals.Decoders.DecoderResult sparseSpi = spi.Decode(
+                new LogicCapture(sparseWire, Fs, 10), config);
+            Enf.OcsFFT.Core.Signals.Decoders.DecoderResult wellSampledSpi = spi.Decode(
+                new LogicCapture(wire, Fs, 10), config);
+            bool sparseWarned = sparseSpi.Warnings.Exists(delegate(string warning)
+            { return warning.IndexOf("8 or more", StringComparison.Ordinal) >= 0; });
+            bool wellSampledClean = !wellSampledSpi.Warnings.Exists(delegate(string warning)
+            { return warning.IndexOf("SPI sampling is sparse", StringComparison.Ordinal) >= 0; });
+            SelfTest.Check(sparseSpi.Error == null && sparseSpi.Rows.Count == 4
+                && sparseWarned && wellSampledClean,
+                "R193: SPI sample-quality warning marks <8 samples/SCLK and clears at 10x, without changing decoded bytes",
+                string.Join(" · ", sparseSpi.Warnings.ToArray()));
+
             // ---- R81 (S17a4-01, his V2 audit): the row's OWN lane --------
             // Full-duplex SPI decodes MOSI and MISO at the SAME
             // StartSeconds; the adapter's old time-keyed map (first-wins)
@@ -27414,6 +27429,19 @@ VAL_ 300 Bbb 0 ""x"" ;
                 "nec: the full-frame golden - text, span leader-to-trailing-burst, annotation",
                 frame.Error ?? ("" + frame.Rows.Count));
 
+            uint[] normalLevelWords = NecWords(segs);
+            uint[] invertedLevelWords = new uint[normalLevelWords.Length];
+            for (int wi = 0; wi < normalLevelWords.Length; wi++)
+                invertedLevelWords[wi] = normalLevelWords[wi] ^ 1u;
+            DecoderResult activeHigh = nec.Decode(
+                new LogicCapture(invertedLevelWords, fs, lanes), NecConfigActive("25", "high"));
+            SelfTest.Check(activeHigh.Error == null && activeHigh.Rows.Count == 1
+                && activeHigh.Rows[0].Text == "addr 0x04 \u00b7 cmd 0x08"
+                && activeHigh.Annotations.Count == 1
+                && activeHigh.Annotations[0].Label == "0x04:0x08",
+                "nec polarity: an inverted active-high receiver produces the same frame and lane annotation",
+                activeHigh.Error ?? ("" + activeHigh.Rows.Count));
+
             var two = new List<int[]>();
             AppendNecFrame(two, 0x21, 0x42, 0x21 ^ 0xFF, 560, 4500, 1687);
             AppendNecFrame(two, 0x7F, 0x00, 0x7F ^ 0xFF, 560, 4500, 1687);
@@ -27517,8 +27545,9 @@ VAL_ 300 Bbb 0 ""x"" ;
             if (nec.Decode(new LogicCapture(full, fs, lanes), NecConfig("55")).Error != null) necRefused++;
             if (nec.Decode(new LogicCapture(full, fs, lanes), NecConfig("abc")).Error != null) necRefused++;
             if (nec.Decode(new LogicCapture(full, 5000.0, lanes), NecConfig("25")).Error != null) necRefused++;
-            SelfTest.Check(necRefused == 4,
-                "nec: the bounds - tolerance 0/55/garbage and a rate too low for the 560 \u00b5s burst all refuse loudly");
+            if (nec.Decode(new LogicCapture(full, fs, lanes), NecConfigActive("25", "middle")).Error != null) necRefused++;
+            SelfTest.Check(necRefused == 5,
+                "nec: tolerance 0/55/garbage, insufficient sample rate and invalid active polarity all refuse loudly");
 
             // ---- PS/2 ---------------------------------------------------
             var ps2 = new Ps2Decoder();
@@ -27603,6 +27632,13 @@ VAL_ 300 Bbb 0 ""x"" ;
             var config = new DecoderConfig();
             config.MapPin(NecIrDecoder.IrPin, 0);
             config.SetOption(NecIrDecoder.ToleranceOption, tolerance);
+            return config;
+        }
+
+        private static DecoderConfig NecConfigActive(string tolerance, string activeLevel)
+        {
+            DecoderConfig config = NecConfig(tolerance);
+            config.SetOption(NecIrDecoder.ActiveLevelOption, activeLevel);
             return config;
         }
 
@@ -41283,6 +41319,7 @@ steps:
                 uint[] liveTail = liveRing.Tail(8);
                 uint[] liveAll = liveRing.Snapshot();
                 SelfTest.Check(liveRing.CapacitySamples == 16 && liveRing.Count == 16
+                    && liveRing.TotalAppendedSamples == 20
                     && liveRing.DroppedSamples == 4 && liveRing.Overflowed
                     && liveAll.Length == 16 && liveAll[0] == 4 && liveAll[15] == 19
                     && liveTail.Length == 8 && liveTail[7] == 19,
@@ -42134,6 +42171,59 @@ steps:
                     }
                 }
 
+                // R193: physical pin-map matrix: a negative TIM1 output is valid,
+                // three distinct DMA timers retain their exact board output IDs,
+                // while complementary siblings / non-DMA TIM12 are rejected.
+                var r193Board = new Enf.OcsFFT.Core.Devices.PwmOutputInfo[]
+                {
+                    new Enf.OcsFFT.Core.Devices.PwmOutputInfo { Timer = 1, Channel = 1, PinCode = 0x08, Flags = 0x18 }, // PA8
+                    new Enf.OcsFFT.Core.Devices.PwmOutputInfo { Timer = 1, Channel = 2, PinCode = 0x1E, Flags = 0x1A }, // PB14 / CH2N
+                    new Enf.OcsFFT.Core.Devices.PwmOutputInfo { Timer = 1, Channel = 3, PinCode = 0x11, Flags = 0x1A }, // PB1 / CH3N
+                    new Enf.OcsFFT.Core.Devices.PwmOutputInfo { Timer = 12, Channel = 2, PinCode = 0x1F, Flags = 0x00 }, // PB15 / no UDE
+                    new Enf.OcsFFT.Core.Devices.PwmOutputInfo { Timer = 16, Channel = 1, PinCode = 0x18, Flags = 0x18 }, // PB8
+                    new Enf.OcsFFT.Core.Devices.PwmOutputInfo { Timer = 17, Channel = 1, PinCode = 0x19, Flags = 0x19 }, // PB9
+                    new Enf.OcsFFT.Core.Devices.PwmOutputInfo { Timer = 17, Channel = 1, PinCode = 0x17, Flags = 0x1B }, // PB7 / CH1N
+                    new Enf.OcsFFT.Core.Devices.PwmOutputInfo { Timer = 5, Channel = 1, PinCode = 0x7A, Flags = 0x14 }  // PH10
+                };
+                string r193NegativePinError = ProtocolEncoderEngine.ValidatePinAssignment(
+                    EncoderProtocolKind.Uart, new[] { 1 }, new[] { 1 }, new[] { true });
+                string r193ThreeWireError = ProtocolEncoderEngine.ValidatePinAssignment(
+                    EncoderProtocolKind.I2s, new[] { 1, 4, 5 }, new[] { 1, 16, 17 },
+                    new[] { true, true, true });
+                string r193ComplementaryConflict = ProtocolEncoderEngine.ValidatePinAssignment(
+                    EncoderProtocolKind.I2c, new[] { 5, 6 }, new[] { 17, 17 },
+                    new[] { true, true });
+                string r193NoUde = ProtocolEncoderEngine.ValidatePinAssignment(
+                    EncoderProtocolKind.I2c, new[] { 1, 3 }, new[] { 1, 12 },
+                    new[] { true, false });
+                var r193ThreeWirePlan = ProtocolEncoderEngine.Compile(
+                    EncoderProtocolKind.I2s, ProtocolEncoderEngine.DefaultDemoQueue(EncoderProtocolKind.I2s),
+                    ProtocolEncoderEngine.DefaultRateFor(EncoderProtocolKind.I2s), 0, 0, 0,
+                    EncoderRepeatMode.SingleShot, 1, new[] { 1, 4, 5 }, new[] { 1, 16, 17 },
+                    new[] { true, true, true });
+                var r193ThreeWireDecode = ProtocolEncoderEngine.VerifyDecodeRoundTrip(
+                    r193ThreeWirePlan, 0, 0, 0);
+                uint[] r193NegativeCcr = PwmPatterns.CcrTable(new[] { 0.3, 1.0, 0.0 },
+                    999, r193Board[1].IsNegative);
+                bool r193PhysicalMapOk = r193Board[1].PinName == "PB14"
+                    && r193Board[1].Timer == 1 && r193Board[1].Channel == 2
+                    && r193Board[1].IsNegative && r193Board[1].PatternCapable
+                    && r193Board[3].PinName == "PB15" && !r193Board[3].PatternCapable
+                    && r193Board[4].PinName == "PB8" && r193Board[4].Timer == 16
+                    && r193Board[5].PinName == "PB9" && r193Board[5].Timer == 17
+                    && r193Board[6].PinName == "PB7" && r193Board[6].IsNegative
+                    && r193NegativePinError.Length == 0 && r193ThreeWireError.Length == 0
+                    && r193ComplementaryConflict.IndexOf("one timer has one update-DMA channel", StringComparison.Ordinal) >= 0
+                    && r193NoUde.IndexOf("no hardware update-DMA request", StringComparison.Ordinal) >= 0
+                    && r193ThreeWirePlan.Outputs.Length == 3
+                    && r193ThreeWirePlan.Outputs[0] == 1 && r193ThreeWirePlan.Outputs[1] == 4
+                    && r193ThreeWirePlan.Outputs[2] == 5
+                    && r193ThreeWirePlan.Timers[0] == 1 && r193ThreeWirePlan.Timers[1] == 16
+                    && r193ThreeWirePlan.Timers[2] == 17
+                    && r193ThreeWireDecode != null && r193ThreeWireDecode.Error == null
+                    && r193NegativeCcr[0] == 700u && r193NegativeCcr[1] == 0u
+                    && r193NegativeCcr[2] == 1000u;
+
                 // R189b: Verify SPI Modes 0..3 all compile + round-trip cleanly with zero error rows
                 bool r189bSpiModesOk = true;
                 List<ProtocolQueueCommand> spiDemo = ProtocolEncoderEngine.DefaultDemoQueue(EncoderProtocolKind.Spi);
@@ -42247,6 +42337,8 @@ steps:
                     "R189: compiled matcher accepts either transition and rejects no-transition");
                 SelfTest.Check(r189AllProtosDecode,
                     "R189/R190: all 11 protocols expose bit/cycle/command telemetry and zero-error decoder round-trip");
+                SelfTest.Check(r193PhysicalMapOk,
+                    "R193: N-output selection preserves PB14/TIM1 identity, three distinct wire timers round-trip, and PB9/PB7 same-timer plus TIM12 are refused");
                 SelfTest.Check(r189bSpiModesOk,
                     "R189b: SPI Modes 0..3 compile and round-trip without decoder errors");
                 SelfTest.Check(

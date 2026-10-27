@@ -29,6 +29,7 @@
 // =====================================================================
 
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 
 namespace Enf.OcsFFT.Core.Signals.Decoders
@@ -192,6 +193,16 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 }
             }
 
+            double samplesPerClock = EstimateSamplesPerClock(capture, sclk.Value, cs, csActive);
+            if (samplesPerClock > 0.0 && samplesPerClock < 8.0)
+            {
+                result.Warnings.Add("SPI sampling is sparse: the observed SCLK has about "
+                    + samplesPerClock.ToString("0.##", CultureInfo.InvariantCulture)
+                    + " samples per full clock period; 8 or more are recommended for reliable edge placement. "
+                    + "Increase Logic Analyzer sample rate (the capture rate is "
+                    + capture.SampleRateHz.ToString("0.###", CultureInfo.InvariantCulture) + " S/s).");
+            }
+
             if (mosi != null)
             {
                 DecodeLane(capture, sclk.Value, mosi.Value, "spi-mosi", cs, csActive, cpol,
@@ -203,6 +214,42 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     cpha, bitOrder == "msb", wordBits, result);
             }
             return result;
+        }
+
+        /// <summary>Estimate samples per complete SCLK period from rising-edge
+        /// spacing within active CS windows. The lower quartile avoids idle gaps
+        /// inflating the estimate when CS is not connected; at least four cycles
+        /// are required before reporting a sampling-quality warning.</summary>
+        private static double EstimateSamplesPerClock(LogicCapture capture, int sclk,
+            int? cs, int csActive)
+        {
+            if (capture == null || capture.SampleCount < 4) return 0.0;
+            var periods = new List<int>(256);
+            int lastRise = -1;
+            int previous = capture.Level(sclk, 0);
+            for (int i = 1; i < capture.SampleCount; i++)
+            {
+                if (cs != null && capture.Level(cs.Value, i) != csActive)
+                {
+                    lastRise = -1;
+                    previous = capture.Level(sclk, i);
+                    continue;
+                }
+                int level = capture.Level(sclk, i);
+                if (previous == 0 && level == 1)
+                {
+                    if (lastRise >= 0 && periods.Count < 4096)
+                    {
+                        int period = i - lastRise;
+                        if (period > 0) periods.Add(period);
+                    }
+                    lastRise = i;
+                }
+                previous = level;
+            }
+            if (periods.Count < 4) return 0.0;
+            periods.Sort();
+            return periods[(periods.Count - 1) / 4];
         }
 
         private static string CheckLane(LogicCapture capture, string role, int? lane)

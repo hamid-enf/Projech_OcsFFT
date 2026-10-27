@@ -52,6 +52,7 @@ namespace Enf.OcsFFT.Core.Capture
         private int _head;          // samples consumed at the FRONT of _chunks[0]
         private long _count;
         private long _dropped;
+        private long _totalAppended;
         private int _lastFrameSamples; // R179: newest unbroken hardware burst length
 
         public LiveRecord(long budgetBytes)
@@ -79,6 +80,10 @@ namespace Enf.OcsFFT.Core.Capture
         /// <summary>Samples currently held.</summary>
         public long Count { get { return _count; } }
 
+        /// <summary>Monotonic samples received since Reset, including samples
+        /// later evicted by the ring budget. Used for honest live throughput.</summary>
+        public long TotalAppendedSamples { get { return _totalAppended; } }
+
         /// <summary>Samples that had to leave the ring because the budget
         /// was reached — the honest "this is a window, not the whole story".</summary>
         public long DroppedSamples { get { return _dropped; } }
@@ -96,6 +101,7 @@ namespace Enf.OcsFFT.Core.Capture
             _head = 0;
             _count = 0;
             _dropped = 0;
+            _totalAppended = 0;
             _lastFrameSamples = 0;
         }
 
@@ -114,6 +120,7 @@ namespace Enf.OcsFFT.Core.Capture
         {
             if (words == null || count <= 0) return 0;
             if (count > words.Length) count = words.Length;
+            _totalAppended += count;
             long burstStartAbs = _dropped + _count;
             if (isDiscontinuity || _count == 0)
             {
