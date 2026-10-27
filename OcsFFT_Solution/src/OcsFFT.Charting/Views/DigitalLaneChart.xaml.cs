@@ -3070,7 +3070,7 @@ namespace Enf.OcsFFT.Charting.Views
                     + " (" + avgCycles.ToString(System.Globalization.CultureInfo.InvariantCulture) + " cyc)"
                     : (period > 0 ? " · f " + SiHz(1.0 / period) : ""))
                 + (period > 0 ? " · " + (hasAverage ? "duty avg " : "duty ")
-+                    + avgDuty.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + " %" : "")
+                    + avgDuty.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + " %" : "")
                 + (oneSampleStepPercent > 0 ? " · single-cycle bin ~" + oneSampleStepPercent.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + "%" : "")
                 + (seamClipped ? " · [burst seam]" : "")
                 + (decoderText.Length > 0 ? "\nDecode: " + decoderText : "")
