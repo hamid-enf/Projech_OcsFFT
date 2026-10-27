@@ -1,315 +1,722 @@
 #!/usr/bin/env python3
-"""Generate R191 pin-level circuit schematics (wires, symbols, IC pin numbers).
-Uses matplotlib only. Run from any directory; outputs docs/schematics/R191/.
+"""R192 vector redraw of the existing R191 front-end sheets.
+
+The eight existing sheet names are deliberately retained and redrawn as
+orthogonal, pin-labelled circuit schematics. The ninth sheet documents the
+external isolated bipolar rail needed by the op-amp stages. No AI-generated
+circuit graphics are used: every pin, wire and net label is drawn from these
+explicit definitions.
+
+Install tools/requirements_r191_schematics.txt, then run this script.
 """
 from pathlib import Path
-from textwrap import wrap
+import math
+import textwrap
 import matplotlib
-matplotlib.use('Agg')
+matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle, Polygon, Circle
 from matplotlib.backends.backend_pdf import PdfPages
 
-OUT=Path(__file__).resolve().parents[1]/'docs'/'schematics'/'R191'
-OUT.mkdir(parents=True,exist_ok=True)
-C={'ink':'#162536','blue':'#145da0','green':'#237a57','red':'#ad3939','gold':'#a96600','purple':'#6741a5','grey':'#536273','pale':'#f4f7fa'}
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / "docs" / "schematics" / "R191"
+OUT.mkdir(parents=True, exist_ok=True)
+TODAY = "2026-10-27"
+INK = "#152536"
+BLUE = "#145DA0"
+GREEN = "#237A57"
+RED = "#AD3939"
+GOLD = "#A96600"
+GREY = "#596979"
+LIGHT = "#E9EEF3"
+WHITE = "#FFFFFF"
 
-def sheet(title,sub,n):
- f,ax=plt.subplots(figsize=(16.54,11.69)); ax.set_xlim(0,160); ax.set_ylim(0,110); ax.axis('off')
- ax.add_patch(Rectangle((2,2),156,106,fill=False,lw=1.1,edgecolor=C['ink']))
- ax.text(6,104,title,fontsize=15.2,weight='bold',color=C['ink'],va='top')
- ax.text(6,99.5,sub,fontsize=8.7,color=C['grey'],va='top'); ax.plot([5,155],[96,96],color=C['blue'],lw=1)
- ax.text(6,4,f'R191 • wiring schematic • {n}/8 • 2026-10-27',fontsize=7,color=C['grey'],va='bottom')
- ax.text(154,4,'Design freeze candidate — CAD/ERC, SPICE & bench validation required',fontsize=6.7,color=C['red'],ha='right',va='bottom')
- return f,ax
 
-def W(ax,x1,y1,x2,y2,c=None,lw=1.15): ax.plot([x1,x2],[y1,y2],color=c or C['ink'],lw=lw,solid_capstyle='round')
-def D(ax,x,y): ax.add_patch(Circle((x,y),.48,color=C['ink'],zorder=5))
-def lab(ax,x,y,s,c=None,ha='left',fs=7): ax.text(x,y,s,fontsize=fs,color=c or C['blue'],ha=ha,va='center',weight='bold',bbox=dict(facecolor='white',edgecolor='none',pad=.25))
-def R(ax,x1,y1,x2,y2,name,val,vertical=False):
- if vertical:
-  ym=(y1+y2)/2; W(ax,x1,y1,x1,ym+1.7); ax.add_patch(Rectangle((x1-1.25,ym-1.7),2.5,3.4,fc='white',ec=C['ink'],lw=1)); W(ax,x1,ym-1.7,x2,y2); ax.text(x1+2,ym,f'{name} {val}',fontsize=6.8,va='center',color=C['ink'])
- else:
-  xm=(x1+x2)/2; W(ax,x1,y1,xm-2,y1); ax.add_patch(Rectangle((xm-2,y1-1.15),4,2.3,fc='white',ec=C['ink'],lw=1)); W(ax,xm+2,y1,x2,y2); ax.text(xm,y1+1.7,f'{name} {val}',ha='center',va='bottom',fontsize=6.5,color=C['ink'])
-def ground(ax,x,y,label='AGND'):
- W(ax,x,y,x,y-2); W(ax,x-2,y-2,x+2,y-2); W(ax,x-1.3,y-2.8,x+1.3,y-2.8); W(ax,x-.6,y-3.5,x+.6,y-3.5); lab(ax,x+3,y-2.5,label,C['grey'],fs=6.4)
-def op(ax,x,y,ref,pintext,plusnet,minusnet,outnet,rail='+9VA/−9VA'):
- # x/y is triangle left/bottom. + at y+2, - at y+8
- ax.add_patch(Polygon([(x,y),(x,y+10),(x+13,y+5)],closed=True,fc='#fffdf6',ec=C['gold'],lw=1.3))
- ax.text(x+3.4,y+8,'−',fontsize=9,color=C['red'],weight='bold',ha='center'); ax.text(x+3.4,y+2,'+',fontsize=9,color=C['green'],weight='bold',ha='center')
- W(ax,x-5,y+8,x,y+8); lab(ax,x-5,y+8,minusnet,C['red'],ha='right',fs=6.3)
- W(ax,x-5,y+2,x,y+2); lab(ax,x-5,y+2,plusnet,C['green'],ha='right',fs=6.3)
- W(ax,x+13,y+5,x+19,y+5); lab(ax,x+19,y+5,outnet,C['blue'],fs=6.5)
- ax.text(x+6.5,y+11.3,f'{ref}: {pintext}',ha='center',fontsize=6.3,color=C['grey'])
- ax.text(x+6.5,y-.9,rail,ha='center',fontsize=6.1,color=C['grey'])
-def icbox(ax,x,y,w,h,ref,title,fs=6.4):
- ax.add_patch(Rectangle((x,y),w,h,fc='#f7f4fb',ec=C['purple'],lw=1.3)); ax.text(x+w/2,y+h-2,title,ha='center',va='top',fontsize=7.4,weight='bold',color=C['ink']); ax.text(x+w/2,y+h-5.5,ref,ha='center',fontsize=6.3,color=C['grey'])
-def pinleft(ax,x,y,num,name,net=None):
- W(ax,x-4,y,x,y); ax.text(x-4.5,y,f'{num} {name}',ha='right',va='center',fontsize=6.1,color=C['ink']);
- if net: lab(ax,x-4,y-1.35,net,C['blue'],ha='right',fs=5.9)
-def pinright(ax,x,y,num,name,net=None):
- W(ax,x,y,x+4,y); ax.text(x+4.5,y,f'{num} {name}',ha='left',va='center',fontsize=6.1,color=C['ink']);
- if net: lab(ax,x+4,y-1.35,net,C['blue'],fs=5.9)
-def textnote(ax,x,y,w,h,title,items,fs=6.7):
- ax.add_patch(Rectangle((x,y),w,h,fc='#fbfcfd',ec='#9aa6b3',lw=.7)); ax.text(x+2,y+h-1.6,title,fontsize=fs+.8,weight='bold',va='top',color=C['ink'])
- cur=y+h-4.3; chars=int(w*1.55)
- for item in items:
-  for row in wrap(item,width=max(26,chars),break_long_words=False,break_on_hyphens=False):
-   ax.text(x+2,cur,row,fontsize=fs,color=C['grey'],va='top'); cur-=2.0
+class Sheet:
+    def __init__(self, title, subtitle, page, pages=9):
+        self.fig = plt.figure(figsize=(16.54, 11.69), facecolor="white")
+        self.ax = self.fig.add_axes([0, 0, 1, 1])
+        self.ax.set_xlim(0, 100)
+        self.ax.set_ylim(0, 70)
+        self.ax.set_aspect("auto")
+        self.ax.axis("off")
+        self.page = page
+        self.title = title
+        self.box(1.2, 1.2, 97.6, 67.6, color=INK, lw=1.1)
+        self.text(3, 66.2, title, 15, INK, bold=True)
+        self.text(3, 63.2, subtitle, 8.1, GREY)
+        self.wire([(3, 61.5), (97, 61.5)], color=BLUE, lw=1.0)
+        self.wire([(3, 5.4), (97, 5.4)], color=LIGHT, lw=0.8)
+        self.text(3, 3.4, f"R192 · PIN-LEVEL SCHEMATIC · SHEET {page:02d}/{pages:02d} · {TODAY}", 6.5, GREY)
+        self.text(97, 3.4, "DESIGN CANDIDATE — VERIFY DATASHEETS / ERC / SPICE / BENCH BEFORE BUILD", 6.2, RED, ha="right")
 
-def save(f,n,pdf):
- p=OUT/n
- f.savefig(p.with_suffix('.png'),dpi=190,bbox_inches='tight')
- svg=p.with_suffix('.svg'); f.savefig(svg,bbox_inches='tight')
- # Matplotlib writes intentional path-continuation spaces at line ends; trim
- # them so the committed SVGs pass git diff --check without changing XML data.
- svg.write_text('\n'.join(line.rstrip() for line in svg.read_text(encoding='utf-8').splitlines())+'\n',encoding='utf-8')
- pdf.savefig(f,bbox_inches='tight'); plt.close(f)
+    def text(self, x, y, s, size=7, color=INK, ha="left", va="center", bold=False, rotation=0):
+        self.ax.text(x, y, s, fontsize=size, color=color, ha=ha, va=va,
+                     fontfamily="DejaVu Sans", fontweight="bold" if bold else "normal",
+                     rotation=rotation, linespacing=1.25, clip_on=False)
 
-def dac_internal(pdf):
- f,ax=sheet('DAC-01 | STM32H743 INTERNAL DAC → ±5 V OUTPUT AFE','One complete channel shown; duplicate the same network for PA5/DAC1_OUT2. All circuitry after the MCU pin is on a removable analog board.',1)
- # Input/header
- ax.add_patch(Rectangle((7,56),18,12,fc='#f6f2fb',ec=C['purple'],lw=1.1)); ax.text(16,65,'J1 MCU DAC',ha='center',fontsize=7.1,weight='bold'); ax.text(16,61.5,'PA4 / DAC1_OUT1',ha='center',fontsize=6.4); ax.text(16,58.5,'AGND',ha='center',fontsize=6.2)
- W(ax,25,62,32,62); R(ax,32,62,41,62,'R1','1kΩ'); W(ax,41,62,49,62); lab(ax,49,62,'VDAC_A',C['green'],ha='right',fs=6.2)
- # amp exact pin topology
- op(ax,55,56,'U1A','NE5532 DIP-8: 1 OUT, 2−, 3+','VDAC_A','FB_A','AMP_A','pin8=+9VA, pin4=−9VA')
- # feedback from output node via Rf to inverting pin
- W(ax,74,61,81,61); D(ax,81,61); W(ax,81,61,81,79); W(ax,81,79,75,79); R(ax,75,79,58,79,'R2 20.0kΩ','1%'); W(ax,58,79,50,79); W(ax,50,79,50,64); W(ax,50,64,55,64); D(ax,50,64)
- # Rg from minus input to reference
- W(ax,50,64,50,61); W(ax,50,61,50,58); ax.add_patch(Rectangle((48.75,53),2.5,5,fc='white',ec=C['ink'],lw=1)); W(ax,50,53,50,50); lab(ax,46,55.5,'R3 9.85kΩ 0.1%',C['ink'],ha='right',fs=5.7); lab(ax,50,48,'VREF_A = 2.463V',C['gold'],ha='center',fs=6.2)
- # output path
- R(ax,81,61,91,61,'R4','100Ω'); W(ax,91,61,105,61); lab(ax,105,61,'OUT_A → J2 BNC',C['blue'],fs=5.6)
- # Reference and supply netlist panel
- ax.add_patch(Rectangle((114,57),38,30,fc='#fffaf1',ec=C['gold'],lw=1.1)); ax.text(133,84.5,'REFERENCE / POWER',ha='center',fontsize=7.5,weight='bold')
- for i,t in enumerate(['J3: +9VA / AGND / −9VA','U1 pin8=+9VA; pin4=−9VA','REF5025 → 2.500V','R5=100kΩ top; R6=1.5kΩ bottom','U2 TLV2371 buffer → VREF_A/B','Local 100nF + 4.7µF per IC']): ax.text(117,80-i*3.3,t,fontsize=6.0,color=C['ink'],va='top')
- ax.add_patch(Rectangle((114,35),38,16,fc='#fff6f4',ec=C['red'],lw=1)); ax.text(133,48.5,'OUTPUT PROTECTION',ha='center',fontsize=7.1,weight='bold')
- ax.text(117,45,'BAT54S clamps to ±9VA at OUT node',fontsize=5.8); ax.text(117,41.5,'Optional PTC; SMBJ12CA at connector',fontsize=5.8); ax.text(117,38,'DC default; AC via 10µF + 1MΩ bleed',fontsize=5.7)
- # second channel mapping
- ax.add_patch(Rectangle((7,27),99,19,fc='#f4f7fa',ec='#9aa6b3',lw=.8)); ax.text(9,43.5,'CHANNEL B REPEAT / PHYSICAL PINOUT',fontsize=7,weight='bold',color=C['ink'])
- ax.text(9,39.5,'PA5/DAC1_OUT2 → R11 1k → U1B pin5(+); pin6(−) ← R12 20k ← pin7(OUT); pin6 → R13 9.85k → VREF_A.',fontsize=6.1)
- ax.text(9,35.5,'U1 NE5532 DIP-8 pinout: 1 OUTA, 2 −A, 3 +A, 4 V−; 5 +B, 6 −B, 7 OUTB, 8 V+.',fontsize=6.1)
- ax.text(9,31.5,'BNC output per channel: U1 OUT → 100Ω → BNC centre; BNC shell → chassis/AGND at one designed tie only.',fontsize=6.1)
- textnote(ax,7,8,145,14,'TRANSFER / SAFE OPERATING ENVELOPE',[
-  'VOUT=(1+20k/9.85k)·VDAC−(20k/9.85k)·2.463 ≈ 3.030·VDAC−5.000V; 0/1.65/3.3V maps approximately −5/0/+5V.',
-  'Internal STM32 DAC is 12-bit; current firmware supports periodic tables via SetDacWaveform/SetDacSync and Signal Lab. Planner ceiling is 1MS/s; verify the AFE distortion, load and sustained rate on bench.',
-  'NE5532 ±9V, load ≥1kΩ; 100kHz full-scale is a bench target, not guaranteed. No 50Ω load, mains, or unknown field wiring.'
- ],fs=6.0)
- save(f,'01_DAC_Internal_Wired.pdfpage',pdf)
+    def wire(self, pts, color=INK, lw=1.05, style="-"):
+        xs, ys = zip(*pts)
+        self.ax.plot(xs, ys, color=color, lw=lw, linestyle=style,
+                     solid_capstyle="round", solid_joinstyle="round", zorder=1)
 
-def dac_external(pdf):
- f,ax=sheet('DAC-02 | MCP4922 DUAL EXTERNAL DAC → TWO ±5 V OUTPUTS','U1 MCP4922-E/P PDIP-14 pin map and one complete output amplifier channel shown. Copy the channel-B network; SPI host remains a future isolated adapter, not a claimed H743 firmware feature.',2)
- # U1 actual pin number / signal box
- icbox(ax,7,47,44,42,'U1','MCP4922-E/P • PDIP-14')
- left=[(82,1,'VDD','+5VD'),(77,2,'NC','OPEN'),(72,3,'/CS','SPI_CS'),(67,4,'SCK','SPI_SCK'),(62,5,'SDI','SPI_MOSI'),(57,6,'NC','OPEN'),(52,7,'NC','OPEN')]
- right=[(82,14,'VOUTA','DACA'),(77,13,'VREFA','+2V500'),(72,12,'VSS','AGND'),(67,11,'VREFB','+2V500'),(62,10,'VOUTB','DACB'),(57,9,'/SHDN','+5VD'),(52,8,'/LDAC','AGND')]
- for yy,no,nm,net in left: pinleft(ax,7,yy,no,nm,net)
- for yy,no,nm,net in right: pinright(ax,51,yy,no,nm,net)
- # Supply pin is explicit; local bypass is listed below without crossing pin fanout.
- W(ax,4,82,7,82); lab(ax,4,84,'+5VD',C['blue'],fs=5.8)
- # host adapter nets are listed in a separate small panel below the circuit.
- # one exact output A stage, op amp input and feedback
- # output amp symbol has minus y=74, plus y=68, output y=71
- op(ax,91,66,'U2A','NE5532 DIP-8: pin1 OUT,2−,3+','DACA via R1','FB_A','OUT_A','pin8=+9VA, pin4=−9VA')
- # DAC VOUTA -> plus input via R1
- W(ax,55,82,61,82); lab(ax,55,84,'U1 pin14 VOUTA',C['green'],ha='left',fs=5.6); R(ax,61,82,77,82,'R1','1kΩ'); W(ax,77,82,77,68); W(ax,77,68,86,68); W(ax,86,68,91,68)
- # feedback Rf and Rg around minus node
- D(ax,86,74); W(ax,86,74,86,86); W(ax,86,86,92,86); R(ax,92,86,105,86,'R2','10.0kΩ'); W(ax,105,86,116,86); W(ax,116,86,116,71); W(ax,110,71,116,71); D(ax,116,71)
- W(ax,86,74,86,58); R(ax,86,58,86,50,'R3','10.0kΩ',True); W(ax,86,50,86,46); lab(ax,86,44,'VREF_5V',C['gold'],ha='center',fs=6.0)
- # amplifier output series isolation to external connector; branch feedback from same pin
- W(ax,110,71,123,71); R(ax,123,71,132,71,'R4','100Ω'); W(ax,132,71,146,71); lab(ax,146,71,'J2 BNC A',C['blue'],ha='right',fs=6.2); lab(ax,146,67,'centre OUT_A; shell AGND',C['grey'],ha='right',fs=5.4)
- # Channel B repeats the same electrical topology; details stay outside the package-pin fanout.
- ax.text(8,43,'Channel B: U1 p10→1k→U2B p5(+); p6(−)↔p7(OUT) via 10k; p6→10k→VREF_5V.',fontsize=5.3,color=C['ink'])
- ax.text(8,39,'U2B p7→100Ω→J3 BNC B. NE5532: p8=+9VA, p4=−9VA; 100nF + 4.7µF bypass.',fontsize=5.3,color=C['ink'])
- ax.text(8,35,'MCP4922: p1 +5VD/p12 AGND; p13/11=2.5V; p8 LDAC=0; p9 SHDN=1; NC p2/6/7.',fontsize=5.15,color=C['ink'])
- ax.text(8,30,'J1 HOST: +3V3/GND/SCK/MOSI/CS; /CS 10k pull-up; external adapter and ownership TBD.',fontsize=5.1,color=C['grey'])
- # Vref generator nets with supply rail caution
- ax.add_patch(Rectangle((7,8),70,17,fc='#fffaf1',ec=C['gold'],lw=1)); ax.text(42,22,'REFERENCE SOURCE / OFFSET',ha='center',fontsize=6.8,weight='bold'); ax.text(9,18,'REF5025AIDR p2=+5VD, p4=AGND, p6=2.5V; p5→1µF; p1/8 DNC; p3 TEMP open; p7 NC.',fontsize=5.25); ax.text(9,14,'VIN=2.7–18V per TI; +9VA is legal, but +5VD chosen for reference isolation.',fontsize=5.35); ax.text(9,10,'U3A TL072: p3=2.5V; Rf=Rg=10k; p1→p2; p2→AGND; p1=5V; p8/4=±9VA.',fontsize=5.15)
- ax.add_patch(Rectangle((82,8),73,17,fc='#fbfcfd',ec='#9aa6b3',lw=.7)); ax.text(84,21,'TRANSFER / RATE / SUPPORT',fontsize=6.8,weight='bold'); ax.text(84,17,'U1 gain 2×; VREF=2.5V → 0..5V; U2 VOUT=2·VDAC−5V.',fontsize=5.6); ax.text(84,13,'12-bit. 4.5µs typical settle; update limit ≈220k/s at best-case settling,',fontsize=5.4); ax.text(84,9,'but low-distortion sine limit lower. External-DAC firmware not supported.',fontsize=5.4,color=C['red'])
- save(f,'02_DAC_External_MCP4922_Wired.pdfpage',pdf)
+    def node(self, x, y, color=INK, r=0.27):
+        self.ax.add_patch(Circle((x, y), r, color=color, zorder=5))
 
-def adc_internal(pdf):
- f,ax=sheet('ADC-01 | ±5 / ±15 / ±24 V INPUT → H743 INTERNAL ADC','Complete one-channel circuit; copy the repeated input network for PA3/ADC1, PA6/ADC2 and PF7/ADC3. Selector must be break-before-make.',3)
- # connector and protected source bus
- ax.add_patch(Circle((7,75),1.2,fill=False,ec=C['red'],lw=1.1)); lab(ax,7,79,'J1 BNC centre',C['red'],ha='center',fs=6.2); W(ax,8.2,75,14,75); R(ax,14,75,22,75,'RIN','1kΩ/0.5W'); W(ax,22,75,26,75); W(ax,26,84,26,61); W(ax,26,84,30,84); W(ax,26,74,30,74); W(ax,26,64,30,64); lab(ax,26,88,'VIN bus',C['red'],ha='center',fs=6)
- # three actual divider branch networks
- for y,rt,rb,name in [(84,'931k','61.9k','±24V'),(74,'900k','100k','±15V'),(64,'700k','300k','±5V')]:
-  R(ax,30,y,40,y,'RT',rt); W(ax,40,y,44,y); D(ax,44,y); W(ax,44,y,50,y); lab(ax,46,y+2.1,name,C['blue'],ha='center',fs=5.8)
-  W(ax,44,y,44,y-2); R(ax,44,y-2,44,y-8,'RB',rb,True); W(ax,44,y-8,44,y-10); ground(ax,44,y-10,'AGND')
- # selector represented by a physical BBM range switch symbol box with numbered throws
- ax.add_patch(Rectangle((53,59),19,31,fc='#f3f8fc',ec=C['blue'],lw=1.1)); ax.text(62.5,87.5,'S1 RANGE',ha='center',fontsize=6.9,weight='bold'); ax.text(62.5,84,'1P3T BBM',ha='center',fontsize=5.8)
- for yy,nm in [(82,'±24'),(74,'±15'),(66,'±5')]:
-  W(ax,50,yy,55,yy); ax.add_patch(Circle((55,yy),.5,color=C['ink'])); ax.text(58,yy,nm,fontsize=5.7,va='center')
- W(ax,62,59,62,56); W(ax,62,56,76,56); lab(ax,76,56,'VDIV',C['blue'],fs=6.3)
- # TL072 voltage follower buffer
- op(ax,82,65,'U2A','TL072: pins 1 OUT,2−,3+','VDIV','BUF_DIV','BUF_DIV','pin8=+9VA,pin4=−9VA')
- W(ax,101,70,106,70); W(ax,106,70,106,75); W(ax,106,75,77,75); W(ax,77,75,77,73); W(ax,77,73,82,73); D(ax,77,75)
- # VBIAS reference block; output net to second resistor
- ax.add_patch(Rectangle((79,42),25,11,fc='#fffaf1',ec=C['gold'],lw=1)); ax.text(91.5,50,'VBIAS = 1.650V',ha='center',fontsize=6.7,weight='bold'); ax.text(91.5,46.5,'+3V3A—10k—●—10k—AGND',ha='center',fontsize=5.8); ax.text(91.5,43.5,'U3A TLV2372 follower',ha='center',fontsize=5.6)
- # U3B level shift: plus divider and feedback
- op(ax,118,59,'U3B','TLV2372: pins 7 OUT,6−,5+','VPLUS','FB_ADC','VADC','pin8=+3V3A,pin4=AGND')
- # plus averaging network: BUF_DIV -> 10k -> node -> 10k -> VBIAS; node to + input
- W(ax,103,62,107,62); R(ax,107,62,113,62,'R7','10k'); W(ax,113,62,118,62); D(ax,113,62); W(ax,113,62,113,57); R(ax,113,57,107,57,'R8','10k'); W(ax,107,57,103,57); lab(ax,103,62,'BUF_DIV',C['green'],ha='right',fs=5.7); lab(ax,103,57,'VBIAS',C['gold'],ha='right',fs=5.7)
- # feedback Rf out to minus, Rg to ground
- W(ax,137,64,143,64); W(ax,143,64,143,78); W(ax,143,78,132,78); R(ax,132,78,119,78,'R9','10k'); W(ax,119,78,113,78); W(ax,113,78,113,67); W(ax,113,67,118,67); D(ax,113,67)
- W(ax,113,67,113,48); R(ax,113,48,113,42,'R10','10k',True); ground(ax,113,42,'AGND')
- # output series and ADC connector
- W(ax,137,64,141,64); R(ax,141,64,147,64,'RISO','47Ω'); W(ax,147,64,153,64); lab(ax,153,64,'J2 MCU ADC',C['purple'],ha='right',fs=6.4); lab(ax,153,60,'PA3 / PA6 / PF7',C['purple'],ha='right',fs=5.8)
- # CAA notation at ADC pin
- W(ax,150,64,150,54); ax.add_patch(Rectangle((148.5,50),3,2,fc='white',ec=C['ink'],lw=.9)); W(ax,150,50,150,47); ground(ax,150,47,'AGND'); lab(ax,153,51,'CAA 1nF',C['grey'],fs=5.5)
- textnote(ax,7,8,145,16,'RANGE EQUATIONS / CONSTRAINTS',[
-  'Divider pairs: ±24V 931k/61.9k → ±1.497V; ±15V 900k/100k → ±1.500V; ±5V 700k/300k → ±1.500V. Effective input resistance ≈1MΩ.',
-  'U2A buffers VDIV. U3A buffers 1.650V. R7/R8 make (VDIV+1.65)/2; U3B gain 2 via R9=R10=10k yields ADC=VDIV+1.65 ≈0.15..3.15V.',
-  'U3 only +3V3A/GND. Add low-leakage clamps after RIN; SMBJ30CA is transient-only. RC 47Ω/1nF is a sampling-kickback damper, not an anti-alias filter. Validate acquisition settling at target rate.'
- ],fs=5.9)
- save(f,'03_ADC_Internal_H743_Wired.pdfpage',pdf)
+    def box(self, x, y, w, h, title=None, color=INK, fill=WHITE, lw=0.9, title_size=7.3):
+        self.ax.add_patch(Rectangle((x, y), w, h, linewidth=lw, edgecolor=color,
+                                    facecolor=fill, zorder=0))
+        if title:
+            self.text(x + 1.2, y + h - 1.2, title, title_size, color, bold=True, va="top")
 
-def adc_external(pdf):
- f,ax=sheet('ADC-02A | AD7606B PARALLEL CAPTURE — PIN MAP / POWER','AD7606B Rev.B 64-lead LQFP. This sheet documents the exact host-interface pin assignments; FPGA/capture controller and PCB connector remain future designs.',4)
- # clear functional symbol with grouped pin-level nets
- icbox(ax,12,62,48,27,'U1','AD7606B • LQFP-64')
- ax.text(14,79,'pins 1..15: analog supply, control',fontsize=6.1,color=C['ink']); ax.text(14,75,'pins 16..33: parallel DB[15:0]',fontsize=6.1,color=C['ink']); ax.text(14,71,'pin23 VDRIVE; pins34..48 ref/rails',fontsize=5.8,color=C['ink'])
- ax.text(14,66,'pins49..64: 8 differential analog pairs',fontsize=5.8,color=C['ink'])
- # FPGA host header and explicit buses
- ax.add_patch(Rectangle((111,61),43,29,fc='#f3faf6',ec=C['green'],lw=1.1)); ax.text(132.5,86,'J2 HOST CAPTURE',ha='center',fontsize=7,weight='bold')
- for i,t in enumerate(['DB[15:0] ← U1 DB pins','CONVST → pin9; timer-paced','BUSY pin14 → capture input','RD pin12, /CS pin13 ← FPGA','FRSTDATA pin15 → sync input','+3V3IO / GND return']): ax.text(114,81-i*3.1,t,fontsize=5.8)
- W(ax,60,75,111,75); lab(ax,85,77,'16-bit parallel data bus',C['blue'],ha='center',fs=6.2); W(ax,60,69,111,69); lab(ax,85,71,'CONVST / BUSY / RD / CS',C['blue'],ha='center',fs=5.8)
- # left/center/right pin tables
- cols=[(6,49,'PINS 1–15 • POWER / CONTROL',[
- '1 AVCC→+5VA; 2 AGND→AGND','3 OS0, 4 OS1, 5 OS2→GND (no OS)','6 PAR/SER SEL→GND (parallel)','7 STBY→+3V3IO; 8 RANGE←S1','9 CONVST←timer; rising edge samples','10 WR→+3V3IO (unused in hardware mode)','11 RESET←active-high POR pulse','12 RD/SCLK←FPGA RD (active-low)','13 CS←FPGA CS (active-low)','14 BUSY→FPGA; 15 FRSTDATA→FPGA']),
- (56,49,'PINS 16–33 • DATA / LOGIC RAIL',[
- '16 DB0; 17 DB1; 18 DB2; 19 DB3','20 DB4; 21 DB5; 22 DB6','23 VDRIVE→+3V3IO (1.71–3.6V)','24 DB7/DOUTA; 25 DB8/DOUTB','26 AGND→AGND; 27 DB9/DOUTC','28 DB10/DOUTD; 29 DB11/SDI','30 DB12; 31 DB13; 32 DB14; 33 DB15','Pins 16–33: FPGA 3V3-compatible bus','Host input capacitance / timing must meet','AD7606B parallel timing; avoid long stubs']),
- (106,49,'PINS 34–48 • REFERENCE / POWER',[
- '34 REF SELECT→+3V3IO (internal ref)','35 AGND→AGND; 36 REGCAPA→1µF AGND','37,38 AVCC→+5VA; 39 REGCAPB→1µF','40 AGND→AGND; 41 REFIN/REFOUT→100nF','42,43,46 REFGND→AGND','44,45 REFCAPA/B tied; 10µF→AGND','47 AGND→AGND; 48 AVCC→+5VA','AVCC: 100nF at each rail pin + local 10µF','All six AVCC/AGND pin assignments per Rev.B'])]
- for x,w,title,items in cols:
-  h=39; y=17; ax.add_patch(Rectangle((x,y),w,h,fc='#fbfcfd',ec='#9aa6b3',lw=.7)); ax.text(x+1.5,y+h-2,title,fontsize=6.0,weight='bold',va='top')
-  yy=y+h-5
-  for item in items: ax.text(x+1.5,yy,item,fontsize=5.35,va='top',color=C['ink']); yy-=2.75
- textnote(ax,6,8,148,11.5,'OPERATION / LIMITS',[
-  'Hardware mode: PAR/SER low; OS0..2 low; WR high; STBY high; RANGE low selects ±5V, high selects ±10V. REF SELECT high enables internal 2.5V reference.',
-  'RESET is active high: apply a full power-on reset pulse; do not label or wire it as RESET_N. This external ADC is not connected to unverified H743 GPIO.'
- ],fs=5.3)
- save(f,'04_ADC_External_AD7606B_PinMap.pdfpage',pdf)
+    def panel(self, x, y, w, h, title, color=BLUE, fill="#F8FAFC"):
+        self.box(x, y, w, h, title, color=color, fill=fill, lw=0.85, title_size=7.1)
 
-def adc_external_afe(pdf):
- f,ax=sheet('ADC-02B | AD7606B INPUT CONDITIONING — ±5 / ±15 / ±24 V','One complete channel shown; replicate ×8 with matched, voltage-rated resistors. A ganged BBM switch selects both analog attenuation and the ADC RANGE pin.',5)
- # input connector, surge and series impedance
- ax.add_patch(Rectangle((6,69),19,13,fc='#fff6f4',ec=C['red'],lw=1)); ax.text(15.5,79,'J1 FIELD',ha='center',fontsize=6.8,weight='bold'); ax.text(15.5,74,'VIN_n / VIN_GND',ha='center',fontsize=5.8)
- W(ax,25,75,31,75); R(ax,31,75,39,75,'RIN','1kΩ'); W(ax,39,75,43,75); D(ax,43,75); lab(ax,43,78,'VIN_PROT',C['blue'],ha='center',fs=5.6)
- W(ax,15.5,69,15.5,65); ground(ax,15.5,65,'AGND (VIN_GND)')
- # transient-only TVS to chassis, series feed into selector
- W(ax,43,75,43,68); ax.add_patch(Rectangle((40,62),6,6,fc='white',ec=C['red'],lw=1)); ax.text(43,65,'TVS',ha='center',fontsize=5.3,color=C['red']); W(ax,43,62,43,58); ground(ax,43,58,'CHASSIS')
- W(ax,43,75,52,75); W(ax,52,79,52,50); lab(ax,52,77,'VIN_SAFE',C['blue'],ha='center',fs=5.7)
- # 3 paths: direct, medium and high. Each independent top resistor and bottom leg.
- # LOW direct via series resistor
- W(ax,52,79,63,79); lab(ax,63,79,'LOW ±5V',C['green'],fs=5.8); W(ax,63,79,81,79); R(ax,81,79,89,79,'R1','100Ω')
- # MID divider 333/667
- W(ax,52,69,63,69); R(ax,63,69,73,69,'R2','300kΩ'); W(ax,73,69,78,69); D(ax,78,69); W(ax,78,69,78,64); R(ax,78,64,78,58,'R3','680kΩ',True); ground(ax,78,58,'AGND'); W(ax,78,69,89,69); lab(ax,89,69,'MID ±15V→±10V',C['blue'],fs=5.5)
- # HIGH divider 583/417
- W(ax,52,50,63,50); R(ax,63,50,73,50,'R4','560kΩ'); W(ax,73,50,78,50); D(ax,78,50); W(ax,78,50,78,45); R(ax,78,45,78,39,'R5','432kΩ',True); ground(ax,78,39,'AGND'); W(ax,78,50,89,50); lab(ax,89,50,'HIGH ±24V→±10V',C['blue'],fs=5.5)
- # DP3T break-before-make range selector, path branches into common output
- ax.add_patch(Rectangle((100,46),23,38,fc='#f3f8fc',ec=C['blue'],lw=1.1)); ax.text(111.5,81,'S1 DP3T',ha='center',fontsize=6.8,weight='bold'); ax.text(111.5,77,'BBM only',ha='center',fontsize=5.5); ax.text(103,72,'A1 LOW',fontsize=5.5); ax.text(103,65,'A2 MID',fontsize=5.5); ax.text(103,58,'A3 HIGH',fontsize=5.5); ax.text(103,50,'A_COM→ADC',fontsize=5.5)
- W(ax,89,79,94,79); W(ax,94,79,94,72); W(ax,94,72,100,72); W(ax,89,69,96,69); W(ax,96,69,96,65); W(ax,96,65,100,65); W(ax,89,50,94,50); W(ax,94,50,94,58); W(ax,94,58,100,58); W(ax,123,50,130,50); W(ax,130,50,130,72); W(ax,130,72,136,72)
- # range switch pole B
- ax.add_patch(Rectangle((100,29),23,12,fc='#fffaf1',ec=C['gold'],lw=.9)); ax.text(111.5,38,'S1 pole B',ha='center',fontsize=6.1,weight='bold'); ax.text(111.5,34,'LOW→RANGE=0; MID/HIGH→1',ha='center',fontsize=5.3); ax.text(111.5,31,'pin 8, hardware mode',ha='center',fontsize=5.2)
- # filter and chip analog pin
- R(ax,136,72,143,72,'RISO','100Ω'); W(ax,143,72,150,72); lab(ax,150,72,'U1 pin49 V1',C['purple'],ha='right',fs=6.0)
- W(ax,147,72,147,62); ax.add_patch(Rectangle((145.5,58),3,2,fc='white',ec=C['ink'],lw=.9)); W(ax,147,58,147,54); ground(ax,147,54,'AGND'); lab(ax,151,58,'C1 1nF',C['grey'],fs=5.3)
- lab(ax,150,46,'pin50 V1GND→AGND',C['purple'],ha='right',fs=5.5)
- # range notes, channel table, safety
- ax.add_patch(Rectangle((6,23),90,17,fc='#f4f7fa',ec='#9aa6b3',lw=.8)); ax.text(8,37,'REPEAT ×8 — AD7606B ANALOG INPUT PINS',fontsize=6.3,weight='bold'); ax.text(8,33,'CH1 49/50; CH2 51/52; CH3 53/54; CH4 55/56; CH5 57/58; CH6 59/60; CH7 61/62; CH8 63/64.',fontsize=5.7); ax.text(8,28,'Each pair is Vn / VnGND. VnGND returns to AGND at a deliberate star point; no shared signal-return daisy chain.',fontsize=5.6)
- textnote(ax,6,8,148,12,'LIMITS / COMPONENT SELECTION',[
-  'Including the AD7606B 5MΩ input: 300k/680k gives about ±9.99V at ±15V; 560k/432k gives about ±9.97V at ±24V. Use matched 0.1% low-tempco, voltage-rated parts and verify actual loading/switch leakage.',
-  'SMBJ30CA is only a transient-to-chassis element, not continuous ±24V protection. This ADC accepts ±10V full scale; ±21V clamp is absolute/transient only. Switch ranges only while acquisition is stopped; validate settling and anti-alias filter before high-rate capture.'
- ],fs=5.5)
- save(f,'05_ADC_External_AD7606B_AFE.pdfpage',pdf)
+    def connector(self, x, y, w, h, ref, rows, side="right", color=BLUE, fs=6.4):
+        self.box(x, y, w, h, ref, color=color, fill="#F7FAFC", lw=1.0, title_size=7.2)
+        top = y + h - 3.4
+        spacing = min(3.0, (h - 5.0) / max(1, len(rows)-1))
+        anchors = {}
+        for i, row in enumerate(rows):
+            yy = top - i * spacing
+            self.text(x + 1.1, yy, f"{i+1:02d}  {row}", fs, INK)
+            xx = x + w if side == "right" else x
+            end = (xx + (1.4 if side == "right" else -1.4), yy)
+            self.wire([(xx, yy), end], color=color, lw=0.9)
+            anchors[i+1] = end
+        return anchors
 
-def digital_input(pdf):
- f,ax=sheet('DIO-01 | DIGITAL INPUT — ONE COMPLETE CONDITIONED LANE ×7','External connector → selectable LOW/HIGH input network → Schmitt cleanup → approved Port-H pin. Only D0..D6 are routed; Port D is absent.',6)
- # input connector and branch resistor legs
- ax.add_patch(Rectangle((6,62),17,20,fc='#fff6f4',ec=C['red'],lw=1.1)); ax.text(14.5,79,'J1 FIELD',ha='center',fontsize=7,weight='bold'); ax.text(14.5,74,'pin n = Dn',ha='center',fontsize=6.3); ax.text(14.5,69,'pin 8 = DGND',ha='center',fontsize=6.0)
- W(ax,23,72,29,72); W(ax,29,82,29,62); lab(ax,29,85,'J1.Dn bus',C['red'],ha='center',fs=5.8)
- # LOW path row
- W(ax,29,80,34,80); R(ax,34,80,45,80,'R1','1kΩ / 1W'); W(ax,45,80,50,80); lab(ax,50,80,'LOW_NODE',C['blue'],fs=5.8)
- # HIGH path row and divider
- W(ax,29,65,34,65); R(ax,34,65,45,65,'R2','18kΩ'); W(ax,45,65,49,65); D(ax,49,65); lab(ax,49,68,'HIGH_NODE',C['blue'],ha='center',fs=5.7)
- W(ax,49,65,49,60); R(ax,49,60,49,54,'R3','4.7kΩ',True); ground(ax,49,54,'DGND')
- # S1 BBM selector and common output
- ax.add_patch(Rectangle((56,61),22,22,fc='#f3f8fc',ec=C['blue'],lw=1.1)); ax.text(67,80,'S1 BBM',ha='center',fontsize=6.8,weight='bold'); ax.text(59,75,'1 LOW',fontsize=5.8); ax.text(59,70,'2 HIGH',fontsize=5.8); ax.text(59,64,'COM OUT',fontsize=5.8)
- W(ax,50,80,56,75); W(ax,50,65,56,70); W(ax,78,65,83,65); lab(ax,83,65,'S1_COM',C['blue'],fs=5.8)
- # 1k limiter to clamp node, clamp and gate
- R(ax,83,65,92,65,'R4','1kΩ'); W(ax,92,65,99,65); D(ax,99,65); lab(ax,99,68,'CLAMP',C['blue'],ha='center',fs=5.7)
- W(ax,99,65,99,57); ax.add_patch(Polygon([(97.3,60),(100.7,60),(99,57.7)],closed=True,fc='white',ec=C['red'],lw=1)); W(ax,97.5,57,100.5,57,C['red']); W(ax,99,57,99,53); ground(ax,99,53,'DGND'); lab(ax,103,59,'DZ1 3.6V',C['red'],fs=5.6)
- # 74HC14 two actual pin-numbered gates
- ax.add_patch(Rectangle((108,59),18,14,fc='#fffaf1',ec=C['gold'],lw=1)); ax.text(117,69,'U1A 74HC14',ha='center',fontsize=6.4,weight='bold'); ax.text(117,64,'pin1 A → pin2 Y',ha='center',fontsize=5.7)
- W(ax,99,65,108,65); ax.add_patch(Rectangle((130,59),18,14,fc='#fffaf1',ec=C['gold'],lw=1)); ax.text(139,69,'U1B 74HC14',ha='center',fontsize=6.4,weight='bold'); ax.text(139,64,'pin3 A → pin4 Y',ha='center',fontsize=5.7); W(ax,126,65,130,65)
- W(ax,148,65,151,65); R(ax,151,65,155,65,'R5','100Ω'); W(ax,155,65,157,65); lab(ax,157,65,'PHx',C['purple'],ha='right',fs=6.3)
- # IC supply notes and mapping
- ax.add_patch(Rectangle((6,36),72,18,fc='#f4f7fa',ec='#9aa6b3',lw=.8)); ax.text(8,51,'74HC14 DIP-14 / Schmitt gate pinout',fontsize=6.8,weight='bold'); ax.text(8,47,'pin14=+3V3; pin7=DGND; 100nF per IC.',fontsize=6.0); ax.text(8,43,'Use 2 gates/lane; three packages cover seven lanes. 1.8V logic is NOT guaranteed.',fontsize=5.9); ax.text(8,39,'LOW 3.3/5V; HIGH 12/24V; range jumpers are break-before-make and never moved live.',fontsize=5.8)
- ax.add_patch(Rectangle((85,33),70,22,fc='#f7f4fb',ec=C['purple'],lw=1)); ax.text(120,52,'REPEAT ×7 — EXACT MCU CONNECTIONS',ha='center',fontsize=6.8,weight='bold')
- ax.text(89,47,'D0→PH8   D1→PH9   D2→PH11   D3→PH12',fontsize=6.0); ax.text(89,43,'D4→PH13  D5→PH14  D6→PH15   •   no PD pins',fontsize=6.0); ax.text(89,38,'U1A/B: gates D0; U1C/D D1; U1E/F D2; U2A/B D3; U2C/D D4; U2E/F D5; U3A/B D6.',fontsize=5.2)
- textnote(ax,6,8,149,17,'PROTECTION LIMITS',[
-  'LOW path: R1 1kΩ/1W and DZ1 3.6V; a continuous +24V fault would be about 20.4mA / 0.42W in this one resistor. Seven simultaneous errors produce several watts; this is not a sustained-fault design.',
-  'HIGH path: 18kΩ/4.7kΩ gives 12V→2.48V and 24V→4.97V before R4 clamp. BAV99 negative clamp is a low-leakage pair at CLAMP; verify its package pinout and diode orientation in the chosen SOT-23 datasheet.',
-  'Not isolated, mains rated, automotive load-dump or surge certified. 20MS/s is the LA sample clock, not an analog bandwidth claim; test edge propagation/cable/load.'
- ],fs=5.8)
- save(f,'06_Digital_Input_Wired.pdfpage',pdf)
+    def ic(self, x, y, w, h, ref, part, left=(), right=(), top=(), bottom=(), fs=6.0, fill="#F8FAFC"):
+        self.box(x, y, w, h, None, color=BLUE, fill=fill, lw=1.15)
+        self.text(x+w/2, y+h-1.3, ref, 7.2, BLUE, ha="center", va="top", bold=True)
+        self.text(x+w/2, y+h/2+0.1, part, 7.0, INK, ha="center", bold=True)
+        anchors = {}
+        # Each pin tuple is (number, signal); returned anchors are the actual wire ends.
+        for side, rows in (("left", left), ("right", right)):
+            if not rows:
+                continue
+            sp = min(3.0, (h - 4.2) / max(1, len(rows)-1)) if len(rows) > 1 else 0
+            for i, row in enumerate(rows):
+                num, signal = row[0], row[1]
+                yy = y+h-3.1-i*sp if len(rows)>1 else y+h/2
+                xedge = x if side == "left" else x+w
+                xout = xedge + (-2.3 if side == "left" else 2.3)
+                self.wire([(xedge, yy), (xout, yy)], color=INK, lw=0.9)
+                self.text(xout + (-0.2 if side == "left" else 0.2), yy,
+                          f"{num} {signal}", 5.8, INK,
+                          ha="right" if side == "left" else "left")
+                anchors[str(num)] = (xout, yy)
+        for side, rows in (("top", top), ("bottom", bottom)):
+            if not rows:
+                continue
+            sp = w / (len(rows)+1)
+            for i, row in enumerate(rows):
+                num, signal = row[0], row[1]
+                xx = x+(i+1)*sp
+                yedge = y+h if side == "top" else y
+                yout = yedge+(2.0 if side == "top" else -2.0)
+                self.wire([(xx, yedge), (xx, yout)], color=INK, lw=0.9)
+                self.text(xx, yout+(0.25 if side == "top" else -0.25),
+                          f"{num} {signal}", 5.4, INK,
+                          ha="center", va="bottom" if side == "top" else "top")
+                anchors[str(num)] = (xx, yout)
+        return anchors
 
-def digital_output(pdf):
- f,ax=sheet('DIO-02 | DIGITAL OUTPUT — SELECTABLE 3.3V / 5V LOGIC','One line shown; repeat 4 lanes. Two tri-state buffer ICs feed a break-before-make selector; never parallel their outputs. No load current flows through logic buffers.',7)
- # Connector and signal into A1 of both buffers
- ax.add_patch(Rectangle((6,67),24,18,fc='#f6f2fb',ec=C['purple'],lw=1)); ax.text(18,82,'J1 APPROVED PWM',ha='center',fontsize=6.8,weight='bold'); ax.text(18,77,'slot0..slot7',ha='center',fontsize=6.1); ax.text(18,72,'repeat selected 4',ha='center',fontsize=5.8)
- W(ax,30,76,37,76); W(ax,37,76,37,78); W(ax,37,78,42,78); W(ax,37,76,37,53); W(ax,37,53,42,53); D(ax,37,76)
- # Buffer IC symbols include real pin names and numbers
- ax.add_patch(Rectangle((42,67),38,22,fc='#f3f8fc',ec=C['blue'],lw=1.1)); ax.text(61,86,'U1 SN74LVC245A',ha='center',fontsize=6.8,weight='bold'); ax.text(61,82,'A1 p2 ← PWM; B1 p18 → S1.1',ha='center',fontsize=5.6); ax.text(61,77,'DIR p1=HIGH; /OE p19=10k pull-up',ha='center',fontsize=5.5); ax.text(61,72,'VCC p20=+3V3; GND p10=DGND',ha='center',fontsize=5.5)
- ax.add_patch(Rectangle((42,42),38,22,fc='#f3f8fc',ec=C['blue'],lw=1.1)); ax.text(61,61,'U2 SN74HCT245',ha='center',fontsize=6.8,weight='bold'); ax.text(61,57,'A1 p2 ← PWM; B1 p18 → S1.2',ha='center',fontsize=5.6); ax.text(61,52,'DIR p1=HIGH; /OE p19=10k pull-up',ha='center',fontsize=5.5); ax.text(61,47,'VCC p20=+5V; GND p10=DGND',ha='center',fontsize=5.5)
- # selector and one output
- ax.add_patch(Rectangle((96,52),22,28,fc='#fffaf1',ec=C['gold'],lw=1.1)); ax.text(107,77,'S1 BBM',ha='center',fontsize=6.8,weight='bold'); ax.text(99,71,'1 ← U1 B1',fontsize=5.5); ax.text(99,66,'2 ← U2 B1',fontsize=5.5); ax.text(99,57,'COM → DOUT0',fontsize=5.5)
- W(ax,80,78,88,78); W(ax,88,78,88,71); W(ax,88,71,96,71); W(ax,80,53,88,53); W(ax,88,53,88,66); W(ax,88,66,96,66)
- W(ax,118,57,122,57); R(ax,122,57,130,57,'R1','33–68Ω'); W(ax,130,57,138,57); lab(ax,138,57,'J2.1 OUT0',C['green'],fs=6.1); W(ax,138,57,138,50); ground(ax,138,50,'J2.2 DGND')
- # enable and direction details
- ax.add_patch(Rectangle((6,42),30,18,fc='#f4f7fa',ec='#9aa6b3',lw=.8)); ax.text(8,57,'CONTROL / RESET STATE',fontsize=6.0,weight='bold'); ax.text(8,53,'Both DIR p1 tied HIGH (A→B).',fontsize=5.4); ax.text(8,49,'/OE p19 active-low; 10k pull-up',fontsize=5.2); ax.text(8,45,'to its VCC; low only after safe init.',fontsize=5.2)
- # Firmware mapping table and limits
- ax.add_patch(Rectangle((6,22),147,16,fc='#f4f7fa',ec='#9aa6b3',lw=.8)); ax.text(8,35,'CURRENT ENF_PWM_BOARD ORDER — NOT A HEADER/PIN-OWNERSHIP APPROVAL',fontsize=6.1,weight='bold',color=C['red']); ax.text(8,31,'0 PA8/TIM1_CH1 • 1 PB14/TIM1_CH2N • 2 PB1/TIM1_CH3N • 3 PB15/TIM12_CH2',fontsize=5.6); ax.text(8,27,'4 PB8/TIM16_CH1 • 5 PB9/TIM17_CH1 • 6 PB7/TIM17_CH1N • 7 PH10/TIM5_CH1 legacy',fontsize=5.6); ax.text(8,23,'Confirm real board header, timer/pin owner, logic polarity and connector grounds before use.',fontsize=5.4)
- textnote(ax,6,8,147,11,'LOGIC OUTPUT ENVELOPE',[
-  'Use only for logic loads (design target ≤6mA per line). Exact SN74LVC245A/SN74HCT245 package pinout and decoupling must match the selected manufacturer/package. HCT inputs accept 3.3V logic; never connect buffer outputs together.',
-  'This circuit does not drive motors/actuators. The separate fused low-side load switch is on sheet 8 and defaults OFF.'
- ],fs=5.25)
- save(f,'07_Digital_Output_Wired.pdfpage',pdf)
+    def resistor_h(self, x1, x2, y, ref, val, color=INK, label_y=1.8):
+        span = x2-x1
+        lead = min(1.2, span*0.18)
+        body_l, body_r = x1+lead, x2-lead
+        n = 8
+        xs = [body_l + i*(body_r-body_l)/n for i in range(n+1)]
+        ys = [y + (0 if i in (0,n) else (0.72 if i%2 else -0.72)) for i in range(n+1)]
+        self.wire([(x1,y),(body_l,y)], color=color)
+        self.wire(list(zip(xs,ys)), color=color, lw=1.15)
+        self.wire([(body_r,y),(x2,y)], color=color)
+        self.text((x1+x2)/2, y+label_y, f"{ref}  {val}", 6.1, INK, ha="center")
 
-def load_stage(pdf):
- f,ax=sheet('DIO-03 | FUSED LOW-SIDE LOAD SWITCH — TC4427A + IRLZ44N','Disarmed-by-default, external add-on only. LOAD_EN is not assigned to an MCU pin; approve ownership/safety interlock before connecting. Loads stay electrically separate from logic buffers.',8)
- # input / driver area
- ax.add_patch(Rectangle((6,72),20,14,fc='#f6f2fb',ec=C['purple'],lw=1)); ax.text(16,83,'J1 CONTROL',ha='center',fontsize=6.4,weight='bold'); ax.text(16,78,'LOAD_EN future',ha='center',fontsize=5.4); ax.text(16,74,'no MCU pin yet',ha='center',fontsize=5.1)
- W(ax,26,79,31,79); R(ax,31,79,39,79,'R1','100Ω'); W(ax,39,79,44,79); D(ax,44,79); W(ax,44,79,51,79); lab(ax,44,82,'EN_SAFE',C['green'],ha='center',fs=5.4)
- W(ax,44,79,44,71); R(ax,44,71,44,64,'R2','10kΩ',True); ground(ax,44,64,'PGND')
- ax.add_patch(Rectangle((51,65),39,28,fc='#f3f8fc',ec=C['blue'],lw=1.1)); ax.text(70.5,90,'U1 TC4427A • PDIP-8',ha='center',fontsize=6.4,weight='bold'); ax.text(54,85,'p2 IN_A ← EN_SAFE; p3 GND→PGND',fontsize=5.25); ax.text(54,80,'p4 IN_B→PGND; p5 OUT_B open',fontsize=5.25); ax.text(54,75,'p6 VDD→+12V; p7 OUT_A→R3',fontsize=5.25); ax.text(54,70,'p1/p8 NC; C1 100nF + C2 1µF',fontsize=5.15)
- W(ax,90,75,97,75); R(ax,97,75,106,75,'R3','22Ω'); W(ax,106,75,112,75); lab(ax,112,78,'Q1 p1 G',C['red'],ha='center',fs=5.5)
- # VDD feed and bypass note/wire
- W(ax,90,86,97,86); lab(ax,97,88,'+12V',C['blue'],fs=5.5)
- # MOSFET symbol/package block and pins
- ax.add_patch(Rectangle((112,64),30,27,fc='#fffaf1',ec=C['gold'],lw=1.1)); ax.text(127,87,'Q1 IRLZ44N',ha='center',fontsize=6.3,weight='bold'); ax.text(127,83,'TO-220 pin1 = Gate',ha='center',fontsize=5.35); ax.text(127,78,'pin2 = Drain / tab',ha='center',fontsize=5.35); ax.text(127,69,'pin3 = Source',ha='center',fontsize=5.35)
- # Gate-source pulldown and source ground
- W(ax,112,75,108,75); W(ax,108,75,108,68); R(ax,108,68,108,61,'R4','100kΩ',True); W(ax,108,61,108,58); W(ax,108,58,127,58); W(ax,127,58,127,64); lab(ax,108,64,'G-S',C['grey'],ha='right',fs=5.0)
- W(ax,127,64,127,58); ground(ax,127,58,'PGND')
- # low-side drain route from package pin2 to external-load connector
- W(ax,142,78,151,78); W(ax,151,78,151,45); lab(ax,151,75,'Q1 p2 D',C['red'],ha='right',fs=5.3)
- # field load power, series fuse, load and parallel flyback
- ax.add_patch(Rectangle((6,38),147,20,fc='#f3faf6',ec=C['green'],lw=.9)); ax.text(79.5,55,'J2/J3 EXTERNAL LOAD & FUSED SUPPLY',ha='center',fontsize=6.2,weight='bold')
- lab(ax,8,48,'J3.1 +5..24V',C['green'],fs=5.4); ground(ax,20,44,'J3.2 PGND'); W(ax,25,48,31,48); R(ax,31,48,40,48,'F1','≤1A'); W(ax,40,48,48,48); lab(ax,48,48,'LOAD+',C['green'],fs=5.4)
- W(ax,48,48,76,48); ax.add_patch(Rectangle((76,43),30,10,fc='white',ec=C['green'],lw=1,linestyle='--')); ax.text(91,49,'EXTERNAL LOAD',ha='center',fontsize=5.4,weight='bold'); ax.text(91,45,'inductive / resistive',ha='center',fontsize=5.0); W(ax,106,48,151,48); W(ax,151,48,151,45); lab(ax,136,50,'to Q1 drain',C['red'],ha='center',fs=5.2)
- # flyback diode across load, correctly oriented: cathode at +V, anode at drain
- W(ax,76,48,76,54); W(ax,76,54,82,54); ax.add_patch(Rectangle((82,52),18,4,fc='white',ec=C['red'],lw=1)); ax.text(91,54,'D1 SS34',ha='center',va='center',fontsize=5.2,color=C['red']); W(ax,100,54,106,54); W(ax,106,54,106,48)
- # safety note
- textnote(ax,6,8,147,23,'PINOUT / FIRST-POWER-UP SAFETY',[
-  'TC4427A pins: 1 NC, 2 IN_A, 3 GND, 4 IN_B, 5 OUT_B, 6 VDD, 7 OUT_A, 8 NC. Tie unused IN_B low; decouple +12V at pins6/3. LOAD_EN defaults OFF via R2; Q1 gate defaults OFF via R4.',
-  'IRLZ44N TO-220: pin1 G, pin2 D/tab, pin3 S. D1 SS34 cathode goes to LOAD+ and anode to drain. Use fused current-limited supply and dummy resistive load first; ≤1A prototype limit. Verify VGS/SOA/temperature and independent arming interlock before actuator.',
-  'No mains or unknown wiring; this external stage does not imply firmware support or any approved new core-board pin.'
- ],fs=5.35)
- save(f,'08_Digital_Load_Driver_Wired.pdfpage',pdf)
+    def resistor_v(self, x, y1, y2, ref, val, color=INK, side="right"):
+        span = y2-y1
+        lead = min(1.0, span*0.18)
+        body_b, body_t = y1+lead, y2-lead
+        n = 8
+        ys = [body_b + i*(body_t-body_b)/n for i in range(n+1)]
+        xs = [x + (0 if i in (0,n) else (0.68 if i%2 else -0.68)) for i in range(n+1)]
+        self.wire([(x,y1),(x,body_b)], color=color)
+        self.wire(list(zip(xs,ys)), color=color, lw=1.15)
+        self.wire([(x,body_t),(x,y2)], color=color)
+        dx = 1.3 if side == "right" else -1.3
+        self.text(x+dx, (y1+y2)/2, f"{ref} {val}", 5.9, INK,
+                  ha="left" if side == "right" else "right")
+
+    def capacitor_v(self, x, y1, y2, ref, val, color=INK, polarized=False):
+        ym=(y1+y2)/2
+        self.wire([(x,y1),(x,ym-0.65)],color=color)
+        self.wire([(x-1.2,ym-0.65),(x+1.2,ym-0.65)],color=color,lw=1.2)
+        self.wire([(x-1.2,ym+0.65),(x+1.2,ym+0.65)],color=color,lw=1.2)
+        self.wire([(x,ym+0.65),(x,y2)],color=color)
+        if polarized:
+            self.text(x+1.6,ym+0.2,"+",5.5,RED,ha="center")
+        self.text(x+1.5,ym,f"{ref} {val}",5.8,INK)
+
+    def ground(self, x, y, label="AGND"):
+        self.wire([(x,y),(x,y-1.1)])
+        self.wire([(x-1.4,y-1.1),(x+1.4,y-1.1)],lw=0.9)
+        self.wire([(x-0.9,y-1.6),(x+0.9,y-1.6)],lw=0.9)
+        self.wire([(x-0.4,y-2.1),(x+0.4,y-2.1)],lw=0.9)
+        self.text(x+2,y-1.4,label,5.8,GREY)
+
+    def rail(self, x, y, name, color=GREEN, direction="up"):
+        dy=2.2 if direction == "up" else -2.2
+        self.wire([(x,y),(x,y+dy)],color=color,lw=1.1)
+        self.text(x,y+dy+(0.5 if dy>0 else -0.5),name,6.4,color,ha="center",bold=True,
+                  va="bottom" if dy>0 else "top")
+
+    def opamp(self, x, y, w, h, ref, part, plus_pin, minus_pin, out_pin,
+              plus_name="+IN", minus_name="−IN", color=GOLD):
+        # x,y is lower-left of triangle; + input is lower left, − input upper left.
+        self.ax.add_patch(Polygon([(x,y),(x,y+h),(x+w,y+h/2)],closed=True,
+                                  facecolor="#FFFDF6",edgecolor=color,lw=1.25,zorder=2))
+        py=y+h*0.27; my=y+h*0.73; oy=y+h/2
+        self.wire([(x-3,py),(x,py)],lw=1)
+        self.wire([(x-3,my),(x,my)],lw=1)
+        self.wire([(x+w,oy),(x+w+3,oy)],lw=1)
+        self.text(x-3.3,py,f"{plus_pin} {plus_name}",5.8,INK,ha="right")
+        self.text(x-3.3,my,f"{minus_pin} {minus_name}",5.8,INK,ha="right")
+        self.text(x+w+3.2,oy,f"{out_pin} OUT",5.8,INK)
+        self.text(x+w*0.56,y+h+1.4,f"{ref} · {part}",6.6,INK,ha="center",bold=True)
+        self.text(x+w*0.55,oy,"+" if plus_name.startswith("+") else "−",8,GREEN,ha="center")
+        self.text(x+w*0.55,my,"−" if minus_name.startswith("−") else "+",8,RED,ha="center")
+        return {"plus":(x-3,py),"minus":(x-3,my),"out":(x+w+3,oy),"center":(x+w/2,y+h/2)}
+
+    def note(self, x, y, w, h, title, lines, color=GREY, fs=6.0):
+        self.box(x,y,w,h,title,color=color,fill="#FAFBFC",lw=0.75,title_size=6.8)
+        max_chars=max(28,int(w*1.75))
+        wrapped=[]
+        for line in lines:
+            wrapped.extend(textwrap.wrap(line,width=max_chars,break_long_words=False,
+                                         break_on_hyphens=False) or [""])
+        top=y+h-3.6
+        available=max(0.8,h-4.6)
+        gap=min(2.4,available/max(1,len(wrapped)-1)) if len(wrapped)>1 else 0
+        for index,line in enumerate(wrapped):
+            self.text(x+1.2,top-index*gap,line,fs,INK,va="top")
+
+    def table(self, x, y, w, h, title, headers, rows, widths=None, fs=5.7):
+        self.box(x,y,w,h,title,color=BLUE,fill=WHITE,lw=0.9,title_size=6.7)
+        inner_y=y+h-4.2
+        if widths is None: widths=[w/len(headers)]*len(headers)
+        xx=x+0.7
+        for head, cw in zip(headers,widths):
+            self.text(xx,inner_y,head,fs,BLUE,bold=True)
+            xx += cw
+        self.wire([(x+0.6,inner_y-0.8),(x+w-0.6,inner_y-0.8)],color=LIGHT,lw=0.75)
+        row_h=(h-5.7)/max(1,len(rows))
+        for ri,row in enumerate(rows):
+            yy=inner_y-1.8-ri*row_h
+            xx=x+0.7
+            for val,cw in zip(row,widths):
+                self.text(xx,yy,str(val),fs,INK,va="center")
+                xx += cw
+            if ri<len(rows)-1:
+                self.wire([(x+0.6,yy-row_h/2),(x+w-0.6,yy-row_h/2)],color="#E8EDF2",lw=0.45)
+
+    def finish(self, filename, pdf):
+        p=OUT/filename
+        self.fig.savefig(p.with_suffix(".png"),dpi=220,facecolor="white")
+        svg=p.with_suffix(".svg")
+        self.fig.savefig(svg,facecolor="white")
+        svg.write_text("\\n".join(line.rstrip() for line in svg.read_text().splitlines())+"\\n",encoding="utf-8")
+        pdf.savefig(self.fig,facecolor="white")
+        plt.close(self.fig)
+        return p
+
+
+def page1(pdf):
+    s=Sheet("DAC-01 · STM32H743 INTERNAL DAC → ±5 V OUTPUT AFE",
+            "Complete channel wiring, real H743 pins, NE5532 DIP-8 pin assignment, precision-reference divider and the shared ±9 V rails (sheet 09).",1)
+    j1=s.connector(3,37.5,13,13,"J1 · H743 SIGNAL",["PA4 / DAC1_OUT1","PA5 / DAC1_OUT2","AGND"],fs=5.7)
+    s.wire([j1[1],(22,47.1)])
+    s.resistor_h(22,29,47.1,"R1A","1.00 kΩ")
+    s.wire([(29,47.1),(34,47.1),(34,41.7)])
+    op=s.opamp(37,39,10,10,"U1A","NE5532P DIP-8",3,2,1)
+    s.wire([(34,41.7),op["plus"]])
+    # R2 feedback and R3 reference leg.
+    s.wire([op["out"],(53,44),(53,53),(48,53)])
+    s.resistor_h(39,48,53,"R2A","20.0 kΩ · 1%")
+    s.wire([(39,53),(34,53),(34,46.3),op["minus"]]); s.node(34,46.3)
+    s.wire([(34,46.3),(34,34)])
+    s.resistor_v(34,27,34,"R3A","9.85 kΩ · 0.1%",side="left")
+    s.wire([(34,27),(34,24)]); s.text(34,22.5,"VREF_A +2.463 V",6.3,GOLD,ha="center",bold=True)
+    # Output protection with Schottky orientation and a real external output connector.
+    s.wire([op["out"],(57,44)]); s.node(57,44)
+    s.resistor_h(57,64,44,"R4A","100 Ω")
+    s.wire([(64,44),(69,44)]); s.node(69,44)
+    # D1A: anode at OUT, cathode at +9VA. D1B: anode at -9VA, cathode at OUT.
+    s.wire([(69,44),(69,50)]); s.ax.add_patch(Polygon([(68.2,48.2),(69.8,48.2),(69,47.1)],closed=True,facecolor=INK,edgecolor=INK))
+    s.wire([(68.0,46.9),(70.0,46.9)],lw=1.2); s.text(71,48,"D1A BAT54 → +9VA",5.2,RED)
+    s.wire([(69,44),(69,38)]); s.ax.add_patch(Polygon([(68.2,39.8),(69.8,39.8),(69,40.9)],closed=True,facecolor=INK,edgecolor=INK))
+    s.wire([(68.0,41.1),(70.0,41.1)],lw=1.2); s.text(71,40,"D1B BAT54 −9VA → OUT",5.2,RED)
+    s.text(69,51,"+9VA",5.8,GREEN,ha="center",bold=True); s.text(69,36.5,"−9VA",5.8,GREEN,ha="center",bold=True)
+    j2=s.connector(79,36.4,17,11,"J2A · BUFFERED OUT",["OUT_A / BNC center","AGND / BNC shell"],side="left",fs=5.7)
+    s.wire([(69,44),j2[1]])
+    s.wire([j2[2],(76,41),(76,39)]); s.ground(76,39,"AGND / shield")
+    # Shared precision reference. A compact, pin-level divider plus buffer.
+    u2=s.ic(39,20,16,11,"U2","REF5025AIDR · SOIC-8",
+         left=[("2","VIN +5VA"),("4","GND AGND"),("5","TRIM/NR")],
+         right=[("6","VOUT +2.500V")],fs=5.2)
+    s.wire([u2["2"],(36, u2["2"][1]),(36,31)]); s.text(36,32.5,"+5VA",5.5,GREEN,ha="center",bold=True)
+    s.wire([u2["4"],(36,u2["4"][1]),(36,19)]); s.ground(36,19,"AGND")
+    s.wire([u2["5"],(60,u2["5"][1]),(60,18)]); s.capacitor_v(60,16,18,"C2","1 µF")
+    s.wire([(60,16),(60,14.5)]); s.ground(60,14.5,"AGND")
+    # U2 pin 6 → R5 100 kΩ → VREF_RAW; R6 1.50 kΩ to AGND gives 2.463 V.
+    s.wire([u2["6"],(65,u2["6"][1]),(65,31)])
+    s.resistor_v(65,24.5,31,"R5","100 kΩ")
+    s.wire([(65,24.5),(65,22.5)]); s.node(65,24.5)
+    s.resistor_v(65,16.5,22.5,"R6","1.50 kΩ")
+    s.wire([(65,16.5),(65,15)]); s.ground(65,15,"AGND")
+    s.text(66.5,24.5,"VREF_RAW ≈ 2.463 V",5.2,GOLD)
+    u3=s.ic(76,20,16,11,"U3","TLV2372 · SOIC-8",
+         left=[("3","+IN A ← VREF_RAW"),("2","−IN A ← OUT1"),("4","V− AGND")],
+         right=[("1","OUT A = VREF_A"),("8","V+ +5VA")],fs=5.0)
+    s.wire([(65,24.5),(71,u3["3"][1]),u3["3"]])
+    s.wire([u3["1"],(94,u3["1"][1]),(94,30),(72,30),(72,u3["2"][1]),u3["2"]])
+    s.wire([u3["4"],(72,u3["4"][1]),(72,18.5)]); s.ground(72,18.5,"AGND")
+    s.wire([u3["8"],(97,u3["8"][1]),(97,31.5)]); s.text(97,33,"+5VA",5.5,GREEN,ha="center",bold=True)
+    s.text(90, u3["1"][1]+1.7,"VREF_A → R3A",5.1,BLUE,ha="center")
+    # Pin map is explicit so each dual-amplifier channel can be built consistently.
+    s.panel(3,16,29,14,"U1A / U1B · NE5532P DIP-8 PIN MAP",color=GOLD,fill="#FFFCF5")
+    s.text(4.2,26,"U1A: 1 OUT · 2 −IN · 3 +IN",5.7)
+    s.text(4.2,23.5,"U1B: 7 OUT · 6 −IN · 5 +IN",5.7)
+    s.text(4.2,21,"pin 8 = +9VA · pin 4 = −9VA",5.7)
+    s.text(4.2,18.5,"C1A/C1B 100nF at pins 8/4→AGND",5.5)
+    # Pin/rail and transfer notes.
+    s.panel(3,16,29,14,"U1A / U1B · NE5532P DIP-8 PIN MAP",color=GOLD,fill="#FFFCF5")
+    s.text(4.2,26,"U1A: 1 OUT · 2 −IN · 3 +IN",5.7)
+    s.text(4.2,23.5,"U1B: 7 OUT · 6 −IN · 5 +IN",5.7)
+    s.text(4.2,21,"pin 8 = +9VA · pin 4 = −9VA",5.7)
+    s.text(4.2,18.5,"C1A/C1B 100nF at pins 8/4→AGND",5.5)
+    s.note(3,7,94,7.5,"TRANSFER / LIMITS",[
+        "VOUT ≈ 3.030·VDAC − 5.000 V; 0 / 1.65 / 3.3 V → approximately −5 / 0 / +5 V. Load ≥1 kΩ; not a 50 Ω driver.",
+        "Channel B repeats with U1B pins 5/6/7 and PA5. Verify clamp part orientation, op-amp headroom/stability and ±9VA rail sag before assembly."
+    ],fs=5.6)
+    s.finish("01_DAC_Internal_Wired.png",pdf)
+
+def page2(pdf):
+    s=Sheet("DAC-02 · MCP4922 EXTERNAL DUAL 12-BIT DAC + BIPOLAR AFE",
+            "Pin-level MCP4922 path, two NE5532 output channels and a shared +5 V bias buffer. External-DAC firmware support is not claimed.",2)
+    j1=s.connector(3,42,18,14,"J1 · EXTERNAL SPI ADAPTER",["SCK / 3V3 logic","SDI / MOSI","/CS","LDAC (LOW = update)","DGND"],fs=5.7)
+    u1=s.ic(35,35,24,22,"U1","MCP4922-E/P · PDIP-14",
+         left=[("1","VDD +5VD"),("2","NC"),("3","/CS"),("4","SCK"),("5","SDI"),("6","NC"),("7","NC")],
+         right=[("14","VOUTA"),("13","VREFA"),("12","VSS AGND"),("11","VREFB"),("10","VOUTB"),("9","SHDN"),("8","LDAC")],fs=5.5)
+    # External SPI pins land on the exact PDIP pin anchors.
+    for jp,ip,label in ((1,"4","SCK"),(2,"5","SDI"),(3,"3","/CS"),(4,"8","LDAC")):
+        end=u1[ip]; src=j1[jp]; xmid=27+((jp-1)%2)*2
+        s.wire([src,(xmid,src[1]),(xmid,end[1]),end])
+        s.text(xmid,end[1]+0.8,label,5.2,BLUE,ha="center")
+    s.wire([u1["1"],(31, u1["1"][1]),(31,57)]); s.text(31,58,"+5VD",5.6,GREEN,ha="center",bold=True)
+    s.wire([u1["9"],(65,u1["9"][1]),(65,57)]); s.text(65,58,"+5VD",5.6,GREEN,ha="center",bold=True)
+    s.wire([u1["12"],(65,u1["12"][1]),(65,37)]); s.ground(65,37,"AGND")
+    s.wire([u1["13"],(68,u1["13"][1]),(68,53)]); s.text(68,54,"+2.500V_REF",5.4,GOLD,ha="center")
+    s.wire([u1["11"],(68,u1["11"][1]),(68,31)]); s.text(68,32,"+2.500V_REF",5.4,GOLD,ha="center")
+    s.wire([u1["8"],(72,u1["8"][1]),(72,24)]); s.ground(72,24,"AGND · LDAC low")
+    s.wire([u1["2"],(32,u1["2"][1])]); s.wire([u1["6"],(64,u1["6"][1])]); s.wire([u1["7"],(64,u1["7"][1])])
+    s.text(29,32.3,"pins 2, 6, 7 = NC",5.0,GREY,ha="center")
+    # +5 V bias derived from the same precision 2.500 V reference, U3B TLV2372.
+    opb=s.opamp(53,12,8,8,"U3B","TLV2372",5,6,7)
+    s.wire([(49,16.5),opb["plus"]]); s.text(49,17.8,"+2.500V_REF",5.2,GOLD,ha="right")
+    s.wire([opb["out"],(66,16),(69,16)]); s.node(66,16)
+    s.resistor_h(58,64,20,"R5B","10 kΩ feedback")
+    s.wire([opb["out"],(66,16),(66,20),(64,20)])
+    s.wire([(58,20),(55,20),(55,19.4),opb["minus"]]); s.node(55,19.4)
+    s.resistor_v(55,13,19.4,"R6B","10 kΩ to AGND",side="left")
+    s.wire([(55,13),(55,11)]); s.ground(55,11,"AGND")
+    s.text(69,16,"+5.000V_BIAS",5.7,GREEN,bold=True)
+    s.text(56,8,"U3B pins 5/6/7; pins 8/4 = +5VA/AGND",5.3,GREY,ha="center")
+    # Two non-inverting level-shift/output channels. Vout = 2*Vdac - 5 V.
+    opa=s.opamp(77,43,8,8,"U2A","NE5532P",3,2,1)
+    s.wire([u1["14"],(64,u1["14"][1]),(64,47),(66,47)])
+    s.resistor_h(66,73,47,"R1A","1 kΩ")
+    s.wire([(73,47),opa["plus"]])
+    s.wire([opa["out"],(86,opa["out"][1]),(86,46.5),(84,46.5)])
+    s.resistor_h(82,89,52,"R2A","10 kΩ")
+    s.wire([opa["out"],(91,46.5),(91,52),(89,52)])
+    s.wire([(82,52),(77,52),(77,44.6),opa["minus"]]); s.node(77,44.6)
+    s.resistor_v(77,37,44.6,"R3A","10 kΩ")
+    s.wire([(77,37),(77,35)]); s.text(77,33.5,"+5.000V_BIAS",5.2,GREEN,ha="center")
+    s.resistor_h(84,90.6,46.5,"R4A","100 Ω")
+    j3a=s.connector(92,40.9,6,9,"J3A",["OUT_A / BNC center"],side="left",fs=5.2)
+    s.wire([(90.6,46.5),j3a[1]])
+    # Channel B is fully wired with the second amplifier half and DAC output pin 10.
+    opb2=s.opamp(77,25,8,8,"U2B","NE5532P",5,6,7)
+    s.wire([u1["10"],(70,u1["10"][1]),(70,29.5),(66,29.5)])
+    s.resistor_h(66,73,29.5,"R1B","1 kΩ")
+    s.wire([(73,29.5),opb2["plus"]])
+    s.wire([opb2["out"],(86,opb2["out"][1]),(86,28.5),(84,28.5)])
+    s.resistor_h(82,89,34,"R2B","10 kΩ")
+    s.wire([opb2["out"],(91,28.5),(91,34),(89,34)])
+    s.wire([(82,34),(77,34),(77,26.6),opb2["minus"]]); s.node(77,26.6)
+    s.resistor_v(77,19,26.6,"R3B","10 kΩ")
+    s.wire([(77,19),(77,17)]); s.text(77,15.5,"+5.000V_BIAS",5.2,GREEN,ha="center")
+    s.resistor_h(84,90.6,28.5,"R4B","100 Ω")
+    j3b=s.connector(92,22.9,6,9,"J3B",["OUT_B / BNC center"],side="left",fs=5.2)
+    s.wire([(90.6,28.5),j3b[1]])
+    s.note(3,7,46,16,"REFERENCE / SUPPLY / DECOUPLING",[
+        "Use U2 REF5025 pin 6 (+2.500 V) from sheet 01. DAC pins 13 and 11 receive separate local 100 nF capacitors to AGND. MCP4922 pin 1=+5VD; pin 12=AGND; pin 9 SHDN pulled high; pin 8 LDAC held low.",
+        "NE5532 U2A: pins 1/2/3=OUT/−/+; U2B: pins 7/6/5=OUT/−/+; pin 8=+9VA, pin 4=−9VA. Add 100 nF at each supply pair. U3B creates the +5 V bias; verify TLV2372 common-mode/output headroom on +5VA.",
+        "This is a hardware design only: current firmware does not support an external DAC. J1 is an external adapter, not an MCU pin assignment; verify SPI mode/timing and hardware before connecting."
+    ],fs=5.4)
+    s.finish("02_DAC_External_MCP4922_Wired.png",pdf)
+
+def page3(pdf):
+    s=Sheet("ADC-01 · H743 ADC INPUT AFE · ±5 / ±15 / ±24 V SELECTABLE",
+            "Complete one-channel analog path into the existing ADC pin; three divider ranges, buffer, 1.65 V level shift, optional clamp footprint, anti-alias capacitor and exact current MCU input.",3)
+    j1=s.connector(3,37,12,14,"J1 · ANALOG IN",["1 VIN±","2 AGND / shield"],fs=5.8)
+    s.wire([j1[1],(20,47.6)]); s.resistor_h(20,27,47.6,"RIN","1 kΩ / 0.5 W")
+    s.wire([j1[2],(19,44.6),(19,42.5)]); s.ground(19,42.5,"AGND / shield")
+    s.wire([(27,47.6),(31,47.6)]); s.node(31,47.6); s.text(31,49.2,"S1 common",5.7,BLUE,ha="center")
+    # Range-specific precision dividers; all nodes connect to a 1-pole BBM selector.
+    rows=[(57,"±24 V",931e3,61.9e3),(48,"±15 V",900e3,100e3),(39,"±5 V",700e3,300e3)]
+    for yy,name,rt,rb in rows:
+        s.wire([(31,47.6),(31,yy),(36,yy)])
+        s.resistor_h(36,45,yy,"RT",f"{rt/1000:g} kΩ · 0.1%")
+        s.wire([(45,yy),(49,yy)]); s.node(49,yy)
+        s.resistor_v(49,yy-6,yy,"RB",f"{rb/1000:g} kΩ · 0.1%",side="right")
+        s.wire([(49,yy-6),(49,yy-7)]); s.ground(49,yy-7,"AGND")
+        s.wire([(49,yy),(56,yy)])
+        s.text(56.7,yy,name,5.8,GREEN,bold=True)
+    # selector common to buffer input. Draw break-before-make symbol and contacts.
+    s.box(61,38,8,22,"S1 · 1P3T BBM",color=GOLD,fill="#FFFDF6",lw=1.0,title_size=6.1)
+    for yy in (57,48,39):
+        s.wire([(56,yy),(61,yy)])
+        s.ax.add_patch(Circle((61,yy),.3,color=GOLD))
+    s.wire([(61,48),(66,52)],color=RED,lw=1.4)
+    s.text(68,53.5,"VDIV",5.8,BLUE,ha="center",bold=True)
+    # U2A buffer using TL072 DIP8 exact input/output and supply pins.
+    op=s.opamp(76,43,8,9,"U2A","TL072P",3,2,1)
+    s.wire([(66,52),(71,52),(71,op["plus"][1]),op["plus"]])
+    s.wire([op["out"],(88,47.5)]); s.wire([(88,47.5),(88,49.6),op["minus"]])
+    s.node(88,47.5); s.text(88,51.0,"BUF_DIV",5.6,BLUE,ha="center")
+    # Precision 1.65 V bias divider and equal 100 kΩ summing resistors.
+    s.wire([(9,31),(9,29)]); s.rail(9,31,"+3V3A",GREEN)
+    s.resistor_v(9,27,29,"R2B","1.00 kΩ")
+    s.wire([(9,27),(9,25)]); s.node(9,27)
+    s.resistor_v(9,23.5,27,"R3B","1.00 kΩ")
+    s.wire([(9,23.5),(9,21.5)]); s.ground(9,21.5,"AGND")
+    s.text(11,27,"VBIAS ≈ 1.65 V",5.2,GOLD)
+    s.wire([(9,27),(18,27),(18,34),(70,34),(70,41)])
+    # Level shift: mean(VDIV, 1.65 V) into a gain-of-two non-inverting stage.
+    s.resistor_h(88,95,52,"R1A","100 kΩ")
+    s.wire([(88,47.5),(88,52)])
+    s.resistor_h(70,95,41,"R1B","100 kΩ")
+    s.wire([(63,25),(67,25),(67,41),(70,41)])
+    s.wire([(95,52),(97,52),(97,45),(95,45)])
+    s.wire([(95,41),(97,41),(97,45)])
+    s.node(97,45); s.text(96,46.3,"V+ ≈ (VDIV+1.65)/2",5.2,GREY,ha="right")
+    op2=s.opamp(82,28,8,8,"U3B","TLV2372",5,6,7)
+    s.wire([(97,45),(99,45),(99,27),(74,27),(74,op2["plus"][1]),op2["plus"]])
+    # Rf 10 kΩ from output to − input; Rg 10 kΩ from − input to AGND gives gain 2.
+    s.wire([op2["out"],(93,32),(93,38),(91,38)])
+    s.resistor_h(85,91,38,"RFB","10 kΩ")
+    s.wire([(85,38),(79,38),op2["minus"]]); s.node(79,38)
+    s.wire([(79,op2["minus"][1]),(77,op2["minus"][1]),(77,29)])
+    s.resistor_v(77,23,29,"RG","10 kΩ")
+    s.wire([(77,23),(77,21)]); s.ground(77,21,"AGND")
+    # Output isolation and local anti-alias capacitor at the existing MCU ADC pin.
+    s.wire([op2["out"],(94,32)]); s.resistor_h(94,97,32,"RISO","47 Ω")
+    s.wire([(97,32),(98,32)]); s.node(98,32)
+    s.capacitor_v(98,24,32,"CAA","1 nF")
+    s.wire([(98,24),(98,22)]); s.ground(98,22,"AGND")
+    j2=s.connector(86,14,12,7,"J2 · H743 EXISTING ADC",["1 PA3 / ADC1_INP15"],side="left",fs=5.5)
+    s.wire([(98,32),(98,17.6),j2[1]])
+    s.note(3,8,80,11,"RANGE / GAIN / MCU CONSTRAINTS",[
+        "S1 is break-before-make and must change only with acquisition stopped. ±24/±15/±5 divider nodes are about ±1.50 V; level shift gives VADC = VDIV + 1.650 V = 0.15..3.15 V nominal. Use precision, voltage-rated resistors and matched divider layouts.",
+        "U2A TL072P DIP-8: pins3/2/1 (+/−/OUT), 8=+9VA, 4=−9VA. U3 TLV2372 SOIC-8: A pins3/2/1; B pins5/6/7; pin8=+3V3A, pin4=AGND. Add 100nF at each supply pair. PA6/ADC2_INP3 and PF7/ADC3_INP3 repeat the same front end.",
+        "RISO 47Ω + CAA 1nF are local at the MCU pin. Add low-leakage rail clamps only after verifying clamp current and ADC absolute maximum. No new H743 pins, desoldering or core-board rework."
+    ],fs=5.6)
+    s.finish("03_ADC_Internal_H743_Wired.png",pdf)
+
+
+def page4(pdf):
+    s=Sheet("ADC-02 · AD7606B 64-LEAD PIN MAP · POWER / DIGITAL / ANALOG",
+            "AD7606B Rev.B pin-by-pin host interface. The external FPGA/capture-controller connector is explicit; no unverified H743 GPIO is assigned.",4)
+    # central 64-pin package representation
+    s.box(40,27,20,29,"U1 · AD7606B\nLQFP-64\n16-bit · 8 simultaneous channels",color=BLUE,fill="#F7FAFC",lw=1.25)
+    s.text(50,42,"Analog inputs\npins 49–64",7,INK,ha="center")
+    s.text(50,37,"16-bit bus\npins 16–33",7,INK,ha="center")
+    s.text(50,32,"REF / power\npins 1–15, 34–48",6.5,INK,ha="center")
+    # Input connector and channels.
+    s.connector(3,39,15,17,"J1 · 8× ANALOG INPUT",["1 V1","2 V1GND","3 V2","4 V2GND","5 V3","6 V3GND","7 V4","8 V4GND","9..16 V5..V8 / GND"],fs=5.5)
+    s.wire([(18,52),(26,52),(26,51),(40,51)]); s.text(26,53.3,"V1..V8",5.8,GREEN,ha="center")
+    s.wire([(18,49),(28,49),(28,49.2),(40,49.2)]); s.text(28,50.3,"VxGND → AGND star",5.5,GREY,ha="center")
+    # Parallel data and control connectors, controller not H743.
+    s.connector(77,39,19,18,"J2 · FPGA / CAPTURE BUS",["1..16 DB0..DB15","17 CONVST","18 BUSY","19 RD","20 CS","21 RESET","22 FRSTDATA","23 WR","24 +3V3IO","25 GND"],side="left",fs=5.5)
+    s.wire([(60,48),(70,48),(70,52),(77,52)]); s.text(69,53.3,"16-bit parallel data",5.8,BLUE,ha="center")
+    s.wire([(60,43),(72,43),(72,46),(77,46)]); s.text(71,44.5,"CONVST / BUSY / RD / CS",5.5,BLUE,ha="center")
+    s.wire([(60,38),(74,38),(74,40),(77,40)]); s.text(73,41.4,"RESET / FRSTDATA / WR",5.5,BLUE,ha="center")
+    # Pin assignment table split into readable groups.
+    pwr=[("1","AVCC +5VA"),("2","AGND"),("3","OS0 GND"),("4","OS1 GND"),("5","OS2 GND"),("6","PAR/SER GND"),("7","STBY +3V3IO"),("8","RANGE ↔ S1"),("9","CONVST ← TIMER"),("10","WR → +3V3IO"),("11","RESET active HIGH"),("12","RD/SCLK ← HOST"),("13","CS ← HOST"),("14","BUSY → HOST"),("15","FRSTDATA → HOST")]
+    data=[("16","DB0"),("17","DB1"),("18","DB2"),("19","DB3"),("20","DB4"),("21","DB5"),("22","DB6"),("23","VDRIVE +3V3IO"),("24","DB7/DOUTA"),("25","DB8/DOUTB"),("26","AGND"),("27","DB9/DOUTC"),("28","DB10/DOUTD"),("29","DB11/SDI"),("30–33","DB12–DB15")]
+    ref=[("34","REF SELECT → +3V3IO"),("35","AGND"),("36","REGCAPA 1µF→AGND"),("37–38","AVCC +5VA"),("39","REGCAPB 1µF→AGND"),("40","AGND"),("41","REFIN/REFOUT 100nF→REFGND"),("42,43,46","REFGND→AGND"),("44,45","REFCAPA/B joined + 10µF→AGND"),("47","AGND"),("48","AVCC +5VA"),("49/50","V1 / V1GND"),("51/52","V2 / V2GND"),("53–64","V3..V8 / GND pairs")]
+    s.table(3,9,29,25,"PINS 1–15 · POWER / CONTROL",["PIN","NET / CONNECTION"],pwr,widths=[5,22],fs=5.35)
+    s.table(35.5,9,29,25,"PINS 16–33 · PARALLEL BUS",["PIN","NET / CONNECTION"],data,widths=[6,21],fs=5.35)
+    s.table(68,9,29,25,"PINS 34–64 · REF / INPUTS",["PIN","NET / CONNECTION"],ref,widths=[7,21],fs=5.2)
+    s.text(3,7,"Source of pin grouping: AD7606B Rev.B datasheet; verify exact land pattern and package orientation before layout.",5.6,RED)
+    s.finish("04_ADC_External_AD7606B_PinMap.png",pdf)
+
+
+def page5(pdf):
+    s=Sheet("ADC-02B · AD7606B INPUT FRONT-END · ±5 / ±15 / ±24 V",
+            "One ADC channel shown in full. 1P3T break-before-make selection controls both the attenuator path and hardware RANGE pin; input never relies on the ADC clamp for ±24 V.",5)
+    j1=s.connector(3,35,13,14,"J1 · FIELD INPUT",["1 VIN ±24V max design","2 V1GND / AGND"],fs=5.7)
+    s.wire([j1[1],(20,45.6)]); s.resistor_h(20,27,45.6,"RIN","1 kΩ / 0.5 W")
+    s.wire([j1[2],(18,42.6),(18,40.5)]); s.ground(18,40.5,"AGND")
+    s.wire([(27,45.6),(31,45.6)]); s.node(31,45.6); s.text(31,47.3,"RANGE_COMMON",5.4,BLUE,ha="center")
+    # Three source-selection branches, preserving actual resistor pairs.
+    branches=[(55,"±15 V",300,680,"±9.99 V loaded"),(44,"±24 V",560,432,"±9.97 V loaded"),(33,"±5 V",0,0,"direct ±5 V")]
+    for yy,mode,topk,botk,desc in branches:
+        s.wire([(31,45.6),(31,yy),(35,yy)])
+        if topk:
+            s.resistor_h(35,43,yy,"RT",f"{topk} kΩ")
+            s.wire([(43,yy),(48,yy)]); s.node(48,yy)
+            s.resistor_v(48,yy-5,yy,"RB",f"{botk} kΩ")
+            s.wire([(48,yy-5),(48,yy-6)]); s.ground(48,yy-6,"AGND")
+        else:
+            s.wire([(35,yy),(48,yy)]); s.node(48,yy)
+        s.wire([(48,yy),(57,yy)]); s.text(57.5,yy,desc,5.5,GREEN)
+    s.box(62,31,9,27,"S1 · BBM\n1P3T\nANALOG RANGE",color=GOLD,fill="#FFFDF6",lw=1.0,title_size=6.0)
+    for yy in (55,44,33):
+        s.wire([(57,yy),(62,yy)])
+        s.ax.add_patch(Circle((62,yy),.28,color=GOLD))
+    # AD7606B exact input pins 49 and 50 for channel 1.
+    u1=s.ic(77,38,14,18,"U1 · AD7606B","LQFP-64 · CHANNEL 1",
+         left=[("49","V1 / ADC_INx"),("50","V1GND / AGND")],
+         right=[("8","RANGE ← S1B"),("41","REFIN/REFOUT"),("23","VDRIVE +3V3IO")],fs=5.7)
+    # Main selected analog node lands on AD7606B pin 49; pin 50 is analog ground.
+    s.wire([(62,44),(68,49),(72,49),(72,u1["49"][1]),u1["49"]],color=RED,lw=1.25)
+    s.text(73.5,u1["49"][1]+1.4,"ADC_INx",5.8,BLUE,ha="center",bold=True)
+    s.wire([u1["50"],(71,u1["50"][1]),(71,46.5)]); s.ground(71,46.5,"AGND")
+    s.wire([u1["41"],(96,u1["41"][1])]); s.capacitor_v(96,46.9,u1["41"][1],"CREF","100 nF")
+    s.wire([(96,46.9),(96,45.5)]); s.ground(96,45.5,"REFGND → AGND")
+    s.wire([u1["23"],(96,u1["23"][1]),(96,43)]); s.text(96,42,"+3V3IO",5.3,GREEN,ha="center")
+    # Ganged switch pole B: high for ±15/±24 V, low for direct ±5 V.
+    s.box(77,18,17,12,"S1B · GANGED RANGE",color=GOLD,fill="#FFFDF6",lw=0.9,title_size=5.8)
+    s.wire([(78,27),(82,27)]); s.rail(78,27,"+3V3IO",GREEN,direction="up")
+    s.wire([(78,24),(82,24)]); s.wire([(78,24),(78,27)])
+    s.wire([(78,21),(82,21)]); s.ground(78,21,"AGND")
+    s.wire([(86,24),(91,24),(96,24),(96,u1["8"][1]),u1["8"]],color=RED,lw=1.0)
+    s.text(85,20,"±15/±24=HIGH · ±5=LOW",5.1,BLUE,ha="center")
+    s.note(3,9,67,14,"LOADED DIVIDER CALCULATION / SWITCH SAFETY",[
+        "AD7606B input impedance is modeled as 5 MΩ: ±15 V: Rtop 300 kΩ; Rbottom 680 kΩ || 5 MΩ ≈ 598.6 kΩ; resulting input is about ±9.99 V. ±24 V: 560 kΩ / (432 kΩ || 5 MΩ ≈ 397.7 kΩ) → about ±9.97 V.",
+        "For ±5 V, use the direct path and RANGE=LOW. For ±15/±24 V, RANGE=HIGH. S1 must be a mechanically break-before-make device and may move only while conversion is stopped; allow settling after range changes.",
+        "The divider calculations are design candidates, not validated protection ratings. Confirm resistor voltage rating, leakage, RC settling, clamp current, input common-mode and full datasheet limits. Bring parallel pins only to the future capture controller, never unverified H743 GPIO."
+    ],fs=5.7)
+    s.finish("05_ADC_External_AD7606B_AFE.png",pdf)
+
+
+def page6(pdf):
+    s=Sheet("DIO-01 · SEVEN PROTECTED DIGITAL INPUTS · PORT H ONLY",
+            "One lane fully shown with selectable 3.3/5 V or 12/24 V conditioning, two Schmitt inverters, real 74HC14 pin numbers, and the approved PH8/PH9/PH11..PH15 map.",6)
+    j1=s.connector(3,39,12,14,"J1 · FIELD INPUT",["1 Dn signal","2 DGND reference"],fs=5.7)
+    # Range branches: LOW accepts 3.3/5 V through a limiter; HIGH divides 0..12/24 V.
+    s.wire([j1[1],(19,49.6)]); s.node(19,49.6); s.text(19,51.2,"VIN_Dn",5.5,BLUE,ha="center")
+    s.wire([j1[2],(18,46.6),(18,44.5)]); s.ground(18,44.5,"DGND")
+    s.wire([(19,49.6),(19,53),(22,53)]); s.resistor_h(22,30,53,"R1L","10 kΩ / 0.5 W")
+    s.wire([(30,53),(34,53)]); s.node(34,53); s.text(34,55,"LOW_NODE",5.2,GREEN,ha="center")
+    s.wire([(19,49.6),(19,34),(22,34)]); s.resistor_h(22,30,34,"R1H","27 kΩ / 0.1%")
+    s.wire([(30,34),(34,34)]); s.node(34,34); s.text(34,36,"HIGH_NODE",5.2,GREEN,ha="center")
+    s.resistor_v(34,27,34,"R2H","10 kΩ / 0.1%")
+    s.wire([(34,27),(34,25)]); s.ground(34,25,"DGND")
+    s.wire([(34,34),(39,34)]); s.resistor_h(39,45,34,"R3H","1 kΩ")
+    # Schmitt-side clamp and selector.
+    s.box(48,31,8,25,"S1 · BBM\nLOW / HIGH",color=GOLD,fill="#FFFDF6",lw=1.0,title_size=6.0)
+    s.wire([(34,53),(48,53)]); s.wire([(45,34),(48,34)])
+    s.ax.add_patch(Circle((48,53),.27,color=GOLD)); s.ax.add_patch(Circle((48,34),.27,color=GOLD))
+    # Selected node goes through dual Schottky clamps to +3V3 and DGND.
+    s.wire([(48,43.5),(53,50.9),(59,50.9)],color=RED,lw=1.3)
+    s.wire([(59,50.9),(59,54.5)]); s.text(60,54.5,"D2 BAV99 → +3V3/DGND",5.0,RED)
+    s.wire([(59,50.9),(59,48.2)]); s.ground(59,48.2,"DGND")
+    s.wire([(59,50.9),(61.7,50.9)])
+    # Two real HC14 gates, with exact physical signal and supply pins.
+    u1a=s.ic(64,38,12,16,"U1A","74HC14 · DIP-14",
+         left=[("1","A ← SCHMITT_IN"),("7","GND DGND")],
+         right=[("2","Y → gate 2"),("14","VCC +3V3")],fs=5.4)
+    u1b=s.ic(80,38,12,16,"U1B","74HC14 · DIP-14",
+         left=[("3","A ← U1A pin2"),("7","GND DGND")],
+         right=[("4","Y → PHx"),("14","VCC +3V3")],fs=5.4)
+    s.wire([(78.3,50.9),u1b["3"]])
+    s.wire([u1a["7"],(60.5,u1a["7"][1]),(60.5,45.8)]); s.ground(60.5,45.8,"DGND")
+    s.wire([u1b["7"],(77,u1b["7"][1]),(77,45.8)]); s.ground(77,45.8,"DGND")
+    s.wire([u1a["14"],(78.3,u1a["14"][1]),(78.3,55.5)]); s.text(78.3,57,"+3V3",5.4,GREEN,ha="center")
+    s.wire([u1b["14"],(95,u1b["14"][1]),(95,55.5)]); s.text(95,57,"+3V3",5.4,GREEN,ha="center")
+    s.wire([u1b["4"],(94.3,u1b["4"][1])]); s.resistor_h(94.3,97, u1b["4"][1],"R4","100 Ω")
+    s.text(97, u1b["4"][1]+1.8,"PHx",5.8,BLUE,ha="center",bold=True)
+    # Exact seven-channel map.
+    mapping=[("D0","PH8","U1A/B"),("D1","PH9","U1C/D"),("D2","PH11","U1E/F"),("D3","PH12","U2A/B"),("D4","PH13","U2C/D"),("D5","PH14","U2E/F"),("D6","PH15","U3A/B")]
+    s.table(3,10,46,16,"APPROVED H743 LOGIC-ANALYZER LANES",["LANE","MCU PIN","HC14 GATES"],mapping,widths=[10,13,21],fs=5.6)
+    s.note(52,9,45,16,"FAULT / THERMAL LIMITS",[
+        "LOW range is for 3.3/5 V logic only, through 10 kΩ and external rail clamps. Do not leave the 0..24 V input in LOW mode; seven-channel thermal and clamp-current limits require bench verification.",
+        "HIGH range is 27 kΩ / 10 kΩ: 12 V gives about 3.24 V; 24 V is limited by the BAV99 clamp to +3V3. R3H=1 kΩ limits clamp current. S1 is break-before-make; never switch live. HC14 at 3.3 V does not guarantee 1.8 V logic thresholds.",
+        "Use 3× 74HC14 DIP-14 for seven lanes, 100 nF per IC at pins14/7. PH10 and all Port D pins remain excluded. Not isolated, mains-rated or surge-certified."
+    ],fs=5.7)
+    s.finish("06_Digital_Input_Wired.png",pdf)
+
+
+def page7(pdf):
+    s=Sheet("DIO-02 · FOUR-CHANNEL DIGITAL OUTPUT · 3.3 V / 5 V SELECTABLE",
+            "Separate logic-level buffer paths feed a break-before-make selector; the output cannot parallel two push-pull drivers. Pin-level buffer and board slot map included.",7)
+    j1=s.connector(3,42,14,13,"J1 · ENF_PWM BOARD",["1 PWM SLOT 0..3","2 DGND"],fs=5.7)
+    s.node(23,51.6); s.wire([j1[1],(23,51.6)])
+    s.wire([j1[2],(19,48.6),(19,46.5)]); s.ground(19,46.5,"DGND")
+    u1=s.ic(29,47,20,14,"U1","SN74LVC245A · VCC=3V3",
+         left=[("2","A1 ← PWM"),("1","DIR=HIGH"),("19","/OE_N"),("10","GND DGND")],
+         right=[("18","B1 → S1.1"),("20","VCC +3V3"),("3..5","A2..A4 repeat"),("15..17","B2..B4 repeat")],fs=5.2)
+    u2=s.ic(29,29,20,14,"U2","SN74HCT245 · VCC=5V",
+         left=[("2","A1 ← PWM"),("1","DIR=HIGH"),("19","/OE_N"),("10","GND DGND")],
+         right=[("18","B1 → S1.2"),("20","VCC +5V"),("3..5","A2..A4 repeat"),("15..17","B2..B4 repeat")],fs=5.2)
+    # Fanout to each exact A1 signal pin; control/power pins are wired separately.
+    s.wire([(23,51.6),(25,51.6),(25,u1["2"][1]),u1["2"]])
+    s.wire([(23,51.6),(24,51.6),(24,u2["2"][1]),u2["2"]])
+    for ic,rail_name in ((u1,"+3V3"),(u2,"+5V")):
+        s.wire([ic["1"],(ic["1"][0]-1,ic["1"][1]),(ic["1"][0]-1,ic["1"][1]+2)])
+        s.text(ic["1"][0]-1,ic["1"][1]+3.1,rail_name,5.2,GREEN,ha="center")
+        s.wire([ic["20"],(54,ic["20"][1]),(54,ic["20"][1]+2)])
+        s.text(54,ic["20"][1]+3.1,rail_name,5.2,GREEN,ha="center")
+        s.wire([ic["10"],(ic["10"][0]-1,ic["10"][1]),(ic["10"][0]-1,ic["10"][1]-1)])
+        s.ground(ic["10"][0]-1,ic["10"][1]-1,"DGND")
+        s.resistor_v(ic["19"][0]-1,ic["19"][1],ic["19"][1]+3,"RPU","10 kΩ")
+        s.wire([(ic["19"][0]-1,ic["19"][1]+3),(ic["19"][0]-1,ic["19"][1]+4)])
+        s.text(ic["19"][0]-1,ic["19"][1]+5,rail_name,5.0,GREEN,ha="center")
+    s.text(25,34,"/OE_N active LOW; add approved enable control",5.0,BLUE,ha="center")
+    # A break-before-make selector chooses one buffer output at a time.
+    s.box(58,39,9,14,"S1 · 1P2T\nBBM",color=GOLD,fill="#FFFDF6",lw=1.0,title_size=6.0)
+    s.wire([u1["18"],(54,u1["18"][1]),(54,54),(58,54)])
+    s.wire([u2["18"],(54,u2["18"][1]),(54,39.9),(58,39.9)])
+    s.ax.add_patch(Circle((58,54),.27,color=GOLD)); s.ax.add_patch(Circle((58,39.9),.27,color=GOLD))
+    s.wire([(63,46.5),(58,53.7)],color=RED,lw=1.3)
+    s.wire([(58,46.5),(63,46.5)],color=RED,lw=1.3)
+    s.resistor_h(67,75,46.5,"R1","33–68 Ω")
+    j2=s.connector(87,37.4,10,12,"J2 · LOGIC",["1 DOUT0","2 DGND"],side="left",fs=5.6)
+    s.wire([(63,46.5),(67,46.5)]); s.wire([(75,46.5),(j2[1][0],46.5)])
+    s.wire([j2[2],(85,43),(85,41)]); s.ground(85,41,"DGND")
+    # 4-line mapping from current firmware, explicitly marked not a new assignment.
+    rows=[("0","TIM1_CH1","PA8"),("1","TIM1_CH2N","PB14"),("2","TIM1_CH3N","PB1"),("3","TIM12_CH2","PB15"),("4","TIM16_CH1","PB8"),("5","TIM17_CH1","PB9"),("6","TIM17_CH1N","PB7"),("7","TIM5_CH1 legacy","PH10")]
+    s.table(3,9,50,20,"CURRENT ENF_PWM_BOARD SLOT MAP · NOT PIN-REASSIGNMENT APPROVAL",["SLOT","TIMER / CHANNEL","CURRENT PIN"],rows,widths=[8,23,17],fs=5.5)
+    s.note(56,9,41,20,"ELECTRICAL LIMITS / RESET STATE",[
+        "Four independent lanes are repeated from the shown circuit. U1: pin20=+3V3, pin10=DGND, pin1=HIGH, pin19=/OE pull-up to +3V3, A1 pin2, B1 pin18. U2 same pin numbers with +5V.",
+        "S1 is break-before-make: position 1 selects U1 B1 (3.3 V); position 2 selects U2 B1 (5 V). Never tie outputs together. Both /OE lines default HIGH (disabled) at reset.",
+        "Target logic load ≤6 mA/line. Verify exact part suffix, VIH/VIL, decoupling, connector grounds, board header ownership and output polarity. This is not a motor/actuator power stage."
+    ],fs=5.65)
+    s.finish("07_Digital_Output_Wired.png",pdf)
+
+
+def page8(pdf):
+    s=Sheet("DIO-03 · DISARMED LOW-SIDE LOAD DRIVER · TC4427A + IRLZ44N",
+            "Current-limited external load stage, separate from logic outputs. Every active pin, MOSFET package pin, fuse and flyback-diode direction is labelled.",8)
+    j1=s.connector(3,47,13,12,"J1 · SAFE CONTROL",["1 LOAD_EN (future approved)","2 PGND"],fs=5.5)
+    s.wire([j1[1],(20,55.6)]); s.resistor_h(20,27,55.6,"R1","100 Ω")
+    s.wire([(27,55.6),(31,55.6)]); s.node(31,55.6); s.text(31,57,"EN_SAFE",5.4,GREEN,ha="center")
+    s.wire([j1[2],(18,52.6),(18,50.5)]); s.ground(18,50.5,"PGND")
+    s.resistor_v(31,49.5,55.6,"R2","10 kΩ pull-down")
+    s.wire([(31,49.5),(31,47.5)]); s.ground(31,47.5,"PGND")
+    # Driver IC exact PDIP-8 pinout.
+    u1=s.ic(38,40,24,17,"U1","TC4427A · PDIP-8",
+         left=[("2","IN_A ← EN_SAFE"),("3","GND → PGND"),("4","IN_B → PGND"),("1","NC")],
+         right=[("7","OUT_A → R3"),("6","VDD +12V_DRV"),("5","OUT_B open"),("8","NC")],fs=5.5)
+    s.wire([(31,55.6),(35,u1["2"][1]),u1["2"]])
+    s.wire([u1["3"],(34.7,u1["3"][1]),(34.7,49)]); s.ground(34.7,49,"PGND")
+    s.wire([u1["4"],(34.7,u1["4"][1]),(34.7,45.5)]); s.ground(34.7,45.5,"PGND · unused channel OFF")
+    s.wire([u1["6"],(66,u1["6"][1]),(66,54.5)]); s.text(66,56,"+12V_DRV",5.5,GREEN,ha="center",bold=True)
+    s.wire([(66,u1["6"][1]),(69,u1["6"][1])]); s.capacitor_v(69,u1["6"][1]-2, u1["6"][1],"C1","100 nF")
+    s.wire([(69,u1["6"][1]-2),(69,47.8)]); s.ground(69,47.8,"PGND")
+    # OUT_A -> gate resistor -> Q1 gate. Unused OUT_B remains open.
+    q1=s.ic(77,39,18,16,"Q1","IRLZ44N · TO-220",
+         left=[("1","GATE"),("2","DRAIN / TAB"),("3","SOURCE")],fs=5.6,fill="#FFFDF6")
+    s.wire([u1["7"],(66,u1["7"][1]),(66,53.9)])
+    s.resistor_h(66,73,53.9,"R3","22 Ω")
+    s.wire([(73,53.9),(q1["1"][0],53.9),q1["1"]]); s.node(q1["1"][0],q1["1"][1])
+    s.resistor_v(80,q1["3"][1],q1["1"][1],"R4","100 kΩ G-S")
+    s.wire([q1["1"],(80,q1["1"][1])]); s.wire([q1["3"],(80,q1["3"][1])])
+    s.wire([q1["3"],(q1["3"][0],43.7)]); s.ground(q1["3"][0],43.7,"PGND")
+    # Fused load supply, low-side drain path and flyback diode.
+    j2=s.connector(3,22,18,14,"J2 · LOAD SUPPLY",["1 +5..24V_FUSED","2 PGND"],fs=5.7)
+    s.wire([j2[1],(26,j2[1][1])]); s.resistor_h(26,34,j2[1][1],"F1","≤1 A fuse")
+    s.wire([(34,j2[1][1]),(56,j2[1][1])]); s.text(47,j2[1][1]+1.5,"LOAD+",5.7,GREEN,ha="center",bold=True)
+    s.box(47,26,18,8,"M1 · EXTERNAL LOAD",color=GREEN,fill="#F8FCF9",lw=1.0,title_size=6.2)
+    s.wire([(56,34),(56,j2[1][1])])
+    s.wire([(56,26),(70,26),(70,q1["2"][1]),q1["2"]])
+    s.wire([j2[2],(22,j2[2][1]),(22,27)]); s.ground(22,27,"PGND")
+    # D1 is across the load: cathode to LOAD+, anode to Q1 drain.
+    s.wire([(62,j2[1][1]),(62,35.8)])
+    s.ax.add_patch(Polygon([(61.1,33.3),(62.9,33.3),(62,34.5)],closed=True,facecolor=INK,edgecolor=INK))
+    s.wire([(61,35.8),(63,35.8)],lw=1.2); s.wire([(62,33.3),(62,26),(70,26)])
+    s.text(63.5,38,"D1 SS34 · K→LOAD+, A→DRAIN",5.1,RED)
+    s.note(3,7,94,10,"SAFETY / POWER SEQUENCING",[
+        "LOAD_EN is intentionally not assigned to any MCU pin; approve ownership, arming interlock and safe reset behavior before connection. R2 holds the driver input LOW and R4 holds MOSFET gate at source. U1 pin6 requires +12V_DRV and local 100nF + 1µF bypass to pin3 PGND.",
+        "Q1 pin1=G, pin2=D/tab, pin3=S. F1 is selected to the real load and wiring; prototype ceiling ≤1 A with an isolated current-limited supply and dummy load. D1 cathode faces LOAD+, anode faces DRAIN. Verify MOSFET VGS/SOA/thermal and inductive energy; no mains/unknown wiring.",
+        "Logic-level buffers on sheet 07 never carry load current. External board only; no core-board rework, desoldering or unapproved pin reassignment."
+    ],fs=5.7)
+    s.finish("08_Digital_Load_Driver_Wired.png",pdf)
+
+
+def page9(pdf):
+    s=Sheet("PWR-01 · ISOLATED +5 V INPUT → +9VA / −9VA OP-AMP RAILS",
+            "Negative and positive analog rails are generated on the removable front-end board. The MCU/USB supply is not used as the power source; a single controlled analog-ground tie is shown.",9)
+    j1=s.connector(3,44,15,14,"J1 · EXTERNAL POWER",["1 +5V_ISO","2 ISO_RETURN"],fs=5.8)
+    s.text(21,56.5,"+5 V isolated adapter",5.8,GREEN,ha="center")
+    # Function-labelled isolated module terminals. Exact package pin numbering is variant-specific.
+    u1=s.ic(34,36,30,20,"U1","NMH0509SC · ISOLATED DC/DC · ±9 V",
+         left=[("VIN+","+5V_ISO"),("VIN−","ISO_RETURN")],
+         right=[("VOUT+","+9VA"),("COM","AGND STAR"),("VOUT−","−9VA")],fs=5.8,fill="#F6FAFF")
+    s.wire([j1[1],(26,j1[1][1]),(26,u1["VIN+"][1]),u1["VIN+"]])
+    s.wire([j1[2],(26,j1[2][1]),(26,u1["VIN−"][1]),u1["VIN−"]])
+    s.capacitor_v(26,u1["VIN−"][1],j1[1][1],"C1","10 µF",polarized=True)
+    # Output rails and local bypass: separate +9VA/AGND and −9VA/AGND capacitors.
+    pos=u1["VOUT+"]; com=u1["COM"]; neg=u1["VOUT−"]
+    s.wire([pos,(70,pos[1]),(81,pos[1])]); s.text(68,54.5,"+9VA",6.1,GREEN,bold=True)
+    s.wire([com,(76,com[1]),(76,48.2)]); s.ground(76,48.2,"AGND STAR")
+    s.wire([com,(70,com[1])]); s.capacitor_v(70,com[1],pos[1],"C2","100 nF")
+    s.wire([neg,(73,neg[1]),(81,neg[1])]); s.text(68,44.8,"−9VA",6.1,GREEN,bold=True)
+    s.wire([com,(73,com[1])]); s.capacitor_v(73,neg[1],com[1],"C3","100 nF")
+    # Additional differential bypass across the rails.
+    s.wire([pos,(77,pos[1])]); s.capacitor_v(77,neg[1],pos[1],"C4","100 nF")
+    s.wire([neg,(77,neg[1])])
+    # Separate rail feeds terminate at net labels so no wire crosses explanatory text.
+    s.text(82,55,"NE5532P DIP-8",5.8,INK,bold=True)
+    s.text(82,52.5,"pin 8 ← +9VA",5.7,GREEN)
+    s.text(82,50,"pin 4 ← −9VA",5.7,GREEN)
+    s.text(82,47.5,"pins 1/2/3 = OUT/−/+ A",5.3,INK)
+    s.text(82,45,"pins 7/6/5 = OUT/−/+ B",5.3,INK)
+    s.text(82,42.5,"100 nF at each supply pair",5.4,INK)
+    s.text(80,53.4,"+9VA →",5.6,GREEN,ha="right")
+    s.text(80,47.4,"−9VA →",5.6,GREEN,ha="right")
+    # Isolation/star-ground topology; deliberately no ground loop at input.
+    s.panel(3,18,44,18,"GROUNDING / CONNECTION TO THE EXISTING H743 ANALOG SIGNAL",color=GOLD,fill="#FFFCF5")
+    s.text(4.3,31,"U1 VOUT+ = +9VA; U1 COM = analog star AGND; U1 VOUT− = −9VA.",6.0)
+    s.text(4.3,28,"Only the isolated converter output COM is tied to AGND, at this single star point.",5.8)
+    s.text(4.3,25,"J1 ISO_RETURN remains isolated from AGND; do not bridge the two sides elsewhere.",5.8)
+    s.text(4.3,22,"Tie H743 DAC signal return to analog AGND once at J2 signal connector, if/when approved.",5.6)
+    s.text(4.3,19.5,"No power from USB / MCU 3V3. Use certified, current-limited isolated 5V supply.",5.6,RED)
+    s.table(51,17,45,19,"MODULE SELECTION / VALIDATION GATE",["ITEM","REQUIREMENT"],[
+        ("Module","NMH0509SC function-labelled ±9 V, isolated input/output"),
+        ("Power","≤1 W total output rating; derate for temperature / airflow"),
+        ("Footprint","Use exact vendor land pattern/pin numbering for suffix; verify before PCB"),
+        ("Load","Sum both op-amp rail currents + signal load; do not infer 100 mA/rail"),
+        ("Bench","No MCU connection: verify +9VA, AGND, −9VA, ripple, startup and load sag")
+    ],widths=[10,34],fs=5.3)
+    s.note(3,7,94,8,"IMPORTANT LIMIT",[
+        "This drawing provides the missing negative-bias architecture: an isolated ±9 V DC/DC module powered from a separate +5 V source. It does not imply that an external DAC or ADC is supported by current firmware. NMH0509SC is a candidate module only; local stock and exact package-pin numbering were not verified in this round. Check its datasheet, per-rail current derating, ripple, isolation rating, startup and the NE5532/TL072 load before purchase or assembly."
+    ],fs=5.7)
+    s.finish("09_Analog_Rails_NMH0509SC.png",pdf)
+
 
 def main():
- p=OUT/'R191_PinLevel_Circuit_Schematics.pdf'
- with PdfPages(p) as pdf:
-  dac_internal(pdf); dac_external(pdf); adc_internal(pdf); adc_external(pdf); adc_external_afe(pdf); digital_input(pdf); digital_output(pdf); load_stage(pdf)
- print(p,p.stat().st_size)
-if __name__=='__main__': main()
+    pages=[page1,page2,page3,page4,page5,page6,page7,page8,page9]
+    pdf_path=OUT/"R191_PinLevel_Circuit_Schematics.pdf"
+    with PdfPages(pdf_path) as pdf:
+        for draw in pages:
+            draw(pdf)
+    print(f"Generated {pdf_path} ({pdf_path.stat().st_size} bytes, {len(pages)} pages)")
+
+
+if __name__ == "__main__":
+    main()

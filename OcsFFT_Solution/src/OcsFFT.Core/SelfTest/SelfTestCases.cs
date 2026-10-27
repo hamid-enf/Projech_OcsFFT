@@ -42181,12 +42181,25 @@ steps:
 
                 // R191: split the old omnibus assertion into named checks so an owner-provided
                 // Windows failure identifies the exact invariant; no acceptance condition is removed.
-                SelfTest.Check(
-                    r189UnmaskedRuns.Count == 4096
-                    && r189MaskedRuns.Count == 1 && r189MaskedRuns[0].Value == 4096
-                    && r189CfgMsk.Length == r189CfgDef.Length + 4
-                    && r189Pat.HasEdgeQualifier && r189First == 2 && r189Last == 4 && r189CompHit,
-                    "R189: masked RLE, trigger mask, edge qualifiers, and first/last trigger indices remain exact");
+                SelfTest.Check(r189UnmaskedRuns.Count == 4096,
+                    "R189: unmasked RLE retains all 4096 alternating transitions");
+                SelfTest.Check(r189MaskedRuns.Count == 1 && r189MaskedRuns[0].Key == 0
+                    && r189MaskedRuns[0].Value == 0x0001 && r189Raw.Length == 4096,
+                    "R189: masked RLE is one (offset=0, state=0x0001) transition; sample count remains 4096");
+                SelfTest.Check(r189CfgMsk.Length == r189CfgDef.Length + 4
+                    && r189CfgMsk[r189CfgMsk.Length - 4] == 0x5A
+                    && r189CfgMsk[r189CfgMsk.Length - 3] == 2
+                    && r189CfgMsk[r189CfgMsk.Length - 2] == 0x03
+                    && r189CfgMsk[r189CfgMsk.Length - 1] == 0x00,
+                    "R189: SET_LOGIC appends exact lane-mask TLV 5A 02 03 00");
+                SelfTest.Check(r189Pat.HasEdgeQualifier,
+                    "R189: Either-edge qualifier is recognized as an edge condition");
+                SelfTest.Check(r189First == 2,
+                    "R189: first matching Either-edge with D1 high is sample 2");
+                SelfTest.Check(r189Last == 4,
+                    "R189: last matching Either-edge with D1 high through sample 5 is sample 4");
+                SelfTest.Check(r189CompHit,
+                    "R189: compiled matcher accepts either transition and rejects no-transition");
                 SelfTest.Check(r189AllProtosDecode,
                     "R189/R190: all 11 protocols expose bit/cycle/command telemetry and zero-error decoder round-trip");
                 SelfTest.Check(r189bSpiModesOk,

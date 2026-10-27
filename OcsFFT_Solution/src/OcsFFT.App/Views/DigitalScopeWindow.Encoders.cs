@@ -18,6 +18,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Threading;
@@ -81,6 +82,8 @@ namespace Enf.OcsFFT.App.Views
         private DispatcherTimer _encLivePreviewTimer;
         private bool _encUiGuard;
         private bool _encTabHooked;
+        private DependencyPropertyDescriptor _laneDockIndexDescriptor;
+        private int _observedLaneDockIndex = -1;
         private volatile bool _encoderCancel;
         private bool _encoderRunning;
         private int[] _activeEncoderOutputs = new int[0];
@@ -94,23 +97,47 @@ namespace Enf.OcsFFT.App.Views
         {
             if (_encTabHooked || LaneDock == null) return;
             _encTabHooked = true;
-            LaneDock.SelectionChanged += OnLaneDockTabChanged;
+            _observedLaneDockIndex = LaneDock.SelectedIndex;
+            // SelectionChanged is a bubbling routed event: selecting a
+            // ComboBox/ListBox inside Encoder content can reach LaneDock too.
+            // Observe the TabControl's SelectedIndex dependency property
+            // instead, so only an actual dock-tab transition swaps chart mode.
+            _laneDockIndexDescriptor = DependencyPropertyDescriptor.FromProperty(
+                Selector.SelectedIndexProperty, typeof(TabControl));
+            if (_laneDockIndexDescriptor != null)
+            {
+                _laneDockIndexDescriptor.AddValueChanged(LaneDock, OnLaneDockSelectedIndexChanged);
+            }
         }
 
-        private void OnLaneDockTabChanged(object sender, SelectionChangedEventArgs e)
+        private void OnLaneDockSelectedIndexChanged(object sender, EventArgs e)
         {
-            if (!ReferenceEquals(e.OriginalSource, LaneDock)) return;
-            if (IsEncoderTabSelected())
+            if (LaneDock == null) return;
+            int selected = LaneDock.SelectedIndex;
+            if (selected == _observedLaneDockIndex) return;
+            _observedLaneDockIndex = selected;
+
+            // Let TabControl finish changing its selected content before the
+            // chart owner paints. Ignore stale queued transitions if the user
+            // changes tabs again before this callback runs.
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(delegate
             {
-                RefreshEncoderLivePreview(false);
-            }
-            else if (LaneChart != null)
-            {
+                if (LaneDock == null || LaneDock.SelectedIndex != selected) return;
+                if (selected == 4)
+                {
+                    // Keep the encoder's last viewport; do not reset to Fit on
+                    // every return from Servo/DC/Rack.
+                    RefreshEncoderLivePreview(true);
+                    return;
+                }
+
+                if (_encLivePreviewTimer != null) _encLivePreviewTimer.Stop();
+                if (LaneChart == null) return;
                 LaneChart.ClearProtocolGuide();
                 LaneChart.CompactHiddenLanes = false;
-                _previewPaintedSig = null;
+                _previewPaintedSig = null;   // force the rack/motor preview back onto the shared chart
                 RequestPreview();
-            }
+            }));
         }
 
         private void ResetEncodersFor(List<PwmOutputInfo> outputs)

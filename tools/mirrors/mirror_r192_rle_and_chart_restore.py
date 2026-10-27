@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""R192 regression mirror: pin the R189 tuple contract and shared-chart mode switch."""
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def compact(words, mask=0xFFFF):
+    if not words:
+        return []
+    out = [(0, words[0] & mask)]
+    prev = words[0] & mask
+    for i, word in enumerate(words[1:], 1):
+        here = word & mask
+        if here != prev:
+            out.append((i, here))
+            prev = here
+    return out
+
+
+def main():
+    raw = [0x0001 | (0x007C if i & 1 else 0) for i in range(4096)]
+    unmasked = compact(raw)
+    masked = compact(raw, 0x0003)
+    assert len(unmasked) == 4096
+    # CompactMasked returns (sample-offset, logic-state), NOT (state, run-length).
+    assert masked == [(0, 0x0001)]
+    assert len(raw) == 4096
+
+    selftest = (ROOT / "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs").read_text(encoding="utf-8-sig")
+    for check in (
+        '"R189: unmasked RLE retains all 4096 alternating transitions"',
+        '"R189: masked RLE is one (offset=0, state=0x0001) transition; sample count remains 4096"',
+        '"R189: SET_LOGIC appends exact lane-mask TLV 5A 02 03 00"',
+        '"R189: Either-edge qualifier is recognized as an edge condition"',
+        '"R189: first matching Either-edge with D1 high is sample 2"',
+        '"R189: last matching Either-edge with D1 high through sample 5 is sample 4"',
+        '"R189: compiled matcher accepts either transition and rejects no-transition"',
+    ):
+        assert check in selftest, f"missing diagnostic assertion: {check}"
+    assert 'r189MaskedRuns[0].Value == 4096' not in selftest
+
+    enc = (ROOT / "OcsFFT_Solution/src/OcsFFT.App/Views/DigitalScopeWindow.Encoders.cs").read_text(encoding="utf-8-sig")
+    main = (ROOT / "OcsFFT_Solution/src/OcsFFT.App/Views/DigitalScopeWindow.xaml.cs").read_text(encoding="utf-8-sig")
+    assert "DependencyPropertyDescriptor.FromProperty(" in enc
+    assert "Selector.SelectedIndexProperty, typeof(TabControl)" in enc
+    assert "if (LaneDock == null || LaneDock.SelectedIndex != selected) return;" in enc
+    assert "RefreshEncoderLivePreview(true);" in enc
+    assert "_previewPaintedSig = null;" in enc and "RequestPreview();" in enc
+    assert "LaneChart.ClearProtocolGuide();" in enc and "LaneChart.CompactHiddenLanes = false;" in enc
+    assert "RemoveValueChanged(LaneDock, OnLaneDockSelectedIndexChanged)" in main
+    print("R192 mirror: RLE tuple semantics + 7 diagnostic assertions + shared-chart dock restore PASS")
+
+
+if __name__ == "__main__":
+    main()
