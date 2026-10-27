@@ -41,15 +41,15 @@ def main():
     assert 'r189MaskedRuns[0].Value == 4096' not in selftest
 
     enc = (ROOT / "OcsFFT_Solution/src/OcsFFT.App/Views/DigitalScopeWindow.Encoders.cs").read_text(encoding="utf-8-sig")
-    main = (ROOT / "OcsFFT_Solution/src/OcsFFT.App/Views/DigitalScopeWindow.xaml.cs").read_text(encoding="utf-8-sig")
-    assert "LaneDock.SelectionChanged += OnLaneDockSelectionChanged;" in enc
+    xaml = (ROOT / "OcsFFT_Solution/src/OcsFFT.App/Views/DigitalScopeWindow.xaml").read_text(encoding="utf-8-sig")
+    assert 'SelectionChanged="OnLaneDockSelectionChanged"' in xaml
     assert "if (!dockEvent) return;" in enc
     assert "RestoreRackChartAfterEncoder();" in enc
     assert "RefreshEncoderLivePreview(true);" in enc
     assert "RenderPreviewCore(PreviewSignature());" in enc
     assert "_previewPaintedSig = null;" in enc and "RenderPreviewCore(PreviewSignature());" in enc
     assert "LaneChart.ClearProtocolGuide();" in enc and "LaneChart.CompactHiddenLanes = false;" in enc
-    assert "LaneDock.SelectionChanged -= OnLaneDockSelectionChanged;" in main
+    assert "LaneDock.SelectionChanged += OnLaneDockSelectionChanged;" not in enc
     print("R192 mirror: RLE tuple semantics + 7 diagnostic assertions + shared-chart dock restore PASS")
 
 

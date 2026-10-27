@@ -2010,14 +2010,19 @@ namespace Enf.OcsFFT.App.Views
             }));
         }
 
+        // XAML event entry point (kept beside the XAML code-behind for the
+        // repository's handler-resolution check); the encoder partial owns
+        // the tab-mode transition details.
+        private void OnLaneDockSelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            HandleLaneDockSelectionChanged(sender, e);
+        }
+
         private void OnWindowClosed(object sender, EventArgs e)
         {
             _encoderCancel = true;
-            if (_encTabHooked && LaneDock != null)
-            {
-                LaneDock.SelectionChanged -= OnLaneDockSelectionChanged;
-                _encTabHooked = false;
-            }
+            if (ProtocolEncoderHost != null)
+                ProtocolEncoderHost.IsVisibleChanged -= OnEncoderHostVisibilityChanged;
             SaveLastRackOnClose();   // R159: the rack survives the window
             Enf.OcsFFT.App.Services.BoardSession.Error -= OnBoardSessionError;
             _statusTimer.Stop();

@@ -101,23 +101,34 @@ namespace Enf.OcsFFT.App.Views
             if (_encTabHooked || LaneDock == null) return;
             _encTabHooked = true;
             _observedLaneDockIndex = LaneDock.SelectedIndex;
-            // Attach after InitializeComponent so constructor-time XAML
-            // selection events cannot run against a half-built chart. The
-            // handler explicitly rejects SelectionChanged events bubbled from
-            // the Encoder editor's child ComboBoxes/ListBoxes.
-            LaneDock.SelectionChanged += OnLaneDockSelectionChanged;
+            // The handler is wired in XAML. This method seeds the state after
+            // the chart/Encoder host exist, then adds an independent content
+            // visibility observer as a fallback if a routed selector event is
+            // swallowed by WPF's nested SelectionChanged event route.
+            if (ProtocolEncoderHost != null)
+                ProtocolEncoderHost.IsVisibleChanged += OnEncoderHostVisibilityChanged;
         }
 
-        private void OnLaneDockSelectionChanged(object sender, SelectionChangedEventArgs e)
+        private void HandleLaneDockSelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (!ReferenceEquals(sender, LaneDock) || LaneDock == null) return;
-            bool dockEvent = false;
+            if (LaneChart == null || !ReferenceEquals(sender, LaneDock) || LaneDock == null) return;
+            bool dockEvent = ReferenceEquals(e.OriginalSource, LaneDock);
             for (int i = 0; i < e.AddedItems.Count && !dockEvent; i++)
                 dockEvent = e.AddedItems[i] is TabItem;
             for (int i = 0; i < e.RemovedItems.Count && !dockEvent; i++)
                 dockEvent = e.RemovedItems[i] is TabItem;
             if (!dockEvent) return; // ignore child ComboBox/ListBox selection bubbles
-            int selected = LaneDock.SelectedIndex;
+            ProcessLaneDockSelection(LaneDock.SelectedIndex);
+        }
+
+        private void OnEncoderHostVisibilityChanged(object sender, DependencyPropertyChangedEventArgs e)
+        {
+            if (LaneChart == null || LaneDock == null || ProtocolEncoderHost == null) return;
+            ProcessLaneDockSelection(LaneDock.SelectedIndex);
+        }
+
+        private void ProcessLaneDockSelection(int selected)
+        {
             if (selected == _observedLaneDockIndex) return;
             int previous = _observedLaneDockIndex;
             _observedLaneDockIndex = selected;

@@ -83,9 +83,15 @@ def main():
 
     enc = (ROOT / "OcsFFT_Solution/src/OcsFFT.App/Views/DigitalScopeWindow.Encoders.cs").read_text(encoding="utf-8-sig")
     chart = (ROOT / "OcsFFT_Solution/src/OcsFFT.Charting/Views/DigitalLaneChart.xaml.cs").read_text(encoding="utf-8-sig")
+    xaml = (ROOT / "OcsFFT_Solution/src/OcsFFT.App/Views/DigitalScopeWindow.xaml").read_text(encoding="utf-8-sig")
     main = (ROOT / "OcsFFT_Solution/src/OcsFFT.App/Views/DigitalScopeWindow.xaml.cs").read_text(encoding="utf-8-sig")
-    assert "LaneDock.SelectionChanged += OnLaneDockSelectionChanged;" in enc
-    assert "bool dockEvent = false;" in enc
+    assert 'SelectionChanged="OnLaneDockSelectionChanged"' in xaml
+    assert "ProtocolEncoderHost.IsVisibleChanged += OnEncoderHostVisibilityChanged;" in enc
+    assert "ProcessLaneDockSelection(LaneDock.SelectedIndex);" in enc
+    assert "ProtocolEncoderHost.IsVisibleChanged -= OnEncoderHostVisibilityChanged;" in main
+    assert "LaneDock.SelectionChanged += OnLaneDockSelectionChanged;" not in enc
+    assert "private void HandleLaneDockSelectionChanged(" in enc
+    assert "private void OnLaneDockSelectionChanged(" in main
     assert "e.AddedItems[i] is TabItem" in enc and "e.RemovedItems[i] is TabItem" in enc
     assert "_rackChartMarkerA = LaneChart.TimeMarkerPosition(0);" in enc
     assert "_rackChartMarkerB = LaneChart.TimeMarkerPosition(1);" in enc
@@ -101,7 +107,6 @@ def main():
     assert "PrefixMaxEnd" in chart and "DecoderTextAt(lane, xSec)" in chart
     assert "Decode: " in chart and "scanned > 64" in chart
     assert "labels.Count == 3" in chart and "TextWrapping = TextWrapping.Wrap" in chart
-    assert "LaneDock.SelectionChanged -= OnLaneDockSelectionChanged;" in main
     assert "DispatcherPriority.ContextIdle" not in enc
     assert "Math.Max(0.0, Math.Min(_rackChartMarkerA.Value, _previewSpanSeconds))" in enc
     print("R193 mirror: lane-anchor remap + coalesced live decode + synchronous Rack chart/marker restoration PASS")

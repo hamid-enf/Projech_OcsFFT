@@ -147,7 +147,7 @@
                                      ToolTip="The dry-run plan: every PSC/ARR/CCR the board WOULD receive, the real frequency it would play, and the pattern table's pulse count. Computed with no board and no wire." />
                         </StackPanel>
                     </Border>
-                    <TabControl x:Name="LaneDock" Margin="0">
+                    <TabControl x:Name="LaneDock" Margin="0" SelectionChanged="OnLaneDockSelectionChanged">
                         <TabItem Header="Rack">
                             <ScrollViewer VerticalScrollBarVisibility="Auto">
                                 <StackPanel x:Name="LanePanel" Margin="6" />
