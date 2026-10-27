@@ -10743,6 +10743,12 @@ namespace Enf.OcsFFT.Core
                 && r.Annotations[0].StartSeconds == r.Rows[0].StartSeconds
                 && r.Annotations[1].EndSeconds == r.Rows[1].EndSeconds,
                 "annotations: one per frame on the rx lane, spans equal (inline view data)");
+            SelfTest.Check(r.Error == null && r.BitAnnotations.Count == 20
+                && r.BitAnnotations[0].Label == "S=0"
+                && r.BitAnnotations[0].StartSeconds == 30e-6
+                && r.BitAnnotations[1].Label == "b0=0"
+                && r.BitAnnotations[1].EndSeconds == 50e-6,
+                "UART bit guides: exact start/data-cell timing and LSB-first 0/1 labels");
 
             // ---- default baud 9600: fractional samples-per-bit -------------
             uint[] slow = BuildStream(StreamBits(new[] { 0x55 }, 8, "none", 1, 3, 2), 9600.0, Fs);
@@ -11029,6 +11035,12 @@ namespace Enf.OcsFFT.Core
                 && r.Annotations[7].EndSeconds == r.Rows[7].EndSeconds,
                 "annotations: one per byte AND per condition on the SDA lane, byte labels without the ack suffix",
                 r.Error ?? ("count " + r.Annotations.Count));
+            SelfTest.Check(r.Error == null && r.BitAnnotations.Count == 45
+                && r.BitAnnotations[0].Lane == 1 && r.BitAnnotations[0].Label == "b7=1"
+                && r.BitAnnotations[0].StartSeconds == 16e-6
+                && r.BitAnnotations[0].EndSeconds == 26e-6
+                && r.BitAnnotations[8].Label == "ACK=0",
+                "I2C bit guides: exact SCL-edge boundaries with MSB-first data and ACK labels on SDA");
 
             // ---- R103 (S17b-02): one stream, one source — the search ------
             // crosses the address->data boundary. The old kind->source

@@ -521,7 +521,16 @@
                     <WrapPanel x:Name="DecodeAddRow" Grid.Row="1" Margin="0,4,0,0">
                         <Button x:Name="AddDecoderButton" Content="&#xFF0B; Add decoder" MinWidth="110" Click="OnAddDecoder"
                                 ToolTip="Add a decoder: it gets its OWN PAGE in the tabs below — set its type, pins and options once, on its page; they stay set there. Every decoder decodes on every capture and every change." />
-                                                <TextBlock x:Name="DecodeHint" TextWrapping="Wrap" Margin="10,0,0,0" FontSize="11" VerticalAlignment="Center"
+                        <CheckBox x:Name="DecoderWordSpansCheck" Content="Word spans" IsChecked="True"
+                                  Margin="8,0,5,0" VerticalAlignment="Center" FontSize="10"
+                                  ToolTip="Show decoded byte/word annotations for every decoder instance, on that result's mapped input lane." />
+                        <CheckBox x:Name="DecoderBitGridCheck" Content="Dashed bit grid" IsChecked="True"
+                                  Margin="5,0" VerticalAlignment="Center" FontSize="10"
+                                  ToolTip="Show exact dashed boundaries for decoder-produced bit cells." />
+                        <CheckBox x:Name="DecoderBitValuesCheck" Content="0/1 bit values" IsChecked="True"
+                                  Margin="5,0" VerticalAlignment="Center" FontSize="10"
+                                  ToolTip="Show bit index/value badges where the decoder provides exact bit-cell timing." />
+                        <TextBlock x:Name="DecodeHint" TextWrapping="Wrap" Margin="10,0,0,0" FontSize="11" VerticalAlignment="Center"
                                    Foreground="{DynamicResource Brush.TextDim}"
                                    Text="Each decoder has its own page below — its settings stay set on its page." />
                     </WrapPanel>

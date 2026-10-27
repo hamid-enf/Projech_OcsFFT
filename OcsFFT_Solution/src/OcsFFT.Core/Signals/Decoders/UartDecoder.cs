@@ -143,6 +143,8 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             double fs = capture.SampleRateHz;
             List<UartByte> items = UartBytes.Extract(capture, lane,
                 baud, dataBits, stopBits, parity);
+            UartBytes.AddBitAnnotations(capture, lane, baud, dataBits, stopBits,
+                parity, items, result);
             foreach (UartByte item in items)
             {
                 double startSeconds = item.StartSample / fs;

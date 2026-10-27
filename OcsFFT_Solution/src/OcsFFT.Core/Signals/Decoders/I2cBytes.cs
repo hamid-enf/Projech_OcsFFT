@@ -200,5 +200,57 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             }
             return items;
         }
+
+        /// <summary>Attach exact I2C bit cells from the nine detected SCL
+        /// rising edges per completed byte. No timing is inferred by dividing
+        /// the byte's annotation span.</summary>
+        public static void AddBitAnnotations(LogicCapture capture, int scl, int sda,
+            IList<I2cItem> items, DecoderResult result)
+        {
+            if (capture == null || items == null || result == null) return;
+            const int MaxBitAnnotations = 8192;
+            double fs = capture.SampleRateHz;
+            for (int b = 0; b < items.Count && result.BitAnnotations.Count < MaxBitAnnotations; b++)
+            {
+                I2cItem item = items[b];
+                if (item.Kind != I2cItem.KindByte || item.StartSample < 0
+                    || item.StartSample >= capture.SampleCount) continue;
+                var risingEdges = new List<int>(9);
+                int start = (int)item.StartSample;
+                if (start > 0 && capture.Level(scl, start - 1) == 0
+                    && capture.Level(scl, start) == 1) risingEdges.Add(start);
+                for (int i = start + 1; i < capture.SampleCount && risingEdges.Count < 9; i++)
+                {
+                    if (capture.Level(scl, i - 1) == 0 && capture.Level(scl, i) == 1)
+                        risingEdges.Add(i);
+                }
+                if (risingEdges.Count != 9) continue;
+                for (int bit = 0; bit < 8; bit++)
+                {
+                    int value = (item.Value >> (7 - bit)) & 1;
+                    result.BitAnnotations.Add(new DecoderAnnotation(
+                        risingEdges[bit] / fs, risingEdges[bit + 1] / fs, sda,
+                        "b" + (7 - bit) + "=" + value, 1));
+                }
+                int ackStart = risingEdges[8];
+                int ackEnd = Math.Min(capture.SampleCount, (int)Math.Ceiling(item.EndSample));
+                for (int i = ackStart + 1; i < capture.SampleCount; i++)
+                {
+                    if (capture.Level(scl, i - 1) == 1 && capture.Level(scl, i) == 0)
+                    {
+                        ackEnd = i;
+                        break;
+                    }
+                    if (capture.Level(scl, i - 1) == 0 && capture.Level(scl, i) == 1)
+                        break;
+                }
+                if (ackEnd > ackStart && result.BitAnnotations.Count < MaxBitAnnotations)
+                    result.BitAnnotations.Add(new DecoderAnnotation(ackStart / fs,
+                        ackEnd / fs, sda, item.Acked ? "ACK=0" : "NACK=1", 1));
+            }
+            if (result.BitAnnotations.Count >= MaxBitAnnotations)
+                result.Warnings.Add("I2C bit-cell chart guides are capped at "
+                    + MaxBitAnnotations + " per decoder result for responsiveness; decoded words are unaffected.");
+        }
     }
 }

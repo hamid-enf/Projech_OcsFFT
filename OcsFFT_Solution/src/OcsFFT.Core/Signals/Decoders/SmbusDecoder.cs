@@ -146,6 +146,7 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             double captureEnd = (capture.SampleCount - 1) / fs;
 
             List<I2cItem> items = I2cBytes.Extract(capture, scl.Value, sda.Value);
+            I2cBytes.AddBitAnnotations(capture, scl.Value, sda.Value, items, result);
 
             // ---- group the items into transactions (Start .. Stop; a
             // Restart stays INSIDE the current transaction — SMBus read

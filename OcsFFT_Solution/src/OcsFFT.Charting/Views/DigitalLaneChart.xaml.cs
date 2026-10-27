@@ -48,8 +48,10 @@ namespace Enf.OcsFFT.Charting.Views
         /// <summary>Decoder instance index; simultaneous decoders get separate adaptive overlay rows.</summary>
         public readonly int Track;
         public readonly string Source;
+        /// <summary>True for a decoder-produced single bit-cell annotation.</summary>
+        public readonly bool IsBitCell;
         public LaneBand(int lane, double startSeconds, double endSeconds, string label, Color color,
-            bool isError = false, int track = 0, string source = null)
+            bool isError = false, int track = 0, string source = null, bool isBitCell = false)
         {
             Lane = lane;
             StartSeconds = startSeconds;
@@ -59,6 +61,7 @@ namespace Enf.OcsFFT.Charting.Views
             IsError = isError;
             Track = Math.Max(0, track);
             Source = source ?? string.Empty;
+            IsBitCell = isBitCell;
         }
     }
 
@@ -229,6 +232,9 @@ namespace Enf.OcsFFT.Charting.Views
         private readonly DispatcherTimer _bandLodTimer = new DispatcherTimer();
         private bool _bandLodPending;
         private bool _bandLodQueued;
+        private bool _decoderShowBitGrid = true;
+        private bool _decoderShowBitValues = true;
+        private bool _decoderShowWordSpans = true;
         private const int BandBoxBudget = 240;
         private static readonly Color BandErrorColor = Color.FromRgb(0xE0, 0x5A, 0x5A);
 
@@ -2089,6 +2095,20 @@ namespace Enf.OcsFFT.Charting.Views
             }
         }
 
+        /// <summary>R194: decoder-overlay controls mirror the Encoder guide.
+        /// Word spans are per decoder annotation; bit grid/value badges appear
+        /// only where that decoder supplied exact bit-cell timings.</summary>
+        public void SetDecoderGuideOptions(bool showBitGrid, bool showBitValues, bool showWordSpans)
+        {
+            if (_decoderShowBitGrid == showBitGrid
+                && _decoderShowBitValues == showBitValues
+                && _decoderShowWordSpans == showWordSpans) return;
+            _decoderShowBitGrid = showBitGrid;
+            _decoderShowBitValues = showBitValues;
+            _decoderShowWordSpans = showWordSpans;
+            RenderBandsForViewport();
+        }
+
         /// <summary>
         /// Replace all inline decoder bands (stage 6.2; R80: LOD). The FULL
         /// list is kept and rendered at the CURRENT zoom level — bands too
@@ -2349,7 +2369,8 @@ namespace Enf.OcsFFT.Charting.Views
                     _decoderTrackSlots[band.Lane].TryGetValue(band.Track, out slot);
                 int tracks = band.Lane >= 0 && band.Lane < LaneCount
                     ? Math.Max(1, _decoderTrackCounts[band.Lane]) : 1;
-                AddBandAnnotation(band, secondsPerPx, slot, tracks);
+                AddBandAnnotation(band, secondsPerPx, slot, tracks,
+                    !band.IsBitCell || _decoderShowBitValues);
             }
             DrawDecoderBoundaries(lod);
         }
@@ -2360,6 +2381,11 @@ namespace Enf.OcsFFT.Charting.Views
             foreach (LaneBand band in _decoderBands)
             {
                 if (band == null || band.Lane < 0 || band.Lane >= LaneCount) continue;
+                if (band.IsBitCell)
+                {
+                    if (!_decoderShowBitGrid && !_decoderShowBitValues) continue;
+                }
+                else if (!_decoderShowWordSpans) continue;
                 long key = ((long)band.Lane << 32) | (uint)band.Track;
                 List<LaneBand> list;
                 if (!byTrack.TryGetValue(key, out list))
@@ -2408,14 +2434,16 @@ namespace Enf.OcsFFT.Charting.Views
                         LaneBand last = laneBands[i - 1];
                         result.Add(new LaneBand(first.Lane, first.StartSeconds, last.EndSeconds,
                             count + "×",
-                            hasError ? BandErrorColor : first.Color, hasError, first.Track, first.Source));
+                            hasError ? BandErrorColor : first.Color, hasError, first.Track, first.Source,
+                            first.IsBitCell));
                     }
                 }
             }
             return result;
         }
 
-        private void AddBandAnnotation(LaneBand band, double secondsPerPx, int trackSlot, int trackCount)
+        private void AddBandAnnotation(LaneBand band, double secondsPerPx, int trackSlot,
+            int trackCount, bool showLabel)
         {
             double pitch = EffectiveLanePitch(band.Lane);
             if (pitch <= 0.0) return;
@@ -2455,7 +2483,7 @@ namespace Enf.OcsFFT.Charting.Views
                 rowPixels = Math.Abs(YToPixel(rowBottom, yMin, yMax) - YToPixel(rowTop, yMin, yMax));
             }
             double labelMinPx = Math.Max(38.0, Math.Min(96.0, band.Label.Length * 6.2 + 14.0));
-            if (band.Label.Length > 0 && rowPixels >= 11.0
+            if (showLabel && band.Label.Length > 0 && rowPixels >= 11.0
                 && band.EndSeconds - band.StartSeconds >= labelMinPx * secondsPerPx)
             {
                 var label = new TextAnnotation
@@ -2496,7 +2524,8 @@ namespace Enf.OcsFFT.Charting.Views
             for (int i = 0; i < bands.Count && drawn < BandBoxBudget * 2; i++)
             {
                 LaneBand band = bands[i];
-                if (band == null || band.Lane < 0 || band.Lane >= LaneCount) continue;
+                if (band == null || band.Lane < 0 || band.Lane >= LaneCount
+                    || (band.IsBitCell && !_decoderShowBitGrid)) continue;
                 int slot = 0;
                 _decoderTrackSlots[band.Lane].TryGetValue(band.Track, out slot);
                 int tracks = Math.Max(1, _decoderTrackCounts[band.Lane]);
@@ -2509,14 +2538,16 @@ namespace Enf.OcsFFT.Charting.Views
                 double y1 = YToPixel(areaTop + pitch * 0.42 - slot * rowHeight, yMin, yMax);
                 y0 = Math.Max(top, Math.Min(bottom, y0));
                 y1 = Math.Max(top, Math.Min(bottom, y1));
-                AddDecoderGuideLine(band.StartSeconds, xMin, xMax, left, right, y0, y1, band.Color, band.IsError);
-                AddDecoderGuideLine(band.EndSeconds, xMin, xMax, left, right, y0, y1, band.Color, band.IsError);
+                AddDecoderGuideLine(band.StartSeconds, xMin, xMax, left, right, y0, y1,
+                    band.Color, band.IsError, band.IsBitCell);
+                AddDecoderGuideLine(band.EndSeconds, xMin, xMax, left, right, y0, y1,
+                    band.Color, band.IsError, band.IsBitCell);
                 drawn += 2;
             }
         }
 
         private void AddDecoderGuideLine(double seconds, double xMin, double xMax,
-            double left, double right, double y0, double y1, Color color, bool error)
+            double left, double right, double y0, double y1, Color color, bool error, bool bitCell)
         {
             if (seconds < xMin || seconds > xMax) return;
             double x = XToPixel(seconds, xMin, xMax);
@@ -2524,12 +2555,14 @@ namespace Enf.OcsFFT.Charting.Views
             var line = new Line
             {
                 X1 = x, X2 = x, Y1 = y0, Y2 = y1,
-                Stroke = new SolidColorBrush(Color.FromArgb(error ? (byte)0xF0 : (byte)0xD0,
+                Stroke = new SolidColorBrush(Color.FromArgb(error ? (byte)0xF0 : (bitCell ? (byte)0x98 : (byte)0xD0),
                     error ? BandErrorColor.R : color.R,
                     error ? BandErrorColor.G : color.G,
                     error ? BandErrorColor.B : color.B)),
-                StrokeThickness = error ? 1.6 : 1.2,
-                StrokeDashArray = new DoubleCollection { 3.0, 2.0 },
+                StrokeThickness = error ? 1.6 : (bitCell ? 0.9 : 1.2),
+                StrokeDashArray = bitCell
+                    ? new DoubleCollection { 3.0, 3.0 }
+                    : new DoubleCollection { 3.0, 2.0 },
                 IsHitTestVisible = false
             };
             _decoderGuideCanvas.Children.Add(line);

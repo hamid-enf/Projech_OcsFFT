@@ -25,6 +25,7 @@
 // =====================================================================
 
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 
 namespace Enf.OcsFFT.Core.Signals.Decoders
@@ -98,7 +99,9 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
             // the UartBytes pattern); this decoder only formats the rows.
             // The existing I2C self-tests are the byte-identical
             // regression net for the extraction.
-            foreach (I2cItem item in I2cBytes.Extract(capture, scl.Value, sda.Value))
+            List<I2cItem> items = I2cBytes.Extract(capture, scl.Value, sda.Value);
+            I2cBytes.AddBitAnnotations(capture, scl.Value, sda.Value, items, result);
+            foreach (I2cItem item in items)
             {
                 // R105 (S17b-04, his V2 audit): THE INVISIBLE CONDITIONS —
                 // the engine has carried START/RESTART/STOP items since

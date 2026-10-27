@@ -233,6 +233,8 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         {
             double fs = capture.SampleRateHz;
             List<UartByte> all = UartBytes.Extract(capture, lane, baud, dataBits, stopBits, parity);
+            UartBytes.AddBitAnnotations(capture, lane, baud, dataBits, stopBits,
+                parity, all, result);
             // Framing-error bytes (stop low) are excluded - unreliable;
             // parity-flagged bytes stay in - the CRC verdict decides.
             var clean = new List<UartByte>();
@@ -405,6 +407,8 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
         {
             double fs = capture.SampleRateHz;
             List<UartByte> items = UartBytes.Extract(capture, lane, baud, dataBits, stopBits, parity);
+            UartBytes.AddBitAnnotations(capture, lane, baud, dataBits, stopBits,
+                parity, items, result);
             int i = 0;
             while (i < items.Count)
             {

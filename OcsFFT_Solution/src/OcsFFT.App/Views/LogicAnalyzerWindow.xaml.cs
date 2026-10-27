@@ -403,6 +403,13 @@ namespace Enf.OcsFFT.App.Views
             // R80: clicking an inline band selects its decode row (and the
             // row-selection handler zooms the chart to that frame).
             LaneChart.DecoderBandClicked += OnBandClicked;
+            DecoderWordSpansCheck.Checked += OnDecoderGuideOptionsChanged;
+            DecoderWordSpansCheck.Unchecked += OnDecoderGuideOptionsChanged;
+            DecoderBitGridCheck.Checked += OnDecoderGuideOptionsChanged;
+            DecoderBitGridCheck.Unchecked += OnDecoderGuideOptionsChanged;
+            DecoderBitValuesCheck.Checked += OnDecoderGuideOptionsChanged;
+            DecoderBitValuesCheck.Unchecked += OnDecoderGuideOptionsChanged;
+            ApplyDecoderGuideOptions();
             LaneChart.MeasureRegionChanged += delegate { RefreshMeasureCards(); };   // D-6: a glass box moved
             // R99: the timeline follows the chart's window; a click follows
             // the same contract as the inline bands (select the row, else zoom).
@@ -5008,7 +5015,8 @@ namespace Enf.OcsFFT.App.Views
                     bitBands.Add(new LaneBand(annotation.Lane, annotation.StartSeconds,
                         annotation.EndSeconds, annotation.Label, color, false,
                         bandTrack * 2 + 1,
-                        decoder.Name + " #" + (bandTrack + 1).ToString(CultureInfo.InvariantCulture) + " bits"));
+                        decoder.Name + " #" + (bandTrack + 1).ToString(CultureInfo.InvariantCulture) + " bits",
+                        true));
                 }
                 summary.Append(decoder.Name).Append(' ')
                     .Append(result.Rows.Count.ToString("N0", CultureInfo.InvariantCulture))
@@ -6655,6 +6663,21 @@ namespace Enf.OcsFFT.App.Views
             double span = Math.Max(row.EndSeconds - row.StartSeconds, 10.0 / Fs);
             double pad = 0.75 * span;
             LaneChart.SetViewWindow(row.StartSeconds - pad, row.EndSeconds + pad);
+        }
+
+        private void OnDecoderGuideOptionsChanged(object sender, RoutedEventArgs e)
+        {
+            ApplyDecoderGuideOptions();
+        }
+
+        private void ApplyDecoderGuideOptions()
+        {
+            if (LaneChart == null || DecoderBitGridCheck == null
+                || DecoderBitValuesCheck == null || DecoderWordSpansCheck == null) return;
+            LaneChart.SetDecoderGuideOptions(
+                DecoderBitGridCheck.IsChecked == true,
+                DecoderBitValuesCheck.IsChecked == true,
+                DecoderWordSpansCheck.IsChecked == true);
         }
 
         private void OnBandClicked(int lane, double startSeconds)

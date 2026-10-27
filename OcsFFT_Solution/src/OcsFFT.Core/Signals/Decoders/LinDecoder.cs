@@ -201,6 +201,8 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                     continue;
                 }
                 int used = need;
+                UartBytes.AddBitAnnotations(capture, rx.Value, baud, 8, 1,
+                    "none", frameBytes.GetRange(0, used), result);
                 int extra = frameBytes.Count - need;
                 int sync = frameBytes[0].Value;
                 int pid = frameBytes[1].Value;

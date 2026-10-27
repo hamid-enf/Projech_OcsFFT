@@ -27,6 +27,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace Enf.OcsFFT.Core.Signals.Decoders
 {
@@ -221,6 +222,68 @@ namespace Enf.OcsFFT.Core.Signals.Decoders
                 s = (int)resume;
             }
             return items;
+        }
+
+        /// <summary>Add exact asynchronous UART start/data/parity/stop cells to
+        /// the visualization stream. This is shared by UART, Modbus and LIN so
+        /// their chart badges use the same byte extraction and bit timing.</summary>
+        public static void AddBitAnnotations(LogicCapture capture, int lane, long baud,
+            int dataBits, int stopBits, string parity, IList<UartByte> items,
+            DecoderResult result)
+        {
+            if (capture == null || result == null || items == null || baud <= 0) return;
+            const int MaxBitAnnotations = 8192;
+            double fs = capture.SampleRateHz;
+            double samplesPerBit = fs / baud;
+            bool hasParity = parity != "none";
+            for (int i = 0; i < items.Count && result.BitAnnotations.Count < MaxBitAnnotations; i++)
+            {
+                UartByte item = items[i];
+                double start = item.StartSample;
+                AddBitAnnotation(result, lane, start, start + samplesPerBit, "S=0", fs, item.EndSample);
+                for (int bit = 0; bit < dataBits; bit++)
+                {
+                    int value = (item.Value >> bit) & 1;
+                    double cellStart = start + (1 + bit) * samplesPerBit;
+                    AddBitAnnotation(result, lane, cellStart, cellStart + samplesPerBit,
+                        "b" + bit.ToString(CultureInfo.InvariantCulture) + "="
+                            + value.ToString(CultureInfo.InvariantCulture), fs, item.EndSample);
+                }
+                double nextCell = start + (1 + dataBits) * samplesPerBit;
+                if (hasParity)
+                {
+                    AddBitAnnotation(result, lane, nextCell, nextCell + samplesPerBit,
+                        "P=" + item.ParityBit.ToString(CultureInfo.InvariantCulture), fs, item.EndSample);
+                    nextCell += samplesPerBit;
+                }
+                for (int stop = 0; stop < stopBits; stop++)
+                {
+                    double cellStart = nextCell + stop * samplesPerBit;
+                    long center = (long)Math.Floor(cellStart + 0.5 * samplesPerBit + 0.5);
+                    int stopValue = center >= 0 && center < capture.SampleCount
+                        ? capture.Level(lane, (int)center) : (item.StopHigh ? 1 : 0);
+                    AddBitAnnotation(result, lane, cellStart, cellStart + samplesPerBit,
+                        "STOP" + (stop + 1).ToString(CultureInfo.InvariantCulture) + "="
+                            + stopValue.ToString(CultureInfo.InvariantCulture), fs, item.EndSample);
+                }
+            }
+            if (result.BitAnnotations.Count >= MaxBitAnnotations
+                && !result.Warnings.Exists(delegate(string warning)
+                { return warning.IndexOf("UART bit-cell chart guides are capped", StringComparison.Ordinal) >= 0; }))
+            {
+                result.Warnings.Add("UART bit-cell chart guides are capped at "
+                    + MaxBitAnnotations.ToString(CultureInfo.InvariantCulture)
+                    + " per decoder result for responsiveness; decoded words are unaffected.");
+            }
+        }
+
+        private static void AddBitAnnotation(DecoderResult result, int lane,
+            double startSample, double endSample, string label, double fs, double frameEnd)
+        {
+            double clippedEnd = Math.Min(endSample, frameEnd);
+            if (startSample < 0 || clippedEnd <= startSample) return;
+            result.BitAnnotations.Add(new DecoderAnnotation(startSample / fs,
+                clippedEnd / fs, lane, label, 1));
         }
     }
 }

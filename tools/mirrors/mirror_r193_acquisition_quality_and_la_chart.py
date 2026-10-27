@@ -43,6 +43,8 @@ def main():
     spi = (ROOT / "OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/SpiDecoder.cs").read_text(encoding="utf-8-sig")
     chart = (ROOT / "OcsFFT_Solution/src/OcsFFT.Charting/Views/DigitalLaneChart.xaml.cs").read_text(encoding="utf-8-sig")
     tests = (ROOT / "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs").read_text(encoding="utf-8-sig")
+    uart_bytes = (ROOT / "OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/UartBytes.cs").read_text(encoding="utf-8-sig")
+    i2c_bytes = (ROOT / "OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/I2cBytes.cs").read_text(encoding="utf-8-sig")
 
     for name in ("NavigatorCheck", "TimelineCheck"):
         line = next(line for line in xaml.splitlines() if f'x:Name="{name}"' in line)
@@ -62,10 +64,20 @@ def main():
     assert "annotation.Track" in ui and "result.BitAnnotations" in ui
 
     for token in ("TryMeasureAverageCycles", "f avg ", "single-cycle bin ~", "public readonly int Track", "_decoderTrackSlots", "DrawDecoderBoundaries",
-                  "StrokeDashArray = new DoubleCollection { 3.0, 2.0 }", "labelMinPx", "rowPixels >= 11.0"):
+                  ": new DoubleCollection { 3.0, 2.0 }", "labelMinPx", "rowPixels >= 11.0"):
         assert token in chart, token
     assert "isError, bandTrack * 2 + annotation.Track" in ui
     assert "bandTrack * 2 + 1" in ui
+    assert "DecoderBitGridCheck" in ui and "DecoderBitValuesCheck" in ui
+    assert "DecoderWordSpansCheck" in ui and "SetDecoderGuideOptions" in chart
+    for token in ("DecoderWordSpansCheck", "DecoderBitGridCheck", "DecoderBitValuesCheck"):
+        assert token in xaml, token
+    assert "IsBitCell" in chart and "_decoderShowBitGrid" in chart
+    assert "Replace all inline decoder bands" in chart
+    assert "AddBitAnnotations" in uart_bytes and '"b" + bit.ToString(CultureInfo.InvariantCulture)' in uart_bytes
+    assert "AddBitAnnotations" in i2c_bytes and "risingEdges[bit + 1]" in i2c_bytes
+    assert "UART bit guides: exact start/data-cell timing" in tests
+    assert "I2C bit guides: exact SCL-edge boundaries" in tests
     assert "bitBands.Count >= 8192" in ui and "allBands.Add(bitBands[i])" in ui
     assert "source + (band.IsError ? \"ERR: \" : \"\") + band.Label" in chart
     print("R193 acquisition/chart mirror: opt-in overlays, 4x/8x SPI advisory, RX/drop counters, single/dual decoder tracks PASS")
