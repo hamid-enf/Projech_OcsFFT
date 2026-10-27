@@ -33308,6 +33308,12 @@ def check_r77_power_harmonics_round():
     with open(os.path.join(core, 'Power', 'PowerAnalysis.cs'), 'r', encoding='utf-8-sig') as f:
         pa = f.read()
 
+    # The object initializer uses a multi-line call. A missing comma after
+    # its closing parenthesis is CS1003 even though balance/text guards pass.
+    # This is a narrow regression guard, not a replacement for a C# build.
+    if not re.search(r'\bFundamentalHz\s*=\s*PowerHarmonicBasis\s*\(\s*vs\s*,\s*@is\s*\)\s*,\s*Vrms\s*=', pa):
+        problems.append('PowerMetrics.FundamentalHz must be comma-separated from the following Vrms initializer (CS1003)')
+
     # ---- the estimator entry: the full overload, WindowMatched, both channels
     if pa.count('InterpolationMethod.WindowMatched, true, false, false);') != 2:
         problems.append('both channel analyses must ride the full entry with WindowMatched (the R270 estimator)')
@@ -33349,8 +33355,8 @@ def check_r77_power_harmonics_round():
     else:
         try:
             r77r = subprocess.run([sys.executable, mirror77], capture_output=True, text=True, timeout=300)
-            if 'RESULT: PASS' not in r77r.stdout:
-                problems.append('mirror_r77_power_harmonics.py must PASS (the power-harmonics estimator round): ' + r77r.stdout.strip()[-200:])
+            if r77r.returncode != 0 or 'RESULT: PASS' not in r77r.stdout:
+                problems.append('mirror_r77_power_harmonics.py must PASS (the power-harmonics estimator round): ' + (r77r.stdout + r77r.stderr).strip()[-200:])
         except Exception as ex:
             problems.append('mirror_r77_power_harmonics.py could not run: %r' % (ex,))
     return problems

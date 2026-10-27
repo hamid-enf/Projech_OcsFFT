@@ -149,7 +149,7 @@ namespace Enf.OcsFFT.Core.Power
                 SampleCount = n,
                 SampleRateHz = sampleRateHz,
                 FundamentalHz = PowerHarmonicBasis(vs,
-                    @is)
+                    @is),
                 Vrms = vrms,
                 Irms = irms,
                 ApparentVa = s,
