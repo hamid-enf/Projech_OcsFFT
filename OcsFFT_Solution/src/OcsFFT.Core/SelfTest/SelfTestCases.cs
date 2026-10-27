@@ -11371,12 +11371,18 @@ namespace Enf.OcsFFT.Core
             bool highRateWarning = at2Ms.Warnings.Exists(delegate(string warning)
             { return warning.IndexOf("SPI sampling is sparse", StringComparison.Ordinal) >= 0; });
             SelfTest.Check(at1Ms.Error == null && at1Ms.Rows.Count == 2
-                && at1Ms.Rows[0].Text == "0xA5" && at1Ms.Rows[1].Text == "0x3C"
+                && at1Ms.Rows[0].Text == "0xA5" && at1Ms.Rows[1].Text == "0x3C '<'"
                 && at2Ms.Error == null && at2Ms.Rows.Count == 2
                 && at2Ms.Rows[0].Text == at1Ms.Rows[0].Text
                 && at2Ms.Rows[1].Text == at1Ms.Rows[1].Text && !highRateWarning,
                 "R194: 250 kHz SPI decodes identically at 1 MS/s and 2 MS/s (4 vs 8 samples/clock)",
-                at2Ms.Error ?? ("1 MS/s rows=" + at1Ms.Rows.Count + ", 2 MS/s rows=" + at2Ms.Rows.Count));
+                at2Ms.Error ?? ("1 MS/s: "
+                    + (at1Ms.Rows.Count > 0 ? at1Ms.Rows[0].Text : "<missing>") + ", "
+                    + (at1Ms.Rows.Count > 1 ? at1Ms.Rows[1].Text : "<missing>")
+                    + " · 2 MS/s: "
+                    + (at2Ms.Rows.Count > 0 ? at2Ms.Rows[0].Text : "<missing>") + ", "
+                    + (at2Ms.Rows.Count > 1 ? at2Ms.Rows[1].Text : "<missing>")
+                    + " · warnings: " + string.Join(" · ", at2Ms.Warnings.ToArray())));
             SelfTest.Check(at1Ms.BitAnnotations.Count == 16 && at2Ms.BitAnnotations.Count == 16
                 && at1Ms.BitAnnotations[0].Label == "b7=1"
                 && at1Ms.BitAnnotations[0].Lane == 1 && at1Ms.BitAnnotations[0].Track == 1
