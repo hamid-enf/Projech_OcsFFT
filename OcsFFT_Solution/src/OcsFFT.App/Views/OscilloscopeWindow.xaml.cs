@@ -10003,6 +10003,45 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        // This entry is intentionally file-only: the live tap does not yet
+        // bind sample, rate, provenance and capture-boundary identity into
+        // one snapshot. The previously opened file is named in the window;
+        // it is never presented as the current live or triggered record.
+        private void OnEresFile(object sender, RoutedEventArgs e)
+        {
+            if (_running)
+            {
+                ConfigHint.Text = "ERES file preview: stop the scope and open a verified analog .enfcap file; live data is not supported.";
+                return;
+            }
+            if (IsLazyFileCapture)
+            {
+                ConfigHint.Text = "ERES file preview does not yet support lazy large-file views; open a fully loaded analog .enfcap file.";
+                return;
+            }
+            if (_loadedCapture == null || _loadedCapture.Samples == null)
+            {
+                ConfigHint.Text = "ERES file preview: first open a verified single-channel analog .enfcap file.";
+                return;
+            }
+            try
+            {
+                // Reuse the same conservative raw-provenance, loss-ledger,
+                // rate and checksum-loader boundary as the file PSD path.
+                // The bounded copy owns both samples and seam indices.
+                Enf.OcsFFT.Core.Fft.WelchPsdCaptureSnapshot snapshot =
+                    Enf.OcsFFT.Core.Fft.WelchPsdCaptureSnapshot.FromCapture(
+                        _loadedCapture, 1 << 20, _loadedFileName);
+                var window = new EresWindow(snapshot);
+                window.Owner = this;
+                window.Show();
+            }
+            catch (Exception ex)
+            {
+                ConfigHint.Text = "ERES file preview refused: " + ex.Message;
+            }
+        }
+
         private bool IsLazyFileCapture
         {
             get { return _loadedBigPath != null && _loadedCapture != null && _loadedCapture.Samples == null; }

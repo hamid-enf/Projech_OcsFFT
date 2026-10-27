@@ -6,16 +6,16 @@
 
 ---
 
-## Current status (read this first — updated 2026-10-27)
+## Current status (read this first — updated 2026-10-28)
 
 | | |
 | --- | --- |
 | **Branch** | `arena/bd917ae7-projech-ocsfft`؛ checkout کم‌عمق از `7c5abd0`. وضعیت فعلی commit/push را با git بررسی کنید؛ شاخهٔ قبلیِ پایین‌تر تاریخچه است. |
-| **Current work** | پروفایل H-only برد STM32 با حفظ session/capture ۱۶خطی؛ شاخص snapshot فاز ۳.۱ بدون اتصال UI/seam؛ اصلاح DBC کلاسیک و multiplex ساده؛ اکنون Core ‏Welch و پنجرهٔ محدود فایل v1 در فاز ۳.۳. جزئیات: [`CAPTURE_FORMATS.md`](CAPTURE_FORMATS.md)، [`ENVELOPE_PYRAMID_PROBE.md`](ENVELOPE_PYRAMID_PROBE.md)، [`CAN_DBC_LIMITS.md`](CAN_DBC_LIMITS.md) و [`WELCH_PSD_2026-10-27.md`](WELCH_PSD_2026-10-27.md). |
-| **What's next** | ادامهٔ کار باقی‌ماندهٔ فازهای ۱–۴: integration/performance و seam هرم، switching power، Welch Live با snapshot هم‌نسل، time-gated FFT و ERES، SIMD/fallback، CAN-FD DBC/live watch، Modbus، Touchstone و regression/packaging. کارت‌های Windows/WPF و برد در `TEST_QUEUE.md` صف‌اند و فقط هنگام انتخاب کاربر اجرا می‌شوند؛ SPI فرکانس بالا به ایجنت‌های دیگر واگذار است. |
+| **Current work** | پروفایل H-only برد STM32 با حفظ session/capture ۱۶خطی؛ شاخص snapshot فاز ۳.۱ بدون اتصال UI/seam؛ اصلاح DBC کلاسیک و multiplex ساده؛ اکنون Core و پنجره‌های محدود فایل v1 برای Welch و ERES در فاز ۳.۳. جزئیات: [`CAPTURE_FORMATS.md`](CAPTURE_FORMATS.md)، [`ENVELOPE_PYRAMID_PROBE.md`](ENVELOPE_PYRAMID_PROBE.md)، [`CAN_DBC_LIMITS.md`](CAN_DBC_LIMITS.md)، [`WELCH_PSD_2026-10-27.md`](WELCH_PSD_2026-10-27.md) و [`ERES_2026-10-28.md`](ERES_2026-10-28.md). |
+| **What's next** | ادامهٔ کار باقی‌ماندهٔ فازهای ۱–۴: integration/performance و seam هرم، switching power، Welch/ERES Live با snapshot هم‌نسل، time-gated FFT و تکمیل ERES، SIMD/fallback، CAN-FD DBC/live watch، Modbus، Touchstone و regression/packaging. کارت‌های Windows/WPF و برد در `TEST_QUEUE.md` صف‌اند و فقط هنگام انتخاب کاربر اجرا می‌شوند؛ SPI فرکانس بالا به ایجنت‌های دیگر واگذار است. |
 | **Blockers / open risks** | UART پس از seam ممکن است ترافیک معتبر را حذف کند؛ همهٔ decoderها مستقل محافظت نشده‌اند. seam در `.enfcap` v3 و `.enfla` v2 ذخیره می‌شود، اما مدت دادهٔ مفقود، session-ID مستقل push، provenance چندگروهی matcher، CSV/VCD و snapshotهای ناهم‌زمان Live همچنان محدودند. firmware overrun count تخمینی است؛ کیفیت برد اثبات نشده است. |
-| **Build / truth rule** | کاربر روی `d32cd0a` build Windows و Core self-test **3707/0** را گزارش کرد؛ runner/scope نامعلوم است. CAN-M1 و LA-A5-S را جداگانه پاس گفت؛ پس از کارت‌های Port H نیز گفت «تست‌ها اکی هست»، ولی commit، تعداد و پوشش اختیاری seam/برد را نگفت. Welch پس از آن گزارش افزوده شد: Core مصنوعی بخش FFT **661/0** با FFTA native skipped، SciPy **9/9** و UI ساختگی **16/16**؛ Windows/WPF و ARM/برد را از اینها نتیجه نگیرید. |
-| **Current report** | [`NEXT_AGENT_HANDOFF_2026-10-27.md`](NEXT_AGENT_HANDOFF_2026-10-27.md)، [`CAMPAIGN_MASTER_PLAN.md`](CAMPAIGN_MASTER_PLAN.md)، [`WELCH_PSD_2026-10-27.md`](WELCH_PSD_2026-10-27.md) و [`TEST_QUEUE.md`](TEST_QUEUE.md)؛ کارت‌های تفصیلی فقط هنگام درخواست کاربر هستند. SciChart تا پذیرش فازهای ۱–۴ محفوظ است. |
+| **Build / truth rule** | کاربر روی `d32cd0a` build Windows و Core self-test **3707/0** را گزارش کرد؛ runner/scope نامعلوم است. CAN-M1 و LA-A5-S را جداگانه پاس گفت؛ پس از کارت‌های Port H نیز گفت «تست‌ها اکی هست»، ولی commit، تعداد و پوشش اختیاری seam/برد را نگفت. Welch پس از آن گزارش افزوده شد: Core مصنوعی بخش FFT **661/0** با FFTA native skipped، SciPy **9/9** و UI ساختگی **16/16**؛ ERES پس از آن: Core مصنوعی بخش اسکوپ **553/0**، SciPy **12/12** و UI ساختگی **20/20**؛ Windows/WPF و ARM/برد را از اینها نتیجه نگیرید. |
+| **Current report** | [`NEXT_AGENT_HANDOFF_2026-10-27.md`](NEXT_AGENT_HANDOFF_2026-10-27.md)، [`CAMPAIGN_MASTER_PLAN.md`](CAMPAIGN_MASTER_PLAN.md)، [`WELCH_PSD_2026-10-27.md`](WELCH_PSD_2026-10-27.md)، [`ERES_2026-10-28.md`](ERES_2026-10-28.md) و [`TEST_QUEUE.md`](TEST_QUEUE.md)؛ کارت‌های تفصیلی فقط هنگام درخواست کاربر هستند. SciChart تا پذیرش فازهای ۱–۴ محفوظ است. |
 
 ---
 
@@ -8646,3 +8646,14 @@ harness محدود با کد واقعی و fake/fixture شامل LA/session، DB
 PSD یک‌طرفهٔ Welch با `fs·Σw²`، overlap، حذف میانگین اختیاری، gate نیمه‌باز روی شبکهٔ retained و شروع مستقل فریم‌ها پس از seam اضافه شد. فایل تک‌آنالوگ v1 به prefix مستقل محدود می‌شود؛ منشأ aggregate، نرخ متناقض، ledger ناقص و recovered بدون checksum رد می‌شوند. UI جداگانه با SciChart موجود و CSV خطی همراه metadata و seamها اضافه شد؛ نمودار فقط floor نمایشی دارد. Live تا اتصال امن نمونه/نرخ/provenance و مرز پنجره غیرفعال است؛ اسکوپ time-gated FFT و ERES هنوز تکمیل نشده‌اند.
 
 شواهد فعلی: بخش FFT با Core واقعی روی runtime مصنوعی **661/0**، FFTA native skip؛ اجرای گستردهٔ همان محیط **3510/2 و exit 1** با همان دو شکست مسیر Windows در Linux (TCP/FFTA کنار گذاشته و ScriptHost net10 guard)؛ oracle مستقل SciPy **9/9**؛ کنترل‌ساختگی UI و متد ورودی FFT **16/16**؛ parser نحو C# ‏**353/0**؛ کامپایل مستقیم چهار هدف غیر-WPF با referenceهای net472 موفق؛ Python SDK ‏**25/25**؛ رگرسیون ایستای مستقل دوپردازه پس از اصلاح شمار پنجره‌ها **470/470** و mirror آیکون **10/10** با آزمون منفی. اجرای قبلی 469/470 بود و CLI ترتیبی نهایی تکرار نشد. هیچ‌یک build Windows/MSBuild/WPF، net10 بومی یا تست برد نیست. فرمول، واحدها، بازتولید و خطر snapshot در [`WELCH_PSD_2026-10-27.md`](WELCH_PSD_2026-10-27.md)؛ کارت `PSD-F1` بدون درخواست فوری در صف است. فازهای ۱–۴ و gate پیش از فاز ۵ باز می‌مانند.
+
+
+---
+
+### ادامهٔ ۲۰۲۶-۱۰-۲۸ — ERES محدود فایل در فاز ۳.۳
+
+فقط snapshot فایل تک‌آنالوگ v1، با حداکثر ۱٬۰۴۸٬۵۷۶ نمونه، و بلوک‌های کامل K=2..64 پیاده شد. seamها بلوک را قطع می‌کنند؛ هر tail شمرده می‌شود، نمودار یک run بر محور اندیس retained نمایش می‌دهد و CSV کامل فقط با نام جدید ساخته می‌شود. ضریب بیت مدل نویز مستقل است، نه ENOB؛ افت boxcar و alias صریح‌اند. Live، فایل lazy، منشأ aggregate، ledger ناقص و recovered بدون checksum رد می‌شوند. عدم گزارش seam گواه نبود loss نیست؛ آرایه‌های API امانتی‌اند و جهش بیرونی را checksum نمی‌کنند.
+
+**شواهد:** بخش اسکوپ runtime مصنوعی **553/0**، oracle SciPy **12/12** و UI control-stub **20/20**؛ fixture سینوسی مخزن در K=16: **62** بلوک، fs خروجی **6250 Hz**، مرکز اول **7.5**، tail **8** و میانگین اول **0.30462912703525774**. کامپایل مستقیم net472 غیر-WPF و syntax **357/0** موفق‌اند؛ full synthetic **3537/2**، exit 1، دو شکست وابسته به مسیر Windows و TCP/native FFTA skipped است. هیچ‌کدام Windows/WPF، net10 SDK بومی یا برد نیستند. benchmark، alias و حدود API در [`ERES_2026-10-28.md`](ERES_2026-10-28.md)؛ کارت `ERES-F1` فقط به درخواست کاربر. فهرست مستقل static با دو پردازه **471/471**، mirror آیکون **10/10** با mutation منفی، Python SDK **25/25**، firmware host عادی/ASan **271/271**، دو FFTA هرکدام **27/27** و port stub عادی/ASan **187/187** شدند؛ CLI ترتیبی جداگانه اجرا نشد.
+
+**بعدی:** snapshot هم‌نسل Live، FFT با gate اسکوپ و ERES کامل؛ integration/seam/performance pyramid، switching power، SIMD/fallback، CAN-FD DBC/live watch، Modbus، Touchstone/Smith/Polar و regression/packaging. `Z→S11` بدون Z0 صریح و نسبت ولتاژ FRA به‌جای S21 حدس زده نشود. بررسی متد فعلی LCR با اجرای استخراجی منبع (بدون برد) نشان داد clamp مخرج در `H=1` اشتباهاً `0 Ω` می‌دهد و در `H=0.999999`, `R_ref=100 Ω` به‌جای حدود `99,999,900 Ω` حدود `99,999.9 Ω` می‌دهد؛ این نقص منبع پیش از export امپدانس نیازمند اصلاح و آزمون مستقل است، نه حکم دربارهٔ برد. پذیرش ۱–۴ باز و SciChart محفوظ است؛ فاز ۵ شروع نشده است.

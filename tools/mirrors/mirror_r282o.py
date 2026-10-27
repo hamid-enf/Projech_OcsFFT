@@ -11,7 +11,7 @@ The laws:
   B. THE EXE — <ApplicationIcon> points at it (Explorer, taskbar,
      Alt-Tab — the default-icon complaint dies at the root) and the
      file rides the project as a <Resource> (pack-URI addressable).
-  C. EVERY WINDOW — all 39 Window-rooted XAMLs carry
+  C. EVERY WINDOW — all 41 Window-rooted XAMLs carry
      Icon="/Resources/app.ico"; the one window living in another
      assembly (the Charting demo) rides the component URI
      /OcsFFT.App;component/Resources/app.ico (a leading-slash URI
@@ -89,8 +89,8 @@ def law_c_the_windows():
         m = re.search(r"<(\w+)[ >\r\n]", head)
         if m and m.group(1) == "Window":
             windows.append((f, head))
-    check("C0: the tree holds its 40 Window-rooted XAMLs",
-          len(windows) == 40, "found %d" % len(windows))   # Welch PSD adds one App window to the R123 tree.
+    check("C0: the tree holds its 41 Window-rooted XAMLs",
+          len(windows) == 41, "found %d" % len(windows))   # ERES adds one App window to the Welch PSD tree.
     plain = comp = 0
     missing = []
     for f, head in windows:
@@ -102,10 +102,10 @@ def law_c_the_windows():
             missing.append(os.path.relpath(f, ROOT))
     check("C1: every window carries the icon (none left on the default)",
           not missing, "missing: %s" % missing)
-    check("C2: the counts read 39 plain + 1 component (the Charting demo "
+    check("C2: the counts read 40 plain + 1 component (the Charting demo "
           "lives in another assembly — a bare /Resources URI would look "
           "in the WRONG one)",
-          plain == 39 and comp == 1,   # The Welch PSD window uses the App's plain URI.
+          plain == 40 and comp == 1,   # The ERES window uses the App's plain URI.
           "plain=%d component=%d" % (plain, comp))
 
 

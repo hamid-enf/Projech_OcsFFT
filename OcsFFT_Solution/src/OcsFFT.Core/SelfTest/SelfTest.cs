@@ -212,6 +212,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Deep memory", DeepMemoryTests.Run);
             RunCase("Scope export", ScopeExportTests.Run);
             RunCase("Math engine (E1.3)", MathEngineTests.Run);
+            RunCase("ERES offline block means and known discontinuities", EresFilterTests.Run);
             RunCase("Measurements (E1.4)", MeasurementTests.Run);
             RunCase("Waveform rules — trigger & search (E4.7)", WaveformRulesTests.Run);
             RunCase("Scope triggers - streams, combo & zones (E4.7)", ScopeTriggerTests.Run);

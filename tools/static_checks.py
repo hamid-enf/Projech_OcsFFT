@@ -9127,8 +9127,8 @@ def check_r282o_app_icons():
         if ('Icon="/Resources/app.ico"' not in head
                 and 'Icon="/OcsFFT.App;component/Resources/app.ico"' not in head):
             missing.append(os.path.relpath(f, ROOT))
-    if windows != 40:   # Welch PSD adds one icon-bearing App window to the 39-window R123 tree.
-        problems.append("the tree's Window count changed (40 expected after the Welch PSD window, %d found) - "
+    if windows != 41:   # ERES adds one icon-bearing App window to the 40-window Welch PSD tree.
+        problems.append("the tree's Window count changed (41 expected after the ERES window, %d found) - "
                         "the icon law must follow every new window" % windows)
     if missing:
         problems.append("windows still on the default icon: %s" % missing)
@@ -41524,6 +41524,64 @@ def check_stm32_la_porth_profile():
 
 CHECKS.append(("STM32 LA H-only profile (static guard; 16-lane storage retained)",
                check_stm32_la_porth_profile))
+
+
+def check_eres_offline_contract():
+    """Guard the bounded file-only ERES entry and export, not WPF or hardware."""
+    paths = {
+        "scope": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
+        "scope xaml": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml",
+        "window": "OcsFFT_Solution/src/OcsFFT.App/Views/EresWindow.xaml.cs",
+        "window xaml": "OcsFFT_Solution/src/OcsFFT.App/Views/EresWindow.xaml",
+        "filter": "OcsFFT_Solution/src/OcsFFT.Core/Signals/EresFilter.cs",
+        "csv": "OcsFFT_Solution/src/OcsFFT.Core/Fft/EresCsv.cs",
+        "tests": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/EresFilterTests.cs",
+        "runner": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTest.cs",
+    }
+    source = {}
+    problems = []
+    for label, path in paths.items():
+        try:
+            source[label] = read_text(os.path.join(ROOT, path)).decode("utf-8-sig")
+        except Exception as ex:
+            problems.append("ERES %s missing or unreadable: %s" % (label, ex))
+    if problems:
+        return problems
+    start = source["scope"].find("private void OnEresFile(")
+    end = source["scope"].find("private bool IsLazyFileCapture", start)
+    entry = source["scope"][start:end] if start >= 0 and end > start else ""
+    required = {
+        "scope entry": (entry, ("if (_running)", "if (IsLazyFileCapture)",
+                                "_loadedCapture.Samples == null", "WelchPsdCaptureSnapshot.FromCapture(",
+                                "_loadedCapture, 1 << 20, _loadedFileName", "new EresWindow(snapshot)")),
+        "scope xaml": (source["scope xaml"], ('Click="OnEresFile"', 'Content="ERES opened file…"')),
+        "window": (source["window"], ("EresFilter.Apply(_source.Samples, _source.SampleRateHz, factor,",
+                                       "_source.Boundaries, cancellation.Token", "1.0 / _result.Factor, firstCenter",
+                                       "FileMode.CreateNew", "OverwritePrompt = false", "not measured ENOB",
+                                       "EresCsv.Write(writer, result, _source)")),
+        "window xaml": (source["window xaml"], ('Icon="/Resources/app.ico"', 'Click="OnCompute"',
+                                                 'Click="OnShowRun"', 'Click="OnSaveCsv"',
+                                                 "NOT wall time across gaps")),
+        "filter": (source["filter"], ("length / factor", "start + block * factor", "DiscardedTailSamples",
+                                      "OutputSampleRateHz = outputRate", "cancellationToken.ThrowIfCancellationRequested()")),
+        "csv": (source["csv"], ("ReferenceEquals(result.SourceSamples, source.Samples)",
+                                "ReferenceEquals(result.SourceBoundaries, source.Boundaries)",
+                                "center_retained_sample,value_input_units", "not wall time across gaps")),
+        "self-test": (source["tests"], ("a block that would cross a seam", "not a real ADC ENOB test",
+                                       "a modified run mapping is refused", "above-output-Nyquist")),
+        "runner": (source["runner"], ("EresFilterTests.Run",)),
+    }
+    for label, (text, pins) in required.items():
+        for pin in pins:
+            if pin not in text:
+                problems.append("ERES %s guard lost: %s" % (label, pin))
+    if "ScopeTapHub" in entry:
+        problems.append("ERES file entry must not read the unpaired live tap")
+    return problems
+
+
+CHECKS.append(("ERES bounded offline file, seam and exclusive-export contract (static only)",
+               check_eres_offline_contract))
 
 
 def main():

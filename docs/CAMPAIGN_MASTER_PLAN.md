@@ -17,7 +17,7 @@
 
 **جایگاه:** فازهای ۱–۲ تیک تاریخی دارند اما پذیرش جاری باز است؛ فاز ۳ به integration/seam/UI و بنچ pyramid، switching-power، تکمیل/تأیید Welch و time-gated FFT/ERES و SIMD/fallback نیاز دارد؛ فاز ۴ به CAN-FD DBC/live watch، Modbus، Touchstone/Smith/Polar، regression و packaging و روشن‌شدن دامنهٔ USB FS/LS و تعارض RTL با تصمیم English-only نیاز دارد. SciChart تا تکمیل و پذیرش فازهای ۱–۴ باقی می‌ماند؛ شروع موتور اختصاصی فاز ۵ فقط پس از این gate است. tooltip فارسی فاز ۶ مستقل است. SPI نرخ بالا طبق تصمیم کاربر منتظر گزارش ایجنت‌های دیگر است.
 
-**Welch، پیشرفت محدود ۳.۳:** PSD خطیِ یک‌طرفه با gate روی نمونهٔ retained، split در seam و snapshot فایل تک‌آنالوگ v1 اضافه شد؛ Live، time-gated FFT اسکوپ و ERES بازند. بخش FFT در runtime مصنوعی **661/0** با skip بومی FFTA، مقایسهٔ SciPy **9/9** و کنترل‌ساختگی UI **16/16** پاس شدند؛ این Windows/WPF یا پذیرش فاز نیست. جزئیات، احتیاط provenance و دستور تکرار: [`WELCH_PSD_2026-10-27.md`](WELCH_PSD_2026-10-27.md).
+**Welch، پیشرفت محدود ۳.۳:** PSD خطیِ یک‌طرفه با gate روی نمونهٔ retained، split در seam و snapshot فایل تک‌آنالوگ v1 اضافه شد؛ Live، time-gated FFT اسکوپ و تکمیل ERES بازند. بخش FFT در runtime مصنوعی **661/0** با skip بومی FFTA، مقایسهٔ SciPy **9/9** و کنترل‌ساختگی UI **16/16** پاس شدند؛ این Windows/WPF یا پذیرش فاز نیست. جزئیات، احتیاط provenance و دستور تکرار: [`WELCH_PSD_2026-10-27.md`](WELCH_PSD_2026-10-27.md).
 
 **2026-10-27 evidence update:** The phase matrix and detailed completion claims below are historical status reports, not current acceptance certificates. The previously observed `.enfcap` gap persistence defect has been fixed in source and exercised in C#/Python subset tests; `.enfla` session persistence now carries gap/word provenance too. Mixed/multi-group matcher provenance and real Windows/WPF and board verification remain open. Linux subset/firmware-host checks do not substitute for a Windows/WPF build, ARM flash, or a physical-board test. Phase 3.1 has a snapshot-only numerical index; Phase 4 has classic-DBC corrections and simple single-selector multiplexing, but both phases remain incomplete. Current priorities and evidence are in [`LOGIC_ANALYZER_AUDIT_2026-10-27.md`](LOGIC_ANALYZER_AUDIT_2026-10-27.md), [`TEST_QUEUE.md`](TEST_QUEUE.md), and Section 2 below.
 
@@ -45,6 +45,8 @@ If a session resets, times out, or moves to a new agent, read this card before t
      ```
 4. **Update Discipline:**
    - At the end of **every** completed step or external report adjudication, update **Section 1 (Progress Matrix)**, **Section 2 (Current Cursor & Next Immediate Action)**, and **Section 4 (External Report Intake Log)** in this file before committing.
+
+**ERES، پیشرفت محدود ۳.۳ (۲۰۲۶-۱۰-۲۸):** میانگین بلوک فایل با مرز seam، tail، مرکز اندیس retained و CSV کامل فقط در مسیر جدید اضافه شد؛ نویز ایده‌آل ENOB نیست و boxcar ضد alias کامل نیست. Core مصنوعی **553/0**، SciPy **12/12** و UI ساختگی **20/20**؛ Windows/WPF و Live بازند. [`ERES_2026-10-28.md`](ERES_2026-10-28.md).
 
 ---
 
@@ -90,7 +92,7 @@ Status legend: ✅ Completed · 🔶 In Progress / Next Up · ⬜ Queued · 🏛
 |---|---|---|---|---|
 | **3.1** | `R181` | **Multi-Resolution Min/Max Mip-Map Envelope Pyramid (`EnvelopePyramid`):** Build O(1) incremental decimation pyramid (`L0=raw`, `L1=/16`, `L2=/256`, `L3=/4096`) in `OcsFFT.Core/Streams/` so panning/zooming across `5M–50M` sample captures renders in `< 0.5 ms` without rescanning raw arrays on pan/zoom. (Also serves as the direct data-model foundation for Phase 5's custom chart engine.) | `OcsFFT.Core/Streams/EnvelopePyramid.cs`, `OscilloscopeWindow`, `LogicAnalyzerWindow` | 🔶 Snapshot index only; [integration/acceptance open](ENVELOPE_PYRAMID_PROBE.md) |
 | **3.2** | `R182` | **Industrial Power Electronics Switching Suite (`PowerAnalysis` v2):** Deskew-aware `V(t) × I(t)` instantaneous power trace, per-edge turn-on/turn-off energy (`E_on`, `E_off`), `dv/dt` & `di/dt`, `R_DS(on)` dynamic saturation clamp, Safe Operating Area (`SOA` X-Y log mask), and IEC 61000-3-2 harmonic bar table. | `OcsFFT.Core/Analysis/SwitchingPowerMath.cs`, `PowerAnalyzerWindow`, `PolyPhaseWindow` | ⬜ Queued |
-| **3.3** | `R183` | **Spectrum & Scope Precision Pack (`Welch PSD`, `Time-Gated FFT`, `ERES` +0.5..+3.0 bit):** Add overlapped windowed Welch Periodogram (`V²/Hz`, `dBm/Hz`), cursor-bounded Time-Gated FFT inside `OscilloscopeWindow` (correlating time glitches with EMI spikes), and linear-phase boxcar/FIR `ERES` variable bit-enhancement filter. | `OcsFFT.Core/Fft/WelchPsd.cs`, `OcsFFT.Core/Signals/EresFilter.cs`, `FftAnalyzerWindow`, `OscilloscopeWindow` | 🔶 [PSD core + bounded v1 file UI](WELCH_PSD_2026-10-27.md); Live, scope gate, ERES and Windows acceptance open |
+| **3.3** | `R183` | **Spectrum & Scope Precision Pack (`Welch PSD`, `Time-Gated FFT`, `ERES` +0.5..+3.0 bit):** Add overlapped windowed Welch Periodogram (`V²/Hz`, `dBm/Hz`), cursor-bounded Time-Gated FFT inside `OscilloscopeWindow` (correlating time glitches with EMI spikes), and linear-phase boxcar/FIR `ERES` variable bit-enhancement filter. | `OcsFFT.Core/Fft/WelchPsd.cs`, `OcsFFT.Core/Signals/EresFilter.cs`, `FftAnalyzerWindow`, `OscilloscopeWindow` | 🔶 [PSD](WELCH_PSD_2026-10-27.md) and [ERES](ERES_2026-10-28.md) cores + bounded v1 file UI; Live, scope gate, complete ERES and Windows acceptance open |
 | **3.4** | `R184` | **`.NET 10` Hardware Intrinsics (`Vector256<double>` / `Span<T>`) Fast Path:** Conditional `#if NET8_0_OR_GREATER` SIMD acceleration in `FftEngine`, `WindowFunctions`, `SincReconstruct`, `RunningMeasurements`, and `EnvelopePyramid` while keeping `net472` fallback bit-compatible within IEEE tolerance. | `OcsFFT.Core/Fft/FftEngine.cs`, `SincReconstruct.cs`, `RunningMeasurements.cs` | ⬜ Queued |
 
 ---
@@ -144,6 +146,8 @@ Static check `App never references SciChart directly` enforces that **zero** fil
 ---
 
 ## 2. Current Cursor & Immediate Next Action
+
+**2026-10-28 cursor:** bounded file ERES is implemented and locally probed, not accepted on Windows. Continue Phase 1–4 work: coherent Live snapshots and scope gate, pyramid integration/seams, switching power, SIMD/fallback, CAN-FD/watch, Modbus, RF export and regression/packaging. A Touchstone conversion from impedance requires an explicit Z0; FRA voltage ratios are not automatically S21. Keep SciChart until Phase 1–4 acceptance.
 
 **Current priority:** finish verifying the seven-input STM32 profile and preserve wider sessions; then continue the Phase 1–4 backlog and acceptance gates. CAN-M1 and LA-A5-S passed by user report. No current hardware flash/board test is claimed.
 
@@ -252,6 +256,7 @@ Static check `App never references SciChart directly` enforces that **zero** fil
 
 | Date | Source Artifact | Scope / Summary | Adjudication Status | Mapped Round(s) |
 |---|---|---|---|---|
+| 2026-10-28 | Local ERES file-snapshot probes | K=2..64 block means, reported seams, file UI and CSV | Synthetic **553/0**, SciPy **12/12**, control-stub **20/20**; not Windows/WPF/board acceptance. | Phase 3.3 partial; see ERES report |
 | 2026-10-27 | User report and board decision | CAN-M1 and LA-A5-S passed; current STM32 LA Port D retired, seven Port H inputs only | Report recorded; profile and firmware guarded in source and host tests. WPF on new code, ARM/flash and real-board verification remain open. | Current session; not a phase-completion certificate |
 | 2026-10-27 | Local full-tree Roslyn syntax probe | Detected existing missing comma in `PowerAnalysis.cs`; the older text-only suite missed it. | Repaired and locally re-parsed 347 C# files; narrow R77 guard tested red/green. Windows/WPF build and complete SelfTest still unrun. | Current session; not a phase-completion certificate |
 | 2026-10-27 | Current LA audit and user report | LA decoder/seam/trigger/stream safety; late board attachment and optional per-decoder chart visualization | Linux subset and host-firmware evidence documented; Windows, ARM and physical-board verification outstanding. Late-connect and visualization work requested; see current session status and test queue. | Current session; not a phase-completion certificate |
