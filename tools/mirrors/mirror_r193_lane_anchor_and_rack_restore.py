@@ -80,6 +80,12 @@ def main():
     assert "now - _lastLiveDecodeScheduleMs < 500" in logic
     assert "OffsetDecoderResult(result, liveTimeOffset)" in logic
     assert "RebuildTimeline(timeline, liveSnapshot ? decodeCapture : null);" in logic
+    assert "snapshotRate = _liveRate;" in logic
+    assert "new LogicCapture(words, snapshotRate, lanes)" in logic
+    assert "liveTimeOffset = Math.Max(0.0, heldCount - words.Length) / snapshotRate;" in logic
+    assert "new LogicCapture(words, _liveRate, lanes)" not in logic
+    assert logic.count("if (actualRate > 0) _liveRate = (int)actualRate;") == 2
+    assert "rate = _liveRate;" in logic and "_liveRecord.LatestContiguous(wantedTail);" in logic
 
     enc = (ROOT / "OcsFFT_Solution/src/OcsFFT.App/Views/DigitalScopeWindow.Encoders.cs").read_text(encoding="utf-8-sig")
     chart = (ROOT / "OcsFFT_Solution/src/OcsFFT.Charting/Views/DigitalLaneChart.xaml.cs").read_text(encoding="utf-8-sig")

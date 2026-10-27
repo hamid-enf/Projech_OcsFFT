@@ -3522,7 +3522,6 @@ namespace Enf.OcsFFT.App.Views
                                     uint actualRate;
                                     ushort[] span = board.WaitDequeueLogicStreamPush(
                                         batch == 0 ? 12 : 0, out dropped, out actualRate);
-                                    if (actualRate > 0) _liveRate = (int)actualRate;
                                     if (span == null || span.Length == 0)
                                     {
                                         if (dropped > 0)
@@ -3543,6 +3542,9 @@ namespace Enf.OcsFFT.App.Views
                                     {
                                         if (!_liveStop && _liveRecord != null)
                                         {
+                                            // Keep the actual rate paired with the
+                                            // exact sample block that established it.
+                                            if (actualRate > 0) _liveRate = (int)actualRate;
                                             _liveRecord.Append(words, words.Length, isSeam);
                                         }
                                     }
@@ -3566,7 +3568,6 @@ namespace Enf.OcsFFT.App.Views
                                     uint dropped;
                                     uint actualRate;
                                     ushort[] span = board.ReadLogicStreamSlice(238, out dropped, out actualRate);
-                                    if (actualRate > 0) _liveRate = (int)actualRate;
                                     if (span == null || span.Length == 0)
                                     {
                                         break;
@@ -3584,6 +3585,9 @@ namespace Enf.OcsFFT.App.Views
                                     {
                                         if (!_liveStop && _liveRecord != null)
                                         {
+                                            // Keep the actual rate paired with the
+                                            // exact sample block that established it.
+                                            if (actualRate > 0) _liveRate = (int)actualRate;
                                             _liveRecord.Append(words, words.Length, isSeam);
                                         }
                                     }
@@ -3668,23 +3672,25 @@ namespace Enf.OcsFFT.App.Views
             _liveDirty = false;
             long count;
             uint[] tail;
-            int wantedTail = LiveViewSamples;
-            if (_liveWindowSeconds > 0.0 && _liveRate > 0)
-            {
-                long zoomSamples = (long)Math.Ceiling(_liveWindowSeconds * _liveRate * 1.15);
-                if (zoomSamples > wantedTail)
-                {
-                    wantedTail = (int)Math.Min(1048576L, zoomSamples);
-                }
-            }
+            double rate;
             lock (_liveGate)
             {
+                rate = _liveRate;
+                int wantedTail = LiveViewSamples;
+                if (_liveWindowSeconds > 0.0 && rate > 0.0)
+                {
+                    long zoomSamples = (long)Math.Ceiling(_liveWindowSeconds * rate * 1.15);
+                    if (zoomSamples > wantedTail)
+                    {
+                        wantedTail = (int)Math.Min(1048576L, zoomSamples);
+                    }
+                }
                 count = _liveRecord.Count;
                 tail = wantedTail == LiveViewSamples
                     ? _liveRecord.LatestContiguous(LiveViewSamples)
                     : _liveRecord.LatestContiguous(wantedTail);
             }
-            if (tail.Length < 2) return;
+            if (tail.Length < 2 || rate <= 0.0) return;
             bool needGlitchFilter = false;
             for (int k = 0; k < _laneMinSamples.Length; k++)
             {
@@ -3703,7 +3709,6 @@ namespace Enf.OcsFFT.App.Views
             }
             LaneChart.SetVisibleLanes(LaneVisibility());
             UpdateLaneEdgeCounts(tail);
-            double rate = _liveRate;
             double t0 = (count - tail.Length) / rate;
             double end = count / rate;
             double tailSpan = tail.Length / rate;
@@ -4738,17 +4743,19 @@ namespace Enf.OcsFFT.App.Views
             {
                 uint[] words;
                 long heldCount;
+                int snapshotRate;
                 lock (_liveGate)
                 {
                     heldCount = _liveRecord.Count;
                     words = _liveRecord.LatestContiguous(LiveDecodeMaxSamples);
+                    snapshotRate = _liveRate;
                 }
-                if (words != null && words.Length > 1 && _liveRate > 0)
+                if (words != null && words.Length > 1 && snapshotRate > 0)
                 {
                     int lanes = LogicLaws.LanesFor(_liveGroups);
                     if (lanes < 1) lanes = LogicLaws.GroupHLanes;
-                    decodeCapture = new LogicCapture(words, _liveRate, lanes);
-                    liveTimeOffset = Math.Max(0.0, heldCount - words.Length) / _liveRate;
+                    decodeCapture = new LogicCapture(words, snapshotRate, lanes);
+                    liveTimeOffset = Math.Max(0.0, heldCount - words.Length) / snapshotRate;
                     liveSnapshot = true;
                 }
             }
