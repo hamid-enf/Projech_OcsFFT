@@ -41512,7 +41512,7 @@ def check_stm32_la_porth_profile():
             "IsOpenedCapturePath(dlg.FileName, _openedEnfcapPath)",
             "object.ReferenceEquals(_capture, _openedEnfcapView)",
             "MessageBoxResult.Yes) return;",
-            "recorded gaps not displayed; correlation may cross gaps")),
+            "MixedCapture candidate = MixedCapture.FromUnified(unified, depth, out note);")),
         "port": ("firmware/enf/enf_stm32_port.c", (
             "port_logic_supported_groups", "port_logic_supported_lanes",
             "(groups & (uint16_t)~ENF_BOARD_LA_GROUPS) != 0u")),
@@ -41974,6 +41974,107 @@ def check_direct_analysis_integrity_contract():
 
 CHECKS.append(("Eye and measurement file analysis refuse unrepresentable integrity (static only)",
                check_direct_analysis_integrity_contract))
+
+
+def check_mso_file_integrity_contract():
+    """Pin MSO file/preflight/export wiring; runtime and WPF checks are separate."""
+    paths = {
+        "guard": "OcsFFT_Solution/src/OcsFFT.Core/Capture/DirectAnalysisIntegrity.cs",
+        "convert": "OcsFFT_Solution/src/OcsFFT.Core/Signals/MixedCapture.cs",
+        "writer": "OcsFFT_Solution/src/OcsFFT.Core/Capture/CaptureFile.Unified.cs",
+        "window": "OcsFFT_Solution/src/OcsFFT.App/Views/MixedSignalWindow.xaml.cs",
+        "xaml": "OcsFFT_Solution/src/OcsFFT.App/Views/MixedSignalWindow.xaml",
+        "tests": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/MsoFileIntegrityTests.cs",
+        "suite": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTest.cs",
+        "probe": "tools/MsoIntegrityProbe/Program.cs",
+        "stub": "tools/MsoIntegrityProbe/WindowStubs.template",
+    }
+    source, problems = {}, []
+    for label, path in paths.items():
+        try:
+            source[label] = read_text(os.path.join(ROOT, path)).decode("utf-8-sig")
+        except Exception as ex:
+            problems.append("MSO file %s missing or unreadable: %s" % (label, ex))
+    if problems:
+        return problems
+
+    def body(text, start, end):
+        a = text.find(start)
+        b = text.find(end, a + len(start)) if a >= 0 else -1
+        return text[a:b] if a >= 0 and b > a else ""
+
+    common = body(source["guard"], "public static void RequireForMixedCapture(", "private static void ValidateCapture(")
+    convert = body(source["convert"], "public static MixedCapture FromUnified(", "/// <summary>The coherent mixed-signal demo")
+    savecore = body(source["writer"], "private static void SaveUnifiedCore(", "// Load (v2, with transparent v1)")
+    opened = body(source["window"], "private void OnOpenEnfcap(", "private void OnSaveEnfcap(")
+    saved = body(source["window"], "private void OnSaveEnfcap(", "// Unified Render + Cross-Domain Correlation")
+    required = {
+        "mixed guard": (common, ('ValidateCapture(capture);', 'capture.Analog.Count == 0 && capture.Digital.Count == 0',
+                                  'RequireRepresentableIntegrity(capture);')),
+        "converter": (convert, ('DirectAnalysisIntegrity.RequireForMixedCapture(unified);',
+            'int displayedAnalog = Math.Min(MaxAnalogChannels, unified.Analog.Count);',
+            'unified.Analog[c].SampleRateHz != unified.Analog[0].SampleRateHz',
+            'unified.Digital[0].LaneCount > MaxLanes', 'relative timing assumed; synchronization unverified',
+            'DirectAnalysisIntegrity.UnverifiedLabel', 'derived file; analog monitors or digital comparators may be synthetic',
+            'MixedCapture aligned = AlignStreams(')),
+        "exclusive writer": (source["writer"], ('public static void SaveUnifiedNew(', 'SaveUnifiedCore(path, capture, true);')),
+        "writer core": (savecore, ('if (capture.HasUnserializableV1Integrity)', 'capture.Validate()',
+            'string outputPath = createNew ? path : path + ".tmp";',
+            'FileMode mode = createNew ? FileMode.CreateNew : FileMode.Create;',
+            'new FileStream(outputPath, mode, FileAccess.Write, FileShare.None)',
+            'if (!createNew) MoveAtomically(outputPath, path);')),
+        "open": (opened, ('if (_liveActive || _capturing)', 'Stop Live and wait for the current capture',
+            'CaptureFile.LoadUnified(dlg.FileName)', 'MixedCapture candidate = MixedCapture.FromUnified(unified, depth, out note);',
+            '_capture = candidate;', '_openedEnfcapView = candidate;', '_sourceNote = sourceNote;',
+            'fileApplied = true;', 'any previous view remains displayed', 'the view may be incomplete')),
+        "export": (saved, ('IsOpenedCapturePath(dlg.FileName, _openedEnfcapPath)',
+            'object.ReferenceEquals(_capture, _openedEnfcapView)', 'MessageBoxResult.Yes) return;',
+            'OverwritePrompt = false', 'SourceType = "mso/aligned-view"',
+            'Continuity, synchronization and sample provenance are unverified.',
+            'CaptureFile.SaveUnifiedNew(dlg.FileName, unified);', 'An I/O error may leave a partial new file')),
+        "xaml": (source["xaml"], ('known gaps and unsupported timing or lane widths are refused'.lower(),
+                                   'to a new .enfcap v2 file')),
+        "tests": (source["tests"], ('MixedCapture.FromUnified(CaptureFile.LoadUnified(path)',
+            'digital-only 16-lane files keep D15', 'a seam in a later digital group',
+            'different analog rates cannot silently share CH1', 'wider-than-16 first group',
+            'a source whose name is destination plus .tmp remains untouched',
+            'a gap removed after wrapping', 'invalid export is refused')),
+        "suite": (source["suite"], ('MsoFileIntegrityTests.Run',)),
+        "probe": (source["probe"], ('"Capture & session"', 'msoChecks < 47', 'result.Failed != 0',
+                                     'CAP-M1 PASS', 'Could not isolate the test temporary directory.')),
+        "stub": (source["stub"], ('%OPEN_FILE%', '%SAVE_FILE%', 'an in-flight board result cannot replace an opened file',
+                                   'source when its name is destination plus .tmp', 'passed >= 24')),
+    }
+    for label, (text, pins) in required.items():
+        for pin in pins:
+            if label == "xaml":
+                present = pin in text.lower()
+            else:
+                present = pin in text
+            if not present:
+                problems.append("MSO file %s guard lost: %s" % (label, pin))
+    if 'StampCaptureProvenance(' in saved:
+        problems.append("MSO export must not stamp the current calibration onto older samples")
+    sequences = (
+        ("converter", convert, ('DirectAnalysisIntegrity.RequireForMixedCapture(unified);',
+            'unified.Analog[c].SampleRateHz != unified.Analog[0].SampleRateHz',
+            'unified.Digital[0].LaneCount > MaxLanes', 'double[][] analog = null;',
+            'MixedCapture aligned = AlignStreams(')),
+        ("open", opened, ('if (_liveActive || _capturing)', 'CaptureFile.LoadUnified(dlg.FileName)',
+            'MixedCapture candidate = MixedCapture.FromUnified(unified, depth, out note);',
+            '_capture = candidate;', '_openedEnfcapView = candidate;', 'fileApplied = true;', 'ApplyNewCapture(true);')),
+        ("writer", savecore, ('if (capture.HasUnserializableV1Integrity)', 'capture.Validate()',
+            'FileMode mode = createNew ? FileMode.CreateNew : FileMode.Create;', 'new FileStream(outputPath, mode')),
+    )
+    for label, text, pins in sequences:
+        positions = [text.find(pin) for pin in pins]
+        if all(pos >= 0 for pos in positions) and positions != sorted(positions):
+            problems.append("MSO %s must preflight before publishing or opening a destination" % label)
+    return problems
+
+
+CHECKS.append(("MSO file integrity and exclusive derived export (static only)",
+               check_mso_file_integrity_contract))
 
 
 def main():

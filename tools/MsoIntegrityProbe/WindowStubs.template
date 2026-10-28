@@ -1,0 +1,270 @@
+// Actual MSO open/save handlers compiled into fake controls/dialogs against
+// real Core. This is not a WPF or Windows build, nor a hardware test.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Windows;
+using Microsoft.Win32;
+using Enf.OcsFFT.Core.Capture;
+using Enf.OcsFFT.Core.Signals;
+
+namespace System.Windows
+{
+    public class RoutedEventArgs : EventArgs { }
+    public enum MessageBoxButton { OK, YesNo }
+    public enum MessageBoxImage { Warning, Error }
+    public enum MessageBoxResult { None, OK, Yes, No }
+    public static class MessageBox
+    {
+        public static string LastText, LastTitle;
+        public static MessageBoxResult NextAnswer = MessageBoxResult.No;
+        public static int Calls;
+        public static MessageBoxResult Show(object owner, string text, string title, MessageBoxButton buttons, MessageBoxImage image)
+        {
+            LastText = text; LastTitle = title; Calls++;
+            return buttons == MessageBoxButton.YesNo ? NextAnswer : MessageBoxResult.OK;
+        }
+        public static void Reset() { LastText = LastTitle = null; Calls = 0; NextAnswer = MessageBoxResult.No; }
+    }
+}
+namespace Microsoft.Win32
+{
+    public sealed class OpenFileDialog
+    {
+        public static string NextFile;
+        public static int Calls;
+        public string Title, Filter, FileName;
+        public bool? ShowDialog(object owner) { Calls++; FileName = NextFile; return NextFile != null; }
+    }
+    public sealed class SaveFileDialog
+    {
+        public static string NextFile;
+        public string Title, Filter, FileName;
+        public bool OverwritePrompt;
+        public bool? ShowDialog(object owner) { FileName = NextFile; return NextFile != null; }
+    }
+}
+namespace Enf.OcsFFT.App.Services
+{
+    public sealed class FakeCalibration
+    {
+        public void StampCaptureProvenance(Dictionary<string, object> sourceParams) { sourceParams["calibration_status"] = "calibrated"; }
+    }
+    public static class BoardSession
+    {
+        public static FakeCalibration ActiveCalibration = new FakeCalibration();
+    }
+}
+public sealed class FakeText { public string Text = ""; }
+public sealed class FakeCombo { public int SelectedIndex; }
+
+public sealed class MsoStub
+{
+    public MixedCapture _capture, _openedEnfcapView;
+    public string _openedEnfcapPath, _sourceNote = "";
+    public int _captureSegmentLen;
+    public bool _openedEnfcapHasSeams, _liveActive, _capturing;
+    public FakeText StatusText = new FakeText();
+    public FakeCombo SourceCombo = new FakeCombo();
+    public int RenderCount, Depth = 16;
+    public bool FailRender;
+    private bool TryParseDepth(double fs, out int depth) { depth = Depth; return true; }
+    private void ApplyNewCapture(bool fit)
+    {
+        if (FailRender) { FailRender = false; throw new InvalidOperationException("synthetic render failure"); }
+        RenderCount++;
+        StatusText.Text = _sourceNote;
+    }
+    %IS_OPENED_PATH%
+    %OPEN_FILE%
+    %SAVE_FILE%
+    public void Open(string file)
+    {
+        MessageBox.Reset();
+        OpenFileDialog.NextFile = file;
+        OnOpenEnfcap(null, new RoutedEventArgs());
+    }
+    public void Save(string file, MessageBoxResult answer)
+    {
+        MessageBox.Reset();
+        MessageBox.NextAnswer = answer;
+        SaveFileDialog.NextFile = file;
+        OnSaveEnfcap(null, new RoutedEventArgs());
+    }
+}
+
+internal static class Program
+{
+    private static int passed, failed;
+    private static void Check(bool ok, string description)
+    {
+        if (ok) { passed++; }
+        else { failed++; Console.WriteLine("FAIL: " + description); }
+    }
+    private static bool Contains(string text, string token)
+    { return text != null && text.IndexOf(token, StringComparison.OrdinalIgnoreCase) >= 0; }
+    private static bool Same(byte[] a, byte[] b)
+    {
+        if (a.Length != b.Length) return false;
+        for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) return false;
+        return true;
+    }
+    private static CaptureData Analog()
+    {
+        double[] samples = new double[32];
+        for (int i = 0; i < samples.Length; i++) samples[i] = i * 0.125;
+        return new CaptureData { Samples = samples, SampleRateHz = 1000,
+            CreatedUtc = DateTime.UtcNow, SourceType = "synthetic/mso-window" };
+    }
+    private static DigitalGroup Group(string name)
+    {
+        uint[] words = new uint[32];
+        for (int i = 0; i < words.Length; i++) words[i] = (uint)((i * 257) & 0xffff);
+        words[23] = 0x8001u;
+        return new DigitalGroup { Name = name, SampleRateHz = 2000, Words = words, LaneCount = 16 };
+    }
+    private static UnifiedCapture Mixed()
+    {
+        var cap = new UnifiedCapture { CreatedUtc = DateTime.UtcNow, SourceType = "synthetic/mso-window" };
+        cap.Analog.Add(new AnalogChannel { Name = "CH1", Samples = Analog().Samples, SampleRateHz = 1000 });
+        cap.Analog.Add(new AnalogChannel { Name = "CH2", Samples = Analog().Samples, SampleRateHz = 1000 });
+        cap.Digital.Add(Group("LA_A"));
+        return cap;
+    }
+    private static bool Previous(MsoStub window, MixedCapture capture, string path, string note, int renders)
+    {
+        return object.ReferenceEquals(window._capture, capture) && object.ReferenceEquals(window._openedEnfcapView, capture)
+            && window._openedEnfcapPath == path && window._sourceNote == note && window.RenderCount == renders;
+    }
+    private static int Main()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "enf-mso-window-" + Guid.NewGuid().ToString("N"));
+        bool created = false;
+        try
+        {
+            if (Directory.Exists(root) || File.Exists(root)) throw new IOException("Private fixture path already exists.");
+            Directory.CreateDirectory(root); created = true;
+            string analog = Path.Combine(root, "analog.enfcap"); CaptureFile.Save(analog, Analog());
+            CaptureData gap = Analog(); gap.Gaps = new[] { new CaptureGap(3, 5) }; gap.GapsTotalMissing = 5;
+            string gapPath = Path.Combine(root, "gap.enfcap"); CaptureFile.Save(gapPath, gap);
+            UnifiedCapture later = Mixed(); DigitalGroup second = Group("LA_B"); second.SegmentStarts = new[] { 13 }; later.Digital.Add(second);
+            string laterPath = Path.Combine(root, "later-seam.enfcap"); CaptureFile.SaveUnified(laterPath, later);
+            UnifiedCapture digital = Mixed(); digital.Analog.Clear();
+            string digitalPath = Path.Combine(root, "digital.enfcap"); CaptureFile.SaveUnified(digitalPath, digital);
+            UnifiedCapture ambiguous = Mixed(); ambiguous.Analog.Clear(); ambiguous.SourceParams["gaps"] = new object[0];
+            string ambiguousPath = Path.Combine(root, "ambiguous.enfcap"); CaptureFile.SaveUnified(ambiguousPath, ambiguous);
+            UnifiedCapture rates = Mixed(); rates.Analog[1].SampleRateHz = 2000;
+            string ratesPath = Path.Combine(root, "rates.enfcap"); CaptureFile.SaveUnified(ratesPath, rates);
+            UnifiedCapture wide = Mixed(); wide.Digital[0].LaneCount = 32;
+            string widePath = Path.Combine(root, "wide.enfcap"); CaptureFile.SaveUnified(widePath, wide);
+            string corrupt = Path.Combine(root, "corrupt.enfcap"); byte[] damaged = File.ReadAllBytes(digitalPath);
+            damaged[damaged.Length - 1] ^= 1; File.WriteAllBytes(corrupt, damaged);
+            byte[] analogBytes = File.ReadAllBytes(analog), gapBytes = File.ReadAllBytes(gapPath);
+            byte[] digitalBytes = File.ReadAllBytes(digitalPath);
+
+            var w = new MsoStub();
+            w.Open(analog);
+            Check(w._capture != null && w._capture.SampleCount == 16 && w.RenderCount == 1,
+                "analog-only source opens as a derived view");
+            Check(Contains(w._sourceNote, "unverified") && Contains(w._sourceNote, "comparator")
+                && Contains(w._sourceNote, "derived") && w.SourceCombo.SelectedIndex == 2,
+                "analog source, generated comparator and unverified status are visible");
+            MixedCapture prior = w._capture; string priorPath = w._openedEnfcapPath, priorNote = w._sourceNote; int count = w.RenderCount;
+
+            w.Open(gapPath);
+            Check(Previous(w, prior, priorPath, priorNote, count), "reported analog gap leaves all previous view state unchanged");
+            Check(Contains(MessageBox.LastText, "gap") && Contains(MessageBox.LastText, "previous view")
+                && Contains(w.StatusText.Text, "not applied"), "gap refusal explains that the earlier view remains");
+            Check(Same(gapBytes, File.ReadAllBytes(gapPath)) && Same(analogBytes, File.ReadAllBytes(analog)),
+                "rejected and previous source files are byte-identical");
+            w.Open(laterPath);
+            Check(Previous(w, prior, priorPath, priorNote, count) && Contains(MessageBox.LastText, "segment"),
+                "a seam in an undisplayed group blocks file application");
+            w.Open(ratesPath);
+            Check(Previous(w, prior, priorPath, priorNote, count) && Contains(MessageBox.LastText, "analog"),
+                "different analog channel rates are refused before view state changes");
+            w.Open(widePath);
+            Check(Previous(w, prior, priorPath, priorNote, count) && Contains(MessageBox.LastText, "lane"),
+                "a first digital group wider than the view is not narrowed silently");
+            w.Open(corrupt);
+            Check(Previous(w, prior, priorPath, priorNote, count) && Contains(MessageBox.LastText, "checksum"),
+                "payload checksum failure leaves the previous view intact");
+            w.Open(null);
+            Check(Previous(w, prior, priorPath, priorNote, count) && MessageBox.Calls == 0,
+                "cancelling the open dialog leaves state unchanged");
+
+            int dialogs = OpenFileDialog.Calls;
+            w._liveActive = true; w.Open(digitalPath);
+            Check(OpenFileDialog.Calls == dialogs && Previous(w, prior, priorPath, priorNote, count)
+                && Contains(MessageBox.LastText, "Stop Live"), "Live is stopped before choosing a file");
+            w._liveActive = false; w._capturing = true; w.Open(digitalPath);
+            Check(OpenFileDialog.Calls == dialogs && Previous(w, prior, priorPath, priorNote, count)
+                && Contains(MessageBox.LastText, "current capture"), "an in-flight board result cannot replace an opened file");
+            w._capturing = false;
+
+            w.Open(digitalPath);
+            Check(w._capture != null && w._capture.SampleCount == 16 && w._capture.LaneCount == 16
+                && w._capture.Level(15, 7) == 1 && w._capture.Words[7] == 0x8001u,
+                "digital-only file keeps D15 and its stored word");
+            Check(Contains(w._sourceNote, "monitor") && Contains(w._sourceNote, "unverified")
+                && !Contains(w._sourceNote, "board digital LA capture"),
+                "digital monitor is derived without claiming hardware origin");
+            prior = w._capture; priorPath = w._openedEnfcapPath; priorNote = w._sourceNote; count = w.RenderCount;
+            w.Open(ambiguousPath);
+            Check(Previous(w, prior, priorPath, priorNote, count) && Contains(MessageBox.LastText, "unowned"),
+                "digital-only unowned gap metadata is refused");
+            w.Save(Path.Combine(root, ".", "digital.enfcap"), MessageBoxResult.Yes);
+            Check(Contains(MessageBox.LastText, "different file") && Same(digitalBytes, File.ReadAllBytes(digitalPath)),
+                "the normalized source path cannot be overwritten by aligned export");
+            string exported = Path.Combine(root, "derived.enfcap");
+            w.Save(exported, MessageBoxResult.No);
+            Check(!File.Exists(exported) && Contains(MessageBox.LastText, "not the original"),
+                "refusing the derived-export warning writes nothing");
+            w.Save(exported, MessageBoxResult.Yes);
+            UnifiedCapture saved = File.Exists(exported) ? CaptureFile.LoadUnified(exported) : null;
+            Check(saved != null && saved.Digital.Count == 1 && saved.Digital[0].LaneCount == 16
+                && saved.Digital[0].Words[7] == 0x8001u && Same(digitalBytes, File.ReadAllBytes(digitalPath)),
+                "confirmed derived export preserves D15 and the original source");
+
+            Check(saved != null && saved.SourceType == "mso/aligned-view" && Contains(saved.Notes, "unverified")
+                && !saved.SourceParams.ContainsKey("calibration_status"),
+                "derived export is labelled and does not stamp the current board calibration onto old data");
+            w.Open(exported);
+            Check(Contains(w._sourceNote, "may be synthetic") && Contains(w._sourceNote, "unverified"),
+                "reopening a derived file warns that the generated monitor or comparator may not be measured");
+            string existing = Path.Combine(root, "existing.enfcap"); byte[] sentinel = { 4, 3, 2, 1 };
+            File.WriteAllBytes(existing, sentinel);
+            w.Save(existing, MessageBoxResult.Yes);
+            Check(Same(sentinel, File.ReadAllBytes(existing)) && Contains(MessageBox.LastText, "new file name"),
+                "an existing unrelated destination cannot be overwritten");
+            string tempTarget = Path.Combine(root, "temp-safe.enfcap");
+            File.WriteAllBytes(tempTarget + ".tmp", analogBytes);
+            w.Open(tempTarget + ".tmp");
+            w.Save(tempTarget, MessageBoxResult.Yes);
+            Check(File.Exists(tempTarget) && File.Exists(tempTarget + ".tmp")
+                && Same(analogBytes, File.ReadAllBytes(tempTarget + ".tmp")),
+                "export does not overwrite the opened source when its name is destination plus .tmp");
+
+            w.FailRender = true; w.Open(analog);
+            Check(w._openedEnfcapPath == Path.GetFullPath(analog) && object.ReferenceEquals(w._capture, w._openedEnfcapView)
+                && Contains(MessageBox.LastText, "applied") && Contains(MessageBox.LastText, "incomplete")
+                && Contains(w.StatusText.Text, "incomplete"), "a post-application widget failure is not called a preflight rejection");
+            Check(Same(analogBytes, File.ReadAllBytes(analog)) && Same(digitalBytes, File.ReadAllBytes(digitalPath)),
+                "opening and exporting never alter either fixture source");
+
+            Console.WriteLine("CAP-M1 window stubs: {0} passed, {1} failed (not WPF/Windows).", passed, failed);
+            return failed == 0 && passed >= 24 ? 0 : 1;
+        }
+        catch (Exception ex) { Console.Error.WriteLine("CAP-M1 window stub error: " + ex); return 1; }
+        finally
+        {
+            if (created)
+            {
+                try { Directory.Delete(root, true); }
+                catch (IOException) { Console.Error.WriteLine("Could not clean private fixture directory: " + root); }
+                catch (UnauthorizedAccessException) { Console.Error.WriteLine("Could not clean private fixture directory: " + root); }
+            }
+        }
+    }
+}

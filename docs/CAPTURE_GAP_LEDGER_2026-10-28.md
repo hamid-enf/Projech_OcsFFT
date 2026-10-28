@@ -5,6 +5,21 @@ concern synthetic/file replay and metadata; they do not establish that a real
 board or transport reports every acquisition loss. Keep SciChart until the
 phase gate is actually met.
 
+## CAP-M1 follow-up: conservative MSO file refusal
+
+MSO now preflights whole-file known integrity before creating an aligned,
+possibly cropped/resampled view. It refuses known v1 loss/interruption/provenance,
+unowned v2/v3 gap keys and every digital-group boundary; it permits supported
+analog-only and digital-only captures, rejects differing displayed analog rates
+and refuses a first digital group wider than 16 lanes. The export requires a new
+destination and does not stamp current board calibration on old samples. This
+is not seam-aware analysis, Live same-generation snapshotting or proof of lossless
+capture. Synthetic capture **396/0** (47 checks, 162 cases skipped), extracted
+handler stubs **24/0** and net472 non-WPF compilation are not Windows/WPF or
+board acceptance. Unit/non-finite-data handling and Live seam export remain
+open; the current short Windows test is `CAP-M1` in [`TEST_QUEUE.md`](TEST_QUEUE.md).
+Details: [`MSO_FILE_INTEGRITY_2026-10-28.md`](MSO_FILE_INTEGRITY_2026-10-28.md).
+
 ## CAP-A1 follow-up: conservative direct-analysis refusal
 
 `EyeJitterWindow` and `MeasurementSuiteWindow` now call `DirectAnalysisIntegrity`
@@ -30,8 +45,9 @@ this is a limited corpus, not hardware validation. Direct Roslyn net472
 compilation of non-WPF projects, the focused runner and fake-window harness is
 not Windows MSBuild,
 WPF execution or board testing. The Windows `CAP-A1` command in the test queue
-has not yet been reported. MSO still lacks the v1 analog-gap guard, Live and
-same-generation snapshots remain open, and the header is not checksummed.
+has not yet been reported. At that point MSO lacked the v1 analog-gap guard;
+CAP-M1 above adds conservative refusal. Live and same-generation snapshots
+remain open, and the header is not checksummed.
 The public arrays and metadata remain mutable, so this guard is not an atomic
 snapshot and cannot prove unreported losses absent.
 
@@ -178,12 +194,12 @@ Source inspection in the earlier CAP-G2 baseline, not a WPF/device test, found
 that consumers could bypass `ToAnalog`: `FileBackend.RunReplay` sends
 `DeviceFrame` slices without carrying v1 analog gaps or v3 digital
 `SegmentStarts`; `EyeJitterWindow` and `MeasurementSuiteWindow` read
-`Analog[0]` directly; and MSO's open warning
-currently checks digital segment arrays, not the v1 analog loss flag. Thus a
+`Analog[0]` directly; and the MSO open warning at that stage
+checked digital segment arrays, not the v1 analog loss flag. Thus a
 successful bridge/PSD test is **not** a guarantee for replay, eye analysis,
 measurement or MSO correlation. Do not infer a seam from frame length or split
-positions. CAP-R1 and CAP-A1 subsequently added the conservative refusals
-described above; MSO and seam-aware handling still need work.
+positions. CAP-R1, CAP-A1 and CAP-M1 subsequently added the conservative
+refusals described above; seam-aware handling still needs work.
 
 A separate synthetic replay audit reproduced the first issue rather than
 merely inferring it: two eight-sample v1 files differing only by a known gap
@@ -218,5 +234,5 @@ real stale-path fixture and R168 guard also pass with safe advice.
   every affected consumer, real Windows/WPF and board testing remain open.
 - The user gave only general feedback on the earlier CAP/S1P instructions;
   it is not a per-card or hardware report. The focused `CAP-R1` Windows
-  command was not reported; `CAP-A1` is now the short current test. Earlier
+  command was not reported; at that point `CAP-A1` was the short current test. Earlier
   long cards are not repeated by default.

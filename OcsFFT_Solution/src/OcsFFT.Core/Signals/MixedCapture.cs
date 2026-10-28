@@ -162,7 +162,7 @@ namespace Enf.OcsFFT.Core.Signals
                 }
 
                 int lanes = Math.Max(1, Math.Min(MaxLanes, laneCount));
-                note = "live/aligned MSO (" + aCount + " analog + " + lanes + " digital)";
+                note = "aligned MSO (" + aCount + " analog + " + lanes + " digital)";
                 return new MixedCapture(alignedAnalog, alignedWords, commonFs, lanes);
             }
 
@@ -223,15 +223,28 @@ namespace Enf.OcsFFT.Core.Signals
                     monAnalog[c][i] = ((dSlice[i] >> c) & 1u) != 0 ? 3.3 : 0.0;
                 }
             }
-            note = "board digital LA capture (analog scope tap idle — showing 3.3 V D0/D1 monitor)";
+            note = "digital LA capture (analog scope tap idle — showing 3.3 V D0/D1 monitor)";
             return new MixedCapture(monAnalog, dSlice, digitalSampleRateHz, dLanes);
         }
 
-        /// <summary>R177: Build a MixedCapture directly from a UnifiedCapture (.enfcap v1 or v2).</summary>
+        /// <summary>Build an aligned derived view from a stable unified capture.
+        /// The file caller must use the checksum-verifying loader first. Known
+        /// integrity that this one-clock view cannot represent is refused for
+        /// the entire capture, including groups not selected for display.
+        /// Unreported loss and synchronization remain unverified.</summary>
         public static MixedCapture FromUnified(Enf.OcsFFT.Core.Capture.UnifiedCapture unified,
             int maxSamples, out string note)
         {
             if (unified == null) throw new ArgumentNullException("unified");
+            Enf.OcsFFT.Core.Capture.DirectAnalysisIntegrity.RequireForMixedCapture(unified);
+            int displayedAnalog = Math.Min(MaxAnalogChannels, unified.Analog.Count);
+            for (int c = 1; c < displayedAnalog; c++)
+            {
+                if (unified.Analog[c].SampleRateHz != unified.Analog[0].SampleRateHz)
+                    throw new NotSupportedException("MSO cannot align analog channels recorded at different sample rates; keep the original capture.");
+            }
+            if (unified.Digital.Count > 0 && unified.Digital[0].LaneCount > MaxLanes)
+                throw new NotSupportedException("The first digital group has more lanes than this MSO view supports; keep the original capture.");
             double[][] analog = null;
             double analogFs = 0.0;
             if (unified.Analog != null && unified.Analog.Count > 0)
@@ -267,7 +280,13 @@ namespace Enf.OcsFFT.Core.Signals
                 lanes = g.LaneCount > 0 ? g.LaneCount : 13;
             }
 
-            return AlignStreams(analog, analogFs, words, digitalFs, lanes, maxSamples, out note);
+            MixedCapture aligned = AlignStreams(analog, analogFs, words, digitalFs, lanes, maxSamples, out note);
+            if (analog != null && (analog.Length > 1 || words != null))
+                note += " [relative timing assumed; synchronization unverified]";
+            if (string.Equals(unified.SourceType, "mso/aligned-view", StringComparison.Ordinal))
+                note += " [derived file; analog monitors or digital comparators may be synthetic]";
+            note += " " + Enf.OcsFFT.Core.Capture.DirectAnalysisIntegrity.UnverifiedLabel;
+            return aligned;
         }
     }
 

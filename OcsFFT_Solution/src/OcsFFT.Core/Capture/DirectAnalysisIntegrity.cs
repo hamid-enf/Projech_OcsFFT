@@ -2,7 +2,7 @@
 // ENF OcsFFT — Core / Capture / DirectAnalysisIntegrity.cs
 // ---------------------------------------------------------------------
 // Conservative preflight for consumers that turn an entire loaded capture
-// into plain analog arrays, without a place to retain integrity metadata.
+// into plain arrays, without a place to retain integrity metadata.
 // =====================================================================
 using System;
 
@@ -26,12 +26,33 @@ namespace Enf.OcsFFT.Core.Capture
         /// source metadata can be modified, and this is not an atomic snapshot.</summary>
         public static void RequireSupported(UnifiedCapture capture)
         {
+            ValidateCapture(capture);
+            if (capture.Analog.Count == 0)
+                throw new ArgumentException("This analyzer needs an analog channel.", "capture");
+            RequireRepresentableIntegrity(capture);
+        }
+
+        /// <summary>The same whole-file integrity policy for MSO conversion,
+        /// where a digital-only file is also a supported source. The caller
+        /// must use the checksum-verifying loader first and keep the capture
+        /// stable; this is not a seam-aware or atomic snapshot.</summary>
+        public static void RequireForMixedCapture(UnifiedCapture capture)
+        {
+            ValidateCapture(capture);
+            if (capture.Analog.Count == 0 && capture.Digital.Count == 0)
+                throw new ArgumentException("The capture has no analog or digital samples.", "capture");
+            RequireRepresentableIntegrity(capture);
+        }
+
+        private static void ValidateCapture(UnifiedCapture capture)
+        {
             if (capture == null) throw new ArgumentNullException("capture");
             string problem = capture.Validate();
             if (problem != null) throw new ArgumentException("Capture invalid: " + problem, "capture");
-            if (capture.Analog.Count == 0)
-                throw new ArgumentException("This analyzer needs an analog channel.", "capture");
+        }
 
+        private static void RequireRepresentableIntegrity(UnifiedCapture capture)
+        {
             if (capture.HasV1AnalogOrigin)
             {
                 // ToAnalog checks the saved v1 gap snapshot and its owner;

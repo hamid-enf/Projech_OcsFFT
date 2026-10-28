@@ -111,10 +111,10 @@
                             CornerRadius="4" Padding="6,3" Margin="0,0,0,3">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Button x:Name="OpenFileButton" Content="Open…" MinWidth="60" Height="25"
-                                    Click="OnOpenEnfcap" ToolTip="Open unified .enfcap v1–v3 as an aligned, potentially cropped view. Recorded gaps are not displayed." />
+                                    Click="OnOpenEnfcap" ToolTip="Open a derived, potentially cropped MSO view. Known gaps and unsupported timing or lane widths are refused; continuity is unverified." />
                             <Button x:Name="SaveFileButton" Content="Save…" MinWidth="58" Height="25" Margin="4,0,0,0"
                                     IsEnabled="False" Click="OnSaveEnfcap"
-                                    ToolTip="Export the aligned MSO view as .enfcap v2, not a lossless source copy. Extra groups, events, metadata and gap markers are not preserved." />
+                                    ToolTip="Export the aligned MSO view to a new .enfcap v2 file, not a lossless source copy. Extra groups, events, metadata and gap markers are not preserved." />
                         </StackPanel>
                     </Border>
                 </WrapPanel>

@@ -116,7 +116,6 @@ namespace Enf.OcsFFT.App.Views
         // unified capture. Protect the input path and warn before exporting it.
         private string _openedEnfcapPath;
         private MixedCapture _openedEnfcapView;
-        private bool _openedEnfcapHasSeams;
         private string _sourceNote = "";
         private bool _capturing;
         private bool _liveActive;
@@ -2852,12 +2851,20 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnOpenEnfcap(object sender, RoutedEventArgs e)
         {
+            if (_liveActive || _capturing)
+            {
+                string busy = "Stop Live and wait for the current capture before opening a file. No new file was applied; any previous view remains displayed.";
+                StatusText.Text = busy;
+                MessageBox.Show(this, busy, "Mixed Signal Capture", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
             var dlg = new OpenFileDialog
             {
                 Title = "Open Mixed-Signal or Analog Capture (.enfcap)",
                 Filter = "ENF Capture (*.enfcap)|*.enfcap|All Files (*.*)|*.*"
             };
             if (dlg.ShowDialog(this) != true) return;
+            bool fileApplied = false;
             try
             {
                 UnifiedCapture unified = CaptureFile.LoadUnified(dlg.FileName);
@@ -2870,32 +2877,29 @@ namespace Enf.OcsFFT.App.Views
                 int depth;
                 if (!TryParseDepth(fileFs, out depth)) depth = 262144;
 
+                // Convert into a candidate first: FromUnified preflights the
+                // whole file before cropping/resampling and can refuse it.
                 string note;
-                _capture = MixedCapture.FromUnified(unified, depth, out note);
+                MixedCapture candidate = MixedCapture.FromUnified(unified, depth, out note);
+                string openedPath = System.IO.Path.GetFullPath(dlg.FileName);
+                string sourceNote = System.IO.Path.GetFileName(dlg.FileName) + " — " + note
+                    + " [aligned view; Save exports a derived file]";
+                _capture = candidate;
                 _captureSegmentLen = 0;
-                _openedEnfcapPath = System.IO.Path.GetFullPath(dlg.FileName);
-                _openedEnfcapView = _capture;
-                _openedEnfcapHasSeams = false;
-                if (unified.Digital != null)
-                {
-                    foreach (DigitalGroup group in unified.Digital)
-                    {
-                        if (group != null && group.SegmentStarts != null && group.SegmentStarts.Length > 0)
-                        {
-                            _openedEnfcapHasSeams = true;
-                            break;
-                        }
-                    }
-                }
-                _sourceNote = System.IO.Path.GetFileName(dlg.FileName) + " — " + note
-                    + " [aligned view; Save exports a derived file]"
-                    + (_openedEnfcapHasSeams ? " [recorded gaps not displayed; correlation may cross gaps]" : "");
+                _openedEnfcapPath = openedPath;
+                _openedEnfcapView = candidate;
+                _sourceNote = sourceNote;
+                fileApplied = true;
                 if (SourceCombo != null) SourceCombo.SelectedIndex = 2;
                 ApplyNewCapture(true);
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, ex.Message, "Open .enfcap failed",
+                string state = fileApplied
+                    ? "The file was applied, but the view may be incomplete."
+                    : "The new file was not applied; any previous view remains displayed.";
+                StatusText.Text = state;
+                MessageBox.Show(this, ex.Message + "\n\n" + state, "Open .enfcap failed",
                     MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
@@ -2907,7 +2911,8 @@ namespace Enf.OcsFFT.App.Views
             {
                 Title = "Export Aligned MSO View (.enfcap v2)",
                 Filter = "ENF Unified Capture (*.enfcap)|*.enfcap|All Files (*.*)|*.*",
-                FileName = "mso_aligned.enfcap"
+                FileName = "mso_aligned.enfcap",
+                OverwritePrompt = false
             };
             if (dlg.ShowDialog(this) != true) return;
             try
@@ -2922,13 +2927,22 @@ namespace Enf.OcsFFT.App.Views
                 if (openedView || _captureSegmentLen > 1)
                 {
                     string warning = openedView
-                        ? "This export contains the aligned MSO view, not the original file. Samples may be cropped or resampled; extra groups, events, metadata and any recorded gap markers are not preserved. The original file will not be overwritten."
+                        ? "This export contains the aligned MSO view, not the original file. Samples may be cropped or resampled; extra groups, events, metadata and any recorded gap markers are not preserved. Choose a new file name and keep the original capture."
                         : "This aligned export does not preserve the capture's gap markers. Those boundaries cannot be recovered from the exported file.";
                     if (MessageBox.Show(this, warning + "\n\nExport anyway?", "Export derived MSO view",
                         MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
                 }
-                var unified = new UnifiedCapture { CreatedUtc = DateTime.UtcNow };
-                Enf.OcsFFT.App.Services.BoardSession.ActiveCalibration.StampCaptureProvenance(unified.SourceParams);
+                // This view does not retain the calibration snapshot of the
+                // source acquisition. Never stamp the board's CURRENT table
+                // onto an older file, demo or other already-captured samples.
+                var unified = new UnifiedCapture
+                {
+                    CreatedUtc = DateTime.UtcNow,
+                    SourceType = "mso/aligned-view",
+                    Notes = "Derived MSO view; samples may be cropped or resampled and monitor or comparator traces may be synthetic. Continuity, synchronization and sample provenance are unverified."
+                };
+                if (_captureSegmentLen > 1)
+                    unified.Notes += " The source had segment boundaries that this export does not preserve.";
                 for (int c = 0; c < _capture.AnalogChannelCount; c++)
                 {
                     unified.Analog.Add(new AnalogChannel
@@ -2950,13 +2964,13 @@ namespace Enf.OcsFFT.App.Views
                         SampleRateHz = _capture.SampleRateHz
                     });
                 }
-                CaptureFile.SaveUnified(dlg.FileName, unified);
+                CaptureFile.SaveUnifiedNew(dlg.FileName, unified);
                 StatusText.Text = "Exported aligned MSO view (.enfcap v2): " + dlg.FileName;
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, ex.Message, "Save .enfcap failed",
-                    MessageBoxButton.OK, MessageBoxImage.Error);
+                MessageBox.Show(this, ex.Message + "\n\nThe export requires a new file name. An I/O error may leave a partial new file; keep the original capture.",
+                    "Save .enfcap failed", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 

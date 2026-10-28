@@ -31,6 +31,15 @@ DEFAULT_ROOT = os.path.dirname(HERE)
 
 # (round, what the marker proves, path, needle that must be PRESENT, needle that must be ABSENT)
 MARKERS = [
+    ("CAP-M1", "MSO file conversion preflights whole-file integrity",
+     "OcsFFT_Solution/src/OcsFFT.Core/Signals/MixedCapture.cs",
+     "DirectAnalysisIntegrity.RequireForMixedCapture(unified);", None),
+    ("CAP-M1", "MSO derived export requires a new destination",
+     "OcsFFT_Solution/src/OcsFFT.App/Views/MixedSignalWindow.xaml.cs",
+     "CaptureFile.SaveUnifiedNew(dlg.FileName, unified);", None),
+    ("CAP-M1", "the focused MSO file checks are registered",
+     "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTest.cs",
+     "MsoFileIntegrityTests.Run", None),
     ("CAP-A1", "the eye file-open path checks direct-analysis integrity",
      "OcsFFT_Solution/src/OcsFFT.App/Views/EyeJitterWindow.xaml.cs",
      "DirectAnalysisIntegrity.RequireSupported(capture);", None),

@@ -49,6 +49,20 @@ namespace Enf.OcsFFT.Core.Capture
         /// schema v2; a digital seam requires schema v3.</summary>
         public static void SaveUnified(string path, UnifiedCapture capture)
         {
+            SaveUnifiedCore(path, capture, false);
+        }
+
+        /// <summary>Write a unified capture only to a new path. Unlike
+        /// SaveUnified, this never opens path + ".tmp" and never replaces an
+        /// existing destination. An I/O error after creation can leave a
+        /// partial new file; callers should not treat it as a saved capture.</summary>
+        public static void SaveUnifiedNew(string path, UnifiedCapture capture)
+        {
+            SaveUnifiedCore(path, capture, true);
+        }
+
+        private static void SaveUnifiedCore(string path, UnifiedCapture capture, bool createNew)
+        {
             if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
             if (capture == null) throw new ArgumentNullException("capture");
             // V2/v3 do not assign v1 analog gaps to a channel or serialize
@@ -175,7 +189,9 @@ namespace Enf.OcsFFT.Core.Capture
             header["payload_checksum"] = Fnv1a64Hex(payload);
 
             byte[] headerBytes = new UTF8Encoding(false).GetBytes(Json.Write(header));
-            using (var stream = new FileStream(path + ".tmp", FileMode.Create, FileAccess.Write))
+            string outputPath = createNew ? path : path + ".tmp";
+            FileMode mode = createNew ? FileMode.CreateNew : FileMode.Create;
+            using (var stream = new FileStream(outputPath, mode, FileAccess.Write, FileShare.None))
             {
                 stream.Write(Encoding.ASCII.GetBytes(Magic), 0, Magic.Length);
                 byte[] lenBytes = BitConverter.GetBytes(headerBytes.Length);
@@ -183,7 +199,7 @@ namespace Enf.OcsFFT.Core.Capture
                 stream.Write(headerBytes, 0, headerBytes.Length);
                 stream.Write(payload, 0, payload.Length);
             }
-            MoveAtomically(path + ".tmp", path);
+            if (!createNew) MoveAtomically(outputPath, path);
         }
 
         // ------------------------------------------------------------------

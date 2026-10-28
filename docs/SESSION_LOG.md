@@ -8,7 +8,9 @@
 
 ## Current status (read this first — updated 2026-10-28)
 
-**Newest bounded capture work:** `CAP-A1` adds a whole-file conservative integrity preflight to the Eye and Measurement direct file-open paths and keeps Eye file data separate from demo/live buffers. The synthetic capture section passed **349/0** (162 cases skipped; 33 CAP-A1 checks), extracted handlers with fake controls **38/0**, Core mutations **12/12**, handler mutations **10/10**, static mutations **12/12**, and non-WPF net472 compilation; these are not Windows/WPF/board acceptance. `CAP-A1` in [`TEST_QUEUE.md`](TEST_QUEUE.md) is the current short Windows command and has not been reported. MSO, Live and seam-aware analysis remain open; missing reports do not prove continuity.
+**Newest bounded capture work:** `CAP-M1` conservatively preflights the whole MSO file before crop/resample and exports only to a new destination. The synthetic capture section passed **396/0** (47 CAP-M1 assertions; 162 cases skipped), extracted handlers **24/0**, Linux alias/race audit **47/0** and non-WPF net472 compilation; no Windows/WPF/board result is implied. The current short test is `CAP-M1` in [`TEST_QUEUE.md`](TEST_QUEUE.md). Live seam export, same-generation snapshot and unit/non-finite-data validation remain open. See [`MSO_FILE_INTEGRITY_2026-10-28.md`](MSO_FILE_INTEGRITY_2026-10-28.md).
+
+**Prior bounded capture work:** `CAP-A1` adds a whole-file conservative integrity preflight to the Eye and Measurement direct file-open paths and keeps Eye file data separate from demo/live buffers. The synthetic capture section passed **349/0** (162 cases skipped; 33 CAP-A1 checks), extracted handlers with fake controls **38/0**, Core mutations **12/12**, handler mutations **10/10**, static mutations **12/12**, and non-WPF net472 compilation; these are not Windows/WPF/board acceptance. `CAP-A1` in [`TEST_QUEUE.md`](TEST_QUEUE.md) was the previous short Windows command and has not been reported. The separate MSO file guard is now CAP-M1; Live and seam-aware analysis remain open; missing reports do not prove continuity.
 
 **Prior bounded capture work:** `CAP-R1` refuses unsupported known integrity in `FileBackend` before publishing replay state or frames; it does not implement seam-aware replay or guard Eye, Measurement and MSO. Synthetic capture **316/0** with 162 other cases skipped, baseline **297/19**, selected runtime mutants **10/10**, static mutants **13/13**, existing-file audit **38/38**, and non-WPF net472 compilation are not Windows/WPF, board or phase acceptance. The prior `CAP-R1` command in [`TEST_QUEUE.md`](TEST_QUEUE.md) has not yet been reported; it is not the current card. See [`CAPTURE_GAP_LEDGER_2026-10-28.md`](CAPTURE_GAP_LEDGER_2026-10-28.md).
 
@@ -8936,3 +8938,37 @@ watch, Modbus, S2P/Smith/Polar and packaging. USB FS/LS and RTL/English-only
 remain decisions; high-speed SPI remains with other agents. Preserve H-only
 current hardware and 16-lane software storage. SciChart remains and phase 5
 has not started. Ask only for the current round's short test.
+
+
+---
+
+## Session CAP-M1 — 2026-10-28 — conservative MSO file guard
+
+**Change.** `MixedCapture.FromUnified` uses the shared whole-file integrity
+preflight with analog-only and digital-only support, refuses differing displayed
+analog rates and a first digital group wider than 16 lanes, and labels assumed
+relative timing and unverified continuity/provenance. Open waits until Live and
+capture are stopped, constructs a candidate before publishing and distinguishes
+a preflight failure from a later rendering failure. The exclusive new-destination
+`SaveUnifiedNew` avoids `destination + ".tmp"`, and MSO no longer stamps current
+board calibration on older or synthetic data. Reopened derived files warn that
+monitor or comparator traces may be synthetic.
+
+**Evidence.** Synthetic capture section **396/0** (47 CAP-M1 assertions,
+162 cases skipped); prior converter baseline **3/38** across 41 shared checks;
+extracted actual handlers with fake controls **24/0**, prior **4/20** with
+cascading failures. Linux alias/exclusive-race audit **47/0** (40 races), four
+existing goldens accepted with unchanged hashes, Python SDK **29/29** and
+non-WPF net472 compilation **269/15/4/1** plus runner and stub compilation.
+Core mutations **17/17** and UI **12/12** preceded the final derived-source
+label; its own mutations were subsequently caught **1/1** each. Static final
+mutations **19/19**; CLI launched before the final test thresholds reported
+**476/477**, only the old `46`/`23` pins failed, and the final guard passed
+separately. These are not Windows/WPF, ARM or board tests. The runner fails
+closed without registration and three parallel runs preserved a temp sentinel.
+
+**Next.** Protect unit/non-finite/overflow handling and Live multiburst export
+with known boundaries; current `Notes` is not a machine-enforced gap ledger.
+Continue the other phase 1–4 work in the current handoff; retain 16-lane software
+and current H-only hardware, preserve SciChart and do not start phase 5 before
+acceptance. The current short test is CAP-M1, not an accumulated list.
