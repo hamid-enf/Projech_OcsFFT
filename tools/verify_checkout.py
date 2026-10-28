@@ -31,6 +31,12 @@ DEFAULT_ROOT = os.path.dirname(HERE)
 
 # (round, what the marker proves, path, needle that must be PRESENT, needle that must be ABSENT)
 MARKERS = [
+    ("CAP-R1", "file replay checks saved integrity before publishing frames",
+     "OcsFFT_Solution/src/OcsFFT.Core/Devices/FileBackend.cs",
+     "RequireReplayableIntegrity(capture);", None),
+    ("CAP-R1", "the focused replay integrity checks are registered",
+     "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTest.cs",
+     "FileReplayIntegrityTests.Run", None),
     ("CAP-G2", "v1 gap projection rechecks its original ledger",
      "OcsFFT_Solution/src/OcsFFT.Core/Capture/UnifiedCapture.cs",
      "CheckV1GapSnapshot();", None),

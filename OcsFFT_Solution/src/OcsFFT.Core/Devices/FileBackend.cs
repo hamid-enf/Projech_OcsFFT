@@ -8,7 +8,10 @@
 //
 // Capabilities are built FROM the file (channels, rates, units, lanes).
 // The request may select a channel subset; the requested rate must match
-// each channel's stored rate (replay is faithful, never resampled).
+// each channel's stored rate (the samples are never resampled).
+// DeviceFrame cannot carry the saved loss, interruption or v1 provenance
+// metadata. Known unsupported integrity is refused BEFORE opening the device,
+// not replayed as if continuous. An absent report is not proof of continuity.
 // Finite by nature: Completed fires after the last frame.
 // =====================================================================
 
@@ -66,6 +69,37 @@ namespace Enf.OcsFFT.Core.Devices
         public event EventHandler<DeviceErrorEventArgs> Error;
         public event EventHandler Completed;
 
+        // This preflight is deliberately whole-file: an acquisition request
+        // is mutable and a clean selected channel cannot safely stand in for
+        // another group's unknown timing. Re-enable such subsets only after the
+        // frame contract and consumers can carry per-channel integrity.
+        private static void RequireReplayableIntegrity(UnifiedCapture capture)
+        {
+            if (capture.HasV1AnalogOrigin)
+            {
+                if (capture.V1HasReportedLoss)
+                    throw new NotSupportedException("File replay cannot carry v1 analog gap metadata; keep the original capture.");
+                if (capture.V1Interrupted || capture.V1Recovered)
+                    throw new NotSupportedException("File replay cannot carry v1 interruption or recovery status; keep the original capture.");
+                if (capture.V1Provenance != null)
+                    throw new NotSupportedException("File replay cannot carry v1 acquisition provenance; keep the original capture.");
+            }
+            else if (capture.SourceParams != null && (capture.SourceParams.ContainsKey("gaps")
+                || capture.SourceParams.ContainsKey("gaps_total_missing")
+                || capture.SourceParams.ContainsKey("gaps_truncated")))
+            {
+                // V2/v3 define no analog owner for these v1-like keys, even
+                // if a value looks empty. Never guess their domain or meaning.
+                throw new NotSupportedException("File replay cannot assign unowned v2/v3 gap metadata to a channel; keep the original capture.");
+            }
+            foreach (DigitalGroup group in capture.Digital)
+            {
+                if (group.SegmentStarts != null && group.SegmentStarts.Length != 0)
+                    throw new NotSupportedException("File replay cannot carry digital segment boundaries for group '"
+                        + group.Name + "'; keep the original capture.");
+            }
+        }
+
         public void Open()
         {
             lock (_gate)
@@ -76,6 +110,7 @@ namespace Enf.OcsFFT.Core.Devices
                 }
             }
             UnifiedCapture capture = CaptureFile.LoadUnified(_path);   // strict: throws on corruption
+            RequireReplayableIntegrity(capture);   // reject before publishing capabilities or starting frames
             long totalSamples = 0;
             foreach (AnalogChannel channel in capture.Analog) totalSamples += channel.Samples.Length;
             foreach (DigitalGroup group in capture.Digital) totalSamples += group.Words.Length;

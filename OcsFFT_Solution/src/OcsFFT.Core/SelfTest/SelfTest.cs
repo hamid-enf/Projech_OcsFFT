@@ -340,6 +340,7 @@ namespace Enf.OcsFFT.Core
             Area("Capture & session");
             RunCase("Capture", CaptureTests.Run);
             RunCase("Analog capture gap metadata", CaptureGapLedgerTests.Run);
+            RunCase("CAP-R1 replay integrity", FileReplayIntegrityTests.Run);
             RunCase("CaptureRecorder", CaptureRecorderTests.Run);
             RunCase("Data/unified capture v2", UnifiedCaptureTests.Run);
             RunCase("Data/event database (E1.2)", EventDatabaseTests.Run);

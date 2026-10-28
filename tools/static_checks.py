@@ -41840,6 +41840,65 @@ CHECKS.append(("Analog v1 gap metadata, interrupted prefix and guarded bridges (
                check_analog_gap_metadata_contract))
 
 
+def check_file_replay_integrity_contract():
+    """Detect missing replay guard wiring; not a substitute for runtime tests."""
+    paths = {
+        "backend": "OcsFFT_Solution/src/OcsFFT.Core/Devices/FileBackend.cs",
+        "tests": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/FileReplayIntegrityTests.cs",
+        "suite": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTest.cs",
+        "probe": "tools/ReplayIntegrityProbe/Program.cs",
+    }
+    source, problems = {}, []
+    for label, path in paths.items():
+        try:
+            source[label] = read_text(os.path.join(ROOT, path)).decode("utf-8-sig")
+        except Exception as ex:
+            problems.append("replay %s missing or unreadable: %s" % (label, ex))
+    if problems:
+        return problems
+
+    def body(text, start, end):
+        a = text.find(start)
+        b = text.find(end, a + len(start)) if a >= 0 else -1
+        return text[a:b] if a >= 0 and b > a else ""
+
+    preflight = body(source["backend"], "private static void RequireReplayableIntegrity(", "public void Open()")
+    opened = body(source["backend"], "public void Open()", "public void Configure(")
+    required = {
+        "preflight": (preflight, ('if (capture.HasV1AnalogOrigin)', 'if (capture.V1HasReportedLoss)',
+            'if (capture.V1Interrupted || capture.V1Recovered)', 'if (capture.V1Provenance != null)',
+            'capture.SourceParams.ContainsKey("gaps")', 'capture.SourceParams.ContainsKey("gaps_total_missing")',
+            'capture.SourceParams.ContainsKey("gaps_truncated")',
+            'group.SegmentStarts != null && group.SegmentStarts.Length != 0', 'throw new NotSupportedException')),
+        "open": (opened, ('UnifiedCapture capture = CaptureFile.LoadUnified(_path);',
+            'RequireReplayableIntegrity(capture);', 'var caps = new DeviceCapabilities', '_capture = capture;',
+            '_caps = caps;', '_state = DeviceState.Idle;')),
+        "tests": (source["tests"], ('CaptureFile.LoadUnified(path)', 'FileReplayIntegrityTests',
+            'v1 reported gap at', 'an empty truncated ledger', 'v1 interruption is not discarded',
+            'even explicit RAW provenance', 'v2 raw " + key', 'v3 raw gap keys remain unowned',
+            'v3 digital seam at', 'clean v2 preserves the 16-lane digital words',
+            'v3 with zero boundaries', 'damaged payload still fails the checksum')),
+        "suite": (source["suite"], ('FileReplayIntegrityTests.Run',)),
+        "probe": (source["probe"], ('"Capture & session"', 'replayChecks < 25',
+            'result.Failed != 0', 'CAP-R1 PASS', 'Could not isolate the test temporary directory.')),
+    }
+    for label, (text, pins) in required.items():
+        for pin in pins:
+            if pin not in text:
+                problems.append("replay %s guard lost: %s" % (label, pin))
+    order = ('UnifiedCapture capture = CaptureFile.LoadUnified(_path);',
+             'RequireReplayableIntegrity(capture);', 'var caps = new DeviceCapabilities',
+             '_capture = capture;', '_caps = caps;', '_state = DeviceState.Idle;')
+    positions = [opened.find(pin) for pin in order]
+    if all(pos >= 0 for pos in positions) and positions != sorted(positions):
+        problems.append("replay integrity must be checked before committing state or publishing capabilities")
+    return problems
+
+
+CHECKS.append(("File replay refuses unrepresentable integrity before publishing (static only)",
+               check_file_replay_integrity_contract))
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

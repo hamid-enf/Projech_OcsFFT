@@ -81,8 +81,22 @@ and in-place sample edits cannot be detected by the identity guard.
 Welch rejects a raw/typed mismatch and truncated ledgers rather than crossing
 an untrusted seam. Other consumers that use `Analog[0]` directly do not gain
 this protection automatically. V2/v3 raw gap metadata is not assigned to an
-analog channel by `ToAnalog`; multi-channel ownership/persistence, the replay
-and UI consumers, and same-generation Live snapshots remain open.
+analog channel by `ToAnalog`; multi-channel ownership/persistence, UI consumers
+and same-generation Live snapshots remain open.
+
+**Conservative `FileBackend` replay preflight (CAP-R1).** Before publishing
+capabilities/state or frames, it refuses the whole file if v1 reported loss,
+interruption/recovery or explicit acquisition provenance is present; if v2/v3
+`source_params` contains an exact reserved gap key (`gaps`,
+`gaps_total_missing`, `gaps_truncated`) without a defined channel owner; or if
+any digital group contains segment boundaries. Even selecting another clean
+channel does not bypass this preflight. An empty valid v1 ledger and v3 with
+zero boundaries are allowed. `CaptureFile` still reads supported original
+files; this refusal does not rewrite or repair them. The strict loader used by
+`FileBackend` does not create recovered placeholders; the recovery check is
+defensive and was not separately exercised here. This is not seam-aware replay,
+does not protect App consumers that read samples directly, and an absent report
+does not prove continuity.
 
 The v1 checksum covers payload bytes **only**, not the header. In particular,
 removing an entire ledger without changing payload/checksum is undetectable;

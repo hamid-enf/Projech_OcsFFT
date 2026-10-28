@@ -5,6 +5,34 @@ concern synthetic/file replay and metadata; they do not establish that a real
 board or transport reports every acquisition loss. Keep SciChart until the
 phase gate is actually met.
 
+## CAP-R1 follow-up: conservative replay refusal
+
+The previously reproduced silent replay below is now blocked at
+`FileBackend.Open`, before state/capabilities or frames are published. The
+whole file is refused for v1 reported loss, interruption/recovery or explicit
+provenance; exact unowned v2/v3 gap keys; or any nonempty digital segment
+boundary list. The original is preserved and can still be read through the
+capture API. Clean v1/v2 and v3 without boundaries remain replayable, including
+16-lane software words. A valid empty v1 ledger is allowed. This is not a
+seam-aware replay implementation, not a claim that reported metadata is
+complete, and not a fix for direct consumers such as MSO, Eye and Measurement.
+
+The expanded synthetic capture section was **297/19** on the old backend and
+**316/0** on the guarded version (162 unrelated cases skipped, 25 CAP-R1
+assertions). Ten selected runtime and thirteen static mutants were detected.
+An independent pass over 13 existing synthetic/golden files gave **38/38**
+assertions with unchanged hashes. Separately, three existing device border,
+bridge and pump cases were selected in a scratch-filtered synthetic runner:
+**88/0** with 172 other cases skipped, including TCP. Python SDK was **29/29**;
+all **475/475** static checks passed in an independent two-process runner
+(the sequential CLI was not rerun). The defensive recovery branch is present,
+but the strict file loader used by `FileBackend.Open` does not produce
+recovered placeholders, so that branch was not independently exercised. The focused
+runner fails closed when tests are skipped or the guard is removed; on the
+synthetic runtime it returned `CAP-R1 PASS`. Direct compilation against
+net472 references is not Windows MSBuild or execution. `CAP-R1` in the test
+queue is the one-command Windows follow-up and has not yet been reported.
+
 ## Finding and fix
 
 A valid payload checksum could coexist with orphan loss metadata, invalid gap
@@ -116,10 +144,11 @@ ScriptHost. The independent two-process static run passed **474/474** with
 local numerical dependencies and the project tools import path; the sequential
 CLI was not rerun.
 
-Source inspection, not a WPF/device test, found that consumers can still
-bypass `ToAnalog`: `FileBackend.RunReplay` sends `DeviceFrame` slices without
-carrying v1 analog gaps or v3 digital `SegmentStarts`; `EyeJitterWindow` and
-`MeasurementSuiteWindow` read `Analog[0]` directly; and MSO's open warning
+Source inspection in the earlier CAP-G2 baseline, not a WPF/device test, found
+that consumers could bypass `ToAnalog`: `FileBackend.RunReplay` sends
+`DeviceFrame` slices without carrying v1 analog gaps or v3 digital
+`SegmentStarts`; `EyeJitterWindow` and `MeasurementSuiteWindow` read
+`Analog[0]` directly; and MSO's open warning
 currently checks digital segment arrays, not the v1 analog loss flag. Thus a
 successful bridge/PSD test is **not** a guarantee for replay, eye analysis,
 measurement or MSO correlation. Do not infer a seam from frame length or split
@@ -130,9 +159,9 @@ merely inferring it: two eight-sample v1 files differing only by a known gap
 at index 3 (five missing) produced identical single replay frames, and the
 `DeviceStreamSource` gap counter remained zero. Two eight-word digital files,
 one with v3 `SegmentStarts=[3]` and one without, also produced identical
-single replay frames. This is a **known integrity failure**, not a passing
-product test or a repair; the precise missing duration of the v3 seam must
-not be invented.
+single replay frames. This was a **known baseline integrity failure**, not a
+passing product test; CAP-R1 now refuses these cases, not seam-aware playback.
+The precise missing duration of the v3 seam must not be invented.
 
 The checkout verifier previously suggested a destructive reset to a historical
 branch on a stale tree. Its stale-path output now asks only to inspect the
@@ -156,5 +185,6 @@ real stale-path fixture and R168 guard also pass with safe advice.
   data can therefore be displayed with the warning. Immutable/same-generation
   live snapshot identity, raw/typed bridge ownership for multi-channel data,
   every affected consumer, real Windows/WPF and board testing remain open.
-- The interactive card `CAP-G1` is queued in `TEST_QUEUE.md`, not already
-  passed. Existing general user feedback is not a per-card or hardware report.
+- The user gave only general feedback on the earlier CAP/S1P instructions;
+  it is not a per-card or hardware report. The focused `CAP-R1` Windows
+  command remains to be reported; earlier long cards are not repeated by default.

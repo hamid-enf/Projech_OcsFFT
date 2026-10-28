@@ -8,16 +8,16 @@
 
 ## Current status (read this first — updated 2026-10-28)
 
-**Newest bounded capture work:** `CAP-G2` preserves typed gaps for an unchanged single-v1 wrapper and refuses changed/deleted raw ledgers. Synthetic capture **291/0**, C#/Python oracle including `ToAnalog` **1440/1440**, Python SDK **29/29** with NumPy and non-WPF net472 compilation are not Windows/WPF, board or phase acceptance. Replay, Eye, Measurement and MSO paths may bypass this bridge and still require work. Card `CAP-G1` is queued; see [`CAPTURE_GAP_LEDGER_2026-10-28.md`](CAPTURE_GAP_LEDGER_2026-10-28.md) and [`TEST_QUEUE.md`](TEST_QUEUE.md).
+**Newest bounded capture work:** `CAP-R1` refuses unsupported known integrity in `FileBackend` before publishing replay state or frames; it does not implement seam-aware replay or guard Eye, Measurement and MSO. Synthetic capture **316/0** with 162 other cases skipped, baseline **297/19**, selected runtime mutants **10/10**, static mutants **13/13**, existing-file audit **38/38**, and non-WPF net472 compilation are not Windows/WPF, board or phase acceptance. The Windows command is the short `CAP-R1` card in [`TEST_QUEUE.md`](TEST_QUEUE.md); it has not yet been reported. See [`CAPTURE_GAP_LEDGER_2026-10-28.md`](CAPTURE_GAP_LEDGER_2026-10-28.md).
 
 | | |
 | --- | --- |
 | **Branch** | `arena/bd917ae7-projech-ocsfft`؛ checkout کم‌عمق از `7c5abd0`. وضعیت فعلی commit/push را با git بررسی کنید؛ شاخهٔ قبلیِ پایین‌تر تاریخچه است. |
 | **Current work** | پروفایل H-only برد STM32 با حفظ session/capture ۱۶خطی؛ شاخص snapshot فاز ۳.۱ بدون اتصال UI/seam؛ اصلاح DBC کلاسیک و multiplex ساده؛ Core و پنجره‌های محدود فایل v1 برای Welch و ERES در فاز ۳.۳؛ رفع clamp نادرست divider در LCR و خروجی محدود S11 یک‌پورتی با Z0 صریح و منشأ frozen. جزئیات: [`CAPTURE_FORMATS.md`](CAPTURE_FORMATS.md)، [`ENVELOPE_PYRAMID_PROBE.md`](ENVELOPE_PYRAMID_PROBE.md)، [`CAN_DBC_LIMITS.md`](CAN_DBC_LIMITS.md)، [`WELCH_PSD_2026-10-27.md`](WELCH_PSD_2026-10-27.md)، [`ERES_2026-10-28.md`](ERES_2026-10-28.md) و [`IMPEDANCE_DIVIDER_2026-10-28.md`](IMPEDANCE_DIVIDER_2026-10-28.md) و [`TOUCHSTONE_S1P_2026-10-28.md`](TOUCHSTONE_S1P_2026-10-28.md). |
-| **What's next** | ادامهٔ کار باقی‌ماندهٔ فازهای ۱–۴: integration/performance و seam هرم، switching power، Welch/ERES Live با snapshot هم‌نسل، time-gated FFT و تکمیل ERES، SIMD/fallback، CAN-FD DBC/live watch، Modbus، S2P/Smith/Polar و regression/packaging. کارت‌های Windows/WPF و برد در `TEST_QUEUE.md` صف‌اند و فقط هنگام انتخاب کاربر اجرا می‌شوند؛ SPI فرکانس بالا به ایجنت‌های دیگر واگذار است. |
+| **What's next** | ادامهٔ کار باقی‌ماندهٔ فازهای ۱–۴: integration/performance و seam هرم، switching power، Welch/ERES Live با snapshot هم‌نسل، time-gated FFT و تکمیل ERES، SIMD/fallback، CAN-FD DBC/live watch، Modbus، S2P/Smith/Polar و regression/packaging. در پایان هر راند فقط تست کوتاه همان راند ارائه شود؛ کارت‌های قدیمی بدون درخواست دوباره تحمیل نشوند. Windows/WPF و برد بازند و SPI فرکانس بالا به ایجنت‌های دیگر واگذار است. |
 | **Blockers / open risks** | UART پس از seam ممکن است ترافیک معتبر را حذف کند؛ همهٔ decoderها مستقل محافظت نشده‌اند. seam در `.enfcap` v3 و `.enfla` v2 ذخیره می‌شود، اما مدت دادهٔ مفقود، session-ID مستقل push، provenance چندگروهی matcher، CSV/VCD و snapshotهای ناهم‌زمان Live همچنان محدودند. firmware overrun count تخمینی است؛ کیفیت برد اثبات نشده است. |
 | **Build / truth rule** | کاربر روی `d32cd0a` build Windows و Core self-test **3707/0** را گزارش کرد؛ runner/scope نامعلوم است. CAN-M1 و LA-A5-S را جداگانه پاس گفت؛ پس از کارت‌های Port H نیز گفت «تست‌ها اکی هست»، ولی commit، تعداد و پوشش اختیاری seam/برد را نگفت. Welch پس از آن گزارش افزوده شد: Core مصنوعی بخش FFT **661/0** با FFTA native skipped، SciPy **9/9** و UI ساختگی **16/16**؛ ERES پس از آن: Core مصنوعی بخش اسکوپ **553/0**، SciPy **12/12** و UI ساختگی **20/20**؛ LCR: RF مصنوعی **79/0**، مرجع مختلط و قدرمطلق هرکدام **100000/100000** و UI ساختگی **6/6**؛ پس از دستورهای PSD-F1، ERES-F1 و LCR-D1 کاربر گفت «در کل اکی»؛ commit، جزئیات هر کارت، seam و برد مشخص نیست. S1P سپس اضافه شد؛ RF مصنوعی **103/0**، decimal **100000/100000**، scikit-rf **2/2 فایل و 12/12 نقطه**، UI ساختگی **17/17**؛ از اینها Windows/WPF یا ARM/برد نتیجه نگیرید. |
-| **Current report** | [`NEXT_AGENT_HANDOFF_2026-10-27.md`](NEXT_AGENT_HANDOFF_2026-10-27.md)، [`CAMPAIGN_MASTER_PLAN.md`](CAMPAIGN_MASTER_PLAN.md)، [`WELCH_PSD_2026-10-27.md`](WELCH_PSD_2026-10-27.md)، [`ERES_2026-10-28.md`](ERES_2026-10-28.md)، [`IMPEDANCE_DIVIDER_2026-10-28.md`](IMPEDANCE_DIVIDER_2026-10-28.md)، [`TOUCHSTONE_S1P_2026-10-28.md`](TOUCHSTONE_S1P_2026-10-28.md) و [`TEST_QUEUE.md`](TEST_QUEUE.md)؛ کارت‌های تفصیلی فقط هنگام درخواست کاربر هستند. SciChart تا پذیرش فازهای ۱–۴ محفوظ است. |
+| **Current report** | [`NEXT_AGENT_HANDOFF_2026-10-27.md`](NEXT_AGENT_HANDOFF_2026-10-27.md)، [`CAMPAIGN_MASTER_PLAN.md`](CAMPAIGN_MASTER_PLAN.md)، [`WELCH_PSD_2026-10-27.md`](WELCH_PSD_2026-10-27.md)، [`ERES_2026-10-28.md`](ERES_2026-10-28.md)، [`IMPEDANCE_DIVIDER_2026-10-28.md`](IMPEDANCE_DIVIDER_2026-10-28.md)، [`TOUCHSTONE_S1P_2026-10-28.md`](TOUCHSTONE_S1P_2026-10-28.md) و [`TEST_QUEUE.md`](TEST_QUEUE.md)؛ تست همان راند در پایان همان راند، کوتاه و با انتظار روشن ارائه شود. SciChart تا پذیرش فازهای ۱–۴ محفوظ است. |
 
 ---
 
@@ -8820,3 +8820,57 @@ persistence, unreported losses, checksum-uncovered header, live same-generation
 snapshots, phase 1–4 acceptance
 and real Windows/WPF/board testing remain open. Keep SciChart until the gate;
 phase 5 has not started and high-speed SPI remains assigned to other agents.
+
+---
+
+## 2026-10-28 — CAP-R1: refuse replay that would hide known integrity
+
+**User instruction and report.** The owner said the previous long S1P/CAP
+instructions were hard to understand but apparently showed no problem. This
+is not a per-step Windows/WPF/board verdict. The earlier accumulate-until-
+asked policy is superseded: give a short, clear test with expected result at
+the end of every round, and remind the owner of remaining work.
+
+**Finding and change.** Before this round, a known v1 gap or v3 digital seam
+could be replayed as the same continuous `DeviceFrame` as a clean capture.
+The new whole-file `FileBackend.Open` preflight refuses v1 reported gaps,
+interruption/recovery or any explicit provenance, the exact unowned v2/v3
+source gap keys, and any nonempty digital `SegmentStarts`; it does so before
+committing capabilities/state or producing frames, even when a clean channel
+would be selected. Clean v1/v2 and v3 with no boundaries still replay; 16-lane
+software words are retained. Original files are not rewritten. No consumer in
+the current App was found using this backend, so no fictional UI path is
+claimed. The direct Scope/MSO/Eye/Measurement paths are not protected by this
+change. Missing elapsed time is not invented and missing metadata is not
+proof of continuity. Full seam-aware playback and integration remain open.
+
+**Evidence.** The 25 new synthetic assertions reproduced **297 passed / 19
+failed** on the previous backend, then **316/0** in the capture section with
+162 unrelated cases skipped. Ten selected runtime mutations and 13 selected
+static mutations were detected. An independent audit of four existing golden
+files, seven prior gap fixtures and two prior digital replay fixtures passed
+**38/38** checks, including unchanged source hashes. A scratch-filtered synthetic
+run of three existing device border/bridge/pump cases passed **88/0**, with 172
+other cases skipped (including TCP). Python SDK was **29/29**. In an isolated
+copy, firmware host normal/sanitized was **271/271** each, FFTA parity **27/27**
+per backend, and port stubs normal/sanitized **187/187** each; this is not ARM
+or board execution. The independent two-process static runner passed **475/475**
+with NumPy and the `tools` import path; the sequential CLI was not rerun. An
+earlier wrapper run was **474/475** because the `tools` import path was
+missing and was corrected for the final run. The compact runner passed on the
+synthetic runtime, returned failure when its tests were skipped or the guard
+was removed, and preserved an existing temp-directory sentinel. Roslyn
+compiled Core/Transport/Licensing/tests with net472 references plus the focused
+runner; no resulting Windows executable or WPF/board test was run. The strict
+loader does not produce recovered placeholders, so the defensive recovery
+branch was not independently exercised. Runtime was
+.NET Core 3.1 with the NET10 conditional JSON path, not Windows/.NET 10.
+
+**Next.** Ask only for the simple `CAP-R1` Windows command and its expected
+`CAP-R1 PASS`; then continue the remaining capture consumers and phase 1–4
+work. Scope/MSO/Eye/Measurement and coherent Live snapshot semantics, pyramid
+integration/benchmarks, switching power, Live Welch/ERES, time-gated FFT,
+SIMD/fallback, CAN-FD/watch, Modbus, S2P/Smith/Polar and packaging remain.
+The USB FS/LS and RTL/English-only decisions are unresolved. The current board
+remains H-only, software capacity remains 16 lanes, high-rate SPI is assigned
+to other agents, SciChart is retained and phase 5 has not begun.

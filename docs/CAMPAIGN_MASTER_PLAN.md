@@ -9,9 +9,11 @@
 
 ## 0. Fast Cross-Session Handoff Card (Read First in Any New Session)
 
+**CAP-R1 / دستور کاربر، ۲۰۲۶-۱۰-۲۸:** `FileBackend` پیش از انتشار، فایل‌های دارای integrity ثبت‌شده اما غیرقابل‌حمل در frame را محافظه‌کارانه رد می‌کند؛ پخش seam-aware و مصرف‌کنندگان مستقیم UI بازند. capture مصنوعی **316/0** با ۱۶۲ case skipped، baseline **297/19** و audit مستقل فایل **38/38**؛ Windows/WPF/برد اجرا نشده است. تست کوتاه همین راند `CAP-R1` در [`TEST_QUEUE.md`](TEST_QUEUE.md) است. کاربر گفت دستورهای قبلی طولانی را خوب نفهمیده ولی ظاهراً مشکلی ندیده؛ انتهای **هر راند** تست همان راند و نتیجهٔ مورد انتظار را ساده بگویید و مسیر مانده را یادآوری کنید؛ تست‌ها دیگر انباشته نشوند.
+
 **دور capture v1، ۲۰۲۶-۱۰-۲۸:** metadata گسست، interruption و پیام صادقانهٔ lazy اصلاح شده‌اند. `CAP-G2` در wrapper تک‌آنالوگ دست‌نخورده ledger typed را برمی‌گرداند و حذف/تغییر آن را رد می‌کند؛ SaveUnified برای wrapper v1 با وضعیت غیرقابل‌نمایش همچنان رد می‌شود. بخش capture مصنوعی **291/0**، oracle هدر و projection **1440/1440** و SDK با NumPy **29/29**، نه WPF یا برد. replay و UI ممکن است bridge را دور بزنند؛ مالکیت چندکانالی، مصرف‌کنندگان و snapshot هم‌نسل Live بازند. کارت `CAP-G1` فقط صف است؛ جزئیات [`CAPTURE_GAP_LEDGER_2026-10-28.md`](CAPTURE_GAP_LEDGER_2026-10-28.md). فازهای ۱–۴ باز و SciChart تا پذیرش محفوظ است.
 
-**آخرین گزارش کلی — ۲۰۲۶-۱۰-۲۸:** پس از دستورهای `PSD-F1`، `ERES-F1` و `LCR-D1` کاربر گفت «در کل اکی» و ادامهٔ فازها را خواست. commit، گام‌های جداگانه، تعداد، seam و برد معلوم نیست؛ این گزارش به پاس تفصیلی کارت‌ها تبدیل نشود. S1P محدود پس از این گزارش اضافه شد؛ صف فقط هنگام درخواست کاربر ارائه می‌شود.
+**آخرین گزارش کلی — ۲۰۲۶-۱۰-۲۸:** پس از دستورهای `PSD-F1`، `ERES-F1` و `LCR-D1` کاربر گفت «در کل اکی» و ادامهٔ فازها را خواست. commit، گام‌های جداگانه، تعداد، seam و برد معلوم نیست؛ این گزارش به پاس تفصیلی کارت‌ها تبدیل نشود. S1P محدود پس از آن گزارش اضافه شد؛ گزارش جدید و دستور فعال در بالای این بخش ثبت شده‌اند.
 
 **فاز ۴.۲، پیشرفت محدود:** S11 از امپدانس منتشرشده با Z0 مثبت و صریح و منشأ مدل/تخمین سخت‌افزاری، نه S21 از FRA، به فایل ASCII تک‌پورتی صادر می‌شود. RF مصنوعی **103/0**، decimal **100000/100000**، scikit-rf **2/2 فایل، 12/12 نقطه** و handler ساختگی **17/17**، نه پذیرش WPF/برد؛ جزئیات [`TOUCHSTONE_S1P_2026-10-28.md`](TOUCHSTONE_S1P_2026-10-28.md). S2P، Smith/Polar، کالیبراسیون و پذیرش کل فازها بازند.
 
@@ -57,6 +59,8 @@ If a session resets, times out, or moves to a new agent, read this card before t
 ---
 
 ## 1. Master Campaign Progress Matrix (Phases 1 → 5)
+
+CAP-R1 is bounded Phase 1–2 integrity progress, not completion: whole-file refusal protects only `FileBackend`; seam-aware playback, direct consumers and phase acceptance stay open.
 
 **Current correction:** the STM32 LA is Port H only (D0..D6). Earlier 13-pin/Port D entries below are historical, not the current board profile. Wider software sessions and future-board paths remain. Acceptance of Phases 1–4 is still open.
 
@@ -152,6 +156,8 @@ Static check `App never references SciChart directly` enforces that **zero** fil
 ---
 
 ## 2. Current Cursor & Immediate Next Action
+
+**Latest cursor:** offer the one-command `CAP-R1` test, then continue seam-aware consumer work, coherent snapshots and the remaining Phase 1–4 backlog. Do not repeat the prior long cards by default.
 
 **2026-10-28 cursor:** bounded file ERES, the LCR near-open divider guard and derived one-port S11 are implemented and locally probed, not individually accepted on Windows or hardware. Continue Phase 1–4 work: coherent Live snapshots and scope gate, pyramid integration/seams, switching power, SIMD/fallback, CAN-FD/watch, Modbus, RF export and regression/packaging. A Touchstone conversion from impedance requires an explicit Z0; FRA voltage ratios are not automatically S21. Keep SciChart until Phase 1–4 acceptance.
 
@@ -255,6 +261,8 @@ Static check `App never references SciChart directly` enforces that **zero** fil
 ---
 
 ## 4. External Audit & Report Intake Log (Claude / GPT / Bench Logs)
+
+**Owner report 2026-10-28:** prior S1P/CAP steps were hard to follow; apparently no problem was seen. No individual pass, Windows/WPF coverage or board result can be inferred. User superseded the prior test-accumulation policy with one simple test and expected result at each round end.
 
 *Whenever the project owner shares a new external audit report (e.g., from Claude or GPT) or a Windows compiler/runtime/bench log, record it here, verify every claim against live source code before editing, and map verified items into Section 1.*
 
