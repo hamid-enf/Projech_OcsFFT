@@ -23,6 +23,8 @@
   <ItemGroup>
     <!-- JavaScriptSerializer (built into .NET Framework) — zero NuGet dependencies by design. -->
     <Reference Include="System.Web.Extensions" Condition="'$(TargetFramework)' == 'net472'" />
+    <!-- Exact clock-grid boundaries use the framework's in-box BigInteger. -->
+    <Reference Include="System.Numerics" Condition="'$(TargetFramework)' == 'net472'" />
     <!-- R282at-B34: the host identity line's WMI sweep (the Claude report's
          D4 — the startup log names the GPU/driver it runs on). -->
     <Reference Include="System.Management" Condition="'$(TargetFramework)' == 'net472'" />

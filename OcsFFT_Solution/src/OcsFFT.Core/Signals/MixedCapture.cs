@@ -103,10 +103,14 @@ namespace Enf.OcsFFT.Core.Signals
         {
             if (maxSamples < 16) maxSamples = 16;
             bool hasAnalog = analogChannels != null && analogChannels.Length > 0
-                && analogChannels[0] != null && analogChannels[0].Length > 0
-                && analogSampleRateHz > 0 && !double.IsNaN(analogSampleRateHz) && !double.IsInfinity(analogSampleRateHz);
-            bool hasDigital = digitalWords != null && digitalWords.Length > 0
-                && digitalSampleRateHz > 0 && !double.IsNaN(digitalSampleRateHz) && !double.IsInfinity(digitalSampleRateHz);
+                && analogChannels[0] != null && analogChannels[0].Length > 0;
+            bool hasDigital = digitalWords != null && digitalWords.Length > 0;
+            // A supplied stream with an invalid rate must not disappear and
+            // be replaced by a synthetic monitor/comparator without warning.
+            if (hasAnalog && (!IsFinite(analogSampleRateHz) || analogSampleRateHz <= 0.0))
+                throw new ArgumentOutOfRangeException("analogSampleRateHz", "Analog sample rate must be positive and finite.");
+            if (hasDigital && (!IsFinite(digitalSampleRateHz) || digitalSampleRateHz <= 0.0))
+                throw new ArgumentOutOfRangeException("digitalSampleRateHz", "Digital sample rate must be positive and finite.");
 
             if (!hasAnalog && !hasDigital)
             {
@@ -126,14 +130,19 @@ namespace Enf.OcsFFT.Core.Signals
                     }
                     if (analogChannels[c].Length < aMinLen) aMinLen = analogChannels[c].Length;
                 }
-                double aSpan = aMinLen / analogSampleRateHz;
-                double dSpan = digitalWords.Length / digitalSampleRateHz;
-                double spanSec = Math.Min(aSpan, dSpan);
                 double commonFs = Math.Max(analogSampleRateHz, digitalSampleRateHz);
-                int n = (int)Math.Floor(spanSec * commonFs);
-                if (n < 1) n = Math.Min(maxSamples, Math.Min(aMinLen, digitalWords.Length));
-                if (n > maxSamples) n = maxSamples;
-                if (n < 1) n = 1;
+                bool analogIsFast = analogSampleRateHz == commonFs;
+                int fastLength = analogIsFast ? aMinLen : digitalWords.Length;
+                int slowLength = analogIsFast ? digitalWords.Length : aMinLen;
+                int cap = Math.Min(maxSamples, fastLength);
+                var slowGrid = new SampleGridRatio(analogIsFast ? digitalSampleRateHz : analogSampleRateHz,
+                    commonFs, cap);
+                // Preserve the existing conservative floor-of-span policy,
+                // but do not overflow a double duration or an int cast.
+                int n = slowGrid.AvailableTicks(slowLength, cap);
+                EnsureFiniteTimeSpan(commonFs, n);
+                bool equalGrids = analogSampleRateHz == digitalSampleRateHz;
+                SampleGridRatio.Cursor cursor = slowGrid.Begin();
 
                 var alignedAnalog = new double[aCount][];
                 for (int c = 0; c < aCount; c++) alignedAnalog[c] = new double[n];
@@ -141,11 +150,25 @@ namespace Enf.OcsFFT.Core.Signals
 
                 for (int i = 0; i < n; i++)
                 {
-                    double t = i / commonFs;
-                    double aPos = t * analogSampleRateHz;
-                    int aIdx = (int)Math.Floor(aPos);
-                    double frac = aPos - aIdx;
-                    if (aIdx < 0) { aIdx = 0; frac = 0.0; }
+                    int aIdx, dIdx;
+                    double frac, unused;
+                    if (equalGrids)
+                    {
+                        aIdx = i;
+                        dIdx = i;
+                        frac = 0.0;
+                    }
+                    else if (analogIsFast)
+                    {
+                        aIdx = i;
+                        frac = 0.0;
+                        cursor.Next(false, out dIdx, out unused);
+                    }
+                    else
+                    {
+                        dIdx = i;
+                        cursor.Next(true, out aIdx, out frac);
+                    }
                     if (aIdx >= aMinLen - 1) { aIdx = aMinLen - 1; frac = 0.0; }
                     int aNext = aIdx + 1 < aMinLen ? aIdx + 1 : aIdx;
                     for (int c = 0; c < aCount; c++)
@@ -160,8 +183,6 @@ namespace Enf.OcsFFT.Core.Signals
                             : v0 + delta * frac;
                     }
 
-                    int dIdx = (int)Math.Floor(t * digitalSampleRateHz);
-                    if (dIdx < 0) dIdx = 0;
                     if (dIdx >= digitalWords.Length) dIdx = digitalWords.Length - 1;
                     alignedWords[i] = digitalWords[dIdx];
                 }
@@ -181,6 +202,7 @@ namespace Enf.OcsFFT.Core.Signals
                     if (analogChannels[c].Length < aMinLen) aMinLen = analogChannels[c].Length;
                 }
                 int n = Math.Min(maxSamples, aMinLen);
+                EnsureFiniteTimeSpan(analogSampleRateHz, n);
                 var trimmedAnalog = new double[aCount][];
                 var mids = new double[aCount];
                 for (int c = 0; c < aCount; c++)
@@ -214,6 +236,7 @@ namespace Enf.OcsFFT.Core.Signals
 
             // Digital-only capture: synthesize 3.3 V logic monitor traces for D0/D1.
             int dn = Math.Min(maxSamples, digitalWords.Length);
+            EnsureFiniteTimeSpan(digitalSampleRateHz, dn);
             int dOffset = digitalWords.Length - dn;
             var dSlice = new uint[dn];
             Array.Copy(digitalWords, dOffset, dSlice, 0, dn);
@@ -246,6 +269,13 @@ namespace Enf.OcsFFT.Core.Signals
         private static bool IsFinite(double value)
         {
             return !double.IsNaN(value) && !double.IsInfinity(value);
+        }
+
+        private static void EnsureFiniteTimeSpan(double sampleRateHz, int sampleCount)
+        {
+            double span = (double)sampleCount / sampleRateHz;
+            if (!IsFinite(span) || span <= 0.0)
+                throw new System.IO.InvalidDataException("MSO time span cannot be represented at this sample rate; keep the original capture.");
         }
 
         private static double[] MsoVoltSamples(Enf.OcsFFT.Core.Capture.AnalogChannel channel)

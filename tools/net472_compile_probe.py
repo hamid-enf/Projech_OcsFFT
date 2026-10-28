@@ -12,7 +12,7 @@ from pathlib import Path
 
 REFERENCES = (
     "mscorlib", "System", "System.Core", "System.Data", "System.Drawing",
-    "System.Net.Http", "System.Xml", "System.Xml.Linq",
+    "System.Net.Http", "System.Numerics", "System.Xml", "System.Xml.Linq",
     "System.Web.Extensions", "System.Management", "Microsoft.CSharp",
 )
 PROJECTS = (

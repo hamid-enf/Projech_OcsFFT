@@ -31,6 +31,18 @@ DEFAULT_ROOT = os.path.dirname(HERE)
 
 # (round, what the marker proves, path, needle that must be PRESENT, needle that must be ABSENT)
 MARKERS = [
+    ("CAP-M4", "MSO alignment preserves exact source-clock index boundaries",
+     "OcsFFT_Solution/src/OcsFFT.Core/Signals/SampleGridRatio.cs",
+     "BigInteger.DivRem((BigInteger)tick * _numerator, _denominator, out remainder)", None),
+    ("CAP-M4", "MSO refuses an unrepresentable output time span",
+     "OcsFFT_Solution/src/OcsFFT.Core/Signals/MixedCapture.cs",
+     "EnsureFiniteTimeSpan(commonFs, n);", None),
+    ("CAP-M4", "the file duration depth uses the fastest displayed clock",
+     "OcsFFT_Solution/src/OcsFFT.App/Views/MixedSignalWindow.xaml.cs",
+     "unified.Analog[0].SampleRateHz > fileFs", None),
+    ("CAP-M4", "the focused MSO time-grid checks are registered",
+     "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTest.cs",
+     "MsoTimebaseIntegrityTests.Run", None),
     ("CAP-M3", "MSO file open checks selected descriptor types before conversion",
      "OcsFFT_Solution/src/OcsFFT.App/Views/MixedSignalWindow.xaml.cs",
      "CaptureFile.LoadUnifiedForMixedCapture(dlg.FileName)", None),

@@ -5,6 +5,17 @@ concern synthetic/file replay and metadata; they do not establish that a real
 board or transport reports every acquisition loss. Keep SciChart until the
 phase gate is actually met.
 
+## CAP-M4 follow-up: bounded MSO time grid
+
+Equal-rate samples now keep their indices, unequal binary-double rates use a
+rational cursor with exact boundary fallback, and unrepresentable output durations
+are refused. The file handler chooses depth using the faster displayed rate.
+Synthetic Capture **600/0** with 54 CAP-M4 checks and fake-window handlers
+**65/0** are not Windows/WPF/board validation; actual sync, reported/unreported
+seams, physical origin and Live atomic snapshotting remain open. Details:
+[`MSO_TIMEBASE_INTEGRITY_2026-10-28.md`](MSO_TIMEBASE_INTEGRITY_2026-10-28.md);
+the current one-command test is [`CAP-M4`](TEST_QUEUE.md).
+
 ## CAP-M3 follow-up: bounded MSO numerical checks
 
 The MSO file path validates selected descriptor types, exact effective V units,
@@ -12,9 +23,9 @@ source/scaled finiteness and zero-underflow, and a conservative aligned RMS
 magnitude bound. Missing legacy descriptors still default to V/1; unselected
 channels, other consumers and Live input integrity are not covered. Synthetic
 Capture **546/0** with 84 CAP-M3 checks and 162 skipped cases and fake-window
-handlers **62/0** are not Windows/WPF/board evidence. An extreme-rate time-grid
-failure remains reproducible; see [`MSO_FILE_NUMERIC_SAFETY_2026-10-28.md`](MSO_FILE_NUMERIC_SAFETY_2026-10-28.md).
-The current one-command test is [`CAP-M3`](TEST_QUEUE.md).
+handlers **62/0** are not Windows/WPF/board evidence. The former extreme-rate fixture is now refused by CAP-M4 for
+an unrepresentable duration; see [`MSO_FILE_NUMERIC_SAFETY_2026-10-28.md`](MSO_FILE_NUMERIC_SAFETY_2026-10-28.md).
+The historical CAP-M3 test is in [`TEST_QUEUE.md`](TEST_QUEUE.md).
 
 ## CAP-M2 follow-up: conservative MSO export refusal
 

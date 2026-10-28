@@ -42043,7 +42043,7 @@ def check_mso_file_integrity_contract():
         "probe": (source["probe"], ('"Capture & session"', 'msoChecks < 47', 'result.Failed != 0',
                                      'CAP-M1 PASS', 'Could not isolate the test temporary directory.')),
         "stub": (source["stub"], ('%OPEN_FILE%', '%SAVE_FILE%', 'an in-flight board result cannot replace an opened file',
-                                   'source when its name is destination plus .tmp', 'passed >= 62')),
+                                   'source when its name is destination plus .tmp', 'passed >= 65')),
     }
     for label, (text, pins) in required.items():
         for pin in pins:
@@ -42132,7 +42132,7 @@ def check_mso_export_integrity_contract():
         "stub": (source["stub"], ('%CHECK_EXPORT%', 'duringDialog', 'duringQuestion',
             'int[] markers = { 1, 2, 17, int.MaxValue, -1, int.MinValue }',
             'stage == 0 ? "save dialog" : "confirmation"',
-            'QuestionCalls == (stage == 0 ? 0 : 1)', 'passed >= 62')),
+            'QuestionCalls == (stage == 0 ? 0 : 1)', 'passed >= 65')),
         "extractor": (source["extractor"], ('%CHECK_EXPORT%',
             'private bool CanExportMsoView(MixedCapture expected)')),
     }
@@ -42231,7 +42231,7 @@ def check_mso_numeric_integrity_contract():
         "runner": (source["runner"], ('"Capture & session"', 'msoChecks < 84',
             'result.Failed != 0', 'CAP-M3 PASS', 'Could not isolate the test temporary directory.')),
         "stub": (source["stub"], ('numericFiles', 'numericReasons',
-            'near-unity probe scale reaches the actual open handler', 'passed >= 62')),
+            'near-unity probe scale reaches the actual open handler', 'passed >= 65')),
     }
     for label, (text, pins) in required.items():
         for pin in pins:
@@ -42258,6 +42258,97 @@ def check_mso_numeric_integrity_contract():
 
 CHECKS.append(("MSO selected-channel unit and numeric integrity (static only)",
                check_mso_numeric_integrity_contract))
+
+
+
+def check_mso_timebase_integrity_contract():
+    """Pin MSO grid arithmetic and file depth wiring; not runtime/WPF evidence."""
+    paths = {
+        "mixed": "OcsFFT_Solution/src/OcsFFT.Core/Signals/MixedCapture.cs",
+        "grid": "OcsFFT_Solution/src/OcsFFT.Core/Signals/SampleGridRatio.cs",
+        "window": "OcsFFT_Solution/src/OcsFFT.App/Views/MixedSignalWindow.xaml.cs",
+        "core project": "OcsFFT_Solution/src/OcsFFT.Core/OcsFFT.Core.csproj",
+        "compile probe": "tools/net472_compile_probe.py",
+        "tests": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/MsoTimebaseIntegrityTests.cs",
+        "suite": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTest.cs",
+        "runner": "tools/MsoTimebaseIntegrityProbe/Program.cs",
+        "stub": "tools/MsoIntegrityProbe/WindowStubs.template",
+    }
+    source, problems = {}, []
+    for label, path in paths.items():
+        try:
+            source[label] = read_text(os.path.join(ROOT, path)).decode("utf-8-sig")
+        except Exception as ex:
+            problems.append("MSO timebase %s missing or unreadable: %s" % (label, ex))
+    if problems:
+        return problems
+    m = source["mixed"]
+    start = m.find("public static MixedCapture AlignStreams(")
+    end = m.find("private static double ComparatorMidpoint(", start)
+    align = m[start:end] if start >= 0 and end > start else ""
+    w = source["window"]
+    start = w.find("private void OnOpenEnfcap(")
+    end = w.find("private bool CanExportMsoView(", start)
+    opened = w[start:end] if start >= 0 and end > start else ""
+    required = {
+        "alignment": (align, ('hasAnalog && (!IsFinite(analogSampleRateHz) || analogSampleRateHz <= 0.0)',
+            'hasDigital && (!IsFinite(digitalSampleRateHz) || digitalSampleRateHz <= 0.0)',
+            'new SampleGridRatio(', 'slowGrid.AvailableTicks(slowLength, cap)',
+            'EnsureFiniteTimeSpan(commonFs, n);', 'EnsureFiniteTimeSpan(analogSampleRateHz, n);',
+            'EnsureFiniteTimeSpan(digitalSampleRateHz, dn);',
+            'bool equalGrids = analogSampleRateHz == digitalSampleRateHz;',
+            'aIdx = i;', 'dIdx = i;', 'cursor.Next(false, out dIdx, out unused);',
+            'cursor.Next(true, out aIdx, out frac);', 'alignedWords[i] = digitalWords[dIdx];')),
+        "time span": (m, ('private static void EnsureFiniteTimeSpan(',
+            'double span = (double)sampleCount / sampleRateHz;',
+            'if (!IsFinite(span) || span <= 0.0)', 'MSO time span cannot be represented')),
+        "exact grid": (source["grid"], ('BitConverter.DoubleToInt64Bits(sourceRate)',
+            'BitConverter.DoubleToInt64Bits(gridRate)', 'BigInteger.GreatestCommonDivisor(',
+            'BigInteger span = (BigInteger)sourceCount * _denominator;',
+            'BigInteger.DivRem((BigInteger)tick * _numerator, _denominator, out remainder)',
+            'double guard = ((double)tick + 1.0) * 1e-12;',
+            'ulong remaining = _grid._smallDenominator - _grid._smallNumerator;',
+            'if (_remainder >= remaining)', '_remainder -= remaining;',
+            'else _remainder += _grid._smallNumerator;')),
+        "window": (opened, ('double fileFs = 0.0;',
+            'unified.Digital[0].SampleRateHz > 0',
+            'unified.Analog[0].SampleRateHz > fileFs',
+            'if (!TryParseDepth(fileFs, out depth))',
+            'MixedCapture candidate = MixedCapture.FromUnified(unified, depth, out note);')),
+        "framework": (source["core project"], ('<Reference Include="System.Numerics"',)),
+        "probe references": (source["compile probe"], ('"System.Numerics"',)),
+        "tests": (source["tests"], ('equal rates preserve every sample and D15',
+            'exact integer-rate mapping', 'binary-double near-boundary',
+            'wide ratio exact fallback does not advance a digital edge',
+            '64-bit remainder carry preserves the digital edge',
+            'adjacent distinct rates are not rounded equal',
+            'present stream with invalid sample rate is refused',
+            'file with an unrepresentable time span is refused unchanged')),
+        "suite": (source["suite"], ('MsoTimebaseIntegrityTests.Run',)),
+        "runner": (source["runner"], ('"Capture & session"', 'msoChecks < 54',
+            'result.Failed != 0', 'CAP-M4 PASS', 'Could not isolate the test temporary directory.')),
+        "stub": (source["stub"], ('CAP-M4: unrepresentable file time span',
+            'CAP-M4: file duration/depth uses the faster analog clock',
+            'CAP-M4: file duration/depth uses the faster digital clock', 'passed >= 65')),
+    }
+    for label, (text, pins) in required.items():
+        for pin in pins:
+            if pin not in text:
+                problems.append("MSO timebase %s guard lost: %s" % (label, pin))
+    for forbidden in ('double t = i / commonFs;', 'Math.Floor(t * digitalSampleRateHz)',
+                      'Math.Floor(spanSec * commonFs)'):
+        if forbidden in align:
+            problems.append("MSO must not recover sample indices through rounded seconds: " + forbidden)
+    pins = ('new SampleGridRatio(', 'slowGrid.AvailableTicks(slowLength, cap)',
+            'EnsureFiniteTimeSpan(commonFs, n);', 'var alignedAnalog =', 'cursor.Next(')
+    positions = [align.find(pin) for pin in pins]
+    if min(positions) < 0 or positions != sorted(positions):
+        problems.append("MSO must bound grid length and time before allocating and mapping")
+    return problems
+
+
+CHECKS.append(("MSO rational time-grid and finite span (static only)",
+               check_mso_timebase_integrity_contract))
 
 
 def main():

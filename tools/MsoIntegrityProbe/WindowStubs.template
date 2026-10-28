@@ -85,8 +85,9 @@ public sealed class MsoStub
     public FakeText StatusText = new FakeText();
     public FakeCombo SourceCombo = new FakeCombo();
     public int RenderCount, Depth = 16;
+    public double LastDepthRate;
     public bool FailRender;
-    private bool TryParseDepth(double fs, out int depth) { depth = Depth; return true; }
+    private bool TryParseDepth(double fs, out int depth) { LastDepthRate = fs; depth = Depth; return true; }
     private void ApplyNewCapture(bool fit)
     {
         if (FailRender) { FailRender = false; throw new InvalidOperationException("synthetic render failure"); }
@@ -230,6 +231,13 @@ internal static class Program
             UnifiedCapture near = Mixed(); near.Analog[0].ProbeScale = 1.0 + 5e-13;
             for (int i = 0; i < near.Analog[0].Samples.Length; i++) near.Analog[0].Samples[i] = 1e12;
             string nearPath = Path.Combine(root, "near-unity.enfcap"); CaptureFile.SaveUnified(nearPath, near);
+            UnifiedCapture tinyRate = Mixed();
+            tinyRate.Analog[0].SampleRateHz = 5e-308; tinyRate.Analog[1].SampleRateHz = 5e-308;
+            tinyRate.Digital[0].SampleRateHz = 5e-308;
+            string tinyRatePath = Path.Combine(root, "tiny-rate.enfcap"); CaptureFile.SaveUnified(tinyRatePath, tinyRate);
+            UnifiedCapture fastAnalog = Mixed();
+            fastAnalog.Analog[0].SampleRateHz = 4000; fastAnalog.Analog[1].SampleRateHz = 4000;
+            string fastAnalogPath = Path.Combine(root, "fast-analog.enfcap"); CaptureFile.SaveUnified(fastAnalogPath, fastAnalog);
             string corrupt = Path.Combine(root, "corrupt.enfcap"); byte[] damaged = File.ReadAllBytes(digitalPath);
             damaged[damaged.Length - 1] ^= 1; File.WriteAllBytes(corrupt, damaged);
             byte[] analogBytes = File.ReadAllBytes(analog), gapBytes = File.ReadAllBytes(gapPath);
@@ -275,6 +283,23 @@ internal static class Program
                     && Same(bytes, File.ReadAllBytes(numericFiles[i])),
                     "CAP-M3: numeric refusal preserves the previous view and source " + i);
             }
+            MsoStub timeWindow = Ready(analog);
+            MixedCapture timePrior = timeWindow._capture;
+            string timePriorPath = timeWindow._openedEnfcapPath, timePriorNote = timeWindow._sourceNote;
+            int timePriorCount = timeWindow.RenderCount; byte[] timeBytes = File.ReadAllBytes(tinyRatePath);
+            timeWindow.Open(tinyRatePath);
+            Check(Previous(timeWindow, timePrior, timePriorPath, timePriorNote, timePriorCount)
+                && Contains(MessageBox.LastText, "time") && Contains(MessageBox.LastText, "previous view")
+                && Same(timeBytes, File.ReadAllBytes(tinyRatePath)),
+                "CAP-M4: unrepresentable file time span leaves previous view and file unchanged");
+            MsoStub analogFastWindow = new MsoStub(); analogFastWindow.Open(fastAnalogPath);
+            Check(analogFastWindow._capture != null && analogFastWindow.LastDepthRate == 4000
+                && analogFastWindow._capture.SampleRateHz == 4000,
+                "CAP-M4: file duration/depth uses the faster analog clock");
+            MsoStub digitalFastWindow = new MsoStub(); digitalFastWindow.Open(ordinaryPath);
+            Check(digitalFastWindow._capture != null && digitalFastWindow.LastDepthRate == 2000
+                && digitalFastWindow._capture.SampleRateHz == 2000,
+                "CAP-M4: file duration/depth uses the faster digital clock");
             MsoStub numericNear = new MsoStub(); numericNear.Open(nearPath);
             Check(numericNear._capture != null && numericNear._capture.Analog[0][0] == 1e12 * near.Analog[0].ProbeScale
                 && numericNear._capture.Analog[0][0] != 1e12,
@@ -435,8 +460,8 @@ internal static class Program
                 && singleRead.Digital[0].Words[7] == 0x8001u && Same(digitalBytes, File.ReadAllBytes(digitalPath)),
                 "CAP-M2: stable single-burst view still exports and preserves D15 and the source");
 
-            Console.WriteLine("CAP-M1/M2/M3 window stubs: {0} passed, {1} failed (not WPF/Windows).", passed, failed);
-            return failed == 0 && passed >= 62 ? 0 : 1;
+            Console.WriteLine("CAP-M1/M2/M3/M4 window stubs: {0} passed, {1} failed (not WPF/Windows).", passed, failed);
+            return failed == 0 && passed >= 65 ? 0 : 1;
         }
         catch (Exception ex) { Console.Error.WriteLine("CAP-M1 window stub error: " + ex); return 1; }
         finally

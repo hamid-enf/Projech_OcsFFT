@@ -2870,11 +2870,14 @@ namespace Enf.OcsFFT.App.Views
             try
             {
                 UnifiedCapture unified = CaptureFile.LoadUnifiedForMixedCapture(dlg.FileName);
-                double fileFs = 48000.0;
+                // Duration depth is expressed on the same fastest grid that
+                // FromUnified will use, not automatically on the LA clock.
+                double fileFs = 0.0;
                 if (unified.Digital != null && unified.Digital.Count > 0 && unified.Digital[0].SampleRateHz > 0)
                     fileFs = unified.Digital[0].SampleRateHz;
-                else if (unified.Analog != null && unified.Analog.Count > 0 && unified.Analog[0].SampleRateHz > 0)
+                if (unified.Analog != null && unified.Analog.Count > 0 && unified.Analog[0].SampleRateHz > fileFs)
                     fileFs = unified.Analog[0].SampleRateHz;
+                if (!(fileFs > 0)) fileFs = 48000.0;
 
                 int depth;
                 if (!TryParseDepth(fileFs, out depth)) depth = 262144;
