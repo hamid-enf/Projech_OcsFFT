@@ -42351,6 +42351,83 @@ CHECKS.append(("MSO rational time-grid and finite span (static only)",
                check_mso_timebase_integrity_contract))
 
 
+def check_mso_tap_integrity_contract():
+    """Pin focused Scope Tap wiring; not proof of WPF, sync or continuity."""
+    paths = {
+        "guard": "OcsFFT_Solution/src/OcsFFT.Core/Signals/MsoTapSnapshotGuard.cs",
+        "window": "OcsFFT_Solution/src/OcsFFT.App/Views/MixedSignalWindow.xaml.cs",
+        "tests": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/MsoTapIntegrityTests.cs",
+        "suite": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTest.cs",
+        "runner": "tools/MsoTapIntegrityProbe/Program.cs",
+        "stub": "tools/MsoTapIntegrityProbe/WindowStubs.template",
+        "extractor": "tools/MsoTapIntegrityProbe/check_window_stubs.py",
+    }
+    source, problems = {}, []
+    for label, path in paths.items():
+        try:
+            source[label] = read_text(os.path.join(ROOT, path)).decode("utf-8-sig")
+        except Exception as ex:
+            problems.append("MSO tap %s missing or unreadable: %s" % (label, ex))
+    if problems:
+        return problems
+    w = source["window"]
+    start = w.find("private static bool TrySnapshotScopeTap(")
+    end = w.find("// Single & Live MSO Acquisition", start)
+    snapshot = w[start:end] if start >= 0 and end > start else ""
+    start = w.find("private void RunCapturePass(")
+    end = w.find("private static uint[] UnpackGroupWords(", start)
+    capture = w[start:end] if start >= 0 and end > start else ""
+    required = {
+        "guard": (source["guard"], (
+            'if (slots.Length > MixedCapture.MaxAnalogChannels)',
+            'if (slots[c] == null || slots[c].Length == 0)',
+            'if (slots[c].Length != length)', 'selected = new double[last + 1][];',
+            'Array.Copy(slots, selected, selected.Length);')),
+        "snapshot": (snapshot, ('int chLimit = ScopeTapHub.Channels.Length;',
+            'if (chLimit > MixedCapture.MaxAnalogChannels)', 'var slots = new double[chLimit][];',
+            'slots[c] = trimmed;', 'slots[c] = buf;',
+            'MsoTapSnapshotGuard.TrySelect(slots, out analog, out refusal)')),
+        "acquisition": (capture, (
+            'if (onlyRefusal != null)', 'if (tapRefusal != null)',
+            'hasTap = TrySnapshotScopeTap(tapAsk, out freshTap, out freshFs, out freshTapRefusal);',
+            'tapAnalog = freshTap;', 'tapFs = freshFs;', 'if (freshTapRefusal != null)',
+            'tapAnalog = null;', 'tapFs = 0.0;', 'Scope Tap snapshot failed:',
+            'No new view was applied; any previous view remains.',
+            'fallbackNote + " [Scope Tap only; LA held:',
+            'Scope Tap timing and continuity unverified', 'relative alignment only')),
+        "tests": (source["tests"], ('mask < 16', 'CH2 cannot silently become CH1',
+            'unequal tap snapshot lengths are refused', 'more than four slot descriptors are refused')),
+        "suite": (source["suite"], ('MsoTapIntegrityTests.Run',)),
+        "runner": (source["runner"], ('"Capture & session"', 'msoChecks < 26',
+            'result.Failed != 0', 'CAP-M5 PASS', 'Could not isolate the test temporary directory.')),
+        "stub": (source["stub"], ('fresh sparse refusal keeps previous view',
+            'fresh empty plus board data', 'board error plus fresh empty tap',
+            'future hub with five slots', 'multiburst second-shot error')),
+        "extractor": (source["extractor"], ('private static bool TrySnapshotScopeTap(',
+            'private void RunCapturePass(', 'private static uint[] UnpackGroupWords(')),
+    }
+    for label, (text, pins) in required.items():
+        for pin in pins:
+            if pin not in text:
+                problems.append("MSO tap %s guard lost: %s" % (label, pin))
+    worker_start = capture.find('System.Threading.ThreadPool.QueueUserWorkItem(')
+    worker = capture[worker_start:] if worker_start >= 0 else ""
+    pins = ('catch (Exception ex)',
+        'hasTap = TrySnapshotScopeTap(tapAsk, out freshTap, out freshFs, out freshTapRefusal);',
+        'tapAnalog = freshTap;', 'tapFs = freshFs;', 'Dispatcher.BeginInvoke(',
+        'if (freshTapRefusal != null)', 'if (words == null && !hasTap)')
+    positions = [worker.find(pin) for pin in pins]
+    if min(positions) < 0 or positions != sorted(positions):
+        problems.append("MSO must refresh tap after board errors and refuse before applying a view")
+    if 'list.Add(' in snapshot or 'Math.Min(MixedCapture.MaxAnalogChannels, ScopeTapHub.Channels.Length)' in snapshot:
+        problems.append("MSO tap must not compact physical slots or silently discard extra slots")
+    return problems
+
+
+CHECKS.append(("MSO Scope Tap physical slots and refresh (static only)",
+               check_mso_tap_integrity_contract))
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

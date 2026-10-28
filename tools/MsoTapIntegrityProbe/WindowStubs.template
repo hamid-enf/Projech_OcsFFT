@@ -1,0 +1,311 @@
+// Synthetic dependencies surrounding real methods extracted from MixedSignalWindow.
+// These tests are not a WPF, dispatcher, real ring, serial or board test.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Threading;
+using Enf.OcsFFT.Core;
+using Enf.OcsFFT.Core.Devices;
+using Enf.OcsFFT.Core.Signals;
+using Enf.OcsFFT.Core.Units;
+
+internal sealed class Control { public int SelectedIndex; public object SelectedValue; public bool IsEnabled = true; public string Text = ""; public object Content; }
+internal sealed class FakeTimer { public bool Stopped; public void Stop() { Stopped = true; } }
+internal sealed class RoutedEventArgs { }
+internal enum MessageBoxButton { OK }
+internal enum MessageBoxImage { Error }
+internal static class MessageBox
+{
+    public static void Show(object owner, string message, string title, MessageBoxButton button, MessageBoxImage image) { }
+}
+internal sealed class ScopeTapRunHeader { public double SampleRateHz = 1000.0; }
+internal sealed class FakeRing
+{
+    public double[] Data;
+    public bool ThrowOnRead;
+    public int SnapshotLatest(double[] buffer)
+    {
+        if (ThrowOnRead) throw new InvalidOperationException("synthetic ring read failure");
+        if (Data == null) return 0;
+        int count = Math.Min(Data.Length, buffer.Length);
+        Array.Copy(Data, Data.Length - count, buffer, 0, count);
+        return count;
+    }
+}
+internal static class ScopeTapHub
+{
+    public static ScopeTapRunHeader Current;
+    public static FakeRing[] Channels;
+    public static void SetRows(params double[][] rows)
+    {
+        Current = new ScopeTapRunHeader();
+        Channels = new FakeRing[4];
+        for (int c = 0; c < Channels.Length; c++)
+            Channels[c] = new FakeRing { Data = c < rows.Length ? rows[c] : null };
+    }
+}
+internal sealed class FakeWorkbench
+{
+    public string Held;
+    public string DisabledReason(string instrument) { return Held; }
+}
+internal static class Workbench { public static FakeWorkbench Current = new FakeWorkbench(); }
+internal static class WorkbenchInstruments { public const string LogicAnalyzer = "LA"; }
+internal sealed class FakeSettings { public EnfBoardSettings EnfBoard = new EnfBoardSettings(); }
+internal sealed class App { public FakeSettings Config = new FakeSettings(); }
+internal static class Application { public static object Current = new App(); }
+internal static class BoardSession
+{
+    public static Enf.OcsFFT.Transport.EnfDevice Device;
+    public static Enf.OcsFFT.Transport.EnfDevice EnsureOpen(EnfBoardSettings link) { return Device; }
+}
+namespace Enf.OcsFFT.Transport
+{
+    internal sealed class EnfDevice
+    {
+        internal sealed class EnfLogicCapture { public ushort[] Words; public double ActualRateHz; }
+        public DeviceCapabilities Capabilities;
+        public Action OnCapture;
+        public bool ThrowOnCapture;
+        public int Captures;
+        public int MaxDepth = 16;
+        public int QueryLogicDepthMax(int groups) { return MaxDepth; }
+        public EnfLogicCapture CaptureRecord(int rateHz, int depth, int trigger, int edge, int timeout, int settle, int groups)
+        {
+            Captures++;
+            if (OnCapture != null) OnCapture();
+            if (ThrowOnCapture) throw new InvalidOperationException("synthetic board failure");
+            var words = new ushort[depth];
+            for (int i = 0; i < words.Length; i++) words[i] = (ushort)(i & 1);
+            return new EnfLogicCapture { Words = words, ActualRateHz = rateHz };
+        }
+    }
+}
+internal sealed class FakeDispatcher
+{
+    public readonly ManualResetEvent Done = new ManualResetEvent(false);
+    public Exception Error;
+    public void BeginInvoke(Action action)
+    {
+        try { action(); }
+        catch (Exception ex) { Error = ex; }
+        finally { Done.Set(); }
+    }
+}
+internal sealed class WindowHarness
+{
+    private const double DemoFs = 48000.0;
+    private const int MinCaptureSamples = 16;
+    private const int MaxCaptureSamples = 4000000;
+    public readonly Control SourceCombo = new Control();
+    public readonly Control StatusText = new Control();
+    public readonly Control CaptureButton = new Control();
+    public readonly Control LiveMsoButton = new Control();
+    public readonly FakeTimer _liveTimer = new FakeTimer();
+    public readonly FakeDispatcher Dispatcher = new FakeDispatcher();
+    public MixedCapture _capture;
+    public int _captureSegmentLen = 13;
+    public string _sourceNote = "previous note";
+    public bool _capturing;
+    public bool _liveActive;
+    public int RenderCount;
+    private bool TryParseDepth(double fs, out int depth) { depth = 16; return true; }
+    private double SelectedLaRateHz() { return 1000.0; }
+    private int ActiveHardwareGroupMask() { return LogicLaws.GroupH; }
+    private void OnOpenEnfcap(object sender, RoutedEventArgs e) { }
+    private void ApplyNewCapture(bool fit) { RenderCount++; StatusText.Text = _sourceNote; }
+    public void Run(bool live) { RunCapturePass(live); }
+    public bool Wait() { return Dispatcher.Done.WaitOne(5000) && Dispatcher.Error == null; }
+
+    %SNAPSHOT%
+    %CAPTURE%
+    %UNPACK%
+}
+internal static class Program
+{
+    private static int passed, failed;
+    private static void Check(bool value, string name)
+    {
+        if (value) passed++;
+        else { failed++; Console.WriteLine("FAIL " + name); }
+    }
+    private static double[] Row(double first, int count = 16)
+    {
+        var row = new double[count];
+        for (int i = 0; i < count; i++) row[i] = first + i;
+        return row;
+    }
+    private static WindowHarness NewWindow(int mode = 0)
+    {
+        ScopeTapHub.SetRows();
+        Workbench.Current.Held = null;
+        BoardSession.Device = new Enf.OcsFFT.Transport.EnfDevice();
+        var w = new WindowHarness();
+        w.SourceCombo.SelectedIndex = mode;
+        string note;
+        w._capture = MixedCapture.AlignStreams(new[] { Row(9000) }, 1000,
+            new uint[] { 0, 1, 0, 1 }, 1000, 1, 4, out note);
+        return w;
+    }
+    private static bool Preserved(WindowHarness w, MixedCapture previous)
+    {
+        return object.ReferenceEquals(previous, w._capture) && w.RenderCount == 0
+            && w._captureSegmentLen == 13 && w._sourceNote == "previous note";
+    }
+    private static bool Contains(string text, string part)
+    {
+        return text != null && text.IndexOf(part, StringComparison.OrdinalIgnoreCase) >= 0;
+    }
+    private static bool Unverified(WindowHarness w)
+    {
+        return Contains(w._sourceNote, "timing") && Contains(w._sourceNote, "continuity")
+            && Contains(w._sourceNote, "unverified");
+    }
+    private static void Main()
+    {
+        WindowHarness w; MixedCapture previous;
+
+        // Scope-only path preserves channel identity and identifies its comparator.
+        w = NewWindow(1); ScopeTapHub.SetRows(Row(100), Row(200)); w.Run(false);
+        Check(w.RenderCount == 1 && w._capture.AnalogChannelCount == 2
+            && w._capture.Analog[0][0] == 100 && w._capture.Analog[1][0] == 200,
+            "scope-only keeps CH1 and CH2 in physical order");
+        Check(Unverified(w) && Contains(w._sourceNote, "comparator"),
+            "scope-only reports unverified timing/continuity and synthetic comparator");
+        Check(BoardSession.Device.Captures == 0, "scope-only never starts board capture");
+
+        w = NewWindow(1); previous = w._capture; ScopeTapHub.SetRows(null, Row(200)); w.Run(true);
+        Check(Preserved(w, previous), "scope-only sparse CH2 keeps previous view on live tick");
+        Check(Contains(w.StatusText.Text, "CH1") && Contains(w.StatusText.Text, "sparse")
+            && Contains(w.StatusText.Text, "previous"), "sparse refusal names CH1 on live tick");
+
+        w = NewWindow(1); previous = w._capture; ScopeTapHub.SetRows(Row(100), Row(200, 4)); w.Run(true);
+        Check(Preserved(w, previous) && Contains(w.StatusText.Text, "length"),
+            "scope-only unequal lengths are refused on live tick");
+        w = NewWindow(1); previous = w._capture; ScopeTapHub.SetRows(); w.Run(false);
+        Check(Preserved(w, previous) && Contains(w.StatusText.Text, "no samples"),
+            "scope-only empty tap is a normal empty state");
+        w = NewWindow(1); previous = w._capture; ScopeTapHub.Current = null; w.Run(false);
+        Check(Preserved(w, previous) && Contains(w.StatusText.Text, "no samples"),
+            "scope-only missing run header is a normal empty state");
+        w = NewWindow(1); previous = w._capture; ScopeTapHub.SetRows(Row(100));
+        ScopeTapHub.Channels = new[] { new FakeRing { Data = Row(100) }, new FakeRing(),
+            new FakeRing(), new FakeRing(), new FakeRing { Data = Row(500) } };
+        w.Run(true);
+        Check(Preserved(w, previous) && Contains(w.StatusText.Text, "4") && Contains(w.StatusText.Text, "slots"),
+            "future hub with five slots is refused rather than silently dropping CH5");
+
+        // Even before starting board capture, an unrepresentable selection is refused.
+        w = NewWindow(); previous = w._capture; ScopeTapHub.SetRows(null, Row(200)); w.Run(true);
+        if (w._capturing || BoardSession.Device.Captures > 0)
+            if (!w.Wait()) throw new InvalidOperationException("unexpected initial sparse worker did not finish");
+        Check(Preserved(w, previous) && BoardSession.Device.Captures == 0 && !w._capturing,
+            "initial sparse tap cannot start board capture");
+        Check(Contains(w.StatusText.Text, "CH1") && Contains(w.StatusText.Text, "sparse"),
+            "board mode reports initial sparse channel on live tick");
+        w = NewWindow(); previous = w._capture; ScopeTapHub.SetRows(Row(100), Row(200, 4)); w.Run(false);
+        if (w._capturing || BoardSession.Device.Captures > 0)
+            if (!w.Wait()) throw new InvalidOperationException("unexpected unequal-row worker did not finish");
+        Check(Preserved(w, previous) && BoardSession.Device.Captures == 0
+            && Contains(w.StatusText.Text, "length"), "board mode refuses unequal initial rows");
+
+        // LA held: synthetic digital comparator provenance must not disappear.
+        w = NewWindow(); ScopeTapHub.SetRows(Row(100)); Workbench.Current.Held = "busy elsewhere"; w.Run(false);
+        Check(w.RenderCount == 1 && w._capture.Analog[0][0] == 100
+            && BoardSession.Device.Captures == 0, "LA-held uses tap only");
+        Check(Unverified(w) && Contains(w._sourceNote, "LA held") && Contains(w._sourceNote, "comparator"),
+            "LA-held reports uncertainty and comparator provenance");
+        w = NewWindow(); previous = w._capture; ScopeTapHub.SetRows(null, Row(200));
+        Workbench.Current.Held = "busy elsewhere"; w.Run(true);
+        Check(Preserved(w, previous) && Contains(w.StatusText.Text, "sparse"),
+            "LA-held refuses sparse selection even during live");
+
+        // Change the tap while the fake board is capturing. Only the later
+        // snapshot may supply the resulting analog rows.
+        w = NewWindow(); ScopeTapHub.SetRows(Row(100));
+        BoardSession.Device.OnCapture = delegate { ScopeTapHub.SetRows(Row(300), Row(400)); };
+        w.Run(false); Check(w.Wait(), "mixed fresh snapshot worker completes");
+        Check(w.RenderCount == 1 && w._capture.AnalogChannelCount == 2
+            && w._capture.Analog[0][0] == 300 && w._capture.Analog[1][0] == 400,
+            "mixed result uses fresh physical CH1 and CH2, not initial data");
+        Check(Unverified(w) && Contains(w._sourceNote, "relative alignment only"),
+            "mixed result reports relative-only alignment and unverified continuity");
+        Check(w.CaptureButton.IsEnabled && !w._capturing, "mixed worker restores capture control");
+
+        w = NewWindow(); previous = w._capture; ScopeTapHub.SetRows(Row(100)); w._liveActive = true;
+        BoardSession.Device.OnCapture = delegate { ScopeTapHub.SetRows(null, Row(400)); };
+        w.Run(true); Check(w.Wait(), "fresh sparse worker completes");
+        Check(Preserved(w, previous) && Contains(w.StatusText.Text, "CH1")
+            && Contains(w.StatusText.Text, "sparse") && Contains(w.StatusText.Text, "previous"),
+            "fresh sparse refusal keeps previous view instead of reusing stale CH1");
+        Check(w.CaptureButton.IsEnabled && !w._capturing && w._liveActive && !w._liveTimer.Stopped,
+            "fresh sparse refusal restores capture control without stopping live");
+
+        w = NewWindow(); previous = w._capture; ScopeTapHub.SetRows(Row(100));
+        BoardSession.Device.OnCapture = delegate { ScopeTapHub.SetRows(Row(300), Row(400, 4)); };
+        w.Run(true); Check(w.Wait(), "fresh unequal worker completes");
+        Check(Preserved(w, previous) && Contains(w.StatusText.Text, "length"),
+            "fresh unequal refusal keeps previous view");
+
+        w = NewWindow(); previous = w._capture; ScopeTapHub.SetRows(Row(100));
+        BoardSession.Device.OnCapture = delegate { ScopeTapHub.SetRows(); };
+        w.Run(false); Check(w.Wait(), "fresh empty worker completes");
+        Check(!object.ReferenceEquals(previous, w._capture) && w.RenderCount == 1
+            && w._capture.Analog[0][0] != 100 && Contains(w._sourceNote, "scope tap idle"),
+            "fresh empty plus board data uses labeled digital monitor, not stale analog");
+        Check(w._capture.LaneCount == 7 && w.CaptureButton.IsEnabled,
+            "fresh empty digital result keeps current Port H profile");
+
+        w = NewWindow(); ScopeTapHub.Channels = new[] { new FakeRing(), new FakeRing() };
+        w.Run(false); Check(w.Wait(), "two-slot empty tap worker completes");
+        Check(w.RenderCount == 1 && Contains(w._sourceNote, "CH1..CH2") && !Contains(w._sourceNote, "CH4"),
+            "digital-only tip uses actual hub slot count");
+
+        w = NewWindow(); previous = w._capture; ScopeTapHub.SetRows(Row(100)); w._liveActive = true;
+        BoardSession.Device.OnCapture = delegate { ScopeTapHub.SetRows(); };
+        BoardSession.Device.ThrowOnCapture = true;
+        w.Run(true); Check(w.Wait(), "board error plus empty tap worker completes");
+        Check(Preserved(w, previous) && Contains(w.StatusText.Text, "Scope Tap is idle"),
+            "board error plus fresh empty tap does not display stale analog");
+        Check(w.CaptureButton.IsEnabled && !w._capturing && !w._liveActive && w._liveTimer.Stopped,
+            "board error with no data restores control and stops live");
+
+        w = NewWindow(); ScopeTapHub.SetRows(Row(100));
+        BoardSession.Device.OnCapture = delegate { ScopeTapHub.SetRows(Row(300)); };
+        BoardSession.Device.ThrowOnCapture = true;
+        w.Run(false); Check(w.Wait(), "board error plus fresh valid tap worker completes");
+        Check(w.RenderCount == 1 && w._capture.Analog[0][0] == 300
+            && Contains(w._sourceNote, "board LA skipped") && Unverified(w),
+            "board error uses fresh tap with board failure and uncertainty disclosed");
+
+        w = NewWindow(); previous = w._capture; ScopeTapHub.SetRows(Row(100));
+        BoardSession.Device.OnCapture = delegate { ScopeTapHub.Channels[0].ThrowOnRead = true; };
+        w.Run(false); Check(w.Wait(), "fresh read failure worker completes");
+        Check(Preserved(w, previous) && Contains(w.StatusText.Text, "snapshot failed")
+            && Contains(w.StatusText.Text, "previous"), "fresh read failure cannot revive stale analog");
+
+        w = NewWindow(); ScopeTapHub.SetRows();
+        BoardSession.Device.OnCapture = delegate { ScopeTapHub.SetRows(Row(300)); };
+        w.Run(false); Check(w.Wait(), "initially empty then fresh valid worker completes");
+        Check(w.RenderCount == 1 && w._capture.Analog[0][0] == 300 && Unverified(w),
+            "fresh valid tap can appear during board capture");
+
+        w = NewWindow(); ScopeTapHub.SetRows(Row(100)); BoardSession.Device.MaxDepth = 8;
+        BoardSession.Device.OnCapture = delegate { ScopeTapHub.SetRows(Row(300)); };
+        w.Run(false); Check(w.Wait(), "multiburst success worker completes");
+        Check(BoardSession.Device.Captures == 2 && w._captureSegmentLen == 8
+            && w._capture.Analog[0][0] == 300 && Contains(w._sourceNote, "Multi-Burst") && Unverified(w),
+            "multiburst success uses fresh tap with seam and uncertainty labels");
+
+        w = NewWindow(); previous = w._capture; ScopeTapHub.SetRows(Row(100)); BoardSession.Device.MaxDepth = 8;
+        BoardSession.Device.OnCapture = delegate {
+            if (BoardSession.Device.Captures == 2) { ScopeTapHub.SetRows(); BoardSession.Device.ThrowOnCapture = true; }
+        };
+        w.Run(false); Check(w.Wait(), "multiburst error worker completes");
+        Check(BoardSession.Device.Captures == 2 && Preserved(w, previous),
+            "multiburst second-shot error plus empty fresh tap preserves prior view");
+
+        Console.WriteLine("CAP-M5 extracted acquisition stub: " + passed + " passed, " + failed + " failed");
+        if (failed != 0) Environment.Exit(1);
+    }
+}

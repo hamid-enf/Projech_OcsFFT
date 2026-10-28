@@ -5,6 +5,17 @@ concern synthetic/file replay and metadata; they do not establish that a real
 board or transport reports every acquisition loss. Keep SciChart until the
 phase gate is actually met.
 
+## CAP-M5 follow-up: bounded Scope Tap slot identity
+
+The current hub has two physical analog rings. MSO now refuses sparse or
+unequal snapshot rows and refreshes after a board attempt even on errors; a
+fresh empty/refused tap cannot silently revive the initial rows. Synthetic
+Capture **626/0**, extracted fake-control handlers **42/0** and actual hub
+rings with synthetic feeds **13/0** are not WPF, Windows or board acceptance.
+Equal lengths are not generation or sync proof; a header rate can change over
+old ring samples. The current short test is [`CAP-M5`](TEST_QUEUE.md); details
+[`MSO_SCOPE_TAP_INTEGRITY_2026-10-28.md`](MSO_SCOPE_TAP_INTEGRITY_2026-10-28.md).
+
 ## CAP-M4 follow-up: bounded MSO time grid
 
 Equal-rate samples now keep their indices, unequal binary-double rates use a
@@ -14,7 +25,7 @@ Synthetic Capture **600/0** with 54 CAP-M4 checks and fake-window handlers
 **65/0** are not Windows/WPF/board validation; actual sync, reported/unreported
 seams, physical origin and Live atomic snapshotting remain open. Details:
 [`MSO_TIMEBASE_INTEGRITY_2026-10-28.md`](MSO_TIMEBASE_INTEGRITY_2026-10-28.md);
-the current one-command test is [`CAP-M4`](TEST_QUEUE.md).
+the historical one-command test is [`CAP-M4`](TEST_QUEUE.md).
 
 ## CAP-M3 follow-up: bounded MSO numerical checks
 

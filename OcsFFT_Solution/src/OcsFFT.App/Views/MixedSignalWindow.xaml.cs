@@ -2526,15 +2526,22 @@ namespace Enf.OcsFFT.App.Views
             return true;
         }
 
-        private static bool TrySnapshotScopeTap(int maxSamples, out double[][] analog, out double sampleRateHz)
+        private static bool TrySnapshotScopeTap(int maxSamples, out double[][] analog, out double sampleRateHz,
+            out string refusal)
         {
             analog = null;
             sampleRateHz = 0.0;
+            refusal = null;
             ScopeTapRunHeader header = ScopeTapHub.Current;
             if (header == null || !(header.SampleRateHz > 0)) return false;
 
-            var list = new List<double[]>();
-            int chLimit = Math.Min(MixedCapture.MaxAnalogChannels, ScopeTapHub.Channels.Length);
+            // Keep each physical channel at its original slot. MixedCapture
+            // currently cannot represent gaps between analog channel numbers.
+            int chLimit = ScopeTapHub.Channels.Length;
+            var slots = new double[chLimit][];
+            // Do not silently ignore a future hub with more physical slots.
+            if (chLimit > MixedCapture.MaxAnalogChannels)
+                return MsoTapSnapshotGuard.TrySelect(slots, out analog, out refusal);
             for (int c = 0; c < chLimit; c++)
             {
                 var buf = new double[maxSamples];
@@ -2545,16 +2552,15 @@ namespace Enf.OcsFFT.App.Views
                     {
                         var trimmed = new double[got];
                         Array.Copy(buf, 0, trimmed, 0, got);
-                        list.Add(trimmed);
+                        slots[c] = trimmed;
                     }
                     else
                     {
-                        list.Add(buf);
+                        slots[c] = buf;
                     }
                 }
             }
-            if (list.Count == 0) return false;
-            analog = list.ToArray();
+            if (!MsoTapSnapshotGuard.TrySelect(slots, out analog, out refusal)) return false;
             sampleRateHz = header.SampleRateHz;
             return true;
         }
@@ -2643,16 +2649,19 @@ namespace Enf.OcsFFT.App.Views
                 if (!TryParseDepth(refTapFs, out tapDepth)) return;
                 double[][] onlyTap;
                 double onlyFs;
-                if (!TrySnapshotScopeTap(tapDepth, out onlyTap, out onlyFs))
+                string onlyRefusal;
+                if (!TrySnapshotScopeTap(tapDepth, out onlyTap, out onlyFs, out onlyRefusal))
                 {
-                    if (!isLiveTick)
+                    if (onlyRefusal != null)
+                        StatusText.Text = onlyRefusal + " No new view was applied; any previous view remains.";
+                    else if (!isLiveTick)
                         StatusText.Text = "Scope Tap has no samples yet — start a run in Oscilloscope, or pick Board LA / .enfcap / Demo.";
                     return;
                 }
                 string note;
                 _capture = MixedCapture.AlignStreams(onlyTap, onlyFs, null, 0.0, 0, tapDepth, out note);
                 _captureSegmentLen = 0;
-                _sourceNote = note;
+                _sourceNote = note + " [Scope Tap timing and continuity unverified]";
                 ApplyNewCapture(!isLiveTick);
                 return;
             }
@@ -2671,7 +2680,13 @@ namespace Enf.OcsFFT.App.Views
             }
             double[][] tapAnalog;
             double tapFs;
-            bool hasTap = TrySnapshotScopeTap(tapAsk, out tapAnalog, out tapFs);
+            string tapRefusal;
+            bool hasTap = TrySnapshotScopeTap(tapAsk, out tapAnalog, out tapFs, out tapRefusal);
+            if (tapRefusal != null)
+            {
+                StatusText.Text = tapRefusal + " No new view was applied; any previous view remains.";
+                return;
+            }
 
             string held = Workbench.Current.DisabledReason(WorkbenchInstruments.LogicAnalyzer);
             if (held != null)
@@ -2681,7 +2696,8 @@ namespace Enf.OcsFFT.App.Views
                     string fallbackNote;
                     _capture = MixedCapture.AlignStreams(tapAnalog, tapFs, null, 0.0, 0, tapAsk, out fallbackNote);
                     _captureSegmentLen = 0;
-                    _sourceNote = "Scope Tap only (LA held: " + held + ")";
+                    _sourceNote = fallbackNote + " [Scope Tap only; LA held: " + held
+                        + "; timing and continuity unverified]";
                     ApplyNewCapture(!isLiveTick);
                 }
                 else if (!isLiveTick)
@@ -2713,6 +2729,7 @@ namespace Enf.OcsFFT.App.Views
                 int capturedLaneExtent = 0;
                 bool capturedOnStm32 = false;
                 string boardErr = null;
+                string freshTapRefusal = null;
                 try
                 {
                     Enf.OcsFFT.Transport.EnfDevice board = BoardSession.Device ?? BoardSession.EnsureOpen(link);
@@ -2763,29 +2780,40 @@ namespace Enf.OcsFFT.App.Views
                         }
                         if (totalWords.Count > 0) words = totalWords.ToArray();
                     }
-
-                    // Always re-snapshot ScopeTapHub right at the end of capture so analog & digital span the same newest window
-                    if (burstCount >= 1)
-                    {
-                        double[][] freshTap;
-                        double freshFs;
-                        if (TrySnapshotScopeTap(tapAsk, out freshTap, out freshFs))
-                        {
-                            tapAnalog = freshTap;
-                            tapFs = freshFs;
-                            hasTap = true;
-                        }
-                    }
                 }
                 catch (Exception ex)
                 {
                     boardErr = ex.Message;
                 }
 
+                // Discard the earlier tap regardless of whether the board
+                // succeeded. A fresh snapshot is not proof of sync, but an
+                // empty/refused fresh snapshot must not revive stale rows.
+                try
+                {
+                    double[][] freshTap;
+                    double freshFs;
+                    hasTap = TrySnapshotScopeTap(tapAsk, out freshTap, out freshFs, out freshTapRefusal);
+                    tapAnalog = freshTap;
+                    tapFs = freshFs;
+                }
+                catch (Exception ex)
+                {
+                    hasTap = false;
+                    tapAnalog = null;
+                    tapFs = 0.0;
+                    freshTapRefusal = "Scope Tap snapshot failed: " + ex.Message;
+                }
+
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
                     _capturing = false;
                     CaptureButton.IsEnabled = true;
+                    if (freshTapRefusal != null)
+                    {
+                        StatusText.Text = freshTapRefusal + " No new view was applied; any previous view remains.";
+                        return;
+                    }
                     if (words == null && !hasTap)
                     {
                         if (_liveActive)
@@ -2813,10 +2841,12 @@ namespace Enf.OcsFFT.App.Views
                                 ? (" [Deep Host Multi-Burst: " + burstCount + " bursts \u00d7 " + segLen.ToString("N0", CultureInfo.InvariantCulture) + " samples]")
                                 : (capturedOnStm32 ? " [7-Pin Port H 1-Byte 65.5k DMA]"
                                     : " [" + capturedLaneExtent.ToString(CultureInfo.InvariantCulture) + " advertised digital lanes]"));
-                        string tapHint = hasTap ? "" : " · [Tip: Start Oscilloscope to feed Analog CH1..CH4 via Scope Tap]";
+                        string tapHint = hasTap ? "" : " · [Tip: Start Oscilloscope to feed Analog CH1..CH"
+                            + ScopeTapHub.Channels.Length.ToString(CultureInfo.InvariantCulture) + " via Scope Tap]";
                         _sourceNote = (boardErr != null
                             ? (alignNote + " [board LA skipped: " + boardErr + "]")
-                            : alignNote) + depthProvenance + tapHint;
+                            : alignNote) + depthProvenance + tapHint
+                            + (hasTap ? " [relative alignment only; Scope Tap timing and continuity unverified]" : "");
                         ApplyNewCapture(!isLiveTick);
                     }
                     catch (Exception ex)

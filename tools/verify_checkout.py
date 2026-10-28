@@ -31,6 +31,18 @@ DEFAULT_ROOT = os.path.dirname(HERE)
 
 # (round, what the marker proves, path, needle that must be PRESENT, needle that must be ABSENT)
 MARKERS = [
+    ("CAP-M5", "MSO tap refuses sparse physical channel slots",
+     "OcsFFT_Solution/src/OcsFFT.Core/Signals/MsoTapSnapshotGuard.cs",
+     "the MSO view cannot represent sparse channels.", None),
+    ("CAP-M5", "MSO tap refuses mismatched snapshot lengths",
+     "OcsFFT_Solution/src/OcsFFT.Core/Signals/MsoTapSnapshotGuard.cs",
+     "Scope Tap channel snapshot lengths differ", None),
+    ("CAP-M5", "MSO refreshes the tap after the board attempt",
+     "OcsFFT_Solution/src/OcsFFT.App/Views/MixedSignalWindow.xaml.cs",
+     "hasTap = TrySnapshotScopeTap(tapAsk, out freshTap, out freshFs, out freshTapRefusal);", None),
+    ("CAP-M5", "the focused MSO tap checks are registered",
+     "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTest.cs",
+     "MsoTapIntegrityTests.Run", None),
     ("CAP-M4", "MSO alignment preserves exact source-clock index boundaries",
      "OcsFFT_Solution/src/OcsFFT.Core/Signals/SampleGridRatio.cs",
      "BigInteger.DivRem((BigInteger)tick * _numerator, _denominator, out remainder)", None),
