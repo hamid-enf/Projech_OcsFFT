@@ -59,6 +59,10 @@ namespace Enf.OcsFFT.App.Services
         private long _msoLastSubscriptionEpoch;
         private ScopeTapRunHeader _msoLastFeedHeader;
         private object _msoLastWindowId;
+        // A channel-local mutation stamp, protected by _gate. It covers data,
+        // gaps, clears and metadata-only invalidation, including empty rings.
+        // Never reset it on a run change. This is not a hardware timestamp.
+        private long _msoSnapshotVersion;
 
         /// <summary>Total samples fed since the run started (the reader's cursor base).</summary>
         public long Written
@@ -118,6 +122,7 @@ namespace Enf.OcsFFT.App.Services
         {
             lock (_gate)
             {
+                unchecked { _msoSnapshotVersion++; }
                 _ring.RemoveHead(int.MaxValue);
                 _written = 0;
                 _msoRingRunId = runId;
@@ -196,6 +201,7 @@ namespace Enf.OcsFFT.App.Services
             {
                 if (expected != null && (expected.RunId != _msoRingRunId
                     || !ScopeTapHub.IsFeedStillActive(expected))) return false;
+                unchecked { _msoSnapshotVersion++; }
                 _wireGapSeq++;
                 if (_wireGaps.Count > 0 && _wireGaps[_wireGaps.Count - 1].FedAt == _written)
                 {
@@ -298,6 +304,9 @@ namespace Enf.OcsFFT.App.Services
                 // its own MSO epoch; legacy readers still retain the ring.
                 long subscriptionEpoch = observedSubscriptionEpoch.HasValue
                     ? observedSubscriptionEpoch.Value : ScopeTapHub.MsoSubscriptionEpoch;
+                // Advance before the first mutation, so even an exceptional
+                // partial write cannot retain a previously validated stamp.
+                unchecked { _msoSnapshotVersion++; }
                 if (_msoLastSubscriptionEpoch != subscriptionEpoch
                     || !SameMsoIdentity(_msoLastFeedHeader, header)
                     || !SameObservedFrontEnd(_frontEnd, frontEnd))
@@ -327,6 +336,7 @@ namespace Enf.OcsFFT.App.Services
                     || !ScopeTapHub.IsFeedStillActive(header)
                     || !SameMsoIdentity(header, ScopeTapHub.Current)
                     || observedSubscriptionEpoch != ScopeTapHub.MsoSubscriptionEpoch) return false;
+                unchecked { _msoSnapshotVersion++; }
                 _msoEpochStart = _written;
                 // Keep the captured epoch, even if a new subscriber arrives
                 // after the check: a retired marker must never relabel itself.
@@ -472,13 +482,26 @@ namespace Enf.OcsFFT.App.Services
         public int SnapshotLatestForMso(double[] dest, ScopeTapRunHeader expected,
             out long endWritten, out bool identityMismatch, out object windowId)
         {
+            long ignored;
+            return SnapshotLatestForMso(dest, expected, out endWritten, out identityMismatch,
+                out windowId, out ignored);
+        }
+
+        /// <summary>Copy one channel and capture its mutation stamp under the
+        /// same lock. The stamp is meaningful only for post-validation against
+        /// this channel; it does not identify a common physical capture.</summary>
+        public int SnapshotLatestForMso(double[] dest, ScopeTapRunHeader expected,
+            out long endWritten, out bool identityMismatch, out object windowId, out long snapshotVersion)
+        {
             endWritten = 0;
             identityMismatch = false;
             windowId = null;
+            snapshotVersion = 0;
             if (dest == null || dest.Length == 0) return 0;
             lock (_gate)
             {
                 long entered = System.Diagnostics.Stopwatch.GetTimestamp();
+                snapshotVersion = _msoSnapshotVersion;
                 endWritten = _written;
                 long subscriptionEpoch = ScopeTapHub.MsoSubscriptionEpoch;
                 if (expected == null || _msoRingRunId != expected.RunId
@@ -523,6 +546,14 @@ namespace Enf.OcsFFT.App.Services
                 }
                 return taken;
             }
+        }
+
+        /// <summary>Whether a channel is unchanged since its stamped copy.
+        /// The caller also has to validate the shared header and subscriber
+        /// epoch; those are not governed by this channel's lock.</summary>
+        internal bool IsMsoSnapshotCurrent(long snapshotVersion)
+        {
+            lock (_gate) { return _msoSnapshotVersion == snapshotVersion; }
         }
 
         private int SnapshotLatestLocked(double[] dest)

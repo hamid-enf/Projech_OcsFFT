@@ -1,3 +1,38 @@
+        // CAP-M24..M28: synthetic hooks bracket real Scope-only planning and
+        // alignment; no WPF dispatcher or real board is involved.
+        w = NewWindow(1); previous = w._capture; ScopeTapHub.SetRows(Row(100, 64));
+        w.DepthModeCombo.SelectedIndex = MsoDepthPlanner.Seconds; w.DepthBox.Text = "0.016";
+        w.BeforeScopeDepth = delegate { ScopeTapHub.Current = new ScopeTapRunHeader { SampleRateHz = 2000 }; };
+        w.Run(false);
+        Check(Preserved(w, previous) && Contains(w.StatusText.Text, "header") && Contains(w.StatusText.Text, "planning"),
+            "CAP-M27 scope-only duration cannot use an old rate with a new header");
+
+        w = NewWindow(1); previous = w._capture; ScopeTapHub.SetRows(Row(100));
+        w.BeforeScopeAlignment = delegate { ScopeTapHub.Current = new ScopeTapRunHeader { SampleRateHz = 2000 }; };
+        w.Run(false);
+        Check(Preserved(w, previous) && Contains(w.StatusText.Text, "header") && Contains(w.StatusText.Text, "publication"),
+            "CAP-M27 scope-only header change before alignment preserves the previous view");
+
+        w = NewWindow(1); previous = w._capture; ScopeTapHub.SetRows(Row(100), Row(200));
+        ScopeTapHub.Channels[0].BeforeRead = delegate { ScopeTapHub.Channels[0].SnapshotVersion++; };
+        w.Run(false);
+        Check(Preserved(w, previous) && Contains(w.StatusText.Text, "channel state changed"),
+            "CAP-M25 channel mutation refuses the Scope-only view and keeps the previous view");
+
+        w = NewWindow(1); previous = w._capture; ScopeTapHub.SetRows(Row(100), Row(200));
+        ScopeTapHub.Channels[1].BeforeRead = delegate { ScopeTapHub.MsoSubscriptionEpoch++; };
+        w.Run(false);
+        Check(Preserved(w, previous) && Contains(w.StatusText.Text, "subscription changed"),
+            "CAP-M26 subscription change preserves the Scope-only view");
+
+        w = NewWindow(); previous = w._capture; ScopeTapHub.SetRows(Row(100));
+        BoardSession.Device.OnCapture = delegate {
+            ScopeTapHub.Channels[0].BeforeRead = delegate { ScopeTapHub.Channels[0].SnapshotVersion++; };
+        };
+        w.Run(false); Check(w.Wait(), "CAP-M25 changed-channel board worker completes");
+        Check(Preserved(w, previous) && Contains(w.StatusText.Text, "channel state changed"),
+            "CAP-M25 fresh-snapshot refusal preserves the prior view after the board worker");
+
         // CAP-M9..M13: actual extracted window methods, fake controls/board.
         // These checks do not run WPF or establish physical synchronization.
         w = NewWindow(); ScopeTapHub.SetRows(Row(100, 100));

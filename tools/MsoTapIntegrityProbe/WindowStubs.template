@@ -27,6 +27,7 @@ internal sealed class FakeRing
     public bool IdentityMismatch;
     public long? EndOverride;
     public object WindowId;
+    public long SnapshotVersion;
     public Action BeforeRead;
     public int LastRequestSize;
     public int SnapshotLatest(double[] buffer)
@@ -48,15 +49,24 @@ internal sealed class FakeRing
     public int SnapshotLatestForMso(double[] buffer, ScopeTapRunHeader expected,
         out long endWritten, out bool identityMismatch, out object windowId)
     {
+        long ignored;
+        return SnapshotLatestForMso(buffer, expected, out endWritten, out identityMismatch, out windowId, out ignored);
+    }
+    public int SnapshotLatestForMso(double[] buffer, ScopeTapRunHeader expected,
+        out long endWritten, out bool identityMismatch, out object windowId, out long snapshotVersion)
+    {
+        snapshotVersion = SnapshotVersion;
         endWritten = EndOverride.HasValue ? EndOverride.Value : (Data == null ? 0 : Data.Length);
         identityMismatch = IdentityMismatch;
         windowId = WindowId;
         return identityMismatch ? 0 : SnapshotLatest(buffer);
     }
+    public bool IsMsoSnapshotCurrent(long version) { return SnapshotVersion == version; }
 }
 internal static class ScopeTapHub
 {
     public static ScopeTapRunHeader Current;
+    public static long MsoSubscriptionEpoch;
     public static FakeRing[] Channels;
     public static void SetRows(params double[][] rows)
     {

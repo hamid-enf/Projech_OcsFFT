@@ -43021,7 +43021,7 @@ def check_scope_front_end_observation_contract():
             complete, "observed = null;", "(started & 1L) != 0", "SnapshotFrontEnd()",
             "if (started != Interlocked.Read(ref _frontEndRevision)) return false;", "observed = candidate;"):
             problems.append("front-end observation must reject in-progress or overlapping writes around the snapshot")
-        snap = module.extract(hub, "public int SnapshotLatestForMso(double[] dest, ScopeTapRunHeader expected,\n            out long endWritten, out bool identityMismatch, out object windowId)")
+        snap = module.extract(hub, "public int SnapshotLatestForMso(double[] dest, ScopeTapRunHeader expected,\n            out long endWritten, out bool identityMismatch, out object windowId, out long snapshotVersion)")
         unknown = snap.find("if (_written > 0 && _frontEnd == null)")
         if unknown < 0 or not ordered(snap[unknown:], "if (_written > 0 && _frontEnd == null)",
                        "identityMismatch = true;", "return 0;", "long minimumStart = _msoEpochStart;"):
@@ -43134,6 +43134,124 @@ def check_scope_compatibility_census_roots():
 
 CHECKS.append(("Scope Tap compatibility roots and transitive census regressions",
                check_scope_compatibility_census_roots))
+
+
+def check_mso_coherent_snapshot_contract():
+    """Pin software snapshot wiring; this is not a hardware or race proof."""
+    import importlib.util
+    problems = []
+    try:
+        def load(path, name):
+            spec = importlib.util.spec_from_file_location(name, path)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            return module
+        extract = load(os.path.join(ROOT, "tools", "CaptureGapProbe", "check_scope_stub.py"),
+                       "coherent_snapshot_extract").extract_method
+        generator = load(os.path.join(ROOT, "tools", "MsoFreshCaptureProbe", "check_snapshot_coherence.py"),
+                         "coherent_snapshot_fixture")
+        window_generator = load(os.path.join(ROOT, "tools", "MsoFreshCaptureProbe", "check_window_runner.py"),
+                                "coherent_window_fixture")
+        hub = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Services", "ScopeTapHub.cs")).decode("utf-8-sig")
+        window = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "MixedSignalWindow.xaml.cs")).decode("utf-8-sig")
+        runner = read_text(os.path.join(ROOT, "tools", "MsoFreshCaptureProbe", "Program.cs")).decode("utf-8-sig")
+        cases = read_text(os.path.join(ROOT, "tools", "MsoFreshCaptureProbe", "SnapshotCoherence.template")).decode("utf-8-sig")
+        revisions = read_text(os.path.join(ROOT, "tools", "MsoFreshCaptureProbe", "SnapshotRevisionChecks.cs")).decode("utf-8-sig")
+        ui_cases = read_text(os.path.join(ROOT, "tools", "MsoFreshCaptureProbe", "WindowCases.template")).decode("utf-8-sig")
+
+        def ordered(body, *tokens):
+            positions = [body.find(token) for token in tokens]
+            return min(positions) >= 0 and positions == sorted(positions)
+
+        advance = "unchecked { _msoSnapshotVersion++; }"
+        rules = (
+            ("clear", "internal void Clear(long runId)", ("lock (_gate)", advance, "_ring.RemoveHead(")),
+            ("gap", "internal bool NoteGapStamped(", ("lock (_gate)", "|| !ScopeTapHub.IsFeedStillActive(expected))) return false;", advance, "_wireGapSeq++;")),
+            ("feed", "internal bool CopyInStamped(", ("lock (_gate)", "|| !ScopeTapHub.IsFeedStillActive(header))) return false;", advance, "_msoEpochStart = _written;", "_ring.AddRange(chunk);")),
+            ("marker", "internal bool MarkFrontEndUnverifiedStamped(", ("lock (_gate)", "observedSubscriptionEpoch != ScopeTapHub.MsoSubscriptionEpoch) return false;", advance, "_msoEpochStart = _written;", "_frontEnd = null;")),
+        )
+        for label, signature, tokens in rules:
+            body = extract(hub, signature)
+            if body.count(advance) != 1 or not ordered(body, *tokens):
+                problems.append("MSO %s must advance the version under the channel gate before mutation" % label)
+        if hub.count(advance) != len(rules) or re.search(r"\b_msoSnapshotVersion\s*=(?!=)", hub):
+            problems.append("MSO channel version must not reset on a new run or skip a covered mutation")
+        copied = extract(hub, "public int SnapshotLatestForMso(double[] dest, ScopeTapRunHeader expected,\n            out long endWritten, out bool identityMismatch, out object windowId, out long snapshotVersion)")
+        if not ordered(copied, "lock (_gate)", "snapshotVersion = _msoSnapshotVersion;",
+                       "SnapshotLatestLocked(dest, minimumStart)", "return taken;"):
+            problems.append("MSO copy must read the version under its channel gate")
+        current = extract(hub, "internal bool IsMsoSnapshotCurrent(long snapshotVersion)")
+        if not ordered(current, "lock (_gate)", "return _msoSnapshotVersion == snapshotVersion;"):
+            problems.append("MSO version validation must use the same channel gate")
+
+        snapshot = extract(window, "private static bool TrySnapshotScopeTap(")
+        copy_loop = snapshot.find("for (int c = 0; c < chLimit; c++)")
+        first_header = snapshot.find("if (!object.ReferenceEquals(header, ScopeTapHub.Current))")
+        first_epoch = snapshot.find("if (subscriptionEpoch != ScopeTapHub.MsoSubscriptionEpoch)")
+        validate = snapshot.find("if (!ScopeTapHub.Channels[c].IsMsoSnapshotCurrent(snapshotVersions[c]))")
+        last_header = snapshot.find("if (!object.ReferenceEquals(header, ScopeTapHub.Current))", first_header + 1)
+        last_epoch = snapshot.find("if (subscriptionEpoch != ScopeTapHub.MsoSubscriptionEpoch)", first_epoch + 1)
+        select = snapshot.find("MsoTapSnapshotGuard.TrySelect(slots, out analog, out refusal)", last_epoch)
+        if not (0 <= snapshot.find("long subscriptionEpoch = ScopeTapHub.MsoSubscriptionEpoch;") < copy_loop
+                < snapshot.find("out windowId, out snapshotVersions[c]);") < first_header < first_epoch
+                < validate < last_header < last_epoch < select):
+            problems.append("MSO must validate every stamped copy between two shared header/subscription checks")
+        second_loop = snapshot.rfind("for (int c = 0; c < chLimit; c++)", 0, validate)
+        validation_loop = extract(snapshot[second_loop:], "for (int c = 0; c < chLimit; c++)") if second_loop >= 0 else ""
+        if ("IsMsoSnapshotCurrent(snapshotVersions[c])" not in validation_loop
+                or "return false;" not in validation_loop or "slots[c]" in validation_loop):
+            problems.append("MSO must refuse changed slots including previously empty channels")
+        if snapshot.count("if (subscriptionEpoch != ScopeTapHub.MsoSubscriptionEpoch)") != 2:
+            problems.append("MSO must recheck the shared subscription epoch after validation")
+        if snapshot.count("if (!object.ReferenceEquals(header, ScopeTapHub.Current))") != 2:
+            problems.append("MSO must recheck the shared header after validation")
+
+        capture = extract(window, "private void RunCapturePass(")
+        only = extract(capture, "if (mode == 1)")
+        planning = only.find("if (!object.ReferenceEquals(tapHdr, ScopeTapHub.Current))")
+        publish = only.find("if (!object.ReferenceEquals(tapHdr, ScopeTapHub.Current))", planning + 1)
+        if not (capture.find("ScopeTapRunHeader tapHdr = ScopeTapHub.Current;") < capture.find("if (mode == 1)")
+                and only.find("TryParseDepth(refTapFs, out tapDepth)") < only.find("TrySnapshotScopeTap(tapDepth")
+                < planning < only.find("MsoLiveAlignmentGuard.TryAlign(") < publish < only.find("_capture = candidate;")):
+            problems.append("Scope-only duration and publication must still match the header used for planning")
+        if "No new view was applied; any previous view remains." not in only:
+            problems.append("Scope-only refusal must explain that the previous view remains")
+        for pin in ("SnapshotRevisionChecks.Run(out versionFailed)", "versionPassed < 22",
+                    "SnapshotCoherenceChecks.Run(out coherenceFailed)", "coherencePassed < 26",
+                    "SnapshotWindowFixture.WindowCasesRunner.Run(out windowFailed)", "windowPassed < 160",
+                    "CAP-M24..M28 PASS"):
+            if pin not in runner:
+                problems.append("focused runner must execute the new snapshot checks: " + pin)
+        for pin in ("equal copied positions cannot hide an intervening channel mutation",
+                    "metadata-only front-end invalidation during a copy is refused",
+                    "channels from different subscription epochs cannot be joined",
+                    "a subscription change during channel post-validation is refused",
+                    "an empty trailing slot that fills during the snapshot is revalidated",
+                    "a same-counter clear and replacement cannot revive the earlier copy"):
+            if pin not in cases:
+                problems.append("coordinated snapshot regression lost: " + pin)
+        for pin in ("a clear invalidates even an empty slot without resetting the version",
+                    "rejected empty feeds preserve the stamp", "subscriber transitions require an independent global epoch check"):
+            if pin not in revisions:
+                problems.append("channel-version regression lost: " + pin)
+        for pin in ("scope-only duration cannot use an old rate with a new header",
+                    "scope-only header change before alignment preserves the previous view",
+                    "fresh-snapshot refusal preserves the prior view after the board worker"):
+            if pin not in ui_cases:
+                problems.append("synthetic Scope-only/worker regression lost: " + pin)
+        recorded = read_text(os.path.join(ROOT, "tools", "MsoFreshCaptureProbe", "SnapshotCoherence.generated.cs")).decode("utf-8")
+        if recorded != generator.generated_source():
+            problems.append("checked-in snapshot fixture must match the extracted method and its test-only hooks")
+        window_recorded = read_text(os.path.join(ROOT, "tools", "MsoFreshCaptureProbe", "WindowChecks.generated.cs")).decode("utf-8")
+        if window_recorded != window_generator.generated_source():
+            problems.append("checked-in fake-window fixture must match the production methods and templates")
+    except Exception as ex:
+        problems.append("MSO snapshot static check failed: %r" % ex)
+    return problems
+
+
+CHECKS.append(("MSO optimistic channel-stamp and shared-epoch snapshot wiring (static only)",
+               check_mso_coherent_snapshot_contract))
 
 
 def main():

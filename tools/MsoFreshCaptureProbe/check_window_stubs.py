@@ -28,6 +28,17 @@ def generated_source(window_source=None):
     prior = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(prior)
     source = prior.generated_source(window_source)
+    # Test-only hooks force header changes after the initial header read and
+    # after the snapshot. They do not exist in the production window.
+    source = once(source, "    public readonly Control SourceCombo = new Control();",
+        "    public Action BeforeScopeDepth, BeforeScopeAlignment;\n"
+        "    public readonly Control SourceCombo = new Control();")
+    source = once(source, "                if (!TryParseDepth(refTapFs, out tapDepth)) return;",
+        "                if (BeforeScopeDepth != null) BeforeScopeDepth();\n"
+        "                if (!TryParseDepth(refTapFs, out tapDepth)) return;")
+    source = once(source, "                string note, numericRefusal;\n                MixedCapture candidate;",
+        "                if (BeforeScopeAlignment != null) BeforeScopeAlignment();\n"
+        "                string note, numericRefusal;\n                MixedCapture candidate;")
     source = once(source, "        public double? ReturnRate;",
         "        public double? ReturnRate;\n        public int[] ReturnWordsByCall;\n        public double[] ReturnRatesByCall;")
     source = once(source, "            var words = new ushort[ReturnWords >= 0 ? ReturnWords : depth];",

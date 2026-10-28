@@ -2511,6 +2511,8 @@ namespace Enf.OcsFFT.App.Views
             int snapshotCapacity = Math.Min(maxSamples, ScopeTapChannel.RingCapacity);
             long firstEnd = -1;
             bool differentEnds = false;
+            long subscriptionEpoch = ScopeTapHub.MsoSubscriptionEpoch;
+            var snapshotVersions = new long[chLimit];
             bool triggered = string.Equals(header.Mode, "triggered", StringComparison.Ordinal);
             object firstWindowId = null;
             for (int c = 0; c < chLimit; c++)
@@ -2520,7 +2522,7 @@ namespace Enf.OcsFFT.App.Views
                 bool identityMismatch;
                 object windowId;
                 int got = ScopeTapHub.Channels[c].SnapshotLatestForMso(buf, header,
-                    out endWritten, out identityMismatch, out windowId);
+                    out endWritten, out identityMismatch, out windowId, out snapshotVersions[c]);
                 if (identityMismatch)
                 {
                     refusal = "Scope Tap run or observed feed provenance changed or was unverified; wait for a consistent new capture.";
@@ -2557,6 +2559,35 @@ namespace Enf.OcsFFT.App.Views
             if (!object.ReferenceEquals(header, ScopeTapHub.Current))
             {
                 refusal = "Scope Tap header changed during snapshot; wait and retry.";
+                return false;
+            }
+            if (subscriptionEpoch != ScopeTapHub.MsoSubscriptionEpoch)
+            {
+                refusal = "Scope Tap subscription changed during snapshot; wait and retry.";
+                return false;
+            }
+            // Each channel is locked separately. Revalidate every slot,
+            // including empty ones, after all copies: this establishes a
+            // common instant at which the copied ring states coexisted.
+            // It is a conservative software observation, not a shared clock.
+            for (int c = 0; c < chLimit; c++)
+            {
+                if (!ScopeTapHub.Channels[c].IsMsoSnapshotCurrent(snapshotVersions[c]))
+                {
+                    refusal = "Scope Tap channel state changed during snapshot; wait and retry.";
+                    return false;
+                }
+            }
+            // Either global identity may change while the channel stamps are
+            // being checked. Recheck both after the last channel gate.
+            if (!object.ReferenceEquals(header, ScopeTapHub.Current))
+            {
+                refusal = "Scope Tap header changed during snapshot; wait and retry.";
+                return false;
+            }
+            if (subscriptionEpoch != ScopeTapHub.MsoSubscriptionEpoch)
+            {
+                refusal = "Scope Tap subscription changed during snapshot; wait and retry.";
                 return false;
             }
             if (!MsoTapSnapshotGuard.TrySelect(slots, out analog, out refusal)) return false;
@@ -2664,12 +2695,22 @@ namespace Enf.OcsFFT.App.Views
                         StatusText.Text = "Scope Tap has no samples yet — start a run in Oscilloscope, or pick Board LA / .enfcap / Demo.";
                     return;
                 }
+                if (!object.ReferenceEquals(tapHdr, ScopeTapHub.Current))
+                {
+                    StatusText.Text = "Scope Tap header changed while planning the snapshot. No new view was applied; any previous view remains.";
+                    return;
+                }
                 string note, numericRefusal;
                 MixedCapture candidate;
                 if (!MsoLiveAlignmentGuard.TryAlign(onlyTap, onlyFs, null, 0.0, 0, tapDepth,
                     out candidate, out note, out numericRefusal))
                 {
                     StatusText.Text = numericRefusal + " No new view was applied; any previous view remains.";
+                    return;
+                }
+                if (!object.ReferenceEquals(tapHdr, ScopeTapHub.Current))
+                {
+                    StatusText.Text = "Scope Tap header changed before publication. No new view was applied; any previous view remains.";
                     return;
                 }
                 _capture = candidate;
