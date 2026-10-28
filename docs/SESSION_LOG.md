@@ -9256,3 +9256,59 @@ Windows/board result. The only current card is CAP-M8 in `TEST_QUEUE.md`.
 Continue phases 1–4, keeping SciChart, the phase-5 gate, H-only current
 hardware and 16-line software/session storage; high-speed SPI is delegated.
 Details: `MSO_SINGLE_SHOT_SPAN_2026-10-28.md`.
+
+
+## Session — 2026-10-28 — CAP-M9..M13 continuous capture batch
+
+**Five bounded changes.** (M9) Replan the fresh single-shot tap request from
+returned board words, selected board rate and the current tap header with
+exact bounded ceiling, and disclose an unreported board rate. (M10) Stamp the
+ring run and the observed feed-header metadata epoch; discard old observed
+epochs, reject mismatches and recheck the header before publication. (M11)
+refuse unequal per-channel feed end counters. (M12) keep only the newest
+triggered feed window for MSO snapshots. (M13) reject variable-rate bursts,
+invalid/overlong or short non-final bursts and mixed multi-burst views that
+cannot represent seams; disclose actual completed/truncated digital-only
+bursts. No firmware, physical pins, file format, high-speed SPI or other
+consumers' `SnapshotLatest` behavior was changed.
+
+**Evidence so far.** Core **30 CAP-M9 checks / Capture 975/0** (162 cases
+skipped); one-command runner adds **14 actual hub checks using synthetic
+feeds**. Extracted production window with fake controls/board **129/23 →
+152/0**; actual hub with synthetic feeds **30/18 → 48/0**, and **25/25**
+repeated concurrent synthetic hub runs. Exact Python oracle **100000/100000**
+(seed 20261029); selected runtime mutants **16/16** detected by assertion
+and exit 1 after adding the missing Scope-only race test. Missing Core test
+registration fails closed; three parallel runners preserve a sentinel.
+CAP-A1/M1..M8 all passed their focused checks against Capture **975/0**;
+Scope **553/0**, FFT **661/0**, RF **103/0** with other cases skipped. SDK
+Python **29/29**, verification safety **2/2**. Direct net472-reference
+compilation Core/Transport/Licensing/runner **283/15/4/1**, actual hub,
+extracted handler with the real `int` rate shape, and combined runner with
+real Transport all type-checked. This is not MSBuild or Windows execution.
+The general firmware host and ASan/UBSan tests were each **271/271**; port
+stubs and ASan/UBSan each **187/187**; FFTA default and CMSIS each **27/27**.
+The non-frozen full static CLI reported **481/485**: a message contained an
+`unsafe` string, GPT-F05 and R63 used stale exact pins, and CAP-M2's export
+attempt marker was genuinely dropped on board error. The message and pins
+were corrected, the marker was restored and two failure-path fixtures exposed
+a subsequent null dereference (fixed). All four named guards now PASS;
+separate mutations of GPT-F05/R63 **4/4** were detected. The subsequent full
+CLI on a fingerprint-verified frozen tree passed **485/485**, exit 0. Only
+these documentation results were recorded afterward, and related guards reran.
+`verify_checkout.py` ran directly with CURRENT, exit 0. Do not infer
+Windows/WPF/board validation.
+
+**Limits and next.** Epoch is the header observed by the hub, not a token
+carried from the producer; old workers can still feed after a transition,
+front-end provenance and atomic multi-channel publication remain unproven.
+Equal feed counters do not establish common origin, continuity or physical
+synchronization. Triggered and burst handling are conservative; mixed
+multi-burst is deliberately unavailable and gaps remain of unknown duration.
+Real WPF/board performance and rate acceptance remain open. The current one
+command card is CAP-M9..M13 in `TEST_QUEUE.md`. Roughly 50 of the earlier
+estimated 55 future rounds remain, not a fixed count. Phases 1–4 and their
+Windows/full self-test, UI, board/firmware/metrology gate remain open; retain
+SciChart and the H-only current profile with 16-lane software storage. Phase 5
+has not started. High-speed SPI is delegated; USB and RTL conflicts unresolved.
+Details: `MSO_FRESH_EPOCH_BURSTS_2026-10-28.md`.

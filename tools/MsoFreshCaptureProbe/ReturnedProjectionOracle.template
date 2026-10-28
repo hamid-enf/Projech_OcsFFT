@@ -1,0 +1,24 @@
+using System;
+using System.Globalization;
+using Enf.OcsFFT.Core.Signals;
+
+// Line-oriented adapter for the independent Python integer-ratio oracle.
+internal static class ProjectionOracle
+{
+    private static void Main()
+    {
+        string line;
+        while ((line = Console.ReadLine()) != null)
+        {
+            string[] fields = line.Split(' ');
+            int words = int.Parse(fields[0], CultureInfo.InvariantCulture);
+            long digitalBits = unchecked((long)ulong.Parse(fields[1], NumberStyles.HexNumber, CultureInfo.InvariantCulture));
+            long analogBits = unchecked((long)ulong.Parse(fields[2], NumberStyles.HexNumber, CultureInfo.InvariantCulture));
+            int samples; bool capped; string reason;
+            bool ok = MsoDepthPlanner.TryPlanReturnedTapSamples(words,
+                BitConverter.Int64BitsToDouble(digitalBits), BitConverter.Int64BitsToDouble(analogBits),
+                out samples, out capped, out reason);
+            Console.WriteLine("R {0} {1} {2}", ok ? 1 : 0, samples, capped ? 1 : 0);
+        }
+    }
+}

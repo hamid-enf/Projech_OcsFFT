@@ -24,15 +24,26 @@ internal sealed class FakeRing
 {
     public double[] Data;
     public bool ThrowOnRead;
+    public bool IdentityMismatch;
+    public long? EndOverride;
+    public Action BeforeRead;
     public int LastRequestSize;
     public int SnapshotLatest(double[] buffer)
     {
         LastRequestSize = buffer.Length;
+        if (BeforeRead != null) BeforeRead();
         if (ThrowOnRead) throw new InvalidOperationException("synthetic ring read failure");
         if (Data == null) return 0;
         int count = Math.Min(Data.Length, buffer.Length);
         Array.Copy(Data, Data.Length - count, buffer, 0, count);
         return count;
+    }
+    public int SnapshotLatestForMso(double[] buffer, ScopeTapRunHeader expected,
+        out long endWritten, out bool identityMismatch)
+    {
+        endWritten = EndOverride.HasValue ? EndOverride.Value : (Data == null ? 0 : Data.Length);
+        identityMismatch = IdentityMismatch;
+        return identityMismatch ? 0 : SnapshotLatest(buffer);
     }
 }
 internal static class ScopeTapHub
@@ -88,9 +99,10 @@ internal sealed class FakeDispatcher
 {
     public readonly ManualResetEvent Done = new ManualResetEvent(false);
     public Exception Error;
+    public Action BeforeAction;
     public void BeginInvoke(Action action)
     {
-        try { action(); }
+        try { if (BeforeAction != null) BeforeAction(); action(); }
         catch (Exception ex) { Error = ex; }
         finally { Done.Set(); }
     }
@@ -293,12 +305,14 @@ internal static class Program
         Check(w.RenderCount == 1 && w._capture.Analog[0][0] == 300 && Unverified(w),
             "fresh valid tap can appear during board capture");
 
-        w = NewWindow(); ScopeTapHub.SetRows(Row(100)); BoardSession.Device.MaxDepth = 8;
+        // CAP-M13 supersedes the former permissive mixed-burst expectation:
+        // fixed board strides cannot identify seams on a mixed resampled grid.
+        w = NewWindow(); previous = w._capture; ScopeTapHub.SetRows(Row(100)); BoardSession.Device.MaxDepth = 8;
         BoardSession.Device.OnCapture = delegate { ScopeTapHub.SetRows(Row(300)); };
-        w.Run(false); Check(w.Wait(), "multiburst success worker completes");
-        Check(BoardSession.Device.Captures == 2 && w._captureSegmentLen == 8
-            && w._capture.Analog[0][0] == 300 && Contains(w._sourceNote, "Multi-Burst") && Unverified(w),
-            "multiburst success uses fresh tap with seam and uncertainty labels");
+        w.Run(false); Check(w.Wait(), "multiburst worker completes");
+        Check(BoardSession.Device.Captures == 2 && Preserved(w, previous)
+            && Contains(w.StatusText.Text, "multi-burst") && Contains(w.StatusText.Text, "seam"),
+            "mixed multiburst preserves the previous view when seam positions are unrepresentable");
 
         w = NewWindow(); previous = w._capture; ScopeTapHub.SetRows(Row(100)); BoardSession.Device.MaxDepth = 8;
         BoardSession.Device.OnCapture = delegate {

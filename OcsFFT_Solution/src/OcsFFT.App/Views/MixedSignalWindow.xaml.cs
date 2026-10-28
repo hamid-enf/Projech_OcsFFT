@@ -2509,12 +2509,24 @@ namespace Enf.OcsFFT.App.Views
             // SnapshotLatest cannot return more than one ring's capacity.
             // Do not allocate millions of doubles per channel to ask for it.
             int snapshotCapacity = Math.Min(maxSamples, ScopeTapChannel.RingCapacity);
+            long firstEnd = -1;
+            bool differentEnds = false;
             for (int c = 0; c < chLimit; c++)
             {
                 var buf = new double[snapshotCapacity];
-                int got = ScopeTapHub.Channels[c].SnapshotLatest(buf);
+                long endWritten;
+                bool identityMismatch;
+                int got = ScopeTapHub.Channels[c].SnapshotLatestForMso(buf, header,
+                    out endWritten, out identityMismatch);
+                if (identityMismatch)
+                {
+                    refusal = "Scope Tap run or observed feed provenance changed; wait for a consistent snapshot.";
+                    return false;
+                }
                 if (got > 0)
                 {
+                    if (firstEnd < 0) firstEnd = endWritten;
+                    else if (endWritten != firstEnd) differentEnds = true;
                     if (got < buf.Length)
                     {
                         var trimmed = new double[got];
@@ -2527,7 +2539,20 @@ namespace Enf.OcsFFT.App.Views
                     }
                 }
             }
+            // Every header update creates a new immutable object. A change
+            // while copying channels is refused, even if each copy was safe.
+            if (!object.ReferenceEquals(header, ScopeTapHub.Current))
+            {
+                refusal = "Scope Tap header changed during snapshot; wait and retry.";
+                return false;
+            }
             if (!MsoTapSnapshotGuard.TrySelect(slots, out analog, out refusal)) return false;
+            if (differentEnds)
+            {
+                analog = null;
+                refusal = "Scope Tap channel feed positions differ; relative channel alignment is unknown.";
+                return false;
+            }
             sampleRateHz = header.SampleRateHz;
             return true;
         }
@@ -2671,6 +2696,8 @@ namespace Enf.OcsFFT.App.Views
             double tapFs;
             string tapRefusal;
             bool hasTap = TrySnapshotScopeTap(tapAsk, out tapAnalog, out tapFs, out tapRefusal);
+            if (!object.ReferenceEquals(tapHdr, ScopeTapHub.Current))
+                tapRefusal = "Scope Tap header changed while planning the initial snapshot; wait and retry.";
             if (tapRefusal != null)
             {
                 StatusText.Text = tapRefusal + " No new view was applied; any previous view remains.";
@@ -2724,8 +2751,11 @@ namespace Enf.OcsFFT.App.Views
                 int burstCount = 0;
                 int capturedLaneExtent = 0;
                 bool capturedOnStm32 = false;
+                bool boardRateAssumed = false;
+                bool boardIntegrityFailure = false;
                 string boardErr = null;
                 string freshTapRefusal = null;
+                ScopeTapRunHeader freshTapHeader = null;
                 try
                 {
                     Enf.OcsFFT.Transport.EnfDevice board = BoardSession.Device ?? BoardSession.EnsureOpen(link);
@@ -2747,9 +2777,21 @@ namespace Enf.OcsFFT.App.Views
                         Enf.OcsFFT.Transport.EnfDevice.EnfLogicCapture rec = board.CaptureRecord(
                             laRate, depth, 0, 0, 0,
                             LogicLaws.SettleMsFor(depth, laRate), grpMask);
+                        if (double.IsNaN(rec.ActualRateHz) || double.IsInfinity(rec.ActualRateHz)
+                            || rec.ActualRateHz < 0)
+                        {
+                            boardIntegrityFailure = true;
+                            throw new InvalidOperationException("Board LA returned an invalid sample rate.");
+                        }
                         if (rec.ActualRateHz > 0) actualLaRate = rec.ActualRateHz;
+                        else boardRateAssumed = true;
                         if (rec.Words != null && rec.Words.Length > 0)
                         {
+                            if (rec.Words.Length > depth)
+                            {
+                                boardIntegrityFailure = true;
+                                throw new InvalidOperationException("Board LA returned more words than requested.");
+                            }
                             words = UnpackGroupWords(rec.Words);
                         }
                         burstCount = 1;
@@ -2758,23 +2800,49 @@ namespace Enf.OcsFFT.App.Views
                     {
                         // Deep Host Multi-Burst MSO: stream multiple hardware bursts into host PC RAM!
                         int chunk = hwPoolMax;
-                        burstCount = Math.Min(160, (depth + chunk - 1) / chunk);
-                        var totalWords = new List<uint>(depth);
+                        // Keep CAP-M2's conservative attempt marker even if
+                        // a later board error falls back to analog-only data.
+                        // It blocks flat export; it is not a physical timestamp.
                         segLen = chunk;
-                        for (int b = 0; b < burstCount && totalWords.Count < depth; b++)
+                        int plannedBursts = Math.Min(160, (depth + chunk - 1) / chunk);
+                        var totalWords = new List<uint>(depth);
+                        int completedBursts = 0;
+                        for (int b = 0; b < plannedBursts && totalWords.Count < depth; b++)
                         {
                             int ask = Math.Min(chunk, depth - totalWords.Count);
-                            if (b < burstCount - 1) ask = chunk; // keep uniform segment stride across seams
+                            if (b < plannedBursts - 1) ask = chunk; // non-final seams require a full uniform stride
                             Enf.OcsFFT.Transport.EnfDevice.EnfLogicCapture rec = board.CaptureRecord(
                                 laRate, ask, 0, 0, 0,
                                 LogicLaws.SettleMsFor(ask, laRate), grpMask);
-                            if (rec.ActualRateHz > 0) actualLaRate = rec.ActualRateHz;
-                            if (rec.Words == null || rec.Words.Length == 0) break;
+                            if (double.IsNaN(rec.ActualRateHz) || double.IsInfinity(rec.ActualRateHz)
+                                || rec.ActualRateHz < 0)
+                            {
+                                boardIntegrityFailure = true;
+                                throw new InvalidOperationException("A board LA burst returned an invalid sample rate.");
+                            }
+                            double burstRate = rec.ActualRateHz > 0 ? rec.ActualRateHz : laRate;
+                            if (rec.ActualRateHz == 0) boardRateAssumed = true;
+                            if (completedBursts > 0 && burstRate != actualLaRate)
+                            {
+                                boardIntegrityFailure = true;
+                                throw new InvalidOperationException("Board LA burst rates differ; one uniform segment grid cannot represent them.");
+                            }
+                            actualLaRate = burstRate;
+                            int got = rec.Words == null ? 0 : rec.Words.Length;
+                            if (got == 0 || got > ask || (got < ask && b < plannedBursts - 1))
+                            {
+                                boardIntegrityFailure = true;
+                                throw new InvalidOperationException("A board LA burst returned an invalid or short non-final segment; seam positions are unknown.");
+                            }
                             uint[] part = UnpackGroupWords(rec.Words);
-                            int need = Math.Min(part.Length, depth - totalWords.Count);
-                            for (int i = 0; i < need; i++) totalWords.Add(part[i]);
+                            for (int i = 0; i < part.Length; i++) totalWords.Add(part[i]);
+                            completedBursts++;
                         }
-                        if (totalWords.Count > 0) words = totalWords.ToArray();
+                        if (totalWords.Count > 0)
+                        {
+                            words = totalWords.ToArray();
+                            burstCount = completedBursts;
+                        }
                     }
                 }
                 catch (Exception ex)
@@ -2787,9 +2855,39 @@ namespace Enf.OcsFFT.App.Views
                 // empty/refused fresh snapshot must not revive stale rows.
                 try
                 {
-                    double[][] freshTap;
-                    double freshFs;
-                    hasTap = TrySnapshotScopeTap(tapAsk, out freshTap, out freshFs, out freshTapRefusal);
+                    double[][] freshTap = null;
+                    double freshFs = 0.0;
+                    ScopeTapRunHeader freshHeader = ScopeTapHub.Current;
+                    freshTapHeader = freshHeader;
+                    int freshAsk = tapAsk;
+                    bool freshCapped = tapDepthCapped;
+                    // A single-shot result can use the returned count and
+                    // board-reported rate. Replan against the current tap
+                    // header rather than the stale pre-capture request.
+                    if (words != null && segLen == 0 && freshHeader != null
+                        && (freshHeader.RunId != 0 || freshHeader.SampleRateHz != 0.0))
+                    {
+                        if (!MsoDepthPlanner.TryPlanReturnedTapSamples(words.Length, actualLaRate,
+                            freshHeader.SampleRateHz, out freshAsk, out freshCapped, out freshTapRefusal))
+                            freshAsk = 0;
+                    }
+                    if (freshTapRefusal == null)
+                    {
+                        hasTap = TrySnapshotScopeTap(freshAsk, out freshTap, out freshFs, out freshTapRefusal);
+                        if (!object.ReferenceEquals(freshHeader, ScopeTapHub.Current))
+                        {
+                            hasTap = false;
+                            freshTap = null;
+                            freshFs = 0.0;
+                            freshTapRefusal = "Scope Tap header changed while planning the fresh snapshot; wait and retry.";
+                        }
+                        tapDepthNote = (freshCapped
+                            ? " [Scope Tap request capped at " + MsoDepthPlanner.MaxSamples.ToString("N0", CultureInfo.InvariantCulture) + " samples]" : "")
+                            + (freshAsk > ScopeTapChannel.RingCapacity
+                                ? " [Scope Tap history limited to " + ScopeTapChannel.RingCapacity.ToString("N0", CultureInfo.InvariantCulture)
+                                    + " samples/channel; view may be shorter]" : "");
+                    }
+                    else hasTap = false;
                     tapAnalog = freshTap;
                     tapFs = freshFs;
                 }
@@ -2800,6 +2898,9 @@ namespace Enf.OcsFFT.App.Views
                     tapFs = 0.0;
                     freshTapRefusal = "Scope Tap snapshot failed: " + ex.Message;
                 }
+
+                if (boardIntegrityFailure)
+                    freshTapRefusal = "Board LA capture refused: " + boardErr;
 
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
@@ -2824,6 +2925,14 @@ namespace Enf.OcsFFT.App.Views
                     }
                     try
                     {
+                        // Fixed digital seam strides cannot be applied to a
+                        // resampled mixed grid, and separate burst timing is
+                        // not represented. Keep the prior view instead.
+                        if (segLen > 0 && hasTap && words != null)
+                        {
+                            StatusText.Text = "Mixed Scope Tap and multi-burst LA cannot be aligned with reliable seam positions. No new view was applied; any previous view remains.";
+                            return;
+                        }
                         int alignTarget = words != null ? words.Length : depth;
                         bool singleShotMixed = hasTap && words != null && segLen == 0;
                         bool outputCapped = false;
@@ -2854,11 +2963,22 @@ namespace Enf.OcsFFT.App.Views
                                 + " samples; view may be shorter]" : "")
                             + (candidate.SampleCount < alignTarget
                                 ? " [aligned view shorter than relative grid limit; source history may be insufficient]" : "");
+                        if (segLen > 0 && words != null && words.Length < depth)
+                            outputSpanNote += " [board LA returned " + words.Length.ToString("N0", CultureInfo.InvariantCulture)
+                                + " of " + depth.ToString("N0", CultureInfo.InvariantCulture) + " requested words]";
+                        // Alignment can itself take time; check the observed
+                        // header again just before publishing the candidate.
+                        // This is not an atomic physical capture guarantee.
+                        if (hasTap && !object.ReferenceEquals(freshTapHeader, ScopeTapHub.Current))
+                        {
+                            StatusText.Text = "Scope Tap header changed before publication. No new view was applied; any previous view remains.";
+                            return;
+                        }
                         _capture = candidate;
                         _captureSegmentLen = segLen;
                         string depthProvenance = words == null ? " [no board LA words]"
                             : (burstCount > 1
-                                ? (" [Deep Host Multi-Burst: " + burstCount + " bursts \u00d7 " + segLen.ToString("N0", CultureInfo.InvariantCulture) + " samples]")
+                                ? (" [Deep Host Multi-Burst: " + burstCount + " bursts; nominal stride " + segLen.ToString("N0", CultureInfo.InvariantCulture) + " samples]")
                                 : (capturedOnStm32 ? " [7-Pin Port H 1-Byte 65.5k DMA]"
                                     : " [" + capturedLaneExtent.ToString(CultureInfo.InvariantCulture) + " advertised digital lanes]"));
                         string tapHint = hasTap ? "" : " · [Tip: Start Oscilloscope to feed Analog CH1..CH"
@@ -2866,6 +2986,8 @@ namespace Enf.OcsFFT.App.Views
                         _sourceNote = (boardErr != null
                             ? (alignNote + " [board LA skipped: " + boardErr + "]")
                             : alignNote) + depthProvenance + tapHint
+                            + (words != null && boardRateAssumed
+                                ? " [board LA rate not reported for at least one capture; requested rate used and unverified]" : "")
                             + (hasTap ? " [relative alignment only; Scope Tap timing and continuity unverified]" + tapDepthNote : "")
                             + outputSpanNote;
                         ApplyNewCapture(!isLiveTick);

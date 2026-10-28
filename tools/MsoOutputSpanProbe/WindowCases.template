@@ -40,17 +40,18 @@
         w = NewWindow(); ScopeTapHub.SetRows(Row(100, 64));
         BoardSession.Device.OnCapture = delegate { ScopeTapHub.Current = new ScopeTapRunHeader { SampleRateHz = 2000 }; };
         w.Run(false); Check(w.Wait(), "CAP-M8 changed-tap-rate worker completes");
-        Check(w.RenderCount == 1 && ScopeTapHub.Channels[0].LastRequestSize == 16
-            && w._capture.SampleCount == 16 && w._capture.SampleRateHz == 2000
-            && Contains(w._sourceNote, "aligned view shorter"),
-            "CAP-M8 changed fresh rate cannot pretend the stale request covers the new grid");
+        Check(w.RenderCount == 1 && ScopeTapHub.Channels[0].LastRequestSize == 32
+            && w._capture.SampleCount == 32 && w._capture.SampleRateHz == 2000
+            && !Contains(w._sourceNote, "aligned view shorter"),
+            "CAP-M9 replans against the changed fresh tap rate");
 
         w = NewWindow(); ScopeTapHub.SetRows(Row(100, 100)); ScopeTapHub.Current.SampleRateHz = 2000;
         BoardSession.Device.ReturnRate = 500;
         w.Run(false); Check(w.Wait(), "CAP-M8 actual-board-rate worker completes");
-        Check(w.RenderCount == 1 && w._capture.SampleRateHz == 2000 && w._capture.SampleCount == 32
-            && Contains(w._sourceNote, "aligned view shorter"),
-            "CAP-M8 the returned board rate sizes the grid; old tap request remains disclosed");
+        Check(w.RenderCount == 1 && w._capture.SampleRateHz == 2000 && w._capture.SampleCount == 64
+            && !Contains(w._sourceNote, "aligned view shorter")
+            && ScopeTapHub.Channels[0].LastRequestSize == 64,
+            "CAP-M9 replans the fresh tap request using the returned board rate");
 
         w = NewWindow(); ScopeTapHub.SetRows(Row(100, 64)); ScopeTapHub.Current.SampleRateHz = 2e12;
         w.Run(false); Check(w.Wait(), "CAP-M8 large-ratio worker completes");
@@ -106,9 +107,10 @@
             && !Contains(w._sourceNote, "board LA returned"),
             "CAP-M8 equal-rate capture is unchanged and does not claim a cap");
 
-        w = NewWindow(); ScopeTapHub.SetRows(Row(100, 64)); ScopeTapHub.Current.SampleRateHz = 2000;
+        // CAP-M13 deliberately replaces the earlier unresolved mixed-burst behavior.
+        w = NewWindow(); previous = w._capture; ScopeTapHub.SetRows(Row(100, 64)); ScopeTapHub.Current.SampleRateHz = 2000;
         BoardSession.Device.MaxDepth = 8;
-        w.Run(false); Check(w.Wait(), "CAP-M8 multiburst worker completes");
-        Check(w.RenderCount == 1 && w._captureSegmentLen == 8 && w._capture.SampleCount == 16
-            && Contains(w._sourceNote, "Multi-Burst") && Unverified(w),
-            "CAP-M8 does not change the unresolved multiburst output contract");
+        w.Run(false); Check(w.Wait(), "CAP-M13 mixed multiburst worker completes");
+        Check(Preserved(w, previous) && Contains(w.StatusText.Text, "multi-burst")
+            && Contains(w.StatusText.Text, "seam"),
+            "CAP-M13 refuses an unrepresentable mixed-grid seam");

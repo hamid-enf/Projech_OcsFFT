@@ -1,3 +1,5 @@
+**Current batch CAP-M9..M13 (2026-10-28):** fresh single-shot request, observed feed metadata epoch, channel feed-position checks, triggered-window boundary and conservative multiburst refusal are implemented and synthetically tested. This is not source-generation identity, physical sync, WPF/Windows or board acceptance. After five bounded implementation rounds, approximately 50 of the previously estimated 55 future rounds remain; this is a planning estimate, not a fixed defect count. See [`MSO_FRESH_EPOCH_BURSTS_2026-10-28.md`](MSO_FRESH_EPOCH_BURSTS_2026-10-28.md) and the single current card in [`TEST_QUEUE.md`](TEST_QUEUE.md). Phases 1–4 remain open; keep SciChart and do not start Phase 5. High-rate SPI is delegated.
+
 # ENF OcsFFT — Master Improvement Campaign & Living Handoff Report
 
 > **Document Role:** Living Master Roadmap, Progress Tracker & Cross-Session Agent Handoff Ledger
@@ -77,6 +79,8 @@ If a session resets, times out, or moves to a new agent, read this card before t
 ---
 
 ## 1. Master Campaign Progress Matrix (Phases 1 → 5)
+
+**2026-10-28 capture batch:** CAP-M9..M13 completed bounded request, observed-epoch, feed-position, triggered-window and conservative multi-burst safeguards. These do not close the larger capture or phase acceptance rows; source identity, actual timing, WPF and hardware remain open. See [`MSO_FRESH_EPOCH_BURSTS_2026-10-28.md`](MSO_FRESH_EPOCH_BURSTS_2026-10-28.md).
 
 CAP-R1 is bounded Phase 1–2 integrity progress, not completion: whole-file refusal protects only `FileBackend`; seam-aware playback, direct consumers and phase acceptance stay open.
 
@@ -175,7 +179,9 @@ Static check `App never references SciChart directly` enforces that **zero** fil
 
 ## 2. Current Cursor & Immediate Next Action
 
-**Latest cursor:** offer the one-command `CAP-R1` test, then continue seam-aware consumer work, coherent snapshots and the remaining Phase 1–4 backlog. Do not repeat the prior long cards by default.
+**Current cursor after CAP-M13:** continue coherent producer/session identity, seam-aware mixed capture and downstream consumers; benchmark the added feed stamps and refusal frequency on real WPF/board before accepting them. The one current simple test is in [`TEST_QUEUE.md`](TEST_QUEUE.md). Approximately 50 previously estimated future rounds remain, subject to scope and discoveries. Do not begin Phase 5 or revisit delegated high-speed SPI.
+
+**Historical CAP-R1 cursor:** offer the one-command `CAP-R1` test, then continue seam-aware consumer work, coherent snapshots and the remaining Phase 1–4 backlog. Do not repeat the prior long cards by default.
 
 **2026-10-28 cursor:** bounded file ERES, the LCR near-open divider guard and derived one-port S11 are implemented and locally probed, not individually accepted on Windows or hardware. Continue Phase 1–4 work: coherent Live snapshots and scope gate, pyramid integration/seams, switching power, SIMD/fallback, CAN-FD/watch, Modbus, RF export and regression/packaging. A Touchstone conversion from impedance requires an explicit Z0; FRA voltage ratios are not automatically S21. Keep SciChart until Phase 1–4 acceptance.
 
@@ -279,6 +285,8 @@ Static check `App never references SciChart directly` enforces that **zero** fil
 ---
 
 ## 4. External Audit & Report Intake Log (Claude / GPT / Bench Logs)
+
+**2026-10-28 user direction / CAP-M9..M13:** work in batches of 5–10 related rounds without reducing quality, report the current simple test and remaining path, and do not accumulate historical cards. No new user Windows/WPF or board verdict was reported for this batch; local synthetic outcomes are not an external acceptance.
 
 **Owner report 2026-10-28:** prior S1P/CAP steps were hard to follow; apparently no problem was seen. No individual pass, Windows/WPF coverage or board result can be inferred. User superseded the prior test-accumulation policy with one simple test and expected result at each round end.
 

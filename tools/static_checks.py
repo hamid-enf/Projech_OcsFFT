@@ -16671,15 +16671,30 @@ def check_gpt_f05_provenance_eligibility():
                 "Enf.OcsFFT.Core.Signals.AcquisitionProvenance provenance)",
                 ".WithRunId(id)));",
                 "public static void SetProvenance(Enf.OcsFFT.Core.Signals.AcquisitionProvenance provenance)",
-                # R19 (V2 S3-07) evolved the three mid-run mutators from
-                # Volatile.Write to CAS retry loops -- the pins follow the
-                # law, the trailing ')));' shape became '));' + the loop
-                "provenance.WithRunId(now.RunId));",
-                "now.Provenance.WithBits(resolutionBits));",
-                "now.Provenance.WithRate(sampleRateHz));",
+                # R19 evolved the mutators to CAS loops; CAP-M10 adds the
+                # observed feed epoch to each Header, without weakening the
+                # provenance restamp / bit-depth / rate laws pinned here.
+                "AcquisitionProvenance nextProvenance = provenance.WithRunId(now.RunId);",
+                "AcquisitionProvenance nextProvenance = now.Provenance.WithBits(resolutionBits);",
+                "AcquisitionProvenance nextProvenance = now.Provenance.WithRate(sampleRateHz);",
                 "} while (Interlocked.CompareExchange(ref _header, updated, now) != now);"):
         if tok not in hub:
             problems.append("ScopeTapHub lost the provenance token %r (GPT-F05)" % tok)
+    # Keep the generated provenance attached to the correct header in EACH
+    # retry loop; a token somewhere else in the file cannot satisfy the pair law.
+    mutators = (
+        ("SetResolution", "now.Provenance.WithBits(resolutionBits);",
+         "new ScopeTapRunHeader(now.RunId, now.Channels, now.SampleRateHz,\n                    now.Mode, now.Running, resolutionBits, nextProvenance, epoch);"),
+        ("SetStreamRate", "now.Provenance.WithRate(sampleRateHz);",
+         "new ScopeTapRunHeader(now.RunId, now.Channels, sampleRateHz,\n                    now.Mode, now.Running, now.ResolutionBits, nextProvenance, epoch);"),
+        ("SetProvenance", "provenance.WithRunId(now.RunId);",
+         "new ScopeTapRunHeader(now.RunId, now.Channels, provenance.EffectiveSampleRateHz,\n                    now.Mode, now.Running, now.ResolutionBits, nextProvenance, epoch);"),
+    )
+    for name, stamp, header in mutators:
+        block = body_of(hub, "public static void " + name + "(")
+        if block is None or stamp not in block or header not in block or \
+                "Interlocked.CompareExchange(ref _header, updated, now)" not in block:
+            problems.append("%s must publish its own restamped provenance in the same CAS header (GPT-F05)" % name)
     sp = body_of(hub, "public static void SetProvenance(")
     if sp is None:
         problems.append("SetProvenance not found (GPT-F05)")
@@ -32142,10 +32157,12 @@ def check_r63_acq_honesty_round():
     # ---- S3-08: the window dies with its run (ScopeTapHub) ----
     hub = os.path.join(SOLUTION, 'src', 'OcsFFT.App', 'Services', 'ScopeTapHub.cs')
     hubc = read_text(hub).decode('utf-8-sig') if os.path.exists(hub) else ''
-    if 'internal void Clear()' not in hubc:
-        problems.append('ScopeTapHub lost its Clear (R63)')
+    if 'internal void Clear(long runId)' not in hubc:
+        problems.append('ScopeTapHub lost its run-stamped Clear (R63 / CAP-M10)')
     else:
-        clear_body = hubc.split('internal void Clear()')[1].split('\n        }')[0]
+        clear_body = hubc.split('internal void Clear(long runId)')[1].split('\n        }')[0]
+        if 'lock (_gate)' not in clear_body or '_msoRingRunId = runId;' not in clear_body:
+            problems.append('the Clear must assign its run identity under the ring lock (CAP-M10)')
         if '_lastChunkLength = 0;' not in clear_body:
             problems.append('the R63 window reset is gone from Clear -- the previous run\'s triggered WINDOW size lingered until the new run\'s first feed (S3-08)')
     # ---- the console cards ----
@@ -42391,7 +42408,7 @@ def check_mso_tap_integrity_contract():
             'MsoTapSnapshotGuard.TrySelect(slots, out analog, out refusal)')),
         "acquisition": (capture, (
             'if (onlyRefusal != null)', 'if (tapRefusal != null)',
-            'hasTap = TrySnapshotScopeTap(tapAsk, out freshTap, out freshFs, out freshTapRefusal);',
+            'hasTap = TrySnapshotScopeTap(freshAsk, out freshTap, out freshFs, out freshTapRefusal);',
             'tapAnalog = freshTap;', 'tapFs = freshFs;', 'if (freshTapRefusal != null)',
             'tapAnalog = null;', 'tapFs = 0.0;', 'Scope Tap snapshot failed:',
             'No new view was applied; any previous view remains.',
@@ -42415,7 +42432,7 @@ def check_mso_tap_integrity_contract():
     worker_start = capture.find('System.Threading.ThreadPool.QueueUserWorkItem(')
     worker = capture[worker_start:] if worker_start >= 0 else ""
     pins = ('catch (Exception ex)',
-        'hasTap = TrySnapshotScopeTap(tapAsk, out freshTap, out freshFs, out freshTapRefusal);',
+        'hasTap = TrySnapshotScopeTap(freshAsk, out freshTap, out freshFs, out freshTapRefusal);',
         'tapAnalog = freshTap;', 'tapFs = freshFs;', 'Dispatcher.BeginInvoke(',
         'if (freshTapRefusal != null)', 'if (words == null && !hasTap)')
     positions = [worker.find(pin) for pin in pins]
@@ -42690,9 +42707,9 @@ def check_mso_output_span_contract():
             'result.Failed != 0', 'CAP-M8 PASS', 'Could not isolate the test temporary directory.')),
         "project": (source["project"], ('<TargetFramework>net472</TargetFramework>', 'OcsFFT.Core.csproj')),
         "window cases": (source["window cases"], ('stable twice-rate tap retains',
-            'a short returned shot uses its actual three words', 'changed fresh rate cannot pretend',
+            'a short returned shot uses its actual three words', 'replans against the changed fresh tap rate',
             'a newly included unsafe sample is rejected before publication',
-            'does not change the unresolved multiburst output contract')),
+            'refuses an unrepresentable mixed-grid seam')),
         "window wrapper": (source["window wrapper"], ('mso_m7_window', 'open("x",', 'ReturnWords')),
         "projection oracle": (source["projection oracle"], ('as_integer_ratio()', '20261028',
             'complete > LIMIT', 'open("x",')),
@@ -42713,6 +42730,109 @@ def check_mso_output_span_contract():
 
 CHECKS.append(("MSO bounded single-shot relative output span (static only)",
                check_mso_output_span_contract))
+
+
+def check_mso_fresh_capture_contract():
+    """Pin bounded observed-epoch and burst guards, not WPF or physical sync."""
+    paths = {
+        "hub": "OcsFFT_Solution/src/OcsFFT.App/Services/ScopeTapHub.cs",
+        "window": "OcsFFT_Solution/src/OcsFFT.App/Views/MixedSignalWindow.xaml.cs",
+        "planner": "OcsFFT_Solution/src/OcsFFT.Core/Signals/MsoDepthPlanner.cs",
+        "tests": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/MsoFreshCaptureIntegrityTests.cs",
+        "suite": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTest.cs",
+        "runner": "tools/MsoFreshCaptureProbe/Program.cs",
+        "hub runner": "tools/MsoFreshCaptureProbe/HubChecks.cs",
+        "project": "tools/MsoFreshCaptureProbe/MsoFreshCaptureProbe.csproj",
+        "window cases": "tools/MsoFreshCaptureProbe/WindowCases.template",
+        "hub cases": "tools/MsoFreshCaptureProbe/RealHubCases.template",
+        "oracle": "tools/MsoFreshCaptureProbe/check_returned_projection.py",
+    }
+    source, problems = {}, []
+    for label, path in paths.items():
+        try:
+            source[label] = read_text(os.path.join(ROOT, path)).decode("utf-8-sig")
+        except Exception as ex:
+            problems.append("fresh MSO %s missing or unreadable: %s" % (label, ex))
+    if problems:
+        return problems
+    hub, w, planner = source["hub"], source["window"], source["planner"]
+    def between(text, start, end):
+        a = text.find(start)
+        b = text.find(end, a + len(start)) if a >= 0 else -1
+        return text[a:b] if a >= 0 and b > a else ""
+    feed = between(hub, "internal bool CopyInStamped(", "public int ReadNew(")
+    snapshot = between(hub, "public int SnapshotLatestForMso(", "public ScopeTapLockReport LockReport(")
+    msosnap = between(w, "private static bool TrySnapshotScopeTap(", "// Single & Live MSO Acquisition")
+    capture = between(w, "private void RunCapturePass(", "private static uint[] UnpackGroupWords(")
+    plan = planner[planner.find("public static bool TryPlanReturnedTapSamples("):]
+    required = {
+        "returned planner": (plan, ('if (returnedWords < 1)', '!IsPositiveFinite(digitalRateHz)',
+            '!IsPositiveFinite(analogRateHz)', 'grid.CoveringSourceSamples(returnedWords',
+            'grid.CoveringGridTicks(returnedWords', 'samples = Math.Max(MinSamples, projected);')),
+        "feed stamp": (feed, ('if (header != null && header.RunId != _msoRingRunId) return false;',
+            'if (!SameMsoIdentity(_msoLastFeedHeader, header))', '_msoEpochStart = _written;',
+            '_msoLastFeedHeader = header;', '_ring.AddRange(chunk);')),
+        "hub epoch": (hub, ('internal readonly object MsoFeedEpoch;',
+            'object.ReferenceEquals(left.MsoFeedEpoch, right.MsoFeedEpoch)',
+            'long id = Interlocked.Increment(ref _runId);', '_channels[ch].Clear(id);',
+            'now.Provenance, now.MsoFeedEpoch', 'CopyInStamped(chunk, Current)')),
+        "MSO ring": (snapshot, ('_msoRingRunId != expected.RunId',
+            '!SameMsoIdentity(_msoLastFeedHeader, expected)', 'long minimumStart = _msoEpochStart;',
+            'string.Equals(expected.Mode, "triggered", StringComparison.Ordinal)',
+            '_written - _lastChunkLength', 'SnapshotLatestLocked(dest, minimumStart)')),
+        "MSO snapshot": (msosnap, ('SnapshotLatestForMso(buf, header,', 'if (identityMismatch)',
+            'endWritten != firstEnd', 'object.ReferenceEquals(header, ScopeTapHub.Current)',
+            'MsoTapSnapshotGuard.TrySelect(slots, out analog, out refusal)', 'if (differentEnds)')),
+        "acquisition": (capture, ('TryPlanReturnedTapSamples(words.Length, actualLaRate,',
+            'freshHeader.SampleRateHz, out freshAsk, out freshCapped, out freshTapRefusal)',
+            'object.ReferenceEquals(freshHeader, ScopeTapHub.Current)',
+            'object.ReferenceEquals(freshTapHeader, ScopeTapHub.Current)',
+            'completedBursts > 0 && burstRate != actualLaRate',
+            'got < ask && b < plannedBursts - 1', 'got > ask',
+            'if (boardIntegrityFailure)', 'if (segLen > 0 && hasTap && words != null)',
+            'if (segLen > 0 && words != null && words.Length < depth)',
+            'rate not reported for at least one capture', 'board LA returned')),
+        "tests": (source["tests"], ('partial return below UI minimum', 'fraction above cap is reported',
+            'invalid board rate', 'invalid tap rate')),
+        "suite": (source["suite"], ('MsoFreshCaptureIntegrityTests.Run',)),
+        "runner": (source["runner"], ('"Capture & session"', 'msoChecks < 30',
+            'result.Failed != 0', 'HubChecks.Run(out hubFailed)', 'hubPassed < 14',
+            'CAP-M9 PASS', 'Could not isolate the test temporary directory.')),
+        "hub runner": (source["hub runner"], ('SnapshotLatestForMso(data, header',
+            'metadata A-B-A does not revive old data', 'triggered snapshots never sew two windows',
+            'partly cleared ring rejects the previous header')),
+        "project": (source["project"], ('<TargetFramework>net472</TargetFramework>', 'OcsFFT.Core.csproj',
+            'OcsFFT.Transport.csproj', 'ScopeTapHub.cs')),
+        "window cases": (source["window cases"], ('fresh request uses both returned board',
+            'equal copied tails at unequal feed positions', 'header changes during copying',
+            'short non-final burst cannot shift', 'mixed bursts are refused',
+            'first-burst failure keeps the export refusal marker',
+            'later-burst failure keeps the export refusal marker')),
+        "hub cases": (source["hub cases"], ('A-to-B-to-A metadata transitions',
+            'partially cleared ring', 'two triggered windows are not sewn',
+            'synthetic concurrent run changes')),
+        "oracle": (source["oracle"], ('as_integer_ratio()', '20261029',
+            'numerator > LIMIT * denominator', 'open("x",')),
+    }
+    for label, (text, pins) in required.items():
+        for pin in pins:
+            if pin not in text:
+                problems.append("fresh MSO %s guard lost: %s" % (label, pin))
+    feed_order = ('if (header != null && header.RunId != _msoRingRunId) return false;',
+                  '_msoEpochStart = _written;', '_msoLastFeedHeader = header;', '_ring.AddRange(chunk);')
+    positions = [feed.find(pin) for pin in feed_order]
+    if min(positions) < 0 or positions != sorted(positions):
+        problems.append("fresh MSO must stamp the observed epoch before appending")
+    publication = capture.rfind('_capture = candidate;')
+    check = capture.rfind('object.ReferenceEquals(freshTapHeader, ScopeTapHub.Current)')
+    align = capture.rfind('MsoLiveAlignmentGuard.TryAlign(')
+    if min(publication, check, align) < 0 or not align < check < publication:
+        problems.append("fresh MSO must check the observed header after alignment and before publication")
+    return problems
+
+
+CHECKS.append(("MSO fresh requests, observed feed epochs and multiburst guard (static only)",
+               check_mso_fresh_capture_contract))
 
 
 def main():

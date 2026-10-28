@@ -162,5 +162,46 @@ namespace Enf.OcsFFT.Core.Signals
             samples = Math.Max(MinSamples, projected);
             return true;
         }
+
+        /// <summary>
+        /// Plan from the actual returned single-shot word count and the
+        /// currently reported rates. A partial return can contain fewer than
+        /// the UI's 16-word minimum, or an unexpectedly large count. The
+        /// relative request is rounded up and capped without inventing data;
+        /// at least 16 samples are requested for the existing view contract.
+        /// No common clock, continuity, source generation or physical rate
+        /// accuracy is implied by this calculation.
+        /// </summary>
+        public static bool TryPlanReturnedTapSamples(int returnedWords, double digitalRateHz, double analogRateHz,
+            out int samples, out bool capped, out string reason)
+        {
+            samples = 0;
+            capped = false;
+            reason = null;
+            if (returnedWords < 1)
+            {
+                reason = "The board returned no digital words for Scope Tap planning.";
+                return false;
+            }
+            if (!IsPositiveFinite(digitalRateHz) || !IsPositiveFinite(analogRateHz))
+            {
+                reason = "MSO and Scope Tap sample rates must be positive and finite.";
+                return false;
+            }
+
+            int projected;
+            if (analogRateHz <= digitalRateHz)
+            {
+                var grid = new SampleGridRatio(analogRateHz, digitalRateHz, MaxSamples);
+                projected = grid.CoveringSourceSamples(returnedWords, MaxSamples, out capped);
+            }
+            else
+            {
+                var grid = new SampleGridRatio(digitalRateHz, analogRateHz, MaxSamples);
+                projected = grid.CoveringGridTicks(returnedWords, MaxSamples, out capped);
+            }
+            samples = Math.Max(MinSamples, projected);
+            return true;
+        }
     }
 }

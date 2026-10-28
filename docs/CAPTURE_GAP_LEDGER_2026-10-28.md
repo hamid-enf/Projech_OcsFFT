@@ -1,3 +1,5 @@
+> **Latest bounded update, CAP-M9..M13:** the single-shot request is replanned, observed feed epochs and channel-end checks protect MSO, triggered snapshots stop at their latest window, and mixed multi-burst is refused. These checks are not producer tokens, atomic multi-channel capture, physical sync or proof of completeness. Current card and detailed results: [`TEST_QUEUE.md`](TEST_QUEUE.md) / [`MSO_FRESH_EPOCH_BURSTS_2026-10-28.md`](MSO_FRESH_EPOCH_BURSTS_2026-10-28.md). The older follow-ups below describe their historical snapshots.
+
 # Analog v1 gap ledger and interrupted-prefix audit — 2026-10-28
 
 This is bounded progress toward phases 1–4, not their acceptance. The changes
@@ -12,7 +14,7 @@ for a single board attempt, with exact floor, capped output and a short-view
 warning. Synthetic Capture **945/0** with 41 M8 checks and fake handler
 **115/0** do not validate Windows/WPF or a board. The earlier tap request is
 not replanned; multiburst, acquisition generation, provenance, seams and
-physical sync remain open. Current test [`CAP-M8`](TEST_QUEUE.md); details
+physical sync remain open. The then-current test was CAP-M8; current card [`TEST_QUEUE.md`](TEST_QUEUE.md); details
 [`MSO_SINGLE_SHOT_SPAN_2026-10-28.md`](MSO_SINGLE_SHOT_SPAN_2026-10-28.md).
 
 ## CAP-M7 follow-up: bounded MSO depth and tap request

@@ -96,18 +96,16 @@ internal static class Program
         Start(); ok = Snapshot(16, out rows, out rate, out reason);
         Check(!ok && rows == null && reason == null, "RunStarted clears previously populated rings");
 
-        // These two positive assertions deliberately expose remaining limits:
-        // equal copied lengths are not equal absolute feed positions; changing
-        // a header rate does not clear old data. Neither is a synchronization fix.
+        // CAP-M10/M11 now reject both formerly documented counterexamples.
+        // Equal counters/header stamps still do not prove physical synchronization.
         Start(); ScopeTapHub.FeedChunk(0, Row(100, 32), null); ScopeTapHub.FeedChunk(1, Row(200, 16), null);
         ok = Snapshot(16, out rows, out rate, out reason);
-        Check(ok && rows[0][0] == 116 && rows[1][0] == 200
-            && ScopeTapHub.Channels[0].Written == 32 && ScopeTapHub.Channels[1].Written == 16,
-            "LIMIT: equal tail lengths do not prove equal channel positions");
+        Check(!ok && rows == null && Has(reason, "position"),
+            "equal tail lengths with unequal real feed positions are refused");
         Start(); ScopeTapHub.FeedChunk(0, Row(500, 16), null); ScopeTapHub.SetStreamRate(2000.0);
         ok = Snapshot(16, out rows, out rate, out reason);
-        Check(ok && rate == 2000.0 && rows[0][0] == 500,
-            "LIMIT: new rate header can coexist with previously fed ring samples");
+        Check(!ok && rows == null && Has(reason, "provenance"),
+            "a new rate header cannot relabel the previous real feed tail");
 
         Console.WriteLine("CAP-M5 real hub, synthetic feeds: " + passed + " passed, " + failed + " failed (no hardware or WPF)");
         if (failed != 0) Environment.Exit(1);

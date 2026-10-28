@@ -51,6 +51,13 @@ namespace Enf.OcsFFT.App.Services
         private readonly ScopeAcquisition.DeepRing _ring = new ScopeAcquisition.DeepRing(RingCapacity);
         private long _written;     // total samples fed this run (the absolute clock)
 
+        // MSO-only view of the ring. These stamps describe the hub header
+        // observed at feed time, not the physical source's clock or identity.
+        // Other readers keep their existing ring/cursor behavior.
+        private long _msoRingRunId;
+        private long _msoEpochStart;
+        private ScopeTapRunHeader _msoLastFeedHeader;
+
         /// <summary>Total samples fed since the run started (the reader's cursor base).</summary>
         public long Written
         {
@@ -111,12 +118,15 @@ namespace Enf.OcsFFT.App.Services
 
         /// <summary>The oldest sample position still retained (the wrap frontier).</summary>
 
-        internal void Clear()
+        internal void Clear(long runId)
         {
             lock (_gate)
             {
                 _ring.RemoveHead(int.MaxValue);
                 _written = 0;
+                _msoRingRunId = runId;
+                _msoEpochStart = 0;
+                _msoLastFeedHeader = null;
                 _wireGaps.Clear();   // P1-4: a new run is a new signal — the old run's holes are stale
                 _copyInHold.Reset();   // GPT-F15: ...and a new measurement (the old run's lock evidence
                 _copyInWait.Reset();   // died with its run — RunStopped already logged it)
@@ -229,17 +239,43 @@ namespace Enf.OcsFFT.App.Services
 
         public void CopyIn(double[] chunk)
         {
-            if (chunk == null || chunk.Length == 0) return;
+            // Direct callers have not named a hub header. Existing readers
+            // may still use their data, but MSO must not ascribe it to one.
+            CopyInStamped(chunk, null);
+        }
+
+        private static bool SameMsoIdentity(ScopeTapRunHeader left, ScopeTapRunHeader right)
+        {
+            return left != null && right != null
+                && object.ReferenceEquals(left.MsoFeedEpoch, right.MsoFeedEpoch)
+                && left.RunId == right.RunId
+                && left.SampleRateHz == right.SampleRateHz
+                && left.ResolutionBits == right.ResolutionBits
+                && string.Equals(left.Mode, right.Mode, StringComparison.Ordinal)
+                && string.Equals(left.Provenance.Signature, right.Provenance.Signature, StringComparison.Ordinal);
+        }
+
+        internal bool CopyInStamped(double[] chunk, ScopeTapRunHeader header)
+        {
+            if (chunk == null || chunk.Length == 0) return false;
             long waitStart = System.Diagnostics.Stopwatch.GetTimestamp();   // GPT-F15: the pull-latency clock
             lock (_gate)
             {
                 long entered = System.Diagnostics.Stopwatch.GetTimestamp();
                 _copyInWait.Record(entered - waitStart);   // GPT-F15: how long the producer WAITED (a reader's hold, from the other side)
+                // RunStarted stamps each cleared ring before publishing its
+                // new header. A feed carrying the old header must not land
+                // in that freshly cleared ring during the transition.
+                if (header != null && header.RunId != _msoRingRunId) return false;
+                if (!SameMsoIdentity(_msoLastFeedHeader, header))
+                    _msoEpochStart = _written;
+                _msoLastFeedHeader = header;
                 _ring.AddRange(chunk);
                 _written += chunk.Length;
                 _lastChunkLength = chunk.Length;
                 if (_wireGaps.Count > 0) PruneWireGapsLocked();
                 _copyInHold.Record(System.Diagnostics.Stopwatch.GetTimestamp() - entered);   // GPT-F15: the memcpy under the gate
+                return true;
             }
         }
 
@@ -358,10 +394,51 @@ namespace Enf.OcsFFT.App.Services
             }
         }
 
+        /// <summary>
+        /// Copy an MSO tail together with its feed position under this
+        /// channel's lock. Reject a different ring run or last feed header;
+        /// never include samples from an older observed header epoch. This
+        /// is not a producer-generation token or a physical time anchor.
+        /// </summary>
+        public int SnapshotLatestForMso(double[] dest, ScopeTapRunHeader expected,
+            out long endWritten, out bool identityMismatch)
+        {
+            endWritten = 0;
+            identityMismatch = false;
+            if (dest == null || dest.Length == 0) return 0;
+            lock (_gate)
+            {
+                long entered = System.Diagnostics.Stopwatch.GetTimestamp();
+                endWritten = _written;
+                if (expected == null || _msoRingRunId != expected.RunId
+                    || (_written > 0 && !SameMsoIdentity(_msoLastFeedHeader, expected)))
+                {
+                    identityMismatch = true;
+                    return 0;
+                }
+                long minimumStart = _msoEpochStart;
+                // Triggered feeds are distinct windows, not a continuous
+                // recording. Only the latest feed may be offered to MSO;
+                // never sew two trigger windows together into one trace.
+                if (string.Equals(expected.Mode, "triggered", StringComparison.Ordinal)
+                    && _written - _lastChunkLength > minimumStart)
+                    minimumStart = _written - _lastChunkLength;
+                int taken = SnapshotLatestLocked(dest, minimumStart);
+                _snapshotHold.Record(System.Diagnostics.Stopwatch.GetTimestamp() - entered);
+                return taken;
+            }
+        }
+
         private int SnapshotLatestLocked(double[] dest)
+        {
+            return SnapshotLatestLocked(dest, 0);
+        }
+
+        private int SnapshotLatestLocked(double[] dest, long minimumStart)
         {
                 long held = _written < RingCapacity ? _written : RingCapacity;
                 long cap = _written - held;   // the oldest retained — no marks: the whole ring is one run
+                if (minimumStart > cap) cap = minimumStart;
                 if (_wireGaps.Count > 0 && _wireGaps[_wireGaps.Count - 1].FedAt > cap)
                 {
                     cap = _wireGaps[_wireGaps.Count - 1].FedAt;
@@ -462,9 +539,14 @@ namespace Enf.OcsFFT.App.Services
         /// acceptance).</summary>
         public readonly Enf.OcsFFT.Core.Signals.AcquisitionProvenance Provenance;
 
+        // Internal MSO stamp changes on each meaningful metadata update,
+        // even when an earlier value is later restored. It represents what
+        // the hub observed, not a producer or hardware session identifier.
+        internal readonly object MsoFeedEpoch;
+
         internal ScopeTapRunHeader(long runId, int channels, double sampleRateHz,
             string mode, bool running, int resolutionBits,
-            Enf.OcsFFT.Core.Signals.AcquisitionProvenance provenance)
+            Enf.OcsFFT.Core.Signals.AcquisitionProvenance provenance, object msoFeedEpoch = null)
         {
             RunId = runId;
             Channels = channels;
@@ -473,6 +555,7 @@ namespace Enf.OcsFFT.App.Services
             Running = running;
             ResolutionBits = resolutionBits;
             Provenance = provenance ?? Enf.OcsFFT.Core.Signals.AcquisitionProvenance.Default;
+            MsoFeedEpoch = msoFeedEpoch ?? new object();
         }
     }
 
@@ -625,12 +708,15 @@ namespace Enf.OcsFFT.App.Services
         {
             if (channels < 0) throw new ArgumentOutOfRangeException("channels");
             Enf.OcsFFT.Core.NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
-            for (int ch = 0; ch < _channels.Length; ch++) _channels[ch].Clear();
+            // Stamp each ring with the NEXT id while it is cleared; an MSO
+            // read during the sequential clear sees a mismatch, not old data
+            // under a new run (or a partly cleared set under the old header).
+            long id = Interlocked.Increment(ref _runId);
+            for (int ch = 0; ch < _channels.Length; ch++) _channels[ch].Clear(id);
             // GPT-F14: the provenance latch clears with the rings — a new
             // run's feeds re-name the front end; a stale pre-run verdict
             // never rides a fresh signal.
             for (int ch = 0; ch < _channels.Length; ch++) _channels[ch].SetFrontEnd(null);
-            long id = Interlocked.Increment(ref _runId);
             Volatile.Write(ref _header,
                 new ScopeTapRunHeader(id, channels, sampleRateHz, mode, true, resolutionBits,
                     (provenance ?? Enf.OcsFFT.Core.Signals.AcquisitionProvenance.Default).WithRunId(id)));
@@ -652,8 +738,12 @@ namespace Enf.OcsFFT.App.Services
             do
             {
                 now = Volatile.Read(ref _header);
+                AcquisitionProvenance nextProvenance = now.Provenance.WithBits(resolutionBits);
+                object epoch = resolutionBits == now.ResolutionBits
+                    && string.Equals(nextProvenance.Signature, now.Provenance.Signature, StringComparison.Ordinal)
+                    ? now.MsoFeedEpoch : null;
                 updated = new ScopeTapRunHeader(now.RunId, now.Channels, now.SampleRateHz,
-                    now.Mode, now.Running, resolutionBits, now.Provenance.WithBits(resolutionBits));
+                    now.Mode, now.Running, resolutionBits, nextProvenance, epoch);
             } while (Interlocked.CompareExchange(ref _header, updated, now) != now);
         }
 
@@ -672,8 +762,12 @@ namespace Enf.OcsFFT.App.Services
             do
             {
                 now = Volatile.Read(ref _header);
+                AcquisitionProvenance nextProvenance = now.Provenance.WithRate(sampleRateHz);
+                object epoch = sampleRateHz == now.SampleRateHz
+                    && string.Equals(nextProvenance.Signature, now.Provenance.Signature, StringComparison.Ordinal)
+                    ? now.MsoFeedEpoch : null;
                 updated = new ScopeTapRunHeader(now.RunId, now.Channels, sampleRateHz,
-                    now.Mode, now.Running, now.ResolutionBits, now.Provenance.WithRate(sampleRateHz));
+                    now.Mode, now.Running, now.ResolutionBits, nextProvenance, epoch);
             } while (Interlocked.CompareExchange(ref _header, updated, now) != now);
         }
 
@@ -697,8 +791,12 @@ namespace Enf.OcsFFT.App.Services
             do
             {
                 now = Volatile.Read(ref _header);
+                AcquisitionProvenance nextProvenance = provenance.WithRunId(now.RunId);
+                object epoch = provenance.EffectiveSampleRateHz == now.SampleRateHz
+                    && string.Equals(nextProvenance.Signature, now.Provenance.Signature, StringComparison.Ordinal)
+                    ? now.MsoFeedEpoch : null;
                 updated = new ScopeTapRunHeader(now.RunId, now.Channels, provenance.EffectiveSampleRateHz,
-                    now.Mode, now.Running, now.ResolutionBits, provenance.WithRunId(now.RunId));
+                    now.Mode, now.Running, now.ResolutionBits, nextProvenance, epoch);
             } while (Interlocked.CompareExchange(ref _header, updated, now) != now);
         }
 
@@ -715,7 +813,7 @@ namespace Enf.OcsFFT.App.Services
             {
                 now = Volatile.Read(ref _header);
                 updated = new ScopeTapRunHeader(now.RunId, now.Channels, now.SampleRateHz,
-                    now.Mode, false, now.ResolutionBits, now.Provenance);
+                    now.Mode, false, now.ResolutionBits, now.Provenance, now.MsoFeedEpoch);
             } while (Interlocked.CompareExchange(ref _header, updated, now) != now);
             // GPT-F15 (stage 1 — MEASUREMENT FIRST): the run's lock
             // evidence, one line per fed channel. This is the bench's
@@ -765,7 +863,7 @@ namespace Enf.OcsFFT.App.Services
         public static void FeedChunk(int channel, double[] chunk, Enf.OcsFFT.Core.Signals.ScopeChannel frontEnd)
         {
             if (channel < 0 || channel >= _channels.Length) return;
-            _channels[channel].CopyIn(chunk);
+            if (!_channels[channel].CopyInStamped(chunk, Current)) return;
             _channels[channel].SetFrontEnd(frontEnd != null
                 ? frontEnd.SnapshotFrontEnd()
                 : Enf.OcsFFT.Core.Signals.ChannelFrontEndState.Raw());

@@ -1,0 +1,131 @@
+        // CAP-M9..M13: actual extracted window methods, fake controls/board.
+        // These checks do not run WPF or establish physical synchronization.
+        w = NewWindow(); ScopeTapHub.SetRows(Row(100, 100));
+        BoardSession.Device.ReturnWords = 3;
+        BoardSession.Device.OnCapture = delegate { ScopeTapHub.Current = new ScopeTapRunHeader { SampleRateHz = 10000 }; };
+        w.Run(false); Check(w.Wait(), "CAP-M9 partial-rate transition worker completes");
+        Check(w.RenderCount == 1 && ScopeTapHub.Channels[0].LastRequestSize == 30
+            && w._capture.SampleCount == 30 && w._capture.SampleRateHz == 10000 && Unverified(w),
+            "CAP-M9 fresh request uses the returned three words and fresh rate");
+
+        w = NewWindow(); ScopeTapHub.SetRows(Row(100, 100)); ScopeTapHub.Current.SampleRateHz = 1000;
+        BoardSession.Device.ReturnRate = 500;
+        BoardSession.Device.OnCapture = delegate { ScopeTapHub.Current = new ScopeTapRunHeader { SampleRateHz = 2000 }; };
+        w.Run(false); Check(w.Wait(), "CAP-M9 two changed rates worker completes");
+        Check(w.RenderCount == 1 && ScopeTapHub.Channels[0].LastRequestSize == 64
+            && w._capture.SampleCount == 64 && !Contains(w._sourceNote, "aligned view shorter"),
+            "CAP-M9 fresh request uses both returned board and current tap rates");
+
+        w = NewWindow(1); previous = w._capture; ScopeTapHub.SetRows(Row(100, 32), Row(200, 16));
+        w.Run(false);
+        Check(Preserved(w, previous) && Contains(w.StatusText.Text, "position"),
+            "CAP-M11 equal copied tails at unequal feed positions cannot be published");
+        w = NewWindow(1); previous = w._capture; ScopeTapHub.SetRows(Row(100));
+        ScopeTapHub.Channels[0].IdentityMismatch = true;
+        w.Run(false);
+        Check(Preserved(w, previous) && Contains(w.StatusText.Text, "provenance"),
+            "CAP-M10 feed-identity mismatch preserves the previous view");
+        w = NewWindow(1); previous = w._capture; ScopeTapHub.SetRows(Row(100));
+        ScopeTapHub.Channels[0].BeforeRead = delegate { ScopeTapHub.Current = new ScopeTapRunHeader(); };
+        w.Run(false);
+        Check(Preserved(w, previous) && Contains(w.StatusText.Text, "changed"),
+            "CAP-M10 scope-only header changes during copying cannot publish");
+        w = NewWindow(); previous = w._capture; ScopeTapHub.SetRows(Row(100));
+        BoardSession.Device.OnCapture = delegate {
+            ScopeTapHub.Channels[0].BeforeRead = delegate { ScopeTapHub.Current = new ScopeTapRunHeader(); };
+        };
+        w.Run(false); Check(w.Wait(), "CAP-M10 changed-header worker completes");
+        Check(Preserved(w, previous) && Contains(w.StatusText.Text, "changed"),
+            "CAP-M10 header changes during copying refuse publication");
+        w = NewWindow(); previous = w._capture; ScopeTapHub.SetRows(Row(100));
+        w.Dispatcher.BeforeAction = delegate { ScopeTapHub.Current = new ScopeTapRunHeader(); };
+        w.Run(false); Check(w.Wait(), "CAP-M10 header change before UI publication worker completes");
+        Check(Preserved(w, previous) && Contains(w.StatusText.Text, "before publication"),
+            "CAP-M10 a changed observed header before publication retains the old view");
+
+        w = NewWindow(); ScopeTapHub.SetRows(); ScopeTapHub.Current.RunId = 0; ScopeTapHub.Current.SampleRateHz = 0;
+        BoardSession.Device.ReturnRate = 0;
+        w.Run(false); Check(w.Wait(), "CAP-M13 unknown board rate worker completes");
+        Check(w.RenderCount == 1 && Contains(w._sourceNote, "rate not reported")
+            && Contains(w._sourceNote, "unverified") && Contains(w._sourceNote, "monitor"),
+            "CAP-M13 requested-rate fallback is explicitly disclosed");
+        w = NewWindow(); previous = w._capture; ScopeTapHub.SetRows();
+        BoardSession.Device.ReturnRate = -1;
+        w.Run(false); Check(w.Wait(), "CAP-M13 negative board rate worker completes");
+        Check(Preserved(w, previous) && Contains(w.StatusText.Text, "invalid sample rate"),
+            "CAP-M13 negative board rate is not silently treated as missing");
+        w = NewWindow(); previous = w._capture; ScopeTapHub.SetRows();
+        BoardSession.Device.ReturnWords = 17;
+        w.Run(false); Check(w.Wait(), "CAP-M13 over-return worker completes");
+        Check(Preserved(w, previous) && Contains(w.StatusText.Text, "more words"),
+            "CAP-M13 a single-shot over-return is rejected before publication");
+
+        w = NewWindow(); previous = w._capture; ScopeTapHub.SetRows();
+        BoardSession.Device.MaxDepth = 8; BoardSession.Device.ReturnRatesByCall = new[] { 1000.0, 500.0 };
+        w.Run(false); Check(w.Wait(), "CAP-M13 variable-rate bursts worker completes");
+        Check(Preserved(w, previous) && Contains(w.StatusText.Text, "burst rates differ"),
+            "CAP-M13 variable-rate bursts cannot share a fabricated grid");
+        w = NewWindow(); ScopeTapHub.SetRows();
+        BoardSession.Device.MaxDepth = 8; BoardSession.Device.ReturnRatesByCall = new[] { 0.0, 1000.0 };
+        w.Run(false); Check(w.Wait(), "CAP-M13 unknown equal-request burst rate worker completes");
+        Check(w.RenderCount == 1 && w._captureSegmentLen == 8 && w._capture.SampleCount == 16
+            && Contains(w._sourceNote, "rate not reported") && Contains(w._sourceNote, "2 bursts"),
+            "CAP-M13 digital-only bursts retain stride and disclose an unreported rate");
+
+        w = NewWindow(); previous = w._capture; ScopeTapHub.SetRows();
+        BoardSession.Device.MaxDepth = 8; BoardSession.Device.ReturnWordsByCall = new[] { 7, 8 };
+        w.Run(false); Check(w.Wait(), "CAP-M13 short non-final burst worker completes");
+        Check(Preserved(w, previous) && BoardSession.Device.Captures == 1
+            && Contains(w.StatusText.Text, "short non-final"),
+            "CAP-M13 a short non-final burst cannot shift later seam positions");
+        w = NewWindow(); ScopeTapHub.SetRows();
+        BoardSession.Device.MaxDepth = 8; BoardSession.Device.ReturnWordsByCall = new[] { 8, 5 };
+        w.Run(false); Check(w.Wait(), "CAP-M13 short final burst worker completes");
+        Check(w.RenderCount == 1 && w._captureSegmentLen == 8 && w._capture.SampleCount == 13
+            && Contains(w._sourceNote, "returned 13 of 16") && Contains(w._sourceNote, "2 bursts"),
+            "CAP-M13 a short final burst retains truthful seams and discloses truncation");
+        w = NewWindow(); previous = w._capture; ScopeTapHub.SetRows();
+        BoardSession.Device.MaxDepth = 8; BoardSession.Device.ReturnWordsByCall = new[] { 9, 8 };
+        w.Run(false); Check(w.Wait(), "CAP-M13 overlong burst worker completes");
+        Check(Preserved(w, previous) && Contains(w.StatusText.Text, "invalid or short"),
+            "CAP-M13 overlong burst is not silently truncated");
+        w = NewWindow(); previous = w._capture; ScopeTapHub.SetRows();
+        BoardSession.Device.MaxDepth = 8; BoardSession.Device.ReturnWordsByCall = new[] { 8, 0 };
+        w.Run(false); Check(w.Wait(), "CAP-M13 empty burst worker completes");
+        Check(Preserved(w, previous) && Contains(w.StatusText.Text, "invalid or short"),
+            "CAP-M13 an empty burst does not masquerade as the planned count");
+
+        w = NewWindow(); ScopeTapHub.SetRows(); w.DepthBox.Text = "1300";
+        BoardSession.Device.MaxDepth = 8;
+        w.Run(false); Check(w.Wait(), "CAP-M13 capped burst count worker completes");
+        Check(w.RenderCount == 1 && BoardSession.Device.Captures == 160 && w._capture.SampleCount == 1280
+            && w._captureSegmentLen == 8 && Contains(w._sourceNote, "160 bursts")
+            && Contains(w._sourceNote, "returned 1,280 of 1,300"),
+            "CAP-M13 capped host bursts disclose actual completed count and truncation");
+
+        // CAP-M2: even analog-only fallback after an attempted multi-burst
+        // must retain the attempt marker; the aligned export cannot infer that
+        // a partly completed board attempt had no consequential seams.
+        w = NewWindow(); ScopeTapHub.SetRows(Row(100, 64));
+        BoardSession.Device.MaxDepth = 8; BoardSession.Device.ThrowOnCapture = true;
+        w.Run(false); Check(w.Wait(), "CAP-M13 failed first burst worker completes");
+        Check(w.RenderCount == 1 && w._captureSegmentLen == 8
+            && Contains(w._sourceNote, "board LA skipped")
+            && MsoExportGuard.RefusalReason(w._capture, w._capture, w._captureSegmentLen, false, false) != null,
+            "CAP-M2 first-burst failure keeps the export refusal marker on analog fallback");
+        w = NewWindow(); ScopeTapHub.SetRows(Row(100, 64)); BoardSession.Device.MaxDepth = 8;
+        BoardSession.Device.OnCapture = delegate {
+            if (BoardSession.Device.Captures == 2) throw new InvalidOperationException("synthetic later burst failure");
+        };
+        w.Run(false); Check(w.Wait(), "CAP-M13 failed second burst worker completes");
+        Check(w.RenderCount == 1 && BoardSession.Device.Captures == 2 && w._captureSegmentLen == 8
+            && Contains(w._sourceNote, "board LA skipped")
+            && MsoExportGuard.RefusalReason(w._capture, w._capture, w._captureSegmentLen, false, false) != null,
+            "CAP-M2 later-burst failure keeps the export refusal marker on analog fallback");
+
+        w = NewWindow(); previous = w._capture; ScopeTapHub.SetRows(Row(100, 64));
+        ScopeTapHub.Current.SampleRateHz = 1000; BoardSession.Device.MaxDepth = 8;
+        w.Run(false); Check(w.Wait(), "CAP-M13 equal-rate mixed bursts worker completes");
+        Check(Preserved(w, previous) && Contains(w.StatusText.Text, "multi-burst")
+            && Contains(w.StatusText.Text, "seam"),
+            "CAP-M13 mixed bursts are refused even when the displayed rates happen to match");
