@@ -42516,6 +42516,123 @@ CHECKS.append(("Live MSO numeric input and output integrity (static only)",
                check_mso_live_numeric_integrity_contract))
 
 
+def check_mso_depth_integrity_contract():
+    """Pin numeric depth and bounded request wiring, not WPF/sync/hardware."""
+    paths = {
+        "planner": "OcsFFT_Solution/src/OcsFFT.Core/Signals/MsoDepthPlanner.cs",
+        "ratio": "OcsFFT_Solution/src/OcsFFT.Core/Signals/SampleGridRatio.cs",
+        "window": "OcsFFT_Solution/src/OcsFFT.App/Views/MixedSignalWindow.xaml.cs",
+        "tests": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/MsoDepthIntegrityTests.cs",
+        "suite": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTest.cs",
+        "runner": "tools/MsoDepthIntegrityProbe/Program.cs",
+        "project": "tools/MsoDepthIntegrityProbe/MsoDepthIntegrityProbe.csproj",
+        "window cases": "tools/MsoDepthIntegrityProbe/WindowCases.template",
+        "file cases": "tools/MsoDepthIntegrityProbe/FileCases.template",
+        "hub cases": "tools/MsoDepthIntegrityProbe/RealHubCases.template",
+        "oracle": "tools/MsoDepthIntegrityProbe/check_ratio.py",
+    }
+    source, problems = {}, []
+    for label, path in paths.items():
+        try:
+            source[label] = read_text(os.path.join(ROOT, path)).decode("utf-8-sig")
+        except Exception as ex:
+            problems.append("MSO depth %s missing or unreadable: %s" % (label, ex))
+    if problems:
+        return problems
+    def between(text, start, end):
+        a = text.find(start)
+        b = text.find(end, a + len(start)) if a >= 0 else -1
+        return text[a:b] if a >= 0 and b > a else ""
+    planner, ratio, w = source["planner"], source["ratio"], source["window"]
+    parse = between(planner, "public static bool TryParse(", "public static bool TryFormat(")
+    fmt = between(planner, "public static bool TryFormat(", "public static bool TryPlanTapSamples(")
+    projection = planner[planner.find("public static bool TryPlanTapSamples("):]
+    modes = between(w, "private void OnDepthModeChanged(", "private double SelectedLaRateHz(")
+    reference = between(w, "private double EffectiveReferenceRateHz(", "private static string DescribeDepthPlan(")
+    summary = between(w, "private void UpdateDepthSummary(", "private bool TryParseDepth(")
+    ui_parse = between(w, "private bool TryParseDepth(", "private static bool TrySnapshotScopeTap(")
+    snapshot = between(w, "private static bool TrySnapshotScopeTap(", "// Single & Live MSO Acquisition")
+    capture = between(w, "private void RunCapturePass(", "private static uint[] UnpackGroupWords(")
+    opened = between(w, "private void OnOpenEnfcap(", "private bool CanExportMsoView(")
+    required = {
+        "parse": (parse, ('depth = 0;', 'mode < Samples || mode > Milliseconds',
+            'out value) || !IsPositiveFinite(value)', 'if (!IsPositiveFinite(sampleRateHz))',
+            'value < MinSamples || value > MaxSamples', 'value * 1e-3',
+            'if (!IsPositiveFinite(seconds))', 'MixedCorrelationMath.SamplesForDuration(',
+            'if (!IsPositiveFinite((double)planned / sampleRateHz))', 'depth = planned;')),
+        "format": (fmt, ('text = null;', 'if (!IsPositiveFinite(sampleRateHz))',
+            'if (!IsPositiveFinite(seconds))', 'if (!IsPositiveFinite(value))',
+            'value.ToString("G17", CultureInfo.InvariantCulture)')),
+        "projection": (projection, ('samples = 0;', 'capped = false;',
+            '!IsPositiveFinite(digitalRateHz) || !IsPositiveFinite(analogRateHz)',
+            'analogRateHz <= digitalRateHz', 'grid.CoveringSourceSamples(',
+            'grid.CoveringGridTicks(', 'samples = Math.Max(MinSamples, projected);')),
+        "exact ceiling": (ratio, ('(BigInteger)gridCount * _numerator, _denominator, cap, out capped',
+            '(BigInteger)sourceCount * _denominator, _numerator, cap, out capped',
+            'capped = numerator > ceiling;', 'if (numerator >= ceiling) return cap;',
+            '(numerator + denominator - BigInteger.One) / denominator')),
+        "unit change": (modes, ('MsoDepthPlanner.TryParse(', 'MsoDepthPlanner.TryFormat(',
+            'DepthModeCombo.SelectedIndex = _lastDepthModeIndex;', 'Depth unit unchanged.',
+            'DepthBox.Text = converted;', '_lastDepthModeIndex = newMode;')),
+        "preview": (summary, ('MsoDepthPlanner.TryParse(', 'DepthSummaryText.Text = "= invalid depth";',
+            'double durSec = (double)samples / fs;')),
+        "reference clock": (reference, ('if (src == 2) return _capture != null ? _capture.SampleRateHz',
+            'hdr.RunId != 0 || hdr.SampleRateHz != 0.0')),
+        "capture validation": (ui_parse, ('MsoDepthPlanner.TryParse(', 'No new view was applied; any previous view remains.',
+            'if (!_liveActive)', 'MessageBox.Show(this, message')),
+        "snapshot": (snapshot, ('if (maxSamples <= 0)', 'if (!MsoDepthPlanner.IsPositiveFinite(header.SampleRateHz))',
+            'header.RunId != 0 || header.SampleRateHz != 0.0',
+            'Math.Min(maxSamples, ScopeTapChannel.RingCapacity)', 'var buf = new double[snapshotCapacity];',
+            'MsoTapSnapshotGuard.TrySelect(slots, out analog, out refusal)')),
+        "live request": (capture, ('bool hasAdvertisedTap =', 'if (hasAdvertisedTap)',
+            'MsoDepthPlanner.TryPlanTapSamples(depth, laRate, tapHdr.SampleRateHz,',
+            'out tapAsk, out tapDepthCapped, out planRefusal)',
+            'Scope Tap request capped at', 'Scope Tap history limited to',
+            'TrySnapshotScopeTap(tapAsk, out tapAnalog, out tapFs, out tapRefusal)')),
+        "file refusal": (opened, ('if (!TryParseDepth(fileFs, out depth)) return;',
+            'MixedCapture candidate = MixedCapture.FromUnified(unified, depth, out note);',
+            '_capture = candidate;')),
+        "tests": (source["tests"], ('millisecond-to-seconds underflow',
+            'unit round trip rate', 'huge tap request caps before int conversion',
+            'one-ulp rate increase above cap', 'extreme faster ratio')),
+        "suite": (source["suite"], ('MsoDepthIntegrityTests.Run',)),
+        "runner": (source["runner"], ('"Capture & session"', 'msoChecks < 198',
+            'result.Failed != 0', 'CAP-M7 PASS', 'Could not isolate the test temporary directory.')),
+        "project": (source["project"], ('<TargetFramework>net472</TargetFramework>', 'OcsFFT.Core.csproj')),
+        "window cases": (source["window cases"], ('invalid sample text preserves view',
+            '16 samples at 100 MHz survive switching to seconds', 'malformed advertised tap rate',
+            'ring allocation bounded and disclosed')),
+        "file cases": (source["file cases"], ('file open refuses NaN depth',
+            'does not fall back to an unrequested depth', 'file duration uses the file')),
+        "hub cases": (source["hub cases"], ('exactly the real ring capacity', 'actual hub refuses malformed announced rate')),
+        "oracle": (source["oracle"], ('as_integer_ratio()', '20261028', 'numerator > LIMIT * denominator')),
+    }
+    for label, (text, pins) in required.items():
+        for pin in pins:
+            if pin not in text:
+                problems.append("MSO depth %s guard lost: %s" % (label, pin))
+    for label, text, pins in (
+        ("snapshot", snapshot, ('if (maxSamples <= 0)', 'if (!MsoDepthPlanner.IsPositiveFinite(header.SampleRateHz))',
+                                'Math.Min(maxSamples, ScopeTapChannel.RingCapacity)', 'var buf = new double[snapshotCapacity];')),
+        ("live", capture, ('if (hasAdvertisedTap)', 'MsoDepthPlanner.TryPlanTapSamples(',
+                          'TrySnapshotScopeTap(tapAsk, out tapAnalog, out tapFs, out tapRefusal)')),
+        ("file", opened, ('if (!TryParseDepth(fileFs, out depth)) return;',
+                          'MixedCapture candidate = MixedCapture.FromUnified(', '_capture = candidate;')),
+    ):
+        positions = [text.find(pin) for pin in pins]
+        if min(positions) < 0 or positions != sorted(positions):
+            problems.append("MSO depth %s checks must precede allocation/publication" % label)
+    if '(int)Math.Ceiling(spanSec * tapHdr.SampleRateHz)' in capture:
+        problems.append("MSO tap must cap an exact relative request before integer conversion")
+    if 'if (!TryParseDepth(fileFs, out depth)) depth =' in opened:
+        problems.append("MSO file open must not silently replace an invalid requested depth")
+    return problems
+
+
+CHECKS.append(("MSO depth input, relative request and bounded snapshot (static only)",
+               check_mso_depth_integrity_contract))
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

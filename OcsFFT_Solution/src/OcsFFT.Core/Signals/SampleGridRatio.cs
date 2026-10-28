@@ -76,6 +76,34 @@ namespace Enf.OcsFFT.Core.Signals
             return (int)(span / _numerator);
         }
 
+        // Number of source samples needed to cover a reference-grid count,
+        // rounded UP on the exact binary-double ratio and capped before an
+        // int conversion. This is a relative sample-count calculation, not a
+        // claim that the physical streams share an origin or are continuous.
+        internal int CoveringSourceSamples(int gridCount, int cap, out bool capped)
+        {
+            if (gridCount < 1 || cap < 1) throw new ArgumentOutOfRangeException("gridCount");
+            return BoundedCeiling((BigInteger)gridCount * _numerator, _denominator, cap, out capped);
+        }
+
+        // The inverse projection: reference-grid ticks required to cover a
+        // count on this slower source clock.
+        internal int CoveringGridTicks(int sourceCount, int cap, out bool capped)
+        {
+            if (sourceCount < 1 || cap < 1) throw new ArgumentOutOfRangeException("sourceCount");
+            return BoundedCeiling((BigInteger)sourceCount * _denominator, _numerator, cap, out capped);
+        }
+
+        private static int BoundedCeiling(BigInteger numerator, BigInteger denominator, int cap, out bool capped)
+        {
+            BigInteger ceiling = (BigInteger)cap * denominator;
+            capped = numerator > ceiling;
+            if (numerator >= ceiling) return cap;
+            // BigInteger avoids both floating intermediate overflow and a
+            // one-sample round-down near an integer boundary.
+            return (int)((numerator + denominator - BigInteger.One) / denominator);
+        }
+
         /// <summary>Exact floor of tick * sourceRate / gridRate. Fraction is
         /// a rounded floating-point interpolation weight, not a new edge.</summary>
         public void Position(int tick, bool wantFraction, out int index, out double fraction)

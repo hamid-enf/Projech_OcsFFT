@@ -8,7 +8,9 @@
 
 ## Current status (read this first — updated 2026-10-28)
 
-**CAP-M5 MSO Scope Tap integrity (2026-10-28):** the current hub has two physical CH1/CH2 rings. The MSO view refuses sparse slots and unequal snapshot lengths without relabeling, and discards the first snapshot in favor of a fresh one after the board attempt, including on errors. Empty/refused fresh snapshots cannot revive stale samples. Scope-only, LA-held and mixed tap views disclose unverified timing and continuity. Synthetic Capture **626/0** (26 checks; 162 cases skipped), extracted fake-control handlers **42/0** (baseline **20/22**) and the actual hub with synthetic feeds **13/0** (baseline **9/4**) are not Windows/WPF or board acceptance. Slot oracle **19532/19532**; selected runtime mutations **29/29**, static mutations **23/23**. Equal lengths do not establish generation or sync; rate headers can change while older ring samples remain. Current short test [`CAP-M5`](TEST_QUEUE.md); details [`MSO_SCOPE_TAP_INTEGRITY_2026-10-28.md`](MSO_SCOPE_TAP_INTEGRITY_2026-10-28.md). Phases 1–4 remain open, SciChart stays, phase 5 has not started.
+**CAP-M7 bounded MSO depth and request (2026-10-28):** invalid input/rate or an unrepresentable time span is refused, unit changes use `G17`, and file preview uses the file view's rate. Relative tap counts use the exact declared binary-double ratio and cap before integer conversion; each channel snapshot buffer is bounded by the 524,288-sample ring and the limitation is disclosed. Synthetic Core **198 checks / Capture 904/0** (162 cases skipped), fake window **64/20 → 84/0**, fake file **67/2 → 69/0**, and real hub with synthetic feeds **25/6 → 31/0** are not Windows/WPF/board acceptance. Independent ratio **100000/100000**, ordinary parity and unit round trips each **100000/100000**; selected runtime mutants **33/33** (four case aborts) and static **38/38**. The initial header and requested LA rate plan `tapAsk`; fresh/actual rates are not replanned. A separate synthetic mixed audit found the output cap can shorten the digital duration on the faster common grid; duration coverage, generation/provenance, seams and physical sync remain open. Current short test [`CAP-M7`](TEST_QUEUE.md); details [`MSO_DEPTH_INTEGRITY_2026-10-28.md`](MSO_DEPTH_INTEGRITY_2026-10-28.md). Phases 1–4 remain open, SciChart stays and phase 5 has not begun.
+
+**CAP-M5 MSO Scope Tap integrity (2026-10-28):** the current hub has two physical CH1/CH2 rings. The MSO view refuses sparse slots and unequal snapshot lengths without relabeling, and discards the first snapshot in favor of a fresh one after the board attempt, including on errors. Empty/refused fresh snapshots cannot revive stale samples. Scope-only, LA-held and mixed tap views disclose unverified timing and continuity. Synthetic Capture **626/0** (26 checks; 162 cases skipped), extracted fake-control handlers **42/0** (baseline **20/22**) and the actual hub with synthetic feeds **13/0** (baseline **9/4**) are not Windows/WPF or board acceptance. Slot oracle **19532/19532**; selected runtime mutations **29/29**, static mutations **23/23**. Equal lengths do not establish generation or sync; rate headers can change while older ring samples remain. Historical short test [`CAP-M5`](TEST_QUEUE.md); details [`MSO_SCOPE_TAP_INTEGRITY_2026-10-28.md`](MSO_SCOPE_TAP_INTEGRITY_2026-10-28.md). Phases 1–4 remain open, SciChart stays, phase 5 has not started.
 
 **CAP-M4 MSO time grid (2026-10-28):** equal source clocks use direct indices; unequal clocks use a binary-double rational cursor with exact fallback near digital edges. Unrepresentable output time spans are refused and the file depth uses the fastest displayed rate. Synthetic Capture **600/0** (54 checks, 162 cases skipped), fake-window handlers **65/0**, independent index oracles **104165/104165** and **837698/837698**, runtime mutations **22/22** and static mutations **35/35** are not Windows/WPF/board validation. This proves neither physical sync nor continuity; Live same-generation snapshots and seam-aware processing remain open. Historical short test: [`CAP-M4`](TEST_QUEUE.md); details [`MSO_TIMEBASE_INTEGRITY_2026-10-28.md`](MSO_TIMEBASE_INTEGRITY_2026-10-28.md). Phases 1–4 remain open, SciChart stays and phase 5 has not started.
 
@@ -16,7 +18,7 @@
 
 **Prior bounded capture work:** `CAP-M2` refuses aligned MSO export when Live/capture is active or the multi-burst attempt marker is nonzero, and rechecks capture identity after the file and confirmation dialogs. Synthetic capture **462/0** (66 CAP-M2 checks, 162 cases skipped), actual handlers with fake controls **54/0**, Core mutations **9/9**, UI mutations **14/14**, and static mutations **19/19** are not Windows/WPF/board acceptance. Previously flattened exports may still be accepted because `Notes` is not a machine ledger. The previous `CAP-M2` short test in [`TEST_QUEUE.md`](TEST_QUEUE.md) has not been reported; see [`MSO_LIVE_EXPORT_SAFETY_2026-10-28.md`](MSO_LIVE_EXPORT_SAFETY_2026-10-28.md).
 
-**Prior bounded capture work:** `CAP-M1` conservatively preflights the whole MSO file before crop/resample and exports only to a new destination. The synthetic capture section passed **396/0** (47 CAP-M1 assertions; 162 cases skipped), extracted handlers **24/0**, Linux alias/race audit **47/0** and non-WPF net472 compilation; no Windows/WPF/board result is implied. The prior `CAP-M1` short test in [`TEST_QUEUE.md`](TEST_QUEUE.md) has not been reported; CAP-M5 is current. The earlier unsafe multi-burst export is conservatively blocked; same-generation snapshots and numeric validation for other consumers remain open. See [`MSO_FILE_INTEGRITY_2026-10-28.md`](MSO_FILE_INTEGRITY_2026-10-28.md).
+**Prior bounded capture work:** `CAP-M1` conservatively preflights the whole MSO file before crop/resample and exports only to a new destination. The synthetic capture section passed **396/0** (47 CAP-M1 assertions; 162 cases skipped), extracted handlers **24/0**, Linux alias/race audit **47/0** and non-WPF net472 compilation; no Windows/WPF/board result is implied. The prior `CAP-M1` short test in [`TEST_QUEUE.md`](TEST_QUEUE.md) has not been reported; CAP-M7 is current. The earlier unsafe multi-burst export is conservatively blocked; same-generation snapshots and numeric validation for other consumers remain open. See [`MSO_FILE_INTEGRITY_2026-10-28.md`](MSO_FILE_INTEGRITY_2026-10-28.md).
 
 **Prior bounded capture work:** `CAP-A1` adds a whole-file conservative integrity preflight to the Eye and Measurement direct file-open paths and keeps Eye file data separate from demo/live buffers. The synthetic capture section passed **349/0** (162 cases skipped; 33 CAP-A1 checks), extracted handlers with fake controls **38/0**, Core mutations **12/12**, handler mutations **10/10**, static mutations **12/12**, and non-WPF net472 compilation; these are not Windows/WPF/board acceptance. `CAP-A1` in [`TEST_QUEUE.md`](TEST_QUEUE.md) was the previous short Windows command and has not been reported. The separate MSO file guard is now CAP-M1; Live and seam-aware analysis remain open; missing reports do not prove continuity.
 
@@ -25,7 +27,7 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/bd917ae7-projech-ocsfft`؛ checkout کم‌عمق از `7c5abd0`. وضعیت فعلی commit/push را با git بررسی کنید؛ شاخهٔ قبلیِ پایین‌تر تاریخچه است. |
-| **Current work** | محافظ محدود slot و refresh در Scope Tap MSO و اصلاح محدود time-grid مشترک MSO فایل/Live با قرارداد در [`MSO_TIMEBASE_INTEGRITY_2026-10-28.md`](MSO_TIMEBASE_INTEGRITY_2026-10-28.md)؛ پروفایل H-only برد STM32 با حفظ session/capture ۱۶خطی؛ شاخص snapshot فاز ۳.۱ بدون اتصال UI/seam؛ اصلاح DBC کلاسیک و multiplex ساده؛ Core و پنجره‌های محدود فایل v1 برای Welch و ERES در فاز ۳.۳؛ رفع clamp نادرست divider در LCR و خروجی محدود S11 یک‌پورتی با Z0 صریح و منشأ frozen. جزئیات: [`CAPTURE_FORMATS.md`](CAPTURE_FORMATS.md)، [`ENVELOPE_PYRAMID_PROBE.md`](ENVELOPE_PYRAMID_PROBE.md)، [`CAN_DBC_LIMITS.md`](CAN_DBC_LIMITS.md)، [`WELCH_PSD_2026-10-27.md`](WELCH_PSD_2026-10-27.md)، [`ERES_2026-10-28.md`](ERES_2026-10-28.md) و [`IMPEDANCE_DIVIDER_2026-10-28.md`](IMPEDANCE_DIVIDER_2026-10-28.md) و [`TOUCHSTONE_S1P_2026-10-28.md`](TOUCHSTONE_S1P_2026-10-28.md). |
+| **Current work** | محافظ محدود عمق/نرخ و اندازهٔ درخواست MSO در CAP-M7؛ محافظ عددی Live و slot و refresh در Scope Tap MSO و اصلاح محدود time-grid مشترک MSO فایل/Live با قرارداد در [`MSO_TIMEBASE_INTEGRITY_2026-10-28.md`](MSO_TIMEBASE_INTEGRITY_2026-10-28.md)؛ پروفایل H-only برد STM32 با حفظ session/capture ۱۶خطی؛ شاخص snapshot فاز ۳.۱ بدون اتصال UI/seam؛ اصلاح DBC کلاسیک و multiplex ساده؛ Core و پنجره‌های محدود فایل v1 برای Welch و ERES در فاز ۳.۳؛ رفع clamp نادرست divider در LCR و خروجی محدود S11 یک‌پورتی با Z0 صریح و منشأ frozen. جزئیات: [`CAPTURE_FORMATS.md`](CAPTURE_FORMATS.md)، [`ENVELOPE_PYRAMID_PROBE.md`](ENVELOPE_PYRAMID_PROBE.md)، [`CAN_DBC_LIMITS.md`](CAN_DBC_LIMITS.md)، [`WELCH_PSD_2026-10-27.md`](WELCH_PSD_2026-10-27.md)، [`ERES_2026-10-28.md`](ERES_2026-10-28.md) و [`IMPEDANCE_DIVIDER_2026-10-28.md`](IMPEDANCE_DIVIDER_2026-10-28.md) و [`TOUCHSTONE_S1P_2026-10-28.md`](TOUCHSTONE_S1P_2026-10-28.md). |
 | **What's next** | ادامهٔ کار باقی‌ماندهٔ فازهای ۱–۴: integration/performance و seam هرم، switching power، Welch/ERES Live با snapshot هم‌نسل، time-gated FFT و تکمیل ERES، SIMD/fallback، CAN-FD DBC/live watch، Modbus، S2P/Smith/Polar و regression/packaging. در پایان هر راند فقط تست کوتاه همان راند ارائه شود؛ کارت‌های قدیمی بدون درخواست دوباره تحمیل نشوند. Windows/WPF و برد بازند و SPI فرکانس بالا به ایجنت‌های دیگر واگذار است. |
 | **Blockers / open risks** | UART پس از seam ممکن است ترافیک معتبر را حذف کند؛ همهٔ decoderها مستقل محافظت نشده‌اند. seam در `.enfcap` v3 و `.enfla` v2 ذخیره می‌شود، اما مدت دادهٔ مفقود، session-ID مستقل push، provenance چندگروهی matcher، CSV/VCD و snapshotهای ناهم‌زمان Live همچنان محدودند. firmware overrun count تخمینی است؛ کیفیت برد اثبات نشده است. |
 | **Build / truth rule** | کاربر روی `d32cd0a` build Windows و Core self-test **3707/0** را گزارش کرد؛ runner/scope نامعلوم است. CAN-M1 و LA-A5-S را جداگانه پاس گفت؛ پس از کارت‌های Port H نیز گفت «تست‌ها اکی هست»، ولی commit، تعداد و پوشش اختیاری seam/برد را نگفت. Welch پس از آن گزارش افزوده شد: Core مصنوعی بخش FFT **661/0** با FFTA native skipped، SciPy **9/9** و UI ساختگی **16/16**؛ ERES پس از آن: Core مصنوعی بخش اسکوپ **553/0**، SciPy **12/12** و UI ساختگی **20/20**؛ LCR: RF مصنوعی **79/0**، مرجع مختلط و قدرمطلق هرکدام **100000/100000** و UI ساختگی **6/6**؛ پس از دستورهای PSD-F1، ERES-F1 و LCR-D1 کاربر گفت «در کل اکی»؛ commit، جزئیات هر کارت، seam و برد مشخص نیست. S1P سپس اضافه شد؛ RF مصنوعی **103/0**، decimal **100000/100000**، scikit-rf **2/2 فایل و 12/12 نقطه**، UI ساختگی **17/17**؛ از اینها Windows/WPF یا ARM/برد نتیجه نگیرید. |
@@ -9156,3 +9158,48 @@ generation rate/provenance, seam-aware processing, pyramid, power, Live DSP,
 CAN-FD/Modbus, RF and regression/packaging remain open; keep H-only physical
 LA, 16-lane storage, SciChart and the phase-5 gate. High-speed SPI is delegated.
 See `MSO_LIVE_NUMERIC_SAFETY_2026-10-28.md`.
+
+
+## Session — 2026-10-28 — CAP-M7 bounded MSO depth and tap request
+
+**Change.** Validate MSO depth/rate and representable duration consistently in
+preview, unit switch, capture and file open. Preserve normal rounding, use G17
+for unit changes, and use the file view's clock for its preview. Reject an
+invalid file depth rather than silently substituting a default. Compute the
+relative tap request from the exact declared binary-double rate ratio, cap it
+before integer conversion, bound each channel snapshot allocation by the real
+ring capacity and disclose the request/history caps. Bad advertised run rates
+are refused; the normal id-zero/rate-zero initial hub remains empty.
+
+**Evidence.** Published extracted methods and a copied sizing expression with
+synthetic fixtures **0/13 → 13/13**; Core **198 CAP-M7 checks / Capture 904/0**, with 162 cases skipped.
+Extracted window with synthetic controls/board **64/20 → 84/0**, file handler
+**67/2 → 69/0**, real hub with synthetic feeds **25/6 → 31/0**. Python exact
+ratio oracle **100000/100000** (seed 20261028; old expression differed on
+27386 full-range synthetic cases, casts runtime-specific). Ordinary depth
+parity and unit round trips each **100000/100000**. Selected runtime mutants
+**33/33** (four case aborts), static mutants **38/38**; missing registration
+fails closed and three concurrent runners preserve a sentinel. CAP-A1/M1..M6
+**33/47/66/84/54/26/80**, each Capture **904/0**; Scope **553/0**, FFT
+**661/0**, RF **103/0**, SDK **29/29**, safety **2/2**. Direct net472-reference
+non-WPF compilation **280/15/4/1** plus the runner and three harnesses; no
+Windows/MSBuild, WPF, native FFTA, ARM or board execution. The 62 tracked
+XML/XAML/project files parsed and all six golden-corpus files are present.
+Static coverage **483/483 distinct checks across two runs**: the full CLI was
+intentionally stopped after 323 passes (0–322); a separate late shard 323–482
+passed **160/160, exit 0**. This was not one green full CLI; docs changed during
+execution, and relevant guards were rerun afterward. Optional SciPy was absent.
+Details: `MSO_DEPTH_INTEGRITY_2026-10-28.md`.
+
+**Limit and next.** The initial run header and requested LA rate size `tapAsk`; a fresh tap rate
+or returned actual LA rate is not replanned, and channel reads/feed are not
+atomic or tokened. A separate extracted-window audit with synthetic data found
+16 samples requested when the tap rate changed 1000 → 2000 Hz (the revised
+relative request would be 32). With a stable 2000 Hz tap / 1000 Hz digital
+fixture, 32 were requested but `alignTarget = words.Length` capped the result
+at 16 points on the 2000 Hz common grid; full digital duration is not shown.
+These are not WPF/board results and the mixed output-span contract remains open. No generation, provenance, continuity, seam handling
+or physical sync is established. The only current user card is CAP-M7 in
+`TEST_QUEUE.md`; the user replied «ادامه» after CAP-M6, not a Windows/board
+result. Continue phases 1–4; preserve SciChart, the phase-5 gate, H-only current
+hardware and 16-line software/session storage. SPI at high speed is delegated.

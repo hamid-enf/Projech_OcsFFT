@@ -348,6 +348,7 @@ namespace Enf.OcsFFT.Core
             RunCase("CAP-M4 MSO timebase integrity", MsoTimebaseIntegrityTests.Run);
             RunCase("CAP-M5 MSO tap integrity", MsoTapIntegrityTests.Run);
             RunCase("CAP-M6 Live MSO numeric integrity", MsoLiveNumericIntegrityTests.Run);
+            RunCase("CAP-M7 MSO depth planning", MsoDepthIntegrityTests.Run);
             RunCase("CaptureRecorder", CaptureRecorderTests.Run);
             RunCase("Data/unified capture v2", UnifiedCaptureTests.Run);
             RunCase("Data/event database (E1.2)", EventDatabaseTests.Run);

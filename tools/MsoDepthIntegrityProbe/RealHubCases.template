@@ -1,0 +1,28 @@
+        // CAP-M7: actual ring and snapshot code, synthetic sequential feeds.
+        // This does not validate hardware, same-generation concurrency or sync.
+        Start();
+        int sourceCount = ScopeTapChannel.RingCapacity + 17;
+        ScopeTapHub.FeedChunk(0, Row(1000, sourceCount), null);
+        ScopeTapHub.FeedChunk(1, Row(2000, sourceCount), null);
+        ok = Snapshot(4000000, out rows, out rate, out reason);
+        Check(ok && reason == null && rate == 1000 && rows.Length == 2
+            && rows[0].Length == ScopeTapChannel.RingCapacity && rows[1].Length == ScopeTapChannel.RingCapacity,
+            "CAP-M7 oversized snapshot returns exactly the real ring capacity");
+        Check(ok && rows[0][0] == 1017 && rows[1][0] == 2017
+            && rows[0][rows[0].Length - 1] == 1000 + sourceCount - 1
+            && rows[1][rows[1].Length - 1] == 2000 + sourceCount - 1,
+            "CAP-M7 bounded allocation preserves the two actual newest ring tails");
+        ok = Snapshot(0, out rows, out rate, out reason);
+        Check(!ok && rows == null && Has(reason, "depth"), "CAP-M7 non-positive request is refused before allocation");
+
+        double[] malformedRates = { 0.0, -1.0, double.NaN, double.PositiveInfinity, double.NegativeInfinity };
+        for (int i = 0; i < malformedRates.Length; i++)
+        {
+            Start(); ScopeTapHub.FeedChunk(0, Row(100, 16), null);
+            var malformed = new AcquisitionProvenance(0, 1000, malformedRates[i],
+                WireFamily.Raw, 1, AcquireMode.Sample, 16, 1, 0);
+            ScopeTapHub.SetProvenance(malformed);
+            ok = Snapshot(16, out rows, out rate, out reason);
+            Check(!ok && rows == null && rate == 0 && Has(reason, "rate"),
+                "CAP-M7 actual hub refuses malformed announced rate " + i);
+        }

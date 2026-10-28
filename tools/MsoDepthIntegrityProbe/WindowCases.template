@@ -1,0 +1,105 @@
+        // CAP-M7 exercises the actual depth and acquisition methods with fake
+        // controls, dispatcher and board; this is not a WPF or hardware test.
+        w = NewWindow(1); previous = w._capture; ScopeTapHub.SetRows(Row(100));
+        w._liveActive = true; w.DepthBox.Text = "NaN";
+        bool escapedDepth = false;
+        try { w.Run(true); w.Run(true); } catch (Exception) { escapedDepth = true; }
+        Check(!escapedDepth && Preserved(w, previous) && Contains(w.StatusText.Text, "finite")
+            && MessageBox.Calls == 0 && BoardSession.Device.Captures == 0,
+            "CAP-M7 invalid sample text preserves view and live tick opens no modal");
+        escapedDepth = false;
+        try { w.Summary(); } catch (Exception) { escapedDepth = true; }
+        Check(!escapedDepth && w.DepthSummaryText.Text == "= invalid depth",
+            "CAP-M7 invalid sample preview is not a negative count");
+
+        w = NewWindow(1); previous = w._capture; ScopeTapHub.SetRows(Row(100));
+        w._liveActive = true; w.DepthModeCombo.SelectedIndex = 1; w.DepthBox.Text = "Infinity";
+        escapedDepth = false;
+        try { w.Summary(); w.Run(true); } catch (Exception) { escapedDepth = true; }
+        Check(!escapedDepth && Preserved(w, previous) && w.DepthSummaryText.Text == "= invalid depth"
+            && MessageBox.Calls == 0, "CAP-M7 infinite duration is refused in preview and Live");
+
+        w = NewWindow(1); previous = w._capture; ScopeTapHub.SetRows(Row(100));
+        w._liveActive = true; w.DepthModeCombo.SelectedIndex = 2;
+        w.DepthBox.Text = "4.9406564584124654E-324"; escapedDepth = false;
+        try { w.Summary(); w.Run(true); } catch (Exception) { escapedDepth = true; }
+        Check(!escapedDepth && Preserved(w, previous) && w.DepthSummaryText.Text == "= invalid depth",
+            "CAP-M7 millisecond underflow is refused without an exception");
+
+        w = NewWindow(1); previous = w._capture; ScopeTapHub.SetRows(Row(100));
+        ScopeTapHub.Current.SampleRateHz = double.PositiveInfinity; w._liveActive = true;
+        w.DepthModeCombo.SelectedIndex = 1; w.DepthBox.Text = "1"; escapedDepth = false;
+        try { w.Summary(); w.Run(true); } catch (Exception) { escapedDepth = true; }
+        Check(!escapedDepth && Preserved(w, previous) && Contains(w.StatusText.Text, "rate")
+            && w.DepthSummaryText.Text == "= invalid depth" && MessageBox.Calls == 0,
+            "CAP-M7 non-finite live rate is refused before depth arithmetic");
+
+        w = NewWindow(1); previous = w._capture; ScopeTapHub.SetRows(Row(100));
+        w.DepthBox.Text = "NaN"; escapedDepth = false;
+        try { w.Run(false); } catch (Exception) { escapedDepth = true; }
+        Check(!escapedDepth && Preserved(w, previous) && MessageBox.Calls == 1 && Contains(MessageBox.LastText, "finite"),
+            "CAP-M7 invalid single capture shows one clear warning");
+
+        w = NewWindow(1); ScopeTapHub.SetRows(Row(100)); ScopeTapHub.Current.SampleRateHz = 100000000;
+        w.DepthBox.Text = "16"; w.ChangeDepthMode(1);
+        int switchedDepth; bool parsedDepth = w.ParseDepth(100000000, out switchedDepth);
+        Check(parsedDepth && switchedDepth == 16 && w.DepthBox.Text != "0" && w.DepthModeCombo.SelectedIndex == 1,
+            "CAP-M7 16 samples at 100 MHz survive switching to seconds");
+        w.ChangeDepthMode(2); parsedDepth = w.ParseDepth(100000000, out switchedDepth);
+        Check(parsedDepth && switchedDepth == 16 && w.DepthBox.Text != "0",
+            "CAP-M7 the same depth survives switching to milliseconds");
+        w.ChangeDepthMode(0);
+        Check(w.DepthBox.Text == "16", "CAP-M7 switching back preserves the planned count");
+
+        w = NewWindow(1); ScopeTapHub.SetRows(Row(100)); w.DepthBox.Text = "NaN"; escapedDepth = false;
+        try { w.ChangeDepthMode(1); } catch (Exception) { escapedDepth = true; }
+        Check(!escapedDepth && w.DepthModeCombo.SelectedIndex == 0 && w.DepthBox.Text == "NaN"
+            && w.DepthSummaryText.Text == "= invalid depth" && Contains(w.StatusText.Text, "unchanged"),
+            "CAP-M7 invalid old value does not silently change units");
+        w = NewWindow(1); ScopeTapHub.SetRows(Row(100)); ScopeTapHub.Current.SampleRateHz = 1e-300;
+        w.DepthBox.Text = "4000000"; escapedDepth = false;
+        try { w.ChangeDepthMode(2); } catch (Exception) { escapedDepth = true; }
+        Check(!escapedDepth && w.DepthModeCombo.SelectedIndex == 0 && w.DepthBox.Text == "4000000"
+            && Contains(w.StatusText.Text, "represented"),
+            "CAP-M7 an unrepresentable target duration reverts the unit");
+
+        w = NewWindow(2); ScopeTapHub.SetRows(Row(100)); ScopeTapHub.Current.SampleRateHz = 1000000;
+        w._capture = new MixedCapture(new[] { new double[16] }, new uint[16], 20000, 1);
+        Check(w.ReferenceRate() == 20000, "CAP-M7 opened-file preview uses its own displayed clock");
+
+        double[] badTapRates = { 0.0, -1.0, double.NaN, double.PositiveInfinity, double.NegativeInfinity };
+        for (int ri = 0; ri < badTapRates.Length; ri++)
+        {
+            w = NewWindow(); previous = w._capture; ScopeTapHub.SetRows(Row(100));
+            ScopeTapHub.Current.SampleRateHz = badTapRates[ri]; w._liveActive = true; escapedDepth = false;
+            try { w.Run(true); if (w._capturing || BoardSession.Device.Captures > 0) w.Wait(); }
+            catch (Exception) { escapedDepth = true; }
+            Check(!escapedDepth && Preserved(w, previous) && BoardSession.Device.Captures == 0 && Contains(w.StatusText.Text, "rate"),
+                "CAP-M7 malformed advertised tap rate cannot silently become digital-only " + ri);
+        }
+
+        w = NewWindow(); ScopeTapHub.SetRows();
+        ScopeTapHub.Current.RunId = 0; ScopeTapHub.Current.SampleRateHz = 0;
+        w.Run(false); Check(w.Wait(), "CAP-M7 initial empty hub worker completes");
+        Check(w.RenderCount == 1 && Contains(w._sourceNote, "monitor"),
+            "CAP-M7 initial no-run header still permits digital-only capture");
+
+        w = NewWindow(); ScopeTapHub.SetRows(Row(100));
+        ScopeTapHub.Channels = new[] { new FakeRing { Data = Row(100) } };
+        ScopeTapHub.Current.SampleRateHz = 2e12; Workbench.Current.Held = "busy elsewhere";
+        w.Run(false);
+        Check(w.RenderCount == 1 && ScopeTapHub.Channels[0].LastRequestSize == ScopeTapChannel.RingCapacity
+            && Contains(w._sourceNote, "request capped") && Contains(w._sourceNote, "history limited"),
+            "CAP-M7 large projected request is capped, ring allocation bounded and disclosed");
+
+        w = NewWindow(1); ScopeTapHub.SetRows(Row(100)); w.DepthBox.Text = "4000000";
+        w.Run(false);
+        Check(w.RenderCount == 1 && ScopeTapHub.Channels[0].LastRequestSize == ScopeTapChannel.RingCapacity
+            && Contains(w._sourceNote, "history limited"),
+            "CAP-M7 scope-only oversized snapshot is bounded and disclosed");
+
+        w = NewWindow(); previous = w._capture; ScopeTapHub.SetRows(Row(100));
+        w._liveActive = true; BoardSession.Device.OnCapture = delegate { ScopeTapHub.Current.SampleRateHz = 0; };
+        w.Run(true); Check(w.Wait(), "CAP-M7 fresh invalid tap rate worker completes");
+        Check(Preserved(w, previous) && Contains(w.StatusText.Text, "rate") && !w._capturing,
+            "CAP-M7 fresh invalid tap rate cannot publish a digital-only view");

@@ -18,13 +18,16 @@ internal static class MessageBox
 {
     public static void Show(object owner, string message, string title, MessageBoxButton button, MessageBoxImage image) { }
 }
-internal sealed class ScopeTapRunHeader { public double SampleRateHz = 1000.0; }
+internal sealed class ScopeTapRunHeader { public long RunId = 1; public double SampleRateHz = 1000.0; }
+internal static class ScopeTapChannel { public const int RingCapacity = 1 << 19; }
 internal sealed class FakeRing
 {
     public double[] Data;
     public bool ThrowOnRead;
+    public int LastRequestSize;
     public int SnapshotLatest(double[] buffer)
     {
+        LastRequestSize = buffer.Length;
         if (ThrowOnRead) throw new InvalidOperationException("synthetic ring read failure");
         if (Data == null) return 0;
         int count = Math.Min(Data.Length, buffer.Length);

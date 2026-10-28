@@ -32,8 +32,6 @@ namespace Enf.OcsFFT.App.Views
     public partial class MixedSignalWindow : Window
     {
         private const double DemoFs = 48000.0;
-        private const int MinCaptureSamples = 16;
-        private const int MaxCaptureSamples = 4000000;
 
         private static readonly double[] AnalogVdivSteps = new double[]
         {
@@ -2371,37 +2369,24 @@ namespace Enf.OcsFFT.App.Views
         {
             if (DepthModeCombo == null || DepthBox == null || _updatingDepthUi) return;
             int newMode = DepthModeCombo.SelectedIndex;
+            if (newMode == _lastDepthModeIndex) { UpdateDepthSummary(); return; }
             double fs = EffectiveReferenceRateHz();
-            double val;
-            if (double.TryParse((DepthBox.Text ?? "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out val) && val > 0 && fs > 0)
+            int samples;
+            string converted, reason;
+            if (!MsoDepthPlanner.TryParse(DepthBox.Text, _lastDepthModeIndex, fs, out samples, out reason)
+                || !MsoDepthPlanner.TryFormat(samples, newMode, fs, out converted, out reason))
             {
-                double currentSamples;
-                if (_lastDepthModeIndex == 1) currentSamples = val * fs;
-                else if (_lastDepthModeIndex == 2) currentSamples = (val * 1e-3) * fs;
-                else currentSamples = val;
-
-                currentSamples = Math.Max(MinCaptureSamples, Math.Min(MaxCaptureSamples, currentSamples));
+                // Do not reinterpret an invalid old value in the new unit.
                 _updatingDepthUi = true;
-                try
-                {
-                    if (newMode == 0)
-                    {
-                        DepthBox.Text = ((int)Math.Round(currentSamples)).ToString(CultureInfo.InvariantCulture);
-                    }
-                    else if (newMode == 1)
-                    {
-                        DepthBox.Text = (currentSamples / fs).ToString("0.######", CultureInfo.InvariantCulture);
-                    }
-                    else
-                    {
-                        DepthBox.Text = (currentSamples / fs * 1e3).ToString("0.###", CultureInfo.InvariantCulture);
-                    }
-                }
-                finally
-                {
-                    _updatingDepthUi = false;
-                }
+                try { DepthModeCombo.SelectedIndex = _lastDepthModeIndex; }
+                finally { _updatingDepthUi = false; }
+                if (StatusText != null) StatusText.Text = reason + " Depth unit unchanged.";
+                UpdateDepthSummary();
+                return;
             }
+            _updatingDepthUi = true;
+            try { DepthBox.Text = converted; }
+            finally { _updatingDepthUi = false; }
             _lastDepthModeIndex = newMode;
             UpdateDepthSummary();
         }
@@ -2430,8 +2415,11 @@ namespace Enf.OcsFFT.App.Views
             int src = SourceCombo != null ? SourceCombo.SelectedIndex : 0;
             if (src == 0) return SelectedLaRateHz();
             if (src == 3) return DemoFs;
+            // A file's depth is on its own displayed grid, not an unrelated
+            // live Scope Tap's current header.
+            if (src == 2) return _capture != null ? _capture.SampleRateHz : 48000.0;
             ScopeTapRunHeader hdr = ScopeTapHub.Current;
-            if (hdr != null && hdr.SampleRateHz > 0) return hdr.SampleRateHz;
+            if (hdr != null && (hdr.RunId != 0 || hdr.SampleRateHz != 0.0)) return hdr.SampleRateHz;
             return _capture != null && _capture.SampleRateHz > 0 ? _capture.SampleRateHz : 48000.0;
         }
 
@@ -2457,73 +2445,36 @@ namespace Enf.OcsFFT.App.Views
         private void UpdateDepthSummary()
         {
             if (DepthSummaryText == null || DepthBox == null || DepthModeCombo == null) return;
-            double raw;
             double fs = EffectiveReferenceRateHz();
-            if (!double.TryParse((DepthBox.Text ?? "").Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out raw) || raw <= 0 || !(fs > 0))
+            int samples;
+            string reason;
+            if (!MsoDepthPlanner.TryParse(DepthBox.Text, DepthModeCombo.SelectedIndex, fs, out samples, out reason))
             {
                 DepthSummaryText.Text = "= invalid depth";
                 return;
-            }
-            int mode = DepthModeCombo.SelectedIndex;
-            int samples;
-            if (mode == 1)
-            {
-                samples = MixedCorrelationMath.SamplesForDuration(raw, fs, MinCaptureSamples, MaxCaptureSamples);
-            }
-            else if (mode == 2)
-            {
-                samples = MixedCorrelationMath.SamplesForDuration(raw * 1e-3, fs, MinCaptureSamples, MaxCaptureSamples);
-            }
-            else
-            {
-                samples = (int)Math.Max(MinCaptureSamples, Math.Min(MaxCaptureSamples, Math.Round(raw)));
             }
             bool boardMode = SourceCombo != null && SourceCombo.SelectedIndex == 0;
             Enf.OcsFFT.Core.Devices.DeviceCapabilities caps = CurrentBoardCapabilities();
             int grpMask = ActiveHardwareGroupMask();
             int singleShotHw = LogicLaws.BoardDepthCeiling(grpMask, caps);
             string modeTag = boardMode ? DescribeDepthPlan(samples, singleShotHw, caps, grpMask) : "";
-            double durSec = samples / fs;
+            double durSec = (double)samples / fs;
             DepthSummaryText.Text = "= " + samples.ToString("N0", CultureInfo.InvariantCulture)
                 + " pts \u00b7 " + EngineeringFormat.Format(durSec, "s") + modeTag;
         }
 
         private bool TryParseDepth(double sampleRateHz, out int depth)
         {
-            double raw;
-            int mode = DepthModeCombo != null ? DepthModeCombo.SelectedIndex : 0;
-            if (!double.TryParse((DepthBox.Text ?? "").Trim(), NumberStyles.Float,
-                CultureInfo.InvariantCulture, out raw) || raw <= 0)
-            {
-                MessageBox.Show(this,
-                    mode == 0
-                        ? "Samples must be a number between 16 and 4,000,000."
-                        : "Capture duration must be a positive number (s or ms).",
-                    "Mixed Signal Capture", MessageBoxButton.OK, MessageBoxImage.Warning);
-                depth = 24576;
-                return false;
-            }
-
-            if (mode == 1)
-            {
-                depth = MixedCorrelationMath.SamplesForDuration(raw, sampleRateHz, MinCaptureSamples, MaxCaptureSamples);
-                return true;
-            }
-            if (mode == 2)
-            {
-                depth = MixedCorrelationMath.SamplesForDuration(raw * 1e-3, sampleRateHz, MinCaptureSamples, MaxCaptureSamples);
-                return true;
-            }
-
-            if (raw < MinCaptureSamples || raw > MaxCaptureSamples)
-            {
-                MessageBox.Show(this, "Samples must be between 16 and 4,000,000.",
-                    "Mixed Signal Capture", MessageBoxButton.OK, MessageBoxImage.Warning);
-                depth = 24576;
-                return false;
-            }
-            depth = (int)Math.Round(raw);
-            return true;
+            int mode = DepthModeCombo != null ? DepthModeCombo.SelectedIndex : MsoDepthPlanner.Samples;
+            string reason;
+            if (MsoDepthPlanner.TryParse(DepthBox != null ? DepthBox.Text : null, mode,
+                sampleRateHz, out depth, out reason)) return true;
+            string message = reason + " No new view was applied; any previous view remains.";
+            if (StatusText != null) StatusText.Text = message;
+            // A live timer must not open the same modal dialog on every tick.
+            if (!_liveActive)
+                MessageBox.Show(this, message, "Mixed Signal Capture", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return false;
         }
 
         private static bool TrySnapshotScopeTap(int maxSamples, out double[][] analog, out double sampleRateHz,
@@ -2532,8 +2483,21 @@ namespace Enf.OcsFFT.App.Views
             analog = null;
             sampleRateHz = 0.0;
             refusal = null;
+            if (maxSamples <= 0)
+            {
+                refusal = "Scope Tap snapshot depth must be positive.";
+                return false;
+            }
             ScopeTapRunHeader header = ScopeTapHub.Current;
-            if (header == null || !(header.SampleRateHz > 0)) return false;
+            if (header == null) return false;
+            if (!MsoDepthPlanner.IsPositiveFinite(header.SampleRateHz))
+            {
+                // The initial hub header (id 0, rate 0) simply means no run.
+                // A malformed advertised run must not become a digital-only view.
+                if (header.RunId != 0 || header.SampleRateHz != 0.0)
+                    refusal = "Scope Tap sample rate must be positive and finite.";
+                return false;
+            }
 
             // Keep each physical channel at its original slot. MixedCapture
             // currently cannot represent gaps between analog channel numbers.
@@ -2542,9 +2506,12 @@ namespace Enf.OcsFFT.App.Views
             // Do not silently ignore a future hub with more physical slots.
             if (chLimit > MixedCapture.MaxAnalogChannels)
                 return MsoTapSnapshotGuard.TrySelect(slots, out analog, out refusal);
+            // SnapshotLatest cannot return more than one ring's capacity.
+            // Do not allocate millions of doubles per channel to ask for it.
+            int snapshotCapacity = Math.Min(maxSamples, ScopeTapChannel.RingCapacity);
             for (int c = 0; c < chLimit; c++)
             {
-                var buf = new double[maxSamples];
+                var buf = new double[snapshotCapacity];
                 int got = ScopeTapHub.Channels[c].SnapshotLatest(buf);
                 if (got > 0)
                 {
@@ -2641,7 +2608,8 @@ namespace Enf.OcsFFT.App.Views
             }
 
             ScopeTapRunHeader tapHdr = ScopeTapHub.Current;
-            double refTapFs = tapHdr != null && tapHdr.SampleRateHz > 0 ? tapHdr.SampleRateHz : 48000.0;
+            bool hasAdvertisedTap = tapHdr != null && (tapHdr.RunId != 0 || tapHdr.SampleRateHz != 0.0);
+            double refTapFs = hasAdvertisedTap ? tapHdr.SampleRateHz : 48000.0;
 
             if (mode == 1)
             {
@@ -2668,7 +2636,10 @@ namespace Enf.OcsFFT.App.Views
                 }
                 _capture = candidate;
                 _captureSegmentLen = 0;
-                _sourceNote = note + " [Scope Tap timing and continuity unverified]";
+                _sourceNote = note + " [Scope Tap timing and continuity unverified]"
+                    + (tapDepth > ScopeTapChannel.RingCapacity
+                        ? " [Scope Tap history limited to " + ScopeTapChannel.RingCapacity.ToString("N0", CultureInfo.InvariantCulture)
+                            + " samples/channel; view may be shorter]" : "");
                 ApplyNewCapture(!isLiveTick);
                 return;
             }
@@ -2680,11 +2651,22 @@ namespace Enf.OcsFFT.App.Views
             if (isLiveTick) depth = Math.Min(depth, 49152);
 
             int tapAsk = depth;
-            if (tapHdr != null && tapHdr.SampleRateHz > 0)
+            bool tapDepthCapped = false;
+            if (hasAdvertisedTap)
             {
-                double spanSec = (double)depth / laRate;
-                tapAsk = Math.Max(MinCaptureSamples, Math.Min(MaxCaptureSamples, (int)Math.Ceiling(spanSec * tapHdr.SampleRateHz)));
+                string planRefusal;
+                if (!MsoDepthPlanner.TryPlanTapSamples(depth, laRate, tapHdr.SampleRateHz,
+                    out tapAsk, out tapDepthCapped, out planRefusal))
+                {
+                    StatusText.Text = planRefusal + " No new view was applied; any previous view remains.";
+                    return;
+                }
             }
+            string tapDepthNote = (tapDepthCapped
+                ? " [Scope Tap request capped at " + MsoDepthPlanner.MaxSamples.ToString("N0", CultureInfo.InvariantCulture) + " samples]" : "")
+                + (tapAsk > ScopeTapChannel.RingCapacity
+                    ? " [Scope Tap history limited to " + ScopeTapChannel.RingCapacity.ToString("N0", CultureInfo.InvariantCulture)
+                            + " samples/channel; view may be shorter]" : "");
             double[][] tapAnalog;
             double tapFs;
             string tapRefusal;
@@ -2711,7 +2693,7 @@ namespace Enf.OcsFFT.App.Views
                     _capture = candidate;
                     _captureSegmentLen = 0;
                     _sourceNote = fallbackNote + " [Scope Tap only; LA held: " + held
-                        + "; timing and continuity unverified]";
+                        + "; timing and continuity unverified]" + tapDepthNote;
                     ApplyNewCapture(!isLiveTick);
                 }
                 else if (!isLiveTick)
@@ -2866,7 +2848,7 @@ namespace Enf.OcsFFT.App.Views
                         _sourceNote = (boardErr != null
                             ? (alignNote + " [board LA skipped: " + boardErr + "]")
                             : alignNote) + depthProvenance + tapHint
-                            + (hasTap ? " [relative alignment only; Scope Tap timing and continuity unverified]" : "");
+                            + (hasTap ? " [relative alignment only; Scope Tap timing and continuity unverified]" + tapDepthNote : "");
                         ApplyNewCapture(!isLiveTick);
                     }
                     catch (Exception ex)
@@ -2930,7 +2912,9 @@ namespace Enf.OcsFFT.App.Views
                 if (!(fileFs > 0)) fileFs = 48000.0;
 
                 int depth;
-                if (!TryParseDepth(fileFs, out depth)) depth = 262144;
+                // Invalid depth is a refusal, not permission to open a
+                // different-sized view behind the user's warning.
+                if (!TryParseDepth(fileFs, out depth)) return;
 
                 // Convert into a candidate first: FromUnified preflights the
                 // whole file before cropping/resampling and can refuse it.

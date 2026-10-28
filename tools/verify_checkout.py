@@ -31,6 +31,18 @@ DEFAULT_ROOT = os.path.dirname(HERE)
 
 # (round, what the marker proves, path, needle that must be PRESENT, needle that must be ABSENT)
 MARKERS = [
+    ("CAP-M7", "MSO depth validates finite values and requested span",
+     "OcsFFT_Solution/src/OcsFFT.Core/Signals/MsoDepthPlanner.cs",
+     "MSO time span cannot be represented at this sample rate.", None),
+    ("CAP-M7", "MSO tap request uses bounded relative count planning",
+     "OcsFFT_Solution/src/OcsFFT.App/Views/MixedSignalWindow.xaml.cs",
+     "MsoDepthPlanner.TryPlanTapSamples(", None),
+    ("CAP-M7", "MSO snapshot allocation respects ring capacity",
+     "OcsFFT_Solution/src/OcsFFT.App/Views/MixedSignalWindow.xaml.cs",
+     "Math.Min(maxSamples, ScopeTapChannel.RingCapacity)", None),
+    ("CAP-M7", "the focused MSO depth tests are registered",
+     "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTest.cs",
+     "MsoDepthIntegrityTests.Run", None),
     ("CAP-M6", "Live MSO validates every selected analog input before cropping",
      "OcsFFT_Solution/src/OcsFFT.Core/Signals/MsoLiveAlignmentGuard.cs",
      "Scope Tap CH", None),

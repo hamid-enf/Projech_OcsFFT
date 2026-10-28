@@ -1,0 +1,33 @@
+            // CAP-M7: actual depth parsing and file handler, with fake
+            // controls/dialogs and real synthetic capture fixtures.
+            MsoStub invalidDepth = Ready(digitalPath);
+            MixedCapture depthPrior = invalidDepth._capture;
+            string depthPriorPath = invalidDepth._openedEnfcapPath, depthPriorNote = invalidDepth._sourceNote;
+            int depthRenders = invalidDepth.RenderCount;
+            invalidDepth.DepthBox.Text = "NaN";
+            invalidDepth.Open(analog);
+            Check(Previous(invalidDepth, depthPrior, depthPriorPath, depthPriorNote, depthRenders)
+                && Contains(MessageBox.LastText, "finite") && Contains(invalidDepth.StatusText.Text, "previous")
+                && Same(analogBytes, File.ReadAllBytes(analog)),
+                "CAP-M7 file open refuses NaN depth rather than silently changing the view");
+            invalidDepth = Ready(digitalPath); depthPrior = invalidDepth._capture;
+            depthPriorPath = invalidDepth._openedEnfcapPath; depthPriorNote = invalidDepth._sourceNote;
+            depthRenders = invalidDepth.RenderCount; invalidDepth.DepthBox.Text = "4000001";
+            invalidDepth.Open(analog);
+            Check(Previous(invalidDepth, depthPrior, depthPriorPath, depthPriorNote, depthRenders)
+                && Contains(MessageBox.LastText, "4,000,000"),
+                "CAP-M7 file open does not fall back to an unrequested depth after warning");
+            invalidDepth = Ready(digitalPath); depthPrior = invalidDepth._capture;
+            depthPriorPath = invalidDepth._openedEnfcapPath; depthPriorNote = invalidDepth._sourceNote;
+            depthRenders = invalidDepth.RenderCount; invalidDepth.DepthBox.Text = "4.9406564584124654E-324";
+            invalidDepth.DepthModeCombo.SelectedIndex = 2;
+            invalidDepth.Open(analog);
+            Check(Previous(invalidDepth, depthPrior, depthPriorPath, depthPriorNote, depthRenders)
+                && Contains(invalidDepth.StatusText.Text, "previous"),
+                "CAP-M7 file open refuses unrepresentable millisecond depth");
+            invalidDepth.DepthBox.Text = "0.004";
+            invalidDepth.DepthModeCombo.SelectedIndex = 1;
+            invalidDepth.Open(fastAnalogPath);
+            Check(invalidDepth._capture != null && invalidDepth._capture.SampleCount == 16
+                && invalidDepth._capture.SampleRateHz == 4000 && invalidDepth.LastDepthRate == 4000,
+                "CAP-M7 valid file duration uses the file's fastest displayed rate");

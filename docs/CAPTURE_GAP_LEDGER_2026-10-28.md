@@ -5,14 +5,25 @@ concern synthetic/file replay and metadata; they do not establish that a real
 board or transport reports every acquisition loss. Keep SciChart until the
 phase gate is actually met.
 
+## CAP-M7 follow-up: bounded MSO depth and tap request
+
+MSO now validates depth/rate and representable duration, retains count through
+unit changes, caps the exact relative tap count and bounds each snapshot buffer
+by ring capacity. Synthetic Capture **904/0**, fake window **84/0**, fake file
+**69/0** and actual hub with synthetic feeds **31/0** are not Windows/WPF or
+board evidence. `tapAsk` uses the initial header, not an atomic fresh-generation
+contract. Rate/provenance, seam handling and physical synchronization remain
+open. Current test [`CAP-M7`](TEST_QUEUE.md); details
+[`MSO_DEPTH_INTEGRITY_2026-10-28.md`](MSO_DEPTH_INTEGRITY_2026-10-28.md).
+
 ## CAP-M6 follow-up: bounded Live MSO numeric checks
 
 The selected Scope Tap snapshot is checked for non-finite samples before crop;
 aligned output must be finite and within a conservative RMS bound before the
 old view is replaced. Synthetic Capture **706/0**, fake-window **61/0** and
 real hub with synthetic feeds **23/0** are not WPF, Windows or board acceptance.
-This neither fixes the rate/provenance race nor makes seams visible. Current
-short test [`CAP-M6`](TEST_QUEUE.md); details
+This neither fixes the rate/provenance race nor makes seams visible. Historical
+test [`CAP-M6`](TEST_QUEUE.md); details
 [`MSO_LIVE_NUMERIC_SAFETY_2026-10-28.md`](MSO_LIVE_NUMERIC_SAFETY_2026-10-28.md).
 
 ## CAP-M5 follow-up: bounded Scope Tap slot identity
