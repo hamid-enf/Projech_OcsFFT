@@ -1,0 +1,68 @@
+﻿// =====================================================================
+// ENF OcsFFT — Core / Power / PowerCaptureGuard.cs
+// ---------------------------------------------------------------------
+// A conservative boundary for the file-only AC power preview. It checks
+// recorded information, not shared physical time, calibration or units.
+// The caller must keep each CaptureData and its arrays unchanged during use.
+// =====================================================================
+using System;
+using System.Globalization;
+using Enf.OcsFFT.Core.Capture;
+using Enf.OcsFFT.Core.Fft;
+
+namespace Enf.OcsFFT.Core.Power
+{
+    public static class PowerCaptureGuard
+    {
+        /// <summary>Validate a fully loaded analog capture for this analyzer.
+        /// Known gaps (including boundary gaps) and truncated/recovered or
+        /// inconsistent loss ledgers are refused: the AC analyzer does not
+        /// split frames at seams. A caller using a file must first use the
+        /// checksum-verifying loader. Recovered=false on an arbitrary object
+        /// does not prove a checksum. Unknown/unreported gaps remain unknown.</summary>
+        public static void ValidateCapture(CaptureData capture)
+        {
+            if (capture == null) throw new ArgumentNullException("capture");
+            if (capture.Samples == null || capture.Samples.Length == 0)
+                throw new ArgumentException("The capture is empty.", "capture");
+            // This shared boundary checks the rate, typed/raw ledger agreement,
+            // recovery state and eligibility of recorded acquisition provenance.
+            WelchPsd.CheckedCaptureBoundaries(capture);
+            if (capture.GapsTotalMissing != 0 || (capture.Gaps != null && capture.Gaps.Length != 0))
+                throw new ArgumentException("A reported gap cannot be used in the AC power analyzer; frames are not seam-aware.", "capture");
+        }
+
+        /// <summary>Blank is the explicitly documented disabled/already-in-units
+        /// case. A nonblank value must be an invariant, positive finite number;
+        /// malformed input is never silently treated as blank.</summary>
+        public static double ParseOptionalPositive(string text, string fieldName)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return 0.0;
+            double value;
+            if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value)
+                || !(value > 0.0) || double.IsNaN(value) || double.IsInfinity(value))
+                throw new ArgumentException(fieldName + " must be blank or a positive finite number (use a decimal point).");
+            return value;
+        }
+
+        /// <summary>Analyze two file snapshots under an explicitly acknowledged
+        /// sample-for-sample alignment assumption. Equal rate and count cannot
+        /// prove a common clock, trigger, calibration, units or physical phase.
+        /// Data, metadata and optional shunt remain stable during this call.</summary>
+        public static PowerMetrics AnalyzeAssumingAligned(CaptureData voltage, CaptureData current,
+            string shuntText, bool alignmentAssumed, int maxOrder)
+        {
+            if (!alignmentAssumed)
+                throw new ArgumentException("The separate file alignment is unverified; explicitly acknowledge the assumption first.");
+            ValidateCapture(voltage);
+            ValidateCapture(current);
+            if (voltage.SampleRateHz != current.SampleRateHz)
+                throw new ArgumentException("The voltage and current file sample rates differ; resampling and clock alignment are not provided.");
+            if (voltage.Samples.Length != current.Samples.Length)
+                throw new ArgumentException("The voltage and current captures must have the same sample count.");
+            double shunt = ParseOptionalPositive(shuntText, "Shunt resistance");
+            double[] amps = shunt == 0.0 ? current.Samples : PowerProfiler.FromShunt(current.Samples, shunt);
+            return PowerAnalysis.Analyze(voltage.Samples, amps, voltage.SampleRateHz, maxOrder);
+        }
+    }
+}

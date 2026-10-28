@@ -27,13 +27,20 @@
             </StackPanel>
             <TextBlock Text="shunt (ohms, blank = already amps):" VerticalAlignment="Center"
                        Margin="14,0,6,0" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
-            <TextBox x:Name="ShuntBox" MinWidth="60" VerticalAlignment="Center" />
+            <TextBox x:Name="ShuntBox" MinWidth="60" VerticalAlignment="Center" TextChanged="OnAnalysisInputChanged" />
             <Button x:Name="AnalyzeButton" Content="Analyze" MinWidth="88" MinHeight="26" Margin="14,0,0,0" VerticalAlignment="Center" Click="OnAnalyze"
                     ToolTip="Analyze the paired block (power-of-two length; the line defines the fundamental)." />
         </StackPanel>
 
+        <CheckBox x:Name="AssumeAlignedCheck" DockPanel.Dock="Top" Margin="0,0,0,4"
+                  Content="I assume V and I files are sample-aligned (not verified)"
+                  ToolTip="Separate files do not establish a common clock, start, phase, units or calibration. Confirm only when you can independently justify this assumption."
+                  Checked="OnAnalysisInputChanged" Unchecked="OnAnalysisInputChanged" />
+        <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,4"
+                   Foreground="{DynamicResource Brush.TextDim}"
+                   Text="Results assume alignment and units; physical synchronization is not verified. THD uses measured in-band orders through H20; limit comparisons are not IEC certification." />
         <TextBlock x:Name="StatusText" DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,8"
-                   Text="Load a voltage capture and a current capture (.enfcap), then Analyze." />
+                   Text="Load voltage and current files, then acknowledge the unverified alignment assumption." />
 
         <!-- ======================= Main ======================= -->
         <Grid>
@@ -117,7 +124,7 @@
                         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="2,2,2,6">
                             <TextBlock Text="current limits:" VerticalAlignment="Center" FontSize="11"
                                        Foreground="{DynamicResource Brush.TextDim}" />
-                            <ComboBox x:Name="LimitCombo" MinWidth="150" Margin="6,0,0,0" SelectedIndex="0">
+                            <ComboBox x:Name="LimitCombo" MinWidth="150" Margin="6,0,0,0" SelectedIndex="0" SelectionChanged="OnAnalysisInputChanged">
                                 <ComboBoxItem Content="Off" />
                                 <ComboBoxItem Content="IEC 61000-3-2 Class A" />
                                 <ComboBoxItem Content="IEC 61000-3-2 Class B" />
@@ -126,8 +133,8 @@
                             </ComboBox>
                             <TextBlock Text="THD limit (%):" VerticalAlignment="Center" Margin="12,0,6,0"
                                        FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
-                            <TextBox x:Name="ThdLimitBox" MinWidth="52" />
-                            <TextBlock Text="changing these applies on the next Analyze" VerticalAlignment="Center"
+                            <TextBox x:Name="ThdLimitBox" MinWidth="52" TextChanged="OnAnalysisInputChanged" ToolTip="Blank disables the limit; otherwise enter a positive finite percentage." />
+                            <TextBlock Text="changes clear the result; Analyze again" VerticalAlignment="Center"
                                        Margin="10,0,0,0" FontSize="10.5" Foreground="{DynamicResource Brush.TextDim}" />
                         </StackPanel>
                         <TextBlock x:Name="GateText" DockPanel.Dock="Bottom" FontWeight="Bold" FontSize="12"

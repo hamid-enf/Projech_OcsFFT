@@ -36,6 +36,11 @@ namespace Enf.OcsFFT.Core.Power
     public sealed class PowerHarmonicRow
     {
         public int Order;
+        /// <summary>False when this order has no usable positive-frequency
+        /// FFT bin strictly below Nyquist, the bin duplicates a lower order,
+        /// or there is no fundamental. Numeric fields remain zero for
+        /// compatibility; they are not measurements.</summary>
+        public bool IsMeasured = true;
         public double FrequencyHz;
         public double VoltsRms;
         public double AmpsRms;
@@ -97,6 +102,7 @@ namespace Enf.OcsFFT.Core.Power
                     "The sample rate must be > 0.");
             }
             if (maxOrder < 1) maxOrder = 1;
+            bool hasNonZeroVoltage = false, hasNonZeroCurrent = false;
             for (int i = 0; i < volts.Length; i++)
             {
                 // R77 (S17c2-05, his V2 audit): the guard tells the truth it
@@ -108,6 +114,8 @@ namespace Enf.OcsFFT.Core.Power
                     throw new ArgumentException("The captures hold a non-finite sample at " +
                         "index " + i + " — power metrics must be finite everywhere.");
                 }
+                hasNonZeroVoltage |= volts[i] != 0.0;
+                hasNonZeroCurrent |= amps[i] != 0.0;
             }
 
             // ---- time domain: the energetics -----------------------------
@@ -118,11 +126,27 @@ namespace Enf.OcsFFT.Core.Power
                 isq += amps[i] * amps[i];
                 p += volts[i] * amps[i];
             }
+            // Finite samples alone do not guarantee finite sums or products.
+            // Refuse unrepresentable intermediate results instead of returning
+            // plausible-looking NaN/Infinity power metrics.
+            if (!IsFinite(vsq) || !IsFinite(isq) || !IsFinite(p))
+                throw new ArgumentException("Power accumulation exceeds the finite numeric range.");
             int n = volts.Length;
-            double vrms = Math.Sqrt(vsq / n);
-            double irms = Math.Sqrt(isq / n);
+            double meanVoltsSquared = vsq / n, meanAmpsSquared = isq / n;
+            // The direct sum-of-squares algorithm can underflow a nonzero
+            // waveform to a false zero or a low-precision subnormal mean.
+            // Refuse that range rather than claiming a measurement; this is
+            // not a scaled RMS algorithm covering all finite doubles.
+            const double SmallestNormal = 2.2250738585072014e-308;
+            if ((hasNonZeroVoltage && meanVoltsSquared < SmallestNormal)
+                || (hasNonZeroCurrent && meanAmpsSquared < SmallestNormal))
+                throw new ArgumentException("Power RMS is below the supported numeric range.");
+            double vrms = Math.Sqrt(meanVoltsSquared);
+            double irms = Math.Sqrt(meanAmpsSquared);
             p /= n;
             double s = vrms * irms;
+            if (!IsFinite(vrms) || !IsFinite(irms) || !IsFinite(p) || !IsFinite(s))
+                throw new ArgumentException("Power RMS or apparent power exceeds the finite numeric range.");
 
             // ---- spectra: the harmonic story rides the R270 estimator ----
             // R77 (S17c2-01, his V2 audit): the old reads sat at the RAW
@@ -143,6 +167,8 @@ namespace Enf.OcsFFT.Core.Power
             SpectrumResult @is = SpectrumAnalyzer.Analyze(amps, sampleRateHz,
                 WindowKind.Rect, maxOrder, null,
                 InterpolationMethod.WindowMatched, true, false, false);
+            ValidateSpectrumForPower(vs);
+            ValidateSpectrumForPower(@is);
 
             var metrics = new PowerMetrics
             {
@@ -166,6 +192,7 @@ namespace Enf.OcsFFT.Core.Power
             // harmonic — catch #32).
             double v1Rms = 0.0, i1Rms = 0.0, vHarmSq = 0.0, iHarmSq = 0.0;
             double phiRad = 0.0;
+            int previousMeasuredBin = 0;
             // R77: the lobe kernel rides WHENEVER the fit succeeded and the
             // tone is genuinely off-bin (the relative floor in the helpers
             // below); a failed fit or an on-bin tone leaves the raw law
@@ -174,6 +201,7 @@ namespace Enf.OcsFFT.Core.Power
             for (int order = 1; order <= maxOrder; order++)
             {
                 double voltPeak = 0.0, ampPeak = 0.0, rowPhaseRad = 0.0;
+                bool measured = false;
                 if (metrics.FundamentalHz > 0)
                 {
                     // R77: the INTERPOLATED position — the h-fold error of
@@ -182,9 +210,20 @@ namespace Enf.OcsFFT.Core.Power
                     // bin of one frequency carry the same sub-bin bias —
                     // the DIFFERENCE cancels it; only the amplitudes move).
                     double pos = order * metrics.FundamentalHz / vs.BinWidthHz;
-                    int kh = (int)Math.Round(pos);
-                    if (kh >= 1 && kh < vs.Re.Length && kh < @is.Re.Length)
+                    // Re/Im are full two-sided transforms. Bins above N/2
+                    // are negative frequencies, not higher harmonics. The
+                    // Nyquist bin itself has a different scaling and no
+                    // ordinary phase; refuse it here instead of doubling it.
+                    int kh = IsFinite(pos) && pos >= 0 && pos < n / 2.0
+                        ? (int)Math.Round(pos) : -1;
+                    // Adjacent orders can round to the same bin when a
+                    // capture has too little frequency resolution. Reusing
+                    // the bin would invent an independent harmonic.
+                    if (kh >= 1 && kh > previousMeasuredBin && kh < n / 2
+                        && kh < vs.Re.Length && kh < @is.Re.Length)
                     {
+                        previousMeasuredBin = kh;
+                        measured = true;
                         double lobeGain = lobeKernel != null
                             ? PeakInterpolation.WindowLobeGain(lobeKernel, pos - kh)
                             : 1.0;
@@ -218,6 +257,7 @@ namespace Enf.OcsFFT.Core.Power
                 metrics.Harmonics.Add(new PowerHarmonicRow
                 {
                     Order = order,
+                    IsMeasured = measured,
                     FrequencyHz = order * metrics.FundamentalHz,
                     VoltsRms = voltRms,
                     AmpsRms = ampRms,
@@ -239,7 +279,40 @@ namespace Enf.OcsFFT.Core.Power
             // by convention — its non-active power IS the distortion D).
             double qMagnitude = Math.Sqrt(Math.Max(0.0, s * s - p * p));
             metrics.NonActiveVar = Math.Sin(-phiRad) < -1e-12 ? -qMagnitude : qMagnitude;
+            ValidateFiniteMetrics(metrics);
             return metrics;
+        }
+
+        private static bool IsFinite(double value)
+        {
+            return !double.IsNaN(value) && !double.IsInfinity(value);
+        }
+
+        private static void ValidateSpectrumForPower(SpectrumResult spectrum)
+        {
+            if (!IsFinite(spectrum.BinWidthHz) || !(spectrum.BinWidthHz > 0)
+                || !IsFinite(spectrum.FundamentalHz) || !IsFinite(spectrum.FundamentalAmplitude)
+                || !IsFinite(spectrum.InterpolatedFundamentalHz) || !IsFinite(spectrum.LobeFitAmplitude))
+                throw new ArgumentException("Power spectrum is outside the finite numeric range.");
+            for (int k = 0; k < spectrum.Re.Length; k++)
+                if (!IsFinite(spectrum.Re[k]) || !IsFinite(spectrum.Im[k]))
+                    throw new ArgumentException("Power spectrum is outside the finite numeric range.");
+            for (int k = 0; k < spectrum.Amplitudes.Length; k++)
+                if (!IsFinite(spectrum.Amplitudes[k]))
+                    throw new ArgumentException("Power spectrum amplitude is outside the finite numeric range.");
+        }
+
+        private static void ValidateFiniteMetrics(PowerMetrics m)
+        {
+            if (!IsFinite(m.FundamentalHz) || !IsFinite(m.Vrms) || !IsFinite(m.Irms)
+                || !IsFinite(m.ApparentVa) || !IsFinite(m.ActiveW) || !IsFinite(m.NonActiveVar)
+                || !IsFinite(m.PowerFactor) || !IsFinite(m.DisplacementFactor) || !IsFinite(m.PhaseDeg)
+                || !IsFinite(m.VoltageThdPercent) || !IsFinite(m.CurrentThdPercent))
+                throw new ArgumentException("Power metrics are outside the finite numeric range.");
+            foreach (PowerHarmonicRow row in m.Harmonics)
+                if (!IsFinite(row.FrequencyHz) || !IsFinite(row.VoltsRms) || !IsFinite(row.AmpsRms)
+                    || !IsFinite(row.Watts) || !IsFinite(row.PhaseDeg))
+                    throw new ArgumentException("A harmonic power row is outside the finite numeric range.");
         }
 
         /// <summary>R77 (S17c2-01): the harmonic basis — the VOLTAGE's

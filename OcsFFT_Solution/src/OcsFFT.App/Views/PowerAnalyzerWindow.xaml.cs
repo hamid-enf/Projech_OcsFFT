@@ -26,60 +26,41 @@ namespace Enf.OcsFFT.App.Views
     {
         private const int MaxOrder = 20;
 
-        private double[] _volts;
-        private double[] _amps;
-        private double _voltsFs;
-        private double _ampsFs;
+        private CaptureData _voltageCapture;
+        private CaptureData _currentCapture;
         private PowerMetrics _metrics;
+        private bool _viewReady;
 
         public PowerAnalyzerWindow()
         {
             InitializeComponent();
+            _viewReady = true;
         }
 
         // ---- loading ------------------------------------------------------
 
         private void OnLoadVoltage(object sender, RoutedEventArgs e)
         {
+            ClearResult();
             CaptureData capture = LoadCapture("Load the VOLTAGE channel");
             if (capture == null) return;
-            _volts = capture.Samples;
-            _voltsFs = capture.SampleRateHz;
-            _metrics = null;
-            SetStatus("V loaded — " + _volts.Length.ToString("N0", CultureInfo.InvariantCulture)
-                + " samples @ " + FormatValue(_voltsFs, "Hz") + ". "
-                + (_amps == null ? "Now load the current channel." : "Ready to Analyze."), null);
+            _voltageCapture = capture;
+            AssumeAlignedCheck.IsChecked = false;
+            SetStatus("V loaded — " + capture.Samples.Length.ToString("N0", CultureInfo.InvariantCulture)
+                + " samples @ " + FormatValue(capture.SampleRateHz, "Hz")
+                + ". Capture alignment and units are not verified.", WarnBrush);
         }
 
         private void OnLoadCurrent(object sender, RoutedEventArgs e)
         {
+            ClearResult();
             CaptureData capture = LoadCapture("Load the CURRENT channel");
             if (capture == null) return;
-            double shunt;
-            if (double.TryParse(ShuntBox.Text, NumberStyles.Float,
-                CultureInfo.InvariantCulture, out shunt) && shunt > 0)
-            {
-                try
-                {
-                    _amps = PowerProfiler.FromShunt(capture.Samples, shunt);
-                }
-                catch (Exception ex)
-                {
-                    SetStatus("INVALID — " + ex.Message, FailBrush);
-                    return;
-                }
-            }
-            else
-            {
-                _amps = capture.Samples;
-            }
-            _ampsFs = capture.SampleRateHz;
-            _metrics = null;
-            SetStatus("I loaded — " + _amps.Length.ToString("N0", CultureInfo.InvariantCulture)
-                + " samples @ " + FormatValue(_ampsFs, "Hz")
-                + (shunt > 0 ? " (shunt " + shunt.ToString("0.###", CultureInfo.InvariantCulture)
-                    + " ohms applied)" : " (treated as amps)") + ". "
-                + (_volts == null ? "Now load the voltage channel." : "Ready to Analyze."), null);
+            _currentCapture = capture;
+            AssumeAlignedCheck.IsChecked = false;
+            SetStatus("I file loaded — " + capture.Samples.Length.ToString("N0", CultureInfo.InvariantCulture)
+                + " samples @ " + FormatValue(capture.SampleRateHz, "Hz")
+                + ". The current shunt setting is applied at Analyze; alignment and units are not verified.", WarnBrush);
         }
 
         private CaptureData LoadCapture(string title)
@@ -89,20 +70,20 @@ namespace Enf.OcsFFT.App.Views
                 Title = title,
                 Filter = "ENF capture (*.enfcap)|*.enfcap|All files (*.*)|*.*"
             };
-            if (dialog.ShowDialog(this) != true) return null;
+            if (dialog.ShowDialog(this) != true)
+            {
+                SetStatus("Load canceled — prior inputs remain; the prior result was cleared.", WarnBrush);
+                return null;
+            }
             try
             {
                 CaptureData capture = CaptureFile.Load(dialog.FileName);
-                if (capture == null || capture.Samples == null || capture.Samples.Length == 0)
-                {
-                    SetStatus("Cannot load — the capture is empty.", FailBrush);
-                    return null;
-                }
+                PowerCaptureGuard.ValidateCapture(capture);
                 return capture;
             }
             catch (Exception ex)
             {
-                SetStatus("Cannot load — " + ex.Message, FailBrush);
+                SetStatus("Cannot load — " + ex.Message + " Prior inputs remain; the prior result was cleared.", FailBrush);
                 return null;
             }
         }
@@ -111,32 +92,56 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnAnalyze(object sender, RoutedEventArgs e)
         {
-            if (_volts == null || _amps == null)
+            ClearResult();
+            if (_voltageCapture == null || _currentCapture == null)
             {
                 SetStatus("Load BOTH channels first (voltage and current).", FailBrush);
                 return;
             }
-            if (Math.Abs(_voltsFs - _ampsFs) > 1e-9)
-            {
-                SetStatus("INVALID — the channels were sampled at different rates ("
-                    + FormatValue(_voltsFs, "Hz") + " vs " + FormatValue(_ampsFs, "Hz")
-                    + "); paired analysis needs one clock.", FailBrush);
-                return;
-            }
             try
             {
-                _metrics = PowerAnalysis.Analyze(_volts, _amps, _voltsFs, MaxOrder);
+                // Parse even when limits are disabled: malformed nonblank input
+                // must never silently turn a requested limit off.
+                double thdLimit = ThdLimit();
+                PowerMetrics result = PowerCaptureGuard.AnalyzeAssumingAligned(
+                    _voltageCapture, _currentCapture, ShuntBox.Text,
+                    AssumeAlignedCheck.IsChecked == true, MaxOrder);
+                RenderMetrics(result);
+                _metrics = result;
+                SetStatus("CONDITIONAL — file alignment and units assumed, not verified"
+                    + (_voltageCapture.Interrupted || _currentCapture.Interrupted ? "; interrupted stored prefix" : "")
+                    + (_voltageCapture.Provenance == null || _currentCapture.Provenance == null ? "; legacy RAW assumed" : "")
+                    + ". Fundamental " + (PowerCompliance.HasFundamentalVoltage(result) || PowerCompliance.HasFundamentalCurrent(result)
+                        ? FormatValue(result.FundamentalHz, "Hz") : "n/m")
+                    + ", P " + FormatValue(result.ActiveW, "W")
+                    + ", PF " + (result.ApparentVa > 0 ? result.PowerFactor.ToString("0.####", CultureInfo.InvariantCulture) : "n/m")
+                    + (LimitCombo.SelectedIndex > 0 || thdLimit > 0 ? " — comparisons below are not certification." : "."), WarnBrush);
             }
             catch (Exception ex)
             {
-                SetStatus("INVALID — " + ex.Message, FailBrush);
-                return;
+                ClearResult();
+                SetStatus("INVALID — " + ex.Message + " No result is displayed.", FailBrush);
             }
-            RenderMetrics(_metrics);
-            SetStatus("Analyzed — fundamental " + FormatValue(_metrics.FundamentalHz, "Hz")
-                + ", P " + FormatValue(_metrics.ActiveW, "W")
-                + ", PF " + _metrics.PowerFactor.ToString("0.####", CultureInfo.InvariantCulture)
-                + (LimitCombo.SelectedIndex > 0 || ThdLimit() > 0 ? " — gates evaluated below." : "."), PassBrush);
+        }
+
+        private void OnAnalysisInputChanged(object sender, RoutedEventArgs e)
+        {
+            if (!_viewReady) return;
+            ClearResult();
+            SetStatus("Settings changed — Analyze again. Capture alignment remains unverified.", WarnBrush);
+        }
+
+        private void ClearResult()
+        {
+            _metrics = null;
+            foreach (TextBlock value in new[] { VrmsValue, IrmsValue, PValue, SValue, QValue,
+                PfValue, DpfValue, PhiValue, ThdVValue, ThdIValue, F0Value, BlockValue })
+                value.Text = "—";
+            PhasorCanvas.Children.Clear();
+            PhasorCaption.Text = "—";
+            HarmonicsList.Items.Clear();
+            GateText.Text = "No current result.";
+            GateText.Foreground = WarnBrush;
         }
 
         // ---- rendering ------------------------------------------------------
@@ -151,17 +156,23 @@ namespace Enf.OcsFFT.App.Views
 
         private void RenderMetrics(PowerMetrics m)
         {
+            bool vFundamental = PowerCompliance.HasFundamentalVoltage(m);
+            bool iFundamental = PowerCompliance.HasFundamentalCurrent(m);
+            bool hasPhase = vFundamental && iFundamental;
             VrmsValue.Text = FormatValue(m.Vrms, "V");
             IrmsValue.Text = FormatValue(m.Irms, "A");
             PValue.Text = FormatValue(m.ActiveW, "W");
             SValue.Text = FormatValue(m.ApparentVa, "VA");
-            QValue.Text = FormatValue(m.NonActiveVar, "VAR");
-            PfValue.Text = m.PowerFactor.ToString("0.####", CultureInfo.InvariantCulture);
-            DpfValue.Text = m.DisplacementFactor.ToString("0.####", CultureInfo.InvariantCulture);
-            PhiValue.Text = m.PhaseDeg.ToString("0.##", CultureInfo.InvariantCulture);
-            ThdVValue.Text = m.VoltageThdPercent.ToString("0.##", CultureInfo.InvariantCulture) + " %";
-            ThdIValue.Text = m.CurrentThdPercent.ToString("0.##", CultureInfo.InvariantCulture) + " %";
-            F0Value.Text = m.FundamentalHz > 0 ? FormatValue(m.FundamentalHz, "Hz") : "none";
+            QValue.Text = hasPhase ? FormatValue(m.NonActiveVar, "VAR") : "n/m";
+            PfValue.Text = m.ApparentVa > 0 ? m.PowerFactor.ToString("0.####", CultureInfo.InvariantCulture) : "n/m";
+            DpfValue.Text = hasPhase ? m.DisplacementFactor.ToString("0.####", CultureInfo.InvariantCulture) : "n/m";
+            PhiValue.Text = hasPhase ? m.PhaseDeg.ToString("0.##", CultureInfo.InvariantCulture) : "n/m";
+            ThdVValue.Text = PowerCompliance.HasFundamentalVoltage(m) && PowerCompliance.HasMeasuredOvertones(m)
+                ? m.VoltageThdPercent.ToString("0.##", CultureInfo.InvariantCulture) + " %" : "n/m";
+            ThdIValue.Text = PowerCompliance.HasFundamentalCurrent(m) && PowerCompliance.HasMeasuredOvertones(m)
+                ? m.CurrentThdPercent.ToString("0.##", CultureInfo.InvariantCulture) + " %" : "n/m";
+            F0Value.Text = vFundamental ? FormatValue(m.FundamentalHz, "Hz")
+                : iFundamental ? FormatValue(m.FundamentalHz, "Hz") + " (I reference only)" : "n/m";
             BlockValue.Text = m.SampleCount.ToString("N0", CultureInfo.InvariantCulture)
                 + " @ " + FormatValue(m.SampleRateHz, "Hz");
             DrawPhasor(m);
@@ -177,8 +188,7 @@ namespace Enf.OcsFFT.App.Views
             PhasorCanvas.Children.Clear();
             double w = PhasorCanvas.ActualWidth, h = PhasorCanvas.ActualHeight;
             if (w < 60 || h < 60) return;
-            if (m.Harmonics.Count == 0 || m.Harmonics[0].VoltsRms <= 0
-                || m.Harmonics[0].AmpsRms <= 0)
+            if (!PowerCompliance.HasFundamentalVoltage(m) || !PowerCompliance.HasFundamentalCurrent(m))
             {
                 PhasorCaption.Text = "No measurable fundamental on both channels — no phasor.";
                 return;
@@ -295,11 +305,13 @@ namespace Enf.OcsFFT.App.Views
                 HarmonicsList.Items.Add(new HarmonicRow
                 {
                     Order = row.Order.ToString(CultureInfo.InvariantCulture),
-                    F = row.FrequencyHz.ToString("0.##", CultureInfo.InvariantCulture),
-                    V = FormatValue(row.VoltsRms, "V"),
-                    I = FormatValue(row.AmpsRms, "A"),
-                    W = FormatValue(row.Watts, "W"),
-                    Phase = row.PhaseDeg.ToString("0.#", CultureInfo.InvariantCulture),
+                    F = m.FundamentalHz > 0 ? row.FrequencyHz.ToString("0.##", CultureInfo.InvariantCulture) : none,
+                    V = row.IsMeasured ? FormatValue(row.VoltsRms, "V") : "n/m",
+                    I = row.IsMeasured ? FormatValue(row.AmpsRms, "A") : "n/m",
+                    W = row.IsMeasured ? FormatValue(row.Watts, "W") : "n/m",
+                    Phase = row.IsMeasured && row.VoltsRms > PowerCompliance.FundamentalFloorFraction * m.Vrms
+                        && row.AmpsRms > PowerCompliance.FundamentalFloorFraction * m.Irms
+                        ? row.PhaseDeg.ToString("0.#", CultureInfo.InvariantCulture) : "n/m",
                     Limit = limit,
                     Verdict = verdictText
                 });
@@ -307,39 +319,45 @@ namespace Enf.OcsFFT.App.Views
 
             // the gate summary line
             var summary = new System.Text.StringBuilder();
-            bool pass = true;
+            bool pass = true, incomplete = false;
             if (gateRefusal != null)
             {
-                GateText.Text = "INVALID — " + gateRefusal;
+                GateText.Text = "Conditional comparison (not certification): INVALID — " + gateRefusal;
                 GateText.Foreground = FailBrush;
                 return;   // the per-order table above stays visible
             }
             if (gate != null)
             {
-                summary.Append(gate.Passed ? "PASS" : "FAIL").Append(" — ")
-                    .Append(gateName).Append(": ");
-                if (gate.Passed)
-                {
-                    summary.Append("every measured order within its limit.");
-                }
-                else
+                int unmeasured = 0;
+                foreach (HarmonicVerdict verdict in gate.Verdicts)
+                    if (verdict.Status == LimitStatus.NotMeasured) unmeasured++;
+                incomplete = unmeasured > 0;
+                summary.Append(!gate.Passed ? "FAIL" : incomplete ? "INCOMPLETE" : "PASS")
+                    .Append(" — ").Append(gateName).Append(": ");
+                if (!gate.Passed)
                 {
                     pass = false;
-                    summary.Append(gate.FailingCount + " order(s) over limit, first H"
+                    summary.Append(gate.FailingCount + " measured order(s) over limit, first H"
                         + gate.FirstFailingOrder + ".");
                 }
+                else if (incomplete)
+                    summary.Append(unmeasured + " order(s) not measured; no overall PASS.");
+                else
+                    summary.Append("every listed order was measured within its limit.");
             }
             double thdLimit = ThdLimit();
             if (thdLimit > 0)
             {
                 if (summary.Length > 0) summary.Append("  |  ");
                 LimitStatus status = PowerCompliance.EvaluateCurrentThd(m, thdLimit);
-                summary.Append("THD I ").Append(m.CurrentThdPercent.ToString("0.##", CultureInfo.InvariantCulture))
-                    .Append(" % vs ").Append(thdLimit.ToString("0.##", CultureInfo.InvariantCulture))
+                summary.Append("Partial THD I (in-band through H20) ")
+                    .Append(status == LimitStatus.NotMeasured ? "n/m" : m.CurrentThdPercent.ToString("0.##", CultureInfo.InvariantCulture) + " %")
+                    .Append(" vs ").Append(thdLimit.ToString("0.##", CultureInfo.InvariantCulture))
                     .Append(" % limit: ");
                 if (status == LimitStatus.NotMeasured)
                 {
-                    summary.Append("no fundamental — no verdict (honest).");
+                    incomplete = true;
+                    summary.Append("no usable fundamental or overtone — no verdict.");
                 }
                 else if (status == LimitStatus.Pass)
                 {
@@ -351,16 +369,14 @@ namespace Enf.OcsFFT.App.Views
                     summary.Append("FAIL.");
                 }
             }
-            GateText.Text = summary.Length > 0 ? summary.ToString() : "Limits off.";
-            GateText.Foreground = summary.Length == 0 ? GateText.Foreground
-                : pass ? PassBrush : FailBrush;
+            GateText.Text = "Conditional comparison (not certification): " + (summary.Length > 0 ? summary.ToString() : "Limits off.");
+            GateText.Foreground = !pass ? FailBrush : incomplete ? WarnBrush
+                : summary.Length == 0 ? GateText.Foreground : PassBrush;
         }
 
         private double ThdLimit()
         {
-            double value;
-            return double.TryParse(ThdLimitBox.Text, NumberStyles.Float,
-                CultureInfo.InvariantCulture, out value) && value > 0 ? value : 0.0;
+            return PowerCaptureGuard.ParseOptionalPositive(ThdLimitBox.Text, "THD limit");
         }
 
         // ---- phasor drawing helpers ------------------------------------------
@@ -428,6 +444,7 @@ namespace Enf.OcsFFT.App.Views
             StatusText.Foreground = brush ?? StatusText.Foreground;
         }
 
+        private static readonly SolidColorBrush WarnBrush = MakeBrush(0x9A, 0x4B, 0x00);
         private static readonly SolidColorBrush PassBrush = MakeBrush(0x1B, 0x5E, 0x20);
         private static readonly SolidColorBrush FailBrush = MakeBrush(0xB7, 0x1C, 0x1C);
         private static readonly SolidColorBrush VoltBrush = MakeBrush(0x15, 0x65, 0xC0);

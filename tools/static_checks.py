@@ -43254,6 +43254,110 @@ CHECKS.append(("MSO optimistic channel-stamp and shared-epoch snapshot wiring (s
                check_mso_coherent_snapshot_contract))
 
 
+def check_ac_power_file_assumptions_and_coverage():
+    """Pin selected AC file-input and display safety wiring, not physical sync."""
+    import importlib.util
+    import xml.etree.ElementTree as ET
+    problems = []
+    try:
+        def load(path, name):
+            spec = importlib.util.spec_from_file_location(name, path)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            return module
+        extract = load(os.path.join(ROOT, "tools", "CaptureGapProbe", "check_scope_stub.py"),
+                       "power_guard_extract").extract_method
+        generator = load(os.path.join(ROOT, "tools", "PowerCaptureProbe", "check_window_fixture.py"),
+                         "power_window_fixture")
+        def text(*parts):
+            return read_text(os.path.join(*parts)).decode("utf-8-sig")
+        src = os.path.join(SOLUTION, "src")
+        guard = text(src, "OcsFFT.Core", "Power", "PowerCaptureGuard.cs")
+        analysis = text(src, "OcsFFT.Core", "Power", "PowerAnalysis.cs")
+        compliance = text(src, "OcsFFT.Core", "Power", "PowerCompliance.cs")
+        profiler = text(src, "OcsFFT.Core", "Power", "PowerProfiler.cs")
+        window = text(src, "OcsFFT.App", "Views", "PowerAnalyzerWindow.xaml.cs")
+        xaml_path = os.path.join(src, "OcsFFT.App", "Views", "PowerAnalyzerWindow.xaml")
+        runner = text(ROOT, "tools", "PowerCaptureProbe", "Program.cs")
+        def ordered(body, *tokens):
+            positions = [body.find(token) for token in tokens]
+            return min(positions) >= 0 and positions == sorted(positions)
+        validate = extract(guard, "public static void ValidateCapture(")
+        loss = validate.find("capture.GapsTotalMissing != 0")
+        if not (0 <= validate.find("WelchPsd.CheckedCaptureBoundaries(capture);") < loss
+                and ordered(validate[loss:], "capture.GapsTotalMissing != 0", "throw new ArgumentException")):
+            problems.append("AC files must validate typed/raw provenance and refuse reported loss")
+        parse = extract(guard, "public static double ParseOptionalPositive(")
+        if not ordered(parse, "string.IsNullOrWhiteSpace(text)", "double.TryParse(",
+                       "double.IsInfinity(value)", "throw new ArgumentException"):
+            problems.append("nonblank shunt and limit settings must be finite and strictly positive")
+        pair = extract(guard, "public static PowerMetrics AnalyzeAssumingAligned(")
+        if not ordered(pair, "if (!alignmentAssumed)", "ValidateCapture(voltage)", "ValidateCapture(current)",
+                       "voltage.SampleRateHz != current.SampleRateHz", "ParseOptionalPositive(shuntText",
+                       "PowerProfiler.FromShunt(", "PowerAnalysis.Analyze("):
+            problems.append("paired AC analysis must require the assumption, metadata, exact rate and current shunt")
+        convert = extract(profiler, "public static double[] FromShunt(")
+        if not ordered(convert, "double.IsInfinity(volts[i])", "volts[i] / shuntOhms",
+                       "double.IsInfinity(value)", "volts[i] != 0.0 && value == 0.0", "amps[i] = value;"):
+            problems.append("shunt conversion must reject non-finite input, overflow and underflow to zero")
+        measure = extract(analysis, "public static PowerMetrics Analyze(")
+        if not ordered(measure, "!IsFinite(vsq)", "meanVoltsSquared < SmallestNormal",
+                       "meanAmpsSquared < SmallestNormal", "ValidateSpectrumForPower(vs)",
+                       "pos < n / 2.0", "kh > previousMeasuredBin", "kh < n / 2",
+                       "previousMeasuredBin = kh", "IsMeasured = measured", "ValidateFiniteMetrics(metrics)"):
+            problems.append("AC results must refuse unsupported numeric ranges and duplicate or out-of-band bins")
+        if compliance.count("if (row.IsMeasured) measured[row.Order] = row.AmpsRms;") != 2:
+            problems.append("both fixed and derived current-limit tables must exclude unmeasured harmonics")
+        if "!HasFundamentalCurrent(metrics) || !HasMeasuredOvertones(metrics)" not in compliance:
+            problems.append("THD needs a usable fundamental and at least one measured overtone")
+        for method, target in (("private void OnLoadVoltage(", "_voltageCapture = capture;"),
+                               ("private void OnLoadCurrent(", "_currentCapture = capture;")):
+            body = extract(window, method)
+            if not ordered(body, "ClearResult();", "LoadCapture(", target, "AssumeAlignedCheck.IsChecked = false;"):
+                problems.append("a replacement must clear old output and withdraw alignment acknowledgement: " + method)
+        load_capture = extract(window, "private CaptureData LoadCapture(")
+        if not ordered(load_capture, "CaptureFile.Load(dialog.FileName)", "PowerCaptureGuard.ValidateCapture(capture)", "return capture;"):
+            problems.append("file loader must validate metadata after checksum-verifying load")
+        do_analysis = extract(window, "private void OnAnalyze(")
+        if not ordered(do_analysis, "ClearResult();", "double thdLimit = ThdLimit();",
+                       "PowerCaptureGuard.AnalyzeAssumingAligned(", "AssumeAlignedCheck.IsChecked == true",
+                       "RenderMetrics(result);", "_metrics = result;", "CONDITIONAL", "not verified",
+                       "catch (Exception ex)") or not ordered(do_analysis[do_analysis.find("catch (Exception ex)"):],
+                                                            "catch (Exception ex)", "ClearResult();"):
+            problems.append("analysis must validate first, label assumptions and clear failed output")
+        for pin in ("interrupted stored prefix", "legacy RAW assumed"):
+            if pin not in do_analysis: problems.append("AC analysis must label " + pin)
+        render = extract(window, "private void RenderMetrics(")
+        for pin in ("HasFundamentalVoltage(m)", "HasFundamentalCurrent(m)", "HasMeasuredOvertones(m)",
+                    'm.ApparentVa > 0', '"n/m"'):
+            if pin not in render: problems.append("AC undefined values must remain n/m: " + pin)
+        fill = extract(window, "private void FillHarmonics(")
+        for pin in ("row.IsMeasured", "LimitStatus.NotMeasured", '"INCOMPLETE"',
+                    "no overall PASS", "not certification", "Partial THD I"):
+            if pin not in fill: problems.append("AC limit coverage must be explicit: " + pin)
+        elements = ET.parse(xaml_path).getroot().iter()
+        xname = "{http://schemas.microsoft.com/winfx/2006/xaml}Name"
+        controls = {element.attrib[xname]: element for element in elements if xname in element.attrib}
+        for name, event in (("ShuntBox", "TextChanged"), ("ThdLimitBox", "TextChanged"),
+                            ("LimitCombo", "SelectionChanged"), ("AssumeAlignedCheck", "Checked"),
+                            ("AssumeAlignedCheck", "Unchecked")):
+            if name not in controls or controls[name].get(event) != "OnAnalysisInputChanged":
+                problems.append("AC input change must invalidate displayed results: " + name + "." + event)
+        if "POWER-P1..P5 PASS" not in runner or "corePassed < 158" not in runner or "uiPassed < 37" not in runner:
+            problems.append("focused power runner must require the new Core and fake-window checks")
+        recorded = text(ROOT, "tools", "PowerCaptureProbe", "WindowChecks.generated.cs")
+        if recorded != generator.generated_source():
+            problems.append("power fake-window fixture must match the current extracted code and template")
+    except Exception as ex:
+        problems.append("AC power static check failed: %r" % ex)
+    return problems
+
+
+CHECKS.append(("AC power file assumptions, finite values and measured harmonic coverage (static only)",
+               check_ac_power_file_assumptions_and_coverage))
+
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

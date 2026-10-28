@@ -195,11 +195,17 @@ namespace Enf.OcsFFT.Core.Power
             var amps = new double[volts.Length];
             for (int i = 0; i < volts.Length; i++)
             {
-                if (double.IsNaN(volts[i]))
+                if (double.IsNaN(volts[i]) || double.IsInfinity(volts[i]))
                 {
-                    throw new ArgumentException("The capture holds a NaN sample.");
+                    throw new ArgumentException("The shunt capture holds a non-finite sample at index " + i + ".");
                 }
-                amps[i] = volts[i] / shuntOhms;
+                double value = volts[i] / shuntOhms;
+                if (double.IsNaN(value) || double.IsInfinity(value)
+                    || (volts[i] != 0.0 && value == 0.0))
+                {
+                    throw new ArgumentException("The shunt conversion is outside the supported numeric range at index " + i + ".");
+                }
+                amps[i] = value;
             }
             return amps;
         }

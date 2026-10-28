@@ -34,7 +34,7 @@ namespace Enf.OcsFFT.Core.Power
             var measured = new Dictionary<int, double>();
             foreach (PowerHarmonicRow row in metrics.Harmonics)
             {
-                measured[row.Order] = row.AmpsRms;
+                if (row.IsMeasured) measured[row.Order] = row.AmpsRms;
             }
             return HarmonicGate.Evaluate(table, measured);
         }
@@ -47,7 +47,7 @@ namespace Enf.OcsFFT.Core.Power
             double limitPercent)
         {
             if (metrics == null) throw new ArgumentNullException("metrics");
-            if (!HasFundamentalCurrent(metrics)) return LimitStatus.NotMeasured;
+            if (!HasFundamentalCurrent(metrics) || !HasMeasuredOvertones(metrics)) return LimitStatus.NotMeasured;
             return HarmonicGate.EvaluateThd(limitPercent, metrics.CurrentThdPercent);
         }
 
@@ -69,7 +69,7 @@ namespace Enf.OcsFFT.Core.Power
             if (metrics == null) throw new ArgumentNullException("metrics");
             double i1 = metrics.Harmonics.Count > 0
                 ? metrics.Harmonics[0].AmpsRms : 0.0;
-            if (metrics.Irms <= 0 || !(i1 > FundamentalFloorFraction * metrics.Irms))
+            if (!HasFundamentalCurrent(metrics))
             {
                 throw new ArgumentException("Class C limits are relative to the "
                     + "fundamental input current \u2014 this capture shows no "
@@ -133,7 +133,7 @@ namespace Enf.OcsFFT.Core.Power
             var measured = new Dictionary<int, double>();
             foreach (PowerHarmonicRow row in metrics.Harmonics)
             {
-                measured[row.Order] = row.AmpsRms;
+                if (row.IsMeasured) measured[row.Order] = row.AmpsRms;
             }
             var result = new HarmonicGateResult();
             var orders = new List<int>(limits.Keys);
@@ -164,12 +164,35 @@ namespace Enf.OcsFFT.Core.Power
             return result;
         }
 
-        private static bool HasFundamentalCurrent(PowerMetrics metrics)
+        /// <summary>Whether current THD/phase has a measurable order-1
+        /// reference. This does not validate physical synchronization.</summary>
+        public static bool HasFundamentalCurrent(PowerMetrics metrics)
         {
-            return metrics.Harmonics.Count > 0
+            if (metrics == null) throw new ArgumentNullException("metrics");
+            return metrics.Harmonics.Count > 0 && metrics.Harmonics[0].IsMeasured
                 && metrics.Irms > 0
                 && metrics.Harmonics[0].AmpsRms
                     > FundamentalFloorFraction * metrics.Irms;
+        }
+
+        /// <summary>At least one higher harmonic has a usable FFT bin.
+        /// This does not imply every order or the entire band was measured.</summary>
+        public static bool HasMeasuredOvertones(PowerMetrics metrics)
+        {
+            if (metrics == null) throw new ArgumentNullException("metrics");
+            foreach (PowerHarmonicRow row in metrics.Harmonics)
+                if (row.Order >= 2 && row.IsMeasured) return true;
+            return false;
+        }
+
+        /// <summary>Whether voltage THD has a measurable order-1 reference.</summary>
+        public static bool HasFundamentalVoltage(PowerMetrics metrics)
+        {
+            if (metrics == null) throw new ArgumentNullException("metrics");
+            return metrics.Harmonics.Count > 0 && metrics.Harmonics[0].IsMeasured
+                && metrics.Vrms > 0
+                && metrics.Harmonics[0].VoltsRms
+                    > FundamentalFloorFraction * metrics.Vrms;
         }
     }
 }

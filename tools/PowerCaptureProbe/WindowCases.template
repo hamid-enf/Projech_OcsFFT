@@ -1,0 +1,253 @@
+// Extracted production window handlers/formatting with synthetic controls and
+// dialogs. This exercises selected wiring, not actual WPF, Windows or boards.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using Enf.OcsFFT.Core.Capture;
+using Enf.OcsFFT.Core.Fft;
+using Enf.OcsFFT.Core.Power;
+
+namespace Microsoft.Win32
+{
+    internal sealed class OpenFileDialog
+    {
+        public string Title, Filter, FileName;
+        public static string NextPath;
+        public static bool? NextResult = true;
+        public bool? ShowDialog(object owner) { FileName = NextPath; return NextResult; }
+    }
+}
+internal class RoutedEventArgs { }
+internal sealed class TextChangedEventArgs : RoutedEventArgs { }
+internal sealed class SelectionChangedEventArgs : RoutedEventArgs { }
+internal delegate void TextChangedEventHandler(object sender, TextChangedEventArgs e);
+internal delegate void SelectionChangedEventHandler(object sender, SelectionChangedEventArgs e);
+internal delegate void RoutedEventHandler(object sender, RoutedEventArgs e);
+internal sealed class SolidColorBrush { }
+internal sealed class TextBlock { public string Text = ""; public SolidColorBrush Foreground; }
+internal sealed class FakeCanvas { public List<object> Children = new List<object>(); }
+internal sealed class FakeList { public List<object> Items = new List<object>(); }
+internal sealed class FakeBox
+{
+    private string text = "";
+    public Action Changed;
+    public string Text { get { return text; } set { bool changed = text != value; text = value; if (changed && Changed != null) Changed(); } }
+}
+internal sealed class FakeCombo
+{
+    private int index;
+    public Action Changed;
+    public int SelectedIndex { get { return index; } set { bool changed = index != value; index = value; if (changed && Changed != null) Changed(); } }
+}
+internal sealed class FakeToggle
+{
+    private bool? value = false;
+    public Action Changed;
+    public bool? IsChecked { get { return value; } set { bool changed = this.value != value; this.value = value; if (changed && Changed != null) Changed(); } }
+}
+
+internal static class PowerWindowChecks
+{
+    private static int passed, failed;
+    private static void Check(bool condition, string name)
+    {
+        if (condition) passed++;
+        else { failed++; Console.WriteLine("  [FAIL] fake power window: " + name); }
+    }
+    private static bool Has(string text, string needle)
+    {
+        return text != null && text.IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0;
+    }
+    private sealed class Harness
+    {
+        private const int MaxOrder = 20;
+        private CaptureData _voltageCapture, _currentCapture;
+        private PowerMetrics _metrics;
+        private bool _viewReady = true;
+        private static readonly SolidColorBrush WarnBrush = new SolidColorBrush(),
+            PassBrush = new SolidColorBrush(), FailBrush = new SolidColorBrush();
+        private readonly FakeBox ShuntBox = new FakeBox(), ThdLimitBox = new FakeBox();
+        private readonly FakeToggle AssumeAlignedCheck = new FakeToggle();
+        private readonly FakeCombo LimitCombo = new FakeCombo();
+        private readonly TextBlock VrmsValue = new TextBlock(), IrmsValue = new TextBlock(),
+            PValue = new TextBlock(), SValue = new TextBlock(), QValue = new TextBlock(),
+            PfValue = new TextBlock(), DpfValue = new TextBlock(), PhiValue = new TextBlock(),
+            ThdVValue = new TextBlock(), ThdIValue = new TextBlock(), F0Value = new TextBlock(),
+            BlockValue = new TextBlock(), PhasorCaption = new TextBlock(), GateText = new TextBlock(),
+            StatusText = new TextBlock();
+        private readonly FakeCanvas PhasorCanvas = new FakeCanvas();
+        private readonly FakeList HarmonicsList = new FakeList();
+        private bool drawThrows;
+        public Harness()
+        {
+            // Approximate the parameter variance of the XAML event delegates;
+            // these are test stubs, not the WPF generated connector.
+            TextChangedEventHandler textHandler = OnAnalysisInputChanged;
+            SelectionChangedEventHandler selectionHandler = OnAnalysisInputChanged;
+            RoutedEventHandler checkHandler = OnAnalysisInputChanged;
+            if (textHandler == null || selectionHandler == null || checkHandler == null)
+                throw new InvalidOperationException("Synthetic event signatures did not bind.");
+            Action changed = delegate { OnAnalysisInputChanged(null, null); };
+            ShuntBox.Changed = changed; ThdLimitBox.Changed = changed;
+            AssumeAlignedCheck.Changed = changed; LimitCombo.Changed = changed;
+        }
+        private void DrawPhasor(PowerMetrics m)
+        {
+            if (drawThrows) throw new InvalidOperationException("synthetic drawing failure");
+            PhasorCanvas.Children.Add(new object()); PhasorCaption.Text = "synthetic phasor";
+        }
+%METHODS%
+        private static bool Near(double a, double b) { return Math.Abs(a - b) < 1e-9; }
+        private void LoadVoltage(string path)
+        {
+            Microsoft.Win32.OpenFileDialog.NextResult = true;
+            Microsoft.Win32.OpenFileDialog.NextPath = path; OnLoadVoltage(null, null);
+        }
+        private void LoadCurrent(string path)
+        {
+            Microsoft.Win32.OpenFileDialog.NextResult = true;
+            Microsoft.Win32.OpenFileDialog.NextPath = path; OnLoadCurrent(null, null);
+        }
+        private void Analyze() { OnAnalyze(null, null); }
+        public static void Exercise(string scratch)
+        {
+            const int n = 512; const double fs = 5120;
+            var data = new double[n];
+            for (int j = 0; j < n; j++) data[j] = Math.Sin(2.0 * Math.PI * 8 * j / n);
+            CaptureData c = PowerGuardChecks.Capture(data, fs);
+            string vPath = Path.Combine(scratch, "ui-voltage.enfcap"); CaptureFile.Save(vPath, c);
+            string iPath = Path.Combine(scratch, "ui-current.enfcap"); CaptureFile.Save(iPath, c);
+            var gap = PowerGuardChecks.Capture(data, fs); gap.Gaps = new[] { new CaptureGap(32, 1) }; gap.GapsTotalMissing = 1;
+            string gapPath = Path.Combine(scratch, "ui-gap.enfcap"); CaptureFile.Save(gapPath, gap);
+            var otherRate = PowerGuardChecks.Capture(data, fs + 0.0000000005);
+            string otherPath = Path.Combine(scratch, "ui-other-rate.enfcap"); CaptureFile.Save(otherPath, otherRate);
+            var interrupted = PowerGuardChecks.Capture(data, fs); interrupted.Interrupted = true;
+            string prefixPath = Path.Combine(scratch, "ui-prefix.enfcap"); CaptureFile.Save(prefixPath, interrupted);
+            byte[] corrupted = File.ReadAllBytes(iPath); corrupted[corrupted.Length - 1] ^= 1;
+            string corruptPath = Path.Combine(scratch, "ui-corrupt.enfcap"); File.WriteAllBytes(corruptPath, corrupted);
+
+            var h = new Harness();
+            h.LoadVoltage(vPath); h.LoadCurrent(iPath);
+            Check(h._voltageCapture != null && h._currentCapture != null && h.AssumeAlignedCheck.IsChecked == false,
+                "file loads retain both objects and begin unchecked");
+            Check(Has(h.StatusText.Text, "not verified"), "loaded source does not claim proven alignment or units");
+            h.Analyze();
+            Check(h._metrics == null && Has(h.StatusText.Text, "alignment") && Has(h.StatusText.Text, "INVALID"),
+                "analysis without acknowledgement refuses and shows no result");
+            h.AssumeAlignedCheck.IsChecked = true; h.Analyze();
+            Check(h._metrics != null && Near(h._metrics.ActiveW, 0.5), "acknowledged clean synthetic pair computes");
+            Check(Has(h.StatusText.Text, "CONDITIONAL") && Has(h.StatusText.Text, "not verified")
+                && Has(h.StatusText.Text, "legacy RAW assumed"), "successful result keeps both assumptions visible");
+            Check(Has(h.GateText.Text, "not certification"), "even limits-off output names the comparison limitation");
+            Check(h.PValue.Text != "—" && h.PhasorCanvas.Children.Count > 0 && h.HarmonicsList.Items.Count > 0,
+                "successful synthetic render populated all classes of view");
+            h.ShuntBox.Text = "2";
+            Check(h._metrics == null && h.PValue.Text == "—" && h.PhasorCanvas.Children.Count == 0
+                && h.HarmonicsList.Items.Count == 0, "editing the shunt clears every old result");
+            h.Analyze(); Check(h._metrics != null && Near(h._metrics.ActiveW, 0.25), "current shunt value is applied at analysis");
+            h.ShuntBox.Text = "4"; h.Analyze();
+            Check(h._metrics != null && Near(h._metrics.ActiveW, 0.125), "changing shunt recomputes rather than reusing old amps");
+            foreach (string bad in new[] { "bad", "NaN", "Infinity", "-1", "0", "1e-320" })
+            {
+                h.ShuntBox.Text = bad; h.Analyze();
+                Check(h._metrics == null && h.PValue.Text == "—" && Has(h.StatusText.Text, "INVALID"),
+                    "bad or overflowing shunt is refused without stale output: " + bad);
+            }
+            h.ShuntBox.Text = ""; h.Analyze();
+            Check(h._metrics != null && Near(h._metrics.ActiveW, 0.5), "blank shunt treats supplied current as amps");
+            h.ThdLimitBox.Text = "NaN"; h.Analyze();
+            Check(h._metrics == null && Has(h.StatusText.Text, "THD") && Has(h.StatusText.Text, "INVALID"),
+                "invalid THD does not silently disable the limit");
+            h.ThdLimitBox.Text = "10"; h.LimitCombo.SelectedIndex = 1; h.Analyze();
+            Check(h._metrics != null && Has(h.GateText.Text, "not certification") && Has(h.GateText.Text, "THD"),
+                "a successful actual gate comparison is explicitly non-certifying");
+            Check(Has(h.GateText.Text, "INCOMPLETE") && Has(h.GateText.Text, "no overall PASS"),
+                "orders beyond the measured H20 budget do not produce an overall PASS");
+            h.AssumeAlignedCheck.IsChecked = false;
+            Check(h._metrics == null && h.PValue.Text == "—" && h.HarmonicsList.Items.Count == 0,
+                "unchecking alignment removes the old result");
+            h.AssumeAlignedCheck.IsChecked = true; h.Analyze();
+            CaptureData prior = h._currentCapture;
+            h.LoadCurrent(gapPath);
+            Check(object.ReferenceEquals(prior, h._currentCapture) && h._metrics == null
+                && Has(h.StatusText.Text, "Cannot load") && Has(h.StatusText.Text, "gap"),
+                "refused gap file preserves old input but clears old result");
+            h.Analyze(); Microsoft.Win32.OpenFileDialog.NextResult = false; h.OnLoadCurrent(null, null);
+            Check(object.ReferenceEquals(prior, h._currentCapture) && h._metrics == null && Has(h.StatusText.Text, "canceled"),
+                "canceled load retains old inputs but clears old result");
+            h.LoadCurrent(iPath);
+            Check(h.AssumeAlignedCheck.IsChecked == false && h._metrics == null,
+                "a successful reload always withdraws the old alignment acknowledgement");
+            h.AssumeAlignedCheck.IsChecked = true; h.Analyze(); h.LoadVoltage(vPath);
+            Check(h.AssumeAlignedCheck.IsChecked == false && h._metrics == null,
+                "replacing voltage also withdraws the acknowledgement");
+            h.LoadCurrent(otherPath); h.AssumeAlignedCheck.IsChecked = true; h.Analyze();
+            Check(h._metrics == null && Has(h.StatusText.Text, "rates differ"),
+                "nearby but unequal rates are refused without a result");
+            h.LoadCurrent(iPath); h.AssumeAlignedCheck.IsChecked = true; h.Analyze(); prior = h._currentCapture;
+            h.LoadCurrent(corruptPath);
+            Check(object.ReferenceEquals(prior, h._currentCapture) && h._metrics == null && Has(h.StatusText.Text, "Cannot load"),
+                "checksum failure cannot replace the input or leave a result");
+            h.LoadCurrent(prefixPath); h.AssumeAlignedCheck.IsChecked = true; h.Analyze();
+            Check(h._metrics != null && Has(h.StatusText.Text, "interrupted stored prefix"),
+                "verified interrupted prefix stays explicitly labelled");
+            h.drawThrows = true; h.Analyze();
+            Check(h._metrics == null && h.PValue.Text == "—" && h.HarmonicsList.Items.Count == 0
+                && Has(h.StatusText.Text, "synthetic drawing failure"), "a render failure clears a partially written result");
+            h.drawThrows = false; h.Analyze();
+            Check(h._metrics != null, "a valid retry recovers after render failure");
+            var noSignal = PowerGuardChecks.Capture(new double[n], fs);
+            string zeroPath = Path.Combine(scratch, "ui-zero.enfcap"); CaptureFile.Save(zeroPath, noSignal);
+            h.LoadVoltage(zeroPath); h.LoadCurrent(zeroPath); h.AssumeAlignedCheck.IsChecked = true; h.Analyze();
+            Check(h._metrics != null && h.ThdVValue.Text == "n/m" && h.ThdIValue.Text == "n/m"
+                && h.PfValue.Text == "n/m" && h.DpfValue.Text == "n/m" && h.PhiValue.Text == "n/m"
+                && h.QValue.Text == "n/m" && h.F0Value.Text == "n/m"
+                && Has(h.StatusText.Text, "PF n/m") && Has(h.GateText.Text, "INCOMPLETE"),
+                "missing fundamentals and zero apparent power show n/m, never a fabricated verdict");
+            h.LoadCurrent(iPath); h.AssumeAlignedCheck.IsChecked = true; h.Analyze();
+            HarmonicRow oneChannel = (HarmonicRow)h.HarmonicsList.Items[0];
+            Check(h._metrics != null && h.DpfValue.Text == "n/m" && h.PhiValue.Text == "n/m"
+                && Has(h.F0Value.Text, "I reference only") && oneChannel.Phase == "n/m",
+                "current-only fundamental cannot invent a voltage/current phase");
+            var high = new double[n];
+            for (int j = 0; j < n; j++) high[j] = Math.Sin(2 * Math.PI * 120 * j / n);
+            string highPath = Path.Combine(scratch, "ui-high.enfcap");
+            CaptureFile.Save(highPath, PowerGuardChecks.Capture(high, fs));
+            h.LoadVoltage(highPath); h.LoadCurrent(highPath); h.AssumeAlignedCheck.IsChecked = true; h.Analyze();
+            HarmonicRow third = (HarmonicRow)h.HarmonicsList.Items[2];
+            Check(h._metrics != null && third.V == "n/m" && third.I == "n/m" && third.Verdict == "n/m",
+                "an above-Nyquist table row is explicitly n/m");
+            var shortCycle = new double[n];
+            for (int j = 0; j < n; j++) shortCycle[j] = Math.Sin(2 * Math.PI * 0.75 * j / n);
+            string shortPath = Path.Combine(scratch, "ui-short-cycle.enfcap");
+            CaptureFile.Save(shortPath, PowerGuardChecks.Capture(shortCycle, fs));
+            h.LoadVoltage(shortPath); h.LoadCurrent(shortPath); h.AssumeAlignedCheck.IsChecked = true; h.Analyze();
+            HarmonicRow duplicate = (HarmonicRow)h.HarmonicsList.Items[1];
+            Check(h._metrics != null && duplicate.V == "n/m" && duplicate.I == "n/m" && duplicate.Verdict == "n/m"
+                && Has(h.GateText.Text, "INCOMPLETE"),
+                "unresolved duplicate-bin H2 is shown as n/m and coverage incomplete");
+            for (int j = 0; j < n; j++) high[j] = Math.Sin(2 * Math.PI * 160 * j / n);
+            string noOvertone = Path.Combine(scratch, "ui-no-overtone.enfcap");
+            CaptureFile.Save(noOvertone, PowerGuardChecks.Capture(high, fs));
+            h.LoadVoltage(noOvertone); h.LoadCurrent(noOvertone); h.AssumeAlignedCheck.IsChecked = true; h.Analyze();
+            Check(h._metrics != null && h.ThdVValue.Text == "n/m" && h.ThdIValue.Text == "n/m"
+                && Has(h.GateText.Text, "Partial THD I (in-band through H20) n/m")
+                && Has(h.GateText.Text, "no usable fundamental or overtone"),
+                "a fundamental with no in-band overtone does not display a THD value or verdict");
+            var partial = new PowerMetrics { FundamentalHz = 50, Irms = 1 };
+            partial.Harmonics.Add(new PowerHarmonicRow { Order = 1, AmpsRms = 1 });
+            partial.Harmonics.Add(new PowerHarmonicRow { Order = 2, AmpsRms = 100 });
+            partial.Harmonics.Add(new PowerHarmonicRow { Order = 3, IsMeasured = false });
+            h.FillHarmonics(partial);
+            Check(Has(h.GateText.Text, "FAIL") && !Has(h.GateText.Text, "INCOMPLETE —"),
+                "a measured failure is not masked by incomplete coverage");
+            h._viewReady = false; PowerMetrics last = h._metrics; h.OnAnalysisInputChanged(null, null);
+            Check(object.ReferenceEquals(last, h._metrics), "initialization-time control events cannot access unfinished UI state");
+        }
+    }
+    public static int Run(string scratch, out int failures)
+    {
+        passed = failed = 0; Harness.Exercise(scratch); failures = failed; return passed;
+    }
+}
