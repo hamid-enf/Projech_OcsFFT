@@ -41899,6 +41899,83 @@ CHECKS.append(("File replay refuses unrepresentable integrity before publishing 
                check_file_replay_integrity_contract))
 
 
+def check_direct_analysis_integrity_contract():
+    """Pin the conservative file-open wiring; runtime and WPF tests remain separate."""
+    paths = {
+        "guard": "OcsFFT_Solution/src/OcsFFT.Core/Capture/DirectAnalysisIntegrity.cs",
+        "eye": "OcsFFT_Solution/src/OcsFFT.App/Views/EyeJitterWindow.xaml.cs",
+        "measurement": "OcsFFT_Solution/src/OcsFFT.App/Views/MeasurementSuiteWindow.xaml.cs",
+        "tests": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/AnalysisCaptureIntegrityTests.cs",
+        "suite": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTest.cs",
+        "probe": "tools/AnalysisIntegrityProbe/Program.cs",
+    }
+    source, problems = {}, []
+    for label, path in paths.items():
+        try:
+            source[label] = read_text(os.path.join(ROOT, path)).decode("utf-8-sig")
+        except Exception as ex:
+            problems.append("direct analysis %s missing or unreadable: %s" % (label, ex))
+    if problems:
+        return problems
+
+    def body(text, start, end):
+        a = text.find(start)
+        b = text.find(end, a + len(start)) if a >= 0 else -1
+        return text[a:b] if a >= 0 and b > a else ""
+
+    eye_open = body(source["eye"], "private void OnOpenCapture(", "private bool AcquireSelectedSource(")
+    eye_file = body(source["eye"], "if (mode == 1)", "if (mode == 2)")
+    measure_open = body(source["measurement"], "private void OnOpenEnfcap(", "private void OnEnfcapChannelChanged(")
+    measure_channel = body(source["measurement"], "private void LoadChannelFromUnified(", "// Thresholds (S4)")
+    required = {
+        "guard": (source["guard"], ('capture.Validate()', 'capture.HasV1AnalogOrigin', 'capture.ToAnalog()',
+            'analog.Gaps.Length != 0', 'analog.GapsTotalMissing != 0', 'analog.GapsTruncated',
+            'analog.Interrupted || analog.Recovered', 'analog.Provenance != null',
+            'capture.SourceParams.ContainsKey("gaps")', 'capture.SourceParams.ContainsKey("gaps_total_missing")',
+            'capture.SourceParams.ContainsKey("gaps_truncated")', 'foreach (DigitalGroup group in capture.Digital)',
+            'group.SegmentStarts.Length != 0', 'UnverifiedLabel', 'throw new NotSupportedException')),
+        "eye-open": (eye_open, ('_fileSamples = null;', 'CaptureFile.LoadUnified(dialog.FileName)',
+            'DirectAnalysisIntegrity.RequireSupported(capture);', '_fileSamples = channel.Samples;',
+            '_samples = _fileSamples;', '_fs = _fileSampleRateHz;', '_sourceLabel = _fileSourceLabel;',
+            'DirectAnalysisIntegrity.UnverifiedLabel', 'any visible results are from the previous source')),
+        "eye-file-mode": (eye_file, ('_fileSamples == null', '_samples = _fileSamples;',
+            '_fs = _fileSampleRateHz;', '_sourceLabel = _fileSourceLabel;')),
+        "measurement-open": (measure_open, ('CaptureFile.LoadUnified(dlg.FileName)',
+            'DirectAnalysisIntegrity.RequireSupported(unified);', '_loadedUnified = unified;',
+            'fileAccepted = true;', 'previous source remains displayed', 'displayed state may be incomplete')),
+        "measurement-channel": (measure_channel, ('_sourceLabel = _loadedFileName',
+            'DirectAnalysisIntegrity.UnverifiedLabel')),
+        "tests": (source["tests"], ('CaptureFile.LoadUnified(path)', 'v1 reported gap at',
+            'empty truncated ledger', 'explicit raw provenance', 'v2 exact " + key',
+            'v3 digital boundary at', 'a later digital group', 'in-memory recovered',
+            'a gap added after v1 wrapping', 'a gap removed after v1 wrapping')),
+        "suite": (source["suite"], ('AnalysisCaptureIntegrityTests.Run',)),
+        "probe": (source["probe"], ('"Capture & session"', 'analysisChecks < 33',
+            'result.Failed != 0', 'CAP-A1 PASS', 'Could not isolate the test temporary directory.')),
+    }
+    for label, (text, pins) in required.items():
+        for pin in pins:
+            if pin not in text:
+                problems.append("direct analysis %s guard lost: %s" % (label, pin))
+    sequences = (
+        ("eye", eye_open, ('_fileSamples = null;', 'CaptureFile.LoadUnified(dialog.FileName)',
+            'DirectAnalysisIntegrity.RequireSupported(capture);', '_fileSamples = channel.Samples;')),
+        ("measurement", measure_open, ('CaptureFile.LoadUnified(dlg.FileName)',
+            'DirectAnalysisIntegrity.RequireSupported(unified);', '_loadedUnified = unified;', 'fileAccepted = true;')),
+    )
+    for label, text, pins in sequences:
+        positions = [text.find(pin) for pin in pins]
+        if all(pos >= 0 for pos in positions) and positions != sorted(positions):
+            problems.append("direct analysis %s must preflight before publishing its file samples" % label)
+    if eye_open.count('_fileSamples = null;') < 2:
+        problems.append("eye must invalidate the file slot before open and on error")
+    return problems
+
+
+CHECKS.append(("Eye and measurement file analysis refuse unrepresentable integrity (static only)",
+               check_direct_analysis_integrity_contract))
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

@@ -21,6 +21,11 @@ namespace Enf.OcsFFT.App.Views
         private double[] _samples;
         private double _fs;
         private string _sourceLabel = "demo PRBS";
+        // Keep the last accepted file separate from demo/live buffers. A
+        // failed file-open invalidates this slot before any analysis can run.
+        private double[] _fileSamples;
+        private double _fileSampleRateHz;
+        private string _fileSourceLabel;
 
         public EyeJitterWindow()
         {
@@ -94,31 +99,43 @@ namespace Enf.OcsFFT.App.Views
                 Filter = "ENF capture (*.enfcap)|*.enfcap|All files|*.*"
             };
             if (dialog.ShowDialog(this) != true) return;
+            _fileSamples = null;
+            _fileSampleRateHz = 0;
+            _fileSourceLabel = null;
             try
             {
                 UnifiedCapture capture = CaptureFile.LoadUnified(dialog.FileName);
                 if (capture.Analog.Count == 0)
                 {
-                    HintText.Text = "That capture has no analog channel — the eye analyzer needs a waveform.";
+                    HintText.Text = "That capture has no analog channel. No file is loaded; any visible results are from the previous source.";
                     return;
                 }
                 AnalogChannel channel = capture.Analog[0];
                 if (channel.Samples == null || channel.Samples.Length < 16)
                 {
-                    HintText.Text = "That capture is too short for an eye analysis.";
+                    HintText.Text = "That capture is too short for eye analysis. No file is loaded; any visible results are from the previous source.";
                     return;
                 }
-                _samples = channel.Samples;
-                _fs = channel.SampleRateHz;
-                _sourceLabel = System.IO.Path.GetFileName(dialog.FileName) + " (" + channel.Name + ")";
+                DirectAnalysisIntegrity.RequireSupported(capture);
+                _fileSamples = channel.Samples;
+                _fileSampleRateHz = channel.SampleRateHz;
+                _fileSourceLabel = System.IO.Path.GetFileName(dialog.FileName) + " (" + channel.Name + ") "
+                    + DirectAnalysisIntegrity.UnverifiedLabel;
+                _samples = _fileSamples;
+                _fs = _fileSampleRateHz;
+                _sourceLabel = _fileSourceLabel;
                 HintText.Text = "Loaded " + _sourceLabel + " — "
                     + _samples.Length.ToString("N0", CultureInfo.InvariantCulture)
                     + " samples @ " + FormatHz(_fs) + ". Click Auto-CDR or Build.";
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, ex.Message, "Cannot open the capture",
-                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                _fileSamples = null;
+                _fileSampleRateHz = 0;
+                _fileSourceLabel = null;
+                HintText.Text = "No file is loaded; any visible results are from the previous source.";
+                MessageBox.Show(this, ex.Message + "\n\nNo file is loaded; any visible results are from the previous source.",
+                    "Cannot open the capture", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
 
@@ -156,11 +173,14 @@ namespace Enf.OcsFFT.App.Views
             }
             if (mode == 1)
             {
-                if (_samples == null || _samples.Length < 16)
+                if (_fileSamples == null || _fileSamples.Length < 16)
                 {
-                    failReason = "No .enfcap waveform loaded yet — click Open… first.";
+                    failReason = "No .enfcap waveform loaded yet — click Open… first. Any visible results are from the previous source.";
                     return false;
                 }
+                _samples = _fileSamples;
+                _fs = _fileSampleRateHz;
+                _sourceLabel = _fileSourceLabel;
                 return true;
             }
             if (mode == 2)

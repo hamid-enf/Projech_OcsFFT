@@ -8,7 +8,9 @@
 
 ## Current status (read this first — updated 2026-10-28)
 
-**Newest bounded capture work:** `CAP-R1` refuses unsupported known integrity in `FileBackend` before publishing replay state or frames; it does not implement seam-aware replay or guard Eye, Measurement and MSO. Synthetic capture **316/0** with 162 other cases skipped, baseline **297/19**, selected runtime mutants **10/10**, static mutants **13/13**, existing-file audit **38/38**, and non-WPF net472 compilation are not Windows/WPF, board or phase acceptance. The Windows command is the short `CAP-R1` card in [`TEST_QUEUE.md`](TEST_QUEUE.md); it has not yet been reported. See [`CAPTURE_GAP_LEDGER_2026-10-28.md`](CAPTURE_GAP_LEDGER_2026-10-28.md).
+**Newest bounded capture work:** `CAP-A1` adds a whole-file conservative integrity preflight to the Eye and Measurement direct file-open paths and keeps Eye file data separate from demo/live buffers. The synthetic capture section passed **349/0** (162 cases skipped; 33 CAP-A1 checks), extracted handlers with fake controls **38/0**, Core mutations **12/12**, handler mutations **10/10**, static mutations **12/12**, and non-WPF net472 compilation; these are not Windows/WPF/board acceptance. `CAP-A1` in [`TEST_QUEUE.md`](TEST_QUEUE.md) is the current short Windows command and has not been reported. MSO, Live and seam-aware analysis remain open; missing reports do not prove continuity.
+
+**Prior bounded capture work:** `CAP-R1` refuses unsupported known integrity in `FileBackend` before publishing replay state or frames; it does not implement seam-aware replay or guard Eye, Measurement and MSO. Synthetic capture **316/0** with 162 other cases skipped, baseline **297/19**, selected runtime mutants **10/10**, static mutants **13/13**, existing-file audit **38/38**, and non-WPF net472 compilation are not Windows/WPF, board or phase acceptance. The prior `CAP-R1` command in [`TEST_QUEUE.md`](TEST_QUEUE.md) has not yet been reported; it is not the current card. See [`CAPTURE_GAP_LEDGER_2026-10-28.md`](CAPTURE_GAP_LEDGER_2026-10-28.md).
 
 | | |
 | --- | --- |
@@ -8874,3 +8876,63 @@ SIMD/fallback, CAN-FD/watch, Modbus, S2P/Smith/Polar and packaging remain.
 The USB FS/LS and RTL/English-only decisions are unresolved. The current board
 remains H-only, software capacity remains 16 lanes, high-rate SPI is assigned
 to other agents, SciChart is retained and phase 5 has not begun.
+
+
+---
+
+## 2026-10-28 — CAP-A1: conservative Eye and Measurement file analysis
+
+**Finding.** The direct Eye and Measurement handlers could accept a v1 analog
+file with a reported gap, interruption or provenance, unowned v2/v3 gap keys,
+or a v3 digital segment boundary and then analyze plain arrays as if those
+facts did not exist. Eye also reused the general `_samples` buffer when the
+file source was selected: a prior demo/live source could be mistaken for a
+file, and a failed open could leave that stale buffer usable. Extracted actual
+handlers with fake controls were **6/22** before the fix. This reproduces a
+source/UI-state issue in stubs, not a physical acquisition test.
+
+**Change.** `DirectAnalysisIntegrity.RequireSupported` validates the whole
+capture after strict `LoadUnified`, rechecks the v1 ledger via `ToAnalog`, and
+refuses the known facts the analyzers cannot carry. Explicit v1 RAW provenance
+is refused as well; v2/v3 exact unowned keys are not assigned to a channel;
+any digital group's seam blocks the entire file. Empty valid v1 ledgers and v3
+without segments remain allowed. Labels say continuity and provenance are
+unverified. Eye has a separate file slot, invalidates it on an attempted failed
+open, and restores it when switching back from another source. Measurement
+retains its previous data before preflight succeeds and names that fact; a
+post-accept rendering error says the displayed state may be incomplete.
+No original capture is modified. This is conservative refusal, not seam-aware
+analysis. A missing header declaration is not proof of lossless hardware.
+
+**Evidence and scope.** Synthetic .NET Core 3.1 execution with the NET10 JSON
+conditional path passed the capture section **349/0** (162 unrelated cases
+skipped), including **33** CAP-A1 assertions. Extracted actual handler methods
+with fake dialogs/controls passed **38/0**. Selected runtime mutations were
+caught **12/12** in Core and **10/10** in the handler stubs; selected static
+mutations **12/12** were detected. The sequential static CLI passed **476/476**;
+the CAP-A1 pin check was strengthened after that run began and was rerun
+separately, not the entire CLI. Synthetic RF was **103/0** (167 cases
+skipped) and Oscilloscope **553/0** (150 skipped). Four existing golden capture
+files were accepted with unchanged SHA-256 hashes. The focused runner failed closed when
+its case was removed and preserved a separate temp-directory sentinel. A v1
+recovered in-memory model was tested, although the strict file loader does not
+produce recovered placeholders.
+Roslyn compiled Core/Transport/Licensing/test runner **268/15/4/1** and the
+focused runner and fake handlers against net472 references, without running a
+Windows executable. This is not an MSBuild/WPF/Windows, ARM or board result.
+The CAP-A1 Windows command is in `TEST_QUEUE.md` and has not been reported.
+
+**Git safety.** At the beginning of this turn local metadata had reverted to
+`7c5abd0` while remote was `7e9737c`; all 160 working files differing from the
+local HEAD matched the remote bytes and modes. A named safety stash was kept
+and this same branch was fast-forwarded without reset, checkout or changing
+branches. Status/push must still be checked with git; do not delete the stash.
+
+**Next.** MSO's aligned file path still needs explicit v1 integrity handling;
+seam-aware playback/analysis, unreported loss, multi-channel ownership and
+same-generation Live snapshots are open. Complete phases 1–4: pyramid seam/UI
+and benchmarks, switching power, Welch/ERES Live, time-gated FFT/SIMD, CAN-FD
+watch, Modbus, S2P/Smith/Polar and packaging. USB FS/LS and RTL/English-only
+remain decisions; high-speed SPI remains with other agents. Preserve H-only
+current hardware and 16-lane software storage. SciChart remains and phase 5
+has not started. Ask only for the current round's short test.

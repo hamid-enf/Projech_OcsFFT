@@ -802,18 +802,22 @@ namespace Enf.OcsFFT.App.Views
                 Filter = "ENF Capture (*.enfcap)|*.enfcap|All Files (*.*)|*.*"
             };
             if (dlg.ShowDialog(this) != true) return;
+            bool fileAccepted = false;
             try
             {
                 UnifiedCapture unified = CaptureFile.LoadUnified(dlg.FileName);
                 if (unified == null || unified.Analog == null || unified.Analog.Count == 0
                     || unified.Analog[0].Samples == null || unified.Analog[0].Samples.Length < 16)
                 {
-                    MessageBox.Show(this, "This .enfcap file contains fewer than 16 analog samples.",
+                    StatusText.Text = "No measurement from the file; the previous source remains displayed.";
+                    MessageBox.Show(this, "This .enfcap file contains fewer than 16 analog samples. The previous source remains displayed.",
                         "Open .enfcap", MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
+                DirectAnalysisIntegrity.RequireSupported(unified);
 
                 _loadedUnified = unified;
+                fileAccepted = true;
                 _loadedFileName = Path.GetFileName(dlg.FileName);
 
                 if (EnfcapChannelCombo != null)
@@ -845,8 +849,12 @@ namespace Enf.OcsFFT.App.Views
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, ex.Message, "Open .enfcap failed",
-                    MessageBoxButton.OK, MessageBoxImage.Error);
+                string state = fileAccepted
+                    ? "File accepted, but the view failed; displayed state may be incomplete."
+                    : "No measurement from this file; the previous source remains displayed.";
+                StatusText.Text = state;
+                MessageBox.Show(this, ex.Message + "\n\n" + state,
+                    "Open .enfcap failed", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
@@ -876,7 +884,7 @@ namespace Enf.OcsFFT.App.Views
             string name = string.IsNullOrWhiteSpace(aCh.Name)
                 ? ("CH" + (chIdx + 1).ToString(CultureInfo.InvariantCulture))
                 : aCh.Name;
-            _sourceLabel = _loadedFileName + " (" + name + ")";
+            _sourceLabel = _loadedFileName + " (" + name + ") " + DirectAnalysisIntegrity.UnverifiedLabel;
             ResetAllStatAccumulators();
 
             RenderFullCapture(fitWaveform: true);

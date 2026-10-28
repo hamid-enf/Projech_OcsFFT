@@ -31,6 +31,15 @@ DEFAULT_ROOT = os.path.dirname(HERE)
 
 # (round, what the marker proves, path, needle that must be PRESENT, needle that must be ABSENT)
 MARKERS = [
+    ("CAP-A1", "the eye file-open path checks direct-analysis integrity",
+     "OcsFFT_Solution/src/OcsFFT.App/Views/EyeJitterWindow.xaml.cs",
+     "DirectAnalysisIntegrity.RequireSupported(capture);", None),
+    ("CAP-A1", "the measurement file-open path checks direct-analysis integrity",
+     "OcsFFT_Solution/src/OcsFFT.App/Views/MeasurementSuiteWindow.xaml.cs",
+     "DirectAnalysisIntegrity.RequireSupported(unified);", None),
+    ("CAP-A1", "the focused analysis-integrity checks are registered",
+     "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTest.cs",
+     "AnalysisCaptureIntegrityTests.Run", None),
     ("CAP-R1", "file replay checks saved integrity before publishing frames",
      "OcsFFT_Solution/src/OcsFFT.Core/Devices/FileBackend.cs",
      "RequireReplayableIntegrity(capture);", None),
