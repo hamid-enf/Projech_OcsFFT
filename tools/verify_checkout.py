@@ -31,6 +31,15 @@ DEFAULT_ROOT = os.path.dirname(HERE)
 
 # (round, what the marker proves, path, needle that must be PRESENT, needle that must be ABSENT)
 MARKERS = [
+    ("CAP-M8", "single-shot mixed grid uses the returned word count and bounded relative rates",
+     "OcsFFT_Solution/src/OcsFFT.App/Views/MixedSignalWindow.xaml.cs",
+     "MsoOutputSpanPlanner.TryPlanSingleShot(", None),
+    ("CAP-M8", "the single-shot output limit is capped before allocation",
+     "OcsFFT_Solution/src/OcsFFT.Core/Signals/MsoOutputSpanPlanner.cs",
+     "grid.AvailableTicks(digitalWords, limit + 1)", None),
+    ("CAP-M8", "the focused MSO single-shot output tests are registered",
+     "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTest.cs",
+     "MsoOutputSpanIntegrityTests.Run", None),
     ("CAP-M7", "MSO depth validates finite values and requested span",
      "OcsFFT_Solution/src/OcsFFT.Core/Signals/MsoDepthPlanner.cs",
      "MSO time span cannot be represented at this sample rate.", None),

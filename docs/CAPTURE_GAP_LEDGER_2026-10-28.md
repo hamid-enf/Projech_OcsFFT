@@ -5,6 +5,16 @@ concern synthetic/file replay and metadata; they do not establish that a real
 board or transport reports every acquisition loss. Keep SciChart until the
 phase gate is actually met.
 
+## CAP-M8 follow-up: bounded single-shot MSO output span
+
+The relative mixed grid now uses the returned word count and selected rates
+for a single board attempt, with exact floor, capped output and a short-view
+warning. Synthetic Capture **945/0** with 41 M8 checks and fake handler
+**115/0** do not validate Windows/WPF or a board. The earlier tap request is
+not replanned; multiburst, acquisition generation, provenance, seams and
+physical sync remain open. Current test [`CAP-M8`](TEST_QUEUE.md); details
+[`MSO_SINGLE_SHOT_SPAN_2026-10-28.md`](MSO_SINGLE_SHOT_SPAN_2026-10-28.md).
+
 ## CAP-M7 follow-up: bounded MSO depth and tap request
 
 MSO now validates depth/rate and representable duration, retains count through
@@ -13,7 +23,7 @@ by ring capacity. Synthetic Capture **904/0**, fake window **84/0**, fake file
 **69/0** and actual hub with synthetic feeds **31/0** are not Windows/WPF or
 board evidence. `tapAsk` uses the initial header, not an atomic fresh-generation
 contract. Rate/provenance, seam handling and physical synchronization remain
-open. Current test [`CAP-M7`](TEST_QUEUE.md); details
+open. Historical test [`CAP-M7`](TEST_QUEUE.md); details
 [`MSO_DEPTH_INTEGRITY_2026-10-28.md`](MSO_DEPTH_INTEGRITY_2026-10-28.md).
 
 ## CAP-M6 follow-up: bounded Live MSO numeric checks

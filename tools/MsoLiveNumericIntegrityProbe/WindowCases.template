@@ -62,7 +62,9 @@
 
         w = NewWindow(); ScopeTapHub.SetRows(Row(100, 32)); ScopeTapHub.Current.SampleRateHz = 2000;
         BoardSession.Device.OnCapture = delegate {
-            ScopeTapHub.SetRows(Row(300, 32)); ScopeTapHub.Current.SampleRateHz = 2000;
+            // The fresh equal-rate view consumes only 16 of the 32 requested
+            // tap samples, so the finite extreme remains outside the crop.
+            ScopeTapHub.SetRows(Row(300, 32)); ScopeTapHub.Current.SampleRateHz = 1000;
             ScopeTapHub.Channels[0].Data[31] = double.MaxValue;
         };
         w.Run(false); Check(w.Wait(), "CAP-M6 outside-crop finite extreme worker completes");

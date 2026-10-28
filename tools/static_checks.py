@@ -42633,6 +42633,88 @@ CHECKS.append(("MSO depth input, relative request and bounded snapshot (static o
                check_mso_depth_integrity_contract))
 
 
+def check_mso_output_span_contract():
+    """Pin the single-shot relative output bound, not WPF, sync or hardware."""
+    paths = {
+        "planner": "OcsFFT_Solution/src/OcsFFT.Core/Signals/MsoOutputSpanPlanner.cs",
+        "ratio": "OcsFFT_Solution/src/OcsFFT.Core/Signals/SampleGridRatio.cs",
+        "window": "OcsFFT_Solution/src/OcsFFT.App/Views/MixedSignalWindow.xaml.cs",
+        "tests": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/MsoOutputSpanIntegrityTests.cs",
+        "suite": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTest.cs",
+        "runner": "tools/MsoOutputSpanProbe/Program.cs",
+        "project": "tools/MsoOutputSpanProbe/MsoOutputSpanProbe.csproj",
+        "window cases": "tools/MsoOutputSpanProbe/WindowCases.template",
+        "window wrapper": "tools/MsoOutputSpanProbe/check_window_stubs.py",
+        "projection oracle": "tools/MsoOutputSpanProbe/check_projection.py",
+        "alignment oracle": "tools/MsoOutputSpanProbe/check_alignment.py",
+    }
+    source, problems = {}, []
+    for label, path in paths.items():
+        try:
+            source[label] = read_text(os.path.join(ROOT, path)).decode("utf-8-sig")
+        except Exception as ex:
+            problems.append("MSO output span %s missing or unreadable: %s" % (label, ex))
+    if problems:
+        return problems
+    w = source["window"]
+    start = w.find("private void RunCapturePass(")
+    end = w.find("private static uint[] UnpackGroupWords(", start + 1)
+    capture = w[start:end] if start >= 0 and end > start else ""
+    start = capture.find("int alignTarget = words != null ? words.Length : depth;")
+    publication = capture.find("_capture = candidate;", start + 1)
+    single = capture[start:publication] if start >= 0 and publication > start else ""
+    required = {
+        "planner": (source["planner"], ('samples = 0;', 'capped = false;', 'if (digitalWords < 1)',
+            '!MsoDepthPlanner.IsPositiveFinite(digitalRateHz)', '!MsoDepthPlanner.IsPositiveFinite(analogRateHz)',
+            'int limit = MsoDepthPlanner.MaxSamples;', 'if (analogRateHz <= digitalRateHz)',
+            'capped = digitalWords > limit;', 'samples = Math.Min(digitalWords, limit);',
+            'new SampleGridRatio(digitalRateHz, analogRateHz, limit + 1)',
+            'grid.AvailableTicks(digitalWords, limit + 1)', 'capped = available > limit;',
+            'samples = Math.Min(available, limit);')),
+        "exact floor": (source["ratio"], ('BigInteger span = (BigInteger)sourceCount * _denominator;',
+            'if (span >= (BigInteger)cap * _numerator) return cap;', 'return (int)(span / _numerator);')),
+        "single-shot wiring": (single, ('bool singleShotMixed = hasTap && words != null && segLen == 0;',
+            'if (singleShotMixed && !MsoOutputSpanPlanner.TryPlanSingleShot(',
+            'words.Length, actualLaRate, tapFs, out alignTarget, out outputCapped, out numericRefusal)',
+            'No new view was applied; any previous view remains.', 'MsoLiveAlignmentGuard.TryAlign(',
+            'alignTarget, out candidate, out alignNote, out numericRefusal)',
+            'words.Length < depth', 'board LA returned', 'candidate.SampleCount < alignTarget',
+            'aligned grid capped', 'aligned view shorter')),
+        "source note": (capture, ('relative alignment only; Scope Tap timing and continuity unverified',
+            '+ outputSpanNote;')),
+        "tests": (source["tests"], ('three returned words project without a 16-word minimum',
+            'fractional grid span rounds down, not up', 'fraction beyond cap but less than one whole tick',
+            'insufficient analog history is not invented', 'invalid digital rate')),
+        "suite": (source["suite"], ('MsoOutputSpanIntegrityTests.Run',)),
+        "runner": (source["runner"], ('"Capture & session"', 'msoChecks < 41',
+            'result.Failed != 0', 'CAP-M8 PASS', 'Could not isolate the test temporary directory.')),
+        "project": (source["project"], ('<TargetFramework>net472</TargetFramework>', 'OcsFFT.Core.csproj')),
+        "window cases": (source["window cases"], ('stable twice-rate tap retains',
+            'a short returned shot uses its actual three words', 'changed fresh rate cannot pretend',
+            'a newly included unsafe sample is rejected before publication',
+            'does not change the unresolved multiburst output contract')),
+        "window wrapper": (source["window wrapper"], ('mso_m7_window', 'open("x",', 'ReturnWords')),
+        "projection oracle": (source["projection oracle"], ('as_integer_ratio()', '20261028',
+            'complete > LIMIT', 'open("x",')),
+        "alignment oracle": (source["alignment oracle"], ('as_integer_ratio()', '20261028',
+            'divmod(numerator, denominator)', 'open("x",')),
+    }
+    for label, (text, pins) in required.items():
+        for pin in pins:
+            if pin not in text:
+                problems.append("MSO output span %s guard lost: %s" % (label, pin))
+    ordered = ('bool singleShotMixed =', 'MsoOutputSpanPlanner.TryPlanSingleShot(',
+               'MsoLiveAlignmentGuard.TryAlign(', 'candidate.SampleCount < alignTarget')
+    positions = [single.find(pin) for pin in ordered]
+    if min(positions) < 0 or positions != sorted(positions):
+        problems.append("MSO single-shot planning and validation must precede publication")
+    return problems
+
+
+CHECKS.append(("MSO bounded single-shot relative output span (static only)",
+               check_mso_output_span_contract))
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

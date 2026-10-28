@@ -2743,7 +2743,7 @@ namespace Enf.OcsFFT.App.Views
 
                     if (depth <= hwPoolMax)
                     {
-                        // Single contiguous hardware DMA shot (zero seams!)
+                        // One board-record attempt; a missing loss report does not prove continuity.
                         Enf.OcsFFT.Transport.EnfDevice.EnfLogicCapture rec = board.CaptureRecord(
                             laRate, depth, 0, 0, 0,
                             LogicLaws.SettleMsFor(depth, laRate), grpMask);
@@ -2825,7 +2825,15 @@ namespace Enf.OcsFFT.App.Views
                     try
                     {
                         int alignTarget = words != null ? words.Length : depth;
+                        bool singleShotMixed = hasTap && words != null && segLen == 0;
+                        bool outputCapped = false;
                         string alignNote, numericRefusal;
+                        if (singleShotMixed && !MsoOutputSpanPlanner.TryPlanSingleShot(
+                            words.Length, actualLaRate, tapFs, out alignTarget, out outputCapped, out numericRefusal))
+                        {
+                            StatusText.Text = numericRefusal + " No new view was applied; any previous view remains.";
+                            return;
+                        }
                         MixedCapture candidate;
                         if (!MsoLiveAlignmentGuard.TryAlign(
                             tapAnalog, tapFs,
@@ -2836,6 +2844,16 @@ namespace Enf.OcsFFT.App.Views
                             StatusText.Text = numericRefusal + " No new view was applied; any previous view remains.";
                             return;
                         }
+                        string outputSpanNote = !singleShotMixed ? "" :
+                            (words.Length < depth ? " [board LA returned "
+                                + words.Length.ToString("N0", CultureInfo.InvariantCulture) + " of "
+                                + depth.ToString("N0", CultureInfo.InvariantCulture)
+                                + " requested words; view may be shorter]" : "")
+                            + (outputCapped ? " [aligned grid capped at "
+                                + MsoDepthPlanner.MaxSamples.ToString("N0", CultureInfo.InvariantCulture)
+                                + " samples; view may be shorter]" : "")
+                            + (candidate.SampleCount < alignTarget
+                                ? " [aligned view shorter than relative grid limit; source history may be insufficient]" : "");
                         _capture = candidate;
                         _captureSegmentLen = segLen;
                         string depthProvenance = words == null ? " [no board LA words]"
@@ -2848,7 +2866,8 @@ namespace Enf.OcsFFT.App.Views
                         _sourceNote = (boardErr != null
                             ? (alignNote + " [board LA skipped: " + boardErr + "]")
                             : alignNote) + depthProvenance + tapHint
-                            + (hasTap ? " [relative alignment only; Scope Tap timing and continuity unverified]" + tapDepthNote : "");
+                            + (hasTap ? " [relative alignment only; Scope Tap timing and continuity unverified]" + tapDepthNote : "")
+                            + outputSpanNote;
                         ApplyNewCapture(!isLiveTick);
                     }
                     catch (Exception ex)

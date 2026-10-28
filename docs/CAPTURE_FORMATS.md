@@ -15,6 +15,14 @@ The current STM32 LA exposes only D0..D6 (PH8, PH9, PH11..PH15); PH10 is PWM and
 
 MSO export requires confirmation for an opened view and writes only a **new** destination through `SaveUnifiedNew` (`FileMode.CreateNew`); it never touches `destination + ".tmp"`. Existing destinations are refused, and an I/O failure may leave a partial new file. The prior `SaveUnified` API still uses its legacy overwrite/temp behavior for other callers. Linux hard/symbolic-link cases were tested, but Windows filesystem aliases remain unverified. New MSO export is refused while Live or a capture is in flight, and whenever the multi-burst attempt marker is nonzero; the marker is not converted into guessed seam indices. The view is rechecked after both modal dialogs. This is conservative and may refuse a partial attempt even when no boundary survives the crop. Earlier flattened exports can still be accepted because their human-readable note is not a gap ledger or replay guard; do not assume those files are continuous. Unit and numerical checks for the bounded MSO file view are described below; other consumers still need separate audit. Keep the original. See [`MSO_FILE_INTEGRITY_2026-10-28.md`](MSO_FILE_INTEGRITY_2026-10-28.md); extracted control-stub tests are not a real WPF test.
 
+**MSO single-shot output span (CAP-M8).** With both streams in one board
+attempt, the returned digital word count is projected to the faster grid using
+the selected digital rate and the fresh tap rate, with exact binary-double
+floor and a bounded output. A cap or smaller available view is disclosed.
+This does not replan the initial tap request or change multi-burst, file or
+single-source paths; it proves no origin, continuity, provenance or sync.
+Details: [`MSO_SINGLE_SHOT_SPAN_2026-10-28.md`](MSO_SINGLE_SHOT_SPAN_2026-10-28.md).
+
 **MSO depth and relative tap request (CAP-M7).** Preview, unit switching,
 Live capture and file open validate finite positive values/rates and representable
 spans. The relative request is capped using exact declared binary-double ratios;
@@ -22,7 +30,7 @@ each snapshot allocation is bounded by ring capacity, with a disclosure. The
 initial header and requested LA rate size the request; a fresh tap or actual
 LA rate can change without replanning. An extracted synthetic mixed example
 showed that `words.Length` also caps the faster common-grid output before the
-full digital span; output duration remains an open issue. This does not establish generation, provenance, continuity or sync.
+full digital span in that round; CAP-M8 above addresses only the single-shot output bound, while multi-burst and unavailable history remain open. This does not establish generation, provenance, continuity or sync.
 Synthetic evidence and limits: [`MSO_DEPTH_INTEGRITY_2026-10-28.md`](MSO_DEPTH_INTEGRITY_2026-10-28.md).
 
 **MSO Live numeric guard (CAP-M6).** Before publication, Live MSO scans
