@@ -1,0 +1,89 @@
+        // CAP-M6: the real capture method is exercised with synthetic controls,
+        // tap rows and board. These tests are not WPF or hardware evidence.
+        double[] badValues = { double.NaN, double.PositiveInfinity, double.NegativeInfinity };
+        for (int k = 0; k < badValues.Length; k++)
+        {
+            w = NewWindow(1); previous = w._capture; ScopeTapHub.SetRows(Row(100));
+            ScopeTapHub.Channels[0].Data[7] = badValues[k]; w.Run(true);
+            Check(Preserved(w, previous) && Contains(w.StatusText.Text, "finite")
+                && Contains(w.StatusText.Text, "CH1") && Contains(w.StatusText.Text, "previous"),
+                "CAP-M6 scope-only refuses non-finite source and retains previous view " + k);
+        }
+
+        w = NewWindow(1); previous = w._capture; ScopeTapHub.SetRows(Row(100), Row(200));
+        ScopeTapHub.Channels[1].Data[15] = double.NaN; w.Run(false);
+        Check(Preserved(w, previous) && Contains(w.StatusText.Text, "CH2") && Contains(w.StatusText.Text, "finite"),
+            "CAP-M6 scope-only identifies a non-finite CH2");
+
+        w = NewWindow(); previous = w._capture; ScopeTapHub.SetRows(Row(100));
+        ScopeTapHub.Channels[0].Data[3] = double.NaN; Workbench.Current.Held = "busy elsewhere"; w.Run(true);
+        Check(Preserved(w, previous) && BoardSession.Device.Captures == 0 && Contains(w.StatusText.Text, "finite"),
+            "CAP-M6 LA-held fallback refuses non-finite data and retains prior view");
+
+        w = NewWindow(); previous = w._capture; ScopeTapHub.SetRows(Row(100)); w._liveActive = true;
+        BoardSession.Device.OnCapture = delegate { ScopeTapHub.SetRows(Row(300)); ScopeTapHub.Channels[0].Data[7] = double.PositiveInfinity; };
+        w.Run(true); Check(w.Wait(), "CAP-M6 fresh non-finite worker completes");
+        Check(Preserved(w, previous) && Contains(w.StatusText.Text, "finite")
+            && Contains(w.StatusText.Text, "previous") && w.CaptureButton.IsEnabled
+            && !w._capturing && w._liveActive && !w._liveTimer.Stopped,
+            "CAP-M6 mixed refresh refuses non-finite data without stopping Live");
+
+        w = NewWindow(); previous = w._capture; ScopeTapHub.SetRows(Row(100));
+        BoardSession.Device.OnCapture = delegate { ScopeTapHub.SetRows(Row(300)); ScopeTapHub.Channels[0].Data[7] = double.NaN; };
+        BoardSession.Device.ThrowOnCapture = true; w.Run(true);
+        Check(w.Wait(), "CAP-M6 board-error plus non-finite worker completes");
+        Check(Preserved(w, previous) && Contains(w.StatusText.Text, "finite") && w.CaptureButton.IsEnabled,
+            "CAP-M6 board-error fallback cannot publish non-finite analog");
+
+        w = NewWindow(1); previous = w._capture; ScopeTapHub.SetRows(Row(100));
+        for (int i = 0; i < 16; i++) ScopeTapHub.Channels[0].Data[i] = 1e200;
+        w.Run(false);
+        Check(Preserved(w, previous) && Contains(w.StatusText.Text, "RMS") && Contains(w.StatusText.Text, "previous"),
+            "CAP-M6 scope-only refuses unsafe aligned magnitude");
+
+        w = NewWindow(); previous = w._capture; ScopeTapHub.SetRows(Row(100));
+        BoardSession.Device.OnCapture = delegate {
+            ScopeTapHub.SetRows(Row(300)); for (int i = 0; i < 16; i++) ScopeTapHub.Channels[0].Data[i] = -1e200;
+        };
+        w.Run(true); Check(w.Wait(), "CAP-M6 unsafe mixed-magnitude worker completes");
+        Check(Preserved(w, previous) && Contains(w.StatusText.Text, "RMS"),
+            "CAP-M6 mixed refresh refuses unsafe aligned magnitude");
+
+        // Initial rate makes the fresh snapshot 32 samples, but only the first
+        // 16 participate in this mixed view. Non-finite source data is still refused.
+        w = NewWindow(); previous = w._capture; ScopeTapHub.SetRows(Row(100, 32)); ScopeTapHub.Current.SampleRateHz = 2000;
+        BoardSession.Device.OnCapture = delegate {
+            ScopeTapHub.SetRows(Row(300, 32)); ScopeTapHub.Current.SampleRateHz = 2000;
+            ScopeTapHub.Channels[0].Data[31] = double.NaN;
+        };
+        w.Run(false); Check(w.Wait(), "CAP-M6 outside-crop non-finite worker completes");
+        Check(Preserved(w, previous) && Contains(w.StatusText.Text, "finite"),
+            "CAP-M6 refuses non-finite selected source even outside aligned crop");
+
+        w = NewWindow(); ScopeTapHub.SetRows(Row(100, 32)); ScopeTapHub.Current.SampleRateHz = 2000;
+        BoardSession.Device.OnCapture = delegate {
+            ScopeTapHub.SetRows(Row(300, 32)); ScopeTapHub.Current.SampleRateHz = 2000;
+            ScopeTapHub.Channels[0].Data[31] = double.MaxValue;
+        };
+        w.Run(false); Check(w.Wait(), "CAP-M6 outside-crop finite extreme worker completes");
+        Check(w.RenderCount == 1 && w._capture.Analog[0][0] == 300 && Unverified(w),
+            "CAP-M6 finite unused extreme does not reject an otherwise safe view");
+
+        w = NewWindow(1); previous = w._capture; ScopeTapHub.SetRows(Row(100));
+        ScopeTapHub.Current.SampleRateHz = double.Epsilon; bool escaped = false;
+        try { w.Run(true); } catch (Exception) { escaped = true; }
+        Check(!escaped && Preserved(w, previous) && Contains(w.StatusText.Text, "span")
+            && Contains(w.StatusText.Text, "previous"),
+            "CAP-M6 scope-only unrepresentable time span is reported, not thrown");
+
+        w = NewWindow(); previous = w._capture; ScopeTapHub.SetRows(Row(100));
+        ScopeTapHub.Current.SampleRateHz = double.Epsilon; Workbench.Current.Held = "busy elsewhere"; escaped = false;
+        try { w.Run(true); } catch (Exception) { escaped = true; }
+        Check(!escaped && Preserved(w, previous) && Contains(w.StatusText.Text, "span"),
+            "CAP-M6 LA-held unrepresentable time span is reported, not thrown");
+
+        w = NewWindow(1); previous = w._capture; ScopeTapHub.SetRows(Row(100));
+        ScopeTapHub.Current.SampleRateHz = double.PositiveInfinity; escaped = false;
+        try { w.Run(false); } catch (Exception) { escaped = true; }
+        Check(!escaped && Preserved(w, previous) && Contains(w.StatusText.Text, "rate"),
+            "CAP-M6 scope-only non-finite sample rate is reported, not thrown");

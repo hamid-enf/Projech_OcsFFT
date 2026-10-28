@@ -2658,8 +2658,15 @@ namespace Enf.OcsFFT.App.Views
                         StatusText.Text = "Scope Tap has no samples yet — start a run in Oscilloscope, or pick Board LA / .enfcap / Demo.";
                     return;
                 }
-                string note;
-                _capture = MixedCapture.AlignStreams(onlyTap, onlyFs, null, 0.0, 0, tapDepth, out note);
+                string note, numericRefusal;
+                MixedCapture candidate;
+                if (!MsoLiveAlignmentGuard.TryAlign(onlyTap, onlyFs, null, 0.0, 0, tapDepth,
+                    out candidate, out note, out numericRefusal))
+                {
+                    StatusText.Text = numericRefusal + " No new view was applied; any previous view remains.";
+                    return;
+                }
+                _capture = candidate;
                 _captureSegmentLen = 0;
                 _sourceNote = note + " [Scope Tap timing and continuity unverified]";
                 ApplyNewCapture(!isLiveTick);
@@ -2693,8 +2700,15 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (hasTap)
                 {
-                    string fallbackNote;
-                    _capture = MixedCapture.AlignStreams(tapAnalog, tapFs, null, 0.0, 0, tapAsk, out fallbackNote);
+                    string fallbackNote, numericRefusal;
+                    MixedCapture candidate;
+                    if (!MsoLiveAlignmentGuard.TryAlign(tapAnalog, tapFs, null, 0.0, 0, tapAsk,
+                        out candidate, out fallbackNote, out numericRefusal))
+                    {
+                        StatusText.Text = numericRefusal + " No new view was applied; any previous view remains.";
+                        return;
+                    }
+                    _capture = candidate;
                     _captureSegmentLen = 0;
                     _sourceNote = fallbackNote + " [Scope Tap only; LA held: " + held
                         + "; timing and continuity unverified]";
@@ -2829,12 +2843,18 @@ namespace Enf.OcsFFT.App.Views
                     try
                     {
                         int alignTarget = words != null ? words.Length : depth;
-                        string alignNote;
-                        _capture = MixedCapture.AlignStreams(
+                        string alignNote, numericRefusal;
+                        MixedCapture candidate;
+                        if (!MsoLiveAlignmentGuard.TryAlign(
                             tapAnalog, tapFs,
                             words, words != null ? actualLaRate : 0.0,
                             words != null ? capturedLaneExtent : 0,
-                            alignTarget, out alignNote);
+                            alignTarget, out candidate, out alignNote, out numericRefusal))
+                        {
+                            StatusText.Text = numericRefusal + " No new view was applied; any previous view remains.";
+                            return;
+                        }
+                        _capture = candidate;
                         _captureSegmentLen = segLen;
                         string depthProvenance = words == null ? " [no board LA words]"
                             : (burstCount > 1

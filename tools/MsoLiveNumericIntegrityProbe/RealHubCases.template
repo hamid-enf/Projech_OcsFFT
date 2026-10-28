@@ -1,0 +1,43 @@
+        // CAP-M6: production hub and snapshot method, synthetic feeds only.
+        MixedCapture candidate; string note; uint[] digital = new uint[16];
+        for (int i = 0; i < digital.Length; i++) digital[i] = i % 2 == 0 ? 0x8001u : 0x0002u;
+        Start(); ScopeTapHub.FeedChunk(0, Row(100, 16), null); ScopeTapHub.FeedChunk(1, Row(200, 16), null);
+        ok = Snapshot(16, out rows, out rate, out reason);
+        ok = ok && MsoLiveAlignmentGuard.TryAlign(rows, rate, digital, 1000, 16, 16, out candidate, out note, out reason);
+        Check(ok && reason == null, "CAP-M6 real rings accept ordinary mixed rows");
+
+        double[] values = { double.NaN, double.PositiveInfinity, double.NegativeInfinity };
+        for (int v = 0; v < values.Length; v++)
+        {
+            for (int c = 0; c < 2; c++)
+            {
+                Start(); double[] first = Row(100, 16), second = Row(200, 16);
+                if (c == 0) first[7] = values[v]; else second[7] = values[v];
+                ScopeTapHub.FeedChunk(0, first, null); ScopeTapHub.FeedChunk(1, second, null);
+                ok = Snapshot(16, out rows, out rate, out reason);
+                candidate = null; note = null;
+                if (ok) ok = MsoLiveAlignmentGuard.TryAlign(rows, rate, digital, 1000, 16, 16,
+                    out candidate, out note, out reason);
+                Check(!ok && candidate == null && note == null && Has(reason, "finite")
+                    && Has(reason, "CH" + (c + 1)), "CAP-M6 real rings refuse non-finite CH" + (c + 1) + " " + v);
+            }
+        }
+
+        Start(); double[] large = Row(100, 16); for (int i = 0; i < large.Length; i++) large[i] = 1e200;
+        ScopeTapHub.FeedChunk(0, large, null); ok = Snapshot(16, out rows, out rate, out reason);
+        candidate = null; note = null;
+        if (ok) ok = MsoLiveAlignmentGuard.TryAlign(rows, rate, null, 0, 0, 16, out candidate, out note, out reason);
+        Check(!ok && candidate == null && note == null && Has(reason, "RMS"),
+            "CAP-M6 real ring unsafe magnitude is refused");
+
+        Start(); double[] cropped = Row(100, 32); cropped[31] = double.NaN;
+        ScopeTapHub.FeedChunk(0, cropped, null); ok = Snapshot(32, out rows, out rate, out reason);
+        candidate = null; note = null;
+        if (ok) ok = MsoLiveAlignmentGuard.TryAlign(rows, rate, digital, 1000, 16, 16, out candidate, out note, out reason);
+        Check(!ok && candidate == null && Has(reason, "finite"), "CAP-M6 real snapshot non-finite outside crop is refused");
+
+        ScopeTapHub.RunStarted(ScopeTapHub.Channels.Length, double.Epsilon, "rolling", 16, AcquisitionProvenance.Default);
+        ScopeTapHub.FeedChunk(0, Row(100, 16), null); ok = Snapshot(16, out rows, out rate, out reason);
+        candidate = null; note = null;
+        if (ok) ok = MsoLiveAlignmentGuard.TryAlign(rows, rate, null, 0, 0, 16, out candidate, out note, out reason);
+        Check(!ok && candidate == null && Has(reason, "span"), "CAP-M6 real hub tiny rate produces a refusal");

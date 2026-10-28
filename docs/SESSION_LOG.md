@@ -9114,3 +9114,45 @@ seam-aware processing, pyramid integration, power, DSP, CAN-FD/Modbus, RF and
 regression/packaging remain open. Keep H-only physical LA, 16-lane storage,
 SciChart and the phase-5 gate; high-speed SPI remains delegated. See
 `MSO_SCOPE_TAP_INTEGRITY_2026-10-28.md`.
+
+
+## Session — 2026-10-28 — CAP-M6 bounded Live MSO numeric guard
+
+**Change.** The three Live MSO paths check all selected snapshot samples for
+NaN/infinities before cropping and validate aligned output finiteness and a
+conservative RMS magnitude bound before publication. Expected alignment
+exceptions become a refusal; the previous view remains. The shared hub, other
+consumers, Demo, file formats and rate/provenance semantics were not changed.
+No generation, physical sync, losslessness or unit calibration is established.
+
+**Evidence.** Core baseline adapter **23/57 → 80 CAP-M6 checks / Capture 706/0**
+with 162 skipped; the old production window with synthetic dependencies actually
+published NaN, infinity and an infinite RMS, and an unrepresentable tiny rate
+escaped in its Scope-only branch. Extracted fake-window methods **48/13 → 61/0**;
+actual hub rings with synthetic feeds **15/8 → 23/0**. An ordinary-input parity
+comparison covered **12000 cases / 1499265 bit-exact output samples**; independent
+Decimal bound test **10009/10009**. Selected runtime mutants **28/28** (two cases
+aborted), static mutants **26/26**; missing registration exits 1 and three
+parallel runners preserve a sentinel. net472-reference compilation **278/15/4/1**,
+runner and both probes compile; CAP-A1/M1/M2/M3/M4/M5 regression checks
+**33/47/66/84/54/26** each with Capture **706/0**, Scope **553/0**, FFT **661/0**,
+RF **103/0**, fake file handlers **65/0**, SDK **29/29**, safety **2/2**, XML
+**79/79**, golden corpus **6/6** unchanged. None establishes Windows/MSBuild,
+WPF, native FFTA, ARM or board acceptance. The initial static CLI was stopped
+at **201 PASS** before a test-label change. With local NumPy, all **482/482**
+distinct static checks passed across three separate executions: the final CLI
+was deliberately stopped after indices 0–200; shard B passed 201–263 and was
+stopped; shard C passed 204–481 (**278/278, exit 0**). Only 201–203 from B are
+needed for coverage. This was not one green CLI; comments, optional fixtures
+and docs were finalized during the runs; 13 relevant guards were rerun afterward
+(**13/13**) and the checkout verifier reported CURRENT. Optional SciPy was
+unavailable.
+
+**Performance and next.** Synthetic 49152-sample direct/guarded medians were
+**0.775/1.636 ms** scope-only and **1.634/2.485 ms** mixed; 524288 samples
+**9.112/18.366 ms** and **17.900/27.495 ms**. This is not a real-bench FPS
+measurement. The sole current user test is CAP-M6 in `TEST_QUEUE.md`. Same-
+generation rate/provenance, seam-aware processing, pyramid, power, Live DSP,
+CAN-FD/Modbus, RF and regression/packaging remain open; keep H-only physical
+LA, 16-lane storage, SciChart and the phase-5 gate. High-speed SPI is delegated.
+See `MSO_LIVE_NUMERIC_SAFETY_2026-10-28.md`.

@@ -27348,11 +27348,13 @@ def check_r176_r177_real_streams():
             problems.append("R176: SignalLabWindow.xaml.cs missing %r" % token)
 
     mso = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "MixedSignalWindow.xaml.cs")).decode("utf-8-sig")
-    for token in ("ScopeTapHub.Subscribe()",
-                  "MixedCapture.AlignStreams(",
-                  "MixedCapture.FromUnified("):
+    for token in ("ScopeTapHub.Subscribe()", "MixedCapture.FromUnified("):
         if token not in mso:
             problems.append("R177: MixedSignalWindow.xaml.cs missing %r" % token)
+    # Live alignment now goes through the numeric guard, which delegates to
+    # the same MixedCapture.AlignStreams implementation before publication.
+    if "MixedCapture.AlignStreams(" not in mso and "MsoLiveAlignmentGuard.TryAlign(" not in mso:
+        problems.append("R177: MixedSignalWindow.xaml.cs missing live MSO alignment")
 
     msuite = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "MeasurementSuiteWindow.xaml.cs")).decode("utf-8-sig")
     for token in ("ScopeTapHub.Subscribe()",
@@ -42426,6 +42428,92 @@ def check_mso_tap_integrity_contract():
 
 CHECKS.append(("MSO Scope Tap physical slots and refresh (static only)",
                check_mso_tap_integrity_contract))
+
+
+def check_mso_live_numeric_integrity_contract():
+    """Pin Live MSO input/output checks and pre-publication wiring, not WPF or hardware."""
+    paths = {
+        "guard": "OcsFFT_Solution/src/OcsFFT.Core/Signals/MsoLiveAlignmentGuard.cs",
+        "window": "OcsFFT_Solution/src/OcsFFT.App/Views/MixedSignalWindow.xaml.cs",
+        "tests": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/MsoLiveNumericIntegrityTests.cs",
+        "suite": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTest.cs",
+        "runner": "tools/MsoLiveNumericIntegrityProbe/Program.cs",
+        "project": "tools/MsoLiveNumericIntegrityProbe/MsoLiveNumericIntegrityProbe.csproj",
+        "window cases": "tools/MsoLiveNumericIntegrityProbe/WindowCases.template",
+        "window extractor": "tools/MsoLiveNumericIntegrityProbe/check_window_stubs.py",
+        "hub cases": "tools/MsoLiveNumericIntegrityProbe/RealHubCases.template",
+        "hub extractor": "tools/MsoLiveNumericIntegrityProbe/check_real_hub.py",
+    }
+    source, problems = {}, []
+    for label, path in paths.items():
+        try:
+            source[label] = read_text(os.path.join(ROOT, path)).decode("utf-8-sig")
+        except Exception as ex:
+            problems.append("Live MSO numeric %s missing or unreadable: %s" % (label, ex))
+    if problems:
+        return problems
+
+    guard = source["guard"]
+    before = guard.find("public static bool TryAlign(")
+    after = guard.find("internal static bool TryValidateAligned(", before)
+    align = guard[before:after] if before >= 0 and after > before else ""
+    output = guard[after:] if after >= 0 else ""
+    w = source["window"]
+    start = w.find("private void RunCapturePass(")
+    end = w.find("private static uint[] UnpackGroupWords(", start)
+    capture = w[start:end] if start >= 0 and end > start else ""
+    scope = capture[capture.find("if (mode == 1)"):capture.find("// Mode 0:")]
+    held = capture[capture.find("if (held != null)"):capture.find("int grpMask =")]
+    worker = capture[capture.find("System.Threading.ThreadPool.QueueUserWorkItem("):]
+    required = {
+        "source and alignment": (align, ('candidate = null;', 'note = null;',
+            'MsoTapSnapshotGuard.TrySelect(analogChannels, out selected, out shapeReason)',
+            'for (int i = 0; i < selected[c].Length; i++)', 'if (!IsFinite(value))',
+            'MixedCapture.AlignStreams(selected, analogSampleRateHz, digitalWords,',
+            'if (!TryValidateAligned(aligned, out reason)) return false;',
+            'candidate = aligned;', 'note = alignedNote;')),
+        "output": (output, ('0.5 * Math.Sqrt(double.MaxValue / aligned.SampleCount)',
+            'if (!(value <= safeMagnitude && value >= -safeMagnitude))',
+            'if (!IsFinite(value))', 'value <= double.MaxValue && value >= -double.MaxValue', 'safe RMS range')),
+        "tests": (source["tests"], ('non-finite source refused before crop', 'corrupt aligned output is refused',
+            'aligned RMS bound', 'excessive finite magnitude in mixed output', 'unrepresentable span',
+            'ordinary mixed interpolation and 16-bit words are unchanged')),
+        "suite": (source["suite"], ('MsoLiveNumericIntegrityTests.Run',)),
+        "runner": (source["runner"], ('"Capture & session"', 'msoChecks < 80',
+            'result.Failed != 0', 'CAP-M6 PASS', 'Could not isolate the test temporary directory.')),
+        "project": (source["project"], ('<TargetFramework>net472</TargetFramework>', 'OcsFFT.Core.csproj')),
+        "window cases": (source["window cases"], ('scope-only refuses non-finite source',
+            'mixed refresh refuses non-finite data', 'outside aligned crop', 'unrepresentable time span')),
+        "window extractor": (source["window extractor"], ('MsoTapIntegrityProbe/check_window_stubs.py', 'WindowCases.template')),
+        "hub cases": (source["hub cases"], ('real rings refuse non-finite CH', 'real snapshot non-finite outside crop')),
+        "hub extractor": (source["hub extractor"], ('MsoTapIntegrityProbe/check_real_hub.py', 'RealHubCases.template')),
+    }
+    for label, (text, pins) in required.items():
+        for pin in pins:
+            if pin not in text:
+                problems.append("Live MSO numeric %s guard lost: %s" % (label, pin))
+    order = ('MsoTapSnapshotGuard.TrySelect(', 'for (int i = 0; i < selected[c].Length; i++)',
+             'if (!IsFinite(value))', 'MixedCapture.AlignStreams(',
+             'if (!TryValidateAligned(aligned, out reason)) return false;',
+             'candidate = aligned;', 'note = alignedNote;')
+    locations = [align.find(pin) for pin in order]
+    if min(locations) < 0 or locations != sorted(locations):
+        problems.append("Live MSO must check the full source before alignment and output before publication")
+    for label, branch in (("scope-only", scope), ("LA-held", held), ("board", worker)):
+        pins = ('if (!MsoLiveAlignmentGuard.TryAlign(',
+                'No new view was applied; any previous view remains.', '_capture = candidate;')
+        guard_start = branch.find(pins[0])
+        guarded = branch[guard_start:] if guard_start >= 0 else ""
+        locations = [guarded.find(pin) for pin in pins]
+        if min(locations) < 0 or locations != sorted(locations):
+            problems.append("Live MSO %s must refuse before publishing a candidate" % label)
+    if 'MixedCapture.AlignStreams(' in capture:
+        problems.append("Live MSO capture must not bypass the numeric guard")
+    return problems
+
+
+CHECKS.append(("Live MSO numeric input and output integrity (static only)",
+               check_mso_live_numeric_integrity_contract))
 
 
 def main():

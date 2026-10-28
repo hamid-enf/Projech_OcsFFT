@@ -15,6 +15,14 @@ The current STM32 LA exposes only D0..D6 (PH8, PH9, PH11..PH15); PH10 is PWM and
 
 MSO export requires confirmation for an opened view and writes only a **new** destination through `SaveUnifiedNew` (`FileMode.CreateNew`); it never touches `destination + ".tmp"`. Existing destinations are refused, and an I/O failure may leave a partial new file. The prior `SaveUnified` API still uses its legacy overwrite/temp behavior for other callers. Linux hard/symbolic-link cases were tested, but Windows filesystem aliases remain unverified. New MSO export is refused while Live or a capture is in flight, and whenever the multi-burst attempt marker is nonzero; the marker is not converted into guessed seam indices. The view is rechecked after both modal dialogs. This is conservative and may refuse a partial attempt even when no boundary survives the crop. Earlier flattened exports can still be accepted because their human-readable note is not a gap ledger or replay guard; do not assume those files are continuous. Unit and numerical checks for the bounded MSO file view are described below; other consumers still need separate audit. Keep the original. See [`MSO_FILE_INTEGRITY_2026-10-28.md`](MSO_FILE_INTEGRITY_2026-10-28.md); extracted control-stub tests are not a real WPF test.
 
+**MSO Live numeric guard (CAP-M6).** Before publication, Live MSO scans
+all samples in the selected Scope Tap snapshot for NaN/infinities, then checks
+the aligned view for finiteness and a conservative RMS bound. A refusal keeps
+the previous view; finite unused extremes are not rejected solely for their
+magnitude. This does not alter file format, prove units, provenance, continuity,
+generation or physical sync, or protect other tap consumers. Details:
+[`MSO_LIVE_NUMERIC_SAFETY_2026-10-28.md`](MSO_LIVE_NUMERIC_SAFETY_2026-10-28.md).
+
 **MSO Live Scope Tap identity (CAP-M5).** The current hub has two physical
 rings; a dense CH1-first prefix of equal-length snapshots is accepted, while
 sparse slots, differing lengths and more than four slots are refused without
