@@ -25,14 +25,11 @@ namespace Enf.OcsFFT.App.Views
     {
         private const int MaxOrder = 10;
 
-        private sealed class Channel
-        {
-            public double[] Samples;
-            public double Fs;
-        }
-
-        private readonly Dictionary<string, Channel> _channels =
-            new Dictionary<string, Channel>();
+        // Retain metadata as well as samples: the AC path refuses known gaps
+        // and invalid provenance. CaptureData stays private and unchanged.
+        private readonly Dictionary<string, CaptureData> _channels =
+            new Dictionary<string, CaptureData>();
+        private bool _viewReady;
         private readonly Dictionary<string, TextBlock> _stats =
             new Dictionary<string, TextBlock>();
 
@@ -43,6 +40,7 @@ namespace Enf.OcsFFT.App.Views
             _stats["Ia"] = IaStat; _stats["Ib"] = IbStat; _stats["Ic"] = IcStat;
             _stats["Vdc"] = VdcStat; _stats["Idc"] = IdcStat;
             _stats["Vac"] = VacStat; _stats["Iac"] = IacStat;
+            _viewReady = true;
         }
 
         // ---- loading (one handler, the Tag names the slot) ---------------
@@ -51,43 +49,41 @@ namespace Enf.OcsFFT.App.Views
         {
             var button = sender as Button;
             string slot = button != null ? button.Tag as string : null;
-            if (string.IsNullOrEmpty(slot)) return;
+            if (string.IsNullOrEmpty(slot) || !_stats.ContainsKey(slot)) return;
+            ClearOutputs();
             var dialog = new Microsoft.Win32.OpenFileDialog
             {
                 Title = "Load channel " + slot,
                 Filter = "ENF capture (*.enfcap)|*.enfcap|All files (*.*)|*.*"
             };
-            if (dialog.ShowDialog(this) != true) return;
+            if (dialog.ShowDialog(this) != true)
+            {
+                SetStatus("Load canceled - prior inputs remain; results were cleared.", WarnBrush);
+                return;
+            }
             try
             {
                 CaptureData capture = CaptureFile.Load(dialog.FileName);
-                if (capture == null || capture.Samples == null
-                    || capture.Samples.Length == 0)
-                {
-                    SetStatus("Cannot load - the capture is empty.", FailBrush);
-                    return;
-                }
-                _channels[slot] = new Channel
-                {
-                    Samples = capture.Samples,
-                    Fs = capture.SampleRateHz
-                };
-                _stats[slot].Text = capture.Samples.Length.ToString("N0",
-                    CultureInfo.InvariantCulture) + " @ "
-                    + FormatValue(capture.SampleRateHz, "Hz");
-                _stats[slot].Foreground = PassBrush;
-                SetStatus(slot + " loaded. "
-                    + _channels.Count + " of 10 slot(s) filled.", null);
+                PowerCaptureGuard.ValidateCapture(capture);
+                _channels[slot] = capture;
+                AssumeAlignedCheck.IsChecked = false;
+                _stats[slot].Text = capture.Samples.Length.ToString("N0", CultureInfo.InvariantCulture)
+                    + " @ " + FormatValue(capture.SampleRateHz, "Hz")
+                    + (capture.Interrupted ? " (interrupted prefix)" : "")
+                    + (capture.Provenance == null ? " (legacy RAW assumed)" : "");
+                _stats[slot].Foreground = WarnBrush;
+                SetStatus(slot + " loaded. " + _channels.Count
+                    + " of 10 slots filled. Alignment, units and operating state remain unverified.", WarnBrush);
             }
             catch (Exception ex)
             {
-                SetStatus("Cannot load - " + ex.Message, FailBrush);
+                SetStatus("Cannot load - " + ex.Message + " Prior inputs remain; results were cleared.", FailBrush);
             }
         }
 
-        private Channel Slot(string name)
+        private CaptureData Slot(string name)
         {
-            Channel channel;
+            CaptureData channel;
             return _channels.TryGetValue(name, out channel) ? channel : null;
         }
 
@@ -95,155 +91,162 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnAnalyze3Phase(object sender, RoutedEventArgs e)
         {
+            ClearPhaseResult();
             string[] needed = { "Va", "Vb", "Vc", "Ia", "Ib", "Ic" };
             var missing = new List<string>();
-            foreach (string slot in needed)
+            var captures = new CaptureData[needed.Length];
+            for (int i = 0; i < needed.Length; i++)
             {
-                if (Slot(slot) == null) missing.Add(slot);
+                captures[i] = Slot(needed[i]);
+                if (captures[i] == null) missing.Add(needed[i]);
             }
             if (missing.Count > 0)
             {
                 SetStatus("Load the six 3-phase channels first (missing: "
-                    + string.Join(", ", missing) + ").", FailBrush);
+                    + string.Join(", ", missing) + "). No result is displayed.", FailBrush);
                 return;
             }
-            Channel va = Slot("Va");
-            double fs = va.Fs;
-            foreach (KeyValuePair<string, Channel> entry in _channels)
-            {
-                if (entry.Value.Fs != fs && Array.IndexOf(needed, entry.Key) >= 0)
-                {
-                    SetStatus("INVALID - channel " + entry.Key + " was sampled at "
-                        + FormatValue(entry.Value.Fs, "Hz") + " but Va is "
-                        + FormatValue(fs, "Hz") + "; paired analysis needs one clock.",
-                        FailBrush);
-                    return;
-                }
-            }
-            PolyPhaseMetrics m;
             try
             {
-                m = PolyPhaseAnalysis.Analyze(va.Samples, Slot("Vb").Samples,
-                    Slot("Vc").Samples, Slot("Ia").Samples, Slot("Ib").Samples,
-                    Slot("Ic").Samples, fs, MaxOrder);
+                PowerCaptureGuard.ValidateAlignedSet(AssumeAlignedCheck.IsChecked == true, captures);
+                PolyPhaseMetrics m = PolyPhaseAnalysis.Analyze(captures[0].Samples, captures[1].Samples,
+                    captures[2].Samples, captures[3].Samples, captures[4].Samples, captures[5].Samples,
+                    captures[0].SampleRateHz, MaxOrder);
+                PValue.Text = FormatValue(m.TotalActiveW, "W");
+                SValue.Text = FormatValue(m.TotalApparentVa, "VA");
+                bool allPhasesHaveReference = true;
+                foreach (PowerMetrics phase in m.PerPhase)
+                    allPhasesHaveReference &= PowerCompliance.HasFundamentalVoltage(phase)
+                        && PowerCompliance.HasFundamentalCurrent(phase);
+                QValue.Text = allPhasesHaveReference ? FormatValue(m.TotalNonActiveVar, "VAR") : "n/m";
+                PfValue.Text = m.TotalApparentVa > 0
+                    ? m.TotalPowerFactor.ToString("0.####", CultureInfo.InvariantCulture) : "n/m";
+                I1Value.Text = m.HasPhaseAReference ? FormatValue(m.I1Rms, "A") : "n/m";
+                I2Value.Text = m.HasPhaseAReference ? FormatValue(m.I2Rms, "A") : "n/m";
+                I0Value.Text = m.HasPhaseAReference ? FormatValue(m.I0Rms, "A") : "n/m";
+                UnbValue.Text = m.HasPhaseAReference && !double.IsNaN(m.UnbalancePercent)
+                    ? m.UnbalancePercent.ToString("0.##", CultureInfo.InvariantCulture) + " %" : "n/m";
+                OrderValue.Text = m.HasPhaseAReference ? m.SequenceOrder : "n/m";
+                OrderValue.Foreground = WarnBrush;
+                IdValue.Text = m.HasPhaseAReference ? FormatValue(m.IdRms, "A") : "n/m";
+                IqValue.Text = m.HasPhaseAReference ? FormatValue(m.IqRms, "A") : "n/m";
+
+                PhaseList.Items.Clear();
+                string[] letters = { "a", "b", "c" };
+                for (int i = 0; i < m.PerPhase.Count && i < 3; i++)
+                {
+                    PowerMetrics phase = m.PerPhase[i];
+                    bool vref = PowerCompliance.HasFundamentalVoltage(phase);
+                    bool iref = PowerCompliance.HasFundamentalCurrent(phase);
+                    PhaseList.Items.Add(new PhaseRow
+                    {
+                        Phase = letters[i], V = FormatValue(phase.Vrms, "V"),
+                        I = FormatValue(phase.Irms, "A"), P = FormatValue(phase.ActiveW, "W"),
+                        Pf = phase.ApparentVa > 0 ? phase.PowerFactor.ToString("0.####", CultureInfo.InvariantCulture) : "n/m",
+                        Thd = iref && PowerCompliance.HasMeasuredOvertones(phase)
+                            ? phase.CurrentThdPercent.ToString("0.##", CultureInfo.InvariantCulture) + " %" : "n/m",
+                        Phi = vref && iref ? phase.PhaseDeg.ToString("0.#", CultureInfo.InvariantCulture) : "n/m"
+                    });
+                }
+                SetStatus("CONDITIONAL - alignment, V/A units and operating state assumed, not verified"
+                    + CaptureLabels(captures) + ". P " + FormatValue(m.TotalActiveW, "W")
+                    + "; current order " + (m.HasPhaseAReference ? m.SequenceOrder : "n/m")
+                    + ". THD is partial through H10; not IEC certification.", WarnBrush);
             }
             catch (Exception ex)
             {
-                SetStatus("INVALID - " + ex.Message, FailBrush);
-                return;
+                ClearPhaseResult();
+                SetStatus("INVALID - " + ex.Message + " No result is displayed.", FailBrush);
             }
-
-            PValue.Text = FormatValue(m.TotalActiveW, "W");
-            SValue.Text = FormatValue(m.TotalApparentVa, "VA");
-            QValue.Text = FormatValue(m.TotalNonActiveVar, "VAR");
-            PfValue.Text = m.TotalPowerFactor.ToString("0.####",
-                CultureInfo.InvariantCulture);
-            I1Value.Text = FormatValue(m.I1Rms, "A");
-            I2Value.Text = FormatValue(m.I2Rms, "A");
-            I0Value.Text = FormatValue(m.I0Rms, "A");
-            UnbValue.Text = double.IsNaN(m.UnbalancePercent) ? "—"
-                : m.UnbalancePercent.ToString("0.##", CultureInfo.InvariantCulture) + " %";
-            OrderValue.Text = m.SequenceOrder;
-            OrderValue.Foreground = m.SequenceOrder == "ACB" ? FailBrush
-                : m.SequenceOrder == "ABC" ? PassBrush : OrderValue.Foreground;
-            IdValue.Text = FormatValue(m.IdRms, "A");
-            IqValue.Text = FormatValue(m.IqRms, "A");
-
-            PhaseList.Items.Clear();
-            string[] letters = { "a", "b", "c" };
-            for (int i = 0; i < m.PerPhase.Count && i < 3; i++)
-            {
-                PowerMetrics phase = m.PerPhase[i];
-                PhaseList.Items.Add(new PhaseRow
-                {
-                    Phase = letters[i],
-                    V = FormatValue(phase.Vrms, "V"),
-                    I = FormatValue(phase.Irms, "A"),
-                    P = FormatValue(phase.ActiveW, "W"),
-                    Pf = phase.PowerFactor.ToString("0.####",
-                        CultureInfo.InvariantCulture),
-                    Thd = phase.CurrentThdPercent.ToString("0.##",
-                        CultureInfo.InvariantCulture) + " %",
-                    Phi = phase.PhaseDeg.ToString("0.#",
-                        CultureInfo.InvariantCulture)
-                });
-            }
-
-            string unbalance = double.IsNaN(m.UnbalancePercent)
-                ? "no positive sequence - no unbalance verdict"
-                : "unbalance " + m.UnbalancePercent.ToString("0.##",
-                    CultureInfo.InvariantCulture) + " %";
-            SetStatus("Analyzed - P " + FormatValue(m.TotalActiveW, "W")
-                + ", order " + m.SequenceOrder + ", " + unbalance + ".", PassBrush);
         }
 
         // ---- efficiency ----------------------------------------------------
 
         private void OnMeasureEfficiency(object sender, RoutedEventArgs e)
         {
-            EfficiencyResult result;
+            ClearEfficiencyResult();
             try
             {
+                EfficiencyResult result;
+                CaptureData[] captures;
                 if (MethodCombo.SelectedIndex == 0)
                 {
-                    Channel vdc = Slot("Vdc"), idc = Slot("Idc");
-                    Channel vac = Slot("Vac"), iac = Slot("Iac");
-                    if (vdc == null || idc == null || vac == null || iac == null)
-                    {
-                        SetStatus("2V2I needs the DC pair (Vdc, Idc) and the "
-                            + "1-phase AC pair (V, I).", FailBrush);
-                        return;
-                    }
-                    result = EfficiencyAnalysis.Measure2V2I(vdc.Samples, idc.Samples,
-                        vac.Samples, iac.Samples, vac.Fs, MaxOrder);
+                    captures = new[] { Slot("Vdc"), Slot("Idc"), Slot("Vac"), Slot("Iac") };
+                    if (Array.IndexOf(captures, null) >= 0)
+                        throw new ArgumentException("2V2I needs Vdc, Idc, Vac and Iac.");
+                    PowerCaptureGuard.ValidateAlignedSet(AssumeAlignedCheck.IsChecked == true, captures);
+                    result = EfficiencyAnalysis.Measure2V2I(captures[0].Samples, captures[1].Samples,
+                        captures[2].Samples, captures[3].Samples, captures[0].SampleRateHz, MaxOrder);
                 }
-                else
+                else if (MethodCombo.SelectedIndex == 1)
                 {
-                    Channel vac = Slot("Vac"), iac = Slot("Iac");
-                    if (vac == null || iac == null)
-                    {
-                        SetStatus("3V3I needs the 1-phase AC input pair (V, I).",
-                            FailBrush);
-                        return;
-                    }
-                    Channel va = Slot("Va");
-                    if (va == null || Slot("Vb") == null || Slot("Vc") == null
-                        || Slot("Ia") == null || Slot("Ib") == null
-                        || Slot("Ic") == null)
-                    {
-                        SetStatus("3V3I uses this window's 3-phase set as the "
-                            + "output - load all six channels first.", FailBrush);
-                        return;
-                    }
-                    if (vac.Fs != va.Fs)
-                    {
-                        SetStatus("INVALID - the input pair (" + FormatValue(vac.Fs, "Hz")
-                            + ") and the 3-phase set (" + FormatValue(va.Fs, "Hz")
-                            + ") were sampled at different rates.", FailBrush);
-                        return;
-                    }
-                    result = EfficiencyAnalysis.Measure3V3I(vac.Samples, iac.Samples,
-                        va.Samples, Slot("Vb").Samples, Slot("Vc").Samples,
-                        Slot("Ia").Samples, Slot("Ib").Samples, Slot("Ic").Samples,
-                        va.Fs, MaxOrder);
+                    captures = new[] { Slot("Vac"), Slot("Iac"), Slot("Va"), Slot("Vb"),
+                        Slot("Vc"), Slot("Ia"), Slot("Ib"), Slot("Ic") };
+                    if (Array.IndexOf(captures, null) >= 0)
+                        throw new ArgumentException("3V3I needs Vac, Iac and all six output channels.");
+                    PowerCaptureGuard.ValidateAlignedSet(AssumeAlignedCheck.IsChecked == true, captures);
+                    result = EfficiencyAnalysis.Measure3V3I(captures[0].Samples, captures[1].Samples,
+                        captures[2].Samples, captures[3].Samples, captures[4].Samples,
+                        captures[5].Samples, captures[6].Samples, captures[7].Samples,
+                        captures[0].SampleRateHz, MaxOrder);
                 }
+                else throw new ArgumentException("Select a supported efficiency method.");
+                EffText.Text = "CONDITIONAL - Pin " + FormatValue(result.PinW, "W")
+                    + " | Pout " + FormatValue(result.PoutW, "W")
+                    + " | loss " + FormatValue(result.LossW, "W")
+                    + " -> eta " + result.EfficiencyPercent.ToString("0.##", CultureInfo.InvariantCulture)
+                    + " % (" + result.Mode + "). Alignment, V/A units and operating state assumed, not verified"
+                    + CaptureLabels(captures) + "."
+                    + (result.OverUnity ? " OVER-UNITY - check sensors/wiring or regeneration; not clamped." : "")
+                    + (result.PoutW < 0 ? " Negative output power - check direction or regeneration." : "");
+                EffText.Foreground = result.OverUnity || result.PoutW < 0 ? FailBrush : WarnBrush;
+                SetStatus("CONDITIONAL efficiency - assumptions are not proof of synchronization or calibration.", WarnBrush);
             }
             catch (Exception ex)
             {
-                EffText.Text = "INVALID - " + ex.Message;
+                EffText.Text = "INVALID - " + ex.Message + " No result is displayed.";
                 EffText.Foreground = FailBrush;
-                return;
+                SetStatus("INVALID - " + ex.Message + " No result is displayed.", FailBrush);
             }
+        }
 
-            EffText.Text = "Pin " + FormatValue(result.PinW, "W")
-                + " | Pout " + FormatValue(result.PoutW, "W")
-                + " | loss " + FormatValue(result.LossW, "W")
-                + " -> eta " + result.EfficiencyPercent.ToString("0.##",
-                    CultureInfo.InvariantCulture) + " %  (" + result.Mode + ")"
-                + (result.OverUnity
-                    ? "  OVER-UNITY reading - check sensors/wiring (regeneration reads high too); reported, never clamped."
-                    : "");
-            EffText.Foreground = result.OverUnity ? FailBrush : PassBrush;
+        private void OnInputsChanged(object sender, RoutedEventArgs e)
+        {
+            if (!_viewReady) return;
+            ClearOutputs();
+            SetStatus("Settings changed - analyze again. Alignment and units remain unverified.", WarnBrush);
+        }
+
+        private void ClearOutputs()
+        {
+            ClearPhaseResult();
+            ClearEfficiencyResult();
+        }
+
+        private void ClearPhaseResult()
+        {
+            foreach (TextBlock value in new[] { PValue, SValue, QValue, PfValue, I1Value,
+                I2Value, I0Value, UnbValue, OrderValue, IdValue, IqValue }) value.Text = "—";
+            OrderValue.Foreground = WarnBrush;
+            PhaseList.Items.Clear();
+        }
+
+        private void ClearEfficiencyResult()
+        {
+            EffText.Text = "—";
+            EffText.Foreground = WarnBrush;
+        }
+
+        private static string CaptureLabels(CaptureData[] captures)
+        {
+            bool interrupted = false, legacy = false;
+            foreach (CaptureData capture in captures)
+            {
+                interrupted |= capture.Interrupted;
+                legacy |= capture.Provenance == null;
+            }
+            return (interrupted ? "; interrupted stored prefix" : "")
+                + (legacy ? "; legacy RAW assumed" : "");
         }
 
         // ---- formatting + status ---------------------------------------------
@@ -265,7 +268,7 @@ namespace Enf.OcsFFT.App.Views
             StatusText.Foreground = brush ?? StatusText.Foreground;
         }
 
-        private static readonly SolidColorBrush PassBrush = MakeBrush(0x1B, 0x5E, 0x20);
+        private static readonly SolidColorBrush WarnBrush = MakeBrush(0x9A, 0x4B, 0x00);
         private static readonly SolidColorBrush FailBrush = MakeBrush(0xB7, 0x1C, 0x1C);
 
         private static SolidColorBrush MakeBrush(byte r, byte g, byte b)

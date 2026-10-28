@@ -36,9 +36,16 @@ namespace Enf.OcsFFT.Core.Power
     {
         public int SampleCount;
         public double SampleRateHz;
-        /// <summary>0 when the phase-A voltage shows no fundamental.</summary>
+        /// <summary>Phase-A spectral peak candidate in Hz; 0 when none is found.
+        /// A nonzero value alone does not prove a usable reference; check
+        /// HasPhaseAReference before using sequence or dq values.</summary>
         public double FundamentalHz;
-        /// <summary>"ABC" (positive sequence), "ACB" (negative) or "unknown".</summary>
+        /// <summary>Whether a usable phase-A voltage reference exists for
+        /// sequence and dq. The numerical sequence/dq defaults are not
+        /// measurements when this is false. Physical alignment is not proved.</summary>
+        public bool HasPhaseAReference;
+        /// <summary>Dominant current "ABC" (positive), "ACB" (negative), or "unknown"
+        /// for no reference, no sequence, or an ambiguous tie.</summary>
         public string SequenceOrder = "unknown";
         public double TotalActiveW;
         public double TotalApparentVa;
@@ -131,25 +138,33 @@ namespace Enf.OcsFFT.Core.Power
             }
             metrics.TotalPowerFactor = metrics.TotalApparentVa > 0
                 ? metrics.TotalActiveW / metrics.TotalApparentVa : 0.0;
+            ValidateTotals(metrics);
 
             // ---- the reference: the phase-A voltage spectrum ---------------
             SpectrumResult vSpec = SpectrumAnalyzer.Analyze(va, sampleRateHz,
                 WindowKind.Rect, 1);
             double f0 = vSpec.FundamentalHz;
             metrics.FundamentalHz = f0;
-            if (f0 <= 0)
+            if (f0 <= 0 || !PowerCompliance.HasFundamentalVoltage(metrics.PerPhase[0]))
             {
-                // no line reference: sequence/dq/order stay at their honest
-                // defaults (0 / NaN / "unknown") — never guesses
+                // Numeric zeros are legacy placeholders, not measurements.
+                // Callers must check HasPhaseAReference before displaying them.
                 metrics.UnbalancePercent = double.NaN;
                 return metrics;
             }
-            int k1 = (int)Math.Round(f0 / vSpec.BinWidthHz);
-            if (k1 < 1 || k1 >= vSpec.Re.Length)
+            double position = f0 / vSpec.BinWidthHz;
+            if (!IsFinite(position) || position < 1 || position >= n / 2.0)
             {
                 metrics.UnbalancePercent = double.NaN;
                 return metrics;
             }
+            int k1 = (int)Math.Round(position);
+            if (k1 < 1 || k1 >= n / 2 || k1 >= vSpec.Re.Length)
+            {
+                metrics.UnbalancePercent = double.NaN;
+                return metrics;
+            }
+            metrics.HasPhaseAReference = true;
 
             // ---- current phasors at the fundamental -------------------------
             SpectrumResult iaSpec = SpectrumAnalyzer.Analyze(ia, sampleRateHz,
@@ -186,30 +201,47 @@ namespace Enf.OcsFFT.Core.Power
                 : double.NaN;   // no positive sequence — no verdict (honest)
 
             // ---- sequence order ----------------------------------------------
-            if (Magnitude(pa) > PhasorFloor && Magnitude(pb) > PhasorFloor)
-            {
-                double dphi = Math.Atan2(pb.Im, pb.Re) - Math.Atan2(pa.Im, pa.Re);
-                while (dphi > Math.PI) dphi -= 2.0 * Math.PI;
-                while (dphi < -Math.PI) dphi += 2.0 * Math.PI;
-                metrics.SequenceOrder = dphi < 0 ? "ABC" : "ACB";
-            }
+            // Identical zero-sequence currents do not establish either phase
+            // order. Require a nontrivial dominant positive/negative sequence;
+            // a near tie is deliberately unknown, not a guessed order.
+            double strongest = Math.Max(metrics.I1Rms, metrics.I2Rms);
+            double difference = Math.Abs(metrics.I1Rms - metrics.I2Rms);
+            if (strongest > PhasorFloor && difference > Math.Max(PhasorFloor, strongest * 1e-6))
+                metrics.SequenceOrder = metrics.I1Rms > metrics.I2Rms ? "ABC" : "ACB";
 
             // ---- Clarke-Park (amplitude-invariant Clarke, d along Va) ---------
             double phiV = Math.Atan2(vSpec.Im[k1], vSpec.Re[k1]);
-            double omega = 2.0 * Math.PI * f0;
+            // Divide first: 2*pi*f0 can overflow for a finite sample rate.
+            double omegaPerSample = 2.0 * Math.PI * (f0 / sampleRateHz);
             double idSum = 0.0, iqSum = 0.0;
             for (int i = 0; i < n; i++)
             {
                 double alpha = (2.0 * ia[i] - ib[i] - ic[i]) / 3.0;
                 double beta = (ib[i] - ic[i]) / Math.Sqrt(3.0);
-                double psi = omega * i / sampleRateHz + phiV;
+                double psi = omegaPerSample * i + phiV;
                 double c = Math.Cos(psi), s = Math.Sin(psi);
                 idSum += alpha * c + beta * s;
                 iqSum += -alpha * s + beta * c;
             }
             metrics.IdRms = idSum / n / Math.Sqrt(2.0);
             metrics.IqRms = iqSum / n / Math.Sqrt(2.0);
+            if (!IsFinite(metrics.I1Rms) || !IsFinite(metrics.I2Rms) || !IsFinite(metrics.I0Rms)
+                || !IsFinite(metrics.IdRms) || !IsFinite(metrics.IqRms)
+                || (!double.IsNaN(metrics.UnbalancePercent) && !IsFinite(metrics.UnbalancePercent)))
+                throw new ArgumentException("Three-phase derived values are outside the finite numeric range.");
             return metrics;
+        }
+
+        private static void ValidateTotals(PolyPhaseMetrics metrics)
+        {
+            if (!IsFinite(metrics.TotalActiveW) || !IsFinite(metrics.TotalApparentVa)
+                || !IsFinite(metrics.TotalNonActiveVar) || !IsFinite(metrics.TotalPowerFactor))
+                throw new ArgumentException("Three-phase totals are outside the finite numeric range.");
+        }
+
+        private static bool IsFinite(double value)
+        {
+            return !double.IsNaN(value) && !double.IsInfinity(value);
         }
 
         private static bool IsEmpty(double[] x)
@@ -226,11 +258,6 @@ namespace Enf.OcsFFT.Core.Power
                 Re = 2.0 * spectrum.Re[k] / n,
                 Im = 2.0 * spectrum.Im[k] / n
             };
-        }
-
-        private static double Magnitude(Phasor p)
-        {
-            return Math.Sqrt(p.Re * p.Re + p.Im * p.Im);
         }
 
         private struct Phasor

@@ -51,12 +51,14 @@ namespace Enf.OcsFFT.Core.Power
             double pin = 0.0;
             for (int i = 0; i < vdc.Length; i++)
             {
-                if (double.IsNaN(vdc[i]) || double.IsNaN(idc[i]))
-                {
-                    throw new ArgumentException("The DC input holds a NaN sample at "
-                        + "index " + i + ".");
-                }
-                pin += vdc[i] * idc[i];
+                if (!IsFinite(vdc[i]) || !IsFinite(idc[i]))
+                    throw new ArgumentException("The DC input holds a non-finite sample at index " + i + ".");
+                double product = vdc[i] * idc[i];
+                if (!IsFinite(product) || (vdc[i] != 0.0 && idc[i] != 0.0 && product == 0.0))
+                    throw new ArgumentException("The DC input product is outside the supported numeric range at index " + i + ".");
+                pin += product;
+                if (!IsFinite(pin))
+                    throw new ArgumentException("The DC input power accumulation is outside the supported numeric range.");
             }
             pin /= vdc.Length;
             double pout = PowerAnalysis.Analyze(vAc, iAc, sampleRateHz, maxOrder).ActiveW;
@@ -77,21 +79,30 @@ namespace Enf.OcsFFT.Core.Power
 
         private static EfficiencyResult Finish(string mode, double pin, double pout)
         {
-            if (double.IsNaN(pin) || pin <= 0)
+            if (!IsFinite(pin) || pin <= 0 || !IsFinite(pout))
             {
-                throw new ArgumentException("The input draws no power ("
-                    + pin.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)
-                    + " W) — efficiency is undefined. Check the input wiring/sensors.");
+                throw new ArgumentException("The input power must be positive and both powers finite; efficiency is undefined. Check the input wiring/sensors.");
             }
+            double ratio = pout / pin;
+            double loss = pin - pout;
+            double efficiency = 100.0 * ratio;
+            if (!IsFinite(ratio) || !IsFinite(loss) || !IsFinite(efficiency)
+                || (pout != 0.0 && ratio == 0.0))
+                throw new ArgumentException("The efficiency result is outside the supported numeric range.");
             return new EfficiencyResult
             {
                 Mode = mode,
                 PinW = pin,
                 PoutW = pout,
-                LossW = pin - pout,
-                EfficiencyPercent = 100.0 * pout / pin,
+                LossW = loss,
+                EfficiencyPercent = efficiency,
                 OverUnity = pout > pin
             };
+        }
+
+        private static bool IsFinite(double value)
+        {
+            return !double.IsNaN(value) && !double.IsInfinity(value);
         }
     }
 }

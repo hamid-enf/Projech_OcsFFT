@@ -1,6 +1,8 @@
 ﻿**دستور جاری کاربر:** با هر «ادامه»، ۵ تا ۱۰ راند مرتبط را پیوسته و با کیفیت انجام بده؛ فقط در مانع واقعی تجهیزات/تصمیم توقف کن. در پایان مجموعه تست ساده با نتیجهٔ مورد انتظار و جایگاه مسیر بده، کارت‌های قدیمی را انباشته یا خودکار تکرار نکن. پس از پایان پاسخ کار نامحدود در پس‌زمینه ادعا نشود.
 
-**POWER-P1..P5، پنج راند جاری (۲۰۲۶-۱۰-۲۸):** مسیر فایل AC اکنون loss/provenance ناسازگار را رد می‌کند، فرض هم‌ترازی دو فایل و واحد را صریح و نتیجه را مشروط می‌نامد؛ شنت/limit نامعتبر و overflow و underflow تا صفر رد و نتیجهٔ قدیمی پاک می‌شود. هارمونیک‌های فاقد bin مستقل زیر Nyquist `n/m` هستند و پوشش ناقص جدول PASS کلی نیست. Core مصنوعی **158/0**، کنترل‌های پنجرهٔ استخراجی با وابستگی ساختگی **37/0**، بخش توان **103/0** با 176 مورد skipped، مرجع مستقل **500/500** و جهش‌های منتخب رفتاری **24/24** و static **20/20**؛ نه Windows/WPF، برد، sync یا گواهی IEC. جزئیات [`POWER_AC_FILE_INTEGRITY_2026-10-28.md`](POWER_AC_FILE_INTEGRITY_2026-10-28.md)، کارت جاری [`TEST_QUEUE.md`](TEST_QUEUE.md). حدود **۳۰ تا ۳۵ راند برنامه‌ای دیگر** از برآورد پس از M8، شامل آزمون و پذیرش، باقی است؛ کشفیات تازه می‌توانند تعداد را عوض کنند. pyramid، switching-power واقعی، MSO performance، سایر فازهای ۱–۴ و پذیرش بازند؛ SciChart محفوظ، فاز ۵ آغاز نشده و SPI پرسرعت واگذار است.
+**POWER-P6..P10، پنج راند جاری (۲۰۲۶-۱۰-۲۹):** ایمنی عددی بازده DC، مرجع فاز A و ترتیب غالب، محافظ تمام فایل‌های سه‌فاز/بازده با تأیید فرض هم‌ترازی، پاک‌سازی خروجی و نمایش مشروط اضافه شد. Core مصنوعی **260/0**، پنجرهٔ استخراجی ساختگی **27/0**، بخش توان **103/0** با 176 مورد skipped، مرجع مستقل **200/200** و جهش‌های منتخب رفتاری **27/27** و static **27/27**؛ نه Windows/WPF، برد، sync، کالیبراسیون یا گواهی IEC. کارت جاری [`TEST_QUEUE.md`](TEST_QUEUE.md)، جزئیات [`POWER_POLYPHASE_FILE_INTEGRITY_2026-10-29.md`](POWER_POLYPHASE_FILE_INTEGRITY_2026-10-29.md). حدود **۲۸ تا ۳۳ راند دیگر** شامل آزمون و پذیرش باقی است؛ تخمین قطعی نیست. `PowerProfilerWindow` و دیگر مصرف‌کنندگان، pyramid، switching-power، MSO performance، فازهای ۱–۴ و پذیرش بازند؛ SciChart محفوظ، فاز ۵ آغاز نشده و SPI پرسرعت واگذار است.
+
+**POWER-P1..P5، پنج راند تاریخی (۲۰۲۶-۱۰-۲۸):** مسیر فایل AC اکنون loss/provenance ناسازگار را رد می‌کند، فرض هم‌ترازی دو فایل و واحد را صریح و نتیجه را مشروط می‌نامد؛ شنت/limit نامعتبر و overflow و underflow تا صفر رد و نتیجهٔ قدیمی پاک می‌شود. هارمونیک‌های فاقد bin مستقل زیر Nyquist `n/m` هستند و پوشش ناقص جدول PASS کلی نیست. Core مصنوعی **158/0**، کنترل‌های پنجرهٔ استخراجی با وابستگی ساختگی **37/0**، بخش توان **103/0** با 176 مورد skipped، مرجع مستقل **500/500** و جهش‌های منتخب رفتاری **24/24** و static **20/20**؛ نه Windows/WPF، برد، sync یا گواهی IEC. جزئیات [`POWER_AC_FILE_INTEGRITY_2026-10-28.md`](POWER_AC_FILE_INTEGRITY_2026-10-28.md)، کارت آن زمان [`TEST_QUEUE.md`](TEST_QUEUE.md). در آن زمان حدود **۳۰ تا ۳۵ راند برنامه‌ای دیگر** از برآورد پس از M8، شامل آزمون و پذیرش، باقی بود؛ کشفیات تازه می‌توانند تعداد را عوض کنند. pyramid، switching-power واقعی، MSO performance، سایر فازهای ۱–۴ و پذیرش بازند؛ SciChart محفوظ، فاز ۵ آغاز نشده و SPI پرسرعت واگذار است.
 
 **CAP-M24..M28، پنج راند تاریخی (۲۰۲۶-۱۰-۲۸):** نسخهٔ هر حلقه هنگام feed/clear/gap/marker محافظت می‌شود؛ پس از کپی، همهٔ slotها و header/epoch مشترکان بازبینی و تغییر با حفظ نمای قبلی رد می‌شود. در Scope-only هدرِ محاسبهٔ عمق پیش از alignment و انتشار کنترل می‌شود. هاب واقعی با دادهٔ ساختگی **22/0**، snapshot استخراجی **26/0** شامل ۲۰۰ interleave هماهنگ، پنجرهٔ استخراجی با وابستگی ساختگی **160/0** و جهش‌های منتخب رفتاری **12/12** و static **14/14**؛ نه Windows/WPF/برد یا sync. بنچ مصنوعیِ نویسندهٔ بی‌وقفه refusal بسیار زیاد نشان داد و نرخ واقعی و عملکرد WPF/برد باز است. کارت تاریخی [`TEST_QUEUE.md`](TEST_QUEUE.md)، جزئیات [`MSO_SNAPSHOT_COHERENCE_2026-10-28.md`](MSO_SNAPSHOT_COHERENCE_2026-10-28.md). در آن زمان از ۵۵ راند دیگرِ برآوردی پس از M8، حدود **۳۵ راند برنامه‌ای دیگر** شامل آزمون و پذیرش باقی بود؛ قطعی نبود. فازهای ۱–۴ باز، SciChart محفوظ، فاز ۵ آغاز نشده و SPI پرسرعت واگذار است.
 
@@ -95,7 +97,7 @@
 - `R194`: average multi-cycle frequency + synthetic fast-SPI، SPI bit-cell annotations، fix خطای tooltip و self-test suffix.
 - این فهرست زمینه است، نه گزارش قبولی end-to-end؛ هر acceptance باید از build/run واقعی بیاید.
 
-## 2) هدف جاری کاربر
+## 2) هدف تاریخی LA (دستورهای جاری و SPI واگذار شده در ابتدای سند)
 
 راهنمای بصری Logic Analyzer را به‌صورت مشابه Encoder تکمیل کنید: باندهای word/byte، مرزهای خط‌چین bit-cell، مقدارهای 0/1 و mapping درست به lane/pin هر نمونهٔ decoder. هر مرز و bit-cell باید از timing معتبر همان پروتکل بیاید؛ تقسیم یکنواخت span یک annotation یا حدس از طول word ممنوع است. هم‌زمان سه موضوع را دنبال کنید: اندازه‌گیری فرکانس، تنظیمات/دیکد SPI و مرزهای bit. telemetry یا آینهٔ نرم‌افزاری به‌تنهایی اثبات صحت capture سخت‌افزاری نیست.
 
@@ -132,19 +134,19 @@
 
 از کاربر بخواهید ابتدا `git pull` کند، در VS2022 فایل `OcsFFT_Solution/OcsFFT.sln` را Rebuild کند، سپس self-test کامل را اجرا و شمار کل/شکست‌ها یا فقط بلوک `FAILURES` را بفرستد. چون در `186329c` دو assertion جدید اضافه شده، تعداد نهایی را حدس نزنید؛ عدد واقعی کنسول را ثبت کنید.
 
-## 5) شروع پیشنهادی برای ایجنت بعدی
+## 5) راهنمای تاریخی (اولویت جاری ابتدای سند است)
 
 1. پیش از هر تغییر `git status --short --branch` و `git log -5 --oneline` را بررسی کنید؛ ابتدا این سند، `docs/SESSION_LOG.md`, `docs/TEST_QUEUE.md`, `docs/MANUAL_TESTS.md` و `docs/ROADMAP.md` بخوانید.
 2. اگر کاربر build/self-test ویندوز فرستاده، اول failure block را دقیق triage کنید؛ build را خودتان ادعا نکنید. خطای `CS0023` قدیمی در commit `65096c0` اصلاح شده، پس اگر بازگشت باید بررسی شود که checkout واقعاً روی commit جدید است.
 3. ادامهٔ bit-cell coverage را decoder به decoder انجام دهید: timing source واقعی را پیدا کنید، pin/lane mapping را بررسی کنید، تست‌های timing و label اضافه کنید، سپس فقط mirrorهای مرتبط را اجرا کنید. برای decoder بدون edge/sample boundaries معتبر، فقط word span باقی بماند.
 4. فرکانس: مقدار average را با محاسبهٔ دستی چند دوره‌ای بسنجید و یک دوره را با میانگین اشتباه نگیرید. نرخ اکتساب نرم‌افزار را مدرک صحت سخت‌افزار نخوانید.
-5. SPI واقعی: در صورت امکان capture خام/فایل و تنظیمات دقیق بگیرید؛ پیش از تغییر تنظیمات یا الگوریتم، نرخ SCLK، تعداد نمونه در هر سیکل، CS، polarity/phase، pin map و chunk boundaries را مستند کنید.
-6. فقط روی `arena/ffea5d39-projech-ocsfft` کار کنید. پیش از staging/commit/push diff مربوط را جداگانه مرور کنید؛ reset/checkout و `git add -A` یا staging کلی نکنید. اگر push لازم شد، فقط `git push origin arena/ffea5d39-projech-ocsfft`.
+5. [تاریخی؛ SPI پرسرعت فعلاً واگذار است] SPI واقعی: در صورت امکان capture خام/فایل و تنظیمات دقیق بگیرید؛ پیش از تغییر تنظیمات یا الگوریتم، نرخ SCLK، تعداد نمونه در هر سیکل، CS، polarity/phase، pin map و chunk boundaries را مستند کنید.
+6. فقط روی `arena/bd917ae7-projech-ocsfft` کار کنید. پیش از staging/commit/push diff مربوط را جداگانه مرور کنید؛ reset/checkout و `git add -A` یا staging کلی نکنید. اگر push لازم شد، فقط `git push origin arena/bd917ae7-projech-ocsfft`.
 
-## 6) پرامپت آماده برای سشن بعدی
+## 6) پرامپت تاریخی (برای تصمیم جاری استفاده نشود)
 
 ```text
-ادامهٔ کار را از docs/NEXT_AGENT_HANDOFF_2026-10-27.md آغاز کن و حتماً docs/SESSION_LOG.md، docs/TEST_QUEUE.md، docs/MANUAL_TESTS.md و docs/ROADMAP.md را هم بخوان. فقط روی شاخهٔ arena/ffea5d39-projech-ocsfft کار کن؛ main را تغییر نده.
+ادامهٔ کار را از docs/NEXT_AGENT_HANDOFF_2026-10-27.md آغاز کن و حتماً docs/SESSION_LOG.md، docs/TEST_QUEUE.md، docs/MANUAL_TESTS.md و docs/ROADMAP.md را هم بخوان. فقط روی شاخهٔ arena/bd917ae7-projech-ocsfft کار کن؛ main را تغییر نده.
 
 کار جاری: تکمیل راهنمای Logic Analyzer (word spans، bit boundaries خط‌چین، مقدار 0/1 و mapping به lane/pin decoderها) با timing واقعی هر پروتکل. هیچ bit-cell را با تقسیم حدسی span annotation تولید نکن. در commit 186329c گزینه‌های UI اضافه شده و timing-based BitAnnotations برای SPI، UART، Modbus، LIN، I2C و SMBus وجود دارد؛ سایر decoderها هنوز باید audit شوند. اول وضعیت build/self-test ویندوز را از من بپرس/بررسی کن و failure را دقیق رفع کن؛ این sandbox dotnet ندارد، پس build را ادعا نکن.
 

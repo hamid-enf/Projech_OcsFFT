@@ -14,8 +14,14 @@
          the 1-phase pair in + this 3-phase set out). -->
     <DockPanel Margin="10">
 
+        <CheckBox x:Name="AssumeAlignedCheck" DockPanel.Dock="Top" Margin="0,0,0,4"
+                  Content="I assume the selected channels are sample-aligned, in V/A and represent the same operating state (not verified)"
+                  Checked="OnInputsChanged" Unchecked="OnInputsChanged"
+                  ToolTip="Separate files do not establish a common clock, trigger, phase, units, calibration or operating state." />
+        <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,4"
+                   Text="All selected captures must have exactly the same rate and count. Results are conditional; THD is partial through H10 and is not IEC certification." />
         <TextBlock x:Name="StatusText" DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,8"
-                   Text="Load the six three-phase channels (.enfcap), then Analyze." />
+                   Text="Load channels, then acknowledge the unverified alignment and units assumption." />
 
         <GroupBox DockPanel.Dock="Top" Header="THREE-PHASE CHANNELS — one .enfcap per channel (explicit, never guessed)">
             <Grid Margin="4">
@@ -94,7 +100,8 @@
                             <TextBlock Grid.Row="7" Text="unbalance" VerticalAlignment="Center" FontSize="11" />
                             <TextBlock Grid.Row="7" Grid.Column="1" x:Name="UnbValue" Text="—" FontFamily="Consolas" VerticalAlignment="Center"
                                        ToolTip="100 x I2/I1 (IEC). ‘—’ = no measurable positive sequence — no verdict, never 0." />
-                            <TextBlock Grid.Row="8" Text="order" VerticalAlignment="Center" FontSize="11" />
+                            <TextBlock Grid.Row="8" Text="current order" VerticalAlignment="Center" FontSize="11"
+                                       ToolTip="Dominant current sequence; not proof of voltage phase rotation." />
                             <TextBlock Grid.Row="8" Grid.Column="1" x:Name="OrderValue" Text="—" FontFamily="Consolas" VerticalAlignment="Center" />
                             <TextBlock Grid.Row="9" Text="id (d-axis)" VerticalAlignment="Center" FontSize="11" />
                             <TextBlock Grid.Row="9" Grid.Column="1" x:Name="IdValue" Text="—" FontFamily="Consolas" VerticalAlignment="Center" />
@@ -108,7 +115,7 @@
                         <StackPanel Margin="4">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="method:" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
-                                <ComboBox x:Name="MethodCombo" MinWidth="170" Margin="6,0,0,0" SelectedIndex="0">
+                                <ComboBox x:Name="MethodCombo" MinWidth="170" Margin="6,0,0,0" SelectedIndex="0" SelectionChanged="OnInputsChanged">
                                     <ComboBoxItem Content="2V2I — DC in, 1-AC out" />
                                     <ComboBoxItem Content="3V3I — 1-AC in, this 3-AC out" />
                                 </ComboBox>
@@ -156,7 +163,7 @@
                             <GridViewColumn Header="Irms" Width="88" DisplayMemberBinding="{Binding I}" />
                             <GridViewColumn Header="P" Width="88" DisplayMemberBinding="{Binding P}" />
                             <GridViewColumn Header="PF" Width="64" DisplayMemberBinding="{Binding Pf}" />
-                            <GridViewColumn Header="THD I" Width="84" DisplayMemberBinding="{Binding Thd}" />
+                            <GridViewColumn Header="THD I*" Width="84" DisplayMemberBinding="{Binding Thd}" />
                             <GridViewColumn Header="phi (deg)" Width="84" DisplayMemberBinding="{Binding Phi}" />
                         </GridView>
                     </ListView.View>

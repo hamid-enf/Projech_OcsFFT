@@ -1,7 +1,7 @@
 ﻿// =====================================================================
 // ENF OcsFFT — Core / Power / PowerCaptureGuard.cs
 // ---------------------------------------------------------------------
-// A conservative boundary for the file-only AC power preview. It checks
+// A conservative boundary for file-only AC and polyphase power. It checks
 // recorded information, not shared physical time, calibration or units.
 // The caller must keep each CaptureData and its arrays unchanged during use.
 // =====================================================================
@@ -43,6 +43,29 @@ namespace Enf.OcsFFT.Core.Power
                 || !(value > 0.0) || double.IsNaN(value) || double.IsInfinity(value))
                 throw new ArgumentException(fieldName + " must be blank or a positive finite number (use a decimal point).");
             return value;
+        }
+
+        /// <summary>Validate a set of file snapshots under an explicitly
+        /// acknowledged sample-for-sample alignment assumption. Every capture
+        /// must already have passed the checksum-verifying loader; retain and
+        /// keep the objects and their samples unchanged during analysis. Equal
+        /// rate and count do not establish a common clock, trigger, physical
+        /// phase, operating point, units or calibration.</summary>
+        public static void ValidateAlignedSet(bool alignmentAssumed, params CaptureData[] captures)
+        {
+            if (!alignmentAssumed)
+                throw new ArgumentException("Alignment and units are unverified; explicitly acknowledge the assumption first.");
+            if (captures == null || captures.Length < 2)
+                throw new ArgumentException("At least two captures are required.", "captures");
+            foreach (CaptureData capture in captures) ValidateCapture(capture);
+            CaptureData first = captures[0];
+            for (int i = 1; i < captures.Length; i++)
+            {
+                if (captures[i].SampleRateHz != first.SampleRateHz)
+                    throw new ArgumentException("The capture sample rates differ; resampling and clock alignment are not provided.", "captures");
+                if (captures[i].Samples.Length != first.Samples.Length)
+                    throw new ArgumentException("The captures must have the same sample count.", "captures");
+            }
         }
 
         /// <summary>Analyze two file snapshots under an explicitly acknowledged

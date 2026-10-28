@@ -592,6 +592,21 @@ def check_charting_tags_resolve():
 #     a member that merely SHARES a name with a type (Workbench's
 #     LogicAnalyzer const, Licensing's FeatureId members) is not a use.
 # ---------------------------------------------------------------------------
+def namespace_importable_type_names(stripped):
+    """Conservatively collect names, excluding explicitly private nested types.
+
+    A private type cannot be imported by its enclosing namespace. Treating it
+    as a namespace-level declaration makes unrelated fields (e.g. `Channel < 0`)
+    look like type uses and can hide a real public type with the same name.
+    Other nested visibilities remain conservative; this is not a C# parser.
+    """
+    for decl in re.finditer(r"\b(?:class|struct|interface|enum)\s+(\w+)", stripped):
+        prefix = stripped[max(0, decl.start() - 256):decl.start()]
+        if re.search(r"\bprivate\s+(?:(?:abstract|sealed|static|partial|readonly|unsafe|ref|new)\s+)*$", prefix):
+            continue
+        yield decl.group(1)
+
+
 def check_type_usings():
     # type name -> namespaces that declare it (project sources only)
     decls = {}
@@ -600,8 +615,8 @@ def check_type_usings():
         ns_match = re.search(r"^\s*namespace\s+([\w.]+)", code, re.M)
         ns = ns_match.group(1) if ns_match else ""
         stripped = "".join(c for _kind, c in scan_csharp(code))
-        for decl in re.finditer(r"\b(?:class|struct|interface|enum)\s+(\w+)", stripped):
-            decls.setdefault(decl.group(1), set()).add(ns)
+        for type_name in namespace_importable_type_names(stripped):
+            decls.setdefault(type_name, set()).add(ns)
     # names declared in more than one namespace are ambiguous -> skip them
     unique = dict((t, sorted(nss)[0]) for t, nss in decls.items() if len(nss) == 1)
 
@@ -43356,6 +43371,102 @@ def check_ac_power_file_assumptions_and_coverage():
 CHECKS.append(("AC power file assumptions, finite values and measured harmonic coverage (static only)",
                check_ac_power_file_assumptions_and_coverage))
 
+
+
+def check_polyphase_file_safety_and_coverage():
+    """Pin selected polyphase/efficiency safety wiring, not physical alignment."""
+    import importlib.util
+    import xml.etree.ElementTree as ET
+    problems = []
+    try:
+        def load(path, name):
+            spec = importlib.util.spec_from_file_location(name, path)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            return module
+        extract = load(os.path.join(ROOT, "tools", "CaptureGapProbe", "check_scope_stub.py"),
+                       "poly_guard_extract").extract_method
+        generator = load(os.path.join(ROOT, "tools", "PolyPhaseCaptureProbe", "check_window_fixture.py"),
+                         "poly_window_fixture")
+        def text(*parts):
+            return read_text(os.path.join(*parts)).decode("utf-8-sig")
+        def ordered(body, *tokens):
+            positions = [body.find(token) for token in tokens]
+            return min(positions) >= 0 and positions == sorted(positions)
+        src = os.path.join(SOLUTION, "src")
+        guard = text(src, "OcsFFT.Core", "Power", "PowerCaptureGuard.cs")
+        efficiency = text(src, "OcsFFT.Core", "Power", "EfficiencyAnalysis.cs")
+        poly = text(src, "OcsFFT.Core", "Power", "PolyPhaseAnalysis.cs")
+        ui = text(src, "OcsFFT.App", "Views", "PolyPhaseAnalyzerWindow.xaml.cs")
+        xaml_path = os.path.join(src, "OcsFFT.App", "Views", "PolyPhaseAnalyzerWindow.xaml")
+        runner = text(ROOT, "tools", "PolyPhaseCaptureProbe", "Program.cs")
+        aligned = extract(guard, "public static void ValidateAlignedSet(")
+        if not ordered(aligned, "if (!alignmentAssumed)", "captures.Length < 2",
+                       "foreach (CaptureData capture in captures) ValidateCapture(capture)",
+                       "captures[i].SampleRateHz != first.SampleRateHz",
+                       "captures[i].Samples.Length != first.Samples.Length"):
+            problems.append("the full capture set must require acknowledgement, validated metadata and exact rate/count")
+        dc = extract(efficiency, "public static EfficiencyResult Measure2V2I(")
+        if not ordered(dc, "!IsFinite(vdc[i])", "!IsFinite(idc[i])", "double product = vdc[i] * idc[i]",
+                       "!IsFinite(product)", "product == 0.0", "pin += product", "!IsFinite(pin)"):
+            problems.append("DC power must refuse non-finite input, product, sum and underflow to zero")
+        finish = extract(efficiency, "private static EfficiencyResult Finish(")
+        if not ordered(finish, "!IsFinite(pin)", "pin <= 0", "!IsFinite(pout)", "double ratio = pout / pin",
+                       "!IsFinite(ratio)", "!IsFinite(loss)", "!IsFinite(efficiency)", "ratio == 0.0"):
+            problems.append("efficiency and loss must remain finite and refuse underflow")
+        analyze = extract(poly, "public static PolyPhaseMetrics Analyze(")
+        for token in ("ValidateTotals(metrics)", "!PowerCompliance.HasFundamentalVoltage(metrics.PerPhase[0])",
+                      "position >= n / 2.0", "metrics.HasPhaseAReference = true",
+                      "Math.Max(metrics.I1Rms, metrics.I2Rms)", "strongest * 1e-6",
+                      "2.0 * Math.PI * (f0 / sampleRateHz)", "!IsFinite(metrics.IdRms)", "!IsFinite(metrics.IqRms)"):
+            if token not in analyze: problems.append("three-phase references and results need guard: " + token)
+        load_channel = extract(ui, "private void OnLoadChannel(")
+        if not ordered(load_channel, "ClearOutputs();", "dialog.ShowDialog(this)", "CaptureFile.Load(dialog.FileName)",
+                       "PowerCaptureGuard.ValidateCapture(capture)", "_channels[slot] = capture;", "AssumeAlignedCheck.IsChecked = false;"):
+            problems.append("loading must clear output, validate capture, and withdraw acknowledgement on replacement")
+        phase = extract(ui, "private void OnAnalyze3Phase(")
+        if not ordered(phase, "ClearPhaseResult();", "PowerCaptureGuard.ValidateAlignedSet(", "PolyPhaseAnalysis.Analyze(",
+                       "m.HasPhaseAReference", "HasMeasuredOvertones(phase)", "CONDITIONAL", "not verified"):
+            problems.append("three-phase results must use the complete validated set and conditional n/m presentation")
+        for token in ("allPhasesHaveReference", "I1Value.Text = m.HasPhaseAReference",
+                      "I2Value.Text = m.HasPhaseAReference", "I0Value.Text = m.HasPhaseAReference",
+                      "UnbValue.Text = m.HasPhaseAReference", "IdValue.Text = m.HasPhaseAReference",
+                      "IqValue.Text = m.HasPhaseAReference", '"n/m"', "; current order ",
+                      "partial through H10", "not IEC certification"):
+            if token not in phase: problems.append("three-phase undefined/partial values must be explicit: " + token)
+        measure = extract(ui, "private void OnMeasureEfficiency(")
+        if measure.count("PowerCaptureGuard.ValidateAlignedSet(AssumeAlignedCheck.IsChecked == true, captures)") != 2:
+            problems.append("both efficiency modes must validate the entire capture set")
+        for token in ('Slot("Vdc"), Slot("Idc"), Slot("Vac"), Slot("Iac")',
+                      'Slot("Vac"), Slot("Iac"), Slot("Va"), Slot("Vb")',
+                      'Slot("Vc"), Slot("Ia"), Slot("Ib"), Slot("Ic")',
+                      "ClearEfficiencyResult();", "CONDITIONAL", "not verified", "OVER-UNITY", "catch (Exception ex)"):
+            if token not in measure: problems.append("efficiency safety wiring missing: " + token)
+        changed = extract(ui, "private void OnInputsChanged(")
+        if not ordered(changed, "if (!_viewReady) return;", "ClearOutputs();"):
+            problems.append("input changes must clear both results after initialization")
+        elements = list(ET.parse(xaml_path).getroot().iter())
+        xname = "{http://schemas.microsoft.com/winfx/2006/xaml}Name"
+        controls = {element.attrib[xname]: element for element in elements if xname in element.attrib}
+        if not any(element.get("Text") == "current order" and
+                   "Dominant current sequence" in (element.get("ToolTip") or "") for element in elements):
+            problems.append("sequence order must be labelled as the dominant current order, not voltage rotation")
+        for name, event in (("AssumeAlignedCheck", "Checked"), ("AssumeAlignedCheck", "Unchecked"),
+                            ("MethodCombo", "SelectionChanged")):
+            if name not in controls or controls[name].get(event) != "OnInputsChanged":
+                problems.append("polyphase input changes must clear results: " + name + "." + event)
+        if "POWER-P6..P10 PASS" not in runner or "corePassed < 260" not in runner or "windowPassed < 27" not in runner:
+            problems.append("focused runner must require the new Core and fake-window checks")
+        recorded = text(ROOT, "tools", "PolyPhaseCaptureProbe", "WindowChecks.generated.cs")
+        if recorded != generator.generated_source():
+            problems.append("polyphase fake-window fixture must match extracted code and template")
+    except Exception as ex:
+        problems.append("polyphase power static check failed: %r" % ex)
+    return problems
+
+
+CHECKS.append(("Polyphase and efficiency file assumptions, numeric values and result invalidation (static only)",
+               check_polyphase_file_safety_and_coverage))
 
 
 def main():
