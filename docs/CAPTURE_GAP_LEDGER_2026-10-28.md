@@ -5,6 +5,19 @@ concern synthetic/file replay and metadata; they do not establish that a real
 board or transport reports every acquisition loss. Keep SciChart until the
 phase gate is actually met.
 
+## CAP-M2 follow-up: conservative MSO export refusal
+
+New aligned MSO export is blocked for a nonzero multi-burst attempt marker,
+active Live or an in-flight capture; identity and state are rechecked after
+modal dialogs. The marker is not a reliable post-alignment seam index, and no
+boundary or missing duration is inferred. Synthetic capture **462/0** (66
+CAP-M2 checks, 162 cases skipped) and fake-window handlers **54/0** are not
+Windows/WPF/board validation. The previous handler was **33/21** under the
+same fake controls. An old-handler fixture confirmed that flattened legacy
+exports can still be accepted despite a warning in `Notes`; the note is not a
+machine ledger. Current test and details: [`TEST_QUEUE.md`](TEST_QUEUE.md),
+[`MSO_LIVE_EXPORT_SAFETY_2026-10-28.md`](MSO_LIVE_EXPORT_SAFETY_2026-10-28.md).
+
 ## CAP-M1 follow-up: conservative MSO file refusal
 
 MSO now preflights whole-file known integrity before creating an aligned,
@@ -16,8 +29,9 @@ destination and does not stamp current board calibration on old samples. This
 is not seam-aware analysis, Live same-generation snapshotting or proof of lossless
 capture. Synthetic capture **396/0** (47 checks, 162 cases skipped), extracted
 handler stubs **24/0** and net472 non-WPF compilation are not Windows/WPF or
-board acceptance. Unit/non-finite-data handling and Live seam export remain
-open; the current short Windows test is `CAP-M1` in [`TEST_QUEUE.md`](TEST_QUEUE.md).
+board acceptance. Unit/non-finite-data handling and Live same-generation
+snapshots remain open. CAP-M2 above blocks new multi-burst export; the earlier
+`CAP-M1` Windows test in [`TEST_QUEUE.md`](TEST_QUEUE.md) was not reported.
 Details: [`MSO_FILE_INTEGRITY_2026-10-28.md`](MSO_FILE_INTEGRITY_2026-10-28.md).
 
 ## CAP-A1 follow-up: conservative direct-analysis refusal

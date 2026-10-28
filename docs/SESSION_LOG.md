@@ -8,7 +8,9 @@
 
 ## Current status (read this first — updated 2026-10-28)
 
-**Newest bounded capture work:** `CAP-M1` conservatively preflights the whole MSO file before crop/resample and exports only to a new destination. The synthetic capture section passed **396/0** (47 CAP-M1 assertions; 162 cases skipped), extracted handlers **24/0**, Linux alias/race audit **47/0** and non-WPF net472 compilation; no Windows/WPF/board result is implied. The current short test is `CAP-M1` in [`TEST_QUEUE.md`](TEST_QUEUE.md). Live seam export, same-generation snapshot and unit/non-finite-data validation remain open. See [`MSO_FILE_INTEGRITY_2026-10-28.md`](MSO_FILE_INTEGRITY_2026-10-28.md).
+**Newest bounded capture work:** `CAP-M2` refuses aligned MSO export when Live/capture is active or the multi-burst attempt marker is nonzero, and rechecks capture identity after the file and confirmation dialogs. Synthetic capture **462/0** (66 CAP-M2 checks, 162 cases skipped), actual handlers with fake controls **54/0**, Core mutations **9/9**, UI mutations **14/14**, and static mutations **19/19** are not Windows/WPF/board acceptance. Previously flattened exports may still be accepted because `Notes` is not a machine ledger. The current short test is `CAP-M2` in [`TEST_QUEUE.md`](TEST_QUEUE.md); see [`MSO_LIVE_EXPORT_SAFETY_2026-10-28.md`](MSO_LIVE_EXPORT_SAFETY_2026-10-28.md).
+
+**Prior bounded capture work:** `CAP-M1` conservatively preflights the whole MSO file before crop/resample and exports only to a new destination. The synthetic capture section passed **396/0** (47 CAP-M1 assertions; 162 cases skipped), extracted handlers **24/0**, Linux alias/race audit **47/0** and non-WPF net472 compilation; no Windows/WPF/board result is implied. The prior `CAP-M1` short test in [`TEST_QUEUE.md`](TEST_QUEUE.md) has not been reported; CAP-M2 is current. The earlier unsafe multi-burst export is now conservatively blocked, while same-generation snapshots and unit/non-finite-data validation remain open. See [`MSO_FILE_INTEGRITY_2026-10-28.md`](MSO_FILE_INTEGRITY_2026-10-28.md).
 
 **Prior bounded capture work:** `CAP-A1` adds a whole-file conservative integrity preflight to the Eye and Measurement direct file-open paths and keeps Eye file data separate from demo/live buffers. The synthetic capture section passed **349/0** (162 cases skipped; 33 CAP-A1 checks), extracted handlers with fake controls **38/0**, Core mutations **12/12**, handler mutations **10/10**, static mutations **12/12**, and non-WPF net472 compilation; these are not Windows/WPF/board acceptance. `CAP-A1` in [`TEST_QUEUE.md`](TEST_QUEUE.md) was the previous short Windows command and has not been reported. The separate MSO file guard is now CAP-M1; Live and seam-aware analysis remain open; missing reports do not prove continuity.
 
@@ -8972,3 +8974,33 @@ with known boundaries; current `Notes` is not a machine-enforced gap ledger.
 Continue the other phase 1–4 work in the current handoff; retain 16-lane software
 and current H-only hardware, preserve SciChart and do not start phase 5 before
 acceptance. The current short test is CAP-M1, not an accumulated list.
+
+
+---
+
+## Session CAP-M2 — 2026-10-28 — refuse unrepresentable MSO export
+
+**Change.** The MSO export refuses a nonzero multi-burst attempt marker and
+requires Live and an in-flight capture to stop. Capture identity is checked
+before the save dialog and after each nested modal; opened-source identity and
+path are frozen before the dialog. A nonzero segment length is not treated as
+a seam index after alignment. Ordinary stable single-burst views still export
+only to a new destination.
+
+**Evidence.** Synthetic Capture **462/0** (66 CAP-M2 assertions; 162 cases
+skipped); old extracted handlers with fake controls **33/21**, new **54/0**.
+Core mutations **9/9**, handler mutations **14/14**, static mutations **19/19**;
+non-WPF net472 compiler **271/15/4/1** and runner/stub compile; SDK **29/29**,
+tool safety **2/2**. The long sequential static CLI was deliberately stopped
+at **203/0** before completing all 478; focused guards passed separately.
+Missing registration fails closed, and three concurrent runners preserve a
+temp sentinel. An old-handler synthetic fixture reproduced
+the legacy risk: `Notes` says boundaries were lost but current MSO/direct/replay
+Open accept it without a segment ledger. None of this is Windows/WPF/board
+validation or proof of lossless capture.
+
+**Next.** Avoid treating old flattened exports as continuous; implement
+seam-aware consumers and same-generation Live snapshots. Independently protect
+MSO unit/non-finite/overflow handling. Preserve 16-lane storage, current
+H-only board profile, SciChart, and the phase 1–4 acceptance gate. Ask only for
+the current round's short test; CAP-M1's Windows result was not reported.

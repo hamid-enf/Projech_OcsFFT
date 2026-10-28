@@ -114,7 +114,7 @@
                                     Click="OnOpenEnfcap" ToolTip="Open a derived, potentially cropped MSO view. Known gaps and unsupported timing or lane widths are refused; continuity is unverified." />
                             <Button x:Name="SaveFileButton" Content="Save…" MinWidth="58" Height="25" Margin="4,0,0,0"
                                     IsEnabled="False" Click="OnSaveEnfcap"
-                                    ToolTip="Export the aligned MSO view to a new .enfcap v2 file, not a lossless source copy. Extra groups, events, metadata and gap markers are not preserved." />
+                                    ToolTip="Export the aligned MSO view to a new .enfcap v2 file, not a lossless source copy. Stop Live first; multi-burst views cannot be exported because their boundaries cannot be preserved." />
                         </StackPanel>
                     </Border>
                 </WrapPanel>

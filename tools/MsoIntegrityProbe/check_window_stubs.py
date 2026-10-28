@@ -31,6 +31,7 @@ def generated_source():
     methods = {
         "%IS_OPENED_PATH%": extract(source, "private static bool IsOpenedCapturePath(string candidate, string openedPath)"),
         "%OPEN_FILE%": extract(source, "private void OnOpenEnfcap(object sender, RoutedEventArgs e)"),
+        "%CHECK_EXPORT%": extract(source, "private bool CanExportMsoView(MixedCapture expected)"),
         "%SAVE_FILE%": extract(source, "private void OnSaveEnfcap(object sender, RoutedEventArgs e)"),
     }
     template = (HERE / "WindowStubs.template").read_text(encoding="utf-8")

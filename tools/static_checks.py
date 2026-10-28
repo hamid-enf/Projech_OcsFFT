@@ -41509,8 +41509,8 @@ def check_stm32_la_porth_profile():
             "return LogicLaws.DetectedBoardGroups(CurrentBoardCapabilities());",
             'if (singleShotHw <= 0) return " (board capacity unknown)";',
             "res[i] = rawWords[i];",
-            "IsOpenedCapturePath(dlg.FileName, _openedEnfcapPath)",
-            "object.ReferenceEquals(_capture, _openedEnfcapView)",
+            "IsOpenedCapturePath(dlg.FileName, openedPath)",
+            "object.ReferenceEquals(candidate, _openedEnfcapView)",
             "MessageBoxResult.Yes) return;",
             "MixedCapture candidate = MixedCapture.FromUnified(unified, depth, out note);")),
         "port": ("firmware/enf/enf_stm32_port.c", (
@@ -42027,8 +42027,8 @@ def check_mso_file_integrity_contract():
             'CaptureFile.LoadUnified(dlg.FileName)', 'MixedCapture candidate = MixedCapture.FromUnified(unified, depth, out note);',
             '_capture = candidate;', '_openedEnfcapView = candidate;', '_sourceNote = sourceNote;',
             'fileApplied = true;', 'any previous view remains displayed', 'the view may be incomplete')),
-        "export": (saved, ('IsOpenedCapturePath(dlg.FileName, _openedEnfcapPath)',
-            'object.ReferenceEquals(_capture, _openedEnfcapView)', 'MessageBoxResult.Yes) return;',
+        "export": (saved, ('IsOpenedCapturePath(dlg.FileName, openedPath)',
+            'object.ReferenceEquals(candidate, _openedEnfcapView)', 'MessageBoxResult.Yes) return;',
             'OverwritePrompt = false', 'SourceType = "mso/aligned-view"',
             'Continuity, synchronization and sample provenance are unverified.',
             'CaptureFile.SaveUnifiedNew(dlg.FileName, unified);', 'An I/O error may leave a partial new file')),
@@ -42043,7 +42043,7 @@ def check_mso_file_integrity_contract():
         "probe": (source["probe"], ('"Capture & session"', 'msoChecks < 47', 'result.Failed != 0',
                                      'CAP-M1 PASS', 'Could not isolate the test temporary directory.')),
         "stub": (source["stub"], ('%OPEN_FILE%', '%SAVE_FILE%', 'an in-flight board result cannot replace an opened file',
-                                   'source when its name is destination plus .tmp', 'passed >= 24')),
+                                   'source when its name is destination plus .tmp', 'passed >= 54')),
     }
     for label, (text, pins) in required.items():
         for pin in pins:
@@ -42075,6 +42075,98 @@ def check_mso_file_integrity_contract():
 
 CHECKS.append(("MSO file integrity and exclusive derived export (static only)",
                check_mso_file_integrity_contract))
+
+
+def check_mso_export_integrity_contract():
+    """Pin busy/segment/refreshed-view export checks; this is not WPF validation."""
+    paths = {
+        "guard": "OcsFFT_Solution/src/OcsFFT.Core/Signals/MsoExportGuard.cs",
+        "window": "OcsFFT_Solution/src/OcsFFT.App/Views/MixedSignalWindow.xaml.cs",
+        "xaml": "OcsFFT_Solution/src/OcsFFT.App/Views/MixedSignalWindow.xaml",
+        "tests": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/MsoExportIntegrityTests.cs",
+        "suite": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTest.cs",
+        "runner": "tools/MsoExportIntegrityProbe/Program.cs",
+        "stub": "tools/MsoIntegrityProbe/WindowStubs.template",
+        "extractor": "tools/MsoIntegrityProbe/check_window_stubs.py",
+    }
+    source, problems = {}, []
+    for label, path in paths.items():
+        try:
+            source[label] = read_text(os.path.join(ROOT, path)).decode("utf-8-sig")
+        except Exception as ex:
+            problems.append("MSO export %s missing or unreadable: %s" % (label, ex))
+    if problems:
+        return problems
+    window = source["window"]
+    start = window.find("private bool CanExportMsoView(")
+    save = window.find("private void OnSaveEnfcap(", start)
+    end = window.find("// Unified Render + Cross-Domain Correlation", save)
+    helper = window[start:save] if start >= 0 and save > start else ""
+    handler = window[save:end] if save >= 0 and end > save else ""
+    acquire_start = window.find("private void RunCapturePass(")
+    acquire_end = window.find("private static uint[] UnpackGroupWords(", acquire_start)
+    acquire = window[acquire_start:acquire_end] if acquire_start >= 0 and acquire_end > acquire_start else ""
+    required = {
+        "guard": (source["guard"], ('if (liveActive || capturing)',
+            'expected == null || !object.ReferenceEquals(expected, current)',
+            'if (segmentLength != 0)', 'multi-burst boundaries', 'return null;')),
+        "helper": (helper, ('MsoExportGuard.RefusalReason(expected, _capture,',
+            '_captureSegmentLen, _liveActive, _capturing)',
+            'StatusText.Text = reason;', 'MessageBox.Show(this, reason,', 'return false;')),
+        "acquisition marker": (acquire, ('int segLen = 0;', 'if (depth <= hwPoolMax)',
+            'int chunk = hwPoolMax;', 'segLen = chunk;',
+            '_captureSegmentLen = segLen;')),
+        "handler": (handler, ('MixedCapture candidate = _capture;',
+            'string openedPath = _openedEnfcapPath;',
+            'bool openedView = object.ReferenceEquals(candidate, _openedEnfcapView);',
+            'IsOpenedCapturePath(dlg.FileName, openedPath)',
+            'Samples = candidate.Analog[c]', 'Words = candidate.Words',
+            'CaptureFile.SaveUnifiedNew(dlg.FileName, unified);')),
+        "xaml": (source["xaml"], ('Stop Live first; multi-burst views cannot be exported',)),
+        "tests": (source["tests"], ('MsoExportGuard.RefusalReason(a, a, 1, false, false)',
+            'MsoExportGuard.RefusalReason(a, a, -1, false, false)',
+            'int.MinValue, int.MaxValue', 'marker/Live/capture/identity matrix')),
+        "suite": (source["suite"], ('MsoExportIntegrityTests.Run',)),
+        "runner": (source["runner"], ('"Capture & session"', 'msoChecks < 66',
+            'result.Failed != 0', 'CAP-M2 PASS', 'Could not isolate the test temporary directory.')),
+        "stub": (source["stub"], ('%CHECK_EXPORT%', 'duringDialog', 'duringQuestion',
+            'int[] markers = { 1, 2, 17, int.MaxValue, -1, int.MinValue }',
+            'stage == 0 ? "save dialog" : "confirmation"',
+            'QuestionCalls == (stage == 0 ? 0 : 1)', 'passed >= 54')),
+        "extractor": (source["extractor"], ('%CHECK_EXPORT%',
+            'private bool CanExportMsoView(MixedCapture expected)')),
+    }
+    for label, (text, pins) in required.items():
+        for pin in pins:
+            if pin not in text:
+                problems.append("MSO export %s guard lost: %s" % (label, pin))
+    check = 'if (!CanExportMsoView(candidate)) return;'
+    positions = []
+    cursor = 0
+    while True:
+        pos = handler.find(check, cursor)
+        if pos < 0:
+            break
+        positions.append(pos)
+        cursor = pos + len(check)
+    dialog = handler.find('dlg.ShowDialog(this)')
+    confirm = handler.find('MessageBoxResult.Yes) return;')
+    write = handler.find('CaptureFile.SaveUnifiedNew(dlg.FileName, unified);')
+    if len(positions) != 3 or min(dialog, confirm, write) < 0 or not (
+            positions[0] < dialog < positions[1] < confirm < positions[2] < write):
+        problems.append("MSO export must recheck before the dialog, after it, and after confirmation before writing")
+    if '_captureSegmentLen > 1' in handler or 'boundaries that this export does not preserve' in handler:
+        problems.append("MSO export must not accept a lossy multi-burst warning or infer boundaries")
+    marker_pins = ('int segLen = 0;', 'if (depth <= hwPoolMax)', 'int chunk = hwPoolMax;',
+                   'segLen = chunk;', '_captureSegmentLen = segLen;')
+    marker_positions = [acquire.find(pin) for pin in marker_pins]
+    if min(marker_positions) < 0 or marker_positions != sorted(marker_positions) or acquire.count('segLen = ') != 2:
+        problems.append("MSO acquisition must retain the nonzero multi-burst attempt marker through alignment")
+    return problems
+
+
+CHECKS.append(("MSO multi-burst and in-flight export refusal (static only)",
+               check_mso_export_integrity_contract))
 
 
 def main():

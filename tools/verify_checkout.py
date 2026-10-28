@@ -31,6 +31,15 @@ DEFAULT_ROOT = os.path.dirname(HERE)
 
 # (round, what the marker proves, path, needle that must be PRESENT, needle that must be ABSENT)
 MARKERS = [
+    ("CAP-M2", "MSO multi-burst and in-flight export refusal is wired",
+     "OcsFFT_Solution/src/OcsFFT.App/Views/MixedSignalWindow.xaml.cs",
+     "if (!CanExportMsoView(candidate)) return;", None),
+    ("CAP-M2", "MSO export rejects every nonzero segment marker",
+     "OcsFFT_Solution/src/OcsFFT.Core/Signals/MsoExportGuard.cs",
+     "if (segmentLength != 0)", None),
+    ("CAP-M2", "the focused MSO export checks are registered",
+     "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTest.cs",
+     "MsoExportIntegrityTests.Run", None),
     ("CAP-M1", "MSO file conversion preflights whole-file integrity",
      "OcsFFT_Solution/src/OcsFFT.Core/Signals/MixedCapture.cs",
      "DirectAnalysisIntegrity.RequireForMixedCapture(unified);", None),

@@ -66,10 +66,11 @@
 - نبود گزارش loss یا provenance اثبات نبود آن نیست؛ checksum فقط payload را
   می‌پوشاند و mutable بودن آرایه‌ها/metadata یعنی preflight snapshot اتمیک
   در برابر تغییر هم‌زمان نیست. زمان افتاده و sync فیزیکی را حدس نزنید.
-- مسیر Live/snapshot هم‌نسل و تحلیل seam-aware هنوز بسته نشده‌اند. خروجی
-  multiburst با seam معلوم فعلاً با تأیید کاربر مرزها را حذف می‌کند و در
-  `Notes` می‌نویسد؛ این یادداشت، gap ledger استاندارد و محافظ ماشینیِ replay
-  نیست. این مسیر باید در راند مستقل محافظه‌کارانه بسته یا seam-aware شود.
+- مسیر Live/snapshot هم‌نسل و تحلیل seam-aware هنوز بسته نشده‌اند. در نسخهٔ
+  CAP-M1 خروجی multiburst پس از تأیید مرزها را حذف و در `Notes` ثبت می‌کرد؛
+  CAP-M2 بعداً export جدید دارای نشانگر را محافظه‌کارانه رد کرد. خروجی قدیمی
+  همچنان ممکن است باز یا replay شود: این یادداشت gap ledger استاندارد و
+  محافظ ماشینی نیست. جزئیات [`MSO_LIVE_EXPORT_SAFETY_2026-10-28.md`](MSO_LIVE_EXPORT_SAFETY_2026-10-28.md).
 - بازبینی عددی/واحد مانده است: converter فعلی `AnalogChannel.Unit` را در
   ردیف MSO اعمال نمی‌کند و export واحد V می‌نویسد؛ نمونه‌های NaN/Infinity و
   overflow حاصل از scale هم در این راند به‌طور جامع غربال نشده‌اند. برای

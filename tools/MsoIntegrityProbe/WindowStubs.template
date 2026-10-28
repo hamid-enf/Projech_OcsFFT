@@ -19,13 +19,19 @@ namespace System.Windows
     {
         public static string LastText, LastTitle;
         public static MessageBoxResult NextAnswer = MessageBoxResult.No;
-        public static int Calls;
+        public static Action DuringQuestion;
+        public static int Calls, QuestionCalls;
         public static MessageBoxResult Show(object owner, string text, string title, MessageBoxButton buttons, MessageBoxImage image)
         {
             LastText = text; LastTitle = title; Calls++;
+            if (buttons == MessageBoxButton.YesNo) QuestionCalls++;
+            if (buttons == MessageBoxButton.YesNo && DuringQuestion != null)
+            {
+                Action action = DuringQuestion; DuringQuestion = null; action();
+            }
             return buttons == MessageBoxButton.YesNo ? NextAnswer : MessageBoxResult.OK;
         }
-        public static void Reset() { LastText = LastTitle = null; Calls = 0; NextAnswer = MessageBoxResult.No; }
+        public static void Reset() { LastText = LastTitle = null; Calls = QuestionCalls = 0; NextAnswer = MessageBoxResult.No; DuringQuestion = null; }
     }
 }
 namespace Microsoft.Win32
@@ -40,9 +46,17 @@ namespace Microsoft.Win32
     public sealed class SaveFileDialog
     {
         public static string NextFile;
+        public static Action DuringDialog;
+        public static int Calls;
         public string Title, Filter, FileName;
         public bool OverwritePrompt;
-        public bool? ShowDialog(object owner) { FileName = NextFile; return NextFile != null; }
+        public bool? ShowDialog(object owner)
+        {
+            Calls++;
+            if (DuringDialog != null) { Action action = DuringDialog; DuringDialog = null; action(); }
+            FileName = NextFile;
+            return NextFile != null;
+        }
     }
 }
 namespace Enf.OcsFFT.App.Services
@@ -78,6 +92,7 @@ public sealed class MsoStub
     }
     %IS_OPENED_PATH%
     %OPEN_FILE%
+    %CHECK_EXPORT%
     %SAVE_FILE%
     public void Open(string file)
     {
@@ -87,10 +102,17 @@ public sealed class MsoStub
     }
     public void Save(string file, MessageBoxResult answer)
     {
+        Save(file, answer, null, null);
+    }
+    public void Save(string file, MessageBoxResult answer, Action duringDialog, Action duringQuestion)
+    {
         MessageBox.Reset();
         MessageBox.NextAnswer = answer;
+        MessageBox.DuringQuestion = duringQuestion;
         SaveFileDialog.NextFile = file;
-        OnSaveEnfcap(null, new RoutedEventArgs());
+        SaveFileDialog.DuringDialog = duringDialog;
+        try { OnSaveEnfcap(null, new RoutedEventArgs()); }
+        finally { SaveFileDialog.DuringDialog = null; MessageBox.DuringQuestion = null; }
     }
 }
 
@@ -136,6 +158,22 @@ internal static class Program
     {
         return object.ReferenceEquals(window._capture, capture) && object.ReferenceEquals(window._openedEnfcapView, capture)
             && window._openedEnfcapPath == path && window._sourceNote == note && window.RenderCount == renders;
+    }
+    private static MsoStub Ready(string path)
+    {
+        var window = new MsoStub();
+        window.Open(path);
+        if (window._capture == null) throw new InvalidOperationException("Unable to establish the test source.");
+        return window;
+    }
+    private static void RefusedBeforeDialog(MsoStub window, string target, string reason, string description)
+    {
+        MixedCapture before = window._capture;
+        int dialogs = SaveFileDialog.Calls;
+        window.Save(target, MessageBoxResult.Yes);
+        Check(!File.Exists(target) && SaveFileDialog.Calls == dialogs
+            && Contains(MessageBox.LastText, reason) && Contains(window.StatusText.Text, reason)
+            && object.ReferenceEquals(before, window._capture), description);
     }
     private static int Main()
     {
@@ -253,8 +291,98 @@ internal static class Program
             Check(Same(analogBytes, File.ReadAllBytes(analog)) && Same(digitalBytes, File.ReadAllBytes(digitalPath)),
                 "opening and exporting never alter either fixture source");
 
-            Console.WriteLine("CAP-M1 window stubs: {0} passed, {1} failed (not WPF/Windows).", passed, failed);
-            return failed == 0 && passed >= 24 ? 0 : 1;
+            // CAP-M2: check the actual extracted save handler. A nonzero
+            // segment length marks a multi-burst attempt, not an exact seam
+            // index after alignment. It must never turn into a clean v2 file.
+            int[] markers = { 1, 2, 17, int.MaxValue, -1, int.MinValue };
+            for (int i = 0; i < markers.Length; i++)
+            {
+                MsoStub segment = Ready(digitalPath);
+                segment._captureSegmentLen = markers[i];
+                string target = Path.Combine(root, "blocked-segment-" + i + ".enfcap");
+                byte[] marker = { 7, 8, 9 };
+                File.WriteAllBytes(target + ".tmp", marker);
+                RefusedBeforeDialog(segment, target, "multi-burst", "CAP-M2: segment marker " + markers[i] + " refuses before the save dialog");
+                Check(Same(marker, File.ReadAllBytes(target + ".tmp")),
+                    "CAP-M2: refusal leaves an existing destination .tmp untouched for marker " + markers[i]);
+            }
+            MsoStub live = Ready(digitalPath); live._liveActive = true;
+            RefusedBeforeDialog(live, Path.Combine(root, "blocked-live.enfcap"), "Stop Live",
+                "CAP-M2: active Live blocks export before the dialog");
+            MsoStub inFlight = Ready(digitalPath); inFlight._capturing = true;
+            RefusedBeforeDialog(inFlight, Path.Combine(root, "blocked-capture.enfcap"), "current capture",
+                "CAP-M2: in-flight capture blocks export before the dialog");
+            MsoStub both = Ready(digitalPath); both._liveActive = true; both._capturing = true;
+            RefusedBeforeDialog(both, Path.Combine(root, "blocked-both.enfcap"), "Stop Live",
+                "CAP-M2: Live and in-flight capture together block export");
+
+            // Simulate dispatcher events delivered while each modal dialog
+            // runs its nested message loop. A changed view must not be saved.
+            for (int stage = 0; stage < 2; stage++)
+            {
+                for (int change = 0; change < 5; change++)
+                {
+                    MsoStub interleaved = Ready(digitalPath);
+                    MixedCapture original = interleaved._capture;
+                    string target = Path.Combine(root, "interleaved-" + stage + "-" + change + ".enfcap");
+                    string reason = change == 0 ? "multi-burst"
+                        : change == 1 ? "Stop Live" : change == 2 ? "current capture" : "changed";
+                    int capturedChange = change;
+                    Action mutate = delegate
+                    {
+                        if (capturedChange == 0) interleaved._captureSegmentLen = 17;
+                        else if (capturedChange == 1) interleaved._liveActive = true;
+                        else if (capturedChange == 2) interleaved._capturing = true;
+                        else if (capturedChange == 3)
+                            interleaved._capture = new MixedCapture(original.Analog, original.Words,
+                                original.SampleRateHz, original.LaneCount);
+                        else interleaved._capture = null;
+                    };
+                    interleaved.Save(target, MessageBoxResult.Yes,
+                        stage == 0 ? mutate : null, stage == 1 ? mutate : null);
+                    Check(!File.Exists(target) && Contains(MessageBox.LastText, reason)
+                        && Contains(interleaved.StatusText.Text, reason)
+                        && MessageBox.QuestionCalls == (stage == 0 ? 0 : 1),
+                        "CAP-M2: " + (stage == 0 ? "save dialog" : "confirmation")
+                            + " rechecks state change " + capturedChange);
+                }
+            }
+            MsoStub metadataPath = Ready(digitalPath);
+            metadataPath.Save(digitalPath, MessageBoxResult.Yes, delegate
+            {
+                metadataPath._openedEnfcapPath = Path.Combine(root, "other-source.enfcap");
+            }, null);
+            Check(Contains(MessageBox.LastText, "different file") && Same(digitalBytes, File.ReadAllBytes(digitalPath)),
+                "CAP-M2: source-path ownership is frozen before the save dialog");
+            MsoStub metadataView = Ready(digitalPath);
+            string metadataTarget = Path.Combine(root, "metadata-cancel.enfcap");
+            metadataView.Save(metadataTarget, MessageBoxResult.No,
+                delegate { metadataView._openedEnfcapView = null; }, null);
+            Check(!File.Exists(metadataTarget) && Contains(MessageBox.LastText, "not the original")
+                && MessageBox.QuestionCalls == 1,
+                "CAP-M2: opened-view provenance is frozen before the save dialog");
+            MsoStub canceled = Ready(digitalPath);
+            string cancelTarget = Path.Combine(root, "cancelled-after-change.enfcap");
+            canceled.Save(cancelTarget, MessageBoxResult.No, null, delegate { canceled._captureSegmentLen = 17; });
+            Check(!File.Exists(cancelTarget), "CAP-M2: cancel after a nested state change writes nothing");
+            MsoStub replaced = Ready(digitalPath);
+            replaced._captureSegmentLen = 17;
+            replaced.Open(analog);
+            string replacedTarget = Path.Combine(root, "replacement-safe.enfcap");
+            replaced.Save(replacedTarget, MessageBoxResult.Yes);
+            Check(replaced._captureSegmentLen == 0 && File.Exists(replacedTarget)
+                && Same(analogBytes, File.ReadAllBytes(analog)),
+                "CAP-M2: a newly opened unsegmented capture clears an earlier multi-burst marker");
+            MsoStub single = Ready(digitalPath);
+            string singleTarget = Path.Combine(root, "single-safe.enfcap");
+            single.Save(singleTarget, MessageBoxResult.Yes);
+            UnifiedCapture singleRead = File.Exists(singleTarget) ? CaptureFile.LoadUnified(singleTarget) : null;
+            Check(singleRead != null && singleRead.Digital.Count == 1 && singleRead.Digital[0].LaneCount == 16
+                && singleRead.Digital[0].Words[7] == 0x8001u && Same(digitalBytes, File.ReadAllBytes(digitalPath)),
+                "CAP-M2: stable single-burst view still exports and preserves D15 and the source");
+
+            Console.WriteLine("CAP-M1/M2 window stubs: {0} passed, {1} failed (not WPF/Windows).", passed, failed);
+            return failed == 0 && passed >= 54 ? 0 : 1;
         }
         catch (Exception ex) { Console.Error.WriteLine("CAP-M1 window stub error: " + ex); return 1; }
         finally

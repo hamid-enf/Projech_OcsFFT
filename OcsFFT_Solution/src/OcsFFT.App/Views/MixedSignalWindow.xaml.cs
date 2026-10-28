@@ -111,6 +111,8 @@ namespace Enf.OcsFFT.App.Views
 
         private ScopeTapHub.Tap _tap;
         private MixedCapture _capture;
+        // Nonzero marks a multi-burst attempt; after align/crop this is not a
+        // trustworthy segment index on the view's grid. Do not export it flat.
         private int _captureSegmentLen;
         // An aligned MSO view is not a lossless representation of an opened
         // unified capture. Protect the input path and warn before exporting it.
@@ -2904,9 +2906,24 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        private bool CanExportMsoView(MixedCapture expected)
+        {
+            string reason = MsoExportGuard.RefusalReason(expected, _capture,
+                _captureSegmentLen, _liveActive, _capturing);
+            if (reason == null) return true;
+            StatusText.Text = reason;
+            MessageBox.Show(this, reason, "MSO export blocked", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return false;
+        }
+
         private void OnSaveEnfcap(object sender, RoutedEventArgs e)
         {
             if (_capture == null) return;
+            MixedCapture candidate = _capture;
+            if (!CanExportMsoView(candidate)) return;
+            // Freeze source ownership before any modal dialog can pump UI events.
+            string openedPath = _openedEnfcapPath;
+            bool openedView = object.ReferenceEquals(candidate, _openedEnfcapView);
             var dlg = new SaveFileDialog
             {
                 Title = "Export Aligned MSO View (.enfcap v2)",
@@ -2915,23 +2932,22 @@ namespace Enf.OcsFFT.App.Views
                 OverwritePrompt = false
             };
             if (dlg.ShowDialog(this) != true) return;
+            if (!CanExportMsoView(candidate)) return;
             try
             {
-                if (IsOpenedCapturePath(dlg.FileName, _openedEnfcapPath))
+                if (IsOpenedCapturePath(dlg.FileName, openedPath))
                 {
                     MessageBox.Show(this, "Choose a different file name. The opened capture is protected from an aligned export.",
                         "Original capture protected", MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
-                bool openedView = object.ReferenceEquals(_capture, _openedEnfcapView);
-                if (openedView || _captureSegmentLen > 1)
+                if (openedView)
                 {
-                    string warning = openedView
-                        ? "This export contains the aligned MSO view, not the original file. Samples may be cropped or resampled; extra groups, events, metadata and any recorded gap markers are not preserved. Choose a new file name and keep the original capture."
-                        : "This aligned export does not preserve the capture's gap markers. Those boundaries cannot be recovered from the exported file.";
+                    string warning = "This export contains the aligned MSO view, not the original file. Samples may be cropped or resampled; extra groups, events, metadata and any recorded gap markers are not preserved. Choose a new file name and keep the original capture.";
                     if (MessageBox.Show(this, warning + "\n\nExport anyway?", "Export derived MSO view",
                         MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
                 }
+                if (!CanExportMsoView(candidate)) return;
                 // This view does not retain the calibration snapshot of the
                 // source acquisition. Never stamp the board's CURRENT table
                 // onto an older file, demo or other already-captured samples.
@@ -2941,27 +2957,25 @@ namespace Enf.OcsFFT.App.Views
                     SourceType = "mso/aligned-view",
                     Notes = "Derived MSO view; samples may be cropped or resampled and monitor or comparator traces may be synthetic. Continuity, synchronization and sample provenance are unverified."
                 };
-                if (_captureSegmentLen > 1)
-                    unified.Notes += " The source had segment boundaries that this export does not preserve.";
-                for (int c = 0; c < _capture.AnalogChannelCount; c++)
+                for (int c = 0; c < candidate.AnalogChannelCount; c++)
                 {
                     unified.Analog.Add(new AnalogChannel
                     {
                         Name = "CH" + (c + 1).ToString(CultureInfo.InvariantCulture),
-                        Samples = _capture.Analog[c],
-                        SampleRateHz = _capture.SampleRateHz,
+                        Samples = candidate.Analog[c],
+                        SampleRateHz = candidate.SampleRateHz,
                         ProbeScale = 1.0,
                         Unit = "V"
                     });
                 }
-                if (_capture.Words != null && _capture.Words.Length > 0 && _capture.LaneCount > 0)
+                if (candidate.Words != null && candidate.Words.Length > 0 && candidate.LaneCount > 0)
                 {
                     unified.Digital.Add(new DigitalGroup
                     {
                         Name = "MSO_LA",
-                        Words = _capture.Words,
-                        LaneCount = _capture.LaneCount,
-                        SampleRateHz = _capture.SampleRateHz
+                        Words = candidate.Words,
+                        LaneCount = candidate.LaneCount,
+                        SampleRateHz = candidate.SampleRateHz
                     });
                 }
                 CaptureFile.SaveUnifiedNew(dlg.FileName, unified);
