@@ -25,6 +25,8 @@ namespace Enf.OcsFFT.App.Views
 
         private Impedance[] _points;
         private double[] _freqs;
+        // Belongs to the last published points, not the current combo-box selection.
+        private ImpedanceSweepOrigin _publishedOrigin;
         private bool _busy;
 
         public ImpedanceAnalyzerWindow()
@@ -155,7 +157,8 @@ namespace Enf.OcsFFT.App.Views
                                 : "nominal 3.300 V";
                             PublishImpedanceResult(measFreqs, measZ,
                                 "STM32H743 Hardware LCR (R_ref = " + rRefOhms.ToString("0.###", CultureInfo.InvariantCulture)
-                                + " \u03a9 · Shared TIM6_TRGO · " + calNote + ")", false);
+                                + " \u03a9 · Shared TIM6_TRGO · " + calNote + ")", false,
+                                ImpedanceSweepOrigin.HardwareDividerEstimate);
                         }));
                     }
                     catch (Exception ex)
@@ -177,13 +180,16 @@ namespace Enf.OcsFFT.App.Views
             {
                 simPoints[i] = ZOf(dut, freqs[i]);
             }
-            PublishImpedanceResult(freqs, simPoints, DutName(dut), dut == 3);
+            PublishImpedanceResult(freqs, simPoints, DutName(dut), dut == 3,
+                ImpedanceSweepOrigin.Model);
         }
 
-        private void PublishImpedanceResult(double[] freqs, Impedance[] points, string label, bool showRlcResonance)
+        private void PublishImpedanceResult(double[] freqs, Impedance[] points, string label,
+            bool showRlcResonance, ImpedanceSweepOrigin origin)
         {
             _freqs = freqs;
             _points = points;
+            _publishedOrigin = origin;
             int n = points.Length;
             var xs = new double[n];
             var mag = new double[n];
@@ -383,6 +389,66 @@ namespace Enf.OcsFFT.App.Views
             catch (Exception ex)
             {
                 HintText.Text = "Save failed: " + ex.Message;
+            }
+        }
+
+        private void OnSaveTouchstone(object sender, RoutedEventArgs e)
+        {
+            if (_points == null || _freqs == null || _points.Length == 0)
+            {
+                HintText.Text = "Run a sweep first — there is no impedance result to export.";
+                return;
+            }
+            double z0;
+            if (!double.TryParse((TouchstoneZ0Box.Text ?? "").Trim(), NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out z0)
+                || double.IsNaN(z0) || double.IsInfinity(z0) || z0 <= 0)
+            {
+                HintText.Text = "Enter a finite positive port Z0 in ohms (not the LCR R_ref resistor).";
+                return;
+            }
+
+            // Complete validation and freeze the entire file BEFORE opening a
+            // destination. In particular, a failed new sweep does not relabel
+            // the previously published result using the current DUT selection.
+            ImpedanceSweepOrigin origin = _publishedOrigin;
+            string content;
+            try { content = TouchstoneOnePort.Format(_freqs, _points, z0, origin); }
+            catch (ArgumentException ex)
+            {
+                HintText.Text = "S1P export refused: " + ex.Message + " No file was opened.";
+                return;
+            }
+
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Filter = "Touchstone one-port (*.s1p)|*.s1p",
+                DefaultExt = ".s1p",
+                AddExtension = true,
+                OverwritePrompt = false,
+                FileName = "impedance_s11.s1p"
+            };
+            if (dialog.ShowDialog(this) != true) return;
+            if (!string.Equals(Path.GetExtension(dialog.FileName), ".s1p", StringComparison.OrdinalIgnoreCase))
+            {
+                HintText.Text = "S1P export requires a .s1p file name. No file was opened.";
+                return;
+            }
+            try
+            {
+                // ASCII has no BOM. CreateNew prevents replacing any existing
+                // file, including a capture or another exported sweep.
+                using (var stream = new FileStream(dialog.FileName, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                using (var writer = new StreamWriter(stream, System.Text.Encoding.ASCII))
+                    writer.Write(content);
+                HintText.Text = "Saved " + dialog.FileName + " (computed S11 from the last published "
+                    + (origin == ImpedanceSweepOrigin.Model ? "model" : "hardware LCR estimate")
+                    + "; no S-parameter port calibration implied).";
+            }
+            catch (Exception ex)
+            {
+                HintText.Text = "S1P save failed: " + ex.Message
+                    + " Existing files are not overwritten; a new partial file may remain after an I/O error.";
             }
         }
 

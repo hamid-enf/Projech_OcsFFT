@@ -9,13 +9,17 @@
 
 ## 0. Fast Cross-Session Handoff Card (Read First in Any New Session)
 
+**آخرین گزارش کلی — ۲۰۲۶-۱۰-۲۸:** پس از دستورهای `PSD-F1`، `ERES-F1` و `LCR-D1` کاربر گفت «در کل اکی» و ادامهٔ فازها را خواست. commit، گام‌های جداگانه، تعداد، seam و برد معلوم نیست؛ این گزارش به پاس تفصیلی کارت‌ها تبدیل نشود. S1P محدود پس از این گزارش اضافه شد؛ صف فقط هنگام درخواست کاربر ارائه می‌شود.
+
+**فاز ۴.۲، پیشرفت محدود:** S11 از امپدانس منتشرشده با Z0 مثبت و صریح و منشأ مدل/تخمین سخت‌افزاری، نه S21 از FRA، به فایل ASCII تک‌پورتی صادر می‌شود. RF مصنوعی **103/0**، decimal **100000/100000**، scikit-rf **2/2 فایل، 12/12 نقطه** و handler ساختگی **17/17**، نه پذیرش WPF/برد؛ جزئیات [`TOUCHSTONE_S1P_2026-10-28.md`](TOUCHSTONE_S1P_2026-10-28.md). S2P، Smith/Polar، کالیبراسیون و پذیرش کل فازها بازند.
+
 **تصمیم و گزارش جدید کاربر — ۲۰۲۶-۱۰-۲۷:** کارت‌های **CAN-M1** و **LA-A5-S** را پاس گزارش کرده است؛ جزئیات build/commit آن اجرای تعاملی و رفتار سخت‌افزار از این گزارش به‌تنهایی معلوم نیست. برد STM32 فعلی برای LA فقط `D0..D6` روی `PH8`, `PH9`, `PH11..PH15` دارد؛ `PH10` خروجی PWM است و Port D و `D7..D15` برای این پروفایل بازنشسته‌اند. فایل/session و کاتالوگ نرم‌افزار همچنان ۱۶خطی‌اند؛ دسترسی display/decode با قابلیت برد تقاطع می‌شود و این محدودیت به‌تنهایی بیت‌های خام را حذف نمی‌کند. خروجی aligned در MSO یک نمای مشتق‌شده است، نه کپی کامل capture. برد آینده فقط با descriptor صریح می‌تواند خط‌های بیشتر را فعال کند؛ وقتی نگاشت گروهی آن معلوم نیست، انتخاب گروه ناقص حدس زده نمی‌شود. در گزارش عمومی جدید، نسخهٔ firmware و اجرای احتمالی flash یا تست واقعی برد مشخص نشده است.
 
 **شواهد محلی پروفایل (نه Windows/WPF/برد):** firmware host عادی و sanitizer هرکدام **271/271**، FFTA هر backend **27/27**، port stub عادی و sanitizer هرکدام **187/187**؛ تست محدود Core با runtime مصنوعی **17/17** و transport/fake **140/0** با exit صفر؛ probe استخراجی متدهای LA **11/11**، کنترل‌های پروفایل LA **4/4**، MSO/math و تخمین ظرفیت **10/10**، محافظ export فایل MSO **7/7** و navigator **5/5** با کنترل‌های ساختگی. Roslyn چهار هدف غیر-WPF را با referenceهای net472 کامپایل کرد (254/15/4/1 فایل)، 349 فایل C# از نظر syntax و 54 XAML از نظر XML درست بودند؛ Python SDK **25/25**. اجرای گستردهٔ Core روی runtime مصنوعی لینوکس **3475 پاس، 2 خطای مسیرهای Windows** داشت؛ TCP و FFTA native اجرا نشدند و ScriptHost در شاخهٔ net10 غیرفعال بود. اینها MSBuild، WPF، ARM، فلش یا capture واقعی نیستند. اجرای ترتیبی static پیش از تطبیق محافظ‌های تاریخی **464/470** بود؛ شش محافظ اصلاح‌شده جداگانه **6/6** پاس شدند. سپس هر 470 عضو فهرست CHECKS در runner مستقل با دو پردازه **470/470** با exit صفر پاس شد؛ CLI ترتیبی بعد از آن اصلاحات دوباره اجرا نشده است.
 
 **گزارش کلی جدید کاربر:** پس از دریافت کارت‌های پروفایل H گفت «تست‌ها اکی هست» و خواست فازها ادامه یابند؛ commit، شمار و اجرای موارد اختیاری seam/برد مشخص نشده و نباید برای آنها جزئیات اختراع شود. گزارش قبلی CAN-M1 و LA-A5-S جداگانه محفوظ است.
 
-**جایگاه:** فازهای ۱–۲ تیک تاریخی دارند اما پذیرش جاری باز است؛ فاز ۳ به integration/seam/UI و بنچ pyramid، switching-power، تکمیل/تأیید Welch و time-gated FFT/ERES و SIMD/fallback نیاز دارد؛ فاز ۴ به CAN-FD DBC/live watch، Modbus، Touchstone/Smith/Polar، regression و packaging و روشن‌شدن دامنهٔ USB FS/LS و تعارض RTL با تصمیم English-only نیاز دارد. SciChart تا تکمیل و پذیرش فازهای ۱–۴ باقی می‌ماند؛ شروع موتور اختصاصی فاز ۵ فقط پس از این gate است. tooltip فارسی فاز ۶ مستقل است. SPI نرخ بالا طبق تصمیم کاربر منتظر گزارش ایجنت‌های دیگر است.
+**جایگاه:** فازهای ۱–۲ تیک تاریخی دارند اما پذیرش جاری باز است؛ فاز ۳ به integration/seam/UI و بنچ pyramid، switching-power، تکمیل/تأیید Welch و time-gated FFT/ERES و SIMD/fallback نیاز دارد؛ فاز ۴ به CAN-FD DBC/live watch، Modbus، RF فراتر از S1P محدود و Smith/Polar، regression و packaging و روشن‌شدن دامنهٔ USB FS/LS و تعارض RTL با تصمیم English-only نیاز دارد. SciChart تا تکمیل و پذیرش فازهای ۱–۴ باقی می‌ماند؛ شروع موتور اختصاصی فاز ۵ فقط پس از این gate است. tooltip فارسی فاز ۶ مستقل است. SPI نرخ بالا طبق تصمیم کاربر منتظر گزارش ایجنت‌های دیگر است.
 
 **Welch، پیشرفت محدود ۳.۳:** PSD خطیِ یک‌طرفه با gate روی نمونهٔ retained، split در seam و snapshot فایل تک‌آنالوگ v1 اضافه شد؛ Live، time-gated FFT اسکوپ و تکمیل ERES بازند. بخش FFT در runtime مصنوعی **661/0** با skip بومی FFTA، مقایسهٔ SciPy **9/9** و کنترل‌ساختگی UI **16/16** پاس شدند؛ این Windows/WPF یا پذیرش فاز نیست. جزئیات، احتیاط provenance و دستور تکرار: [`WELCH_PSD_2026-10-27.md`](WELCH_PSD_2026-10-27.md).
 
@@ -56,7 +60,7 @@ If a session resets, times out, or moves to a new agent, read this card before t
 
 Current persistence update: `.enfcap` v3 and `.enfla` v2 carry discontinuity indices with a checksum; old files remain readable but cannot recover lost history. Source-level round-trips are not complete Phase 2 acceptance. See [`CAPTURE_FORMATS.md`](CAPTURE_FORMATS.md). Phase 3/4 work remains; no replacement chart engine has been started.
 
-The individual ✅/⬜ cells are preserved as historical planning marks. Phases 1–2 were marked complete there, but the current LA acquisition/capture findings mean their present hardware and persistence acceptance remains open; Phase 3.1, a bounded part of 3.3, and a narrow portion of Phase 4.1 have started, but both phases remain incomplete; Phases 5–6 remain future work. A user-requested LA decoder audit does not by itself complete Phase 4.
+The individual ✅/⬜ cells are preserved as historical planning marks. Phases 1–2 were marked complete there, but the current LA acquisition/capture findings mean their present hardware and persistence acceptance remains open; Phase 3.1, bounded parts of 3.3 and 4.2, and a narrow portion of Phase 4.1 have started, but both phases remain incomplete; Phases 5–6 remain future work. A user-requested LA decoder audit does not by itself complete Phase 4.
 
 Status legend: ✅ Completed · 🔶 In Progress / Next Up · ⬜ Queued · 🏛️ Long-Term Final Phase (Post-Core Completion)
 
@@ -103,7 +107,7 @@ Status legend: ✅ Completed · 🔶 In Progress / Next Up · ⬜ Queued · 🏛
 | Step | Round / Version | Deliverable | Key Files | Status |
 |---|---|---|---|---|
 | **4.1** | `R185` | **CAN / CAN-FD `.dbc` Signal Unpacking & Live Watch Plotting + Modbus RTU/ASCII Complete Audit:** Parse standard `.dbc` message/signal bitfields (Intel/Motorola endianness, scale/offset, multiplexor bits) onto time-domain trend traces in `CanAnalyzerWindow`. | `OcsFFT.Core/Decoders/`, `CanAnalyzerWindow.xaml.cs` | 🔶 Classic DBC [fixes + simple M/mN](CAN_DBC_LIMITS.md); extended mux/FD/watch open |
-| **4.2** | `R186` | **Touchstone `.s1p`/`.s2p` Export & Smith/Polar Overlay + Full Bench Regression Certification:** Export real `FRA` / `Impedance` sweeps to standard Touchstone files, complete `Strings.fa.xaml` RTL audit across new controls, and certify zero-warning Windows build + full console SelfTest run. | `OcsFFT.Core/Containers/TouchstoneFile.cs`, `Strings.fa.xaml`, `docs/TEST_QUEUE.md` | 🔶 [LCR divider guard only](IMPEDANCE_DIVIDER_2026-10-28.md); Touchstone/Smith/Polar and bench certification open |
+| **4.2** | `R186` | **Touchstone `.s1p`/`.s2p` Export & Smith/Polar Overlay + Full Bench Regression Certification:** Export real `FRA` / `Impedance` sweeps to standard Touchstone files, complete `Strings.fa.xaml` RTL audit across new controls, and certify zero-warning Windows build + full console SelfTest run. | `OcsFFT.Core/Signals/TouchstoneOnePort.cs`, `ImpedanceAnalyzerWindow`, `docs/TEST_QUEUE.md` | 🔶 [Derived one-port S11 only](TOUCHSTONE_S1P_2026-10-28.md); S2P/Smith/Polar, physical and bench certification open |
 
 ---
 
@@ -147,7 +151,7 @@ Static check `App never references SciChart directly` enforces that **zero** fil
 
 ## 2. Current Cursor & Immediate Next Action
 
-**2026-10-28 cursor:** bounded file ERES and the LCR near-open divider guard are implemented and locally probed, not accepted on Windows or hardware. Continue Phase 1–4 work: coherent Live snapshots and scope gate, pyramid integration/seams, switching power, SIMD/fallback, CAN-FD/watch, Modbus, RF export and regression/packaging. A Touchstone conversion from impedance requires an explicit Z0; FRA voltage ratios are not automatically S21. Keep SciChart until Phase 1–4 acceptance.
+**2026-10-28 cursor:** bounded file ERES, the LCR near-open divider guard and derived one-port S11 are implemented and locally probed, not individually accepted on Windows or hardware. Continue Phase 1–4 work: coherent Live snapshots and scope gate, pyramid integration/seams, switching power, SIMD/fallback, CAN-FD/watch, Modbus, RF export and regression/packaging. A Touchstone conversion from impedance requires an explicit Z0; FRA voltage ratios are not automatically S21. Keep SciChart until Phase 1–4 acceptance.
 
 **Current priority:** finish verifying the seven-input STM32 profile and preserve wider sessions; then continue the Phase 1–4 backlog and acceptance gates. CAN-M1 and LA-A5-S passed by user report. No current hardware flash/board test is claimed.
 

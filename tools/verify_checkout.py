@@ -31,6 +31,15 @@ DEFAULT_ROOT = os.path.dirname(HERE)
 
 # (round, what the marker proves, path, needle that must be PRESENT, needle that must be ABSENT)
 MARKERS = [
+    ("S1P", "the derived one-port S11 formatter exists",
+     "OcsFFT_Solution/src/OcsFFT.Core/Signals/TouchstoneOnePort.cs",
+     "public static class TouchstoneOnePort", None),
+    ("S1P", "export freezes the published sweep origin",
+     "OcsFFT_Solution/src/OcsFFT.App/Views/ImpedanceAnalyzerWindow.xaml.cs",
+     "ImpedanceSweepOrigin origin = _publishedOrigin;", None),
+    ("S1P", "export creates a new destination without overwriting",
+     "OcsFFT_Solution/src/OcsFFT.App/Views/ImpedanceAnalyzerWindow.xaml.cs",
+     "new FileStream(dialog.FileName, FileMode.CreateNew, FileAccess.Write, FileShare.None)", None),
     ("R167", "the record pull reads the count off the block's header",
      "OcsFFT_Solution/src/OcsFFT.Transport/EnfDevice.Logic.cs",
      "block.Header.Samples", "block.Samples"),

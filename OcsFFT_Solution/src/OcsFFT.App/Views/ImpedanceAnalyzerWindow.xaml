@@ -41,6 +41,12 @@
                 <Button Content="Save CSV…" MinWidth="88" Margin="6,0,0,4"
                         Click="OnSaveCsv"
                         ToolTip="Export impedance table (freq Hz, |Z| ohm, phase deg, R, X, Ls/Cs) as CSV with UTF-8 BOM." />
+                <TextBlock Text="Port Z0(Ω):" VerticalAlignment="Center" Margin="10,0,4,4" />
+                <TextBox x:Name="TouchstoneZ0Box" Width="60" Margin="0,0,0,4"
+                         ToolTip="Required positive port reference in ohms; independent of the LCR R_ref resistor. No RF calibration is implied." />
+                <Button Content="Save S11 .s1p…" MinWidth="112" Margin="6,0,0,4"
+                        Click="OnSaveTouchstone"
+                        ToolTip="Compute one-port S11 from the last published impedance sweep. Enter port Z0 explicitly; existing files are not overwritten." />
             </WrapPanel>
         </Grid>
 

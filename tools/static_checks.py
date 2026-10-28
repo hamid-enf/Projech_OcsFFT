@@ -41631,6 +41631,75 @@ CHECKS.append(("LCR divider ill-conditioned refusal and shared Core conversion (
                check_impedance_divider_contract))
 
 
+
+def check_touchstone_one_port_contract():
+    """Guard the narrow derived S11/export boundary; not a WPF/board test."""
+    paths = {
+        "core": "OcsFFT_Solution/src/OcsFFT.Core/Signals/TouchstoneOnePort.cs",
+        "ui": "OcsFFT_Solution/src/OcsFFT.App/Views/ImpedanceAnalyzerWindow.xaml.cs",
+        "xaml": "OcsFFT_Solution/src/OcsFFT.App/Views/ImpedanceAnalyzerWindow.xaml",
+        "tests": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/TouchstoneOnePortTests.cs",
+        "runner": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTest.cs",
+    }
+    source, problems = {}, []
+    for label, path in paths.items():
+        try:
+            source[label] = read_text(os.path.join(ROOT, path)).decode("utf-8-sig")
+        except Exception as ex:
+            problems.append("S1P %s missing or unreadable: %s" % (label, ex))
+    if problems:
+        return problems
+    start = source["ui"].find("private void OnSaveTouchstone(")
+    end = source["ui"].find("private sealed class ZRow", start)
+    handler = source["ui"][start:end] if start >= 0 and end > start else ""
+    required = {
+        "core": (source["core"], ("MaximumPoints = 100000", "resistance - referenceOhms",
+            "resistance + referenceOhms", "denominatorScale == 0", "frequency <= frequencies[i - 1]",
+            "ImpedanceSweepOrigin.Model", "ImpedanceSweepOrigin.HardwareDividerEstimate",
+            "# Hz S RI R ", "No S-parameter port calibration", "Port Z0 is independent")),
+        "handler": (handler, ("ImpedanceSweepOrigin origin = _publishedOrigin",
+            "TouchstoneOnePort.Format(_freqs, _points, z0, origin)", "double.IsInfinity(z0)",
+            "Path.GetExtension(dialog.FileName)", "StringComparison.OrdinalIgnoreCase",
+            "FileMode.CreateNew", "System.Text.Encoding.ASCII", "new partial file may remain")),
+        "tests": (source["tests"], ("exact Z=-Z0 pole is refused", "not clipped to a passive reflection",
+            "tiny but representable reactive reflection", "ASCII-only content, CRLF and no BOM",
+            "later invalid point fails the whole formatted output")),
+        "runner": (source["runner"], ("TouchstoneOnePortTests.Run",)),
+    }
+    for label, (text, pins) in required.items():
+        for pin in pins:
+            if pin not in text:
+                problems.append("S1P %s guard lost: %s" % (label, pin))
+    for pattern, message in (
+        (r"PublishImpedanceResult\(measFreqs,\s*measZ,.*?ImpedanceSweepOrigin\.HardwareDividerEstimate\)", "hardware source not attached at publication"),
+        (r"PublishImpedanceResult\(freqs,\s*simPoints,.*?ImpedanceSweepOrigin\.Model\)", "model source not attached at publication"),
+    ):
+        if not re.search(pattern, source["ui"], re.S):
+            problems.append("S1P " + message)
+    if "_publishedOrigin = origin;" not in source["ui"]:
+        problems.append("S1P origin no longer stored with published sweep")
+    if "DutCombo" in handler or "RrefBox" in handler:
+        problems.append("S1P handler must use published origin and explicit Z0, not current DUT or Rref")
+    if not (0 <= handler.find("TouchstoneOnePort.Format(") < handler.find("new Microsoft.Win32.SaveFileDialog") < handler.find("FileMode.CreateNew")):
+        problems.append("S1P must validate/freeze before dialog and file creation")
+    try:
+        root = ET.fromstring(source["xaml"])
+        ns = {"p": "http://schemas.microsoft.com/winfx/2006/xaml/presentation",
+              "x": "http://schemas.microsoft.com/winfx/2006/xaml"}
+        box = root.find('.//p:TextBox[@x:Name="TouchstoneZ0Box"]', ns)
+        button = root.find('.//p:Button[@Click="OnSaveTouchstone"]', ns)
+        if box is None or "Text" in box.attrib:
+            problems.append("S1P Z0 entry must be present and initially blank")
+        if button is None:
+            problems.append("S1P export button/event missing")
+    except Exception as ex:
+        problems.append("S1P XAML is not readable XML: %s" % ex)
+    return problems
+
+
+CHECKS.append(("Derived one-port S11, explicit Z0 and exclusive export (static only)",
+               check_touchstone_one_port_contract))
+
 def main():
     failed = 0
     for name, fn in CHECKS:
