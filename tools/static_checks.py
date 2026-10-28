@@ -42024,7 +42024,7 @@ def check_mso_file_integrity_contract():
             'new FileStream(outputPath, mode, FileAccess.Write, FileShare.None)',
             'if (!createNew) MoveAtomically(outputPath, path);')),
         "open": (opened, ('if (_liveActive || _capturing)', 'Stop Live and wait for the current capture',
-            'CaptureFile.LoadUnified(dlg.FileName)', 'MixedCapture candidate = MixedCapture.FromUnified(unified, depth, out note);',
+            'CaptureFile.LoadUnifiedForMixedCapture(dlg.FileName)', 'MixedCapture candidate = MixedCapture.FromUnified(unified, depth, out note);',
             '_capture = candidate;', '_openedEnfcapView = candidate;', '_sourceNote = sourceNote;',
             'fileApplied = true;', 'any previous view remains displayed', 'the view may be incomplete')),
         "export": (saved, ('IsOpenedCapturePath(dlg.FileName, openedPath)',
@@ -42043,7 +42043,7 @@ def check_mso_file_integrity_contract():
         "probe": (source["probe"], ('"Capture & session"', 'msoChecks < 47', 'result.Failed != 0',
                                      'CAP-M1 PASS', 'Could not isolate the test temporary directory.')),
         "stub": (source["stub"], ('%OPEN_FILE%', '%SAVE_FILE%', 'an in-flight board result cannot replace an opened file',
-                                   'source when its name is destination plus .tmp', 'passed >= 54')),
+                                   'source when its name is destination plus .tmp', 'passed >= 62')),
     }
     for label, (text, pins) in required.items():
         for pin in pins:
@@ -42060,7 +42060,7 @@ def check_mso_file_integrity_contract():
             'unified.Analog[c].SampleRateHz != unified.Analog[0].SampleRateHz',
             'unified.Digital[0].LaneCount > MaxLanes', 'double[][] analog = null;',
             'MixedCapture aligned = AlignStreams(')),
-        ("open", opened, ('if (_liveActive || _capturing)', 'CaptureFile.LoadUnified(dlg.FileName)',
+        ("open", opened, ('if (_liveActive || _capturing)', 'CaptureFile.LoadUnifiedForMixedCapture(dlg.FileName)',
             'MixedCapture candidate = MixedCapture.FromUnified(unified, depth, out note);',
             '_capture = candidate;', '_openedEnfcapView = candidate;', 'fileApplied = true;', 'ApplyNewCapture(true);')),
         ("writer", savecore, ('if (capture.HasUnserializableV1Integrity)', 'capture.Validate()',
@@ -42132,7 +42132,7 @@ def check_mso_export_integrity_contract():
         "stub": (source["stub"], ('%CHECK_EXPORT%', 'duringDialog', 'duringQuestion',
             'int[] markers = { 1, 2, 17, int.MaxValue, -1, int.MinValue }',
             'stage == 0 ? "save dialog" : "confirmation"',
-            'QuestionCalls == (stage == 0 ? 0 : 1)', 'passed >= 54')),
+            'QuestionCalls == (stage == 0 ? 0 : 1)', 'passed >= 62')),
         "extractor": (source["extractor"], ('%CHECK_EXPORT%',
             'private bool CanExportMsoView(MixedCapture expected)')),
     }
@@ -42167,6 +42167,97 @@ def check_mso_export_integrity_contract():
 
 CHECKS.append(("MSO multi-burst and in-flight export refusal (static only)",
                check_mso_export_integrity_contract))
+
+
+def check_mso_numeric_integrity_contract():
+    """Pin the selected-channel MSO numeric preflight; this is not a runtime test."""
+    paths = {
+        "mixed": "OcsFFT_Solution/src/OcsFFT.Core/Signals/MixedCapture.cs",
+        "loader": "OcsFFT_Solution/src/OcsFFT.Core/Capture/CaptureFile.Unified.cs",
+        "window": "OcsFFT_Solution/src/OcsFFT.App/Views/MixedSignalWindow.xaml.cs",
+        "tests": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/MsoNumericIntegrityTests.cs",
+        "suite": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTest.cs",
+        "runner": "tools/MsoNumericIntegrityProbe/Program.cs",
+        "stub": "tools/MsoIntegrityProbe/WindowStubs.template",
+    }
+    source, problems = {}, []
+    for label, path in paths.items():
+        try:
+            source[label] = read_text(os.path.join(ROOT, path)).decode("utf-8-sig")
+        except Exception as ex:
+            problems.append("MSO numeric %s missing or unreadable: %s" % (label, ex))
+    if problems:
+        return problems
+
+    mixed = source["mixed"]
+    convert_start = mixed.find("public static MixedCapture FromUnified(")
+    convert_end = mixed.find("/// <summary>The coherent mixed-signal demo", convert_start)
+    convert = mixed[convert_start:convert_end] if convert_start >= 0 and convert_end > convert_start else ""
+    helper_start = mixed.find("private static double[] MsoVoltSamples(")
+    helper_end = mixed.find("/// <summary>Build an aligned derived view", helper_start)
+    helper = mixed[helper_start:helper_end] if helper_start >= 0 and helper_end > helper_start else ""
+    window_start = source["window"].find("private void OnOpenEnfcap(")
+    window_end = source["window"].find("private void OnSaveEnfcap(", window_start)
+    opened = source["window"][window_start:window_end] if window_start >= 0 and window_end > window_start else ""
+    required = {
+        "descriptor loader": (source["loader"], ('public static UnifiedCapture LoadUnifiedForMixedCapture(',
+            'return LoadUnifiedCore(path, true);', 'return LoadUnifiedCore(path, false);',
+            'strictMsoAnalogDescriptors && analogEntries.Count < Enf.OcsFFT.Core.Signals.MixedCapture.MaxAnalogChannels',
+            'ValidateMsoAnalogDescriptor(entry);', 'entry.TryGetValue("unit", out value) && !(value is string)',
+            'entry.TryGetValue("probe_scale", out value)',
+            'value is int || value is long || value is double || value is decimal')),
+        "window": (opened, ('CaptureFile.LoadUnifiedForMixedCapture(dlg.FileName)',
+            'MixedCapture candidate = MixedCapture.FromUnified(unified, depth, out note);')),
+        "converter": (convert, ('DirectAnalysisIntegrity.RequireForMixedCapture(unified);',
+            'string.Equals(unified.Analog[c].Unit, "V", StringComparison.Ordinal)',
+            'analog[c] = MsoVoltSamples(unified.Analog[c]);',
+            'MixedCapture aligned = AlignStreams(', '!IsFinite(alignedValue)',
+            '0.5 * Math.Sqrt(double.MaxValue / aligned.SampleCount)',
+            'alignedValue > safeMagnitude || alignedValue < -safeMagnitude',
+            'keep the original capture')),
+        "scale and samples": (helper, ('for (int i = 0; i < samples.Length; i++)',
+            'if (!IsFinite(raw))', 'double value = raw * scale;',
+            'if (!IsFinite(value))', 'if (raw != 0.0 && value == 0.0)',
+            'scale == 1.0 ? samples : new double[samples.Length]')),
+        "shared alignment": (mixed, ('double delta = v1 - v0;',
+            'double.IsInfinity(delta)', 'v0 * (1.0 - frac) + v1 * frac',
+            'mids[c] = ComparatorMidpoint(lo, hi);', 'return lo < hi && mid == lo ? hi : mid;')),
+        "tests": (source["tests"], ('non-finite outside the crop',
+            'near-unity scale is applied', 'probe scaling overflow', 'scaled to zero',
+            'StableScalingInput(', 'SyntheticLiveMidpoint(', 'SyntheticLiveInterpolation(', 'undisplayed-fifth',
+            'DescriptorFixture(', 'genericLoaded', 'bad-scale-', 'fifth-bad-scale',
+            'magnitude-boundary', 'finite-extreme-outside-crop')),
+        "suite": (source["suite"], ('MsoNumericIntegrityTests.Run',)),
+        "runner": (source["runner"], ('"Capture & session"', 'msoChecks < 84',
+            'result.Failed != 0', 'CAP-M3 PASS', 'Could not isolate the test temporary directory.')),
+        "stub": (source["stub"], ('numericFiles', 'numericReasons',
+            'near-unity probe scale reaches the actual open handler', 'passed >= 62')),
+    }
+    for label, (text, pins) in required.items():
+        for pin in pins:
+            if pin not in text:
+                problems.append("MSO numeric %s guard lost: %s" % (label, pin))
+    ordering = ('DirectAnalysisIntegrity.RequireForMixedCapture(unified);',
+                'string.Equals(unified.Analog[c].Unit, "V", StringComparison.Ordinal)',
+                'analog[c] = MsoVoltSamples(unified.Analog[c]);',
+                'MixedCapture aligned = AlignStreams(', '!IsFinite(alignedValue)',
+                'return aligned;')
+    positions = [convert.find(pin) for pin in ordering]
+    if min(positions) < 0 or positions != sorted(positions):
+        problems.append("MSO must validate units and source samples before alignment, then check its result before publication")
+    open_order = ('CaptureFile.LoadUnifiedForMixedCapture(dlg.FileName)',
+                  'MixedCapture candidate = MixedCapture.FromUnified(unified, depth, out note);',
+                  '_capture = candidate;')
+    open_positions = [opened.find(pin) for pin in open_order]
+    if min(open_positions) < 0 or open_positions != sorted(open_positions):
+        problems.append("MSO must validate descriptor types before conversion or publication")
+    if 'Math.Abs(scale - 1.0)' in convert or 'ProbeScale == 0.0 ? 1.0' in convert:
+        problems.append("MSO must not guess or round a non-unit probe scale to one")
+    return problems
+
+
+CHECKS.append(("MSO selected-channel unit and numeric integrity (static only)",
+               check_mso_numeric_integrity_contract))
 
 
 def main():

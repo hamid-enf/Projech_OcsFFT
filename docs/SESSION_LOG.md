@@ -8,9 +8,11 @@
 
 ## Current status (read this first — updated 2026-10-28)
 
-**Newest bounded capture work:** `CAP-M2` refuses aligned MSO export when Live/capture is active or the multi-burst attempt marker is nonzero, and rechecks capture identity after the file and confirmation dialogs. Synthetic capture **462/0** (66 CAP-M2 checks, 162 cases skipped), actual handlers with fake controls **54/0**, Core mutations **9/9**, UI mutations **14/14**, and static mutations **19/19** are not Windows/WPF/board acceptance. Previously flattened exports may still be accepted because `Notes` is not a machine ledger. The current short test is `CAP-M2` in [`TEST_QUEUE.md`](TEST_QUEUE.md); see [`MSO_LIVE_EXPORT_SAFETY_2026-10-28.md`](MSO_LIVE_EXPORT_SAFETY_2026-10-28.md).
+**Newest bounded capture work:** `CAP-M3` protects the MSO file path's selected voltage units, descriptor types, source/scale values and conservative aligned RMS bound; the shared interpolation/comparator also handles finite extremes. Synthetic Capture **546/0** (84 checks; 162 skipped) and extracted fake-window handlers **62/0** are not Windows/WPF/board acceptance. A synthetic `double.Epsilon` sample-rate time-grid error remains open. Current short test: [`CAP-M3`](TEST_QUEUE.md); details [`MSO_FILE_NUMERIC_SAFETY_2026-10-28.md`](MSO_FILE_NUMERIC_SAFETY_2026-10-28.md).
 
-**Prior bounded capture work:** `CAP-M1` conservatively preflights the whole MSO file before crop/resample and exports only to a new destination. The synthetic capture section passed **396/0** (47 CAP-M1 assertions; 162 cases skipped), extracted handlers **24/0**, Linux alias/race audit **47/0** and non-WPF net472 compilation; no Windows/WPF/board result is implied. The prior `CAP-M1` short test in [`TEST_QUEUE.md`](TEST_QUEUE.md) has not been reported; CAP-M2 is current. The earlier unsafe multi-burst export is now conservatively blocked, while same-generation snapshots and unit/non-finite-data validation remain open. See [`MSO_FILE_INTEGRITY_2026-10-28.md`](MSO_FILE_INTEGRITY_2026-10-28.md).
+**Prior bounded capture work:** `CAP-M2` refuses aligned MSO export when Live/capture is active or the multi-burst attempt marker is nonzero, and rechecks capture identity after the file and confirmation dialogs. Synthetic capture **462/0** (66 CAP-M2 checks, 162 cases skipped), actual handlers with fake controls **54/0**, Core mutations **9/9**, UI mutations **14/14**, and static mutations **19/19** are not Windows/WPF/board acceptance. Previously flattened exports may still be accepted because `Notes` is not a machine ledger. The previous `CAP-M2` short test in [`TEST_QUEUE.md`](TEST_QUEUE.md) has not been reported; see [`MSO_LIVE_EXPORT_SAFETY_2026-10-28.md`](MSO_LIVE_EXPORT_SAFETY_2026-10-28.md).
+
+**Prior bounded capture work:** `CAP-M1` conservatively preflights the whole MSO file before crop/resample and exports only to a new destination. The synthetic capture section passed **396/0** (47 CAP-M1 assertions; 162 cases skipped), extracted handlers **24/0**, Linux alias/race audit **47/0** and non-WPF net472 compilation; no Windows/WPF/board result is implied. The prior `CAP-M1` short test in [`TEST_QUEUE.md`](TEST_QUEUE.md) has not been reported; CAP-M3 is current. The earlier unsafe multi-burst export is conservatively blocked; same-generation snapshots and numeric validation for other consumers remain open. See [`MSO_FILE_INTEGRITY_2026-10-28.md`](MSO_FILE_INTEGRITY_2026-10-28.md).
 
 **Prior bounded capture work:** `CAP-A1` adds a whole-file conservative integrity preflight to the Eye and Measurement direct file-open paths and keeps Eye file data separate from demo/live buffers. The synthetic capture section passed **349/0** (162 cases skipped; 33 CAP-A1 checks), extracted handlers with fake controls **38/0**, Core mutations **12/12**, handler mutations **10/10**, static mutations **12/12**, and non-WPF net472 compilation; these are not Windows/WPF/board acceptance. `CAP-A1` in [`TEST_QUEUE.md`](TEST_QUEUE.md) was the previous short Windows command and has not been reported. The separate MSO file guard is now CAP-M1; Live and seam-aware analysis remain open; missing reports do not prove continuity.
 
@@ -9004,3 +9006,38 @@ seam-aware consumers and same-generation Live snapshots. Independently protect
 MSO unit/non-finite/overflow handling. Preserve 16-lane storage, current
 H-only board profile, SciChart, and the phase 1–4 acceptance gate. Ask only for
 the current round's short test; CAP-M1's Windows result was not reported.
+
+---
+
+## Session CAP-M3 — 2026-10-28 — bounded MSO file numeric safety
+
+**Change.** A dedicated MSO loader validates selected v2/v3 analog descriptor
+types before generic fallbacks can erase malformed `unit` or `probe_scale`;
+missing legacy keys still default to V/1. The converter requires exact V, scans
+all samples of the selected channels before cropping, applies actual scale,
+refuses non-finite and zero-underflow results, then validates the aligned output
+and a conservative RMS magnitude bound. Shared interpolation and synthetic
+comparator midpoint handle finite extreme endpoints without overflow. The source
+file and the input model are not modified. Other consumers and Live inputs do not
+inherit these file-only guards.
+
+**Evidence.** Synthetic capture **546/0**, with 84 CAP-M3 assertions and 162
+skipped cases; baseline **15/69** with a test adapter mapping the new loader name
+to the old loader; actual handlers with fake controls **62/0**, baseline **54/8**.
+Selected converter/alignment mutations **20/20**, loader **10/10**, handler
+loader **1/1**, static **34/34**; injected post-alignment NaN rejected. Independent
+synthetic Live oracle **25007 endpoint pairs / 40008 interpolation samples**
+(max 2 ULP), and 800 ordinary cases bit-exact against baseline. net472 reference
+compilation **272/15/4/1**, runner and stub compile; SDK **29/29** and safety
+**2/2**. The sequential static CLI was deliberately stopped pre-final at **201/0**
+of 479; a full static pass is not claimed. None is Windows/WPF/board acceptance.
+The focused runner fails closed without registration; three parallel runs left a
+temp sentinel intact. The user has not reported Windows results for CAP-M2/M3.
+
+**Known open issue.** A synthetic file with both sample rates `double.Epsilon`
+remains accepted while sample and word index 1 become 0 instead of 1; rate/time
+arithmetic needs its own guard and oracle. Header integrity, other consumers,
+Live same-generation snapshotting and genuine seam-aware processing also remain
+open. Keep the original capture, 16-lane software and current H-only board; phases
+1–4 remain unaccepted, SciChart stays, phase 5 has not started and high-speed SPI
+is delegated. The only current user test is CAP-M3 in `TEST_QUEUE.md`.

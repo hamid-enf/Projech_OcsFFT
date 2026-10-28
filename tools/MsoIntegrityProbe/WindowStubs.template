@@ -1,9 +1,12 @@
 // Actual MSO open/save handlers compiled into fake controls/dialogs against
 // real Core. This is not a WPF or Windows build, nor a hardware test.
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Text;
+using Enf.OcsFFT.Core;
 using System.Windows;
 using Microsoft.Win32;
 using Enf.OcsFFT.Core.Capture;
@@ -154,6 +157,21 @@ internal static class Program
         cap.Digital.Add(Group("LA_A"));
         return cap;
     }
+    private static void InvalidDescriptor(string original, string path, string field)
+    {
+        byte[] bytes = File.ReadAllBytes(original);
+        int offset = CaptureFile.Magic.Length + 4;
+        int length = BitConverter.ToInt32(bytes, CaptureFile.Magic.Length);
+        var header = (IDictionary<string, object>)Json.Read(Encoding.UTF8.GetString(bytes, offset, length));
+        ((IDictionary<string, object>)((IList)header["analog"])[0])[field] = null;
+        byte[] json = new UTF8Encoding(false).GetBytes(Json.Write(header));
+        using (var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write))
+        {
+            byte[] magic = Encoding.ASCII.GetBytes(CaptureFile.Magic), size = BitConverter.GetBytes(json.Length);
+            output.Write(magic, 0, magic.Length); output.Write(size, 0, size.Length); output.Write(json, 0, json.Length);
+            output.Write(bytes, offset + length, bytes.Length - offset - length);
+        }
+    }
     private static bool Previous(MsoStub window, MixedCapture capture, string path, string note, int renders)
     {
         return object.ReferenceEquals(window._capture, capture) && object.ReferenceEquals(window._openedEnfcapView, capture)
@@ -196,6 +214,22 @@ internal static class Program
             string ratesPath = Path.Combine(root, "rates.enfcap"); CaptureFile.SaveUnified(ratesPath, rates);
             UnifiedCapture wide = Mixed(); wide.Digital[0].LaneCount = 32;
             string widePath = Path.Combine(root, "wide.enfcap"); CaptureFile.SaveUnified(widePath, wide);
+            UnifiedCapture unit = Mixed(); unit.Analog[1].Unit = "mV";
+            string unitPath = Path.Combine(root, "unit.enfcap"); CaptureFile.SaveUnified(unitPath, unit);
+            UnifiedCapture nonfinite = Mixed(); nonfinite.Analog[0].Samples[31] = double.NaN;
+            string nonfinitePath = Path.Combine(root, "nonfinite.enfcap"); CaptureFile.SaveUnified(nonfinitePath, nonfinite);
+            UnifiedCapture overflow = Mixed(); overflow.Analog[0].Samples[31] = double.MaxValue; overflow.Analog[0].ProbeScale = 2.0;
+            string overflowPath = Path.Combine(root, "overflow.enfcap"); CaptureFile.SaveUnified(overflowPath, overflow);
+            UnifiedCapture underflow = Mixed(); underflow.Analog[0].Samples[31] = double.Epsilon; underflow.Analog[0].ProbeScale = 0.5;
+            string underflowPath = Path.Combine(root, "underflow.enfcap"); CaptureFile.SaveUnified(underflowPath, underflow);
+            UnifiedCapture magnitude = Mixed(); magnitude.Analog[0].Samples[2] = 1e200;
+            string magnitudePath = Path.Combine(root, "magnitude.enfcap"); CaptureFile.SaveUnified(magnitudePath, magnitude);
+            string ordinaryPath = Path.Combine(root, "ordinary.enfcap"); CaptureFile.SaveUnified(ordinaryPath, Mixed());
+            string malformedUnitPath = Path.Combine(root, "malformed-unit.enfcap"); InvalidDescriptor(ordinaryPath, malformedUnitPath, "unit");
+            string malformedScalePath = Path.Combine(root, "malformed-scale.enfcap"); InvalidDescriptor(ordinaryPath, malformedScalePath, "probe_scale");
+            UnifiedCapture near = Mixed(); near.Analog[0].ProbeScale = 1.0 + 5e-13;
+            for (int i = 0; i < near.Analog[0].Samples.Length; i++) near.Analog[0].Samples[i] = 1e12;
+            string nearPath = Path.Combine(root, "near-unity.enfcap"); CaptureFile.SaveUnified(nearPath, near);
             string corrupt = Path.Combine(root, "corrupt.enfcap"); byte[] damaged = File.ReadAllBytes(digitalPath);
             damaged[damaged.Length - 1] ^= 1; File.WriteAllBytes(corrupt, damaged);
             byte[] analogBytes = File.ReadAllBytes(analog), gapBytes = File.ReadAllBytes(gapPath);
@@ -225,6 +259,26 @@ internal static class Program
             w.Open(widePath);
             Check(Previous(w, prior, priorPath, priorNote, count) && Contains(MessageBox.LastText, "lane"),
                 "a first digital group wider than the view is not narrowed silently");
+            string[] numericFiles = { unitPath, nonfinitePath, overflowPath, underflowPath, malformedUnitPath, malformedScalePath, magnitudePath };
+            string[] numericReasons = { "unit", "finite", "scale", "underflow", "unit", "probe_scale", "magnitude" };
+            for (int i = 0; i < numericFiles.Length; i++)
+            {
+                byte[] bytes = File.ReadAllBytes(numericFiles[i]);
+                MsoStub numericWindow = Ready(analog);
+                MixedCapture numericPrior = numericWindow._capture;
+                string numericPriorPath = numericWindow._openedEnfcapPath, numericPriorNote = numericWindow._sourceNote;
+                int numericPriorCount = numericWindow.RenderCount;
+                numericWindow.Open(numericFiles[i]);
+                Check(Previous(numericWindow, numericPrior, numericPriorPath, numericPriorNote, numericPriorCount)
+                    && Contains(MessageBox.LastText, numericReasons[i])
+                    && Contains(MessageBox.LastText, "previous view")
+                    && Same(bytes, File.ReadAllBytes(numericFiles[i])),
+                    "CAP-M3: numeric refusal preserves the previous view and source " + i);
+            }
+            MsoStub numericNear = new MsoStub(); numericNear.Open(nearPath);
+            Check(numericNear._capture != null && numericNear._capture.Analog[0][0] == 1e12 * near.Analog[0].ProbeScale
+                && numericNear._capture.Analog[0][0] != 1e12,
+                "CAP-M3: near-unity probe scale reaches the actual open handler");
             w.Open(corrupt);
             Check(Previous(w, prior, priorPath, priorNote, count) && Contains(MessageBox.LastText, "checksum"),
                 "payload checksum failure leaves the previous view intact");
@@ -381,8 +435,8 @@ internal static class Program
                 && singleRead.Digital[0].Words[7] == 0x8001u && Same(digitalBytes, File.ReadAllBytes(digitalPath)),
                 "CAP-M2: stable single-burst view still exports and preserves D15 and the source");
 
-            Console.WriteLine("CAP-M1/M2 window stubs: {0} passed, {1} failed (not WPF/Windows).", passed, failed);
-            return failed == 0 && passed >= 54 ? 0 : 1;
+            Console.WriteLine("CAP-M1/M2/M3 window stubs: {0} passed, {1} failed (not WPF/Windows).", passed, failed);
+            return failed == 0 && passed >= 62 ? 0 : 1;
         }
         catch (Exception ex) { Console.Error.WriteLine("CAP-M1 window stub error: " + ex); return 1; }
         finally

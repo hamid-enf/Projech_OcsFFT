@@ -31,6 +31,21 @@ DEFAULT_ROOT = os.path.dirname(HERE)
 
 # (round, what the marker proves, path, needle that must be PRESENT, needle that must be ABSENT)
 MARKERS = [
+    ("CAP-M3", "MSO file open checks selected descriptor types before conversion",
+     "OcsFFT_Solution/src/OcsFFT.App/Views/MixedSignalWindow.xaml.cs",
+     "CaptureFile.LoadUnifiedForMixedCapture(dlg.FileName)", None),
+    ("CAP-M3", "MSO-only loader validates selected unit and probe scale metadata",
+     "OcsFFT_Solution/src/OcsFFT.Core/Capture/CaptureFile.Unified.cs",
+     "ValidateMsoAnalogDescriptor(entry);", None),
+    ("CAP-M3", "MSO rejects displayed analog units other than V",
+     "OcsFFT_Solution/src/OcsFFT.Core/Signals/MixedCapture.cs",
+     'string.Equals(unified.Analog[c].Unit, "V", StringComparison.Ordinal)', None),
+    ("CAP-M3", "MSO validates and applies the real analog probe scale",
+     "OcsFFT_Solution/src/OcsFFT.Core/Signals/MixedCapture.cs",
+     "analog[c] = MsoVoltSamples(unified.Analog[c]);", None),
+    ("CAP-M3", "the focused MSO numeric checks are registered",
+     "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTest.cs",
+     "MsoNumericIntegrityTests.Run", None),
     ("CAP-M2", "MSO multi-burst and in-flight export refusal is wired",
      "OcsFFT_Solution/src/OcsFFT.App/Views/MixedSignalWindow.xaml.cs",
      "if (!CanExportMsoView(candidate)) return;", None),

@@ -152,7 +152,12 @@ namespace Enf.OcsFFT.Core.Signals
                     {
                         double v0 = analogChannels[c][aIdx];
                         double v1 = analogChannels[c][aNext];
-                        alignedAnalog[c][i] = v0 + (v1 - v0) * frac;
+                        double delta = v1 - v0;
+                        // Finite opposite-sign endpoints can have an infinite
+                        // difference. The convex form cannot overflow its sum.
+                        alignedAnalog[c][i] = double.IsInfinity(delta)
+                            ? v0 * (1.0 - frac) + v1 * frac
+                            : v0 + delta * frac;
                     }
 
                     int dIdx = (int)Math.Floor(t * digitalSampleRateHz);
@@ -191,7 +196,7 @@ namespace Enf.OcsFFT.Core.Signals
                         if (v < lo) lo = v;
                         if (v > hi) hi = v;
                     }
-                    mids[c] = 0.5 * (lo + hi);
+                    mids[c] = ComparatorMidpoint(lo, hi);
                 }
                 var compWords = new uint[n];
                 for (int i = 0; i < n; i++)
@@ -227,8 +232,48 @@ namespace Enf.OcsFFT.Core.Signals
             return new MixedCapture(monAnalog, dSlice, digitalSampleRateHz, dLanes);
         }
 
+        // Midpoint for the synthetic analog-only comparator. Keep the
+        // original arithmetic for ordinary values; only split the sum when
+        // it overflows. If rounding lands on a distinct lower endpoint,
+        // use the upper one: no representable double lies between them.
+        private static double ComparatorMidpoint(double lo, double hi)
+        {
+            double sum = lo + hi;
+            double mid = double.IsInfinity(sum) ? lo * 0.5 + hi * 0.5 : 0.5 * sum;
+            return lo < hi && mid == lo ? hi : mid;
+        }
+
+        private static bool IsFinite(double value)
+        {
+            return !double.IsNaN(value) && !double.IsInfinity(value);
+        }
+
+        private static double[] MsoVoltSamples(Enf.OcsFFT.Core.Capture.AnalogChannel channel)
+        {
+            double[] samples = channel.Samples;
+            double scale = channel.ProbeScale; // validated positive and finite by the caller
+            double[] volts = scale == 1.0 ? samples : new double[samples.Length];
+            for (int i = 0; i < samples.Length; i++)
+            {
+                double raw = samples[i];
+                if (!IsFinite(raw))
+                    throw new System.IO.InvalidDataException("MSO cannot display non-finite analog samples; keep the original capture.");
+                if (scale != 1.0)
+                {
+                    double value = raw * scale;
+                    if (!IsFinite(value))
+                        throw new System.IO.InvalidDataException("MSO probe scale overflows an analog sample; keep the original capture.");
+                    if (raw != 0.0 && value == 0.0)
+                        throw new System.IO.InvalidDataException("MSO probe scale causes analog sample underflow to zero; keep the original capture.");
+                    volts[i] = value;
+                }
+            }
+            return volts;
+        }
+
         /// <summary>Build an aligned derived view from a stable unified capture.
-        /// The file caller must use the checksum-verifying loader first. Known
+        /// The file caller must first use LoadUnifiedForMixedCapture, which
+        /// verifies payload checksum and selected descriptor types. Known
         /// integrity that this one-clock view cannot represent is refused for
         /// the entire capture, including groups not selected for display.
         /// Unreported loss and synchronization remain unverified.</summary>
@@ -245,27 +290,24 @@ namespace Enf.OcsFFT.Core.Signals
             }
             if (unified.Digital.Count > 0 && unified.Digital[0].LaneCount > MaxLanes)
                 throw new NotSupportedException("The first digital group has more lanes than this MSO view supports; keep the original capture.");
+            // MSO labels and re-exports these channels as V. Reject any
+            // other effective unit rather than silently relabelling it.
+            for (int c = 0; c < displayedAnalog; c++)
+            {
+                if (!string.Equals(unified.Analog[c].Unit, "V", StringComparison.Ordinal))
+                    throw new NotSupportedException("MSO supports analog unit V only; keep the original capture.");
+            }
             double[][] analog = null;
             double analogFs = 0.0;
-            if (unified.Analog != null && unified.Analog.Count > 0)
+            if (displayedAnalog > 0)
             {
-                int count = Math.Min(MaxAnalogChannels, unified.Analog.Count);
-                analog = new double[count][];
+                analog = new double[displayedAnalog][];
                 analogFs = unified.Analog[0].SampleRateHz;
-                for (int c = 0; c < count; c++)
+                for (int c = 0; c < displayedAnalog; c++)
                 {
-                    Enf.OcsFFT.Core.Capture.AnalogChannel ch = unified.Analog[c];
-                    double scale = ch.ProbeScale == 0.0 ? 1.0 : ch.ProbeScale;
-                    if (Math.Abs(scale - 1.0) < 1e-12)
-                    {
-                        analog[c] = ch.Samples;
-                    }
-                    else
-                    {
-                        var scaled = new double[ch.Samples.Length];
-                        for (int i = 0; i < scaled.Length; i++) scaled[i] = ch.Samples[i] * scale;
-                        analog[c] = scaled;
-                    }
+                    // Check the entire selected source before any display crop.
+                    // Apply ProbeScale even when it is merely close to 1.
+                    analog[c] = MsoVoltSamples(unified.Analog[c]);
                 }
             }
 
@@ -281,6 +323,21 @@ namespace Enf.OcsFFT.Core.Signals
             }
 
             MixedCapture aligned = AlignStreams(analog, analogFs, words, digitalFs, lanes, maxSamples, out note);
+            // The existing correlation report sums up to SampleCount squared
+            // voltages. A half-sqrt bound leaves a factor-four margin for that
+            // sum, and is intentionally conservative for every displayed row.
+            double safeMagnitude = 0.5 * Math.Sqrt(double.MaxValue / aligned.SampleCount);
+            for (int c = 0; c < aligned.AnalogChannelCount; c++)
+            {
+                for (int i = 0; i < aligned.Analog[c].Length; i++)
+                {
+                    double alignedValue = aligned.Analog[c][i];
+                    if (!IsFinite(alignedValue))
+                        throw new System.IO.InvalidDataException("MSO alignment produced a non-finite analog sample; keep the original capture.");
+                    if (alignedValue > safeMagnitude || alignedValue < -safeMagnitude)
+                        throw new System.IO.InvalidDataException("MSO analog magnitude is outside the safe RMS range; keep the original capture.");
+                }
+            }
             if (analog != null && (analog.Length > 1 || words != null))
                 note += " [relative timing assumed; synchronization unverified]";
             if (string.Equals(unified.SourceType, "mso/aligned-view", StringComparison.Ordinal))

@@ -2869,7 +2869,7 @@ namespace Enf.OcsFFT.App.Views
             bool fileApplied = false;
             try
             {
-                UnifiedCapture unified = CaptureFile.LoadUnified(dlg.FileName);
+                UnifiedCapture unified = CaptureFile.LoadUnifiedForMixedCapture(dlg.FileName);
                 double fileFs = 48000.0;
                 if (unified.Digital != null && unified.Digital.Count > 0 && unified.Digital[0].SampleRateHz > 0)
                     fileFs = unified.Digital[0].SampleRateHz;

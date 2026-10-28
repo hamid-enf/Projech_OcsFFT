@@ -211,6 +211,30 @@ namespace Enf.OcsFFT.Core.Capture
         /// </summary>
         public static UnifiedCapture LoadUnified(string path)
         {
+            return LoadUnifiedCore(path, false);
+        }
+
+        /// <summary>Load for the MSO file view, also refusing malformed unit
+        /// or probe-scale descriptor types on the analog channels it displays.
+        /// Missing legacy fields still default to V and 1; header integrity is
+        /// not authenticated. Other consumers retain LoadUnified behavior.</summary>
+        public static UnifiedCapture LoadUnifiedForMixedCapture(string path)
+        {
+            return LoadUnifiedCore(path, true);
+        }
+
+        private static void ValidateMsoAnalogDescriptor(IDictionary<string, object> entry)
+        {
+            object value;
+            if (entry.TryGetValue("unit", out value) && !(value is string))
+                throw Corrupt("MSO analog unit must be a string when present; keep the original capture");
+            if (entry.TryGetValue("probe_scale", out value)
+                && !(value is int || value is long || value is double || value is decimal))
+                throw Corrupt("MSO analog probe_scale must be a number when present; keep the original capture");
+        }
+
+        private static UnifiedCapture LoadUnifiedCore(string path, bool strictMsoAnalogDescriptors)
+        {
             if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
             byte[] all = File.ReadAllBytes(path);
 
@@ -302,6 +326,8 @@ namespace Enf.OcsFFT.Core.Capture
                 {
                     var entry = item as IDictionary<string, object>;
                     if (entry == null) throw Corrupt("analog channel descriptor is not an object");
+                    if (strictMsoAnalogDescriptors && analogEntries.Count < Enf.OcsFFT.Core.Signals.MixedCapture.MaxAnalogChannels)
+                        ValidateMsoAnalogDescriptor(entry);
                     int count = segmented ? CaptureSegments.RequiredSampleCount(entry, "sample_count")
                         : Dicts.AsInt(entry, "sample_count", -1);
                     if (count < 0) throw Corrupt("analog channel declares a negative sample count");

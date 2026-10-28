@@ -5,6 +5,17 @@ concern synthetic/file replay and metadata; they do not establish that a real
 board or transport reports every acquisition loss. Keep SciChart until the
 phase gate is actually met.
 
+## CAP-M3 follow-up: bounded MSO numerical checks
+
+The MSO file path validates selected descriptor types, exact effective V units,
+source/scaled finiteness and zero-underflow, and a conservative aligned RMS
+magnitude bound. Missing legacy descriptors still default to V/1; unselected
+channels, other consumers and Live input integrity are not covered. Synthetic
+Capture **546/0** with 84 CAP-M3 checks and 162 skipped cases and fake-window
+handlers **62/0** are not Windows/WPF/board evidence. An extreme-rate time-grid
+failure remains reproducible; see [`MSO_FILE_NUMERIC_SAFETY_2026-10-28.md`](MSO_FILE_NUMERIC_SAFETY_2026-10-28.md).
+The current one-command test is [`CAP-M3`](TEST_QUEUE.md).
+
 ## CAP-M2 follow-up: conservative MSO export refusal
 
 New aligned MSO export is blocked for a nonzero multi-burst attempt marker,
@@ -15,7 +26,7 @@ CAP-M2 checks, 162 cases skipped) and fake-window handlers **54/0** are not
 Windows/WPF/board validation. The previous handler was **33/21** under the
 same fake controls. An old-handler fixture confirmed that flattened legacy
 exports can still be accepted despite a warning in `Notes`; the note is not a
-machine ledger. Current test and details: [`TEST_QUEUE.md`](TEST_QUEUE.md),
+machine ledger. Previous test and details: [`TEST_QUEUE.md`](TEST_QUEUE.md),
 [`MSO_LIVE_EXPORT_SAFETY_2026-10-28.md`](MSO_LIVE_EXPORT_SAFETY_2026-10-28.md).
 
 ## CAP-M1 follow-up: conservative MSO file refusal
