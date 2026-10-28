@@ -339,6 +339,7 @@ namespace Enf.OcsFFT.Core
             RunCase("The XMODEM file transfer over the console (C4/E4.7)", XmodemTests.Run);
             Area("Capture & session");
             RunCase("Capture", CaptureTests.Run);
+            RunCase("Analog capture gap metadata", CaptureGapLedgerTests.Run);
             RunCase("CaptureRecorder", CaptureRecorderTests.Run);
             RunCase("Data/unified capture v2", UnifiedCaptureTests.Run);
             RunCase("Data/event database (E1.2)", EventDatabaseTests.Run);

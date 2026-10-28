@@ -9584,20 +9584,22 @@ namespace Enf.OcsFFT.Core
                     "gaps=" + r27BeltL.Gaps.Length + " total=" + r27BeltL.GapsTotalMissing);
 
                 string r27j = Path.Combine(dir, "r27-bad.enfcap");
-                CaptureFile.Save(r27j, new CaptureData
-                {
-                    SampleRateHz = 1000.0,
-                    Samples = new double[100],
-                    SourceType = "hand",
-                    SourceParams = new Dictionary<string, object>
-                    {
-                        { "gaps", new List<object> { new long[] { 20, 5 }, new long[] { 12, 5 } } },   // the file counter ran backwards: 12 after 20
-                        { "gaps_total_missing", 10L }
-                    }
-                });
                 SelfTest.CheckThrows<InvalidDataException>(
-                    delegate { CaptureFile.Load(r27j); },
-                    "R27 the reader's law: a backwards ledger (index 12 after 20 — the file's own counter never runs backwards) is CORRUPT — a file that misnames its own holes never loads as truth");
+                    delegate
+                    {
+                        CaptureFile.Save(r27j, new CaptureData
+                        {
+                            SampleRateHz = 1000.0,
+                            Samples = new double[100],
+                            SourceType = "hand",
+                            SourceParams = new Dictionary<string, object>
+                            {
+                                { "gaps", new List<object> { new long[] { 20, 5 }, new long[] { 12, 5 } } },
+                                { "gaps_total_missing", 10L }
+                            }
+                        });
+                    },
+                    "R27 the writer's law: a backwards ledger is refused before writing; the independent header-fixture tests also reject it on read");
 
                 // ----------------------------------------------------------
                 // R22/V2 S7-02: the lazy trigger-scan engine. The big-file

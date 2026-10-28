@@ -15,6 +15,77 @@ The current STM32 LA exposes only D0..D6 (PH8, PH9, PH11..PH15); PH10 is PWM and
 
 Legacy `.enfla` data of unknown provenance is retained as received and saved with unknown/displayed provenance; it cannot be recovered as original raw data. Newly chosen display filters can be applied while viewing it, but their post-reload reconstruction is not guaranteed for unknown-provenance input. CSV/VCD are selected-display exports, not lossless substitutes for the original session and not carriers of seam durations.
 
+## `.enfcap` v1 analog: reported gaps and integrity (2026-10-28)
+
+The optional `source_params.gaps` list uses `[retained_index, missing_count]`
+pairs in the file's own sample grid. Indices are nondecreasing and in
+`[0, sample_count]`; each missing count is positive. Equal indices are
+allowed, and an index is **not** advanced by the missing count. Totals and
+sums must fit nonnegative signed Int64. An untruncated total must equal the
+sum; a truncated total must be at least that sum. A truncated ledger requires
+an explicit total and list, including `gaps: []` when no positions were
+retained. Nonzero loss or truncation without a list is refused. A legacy file
+with no ledger remains readable, but absence is **not proof of continuity**.
+
+Gap indices and missing counts must be JSON integer literals; the total may
+also be a decimal integer string. Flags (`gaps_truncated`, `interrupted`)
+accept booleans, integer 0/1 or strings `true`/`false`/`0`/`1`, ignoring
+case and surrounding string whitespace. Floating literals, **even `1.0`**,
+are refused for these fields because a JSON parser can round a fractional
+value to an apparent integer. This intentionally tightens compatibility with
+nonstandard old files that used floating encodings or inconsistent metadata:
+keep the original and resolve such files explicitly; do not silently round,
+drop the ledger, or rehash them as clean. No claim is made that every older
+nonstandard capture will still open.
+
+V1 `Save` validates before touching its temp/destination, preserves typed-only
+loss data and an interrupted flag, and refuses conflicting raw/typed ledgers
+or checksum-unverified `Recovered` samples. An ordinal copy canonicalizes
+reserved names recognized by a case-insensitive source dictionary; the caller
+is not mutated. The 1 MiB header limit is inclusive. If `DeepRecorder`'s
+reported gap total would overflow Int64, it refuses that gap and subsequent
+appends, and closes the previously accepted prefix as interrupted; it does
+not invent a representable count for the refused gap.
+
+C# `Load` verifies the declared payload prefix; a trailing tail is ignored and
+marks interruption. `ReadHeader` validates structure and ledger **without
+reading or verifying the payload**. The Scope lazy path (>4,000,000 samples)
+now reports this for interrupted and ordinary files; full-load interruption
+reports the verified payload separately. The Python SDK verifies the whole
+payload and requires exact length, so it refuses a trailing checkpoint tail;
+it does not implement C#'s opt-in unverified-placeholder recovery. Both SDK
+v1 entry points expose typed gaps, total, truncation and interruption, and the
+CLI warns that gap duration is not reconstructed. Their time axes still use
+only retained samples.
+
+**C# v1/unified bridge is limited, not lossless.** For an unchanged in-memory
+single-channel wrapper, `HasV1AnalogOrigin`, `V1Interrupted`, `V1Recovered`,
+`V1HasReportedLoss` and `V1Provenance` expose the original v1 state and
+`ToAnalog` carries the flags and provenance back. When reported loss, one of
+those flags, or provenance is present, a changed channel or sample-array
+identity, changed rate, or added channel/digital group is refused rather than
+guessing its owner. Since v2/v3 do not assign v1 gaps to an analog channel or
+persist those v1 flags and provenance, `SaveUnified` refuses a v1 wrapper with
+any of them before touching the destination; keep the original v1 file. The
+original loss indication is sticky, and changed raw gap metadata is rechecked
+before projection or save; this is not an atomic snapshot under concurrent
+mutation. Arrays are shared and immutable only by convention, so in-place
+sample mutation cannot be detected by the identity guard.
+
+The v1 gap declaration is retained as raw `SourceParams` in the bridge, but
+`ToAnalog` still does not populate typed gaps. Welch rejects a raw/typed
+mismatch rather than crossing a known seam; other consumers are not thereby
+proven safe. V2/v3 do not assign that raw list to an analog channel, so do not
+use this bridge as a lossless gap editor or infer ownership for multi-channel
+captures. Full typed bridge ownership/persistence and affected consumers
+remain open.
+
+The v1 checksum covers payload bytes **only**, not the header. In particular,
+removing an entire ledger without changing payload/checksum is undetectable;
+FNV is not authentication and neither telemetry nor a clean-looking file
+proves physical losslessness. See the synthetic evidence and open issues in
+[`CAPTURE_GAP_LEDGER_2026-10-28.md`](CAPTURE_GAP_LEDGER_2026-10-28.md).
+
 ## `.enfcap` unified capture
 
 * Schema 1 is the original analog capture; schema 2 is a unified analog and/or

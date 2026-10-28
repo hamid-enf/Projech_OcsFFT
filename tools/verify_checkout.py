@@ -31,6 +31,15 @@ DEFAULT_ROOT = os.path.dirname(HERE)
 
 # (round, what the marker proves, path, needle that must be PRESENT, needle that must be ABSENT)
 MARKERS = [
+    ("CAP-G1", "v1 gap sums reject Int64 overflow",
+     "OcsFFT_Solution/src/OcsFFT.Core/Capture/CaptureFile.cs",
+     "if (missing > long.MaxValue - sum)", None),
+    ("CAP-G1", "unified v1 integrity preflight refuses unrepresentable state",
+     "OcsFFT_Solution/src/OcsFFT.Core/Capture/CaptureFile.Unified.cs",
+     "if (capture.HasUnserializableV1Integrity)", None),
+    ("CAP-G1", "lazy Scope opens explicitly say checksum is unverified",
+     "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
+     "Opened the recording header only; payload checksum not verified.", None),
     ("S1P", "the derived one-port S11 formatter exists",
      "OcsFFT_Solution/src/OcsFFT.Core/Signals/TouchstoneOnePort.cs",
      "public static class TouchstoneOnePort", None),

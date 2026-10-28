@@ -175,6 +175,114 @@ class Honesty(unittest.TestCase):
             enf.read_capture(self.path(data[:-4]))
 
 
+class AnalogGapMetadata(unittest.TestCase):
+    """Schema-1 loss declarations are validated, preserved raw and exposed typed."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.target = os.path.join(self.tmp.name, "gaps.enfcap")
+
+    def path_with_source(self, source, header_extra=None):
+        raw = write_enfcap([0.0] * 8, 1000.0)
+        length = struct.unpack_from("<i", raw, 7)[0]
+        header = json.loads(raw[11:11 + length])
+        header["source_params"] = source
+        if header_extra is not None:
+            header.update(header_extra)
+        blob = json.dumps(header).encode("utf-8")
+        with open(self.target, "wb") as handle:
+            handle.write(b"ENFCAP1" + struct.pack("<i", len(blob)) + blob + raw[11 + length:])
+        return self.target
+
+    def test_valid_and_legacy_metadata_remain_available(self):
+        cases = [
+            (None, {}),
+            ({"gaps": None, "gaps_total_missing": 0, "gaps_truncated": False},
+             {"gaps": None, "gaps_total_missing": 0, "gaps_truncated": False}),
+            ({"gaps": [[0, 1], [2, 3], [2, 1], [8, 2]], "gaps_total_missing": "7"},
+             {"gaps": [[0, 1], [2, 3], [2, 1], [8, 2]], "gaps_total_missing": "7"}),
+            ({"gaps": [], "gaps_total_missing": 5, "gaps_truncated": True},
+             {"gaps": [], "gaps_total_missing": 5, "gaps_truncated": True}),
+        ]
+        for source, expected in cases:
+            with self.subTest(source=source):
+                path = self.path_with_source(source)
+                self.assertEqual(enf.read_capture(path).source_params, expected)
+                self.assertEqual(enf.read_unified(path).source_params, expected)
+
+    def test_typed_v1_metadata_and_interrupted_prefix(self):
+        source = {"gaps": [[0, 1], [2, 3], [8, 2]], "gaps_total_missing": 6}
+        for flag in (True, "true", 1):
+            with self.subTest(flag=flag):
+                path = self.path_with_source(source, {"interrupted": flag})
+                capture = enf.read_capture(path)
+                unified = enf.read_unified(path)
+                self.assertEqual(capture.gaps, ((0, 1), (2, 3), (8, 2)))
+                self.assertEqual(capture.gaps_total_missing, 6)
+                self.assertFalse(capture.gaps_truncated)
+                self.assertTrue(capture.interrupted)
+                self.assertEqual(unified.v1_gaps, capture.gaps)
+                self.assertEqual(unified.v1_gaps_total_missing, 6)
+                self.assertFalse(unified.v1_gaps_truncated)
+                self.assertTrue(unified.interrupted)
+                # Both time APIs remain on the retained grid, not wall time.
+                self.assertEqual(capture.duration, 8 / 1000.0)
+        for flag in (None, "maybe", 2, 0.0, 1.0):
+            with self.subTest(invalid_flag=flag):
+                path = self.path_with_source({}, {"interrupted": flag})
+                for reader in (enf.read_capture, enf.read_unified):
+                    with self.assertRaises(enf.EnfFormatError):
+                        reader(path)
+
+    def test_cli_warns_about_v1_gaps_and_interruption(self):
+        import contextlib
+        import io
+        from enf.__main__ import describe
+        path = self.path_with_source({"gaps": [[2, 3]], "gaps_total_missing": 3},
+                                     {"interrupted": True})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(describe(path), 0)
+        text = out.getvalue()
+        self.assertIn("interrupted", text)
+        self.assertIn("retained samples", text)
+        self.assertIn("header not covered", text)
+
+    def test_inconsistent_metadata_is_refused_with_valid_payload_hash(self):
+        limit = 2 ** 63 - 1
+        cases = {
+            "orphan total": {"gaps_total_missing": 5},
+            "null list with total": {"gaps": None, "gaps_total_missing": 5},
+            "orphan truncation": {"gaps_truncated": True},
+            "ambiguous truncation": {"gaps": [], "gaps_truncated": "maybe"},
+            "null flag": {"gaps_truncated": None},
+            "non-object parameters": [1, 2],
+            "non-list ledger": {"gaps": {}},
+            "fractional index": {"gaps": [[1.5, 1]], "gaps_total_missing": 1},
+            "floating integer index": {"gaps": [[1.0, 1]], "gaps_total_missing": 1},
+            "fractional missing": {"gaps": [[1, 1.5]], "gaps_total_missing": 1},
+            "floating integer total": {"gaps": [[1, 1]], "gaps_total_missing": 1.0},
+            "floating false flag": {"gaps": [], "gaps_truncated": 0.0},
+            "outside grid": {"gaps": [[9, 1]], "gaps_total_missing": 1},
+            "descending": {"gaps": [[3, 1], [2, 1]], "gaps_total_missing": 2},
+            "missing total": {"gaps": [[1, 1]]},
+            "boolean total": {"gaps": [], "gaps_total_missing": False},
+            "fractional total": {"gaps": [[1, 1]], "gaps_total_missing": 1.5},
+            "unparseable total": {"gaps": [], "gaps_total_missing": "bad"},
+            "truncated below sum": {"gaps": [[1, 2]], "gaps_total_missing": 1,
+                                    "gaps_truncated": "true"},
+            "overflow": {"gaps": [[1, limit], [1, limit], [2, 2]],
+                         "gaps_total_missing": 0},
+        }
+        for name, source in cases.items():
+            with self.subTest(name=name):
+                path = self.path_with_source(source)
+                for reader in (enf.read_capture, enf.read_unified):
+                    with self.assertRaises(enf.EnfFormatError, msg=name + " / " + reader.__name__):
+                        reader(path)
+
+
 class OptionalNumpy(unittest.TestCase):
     """numpy helpers — skipped gracefully when numpy is absent."""
 
@@ -420,6 +528,11 @@ class UnifiedV2Tests(unittest.TestCase):
         ))
         rc = cli.main([p])
         self.assertEqual(rc, 0)
+        unified = enf.read_unified(p)
+        self.assertIsNone(unified.v1_gaps)
+        self.assertIsNone(unified.v1_gaps_total_missing)
+        self.assertIsNone(unified.v1_gaps_truncated)
+        self.assertIsNone(unified.interrupted)
 
 
 if __name__ == "__main__":

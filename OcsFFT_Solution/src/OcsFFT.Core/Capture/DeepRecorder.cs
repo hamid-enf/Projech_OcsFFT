@@ -129,6 +129,9 @@ namespace Enf.OcsFFT.Core.Capture
         private readonly List<long[]> _gaps = new List<long[]>();
         private long _gapMissingAll;
         private bool _gapsTruncated;
+        // After a loss count can no longer be represented, keep the prefix
+        // but never append a post-gap chunk as if it were continuous.
+        private bool _gapLedgerOverflowed;
         private FileStream _stream;
         private bool _closed;
 
@@ -221,6 +224,7 @@ namespace Enf.OcsFFT.Core.Capture
             lock (_gate)
             {
                 if (_closed || _stream == null) throw new ObjectDisposedException("DeepRecorder");
+                if (_gapLedgerOverflowed) throw new InvalidOperationException("The gap total overflowed; this recording can only be finalized as an interrupted prefix.");
                 if (samples == null) throw new ArgumentNullException("samples");
                 if (samples.Length == 0) return;
                 if (_samplesWritten + samples.Length > CaptureFile.MaxSamples)
@@ -257,15 +261,24 @@ namespace Enf.OcsFFT.Core.Capture
         /// recording, the file never saw those samples. Beyond
         /// MaxGapEntries the ledger keeps the FIRST entries (the
         /// earliest holes stay exact) and the totals carry the whole
-        /// truth with gaps_truncated naming the cut.
+        /// truth with gaps_truncated naming the cut. If the total cannot
+        /// fit Int64, future appends are refused and Close marks the
+        /// existing prefix interrupted; the unrepresentable gap is not
+        /// fabricated into that prefix.
         /// </summary>
         public void NoteGap(long missing)
         {
             lock (_gate)
             {
                 if (_closed || _stream == null) throw new ObjectDisposedException("DeepRecorder");
+                if (_gapLedgerOverflowed) throw new InvalidOperationException("The gap total overflowed; this recording can only be finalized as an interrupted prefix.");
                 if (missing <= 0) return;   // the honest no-op (the tap hub's own law)
                 if (_samplesWritten == 0) return;   // the hole predates the recording
+                if (missing > long.MaxValue - _gapMissingAll)
+                {
+                    _gapLedgerOverflowed = true;
+                    throw new InvalidOperationException("The gap total exceeds Int64; stop recording and keep the interrupted prefix.");
+                }
                 _gapMissingAll += missing;
                 if (_gaps.Count < MaxGapEntries)
                 {
@@ -284,8 +297,9 @@ namespace Enf.OcsFFT.Core.Capture
         /// rewrite the header slot with the CURRENT sample count and
         /// checksum. After this call the on-disk file is, all by itself,
         /// a valid .enfcap of everything appended so far (flagged
-        /// interrupted — a later Close clears the flag). A crash from
-        /// here to the next checkpoint loses at most the tail.
+        /// interrupted — normal Close clears the flag; a gap-total
+        /// overflow leaves it interrupted). A crash from here to the next
+        /// checkpoint loses at most the tail.
         /// </summary>
         public void FlushCheckpoint()
         {
@@ -311,8 +325,9 @@ namespace Enf.OcsFFT.Core.Capture
 
         /// <summary>
         /// Finalize: rewrite the reserved header slot with the real sample
-        /// count and payload checksum, flush to disk, close. The file is
-        /// now a valid, clean .enfcap.
+        /// count and payload checksum, flush to disk, close. Normal closure
+        /// clears interruption; an overflowed gap total retains only the
+        /// prior prefix and keeps it explicitly interrupted.
         /// </summary>
         public void Close()
         {
@@ -323,7 +338,7 @@ namespace Enf.OcsFFT.Core.Capture
                 {
                     FlushBlock();
                     WriteHeaderSlot(_samplesWritten,
-                        _hash.ToString("X16", CultureInfo.InvariantCulture), "false");
+                        _hash.ToString("X16", CultureInfo.InvariantCulture), _gapLedgerOverflowed ? "true" : "false");
                     _stream.Flush();
                 }
                 finally

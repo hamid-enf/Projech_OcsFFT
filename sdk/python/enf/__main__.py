@@ -22,9 +22,15 @@ def describe(path):
                 ch0 = uni.analog[0]
                 print("%s: .enfcap v%d" % (path, uni.schema_version))
                 print("  sample rate : %g Hz" % ch0.sample_rate)
-                print("  samples     : %d  (%.6g s)" % (len(ch0), ch0.duration))
+                print("  samples     : %d  (%.6g s on retained grid)" % (len(ch0), ch0.duration))
                 print("  source      : %r  params=%r" % (uni.source_type, uni.source_params))
                 print("  created     : %s" % (uni.created_utc or "unknown"))
+                if uni.interrupted:
+                    print("  interrupted : yes — checkpointed or stopped prefix")
+                if uni.v1_gaps_total_missing or uni.v1_gaps_truncated:
+                    print("  gap ledger  : %d kept entries, %d reported missing; truncated=%s"
+                          % (len(uni.v1_gaps), uni.v1_gaps_total_missing, uni.v1_gaps_truncated))
+                    print("  time warning: time axes use retained samples; missing time is not reconstructed")
             else:
                 print("%s: .enfcap v%d (unified mixed-signal)" % (path, uni.schema_version))
                 print("  duration    : %.6g s  (primary rate %g Hz)" % (uni.duration, uni.primary_sample_rate))
@@ -46,7 +52,7 @@ def describe(path):
                 regions = uni.annotations.get("regions") or []
                 print("  annotations : %d point(s), %d region(s)"
                       % (len(points), len(regions)))
-            print("  checksum    : verified (fnv1a64)")
+            print("  checksum    : payload verified (fnv1a64); header not covered")
             return 0
         if magic.startswith(b"ENFSESS1"):
             session = enf.read_session(path)

@@ -98,6 +98,51 @@ namespace Enf.OcsFFT.Core.Capture
         /// <summary>Free-text operator notes.</summary>
         public string Notes;
 
+        // The unified v2/v3 wire format has no analog-channel owner for
+        // these v1-only integrity facts. Preserve them in memory for an
+        // unchanged one-channel wrapper; never silently serialize them away.
+        private AnalogChannel _v1Analog;
+        private double[] _v1Samples;
+        private double _v1Rate;
+        private bool _v1Interrupted;
+        private bool _v1Recovered;
+        private bool _v1HasReportedLoss;
+        private AcquisitionProvenance _v1Provenance;
+
+        /// <summary>True only for an in-memory wrapper created from v1 analog.</summary>
+        public bool HasV1AnalogOrigin { get { return _v1Analog != null; } }
+        /// <summary>True for a known v1 interrupted prefix; false does not prove continuity.</summary>
+        public bool V1Interrupted { get { return _v1Interrupted; } }
+        /// <summary>V1 placeholder samples were not checksum-verified.</summary>
+        public bool V1Recovered { get { return _v1Recovered; } }
+        /// <summary>True if the original v1 data reported a gap or a truncated ledger.</summary>
+        public bool V1HasReportedLoss { get { return _v1HasReportedLoss; } }
+        /// <summary>V1 acquisition provenance, or null when absent/unknown.</summary>
+        public AcquisitionProvenance V1Provenance { get { return _v1Provenance; } }
+        internal bool HasUnserializableV1Integrity
+        {
+            get
+            {
+                // The original declaration is sticky. SourceParams is public
+                // and may have acquired a new or malformed ledger after the
+                // wrap, so recheck it before either projection or v2/v3 save.
+                if (_v1Interrupted || _v1Recovered || _v1HasReportedLoss || _v1Provenance != null)
+                    return true;
+                if (_v1Analog == null || SourceParams == null) return false;
+                if (_v1Samples == null)
+                    return SourceParams.ContainsKey("gaps") || SourceParams.ContainsKey("gaps_total_missing")
+                        || SourceParams.ContainsKey("gaps_truncated");
+                try
+                {
+                    long total;
+                    bool truncated;
+                    CaptureGap[] gaps = CaptureFile.ParseGaps(SourceParams, _v1Samples.Length, out total, out truncated);
+                    return gaps.Length != 0 || total != 0 || truncated;
+                }
+                catch (System.IO.InvalidDataException) { return true; }
+            }
+        }
+
         /// <summary>The primary rate: first analog channel, else first digital group, else 0.</summary>
         public double PrimarySampleRateHz
         {
@@ -335,14 +380,45 @@ namespace Enf.OcsFFT.Core.Capture
             var capture = new UnifiedCapture();
             capture.CreatedUtc = data.CreatedUtc;
             capture.SourceType = data.SourceType ?? "";
-            capture.SourceParams = data.SourceParams ?? new Dictionary<string, object>();
+            // Preserve a typed-only v1 loss declaration in the raw metadata;
+            // v2/v3 do not define ownership of an analog gap list. Consumers
+            // must not infer its channel or discard it when bridging back.
+            if (data.Samples == null)
+            {
+                if ((data.Gaps != null && data.Gaps.Length != 0) || data.GapsTotalMissing != 0 || data.GapsTruncated)
+                    throw new ArgumentException("A typed gap ledger needs its analog sample grid.", "data");
+                capture.SourceParams = data.SourceParams ?? new Dictionary<string, object>();
+            }
+            else capture.SourceParams = CaptureFile.SourceParamsForSave(data);
+            if (data.Samples == null)
+            {
+                // With no sample grid a declared raw ledger cannot be
+                // assigned or validated; keep it guarded until resolved.
+                capture._v1HasReportedLoss = capture.SourceParams.ContainsKey("gaps")
+                    || capture.SourceParams.ContainsKey("gaps_total_missing")
+                    || capture.SourceParams.ContainsKey("gaps_truncated");
+            }
+            else
+            {
+                long total;
+                bool truncated;
+                CaptureGap[] gaps = CaptureFile.ParseGaps(capture.SourceParams, data.Samples.Length, out total, out truncated);
+                capture._v1HasReportedLoss = gaps.Length != 0 || total != 0 || truncated;
+            }
             capture.Annotations = data.Annotations;
-            capture.Analog.Add(new AnalogChannel
+            var channel = new AnalogChannel
             {
                 Name = "CH1",
                 Samples = data.Samples,
                 SampleRateHz = data.SampleRateHz
-            });
+            };
+            capture.Analog.Add(channel);
+            capture._v1Analog = channel;
+            capture._v1Samples = data.Samples;
+            capture._v1Rate = data.SampleRateHz;
+            capture._v1Interrupted = data.Interrupted;
+            capture._v1Recovered = data.Recovered;
+            capture._v1Provenance = data.Provenance;
             return capture;
         }
 
@@ -354,6 +430,12 @@ namespace Enf.OcsFFT.Core.Capture
                 throw new ValidationError("This capture has no analog channels.");
             }
             AnalogChannel channel = Analog[0];
+            if (HasUnserializableV1Integrity
+                && (Analog.Count != 1 || Digital == null || Digital.Count != 0
+                    || !object.ReferenceEquals(channel, _v1Analog)
+                    || !object.ReferenceEquals(channel.Samples, _v1Samples)
+                    || channel.SampleRateHz != _v1Rate))
+                throw new ValidationError("Cannot assign v1 integrity metadata to a changed or multi-channel capture.");
             return new CaptureData
             {
                 SampleRateHz = channel.SampleRateHz,
@@ -362,6 +444,9 @@ namespace Enf.OcsFFT.Core.Capture
                 SourceType = SourceType,
                 SourceParams = SourceParams,
                 Annotations = Annotations,
+                Interrupted = _v1Interrupted,
+                Recovered = _v1Recovered,
+                Provenance = _v1Provenance,
                 SchemaVersion = CaptureFile.SchemaVersion
             };
         }

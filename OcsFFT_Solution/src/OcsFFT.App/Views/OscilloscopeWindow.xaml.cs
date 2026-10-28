@@ -6307,12 +6307,17 @@ namespace Enf.OcsFFT.App.Views
         /// <summary>R27/V2 S6-01: the one-line holes readout for an
         /// opened recording — the count, the exact missing total (every
         /// hole the stream reported, the writer's cap included), and the
-        /// truncation named when the ledger kept only the first entries.
-        /// Empty when the recording is clean (the old hint stays
-        /// untouched).</summary>
+        /// truncation named when the ledger is incomplete. Empty only when
+        /// no loss is reported; that is not proof of physical continuity.</summary>
         private static string RecordingHolesSentence(CaptureGap[] gaps, long totalMissing, bool truncated)
         {
-            if (gaps == null || gaps.Length == 0) return "";
+            if (gaps == null || gaps.Length == 0)
+            {
+                if (!truncated && totalMissing == 0) return "";
+                return " Gap ledger incomplete — " + totalMissing.ToString("N0", CultureInfo.InvariantCulture)
+                    + (totalMissing == 1 ? " sample" : " samples")
+                    + " reported missing; no gap positions retained" + (truncated ? "; ledger truncated." : ".");
+            }
             string sentence = " Recorded with "
                 + gaps.Length.ToString("N0", CultureInfo.InvariantCulture)
                 + (truncated ? "+" : "")
@@ -9947,17 +9952,17 @@ namespace Enf.OcsFFT.App.Views
                         header.Gaps, header.GapsTotalMissing, header.GapsTruncated);
                     if (header.Interrupted)
                     {
-                        // R21/V2 S3-01: a recovered recording — say so, with
-                        // the honest loss bound (the tail since the last
-                        // checkpoint is gone).
-                        ConfigHint.Text = "Opened an INTERRUPTED recording — recovered "
+                        // ReadHeader validates structure, not the payload
+                        // checksum. Interruption can also mark an explicitly
+                        // stopped prefix, not necessarily a checkpoint crash.
+                        ConfigHint.Text = "Opened an INTERRUPTED recording — "
                             + header.SampleCount.ToString("N0", CultureInfo.InvariantCulture)
-                            + " samples (checksum-verified); the tail after the last checkpoint was lost."
+                            + " samples declared in header; payload checksum not verified. Later samples may be missing."
                             + bigHoles;
                     }
-                    else if (bigHoles.Length > 0)
+                    else
                     {
-                        ConfigHint.Text = "Opened the recording." + bigHoles;
+                        ConfigHint.Text = "Opened the recording header only; payload checksum not verified." + bigHoles;
                     }
                     return;
                 }
@@ -9990,11 +9995,11 @@ namespace Enf.OcsFFT.App.Views
             string holes = RecordingHolesSentence(loaded.Gaps, loaded.GapsTotalMissing, loaded.GapsTruncated);
             if (loaded.Interrupted)
             {
-                // R21/V2 S3-01: a recovered recording — say so, with the
-                // honest loss bound (the tail since the last checkpoint).
-                ConfigHint.Text = "Opened an INTERRUPTED recording — recovered "
+                // Load verified the stored payload, but interruption alone
+                // does not prove how or exactly when the remaining run ended.
+                ConfigHint.Text = "Opened an INTERRUPTED recording — "
                     + loaded.Samples.Length.ToString("N0", CultureInfo.InvariantCulture)
-                    + " samples (checksum-verified); the tail after the last checkpoint was lost."
+                    + " stored samples (payload checksum verified); later samples may be missing."
                     + holes;
             }
             else if (holes.Length > 0)

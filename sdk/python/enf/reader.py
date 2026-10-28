@@ -116,10 +116,15 @@ def _parse_timestamp(text):
 
 
 class Capture:
-    """One single-channel .enfcap capture (schema 1)."""
+    """One schema-1 analog capture; time axes use retained samples only.
+
+    Gaps are reported (file index, missing count) pairs, not evidence that
+    unreported losses never occurred. The header itself is not checksummed.
+    """
 
     def __init__(self, sample_rate, samples, created_utc, source_type,
-                 source_params, schema_version, annotations):
+                 source_params, schema_version, annotations, gaps=(),
+                 gaps_total_missing=0, gaps_truncated=False, interrupted=False):
         self.sample_rate = float(sample_rate)
         self.samples = samples                 # list[float]
         self.created_utc = created_utc         # datetime | None
@@ -127,6 +132,10 @@ class Capture:
         self.source_params = source_params     # dict
         self.schema_version = schema_version   # int
         self.annotations = annotations         # dict | None ({points, regions})
+        self.gaps = tuple(gaps)                # retained-grid (index, missing) pairs
+        self.gaps_total_missing = gaps_total_missing
+        self.gaps_truncated = gaps_truncated
+        self.interrupted = interrupted         # absent flag is not proof of completion
 
     def __len__(self):
         return len(self.samples)
@@ -156,8 +165,81 @@ class Capture:
             self.sample_rate, len(self.samples), self.source_type)
 
 
+def _gap_integer(value, name):
+    """An Int64 JSON integer, never a rounded floating-point encoding."""
+    if isinstance(value, bool):
+        raise EnfFormatError(".enfcap: %s must be an integer" % name)
+    if isinstance(value, int) and -(2 ** 63) <= value <= 2 ** 63 - 1:
+        return value
+    raise EnfFormatError(".enfcap: %s must be an Int64 JSON integer" % name)
+
+
+def _metadata_flag(value, name):
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        text = value.strip().lower()
+        if text in ("true", "1"):
+            return True
+        if text in ("false", "0"):
+            return False
+    elif isinstance(value, int):
+        if value == 0:
+            return False
+        if value == 1:
+            return True
+    raise EnfFormatError(".enfcap: %s must be true or false" % name)
+
+
+def _validate_analog_gaps(source, sample_count):
+    """Check the v1 retained-grid ledger without inventing missing seams."""
+    has_total = "gaps_total_missing" in source
+    total = 0
+    if has_total:
+        value = source["gaps_total_missing"]
+        if isinstance(value, str):
+            text = value.strip()
+            digits = text[1:] if text.startswith(("+", "-")) else text
+            if not digits or any(ch < "0" or ch > "9" for ch in digits):
+                raise EnfFormatError(".enfcap: gaps_total_missing must be an integer")
+            try:
+                value = int(text)
+            except ValueError:
+                raise EnfFormatError(".enfcap: gaps_total_missing is outside Int64")
+        total = _gap_integer(value, "gaps_total_missing")
+        if total < 0:
+            raise EnfFormatError(".enfcap: gaps_total_missing must be nonnegative")
+    truncated = (_metadata_flag(source["gaps_truncated"], "gaps_truncated")
+                 if "gaps_truncated" in source else False)
+    if truncated and not has_total:
+        raise EnfFormatError(".enfcap: a truncated gap ledger requires gaps_total_missing")
+
+    gaps = source.get("gaps")
+    if gaps is None:
+        if total != 0 or truncated:
+            raise EnfFormatError(".enfcap: gap loss metadata is present without a gap list")
+        return (), total, truncated
+    if not isinstance(gaps, list):
+        raise EnfFormatError(".enfcap: gaps must be a list of [index, missing] pairs")
+    previous, kept, normalized = -1, 0, []
+    for pair in gaps:
+        if not isinstance(pair, list) or len(pair) != 2:
+            raise EnfFormatError(".enfcap: gap entry must be an [index, missing] pair")
+        index = _gap_integer(pair[0], "gap index")
+        missing = _gap_integer(pair[1], "gap missing")
+        if index < 0 or index > sample_count or index < previous or missing <= 0:
+            raise EnfFormatError(".enfcap: invalid gap index, order, or missing count")
+        if missing > (2 ** 63 - 1) - kept:
+            raise EnfFormatError(".enfcap: gap missing counts overflow Int64")
+        previous, kept = index, kept + missing
+        normalized.append((index, missing))
+    if (not truncated and total != kept) or (truncated and total < kept):
+        raise EnfFormatError(".enfcap: gaps_total_missing disagrees with the ledger")
+    return tuple(normalized), total, truncated
+
+
 def read_capture(path) -> Capture:
-    """Load a .enfcap file (schema 1) — strict, checksum-verified."""
+    """Load a .enfcap file (schema 1) — payload-checksummed; header is not hashed."""
     with open(path, "rb") as handle:
         raw = handle.read()
     header, payload = _split_container(raw, CAPTURE_MAGIC, ".enfcap")
@@ -173,15 +255,26 @@ def read_capture(path) -> Capture:
     if not isinstance(sample_rate, (int, float)) or not sample_rate > 0:
         raise EnfFormatError(".enfcap: missing or invalid sample_rate")
 
+    source = header.get("source_params")
+    if source is None:
+        source = {}
+    if not isinstance(source, dict):
+        raise EnfFormatError(".enfcap: source_params must be an object")
+    gaps, total_missing, truncated = _validate_analog_gaps(source, sample_count)
+    interrupted = _metadata_flag(header["interrupted"], "interrupted") if "interrupted" in header else False
     samples = list(struct.unpack("<%dd" % sample_count, payload))
     return Capture(
         sample_rate=sample_rate,
         samples=samples,
         created_utc=_parse_timestamp(header.get("created_utc", "")),
         source_type=header.get("source_type", "") or "",
-        source_params=header.get("source_params") or {},
+        source_params=source,
         schema_version=header["schema_version"],
         annotations=header.get("annotations"),
+        gaps=gaps,
+        gaps_total_missing=total_missing,
+        gaps_truncated=truncated,
+        interrupted=interrupted,
     )
 
 
@@ -290,10 +383,17 @@ class CaptureEvent:
 
 
 class UnifiedCapture:
-    """Multi-domain capture (.enfcap schema 2/3, or transparently upgraded schema 1)."""
+    """Multi-domain capture, or transparently upgraded schema 1.
+
+    v1_gaps, v1_gaps_total_missing, v1_gaps_truncated and interrupted apply
+    only to a v1 analog capture. They are None for v2/v3, which have no
+    specified per-analog-channel loss ledger in this model.
+    """
 
     def __init__(self, schema_version, created_utc, source_type, source_params,
-                 analog, digital, annotations, events, trigger=None, notes=None):
+                 analog, digital, annotations, events, trigger=None, notes=None,
+                 v1_gaps=None, v1_gaps_total_missing=None, v1_gaps_truncated=None,
+                 interrupted=None):
         self.schema_version = int(schema_version)
         self.created_utc = created_utc
         self.source_type = str(source_type or "")
@@ -304,6 +404,10 @@ class UnifiedCapture:
         self.events = list(events)
         self.trigger = trigger
         self.notes = notes
+        self.v1_gaps = None if v1_gaps is None else tuple(v1_gaps)
+        self.v1_gaps_total_missing = v1_gaps_total_missing
+        self.v1_gaps_truncated = v1_gaps_truncated
+        self.interrupted = interrupted
 
     @property
     def primary_sample_rate(self) -> float:
@@ -385,6 +489,10 @@ def read_unified(path) -> UnifiedCapture:
             digital=[],
             annotations=v1.annotations,
             events=[],
+            v1_gaps=v1.gaps,
+            v1_gaps_total_missing=v1.gaps_total_missing,
+            v1_gaps_truncated=v1.gaps_truncated,
+            interrupted=v1.interrupted,
         )
     if version not in (UNIFIED_SCHEMA_VERSION, SEGMENTED_UNIFIED_SCHEMA_VERSION):
         raise EnfSchemaError(

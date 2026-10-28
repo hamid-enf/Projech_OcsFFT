@@ -254,8 +254,9 @@ namespace Enf.OcsFFT.Core
                 fileCapture.SourceParams["gaps_truncated"] = true;
                 CaptureFile.Save(path, fileCapture);
                 CaptureData booleanFlag = CaptureFile.Load(path);
-                SelfTest.CheckThrows<ArgumentException>(delegate { WelchPsdCaptureSnapshot.FromCapture(booleanFlag, 64, "test.enfcap"); },
-                    "Welch file: a boolean truncation flag is refused even if the legacy loader did not set its flag");
+                SelfTest.Check(booleanFlag.GapsTruncated
+                    && SelfTest.Throws<ArgumentException>(delegate { WelchPsdCaptureSnapshot.FromCapture(booleanFlag, 64, "test.enfcap"); }),
+                    "Welch file: the loader retains a boolean truncation flag and metrology refuses the incomplete ledger");
             }
             finally
             {

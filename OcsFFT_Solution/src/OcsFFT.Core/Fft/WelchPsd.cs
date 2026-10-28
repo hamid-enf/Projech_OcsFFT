@@ -8,7 +8,7 @@
 // =====================================================================
 using System;
 using System.Collections.Generic;
-using System.Globalization;
+using System.IO;
 using System.Threading;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Signals;
@@ -232,7 +232,7 @@ namespace Enf.OcsFFT.Core.Fft
             NumericGuard.PositiveFinite(capture.SampleRateHz, "capture.SampleRateHz");
             if (capture.Recovered) throw new ArgumentException("The recovered capture payload was not checksum-verified.", "capture");
             if (capture.GapsTruncated) throw new ArgumentException("The gap ledger is truncated; complete frame continuity cannot be established.", "capture");
-            ValidateGapFlags(capture.SourceParams);
+            ValidateRawGapLedger(capture);
             if (capture.Provenance != null)
             {
                 AcquisitionProvenance provenance = capture.Provenance;
@@ -276,29 +276,29 @@ namespace Enf.OcsFFT.Core.Fft
             return 10.0 * (Math.Log10(density) - Math.Log10(resistanceOhms) + 3.0);
         }
 
-        // CaptureFile's legacy parser returns early when the gaps list is
-        // absent, and older flag spellings may be booleans. Refuse orphaned
-        // or ambiguous loss metadata here instead of promoting it to a clean
-        // ledger. This does not infer gaps when the metadata is absent.
-        private static void ValidateGapFlags(Dictionary<string, object> sourceParams)
+        // Public CaptureData can also come from an in-memory bridge rather
+        // than Load. A raw ledger and typed fields must describe the SAME
+        // capture; a bridge that retained only the raw metadata must not
+        // turn a known seam into a continuous PSD frame.
+        private static void ValidateRawGapLedger(CaptureData capture)
         {
-            if (sourceParams == null) return;
-            object flag;
-            if (sourceParams.TryGetValue("gaps_truncated", out flag))
+            Dictionary<string, object> source = capture.SourceParams;
+            if (source == null || (!source.ContainsKey("gaps") && !source.ContainsKey("gaps_total_missing")
+                && !source.ContainsKey("gaps_truncated"))) return;
+            long total;
+            bool truncated;
+            CaptureGap[] raw;
+            try { raw = CaptureFile.ParseGaps(source, capture.Samples.Length, out total, out truncated); }
+            catch (InvalidDataException ex)
             {
-                string text = flag == null ? "" : Convert.ToString(flag, CultureInfo.InvariantCulture).Trim();
-                if (!string.Equals(text, "false", StringComparison.OrdinalIgnoreCase) && text != "0")
-                    throw new ArgumentException("The capture declares a truncated or ambiguous gap ledger.", "capture");
+                throw new ArgumentException("The raw capture gap metadata is invalid: " + ex.Message, "capture", ex);
             }
-            object ledger, total;
-            bool hasLedger = sourceParams.TryGetValue("gaps", out ledger) && ledger != null;
-            if (!hasLedger && sourceParams.TryGetValue("gaps_total_missing", out total))
-            {
-                long value;
-                if (total == null || !long.TryParse(Convert.ToString(total, CultureInfo.InvariantCulture),
-                    NumberStyles.Integer, CultureInfo.InvariantCulture, out value) || value != 0)
-                    throw new ArgumentException("The capture declares missing samples without a gap ledger.", "capture");
-            }
+            if (truncated) throw new ArgumentException("The raw capture gap ledger is truncated.", "capture");
+            CaptureGap[] typed = capture.Gaps ?? new CaptureGap[0];
+            bool same = total == capture.GapsTotalMissing && raw.Length == typed.Length;
+            for (int i = 0; same && i < raw.Length; i++)
+                same = typed[i] != null && raw[i].Index == typed[i].Index && raw[i].Missing == typed[i].Missing;
+            if (!same) throw new ArgumentException("The raw and typed capture gap ledgers disagree.", "capture");
         }
 
         private static void ValidateWindowParameters(WindowKind window, WindowParams parameters)

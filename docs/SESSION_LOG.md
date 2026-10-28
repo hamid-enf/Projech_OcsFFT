@@ -8,6 +8,8 @@
 
 ## Current status (read this first — updated 2026-10-28)
 
+**Newest bounded capture work:** analog v1 gap/interruption validation, honest lazy checksum messaging and a guarded v1/unified bridge are implemented; reported gaps remain raw on `ToAnalog` and affected consumers still require an audit. Synthetic capture section **272/0**, C#/Python header oracle **1440/1440**, Python SDK **29/29** and extracted Scope stub **8/8** are not Windows/WPF, real-board or phase acceptance. Card `CAP-G1` is queued; see [`CAPTURE_GAP_LEDGER_2026-10-28.md`](CAPTURE_GAP_LEDGER_2026-10-28.md) and [`TEST_QUEUE.md`](TEST_QUEUE.md).
+
 | | |
 | --- | --- |
 | **Branch** | `arena/bd917ae7-projech-ocsfft`؛ checkout کم‌عمق از `7c5abd0`. وضعیت فعلی commit/push را با git بررسی کنید؛ شاخهٔ قبلیِ پایین‌تر تاریخچه است. |
@@ -8681,3 +8683,79 @@ PSD یک‌طرفهٔ Welch با `fs·Σw²`، overlap، حذف میانگین �
 **شواهد:** RF Core روی runtime مصنوعی **103/0**؛ oracle decimal ‏**100000/100000**، scikit-rf ‏**2/2 فایل و 12/12 نقطه** و handlerهای استخراجی با controls ساختگی **17/17**؛ mutationهای علامت و header و حفاظت فایل/منشأ شناسایی شدند. کامپایل غیر-WPF با referenceهای net472 برابر 264/15/4/1 و syntax تعداد 361 فایل در دو پیکربندی و XML ‏56/56 موفق است. کل static با runner دوپردازه **473/473**؛ پس از تکمیل marker checkout دو guard مربوطه دوباره پاس شدند، نه اجرای مجدد CLI ترتیبی. Python SDK ‏**25/25** و firmware host عادی/ASan هرکدام **271/271**، FFTA هر backend ‏**27/27** و port stub عادی/ASan هرکدام **187/187** هستند؛ اینها ARM/برد نیستند. اجرای گستردهٔ مصنوعی با حذف TCP ‏**3586/2 و exit 1**، دو شکست مسیر Windows؛ اجرای با TCP در Stop معلق شد. FFTA native و ScriptHost در این محیط اجرا نشدند. هیچ‌یک Windows/WPF/برد نیست؛ جزئیات و کارت `S1P-F1` در [`TOUCHSTONE_S1P_2026-10-28.md`](TOUCHSTONE_S1P_2026-10-28.md) و [`TEST_QUEUE.md`](TEST_QUEUE.md).
 
 **بعدی:** پذیرش و صحت capture/seam، اتصال و bench هرم، power، PSD/ERES Live هم‌نسل، time-gated FFT، SIMD/fallback، CAN-FD/watch، Modbus، S2P/Smith/Polar و regression/packaging؛ ابهام USB FS/LS و RTL/English-only باز است. SPI پرسرعت با ایجنت‌های دیگر است. SciChart تا پذیرش فازهای ۱–۴ حفظ می‌شود و فاز ۵ آغاز نشده است.
+
+---
+
+## Session 2026-10-28 — analog v1 gap metadata, interruption and bridge guard
+
+**Scope and findings.** The v1 gap parser had accepted orphan/invalid/overflow
+metadata; the saver dropped typed-only gaps, interruption and the unverified
+recovery warning. A case-insensitive input dictionary could serialize reserved
+names with the wrong JSON casing, and a valid exactly-one-MiB header failed on
+the header-only path. The UI hid empty truncated ledgers and falsely claimed a
+lazy-open payload had been checksum-verified. The v1/unified bridge lost
+interruption, recovery and acquisition provenance, and could turn a known v1
+gap into ambiguous v2/v3 metadata.
+
+**Changes.** One validation contract now serves C# Load/ReadHeader/Save and
+Welch's raw/typed check; Python's two v1 entry points expose the same exact-
+length ledger rules and flags. Save preflights and preserves interruption,
+rejects unverified recovery and conflicting raw/typed declarations, and does
+not mutate the caller's dictionary. The overflowed recorder keeps only its
+previous interrupted prefix. The bridge exposes its v1-only facts in memory,
+rejects altered ownership and refuses `SaveUnified` for v1 reported loss,
+interruption, recovery or provenance; it rechecks later changed or malformed
+raw metadata and keeps original loss sticky. Clean v1 wrappers can still save
+as v2. None of these checks makes concurrent mutations atomic.
+The Scope differentiates full verified payloads from unverified lazy views and
+displays truncated/no-position ledgers. Floating encodings, including `1.0`,
+for gap/flag numbers are intentionally rejected even in nonstandard legacy
+files. See [`CAPTURE_FORMATS.md`](CAPTURE_FORMATS.md) and
+[`CAPTURE_GAP_LEDGER_2026-10-28.md`](CAPTURE_GAP_LEDGER_2026-10-28.md).
+
+**Evidence on this source snapshot:**
+
+- Red/green: initial C# **222/20**, bridge flag test **258/5** and bridge gap
+  owner test **265/2**, and later raw metadata mutations **270/2** before
+  their fixes; final capture/session subset **272/0**, 12 of 173 cases run and 161 cases skipped, exit 0. The valid
+  exactly-one-MiB header case passes.
+- Seven C# fixtures checked with both Python v1 APIs **7/7**; independent
+  exact-length header oracle **1440/1440** (240 valid / 1200 rejected), Python
+  SDK tests **29/29** with NumPy, and extracted actual Scope handler with fake
+  controls **8/8**. Three separate 4,000,001-sample scratch fixtures include
+  an intentionally damaged payload; header-only open correctly remains unverified.
+- FFT section **661/0**, 24 cases run / 149 skipped. The wider isolated Linux
+  synthetic Core run had **3647 passed / 2 failed**, exit 1: HTML report's
+  Windows absolute-path expectation and Python notebook's path spelling. The
+  scratch runner omitted SCPI/TCP because `server.Stop` hung previously;
+  native FFTA and real ScriptHost were not exercised. This is **not** a full
+  passing Windows run.
+- Roslyn 2.3.2 on .NET Core 3.1.23 with the net10 conditional path was the
+  synthetic runner, not a real .NET 10 runtime. Roslyn directly compiled the
+  four non-WPF targets against Mono net472 references: **265/15/4/1** source
+  files; it ran none of the resulting executables and did not build XAML or
+  WPF. Roslyn syntax **362 C# files × 2 configurations**, plus the probe C#
+  file × 2, had zero syntax errors; **56 XAML** and the probe project parsed
+  as XML. `verify_checkout.py` returned `CURRENT` with all three CAP-G1
+  markers while the worktree was uncommitted; this is not a build certificate.
+- The new static guard's in-memory mutations caught **20/20** selected
+  reversions, including v1 gap ownership; historical R21/R27 targeted guards
+  passed. The independent two-process runner executed **474/474** static
+  CHECKS successfully; the sequential CLI was not rerun.
+
+**Open / next.** The FNV hash does not cover the header; absence or deletion
+of an entire ledger/flag is not detectable and no telemetry proves lossless
+capture. The bridge retains gaps as raw `SourceParams`, not typed gaps on
+`ToAnalog`; Welch refuses a raw/typed mismatch but other consumers need audit.
+Arrays remain shared and in-place mutation is not detected. Python rejects
+trailing checkpoint tails that C# accepts as interrupted and does not offer
+C#'s unverified-placeholder recovery. Lazy Scope opens intentionally do not
+hash payload. Windows/WPF build, `CAP-G1`, physical acquisition and every
+other queued card have not been newly reported as passed. Preserve the H-only
+current-board profile and software 16-lane storage. Continue phases 1–4,
+including same-generation Live snapshots, seam-aware decoder/MSO work,
+pyramid integration/benchmarks, switching power, Live Welch/ERES, time-gated
+FFT/SIMD, CAN-FD/live watch, Modbus, S2P/Smith/Polar and packaging; resolve
+USB FS/LS and RTL/English-only ambiguity separately. SPI high-speed stays with
+other agents. SciChart remains until phases 1–4 are accepted; phase 5 has not
+started. Ask for queued interactive cards only when the user requests them.

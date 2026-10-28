@@ -71,13 +71,12 @@ namespace Enf.OcsFFT.Core.Capture
         public Dictionary<string, object> SourceParams;
         public int SchemaVersion;
 
-        /// <summary>R21/V2 S3-01: true when the file was recovered from an
-        /// interrupted recording — the header was written by a checkpoint
-        /// (not Close) or the file carries a post-checkpoint tail. The
-        /// samples are checksum-verified truth; the flag only says the
-        /// recording did not end cleanly (the tail since the last
-        /// checkpoint was lost). False on every file saved before the
-        /// contract and on every properly closed recording.</summary>
+        /// <summary>True when the header marks an interrupted prefix or
+        /// bytes trail the declared sample count. Interruption does not by
+        /// itself identify the cause or the number of later missing samples.
+        /// Normal Load verifies the stored payload; Recovered may instead
+        /// identify unverified placeholder samples. An absent flag is not
+        /// proof that acquisition was physically complete.</summary>
         public bool Interrupted;
 
         /// <summary>R82 (S17a-02, his V2 audit — the missing half of the
@@ -101,12 +100,12 @@ namespace Enf.OcsFFT.Core.Capture
         /// </summary>
         public Enf.OcsFFT.Core.Signals.AcquisitionProvenance Provenance;
 
-        /// <summary>R27/V2 S6-01: the recording's hole ledger — empty on
-        /// files written before the contract (no gaps key) and on clean
-        /// runs. GapsTotalMissing counts EVERY hole the stream reported
-        /// (including entries the writer's cap dropped); the count law:
-        /// Samples.Length + GapsTotalMissing = the stream's own produced
-        /// count.</summary>
+        /// <summary>R27/V2 S6-01: the recording's reported hole ledger.
+        /// Empty means no positions were retained, not proof of continuity:
+        /// old files may lack metadata, and a truncated ledger may be empty.
+        /// GapsTotalMissing counts the holes the producer reported, including
+        /// those past the writer's cap; losses it did not report remain unknown.
+        /// </summary>
         public CaptureGap[] Gaps = new CaptureGap[0];
         public long GapsTotalMissing;
         public bool GapsTruncated;
@@ -141,6 +140,12 @@ namespace Enf.OcsFFT.Core.Capture
             if (data.Samples == null) throw new ArgumentNullException("data.Samples");
             NumericGuard.PositiveFinite(data.SampleRateHz, "data.SampleRateHz");
             if (data.Samples.Length > MaxSamples) throw new ArgumentOutOfRangeException("data.Samples");
+            // A new checksum can verify a COPY, but it cannot verify the
+            // recovered placeholder's original payload. The v1 writer has
+            // no persistent representation of that unverified origin.
+            if (data.Recovered)
+                throw new InvalidOperationException("Cannot save recovered, checksum-unverified samples as an ordinary v1 capture. Keep the original file.");
+            Dictionary<string, object> sourceParams = SourceParamsForSave(data);
 
             byte[] payload = ToLittleEndianBytes(data.Samples);
             string checksum = Fnv1a64Hex(payload);
@@ -152,10 +157,13 @@ namespace Enf.OcsFFT.Core.Capture
                 { "sample_count", (long)data.Samples.Length },
                 { "created_utc", data.CreatedUtc.ToUniversalTime().ToString("o") },
                 { "source_type", data.SourceType ?? "" },
-                { "source_params", data.SourceParams ?? new Dictionary<string, object>() },
+                { "source_params", sourceParams },
                 { "checksum_fn", "fnv1a64" },
                 { "payload_checksum", checksum }
             };
+            // Interrupted checkpoint prefixes remain explicitly interrupted
+            // after a save; rehashing the bytes does not make the run complete.
+            if (data.Interrupted) header["interrupted"] = "true";
             if (data.Annotations != null && data.Annotations.Count > 0)
             {
                 // Data-integrity rule: annotations must lie inside the real
@@ -179,6 +187,8 @@ namespace Enf.OcsFFT.Core.Capture
                 header["provenance"] = data.Provenance.ToDict();
             }
             byte[] headerBytes = new UTF8Encoding(false).GetBytes(Json.Write(header));
+            if (headerBytes.Length > 1024 * 1024)
+                throw new ArgumentException("Capture header exceeds the one-MiB read limit.", "data");
 
             using (var stream = new FileStream(path + ".tmp", FileMode.Create, FileAccess.Write))
             {
@@ -201,90 +211,191 @@ namespace Enf.OcsFFT.Core.Capture
         // misnames its own holes never loads as truth — the provenance
         // contract's own rule).
         // ------------------------------------------------------------------
-        private static CaptureGap[] ParseGaps(Dictionary<string, object> sourceParams,
+        // A default typed ledger is indistinguishable from an unset one:
+        // legacy callers supplied only source_params. If typed loss metadata
+        // is populated, preserve it or require it to agree with the raw copy.
+        // Always validate before opening the destination or its .tmp file.
+        internal static Dictionary<string, object> SourceParamsForSave(CaptureData data)
+        {
+            // JSON object names are case-sensitive even when a caller's
+            // dictionary uses an ignore-case comparer. Preserve whatever
+            // that comparer recognizes as each reserved key under the exact
+            // JSON name, without changing the caller's dictionary.
+            var source = data.SourceParams == null ? new Dictionary<string, object>(StringComparer.Ordinal)
+                : new Dictionary<string, object>(data.SourceParams, StringComparer.Ordinal);
+            if (data.SourceParams != null)
+            {
+                foreach (string key in new[] { "gaps", "gaps_total_missing", "gaps_truncated" })
+                {
+                    object value;
+                    if (!source.ContainsKey(key) && data.SourceParams.TryGetValue(key, out value))
+                        source[key] = value;
+                }
+            }
+            long rawTotal;
+            bool rawTruncated;
+            CaptureGap[] rawGaps = ParseGaps(source, data.Samples.Length, out rawTotal, out rawTruncated);
+            CaptureGap[] typedGaps = data.Gaps ?? new CaptureGap[0];
+            bool hasTyped = typedGaps.Length != 0 || data.GapsTotalMissing != 0 || data.GapsTruncated;
+            if (!hasTyped) return source;   // raw-only historical callers
+
+            var pairs = new List<object>(typedGaps.Length);
+            foreach (CaptureGap gap in typedGaps)
+            {
+                if (gap == null) throw new ArgumentException("The typed capture gap ledger contains a null entry.", "data");
+                pairs.Add(new long[] { gap.Index, gap.Missing });
+            }
+            var typedSource = new Dictionary<string, object>
+            {
+                { "gaps", pairs }, { "gaps_total_missing", data.GapsTotalMissing }
+            };
+            if (data.GapsTruncated) typedSource["gaps_truncated"] = "true";
+            long typedTotal;
+            bool typedTruncated;
+            try { ParseGaps(typedSource, data.Samples.Length, out typedTotal, out typedTruncated); }
+            catch (InvalidDataException ex)
+            {
+                throw new ArgumentException("The typed capture gap ledger is invalid: " + ex.Message, "data", ex);
+            }
+
+            bool hasRaw = source.ContainsKey("gaps") || source.ContainsKey("gaps_total_missing")
+                          || source.ContainsKey("gaps_truncated");
+            if (hasRaw)
+            {
+                bool same = rawTotal == typedTotal && rawTruncated == typedTruncated && rawGaps.Length == typedGaps.Length;
+                for (int i = 0; same && i < rawGaps.Length; i++)
+                    same = rawGaps[i].Index == typedGaps[i].Index && rawGaps[i].Missing == typedGaps[i].Missing;
+                if (!same) throw new ArgumentException("The typed and source_params capture gap ledgers disagree.", "data");
+                return source;
+            }
+
+            // source is already an ordinal copy, not the caller's dictionary.
+            source["gaps"] = pairs;
+            source["gaps_total_missing"] = data.GapsTotalMissing;
+            if (data.GapsTruncated) source["gaps_truncated"] = "true";
+            return source;
+        }
+
+        // The same parser is used by Load, ReadHeader, Save and the Welch
+        // in-memory guard. Missing legacy metadata is allowed, but declared
+        // loss cannot become a clean ledger and no seam is ever inferred.
+        internal static CaptureGap[] ParseGaps(Dictionary<string, object> sourceParams,
             long sampleCount, out long totalMissing, out bool truncated)
         {
             totalMissing = 0;
             truncated = false;
             if (sourceParams == null) return new CaptureGap[0];
+            object value;
+            bool hasTotal = sourceParams.TryGetValue("gaps_total_missing", out value);
+            if (hasTotal)
+            {
+                // Older callers may have serialized this scalar as an integer
+                // string. Ledger entries themselves have always been numbers.
+                string text = value as string;
+                if (text != null)
+                {
+                    if (!long.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out totalMissing))
+                        throw Corrupt("gaps_total_missing must be an integer");
+                }
+                else totalMissing = AsLongValue(value, "gaps_total_missing");
+                if (totalMissing < 0) throw Corrupt("gaps_total_missing must be >= 0");
+            }
+            if (sourceParams.TryGetValue("gaps_truncated", out value))
+                truncated = AsMetadataFlag(value, "gaps_truncated");
+            if (truncated && !hasTotal)
+                throw Corrupt("a truncated gap ledger requires gaps_total_missing");
+
             object raw;
             if (!sourceParams.TryGetValue("gaps", out raw) || raw == null)
             {
-                return new CaptureGap[0];   // a clean run or a pre-contract file
+                if (totalMissing != 0 || truncated)
+                    throw Corrupt("gap loss metadata is present without a gap list");
+                return new CaptureGap[0];   // clean declaration or pre-contract file
             }
-            var entries = raw as System.Collections.IEnumerable;
-            if (entries == null || entries is string)
-            {
-                throw Corrupt("gaps must be a list of [index, missing] pairs");
-            }
-            var gaps = new List<CaptureGap>();
+            var entries = raw as System.Collections.IList;
+            if (entries == null) throw Corrupt("gaps must be a list of [index, missing] pairs");
+            var gaps = new List<CaptureGap>(entries.Count);
             long sum = 0;
-            long prevIndex = -1;   // the FILE-grid index of the previous hole
+            long prevIndex = -1;
             foreach (object entry in entries)
             {
-                var pair = entry as System.Collections.IEnumerable;
-                if (pair == null || pair is string)
-                {
+                var pair = entry as System.Collections.IList;
+                if (pair == null || pair.Count != 2)
                     throw Corrupt("gap entry must be an [index, missing] pair");
-                }
-                int n = 0;
-                long index = 0, missing = 0;
-                foreach (object el in pair)
-                {
-                    if (n == 0) index = AsLongValue(el, "gap index");
-                    else if (n == 1) missing = AsLongValue(el, "gap missing");
-                    else throw Corrupt("gap entry must be an [index, missing] pair");
-                    n++;
-                }
-                if (n != 2) throw Corrupt("gap entry must be an [index, missing] pair");
-                if (missing <= 0) throw Corrupt("gap missing must be ≥ 1, got " + missing);
+                long index = AsLongValue(pair[0], "gap index");
+                long missing = AsLongValue(pair[1], "gap missing");
+                if (missing <= 0) throw Corrupt("gap missing must be >= 1, got " + missing);
                 if (index < 0 || index > sampleCount)
-                {
-                    throw Corrupt("gap index outside the file's span: " + index
-                                  + " (sample_count " + sampleCount + ")");
-                }
-                // THE GRID LAW: the indices live in the FILE's own sample
-                // grid (the recorder's monotone counter), NOT the raw
-                // grid — sample_count never contains the missing samples,
-                // so index+missing may exceed it freely. Only the FILE
-                // positions must be non-decreasing (the counter never
-                // runs backwards; adjacent holes at the same index are
-                // honest neighbors).
+                    throw Corrupt("gap index outside the file's span: " + index + " (sample_count " + sampleCount + ")");
+                // Indices are on the retained FILE grid, not the raw grid.
+                // Equal indices are honest neighbors; index+missing need not
+                // fit inside sampleCount and must never be used as a bound.
                 if (index < prevIndex)
-                {
-                    throw Corrupt("gap indices must be non-decreasing: " + index
-                                  + " after " + prevIndex);
-                }
+                    throw Corrupt("gap indices must be non-decreasing: " + index + " after " + prevIndex);
+                if (missing > long.MaxValue - sum)
+                    throw Corrupt("gap missing counts overflow Int64");
                 prevIndex = index;
                 sum += missing;
                 gaps.Add(new CaptureGap(index, missing));
             }
-            truncated = Dicts.AsString(sourceParams, "gaps_truncated", "") == "true";
-            totalMissing = Dicts.AsLong(sourceParams, "gaps_total_missing", 0);
-            if (totalMissing < 0) throw Corrupt("gaps_total_missing must be ≥ 0");
             if (!truncated && totalMissing != sum)
-            {
-                throw Corrupt("gaps_total_missing (" + totalMissing
-                              + ") disagrees with the ledger's own sum (" + sum + ")");
-            }
+                throw Corrupt("gaps_total_missing (" + totalMissing + ") disagrees with the ledger's own sum (" + sum + ")");
             if (truncated && totalMissing < sum)
-            {
-                throw Corrupt("gaps_total_missing (" + totalMissing
-                              + ") is below the kept entries' own sum (" + sum + ")");
-            }
+                throw Corrupt("gaps_total_missing (" + totalMissing + ") is below the kept entries' own sum (" + sum + ")");
             return gaps.ToArray();
         }
 
-        private static long AsLongValue(object v, string what)
+        private static long AsLongValue(object value, string what)
         {
-            if (v is long) return (long)v;
-            if (v is int) return (int)v;
-            if (v is double) return (long)(double)v;
-            if (v is bool || v is string)
+            if (value is long) return (long)value;
+            if (value is int) return (int)value;
+            // These CLR primitives are also serialized as JSON integers by
+            // Json.Write; a file read normalizes them to int or long.
+            if (value is short || value is ushort || value is byte || value is sbyte || value is uint)
+                return Convert.ToInt64(value, CultureInfo.InvariantCulture);
+            if (value is ulong && (ulong)value <= long.MaxValue) return (long)(ulong)value;
+            // Json.Read has already rounded floating literals to binary64.
+            // Even 1.0000000000000001 can become 1.0, so accepting an
+            // apparently integral float could invent a sample boundary.
+            throw Corrupt(what + " must be an Int64 JSON integer, not a floating-point value");
+        }
+
+        private static bool AsMetadataFlag(object value, string name)
+        {
+            if (value is bool) return (bool)value;
+            string text = value as string;
+            if (text != null)
             {
-                throw Corrupt(what + " must be a number, got \"" + v + "\"");
+                text = text.Trim();
+                if (string.Equals(text, "true", StringComparison.OrdinalIgnoreCase) || text == "1") return true;
+                if (string.Equals(text, "false", StringComparison.OrdinalIgnoreCase) || text == "0") return false;
             }
-            throw Corrupt(what + " is not a number");
+            if (value is int || value is long || value is short || value is ushort || value is byte
+                || value is sbyte || value is uint || value is ulong)
+            {
+                // Only 0 and 1 are valid numeric encodings; floating values
+                // may already have rounded into one of those integers.
+                decimal number = Convert.ToDecimal(value, CultureInfo.InvariantCulture);
+                if (number == 0) return false;
+                if (number == 1) return true;
+            }
+            throw Corrupt(name + " must be true or false");
+        }
+
+        private static bool ReadInterruptedFlag(IDictionary<string, object> header)
+        {
+            object value;
+            return header.TryGetValue("interrupted", out value) && AsMetadataFlag(value, "interrupted");
+        }
+
+        private static Dictionary<string, object> ReadSourceParams(IDictionary<string, object> header)
+        {
+            object raw;
+            if (!header.TryGetValue("source_params", out raw) || raw == null)
+                return new Dictionary<string, object>();
+            var source = raw as Dictionary<string, object>;
+            if (source == null) throw Corrupt("source_params must be an object");
+            return source;
         }
 
         /// <summary>R33c (the R21 law's READING half): a capture file is
@@ -397,6 +508,7 @@ namespace Enf.OcsFFT.Core.Capture
                 if (version != SchemaVersion)
                     throw new InvalidDataException("Unsupported .enfcap schema version: " + version +
                                                    " (this build reads v" + SchemaVersion + "; a future migration will handle this).");
+                bool interruptedFlag = ReadInterruptedFlag(header);
 
                 // R21/V2 S3-01 (the killed-recording law): the HEADER is the
                 // truth for the sample count, never the file length. A file
@@ -497,8 +609,7 @@ namespace Enf.OcsFFT.Core.Capture
                     Samples = samples,
                     CreatedUtc = createdUtc,
                     SourceType = Dicts.AsString(header, "source_type", ""),
-                    SourceParams = Dicts.Get(header, "source_params") as Dictionary<string, object>
-                                   ?? new Dictionary<string, object>(),
+                    SourceParams = ReadSourceParams(header),
                     // GPT-F05: the provenance carry read back (null on
                     // pre-contract files — those analyze as assumed raw). A
                     // MALFORMED entry (a representation that disagrees with
@@ -514,9 +625,7 @@ namespace Enf.OcsFFT.Core.Capture
                     // when the header field was missed; the field alone covers the
                     // kill-right-after-a-checkpoint case (exact length). R82: a
                     // recovered placeholder is interrupted by definition.
-                    Interrupted = trailingBytes > 0
-                                  || Dicts.AsString(header, "interrupted", "false") == "true"
-                                  || recovered
+                    Interrupted = trailingBytes > 0 || interruptedFlag || recovered
                 };
                 // R27/V2 S6-01: the hole ledger, parsed and validated against
                 // the file's own count (the same law ReadHeader rides).
@@ -574,31 +683,26 @@ namespace Enf.OcsFFT.Core.Capture
             // R33c: the reading half — a live recording stays readable
             using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Write, 1 << 16))
             {
-                var probe = new byte[1024 * 1024];
-                int got = ReadFill(stream, probe, 0, Math.Min(probe.Length, (int)Math.Min(stream.Length, int.MaxValue)));
-                if (got < Magic.Length + 4) throw Corrupt("file too small for header");
+                int leadLength = Magic.Length + 4;
+                byte[] lead = new byte[leadLength];
+                if (ReadFill(stream, lead, 0, leadLength) != leadLength)
+                    throw Corrupt("file too small for header");
                 for (int i = 0; i < Magic.Length; i++)
                 {
-                    if (probe[i] != (byte)Magic[i]) throw Corrupt("bad magic");
+                    if (lead[i] != (byte)Magic[i]) throw Corrupt("bad magic");
                 }
-                int headerLength = BitConverter.ToInt32(probe, Magic.Length);
+                int headerLength = BitConverter.ToInt32(lead, Magic.Length);
                 if (headerLength <= 0 || headerLength > 1024 * 1024)
                     throw Corrupt("implausible header length: " + headerLength);
 
-                long payloadOffset = Magic.Length + 4 + headerLength;
+                long payloadOffset = leadLength + (long)headerLength;
                 long payloadLength = stream.Length - payloadOffset;
                 if (payloadLength < 0)
                     throw Corrupt("file too small for its header");
-
-                string headerJson = new UTF8Encoding(false).GetString(probe, Magic.Length + 4,
-                    Math.Min(headerLength, got - Magic.Length - 4));
-                if (headerLength > got - Magic.Length - 4)
-                {
-                    // header larger than the probe (huge annotations): read it fully
-                    var rest = new byte[headerLength];
-                    ReadFill(stream, rest, 0, headerLength);
-                    headerJson = new UTF8Encoding(false).GetString(rest, 0, headerLength);
-                }
+                byte[] headerBytes = new byte[headerLength];
+                if (ReadFill(stream, headerBytes, 0, headerLength) != headerLength)
+                    throw Corrupt("file changed size while reading: the header slot truncated");
+                string headerJson = new UTF8Encoding(false).GetString(headerBytes);
                 object parsed = Json.Read(headerJson);
                 var header = parsed as IDictionary<string, object>;
                 if (header == null) throw Corrupt("header is not a JSON object");
@@ -606,6 +710,7 @@ namespace Enf.OcsFFT.Core.Capture
                 int version = Dicts.AsInt(header, "schema_version", 0);
                 if (version != SchemaVersion)
                     throw new InvalidDataException("Unsupported .enfcap schema version: " + version + ".");
+                bool interruptedFlag = ReadInterruptedFlag(header);
 
                 // R21/V2 S3-01: the header is the truth (see Load) — a
                 // trailing post-checkpoint tail is tolerated and flagged,
@@ -638,8 +743,7 @@ namespace Enf.OcsFFT.Core.Capture
                 long gapTotal;
                 bool gapTrunc;
                 CaptureGap[] gaps = ParseGaps(
-                    Dicts.Get(header, "source_params") as Dictionary<string, object>,
-                    storedCount, out gapTotal, out gapTrunc);
+                    ReadSourceParams(header), storedCount, out gapTotal, out gapTrunc);
                 return new CaptureHeaderInfo
                 {
                     SampleRateHz = sampleRate,
@@ -648,8 +752,7 @@ namespace Enf.OcsFFT.Core.Capture
                     PayloadOffset = payloadOffset,
                     ChecksumFn = Dicts.AsString(header, "checksum_fn", ""),
                     PayloadChecksumHex = Dicts.AsString(header, "payload_checksum", ""),
-                    Interrupted = payloadLength > storedCount * 8
-                                  || Dicts.AsString(header, "interrupted", "false") == "true",
+                    Interrupted = payloadLength > storedCount * 8 || interruptedFlag,
                     Gaps = gaps,
                     GapsTotalMissing = gapTotal,
                     GapsTruncated = gapTrunc

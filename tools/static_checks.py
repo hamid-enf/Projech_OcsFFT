@@ -28325,7 +28325,8 @@ def check_r21_recorder_round():
     (64 MiB), whichever first -- flushes the block FIRST (order is the
     law: a header-first checkpoint would claim bytes not yet on disk),
     then rewrites the header slot with the CURRENT count + hash and the
-    interrupted flag; Close clears the flag. THE READER LAW: the header
+    interrupted flag; normal Close clears it, while a gap-total overflow
+    retains an interrupted prefix. THE READER LAW: the header
     is the count's truth -- a file LONGER than the claim carries the
     post-checkpoint tail of a killed recording (tolerated, flagged
     Interrupted, never read); a file SHORTER than the claim is a torn
@@ -28380,7 +28381,8 @@ def check_r21_recorder_round():
         wh = body.find("WriteHeaderSlot(")
         if not (0 <= fb < wh):
             problems.append("FlushCheckpoint must flush the block BEFORE rewriting the header (R21 -- the order is the law)")
-    # Close clears the interrupted flag and flushes its block first
+    # Close flushes first; it normally clears interruption, but a gap-total
+    # overflow must retain an interrupted prefix instead.
     cl = rec.find("public void Close()")
     if cl < 0 or "FlushBlock();" not in rec[cl:cl + 700]:
         problems.append("Close must flush the staged block before its header (R21)")
@@ -28395,26 +28397,27 @@ def check_r21_recorder_round():
 
     # (2) the reader: the header is the count's truth
     for tok in ('payload shorter than the header\'s claim',
-                'Interrupted = trailingBytes > 0',
-                'Dicts.AsString(header, "interrupted", "false") == "true"',
+                'Interrupted = trailingBytes > 0 || interruptedFlag || recovered',
+                'Interrupted = payloadLength > storedCount * 8 || interruptedFlag',
+                'return header.TryGetValue("interrupted", out value) && AsMetadataFlag(value, "interrupted");',
                 'public bool Interrupted;',
                 'payloadLength > storedCount * 8'):
         if tok not in cap:
             problems.append("CaptureFile lost the reader-law token %r (R21)" % tok)
+    if cap.count('bool interruptedFlag = ReadInterruptedFlag(header);') != 2:
+        problems.append("both Load and ReadHeader must validate the interrupted flag (R21)")
     for banned in ('"sample_count mismatch: header says "',
                    'payloadLength % 8 != 0'):
         if banned in cap:
             problems.append("the old strict-length reader shape is back (R21): %r" % banned)
 
-    # (3) the UI carries the honest interrupted readout on BOTH load paths
-    # (the lazy big-file branch reads header.Interrupted, the full-load
-    # branch reads loaded.Interrupted — a raw substring check is blind to
-    # one path reverting, so BOTH sites and the count are pinned)
-    if scope.count("Opened an INTERRUPTED recording — recovered ") != 2:
-        problems.append("BOTH capture-open paths must carry the interrupted readout "
-                        "(found %d of 2, R21)" % scope.count("Opened an INTERRUPTED recording — recovered "))
-    if "the tail after the last checkpoint was lost." not in scope:
-        problems.append("the scope lost the honest loss-bound phrase (R21)")
+    # (3) both paths name interruption, but only full Load verifies the
+    # payload; ReadHeader's lazy path must never claim checksum verification.
+    if scope.count("Opened an INTERRUPTED recording — ") != 2:
+        problems.append("BOTH capture-open paths must carry the interrupted readout (R21)")
+    for tok in ("payload checksum not verified", "payload checksum verified", "later samples may be missing"):
+        if tok not in scope:
+            problems.append("the scope lost its truthful prefix/integrity phrase: " + tok)
 
     # (4) the cadence gate (S3-01's engine): the Append loop must call
     # MaybeCheckpoint and the gate must test BOTH bounds
@@ -29018,7 +29021,7 @@ def check_r27_ledger_round():
 
     # (3) the reader: the typed ledger + the validation matrix
     for tok in ("public sealed class CaptureGap",
-                "private static CaptureGap[] ParseGaps(",
+                "internal static CaptureGap[] ParseGaps(",
                 "gaps must be a list of [index, missing] pairs",
                 "gap missing must be",
                 "gap index outside the file's span",
@@ -29071,7 +29074,7 @@ def check_r27_ledger_round():
                 "loaded.Gaps, loaded.GapsTotalMissing, loaded.GapsTruncated);"):
         if tok not in scope:
             problems.append("a capture-open path lost its holes sentence call %r (R27)" % tok)
-    if scope.count("Opened an INTERRUPTED recording — recovered ") != 2:
+    if scope.count("Opened an INTERRUPTED recording — ") != 2:
         problems.append("the R21 interrupted readout must stay on BOTH paths (R27 must not disturb it)")
 
     # (7) the self-tests (anchored at each Check's own PREFIX)
@@ -29085,7 +29088,7 @@ def check_r27_ledger_round():
                 "R27 the legacy shape",
                 "R27 crash recovery keeps the ledger",
                 "R27 the slot belt",
-                "R27 the reader's law"):
+                "R27 the writer's law"):
         if tok not in cases:
             problems.append("the R27 self-test lost its token: %r" % tok)
     return problems
@@ -41699,6 +41702,108 @@ def check_touchstone_one_port_contract():
 
 CHECKS.append(("Derived one-port S11, explicit Z0 and exclusive export (static only)",
                check_touchstone_one_port_contract))
+
+
+def check_analog_gap_metadata_contract():
+    """Guard the v1 loss-metadata paths; this is not a checksum or hardware test."""
+    paths = {
+        "capture": "OcsFFT_Solution/src/OcsFFT.Core/Capture/CaptureFile.cs",
+        "unified_save": "OcsFFT_Solution/src/OcsFFT.Core/Capture/CaptureFile.Unified.cs",
+        "recorder": "OcsFFT_Solution/src/OcsFFT.Core/Capture/DeepRecorder.cs",
+        "bridge": "OcsFFT_Solution/src/OcsFFT.Core/Capture/UnifiedCapture.cs",
+        "welch": "OcsFFT_Solution/src/OcsFFT.Core/Fft/WelchPsd.cs",
+        "scope": "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs",
+        "tests": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/CaptureGapLedgerTests.cs",
+        "runner": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTest.cs",
+        "python": "sdk/python/enf/reader.py",
+    }
+    source, problems = {}, []
+    for label, path in paths.items():
+        try:
+            source[label] = read_text(os.path.join(ROOT, path)).decode("utf-8-sig")
+        except Exception as ex:
+            problems.append("capture gap %s missing or unreadable: %s" % (label, ex))
+    if problems:
+        return problems
+
+    def body(text, start, end):
+        a = text.find(start)
+        b = text.find(end, a + len(start)) if a >= 0 else -1
+        return text[a:b] if a >= 0 and b > a else ""
+
+    save = body(source["capture"], "public static void Save(string path, CaptureData data)",
+                "internal static Dictionary<string, object> SourceParamsForSave")
+    unified_save = body(source["unified_save"], "public static void SaveUnified(", "bool segmented = false;")
+    parse = body(source["capture"], "internal static CaptureGap[] ParseGaps(",
+                 "private static long AsLongValue(")
+    numeric = body(source["capture"], "private static long AsLongValue(",
+                   "private static bool AsMetadataFlag(")
+    header = body(source["capture"], "public static CaptureHeaderInfo ReadHeader(",
+                  "public static double[] LoadRange(")
+    note = body(source["recorder"], "public void NoteGap(long missing)", "public void FlushCheckpoint()")
+    append = body(source["recorder"], "public void Append(double[] samples)", "public void NoteGap(long missing)")
+    close = body(source["recorder"], "public void Close()", "public void Cancel()")
+    welch = body(source["welch"], "private static void ValidateRawGapLedger(", "private static void ValidateWindowParameters(")
+    holes = body(source["scope"], "private static string RecordingHolesSentence(", "private double MeasurementRateHz(")
+    opened = body(source["scope"], "private void OnOpenCapture(", "private void OnEresFile(")
+    lazy = body(opened, "if (header.SampleCount > BigFileLazySamples)", "return;")
+    required = {
+        "save": (save, ('if (data.Recovered)', 'SourceParamsForSave(data)',
+                        'if (data.Interrupted) header["interrupted"] = "true";',
+                        'if (headerBytes.Length > 1024 * 1024)', 'FileMode.Create')),
+        "parse": (parse, ('if (totalMissing != 0 || truncated)', 'a truncated gap ledger requires gaps_total_missing',
+                          'raw as System.Collections.IList', 'if (missing > long.MaxValue - sum)',
+                          'if (!truncated && totalMissing != sum)', 'if (truncated && totalMissing < sum)')),
+        "numeric": (numeric, ('value is long', 'value is int', 'not a floating-point value')),
+        "header": (header, ('ReadFill(stream, lead, 0, leadLength)',
+                            'ReadFill(stream, headerBytes, 0, headerLength)', 'ReadSourceParams(header)')),
+        "note": (note, ('if (missing > long.MaxValue - _gapMissingAll)', '_gapLedgerOverflowed = true;')),
+        "append": (append, ('if (_gapLedgerOverflowed) throw new InvalidOperationException',)),
+        "close": (close, ('_gapLedgerOverflowed ? "true" : "false"',)),
+        "bridge": (source["bridge"], ('capture.SourceParams = CaptureFile.SourceParamsForSave(data);',
+                                     'capture._v1Interrupted = data.Interrupted;',
+                                     'capture._v1Recovered = data.Recovered;',
+                                     'capture._v1HasReportedLoss = gaps.Length != 0 || total != 0 || truncated;',
+                                     'capture._v1Provenance = data.Provenance;',
+                                     'if (_v1Interrupted || _v1Recovered || _v1HasReportedLoss || _v1Provenance != null)',
+                                     'CaptureFile.ParseGaps(SourceParams, _v1Samples.Length, out total, out truncated)',
+                                     'catch (System.IO.InvalidDataException) { return true; }',
+                                     '!object.ReferenceEquals(channel.Samples, _v1Samples)',
+                                     'Interrupted = _v1Interrupted,', 'Recovered = _v1Recovered,',
+                                     'Provenance = _v1Provenance,')),
+        "unified preflight": (unified_save, ('if (capture.HasUnserializableV1Integrity)',
+                                             'cannot persist v1 gap ownership, interruption, recovery or acquisition provenance')),
+        "Welch": (welch, ('CaptureFile.ParseGaps(source, capture.Samples.Length',
+                          'raw.Length == typed.Length', 'raw and typed capture gap ledgers disagree')),
+        "scope empty ledger": (holes, ('if (!truncated && totalMissing == 0) return "";',
+                                       'Gap ledger incomplete', 'no gap positions retained')),
+        "scope lazy integrity": (lazy, ('payload checksum not verified', 'header.Interrupted')),
+        "scope full integrity": (opened, ('payload checksum verified', 'loaded.Interrupted')),
+        "self-test": (source["tests"], ('fraction rounded to integer', 'case-insensitive raw-vs-typed mismatch',
+                                       'a valid exactly one-MiB header', 'overflow stops further append')),
+        "runner": (source["runner"], ('CaptureGapLedgerTests.Run',)),
+        "Python": (source["python"], ('def _validate_analog_gaps(source, sample_count):',
+                                     'gaps, total_missing, truncated = _validate_analog_gaps(source, sample_count)',
+                                     'self.v1_gaps_total_missing = v1_gaps_total_missing',
+                                     '_metadata_flag(header["interrupted"], "interrupted")')),
+    }
+    for label, (text, pins) in required.items():
+        for pin in pins:
+            if pin not in text:
+                problems.append("capture gap %s guard lost: %s" % (label, pin))
+    if save and not (save.find('if (data.Recovered)') < save.find('SourceParamsForSave(data)')
+                     < save.find('FileMode.Create')):
+        problems.append("capture save must preflight before opening the temp file")
+    if 'value is double' in numeric or 'value is float' in numeric:
+        problems.append("floating gap counts must not be rounded into integer seams")
+    if 'checksum-verified' in lazy or 'payload checksum verified' in lazy:
+        problems.append("the lazy header-only path must not claim payload verification")
+    return problems
+
+
+CHECKS.append(("Analog v1 gap metadata, interrupted prefix and guarded bridges (static only)",
+               check_analog_gap_metadata_contract))
+
 
 def main():
     failed = 0

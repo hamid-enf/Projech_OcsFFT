@@ -1,0 +1,164 @@
+// Synthetic stand-ins, NOT WPF. The two placeholders are actual source methods
+// extracted by check_scope_stub.py; the remaining UI/device dependencies are fakes.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using Enf.OcsFFT.Core;
+using Enf.OcsFFT.Core.Capture;
+
+public class RoutedEventArgs : EventArgs { }
+namespace Microsoft.Win32
+{
+    public class OpenFileDialog
+    {
+        public static string NextFile;
+        public string Filter;
+        public string FileName;
+        public bool? ShowDialog(object owner) { FileName = NextFile; return true; }
+    }
+}
+
+public class FakeText { public string Text = ""; }
+public class ScopeStub
+{
+    public FakeText ConfigHint = new FakeText();
+    private const long BigFileLazySamples = 4000000;
+    public bool _running;
+    public CaptureData _loadedCapture;
+    public string _loadedBigPath;
+    public long _loadedBigCount;
+    public string _loadedFileName;
+    private void Stop(string reason) { _running = false; }
+    private void RetireLazyScan() { }
+    private void DisplayLoadedCapture() { }
+
+    %HOLES%
+
+    %HANDLER%
+
+    public void Open(string name)
+    {
+        Microsoft.Win32.OpenFileDialog.NextFile = name;
+        OnOpenCapture(null, new RoutedEventArgs());
+    }
+}
+
+public static class Program
+{
+    static int passed, failed;
+    static void Check(bool ok, string name)
+    {
+        Console.WriteLine((ok ? "PASS " : "FAIL ") + name);
+        if (ok) passed++; else failed++;
+    }
+    static CaptureData Capture(int count)
+    {
+        return new CaptureData { SampleRateHz = 1000, Samples = new double[count],
+            CreatedUtc = DateTime.UtcNow, SourceType = "synthetic/scope-stub" };
+    }
+    static void MakeOrphan(string source, string destination)
+    {
+        byte[] data = File.ReadAllBytes(source);
+        int offset = CaptureFile.Magic.Length + 4;
+        int length = BitConverter.ToInt32(data, CaptureFile.Magic.Length);
+        var header = (Dictionary<string, object>)Json.Read(Encoding.UTF8.GetString(data, offset, length));
+        header["source_params"] = new Dictionary<string, object> { { "gaps_total_missing", 5L } };
+        byte[] json = new UTF8Encoding(false).GetBytes(Json.Write(header));
+        using (var stream = new FileStream(destination, FileMode.CreateNew, FileAccess.Write))
+        {
+            byte[] magic = Encoding.ASCII.GetBytes(CaptureFile.Magic);
+            byte[] size = BitConverter.GetBytes(json.Length);
+            stream.Write(magic, 0, magic.Length);
+            stream.Write(size, 0, size.Length);
+            stream.Write(json, 0, json.Length);
+            stream.Write(data, offset + length, data.Length - offset - length);
+        }
+    }
+
+    public static int Main()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "enf-scope-stub-" + Guid.NewGuid().ToString("N"));
+        if (Directory.Exists(dir) || File.Exists(dir)) throw new IOException("fixture directory already exists");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var stub = new ScopeStub();
+            var small = Capture(16);
+            small.Gaps = new[] { new CaptureGap(6, 3) };
+            small.GapsTotalMissing = 3;
+            small.Interrupted = true;
+            string smallPath = Path.Combine(dir, "small.enfcap");
+            CaptureFile.Save(smallPath, small);
+            stub.Open(smallPath);
+            Check(stub._loadedCapture != null && stub._loadedCapture.Samples.Length == 16
+                && stub._loadedCapture.Interrupted, "full open loads 16-sample interrupted prefix");
+            Check(stub.ConfigHint.Text.Contains("payload checksum verified")
+                && stub.ConfigHint.Text.Contains("3 samples missing"),
+                "full open reports verified payload and known loss");
+
+            var unknown = Capture(16);
+            unknown.GapsTotalMissing = 5;
+            unknown.GapsTruncated = true;
+            string unknownPath = Path.Combine(dir, "empty-truncated.enfcap");
+            CaptureFile.Save(unknownPath, unknown);
+            stub.Open(unknownPath);
+            Check(stub.ConfigHint.Text.Contains("Gap ledger incomplete")
+                && stub.ConfigHint.Text.Contains("5 samples reported missing")
+                && stub.ConfigHint.Text.Contains("no gap positions retained"),
+                "empty truncated ledger is not hidden");
+
+            string badPath = Path.Combine(dir, "orphan.enfcap");
+            MakeOrphan(smallPath, badPath);
+            CaptureData previous = stub._loadedCapture;
+            stub.Open(badPath);
+            Check(stub.ConfigHint.Text.Contains("Could not open capture")
+                && Object.ReferenceEquals(previous, stub._loadedCapture),
+                "orphan rejected without replacing loaded capture");
+
+            var large = Capture(4000001);
+            string largePath = Path.Combine(dir, "large.enfcap");
+            CaptureFile.Save(largePath, large);
+            stub.Open(largePath);
+            Check(stub._loadedCapture.Samples == null && stub._loadedBigCount == 4000001,
+                "large normal file uses header-only path");
+            Check(stub.ConfigHint.Text.Contains("payload checksum not verified"),
+                "large normal file explicitly says checksum is unverified");
+
+            using (var file = new FileStream(largePath, FileMode.Open, FileAccess.ReadWrite))
+            {
+                file.Seek(-1, SeekOrigin.End);
+                int value = file.ReadByte();
+                file.Seek(-1, SeekOrigin.End);
+                file.WriteByte((byte)(value ^ 1));
+            }
+            bool fullRejected = false;
+            try { CaptureFile.Load(largePath); }
+            catch (InvalidDataException) { fullRejected = true; }
+            stub.Open(largePath);
+            Check(fullRejected && stub.ConfigHint.Text.Contains("payload checksum not verified"),
+                "damaged lazy payload remains explicitly unverified");
+
+            large.Interrupted = true;
+            string interruptedPath = Path.Combine(dir, "large-interrupted.enfcap");
+            CaptureFile.Save(interruptedPath, large);
+            stub.Open(interruptedPath);
+            Check(stub.ConfigHint.Text.Contains("INTERRUPTED")
+                && stub.ConfigHint.Text.Contains("payload checksum not verified")
+                && !stub.ConfigHint.Text.Contains("checksum-verified"),
+                "large interrupted prefix never claims a verified checksum");
+
+            Console.WriteLine("Scope handler extracted stub: {0} passed, {1} failed", passed, failed);
+            return failed == 0 ? 0 : 1;
+        }
+        finally
+        {
+            // This GUID directory was created by this process; never touch a
+            // user-supplied path or an existing destination during cleanup.
+            try { Directory.Delete(dir, true); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+}

@@ -51,6 +51,12 @@ namespace Enf.OcsFFT.Core.Capture
         {
             if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
             if (capture == null) throw new ArgumentNullException("capture");
+            // V2/v3 do not assign v1 analog gaps to a channel or serialize
+            // its interruption/recovery flags and acquisition provenance.
+            // Refuse before allocation or destination access rather than
+            // silently dropping or ambiguously associating those facts.
+            if (capture.HasUnserializableV1Integrity)
+                throw new ValidationError("Unified v2/v3 cannot persist v1 gap ownership, interruption, recovery or acquisition provenance; keep the original v1 capture.");
             string problem = capture.Validate();
             if (problem != null)
             {
