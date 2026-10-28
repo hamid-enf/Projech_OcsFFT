@@ -108,6 +108,11 @@ namespace Enf.OcsFFT.Core.Capture
         private bool _v1Recovered;
         private bool _v1HasReportedLoss;
         private AcquisitionProvenance _v1Provenance;
+        // Immutable CaptureGap objects in a private array: never expose this
+        // array, since public raw/typed metadata can be edited after wrapping.
+        private CaptureGap[] _v1Gaps;
+        private long _v1GapTotal;
+        private bool _v1GapTruncated;
 
         /// <summary>True only for an in-memory wrapper created from v1 analog.</summary>
         public bool HasV1AnalogOrigin { get { return _v1Analog != null; } }
@@ -380,9 +385,9 @@ namespace Enf.OcsFFT.Core.Capture
             var capture = new UnifiedCapture();
             capture.CreatedUtc = data.CreatedUtc;
             capture.SourceType = data.SourceType ?? "";
-            // Preserve a typed-only v1 loss declaration in the raw metadata;
-            // v2/v3 do not define ownership of an analog gap list. Consumers
-            // must not infer its channel or discard it when bridging back.
+            // Preserve a typed-only v1 loss declaration in raw metadata. The
+            // in-memory wrapper owns the original v1 channel, but v2/v3 do
+            // not define an analog owner for that list when serialized.
             if (data.Samples == null)
             {
                 if ((data.Gaps != null && data.Gaps.Length != 0) || data.GapsTotalMissing != 0 || data.GapsTruncated)
@@ -403,6 +408,9 @@ namespace Enf.OcsFFT.Core.Capture
                 long total;
                 bool truncated;
                 CaptureGap[] gaps = CaptureFile.ParseGaps(capture.SourceParams, data.Samples.Length, out total, out truncated);
+                capture._v1Gaps = gaps;
+                capture._v1GapTotal = total;
+                capture._v1GapTruncated = truncated;
                 capture._v1HasReportedLoss = gaps.Length != 0 || total != 0 || truncated;
             }
             capture.Annotations = data.Annotations;
@@ -422,7 +430,38 @@ namespace Enf.OcsFFT.Core.Capture
             return capture;
         }
 
-        /// <summary>Project to the v1 analog model (the FIRST channel; ValidationError when none).</summary>
+        // SourceParams is mutable (including nested lists). Compare the
+        // CURRENT semantic ledger against the original v1 snapshot so a
+        // deletion or alteration cannot silently create a clean projection.
+        // This is not atomic against concurrent mutation by another thread.
+        private void CheckV1GapSnapshot()
+        {
+            if (_v1Analog == null) return; // v2/v3 has no v1 analog gap owner
+            if (_v1Gaps == null)
+            {
+                if (_v1HasReportedLoss || (SourceParams != null && (SourceParams.ContainsKey("gaps")
+                    || SourceParams.ContainsKey("gaps_total_missing") || SourceParams.ContainsKey("gaps_truncated"))))
+                    throw new ValidationError("Cannot project a v1 gap ledger without its original sample grid.");
+                return;
+            }
+            long total;
+            bool truncated;
+            CaptureGap[] current;
+            try { current = CaptureFile.ParseGaps(SourceParams, _v1Samples.Length, out total, out truncated); }
+            catch (System.IO.InvalidDataException ex)
+            {
+                throw new ValidationError("Cannot project invalid v1 gap metadata: " + ex.Message);
+            }
+            bool same = total == _v1GapTotal && truncated == _v1GapTruncated && current.Length == _v1Gaps.Length;
+            for (int i = 0; same && i < current.Length; i++)
+                same = current[i].Index == _v1Gaps[i].Index && current[i].Missing == _v1Gaps[i].Missing;
+            if (!same)
+                throw new ValidationError("The v1 gap ledger changed since wrapping; project an explicitly amended capture instead.");
+        }
+
+        /// <summary>Project to the v1 analog model (the FIRST channel; ValidationError when none).
+        /// An unchanged v1 wrapper carries its typed gap ledger back. V2/v3
+        /// raw metadata is never assigned to a channel by this projection.</summary>
         public CaptureData ToAnalog()
         {
             if (Analog == null || Analog.Count == 0)
@@ -436,6 +475,7 @@ namespace Enf.OcsFFT.Core.Capture
                     || !object.ReferenceEquals(channel.Samples, _v1Samples)
                     || channel.SampleRateHz != _v1Rate))
                 throw new ValidationError("Cannot assign v1 integrity metadata to a changed or multi-channel capture.");
+            CheckV1GapSnapshot();
             return new CaptureData
             {
                 SampleRateHz = channel.SampleRateHz,
@@ -447,6 +487,9 @@ namespace Enf.OcsFFT.Core.Capture
                 Interrupted = _v1Interrupted,
                 Recovered = _v1Recovered,
                 Provenance = _v1Provenance,
+                Gaps = _v1Gaps == null ? new CaptureGap[0] : (CaptureGap[])_v1Gaps.Clone(),
+                GapsTotalMissing = _v1GapTotal,
+                GapsTruncated = _v1GapTruncated,
                 SchemaVersion = CaptureFile.SchemaVersion
             };
         }

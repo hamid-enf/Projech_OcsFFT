@@ -1,6 +1,6 @@
 # ENF OcsFFT — Manual Test Protocol
 
-> **صف جاری capture، ۲۰۲۶-۱۰-۲۸:** کارت `CAP-G1` در [`TEST_QUEUE.md`](TEST_QUEUE.md) مراحل دقیق synthetic، build Windows و نمایش ledger/interruption را دارد و هنوز پاس گزارش نشده است. handler با کنترل ساختگی **8/8**، WPF واقعی نیست. هدر با checksum payload حفاظت نشده و مسیر lazy payload را بررسی نمی‌کند؛ این دور هیچ تست برد را اثبات نمی‌کند. کارت‌ها فقط به درخواست کاربر ارائه شوند؛ فازهای ۱–۴ باز، SciChart محفوظ و فاز ۵ شروع نشده است.
+> **صف جاری capture، ۲۰۲۶-۱۰-۲۸:** کارت `CAP-G1` در [`TEST_QUEUE.md`](TEST_QUEUE.md) مراحل دقیق synthetic، build Windows و نمایش ledger/interruption را دارد و هنوز پاس گزارش نشده است؛ self-test و oracle آن اکنون projection تک‌کانالهٔ `CAP-G2` را هم می‌سنجند. handler با کنترل ساختگی **8/8** در دور پیشین، WPF واقعی نیست. هدر با checksum payload حفاظت نشده و مسیر lazy payload را بررسی نمی‌کند؛ هیچ‌کدام تست برد را اثبات نمی‌کنند. کارت‌ها فقط به درخواست کاربر ارائه شوند؛ فازهای ۱–۴ باز، SciChart محفوظ و فاز ۵ شروع نشده است.
 
 **ENF directive (2026-09-20, standing):** every time a manual test is asked
 for, the request comes as a numbered card — exact steps, exact commands, the

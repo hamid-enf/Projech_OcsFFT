@@ -68,6 +68,19 @@ namespace Enf.OcsFFT.Core
         private static object[] Entries(params object[] entries) { return entries; }
         private static object[] Pair(object index, object missing) { return new object[] { index, missing }; }
 
+        private static bool HasBoundaries(CaptureData capture, params int[] expected)
+        {
+            try
+            {
+                int[] actual = WelchPsd.CheckedCaptureBoundaries(capture);
+                if (actual.Length != expected.Length) return false;
+                for (int i = 0; i < expected.Length; i++)
+                    if (actual[i] != expected[i]) return false;
+                return true;
+            }
+            catch (ArgumentException) { return false; }
+        }
+
         private static void Reject(string path, string label, object sourceParams)
         {
             WriteRawSourceParams(path, sourceParams);
@@ -389,16 +402,138 @@ namespace Enf.OcsFFT.Core
                     && SelfTest.Throws<ValidationError>(delegate { CaptureFile.SaveUnified(unifiedDestination, provenanceWrapper); }),
                     "Capture bridge: v1 acquisition provenance is not silently erased by unified serialization");
 
-                WriteRawSourceParams(path, Fields("gaps", Entries((object)Pair(2, 3)), "gaps_total_missing", 3L));
+                // A v1 wrapper owns exactly one original analog grid. Its
+                // known ledger must survive a round-trip, not become a clean
+                // signal or be guessed onto a changed/multi-domain capture.
+                object[] bridgeGaps = Entries(Pair(0, 1), Pair(2, 3), Pair(2, 1), Pair(8, 2));
+                WriteRawSourceParams(path, Fields("gaps", bridgeGaps, "gaps_total_missing", 7L));
                 CaptureData bridged = CaptureFile.LoadUnified(path).ToAnalog();
-                SelfTest.Check(bridged.SourceParams.ContainsKey("gaps") && bridged.Gaps.Length == 0
-                    && SelfTest.Throws<ArgumentException>(delegate { WelchPsd.CheckedCaptureBoundaries(bridged); }),
-                    "Capture bridge: Welch refuses raw-vs-typed ledger disagreement rather than losing a known seam");
+                SelfTest.Check(bridged.SourceParams.ContainsKey("gaps") && bridged.Gaps.Length == 4
+                    && bridged.GapsTotalMissing == 7 && !bridged.GapsTruncated
+                    && bridged.Gaps[0].Index == 0 && bridged.Gaps[1].Index == 2
+                    && bridged.Gaps[1].Missing == 3 && bridged.Gaps[2].Index == 2
+                    && bridged.Gaps[3].Index == 8 && HasBoundaries(bridged, 2),
+                    "Capture bridge: v1 typed gaps preserve edge and duplicate entries; Welch splits the interior seam");
+                CaptureFile.Save(path, bridged);
+                CaptureData bridgeResaved = CaptureFile.Load(path);
+                SelfTest.Check(bridgeResaved.Gaps.Length == 4 && bridgeResaved.GapsTotalMissing == 7
+                    && bridgeResaved.Gaps[2].Index == 2 && bridgeResaved.Gaps[3].Index == 8,
+                    "Capture bridge: v1 file round-trip retains every declared gap");
+
                 CaptureData typedBridge = UnifiedCapture.FromAnalog(typed).ToAnalog();
-                SelfTest.Check(typedBridge.SourceParams.ContainsKey("gaps")
-                    && SelfTest.Throws<ArgumentException>(delegate { WelchPsd.CheckedCaptureBoundaries(typedBridge); })
-                    && !typed.SourceParams.ContainsKey("gaps"),
-                    "Capture bridge: typed-only loss remains declared and Welch does not infer channel ownership");
+                SelfTest.Check(typedBridge.SourceParams.ContainsKey("gaps") && typedBridge.Gaps.Length == 2
+                    && typedBridge.GapsTotalMissing == 4 && !typedBridge.GapsTruncated
+                    && typedBridge.Gaps[0].Index == 2 && typedBridge.Gaps[1].Index == 8
+                    && HasBoundaries(typedBridge, 2) && !typed.SourceParams.ContainsKey("gaps"),
+                    "Capture bridge: typed-only v1 gaps hydrate without mutating their original source dictionary");
+
+                CaptureData emptyTruncatedBack = emptyTruncatedWrapper.ToAnalog();
+                SelfTest.Check(emptyTruncatedBack.Gaps.Length == 0 && emptyTruncatedBack.GapsTotalMissing == 5
+                    && emptyTruncatedBack.GapsTruncated
+                    && SelfTest.Throws<ArgumentException>(delegate { WelchPsd.CheckedCaptureBoundaries(emptyTruncatedBack); }),
+                    "Capture bridge: empty truncated ledger retains unknown loss and remains barred from Welch");
+                CaptureData partialLoss = EmptyCapture();
+                partialLoss.Gaps = new[] { new CaptureGap(2, 3) };
+                partialLoss.GapsTotalMissing = 9;
+                partialLoss.GapsTruncated = true;
+                CaptureData partialBack = UnifiedCapture.FromAnalog(partialLoss).ToAnalog();
+                SelfTest.Check(partialBack.Gaps.Length == 1 && partialBack.Gaps[0].Index == 2
+                    && partialBack.GapsTotalMissing == 9 && partialBack.GapsTruncated
+                    && SelfTest.Throws<ArgumentException>(delegate { WelchPsd.CheckedCaptureBoundaries(partialBack); }),
+                    "Capture bridge: retained entries and a truncated total survive without claiming complete continuity");
+
+                UnifiedCapture removedLoss = UnifiedCapture.FromAnalog(reportedLoss);
+                removedLoss.SourceParams.Remove("gaps");
+                removedLoss.SourceParams.Remove("gaps_total_missing");
+                SelfTest.Check(SelfTest.Throws<ValidationError>(delegate { removedLoss.ToAnalog(); })
+                    && SelfTest.Throws<ValidationError>(delegate { CaptureFile.SaveUnified(unifiedDestination, removedLoss); })
+                    && SameBytes(sentinel, File.ReadAllBytes(unifiedDestination)),
+                    "Capture bridge: removing original loss cannot create a clean projection or unified file");
+                UnifiedCapture removedDictionary = UnifiedCapture.FromAnalog(reportedLoss);
+                removedDictionary.SourceParams = null;
+                SelfTest.Check(SelfTest.Throws<ValidationError>(delegate { removedDictionary.ToAnalog(); }),
+                    "Capture bridge: replacing source metadata cannot erase the original reported loss");
+                UnifiedCapture changedIndex = UnifiedCapture.FromAnalog(reportedLoss);
+                changedIndex.SourceParams["gaps"] = Entries((object)Pair(3, 3));
+                SelfTest.Check(SelfTest.Throws<ValidationError>(delegate { changedIndex.ToAnalog(); }),
+                    "Capture bridge: moving a seam with the same total is not a valid round-trip");
+                UnifiedCapture changedTotal = UnifiedCapture.FromAnalog(reportedLoss);
+                changedTotal.SourceParams["gaps"] = Entries((object)Pair(2, 4));
+                changedTotal.SourceParams["gaps_total_missing"] = 4L;
+                SelfTest.Check(SelfTest.Throws<ValidationError>(delegate { changedTotal.ToAnalog(); }),
+                    "Capture bridge: replacing a valid missing count cannot rewrite the original ledger");
+                UnifiedCapture redistributed = UnifiedCapture.FromAnalog(typed);
+                redistributed.SourceParams["gaps"] = Entries(Pair(2, 2), Pair(8, 2));
+                SelfTest.Check(SelfTest.Throws<ValidationError>(delegate { redistributed.ToAnalog(); }),
+                    "Capture bridge: redistributing missing counts with identical indices and total is refused");
+                UnifiedCapture changedTruncatedTotal = UnifiedCapture.FromAnalog(partialLoss);
+                changedTruncatedTotal.SourceParams["gaps_total_missing"] = 10L;
+                SelfTest.Check(SelfTest.Throws<ValidationError>(delegate { changedTruncatedTotal.ToAnalog(); }),
+                    "Capture bridge: a changed truncated total is refused even when kept entries match");
+                UnifiedCapture removedTruncatedEntry = UnifiedCapture.FromAnalog(partialLoss);
+                removedTruncatedEntry.SourceParams["gaps"] = Entries();
+                SelfTest.Check(SelfTest.Throws<ValidationError>(delegate { removedTruncatedEntry.ToAnalog(); }),
+                    "Capture bridge: removing a retained entry from a truncated ledger is refused");
+                UnifiedCapture changedTruncation = UnifiedCapture.FromAnalog(reportedLoss);
+                changedTruncation.SourceParams["gaps_truncated"] = true;
+                SelfTest.Check(SelfTest.Throws<ValidationError>(delegate { changedTruncation.ToAnalog(); }),
+                    "Capture bridge: a changed truncation flag is not the original ledger");
+                UnifiedCapture malformedAfterWrap = UnifiedCapture.FromAnalog(reportedLoss);
+                malformedAfterWrap.SourceParams["gaps_total_missing"] = 99L;
+                SelfTest.Check(SelfTest.Throws<ValidationError>(delegate { malformedAfterWrap.ToAnalog(); }),
+                    "Capture bridge: malformed raw loss is refused before projection");
+                UnifiedCapture addedAfterWrap = UnifiedCapture.FromAnalog(EmptyCapture());
+                addedAfterWrap.SourceParams["gaps"] = Entries((object)Pair(2, 3));
+                addedAfterWrap.SourceParams["gaps_total_missing"] = 3L;
+                SelfTest.Check(SelfTest.Throws<ValidationError>(delegate { addedAfterWrap.ToAnalog(); }),
+                    "Capture bridge: a new raw loss is not silently attributed to an older wrapper snapshot");
+                UnifiedCapture equivalentMetadata = UnifiedCapture.FromAnalog(reportedLoss);
+                equivalentMetadata.SourceParams = Fields("gaps", Entries((object)Pair(2L, 3L)),
+                    "gaps_total_missing", "3", "gaps_truncated", "false", "operator_note", "revised");
+                CaptureData equivalentBack = equivalentMetadata.ToAnalog();
+                SelfTest.Check(equivalentBack.Gaps.Length == 1 && equivalentBack.Gaps[0].Index == 2
+                    && equivalentBack.GapsTotalMissing == 3 && HasBoundaries(equivalentBack, 2)
+                    && (string)equivalentBack.SourceParams["operator_note"] == "revised",
+                    "Capture bridge: semantically identical gap metadata permits unrelated metadata changes");
+
+                CaptureData origTyped = EmptyCapture();
+                origTyped.Gaps = new[] { new CaptureGap(2, 3) };
+                origTyped.GapsTotalMissing = 3;
+                UnifiedCapture isolated = UnifiedCapture.FromAnalog(origTyped);
+                origTyped.Gaps[0] = new CaptureGap(6, 3);
+                CaptureData firstProjection = isolated.ToAnalog();
+                if (firstProjection.Gaps.Length != 0) firstProjection.Gaps[0] = new CaptureGap(5, 3);
+                CaptureData secondProjection = isolated.ToAnalog();
+                SelfTest.Check(secondProjection.Gaps.Length == 1 && secondProjection.Gaps[0].Index == 2
+                    && HasBoundaries(secondProjection, 2)
+                    && SelfTest.Throws<ArgumentException>(delegate { WelchPsd.CheckedCaptureBoundaries(firstProjection); }),
+                    "Capture bridge: original and returned typed arrays cannot mutate the saved ledger snapshot");
+                UnifiedCapture sharedRaw = UnifiedCapture.FromAnalog(rawOnlyLoss);
+                object[] nestedEntries = (object[])rawOnlyLoss.SourceParams["gaps"];
+                ((object[])nestedEntries[0])[0] = 3;
+                SelfTest.Check(SelfTest.Throws<ValidationError>(delegate { sharedRaw.ToAnalog(); }),
+                    "Capture bridge: an in-place nested raw-list mutation is detected");
+
+                UnifiedCapture projectionSource = UnifiedCapture.FromAnalog(reportedLoss);
+                CaptureData alreadyProjected = projectionSource.ToAnalog();
+                alreadyProjected.SourceParams.Clear();
+                SelfTest.Check(HasBoundaries(alreadyProjected, 2)
+                    && SelfTest.Throws<ValidationError>(delegate { projectionSource.ToAnalog(); }),
+                    "Capture bridge: clearing shared raw metadata cannot erase an already projected typed seam");
+                CaptureData noGrid = EmptyCapture();
+                noGrid.Samples = null;
+                noGrid.SourceParams = Fields("gaps", Entries((object)Pair(2, 3)), "gaps_total_missing", 3L);
+                UnifiedCapture noGridWrapper = UnifiedCapture.FromAnalog(noGrid);
+                SelfTest.Check(SelfTest.Throws<ValidationError>(delegate { noGridWrapper.ToAnalog(); }),
+                    "Capture bridge: a declared ledger without its sample grid cannot be projected");
+
+                var v2Unowned = new UnifiedCapture();
+                v2Unowned.SourceParams = Fields("gaps", Entries((object)Pair(2, 3)), "gaps_total_missing", 3L);
+                v2Unowned.Analog.Add(new AnalogChannel { Name = "CH1", Samples = new double[8], SampleRateHz = 1000 });
+                CaptureData unownedBack = v2Unowned.ToAnalog();
+                SelfTest.Check(unownedBack.Gaps.Length == 0 && !v2Unowned.HasV1AnalogOrigin
+                    && SelfTest.Throws<ArgumentException>(delegate { WelchPsd.CheckedCaptureBoundaries(unownedBack); }),
+                    "Capture bridge: v2 raw gap metadata is not guessed onto its first analog channel");
 
                 string checkpointPath = Path.Combine(dir, "checkpoint.enfcap");
                 var recorder = new DeepRecorder(checkpointPath, 1000, "gap-self-test");

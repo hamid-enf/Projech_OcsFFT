@@ -66,21 +66,23 @@ internal static class Program
                 CaptureData loaded = CaptureFile.Load(path);
                 CaptureFile.CaptureHeaderInfo header = CaptureFile.ReadHeader(path);
                 UnifiedCapture unified = CaptureFile.LoadUnified(path); // schema-1 entry point too
-                bool same = loaded.Gaps.Length == header.Gaps.Length
-                    && loaded.GapsTotalMissing == header.GapsTotalMissing
-                    && loaded.GapsTruncated == header.GapsTruncated && loaded.Interrupted == header.Interrupted
+                CaptureData projected = unified.ToAnalog();
+                bool same = loaded.Gaps.Length == header.Gaps.Length && loaded.Gaps.Length == projected.Gaps.Length
+                    && loaded.GapsTotalMissing == header.GapsTotalMissing && loaded.GapsTotalMissing == projected.GapsTotalMissing
+                    && loaded.GapsTruncated == header.GapsTruncated && loaded.GapsTruncated == projected.GapsTruncated
+                    && loaded.Interrupted == header.Interrupted && loaded.Interrupted == projected.Interrupted
                     && unified.HasV1AnalogOrigin && unified.V1Interrupted == loaded.Interrupted
-                    && unified.V1HasReportedLoss == (loaded.Gaps.Length != 0 || loaded.GapsTotalMissing != 0 || loaded.GapsTruncated)
-                    && unified.ToAnalog().Interrupted == loaded.Interrupted;
+                    && unified.V1HasReportedLoss == (loaded.Gaps.Length != 0 || loaded.GapsTotalMissing != 0 || loaded.GapsTruncated);
                 var pairs = new string[loaded.Gaps.Length];
                 for (int i = 0; i < pairs.Length; i++)
                 {
                     CaptureGap gap = loaded.Gaps[i];
-                    same = same && gap.Index == header.Gaps[i].Index && gap.Missing == header.Gaps[i].Missing;
+                    same = same && gap.Index == header.Gaps[i].Index && gap.Missing == header.Gaps[i].Missing
+                        && gap.Index == projected.Gaps[i].Index && gap.Missing == projected.Gaps[i].Missing;
                     pairs[i] = gap.Index.ToString(CultureInfo.InvariantCulture) + ":"
                         + gap.Missing.ToString(CultureInfo.InvariantCulture);
                 }
-                if (!same) { Console.WriteLine(name + "\terror\theader and load differ"); continue; }
+                if (!same) { Console.WriteLine(name + "\terror\theader, load and v1 projection differ"); continue; }
                 Console.WriteLine(name + "\tok\t" + loaded.GapsTotalMissing.ToString(CultureInfo.InvariantCulture)
                     + "\t" + (loaded.GapsTruncated ? "1" : "0") + "\t" + (loaded.Interrupted ? "1" : "0")
                     + "\t" + string.Join(";", pairs));

@@ -48,13 +48,17 @@ loss indication is sticky. This is not an atomic snapshot under concurrent
 mutation. The shared sample array can still be mutated in place; immutability
 is by convention, not enforced or audited by this check.
 
-Gap data is retained **raw** in `SourceParams`, but `ToAnalog` still does not
-hydrate the typed ledger. Welch explicitly refuses a raw/typed mismatch;
-that guard does not prove that unrelated consumers handle it safely. Unified
-v2/v3 have no analog gap owner in their schema. Full typed mapping, safe
-multi-channel persistence and a consumer audit remain open; keep the original
-v1 capture rather than treating a bridge as lossless. This change does not
-invent missing time or per-channel ownership.
+The follow-up `CAP-G2` work snapshots the validated v1 gap entries, total and
+truncation flag privately on wrapping, then rechecks current raw metadata and
+returns a fresh typed gap array from `ToAnalog`. Removing or changing the
+original ledger, including a later-added loss, is refused; semantically equal
+encodings and unrelated metadata edits are allowed. A declared ledger with no
+sample grid is refused. Welch now sees and splits known interior v1 seams on
+this explicit one-channel round-trip, and still refuses truncated ledgers or
+raw/typed disagreement. Unified v2/v3 have no analog gap owner in their
+schema; `ToAnalog` does not guess one. Safe multi-channel persistence and a
+consumer audit remain open; keep the original v1 capture. No missing elapsed
+time or per-channel ownership is invented.
 
 The Python v1 wrapper exposes typed v1 gaps and flags, but unlike C# it requires
 an exact payload length and does not recover an unverified pre-checkpoint
@@ -80,8 +84,8 @@ Scope stub. It can also generate three optional large synthetic lazy-open
 fixtures under a new temp path; one is deliberately payload-corrupted. See its
 [README](../tools/CaptureGapProbe/README.md). The oracle compares C# Load,
 ReadHeader and LoadUnified with both Python entry points using valid payload
-hashes, but only for the enumerated single-analog v1 headers. The final
-capture subset was **272/0**, Python SDK **29/29**, parity **1440/1440**,
+hashes, but only for the enumerated single-analog v1 headers. In the previous
+round, the capture subset was **272/0**, Python SDK **29/29**, parity **1440/1440**,
 fixture verification **7/7**, extracted handler **8/8**, selected static
 mutations **20/20** and the independent two-process static runner **474/474**
 (the sequential CLI was not rerun). The broader synthetic Core run was
@@ -89,6 +93,55 @@ mutations **20/20** and the independent two-process static runner **474/474**
 with two Windows-path-dependent failures and TCP omitted. These do not validate
 hardware, all historical files, WPF or unrelated consumers. See the runtime,
 compiler and coverage details in [`SESSION_LOG.md`](SESSION_LOG.md).
+
+## Follow-up evidence and consumer audit — CAP-G2
+
+Against the previous `179508c` bridge, the expanded self-test was red
+**272/19**: removing the entire original raw ledger or changing it could yield
+an apparently clean or inconsistent projection. With the single-v1 snapshot
+and semantic recheck, the final capture subset was **291/0** (161 other Core
+cases skipped). Ten selected runtime mutants plus the unmodified previous
+bridge were all detected **11/11**; two mutants surfaced as an uncaught
+self-test-case error rather than a named assertion. Fourteen selected static
+mutants were also detected. The updated scanner compares `ToAnalog` gap
+entries, total and truncation as well as Load/ReadHeader; the independent
+C#/Python oracle was **1440/1440** (240 valid, 1200 refused), and seven real
+C# fixture files passed both Python APIs. FFT subset **661/0** (149 skipped),
+Python SDK with NumPy **29/29**, and four non-WPF net472 targets compiled
+(265/15/4/1 sources); none is a Windows/WPF or hardware result. The broad
+Linux synthetic runner omitted TCP and ended **3666/2**, exit 1, on two
+Windows-path-specific HTML report/notebook tests. The native FFTA section was
+unavailable/skipped, and the synthetic compile excluded Framework-only
+ScriptHost. The independent two-process static run passed **474/474** with
+local numerical dependencies and the project tools import path; the sequential
+CLI was not rerun.
+
+Source inspection, not a WPF/device test, found that consumers can still
+bypass `ToAnalog`: `FileBackend.RunReplay` sends `DeviceFrame` slices without
+carrying v1 analog gaps or v3 digital `SegmentStarts`; `EyeJitterWindow` and
+`MeasurementSuiteWindow` read `Analog[0]` directly; and MSO's open warning
+currently checks digital segment arrays, not the v1 analog loss flag. Thus a
+successful bridge/PSD test is **not** a guarantee for replay, eye analysis,
+measurement or MSO correlation. Do not infer a seam from frame length or split
+positions. Trace and handle these consumers explicitly in a later round.
+
+A separate synthetic replay audit reproduced the first issue rather than
+merely inferring it: two eight-sample v1 files differing only by a known gap
+at index 3 (five missing) produced identical single replay frames, and the
+`DeviceStreamSource` gap counter remained zero. Two eight-word digital files,
+one with v3 `SegmentStarts=[3]` and one without, also produced identical
+single replay frames. This is a **known integrity failure**, not a passing
+product test or a repair; the precise missing duration of the v3 seam must
+not be invented.
+
+The checkout verifier previously suggested a destructive reset to a historical
+branch on a stale tree. Its stale-path output now asks only to inspect the
+current branch and local changes; it never executes git updates. Separately,
+the R166 static triage fixture used a fixed `tools/_triage_fixture.log`, which
+could overwrite and delete a pre-existing file; it now uses its own unique
+temporary directory. `tools/test_verification_safety.py` was red **1/2** before
+the scratch fix and green **2/2** after it, on an isolated copied tree. The
+real stale-path fixture and R168 guard also pass with safe advice.
 
 ## Open limits
 

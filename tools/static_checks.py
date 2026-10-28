@@ -25356,8 +25356,12 @@ def check_r166_sdram_section():
         if len(declaration_lines) != 1:
             problems.append("triage fixture requires the one current ReadU32 declaration")
         else:
-            probe = os.path.join(ROOT, "tools", "_triage_fixture.log")
-            try:
+            # A fixed path under tools/ could overwrite and then delete a
+            # pre-existing operator log. Own a fresh temporary directory
+            # instead, so cleanup only ever touches this check's fixture.
+            import tempfile
+            with tempfile.TemporaryDirectory(prefix="enf-triage-fixture-") as scratch:
+                probe = os.path.join(scratch, "triage.log")
                 for line_no, expected in ((declaration_lines[0], "LIVE"),
                                           (len(dev_lines) + 100, "STALE")):
                     fixture = ("D:\\Projech_OcsFFT\\git4\\OcsFFT_Solution\\src\\OcsFFT.Transport"
@@ -25370,11 +25374,6 @@ def check_r166_sdram_section():
                     if "VERDICT: " + expected not in run.stdout:
                         problems.append("triage_log must classify the %s fixture correctly (answered: %s)"
                                         % (expected, run.stdout.strip()[:120]))
-            finally:
-                try:
-                    os.remove(probe)
-                except OSError:
-                    pass
 
     ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
     if not app_version_at_least(ver, "0.1.268"):
@@ -25530,8 +25529,22 @@ def check_r168_checkout_verifier():
         if run.returncode == 0:
             problems.append("a stale checkout must exit non-zero (a build script "
                             "can then refuse to continue)")
+        if "git reset --hard" in run.stdout or "origin/arena/ffea5d39-projech-ocsfft" in run.stdout:
+            problems.append("stale checkout advice must not discard work or target an unrelated branch")
+        if "git status --short --branch" not in run.stdout:
+            problems.append("stale checkout advice must ask the reader to inspect branch and changes")
     finally:
         shutil.rmtree(fixture, ignore_errors=True)
+
+    # A focused copied-tree regression verifies that neither stale advice nor
+    # the R166 triage scratch path can clobber a pre-existing operator file.
+    safety = os.path.join(ROOT, "tools", "test_verification_safety.py")
+    if not os.path.exists(safety):
+        problems.append("verification safety regression test is missing")
+    else:
+        run = subprocess.run([sys.executable, safety, "-q"], capture_output=True, text=True, timeout=120)
+        if run.returncode:
+            problems.append("verification safety regression failed:\n" + (run.stdout + run.stderr).strip()[-1000:])
 
     ver = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "OcsFFT.App.csproj")).decode("utf-8-sig")
     if not app_version_at_least(ver, "0.1.270"):
@@ -41744,6 +41757,9 @@ def check_analog_gap_metadata_contract():
     append = body(source["recorder"], "public void Append(double[] samples)", "public void NoteGap(long missing)")
     close = body(source["recorder"], "public void Close()", "public void Cancel()")
     welch = body(source["welch"], "private static void ValidateRawGapLedger(", "private static void ValidateWindowParameters(")
+    v1_wrap = body(source["bridge"], "public static UnifiedCapture FromAnalog(", "private void CheckV1GapSnapshot()")
+    v1_snapshot = body(source["bridge"], "private void CheckV1GapSnapshot()", "public CaptureData ToAnalog()")
+    v1_projection = body(source["bridge"], "public CaptureData ToAnalog()", "public static UnifiedCapture FromLogic(")
     holes = body(source["scope"], "private static string RecordingHolesSentence(", "private double MeasurementRateHz(")
     opened = body(source["scope"], "private void OnOpenCapture(", "private void OnEresFile(")
     lazy = body(opened, "if (header.SampleCount > BigFileLazySamples)", "return;")
@@ -41771,6 +41787,18 @@ def check_analog_gap_metadata_contract():
                                      '!object.ReferenceEquals(channel.Samples, _v1Samples)',
                                      'Interrupted = _v1Interrupted,', 'Recovered = _v1Recovered,',
                                      'Provenance = _v1Provenance,')),
+        "v1 gap snapshot creation": (v1_wrap, ('capture._v1Gaps = gaps;', 'capture._v1GapTotal = total;',
+                                               'capture._v1GapTruncated = truncated;')),
+        "v1 gap snapshot check": (v1_snapshot, ('if (_v1Analog == null) return;',
+                         'if (_v1Gaps == null)', 'CaptureFile.ParseGaps(SourceParams, _v1Samples.Length',
+                         'catch (System.IO.InvalidDataException ex)',
+                         'total == _v1GapTotal && truncated == _v1GapTruncated && current.Length == _v1Gaps.Length',
+                         'current[i].Index == _v1Gaps[i].Index && current[i].Missing == _v1Gaps[i].Missing',
+                         'if (!same)\n                throw new ValidationError',
+                         'throw new ValidationError("Cannot project a v1 gap ledger without its original sample grid.")')),
+        "v1 typed projection": (v1_projection, ('if (HasUnserializableV1Integrity', 'CheckV1GapSnapshot();',
+                            'Gaps = _v1Gaps == null ? new CaptureGap[0] : (CaptureGap[])_v1Gaps.Clone(),',
+                            'GapsTotalMissing = _v1GapTotal,', 'GapsTruncated = _v1GapTruncated,')),
         "unified preflight": (unified_save, ('if (capture.HasUnserializableV1Integrity)',
                                              'cannot persist v1 gap ownership, interruption, recovery or acquisition provenance')),
         "Welch": (welch, ('CaptureFile.ParseGaps(source, capture.Samples.Length',
@@ -41780,7 +41808,10 @@ def check_analog_gap_metadata_contract():
         "scope lazy integrity": (lazy, ('payload checksum not verified', 'header.Interrupted')),
         "scope full integrity": (opened, ('payload checksum verified', 'loaded.Interrupted')),
         "self-test": (source["tests"], ('fraction rounded to integer', 'case-insensitive raw-vs-typed mismatch',
-                                       'a valid exactly one-MiB header', 'overflow stops further append')),
+                                       'a valid exactly one-MiB header', 'overflow stops further append',
+                                       'removing original loss cannot create a clean projection',
+                                       'an in-place nested raw-list mutation is detected',
+                                       'v2 raw gap metadata is not guessed onto its first analog channel')),
         "runner": (source["runner"], ('CaptureGapLedgerTests.Run',)),
         "Python": (source["python"], ('def _validate_analog_gaps(source, sample_count):',
                                      'gaps, total_missing, truncated = _validate_analog_gaps(source, sample_count)',
@@ -41794,6 +41825,10 @@ def check_analog_gap_metadata_contract():
     if save and not (save.find('if (data.Recovered)') < save.find('SourceParamsForSave(data)')
                      < save.find('FileMode.Create')):
         problems.append("capture save must preflight before opening the temp file")
+    if v1_projection and not (v1_projection.find('if (HasUnserializableV1Integrity')
+                              < v1_projection.find('CheckV1GapSnapshot();')
+                              < v1_projection.find('return new CaptureData')):
+        problems.append("v1 projection must check channel ownership and original ledger before returning data")
     if 'value is double' in numeric or 'value is float' in numeric:
         problems.append("floating gap counts must not be rounded into integer seams")
     if 'checksum-verified' in lazy or 'payload checksum verified' in lazy:

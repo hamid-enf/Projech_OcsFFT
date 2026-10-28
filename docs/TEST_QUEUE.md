@@ -19,7 +19,7 @@
 این کارت به برد نیاز ندارد و فقط فایل‌های **مصنوعی** و تعامل Windows/WPF را می‌سنجد؛ آن را نشانهٔ capture بی‌نقص یا پذیرش فاز ندانید. از شاخهٔ مجاز استفاده کنید، commit واقعی را با `git rev-parse --short HEAD` ثبت کنید و هیچ فایل موجودی را پاک یا بازنویسی نکنید.
 
 1. در Windows راه‌حل `OcsFFT_Solution/OcsFFT.sln` را Rebuild و `OcsFFT_Solution\tests\run-tests.bat` را اجرا کنید. **انتظار:** build موفق و همهٔ تست‌ها از جمله `Analog capture gap metadata` بدون FAIL؛ کل واقعی `Passed/Failed` و هر بلوک FAILURES از خروجی همین اجرا ثبت شود، نه از عدد تاریخی.
-2. اگر SDK ‏.NET 10 و Python آماده‌اند، از ریشهٔ checkout در PowerShell دستورات زیر را اجرا کنید؛ هر دستور باید exit صفر داشته باشد. **انتظار:** `7 fixtures written`، سپس `7/7` و `1440/1440` (۲۴۰ معتبر، ۱۲۰۰ ردشده)، و `Scope handler extracted stub: 8 passed, 0 failed`. مورد آخر کنترل ساختگی است، نه WPF واقعی. اگر پیش‌نیازی موجود نیست، همین گام را انجام‌نشده گزارش کنید.
+2. اگر SDK ‏.NET 10 و Python آماده‌اند، از ریشهٔ checkout در PowerShell دستورات زیر را اجرا کنید؛ هر دستور باید exit صفر داشته باشد. **انتظار:** `7 fixtures written`، سپس `7/7` و `1440/1440` (۲۴۰ معتبر، ۱۲۰۰ ردشده؛ شامل حفظ ledger در projection تک‌کانالهٔ v1)، و `Scope handler extracted stub: 8 passed, 0 failed` و سپس `Ran 2 tests` / `OK` برای امنیت ابزارها. handler کنترل ساختگی است، نه WPF واقعی. اگر پیش‌نیازی موجود نیست، همین گام را انجام‌نشده گزارش کنید.
    ```powershell
    $out = Join-Path $env:TEMP ("enf-gap-" + [guid]::NewGuid().ToString("N"))
    dotnet run --project tools/CaptureGapProbe -p:EnableNet10=true -- $out
@@ -30,6 +30,8 @@
    if ($LASTEXITCODE -ne 0) { throw "parity probe failed" }
    python tools/CaptureGapProbe/check_scope_stub.py
    if ($LASTEXITCODE -ne 0) { throw "scope stub failed" }
+   python tools/test_verification_safety.py -q
+   if ($LASTEXITCODE -ne 0) { throw "verification safety tests failed" }
    ```
 3. در Scope، `Open .enfcap…` را برای `$out\typed.enfcap` بزنید. **انتظار:** `INTERRUPTED`، عبارت `payload checksum verified` و `3 holes` با `6 samples missing`. سپس `$out\empty-truncated.enfcap` را باز کنید. **انتظار:** `Gap ledger incomplete`، `5 samples reported missing`، `no gap positions retained` و `ledger truncated`. سپس `$out\orphan-invalid.enfcap` را باز کنید. **انتظار:** `Could not open capture`؛ فایل نامعتبر نباید جای دادهٔ قبلی را بگیرد.
 4. **اختیاری، حدود ۹۲ MiB فضای موقت:** با کد زیر سه فایل بزرگ در پوشهٔ تازه بسازید و در Scope باز کنید. `large-normal.enfcap` باید `payload checksum not verified` و `large-interrupted.enfcap` علاوه بر آن `INTERRUPTED` و `4,000,001` را نشان دهد. `large-damaged.enfcap` عمداً payload خراب دارد: مسیر lazy آن را بدون بررسی کل payload باز می‌کند و باید همچنان `payload checksum not verified` بگوید، نه اینکه سلامت آن را تأیید کند. این یک محدودیت عمدیِ مسیر header-only است، نه تست سلامت فایل.

@@ -61,24 +61,28 @@ only retained samples.
 **C# v1/unified bridge is limited, not lossless.** For an unchanged in-memory
 single-channel wrapper, `HasV1AnalogOrigin`, `V1Interrupted`, `V1Recovered`,
 `V1HasReportedLoss` and `V1Provenance` expose the original v1 state and
-`ToAnalog` carries the flags and provenance back. When reported loss, one of
-those flags, or provenance is present, a changed channel or sample-array
-identity, changed rate, or added channel/digital group is refused rather than
-guessing its owner. Since v2/v3 do not assign v1 gaps to an analog channel or
-persist those v1 flags and provenance, `SaveUnified` refuses a v1 wrapper with
-any of them before touching the destination; keep the original v1 file. The
-original loss indication is sticky, and changed raw gap metadata is rechecked
-before projection or save; this is not an atomic snapshot under concurrent
-mutation. Arrays are shared and immutable only by convention, so in-place
-sample mutation cannot be detected by the identity guard.
+`ToAnalog` carries the flags, provenance and an isolated typed copy of the
+original validated gap ledger back. The private original ledger is compared
+semantically with the current raw `SourceParams` before projection; removing,
+adding or changing a gap, total or truncation flag is refused, while equivalent
+encodings and unrelated metadata changes are allowed. Create a new wrapper
+from an explicitly amended `CaptureData` rather than editing the old wrapper's
+gap declaration. A declared ledger without its original sample grid is refused.
 
-The v1 gap declaration is retained as raw `SourceParams` in the bridge, but
-`ToAnalog` still does not populate typed gaps. Welch rejects a raw/typed
-mismatch rather than crossing a known seam; other consumers are not thereby
-proven safe. V2/v3 do not assign that raw list to an analog channel, so do not
-use this bridge as a lossless gap editor or infer ownership for multi-channel
-captures. Full typed bridge ownership/persistence and affected consumers
-remain open.
+When reported loss, one of those flags, or provenance is present, a changed
+channel or sample-array identity, changed rate, or added channel/digital group
+is refused rather than guessing its owner. Since v2/v3 do not assign v1 gaps
+to an analog channel or persist those v1 flags and provenance, `SaveUnified`
+refuses a v1 wrapper with any of them before touching the destination; keep
+the original v1 file. The original loss indication is sticky. This is not an
+atomic snapshot under concurrent mutation: the sample array is still shared,
+and in-place sample edits cannot be detected by the identity guard.
+
+Welch rejects a raw/typed mismatch and truncated ledgers rather than crossing
+an untrusted seam. Other consumers that use `Analog[0]` directly do not gain
+this protection automatically. V2/v3 raw gap metadata is not assigned to an
+analog channel by `ToAnalog`; multi-channel ownership/persistence, the replay
+and UI consumers, and same-generation Live snapshots remain open.
 
 The v1 checksum covers payload bytes **only**, not the header. In particular,
 removing an entire ledger without changing payload/checksum is undetectable;

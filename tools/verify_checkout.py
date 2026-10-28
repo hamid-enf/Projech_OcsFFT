@@ -31,6 +31,12 @@ DEFAULT_ROOT = os.path.dirname(HERE)
 
 # (round, what the marker proves, path, needle that must be PRESENT, needle that must be ABSENT)
 MARKERS = [
+    ("CAP-G2", "v1 gap projection rechecks its original ledger",
+     "OcsFFT_Solution/src/OcsFFT.Core/Capture/UnifiedCapture.cs",
+     "CheckV1GapSnapshot();", None),
+    ("CAP-G2", "v1 gap projection returns an isolated typed array",
+     "OcsFFT_Solution/src/OcsFFT.Core/Capture/UnifiedCapture.cs",
+     "(CaptureGap[])_v1Gaps.Clone()", None),
     ("CAP-G1", "v1 gap sums reject Int64 overflow",
      "OcsFFT_Solution/src/OcsFFT.Core/Capture/CaptureFile.cs",
      "if (missing > long.MaxValue - sum)", None),
@@ -584,9 +590,11 @@ def main(argv):
         for problem in report["problems"]:
             print("  - %s" % problem)
         print("")
-        print("Update it, then run this again BEFORE building:")
-        print("  git fetch origin")
-        print("  git reset --hard origin/arena/ffea5d39-projech-ocsfft")
+        print("Inspect the current branch and local changes before updating:")
+        print("  git status --short --branch")
+        print("  git log -1 --oneline")
+        print("Keep or back up local changes and update only the intended branch;")
+        print("do not discard work automatically. Then verify again before building.")
         return 1
     print("VERDICT: CURRENT — every round's marker is here; a build of this "
           "folder is a build of the fix.")

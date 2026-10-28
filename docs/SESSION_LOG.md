@@ -8,7 +8,7 @@
 
 ## Current status (read this first — updated 2026-10-28)
 
-**Newest bounded capture work:** analog v1 gap/interruption validation, honest lazy checksum messaging and a guarded v1/unified bridge are implemented; reported gaps remain raw on `ToAnalog` and affected consumers still require an audit. Synthetic capture section **272/0**, C#/Python header oracle **1440/1440**, Python SDK **29/29** and extracted Scope stub **8/8** are not Windows/WPF, real-board or phase acceptance. Card `CAP-G1` is queued; see [`CAPTURE_GAP_LEDGER_2026-10-28.md`](CAPTURE_GAP_LEDGER_2026-10-28.md) and [`TEST_QUEUE.md`](TEST_QUEUE.md).
+**Newest bounded capture work:** `CAP-G2` preserves typed gaps for an unchanged single-v1 wrapper and refuses changed/deleted raw ledgers. Synthetic capture **291/0**, C#/Python oracle including `ToAnalog` **1440/1440**, Python SDK **29/29** with NumPy and non-WPF net472 compilation are not Windows/WPF, board or phase acceptance. Replay, Eye, Measurement and MSO paths may bypass this bridge and still require work. Card `CAP-G1` is queued; see [`CAPTURE_GAP_LEDGER_2026-10-28.md`](CAPTURE_GAP_LEDGER_2026-10-28.md) and [`TEST_QUEUE.md`](TEST_QUEUE.md).
 
 | | |
 | --- | --- |
@@ -8759,3 +8759,64 @@ FFT/SIMD, CAN-FD/live watch, Modbus, S2P/Smith/Polar and packaging; resolve
 USB FS/LS and RTL/English-only ambiguity separately. SPI high-speed stays with
 other agents. SciChart remains until phases 1–4 are accepted; phase 5 has not
 started. Ask for queued interactive cards only when the user requests them.
+
+---
+
+## 2026-10-28 — CAP-G2: guarded v1 gap projection and checkout advice
+
+**Finding:** the previous single-v1 bridge kept its loss indication sticky for
+`SaveUnified`, but `ToAnalog` returned only mutable raw metadata. Clearing that
+raw dictionary after wrapping could return a capture that Welch treated as
+having no known seam. Mutating a seam/total/truncation could also change the
+record without an explicit new wrapper. This is a reproduced in-memory issue,
+not evidence about a physical recording or unreported loss.
+
+**Change:** `FromAnalog` records the validated v1 gap entries, total and
+truncation in private state; `ToAnalog` rechecks current raw semantics and
+returns a fresh typed array only for its original v1 channel. Changed, removed,
+newly added or malformed ledgers and an unassignable ledger without a sample
+grid are refused. Equivalent encodings and unrelated metadata edits remain
+allowed. V2/v3 raw gaps are not assigned to an analog owner. The sample array
+remains shared, and no atomicity is claimed during concurrent mutation.
+`tools/verify_checkout.py` also stopped suggesting a destructive reset to an
+old branch on a stale checkout; it now asks the reader to inspect branch and
+local changes and leaves the update decision to them. The R166 triage static
+check also used to overwrite/delete a fixed-name file in `tools/`; it now uses
+a private temporary directory. An isolated copied-tree regression was **1/2**
+red before the scratch fix and **2/2** green afterwards. CAP-G2 markers
+identify this snapshot. The existing interactive `CAP-G1` card is still queued.
+
+**Evidence:** previous HEAD with the new tests was **272/19**; the final
+synthetic capture section was **291/0**, 161 cases skipped. Ten selected
+runtime mutants plus baseline were detected **11/11**; two mutants caused an
+uncaught self-test-case error rather than a named assertion. Selected static
+mutants were **14/14**. Actual C# fixtures **7/7** and the independent
+C#/Python header + projection oracle **1440/1440** (240 valid / 1200 refused)
+passed. FFT **661/0** with 149 cases skipped; Python SDK **29/29** with NumPy;
+Roslyn syntax **362+1 files × 2**, four non-WPF net472 targets **265/15/4/1**
+compiled without executing tests. The broad synthetic runner omitted TCP and
+ended **3666/2**, exit 1: Windows absolute-path handling in the HTML report
+and a Windows-path separator in the notebook test. FFTA native was unavailable
+and skipped; the synthetic compile excluded Framework-only ScriptHost. Neither
+synthetic execution nor compiler probe is MSBuild/Windows, WPF, ARM/flash or
+board acceptance. The independent two-process static runner passed **474/474**
+with the local numerical dependencies and project tools import path; the
+sequential CLI was not rerun. An earlier attempt was stopped after mirrors
+failed without NumPy; the next ran **473/474** because the wrapper lacked the
+`tools` import path for `cs_member_model`. Both environment defects were
+corrected for the final run.
+
+**Open consumer audit:** from source, `FileBackend.RunReplay` emits `DeviceFrame`
+slices without v1 analog gaps or v3 digital `SegmentStarts`; Eye and Measurement
+consume `Analog[0]` directly; MSO's gap warning examines digital segment arrays,
+not the v1 analog loss flag. A separate synthetic replay audit compared clean
+and gapped v1 eight-sample files: a recorded seam at index 3 with five missing
+produced the same single frame and a `DeviceStreamSource` gap count of zero.
+Clean and segmented digital eight-word files likewise produced identical
+frames despite v3 `SegmentStarts=[3]`. This is a **reproduced open failure**,
+not a fix. These paths need explicit seam-aware handling/refusal and real
+integration tests. Do not infer seams from frame lengths. Multi-channel
+persistence, unreported losses, checksum-uncovered header, live same-generation
+snapshots, phase 1–4 acceptance
+and real Windows/WPF/board testing remain open. Keep SciChart until the gate;
+phase 5 has not started and high-speed SPI remains assigned to other agents.

@@ -37,7 +37,7 @@ existing directory or file. It creates seven small files:
 The Python verifier checks both `read_capture` and `read_unified` v1 results.
 The parity script creates 1,440 header variants in a fresh temporary directory,
 checks them against an independent rule implementation, and compares C# Load,
-ReadHeader and LoadUnified with both Python entry points. With a compatible
+ReadHeader and LoadUnified/ToAnalog with both Python entry points. With a compatible
 precompiled probe it can instead run as
 `python tools/CaptureGapProbe/check_parity.py -- <dotnet> <probe.dll>`.
 
