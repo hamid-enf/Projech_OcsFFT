@@ -38,6 +38,12 @@ WHITELIST = {}     # (kind, name) -> reason
 TAP_COMPAT_METHODS = {
     ("OcsFFT_Solution/src/OcsFFT.App/Services/ScopeTapHub.cs", "FeedChunk"):
         "legacy feed is refused on a guarded run; synthetic hub regressions exercise it",
+    # CAP-M19: retained guarded compatibility feeds are exercised by
+    # ProducerChecks; unlike the new APIs, their epoch is observed at feed.
+    ("OcsFFT_Solution/src/OcsFFT.App/Services/ScopeTapHub.cs", "TryFeedChunk"):
+        "guarded rolling compatibility feed; ProducerChecks exercises it",
+    ("OcsFFT_Solution/src/OcsFFT.App/Services/ScopeTapHub.cs", "TryFeedTriggeredWindow"):
+        "guarded triggered compatibility feed; ProducerChecks exercises it",
     ("OcsFFT_Solution/src/OcsFFT.App/Services/ScopeTapHub.cs", "RunStopped"):
         "legacy stop is refused on a guarded run; synthetic hub regressions exercise it",
     ("OcsFFT_Solution/src/OcsFFT.App/Services/ScopeTapHub.cs", "SetProvenance"):
@@ -229,6 +235,11 @@ def census_transitive():
         for p, name, ds, span in methods:
             key = (p, name, ds)
             if key in dead:
+                continue
+            # An explicitly exempt API is a live root: its body must remain
+            # visible, otherwise the fixpoint falsely declares its helpers
+            # dead even though callers outside the corpus can reach them.
+            if is_exempt("T", os.path.relpath(p, ROOT), name):
                 continue
             per_file = counts.get(name)
             if per_file is None:

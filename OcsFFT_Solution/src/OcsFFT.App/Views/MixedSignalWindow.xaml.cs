@@ -2523,7 +2523,7 @@ namespace Enf.OcsFFT.App.Views
                     out endWritten, out identityMismatch, out windowId);
                 if (identityMismatch)
                 {
-                    refusal = "Scope Tap run or observed feed provenance changed; wait for a consistent snapshot.";
+                    refusal = "Scope Tap run or observed feed provenance changed or was unverified; wait for a consistent new capture.";
                     return false;
                 }
                 if (got > 0)

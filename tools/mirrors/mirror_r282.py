@@ -384,11 +384,11 @@ def main():
     #      PLACE before history/display/search (R260). The stale comment
     #      that misled the audit is corrected.
     check("A4a F-04 verdict pinned: the recorder stores the ACQUIRED (front-ended) volts",
-          "_recorder.Append(chunk);   // stage 4.7: the ACQUIRED volts, pre-transform" in win)
+          "recCapture.Append(chunk);   // stage 4.7: the ACQUIRED volts, pre-transform" in win)
     check("A4b F-04 verdict pinned: the deep window's comment names the COUPLED domain now",
           "the COUPLED window (ApplyChannelFrontEnd already" in win)
     check("A4c the in-place coupling law still rides the capture path (R260)",
-          "ApplyChannelFrontEnd(result);   // R260 (BUG-020): coupling/probe/invert apply at capture time" in win)
+          "ChannelFrontEndState[] capturedFrontEnds = ApplyChannelFrontEnd(result, out capturedSubscriptionEpoch);" in win)
 
     # A5 — the build-break fix (his compiler's CS1519 storm): section 11
     #      landed at CLASS level; the batteries' placement is now guarded

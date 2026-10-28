@@ -327,11 +327,11 @@ def law_e_pins():
     scope = src("OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs")
     check("E5 the single eater is closed with an atomic capture/generation/producer holder",
           "private sealed class TriggerDisplay" in scope
-          and "new TriggerDisplay(captured, generation, producer)" in scope
+          and "new TriggerDisplay(captured, generation, producer, capturedFrontEnds, capturedSubscriptionEpoch)" in scope
           and "Interlocked.CompareExchange(ref _latestCapture, candidate, observed)" in scope
           and "candidate.Generation != _triggerGeneration" in scope
           and scope.count("latest = Volatile.Read(ref _latestCapture);") >= 2
-          and "DisplayTriggered(latest.Capture, true, latest.Producer)" in scope
+          and "DisplayTriggered(latest.Capture, true, latest.Producer, latest.FrontEnds, latest.SubscriptionEpoch)" in scope
           and "_latestCaptureGen" not in scope)
     check("E6 the single SAYS what it holds (his silent-one-shot verdict)",
           "Single \\u2014 capture #" in scope

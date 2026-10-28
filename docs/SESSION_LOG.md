@@ -8,7 +8,9 @@
 
 ## Current status (read this first — updated 2026-10-28)
 
-**CAP-M14..M18 continuous batch:** History is isolated from the live tap, each drain worker retains a software producer lease, triggered capture/generation/lease publish together, AUTO/triggered provenance is announced with guarded metadata, observed front-end labels publish under the ring gate, and MSO rejects mismatched logical trigger events. Synthetic real-hub producer/ring **63/0**, extracted Scope paths **31/0**, fake MSO window **154/0**, real hub/fake feeds **50/0**, and Capture section **975/0** with 162 other cases skipped. None is Windows/WPF/board or physical-sync evidence. About **45 of the previously estimated 55 future rounds after CAP-M8** remain, including tests and acceptance; the estimate may change. Phase 1–4 acceptance, SciChart preservation, the phase-5 gate, H-only board profile and delegated high-rate SPI remain as before. Current card [`TEST_QUEUE.md`](TEST_QUEUE.md); details [`MSO_PRODUCER_LEASE_2026-10-28.md`](MSO_PRODUCER_LEASE_2026-10-28.md).
+**Current batch CAP-M19..M23 (2026-10-28):** processing-time front-end observations now travel with rolling, AUTO, triggered and segmented feeds. MSO refuses an unverified state and opens a new epoch on recovery or a coefficient-rate change; uncertain samples stay available to legacy readers and are not misreported as wire loss. A processing-time subscription epoch refuses retained or delayed data across a subscriber hiatus; an empty-output marker cannot invalidate a newer subscriber/header epoch. Synthetic Core/hub **56/0**, extracted Scope **31/0 + 32/0**, capture section **975/0** with 162 skipped, and 25 selected behavioral mutants detected are not Windows/WPF/board or physical-sync evidence. FFT/STFT and filter-state concurrency remain open. About **40 of the previously estimated 55 future rounds after CAP-M8** remain, including tests and acceptance; the estimate may change. Current card [`TEST_QUEUE.md`](TEST_QUEUE.md); detail [`MSO_FRONT_END_OBSERVATION_2026-10-28.md`](MSO_FRONT_END_OBSERVATION_2026-10-28.md). Phases 1–4 remain open, SciChart stays, phase 5 has not started, and high-rate SPI is delegated.
+
+**CAP-M14..M18 historical continuous batch:** History is isolated from the live tap, each drain worker retains a software producer lease, triggered capture/generation/lease publish together, AUTO/triggered provenance is announced with guarded metadata, observed front-end labels publish under the ring gate, and MSO rejects mismatched logical trigger events. Synthetic real-hub producer/ring **63/0**, extracted Scope paths **31/0**, fake MSO window **154/0**, real hub/fake feeds **50/0**, and Capture section **975/0** with 162 other cases skipped. None is Windows/WPF/board or physical-sync evidence. About **45 of the previously estimated 55 future rounds after CAP-M8** remain, including tests and acceptance; the estimate may change. Phase 1–4 acceptance, SciChart preservation, the phase-5 gate, H-only board profile and delegated high-rate SPI remain as before. Current card [`TEST_QUEUE.md`](TEST_QUEUE.md); details [`MSO_PRODUCER_LEASE_2026-10-28.md`](MSO_PRODUCER_LEASE_2026-10-28.md).
 
 **CAP-M8 single-shot MSO output span (2026-10-28):** a mixed single-shot projects the returned digital word count onto the faster grid using the capture path's selected digital rate and fresh tap rate, with exact binary-double floor and a 4,000,000-sample limit; shorter available output, a partial board return and the cap are disclosed. File, single-source and multi-burst behavior are unchanged. Synthetic Core **41 checks / Capture 945/0** (162 cases skipped), extracted fake-window/board **106/9 → 115/0**, independent projection **100000/100000**, guarded output **10000/10000 cases / 773626 samples**, selected runtime mutants **26/26** (four case aborts) and static mutants **34/34** are not Windows/WPF/board evidence. `tapAsk` still uses the initial header/requested rate; a returned rate may itself be a fallback. Generation, provenance, continuity, seam-aware processing, physical sync and multi-burst span remain open. Historical short test [`CAP-M8`](TEST_QUEUE.md); details [`MSO_SINGLE_SHOT_SPAN_2026-10-28.md`](MSO_SINGLE_SHOT_SPAN_2026-10-28.md). Phases 1–4 remain open, SciChart stays and phase 5 has not begun.
 
@@ -31,7 +33,7 @@
 | | |
 | --- | --- |
 | **Branch** | `arena/bd917ae7-projech-ocsfft`؛ checkout کم‌عمق از `7c5abd0`. وضعیت فعلی commit/push را با git بررسی کنید؛ شاخهٔ قبلیِ پایین‌تر تاریخچه است. |
-| **Current work** | CAP-M14..M18 producer/history/provenance and logical-trigger guards (details above); اصلاح محدود طول grid تک‌برداشتی MSO در CAP-M8 و محافظ عمق/نرخ و درخواست در CAP-M7؛ محافظ عددی Live و slot و refresh در Scope Tap MSO و اصلاح محدود time-grid مشترک MSO فایل/Live با قرارداد در [`MSO_TIMEBASE_INTEGRITY_2026-10-28.md`](MSO_TIMEBASE_INTEGRITY_2026-10-28.md)؛ پروفایل H-only برد STM32 با حفظ session/capture ۱۶خطی؛ شاخص snapshot فاز ۳.۱ بدون اتصال UI/seam؛ اصلاح DBC کلاسیک و multiplex ساده؛ Core و پنجره‌های محدود فایل v1 برای Welch و ERES در فاز ۳.۳؛ رفع clamp نادرست divider در LCR و خروجی محدود S11 یک‌پورتی با Z0 صریح و منشأ frozen. جزئیات: [`CAPTURE_FORMATS.md`](CAPTURE_FORMATS.md)، [`ENVELOPE_PYRAMID_PROBE.md`](ENVELOPE_PYRAMID_PROBE.md)، [`CAN_DBC_LIMITS.md`](CAN_DBC_LIMITS.md)، [`WELCH_PSD_2026-10-27.md`](WELCH_PSD_2026-10-27.md)، [`ERES_2026-10-28.md`](ERES_2026-10-28.md) و [`IMPEDANCE_DIVIDER_2026-10-28.md`](IMPEDANCE_DIVIDER_2026-10-28.md) و [`TOUCHSTONE_S1P_2026-10-28.md`](TOUCHSTONE_S1P_2026-10-28.md). |
+| **Current work** | CAP-M19..M23 processing-time front-end observations and MSO refusal (details above), following CAP-M14..M18 producer/history/provenance guards; اصلاح محدود طول grid تک‌برداشتی MSO در CAP-M8 و محافظ عمق/نرخ و درخواست در CAP-M7؛ محافظ عددی Live و slot و refresh در Scope Tap MSO و اصلاح محدود time-grid مشترک MSO فایل/Live با قرارداد در [`MSO_TIMEBASE_INTEGRITY_2026-10-28.md`](MSO_TIMEBASE_INTEGRITY_2026-10-28.md)؛ پروفایل H-only برد STM32 با حفظ session/capture ۱۶خطی؛ شاخص snapshot فاز ۳.۱ بدون اتصال UI/seam؛ اصلاح DBC کلاسیک و multiplex ساده؛ Core و پنجره‌های محدود فایل v1 برای Welch و ERES در فاز ۳.۳؛ رفع clamp نادرست divider در LCR و خروجی محدود S11 یک‌پورتی با Z0 صریح و منشأ frozen. جزئیات: [`CAPTURE_FORMATS.md`](CAPTURE_FORMATS.md)، [`ENVELOPE_PYRAMID_PROBE.md`](ENVELOPE_PYRAMID_PROBE.md)، [`CAN_DBC_LIMITS.md`](CAN_DBC_LIMITS.md)، [`WELCH_PSD_2026-10-27.md`](WELCH_PSD_2026-10-27.md)، [`ERES_2026-10-28.md`](ERES_2026-10-28.md) و [`IMPEDANCE_DIVIDER_2026-10-28.md`](IMPEDANCE_DIVIDER_2026-10-28.md) و [`TOUCHSTONE_S1P_2026-10-28.md`](TOUCHSTONE_S1P_2026-10-28.md). |
 | **What's next** | ادامهٔ کار باقی‌ماندهٔ فازهای ۱–۴: integration/performance و seam هرم، switching power، Welch/ERES Live با snapshot هم‌نسل، time-gated FFT و تکمیل ERES، SIMD/fallback، CAN-FD DBC/live watch، Modbus، S2P/Smith/Polar و regression/packaging. در پایان هر راند فقط تست کوتاه همان راند ارائه شود؛ کارت‌های قدیمی بدون درخواست دوباره تحمیل نشوند. Windows/WPF و برد بازند و SPI فرکانس بالا به ایجنت‌های دیگر واگذار است. |
 | **Blockers / open risks** | UART پس از seam ممکن است ترافیک معتبر را حذف کند؛ همهٔ decoderها مستقل محافظت نشده‌اند. seam در `.enfcap` v3 و `.enfla` v2 ذخیره می‌شود، اما مدت دادهٔ مفقود، session-ID مستقل push، provenance چندگروهی matcher، CSV/VCD و snapshotهای ناهم‌زمان Live همچنان محدودند. firmware overrun count تخمینی است؛ کیفیت برد اثبات نشده است. |
 | **Build / truth rule** | کاربر روی `d32cd0a` build Windows و Core self-test **3707/0** را گزارش کرد؛ runner/scope نامعلوم است. CAN-M1 و LA-A5-S را جداگانه پاس گفت؛ پس از کارت‌های Port H نیز گفت «تست‌ها اکی هست»، ولی commit، تعداد و پوشش اختیاری seam/برد را نگفت. Welch پس از آن گزارش افزوده شد: Core مصنوعی بخش FFT **661/0** با FFTA native skipped، SciPy **9/9** و UI ساختگی **16/16**؛ ERES پس از آن: Core مصنوعی بخش اسکوپ **553/0**، SciPy **12/12** و UI ساختگی **20/20**؛ LCR: RF مصنوعی **79/0**، مرجع مختلط و قدرمطلق هرکدام **100000/100000** و UI ساختگی **6/6**؛ پس از دستورهای PSD-F1، ERES-F1 و LCR-D1 کاربر گفت «در کل اکی»؛ commit، جزئیات هر کارت، seam و برد مشخص نیست. S1P سپس اضافه شد؛ RF مصنوعی **103/0**، decimal **100000/100000**، scikit-rf **2/2 فایل و 12/12 نقطه**، UI ساختگی **17/17**؛ از اینها Windows/WPF یا ARM/برد نتیجه نگیرید. |
@@ -9363,3 +9365,51 @@ Approximately 45 of the prior 55 future planned rounds remain, including tests
 and acceptance; this is not a fixed defect count. Phases 1–4 remain open, phase
 5 is not started, keep SciChart, the H-only board profile and 16-lane software;
 high-rate SPI remains delegated.
+
+## Session — 2026-10-28 — CAP-M19..M23 processing-time observations
+
+**Five bounded rounds.** A serialized even/odd front-end revision identifies
+settings and coefficient-rate edits overlapping processing without locking the
+sample loop. Rolling, AUTO and triggered/segmented paths carry the observed
+front-end state and software subscriber epoch from processing time; triggered
+state, run generation, lease and subscriber epoch travel in the same holder or
+segmented callback. MSO refuses unverified data and old subscription epochs,
+starts a new tail on recovery, and rejects a stale empty-output marker by
+lease/header/subscriber epoch. The first subscriber after a zero-subscriber
+hiatus must wait for a fresh feed; overlapping subscribers remain continuous.
+This may also reject a retained stopped MSO tail. Legacy readers retain their
+ring; no wire gap is invented. FFT/STFT can still join unverified periods.
+
+**Evidence.** Synthetic real Core/hub **56/0**, extracted Scope **31/0 + 32/0**,
+producer/ring **63/0**, Capture section **975/0** with 162 other cases skipped;
+fake windows **154/0**, **115/0**, **61/0**, real hub with synthetic data
+**50/0**. Tests reproduced the old-subscriber/late-feed, AUTO empty output and
+stale-marker failures before fixing them. **25/25** selected runtime mutants,
+**12/12** wiring mutants and **14/14** static mutants were caught; a separate
+deterministic snapshot-copy race caught a removed post-copy check. These are
+not Windows/WPF or board evidence. Net472-reference non-WPF compilation is not
+MSBuild/Windows. `mirror_r282.py` independently still reports **80/83**: D5,
+S5a and S6a also fail their literal pins on the pre-batch HEAD; they are not a
+full mirror pass and were not changed as product behavior in this batch.
+
+A comprehensive static attempt was stopped after two compatibility-feed
+census failures were found; it was not a completed pass. The retained public
+feeds now have narrowly scoped, documented exceptions, and the transitive
+census treats those exceptions as live roots instead of hiding their helpers.
+Focused census tests **5/5** and selected negative-control mutations **3/3**
+passed. These legacy feeds observe subscription identity at feed time only.
+The corrected comprehensive CLI then passed **488/488** with no tracked or
+untracked file changing during that run. This sentence records the result
+afterwards; no code or test file was changed after the run.
+
+**Remaining.** Subscriber and trigger identities are software observations,
+not a physical clock, losslessness, lockstep or full filter-state history.
+Multi-channel snapshot remains non-atomic; a delayed stale feed can cause a
+conservative refusal until a later valid feed. Windows build/full self-test,
+WPF refusal/performance, board/firmware/metrology and explicit risk acceptance
+remain required; segmented WPF and physical equipment were not exercised.
+The current one-command card is in `TEST_QUEUE.md`; no Windows result is known.
+About **40 future planned rounds** remain from the earlier 55-after-M8 estimate,
+including testing and acceptance; the estimate can change. Phases 1–4 remain
+open, Phase 5 is not started, preserve SciChart and the H-only present profile
+with 16-lane software; high-rate SPI remains delegated.

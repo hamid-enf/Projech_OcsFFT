@@ -51,6 +51,10 @@ WHITELIST = {
     # dedicated ProducerChecks/HubChecks exercise both unguarded behavior and
     # refusal against a guarded run. Limit each exemption to the TapHub domain.
     ("M", "TapHub", "FeedChunk"): "legacy feed remains available to unguarded callers",
+    # CAP-M19: the former guarded producers remain public compatibility APIs.
+    # ProducerChecks exercises both; they observe the epoch at feed time only.
+    ("M", "TapHub", "TryFeedChunk"): "guarded rolling compatibility feed, tested by ProducerChecks",
+    ("M", "TapHub", "TryFeedTriggeredWindow"): "guarded triggered compatibility feed, tested by ProducerChecks",
     ("M", "TapHub", "RunStopped"): "legacy stop remains available to unguarded callers",
     ("M", "TapHub", "SetProvenance"): "legacy provenance remains available to unguarded callers",
     ("M", "TapHub", "SetStreamRate"): "legacy rate remains available to unguarded callers",

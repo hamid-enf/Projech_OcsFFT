@@ -2,8 +2,9 @@
 
 > **وضعیت تاریخی:** این سند وضعیت پایان M13 را شرح می‌دهد. CAP-M14..M18
 > بعداً lease نرم‌افزاری producer و محافظ‌های محدود دیگری اضافه کرده‌اند؛
-> وضعیت جاری و مرزهای باقی‌مانده در
-> [`MSO_PRODUCER_LEASE_2026-10-28.md`](MSO_PRODUCER_LEASE_2026-10-28.md) است.
+> پس از آن M19..M23 observation زمان پردازش را برای مسیر MSO اضافه کردند.
+> وضعیت جاری در [`MSO_FRONT_END_OBSERVATION_2026-10-28.md`](MSO_FRONT_END_OBSERVATION_2026-10-28.md)
+> و وضعیت تاریخی M18 در [`MSO_PRODUCER_LEASE_2026-10-28.md`](MSO_PRODUCER_LEASE_2026-10-28.md) است.
 
 این پنج اصلاح مرتبط در مسیر Capture/MSO هستند، نه پذیرش فاز یا تأیید
 Windows/WPF/برد. کارت آن زمان در [`TEST_QUEUE.md`](TEST_QUEUE.md) تاریخی است؛

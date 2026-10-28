@@ -588,9 +588,13 @@ namespace Enf.OcsFFT.App.Views
             public readonly TriggeredCaptureResult Capture;
             public readonly int Generation;
             public readonly ScopeTapProducer Producer;
-            public TriggerDisplay(TriggeredCaptureResult capture, int generation, ScopeTapProducer producer)
+            public readonly ChannelFrontEndState[] FrontEnds;
+            public readonly long SubscriptionEpoch;
+            public TriggerDisplay(TriggeredCaptureResult capture, int generation, ScopeTapProducer producer,
+                ChannelFrontEndState[] frontEnds, long subscriptionEpoch)
             {
-                Capture = capture; Generation = generation; Producer = producer;
+                Capture = capture; Generation = generation; Producer = producer; FrontEnds = frontEnds;
+                SubscriptionEpoch = subscriptionEpoch;
             }
         }
         private TriggerDisplay _latestCapture;   // Volatile.Read / CAS only
@@ -3328,7 +3332,13 @@ namespace Enf.OcsFFT.App.Views
                 double[] chunk = _sources[ch].Generate(n);
                 if (chunk == null || chunk.Length == 0) continue;
                 _chanCfg[ch].SetSampleRate(_activeSampleRate);
+                bool observeTapFrontEnd = ScopeTapHub.HasSubscribers;
+                long tapSubscriptionEpoch = observeTapFrontEnd ? ScopeTapHub.MsoSubscriptionEpoch : -1L;
+                long frontEndRevision = observeTapFrontEnd ? _chanCfg[ch].BeginFrontEndObservation() : 1L;
                 chunk = _chanCfg[ch].Process(chunk);
+                ChannelFrontEndState observedFrontEnd = null;
+                if (observeTapFrontEnd)
+                    _chanCfg[ch].TryCompleteFrontEndObservation(frontEndRevision, out observedFrontEnd);
                 if (_acquireMode == AcquireMode.PeakDetect) chunk = ScopeAcquisition.PeakDetect(chunk);
                 else if (_acquireMode == AcquireMode.HighRes) chunk = ScopeAcquisition.HighRes(chunk);
                 else if (_acquireMode == AcquireMode.Average) chunk = _avgers[ch].Process(chunk);
@@ -3338,7 +3348,15 @@ namespace Enf.OcsFFT.App.Views
                 // tap header, and the window's drawn rate.
                 double acqRate = AcquiredRateHz(_activeSampleRate);
                 _acqRateHz = acqRate;
-                if (chunk == null || chunk.Length == 0) continue;
+                if (chunk == null || chunk.Length == 0)
+                {
+                    // A buffered source may return one sample, which
+                    // HighRes turns into no output. Retire an unverified
+                    // old window without pretending this was a wire gap.
+                    if (observedFrontEnd == null && ScopeTapHub.HasSubscribers)
+                        ScopeTapHub.TryMarkFrontEndUnverified(_tapProducer, ch, tapSubscriptionEpoch);
+                    continue;
+                }
                 if (!tapAnnounced && ScopeTapHub.HasSubscribers)
                 {
                     // AUTO applies the acquire mode; it is not the raw
@@ -3353,7 +3371,7 @@ namespace Enf.OcsFFT.App.Views
                 // drain (the FFT/STFT windows see the sweep's chunks).
                 if (tapAnnounced && ScopeTapHub.HasSubscribers)
                 {
-                    ScopeTapHub.TryFeedTriggeredWindow(true, _tapProducer, tapWindowId, ch, chunk, _chanCfg[ch]);   // GPT-F14: the feed NAMES its front end — the same channel whose Process shaped this chunk
+                    ScopeTapHub.TryFeedObservedTriggeredWindow(true, _tapProducer, tapWindowId, ch, chunk, observedFrontEnd, tapSubscriptionEpoch);   // the observation spans this sweep's Process
                 }
                 // R256: the same continuous-edge law as DisplayTriggered —
                 // AUTO's per-sweep windows were starving freq/duty the
@@ -4374,7 +4392,8 @@ namespace Enf.OcsFFT.App.Views
                 // runs, the run still ends clean.
                 try
                 {
-                ApplyChannelFrontEnd(result);   // R260 (BUG-020): coupling/probe/invert apply at capture time
+                long capturedSubscriptionEpoch;
+                ChannelFrontEndState[] capturedFrontEnds = ApplyChannelFrontEnd(result, out capturedSubscriptionEpoch);   // processing-time observations
                 PushCaptureHistory(result);   // R106: every triggered window lands in history
                 // R255-b (the display-coalescing law — the freeze storm's
                 // drowning half): the loop USED to BeginInvoke a full
@@ -4392,7 +4411,7 @@ namespace Enf.OcsFFT.App.Views
                 // Publish the capture, generation and producer as ONE
                 // immutable reference. A stale writer cannot replace an
                 // already-published successor while retrying its CAS.
-                if (!TryPublishTriggeredDisplay(new TriggerDisplay(captured, generation, producer))) break;
+                if (!TryPublishTriggeredDisplay(new TriggerDisplay(captured, generation, producer, capturedFrontEnds, capturedSubscriptionEpoch))) break;
                 if (System.Threading.Interlocked.CompareExchange(ref _displayQueued, 1, 0) == 0)
                 {
                     Dispatcher.BeginInvoke(new Action(DisplayLatestTriggered));
@@ -4444,7 +4463,7 @@ namespace Enf.OcsFFT.App.Views
                 latest = Volatile.Read(ref _latestCapture);
             if (latest != null && latest.Generation == _triggerGeneration)
             {
-                DisplayTriggered(latest.Capture, true, latest.Producer);
+                DisplayTriggered(latest.Capture, true, latest.Producer, latest.FrontEnds, latest.SubscriptionEpoch);
                 RefreshHistoryList();
             }
         }
@@ -4486,7 +4505,8 @@ namespace Enf.OcsFFT.App.Views
             }));
         }
 
-        private void DisplayTriggered(TriggeredCaptureResult result, bool requireRunning, ScopeTapProducer producer)
+        private void DisplayTriggered(TriggeredCaptureResult result, bool requireRunning, ScopeTapProducer producer,
+            ChannelFrontEndState[] capturedFrontEnds, long capturedSubscriptionEpoch)
         {
             _lastWindowAt = Environment.TickCount;   // R236: AUTO's watchdog — a real window arrived
             if (_singleArmTimer != null) _singleArmTimer.Stop();   // R282m: the armed watchdog silences on the first capture
@@ -4547,18 +4567,19 @@ namespace Enf.OcsFFT.App.Views
                 // R260 (BUG-020 CLOSED, before the history, the display,
                 // the measurements and this feed), so the tapped volts are
                 // the coupled tip volts, exactly like the rolling drain.
-                // The feed NAMES the transformer (_chanCfg[ch] — the same
-                // instance whose Process ran) and the hub latches its
-                // observed snapshot beside the data. A delayed UI display
-                // or concurrent configuration can differ from the actual
-                // state that processed the captured window.
+                // The observation travels with the captured window, not
+                // with a fresh read of the mutable UI configuration. Null
+                // means an overlapping edit or a late subscriber, and MSO
+                // refuses the unverified window.
                 // One window per capture: the analyzer's live view steps
                 // with the run.
                 // History is a local display, not a new live acquisition.
                 // It must not append to the retained tap after Stop.
                 if (publishTriggeredTap && ScopeTapHub.HasSubscribers)
                 {
-                    ScopeTapHub.TryFeedTriggeredWindow(requireRunning, producer, tapWindowId, ch, window, _chanCfg[ch]);
+                    ChannelFrontEndState frontEnd = capturedFrontEnds != null && ch < capturedFrontEnds.Length
+                        ? capturedFrontEnds[ch] : null;
+                    ScopeTapHub.TryFeedObservedTriggeredWindow(requireRunning, producer, tapWindowId, ch, window, frontEnd, capturedSubscriptionEpoch);
                 }
 
                 // R255-a (the channel continuity law): a channel toggled off
@@ -4941,7 +4962,8 @@ namespace Enf.OcsFFT.App.Views
                 double[] tail = QueueTail(queues[ch], segment.Samples.Length);
                 if (tail.Length > 0) windows[ch] = tail;
             }
-            ApplyChannelFrontEnd(new TriggeredCaptureResult { Windows = windows });   // R260 (BUG-020): couple BEFORE the history entry shares the arrays
+            long capturedSubscriptionEpoch;
+            ChannelFrontEndState[] capturedFrontEnds = ApplyChannelFrontEnd(new TriggeredCaptureResult { Windows = windows }, out capturedSubscriptionEpoch);   // couple before history shares the arrays
             var dense = new List<double[]>();
             var map = new List<int>();
             for (int ch = 0; ch < channels; ch++)
@@ -4977,7 +4999,7 @@ namespace Enf.OcsFFT.App.Views
             Dispatcher.BeginInvoke(new Action(delegate
             {
                 if (generation != _triggerGeneration) return; // a newer run owns the UI
-                DisplayTriggered(captured, true, producer);
+                DisplayTriggered(captured, true, producer, capturedFrontEnds, capturedSubscriptionEpoch);
                 RefreshHistoryList();
             }));
         }
@@ -4995,9 +5017,17 @@ namespace Enf.OcsFFT.App.Views
         /// coupled/probe/inverted volts. The trigger COMPARATOR still
         /// watches the raw wire (the trigger's own coupling combo governs
         /// that pickoff — DC/AC/Noise-rej/HF-rej, unchanged).</summary>
-        private void ApplyChannelFrontEnd(TriggeredCaptureResult result)
+        private ChannelFrontEndState[] ApplyChannelFrontEnd(TriggeredCaptureResult result, out long subscriptionEpoch)
         {
-            if (result == null || result.Windows == null || _chanCfg == null) return;
+            subscriptionEpoch = -1L;
+            if (result == null || result.Windows == null || _chanCfg == null) return null;
+            // Preserve the subscriber generation at capture time as well as
+            // the front-end observation; a delayed callback cannot borrow a
+            // newer subscriber's epoch for a window captured earlier.
+            bool observeTapFrontEnd = ScopeTapHub.HasSubscribers;
+            if (observeTapFrontEnd) subscriptionEpoch = ScopeTapHub.MsoSubscriptionEpoch;
+            ChannelFrontEndState[] observed = observeTapFrontEnd
+                ? new ChannelFrontEndState[result.Windows.Length] : null;
             for (int ch = 0; ch < result.Windows.Length && ch < _chanCfg.Length; ch++)
             {
                 double[] window = result.Windows[ch];
@@ -5025,12 +5055,16 @@ namespace Enf.OcsFFT.App.Views
                     // across triggers: the dead time between windows is
                     // exactly what a real capacitor would have seen,
                     // and we do not have it.)
+                    long revision = observed != null ? _chanCfg[ch].BeginFrontEndObservation() : 1L;
                     ScopeChannel.FilterState saved = _chanCfg[ch].CaptureFilterState();
                     _chanCfg[ch].Prime(window[0]);
                     _chanCfg[ch].Process(window);   // in place: the window IS the coupled record now
                     _chanCfg[ch].RestoreFilterState(saved);
+                    if (observed != null)
+                        _chanCfg[ch].TryCompleteFrontEndObservation(revision, out observed[ch]);
                 }
             }
+            return observed;
         }
 
         private void PushCaptureHistory(TriggeredCaptureResult result)
@@ -5147,7 +5181,7 @@ namespace Enf.OcsFFT.App.Views
                 TriggerIndexInWindow = offset,
                 Examined = entry.Channels[0].Length
             };
-            DisplayTriggered(result, false, null);
+            DisplayTriggered(result, false, null, null, -1L);
             _lastTriggerStatus = "HISTORY #" + entry.Id.ToString(CultureInfo.InvariantCulture)
                 + " · " + entry.Label + " · " + FormatFrequency(entry.SampleRateHz);
             UpdateStatus();
@@ -8886,7 +8920,17 @@ namespace Enf.OcsFFT.App.Views
                 // red/green tables). The ONE early return now lives
                 // BELOW the anchor.
             }
+            // Observe across the actual processing only when a tap is
+            // listening. If a listener arrives later, or a configuration
+            // edit overlaps this chunk, publish it as unverified for MSO.
+            bool frontEndHadSamples = chunk.Length > 0;
+            bool observeTapFrontEnd = ScopeTapHub.HasSubscribers;
+            long tapSubscriptionEpoch = observeTapFrontEnd ? ScopeTapHub.MsoSubscriptionEpoch : -1L;
+            long frontEndRevision = observeTapFrontEnd ? _chanCfg[ch].BeginFrontEndObservation() : 1L;
             chunk = _chanCfg[ch].Process(chunk);
+            ChannelFrontEndState observedFrontEnd = null;
+            if (observeTapFrontEnd)
+                _chanCfg[ch].TryCompleteFrontEndObservation(frontEndRevision, out observedFrontEnd);
 
             // R232: THE ACQUISITION MODE (the researched canon). The
             // record is what the scope ACQUIRED: peak/hires reshape the
@@ -9062,6 +9106,8 @@ namespace Enf.OcsFFT.App.Views
             // CONTIGUOUS — no false hole, no false epoch. Nothing below
             // consumes an empty chunk (the tap, the recorder, the mirror
             // all ride data).
+            if (chunk.Length == 0 && frontEndHadSamples && observedFrontEnd == null && ScopeTapHub.HasSubscribers)
+                ScopeTapHub.TryMarkFrontEndUnverified(tapContext.Producer, ch, tapSubscriptionEpoch);
             if (chunk.Length == 0) return chunk;
 
             // E-1 (the audit's F-03): capture ONCE — the check, the
@@ -9231,7 +9277,7 @@ namespace Enf.OcsFFT.App.Views
                 // above (continuity-driven, on the RAW grid) — this block
                 // only feeds; the counters are maintained unconditionally
                 // so the anchor is stable whether or not the FFT listens.
-                ScopeTapHub.TryFeedChunk(tapContext.Producer, ch, chunk, _chanCfg[ch]);   // GPT-F14: the feed NAMES its front end — the same channel whose Process shaped this chunk
+                ScopeTapHub.TryFeedObservedChunk(tapContext.Producer, ch, chunk, observedFrontEnd, tapSubscriptionEpoch);   // the observation spans the actual Process
             }
 
             // R255-a (the channel continuity law, BUG-013): a channel the

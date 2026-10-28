@@ -56,6 +56,21 @@ internal static class Program
                 Console.WriteLine("CAP-M14..M18 FAIL: producer hub {0} passed, {1} failed.", producerPassed, producerFailed);
                 return 1;
             }
+            int frontEndFailed;
+            int frontEndPassed = FrontEndChecks.Run(out frontEndFailed);
+            if (frontEndFailed != 0 || frontEndPassed < 56)
+            {
+                Console.WriteLine("CAP-M19..M20 FAIL: Core/observed hub {0} passed, {1} failed.", frontEndPassed, frontEndFailed);
+                return 1;
+            }
+            int scopeFailed;
+            int scopePassed = ExtractedScopeChecks.Run(out scopeFailed);
+            if (scopeFailed != 0 || scopePassed < 63)
+            {
+                Console.WriteLine("CAP-M19..M23 FAIL: extracted scope {0} passed, {1} failed.", scopePassed, scopeFailed);
+                return 1;
+            }
+            Console.WriteLine("CAP-M19..M23 PASS: {0} Core/hub and {1} extracted-scope checks passed (synthetic; not WPF or hardware).", frontEndPassed, scopePassed);
             Console.WriteLine("CAP-M9 PASS: {0} planner checks; synthetic hub {1} passed; capture section {2} passed, {3} failed; {4} other cases skipped.",
                 msoChecks, hubPassed, result.Passed, result.Failed, result.SkippedCases);
             Console.WriteLine("CAP-M14..M18 PASS: {0} producer and ring checks passed (synthetic; not WPF or hardware).", producerPassed);

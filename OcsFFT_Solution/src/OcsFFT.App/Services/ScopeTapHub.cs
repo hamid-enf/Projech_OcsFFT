@@ -56,6 +56,7 @@ namespace Enf.OcsFFT.App.Services
         // Other readers keep their existing ring/cursor behavior.
         private long _msoRingRunId;
         private long _msoEpochStart;
+        private long _msoLastSubscriptionEpoch;
         private ScopeTapRunHeader _msoLastFeedHeader;
         private object _msoLastWindowId;
 
@@ -65,12 +66,11 @@ namespace Enf.OcsFFT.App.Services
             get { lock (_gate) { return _written; } }
         }
 
-        // GPT-F14 (the report's provenance item): the front-end state the
-        // data's front-end state observed at FEED time — an immutable
-        // snapshot of the same ScopeChannel. Concurrent configuration or a
-        // delayed triggered display can differ from what Process applied.
-        // A later Configure cannot rewrite the snapshot. Null until a
-        // feed names its front end; RunStarted clears it with the rings
+        // The observed-feed API carries a snapshot captured around the
+        // actual Process call; compatibility feeds still sample at feed
+        // time and do not prove that timing. Null means no trusted label,
+        // including before the first feed or across an overlapping edit.
+        // A later Configure cannot rewrite a snapshot. RunStarted clears it with the rings
         // (a new run is a new signal — its feeds re-name the state);
         // RunStopped deliberately KEEPS it (the last block stays
         // analyzable after Stop, and its provenance must survive with
@@ -103,8 +103,8 @@ namespace Enf.OcsFFT.App.Services
         private readonly Enf.OcsFFT.Core.LockMeter _snapshotHold = new Enf.OcsFFT.Core.LockMeter();
         private long _lagSamplesTotal;   // GPT-F15: the summed wrap-skips (the reader-lag/overflow correlation)
 
-        /// <summary>GPT-F14: the front-end provenance of this channel's
-        /// data (null before the first feed names it). The analyzers'
+        /// <summary>GPT-F14: the latest front-end label (null before the
+        /// first feed or when its observation was unverified). The analyzers'
         /// source label reads this — the RAW/pre-coupling phrase may
         /// only be displayed when Applied is false.</summary>
         public ChannelFrontEndState FrontEnd
@@ -122,6 +122,7 @@ namespace Enf.OcsFFT.App.Services
                 _written = 0;
                 _msoRingRunId = runId;
                 _msoEpochStart = 0;
+                _msoLastSubscriptionEpoch = 0;
                 _msoLastFeedHeader = null;
                 _msoLastWindowId = null;
                 _frontEnd = null;   // clear the label in the same gate as its data
@@ -261,15 +262,17 @@ namespace Enf.OcsFFT.App.Services
                 && string.Equals(left.Provenance.Signature, right.Provenance.Signature, StringComparison.Ordinal);
         }
 
-        // This compares observed snapshots only. Configuration can still
-        // change while ScopeChannel.Process runs or while a triggered window
-        // waits on the dispatcher; it is not proof of the applied state.
+        // Compare immutable observed snapshots, not mutable ScopeChannel
+        // instances. The scope's observed-feed call sites bind them to
+        // processing; the API relies on callers to supply that observation.
+        // Compatibility feeds still observe only when they publish.
         private static bool SameObservedFrontEnd(ChannelFrontEndState left, ChannelFrontEndState right)
         {
             if (object.ReferenceEquals(left, right)) return true;
             return left != null && right != null
                 && left.Applied == right.Applied && left.Coupling == right.Coupling
                 && left.Probe == right.Probe && left.Scale == right.Scale && left.Offset == right.Offset
+                && left.ProcessingSampleRateHz == right.ProcessingSampleRateHz
                 && left.BwLimit == right.BwLimit && left.Invert == right.Invert
                 && left.Calibrated == right.Calibrated
                 && string.Equals(left.CalibrationSummary, right.CalibrationSummary, StringComparison.Ordinal)
@@ -277,7 +280,7 @@ namespace Enf.OcsFFT.App.Services
         }
 
         internal bool CopyInStamped(double[] chunk, ScopeTapRunHeader header,
-            ChannelFrontEndState frontEnd, object windowId)
+            ChannelFrontEndState frontEnd, object windowId, long? observedSubscriptionEpoch = null)
         {
             if (chunk == null || chunk.Length == 0) return false;
             long waitStart = System.Diagnostics.Stopwatch.GetTimestamp();   // GPT-F15: the pull-latency clock
@@ -290,9 +293,16 @@ namespace Enf.OcsFFT.App.Services
                 // in that freshly cleared ring during the transition.
                 if (header != null && (header.RunId != _msoRingRunId
                     || !ScopeTapHub.IsFeedStillActive(header))) return false;
-                if (!SameMsoIdentity(_msoLastFeedHeader, header)
+                // A 0->1 subscriber transition can follow an arbitrarily
+                // long period without tap feeds. The new subscriber needs
+                // its own MSO epoch; legacy readers still retain the ring.
+                long subscriptionEpoch = observedSubscriptionEpoch.HasValue
+                    ? observedSubscriptionEpoch.Value : ScopeTapHub.MsoSubscriptionEpoch;
+                if (_msoLastSubscriptionEpoch != subscriptionEpoch
+                    || !SameMsoIdentity(_msoLastFeedHeader, header)
                     || !SameObservedFrontEnd(_frontEnd, frontEnd))
                     _msoEpochStart = _written;
+                _msoLastSubscriptionEpoch = subscriptionEpoch;
                 _msoLastFeedHeader = header;
                 _msoLastWindowId = windowId;
                 _ring.AddRange(chunk);
@@ -301,6 +311,29 @@ namespace Enf.OcsFFT.App.Services
                 _lastChunkLength = chunk.Length;
                 if (_wireGaps.Count > 0) PruneWireGapsLocked();
                 _copyInHold.Record(System.Diagnostics.Stopwatch.GetTimestamp() - entered);   // GPT-F15: the memcpy under the gate
+                return true;
+            }
+        }
+
+        // A non-empty front-end input can yield zero acquired samples
+        // (e.g. an odd HighRes slice). If its observation was unverified,
+        // retire the old MSO tail even though no ring sample was appended.
+        // This is metadata uncertainty, not a wire-gap event.
+        internal bool MarkFrontEndUnverifiedStamped(ScopeTapRunHeader header, long observedSubscriptionEpoch)
+        {
+            lock (_gate)
+            {
+                if (header == null || header.RunId != _msoRingRunId
+                    || !ScopeTapHub.IsFeedStillActive(header)
+                    || !SameMsoIdentity(header, ScopeTapHub.Current)
+                    || observedSubscriptionEpoch != ScopeTapHub.MsoSubscriptionEpoch) return false;
+                _msoEpochStart = _written;
+                // Keep the captured epoch, even if a new subscriber arrives
+                // after the check: a retired marker must never relabel itself.
+                _msoLastSubscriptionEpoch = observedSubscriptionEpoch;
+                _msoLastFeedHeader = header;
+                _msoLastWindowId = null;
+                _frontEnd = null;
                 return true;
             }
         }
@@ -447,8 +480,19 @@ namespace Enf.OcsFFT.App.Services
             {
                 long entered = System.Diagnostics.Stopwatch.GetTimestamp();
                 endWritten = _written;
+                long subscriptionEpoch = ScopeTapHub.MsoSubscriptionEpoch;
                 if (expected == null || _msoRingRunId != expected.RunId
-                    || (_written > 0 && !SameMsoIdentity(_msoLastFeedHeader, expected)))
+                    || (_written > 0 && (_msoLastSubscriptionEpoch != subscriptionEpoch
+                        || !SameMsoIdentity(_msoLastFeedHeader, expected))))
+                {
+                    identityMismatch = true;
+                    return 0;
+                }
+                // A null label on an otherwise stamped feed means the
+                // producer could not prove a stable front-end observation.
+                // Keep the samples for legacy readers, but do not present
+                // them to MSO as a coherent, labelled epoch.
+                if (_written > 0 && _frontEnd == null)
                 {
                     identityMismatch = true;
                     return 0;
@@ -469,6 +513,14 @@ namespace Enf.OcsFFT.App.Services
                     minimumStart = _written - _lastChunkLength;
                 int taken = SnapshotLatestLocked(dest, minimumStart);
                 _snapshotHold.Record(System.Diagnostics.Stopwatch.GetTimestamp() - entered);
+                // A first subscriber may have arrived while the copy was in
+                // progress. Never return that in-flight old-epoch snapshot.
+                if (subscriptionEpoch != ScopeTapHub.MsoSubscriptionEpoch)
+                {
+                    identityMismatch = true;
+                    windowId = null;
+                    return 0;
+                }
                 return taken;
             }
         }
@@ -635,6 +687,16 @@ namespace Enf.OcsFFT.App.Services
         }
 
         private static int _subscribers;
+        private static readonly object _subscriberGate = new object();
+        private static long _msoSubscriptionEpoch;
+
+        // Advances only on 0->1, before the first subscriber becomes visible.
+        // Capture this before processing and carry it with the resulting data;
+        // it is a software freshness boundary, not evidence of wire loss.
+        public static long MsoSubscriptionEpoch
+        {
+            get { return Interlocked.Read(ref _msoSubscriptionEpoch); }
+        }
 
         /// <summary>True while at least one window holds a Tap — the scope's
         /// feed gate (no takers, no copies, the hot path untouched).</summary>
@@ -700,7 +762,7 @@ namespace Enf.OcsFFT.App.Services
             {
                 if (Interlocked.Exchange(ref _released, 1) == 0)
                 {
-                    Interlocked.Decrement(ref _subscribers);
+                    lock (_subscriberGate) { Interlocked.Decrement(ref _subscribers); }
                 }
             }
         }
@@ -708,8 +770,15 @@ namespace Enf.OcsFFT.App.Services
         /// <summary>Hold a Tap for as long as you read the stream.</summary>
         public static Tap Subscribe()
         {
-            Interlocked.Increment(ref _subscribers);
-            return new Tap();
+            var tap = new Tap();
+            lock (_subscriberGate)
+            {
+                // Serialize the transition with other Subscribe/Dispose calls;
+                // no new tap may observe the old epoch after it returns.
+                if (_subscribers == 0) Interlocked.Increment(ref _msoSubscriptionEpoch);
+                Interlocked.Increment(ref _subscribers);
+            }
+            return tap;
         }
 
         private static ScopeTapRunHeader _header =
@@ -1040,6 +1109,45 @@ namespace Enf.OcsFFT.App.Services
                 && PublishChunk(now, channel, chunk, frontEnd, windowId);
         }
 
+        /// <summary>Publish rolling data with the front-end observation made
+        /// around its actual processing and the subscription epoch from
+        /// before that processing. A null observation is explicitly unverified,
+        /// not RAW. Legacy readers may still see data from an old subscriber;
+        /// MSO refuses it and starts a new epoch after recovery.</summary>
+        public static bool TryFeedObservedChunk(ScopeTapProducer producer, int channel,
+            double[] chunk, ChannelFrontEndState observed, long observedSubscriptionEpoch)
+        {
+            ScopeTapRunHeader now = Current;
+            return CanMutate(now, producer, true)
+                && !string.Equals(now.Mode, "triggered", StringComparison.Ordinal)
+                && PublishObservedChunk(now, channel, chunk, observed, null, observedSubscriptionEpoch);
+        }
+
+        /// <summary>Retire the MSO tail when an unverified non-empty input
+        /// produced no acquired samples, in rolling or AUTO/triggered mode.
+        /// The captured subscription epoch prevents an old marker from
+        /// invalidating a successor. No samples or wire gaps are added.</summary>
+        public static bool TryMarkFrontEndUnverified(ScopeTapProducer producer, int channel, long observedSubscriptionEpoch)
+        {
+            ScopeTapRunHeader now = Current;
+            return CanMutate(now, producer, true)
+                && channel >= 0 && channel < _channels.Length
+                && _channels[channel].MarkFrontEndUnverifiedStamped(now, observedSubscriptionEpoch);
+        }
+
+        /// <summary>Publish a triggered member with the observation captured
+        /// while that member was processed, not a later UI snapshot. The
+        /// subscription epoch also belongs to capture time. Null is unverified;
+        /// the event key is logical, not a physical time anchor.</summary>
+        public static bool TryFeedObservedTriggeredWindow(bool live, ScopeTapProducer producer,
+            object windowId, int channel, double[] chunk, ChannelFrontEndState observed, long observedSubscriptionEpoch)
+        {
+            ScopeTapRunHeader now = Current;
+            return live && windowId != null && CanMutate(now, producer, true)
+                && string.Equals(now.Mode, "triggered", StringComparison.Ordinal)
+                && PublishObservedChunk(now, channel, chunk, observed, windowId, observedSubscriptionEpoch);
+        }
+
         private static bool PublishChunk(ScopeTapRunHeader header, int channel,
             double[] chunk, ScopeChannel frontEnd, object windowId)
         {
@@ -1047,7 +1155,17 @@ namespace Enf.OcsFFT.App.Services
                 return false;
             ChannelFrontEndState observed = frontEnd != null
                 ? frontEnd.SnapshotFrontEnd() : ChannelFrontEndState.Raw();
-            return _channels[channel].CopyInStamped(chunk, header, observed, windowId);
+            // Legacy compatibility observes the subscription at feed time;
+            // it does not prove a processing-time subscription identity.
+            return PublishObservedChunk(header, channel, chunk, observed, windowId, null);
+        }
+
+        private static bool PublishObservedChunk(ScopeTapRunHeader header, int channel,
+            double[] chunk, ChannelFrontEndState observed, object windowId, long? observedSubscriptionEpoch)
+        {
+            if (channel < 0 || channel >= _channels.Length || chunk == null || chunk.Length == 0)
+                return false;
+            return _channels[channel].CopyInStamped(chunk, header, observed, windowId, observedSubscriptionEpoch);
         }
 
         /// <summary>GPT-F14: the latched front-end provenance of one

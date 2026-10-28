@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Threading;
 using System.Globalization;   // GPT-F14: the provenance summary's numbers are culture-stable
 
 namespace Enf.OcsFFT.Core.Signals
@@ -59,10 +60,11 @@ namespace Enf.OcsFFT.Core.Signals
     }
 
     /// <summary>GPT-F14: the immutable front-end state observed by a
-    /// SnapshotFrontEnd() call. It reads the same fields as Process, but
-    /// neither operation freezes all fields together: concurrent changes or
-    /// a delayed feed can make this label differ from the state actually
-    /// applied to a chunk. Applied=false is the caller's explicit bypass
+    /// SnapshotFrontEnd() call. Used alone, it does not freeze settings or
+    /// prove what Process applied. The optimistic observation API rejects a
+    /// label when a configuration writer overlaps processing or the snapshot;
+    /// it does not synchronize filter state or certify physical behavior.
+    /// Applied=false is the caller's explicit bypass
     /// declaration; only that case may be labelled RAW/pre-coupling. Remove
     /// DC is separate analysis preprocessing, not ADC compensation or proof
     /// of rawness.</summary>
@@ -78,6 +80,10 @@ namespace Enf.OcsFFT.Core.Signals
         public readonly double Scale;
         /// <summary>R267: the external bias the stage removed.</summary>
         public readonly double Offset;
+        /// <summary>Rate used to compute the front-end filter coefficients;
+        /// this is not necessarily the post-acquisition output rate. A RAW
+        /// bypass has no channel processing rate and reports zero.</summary>
+        public readonly double ProcessingSampleRateHz;
         /// <summary>Was the 20 MHz bandwidth limiter in the chain?</summary>
         public readonly bool BwLimit;
         /// <summary>Was the invert stage in the chain?</summary>
@@ -105,6 +111,7 @@ namespace Enf.OcsFFT.Core.Signals
             Probe = probe;
             Scale = scale;
             Offset = offset;
+            ProcessingSampleRateHz = sampleRateHz;
             Calibrated = false;
             CalibrationSummary = "Uncalibrated (Vref nominal 3.3000 V)";
             BwLimit = bwLimit;
@@ -190,6 +197,13 @@ namespace Enf.OcsFFT.Core.Signals
         private bool _isCalibrated;
         private string _calibrationLabel = "Uncalibrated (Vref nominal 3.3000 V)";
 
+        // Writers are short and serialized; processing never holds this gate.
+        // Even revisions are stable, odd revisions denote an in-progress
+        // write. An observation spanning a write is refused rather than
+        // claiming that one label describes the resulting chunk.
+        private readonly object _frontEndConfigGate = new object();
+        private long _frontEndRevision;
+
         // the AC high-pass: y[n] = a * (y[n-1] + x[n] - x[n-1]),
         // a = e^(-2*pi*fc*dt) — the exact pole (the DC-blocker form)
         private double _hpfA = 1.0;
@@ -241,6 +255,28 @@ namespace Enf.OcsFFT.Core.Signals
             return state.WithCalibration(_isCalibrated, _calibrationLabel);
         }
 
+        /// <summary>Begin an optimistic observation BEFORE processing the
+        /// data, including any trigger priming. This is a software revision,
+        /// not a hardware time or a guarantee of physical calibration.</summary>
+        public long BeginFrontEndObservation()
+        {
+            return Interlocked.Read(ref _frontEndRevision);
+        }
+
+        /// <summary>Capture a label only if no configuration writer overlapped
+        /// the observation and no writer overlapped the snapshot itself.
+        /// A refusal does not undo local processing; consumers must not label
+        /// or silently join the unverified output to a trusted tap epoch.</summary>
+        public bool TryCompleteFrontEndObservation(long started, out ChannelFrontEndState observed)
+        {
+            observed = null;
+            if ((started & 1L) != 0 || started != Interlocked.Read(ref _frontEndRevision)) return false;
+            ChannelFrontEndState candidate = SnapshotFrontEnd();
+            if (started != Interlocked.Read(ref _frontEndRevision)) return false;
+            observed = candidate;
+            return true;
+        }
+
         /// <summary>R184: true when the ADC feed driving this channel carries active metrology calibration.</summary>
         public bool IsCalibrated { get { return _isCalibrated; } }
 
@@ -250,10 +286,16 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>R184: updates metrology provenance so ScopeTapHub and .enfcap exports reflect real calibration state.</summary>
         public void SetCalibrationProvenance(bool calibrated, string label)
         {
-            _isCalibrated = calibrated;
-            _calibrationLabel = string.IsNullOrWhiteSpace(label)
+            string normalized = string.IsNullOrWhiteSpace(label)
                 ? (calibrated ? "Calibrated" : "Uncalibrated (Vref nominal 3.3000 V)")
                 : label.Trim();
+            lock (_frontEndConfigGate)
+            {
+                if (_isCalibrated == calibrated && string.Equals(_calibrationLabel, normalized, StringComparison.Ordinal)) return;
+                Interlocked.Increment(ref _frontEndRevision);
+                try { _isCalibrated = calibrated; _calibrationLabel = normalized; }
+                finally { Interlocked.Increment(ref _frontEndRevision); }
+            }
         }
 
         /// <summary>The 20 MHz bandwidth limiter's state.</summary>
@@ -293,12 +335,22 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 throw new ArgumentOutOfRangeException("offset", "Offset must be a finite number (got " + offset + ").");
             }
-            _probe = probe;
-            _scale = scale;
-            _offset = offset;
-            _coupling = coupling;
-            _bwLimit = bwLimit;
-            _invert = invert;
+            lock (_frontEndConfigGate)
+            {
+                if (_probe == probe && _scale == scale && _offset == offset && _coupling == coupling
+                    && _bwLimit == bwLimit && _invert == invert) return;
+                Interlocked.Increment(ref _frontEndRevision);
+                try
+                {
+                    _probe = probe;
+                    _scale = scale;
+                    _offset = offset;
+                    _coupling = coupling;
+                    _bwLimit = bwLimit;
+                    _invert = invert;
+                }
+                finally { Interlocked.Increment(ref _frontEndRevision); }
+            }
         }
 
         /// <summary>Tell the channel its sample rate (the coefficients
@@ -307,11 +359,20 @@ namespace Enf.OcsFFT.Core.Signals
         public void SetSampleRate(double sampleRateHz)
         {
             NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
-            if (sampleRateHz == _fs) return;
-            _fs = sampleRateHz;
-            double dt = 1.0 / _fs;
-            _hpfA = Math.Exp(-2.0 * Math.PI * AcCornerHz * dt);
-            _lpfA = 1.0 - Math.Exp(-2.0 * Math.PI * BwLimitHz * dt);
+            if (sampleRateHz == Volatile.Read(ref _fs)) return;
+            lock (_frontEndConfigGate)
+            {
+                if (sampleRateHz == _fs) return;
+                Interlocked.Increment(ref _frontEndRevision);
+                try
+                {
+                    _fs = sampleRateHz;
+                    double dt = 1.0 / _fs;
+                    _hpfA = Math.Exp(-2.0 * Math.PI * AcCornerHz * dt);
+                    _lpfA = 1.0 - Math.Exp(-2.0 * Math.PI * BwLimitHz * dt);
+                }
+                finally { Interlocked.Increment(ref _frontEndRevision); }
+            }
         }
 
         /// <summary>Condition the chunk IN PLACE (the raw BNC volts become

@@ -5,17 +5,21 @@ using System.Threading;
 using System.Runtime.CompilerServices;
 using Enf.OcsFFT.App.Services;
 using Enf.OcsFFT.Core.Signals;
+#if SCOPE_PRODUCER_STANDALONE
 namespace Enf.OcsFFT.Transport { public sealed class EnfDevice { } }
+#endif
 
 internal sealed class TriggeredCaptureResult
 {
     public readonly int Marker;
+    public double[][] Windows;
     public TriggeredCaptureResult(int marker) { Marker = marker; }
 }
 internal sealed class FakeSource
 {
     private readonly double[] _samples;
     public FakeSource(params double[] samples) { _samples = samples; }
+    public double SampleRateHz { get { return 1000; } }
     public double[] Generate(int count) { return (double[])_samples.Clone(); }
 }
 internal sealed class FakeProcessor { public double[] Process(double[] values) { return values; } }
@@ -33,27 +37,48 @@ internal sealed class ScopeStub
     private int _displayQueued;
     private TriggeredCaptureResult _displayed;
     private ScopeTapProducer _displayedProducer;
+    private ChannelFrontEndState[] _displayedFrontEnds;
+    private long _displayedSubscriptionEpoch, _lastApplyEpoch;
     private Action _beforeCas;
+    private Action<int> _afterProcess;
+    private void AfterProcess(int channel)
+    {
+        Action<int> action = _afterProcess; _afterProcess = null;
+        if (action != null) action(channel);
+    }
+    public void AfterNextProcess(Action<int> action) { _afterProcess = action; }
+    public void Configure(int channel, int probe, ChannelCoupling coupling)
+    { _chanCfg[channel].Configure(probe, coupling, false, false); }
+    public void SetSource(int channel, params double[] samples)
+    { _sources[channel] = new FakeSource(samples); }
     private void BeforeTriggerCas(TriggerDisplay ignored)
     {
         Action action = _beforeCas; _beforeCas = null;
         if (action != null) action();
     }
-    private void DisplayTriggered(TriggeredCaptureResult result, bool live, ScopeTapProducer producer)
+    private void DisplayTriggered(TriggeredCaptureResult result, bool live, ScopeTapProducer producer,
+        ChannelFrontEndState[] frontEnds, long subscriptionEpoch)
     {
-        _displayed = result; _displayedProducer = producer;
+        _displayed = result; _displayedProducer = producer; _displayedFrontEnds = frontEnds;
+        _displayedSubscriptionEpoch = subscriptionEpoch;
     }
     private void RefreshHistoryList() { }
     %TRIGGER_PUBLISH%
     %TRIGGER_DISPATCH%
     public void TriggerState(int generation, int queued) { _triggerGeneration = generation; _displayQueued = queued; }
     public object Pending(TriggeredCaptureResult capture, int generation, ScopeTapProducer producer)
-    { return new TriggerDisplay(capture, generation, producer); }
+    { return new TriggerDisplay(capture, generation, producer, null, -1L); }
+    public object PendingWithFrontEnds(TriggeredCaptureResult capture, int generation, ScopeTapProducer producer,
+        ChannelFrontEndState[] frontEnds)
+    { return new TriggerDisplay(capture, generation, producer, frontEnds, _lastApplyEpoch); }
     public bool PublishPending(object pending) { return TryPublishTriggeredDisplay((TriggerDisplay)pending); }
     public void BeforeNextCas(Action action) { _beforeCas = action; }
     public void DisplayPending() { DisplayLatestTriggered(); }
     public TriggeredCaptureResult Displayed { get { return _displayed; } }
     public ScopeTapProducer DisplayedProducer { get { return _displayedProducer; } }
+    public ChannelFrontEndState[] DisplayedFrontEnds { get { return _displayedFrontEnds; } }
+    public long DisplayedSubscriptionEpoch { get { return _displayedSubscriptionEpoch; } }
+    public long LastApplyEpoch { get { return _lastApplyEpoch; } }
     public int Queued { get { return _displayQueued; } }
     private sealed class DrainInputs
     {
@@ -95,6 +120,7 @@ internal sealed class ScopeStub
     private void Stop(string reason) { _stops++; }
 
     %AUTO%
+    %APPLY_FRONT_END%
     %RATE%
     %PROVENANCE%
     %ANNOUNCE%
@@ -113,6 +139,16 @@ internal sealed class ScopeStub
     }
     public void DisplayWithProducer(bool requireRunning, ScopeTapProducer producer, object result, double[][] windows)
     {
+        ChannelFrontEndState[] known = new ChannelFrontEndState[windows.Length];
+        for (int i = 0; i < windows.Length; i++) known[i] = _chanCfg[i].SnapshotFrontEnd();
+        DisplayWithFrontEnds(requireRunning, producer, result, windows, known, ScopeTapHub.MsoSubscriptionEpoch);
+    }
+    public ChannelFrontEndState[] Apply(double[][] windows)
+    { return ApplyChannelFrontEnd(new TriggeredCaptureResult(0) { Windows = windows }, out _lastApplyEpoch); }
+    public void DisplayWithFrontEnds(bool requireRunning, ScopeTapProducer producer, object result,
+        double[][] windows, ChannelFrontEndState[] capturedFrontEnds, long? subscriptionEpoch = null)
+    {
+        long capturedSubscriptionEpoch = subscriptionEpoch.HasValue ? subscriptionEpoch.Value : _lastApplyEpoch;
         %DISPLAY_GUARD%
         %DISPLAY_PRELUDE%
         for (int ch = 0; ch < windows.Length; ch++)
@@ -121,9 +157,15 @@ internal sealed class ScopeStub
             %DISPLAY_FEED%
         }
     }
-    public void Rolling(object context, int ch, double[] chunk, long gapOut)
+    public void Rolling(object context, int ch, double[] chunk, long gapOut, bool highRes = false)
     {
         DrainTapContext tapContext = (DrainTapContext)context;
+        %ROLL_OBSERVATION%
+        // Model only the production HighRes shaping; the invalidation below
+        // is extracted verbatim from the actual rolling method.
+        if (highRes) chunk = ScopeAcquisition.HighRes(chunk);
+        %ROLL_EMPTY_MARK%
+        if (chunk.Length == 0) return;
         if (gapOut > 0) { %ROLL_GAP% }
         %ROLL_FEED%
     }
@@ -150,7 +192,7 @@ internal sealed class ScopeStub
     public int Stops { get { return _stops; } }
     public int Captures { get { return _captureCount; } }
 }
-internal static class Program
+internal static class ExtractedScopeChecks
 {
     private static int passed, failed;
     private static void Check(bool ok, string name)
@@ -171,8 +213,9 @@ internal static class Program
         scope.Display(true, result, new[] { new double[] { 31, 32 }, new double[] { 41, 42 } });
         return new WeakReference(result);
     }
-    private static int Main()
+    public static int Run(out int failures)
     {
+        passed = 0; failed = 0;
         var scope = new ScopeStub();
         ScopeTapProducer owner = scope.Start("triggered");
         using (ScopeTapHub.Subscribe())
@@ -340,7 +383,322 @@ internal static class Program
             "a refused tap announcement does not abort the remaining local drain work");
         scope.Fault(8, 7); Check(scope.Stops == 0, "retired worker's queued fault cannot stop the current run");
         scope.Fault(8, 8); Check(scope.Stops == 1, "current worker's queued fault can still stop");
-        Console.WriteLine("CAP-M14..M18 extracted scope paths: {0} passed, {1} failed (synthetic; not WPF or hardware)", passed, failed);
+        int oldPassed = passed, oldFailed = failed;
+        var observedScope = new ScopeStub();
+        owner = observedScope.Start("rolling");
+        object observedContext = observedScope.Context(owner);
+        using (ScopeTapHub.Subscribe())
+        {
+            observedScope.Configure(0, 1, ChannelCoupling.DC);
+            observedScope.Rolling(observedContext, 0, new double[] { 2, 3 }, 0);
+            double[] a; object key; int n = Snap(0, out a, out key);
+            Check(n == 2 && a[0] == 2 && ScopeTapHub.Channels[0].FrontEnd.Probe == 1,
+                "rolling uses the observation surrounding its actual Process");
+            long gapsBefore = ScopeTapHub.Channels[0].GapSeq;
+            observedScope.AfterNextProcess(delegate(int ch) { observedScope.Configure(ch, 10, ChannelCoupling.GND); });
+            observedScope.Rolling(observedContext, 0, new double[] { 4, 5 }, 0);
+            n = Snap(0, out a, out key);
+            Check(n == -1 && ScopeTapHub.Channels[0].FrontEnd == null
+                && ScopeTapHub.Channels[0].GapSeq == gapsBefore,
+                "rolling overlap is unverified without inventing a wire gap");
+            observedScope.Configure(0, 1, ChannelCoupling.DC);
+            observedScope.Rolling(observedContext, 0, new double[] { 7, 8 }, 0);
+            n = Snap(0, out a, out key);
+            Check(n == 2 && a[0] == 7 && a[1] == 8,
+                "rolling recovers without including the unverified chunk in MSO");
+            long writtenBeforeEmpty = ScopeTapHub.Channels[0].Written;
+            long gapsBeforeEmpty = ScopeTapHub.Channels[0].GapSeq;
+            observedScope.AfterNextProcess(delegate(int ch) { observedScope.Configure(ch, 10, ChannelCoupling.GND); });
+            observedScope.Rolling(observedContext, 0, new double[] { 9 }, 0, true);
+            n = Snap(0, out a, out key);
+            Check(n == -1 && ScopeTapHub.Channels[0].Written == writtenBeforeEmpty
+                && ScopeTapHub.Channels[0].GapSeq == gapsBeforeEmpty,
+                "unverified empty HighRes output retires the old MSO tail without a wire gap");
+            observedScope.Configure(0, 1, ChannelCoupling.DC);
+            observedScope.Rolling(observedContext, 0, new double[] { 11, 12 }, 0);
+            n = Snap(0, out a, out key);
+            Check(n == 2 && a[0] == 11 && a[1] == 12,
+                "valid output after an unverified empty slice starts a fresh MSO epoch");
+            object staleEmptyContext = observedContext;
+            owner = observedScope.Start("rolling"); observedContext = observedScope.Context(owner);
+            observedScope.Rolling(observedContext, 0, new double[] { 15, 16 }, 0);
+            observedScope.AfterNextProcess(delegate(int ch) { observedScope.Configure(ch, 10, ChannelCoupling.GND); });
+            observedScope.Rolling(staleEmptyContext, 0, new double[] { 17 }, 0, true);
+            n = Snap(0, out a, out key);
+            Check(n == 2 && a[0] == 15 && a[1] == 16,
+                "an old worker cannot invalidate a successor with an empty output");
+        }
+        owner = observedScope.Start("rolling"); observedContext = observedScope.Context(owner);
+        IDisposable late = null;
+        observedScope.AfterNextProcess(delegate(int ch) { late = ScopeTapHub.Subscribe(); });
+        observedScope.Rolling(observedContext, 0, new double[] { 9 }, 0);
+        try
+        {
+            double[] a; object key; int n = Snap(0, out a, out key);
+            Check(late != null && n == -1 && ScopeTapHub.Channels[0].Written == 1,
+                "subscriber arriving after rolling processing gets unverified data, not a guessed label");
+        }
+        finally { if (late != null) late.Dispose(); }
+        owner = observedScope.Start("rolling"); observedContext = observedScope.Context(owner);
+        observedScope.Configure(0, 1, ChannelCoupling.DC);
+        using (ScopeTapHub.Subscribe())
+            observedScope.Rolling(observedContext, 0, new double[] { 20, 21 }, 0);
+        late = null;
+        observedScope.AfterNextProcess(delegate(int ch) { late = ScopeTapHub.Subscribe(); });
+        observedScope.Rolling(observedContext, 0, new double[] { 22 }, 0, true);
+        try
+        {
+            double[] a; object key; int n = Snap(0, out a, out key);
+            Check(late != null && n == -1,
+                "a late subscriber cannot reuse a stale tail after an unobserved empty output");
+        }
+        finally { if (late != null) late.Dispose(); }
+
+        // A subscriber that arrives after Process returned must not inherit
+        // a tail from a period when no window held a tap.
+        owner = observedScope.Start("rolling"); observedContext = observedScope.Context(owner);
+        observedScope.Configure(0, 1, ChannelCoupling.DC);
+        using (ScopeTapHub.Subscribe())
+            observedScope.Rolling(observedContext, 0, new double[] { 30, 31 }, 0);
+        long missedGaps = ScopeTapHub.Channels[0].GapSeq;
+        observedScope.Rolling(observedContext, 0, new double[] { 32, 33 }, 0);
+        using (ScopeTapHub.Subscribe())
+        {
+            double[] a; object key; int n = Snap(0, out a, out key);
+            Check(n == -1 && ScopeTapHub.Channels[0].GapSeq == missedGaps,
+                "subscriber arriving after rolling returns cannot reuse an old MSO tail");
+            double[] legacy = new double[8];
+            Check(ScopeTapHub.Channels[0].SnapshotLatest(legacy) == 2 && legacy[0] == 30,
+                "retiring a subscription epoch leaves the legacy ring intact");
+            observedScope.Rolling(observedContext, 0, new double[] { 34, 35 }, 0);
+            n = Snap(0, out a, out key);
+            Check(n == 2 && a[0] == 34 && a[1] == 35
+                && ScopeTapHub.Channels[0].GapSeq == missedGaps,
+                "first fresh rolling feed cannot stitch the previous subscription epoch");
+        }
+        owner = observedScope.Start("rolling"); observedContext = observedScope.Context(owner);
+        IDisposable departing = ScopeTapHub.Subscribe();
+        observedScope.Rolling(observedContext, 0, new double[] { 36 }, 0);
+        IDisposable replacement = null;
+        observedScope.AfterNextProcess(delegate(int ch) {
+            departing.Dispose();
+            using (ScopeTapHub.Subscribe()) { }  // A -> B -> C must not look like A
+            replacement = ScopeTapHub.Subscribe();
+        });
+        observedScope.Rolling(observedContext, 0, new double[] { 37 }, 0);
+        try
+        {
+            double[] a; object key; int n = Snap(0, out a, out key);
+            Check(replacement != null && n == -1,
+                "rolling processed for a departed subscription is not fresh for its successor");
+            observedScope.Rolling(observedContext, 0, new double[] { 38 }, 0);
+            n = Snap(0, out a, out key);
+            Check(n == 1 && a[0] == 38,
+                "rolling recovers after a subscriber transition during processing");
+        }
+        finally { departing.Dispose(); if (replacement != null) replacement.Dispose(); }
+        owner = observedScope.Start("rolling"); observedContext = observedScope.Context(owner);
+        observedScope.Configure(0, 1, ChannelCoupling.DC);
+        IDisposable oldEmptyTap = ScopeTapHub.Subscribe();
+        IDisposable newEmptyTap = null;
+        observedScope.AfterNextProcess(delegate(int ch) {
+            oldEmptyTap.Dispose(); newEmptyTap = ScopeTapHub.Subscribe();
+            observedScope.Configure(ch, 10, ChannelCoupling.GND);
+            observedScope.Rolling(observedContext, ch, new double[] { 81 }, 0);
+        });
+        observedScope.Rolling(observedContext, 0, new double[] { 80 }, 0, true);
+        try
+        {
+            double[] a; object key; int n = Snap(0, out a, out key);
+            Check(newEmptyTap != null && n == 1 && a[0] == 0,
+                "empty output from a departed subscription cannot invalidate a successor's fresh feed");
+        }
+        finally { oldEmptyTap.Dispose(); if (newEmptyTap != null) newEmptyTap.Dispose(); }
+        observedScope.Configure(0, 1, ChannelCoupling.DC);
+        owner = observedScope.Start("rolling"); observedContext = observedScope.Context(owner);
+        using (ScopeTapHub.Subscribe())
+        {
+            observedScope.Rolling(observedContext, 0, new double[] { 40 }, 0);
+            using (ScopeTapHub.Subscribe())
+                observedScope.Rolling(observedContext, 0, new double[] { 41 }, 0);
+            observedScope.Rolling(observedContext, 0, new double[] { 42 }, 0);
+            double[] a; object key; int n = Snap(0, out a, out key);
+            Check(n == 3 && a[0] == 40 && a[2] == 42,
+                "overlapping subscribers do not interrupt a continuous feed epoch");
+        }
+
+        using (ScopeTapHub.Subscribe())
+        {
+            owner = observedScope.Start("triggered");
+            observedScope.Configure(0, 1, ChannelCoupling.DC);
+            observedScope.Configure(1, 1, ChannelCoupling.DC);
+            observedScope.AfterNextProcess(delegate(int ch) { observedScope.Configure(ch, 10, ChannelCoupling.GND); });
+            observedScope.Auto(AcquireMode.Sample);
+            double[] a, b; object keyA, keyB;
+            int na = Snap(0, out a, out keyA), nb = Snap(1, out b, out keyB);
+            Check(na == -1 && nb == 4 && b[0] == 10,
+                "AUTO refuses only the channel whose observation overlaps an edit");
+            observedScope.Auto(AcquireMode.Sample);
+            na = Snap(0, out a, out keyA); nb = Snap(1, out b, out keyB);
+            Check(na == 4 && nb == 4 && a[0] == 0 && b[0] == 10
+                && object.ReferenceEquals(keyA, keyB),
+                "AUTO next stable sweep is a fresh shared logical event");
+
+            // Buffered live sources can return only one value even when
+            // AutoSweep requested 64 or more. HighRes then returns no output.
+            owner = observedScope.Start("triggered");
+            observedScope.Configure(0, 1, ChannelCoupling.DC);
+            observedScope.SetSource(0, 1, 3); observedScope.SetSource(1, 10, 14);
+            observedScope.Auto(AcquireMode.HighRes);
+            na = Snap(0, out a, out keyA);
+            Check(na == 1 && a[0] == 2, "AUTO HighRes establishes a trusted previous window");
+            long autoWritten = ScopeTapHub.Channels[0].Written;
+            long autoGaps = ScopeTapHub.Channels[0].GapSeq;
+            observedScope.SetSource(0, 7);
+            observedScope.AfterNextProcess(delegate(int ch) { observedScope.Configure(ch, 10, ChannelCoupling.GND); });
+            observedScope.Auto(AcquireMode.HighRes);
+            na = Snap(0, out a, out keyA); nb = Snap(1, out b, out keyB);
+            Check(na == -1 && nb == 1 && b[0] == 12
+                && ScopeTapHub.Channels[0].Written == autoWritten
+                && ScopeTapHub.Channels[0].GapSeq == autoGaps,
+                "AUTO unverified empty output retires its old window without a wire gap");
+            observedScope.Configure(0, 1, ChannelCoupling.DC);
+            observedScope.SetSource(0, 5, 7);
+            observedScope.Auto(AcquireMode.HighRes);
+            na = Snap(0, out a, out keyA); nb = Snap(1, out b, out keyB);
+            Check(na == 1 && a[0] == 6 && nb == 1 && object.ReferenceEquals(keyA, keyB),
+                "AUTO recovers with a new shared logical window after empty output");
+            observedScope.SetSource(0, 1, 3, 5, 7);
+            observedScope.SetSource(1, 10, 14, 18, 22);
+
+            owner = observedScope.Start("triggered");
+            observedScope.Configure(0, 1, ChannelCoupling.DC);
+            double[][] windows = { new double[] { 2, 3 }, new double[] { 10, 11 } };
+            ChannelFrontEndState[] frontEnds = observedScope.Apply(windows);
+            observedScope.Configure(0, 10, ChannelCoupling.GND);
+            observedScope.DisplayWithFrontEnds(true, owner, new object(), windows, frontEnds);
+            na = Snap(0, out a, out keyA);
+            Check(na == 2 && a[0] == 2 && ScopeTapHub.Channels[0].FrontEnd.Probe == 1
+                && ScopeTapHub.Channels[0].FrontEnd.Coupling == ChannelCoupling.DC,
+                "delayed trigger display retains the processed window's original state");
+            observedScope.TriggerState(100, 1);
+            var holderCapture = new TriggeredCaptureResult(100);
+            Check(observedScope.PublishPending(observedScope.PendingWithFrontEnds(holderCapture, 100, owner, frontEnds)),
+                "trigger envelope accepts its processing-time observations");
+            observedScope.DisplayPending();
+            Check(object.ReferenceEquals(observedScope.Displayed, holderCapture)
+                && object.ReferenceEquals(observedScope.DisplayedFrontEnds, frontEnds)
+                && observedScope.DisplayedSubscriptionEpoch == observedScope.LastApplyEpoch,
+                "queued trigger callback forwards the observations and subscription epoch in the same envelope");
+
+            observedScope.Configure(0, 1, ChannelCoupling.DC);
+            windows = new[] { new double[] { 4, 5 }, new double[] { 12, 13 } };
+            observedScope.AfterNextProcess(delegate(int ch) { observedScope.Configure(ch, 10, ChannelCoupling.GND); });
+            frontEnds = observedScope.Apply(windows);
+            observedScope.DisplayWithFrontEnds(true, owner, new object(), windows, frontEnds);
+            na = Snap(0, out a, out keyA); nb = Snap(1, out b, out keyB);
+            Check(frontEnds[0] == null && frontEnds[1] != null && na == -1 && nb == 2,
+                "trigger edit during priming/processing makes its own channel unverified");
+        }
+        owner = observedScope.Start("triggered");
+        observedScope.Configure(0, 1, ChannelCoupling.DC);
+        observedScope.Configure(1, 1, ChannelCoupling.DC);
+        IDisposable autoDeparting = ScopeTapHub.Subscribe();
+        IDisposable autoReplacement = null;
+        observedScope.AfterNextProcess(delegate(int ch) { autoDeparting.Dispose(); autoReplacement = ScopeTapHub.Subscribe(); });
+        observedScope.Auto(AcquireMode.Sample);
+        try
+        {
+            double[] a, b; object keyA, keyB;
+            int na = Snap(0, out a, out keyA), nb = Snap(1, out b, out keyB);
+            Check(autoReplacement != null && na == -1 && nb == 4,
+                "AUTO preserves each channel's subscriber epoch across a transition during processing");
+            observedScope.Auto(AcquireMode.Sample);
+            na = Snap(0, out a, out keyA); nb = Snap(1, out b, out keyB);
+            Check(na == 4 && nb == 4 && object.ReferenceEquals(keyA, keyB),
+                "AUTO recovers on a fresh sweep after a subscriber transition");
+        }
+        finally { autoDeparting.Dispose(); if (autoReplacement != null) autoReplacement.Dispose(); }
+        owner = observedScope.Start("triggered");
+        observedScope.Configure(0, 1, ChannelCoupling.DC);
+        observedScope.SetSource(0, 80); observedScope.SetSource(1, 10, 14);
+        IDisposable autoOldEmptyTap = ScopeTapHub.Subscribe();
+        IDisposable autoNewEmptyTap = null;
+        observedScope.AfterNextProcess(delegate(int ch) {
+            autoOldEmptyTap.Dispose(); autoNewEmptyTap = ScopeTapHub.Subscribe();
+            observedScope.Configure(ch, 10, ChannelCoupling.GND);
+            observedScope.SetSource(ch, 2, 4);
+            observedScope.Auto(AcquireMode.HighRes);
+        });
+        observedScope.Auto(AcquireMode.HighRes);
+        try
+        {
+            double[] a; object key; int n = Snap(0, out a, out key);
+            Check(autoNewEmptyTap != null && n == 1 && a[0] == 0,
+                "AUTO empty output from a departed subscription cannot invalidate a fresh successor");
+        }
+        finally { autoOldEmptyTap.Dispose(); if (autoNewEmptyTap != null) autoNewEmptyTap.Dispose(); }
+        observedScope.SetSource(0, 1, 3, 5, 7); observedScope.SetSource(1, 10, 14, 18, 22);
+        owner = observedScope.Start("triggered");
+        observedScope.Configure(0, 1, ChannelCoupling.DC);
+        double[][] delayed = { new double[] { 56, 57 }, new double[] { 66, 67 } };
+        ChannelFrontEndState[] departedState;
+        using (ScopeTapHub.Subscribe()) departedState = observedScope.Apply(delayed);
+        using (ScopeTapHub.Subscribe())
+        {
+            observedScope.DisplayWithFrontEnds(true, owner, new object(), delayed, departedState);
+            double[] a; object key; int n = Snap(0, out a, out key);
+            Check(n == -1, "a delayed observed trigger from a departed subscriber is not fresh for its successor");
+        }
+        owner = observedScope.Start("triggered");
+        observedScope.Configure(0, 1, ChannelCoupling.DC);
+        using (ScopeTapHub.Subscribe())
+        {
+            double[][] previous = { new double[] { 60, 61 }, new double[] { 70, 71 } };
+            ChannelFrontEndState[] known = observedScope.Apply(previous);
+            observedScope.DisplayWithFrontEnds(true, owner, new object(), previous, known);
+        }
+        double[][] missed = { new double[] { 62, 63 }, new double[] { 72, 73 } };
+        ChannelFrontEndState[] missedState = observedScope.Apply(missed);
+        using (ScopeTapHub.Subscribe())
+        {
+            double[] a; object key; int n = Snap(0, out a, out key);
+            Check(missedState == null && n == -1,
+                "subscriber arriving after triggered processing cannot reuse an old window");
+            observedScope.DisplayWithFrontEnds(true, owner, new object(), missed, missedState);
+            n = Snap(0, out a, out key);
+            Check(n == -1, "an unobserved delayed window remains unverified");
+            double[][] fresh = { new double[] { 64, 65 }, new double[] { 74, 75 } };
+            ChannelFrontEndState[] known = observedScope.Apply(fresh);
+            observedScope.DisplayWithFrontEnds(true, owner, new object(), fresh, known);
+            n = Snap(0, out a, out key);
+            Check(n == 2 && a[0] == 64 && a[1] == 65,
+                "triggered capture recovers after an unobserved subscriber hiatus");
+        }
+        owner = observedScope.Start("triggered");
+        double[][] oldWindows = { new double[] { 1, 2 }, new double[] { 3, 4 } };
+        ChannelFrontEndState[] noListener = observedScope.Apply(oldWindows);
+        using (ScopeTapHub.Subscribe())
+        {
+            observedScope.DisplayWithFrontEnds(true, owner, new object(), oldWindows, noListener);
+            double[] a; object key; int n = Snap(0, out a, out key);
+            Check(noListener == null && n == -1,
+                "a late trigger subscriber cannot label an earlier unobserved capture");
+        }
+        Console.WriteLine("CAP-M14..M18 extracted scope paths: {0} passed, {1} failed (synthetic; not WPF or hardware)", oldPassed, oldFailed);
+        Console.WriteLine("CAP-M21..M23 extracted scope paths: {0} passed, {1} failed (synthetic; not WPF or hardware)", passed - oldPassed, failed - oldFailed);
+        failures = failed;
+        return passed;
+    }
+}
+#if SCOPE_PRODUCER_STANDALONE
+internal static class ScopeFixtureEntryPoint
+{
+    private static int Main()
+    {
+        int failed;
+        ExtractedScopeChecks.Run(out failed);
         return failed == 0 ? 0 : 1;
     }
 }
+#endif

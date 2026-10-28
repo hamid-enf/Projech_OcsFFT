@@ -7372,7 +7372,7 @@ def check_r282a_audit_fixes():
         # instance now — same site, same domain, one owner.
         ["recCapture.Append(chunk);   // stage 4.7: the ACQUIRED volts, pre-transform",
          "the COUPLED window (ApplyChannelFrontEnd already",
-         "ApplyChannelFrontEnd(result);   // R260 (BUG-020): coupling/probe/invert apply at capture time"],
+         "ChannelFrontEndState[] capturedFrontEnds = ApplyChannelFrontEnd(result, out capturedSubscriptionEpoch);"],
         "F-04 (false positive, pinned): the file path's ONE domain")
 
     return problems
@@ -8698,13 +8698,13 @@ def check_r282k_six_item_round():
                    "public readonly TriggeredCaptureResult Capture;",
                    "public readonly int Generation;",
                    "public readonly ScopeTapProducer Producer;",
-                   "new TriggerDisplay(captured, generation, producer)",
+                   "new TriggerDisplay(captured, generation, producer, capturedFrontEnds, capturedSubscriptionEpoch)",
                    "Interlocked.CompareExchange(ref _latestCapture, candidate, observed)",
                    "candidate.Generation != _triggerGeneration",
                    "Interlocked.Exchange(ref _displayQueued, 0);",
                    "if (latest != null && latest.Generation != _triggerGeneration)",
                    "if (latest != null && latest.Generation == _triggerGeneration)",
-                   "DisplayTriggered(latest.Capture, true, latest.Producer)",
+                   "DisplayTriggered(latest.Capture, true, latest.Producer, latest.FrontEnds, latest.SubscriptionEpoch)",
                    'ConfigHint.Text = "Single \\u2014 capture #"'):
         if needle not in code:
             problems.append("the single's atomic display path lost '%s'" % needle[:70])
@@ -14191,9 +14191,9 @@ def check_p14_wire_hole_tap():
         body = scope[mstart:mend if mend > 0 else len(scope)]
         anchor_i = body.find("bool haveWireStart = TryGetWireStart(ch, generated, out wireStart);")
         note_i = body.find("ScopeTapHub.TryNoteGap(tapContext.Producer, ch, gapOut);")
-        # (GPT-F14 amendment: the feed NAMES its front end now — the third
-        # argument is the transformer itself; the order law is unchanged)
-        feed_i = body.find("ScopeTapHub.TryFeedChunk(tapContext.Producer, ch, chunk, _chanCfg[ch]);")
+        # CAP-M21: the feed carries the observation of the transformer;
+        # the wire-anchor/note/feed ordering remains unchanged.
+        feed_i = body.find("ScopeTapHub.TryFeedObservedChunk(tapContext.Producer, ch, chunk, observedFrontEnd, tapSubscriptionEpoch);")
         if anchor_i < 0 or note_i < 0 or feed_i < 0 or not (anchor_i < note_i < feed_i):
             problems.append("the P1-4 order law broke: the anchor, the NoteGap and the FeedChunk must run in that order inside ProcessAcquiredChunk")
     # ONE anchor feeds every consumer (the display/XY duplicates are gone)
@@ -17486,12 +17486,12 @@ def check_gpt_f14_front_end_provenance():
     if "public static void FeedChunk(int channel, double[] chunk)" in hub:
         problems.append("the silent 2-arg FeedChunk is back (GPT-F14 — every feed must name its front end)")
 
-    # (3) the scope: all three feeds name the transformer + the stale RAW claim is gone
-    for feed in ("ScopeTapHub.TryFeedChunk(tapContext.Producer, ch, chunk, _chanCfg[ch]);",
-                 "ScopeTapHub.TryFeedTriggeredWindow(true, _tapProducer, tapWindowId, ch, chunk, _chanCfg[ch]);",
-                 "ScopeTapHub.TryFeedTriggeredWindow(requireRunning, producer, tapWindowId, ch, window, _chanCfg[ch]);"):
+    # (3) the scope: all three feeds carry processing-time observations; the stale RAW claim is gone
+    for feed in ("ScopeTapHub.TryFeedObservedChunk(tapContext.Producer, ch, chunk, observedFrontEnd, tapSubscriptionEpoch);",
+                 "ScopeTapHub.TryFeedObservedTriggeredWindow(true, _tapProducer, tapWindowId, ch, chunk, observedFrontEnd, tapSubscriptionEpoch);",
+                 "ScopeTapHub.TryFeedObservedTriggeredWindow(requireRunning, producer, tapWindowId, ch, window, frontEnd, capturedSubscriptionEpoch);"):
         if feed not in scope:
-            problems.append("the three actual scope feeds must name their transformer and producer: %r (GPT-F14)" % feed)
+            problems.append("the three actual scope feeds must carry their observation and producer: %r (GPT-F14/CAP-M19)" % feed)
     if "the captured windows" in scope and "feed the hub RAW" in scope and \
        scope.find("feed the hub RAW") > scope.find("the captured windows") and \
        scope.find("feed the hub RAW") - scope.find("the captured windows") < 120:
@@ -21963,11 +21963,11 @@ def check_r257_live_tap():
         stop = extractor.extract_method(scope, "private string StopRunDevice(")
         for body, gate, feed, name in (
             (rolling, "if (ScopeTapHub.HasSubscribers)",
-             "ScopeTapHub.TryFeedChunk(tapContext.Producer, ch, chunk, _chanCfg[ch])", "rolling"),
+             "ScopeTapHub.TryFeedObservedChunk(tapContext.Producer, ch, chunk, observedFrontEnd, tapSubscriptionEpoch)", "rolling"),
             (auto, "if (tapAnnounced && ScopeTapHub.HasSubscribers)",
-             "ScopeTapHub.TryFeedTriggeredWindow(true, _tapProducer, tapWindowId, ch, chunk, _chanCfg[ch])", "AUTO"),
+             "ScopeTapHub.TryFeedObservedTriggeredWindow(true, _tapProducer, tapWindowId, ch, chunk, observedFrontEnd, tapSubscriptionEpoch)", "AUTO"),
             (display, "if (publishTriggeredTap && ScopeTapHub.HasSubscribers)",
-             "ScopeTapHub.TryFeedTriggeredWindow(requireRunning, producer, tapWindowId, ch, window, _chanCfg[ch])", "trigger")):
+             "ScopeTapHub.TryFeedObservedTriggeredWindow(requireRunning, producer, tapWindowId, ch, window, frontEnd, capturedSubscriptionEpoch)", "trigger")):
             at = body.find(gate)
             if at < 0 or feed not in extractor.extract_method(body, gate):
                 problems.append("%s tap feed must remain inside its subscriber gate" % name)
@@ -22355,11 +22355,11 @@ def check_r260_window_feed_clock():
 
     ow_code = read_text(ow).decode("utf-8-sig", errors="replace")
     pins("OscilloscopeWindow.xaml.cs", ow_code,
-        ["private void ApplyChannelFrontEnd(",
+        ["private ChannelFrontEndState[] ApplyChannelFrontEnd(",
          "_chanCfg[ch].Process(window)",
          "AddWindow(window, Math.Max(0, "],
         "the front-end law (BUG-020): coupling/probe/invert applied in-place at capture time + the absolute feed")
-    if ow_code.count("ApplyChannelFrontEnd(result);") < 1:
+    if ow_code.count("ApplyChannelFrontEnd(result, out capturedSubscriptionEpoch);") < 1:
         problems.append("OscilloscopeWindow: the normal triggered loop lost its ApplyChannelFrontEnd(result) call")
     # the history view must NOT re-couple (the entries were coupled at capture
     # time; a second pass would double-apply AC coupling and invert) - the
@@ -22368,7 +22368,7 @@ def check_r260_window_feed_clock():
         problems.append("ApplyChannelFrontEnd must appear EXACTLY 3 times (the loop call + the segmented pre-history call + the definition) - found %d"
                         % ow_code.count("ApplyChannelFrontEnd("))
     # the segmented path couples BEFORE the history entry shares the arrays
-    if "ApplyChannelFrontEnd(new TriggeredCaptureResult { Windows = windows })" not in ow_code:
+    if "ApplyChannelFrontEnd(new TriggeredCaptureResult { Windows = windows }, out capturedSubscriptionEpoch)" not in ow_code:
         problems.append("the segmented path lost its pre-history front-end call (ApplyChannelFrontEnd BEFORE _history.Add shares the arrays)")
     # the segmented slices carry no stream position: the measurement feed stays contiguous
     if "TriggerAbsoluteIndex = -1" not in ow_code:
@@ -38998,7 +38998,7 @@ def check_r131_ac_prime():
                 problems.append("ScopeChannel lost an R131 piece (missing %r)" % pin)
     osc = body("OcsFFT_Solution", "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")
     if osc is not None:
-        block_start = osc.find("private void ApplyChannelFrontEnd(")
+        block_start = osc.find("private ChannelFrontEndState[] ApplyChannelFrontEnd(")
         if block_start < 0:
             problems.append("ApplyChannelFrontEnd is gone")
         else:
@@ -42819,13 +42819,14 @@ def check_mso_fresh_capture_contract():
             'grid.CoveringGridTicks(returnedWords', 'samples = Math.Max(MinSamples, projected);')),
         "feed stamp": (feed, ('if (header != null && (header.RunId != _msoRingRunId',
             '|| !ScopeTapHub.IsFeedStillActive(header))) return false;',
-            'if (!SameMsoIdentity(_msoLastFeedHeader, header)',
+            'if (_msoLastSubscriptionEpoch != subscriptionEpoch',
+            '|| !SameMsoIdentity(_msoLastFeedHeader, header)',
             '|| !SameObservedFrontEnd(_frontEnd, frontEnd))', '_msoEpochStart = _written;',
             '_msoLastFeedHeader = header;', '_ring.AddRange(chunk);', '_frontEnd = frontEnd;')),
         "hub epoch": (hub, ('internal readonly object MsoFeedEpoch;',
             'object.ReferenceEquals(left.MsoFeedEpoch, right.MsoFeedEpoch)',
             'long id = Interlocked.Increment(ref _runId);', '_channels[ch].Clear(id);',
-            'now.Provenance, now.MsoFeedEpoch', 'CopyInStamped(chunk, header, observed, windowId)')),
+            'now.Provenance, now.MsoFeedEpoch', 'CopyInStamped(chunk, header, observed, windowId, observedSubscriptionEpoch)')),
         "MSO ring": (snapshot, ('_msoRingRunId != expected.RunId',
             '!SameMsoIdentity(_msoLastFeedHeader, expected)', 'long minimumStart = _msoEpochStart;',
             'string.Equals(expected.Mode, "triggered", StringComparison.Ordinal)',
@@ -42908,7 +42909,7 @@ def check_scope_producer_lease_contract():
         positions = [proc.find(token) for token in
                      ("TryGetWireStart(ch, generated, out wireStart)",
                       "TryNoteGap(tapContext.Producer, ch, gapOut)",
-                      "TryFeedChunk(tapContext.Producer, ch, chunk, _chanCfg[ch])")]
+                      "TryFeedObservedChunk(tapContext.Producer, ch, chunk, observedFrontEnd, tapSubscriptionEpoch)")]
         if min(positions) < 0 or positions != sorted(positions):
             problems.append("the real rolling anchor/gap/feed order must be preserved")
         tick = module.extract(scope, "private void RunDrainTick(")
@@ -42927,7 +42928,7 @@ def check_scope_producer_lease_contract():
             "Interlocked.Exchange(ref _displayQueued, 0);",
             "TriggerDisplay latest = Volatile.Read(ref _latestCapture);",
             "if (latest != null && latest.Generation == _triggerGeneration)",
-            "DisplayTriggered(latest.Capture, true, latest.Producer)")]
+            "DisplayTriggered(latest.Capture, true, latest.Producer, latest.FrontEnds, latest.SubscriptionEpoch)")]
         if min(callback_positions) < 0 or callback_positions != sorted(callback_positions):
             problems.append("the queued trigger callback must release, reread and display its own live envelope")
         for tok in ("return expected != null && now.Running && now.RunId == expected.RunId",
@@ -42988,6 +42989,151 @@ def check_scope_producer_lease_contract():
 
 CHECKS.append(("Scope producer leases, history, observed front-end and trigger-event guards (static only)",
                check_scope_producer_lease_contract))
+
+
+def check_scope_front_end_observation_contract():
+    """Static wiring for processing-time metadata; behavior probes remain separate."""
+    import importlib.util
+    problems = []
+    try:
+        tool = os.path.join(ROOT, "tools", "MsoFreshCaptureProbe", "check_scope_producer.py")
+        spec = importlib.util.spec_from_file_location("scope_front_end_wiring", tool)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        source = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "ScopeChannel.cs")).decode("utf-8-sig")
+        hub = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Services", "ScopeTapHub.cs")).decode("utf-8-sig")
+        scope = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
+        runner = read_text(os.path.join(ROOT, "tools", "MsoFreshCaptureProbe", "Program.cs")).decode("utf-8-sig")
+        cases = read_text(os.path.join(ROOT, "tools", "MsoFreshCaptureProbe", "FrontEndChecks.cs")).decode("utf-8-sig")
+        problems.extend(module.wiring_errors(scope))
+        def ordered(body, *parts):
+            positions = [body.find(part) for part in parts]
+            return min(positions) >= 0 and positions == sorted(positions)
+        for signature in ("public void Configure(double probe, ChannelCoupling coupling, bool bwLimit, bool invert,",
+                          "public void SetSampleRate(", "public void SetCalibrationProvenance("):
+            writer = module.extract(source, signature)
+            if not ordered(writer, "lock (_frontEndConfigGate)",
+                           "Interlocked.Increment(ref _frontEndRevision);", "try",
+                           "finally { Interlocked.Increment(ref _frontEndRevision); }"):
+                problems.append("front-end writer is not bracketed by odd/even revision: " + signature)
+        complete = module.extract(source, "public bool TryCompleteFrontEndObservation(")
+        if complete.count("Interlocked.Read(ref _frontEndRevision)") < 2 or not ordered(
+            complete, "observed = null;", "(started & 1L) != 0", "SnapshotFrontEnd()",
+            "if (started != Interlocked.Read(ref _frontEndRevision)) return false;", "observed = candidate;"):
+            problems.append("front-end observation must reject in-progress or overlapping writes around the snapshot")
+        snap = module.extract(hub, "public int SnapshotLatestForMso(double[] dest, ScopeTapRunHeader expected,\n            out long endWritten, out bool identityMismatch, out object windowId)")
+        unknown = snap.find("if (_written > 0 && _frontEnd == null)")
+        if unknown < 0 or not ordered(snap[unknown:], "if (_written > 0 && _frontEnd == null)",
+                       "identityMismatch = true;", "return 0;", "long minimumStart = _msoEpochStart;"):
+            problems.append("MSO must refuse an unverified front end before copying a tail")
+        for signature, forward in (
+            ("public static bool TryFeedObservedChunk(",
+             "PublishObservedChunk(now, channel, chunk, observed, null, observedSubscriptionEpoch)"),
+            ("public static bool TryFeedObservedTriggeredWindow(",
+             "PublishObservedChunk(now, channel, chunk, observed, windowId, observedSubscriptionEpoch)")):
+            feed = module.extract(hub, signature)
+            if forward not in feed or "NoteGap" in feed or "ChannelFrontEndState.Raw()" in feed:
+                problems.append("observed tap feed must carry its state and captured subscription, without inventing a wire gap or raw label: " + signature)
+        mark = module.extract(hub, "internal bool MarkFrontEndUnverifiedStamped(")
+        if not ordered(mark, "lock (_gate)", "header.RunId != _msoRingRunId",
+                       "!ScopeTapHub.IsFeedStillActive(header)",
+                       "!SameMsoIdentity(header, ScopeTapHub.Current)",
+                       "observedSubscriptionEpoch != ScopeTapHub.MsoSubscriptionEpoch",
+                       "_msoEpochStart = _written;", "_msoLastSubscriptionEpoch = observedSubscriptionEpoch;",
+                       "_msoLastFeedHeader = header;", "_frontEnd = null;") or "NoteGap" in mark:
+            problems.append("empty-output uncertainty must retire the guarded MSO tail without inventing a wire gap")
+        mark_api = module.extract(hub, "public static bool TryMarkFrontEndUnverified(")
+        if "CanMutate(now, producer, true)" not in mark_api or "MarkFrontEndUnverifiedStamped(now, observedSubscriptionEpoch)" not in mark_api:
+            problems.append("empty-output uncertainty must retain the producer lease")
+        if "left.ProcessingSampleRateHz == right.ProcessingSampleRateHz" not in hub:
+            problems.append("front-end coefficient-rate changes must start a new MSO epoch")
+        subscribe = module.extract(hub, "public static Tap Subscribe()")
+        if not ordered(subscribe, "lock (_subscriberGate)",
+                       "if (_subscribers == 0) Interlocked.Increment(ref _msoSubscriptionEpoch);",
+                       "Interlocked.Increment(ref _subscribers);", "return tap;"):
+            problems.append("first subscriber epoch must be advanced atomically before the tap is returned")
+        dispose = module.extract(hub, "public void Dispose()")
+        if "Interlocked.Exchange(ref _released, 1)" not in dispose or "lock (_subscriberGate)" not in dispose:
+            problems.append("subscriber release must be idempotent and serialized with subscription")
+        stamped = module.extract(hub, "internal bool CopyInStamped(")
+        if not ordered(stamped, "long subscriptionEpoch = observedSubscriptionEpoch.HasValue\n                    ? observedSubscriptionEpoch.Value : ScopeTapHub.MsoSubscriptionEpoch;",
+                       "_msoLastSubscriptionEpoch != subscriptionEpoch",
+                       "_msoEpochStart = _written;", "_msoLastSubscriptionEpoch = subscriptionEpoch;",
+                       "_ring.AddRange(chunk);"):
+            problems.append("feed must preserve its processing-time subscriber epoch and start a new MSO epoch")
+        if not ordered(snap, "long subscriptionEpoch = ScopeTapHub.MsoSubscriptionEpoch;",
+                       "_msoLastSubscriptionEpoch != subscriptionEpoch", "SnapshotLatestLocked(dest, minimumStart)",
+                       "if (subscriptionEpoch != ScopeTapHub.MsoSubscriptionEpoch)", "return taken;"):
+            problems.append("MSO snapshot must reject subscription changes both before and during copying")
+        if '!string.Equals(now.Mode, "triggered", StringComparison.Ordinal)' in mark_api:
+            problems.append("AUTO unverified empty output must be able to retire a triggered tail")
+        if "FrontEndChecks.Run(out frontEndFailed)" not in runner or "frontEndPassed < 56" not in runner:
+            problems.append("the focused runner must execute the front-end checks")
+        if "ExtractedScopeChecks.Run(out scopeFailed)" not in runner or "scopePassed < 63" not in runner:
+            problems.append("the focused runner must execute the extracted scope checks")
+        generated_path = os.path.join(ROOT, "tools", "MsoFreshCaptureProbe", "ScopeProducerChecks.generated.cs")
+        recorded = read_text(generated_path).decode("utf-8-sig")
+        expected = "// Generated by check_scope_producer.py; static checks compare this file to the current source.\n" + module.generated_source()
+        if recorded != expected:
+            problems.append("the checked-in extracted scope fixture must match the current production methods and template")
+        for token in ("A-B-A configuration cannot masquerade as stable",
+                      "MSO refuses the unverified front-end state, rather than calling it RAW",
+                      "metadata uncertainty does not invent a wire-loss event",
+                      "recovery cannot sew earlier unverified samples into MSO",
+                      "an unverified empty output refuses the old tail without inventing a wire gap",
+                      "a coefficient-rate change starts a new MSO epoch",
+                      "a new first subscriber refuses a retained old MSO tail",
+                      "simultaneous first subscribers cannot observe a retained old MSO epoch",
+                      "a processing-time old subscriber epoch cannot be upgraded at feed time",
+                      "a triggered empty-output marker refuses the old window",
+                      "a refused stale marker leaves the fresh successor intact",
+                      "a refused old-header marker leaves the newer feed intact"):
+            if token not in cases:
+                problems.append("front-end behavior regression lost: " + token)
+        generated = module.generated_source()
+        for token in ("rolling overlap is unverified without inventing a wire gap",
+                      "subscriber arriving after rolling processing gets unverified data",
+                      "unverified empty HighRes output retires the old MSO tail without a wire gap",
+                      "an old worker cannot invalidate a successor with an empty output",
+                      "AUTO refuses only the channel whose observation overlaps an edit",
+                      "delayed trigger display retains the processed window's original state",
+                      "queued trigger callback forwards the observations and subscription epoch in the same envelope",
+                      "trigger edit during priming/processing makes its own channel unverified",
+                      "a late trigger subscriber cannot label an earlier unobserved capture",
+                      "subscriber arriving after rolling returns cannot reuse an old MSO tail",
+                      "first fresh rolling feed cannot stitch the previous subscription epoch",
+                      "rolling processed for a departed subscription is not fresh for its successor",
+                      "AUTO unverified empty output retires its old window without a wire gap",
+                      "AUTO preserves each channel's subscriber epoch across a transition during processing",
+                      "a delayed observed trigger from a departed subscriber is not fresh for its successor",
+                      "empty output from a departed subscription cannot invalidate a successor's fresh feed",
+                      "AUTO empty output from a departed subscription cannot invalidate a fresh successor",
+                      "subscriber arriving after triggered processing cannot reuse an old window"):
+            if token not in generated:
+                problems.append("front-end extracted-scope regression lost: " + token)
+    except Exception as ex:
+        problems.append("front-end observation guard failed: %r" % ex)
+    return problems
+
+
+CHECKS.append(("Scope processing-time front-end observations and unverified MSO refusal (static only)",
+               check_scope_front_end_observation_contract))
+
+
+def check_scope_compatibility_census_roots():
+    """Keep public feed compatibility reachable without hiding unrelated dead code."""
+    test = os.path.join(ROOT, "tools", "MsoFreshCaptureProbe", "test_census_roots.py")
+    if not os.path.isfile(test):
+        return ["the compatibility census regression tests are missing"]
+    result = subprocess.run([sys.executable, test], cwd=ROOT, capture_output=True,
+                            text=True, timeout=60)
+    if result.returncode != 0:
+        return ["compatibility census root tests failed: " + result.stdout + result.stderr]
+    return []
+
+
+CHECKS.append(("Scope Tap compatibility roots and transitive census regressions",
+               check_scope_compatibility_census_roots))
 
 
 def main():
