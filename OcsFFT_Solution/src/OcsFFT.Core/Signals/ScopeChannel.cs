@@ -58,18 +58,13 @@ namespace Enf.OcsFFT.Core.Signals
         GND = 2
     }
 
-    /// <summary>GPT-F14 (the report's provenance item): the immutable
-    /// front-end state — what the channel's Process ACTUALLY applied to
-    /// the data a consumer is about to judge. Built ONLY by
-    /// SnapshotFrontEnd() (from the same private fields Process just
-    /// walked — never a parallel truth recomputed from the UI) and
-    /// latched at the FEED site, so the analyzers can name the volts
-    /// they are reading. Applied=false means the feed bypassed the
-    /// channel front end (RAW pin volts) — the RAW/pre-coupling phrase
-    /// may only be DISPLAYED in that case; when coupling/probe/scale
-    /// ran, the summary names them instead (the report's own display
-    /// law). Remove DC stays a SEPARATE notion: it is optional analysis
-    /// preprocessing, never ADC/coupling compensation and never proof
+    /// <summary>GPT-F14: the immutable front-end state observed by a
+    /// SnapshotFrontEnd() call. It reads the same fields as Process, but
+    /// neither operation freezes all fields together: concurrent changes or
+    /// a delayed feed can make this label differ from the state actually
+    /// applied to a chunk. Applied=false is the caller's explicit bypass
+    /// declaration; only that case may be labelled RAW/pre-coupling. Remove
+    /// DC is separate analysis preprocessing, not ADC compensation or proof
     /// of rawness.</summary>
     public sealed class ChannelFrontEndState
     {
@@ -235,16 +230,11 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>The input coupling.</summary>
         public ChannelCoupling Coupling { get { return _coupling; } }
 
-        /// <summary>GPT-F14: the immutable provenance of what Process
-        /// applies — the SAME private fields Process walks (_probe,
-        /// _scale, _offset, _coupling, _bwLimit, _invert), read at the
-        /// feed site right where the transform ran. The scope passes
-        /// THIS channel into the tap feed; the hub latches the snapshot
-        /// beside the data, so the analyzer's source label can never
-        /// drift from the volts it is actually reading (the old hint
-        /// claimed 'triggered windows are RAW, pre-coupling' while the
-        /// data had been coupled in place since R260 — the report's
-        /// exact catch).</summary>
+        /// <summary>GPT-F14: observe the same channel fields that Process
+        /// reads (_probe, _scale, _offset, _coupling, _bwLimit, _invert).
+        /// A tap may latch this observed label beside a feed; this separate
+        /// read does not prove an atomic, unchanged configuration during
+        /// processing or while a triggered window waited for display.</summary>
         public ChannelFrontEndState SnapshotFrontEnd()
         {
             var state = new ChannelFrontEndState(true, _coupling, _probe, _scale, _offset, _bwLimit, _invert, _fs);

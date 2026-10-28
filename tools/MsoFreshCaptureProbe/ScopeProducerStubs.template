@@ -1,0 +1,346 @@
+// Real selected scope methods/blocks and the real hub with synthetic
+// sources/controls. This is not WPF, a device, metrology or synchronization.
+using System;
+using System.Threading;
+using System.Runtime.CompilerServices;
+using Enf.OcsFFT.App.Services;
+using Enf.OcsFFT.Core.Signals;
+namespace Enf.OcsFFT.Transport { public sealed class EnfDevice { } }
+
+internal sealed class TriggeredCaptureResult
+{
+    public readonly int Marker;
+    public TriggeredCaptureResult(int marker) { Marker = marker; }
+}
+internal sealed class FakeSource
+{
+    private readonly double[] _samples;
+    public FakeSource(params double[] samples) { _samples = samples; }
+    public double[] Generate(int count) { return (double[])_samples.Clone(); }
+}
+internal sealed class FakeProcessor { public double[] Process(double[] values) { return values; } }
+internal sealed class FakeMeasurement { public void ResetRecord() { } public void Add(double[] values) { } }
+internal sealed class FakeDeep { public void AddRange(double[] values) { } }
+internal sealed class FakeChart { public void SetLineData(int ch, double[] view, double rate, double offset, int max) { } }
+internal sealed class FakeProfile { public int ScopeMaxPointsPerRender = 100; }
+
+internal sealed class ScopeStub
+{
+    %CONTEXT%
+    %TRIGGER_DISPLAY%
+    private TriggerDisplay _latestCapture;
+    private volatile int _triggerGeneration;
+    private int _displayQueued;
+    private TriggeredCaptureResult _displayed;
+    private ScopeTapProducer _displayedProducer;
+    private Action _beforeCas;
+    private void BeforeTriggerCas(TriggerDisplay ignored)
+    {
+        Action action = _beforeCas; _beforeCas = null;
+        if (action != null) action();
+    }
+    private void DisplayTriggered(TriggeredCaptureResult result, bool live, ScopeTapProducer producer)
+    {
+        _displayed = result; _displayedProducer = producer;
+    }
+    private void RefreshHistoryList() { }
+    %TRIGGER_PUBLISH%
+    %TRIGGER_DISPATCH%
+    public void TriggerState(int generation, int queued) { _triggerGeneration = generation; _displayQueued = queued; }
+    public object Pending(TriggeredCaptureResult capture, int generation, ScopeTapProducer producer)
+    { return new TriggerDisplay(capture, generation, producer); }
+    public bool PublishPending(object pending) { return TryPublishTriggeredDisplay((TriggerDisplay)pending); }
+    public void BeforeNextCas(Action action) { _beforeCas = action; }
+    public void DisplayPending() { DisplayLatestTriggered(); }
+    public TriggeredCaptureResult Displayed { get { return _displayed; } }
+    public ScopeTapProducer DisplayedProducer { get { return _displayedProducer; } }
+    public int Queued { get { return _displayQueued; } }
+    private sealed class DrainInputs
+    {
+        public AcquireMode AcquireMode;
+        public int DecimFactor;
+        public double ActiveSampleRate;
+        public int AvgCount;
+        public int ResolutionBits;
+    }
+    private ScopeTapProducer _tapProducer;
+    private readonly FakeSource[] _sources = { new FakeSource(1, 3, 5, 7), new FakeSource(10, 14, 18, 22) };
+    private readonly ScopeChannel[] _chanCfg = { new ScopeChannel(), new ScopeChannel() };
+    private readonly FakeProcessor[] _avgers = { new FakeProcessor(), new FakeProcessor() };
+    private readonly FakeProcessor[] _envelopes = { new FakeProcessor(), new FakeProcessor() };
+    private readonly FakeMeasurement[] _measurements = { new FakeMeasurement(), new FakeMeasurement() };
+    private readonly FakeDeep[] _deepBuffer = { new FakeDeep(), new FakeDeep() };
+    private readonly long[] _deepFedTotalR65 = new long[2];
+    private readonly FakeChart ScopeChart = new FakeChart();
+    private readonly FakeProfile _profile = new FakeProfile();
+    private int _preSamples = 2, _postSamples = 2, _avgCount = 99;
+    private int _captureCount, _drainGeneration, _stops, _ticksContinued;
+    private double _activeSampleRate = 1000, _acqRateHz, _runRequestedHz = 1000;
+    private WireFamily _runXferFamily = WireFamily.Raw;
+    private int _runXferK = 1;
+    private AcquireMode _acquireMode = AcquireMode.Sample;
+    private string _lastTriggerStatus;
+    private DrainInputs _drainIn;
+    private bool _simulateWorker, _uiBitsRead;
+    private int DisplayMode { get { return 0; } }
+    private int AdcResolutionBits()
+    {
+        _uiBitsRead = true;
+        if (_simulateWorker) throw new InvalidOperationException("simulated WPF control access from worker");
+        return 16;
+    }
+    private void UpdateStatus() { }
+    private double XPosSeconds(int channel) { return 0; }
+    private double[] Transform(int channel, double[] value) { return value; }
+    private void Stop(string reason) { _stops++; }
+
+    %AUTO%
+    %RATE%
+    %PROVENANCE%
+    %ANNOUNCE%
+
+    public ScopeTapProducer Start(string mode)
+    {
+        _simulateWorker = false;
+        ScopeTapHub.RunStarted(2, 1000, mode, 16, BuildTapProvenance(1000, AcquireMode.Sample, 1), out _tapProducer);
+        return _tapProducer;
+    }
+    public object Context(ScopeTapProducer producer) { return new DrainTapContext(producer); }
+    public void Auto(AcquireMode mode) { _acquireMode = mode; AutoSweep(); }
+    public void Display(bool requireRunning, object result, double[][] windows)
+    {
+        DisplayWithProducer(requireRunning, _tapProducer, result, windows);
+    }
+    public void DisplayWithProducer(bool requireRunning, ScopeTapProducer producer, object result, double[][] windows)
+    {
+        %DISPLAY_GUARD%
+        %DISPLAY_PRELUDE%
+        for (int ch = 0; ch < windows.Length; ch++)
+        {
+            double[] window = windows[ch];
+            %DISPLAY_FEED%
+        }
+    }
+    public void Rolling(object context, int ch, double[] chunk, long gapOut)
+    {
+        DrainTapContext tapContext = (DrainTapContext)context;
+        if (gapOut > 0) { %ROLL_GAP% }
+        %ROLL_FEED%
+    }
+    public void TickProvenance(object context, bool simulateWorker, int uiDepth, int frozenDepth, int frozenBits)
+    {
+        DrainTapContext tapContext = (DrainTapContext)context;
+        _avgCount = uiDepth;
+        _uiBitsRead = false;
+        _simulateWorker = simulateWorker;
+        _drainIn = new DrainInputs { AcquireMode = AcquireMode.Average, DecimFactor = 1,
+            ActiveSampleRate = 1000, AvgCount = frozenDepth, ResolutionBits = frozenBits };
+        DrainInputs provSnap = _drainIn;
+        %TICK_KEY%
+        _ticksContinued++;  // stands for the non-tap drain work after the announce
+    }
+    public int TicksContinued { get { return _ticksContinued; } }
+    public bool UiBitsRead { get { return _uiBitsRead; } }
+    public void Fault(int currentGen, int myGen)
+    {
+        _drainGeneration = currentGen;
+        string why = "simulated";
+        %FAULT_GUARD%
+    }
+    public int Stops { get { return _stops; } }
+    public int Captures { get { return _captureCount; } }
+}
+internal static class Program
+{
+    private static int passed, failed;
+    private static void Check(bool ok, string name)
+    {
+        if (ok) passed++; else { failed++; Console.WriteLine("FAIL " + name); }
+    }
+    private static int Snap(int ch, out double[] samples, out object key)
+    {
+        samples = new double[8]; long end; bool mismatch;
+        int n = ScopeTapHub.Channels[ch].SnapshotLatestForMso(samples, ScopeTapHub.Current, out end, out mismatch, out key);
+        return mismatch ? -1 : n;
+    }
+    private sealed class HeavyCapture { public byte[] Payload = new byte[2 * 1024 * 1024]; }
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference PublishHeavyCapture(ScopeStub scope)
+    {
+        var result = new HeavyCapture();
+        scope.Display(true, result, new[] { new double[] { 31, 32 }, new double[] { 41, 42 } });
+        return new WeakReference(result);
+    }
+    private static int Main()
+    {
+        var scope = new ScopeStub();
+        ScopeTapProducer owner = scope.Start("triggered");
+        using (ScopeTapHub.Subscribe())
+        {
+            scope.Auto(AcquireMode.HighRes);
+            Check(ScopeTapHub.Current.SampleRateHz == 500
+                && ScopeTapHub.Current.Provenance.AcquireMode == AcquireMode.HighRes,
+                "actual AUTO method announces HighRes at half rate");
+            double[] a, b; object keyA, keyB;
+            int na = Snap(0, out a, out keyA), nb = Snap(1, out b, out keyB);
+            Check(na == 2 && nb == 2 && a[0] == 2 && b[0] == 12
+                && keyA != null && object.ReferenceEquals(keyA, keyB), "actual AUTO feeds one logical event with real HighRes output");
+            object result = new object();
+            scope.Display(true, result, new[] { new double[] { 71, 72 }, new double[] { 81, 82 } });
+            Check(ScopeTapHub.Current.SampleRateHz == 1000 && ScopeTapHub.Current.Provenance.AcquireMode == AcquireMode.Sample,
+                "actual trigger prelude restores the Sample rate after AUTO");
+            na = Snap(0, out a, out keyA); nb = Snap(1, out b, out keyB);
+            Check(na == 2 && nb == 2 && a[0] == 71 && b[0] == 81
+                && keyA != null && !object.ReferenceEquals(keyA, result) && object.ReferenceEquals(keyA, keyB),
+                "actual trigger feed uses one small identity, not the capture, for both channels");
+            object firstWindowKey = keyA;
+            scope.Display(true, result, new[] { new double[] { 71, 72 }, new double[] { 81, 82 } });
+            na = Snap(0, out a, out keyA); nb = Snap(1, out b, out keyB);
+            Check(na == 2 && nb == 2 && keyA != null && object.ReferenceEquals(keyA, keyB)
+                && !object.ReferenceEquals(keyA, firstWindowKey) && !object.ReferenceEquals(keyA, result),
+                "two displays of the same result create distinct shared event keys");
+            object liveWindowKey = keyA;
+            Check(scope.Captures == 2, "only live displays increment capture count");
+            ScopeTapHub.TryRunStopped(owner);
+            var stoppedHeader = ScopeTapHub.Current;
+            scope.Display(false, new object(), new[] { new double[] { 99, 99 }, new double[] { 99, 99 } });
+            na = Snap(0, out a, out keyA);
+            Check(object.ReferenceEquals(stoppedHeader, ScopeTapHub.Current) && na == 2 && a[0] == 71
+                && object.ReferenceEquals(keyA, liveWindowKey) && scope.Captures == 2,
+                "actual history prelude and feed leave stopped hub and count unchanged");
+
+            owner = scope.Start("triggered");
+            WeakReference captureRef = PublishHeavyCapture(scope);
+            GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
+            na = Snap(0, out a, out keyA);
+            Check(!captureRef.IsAlive && na == 2 && a[0] == 31 && keyA != null,
+                "hub keeps the small event key, not the heavy capture envelope");
+
+            ScopeTapProducer oldTriggerOwner = owner;
+            ScopeTapProducer newTriggerOwner = scope.Start("triggered");
+            var newTriggerHeader = ScopeTapHub.Current;
+            scope.DisplayWithProducer(true, oldTriggerOwner, new object(),
+                new[] { new double[] { 123 }, new double[] { 456 } });
+            Check(object.ReferenceEquals(newTriggerHeader, ScopeTapHub.Current)
+                && ScopeTapHub.Channels[0].Written == 0 && ScopeTapHub.Channels[1].Written == 0,
+                "a delayed trigger display cannot borrow its successor's producer lease");
+
+            // An old queued callback must display the new single's envelope
+            // if its enqueue encountered the old gate (the R282k law).
+            scope.TriggerState(10, 1);
+            var oldResult = new TriggeredCaptureResult(10);
+            Check(scope.PublishPending(scope.Pending(oldResult, 10, oldTriggerOwner)),
+                "old trigger envelope can publish in its own generation");
+            scope.TriggerState(11, 1);
+            var singleResult = new TriggeredCaptureResult(11);
+            Check(scope.PublishPending(scope.Pending(singleResult, 11, newTriggerOwner)),
+                "new single envelope can publish while the old callback holds the gate");
+            scope.DisplayPending();
+            Check(object.ReferenceEquals(scope.Displayed, singleResult)
+                && object.ReferenceEquals(scope.DisplayedProducer, newTriggerOwner) && scope.Queued == 0,
+                "old queued callback displays the new single with its own captured lease");
+            Check(!scope.PublishPending(scope.Pending(oldResult, 10, oldTriggerOwner)),
+                "retired generation cannot replace the new capture envelope");
+
+            // Pause the old publisher between its generation check and CAS;
+            // publish a successor, then force the old CAS retry.
+            scope.TriggerState(20, 1);
+            var oldRace = new TriggeredCaptureResult(20);
+            var newRace = new TriggeredCaptureResult(21);
+            bool newPublished = false;
+            object stalePending = scope.Pending(oldRace, 20, oldTriggerOwner);
+            object freshPending = scope.Pending(newRace, 21, newTriggerOwner);
+            scope.BeforeNextCas(delegate {
+                scope.TriggerState(21, 1);
+                newPublished = scope.PublishPending(freshPending);
+            });
+            bool stalePublished = scope.PublishPending(stalePending);
+            Check(newPublished && !stalePublished, "CAS retry rejects a delayed stale trigger publisher");
+            scope.DisplayPending();
+            Check(object.ReferenceEquals(scope.Displayed, newRace)
+                && object.ReferenceEquals(scope.DisplayedProducer, newTriggerOwner),
+                "the successor capture and lease survive the forced stale CAS race");
+            // The current scope field may already point at a successor;
+            // a callback must still carry its own envelope's producer.
+            scope.TriggerState(30, 1);
+            var oldLeaseResult = new TriggeredCaptureResult(30);
+            Check(scope.PublishPending(scope.Pending(oldLeaseResult, 30, oldTriggerOwner)),
+                "a matching generation can carry an older captured lease");
+            scope.DisplayPending();
+            Check(object.ReferenceEquals(scope.Displayed, oldLeaseResult)
+                && object.ReferenceEquals(scope.DisplayedProducer, oldTriggerOwner),
+                "the display callback forwards the capture lease, never the mutable scope field");
+            scope.TriggerState(40, 1);
+            var staleCallback = new TriggeredCaptureResult(40);
+            Check(scope.PublishPending(scope.Pending(staleCallback, 40, oldTriggerOwner)),
+                "old callback envelope can be queued before restart");
+            scope.TriggerState(41, 1); scope.DisplayPending();
+            Check(object.ReferenceEquals(scope.Displayed, oldLeaseResult),
+                "an old queued callback cannot display a previous generation after restart");
+
+            owner = scope.Start("rolling");
+            object oldContext = scope.Context(owner);
+            scope.Rolling(oldContext, 0, new double[] { 1, 2 }, 0);
+            Check(ScopeTapHub.Channels[0].Written == 2, "extracted rolling feed publishes owner data");
+            ScopeTapProducer successor = scope.Start("rolling");
+            long gaps = ScopeTapHub.Channels[0].GapSeq;
+            scope.Rolling(oldContext, 0, new double[] { 99, 99 }, 4);
+            Check(ScopeTapHub.Channels[0].Written == 0 && ScopeTapHub.Channels[0].GapSeq == gaps,
+                "extracted rolling gap and feed retain the retired worker identity");
+            object newContext = scope.Context(successor);
+            scope.Rolling(newContext, 0, new double[] { 4 }, 2);
+            Check(ScopeTapHub.Channels[0].Written == 1 && ScopeTapHub.Channels[0].LastWireGapSamples == 2,
+                "successor's extracted gap/feed remain operational");
+        }
+        owner = scope.Start("triggered");
+        scope.Auto(AcquireMode.HighRes);
+        Check(ScopeTapHub.Channels[0].Written == 0 && ScopeTapHub.Channels[1].Written == 0,
+            "actual AUTO without a subscriber does not copy to the tap");
+        var noSubscriberHeader = ScopeTapHub.Current;
+        scope.Display(true, new object(), new[] { new double[] { 1 }, new double[] { 2 } });
+        Check(object.ReferenceEquals(noSubscriberHeader, ScopeTapHub.Current)
+            && ScopeTapHub.Channels[0].Written == 0,
+            "actual trigger without a subscriber does not announce or copy a tap window");
+        owner = scope.Start("rolling");
+        object ctx = scope.Context(owner);
+        try
+        {
+            scope.TickProvenance(ctx, true, 99, 4, 16);
+            Check(!scope.UiBitsRead, "actual worker announcement never reads a WPF-like control");
+        }
+        catch (Exception ex)
+        {
+            Check(false, "actual worker announcement touched the WPF-like control: " + ex.Message);
+        }
+        owner = scope.Start("rolling"); ctx = scope.Context(owner);
+        scope.TickProvenance(ctx, false, 99, 4, 16);
+        Check(ScopeTapHub.Current.Provenance.AverageDepth == 4,
+            "actual tick announcement uses frozen depth rather than changed UI field");
+        Check(ScopeTapHub.Current.ResolutionBits == ScopeTapHub.Current.Provenance.AdcResolutionBits,
+            "actual tick header and provenance bits agree");
+        owner = scope.Start("rolling"); ctx = scope.Context(owner);
+        ScopeTapHub.TrySetResolution(owner, 12);
+        try
+        {
+            scope.TickProvenance(ctx, true, 99, 6, 16);
+            Check(!scope.UiBitsRead && ScopeTapHub.Current.ResolutionBits == 12
+                && ScopeTapHub.Current.Provenance.AdcResolutionBits == 12
+                && ScopeTapHub.Current.Provenance.AverageDepth == 6,
+                "actual worker uses current guarded header bits and frozen depth without UI access");
+        }
+        catch (Exception ex)
+        {
+            Check(false, "actual worker resolution/average announce fault: " + ex.Message);
+        }
+        owner = scope.Start("rolling"); object staleContext = scope.Context(owner);
+        scope.Start("rolling"); var successorHeader = ScopeTapHub.Current;
+        int continued = scope.TicksContinued;
+        scope.TickProvenance(staleContext, true, 99, 4, 16);
+        Check(scope.TicksContinued == continued + 1 && object.ReferenceEquals(successorHeader, ScopeTapHub.Current),
+            "a refused tap announcement does not abort the remaining local drain work");
+        scope.Fault(8, 7); Check(scope.Stops == 0, "retired worker's queued fault cannot stop the current run");
+        scope.Fault(8, 8); Check(scope.Stops == 1, "current worker's queued fault can still stop");
+        Console.WriteLine("CAP-M14..M18 extracted scope paths: {0} passed, {1} failed (synthetic; not WPF or hardware)", passed, failed);
+        return failed == 0 ? 0 : 1;
+    }
+}

@@ -31,6 +31,26 @@ SRC = os.path.join(ROOT, "OcsFFT_Solution", "src")
 CHECKS = []
 WHITELIST = {}     # (kind, name) -> reason
 
+# CAP-M15: these public compatibility wrappers are intentionally retained for
+# callers outside the app's compiled corpus. ProducerChecks and HubChecks in
+# tools/MsoFreshCaptureProbe exercise them on guarded and unguarded runs. Keep
+# the exception tied to the exact product file and method, not just its name.
+TAP_COMPAT_METHODS = {
+    ("OcsFFT_Solution/src/OcsFFT.App/Services/ScopeTapHub.cs", "FeedChunk"):
+        "legacy feed is refused on a guarded run; synthetic hub regressions exercise it",
+    ("OcsFFT_Solution/src/OcsFFT.App/Services/ScopeTapHub.cs", "RunStopped"):
+        "legacy stop is refused on a guarded run; synthetic hub regressions exercise it",
+    ("OcsFFT_Solution/src/OcsFFT.App/Services/ScopeTapHub.cs", "SetProvenance"):
+        "legacy provenance is refused on a guarded run; synthetic hub regressions exercise it",
+    ("OcsFFT_Solution/src/OcsFFT.App/Services/ScopeTapHub.cs", "SetStreamRate"):
+        "legacy rate is refused on a guarded run; synthetic hub regressions exercise it",
+}
+
+
+def is_exempt(kind, relative_path, name):
+    return ((kind, name) in WHITELIST
+            or (kind == "T" and (relative_path.replace("\\", "/"), name) in TAP_COMPAT_METHODS))
+
 
 def check(name, ok, detail=""):
     CHECKS.append((bool(ok), name, detail))
@@ -343,8 +363,7 @@ def main():
           "orphan controls at R282w; StreamEnvelope.cs at R282at: 285 cs + 53 xaml)",
           len(STRIPPED) >= 285 and len(XRAW) >= 53)
     for rel, name, line in t:
-        key = ("T", name)
-        if key in WHITELIST:
+        if is_exempt("T", rel, name):
             continue
         check("T %s (%s line %d) — transitively dead" % (name, rel, line),
               False, "remove it or whitelist it with a reason")

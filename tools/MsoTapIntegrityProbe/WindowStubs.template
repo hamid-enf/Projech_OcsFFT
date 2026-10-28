@@ -18,7 +18,7 @@ internal static class MessageBox
 {
     public static void Show(object owner, string message, string title, MessageBoxButton button, MessageBoxImage image) { }
 }
-internal sealed class ScopeTapRunHeader { public long RunId = 1; public double SampleRateHz = 1000.0; }
+internal sealed class ScopeTapRunHeader { public long RunId = 1; public double SampleRateHz = 1000.0; public string Mode = "rolling"; }
 internal static class ScopeTapChannel { public const int RingCapacity = 1 << 19; }
 internal sealed class FakeRing
 {
@@ -26,6 +26,7 @@ internal sealed class FakeRing
     public bool ThrowOnRead;
     public bool IdentityMismatch;
     public long? EndOverride;
+    public object WindowId;
     public Action BeforeRead;
     public int LastRequestSize;
     public int SnapshotLatest(double[] buffer)
@@ -41,8 +42,15 @@ internal sealed class FakeRing
     public int SnapshotLatestForMso(double[] buffer, ScopeTapRunHeader expected,
         out long endWritten, out bool identityMismatch)
     {
+        object ignored;
+        return SnapshotLatestForMso(buffer, expected, out endWritten, out identityMismatch, out ignored);
+    }
+    public int SnapshotLatestForMso(double[] buffer, ScopeTapRunHeader expected,
+        out long endWritten, out bool identityMismatch, out object windowId)
+    {
         endWritten = EndOverride.HasValue ? EndOverride.Value : (Data == null ? 0 : Data.Length);
         identityMismatch = IdentityMismatch;
+        windowId = WindowId;
         return identityMismatch ? 0 : SnapshotLatest(buffer);
     }
 }

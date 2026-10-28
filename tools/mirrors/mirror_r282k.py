@@ -17,7 +17,7 @@ What this mirror proves, numerically, WITHOUT the compiler:
      no-op law of re-typing the same number.
   C. the SINGLE EATER — his «در حالت تریگر وقتی دکمه سینگل رو میزنم دیتا
      روی چارت کلا میره هم توی چارت از بین میره هم توی کپچر ویو»: the
-     state machine of _latestCapture / _latestCaptureGen / _displayQueued
+     state machine of the capture/generation pair and _displayQueued
      / _triggerGeneration replayed over BOTH interleavings — the OLD law
      loses the single's only window exactly as he saw it, the R282k
      re-read displays it.
@@ -178,7 +178,9 @@ def law_b_window_swap():
 # §C the single eater — the display-gate state machine, both interleavings
 # ---------------------------------------------------------------------------
 def law_c_single_eater():
-    # the fields, exactly as OscilloscopeWindow holds them.
+    # Historical single-eater model: capture + generation are a logical
+    # pair here. The production holder later became one atomic reference,
+    # because two separately written fields can produce a torn pair.
     class Scope:
         def __init__(self, law):
             self.law = law            # "old" = pre-R282k, "r282k" = the re-read
@@ -199,8 +201,8 @@ def law_c_single_eater():
             self.running = False
 
         def capture(self, cid, generation):
-            # the capture thread (R282k): the generation is written BEFORE
-            # the capture, then the CAS.
+            # Model a complete logical capture/generation pair. Production
+            # now publishes that pair together, before the gate CAS.
             self.latest = (cid, generation)
             if self.gate == 0:
                 self.gate = 1
@@ -323,11 +325,14 @@ def law_e_pins():
           stftx.count('TextChanged="OnWindowParamChanged"') == 2)
 
     scope = src("OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs")
-    check("E5 the single eater is closed (the generation rides the capture; the stale callback re-reads)",
-          "private volatile int _latestCaptureGen;" in scope
-          and "_latestCaptureGen = capturedGeneration;" in scope
-          and "// R282k (his «در حالت تریگر وقتی دکمه سینگل رو" in scope
-          and "latestGen = _latestCaptureGen;" in scope)
+    check("E5 the single eater is closed with an atomic capture/generation/producer holder",
+          "private sealed class TriggerDisplay" in scope
+          and "new TriggerDisplay(captured, generation, producer)" in scope
+          and "Interlocked.CompareExchange(ref _latestCapture, candidate, observed)" in scope
+          and "candidate.Generation != _triggerGeneration" in scope
+          and scope.count("latest = Volatile.Read(ref _latestCapture);") >= 2
+          and "DisplayTriggered(latest.Capture, true, latest.Producer)" in scope
+          and "_latestCaptureGen" not in scope)
     check("E6 the single SAYS what it holds (his silent-one-shot verdict)",
           "Single \\u2014 capture #" in scope
           and "KnobFormat.Engineering(_lastWindowSpanSeconds, \"s\")" in scope)

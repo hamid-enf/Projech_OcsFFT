@@ -20,6 +20,21 @@
         w.Run(false);
         Check(Preserved(w, previous) && Contains(w.StatusText.Text, "position"),
             "CAP-M11 equal copied tails at unequal feed positions cannot be published");
+        w = NewWindow(1); previous = w._capture; ScopeTapHub.SetRows(Row(100), Row(200));
+        ScopeTapHub.Current.Mode = "triggered";
+        ScopeTapHub.Channels[0].WindowId = new object();
+        ScopeTapHub.Channels[1].WindowId = new object();
+        w.Run(false);
+        Check(Preserved(w, previous) && Contains(w.StatusText.Text, "different triggered windows"),
+            "CAP-M18 equal positions from different trigger events preserve the previous view");
+        w = NewWindow(1); ScopeTapHub.SetRows(Row(100), Row(200));
+        ScopeTapHub.Current.Mode = "triggered";
+        object sameWindow = new object();
+        ScopeTapHub.Channels[0].WindowId = sameWindow;
+        ScopeTapHub.Channels[1].WindowId = sameWindow;
+        w.Run(false);
+        Check(w.RenderCount == 1 && w._capture.AnalogChannelCount == 2,
+            "CAP-M18 one logical trigger event can publish both rows");
         w = NewWindow(1); previous = w._capture; ScopeTapHub.SetRows(Row(100));
         ScopeTapHub.Channels[0].IdentityMismatch = true;
         w.Run(false);

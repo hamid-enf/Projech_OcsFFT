@@ -2511,13 +2511,16 @@ namespace Enf.OcsFFT.App.Views
             int snapshotCapacity = Math.Min(maxSamples, ScopeTapChannel.RingCapacity);
             long firstEnd = -1;
             bool differentEnds = false;
+            bool triggered = string.Equals(header.Mode, "triggered", StringComparison.Ordinal);
+            object firstWindowId = null;
             for (int c = 0; c < chLimit; c++)
             {
                 var buf = new double[snapshotCapacity];
                 long endWritten;
                 bool identityMismatch;
+                object windowId;
                 int got = ScopeTapHub.Channels[c].SnapshotLatestForMso(buf, header,
-                    out endWritten, out identityMismatch);
+                    out endWritten, out identityMismatch, out windowId);
                 if (identityMismatch)
                 {
                     refusal = "Scope Tap run or observed feed provenance changed; wait for a consistent snapshot.";
@@ -2525,6 +2528,16 @@ namespace Enf.OcsFFT.App.Views
                 }
                 if (got > 0)
                 {
+                    if (triggered)
+                    {
+                        if (windowId == null || (firstWindowId != null
+                            && !object.ReferenceEquals(firstWindowId, windowId)))
+                        {
+                            refusal = "Scope Tap channels belong to different triggered windows; wait and retry.";
+                            return false;
+                        }
+                        firstWindowId = windowId;
+                    }
                     if (firstEnd < 0) firstEnd = endWritten;
                     else if (endWritten != firstEnd) differentEnds = true;
                     if (got < buf.Length)

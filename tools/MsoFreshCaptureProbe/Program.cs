@@ -49,8 +49,16 @@ internal static class Program
                 Console.WriteLine("CAP-M9 FAIL: synthetic hub {0} passed, {1} failed.", hubPassed, hubFailed);
                 return 1;
             }
+            int producerFailed;
+            int producerPassed = ProducerChecks.Run(out producerFailed);
+            if (producerFailed != 0 || producerPassed < 63)
+            {
+                Console.WriteLine("CAP-M14..M18 FAIL: producer hub {0} passed, {1} failed.", producerPassed, producerFailed);
+                return 1;
+            }
             Console.WriteLine("CAP-M9 PASS: {0} planner checks; synthetic hub {1} passed; capture section {2} passed, {3} failed; {4} other cases skipped.",
                 msoChecks, hubPassed, result.Passed, result.Failed, result.SkippedCases);
+            Console.WriteLine("CAP-M14..M18 PASS: {0} producer and ring checks passed (synthetic; not WPF or hardware).", producerPassed);
             return 0;
         }
         catch (Exception ex)

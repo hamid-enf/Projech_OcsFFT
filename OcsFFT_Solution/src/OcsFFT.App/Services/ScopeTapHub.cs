@@ -57,6 +57,7 @@ namespace Enf.OcsFFT.App.Services
         private long _msoRingRunId;
         private long _msoEpochStart;
         private ScopeTapRunHeader _msoLastFeedHeader;
+        private object _msoLastWindowId;
 
         /// <summary>Total samples fed since the run started (the reader's cursor base).</summary>
         public long Written
@@ -65,10 +66,10 @@ namespace Enf.OcsFFT.App.Services
         }
 
         // GPT-F14 (the report's provenance item): the front-end state the
-        // data in this ring ACTUALLY carries — an immutable snapshot
-        // latched at FEED time from the SAME ScopeChannel whose Process
-        // ran (swapped by reference, never mutated; a later Configure
-        // cannot rewrite a latched snapshot retroactively). Null until a
+        // data's front-end state observed at FEED time — an immutable
+        // snapshot of the same ScopeChannel. Concurrent configuration or a
+        // delayed triggered display can differ from what Process applied.
+        // A later Configure cannot rewrite the snapshot. Null until a
         // feed names its front end; RunStarted clears it with the rings
         // (a new run is a new signal — its feeds re-name the state);
         // RunStopped deliberately KEEPS it (the last block stays
@@ -111,11 +112,6 @@ namespace Enf.OcsFFT.App.Services
             get { return _frontEnd; }
         }
 
-        internal void SetFrontEnd(ChannelFrontEndState state)
-        {
-            _frontEnd = state;
-        }
-
         /// <summary>The oldest sample position still retained (the wrap frontier).</summary>
 
         internal void Clear(long runId)
@@ -127,6 +123,8 @@ namespace Enf.OcsFFT.App.Services
                 _msoRingRunId = runId;
                 _msoEpochStart = 0;
                 _msoLastFeedHeader = null;
+                _msoLastWindowId = null;
+                _frontEnd = null;   // clear the label in the same gate as its data
                 _wireGaps.Clear();   // P1-4: a new run is a new signal — the old run's holes are stale
                 _copyInHold.Reset();   // GPT-F15: ...and a new measurement (the old run's lock evidence
                 _copyInWait.Reset();   // died with its run — RunStopped already logged it)
@@ -187,9 +185,16 @@ namespace Enf.OcsFFT.App.Services
         /// save.</summary>
         public void NoteGap(long missingSamples)
         {
-            if (missingSamples <= 0) return;
+            NoteGapStamped(missingSamples, null);
+        }
+
+        internal bool NoteGapStamped(long missingSamples, ScopeTapRunHeader expected)
+        {
+            if (missingSamples <= 0) return false;
             lock (_gate)
             {
+                if (expected != null && (expected.RunId != _msoRingRunId
+                    || !ScopeTapHub.IsFeedStillActive(expected))) return false;
                 _wireGapSeq++;
                 if (_wireGaps.Count > 0 && _wireGaps[_wireGaps.Count - 1].FedAt == _written)
                 {
@@ -203,6 +208,7 @@ namespace Enf.OcsFFT.App.Services
                     _wireGaps.Add(mark);
                 }
                 PruneWireGapsLocked();
+                return true;
             }
         }
 
@@ -241,7 +247,7 @@ namespace Enf.OcsFFT.App.Services
         {
             // Direct callers have not named a hub header. Existing readers
             // may still use their data, but MSO must not ascribe it to one.
-            CopyInStamped(chunk, null);
+            CopyInStamped(chunk, null, null, null);
         }
 
         private static bool SameMsoIdentity(ScopeTapRunHeader left, ScopeTapRunHeader right)
@@ -255,7 +261,23 @@ namespace Enf.OcsFFT.App.Services
                 && string.Equals(left.Provenance.Signature, right.Provenance.Signature, StringComparison.Ordinal);
         }
 
-        internal bool CopyInStamped(double[] chunk, ScopeTapRunHeader header)
+        // This compares observed snapshots only. Configuration can still
+        // change while ScopeChannel.Process runs or while a triggered window
+        // waits on the dispatcher; it is not proof of the applied state.
+        private static bool SameObservedFrontEnd(ChannelFrontEndState left, ChannelFrontEndState right)
+        {
+            if (object.ReferenceEquals(left, right)) return true;
+            return left != null && right != null
+                && left.Applied == right.Applied && left.Coupling == right.Coupling
+                && left.Probe == right.Probe && left.Scale == right.Scale && left.Offset == right.Offset
+                && left.BwLimit == right.BwLimit && left.Invert == right.Invert
+                && left.Calibrated == right.Calibrated
+                && string.Equals(left.CalibrationSummary, right.CalibrationSummary, StringComparison.Ordinal)
+                && string.Equals(left.Summary, right.Summary, StringComparison.Ordinal);
+        }
+
+        internal bool CopyInStamped(double[] chunk, ScopeTapRunHeader header,
+            ChannelFrontEndState frontEnd, object windowId)
         {
             if (chunk == null || chunk.Length == 0) return false;
             long waitStart = System.Diagnostics.Stopwatch.GetTimestamp();   // GPT-F15: the pull-latency clock
@@ -266,12 +288,16 @@ namespace Enf.OcsFFT.App.Services
                 // RunStarted stamps each cleared ring before publishing its
                 // new header. A feed carrying the old header must not land
                 // in that freshly cleared ring during the transition.
-                if (header != null && header.RunId != _msoRingRunId) return false;
-                if (!SameMsoIdentity(_msoLastFeedHeader, header))
+                if (header != null && (header.RunId != _msoRingRunId
+                    || !ScopeTapHub.IsFeedStillActive(header))) return false;
+                if (!SameMsoIdentity(_msoLastFeedHeader, header)
+                    || !SameObservedFrontEnd(_frontEnd, frontEnd))
                     _msoEpochStart = _written;
                 _msoLastFeedHeader = header;
+                _msoLastWindowId = windowId;
                 _ring.AddRange(chunk);
                 _written += chunk.Length;
+                _frontEnd = frontEnd;   // data and observed label publish under the same gate
                 _lastChunkLength = chunk.Length;
                 if (_wireGaps.Count > 0) PruneWireGapsLocked();
                 _copyInHold.Record(System.Diagnostics.Stopwatch.GetTimestamp() - entered);   // GPT-F15: the memcpy under the gate
@@ -397,14 +423,25 @@ namespace Enf.OcsFFT.App.Services
         /// <summary>
         /// Copy an MSO tail together with its feed position under this
         /// channel's lock. Reject a different ring run or last feed header;
-        /// never include samples from an older observed header epoch. This
-        /// is not a producer-generation token or a physical time anchor.
+        /// never include samples from an older observed header or front-end
+        /// epoch. Guarded feeds have a software producer lease; neither that
+        /// lease nor the logical window key is a physical time anchor.
         /// </summary>
         public int SnapshotLatestForMso(double[] dest, ScopeTapRunHeader expected,
             out long endWritten, out bool identityMismatch)
         {
+            object ignored;
+            return SnapshotLatestForMso(dest, expected, out endWritten, out identityMismatch, out ignored);
+        }
+
+        /// <summary>Also returns the producer's logical triggered-window key;
+        /// equality of keys is not evidence of a shared physical clock.</summary>
+        public int SnapshotLatestForMso(double[] dest, ScopeTapRunHeader expected,
+            out long endWritten, out bool identityMismatch, out object windowId)
+        {
             endWritten = 0;
             identityMismatch = false;
+            windowId = null;
             if (dest == null || dest.Length == 0) return 0;
             lock (_gate)
             {
@@ -416,6 +453,13 @@ namespace Enf.OcsFFT.App.Services
                     identityMismatch = true;
                     return 0;
                 }
+                bool triggered = string.Equals(expected.Mode, "triggered", StringComparison.Ordinal);
+                if (_written > 0 && triggered && _msoLastWindowId == null)
+                {
+                    identityMismatch = true;   // a legacy feed cannot establish a shared window
+                    return 0;
+                }
+                windowId = _msoLastWindowId;
                 long minimumStart = _msoEpochStart;
                 // Triggered feeds are distinct windows, not a continuous
                 // recording. Only the latest feed may be offered to MSO;
@@ -513,6 +557,13 @@ namespace Enf.OcsFFT.App.Services
         }
     }
 
+    /// <summary>An opaque software producer lease for one scope run. It is
+    /// not a device timestamp, continuity proof or synchronization proof.</summary>
+    public sealed class ScopeTapProducer
+    {
+        internal ScopeTapProducer() { }
+    }
+
     /// <summary>The immutable run header — swapped by reference, never mutated.</summary>
     public sealed class ScopeTapRunHeader
     {
@@ -528,11 +579,12 @@ namespace Enf.OcsFFT.App.Services
         /// floor, ENOB). The frequency math itself is resolution-independent
         /// — honestly stated, never silently faked.</summary>
         public readonly int ResolutionBits;
-        /// <summary>GPT-F05 (the external audit's provenance item): what
-        /// the stream's samples actually ARE — the wire family (the
-        /// ECHOED configure, never the UI combo), the acquire mode, the
-        /// low-rate decimator, the composite representation and the
-        /// eligibility signature. Never null; the analyzers' one policy
+        /// <summary>GPT-F05: the producer's announced representation —
+        /// the wire family's echoed configure, acquire mode, low-rate
+        /// decimator, composite representation and eligibility signature.
+        /// This software announcement is not proof of physical capture or
+        /// an unchanged configuration throughout processing. Never null;
+        /// the analyzers' one policy
         /// (SpectrumEligibility) reads it, and the F-04 session cursor
         /// retires its block on a signature change (a mask with
         /// incompatible bin meaning retires with it — the report's own
@@ -543,10 +595,13 @@ namespace Enf.OcsFFT.App.Services
         // even when an earlier value is later restored. It represents what
         // the hub observed, not a producer or hardware session identifier.
         internal readonly object MsoFeedEpoch;
+        // Null only for the compatibility API's explicitly unguarded runs.
+        internal readonly ScopeTapProducer Producer;
 
         internal ScopeTapRunHeader(long runId, int channels, double sampleRateHz,
             string mode, bool running, int resolutionBits,
-            Enf.OcsFFT.Core.Signals.AcquisitionProvenance provenance, object msoFeedEpoch = null)
+            Enf.OcsFFT.Core.Signals.AcquisitionProvenance provenance, object msoFeedEpoch = null,
+            ScopeTapProducer producer = null)
         {
             RunId = runId;
             Channels = channels;
@@ -556,6 +611,7 @@ namespace Enf.OcsFFT.App.Services
             ResolutionBits = resolutionBits;
             Provenance = provenance ?? Enf.OcsFFT.Core.Signals.AcquisitionProvenance.Default;
             MsoFeedEpoch = msoFeedEpoch ?? new object();
+            Producer = producer;
         }
     }
 
@@ -694,6 +750,23 @@ namespace Enf.OcsFFT.App.Services
         }
 
         private static long _runId;
+        private static readonly object _startGate = new object();
+
+        // The check is repeated under the channel gate before a feed or gap
+        // mutates a ring; an overlapping restart stamps/clears under that gate.
+        internal static bool IsFeedStillActive(ScopeTapRunHeader expected)
+        {
+            ScopeTapRunHeader now = Current;
+            return expected != null && now.Running && now.RunId == expected.RunId
+                && object.ReferenceEquals(now.Producer, expected.Producer);
+        }
+
+        private static bool CanMutate(ScopeTapRunHeader now, ScopeTapProducer producer, bool guarded)
+        {
+            return now.Running && (guarded
+                ? producer != null && object.ReferenceEquals(now.Producer, producer)
+                : now.Producer == null);
+        }
 
         /// <summary>The scope calls this when a run starts (rolling or
         /// triggered alike). Clears the rings — a new run is a new signal;
@@ -702,24 +775,43 @@ namespace Enf.OcsFFT.App.Services
         /// from the echoed configure + the actual processing path, never
         /// the UI labels); the hub stamps its OWN new RunId on it — the
         /// caller can never plant a stale id.</summary>
+        // Compatibility start still replaces the current run with an
+        // explicitly unguarded one. Real scope producers use the overload
+        // returning a lease; unguarded updates/feeds/stops cannot mutate it.
         public static void RunStarted(int channels, double sampleRateHz, string mode,
-            int resolutionBits,
-            Enf.OcsFFT.Core.Signals.AcquisitionProvenance provenance)
+            int resolutionBits, AcquisitionProvenance provenance)
+        {
+            ScopeTapProducer ignored;
+            StartRun(channels, sampleRateHz, mode, resolutionBits, provenance, false, out ignored);
+        }
+
+        /// <summary>Start a lease-protected run; retain the returned producer
+        /// on the worker or triggered callback that actually owns the data.</summary>
+        public static void RunStarted(int channels, double sampleRateHz, string mode,
+            int resolutionBits, AcquisitionProvenance provenance, out ScopeTapProducer producer)
+        {
+            StartRun(channels, sampleRateHz, mode, resolutionBits, provenance, true, out producer);
+        }
+
+        private static void StartRun(int channels, double sampleRateHz, string mode,
+            int resolutionBits, AcquisitionProvenance provenance, bool guarded,
+            out ScopeTapProducer producer)
         {
             if (channels < 0) throw new ArgumentOutOfRangeException("channels");
             Enf.OcsFFT.Core.NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
-            // Stamp each ring with the NEXT id while it is cleared; an MSO
-            // read during the sequential clear sees a mismatch, not old data
-            // under a new run (or a partly cleared set under the old header).
-            long id = Interlocked.Increment(ref _runId);
-            for (int ch = 0; ch < _channels.Length; ch++) _channels[ch].Clear(id);
-            // GPT-F14: the provenance latch clears with the rings — a new
-            // run's feeds re-name the front end; a stale pre-run verdict
-            // never rides a fresh signal.
-            for (int ch = 0; ch < _channels.Length; ch++) _channels[ch].SetFrontEnd(null);
-            Volatile.Write(ref _header,
-                new ScopeTapRunHeader(id, channels, sampleRateHz, mode, true, resolutionBits,
-                    (provenance ?? Enf.OcsFFT.Core.Signals.AcquisitionProvenance.Default).WithRunId(id)));
+            lock (_startGate)
+            {
+                // Start/clear/publish must not interleave with another Start.
+                // The ring's own gate prevents an older in-flight feed from
+                // crossing the clear even when the header has not yet swapped.
+                long id = Interlocked.Increment(ref _runId);
+                ScopeTapProducer next = guarded ? new ScopeTapProducer() : null;
+                for (int ch = 0; ch < _channels.Length; ch++) _channels[ch].Clear(id);
+                Volatile.Write(ref _header,
+                    new ScopeTapRunHeader(id, channels, sampleRateHz, mode, true, resolutionBits,
+                        (provenance ?? AcquisitionProvenance.Default).WithRunId(id), null, next));
+                producer = next;
+            }
         }
 
         /// <summary>R262: the ADC resolution changed mid-run (the scope's
@@ -729,22 +821,33 @@ namespace Enf.OcsFFT.App.Services
         /// numbers change meaning — the F-04 cursor retires the block).</summary>
         public static void SetResolution(int resolutionBits)
         {
-            // R19/V2 S3-07: read-modify-write under CAS — two concurrent
-            // mutators (a mid-run resolution change racing a stop) could
-            // each build from the same `now` and one swap silently lost
-            // the other's field. The retry loop makes every swap carry
-            // every prior field.
+            SetResolutionCore(null, false, resolutionBits);
+        }
+
+        /// <summary>Update the matching run's selected resolution, including
+        /// its retained stopped view. An old scope cannot change a newer run.</summary>
+        public static bool TrySetResolution(ScopeTapProducer producer, int resolutionBits)
+        {
+            return SetResolutionCore(producer, true, resolutionBits);
+        }
+
+        private static bool SetResolutionCore(ScopeTapProducer producer, bool guarded, int resolutionBits)
+        {
             ScopeTapRunHeader now, updated;
             do
             {
                 now = Volatile.Read(ref _header);
+                if (guarded ? producer == null || !object.ReferenceEquals(now.Producer, producer)
+                            : now.Producer != null) return false;
                 AcquisitionProvenance nextProvenance = now.Provenance.WithBits(resolutionBits);
                 object epoch = resolutionBits == now.ResolutionBits
                     && string.Equals(nextProvenance.Signature, now.Provenance.Signature, StringComparison.Ordinal)
                     ? now.MsoFeedEpoch : null;
+                if (guarded && epoch != null) return true;
                 updated = new ScopeTapRunHeader(now.RunId, now.Channels, now.SampleRateHz,
-                    now.Mode, now.Running, resolutionBits, nextProvenance, epoch);
+                    now.Mode, now.Running, resolutionBits, nextProvenance, epoch, now.Producer);
             } while (Interlocked.CompareExchange(ref _header, updated, now) != now);
+            return true;
         }
 
         /// <summary>R282as (his bench verdict, the exactly-2x round): the
@@ -756,54 +859,98 @@ namespace Enf.OcsFFT.App.Services
         /// full rate: every tone in the FFT pane read exactly 2x.</summary>
         public static void SetStreamRate(double sampleRateHz)
         {
+            SetStreamRateCore(null, false, sampleRateHz);
+        }
+
+        /// <summary>Announce the acquired clock only for the owning live run.</summary>
+        public static bool TrySetStreamRate(ScopeTapProducer producer, double sampleRateHz)
+        {
+            return SetStreamRateCore(producer, true, sampleRateHz);
+        }
+
+        private static bool SetStreamRateCore(ScopeTapProducer producer, bool guarded, double sampleRateHz)
+        {
             Enf.OcsFFT.Core.NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
-            // R19/V2 S3-07: the same CAS law as SetResolution.
             ScopeTapRunHeader now, updated;
             do
             {
                 now = Volatile.Read(ref _header);
+                if (!CanMutate(now, producer, guarded)) return false;
+                // Avoid allocating a new header on every steady-state slice.
+                if (guarded && sampleRateHz == now.SampleRateHz
+                    && sampleRateHz == now.Provenance.EffectiveSampleRateHz) return true;
                 AcquisitionProvenance nextProvenance = now.Provenance.WithRate(sampleRateHz);
                 object epoch = sampleRateHz == now.SampleRateHz
                     && string.Equals(nextProvenance.Signature, now.Provenance.Signature, StringComparison.Ordinal)
                     ? now.MsoFeedEpoch : null;
                 updated = new ScopeTapRunHeader(now.RunId, now.Channels, sampleRateHz,
-                    now.Mode, now.Running, now.ResolutionBits, nextProvenance, epoch);
+                    now.Mode, now.Running, now.ResolutionBits, nextProvenance, epoch, now.Producer);
             } while (Interlocked.CompareExchange(ref _header, updated, now) != now);
+            return true;
         }
 
         /// <summary>GPT-F05: the run's provenance changed mid-run (the
         /// acquire mode / the decim factor adopted at the drain's tick
         /// head — the representation the scope is ABOUT to feed). ONE
         /// atomic swap carries the provenance AND its effective rate
-        /// together (the pair law — a reader never sees the new
-        /// representation stamped at the old rate), and the hub restamps
-        /// its own RunId: a late announce from a retired worker can never
-        /// plant a stale run's provenance on the new run's header. Called
-        /// BEFORE the first chunk of the new representation is fed (the
-        /// announce-precedes-the-feed law at the drain's tick head).</summary>
-        public static void SetProvenance(Enf.OcsFFT.Core.Signals.AcquisitionProvenance provenance)
+        /// together (the pair law), and the hub restamps its own RunId.
+        /// Only the producer-guarded overload can reject a retired worker;
+        /// the legacy entry point is unverified and cannot mutate a guarded
+        /// run. Announce before feeding the new representation.</summary>
+        public static void SetProvenance(AcquisitionProvenance provenance)
+        {
+            SetProvenanceCore(null, false, provenance);
+        }
+
+        /// <summary>Announce provenance only for the producer that owns the
+        /// live run; a CAS retry rechecks that ownership after every race.</summary>
+        public static bool TrySetProvenance(ScopeTapProducer producer, AcquisitionProvenance provenance)
+        {
+            return SetProvenanceCore(producer, true, provenance);
+        }
+
+        private static bool SetProvenanceCore(ScopeTapProducer producer, bool guarded,
+            AcquisitionProvenance provenance)
         {
             if (provenance == null) throw new ArgumentNullException("provenance");
-            // R19/V2 S3-07: the same CAS law — a provenance announce racing
-            // a stop (or a resolution swap) can no longer resurrect the
-            // Running flag the stop just cleared.
+            if (guarded && (double.IsNaN(provenance.EffectiveSampleRateHz)
+                || double.IsInfinity(provenance.EffectiveSampleRateHz)
+                || provenance.EffectiveSampleRateHz <= 0)) return false;
             ScopeTapRunHeader now, updated;
             do
             {
                 now = Volatile.Read(ref _header);
+                if (!CanMutate(now, producer, guarded)) return false;
                 AcquisitionProvenance nextProvenance = provenance.WithRunId(now.RunId);
+                // A UI resolution change may race the worker's frozen tick.
+                // The single CAS header must never carry contradictory bits.
+                if (guarded && nextProvenance.AdcResolutionBits != now.ResolutionBits)
+                    nextProvenance = nextProvenance.WithBits(now.ResolutionBits);
                 object epoch = provenance.EffectiveSampleRateHz == now.SampleRateHz
                     && string.Equals(nextProvenance.Signature, now.Provenance.Signature, StringComparison.Ordinal)
                     ? now.MsoFeedEpoch : null;
+                if (guarded && epoch != null) return true;
                 updated = new ScopeTapRunHeader(now.RunId, now.Channels, provenance.EffectiveSampleRateHz,
-                    now.Mode, now.Running, now.ResolutionBits, nextProvenance, epoch);
+                    now.Mode, now.Running, now.ResolutionBits, nextProvenance, epoch, now.Producer);
             } while (Interlocked.CompareExchange(ref _header, updated, now) != now);
+            return true;
         }
 
         /// <summary>The scope calls this when the run stops. The rings KEEP
         /// their data — the last block stays analyzable after Stop (the
         /// bench habit); the next RunStarted clears them.</summary>
         public static void RunStopped()
+        {
+            StopCore(null, false);
+        }
+
+        /// <summary>Stop only the live run belonging to this producer.</summary>
+        public static bool TryRunStopped(ScopeTapProducer producer)
+        {
+            return StopCore(producer, true);
+        }
+
+        private static bool StopCore(ScopeTapProducer producer, bool guarded)
         {
             // R19/V2 S3-07: the same CAS law — a stop racing a mid-run
             // rate/provenance announce must not lose the Running=false the
@@ -812,8 +959,9 @@ namespace Enf.OcsFFT.App.Services
             do
             {
                 now = Volatile.Read(ref _header);
+                if (!CanMutate(now, producer, guarded)) return false;
                 updated = new ScopeTapRunHeader(now.RunId, now.Channels, now.SampleRateHz,
-                    now.Mode, false, now.ResolutionBits, now.Provenance, now.MsoFeedEpoch);
+                    now.Mode, false, now.ResolutionBits, now.Provenance, now.MsoFeedEpoch, now.Producer);
             } while (Interlocked.CompareExchange(ref _header, updated, now) != now);
             // GPT-F15 (stage 1 — MEASUREMENT FIRST): the run's lock
             // evidence, one line per fed channel. This is the bench's
@@ -836,6 +984,7 @@ namespace Enf.OcsFFT.App.Services
                     }
                 }
             }
+            return true;
         }
 
         /// <summary>GPT-F15: one channel's tap-lock evidence, live (the
@@ -853,20 +1002,52 @@ namespace Enf.OcsFFT.App.Services
         /// Process just ran on this chunk (every feed path — the
         /// rolling drain, the triggered windows, the stream reader —
         /// processes through _chanCfg before feeding); the hub latches
-        /// the channel's immutable snapshot beside the data, so the
-        /// analyzers' source label can never drift from the volts they
-        /// read. Pass null ONLY for a feed that genuinely bypassed the
-        /// channel front end — it latches the RAW verdict, and that is
+        /// the channel's observed immutable snapshot beside the data. A
+        /// concurrent config change or delayed display can differ from what
+        /// Process applied; the label is not proof. Pass null ONLY for a
+        /// feed that genuinely bypassed the channel front end — it latches the RAW verdict, and that is
         /// the ONLY state the RAW/pre-coupling phrase may be displayed
         /// for (the old silent 2-arg form is GONE: a feed that does not
         /// name its front end does not compile).</summary>
-        public static void FeedChunk(int channel, double[] chunk, Enf.OcsFFT.Core.Signals.ScopeChannel frontEnd)
+        public static void FeedChunk(int channel, double[] chunk, ScopeChannel frontEnd)
         {
-            if (channel < 0 || channel >= _channels.Length) return;
-            if (!_channels[channel].CopyInStamped(chunk, Current)) return;
-            _channels[channel].SetFrontEnd(frontEnd != null
-                ? frontEnd.SnapshotFrontEnd()
-                : Enf.OcsFFT.Core.Signals.ChannelFrontEndState.Raw());
+            ScopeTapRunHeader now = Current;
+            if (!CanMutate(now, null, false)) return;
+            PublishChunk(now, channel, chunk, frontEnd, null);
+        }
+
+        /// <summary>Feed only the lease owner's current live run. The caller
+        /// must retain the lease before asynchronous work begins.</summary>
+        public static bool TryFeedChunk(ScopeTapProducer producer, int channel,
+            double[] chunk, ScopeChannel frontEnd)
+        {
+            ScopeTapRunHeader now = Current;
+            return CanMutate(now, producer, true)
+                && !string.Equals(now.Mode, "triggered", StringComparison.Ordinal)
+                && PublishChunk(now, channel, chunk, frontEnd, null);
+        }
+
+        /// <summary>Publish one member of a live triggered/AUTO window.
+        /// The same key must be passed for all channels of that logical event.
+        /// A history display is never a live publication. The key proves
+        /// neither simultaneous sampling nor physical synchronization.</summary>
+        public static bool TryFeedTriggeredWindow(bool live, ScopeTapProducer producer,
+            object windowId, int channel, double[] chunk, ScopeChannel frontEnd)
+        {
+            ScopeTapRunHeader now = Current;
+            return live && windowId != null && CanMutate(now, producer, true)
+                && string.Equals(now.Mode, "triggered", StringComparison.Ordinal)
+                && PublishChunk(now, channel, chunk, frontEnd, windowId);
+        }
+
+        private static bool PublishChunk(ScopeTapRunHeader header, int channel,
+            double[] chunk, ScopeChannel frontEnd, object windowId)
+        {
+            if (channel < 0 || channel >= _channels.Length || chunk == null || chunk.Length == 0)
+                return false;
+            ChannelFrontEndState observed = frontEnd != null
+                ? frontEnd.SnapshotFrontEnd() : ChannelFrontEndState.Raw();
+            return _channels[channel].CopyInStamped(chunk, header, observed, windowId);
         }
 
         /// <summary>GPT-F14: the latched front-end provenance of one
@@ -886,8 +1067,17 @@ namespace Enf.OcsFFT.App.Services
         /// law, one verdict).</summary>
         public static void NoteGap(int channel, long missingSamples)
         {
-            if (channel < 0 || channel >= _channels.Length) return;
-            _channels[channel].NoteGap(missingSamples);
+            ScopeTapRunHeader now = Current;
+            if (!CanMutate(now, null, false) || channel < 0 || channel >= _channels.Length) return;
+            _channels[channel].NoteGapStamped(missingSamples, now);
+        }
+
+        /// <summary>Mark a real, observed hole only on the owner's live ring.</summary>
+        public static bool TryNoteGap(ScopeTapProducer producer, int channel, long missingSamples)
+        {
+            ScopeTapRunHeader now = Current;
+            return CanMutate(now, producer, true) && channel >= 0 && channel < _channels.Length
+                && _channels[channel].NoteGapStamped(missingSamples, now);
         }
 
         // ---- R282q (his «اگر اف اف تی فعال بود ... همون فرکانسی که اینجا

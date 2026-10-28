@@ -69,8 +69,10 @@ internal static class HubChecks
         got = Snapshot(0, ScopeTapHub.Current, 16, out data, out end, out mismatch);
         Check(!mismatch && got == 4 && data[0] == 800, "stamped feed starts after unstamped data");
 
-        ScopeTapHub.RunStarted(2, 1000, "triggered", 16, AcquisitionProvenance.Default);
-        ScopeTapHub.FeedChunk(0, Row(900, 16), null); ScopeTapHub.FeedChunk(0, Row(1000, 16), null);
+        ScopeTapProducer triggerOwner;
+        ScopeTapHub.RunStarted(2, 1000, "triggered", 16, AcquisitionProvenance.Default, out triggerOwner);
+        ScopeTapHub.TryFeedTriggeredWindow(true, triggerOwner, new object(), 0, Row(900, 16), null);
+        ScopeTapHub.TryFeedTriggeredWindow(true, triggerOwner, new object(), 0, Row(1000, 16), null);
         got = Snapshot(0, ScopeTapHub.Current, 32, out data, out end, out mismatch);
         Check(!mismatch && got == 16 && data[0] == 1000 && data[15] == 1015,
             "triggered snapshots never sew two windows together");
@@ -78,7 +80,7 @@ internal static class HubChecks
         ScopeTapHub.Channels[0].Clear(header.RunId + 1);
         got = Snapshot(0, header, 16, out data, out end, out mismatch);
         Check(mismatch && got == 0, "partly cleared ring rejects the previous header");
-        ScopeTapHub.FeedChunk(0, Row(1100, 16), null);
+        ScopeTapHub.TryFeedTriggeredWindow(true, triggerOwner, new object(), 0, Row(1100, 16), null);
         Check(ScopeTapHub.Channels[0].Written == 0, "old-header feed cannot enter the cleared ring");
         failures = failed;
         return passed;

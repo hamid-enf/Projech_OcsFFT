@@ -1896,6 +1896,7 @@ def check_type_mashups():
     # blends - allowlisted explicitly, each with its reason.
     allowed_external = {
         "MessageBoxResult",   # System.Windows - blends MessageListRow + HarmonicGateResult by accident
+        "StreamGeometryContext",  # System.Windows.Media; StreamSimulator + DrainTapContext are unrelated
     }
 
     def common_prefix(a, b):
@@ -8690,18 +8691,27 @@ def check_r282k_six_item_round():
         problems.append("both parametric boxes must announce their changes (found %d wirings)"
                         % stftx.count('TextChanged="OnWindowParamChanged"'))
 
-    # (3) the single eater
-    if "private volatile int _latestCaptureGen;" not in code:
-        problems.append("the capture's generation field is gone")
-    if "_latestCaptureGen = capturedGeneration;\n                _latestCapture = captured;" not in code:
-        problems.append("the write order broke (the generation must precede the capture, both before the CAS fence)")
-    if "if (latest != null && capturedGeneration == _triggerGeneration)" in code:
-        problems.append("the stale callback still judges by its OWN closure generation (the single eater)")
-    for needle in ("latest = _latestCapture;\n                            latestGen = _latestCaptureGen;",
-                   "if (latest != null && latestGen == _triggerGeneration)",
+    # (3) CAP-M15: keep the R282k single-eater law, but capture,
+    # generation and producer now travel in one immutable CAS holder. Two
+    # separately written volatile fields could pair different generations.
+    for needle in ("private sealed class TriggerDisplay",
+                   "public readonly TriggeredCaptureResult Capture;",
+                   "public readonly int Generation;",
+                   "public readonly ScopeTapProducer Producer;",
+                   "new TriggerDisplay(captured, generation, producer)",
+                   "Interlocked.CompareExchange(ref _latestCapture, candidate, observed)",
+                   "candidate.Generation != _triggerGeneration",
+                   "Interlocked.Exchange(ref _displayQueued, 0);",
+                   "if (latest != null && latest.Generation != _triggerGeneration)",
+                   "if (latest != null && latest.Generation == _triggerGeneration)",
+                   "DisplayTriggered(latest.Capture, true, latest.Producer)",
                    'ConfigHint.Text = "Single \\u2014 capture #"'):
         if needle not in code:
-            problems.append("the single's display path lost '%s'" % needle[:60])
+            problems.append("the single's atomic display path lost '%s'" % needle[:70])
+    if "_latestCaptureGen" in code:
+        problems.append("the split capture/generation fields reintroduced the torn pair")
+    if code.count("latest = Volatile.Read(ref _latestCapture);") < 2:
+        problems.append("the stale gate holder must re-read the newest atomic capture")
 
     # (4) the video trigger is GONE (R282l: his bench verdict — «هیچ اکسال
     # عمل خاصی نداره و اصلا اجازه نمیده که برنامه ران بشه»: the engine was
@@ -11103,10 +11113,10 @@ def check_r282at_part_b_worker():
 
     # ---- law 6: the worker + the generation + the join ------------------
     pins([
-        "private void RunDrainTick(int myGen)",
+        "private void RunDrainTick(int myGen, DrainTapContext tapContext)",
         # GPT-F06 evolution: the loop carries its OWN exit announce (the
         # finally sets it — the teardown chain's explicit join state)
-        "private void DrainWorkerLoop(int myGen, Thread retiree, TaskCompletionSource<bool> exitAnnounce)",
+        "private void DrainWorkerLoop(int myGen, Thread retiree, TaskCompletionSource<bool> exitAnnounce,",
         "private void SpawnDrainWorker()",
         "private volatile Thread _drainWorker;",
         # (R282at-B6b evolution, his build's CS0420 x7: the generation
@@ -11690,7 +11700,9 @@ def check_r282at_b22_diag_system():
         if tok not in chart:
             problems.append("the range guards must be NaN-blind no more (missing %r)" % tok)
     for tok in ("out long wireStart)",                    # DrainSlice carries it
-                "long wireStartHint = -1",                 # the feed's hint
+                "long wireStartHint, DrainTapContext tapContext)",  # hint plus worker lease
+                "return ProcessAcquiredChunk(ch, chunk, false, -1, tapContext);",  # no-hint overload
+                "if (wireStartHint >= 0)",                 # only an actual hint wins
                 "wireStart = wireStartHint;",              # the truth wins
                 "Core.ScopeDiag.SiteWireAnchor"):          # the discrepancy meter
         if tok not in scope:
@@ -14167,7 +14179,7 @@ def check_p14_wire_hole_tap():
                 "private double[] _tapWireRate;",
                 "_tapWireEnd[twi] = -1;",
                 "if (rate != _tapWireRate[ch] || rawPerOutput != _tapWireRatio[ch] || _tapWireEnd[ch] < 0",
-                "ScopeTapHub.NoteGap(ch, gapOut);",
+                "ScopeTapHub.TryNoteGap(tapContext.Producer, ch, gapOut);",
                 "_tapWireEnd[ch] = wireStart + chunk.Length;"):
         if tok not in scope:
             problems.append("the tap's wire ledger (P1-4): the scope lost %r" % tok)
@@ -14178,10 +14190,10 @@ def check_p14_wire_hole_tap():
         mend = scope.find("\n        private ", mstart)
         body = scope[mstart:mend if mend > 0 else len(scope)]
         anchor_i = body.find("bool haveWireStart = TryGetWireStart(ch, generated, out wireStart);")
-        note_i = body.find("ScopeTapHub.NoteGap(ch, gapOut);")
+        note_i = body.find("ScopeTapHub.TryNoteGap(tapContext.Producer, ch, gapOut);")
         # (GPT-F14 amendment: the feed NAMES its front end now — the third
         # argument is the transformer itself; the order law is unchanged)
-        feed_i = body.find("ScopeTapHub.FeedChunk(ch, chunk, _chanCfg[ch]);")
+        feed_i = body.find("ScopeTapHub.TryFeedChunk(tapContext.Producer, ch, chunk, _chanCfg[ch]);")
         if anchor_i < 0 or note_i < 0 or feed_i < 0 or not (anchor_i < note_i < feed_i):
             problems.append("the P1-4 order law broke: the anchor, the NoteGap and the FeedChunk must run in that order inside ProcessAcquiredChunk")
     # ONE anchor feeds every consumer (the display/XY duplicates are gone)
@@ -16668,9 +16680,10 @@ def check_gpt_f05_provenance_eligibility():
     hub = read_text(hub_path).decode("utf-8-sig", errors="replace")
     for tok in ("public readonly Enf.OcsFFT.Core.Signals.AcquisitionProvenance Provenance;",
                 "public static void RunStarted(int channels, double sampleRateHz, string mode,",
-                "Enf.OcsFFT.Core.Signals.AcquisitionProvenance provenance)",
-                ".WithRunId(id)));",
-                "public static void SetProvenance(Enf.OcsFFT.Core.Signals.AcquisitionProvenance provenance)",
+                "int resolutionBits, AcquisitionProvenance provenance)",
+                ".WithRunId(id), null, next));",
+                "public static void SetProvenance(AcquisitionProvenance provenance)",
+                "public static bool TrySetProvenance(ScopeTapProducer producer, AcquisitionProvenance provenance)",
                 # R19 evolved the mutators to CAS loops; CAP-M10 adds the
                 # observed feed epoch to each Header, without weakening the
                 # provenance restamp / bit-depth / rate laws pinned here.
@@ -16683,19 +16696,19 @@ def check_gpt_f05_provenance_eligibility():
     # Keep the generated provenance attached to the correct header in EACH
     # retry loop; a token somewhere else in the file cannot satisfy the pair law.
     mutators = (
-        ("SetResolution", "now.Provenance.WithBits(resolutionBits);",
-         "new ScopeTapRunHeader(now.RunId, now.Channels, now.SampleRateHz,\n                    now.Mode, now.Running, resolutionBits, nextProvenance, epoch);"),
-        ("SetStreamRate", "now.Provenance.WithRate(sampleRateHz);",
-         "new ScopeTapRunHeader(now.RunId, now.Channels, sampleRateHz,\n                    now.Mode, now.Running, now.ResolutionBits, nextProvenance, epoch);"),
-        ("SetProvenance", "provenance.WithRunId(now.RunId);",
-         "new ScopeTapRunHeader(now.RunId, now.Channels, provenance.EffectiveSampleRateHz,\n                    now.Mode, now.Running, now.ResolutionBits, nextProvenance, epoch);"),
+        ("SetResolutionCore", "now.Provenance.WithBits(resolutionBits);",
+         "new ScopeTapRunHeader(now.RunId, now.Channels, now.SampleRateHz,\n                    now.Mode, now.Running, resolutionBits, nextProvenance, epoch, now.Producer);"),
+        ("SetStreamRateCore", "now.Provenance.WithRate(sampleRateHz);",
+         "new ScopeTapRunHeader(now.RunId, now.Channels, sampleRateHz,\n                    now.Mode, now.Running, now.ResolutionBits, nextProvenance, epoch, now.Producer);"),
+        ("SetProvenanceCore", "provenance.WithRunId(now.RunId);",
+         "new ScopeTapRunHeader(now.RunId, now.Channels, provenance.EffectiveSampleRateHz,\n                    now.Mode, now.Running, now.ResolutionBits, nextProvenance, epoch, now.Producer);"),
     )
     for name, stamp, header in mutators:
-        block = body_of(hub, "public static void " + name + "(")
+        block = body_of(hub, "private static bool " + name + "(")
         if block is None or stamp not in block or header not in block or \
                 "Interlocked.CompareExchange(ref _header, updated, now)" not in block:
             problems.append("%s must publish its own restamped provenance in the same CAS header (GPT-F05)" % name)
-    sp = body_of(hub, "public static void SetProvenance(")
+    sp = body_of(hub, "private static bool SetProvenanceCore(")
     if sp is None:
         problems.append("SetProvenance not found (GPT-F05)")
     else:
@@ -16710,12 +16723,12 @@ def check_gpt_f05_provenance_eligibility():
                 "_runXferFamily = MapWireFamily(board.TransferMode);",
                 "_runXferK = board.DecimK;",
                 "_runRequestedHz = fs;",
-                "BuildTapProvenance(tapRate, _acquireMode, _decimFactor));   // GPT-F05: the provenance rides the header from sample zero",
-                "BuildTapProvenance(_activeSampleRate, AcquireMode.Sample, 1));",
+                "BuildTapProvenance(tapRate, _acquireMode, _decimFactor), out _tapProducer);",
+                "BuildTapProvenance(_activeSampleRate, AcquireMode.Sample, 1), out _tapProducer);",
                 "Provenance = ScopeTapHub.Current.Provenance,"):
         if tok not in scope:
             problems.append("OscilloscopeWindow lost the provenance token %r (GPT-F05)" % tok)
-    tick_head = scope.find("private void RunDrainTick(int myGen)")
+    tick_head = scope.find("private void RunDrainTick(int myGen, DrainTapContext tapContext)")
     announce = scope.find("GPT-F05 (the provenance announce")
     if tick_head < 0 or announce < 0 or not (tick_head < announce):
         problems.append("the drain tick-head provenance announce is missing (GPT-F05: the announce-precedes-the-feed law)")
@@ -16723,10 +16736,13 @@ def check_gpt_f05_provenance_eligibility():
         seg = scope[announce:announce + 2400]
         # the compare rides as ONE contiguous sequence -- the comment-out
         # blindness class (a dead `false &&` prefix must FAIL, not pass)
-        if "if (provSnap != null\n                && (provSnap.AcquireMode != _tapProvAcq\n                    || provSnap.DecimFactor != _tapProvDecim" not in seg:
+        if "if (provSnap != null\n                && (provSnap.AcquireMode != tapContext.ProvAcq\n                    || provSnap.DecimFactor != tapContext.ProvDecim" not in seg:
             problems.append("the tick-head announce's contiguous compare died (GPT-F05: the N9 blindness class)")
-        for tok in ("ScopeTapHub.SetProvenance(BuildTapProvenance(provEff,",
-                    "provSnap.AcquireMode == AcquireMode.HighRes"):
+        for tok in ("ScopeTapHub.TrySetProvenance(tapContext.Producer, BuildTapProvenance(provEff,",
+                    "provSnap.AcquireMode == AcquireMode.HighRes",
+                    "provSnap.AcquireMode, provSnap.DecimFactor, provSnap.AvgCount,",
+                    "ScopeTapHub.Current.ResolutionBits"):
+
             if tok not in seg:
                 problems.append("the tick-head announce lost its law token %r (GPT-F05)" % tok)
     if "public int AvgCount;              // GPT-F05" not in scope \
@@ -16873,7 +16889,7 @@ def check_gpt_f06_teardown_chain():
     for tok in ("private Enf.OcsFFT.Core.Streams.TeardownChain _teardownChain;",
                 "private TaskCompletionSource<bool> _drainExitAnnounce;",
                 "var exitAnnounce = new TaskCompletionSource<bool>();",
-                "DrainWorkerLoop(gen, retiree, exitAnnounce);",
+                "DrainWorkerLoop(gen, retiree, exitAnnounce, tapContext);",
                 "_drainExitAnnounce = exitAnnounce;",
                 "if (exitAnnounce != null) exitAnnounce.TrySetResult(true);",
                 "Task drainExit = _drainExitAnnounce == null ? null : _drainExitAnnounce.Task;",
@@ -17457,12 +17473,13 @@ def check_gpt_f14_front_end_provenance():
     # (2) the hub: the latch + the provenance-naming feed + the accessor
     for tok in ("private volatile ChannelFrontEndState _frontEnd;",
                 "public ChannelFrontEndState FrontEnd",
-                "internal void SetFrontEnd(ChannelFrontEndState state)",
-                "public static void FeedChunk(int channel, double[] chunk, Enf.OcsFFT.Core.Signals.ScopeChannel frontEnd)",
+                "public static void FeedChunk(int channel, double[] chunk, ScopeChannel frontEnd)",
                 "frontEnd.SnapshotFrontEnd()",
-                "Enf.OcsFFT.Core.Signals.ChannelFrontEndState.Raw()",
+                "ChannelFrontEndState.Raw()",
                 "public static Enf.OcsFFT.Core.Signals.ChannelFrontEndState FrontEndOf(int channel)",
-                "_channels[ch].SetFrontEnd(null);"):
+                "_frontEnd = null;   // clear the label in the same gate as its data",
+                "_frontEnd = frontEnd;   // data and observed label publish under the same gate",
+                "SameObservedFrontEnd(_frontEnd, frontEnd)"):
         if tok not in hub:
             problems.append("ScopeTapHub lost the provenance token %r (GPT-F14)" % tok)
     # the silent 2-arg feed is GONE (a feed that does not name its front end does not compile)
@@ -17470,11 +17487,11 @@ def check_gpt_f14_front_end_provenance():
         problems.append("the silent 2-arg FeedChunk is back (GPT-F14 — every feed must name its front end)")
 
     # (3) the scope: all three feeds name the transformer + the stale RAW claim is gone
-    if scope.count("ScopeTapHub.FeedChunk(ch, chunk, _chanCfg[ch]);") != 2:
-        problems.append("both chunk feeds (the AUTO drain + ProcessAcquiredChunk) must pass the transformer _chanCfg[ch] (GPT-F14) - found %d"
-                        % scope.count("ScopeTapHub.FeedChunk(ch, chunk, _chanCfg[ch]);"))
-    if "ScopeTapHub.FeedChunk(ch, window, _chanCfg[ch]);" not in scope:
-        problems.append("the triggered window feed must pass the transformer _chanCfg[ch] (GPT-F14)")
+    for feed in ("ScopeTapHub.TryFeedChunk(tapContext.Producer, ch, chunk, _chanCfg[ch]);",
+                 "ScopeTapHub.TryFeedTriggeredWindow(true, _tapProducer, tapWindowId, ch, chunk, _chanCfg[ch]);",
+                 "ScopeTapHub.TryFeedTriggeredWindow(requireRunning, producer, tapWindowId, ch, window, _chanCfg[ch]);"):
+        if feed not in scope:
+            problems.append("the three actual scope feeds must name their transformer and producer: %r (GPT-F14)" % feed)
     if "the captured windows" in scope and "feed the hub RAW" in scope and \
        scope.find("feed the hub RAW") > scope.find("the captured windows") and \
        scope.find("feed the hub RAW") - scope.find("the captured windows") < 120:
@@ -17483,8 +17500,11 @@ def check_gpt_f14_front_end_provenance():
         problems.append("the stale 'BUG-020, open' comment is back (GPT-F14 — the false trail)")
     if "GPT-F14 rewrote the" not in scope:
         problems.append("the triggered feed's rewritten comment must name the GPT-F14 law")
-    if scope.count("if (ScopeTapHub.HasSubscribers)") < 3:
-        problems.append("the scope must still gate-feed the hub from THREE sites (GPT-F14 kept the gates)")
+    for gate in ("if (ScopeTapHub.HasSubscribers)",
+                 "if (tapAnnounced && ScopeTapHub.HasSubscribers)",
+                 "if (publishTriggeredTap && ScopeTapHub.HasSubscribers)"):
+        if gate not in scope:
+            problems.append("the three scope feed paths must retain their subscriber gates: %r (GPT-F14)" % gate)
 
     # (4) the analyzer: the latch-read label + the banned old message
     for tok in ("ScopeTapHub.FrontEndOf(_liveChannel)",
@@ -21928,13 +21948,35 @@ def check_r257_live_tap():
         "the hub contract: the subscriber gate, the run header, the gap-aware cursor read, the snapshot reader")
 
     scope = read_text(scope_cs).decode("utf-8-sig", errors="replace")
-    if scope.count("if (ScopeTapHub.HasSubscribers)") < 3:
-        problems.append("the scope must gate-feed the hub from THREE sites (the drain, AUTO, the triggered windows) - found %d"
-                        % scope.count("if (ScopeTapHub.HasSubscribers)"))
+    # CAP-M14..M18: preserve the original three subscriber gates, but pin
+    # the actual method bodies and their producer-owned calls instead of a
+    # global count of one formerly identical spelling.
+    import importlib.util
+    extract_path = os.path.join(ROOT, "tools", "CaptureGapProbe", "check_scope_stub.py")
+    spec = importlib.util.spec_from_file_location("r257_scope_extract", extract_path)
+    extractor = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(extractor)
+    try:
+        rolling = extractor.extract_method(scope, "private double[] ProcessAcquiredChunk(int ch, double[] chunk, bool holeCapped,")
+        auto = extractor.extract_method(scope, "private void AutoSweep(")
+        display = extractor.extract_method(scope, "private void DisplayTriggered(")
+        stop = extractor.extract_method(scope, "private string StopRunDevice(")
+        for body, gate, feed, name in (
+            (rolling, "if (ScopeTapHub.HasSubscribers)",
+             "ScopeTapHub.TryFeedChunk(tapContext.Producer, ch, chunk, _chanCfg[ch])", "rolling"),
+            (auto, "if (tapAnnounced && ScopeTapHub.HasSubscribers)",
+             "ScopeTapHub.TryFeedTriggeredWindow(true, _tapProducer, tapWindowId, ch, chunk, _chanCfg[ch])", "AUTO"),
+            (display, "if (publishTriggeredTap && ScopeTapHub.HasSubscribers)",
+             "ScopeTapHub.TryFeedTriggeredWindow(requireRunning, producer, tapWindowId, ch, window, _chanCfg[ch])", "trigger")):
+            at = body.find(gate)
+            if at < 0 or feed not in extractor.extract_method(body, gate):
+                problems.append("%s tap feed must remain inside its subscriber gate" % name)
+        if "ScopeTapHub.TryRunStopped(_tapProducer);" not in stop:
+            problems.append("StopRunDevice must announce Stop using its owner (rings retain data)")
+    except (ValueError, IndexError) as ex:
+        problems.append("R257 cannot locate a live tap feed: %s" % ex)
     if scope.count("ScopeTapHub.RunStarted(") != 2:
         problems.append("both run starts (rolling + triggered) must announce RunStarted")
-    if "ScopeTapHub.RunStopped();" not in scope:
-        problems.append("StopRunDevice must announce RunStopped (the rings keep their data)")
     if "using Enf.OcsFFT.App.Services;" not in scope:
         problems.append("the scope window lost its Services using (the hub namespace)")
 
@@ -23813,11 +23855,11 @@ def check_r282as_round():
     # fs), the wire feed (the cursors' clock), the export, the SCPI
     # console, the recorder stamp, and the AUTO sweep.
     for token in ("private double AcquiredRateHz(double gridRateHz)",
-                  "private void AnnounceAcquiredRate(double rateHz)",
-                  "ScopeTapHub.SetStreamRate(rateHz);",
+                  "private void AnnounceAcquiredRate(double rateHz, ScopeTapProducer producer)",
+                  "ScopeTapHub.TrySetStreamRate(producer, rateHz);",
                   "double tapRate = AcquiredRateHz(_activeSampleRate);",
-                  "_tapRateHz = tapRate;",
-                  "AnnounceAcquiredRate(rate);",
+                  "BuildTapProvenance(tapRate, _acquireMode, _decimFactor), out _tapProducer);",
+                  "AnnounceAcquiredRate(rate, tapContext.Producer);",
                   "double acqRate = AcquiredRateHz(_activeSampleRate);",
                   "double fs = MeasurementRateHz();",
                   "_owner._running ? _owner.MeasurementRateHz() : _owner.SelectedSampleRate();",
@@ -23853,11 +23895,11 @@ def check_r282as_round():
                   "if (geo.DecimFactor > 1) rawPerOutput *= geo.DecimFactor;",
                   "if (geo.AcquireMode == AcquireMode.HighRes) rawPerOutput *= 2;",
                   "long gapOut = (missing + rawPerOutput - 1) / rawPerOutput;",
-                  "ProcessAcquiredChunk(ch, chunk, false);"):
+                  "ProcessAcquiredChunk(ch, chunk, false, -1, tapContext);"):
         if token not in scope:
             problems.append("the wire-clock unit law must carry '" + token + "'")
-    for token in ("? _drainSlice[fairCh]\n                            : ExactSlice(fairCh, fairGot),\n                        fairHole, fairWire);",   # (R282at-B22 evolution: the anchor rides)
-                  "? _drainSlice[roundCh]\n                                : ExactSlice(roundCh, got),\n                            roundHole, roundWire);"):
+    for token in ("? _drainSlice[fairCh]\n                            : ExactSlice(fairCh, fairGot),\n                        fairHole, fairWire, tapContext);",   # (the anchor and worker lease ride together)
+                  "? _drainSlice[roundCh]\n                                : ExactSlice(roundCh, got),\n                            roundHole, roundWire, tapContext);"):
         if token.replace("\n", "\n") not in scope:
             problems.append("both drain mains must pass their hole flag to the chunk processor")
 
@@ -28181,18 +28223,24 @@ def check_r19_tap_cas_and_locks():
     if hub.count(cas) != 4:
         problems.append("the tap header must carry EXACTLY 4 CAS mutators "
                         "(SetResolution/SetStreamRate/SetProvenance/RunStopped); found %d (R19 S3-07)" % hub.count(cas))
-    for mutator in ("public static void SetResolution(int resolutionBits)",
-                    "public static void SetStreamRate(double sampleRateHz)",
-                    "public static void SetProvenance(Enf.OcsFFT.Core.Signals.AcquisitionProvenance provenance)",
-                    "public static void RunStopped()"):
+    for mutator in ("private static bool SetResolutionCore(",
+                    "private static bool SetStreamRateCore(",
+                    "private static bool SetProvenanceCore(",
+                    "private static bool StopCore("):
         idx = hub.find(mutator)
         if idx < 0:
             problems.append("a tap header mutator vanished (R19 S3-07): %r" % mutator)
             continue
-        nxt = hub.find("public static", idx + 10)
+        nxt = hub.find("\n        }", idx)
         body = hub[idx:nxt if nxt > 0 else len(hub)]
         if cas not in body:
-            problems.append("mutator %r lost its CAS retry loop (R19 S3-07)" % mutator.split()[3])
+            problems.append("mutator %r lost its CAS retry loop (R19 S3-07)" % mutator)
+    for route in ("SetResolutionCore(null, false, resolutionBits);", "SetResolutionCore(producer, true, resolutionBits);",
+                  "SetStreamRateCore(null, false, sampleRateHz);", "SetStreamRateCore(producer, true, sampleRateHz);",
+                  "SetProvenanceCore(null, false, provenance);", "SetProvenanceCore(producer, true, provenance);",
+                  "StopCore(null, false);", "StopCore(producer, true);"):
+        if route not in hub:
+            problems.append("a guarded/compatibility call must reach its CAS core: %r (R19 S3-07)" % route)
     if hub.count("Volatile.Write(ref _header") != 1:
         problems.append("exactly ONE fresh Volatile.Write may remain (RunStarted's full "
                         "replacement); found %d (R19 S3-07)" % hub.count("Volatile.Write(ref _header"))
@@ -28721,7 +28769,7 @@ def check_r24_auto_sweep_round():
                 "bool exited = old == null || old.IsCompleted;",
                 "if (myGeneration != _triggerGeneration || !_running || !_autoMode)",
                 "AUTO: the capture task is not exiting — sweep deferred",
-                "int generation = ++_triggerGeneration;\n                _stopTriggered = false;\n                _triggerTask = Task.Run(delegate { TriggerLoop(generation); });"):
+                "int generation = ++_triggerGeneration;\n                _stopTriggered = false;\n                ScopeTapProducer triggerProducer = _tapProducer;\n                _triggerTask = Task.Run(delegate { TriggerLoop(generation, triggerProducer); });"):
         if tok not in scope:
             problems.append("the scope lost the auto-handoff token %r (R24)" % tok)
 
@@ -28946,7 +28994,7 @@ def check_r26_rolling_modes_round():
                 "wireStart = rawStart / rawPerOutput;",
                 "else if (rawStart > _tapRawWireEnd[ch])",
                 "long gapOut = (missing + rawPerOutput - 1) / rawPerOutput;",
-                "ScopeTapHub.NoteGap(ch, gapOut);",
+                "ScopeTapHub.TryNoteGap(tapContext.Producer, ch, gapOut);",
                 "wireStart = _tapWireEnd[ch] + gapOut;",
                 "wireStart = _tapWireEnd[ch];",
                 "_tapWireRatio[ch] = rawPerOutput;",
@@ -42769,13 +42817,15 @@ def check_mso_fresh_capture_contract():
         "returned planner": (plan, ('if (returnedWords < 1)', '!IsPositiveFinite(digitalRateHz)',
             '!IsPositiveFinite(analogRateHz)', 'grid.CoveringSourceSamples(returnedWords',
             'grid.CoveringGridTicks(returnedWords', 'samples = Math.Max(MinSamples, projected);')),
-        "feed stamp": (feed, ('if (header != null && header.RunId != _msoRingRunId) return false;',
-            'if (!SameMsoIdentity(_msoLastFeedHeader, header))', '_msoEpochStart = _written;',
-            '_msoLastFeedHeader = header;', '_ring.AddRange(chunk);')),
+        "feed stamp": (feed, ('if (header != null && (header.RunId != _msoRingRunId',
+            '|| !ScopeTapHub.IsFeedStillActive(header))) return false;',
+            'if (!SameMsoIdentity(_msoLastFeedHeader, header)',
+            '|| !SameObservedFrontEnd(_frontEnd, frontEnd))', '_msoEpochStart = _written;',
+            '_msoLastFeedHeader = header;', '_ring.AddRange(chunk);', '_frontEnd = frontEnd;')),
         "hub epoch": (hub, ('internal readonly object MsoFeedEpoch;',
             'object.ReferenceEquals(left.MsoFeedEpoch, right.MsoFeedEpoch)',
             'long id = Interlocked.Increment(ref _runId);', '_channels[ch].Clear(id);',
-            'now.Provenance, now.MsoFeedEpoch', 'CopyInStamped(chunk, Current)')),
+            'now.Provenance, now.MsoFeedEpoch', 'CopyInStamped(chunk, header, observed, windowId)')),
         "MSO ring": (snapshot, ('_msoRingRunId != expected.RunId',
             '!SameMsoIdentity(_msoLastFeedHeader, expected)', 'long minimumStart = _msoEpochStart;',
             'string.Equals(expected.Mode, "triggered", StringComparison.Ordinal)',
@@ -42818,8 +42868,10 @@ def check_mso_fresh_capture_contract():
         for pin in pins:
             if pin not in text:
                 problems.append("fresh MSO %s guard lost: %s" % (label, pin))
-    feed_order = ('if (header != null && header.RunId != _msoRingRunId) return false;',
-                  '_msoEpochStart = _written;', '_msoLastFeedHeader = header;', '_ring.AddRange(chunk);')
+    feed_order = ('if (header != null && (header.RunId != _msoRingRunId',
+                  '|| !ScopeTapHub.IsFeedStillActive(header))) return false;',
+                  '_msoEpochStart = _written;', '_msoLastFeedHeader = header;',
+                  '_ring.AddRange(chunk);', '_frontEnd = frontEnd;')
     positions = [feed.find(pin) for pin in feed_order]
     if min(positions) < 0 or positions != sorted(positions):
         problems.append("fresh MSO must stamp the observed epoch before appending")
@@ -42833,6 +42885,109 @@ def check_mso_fresh_capture_contract():
 
 CHECKS.append(("MSO fresh requests, observed feed epochs and multiburst guard (static only)",
                check_mso_fresh_capture_contract))
+
+
+def check_scope_producer_lease_contract():
+    """Pin producer ownership and the real five-round synthetic probes; no hardware claim."""
+    import importlib.util
+    problems = []
+    tool = os.path.join(ROOT, "tools", "MsoFreshCaptureProbe", "check_scope_producer.py")
+    try:
+        spec = importlib.util.spec_from_file_location("scope_producer_wiring", tool)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        scope_path = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")
+        hub_path = os.path.join(SOLUTION, "src", "OcsFFT.App", "Services", "ScopeTapHub.cs")
+        mso_path = os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "MixedSignalWindow.xaml.cs")
+        scope = read_text(scope_path).decode("utf-8-sig")
+        hub = read_text(hub_path).decode("utf-8-sig")
+        mso = read_text(mso_path).decode("utf-8-sig")
+        problems.extend(module.wiring_errors(scope))
+        generated = module.generated_source()
+        proc = module.extract(scope, "private double[] ProcessAcquiredChunk(int ch, double[] chunk, bool holeCapped,")
+        positions = [proc.find(token) for token in
+                     ("TryGetWireStart(ch, generated, out wireStart)",
+                      "TryNoteGap(tapContext.Producer, ch, gapOut)",
+                      "TryFeedChunk(tapContext.Producer, ch, chunk, _chanCfg[ch])")]
+        if min(positions) < 0 or positions != sorted(positions):
+            problems.append("the real rolling anchor/gap/feed order must be preserved")
+        tick = module.extract(scope, "private void RunDrainTick(")
+        announcement = module.extract(tick, "if (provSnap != null\n")
+        if "if (ScopeTapHub.TrySetProvenance(" not in announcement or "return;" in announcement:
+            problems.append("a refused tap announcement must not abort the local drain")
+        publisher = module.extract(scope, "private bool TryPublishTriggeredDisplay(")
+        publisher_positions = [publisher.find(x) for x in (
+            "observed = Volatile.Read(ref _latestCapture);",
+            "if (candidate == null || candidate.Generation != _triggerGeneration) return false;",
+            "Interlocked.CompareExchange(ref _latestCapture, candidate, observed)")]
+        if min(publisher_positions) < 0 or publisher_positions != sorted(publisher_positions):
+            problems.append("the atomic trigger publisher must recheck generation before each CAS")
+        callback = module.extract(scope, "private void DisplayLatestTriggered(")
+        callback_positions = [callback.find(x) for x in (
+            "Interlocked.Exchange(ref _displayQueued, 0);",
+            "TriggerDisplay latest = Volatile.Read(ref _latestCapture);",
+            "if (latest != null && latest.Generation == _triggerGeneration)",
+            "DisplayTriggered(latest.Capture, true, latest.Producer)")]
+        if min(callback_positions) < 0 or callback_positions != sorted(callback_positions):
+            problems.append("the queued trigger callback must release, reread and display its own live envelope")
+        for tok in ("return expected != null && now.Running && now.RunId == expected.RunId",
+                    "object.ReferenceEquals(now.Producer, expected.Producer)",
+                    "producer != null && object.ReferenceEquals(now.Producer, producer)",
+                    "if (!CanMutate(now, producer, guarded)) return false;",
+                    "expected.RunId != _msoRingRunId",
+                    "ScopeTapHub.IsFeedStillActive(expected)",
+                    "!ScopeTapHub.IsFeedStillActive(header)",
+                    "_frontEnd = null;   // clear the label in the same gate as its data",
+                    "_frontEnd = frontEnd;   // data and observed label publish under the same gate",
+                    "_written > 0 && triggered && _msoLastWindowId == null",
+                    "return live && windowId != null && CanMutate(now, producer, true)",
+                    "nextProvenance = nextProvenance.WithBits(now.ResolutionBits);",
+                    "lock (_startGate)"):
+            if tok not in hub:
+                problems.append("producer hub contract lost %r" % tok)
+        for tok in ("bool publishTriggeredTap = requireRunning && producer != null && ScopeTapHub.HasSubscribers;",
+                    "object tapWindowId = publishTriggeredTap ? new object() : null;",
+                    "if (!tapAnnounced && ScopeTapHub.HasSubscribers)",
+                    "provSnap.AcquireMode, provSnap.DecimFactor, provSnap.AvgCount,",
+                    "ScopeTapHub.Current.ResolutionBits",
+                    "if (myGen != Volatile.Read(ref _drainGeneration)) return;\n                                Stop("):
+            if tok not in scope:
+                problems.append("scope producer contract lost %r" % tok)
+        for tok in ("out endWritten, out identityMismatch, out windowId",
+                    "!object.ReferenceEquals(firstWindowId, windowId)",
+                    "different triggered windows"):
+            if tok not in mso:
+                problems.append("MSO triggered-event contract lost %r" % tok)
+        checks = read_text(os.path.join(ROOT, "tools", "MsoFreshCaptureProbe", "ProducerChecks.cs")).decode("utf-8-sig")
+        runner = read_text(os.path.join(ROOT, "tools", "MsoFreshCaptureProbe", "Program.cs")).decode("utf-8-sig")
+        for tok in ("retired feed is rejected", "retired provenance cannot relabel successor",
+                    "observed A-B-A does not resurrect the original epoch",
+                    "equal counts do not erase distinct triggered event identities",
+                    "32 overlapping starts serialize"):
+            if tok not in checks:
+                problems.append("producer regression check lost %r" % tok)
+        if "ProducerChecks.Run(out producerFailed)" not in runner or "producerPassed < 63" not in runner:
+            problems.append("the focused Windows runner must actually execute the producer checks")
+        if "actual worker announcement never reads a WPF-like control" not in generated:
+            problems.append("the extracted scope probe lost its worker UI-access test")
+        if "a refused tap announcement does not abort the remaining local drain work" not in generated:
+            problems.append("the extracted scope probe lost its non-tap continuation test")
+        for tok in ("two displays of the same result create distinct shared event keys",
+                    "a delayed trigger display cannot borrow its successor's producer lease",
+                    "old queued callback displays the new single with its own captured lease",
+                    "CAS retry rejects a delayed stale trigger publisher",
+                    "the successor capture and lease survive the forced stale CAS race",
+                    "the display callback forwards the capture lease, never the mutable scope field",
+                    "an old queued callback cannot display a previous generation after restart"):
+            if tok not in generated:
+                problems.append("the triggered display race probe lost %r" % tok)
+    except Exception as ex:
+        problems.append("producer lease guard failed: %r" % ex)
+    return problems
+
+
+CHECKS.append(("Scope producer leases, history, observed front-end and trigger-event guards (static only)",
+               check_scope_producer_lease_contract))
 
 
 def main():

@@ -64,23 +64,45 @@
         Check(ScopeTapHub.Channels[0].Written == 0,
             "CAP-M10 an old-header feed cannot land in the newly stamped ring");
 
-        ScopeTapHub.RunStarted(2, 1000, "triggered", 16, AcquisitionProvenance.Default);
-        ScopeTapHub.FeedChunk(0, Row(1700, 16), null); ScopeTapHub.FeedChunk(1, Row(1800, 16), null);
-        ScopeTapHub.FeedChunk(0, Row(1900, 16), null); ScopeTapHub.FeedChunk(1, Row(2000, 16), null);
+        ScopeTapProducer triggerOwner;
+        ScopeTapHub.RunStarted(2, 1000, "triggered", 16, AcquisitionProvenance.Default, out triggerOwner);
+        object triggerA = new object(), triggerB = new object();
+        ScopeTapHub.TryFeedTriggeredWindow(true, triggerOwner, triggerA, 0, Row(1700, 16), null);
+        ScopeTapHub.TryFeedTriggeredWindow(true, triggerOwner, triggerA, 1, Row(1800, 16), null);
+        ScopeTapHub.TryFeedTriggeredWindow(true, triggerOwner, triggerB, 0, Row(1900, 16), null);
+        ScopeTapHub.TryFeedTriggeredWindow(true, triggerOwner, triggerB, 1, Row(2000, 16), null);
         ok = Snapshot(32, out rows, out rate, out reason);
         Check(ok && rows.Length == 2 && rows[0].Length == 16 && rows[1].Length == 16
             && rows[0][0] == 1900 && rows[1][0] == 2000,
             "CAP-M12 two triggered windows are not sewn into one continuous MSO tail");
-        ScopeTapHub.RunStopped();
+        ScopeTapHub.TryRunStopped(triggerOwner);
         ok = Snapshot(32, out rows, out rate, out reason);
         Check(ok && rows[0].Length == 16 && rows[0][0] == 1900,
             "CAP-M12 the stopped triggered view keeps only the newest window");
-        ScopeTapHub.RunStarted(2, 1000, "triggered", 16, AcquisitionProvenance.Default);
-        ScopeTapHub.FeedChunk(0, Row(2100, 16), null); ScopeTapHub.FeedChunk(1, Row(2200, 16), null);
-        ScopeTapHub.FeedChunk(0, Row(2300, 16), null);
+        ScopeTapHub.RunStarted(2, 1000, "triggered", 16, AcquisitionProvenance.Default, out triggerOwner);
+        triggerA = new object(); triggerB = new object();
+        ScopeTapHub.TryFeedTriggeredWindow(true, triggerOwner, triggerA, 0, Row(2100, 16), null);
+        ScopeTapHub.TryFeedTriggeredWindow(true, triggerOwner, triggerA, 1, Row(2200, 16), null);
+        ScopeTapHub.TryFeedTriggeredWindow(true, triggerOwner, triggerB, 0, Row(2300, 16), null);
         ok = Snapshot(16, out rows, out rate, out reason);
-        Check(!ok && Has(reason, "position"),
+        Check(!ok && (Has(reason, "position") || Has(reason, "different triggered windows")),
             "CAP-M11 a channel one triggered window ahead is refused");
+
+        // Equal positions alone did not identify the event: each channel can
+        // have exactly one different triggered window with identical length.
+        ScopeTapHub.RunStarted(2, 1000, "triggered", 16, AcquisitionProvenance.Default, out triggerOwner);
+        triggerA = new object(); triggerB = new object();
+        ScopeTapHub.TryFeedTriggeredWindow(true, triggerOwner, triggerA, 0, Row(2400, 16), null);
+        ScopeTapHub.TryFeedTriggeredWindow(true, triggerOwner, triggerB, 1, Row(2500, 16), null);
+        ok = Snapshot(16, out rows, out rate, out reason);
+        Check(!ok && rows == null && Has(reason, "different triggered windows"),
+            "CAP-M18 same-position channels from different logical windows are refused");
+        object triggerC = new object();
+        ScopeTapHub.TryFeedTriggeredWindow(true, triggerOwner, triggerC, 0, Row(2600, 16), null);
+        ScopeTapHub.TryFeedTriggeredWindow(true, triggerOwner, triggerC, 1, Row(2700, 16), null);
+        ok = Snapshot(16, out rows, out rate, out reason);
+        Check(ok && rows.Length == 2 && rows[0][0] == 2600 && rows[1][0] == 2700,
+            "CAP-M18 a later shared logical window publishes the correct latest rows");
 
         // Give the reader a known baseline before allowing the writer to run.
         ScopeTapHub.RunStarted(2, 1000, "rolling", 16, AcquisitionProvenance.Default);

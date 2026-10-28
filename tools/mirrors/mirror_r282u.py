@@ -47,7 +47,13 @@ DOMAINS = [
 # Justified exceptions — every entry carries its reason and stays
 # auditable. Anything not listed is a finding.
 WHITELIST = {
-    # (kind, domain, name) -> reason
+    # CAP-M15: public legacy wrappers are compatibility entry points. The
+    # dedicated ProducerChecks/HubChecks exercise both unguarded behavior and
+    # refusal against a guarded run. Limit each exemption to the TapHub domain.
+    ("M", "TapHub", "FeedChunk"): "legacy feed remains available to unguarded callers",
+    ("M", "TapHub", "RunStopped"): "legacy stop remains available to unguarded callers",
+    ("M", "TapHub", "SetProvenance"): "legacy provenance remains available to unguarded callers",
+    ("M", "TapHub", "SetStreamRate"): "legacy rate remains available to unguarded callers",
 }
 
 CHECKS = []

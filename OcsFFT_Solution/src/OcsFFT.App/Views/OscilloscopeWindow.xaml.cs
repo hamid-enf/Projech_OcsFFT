@@ -580,11 +580,20 @@ namespace Enf.OcsFFT.App.Views
         // would deadlock the retry path: a wedged task keeps the flag up,
         // and the tick must still be able to retry the handoff.
         private volatile bool _autoHandoffInFlight;
-        // R255-b (the display-coalescing gate): the LATEST capture the task
-        // produced, shown by the ONE display callback allowed in flight —
-        // a queued backlog can never grow past a single frame.
-        private volatile TriggeredCaptureResult _latestCapture;
-        private volatile int _latestCaptureGen;   // R282k: the capture's run — written BEFORE the capture (the reader's stale-branch re-read pairs them)
+        // R255-b/R282k: coalesce displays without separating a captured
+        // result from its generation and producer lease. Two volatile fields
+        // can otherwise pair an old capture with a newer generation.
+        private sealed class TriggerDisplay
+        {
+            public readonly TriggeredCaptureResult Capture;
+            public readonly int Generation;
+            public readonly ScopeTapProducer Producer;
+            public TriggerDisplay(TriggeredCaptureResult capture, int generation, ScopeTapProducer producer)
+            {
+                Capture = capture; Generation = generation; Producer = producer;
+            }
+        }
+        private TriggerDisplay _latestCapture;   // Volatile.Read / CAS only
         private int _displayQueued;   // 0 = free, 1 = a display callback is queued
         // R255-b: the run's trigger task, handed to the background device
         // teardown (the UI thread no longer Waits it at Stop — the teardown
@@ -771,9 +780,9 @@ namespace Enf.OcsFFT.App.Views
         // meters' honest clock; 0 = the drain has not spoken this run)
         private AveragingDecimator[] _decimators;
         private double _acqRateHz;
-        // R282as: the tap header's last announced rate (0 = never this
-        // run) — the analyzers' clock follows the acquired stream
-        private double _tapRateHz;
+        // The hub lease belongs to the run, not to a later header observed
+        // by an asynchronous producer. Rolling workers retain their own copy.
+        private ScopeTapProducer _tapProducer;
         // R235 (the researched gap list): THE VERTICAL CHANNEL — the
         // per-channel front end (probe -> coupling -> BW limit -> invert)
         // and the ENVELOPE acquisition. Everything downstream (chart,
@@ -2769,7 +2778,8 @@ namespace Enf.OcsFFT.App.Views
         {
             if (AdcResolutionCombo == null || DisplayHint == null) return;   // during InitializeComponent
             int bits = AdcResolutionBits();
-            ScopeTapHub.SetResolution(bits);   // the header swaps atomically — the analyzers read it on their next frame
+            if (_tapProducer != null) ScopeTapHub.TrySetResolution(_tapProducer, bits);
+            else ScopeTapHub.SetResolution(bits);   // before this scope has started a protected run
             double sqnr = 6.02 * bits + 1.76;
             DisplayHint.Text = "ADC resolution " + bits.ToString(CultureInfo.InvariantCulture)
                 + " bit — full-scale SQNR " + sqnr.ToString("F1", CultureInfo.InvariantCulture)
@@ -3296,7 +3306,8 @@ namespace Enf.OcsFFT.App.Views
                 }
                 int generation = ++_triggerGeneration;
                 _stopTriggered = false;
-                _triggerTask = Task.Run(delegate { TriggerLoop(generation); });
+                ScopeTapProducer triggerProducer = _tapProducer;
+                _triggerTask = Task.Run(delegate { TriggerLoop(generation, triggerProducer); });
                 _lastWindowAt = Environment.TickCount;
                 _autoHandoffInFlight = false;
             }));
@@ -3309,6 +3320,8 @@ namespace Enf.OcsFFT.App.Views
         {
             int n = Math.Max(64, _preSamples + _postSamples);
             int display = DisplayMode;
+            bool tapAnnounced = false;
+            object tapWindowId = null;   // allocated only when a tap actually listens
             for (int ch = 0; ch < _sources.Length; ch++)
             {
                 if (_sources[ch] == null) continue;
@@ -3325,13 +3338,22 @@ namespace Enf.OcsFFT.App.Views
                 // tap header, and the window's drawn rate.
                 double acqRate = AcquiredRateHz(_activeSampleRate);
                 _acqRateHz = acqRate;
-                AnnounceAcquiredRate(acqRate);
                 if (chunk == null || chunk.Length == 0) continue;
+                if (!tapAnnounced && ScopeTapHub.HasSubscribers)
+                {
+                    // AUTO applies the acquire mode; it is not the raw
+                    // triggered-window representation. Name that pair first.
+                    ScopeTapHub.TrySetProvenance(_tapProducer,
+                        BuildTapProvenance(acqRate, _acquireMode, 1));
+                    tapWindowId = new object();   // one logical sweep, not a physical sync claim
+                    tapAnnounced = true;
+                }
+                AnnounceAcquiredRate(acqRate, _tapProducer);
                 // R257: AUTO free-runs through the same tap as the rolling
                 // drain (the FFT/STFT windows see the sweep's chunks).
-                if (ScopeTapHub.HasSubscribers)
+                if (tapAnnounced && ScopeTapHub.HasSubscribers)
                 {
-                    ScopeTapHub.FeedChunk(ch, chunk, _chanCfg[ch]);   // GPT-F14: the feed NAMES its front end — the same channel whose Process shaped this chunk
+                    ScopeTapHub.TryFeedTriggeredWindow(true, _tapProducer, tapWindowId, ch, chunk, _chanCfg[ch]);   // GPT-F14: the feed NAMES its front end — the same channel whose Process shaped this chunk
                 }
                 // R256: the same continuous-edge law as DisplayTriggered —
                 // AUTO's per-sweep windows were starving freq/duty the
@@ -3709,8 +3731,7 @@ namespace Enf.OcsFFT.App.Views
                 _tapRawWireEnd[twi] = -1;
             }
             ScopeTapHub.RunStarted(_sources.Length, tapRate, "rolling", AdcResolutionBits(),
-                BuildTapProvenance(tapRate, _acquireMode, _decimFactor));   // GPT-F05: the provenance rides the header from sample zero
-            _tapRateHz = tapRate;
+                BuildTapProvenance(tapRate, _acquireMode, _decimFactor), out _tapProducer);   // provenance and producer lease start together
             // R152: the tap hub's live-board handle is published by BoardSession
             // (the app's one board connection) — the FFT analyzer's
             // hardware-parity panel rides that session whether this run
@@ -4118,8 +4139,7 @@ namespace Enf.OcsFFT.App.Views
             // R257: the run is LIVE on the tap hub (the triggered side
             // feeds the captured windows; the header names the regime).
             ScopeTapHub.RunStarted(_sources.Length, _activeSampleRate, "triggered", AdcResolutionBits(),
-                BuildTapProvenance(_activeSampleRate, AcquireMode.Sample, 1));   // GPT-F05: triggered windows feed RAW (no acquire-mode transform, decim forced 1) — the wire family is still the echoed one
-            _tapRateHz = _activeSampleRate;   // R282as: the triggered windows ride the RAW grid (no reshape)
+                BuildTapProvenance(_activeSampleRate, AcquireMode.Sample, 1), out _tapProducer);   // triggered windows: no acquire-mode transform
             // R152: BoardSession publishes the tap hub's live-board
             // handle (the app session) — the parity panel follows the
             // not this regime.
@@ -4155,7 +4175,8 @@ namespace Enf.OcsFFT.App.Views
             ConfigHint.Text = TransferHint();   // R282: the honest numbers (transfer / low-rate), written once
             RefreshTransferPendingBadge();   // R119: this run adopted the queued XFER (or the queue never existed)
             int generation = ++_triggerGeneration;
-            _triggerTask = Task.Run(delegate { TriggerLoop(generation); });
+            ScopeTapProducer triggerProducer = _tapProducer;
+            _triggerTask = Task.Run(delegate { TriggerLoop(generation, triggerProducer); });
             _lastWindowAt = Environment.TickCount;   // R236: AUTO's watchdog starts armed
             if (_autoMode)
             {
@@ -4245,16 +4266,16 @@ namespace Enf.OcsFFT.App.Views
             _preSamples = (int)(window - post);
         }
 
-        private void TriggerLoop(int generation)
+        private void TriggerLoop(int generation, ScopeTapProducer producer)
         {
             if (_segmented)
             {
                 // R106 (E1.5): sequence mode — one SegmentedCollector run.
-                RunSegmentedCapture(generation);
+                RunSegmentedCapture(generation, producer);
             }
             else
             {
-                CollectTriggeredWindows(generation);
+                CollectTriggeredWindows(generation, producer);
             }
             TriggerLoopTail(generation);
         }
@@ -4287,7 +4308,7 @@ namespace Enf.OcsFFT.App.Views
             return RawLevel(_trigLevel);   // R282a: one law, every level rides it
         }
 
-        private void CollectTriggeredWindows(int generation)
+        private void CollectTriggeredWindows(int generation, ScopeTapProducer producer)
         {
             // R24/V2 S5-03: the generation rides the loop head — a task
             // that missed the stop flag's 250 ms window still exits at its
@@ -4345,7 +4366,6 @@ namespace Enf.OcsFFT.App.Views
                 }
 
                 TriggeredCaptureResult captured = result;
-                int capturedGeneration = generation;
                 // R282m (the loop armor): an exception BELOW this line used
                 // to kill the capture task WITHOUT the tail \u2014 _running stayed
                 // true, the button said "Stop", nothing ever displayed again
@@ -4369,51 +4389,13 @@ namespace Enf.OcsFFT.App.Views
                 // callback queued at most, and every callback shows
                 // whichever capture arrived LAST — the backlog is one
                 // frame, ever.
-                // R282k: the generation rides WITH the capture (gen first,
-                // capture second — the display callback's stale-branch
-                // re-read pairs the two writes; both precede the CAS full
-                // fence, so any callback that runs after a failed CAS sees
-                // the fresh pair).
-                _latestCaptureGen = capturedGeneration;
-                _latestCapture = captured;
+                // Publish the capture, generation and producer as ONE
+                // immutable reference. A stale writer cannot replace an
+                // already-published successor while retrying its CAS.
+                if (!TryPublishTriggeredDisplay(new TriggerDisplay(captured, generation, producer))) break;
                 if (System.Threading.Interlocked.CompareExchange(ref _displayQueued, 1, 0) == 0)
                 {
-                    Dispatcher.BeginInvoke(new Action(delegate
-                    {
-                        // free the gate FIRST, then read: a capture that lands
-                        // in between queues its own callback and overwrites
-                        // _latestCapture — nulling it here could EAT a frame
-                        // that was never shown (the race caught in review).
-                        // Reading the same capture twice is harmless; losing
-                        // one is not.
-                        _displayQueued = 0;
-                        TriggeredCaptureResult latest = _latestCapture;
-                        int latestGen = _latestCaptureGen;
-                        if (latest != null && latestGen != _triggerGeneration)
-                        {
-                            // R282k (his «در حالت تریگر وقتی دکمه سینگل رو
-                            // میزنم دیتا روی چارت کلا میره» — THE SINGLE
-                            // EATER, closed): this callback is STALE — its
-                            // run died while it sat in the queue (Stop →
-                            // Single restarts bump the generation past it).
-                            // The NEW run's capture may already be waiting:
-                            // its own CAS failed against THIS gate, and a
-                            // SINGLE-SHOT loop never queues another callback
-                            // (it broke out right after the capture) — the
-                            // single's one window died exactly here, leaving
-                            // the ClearAll-empty chart forever. Its writes
-                            // (gen, capture) preceded its failed CAS, so the
-                            // fresh pair is visible NOW: re-read once and
-                            // display it if it belongs to the living run.
-                            latest = _latestCapture;
-                            latestGen = _latestCaptureGen;
-                        }
-                        if (latest != null && latestGen == _triggerGeneration)
-                        {
-                            DisplayTriggered(latest, true);
-                            RefreshHistoryList();
-                        }
-                    }));
+                    Dispatcher.BeginInvoke(new Action(DisplayLatestTriggered));
                 }
 
                 }
@@ -4434,6 +4416,36 @@ namespace Enf.OcsFFT.App.Views
                     break;
                 }
                 System.Threading.Thread.Sleep(40); // re-arm pacing
+            }
+        }
+
+        // Keep the capture, its arm generation and its producer in the same
+        // reference. On CAS failure the generation is checked again, so an
+        // old task cannot overwrite a newer already-published single capture.
+        private bool TryPublishTriggeredDisplay(TriggerDisplay candidate)
+        {
+            TriggerDisplay observed;
+            do
+            {
+                observed = Volatile.Read(ref _latestCapture);
+                if (candidate == null || candidate.Generation != _triggerGeneration) return false;
+            } while (Interlocked.CompareExchange(ref _latestCapture, candidate, observed) != observed);
+            return true;
+        }
+
+        // R282k single-eater law: release the gate before reading. A newer
+        // single whose queue attempt met the old gate is read by that old
+        // callback; if a newer capture arrives afterward, it queues another.
+        private void DisplayLatestTriggered()
+        {
+            Interlocked.Exchange(ref _displayQueued, 0);
+            TriggerDisplay latest = Volatile.Read(ref _latestCapture);
+            if (latest != null && latest.Generation != _triggerGeneration)
+                latest = Volatile.Read(ref _latestCapture);
+            if (latest != null && latest.Generation == _triggerGeneration)
+            {
+                DisplayTriggered(latest.Capture, true, latest.Producer);
+                RefreshHistoryList();
             }
         }
 
@@ -4474,7 +4486,7 @@ namespace Enf.OcsFFT.App.Views
             }));
         }
 
-        private void DisplayTriggered(TriggeredCaptureResult result, bool requireRunning)
+        private void DisplayTriggered(TriggeredCaptureResult result, bool requireRunning, ScopeTapProducer producer)
         {
             _lastWindowAt = Environment.TickCount;   // R236: AUTO's watchdog — a real window arrived
             if (_singleArmTimer != null) _singleArmTimer.Stop();   // R282m: the armed watchdog silences on the first capture
@@ -4486,7 +4498,19 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
 
-            if (requireRunning) _captureCount++;
+            bool publishTriggeredTap = requireRunning && producer != null && ScopeTapHub.HasSubscribers;
+            // One small identity shared by the channels of this display; do
+            // not keep the whole capture alive in the tap solely as a key.
+            object tapWindowId = publishTriggeredTap ? new object() : null;
+            if (requireRunning)
+            {
+                _captureCount++;
+                // A prior AUTO sweep may have used HighRes or another
+                // acquire mode. A real trigger window is unreshaped.
+                if (publishTriggeredTap)
+                    ScopeTapHub.TrySetProvenance(producer,
+                        BuildTapProvenance(_activeSampleRate, AcquireMode.Sample, 1));
+            }
             ApplyGraticule();
             int display = DisplayMode;
             if (display == 1) ScopeChart.SetAxisAutoRange(true, true);
@@ -4525,14 +4549,16 @@ namespace Enf.OcsFFT.App.Views
                 // the coupled tip volts, exactly like the rolling drain.
                 // The feed NAMES the transformer (_chanCfg[ch] — the same
                 // instance whose Process ran) and the hub latches its
-                // snapshot beside the data: the analyzer's source label
-                // reads the latch, and the RAW/pre-coupling phrase can only
-                // appear for a feed that genuinely bypassed the front end.
+                // observed snapshot beside the data. A delayed UI display
+                // or concurrent configuration can differ from the actual
+                // state that processed the captured window.
                 // One window per capture: the analyzer's live view steps
                 // with the run.
-                if (ScopeTapHub.HasSubscribers)
+                // History is a local display, not a new live acquisition.
+                // It must not append to the retained tap after Stop.
+                if (publishTriggeredTap && ScopeTapHub.HasSubscribers)
                 {
-                    ScopeTapHub.FeedChunk(ch, window, _chanCfg[ch]);
+                    ScopeTapHub.TryFeedTriggeredWindow(requireRunning, producer, tapWindowId, ch, window, _chanCfg[ch]);
                 }
 
                 // R255-a (the channel continuity law): a channel toggled off
@@ -4793,7 +4819,7 @@ namespace Enf.OcsFFT.App.Views
         // history ring AND are displayed live through DisplayTriggered,
         // so XY/persistence/math/statistics all work on them for free.
         // ------------------------------------------------------------------
-        private void RunSegmentedCapture(int generation)
+        private void RunSegmentedCapture(int generation, ScopeTapProducer producer)
         {
             // R255-b: the segmented run's windows are fixed at collector
             // construction — read the CURRENT knob once (a mid-run drag
@@ -4871,7 +4897,7 @@ namespace Enf.OcsFFT.App.Views
                     }
                     if (collector.Feed(index, sample))
                     {
-                        PushSegmentHistory(collector, queues, pushed, generation);
+                        PushSegmentHistory(collector, queues, pushed, generation, producer);
                         pushed++;
                     }
                     index++;
@@ -4887,7 +4913,7 @@ namespace Enf.OcsFFT.App.Views
             }
             while (pushed < collector.SegmentCount)
             {
-                PushSegmentHistory(collector, queues, pushed, generation);
+                PushSegmentHistory(collector, queues, pushed, generation, producer);
                 pushed++;
             }
             Dispatcher.BeginInvoke(new Action(delegate
@@ -4903,7 +4929,7 @@ namespace Enf.OcsFFT.App.Views
 
         /// <summary>Push one collected segment to history and display it.</summary>
         private void PushSegmentHistory(SegmentedCollector collector, Queue<double>[] queues,
-            int segmentIndex, int generation)
+            int segmentIndex, int generation, ScopeTapProducer producer)
         {
             AcquisitionSegment segment = collector.Segments()[segmentIndex];
             int channels = _sources.Length;
@@ -4951,7 +4977,7 @@ namespace Enf.OcsFFT.App.Views
             Dispatcher.BeginInvoke(new Action(delegate
             {
                 if (generation != _triggerGeneration) return; // a newer run owns the UI
-                DisplayTriggered(captured, true);
+                DisplayTriggered(captured, true, producer);
                 RefreshHistoryList();
             }));
         }
@@ -5121,7 +5147,7 @@ namespace Enf.OcsFFT.App.Views
                 TriggerIndexInWindow = offset,
                 Examined = entry.Channels[0].Length
             };
-            DisplayTriggered(result, false);
+            DisplayTriggered(result, false, null);
             _lastTriggerStatus = "HISTORY #" + entry.Id.ToString(CultureInfo.InvariantCulture)
                 + " · " + entry.Label + " · " + FormatFrequency(entry.SampleRateHz);
             UpdateStatus();
@@ -6233,12 +6259,17 @@ namespace Enf.OcsFFT.App.Views
             Enf.OcsFFT.Core.Signals.WireFamily.None;
         private int _runXferK = 1;
         private double _runRequestedHz;
-        // GPT-F05: the drain's own last-announced provenance key (the
-        // tick-head compare — drain-owned, read exactly once per tick)
-        private AcquireMode _tapProvAcq = (AcquireMode)(-1);
-        private int _tapProvDecim = -1;
-        private double _tapProvRate = -1.0;
-        private int _tapProvDepth = -1;
+        // Separate keys per worker: a slow retiree must not overwrite a new
+        // worker's announcement cache, even if its thread failed to join.
+        private sealed class DrainTapContext
+        {
+            public readonly ScopeTapProducer Producer;
+            public AcquireMode ProvAcq = (AcquireMode)(-1);
+            public int ProvDecim = -1;
+            public double ProvRate = -1.0;
+            public int ProvDepth = -1;
+            public DrainTapContext(ScopeTapProducer producer) { Producer = producer; }
+        }
 
         /// <summary>The ONE mapping from the protocol's wire constants to
         /// Core's own family — the only place the two meet (Core never
@@ -6267,14 +6298,16 @@ namespace Enf.OcsFFT.App.Views
         /// rolling run start passes the UI state; the triggered run
         /// start passes Sample/1 — its windows feed RAW; the drain's
         /// tick head passes its frozen SNAPSHOT, never the live UI
-        /// fields). The RunId is stamped by the hub (RunStarted /
-        /// SetProvenance restamp it — the caller can never plant a
-        /// stale run).</summary>
+        /// fields). The hub stamps the RunId; guarded announcements also
+        /// verify the producer lease, so an old worker cannot restamp itself
+        /// as the successor merely by observing its header.</summary>
         private Enf.OcsFFT.Core.Signals.AcquisitionProvenance BuildTapProvenance(
-            double effectiveHz, AcquireMode mode, int decimFactor)
+            double effectiveHz, AcquireMode mode, int decimFactor,
+            int? frozenDepth = null, int? knownResolutionBits = null)
         {
             int depth = (mode == AcquireMode.Average || mode == AcquireMode.Envelope)
-                ? _avgCount : 0;
+                ? (frozenDepth.HasValue ? frozenDepth.Value : _avgCount) : 0;
+            int bits = knownResolutionBits.HasValue ? knownResolutionBits.Value : AdcResolutionBits();
             return new Enf.OcsFFT.Core.Signals.AcquisitionProvenance(
                 0,
                 _runRequestedHz > 0 ? _runRequestedHz : effectiveHz,
@@ -6282,7 +6315,7 @@ namespace Enf.OcsFFT.App.Views
                 _runXferFamily,
                 _runXferK,
                 mode,
-                AdcResolutionBits(),
+                bits,
                 decimFactor,
                 depth);
         }
@@ -6293,11 +6326,12 @@ namespace Enf.OcsFFT.App.Views
         /// every tone exactly 2x (his 50 Hz read 100 Hz in the pane).
         /// Atomic swap (the SetResolution pattern); the analyzers read it
         /// on their next frame.</summary>
-        private void AnnounceAcquiredRate(double rateHz)
+        private void AnnounceAcquiredRate(double rateHz, ScopeTapProducer producer)
         {
-            if (rateHz <= 0 || rateHz == _tapRateHz) return;
-            _tapRateHz = rateHz;
-            ScopeTapHub.SetStreamRate(rateHz);
+            if (rateHz <= 0 || double.IsNaN(rateHz) || double.IsInfinity(rateHz)) return;
+            // The hub skips a same-rate allocation, and rechecks ownership on
+            // every CAS retry. No shared last-rate cache survives a restart.
+            ScopeTapHub.TrySetStreamRate(producer, rateHz);
         }
 
         /// <summary>R282as: the meters' honest clock — the measurement
@@ -6520,7 +6554,7 @@ namespace Enf.OcsFFT.App.Views
             // windows see Running=false (their live loops stop asking),
             // but the rings KEEP the last block (analyzable after Stop —
             // the next RunStarted clears them).
-            ScopeTapHub.RunStopped();
+            ScopeTapHub.TryRunStopped(_tapProducer);
             // R152: the board handle OUTLIVES the run now (BoardSession
             // owns it; nothing is torn down but the stream). The parity
             // panel and the Digital Output rack keep their ctl plane —
@@ -7205,7 +7239,7 @@ namespace Enf.OcsFFT.App.Views
         /// publish: a retired worker drops its in-flight chunk and leaves
         /// within one slice (STOP bumps the generation and never
         /// waits).</summary>
-        private void RunDrainTick(int myGen)
+        private void RunDrainTick(int myGen, DrainTapContext tapContext)
         {
             if (myGen != Volatile.Read(ref _drainGeneration) || !_running || _triggerMode) return;
             long tickStart = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -7227,26 +7261,31 @@ namespace Enf.OcsFFT.App.Views
             // fed. The compare is four field reads when nothing changed
             // (the zero-alloc drain law is untouched); a change builds
             // the provenance once and swaps it atomically WITH its
-            // effective rate (the pair law — SetProvenance restamps the
-            // run id itself, so a retired worker can never plant a stale
-            // run's provenance). The analyzers' F-04 cursor sees the new
+            // effective rate. The owning producer lease is rechecked on
+            // every CAS retry; a retired worker cannot update a successor.
+            // The analyzers' F-04 cursor sees the new
             // signature and retires the block + the mask (the report's
             // own acceptance).
             DrainInputs provSnap = _drainIn;
             if (provSnap != null
-                && (provSnap.AcquireMode != _tapProvAcq
-                    || provSnap.DecimFactor != _tapProvDecim
-                    || provSnap.ActiveSampleRate != _tapProvRate
-                    || provSnap.AvgCount != _tapProvDepth))
+                && (provSnap.AcquireMode != tapContext.ProvAcq
+                    || provSnap.DecimFactor != tapContext.ProvDecim
+                    || provSnap.ActiveSampleRate != tapContext.ProvRate
+                    || provSnap.AvgCount != tapContext.ProvDepth))
             {
-                _tapProvAcq = provSnap.AcquireMode;
-                _tapProvDecim = provSnap.DecimFactor;
-                _tapProvRate = provSnap.ActiveSampleRate;
-                _tapProvDepth = provSnap.AvgCount;
                 double provEff = provSnap.AcquireMode == AcquireMode.HighRes
-                    ? provSnap.ActiveSampleRate * 0.5 : provSnap.ActiveSampleRate;   // the AcquiredRateHz law, on the SNAPSHOT's mode
-                ScopeTapHub.SetProvenance(BuildTapProvenance(provEff,
-                    provSnap.AcquireMode, provSnap.DecimFactor));
+                    ? provSnap.ActiveSampleRate * 0.5 : provSnap.ActiveSampleRate;
+                if (ScopeTapHub.TrySetProvenance(tapContext.Producer, BuildTapProvenance(provEff,
+                    provSnap.AcquireMode, provSnap.DecimFactor, provSnap.AvgCount,
+                    ScopeTapHub.Current.ResolutionBits)))
+                {
+                    tapContext.ProvAcq = provSnap.AcquireMode;
+                    tapContext.ProvDecim = provSnap.DecimFactor;
+                    tapContext.ProvRate = provSnap.ActiveSampleRate;
+                    tapContext.ProvDepth = provSnap.AvgCount;
+                }
+                // Losing the global tap lease blocks this worker's tap
+                // publications, not the rest of its local acquisition.
             }
             if (Core.ScopeDiag.Enabled) Core.ScopeDiag.Mark(
                 Core.ScopeDiag.SiteDrainTick, myGen, _drainTickBudget, 0);   // R282at-B22: the worker's own heartbeat, in the ring
@@ -7535,7 +7574,7 @@ namespace Enf.OcsFFT.App.Views
                         if (chunk.Length == 0) continue;
                         _tickMeas[ch].Reset();
                         _chanPulledTotal[ch] += chunk.Length;   // R251p: the per-channel census meter
-                        double[] acquired = ProcessAcquiredChunk(ch, chunk);
+                        double[] acquired = ProcessAcquiredChunk(ch, chunk, tapContext);
                         processedAny = acquired.Length > 0;
                     }
                 }
@@ -7654,7 +7693,7 @@ namespace Enf.OcsFFT.App.Views
                     if (fairGot != fairWant && !fairHole)
                     {
                         double[] fairGuard = ProcessAcquiredChunk(fairCh,
-                            ExactSlice(fairCh, fairGot), false, fairWire);
+                            ExactSlice(fairCh, fairGot), false, fairWire, tapContext);
                         if (fairGuard.Length > 0) _drainRoundProgress[fairCh] = true;
                         _drainRoundBudget[fairCh] -= fairGot;
                         _chanPulledTotal[fairCh] += fairGot;   // R251p: the per-channel census meter
@@ -7664,7 +7703,7 @@ namespace Enf.OcsFFT.App.Views
                         fairGot == fairWant
                             ? _drainSlice[fairCh]
                             : ExactSlice(fairCh, fairGot),
-                        fairHole, fairWire);   // R282as: the hole-capped pull drops the partial group — R282at-B22: the exact anchor rides
+                        fairHole, fairWire, tapContext);   // R282as: the hole-capped pull drops the partial group — R282at-B22: the exact anchor rides
                     if (fairAcquired.Length > 0) _drainRoundProgress[fairCh] = true;
                     _drainRoundBudget[fairCh] -= fairGot;
                     _chanPulledTotal[fairCh] += fairGot;   // R251p: the per-channel census meter
@@ -7789,7 +7828,7 @@ namespace Enf.OcsFFT.App.Views
                         if (got != wantLen && !roundHole)
                         {
                             double[] roundGuard = ProcessAcquiredChunk(roundCh,
-                                ExactSlice(roundCh, got), false, roundWire);
+                                ExactSlice(roundCh, got), false, roundWire, tapContext);
                             if (roundGuard.Length > 0) _drainRoundProgress[roundCh] = true;
                             _drainRoundBudget[roundCh] -= got;
                             _chanPulledTotal[roundCh] += got;   // R251p: the per-channel census meter
@@ -7800,7 +7839,7 @@ namespace Enf.OcsFFT.App.Views
                             got == wantLen
                                 ? _drainSlice[roundCh]
                                 : ExactSlice(roundCh, got),
-                            roundHole, roundWire);   // R282as: the hole-capped pull drops the partial group — R282at-B22: the exact anchor rides
+                            roundHole, roundWire, tapContext);   // R282as: the hole-capped pull drops the partial group — R282at-B22: the exact anchor rides
                         if (roundAcquired.Length > 0) _drainRoundProgress[roundCh] = true;
                         _drainRoundBudget[roundCh] -= got;
                         _chanPulledTotal[roundCh] += got;   // R251p: the per-channel census meter
@@ -8082,7 +8121,8 @@ namespace Enf.OcsFFT.App.Views
         /// the drain's own state — the NEW worker joins the RETIREE first
         /// (bounded by one tick; the generation bump already told it to
         /// leave). The UI path NEVER joins.</summary>
-        private void DrainWorkerLoop(int myGen, Thread retiree, TaskCompletionSource<bool> exitAnnounce)
+        private void DrainWorkerLoop(int myGen, Thread retiree, TaskCompletionSource<bool> exitAnnounce,
+            DrainTapContext tapContext)
         {
             try
             {
@@ -8123,7 +8163,7 @@ namespace Enf.OcsFFT.App.Views
                     }
                     try
                     {
-                        RunDrainTick(myGen);
+                        RunDrainTick(myGen, tapContext);
                         if (_drainTickFaultStreak != 0) _drainTickFaultStreak = 0;
                     }
                     catch (Exception drainEx)
@@ -8150,6 +8190,7 @@ namespace Enf.OcsFFT.App.Views
                             string why = drainEx.Message;
                             Dispatcher.BeginInvoke(new Action(delegate
                             {
+                                if (myGen != Volatile.Read(ref _drainGeneration)) return;
                                 Stop("drain worker: 10 straight tick faults — " + why);
                             }));
                             return;
@@ -8203,7 +8244,8 @@ namespace Enf.OcsFFT.App.Views
             // thread starts and passed IN (a retiree's finally must never
             // complete a successor's signal).
             var exitAnnounce = new TaskCompletionSource<bool>();
-            var t = new Thread(delegate() { DrainWorkerLoop(gen, retiree, exitAnnounce); });
+            var tapContext = new DrainTapContext(_tapProducer);
+            var t = new Thread(delegate() { DrainWorkerLoop(gen, retiree, exitAnnounce, tapContext); });
             t.IsBackground = true;   // a closed window never hangs the process on the drain
             t.Name = "OcsFFT rolling drain";
             t.Priority = System.Threading.ThreadPriority.AboveNormal;   // the pull outranks the render under load — the whole point of the worker
@@ -8793,9 +8835,9 @@ namespace Enf.OcsFFT.App.Views
         /// Returns the ACQUIRED chunk (post acquire-mode, pre-transform —
         /// the math channel's input; possibly empty when a mode emits
         /// nothing yet).</summary>
-        private double[] ProcessAcquiredChunk(int ch, double[] chunk)
+        private double[] ProcessAcquiredChunk(int ch, double[] chunk, DrainTapContext tapContext)
         {
-            return ProcessAcquiredChunk(ch, chunk, false);
+            return ProcessAcquiredChunk(ch, chunk, false, -1, tapContext);
         }
 
         /// <summary>R282as: the holeCapped carry — the pull ended at a wire
@@ -8803,7 +8845,7 @@ namespace Enf.OcsFFT.App.Views
         /// (averaging across a hole would fabricate a sample; the post-hole
         /// stream starts fresh groups, exactly like the mirror's epochs).</summary>
         private double[] ProcessAcquiredChunk(int ch, double[] chunk, bool holeCapped,
-            long wireStartHint = -1)
+            long wireStartHint, DrainTapContext tapContext)
         {
             int generated = chunk.Length;   // the source's real output (FPS honesty)
             // E-3 build-fix (his compiler, CS0841 x7): the geometry reads
@@ -8893,7 +8935,7 @@ namespace Enf.OcsFFT.App.Views
             // (peak/high-res on a single raw sample) is continuous work
             // too; the anchor below advances, then the ONE return fires.
             _drainAcqRateHz = rate;   // R282as/B: the meters ride the stream's OWN rate (worker-owned; published through the block)
-            AnnounceAcquiredRate(rate);   // R282as: and so does the tap header (the FFT's own clock)
+            AnnounceAcquiredRate(rate, tapContext.Producer);   // the worker's own lease and acquired clock
 
             // P1-4 (the audit's wire-hole item): the chunk's wire anchor,
             // hoisted ABOVE every consumer — the tap's ledger, the mirror
@@ -8984,7 +9026,7 @@ namespace Enf.OcsFFT.App.Views
                         // the hole was dropped by ClearCarry)
                         long missing = rawStart - _tapRawWireEnd[ch];
                         long gapOut = (missing + rawPerOutput - 1) / rawPerOutput;
-                        ScopeTapHub.NoteGap(ch, gapOut);
+                        ScopeTapHub.TryNoteGap(tapContext.Producer, ch, gapOut);
                         recGap = gapOut;   // R27/V2 S6-01: the recorder's own ledger sees the same verdict (one law, one arithmetic)
                         seamR65 = true;   // R65: the hole is the seam's own name
                         wireStart = _tapWireEnd[ch] + gapOut;
@@ -9189,7 +9231,7 @@ namespace Enf.OcsFFT.App.Views
                 // above (continuity-driven, on the RAW grid) — this block
                 // only feeds; the counters are maintained unconditionally
                 // so the anchor is stable whether or not the FFT listens.
-                ScopeTapHub.FeedChunk(ch, chunk, _chanCfg[ch]);   // GPT-F14: the feed NAMES its front end — the same channel whose Process shaped this chunk
+                ScopeTapHub.TryFeedChunk(tapContext.Producer, ch, chunk, _chanCfg[ch]);   // GPT-F14: the feed NAMES its front end — the same channel whose Process shaped this chunk
             }
 
             // R255-a (the channel continuity law, BUG-013): a channel the
