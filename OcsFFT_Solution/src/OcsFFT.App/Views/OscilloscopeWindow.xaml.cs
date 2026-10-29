@@ -969,7 +969,10 @@ namespace Enf.OcsFFT.App.Views
         private string _deepEnvFailPath;                  // failed pass cached for this open and budget
         private int _deepEnvFailMaxPoints;
         private string _deepEnvFailMessage;               // the actual failure, not every exception mislabeled as a checksum mismatch
-        private int _refReadGeneration;                   // R108: the async reference read's owner (a newer click wins)
+        private int _refReadGeneration;                   // reference delivery owner (a newer click wins)
+        private bool _refReadPending;                     // UI-owned, including a queued delivery
+        private System.Threading.CancellationTokenSource _refReadCts;
+        private readonly object _refReadCtsGate = new object();
 
         // Stage 4.9: export + reference overlay.
         private int _exportGeneration;
@@ -13404,15 +13407,39 @@ namespace Enf.OcsFFT.App.Views
             });
         }
 
+        // The UI thread owns the generation and pending flag. The worker
+        // owns disposal; the shared gate serializes disposal with Cancel.
+        private void RetireReferenceRead()
+        {
+            _refReadGeneration++;
+            _refReadPending = false;
+            lock (_refReadCtsGate)
+            {
+                var old = _refReadCts;
+                _refReadCts = null;
+                if (old != null) old.Cancel();
+            }
+        }
+
         /// <summary>
         /// Reference overlay: a saved .enfcap drawn as the gray dashed line
         /// 4. A full-rate reference can be trigger-aligned. A large sparse
         /// envelope is display-only, drawn at source indices from t=0; it
         /// cannot be honestly trigger-aligned as uniform samples. Rolling
         /// mode hides it (an absolute-time axis cannot align captures).
+        /// Header and payload reads both run off the UI thread. Cancellation
+        /// is cooperative between I/O operations, not an OS read abort.
         /// </summary>
         private void OnReferenceFile(object sender, RoutedEventArgs e)
         {
+            if (_refReadPending)
+            {
+                RetireReferenceRead();
+                RefButton.Content = "Ref…";
+                RefButton.IsEnabled = true;
+                ConfigHint.Text = "Reference read cancelled.";
+                return;
+            }
             if (_refSamples != null)
             {
                 _refSamples = null;
@@ -13421,7 +13448,7 @@ namespace Enf.OcsFFT.App.Views
                 _refTriggerNote = null;
                 _refFs = 0;
                 _refName = null;
-                _refReadGeneration++;   // R108: an in-flight read must not resurrect a removed reference
+                RetireReferenceRead();
                 RefButton.Content = "Ref…";
                 ScopeChart.ClearLine(4);
                 ConfigHint.Text = "Reference removed.";
@@ -13434,117 +13461,119 @@ namespace Enf.OcsFFT.App.Views
             };
             if (dialog.ShowDialog(this) != true) return;
 
-            try
-            {
-                CaptureFile.CaptureHeaderInfo header = CaptureFile.ReadHeader(dialog.FileName);
-                // R108: read one largest-|sample| value per bucket, together
-                // with its actual file index, on a worker. These sparse
-                // extrema are only a preview; they are not a uniform raw
-                // trace on which a trigger search can be performed.
-                if (header.SampleCount > BigFileLazySamples)
-                {
-                    _refReadGeneration++;
-                    int generation = _refReadGeneration;
-                    string refPath = dialog.FileName;
-                    ConfigHint.Text = "Reference: reading " + System.IO.Path.GetFileName(refPath)
-                        + " (reading sparse envelope; verifying payload checksum)…";
-                    RefButton.IsEnabled = false;
-                    System.Threading.Tasks.Task.Run(delegate
-                    {
-                        double[] values = null;
-                        long[] indices = null;
-                        int envStride = 1;
-                        CaptureFile.CaptureHeaderInfo envelopeHeader = null;
-                        string error = null;
-                        try
-                        {
-                            // The envelope owns its parsed rate. The first
-                            // header only selected the sparse/full path.
-                            values = CaptureFile.LoadDecimated(refPath,
-                                _profile.ScopeMaxPointsPerRender, out envStride, out indices, out envelopeHeader);
-                        }
-                        catch (Exception ex)
-                        {
-                            values = null;
-                            indices = null;
-                            envStride = 1;
-                            error = string.IsNullOrWhiteSpace(ex.Message) ? ex.GetType().Name : ex.Message;
-                        }
-                        string failText = error;
-                        double[] landed = values;
-                        long[] landedIndices = indices;
-                        CaptureFile.CaptureHeaderInfo landedHeader = envelopeHeader;
-                        Dispatcher.BeginInvoke(new Action(delegate
-                        {
-                            if (generation != _refReadGeneration)
-                            {
-                                return;   // a newer click owns the ref slot — drop without touching its button
-                            }
-                            RefButton.IsEnabled = true;
-                            if (failText != null)
-                            {
-                                _refSamples = null;
-                                _refIndices = null;
-                                _refSeams = null;
-                                _refTriggerNote = null;
-                                _refFs = 0;
-                                _refName = null;
-                                ConfigHint.Text = "Could not load reference: " + failText;
-                                return;
-                            }
-                            _refSamples = landed;
-                            _refIndices = landedIndices;
-                            _refSeams = null;   // sparse preview cannot be fed to a trigger
-                            _refTriggerNote = null;
-                            _refFs = landedHeader.SampleRateHz;
-                            _refName = System.IO.Path.GetFileName(refPath);
-                            RefButton.Content = "Ref ×";
-                            ConfigHint.Text = "Reference: " + _refName
-                                + " (sparse largest |sample| per bucket; source indices; payload checksum verified when read; no trigger alignment)"
-                                + (_running && !_triggerMode ? " — hidden while Rolling runs" : "");
-                            if (_triggerMode || !_running)
-                            {
-                                DrawReference();
-                                DrawMath();   // R104: math shares CH1's V/div
-                            }
-                        }));
-                    });
-                    return;   // the continuation finishes the load
-                }
-                CaptureData loaded = CaptureFile.LoadBounded(dialog.FileName, BigFileLazySamples);
-                if (loaded.Samples == null) throw new InvalidDataException("Reference samples are missing.");
-                // The reference is a separate capture: snapshot ITS ledger,
-                // not the main file's, before it can be trigger-aligned.
-                int[] refSeams = CaptureGapBoundaries.ForWindow(loaded, loaded.Samples.LongLength, 0, loaded.Samples.Length);
-                _refSamples = loaded.Samples;
-                _refIndices = null;   // this reference is full-rate
-                _refSeams = refSeams;
-                _refTriggerNote = null;
-                int stride = 1;   // the full-rate reference (R19 S8-01: the law shape stays)
-                _refFs = loaded.SampleRateHz / stride;
-                _refName = System.IO.Path.GetFileName(dialog.FileName);
-            }
-            catch (Exception ex)
-            {
-                _refSamples = null;
-                _refIndices = null;
-                _refSeams = null;
-                _refTriggerNote = null;
-                _refFs = 0;
-                _refName = null;
-                ConfigHint.Text = "Could not load reference: " + ex.Message;
-                return;
-            }
+            string refPath = dialog.FileName;
+            int maxPoints = _profile.ScopeMaxPointsPerRender;
+            int generation = ++_refReadGeneration;
+            var cts = new System.Threading.CancellationTokenSource();
+            var token = cts.Token;
+            _refReadPending = true;
+            lock (_refReadCtsGate) { _refReadCts = cts; }
+            RefButton.Content = "Cancel ref";
+            RefButton.IsEnabled = true;
+            ConfigHint.Text = "Reference: reading " + System.IO.Path.GetFileName(refPath)
+                + " (verifying payload checksum)…";
 
-            RefButton.Content = "Ref ×";
-            ConfigHint.Text = "Reference: " + _refName
-                + (_triggerMode ? "" : " (drawn from t=0; switch to Triggered for trigger alignment)")
-                + (_running && !_triggerMode ? " — hidden while Rolling runs" : "");
-            if (_triggerMode || !_running)
+            System.Threading.Tasks.Task.Run(delegate
             {
-                DrawReference();
-                DrawMath();   // R104: math shares CH1's V/div — redraw on config changes
-            }
+                CaptureData loaded = null;
+                int[] refSeams = null;
+                double[] values = null;
+                long[] indices = null;
+                int envStride = 1;
+                CaptureFile.CaptureHeaderInfo envelopeHeader = null;
+                bool sparse = false;
+                bool cancelled = false;
+                string error = null;
+                try
+                {
+                    token.ThrowIfCancellationRequested();
+                    CaptureFile.CaptureHeaderInfo header = CaptureFile.ReadHeader(refPath);
+                    token.ThrowIfCancellationRequested();
+                    if (header.SampleCount > BigFileLazySamples)
+                    {
+                        sparse = true;
+                        values = CaptureFile.LoadDecimatedChecked(refPath, maxPoints, header, token,
+                            out envStride, out indices, out envelopeHeader);
+                    }
+                    else
+                    {
+                        loaded = CaptureFile.LoadBoundedChecked(refPath, BigFileLazySamples, header, token);
+                        if (loaded.Samples == null) throw new InvalidDataException("Reference samples are missing.");
+                        // The reference owns its own hole ledger, not the
+                        // main capture's, for full-rate trigger alignment.
+                        refSeams = CaptureGapBoundaries.ForWindow(loaded, loaded.Samples.LongLength, 0, loaded.Samples.Length);
+                    }
+                    token.ThrowIfCancellationRequested();
+                }
+                catch (OperationCanceledException)
+                {
+                    cancelled = true;
+                }
+                catch (Exception ex)
+                {
+                    error = string.IsNullOrWhiteSpace(ex.Message) ? ex.GetType().Name : ex.Message;
+                }
+                finally
+                {
+                    // A newer job may already own the slot. Never clear its
+                    // source, and never dispose concurrently with Cancel.
+                    lock (_refReadCtsGate)
+                    {
+                        if (object.ReferenceEquals(_refReadCts, cts)) _refReadCts = null;
+                        cts.Dispose();
+                    }
+                }
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (generation != _refReadGeneration)
+                    {
+                        return;   // a newer click owns the ref slot — drop without touching its button
+                    }
+                    _refReadPending = false;
+                    RefButton.IsEnabled = true;
+                    if (cancelled || error != null)
+                    {
+                        _refSamples = null;
+                        _refIndices = null;
+                        _refSeams = null;
+                        _refTriggerNote = null;
+                        _refFs = 0;
+                        _refName = null;
+                        RefButton.Content = "Ref…";
+                        ConfigHint.Text = cancelled ? "Reference read cancelled." : "Could not load reference: " + error;
+                        return;
+                    }
+                    if (sparse)
+                    {
+                        _refSamples = values;
+                        _refIndices = indices;
+                        _refSeams = null;   // sparse preview cannot be fed to a trigger
+                        _refTriggerNote = null;
+                        _refFs = envelopeHeader.SampleRateHz;
+                    }
+                    else
+                    {
+                        _refSamples = loaded.Samples;
+                        _refIndices = null;   // this reference is full-rate
+                        _refSeams = refSeams;
+                        _refTriggerNote = null;
+                        _refFs = loaded.SampleRateHz;
+                    }
+                    _refName = System.IO.Path.GetFileName(refPath);
+                    RefButton.Content = "Ref ×";
+                    ConfigHint.Text = sparse
+                        ? "Reference: " + _refName
+                            + " (sparse largest |sample| per bucket; source indices; payload checksum verified when read; no trigger alignment)"
+                        : "Reference: " + _refName
+                            + (_triggerMode ? "" : " (drawn from t=0; switch to Triggered for trigger alignment)");
+                    if (_running && !_triggerMode) ConfigHint.Text += " — hidden while Rolling runs";
+                    if (_triggerMode || !_running)
+                    {
+                        DrawReference();
+                        DrawMath();   // R104: math shares CH1's V/div
+                    }
+                }));
+            });
         }
 
         // ==================================================================
@@ -16138,7 +16167,7 @@ namespace Enf.OcsFFT.App.Views
             _loadedBigCount = 0;
             _loadedBigHeader = null;
             RetireFileViewJobs();   // the cleared view owns no file jobs or cached results
-            _refReadGeneration++;   // a pending reference may not resurrect after Clear
+            RetireReferenceRead();   // cancel I/O and retire any pending delivery
             _refSamples = null;
             _refIndices = null;
             _refSeams = null;
@@ -16181,7 +16210,7 @@ namespace Enf.OcsFFT.App.Views
             // serializes whatever is already inside).
             System.Threading.Interlocked.Increment(ref _drainGeneration);
             RetireFileViewJobs();   // a closed window owns no file jobs or cached results
-            _refReadGeneration++;   // a closed window owns no late reference delivery
+            RetireReferenceRead();   // a closed window owns no reference read or late delivery
             FinalizeRecording();   // stage 4.7: never lose a recording on close
             StopRunDevice();       // R115: never leak a device on close
             // R8-2 (the audit's close-path item): the close path NEVER

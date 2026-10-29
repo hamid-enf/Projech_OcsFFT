@@ -31,6 +31,7 @@ METHODS = {
     "%GO_SAMPLE%": "private void OnGoSample(object sender, RoutedEventArgs e)",
     "%APPLY_TRIGGER_WINDOW%": "private bool ApplyLazyTriggerWindow(long t, double fs, long count)",
     "%DRAW_REFERENCE%": "private void DrawReference()",
+    "%RETIRE_REFERENCE%": "private void RetireReferenceRead()",
     "%OPEN_REFERENCE%": "private void OnReferenceFile(object sender, RoutedEventArgs e)",
     "%CLEAR%": "private void OnClear(object sender, RoutedEventArgs e)",
 }
@@ -52,6 +53,24 @@ def generate():
             if method.count(old) != 1:
                 raise ValueError("expected one open-header call for the deterministic race hook")
             method = method.replace(old, "ReadHeaderForTest(dialog.FileName)", 1)
+        if marker == "%OPEN_REFERENCE%":
+            # Test-only barriers: after the real first header, before payload
+            # reading, and inside the product's CTS-disposal gate. Never
+            # inserted into the product or its public API.
+            expected = "CaptureFile.CaptureHeaderInfo header = CaptureFile.ReadHeader(refPath);"
+            replacement = "CaptureFile.CaptureHeaderInfo header = ReadHeaderForReferenceTest(refPath);\n" \
+                "                    if (BeforeReferenceRead != null) BeforeReferenceRead();"
+            if method.count(expected) != 1: raise ValueError("reference header hook anchor changed")
+            method = method.replace(expected, replacement)
+            expected = "                        cts.Dispose();"
+            replacement = "                        if (BeforeReferenceDispose != null) BeforeReferenceDispose();\n" + expected
+            if method.count(expected) != 1: raise ValueError("reference dispose hook anchor changed")
+            method = method.replace(expected, replacement)
+        if marker == "%RETIRE_REFERENCE%":
+            expected = "            lock (_refReadCtsGate)"
+            replacement = "            if (BeforeReferenceCancelLock != null) BeforeReferenceCancelLock();\n" + expected
+            if method.count(expected) != 1: raise ValueError("reference cancellation hook anchor changed")
+            method = method.replace(expected, replacement)
         if marker in ("%START_ENVELOPE%", "%RETIRE_FILE%"):
             # Test-only hooks let the race test pause *inside* the actual
             # source's lock, without replacing the locking/owner logic.

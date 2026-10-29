@@ -28251,19 +28251,21 @@ def check_r19_acquired_rate_sites():
             return "".join(ch for _kind, ch in scan_csharp(body))
         ref = extract(scope, "private void OnReferenceFile(")
         large = code(extract(ref, "if (header.SampleCount > BigFileLazySamples)"))
-        full = code(ref[ref.index("CaptureData loaded = CaptureFile.LoadBounded(dialog.FileName, BigFileLazySamples);"):])
+        sparse_landing = code(extract(ref, "if (sparse)"))
+        full = code(ref[ref.index("_refSamples = loaded.Samples;"):])
         draw = extract(scope, "private void DrawReference()")
         sparse = code(extract(draw, "if (_refIndices != null)"))
         def ordered(body, *tokens):
             pos = [body.find(token) for token in tokens]
             return min(pos) >= 0 and pos == sorted(pos)
-        if not ordered(large, "CaptureFile.LoadDecimated(refPath,", "_refIndices = landedIndices;",
-                       "_refFs = landedHeader.SampleRateHz;"):
+        if ("CaptureFile.LoadDecimatedChecked(refPath, maxPoints, header, token," not in large
+                or not ordered(sparse_landing, "_refIndices = indices;", "_refFs = envelopeHeader.SampleRateHz;")):
             problems.append("R19 sparse reference must retain source indices and the envelope's own source rate")
         if not ordered(sparse, "xs[i] = _refIndices[i] / _refFs;", "ScopeChart.SetParametricData(4, xs, ys);"):
             problems.append("R19 sparse reference must draw source index / source rate")
-        if not ordered(full, "_refSamples = loaded.Samples;", "_refIndices = null;", "int stride = 1;",
-                       "_refFs = loaded.SampleRateHz / stride;"):
+        if ("CaptureFile.LoadBoundedChecked(" not in ref
+                or not ordered(full, "_refSamples = loaded.Samples;", "_refIndices = null;",
+                               "_refFs = loaded.SampleRateHz;")):
             problems.append("R19 full reference must use the loaded capture's full-rate grid")
     except Exception as ex:
         problems.append("R19 reference extraction failed: %r" % ex)
@@ -37229,7 +37231,7 @@ def check_r108_deepview_scriptlab():
                 'preview: 1 of every " + stride + " (aliased)',
                 '_deepEnvGeneration',
                 'envelope unavailable: " + _deepEnvFailMessage + "; unverified preview stays',
-                '_refReadGeneration++;   // R108: an in-flight read must not resurrect a removed reference'):
+                'private void RetireReferenceRead()'):
         if pin not in ow_c:
             problems.append("the R108 deep view lost a piece (missing %r)" % pin)
     if 'CaptureFile.LoadDecimated(_loadedBigPath,' in ow_c:
@@ -37257,21 +37259,22 @@ def check_r108_deepview_scriptlab():
         if ("verifying payload checksum" not in pending or "checksum-verified" in pending
                 or "checksum verified when read" in pending):
             problems.append("R108 reference must describe checksum verification as pending")
-        if not ordered(reference, "values = CaptureFile.LoadDecimated(refPath,",
-                       "if (generation != _refReadGeneration)", "return;   // a newer click",
-                       "RefButton.IsEnabled = true;", "_refSamples = landed;",
-                       "_refIndices = landedIndices;", "_refFs = landedHeader.SampleRateHz;"):
+        delivery = reference[reference.index("if (generation != _refReadGeneration)"):]
+        if ("values = CaptureFile.LoadDecimatedChecked(refPath," not in reference
+                or not ordered(delivery, "if (generation != _refReadGeneration)", "return;   // a newer click",
+                               "RefButton.IsEnabled = true;", "_refSamples = values;",
+                               "_refIndices = indices;", "_refFs = envelopeHeader.SampleRateHz;")):
             problems.append("R108 reference must guard delivery before installing source indices and the envelope rate")
-        for token in ("RefButton.IsEnabled = false;", "source indices; payload checksum verified when read; no trigger alignment"):
+        for token in ("RefButton.Content = \"Cancel ref\";", "source indices; payload checksum verified when read; no trigger alignment"):
             if token not in reference: problems.append("R108 reference label/worker missing: " + token)
         draw_call = "ScopeChart.SetParametricData(4, xs, ys);"
         if (not ordered(sparse, "_refIndices.Length != _refSamples.Length", "xs[i] = _refIndices[i] / _refFs;", draw_call)
                 or sparse.find("return;", sparse.find(draw_call) + len(draw_call)) < 0
                 or "BuildFileTrigger" in sparse):
             problems.append("R108 sparse reference must draw at true indices without searching a uniform trigger")
-        if not ordered(clear, "_refReadGeneration++;", "_refSamples = null;", "_refIndices = null;", "RefButton.IsEnabled = true;"):
+        if not ordered(clear, "RetireReferenceRead();", "_refSamples = null;", "_refIndices = null;", "RefButton.IsEnabled = true;"):
             problems.append("R108 Clear must retire the reference read and re-enable its button")
-        if "_refReadGeneration++;" not in close:
+        if "RetireReferenceRead();" not in close:
             problems.append("R108 close must retire the reference read")
     except Exception as ex:
         problems.append("R108 reference extraction failed: %r" % ex)
@@ -44090,7 +44093,7 @@ def check_file_trigger_seam_wiring():
             problems.append("full and lazy Go windows must retain their source index")
         reference_raw = extract(scope, "private void OnReferenceFile(")
         reference = code(reference_raw)
-        if not ordered(reference, "CaptureData loaded = CaptureFile.LoadBounded(",
+        if not ordered(reference, "loaded = CaptureFile.LoadBoundedChecked(",
                        "CaptureGapBoundaries.ForWindow(loaded, loaded.Samples.LongLength, 0, loaded.Samples.Length)",
                        "_refSamples = loaded.Samples;", "_refSeams = refSeams;"):
             problems.append("full reference must snapshot its own validated seam ledger before publication")
@@ -44112,9 +44115,9 @@ def check_file_trigger_seam_wiring():
         reference_refusal = code(extract(reference_draw_raw, "if (_refTriggerNote != null)"))
         if not ordered(reference_refusal, "ScopeChart.ClearLine(4);", "ConfigHint.Text =", "return;"):
             problems.append("refused reference alignment must clear its line and report why")
-        sparse_landing = reference[reference.find("_refSamples = landed;"):]
-        if not ordered(sparse_landing, "_refSamples = landed;", "_refIndices = landedIndices;",
-                       "_refSeams = null;", "_refTriggerNote = null;", "_refFs = landedHeader.SampleRateHz;"):
+        sparse_landing = reference[reference.find("_refSamples = values;"):]
+        if not ordered(sparse_landing, "_refSamples = values;", "_refIndices = indices;",
+                       "_refSeams = null;", "_refTriggerNote = null;", "_refFs = envelopeHeader.SampleRateHz;"):
             problems.append("sparse reference delivery must retire full-rate seams and warnings")
         if "_refTriggerNote == null" not in full or "_refTriggerNote == null" not in go:
             problems.append("full display and Go must preserve a reference refusal")
@@ -44134,7 +44137,7 @@ def check_file_trigger_seam_wiring():
             problems.append("the bounded full reference reader must refuse before allocating samples")
         if ("info = ReadHeaderStream(stream);" not in envelope
                 or "out indices, out envelopeHeader" not in reference
-                or "_refFs = loaded.SampleRateHz / stride;" not in reference):
+                or "_refFs = loaded.SampleRateHz;" not in reference):
             problems.append("reference rates must come from the full or envelope read's own metadata")
         opening = method(scope, "private void OnOpenCapture(")
         if opening.count("_refTriggerNote != null") < 2:
@@ -44360,6 +44363,103 @@ CHECKS.append(("Lazy capture same-handle reads, owner changes and cancellation (
                check_capture_snapshot_wiring))
 
 
+
+def check_reference_lifecycle_wiring():
+    """Selected checked reference/cancellation wiring; not WPF or identity proof."""
+    import importlib.util
+    problems = []
+    try:
+        path = os.path.join(ROOT, "tools", "CaptureGapProbe", "check_scope_stub.py")
+        spec = importlib.util.spec_from_file_location("reference_extract", path)
+        mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+        def read(*parts): return read_text(os.path.join(*parts)).decode("utf-8-sig")
+        def code(body): return "".join(ch for _kind, ch in scan_csharp(body))
+        def method(src, signature): return code(mod.extract_method(src, signature))
+        def ordered(body, *tokens):
+            position = 0
+            for token in tokens:
+                position = body.find(token, position)
+                if position < 0: return False
+                position += len(token)
+            return True
+        src = os.path.join(SOLUTION, "src")
+        capture = read(src, "OcsFFT.Core", "Capture", "CaptureFile.cs")
+        scope = read(src, "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")
+        full = method(capture, "private static CaptureData LoadCore(")
+        if not ordered(full, "token.ThrowIfCancellationRequested();", "using (Stream stream = open == null",
+                "ReadFill(stream, lead, 0, headerOffset, token)", "ReadFill(stream, headerBytes, 0, headerLength, token)",
+                "RequireExpectedHeader(expected, new CaptureHeaderInfo", "ParseCaptureHeader(headerJson)",
+                "if (countToRead > maxSamples)", "token.ThrowIfCancellationRequested();",
+                "double[] samples = new double[countToRead];", "while (done < bytesToRead)",
+                "ReadFill(stream, chunk, 0, take, token)", "token.ThrowIfCancellationRequested();",
+                "hash.ToString(", "return loaded;"):
+            problems.append("bounded full reader must check cancellation, observed owner, bound and checksum in order")
+        if full.count("open()") != 1 or "ObservedFileLength = headerOffset + (long)headerLength + payloadLength" not in full:
+            problems.append("full reader must read one opened stream and compare its observed length")
+        checked = method(capture, "public static CaptureData LoadBoundedChecked(")
+        if not ordered(checked, "if (maxSamples < 0 || maxSamples > MaxSamples)", "if (expected == null)",
+                       "return LoadCore(path, false, maxSamples, expected, token);"):
+            problems.append("checked bounded API must require and forward the observed owner and token")
+        retire = method(scope, "private void RetireReferenceRead()")
+        if not ordered(retire, "_refReadGeneration++;", "_refReadPending = false;", "lock (_refReadCtsGate)",
+                "var old = _refReadCts;", "_refReadCts = null;", "if (old != null) old.Cancel();") or "old.Dispose()" in retire:
+            problems.append("reference retirement must unown and cancel under the shared gate without disposing")
+        reference_raw = mod.extract_method(scope, "private void OnReferenceFile(")
+        reference = code(reference_raw)
+        launch = reference.find("System.Threading.Tasks.Task.Run(")
+        if launch < 0:
+            problems.append("reference reads must run on a worker")
+            pending, worker = reference, ""
+        else:
+            pending, worker = reference[:launch], reference[launch:]
+        if ("CaptureFile.ReadHeader(" in pending or "CaptureFile.LoadBounded" in pending
+                or "CaptureFile.LoadDecimated" in pending
+                or "RefButton.Content = \"Cancel ref\";" not in reference_raw[:reference_raw.find("System.Threading.Tasks.Task.Run(")]
+                or "RefButton.IsEnabled = true;" not in pending
+                or "if (_refReadPending)" not in pending or "RetireReferenceRead();" not in pending):
+            problems.append("pending reference must do no file I/O on UI and expose the active cancel button")
+        if not ordered(worker, "token.ThrowIfCancellationRequested();", "CaptureFile.ReadHeader(refPath)",
+                "token.ThrowIfCancellationRequested();", "if (header.SampleCount > BigFileLazySamples)",
+                "CaptureFile.LoadDecimatedChecked(refPath, maxPoints, header, token,",
+                "CaptureFile.LoadBoundedChecked(refPath, BigFileLazySamples, header, token)",
+                "CaptureGapBoundaries.ForWindow(loaded,", "finally", "lock (_refReadCtsGate)",
+                "if (object.ReferenceEquals(_refReadCts, cts)) _refReadCts = null;", "cts.Dispose();",
+                "Dispatcher.BeginInvoke(", "if (generation != _refReadGeneration)", "_refReadPending = false;"):
+            problems.append("reference worker must pin both readers, dispose under the gate and guard delivery")
+        delivery = worker[worker.find("Dispatcher.BeginInvoke("):]
+        if not ordered(delivery, "if (generation != _refReadGeneration)", "return;", "_refReadPending = false;",
+                "if (cancelled || error != null)", "_refSamples = values;", "_refIndices = indices;",
+                "_refFs = envelopeHeader.SampleRateHz;", "_refSamples = loaded.Samples;", "_refSeams = refSeams;",
+                "_refFs = loaded.SampleRateHz;"):
+            problems.append("stale delivery must not publish and each reference must retain its own rate/ledger")
+        for sig in ("private void OnClear(", "private void OnWindowClosed("):
+            if "RetireReferenceRead();" not in method(scope, sig):
+                problems.append("Clear and close must both actively retire reference I/O: " + sig)
+        tests = read(src, "OcsFFT.Core", "SelfTest", "ReferenceLifecycleIntegrityTests.cs")
+        fake = read(ROOT, "tools", "LazyCaptureProbe", "ScopeChecks.template")
+        registry = read(src, "OcsFFT.Core", "SelfTest", "SelfTest.cs")
+        runner = read(ROOT, "tools", "ReferenceLifecycleProbe", "Program.cs")
+        oracle = read(ROOT, "tools", "ReferenceLifecycleProbe", "check_reference_oracle.py")
+        if "ReferenceLifecycleIntegrityTests.Run" not in registry:
+            problems.append("reference Core pins must be registered")
+        for i in (54, 55, 56):
+            if "CAP-D%d:" % i not in tests: problems.append("reference Core pin missing D%d" % i)
+        for i in (57, 58, 59, 60, 61):
+            if "CAP-D%d:" % i not in fake: problems.append("reference fake pin missing D%d" % i)
+        for pin in ("coreMinimum = { 9, 6, 5, 0, 0, 0, 0, 0 }", "uiMinimum = { 0, 0, 0, 4, 4, 4, 3, 6 }",
+                    "corePins[i] >= coreMinimum[i]", "ui >= uiMinimum[i]", "result.Failed == 0", "CAP-D54..D61 PASS"):
+            if pin not in runner: problems.append("reference runner minimum/section gate missing " + pin)
+        for pin in ("def fnv(", "def make_file(", "struct.pack(", '"--oracle"', "3000"):
+            if pin not in oracle: problems.append("independent reference oracle missing " + pin)
+    except Exception as ex:
+        problems.append("reference lifecycle static check failed: %r" % ex)
+    return problems
+
+
+CHECKS.append(("Reference cooperative cancellation and checked owner wiring (static only)",
+               check_reference_lifecycle_wiring))
+
+
 def check_capture_static_guard_probes():
     test = os.path.join(ROOT, "tools", "CaptureSnapshotProbe", "test_static_guards.py")
     try:
@@ -44373,6 +44473,20 @@ def check_capture_static_guard_probes():
 
 
 CHECKS.append(("Capture reader historical static guard regression probes", check_capture_static_guard_probes))
+
+
+def check_reference_static_guard_probes():
+    test = os.path.join(ROOT, "tools", "ReferenceLifecycleProbe", "test_static_guards.py")
+    try:
+        result = subprocess.run([sys.executable, test], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        return ["reference static-guard probes could not run: %s" % ex]
+    if result.returncode != 0 or "REFERENCE STATIC GUARD PROBES PASS: 17/17" not in result.stdout:
+        return ["reference static-guard probes failed: " + (result.stdout + result.stderr)[-1500:]]
+    return []
+
+
+CHECKS.append(("Reference lifecycle static guard regression probes", check_reference_static_guard_probes))
 
 
 def main():

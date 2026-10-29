@@ -346,6 +346,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Capture trigger seam integrity", FileTriggerIntegrityTests.Run);
             RunCase("Capture reference read integrity", ReferenceReadIntegrityTests.Run);
             RunCase("Capture snapshot read integrity", CaptureSnapshotIntegrityTests.Run);
+            RunCase("Reference lifecycle read integrity", ReferenceLifecycleIntegrityTests.Run);
             RunCase("CAP-R1 replay integrity", FileReplayIntegrityTests.Run);
             RunCase("CAP-A1 direct analysis integrity", AnalysisCaptureIntegrityTests.Run);
             RunCase("CAP-M1 MSO file integrity", MsoFileIntegrityTests.Run);

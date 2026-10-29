@@ -461,9 +461,42 @@ namespace Enf.OcsFFT.Core.Capture
             return LoadCore(path, false, maxSamples);
         }
 
-        private static CaptureData LoadCore(string path, bool recover, long maxSamples)
+        /// <summary>Bounded full-rate read with cooperative cancellation.
+        /// Cancellation is checked between reads; a blocked OS read is not
+        /// interrupted, and a writable file is not an immutable snapshot.</summary>
+        public static CaptureData LoadBounded(string path, long maxSamples, CancellationToken token)
+        {
+            if (maxSamples < 0 || maxSamples > MaxSamples) throw new ArgumentOutOfRangeException("maxSamples");
+            return LoadCore(path, false, maxSamples, null, token);
+        }
+
+        /// <summary>As LoadBounded, refusing an observable header/length
+        /// change since the earlier header-only open. This is not an
+        /// authenticated identity or a lock against in-place payload edits.</summary>
+        public static CaptureData LoadBoundedChecked(string path, long maxSamples, CaptureHeaderInfo expected,
+            CancellationToken token)
+        {
+            if (maxSamples < 0 || maxSamples > MaxSamples) throw new ArgumentOutOfRangeException("maxSamples");
+            if (expected == null) throw new ArgumentNullException("expected");
+            return LoadCore(path, false, maxSamples, expected, token);
+        }
+
+        // Deterministic stream seam for Core tests; the public path always
+        // opens an ordinary shared FileStream and no product hook is exposed.
+        internal static CaptureData LoadBoundedSnapshot(Func<Stream> open, long maxSamples,
+            CaptureHeaderInfo expected, CancellationToken token)
+        {
+            if (open == null) throw new ArgumentNullException("open");
+            if (maxSamples < 0 || maxSamples > MaxSamples) throw new ArgumentOutOfRangeException("maxSamples");
+            if (expected == null) throw new ArgumentNullException("expected");
+            return LoadCore("capture-stream", false, maxSamples, expected, token, open);
+        }
+
+        private static CaptureData LoadCore(string path, bool recover, long maxSamples,
+            CaptureHeaderInfo expected = null, CancellationToken token = default(CancellationToken), Func<Stream> open = null)
         {
             if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
+            token.ThrowIfCancellationRequested();
             // R82 (S17a-03, his V2 audit): HEADER FIRST, then the streamed
             // payload. The old law read the WHOLE file before validating
             // anything (a mis-selected multi-GB file paid its whole length
@@ -478,8 +511,10 @@ namespace Enf.OcsFFT.Core.Capture
             // keeps its law: FileShare.Read | FileShare.Write — a live
             // recorder coexists with the reader; a short read is the honest
             // torn-write refusal, never a silent partial capture.
-            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
-                FileShare.Read | FileShare.Write, 1 << 16))
+            using (Stream stream = open == null
+                ? (Stream)new FileStream(path, FileMode.Open, FileAccess.Read,
+                    FileShare.Read | FileShare.Write, 1 << 16)
+                : open())
             {
                 // Layout: [7-byte magic][4-byte header length][JSON][payload].
                 // The magic "ENFCAP1" is SEVEN bytes -- every offset below is
@@ -491,7 +526,7 @@ namespace Enf.OcsFFT.Core.Capture
 
                 if (stream.Length < headerOffset) throw Corrupt("file too small for header");
                 byte[] lead = new byte[headerOffset];
-                if (ReadFill(stream, lead, 0, headerOffset) != headerOffset)
+                if (ReadFill(stream, lead, 0, headerOffset, token) != headerOffset)
                 {
                     throw Corrupt("file too small for header");
                 }
@@ -511,10 +546,16 @@ namespace Enf.OcsFFT.Core.Capture
                     throw Corrupt("file too small for its header");
 
                 byte[] headerBytes = new byte[headerLength];
-                if (ReadFill(stream, headerBytes, 0, headerLength) != headerLength)
+                if (ReadFill(stream, headerBytes, 0, headerLength, token) != headerLength)
                 {
                     throw Corrupt("file changed size while reading: the header slot truncated");
                 }
+                token.ThrowIfCancellationRequested();
+                if (expected != null)
+                    RequireExpectedHeader(expected, new CaptureHeaderInfo {
+                        DeclaredHeaderBytes = headerBytes,
+                        ObservedFileLength = headerOffset + (long)headerLength + payloadLength
+                    });
                 string headerJson = new UTF8Encoding(false).GetString(headerBytes, 0, headerLength);
                 object parsed = ParseCaptureHeader(headerJson);
                 var header = parsed as IDictionary<string, object>;
@@ -583,6 +624,7 @@ namespace Enf.OcsFFT.Core.Capture
                 // recovered path skips the hash HONESTLY: the placeholder
                 // checksum covers zero bytes and verifies nothing (the
                 // Recovered flag says so).
+                token.ThrowIfCancellationRequested();
                 double[] samples = new double[countToRead];
                 long bytesToRead = countToRead * 8;
                 ulong hash = 0xcbf29ce484222325UL;
@@ -590,8 +632,9 @@ namespace Enf.OcsFFT.Core.Capture
                 long done = 0;
                 while (done < bytesToRead)
                 {
+                    token.ThrowIfCancellationRequested();
                     int take = (int)Math.Min(chunk.Length, bytesToRead - done);
-                    if (ReadFill(stream, chunk, 0, take) != take)
+                    if (ReadFill(stream, chunk, 0, take, token) != take)
                     {
                         throw Corrupt("payload shorter than the header's claim — torn write (header says "
                             + storedCount + " samples, the stream ended early)");
@@ -608,6 +651,7 @@ namespace Enf.OcsFFT.Core.Capture
                     Buffer.BlockCopy(chunk, 0, samples, (int)done, take);
                     done += take;
                 }
+                token.ThrowIfCancellationRequested();
                 if (!recovered
                     && hash.ToString("X16", CultureInfo.InvariantCulture) != storedChecksum.ToUpperInvariant())
                 {
@@ -653,6 +697,7 @@ namespace Enf.OcsFFT.Core.Capture
                 loaded.Gaps = ParseGaps(loaded.SourceParams, storedCount, out gapTotal, out gapTrunc);
                 loaded.GapsTotalMissing = gapTotal;
                 loaded.GapsTruncated = gapTrunc;
+                token.ThrowIfCancellationRequested();
                 return loaded;
             }
         }

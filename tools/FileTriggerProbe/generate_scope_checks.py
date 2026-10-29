@@ -25,6 +25,7 @@ METHODS = {
     "%LAZY_PROGRESS%": "private string LazyScanProgressLine(",
     "%APPLY_WINDOW%": "private bool ApplyLazyTriggerWindow(",
     "%GO%": "private void OnGoSample(",
+    "%RETIRE_REFERENCE%": "private void RetireReferenceRead()",
     "%OPEN_REFERENCE%": "private void OnReferenceFile(",
     "%DRAW_REFERENCE%": "private void DrawReference()",
     "%CLEAR%": "private void OnClear(object sender, RoutedEventArgs e)",
