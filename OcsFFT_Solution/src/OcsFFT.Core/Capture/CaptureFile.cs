@@ -36,6 +36,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Threading;
 
 namespace Enf.OcsFFT.Core.Capture
 {
@@ -515,7 +516,7 @@ namespace Enf.OcsFFT.Core.Capture
                     throw Corrupt("file changed size while reading: the header slot truncated");
                 }
                 string headerJson = new UTF8Encoding(false).GetString(headerBytes, 0, headerLength);
-                object parsed = Json.Read(headerJson);
+                object parsed = ParseCaptureHeader(headerJson);
                 var header = parsed as IDictionary<string, object>;
                 if (header == null) throw Corrupt("header is not a JSON object");
 
@@ -688,6 +689,12 @@ namespace Enf.OcsFFT.Core.Capture
             /// but verifies NOTHING itself (its own law stands).</summary>
             public string ChecksumFn = "";
             public string PayloadChecksumHex = "";
+
+            // The original serialized JSON and length are an observable
+            // change detector, NOT an authenticated identity or content
+            // checksum. Internal bytes never escape to callers.
+            internal byte[] DeclaredHeaderBytes;
+            internal long ObservedFileLength;
         }
 
         /// <summary>
@@ -698,111 +705,167 @@ namespace Enf.OcsFFT.Core.Capture
         public static CaptureHeaderInfo ReadHeader(string path)
         {
             if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
-            // R33c: the reading half — a live recording stays readable
-            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Write, 1 << 16))
-            {
-                int leadLength = Magic.Length + 4;
-                byte[] lead = new byte[leadLength];
-                if (ReadFill(stream, lead, 0, leadLength) != leadLength)
-                    throw Corrupt("file too small for header");
-                for (int i = 0; i < Magic.Length; i++)
-                {
-                    if (lead[i] != (byte)Magic[i]) throw Corrupt("bad magic");
-                }
-                int headerLength = BitConverter.ToInt32(lead, Magic.Length);
-                if (headerLength <= 0 || headerLength > 1024 * 1024)
-                    throw Corrupt("implausible header length: " + headerLength);
-
-                long payloadOffset = leadLength + (long)headerLength;
-                long payloadLength = stream.Length - payloadOffset;
-                if (payloadLength < 0)
-                    throw Corrupt("file too small for its header");
-                byte[] headerBytes = new byte[headerLength];
-                if (ReadFill(stream, headerBytes, 0, headerLength) != headerLength)
-                    throw Corrupt("file changed size while reading: the header slot truncated");
-                string headerJson = new UTF8Encoding(false).GetString(headerBytes);
-                object parsed = Json.Read(headerJson);
-                var header = parsed as IDictionary<string, object>;
-                if (header == null) throw Corrupt("header is not a JSON object");
-
-                int version = Dicts.AsInt(header, "schema_version", 0);
-                if (version != SchemaVersion)
-                    throw new InvalidDataException("Unsupported .enfcap schema version: " + version + ".");
-                bool interruptedFlag = ReadInterruptedFlag(header);
-
-                // R21/V2 S3-01: the header is the truth (see Load) — a
-                // trailing post-checkpoint tail is tolerated and flagged,
-                // a payload shorter than the claim is a torn write.
-                long storedCount = Dicts.AsLong(header, "sample_count", -1);
-                if (storedCount < 0 || storedCount > MaxSamples)
-                    throw Corrupt("sample count outside the format's range: " + storedCount);
-                if (payloadLength < storedCount * 8)
-                    throw Corrupt("payload shorter than the header's claim — torn write");
-
-                double sampleRate = Dicts.AsDouble(header, "sample_rate", 0);
-                // R66 (S7-07 — the finite gate): the old '<= 0' waved NaN
-                // (every comparison with NaN is false) and +Inf through —
-                // and BOTH are parser-reachable: the house deserializer
-                // round-trips the legacy NaN/Infinity literals as exact
-                // doubles (the R47 JN twin — the writer never emits them,
-                // the reader still accepts them) and '1e999' overflows to
-                // +Inf. The lazy open then built -pre/rate and count/rate
-                // into the chart's own coordinates (Inf collapses the axis
-                // to zero width; NaN poisons the VisibleRange itself). The
-                // gate is finite now — the same law Save's own
-                // NumericGuard.PositiveFinite rides (both directions of
-                // the file's rate, one verdict).
-                if (!(sampleRate > 0) || double.IsInfinity(sampleRate))
-                    throw Corrupt("missing or invalid sample_rate");
-
-                // R27/V2 S6-01: the hole ledger rides the header-only open
-                // too (the big-file path sees the seams without reading
-                // the payload) — the same parse, the same validation.
-                long gapTotal;
-                bool gapTrunc;
-                CaptureGap[] gaps = ParseGaps(
-                    ReadSourceParams(header), storedCount, out gapTotal, out gapTrunc);
-                return new CaptureHeaderInfo
-                {
-                    SampleRateHz = sampleRate,
-                    SampleCount = storedCount,
-                    SourceType = Dicts.AsString(header, "source_type", ""),
-                    PayloadOffset = payloadOffset,
-                    ChecksumFn = Dicts.AsString(header, "checksum_fn", ""),
-                    PayloadChecksumHex = Dicts.AsString(header, "payload_checksum", ""),
-                    Interrupted = payloadLength > storedCount * 8 || interruptedFlag,
-                    Gaps = gaps,
-                    GapsTotalMissing = gapTotal,
-                    GapsTruncated = gapTrunc
-                };
-            }
+            using (var stream = OpenSharedRead(path)) return ReadHeaderStream(stream);
         }
 
-        /// <summary>
-        /// Read a contiguous slice of samples straight from disk (visible-
-        /// range loading). start beyond the capture returns an empty array;
-        /// count is clamped to what is available.
-        /// </summary>
+        // All lazy payload readers parse the header from the very same open
+        // handle they use for the data. This narrows path-replacement races;
+        // FileShare.Write and a mutable file still permit in-place changes.
+        private static FileStream OpenSharedRead(string path)
+        {
+            // Allow an atomic path replacement while a scan owns this
+            // handle. Reads remain on the already-open file; in-place
+            // writes are still permitted and are not an immutable snapshot.
+            return new FileStream(path, FileMode.Open, FileAccess.Read,
+                FileShare.Read | FileShare.Write | FileShare.Delete, 1 << 16);
+        }
+
+        internal static CaptureHeaderInfo ReadHeaderStream(Stream stream)
+        {
+            if (stream == null) throw new ArgumentNullException("stream");
+            if (!stream.CanRead || !stream.CanSeek) throw new ArgumentException("A readable, seekable capture stream is required.", "stream");
+            stream.Seek(0, SeekOrigin.Begin);
+            int leadLength = Magic.Length + 4;
+            byte[] lead = new byte[leadLength];
+            if (ReadFill(stream, lead, 0, leadLength) != leadLength)
+                throw Corrupt("file too small for header");
+            for (int i = 0; i < Magic.Length; i++)
+            {
+                if (lead[i] != (byte)Magic[i]) throw Corrupt("bad magic");
+            }
+            int headerLength = BitConverter.ToInt32(lead, Magic.Length);
+            if (headerLength <= 0 || headerLength > 1024 * 1024)
+                throw Corrupt("implausible header length: " + headerLength);
+
+            long payloadOffset = leadLength + (long)headerLength;
+            long payloadLength = stream.Length - payloadOffset;
+            if (payloadLength < 0)
+                throw Corrupt("file too small for its header");
+            byte[] headerBytes = new byte[headerLength];
+            if (ReadFill(stream, headerBytes, 0, headerLength) != headerLength)
+                throw Corrupt("file changed size while reading: the header slot truncated");
+            string headerJson = new UTF8Encoding(false).GetString(headerBytes);
+            object parsed = ParseCaptureHeader(headerJson);
+            var header = parsed as IDictionary<string, object>;
+            if (header == null) throw Corrupt("header is not a JSON object");
+
+            int version = Dicts.AsInt(header, "schema_version", 0);
+            if (version != SchemaVersion)
+                throw new InvalidDataException("Unsupported .enfcap schema version: " + version + ".");
+            bool interruptedFlag = ReadInterruptedFlag(header);
+
+            // R21/V2 S3-01: the header is the truth (see Load) — a
+            // trailing post-checkpoint tail is tolerated and flagged,
+            // a payload shorter than the claim is a torn write.
+            long storedCount = Dicts.AsLong(header, "sample_count", -1);
+            if (storedCount < 0 || storedCount > MaxSamples)
+                throw Corrupt("sample count outside the format's range: " + storedCount);
+            if (payloadLength < storedCount * 8)
+                throw Corrupt("payload shorter than the header's claim — torn write");
+
+            double sampleRate = Dicts.AsDouble(header, "sample_rate", 0);
+            // R66 (S7-07 — the finite gate): the old '<= 0' waved NaN
+            // (every comparison with NaN is false) and +Inf through —
+            // and BOTH are parser-reachable: the house deserializer
+            // round-trips the legacy NaN/Infinity literals as exact
+            // doubles (the R47 JN twin — the writer never emits them,
+            // the reader still accepts them) and '1e999' overflows to
+            // +Inf. The lazy open then built -pre/rate and count/rate
+            // into the chart's own coordinates (Inf collapses the axis
+            // to zero width; NaN poisons the VisibleRange itself). The
+            // gate is finite now — the same law Save's own
+            // NumericGuard.PositiveFinite rides (both directions of
+            // the file's rate, one verdict).
+            if (!(sampleRate > 0) || double.IsInfinity(sampleRate))
+                throw Corrupt("missing or invalid sample_rate");
+
+            // R27/V2 S6-01: the hole ledger rides the header-only open
+            // too (the big-file path sees the seams without reading
+            // the payload) — the same parse, the same validation.
+            long gapTotal;
+            bool gapTrunc;
+            CaptureGap[] gaps = ParseGaps(
+                ReadSourceParams(header), storedCount, out gapTotal, out gapTrunc);
+            return new CaptureHeaderInfo
+            {
+                SampleRateHz = sampleRate,
+                SampleCount = storedCount,
+                SourceType = Dicts.AsString(header, "source_type", ""),
+                PayloadOffset = payloadOffset,
+                ChecksumFn = Dicts.AsString(header, "checksum_fn", ""),
+                PayloadChecksumHex = Dicts.AsString(header, "payload_checksum", ""),
+                Interrupted = payloadLength > storedCount * 8 || interruptedFlag,
+                Gaps = gaps,
+                GapsTotalMissing = gapTotal,
+                GapsTruncated = gapTrunc,
+                DeclaredHeaderBytes = headerBytes,
+                ObservedFileLength = payloadOffset + payloadLength
+            };
+        }
+
+        // A byte-for-byte header and length comparison catches changes that
+        // are visible at reopen. It does not authenticate the header, detect
+        // a same-header in-place payload edit, or establish an atomic file.
+        private static void RequireExpectedHeader(CaptureHeaderInfo expected, CaptureHeaderInfo actual)
+        {
+            if (expected == null) throw new ArgumentNullException("expected");
+            byte[] a = expected.DeclaredHeaderBytes, b = actual.DeclaredHeaderBytes;
+            if (a == null || b == null || expected.ObservedFileLength != actual.ObservedFileLength || a.Length != b.Length)
+                throw new InvalidDataException("Capture header changed since open; reopen the file.");
+            for (int i = 0; i < a.Length; i++)
+                if (a[i] != b[i])
+                    throw new InvalidDataException("Capture header changed since open; reopen the file.");
+        }
+
+        /// <summary>Read a contiguous, checksum-unverified slice. Header
+        /// and payload come from the same open stream; start beyond the
+        /// claim returns empty and count is clamped to the declared tail.</summary>
         public static double[] LoadRange(string path, long start, long count)
         {
             if (start < 0) throw new ArgumentOutOfRangeException("start");
             if (count < 0) throw new ArgumentOutOfRangeException("count");
-            CaptureHeaderInfo info = ReadHeader(path);
-            if (start >= info.SampleCount || count == 0) return new double[0];
-            if (count > info.SampleCount - start) count = info.SampleCount - start;
+            if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
+            return LoadRangeSnapshot(delegate { return OpenSharedRead(path); }, start, count, null);
+        }
 
-            // R33c: the reading half — a live recording stays readable
-            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Write, 1 << 16))
+        /// <summary>As LoadRange, but refuse an observable header or length
+        /// change since the supplied header-only open. This does not verify
+        /// the payload checksum or rule out same-header edits.</summary>
+        public static double[] LoadRangeChecked(string path, long start, long count, CaptureHeaderInfo expected)
+        {
+            if (start < 0) throw new ArgumentOutOfRangeException("start");
+            if (count < 0) throw new ArgumentOutOfRangeException("count");
+            if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
+            if (expected == null) throw new ArgumentNullException("expected");
+            return LoadRangeSnapshot(delegate { return OpenSharedRead(path); }, start, count, expected);
+        }
+
+        internal static double[] LoadRangeSnapshot(Func<Stream> open, long start, long count, CaptureHeaderInfo expected)
+        {
+            if (open == null) throw new ArgumentNullException("open");
+            if (start < 0) throw new ArgumentOutOfRangeException("start");
+            if (count < 0) throw new ArgumentOutOfRangeException("count");
+            using (Stream stream = open())
             {
-                stream.Seek(info.PayloadOffset + start * 8, SeekOrigin.Begin);
-                return ReadRangeSamples(stream, (int)count);
+                CaptureHeaderInfo info = ReadHeaderStream(stream);
+                if (expected != null) RequireExpectedHeader(expected, info);
+                return ReadRangeSnapshot(stream, info, start, count);
             }
         }
 
+        private static double[] ReadRangeSnapshot(Stream stream, CaptureHeaderInfo info, long start, long count)
+        {
+            if (start < 0) throw new ArgumentOutOfRangeException("start");
+            if (count < 0) throw new ArgumentOutOfRangeException("count");
+            if (start >= info.SampleCount || count == 0) return new double[0];
+            if (count > info.SampleCount - start) count = info.SampleCount - start;
+            stream.Seek(info.PayloadOffset + start * 8, SeekOrigin.Begin);
+            return ReadRangeSamples(stream, (int)count);
+        }
+
         // The stream is already positioned at the requested payload. A file
-        // shared with a recorder can shrink after ReadHeader; absent bytes
-        // must not become zero-valued samples. This is still a partial read,
-        // not a verification of the file's checksum or identity.
+        // shared with a recorder can shrink; absent bytes are never zero-fill.
+        // This partial read does not verify the payload checksum or identity.
         internal static double[] ReadRangeSamples(Stream stream, int count)
         {
             if (stream == null) throw new ArgumentNullException("stream");
@@ -813,124 +876,181 @@ namespace Enf.OcsFFT.Core.Capture
             return FromLittleEndianBytes(payload, count);
         }
 
-        /// <summary>
-        /// R108 (S17a-04): the deep view's INSTANT PLACEHOLDER — the old
-        /// strided shape, renamed and documented by its honesty: 1 of
-        /// every stride at the bucket START (ALIASING — a spike between
-        /// grid samples is invisible) and UNVERIFIED (bounded reads
-        /// only; the payload checksum is Load's job or the envelope's).
-        /// The R22 law keeps it alive: the UI thread never walks the
-        /// payload. stride == 1 returns everything.
-        /// </summary>
+        /// <summary>One open, thread-confined reader for a series of partial
+        /// ranges, such as a lazy trigger scan. ReadRange does not verify the
+        /// payload hash; Dispose closes the stream. It is not an immutable
+        /// snapshot against in-place writes to a shared file.</summary>
+        public sealed class CaptureRangeReader : IDisposable
+        {
+            private Stream _stream;
+            private readonly CaptureHeaderInfo _header;
+            internal CaptureRangeReader(Stream stream, CaptureHeaderInfo header)
+            { _stream = stream; _header = header; }
+
+            public double[] ReadRange(long start, long count)
+            {
+                if (_stream == null) throw new ObjectDisposedException("CaptureRangeReader");
+                return ReadRangeSnapshot(_stream, _header, start, count);
+            }
+            public void Dispose()
+            {
+                Stream stream = _stream;
+                _stream = null;
+                if (stream != null) stream.Dispose();
+            }
+        }
+
+        public static CaptureRangeReader OpenRangeReader(string path, CaptureHeaderInfo expected)
+        {
+            if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
+            if (expected == null) throw new ArgumentNullException("expected");
+            return OpenRangeReaderSnapshot(delegate { return OpenSharedRead(path); }, expected);
+        }
+
+        internal static CaptureRangeReader OpenRangeReaderSnapshot(Func<Stream> open, CaptureHeaderInfo expected)
+        {
+            if (open == null) throw new ArgumentNullException("open");
+            if (expected == null) throw new ArgumentNullException("expected");
+            Stream stream = open();
+            try
+            {
+                CaptureHeaderInfo info = ReadHeaderStream(stream);
+                RequireExpectedHeader(expected, info);
+                return new CaptureRangeReader(stream, info);
+            }
+            catch
+            {
+                if (stream != null) stream.Dispose();
+                throw;
+            }
+        }
+
+        /// <summary>Instant ALIASED, checksum-unverified placeholder: one
+        /// sample at each stride start. With stride one all samples are read.
+        /// The header and chosen samples use one open stream.</summary>
         public static double[] LoadDecimatedStrided(string path, int maxPoints, out int stride)
         {
             if (maxPoints < 1) throw new ArgumentOutOfRangeException("maxPoints");
-            CaptureHeaderInfo info = ReadHeader(path);
-            long count = info.SampleCount;
-            if (count == 0)
-            {
-                stride = 1;
-                return new double[0];
-            }
-            long s = (count + maxPoints - 1) / maxPoints;
-            if (s < 1) s = 1;
-            stride = (int)Math.Min(int.MaxValue, s);
+            if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
+            return LoadDecimatedStridedSnapshot(delegate { return OpenSharedRead(path); }, maxPoints, null, out stride);
+        }
 
-            if (stride == 1) return LoadRange(path, 0, count);
+        /// <summary>Strided preview that refuses an observable header or
+        /// length change since the supplied header-only open.</summary>
+        public static double[] LoadDecimatedStridedChecked(string path, int maxPoints, CaptureHeaderInfo expected, out int stride)
+        {
+            if (maxPoints < 1) throw new ArgumentOutOfRangeException("maxPoints");
+            if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
+            if (expected == null) throw new ArgumentNullException("expected");
+            return LoadDecimatedStridedSnapshot(delegate { return OpenSharedRead(path); }, maxPoints, expected, out stride);
+        }
 
-            long drawn = (count + stride - 1) / stride;
-            var result = new double[drawn];
-            // R33c: the reading half — a live recording stays readable
-            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Write, 1 << 16))
+        internal static double[] LoadDecimatedStridedSnapshot(Func<Stream> open, int maxPoints, CaptureHeaderInfo expected, out int stride)
+        {
+            if (open == null) throw new ArgumentNullException("open");
+            if (maxPoints < 1) throw new ArgumentOutOfRangeException("maxPoints");
+            using (Stream stream = open())
             {
+                CaptureHeaderInfo info = ReadHeaderStream(stream);
+                if (expected != null) RequireExpectedHeader(expected, info);
+                long count = info.SampleCount;
+                if (count == 0) { stride = 1; return new double[0]; }
+                long s = (count + maxPoints - 1) / maxPoints;
+                stride = (int)Math.Min(int.MaxValue, Math.Max(1, s));
+                if (stride == 1) return ReadRangeSnapshot(stream, info, 0, count);
+
+                long drawn = (count + stride - 1) / stride;
+                var result = new double[drawn];
                 var eight = new byte[8];
                 for (long i = 0; i < drawn; i++)
                 {
                     stream.Seek(info.PayloadOffset + i * stride * 8, SeekOrigin.Begin);
-                    // R108: the torn read is a Corrupt, never silent zeros
-                    // (the old reader ignored ReadFill's return and served
-                    // 0.0 for samples that were never on disk)
                     if (ReadFill(stream, eight, 0, 8) != 8)
-                    {
                         throw Corrupt("payload shorter than the header's claim — torn write (header says "
                             + count + " samples, the stream ended early)");
-                    }
                     result[i] = FromLittleEndianBytes(eight, 1)[0];
                 }
+                return result;
             }
-            return result;
         }
 
-        /// <summary>
-        /// R108 (S17a-04): the deep view's TRUTH READER — the envelope.
-        /// One SEQUENTIAL pass over the claimed payload (no per-point
-        /// seeks; the payload is never fully in RAM): values[i] is
-        /// bucket i's EXTREME sample — the largest |value|, ties keep
-        /// the FIRST occurrence (deterministic), a later NaN never
-        /// replaces the running extreme, a NaN-first bucket reports
-        /// NaN honestly — and indices[i] is its TRUE sample index.
-        /// The same pass hashes the bytes it reads, so the payload
-        /// checksum verifies FOR FREE: a mismatch is the same Corrupt
-        /// as Load's, and the live tail beyond the claim is never read
-        /// (the R21 law). One payload pass, bounded by the format's
-        /// ceiling — the CALLER owns the thread.
-        /// stride == 1 returns everything (indices 0..count-1).
-        /// </summary>
+        /// <summary>Sequential, bounded-memory largest-absolute-sample per
+        /// bucket with its actual index; ties keep the first. The payload
+        /// checksum is verified on the bytes read. Header/payload share one
+        /// stream; this is not an authenticated or immutable file snapshot.</summary>
         public static double[] LoadDecimated(string path, int maxPoints, out int stride, out long[] indices,
             out CaptureHeaderInfo info)
         {
+            return LoadDecimated(path, maxPoints, out stride, out indices, out info, CancellationToken.None);
+        }
+
+        /// <summary>As LoadDecimated, with cooperative cancellation before
+        /// opening and between reads/chunks. A blocking synchronous I/O call
+        /// itself cannot be interrupted by this token.</summary>
+        public static double[] LoadDecimated(string path, int maxPoints, out int stride, out long[] indices,
+            out CaptureHeaderInfo info, CancellationToken token)
+        {
             if (maxPoints < 1) throw new ArgumentOutOfRangeException("maxPoints");
-            info = ReadHeader(path);
-            long count = info.SampleCount;
-            // Even the empty payload has a defined checksum. Validate it
-            // before returning so this checksum-verifying reader agrees
-            // with Load for zero-sample captures, too.
-            if (info.ChecksumFn != "fnv1a64") throw Corrupt("unknown checksum function: " + info.ChecksumFn);
-            if (count == 0)
-            {
-                if (!string.Equals(info.PayloadChecksumHex, EmptyPayloadChecksumHex, StringComparison.OrdinalIgnoreCase))
-                    throw Corrupt("payload checksum mismatch — file is damaged");
-                stride = 1;
-                indices = new long[0];
-                return new double[0];
-            }
-            long s = (count + maxPoints - 1) / maxPoints;
-            if (s < 1) s = 1;
-            stride = (int)Math.Min(int.MaxValue, s);
-            long drawn = (count + stride - 1) / stride;
-            var values = new double[drawn];
-            indices = new long[drawn];
+            if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
+            return LoadDecimatedSnapshot(delegate { return OpenSharedRead(path); }, maxPoints, null, token,
+                out stride, out indices, out info);
+        }
 
-            // R108: the envelope verifies the declared bytes against the
-            // header checksum. This does not authenticate the header or
-            // prove an acquisition was continuous.
+        /// <summary>Cancelable envelope that refuses an observable header or
+        /// length change since the supplied header-only open.</summary>
+        public static double[] LoadDecimatedChecked(string path, int maxPoints, CaptureHeaderInfo expected,
+            CancellationToken token, out int stride, out long[] indices, out CaptureHeaderInfo info)
+        {
+            if (maxPoints < 1) throw new ArgumentOutOfRangeException("maxPoints");
+            if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
+            if (expected == null) throw new ArgumentNullException("expected");
+            return LoadDecimatedSnapshot(delegate { return OpenSharedRead(path); }, maxPoints, expected, token,
+                out stride, out indices, out info);
+        }
 
-            // R33c: the reading half — a live recording stays readable.
-            // R113 (the compile round): the hash is declared OUTSIDE the
-            // using — the R108 envelope reader verified it AFTER the
-            // stream closed, but the declaration stayed inside the using's
-            // block (CS0103: the name does not exist in that context; the
-            // battery greps shapes, the compiler owns the scope).
-            ulong hash = 0xcbf29ce484222325UL;
-            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Write, 1 << 16))
+        internal static double[] LoadDecimatedSnapshot(Func<Stream> open, int maxPoints, CaptureHeaderInfo expected,
+            CancellationToken token, out int stride, out long[] indices, out CaptureHeaderInfo info)
+        {
+            if (open == null) throw new ArgumentNullException("open");
+            if (maxPoints < 1) throw new ArgumentOutOfRangeException("maxPoints");
+            token.ThrowIfCancellationRequested();
+            using (Stream stream = open())
             {
+                info = ReadHeaderStream(stream);
+                token.ThrowIfCancellationRequested();
+                if (expected != null) RequireExpectedHeader(expected, info);
+                long count = info.SampleCount;
+                if (info.ChecksumFn != "fnv1a64") throw Corrupt("unknown checksum function: " + info.ChecksumFn);
+                if (count == 0)
+                {
+                    if (!string.Equals(info.PayloadChecksumHex, EmptyPayloadChecksumHex, StringComparison.OrdinalIgnoreCase))
+                        throw Corrupt("payload checksum mismatch — file is damaged");
+                    token.ThrowIfCancellationRequested();
+                    stride = 1;
+                    indices = new long[0];
+                    return new double[0];
+                }
+                long s = (count + maxPoints - 1) / maxPoints;
+                stride = (int)Math.Min(int.MaxValue, Math.Max(1, s));
+                long drawn = (count + stride - 1) / stride;
+                token.ThrowIfCancellationRequested();
+                var values = new double[drawn];
+                indices = new long[drawn];
+                ulong hash = 0xcbf29ce484222325UL;
                 stream.Seek(info.PayloadOffset, SeekOrigin.Begin);
-                long bytesToRead = count * 8;   // the CLAIMED span only (R21: the tail is never read)
+                long bytesToRead = count * 8;
                 byte[] chunk = new byte[1 << 16];
                 double[] doubles = new double[chunk.Length / 8];
-                long sampleBase = 0;           // the global index of doubles[0]
-                int openBucket = -1;           // the bucket being tracked
+                long sampleBase = 0, bucketBestIndex = 0, done = 0;
+                int openBucket = -1;
                 double bucketBest = 0;
-                long bucketBestIndex = 0;
-                long done = 0;
                 while (done < bytesToRead)
                 {
+                    token.ThrowIfCancellationRequested();
                     int take = (int)Math.Min(chunk.Length, bytesToRead - done);
-                    if (ReadFill(stream, chunk, 0, take) != take)
-                    {
+                    if (ReadFill(stream, chunk, 0, take, token) != take)
                         throw Corrupt("payload shorter than the header's claim — torn write (header says "
                             + count + " samples, the stream ended early)");
-                    }
                     for (int i = 0; i < take; i++)
                     {
                         hash ^= chunk[i];
@@ -963,17 +1083,17 @@ namespace Enf.OcsFFT.Core.Capture
                     sampleBase += samples;
                     done += take;
                 }
+                token.ThrowIfCancellationRequested();
                 if (openBucket >= 0)
                 {
                     values[openBucket] = bucketBest;
                     indices[openBucket] = bucketBestIndex;
                 }
+                if (hash.ToString("X16", CultureInfo.InvariantCulture) != info.PayloadChecksumHex.ToUpperInvariant())
+                    throw Corrupt("payload checksum mismatch — file is damaged");
+                token.ThrowIfCancellationRequested();
+                return values;
             }
-            if (hash.ToString("X16", CultureInfo.InvariantCulture) != info.PayloadChecksumHex.ToUpperInvariant())
-            {
-                throw Corrupt("payload checksum mismatch — file is damaged");
-            }
-            return values;
         }
 
         /// <summary>Compatibility overload for callers that do not need the
@@ -982,6 +1102,19 @@ namespace Enf.OcsFFT.Core.Capture
         {
             CaptureHeaderInfo ignored;
             return LoadDecimated(path, maxPoints, out stride, out indices, out ignored);
+        }
+
+        private static int ReadFill(Stream stream, byte[] buffer, int offset, int count, CancellationToken token)
+        {
+            int total = 0;
+            while (total < count)
+            {
+                token.ThrowIfCancellationRequested();
+                int n = stream.Read(buffer, offset + total, count - total);
+                if (n == 0) break;
+                total += n;
+            }
+            return total;
         }
 
         private static int ReadFill(Stream stream, byte[] buffer, int offset, int count)
@@ -1069,6 +1202,24 @@ namespace Enf.OcsFFT.Core.Capture
                     hash *= 1099511628211UL;
                 }
                 return hash.ToString("X16", CultureInfo.InvariantCulture);
+            }
+        }
+
+        // Parser implementations differ between Framework and the newer
+        // runtime. Normalize only known parse/data errors so a malformed
+        // replacement is handled as invalid capture data by all readers;
+        // unrelated resource/programming failures must still propagate.
+        private static object ParseCaptureHeader(string json)
+        {
+            try { return Json.Read(json); }
+            catch (Exception ex) when (ex is ArgumentException || ex is FormatException
+                || ex is InvalidOperationException || ex is OverflowException
+#if NET10_0_OR_GREATER
+                || ex is System.Text.Json.JsonException
+#endif
+                )
+            {
+                throw new InvalidDataException(".enfcap file is corrupt (invalid header JSON)", ex);
             }
         }
 

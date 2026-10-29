@@ -97,13 +97,14 @@ namespace FileTriggerProbe
         {
             public double SampleRateHz; public long SampleCount; public string SourceType;
             public bool Interrupted, GapsTruncated; public CaptureGap[] Gaps; public long GapsTotalMissing;
+            internal Enf.OcsFFT.Core.Capture.CaptureFile.CaptureHeaderInfo Real;
         }
         public static CaptureHeaderInfo ReadHeader(string path)
         {
             var real = Enf.OcsFFT.Core.Capture.CaptureFile.ReadHeader(path);
             var result = new CaptureHeaderInfo { SampleRateHz = real.SampleRateHz, SampleCount = real.SampleCount,
                 SourceType = real.SourceType, Interrupted = real.Interrupted, Gaps = real.Gaps,
-                GapsTruncated = real.GapsTruncated, GapsTotalMissing = real.GapsTotalMissing };
+                GapsTruncated = real.GapsTruncated, GapsTotalMissing = real.GapsTotalMissing, Real = real };
             Action<string> after = AfterNextHeader; AfterNextHeader = null;
             if (after != null) after(path);
             return result;
@@ -114,8 +115,21 @@ namespace FileTriggerProbe
         { return Enf.OcsFFT.Core.Capture.CaptureFile.LoadBounded(path, maxSamples); }
         public static double[] LoadRange(string path, long start, long count)
         { return Enf.OcsFFT.Core.Capture.CaptureFile.LoadRange(path, start, count); }
+        public static double[] LoadRangeChecked(string path, long start, long count, CaptureHeaderInfo expected)
+        { return Enf.OcsFFT.Core.Capture.CaptureFile.LoadRangeChecked(path, start, count, expected == null ? null : expected.Real); }
+        public sealed class CaptureRangeReader : IDisposable
+        {
+            private readonly Enf.OcsFFT.Core.Capture.CaptureFile.CaptureRangeReader _real;
+            internal CaptureRangeReader(Enf.OcsFFT.Core.Capture.CaptureFile.CaptureRangeReader real) { _real = real; }
+            public double[] ReadRange(long start, long count) { return _real.ReadRange(start, count); }
+            public void Dispose() { _real.Dispose(); }
+        }
+        public static CaptureRangeReader OpenRangeReader(string path, CaptureHeaderInfo expected)
+        { return new CaptureRangeReader(Enf.OcsFFT.Core.Capture.CaptureFile.OpenRangeReader(path, expected == null ? null : expected.Real)); }
         public static double[] LoadDecimatedStrided(string path, int maxPoints, out int stride)
         { return Enf.OcsFFT.Core.Capture.CaptureFile.LoadDecimatedStrided(path, maxPoints, out stride); }
+        public static double[] LoadDecimatedStridedChecked(string path, int maxPoints, CaptureHeaderInfo expected, out int stride)
+        { return Enf.OcsFFT.Core.Capture.CaptureFile.LoadDecimatedStridedChecked(path, maxPoints, expected == null ? null : expected.Real, out stride); }
         public static double[] LoadDecimated(string path, int maxPoints, out int stride, out long[] indices,
             out CaptureHeaderInfo info)
         {
@@ -123,7 +137,7 @@ namespace FileTriggerProbe
             double[] values = Enf.OcsFFT.Core.Capture.CaptureFile.LoadDecimated(path, maxPoints, out stride, out indices, out real);
             info = new CaptureHeaderInfo { SampleRateHz = real.SampleRateHz, SampleCount = real.SampleCount,
                 SourceType = real.SourceType, Interrupted = real.Interrupted, Gaps = real.Gaps,
-                GapsTruncated = real.GapsTruncated, GapsTotalMissing = real.GapsTotalMissing };
+                GapsTruncated = real.GapsTruncated, GapsTotalMissing = real.GapsTotalMissing, Real = real };
             return values;
         }
     }
@@ -158,12 +172,15 @@ namespace FileTriggerProbe
         internal CaptureData _loadedCapture;
         internal string _loadedBigPath, _loadedFileName;
         internal long _loadedBigCount;
+        internal CaptureFile.CaptureHeaderInfo _loadedBigHeader;
         internal int _deepGeneration;
         internal int _lazyScanGeneration, TriggerBuilds;
         internal CancellationTokenSource _lazyScanCts;
         internal string _lazyScanRunPath, _lazyScanRunFingerprint, _lazyScanPath, _lazyScanFingerprint, _lazyScanFailure;
         internal long _lazyScanRunCount, _lazyScanCount, _lazyScanHit;
         internal int _deepEnvGeneration, _deepEnvRunMaxPoints, _deepEnvMaxPoints, _deepEnvStride, _deepEnvFailMaxPoints;
+        internal CancellationTokenSource _deepEnvCts;
+        internal readonly object _deepEnvCtsGate = new object();
         internal string _deepEnvRunPath, _deepEnvPath, _deepEnvFailPath, _deepEnvFailMessage;
         internal double[] _deepEnvValues;
         internal long[] _deepEnvIndices;
@@ -244,6 +261,7 @@ namespace FileTriggerProbe
                     CaptureData previousCapture = _loadedCapture;
                     string previousBigPath = _loadedBigPath;
                     long previousBigCount = _loadedBigCount;
+                    CaptureFile.CaptureHeaderInfo previousBigHeader = _loadedBigHeader;
                     string previousFileName = _loadedFileName;
                     // A new open invalidates cached or in-flight jobs even
                     // when its path is the same: the file may have changed.
@@ -264,6 +282,7 @@ namespace FileTriggerProbe
                     };
                     _loadedBigPath = dialog.FileName;
                     _loadedBigCount = header.SampleCount;
+                    _loadedBigHeader = header;
                     _loadedFileName = Path.GetFileName(dialog.FileName);
                     DisplayLoadedCapture();
                     if (_lazyDisplayFailed)
@@ -274,6 +293,7 @@ namespace FileTriggerProbe
                         _loadedCapture = previousCapture;
                         _loadedBigPath = previousBigPath;
                         _loadedBigCount = previousBigCount;
+                        _loadedBigHeader = previousBigHeader;
                         _loadedFileName = previousFileName;
                         return;   // keep the actual preview failure visible
                     }
@@ -313,7 +333,10 @@ namespace FileTriggerProbe
             CaptureData loaded;
             try
             {
-                loaded = CaptureFile.Load(dialog.FileName);
+                // The first header only chose full vs lazy. The path can be
+                // replaced before this load, so enforce the full-view cap
+                // again in the reader before allocating its samples.
+                loaded = CaptureFile.LoadBounded(dialog.FileName, BigFileLazySamples);
             }
             catch (Exception ex)
             {
@@ -325,6 +348,7 @@ namespace FileTriggerProbe
             _loadedCapture = loaded;
             _loadedBigPath = null;
             _loadedBigCount = 0;
+            _loadedBigHeader = null;
             _loadedFileName = Path.GetFileName(dialog.FileName);
             DisplayLoadedCapture();
             string fullTriggerNotice = _lastTriggerStatus == "FILE trigger scan refused"
@@ -749,10 +773,10 @@ namespace FileTriggerProbe
             {
                 try
                 {
-                    view = CaptureFile.LoadDecimatedStrided(_loadedBigPath,
-                        _profile.ScopeMaxPointsPerRender, out stride);
+                    view = CaptureFile.LoadDecimatedStridedChecked(_loadedBigPath,
+                        _profile.ScopeMaxPointsPerRender, _loadedBigHeader, out stride);
                 }
-                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException
+                catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException
                     || ex is ArgumentException || ex is NotSupportedException || ex is System.Security.SecurityException)
                 {
                     // A trigger scan may already have started for this
@@ -840,6 +864,14 @@ namespace FileTriggerProbe
             _lazyScanHit = 0;
             _lazyScanFailure = null;
             _deepEnvGeneration++;
+            if (_deepEnvCts != null)
+            {
+                lock (_deepEnvCtsGate)
+                {
+                    try { _deepEnvCts.Cancel(); } catch (ObjectDisposedException) { }
+                }
+                _deepEnvCts = null;   // the worker disposes its own source
+            }
             _deepEnvRunPath = null;
             _deepEnvRunMaxPoints = 0;
             _deepEnvPath = null;
@@ -871,6 +903,7 @@ namespace FileTriggerProbe
         {
             RetireLazyScan();   // any older job is stale now
             string path = _loadedBigPath;
+            CaptureFile.CaptureHeaderInfo expectedHeader = _loadedBigHeader;
             string parseError = null;
             IStreamTrigger fileTrigger = BuildFileTrigger(fs, ref parseError);
             try
@@ -908,23 +941,28 @@ namespace FileTriggerProbe
                 string failure = null;
                 try
                 {
-                    result = LazyTriggerScan.Run(
-                        delegate(long start, int take) { return CaptureFile.LoadRange(path, start, take); },
-                        fileTrigger, count, token,
-                        delegate(long scanned, long total)
-                        {
-                            long now = Environment.TickCount;
-                            if (now - lastReport[0] < 200) return;
-                            lastReport[0] = now;
-                            long done = scanned;
-                            Dispatcher.BeginInvoke(new Action(delegate
+                    // Keep one open stream for the whole scan so separate
+                    // chunks cannot silently switch to a replacement path.
+                    using (CaptureFile.CaptureRangeReader reader = CaptureFile.OpenRangeReader(path, expectedHeader))
+                    {
+                        result = LazyTriggerScan.Run(
+                            delegate(long start, int take) { return reader.ReadRange(start, take); },
+                            fileTrigger, count, token,
+                            delegate(long scanned, long total)
                             {
-                                if (generation != _lazyScanGeneration || !IsLazyFileCapture
-                                    || _lazyScanCts != cts || _lazyScanRunPath != path) return;
-                                ConfigHint.Text = LazyScanProgressLine(done, count, fs)
-                                    + (_refTriggerNote == null ? "" : "  ·  " + _refTriggerNote);
-                            }));
-                        });
+                                long now = Environment.TickCount;
+                                if (now - lastReport[0] < 200) return;
+                                lastReport[0] = now;
+                                long done = scanned;
+                                Dispatcher.BeginInvoke(new Action(delegate
+                                {
+                                    if (generation != _lazyScanGeneration || !IsLazyFileCapture
+                                        || _lazyScanCts != cts || _lazyScanRunPath != path) return;
+                                    ConfigHint.Text = LazyScanProgressLine(done, count, fs)
+                                        + (_refTriggerNote == null ? "" : "  ·  " + _refTriggerNote);
+                                }));
+                            });
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -986,8 +1024,8 @@ namespace FileTriggerProbe
             long length = Math.Min(count - start, window);
             if (length < 2) return false;
             double[] view;
-            try { view = CaptureFile.LoadRange(_loadedBigPath, start, length); }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException
+            try { view = CaptureFile.LoadRangeChecked(_loadedBigPath, start, length, _loadedBigHeader); }
+            catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException
                 || ex is ArgumentException || ex is NotSupportedException || ex is System.Security.SecurityException)
             {
                 ConfigHint.Text = "Trigger window unavailable: " + ex.Message;
@@ -1047,7 +1085,7 @@ namespace FileTriggerProbe
             {
                 if (IsLazyFileCapture)
                 {
-                    view = CaptureFile.LoadRange(_loadedBigPath, start, window);
+                    view = CaptureFile.LoadRangeChecked(_loadedBigPath, start, window, _loadedBigHeader);
                 }
                 else
                 {
@@ -1055,7 +1093,7 @@ namespace FileTriggerProbe
                     Array.Copy(_loadedCapture.Samples, start, view, 0, window);
                 }
             }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException
+            catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException
                 || ex is ArgumentException || ex is NotSupportedException || ex is System.Security.SecurityException)
             {
                 ConfigHint.Text = "Go to sample failed: " + ex.Message;
@@ -1332,6 +1370,7 @@ namespace FileTriggerProbe
             _loadedFileName = null;
             _loadedBigPath = null;
             _loadedBigCount = 0;
+            _loadedBigHeader = null;
             RetireFileViewJobs();   // the cleared view owns no file jobs or cached results
             _refReadGeneration++;   // a pending reference may not resurrect after Clear
             _refSamples = null;
@@ -1354,7 +1393,7 @@ namespace FileTriggerProbe
         internal void Clear() { OnClear(this, new RoutedEventArgs()); }
         internal void Search() { OnSearchMarkAll(this, new RoutedEventArgs()); }
         internal void Go(long start) { GoSampleBox.Text = start.ToString(CultureInfo.InvariantCulture); OnGoSample(this, new RoutedEventArgs()); }
-        internal void StartScan(long count) { StartLazyTriggerScan(FileTriggerFingerprint(), 10, count); }
+        internal void StartScan(long count) { StartLazyTriggerScan(FileTriggerFingerprint(), _loadedCapture.SampleRateHz, count); }
         internal void Retire() { RetireFileViewJobs(); }
     }
 
@@ -1416,6 +1455,7 @@ namespace FileTriggerProbe
             scope._loadedCapture = Capture(null, seam, truncated);
             scope._loadedBigPath = path;
             scope._loadedBigCount = count;
+            scope._loadedBigHeader = File.Exists(path) ? CaptureFile.ReadHeader(path) : null;
             scope._loadedFileName = Path.GetFileName(path);
             scope._activeSampleRate = 10;
             scope.ModeCombo.SelectedIndex = 1;
@@ -1777,6 +1817,29 @@ namespace FileTriggerProbe
                     && progressScope.ConfigHint.Text == afterCompletion,
                     "CAP-D35: late progress cannot overwrite a completed result");
                 progressScope.Retire();
+            });
+            Group("snapshot scan ownership", delegate
+            {
+                string changedPath = Path.Combine(dir, "scan-owner-changed.enfcap");
+                CaptureFile.Save(changedPath, Capture(new[] { -1.0, -1, 1, 1 }, -1, false));
+                var scan = Lazy(changedPath, 4, -1, false);
+                var replacement = Capture(new[] { -1.0, -1, 1, 1 }, -1, false);
+                replacement.SampleRateHz = 20;
+                CaptureFile.Save(changedPath, replacement);
+                scan.StartScan(4);
+                Action done = Await(scan, "CAP-D53 changed-header scan");
+                if (done != null) done();
+                Check(done != null && scan._lazyScanHit == -4 && scan._deepWindow[0] == null
+                    && scan.ConfigHint.Text.Contains("header changed"),
+                    "CAP-D53: a changed scan header is refused before feeding trigger samples");
+                scan.Retire();
+                var reopened = Lazy(changedPath, 4, -1, false);
+                reopened._loadedCapture.SampleRateHz = 20;
+                reopened.StartScan(4); Action fresh = Await(reopened, "CAP-D53 reopened scan");
+                if (fresh != null) fresh();
+                Check(fresh != null && reopened._lazyScanHit == 2 && reopened._deepWindow[0] != null,
+                    "CAP-D53: a newly opened scan owner can process the current file");
+                reopened.Retire();
             });
             failed = _failed;
             Console.WriteLine("Source-extracted fake Scope: " + _passed + " passed / " + _failed + " failed.");

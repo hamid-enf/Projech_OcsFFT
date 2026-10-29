@@ -136,16 +136,32 @@ namespace LazyCaptureProbe
         internal bool IsLoaded = true;
         internal bool _running, _lazyDisplayFailed, SimulateRemovalDuringOpen, SimulateScanOnDisplay;
         internal bool GoControlsVisible = true;
+        internal Action<string> AfterNextOpenHeader;
+        private CaptureFile.CaptureHeaderInfo ReadHeaderForTest(string path)
+        {
+            CaptureFile.CaptureHeaderInfo header = CaptureFile.ReadHeader(path);
+            Action<string> after = AfterNextOpenHeader; AfterNextOpenHeader = null;
+            if (after != null) after(path);
+            return header;
+        }
         internal int GraticuleCount;
         internal CaptureData _loadedCapture;
         internal string _loadedBigPath;
         internal long _loadedBigCount;
+        internal CaptureFile.CaptureHeaderInfo _loadedBigHeader;
         internal string _loadedFileName;
         internal int _lazyScanGeneration;
         internal CancellationTokenSource _lazyScanCts;
         internal string _lazyScanRunPath, _lazyScanRunFingerprint, _lazyScanPath, _lazyScanFingerprint, _lazyScanFailure;
         internal long _lazyScanRunCount, _lazyScanCount, _lazyScanHit;
         internal int _deepEnvGeneration, _deepEnvRunMaxPoints, _deepEnvMaxPoints, _deepEnvStride, _deepEnvFailMaxPoints;
+        internal CancellationTokenSource _deepEnvCts;
+        internal readonly object _deepEnvCtsGate = new object();
+        internal Action BeforeEnvelopeCancel, BeforeEnvelopeDispose;
+        private void CancelEnvelopeTokenForTest(CancellationTokenSource cts)
+        { if (BeforeEnvelopeCancel != null) BeforeEnvelopeCancel(); cts.Cancel(); }
+        private void DisposeEnvelopeTokenForTest(CancellationTokenSource cts)
+        { if (BeforeEnvelopeDispose != null) BeforeEnvelopeDispose(); cts.Dispose(); }
         internal string _deepEnvRunPath, _deepEnvPath, _deepEnvFailPath, _deepEnvFailMessage;
         internal double[] _deepEnvValues;
         internal long[] _deepEnvIndices;
@@ -623,7 +639,7 @@ namespace LazyCaptureProbe
 
             try
             {
-                CaptureFile.CaptureHeaderInfo header = CaptureFile.ReadHeader(dialog.FileName);
+                CaptureFile.CaptureHeaderInfo header = ReadHeaderForTest(dialog.FileName);
                 if (header.SampleCount > BigFileLazySamples)
                 {
                     // Keep the current owner until the new preview has
@@ -632,6 +648,7 @@ namespace LazyCaptureProbe
                     CaptureData previousCapture = _loadedCapture;
                     string previousBigPath = _loadedBigPath;
                     long previousBigCount = _loadedBigCount;
+                    CaptureFile.CaptureHeaderInfo previousBigHeader = _loadedBigHeader;
                     string previousFileName = _loadedFileName;
                     // A new open invalidates cached or in-flight jobs even
                     // when its path is the same: the file may have changed.
@@ -652,6 +669,7 @@ namespace LazyCaptureProbe
                     };
                     _loadedBigPath = dialog.FileName;
                     _loadedBigCount = header.SampleCount;
+                    _loadedBigHeader = header;
                     _loadedFileName = Path.GetFileName(dialog.FileName);
                     DisplayLoadedCapture();
                     if (_lazyDisplayFailed)
@@ -662,6 +680,7 @@ namespace LazyCaptureProbe
                         _loadedCapture = previousCapture;
                         _loadedBigPath = previousBigPath;
                         _loadedBigCount = previousBigCount;
+                        _loadedBigHeader = previousBigHeader;
                         _loadedFileName = previousFileName;
                         return;   // keep the actual preview failure visible
                     }
@@ -701,7 +720,10 @@ namespace LazyCaptureProbe
             CaptureData loaded;
             try
             {
-                loaded = CaptureFile.Load(dialog.FileName);
+                // The first header only chose full vs lazy. The path can be
+                // replaced before this load, so enforce the full-view cap
+                // again in the reader before allocating its samples.
+                loaded = CaptureFile.LoadBounded(dialog.FileName, BigFileLazySamples);
             }
             catch (Exception ex)
             {
@@ -713,6 +735,7 @@ namespace LazyCaptureProbe
             _loadedCapture = loaded;
             _loadedBigPath = null;
             _loadedBigCount = 0;
+            _loadedBigHeader = null;
             _loadedFileName = Path.GetFileName(dialog.FileName);
             DisplayLoadedCapture();
             string fullTriggerNotice = _lastTriggerStatus == "FILE trigger scan refused"
@@ -762,6 +785,14 @@ namespace LazyCaptureProbe
             _lazyScanHit = 0;
             _lazyScanFailure = null;
             _deepEnvGeneration++;
+            if (_deepEnvCts != null)
+            {
+                lock (_deepEnvCtsGate)
+                {
+                    try { CancelEnvelopeTokenForTest(_deepEnvCts); } catch (ObjectDisposedException) { }
+                }
+                _deepEnvCts = null;   // the worker disposes its own source
+            }
             _deepEnvRunPath = null;
             _deepEnvRunMaxPoints = 0;
             _deepEnvPath = null;
@@ -781,6 +812,7 @@ namespace LazyCaptureProbe
             _loadedFileName = null;
             _loadedBigPath = null;
             _loadedBigCount = 0;
+            _loadedBigHeader = null;
             _deepWindowFileStart = -1;
             _lazyDisplayFailed = false;
             ShowGoControls(false);
@@ -792,12 +824,25 @@ namespace LazyCaptureProbe
             {
                 return;   // the in-flight pass already owns this identity
             }
+            // A new budget supersedes the previous walk, not just its
+            // eventual callback. The worker disposes its own token source.
+            if (_deepEnvCts != null)
+            {
+                lock (_deepEnvCtsGate)
+                {
+                    try { CancelEnvelopeTokenForTest(_deepEnvCts); } catch (ObjectDisposedException) { }
+                }
+            }
             _deepEnvRunPath = _loadedBigPath;
             _deepEnvRunMaxPoints = _profile.ScopeMaxPointsPerRender;
             _deepEnvGeneration++;
             int generation = _deepEnvGeneration;
             string path = _loadedBigPath;
             int maxPoints = _profile.ScopeMaxPointsPerRender;
+            CaptureFile.CaptureHeaderInfo expectedHeader = _loadedBigHeader;
+            var cts = new CancellationTokenSource();
+            _deepEnvCts = cts;
+            CancellationToken token = cts.Token;
             System.Threading.Tasks.Task.Run(delegate
             {
                 double[] values = null;
@@ -806,7 +851,9 @@ namespace LazyCaptureProbe
                 string failure = null;
                 try
                 {
-                    values = CaptureFile.LoadDecimated(path, maxPoints, out strideRead, out indices);
+                    CaptureFile.CaptureHeaderInfo readHeader;
+                    values = CaptureFile.LoadDecimatedChecked(path, maxPoints, expectedHeader,
+                        token, out strideRead, out indices, out readHeader);
                 }
                 catch (Exception ex)
                 {
@@ -815,6 +862,13 @@ namespace LazyCaptureProbe
                     strideRead = 1;
                     failure = string.IsNullOrWhiteSpace(ex.Message) ? ex.GetType().Name : ex.Message;
                 }
+                bool cancelled;
+                lock (_deepEnvCtsGate)
+                {
+                    cancelled = token.IsCancellationRequested;
+                    DisposeEnvelopeTokenForTest(cts);   // the worker owns disposal, even after retirement
+                }
+                if (cancelled) return;
                 string failText = failure;
                 double[] landedValues = values;
                 long[] landedIndices = indices;
@@ -825,6 +879,7 @@ namespace LazyCaptureProbe
                     {
                         return;   // a newer render owns the screen — drop
                     }
+                    if (_deepEnvCts == cts) _deepEnvCts = null;
                     _deepEnvRunPath = null;
                     _deepEnvRunMaxPoints = 0;
                     if (_running || !IsLazyFileCapture || _loadedBigPath != path
@@ -939,10 +994,10 @@ namespace LazyCaptureProbe
             {
                 try
                 {
-                    view = CaptureFile.LoadDecimatedStrided(_loadedBigPath,
-                        _profile.ScopeMaxPointsPerRender, out stride);
+                    view = CaptureFile.LoadDecimatedStridedChecked(_loadedBigPath,
+                        _profile.ScopeMaxPointsPerRender, _loadedBigHeader, out stride);
                 }
-                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException
+                catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException
                     || ex is ArgumentException || ex is NotSupportedException || ex is System.Security.SecurityException)
                 {
                     // A trigger scan may already have started for this
@@ -1270,7 +1325,7 @@ namespace LazyCaptureProbe
             {
                 if (IsLazyFileCapture)
                 {
-                    view = CaptureFile.LoadRange(_loadedBigPath, start, window);
+                    view = CaptureFile.LoadRangeChecked(_loadedBigPath, start, window, _loadedBigHeader);
                 }
                 else
                 {
@@ -1278,7 +1333,7 @@ namespace LazyCaptureProbe
                     Array.Copy(_loadedCapture.Samples, start, view, 0, window);
                 }
             }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException
+            catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException
                 || ex is ArgumentException || ex is NotSupportedException || ex is System.Security.SecurityException)
             {
                 ConfigHint.Text = "Go to sample failed: " + ex.Message;
@@ -1317,8 +1372,8 @@ namespace LazyCaptureProbe
             long length = Math.Min(count - start, window);
             if (length < 2) return false;
             double[] view;
-            try { view = CaptureFile.LoadRange(_loadedBigPath, start, length); }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException
+            try { view = CaptureFile.LoadRangeChecked(_loadedBigPath, start, length, _loadedBigHeader); }
+            catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException
                 || ex is ArgumentException || ex is NotSupportedException || ex is System.Security.SecurityException)
             {
                 ConfigHint.Text = "Trigger window unavailable: " + ex.Message;
@@ -1596,6 +1651,7 @@ namespace LazyCaptureProbe
             _loadedFileName = null;
             _loadedBigPath = null;
             _loadedBigCount = 0;
+            _loadedBigHeader = null;
             RetireFileViewJobs();   // the cleared view owns no file jobs or cached results
             _refReadGeneration++;   // a pending reference may not resurrect after Clear
             _refSamples = null;
@@ -1641,6 +1697,7 @@ namespace LazyCaptureProbe
         {
             _loadedBigPath = path;
             _loadedBigCount = count;
+            _loadedBigHeader = File.Exists(path) ? CaptureFile.ReadHeader(path) : null;
             _loadedFileName = Path.GetFileName(path);
             _loadedCapture = new CaptureData { Samples = null, SampleRateHz = 10, SourceType = "synthetic" };
         }
@@ -1649,10 +1706,18 @@ namespace LazyCaptureProbe
     internal static class ScopeChecks
     {
         private static int _passed, _failed;
+        internal static readonly int[] SnapshotPins = new int[8];
         private static void Check(bool ok, string what)
         {
             Console.WriteLine((ok ? "  [PASS] " : "  [FAIL] ") + what);
-            if (ok) _passed++; else _failed++;
+            if (ok)
+            {
+                _passed++;
+                for (int i = 0; i < SnapshotPins.Length; i++)
+                    if (what.StartsWith("CAP-D" + (46 + i).ToString(CultureInfo.InvariantCulture) + ":", StringComparison.Ordinal))
+                        SnapshotPins[i]++;
+            }
+            else _failed++;
         }
         private static void Save(string path, params double[] samples)
         {
@@ -1691,6 +1756,144 @@ namespace LazyCaptureProbe
             Buffer.BlockCopy(changed, 0, file, offset, length);
             File.WriteAllBytes(path, file);
         }
+        // The new snapshot-specific fake-UI tests are runnable separately.
+        // They use actual extracted handlers, but the chart/dispatcher are
+        // synthetic and do not prove WPF rendering or physical continuity.
+        internal static int RunSnapshotCases(string directory, out int failed)
+        {
+            _passed = _failed = 0;
+            Array.Clear(SnapshotPins, 0, SnapshotPins.Length);
+            string path = Path.Combine(directory, "snapshot-owner.enfcap");
+            Action<double> saveRate = delegate(double rate)
+            {
+                CaptureFile.Save(path, new CaptureData { Samples = new[] { 1.0, 2, 3, 4 },
+                    SampleRateHz = rate, SourceType = "synthetic/owner", CreatedUtc = DateTime.UtcNow });
+            };
+            saveRate(10); var preview = new FakeScope(); preview.AsLazy(path, 4);
+            saveRate(20); preview.Display();
+            Check(preview._lazyDisplayFailed && preview.ScopeChart.Draws == 0
+                && preview.ConfigHint.Text.Contains("header changed"),
+                "CAP-D51: a replacement header refuses the sparse preview before painting");
+
+            saveRate(10); var malformed = new FakeScope(); malformed.AsLazy(path, 4);
+            using (var edit = new FileStream(path, FileMode.Open, FileAccess.Write))
+            { edit.Position = CaptureFile.Magic.Length + 4; edit.WriteByte((byte)'!'); }
+            malformed.Display();
+            Check(malformed._lazyDisplayFailed && malformed.ScopeChart.Draws == 0
+                && malformed.ConfigHint.Text.Contains("preview unavailable"),
+                "CAP-D51: malformed replacement JSON is displayed as a read failure, not an escaped exception");
+
+            saveRate(10); var go = new FakeScope(); go.AsLazy(path, 4);
+            saveRate(20); go.Go("0");
+            Check(go.ScopeChart.LineDraws == 0 && go.ConfigHint.Text.Contains("header changed")
+                && go._deepWindow[0] == null,
+                "CAP-D53: a replacement header refuses a Go window before measurement ownership");
+
+            saveRate(10); var trigger = new FakeScope(); trigger.AsLazy(path, 4);
+            saveRate(20); bool aligned = trigger.ApplyTrigger(2);
+            Check(!aligned && trigger.ScopeChart.LineDraws == 0 && trigger.ConfigHint.Text.Contains("header changed"),
+                "CAP-D53: a replacement header refuses a trigger-aligned window");
+
+            saveRate(10); var envelope = new FakeScope(); envelope.AsLazy(path, 4);
+            saveRate(20); envelope.Start();
+            envelope.Dispatcher.Take()();
+            Check(envelope._deepEnvValues == null && envelope._deepEnvPath == null
+                && envelope._deepEnvFailMessage != null && envelope._deepEnvFailMessage.Contains("header changed"),
+                "CAP-D52: a replacement header cannot publish an envelope under the previous owner");
+            // Exercise retirement independently of disk timing; the worker
+            // that owns a real source disposes it after observing cancellation.
+            var retire = new FakeScope();
+            var pending = new CancellationTokenSource();
+            CancellationToken pendingToken = pending.Token;
+            retire._deepEnvCts = pending; retire._deepEnvRunPath = path;
+            retire.Retire();
+            Check(pendingToken.IsCancellationRequested && retire._deepEnvCts == null && retire._deepEnvRunPath == null,
+                "CAP-D52: retiring a file owner cancels the main envelope token and clears ownership");
+            pending.Dispose();
+
+            saveRate(10); var stale = new FakeScope(); stale.AsLazy(path, 4); stale.Start();
+            Action staleDelivery = stale.Dispatcher.Take();
+            stale.Retire(); stale.ConfigHint.Text = "new owner"; staleDelivery();
+            Check(stale._deepEnvValues == null && stale._deepEnvPath == null && stale.ConfigHint.Text == "new owner",
+                "CAP-D52: a completed callback cannot publish after retirement even when the path is unchanged");
+
+            saveRate(10); var budget = new FakeScope(); budget.AsLazy(path, 4);
+            var oldBudgetCts = new CancellationTokenSource(); CancellationToken oldBudgetToken = oldBudgetCts.Token;
+            budget._deepEnvCts = oldBudgetCts; budget._deepEnvRunPath = path;
+            budget._deepEnvRunMaxPoints = budget._profile.ScopeMaxPointsPerRender + 1;
+            budget.Start();
+            Check(oldBudgetToken.IsCancellationRequested && !ReferenceEquals(budget._deepEnvCts, oldBudgetCts),
+                "CAP-D52: starting a changed render budget cancels the superseded envelope walk");
+            oldBudgetCts.Dispose(); budget.Dispatcher.Take()(); budget.Retire();
+
+            // Force the worker to pause inside Dispose while another thread
+            // retires the owner. The hook is inside the source's actual lock;
+            // cancellation must not enter its hook until disposal is released.
+            saveRate(10); var coordinated = new FakeScope(); coordinated.AsLazy(path, 4);
+            using (var disposing = new ManualResetEvent(false))
+            using (var release = new ManualResetEvent(false))
+            using (var retireStarted = new ManualResetEvent(false))
+            using (var cancelEntered = new ManualResetEvent(false))
+            {
+                coordinated.BeforeEnvelopeDispose = delegate { disposing.Set(); release.WaitOne(10000); };
+                coordinated.BeforeEnvelopeCancel = delegate { cancelEntered.Set(); };
+                coordinated.Start();
+                bool workerPaused = disposing.WaitOne(10000);
+                bool started = false, overlapped = true, finished = false, cancelReached = false;
+                System.Threading.Tasks.Task retirement = null;
+                try
+                {
+                    if (workerPaused)
+                    {
+                        retirement = System.Threading.Tasks.Task.Run(delegate { retireStarted.Set(); coordinated.Retire(); });
+                        started = retireStarted.WaitOne(10000);
+                        if (started) overlapped = cancelEntered.WaitOne(100);
+                    }
+                }
+                finally { release.Set(); }
+                if (retirement != null) finished = retirement.Wait(10000);
+                if (finished) cancelReached = cancelEntered.WaitOne(10000);
+                Check(workerPaused && started && !overlapped && finished && cancelReached,
+                    "CAP-D52: cancellation and worker disposal cannot overlap across the shared gate");
+            }
+
+            saveRate(10); var previous = new FakeScope(); previous.AsLazy(path, 4);
+            var previousHeader = previous._loadedBigHeader;
+            string doomed = Path.Combine(directory, "snapshot-failed-open.enfcap");
+            MakeSparseLargeHeader(doomed); previous.SimulateRemovalDuringOpen = true;
+            previous.Open(doomed); previous.SimulateRemovalDuringOpen = false;
+            Check(previous._lazyDisplayFailed && previous._loadedBigPath == path
+                && ReferenceEquals(previous._loadedBigHeader, previousHeader)
+                && previous.ConfigHint.Text.Contains("preview unavailable"),
+                "CAP-D51: a failed large open restores the previous owner's header and path");
+
+            // The initial small header selects the full-load path. Replace
+            // the path immediately afterward with a large sparse header;
+            // the full reader must enforce its own allocation bound.
+            string oldSmall = Path.Combine(directory, "snapshot-previous-small.enfcap");
+            Save(oldSmall, 42, 43); saveRate(10);
+            var bounded = new FakeScope(); bounded.Open(oldSmall);
+            CaptureData previousData = bounded._loadedCapture;
+            int previousDraws = bounded.ScopeChart.LineDraws;
+            bounded.AfterNextOpenHeader = delegate(string p) { MakeSparseLargeHeader(p); };
+            bounded.Open(path);
+            Check(ReferenceEquals(bounded._loadedCapture, previousData)
+                && bounded.ScopeChart.LineDraws == previousDraws
+                && bounded.ConfigHint.Text.Contains("sample limit"),
+                "CAP-D51: small-to-large replacement is refused before full allocation and preserves the owner");
+
+            // Real worker + callback: replacement is rejected, then reopening
+            // the changed file creates a fresh owner that can read it.
+            saveRate(20); var newOwner = new FakeScope(); newOwner.AsLazy(path, 4);
+            newOwner._loadedCapture.SampleRateHz = 20; newOwner.Start();
+            newOwner.Dispatcher.Take()();
+            Check(newOwner._deepEnvValues != null && newOwner._deepEnvValues.Length == 2
+                && newOwner._deepEnvFailMessage == null,
+                "CAP-D52: an explicitly reopened owner accepts the current header and data");
+            failed = _failed;
+            return _passed;
+        }
+
         internal static int Run(string directory, out int failed)
         {
             _passed = _failed = 0;

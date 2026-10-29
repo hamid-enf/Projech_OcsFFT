@@ -45,6 +45,25 @@ def generate():
         method = extract_method(source, signature)
         if marker == "%DISPLAY_LAZY%":
             method = method.replace("private void DisplayLazyCapture()", "private void ActualDisplayLazyCapture()", 1)
+        if marker == "%OPEN%":
+            # Test-only one-shot hook after the real header read models a
+            # replacement before the same extracted handler's full load.
+            old = "CaptureFile.ReadHeader(dialog.FileName)"
+            if method.count(old) != 1:
+                raise ValueError("expected one open-header call for the deterministic race hook")
+            method = method.replace(old, "ReadHeaderForTest(dialog.FileName)", 1)
+        if marker in ("%START_ENVELOPE%", "%RETIRE_FILE%"):
+            # Test-only hooks let the race test pause *inside* the actual
+            # source's lock, without replacing the locking/owner logic.
+            old = "_deepEnvCts.Cancel();"
+            if method.count(old) != 1:
+                raise ValueError("expected one envelope cancellation call")
+            method = method.replace(old, "CancelEnvelopeTokenForTest(_deepEnvCts);", 1)
+            if marker == "%START_ENVELOPE%":
+                old = "cts.Dispose();"
+                if method.count(old) != 1:
+                    raise ValueError("expected one envelope disposal call")
+                method = method.replace(old, "DisposeEnvelopeTokenForTest(cts);", 1)
         text = text.replace(marker, method)
     return "// GENERATED: run generate_scope_checks.py --write; synthetic, NOT WPF.\n" + text
 

@@ -931,6 +931,9 @@ namespace Enf.OcsFFT.App.Views
         private const long BigFileLazySamples = 4000000;   // > 4 M samples: header-only open
         private string _loadedBigPath;
         private long _loadedBigCount;
+        // Exact observed header/length for this open, not an authenticated
+        // file identity and not proof against same-header payload edits.
+        private CaptureFile.CaptureHeaderInfo _loadedBigHeader;
         private bool _lazyDisplayFailed;   // preserve the read failure instead of overwriting it with an open-success hint
 
         // R22/V2 S7-02: the big-file trigger scan is a BACKGROUND job —
@@ -951,6 +954,11 @@ namespace Enf.OcsFFT.App.Views
         // R108 (S17a-04): the deep view's envelope upgrade — the truth
         // reader's landing gear (the generation gate + the identity cache)
         private int _deepEnvGeneration;                   // the screen's owner — a delivery with a stale generation is dropped
+        private CancellationTokenSource _deepEnvCts;         // cooperative cancellation of this view's envelope walk
+        // CancellationTokenSource.Dispose is not concurrent-safe with Cancel.
+        // The UI cancels while the worker disposes, so serialize only those
+        // operations; neither the disk read nor the Dispatcher runs under it.
+        private readonly object _deepEnvCtsGate = new object();
         private string _deepEnvRunPath;                   // the in-flight truth pass's identity (path, maxPoints)
         private int _deepEnvRunMaxPoints;
         private string _deepEnvPath;                      // the COMPLETED envelope's cache identity
@@ -10045,6 +10053,7 @@ namespace Enf.OcsFFT.App.Views
                     CaptureData previousCapture = _loadedCapture;
                     string previousBigPath = _loadedBigPath;
                     long previousBigCount = _loadedBigCount;
+                    CaptureFile.CaptureHeaderInfo previousBigHeader = _loadedBigHeader;
                     string previousFileName = _loadedFileName;
                     // A new open invalidates cached or in-flight jobs even
                     // when its path is the same: the file may have changed.
@@ -10065,6 +10074,7 @@ namespace Enf.OcsFFT.App.Views
                     };
                     _loadedBigPath = dialog.FileName;
                     _loadedBigCount = header.SampleCount;
+                    _loadedBigHeader = header;
                     _loadedFileName = Path.GetFileName(dialog.FileName);
                     DisplayLoadedCapture();
                     if (_lazyDisplayFailed)
@@ -10075,6 +10085,7 @@ namespace Enf.OcsFFT.App.Views
                         _loadedCapture = previousCapture;
                         _loadedBigPath = previousBigPath;
                         _loadedBigCount = previousBigCount;
+                        _loadedBigHeader = previousBigHeader;
                         _loadedFileName = previousFileName;
                         return;   // keep the actual preview failure visible
                     }
@@ -10114,7 +10125,10 @@ namespace Enf.OcsFFT.App.Views
             CaptureData loaded;
             try
             {
-                loaded = CaptureFile.Load(dialog.FileName);
+                // The first header only chose full vs lazy. The path can be
+                // replaced before this load, so enforce the full-view cap
+                // again in the reader before allocating its samples.
+                loaded = CaptureFile.LoadBounded(dialog.FileName, BigFileLazySamples);
             }
             catch (Exception ex)
             {
@@ -10126,6 +10140,7 @@ namespace Enf.OcsFFT.App.Views
             _loadedCapture = loaded;
             _loadedBigPath = null;
             _loadedBigCount = 0;
+            _loadedBigHeader = null;
             _loadedFileName = Path.GetFileName(dialog.FileName);
             DisplayLoadedCapture();
             string fullTriggerNotice = _lastTriggerStatus == "FILE trigger scan refused"
@@ -11024,10 +11039,10 @@ namespace Enf.OcsFFT.App.Views
             {
                 try
                 {
-                    view = CaptureFile.LoadDecimatedStrided(_loadedBigPath,
-                        _profile.ScopeMaxPointsPerRender, out stride);
+                    view = CaptureFile.LoadDecimatedStridedChecked(_loadedBigPath,
+                        _profile.ScopeMaxPointsPerRender, _loadedBigHeader, out stride);
                 }
-                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException
+                catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException
                     || ex is ArgumentException || ex is NotSupportedException || ex is System.Security.SecurityException)
                 {
                     // A trigger scan may already have started for this
@@ -11109,12 +11124,25 @@ namespace Enf.OcsFFT.App.Views
             {
                 return;   // the in-flight pass already owns this identity
             }
+            // A new budget supersedes the previous walk, not just its
+            // eventual callback. The worker disposes its own token source.
+            if (_deepEnvCts != null)
+            {
+                lock (_deepEnvCtsGate)
+                {
+                    try { _deepEnvCts.Cancel(); } catch (ObjectDisposedException) { }
+                }
+            }
             _deepEnvRunPath = _loadedBigPath;
             _deepEnvRunMaxPoints = _profile.ScopeMaxPointsPerRender;
             _deepEnvGeneration++;
             int generation = _deepEnvGeneration;
             string path = _loadedBigPath;
             int maxPoints = _profile.ScopeMaxPointsPerRender;
+            CaptureFile.CaptureHeaderInfo expectedHeader = _loadedBigHeader;
+            var cts = new CancellationTokenSource();
+            _deepEnvCts = cts;
+            CancellationToken token = cts.Token;
             System.Threading.Tasks.Task.Run(delegate
             {
                 double[] values = null;
@@ -11123,7 +11151,9 @@ namespace Enf.OcsFFT.App.Views
                 string failure = null;
                 try
                 {
-                    values = CaptureFile.LoadDecimated(path, maxPoints, out strideRead, out indices);
+                    CaptureFile.CaptureHeaderInfo readHeader;
+                    values = CaptureFile.LoadDecimatedChecked(path, maxPoints, expectedHeader,
+                        token, out strideRead, out indices, out readHeader);
                 }
                 catch (Exception ex)
                 {
@@ -11132,6 +11162,13 @@ namespace Enf.OcsFFT.App.Views
                     strideRead = 1;
                     failure = string.IsNullOrWhiteSpace(ex.Message) ? ex.GetType().Name : ex.Message;
                 }
+                bool cancelled;
+                lock (_deepEnvCtsGate)
+                {
+                    cancelled = token.IsCancellationRequested;
+                    cts.Dispose();   // the worker owns disposal, even after retirement
+                }
+                if (cancelled) return;
                 string failText = failure;
                 double[] landedValues = values;
                 long[] landedIndices = indices;
@@ -11142,6 +11179,7 @@ namespace Enf.OcsFFT.App.Views
                     {
                         return;   // a newer render owns the screen — drop
                     }
+                    if (_deepEnvCts == cts) _deepEnvCts = null;
                     _deepEnvRunPath = null;
                     _deepEnvRunMaxPoints = 0;
                     if (_running || !IsLazyFileCapture || _loadedBigPath != path
@@ -11235,6 +11273,7 @@ namespace Enf.OcsFFT.App.Views
             _loadedFileName = null;
             _loadedBigPath = null;
             _loadedBigCount = 0;
+            _loadedBigHeader = null;
             _deepWindowFileStart = -1;
             _lazyDisplayFailed = false;
             ShowGoControls(false);
@@ -11243,8 +11282,8 @@ namespace Enf.OcsFFT.App.Views
         // Retire all file-view jobs and caches on a new file owner, live
         // start, clear or close. A path is not a file version: reopening the
         // same name must not reuse a previous hit, failure or envelope.
-        // The envelope walk is not cancellable yet; its generation makes
-        // its eventual delivery harmless. The trigger scan can be cancelled.
+        // Both the trigger scan and the main envelope walk are cancelled
+        // cooperatively; generation checks still reject any late delivery.
         private void RetireFileViewJobs()
         {
             RetireLazyScan();
@@ -11254,6 +11293,14 @@ namespace Enf.OcsFFT.App.Views
             _lazyScanHit = 0;
             _lazyScanFailure = null;
             _deepEnvGeneration++;
+            if (_deepEnvCts != null)
+            {
+                lock (_deepEnvCtsGate)
+                {
+                    try { _deepEnvCts.Cancel(); } catch (ObjectDisposedException) { }
+                }
+                _deepEnvCts = null;   // the worker disposes its own source
+            }
             _deepEnvRunPath = null;
             _deepEnvRunMaxPoints = 0;
             _deepEnvPath = null;
@@ -11328,6 +11375,7 @@ namespace Enf.OcsFFT.App.Views
         {
             RetireLazyScan();   // any older job is stale now
             string path = _loadedBigPath;
+            CaptureFile.CaptureHeaderInfo expectedHeader = _loadedBigHeader;
             string parseError = null;
             IStreamTrigger fileTrigger = BuildFileTrigger(fs, ref parseError);
             try
@@ -11365,23 +11413,28 @@ namespace Enf.OcsFFT.App.Views
                 string failure = null;
                 try
                 {
-                    result = LazyTriggerScan.Run(
-                        delegate(long start, int take) { return CaptureFile.LoadRange(path, start, take); },
-                        fileTrigger, count, token,
-                        delegate(long scanned, long total)
-                        {
-                            long now = Environment.TickCount;
-                            if (now - lastReport[0] < 200) return;
-                            lastReport[0] = now;
-                            long done = scanned;
-                            Dispatcher.BeginInvoke(new Action(delegate
+                    // Keep one open stream for the whole scan so separate
+                    // chunks cannot silently switch to a replacement path.
+                    using (CaptureFile.CaptureRangeReader reader = CaptureFile.OpenRangeReader(path, expectedHeader))
+                    {
+                        result = LazyTriggerScan.Run(
+                            delegate(long start, int take) { return reader.ReadRange(start, take); },
+                            fileTrigger, count, token,
+                            delegate(long scanned, long total)
                             {
-                                if (generation != _lazyScanGeneration || !IsLazyFileCapture
-                                    || _lazyScanCts != cts || _lazyScanRunPath != path) return;
-                                ConfigHint.Text = LazyScanProgressLine(done, count, fs)
-                                    + (_refTriggerNote == null ? "" : "  ·  " + _refTriggerNote);
-                            }));
-                        });
+                                long now = Environment.TickCount;
+                                if (now - lastReport[0] < 200) return;
+                                lastReport[0] = now;
+                                long done = scanned;
+                                Dispatcher.BeginInvoke(new Action(delegate
+                                {
+                                    if (generation != _lazyScanGeneration || !IsLazyFileCapture
+                                        || _lazyScanCts != cts || _lazyScanRunPath != path) return;
+                                    ConfigHint.Text = LazyScanProgressLine(done, count, fs)
+                                        + (_refTriggerNote == null ? "" : "  ·  " + _refTriggerNote);
+                                }));
+                            });
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -11455,8 +11508,8 @@ namespace Enf.OcsFFT.App.Views
             long length = Math.Min(count - start, window);
             if (length < 2) return false;
             double[] view;
-            try { view = CaptureFile.LoadRange(_loadedBigPath, start, length); }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException
+            try { view = CaptureFile.LoadRangeChecked(_loadedBigPath, start, length, _loadedBigHeader); }
+            catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException
                 || ex is ArgumentException || ex is NotSupportedException || ex is System.Security.SecurityException)
             {
                 ConfigHint.Text = "Trigger window unavailable: " + ex.Message;
@@ -11518,7 +11571,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (IsLazyFileCapture)
                 {
-                    view = CaptureFile.LoadRange(_loadedBigPath, start, window);
+                    view = CaptureFile.LoadRangeChecked(_loadedBigPath, start, window, _loadedBigHeader);
                 }
                 else
                 {
@@ -11526,7 +11579,7 @@ namespace Enf.OcsFFT.App.Views
                     Array.Copy(_loadedCapture.Samples, start, view, 0, window);
                 }
             }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException
+            catch (Exception ex) when (ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException
                 || ex is ArgumentException || ex is NotSupportedException || ex is System.Security.SecurityException)
             {
                 ConfigHint.Text = "Go to sample failed: " + ex.Message;
@@ -16083,6 +16136,7 @@ namespace Enf.OcsFFT.App.Views
             _loadedFileName = null;
             _loadedBigPath = null;
             _loadedBigCount = 0;
+            _loadedBigHeader = null;
             RetireFileViewJobs();   // the cleared view owns no file jobs or cached results
             _refReadGeneration++;   // a pending reference may not resurrect after Clear
             _refSamples = null;

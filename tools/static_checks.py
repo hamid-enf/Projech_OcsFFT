@@ -1308,44 +1308,71 @@ _OUT_KEYWORDS = {"if", "for", "foreach", "while", "switch", "catch", "using",
                  "lock", "return", "new", "in", "out", "ref", "do", "else", "try"}
 
 
+def _return_statement_end(body, start):
+    """Find a return's own semicolon, not one inside a call/delegate.
+
+    ``body`` has already had comments and literals blanked. This is a
+    textual heuristic, not a replacement for compiler flow analysis.
+    """
+    stack = []
+    matching = {')': '(', ']': '[', '}': '{'}
+    for i in range(start, len(body)):
+        c = body[i]
+        if c in '([{':
+            stack.append(c)
+        elif c in ')]}':
+            if not stack or stack[-1] != matching[c]:
+                return None
+            stack.pop()
+        elif c == ';' and not stack:
+            return i
+    return None
+
+
+def _out_param_problems_for_code(source, rel):
+    problems = []
+    code = _strip_noise(source)
+    for m in re.finditer(r'\b([A-Za-z_]\w*)\s*\(([^()]*)\)\s*\{', code):
+        name, params = m.group(1), m.group(2)
+        if name in _OUT_KEYWORDS or " out " not in (" " + params + " "):
+            continue
+        outs = re.findall(r'\bout\s+[\w.<>\[\]?]+\s+([A-Za-z_]\w*)\b', params)
+        if not outs:
+            continue
+        start = m.end() - 1
+        depth, j = 0, start
+        while j < len(code):
+            if code[j] == "{":
+                depth += 1
+            elif code[j] == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            j += 1
+        body = code[start:j]
+        first_return = re.search(r'\breturn\b', body)
+        if not first_return:
+            continue
+        semi = _return_statement_end(body, first_return.end())
+        zone_end = semi if semi is not None else first_return.end()
+        for param in outs:
+            if not re.search(r'\b' + re.escape(param) + r'\s*=[^=]|\bout\s+'
+                             + re.escape(param) + r'\b', body[:zone_end]):
+                problems.append(rel + ": method " + name + ": out param '"
+                                + param + "' has no assignment before the "
+                                "first return (the CS0177 class)")
+    return problems
+
+
 def check_out_params_assigned():
     problems = []
     for path in list(iter_files("OcsFFT_Solution", {".cs"})):
         rel = os.path.relpath(path, ROOT).replace("\\", "/")
         if "/obj/" in rel or "/bin/" in rel:
             continue   # generated code, not ours
-        code = _strip_noise(open(path, "r", encoding="utf-8-sig").read())
-        for m in re.finditer(r'\b([A-Za-z_]\w*)\s*\(([^()]*)\)\s*\{', code):
-            name, params = m.group(1), m.group(2)
-            if name in _OUT_KEYWORDS or " out " not in (" " + params + " "):
-                continue
-            outs = re.findall(r'\bout\s+[\w.<>\[\]?]+\s+([A-Za-z_]\w*)\b', params)
-            if not outs:
-                continue
-            start = m.end() - 1
-            depth, j = 0, start
-            while j < len(code):
-                if code[j] == "{":
-                    depth += 1
-                elif code[j] == "}":
-                    depth -= 1
-                    if depth == 0:
-                        break
-                j += 1
-            body = code[start:j]
-            first_return = re.search(r'\breturn\b', body)
-            if not first_return:
-                continue
-            semi = body.find(";", first_return.start())
-            zone_end = semi if semi != -1 else len(body)
-            for param in outs:
-                if not re.search(r'\b' + re.escape(param) + r'\s*=[^=]|\bout\s+'
-                                 + re.escape(param) + r'\b', body[:zone_end]):
-                    problems.append(rel + ": method " + name + ": out param '"
-                                    + param + "' has no assignment before the "
-                                    "first return (the CS0177 class)")
+        with open(path, "r", encoding="utf-8-sig") as source:
+            problems.extend(_out_param_problems_for_code(source.read(), rel))
     return problems
-
 
 # framework static event receivers (chain heads like
 # CompositionTarget.Rendering +=) - not UI elements, allowed explicitly
@@ -1912,6 +1939,7 @@ def check_type_mashups():
     allowed_external = {
         "MessageBoxResult",   # System.Windows - blends MessageListRow + HarmonicGateResult by accident
         "StreamGeometryContext",  # System.Windows.Media; StreamSimulator + DrainTapContext are unrelated
+        "StreamReader",  # System.IO; StreamSimulator + CaptureRangeReader are unrelated
     }
 
     def common_prefix(a, b):
@@ -28641,7 +28669,7 @@ def check_r22_lazy_scan_round():
                 "private void StartLazyTriggerScan(",
                 "private bool ApplyLazyTriggerWindow(",
                 "LazyTriggerScan.Run(",
-                "delegate(long start, int take) { return CaptureFile.LoadRange(path, start, take); }",
+                "delegate(long start, int take) { return reader.ReadRange(start, take); }",
                 "if (generation != _lazyScanGeneration || !IsLazyFileCapture || _running) return;",
                 "if (now - lastReport[0] < 200) return;",
                 "else if (e.Key == Key.Escape && _lazyScanCts != null)",
@@ -28699,7 +28727,7 @@ def check_r22_lazy_scan_round():
             problems.append("R22 lazy open must retire the prior file jobs")
         full_open = code(opening)[code(opening).index("CaptureData loaded;"):]
         positions = [full_open.find(tok) for tok in
-                     ("loaded = CaptureFile.Load(", "RetireFileViewJobs();", "_loadedCapture = loaded;")]
+                     ("loaded = CaptureFile.LoadBounded(", "RetireFileViewJobs();", "_loadedCapture = loaded;")]
         if min(positions) < 0 or positions != sorted(positions):
             problems.append("R22 full open must load, retire old jobs, then install its owner")
     except Exception as ex:
@@ -29869,6 +29897,39 @@ def check_r32_staging_gate_round():
     return problems
 
 
+def _capture_file_read_sharing_problems(source):
+    """Check every FileStream read open's share flags, ignoring prose.
+
+    Read methods now use a shared helper rather than five duplicate opens;
+    parentheses in calls are balanced instead of counting an old spelling.
+    """
+    code = _strip_noise(source)
+    problems = []
+    reads = 0
+    for match in re.finditer(r'\bnew\s+FileStream\s*\(', code):
+        depth = 1
+        end = match.end()
+        while end < len(code) and depth:
+            if code[end] == '(':
+                depth += 1
+            elif code[end] == ')':
+                depth -= 1
+            end += 1
+        if depth:
+            problems.append("CaptureFile has an unclosed FileStream constructor")
+            continue
+        args = code[match.end():end - 1]
+        if not re.search(r'\bFileAccess\s*\.\s*Read\b', args):
+            continue
+        reads += 1
+        if not (re.search(r'\bFileShare\s*\.\s*Read\b', args)
+                and re.search(r'\bFileShare\s*\.\s*Write\b', args)):
+            problems.append("CaptureFile read stream must share READ and WRITE (R33c)")
+    if reads < 3:
+        problems.append("CaptureFile must retain its raw, full and shared lazy read opens (found %d)" % reads)
+    return problems
+
+
 def check_r33_using_coverage_round():
     """R33 (the compile-fix round -- the using-coverage law). The R20
     wait/pulse law (V2 S5-01, T-50) landed Monitor.Wait/Monitor.PulseAll
@@ -30042,11 +30103,9 @@ def check_r33_using_coverage_round():
     # allow that writer to coexist)
     if 'internal static byte[] ReadAllBytesShared(string path)' not in cap:
         problems.append('CaptureFile lost the shared reader helper (R33c; internal since R33e — the kill-shape test rides it)')
-    # the CODE tokens only (the helper's own doc comment names the law in prose — a prose count is blind)
-    # R108: the fifth reader joined (the envelope) — every stream open in
-    # CaptureFile shares Write, the count grew with the truth reader
-    if cap.count('FileShare.Read | FileShare.Write, 1 << 16)') != 5:
-        problems.append('CaptureFile must share WRITE on all five stream opens (Load joined the R33c law in R82; the envelope reader joined in R108; found %d)' % cap.count('FileShare.Read | FileShare.Write, 1 << 16)'))
+    # The lazy readers now share one open helper; inspect every actual read
+    # constructor rather than counting five historical inline spellings.
+    problems.extend(_capture_file_read_sharing_problems(cap))
     if 'FileAccess.Read, FileShare.Read | FileShare.Write))' not in cap:
         problems.append('the shared reader helper lost its own share-write open (R33c)')
     if 'File.ReadAllBytes(' in cap:
@@ -31341,10 +31400,8 @@ def check_r33_using_coverage_round():
                 problems.append('%s fails the balance law (parens%+d brackets%+d braces%+d state=%s) -- a comment may have swallowed a paren (the R33c disease)' % (fname, paren, bracket, brace, state))
     if balance_files < 250:
         problems.append('the balance law scanned only %d files -- the source tree shrunk?' % balance_files)
-    # the round's own fix: every shared-open using line closes BOTH parens
-    # (R82: Load joined the law; R108: the envelope reader -- five now)
-    if cap.count('FileShare.Read | FileShare.Write, 1 << 16))') != 5:
-        problems.append('the shared-open using lines must close BOTH parens (found %d of 5)' % cap.count('FileShare.Read | FileShare.Write, 1 << 16))'))
+    # The repository-wide balanced-token scan above still checks both
+    # parens; the actual read constructors/share flags were checked at R33c.
     return problems
 
 
@@ -37167,7 +37224,7 @@ def check_r108_deepview_scriptlab():
     # (2) the honest deep view
     for pin in ('private void StartDeepEnvelope(double fs, long count)',
                 'StartDeepEnvelope(fs, count);',
-                'LoadDecimatedStrided(_loadedBigPath,',
+                'LoadDecimatedStridedChecked(_loadedBigPath,',
                 'largest |sample| per bucket (payload checksum verified when read)',
                 'preview: 1 of every " + stride + " (aliased)',
                 '_deepEnvGeneration',
@@ -37711,16 +37768,22 @@ def check_r113_compile_round():
         return ["%s is gone" % cap]
     with open(cap, "r", encoding="utf-8-sig") as f:
         cf = f.read()
-    marker = "R113 (the compile round): the hash is declared OUTSIDE the"
-    ix_marker = cf.find(marker)
-    if ix_marker < 0:
-        problems.append("CaptureFile's R113 hoist comment is gone")
-    else:
-        window = cf[ix_marker:ix_marker + 900]
-        if "ulong hash = 0xcbf29ce484222325UL;" not in window:
-            problems.append("the hoisted hash declaration is gone")
-        elif window.find("ulong hash = 0xcbf29ce484222325UL;") > window.find("using (var stream"):
-            problems.append("the hash declaration must sit BEFORE the using block (the R113 hoist law)")
+    # The declaration and comparison now both live inside the same open
+    # stream's using block. Pin the scope and order rather than an old comment
+    # requiring a hoist which is no longer necessary.
+    try:
+        import importlib.util
+        ep = os.path.join(ROOT, "tools", "CaptureGapProbe", "check_scope_stub.py")
+        spec = importlib.util.spec_from_file_location("r113_scope_extract", ep)
+        mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+        env = mod.extract_method(cf, "internal static double[] LoadDecimatedSnapshot(")
+        positions = [env.find(token) for token in
+                     ("using (Stream stream = open())", "ulong hash = 0xcbf29ce484222325UL;",
+                      "while (done < bytesToRead)", "if (hash.ToString(", "return values;")]
+        if min(positions) < 0 or positions != sorted(positions):
+            problems.append("the envelope hash declaration, walk, compare and return must share a valid scope")
+    except Exception as ex:
+        problems.append("the R113 envelope hash scope check failed: %r" % ex)
     if cf.count("ulong hash = 0xcbf29ce484222325UL;") != 2:
         problems.append("the hex FNV basis must appear exactly twice (the full reader + the hoisted envelope reader) — found %d"
                         % cf.count("ulong hash = 0xcbf29ce484222325UL;"))
@@ -37733,13 +37796,13 @@ def check_r113_compile_round():
          os.path.join(root, "src", "OcsFFT.App", "Services", "SequenceWire.cs"),
          "_service.Buffer.SnapshotAfterVersion(cursor, out newVersion)"),
         (os.path.join(root, "src", "OcsFFT.Core", "Capture", "CaptureFile.cs"),
-         "public static double[] LoadDecimatedStrided(string path, int maxPoints, out int stride)",
+         "public static double[] LoadDecimatedStridedChecked(string path, int maxPoints, CaptureHeaderInfo expected, out int stride)",
          os.path.join(root, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs"),
-         "view = CaptureFile.LoadDecimatedStrided(_loadedBigPath,"),
+         "view = CaptureFile.LoadDecimatedStridedChecked(_loadedBigPath,"),
         (os.path.join(root, "src", "OcsFFT.Core", "Capture", "CaptureFile.cs"),
-         "public static double[] LoadDecimated(string path, int maxPoints, out int stride, out long[] indices)",
+         "public static double[] LoadDecimatedChecked(string path, int maxPoints, CaptureHeaderInfo expected,",
          os.path.join(root, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs"),
-         "values = CaptureFile.LoadDecimated(path, maxPoints, out strideRead, out indices);"),
+         "values = CaptureFile.LoadDecimatedChecked(path, maxPoints, expectedHeader,"),
         (os.path.join(root, "src", "OcsFFT.Core", "Automation", "ScriptHost.cs"),
          "public static long RunCount",
          os.path.join(root, "src", "OcsFFT.App", "Views", "ScriptLabWindow.xaml.cs"),
@@ -43838,7 +43901,7 @@ def check_lazy_file_integrity_and_owner_wiring():
         if not ordered(read, "ReadFill(stream, payload, 0, payload.Length) != payload.Length",
                        "throw Corrupt(", "return FromLittleEndianBytes(payload, count)"):
             problems.append("a partial range must be refused before its bytes become samples")
-        decimated = extract(core, "public static double[] LoadDecimated(")
+        decimated = extract(core, "internal static double[] LoadDecimatedSnapshot(")
         if not ordered(decimated, 'info.ChecksumFn != "fnv1a64"', "if (count == 0)",
                        "EmptyPayloadChecksumHex", "return new double[0]"):
             problems.append("the empty envelope must check both algorithm and empty hash")
@@ -43871,7 +43934,7 @@ def check_lazy_file_integrity_and_owner_wiring():
         if not ordered(wrapper, "if (IsLazyFileCapture)", "DisplayLazyCapture();", "if (!_lazyDisplayFailed) ShowGoControls(true);"):
             problems.append("a failed preview must not reveal Go controls")
         display = extract(scope, "private void DisplayLazyCapture()")
-        if not ordered(display, "CaptureFile.LoadDecimatedStrided(", "catch (Exception ex)",
+        if not ordered(display, "CaptureFile.LoadDecimatedStridedChecked(", "catch (Exception ex)",
                        "RetireFileViewJobs();", "_lazyDisplayFailed = true;", "_activeSampleRate = fs;",
                        "_triggerMode = true;", "ApplyGraticule();", "ScopeChart.ClearAll();"):
             problems.append("a failed preview must retire its jobs before committing any chart state")
@@ -43911,7 +43974,7 @@ def check_lazy_file_integrity_and_owner_wiring():
         if not re.search(full_call, collect) or not re.search(lazy_call, collect) or not re.search(mapper_call, guard):
             problems.append("full and lazy file exports must consult the seam guard")
         go = extract(scope, "private void OnGoSample(object sender, RoutedEventArgs e)")
-        if not ordered(go, "CaptureFile.LoadRange(", "catch (Exception ex)", "double t0 = 0.0;",
+        if not ordered(go, "CaptureFile.LoadRangeChecked(", "catch (Exception ex)", "double t0 = 0.0;",
                        "_lastWindowSpanSeconds = view.Length / fs;",
                        "SetFileMeasurementWindow(view, start);", "DrawMath();"):
             problems.append("Go must handle read errors, use local zero and hand the new window to math")
@@ -44061,7 +44124,7 @@ def check_file_trigger_seam_wiring():
         capture = read(src, "OcsFFT.Core", "Capture", "CaptureFile.cs")
         bounded = method(capture, "public static CaptureData LoadBounded(")
         loader = method(capture, "private static CaptureData LoadCore(")
-        envelope = method(capture, "public static double[] LoadDecimated(")
+        envelope = method(capture, "internal static double[] LoadDecimatedSnapshot(")
         limit_guard = loader[loader.find("if (countToRead > maxSamples)"):]
         if ("return LoadCore(path, false, maxSamples);" not in bounded
                 or not ordered(loader, "long countToRead = storedCount;", "if (countToRead > maxSamples)",
@@ -44069,7 +44132,7 @@ def check_file_trigger_seam_wiring():
                 or not ordered(limit_guard, "if (countToRead > maxSamples)", "throw new InvalidDataException(",
                                "double[] samples = new double[countToRead];")):
             problems.append("the bounded full reference reader must refuse before allocating samples")
-        if ("info = ReadHeader(path);" not in envelope
+        if ("info = ReadHeaderStream(stream);" not in envelope
                 or "out indices, out envelopeHeader" not in reference
                 or "_refFs = loaded.SampleRateHz / stride;" not in reference):
             problems.append("reference rates must come from the full or envelope read's own metadata")
@@ -44081,7 +44144,7 @@ def check_file_trigger_seam_wiring():
         if not re.search(lazy_notice, opening) or not re.search(full_notice, opening):
             problems.append("open banners must preserve both trigger-refusal notices")
         runner = read(ROOT, "tools", "FileTriggerProbe", "Program.cs")
-        if any(tok not in runner for tok in ("pins < 55", "fakePassed < 54", "CAP-D31..D37 PASS")):
+        if any(tok not in runner for tok in ("pins < 55", "fakePassed < 56", "CAP-D31..D37 PASS")):
             problems.append("focused trigger runner must enforce both test groups")
         test_registry = read(src, "OcsFFT.Core", "SelfTest", "SelfTest.cs")
         if "FileTriggerIntegrityTests.Run" not in test_registry or "ReferenceReadIntegrityTests.Run" not in test_registry:
@@ -44165,6 +44228,151 @@ def check_zone_trigger_integrity_wiring():
 
 CHECKS.append(("Zone trigger and timeout regression wiring (static only)",
                check_zone_trigger_integrity_wiring))
+
+
+def check_capture_snapshot_wiring():
+    """Selected one-handle, cancellation and observed-owner wiring only.
+
+    Not proof of immutable files, authenticated headers, WPF or hardware.
+    """
+    import importlib.util
+    problems = []
+    try:
+        path = os.path.join(ROOT, "tools", "CaptureGapProbe", "check_scope_stub.py")
+        spec = importlib.util.spec_from_file_location("snapshot_extract", path)
+        mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+        extract = mod.extract_method
+        def read(*parts): return read_text(os.path.join(*parts)).decode("utf-8-sig")
+        def code(body): return "".join(ch for _kind, ch in scan_csharp(body))
+        def method(src, signature): return code(extract(src, signature))
+        def ordered(body, *tokens):
+            position = 0
+            for token in tokens:
+                position = body.find(token, position)
+                if position < 0: return False
+                position += len(token)
+            return True
+        src = os.path.join(SOLUTION, "src")
+        capture = read(src, "OcsFFT.Core", "Capture", "CaptureFile.cs")
+        scope = read(src, "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")
+        opener = method(capture, "private static FileStream OpenSharedRead(")
+        if "FileShare.Read | FileShare.Write | FileShare.Delete" not in opener:
+            problems.append("a long reader must permit atomic replacement when the filesystem supports it")
+        rng = method(capture, "internal static double[] LoadRangeSnapshot(")
+        sparse = method(capture, "internal static double[] LoadDecimatedStridedSnapshot(")
+        env = method(capture, "internal static double[] LoadDecimatedSnapshot(")
+        multi = method(capture, "internal static CaptureRangeReader OpenRangeReaderSnapshot(")
+        for label, body, tail in (("range", rng, "ReadRangeSnapshot(stream, info, start, count)"),
+                                  ("sparse", sparse, "ReadRangeSnapshot(stream, info, 0, count)"),
+                                  ("envelope", env, "stream.Seek(info.PayloadOffset, SeekOrigin.Begin)")):
+            if body.count("open()") != 1 or not ordered(body, "using (Stream stream = open())",
+                    "ReadHeaderStream(stream)", "RequireExpectedHeader(expected, info)", tail):
+                problems.append(label + " must parse and read one checked stream")
+        if multi.count("open()") != 1 or not ordered(multi, "Stream stream = open();", "ReadHeaderStream(stream)",
+                "RequireExpectedHeader(expected, info)", "new CaptureRangeReader(stream, info)", "stream.Dispose();"):
+            problems.append("multi-range reader must use one checked stream and dispose on failure")
+        # Both full and lazy readers normalize only known JSON parse/data
+        # failures, including the newer runtime's parser exception, into the
+        # invalid-data contract used by the UI's narrow read-error handlers.
+        full = method(capture, "private static CaptureData LoadCore(")
+        header = method(capture, "internal static CaptureHeaderInfo ReadHeaderStream(")
+        parser = method(capture, "private static object ParseCaptureHeader(")
+        if ("ParseCaptureHeader(headerJson)" not in full
+                or "ParseCaptureHeader(headerJson)" not in header
+                or not ordered(parser, "return Json.Read(json);", "catch (Exception ex) when",
+                               "ex is ArgumentException", "ex is System.Text.Json.JsonException",
+                               "throw new InvalidDataException(")):
+            problems.append("full and lazy header parsers must normalize known invalid JSON errors")
+        same = method(capture, "private static void RequireExpectedHeader(")
+        for pin in ("expected == null", "expected.DeclaredHeaderBytes", "actual.DeclaredHeaderBytes",
+                    "expected.ObservedFileLength != actual.ObservedFileLength", "a.Length != b.Length",
+                    "a[i] != b[i]", "throw new InvalidDataException("):
+            if pin not in same: problems.append("observable header/length comparison missing " + pin)
+        for signature in ("public static double[] LoadRangeChecked(",
+                          "public static double[] LoadDecimatedStridedChecked(",
+                          "public static double[] LoadDecimatedChecked(",
+                          "public static CaptureRangeReader OpenRangeReader("):
+            body = method(capture, signature)
+            if "if (expected == null)" not in body or "expected" not in body[body.find("return "):]:
+                problems.append("checked API must require and forward its expected header: " + signature)
+        if not ordered(env, "token.ThrowIfCancellationRequested();", "using (Stream stream = open())",
+                "info = ReadHeaderStream(stream);", "token.ThrowIfCancellationRequested();",
+                "while (done < bytesToRead)", "ReadFill(stream, chunk, 0, take, token)",
+                "if (hash.ToString(", "return values;"):
+            problems.append("verified envelope must check cancellation around open, reads and hash")
+        token_read = method(capture, "private static int ReadFill(Stream stream, byte[] buffer, int offset, int count, CancellationToken token)")
+        if not ordered(token_read, "while (total < count)", "token.ThrowIfCancellationRequested();", "stream.Read("):
+            problems.append("fragmented reads must check cancellation before each I/O")
+        opening = method(scope, "private void OnOpenCapture(")
+        if not ordered(opening, "CaptureFile.CaptureHeaderInfo previousBigHeader = _loadedBigHeader;",
+                       "_loadedBigHeader = header;", "if (_lazyDisplayFailed)", "_loadedBigHeader = previousBigHeader;"):
+            problems.append("failed preview must restore the earlier file header owner")
+        if not ordered(opening, "loaded = CaptureFile.LoadBounded(dialog.FileName, BigFileLazySamples);",
+                       "RetireFileViewJobs();", "_loadedCapture = loaded;"):
+            problems.append("full open must re-enforce the sample bound before replacing the owner")
+        preview = method(scope, "private void DisplayLazyCapture()")
+        if not ordered(preview, "CaptureFile.LoadDecimatedStridedChecked(_loadedBigPath,", "_loadedBigHeader, out stride)",
+                "catch (Exception ex) when", "ex is InvalidDataException", "ScopeChart.ClearAll();"):
+            problems.append("preview must validate the owner and catch invalid data before painting")
+        worker = method(scope, "private void StartDeepEnvelope(")
+        if not ordered(worker, "_deepEnvCts.Cancel();", "CaptureFile.CaptureHeaderInfo expectedHeader = _loadedBigHeader;",
+                "_deepEnvCts = cts;", "CaptureFile.LoadDecimatedChecked(path, maxPoints, expectedHeader,",
+                "token, out strideRead, out indices, out readHeader)", "lock (_deepEnvCtsGate)",
+                "cancelled = token.IsCancellationRequested;", "cts.Dispose();", "if (cancelled) return;", "generation != _deepEnvGeneration"):
+            problems.append("main envelope must cancel its predecessor, pin its header and discard cancellation/stale work")
+        if worker.count("lock (_deepEnvCtsGate)") != 2:
+            problems.append("main envelope must serialize Cancel and Dispose on the same gate")
+        retired = method(scope, "private void RetireFileViewJobs()")
+        if not ordered(retired, "_deepEnvGeneration++;", "lock (_deepEnvCtsGate)", "_deepEnvCts.Cancel();", "_deepEnvCts = null;", "_deepEnvRunPath = null;"):
+            problems.append("file retirement must cancel and unown the main envelope under the gate")
+        scan = method(scope, "private void StartLazyTriggerScan(")
+        if not ordered(scan, "expectedHeader = _loadedBigHeader;", "Task.Run(",
+                "CaptureFile.OpenRangeReader(path, expectedHeader)", "LazyTriggerScan.Run(",
+                "reader.ReadRange(start, take)"):
+            problems.append("scan must keep one owner-checked reader across all chunks")
+        for sig in ("private bool ApplyLazyTriggerWindow(", "private void OnGoSample("):
+            body = method(scope, sig)
+            if not ordered(body, "CaptureFile.LoadRangeChecked(", "_loadedBigHeader", "catch (Exception ex) when",
+                           "ex is InvalidDataException", "ScopeChart.ClearAll();"):
+                problems.append("file windows must check the owner and catch invalid data before painting: " + sig)
+        tests = read(src, "OcsFFT.Core", "SelfTest", "CaptureSnapshotIntegrityTests.cs")
+        fake = read(ROOT, "tools", "LazyCaptureProbe", "ScopeChecks.template")
+        registry = read(src, "OcsFFT.Core", "SelfTest", "SelfTest.cs")
+        runner = read(ROOT, "tools", "CaptureSnapshotProbe", "Program.cs")
+        oracle = read(ROOT, "tools", "CaptureSnapshotProbe", "check_reader_oracle.py")
+        if "CaptureSnapshotIntegrityTests.Run" not in registry:
+            problems.append("snapshot Core tests must be registered")
+        for i in (46, 47, 48, 49, 50, 53):
+            if "CAP-D%d:" % i not in tests: problems.append("Core pin group missing D%d" % i)
+        for i in (51, 52, 53):
+            if "CAP-D%d:" % i not in fake: problems.append("fake Scope pin group missing D%d" % i)
+        for pin in ("coreMinimum = { 4, 3, 4, 4, 10, 0, 0, 8 }", "uiMinimum = { 0, 0, 0, 0, 0, 4, 6, 2 }",
+                    "corePins[i] >= coreMinimum[i]", "ui >= uiMinimum[i]", "result.Failed == 0", "CAP-D46..D53 PASS"):
+            if pin not in runner: problems.append("runner group/section gate missing " + pin)
+        for pin in ("def fnv(", "def expected(", "struct.pack(", '"--oracle"', "3000"):
+            if pin not in oracle: problems.append("independent reader oracle missing " + pin)
+    except Exception as ex:
+        problems.append("capture snapshot static wiring check failed: %r" % ex)
+    return problems
+
+
+CHECKS.append(("Lazy capture same-handle reads, owner changes and cancellation (static only)",
+               check_capture_snapshot_wiring))
+
+
+def check_capture_static_guard_probes():
+    test = os.path.join(ROOT, "tools", "CaptureSnapshotProbe", "test_static_guards.py")
+    try:
+        result = subprocess.run([sys.executable, test], cwd=ROOT, capture_output=True,
+                                text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        return ["capture static-guard probes could not run: %s" % ex]
+    if result.returncode != 0 or "CAPTURE STATIC GUARD PROBES PASS: 9/9" not in result.stdout:
+        return ["capture static-guard probes failed: " + (result.stdout + result.stderr)[-1500:]]
+    return []
+
+
+CHECKS.append(("Capture reader historical static guard regression probes", check_capture_static_guard_probes))
 
 
 def main():
