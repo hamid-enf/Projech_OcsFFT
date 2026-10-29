@@ -43969,11 +43969,21 @@ def check_lazy_file_integrity_and_owner_wiring():
                        "SetFileMeasurementWindow(view, viewStart);", "DrawMath();", "if (_zoomOn) DrawZoom();"):
             problems.append("a full file must install its window before Math and refresh zoom")
         zoom = extract(scope, "private void DrawZoom()")
-        for token in ("bool fileOwner = !_running && _loadedCapture != null;",
-                      "fileOwner && (ch != 0 || (IsLazyFileCapture && !_deepWindowFullRate))",
-                      "else if (!fileOwner && ring != null && ring.Count > 32)",
-                      "if (span < 2) { ScopeZoomChart.ClearAll(); return; }"):
-            if token not in zoom: problems.append("file zoom ownership missing: " + token)
+        file_branch = extract(zoom, "if (fileOwner)")
+        if not ordered(file_branch, "_enable[0].IsChecked == true ? 0 : -1",
+                       "DrawFileZoom(fileChannel);", "return;"):
+            problems.append("file Zoom branch must use the CH1 checkbox and return after drawing")
+        if "FirstEnabledChannel()" in file_branch or "_deepBuffer" in file_branch:
+            problems.append("file Zoom branch must not select or read a live source")
+        if not ordered(zoom, "bool fileOwner = !_running && _loadedCapture != null;",
+                       "if (fileOwner)", "int ch = FirstEnabledChannel();",
+                       "else if (ring != null && ring.Count > 32)",
+                       "if (span < 2) { ScopeZoomChart.ClearAll(); return; }"):
+            problems.append("file Zoom must return before the unchanged live-channel and ring path")
+        file_zoom = extract(scope, "private void DrawFileZoom(")
+        if not ordered(file_zoom, "if (ch != 0)", "if (!_deepWindowFullRate",
+                       "double[] data = _deepWindow[0];"):
+            problems.append("file Zoom must refuse non-CH1 and sparse windows before reading samples")
         auto = extract(scope, "private void OnAutoSet(object sender, RoutedEventArgs e)")
         if "(_running || _loadedCapture == null) && _deepBuffer[ch].Count > 0" not in auto:
             problems.append("a stopped file must not auto-scale from a previous live ring")
@@ -44526,6 +44536,34 @@ def check_file_seam_guard_probes():
 
 
 CHECKS.append(("File seam structural regression probes", check_file_seam_guard_probes))
+
+
+def check_file_zoom_contract():
+    probe = os.path.join(ROOT, "tools", "FileZoomProbe", "check_file_zoom_contract.py")
+    try:
+        result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        return ["file Zoom contract guard could not run: %s" % ex]
+    if result.returncode != 0 or "FILE ZOOM CONTRACT PASS" not in result.stdout:
+        return ["file Zoom contract guard failed: " + (result.stdout + result.stderr)[-2000:]]
+    return []
+
+
+CHECKS.append(("Bounded current-window file Zoom contract (static only)", check_file_zoom_contract))
+
+
+def check_file_zoom_guard_probes():
+    probe = os.path.join(ROOT, "tools", "FileZoomProbe", "test_static_guards.py")
+    try:
+        result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        return ["file Zoom guard probes could not run: %s" % ex]
+    if result.returncode != 0 or "FILE ZOOM STATIC GUARD PROBES PASS: 52/52" not in result.stdout:
+        return ["file Zoom guard probes failed: " + (result.stdout + result.stderr)[-2000:]]
+    return []
+
+
+CHECKS.append(("File Zoom structural regression probes", check_file_zoom_guard_probes))
 
 
 def main():

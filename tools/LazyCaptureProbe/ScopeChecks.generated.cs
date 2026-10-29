@@ -44,6 +44,14 @@ namespace LazyCaptureProbe
         public double[] LastX, LastY, LastLine, LastGapX, LastGapY;
         public int[] LastGapSeams;
         public double LastLineT0, LastLineFs, XStart, XEnd;
+        private double _cursorA, _cursorB, _cursorC, _cursorD;
+        public bool TryGetVisibleXRange(out double min, out double max)
+        { min = XStart; max = XEnd; return max > min; }
+        public void SetCursors(bool vertical, bool horizontal, double a, double b, double c, double d)
+        { _cursorA = a; _cursorB = b; _cursorC = c; _cursorD = d; }
+        public void GetCursorPositions(out double a, out double b, out double c, out double d)
+        { a = _cursorA; b = _cursorB; c = _cursorC; d = _cursorD; }
+        public void SetFakeCursors(double a, double b) { _cursorA = a; _cursorB = b; }
         public void ClearAll() { Clears++; LastX = LastY = LastLine = LastGapX = LastGapY = null; LastGapLine = -1; }
         public void ClearLine(int line)
         {
@@ -51,6 +59,7 @@ namespace LazyCaptureProbe
             else if (line == 4) Clear4Count++; // reference clear must not erase CH1
         }
         public void SetXRange(double start, double end) { XStart = start; XEnd = end; }
+        public void SetLineVisible(int line, bool visible) { }
         public void SetParametricData(int line, double[] x, double[] y) { Draws++; LastX = x; LastY = y; }
         public void SetLineData(int line, double[] samples, double rate, double t0, int budget)
         { LineDraws++; LastLine = samples; LastLineFs = rate; LastLineT0 = t0; }
@@ -111,6 +120,7 @@ namespace LazyCaptureProbe
     internal sealed class FakeScope
     {
         private const long BigFileLazySamples = 4000000;
+        private const long MaxWindowSamples = 2000000;
         internal readonly FakeDispatcher Dispatcher = new FakeDispatcher();
         internal readonly FakeProfile _profile = new FakeProfile();
         internal readonly FakeText ConfigHint = new FakeText(), CaptureTraceHint = new FakeText();
@@ -118,7 +128,7 @@ namespace LazyCaptureProbe
         internal readonly FakePanel ZoomPanel = new FakePanel();
         internal readonly FakeText DisplayHint = new FakeText();
         internal double[] _refSamples; internal long[] _refIndices; internal int[] _refSeams; internal string _refTriggerNote;
-        internal string _fileTraceNote, _refDisplayNote;
+        internal string _fileTraceNote, _zoomTraceNote, _refDisplayNote;
         internal double _refFs; internal string _refName; internal int _refReadGeneration, TriggerBuilds;
         internal bool _refReadPending;
         internal CancellationTokenSource _refReadCts;
@@ -149,13 +159,21 @@ namespace LazyCaptureProbe
         internal readonly FakeChart ScopeChart = new FakeChart();
         internal readonly FakeChart ScopeZoomChart = new FakeChart();
         internal readonly FakeCheck[] _enable = { new FakeCheck(), new FakeCheck() };
+        // Product's real FirstEnabledChannel reads acquisition sources, not
+        // these display checkboxes. File tests begin with no acquisition.
+        internal readonly object[] _sources = new object[2];
+        internal readonly bool[] _chanVisible = new bool[2];
+        internal int DisplayMode;
         internal readonly FakeSlider[] _vdiv = { new FakeSlider(), new FakeSlider() };
         internal readonly FakeSlider[] _position = { new FakeSlider(), new FakeSlider() };
-        internal readonly FakeCheck CursorsVerticalCheck = new FakeCheck();
+        internal readonly FakeCheck CursorsVerticalCheck = new FakeCheck(), CursorsHorizontalCheck = new FakeCheck();
+        internal readonly FakeText CursorReadoutText = new FakeText();
         internal static readonly double[] VdivValues = { 1, 10, 100, 1000 };
         internal double[] _statsTail = new double[4096], _zoomScratch;
-        internal bool _zoomOn, _cursorOffsetsValid;
+        internal bool _zoomOn, _cursorOffsetsValid, _verticalWasOn, _slidingCursors, _cursorUserPlaced;
+        internal int _cursorLastUserMove;
         internal double _lastWindowSpanSeconds, _cursorOffsetA, _cursorOffsetB;
+        internal double _cursorTimeA, _cursorTimeB, _cursorVoltC, _cursorVoltD;
         internal readonly FakeMeasurement[] _measurements = { new FakeMeasurement(), new FakeMeasurement() };
         internal readonly double[][] _deepWindow = new double[2][];
         internal readonly double[][] _frozenRecord = new double[2][];
@@ -212,7 +230,10 @@ namespace LazyCaptureProbe
         { TriggerBuilds++; return new EdgeStreamTrigger(0, TriggerEdge.Rising); }
         private int FirstEnabledChannel()
         {
-            for (int ch = 0; ch < _enable.Length; ch++) if (_enable[ch].IsChecked == true) return ch;
+            for (int ch = 0; ch < _sources.Length; ch++)
+            {
+                if (_sources[ch] != null) return ch;
+            }
             return -1;
         }
         private void ApplyGraticule() { GraticuleCount++; }
@@ -289,13 +310,13 @@ namespace LazyCaptureProbe
                 int hidden = ScopeChart.SetCaptureTraceData(0, transformed, fs, t0,
                     _profile.ScopeMaxPointsPerRender, seams);
                 _fileTraceNote = "Primary file Y-T trace: gap-aware preview; " + hidden.ToString(CultureInfo.InvariantCulture)
-                    + " coarse bucket(s) hidden; cursor/overview unavailable for this line; X-Y/persistence, Math, meter and zoom are not seam-aware.";
+                    + " coarse bucket(s) hidden; cursor/overview unavailable for this line; X-Y/persistence, Math and meter are not seam-aware.";
             }
             catch (Exception ex) when (ex is InvalidDataException || ex is ArgumentException || ex is OverflowException)
             {
                 ScopeChart.ClearLine(0);
                 _fileTraceNote = "Primary file trace unavailable: " + ex.Message
-                    + " X-Y/persistence, Math, meter and zoom are not seam-aware.";
+                    + " X-Y/persistence, Math and meter are not seam-aware.";
             }
             finally { UpdateTraceNotices(); }
         }
@@ -305,11 +326,8 @@ namespace LazyCaptureProbe
             string text = _fileTraceNote ?? "";
             if (_refDisplayNote != null)
                 text += (text.Length == 0 ? "" : "  ·  ") + _refDisplayNote;
-            // Zoom may use the entire loaded file, even when the main Go
-            // window has no internal seam. Never silently imply it is safe.
-            if (_zoomOn && !_running && _loadedCapture != null)
-                text += (text.Length == 0 ? "" : "  ·  ")
-                    + "File Zoom is not seam-aware and may bridge declared gaps or hide non-finite samples.";
+            if (_zoomOn && _zoomTraceNote != null)
+                text += (text.Length == 0 ? "" : "  ·  ") + _zoomTraceNote;
             CaptureTraceHint.Text = text;
             CaptureTraceHint.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         }
@@ -327,6 +345,7 @@ namespace LazyCaptureProbe
                 // An empty file is still a new owner, not the old graph.
                 SetFileMeasurementWindow(null, -1);
                 _fileTraceNote = null;
+                _zoomTraceNote = null;
                 _refDisplayNote = null; // ClearAll also detaches a previously drawn reference
                 UpdateTraceNotices();
                 _activeSampleRate = _loadedCapture.SampleRateHz;
@@ -432,25 +451,43 @@ namespace LazyCaptureProbe
         private void OnZoomToggle(object sender, RoutedEventArgs e)
         {
             _zoomOn = !_zoomOn;
-            UpdateTraceNotices();
             if (ZoomButton != null) ZoomButton.Content = _zoomOn ? "Zoom A–B ✓" : "Zoom A–B";
             if (ZoomPanel != null) ZoomPanel.Visibility = _zoomOn ? Visibility.Visible : Visibility.Collapsed;
             if (DisplayHint != null)
             {
                 DisplayHint.Text = _zoomOn
-                    ? "Zoom A-B: the cursor span (or the live window's centre quarter when the cursors are off), magnified at FULL sample rate from the deep buffer — sub-interval detail the main view's decimation hides."
+                    ? "Zoom A-B: cursor span or centred source window; long traces may be decimated. File Zoom uses the current full-rate file window."
                     : "Zoom off.";
+            }
+            if (_zoomOn) DrawZoom();
+            else
+            {
+                if (ScopeZoomChart != null) ScopeZoomChart.ClearAll();
+                _zoomTraceNote = null;
+                UpdateTraceNotices();
             }
         }
         private void DrawZoom()
         {
-            int ch = FirstEnabledChannel();
             bool fileOwner = !_running && _loadedCapture != null;
-            if (ch < 0 || _activeSampleRate <= 0
-                || (fileOwner && (ch != 0 || (IsLazyFileCapture && !_deepWindowFullRate))))
+            if (fileOwner)
             {
-                // A file is CH1 only; neither its sparse preview nor a
-                // previous run's other channel can supply a zoom window.
+                // The file is CH1 regardless of which live sources were
+                // previously acquired (or whether Run was ever pressed).
+                // Its display checkbox, not _sources, owns visibility.
+                int fileChannel = _enable != null && _enable.Length > 0 && _enable[0] != null
+                    && _enable[0].IsChecked == true ? 0 : -1;
+                DrawFileZoom(fileChannel);
+                return;
+            }
+            int ch = FirstEnabledChannel();
+            if (_zoomTraceNote != null)
+            {
+                _zoomTraceNote = null;
+                UpdateTraceNotices();
+            }
+            if (ch < 0 || _activeSampleRate <= 0)
+            {
                 ScopeZoomChart.ClearAll();
                 return;
             }
@@ -465,18 +502,12 @@ namespace LazyCaptureProbe
             int count = 0;
             var ring = _deepBuffer != null ? _deepBuffer[ch] : null;
             bool fromRing = false;
-            if (fileOwner && _loadedCapture.Samples != null && _loadedCapture.Samples.Length > 32)
-            {
-                data = _loadedCapture.Samples;
-                count = data.Length;
-                fs = _loadedCapture.SampleRateHz;
-            }
-            else if (_triggerMode && _deepWindow[ch] != null && _deepWindow[ch].Length > 32)
+            if (_triggerMode && _deepWindow[ch] != null && _deepWindow[ch].Length > 32)
             {
                 data = _deepWindow[ch];   // the current window (post front-end, R260)
                 count = data.Length;
             }
-            else if (!fileOwner && ring != null && ring.Count > 32)
+            else if (ring != null && ring.Count > 32)
             {
                 fromRing = true;
                 count = ring.Count;
@@ -531,6 +562,167 @@ namespace LazyCaptureProbe
             }
             double[] view = Transform(ch, _zoomScratch);
             ScopeZoomChart.SetLineData(0, view, fs, 0, 250000);   // FULL rate — no decimation
+        }
+        private void DrawFileZoom(int ch)
+        {
+            if (DisplayMode != 0)
+            {
+                RefuseFileZoom("Switch to the Y-T display for file Zoom.");
+                return;
+            }
+            if (ch != 0)
+            {
+                RefuseFileZoom("Enable CH1; a capture file has no other analog channel.");
+                return;
+            }
+            if (!_deepWindowFullRate || _deepWindowFileStart < 0 || _deepWindow[0] == null)
+            {
+                RefuseFileZoom("Choose a full-rate file window (Go for a sparse preview).");
+                return;
+            }
+            double[] data = _deepWindow[0];
+            double fs = _loadedCapture.SampleRateHz;
+            int start, length;
+            string refusal;
+            bool cursors = CursorsVerticalCheck != null && CursorsVerticalCheck.IsChecked == true;
+            if (!CaptureZoomRange.TrySelect(data.Length, fs, _lastWindowT0, cursors,
+                _cursorTimeA, _cursorTimeB, out start, out length, out refusal))
+            {
+                RefuseFileZoom(refusal);
+                return;
+            }
+            // Existing window ceiling: enforce BEFORE the two potentially
+            // large scratch arrays. This is not a total-RAM or latency cap.
+            if (length > MaxWindowSamples)
+            {
+                RefuseFileZoom("Select at most " + MaxWindowSamples.ToString("N0", CultureInfo.InvariantCulture)
+                    + " samples between the cursors.");
+                return;
+            }
+            try
+            {
+                long fileCount = IsLazyFileCapture ? _loadedBigCount
+                    : (_loadedCapture.Samples == null ? 0 : _loadedCapture.Samples.LongLength);
+                if (_deepWindowFileStart > fileCount || data.LongLength > fileCount - _deepWindowFileStart)
+                    throw new InvalidDataException("The current file window is outside its capture.");
+                long selectedFileStart = checked(_deepWindowFileStart + start);
+                int[] seams = CaptureGapBoundaries.ForWindow(_loadedCapture, fileCount, selectedFileStart, length);
+                if (_zoomScratch == null || _zoomScratch.Length != length) _zoomScratch = new double[length];
+                Array.Copy(data, start, _zoomScratch, 0, length);
+                double[] view = Transform(0, _zoomScratch);
+                if (seams.Length == 0 && !CaptureTraceProjection.ContainsNonFinite(view))
+                {
+                    ScopeZoomChart.SetLineData(0, view, fs, 0, 250000);
+                    _zoomTraceNote = "File Zoom uses the current window; only declared gaps are known, not physical continuity.";
+                }
+                else
+                {
+                    int hidden = ScopeZoomChart.SetCaptureTraceData(0, view, fs, 0,
+                        CaptureTraceProjection.MaxBuckets, seams);
+                    _zoomTraceNote = "File Zoom: gap-aware preview; " + hidden.ToString(CultureInfo.InvariantCulture)
+                        + " coarse bucket(s) hidden; only declared gaps are known.";
+                }
+                UpdateTraceNotices();
+            }
+            catch (Exception ex) when (ex is InvalidDataException || ex is ArgumentException || ex is OverflowException)
+            {
+                RefuseFileZoom(ex.Message);
+            }
+        }
+        private void RefuseFileZoom(string reason)
+        {
+            ScopeZoomChart.ClearAll();
+            _zoomTraceNote = "File Zoom unavailable: " + reason;
+            UpdateTraceNotices();
+        }
+        private void RefreshFileZoom()
+        {
+            if (_zoomOn && !_running && _loadedCapture != null) DrawZoom();
+        }
+
+        private void OnEnableToggled(object sender, RoutedEventArgs e)
+        {
+            if (_enable == null || _chanVisible == null) return;   // ctor/config-load order guard
+            // R255-a (the channel continuity law, BUG-013): the toggle is
+            // DISPLAY-ONLY while a run is live — the trace hides/shows
+            // instantly and the run KEEPS RUNNING (the old ConfigChanged()
+            // here stopped the whole scope: "I turn a channel off and must
+            // press Run again"). The channel is still acquired, measured
+            // and counted — hiding it must not lie about the wire. The
+            // DEVICE channel set is fixed at Run and renegotiated at the
+            // next Run (a channel unchecked at Run start simply does not
+            // stream — that is TryBuildSources' existing contract).
+            SyncChannelVisibility();
+            // The file owns CH1 only. Do not leave its previous Zoom visible
+            // when that channel is hidden while the scope is stopped.
+            RefreshFileZoom();
+            if (_running)
+            {
+                DisplayHint.Text = "Channel toggles are live: the trace hides, the run keeps running (the device channel set is renegotiated at the next Run).";
+            }
+        }
+        private void SyncChannelVisibility()
+        {
+            if (_enable == null || _chanVisible == null) return;
+            for (int ch = 0; ch < _chanVisible.Length && ch < _enable.Length; ch++)
+            {
+                _chanVisible[ch] = _enable[ch].IsChecked == true;
+                ScopeChart.SetLineVisible(ch, _chanVisible[ch]);
+            }
+        }
+        private void OnCursorsChanged(object sender, RoutedEventArgs e)
+        {
+            if (CursorReadoutText == null) return; // during InitializeComponent
+
+            bool verticalOn = CursorsVerticalCheck.IsChecked == true;
+            if (verticalOn && !_verticalWasOn)
+            {
+                PlaceCursorsInDefaultPositions();
+            }
+            _verticalWasOn = verticalOn;
+            ApplyCursors();
+            RefreshFileZoom();
+        }
+        private void PlaceCursorsInDefaultPositions()
+        {
+            double min, max;
+            if (ScopeChart.TryGetVisibleXRange(out min, out max))
+            {
+                double span = max - min;
+                _cursorTimeA = min + 0.4 * span;
+                _cursorTimeB = min + 0.6 * span;
+            }
+            _cursorOffsetsValid = false;
+        }
+        private void ApplyCursors()
+        {
+            bool vertical = CursorsVerticalCheck.IsChecked == true;
+            bool horizontal = CursorsHorizontalCheck.IsChecked == true;
+            ScopeChart.SetCursors(vertical, horizontal,
+                _cursorTimeA, _cursorTimeB, _cursorVoltC, _cursorVoltD);
+            UpdateCursorReadout();
+        }
+        private void OnChartCursorMoved(object sender, EventArgs e)
+        {
+            double a, b, c, d;
+            ScopeChart.GetCursorPositions(out a, out b, out c, out d);
+            bool userMove = !_slidingCursors
+                && (a != _cursorTimeA || b != _cursorTimeB
+                    || c != _cursorVoltC || d != _cursorVoltD);
+            _cursorTimeA = a;
+            _cursorTimeB = b;
+            _cursorVoltC = c;
+            _cursorVoltD = d;
+            if (userMove)
+            {
+                // A user drag (or its release): pause the rolling slide,
+                // re-anchor the offsets from wherever the cursor now rests.
+                _cursorLastUserMove = Environment.TickCount;
+                _cursorOffsetsValid = false;
+                _cursorUserPlaced = true;   // R282: this placement is the user's word
+            }
+            UpdateCursorReadout();
+            if (userMove) RefreshFileZoom();
         }
         private void OnAutoSet(object sender, RoutedEventArgs e)
         {
@@ -896,6 +1088,8 @@ namespace LazyCaptureProbe
             RetireFileViewJobs();
             _loadedCapture = null;
             _fileTraceNote = null;
+            _zoomTraceNote = null;
+            if (ScopeZoomChart != null) ScopeZoomChart.ClearAll();
             _refDisplayNote = null; // the previous file/reference lines have left the live view
             UpdateTraceNotices();
             _loadedFileName = null;
@@ -1795,6 +1989,8 @@ namespace LazyCaptureProbe
             }
             _loadedCapture = null;
             _fileTraceNote = null;
+            _zoomTraceNote = null;
+            if (ScopeZoomChart != null) ScopeZoomChart.ClearAll();
             _loadedFileName = null;
             _loadedBigPath = null;
             _loadedBigCount = 0;
@@ -1829,6 +2025,15 @@ namespace LazyCaptureProbe
         internal void RedrawReference() { DrawReference(); }
         internal void Zoom() { DrawZoom(); }
         internal void ToggleZoom() { OnZoomToggle(null, new RoutedEventArgs()); }
+        internal void SetEnabled(int channel, bool enabled)
+        { _enable[channel].IsChecked = enabled; OnEnableToggled(_enable[channel], new RoutedEventArgs()); }
+        // The production mode event's call to RefreshFileZoom is independently
+        // source-guarded; this double changes the mode and invokes that call.
+        internal void SetModeForZoom(int mode) { DisplayMode = mode; RefreshFileZoom(); }
+        internal void ToggleTimeCursors(bool enabled)
+        { CursorsVerticalCheck.IsChecked = enabled; OnCursorsChanged(null, new RoutedEventArgs()); }
+        internal void MoveTimeCursors(double a, double b)
+        { ScopeChart.SetFakeCursors(a, b); OnChartCursorMoved(null, EventArgs.Empty); }
         internal void AutoSet() { OnAutoSet(null, new RoutedEventArgs()); }
         internal void Go(string index) { GoSampleBox.Text = index; OnGoSample(null, new RoutedEventArgs()); }
         internal bool ApplyTrigger(long index) { return ApplyLazyTriggerWindow(index, _loadedCapture.SampleRateHz, _loadedBigCount); }
@@ -1862,6 +2067,7 @@ namespace LazyCaptureProbe
         internal static readonly int[] SnapshotPins = new int[8];
         internal static readonly int[] ReferencePins = new int[8];
         internal static readonly int[] TracePins = new int[8];
+        internal static readonly int[] ZoomPins = new int[8];
         private static void Check(bool ok, string what)
         {
             Console.WriteLine((ok ? "  [PASS] " : "  [FAIL] ") + what);
@@ -1877,6 +2083,9 @@ namespace LazyCaptureProbe
                 for (int i = 0; i < TracePins.Length; i++)
                     if (what.StartsWith("CAP-D" + (62 + i).ToString(CultureInfo.InvariantCulture) + ":", StringComparison.Ordinal))
                         TracePins[i]++;
+                for (int i = 0; i < ZoomPins.Length; i++)
+                    if (what.StartsWith("CAP-D" + (70 + i).ToString(CultureInfo.InvariantCulture) + ":", StringComparison.Ordinal))
+                        ZoomPins[i]++;
             }
             else _failed++;
         }
@@ -2246,6 +2455,256 @@ namespace LazyCaptureProbe
             return _passed;
         }
 
+        // Real extracted file-Zoom/cursor handlers with a fake chart and
+        // controlled file views. These cases do not execute WPF or SciChart.
+        internal static int RunZoomCases(string directory, out int failed)
+        {
+            _passed = _failed = 0;
+            Array.Clear(ZoomPins, 0, ZoomPins.Length);
+            string fullPath = ZoomFile(directory, "zoom-full", 128, 64);
+            var full = new FakeScope(); full.ModeCombo.SelectedIndex = 0;
+            full._enable[0].IsChecked = true; full._zoomOn = true; full.Open(fullPath);
+            Check(full.ScopeZoomChart.LastGapLine == 0 && full.ScopeZoomChart.LastGapSeams != null && full.ScopeZoomChart.LastGapSeams.Length == 1
+                && AtSeam(full.ScopeZoomChart.LastGapSeams, 0, 16) && HasNaN(full.ScopeZoomChart.LastGapY)
+                && NoFiniteBridge(full.ScopeZoomChart.LastGapX, full.ScopeZoomChart.LastGapY, 10, 16),
+                "CAP-D72: the full-file Zoom breaks at the selected file seam");
+            Check(full.ScopeZoomChart.LastLine != null && full.ScopeZoomChart.LastLine.Length == 32 && At(full.ScopeZoomChart.LastLine, 0, 48)
+                && At(full.ScopeZoomChart.LastLine, 31, 79)
+                && full.CaptureTraceHint.Text.Contains("File Zoom: gap-aware preview"),
+                "CAP-D72: the Zoom note and samples describe the centred current full view");
+            full.FakeWindowSamples = 8; full.Go("100");
+            Check(full._deepWindowFileStart == 100 && full.ScopeZoomChart.LastLine != null && full.ScopeZoomChart.LastLine.Length == 8
+                && At(full.ScopeZoomChart.LastLine, 0, 100) && At(full.ScopeZoomChart.LastLine, 7, 107)
+                && full.CaptureTraceHint.Text.Contains("File Zoom uses the current window"),
+                "CAP-D72: a short Go window never zooms earlier samples from the full capture");
+            full.FakeWindowSamples = 64; full.Go("32");
+            Check(full._deepWindowFileStart == 32 && At(full.ScopeZoomChart.LastLine, 0, 48)
+                && full.ScopeZoomChart.LastGapLine == 0 && AtSeam(full.ScopeZoomChart.LastGapSeams, 0, 16),
+                "CAP-D72: a larger Go window maps its own global seam into Zoom");
+            var triggerValues = new double[128];
+            for (int i = 0; i < triggerValues.Length; i++) triggerValues[i] = i < 80 ? -i - 1 : i + 1;
+            string triggerPath = Path.Combine(directory, "zoom-trigger.enfcap");
+            CaptureFile.Save(triggerPath, new CaptureData { Samples = triggerValues, SampleRateHz = 10,
+                SourceType = "zoom-trigger", Gaps = new[] { new CaptureGap(72, 3) }, GapsTotalMissing = 3 });
+            var triggered = new FakeScope(); triggered.ModeCombo.SelectedIndex = 1;
+            triggered.FakeWindowSamples = 64; triggered._enable[0].IsChecked = true;
+            triggered._zoomOn = true; triggered.Open(triggerPath);
+            Check(triggered._deepWindowFileStart == 48 && Math.Abs(triggered._lastWindowT0 + 3.2) < 1e-12
+                && At(triggered.ScopeZoomChart.LastLine, 0, -65) && AtSeam(triggered.ScopeZoomChart.LastGapSeams, 0, 8),
+                "CAP-D72: full-file trigger alignment zooms its selected view and its own seam");
+            triggered.ToggleTimeCursors(true); triggered.MoveTimeCursors(-1.6, -0.6);
+            Check(triggered.ScopeZoomChart.LastLine != null && triggered.ScopeZoomChart.LastLine.Length == 11 && At(triggered.ScopeZoomChart.LastLine, 0, -65)
+                && AtSeam(triggered.ScopeZoomChart.LastGapSeams, 0, 8),
+                "CAP-D72: full-file trigger cursor times map through the negative view origin");
+            string shortPath = Path.Combine(directory, "zoom-short.enfcap"); Save(shortPath, 1, 2, 3, 4);
+            var shortFile = new FakeScope(); shortFile.ModeCombo.SelectedIndex = 0;
+            shortFile._enable[0].IsChecked = true; shortFile._zoomOn = true; shortFile.Open(shortPath);
+            Check(shortFile.ScopeZoomChart.LastLine != null && shortFile.ScopeZoomChart.LastLine.Length == 4
+                && At(shortFile.ScopeZoomChart.LastLine, 0, 1) && At(shortFile.ScopeZoomChart.LastLine, 3, 4),
+                "CAP-D72: a small file shows its own valid two-or-more-sample Zoom");
+
+            string lazyPath = ZoomFile(directory, "zoom-lazy", 128, 96);
+            var lazy = new FakeScope(); lazy.AsLazy(lazyPath, 128);
+            lazy._loadedCapture.Gaps = new[] { new CaptureGap(96, 3) }; lazy._loadedCapture.GapsTotalMissing = 3;
+            lazy._activeSampleRate = 10; lazy._enable[0].IsChecked = true; lazy._zoomOn = true;
+            lazy.FakeWindowSamples = 64; lazy.Go("64");
+            Check(lazy._deepWindowFileStart == 64 && At(lazy.ScopeZoomChart.LastLine, 0, 80)
+                && AtSeam(lazy.ScopeZoomChart.LastGapSeams, 0, 16)
+                && lazy.ConfigHint.Text.Contains("checksum not verified"),
+                "CAP-D73: lazy Go maps the selected window's global seam and retains the checksum caveat");
+            Check(lazy.ApplyTrigger(96) && lazy._deepWindowFileStart == 64
+                && Math.Abs(lazy._lastWindowT0 + 3.2) < 1e-12
+                && At(lazy.ScopeZoomChart.LastLine, 0, 80) && AtSeam(lazy.ScopeZoomChart.LastGapSeams, 0, 16),
+                "CAP-D73: lazy trigger Zoom uses the triggered window's origin and ledger");
+            lazy._deepWindowFullRate = false; lazy._deepBuffer[0].Set(Values(64)); lazy.Zoom();
+            Check(lazy.ScopeZoomChart.LastLine == null && lazy.CaptureTraceHint.Text.Contains("Go for a sparse preview"),
+                "CAP-D73: a sparse preview cannot reuse the earlier live ring or Zoom plot");
+            lazy._deepWindowFullRate = true; lazy._loadedCapture.GapsTruncated = true; lazy.Zoom();
+            Check(lazy.ScopeZoomChart.LastLine == null && lazy.CaptureTraceHint.Text.Contains("truncated"),
+                "CAP-D73: an incomplete lazy ledger refuses and clears Zoom with a persistent reason");
+            lazy._loadedCapture.GapsTruncated = false; lazy._loadedCapture.Recovered = true; lazy.Zoom();
+            Check(lazy.ScopeZoomChart.LastLine == null && lazy.CaptureTraceHint.Text.Contains("checksum-unverified"),
+                "CAP-D73: a recovered ledger cannot silently draw a file Zoom");
+            lazy._loadedCapture.Recovered = false; lazy._deepWindowFileStart = 100; lazy.Zoom();
+            Check(lazy.ScopeZoomChart.LastLine == null && lazy.CaptureTraceHint.Text.Contains("outside its capture"),
+                "CAP-D73: a stale file-window extent is refused before plotting");
+
+            var nanValues = Values(64); nanValues[32] = double.NaN;
+            string nanPath = Path.Combine(directory, "zoom-nan.enfcap"); Save(nanPath, nanValues);
+            var nan = new FakeScope(); nan.ModeCombo.SelectedIndex = 0;
+            nan._enable[0].IsChecked = true; nan._zoomOn = true; nan.Open(nanPath);
+            Check(nan.ScopeZoomChart.LastGapLine == 0 && HasNaN(nan.ScopeZoomChart.LastGapY)
+                && NoFiniteBridge(nan.ScopeZoomChart.LastGapX, nan.ScopeZoomChart.LastGapY, 10, 16),
+                "CAP-D74: a non-finite source value breaks file Zoom even with an empty ledger");
+            var infValues = Values(64); infValues[29] = double.PositiveInfinity; infValues[31] = double.NegativeInfinity;
+            string infPath = Path.Combine(directory, "zoom-infinity.enfcap"); Save(infPath, infValues);
+            var inf = new FakeScope(); inf.ModeCombo.SelectedIndex = 0;
+            inf._enable[0].IsChecked = true; inf._zoomOn = true; inf.Open(infPath);
+            Check(inf.ScopeZoomChart.LastGapLine == 0 && CountNaN(inf.ScopeZoomChart.LastGapY) >= 8
+                && !HasInfinity(inf.ScopeZoomChart.LastGapY),
+                "CAP-D74: both signs of infinity become chart gaps, never finite bridging points");
+            string edgePath = ZoomFile(directory, "zoom-edge", 64, 16);
+            var edge = new FakeScope(); edge.ModeCombo.SelectedIndex = 0;
+            edge._enable[0].IsChecked = true; edge._zoomOn = true; edge.Open(edgePath);
+            Check(edge.ScopeZoomChart.GapAwareDraws == 0 && At(edge.ScopeZoomChart.LastLine, 0, 16),
+                "CAP-D74: a seam at the selected first sample is not an internal seam");
+            string coarsePath = ZoomFile(directory, "zoom-coarse", 65536, 28675);
+            var coarse = new FakeScope(); coarse.ModeCombo.SelectedIndex = 0;
+            coarse._enable[0].IsChecked = true; coarse._zoomOn = true; coarse.Open(coarsePath);
+            Check(coarse.ScopeZoomChart.LastGapY != null && coarse.ScopeZoomChart.LastGapY.Length <= 16384
+                && coarse.CaptureTraceHint.Text.Contains("1 coarse bucket(s) hidden")
+                && NoFiniteBridge(coarse.ScopeZoomChart.LastGapX, coarse.ScopeZoomChart.LastGapY, 10, 3),
+                "CAP-D74: an internal coarse-bucket seam is hidden under the bounded chart handoff");
+            Check(coarse.ScopeZoomChart.LastLine != null && coarse.ScopeZoomChart.LastLine.Length == 8192 && At(coarse.ScopeZoomChart.LastLine, 0, 28672),
+                "CAP-D74: projection does not replace the selected source samples");
+
+            var largeData = Values(2000001);
+            var limit = new FakeScope(); limit._enable[0].IsChecked = true; limit._zoomOn = true;
+            limit._loadedCapture = new CaptureData { Samples = largeData, SampleRateHz = 10, SourceType = "large-zoom" };
+            limit._deepWindow[0] = largeData; limit._deepWindowFullRate = true; limit._deepWindowFileStart = 0;
+            limit._activeSampleRate = 10; limit._lastWindowT0 = 0;
+            limit.CursorsVerticalCheck.IsChecked = true; limit._cursorTimeA = 0; limit._cursorTimeB = 200000;
+            double[] sentinel = { 123 }; limit._zoomScratch = sentinel; limit.ScopeZoomChart.LastLine = new[] { 999.0 };
+            limit.Zoom();
+            Check(object.ReferenceEquals(limit._zoomScratch, sentinel) && limit.ScopeZoomChart.LastLine == null
+                && limit.CaptureTraceHint.Text.Contains("Select at most 2,000,000"),
+                "CAP-D75: over-limit file Zoom refuses before replacing scratch or retaining a stale plot");
+            limit._cursorTimeB = 199999.9; limit.Zoom();
+            Check(limit._zoomScratch.Length == 2000000 && limit.ScopeZoomChart.LastLine != null && limit.ScopeZoomChart.LastLine.Length == 2000000
+                && At(limit.ScopeZoomChart.LastLine, 1999999, 1999999),
+                "CAP-D75: the existing two-million-sample file-window ceiling remains usable");
+            limit._loadedCapture.GapsTruncated = true; limit._zoomScratch = sentinel; limit.Zoom();
+            Check(object.ReferenceEquals(limit._zoomScratch, sentinel) && limit.ScopeZoomChart.LastLine == null
+                && limit.CaptureTraceHint.Text.Contains("truncated"),
+                "CAP-D75: invalid ledger is refused before allocating a selected-window copy");
+            limit._loadedCapture.GapsTruncated = false; limit._cursorTimeA = double.NaN; limit._zoomScratch = sentinel; limit.Zoom();
+            Check(object.ReferenceEquals(limit._zoomScratch, sentinel) && limit.ScopeZoomChart.LastLine == null
+                && limit.CaptureTraceHint.Text.Contains("Cursor times must be finite"),
+                "CAP-D75: a malformed cursor is refused before allocation or unchecked conversion");
+
+            string cleanPath = ZoomFile(directory, "zoom-clean", 128, -1);
+            var controls = new FakeScope(); controls.ModeCombo.SelectedIndex = 0;
+            controls._enable[0].IsChecked = true; controls.Open(cleanPath);
+            Check(controls.ScopeZoomChart.LastLine == null, "CAP-D76: disabled Zoom has no file plot");
+            controls.ToggleZoom();
+            Check(controls.ScopeZoomChart.LastLine != null && At(controls.ScopeZoomChart.LastLine, 0, 48)
+                && controls.CaptureTraceHint.Text.Contains("current window"),
+                "CAP-D76: enabling Zoom on a stopped file draws immediately");
+            controls.ToggleTimeCursors(true); controls.MoveTimeCursors(4, 5);
+            Check(controls.ScopeZoomChart.LastLine != null && controls.ScopeZoomChart.LastLine.Length == 11 && At(controls.ScopeZoomChart.LastLine, 0, 40)
+                && At(controls.ScopeZoomChart.LastLine, 10, 50),
+                "CAP-D76: moving file A/B immediately redraws exactly the selected sample span");
+            controls.MoveTimeCursors(4, 4);
+            Check(controls.ScopeZoomChart.LastLine == null && controls.CaptureTraceHint.Text.Contains("fewer than two"),
+                "CAP-D76: coincident cursors clear the stale file Zoom and name the reason");
+            controls.MoveTimeCursors(4, 5);
+            Check(controls.ScopeZoomChart.LastLine != null && At(controls.ScopeZoomChart.LastLine, 0, 40),
+                "CAP-D76: a later valid cursor move recovers from refusal");
+            controls.ToggleTimeCursors(false);
+            Check(controls.ScopeZoomChart.LastLine != null && controls.ScopeZoomChart.LastLine.Length == 32 && At(controls.ScopeZoomChart.LastLine, 0, 48),
+                "CAP-D76: disabling time cursors immediately restores the centred file selection");
+            controls.ToggleZoom();
+            Check(controls.ScopeZoomChart.LastLine == null && controls._zoomTraceNote == null
+                && !controls.CaptureTraceHint.Text.Contains("File Zoom"),
+                "CAP-D76: disabling Zoom detaches its line and retires only its warning");
+            controls.ToggleZoom();
+            controls._sources[0] = new object(); // stopped, previously acquired CH1
+            controls.SetEnabled(0, false);
+            Check(controls.ScopeZoomChart.LastLine == null && controls.CaptureTraceHint.Text.Contains("Enable CH1"),
+                "CAP-D76: hiding the file channel immediately clears its Zoom with a reason");
+            controls.SetEnabled(0, true);
+            Check(controls.ScopeZoomChart.LastLine != null && At(controls.ScopeZoomChart.LastLine, 0, 48),
+                "CAP-D76: enabling the file channel restores its current Zoom");
+            controls.SetModeForZoom(1);
+            Check(controls.ScopeZoomChart.LastLine == null && controls.CaptureTraceHint.Text.Contains("Y-T"),
+                "CAP-D76: an X-Y display cannot retain or reinterpret a Y-T file Zoom");
+            controls.SetModeForZoom(0);
+            Check(controls.ScopeZoomChart.LastLine != null && At(controls.ScopeZoomChart.LastLine, 0, 48),
+                "CAP-D76: returning to Y-T can redraw the retained file window");
+            controls.Clear();
+            Check(controls.ScopeZoomChart.LastLine == null && controls._zoomTraceNote == null
+                && controls.CaptureTraceHint.Text == "",
+                "CAP-D76: Clear retires a visible file Zoom and its warning");
+
+            var cold = new FakeScope(); cold.ModeCombo.SelectedIndex = 0;
+            cold._enable[0].IsChecked = true; cold._zoomOn = true; cold.Open(fullPath);
+            Check(cold._sources[0] == null && cold._sources[1] == null
+                && At(cold.ScopeZoomChart.LastLine, 0, 48) && cold.ScopeZoomChart.LastGapLine == 0,
+                "CAP-D77: a file opened before any acquisition does not need a live source");
+            var staleChannel = new FakeScope(); staleChannel.ModeCombo.SelectedIndex = 0;
+            staleChannel._sources[1] = new object(); staleChannel._enable[0].IsChecked = true;
+            staleChannel._zoomOn = true; staleChannel.Open(fullPath);
+            Check(At(staleChannel.ScopeZoomChart.LastLine, 0, 48) && staleChannel.ScopeZoomChart.LastGapLine == 0,
+                "CAP-D77: a previously acquired CH2 cannot steal a new CH1 file Zoom");
+            var keeper = new FakeScope(); keeper.ModeCombo.SelectedIndex = 0;
+            keeper._enable[0].IsChecked = true; keeper._zoomOn = true; keeper.Open(fullPath);
+            double[] oldLine = keeper.ScopeZoomChart.LastLine; string oldNote = keeper._zoomTraceNote;
+            keeper.Open(Path.Combine(directory, "missing-owner.enfcap"));
+            Check(object.ReferenceEquals(keeper.ScopeZoomChart.LastLine, oldLine) && keeper._zoomTraceNote == oldNote
+                && keeper.ConfigHint.Text.Contains("Could not open capture"),
+                "CAP-D77: a failed new file open preserves the previous Zoom and its own note");
+            keeper.BeginLive();
+            Check(keeper._loadedCapture == null && keeper._zoomTraceNote == null && keeper.ScopeZoomChart.LastLine == null,
+                "CAP-D77: a successful live owner clears the former file Zoom");
+            var live = new FakeScope(); live._running = true; live._activeSampleRate = 10;
+            live._enable[1].IsChecked = true; live._sources[1] = new object();
+            live._deepBuffer[1].Set(Values(64)); live.ToggleZoom();
+            Check(live.ScopeZoomChart.LastLine != null && At(live.ScopeZoomChart.LastLine, 0, 16)
+                && live._zoomTraceNote == null,
+                "CAP-D77: live Zoom still uses its enabled channel's rolling buffer");
+            live._enable[0].IsChecked = true; live._enable[1].IsChecked = false; live.Zoom();
+            Check(At(live.ScopeZoomChart.LastLine, 0, 16) && live._zoomTraceNote == null,
+                "CAP-D77: live channel selection still follows acquired sources, not file checkboxes");
+            var ab = new FakeScope(); ab.AsLazy(lazyPath, 128); ab._activeSampleRate = 10;
+            ab._loadedCapture.Gaps = new[] { new CaptureGap(96, 3) }; ab._loadedCapture.GapsTotalMissing = 3;
+            ab._enable[0].IsChecked = true; ab._zoomOn = true; ab.FakeWindowSamples = 64;
+            bool aligned = ab.ApplyTrigger(96); ab.ToggleTimeCursors(true); ab.MoveTimeCursors(-1.6, -0.6);
+            Check(aligned && ab.ScopeZoomChart.LastLine != null && ab.ScopeZoomChart.LastLine.Length == 11 && At(ab.ScopeZoomChart.LastLine, 0, 80)
+                && At(ab.ScopeZoomChart.LastLine, 10, 90),
+                "CAP-D77: cursor times on a negative triggered axis select the same retained-file indices");
+            var bounded = new FakeScope(); bounded.ModeCombo.SelectedIndex = 0;
+            bounded._enable[0].IsChecked = true; bounded._zoomOn = true; bounded.Open(fullPath);
+            bounded._loadedCapture.GapsTruncated = true; bounded.Zoom();
+            Check(bounded.ScopeZoomChart.LastLine == null && bounded.CaptureTraceHint.Text.Contains("Primary file Y-T trace")
+                && bounded.CaptureTraceHint.Text.Contains("File Zoom unavailable"),
+                "CAP-D77: Zoom refusal cannot erase the independently visible main-trace warning");
+            failed = _failed;
+            return _passed;
+        }
+
+        private static string ZoomFile(string directory, string name, int count, int seam)
+        {
+            string path = Path.Combine(directory, name + ".enfcap");
+            var data = new CaptureData { Samples = Values(count), SampleRateHz = 10,
+                SourceType = "synthetic-zoom", CreatedUtc = DateTime.UtcNow };
+            if (seam > 0) { data.Gaps = new[] { new CaptureGap(seam, 3) }; data.GapsTotalMissing = 3; }
+            CaptureFile.Save(path, data);
+            return path;
+        }
+        private static double[] Values(int count)
+        { var values = new double[count]; for (int i = 0; i < count; i++) values[i] = i; return values; }
+        private static bool At(double[] values, int index, double expected)
+        { return values != null && index >= 0 && index < values.Length && values[index] == expected; }
+        private static bool AtSeam(int[] values, int index, int expected)
+        { return values != null && index >= 0 && index < values.Length && values[index] == expected; }
+        private static int CountNaN(double[] values)
+        { int n = 0; if (values != null) foreach (double x in values) if (double.IsNaN(x)) n++; return n; }
+        private static bool HasInfinity(double[] values)
+        { if (values == null) return false; foreach (double x in values) if (double.IsInfinity(x)) return true; return false; }
+        private static bool NoFiniteBridge(double[] x, double[] y, double fs, int seam)
+        {
+            if (x == null || y == null || x.Length != y.Length) return false;
+            bool have = false; double previous = 0, cut = seam / fs;
+            for (int i = 0; i < x.Length; i++)
+            {
+                if (double.IsNaN(y[i])) { have = false; continue; }
+                if (double.IsInfinity(y[i]) || double.IsNaN(x[i]) || double.IsInfinity(x[i])) return false;
+                if (have && previous < cut && x[i] >= cut) return false;
+                previous = x[i]; have = true;
+            }
+            return true;
+        }
+
         // File and control doubles around the actual extracted handlers.
         internal static int RunTraceCases(string directory, out int failed)
         {
@@ -2260,7 +2719,7 @@ namespace LazyCaptureProbe
                 && scope.ScopeChart.LastGapSeams[0] == 4 && HasNaN(scope.ScopeChart.LastGapY),
                 "CAP-D67: full file display passes its declared seam to the bounded chart projection");
             Check(scope.CaptureTraceHint.Text.Contains("gap-aware preview") && scope.CaptureTraceHint.Text.Contains("cursor/overview unavailable")
-                && scope.CaptureTraceHint.Text.Contains("X-Y/persistence, Math, meter and zoom are not seam-aware"),
+                && scope.CaptureTraceHint.Text.Contains("X-Y/persistence, Math and meter are not seam-aware"),
                 "CAP-D67: the dedicated warning retains display and analysis limitations after open");
             Check(scope._deepWindowFullRate && scope._deepWindowFileStart == 0 && scope._deepWindow[0].Length == 8
                 && scope._deepWindow[0][4] == 4 && scope.MathInput == scope._deepWindow[0],
@@ -2344,11 +2803,12 @@ namespace LazyCaptureProbe
             zoomScope.Go("40");
             Check(zoomScope._fileTraceNote == null && zoomScope.CaptureTraceHint.Text == "",
                 "CAP-D68: a clean Go window without Zoom does not claim an internal seam");
-            zoomScope.ToggleZoom(); zoomScope.Zoom();
-            Check(zoomScope.ScopeZoomChart.LastLine != null && zoomScope.ScopeZoomChart.LastLine.Length == 32
-                && zoomScope.CaptureTraceHint.Text.Contains("File Zoom is not seam-aware")
+            zoomScope.ToggleZoom();
+            Check(zoomScope.ScopeZoomChart.LastLine != null && zoomScope.ScopeZoomChart.LastLine.Length == 4
+                && zoomScope.ScopeZoomChart.LastLine[0] == 40
+                && zoomScope.CaptureTraceHint.Text.Contains("File Zoom uses the current window")
                 && zoomScope.CaptureTraceHint.Visibility == Visibility.Visible,
-                "CAP-D68: Zoom spanning a seam outside the main Go window keeps an explicit warning");
+                "CAP-D68: Zoom stays in the clean Go window and names its declared-gap limit");
             zoomScope.ToggleZoom();
             Check(zoomScope.CaptureTraceHint.Text == "" && zoomScope.CaptureTraceHint.Visibility == Visibility.Collapsed,
                 "CAP-D68: disabling Zoom removes only its no-longer-applicable warning");
@@ -2879,8 +3339,9 @@ namespace LazyCaptureProbe
             Check(mixed.ConfigHint.Text.Contains("no channel data") && mixed._vdiv[0].Value == 0,
                 "CAP-D30: an empty file cannot auto-scale from a prior live ring");
             Save(path, 1, 2, 3, 4); mixed.Open(path);
-            Check(mixed.ScopeZoomChart.LastLine == null,
-                "CAP-D30: a file too short for zoom cannot leave or reuse an old ring plot");
+            Check(mixed.ScopeZoomChart.LastLine != null && mixed.ScopeZoomChart.LastLine.Length == 4
+                && mixed.ScopeZoomChart.LastLine[0] == 1,
+                "CAP-D30: a short file zooms its own samples, never the old ring plot");
 
             double[] eighty = new double[80];
             for (int i = 0; i < eighty.Length; i++) eighty[i] = 100 + i;
@@ -2906,7 +3367,7 @@ namespace LazyCaptureProbe
                 "CAP-D30: a trigger window also replaces all prior channels and refreshes zoom");
 
             var liveZoom = new FakeScope(); liveZoom._running = true; liveZoom._activeSampleRate = 10;
-            liveZoom._enable[1].IsChecked = true; liveZoom._deepBuffer[1].Set(sixtyFour);
+            liveZoom._enable[1].IsChecked = true; liveZoom._sources[1] = new object(); liveZoom._deepBuffer[1].Set(sixtyFour);
             liveZoom.Zoom();
             Check(liveZoom.ScopeZoomChart.LastLine != null && liveZoom.ScopeZoomChart.LastLine[0] == 116,
                 "CAP-D30: live zoom may still use the current ring");

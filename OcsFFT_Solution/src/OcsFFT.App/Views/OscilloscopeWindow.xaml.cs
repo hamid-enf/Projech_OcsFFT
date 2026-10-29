@@ -1019,6 +1019,7 @@ namespace Enf.OcsFFT.App.Views
         private long[] _refIndices;   // null for a full-rate ref; source indices for a sparse envelope
         private int[] _refSeams;      // validated retained indices for a full-rate ref; null for sparse/no ref
         private string _fileTraceNote; // current file trace's display limits/refusal
+        private string _zoomTraceNote; // current file Zoom selection and display limits/refusal
         private string _refDisplayNote; // current reference trace's display limits/refusal
         private string _refTriggerNote;  // current reference alignment refusal, if any
         // R104 (E1.3/E1.4 UI): the math channel + the gated statistics panel.
@@ -3045,14 +3046,20 @@ namespace Enf.OcsFFT.App.Views
         private void OnZoomToggle(object sender, RoutedEventArgs e)
         {
             _zoomOn = !_zoomOn;
-            UpdateTraceNotices();
             if (ZoomButton != null) ZoomButton.Content = _zoomOn ? "Zoom A–B ✓" : "Zoom A–B";
             if (ZoomPanel != null) ZoomPanel.Visibility = _zoomOn ? Visibility.Visible : Visibility.Collapsed;
             if (DisplayHint != null)
             {
                 DisplayHint.Text = _zoomOn
-                    ? "Zoom A-B: the cursor span (or the live window's centre quarter when the cursors are off), magnified at FULL sample rate from the deep buffer — sub-interval detail the main view's decimation hides."
+                    ? "Zoom A-B: cursor span or centred source window; long traces may be decimated. File Zoom uses the current full-rate file window."
                     : "Zoom off.";
+            }
+            if (_zoomOn) DrawZoom();
+            else
+            {
+                if (ScopeZoomChart != null) ScopeZoomChart.ClearAll();
+                _zoomTraceNote = null;
+                UpdateTraceNotices();
             }
         }
 
@@ -3168,13 +3175,25 @@ namespace Enf.OcsFFT.App.Views
 
         private void DrawZoom()
         {
-            int ch = FirstEnabledChannel();
             bool fileOwner = !_running && _loadedCapture != null;
-            if (ch < 0 || _activeSampleRate <= 0
-                || (fileOwner && (ch != 0 || (IsLazyFileCapture && !_deepWindowFullRate))))
+            if (fileOwner)
             {
-                // A file is CH1 only; neither its sparse preview nor a
-                // previous run's other channel can supply a zoom window.
+                // The file is CH1 regardless of which live sources were
+                // previously acquired (or whether Run was ever pressed).
+                // Its display checkbox, not _sources, owns visibility.
+                int fileChannel = _enable != null && _enable.Length > 0 && _enable[0] != null
+                    && _enable[0].IsChecked == true ? 0 : -1;
+                DrawFileZoom(fileChannel);
+                return;
+            }
+            int ch = FirstEnabledChannel();
+            if (_zoomTraceNote != null)
+            {
+                _zoomTraceNote = null;
+                UpdateTraceNotices();
+            }
+            if (ch < 0 || _activeSampleRate <= 0)
+            {
                 ScopeZoomChart.ClearAll();
                 return;
             }
@@ -3189,18 +3208,12 @@ namespace Enf.OcsFFT.App.Views
             int count = 0;
             var ring = _deepBuffer != null ? _deepBuffer[ch] : null;
             bool fromRing = false;
-            if (fileOwner && _loadedCapture.Samples != null && _loadedCapture.Samples.Length > 32)
-            {
-                data = _loadedCapture.Samples;
-                count = data.Length;
-                fs = _loadedCapture.SampleRateHz;
-            }
-            else if (_triggerMode && _deepWindow[ch] != null && _deepWindow[ch].Length > 32)
+            if (_triggerMode && _deepWindow[ch] != null && _deepWindow[ch].Length > 32)
             {
                 data = _deepWindow[ch];   // the current window (post front-end, R260)
                 count = data.Length;
             }
-            else if (!fileOwner && ring != null && ring.Count > 32)
+            else if (ring != null && ring.Count > 32)
             {
                 fromRing = true;
                 count = ring.Count;
@@ -3255,6 +3268,89 @@ namespace Enf.OcsFFT.App.Views
             }
             double[] view = Transform(ch, _zoomScratch);
             ScopeZoomChart.SetLineData(0, view, fs, 0, 250000);   // FULL rate — no decimation
+        }
+
+        // File Zoom always selects the *current* full-rate view, never the
+        // whole file behind a Go/trigger slice. Only declared seams are
+        // protected; an empty ledger cannot prove physical continuity.
+        private void DrawFileZoom(int ch)
+        {
+            if (DisplayMode != 0)
+            {
+                RefuseFileZoom("Switch to the Y-T display for file Zoom.");
+                return;
+            }
+            if (ch != 0)
+            {
+                RefuseFileZoom("Enable CH1; a capture file has no other analog channel.");
+                return;
+            }
+            if (!_deepWindowFullRate || _deepWindowFileStart < 0 || _deepWindow[0] == null)
+            {
+                RefuseFileZoom("Choose a full-rate file window (Go for a sparse preview).");
+                return;
+            }
+            double[] data = _deepWindow[0];
+            double fs = _loadedCapture.SampleRateHz;
+            int start, length;
+            string refusal;
+            bool cursors = CursorsVerticalCheck != null && CursorsVerticalCheck.IsChecked == true;
+            if (!CaptureZoomRange.TrySelect(data.Length, fs, _lastWindowT0, cursors,
+                _cursorTimeA, _cursorTimeB, out start, out length, out refusal))
+            {
+                RefuseFileZoom(refusal);
+                return;
+            }
+            // Existing window ceiling: enforce BEFORE the two potentially
+            // large scratch arrays. This is not a total-RAM or latency cap.
+            if (length > MaxWindowSamples)
+            {
+                RefuseFileZoom("Select at most " + MaxWindowSamples.ToString("N0", CultureInfo.InvariantCulture)
+                    + " samples between the cursors.");
+                return;
+            }
+            try
+            {
+                long fileCount = IsLazyFileCapture ? _loadedBigCount
+                    : (_loadedCapture.Samples == null ? 0 : _loadedCapture.Samples.LongLength);
+                if (_deepWindowFileStart > fileCount || data.LongLength > fileCount - _deepWindowFileStart)
+                    throw new InvalidDataException("The current file window is outside its capture.");
+                long selectedFileStart = checked(_deepWindowFileStart + start);
+                int[] seams = CaptureGapBoundaries.ForWindow(_loadedCapture, fileCount, selectedFileStart, length);
+                if (_zoomScratch == null || _zoomScratch.Length != length) _zoomScratch = new double[length];
+                Array.Copy(data, start, _zoomScratch, 0, length);
+                double[] view = Transform(0, _zoomScratch);
+                if (seams.Length == 0 && !CaptureTraceProjection.ContainsNonFinite(view))
+                {
+                    ScopeZoomChart.SetLineData(0, view, fs, 0, 250000);
+                    _zoomTraceNote = "File Zoom uses the current window; only declared gaps are known, not physical continuity.";
+                }
+                else
+                {
+                    int hidden = ScopeZoomChart.SetCaptureTraceData(0, view, fs, 0,
+                        CaptureTraceProjection.MaxBuckets, seams);
+                    _zoomTraceNote = "File Zoom: gap-aware preview; " + hidden.ToString(CultureInfo.InvariantCulture)
+                        + " coarse bucket(s) hidden; only declared gaps are known.";
+                }
+                UpdateTraceNotices();
+            }
+            catch (Exception ex) when (ex is InvalidDataException || ex is ArgumentException || ex is OverflowException)
+            {
+                RefuseFileZoom(ex.Message);
+            }
+        }
+
+        private void RefuseFileZoom(string reason)
+        {
+            ScopeZoomChart.ClearAll();
+            _zoomTraceNote = "File Zoom unavailable: " + reason;
+            UpdateTraceNotices();
+        }
+
+        // Cursor events on a stopped file have no live tick to refresh Zoom.
+        private void RefreshFileZoom()
+        {
+            if (_zoomOn && !_running && _loadedCapture != null) DrawZoom();
         }
 
         // ---------------- AUTO: the free-run fallback ----------------
@@ -10245,7 +10341,7 @@ namespace Enf.OcsFFT.App.Views
 
         // Do not infer an unreported gap, missing duration or physical
         // continuity. This protects only the main full-rate FILE trace;
-        // Math, meters, zoom and sparse previews have separate contracts.
+        // Math, meters, Zoom and sparse previews have separate contracts.
         private void DrawFileWindowTrace(double[] view, long retainedStart, double fs, double t0)
         {
             _fileTraceNote = null;
@@ -10262,13 +10358,13 @@ namespace Enf.OcsFFT.App.Views
                 int hidden = ScopeChart.SetCaptureTraceData(0, transformed, fs, t0,
                     _profile.ScopeMaxPointsPerRender, seams);
                 _fileTraceNote = "Primary file Y-T trace: gap-aware preview; " + hidden.ToString(CultureInfo.InvariantCulture)
-                    + " coarse bucket(s) hidden; cursor/overview unavailable for this line; X-Y/persistence, Math, meter and zoom are not seam-aware.";
+                    + " coarse bucket(s) hidden; cursor/overview unavailable for this line; X-Y/persistence, Math and meter are not seam-aware.";
             }
             catch (Exception ex) when (ex is InvalidDataException || ex is ArgumentException || ex is OverflowException)
             {
                 ScopeChart.ClearLine(0);
                 _fileTraceNote = "Primary file trace unavailable: " + ex.Message
-                    + " X-Y/persistence, Math, meter and zoom are not seam-aware.";
+                    + " X-Y/persistence, Math and meter are not seam-aware.";
             }
             finally { UpdateTraceNotices(); }
         }
@@ -10281,11 +10377,8 @@ namespace Enf.OcsFFT.App.Views
             string text = _fileTraceNote ?? "";
             if (_refDisplayNote != null)
                 text += (text.Length == 0 ? "" : "  ·  ") + _refDisplayNote;
-            // Zoom may use the entire loaded file, even when the main Go
-            // window has no internal seam. Never silently imply it is safe.
-            if (_zoomOn && !_running && _loadedCapture != null)
-                text += (text.Length == 0 ? "" : "  ·  ")
-                    + "File Zoom is not seam-aware and may bridge declared gaps or hide non-finite samples.";
+            if (_zoomOn && _zoomTraceNote != null)
+                text += (text.Length == 0 ? "" : "  ·  ") + _zoomTraceNote;
             CaptureTraceHint.Text = text;
             CaptureTraceHint.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         }
@@ -10304,6 +10397,7 @@ namespace Enf.OcsFFT.App.Views
                 // An empty file is still a new owner, not the old graph.
                 SetFileMeasurementWindow(null, -1);
                 _fileTraceNote = null;
+                _zoomTraceNote = null;
                 _refDisplayNote = null; // ClearAll also detaches a previously drawn reference
                 UpdateTraceNotices();
                 _activeSampleRate = _loadedCapture.SampleRateHz;
@@ -11329,6 +11423,8 @@ namespace Enf.OcsFFT.App.Views
             RetireFileViewJobs();
             _loadedCapture = null;
             _fileTraceNote = null;
+            _zoomTraceNote = null;
+            if (ScopeZoomChart != null) ScopeZoomChart.ClearAll();
             _refDisplayNote = null; // the previous file/reference lines have left the live view
             UpdateTraceNotices();
             _loadedFileName = null;
@@ -12695,6 +12791,9 @@ namespace Enf.OcsFFT.App.Views
                 ScopeChart.RestartStreamKeepingSeries(RollingMirrorTarget());
                 ApplyGraticule();
             }
+            // A stopped file's retained Y-T window is not an X-Y axis; a
+            // persistence switch can also retire that window altogether.
+            RefreshFileZoom();
         }
 
         private PersistenceMap EnsurePersistence()
@@ -15338,6 +15437,7 @@ namespace Enf.OcsFFT.App.Views
             }
             _verticalWasOn = verticalOn;
             ApplyCursors();
+            RefreshFileZoom();
         }
 
         /// <summary>
@@ -15387,6 +15487,7 @@ namespace Enf.OcsFFT.App.Views
                 _cursorUserPlaced = true;   // R282: this placement is the user's word
             }
             UpdateCursorReadout();
+            if (userMove) RefreshFileZoom();
         }
 
         private void UpdateCursorReadout()
@@ -15616,6 +15717,9 @@ namespace Enf.OcsFFT.App.Views
             // next Run (a channel unchecked at Run start simply does not
             // stream — that is TryBuildSources' existing contract).
             SyncChannelVisibility();
+            // The file owns CH1 only. Do not leave its previous Zoom visible
+            // when that channel is hidden while the scope is stopped.
+            RefreshFileZoom();
             if (_running)
             {
                 DisplayHint.Text = "Channel toggles are live: the trace hides, the run keeps running (the device channel set is renegotiated at the next Run).";
@@ -16252,6 +16356,8 @@ namespace Enf.OcsFFT.App.Views
             }
             _loadedCapture = null;
             _fileTraceNote = null;
+            _zoomTraceNote = null;
+            if (ScopeZoomChart != null) ScopeZoomChart.ClearAll();
             _loadedFileName = null;
             _loadedBigPath = null;
             _loadedBigCount = 0;

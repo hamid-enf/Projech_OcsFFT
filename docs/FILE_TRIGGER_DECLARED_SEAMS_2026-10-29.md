@@ -1,6 +1,8 @@
 # CAP-D31..D37 — تریگر فایل و گسست‌های اعلام‌شده (۲۰۲۶-۱۰-۲۹)
 
-> **به‌روزرسانی CAP-D62..D69:** توصیف محدودیت نمایش و لغو worker در متن پایین وضعیت تاریخی این گزارش است. امروز مسیرهای محدود full-rate فایل/Go/lazy trigger و reference کامل برای seam اعلام‌شده projector جدا دارند و main envelope قابل لغو است؛ sparse، Math، متر، Zoom، سایر مصرف‌کننده‌ها، اتصال Pyramid و تأیید واقعی WPF هنوز بازند. جزئیات [`FILE_TRACE_DECLARED_SEAMS_2026-10-29.md`](FILE_TRACE_DECLARED_SEAMS_2026-10-29.md).
+> **به‌روزرسانی CAP-D70..D77:** Zoom فایل full-rate نیز مسیر seam محدود دارد؛ sparse، سایر مصرف‌کننده‌ها، Pyramid و آزمون واقعی WPF بازند. جزئیات [`FILE_ZOOM_CURRENT_WINDOW_SEAMS_2026-10-29.md`](FILE_ZOOM_CURRENT_WINDOW_SEAMS_2026-10-29.md).
+
+> **به‌روزرسانی تاریخی CAP-D62..D69:** توصیف محدودیت نمایش و لغو worker در متن پایین وضعیت تاریخی این گزارش است. امروز مسیرهای محدود full-rate فایل/Go/lazy trigger و reference کامل برای seam اعلام‌شده projector جدا دارند و main envelope قابل لغو است؛ sparse، Math، متر، Zoom، سایر مصرف‌کننده‌ها، اتصال Pyramid و تأیید واقعی WPF هنوز بازند. جزئیات [`FILE_TRACE_DECLARED_SEAMS_2026-10-29.md`](FILE_TRACE_DECLARED_SEAMS_2026-10-29.md).
 
 این هفت راند، تریگر فایل و Search & Mark را در مرزهای ثبت‌شده محافظت می‌کنند؛ جایگزین تأیید پیوستگی capture یا ترسیم seam-aware نیستند. کارت سادهٔ همین مجموعه در [`TEST_QUEUE.md`](TEST_QUEUE.md) است و نتیجهٔ Windows آن هنوز گزارش نشده است.
 

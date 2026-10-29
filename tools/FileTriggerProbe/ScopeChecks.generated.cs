@@ -177,7 +177,7 @@ namespace FileTriggerProbe
         internal long[] _refIndices;
         internal int[] _refSeams;
         internal string _refTriggerNote;
-        internal string _fileTraceNote, _refDisplayNote;
+        internal string _fileTraceNote, _zoomTraceNote, _refDisplayNote;
         internal double _refFs;
         internal string _refName;
         internal int _refReadGeneration;
@@ -431,13 +431,13 @@ namespace FileTriggerProbe
                 int hidden = ScopeChart.SetCaptureTraceData(0, transformed, fs, t0,
                     _profile.ScopeMaxPointsPerRender, seams);
                 _fileTraceNote = "Primary file Y-T trace: gap-aware preview; " + hidden.ToString(CultureInfo.InvariantCulture)
-                    + " coarse bucket(s) hidden; cursor/overview unavailable for this line; X-Y/persistence, Math, meter and zoom are not seam-aware.";
+                    + " coarse bucket(s) hidden; cursor/overview unavailable for this line; X-Y/persistence, Math and meter are not seam-aware.";
             }
             catch (Exception ex) when (ex is InvalidDataException || ex is ArgumentException || ex is OverflowException)
             {
                 ScopeChart.ClearLine(0);
                 _fileTraceNote = "Primary file trace unavailable: " + ex.Message
-                    + " X-Y/persistence, Math, meter and zoom are not seam-aware.";
+                    + " X-Y/persistence, Math and meter are not seam-aware.";
             }
             finally { UpdateTraceNotices(); }
         }
@@ -447,11 +447,8 @@ namespace FileTriggerProbe
             string text = _fileTraceNote ?? "";
             if (_refDisplayNote != null)
                 text += (text.Length == 0 ? "" : "  ·  ") + _refDisplayNote;
-            // Zoom may use the entire loaded file, even when the main Go
-            // window has no internal seam. Never silently imply it is safe.
-            if (_zoomOn && !_running && _loadedCapture != null)
-                text += (text.Length == 0 ? "" : "  ·  ")
-                    + "File Zoom is not seam-aware and may bridge declared gaps or hide non-finite samples.";
+            if (_zoomOn && _zoomTraceNote != null)
+                text += (text.Length == 0 ? "" : "  ·  ") + _zoomTraceNote;
             CaptureTraceHint.Text = text;
             CaptureTraceHint.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         }
@@ -469,6 +466,7 @@ namespace FileTriggerProbe
                 // An empty file is still a new owner, not the old graph.
                 SetFileMeasurementWindow(null, -1);
                 _fileTraceNote = null;
+                _zoomTraceNote = null;
                 _refDisplayNote = null; // ClearAll also detaches a previously drawn reference
                 UpdateTraceNotices();
                 _activeSampleRate = _loadedCapture.SampleRateHz;
@@ -1493,6 +1491,8 @@ namespace FileTriggerProbe
             }
             _loadedCapture = null;
             _fileTraceNote = null;
+            _zoomTraceNote = null;
+            if (ScopeZoomChart != null) ScopeZoomChart.ClearAll();
             _loadedFileName = null;
             _loadedBigPath = null;
             _loadedBigCount = 0;

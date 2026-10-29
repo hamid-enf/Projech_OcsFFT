@@ -78,7 +78,7 @@ def check(source):
                      'ScopeChart.SetCaptureTraceData(', 'catch (Exception ex)', 'ScopeChart.ClearLine(0)',
                      'finally { UpdateTraceNotices(); }'),
              'main file line must validate ledger, route gaps, refuse bad data and update persistent notice')
-        need('X-Y/persistence, Math, meter and zoom are not seam-aware' in draw,
+        need('X-Y/persistence, Math and meter are not seam-aware' in draw,
              'alternate displays and analysis must not be described as seam-aware')
         empty = extract_method(scope, 'private void DisplayLoadedCapture()')
         need(ordered(empty, 'if (_loadedCapture.Samples == null || _loadedCapture.Samples.Length == 0)',
@@ -100,9 +100,8 @@ def check(source):
         need('CaptureTraceHint.Text = text' in update and 'CaptureTraceHint.Visibility' in update
              and '_fileTraceNote' in update and '_refDisplayNote' in update and 'ConfigHint.Text' not in update,
              'warning must persist separately from transient status text')
-        need('_zoomOn && !_running && _loadedCapture != null' in update
-             and 'File Zoom is not seam-aware' in update,
-             'file Zoom needs a warning even when its main window has no internal seam')
+        need('_zoomOn && _zoomTraceNote != null' in update and '+ _zoomTraceNote' in update,
+             'file Zoom must keep its independently owned status even when the main window has no seam')
         need('UpdateTraceNotices()' in extract_method(scope, 'private void OnZoomToggle('),
              'toggling Zoom must refresh the independent warning')
         xml = ET.fromstring(source['xaml'])
