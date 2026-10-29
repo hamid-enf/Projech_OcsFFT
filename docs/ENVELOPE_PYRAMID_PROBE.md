@@ -1,3 +1,5 @@
+> **به‌روزرسانی بعدی CAP-D78..D85:** نمای تنک تأییدشدهٔ فایل/مرجع اکنون فقط برای seamهای اعلام‌شده و nonfinite مشاهده‌شده محافظت محافظه‌کارانه دارد؛ preview فوری همچنان تأییدنشده و هشداردهنده است. هرم به renderer وصل نشده است. جزئیات [`FILE_SPARSE_SEAMS_2026-10-29.md`](FILE_SPARSE_SEAMS_2026-10-29.md). متن پایین وضعیت تاریخی همین گزارش است.
+
 # Envelope pyramid: snapshot index and measurement (2026-10-27)
 
 This is **partial Phase 3.1**, not a replacement for SciChart and not a claim

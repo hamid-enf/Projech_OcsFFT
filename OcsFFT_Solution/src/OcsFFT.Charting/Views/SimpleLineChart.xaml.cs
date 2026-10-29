@@ -387,6 +387,57 @@ namespace Enf.OcsFFT.Charting.Views
             return points.HiddenBuckets;
         }
 
+        /// <summary>Bound a verified sparse envelope before it is read.
+        /// Every bucket can contribute a break and a representative; do
+        /// not let the later Append cap refold away those breaks.</summary>
+        public int CaptureSparseBucketBudget(int requested)
+        {
+            if (requested < 1) throw new ArgumentOutOfRangeException("requested");
+            int buckets = Math.Min(requested, Enf.OcsFFT.Core.Capture.CaptureTraceProjection.MaxBuckets);
+            if (MaxAppendPoints > 0) buckets = Math.Min(buckets, MaxAppendPoints / 2);
+            if (buckets < 1) throw new InvalidOperationException("The chart point cap cannot hold a sparse bucket.");
+            return buckets;
+        }
+
+        /// <summary>Install already projected, sorted sparse file points.
+        /// NaN breaks must survive the Append boundary and SciChart's native
+        /// processing. This is a display-only line, not a uniform mirror or
+        /// analysis stream. An over-budget or malformed input is refused
+        /// before the old series and line policy are changed.</summary>
+        public void SetCaptureSparseData(int line, double[] xs, double[] ys)
+        {
+            CheckLine(line);
+            if (xs == null) throw new ArgumentNullException("xs");
+            if (ys == null) throw new ArgumentNullException("ys");
+            if (xs.Length != ys.Length) throw new ArgumentException("Sparse point arrays must have equal lengths.");
+            int maximum = Enf.OcsFFT.Core.Capture.CaptureTraceProjection.MaxBuckets * 2;
+            if (xs.Length > maximum || (MaxAppendPoints > 0 && xs.Length > MaxAppendPoints))
+                throw new ArgumentException("Sparse points exceed the safe chart budget.");
+            double[] safeY = ys;
+            double previous = double.NegativeInfinity;
+            for (int i = 0; i < xs.Length; i++)
+            {
+                if (double.IsNaN(xs[i]) || double.IsInfinity(xs[i]) || xs[i] < previous)
+                    throw new ArgumentException("Sparse X coordinates must be finite and sorted.");
+                previous = xs[i];
+                if (double.IsInfinity(ys[i]))
+                {
+                    if (object.ReferenceEquals(safeY, ys)) safeY = (double[])ys.Clone();
+                    safeY[i] = double.NaN; // a scale overflow is a break, never a drawable value
+                }
+            }
+            var series = new XyDataSeries<double, double>();
+            ApplyStreamDistributionLaw(series);
+            // Guaranteed to fit; never refold a sequence containing breaks.
+            AppendCapped(series, xs, safeY, false, "capture-sparse");
+            ArmCaptureTraceMode(line);
+            _lines[line].DataSeries = series;
+            _streaming = false;
+            InvalidateMirror(line);
+            _streamPosition[line] = 0;
+            UpdateNavRegion();
+        }
+
         private void ArmCaptureTraceMode(int line)
         {
             if (!_captureTraceMode[line])

@@ -1053,8 +1053,64 @@ namespace Enf.OcsFFT.Core.Capture
                 out stride, out indices, out info);
         }
 
+        /// <summary>A checked, checksum-verified sparse display envelope.
+        /// A complete declared ledger is required. Non-finite or internally
+        /// seamed buckets are hidden; an edge seam inserts a NaN before the
+        /// surviving representative. At most two points per bucket are
+        /// returned, at real source indices (the NaN may share an index with
+        /// its following point). Missing ledger entries do not establish
+        /// physical continuity. This is a display projection, not raw data.
+        /// The header comparison is not authentication or an immutable
+        /// snapshot; cancellation is cooperative between reads.</summary>
+        public static double[] LoadGapAwareDecimatedChecked(string path, int maxBuckets, CaptureHeaderInfo expected,
+            CancellationToken token, out int stride, out long[] indices, out CaptureHeaderInfo info,
+            out int hiddenBuckets, out int edgeBreakBuckets)
+        {
+            if (maxBuckets < 1 || maxBuckets > CaptureTraceProjection.MaxBuckets)
+                throw new ArgumentOutOfRangeException("maxBuckets");
+            if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
+            if (expected == null) throw new ArgumentNullException("expected");
+            // Initialize outs before the stream-opening delegate's return;
+            // the scan still publishes a result only after all checks pass.
+            stride = 1; indices = null; info = null; hiddenBuckets = 0; edgeBreakBuckets = 0;
+            var protection = new SparseProtection();
+            double[] result = LoadDecimatedSnapshot(delegate { return OpenSharedRead(path); }, maxBuckets,
+                expected, token, out stride, out indices, out info, protection);
+            hiddenBuckets = protection.HiddenBuckets;
+            edgeBreakBuckets = protection.EdgeBreakBuckets;
+            return result;
+        }
+
+        internal sealed class SparseProtection
+        {
+            internal int HiddenBuckets;
+            internal int EdgeBreakBuckets;
+        }
+
+        private static void AppendProtectedBucket(double[] values, long[] indices, ref int written,
+            long first, bool edge, bool inside, bool nonFinite, double best, long bestIndex,
+            SparseProtection protection)
+        {
+            if (inside || nonFinite)
+            {
+                values[written] = double.NaN;
+                indices[written++] = first;
+                protection.HiddenBuckets++;
+                return;
+            }
+            if (edge)
+            {
+                values[written] = double.NaN;
+                indices[written++] = first;
+                protection.EdgeBreakBuckets++;
+            }
+            values[written] = best;
+            indices[written++] = bestIndex;
+        }
+
         internal static double[] LoadDecimatedSnapshot(Func<Stream> open, int maxPoints, CaptureHeaderInfo expected,
-            CancellationToken token, out int stride, out long[] indices, out CaptureHeaderInfo info)
+            CancellationToken token, out int stride, out long[] indices, out CaptureHeaderInfo info,
+            SparseProtection protection = null)
         {
             if (open == null) throw new ArgumentNullException("open");
             if (maxPoints < 1) throw new ArgumentOutOfRangeException("maxPoints");
@@ -1066,6 +1122,15 @@ namespace Enf.OcsFFT.Core.Capture
                 if (expected != null) RequireExpectedHeader(expected, info);
                 long count = info.SampleCount;
                 if (info.ChecksumFn != "fnv1a64") throw Corrupt("unknown checksum function: " + info.ChecksumFn);
+                int[] declaredSeams = null;
+                if (protection != null)
+                {
+                    // Validate the complete ledger from THIS open stream,
+                    // not an earlier, independently mutable header object.
+                    var ledger = new CaptureData { Gaps = info.Gaps, GapsTotalMissing = info.GapsTotalMissing,
+                        GapsTruncated = info.GapsTruncated };
+                    declaredSeams = CaptureGapBoundaries.ForWindow(ledger, count, 0, (int)count);
+                }
                 if (count == 0)
                 {
                     if (!string.Equals(info.PayloadChecksumHex, EmptyPayloadChecksumHex, StringComparison.OrdinalIgnoreCase))
@@ -1079,15 +1144,21 @@ namespace Enf.OcsFFT.Core.Capture
                 stride = (int)Math.Min(int.MaxValue, Math.Max(1, s));
                 long drawn = (count + stride - 1) / stride;
                 token.ThrowIfCancellationRequested();
-                var values = new double[drawn];
-                indices = new long[drawn];
+                // Legacy callers keep their exact historical shape. The
+                // protected path reserves one extra point per bucket for an
+                // edge break, capped independently of the file size.
+                int capacity = (int)(protection == null ? drawn : drawn * 2);
+                var values = new double[capacity];
+                indices = new long[capacity];
+                int written = 0, seamAt = 0;
                 ulong hash = 0xcbf29ce484222325UL;
                 stream.Seek(info.PayloadOffset, SeekOrigin.Begin);
                 long bytesToRead = count * 8;
                 byte[] chunk = new byte[1 << 16];
                 double[] doubles = new double[chunk.Length / 8];
-                long sampleBase = 0, bucketBestIndex = 0, done = 0;
+                long sampleBase = 0, bucketBestIndex = 0, bucketStart = 0, done = 0;
                 int openBucket = -1;
+                bool bucketEdge = false, bucketInside = false, bucketNonFinite = false;
                 double bucketBest = 0;
                 while (done < bytesToRead)
                 {
@@ -1112,17 +1183,40 @@ namespace Enf.OcsFFT.Core.Capture
                         {
                             if (openBucket >= 0)
                             {
-                                values[openBucket] = bucketBest;
-                                indices[openBucket] = bucketBestIndex;
+                                if (protection == null)
+                                {
+                                    values[openBucket] = bucketBest;
+                                    indices[openBucket] = bucketBestIndex;
+                                }
+                                else AppendProtectedBucket(values, indices, ref written, bucketStart,
+                                    bucketEdge, bucketInside, bucketNonFinite, bucketBest, bucketBestIndex, protection);
                             }
                             openBucket = bucket;
+                            bucketStart = g;
                             bucketBest = doubles[k];
                             bucketBestIndex = g;
+                            bucketEdge = bucketInside = false;
+                            bucketNonFinite = double.IsNaN(doubles[k]) || double.IsInfinity(doubles[k]);
+                            if (protection != null)
+                            {
+                                long end = Math.Min(count, g + stride);
+                                while (seamAt < declaredSeams.Length && declaredSeams[seamAt] < end)
+                                {
+                                    if (declaredSeams[seamAt] == g) bucketEdge = true;
+                                    else bucketInside = true;
+                                    seamAt++;
+                                }
+                            }
                         }
-                        else if (Math.Abs(doubles[k]) > Math.Abs(bucketBest))
+                        else
                         {
-                            bucketBest = doubles[k];
-                            bucketBestIndex = g;
+                            if (protection != null && (double.IsNaN(doubles[k]) || double.IsInfinity(doubles[k])))
+                                bucketNonFinite = true;
+                            if (Math.Abs(doubles[k]) > Math.Abs(bucketBest))
+                            {
+                                bucketBest = doubles[k];
+                                bucketBestIndex = g;
+                            }
                         }
                     }
                     sampleBase += samples;
@@ -1131,12 +1225,22 @@ namespace Enf.OcsFFT.Core.Capture
                 token.ThrowIfCancellationRequested();
                 if (openBucket >= 0)
                 {
-                    values[openBucket] = bucketBest;
-                    indices[openBucket] = bucketBestIndex;
+                    if (protection == null)
+                    {
+                        values[openBucket] = bucketBest;
+                        indices[openBucket] = bucketBestIndex;
+                    }
+                    else AppendProtectedBucket(values, indices, ref written, bucketStart,
+                        bucketEdge, bucketInside, bucketNonFinite, bucketBest, bucketBestIndex, protection);
                 }
                 if (hash.ToString("X16", CultureInfo.InvariantCulture) != info.PayloadChecksumHex.ToUpperInvariant())
                     throw Corrupt("payload checksum mismatch — file is damaged");
                 token.ThrowIfCancellationRequested();
+                if (protection != null && written != values.Length)
+                {
+                    Array.Resize(ref values, written);
+                    Array.Resize(ref indices, written);
+                }
                 return values;
             }
         }

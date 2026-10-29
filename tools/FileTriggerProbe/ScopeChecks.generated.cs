@@ -61,6 +61,10 @@ namespace FileTriggerProbe
         }
         public void SetParametricData(int line, double[] x, double[] y)
         { if (line == 4) { ReferenceX = x; ReferenceLine = y; } else LastLine = y; }
+        public int CaptureSparseBucketBudget(int requested)
+        { return Math.Min(requested, CaptureTraceProjection.MaxBuckets); }
+        public void SetCaptureSparseData(int line, double[] x, double[] y)
+        { SetParametricData(line, x, y); }
         public void SetPointMarkers(double[] times, string[] labels) { Markers = times; }
     }
     public sealed class FakeDispatcher
@@ -154,6 +158,19 @@ namespace FileTriggerProbe
                 GapsTruncated = real.GapsTruncated, GapsTotalMissing = real.GapsTotalMissing, Real = real };
             return values;
         }
+        public static double[] LoadGapAwareDecimatedChecked(string path, int maxBuckets, CaptureHeaderInfo expected,
+            CancellationToken token, out int stride, out long[] indices, out CaptureHeaderInfo info,
+            out int hiddenBuckets, out int edgeBreakBuckets)
+        {
+            Enf.OcsFFT.Core.Capture.CaptureFile.CaptureHeaderInfo real;
+            double[] values = Enf.OcsFFT.Core.Capture.CaptureFile.LoadGapAwareDecimatedChecked(path, maxBuckets,
+                expected == null ? null : expected.Real, token, out stride, out indices, out real,
+                out hiddenBuckets, out edgeBreakBuckets);
+            info = new CaptureHeaderInfo { SampleRateHz = real.SampleRateHz, SampleCount = real.SampleCount,
+                SourceType = real.SourceType, Interrupted = real.Interrupted, Gaps = real.Gaps,
+                GapsTruncated = real.GapsTruncated, GapsTotalMissing = real.GapsTotalMissing, Real = real };
+            return values;
+        }
         public static double[] LoadDecimated(string path, int maxPoints, out int stride, out long[] indices,
             out CaptureHeaderInfo info)
         {
@@ -175,6 +192,7 @@ namespace FileTriggerProbe
         internal readonly FakeButton RefButton = new FakeButton();
         internal double[] _refSamples;
         internal long[] _refIndices;
+        internal bool _refSparseProtected; internal int _refSparseHiddenBuckets, _refSparseEdgeBreakBuckets;
         internal int[] _refSeams;
         internal string _refTriggerNote;
         internal string _fileTraceNote, _zoomTraceNote, _refDisplayNote;
@@ -207,6 +225,7 @@ namespace FileTriggerProbe
         internal string _lazyScanRunPath, _lazyScanRunFingerprint, _lazyScanPath, _lazyScanFingerprint, _lazyScanFailure;
         internal long _lazyScanRunCount, _lazyScanCount, _lazyScanHit;
         internal int _deepEnvGeneration, _deepEnvRunMaxPoints, _deepEnvMaxPoints, _deepEnvStride, _deepEnvFailMaxPoints;
+        internal int _deepEnvHiddenBuckets, _deepEnvEdgeBreakBuckets;
         internal CancellationTokenSource _deepEnvCts;
         internal readonly object _deepEnvCtsGate = new object();
         internal string _deepEnvRunPath, _deepEnvPath, _deepEnvFailPath, _deepEnvFailMessage;
@@ -830,13 +849,14 @@ namespace FileTriggerProbe
             bool envCached = _deepEnvPath != null
                 && _loadedBigPath == _deepEnvPath
                 && _profile.ScopeMaxPointsPerRender == _deepEnvMaxPoints
-                && _deepEnvValues != null;
+                && _deepEnvValues != null && _deepEnvIndices != null
+                && _deepEnvValues.Length == _deepEnvIndices.Length;
             if (envCached)
             {
                 view = _deepEnvValues;
                 envIndices = _deepEnvIndices;
                 stride = _deepEnvStride;
-                tierNote = "full view: largest |sample| per bucket (payload checksum verified when read)";
+                tierNote = "full view: largest |sample| per bucket (clean buckets only; payload checksum verified when read)";
             }
             else
             {
@@ -867,6 +887,14 @@ namespace FileTriggerProbe
                     StartDeepEnvelope(fs, count);
                 }
             }
+            double xEnd = (double)count / fs;
+            if (double.IsNaN(xEnd) || double.IsInfinity(xEnd))
+            {
+                RetireFileViewJobs();
+                _lazyDisplayFailed = true;
+                ConfigHint.Text = "File preview unavailable: the time range is not finite.";
+                return;
+            }
             {
                 // Commit the view state only after the read succeeds. A
                 // failed preview must not change the old chart's rate,
@@ -883,9 +911,34 @@ namespace FileTriggerProbe
                     xs[i] = (envIndices != null
                         ? (double)envIndices[i] : (double)(i * stride)) / fs;
                 }
-                ScopeChart.SetXRange(0, (double)count / fs);
-                ScopeChart.SetParametricData(0, xs, Transform(0, view));
-                _fileTraceNote = "Sparse preview may bridge declared gaps or hide non-finite samples; use Go for a full-rate window.";
+                ScopeChart.SetXRange(0, xEnd);
+                if (envCached)
+                {
+                    try { ScopeChart.SetCaptureSparseData(0, xs, Transform(0, view)); }
+                    catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
+                    {
+                        ScopeChart.ClearLine(0);
+                        // ClearAll has retired the displayed trace: stale
+                        // full-rate analysis and Zoom must not survive it.
+                        _deepGeneration++;
+                        SetFileMeasurementWindow(null, -1);
+                        _fileTraceNote = "Protected sparse view unavailable: " + ex.Message;
+                        DrawReference();
+                        DrawMath();
+                        if (_zoomOn) DrawZoom();
+                        ConfigHint.Text = _fileTraceNote;
+                        UpdateTraceNotices();
+                        return;
+                    }
+                    _fileTraceNote = "Verified sparse display: " + _deepEnvHiddenBuckets
+                        + " mixed buckets hidden, " + _deepEnvEdgeBreakBuckets + " declared edge breaks. "
+                        + "Unreported gaps remain unknown; use Go for a full-rate window.";
+                }
+                else
+                {
+                    ScopeChart.SetParametricData(0, xs, Transform(0, view));
+                    _fileTraceNote = "Sparse preview may bridge declared gaps or hide non-finite samples; use Go for a full-rate window.";
+                }
                 UpdateTraceNotices();
             }
 
@@ -950,6 +1003,7 @@ namespace FileTriggerProbe
             _deepEnvValues = null;
             _deepEnvIndices = null;
             _deepEnvStride = 0;
+            _deepEnvHiddenBuckets = _deepEnvEdgeBreakBuckets = 0;
             _deepEnvFailPath = null;
             _deepEnvFailMaxPoints = 0;
             _deepEnvFailMessage = null;
@@ -1220,6 +1274,8 @@ namespace FileTriggerProbe
             {
                 _refSamples = null;
                 _refIndices = null;
+                _refSparseProtected = false;
+                _refSparseHiddenBuckets = _refSparseEdgeBreakBuckets = 0;
                 _refSeams = null;
                 _refTriggerNote = null;
                 _refDisplayNote = null;
@@ -1241,6 +1297,7 @@ namespace FileTriggerProbe
 
             string refPath = dialog.FileName;
             int maxPoints = _profile.ScopeMaxPointsPerRender;
+            int maxBuckets = ScopeChart.CaptureSparseBucketBudget(maxPoints);
             int generation = ++_refReadGeneration;
             var cts = new System.Threading.CancellationTokenSource();
             var token = cts.Token;
@@ -1257,7 +1314,7 @@ namespace FileTriggerProbe
                 int[] refSeams = null;
                 double[] values = null;
                 long[] indices = null;
-                int envStride = 1;
+                int envStride = 1, hiddenBuckets = 0, edgeBreakBuckets = 0;
                 CaptureFile.CaptureHeaderInfo envelopeHeader = null;
                 bool sparse = false;
                 bool cancelled = false;
@@ -1270,8 +1327,8 @@ namespace FileTriggerProbe
                     if (header.SampleCount > BigFileLazySamples)
                     {
                         sparse = true;
-                        values = CaptureFile.LoadDecimatedChecked(refPath, maxPoints, header, token,
-                            out envStride, out indices, out envelopeHeader);
+                        values = CaptureFile.LoadGapAwareDecimatedChecked(refPath, maxBuckets, header, token,
+                            out envStride, out indices, out envelopeHeader, out hiddenBuckets, out edgeBreakBuckets);
                     }
                     else
                     {
@@ -1313,6 +1370,8 @@ namespace FileTriggerProbe
                     {
                         _refSamples = null;
                         _refIndices = null;
+                        _refSparseProtected = false;
+                        _refSparseHiddenBuckets = _refSparseEdgeBreakBuckets = 0;
                         _refSeams = null;
                         _refTriggerNote = null;
                         _refDisplayNote = null;
@@ -1327,6 +1386,9 @@ namespace FileTriggerProbe
                     {
                         _refSamples = values;
                         _refIndices = indices;
+                        _refSparseProtected = true;
+                        _refSparseHiddenBuckets = hiddenBuckets;
+                        _refSparseEdgeBreakBuckets = edgeBreakBuckets;
                         _refSeams = null;   // sparse preview cannot be fed to a trigger
                         _refTriggerNote = null;
                         _refDisplayNote = null;
@@ -1336,6 +1398,8 @@ namespace FileTriggerProbe
                     {
                         _refSamples = loaded.Samples;
                         _refIndices = null;   // this reference is full-rate
+                        _refSparseProtected = false;
+                        _refSparseHiddenBuckets = _refSparseEdgeBreakBuckets = 0;
                         _refSeams = refSeams;
                         _refTriggerNote = null;
                         _refDisplayNote = null;
@@ -1346,7 +1410,7 @@ namespace FileTriggerProbe
                     RefButton.Content = "Ref ×";
                     ConfigHint.Text = sparse
                         ? "Reference: " + _refName
-                            + " (sparse largest |sample| per bucket; source indices; payload checksum verified when read; no trigger alignment)"
+                            + " (sparse largest |sample| per clean bucket; source indices; payload checksum verified when read; no trigger alignment)"
                         : "Reference: " + _refName
                             + (_triggerMode ? "" : " (drawn from t=0; switch to Triggered for trigger alignment)");
                     if (_running && !_triggerMode) ConfigHint.Text += " — hidden while Rolling runs";
@@ -1374,9 +1438,12 @@ namespace FileTriggerProbe
                 // A bucket maximum can be anywhere inside its bucket. Draw
                 // its true source time, and never feed this sparse sequence
                 // to a trigger as though it were a uniform sampled trace.
-                if (_refIndices.Length != _refSamples.Length || _refFs <= 0)
+                if (_refIndices.Length != _refSamples.Length || _refFs <= 0
+                    || double.IsNaN(_refFs) || double.IsInfinity(_refFs))
                 {
                     ScopeChart.ClearLine(4);
+                    _refDisplayNote = "Sparse reference unavailable: invalid indices or sample rate.";
+                    UpdateTraceNotices();
                     return;
                 }
                 var xs = new double[_refSamples.Length];
@@ -1388,8 +1455,25 @@ namespace FileTriggerProbe
                     xs[i] = _refIndices[i] / _refFs;
                     ys[i] = (_refSamples[i] - offset) / scale;
                 }
-                ScopeChart.SetParametricData(4, xs, ys);
-                _refDisplayNote = "Sparse reference may bridge declared gaps or hide non-finite samples.";
+                if (_refSparseProtected)
+                {
+                    try { ScopeChart.SetCaptureSparseData(4, xs, ys); }
+                    catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
+                    {
+                        ScopeChart.ClearLine(4);
+                        _refDisplayNote = "Protected sparse reference unavailable: " + ex.Message;
+                        UpdateTraceNotices();
+                        return;
+                    }
+                    _refDisplayNote = "Verified sparse reference: " + _refSparseHiddenBuckets
+                        + " mixed buckets hidden, " + _refSparseEdgeBreakBuckets + " declared edge breaks. "
+                        + "Unreported gaps remain unknown; no trigger alignment.";
+                }
+                else
+                {
+                    ScopeChart.SetParametricData(4, xs, ys);
+                    _refDisplayNote = "Sparse reference may bridge declared gaps or hide non-finite samples.";
+                }
                 UpdateTraceNotices();
                 return;
             }
@@ -1501,6 +1585,8 @@ namespace FileTriggerProbe
             RetireReferenceRead();   // cancel I/O and retire any pending delivery
             _refSamples = null;
             _refIndices = null;
+            _refSparseProtected = false;
+            _refSparseHiddenBuckets = _refSparseEdgeBreakBuckets = 0;
             _refSeams = null;
             _refTriggerNote = null;
             _refDisplayNote = null;

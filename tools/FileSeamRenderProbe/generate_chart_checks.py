@@ -13,6 +13,8 @@ METHODS = {
     "%DISTRIBUTION%": "private static void ApplyStreamDistributionLaw(",
     "%SET_STATIC%": "public void SetLineData(int line, double[] samples, double sampleRateHz, double t0Seconds, int maxPoints)",
     "%SET_CAPTURE%": "public int SetCaptureTraceData(",
+    "%SPARSE_BUDGET%": "public int CaptureSparseBucketBudget(",
+    "%SET_SPARSE%": "public void SetCaptureSparseData(",
     "%ARM%": "private void ArmCaptureTraceMode(",
     "%RESTORE%": "private void RestoreCaptureTraceMode(",
     "%SET_PARAMETRIC%": "public void SetParametricData(",

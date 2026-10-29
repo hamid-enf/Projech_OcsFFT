@@ -205,6 +205,47 @@ namespace FileSeamRenderProbe
             UpdateNavRegion();
             return points.HiddenBuckets;
         }
+        public int CaptureSparseBucketBudget(int requested)
+        {
+            if (requested < 1) throw new ArgumentOutOfRangeException("requested");
+            int buckets = Math.Min(requested, Enf.OcsFFT.Core.Capture.CaptureTraceProjection.MaxBuckets);
+            if (MaxAppendPoints > 0) buckets = Math.Min(buckets, MaxAppendPoints / 2);
+            if (buckets < 1) throw new InvalidOperationException("The chart point cap cannot hold a sparse bucket.");
+            return buckets;
+        }
+        public void SetCaptureSparseData(int line, double[] xs, double[] ys)
+        {
+            CheckLine(line);
+            if (xs == null) throw new ArgumentNullException("xs");
+            if (ys == null) throw new ArgumentNullException("ys");
+            if (xs.Length != ys.Length) throw new ArgumentException("Sparse point arrays must have equal lengths.");
+            int maximum = Enf.OcsFFT.Core.Capture.CaptureTraceProjection.MaxBuckets * 2;
+            if (xs.Length > maximum || (MaxAppendPoints > 0 && xs.Length > MaxAppendPoints))
+                throw new ArgumentException("Sparse points exceed the safe chart budget.");
+            double[] safeY = ys;
+            double previous = double.NegativeInfinity;
+            for (int i = 0; i < xs.Length; i++)
+            {
+                if (double.IsNaN(xs[i]) || double.IsInfinity(xs[i]) || xs[i] < previous)
+                    throw new ArgumentException("Sparse X coordinates must be finite and sorted.");
+                previous = xs[i];
+                if (double.IsInfinity(ys[i]))
+                {
+                    if (object.ReferenceEquals(safeY, ys)) safeY = (double[])ys.Clone();
+                    safeY[i] = double.NaN; // a scale overflow is a break, never a drawable value
+                }
+            }
+            var series = new XyDataSeries<double, double>();
+            ApplyStreamDistributionLaw(series);
+            // Guaranteed to fit; never refold a sequence containing breaks.
+            AppendCapped(series, xs, safeY, false, "capture-sparse");
+            ArmCaptureTraceMode(line);
+            _lines[line].DataSeries = series;
+            _streaming = false;
+            InvalidateMirror(line);
+            _streamPosition[line] = 0;
+            UpdateNavRegion();
+        }
         private void ArmCaptureTraceMode(int line)
         {
             if (!_captureTraceMode[line])
@@ -494,6 +535,77 @@ namespace FileSeamRenderProbe
                 if (left[i] != right[i] && !(double.IsNaN(left[i]) && double.IsNaN(right[i]))) return false;
             return true;
         }
+        internal static int SparsePassed, SparseFailed;
+        private static void SparseCheck(bool ok, string name)
+        {
+            Console.WriteLine((ok ? "  [PASS] CAP-D81: " : "  [FAIL] CAP-D81: ") + name);
+            if (ok) SparsePassed++; else SparseFailed++;
+        }
+        internal static int RunSparseCases(out int failed)
+        {
+            SparsePassed = SparseFailed = 0;
+            var chart = new FakeChart();
+            chart.Line(0).ResamplingMode = SciChart.Data.Numerics.ResamplingMode.Mid;
+            chart.Line(0).DrawNaNAs = LineDrawMode.ClosedLines;
+            chart.Line(1).ResamplingMode = SciChart.Data.Numerics.ResamplingMode.MinMax;
+            FakeChart.Budget(4);
+            SparseCheck(chart.CaptureSparseBucketBudget(100) == 2,
+                "a small Append cap is divided before the worker reads its buckets");
+            FakeChart.Budget(0);
+            SparseCheck(chart.CaptureSparseBucketBudget(200000) == 4096 && chart.CaptureSparseBucketBudget(3) == 3,
+                "the unarmed cap still obeys the 4096 bucket ceiling and a smaller request");
+            bool rejected = false;
+            try { chart.CaptureSparseBucketBudget(0); } catch (ArgumentOutOfRangeException) { rejected = true; }
+            SparseCheck(rejected, "an invalid worker budget is rejected");
+            FakeChart.Budget(6);
+            var x = new[] { 0.0, 1, 2, 2, 3 };
+            var y = new[] { 1.0, double.NaN, 4, double.NaN, 5 };
+            chart.SetCaptureSparseData(0, x, y);
+            var series = chart.Series(0);
+            SparseCheck(Same(series.X, x) && Same(series.Y, y),
+                "breaks and duplicate-index edge representatives cross Append unchanged");
+            SparseCheck(chart.Line(0).ResamplingMode == SciChart.Data.Numerics.ResamplingMode.None
+                && chart.Line(0).DrawNaNAs == LineDrawMode.Gaps && chart.InGapMode(0),
+                "the sparse line requests gap mode without native resampling");
+            var law = series.DataDistributionCalculator as UserDefinedDistributionCalculator<double, double>;
+            SparseCheck(law != null && law.IsSortedAscending && !law.IsEvenlySpaced && law.ContainsNaN
+                && !chart.HasUniformMirror(0), "the sparse distribution and cursor mirror do not claim a uniform grid");
+            SparseCheck(chart.Line(1).ResamplingMode == SciChart.Data.Numerics.ResamplingMode.MinMax && !chart.InGapMode(1),
+                "another line does not inherit the protected mode");
+            var input = new[] { double.PositiveInfinity, 2.0, double.NegativeInfinity };
+            chart.SetCaptureSparseData(0, new[] { 0.0, 1, 2 }, input);
+            SparseCheck(double.IsNaN(chart.Series(0).Y[0]) && double.IsNaN(chart.Series(0).Y[2])
+                && double.IsPositiveInfinity(input[0]) && double.IsNegativeInfinity(input[2]),
+                "transform overflow becomes breaks without mutating the caller's array");
+            series = chart.Series(0); rejected = false;
+            try { chart.SetCaptureSparseData(0, new[] { 0.0, double.NaN }, new[] { 1.0, 2 }); }
+            catch (ArgumentException) { rejected = true; }
+            SparseCheck(rejected && object.ReferenceEquals(series, chart.Series(0)) && chart.InGapMode(0),
+                "non-finite X is refused before replacing the safe old series");
+            rejected = false;
+            try { chart.SetCaptureSparseData(0, new[] { 2.0, 1 }, new[] { 1.0, 2 }); }
+            catch (ArgumentException) { rejected = true; }
+            SparseCheck(rejected && object.ReferenceEquals(series, chart.Series(0)),
+                "unsorted coordinates are refused before the old series is touched");
+            rejected = false;
+            try { chart.SetCaptureSparseData(0, new double[7], new double[7]); }
+            catch (ArgumentException) { rejected = true; }
+            SparseCheck(rejected && object.ReferenceEquals(series, chart.Series(0)),
+                "over-budget data are refused rather than refolded across NaNs");
+            rejected = false;
+            try { chart.SetCaptureSparseData(0, new double[1], new double[2]); }
+            catch (ArgumentException) { rejected = true; }
+            SparseCheck(rejected && object.ReferenceEquals(series, chart.Series(0)),
+                "mismatched arrays cannot replace a safe chart series");
+            chart.SetParametricData(0, new[] { 1.0, 2 }, new[] { 3.0, 4 });
+            SparseCheck(!chart.InGapMode(0) && chart.Line(0).ResamplingMode == SciChart.Data.Numerics.ResamplingMode.Mid
+                && chart.Line(0).DrawNaNAs == LineDrawMode.ClosedLines,
+                "a later ordinary X-Y view restores the original line policy");
+            FakeChart.Budget(0);
+            failed = SparseFailed;
+            return SparsePassed;
+        }
+
         internal static int Run(out int failed)
         {
             Passed = Failed = 0;

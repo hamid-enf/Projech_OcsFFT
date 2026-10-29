@@ -72,7 +72,7 @@ class LifecycleGuardTests(unittest.TestCase):
         self.check_mutation(SCOPE, "private void OnReferenceFile(", "CaptureFile.LoadBoundedChecked(", "CaptureFile.LoadBounded(")
 
     def test_sparse_reader_checked(self):
-        self.check_mutation(SCOPE, "private void OnReferenceFile(", "CaptureFile.LoadDecimatedChecked(", "CaptureFile.LoadDecimated(")
+        self.check_mutation(SCOPE, "private void OnReferenceFile(", "CaptureFile.LoadGapAwareDecimatedChecked(", "CaptureFile.LoadDecimated(")
 
     def test_retirement_cancels(self):
         self.check_mutation(SCOPE, "private void RetireReferenceRead()", "old.Cancel();", "old.Dispose();")

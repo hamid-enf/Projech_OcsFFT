@@ -60,6 +60,10 @@ namespace FileTriggerProbe
         }
         public void SetParametricData(int line, double[] x, double[] y)
         { if (line == 4) { ReferenceX = x; ReferenceLine = y; } else LastLine = y; }
+        public int CaptureSparseBucketBudget(int requested)
+        { return Math.Min(requested, CaptureTraceProjection.MaxBuckets); }
+        public void SetCaptureSparseData(int line, double[] x, double[] y)
+        { SetParametricData(line, x, y); }
         public void SetPointMarkers(double[] times, string[] labels) { Markers = times; }
     }
     public sealed class FakeDispatcher
@@ -153,6 +157,19 @@ namespace FileTriggerProbe
                 GapsTruncated = real.GapsTruncated, GapsTotalMissing = real.GapsTotalMissing, Real = real };
             return values;
         }
+        public static double[] LoadGapAwareDecimatedChecked(string path, int maxBuckets, CaptureHeaderInfo expected,
+            CancellationToken token, out int stride, out long[] indices, out CaptureHeaderInfo info,
+            out int hiddenBuckets, out int edgeBreakBuckets)
+        {
+            Enf.OcsFFT.Core.Capture.CaptureFile.CaptureHeaderInfo real;
+            double[] values = Enf.OcsFFT.Core.Capture.CaptureFile.LoadGapAwareDecimatedChecked(path, maxBuckets,
+                expected == null ? null : expected.Real, token, out stride, out indices, out real,
+                out hiddenBuckets, out edgeBreakBuckets);
+            info = new CaptureHeaderInfo { SampleRateHz = real.SampleRateHz, SampleCount = real.SampleCount,
+                SourceType = real.SourceType, Interrupted = real.Interrupted, Gaps = real.Gaps,
+                GapsTruncated = real.GapsTruncated, GapsTotalMissing = real.GapsTotalMissing, Real = real };
+            return values;
+        }
         public static double[] LoadDecimated(string path, int maxPoints, out int stride, out long[] indices,
             out CaptureHeaderInfo info)
         {
@@ -174,6 +191,7 @@ namespace FileTriggerProbe
         internal readonly FakeButton RefButton = new FakeButton();
         internal double[] _refSamples;
         internal long[] _refIndices;
+        internal bool _refSparseProtected; internal int _refSparseHiddenBuckets, _refSparseEdgeBreakBuckets;
         internal int[] _refSeams;
         internal string _refTriggerNote;
         internal string _fileTraceNote, _zoomTraceNote, _refDisplayNote;
@@ -206,6 +224,7 @@ namespace FileTriggerProbe
         internal string _lazyScanRunPath, _lazyScanRunFingerprint, _lazyScanPath, _lazyScanFingerprint, _lazyScanFailure;
         internal long _lazyScanRunCount, _lazyScanCount, _lazyScanHit;
         internal int _deepEnvGeneration, _deepEnvRunMaxPoints, _deepEnvMaxPoints, _deepEnvStride, _deepEnvFailMaxPoints;
+        internal int _deepEnvHiddenBuckets, _deepEnvEdgeBreakBuckets;
         internal CancellationTokenSource _deepEnvCts;
         internal readonly object _deepEnvCtsGate = new object();
         internal string _deepEnvRunPath, _deepEnvPath, _deepEnvFailPath, _deepEnvFailMessage;

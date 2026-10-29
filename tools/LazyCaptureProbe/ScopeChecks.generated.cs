@@ -40,7 +40,8 @@ namespace LazyCaptureProbe
     }
     public sealed class FakeChart
     {
-        public int Draws, Clears, LineDraws, GapAwareDraws, Clear0Count, Clear4Count, LastGapLine = -1;
+        public int Draws, Clears, LineDraws, GapAwareDraws, SparseDraws, SparseBudgetCap, Clear0Count, Clear4Count, LastGapLine = -1, LastSparseLine = -1;
+        public bool RejectSparse;
         public double[] LastX, LastY, LastLine, LastGapX, LastGapY;
         public int[] LastGapSeams;
         public double LastLineT0, LastLineFs, XStart, XEnd;
@@ -61,6 +62,21 @@ namespace LazyCaptureProbe
         public void SetXRange(double start, double end) { XStart = start; XEnd = end; }
         public void SetLineVisible(int line, bool visible) { }
         public void SetParametricData(int line, double[] x, double[] y) { Draws++; LastX = x; LastY = y; }
+        public int CaptureSparseBucketBudget(int requested)
+        {
+            if (requested < 1) throw new ArgumentOutOfRangeException("requested");
+            int n = Math.Min(requested, CaptureTraceProjection.MaxBuckets);
+            return SparseBudgetCap > 0 ? Math.Min(n, SparseBudgetCap / 2) : n;
+        }
+        public void SetCaptureSparseData(int line, double[] x, double[] y)
+        {
+            if (RejectSparse) throw new ArgumentException("fake sparse chart refusal");
+            if (x == null || y == null || x.Length != y.Length || (SparseBudgetCap > 0 && x.Length > SparseBudgetCap))
+                throw new ArgumentException("bad fake sparse points");
+            double previous = double.NegativeInfinity;
+            foreach (double v in x) { if (double.IsNaN(v) || double.IsInfinity(v) || v < previous) throw new ArgumentException("bad fake X"); previous = v; }
+            Draws++; SparseDraws++; LastSparseLine = line; LastX = x; LastY = y;
+        }
         public void SetLineData(int line, double[] samples, double rate, double t0, int budget)
         { LineDraws++; LastLine = samples; LastLineFs = rate; LastLineT0 = t0; }
         public int SetCaptureTraceData(int line, double[] samples, double rate, double t0, int budget, int[] seams)
@@ -128,6 +144,7 @@ namespace LazyCaptureProbe
         internal readonly FakePanel ZoomPanel = new FakePanel();
         internal readonly FakeText DisplayHint = new FakeText();
         internal double[] _refSamples; internal long[] _refIndices; internal int[] _refSeams; internal string _refTriggerNote;
+        internal bool _refSparseProtected; internal int _refSparseHiddenBuckets, _refSparseEdgeBreakBuckets;
         internal string _fileTraceNote, _zoomTraceNote, _refDisplayNote;
         internal double _refFs; internal string _refName; internal int _refReadGeneration, TriggerBuilds;
         internal bool _refReadPending;
@@ -203,6 +220,7 @@ namespace LazyCaptureProbe
         internal string _lazyScanRunPath, _lazyScanRunFingerprint, _lazyScanPath, _lazyScanFingerprint, _lazyScanFailure;
         internal long _lazyScanRunCount, _lazyScanCount, _lazyScanHit;
         internal int _deepEnvGeneration, _deepEnvRunMaxPoints, _deepEnvMaxPoints, _deepEnvStride, _deepEnvFailMaxPoints;
+        internal int _deepEnvHiddenBuckets, _deepEnvEdgeBreakBuckets;
         internal CancellationTokenSource _deepEnvCts;
         internal readonly object _deepEnvCtsGate = new object();
         internal Action BeforeEnvelopeCancel, BeforeEnvelopeDispose;
@@ -1078,6 +1096,7 @@ namespace LazyCaptureProbe
             _deepEnvValues = null;
             _deepEnvIndices = null;
             _deepEnvStride = 0;
+            _deepEnvHiddenBuckets = _deepEnvEdgeBreakBuckets = 0;
             _deepEnvFailPath = null;
             _deepEnvFailMaxPoints = 0;
             _deepEnvFailMessage = null;
@@ -1122,6 +1141,7 @@ namespace LazyCaptureProbe
             int generation = _deepEnvGeneration;
             string path = _loadedBigPath;
             int maxPoints = _profile.ScopeMaxPointsPerRender;
+            int maxBuckets = ScopeChart.CaptureSparseBucketBudget(maxPoints);
             CaptureFile.CaptureHeaderInfo expectedHeader = _loadedBigHeader;
             var cts = new CancellationTokenSource();
             _deepEnvCts = cts;
@@ -1130,13 +1150,13 @@ namespace LazyCaptureProbe
             {
                 double[] values = null;
                 long[] indices = null;
-                int strideRead = 1;
+                int strideRead = 1, hiddenBuckets = 0, edgeBreakBuckets = 0;
                 string failure = null;
                 try
                 {
                     CaptureFile.CaptureHeaderInfo readHeader;
-                    values = CaptureFile.LoadDecimatedChecked(path, maxPoints, expectedHeader,
-                        token, out strideRead, out indices, out readHeader);
+                    values = CaptureFile.LoadGapAwareDecimatedChecked(path, maxBuckets, expectedHeader,
+                        token, out strideRead, out indices, out readHeader, out hiddenBuckets, out edgeBreakBuckets);
                 }
                 catch (Exception ex)
                 {
@@ -1173,6 +1193,7 @@ namespace LazyCaptureProbe
                         _deepEnvPath = null;
                         _deepEnvValues = null;
                         _deepEnvIndices = null;
+                        _deepEnvHiddenBuckets = _deepEnvEdgeBreakBuckets = 0;
                         _deepEnvFailPath = path;
                         _deepEnvFailMaxPoints = maxPoints;
                         _deepEnvFailMessage = failText;
@@ -1190,6 +1211,8 @@ namespace LazyCaptureProbe
                     _deepEnvValues = landedValues;
                     _deepEnvIndices = landedIndices;
                     _deepEnvStride = landedStride;
+                    _deepEnvHiddenBuckets = hiddenBuckets;
+                    _deepEnvEdgeBreakBuckets = edgeBreakBuckets;
                     _deepEnvFailPath = null;
                     _deepEnvFailMessage = null;
                     // the screen may still own this file — redraw with the truth
@@ -1265,13 +1288,14 @@ namespace LazyCaptureProbe
             bool envCached = _deepEnvPath != null
                 && _loadedBigPath == _deepEnvPath
                 && _profile.ScopeMaxPointsPerRender == _deepEnvMaxPoints
-                && _deepEnvValues != null;
+                && _deepEnvValues != null && _deepEnvIndices != null
+                && _deepEnvValues.Length == _deepEnvIndices.Length;
             if (envCached)
             {
                 view = _deepEnvValues;
                 envIndices = _deepEnvIndices;
                 stride = _deepEnvStride;
-                tierNote = "full view: largest |sample| per bucket (payload checksum verified when read)";
+                tierNote = "full view: largest |sample| per bucket (clean buckets only; payload checksum verified when read)";
             }
             else
             {
@@ -1302,6 +1326,14 @@ namespace LazyCaptureProbe
                     StartDeepEnvelope(fs, count);
                 }
             }
+            double xEnd = (double)count / fs;
+            if (double.IsNaN(xEnd) || double.IsInfinity(xEnd))
+            {
+                RetireFileViewJobs();
+                _lazyDisplayFailed = true;
+                ConfigHint.Text = "File preview unavailable: the time range is not finite.";
+                return;
+            }
             {
                 // Commit the view state only after the read succeeds. A
                 // failed preview must not change the old chart's rate,
@@ -1318,9 +1350,34 @@ namespace LazyCaptureProbe
                     xs[i] = (envIndices != null
                         ? (double)envIndices[i] : (double)(i * stride)) / fs;
                 }
-                ScopeChart.SetXRange(0, (double)count / fs);
-                ScopeChart.SetParametricData(0, xs, Transform(0, view));
-                _fileTraceNote = "Sparse preview may bridge declared gaps or hide non-finite samples; use Go for a full-rate window.";
+                ScopeChart.SetXRange(0, xEnd);
+                if (envCached)
+                {
+                    try { ScopeChart.SetCaptureSparseData(0, xs, Transform(0, view)); }
+                    catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
+                    {
+                        ScopeChart.ClearLine(0);
+                        // ClearAll has retired the displayed trace: stale
+                        // full-rate analysis and Zoom must not survive it.
+                        _deepGeneration++;
+                        SetFileMeasurementWindow(null, -1);
+                        _fileTraceNote = "Protected sparse view unavailable: " + ex.Message;
+                        DrawReference();
+                        DrawMath();
+                        if (_zoomOn) DrawZoom();
+                        ConfigHint.Text = _fileTraceNote;
+                        UpdateTraceNotices();
+                        return;
+                    }
+                    _fileTraceNote = "Verified sparse display: " + _deepEnvHiddenBuckets
+                        + " mixed buckets hidden, " + _deepEnvEdgeBreakBuckets + " declared edge breaks. "
+                        + "Unreported gaps remain unknown; use Go for a full-rate window.";
+                }
+                else
+                {
+                    ScopeChart.SetParametricData(0, xs, Transform(0, view));
+                    _fileTraceNote = "Sparse preview may bridge declared gaps or hide non-finite samples; use Go for a full-rate window.";
+                }
                 UpdateTraceNotices();
             }
 
@@ -1706,9 +1763,12 @@ namespace LazyCaptureProbe
                 // A bucket maximum can be anywhere inside its bucket. Draw
                 // its true source time, and never feed this sparse sequence
                 // to a trigger as though it were a uniform sampled trace.
-                if (_refIndices.Length != _refSamples.Length || _refFs <= 0)
+                if (_refIndices.Length != _refSamples.Length || _refFs <= 0
+                    || double.IsNaN(_refFs) || double.IsInfinity(_refFs))
                 {
                     ScopeChart.ClearLine(4);
+                    _refDisplayNote = "Sparse reference unavailable: invalid indices or sample rate.";
+                    UpdateTraceNotices();
                     return;
                 }
                 var xs = new double[_refSamples.Length];
@@ -1720,8 +1780,25 @@ namespace LazyCaptureProbe
                     xs[i] = _refIndices[i] / _refFs;
                     ys[i] = (_refSamples[i] - offset) / scale;
                 }
-                ScopeChart.SetParametricData(4, xs, ys);
-                _refDisplayNote = "Sparse reference may bridge declared gaps or hide non-finite samples.";
+                if (_refSparseProtected)
+                {
+                    try { ScopeChart.SetCaptureSparseData(4, xs, ys); }
+                    catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
+                    {
+                        ScopeChart.ClearLine(4);
+                        _refDisplayNote = "Protected sparse reference unavailable: " + ex.Message;
+                        UpdateTraceNotices();
+                        return;
+                    }
+                    _refDisplayNote = "Verified sparse reference: " + _refSparseHiddenBuckets
+                        + " mixed buckets hidden, " + _refSparseEdgeBreakBuckets + " declared edge breaks. "
+                        + "Unreported gaps remain unknown; no trigger alignment.";
+                }
+                else
+                {
+                    ScopeChart.SetParametricData(4, xs, ys);
+                    _refDisplayNote = "Sparse reference may bridge declared gaps or hide non-finite samples.";
+                }
                 UpdateTraceNotices();
                 return;
             }
@@ -1838,6 +1915,8 @@ namespace LazyCaptureProbe
             {
                 _refSamples = null;
                 _refIndices = null;
+                _refSparseProtected = false;
+                _refSparseHiddenBuckets = _refSparseEdgeBreakBuckets = 0;
                 _refSeams = null;
                 _refTriggerNote = null;
                 _refDisplayNote = null;
@@ -1859,6 +1938,7 @@ namespace LazyCaptureProbe
 
             string refPath = dialog.FileName;
             int maxPoints = _profile.ScopeMaxPointsPerRender;
+            int maxBuckets = ScopeChart.CaptureSparseBucketBudget(maxPoints);
             int generation = ++_refReadGeneration;
             var cts = new System.Threading.CancellationTokenSource();
             var token = cts.Token;
@@ -1875,7 +1955,7 @@ namespace LazyCaptureProbe
                 int[] refSeams = null;
                 double[] values = null;
                 long[] indices = null;
-                int envStride = 1;
+                int envStride = 1, hiddenBuckets = 0, edgeBreakBuckets = 0;
                 CaptureFile.CaptureHeaderInfo envelopeHeader = null;
                 bool sparse = false;
                 bool cancelled = false;
@@ -1889,8 +1969,8 @@ namespace LazyCaptureProbe
                     if (header.SampleCount > BigFileLazySamples)
                     {
                         sparse = true;
-                        values = CaptureFile.LoadDecimatedChecked(refPath, maxPoints, header, token,
-                            out envStride, out indices, out envelopeHeader);
+                        values = CaptureFile.LoadGapAwareDecimatedChecked(refPath, maxBuckets, header, token,
+                            out envStride, out indices, out envelopeHeader, out hiddenBuckets, out edgeBreakBuckets);
                     }
                     else
                     {
@@ -1933,6 +2013,8 @@ namespace LazyCaptureProbe
                     {
                         _refSamples = null;
                         _refIndices = null;
+                        _refSparseProtected = false;
+                        _refSparseHiddenBuckets = _refSparseEdgeBreakBuckets = 0;
                         _refSeams = null;
                         _refTriggerNote = null;
                         _refDisplayNote = null;
@@ -1947,6 +2029,9 @@ namespace LazyCaptureProbe
                     {
                         _refSamples = values;
                         _refIndices = indices;
+                        _refSparseProtected = true;
+                        _refSparseHiddenBuckets = hiddenBuckets;
+                        _refSparseEdgeBreakBuckets = edgeBreakBuckets;
                         _refSeams = null;   // sparse preview cannot be fed to a trigger
                         _refTriggerNote = null;
                         _refDisplayNote = null;
@@ -1956,6 +2041,8 @@ namespace LazyCaptureProbe
                     {
                         _refSamples = loaded.Samples;
                         _refIndices = null;   // this reference is full-rate
+                        _refSparseProtected = false;
+                        _refSparseHiddenBuckets = _refSparseEdgeBreakBuckets = 0;
                         _refSeams = refSeams;
                         _refTriggerNote = null;
                         _refDisplayNote = null;
@@ -1966,7 +2053,7 @@ namespace LazyCaptureProbe
                     RefButton.Content = "Ref ×";
                     ConfigHint.Text = sparse
                         ? "Reference: " + _refName
-                            + " (sparse largest |sample| per bucket; source indices; payload checksum verified when read; no trigger alignment)"
+                            + " (sparse largest |sample| per clean bucket; source indices; payload checksum verified when read; no trigger alignment)"
                         : "Reference: " + _refName
                             + (_triggerMode ? "" : " (drawn from t=0; switch to Triggered for trigger alignment)");
                     if (_running && !_triggerMode) ConfigHint.Text += " — hidden while Rolling runs";
@@ -1999,6 +2086,8 @@ namespace LazyCaptureProbe
             RetireReferenceRead();   // cancel I/O and retire any pending delivery
             _refSamples = null;
             _refIndices = null;
+            _refSparseProtected = false;
+            _refSparseHiddenBuckets = _refSparseEdgeBreakBuckets = 0;
             _refSeams = null;
             _refTriggerNote = null;
             _refDisplayNote = null;
@@ -2068,6 +2157,7 @@ namespace LazyCaptureProbe
         internal static readonly int[] ReferencePins = new int[8];
         internal static readonly int[] TracePins = new int[8];
         internal static readonly int[] ZoomPins = new int[8];
+        internal static readonly int[] SparsePins = new int[3];
         private static void Check(bool ok, string what)
         {
             Console.WriteLine((ok ? "  [PASS] " : "  [FAIL] ") + what);
@@ -2086,6 +2176,9 @@ namespace LazyCaptureProbe
                 for (int i = 0; i < ZoomPins.Length; i++)
                     if (what.StartsWith("CAP-D" + (70 + i).ToString(CultureInfo.InvariantCulture) + ":", StringComparison.Ordinal))
                         ZoomPins[i]++;
+                for (int i = 0; i < SparsePins.Length; i++)
+                    if (what.StartsWith("CAP-D" + (82 + i).ToString(CultureInfo.InvariantCulture) + ":", StringComparison.Ordinal))
+                        SparsePins[i]++;
             }
             else _failed++;
         }
@@ -2313,6 +2406,137 @@ namespace LazyCaptureProbe
             Check(sparse.ConfigHint.Text.Contains("checksum verified when read")
                 && sparse.ConfigHint.Text.Contains("no trigger alignment"),
                 "CAP-D61: the completed sparse reference states its verification and alignment limits");
+            failed = _failed;
+            return _passed;
+        }
+
+        // Source-extracted handlers plus synthetic chart/dispatcher; never WPF.
+        internal static int RunSparseCases(string directory, out int failed)
+        {
+            _passed = _failed = 0;
+            Array.Clear(SparsePins, 0, SparsePins.Length);
+            string small = Path.Combine(directory, "sparse-primary.enfcap");
+            CaptureFile.Save(small, new CaptureData { Samples = new[] { 1.0, double.NaN, 3, 4, 5, 6, 7, 8 },
+                SampleRateHz = 10, SourceType = "sparse/fake", CreatedUtc = DateTime.UtcNow,
+                Gaps = new[] { new CaptureGap(4, 2) }, GapsTotalMissing = 2 });
+            var main = new FakeScope(); main.AsLazy(small, 8); main._profile.ScopeMaxPointsPerRender = 4;
+            main.Display();
+            Check(main.ScopeChart.SparseDraws == 0 && main.ScopeChart.Draws == 1
+                && main.CaptureTraceHint.Text.Contains("Sparse preview may bridge")
+                && main.ConfigHint.Text.Contains("aliased"),
+                "CAP-D82: the immediate strided preview remains explicitly unverified and may bridge");
+            main.Dispatcher.Take()();
+            Check(main.ScopeChart.SparseDraws == 1 && main.ScopeChart.LastSparseLine == 0
+                && main._deepEnvHiddenBuckets == 1 && main._deepEnvEdgeBreakBuckets == 1
+                && CountNaN(main.ScopeChart.LastY) == 2 && NoFiniteBridge(main.ScopeChart.LastX, main.ScopeChart.LastY, 10, 4)
+                && main.ScopeChart.LastX.Length == 5 && Math.Abs(main.ScopeChart.LastX[1] - 0.3) < 1e-12
+                && Math.Abs(main.ScopeChart.LastX[2] - 0.4) < 1e-12 && Math.Abs(main.ScopeChart.LastX[3] - 0.5) < 1e-12,
+                "CAP-D82: the checked background delivery draws the actual gap-aware main envelope at source times");
+            Check(main.CaptureTraceHint.Text.Contains("1 mixed buckets hidden")
+                && main.CaptureTraceHint.Text.Contains("Unreported gaps remain unknown")
+                && main.ConfigHint.Text.Contains("checksum verified when read"),
+                "CAP-D82: the persistent notice describes hidden data and the unreported-gap limit");
+            Check(main._deepWindow[0] == null && main._measurements[0].Count == 0,
+                "CAP-D82: sparse points cannot become a full-rate measurement window");
+            int generation = main._deepEnvGeneration, draws = main.ScopeChart.SparseDraws;
+            main.Display();
+            Check(main.ScopeChart.SparseDraws == draws + 1 && main._deepEnvGeneration == generation
+                && main._deepEnvRunPath == null, "CAP-D82: a redraw reuses the protected owner without a new scan");
+            var budget = new FakeScope(); budget.AsLazy(small, 8);
+            budget._profile.ScopeMaxPointsPerRender = 100; budget.ScopeChart.SparseBudgetCap = 4;
+            budget.Display(); budget.Dispatcher.Take()();
+            Check(budget._deepEnvValues != null && budget._deepEnvValues.Length <= 4
+                && budget._deepEnvStride == 4 && budget.ScopeChart.SparseDraws == 1,
+                "CAP-D82: the chart budget limits the worker before any break can be refolded");
+
+            string large = Path.Combine(directory, "sparse-reference.enfcap");
+            var largeValues = new double[4000001];
+            largeValues[10] = double.NaN; largeValues[1000043] = 4;
+            largeValues[2000044] = -9; largeValues[3000045] = 8;
+            CaptureFile.Save(large, new CaptureData { Samples = largeValues, SampleRateHz = 10,
+                SourceType = "sparse/ref", CreatedUtc = DateTime.UtcNow,
+                Gaps = new[] { new CaptureGap(2000002, 3) }, GapsTotalMissing = 3 });
+            var reference = new FakeScope(); reference.ModeCombo.SelectedIndex = 1; reference._triggerMode = true;
+            reference._profile.ScopeMaxPointsPerRender = 4; reference.Reference(large); reference.Dispatcher.Take()();
+            Check(reference._refSparseProtected && reference._refSparseHiddenBuckets == 1
+                && reference._refSparseEdgeBreakBuckets == 1 && reference.ScopeChart.LastSparseLine == 4
+                && reference.ScopeChart.SparseDraws == 1 && reference.TriggerBuilds == 0,
+                "CAP-D83: a real large reference installs the protected projection on line four without triggering");
+            Check(CountNaN(reference.ScopeChart.LastY) == 2
+                && NoFiniteBridge(reference.ScopeChart.LastX, reference.ScopeChart.LastY, 10, 2000002),
+                "CAP-D83: its own declared edge and internal non-finite cannot be joined");
+            Check(reference.ScopeChart.LastX.Length == 5
+                && Math.Abs(reference.ScopeChart.LastX[2] - 200000.2) < 1e-8
+                && Math.Abs(reference.ScopeChart.LastX[3] - 200004.4) < 1e-8
+                && Math.Abs(reference.ScopeChart.LastX[4] - 300004.5) < 1e-8,
+                "CAP-D83: the chart receives source-index times, including the actual edge and representative");
+            Check(reference._refIndices[reference._refIndices.Length - 1] == 3000045
+                && reference.CaptureTraceHint.Text.Contains("Unreported gaps remain unknown")
+                && reference.ConfigHint.Text.Contains("no trigger alignment"),
+                "CAP-D83: source positions and reference-specific disclosure survive delivery");
+            reference.Reference(large); // remove
+            Check(!reference._refSparseProtected && reference._refIndices == null
+                && reference._refSparseHiddenBuckets == 0 && reference._refDisplayNote == null,
+                "CAP-D83: removing a sparse reference retires its protection state and warning");
+            reference.Reference(small); reference.Dispatcher.Take()();
+            Check(!reference._refSparseProtected && reference._refIndices == null && reference._refSeams != null,
+                "CAP-D83: a later full-rate reference cannot inherit the sparse mode");
+            reference.Reference(small); // remove again
+            CaptureFile.Save(large, new CaptureData { Samples = largeValues, SampleRateHz = 10,
+                SourceType = "sparse/truncated", CreatedUtc = DateTime.UtcNow, GapsTruncated = true });
+            largeValues = null;
+            reference.Reference(large); reference.Dispatcher.Take()();
+            Check(reference._refSamples == null && !reference._refSparseProtected
+                && reference.ConfigHint.Text.Contains("truncated") && reference.RefButton.IsEnabled,
+                "CAP-D83: an incomplete reference ledger is refused, not silently presented as safe");
+
+            string truncated = Path.Combine(directory, "sparse-incomplete.enfcap");
+            CaptureFile.Save(truncated, new CaptureData { Samples = new[] { 1.0, 2, 3, 4 }, SampleRateHz = 10,
+                SourceType = "sparse/truncated", CreatedUtc = DateTime.UtcNow, GapsTruncated = true });
+            var incomplete = new FakeScope(); incomplete.AsLazy(truncated, 4); incomplete._profile.ScopeMaxPointsPerRender = 2;
+            incomplete.Display(); incomplete.Dispatcher.Take()();
+            Check(incomplete._deepEnvValues == null && incomplete._deepEnvFailMessage.Contains("truncated")
+                && incomplete.ConfigHint.Text.Contains("unverified preview remains")
+                && incomplete.CaptureTraceHint.Text.Contains("Sparse preview may bridge"),
+                "CAP-D84: an incomplete main ledger leaves only the honestly warned placeholder");
+            var refusal = new FakeScope(); refusal.AsLazy(small, 8); refusal._profile.ScopeMaxPointsPerRender = 4;
+            refusal.Display(); refusal.ScopeChart.RejectSparse = true;
+            // Simulate analysis state from a prior full window immediately
+            // before the queued chart delivery refuses its replacement.
+            refusal._deepWindow[0] = new[] { 22.0, 23 }; refusal._deepWindowFullRate = true;
+            refusal._measurements[0].Add(refusal._deepWindow[0]); int oldDeepGeneration = refusal._deepGeneration;
+            // The product normally avoids repainting over an active full
+            // window; force the source-extracted display directly here to
+            // probe the refusal branch and its cleanup independently.
+            Action failedDelivery = refusal.Dispatcher.Take();
+            refusal._deepWindowFullRate = false; failedDelivery();
+            Check(refusal.ScopeChart.Clear0Count > 0 && refusal._fileTraceNote.Contains("unavailable")
+                && refusal.ConfigHint.Text.Contains("fake sparse chart refusal")
+                && refusal._deepWindow[0] == null && refusal._measurements[0].Count == 0
+                && refusal._deepGeneration > oldDeepGeneration,
+                "CAP-D84: a chart refusal clears the line and stale analysis and reports the cause");
+            var stale = new FakeScope(); stale.AsLazy(small, 8); stale._profile.ScopeMaxPointsPerRender = 4;
+            stale.Start(); Action oldDelivery = stale.Dispatcher.Take(); stale.Retire();
+            stale.ConfigHint.Text = "new owner"; oldDelivery();
+            Check(stale._deepEnvValues == null && stale._deepEnvHiddenBuckets == 0
+                && stale._deepEnvEdgeBreakBuckets == 0 && stale.ConfigHint.Text == "new owner",
+                "CAP-D84: a retired sparse worker cannot publish data or stale protection statistics");
+            var changed = new FakeScope(); changed.AsLazy(small, 8); changed._profile.ScopeMaxPointsPerRender = 4;
+            changed.Start(); Action oldBudget = changed.Dispatcher.Take(); changed._profile.ScopeMaxPointsPerRender = 2; oldBudget();
+            Check(changed._deepEnvValues == null && changed._deepEnvPath == null,
+                "CAP-D84: a changed render budget rejects the previous protected delivery");
+            var badX = new FakeScope(); badX._refSamples = new[] { 1.0, 2 }; badX._refIndices = new long[] { 1, 2 };
+            badX._refFs = double.Epsilon; badX._refSparseProtected = true; badX.RedrawReference();
+            Check(badX.ScopeChart.Clear4Count > 0 && badX._refDisplayNote.Contains("unavailable"),
+                "CAP-D84: overflowing sparse reference times clear the line instead of escaping");
+            var badTime = new FakeScope(); badTime.AsLazy(small, 8); badTime._profile.ScopeMaxPointsPerRender = 4;
+            badTime._loadedCapture.SampleRateHz = double.Epsilon; badTime.Display();
+            Check(badTime._lazyDisplayFailed && badTime.ScopeChart.Draws == 0
+                && badTime.ConfigHint.Text.Contains("time range is not finite"),
+                "CAP-D84: an overflowing preview time range is refused before changing the chart");
+            main.Clear();
+            Check(main._deepEnvValues == null && main._deepEnvHiddenBuckets == 0 && main._deepEnvEdgeBreakBuckets == 0,
+                "CAP-D84: Clear retires both the envelope and its protection statistics");
             failed = _failed;
             return _passed;
         }

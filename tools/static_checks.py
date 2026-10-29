@@ -28269,10 +28269,11 @@ def check_r19_acquired_rate_sites():
         def ordered(body, *tokens):
             pos = [body.find(token) for token in tokens]
             return min(pos) >= 0 and pos == sorted(pos)
-        if ("CaptureFile.LoadDecimatedChecked(refPath, maxPoints, header, token," not in large
+        if ("CaptureFile.LoadGapAwareDecimatedChecked(refPath, maxBuckets, header, token," not in large
                 or not ordered(sparse_landing, "_refIndices = indices;", "_refFs = envelopeHeader.SampleRateHz;")):
             problems.append("R19 sparse reference must retain source indices and the envelope's own source rate")
-        if not ordered(sparse, "xs[i] = _refIndices[i] / _refFs;", "ScopeChart.SetParametricData(4, xs, ys);"):
+        if (not ordered(sparse, "xs[i] = _refIndices[i] / _refFs;", "ScopeChart.SetCaptureSparseData(4, xs, ys);")
+                or "ScopeChart.SetParametricData(4, xs, ys);" not in sparse):
             problems.append("R19 sparse reference must draw source index / source rate")
         if ("CaptureFile.LoadBoundedChecked(" not in ref
                 or not ordered(full, "_refSamples = loaded.Samples;", "_refIndices = null;",
@@ -37224,7 +37225,7 @@ def check_r108_deepview_scriptlab():
 
     # (1) the envelope (the truth reader)
     for pin in ('public static double[] LoadDecimated(string path, int maxPoints, out int stride, out long[] indices)',
-                'else if (Math.Abs(doubles[k]) > Math.Abs(bucketBest))',
+                'if (Math.Abs(doubles[k]) > Math.Abs(bucketBest))',
                 'hash.ToString("X16", CultureInfo.InvariantCulture) != info.PayloadChecksumHex.ToUpperInvariant()',
                 'ChecksumFn = Dicts.AsString(header, "checksum_fn", "")',
                 'public static double[] LoadDecimatedStrided(string path, int maxPoints, out int stride)',
@@ -37238,7 +37239,7 @@ def check_r108_deepview_scriptlab():
     for pin in ('private void StartDeepEnvelope(double fs, long count)',
                 'StartDeepEnvelope(fs, count);',
                 'LoadDecimatedStridedChecked(_loadedBigPath,',
-                'largest |sample| per bucket (payload checksum verified when read)',
+                'largest |sample| per bucket (clean buckets only; payload checksum verified when read)',
                 'preview: 1 of every " + stride + " (aliased)',
                 '_deepEnvGeneration',
                 'envelope unavailable: " + _deepEnvFailMessage + "; unverified preview stays',
@@ -37271,14 +37272,14 @@ def check_r108_deepview_scriptlab():
                 or "checksum verified when read" in pending):
             problems.append("R108 reference must describe checksum verification as pending")
         delivery = reference[reference.index("if (generation != _refReadGeneration)"):]
-        if ("values = CaptureFile.LoadDecimatedChecked(refPath," not in reference
+        if ("values = CaptureFile.LoadGapAwareDecimatedChecked(refPath," not in reference
                 or not ordered(delivery, "if (generation != _refReadGeneration)", "return;   // a newer click",
                                "RefButton.IsEnabled = true;", "_refSamples = values;",
                                "_refIndices = indices;", "_refFs = envelopeHeader.SampleRateHz;")):
             problems.append("R108 reference must guard delivery before installing source indices and the envelope rate")
         for token in ("RefButton.Content = \"Cancel ref\";", "source indices; payload checksum verified when read; no trigger alignment"):
             if token not in reference: problems.append("R108 reference label/worker missing: " + token)
-        draw_call = "ScopeChart.SetParametricData(4, xs, ys);"
+        draw_call = "ScopeChart.SetCaptureSparseData(4, xs, ys);"
         if (not ordered(sparse, "_refIndices.Length != _refSamples.Length", "xs[i] = _refIndices[i] / _refFs;", draw_call)
                 or sparse.find("return;", sparse.find(draw_call) + len(draw_call)) < 0
                 or "BuildFileTrigger" in sparse):
@@ -37814,9 +37815,9 @@ def check_r113_compile_round():
          os.path.join(root, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs"),
          "view = CaptureFile.LoadDecimatedStridedChecked(_loadedBigPath,"),
         (os.path.join(root, "src", "OcsFFT.Core", "Capture", "CaptureFile.cs"),
-         "public static double[] LoadDecimatedChecked(string path, int maxPoints, CaptureHeaderInfo expected,",
+         "public static double[] LoadGapAwareDecimatedChecked(string path, int maxBuckets, CaptureHeaderInfo expected,",
          os.path.join(root, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs"),
-         "values = CaptureFile.LoadDecimatedChecked(path, maxPoints, expectedHeader,"),
+         "values = CaptureFile.LoadGapAwareDecimatedChecked(path, maxBuckets, expectedHeader,"),
         (os.path.join(root, "src", "OcsFFT.Core", "Automation", "ScriptHost.cs"),
          "public static long RunCount",
          os.path.join(root, "src", "OcsFFT.App", "Views", "ScriptLabWindow.xaml.cs"),
@@ -44128,10 +44129,14 @@ def check_file_trigger_seam_wiring():
         sparse_reference = code(extract(reference_draw_raw, "if (_refIndices != null)"))
         if "SegmentedTrigger" in sparse_reference or "BuildFileTrigger" in sparse_reference:
             problems.append("sparse references must not be treated as full-rate trigger data")
-        if (not ordered(reference_draw, "new SegmentedTrigger(trigger, _refSamples.Length, _refSeams)",
+        # The sparse branch now has its own earlier chart-refusal catch.
+        # Examine the trigger's catch from its own construction site, not
+        # the first catch in the whole DrawReference method.
+        trigger_part = reference_draw[reference_draw.find("new SegmentedTrigger(trigger, _refSamples.Length, _refSeams)"):]
+        if (not ordered(trigger_part, "new SegmentedTrigger(trigger, _refSamples.Length, _refSeams)",
                         "long hit = segmented.Feed(i, _refSamples[i]);", "if (hit >= 0) t = hit;",
                         "catch (Exception ex)", "ConfigHint.Text =")
-                or "_refTriggerNote =" not in reference_draw[reference_draw.find("catch (Exception ex)"):]):
+                or "_refTriggerNote =" not in trigger_part[trigger_part.find("catch (Exception ex)"):]):
             problems.append("full reference trigger must reset at its own seams and use the reported hit")
         reference_refusal = code(extract(reference_draw_raw, "if (_refTriggerNote != null)"))
         if not ordered(reference_refusal, "ScopeChart.ClearLine(4);", "ConfigHint.Text =", "return;"):
@@ -44319,6 +44324,9 @@ def check_capture_snapshot_wiring():
             body = method(capture, signature)
             if "if (expected == null)" not in body or "expected" not in body[body.find("return "):]:
                 problems.append("checked API must require and forward its expected header: " + signature)
+        protected_api = method(capture, "public static double[] LoadGapAwareDecimatedChecked(")
+        if not ordered(protected_api, "if (expected == null)", "LoadDecimatedSnapshot(", "expected, token,", "return result;"):
+            problems.append("protected sparse API must require and forward its expected header and token")
         if not ordered(env, "token.ThrowIfCancellationRequested();", "using (Stream stream = open())",
                 "info = ReadHeaderStream(stream);", "token.ThrowIfCancellationRequested();",
                 "while (done < bytesToRead)", "ReadFill(stream, chunk, 0, take, token)",
@@ -44340,8 +44348,8 @@ def check_capture_snapshot_wiring():
             problems.append("preview must validate the owner and catch invalid data before painting")
         worker = method(scope, "private void StartDeepEnvelope(")
         if not ordered(worker, "_deepEnvCts.Cancel();", "CaptureFile.CaptureHeaderInfo expectedHeader = _loadedBigHeader;",
-                "_deepEnvCts = cts;", "CaptureFile.LoadDecimatedChecked(path, maxPoints, expectedHeader,",
-                "token, out strideRead, out indices, out readHeader)", "lock (_deepEnvCtsGate)",
+                "_deepEnvCts = cts;", "CaptureFile.LoadGapAwareDecimatedChecked(path, maxBuckets, expectedHeader,",
+                "token, out strideRead, out indices, out readHeader, out hiddenBuckets, out edgeBreakBuckets)", "lock (_deepEnvCtsGate)",
                 "cancelled = token.IsCancellationRequested;", "cts.Dispose();", "if (cancelled) return;", "generation != _deepEnvGeneration"):
             problems.append("main envelope must cancel its predecessor, pin its header and discard cancellation/stale work")
         if worker.count("lock (_deepEnvCtsGate)") != 2:
@@ -44434,14 +44442,14 @@ def check_reference_lifecycle_wiring():
         else:
             pending, worker = reference[:launch], reference[launch:]
         if ("CaptureFile.ReadHeader(" in pending or "CaptureFile.LoadBounded" in pending
-                or "CaptureFile.LoadDecimated" in pending
+                or "CaptureFile.LoadDecimated" in pending or "CaptureFile.LoadGapAwareDecimated" in pending
                 or "RefButton.Content = \"Cancel ref\";" not in reference_raw[:reference_raw.find("System.Threading.Tasks.Task.Run(")]
                 or "RefButton.IsEnabled = true;" not in pending
                 or "if (_refReadPending)" not in pending or "RetireReferenceRead();" not in pending):
             problems.append("pending reference must do no file I/O on UI and expose the active cancel button")
         if not ordered(worker, "token.ThrowIfCancellationRequested();", "CaptureFile.ReadHeader(refPath)",
                 "token.ThrowIfCancellationRequested();", "if (header.SampleCount > BigFileLazySamples)",
-                "CaptureFile.LoadDecimatedChecked(refPath, maxPoints, header, token,",
+                "CaptureFile.LoadGapAwareDecimatedChecked(refPath, maxBuckets, header, token,",
                 "CaptureFile.LoadBoundedChecked(refPath, BigFileLazySamples, header, token)",
                 "CaptureGapBoundaries.ForWindow(loaded,", "finally", "lock (_refReadCtsGate)",
                 "if (object.ReferenceEquals(_refReadCts, cts)) _refReadCts = null;", "cts.Dispose();",
@@ -44564,6 +44572,34 @@ def check_file_zoom_guard_probes():
 
 
 CHECKS.append(("File Zoom structural regression probes", check_file_zoom_guard_probes))
+
+
+def check_file_sparse_contract():
+    probe = os.path.join(ROOT, "tools", "FileSparseProbe", "check_file_sparse_contract.py")
+    try:
+        result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        return ["file sparse contract guard could not run: %s" % ex]
+    if result.returncode != 0 or "FILE SPARSE CONTRACT PASS" not in result.stdout:
+        return ["file sparse contract guard failed: " + (result.stdout + result.stderr)[-2000:]]
+    return []
+
+
+CHECKS.append(("Verified sparse file display contract (static only)", check_file_sparse_contract))
+
+
+def check_file_sparse_guard_probes():
+    probe = os.path.join(ROOT, "tools", "FileSparseProbe", "test_static_guards.py")
+    try:
+        result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        return ["file sparse guard probes could not run: %s" % ex]
+    if result.returncode != 0 or "FILE SPARSE STATIC GUARD PROBES PASS: 47/47" not in result.stdout:
+        return ["file sparse guard probes failed: " + (result.stdout + result.stderr)[-2000:]]
+    return []
+
+
+CHECKS.append(("File sparse structural regression probes", check_file_sparse_guard_probes))
 
 
 def main():

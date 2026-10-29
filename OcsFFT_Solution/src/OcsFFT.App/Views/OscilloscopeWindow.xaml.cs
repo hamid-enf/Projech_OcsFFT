@@ -966,6 +966,7 @@ namespace Enf.OcsFFT.App.Views
         private double[] _deepEnvValues;
         private long[] _deepEnvIndices;
         private int _deepEnvStride;
+        private int _deepEnvHiddenBuckets, _deepEnvEdgeBreakBuckets;
         private string _deepEnvFailPath;                  // failed pass cached for this open and budget
         private int _deepEnvFailMaxPoints;
         private string _deepEnvFailMessage;               // the actual failure, not every exception mislabeled as a checksum mismatch
@@ -1017,6 +1018,8 @@ namespace Enf.OcsFFT.App.Views
         private MaskEventLog _maskEvents = new MaskEventLog();
         private double[] _refSamples;
         private long[] _refIndices;   // null for a full-rate ref; source indices for a sparse envelope
+        private bool _refSparseProtected; // only the verified, complete-ledger projection owns gap mode
+        private int _refSparseHiddenBuckets, _refSparseEdgeBreakBuckets;
         private int[] _refSeams;      // validated retained indices for a full-rate ref; null for sparse/no ref
         private string _fileTraceNote; // current file trace's display limits/refusal
         private string _zoomTraceNote; // current file Zoom selection and display limits/refusal
@@ -11177,13 +11180,14 @@ namespace Enf.OcsFFT.App.Views
             bool envCached = _deepEnvPath != null
                 && _loadedBigPath == _deepEnvPath
                 && _profile.ScopeMaxPointsPerRender == _deepEnvMaxPoints
-                && _deepEnvValues != null;
+                && _deepEnvValues != null && _deepEnvIndices != null
+                && _deepEnvValues.Length == _deepEnvIndices.Length;
             if (envCached)
             {
                 view = _deepEnvValues;
                 envIndices = _deepEnvIndices;
                 stride = _deepEnvStride;
-                tierNote = "full view: largest |sample| per bucket (payload checksum verified when read)";
+                tierNote = "full view: largest |sample| per bucket (clean buckets only; payload checksum verified when read)";
             }
             else
             {
@@ -11214,6 +11218,14 @@ namespace Enf.OcsFFT.App.Views
                     StartDeepEnvelope(fs, count);
                 }
             }
+            double xEnd = (double)count / fs;
+            if (double.IsNaN(xEnd) || double.IsInfinity(xEnd))
+            {
+                RetireFileViewJobs();
+                _lazyDisplayFailed = true;
+                ConfigHint.Text = "File preview unavailable: the time range is not finite.";
+                return;
+            }
             {
                 // Commit the view state only after the read succeeds. A
                 // failed preview must not change the old chart's rate,
@@ -11230,9 +11242,34 @@ namespace Enf.OcsFFT.App.Views
                     xs[i] = (envIndices != null
                         ? (double)envIndices[i] : (double)(i * stride)) / fs;
                 }
-                ScopeChart.SetXRange(0, (double)count / fs);
-                ScopeChart.SetParametricData(0, xs, Transform(0, view));
-                _fileTraceNote = "Sparse preview may bridge declared gaps or hide non-finite samples; use Go for a full-rate window.";
+                ScopeChart.SetXRange(0, xEnd);
+                if (envCached)
+                {
+                    try { ScopeChart.SetCaptureSparseData(0, xs, Transform(0, view)); }
+                    catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
+                    {
+                        ScopeChart.ClearLine(0);
+                        // ClearAll has retired the displayed trace: stale
+                        // full-rate analysis and Zoom must not survive it.
+                        _deepGeneration++;
+                        SetFileMeasurementWindow(null, -1);
+                        _fileTraceNote = "Protected sparse view unavailable: " + ex.Message;
+                        DrawReference();
+                        DrawMath();
+                        if (_zoomOn) DrawZoom();
+                        ConfigHint.Text = _fileTraceNote;
+                        UpdateTraceNotices();
+                        return;
+                    }
+                    _fileTraceNote = "Verified sparse display: " + _deepEnvHiddenBuckets
+                        + " mixed buckets hidden, " + _deepEnvEdgeBreakBuckets + " declared edge breaks. "
+                        + "Unreported gaps remain unknown; use Go for a full-rate window.";
+                }
+                else
+                {
+                    ScopeChart.SetParametricData(0, xs, Transform(0, view));
+                    _fileTraceNote = "Sparse preview may bridge declared gaps or hide non-finite samples; use Go for a full-rate window.";
+                }
                 UpdateTraceNotices();
             }
 
@@ -11291,6 +11328,7 @@ namespace Enf.OcsFFT.App.Views
             int generation = _deepEnvGeneration;
             string path = _loadedBigPath;
             int maxPoints = _profile.ScopeMaxPointsPerRender;
+            int maxBuckets = ScopeChart.CaptureSparseBucketBudget(maxPoints);
             CaptureFile.CaptureHeaderInfo expectedHeader = _loadedBigHeader;
             var cts = new CancellationTokenSource();
             _deepEnvCts = cts;
@@ -11299,13 +11337,13 @@ namespace Enf.OcsFFT.App.Views
             {
                 double[] values = null;
                 long[] indices = null;
-                int strideRead = 1;
+                int strideRead = 1, hiddenBuckets = 0, edgeBreakBuckets = 0;
                 string failure = null;
                 try
                 {
                     CaptureFile.CaptureHeaderInfo readHeader;
-                    values = CaptureFile.LoadDecimatedChecked(path, maxPoints, expectedHeader,
-                        token, out strideRead, out indices, out readHeader);
+                    values = CaptureFile.LoadGapAwareDecimatedChecked(path, maxBuckets, expectedHeader,
+                        token, out strideRead, out indices, out readHeader, out hiddenBuckets, out edgeBreakBuckets);
                 }
                 catch (Exception ex)
                 {
@@ -11342,6 +11380,7 @@ namespace Enf.OcsFFT.App.Views
                         _deepEnvPath = null;
                         _deepEnvValues = null;
                         _deepEnvIndices = null;
+                        _deepEnvHiddenBuckets = _deepEnvEdgeBreakBuckets = 0;
                         _deepEnvFailPath = path;
                         _deepEnvFailMaxPoints = maxPoints;
                         _deepEnvFailMessage = failText;
@@ -11359,6 +11398,8 @@ namespace Enf.OcsFFT.App.Views
                     _deepEnvValues = landedValues;
                     _deepEnvIndices = landedIndices;
                     _deepEnvStride = landedStride;
+                    _deepEnvHiddenBuckets = hiddenBuckets;
+                    _deepEnvEdgeBreakBuckets = edgeBreakBuckets;
                     _deepEnvFailPath = null;
                     _deepEnvFailMessage = null;
                     // the screen may still own this file — redraw with the truth
@@ -11465,6 +11506,7 @@ namespace Enf.OcsFFT.App.Views
             _deepEnvValues = null;
             _deepEnvIndices = null;
             _deepEnvStride = 0;
+            _deepEnvHiddenBuckets = _deepEnvEdgeBreakBuckets = 0;
             _deepEnvFailPath = null;
             _deepEnvFailMaxPoints = 0;
             _deepEnvFailMessage = null;
@@ -13601,6 +13643,8 @@ namespace Enf.OcsFFT.App.Views
             {
                 _refSamples = null;
                 _refIndices = null;
+                _refSparseProtected = false;
+                _refSparseHiddenBuckets = _refSparseEdgeBreakBuckets = 0;
                 _refSeams = null;
                 _refTriggerNote = null;
                 _refDisplayNote = null;
@@ -13622,6 +13666,7 @@ namespace Enf.OcsFFT.App.Views
 
             string refPath = dialog.FileName;
             int maxPoints = _profile.ScopeMaxPointsPerRender;
+            int maxBuckets = ScopeChart.CaptureSparseBucketBudget(maxPoints);
             int generation = ++_refReadGeneration;
             var cts = new System.Threading.CancellationTokenSource();
             var token = cts.Token;
@@ -13638,7 +13683,7 @@ namespace Enf.OcsFFT.App.Views
                 int[] refSeams = null;
                 double[] values = null;
                 long[] indices = null;
-                int envStride = 1;
+                int envStride = 1, hiddenBuckets = 0, edgeBreakBuckets = 0;
                 CaptureFile.CaptureHeaderInfo envelopeHeader = null;
                 bool sparse = false;
                 bool cancelled = false;
@@ -13651,8 +13696,8 @@ namespace Enf.OcsFFT.App.Views
                     if (header.SampleCount > BigFileLazySamples)
                     {
                         sparse = true;
-                        values = CaptureFile.LoadDecimatedChecked(refPath, maxPoints, header, token,
-                            out envStride, out indices, out envelopeHeader);
+                        values = CaptureFile.LoadGapAwareDecimatedChecked(refPath, maxBuckets, header, token,
+                            out envStride, out indices, out envelopeHeader, out hiddenBuckets, out edgeBreakBuckets);
                     }
                     else
                     {
@@ -13694,6 +13739,8 @@ namespace Enf.OcsFFT.App.Views
                     {
                         _refSamples = null;
                         _refIndices = null;
+                        _refSparseProtected = false;
+                        _refSparseHiddenBuckets = _refSparseEdgeBreakBuckets = 0;
                         _refSeams = null;
                         _refTriggerNote = null;
                         _refDisplayNote = null;
@@ -13708,6 +13755,9 @@ namespace Enf.OcsFFT.App.Views
                     {
                         _refSamples = values;
                         _refIndices = indices;
+                        _refSparseProtected = true;
+                        _refSparseHiddenBuckets = hiddenBuckets;
+                        _refSparseEdgeBreakBuckets = edgeBreakBuckets;
                         _refSeams = null;   // sparse preview cannot be fed to a trigger
                         _refTriggerNote = null;
                         _refDisplayNote = null;
@@ -13717,6 +13767,8 @@ namespace Enf.OcsFFT.App.Views
                     {
                         _refSamples = loaded.Samples;
                         _refIndices = null;   // this reference is full-rate
+                        _refSparseProtected = false;
+                        _refSparseHiddenBuckets = _refSparseEdgeBreakBuckets = 0;
                         _refSeams = refSeams;
                         _refTriggerNote = null;
                         _refDisplayNote = null;
@@ -13727,7 +13779,7 @@ namespace Enf.OcsFFT.App.Views
                     RefButton.Content = "Ref ×";
                     ConfigHint.Text = sparse
                         ? "Reference: " + _refName
-                            + " (sparse largest |sample| per bucket; source indices; payload checksum verified when read; no trigger alignment)"
+                            + " (sparse largest |sample| per clean bucket; source indices; payload checksum verified when read; no trigger alignment)"
                         : "Reference: " + _refName
                             + (_triggerMode ? "" : " (drawn from t=0; switch to Triggered for trigger alignment)");
                     if (_running && !_triggerMode) ConfigHint.Text += " — hidden while Rolling runs";
@@ -15131,9 +15183,12 @@ namespace Enf.OcsFFT.App.Views
                 // A bucket maximum can be anywhere inside its bucket. Draw
                 // its true source time, and never feed this sparse sequence
                 // to a trigger as though it were a uniform sampled trace.
-                if (_refIndices.Length != _refSamples.Length || _refFs <= 0)
+                if (_refIndices.Length != _refSamples.Length || _refFs <= 0
+                    || double.IsNaN(_refFs) || double.IsInfinity(_refFs))
                 {
                     ScopeChart.ClearLine(4);
+                    _refDisplayNote = "Sparse reference unavailable: invalid indices or sample rate.";
+                    UpdateTraceNotices();
                     return;
                 }
                 var xs = new double[_refSamples.Length];
@@ -15145,8 +15200,25 @@ namespace Enf.OcsFFT.App.Views
                     xs[i] = _refIndices[i] / _refFs;
                     ys[i] = (_refSamples[i] - offset) / scale;
                 }
-                ScopeChart.SetParametricData(4, xs, ys);
-                _refDisplayNote = "Sparse reference may bridge declared gaps or hide non-finite samples.";
+                if (_refSparseProtected)
+                {
+                    try { ScopeChart.SetCaptureSparseData(4, xs, ys); }
+                    catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
+                    {
+                        ScopeChart.ClearLine(4);
+                        _refDisplayNote = "Protected sparse reference unavailable: " + ex.Message;
+                        UpdateTraceNotices();
+                        return;
+                    }
+                    _refDisplayNote = "Verified sparse reference: " + _refSparseHiddenBuckets
+                        + " mixed buckets hidden, " + _refSparseEdgeBreakBuckets + " declared edge breaks. "
+                        + "Unreported gaps remain unknown; no trigger alignment.";
+                }
+                else
+                {
+                    ScopeChart.SetParametricData(4, xs, ys);
+                    _refDisplayNote = "Sparse reference may bridge declared gaps or hide non-finite samples.";
+                }
                 UpdateTraceNotices();
                 return;
             }
@@ -16366,6 +16438,8 @@ namespace Enf.OcsFFT.App.Views
             RetireReferenceRead();   // cancel I/O and retire any pending delivery
             _refSamples = null;
             _refIndices = null;
+            _refSparseProtected = false;
+            _refSparseHiddenBuckets = _refSparseEdgeBreakBuckets = 0;
             _refSeams = null;
             _refTriggerNote = null;
             _refDisplayNote = null;
