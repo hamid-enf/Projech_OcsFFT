@@ -43469,6 +43469,141 @@ CHECKS.append(("Polyphase and efficiency file assumptions, numeric values and re
                check_polyphase_file_safety_and_coverage))
 
 
+def check_profiler_file_safety_and_coverage():
+    """Selected profiler safety wiring; synthetic/static, not WPF or metrology."""
+    import importlib.util
+    import xml.etree.ElementTree as ET
+    problems = []
+    try:
+        def load(path, name):
+            spec = importlib.util.spec_from_file_location(name, path)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            return module
+        extract = load(os.path.join(ROOT, "tools", "CaptureGapProbe", "check_scope_stub.py"),
+                       "profiler_static_extract").extract_method
+        generator = load(os.path.join(ROOT, "tools", "PowerProfilerProbe", "check_window_fixture.py"),
+                         "profiler_static_fixture")
+        def text(*parts):
+            return read_text(os.path.join(*parts)).decode("utf-8-sig")
+        def ordered(body, *tokens):
+            positions = [body.find(token) for token in tokens]
+            return min(positions) >= 0 and positions == sorted(positions)
+        src = os.path.join(SOLUTION, "src")
+        core = text(src, "OcsFFT.Core", "Power", "PowerProfiler.cs")
+        ui = text(src, "OcsFFT.App", "Views", "PowerProfilerWindow.xaml.cs")
+        runner = text(ROOT, "tools", "PowerProfilerProbe", "Program.cs")
+        load_file = extract(ui, "private void OnLoad(")
+        if not ordered(load_file, "ClearResult();", "dialog.ShowDialog(this)", "CaptureFile.Load(dialog.FileName)",
+                       "PowerCaptureGuard.ValidateCapture(capture)", "_capture = capture;"):
+            problems.append("loading must clear stale results and verify the payload/ledger before replacement")
+        analyze_ui = extract(ui, "private void OnAnalyze(")
+        if not ordered(analyze_ui, "ClearResult();", "PowerCaptureGuard.ValidateCapture(_capture)",
+                       "PowerCaptureGuard.ParseOptionalPositive(ShuntBox.Text", "PowerProfiler.FromShunt(",
+                       "PowerProfiler.Analyze(", "RenderProfile(result);", "_profile = result;", "CONDITIONAL",
+                       "not verified", "does not prove continuity", "catch (Exception ex)"):
+            problems.append("analysis must revalidate, use current shunt, commit after render and name assumptions")
+        catch = analyze_ui[analyze_ui.find("catch (Exception ex)"):]
+        if not ordered(catch, "catch (Exception ex)", "ClearResult();"):
+            problems.append("failed profile rendering must clear partial output")
+        clear = extract(ui, "private void ClearResult(")
+        for token in ("_profile = null", "_amps = null", "TraceChart.ClearLine(0)", "TraceChart.ClearMarkers()",
+                      "StatesList.Items.Clear()", "SummaryText.Text", "CompareText.Text"):
+            if token not in clear: problems.append("stale profile output must clear: " + token)
+        profile_change = extract(ui, "private void OnProfileInputsChanged(")
+        if not ordered(profile_change, "if (!_viewReady) return;", "ClearResult();"):
+            problems.append("profile setting changes must invalidate result after initialization")
+        analyze = extract(core, "public static PowerProfile Analyze(")
+        for token in ("!IsFinite(sampleRateHz)", "!IsFinite(voltageVolts)", "SnapshotBands(bands)",
+                      "if (!IsFinite(value))", "CheckedQuotient(1.0, sampleRateHz", "CheckedProduct(value, dt",
+                      "profile.Segments.Count >= MaxSegments", "segment.MeanAmps = CheckedQuotient(",
+                      "profile.TotalChargeCoulombs = CheckedSum(", "profile.MeanAmps = CheckedQuotient(",
+                      "profile.EnergyJoules = CheckedProduct("):
+            if token not in analyze: problems.append("profile numeric or segment guard missing: " + token)
+        product = extract(core, "internal static double CheckedProduct(")
+        quotient = extract(core, "internal static double CheckedQuotient(")
+        addition = extract(core, "internal static double CheckedSum(")
+        if not ordered(product, "left * right", "!IsFinite(result)", "left != 0.0 && right != 0.0 && result == 0.0", "throw new ArgumentException"):
+            problems.append("checked product must refuse overflow and nonzero underflow")
+        if not ordered(quotient, "numerator / denominator", "!IsFinite(result)", "numerator != 0.0 && result == 0.0", "throw new ArgumentException"):
+            problems.append("checked division must refuse overflow and nonzero underflow")
+        if not ordered(addition, "left + right", "!IsFinite(result)", "throw new ArgumentException"):
+            problems.append("checked addition must refuse nonfinite sums")
+        bands = extract(core, "private static List<PowerBand> SnapshotBands(")
+        for token in ("StringComparer.OrdinalIgnoreCase", "source == null", '"unclassified"',
+                      "if (!names.Add(name))", "!IsFinite(source.MinAmps)", "!IsFinite(source.MaxAmps)",
+                      "new PowerBand(name, source.MinAmps, source.MaxAmps)", "sorted[i].MinAmps <= sorted[i - 1].MaxAmps"):
+            if token not in bands: problems.append("band snapshot invariant missing: " + token)
+        avg = extract(core, "public static double AverageCurrent(")
+        life = extract(core, "public static double EstimateDays(")
+        for token in ("!PowerProfiler.IsFinite(eventsPerDay)", "!PowerProfiler.IsFinite(chargePerEventCoulombs)",
+                      "CheckedProduct(", "CheckedQuotient(", "CheckedSum("):
+            if token not in avg: problems.append("battery average must reject unsupported numeric results: " + token)
+        if "CheckedProduct(" not in life or "CheckedQuotient(" not in life:
+            problems.append("battery life must reject overflow/underflow")
+        compare = extract(core, "public static PowerCompareResult Compare(")
+        for token in ("StateMap(baseline)", "BandMap(baseline)", "SameBands(baselineBands, candidateBands)",
+                      "HasUnclassifiedSamples = baseline.UnclassifiedCount != 0 || candidate.UnclassifiedCount != 0",
+                      "firstBand.MinAmps == secondBand.MinAmps",
+                      "entry.Value.MeanAmps >= 0.0", "other.MeanAmps >= 0.0", "IsComparable = comparable",
+                      "Pass = comparable && delta <= tolerancePercent", "result.ComparisonComplete =",
+                      "!result.HasUnclassifiedSamples", "result.Rows.Count > 0",
+                      "result.UncomparableStates == 0", "result.OverallPassed = result.ComparisonComplete"):
+            if token not in compare: problems.append("comparison coverage/meaning guard missing: " + token)
+        compare_ui = extract(ui, "private void OnCompare(")
+        for token in ("object.ReferenceEquals(_baseline, _profile)", "TryParseNumber(ToleranceBox.Text",
+                      '"STATE-MEAN PASS (conditional)"', '"INCOMPLETE — no overall PASS"',
+                      "!row.IsComparable", "Band definitions differ", "Unclassified samples",
+                      "dwell time and total power are not judged", "conditions", "catch (Exception ex)"):
+            if token.lower() not in compare_ui.lower(): problems.append("comparison UI must disclose coverage/limits: " + token)
+        battery_ui = extract(ui, "private void OnBattery(")
+        if "TryParseEngineering(ChargeBox.Text" not in battery_ui or "IDEAL ESTIMATE" not in battery_ui:
+            problems.append("battery UI must parse engineering charge and label an ideal estimate")
+        battery_change = extract(ui, "private void OnBatteryInputChanged(")
+        tolerance_change = extract(ui, "private void OnToleranceChanged(")
+        if not ordered(battery_change, "if (!_viewReady || BatteryText == null) return;", "BatteryText.Text"):
+            problems.append("battery change must guard readiness and its late XAML output before dereferencing")
+        if not ordered(tolerance_change, "if (!_viewReady || CompareText == null) return;", "CompareText.Text"):
+            problems.append("tolerance change must guard readiness and its late XAML output before dereferencing")
+        number = extract(ui, "private static bool TryParseNumber(")
+        mantissa = extract(ui, "private static bool HasNonZeroMantissa(")
+        if not ordered(number, "double.TryParse(", "double.IsNaN(value)",
+                       "value != 0.0 || !HasNonZeroMantissa(trimmed)"):
+            problems.append("nonzero decimal input must not parse silently as zero")
+        if not ordered(mantissa, "c == 'e' || c == 'E'", "c >= '1' && c <= '9'"):
+            problems.append("decimal underflow detection must inspect mantissa digits, not exponent digits")
+        engineering = extract(ui, "private static bool TryParseEngineering(")
+        if "TryParseNumber(t, out value)" not in engineering or "unscaled == 0.0 || value != 0.0" not in engineering:
+            problems.append("engineering input must refuse parse or suffix underflow to zero")
+        render = extract(ui, "private void RenderProfile(")
+        if "profile.HasEnergy" not in render or "energy n/m" not in render:
+            problems.append("signed/zero computed energy must differ from unavailable energy")
+        path = os.path.join(src, "OcsFFT.App", "Views", "PowerProfilerWindow.xaml")
+        elements = ET.parse(path).getroot().iter()
+        xname = "{http://schemas.microsoft.com/winfx/2006/xaml}Name"
+        controls = {e.attrib[xname]: e for e in elements if xname in e.attrib}
+        for name, handler in (("ShuntBox", "OnProfileInputsChanged"), ("VoltageBox", "OnProfileInputsChanged"),
+                              ("BandsBox", "OnProfileInputsChanged"), ("SleepBox", "OnBatteryInputChanged"),
+                              ("EventsBox", "OnBatteryInputChanged"), ("ChargeBox", "OnBatteryInputChanged"),
+                              ("CapacityBox", "OnBatteryInputChanged"), ("ToleranceBox", "OnToleranceChanged")):
+            if name not in controls or controls[name].get("TextChanged") != handler:
+                problems.append("input event must clear the relevant output: " + name)
+        if "POWER-P11..P15 PASS" not in runner or any(token not in runner for token in
+            ("p11 < 20", "p12 < 72", "p13 < 72", "p14 < 22", "p15 < 32", "self.Passed < 113")):
+            problems.append("focused runner must actually require each set of Core and fake-window checks")
+        recorded = text(ROOT, "tools", "PowerProfilerProbe", "WindowChecks.generated.cs")
+        if recorded != generator.generated_source():
+            problems.append("profiler fake-window fixture must match the extracted production handlers and template")
+    except Exception as ex:
+        problems.append("profiler safety static check failed: %r" % ex)
+    return problems
+
+
+CHECKS.append(("Power profiler file, numeric, comparison coverage and result invalidation (static only)",
+               check_profiler_file_safety_and_coverage))
+
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

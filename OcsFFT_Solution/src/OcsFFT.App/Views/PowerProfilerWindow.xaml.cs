@@ -26,10 +26,14 @@ namespace Enf.OcsFFT.App.Views
         private const int ChartPointBudget = 20000;
         private const int MaxSegmentMarkers = 400;   // catch #27: annotations never overload
 
+        private CaptureData _capture;
+        private string _captureName;
         private double[] _amps;
         private double _fs;
         private PowerProfile _profile;
         private PowerProfile _baseline;
+        private string _baselineName;
+        private bool _viewReady;
 
         public PowerProfilerWindow()
         {
@@ -40,48 +44,47 @@ namespace Enf.OcsFFT.App.Views
                 AxisTickStyle.Si, AxisTickStyle.Si);
             TraceChart.AutoStickyZoom = true;
             TraceZoomBar.Target = TraceChart;
-
+            _viewReady = true;
         }
 
         // ---- toolbar -----------------------------------------------------
 
         private void OnLoad(object sender, RoutedEventArgs e)
         {
+            ClearResult();
             var dialog = new Microsoft.Win32.OpenFileDialog
             {
                 Title = "Load a current capture",
                 Filter = "ENF capture (*.enfcap)|*.enfcap|All files (*.*)|*.*"
             };
-            if (dialog.ShowDialog(this) != true) return;
+            if (dialog.ShowDialog(this) != true)
+            {
+                SetStatus("Load canceled — prior input remains; the prior result was cleared.", WarnBrush);
+                return;
+            }
             try
             {
+                // Load verifies the stored payload checksum; the guard checks
+                // provenance and the loss ledger, not physical continuity.
                 CaptureData capture = CaptureFile.Load(dialog.FileName);
-                double shunt;
-                if (double.TryParse(ShuntBox.Text, NumberStyles.Float,
-                    CultureInfo.InvariantCulture, out shunt) && shunt > 0)
-                {
-                    _amps = PowerProfiler.FromShunt(capture.Samples, shunt);
-                }
-                else
-                {
-                    _amps = capture.Samples;
-                }
-                _fs = capture.SampleRateHz;
-                _profile = null;
-                SetStatus("Loaded — " + _amps.Length.ToString("N0", CultureInfo.InvariantCulture)
-                    + " samples @ " + FormatValue(_fs, "Hz")
-                    + (shunt > 0 ? " (shunt " + shunt.ToString("0.###", CultureInfo.InvariantCulture)
-                        + " ohms applied)" : " (treated as amps)"), null);
+                PowerCaptureGuard.ValidateCapture(capture);
+                string captureName = System.IO.Path.GetFileName(dialog.FileName);
+                _capture = capture;
+                _captureName = captureName;
+                SetStatus("Loaded " + _captureName + " — " + capture.Samples.Length.ToString("N0", CultureInfo.InvariantCulture)
+                    + " samples @ " + FormatValue(capture.SampleRateHz, "Hz")
+                    + ". The current shunt setting is applied at Analyze; units and calibration are not verified.", WarnBrush);
             }
             catch (Exception ex)
             {
-                SetStatus("Cannot load — " + ex.Message, FailBrush);
+                SetStatus("Cannot load — " + ex.Message + " Prior input remains; the prior result was cleared.", FailBrush);
             }
         }
 
         private void OnAnalyze(object sender, RoutedEventArgs e)
         {
-            if (_amps == null)
+            ClearResult();
+            if (_capture == null)
             {
                 SetStatus("Load a .enfcap current capture first.", FailBrush);
                 return;
@@ -89,25 +92,54 @@ namespace Enf.OcsFFT.App.Views
             PowerBand[] bands;
             if (!TryParseBands(out bands)) return;
             double volts;
-            if (!double.TryParse(VoltageBox.Text, NumberStyles.Float,
-                CultureInfo.InvariantCulture, out volts) || volts < 0)
+            if (!TryParseNumber(VoltageBox.Text, out volts) || volts < 0)
             {
-                SetStatus("INVALID — the supply voltage must be a number >= 0.", FailBrush);
+                SetStatus("INVALID — supply voltage must be finite and >= 0 (0 disables energy).", FailBrush);
                 return;
             }
             try
             {
-                _profile = PowerProfiler.Analyze(_amps, _fs, bands, volts);
+                PowerCaptureGuard.ValidateCapture(_capture);
+                double shunt = PowerCaptureGuard.ParseOptionalPositive(ShuntBox.Text, "Shunt resistance");
+                double[] amps = shunt == 0.0 ? _capture.Samples : PowerProfiler.FromShunt(_capture.Samples, shunt);
+                PowerProfile result = PowerProfiler.Analyze(amps, _capture.SampleRateHz, bands, volts);
+                _amps = amps;
+                _fs = _capture.SampleRateHz;
+                RenderProfile(result);
+                _profile = result;
+                SetStatus("CONDITIONAL — " + _captureName + ": units and calibration assumed, not verified; no reported gap does not prove continuity"
+                    + (_capture.Interrupted ? "; interrupted stored prefix" : "")
+                    + (_capture.Provenance == null ? "; legacy RAW assumed" : "")
+                    + ". " + result.SampleCount.ToString("N0", CultureInfo.InvariantCulture)
+                    + " samples, " + result.Segments.Count + " segment(s), " + result.States.Count + " state(s)"
+                    + (result.Segments.Count > MaxSegmentMarkers ? "; only the first " + MaxSegmentMarkers + " markers shown" : "")
+                    + ". The chart may show a decimated envelope; analysis uses all loaded samples.", WarnBrush);
             }
             catch (Exception ex)
             {
-                SetStatus("INVALID — " + ex.Message, FailBrush);
-                return;
+                ClearResult();
+                SetStatus("INVALID — " + ex.Message + " No result is displayed.", FailBrush);
             }
-            RenderProfile(_profile);
-            SetStatus("Analyzed — " + _profile.SampleCount.ToString("N0", CultureInfo.InvariantCulture)
-                + " samples, " + _profile.Segments.Count + " segment(s), "
-                + _profile.States.Count + " state(s).", PassBrush);
+        }
+
+        private void OnProfileInputsChanged(object sender, RoutedEventArgs e)
+        {
+            if (!_viewReady) return;
+            ClearResult();
+            SetStatus("Profile settings changed — Analyze again; units and calibration remain unverified.", WarnBrush);
+        }
+
+        private void ClearResult()
+        {
+            _profile = null;
+            _amps = null;
+            _fs = 0.0;
+            TraceChart.ClearLine(0);
+            TraceChart.ClearMarkers();
+            StatesList.Items.Clear();
+            SummaryText.Text = "—";
+            CompareText.Text = "No current comparison.";
+            CompareText.Foreground = WarnBrush;
         }
 
         // ---- battery -----------------------------------------------------
@@ -117,7 +149,7 @@ namespace Enf.OcsFFT.App.Views
             double sleep, events, charge, capacity;
             if (!TryParseAmps(SleepBox.Text, out sleep) || sleep < 0
                 || !TryParseNumber(EventsBox.Text, out events) || events < 0
-                || !TryParseNumber(ChargeBox.Text, out charge) || charge < 0
+                || !TryParseEngineering(ChargeBox.Text, out charge) || charge < 0
                 || !TryParseNumber(CapacityBox.Text, out capacity) || capacity <= 0)
             {
                 BatteryText.Text = "INVALID — sleep (A), events/day, charge/event (C) and capacity (mAh) must be numbers >= 0 (capacity > 0).";
@@ -128,16 +160,30 @@ namespace Enf.OcsFFT.App.Views
             {
                 double avg = BatteryLife.AverageCurrent(sleep, events, charge);
                 double days = BatteryLife.EstimateDays(capacity, avg);
-                BatteryText.Text = "avg " + FormatValue(avg, "A")
-                    + "  →  life " + days.ToString("0.##", CultureInfo.InvariantCulture)
-                    + " days (" + (days / 365.0).ToString("0.#", CultureInfo.InvariantCulture) + " years)";
-                BatteryText.Foreground = PassBrush;
+                BatteryText.Text = "IDEAL ESTIMATE — avg " + FormatValue(avg, "A")
+                    + "  →  life " + days.ToString("G6", CultureInfo.InvariantCulture) + " days"
+                    + "; ignores self-discharge, temperature, aging and usable-capacity variation.";
+                BatteryText.Foreground = WarnBrush;
             }
             catch (Exception ex)
             {
                 BatteryText.Text = "INVALID — " + ex.Message;
                 BatteryText.Foreground = FailBrush;
             }
+        }
+
+        private void OnBatteryInputChanged(object sender, RoutedEventArgs e)
+        {
+            if (!_viewReady || BatteryText == null) return;
+            BatteryText.Text = "Battery inputs changed — estimate again.";
+            BatteryText.Foreground = WarnBrush;
+        }
+
+        private void OnToleranceChanged(object sender, RoutedEventArgs e)
+        {
+            if (!_viewReady || CompareText == null) return;
+            CompareText.Text = "Tolerance changed — compare again.";
+            CompareText.Foreground = WarnBrush;
         }
 
         // ---- A/B ----------------------------------------------------------
@@ -150,48 +196,78 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             _baseline = _profile;
+            _baselineName = _captureName;
+            CompareText.Text = "Baseline changed — analyze a candidate and compare again.";
+            CompareText.Foreground = WarnBrush;
             SetStatus("Baseline set — " + _baseline.States.Count + " state(s), mean "
-                + FormatValue(_baseline.MeanAmps, "A") + ". Load the candidate capture and Compare.", PassBrush);
+                + FormatValue(_baseline.MeanAmps, "A") + ". Load the candidate capture and Compare; conditions and calibration are not verified.", WarnBrush);
         }
 
         private void OnCompare(object sender, RoutedEventArgs e)
         {
+            CompareText.Text = "No current comparison.";
+            CompareText.Foreground = WarnBrush;
             if (_baseline == null || _profile == null)
             {
                 CompareText.Text = "Set a baseline and analyze a candidate first.";
                 CompareText.Foreground = FailBrush;
                 return;
             }
-            double tolerance;
-            if (!double.TryParse(ToleranceBox.Text, NumberStyles.Float,
-                CultureInfo.InvariantCulture, out tolerance) || tolerance < 0)
+            if (object.ReferenceEquals(_baseline, _profile))
             {
-                CompareText.Text = "INVALID — the tolerance must be a number >= 0 (%).";
+                CompareText.Text = "The current profile is the baseline — analyze a candidate first.";
+                CompareText.Foreground = WarnBrush;
+                return;
+            }
+            double tolerance;
+            if (!TryParseNumber(ToleranceBox.Text, out tolerance) || tolerance < 0)
+            {
+                CompareText.Text = "INVALID — tolerance must be finite and >= 0 (%).";
                 CompareText.Foreground = FailBrush;
                 return;
             }
-            PowerCompareResult result = PowerCompare.Compare(_baseline, _profile, tolerance);
-            var text = new System.Text.StringBuilder();
-            text.Append(result.OverallPassed ? "PASS" : "FAIL").AppendLine();
-            foreach (PowerCompareRow row in result.Rows)
+            try
             {
-                text.Append(row.State).Append(' ')
-                    .Append(FormatValue(row.BaselineMeanAmps, "A")).Append(" -> ")
-                    .Append(FormatValue(row.CandidateMeanAmps, "A")).Append("  ")
-                    .Append(row.DeltaPercent >= 0 ? "+" : "")
-                    .Append(row.DeltaPercent.ToString("0.#", CultureInfo.InvariantCulture))
-                    .Append("% ").AppendLine(row.Pass ? "ok" : "REGRESSION");
+                PowerCompareResult result = PowerCompare.Compare(_baseline, _profile, tolerance);
+                bool regression = false;
+                foreach (PowerCompareRow row in result.Rows)
+                    if (row.IsComparable && !row.Pass) regression = true;
+                var text = new System.Text.StringBuilder();
+                text.AppendLine(result.ComparisonComplete
+                    ? (result.OverallPassed ? "STATE-MEAN PASS (conditional)" : "STATE-MEAN REGRESSION")
+                    : (regression ? "STATE-MEAN REGRESSION (INCOMPLETE coverage)" : "INCOMPLETE — no overall PASS"));
+                text.Append("Baseline: ").Append(_baselineName).Append("; candidate: ").AppendLine(_captureName);
+                foreach (PowerCompareRow row in result.Rows)
+                {
+                    text.Append(row.State).Append(' ')
+                        .Append(FormatValue(row.BaselineMeanAmps, "A")).Append(" -> ")
+                        .Append(FormatValue(row.CandidateMeanAmps, "A")).Append("  ");
+                    if (!row.IsComparable)
+                        text.AppendLine("n/m (different band or signed/non-finite mean)");
+                    else if (double.IsPositiveInfinity(row.DeltaPercent))
+                        text.AppendLine(row.BaselineMeanAmps == 0.0
+                            ? "unbounded increase from zero — REGRESSION"
+                            : "increase exceeds numeric range — REGRESSION");
+                    else
+                        text.Append(row.DeltaPercent >= 0 ? "+" : "")
+                            .Append(FormatPercent(row.DeltaPercent)).Append("% ")
+                            .AppendLine(row.Pass ? "ok" : "REGRESSION");
+                }
+                if (!result.BandDefinitionsMatch) text.AppendLine("Band definitions differ or are unavailable.");
+                if (result.HasUnclassifiedSamples) text.AppendLine("Unclassified samples are not compared.");
+                if (result.BaselineOnlyStates > 0)
+                    text.Append(result.BaselineOnlyStates + " state(s) only in the baseline (not judged)").AppendLine();
+                if (result.CandidateOnlyStates > 0)
+                    text.Append(result.CandidateOnlyStates + " state(s) only in the candidate (not judged)").AppendLine();
+                text.Append("State means only; dwell time and total power are not judged. Conditions, units and calibration are not verified.");
+                CompareText.Text = text.ToString();
+                CompareText.Foreground = regression ? FailBrush : result.ComparisonComplete ? PassBrush : WarnBrush;
             }
-            if (result.BaselineOnlyStates > 0)
+            catch (Exception ex)
             {
-                text.Append(result.BaselineOnlyStates + " state(s) only in the baseline (reported, not judged)").AppendLine();
+                CompareText.Text = "INVALID — " + ex.Message + " No comparison is displayed.";
+                CompareText.Foreground = FailBrush;
             }
-            if (result.CandidateOnlyStates > 0)
-            {
-                text.Append(result.CandidateOnlyStates + " state(s) only in the candidate (reported, not judged)").AppendLine();
-            }
-            CompareText.Text = text.ToString();
-            CompareText.Foreground = result.OverallPassed ? PassBrush : FailBrush;
         }
 
         // ---- rendering -----------------------------------------------------
@@ -246,8 +322,8 @@ namespace Enf.OcsFFT.App.Views
 
             SummaryText.Text = "mean " + FormatValue(profile.MeanAmps, "A")
                 + " · charge " + FormatValue(profile.TotalChargeCoulombs, "C")
-                + (profile.EnergyJoules > 0
-                    ? " · energy " + FormatValue(profile.EnergyJoules, "J") : "")
+                + (profile.HasEnergy
+                    ? " · energy " + FormatValue(profile.EnergyJoules, "J") : " · energy n/m (supply disabled)")
                 + " · duration " + FormatValue(profile.DurationSeconds, "s")
                 + (profile.UnclassifiedCount > 0
                     ? " · " + profile.UnclassifiedCount + " sample(s) outside every band (not judged)"
@@ -296,9 +372,24 @@ namespace Enf.OcsFFT.App.Views
         {
             value = 0.0;
             if (text == null) return false;
-            if (!double.TryParse(text.Trim(), NumberStyles.Float,
+            string trimmed = text.Trim();
+            if (!double.TryParse(trimmed, NumberStyles.Float,
                 CultureInfo.InvariantCulture, out value)) return false;
-            return !double.IsNaN(value) && !double.IsInfinity(value);
+            if (double.IsNaN(value) || double.IsInfinity(value)) return false;
+            // Some runtimes successfully parse a nonzero decimal such as
+            // 1e-500 as 0. Reject that loss before a zero can disable energy,
+            // an event contribution or a tolerance. A true zero is allowed.
+            return value != 0.0 || !HasNonZeroMantissa(trimmed);
+        }
+
+        private static bool HasNonZeroMantissa(string text)
+        {
+            foreach (char c in text)
+            {
+                if (c == 'e' || c == 'E') break;
+                if (c >= '1' && c <= '9') return true;
+            }
+            return false;
         }
 
         /// <summary>A number with an optional n/u/m/k engineering suffix.</summary>
@@ -315,9 +406,11 @@ namespace Enf.OcsFFT.App.Views
             else if (last == 'm') { scale = 1e-3; t = t.Substring(0, t.Length - 1); }
             else if (last == 'k') { scale = 1e3; t = t.Substring(0, t.Length - 1); }
             if (t.Length == 0) return false;
-            if (!double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out value)) return false;
+            if (!TryParseNumber(t, out value)) return false;
+            double unscaled = value;
             value *= scale;
-            return !double.IsNaN(value) && !double.IsInfinity(value);
+            return !double.IsNaN(value) && !double.IsInfinity(value)
+                && (unscaled == 0.0 || value != 0.0);
         }
 
         // ---- formatting + status --------------------------------------------
@@ -325,13 +418,24 @@ namespace Enf.OcsFFT.App.Views
         /// <summary>Adaptive engineering format: 12.3 uA, 1.04 mA, 405.9 uJ …</summary>
         private static string FormatValue(double value, string unit)
         {
-            if (double.IsInfinity(value)) return "∞";
+            if (double.IsNaN(value)) return "n/m";
+            if (double.IsInfinity(value)) return "out of range";
             double abs = Math.Abs(value);
-            if (abs != 0 && abs < 1e-6) return (value * 1e9).ToString("0.##", CultureInfo.InvariantCulture) + " n" + unit;
-            if (abs != 0 && abs < 1e-3) return (value * 1e6).ToString("0.##", CultureInfo.InvariantCulture) + " u" + unit;
+            if (abs == 0.0) return "0 " + unit;
+            // Do not round a nonzero sub-nano value to an apparent zero.
+            if (abs < 1e-11 || abs >= 1e12) return value.ToString("G6", CultureInfo.InvariantCulture) + " " + unit;
+            if (abs < 1e-6) return (value * 1e9).ToString("0.##", CultureInfo.InvariantCulture) + " n" + unit;
+            if (abs < 1e-3) return (value * 1e6).ToString("0.##", CultureInfo.InvariantCulture) + " u" + unit;
             if (abs < 1.0) return (value * 1e3).ToString("0.##", CultureInfo.InvariantCulture) + " m" + unit;
             if (abs < 1e6) return value.ToString("0.##", CultureInfo.InvariantCulture) + " " + unit;
             return (value / 1e6).ToString("0.##", CultureInfo.InvariantCulture) + " M" + unit;
+        }
+
+        private static string FormatPercent(double value)
+        {
+            return value != 0.0 && Math.Abs(value) < 0.005
+                ? value.ToString("G6", CultureInfo.InvariantCulture)
+                : value.ToString("0.##", CultureInfo.InvariantCulture);
         }
 
         private void SetStatus(string text, SolidColorBrush brush)
@@ -341,6 +445,7 @@ namespace Enf.OcsFFT.App.Views
         }
 
         private static readonly SolidColorBrush PassBrush = MakeBrush(0x1B, 0x5E, 0x20);
+        private static readonly SolidColorBrush WarnBrush = MakeBrush(0xA1, 0x5C, 0x00);
         private static readonly SolidColorBrush FailBrush = MakeBrush(0xB7, 0x1C, 0x1C);
 
         private static SolidColorBrush MakeBrush(byte r, byte g, byte b)

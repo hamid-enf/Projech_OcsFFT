@@ -1,0 +1,68 @@
+// Compile-only fake framework / chart / generated XAML fields. This is NOT WPF.
+using System;
+namespace System.Windows
+{
+    public class RoutedEventArgs : EventArgs { }
+    public class Window { }
+}
+namespace System.Windows.Controls
+{
+    public class TextChangedEventArgs : System.Windows.RoutedEventArgs { }
+    public delegate void TextChangedEventHandler(object sender, TextChangedEventArgs e);
+    public class TextBox { public string Text; }
+    public class TextBlock { public string Text; public System.Windows.Media.SolidColorBrush Foreground; }
+    public class ItemCollection { public void Clear() { } public void Add(object value) { } }
+    public class ListView { public readonly ItemCollection Items = new ItemCollection(); }
+}
+namespace System.Windows.Media
+{
+    public struct Color { public static Color FromRgb(byte r, byte g, byte b) { return new Color(); } }
+    public class SolidColorBrush { public SolidColorBrush(Color color) { } public void Freeze() { } }
+}
+namespace Microsoft.Win32
+{
+    public class OpenFileDialog
+    {
+        public string Title, Filter, FileName;
+        public bool? ShowDialog(object owner) { return false; }
+    }
+}
+namespace Enf.OcsFFT.Charting.Views
+{
+    public enum AxisTickStyle { Si }
+    public class SimpleLineChart
+    {
+        public bool AutoStickyZoom;
+        public void SetAxisStyle(string x, string y, AxisTickStyle a, AxisTickStyle b) { }
+        public void SetLineData(int line, double[] data, double rate, int budget) { }
+        public void ClearLine(int line) { }
+        public void ClearMarkers() { }
+        public void SetRegionMarkers(double[] starts, double[] ends, string[] labels) { }
+    }
+    public class ZoomToolbar { public SimpleLineChart Target; }
+}
+namespace Enf.OcsFFT.App.Views
+{
+    public partial class PowerProfilerWindow
+    {
+        private readonly Enf.OcsFFT.Charting.Views.SimpleLineChart TraceChart = new Enf.OcsFFT.Charting.Views.SimpleLineChart();
+        private readonly Enf.OcsFFT.Charting.Views.ZoomToolbar TraceZoomBar = new Enf.OcsFFT.Charting.Views.ZoomToolbar();
+        private readonly System.Windows.Controls.TextBox ShuntBox = new System.Windows.Controls.TextBox(),
+            VoltageBox = new System.Windows.Controls.TextBox(), BandsBox = new System.Windows.Controls.TextBox(),
+            SleepBox = new System.Windows.Controls.TextBox(), EventsBox = new System.Windows.Controls.TextBox(),
+            ChargeBox = new System.Windows.Controls.TextBox(), CapacityBox = new System.Windows.Controls.TextBox(),
+            ToleranceBox = new System.Windows.Controls.TextBox();
+        private readonly System.Windows.Controls.TextBlock StatusText = new System.Windows.Controls.TextBlock(),
+            BatteryText = new System.Windows.Controls.TextBlock(), CompareText = new System.Windows.Controls.TextBlock(),
+            SummaryText = new System.Windows.Controls.TextBlock();
+        private readonly System.Windows.Controls.ListView StatesList = new System.Windows.Controls.ListView();
+        private void InitializeComponent()
+        {
+            // TextChanged's more specific args must bind to the real methods.
+            System.Windows.Controls.TextChangedEventHandler profile = OnProfileInputsChanged;
+            System.Windows.Controls.TextChangedEventHandler battery = OnBatteryInputChanged;
+            System.Windows.Controls.TextChangedEventHandler tolerance = OnToleranceChanged;
+            GC.KeepAlive(profile); GC.KeepAlive(battery); GC.KeepAlive(tolerance);
+        }
+    }
+}

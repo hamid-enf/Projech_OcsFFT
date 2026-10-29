@@ -1,8 +1,8 @@
 ﻿// =====================================================================
 // ENF OcsFFT — Core / Power / PowerCaptureGuard.cs
 // ---------------------------------------------------------------------
-// A conservative boundary for file-only AC and polyphase power. It checks
-// recorded information, not shared physical time, calibration or units.
+// A conservative boundary for file-only AC, polyphase and current-profile
+// analysis. It checks recorded information, not physical time, calibration or units.
 // The caller must keep each CaptureData and its arrays unchanged during use.
 // =====================================================================
 using System;
@@ -16,8 +16,8 @@ namespace Enf.OcsFFT.Core.Power
     {
         /// <summary>Validate a fully loaded analog capture for this analyzer.
         /// Known gaps (including boundary gaps) and truncated/recovered or
-        /// inconsistent loss ledgers are refused: the AC analyzer does not
-        /// split frames at seams. A caller using a file must first use the
+        /// inconsistent loss ledgers are refused: these power analyses do not
+        /// split at seams. A caller using a file must first use the
         /// checksum-verifying loader. Recovered=false on an arbitrary object
         /// does not prove a checksum. Unknown/unreported gaps remain unknown.</summary>
         public static void ValidateCapture(CaptureData capture)
@@ -29,7 +29,7 @@ namespace Enf.OcsFFT.Core.Power
             // recovery state and eligibility of recorded acquisition provenance.
             WelchPsd.CheckedCaptureBoundaries(capture);
             if (capture.GapsTotalMissing != 0 || (capture.Gaps != null && capture.Gaps.Length != 0))
-                throw new ArgumentException("A reported gap cannot be used in the AC power analyzer; frames are not seam-aware.", "capture");
+                throw new ArgumentException("A reported gap cannot be used in this power analysis; the analysis is not seam-aware.", "capture");
         }
 
         /// <summary>Blank is the explicitly documented disabled/already-in-units

@@ -14,9 +14,10 @@
 //   3. BATTERY LIFE — the research-standard event model:
 //      avg = sleep + (events/day × charge/event) / 86400,
 //      life = capacity / (avg · 86400).
-//   4. A/B COMPARE — per-state mean-current deltas against a tolerance
-//      (a regression FAILS; an IMPROVEMENT passes — power going down is
-//      never a failure). One-sided states are reported, not judged.
+//   4. A/B COMPARE — per-state mean-current deltas against a tolerance.
+//      Comparable means must be nonnegative and use matching named bands;
+//      complete coverage is required for PASS. One-sided states are not
+//      judged. This does not judge dwell time or total power.
 //
 // All values are base SI (A, s, C, J); capacity is the engineering
 // mAh. Every refusal is plain-language. Goldens were mirrored in
@@ -74,66 +75,74 @@ namespace Enf.OcsFFT.Core.Power
         public double DurationSeconds;
         public double MeanAmps;
         public double TotalChargeCoulombs;
-        /// <summary>0 when no voltage was supplied (not computed).</summary>
+        /// <summary>Energy is computed only for a positive supplied voltage.
+        /// A real zero or negative energy is distinct from not computed.</summary>
+        public bool HasEnergy;
         public double EnergyJoules;
         public List<PowerStateStats> States = new List<PowerStateStats>();
         public List<PowerSegment> Segments = new List<PowerSegment>();
         public int UnclassifiedCount;
         public double UnclassifiedChargeCoulombs;
+
+        // Private to the assembly: the ranges used for classification are
+        // copied at analysis time, not read again from mutable input bands.
+        // Callers must not mutate the profile or its public lists before A/B.
+        internal readonly List<PowerBand> BandSnapshot = new List<PowerBand>();
     }
 
     /// <summary>The profiler core.</summary>
     public static class PowerProfiler
     {
-        /// <summary>Classify + integrate a current capture (amps).</summary>
+        /// <summary>Maximum number of retained runs; analysis refuses a
+        /// capture requiring more instead of silently omitting segments.
+        /// This does not bound the memory needed to load a capture.</summary>
+        public const int MaxSegments = 200000;
+
+        /// <summary>Classify + integrate a current capture (amps).
+        /// Inputs must remain unchanged during this call. Out-of-range
+        /// intermediate results are refused rather than published as zero,
+        /// infinity or NaN; ordinary floating-point rounding still applies.</summary>
         public static PowerProfile Analyze(double[] amps, double sampleRateHz,
             IList<PowerBand> bands, double voltageVolts)
         {
             if (amps == null || amps.Length == 0)
-            {
                 throw new ArgumentException("The current capture is empty.");
-            }
-            if (!(sampleRateHz > 0) || double.IsInfinity(sampleRateHz))
-            {
-                throw new ArgumentOutOfRangeException("sampleRateHz",
-                    "The sample rate must be > 0.");
-            }
-            if (voltageVolts < 0) throw new ArgumentOutOfRangeException("voltageVolts",
-                "The supply voltage cannot be negative.");
-            ValidateBands(bands);
+            if (!(sampleRateHz > 0) || !IsFinite(sampleRateHz))
+                throw new ArgumentOutOfRangeException("sampleRateHz", "The sample rate must be finite and > 0.");
+            if (!(voltageVolts >= 0) || !IsFinite(voltageVolts))
+                throw new ArgumentOutOfRangeException("voltageVolts", "The supply voltage must be finite and >= 0.");
+            List<PowerBand> checkedBands = SnapshotBands(bands);
             foreach (double value in amps)
             {
-                // R77 (S17c2-05's family): "finite everywhere" rejects
-                // Infinity too — it used to walk past a NaN-only check.
-                if (double.IsNaN(value) || double.IsInfinity(value))
-                {
-                    throw new ArgumentException("The capture holds a non-finite sample — " +
-                        "a current profile must be finite everywhere.");
-                }
+                if (!IsFinite(value))
+                    throw new ArgumentException("The capture holds a non-finite sample — a current profile must be finite everywhere.");
             }
 
-            double dt = 1.0 / sampleRateHz;
+            double dt = CheckedQuotient(1.0, sampleRateHz, "sample interval");
             var profile = new PowerProfile
             {
                 SampleRateHz = sampleRateHz,
                 SampleCount = amps.Length,
-                DurationSeconds = amps.Length * dt
+                DurationSeconds = CheckedProduct(amps.Length, dt, "capture duration"),
+                HasEnergy = voltageVolts > 0
             };
+            profile.BandSnapshot.AddRange(checkedBands);
 
-            // per-state accumulators (walk once, in sample order)
+            // Per-state and per-segment accumulators preserve sample order.
             var stats = new Dictionary<string, PowerStateStats>();
             var sums = new Dictionary<string, double>();
             PowerSegment current = null;
-
             for (int i = 0; i < amps.Length; i++)
             {
                 double value = amps[i];
-                string state = Classify(bands, value);
+                double charge = CheckedProduct(value, dt, "sample charge");
+                string state = Classify(checkedBands, value);
                 if (state == null)
                 {
                     profile.UnclassifiedCount++;
-                    profile.UnclassifiedChargeCoulombs += value * dt;
-                    current = null;   // a gap ends the running segment
+                    profile.UnclassifiedChargeCoulombs = CheckedSum(
+                        profile.UnclassifiedChargeCoulombs, charge, "unclassified charge");
+                    current = null;
                     continue;
                 }
                 PowerStateStats row;
@@ -144,39 +153,38 @@ namespace Enf.OcsFFT.Core.Power
                     sums[state] = 0.0;
                 }
                 row.SampleCount++;
-                row.DurationSeconds += dt;
-                row.ChargeCoulombs += value * dt;
-                sums[state] += value;
+                row.DurationSeconds = CheckedSum(row.DurationSeconds, dt, "state duration");
+                row.ChargeCoulombs = CheckedSum(row.ChargeCoulombs, charge, "state charge");
+                sums[state] = CheckedSum(sums[state], value, "state current sum");
 
                 if (current == null || current.State != state)
                 {
-                    current = new PowerSegment
-                    {
-                        State = state,
-                        StartIndex = i,
-                        DurationSeconds = 0.0,
-                        ChargeCoulombs = 0.0
-                    };
+                    if (profile.Segments.Count >= MaxSegments)
+                        throw new ArgumentException("The capture exceeds the profiler limit of " + MaxSegments
+                            + " segments; no partial profile is returned.");
+                    current = new PowerSegment { State = state, StartIndex = i };
                     profile.Segments.Add(current);
                     row.SegmentCount++;
                 }
                 current.EndIndexInclusive = i;
-                current.DurationSeconds += dt;
-                current.ChargeCoulombs += value * dt;
+                current.DurationSeconds = CheckedSum(current.DurationSeconds, dt, "segment duration");
+                current.ChargeCoulombs = CheckedSum(current.ChargeCoulombs, charge, "segment charge");
             }
-
+            foreach (PowerSegment segment in profile.Segments)
+                segment.MeanAmps = CheckedQuotient(segment.ChargeCoulombs, segment.DurationSeconds, "segment mean");
             foreach (KeyValuePair<string, PowerStateStats> entry in stats)
             {
-                entry.Value.MeanAmps = sums[entry.Key] / entry.Value.SampleCount;
+                entry.Value.MeanAmps = CheckedQuotient(sums[entry.Key], entry.Value.SampleCount, "state mean");
                 profile.States.Add(entry.Value);
-                profile.TotalChargeCoulombs += entry.Value.ChargeCoulombs;
+                profile.TotalChargeCoulombs = CheckedSum(profile.TotalChargeCoulombs,
+                    entry.Value.ChargeCoulombs, "total charge");
             }
-            profile.TotalChargeCoulombs += profile.UnclassifiedChargeCoulombs;
-            profile.MeanAmps = profile.TotalChargeCoulombs / profile.DurationSeconds;
-            if (voltageVolts > 0)
-            {
-                profile.EnergyJoules = profile.TotalChargeCoulombs * voltageVolts;
-            }
+            profile.TotalChargeCoulombs = CheckedSum(profile.TotalChargeCoulombs,
+                profile.UnclassifiedChargeCoulombs, "total charge");
+            profile.MeanAmps = CheckedQuotient(profile.TotalChargeCoulombs,
+                profile.DurationSeconds, "profile mean");
+            if (profile.HasEnergy)
+                profile.EnergyJoules = CheckedProduct(profile.TotalChargeCoulombs, voltageVolts, "energy");
             return profile;
         }
 
@@ -210,35 +218,62 @@ namespace Enf.OcsFFT.Core.Power
             return amps;
         }
 
-        private static void ValidateBands(IList<PowerBand> bands)
+        private static List<PowerBand> SnapshotBands(IList<PowerBand> bands)
         {
             if (bands == null || bands.Count == 0)
+                throw new ArgumentException("Define at least one current band (e.g. sleep / active).");
+            var sorted = new List<PowerBand>();
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (PowerBand source in bands)
             {
-                throw new ArgumentException("Define at least one current band " +
-                    "(e.g. sleep / active).");
-            }
-            var sorted = new List<PowerBand>(bands);
-            sorted.Sort(delegate(PowerBand x, PowerBand y) { return x.MinAmps.CompareTo(y.MinAmps); });
-            for (int i = 0; i < sorted.Count; i++)
-            {
-                PowerBand band = sorted[i];
-                if (band == null || string.IsNullOrEmpty(band.Name))
-                {
+                if (source == null || string.IsNullOrWhiteSpace(source.Name))
                     throw new ArgumentException("Every band needs a name.");
-                }
-                if (double.IsNaN(band.MinAmps) || double.IsNaN(band.MaxAmps)
-                    || band.MinAmps > band.MaxAmps)
-                {
-                    throw new ArgumentException("Band '" + band.Name
-                        + "' has an invalid range (min must be <= max).");
-                }
-                if (i > 0 && band.MinAmps <= sorted[i - 1].MaxAmps)
-                {
-                    throw new ArgumentException("Bands '" + sorted[i - 1].Name
-                        + "' and '" + band.Name + "' overlap — bands must be disjoint " +
-                        "(a sample must belong to exactly one state).");
-                }
+                string name = source.Name.Trim();
+                if (string.Equals(name, "unclassified", StringComparison.OrdinalIgnoreCase))
+                    throw new ArgumentException("'unclassified' is reserved for samples outside all bands.");
+                if (!names.Add(name))
+                    throw new ArgumentException("Band names must be unique (ignoring case): '" + name + "'.");
+                if (!IsFinite(source.MinAmps) || !IsFinite(source.MaxAmps) || source.MinAmps > source.MaxAmps)
+                    throw new ArgumentException("Band '" + name + "' needs finite bounds with min <= max.");
+                sorted.Add(new PowerBand(name, source.MinAmps, source.MaxAmps));
             }
+            sorted.Sort(delegate(PowerBand x, PowerBand y) { return x.MinAmps.CompareTo(y.MinAmps); });
+            for (int i = 1; i < sorted.Count; i++)
+            {
+                if (sorted[i].MinAmps <= sorted[i - 1].MaxAmps)
+                    throw new ArgumentException("Bands '" + sorted[i - 1].Name + "' and '" + sorted[i].Name
+                        + "' overlap — inclusive bands must be disjoint.");
+            }
+            return sorted;
+        }
+
+        internal static bool IsFinite(double value)
+        {
+            return !double.IsNaN(value) && !double.IsInfinity(value);
+        }
+
+        internal static double CheckedProduct(double left, double right, string quantity)
+        {
+            double result = left * right;
+            if (!IsFinite(result) || (left != 0.0 && right != 0.0 && result == 0.0))
+                throw new ArgumentException("The " + quantity + " is outside the supported numeric range.");
+            return result;
+        }
+
+        internal static double CheckedQuotient(double numerator, double denominator, string quantity)
+        {
+            double result = numerator / denominator;
+            if (!IsFinite(result) || (numerator != 0.0 && result == 0.0))
+                throw new ArgumentException("The " + quantity + " is outside the supported numeric range.");
+            return result;
+        }
+
+        internal static double CheckedSum(double left, double right, string quantity)
+        {
+            double result = left + right;
+            if (!IsFinite(result))
+                throw new ArgumentException("The " + quantity + " is outside the supported numeric range.");
+            return result;
         }
 
         private static string Classify(IList<PowerBand> bands, double value)
@@ -263,17 +298,19 @@ namespace Enf.OcsFFT.Core.Power
                 throw new ArgumentOutOfRangeException("sleepAmps",
                     "The sleep current must be a finite value >= 0.");
             }
-            if (eventsPerDay < 0 || double.IsNaN(eventsPerDay))
+            if (eventsPerDay < 0 || !PowerProfiler.IsFinite(eventsPerDay))
             {
                 throw new ArgumentOutOfRangeException("eventsPerDay",
-                    "The event rate must be >= 0.");
+                    "The event rate must be finite and >= 0.");
             }
-            if (chargePerEventCoulombs < 0 || double.IsNaN(chargePerEventCoulombs))
+            if (chargePerEventCoulombs < 0 || !PowerProfiler.IsFinite(chargePerEventCoulombs))
             {
                 throw new ArgumentOutOfRangeException("chargePerEventCoulombs",
-                    "The charge per event must be >= 0.");
+                    "The charge per event must be finite and >= 0.");
             }
-            return sleepAmps + eventsPerDay * chargePerEventCoulombs / 86400.0;
+            double dailyCharge = PowerProfiler.CheckedProduct(eventsPerDay, chargePerEventCoulombs, "daily event charge");
+            double eventAverage = PowerProfiler.CheckedQuotient(dailyCharge, 86400.0, "event average current");
+            return PowerProfiler.CheckedSum(sleepAmps, eventAverage, "average current");
         }
 
         /// <summary>Life in days: capacity / (avg · 86400).</summary>
@@ -289,8 +326,9 @@ namespace Enf.OcsFFT.Core.Power
                 throw new ArgumentOutOfRangeException("averageAmps",
                     "The average current must be > 0.");
             }
-            double capacityCoulombs = capacityMah / 1000.0 * 3600.0;
-            return capacityCoulombs / (averageAmps * 86400.0);
+            double capacityCoulombs = PowerProfiler.CheckedProduct(capacityMah, 3.6, "battery capacity in coulombs");
+            double dailyCharge = PowerProfiler.CheckedProduct(averageAmps, 86400.0, "daily battery charge");
+            return PowerProfiler.CheckedQuotient(capacityCoulombs, dailyCharge, "battery life");
         }
     }
 
@@ -300,8 +338,12 @@ namespace Enf.OcsFFT.Core.Power
         public string State;
         public double BaselineMeanAmps;
         public double CandidateMeanAmps;
-        /// <summary>(candidate - baseline) / baseline × 100; +∞ when the
-        /// baseline was zero and the candidate is not.</summary>
+        /// <summary>True only for identical named bands with finite,
+        /// nonnegative means. Otherwise the relative verdict is not measured.</summary>
+        public bool IsComparable;
+        /// <summary>(candidate - baseline) / baseline × 100. Positive
+        /// infinity denotes a positive candidate against zero baseline, or
+        /// a relative increase too large to represent; not measured is NaN.</summary>
         public double DeltaPercent;
         public bool Pass;
     }
@@ -310,7 +352,13 @@ namespace Enf.OcsFFT.Core.Power
     public sealed class PowerCompareResult
     {
         public List<PowerCompareRow> Rows = new List<PowerCompareRow>();
+        /// <summary>False for empty coverage, unclassified samples, different
+        /// band definitions, one-sided states or uncomparable signed means.</summary>
+        public bool ComparisonComplete;
         public bool OverallPassed;
+        public bool BandDefinitionsMatch;
+        public bool HasUnclassifiedSamples;
+        public int UncomparableStates;
         public int BaselineOnlyStates;
         public int CandidateOnlyStates;
     }
@@ -318,33 +366,29 @@ namespace Enf.OcsFFT.Core.Power
     /// <summary>Baseline vs candidate: per-state mean-current regression check.</summary>
     public static class PowerCompare
     {
-        /// <summary>A state REGRESSES when its mean current rose by more
-        /// than tolerancePercent. A decrease always passes (power going
-        /// down is an improvement, never a failure). States present on
-        /// only one side are counted, not judged.</summary>
+        /// <summary>Compare matching named states as relative current changes.
+        /// A zero baseline and positive candidate is an unbounded increase.
+        /// Negative means have no defined relative regression verdict here.
+        /// An overall PASS additionally requires identical band definitions,
+        /// no unclassified samples, at least one compared row, and no missing
+        /// or uncomparable states. Caller must not mutate either profile.</summary>
         public static PowerCompareResult Compare(PowerProfile baseline,
             PowerProfile candidate, double tolerancePercent)
         {
             if (baseline == null) throw new ArgumentNullException("baseline");
             if (candidate == null) throw new ArgumentNullException("candidate");
             if (!(tolerancePercent >= 0) || double.IsInfinity(tolerancePercent))
-            {
-                throw new ArgumentOutOfRangeException("tolerancePercent",
-                    "The tolerance must be >= 0 %.");
-            }
+                throw new ArgumentOutOfRangeException("tolerancePercent", "The tolerance must be finite and >= 0 %.");
 
-            var result = new PowerCompareResult();
-            var baselineStates = new Dictionary<string, PowerStateStats>();
-            foreach (PowerStateStats row in baseline.States)
+            var baselineStates = StateMap(baseline);
+            var candidateStates = StateMap(candidate);
+            var baselineBands = BandMap(baseline);
+            var candidateBands = BandMap(candidate);
+            var result = new PowerCompareResult
             {
-                baselineStates[row.State] = row;
-            }
-            var candidateStates = new Dictionary<string, PowerStateStats>();
-            foreach (PowerStateStats row in candidate.States)
-            {
-                candidateStates[row.State] = row;
-            }
-
+                BandDefinitionsMatch = SameBands(baselineBands, candidateBands),
+                HasUnclassifiedSamples = baseline.UnclassifiedCount != 0 || candidate.UnclassifiedCount != 0
+            };
             foreach (KeyValuePair<string, PowerStateStats> entry in baselineStates)
             {
                 PowerStateStats other;
@@ -353,36 +397,80 @@ namespace Enf.OcsFFT.Core.Power
                     result.BaselineOnlyStates++;
                     continue;
                 }
-                double delta;
-                if (entry.Value.MeanAmps == 0)
+                PowerBand firstBand, secondBand;
+                bool comparable = baselineBands.TryGetValue(entry.Key, out firstBand)
+                    && candidateBands.TryGetValue(entry.Key, out secondBand)
+                    && firstBand.MinAmps == secondBand.MinAmps && firstBand.MaxAmps == secondBand.MaxAmps
+                    && PowerProfiler.IsFinite(entry.Value.MeanAmps) && entry.Value.MeanAmps >= 0.0
+                    && PowerProfiler.IsFinite(other.MeanAmps) && other.MeanAmps >= 0.0;
+                double delta = double.NaN;
+                if (comparable)
                 {
-                    delta = other.MeanAmps == 0 ? 0.0 : double.PositiveInfinity;
+                    if (entry.Value.MeanAmps == 0.0)
+                        delta = other.MeanAmps == 0.0 ? 0.0 : double.PositiveInfinity;
+                    else
+                        delta = (other.MeanAmps - entry.Value.MeanAmps) / entry.Value.MeanAmps * 100.0;
                 }
-                else
-                {
-                    delta = (other.MeanAmps - entry.Value.MeanAmps)
-                        / entry.Value.MeanAmps * 100.0;
-                }
+                else result.UncomparableStates++;
                 result.Rows.Add(new PowerCompareRow
                 {
                     State = entry.Key,
                     BaselineMeanAmps = entry.Value.MeanAmps,
                     CandidateMeanAmps = other.MeanAmps,
+                    IsComparable = comparable,
                     DeltaPercent = delta,
-                    Pass = delta <= tolerancePercent
+                    Pass = comparable && delta <= tolerancePercent
                 });
             }
             foreach (KeyValuePair<string, PowerStateStats> entry in candidateStates)
-            {
                 if (!baselineStates.ContainsKey(entry.Key)) result.CandidateOnlyStates++;
-            }
-            result.OverallPassed = result.BaselineOnlyStates == 0
-                && result.CandidateOnlyStates == 0;
+
+            result.ComparisonComplete = result.BandDefinitionsMatch && !result.HasUnclassifiedSamples
+                && result.Rows.Count > 0 && result.BaselineOnlyStates == 0 && result.CandidateOnlyStates == 0
+                && result.UncomparableStates == 0;
+            result.OverallPassed = result.ComparisonComplete;
             foreach (PowerCompareRow row in result.Rows)
-            {
                 if (!row.Pass) result.OverallPassed = false;
-            }
             return result;
         }
+
+        private static Dictionary<string, PowerStateStats> StateMap(PowerProfile profile)
+        {
+            if (profile.SampleCount <= 0 || profile.UnclassifiedCount < 0 || profile.States == null)
+                throw new ArgumentException("The profile has invalid sample coverage.");
+            var map = new Dictionary<string, PowerStateStats>();
+            long count = profile.UnclassifiedCount;
+            foreach (PowerStateStats row in profile.States)
+            {
+                if (row == null || string.IsNullOrEmpty(row.State) || row.SampleCount <= 0 || map.ContainsKey(row.State))
+                    throw new ArgumentException("The profile has an invalid or duplicate state.");
+                count += row.SampleCount;
+                map.Add(row.State, row);
+            }
+            if (count != profile.SampleCount)
+                throw new ArgumentException("The profile state counts do not match its sample count.");
+            return map;
+        }
+
+        private static Dictionary<string, PowerBand> BandMap(PowerProfile profile)
+        {
+            var map = new Dictionary<string, PowerBand>();
+            foreach (PowerBand band in profile.BandSnapshot)
+                map.Add(band.Name, band);
+            return map;
+        }
+
+        private static bool SameBands(Dictionary<string, PowerBand> left, Dictionary<string, PowerBand> right)
+        {
+            if (left.Count == 0 || left.Count != right.Count) return false;
+            foreach (KeyValuePair<string, PowerBand> entry in left)
+            {
+                PowerBand other;
+                if (!right.TryGetValue(entry.Key, out other) || entry.Value.MinAmps != other.MinAmps
+                    || entry.Value.MaxAmps != other.MaxAmps) return false;
+            }
+            return true;
+        }
+
     }
 }

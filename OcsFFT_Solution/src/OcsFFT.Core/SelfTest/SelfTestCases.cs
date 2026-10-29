@@ -32058,6 +32058,52 @@ VAL_ 300 Bbb 0 ""x"" ;
                 && !oneSided.OverallPassed
                 && StateOf(extra, "wake") != null,
                 "power: a state that appears on one side only is reported, not judged silently");
+
+            // POWER-P11..P15: conservative finite/profile/coverage pins.
+            SelfTest.Check(burst.MeanAmps > 0 && Near(burst.MeanAmps, 20e-3),
+                "profiler: maximal segments carry their measured mean current");
+            SelfTest.Check(profile.HasEnergy && !PowerProfiler.Analyze(new[] { 0.0 }, 1,
+                new[] { new PowerBand("zero", 0, 1) }, 0).HasEnergy,
+                "profiler: unavailable energy is distinct from a computed zero");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                PowerProfiler.Analyze(new[] { 1.0 }, 1, new[] { new PowerBand("x", 0, 2) }, double.PositiveInfinity);
+            }, "profiler: nonfinite supply is refused");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                PowerProfiler.Analyze(new[] { double.Epsilon }, 10, new[] { new PowerBand("x", 0, 2) }, 0);
+            }, "profiler: nonzero sample charge cannot silently underflow to zero");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                PowerProfiler.Analyze(new[] { 0.5 }, 1,
+                    new[] { new PowerBand("x", 0, 1), new PowerBand(" X ", 2, 3) }, 0);
+            }, "profiler: duplicate state names are refused before classification");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                BatteryLife.AverageCurrent(0, double.PositiveInfinity, 0);
+            }, "profiler: nonfinite event rate is refused even when event charge is zero");
+            SelfTest.CheckThrows<ArgumentException>(delegate
+            {
+                BatteryLife.EstimateDays(1000, 1e308);
+            }, "profiler: battery arithmetic overflow cannot publish zero days");
+            var narrow = new[] { new PowerBand("x", 0, 1) };
+            PowerProfile outsideA = PowerProfiler.Analyze(new[] { 2.0 }, 1, narrow, 0);
+            PowerProfile outsideB = PowerProfiler.Analyze(new[] { 3.0 }, 1, narrow, 0);
+            PowerCompareResult outside = PowerCompare.Compare(outsideA, outsideB, 20);
+            SelfTest.Check(!outside.ComparisonComplete && !outside.OverallPassed && outside.HasUnclassifiedSamples,
+                "profiler: all-unclassified A/B is incomplete, not PASS");
+            PowerProfile changedBand = PowerProfiler.Analyze(new[] { 0.5 }, 1,
+                new[] { new PowerBand("x", 0, 2) }, 0);
+            PowerProfile originalBand = PowerProfiler.Analyze(new[] { 0.5 }, 1, narrow, 0);
+            PowerCompareResult different = PowerCompare.Compare(originalBand, changedBand, 0);
+            SelfTest.Check(!different.ComparisonComplete && !different.OverallPassed && !different.Rows[0].IsComparable,
+                "profiler: changed band definitions are not comparable");
+            var signed = new[] { new PowerBand("signed", -3, 3) };
+            PowerCompareResult signedResult = PowerCompare.Compare(
+                PowerProfiler.Analyze(new[] { -2.0 }, 1, signed, 0),
+                PowerProfiler.Analyze(new[] { -1.0 }, 1, signed, 0), 20);
+            SelfTest.Check(!signedResult.ComparisonComplete && !signedResult.OverallPassed && !signedResult.Rows[0].IsComparable,
+                "profiler: a signed mean has no relative-regression verdict");
         }
 
         private static bool Near(double actual, double expected)
