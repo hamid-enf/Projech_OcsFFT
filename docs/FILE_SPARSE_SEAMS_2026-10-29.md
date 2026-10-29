@@ -63,8 +63,10 @@ Scope اصلی و reference بزرگ نیز با متدهای واقعاً اس�
 - در یک اجرای Linux x64 / Core 3.1 مصنوعی، خواندن و checksum فایل ۵ و
   ۵۰ میلیون نمونه با budget=4096 به‌ترتیب **122 و 1014 ms** و **4096 نقطه**
   داد. allocation همان thread شامل header/read حدود **476 و 467 KB** بود؛
-  ساخت فایل/آرایه قبل از زمان‌سنج انجام شد. این نمونهٔ منفرد، اندازهٔ حافظهٔ
-  کل، latency UI، peak RAM، benchmark Windows یا پذیرش عملکرد نیست.
+  ساخت فایل/آرایه قبل از زمان‌سنج انجام شد. شمارندهٔ thread در runtime محلی
+  برای تخصیص بزرگ LOH جداگانه کم‌شماری نشان داد؛ این عدد حد همهٔ تخصیص‌ها
+  نیست. این نمونهٔ منفرد، حافظهٔ کل، latency UI، peak RAM، benchmark Windows
+  یا پذیرش عملکرد نیست؛ [`PYRAMID_CAPTURE_BUDGET_SEAMS_2026-10-29.md`](PYRAMID_CAPTURE_BUDGET_SEAMS_2026-10-29.md).
 - نخستین static جامع روی fingerprint ثابت **502/506** شد: فایل جدید BOM نداشت؛ guard متنی `out`، بازگشتِ داخل delegate را اولین return می‌دید؛ نام fixture با `CancellationTokenSource` اشتباه تشخیص داده می‌شد؛ و census نام `CanWrite` را بلااستفاده می‌دید. BOM، مقداردهی اولیهٔ outها و نام fixture اصلاح، و رفتار read/seek/no-write آن به خود آزمون افزوده شد. نتیجهٔ نخست PASS نبود.
 - پس از اصلاح، static جامع روی snapshot ثابت **506/506** گذشت؛ سپس
   firmware host stub **187/187** و Python SDK با NumPy **29/29** به‌ترتیب

@@ -45,13 +45,67 @@ namespace Enf.OcsFFT.Core.Streams
         /// and the source/snapshot. Useful for honest memory-budget reporting.</summary>
         public long SummaryPayloadBytes { get; private set; }
 
+        /// <summary>Exact summary-array element payload for this length;
+        /// excludes array/object headers, source and temporary/query buffers.</summary>
+        public static long EstimateSummaryPayloadBytes(int sampleCount)
+        {
+            if (sampleCount < 0) throw new ArgumentOutOfRangeException("sampleCount");
+            long blocks = ((long)sampleCount + LeafSamples - 1) / LeafSamples;
+            long nodes = 0;
+            for (long n = blocks; n > 0; n = n == 1 ? 0 : (n + 1) / 2) nodes += n;
+            return checked(nodes * 17L);
+        }
+
+        /// <summary>Summary elements plus the owned double-array elements.
+        /// This is an admission budget for payload, not a total RAM bound.</summary>
+        public static long EstimateSnapshotPayloadBytes(int sampleCount)
+        {
+            return checked(EstimateSummaryPayloadBytes(sampleCount) + sampleCount * 8L);
+        }
+
         /// <summary>Copy the caller's samples before indexing. The caller must keep its
-        /// array stable during the copy; later edits cannot invalidate this index.</summary>
+        /// array stable during the copy; later edits cannot invalidate this index.
+        /// Copying is cooperatively cancellable between bounded chunks.</summary>
         public static EnvelopePyramid BuildSnapshot(double[] samples, CancellationToken cancellationToken = default(CancellationToken))
         {
             if (samples == null) throw new ArgumentNullException("samples");
             cancellationToken.ThrowIfCancellationRequested();
-            return new EnvelopePyramid((double[])samples.Clone(), true, cancellationToken);
+            return new EnvelopePyramid(CopySnapshot(samples, cancellationToken, null), true, cancellationToken);
+        }
+
+        /// <summary>Refuse an owned build before allocating the snapshot or
+        /// summary arrays if their element payload exceeds maxPayloadBytes.
+        /// This excludes headers, the caller's source, other allocations and
+        /// concurrent builds; it is not an OutOfMemory or peak-RAM guarantee.</summary>
+        public static EnvelopePyramid BuildSnapshotBounded(double[] samples, long maxPayloadBytes,
+            CancellationToken cancellationToken = default(CancellationToken))
+        {
+            if (samples == null) throw new ArgumentNullException("samples");
+            if (maxPayloadBytes < 0) throw new ArgumentOutOfRangeException("maxPayloadBytes");
+            cancellationToken.ThrowIfCancellationRequested();
+            if (EstimateSnapshotPayloadBytes(samples.Length) > maxPayloadBytes)
+                throw new InvalidOperationException("The snapshot and summaries exceed the additional payload budget.");
+            return new EnvelopePyramid(CopySnapshot(samples, cancellationToken, null), true, cancellationToken);
+        }
+
+        // The callback is internal and used by self-tests to cancel at an
+        // actual chunk boundary; public builders do not provide a callback.
+        internal static double[] CopySnapshot(double[] samples, CancellationToken cancellationToken, Action<int> chunkCopied)
+        {
+            if (samples == null) throw new ArgumentNullException("samples");
+            cancellationToken.ThrowIfCancellationRequested();
+            var copy = new double[samples.Length];
+            int offset = 0;
+            while (offset < samples.Length)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                int count = Math.Min(65536, samples.Length - offset);
+                Array.Copy(samples, offset, copy, offset, count);
+                offset += count;
+                if (chunkCopied != null) chunkCopied(offset);
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            return copy;
         }
 
         /// <summary>Avoid a potentially large copy by borrowing the array.
@@ -62,6 +116,20 @@ namespace Enf.OcsFFT.Core.Streams
         {
             if (samples == null) throw new ArgumentNullException("samples");
             cancellationToken.ThrowIfCancellationRequested();
+            return new EnvelopePyramid(samples, false, cancellationToken);
+        }
+
+        /// <summary>Borrow unchanged samples, but refuse before allocating
+        /// summaries above the stated element-payload budget. The caller is
+        /// responsible for their immutable lifetime and all other memory.</summary>
+        public static EnvelopePyramid BuildBorrowedBounded(double[] samples, long maxPayloadBytes,
+            CancellationToken cancellationToken = default(CancellationToken))
+        {
+            if (samples == null) throw new ArgumentNullException("samples");
+            if (maxPayloadBytes < 0) throw new ArgumentOutOfRangeException("maxPayloadBytes");
+            cancellationToken.ThrowIfCancellationRequested();
+            if (EstimateSummaryPayloadBytes(samples.Length) > maxPayloadBytes)
+                throw new InvalidOperationException("The summaries exceed the additional payload budget.");
             return new EnvelopePyramid(samples, false, cancellationToken);
         }
 
@@ -210,6 +278,64 @@ namespace Enf.OcsFFT.Core.Streams
             }
             return new EnvelopeBucket { StartIndex = startIndex, EndExclusive = endExclusive,
                 Minimum = any ? lo : double.NaN, Maximum = any ? hi : double.NaN, HasGap = hole };
+        }
+
+        // Recover the first real occurrence of an extremum in a clipped
+        // bucket without storing two indices at every summary node. Aligned
+        // nodes whose extrema cannot equal the target are skipped; qualifying
+        // nodes descend left-first, with at most one small leaf scanned.
+        internal int FindFirstExtremum(int startIndex, int endExclusive, double target, bool minimum)
+        {
+            if (startIndex < 0 || endExclusive <= startIndex || endExclusive > _samples.Length
+                || double.IsNaN(target) || double.IsInfinity(target))
+                throw new ArgumentOutOfRangeException("startIndex");
+            int start = startIndex;
+            while (start < endExclusive && start % LeafSamples != 0)
+            {
+                if (_samples[start] == target) return start;
+                start++;
+            }
+            int first = start / LeafSamples, last = endExclusive / LeafSamples;
+            double[][] summaries = minimum ? _minimum : _maximum;
+            while (first < last)
+            {
+                int level = 0, width = 1;
+                while (level + 1 < summaries.Length && width <= (last - first) / 2
+                    && first % (width * 2) == 0)
+                {
+                    width *= 2;
+                    level++;
+                }
+                int slot = first / width;
+                if (summaries[level][slot] == target)
+                {
+                    while (level > 0)
+                    {
+                        int left = slot * 2;
+                        int childLevel = level - 1;
+                        if (summaries[childLevel][left] == target) slot = left;
+                        else if (left + 1 < summaries[childLevel].Length
+                            && summaries[childLevel][left + 1] == target) slot = left + 1;
+                        else throw new InvalidOperationException("The pyramid's borrowed samples or summaries changed.");
+                        level = childLevel;
+                    }
+                    int leaf = slot * LeafSamples;
+                    int leafEnd = (int)Math.Min((long)endExclusive, (long)leaf + LeafSamples);
+                    for (int i = leaf; i < leafEnd; i++)
+                        if (_samples[i] == target) return i;
+                    throw new InvalidOperationException("The pyramid's borrowed samples or summaries changed.");
+                }
+                first += width;
+            }
+            int tail = Math.Max(start, last * LeafSamples);
+            for (int i = tail; i < endExclusive; i++)
+                if (_samples[i] == target) return i;
+            throw new InvalidOperationException("The pyramid's borrowed samples or summaries changed.");
+        }
+
+        internal double SampleAt(int index)
+        {
+            return _samples[index];
         }
 
         private static void AddSample(double value, ref double lo, ref double hi, ref bool any, ref bool hole)

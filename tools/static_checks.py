@@ -44602,6 +44602,34 @@ def check_file_sparse_guard_probes():
 CHECKS.append(("File sparse structural regression probes", check_file_sparse_guard_probes))
 
 
+def check_pyramid_capture_contract():
+    probe = os.path.join(ROOT, "tools", "PyramidCaptureProbe", "check_contract.py")
+    try:
+        result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        return ["capture pyramid contract guard could not run: %s" % ex]
+    if result.returncode != 0 or "PYRAMID CAPTURE CONTRACT PASS" not in result.stdout:
+        return ["capture pyramid contract guard failed: " + (result.stdout + result.stderr)[-2000:]]
+    return []
+
+
+CHECKS.append(("Bounded capture pyramid projection contract (static only)", check_pyramid_capture_contract))
+
+
+def check_pyramid_capture_guard_probes():
+    probe = os.path.join(ROOT, "tools", "PyramidCaptureProbe", "test_static_guards.py")
+    try:
+        result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        return ["capture pyramid guard probes could not run: %s" % ex]
+    if result.returncode != 0 or "PYRAMID CAPTURE STATIC GUARD PROBES PASS: 49/49 (0 invalid)" not in result.stdout:
+        return ["capture pyramid guard probes failed: " + (result.stdout + result.stderr)[-2000:]]
+    return []
+
+
+CHECKS.append(("Bounded capture pyramid structural regression probes", check_pyramid_capture_guard_probes))
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:
