@@ -374,6 +374,8 @@
                        Foreground="{DynamicResource Brush.TextDim}" />
                     <TextBlock x:Name="ConfigHint" Margin="0,4,0,0" FontSize="11" TextWrapping="Wrap"
                                Foreground="{DynamicResource Brush.TextDim}" />
+                    <TextBlock x:Name="CaptureTraceHint" FontSize="11" TextWrapping="Wrap" Visibility="Collapsed"
+                               Foreground="{DynamicResource Brush.Warning}" />
                 </StackPanel>
             </DockPanel>
         </GroupBox>

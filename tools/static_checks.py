@@ -19273,13 +19273,24 @@ def check_r251h_distribution():
         if tok not in chart:
             problems.append("SimpleLineChart must declare the stream "
                             "series' distribution (missing '%s')" % tok)
-    # EVERY construction site must carry the law (BeginStream + the
-    # EnsureStreamSeries fallback + the B20 series-keeping restart's
-    # fresh-line branch — R282at-B20 evolution: the third site landed)
-    if chart.count("ApplyStreamDistributionLaw(series);") != 3:
-        problems.append("the distribution law must ride ALL THREE stream "
-                        "series construction sites (found %d)"
-                        % chart.count("ApplyStreamDistributionLaw(series);"))
+    # The three historical live construction sites must each carry the
+    # distribution law. CAP-D66 adds a fourth, irregular/NaN-aware file
+    # series. Check the actual method bodies rather than a global count:
+    # another call must never mask a missing historical construction site.
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "distribution_chart_extract", os.path.join(ROOT, "tools", "CaptureGapProbe", "check_scope_stub.py"))
+        helper = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(helper)
+        for signature in ("public void BeginStream(int fifoCapacity, int renderFifoCapacity)",
+                          "private XyDataSeries<double, double> EnsureStreamSeries(",
+                          "public void RestartStreamKeepingSeries(",
+                          "public int SetCaptureTraceData("):
+            if "ApplyStreamDistributionLaw(series);" not in helper.extract_method(chart, signature):
+                problems.append("distribution law missing from construction site: " + signature)
+    except Exception as ex:
+        problems.append("could not inspect series construction sites: %r" % ex)
     return problems
 
 
@@ -44487,6 +44498,34 @@ def check_reference_static_guard_probes():
 
 
 CHECKS.append(("Reference lifecycle static guard regression probes", check_reference_static_guard_probes))
+
+
+def check_file_seam_contract():
+    probe = os.path.join(ROOT, "tools", "FileSeamRenderProbe", "check_file_seam_contract.py")
+    try:
+        result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        return ["file seam contract guard could not run: %s" % ex]
+    if result.returncode != 0 or "FILE SEAM CONTRACT PASS" not in result.stdout:
+        return ["file seam contract guard failed: " + (result.stdout + result.stderr)[-2000:]]
+    return []
+
+
+CHECKS.append(("Bounded file seam rendering contract (static only)", check_file_seam_contract))
+
+
+def check_file_seam_guard_probes():
+    probe = os.path.join(ROOT, "tools", "FileSeamRenderProbe", "test_static_guards.py")
+    try:
+        result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        return ["file seam guard probes could not run: %s" % ex]
+    if result.returncode != 0 or "FILE SEAM STATIC GUARD PROBES PASS: 45/45" not in result.stdout:
+        return ["file seam guard probes failed: " + (result.stdout + result.stderr)[-2000:]]
+    return []
+
+
+CHECKS.append(("File seam structural regression probes", check_file_seam_guard_probes))
 
 
 def main():

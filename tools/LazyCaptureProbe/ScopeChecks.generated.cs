@@ -14,8 +14,10 @@ using Enf.OcsFFT.Core.Signals;
 namespace LazyCaptureProbe
 {
     public sealed class RoutedEventArgs : EventArgs { }
-    public sealed class FakeText { public string Text = ""; }
+    public enum Visibility { Visible, Collapsed }
+    public sealed class FakeText { public string Text = ""; public Visibility Visibility; }
     public sealed class FakeButton { public object Content; public bool IsEnabled = true; }
+    public sealed class FakePanel { public Visibility Visibility; }
     public sealed class FakeCheck { public bool? IsChecked; }
     public sealed class FakeSlider { public double Value; }
     public sealed class FakeProfile { public int ScopeMaxPointsPerRender = 2; }
@@ -38,15 +40,28 @@ namespace LazyCaptureProbe
     }
     public sealed class FakeChart
     {
-        public int Draws, Clears, LineDraws;
-        public double[] LastX, LastY, LastLine;
+        public int Draws, Clears, LineDraws, GapAwareDraws, Clear0Count, Clear4Count, LastGapLine = -1;
+        public double[] LastX, LastY, LastLine, LastGapX, LastGapY;
+        public int[] LastGapSeams;
         public double LastLineT0, LastLineFs, XStart, XEnd;
-        public void ClearAll() { Clears++; LastX = LastY = LastLine = null; }
-        public void ClearLine(int line) { } // Clearing a reference must not erase the fake CH1 state.
+        public void ClearAll() { Clears++; LastX = LastY = LastLine = LastGapX = LastGapY = null; LastGapLine = -1; }
+        public void ClearLine(int line)
+        {
+            if (line == 0) { LastLine = null; LastGapLine = -1; Clear0Count++; }
+            else if (line == 4) Clear4Count++; // reference clear must not erase CH1
+        }
         public void SetXRange(double start, double end) { XStart = start; XEnd = end; }
         public void SetParametricData(int line, double[] x, double[] y) { Draws++; LastX = x; LastY = y; }
         public void SetLineData(int line, double[] samples, double rate, double t0, int budget)
         { LineDraws++; LastLine = samples; LastLineFs = rate; LastLineT0 = t0; }
+        public int SetCaptureTraceData(int line, double[] samples, double rate, double t0, int budget, int[] seams)
+        {
+            var points = CaptureTraceProjection.Create(samples, seams, rate, t0,
+                Math.Max(1, Math.Min(budget, CaptureTraceProjection.MaxBuckets)));
+            GapAwareDraws++; LastGapLine = line; LastGapX = points.X; LastGapY = points.Y;
+            LastGapSeams = seams; LastLine = samples; LastLineFs = rate; LastLineT0 = t0;
+            return points.HiddenBuckets;
+        }
     }
     public sealed class FakeMeasurement
     {
@@ -98,9 +113,12 @@ namespace LazyCaptureProbe
         private const long BigFileLazySamples = 4000000;
         internal readonly FakeDispatcher Dispatcher = new FakeDispatcher();
         internal readonly FakeProfile _profile = new FakeProfile();
-        internal readonly FakeText ConfigHint = new FakeText();
-        internal readonly FakeButton RefButton = new FakeButton();
+        internal readonly FakeText ConfigHint = new FakeText(), CaptureTraceHint = new FakeText();
+        internal readonly FakeButton RefButton = new FakeButton(), ZoomButton = new FakeButton();
+        internal readonly FakePanel ZoomPanel = new FakePanel();
+        internal readonly FakeText DisplayHint = new FakeText();
         internal double[] _refSamples; internal long[] _refIndices; internal int[] _refSeams; internal string _refTriggerNote;
+        internal string _fileTraceNote, _refDisplayNote;
         internal double _refFs; internal string _refName; internal int _refReadGeneration, TriggerBuilds;
         internal bool _refReadPending;
         internal CancellationTokenSource _refReadCts;
@@ -255,6 +273,46 @@ namespace LazyCaptureProbe
             for (int ch = 0; ch < _measurements.Length; ch++) _measurements[ch].Reset();
             if (_deepWindowFullRate) _measurements[0].Add(view);
         }
+        private void DrawFileWindowTrace(double[] view, long retainedStart, double fs, double t0)
+        {
+            _fileTraceNote = null;
+            try
+            {
+                long fileCount = IsLazyFileCapture ? _loadedBigCount : _loadedCapture.Samples.LongLength;
+                int[] seams = CaptureGapBoundaries.ForWindow(_loadedCapture, fileCount, retainedStart, view.Length);
+                double[] transformed = Transform(0, view);
+                if (seams.Length == 0 && !CaptureTraceProjection.ContainsNonFinite(transformed))
+                {
+                    ScopeChart.SetLineData(0, transformed, fs, t0, _profile.ScopeMaxPointsPerRender);
+                    return;
+                }
+                int hidden = ScopeChart.SetCaptureTraceData(0, transformed, fs, t0,
+                    _profile.ScopeMaxPointsPerRender, seams);
+                _fileTraceNote = "Primary file Y-T trace: gap-aware preview; " + hidden.ToString(CultureInfo.InvariantCulture)
+                    + " coarse bucket(s) hidden; cursor/overview unavailable for this line; X-Y/persistence, Math, meter and zoom are not seam-aware.";
+            }
+            catch (Exception ex) when (ex is InvalidDataException || ex is ArgumentException || ex is OverflowException)
+            {
+                ScopeChart.ClearLine(0);
+                _fileTraceNote = "Primary file trace unavailable: " + ex.Message
+                    + " X-Y/persistence, Math, meter and zoom are not seam-aware.";
+            }
+            finally { UpdateTraceNotices(); }
+        }
+        private void UpdateTraceNotices()
+        {
+            if (CaptureTraceHint == null) return;
+            string text = _fileTraceNote ?? "";
+            if (_refDisplayNote != null)
+                text += (text.Length == 0 ? "" : "  ·  ") + _refDisplayNote;
+            // Zoom may use the entire loaded file, even when the main Go
+            // window has no internal seam. Never silently imply it is safe.
+            if (_zoomOn && !_running && _loadedCapture != null)
+                text += (text.Length == 0 ? "" : "  ·  ")
+                    + "File Zoom is not seam-aware and may bridge declared gaps or hide non-finite samples.";
+            CaptureTraceHint.Text = text;
+            CaptureTraceHint.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        }
         private void DisplayLoadedCapture()
         {
             if (_loadedCapture == null) return;
@@ -268,6 +326,9 @@ namespace LazyCaptureProbe
             {
                 // An empty file is still a new owner, not the old graph.
                 SetFileMeasurementWindow(null, -1);
+                _fileTraceNote = null;
+                _refDisplayNote = null; // ClearAll also detaches a previously drawn reference
+                UpdateTraceNotices();
                 _activeSampleRate = _loadedCapture.SampleRateHz;
                 _lastWindowT0 = 0;
                 _lastWindowSpanSeconds = 0;
@@ -350,7 +411,7 @@ namespace LazyCaptureProbe
             _lastWindowT0 = t0;   // stage 4.9
             _lastWindowSpanSeconds = view.Length / fs;
             ScopeChart.SetXRange(t0, t0 + _lastWindowSpanSeconds);
-            ScopeChart.SetLineData(0, Transform(0, view), fs, t0, _profile.ScopeMaxPointsPerRender);
+            DrawFileWindowTrace(view, viewStart, fs, t0);
             SetFileMeasurementWindow(view, viewStart);   // retained-file index for later searches
             DrawReference();
             DrawMath();
@@ -367,6 +428,19 @@ namespace LazyCaptureProbe
             UpdateStatus();
             UpdateCursorReadout();   // stage 4.4: fresh window under the cursors
             if (_zoomOn) DrawZoom();
+        }
+        private void OnZoomToggle(object sender, RoutedEventArgs e)
+        {
+            _zoomOn = !_zoomOn;
+            UpdateTraceNotices();
+            if (ZoomButton != null) ZoomButton.Content = _zoomOn ? "Zoom A–B ✓" : "Zoom A–B";
+            if (ZoomPanel != null) ZoomPanel.Visibility = _zoomOn ? Visibility.Visible : Visibility.Collapsed;
+            if (DisplayHint != null)
+            {
+                DisplayHint.Text = _zoomOn
+                    ? "Zoom A-B: the cursor span (or the live window's centre quarter when the cursors are off), magnified at FULL sample rate from the deep buffer — sub-interval detail the main view's decimation hides."
+                    : "Zoom off.";
+            }
         }
         private void DrawZoom()
         {
@@ -699,8 +773,8 @@ namespace LazyCaptureProbe
                     string lazyTriggerNotice = _lastTriggerStatus == "FILE trigger scan refused"
                         ? ConfigHint.Text : null;
                     // R27/V2 S6-01: the holes sentence — the header's own
-                    // ledger, one line (the trace draws the seam as
-                    // continuous; the file never lies about it again).
+                    // ledger, one line. The sparse preview can still
+                    // bridge seams; its status explicitly names that limit.
                     string bigHoles = RecordingHolesSentence(
                         header.Gaps, header.GapsTotalMissing, header.GapsTruncated);
                     if (header.Interrupted)
@@ -821,6 +895,9 @@ namespace LazyCaptureProbe
         {
             RetireFileViewJobs();
             _loadedCapture = null;
+            _fileTraceNote = null;
+            _refDisplayNote = null; // the previous file/reference lines have left the live view
+            UpdateTraceNotices();
             _loadedFileName = null;
             _loadedBigPath = null;
             _loadedBigCount = 0;
@@ -1049,6 +1126,8 @@ namespace LazyCaptureProbe
                 }
                 ScopeChart.SetXRange(0, (double)count / fs);
                 ScopeChart.SetParametricData(0, xs, Transform(0, view));
+                _fileTraceNote = "Sparse preview may bridge declared gaps or hide non-finite samples; use Go for a full-rate window.";
+                UpdateTraceNotices();
             }
 
             // The chart owns these sparse, possibly irregularly-spaced
@@ -1360,7 +1439,7 @@ namespace LazyCaptureProbe
             _lastWindowT0 = t0;   // stage 4.9
             _lastWindowSpanSeconds = view.Length / fs;
             ScopeChart.SetXRange(t0, t0 + _lastWindowSpanSeconds);
-            ScopeChart.SetLineData(0, Transform(0, view), fs, t0, _profile.ScopeMaxPointsPerRender);
+            DrawFileWindowTrace(view, start, fs, t0);
 
             SetFileMeasurementWindow(view, start);
             DrawReference();
@@ -1402,7 +1481,7 @@ namespace LazyCaptureProbe
             _lastWindowT0 = t0;   // stage 4.9
             _lastWindowSpanSeconds = view.Length / fs;
             ScopeChart.SetXRange(t0, t0 + _lastWindowSpanSeconds);
-            ScopeChart.SetLineData(0, Transform(0, view), fs, t0, _profile.ScopeMaxPointsPerRender);
+            DrawFileWindowTrace(view, start, fs, t0);
             SetFileMeasurementWindow(view, start);   // full-rate file window
             ConfigHint.Text = "File (deep): " + _loadedFileName
                 + "  ·  " + count.ToString("N0", CultureInfo.InvariantCulture)
@@ -1420,6 +1499,8 @@ namespace LazyCaptureProbe
         private void DrawReference()
         {
             _refTriggerNote = null;
+            _refDisplayNote = null;
+            UpdateTraceNotices();
             if (_refSamples == null || _refSamples.Length == 0)
             {
                 ScopeChart.ClearLine(4);
@@ -1446,10 +1527,13 @@ namespace LazyCaptureProbe
                     ys[i] = (_refSamples[i] - offset) / scale;
                 }
                 ScopeChart.SetParametricData(4, xs, ys);
+                _refDisplayNote = "Sparse reference may bridge declared gaps or hide non-finite samples.";
+                UpdateTraceNotices();
                 return;
             }
 
             double[] view = _refSamples;
+            int viewStart = 0;
             double t0 = 0.0;
             if (ModeCombo.SelectedIndex == 1 && _refSamples.Length > 1)
             {
@@ -1489,6 +1573,7 @@ namespace LazyCaptureProbe
                         var slice = new double[length];
                         Array.Copy(_refSamples, start, slice, 0, length);
                         view = slice;
+                        viewStart = (int)start;
                         t0 = -(t - start) / _refFs;
                     }
                 }
@@ -1513,7 +1598,25 @@ namespace LazyCaptureProbe
             {
                 transformed[i] = (view[i] - position) / vdiv;
             }
-            ScopeChart.SetLineData(4, transformed, _refFs, t0, _profile.ScopeMaxPointsPerRender);
+            try
+            {
+                int[] viewSeams = CaptureTraceProjection.SliceSeams(_refSeams, _refSamples.Length, viewStart, view.Length);
+                if (viewSeams.Length == 0 && !CaptureTraceProjection.ContainsNonFinite(transformed))
+                    ScopeChart.SetLineData(4, transformed, _refFs, t0, _profile.ScopeMaxPointsPerRender);
+                else
+                {
+                    int hidden = ScopeChart.SetCaptureTraceData(4, transformed, _refFs, t0,
+                        _profile.ScopeMaxPointsPerRender, viewSeams);
+                    _refDisplayNote = "Reference Y-T: gap-aware preview; " + hidden.ToString(CultureInfo.InvariantCulture)
+                        + " coarse bucket(s) hidden; cursor/overview unavailable for this line.";
+                }
+            }
+            catch (Exception ex) when (ex is ArgumentException || ex is OverflowException)
+            {
+                ScopeChart.ClearLine(4);
+                _refDisplayNote = "Reference trace unavailable: " + ex.Message;
+            }
+            UpdateTraceNotices();
         }
         private void RetireReferenceRead()
         {
@@ -1543,6 +1646,8 @@ namespace LazyCaptureProbe
                 _refIndices = null;
                 _refSeams = null;
                 _refTriggerNote = null;
+                _refDisplayNote = null;
+                UpdateTraceNotices();
                 _refFs = 0;
                 _refName = null;
                 RetireReferenceRead();
@@ -1636,6 +1741,8 @@ namespace LazyCaptureProbe
                         _refIndices = null;
                         _refSeams = null;
                         _refTriggerNote = null;
+                        _refDisplayNote = null;
+                        UpdateTraceNotices();
                         _refFs = 0;
                         _refName = null;
                         RefButton.Content = "Ref…";
@@ -1648,6 +1755,7 @@ namespace LazyCaptureProbe
                         _refIndices = indices;
                         _refSeams = null;   // sparse preview cannot be fed to a trigger
                         _refTriggerNote = null;
+                        _refDisplayNote = null;
                         _refFs = envelopeHeader.SampleRateHz;
                     }
                     else
@@ -1656,8 +1764,10 @@ namespace LazyCaptureProbe
                         _refIndices = null;   // this reference is full-rate
                         _refSeams = refSeams;
                         _refTriggerNote = null;
+                        _refDisplayNote = null;
                         _refFs = loaded.SampleRateHz;
                     }
+                    UpdateTraceNotices();
                     _refName = System.IO.Path.GetFileName(refPath);
                     RefButton.Content = "Ref ×";
                     ConfigHint.Text = sparse
@@ -1684,6 +1794,7 @@ namespace LazyCaptureProbe
                 _measurements[ch].Reset();
             }
             _loadedCapture = null;
+            _fileTraceNote = null;
             _loadedFileName = null;
             _loadedBigPath = null;
             _loadedBigCount = 0;
@@ -1694,6 +1805,8 @@ namespace LazyCaptureProbe
             _refIndices = null;
             _refSeams = null;
             _refTriggerNote = null;
+            _refDisplayNote = null;
+            UpdateTraceNotices();
             _refFs = 0;
             _refName = null;
             if (RefButton != null) { RefButton.Content = "Ref…"; RefButton.IsEnabled = true; }
@@ -1712,7 +1825,10 @@ namespace LazyCaptureProbe
         internal void CloseReference() { RetireReferenceRead(); }
         internal void Clear() { OnClear(null, new RoutedEventArgs()); }
         internal void Display() { DisplayLazyCapture(); }
+        internal void DisplayFull() { DisplayLoadedCapture(); }
+        internal void RedrawReference() { DrawReference(); }
         internal void Zoom() { DrawZoom(); }
+        internal void ToggleZoom() { OnZoomToggle(null, new RoutedEventArgs()); }
         internal void AutoSet() { OnAutoSet(null, new RoutedEventArgs()); }
         internal void Go(string index) { GoSampleBox.Text = index; OnGoSample(null, new RoutedEventArgs()); }
         internal bool ApplyTrigger(long index) { return ApplyLazyTriggerWindow(index, _loadedCapture.SampleRateHz, _loadedBigCount); }
@@ -1745,6 +1861,7 @@ namespace LazyCaptureProbe
         private static int _passed, _failed;
         internal static readonly int[] SnapshotPins = new int[8];
         internal static readonly int[] ReferencePins = new int[8];
+        internal static readonly int[] TracePins = new int[8];
         private static void Check(bool ok, string what)
         {
             Console.WriteLine((ok ? "  [PASS] " : "  [FAIL] ") + what);
@@ -1757,6 +1874,9 @@ namespace LazyCaptureProbe
                 for (int i = 0; i < ReferencePins.Length; i++)
                     if (what.StartsWith("CAP-D" + (54 + i).ToString(CultureInfo.InvariantCulture) + ":", StringComparison.Ordinal))
                         ReferencePins[i]++;
+                for (int i = 0; i < TracePins.Length; i++)
+                    if (what.StartsWith("CAP-D" + (62 + i).ToString(CultureInfo.InvariantCulture) + ":", StringComparison.Ordinal))
+                        TracePins[i]++;
             }
             else _failed++;
         }
@@ -2124,6 +2244,181 @@ namespace LazyCaptureProbe
                 "CAP-D52: an explicitly reopened owner accepts the current header and data");
             failed = _failed;
             return _passed;
+        }
+
+        // File and control doubles around the actual extracted handlers.
+        internal static int RunTraceCases(string directory, out int failed)
+        {
+            _passed = _failed = 0;
+            Array.Clear(TracePins, 0, TracePins.Length);
+            string file = Path.Combine(directory, "trace-seamed.enfcap");
+            CaptureFile.Save(file, new CaptureData { Samples = new[] { 0.0, 1, 2, 3, 4, 5, 6, 7 },
+                SampleRateHz = 10, SourceType = "trace-fixture", CreatedUtc = DateTime.UtcNow,
+                Gaps = new[] { new CaptureGap(4, 3) }, GapsTotalMissing = 3 });
+            var scope = new FakeScope(); scope.ModeCombo.SelectedIndex = 0; scope.Open(file);
+            Check(scope.ScopeChart.LastGapLine == 0 && scope.ScopeChart.LastGapSeams.Length == 1
+                && scope.ScopeChart.LastGapSeams[0] == 4 && HasNaN(scope.ScopeChart.LastGapY),
+                "CAP-D67: full file display passes its declared seam to the bounded chart projection");
+            Check(scope.CaptureTraceHint.Text.Contains("gap-aware preview") && scope.CaptureTraceHint.Text.Contains("cursor/overview unavailable")
+                && scope.CaptureTraceHint.Text.Contains("X-Y/persistence, Math, meter and zoom are not seam-aware"),
+                "CAP-D67: the dedicated warning retains display and analysis limitations after open");
+            Check(scope._deepWindowFullRate && scope._deepWindowFileStart == 0 && scope._deepWindow[0].Length == 8
+                && scope._deepWindow[0][4] == 4 && scope.MathInput == scope._deepWindow[0],
+                "CAP-D67: gap projection never replaces the full-rate measurement or math input");
+
+            string clean = Path.Combine(directory, "trace-clean.enfcap");
+            Save(clean, 1, 2, 3, 4);
+            var cleanScope = new FakeScope(); cleanScope.ModeCombo.SelectedIndex = 0; cleanScope.Open(clean);
+            Check(cleanScope.ScopeChart.LineDraws == 1 && cleanScope.ScopeChart.GapAwareDraws == 0
+                && cleanScope._fileTraceNote == null && cleanScope.ScopeChart.LastLine[1] == 2,
+                "CAP-D67: finite unseamed file views retain the previous static chart path");
+            string hole = Path.Combine(directory, "trace-nonfinite.enfcap");
+            Save(hole, 1, double.NaN, 3, 4);
+            var nonfinite = new FakeScope(); nonfinite.ModeCombo.SelectedIndex = 0; nonfinite.Open(hole);
+            Check(nonfinite.ScopeChart.LastGapLine == 0 && HasNaN(nonfinite.ScopeChart.LastGapY)
+                && nonfinite.CaptureTraceHint.Text.Contains("gap-aware preview"),
+                "CAP-D67: an unseamed file containing a non-finite sample still takes the gap-aware path");
+            var truncated = new FakeScope(); truncated.ModeCombo.SelectedIndex = 0;
+            truncated._loadedCapture = new CaptureData { Samples = new[] { 1.0, 2, 3 }, SampleRateHz = 10,
+                SourceType = "truncated", GapsTruncated = true, GapsTotalMissing = 1 };
+            truncated._loadedFileName = "truncated"; truncated.DisplayFull();
+            Check(truncated.ScopeChart.Clear0Count > 0 && truncated.ScopeChart.LastLine == null
+                && truncated.CaptureTraceHint.Text.Contains("Primary file trace unavailable")
+                && truncated.CaptureTraceHint.Text.Contains("truncated"),
+                "CAP-D67: incomplete ledger refuses the primary line instead of drawing a continuous trace");
+
+            scope.Go("not-a-number");
+            Check(scope.ConfigHint.Text.Contains("enter an index") && scope.ScopeChart.LastGapLine == 0
+                && scope.CaptureTraceHint.Visibility == Visibility.Visible
+                && scope.CaptureTraceHint.Text.Contains("gap-aware preview"),
+                "CAP-D68: invalid Go keeps the old gap trace and its independent warning");
+            scope.Open(Path.Combine(directory, "missing-file.enfcap"));
+            Check(scope.ConfigHint.Text.Contains("Could not open capture") && scope.ScopeChart.LastGapLine == 0
+                && scope.CaptureTraceHint.Text.Contains("gap-aware preview"),
+                "CAP-D68: a failed new open preserves the previous owner and its warning");
+            scope.FakeWindowSamples = 4; scope.Go("2");
+            Check(scope.ScopeChart.LastGapLine == 0 && scope.ScopeChart.LastGapSeams.Length == 1
+                && scope.ScopeChart.LastGapSeams[0] == 2 && scope.ScopeChart.LastLineT0 == 0
+                && HasNaN(scope.ScopeChart.LastGapY),
+                "CAP-D68: Go maps a file seam into the local zero-origin window");
+            Check(scope._deepWindowFileStart == 2 && scope._deepWindow[0][0] == 2
+                && scope.CaptureTraceHint.Text.Contains("gap-aware preview"),
+                "CAP-D68: Go keeps retained origin, raw samples and warning after projection");
+            int previousSafeDraws = scope.ScopeChart.GapAwareDraws;
+            scope.Go("4");
+            Check(scope.ScopeChart.GapAwareDraws == previousSafeDraws && scope.ScopeChart.LastLine[0] == 4
+                && scope._fileTraceNote == null && !scope.CaptureTraceHint.Text.Contains("gap-aware preview"),
+                "CAP-D68: a seam at the first sample is not incorrectly internal and the old notice is retired");
+            var lazy = new FakeScope(); lazy.AsLazy(file, 8); lazy._loadedCapture.Gaps = new[] { new CaptureGap(4, 3) };
+            lazy._loadedCapture.GapsTotalMissing = 3; lazy.FakeWindowSamples = 4;
+            bool landed = lazy.ApplyTrigger(4);
+            Check(landed && lazy.ScopeChart.LastGapLine == 0 && lazy.ScopeChart.LastGapSeams[0] == 2
+                && Math.Abs(lazy.ScopeChart.LastLineT0 + 0.2) < 1e-12,
+                "CAP-D68: lazy trigger-window rendering maps its seam and keeps the trigger-centered origin");
+            Check(lazy._deepWindowFileStart == 2 && lazy.ConfigHint.Text.Contains("checksum not verified")
+                && lazy.CaptureTraceHint.Text.Contains("gap-aware preview"),
+                "CAP-D68: the lazy trigger window remains checksum-unverified and names its display limit");
+            double[] previousWindow = lazy._deepWindow[0];
+            lazy._loadedBigPath = Path.Combine(directory, "missing-lazy.enfcap");
+            lazy.Go("2");
+            Check(lazy.ConfigHint.Text.Contains("Go to sample failed") && object.ReferenceEquals(lazy._deepWindow[0], previousWindow)
+                && lazy.CaptureTraceHint.Text.Contains("gap-aware preview"),
+                "CAP-D68: failed lazy Go retains the old window and persistent trace warning");
+            bool missingTrigger = lazy.ApplyTrigger(4);
+            Check(!missingTrigger && lazy.ConfigHint.Text.Contains("Trigger window unavailable")
+                && object.ReferenceEquals(lazy._deepWindow[0], previousWindow)
+                && lazy.CaptureTraceHint.Text.Contains("gap-aware preview"),
+                "CAP-D68: failed lazy trigger read retains the old window and warning");
+            lazy._loadedBigPath = file;
+            lazy._loadedCapture.GapsTruncated = true; lazy.Go("2");
+            Check(lazy.ScopeChart.Clear0Count > 0 && lazy.CaptureTraceHint.Text.Contains("Primary file trace unavailable")
+                && lazy.CaptureTraceHint.Text.Contains("truncated"),
+                "CAP-D68: a lazy Go with an incomplete ledger refuses to draw a false continuous line");
+            string zoomFile = Path.Combine(directory, "trace-zoom.enfcap");
+            var zoomSamples = new double[64]; for (int i = 0; i < 64; i++) zoomSamples[i] = i;
+            CaptureFile.Save(zoomFile, new CaptureData { Samples = zoomSamples, SampleRateHz = 64,
+                SourceType = "zoom-fixture", CreatedUtc = DateTime.UtcNow,
+                Gaps = new[] { new CaptureGap(32, 3) }, GapsTotalMissing = 3 });
+            var zoomScope = new FakeScope(); zoomScope.ModeCombo.SelectedIndex = 0;
+            zoomScope._enable[0].IsChecked = true; zoomScope.Open(zoomFile); zoomScope.FakeWindowSamples = 4;
+            zoomScope.Go("40");
+            Check(zoomScope._fileTraceNote == null && zoomScope.CaptureTraceHint.Text == "",
+                "CAP-D68: a clean Go window without Zoom does not claim an internal seam");
+            zoomScope.ToggleZoom(); zoomScope.Zoom();
+            Check(zoomScope.ScopeZoomChart.LastLine != null && zoomScope.ScopeZoomChart.LastLine.Length == 32
+                && zoomScope.CaptureTraceHint.Text.Contains("File Zoom is not seam-aware")
+                && zoomScope.CaptureTraceHint.Visibility == Visibility.Visible,
+                "CAP-D68: Zoom spanning a seam outside the main Go window keeps an explicit warning");
+            zoomScope.ToggleZoom();
+            Check(zoomScope.CaptureTraceHint.Text == "" && zoomScope.CaptureTraceHint.Visibility == Visibility.Collapsed,
+                "CAP-D68: disabling Zoom removes only its no-longer-applicable warning");
+            scope.BeginLive();
+            Check(scope._fileTraceNote == null && scope._loadedCapture == null,
+                "CAP-D68: a successful live owner clears the previous file-display note");
+
+            var reference = new FakeScope(); reference.ModeCombo.SelectedIndex = 0; reference.Reference(file);
+            reference.Dispatcher.Take()();
+            Check(reference.ScopeChart.LastGapLine == 4 && reference.ScopeChart.LastGapSeams.Length == 1
+                && reference.ScopeChart.LastGapSeams[0] == 4 && HasNaN(reference.ScopeChart.LastGapY),
+                "CAP-D69: the full-rate reference uses its own seam ledger for line four");
+            Check(reference._refDisplayNote != null && reference.CaptureTraceHint.Text.Contains("Reference Y-T: gap-aware preview")
+                && reference._refSeams[0] == 4,
+                "CAP-D69: reference display limitations survive the asynchronous delivery");
+            string alignedFile = Path.Combine(directory, "trace-aligned-ref.enfcap");
+            CaptureFile.Save(alignedFile, new CaptureData { Samples = new[] { -1.0, -1, -1, -1, 1, 2, 3, 4 },
+                SampleRateHz = 10, SourceType = "reference", CreatedUtc = DateTime.UtcNow,
+                Gaps = new[] { new CaptureGap(5, 2) }, GapsTotalMissing = 2 });
+            var aligned = new FakeScope(); aligned.ModeCombo.SelectedIndex = 1; aligned._triggerMode = true;
+            aligned.FakeWindowSamples = 4; aligned.Reference(alignedFile); aligned.Dispatcher.Take()();
+            Check(aligned.TriggerBuilds == 1 && aligned.ScopeChart.LastGapLine == 4
+                && aligned.ScopeChart.LastGapSeams.Length == 1 && aligned.ScopeChart.LastGapSeams[0] == 3
+                && Math.Abs(aligned.ScopeChart.LastLineT0 + 0.2) < 1e-12,
+                "CAP-D69: trigger-aligned reference slices map their own seam and local time origin");
+            var sparse = new FakeScope(); sparse.ModeCombo.SelectedIndex = 1;
+            sparse._refSamples = new[] { 1.0, 3 }; sparse._refIndices = new long[] { 2, 7 }; sparse._refFs = 10;
+            sparse.RedrawReference();
+            Check(sparse.TriggerBuilds == 0 && sparse.ScopeChart.LastX[0] == 0.2 && sparse.ScopeChart.LastX[1] == 0.7
+                && sparse.CaptureTraceHint.Text.Contains("Sparse reference may bridge"),
+                "CAP-D69: sparse references stay unaligned and explicitly disclose unprotected gaps");
+            aligned.ModeCombo.SelectedIndex = 0; aligned._refSeams = new[] { 5, 3 }; aligned.RedrawReference();
+            Check(aligned.ScopeChart.Clear4Count > 0 && aligned._refDisplayNote != null
+                && aligned._refDisplayNote.Contains("unavailable"),
+                "CAP-D69: an invalid reference seam list clears the line with a reason");
+            var both = new FakeScope(); both.ModeCombo.SelectedIndex = 0; both.Open(file); both.Reference(file);
+            both.Dispatcher.Take()();
+            Check(both.CaptureTraceHint.Text.Contains("Primary file Y-T trace:")
+                && both.CaptureTraceHint.Text.Contains("Reference Y-T: gap-aware preview"),
+                "CAP-D69: simultaneous file and reference limitations appear together");
+            var emptied = new FakeScope(); emptied.ModeCombo.SelectedIndex = 0; emptied.Open(file); emptied.Reference(file);
+            emptied.Dispatcher.Take()();
+            string emptyFile = Path.Combine(directory, "trace-empty.enfcap"); Save(emptyFile);
+            emptied.Open(emptyFile);
+            Check(emptied._refSamples != null && emptied._refDisplayNote == null && emptied._fileTraceNote == null
+                && emptied.CaptureTraceHint.Text == "" && emptied.CaptureTraceHint.Visibility == Visibility.Collapsed,
+                "CAP-D69: opening an empty capture clears warnings for both detached lines");
+            both.Reference(file);
+            Check(both.CaptureTraceHint.Text.Contains("Primary file Y-T trace:")
+                && !both.CaptureTraceHint.Text.Contains("Reference Y-T: gap-aware preview")
+                && both.CaptureTraceHint.Visibility == Visibility.Visible,
+                "CAP-D69: removing the reference keeps the still-visible primary warning");
+            both.Clear();
+            Check(both.CaptureTraceHint.Text == "" && both.CaptureTraceHint.Visibility == Visibility.Collapsed,
+                "CAP-D69: Clear hides the independent warning only after both owners are retired");
+            reference.Reference(file); // a second click removes this reference
+            Check(reference._refDisplayNote == null && reference._refSamples == null,
+                "CAP-D69: removing a reference clears its display warning");
+            sparse.Clear();
+            Check(sparse._refDisplayNote == null && sparse._fileTraceNote == null,
+                "CAP-D69: Clear retires file and reference display notes");
+            failed = _failed;
+            return _passed;
+        }
+
+        private static bool HasNaN(double[] values)
+        {
+            if (values == null) return false;
+            foreach (double value in values) if (double.IsNaN(value)) return true;
+            return false;
         }
 
         internal static int Run(string directory, out int failed)

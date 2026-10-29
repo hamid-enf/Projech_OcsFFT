@@ -1,0 +1,193 @@
+// Minimal fake chart/series around source-extracted methods; not WPF or SciChart.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using Core = Enf.OcsFFT.Core;
+using SciChart.Charting.Model.DataSeries;
+using SciChart.Charting.Visuals.RenderableSeries;
+
+namespace SciChart.Data.Numerics
+{
+    public enum ResamplingMode { Auto, None, MinMax, Mid }
+}
+namespace SciChart.Charting.Visuals.RenderableSeries
+{
+    public enum LineDrawMode { ClosedLines, Gaps }
+    public sealed class FakeLine
+    {
+        public SciChart.Data.Numerics.ResamplingMode ResamplingMode = SciChart.Data.Numerics.ResamplingMode.Auto;
+        public LineDrawMode DrawNaNAs = LineDrawMode.ClosedLines;
+        public object DataSeries;
+    }
+}
+namespace SciChart.Charting.Model.DataSeries
+{
+    public sealed class UserDefinedDistributionCalculator<TX, TY>
+    {
+        public bool IsSortedAscending, IsEvenlySpaced, ContainsNaN;
+    }
+    public sealed class XyDataSeries<TX, TY>
+    {
+        public double[] X, Y;
+        public bool AcceptsUnsortedData;
+        public int FifoCapacity;
+        public object DataDistributionCalculator;
+        public void Append(double[] x, double[] y) { X = (double[])x.Clone(); Y = (double[])y.Clone(); }
+        public void Clear() { X = new double[0]; Y = new double[0]; }
+        public IDisposable SuspendUpdates() { return new FakeSuspension(); }
+        private sealed class FakeSuspension : IDisposable { public void Dispose() { } }
+    }
+}
+
+namespace FileSeamRenderProbe
+{
+    internal sealed class FakeChart
+    {
+        private const int LineCount = 2, RenderFifoMaxCapacity = 2100000, StreamMirrorCapacity = 8192;
+        private static int MaxAppendPoints;
+        private static readonly object _capWitnessGate = new object();
+        private static readonly HashSet<string> _capWitnesses = new HashSet<string>();
+        private readonly FakeLine[] _lines = { new FakeLine(), new FakeLine() };
+        private readonly long[] _streamPosition = new long[LineCount];
+        private readonly bool[] _captureTraceMode = new bool[LineCount];
+        private readonly SciChart.Data.Numerics.ResamplingMode[] _captureTraceSavedResampling =
+            new SciChart.Data.Numerics.ResamplingMode[LineCount];
+        private readonly LineDrawMode[] _captureTraceSavedNaNMode = new LineDrawMode[LineCount];
+        private XyDataSeries<double, double>[] _parametricSeries;
+        private readonly object[] _mirrorGates = { new object(), new object() };
+        private readonly bool[] _gridUniform = new bool[LineCount], _gridLinear = new bool[LineCount];
+        private readonly long[] _gridTotal = new long[LineCount], _gridFifoCap = new long[LineCount], _mirrorStart = new long[LineCount];
+        private readonly int[] _mirrorCount = new int[LineCount], _mirrorHead = new int[LineCount];
+        private readonly double[][] _mirrorY = new double[LineCount][];
+        private readonly List<int>[] _mirrorEpochs = new List<int>[LineCount];
+        private int _renderFifoSeed = 100, _invalidations;
+        private bool _streaming;
+        private string _maskOverlaySignature;
+        private void CheckLine(int line) { if (line < 0 || line >= LineCount) throw new ArgumentOutOfRangeException("line"); }
+        private void InvalidateMirror(int line) { _invalidations++; _gridUniform[line] = false; _gridLinear[line] = false; }
+        private void UpdateNavRegion() { }
+        private void MirrorStatic(int line, double[] y, double x0, double dx) { _gridUniform[line] = true; _gridLinear[line] = true; }
+
+        %APPEND_CAP%
+        %DISTRIBUTION%
+        %SET_STATIC%
+        %SET_CAPTURE%
+        %ARM%
+        %RESTORE%
+        %SET_PARAMETRIC%
+        %STREAM_BEGIN%
+        %STREAM_ENSURE%
+        %STREAM_RESTART%
+        %CLEAR_ONE%
+        %CLEAR_ALL%
+
+        internal static void Budget(int points) { MaxAppendPoints = points; }
+        internal FakeLine Line(int line) { return _lines[line]; }
+        internal XyDataSeries<double, double> Series(int line) { return (XyDataSeries<double, double>)_lines[line].DataSeries; }
+        internal bool InGapMode(int line) { return _captureTraceMode[line]; }
+        internal bool HasUniformMirror(int line) { return _gridUniform[line]; }
+        internal int Invalidations { get { return _invalidations; } }
+        internal XyDataSeries<double, double> Ensure(int line) { return EnsureStreamSeries(line); }
+    }
+
+    internal static class ChartChecks
+    {
+        internal static int Passed, Failed;
+        private static void Check(bool ok, string name)
+        {
+            Console.WriteLine((ok ? "  [PASS] CAP-D66: " : "  [FAIL] CAP-D66: ") + name);
+            if (ok) Passed++; else Failed++;
+        }
+        private static bool HasNaN(double[] y)
+        {
+            if (y == null) return false;
+            foreach (double value in y) if (double.IsNaN(value)) return true;
+            return false;
+        }
+        private static bool Same(double[] left, double[] right)
+        {
+            if (left == null || right == null || left.Length != right.Length) return false;
+            for (int i = 0; i < left.Length; i++)
+                if (left[i] != right[i] && !(double.IsNaN(left[i]) && double.IsNaN(right[i]))) return false;
+            return true;
+        }
+        internal static int Run(out int failed)
+        {
+            Passed = Failed = 0;
+            var samples = new[] { 0.0, 1, 2, 3, 4, 5, 6, 7 };
+            var seams = new[] { 4 };
+            var chart = new FakeChart();
+            chart.Line(0).ResamplingMode = SciChart.Data.Numerics.ResamplingMode.Mid;
+            chart.Line(0).DrawNaNAs = LineDrawMode.ClosedLines;
+            chart.Line(1).ResamplingMode = SciChart.Data.Numerics.ResamplingMode.MinMax;
+            FakeChart.Budget(8);
+            int hidden = chart.SetCaptureTraceData(0, samples, 1, 0, 100, seams);
+            var output = chart.Series(0);
+            var expected = Core.Capture.CaptureTraceProjection.Create(samples, seams, 1, 0, 2);
+            Check(hidden == 0 && output.X.Length == 8 && Same(output.X, expected.X) && Same(output.Y, expected.Y)
+                && HasNaN(output.Y), "the chart handoff respects the final point cap without refolding away a break");
+            Check(chart.Line(0).ResamplingMode == SciChart.Data.Numerics.ResamplingMode.None
+                && chart.Line(0).DrawNaNAs == LineDrawMode.Gaps,
+                "gap mode requests no downstream resampling and treats NaNs as gaps");
+            var distribution = output.DataDistributionCalculator as UserDefinedDistributionCalculator<double, double>;
+            Check(distribution != null && distribution.IsSortedAscending && !distribution.IsEvenlySpaced && distribution.ContainsNaN,
+                "the chart series declares sorted uneven data and the presence of NaN breaks");
+            Check(chart.Line(1).ResamplingMode == SciChart.Data.Numerics.ResamplingMode.MinMax
+                && !chart.InGapMode(1), "the override is per line, not global");
+            Check(!chart.HasUniformMirror(0) && chart.Invalidations > 0,
+                "the irregular projection invalidates the uniform cursor/overview mirror");
+            chart.SetCaptureTraceData(0, samples, 1, 0, 2, seams);
+            FakeChart.Budget(0);
+            chart.SetLineData(0, samples, 1, 0, 2);
+            Check(!chart.InGapMode(0) && chart.Line(0).ResamplingMode == SciChart.Data.Numerics.ResamplingMode.Mid
+                && chart.Line(0).DrawNaNAs == LineDrawMode.ClosedLines && chart.HasUniformMirror(0),
+                "multiple gap redraws restore the original settings and static mirror on a normal view");
+            chart.SetCaptureTraceData(0, samples, 1, 0, 2, seams);
+            bool threw = false;
+            try { chart.SetLineData(0, samples, double.NaN, 0, 2); } catch (ArgumentOutOfRangeException) { threw = true; }
+            Check(threw && chart.InGapMode(0) && chart.Line(0).ResamplingMode == SciChart.Data.Numerics.ResamplingMode.None
+                && HasNaN(chart.Series(0).Y), "a refused replacement leaves the old gap trace in a safe mode");
+            chart.SetParametricData(0, new[] { 1.0, 2 }, new[] { 3.0, 4 });
+            Check(!chart.InGapMode(0) && chart.Line(0).ResamplingMode == SciChart.Data.Numerics.ResamplingMode.Mid
+                && chart.Series(0).AcceptsUnsortedData, "parametric replacement restores settings before installing its own series");
+            chart.SetCaptureTraceData(0, samples, 1, 0, 2, seams);
+            chart.BeginStream(200, 200);
+            Check(!chart.InGapMode(0) && chart.Line(0).ResamplingMode == SciChart.Data.Numerics.ResamplingMode.Mid
+                && chart.Series(0).FifoCapacity == 200, "BeginStream restores the line and creates its own FIFO");
+            chart.SetCaptureTraceData(0, samples, 1, 0, 2, seams);
+            chart.RestartStreamKeepingSeries(200);
+            Check(!chart.InGapMode(0) && chart.Line(0).ResamplingMode == SciChart.Data.Numerics.ResamplingMode.Mid
+                && chart.Series(0).FifoCapacity == 2100000, "the fixed-FIFO restart cannot reuse a gap trace or its policy");
+            chart.SetCaptureTraceData(0, samples, 1, 0, 2, seams);
+            var gapSeries = chart.Series(0);
+            var liveSeries = chart.Ensure(0);
+            Check(!chart.InGapMode(0) && !object.ReferenceEquals(gapSeries, liveSeries)
+                && chart.Line(0).ResamplingMode == SciChart.Data.Numerics.ResamplingMode.Mid,
+                "direct stream append cannot reuse a file series or leave no-resampling armed");
+            chart.SetCaptureTraceData(0, samples, 1, 0, 2, seams);
+            chart.ClearLine(0);
+            Check(!chart.InGapMode(0) && chart.Line(0).DataSeries == null
+                && chart.Line(0).ResamplingMode == SciChart.Data.Numerics.ResamplingMode.Mid,
+                "ClearLine detaches the gap series and restores the prior settings");
+            chart.SetCaptureTraceData(0, samples, 1, 0, 2, seams);
+            chart.SetCaptureTraceData(1, samples, 1, 0, 2, seams);
+            chart.ClearAll();
+            Check(!chart.InGapMode(0) && !chart.InGapMode(1) && chart.Line(0).DataSeries == null
+                && chart.Line(1).ResamplingMode == SciChart.Data.Numerics.ResamplingMode.MinMax,
+                "ClearAll restores each line's own policy");
+            chart.SetCaptureTraceData(0, samples, 1, 0, 2, seams);
+            var before = chart.Series(0); threw = false;
+            try { chart.SetCaptureTraceData(0, samples, 1, 0, 2, new[] { 4, 3 }); } catch (ArgumentException) { threw = true; }
+            Check(threw && chart.InGapMode(0) && object.ReferenceEquals(before, chart.Series(0))
+                && chart.Line(0).DrawNaNAs == LineDrawMode.Gaps,
+                "invalid replacement input leaves the previous safe trace intact");
+            FakeChart.Budget(4);
+            hidden = chart.SetCaptureTraceData(0, samples, 1, 0, 100, seams);
+            Check(chart.Series(0).Y.Length == 4 && hidden == 1 && HasNaN(chart.Series(0).Y),
+                "at the minimum armed cap an unrepresentable internal seam is hidden, not joined");
+            FakeChart.Budget(0);
+            failed = Failed;
+            return Passed;
+        }
+    }
+}

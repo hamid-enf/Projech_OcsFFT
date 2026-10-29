@@ -40,6 +40,13 @@ namespace Enf.OcsFFT.Charting.Views
     {
         private readonly FastLineRenderableSeries[] _lines;
         private readonly long[] _streamPosition;
+        // Only the bounded file-gap trace overrides rendering policy. Save
+        // the actual per-line settings and restore them before any other
+        // static, parametric, stream or clear operation owns the line.
+        private readonly bool[] _captureTraceMode = new bool[LineCount];
+        private readonly SciChart.Data.Numerics.ResamplingMode[] _captureTraceSavedResampling =
+            new SciChart.Data.Numerics.ResamplingMode[LineCount];
+        private readonly LineDrawMode[] _captureTraceSavedNaNMode = new LineDrawMode[LineCount];
 
         // R214 (perf wave 1): the streaming X grid, reused per line. Every
         // tick used to allocate a fresh double[count]; at scope/lab tick
@@ -287,6 +294,7 @@ namespace Enf.OcsFFT.Charting.Views
                 throw new ArgumentOutOfRangeException("sampleRateHz");
             }
 
+            RestoreCaptureTraceMode(line);
             int stride = Math.Max(1, (int)Math.Ceiling((double)samples.Length / Math.Max(1, maxPoints)));
             int drawn = (samples.Length + stride - 1) / stride;
 
@@ -348,6 +356,60 @@ namespace Enf.OcsFFT.Charting.Views
             UpdateNavRegion();
         }
 
+        /// <summary>Render a bounded full-rate file window without joining
+        /// declared seams or non-finite samples. The projection may suppress
+        /// coarse buckets; it is not an analysis window or continuity proof.
+        /// A NaN-aware line mode and no second resampling are mandatory: an
+        /// ordinary cap/refold or native resampler could erase the breaks.
+        /// The uniform cursor/overview mirror is invalidated for this
+        /// irregular trace rather than inventing intermediate values.</summary>
+        public int SetCaptureTraceData(int line, double[] samples, double sampleRateHz,
+            double t0Seconds, int maxBuckets, int[] seams)
+        {
+            CheckLine(line);
+            int bucketBudget = Math.Max(1, Math.Min(maxBuckets,
+                Enf.OcsFFT.Core.Capture.CaptureTraceProjection.MaxBuckets));
+            if (MaxAppendPoints > 0)
+                bucketBudget = Math.Min(bucketBudget, MaxAppendPoints / Enf.OcsFFT.Core.Capture.CaptureTraceProjection.PointsPerBucket);
+            var points = Enf.OcsFFT.Core.Capture.CaptureTraceProjection.Create(
+                samples, seams, sampleRateHz, t0Seconds, bucketBudget);
+            var series = new XyDataSeries<double, double>();
+            ApplyStreamDistributionLaw(series); // sorted, uneven and explicitly NaN-aware
+            // The points already fit MaxAppendPoints; the common wrapper is
+            // identity here and cannot discard a break through a second fold.
+            AppendCapped(series, points.X, points.Y, false, "capture-gap");
+            ArmCaptureTraceMode(line);
+            _lines[line].DataSeries = series;
+            _streaming = false;
+            InvalidateMirror(line);
+            _streamPosition[line] = 0;
+            UpdateNavRegion();
+            return points.HiddenBuckets;
+        }
+
+        private void ArmCaptureTraceMode(int line)
+        {
+            if (!_captureTraceMode[line])
+            {
+                _captureTraceSavedResampling[line] = _lines[line].ResamplingMode;
+                _captureTraceSavedNaNMode[line] = _lines[line].DrawNaNAs;
+                _captureTraceMode[line] = true;
+            }
+            _lines[line].ResamplingMode = SciChart.Data.Numerics.ResamplingMode.None;
+            _lines[line].DrawNaNAs = LineDrawMode.Gaps;
+        }
+
+        private void RestoreCaptureTraceMode(int line)
+        {
+            if (!_captureTraceMode[line]) return;
+            // Detach first: if a later replacement fails, the old NaN
+            // series must not remain attached under a gap-erasing mode.
+            _lines[line].DataSeries = null;
+            _lines[line].ResamplingMode = _captureTraceSavedResampling[line];
+            _lines[line].DrawNaNAs = _captureTraceSavedNaNMode[line];
+            _captureTraceMode[line] = false;
+        }
+
         // ------------------------------------------------------------------
         // Parametric X-Y mode (stage 4.5): plot one line as (x, y) pairs —
         // the X axis becomes the X channel's value (Lissajous). Decimation
@@ -367,6 +429,7 @@ namespace Enf.OcsFFT.Charting.Views
             {
                 throw new ArgumentException("X-Y arrays must have equal length.");
             }
+            RestoreCaptureTraceMode(line);
             // R234 (the industrial-perf law): ONE series per line, REUSED —
             // Clear + Append refills SciChart's own capacity instead of
             // building a new series (and garbage-collecting the old one)
@@ -485,6 +548,7 @@ namespace Enf.OcsFFT.Charting.Views
             _renderFifoSeed = renderFifoCapacity;
             for (int i = 0; i < LineCount; i++)
             {
+                RestoreCaptureTraceMode(i);
                 _streamPosition[i] = 0;
                 var series = new XyDataSeries<double, double>
                 {
@@ -1530,6 +1594,14 @@ namespace Enf.OcsFFT.Charting.Views
 
         private XyDataSeries<double, double> EnsureStreamSeries(int line)
         {
+            // A caller can append without first calling BeginStream. Never
+            // append live data into a prior file projection or retain its
+            // no-resampling mode on the live series.
+            if (_captureTraceMode[line])
+            {
+                RestoreCaptureTraceMode(line);
+                _lines[line].DataSeries = null;
+            }
             var series = _lines[line].DataSeries as XyDataSeries<double, double>;
             if (series == null)
             {
@@ -1744,6 +1816,7 @@ namespace Enf.OcsFFT.Charting.Views
             _renderFifoSeed = RenderFifoMaxCapacity;
             for (int i = 0; i < LineCount; i++)
             {
+                RestoreCaptureTraceMode(i);
                 _streamPosition[i] = 0;
                 var series = _lines[i].DataSeries as XyDataSeries<double, double>;
                 if (series != null && series.FifoCapacity == RenderFifoMaxCapacity)
@@ -1835,6 +1908,7 @@ namespace Enf.OcsFFT.Charting.Views
         public void ClearLine(int line)
         {
             CheckLine(line);
+            RestoreCaptureTraceMode(line);
             if (_parametricSeries != null) _parametricSeries[line] = null;   // R234
             _lines[line].DataSeries = null;
             InvalidateMirror(line);
@@ -1888,6 +1962,7 @@ namespace Enf.OcsFFT.Charting.Views
         {
             for (int i = 0; i < LineCount; i++)
             {
+                RestoreCaptureTraceMode(i);
                 if (_parametricSeries != null) _parametricSeries[i] = null;  // R234
                 _lines[i].DataSeries = null;
                 _streamPosition[i] = 0;

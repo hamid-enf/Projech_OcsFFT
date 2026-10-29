@@ -23,7 +23,8 @@ namespace Microsoft.Win32
 namespace FileTriggerProbe
 {
     public sealed class RoutedEventArgs : EventArgs { }
-    public sealed class FakeText { public string Text = ""; }
+    public enum Visibility { Visible, Collapsed }
+    public sealed class FakeText { public string Text = ""; public Visibility Visibility; }
     public sealed class FakeButton { public object Content; public bool IsEnabled = true; }
     public sealed class FakeCombo { public int SelectedIndex; }
     public sealed class FakeCheck { public bool? IsChecked; }
@@ -36,7 +37,8 @@ namespace FileTriggerProbe
     }
     public sealed class FakeChart
     {
-        public double[] Markers = new double[0], LastLine, ReferenceLine, ReferenceX;
+        public double[] Markers = new double[0], LastLine, ReferenceLine, ReferenceX, LastGapX, LastGapY;
+        public int GapAwareDraws, LastGapLine = -1;
         public double LastT0, LastRate, ReferenceT0;
         public int ClearMarkersCalls;
         public void ClearAll() { LastLine = ReferenceLine = ReferenceX = null; Markers = new double[0]; }
@@ -47,6 +49,15 @@ namespace FileTriggerProbe
         {
             if (line == 4) { ReferenceLine = values; ReferenceT0 = t0; ReferenceX = null; }
             else { LastLine = values; LastT0 = t0; LastRate = rate; }
+        }
+        public int SetCaptureTraceData(int line, double[] values, double rate, double t0, int budget, int[] seams)
+        {
+            var points = CaptureTraceProjection.Create(values, seams, rate, t0,
+                Math.Max(1, Math.Min(budget, CaptureTraceProjection.MaxBuckets)));
+            GapAwareDraws++; LastGapLine = line; LastGapX = points.X; LastGapY = points.Y;
+            if (line == 4) { ReferenceLine = values; ReferenceT0 = t0; ReferenceX = null; }
+            else { LastLine = values; LastT0 = t0; LastRate = rate; }
+            return points.HiddenBuckets;
         }
         public void SetParametricData(int line, double[] x, double[] y)
         { if (line == 4) { ReferenceX = x; ReferenceLine = y; } else LastLine = y; }
@@ -160,12 +171,13 @@ namespace FileTriggerProbe
         private const long BigFileLazySamples = 4000000;
         internal readonly FakeDispatcher Dispatcher = new FakeDispatcher();
         internal readonly FakeChart ScopeChart = new FakeChart(), ScopeZoomChart = new FakeChart();
-        internal readonly FakeText ConfigHint = new FakeText(), SearchStatusText = new FakeText();
+        internal readonly FakeText ConfigHint = new FakeText(), CaptureTraceHint = new FakeText(), SearchStatusText = new FakeText();
         internal readonly FakeButton RefButton = new FakeButton();
         internal double[] _refSamples;
         internal long[] _refIndices;
         internal int[] _refSeams;
         internal string _refTriggerNote;
+        internal string _fileTraceNote, _refDisplayNote;
         internal double _refFs;
         internal string _refName;
         internal int _refReadGeneration;
@@ -316,8 +328,8 @@ namespace FileTriggerProbe
                     string lazyTriggerNotice = _lastTriggerStatus == "FILE trigger scan refused"
                         ? ConfigHint.Text : null;
                     // R27/V2 S6-01: the holes sentence — the header's own
-                    // ledger, one line (the trace draws the seam as
-                    // continuous; the file never lies about it again).
+                    // ledger, one line. The sparse preview can still
+                    // bridge seams; its status explicitly names that limit.
                     string bigHoles = RecordingHolesSentence(
                         header.Gaps, header.GapsTotalMissing, header.GapsTruncated);
                     if (header.Interrupted)
@@ -403,6 +415,46 @@ namespace FileTriggerProbe
             for (int ch = 0; ch < _measurements.Length; ch++) _measurements[ch].Reset();
             if (_deepWindowFullRate) _measurements[0].Add(view);
         }
+        private void DrawFileWindowTrace(double[] view, long retainedStart, double fs, double t0)
+        {
+            _fileTraceNote = null;
+            try
+            {
+                long fileCount = IsLazyFileCapture ? _loadedBigCount : _loadedCapture.Samples.LongLength;
+                int[] seams = CaptureGapBoundaries.ForWindow(_loadedCapture, fileCount, retainedStart, view.Length);
+                double[] transformed = Transform(0, view);
+                if (seams.Length == 0 && !CaptureTraceProjection.ContainsNonFinite(transformed))
+                {
+                    ScopeChart.SetLineData(0, transformed, fs, t0, _profile.ScopeMaxPointsPerRender);
+                    return;
+                }
+                int hidden = ScopeChart.SetCaptureTraceData(0, transformed, fs, t0,
+                    _profile.ScopeMaxPointsPerRender, seams);
+                _fileTraceNote = "Primary file Y-T trace: gap-aware preview; " + hidden.ToString(CultureInfo.InvariantCulture)
+                    + " coarse bucket(s) hidden; cursor/overview unavailable for this line; X-Y/persistence, Math, meter and zoom are not seam-aware.";
+            }
+            catch (Exception ex) when (ex is InvalidDataException || ex is ArgumentException || ex is OverflowException)
+            {
+                ScopeChart.ClearLine(0);
+                _fileTraceNote = "Primary file trace unavailable: " + ex.Message
+                    + " X-Y/persistence, Math, meter and zoom are not seam-aware.";
+            }
+            finally { UpdateTraceNotices(); }
+        }
+        private void UpdateTraceNotices()
+        {
+            if (CaptureTraceHint == null) return;
+            string text = _fileTraceNote ?? "";
+            if (_refDisplayNote != null)
+                text += (text.Length == 0 ? "" : "  ·  ") + _refDisplayNote;
+            // Zoom may use the entire loaded file, even when the main Go
+            // window has no internal seam. Never silently imply it is safe.
+            if (_zoomOn && !_running && _loadedCapture != null)
+                text += (text.Length == 0 ? "" : "  ·  ")
+                    + "File Zoom is not seam-aware and may bridge declared gaps or hide non-finite samples.";
+            CaptureTraceHint.Text = text;
+            CaptureTraceHint.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        }
         private void DisplayLoadedCapture()
         {
             if (_loadedCapture == null) return;
@@ -416,6 +468,9 @@ namespace FileTriggerProbe
             {
                 // An empty file is still a new owner, not the old graph.
                 SetFileMeasurementWindow(null, -1);
+                _fileTraceNote = null;
+                _refDisplayNote = null; // ClearAll also detaches a previously drawn reference
+                UpdateTraceNotices();
                 _activeSampleRate = _loadedCapture.SampleRateHz;
                 _lastWindowT0 = 0;
                 _lastWindowSpanSeconds = 0;
@@ -498,7 +553,7 @@ namespace FileTriggerProbe
             _lastWindowT0 = t0;   // stage 4.9
             _lastWindowSpanSeconds = view.Length / fs;
             ScopeChart.SetXRange(t0, t0 + _lastWindowSpanSeconds);
-            ScopeChart.SetLineData(0, Transform(0, view), fs, t0, _profile.ScopeMaxPointsPerRender);
+            DrawFileWindowTrace(view, viewStart, fs, t0);
             SetFileMeasurementWindow(view, viewStart);   // retained-file index for later searches
             DrawReference();
             DrawMath();
@@ -832,6 +887,8 @@ namespace FileTriggerProbe
                 }
                 ScopeChart.SetXRange(0, (double)count / fs);
                 ScopeChart.SetParametricData(0, xs, Transform(0, view));
+                _fileTraceNote = "Sparse preview may bridge declared gaps or hide non-finite samples; use Go for a full-rate window.";
+                UpdateTraceNotices();
             }
 
             // The chart owns these sparse, possibly irregularly-spaced
@@ -1058,7 +1115,7 @@ namespace FileTriggerProbe
             _lastWindowT0 = t0;   // stage 4.9
             _lastWindowSpanSeconds = view.Length / fs;
             ScopeChart.SetXRange(t0, t0 + _lastWindowSpanSeconds);
-            ScopeChart.SetLineData(0, Transform(0, view), fs, t0, _profile.ScopeMaxPointsPerRender);
+            DrawFileWindowTrace(view, start, fs, t0);
             SetFileMeasurementWindow(view, start);   // full-rate file window
             ConfigHint.Text = "File (deep): " + _loadedFileName
                 + "  ·  " + count.ToString("N0", CultureInfo.InvariantCulture)
@@ -1124,7 +1181,7 @@ namespace FileTriggerProbe
             _lastWindowT0 = t0;   // stage 4.9
             _lastWindowSpanSeconds = view.Length / fs;
             ScopeChart.SetXRange(t0, t0 + _lastWindowSpanSeconds);
-            ScopeChart.SetLineData(0, Transform(0, view), fs, t0, _profile.ScopeMaxPointsPerRender);
+            DrawFileWindowTrace(view, start, fs, t0);
 
             SetFileMeasurementWindow(view, start);
             DrawReference();
@@ -1167,6 +1224,8 @@ namespace FileTriggerProbe
                 _refIndices = null;
                 _refSeams = null;
                 _refTriggerNote = null;
+                _refDisplayNote = null;
+                UpdateTraceNotices();
                 _refFs = 0;
                 _refName = null;
                 RetireReferenceRead();
@@ -1258,6 +1317,8 @@ namespace FileTriggerProbe
                         _refIndices = null;
                         _refSeams = null;
                         _refTriggerNote = null;
+                        _refDisplayNote = null;
+                        UpdateTraceNotices();
                         _refFs = 0;
                         _refName = null;
                         RefButton.Content = "Ref…";
@@ -1270,6 +1331,7 @@ namespace FileTriggerProbe
                         _refIndices = indices;
                         _refSeams = null;   // sparse preview cannot be fed to a trigger
                         _refTriggerNote = null;
+                        _refDisplayNote = null;
                         _refFs = envelopeHeader.SampleRateHz;
                     }
                     else
@@ -1278,8 +1340,10 @@ namespace FileTriggerProbe
                         _refIndices = null;   // this reference is full-rate
                         _refSeams = refSeams;
                         _refTriggerNote = null;
+                        _refDisplayNote = null;
                         _refFs = loaded.SampleRateHz;
                     }
+                    UpdateTraceNotices();
                     _refName = System.IO.Path.GetFileName(refPath);
                     RefButton.Content = "Ref ×";
                     ConfigHint.Text = sparse
@@ -1299,6 +1363,8 @@ namespace FileTriggerProbe
         private void DrawReference()
         {
             _refTriggerNote = null;
+            _refDisplayNote = null;
+            UpdateTraceNotices();
             if (_refSamples == null || _refSamples.Length == 0)
             {
                 ScopeChart.ClearLine(4);
@@ -1325,10 +1391,13 @@ namespace FileTriggerProbe
                     ys[i] = (_refSamples[i] - offset) / scale;
                 }
                 ScopeChart.SetParametricData(4, xs, ys);
+                _refDisplayNote = "Sparse reference may bridge declared gaps or hide non-finite samples.";
+                UpdateTraceNotices();
                 return;
             }
 
             double[] view = _refSamples;
+            int viewStart = 0;
             double t0 = 0.0;
             if (ModeCombo.SelectedIndex == 1 && _refSamples.Length > 1)
             {
@@ -1368,6 +1437,7 @@ namespace FileTriggerProbe
                         var slice = new double[length];
                         Array.Copy(_refSamples, start, slice, 0, length);
                         view = slice;
+                        viewStart = (int)start;
                         t0 = -(t - start) / _refFs;
                     }
                 }
@@ -1392,7 +1462,25 @@ namespace FileTriggerProbe
             {
                 transformed[i] = (view[i] - position) / vdiv;
             }
-            ScopeChart.SetLineData(4, transformed, _refFs, t0, _profile.ScopeMaxPointsPerRender);
+            try
+            {
+                int[] viewSeams = CaptureTraceProjection.SliceSeams(_refSeams, _refSamples.Length, viewStart, view.Length);
+                if (viewSeams.Length == 0 && !CaptureTraceProjection.ContainsNonFinite(transformed))
+                    ScopeChart.SetLineData(4, transformed, _refFs, t0, _profile.ScopeMaxPointsPerRender);
+                else
+                {
+                    int hidden = ScopeChart.SetCaptureTraceData(4, transformed, _refFs, t0,
+                        _profile.ScopeMaxPointsPerRender, viewSeams);
+                    _refDisplayNote = "Reference Y-T: gap-aware preview; " + hidden.ToString(CultureInfo.InvariantCulture)
+                        + " coarse bucket(s) hidden; cursor/overview unavailable for this line.";
+                }
+            }
+            catch (Exception ex) when (ex is ArgumentException || ex is OverflowException)
+            {
+                ScopeChart.ClearLine(4);
+                _refDisplayNote = "Reference trace unavailable: " + ex.Message;
+            }
+            UpdateTraceNotices();
         }
         private void OnClear(object sender, RoutedEventArgs e)
         {
@@ -1404,6 +1492,7 @@ namespace FileTriggerProbe
                 _measurements[ch].Reset();
             }
             _loadedCapture = null;
+            _fileTraceNote = null;
             _loadedFileName = null;
             _loadedBigPath = null;
             _loadedBigCount = 0;
@@ -1414,6 +1503,8 @@ namespace FileTriggerProbe
             _refIndices = null;
             _refSeams = null;
             _refTriggerNote = null;
+            _refDisplayNote = null;
+            UpdateTraceNotices();
             _refFs = 0;
             _refName = null;
             if (RefButton != null) { RefButton.Content = "Ref…"; RefButton.IsEnabled = true; }

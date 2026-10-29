@@ -13,6 +13,8 @@ METHODS = {
     "%HOLES%": "private static string RecordingHolesSentence(",
     "%OPEN%": "private void OnOpenCapture(",
     "%FILE_WINDOW%": "private void SetFileMeasurementWindow(",
+    "%FILE_TRACE%": "private void DrawFileWindowTrace(",
+    "%TRACE_NOTICES%": "private void UpdateTraceNotices()",
     "%DISPLAY%": "private void DisplayLoadedCapture()",
     "%SEARCH_REFUSE%": "private void RefuseTriggerSearch(",
     "%SEARCH%": "private void OnSearchMarkAll(",

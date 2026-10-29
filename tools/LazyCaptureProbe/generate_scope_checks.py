@@ -16,7 +16,10 @@ from check_scope_stub import extract_method  # shared balanced C# extractor
 METHODS = {
     "%HOLES%": "private static string RecordingHolesSentence(",
     "%FILE_WINDOW%": "private void SetFileMeasurementWindow(double[] view, long retainedStart)",
+    "%FILE_TRACE%": "private void DrawFileWindowTrace(",
+    "%TRACE_NOTICES%": "private void UpdateTraceNotices()",
     "%DISPLAY_LOADED%": "private void DisplayLoadedCapture()",
+    "%ZOOM_TOGGLE%": "private void OnZoomToggle(",
     "%DRAW_ZOOM%": "private void DrawZoom()",
     "%AUTO_SET%": "private void OnAutoSet(object sender, RoutedEventArgs e)",
     "%OPEN%": "private void OnOpenCapture(object sender, RoutedEventArgs e)",

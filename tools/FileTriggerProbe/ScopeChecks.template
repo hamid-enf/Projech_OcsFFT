@@ -22,7 +22,8 @@ namespace Microsoft.Win32
 namespace FileTriggerProbe
 {
     public sealed class RoutedEventArgs : EventArgs { }
-    public sealed class FakeText { public string Text = ""; }
+    public enum Visibility { Visible, Collapsed }
+    public sealed class FakeText { public string Text = ""; public Visibility Visibility; }
     public sealed class FakeButton { public object Content; public bool IsEnabled = true; }
     public sealed class FakeCombo { public int SelectedIndex; }
     public sealed class FakeCheck { public bool? IsChecked; }
@@ -35,7 +36,8 @@ namespace FileTriggerProbe
     }
     public sealed class FakeChart
     {
-        public double[] Markers = new double[0], LastLine, ReferenceLine, ReferenceX;
+        public double[] Markers = new double[0], LastLine, ReferenceLine, ReferenceX, LastGapX, LastGapY;
+        public int GapAwareDraws, LastGapLine = -1;
         public double LastT0, LastRate, ReferenceT0;
         public int ClearMarkersCalls;
         public void ClearAll() { LastLine = ReferenceLine = ReferenceX = null; Markers = new double[0]; }
@@ -46,6 +48,15 @@ namespace FileTriggerProbe
         {
             if (line == 4) { ReferenceLine = values; ReferenceT0 = t0; ReferenceX = null; }
             else { LastLine = values; LastT0 = t0; LastRate = rate; }
+        }
+        public int SetCaptureTraceData(int line, double[] values, double rate, double t0, int budget, int[] seams)
+        {
+            var points = CaptureTraceProjection.Create(values, seams, rate, t0,
+                Math.Max(1, Math.Min(budget, CaptureTraceProjection.MaxBuckets)));
+            GapAwareDraws++; LastGapLine = line; LastGapX = points.X; LastGapY = points.Y;
+            if (line == 4) { ReferenceLine = values; ReferenceT0 = t0; ReferenceX = null; }
+            else { LastLine = values; LastT0 = t0; LastRate = rate; }
+            return points.HiddenBuckets;
         }
         public void SetParametricData(int line, double[] x, double[] y)
         { if (line == 4) { ReferenceX = x; ReferenceLine = y; } else LastLine = y; }
@@ -159,12 +170,13 @@ namespace FileTriggerProbe
         private const long BigFileLazySamples = 4000000;
         internal readonly FakeDispatcher Dispatcher = new FakeDispatcher();
         internal readonly FakeChart ScopeChart = new FakeChart(), ScopeZoomChart = new FakeChart();
-        internal readonly FakeText ConfigHint = new FakeText(), SearchStatusText = new FakeText();
+        internal readonly FakeText ConfigHint = new FakeText(), CaptureTraceHint = new FakeText(), SearchStatusText = new FakeText();
         internal readonly FakeButton RefButton = new FakeButton();
         internal double[] _refSamples;
         internal long[] _refIndices;
         internal int[] _refSeams;
         internal string _refTriggerNote;
+        internal string _fileTraceNote, _refDisplayNote;
         internal double _refFs;
         internal string _refName;
         internal int _refReadGeneration;
@@ -233,6 +245,8 @@ namespace FileTriggerProbe
         %HOLES%
         %OPEN%
         %FILE_WINDOW%
+        %FILE_TRACE%
+        %TRACE_NOTICES%
         %DISPLAY%
         %SEARCH_REFUSE%
         %SEARCH%

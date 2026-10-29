@@ -1018,6 +1018,8 @@ namespace Enf.OcsFFT.App.Views
         private double[] _refSamples;
         private long[] _refIndices;   // null for a full-rate ref; source indices for a sparse envelope
         private int[] _refSeams;      // validated retained indices for a full-rate ref; null for sparse/no ref
+        private string _fileTraceNote; // current file trace's display limits/refusal
+        private string _refDisplayNote; // current reference trace's display limits/refusal
         private string _refTriggerNote;  // current reference alignment refusal, if any
         // R104 (E1.3/E1.4 UI): the math channel + the gated statistics panel.
         private string _mathFormula;                       // null = math off
@@ -3043,6 +3045,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnZoomToggle(object sender, RoutedEventArgs e)
         {
             _zoomOn = !_zoomOn;
+            UpdateTraceNotices();
             if (ZoomButton != null) ZoomButton.Content = _zoomOn ? "Zoom A–B ✓" : "Zoom A–B";
             if (ZoomPanel != null) ZoomPanel.Visibility = _zoomOn ? Visibility.Visible : Visibility.Collapsed;
             if (DisplayHint != null)
@@ -10095,8 +10098,8 @@ namespace Enf.OcsFFT.App.Views
                     string lazyTriggerNotice = _lastTriggerStatus == "FILE trigger scan refused"
                         ? ConfigHint.Text : null;
                     // R27/V2 S6-01: the holes sentence — the header's own
-                    // ledger, one line (the trace draws the seam as
-                    // continuous; the file never lies about it again).
+                    // ledger, one line. The sparse preview can still
+                    // bridge seams; its status explicitly names that limit.
                     string bigHoles = RecordingHolesSentence(
                         header.Gaps, header.GapsTotalMissing, header.GapsTruncated);
                     if (header.Interrupted)
@@ -10240,6 +10243,53 @@ namespace Enf.OcsFFT.App.Views
             if (_deepWindowFullRate) _measurements[0].Add(view);
         }
 
+        // Do not infer an unreported gap, missing duration or physical
+        // continuity. This protects only the main full-rate FILE trace;
+        // Math, meters, zoom and sparse previews have separate contracts.
+        private void DrawFileWindowTrace(double[] view, long retainedStart, double fs, double t0)
+        {
+            _fileTraceNote = null;
+            try
+            {
+                long fileCount = IsLazyFileCapture ? _loadedBigCount : _loadedCapture.Samples.LongLength;
+                int[] seams = CaptureGapBoundaries.ForWindow(_loadedCapture, fileCount, retainedStart, view.Length);
+                double[] transformed = Transform(0, view);
+                if (seams.Length == 0 && !CaptureTraceProjection.ContainsNonFinite(transformed))
+                {
+                    ScopeChart.SetLineData(0, transformed, fs, t0, _profile.ScopeMaxPointsPerRender);
+                    return;
+                }
+                int hidden = ScopeChart.SetCaptureTraceData(0, transformed, fs, t0,
+                    _profile.ScopeMaxPointsPerRender, seams);
+                _fileTraceNote = "Primary file Y-T trace: gap-aware preview; " + hidden.ToString(CultureInfo.InvariantCulture)
+                    + " coarse bucket(s) hidden; cursor/overview unavailable for this line; X-Y/persistence, Math, meter and zoom are not seam-aware.";
+            }
+            catch (Exception ex) when (ex is InvalidDataException || ex is ArgumentException || ex is OverflowException)
+            {
+                ScopeChart.ClearLine(0);
+                _fileTraceNote = "Primary file trace unavailable: " + ex.Message
+                    + " X-Y/persistence, Math, meter and zoom are not seam-aware.";
+            }
+            finally { UpdateTraceNotices(); }
+        }
+
+        // Dedicated warning text is independent of ConfigHint. Transient
+        // errors/progress cannot erase the limitations of the visible trace.
+        private void UpdateTraceNotices()
+        {
+            if (CaptureTraceHint == null) return;
+            string text = _fileTraceNote ?? "";
+            if (_refDisplayNote != null)
+                text += (text.Length == 0 ? "" : "  ·  ") + _refDisplayNote;
+            // Zoom may use the entire loaded file, even when the main Go
+            // window has no internal seam. Never silently imply it is safe.
+            if (_zoomOn && !_running && _loadedCapture != null)
+                text += (text.Length == 0 ? "" : "  ·  ")
+                    + "File Zoom is not seam-aware and may bridge declared gaps or hide non-finite samples.";
+            CaptureTraceHint.Text = text;
+            CaptureTraceHint.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        }
+
         private void DisplayLoadedCapture()
         {
             if (_loadedCapture == null) return;
@@ -10253,6 +10303,9 @@ namespace Enf.OcsFFT.App.Views
             {
                 // An empty file is still a new owner, not the old graph.
                 SetFileMeasurementWindow(null, -1);
+                _fileTraceNote = null;
+                _refDisplayNote = null; // ClearAll also detaches a previously drawn reference
+                UpdateTraceNotices();
                 _activeSampleRate = _loadedCapture.SampleRateHz;
                 _lastWindowT0 = 0;
                 _lastWindowSpanSeconds = 0;
@@ -10335,7 +10388,7 @@ namespace Enf.OcsFFT.App.Views
             _lastWindowT0 = t0;   // stage 4.9
             _lastWindowSpanSeconds = view.Length / fs;
             ScopeChart.SetXRange(t0, t0 + _lastWindowSpanSeconds);
-            ScopeChart.SetLineData(0, Transform(0, view), fs, t0, _profile.ScopeMaxPointsPerRender);
+            DrawFileWindowTrace(view, viewStart, fs, t0);
             SetFileMeasurementWindow(view, viewStart);   // retained-file index for later searches
             DrawReference();
             DrawMath();
@@ -11085,6 +11138,8 @@ namespace Enf.OcsFFT.App.Views
                 }
                 ScopeChart.SetXRange(0, (double)count / fs);
                 ScopeChart.SetParametricData(0, xs, Transform(0, view));
+                _fileTraceNote = "Sparse preview may bridge declared gaps or hide non-finite samples; use Go for a full-rate window.";
+                UpdateTraceNotices();
             }
 
             // The chart owns these sparse, possibly irregularly-spaced
@@ -11273,6 +11328,9 @@ namespace Enf.OcsFFT.App.Views
         {
             RetireFileViewJobs();
             _loadedCapture = null;
+            _fileTraceNote = null;
+            _refDisplayNote = null; // the previous file/reference lines have left the live view
+            UpdateTraceNotices();
             _loadedFileName = null;
             _loadedBigPath = null;
             _loadedBigCount = 0;
@@ -11529,7 +11587,7 @@ namespace Enf.OcsFFT.App.Views
             _lastWindowT0 = t0;   // stage 4.9
             _lastWindowSpanSeconds = view.Length / fs;
             ScopeChart.SetXRange(t0, t0 + _lastWindowSpanSeconds);
-            ScopeChart.SetLineData(0, Transform(0, view), fs, t0, _profile.ScopeMaxPointsPerRender);
+            DrawFileWindowTrace(view, start, fs, t0);
             SetFileMeasurementWindow(view, start);   // full-rate file window
             ConfigHint.Text = "File (deep): " + _loadedFileName
                 + "  ·  " + count.ToString("N0", CultureInfo.InvariantCulture)
@@ -11597,7 +11655,7 @@ namespace Enf.OcsFFT.App.Views
             _lastWindowT0 = t0;   // stage 4.9
             _lastWindowSpanSeconds = view.Length / fs;
             ScopeChart.SetXRange(t0, t0 + _lastWindowSpanSeconds);
-            ScopeChart.SetLineData(0, Transform(0, view), fs, t0, _profile.ScopeMaxPointsPerRender);
+            DrawFileWindowTrace(view, start, fs, t0);
 
             SetFileMeasurementWindow(view, start);
             DrawReference();
@@ -13446,6 +13504,8 @@ namespace Enf.OcsFFT.App.Views
                 _refIndices = null;
                 _refSeams = null;
                 _refTriggerNote = null;
+                _refDisplayNote = null;
+                UpdateTraceNotices();
                 _refFs = 0;
                 _refName = null;
                 RetireReferenceRead();
@@ -13537,6 +13597,8 @@ namespace Enf.OcsFFT.App.Views
                         _refIndices = null;
                         _refSeams = null;
                         _refTriggerNote = null;
+                        _refDisplayNote = null;
+                        UpdateTraceNotices();
                         _refFs = 0;
                         _refName = null;
                         RefButton.Content = "Ref…";
@@ -13549,6 +13611,7 @@ namespace Enf.OcsFFT.App.Views
                         _refIndices = indices;
                         _refSeams = null;   // sparse preview cannot be fed to a trigger
                         _refTriggerNote = null;
+                        _refDisplayNote = null;
                         _refFs = envelopeHeader.SampleRateHz;
                     }
                     else
@@ -13557,8 +13620,10 @@ namespace Enf.OcsFFT.App.Views
                         _refIndices = null;   // this reference is full-rate
                         _refSeams = refSeams;
                         _refTriggerNote = null;
+                        _refDisplayNote = null;
                         _refFs = loaded.SampleRateHz;
                     }
+                    UpdateTraceNotices();
                     _refName = System.IO.Path.GetFileName(refPath);
                     RefButton.Content = "Ref ×";
                     ConfigHint.Text = sparse
@@ -14954,6 +15019,8 @@ namespace Enf.OcsFFT.App.Views
         private void DrawReference()
         {
             _refTriggerNote = null;
+            _refDisplayNote = null;
+            UpdateTraceNotices();
             if (_refSamples == null || _refSamples.Length == 0)
             {
                 ScopeChart.ClearLine(4);
@@ -14980,10 +15047,13 @@ namespace Enf.OcsFFT.App.Views
                     ys[i] = (_refSamples[i] - offset) / scale;
                 }
                 ScopeChart.SetParametricData(4, xs, ys);
+                _refDisplayNote = "Sparse reference may bridge declared gaps or hide non-finite samples.";
+                UpdateTraceNotices();
                 return;
             }
 
             double[] view = _refSamples;
+            int viewStart = 0;
             double t0 = 0.0;
             if (ModeCombo.SelectedIndex == 1 && _refSamples.Length > 1)
             {
@@ -15023,6 +15093,7 @@ namespace Enf.OcsFFT.App.Views
                         var slice = new double[length];
                         Array.Copy(_refSamples, start, slice, 0, length);
                         view = slice;
+                        viewStart = (int)start;
                         t0 = -(t - start) / _refFs;
                     }
                 }
@@ -15047,7 +15118,25 @@ namespace Enf.OcsFFT.App.Views
             {
                 transformed[i] = (view[i] - position) / vdiv;
             }
-            ScopeChart.SetLineData(4, transformed, _refFs, t0, _profile.ScopeMaxPointsPerRender);
+            try
+            {
+                int[] viewSeams = CaptureTraceProjection.SliceSeams(_refSeams, _refSamples.Length, viewStart, view.Length);
+                if (viewSeams.Length == 0 && !CaptureTraceProjection.ContainsNonFinite(transformed))
+                    ScopeChart.SetLineData(4, transformed, _refFs, t0, _profile.ScopeMaxPointsPerRender);
+                else
+                {
+                    int hidden = ScopeChart.SetCaptureTraceData(4, transformed, _refFs, t0,
+                        _profile.ScopeMaxPointsPerRender, viewSeams);
+                    _refDisplayNote = "Reference Y-T: gap-aware preview; " + hidden.ToString(CultureInfo.InvariantCulture)
+                        + " coarse bucket(s) hidden; cursor/overview unavailable for this line.";
+                }
+            }
+            catch (Exception ex) when (ex is ArgumentException || ex is OverflowException)
+            {
+                ScopeChart.ClearLine(4);
+                _refDisplayNote = "Reference trace unavailable: " + ex.Message;
+            }
+            UpdateTraceNotices();
         }
 
         // ==================================================================
@@ -16162,6 +16251,7 @@ namespace Enf.OcsFFT.App.Views
                 _measurements[ch].Reset();
             }
             _loadedCapture = null;
+            _fileTraceNote = null;
             _loadedFileName = null;
             _loadedBigPath = null;
             _loadedBigCount = 0;
@@ -16172,6 +16262,8 @@ namespace Enf.OcsFFT.App.Views
             _refIndices = null;
             _refSeams = null;
             _refTriggerNote = null;
+            _refDisplayNote = null;
+            UpdateTraceNotices();
             _refFs = 0;
             _refName = null;
             if (RefButton != null) { RefButton.Content = "Ref…"; RefButton.IsEnabled = true; }
