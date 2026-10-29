@@ -1,0 +1,82 @@
+// Compile-only fake framework and generated XAML fields. This is NOT WPF.
+using System;
+using System.Collections.Generic;
+namespace System.Windows
+{
+    public class RoutedEventArgs : EventArgs { }
+    public class SizeChangedEventArgs : RoutedEventArgs { }
+    public delegate void RoutedEventHandler(object sender, RoutedEventArgs e);
+    public class Window { }
+    public struct Point { public Point(double x, double y) { } }
+}
+namespace System.Windows.Media
+{
+    public struct Color { public static Color FromRgb(byte r, byte g, byte b) { return new Color(); } }
+    public class SolidColorBrush { public SolidColorBrush(Color color) { } public void Freeze() { } }
+}
+namespace System.Windows.Controls
+{
+    public class TextChangedEventArgs : System.Windows.RoutedEventArgs { }
+    public delegate void TextChangedEventHandler(object sender, TextChangedEventArgs e);
+    public class TextBox { public string Text; }
+    public class TextBlock { public string Text; public double FontSize; public System.Windows.Media.SolidColorBrush Foreground; }
+    public class CheckBox { public bool? IsChecked; }
+    public class ComboBox { public int SelectedIndex; }
+    public class ItemCollection { public void Clear() { } public void Add(object value) { } }
+    public class ListView { public readonly ItemCollection Items = new ItemCollection(); }
+    public class Canvas
+    {
+        public double ActualWidth, ActualHeight;
+        public readonly ItemCollection Children = new ItemCollection();
+        public static void SetLeft(object obj, double value) { }
+        public static void SetTop(object obj, double value) { }
+    }
+}
+namespace System.Windows.Shapes
+{
+    public class Ellipse { public double Width, Height, StrokeThickness; public System.Windows.Media.SolidColorBrush Stroke; }
+    public class Line { public double X1, X2, Y1, Y2, StrokeThickness; public System.Windows.Media.SolidColorBrush Stroke; }
+    public class Polyline
+    {
+        public double StrokeThickness; public System.Windows.Media.SolidColorBrush Stroke;
+        public readonly List<System.Windows.Point> Points = new List<System.Windows.Point>();
+    }
+}
+namespace Microsoft.Win32
+{
+    public class OpenFileDialog
+    {
+        public string Title, Filter, FileName;
+        public bool? ShowDialog(object owner) { return false; }
+    }
+}
+namespace Enf.OcsFFT.App.Views
+{
+    public partial class PowerAnalyzerWindow
+    {
+        private readonly System.Windows.Controls.TextBox ShuntBox = new System.Windows.Controls.TextBox(),
+            ThdLimitBox = new System.Windows.Controls.TextBox(), SwitchOnFirstBox = new System.Windows.Controls.TextBox(),
+            SwitchOnLastBox = new System.Windows.Controls.TextBox(), SwitchOffFirstBox = new System.Windows.Controls.TextBox(),
+            SwitchOffLastBox = new System.Windows.Controls.TextBox(), SwitchFrequencyBox = new System.Windows.Controls.TextBox();
+        private readonly System.Windows.Controls.CheckBox AssumeAlignedCheck = new System.Windows.Controls.CheckBox();
+        private readonly System.Windows.Controls.ComboBox LimitCombo = new System.Windows.Controls.ComboBox();
+        private readonly System.Windows.Controls.Canvas PhasorCanvas = new System.Windows.Controls.Canvas();
+        private readonly System.Windows.Controls.ListView HarmonicsList = new System.Windows.Controls.ListView();
+        private readonly System.Windows.Controls.TextBlock VrmsValue = new System.Windows.Controls.TextBlock(),
+            IrmsValue = new System.Windows.Controls.TextBlock(), PValue = new System.Windows.Controls.TextBlock(),
+            SValue = new System.Windows.Controls.TextBlock(), QValue = new System.Windows.Controls.TextBlock(),
+            PfValue = new System.Windows.Controls.TextBlock(), DpfValue = new System.Windows.Controls.TextBlock(),
+            PhiValue = new System.Windows.Controls.TextBlock(), ThdVValue = new System.Windows.Controls.TextBlock(),
+            ThdIValue = new System.Windows.Controls.TextBlock(), F0Value = new System.Windows.Controls.TextBlock(),
+            BlockValue = new System.Windows.Controls.TextBlock(), PhasorCaption = new System.Windows.Controls.TextBlock(),
+            GateText = new System.Windows.Controls.TextBlock(), StatusText = new System.Windows.Controls.TextBlock(),
+            SwitchingResultText = new System.Windows.Controls.TextBlock();
+        private void InitializeComponent()
+        {
+            System.Windows.Controls.TextChangedEventHandler analysis = OnAnalysisInputChanged;
+            System.Windows.Controls.TextChangedEventHandler switching = OnSwitchingInputChanged;
+            System.Windows.RoutedEventHandler action = OnSwitchingAnalyze;
+            GC.KeepAlive(analysis); GC.KeepAlive(switching); GC.KeepAlive(action);
+        }
+    }
+}

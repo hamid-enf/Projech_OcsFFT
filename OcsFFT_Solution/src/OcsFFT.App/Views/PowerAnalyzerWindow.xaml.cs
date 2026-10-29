@@ -131,8 +131,80 @@ namespace Enf.OcsFFT.App.Views
             SetStatus("Settings changed — Analyze again. Capture alignment remains unverified.", WarnBrush);
         }
 
+        private void OnSwitchingAnalyze(object sender, RoutedEventArgs e)
+        {
+            ClearSwitchingResult();
+            if (_voltageCapture == null || _currentCapture == null)
+            {
+                SwitchingResultText.Text = "INVALID — load both V and I files first.";
+                SwitchingResultText.Foreground = FailBrush;
+                return;
+            }
+            try
+            {
+                var on = new SwitchingSampleWindow(ParseSampleIndex(SwitchOnFirstBox.Text, "ON first"),
+                    ParseSampleIndex(SwitchOnLastBox.Text, "ON last"));
+                var off = new SwitchingSampleWindow(ParseSampleIndex(SwitchOffFirstBox.Text, "OFF first"),
+                    ParseSampleIndex(SwitchOffLastBox.Text, "OFF last"));
+                double frequency = PowerCaptureGuard.ParseOptionalPositive(SwitchFrequencyBox.Text, "Repetition frequency");
+                SwitchingPairResult result = SwitchingPowerAnalysis.AnalyzeCapturesAssumingAligned(
+                    _voltageCapture, _currentCapture, ShuntBox.Text, AssumeAlignedCheck.IsChecked == true,
+                    on, off, frequency == 0.0 ? (double?)null : frequency);
+                var text = new System.Text.StringBuilder();
+                text.Append("CONDITIONAL — signed sampled-power trapezoids: ON [")
+                    .Append(on.FirstIndex).Append("..").Append(on.LastIndex).Append("] ")
+                    .Append(FormatSwitchingValue(result.OnWindow.SignedEnergyJoules)).Append(" J; OFF [")
+                    .Append(off.FirstIndex).Append("..").Append(off.LastIndex).Append("] ")
+                    .Append(FormatSwitchingValue(result.OffWindow.SignedEnergyJoules)).Append(" J; sum ")
+                    .Append(FormatSwitchingValue(result.SumSignedEnergyJoules)).Append(" J.");
+                if (result.EstimatedRepeatedPowerWatts.HasValue)
+                    text.Append(" Repeated-event estimate ").Append(FormatSwitchingValue(result.EstimatedRepeatedPowerWatts.Value))
+                        .Append(" W: assumes these two events once per cycle at ")
+                        .Append(FormatSwitchingValue(result.AssumedFrequencyHz.Value)).Append(" Hz; excludes conduction and other losses.");
+                if (result.OnWindow.HasNegativeSampledPower || result.OffWindow.HasNegativeSampledPower)
+                    text.Append(" Negative sampled power is retained, not clamped.");
+                if (result.ContainsInterruptedPrefix) text.Append(" Interrupted stored prefix.");
+                if (result.LegacyProvenanceAssumed) text.Append(" Legacy RAW assumed.");
+                text.Append(" User-selected labels and boundaries are not verified or standard-defined; alignment, probe deskew, units, calibration and continuity remain unverified.");
+                SwitchingResultText.Text = text.ToString();
+                SwitchingResultText.Foreground = WarnBrush;
+            }
+            catch (Exception ex)
+            {
+                SwitchingResultText.Text = "INVALID — " + ex.Message + " No switching-window result is displayed.";
+                SwitchingResultText.Foreground = FailBrush;
+            }
+        }
+
+        private static int ParseSampleIndex(string text, string field)
+        {
+            int value;
+            if (!int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out value) || value < 0)
+                throw new ArgumentException(field + " must be a nonnegative whole sample index.");
+            return value;
+        }
+
+        private static string FormatSwitchingValue(double value)
+        {
+            return value.ToString("G6", CultureInfo.InvariantCulture);
+        }
+
+        private void OnSwitchingInputChanged(object sender, RoutedEventArgs e)
+        {
+            if (!_viewReady || SwitchingResultText == null) return;
+            ClearSwitchingResult();
+        }
+
+        private void ClearSwitchingResult()
+        {
+            if (SwitchingResultText == null) return;
+            SwitchingResultText.Text = "No current switching-window result.";
+            SwitchingResultText.Foreground = WarnBrush;
+        }
+
         private void ClearResult()
         {
+            ClearSwitchingResult();
             _metrics = null;
             foreach (TextBlock value in new[] { VrmsValue, IrmsValue, PValue, SValue, QValue,
                 PfValue, DpfValue, PhiValue, ThdVValue, ThdIValue, F0Value, BlockValue })

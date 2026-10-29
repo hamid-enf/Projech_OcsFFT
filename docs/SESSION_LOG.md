@@ -8,7 +8,9 @@
 
 ## Current status (read this first — updated 2026-10-29)
 
-**POWER-P11..P15، پنج راند جاری (۲۰۲۶-۱۰-۲۹):** محافظ فایل و شنت IoT، بازه/میانگین segment و ایمنی عددی، مدل باتری، مقایسهٔ صرفاً میانگین state با پوشش صریح، و پاک‌سازی/برچسب UI اصلاح شدند. آزمون همان راندها به‌ترتیب **20/0، 72/0، 72/0، 22/0 و 32/0** (Core یا handler استخراجی با کنترل ساختگی)، بخش توان **113/0** با 176 مورد skipped، oracle پروفایل **750/750** و باتری **500/500**، جهش رفتاری منتخب **18/18 Core و 18/18 پنجره** و static **33/33** است؛ نه Windows/WPF، برد، کالیبراسیون یا full self-test. PASS مقایسه حکم dwell یا توان کل نیست؛ سقف ۲۰۰٬۰۰۰ segment سقف RAM فایل نیست. کارت جاری [`TEST_QUEUE.md`](TEST_QUEUE.md)، جزئیات [`POWER_PROFILER_FILE_NUMERIC_SAFETY_2026-10-29.md`](POWER_PROFILER_FILE_NUMERIC_SAFETY_2026-10-29.md). حدود **۲۵ تا ۳۰ راند دیگر** شامل آزمون و پذیرش تخمین زده می‌شود؛ قطعی نیست. switching-power، Pyramid، کارایی MSO و سایر فازهای ۱–۴ و پذیرش بازند؛ SciChart محفوظ، فاز ۵ آغاز نشده و SPI پرسرعت واگذار است.
+**POWER-P16..P20، پنج راند جاری (۲۰۲۶-۱۰-۲۹):** انتگرال توان امضادار در دو پنجرهٔ دستی شامل دو انتها، ترتیب آزاد و بدون هم‌پوشانی، تخمین تکرار صرفاً فرضی، محافظ فایل/شنت و UI مشروط با پاک‌سازی خروجی اضافه شد. آزمون مصنوعی به‌ترتیب **22/0، 38/0، 19/0، 20/0 و 30/0** (آخرین مورد handler با کنترل ساختگی)، بخش توان **123/0** و 176 مورد skipped؛ oracle کسری **2000/2000**، جهش رفتاری منتخب **18/18 Core و 13/13 پنجره** و static **25/25**. هم‌ترازی، deskew، کالیبراسیون، پیوستگی و رویداد یا مرز استاندارد ثابت نشده‌اند؛ این DPT یا loss گواهی‌شده نیست. کارت جاری [`TEST_QUEUE.md`](TEST_QUEUE.md)، جزئیات [`POWER_SWITCHING_WINDOWS_2026-10-29.md`](POWER_SWITCHING_WINDOWS_2026-10-29.md). حدود **۲۳ تا ۳۰ راند دیگر** شامل آزمون و پذیرش باقی است؛ برآورد قطعی نیست و SPI پرسرعت واگذار در آن نیست. قابلیت‌های باقی‌ماندهٔ توان، اتصال/seam و مصرف حافظهٔ Pyramid، کارایی واقعی MSO، Windows/WPF/full self-test و برد/firmware/metrology بازند. فازهای ۱–۴ پذیرفته نشده‌اند؛ SciChart محفوظ است و فاز ۵ آغاز نشده است.
+
+**POWER-P11..P15، پنج راند تاریخی (۲۰۲۶-۱۰-۲۹):** محافظ فایل و شنت IoT، بازه/میانگین segment و ایمنی عددی، مدل باتری، مقایسهٔ صرفاً میانگین state با پوشش صریح، و پاک‌سازی/برچسب UI اصلاح شدند. آزمون همان راندها به‌ترتیب **20/0، 72/0، 72/0، 22/0 و 32/0** (Core یا handler استخراجی با کنترل ساختگی)، بخش توان **113/0** با 176 مورد skipped، oracle پروفایل **750/750** و باتری **500/500**، جهش رفتاری منتخب **18/18 Core و 18/18 پنجره** و static **33/33** است؛ نه Windows/WPF، برد، کالیبراسیون یا full self-test. PASS مقایسه حکم dwell یا توان کل نیست؛ سقف ۲۰۰٬۰۰۰ segment سقف RAM فایل نیست. کارت آن زمان [`TEST_QUEUE.md`](TEST_QUEUE.md)، جزئیات [`POWER_PROFILER_FILE_NUMERIC_SAFETY_2026-10-29.md`](POWER_PROFILER_FILE_NUMERIC_SAFETY_2026-10-29.md). در آن زمان حدود **۲۵ تا ۳۰ راند دیگر** شامل آزمون و پذیرش تخمین زده می‌شد؛ قطعی نبود. switching-power، Pyramid، کارایی MSO و سایر فازهای ۱–۴ و پذیرش بازند؛ SciChart محفوظ، فاز ۵ آغاز نشده و SPI پرسرعت واگذار است.
 
 **Historical batch POWER-P6..P10 (2026-10-29):** guarded DC efficiency arithmetic, explicit phase-A reference and dominant-sequence uncertainty, whole-set file checks with an acknowledged alignment assumption, conditional output and stale-result clearing. Synthetic Core **260/0**, extracted fake-window **27/0**, power section **103/0** with 176 other cases skipped; independent oracle **200/200**, selected behavioral mutants **27/27** and static mutants **27/27**. None is Windows/WPF, hardware, physical sync, calibration or IEC evidence. Test card at that time [`TEST_QUEUE.md`](TEST_QUEUE.md), details [`POWER_POLYPHASE_FILE_INTEGRITY_2026-10-29.md`](POWER_POLYPHASE_FILE_INTEGRITY_2026-10-29.md). At that time approximately **28–33 further rounds** remained, including validation and acceptance; this estimate can change. `PowerProfilerWindow`, other consumers, pyramid, switching power, MSO performance, Phases 1–4 and their acceptance remain open. Preserve SciChart and the H-only board / 16-line software distinction; Phase 5 has not started and high-rate SPI is delegated.
 
@@ -9496,3 +9498,46 @@ The old profiler accepted a gapped synthetic file and malformed shunt, retained 
 Local synthetic checks by round were **20/0, 72/0, 72/0, 22/0, 32/0** in three runs; power section **113/0** with 176 other cases skipped. Independent Fraction oracles **750/750 profiles (58,020 numbers)** and **500/500 battery models (1,000 numbers)**; selected behavioral mutants **18/18 Core and 18/18 fake window**, static mutants **33/33**. Non-WPF net472 compilation and complete code-behind with fake WPF types are compile-only. There is no actual Windows/WPF, board, calibration or full-self-test result. The 200,000-segment guard does not bound capture memory or UI responsiveness. Current Windows card and limitations: [`TEST_QUEUE.md`](TEST_QUEUE.md), [`POWER_PROFILER_FILE_NUMERIC_SAFETY_2026-10-29.md`](POWER_PROFILER_FILE_NUMERIC_SAFETY_2026-10-29.md). Approximately **25–30 further rounds** including validation/acceptance remain, not counting delegated high-rate SPI; the estimate is uncertain. Phases 1–4 remain open, SciChart stays and phase 5 has not started.
 
 The final complete static CLI passed **492/492**, exit 0, with 2,063 tracked/untracked files byte-identical before and after (fingerprint `d9f69c2e93dc9b2a9147cb07f81186d15c5bab982d6b8df4e15e55fb8627f71d`). Only this evidence was added to the profiler report and session log afterward; no source or tests changed. An earlier run was deliberately stopped after R174.11 did not recognize `_viewReady` as an init guard. Two explicit late-control null guards were added; under an artificial violated-readiness scenario their assertions failed before the fix, passed afterward, and the selected behavioral/static removal mutants were caught. This is defense-in-depth, not evidence of an actual WPF crash or an actual WPF test.
+
+## Session — 2026-10-29 — POWER-P16..P20 explicit switching windows
+
+Five related rounds added explicit inclusive sample windows, a guarded signed
+sampled-power trapezoid, order-independent nonoverlapping labelled windows and
+an optional once-per-cycle estimate, whole-file/ledger/shunt guards, and a
+conditional UI with invalidation. Beforeward no switching API existed; the
+8-sample synthetic example reproduced 28 J for `N/fs × mean(P)` versus 24.5 J
+for the inclusive-endpoint trapezoid. This is not an observed board defect.
+
+Local synthetic checks were **22/0, 38/0, 19/0, 20/0, 30/0** (the last uses
+extracted handlers and fake controls); the power section was **123/0** with
+176 other cases skipped. Independent Fraction oracle **2000/2000**, 19,620
+numeric comparisons, max scaled error `4.29e-16`; selected behavioral mutants
+**18/18 Core, 13/13 fake UI** and static **25/25**. The UI mutation harness
+first failed compilation because its helper was omitted; a corrected baseline
+and rerun passed. A static mutation exposed a weak duration text check, which
+was strengthened before the passing run. Prior P1/P6/P11 regression groups
+passed. Roslyn/net472 and complete code-behind with fake WPF were compile-only.
+
+The optional `--make-fixtures` leaves two synthetic files in a uniquely named
+system-temp directory for a separate WPF interaction check, and verifies them
+before printing their paths. No Windows/WPF, hardware, physical sync, deskew,
+calibration or full-self-test result has been reported; manual boundaries and
+frequency assumptions do not constitute standardized DPT or certified loss.
+See the current card [`TEST_QUEUE.md`](TEST_QUEUE.md) and detail
+[`POWER_SWITCHING_WINDOWS_2026-10-29.md`](POWER_SWITCHING_WINDOWS_2026-10-29.md).
+Approximately **23–30 further rounds** including tests and acceptance remain,
+not a fixed count and not including delegated high-rate SPI; its eventual
+result may still block acceptance. Pyramid/seams/memory, MSO performance,
+remaining power/metrology and broader Phase 1–4 gates are open. Keep SciChart
+and the H-only board profile / 16-line software distinction; Phase 5 has not
+started.
+
+The final complete static CLI passed **493/493** (exit 0), with 2,074
+tracked/untracked files byte-identical before and after (fingerprint
+`e077eaac6334fd303ceb0344375dd5e792e039a92900115f0100b96a6562e432`).
+An earlier static run was deliberately stopped after 27 checks to clarify a
+synthetic test label; only the final full run is counted. Afterward only the
+result notes and a documentation-only menu-path correction (`View`, verified
+in MainWindow XAML) were made; no source/test code changed. Checkout verifier
+`CURRENT`, Python SDK **29/29**, firmware host **271/271** normal and sanitized, FFTA **27/27** per host backend and port stub **187/187**
+normal and sanitized passed. These are not Windows/WPF, ARM flash or board tests.

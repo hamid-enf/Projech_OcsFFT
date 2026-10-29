@@ -43603,6 +43603,91 @@ CHECKS.append(("Power profiler file, numeric, comparison coverage and result inv
                check_profiler_file_safety_and_coverage))
 
 
+def check_switching_window_safety_and_coverage():
+    """Selected manual switching-window wiring only, not WPF or metrology."""
+    import importlib.util
+    import xml.etree.ElementTree as ET
+    problems = []
+    try:
+        def load(path, name):
+            spec = importlib.util.spec_from_file_location(name, path)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            return module
+        extract = load(os.path.join(ROOT, "tools", "CaptureGapProbe", "check_scope_stub.py"),
+                       "switching_static_extract").extract_method
+        fixture = load(os.path.join(ROOT, "tools", "PowerCaptureProbe", "check_window_fixture.py"),
+                       "switching_static_fixture")
+        def text(*parts):
+            return read_text(os.path.join(*parts)).decode("utf-8-sig")
+        def ordered(body, *tokens):
+            positions = [body.find(token) for token in tokens]
+            return min(positions) >= 0 and positions == sorted(positions)
+        src = os.path.join(SOLUTION, "src")
+        core = text(src, "OcsFFT.Core", "Power", "SwitchingPowerAnalysis.cs")
+        ui = text(src, "OcsFFT.App", "Views", "PowerAnalyzerWindow.xaml.cs")
+        runner = text(ROOT, "tools", "SwitchingPowerProbe", "Program.cs")
+        ctor = extract(core, "public SwitchingSampleWindow(")
+        if not ordered(ctor, "firstIndex < 0", "lastIndex <= firstIndex", "throw new ArgumentException"):
+            problems.append("window endpoints must be nonnegative and include a nonzero interval")
+        captures = extract(core, "public static SwitchingPairResult AnalyzeCapturesAssumingAligned(")
+        if not ordered(captures, "PowerCaptureGuard.ValidateAlignedSet(alignmentAssumed, voltage, current)",
+                       "PowerCaptureGuard.ParseOptionalPositive(shuntText", "AnalyzeChecked(",
+                       "voltage.Interrupted || current.Interrupted", "voltage.Provenance == null || current.Provenance == null"):
+            problems.append("capture analysis must validate the entire paired set and carry interruption/provenance")
+        pair = extract(core, "private static SwitchingPairResult AnalyzeChecked(")
+        if not ordered(pair, "ValidatePair(", "ValidateWindow(onWindow", "ValidateWindow(offWindow",
+                       "onWindow.FirstIndex < offWindow.LastIndex", "offWindow.FirstIndex < onWindow.LastIndex",
+                       "throw new ArgumentException", "assumedFrequencyHz.HasValue", "IntegrateChecked(",
+                       "PowerProfiler.CheckedSum(", "PowerProfiler.CheckedProduct("):
+            problems.append("paired windows must forbid overlap, validate frequency and check event sum/estimate")
+        integrate = extract(core, "private static SwitchingWindowResult IntegrateChecked(")
+        for token in ('PowerProfiler.CheckedProduct(window.LastIndex - window.FirstIndex, dt, "window duration")',
+                      "i <= window.LastIndex",
+                      "PowerProfiler.CheckedQuotient(amps, shunt", "PowerProfiler.CheckedProduct(voltage, amps",
+                      "power < 0.0", "i == window.FirstIndex || i == window.LastIndex ? 0.5 : 1.0",
+                      "AddCompensated(ref sum, ref correction, term)", "PowerProfiler.CheckedSum(sum, correction",
+                      "PowerProfiler.CheckedProduct(weightedPower, dt", "HasNegativeSampledPower = negative"):
+            if token not in integrate: problems.append("selected-window trapezoid safety missing: " + token)
+        analyze = extract(ui, "private void OnSwitchingAnalyze(")
+        if not ordered(analyze, "ClearSwitchingResult();", "ParseSampleIndex(SwitchOnFirstBox.Text",
+                       "ParseSampleIndex(SwitchOffLastBox.Text", "ParseOptionalPositive(SwitchFrequencyBox.Text",
+                       "SwitchingPowerAnalysis.AnalyzeCapturesAssumingAligned(", "ShuntBox.Text",
+                       "AssumeAlignedCheck.IsChecked == true", "CONDITIONAL", "once per cycle",
+                       "excludes conduction", "not verified", "catch (Exception ex)") or not ordered(
+                       analyze[analyze.find("catch (Exception ex)"):], "catch (Exception ex)", "INVALID"):
+            problems.append("UI must re-read settings, require acknowledgement, disclose limits and clear on error")
+        changed = extract(ui, "private void OnSwitchingInputChanged(")
+        if not ordered(changed, "if (!_viewReady || SwitchingResultText == null) return;", "ClearSwitchingResult();"):
+            problems.append("switching inputs must invalidate output without touching unfinished controls")
+        if "ClearSwitchingResult();" not in extract(ui, "private void ClearResult("):
+            problems.append("AC input/load changes must also invalidate switching output")
+        xaml = os.path.join(src, "OcsFFT.App", "Views", "PowerAnalyzerWindow.xaml")
+        elements = list(ET.parse(xaml).getroot().iter())
+        xname = "{http://schemas.microsoft.com/winfx/2006/xaml}Name"
+        controls = {e.attrib[xname]: e for e in elements if xname in e.attrib}
+        for name in ("SwitchOnFirstBox", "SwitchOnLastBox", "SwitchOffFirstBox", "SwitchOffLastBox", "SwitchFrequencyBox"):
+            if name not in controls or controls[name].get("TextChanged") != "OnSwitchingInputChanged":
+                problems.append("switching input event is missing: " + name)
+        if not any(e.get("Click") == "OnSwitchingAnalyze" for e in elements):
+            problems.append("the explicit integration action is not wired")
+        if "POWER-P16..P20 PASS" not in runner or any(t not in runner for t in
+            ("p16 < 22", "p17 < 38", "p18 < 19", "p19 < 20", "p20 < 30", "self.Passed < 123")):
+            problems.append("focused runner must actually require each selected Core and fake-window group")
+        recorded = text(ROOT, "tools", "PowerCaptureProbe", "WindowChecks.generated.cs")
+        if recorded != fixture.generated_source():
+            problems.append("power fake-window fixture must match current handlers and template")
+        selftest = text(src, "OcsFFT.Core", "SelfTest", "SelfTest.cs")
+        if "SwitchingPowerTests.Run" not in selftest:
+            problems.append("switching Core pins must remain registered in the Power self-test section")
+    except Exception as ex:
+        problems.append("switching safety static check failed: %r" % ex)
+    return problems
+
+
+CHECKS.append(("Manual switching-window assumptions, integration and result invalidation (static only)",
+               check_switching_window_safety_and_coverage))
+
 
 def main():
     failed = 0

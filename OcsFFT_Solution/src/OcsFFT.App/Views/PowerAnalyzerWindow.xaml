@@ -42,6 +42,26 @@
         <TextBlock x:Name="StatusText" DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,8"
                    Text="Load voltage and current files, then acknowledge the unverified alignment assumption." />
 
+        <Expander DockPanel.Dock="Bottom" Header="Manual switching-window energy (experimental)" Margin="0,6,0,0">
+            <StackPanel Margin="4">
+                <TextBlock TextWrapping="Wrap" FontSize="10.5" Foreground="{DynamicResource Brush.TextDim}"
+                           Text="Uses the loaded V/I files and alignment acknowledgement above. Enter zero-based, inclusive sample indices; no edges are detected. Probe deskew, calibration, physical continuity and the selected event labels are not verified." />
+                <WrapPanel Margin="0,4,0,0">
+                    <TextBlock Text="ON first / last:" VerticalAlignment="Center" />
+                    <TextBox x:Name="SwitchOnFirstBox" Width="56" Margin="4,0,2,0" TextChanged="OnSwitchingInputChanged" />
+                    <TextBox x:Name="SwitchOnLastBox" Width="56" Margin="2,0,10,0" TextChanged="OnSwitchingInputChanged" />
+                    <TextBlock Text="OFF first / last:" VerticalAlignment="Center" />
+                    <TextBox x:Name="SwitchOffFirstBox" Width="56" Margin="4,0,2,0" TextChanged="OnSwitchingInputChanged" />
+                    <TextBox x:Name="SwitchOffLastBox" Width="56" Margin="2,0,10,0" TextChanged="OnSwitchingInputChanged" />
+                    <TextBlock Text="assumed repetition (Hz, optional):" VerticalAlignment="Center" />
+                    <TextBox x:Name="SwitchFrequencyBox" Width="72" Margin="4,0,8,0" TextChanged="OnSwitchingInputChanged" />
+                    <Button Content="Integrate windows" Click="OnSwitchingAnalyze" MinWidth="104" />
+                </WrapPanel>
+                <TextBlock x:Name="SwitchingResultText" Text="No current switching-window result." TextWrapping="Wrap"
+                           FontFamily="Consolas" FontSize="10.5" Margin="0,4,0,0" />
+            </StackPanel>
+        </Expander>
+
         <!-- ======================= Main ======================= -->
         <Grid>
             <Grid.ColumnDefinitions>

@@ -13,8 +13,10 @@ HERE = Path(__file__).resolve().parent
 SIGNATURES = (
     "private void OnLoadVoltage(", "private void OnLoadCurrent(",
     "private CaptureData LoadCapture(", "private void OnAnalyze(",
-    "private void OnAnalysisInputChanged(", "private void ClearResult(",
-    "private void RenderMetrics(", "private void FillHarmonics(",
+    "private void OnAnalysisInputChanged(", "private void OnSwitchingAnalyze(",
+    "private static int ParseSampleIndex(", "private static string FormatSwitchingValue(",
+    "private void OnSwitchingInputChanged(", "private void ClearSwitchingResult(",
+    "private void ClearResult(", "private void RenderMetrics(", "private void FillHarmonics(",
     "private double ThdLimit(", "private static string FormatValue(",
     "private void SetStatus(", "private sealed class HarmonicRow",
 )
