@@ -44097,6 +44097,76 @@ CHECKS.append(("Declared-file-seam trigger, zone and scan ownership (static only
                check_file_trigger_seam_wiring))
 
 
+
+def check_zone_trigger_integrity_wiring():
+    """Selected code and test wiring, not a runtime/Windows/hardware proof."""
+    import importlib.util
+    problems = []
+    try:
+        spec = importlib.util.spec_from_file_location("zone_extract", os.path.join(
+            ROOT, "tools", "CaptureGapProbe", "check_scope_stub.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        def read(*parts): return read_text(os.path.join(*parts)).decode("utf-8-sig")
+        def method(text, signature):
+            return "".join(ch for _kind, ch in scan_csharp(module.extract_method(text, signature)))
+        def ordered(body, *tokens):
+            positions = [body.find(token) for token in tokens]
+            return min(positions) >= 0 and positions == sorted(positions)
+        src = os.path.join(SOLUTION, "src", "OcsFFT.Core")
+        combo = read(src, "Signals", "TriggerCombo.cs")
+        rules = read(src, "Signals", "WaveformRules.cs")
+        bounds = method(combo, "private static void WindowBounds(")
+        if (not ordered(bounds, "if (kMin > i1)", "else if (kMin < i0)",
+                        "if (kMax < i0)", "else if (kMax > i1)")
+                or "double.IsInfinity(kMin)" in bounds or "double.IsInfinity(kMax)" in bounds):
+            problems.append("zone clipping must preserve the sign of overflow on both sides")
+        direct = method(combo, "public static bool Qualifies(")
+        if not ordered(direct, "ValidateGate(", "ValidateZones(", "ValidateCondition(",
+                       "WindowBounds(", "double.IsNaN(value)", "double.IsInfinity(value)",
+                       "zone.MinValue <= value"):
+            problems.append("single-candidate zone validation must guard observed samples")
+        first = method(combo, "public static WaveformMatch FindFirst(")
+        if (not ordered(first, "ValidateZones(", "ValidateCondition(", "ValidateGate(",
+                        "double.IsNaN(samples[k])", "double.IsInfinity(samples[k])",
+                        "WaveformRules.Evaluate(", "WindowBounds(")
+                or "prefix[kEnd - i0 + 1] - prefix[kStart - i0] > 0" not in first):
+            problems.append("zone search must validate the gate before rule evaluation and use prefix queries")
+        stream_validate = method(combo, "private static void ValidateRule(WaveformRule rule)")
+        array_validate = method(rules, "private static void Validate(double[] samples")
+        for name, validate in (("stream", stream_validate), ("array", array_validate)):
+            switch = validate[validate.find("switch (rule.Kind)"):]
+            if not ordered(switch, "switch (rule.Kind)", "case WaveformRuleKind.Edge:",
+                           "default:", "throw new ArgumentOutOfRangeException("):
+                problems.append(name + " rule validation must reject unknown families")
+        evaluate = method(rules, "internal static List<WaveformMatch> Evaluate(")
+        if "count >= long.MaxValue ? long.MaxValue : (long)Math.Round(count)" not in evaluate:
+            problems.append("array timeouts must saturate before the Int64 cast")
+        tests = read(src, "SelfTest", "ZoneTriggerSafetyTests.cs")
+        registry = read(src, "SelfTest", "SelfTest.cs")
+        runner = read(ROOT, "tools", "ZoneTriggerProbe", "Program.cs")
+        oracle = read(ROOT, "tools", "ZoneTriggerProbe", "compare_oracle.py")
+        if any("TRIG-Z%d:" % i not in tests for i in range(38, 46)):
+            problems.append("all eight zone/rule regression groups must remain present")
+        if "ZoneTriggerSafetyTests.Run" not in registry:
+            problems.append("zone/rule tests must remain registered in the real Core self-test")
+        if any(x not in runner for x in ("pins < 49", "result.Failed != 0", "!allGroups",
+                                          "required = { 5, 5, 9, 3, 6, 7, 6, 8 }",
+                                          "groupCounts[group] >= required[group]", "groupFailures[group] == 0",
+                                          "TRIG-Z38..Z45 PASS")):
+            problems.append("the focused runner must enforce every group, all pins and the whole section result")
+        if any(x not in oracle for x in ("def inside_zone(", "def rising_edges(",
+                                          "--oracle-stdin", "ZONE_ORACLE PASS")):
+            problems.append("the independent sample-membership oracle and real Core adapter must remain wired")
+    except Exception as ex:
+        problems.append("zone trigger wiring check failed: %r" % ex)
+    return problems
+
+
+CHECKS.append(("Zone trigger and timeout regression wiring (static only)",
+               check_zone_trigger_integrity_wiring))
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

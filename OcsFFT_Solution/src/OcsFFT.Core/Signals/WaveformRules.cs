@@ -222,7 +222,11 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     List<Crossing> all = AllCrossings(samples, i0, i1,
                         rule.Level, rule.Hysteresis);
-                    long limit = (long)Math.Round(rule.MinSeconds * sampleRateHz);
+                    // A valid timeout can exceed Int64 or be unbounded.
+                    // Saturate before casting, as the stream path does;
+                    // casting infinity/out-of-range directly can invent a hit.
+                    double count = rule.MinSeconds * sampleRateHz;
+                    long limit = count >= long.MaxValue ? long.MaxValue : (long)Math.Round(count);
                     int previous = i0;
                     for (int c = 0; c <= all.Count; c++)
                     {
@@ -591,6 +595,10 @@ namespace Enf.OcsFFT.Core.Signals
                         throw new ArgumentException("n must be >= 1 (got " + rule.NthEdge + ").");
                     }
                     break;
+                case WaveformRuleKind.Edge:
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException("rule", "unknown waveform rule kind.");
             }
         }
     }

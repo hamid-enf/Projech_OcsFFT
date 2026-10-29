@@ -216,6 +216,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Measurements (E1.4)", MeasurementTests.Run);
             RunCase("Waveform rules — trigger & search (E4.7)", WaveformRulesTests.Run);
             RunCase("Scope triggers - streams, combo & zones (E4.7)", ScopeTriggerTests.Run);
+            RunCase("Zone trigger edge-case integrity (TRIG-Z38..Z45)", ZoneTriggerSafetyTests.Run);
             RunCase("Search & Mark - events on the timeline (E4.7)", SearchAndMarkTests.Run);
             RunCase("The mixed-signal view - one timebase (E4.7)", MixedSignalTests.Run);
             RunCase("The measurement suite - thresholds, histograms, logging (E4.7)", MeasurementSuiteTests.Run);

@@ -31,6 +31,23 @@ DEFAULT_ROOT = os.path.dirname(HERE)
 
 # (round, what the marker proves, path, needle that must be PRESENT, needle that must be ABSENT)
 MARKERS = [
+    ("TRIG-Z38..Z39", "both zone paths share signed-overflow window clipping",
+     "OcsFFT_Solution/src/OcsFFT.Core/Signals/TriggerCombo.cs",
+     "private static void WindowBounds(", "double.IsInfinity(kMin)"),
+    ("TRIG-Z40..Z43", "zone search validates inputs and the whole observed gate",
+     "OcsFFT_Solution/src/OcsFFT.Core/Signals/TriggerCombo.cs",
+     "non-finite sample inside the trigger gate.", None),
+    ("TRIG-Z44-array", "array waveform rules refuse unknown families",
+     "OcsFFT_Solution/src/OcsFFT.Core/Signals/WaveformRules.cs",
+     "unknown waveform rule kind.", None),
+    ("TRIG-Z44-stream", "stream waveform rules refuse unknown families",
+     "OcsFFT_Solution/src/OcsFFT.Core/Signals/TriggerCombo.cs",
+     "unknown waveform rule kind.", None),
+    ("TRIG-Z45", "array timeout counts saturate before the Int64 cast",
+     "OcsFFT_Solution/src/OcsFFT.Core/Signals/WaveformRules.cs",
+     "count >= long.MaxValue ? long.MaxValue : (long)Math.Round(count)", None),
+    ("TRIG-Z38..Z45", "the focused zone and waveform runner is present",
+     "tools/ZoneTriggerProbe/Program.cs", "TRIG-Z38..Z45 PASS", None),
     ("CAP-D31", "declared file seams reset trigger state before the next sample",
      "OcsFFT_Solution/src/OcsFFT.Core/Signals/SegmentedTrigger.cs",
      "_inner.Reset();\n                _segmentStart = index;", None),

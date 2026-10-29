@@ -354,20 +354,13 @@ def qualifies_bruteforce(samples, fs, zones, condition, cand, i0, i1):
     for zone in zones:
         kmin = cand + zone[0] * fs
         kmax = cand + zone[1] * fs
-        if math.isinf(kmin) or kmin > i1:
-            kstart = i1 + 1
-        elif kmin < i0:
-            kstart = i0
-        else:
-            kstart = math.ceil(kmin - 1e-9)
-        if math.isinf(kmax) or kmax < i0:
-            kend = i0 - 1
-        elif kmax > i1:
-            kend = i1
-        else:
-            kend = math.floor(kmax + 1e-9)
-        inter = any(zone[2] <= samples[k] <= zone[3]
-                    for k in range(kstart, kend + 1))
+        # Independent membership test: do not copy the prefix path's
+        # integer clamping. Preserve the historical strict gate clipping
+        # before applying the 1e-9 boundary tolerance.
+        inter = (kmin <= i1 and kmax >= i0 and any(
+            kmin - 1e-9 <= k <= kmax + 1e-9
+            and zone[2] <= samples[k] <= zone[3]
+            for k in range(i0, i1 + 1)))
         if condition == "enter" and not inter:
             return False
         if condition == "notenter" and inter:
@@ -389,13 +382,13 @@ def find_first_prefix(samples, fs, rule_matches, zones, condition, i0, i1):
                 continue
             kmin = cand + zone[0] * fs
             kmax = cand + zone[1] * fs
-            if math.isinf(kmin) or kmin > i1:
+            if kmin > i1:
                 kstart = i1 + 1
             elif kmin < i0:
                 kstart = i0
             else:
                 kstart = math.ceil(kmin - 1e-9)
-            if math.isinf(kmax) or kmax < i0:
+            if kmax < i0:
                 kend = i0 - 1
             elif kmax > i1:
                 kend = i1
@@ -443,6 +436,25 @@ def check_zone(failures):
                                 "from the brute force (%r vs %r)"
                                 % (trial, condition, want, got))
                 return
+    # Finite seconds x finite rate can overflow in either direction.
+    # Pin the actual answers as well as comparing the two algorithms.
+    x = [-1.0, 1.0, 1.0, -1.0, 1.0]
+    for z, want_enter, want_not in [
+        ((-1e308, 1e308, 0.5, 1.5), 1, None),
+        ((-1e308, 0.0, 0.5, 1.5), 1, None),
+        ((0.0, 1e308, 0.5, 1.5), 1, None),
+        ((-1e308, -1e307, 0.5, 1.5), None, 1),
+        ((1e307, 1e308, 0.5, 1.5), None, 1),
+    ]:
+        for condition, expected in (("enter", want_enter), ("notenter", want_not)):
+            direct = next((c for c in (1, 4) if qualifies_bruteforce(
+                x, 10.0, [z], condition, c, 0, 4)), None)
+            indexed = find_first_prefix(x, 10.0, [1, 4], [z], condition, 0, 4)
+            if direct != expected or indexed != expected:
+                failures.append("zone signed-overflow fixture %r (%s): "
+                                "expected %r, direct %r, prefix %r"
+                                % (z, condition, expected, direct, indexed))
+
     # the cost law: 200 candidates x a 2000-sample zone, 3 zones
     n = 2100
     samples = [rng.uniform(-1, 1) for _ in range(n)]
@@ -475,7 +487,7 @@ def main():
           "runt fire stamps at its closing LowLevel crossing; a wiggle "
           "inside the band never fires), and the zone FindFirst rides the "
           "per-zone prefix counts (the verdicts EXACTLY the brute-force "
-          "loop's over 50 randomized trials x 2 conditions, at a tenth of "
+          "loop's over 50 randomized trials x 2 conditions plus signed-overflow goldens, at a tenth of "
           "the brute-force work on the cost fixture)")
     print("RESULT: PASS")
     return 0

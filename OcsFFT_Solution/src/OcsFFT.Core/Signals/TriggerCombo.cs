@@ -687,6 +687,10 @@ namespace Enf.OcsFFT.Core.Signals
                         throw new ArgumentException("n must be >= 1.");
                     }
                     break;
+                case WaveformRuleKind.Edge:
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException("rule", "unknown waveform rule kind.");
             }
         }
     }
@@ -823,16 +827,23 @@ namespace Enf.OcsFFT.Core.Signals
     /// </summary>
     public static class ZoneTrigger
     {
-        /// <summary>
-        /// Does the candidate qualify? The zone [Start..End] seconds after
-        /// the candidate is judged over the samples that lie inside BOTH
-        /// the zone and the gate - a zone clipped by the gate is judged on
-        /// its visible part, never a guess about samples that are not
-        /// there. MustEnter: every zone intersected; MustNotEnter: none.
-        /// </summary>
-        public static bool Qualifies(double[] samples, double sampleRateHz,
-            IList<MaskSegment> zones, ZoneCondition condition,
-            int candidateIndex, int i0, int i1)
+        // Bounds are finite before multiplication, but seconds * sampleRate
+        // can overflow. Ordered comparisons preserve the sign of infinity:
+        // negative overflow clips left and positive overflow clips right.
+        private static void WindowBounds(MaskSegment zone, int candidateIndex,
+            double sampleRateHz, int i0, int i1, out int kStart, out int kEnd)
+        {
+            double kMin = candidateIndex + zone.StartSeconds * sampleRateHz;
+            double kMax = candidateIndex + zone.EndSeconds * sampleRateHz;
+            if (kMin > i1) kStart = i1 + 1;
+            else if (kMin < i0) kStart = i0;
+            else kStart = (int)Math.Ceiling(kMin - 1e-9);
+            if (kMax < i0) kEnd = i0 - 1;
+            else if (kMax > i1) kEnd = i1;
+            else kEnd = (int)Math.Floor(kMax + 1e-9);
+        }
+
+        private static void ValidateGate(double[] samples, double sampleRateHz, int i0, int i1)
         {
             if (samples == null || samples.Length == 0)
             {
@@ -843,6 +854,24 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 throw new ArgumentException("the sample rate must be > 0.");
             }
+            if (i0 < 0 || i1 >= samples.Length || i0 > i1)
+            {
+                throw new ArgumentOutOfRangeException("i0/i1",
+                    "the gate must be 0 <= i0 <= i1 < length (got " + i0 + ".." + i1
+                    + " of " + samples.Length + ").");
+            }
+        }
+
+        private static void ValidateCondition(ZoneCondition condition)
+        {
+            if (condition != ZoneCondition.MustEnter && condition != ZoneCondition.MustNotEnter)
+            {
+                throw new ArgumentOutOfRangeException("condition", "unknown zone condition.");
+            }
+        }
+
+        private static void ValidateZones(IList<MaskSegment> zones)
+        {
             if (zones == null || zones.Count == 0)
             {
                 throw new ArgumentException("at least one zone is required.");
@@ -873,12 +902,25 @@ namespace Enf.OcsFFT.Core.Signals
                         + " must have max >= min.");
                 }
             }
-            if (i0 < 0 || i1 >= samples.Length || i0 > i1)
-            {
-                throw new ArgumentOutOfRangeException("i0/i1",
-                    "the gate must be 0 <= i0 <= i1 < length (got " + i0 + ".." + i1
-                    + " of " + samples.Length + ").");
-            }
+        }
+
+        /// <summary>
+        /// Does the candidate qualify? The zone [Start..End] seconds after
+        /// the candidate is judged over the samples that lie inside BOTH
+        /// the zone and the gate - a zone clipped by the gate is judged on
+        /// its visible part, never a guess about samples that are not
+        /// there. MustEnter: every zone intersected; MustNotEnter: none.
+        /// A non-finite sample encountered while deciding a zone is refused;
+        /// the on-demand scan can stop once its verdict is known, so it does
+        /// not certify unobserved samples elsewhere in the gate or zone.
+        /// </summary>
+        public static bool Qualifies(double[] samples, double sampleRateHz,
+            IList<MaskSegment> zones, ZoneCondition condition,
+            int candidateIndex, int i0, int i1)
+        {
+            ValidateGate(samples, sampleRateHz, i0, i1);
+            ValidateZones(zones);
+            ValidateCondition(condition);
             if (candidateIndex < i0 || candidateIndex > i1)
             {
                 throw new ArgumentOutOfRangeException("candidateIndex",
@@ -892,20 +934,18 @@ namespace Enf.OcsFFT.Core.Signals
                 // 1e-9 tolerance absorbs double noise so a sample exactly
                 // ON a zone boundary belongs to the zone (the WaveformMask
                 // both-ends-inclusive convention).
-                double kMin = candidateIndex + zone.StartSeconds * sampleRateHz;
-                double kMax = candidateIndex + zone.EndSeconds * sampleRateHz;
                 int kStart;
                 int kEnd;
-                if (double.IsInfinity(kMin) || kMin > i1) kStart = i1 + 1;
-                else if (kMin < i0) kStart = i0;
-                else kStart = (int)Math.Ceiling(kMin - 1e-9);
-                if (double.IsInfinity(kMax) || kMax < i0) kEnd = i0 - 1;
-                else if (kMax > i1) kEnd = i1;
-                else kEnd = (int)Math.Floor(kMax + 1e-9);
+                WindowBounds(zone, candidateIndex, sampleRateHz, i0, i1, out kStart, out kEnd);
                 bool intersected = false;
                 for (int k = kStart; k <= kEnd && !intersected; k++)
                 {
-                    if (zone.MinValue <= samples[k] && samples[k] <= zone.MaxValue)
+                    double value = samples[k];
+                    if (double.IsNaN(value) || double.IsInfinity(value))
+                    {
+                        throw new ArgumentException("non-finite sample inside the observed zone.", "samples");
+                    }
+                    if (zone.MinValue <= value && value <= zone.MaxValue)
                     {
                         intersected = true;
                     }
@@ -927,6 +967,8 @@ namespace Enf.OcsFFT.Core.Signals
         /// null. Candidates come from the engine WITHOUT the public FindAll
         /// cap (the 4096 cap is a public memory guarantee; this composition
         /// returns the first qualifier and so needs no cap of its own).
+        /// This composition refuses non-finite samples anywhere in the
+        /// requested gate before evaluating the waveform rule.
         /// </summary>
         public static WaveformMatch FindFirst(double[] samples, double sampleRateHz,
             WaveformRule rule, IList<MaskSegment> zones, ZoneCondition condition,
@@ -936,9 +978,18 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 throw new ArgumentNullException("rule");
             }
-            if (zones == null || zones.Count == 0)
+            ValidateZones(zones);
+            ValidateCondition(condition);
+            ValidateGate(samples, sampleRateHz, i0, i1);
+            // The rule evaluator can depend on every sample in the gate.
+            // Reject corrupt data before it can carry state across a gap or
+            // hide behind an early no-candidate result.
+            for (int k = i0; k <= i1; k++)
             {
-                throw new ArgumentException("at least one zone is required.");
+                if (double.IsNaN(samples[k]) || double.IsInfinity(samples[k]))
+                {
+                    throw new ArgumentException("non-finite sample inside the trigger gate.", "samples");
+                }
             }
             List<WaveformMatch> candidates = WaveformRules.Evaluate(
                 samples, sampleRateHz, rule, i0, i1);
@@ -951,8 +1002,8 @@ namespace Enf.OcsFFT.Core.Signals
             // > 0). The verdicts are EXACTLY the brute-force loop's (the
             // same clamped windows, the same both-ends-inclusive band) —
             // the mirror pins the equivalence over randomized fixtures.
-            // Qualifies stays public and unchanged (the single-candidate
-            // honesty path).
+            // Qualifies remains the single-candidate, on-demand path;
+            // FindFirst validates the whole gate once before rule evaluation.
             int gate = i1 - i0 + 1;
             var prefix = new int[gate + 1];
             var alive = new bool[candidates.Count];
@@ -969,16 +1020,9 @@ namespace Enf.OcsFFT.Core.Signals
                 {
                     if (!alive[ci]) continue;
                     int candidateIndex = candidates[ci].SampleIndex;
-                    double kMin = candidateIndex + zone.StartSeconds * sampleRateHz;
-                    double kMax = candidateIndex + zone.EndSeconds * sampleRateHz;
                     int kStart;
                     int kEnd;
-                    if (double.IsInfinity(kMin) || kMin > i1) kStart = i1 + 1;
-                    else if (kMin < i0) kStart = i0;
-                    else kStart = (int)Math.Ceiling(kMin - 1e-9);
-                    if (double.IsInfinity(kMax) || kMax < i0) kEnd = i0 - 1;
-                    else if (kMax > i1) kEnd = i1;
-                    else kEnd = (int)Math.Floor(kMax + 1e-9);
+                    WindowBounds(zone, candidateIndex, sampleRateHz, i0, i1, out kStart, out kEnd);
                     bool intersected = kStart <= kEnd
                         && prefix[kEnd - i0 + 1] - prefix[kStart - i0] > 0;
                     if (condition == ZoneCondition.MustEnter && !intersected) alive[ci] = false;
