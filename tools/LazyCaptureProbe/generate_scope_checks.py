@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Generate/verify fake controls around actual Scope handlers; not WPF.
+
+--write refreshes the checked-in synthetic fixture. --verify fails if the
+fixture no longer corresponds to the source methods and template.
+"""
+from pathlib import Path
+import argparse
+import sys
+
+ROOT = Path(__file__).resolve().parents[2]
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / "tools" / "CaptureGapProbe"))
+from check_scope_stub import extract_method  # shared balanced C# extractor
+
+METHODS = {
+    "%HOLES%": "private static string RecordingHolesSentence(",
+    "%FILE_WINDOW%": "private void SetFileMeasurementWindow(double[] view, long retainedStart)",
+    "%DISPLAY_LOADED%": "private void DisplayLoadedCapture()",
+    "%DRAW_ZOOM%": "private void DrawZoom()",
+    "%AUTO_SET%": "private void OnAutoSet(object sender, RoutedEventArgs e)",
+    "%OPEN%": "private void OnOpenCapture(object sender, RoutedEventArgs e)",
+    "%RETIRE_SCAN%": "private void RetireLazyScan()",
+    "%RETIRE_FILE%": "private void RetireFileViewJobs()",
+    "%BEGIN_LIVE%": "private void BeginLiveView()",
+    "%START_ENVELOPE%": "private void StartDeepEnvelope(double fs, long count)",
+    "%DISPLAY_LAZY%": "private void DisplayLazyCapture()",
+    "%FILE_EXPORT_REFUSAL%": "private string FileExportRefusal(long fileCount, long start, int length)",
+    "%COLLECT_EXPORT%": "private double[][] CollectExportChannels(out string[] names, out double fs,",
+    "%DEEP_MEASURE%": "private void OnDeepMeasure(object sender, RoutedEventArgs e)",
+    "%GO_SAMPLE%": "private void OnGoSample(object sender, RoutedEventArgs e)",
+    "%APPLY_TRIGGER_WINDOW%": "private bool ApplyLazyTriggerWindow(long t, double fs, long count)",
+    "%DRAW_REFERENCE%": "private void DrawReference()",
+    "%OPEN_REFERENCE%": "private void OnReferenceFile(object sender, RoutedEventArgs e)",
+    "%CLEAR%": "private void OnClear(object sender, RoutedEventArgs e)",
+}
+
+
+def generate():
+    source = (ROOT / "OcsFFT_Solution/src/OcsFFT.App/Views/OscilloscopeWindow.xaml.cs").read_text(encoding="utf-8-sig")
+    text = (HERE / "ScopeChecks.template").read_text(encoding="utf-8")
+    for marker, signature in METHODS.items():
+        if text.count(marker) != 1:
+            raise ValueError("expected one template marker: " + marker)
+        method = extract_method(source, signature)
+        if marker == "%DISPLAY_LAZY%":
+            method = method.replace("private void DisplayLazyCapture()", "private void ActualDisplayLazyCapture()", 1)
+        text = text.replace(marker, method)
+    return "// GENERATED: run generate_scope_checks.py --write; synthetic, NOT WPF.\n" + text
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--write", action="store_true")
+    parser.add_argument("--verify", action="store_true")
+    args = parser.parse_args()
+    if args.write == args.verify:
+        parser.error("choose exactly one of --write or --verify")
+    output = HERE / "ScopeChecks.generated.cs"
+    generated = generate()
+    if args.write:
+        output.write_text(generated, encoding="utf-8", newline="\n")
+        print("Wrote", output.relative_to(ROOT))
+        return 0
+    if not output.is_file() or output.read_text(encoding="utf-8") != generated:
+        print("Scope synthetic fixture is stale; run generate_scope_checks.py --write", file=sys.stderr)
+        return 1
+    print("Scope synthetic fixture matches source and template")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

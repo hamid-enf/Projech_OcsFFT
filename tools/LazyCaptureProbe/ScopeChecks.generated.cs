@@ -1,0 +1,2154 @@
+// GENERATED: run generate_scope_checks.py --write; synthetic, NOT WPF.
+// Synthetic stand-ins, NOT WPF. The marked methods are copied from
+// OscilloscopeWindow by generate_scope_checks.py; all UI/dispatcher types here
+// are test doubles. A single-threaded queued dispatcher controls delivery.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Threading;
+using Enf.OcsFFT.Core;
+using Enf.OcsFFT.Core.Capture;
+using Enf.OcsFFT.Core.Signals;
+
+namespace LazyCaptureProbe
+{
+    public sealed class RoutedEventArgs : EventArgs { }
+    public sealed class FakeText { public string Text = ""; }
+    public sealed class FakeButton { public object Content; public bool IsEnabled = true; }
+    public sealed class FakeCheck { public bool? IsChecked; }
+    public sealed class FakeSlider { public double Value; }
+    public sealed class FakeProfile { public int ScopeMaxPointsPerRender = 2; }
+    public sealed class FakeCombo { public int SelectedIndex; }
+    public sealed class FakeList { public object ItemsSource; }
+    public sealed class FakeRing
+    {
+        private double[] _values = new double[0];
+        public int Count { get { return _values.Length; } }
+        public double[] ToArray() { return (double[])_values.Clone(); }
+        public void Set(params double[] values) { _values = values; }
+        public int CopyTail(double[] dest)
+        {
+            int n = Math.Min(dest.Length, _values.Length);
+            Array.Copy(_values, _values.Length - n, dest, 0, n);
+            return n;
+        }
+        public void CopyTail(double[] dest, int skipTail, int count)
+        { Array.Copy(_values, _values.Length - skipTail - count, dest, 0, count); }
+    }
+    public sealed class FakeChart
+    {
+        public int Draws, Clears, LineDraws;
+        public double[] LastX, LastY, LastLine;
+        public double LastLineT0, LastLineFs, XStart, XEnd;
+        public void ClearAll() { Clears++; LastX = LastY = LastLine = null; }
+        public void ClearLine(int line) { } // Clearing a reference must not erase the fake CH1 state.
+        public void SetXRange(double start, double end) { XStart = start; XEnd = end; }
+        public void SetParametricData(int line, double[] x, double[] y) { Draws++; LastX = x; LastY = y; }
+        public void SetLineData(int line, double[] samples, double rate, double t0, int budget)
+        { LineDraws++; LastLine = samples; LastLineFs = rate; LastLineT0 = t0; }
+    }
+    public sealed class FakeMeasurement
+    {
+        public int Count;
+        public void Reset() { Count = 0; }
+        public void Add(double[] data) { Count += data.Length; }
+    }
+    public sealed class FakeDispatcher
+    {
+        private readonly Queue<Action> _queue = new Queue<Action>();
+        private readonly AutoResetEvent _ready = new AutoResetEvent(false);
+        public void BeginInvoke(Action action) { lock (_queue) _queue.Enqueue(action); _ready.Set(); }
+        public bool TryTake(out Action action)
+        {
+            for (;;)
+            {
+                lock (_queue)
+                {
+                    if (_queue.Count > 0) { action = _queue.Dequeue(); return true; }
+                }
+                if (!_ready.WaitOne(10000)) { action = null; return false; }
+            }
+        }
+        public Action Take()
+        {
+            Action action;
+            if (!TryTake(out action)) throw new TimeoutException("Synthetic dispatcher did not receive a callback.");
+            return action;
+        }
+    }
+}
+
+namespace Microsoft.Win32
+{
+    public sealed class OpenFileDialog
+    {
+        public static string NextFile;
+        public static bool Accept = true;
+        public string Filter;
+        public string FileName;
+        public bool? ShowDialog(object owner) { FileName = NextFile; return Accept; }
+    }
+}
+
+namespace LazyCaptureProbe
+{
+    internal sealed class FakeScope
+    {
+        private const long BigFileLazySamples = 4000000;
+        internal readonly FakeDispatcher Dispatcher = new FakeDispatcher();
+        internal readonly FakeProfile _profile = new FakeProfile();
+        internal readonly FakeText ConfigHint = new FakeText();
+        internal readonly FakeButton RefButton = new FakeButton();
+        internal double[] _refSamples; internal long[] _refIndices;
+        internal double _refFs; internal string _refName; internal int _refReadGeneration, TriggerBuilds;
+        private void ResetDisplayBuffers() { }
+        private double VdivOf(int ch) { return 1; }
+        private double PositionOf(int ch) { return 0; }
+        internal readonly FakeText GoSampleBox = new FakeText();
+        internal readonly FakeText DeepMeasureSummary = new FakeText();
+        internal readonly FakeList DeepMeasureList = new FakeList();
+        internal readonly FakeCombo DeepChannelCombo = new FakeCombo();
+        internal readonly FakeRing[] _deepBuffer = { new FakeRing(), new FakeRing() };
+        internal long[] _deepFedTotalR65;
+        internal Queue<long>[] _deepSeamsR65;
+        internal DeepMeasureResult LastDeepResult;
+        internal string LastDeepSource;
+        internal int LastDeepSamples, LastDeepChannel;
+        internal readonly FakeCombo ModeCombo = new FakeCombo();
+        internal readonly FakeChart ScopeChart = new FakeChart();
+        internal readonly FakeChart ScopeZoomChart = new FakeChart();
+        internal readonly FakeCheck[] _enable = { new FakeCheck(), new FakeCheck() };
+        internal readonly FakeSlider[] _vdiv = { new FakeSlider(), new FakeSlider() };
+        internal readonly FakeSlider[] _position = { new FakeSlider(), new FakeSlider() };
+        internal readonly FakeCheck CursorsVerticalCheck = new FakeCheck();
+        internal static readonly double[] VdivValues = { 1, 10, 100, 1000 };
+        internal double[] _statsTail = new double[4096], _zoomScratch;
+        internal bool _zoomOn, _cursorOffsetsValid;
+        internal double _lastWindowSpanSeconds, _cursorOffsetA, _cursorOffsetB;
+        internal readonly FakeMeasurement[] _measurements = { new FakeMeasurement(), new FakeMeasurement() };
+        internal readonly double[][] _deepWindow = new double[2][];
+        internal readonly double[][] _frozenRecord = new double[2][];
+        internal bool _deepWindowFullRate, _triggerMode;
+        internal long _deepWindowFileStart = -1;
+        internal double _activeSampleRate, _lastWindowT0;
+        internal string _lastTriggerStatus;
+        internal bool IsLoaded = true;
+        internal bool _running, _lazyDisplayFailed, SimulateRemovalDuringOpen, SimulateScanOnDisplay;
+        internal bool GoControlsVisible = true;
+        internal int GraticuleCount;
+        internal CaptureData _loadedCapture;
+        internal string _loadedBigPath;
+        internal long _loadedBigCount;
+        internal string _loadedFileName;
+        internal int _lazyScanGeneration;
+        internal CancellationTokenSource _lazyScanCts;
+        internal string _lazyScanRunPath, _lazyScanRunFingerprint, _lazyScanPath, _lazyScanFingerprint;
+        internal long _lazyScanRunCount, _lazyScanCount, _lazyScanHit;
+        internal int _deepEnvGeneration, _deepEnvRunMaxPoints, _deepEnvMaxPoints, _deepEnvStride, _deepEnvFailMaxPoints;
+        internal string _deepEnvRunPath, _deepEnvPath, _deepEnvFailPath, _deepEnvFailMessage;
+        internal double[] _deepEnvValues;
+        internal long[] _deepEnvIndices;
+        internal int _deepGeneration;
+        internal int RedrawCount;
+        internal long FakeWindowSamples = 4;
+        internal double[] MathInput;
+        private bool IsLazyFileCapture { get { return _loadedBigPath != null && _loadedCapture != null && _loadedCapture.Samples == null; } }
+        private void Stop(string reason) { _running = false; }
+        private void ShowGoControls(bool visible) { GoControlsVisible = visible; }
+        private void DisplayLazyCapture()
+        {
+            RedrawCount++;
+            if (SimulateRemovalDuringOpen) File.Delete(_loadedBigPath); // after ReadHeader, before preview
+            ActualDisplayLazyCapture();
+        }
+        private IStreamTrigger BuildFileTrigger(double fs, ref string error) { TriggerBuilds++; return null; }
+        private int FirstEnabledChannel()
+        {
+            for (int ch = 0; ch < _enable.Length; ch++) if (_enable[ch].IsChecked == true) return ch;
+            return -1;
+        }
+        private void ApplyGraticule() { GraticuleCount++; }
+        private void UpdateStatus() { }
+        private void UpdateCursorReadout() { }
+        private void DrawMath() { MathInput = _deepWindow[0]; }
+        private long WindowSamples(double rate) { return FakeWindowSamples; }
+        private static string FormatRate(double value) { return value.ToString(CultureInfo.InvariantCulture); }
+        private static double[] Transform(int channel, double[] values) { return values; }
+        private string FileTriggerFingerprint() { return "fake"; }
+        private void StartLazyTriggerScan(string fingerprint, double rate, long count)
+        {
+            if (!SimulateScanOnDisplay) return;
+            RetireLazyScan();
+            _lazyScanRunPath = _loadedBigPath; _lazyScanRunCount = count;
+            _lazyScanRunFingerprint = fingerprint; _lazyScanCts = new CancellationTokenSource();
+        }
+        private string LazyScanNote(bool cache, bool running) { return ""; }
+        private string alignedStatus(bool running) { return "fake status"; }
+        private double MeasurementRateHz() { return _activeSampleRate; }
+        private void ShowDeepResult(DeepMeasureResult result, int channel, string source, int samples)
+        {
+            LastDeepResult = result; LastDeepChannel = channel; LastDeepSource = source; LastDeepSamples = samples;
+        }
+
+        private static string RecordingHolesSentence(CaptureGap[] gaps, long totalMissing, bool truncated)
+        {
+            if (gaps == null || gaps.Length == 0)
+            {
+                if (!truncated && totalMissing == 0) return "";
+                return " Gap ledger incomplete — " + totalMissing.ToString("N0", CultureInfo.InvariantCulture)
+                    + (totalMissing == 1 ? " sample" : " samples")
+                    + " reported missing; no gap positions retained" + (truncated ? "; ledger truncated." : ".");
+            }
+            string sentence = " Recorded with "
+                + gaps.Length.ToString("N0", CultureInfo.InvariantCulture)
+                + (truncated ? "+" : "")
+                + " hole" + (gaps.Length == 1 && !truncated ? "" : "s") + " — "
+                + totalMissing.ToString("N0", CultureInfo.InvariantCulture)
+                + " sample" + (totalMissing == 1 ? "" : "s") + " missing (marked in the header";
+            if (truncated)
+            {
+                sentence += "; first " + gaps.Length.ToString("N0", CultureInfo.InvariantCulture)
+                    + " marked, ledger truncated, totals exact";
+            }
+            return sentence + ").";
+        }
+        private void SetFileMeasurementWindow(double[] view, long retainedStart)
+        {
+            for (int ch = 0; ch < _deepWindow.Length; ch++)
+            {
+                _deepWindow[ch] = null;
+                _frozenRecord[ch] = null;
+            }
+            _deepWindow[0] = view;
+            _deepWindowFullRate = view != null && view.Length > 0;
+            _deepWindowFileStart = _deepWindowFullRate ? retainedStart : -1;
+            for (int ch = 0; ch < _measurements.Length; ch++) _measurements[ch].Reset();
+            if (_deepWindowFullRate) _measurements[0].Add(view);
+        }
+        private void DisplayLoadedCapture()
+        {
+            if (_loadedCapture == null) return;
+            if (IsLazyFileCapture)
+            {
+                DisplayLazyCapture();
+                if (!_lazyDisplayFailed) ShowGoControls(true);
+                return;
+            }
+            if (_loadedCapture.Samples == null || _loadedCapture.Samples.Length == 0)
+            {
+                // An empty file is still a new owner, not the old graph.
+                SetFileMeasurementWindow(null, -1);
+                _activeSampleRate = _loadedCapture.SampleRateHz;
+                _lastWindowT0 = 0;
+                _lastWindowSpanSeconds = 0;
+                _triggerMode = true;
+                ScopeChart.ClearAll();
+                if (ScopeZoomChart != null) ScopeZoomChart.ClearAll();
+                ShowGoControls(false);
+                ConfigHint.Text = "File: " + _loadedFileName + " — no samples.";
+                _lastTriggerStatus = "FILE empty";
+                UpdateStatus();
+                UpdateCursorReadout();
+                DrawMath();
+                return;
+            }
+            ShowGoControls(true);
+
+            double[] samples = _loadedCapture.Samples;
+            double fs = _loadedCapture.SampleRateHz;
+            _activeSampleRate = fs;
+
+            // In Triggered mode, align the view on the first edge found in
+            // the FILE with the current trigger settings.
+            double[] view = samples;
+            int pre = 0;
+            bool aligned = false;
+            if (ModeCombo.SelectedIndex == 1 && samples.Length > 1)
+            {
+                // Replay the file through the stateful trigger (settings
+                // parsed from the boxes; identical semantics to the live
+                // path — edge uses EdgeStreamTrigger, proven equal to
+                // EdgeTrigger.Find by the self-test).
+                string parseError = null;
+                int t = -1;
+                IStreamTrigger fileTrigger = BuildFileTrigger(fs, ref parseError);
+                if (fileTrigger != null && parseError == null)
+                {
+                    for (int i = 0; i < samples.Length && t < 0; i++)
+                    {
+                        // R182: use the REPORTED position - the delayed-
+                        // candidate triggers (HF reject, video) fire at the
+                        // crossing/line START, not at the confirming sample
+                        long hit = fileTrigger.Feed(i, samples[i]);
+                        if (hit >= 0) t = (int)Math.Max(0, hit);
+                    }
+                }
+                if (t >= 0)
+                {
+                    long window = WindowSamples(fs);
+                    int wPre = (int)(window / 2);
+                    int start = Math.Max(0, t - wPre);
+                    int length = (int)Math.Min(samples.Length - start, window);
+                    if (length >= 2)
+                    {
+                        view = new double[length];
+                        Array.Copy(samples, start, view, 0, length);
+                        pre = t - start;
+                        aligned = true;
+                    }
+                }
+            }
+
+            _triggerMode = true; // static view semantics (fixed X window)
+            ApplyGraticule();
+            ScopeChart.ClearAll();
+            double t0 = -pre / fs;
+            _lastWindowT0 = t0;   // stage 4.9
+            _lastWindowSpanSeconds = view.Length / fs;
+            ScopeChart.SetXRange(t0, t0 + _lastWindowSpanSeconds);
+            ScopeChart.SetLineData(0, Transform(0, view), fs, t0, _profile.ScopeMaxPointsPerRender);
+            SetFileMeasurementWindow(view, -1);   // install this file before drawing Math
+            DrawReference();
+            DrawMath();
+
+            ConfigHint.Text = "File: " + _loadedFileName
+                + "  ·  " + samples.Length.ToString("N0", CultureInfo.InvariantCulture)
+                + " samples @ " + FormatRate(fs) + "S/s"
+                + "  ·  " + _loadedCapture.SourceType
+                + (aligned ? "  ·  trigger-aligned view" : "  ·  full capture (decimated)");
+            _lastTriggerStatus = aligned ? "FILE TRIGGER-ALIGNED" : "FILE full view";
+            UpdateStatus();
+            UpdateCursorReadout();   // stage 4.4: fresh window under the cursors
+            if (_zoomOn) DrawZoom();
+        }
+        private void DrawZoom()
+        {
+            int ch = FirstEnabledChannel();
+            bool fileOwner = !_running && _loadedCapture != null;
+            if (ch < 0 || _activeSampleRate <= 0
+                || (fileOwner && (ch != 0 || (IsLazyFileCapture && !_deepWindowFullRate))))
+            {
+                // A file is CH1 only; neither its sparse preview nor a
+                // previous run's other channel can supply a zoom window.
+                ScopeZoomChart.ClearAll();
+                return;
+            }
+            // R261 (the «دیگه کار نمی‌کنن درسته» report on Zoom A–B): the
+            // zoom used to read ONLY the rolling deep buffer — in TRIGGERED
+            // mode (and on a stopped scope) the panel opened EMPTY, so the
+            // button "stopped working". The zoom now follows DeepMeasure's
+            // data law: the loaded file, the last triggered window, or the
+            // rolling buffer.
+            double fs = _activeSampleRate;
+            double[] data = null;   // the flat source (file / triggered window)
+            int count = 0;
+            var ring = _deepBuffer != null ? _deepBuffer[ch] : null;
+            bool fromRing = false;
+            if (fileOwner && _loadedCapture.Samples != null && _loadedCapture.Samples.Length > 32)
+            {
+                data = _loadedCapture.Samples;
+                count = data.Length;
+                fs = _loadedCapture.SampleRateHz;
+            }
+            else if (_triggerMode && _deepWindow[ch] != null && _deepWindow[ch].Length > 32)
+            {
+                data = _deepWindow[ch];   // the current window (post front-end, R260)
+                count = data.Length;
+            }
+            else if (!fileOwner && ring != null && ring.Count > 32)
+            {
+                fromRing = true;
+                count = ring.Count;
+                // R19/V2 S7-01: the deep ring holds the ACQUIRED (reshaped)
+                // stream — HighRes halves it, Average/Envelope reshape it —
+                // so its grid is MeasurementRateHz() (the acquired stream's
+                // own clock), not the wire rate. The file branch above
+                // carries the file's header; the triggered-window branch
+                // keeps the wire rate (those windows ride the RAW grid —
+                // the R282as law).
+                fs = MeasurementRateHz();
+            }
+            else
+            {
+                ScopeZoomChart.ClearAll();
+                return;
+            }
+            int span;
+            int fromEnd;
+            if (CursorsVerticalCheck != null && CursorsVerticalCheck.IsChecked == true && _cursorOffsetsValid)
+            {
+                double older = Math.Max(_cursorOffsetA, _cursorOffsetB);
+                double newer = Math.Min(_cursorOffsetA, _cursorOffsetB);
+                span = (int)Math.Round((older - newer) * fs);
+                fromEnd = (int)Math.Round(older * fs);
+            }
+            else
+            {
+                span = Math.Max(32, count / 8);
+                fromEnd = count / 2 + span / 2;
+            }
+            if (span < 2) { ScopeZoomChart.ClearAll(); return; }
+            if (fromEnd > count) fromEnd = count;
+            if (fromEnd < span) span = fromEnd;
+            if (span < 2) { ScopeZoomChart.ClearAll(); return; }
+            if (_zoomScratch == null || _zoomScratch.Length != span) _zoomScratch = new double[span];
+            int start = count - fromEnd;
+            if (fromRing)
+            {
+                // R25/V2 S5-04: the bulk tail copy — R257's primitive (ONE
+                // lock, two memcpys, no per-sample modulo) instead of span
+                // locking-indexer reads. The window [start, start+span)
+                // ENDS (fromEnd - span) samples before the newest, which
+                // is exactly CopyTail's skipTail. The old loop took the
+                // ring's gate per sample: 125k locks per tick at the
+                // default span (~7.5M locks/s on the UI thread at 60 fps).
+                ring.CopyTail(_zoomScratch, fromEnd - span, span);
+            }
+            else
+            {
+                Array.Copy(data, start, _zoomScratch, 0, span);
+            }
+            double[] view = Transform(ch, _zoomScratch);
+            ScopeZoomChart.SetLineData(0, view, fs, 0, 250000);   // FULL rate — no decimation
+        }
+        private void OnAutoSet(object sender, RoutedEventArgs e)
+        {
+            if (!_running && IsLazyFileCapture && !_deepWindowFullRate)
+            {
+                ConfigHint.Text = "Auto-set: choose Go to sample for a full-rate file window; the sparse preview is not a measurement window.";
+                return;
+            }
+            bool any = false;
+            bool sawData = false;
+            bool scaleFallback = false;
+            int rescued = 0;
+            int rescaled = 0;
+            for (int ch = 0; ch < _enable.Length; ch++)
+            {
+                if (_enable[ch].IsChecked != true) continue;
+
+                // Freshest RAW data (pre-transform domain = the V/div + Position
+                // domain): the last window if one exists, else the rolling tail.
+                // R126 (AS-01): the levels are ROBUST now — TopBase's
+                // two levels (finite-only since R125), not the raw
+                // extremes. The old min/max let one spike own the
+                // rescue arithmetic and blow the scale up; a true DC
+                // still reads top == base (span 0, the R282y branch).
+                double min = double.NaN, max = double.NaN;
+                double[] scan = null;
+                int scan0 = 0, scan1 = -1;
+                double[] window = _deepWindow[ch];
+                if (window != null && window.Length > 0)
+                {
+                    scan = window;
+                    scan0 = Math.Max(0, window.Length - 4096);
+                    scan1 = window.Length - 1;
+                }
+                else if ((_running || _loadedCapture == null) && _deepBuffer[ch].Count > 0)
+                {
+                    // A stopped file owns only CH1; never auto-scale its
+                    // absent channels from a previous live ring.
+                    // R232: the ring's tail copy (the old List scan is gone
+                    // with the List — the ring never shifts)
+                    int n = _deepBuffer[ch].CopyTail(_statsTail);
+                    scan = _statsTail;
+                    scan0 = 0;
+                    scan1 = n - 1;
+                }
+                if (scan != null && scan1 >= scan0)
+                {
+                    int finiteScan = 0;
+                    for (int i = scan0; i <= scan1 && finiteScan < 2; i++)
+                    {
+                        double v = scan[i];
+                        if (!double.IsNaN(v) && !double.IsInfinity(v)) finiteScan++;
+                    }
+                    if (finiteScan >= 2)
+                    {
+                        MeasurementMath.TopBase(scan, scan0, scan1, out max, out min);
+                    }
+                }
+                if (double.IsNaN(min) || double.IsNaN(max)) continue;
+
+                // R282y (his FINAL Auto-set order: «نمیخوام اسکیل بندی و
+                // پوزیشن ایکس و وای رو [تغییر بده] ... چنل دو من دی سی بود
+                // و روی محور مینیمم صفر باید قرار بگیره ولی اتو سد عملا
+                // اوردش وسط»): a VISIBLE trace is NEVER touched — not its
+                // V/div, not its position (his DC stays at its true place
+                // on the graticule). Auto-set only RESCUES the invisible:
+                // a trace fully off the graticule comes back with the
+                // POSITION alone when its span fits, and only a span that
+                // cannot fit at any position forces a V/div change (the
+                // R56 accessibility fallback). Every change lands on the
+                // panel's own sliders — nothing hidden, nothing out of
+                // sync (his «همه چیز واقعی و ریال تایم باشه»).
+                int cur = (int)_vdiv[ch].Value;
+                if (cur < 0 || cur >= VdivValues.Length) cur = VdivValues.Length - 1;
+                double minDiv = min / VdivValues[cur];
+                double maxDiv = max / VdivValues[cur];
+                double posDiv = _position[ch].Value;
+                double onLow = minDiv - posDiv;
+                double onHigh = maxDiv - posDiv;
+                double spanDiv = maxDiv - minDiv;
+                bool visible = onHigh >= -4.5 && onLow <= 4.5;
+                // R282aa v3 (his bench: Auto-set «هیچ کاری انجام نمیده»
+                // after the never-touch law): a USEFUL trace is never
+                // touched — visible AND a readable span (>= 0.5 div), or
+                // an honest DC parked at its true place (span 0 — his
+                // R282y law). A VISIBLE-BUT-NEGLIGIBLE trace (< 0.5 div of
+                // span) is rescaled into readability at its own midline
+                // (a signal, not his DC — span 0 never enters that
+                // branch); an INVISIBLE trace rides the R282y rescue
+                // (verified position first, the scale only when nothing
+                // fits).
+                if (visible && (spanDiv >= 0.5 || spanDiv <= 0.0))
+                {
+                    sawData = true;
+                    continue;   // useful (or an honest DC) — HIS trace, HIS settings
+                }
+                if (visible)
+                {
+                    // thin but on screen: rescale for readability — the
+                    // want fits BOTH the span and the offset (the R282z
+                    // law), so the clamp below lands visible by
+                    // construction
+                    double want = Math.Max(Math.Max((max - min) / 6.0,
+                        Math.Max(Math.Abs(min), Math.Abs(max)) / 4.0), 1e-9);
+                    int best = VdivValues.Length - 1;
+                    for (int i = 0; i < VdivValues.Length; i++)
+                    {
+                        if (VdivValues[i] >= want) { best = i; break; }   // round UP: always fits
+                    }
+                    _vdiv[ch].Value = best;
+                    _position[ch].Value = Math.Max(-5.0, Math.Min(5.0,
+                        0.5 * (min + max) / VdivValues[best]));
+                    sawData = true;
+                    any = true;
+                    rescaled++;
+                    continue;
+                }
+                // the POSITION rescue first — but it must be VERIFIED:
+                // a midline beyond the ±5 div slider (his DC parked far off
+                // the graticule) clamps and can still leave the trace
+                // outside; only a rescue that LANDS VISIBLE wins, anything
+                // else falls through to the scale
+                bool rescuedByPosition = false;
+                if (maxDiv - minDiv <= 8.0)
+                {
+                    double newPos = Math.Max(-5.0, Math.Min(5.0,
+                        0.5 * (minDiv + maxDiv)));
+                    double newLow = minDiv - newPos;
+                    double newHigh = maxDiv - newPos;
+                    if (newHigh >= -4.5 && newLow <= 4.5)
+                    {
+                        _position[ch].Value = newPos;
+                        rescuedByPosition = true;
+                    }
+                }
+                if (!rescuedByPosition)
+                {
+                    // the position alone cannot bring it back (the span, or
+                    // the clamped midline) — the R56 scale fallback. The
+                    // needed V/div fits BOTH the span AND the OFFSET: a DC
+                    // parked far off the graticle (his far case) has a tiny
+                    // span and a huge midline — span/6 alone can never
+                    // reach it (the python sim caught this before shipping)
+                    double want = Math.Max(Math.Max((max - min) / 6.0,
+                        Math.Max(Math.Abs(min), Math.Abs(max)) / 4.0), 1e-9);
+                    int best = VdivValues.Length - 1;
+                    for (int i = 0; i < VdivValues.Length; i++)
+                    {
+                        if (VdivValues[i] >= want) { best = i; break; }   // round UP: always fits
+                    }
+                    _vdiv[ch].Value = best;
+                    cur = best;
+                    _position[ch].Value = Math.Max(-5.0, Math.Min(5.0,
+                        0.5 * (min + max) / VdivValues[cur]));
+                    scaleFallback = true;
+                }
+                sawData = true;
+                any = true;
+                rescued++;
+            }
+
+            // R282w: the stream restart is GONE. It existed for a V/div
+            // change (the FIFO held old-scaled points); with the
+            // position-first law the slider's own handler re-places each
+            // rolling line's window (the R282at-B17 law), and the rare
+            // scale fallback restarts through the V/div slider's own
+            // handler. Auto-set no longer buys its tidiness with a view
+            // reset — his «اتو ست زدم دوباره چنل یک افتاد عقب» linked the
+            // restart to the very offset it was curing.
+            ConfigHint.Text = !sawData
+                ? "Auto-set: no channel data yet — Run first."
+                : !any
+                    ? "Auto-set: every trace is already on screen and readable — nothing touched."
+                    : "Auto-set: " + (rescued + rescaled).ToString(CultureInfo.InvariantCulture)
+                        + " trace(s) adjusted — " + rescaled.ToString(CultureInfo.InvariantCulture)
+                        + " rescaled into readability, " + rescued.ToString(CultureInfo.InvariantCulture)
+                        + " rescued into view (useful traces untouched)"
+                      + (scaleFallback ? " — one span forced a V/div change" : "");
+        }
+        private void OnOpenCapture(object sender, RoutedEventArgs e)
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Filter = "ENF capture (*.enfcap)|*.enfcap|All files|*.*"
+            };
+            if (dialog.ShowDialog(this) != true) return;
+
+            if (_running)
+            {
+                Stop(null);
+            }
+
+            try
+            {
+                CaptureFile.CaptureHeaderInfo header = CaptureFile.ReadHeader(dialog.FileName);
+                if (header.SampleCount > BigFileLazySamples)
+                {
+                    // Keep the current owner until the new preview has
+                    // actually been read. A file can disappear between the
+                    // header and the bounded preview, even on the same path.
+                    CaptureData previousCapture = _loadedCapture;
+                    string previousBigPath = _loadedBigPath;
+                    long previousBigCount = _loadedBigCount;
+                    string previousFileName = _loadedFileName;
+                    // A new open invalidates cached or in-flight jobs even
+                    // when its path is the same: the file may have changed.
+                    RetireFileViewJobs();
+                    // Deep memory: header-only open — the payload is NEVER
+                    // fully loaded; views read slices straight from disk.
+                    _loadedCapture = new CaptureData
+                    {
+                        SampleRateHz = header.SampleRateHz,
+                        Samples = null,
+                        SourceType = header.SourceType,
+                        SourceParams = new Dictionary<string, object>(),
+                        SchemaVersion = 1,
+                        Interrupted = header.Interrupted,
+                        Gaps = header.Gaps,
+                        GapsTotalMissing = header.GapsTotalMissing,
+                        GapsTruncated = header.GapsTruncated
+                    };
+                    _loadedBigPath = dialog.FileName;
+                    _loadedBigCount = header.SampleCount;
+                    _loadedFileName = Path.GetFileName(dialog.FileName);
+                    DisplayLoadedCapture();
+                    if (_lazyDisplayFailed)
+                    {
+                        // The previous chart/window still owns its data.
+                        // Never label or export that window as the failed
+                        // new file. Its old caches/jobs stay retired.
+                        _loadedCapture = previousCapture;
+                        _loadedBigPath = previousBigPath;
+                        _loadedBigCount = previousBigCount;
+                        _loadedFileName = previousFileName;
+                        return;   // keep the actual preview failure visible
+                    }
+                    // R27/V2 S6-01: the holes sentence — the header's own
+                    // ledger, one line (the trace draws the seam as
+                    // continuous; the file never lies about it again).
+                    string bigHoles = RecordingHolesSentence(
+                        header.Gaps, header.GapsTotalMissing, header.GapsTruncated);
+                    if (header.Interrupted)
+                    {
+                        // ReadHeader validates structure, not the payload
+                        // checksum. Interruption can also mark an explicitly
+                        // stopped prefix, not necessarily a checkpoint crash.
+                        ConfigHint.Text = "Opened an INTERRUPTED recording — "
+                            + header.SampleCount.ToString("N0", CultureInfo.InvariantCulture)
+                            + " samples declared in header; payload checksum not verified. Later samples may be missing."
+                            + bigHoles;
+                    }
+                    else
+                    {
+                        ConfigHint.Text = "Opened the recording header only; payload checksum not verified." + bigHoles;
+                    }
+                    return;
+                }
+            }
+            catch (Exception ex)
+            {
+                ConfigHint.Text = "Could not open capture: " + ex.Message;
+                return;
+            }
+
+            CaptureData loaded;
+            try
+            {
+                loaded = CaptureFile.Load(dialog.FileName);
+            }
+            catch (Exception ex)
+            {
+                ConfigHint.Text = "Could not open capture: " + ex.Message;
+                return;
+            }
+
+            RetireFileViewJobs();   // a successful full open is a new owner, even at the same path
+            _loadedCapture = loaded;
+            _loadedBigPath = null;
+            _loadedBigCount = 0;
+            _loadedFileName = Path.GetFileName(dialog.FileName);
+            DisplayLoadedCapture();
+            // R27/V2 S6-01: the holes sentence (the same ledger, the full
+            // load's own parse — one law, both paths).
+            string holes = RecordingHolesSentence(loaded.Gaps, loaded.GapsTotalMissing, loaded.GapsTruncated);
+            if (loaded.Interrupted)
+            {
+                // Load verified the stored payload, but interruption alone
+                // does not prove how or exactly when the remaining run ended.
+                ConfigHint.Text = "Opened an INTERRUPTED recording — "
+                    + loaded.Samples.Length.ToString("N0", CultureInfo.InvariantCulture)
+                    + " stored samples (payload checksum verified); later samples may be missing."
+                    + holes;
+            }
+            else if (holes.Length > 0)
+            {
+                ConfigHint.Text = "Opened the recording." + holes;
+            }
+        }
+        private void RetireLazyScan()
+        {
+            _lazyScanGeneration++;
+            _lazyScanRunPath = null;
+            _lazyScanRunCount = 0;
+            _lazyScanRunFingerprint = null;
+            if (_lazyScanCts != null)
+            {
+                try { _lazyScanCts.Cancel(); }
+                catch (ObjectDisposedException) { }
+                try { _lazyScanCts.Dispose(); }
+                catch (ObjectDisposedException) { }
+                _lazyScanCts = null;
+            }
+        }
+        private void RetireFileViewJobs()
+        {
+            RetireLazyScan();
+            _lazyScanPath = null;
+            _lazyScanCount = 0;
+            _lazyScanFingerprint = null;
+            _lazyScanHit = 0;
+            _deepEnvGeneration++;
+            _deepEnvRunPath = null;
+            _deepEnvRunMaxPoints = 0;
+            _deepEnvPath = null;
+            _deepEnvMaxPoints = 0;
+            _deepEnvValues = null;
+            _deepEnvIndices = null;
+            _deepEnvStride = 0;
+            _deepEnvFailPath = null;
+            _deepEnvFailMaxPoints = 0;
+            _deepEnvFailMessage = null;
+            _deepGeneration++;   // a previous asynchronous analysis cannot repaint the new owner
+        }
+        private void BeginLiveView()
+        {
+            RetireFileViewJobs();
+            _loadedCapture = null;
+            _loadedFileName = null;
+            _loadedBigPath = null;
+            _loadedBigCount = 0;
+            _deepWindowFileStart = -1;
+            _lazyDisplayFailed = false;
+            ShowGoControls(false);
+        }
+        private void StartDeepEnvelope(double fs, long count)
+        {
+            if (_deepEnvRunPath == _loadedBigPath
+                && _deepEnvRunMaxPoints == _profile.ScopeMaxPointsPerRender)
+            {
+                return;   // the in-flight pass already owns this identity
+            }
+            _deepEnvRunPath = _loadedBigPath;
+            _deepEnvRunMaxPoints = _profile.ScopeMaxPointsPerRender;
+            _deepEnvGeneration++;
+            int generation = _deepEnvGeneration;
+            string path = _loadedBigPath;
+            int maxPoints = _profile.ScopeMaxPointsPerRender;
+            System.Threading.Tasks.Task.Run(delegate
+            {
+                double[] values = null;
+                long[] indices = null;
+                int strideRead = 1;
+                string failure = null;
+                try
+                {
+                    values = CaptureFile.LoadDecimated(path, maxPoints, out strideRead, out indices);
+                }
+                catch (Exception ex)
+                {
+                    values = null;
+                    indices = null;
+                    strideRead = 1;
+                    failure = string.IsNullOrWhiteSpace(ex.Message) ? ex.GetType().Name : ex.Message;
+                }
+                string failText = failure;
+                double[] landedValues = values;
+                long[] landedIndices = indices;
+                int landedStride = strideRead;
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    if (generation != _deepEnvGeneration || !IsLoaded)
+                    {
+                        return;   // a newer render owns the screen — drop
+                    }
+                    _deepEnvRunPath = null;
+                    _deepEnvRunMaxPoints = 0;
+                    if (_running || !IsLazyFileCapture || _loadedBigPath != path
+                        || _profile.ScopeMaxPointsPerRender != maxPoints)
+                        return;   // a live run, another file or another render budget owns the screen
+                    if (failText != null)
+                    {
+                        _deepEnvPath = null;
+                        _deepEnvValues = null;
+                        _deepEnvIndices = null;
+                        _deepEnvFailPath = path;
+                        _deepEnvFailMaxPoints = maxPoints;
+                        _deepEnvFailMessage = failText;
+                        // Do not re-read the file to repaint a failure: it
+                        // may have disappeared since the preview was drawn.
+                        if (!_deepWindowFullRate)
+                            ConfigHint.Text = "File (deep): " + _loadedFileName
+                                + "  ·  envelope unavailable: " + failText
+                                + "; unverified preview remains";
+                        return;
+                    }
+                    _deepEnvPath = path;
+                    _deepEnvMaxPoints = maxPoints;
+                    _deepEnvValues = landedValues;
+                    _deepEnvIndices = landedIndices;
+                    _deepEnvStride = landedStride;
+                    _deepEnvFailPath = null;
+                    _deepEnvFailMessage = null;
+                    // the screen may still own this file — redraw with the truth
+                    if (_loadedBigPath == path && !_deepWindowFullRate)
+                    {
+                        DisplayLazyCapture();
+                    }
+                }));
+            });
+        }
+        private void ActualDisplayLazyCapture()
+        {
+            _lazyDisplayFailed = false;
+            double fs = _loadedCapture.SampleRateHz;
+            long count = _loadedBigCount;
+
+            // ---- the scan decision (R22): who serves this render? ----
+            bool wantScan = ModeCombo.SelectedIndex == 1 && count > 1;
+            string fingerprint = null;
+            bool matchesCache = false;
+            bool matchesInFlight = false;
+            if (wantScan)
+            {
+                fingerprint = FileTriggerFingerprint();
+                matchesCache = _lazyScanPath != null
+                    && _loadedBigPath == _lazyScanPath && count == _lazyScanCount
+                    && fingerprint == _lazyScanFingerprint;
+                matchesInFlight = _lazyScanRunPath != null
+                    && _loadedBigPath == _lazyScanRunPath && count == _lazyScanRunCount
+                    && fingerprint == _lazyScanRunFingerprint;
+            }
+            if (wantScan && !matchesCache && !matchesInFlight)
+            {
+                // a NEW scan must own the screen (StartLazyTriggerScan
+                // retires any older job itself); a parse failure leaves
+                // the honest full view — the old law
+                StartLazyTriggerScan(fingerprint, fs, count);
+                matchesInFlight = _lazyScanRunPath != null;
+            }
+            else if (!wantScan || matchesCache)
+            {
+                // no scan wanted, or the cached hit already serves this
+                // render: any in-flight job for another identity is retired
+                RetireLazyScan();
+            }
+            // (matchesInFlight: the running job keeps the screen's upgrade
+            // path — a re-render never restarts a walk it can simply await)
+
+            if (wantScan && matchesCache && _lazyScanHit >= 0
+                && ApplyLazyTriggerWindow(_lazyScanHit, fs, count))
+            {
+                // the cached scan already placed the window — a bounded
+                // reload of exactly that window, no payload walk
+                return;
+            }
+
+            // R108 (S17a-04): the synchronous full view — the instant
+            // ALIASED placeholder (bounded strided reads; the UI thread
+            // never walks the payload — the R22 law) unless the cached
+            // envelope already serves this identity; the truth pass (the
+            // envelope: per-bucket extremes at their true indices, payload
+            // checksum verified en route) runs in the background and lands
+            // through the generation gate — also the honest placeholder
+            // while a background scan runs
+            double[] view = null;
+            int stride = 1;
+            long[] envIndices = null;
+            string tierNote;
+            bool envCached = _deepEnvPath != null
+                && _loadedBigPath == _deepEnvPath
+                && _profile.ScopeMaxPointsPerRender == _deepEnvMaxPoints
+                && _deepEnvValues != null;
+            if (envCached)
+            {
+                view = _deepEnvValues;
+                envIndices = _deepEnvIndices;
+                stride = _deepEnvStride;
+                tierNote = "full view: largest |sample| per bucket (payload checksum verified when read)";
+            }
+            else
+            {
+                try
+                {
+                    view = CaptureFile.LoadDecimatedStrided(_loadedBigPath,
+                        _profile.ScopeMaxPointsPerRender, out stride);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException
+                    || ex is ArgumentException || ex is NotSupportedException || ex is System.Security.SecurityException)
+                {
+                    // A trigger scan may already have started for this
+                    // failed owner. Retire it before restoring/retaining a
+                    // prior view, so its late delivery cannot take over.
+                    RetireFileViewJobs();
+                    _lazyDisplayFailed = true;
+                    ConfigHint.Text = "File preview unavailable: " + ex.Message;
+                    return;   // keep the previous chart; no samples were installed
+                }
+                tierNote = "preview: 1 of every " + stride + " (aliased)";
+                if (_deepEnvFailPath == _loadedBigPath
+                    && _deepEnvFailMaxPoints == _profile.ScopeMaxPointsPerRender)
+                {
+                    tierNote += " — envelope unavailable: " + _deepEnvFailMessage + "; unverified preview stays";
+                }
+                else
+                {
+                    StartDeepEnvelope(fs, count);
+                }
+            }
+            {
+                // Commit the view state only after the read succeeds. A
+                // failed preview must not change the old chart's rate,
+                // mode or graticule while preserving its pixels.
+                _activeSampleRate = fs;
+                _triggerMode = true;
+                ApplyGraticule();
+                ScopeChart.ClearAll();
+                // Drawn samples at their TRUE positions (the envelope) or
+                // stride apart (the placeholder) — parametric X grid.
+                double[] xs = new double[view.Length];
+                for (int i = 0; i < view.Length; i++)
+                {
+                    xs[i] = (envIndices != null
+                        ? (double)envIndices[i] : (double)(i * stride)) / fs;
+                }
+                ScopeChart.SetXRange(0, (double)count / fs);
+                ScopeChart.SetParametricData(0, xs, Transform(0, view));
+            }
+
+            // The chart owns these sparse, possibly irregularly-spaced
+            // points. They are not a uniformly sampled analysis window:
+            // do not feed them to the meters, math or export as raw data.
+            _deepGeneration++;   // a previous full-window analysis cannot repaint this preview
+            SetFileMeasurementWindow(null, -1);
+            tierNote += " — choose Go to sample for a full-rate window";
+
+            ConfigHint.Text = "File (deep): " + _loadedFileName
+                + "  ·  " + count.ToString("N0", CultureInfo.InvariantCulture)
+                + " samples @ " + FormatRate(fs) + "S/s"
+                + "  ·  " + _loadedCapture.SourceType
+                + "  ·  " + tierNote
+                + LazyScanNote(matchesCache, matchesInFlight);
+            _lastTriggerStatus = alignedStatus(matchesInFlight);
+            UpdateStatus();
+            UpdateCursorReadout();
+            DrawReference();   // stage 4.9
+            DrawMath();        // R104
+            if (_zoomOn) DrawZoom();
+        }
+        private string FileExportRefusal(long fileCount, long start, int length)
+        {
+            try
+            {
+                if (CaptureGapBoundaries.ForWindow(_loadedCapture, fileCount, start, length).Length > 0)
+                    return "Export refused: the selected file span crosses a recorded gap. Choose a window wholly on one side; these formats do not preserve gap metadata.";
+                return null;
+            }
+            catch (Exception ex) when (ex is InvalidDataException || ex is ArgumentException)
+            {
+                return "Export refused: " + ex.Message;
+            }
+        }
+        private double[][] CollectExportChannels(out string[] names, out double fs,
+            out double t0, out string source, out string refusal)
+        {
+            fs = _activeSampleRate;
+            t0 = 0.0;
+            source = "";
+            refusal = null;
+            if (!_running && _loadedCapture != null && !IsLazyFileCapture)
+            {
+                if (_loadedCapture.Samples == null || _loadedCapture.Samples.Length == 0)
+                {
+                    names = new string[0];
+                    refusal = "Export: the opened file has no samples.";
+                    return new double[0][];
+                }
+                refusal = FileExportRefusal(_loadedCapture.Samples.Length, 0, _loadedCapture.Samples.Length);
+                if (refusal != null) { names = new string[0]; return new double[0][]; }
+                names = new[] { "CH1" };
+                fs = _loadedCapture.SampleRateHz;
+                source = "file (payload checksum verified when loaded" + (_loadedCapture.Interrupted ? "; interrupted prefix" : "") + ") " + _loadedFileName;
+                return new double[][] { _loadedCapture.Samples };
+            }
+            if (!_running && IsLazyFileCapture)
+            {
+                if (!_deepWindowFullRate || _deepWindow[0] == null || _deepWindow[0].Length == 0)
+                {
+                    names = new string[0];
+                    source = "sparse file preview — choose Go to sample for a full-rate window";
+                    refusal = "Export: choose Go to sample for a full-rate file window; the sparse preview cannot be exported as raw samples.";
+                    return new double[0][];
+                }
+                refusal = FileExportRefusal(_loadedBigCount, _deepWindowFileStart, _deepWindow[0].Length);
+                if (refusal != null) { names = new string[0]; return new double[0][]; }
+                names = new[] { "CH1" };
+                fs = _loadedCapture.SampleRateHz;
+                t0 = _lastWindowT0;
+                source = "file (deep; payload checksum not verified" + (_loadedCapture.Interrupted ? "; interrupted prefix" : "") + ") shown window " + _loadedFileName;
+                return new double[][] { _deepWindow[0] };
+            }
+            var channels = new List<double[]>();
+            var labels = new List<string>();
+            bool anyWindow = false;
+            for (int ch = 0; ch < _deepWindow.Length; ch++)
+            {
+                if (_deepWindow[ch] != null && _deepWindow[ch].Length > 0) anyWindow = true;
+            }
+            if (anyWindow && _triggerMode)
+            {
+                // Last triggered window (all channels that produced one).
+                for (int ch = 0; ch < _deepWindow.Length; ch++)
+                {
+                    if (_deepWindow[ch] == null || _deepWindow[ch].Length == 0) continue;
+                    channels.Add(_deepWindow[ch]);
+                    labels.Add("CH" + (ch + 1));
+                }
+                t0 = _lastWindowT0;
+                source = "last triggered window";
+            }
+            else
+            {
+                for (int ch = 0; ch < _deepBuffer.Length; ch++)
+                {
+                    if (_deepBuffer[ch].Count == 0) continue;
+                    channels.Add(_deepBuffer[ch].ToArray());
+                    labels.Add("CH" + (ch + 1));
+                }
+                source = "rolling buffer (since Run)";
+            }
+            names = labels.ToArray();
+            return channels.ToArray();
+        }
+        private void OnDeepMeasure(object sender, RoutedEventArgs e)
+        {
+            int ch = Math.Max(0, Math.Min(_deepBuffer.Length - 1,   // R253: the two-channel law — the clamp rides the arrays, not a hard-coded 4
+                DeepChannelCombo.SelectedIndex));
+            if (!_running && IsLazyFileCapture && !_deepWindowFullRate)
+            {
+                _deepGeneration++;   // retire any older asynchronous result, too
+                DeepMeasureSummary.Text = "DeepMeasure: the sparse file preview is not a full-rate window — use Go to sample first.";
+                DeepMeasureList.ItemsSource = null;
+                return;
+            }
+
+            double[] data;
+            double fs = _activeSampleRate;
+            string source;
+            int[] epochBreaksR65 = null;   // known seams mapped into this snapshot's coordinates
+            if (!_running && _loadedCapture != null)
+            {
+                if (ch != 0)
+                {
+                    _deepGeneration++;
+                    DeepMeasureSummary.Text = "DeepMeasure: an analog .enfcap file contains CH1 only.";
+                    DeepMeasureList.ItemsSource = null;
+                    return;
+                }
+                long fileStart;
+                long fileCount;
+                if (IsLazyFileCapture)
+                {
+                    if (!_deepWindowFullRate || _deepWindowFileStart < 0
+                        || _deepWindow[0] == null || _deepWindow[0].Length == 0)
+                    {
+                        _deepGeneration++;
+                        DeepMeasureSummary.Text = "DeepMeasure: choose Go to sample for a full-rate file window.";
+                        DeepMeasureList.ItemsSource = null;
+                        return;
+                    }
+                    data = _deepWindow[0];
+                    fileStart = _deepWindowFileStart;
+                    fileCount = _loadedBigCount;
+                    source = "file window (CH1; payload checksum not verified)";
+                }
+                else
+                {
+                    data = _loadedCapture.Samples;
+                    if (data == null || data.Length == 0)
+                    {
+                        _deepGeneration++;
+                        DeepMeasureSummary.Text = "DeepMeasure: this file has no samples.";
+                        DeepMeasureList.ItemsSource = null;
+                        return;
+                    }
+                    fileStart = 0;
+                    fileCount = data.Length;
+                    source = "file (CH1; payload checksum verified when loaded)";
+                }
+                fs = _loadedCapture.SampleRateHz;
+                if (_loadedCapture.Interrupted) source += " · interrupted prefix";
+                try
+                {
+                    epochBreaksR65 = CaptureGapBoundaries.ForWindow(_loadedCapture, fileCount, fileStart, data.Length);
+                }
+                catch (Exception ex) when (ex is InvalidDataException || ex is ArgumentException)
+                {
+                    _deepGeneration++;
+                    DeepMeasureSummary.Text = "DeepMeasure refused: " + ex.Message;
+                    DeepMeasureList.ItemsSource = null;
+                    return;
+                }
+            }
+            else if (_triggerMode && _deepWindow[ch] != null && _deepWindow[ch].Length > 0)
+            {
+                data = _deepWindow[ch];
+                source = "last triggered window";
+            }
+            else if (_deepBuffer[ch].Count > 1)
+            {
+                data = _deepBuffer[ch].ToArray();
+                source = "rolling buffer (since Run)";
+                // R19/V2 S7-01: the ring is the ACQUIRED (reshaped) stream —
+                // its clock is MeasurementRateHz(); the wire rate doubled
+                // every frequency and halved every period in HighRes. The
+                // file branch carries the file's header rate; the
+                // triggered-window branch keeps the wire rate (raw grid).
+                fs = MeasurementRateHz();
+                // R65 (S7-04): the seam ledger mapped into the snapshot's
+                // own coordinates — the ring holds the LAST Count fed
+                // samples (offset = fed - count), a seam older than the
+                // window is gone with the samples it tore (the feed pruned
+                // it), and the exact edges are no-ops (a break at 0 or at
+                // count names nothing inside the block). File windows map
+                // their retained-file ledger above; a live triggered
+                // window remains a separate acquisition path.
+                if (_deepFedTotalR65 != null && ch < _deepFedTotalR65.Length
+                    && _deepSeamsR65 != null && ch < _deepSeamsR65.Length)
+                {
+                    long offsetR65 = _deepFedTotalR65[ch] - data.Length;
+                    Queue<long> seamsQ = _deepSeamsR65[ch];
+                    if (seamsQ.Count > 0)
+                    {
+                        var mappedR65 = new List<int>(seamsQ.Count);
+                        foreach (long s in seamsQ)
+                        {
+                            long rel = s - offsetR65;
+                            if (rel > 0 && rel < data.Length) mappedR65.Add((int)rel);
+                        }
+                        if (mappedR65.Count > 0) epochBreaksR65 = mappedR65.ToArray();
+                    }
+                }
+            }
+            else
+            {
+                DeepMeasureSummary.Text = "no data — Run, trigger, or open a .enfcap first";
+                DeepMeasureList.ItemsSource = null;
+                return;
+            }
+
+            // R282i (his CH2 freeze): the old 2M-sample worker gate NEVER
+            // fired for a rolling run — the deep ring caps at 1M, so the
+            // analysis always ran SYNCHRONOUSLY ON THE UI THREAD (and the
+            // engine's crossing search was quadratic in the cycle count —
+            // CH2's higher frequency froze the app for seconds, then
+            // worse). EVERY analysis rides the worker now; the UI thread
+            // only renders. Worker + generation guard (the established
+            // pattern); the picked arrays are stable snapshots (copies or
+            // per-capture windows), safe to read off-thread.
+            {
+                int generation = ++_deepGeneration;
+                DeepMeasureSummary.Text = "analysing " + data.Length.ToString("N0", CultureInfo.InvariantCulture) + " samples…";
+                DeepMeasureList.ItemsSource = null;
+                double[] snapshot = data;
+                double rate = fs;
+                int channel = ch;
+                string label = source;
+                System.Threading.Tasks.Task.Run(delegate
+                {
+                    DeepMeasureResult result = null;
+                    Exception failure = null;
+                    try { result = DeepMeasure.Analyze(snapshot, rate, epochBreaksR65); }
+                    catch (Exception ex) { failure = ex; }
+                    Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        if (generation != _deepGeneration) return;   // a newer request owns the panel
+                        if (failure != null)
+                        {
+                            DeepMeasureSummary.Text = "DeepMeasure failed: " + failure.Message;
+                            return;
+                        }
+                        ShowDeepResult(result, channel, label, snapshot.Length);
+                    }));
+                });
+            }
+        }
+        private void OnGoSample(object sender, RoutedEventArgs e)
+        {
+            if (_loadedCapture == null) return;
+            double fs = _loadedCapture.SampleRateHz;
+            long count = IsLazyFileCapture ? _loadedBigCount : _loadedCapture.Samples.Length;
+            if (count < 2) return;
+
+            long start;
+            if (!long.TryParse((GoSampleBox.Text ?? "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out start))
+            {
+                ConfigHint.Text = "Go to sample: enter an index 0.." + (count - 1).ToString("N0", CultureInfo.InvariantCulture) + ".";
+                return;
+            }
+            start = Math.Max(0, Math.Min(count - 2, start));
+            long window = Math.Min(WindowSamples(fs), count - start);
+            if (window < 2) return;
+            if (IsLazyFileCapture)
+            {
+                // An explicit window owns the screen, not a pending scan
+                // or full-view envelope that could later redraw over it.
+                RetireFileViewJobs();
+            }
+
+            double[] view;
+            try
+            {
+                if (IsLazyFileCapture)
+                {
+                    view = CaptureFile.LoadRange(_loadedBigPath, start, window);
+                }
+                else
+                {
+                    view = new double[window];
+                    Array.Copy(_loadedCapture.Samples, start, view, 0, window);
+                }
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException
+                || ex is ArgumentException || ex is NotSupportedException || ex is System.Security.SecurityException)
+            {
+                ConfigHint.Text = "Go to sample failed: " + ex.Message;
+                return;   // keep the previous view instead of installing missing samples
+            }
+
+            _deepGeneration++;   // a previous window's analysis cannot repaint this one
+            _triggerMode = true;
+            ApplyGraticule();
+            ScopeChart.ClearAll();
+            double t0 = 0.0;   // view[0] is the requested sample, the local window origin
+            _lastWindowT0 = t0;   // stage 4.9
+            _lastWindowSpanSeconds = view.Length / fs;
+            ScopeChart.SetXRange(t0, t0 + _lastWindowSpanSeconds);
+            ScopeChart.SetLineData(0, Transform(0, view), fs, t0, _profile.ScopeMaxPointsPerRender);
+
+            SetFileMeasurementWindow(view, IsLazyFileCapture ? start : -1);
+            DrawReference();
+            DrawMath();   // the math input is the new window, not the one Go replaced
+
+            ConfigHint.Text = "Go: samples [" + start.ToString("N0", CultureInfo.InvariantCulture)
+                + " .. " + (start + view.Length).ToString("N0", CultureInfo.InvariantCulture)
+                + ") of " + count.ToString("N0", CultureInfo.InvariantCulture)
+                + (IsLazyFileCapture ? " (loaded from disk; payload checksum not verified)" : "");
+            _lastTriggerStatus = "FILE window @" + start.ToString("N0", CultureInfo.InvariantCulture);
+            UpdateStatus();
+            UpdateCursorReadout();
+            if (_zoomOn) DrawZoom();
+        }
+        private bool ApplyLazyTriggerWindow(long t, double fs, long count)
+        {
+            long window = WindowSamples(fs);
+            long wPre = window / 2;
+            long start = Math.Max(0, t - wPre);
+            long length = Math.Min(count - start, window);
+            if (length < 2) return false;
+            double[] view;
+            try { view = CaptureFile.LoadRange(_loadedBigPath, start, length); }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException
+                || ex is ArgumentException || ex is NotSupportedException || ex is System.Security.SecurityException)
+            {
+                ConfigHint.Text = "Trigger window unavailable: " + ex.Message;
+                return false;
+            }
+            if (view == null || view.Length < 2) return false;
+            _activeSampleRate = fs;   // only a successfully read window changes the view's clock
+            _deepGeneration++;   // a previous window's analysis cannot repaint this window
+            int pre = (int)(t - start);
+            _triggerMode = true; // static view semantics (fixed X window)
+            ApplyGraticule();
+            ScopeChart.ClearAll();
+            double t0 = -pre / fs;
+            _lastWindowT0 = t0;   // stage 4.9
+            _lastWindowSpanSeconds = view.Length / fs;
+            ScopeChart.SetXRange(t0, t0 + _lastWindowSpanSeconds);
+            ScopeChart.SetLineData(0, Transform(0, view), fs, t0, _profile.ScopeMaxPointsPerRender);
+            SetFileMeasurementWindow(view, start);   // full-rate file window
+            ConfigHint.Text = "File (deep): " + _loadedFileName
+                + "  ·  " + count.ToString("N0", CultureInfo.InvariantCulture)
+                + " samples @ " + FormatRate(fs) + "S/s"
+                + "  ·  " + _loadedCapture.SourceType
+                + "  ·  trigger-aligned window (loaded from disk; payload checksum not verified)";
+            _lastTriggerStatus = "FILE (deep) TRIGGER-ALIGNED";
+            UpdateStatus();
+            UpdateCursorReadout();
+            DrawReference();   // stage 4.9
+            DrawMath();        // R104
+            if (_zoomOn) DrawZoom();
+            return true;
+        }
+        private void DrawReference()
+        {
+            if (_refSamples == null || _refSamples.Length == 0)
+            {
+                ScopeChart.ClearLine(4);
+                return;
+            }
+
+            if (_refIndices != null)
+            {
+                // A bucket maximum can be anywhere inside its bucket. Draw
+                // its true source time, and never feed this sparse sequence
+                // to a trigger as though it were a uniform sampled trace.
+                if (_refIndices.Length != _refSamples.Length || _refFs <= 0)
+                {
+                    ScopeChart.ClearLine(4);
+                    return;
+                }
+                var xs = new double[_refSamples.Length];
+                var ys = new double[_refSamples.Length];
+                double scale = VdivOf(0);
+                double offset = PositionOf(0);
+                for (int i = 0; i < _refSamples.Length; i++)
+                {
+                    xs[i] = _refIndices[i] / _refFs;
+                    ys[i] = (_refSamples[i] - offset) / scale;
+                }
+                ScopeChart.SetParametricData(4, xs, ys);
+                return;
+            }
+
+            double[] view = _refSamples;
+            double t0 = 0.0;
+            if (ModeCombo.SelectedIndex == 1 && _refSamples.Length > 1)
+            {
+                string parseError = null;
+                IStreamTrigger trigger = BuildFileTrigger(_refFs, ref parseError);
+                long t = -1;
+                if (trigger != null && parseError == null)
+                {
+                    for (int i = 0; i < _refSamples.Length && t < 0; i++)
+                    {
+                        if (trigger.Feed(i, _refSamples[i]) >= 0) t = i;
+                    }
+                }
+                if (t >= 0)
+                {
+                    long window = WindowSamples(_refFs);
+                    long wPre = window / 2;
+                    long start = Math.Max(0, t - wPre);
+                    long length = Math.Min(_refSamples.Length - start, window);
+                    if (length >= 2)
+                    {
+                        var slice = new double[length];
+                        Array.Copy(_refSamples, start, slice, 0, length);
+                        view = slice;
+                        t0 = -(t - start) / _refFs;
+                    }
+                }
+            }
+
+            // The reference is patched through CH1's current V/div + Position
+            // (a DSO reference behaves like a signal patched into the input).
+            double vdiv = VdivOf(0);
+            double position = PositionOf(0);
+            var transformed = new double[view.Length];
+            for (int i = 0; i < view.Length; i++)
+            {
+                transformed[i] = (view[i] - position) / vdiv;
+            }
+            ScopeChart.SetLineData(4, transformed, _refFs, t0, _profile.ScopeMaxPointsPerRender);
+        }
+        private void OnReferenceFile(object sender, RoutedEventArgs e)
+        {
+            if (_refSamples != null)
+            {
+                _refSamples = null;
+                _refIndices = null;
+                _refFs = 0;
+                _refName = null;
+                _refReadGeneration++;   // R108: an in-flight read must not resurrect a removed reference
+                RefButton.Content = "Ref…";
+                ScopeChart.ClearLine(4);
+                ConfigHint.Text = "Reference removed.";
+                return;
+            }
+
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Filter = "ENF capture (*.enfcap)|*.enfcap|All files|*.*"
+            };
+            if (dialog.ShowDialog(this) != true) return;
+
+            try
+            {
+                CaptureFile.CaptureHeaderInfo header = CaptureFile.ReadHeader(dialog.FileName);
+                // R108: read one largest-|sample| value per bucket, together
+                // with its actual file index, on a worker. These sparse
+                // extrema are only a preview; they are not a uniform raw
+                // trace on which a trigger search can be performed.
+                if (header.SampleCount > BigFileLazySamples)
+                {
+                    _refReadGeneration++;
+                    int generation = _refReadGeneration;
+                    string refPath = dialog.FileName;
+                    ConfigHint.Text = "Reference: reading " + System.IO.Path.GetFileName(refPath)
+                        + " (reading sparse envelope; verifying payload checksum)…";
+                    RefButton.IsEnabled = false;
+                    System.Threading.Tasks.Task.Run(delegate
+                    {
+                        double[] values = null;
+                        long[] indices = null;
+                        int envStride = 1;
+                        string error = null;
+                        try
+                        {
+                            values = CaptureFile.LoadDecimated(refPath,
+                                _profile.ScopeMaxPointsPerRender, out envStride, out indices);
+                        }
+                        catch (Exception ex)
+                        {
+                            values = null;
+                            indices = null;
+                            envStride = 1;
+                            error = string.IsNullOrWhiteSpace(ex.Message) ? ex.GetType().Name : ex.Message;
+                        }
+                        string failText = error;
+                        double[] landed = values;
+                        long[] landedIndices = indices;
+                        Dispatcher.BeginInvoke(new Action(delegate
+                        {
+                            if (generation != _refReadGeneration)
+                            {
+                                return;   // a newer click owns the ref slot — drop without touching its button
+                            }
+                            RefButton.IsEnabled = true;
+                            if (failText != null)
+                            {
+                                _refSamples = null;
+                                _refIndices = null;
+                                _refFs = 0;
+                                _refName = null;
+                                ConfigHint.Text = "Could not load reference: " + failText;
+                                return;
+                            }
+                            _refSamples = landed;
+                            _refIndices = landedIndices;
+                            _refFs = header.SampleRateHz;
+                            _refName = System.IO.Path.GetFileName(refPath);
+                            RefButton.Content = "Ref ×";
+                            ConfigHint.Text = "Reference: " + _refName
+                                + " (sparse largest |sample| per bucket; source indices; payload checksum verified when read; no trigger alignment)"
+                                + (_running && !_triggerMode ? " — hidden while Rolling runs" : "");
+                            if (_triggerMode || !_running)
+                            {
+                                DrawReference();
+                                DrawMath();   // R104: math shares CH1's V/div
+                            }
+                        }));
+                    });
+                    return;   // the continuation finishes the load
+                }
+                CaptureData loaded = CaptureFile.Load(dialog.FileName);
+                _refSamples = loaded.Samples;
+                _refIndices = null;   // this reference is full-rate
+                int stride = 1;   // the full-rate reference (R19 S8-01: the law shape stays)
+                _refFs = header.SampleRateHz / stride;
+                _refName = System.IO.Path.GetFileName(dialog.FileName);
+            }
+            catch (Exception ex)
+            {
+                _refSamples = null;
+                _refIndices = null;
+                ConfigHint.Text = "Could not load reference: " + ex.Message;
+                return;
+            }
+
+            RefButton.Content = "Ref ×";
+            ConfigHint.Text = "Reference: " + _refName
+                + (_triggerMode ? "" : " (drawn from t=0; switch to Triggered for trigger alignment)")
+                + (_running && !_triggerMode ? " — hidden while Rolling runs" : "");
+            if (_triggerMode || !_running)
+            {
+                DrawReference();
+                DrawMath();   // R104: math shares CH1's V/div — redraw on config changes
+            }
+        }
+        private void OnClear(object sender, RoutedEventArgs e)
+        {
+            Stop(null);
+            ScopeChart.ClearAll();
+            ResetDisplayBuffers();
+            for (int ch = 0; ch < _measurements.Length; ch++)
+            {
+                _measurements[ch].Reset();
+            }
+            _loadedCapture = null;
+            _loadedFileName = null;
+            _loadedBigPath = null;
+            _loadedBigCount = 0;
+            RetireFileViewJobs();   // the cleared view owns no file jobs or cached results
+            _refReadGeneration++;   // a pending reference may not resurrect after Clear
+            _refSamples = null;
+            _refIndices = null;
+            _refFs = 0;
+            _refName = null;
+            if (RefButton != null) { RefButton.Content = "Ref…"; RefButton.IsEnabled = true; }
+            ShowGoControls(false);
+            _lastTriggerStatus = "";
+            ConfigHint.Text = "";
+            UpdateStatus();
+        }
+
+        internal void Reference(string path)
+        {
+            Microsoft.Win32.OpenFileDialog.NextFile = path;
+            Microsoft.Win32.OpenFileDialog.Accept = true;
+            OnReferenceFile(null, new RoutedEventArgs());
+        }
+        internal void Clear() { OnClear(null, new RoutedEventArgs()); }
+        internal void Display() { DisplayLazyCapture(); }
+        internal void Zoom() { DrawZoom(); }
+        internal void AutoSet() { OnAutoSet(null, new RoutedEventArgs()); }
+        internal void Go(string index) { GoSampleBox.Text = index; OnGoSample(null, new RoutedEventArgs()); }
+        internal bool ApplyTrigger(long index) { return ApplyLazyTriggerWindow(index, _loadedCapture.SampleRateHz, _loadedBigCount); }
+        internal void Measure() { OnDeepMeasure(null, new RoutedEventArgs()); }
+        internal void BeginLive() { BeginLiveView(); }
+        internal double[][] Export(out string[] names, out double fs, out double t0, out string source)
+        { string refusal; return CollectExportChannels(out names, out fs, out t0, out source, out refusal); }
+        internal double[][] ExportChecked(out string[] names, out double fs, out double t0, out string source, out string refusal)
+        { return CollectExportChannels(out names, out fs, out t0, out source, out refusal); }
+        internal void Open(string path, bool accept = true)
+        {
+            Microsoft.Win32.OpenFileDialog.NextFile = path;
+            Microsoft.Win32.OpenFileDialog.Accept = accept;
+            OnOpenCapture(null, new RoutedEventArgs());
+        }
+        internal void Start() { StartDeepEnvelope(_loadedCapture.SampleRateHz, _loadedBigCount); }
+        internal void Retire() { RetireFileViewJobs(); }
+        internal void AsLazy(string path, int count)
+        {
+            _loadedBigPath = path;
+            _loadedBigCount = count;
+            _loadedFileName = Path.GetFileName(path);
+            _loadedCapture = new CaptureData { Samples = null, SampleRateHz = 10, SourceType = "synthetic" };
+        }
+    }
+
+    internal static class ScopeChecks
+    {
+        private static int _passed, _failed;
+        private static void Check(bool ok, string what)
+        {
+            Console.WriteLine((ok ? "  [PASS] " : "  [FAIL] ") + what);
+            if (ok) _passed++; else _failed++;
+        }
+        private static void Save(string path, params double[] samples)
+        {
+            CaptureFile.Save(path, new CaptureData { Samples = samples, SampleRateHz = 10,
+                SourceType = "synthetic/cache", CreatedUtc = DateTime.UtcNow });
+        }
+        private static void MakeSparseLargeHeader(string path)
+        {
+            // Only a structurally valid header and the declared byte length
+            // are needed: this fixture is removed before any payload read.
+            Save(path, 1, 2);
+            byte[] original = File.ReadAllBytes(path);
+            int offset = CaptureFile.Magic.Length + 4;
+            int length = BitConverter.ToInt32(original, CaptureFile.Magic.Length);
+            var header = (Dictionary<string, object>)Json.Read(System.Text.Encoding.UTF8.GetString(original, offset, length));
+            header["sample_count"] = 4000001L;
+            header["sample_rate"] = 40.0; // distinguish this pending owner from the prior 10 Hz fixture
+            byte[] json = System.Text.Encoding.UTF8.GetBytes(Json.Write(header));
+            using (var file = new FileStream(path, FileMode.Create, FileAccess.Write))
+            {
+                byte[] magic = System.Text.Encoding.ASCII.GetBytes(CaptureFile.Magic);
+                byte[] size = BitConverter.GetBytes(json.Length);
+                file.Write(magic, 0, magic.Length); file.Write(size, 0, size.Length); file.Write(json, 0, json.Length);
+                file.SetLength(magic.Length + 4L + json.Length + 4000001L * 8);
+            }
+        }
+        private static void ChangeChecksumFunction(string path)
+        {
+            byte[] file = File.ReadAllBytes(path);
+            int offset = CaptureFile.Magic.Length + 4;
+            int length = BitConverter.ToInt32(file, CaptureFile.Magic.Length);
+            string header = System.Text.Encoding.UTF8.GetString(file, offset, length);
+            if (!header.Contains("fnv1a64")) throw new InvalidOperationException("Missing checksum fixture field.");
+            byte[] changed = System.Text.Encoding.UTF8.GetBytes(header.Replace("fnv1a64", "badxxxx"));
+            if (changed.Length != length) throw new InvalidOperationException("Header length changed.");
+            Buffer.BlockCopy(changed, 0, file, offset, length);
+            File.WriteAllBytes(path, file);
+        }
+        internal static int Run(string directory, out int failed)
+        {
+            _passed = _failed = 0;
+            string path = Path.Combine(directory, "scope-same-path.enfcap");
+            Save(path, 1, 2, 3, 4);
+            var scope = new FakeScope();
+            scope.AsLazy(path, 4);
+            scope._lazyScanPath = path; scope._lazyScanCount = 4; scope._lazyScanFingerprint = "old";
+            scope._lazyScanRunPath = path; scope._lazyScanRunCount = 4; scope._lazyScanRunFingerprint = "old";
+            scope._lazyScanCts = new CancellationTokenSource();
+            scope._deepEnvPath = path; scope._deepEnvValues = new[] { 123.0 }; scope._deepEnvIndices = new long[] { 0 };
+            scope._deepEnvFailPath = path; scope._deepEnvRunPath = path;
+            int oldEnvGeneration = scope._deepEnvGeneration;
+            int oldScanGeneration = scope._lazyScanGeneration;
+            int oldDeepGeneration = scope._deepGeneration;
+            scope.Open(path);
+            Check(scope._loadedCapture != null && scope._loadedCapture.Samples.Length == 4,
+                "CAP-D23: the same-path open installs the newly read capture");
+            Check(scope._lazyScanPath == null && scope._lazyScanRunPath == null && scope._lazyScanCts == null
+                && scope._lazyScanGeneration == oldScanGeneration + 1,
+                "CAP-D23: open retires the old trigger cache and in-flight scan");
+            Check(scope._deepEnvPath == null && scope._deepEnvValues == null && scope._deepEnvIndices == null
+                && scope._deepEnvFailPath == null && scope._deepEnvRunPath == null
+                && scope._deepEnvGeneration == oldEnvGeneration + 1,
+                "CAP-D23: same-path reopen retires envelope, failure and worker ownership");
+            Check(scope._deepGeneration == oldDeepGeneration + 1,
+                "CAP-D23: old asynchronous DeepMeasure delivery becomes stale");
+            scope._deepEnvPath = path;
+            scope.Open(path, false);
+            Check(scope._deepEnvPath == path, "CAP-D23: cancelling the dialog leaves the current owner intact");
+            scope.Open(Path.Combine(directory, "not-present.enfcap"));
+            Check(scope._deepEnvPath == path && scope.ConfigHint.Text.Contains("Could not open"),
+                "CAP-D23: a failed open does not invalidate the current owner");
+            scope.Retire();
+            scope.AsLazy(path, 4);
+            scope.Start();
+            Action oldDelivery = scope.Dispatcher.Take();
+            Save(path, 9, 8, 7, 6); // same name, changed content before the old callback runs
+            scope.Open(path);
+            oldDelivery();
+            Check(scope._deepEnvValues == null && scope._deepEnvPath == null && scope.RedrawCount == 0,
+                "CAP-D23: delayed work from before reopen cannot install or draw its old snapshot");
+            scope.AsLazy(path, 4);
+            scope._deepWindowFullRate = false; // this helper simulates entering a fresh lazy preview
+            scope.Start();
+            scope.Dispatcher.Take()();
+            Check(scope._deepEnvPath == path && scope._deepEnvValues != null && scope._deepEnvValues[0] == 9
+                && scope.RedrawCount == 1,
+                "CAP-D23: the current owner's checksum-checked pass can land");
+            Check(scope.ConfigHint.Text.Contains("largest |sample| per bucket")
+                && scope.ConfigHint.Text.Contains("verified when read") && !scope.ConfigHint.Text.Contains("true extremes"),
+                "CAP-D24: the displayed envelope describes one maximum-absolute sample per bucket");
+            scope.Retire();
+            scope.AsLazy(path, 4);
+            scope.Start();
+            Action liveDelivery = scope.Dispatcher.Take();
+            scope._running = true;
+            liveDelivery();
+            Check(scope._deepEnvPath == null && scope._deepEnvRunPath == null && scope.RedrawCount == 1,
+                "CAP-D23: a late file delivery cannot redraw over a live run");
+            scope._running = false;
+            scope.Retire();
+            scope.AsLazy(path, 4);
+            scope.Start();
+            Action oldBudget = scope.Dispatcher.Take();
+            scope._profile.ScopeMaxPointsPerRender = 4;
+            oldBudget();
+            Check(scope._deepEnvPath == null && scope._deepEnvRunPath == null && scope.RedrawCount == 1,
+                "CAP-D23: a changed render budget rejects the old delivery without leaving it running");
+
+            scope.Retire();
+            Save(path, 1, 2, 3, 4);
+            ChangeChecksumFunction(path);
+            scope.AsLazy(path, 4); scope._profile.ScopeMaxPointsPerRender = 2;
+            scope.Display();
+            Check(scope.ConfigHint.Text.Contains("aliased") && scope.ScopeChart.Draws > 0,
+                "CAP-D24: a structurally readable placeholder is explicitly aliased");
+            scope.Dispatcher.Take()();
+            Check(scope.ConfigHint.Text.Contains("unknown checksum function")
+                && scope.ConfigHint.Text.Contains("unverified preview")
+                && !scope.ConfigHint.Text.Contains("checksum mismatch"),
+                "CAP-D24: the completed failure immediately names the actual algorithm error");
+            Check(scope._deepEnvFailPath == path && scope._deepEnvFailMessage != null && scope._deepEnvFailMessage.Contains("badxxxx"),
+                "CAP-D24: the actual reason is cached with this open and budget");
+            scope.Display();
+            Check(scope.ConfigHint.Text.Contains("unknown checksum function")
+                && !scope.ConfigHint.Text.Contains("checksum mismatch") && scope._deepEnvRunPath == null,
+                "CAP-D24: a later redraw reports the same cause without restarting the pass");
+            scope.Retire();
+            Check(scope._deepEnvFailMessage == null && scope._deepEnvFailPath == null,
+                "CAP-D24: retiring the file also retires its failure reason");
+            Save(path, 1, 2, 3, 4);
+            using (var file = new FileStream(path, FileMode.Open, FileAccess.ReadWrite))
+            {
+                file.Seek(-1, SeekOrigin.End);
+                int original = file.ReadByte();
+                file.Seek(-1, SeekOrigin.End);
+                file.WriteByte((byte)(original ^ 1));
+            }
+            scope.AsLazy(path, 4);
+            scope.Display();
+            scope.Dispatcher.Take()();
+            Check(scope.ConfigHint.Text.Contains("payload checksum mismatch")
+                && scope.ConfigHint.Text.Contains("unverified preview"),
+                "CAP-D24: a real checksum mismatch is still named accurately");
+            scope.Retire();
+            Save(path, 1, 2, 3, 4); ChangeChecksumFunction(path);
+            scope.AsLazy(path, 4); scope.Start();
+            Action staleFailure = scope.Dispatcher.Take();
+            Save(path, 4, 3, 2, 1); scope.Open(path);
+            string reopenedHint = scope.ConfigHint.Text;
+            staleFailure();
+            Check(scope._deepEnvFailPath == null && scope.ConfigHint.Text == reopenedHint,
+                "CAP-D24: stale failures cannot overwrite a reopened capture's status");
+
+            scope.Retire(); Save(path, 0, 2, 0, 4, 0, 8, 0, 16); scope.AsLazy(path, 8);
+            scope._profile.ScopeMaxPointsPerRender = 2;
+            scope._deepWindow[1] = new[] { 99.0 }; // stale other-channel data
+            scope._deepBuffer[0].Set(10, 20, 30, 40); // stale rolling data must not become a file measurement
+            scope.Display();
+            Check(scope.ScopeChart.LastY != null && scope.ScopeChart.LastY.Length == 2
+                && scope._deepWindow[0] == null && scope._deepWindow[1] == null
+                && scope._measurements[0].Count == 0 && !scope._deepWindowFullRate,
+                "CAP-D25: the sparse placeholder is drawn, but not installed in measurement windows");
+            scope.Dispatcher.Take()();
+            Check(scope.ScopeChart.LastY != null && scope.ScopeChart.LastY.Length == 2 && scope._deepWindow[0] == null
+                && scope._measurements[0].Count == 0 && scope.ConfigHint.Text.Contains("Go to sample"),
+                "CAP-D25: the checksum-checked envelope remains display-only too");
+            string[] names; double rate, origin; string source;
+            double[][] exported = scope.Export(out names, out rate, out origin, out source);
+            Check(exported.Length == 0 && names.Length == 0 && source.Contains("sparse"),
+                "CAP-D25: sparse points are not exported as a uniform raw waveform");
+            int previousGeneration = scope._deepGeneration;
+            scope.Measure();
+            Check(scope.DeepMeasureSummary.Text.Contains("sparse file preview")
+                && scope._deepGeneration == previousGeneration + 1 && scope.LastDeepResult == null,
+                "CAP-D25: DeepMeasure refuses the preview rather than analyzing it or an old ring");
+            scope._deepWindow[0] = new[] { 0.0, 1, 0, 1, 0, 1 };
+            scope._deepWindowFullRate = true; scope._deepWindowFileStart = 0; scope._triggerMode = true;
+            scope.Measure();
+            Action previousAnalysis = scope.Dispatcher.Take();
+            scope.Display(); // switch back to the cached sparse view before its completion lands
+            previousAnalysis();
+            Check(scope.LastDeepResult == null && !scope._deepWindowFullRate,
+                "CAP-D25: a prior full-window analysis cannot repaint a later sparse preview");
+            scope._deepWindow[0] = new[] { 0.0, 1, 0, 1, 0, 1 };
+            scope._deepWindowFullRate = true; scope._deepWindowFileStart = 0; scope._triggerMode = true;
+            exported = scope.Export(out names, out rate, out origin, out source);
+            Check(exported.Length == 1 && exported[0].Length == 6 && rate == 10 && names[0] == "CH1",
+                "CAP-D25: an explicitly selected full-rate file window remains exportable");
+            scope.Measure(); scope.Dispatcher.Take()();
+            Check(scope.LastDeepResult != null && scope.LastDeepSamples == 6,
+                "CAP-D25: an explicitly selected full-rate window remains analyzable");
+            scope._running = true; scope._triggerMode = false; scope._deepWindowFullRate = false;
+            scope.LastDeepResult = null; scope.Measure();
+            Action liveMeasurement;
+            bool liveDelivered = scope.Dispatcher.TryTake(out liveMeasurement);
+            if (liveDelivered) liveMeasurement();
+            Check(liveDelivered && scope.LastDeepResult != null && scope.LastDeepSource.Contains("rolling buffer"),
+                "CAP-D25: a live rolling buffer is not blocked by a previous lazy-file preview");
+            scope._running = false;
+
+            double[] seamSamples = { -1, 1, 1, -1, -1, 1, 1, -1, -1, 1, 1, -1 };
+            var seamed = new CaptureData { Samples = seamSamples, SampleRateHz = 10,
+                CreatedUtc = DateTime.UtcNow, Gaps = new[] { new CaptureGap(5, 3) }, GapsTotalMissing = 3 };
+            scope.Retire(); CaptureFile.Save(path, seamed); scope.Open(path);
+            scope.DeepChannelCombo.SelectedIndex = 0; scope.LastDeepResult = null;
+            scope.Measure(); scope.Dispatcher.Take()();
+            Check(scope.LastDeepResult != null && scope.LastDeepResult.CycleCount == 1
+                && scope.LastDeepResult.SeamCount == 1 && scope.LastDeepSource.Contains("checksum verified"),
+                "CAP-D26: full-file DeepMeasure maps the retained seam and names checksum status");
+            scope.DeepChannelCombo.SelectedIndex = 1; scope.LastDeepResult = null; scope.Measure();
+            Check(scope.DeepMeasureSummary.Text.Contains("CH1 only") && scope.LastDeepResult == null,
+                "CAP-D26: a single-channel file cannot masquerade as CH2");
+            scope.DeepChannelCombo.SelectedIndex = 0;
+            scope.Measure(); Action staleAnalysis = scope.Dispatcher.Take();
+            scope._loadedCapture.GapsTruncated = true;
+            scope.Measure(); staleAnalysis();
+            Check(scope.DeepMeasureSummary.Text.Contains("truncated") && scope.LastDeepResult == null,
+                "CAP-D26: a truncated ledger refuses analysis and retires earlier results");
+            scope._loadedCapture.GapsTruncated = false; scope._loadedCapture.Recovered = true;
+            scope.Measure();
+            Check(scope.DeepMeasureSummary.Text.Contains("Recovered") && scope.LastDeepResult == null,
+                "CAP-D26: recovered unverified samples are refused");
+            scope._loadedCapture.Recovered = false;
+            scope._loadedCapture.Interrupted = true; scope.Measure(); scope.Dispatcher.Take()();
+            Check(scope.LastDeepSource != null && scope.LastDeepSource.Contains("interrupted prefix"),
+                "CAP-D26: a declared interrupted prefix remains named in the analysis");
+            scope.Retire(); scope.AsLazy(path, 12);
+            scope._loadedCapture.Gaps = new[] { new CaptureGap(3, 2), new CaptureGap(5, 3), new CaptureGap(9, 4) };
+            scope._loadedCapture.GapsTotalMissing = 9;
+            scope._deepWindow[0] = new[] { -1.0, -1, 1, 1, -1, -1 };
+            scope._deepWindowFullRate = true; scope._deepWindowFileStart = 3;
+            scope.LastDeepResult = null; scope.Measure(); scope.Dispatcher.Take()();
+            Check(scope.LastDeepResult != null && scope.LastDeepResult.SeamCount == 1
+                && scope.LastDeepSource.Contains("checksum not verified"),
+                "CAP-D26: lazy-window seams are relative to its retained start, with unverified status");
+            scope._deepWindowFileStart = -1; scope.LastDeepResult = null; scope.Measure();
+            Check(scope.DeepMeasureSummary.Text.Contains("choose Go") && scope.LastDeepResult == null,
+                "CAP-D26: a lazy window without a known file-grid start is refused");
+            scope.Retire(); scope._loadedBigPath = null;
+            scope._loadedCapture = new CaptureData { Samples = new double[0], SampleRateHz = 10 };
+            scope.LastDeepResult = null; scope.Measure();
+            Check(scope.DeepMeasureSummary.Text.Contains("no samples") && scope.LastDeepResult == null,
+                "CAP-D26: an empty opened file does not fall back to an old rolling buffer");
+
+            // A mutant may schedule callbacks that the preceding refusal
+            // intentionally would not schedule. Isolate the export/Go tests
+            // from that old dispatcher rather than accepting the wrong work.
+            scope = new FakeScope(); scope._deepBuffer[0].Set(10, 20, 30, 40);
+            CaptureFile.Save(path, seamed); scope.Open(path);
+            string refusal;
+            exported = scope.ExportChecked(out names, out rate, out origin, out source, out refusal);
+            Check(exported.Length == 0 && refusal != null && refusal.Contains("crosses a recorded gap"),
+                "CAP-D27: a full file with an interior seam is not exported on a false uniform grid");
+            scope._loadedCapture.GapsTruncated = true;
+            exported = scope.ExportChecked(out names, out rate, out origin, out source, out refusal);
+            Check(exported.Length == 0 && refusal != null && refusal.Contains("truncated"),
+                "CAP-D27: an incomplete ledger is refused, even before checking a selected seam");
+            scope._loadedCapture.GapsTruncated = false; scope._loadedCapture.Recovered = true;
+            exported = scope.ExportChecked(out names, out rate, out origin, out source, out refusal);
+            Check(exported.Length == 0 && refusal != null && refusal.Contains("Recovered"),
+                "CAP-D27: recovered checksum-unverified captures are refused");
+            scope._loadedCapture.Recovered = false;
+            scope._loadedCapture.Gaps = new[] { new CaptureGap(0, 2), new CaptureGap(12, 3) };
+            scope._loadedCapture.GapsTotalMissing = 5; scope._loadedCapture.Interrupted = true;
+            exported = scope.ExportChecked(out names, out rate, out origin, out source, out refusal);
+            Check(exported.Length == 1 && refusal == null && source.Contains("interrupted prefix")
+                && source.Contains("verified when loaded"),
+                "CAP-D27: edge-only gaps have no interior pair and an interrupted prefix is named");
+            scope.Retire(); scope.AsLazy(path, 12);
+            scope._loadedCapture.Gaps = new[] { new CaptureGap(5, 3) }; scope._loadedCapture.GapsTotalMissing = 3;
+            scope._deepWindow[0] = new[] { -1.0, -1, 1, 1 };
+            scope._deepWindowFullRate = true; scope._deepWindowFileStart = 3;
+            exported = scope.ExportChecked(out names, out rate, out origin, out source, out refusal);
+            Check(exported.Length == 0 && refusal != null && refusal.Contains("crosses a recorded gap"),
+                "CAP-D27: a lazy window crossing a known seam is refused");
+            scope._deepWindowFileStart = 5; scope._lastWindowT0 = 0;
+            exported = scope.ExportChecked(out names, out rate, out origin, out source, out refusal);
+            Check(exported.Length == 1 && refusal == null && source.Contains("checksum not verified") && origin == 0,
+                "CAP-D27: a seam at the first sample permits a local, explicitly unverified window");
+            string cleanCsv = exported.Length == 1 ? ScopeExport.ToCsv(exported, names, rate, origin) : "";
+            Check(cleanCsv.StartsWith("time_s,CH1_V") && cleanCsv.Contains("0.1,"),
+                "CAP-D27: an allowed synthetic window still exports ordinary local sample times");
+            scope._deepWindowFileStart = -1;
+            exported = scope.ExportChecked(out names, out rate, out origin, out source, out refusal);
+            Check(exported.Length == 0 && refusal != null,
+                "CAP-D27: a lazy window without its retained start is refused");
+            scope._running = true; scope._triggerMode = false;
+            exported = scope.ExportChecked(out names, out rate, out origin, out source, out refusal);
+            Check(exported.Length == 1 && refusal == null && source.Contains("rolling buffer"),
+                "CAP-D27: live export uses the live ring, not a previously opened file");
+            scope._running = false; scope._loadedBigPath = null;
+            scope._loadedCapture = new CaptureData { Samples = new double[0], SampleRateHz = 10 };
+            exported = scope.ExportChecked(out names, out rate, out origin, out source, out refusal);
+            Check(exported.Length == 0 && refusal != null && refusal.Contains("no samples"),
+                "CAP-D27: an empty file cannot export a previous rolling capture");
+
+            scope.Retire(); Save(path, 0, 1, 2, 3, 4, 5, 6, 7); scope.AsLazy(path, 8);
+            scope._deepWindow[0] = new[] { 99.0 }; scope.FakeWindowSamples = 4;
+            scope.Go("4");
+            Check(scope.ScopeChart.LastLine.Length == 4 && scope.ScopeChart.LastLine[0] == 4
+                && scope.ScopeChart.LastLineT0 == 0 && scope.ScopeChart.XStart == 0 && scope._deepWindowFileStart == 4,
+                "CAP-D28: the requested Go sample is the local zero and the retained index is kept");
+            Check(Object.ReferenceEquals(scope.MathInput, scope._deepWindow[0]) && scope.MathInput[0] == 4,
+                "CAP-D28: math receives the newly loaded window, not the previous one");
+            Check(scope.ConfigHint.Text.Contains("checksum not verified"),
+                "CAP-D28: the partial disk window is explicitly unverified");
+            scope.Go("invalid");
+            Check(scope.ConfigHint.Text.Contains("enter an index") && scope.ScopeChart.LastLine[0] == 4,
+                "CAP-D28: a bad index is rejected without replacing the window");
+            scope.Go("999");
+            Check(scope.ScopeChart.LastLineT0 == 0 && scope.ScopeChart.LastLine[0] == 6
+                && scope.ScopeChart.LastLine.Length == 2 && scope._deepWindowFileStart == 6,
+                "CAP-D28: an oversized index clamps to the final two samples");
+            string absent = Path.Combine(directory, "file-removed.enfcap");
+            scope.AsLazy(absent, 8); int oldClearCount = scope.ScopeChart.Clears;
+            scope.Go("1");
+            Check(scope.ConfigHint.Text.Contains("Go to sample failed") && scope.ScopeChart.Clears == oldClearCount,
+                "CAP-D28: a missing file reports the Go failure and keeps the previous chart");
+            scope.Display();
+            Check(scope.ConfigHint.Text.Contains("preview unavailable") && scope.ScopeChart.Clears == oldClearCount,
+                "CAP-D28: a missing file reports the preview failure before clearing the chart");
+            Check(!scope.ApplyTrigger(4) && scope.ConfigHint.Text.Contains("Trigger window unavailable")
+                && scope.ScopeChart.Clears == oldClearCount,
+                "CAP-D28: a missing trigger window is reported without clearing the chart");
+            scope.AsLazy(path, 8); int deepGeneration = scope._deepGeneration;
+            Check(scope.ApplyTrigger(4) && scope.ScopeChart.LastLine[0] == 2 && scope.ScopeChart.LastLineT0 == -0.2
+                && scope._deepWindowFileStart == 2 && scope._deepGeneration == deepGeneration + 1
+                && scope.ConfigHint.Text.Contains("checksum not verified"),
+                "CAP-D28: trigger alignment keeps its own zero, source index and unverified label");
+            scope.Retire(); scope.AsLazy(path, 8); scope._profile.ScopeMaxPointsPerRender = 2; scope.Start();
+            Action pendingEnvelope = scope.Dispatcher.Take();
+            int redrawBeforeGo = scope.RedrawCount;
+            scope.Go("4"); pendingEnvelope();
+            Check(scope.ScopeChart.LastLine[0] == 4 && scope.RedrawCount == redrawBeforeGo
+                && scope._deepEnvPath == null && scope._deepEnvRunPath == null,
+                "CAP-D28: Go retires a pending envelope before it can cache or overwrite the window");
+            scope.Retire(); scope.AsLazy(path, 8); scope.Start();
+            Action triggerEnvelope = scope.Dispatcher.Take();
+            scope.ApplyTrigger(4); string triggerStatus = scope.ConfigHint.Text; int triggerRedraws = scope.RedrawCount;
+            triggerEnvelope();
+            Check(scope.ConfigHint.Text == triggerStatus && scope.RedrawCount == triggerRedraws && scope._deepEnvPath == path,
+                "CAP-D28: a completed envelope may cache but cannot redraw over a trigger window");
+            scope.Retire(); Save(path, 0, 1, 2, 3, 4, 5, 6, 7); ChangeChecksumFunction(path);
+            scope.AsLazy(path, 8); scope.Start(); Action triggerFailure = scope.Dispatcher.Take();
+            scope.ApplyTrigger(4); triggerStatus = scope.ConfigHint.Text; triggerFailure();
+            Check(scope.ConfigHint.Text == triggerStatus && scope._deepEnvFailMessage != null && scope._deepEnvFailMessage.Contains("unknown checksum"),
+                "CAP-D28: an envelope failure cannot overwrite an already selected trigger window");
+            string disappearing = Path.Combine(directory, "large-disappears.enfcap");
+            MakeSparseLargeHeader(disappearing);
+            scope.SimulateRemovalDuringOpen = true; scope.Open(disappearing); scope.SimulateRemovalDuringOpen = false;
+            Check(scope._lazyDisplayFailed && scope.ConfigHint.Text.Contains("preview unavailable")
+                && !scope.ConfigHint.Text.Contains("Opened the recording header only"),
+                "CAP-D28: open does not overwrite a controlled post-header preview failure with success");
+
+            scope.Retire(); Save(path, 11, 12, 13, 14); scope.Open(path);
+            scope._deepBuffer[0].Set(40, 50, 60, 70); scope._triggerMode = false;
+            scope._lazyScanPath = path; scope._deepEnvPath = path; scope._deepWindowFileStart = 9;
+            int ownerGeneration = scope._deepEnvGeneration;
+            scope.BeginLive(); scope._running = true;
+            Check(scope._loadedCapture == null && scope._loadedBigPath == null && scope._loadedFileName == null
+                && scope._loadedBigCount == 0 && scope._deepWindowFileStart == -1 && !scope.GoControlsVisible,
+                "CAP-D29: a successful live owner retires the previous file and its Go controls");
+            Check(scope._lazyScanPath == null && scope._deepEnvPath == null && scope._deepEnvGeneration == ownerGeneration + 1,
+                "CAP-D29: live ownership also invalidates old file jobs and caches");
+            exported = scope.ExportChecked(out names, out rate, out origin, out source, out refusal);
+            Check(exported.Length == 1 && exported[0][0] == 40 && source.Contains("rolling buffer"),
+                "CAP-D29: a live run exports the current ring");
+            scope._running = false;
+            exported = scope.ExportChecked(out names, out rate, out origin, out source, out refusal);
+            Check(exported.Length == 1 && exported[0][0] == 40 && source.Contains("rolling buffer"),
+                "CAP-D29: stopping the run does not resurrect the old file for export");
+            scope.LastDeepResult = null; scope.DeepChannelCombo.SelectedIndex = 0; scope._activeSampleRate = 10;
+            scope.Measure(); scope.Dispatcher.Take()();
+            Check(scope.LastDeepResult != null && scope.LastDeepSource.Contains("rolling buffer"),
+                "CAP-D29: stopped live DeepMeasure does not resurrect the old file");
+            scope._deepWindow[0] = new[] { 0.0, 1, 0, 1 }; scope._deepWindowFullRate = true; scope._triggerMode = true;
+            scope.LastDeepResult = null; scope.Measure(); scope.Dispatcher.Take()();
+            Check(scope.LastDeepResult != null && scope.LastDeepSource.Contains("last triggered window"),
+                "CAP-D29: a stopped triggered window remains analyzable after live ownership");
+            Save(path, 1, 2, 3, 4); scope.AsLazy(path, 4); scope._profile.ScopeMaxPointsPerRender = 2;
+            scope.Start(); Action abandonedEnvelope = scope.Dispatcher.Take();
+            int redrawBeforeLive = scope.RedrawCount; scope.BeginLive(); scope._running = true; abandonedEnvelope();
+            Check(scope._deepEnvPath == null && scope._loadedCapture == null && scope.RedrawCount == redrawBeforeLive,
+                "CAP-D29: an abandoned lazy-file completion cannot return after a live start");
+            scope._running = false; scope.AsLazy(path, 4); scope.Go("1");
+            Check(scope._loadedCapture != null && scope._loadedBigPath == path && scope._deepWindowFileStart == 1,
+                "CAP-D29: selecting a file window retires jobs without abandoning the file owner");
+
+            // Controlled race: a new lazy file disappears after ReadHeader.
+            // Its failed preview must not take ownership of an older window.
+            Save(path, 0, 1, 2, 3, 4, 5, 6, 7);
+            var priorLazy = new FakeScope(); priorLazy.AsLazy(path, 8);
+            priorLazy._activeSampleRate = 10; // as after a successful display of this file
+            priorLazy.Go("4");
+            CaptureData previousCapture = priorLazy._loadedCapture;
+            double[] previousWindow = priorLazy._deepWindow[0];
+            int previousClears = priorLazy.ScopeChart.Clears, previousGraticules = priorLazy.GraticuleCount;
+            string pending = Path.Combine(directory, "pending-owner.enfcap"); MakeSparseLargeHeader(pending);
+            priorLazy.SimulateRemovalDuringOpen = true; priorLazy.Open(pending);
+            Check(Object.ReferenceEquals(priorLazy._loadedCapture, previousCapture)
+                && priorLazy._loadedBigPath == path && priorLazy._loadedBigCount == 8
+                && priorLazy._loadedFileName == Path.GetFileName(path),
+                "CAP-D30: a failed lazy open restores the prior file owner and header");
+            Check(Object.ReferenceEquals(priorLazy._deepWindow[0], previousWindow)
+                && priorLazy._deepWindowFileStart == 4 && priorLazy._activeSampleRate == 10
+                && priorLazy.ScopeChart.Clears == previousClears && priorLazy.GraticuleCount == previousGraticules,
+                "CAP-D30: the prior window, rate, chart and view state survive a failed preview");
+            exported = priorLazy.ExportChecked(out names, out rate, out origin, out source, out refusal);
+            Check(exported.Length == 1 && exported[0][0] == 4 && rate == 10
+                && source.Contains(Path.GetFileName(path)) && !source.Contains(Path.GetFileName(pending)),
+                "CAP-D30: a prior window cannot be exported under the failed new file's identity");
+
+            var noOwner = new FakeScope(); noOwner.GoControlsVisible = false;
+            noOwner._activeSampleRate = 7; noOwner._triggerMode = false; noOwner.ModeCombo.SelectedIndex = 1;
+            noOwner.SimulateScanOnDisplay = true; noOwner.SimulateRemovalDuringOpen = true;
+            string absentOwner = Path.Combine(directory, "no-owner-pending.enfcap"); MakeSparseLargeHeader(absentOwner);
+            noOwner.Open(absentOwner);
+            Check(noOwner._loadedCapture == null && noOwner._loadedBigPath == null && !noOwner.GoControlsVisible,
+                "CAP-D30: a failed initial open does not create a file owner or reveal Go controls");
+            Check(noOwner._activeSampleRate == 7 && !noOwner._triggerMode && noOwner.GraticuleCount == 0,
+                "CAP-D30: a failed initial preview leaves the earlier rate and view mode intact");
+            Check(noOwner._lazyScanRunPath == null && noOwner._lazyScanCts == null,
+                "CAP-D30: a trigger scan started by the failed preview is retired");
+            Check(noOwner.ConfigHint.Text.Contains("preview unavailable"),
+                "CAP-D30: the actual preview failure remains visible after rollback");
+
+            var priorFull = new FakeScope(); priorFull.Open(path);
+            CaptureData previousFull = priorFull._loadedCapture;
+            string pendingAfterFull = Path.Combine(directory, "full-owner-pending.enfcap"); MakeSparseLargeHeader(pendingAfterFull);
+            priorFull.SimulateRemovalDuringOpen = true; priorFull.Open(pendingAfterFull);
+            exported = priorFull.ExportChecked(out names, out rate, out origin, out source, out refusal);
+            Check(Object.ReferenceEquals(priorFull._loadedCapture, previousFull) && priorFull._loadedBigPath == null
+                && exported.Length == 1 && exported[0][0] == 0 && source.Contains(Path.GetFileName(path)),
+                "CAP-D30: a failed lazy open preserves a prior fully loaded file too");
+            // These controls are fake, but the full-file display, zoom and
+            // AutoSet implementations are extracted from the real window.
+            // A file is single-channel even after a two-channel live run.
+            var mixed = new FakeScope();
+            mixed._deepWindow[0] = new[] { 55.0 }; mixed._deepWindow[1] = new[] { 99.0 };
+            mixed._frozenRecord[1] = new[] { 99.0 }; mixed._measurements[1].Add(new[] { 99.0 });
+            mixed._lastWindowSpanSeconds = 99;
+            Save(path, 1, 2, 3, 4); mixed.Open(path);
+            Check(mixed._deepWindow[1] == null && mixed._frozenRecord[1] == null && mixed._measurements[1].Count == 0
+                && mixed._measurements[0].Count == 4,
+                "CAP-D30: a full single-channel file retires previous CH2 and measures its own CH1");
+            Check(Object.ReferenceEquals(mixed.MathInput, mixed._deepWindow[0]) && mixed.MathInput[0] == 1,
+                "CAP-D30: a full-file open draws Math from the new file, not the prior window");
+            Check(Math.Abs(mixed._lastWindowSpanSeconds - 0.4) < 1e-12,
+                "CAP-D30: a full-file open updates the measurement window span");
+            double[] sixtyFour = new double[64];
+            for (int i = 0; i < sixtyFour.Length; i++) sixtyFour[i] = 100 + i;
+            mixed._deepBuffer[1].Set(sixtyFour); mixed._deepWindow[1] = null;
+            mixed._enable[0].IsChecked = false; mixed._enable[1].IsChecked = true;
+            mixed.AutoSet();
+            Check(mixed.ConfigHint.Text.Contains("no channel data") && mixed._vdiv[1].Value == 0,
+                "CAP-D30: AutoSet cannot use a prior live CH2 ring while a file owns the screen");
+            Save(path, sixtyFour); mixed._zoomOn = true; mixed._enable[0].IsChecked = true; mixed._enable[1].IsChecked = false;
+            mixed.Open(path);
+            Check(mixed.ScopeZoomChart.LastLine != null && mixed.ScopeZoomChart.LastLine.Length == 32
+                && mixed.ScopeZoomChart.LastLine[0] == 116,
+                "CAP-D30: opening a new file refreshes enabled zoom with that file's CH1");
+            mixed._enable[0].IsChecked = false; mixed._enable[1].IsChecked = true;
+            int zoomClears = mixed.ScopeZoomChart.Clears, zoomDraws = mixed.ScopeZoomChart.LineDraws;
+            mixed.Zoom();
+            Check(mixed.ScopeZoomChart.Clears > zoomClears && mixed.ScopeZoomChart.LineDraws == zoomDraws
+                && mixed.ScopeZoomChart.LastLine == null,
+                "CAP-D30: file CH1 is never shown as CH2 in zoom");
+            mixed._enable[0].IsChecked = true; mixed._enable[1].IsChecked = false;
+            mixed.CursorsVerticalCheck.IsChecked = true; mixed._cursorOffsetsValid = true;
+            mixed._cursorOffsetA = mixed._cursorOffsetB = 0.2;
+            zoomClears = mixed.ScopeZoomChart.Clears; zoomDraws = mixed.ScopeZoomChart.LineDraws;
+            mixed.Zoom();
+            Check(mixed.ScopeZoomChart.Clears > zoomClears && mixed.ScopeZoomChart.LineDraws == zoomDraws,
+                "CAP-D30: a cursor span too short for zoom clears the previous plot");
+            mixed.CursorsVerticalCheck.IsChecked = false; mixed._cursorOffsetsValid = false;
+            string emptyPath = Path.Combine(directory, "empty-owner.enfcap"); Save(emptyPath);
+            mixed._deepBuffer[0].Set(sixtyFour); mixed.GoControlsVisible = true;
+            mixed.ScopeZoomChart.LastLine = new[] { 999.0 }; // visible stale zoom before the empty open
+            int clearsBeforeEmpty = mixed.ScopeChart.Clears;
+            mixed.Open(emptyPath);
+            Check(mixed._deepWindow[0] == null && mixed._deepWindow[1] == null
+                && !mixed._deepWindowFullRate && mixed._deepWindowFileStart == -1 && mixed._lastWindowSpanSeconds == 0
+                && mixed.ScopeChart.Clears > clearsBeforeEmpty && mixed.ScopeZoomChart.LastLine == null && !mixed.GoControlsVisible
+                && mixed.ConfigHint.Text.Contains("no samples") && mixed.MathInput == null,
+                "CAP-D30: an empty file clears the prior graph, measurement windows and Go controls");
+            zoomClears = mixed.ScopeZoomChart.Clears; zoomDraws = mixed.ScopeZoomChart.LineDraws; mixed.Zoom();
+            Check(mixed.ScopeZoomChart.Clears > zoomClears && mixed.ScopeZoomChart.LineDraws == zoomDraws,
+                "CAP-D30: an empty file cannot zoom a prior live ring");
+            mixed.AutoSet();
+            Check(mixed.ConfigHint.Text.Contains("no channel data") && mixed._vdiv[0].Value == 0,
+                "CAP-D30: an empty file cannot auto-scale from a prior live ring");
+            Save(path, 1, 2, 3, 4); mixed.Open(path);
+            Check(mixed.ScopeZoomChart.LastLine == null,
+                "CAP-D30: a file too short for zoom cannot leave or reuse an old ring plot");
+
+            double[] eighty = new double[80];
+            for (int i = 0; i < eighty.Length; i++) eighty[i] = 100 + i;
+            Save(path, eighty);
+            var lazyZoom = new FakeScope(); lazyZoom.AsLazy(path, 80);
+            lazyZoom._zoomOn = true; lazyZoom._enable[0].IsChecked = true;
+            lazyZoom.ScopeZoomChart.LastLine = new[] { 999.0 }; lazyZoom._deepBuffer[0].Set(eighty);
+            lazyZoom.Display();
+            Check(lazyZoom.ScopeZoomChart.LastLine == null && lazyZoom.ScopeZoomChart.Clears > 0,
+                "CAP-D30: the sparse lazy preview clears an earlier zoom instead of using the ring");
+            lazyZoom.Dispatcher.Take()(); // finish the controlled envelope before selecting Go
+            lazyZoom.FakeWindowSamples = 64; lazyZoom._deepWindow[1] = new[] { 99.0 };
+            lazyZoom._frozenRecord[1] = new[] { 99.0 }; lazyZoom.Go("4");
+            Check(lazyZoom._deepWindow[1] == null && lazyZoom._frozenRecord[1] == null
+                && lazyZoom.ScopeZoomChart.LastLine != null && lazyZoom.ScopeZoomChart.LastLine[0] == 120
+                && Math.Abs(lazyZoom._lastWindowSpanSeconds - 6.4) < 1e-12,
+                "CAP-D30: Go installs only the file channel and refreshes zoom and span");
+            lazyZoom._deepWindow[1] = new[] { 99.0 }; lazyZoom._frozenRecord[1] = new[] { 99.0 };
+            lazyZoom._lastWindowSpanSeconds = 999; // prove the trigger refreshes it, not Go's old span
+            Check(lazyZoom.ApplyTrigger(40) && lazyZoom._deepWindow[1] == null && lazyZoom._frozenRecord[1] == null
+                && lazyZoom.ScopeZoomChart.LastLine != null && lazyZoom.ScopeZoomChart.LastLine[0] == 124
+                && Math.Abs(lazyZoom._lastWindowSpanSeconds - 6.4) < 1e-12,
+                "CAP-D30: a trigger window also replaces all prior channels and refreshes zoom");
+
+            var liveZoom = new FakeScope(); liveZoom._running = true; liveZoom._activeSampleRate = 10;
+            liveZoom._enable[1].IsChecked = true; liveZoom._deepBuffer[1].Set(sixtyFour);
+            liveZoom.Zoom();
+            Check(liveZoom.ScopeZoomChart.LastLine != null && liveZoom.ScopeZoomChart.LastLine[0] == 116,
+                "CAP-D30: live zoom may still use the current ring");
+            liveZoom.AutoSet();
+            Check(!liveZoom.ConfigHint.Text.Contains("no channel data"),
+                "CAP-D30: live AutoSet may still use the current ring");
+            liveZoom._running = false; liveZoom.Zoom();
+            Check(liveZoom.ScopeZoomChart.LastLine != null,
+                "CAP-D30: stopping a live run without a file retains its ring zoom");
+            // A reference envelope's maxima can be anywhere in their buckets.
+            // The nonzero sample positions are deliberately not bucket starts.
+            string refPath = Path.Combine(directory, "large-reference.enfcap");
+            var refSamples = new double[4000001]; refSamples[42] = 9; refSamples[2000003] = -8;
+            Save(refPath, refSamples); refSamples = null;
+            var reference = new FakeScope(); reference.ModeCombo.SelectedIndex = 1; reference._triggerMode = true;
+            reference.Reference(refPath);
+            Check(reference.ConfigHint.Text.Contains("verifying payload checksum")
+                && !reference.ConfigHint.Text.Contains("checksum-verified") && !reference.RefButton.IsEnabled,
+                "CAP-D24 REFERENCE: loading is described as verification in progress, not already verified");
+            reference.Dispatcher.Take()();
+            Check(reference.ScopeChart.LastX != null && reference.ScopeChart.LastX.Length == 2
+                && Math.Abs(reference.ScopeChart.LastX[0] - 4.2) < 1e-9
+                && Math.Abs(reference.ScopeChart.LastX[1] - 200000.3) < 1e-9,
+                "CAP-D24 REFERENCE: sparse reference maxima use their actual source sample indices");
+            Check(reference.TriggerBuilds == 0,
+                "CAP-D24 REFERENCE: sparse bucket maxima are not fed as uniformly sampled trigger data");
+            Check(reference.ConfigHint.Text.Contains("checksum verified when read")
+                && reference.ConfigHint.Text.Contains("no trigger alignment"),
+                "CAP-D24 REFERENCE: completed preview names verification and missing alignment");
+            reference.Clear();
+            Check(reference._refSamples == null && reference._refIndices == null && reference.RefButton.IsEnabled,
+                "CAP-D24 REFERENCE: Clear removes the reference and leaves its button usable");
+            reference.Reference(refPath); Action abandonedReference = reference.Dispatcher.Take();
+            reference.Clear();
+            Check(reference._refSamples == null && reference.RefButton.IsEnabled,
+                "CAP-D24 REFERENCE: Clear retires an in-flight read and re-enables the button");
+            abandonedReference();
+            Check(reference._refSamples == null && reference.RefButton.IsEnabled,
+                "CAP-D24 REFERENCE: a delivery after Clear cannot resurrect a reference");
+            reference.Clear(); // isolate the next race even when a regression resurrected the reference
+            reference.Reference(refPath); Action oldReference = reference.Dispatcher.Take();
+            reference.Clear(); reference.Reference(refPath);
+            oldReference();
+            Check(reference._refSamples == null && !reference.RefButton.IsEnabled,
+                "CAP-D24 REFERENCE: old delivery cannot install data or enable a newer read's button");
+            reference.Dispatcher.Take()();
+            Check(reference._refSamples != null && reference.RefButton.IsEnabled,
+                "CAP-D24 REFERENCE: the newer read can land after a stale delivery");
+            reference.Clear(); ChangeChecksumFunction(refPath); reference.Reference(refPath); reference.Dispatcher.Take()();
+            Check(reference._refSamples == null && reference.RefButton.IsEnabled
+                && reference.ConfigHint.Text.Contains("Could not load reference")
+                && reference.ConfigHint.Text.Contains("unknown checksum function")
+                && !reference.ConfigHint.Text.Contains("checksum verified when read"),
+                "CAP-D24 REFERENCE: failure exposes its cause and never claims successful verification");
+            string smallRef = Path.Combine(directory, "small-reference.enfcap"); Save(smallRef, 1, 2, 3, 4);
+            int oldBuilds = reference.TriggerBuilds; reference.Reference(smallRef);
+            Check(reference.ScopeChart.LastLine != null && reference.ScopeChart.LastLine.Length == 4
+                && reference.ScopeChart.LastLineFs == 10 && reference.TriggerBuilds == oldBuilds + 1,
+                "CAP-D24 REFERENCE: a verified full-rate small reference retains its trigger path");
+            failed = _failed;
+            return _passed;
+        }
+    }
+}

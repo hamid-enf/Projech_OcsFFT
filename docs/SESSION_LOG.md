@@ -8,7 +8,9 @@
 
 ## Current status (read this first — updated 2026-10-29)
 
-**POWER-P16..P20، پنج راند جاری (۲۰۲۶-۱۰-۲۹):** انتگرال توان امضادار در دو پنجرهٔ دستی شامل دو انتها، ترتیب آزاد و بدون هم‌پوشانی، تخمین تکرار صرفاً فرضی، محافظ فایل/شنت و UI مشروط با پاک‌سازی خروجی اضافه شد. آزمون مصنوعی به‌ترتیب **22/0، 38/0، 19/0، 20/0 و 30/0** (آخرین مورد handler با کنترل ساختگی)، بخش توان **123/0** و 176 مورد skipped؛ oracle کسری **2000/2000**، جهش رفتاری منتخب **18/18 Core و 13/13 پنجره** و static **25/25**. هم‌ترازی، deskew، کالیبراسیون، پیوستگی و رویداد یا مرز استاندارد ثابت نشده‌اند؛ این DPT یا loss گواهی‌شده نیست. کارت جاری [`TEST_QUEUE.md`](TEST_QUEUE.md)، جزئیات [`POWER_SWITCHING_WINDOWS_2026-10-29.md`](POWER_SWITCHING_WINDOWS_2026-10-29.md). حدود **۲۳ تا ۳۰ راند دیگر** شامل آزمون و پذیرش باقی است؛ برآورد قطعی نیست و SPI پرسرعت واگذار در آن نیست. قابلیت‌های باقی‌ماندهٔ توان، اتصال/seam و مصرف حافظهٔ Pyramid، کارایی واقعی MSO، Windows/WPF/full self-test و برد/firmware/metrology بازند. فازهای ۱–۴ پذیرفته نشده‌اند؛ SciChart محفوظ است و فاز ۵ آغاز نشده است.
+**CAP-D21..D30، ده راند جاری (۲۰۲۶-۱۰-۲۹):** range قطع‌شده و checksum نامعتبر رد، cache و تحویل قدیمی بازنشسته، preview تنک فقط نمایشی، مرجع تنک در اندیس واقعی بدون trigger-align، ledger به DeepMeasure و export نگاشت و محافظت، مبدأ Go و مالکیت live و بازشدن ناموفق و باقی‌ماندن کانال/نمودار قبلی هنگام بازشدن فایل تک‌کاناله یا خالی اصلاح شد. Core مصنوعی **۳۵ pin / Capture 1010/0** با 163 مورد skipped، Scope استخراجی با کنترل ساختگی **101/0**، stub مستقل open **9/0**، oracle نگاشت **2000/2000** و جهش منتخب **16/16 Core و 50/50 پنجرهٔ ساختگی**؛ نه Windows/WPF، برد یا full self-test. checksum هدر و پیوستگی فیزیکی را ثابت نمی‌کند؛ worker envelope هنوز cancel نمی‌شود و تغییر بیرونی همان مسیر هویت فایل را تضمین نمی‌کند. کارت جاری [`TEST_QUEUE.md`](TEST_QUEUE.md)، جزئیات [`LAZY_FILE_WINDOWS_SEAMS_2026-10-29.md`](LAZY_FILE_WINDOWS_SEAMS_2026-10-29.md). حدود **۲۰ تا ۳۰ راند دیگر** شامل آزمون و پذیرش باقی است؛ عدد قطعی نیست و SPI پرسرعت واگذار در آن نیست. Pyramid هنوز به SciChart وصل نیست و SciChart، متر، Math و سایر تحلیل‌ها همگی seam-aware نیستند؛ RAM، switching/DPT فراتر از پنجرهٔ دستی، MSO واقعی، Windows/WPF/full self-test و برد/firmware/metrology بازند. Port H تنها سخت‌افزار فعلی است، پشتیبانی نرم‌افزاری ۱۶ خط محفوظ؛ فازهای ۱–۴ پذیرفته نشده‌اند و فاز ۵ آغاز نشده است.
+
+**POWER-P16..P20، پنج راند تاریخی (۲۰۲۶-۱۰-۲۹):** انتگرال توان امضادار در دو پنجرهٔ دستی شامل دو انتها، ترتیب آزاد و بدون هم‌پوشانی، تخمین تکرار صرفاً فرضی، محافظ فایل/شنت و UI مشروط با پاک‌سازی خروجی اضافه شد. آزمون مصنوعی به‌ترتیب **22/0، 38/0، 19/0، 20/0 و 30/0** (آخرین مورد handler با کنترل ساختگی)، بخش توان **123/0** و 176 مورد skipped؛ oracle کسری **2000/2000**، جهش رفتاری منتخب **18/18 Core و 13/13 پنجره** و static **25/25**. هم‌ترازی، deskew، کالیبراسیون، پیوستگی و رویداد یا مرز استاندارد ثابت نشده‌اند؛ این DPT یا loss گواهی‌شده نیست. کارت آن زمان [`TEST_QUEUE.md`](TEST_QUEUE.md)، جزئیات [`POWER_SWITCHING_WINDOWS_2026-10-29.md`](POWER_SWITCHING_WINDOWS_2026-10-29.md). در آن زمان حدود **۲۳ تا ۳۰ راند دیگر** شامل آزمون و پذیرش تخمین زده می‌شد؛ برآورد قطعی نبود و SPI پرسرعت واگذار در آن نیست. قابلیت‌های باقی‌ماندهٔ توان، اتصال/seam و مصرف حافظهٔ Pyramid، کارایی واقعی MSO، Windows/WPF/full self-test و برد/firmware/metrology بازند. فازهای ۱–۴ پذیرفته نشده‌اند؛ SciChart محفوظ است و فاز ۵ آغاز نشده است.
 
 **POWER-P11..P15، پنج راند تاریخی (۲۰۲۶-۱۰-۲۹):** محافظ فایل و شنت IoT، بازه/میانگین segment و ایمنی عددی، مدل باتری، مقایسهٔ صرفاً میانگین state با پوشش صریح، و پاک‌سازی/برچسب UI اصلاح شدند. آزمون همان راندها به‌ترتیب **20/0، 72/0، 72/0، 22/0 و 32/0** (Core یا handler استخراجی با کنترل ساختگی)، بخش توان **113/0** با 176 مورد skipped، oracle پروفایل **750/750** و باتری **500/500**، جهش رفتاری منتخب **18/18 Core و 18/18 پنجره** و static **33/33** است؛ نه Windows/WPF، برد، کالیبراسیون یا full self-test. PASS مقایسه حکم dwell یا توان کل نیست؛ سقف ۲۰۰٬۰۰۰ segment سقف RAM فایل نیست. کارت آن زمان [`TEST_QUEUE.md`](TEST_QUEUE.md)، جزئیات [`POWER_PROFILER_FILE_NUMERIC_SAFETY_2026-10-29.md`](POWER_PROFILER_FILE_NUMERIC_SAFETY_2026-10-29.md). در آن زمان حدود **۲۵ تا ۳۰ راند دیگر** شامل آزمون و پذیرش تخمین زده می‌شد؛ قطعی نبود. switching-power، Pyramid، کارایی MSO و سایر فازهای ۱–۴ و پذیرش بازند؛ SciChart محفوظ، فاز ۵ آغاز نشده و SPI پرسرعت واگذار است.
 
@@ -9541,3 +9543,75 @@ result notes and a documentation-only menu-path correction (`View`, verified
 in MainWindow XAML) were made; no source/test code changed. Checkout verifier
 `CURRENT`, Python SDK **29/29**, firmware host **271/271** normal and sanitized, FFTA **27/27** per host backend and port stub **187/187**
 normal and sanitized passed. These are not Windows/WPF, ARM flash or board tests.
+
+## Session — 2026-10-29 — CAP-D21..D30 lazy file integrity and ownership
+
+Ten bounded rounds reproduced and repaired torn range reads; empty checksum
+validation; stale same-path ownership; misleading envelope failure/extremum
+labels; sparse preview misuse; declared file-seam mapping into DeepMeasure;
+seam-crossing export; Go origin, stale math and read errors; live ownership;
+and a failed post-header preview retaining the wrong owner. D30 was reproduced
+as an old window exportable under the failed new file name. The previous
+owner/window is restored, pending jobs are retired, and the preview failure
+remains visible. A later extracted-real-method reproducer also found eight
+failures around stale CH2/frozen records, stale Math/span, Zoom and AutoSet,
+and opening an empty file. A further extracted-reference baseline reproduced
+six failures: premature checksum wording, bucket maxima drawn at the wrong
+X positions, sparse-trigger use and stale Clear/button delivery. The reference
+now plots actual retained indices, reports verification only after reading,
+disables trigger alignment for sparse references, and retires pending reads on
+Clear/close; the small full-rate reference retains its trigger path. D30 now replaces all file measurement windows,
+clears absent/empty views, updates span before Math, and prevents stopped
+file zoom/autoscale from reusing live rings. The controlled fake tests do not
+prove WPF behavior. This is not a file identity snapshot for a path changed
+externally, and the envelope worker is not cancelled.
+
+Synthetic Core **35 pins / capture 1010/0** with 163 other cases skipped;
+source-extracted fake Scope **101/0**; separate fake open stub **9/0**;
+independent seam-index oracle **2000/2000**; selected behavioral mutants
+**16/16 Core, 50/50 fake Scope**. The first mutation pass exposed two weak
+checks, strengthened before the passing pass; a later harness label mismatch
+was corrected, and a missing fake-dispatcher callback is now an explicit
+failed assertion rather than a suite abort. In the extended D30 pass, a trigger
+span mutant survived because the prior Go span had the same length; the test
+was seeded with a different prior span and the complete mutation pass reran
+without survivors or invalids. The new static export guard initially accepted
+a longer identifier containing the expected call; exact call boundaries were
+added and **29/29 selected static mutants** were then detected with regenerated
+fixtures, without counting stale-fixture errors. The first completed sequential
+static suite had **491/494**: R22 pinned old retire-hook comments, R108 pinned
+a misleading envelope label, and the analog-gap guard stopped at the new
+rollback's first return. The three guards were repaired to check the actual
+retirement call chain, truthful label and the whole balanced branch; targeted
+checks passed, and selected mutations killed **12/12** for R22 and **6/6** for
+R108/gap. No production runtime behavior was changed for those guard repairs.
+After the reference extension, a stricter mutation rerun classified five
+runs as invalid: a broken Core or unexpected analysis callback contaminated
+later fake checks and caused an exception. The runner now fails fast after a
+Core failure, and export/Go use a fresh fake dispatcher after analysis; the
+complete behavioral sweep reran **16/16 Core and 50/50 fake UI**, with no
+invalid or surviving mutants. The reference extension additionally killed
+**10/10** selected behavioral and **12/12** selected reference-guard mutants,
+without counting build or harness errors. The first attempted two-worker static rerun was deliberately
+stopped when the reference defect was reproduced; it is not a suite result.
+A subsequent complete two-worker run was **493/494**: the historical R19
+guard still required a stride-divided clock even for irregular extrema.
+It now checks retained source index / original source rate, the full-rate
+reference path and the existing acquired ring clocks; **11/11** selected
+R19 guard mutants were detected, including commented-out code, without
+invalids. The final complete-suite result and tree fingerprint are recorded in this
+batch's commit message, after the suite completes on the unchanged tree.
+Pyramid's independent snapshot probe passed 11,000 ranges / 241,872 buckets, not an integrated renderer.
+Power P1–P20/replay regressions passed; Python SDK **29/29** with NumPy;
+firmware host **271/271** normal/sanitized, FFTA **27/27** per backend, port
+stub **187/187** normal/sanitized. Direct net472 reference compilation is not
+Windows/MSBuild/WPF; no real board or full-self-test result was reported.
+
+The D21..D30 Windows card is [`TEST_QUEUE.md`](TEST_QUEUE.md); details and
+limitations are [`LAZY_FILE_WINDOWS_SEAMS_2026-10-29.md`](LAZY_FILE_WINDOWS_SEAMS_2026-10-29.md).
+The estimate is **20–30 further rounds** including acceptance, not subtracting
+these ten narrow rounds mechanically and not including delegated SPI.
+Physical continuity, all-consumer seam awareness, Pyramid integration and
+memory, switching/DPT, MSO performance, S2P evidence, Windows/WPF/full tests
+and board/firmware/metrology gates remain open. Preserve SciChart and the
+H-only hardware profile / 16-line software; Phase 5 has not begun.

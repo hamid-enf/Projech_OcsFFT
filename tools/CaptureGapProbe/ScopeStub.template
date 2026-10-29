@@ -29,9 +29,10 @@ public class ScopeStub
     public CaptureData _loadedCapture;
     public string _loadedBigPath;
     public long _loadedBigCount;
+    public bool _lazyDisplayFailed;
     public string _loadedFileName;
     private void Stop(string reason) { _running = false; }
-    private void RetireLazyScan() { }
+    private void RetireFileViewJobs() { }
     private void DisplayLoadedCapture() { }
 
     %HOLES%
@@ -118,6 +119,8 @@ public static class Program
                 "orphan rejected without replacing loaded capture");
 
             var large = Capture(4000001);
+            large.Gaps = new[] { new CaptureGap(12345, 7) };
+            large.GapsTotalMissing = 7;
             string largePath = Path.Combine(dir, "large.enfcap");
             CaptureFile.Save(largePath, large);
             stub.Open(largePath);
@@ -125,6 +128,9 @@ public static class Program
                 "large normal file uses header-only path");
             Check(stub.ConfigHint.Text.Contains("payload checksum not verified"),
                 "large normal file explicitly says checksum is unverified");
+            Check(stub._loadedCapture.Gaps.Length == 1 && stub._loadedCapture.Gaps[0].Index == 12345
+                && stub._loadedCapture.Gaps[0].Missing == 7 && stub._loadedCapture.GapsTotalMissing == 7,
+                "large header-only open carries the declared ledger into the file owner");
 
             using (var file = new FileStream(largePath, FileMode.Open, FileAccess.ReadWrite))
             {
@@ -144,7 +150,7 @@ public static class Program
             string interruptedPath = Path.Combine(dir, "large-interrupted.enfcap");
             CaptureFile.Save(interruptedPath, large);
             stub.Open(interruptedPath);
-            Check(stub.ConfigHint.Text.Contains("INTERRUPTED")
+            Check(stub._loadedCapture.Interrupted && stub.ConfigHint.Text.Contains("INTERRUPTED")
                 && stub.ConfigHint.Text.Contains("payload checksum not verified")
                 && !stub.ConfigHint.Text.Contains("checksum-verified"),
                 "large interrupted prefix never claims a verified checksum");

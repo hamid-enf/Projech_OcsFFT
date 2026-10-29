@@ -28160,8 +28160,10 @@ def check_r19_acquired_rate_sites():
     fast. THE LAW: each consumer rides the clock of the data it reads
     (the file branch keeps the header rate; the triggered-window branch
     keeps the wire rate -- those windows ride the RAW grid, the R282as
-    law); the decimated reference divides the header rate by the
-    stride."""
+    law). The newer sparse reference uses each actual source index at
+    the full header rate; a full-rate reference retains its stride-one
+    grid. Neither sparse extrema nor their positions are a raw trigger
+    trace."""
     problems = []
     try:
         scope = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views",
@@ -28190,18 +28192,42 @@ def check_r19_acquired_rate_sites():
         if tok not in scope:
             problems.append("the frozen-rolling redraw lost a ring-clock token (R19 S7-01): %r" % tok)
 
-    # the decimated reference
-    for tok in ("int stride = 1;",
-                "_refFs = header.SampleRateHz / stride;",
-                "R19/V2 S8-01: the big-file reference is drawn DECIMATED"):
-        if tok not in scope:
-            problems.append("OnReferenceFile lost the stride law token (R19 S8-01): %r" % tok)
+    # A sparse maximum is not necessarily at the start of its bucket.
+    # Pair its actual retained index with the ORIGINAL rate; using a
+    # divided rate OR replacing indices with ordinal bucket numbers is
+    # a false time grid. Full-rate references keep their stride-one path.
+    try:
+        import importlib.util
+        path = os.path.join(ROOT, "tools", "CaptureGapProbe", "check_scope_stub.py")
+        spec = importlib.util.spec_from_file_location("r19_scope_extract", path)
+        extractor = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(extractor)
+        extract = extractor.extract_method
+        def code(body):
+            return "".join(ch for _kind, ch in scan_csharp(body))
+        ref = extract(scope, "private void OnReferenceFile(")
+        large = code(extract(ref, "if (header.SampleCount > BigFileLazySamples)"))
+        full = code(ref[ref.index("CaptureData loaded = CaptureFile.Load(dialog.FileName);"):])
+        draw = extract(scope, "private void DrawReference()")
+        sparse = code(extract(draw, "if (_refIndices != null)"))
+        def ordered(body, *tokens):
+            pos = [body.find(token) for token in tokens]
+            return min(pos) >= 0 and pos == sorted(pos)
+        if not ordered(large, "CaptureFile.LoadDecimated(refPath,", "_refIndices = landedIndices;",
+                       "_refFs = header.SampleRateHz;"):
+            problems.append("R19 sparse reference must retain source indices and the source rate")
+        if not ordered(sparse, "xs[i] = _refIndices[i] / _refFs;", "ScopeChart.SetParametricData(4, xs, ys);"):
+            problems.append("R19 sparse reference must draw source index / source rate")
+        if not ordered(full, "_refSamples = loaded.Samples;", "_refIndices = null;", "int stride = 1;",
+                       "_refFs = header.SampleRateHz / stride;"):
+            problems.append("R19 full reference must use its full-rate grid")
+    except Exception as ex:
+        problems.append("R19 reference extraction failed: %r" % ex)
 
-    # the old wire-rate/wire-window shapes must be GONE
-    for banned in ("SetXRange(-window / _activeSampleRate, 1.0 / _activeSampleRate);",
-                   "_refFs = header.SampleRateHz;"):
-        if banned in scope:
-            problems.append("an old rate-stamp shape is back (R19): %r" % banned)
+    # the old wire-rate/wire-window shape must be GONE
+    banned = "SetXRange(-window / _activeSampleRate, 1.0 / _activeSampleRate);"
+    if banned in scope:
+        problems.append("an old rate-stamp shape is back (R19): %r" % banned)
     return problems
 
 
@@ -28282,7 +28308,7 @@ def check_r19_tap_cas_and_locks():
 CHECKS.extend([
     ("R19 the wire-grid rate law (V2 S2-01/S1-10/S5-08 -- the frame carries the EFFECTIVE stream: the resolved echo rate for RAW, rate/K for AVG/RMS/SUM/SKIP, 2*rate/K for MINMAX; the request-rate stamp made every trigger/history/session reader lie by K; the mirror proves the per-mode table and the 110 kHz -> 109 991 pair)", check_r19_wire_grid_rate),
     ("R19 the non-finite gateway family (V2 S5-02/S4-01/S8-06/S6-04/S5-07/S2-04/S2-10/S3-03 -- TryParse parses NaN/Infinity and every range check compares with < or >: the scope Parse, the offset, the deskew knob, the mask fields, ParseScalar, the SCPI rate, the request Validate, the simulator config and the Averager EMA all take NaN-safe forms; the old poison-permitting shapes are gone)", check_r19_finite_gateways),
-    ("R19 the acquired-stream rate sites (V2 S7-01/S8-01 -- the deep ring rides MeasurementRateHz() in DrawZoom, the frozen-rolling redraw and DeepMeasure; the decimated reference divides the header rate by the stride; the wire-rate stamps are gone)", check_r19_acquired_rate_sites),
+    ("R19 the acquired-stream rate sites (V2 S7-01/S8-01 -- the deep ring rides MeasurementRateHz() in DrawZoom, the frozen-rolling redraw and DeepMeasure; the sparse reference maps true source indices at the original rate, while a full reference stays full-rate)", check_r19_acquired_rate_sites),
     ("R19 the small laws (V2 S3-07/S3-05/S1-06 -- the tap header's four read-modify-write mutators run under CAS retry loops with exactly one fresh RunStarted write left; DeepRecorder.Cancel flips under the gate; ReadF32 calls ToSingle directly)", check_r19_tap_cas_and_locks),
 ])
 
@@ -28621,16 +28647,47 @@ def check_r22_lazy_scan_round():
         if banned in scope:
             problems.append("the old on-UI-thread walk shape is back (R22): %r" % banned)
 
-    # (4) the retire hooks: every screen-owning path cancels the walk
-    for tok in ("// R22: an explicit jump is a stronger intent than the\n                // pending auto-align — retire the background scan\n                RetireLazyScan();",
-                "RetireLazyScan();   // R22: a live run owns the screen",
-                "RetireLazyScan();   // R22: a live capture owns the screen",
-                "RetireLazyScan();   // R22: the cleared view owns nothing",
-                "RetireLazyScan();   // R22: a closed window owns nothing",
-                "RetireLazyScan();   // R22: the full load owns the screen",
-                "RetireLazyScan();   // any older job is stale now"):
-        if tok not in scope:
-            problems.append("a screen-owning path lost its retire hook %r (R22)" % tok)
+    # (4) the retire hooks: the newer file-owner helper also retires the
+    # scan. Check the *call chain and each owning method*, not historical
+    # comments or a token that happens to exist elsewhere in the file.
+    try:
+        import importlib.util
+        extract_path = os.path.join(ROOT, "tools", "CaptureGapProbe", "check_scope_stub.py")
+        extract_spec = importlib.util.spec_from_file_location("r22_scope_extract", extract_path)
+        extract_module = importlib.util.module_from_spec(extract_spec)
+        extract_spec.loader.exec_module(extract_module)
+        extract = extract_module.extract_method
+        def code(body):
+            return "".join(ch for _kind, ch in scan_csharp(body))
+        def has_call(body, method):
+            return bool(_re.search(r"(?<![\w])" + _re.escape(method) + r"\s*\(\s*\)\s*;", code(body)))
+        def require_call(signature, method):
+            body = extract(scope, signature)
+            if not has_call(body, method):
+                problems.append("R22 retire hook missing %s in %s" % (method, signature))
+        for signature, method in (
+                ("private void OnRunStop(", "RetireLazyScan"),
+                ("private void OnSingleCore(", "RetireLazyScan"),
+                ("private void StartLazyTriggerScan(", "RetireLazyScan"),
+                ("private void RetireFileViewJobs()", "RetireLazyScan"),
+                ("private void BeginLiveView()", "RetireFileViewJobs"),
+                ("private void StartRolling()", "BeginLiveView"),
+                ("private void StartTriggered(bool single)", "BeginLiveView"),
+                ("private void OnGoSample(", "RetireFileViewJobs"),
+                ("private void OnClear(", "RetireFileViewJobs"),
+                ("private void OnWindowClosed(", "RetireFileViewJobs")):
+            require_call(signature, method)
+        opening = extract(scope, "private void OnOpenCapture(")
+        lazy_open = extract(opening, "if (header.SampleCount > BigFileLazySamples)")
+        if not has_call(lazy_open, "RetireFileViewJobs"):
+            problems.append("R22 lazy open must retire the prior file jobs")
+        full_open = code(opening)[code(opening).index("CaptureData loaded;"):]
+        positions = [full_open.find(tok) for tok in
+                     ("loaded = CaptureFile.Load(", "RetireFileViewJobs();", "_loadedCapture = loaded;")]
+        if min(positions) < 0 or positions != sorted(positions):
+            problems.append("R22 full open must load, retire old jobs, then install its owner")
+    except Exception as ex:
+        problems.append("R22 retire-hook extraction failed: %r" % ex)
 
     # (5) the fingerprint coverage law: EVERY control BuildFileTrigger
     # reads must be in FileTriggerFingerprint -- a missing one would
@@ -37040,9 +37097,10 @@ def check_r108_deepview_scriptlab():
     ALIASING and UNVERIFIED (the R22 law stands: the UI thread never
     walks the payload). THE HONEST DEEP VIEW — the placeholder
     renders instantly, the envelope lands through the generation
-    gate, cached per (path, maxPoints), drawn at TRUE X positions,
-    measurements re-added on it; a checksum failure keeps the
-    placeholder with the honest note (cached — never re-walked).
+    gate, cached per (path, maxPoints), drawn at TRUE X positions.
+    The sparse preview is display-only, not a full-rate measurement;
+    a failed envelope retains the preview and reports the actual reason
+    (cached — never re-walked).
     THE HONEST REFERENCE — the big-file reference is the envelope,
     read off the UI thread.
 
@@ -37092,22 +37150,56 @@ def check_r108_deepview_scriptlab():
     for pin in ('private void StartDeepEnvelope(double fs, long count)',
                 'StartDeepEnvelope(fs, count);',
                 'LoadDecimatedStrided(_loadedBigPath,',
-                'true extremes (checksum-verified)',
+                'largest |sample| per bucket (payload checksum verified when read)',
                 'preview: 1 of every " + stride + " (aliased)',
                 '_deepEnvGeneration',
-                'envelope unavailable: payload checksum mismatch, preview stays',
+                'envelope unavailable: " + _deepEnvFailMessage + "; unverified preview stays',
                 '_refReadGeneration++;   // R108: an in-flight read must not resurrect a removed reference'):
         if pin not in ow_c:
             problems.append("the R108 deep view lost a piece (missing %r)" % pin)
     if 'CaptureFile.LoadDecimated(_loadedBigPath,' in ow_c:
         problems.append("the deep view still walks the payload on the UI thread (R108: the placeholder + the background envelope)")
 
-    # (3) the honest reference
-    for pin in ('values = CaptureFile.LoadDecimated(refPath,',
-                '(true extremes, checksum-verified)',
-                'RefButton.IsEnabled = false;'):
-        if pin not in ow_c:
-            problems.append("the R108 reference lost a piece (missing %r)" % pin)
+    # (3) the honest reference: the checksum is not verified while the
+    # worker is merely reading. A bucket maximum is at its SOURCE index,
+    # not at a uniformly-spaced bucket index, and is not raw trigger data.
+    try:
+        import importlib.util
+        path = os.path.join(ROOT, "tools", "CaptureGapProbe", "check_scope_stub.py")
+        spec = importlib.util.spec_from_file_location("r108_scope_extract", path)
+        extractor = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(extractor)
+        extract = extractor.extract_method
+        reference = extract(ow_c, "private void OnReferenceFile(")
+        draw = extract(ow_c, "private void DrawReference()")
+        sparse = extract(draw, "if (_refIndices != null)")
+        clear = extract(ow_c, "private void OnClear(")
+        close = extract(ow_c, "private void OnWindowClosed(")
+        def ordered(body, *tokens):
+            pos = [body.find(token) for token in tokens]
+            return min(pos) >= 0 and pos == sorted(pos)
+        pending = reference[:reference.index("System.Threading.Tasks.Task.Run(")]
+        if ("verifying payload checksum" not in pending or "checksum-verified" in pending
+                or "checksum verified when read" in pending):
+            problems.append("R108 reference must describe checksum verification as pending")
+        if not ordered(reference, "values = CaptureFile.LoadDecimated(refPath,",
+                       "if (generation != _refReadGeneration)", "return;   // a newer click",
+                       "RefButton.IsEnabled = true;", "_refSamples = landed;",
+                       "_refIndices = landedIndices;", "_refFs = header.SampleRateHz;"):
+            problems.append("R108 reference must guard delivery before installing source indices and enabling the button")
+        for token in ("RefButton.IsEnabled = false;", "source indices; payload checksum verified when read; no trigger alignment"):
+            if token not in reference: problems.append("R108 reference label/worker missing: " + token)
+        draw_call = "ScopeChart.SetParametricData(4, xs, ys);"
+        if (not ordered(sparse, "_refIndices.Length != _refSamples.Length", "xs[i] = _refIndices[i] / _refFs;", draw_call)
+                or sparse.find("return;", sparse.find(draw_call) + len(draw_call)) < 0
+                or "BuildFileTrigger" in sparse):
+            problems.append("R108 sparse reference must draw at true indices without searching a uniform trigger")
+        if not ordered(clear, "_refReadGeneration++;", "_refSamples = null;", "_refIndices = null;", "RefButton.IsEnabled = true;"):
+            problems.append("R108 Clear must retire the reference read and re-enable its button")
+        if "_refReadGeneration++;" not in close:
+            problems.append("R108 close must retire the reference read")
+    except Exception as ex:
+        problems.append("R108 reference extraction failed: %r" % ex)
 
     # (4) the script lab
     for pin in ('public static long RunCount',
@@ -41844,7 +41936,18 @@ def check_analog_gap_metadata_contract():
     v1_projection = body(source["bridge"], "public CaptureData ToAnalog()", "public static UnifiedCapture FromLogic(")
     holes = body(source["scope"], "private static string RecordingHolesSentence(", "private double MeasurementRateHz(")
     opened = body(source["scope"], "private void OnOpenCapture(", "private void OnEresFile(")
-    lazy = body(opened, "if (header.SampleCount > BigFileLazySamples)", "return;")
+    # The lazy-open branch now has an early rollback return. A substring to
+    # the FIRST return would stop before the successful unverified labels and
+    # miss later regressions. Extract the complete balanced branch instead.
+    try:
+        import importlib.util
+        extractor_path = os.path.join(ROOT, "tools", "CaptureGapProbe", "check_scope_stub.py")
+        extractor_spec = importlib.util.spec_from_file_location("gap_scope_extract", extractor_path)
+        extractor = importlib.util.module_from_spec(extractor_spec)
+        extractor_spec.loader.exec_module(extractor)
+        lazy = extractor.extract_method(opened, "if (header.SampleCount > BigFileLazySamples)")
+    except Exception as ex:
+        return ["capture gap lazy-open extraction failed: %r" % ex]
     required = {
         "save": (save, ('if (data.Recovered)', 'SourceParamsForSave(data)',
                         'if (data.Interrupted) header["interrupted"] = "true";',
@@ -43687,6 +43790,130 @@ def check_switching_window_safety_and_coverage():
 
 CHECKS.append(("Manual switching-window assumptions, integration and result invalidation (static only)",
                check_switching_window_safety_and_coverage))
+
+
+def check_lazy_file_integrity_and_owner_wiring():
+    """Selected source/fixture wiring only; no WPF, device or physical continuity claim."""
+    import importlib.util
+    problems = []
+    try:
+        def load(path, name):
+            spec = importlib.util.spec_from_file_location(name, path)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            return module
+        extract = load(os.path.join(ROOT, "tools", "CaptureGapProbe", "check_scope_stub.py"),
+                       "lazy_static_extract").extract_method
+        fixture = load(os.path.join(ROOT, "tools", "LazyCaptureProbe", "generate_scope_checks.py"),
+                       "lazy_static_fixture")
+        def text(*parts):
+            return read_text(os.path.join(*parts)).decode("utf-8-sig")
+        def ordered(body, *tokens):
+            positions = [body.find(token) for token in tokens]
+            return min(positions) >= 0 and positions == sorted(positions)
+        src = os.path.join(SOLUTION, "src")
+        core = text(src, "OcsFFT.Core", "Capture", "CaptureFile.cs")
+        mapping = text(src, "OcsFFT.Core", "Capture", "CaptureGapBoundaries.cs")
+        scope = text(src, "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")
+        runner = text(ROOT, "tools", "LazyCaptureProbe", "Program.cs")
+        read = extract(core, "internal static double[] ReadRangeSamples(")
+        if not ordered(read, "ReadFill(stream, payload, 0, payload.Length) != payload.Length",
+                       "throw Corrupt(", "return FromLittleEndianBytes(payload, count)"):
+            problems.append("a partial range must be refused before its bytes become samples")
+        decimated = extract(core, "public static double[] LoadDecimated(")
+        if not ordered(decimated, 'info.ChecksumFn != "fnv1a64"', "if (count == 0)",
+                       "EmptyPayloadChecksumHex", "return new double[0]"):
+            problems.append("the empty envelope must check both algorithm and empty hash")
+        mapper = extract(mapping, "public static int[] ForWindow(")
+        for token in ("capture.Recovered", "capture.GapsTruncated", "gap.Missing > long.MaxValue - total",
+                      "gap.Index > start && gap.Index < end && gap.Index != previous",
+                      "total != capture.GapsTotalMissing"):
+            if token not in mapper: problems.append("gap-window validation/mapping missing: " + token)
+        for signature in ("private void StartRolling()", "private void StartTriggered(bool single)"):
+            body = extract(scope, signature)
+            if not ordered(body, "BeginLiveView();", "_running = true;"):
+                problems.append("successful rolling and triggered starts must retire the file owner")
+        live = extract(scope, "private void BeginLiveView()")
+        if not ordered(live, "RetireFileViewJobs();", "_loadedCapture = null;", "_loadedBigPath = null;", "ShowGoControls(false);"):
+            problems.append("the live owner must retire jobs, file identity and Go controls")
+        retirement = extract(scope, "private void RetireFileViewJobs()")
+        for token in ("RetireLazyScan();", "_lazyScanPath = null;", "_deepEnvGeneration++;",
+                      "_deepEnvPath = null;", "_deepEnvFailMessage = null;", "_deepGeneration++;"):
+            if token not in retirement: problems.append("file owner retirement missing: " + token)
+        opening = extract(scope, "private void OnOpenCapture(object sender, RoutedEventArgs e)")
+        for token in ("RetireFileViewJobs();", "Gaps = header.Gaps", "GapsTotalMissing = header.GapsTotalMissing",
+                      "GapsTruncated = header.GapsTruncated", "if (_lazyDisplayFailed)"):
+            if token not in opening: problems.append("file-open ownership/ledger missing: " + token)
+        if not ordered(opening, "CaptureData previousCapture = _loadedCapture;", "RetireFileViewJobs();",
+                       "if (_lazyDisplayFailed)", "_loadedCapture = previousCapture;",
+                       "_loadedBigPath = previousBigPath;", "_loadedBigCount = previousBigCount;",
+                       "_loadedFileName = previousFileName;"):
+            problems.append("a failed lazy open must restore the previous file owner without reviving its jobs")
+        wrapper = extract(scope, "private void DisplayLoadedCapture()")
+        if not ordered(wrapper, "if (IsLazyFileCapture)", "DisplayLazyCapture();", "if (!_lazyDisplayFailed) ShowGoControls(true);"):
+            problems.append("a failed preview must not reveal Go controls")
+        display = extract(scope, "private void DisplayLazyCapture()")
+        if not ordered(display, "CaptureFile.LoadDecimatedStrided(", "catch (Exception ex)",
+                       "RetireFileViewJobs();", "_lazyDisplayFailed = true;", "_activeSampleRate = fs;",
+                       "_triggerMode = true;", "ApplyGraticule();", "ScopeChart.ClearAll();"):
+            problems.append("a failed preview must retire its jobs before committing any chart state")
+        file_window = extract(scope, "private void SetFileMeasurementWindow(")
+        for token in ("_deepWindow[ch] = null;", "_frozenRecord[ch] = null;",
+                      "_deepWindow[0] = view;", "_deepWindowFullRate = view != null && view.Length > 0;",
+                      "_deepWindowFileStart = _deepWindowFullRate ? retainedStart : -1;",
+                      "_measurements[ch].Reset();", "if (_deepWindowFullRate) _measurements[0].Add(view);"):
+            if token not in file_window: problems.append("single-channel file window ownership missing: " + token)
+        if "SetFileMeasurementWindow(null, -1);" not in display:
+            problems.append("sparse preview must not become a uniform measurement window")
+        empty = extract(wrapper, "if (_loadedCapture.Samples == null || _loadedCapture.Samples.Length == 0)")
+        full = wrapper[wrapper.index("double[] samples = _loadedCapture.Samples;"):]
+        if not ordered(empty, "SetFileMeasurementWindow(null, -1);", "ScopeChart.ClearAll();",
+                       "ScopeZoomChart.ClearAll();", "ShowGoControls(false);", "return;"):
+            problems.append("an empty file must clear old windows, charts and Go controls")
+        if not ordered(full, "_lastWindowSpanSeconds = view.Length / fs;",
+                       "SetFileMeasurementWindow(view, -1);", "DrawMath();", "if (_zoomOn) DrawZoom();"):
+            problems.append("a full file must install its window before Math and refresh zoom")
+        zoom = extract(scope, "private void DrawZoom()")
+        for token in ("bool fileOwner = !_running && _loadedCapture != null;",
+                      "fileOwner && (ch != 0 || (IsLazyFileCapture && !_deepWindowFullRate))",
+                      "else if (!fileOwner && ring != null && ring.Count > 32)",
+                      "if (span < 2) { ScopeZoomChart.ClearAll(); return; }"):
+            if token not in zoom: problems.append("file zoom ownership missing: " + token)
+        auto = extract(scope, "private void OnAutoSet(object sender, RoutedEventArgs e)")
+        if "(_running || _loadedCapture == null) && _deepBuffer[ch].Count > 0" not in auto:
+            problems.append("a stopped file must not auto-scale from a previous live ring")
+        measure = extract(scope, "private void OnDeepMeasure(object sender, RoutedEventArgs e)")
+        if not ordered(measure, "!_deepWindowFullRate", "CaptureGapBoundaries.ForWindow(", "DeepMeasure.Analyze("):
+            problems.append("DeepMeasure must refuse sparse views and map the declared file seams")
+        collect = extract(scope, "private double[][] CollectExportChannels(out string[] names, out double fs,")
+        guard = extract(scope, "private string FileExportRefusal(")
+        full_call = r"(?<![\w])FileExportRefusal\(_loadedCapture\.Samples\.Length,\s*0,\s*_loadedCapture\.Samples\.Length\)"
+        lazy_call = r"(?<![\w])FileExportRefusal\(_loadedBigCount,\s*_deepWindowFileStart,\s*_deepWindow\[0\]\.Length\)"
+        mapper_call = r"(?<![\w.])CaptureGapBoundaries\.ForWindow\("
+        if not re.search(full_call, collect) or not re.search(lazy_call, collect) or not re.search(mapper_call, guard):
+            problems.append("full and lazy file exports must consult the seam guard")
+        go = extract(scope, "private void OnGoSample(object sender, RoutedEventArgs e)")
+        if not ordered(go, "CaptureFile.LoadRange(", "catch (Exception ex)", "double t0 = 0.0;",
+                       "_lastWindowSpanSeconds = view.Length / fs;",
+                       "SetFileMeasurementWindow(view, IsLazyFileCapture ? start : -1);", "DrawMath();"):
+            problems.append("Go must handle read errors, use local zero and hand the new window to math")
+        trigger = extract(scope, "private bool ApplyLazyTriggerWindow(")
+        if not ordered(trigger, "_lastWindowSpanSeconds = view.Length / fs;",
+                       "SetFileMeasurementWindow(view, start);", "DrawMath();", "if (_zoomOn) DrawZoom();"):
+            problems.append("a file-trigger window must replace the previous channels and refresh zoom")
+        if text(ROOT, "tools", "LazyCaptureProbe", "ScopeChecks.generated.cs") != fixture.generate():
+            problems.append("fake Scope fixture must match the actual selected source methods")
+        if any(token not in runner for token in ("corePins < 35", "fakePassed < 101", "CAP-D21..D30 PASS")):
+            problems.append("focused runner must enforce the Core and fake-Scope groups")
+        if "LazyCaptureIntegrityTests.Run" not in text(src, "OcsFFT.Core", "SelfTest", "SelfTest.cs"):
+            problems.append("the lazy-file Core pins must remain registered in self-test")
+    except Exception as ex:
+        problems.append("lazy-file static check failed: %r" % ex)
+    return problems
+
+
+CHECKS.append(("Lazy capture range, seam, file ownership and test wiring (static only)",
+               check_lazy_file_integrity_and_owner_wiring))
 
 
 def main():

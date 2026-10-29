@@ -341,6 +341,7 @@ namespace Enf.OcsFFT.Core
             Area("Capture & session");
             RunCase("Capture", CaptureTests.Run);
             RunCase("Analog capture gap metadata", CaptureGapLedgerTests.Run);
+            RunCase("Lazy capture reader integrity", LazyCaptureIntegrityTests.Run);
             RunCase("CAP-R1 replay integrity", FileReplayIntegrityTests.Run);
             RunCase("CAP-A1 direct analysis integrity", AnalysisCaptureIntegrityTests.Run);
             RunCase("CAP-M1 MSO file integrity", MsoFileIntegrityTests.Run);

@@ -641,8 +641,8 @@ namespace Enf.OcsFFT.Core.Capture
         // ------------------------------------------------------------------
         // Stage 4.7: deep-memory readers — header-only open, visible-range
         // loading and decimated loading for captures too big to hold in RAM.
-        // NOTE: these do NOT verify the payload checksum (that requires
-        // reading every byte — Load's job); they validate structure only.
+        // ReadHeader, LoadRange and the strided preview validate structure
+        // only; LoadDecimated also verifies the declared payload checksum.
         // ------------------------------------------------------------------
 
         /// <summary>Header fields without touching the payload.</summary>
@@ -777,10 +777,22 @@ namespace Enf.OcsFFT.Core.Capture
             using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Write, 1 << 16))
             {
                 stream.Seek(info.PayloadOffset + start * 8, SeekOrigin.Begin);
-                var payload = new byte[count * 8];
-                ReadFill(stream, payload, 0, payload.Length);
-                return FromLittleEndianBytes(payload, (int)count);
+                return ReadRangeSamples(stream, (int)count);
             }
+        }
+
+        // The stream is already positioned at the requested payload. A file
+        // shared with a recorder can shrink after ReadHeader; absent bytes
+        // must not become zero-valued samples. This is still a partial read,
+        // not a verification of the file's checksum or identity.
+        internal static double[] ReadRangeSamples(Stream stream, int count)
+        {
+            if (stream == null) throw new ArgumentNullException("stream");
+            if (count < 0 || count > MaxSamples) throw new ArgumentOutOfRangeException("count");
+            var payload = new byte[count * 8];
+            if (ReadFill(stream, payload, 0, payload.Length) != payload.Length)
+                throw Corrupt("payload shorter than the requested range — file changed or ended early");
+            return FromLittleEndianBytes(payload, count);
         }
 
         /// <summary>
@@ -851,8 +863,14 @@ namespace Enf.OcsFFT.Core.Capture
             if (maxPoints < 1) throw new ArgumentOutOfRangeException("maxPoints");
             CaptureHeaderInfo info = ReadHeader(path);
             long count = info.SampleCount;
+            // Even the empty payload has a defined checksum. Validate it
+            // before returning so this checksum-verifying reader agrees
+            // with Load for zero-sample captures, too.
+            if (info.ChecksumFn != "fnv1a64") throw Corrupt("unknown checksum function: " + info.ChecksumFn);
             if (count == 0)
             {
+                if (!string.Equals(info.PayloadChecksumHex, EmptyPayloadChecksumHex, StringComparison.OrdinalIgnoreCase))
+                    throw Corrupt("payload checksum mismatch — file is damaged");
                 stride = 1;
                 indices = new long[0];
                 return new double[0];
@@ -864,10 +882,9 @@ namespace Enf.OcsFFT.Core.Capture
             var values = new double[drawn];
             indices = new long[drawn];
 
-            // R108: the envelope verifies what it reads — the header's
-            // own checksum (the reader walked every claimed byte anyway;
-            // the lazy path's documented skip dies where it was free)
-            if (info.ChecksumFn != "fnv1a64") throw Corrupt("unknown checksum function: " + info.ChecksumFn);
+            // R108: the envelope verifies the declared bytes against the
+            // header checksum. This does not authenticate the header or
+            // prove an acquisition was continuous.
 
             // R33c: the reading half — a live recording stays readable.
             // R113 (the compile round): the hash is declared OUTSIDE the
@@ -940,7 +957,7 @@ namespace Enf.OcsFFT.Core.Capture
             return values;
         }
 
-        private static int ReadFill(FileStream stream, byte[] buffer, int offset, int count)
+        private static int ReadFill(Stream stream, byte[] buffer, int offset, int count)
         {
             int total = 0;
             while (total < count)

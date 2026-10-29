@@ -4,6 +4,13 @@ This is **partial Phase 3.1**, not a replacement for SciChart and not a claim
 that the <0.5 ms rendering target has been met. `EnvelopePyramid` is a Core
 numerical index; no acquisition, window, chart or renderer uses it yet.
 
+**2026-10-29 update:** CAP-D21..D30 maps declared file seams only for
+DeepMeasure and guards raw exports, while the existing preview remains
+sparse/display-only. This does not make the pyramid, SciChart, meters, Math,
+or other consumers seam-aware. The snapshot probe passed 11,000 synthetic
+ranges / 241,872 buckets after those changes; Windows/WPF, real latency and
+memory acceptance remain open. See [the boundary report](LAZY_FILE_WINDOWS_SEAMS_2026-10-29.md).
+
 ## Contract and remaining work
 
 * The caller supplies one retained `double[]`. `BuildSnapshot` copies it (the
