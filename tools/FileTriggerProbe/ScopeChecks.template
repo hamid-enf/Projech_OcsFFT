@@ -1,0 +1,655 @@
+// Real handlers are inserted by generate_scope_checks.py. All controls,
+// chart, dispatcher and timing below are synthetic; this is NOT WPF.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using System.Threading;
+using Enf.OcsFFT.Core.Capture;
+using Enf.OcsFFT.Core.Signals;
+
+namespace Microsoft.Win32
+{
+    public sealed class OpenFileDialog
+    {
+        public static string NextFile;
+        public string Filter, FileName;
+        public bool? ShowDialog(object owner) { FileName = NextFile; return NextFile != null; }
+    }
+}
+
+namespace FileTriggerProbe
+{
+    public sealed class RoutedEventArgs : EventArgs { }
+    public sealed class FakeText { public string Text = ""; }
+    public sealed class FakeButton { public object Content; public bool IsEnabled = true; }
+    public sealed class FakeCombo { public int SelectedIndex; }
+    public sealed class FakeCheck { public bool? IsChecked; }
+    public sealed class FakeProfile { public int ScopeMaxPointsPerRender = 8; }
+    public sealed class FakeMeasurement
+    {
+        public int Count;
+        public void Reset() { Count = 0; }
+        public void Add(double[] samples) { Count += samples.Length; }
+    }
+    public sealed class FakeChart
+    {
+        public double[] Markers = new double[0], LastLine, ReferenceLine, ReferenceX;
+        public double LastT0, LastRate, ReferenceT0;
+        public int ClearMarkersCalls;
+        public void ClearAll() { LastLine = ReferenceLine = ReferenceX = null; Markers = new double[0]; }
+        public void ClearLine(int line) { if (line == 4) ReferenceLine = ReferenceX = null; }
+        public void ClearMarkers() { ClearMarkersCalls++; Markers = new double[0]; }
+        public void SetXRange(double start, double end) { }
+        public void SetLineData(int line, double[] values, double rate, double t0, int max)
+        {
+            if (line == 4) { ReferenceLine = values; ReferenceT0 = t0; ReferenceX = null; }
+            else { LastLine = values; LastT0 = t0; LastRate = rate; }
+        }
+        public void SetParametricData(int line, double[] x, double[] y)
+        { if (line == 4) { ReferenceX = x; ReferenceLine = y; } else LastLine = y; }
+        public void SetPointMarkers(double[] times, string[] labels) { Markers = times; }
+    }
+    public sealed class FakeDispatcher
+    {
+        private readonly Queue<Action> _pending = new Queue<Action>();
+        private readonly AutoResetEvent _ready = new AutoResetEvent(false);
+        public void BeginInvoke(Action action)
+        {
+            lock (_pending) _pending.Enqueue(action);
+            _ready.Set();
+        }
+        public bool Take(out Action action, int timeoutMs)
+        {
+            long until = DateTime.UtcNow.Ticks + timeoutMs * TimeSpan.TicksPerMillisecond;
+            for (;;)
+            {
+                lock (_pending)
+                {
+                    if (_pending.Count != 0) { action = _pending.Dequeue(); return true; }
+                }
+                int remaining = (int)Math.Max(0, (until - DateTime.UtcNow.Ticks) / TimeSpan.TicksPerMillisecond);
+                if (remaining == 0 || !_ready.WaitOne(remaining)) { action = null; return false; }
+            }
+        }
+    }
+
+    internal sealed class SlowEdge : IStreamTrigger
+    {
+        private readonly EdgeStreamTrigger _inner = new EdgeStreamTrigger(0, TriggerEdge.Rising);
+        public void Reset() { _inner.Reset(); }
+        public long Feed(long index, double sample)
+        {
+            if ((index & 4095) == 0) Thread.Sleep(2);
+            return _inner.Feed(index, sample);
+        }
+    }
+
+    // Forward every file operation to the real Core API. The one-shot hook
+    // deterministically models replacement between header and full load.
+    internal static class CaptureFile
+    {
+        internal static Action<string> AfterNextHeader;
+        public static string Magic { get { return Enf.OcsFFT.Core.Capture.CaptureFile.Magic; } }
+        public sealed class CaptureHeaderInfo
+        {
+            public double SampleRateHz; public long SampleCount; public string SourceType;
+            public bool Interrupted, GapsTruncated; public CaptureGap[] Gaps; public long GapsTotalMissing;
+        }
+        public static CaptureHeaderInfo ReadHeader(string path)
+        {
+            var real = Enf.OcsFFT.Core.Capture.CaptureFile.ReadHeader(path);
+            var result = new CaptureHeaderInfo { SampleRateHz = real.SampleRateHz, SampleCount = real.SampleCount,
+                SourceType = real.SourceType, Interrupted = real.Interrupted, Gaps = real.Gaps,
+                GapsTruncated = real.GapsTruncated, GapsTotalMissing = real.GapsTotalMissing };
+            Action<string> after = AfterNextHeader; AfterNextHeader = null;
+            if (after != null) after(path);
+            return result;
+        }
+        public static void Save(string path, CaptureData data) { Enf.OcsFFT.Core.Capture.CaptureFile.Save(path, data); }
+        public static CaptureData Load(string path) { return Enf.OcsFFT.Core.Capture.CaptureFile.Load(path); }
+        public static CaptureData LoadBounded(string path, long maxSamples)
+        { return Enf.OcsFFT.Core.Capture.CaptureFile.LoadBounded(path, maxSamples); }
+        public static double[] LoadRange(string path, long start, long count)
+        { return Enf.OcsFFT.Core.Capture.CaptureFile.LoadRange(path, start, count); }
+        public static double[] LoadDecimatedStrided(string path, int maxPoints, out int stride)
+        { return Enf.OcsFFT.Core.Capture.CaptureFile.LoadDecimatedStrided(path, maxPoints, out stride); }
+        public static double[] LoadDecimated(string path, int maxPoints, out int stride, out long[] indices,
+            out CaptureHeaderInfo info)
+        {
+            Enf.OcsFFT.Core.Capture.CaptureFile.CaptureHeaderInfo real;
+            double[] values = Enf.OcsFFT.Core.Capture.CaptureFile.LoadDecimated(path, maxPoints, out stride, out indices, out real);
+            info = new CaptureHeaderInfo { SampleRateHz = real.SampleRateHz, SampleCount = real.SampleCount,
+                SourceType = real.SourceType, Interrupted = real.Interrupted, Gaps = real.Gaps,
+                GapsTruncated = real.GapsTruncated, GapsTotalMissing = real.GapsTotalMissing };
+            return values;
+        }
+    }
+
+    internal sealed class FakeScope
+    {
+        private const long BigFileLazySamples = 4000000;
+        internal readonly FakeDispatcher Dispatcher = new FakeDispatcher();
+        internal readonly FakeChart ScopeChart = new FakeChart(), ScopeZoomChart = new FakeChart();
+        internal readonly FakeText ConfigHint = new FakeText(), SearchStatusText = new FakeText();
+        internal readonly FakeButton RefButton = new FakeButton();
+        internal double[] _refSamples;
+        internal long[] _refIndices;
+        internal int[] _refSeams;
+        internal string _refTriggerNote;
+        internal double _refFs;
+        internal string _refName;
+        internal int _refReadGeneration;
+        internal readonly FakeText GoSampleBox = new FakeText();
+        internal readonly FakeText ZoneStartBox = new FakeText(), ZoneEndBox = new FakeText();
+        internal readonly FakeText ZoneMinBox = new FakeText(), ZoneMaxBox = new FakeText();
+        internal readonly FakeCombo ModeCombo = new FakeCombo(), TrigChannelCombo = new FakeCombo();
+        internal readonly FakeCombo TrigTypeCombo = new FakeCombo(), ZoneCondCombo = new FakeCombo();
+        internal readonly FakeCheck ZoneQualifyCheck = new FakeCheck();
+        internal readonly FakeProfile _profile = new FakeProfile();
+        internal readonly FakeMeasurement[] _measurements = { new FakeMeasurement(), new FakeMeasurement() };
+        internal readonly double[][] _deepWindow = new double[2][], _frozenRecord = new double[2][];
+        internal bool _deepWindowFullRate, _running, _triggerMode, _zoomOn, _lazyDisplayFailed;
+        internal long _deepWindowFileStart = -1, _captureCount;
+        internal double _activeSampleRate, _lastWindowT0, _lastWindowSpanSeconds;
+        internal string _lastTriggerStatus;
+        internal CaptureData _loadedCapture;
+        internal string _loadedBigPath, _loadedFileName;
+        internal long _loadedBigCount;
+        internal int _deepGeneration;
+        internal int _lazyScanGeneration, TriggerBuilds;
+        internal CancellationTokenSource _lazyScanCts;
+        internal string _lazyScanRunPath, _lazyScanRunFingerprint, _lazyScanPath, _lazyScanFingerprint, _lazyScanFailure;
+        internal long _lazyScanRunCount, _lazyScanCount, _lazyScanHit;
+        internal int _deepEnvGeneration, _deepEnvRunMaxPoints, _deepEnvMaxPoints, _deepEnvStride, _deepEnvFailMaxPoints;
+        internal string _deepEnvRunPath, _deepEnvPath, _deepEnvFailPath, _deepEnvFailMessage;
+        internal double[] _deepEnvValues;
+        internal long[] _deepEnvIndices;
+        internal long TestWindow = 4;
+        internal int DisplayMode;
+        internal Func<IStreamTrigger> TriggerFactory = delegate { return new EdgeStreamTrigger(0, TriggerEdge.Rising); };
+        private bool IsLazyFileCapture { get { return _loadedBigPath != null && _loadedCapture != null && _loadedCapture.Samples == null; } }
+        private IStreamTrigger BuildFileTrigger(double fs, ref string error) { TriggerBuilds++; return TriggerFactory(); }
+        private string FileTriggerFingerprint() { return "synthetic trigger settings"; }
+        private void StartDeepEnvelope(double fs, long count) { } // not under test
+        private void ApplyGraticule() { }
+        private void ShowGoControls(bool visible) { }
+        private void ResetDisplayBuffers() { }
+        private void Stop(string reason) { _running = false; }
+        private void UpdateStatus() { }
+        private void UpdateCursorReadout() { }
+        private double VdivOf(int channel) { return 1; }
+        private double PositionOf(int channel) { return 0; }
+        private void DrawMath() { }
+        private void DrawZoom() { }
+        private void RestoreMaskCursors() { }
+        private static double[] Transform(int ch, double[] values) { return values; }
+        private long WindowSamples(double fs) { return TestWindow; }
+        private static string FormatRate(double value) { return value.ToString(CultureInfo.InvariantCulture); }
+        private static string TriggerFamilyName(int type) { return "synthetic edge"; }
+        private static string SearchEmptyWhy(double fs, double[] view, int ch) { return " (synthetic empty diagnostic)"; }
+        private static double Parse(string text, double fallback, ref string error, string label)
+        {
+            double value;
+            if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value))
+            { error = label + " is invalid"; return fallback; }
+            return value;
+        }
+
+        %HOLES%
+        %OPEN%
+        %FILE_WINDOW%
+        %DISPLAY%
+        %SEARCH_REFUSE%
+        %SEARCH%
+        %LAZY_DISPLAY%
+        %LAZY_NOTE%
+        %LAZY_STATUS%
+        %RETIRE_JOBS%
+        %RETIRE_SCAN%
+        %START_LAZY%
+        %LAZY_PROGRESS%
+        %APPLY_WINDOW%
+        %GO%
+        %OPEN_REFERENCE%
+        %DRAW_REFERENCE%
+        %CLEAR%
+
+        internal void Display() { DisplayLoadedCapture(); }
+        internal void Open(string path) { Microsoft.Win32.OpenFileDialog.NextFile = path; OnOpenCapture(this, new RoutedEventArgs()); }
+        internal void OpenReference(string path) { Microsoft.Win32.OpenFileDialog.NextFile = path; OnReferenceFile(this, new RoutedEventArgs()); }
+        internal void RefreshReference() { DrawReference(); }
+        internal void Clear() { OnClear(this, new RoutedEventArgs()); }
+        internal void Search() { OnSearchMarkAll(this, new RoutedEventArgs()); }
+        internal void Go(long start) { GoSampleBox.Text = start.ToString(CultureInfo.InvariantCulture); OnGoSample(this, new RoutedEventArgs()); }
+        internal void StartScan(long count) { StartLazyTriggerScan(FileTriggerFingerprint(), 10, count); }
+        internal void Retire() { RetireFileViewJobs(); }
+    }
+
+    internal static class ScopeChecks
+    {
+        private static int _passed, _failed;
+        private static void Check(bool ok, string description)
+        {
+            if (ok) { _passed++; Console.WriteLine("  [PASS] " + description); }
+            else { _failed++; Console.WriteLine("  [FAIL] " + description); }
+        }
+        private static bool Near(double a, double b) { return Math.Abs(a - b) < 1e-9; }
+        private static CaptureData Capture(double[] values, int seam, bool truncated)
+        {
+            return new CaptureData
+            {
+                Samples = values, SampleRateHz = 10, SourceType = "synthetic",
+                CreatedUtc = DateTime.UtcNow, Gaps = seam < 0 ? new CaptureGap[0] : new[] { new CaptureGap(seam, 3) },
+                GapsTotalMissing = seam < 0 ? 0 : 3, GapsTruncated = truncated
+            };
+        }
+        // Header-only lazy-open fixture: the advertised 4,000,001-sample
+        // zero payload is extended without allocating a matching double[].
+        // Its seed checksum is deliberately NOT the large payload's hash;
+        // the header/preview path must explicitly stay unverified.
+        private static void MakeHeaderOnlyBig(string path, bool truncated = true)
+        {
+            CaptureFile.Save(path, Capture(new[] { -1.0, -1, 1, 1 }, 2, truncated));
+            byte[] seed = File.ReadAllBytes(path);
+            int offset = CaptureFile.Magic.Length + 4;
+            int size = BitConverter.ToInt32(seed, CaptureFile.Magic.Length);
+            string header = Encoding.UTF8.GetString(seed, offset, size);
+            string needle = "\"sample_count\": 4";
+            if (!header.Contains(needle)) throw new InvalidOperationException("Unexpected synthetic seed header.");
+            header = header.Replace(needle, "\"sample_count\": 4000001");
+            byte[] encoded = Encoding.UTF8.GetBytes(header);
+            using (var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                byte[] magic = Encoding.ASCII.GetBytes(CaptureFile.Magic);
+                stream.Write(magic, 0, magic.Length);
+                byte[] length = BitConverter.GetBytes(encoded.Length);
+                stream.Write(length, 0, length.Length);
+                stream.Write(encoded, 0, encoded.Length);
+                stream.SetLength(stream.Position + 4000001L * 8);
+            }
+        }
+        private static FakeScope Full(double[] values, int seam, bool truncated)
+        {
+            var scope = new FakeScope();
+            scope._loadedCapture = Capture(values, seam, truncated);
+            scope._loadedFileName = "synthetic.enfcap";
+            scope._activeSampleRate = 10;
+            scope.ModeCombo.SelectedIndex = 1;
+            return scope;
+        }
+        private static FakeScope Lazy(string path, long count, int seam, bool truncated)
+        {
+            var scope = new FakeScope();
+            scope._loadedCapture = Capture(null, seam, truncated);
+            scope._loadedBigPath = path;
+            scope._loadedBigCount = count;
+            scope._loadedFileName = Path.GetFileName(path);
+            scope._activeSampleRate = 10;
+            scope.ModeCombo.SelectedIndex = 1;
+            return scope;
+        }
+        private static void SetZone(FakeScope scope, bool mustNotEnter, double start, double end)
+        {
+            scope.ZoneQualifyCheck.IsChecked = true;
+            scope.ZoneCondCombo.SelectedIndex = mustNotEnter ? 1 : 0;
+            scope.ZoneStartBox.Text = start.ToString("R", CultureInfo.InvariantCulture);
+            scope.ZoneEndBox.Text = end.ToString("R", CultureInfo.InvariantCulture);
+            scope.ZoneMinBox.Text = "0.9";
+            scope.ZoneMaxBox.Text = "1.1";
+        }
+        private static Action Await(FakeScope scope, string name, int timeout = 5000)
+        {
+            Action a;
+            if (scope.Dispatcher.Take(out a, timeout)) return a;
+            Check(false, name + " delivered a completion callback");
+            return null;
+        }
+        private static void Group(string label, Action action)
+        {
+            try { action(); }
+            catch (Exception ex) { Check(false, label + " threw " + ex.GetType().Name + ": " + ex.Message); }
+        }
+        internal static int Run(string dir, out int failed)
+        {
+            _passed = _failed = 0;
+            Group("full file", delegate
+            {
+                var full = Full(new[] { -1.0, -1, 1, 1, -1, 1 }, 2, false);
+                full.Display();
+                Check(full._lastTriggerStatus == "FILE TRIGGER-ALIGNED" && full._deepWindowFileStart == 3
+                    && full._deepWindow[0].Length == 3 && Near(full._deepWindow[0][0], 1),
+                    "CAP-D33: full file skips the phantom seam edge and aligns to the real later edge");
+                full.Search();
+                Check(full.ScopeChart.Markers.Length == 1 && Near(full.ScopeChart.Markers[0], 0),
+                    "CAP-D33: an aligned full-file slice keeps its retained index for a later search");
+                var onlySeam = Full(new[] { -1.0, -1, 1, 1 }, 2, false);
+                onlySeam.Display();
+                Check(onlySeam._lastTriggerStatus == "FILE full view" && onlySeam._deepWindowFileStart == 0,
+                    "CAP-D33: no trigger is claimed when the only crossing is a declared seam");
+                var clean = Full(new[] { -1.0, -1, 1, 1 }, -1, false);
+                clean.Display();
+                Check(clean._lastTriggerStatus == "FILE TRIGGER-ALIGNED", "CAP-D33: ordinary unbroken file triggering stays available");
+                var invalid = Full(new[] { -1.0, -1, 1, 1 }, 2, true);
+                invalid.Display();
+                Check(invalid._lastTriggerStatus == "FILE trigger scan refused" && invalid.ConfigHint.Text.Contains("truncated")
+                    && invalid._deepWindowFileStart == 0, "CAP-D33: a truncated ledger refuses trigger alignment and explains why");
+                var unavailable = Full(new[] { -1.0, -1, 1, 1 }, -1, false);
+                unavailable.TriggerFactory = delegate { return null; }; unavailable.Display();
+                Check(unavailable._lastTriggerStatus == "FILE trigger scan refused" && unavailable.ConfigHint.Text.Contains("could not be built"),
+                    "CAP-D33: a missing trigger rule is reported as a refusal, not a full scan");
+                var recovered = Full(new[] { -1.0, -1, 1, 1 }, -1, false);
+                recovered._loadedCapture.Recovered = true;
+                recovered.Display();
+                Check(recovered._lastTriggerStatus == "FILE trigger scan refused" && recovered.ConfigHint.Text.Contains("unverified"),
+                    "CAP-D33: a recovered file does not silently trigger as verified input");
+            });
+            Group("reference file trigger", delegate
+            {
+                string seamPath = Path.Combine(dir, "reference-seam.enfcap");
+                CaptureFile.Save(seamPath, Capture(new[] { -1.0, -1, 1, 1, -1, 1 }, 2, false));
+                var scope = new FakeScope(); scope.ModeCombo.SelectedIndex = 1; scope._triggerMode = true;
+                scope.OpenReference(seamPath);
+                Check(scope.ScopeChart.ReferenceLine != null && scope.ScopeChart.ReferenceLine.Length == 3
+                    && Near(scope.ScopeChart.ReferenceLine[0], 1) && Near(scope.ScopeChart.ReferenceT0, -.2),
+                    "CAP-D36: full reference skips a false seam edge and aligns to the later local edge");
+                var independent = new FakeScope(); independent.ModeCombo.SelectedIndex = 1; independent._triggerMode = true;
+                independent._loadedCapture = Capture(new[] { -1.0, -1, 1, 1, -1, 1 }, 4, false);
+                independent.OpenReference(seamPath);
+                Check(independent.ScopeChart.ReferenceLine != null && independent.ScopeChart.ReferenceLine.Length == 3
+                    && Near(independent.ScopeChart.ReferenceLine[0], 1),
+                    "CAP-D36: a reference uses its own seam ledger, not the main file's ledger");
+                string replacedPath = Path.Combine(dir, "reference-replaced.enfcap");
+                CaptureFile.Save(replacedPath, Capture(new[] { -1.0, -1, 1, 1, -1, 1 }, -1, false));
+                CaptureFile.AfterNextHeader = delegate(string path)
+                {
+                    CaptureData newer = Capture(new[] { -1.0, -1, 1, 1, -1, 1 }, 2, false);
+                    newer.SampleRateHz = 20; CaptureFile.Save(path, newer);
+                };
+                var replaced = new FakeScope(); replaced.ModeCombo.SelectedIndex = 1; replaced._triggerMode = true;
+                replaced.OpenReference(replacedPath);
+                Check(Near(replaced._refFs, 20) && replaced.ScopeChart.ReferenceLine != null
+                    && replaced.ScopeChart.ReferenceLine.Length == 3 && Near(replaced.ScopeChart.ReferenceT0, -.1),
+                    "CAP-D37: a replaced full reference takes rate and seams from the loaded capture together");
+                string grownPath = Path.Combine(dir, "reference-grown.enfcap");
+                CaptureFile.Save(grownPath, Capture(new[] { -1.0, -1, 1, 1 }, -1, false));
+                CaptureFile.AfterNextHeader = delegate(string path) { MakeHeaderOnlyBig(path, false); };
+                var grown = new FakeScope(); grown.ModeCombo.SelectedIndex = 1; grown._triggerMode = true;
+                grown.OpenReference(grownPath);
+                Check(grown._refSamples == null && grown.ConfigHint.Text.Contains("sample limit"),
+                    "CAP-D37: a full reference that grows past its limit is refused before allocation");
+                string changedBigPath = Path.Combine(dir, "reference-replaced-sparse.enfcap");
+                MakeHeaderOnlyBig(changedBigPath, false);
+                CaptureFile.AfterNextHeader = delegate(string path)
+                {
+                    CaptureData newer = Capture(new[] { -1.0, -1, 1, 1, -1, 1 }, -1, false);
+                    newer.SampleRateHz = 20; CaptureFile.Save(path, newer);
+                };
+                var sparseChanged = new FakeScope(); sparseChanged.ModeCombo.SelectedIndex = 1; sparseChanged._triggerMode = true;
+                sparseChanged.OpenReference(changedBigPath);
+                Action landed = Await(sparseChanged, "CAP-D37 sparse replacement");
+                if (landed != null) landed();
+                Check(landed != null && Near(sparseChanged._refFs, 20)
+                    && sparseChanged.ScopeChart.ReferenceX != null && sparseChanged.ScopeChart.ReferenceX.Length == 6
+                    && Near(sparseChanged.ScopeChart.ReferenceX[5], .25)
+                    && sparseChanged.ConfigHint.Text.Contains("no trigger alignment"),
+                    "CAP-D37: a replaced sparse reference uses the envelope read's rate and source indices");
+                independent.Clear();
+                Check(independent._refSamples == null && independent._refSeams == null,
+                    "CAP-D36: clearing the scope also retires reference seam ownership");
+                string seamOnlyPath = Path.Combine(dir, "reference-only-seam.enfcap");
+                CaptureFile.Save(seamOnlyPath, Capture(new[] { -1.0, -1, 1, 1 }, 2, false));
+                var seamOnly = new FakeScope(); seamOnly.ModeCombo.SelectedIndex = 1; seamOnly._triggerMode = true;
+                seamOnly.OpenReference(seamOnlyPath);
+                Check(seamOnly.ScopeChart.ReferenceLine != null && Near(seamOnly.ScopeChart.ReferenceT0, 0),
+                    "CAP-D36: a reference with only a seam transition is not trigger-aligned");
+                string delayedPath = Path.Combine(dir, "reference-delayed.enfcap");
+                CaptureFile.Save(delayedPath, Capture(new[] { -1.0, -1, 1, 1 }, -1, false));
+                var delayed = new FakeScope(); delayed.ModeCombo.SelectedIndex = 1; delayed._triggerMode = true;
+                delayed.TriggerFactory = delegate { return new EdgeStreamTrigger(0, TriggerEdge.Rising, TriggerCoupling.HfReject, .05, 2, 10); };
+                delayed.OpenReference(delayedPath);
+                Check(delayed.ScopeChart.ReferenceLine != null && delayed.ScopeChart.ReferenceLine.Length == 4
+                    && Near(delayed.ScopeChart.ReferenceLine[1], -1) && Near(delayed.ScopeChart.ReferenceT0, -.2),
+                    "CAP-D36: full reference uses the delayed trigger's reported crossing, not confirmation");
+                string truncatedPath = Path.Combine(dir, "reference-truncated.enfcap");
+                CaptureFile.Save(truncatedPath, Capture(new[] { -1.0, -1, 1, 1 }, 2, true));
+                var bad = new FakeScope(); bad.ModeCombo.SelectedIndex = 1; bad._triggerMode = true;
+                bad.OpenReference(truncatedPath);
+                Check(bad._refSamples == null && bad._refSeams == null && bad.ConfigHint.Text.Contains("truncated"),
+                    "CAP-D36: truncated reference ledger is refused with its actual reason");
+                scope.OpenReference(seamPath); // the button removes the old reference
+                Check(scope._refSamples == null && scope._refSeams == null,
+                    "CAP-D36: removing a reference clears its owned seam snapshot");
+                scope.OpenReference(delayedPath);
+                Check(scope.ScopeChart.ReferenceLine != null && Near(scope.ScopeChart.ReferenceT0, -.2)
+                    && scope._refSeams != null && scope._refSeams.Length == 0,
+                    "CAP-D36: a new reference cannot inherit the previous file's seams");
+                string nonFinitePath = Path.Combine(dir, "reference-nan.enfcap");
+                CaptureFile.Save(nonFinitePath, Capture(new[] { -1.0, double.NaN, 1, 1 }, -1, false));
+                var nonFiniteRef = new FakeScope(); nonFiniteRef.ModeCombo.SelectedIndex = 1; nonFiniteRef._triggerMode = true;
+                nonFiniteRef.OpenReference(nonFinitePath);
+                Check(nonFiniteRef.ScopeChart.ReferenceLine == null
+                    && nonFiniteRef.ConfigHint.Text.Contains("non-finite"),
+                    "CAP-D36: an observed non-finite reference refuses alignment and clears its line");
+                nonFiniteRef.ScopeChart.ReferenceLine = new[] { 123.0 }; nonFiniteRef.RefreshReference();
+                Check(nonFiniteRef.ScopeChart.ReferenceLine == null,
+                    "CAP-D36: a refused redraw removes an earlier reference line");
+                nonFiniteRef.Open(seamPath); // this capture's gap banner replaces the usual file banner
+                Check(nonFiniteRef.ConfigHint.Text.Contains("Reference trigger scan refused")
+                    && nonFiniteRef.ConfigHint.Text.Contains("non-finite"),
+                    "CAP-D36: a full capture open keeps the reference refusal visible");
+                nonFiniteRef.Display();
+                Check(nonFiniteRef.ConfigHint.Text.Contains("Reference trigger scan refused")
+                    && nonFiniteRef.ConfigHint.Text.Contains("non-finite"),
+                    "CAP-D36: the full capture display keeps the reference refusal visible");
+                nonFiniteRef.Go(0);
+                Check(nonFiniteRef.ConfigHint.Text.Contains("Reference trigger scan refused")
+                    && nonFiniteRef.ConfigHint.Text.Contains("non-finite"),
+                    "CAP-D36: Go keeps the reference refusal visible");
+                string cleanBigPath = Path.Combine(dir, "reference-warning-clean-big.enfcap");
+                MakeHeaderOnlyBig(cleanBigPath, false); nonFiniteRef.Open(cleanBigPath);
+                Check(nonFiniteRef.ConfigHint.Text.Contains("Reference trigger scan refused")
+                    && nonFiniteRef.ConfigHint.Text.Contains("non-finite")
+                    && nonFiniteRef.ConfigHint.Text.Contains("checksum not verified")
+                    && nonFiniteRef._lastTriggerStatus != "FILE trigger scan refused",
+                    "CAP-D36: a deep open preserves a reference refusal even without a main-file refusal");
+                nonFiniteRef.Retire();
+                string bigPath = Path.Combine(dir, "reference-warning-big.enfcap");
+                MakeHeaderOnlyBig(bigPath); nonFiniteRef.Open(bigPath);
+                Check(nonFiniteRef.ConfigHint.Text.Contains("Reference trigger scan refused")
+                    && nonFiniteRef.ConfigHint.Text.Contains("non-finite")
+                    && nonFiniteRef.ConfigHint.Text.Contains("checksum not verified")
+                    && nonFiniteRef.ConfigHint.Text.Contains("truncated")
+                    && nonFiniteRef.ConfigHint.Text.IndexOf("Reference trigger scan refused", StringComparison.Ordinal)
+                        == nonFiniteRef.ConfigHint.Text.LastIndexOf("Reference trigger scan refused", StringComparison.Ordinal),
+                    "CAP-D36: a deep open preserves all warnings without duplicating the reference refusal");
+                nonFiniteRef.OpenReference(nonFinitePath);
+                Check(nonFiniteRef._refTriggerNote == null && nonFiniteRef._refSeams == null
+                    && nonFiniteRef.ConfigHint.Text.Contains("Reference removed"),
+                    "CAP-D36: removing a failed reference also clears its warning");
+                nonFiniteRef.Retire();
+                string flatForRef = Path.Combine(dir, "reference-lazy-no-hit.enfcap");
+                CaptureFile.Save(flatForRef, Capture(new[] { -1.0, -1, -1, -1 }, -1, false));
+                var lazyWithRef = Lazy(flatForRef, 4, -1, false); lazyWithRef._triggerMode = true;
+                lazyWithRef.OpenReference(nonFinitePath); lazyWithRef.StartScan(4);
+                Action noHit = Await(lazyWithRef, "CAP-D36 no-hit with reference");
+                if (noHit != null) noHit();
+                Check(noHit != null && lazyWithRef._lazyScanHit == -1
+                    && lazyWithRef.ConfigHint.Text.Contains("Reference trigger scan refused")
+                    && lazyWithRef.ConfigHint.Text.Contains("non-finite"),
+                    "CAP-D36: lazy no-hit completion preserves the reference refusal");
+                lazyWithRef.Retire();
+                var unavailableRef = new FakeScope(); unavailableRef.ModeCombo.SelectedIndex = 1; unavailableRef._triggerMode = true;
+                unavailableRef.TriggerFactory = delegate { return null; }; unavailableRef.OpenReference(delayedPath);
+                Check(unavailableRef.ScopeChart.ReferenceLine == null
+                    && unavailableRef.ConfigHint.Text.Contains("could not be built"),
+                    "CAP-D36: an unavailable reference trigger is visible as a refusal");
+            });
+            Group("search and Go", delegate
+            {
+                var scope = Full(new[] { -1.0, -1, 1, 1, -1, 1 }, 2, false);
+                scope.ModeCombo.SelectedIndex = 0; scope.Display(); scope.Search();
+                Check(scope.ScopeChart.Markers.Length == 1 && Near(scope.ScopeChart.Markers[0], 0.5),
+                    "CAP-D34: search marks only the real edge after the file seam");
+                Check(scope.SearchStatusText.Text.Contains("declared seams") && scope.SearchStatusText.Text.Contains("missing time not reconstructed"),
+                    "CAP-D34: search names declared resets and does not invent missing time");
+                scope.Go(2); scope.Search();
+                Check(scope._deepWindowFileStart == 2 && scope.ScopeChart.Markers.Length == 1 && Near(scope.ScopeChart.Markers[0], 0.3),
+                    "CAP-D34: Go preserves the full-file start; a seam on the window edge does not block a local edge");
+                var interior = Full(new[] { 1.0, 1, -1, -1, 1, 1, -1, 1 }, 4, false);
+                interior.ModeCombo.SelectedIndex = 0; interior.Display(); interior.Go(2); interior.Search();
+                Check(interior._deepWindowFileStart == 2 && interior.ScopeChart.Markers.Length == 0,
+                    "CAP-D34: a seam strictly inside a full-file Go window cannot become a local edge");
+                var flat = Full(new[] { -1.0, -1, -1, -1 }, -1, false);
+                flat.ModeCombo.SelectedIndex = 0; flat.Display(); flat.Search();
+                Check(!interior.SearchStatusText.Text.Contains("synthetic empty diagnostic")
+                    && flat.SearchStatusText.Text.Contains("synthetic empty diagnostic"),
+                    "CAP-D34: zero-fire diagnostic runs only when there are no declared seams");
+                var nonFinite = Full(new[] { -1.0, double.NaN, 1, -1, 1 }, -1, false);
+                nonFinite.ModeCombo.SelectedIndex = 0; nonFinite.Display(); nonFinite.ScopeChart.Markers = new[] { 123.0 }; nonFinite.Search();
+                Check(nonFinite.ScopeChart.Markers.Length == 0 && nonFinite.ConfigHint.Text.Contains("non-finite"),
+                    "CAP-D34: a non-finite sample refuses the search and clears stale marks");
+                var bad = Full(new[] { -1.0, -1, 1, 1 }, 2, true);
+                bad.ModeCombo.SelectedIndex = 0; bad.Display(); bad.ScopeChart.Markers = new[] { 123.0 }; bad.Search();
+                Check(bad.ScopeChart.Markers.Length == 0 && bad.ConfigHint.Text.Contains("Search refused")
+                    && bad.ConfigHint.Text.Contains("truncated"), "CAP-D34: refusing an incomplete ledger clears stale marks");
+                var invalidRule = Full(new[] { -1.0, 1, -1, 1 }, -1, false);
+                invalidRule.ModeCombo.SelectedIndex = 0; invalidRule.Display();
+                invalidRule.ScopeChart.Markers = new[] { 123.0 }; invalidRule.TriggerFactory = delegate { return null; }; invalidRule.Search();
+                Check(invalidRule.ScopeChart.Markers.Length == 0 && invalidRule.ConfigHint.Text.Contains("Search refused"),
+                    "CAP-D34: an unbuildable trigger clears prior search marks");
+                var live = new FakeScope { _running = true, _triggerMode = true, _activeSampleRate = 10, _deepWindowFullRate = true };
+                live._deepWindow[0] = new[] { -1.0, -1, 1, 1, -1, 1 }; live.Search();
+                Check(live.ScopeChart.Markers.Length == 2 && Near(live.ScopeChart.Markers[0], .2)
+                    && Near(live.ScopeChart.Markers[1], .5), "CAP-D34: the existing live trigger search is unchanged");
+                var zone = Full(new[] { -1.0, 1, 1, 1, 1, 1 }, 3, false);
+                zone.ModeCombo.SelectedIndex = 0; zone.Display(); SetZone(zone, false, .2, .4); zone.Search();
+                Check(zone.ScopeChart.Markers.Length == 0 && zone.SearchStatusText.Text.Contains("incomplete"),
+                    "CAP-D34: MustEnter is not certified from values beyond a gap");
+                SetZone(zone, true, .2, .4);
+                zone.ZoneMinBox.Text = "2"; zone.ZoneMaxBox.Text = "3";
+                zone.Search();
+                Check(zone.ScopeChart.Markers.Length == 0 && zone.SearchStatusText.Text.Contains("incomplete"),
+                    "CAP-D34: MustNotEnter is also indeterminate across a gap");
+                var invalidZone = Full(new[] { -1.0, 1, 1, 1, 1, 1 }, 3, false);
+                invalidZone.ModeCombo.SelectedIndex = 0; invalidZone.Display(); SetZone(invalidZone, false, .2, .4);
+                invalidZone.ZoneMinBox.Text = "3"; invalidZone.ZoneMaxBox.Text = "2";
+                invalidZone.ScopeChart.Markers = new[] { 123.0 }; invalidZone.Search();
+                Check(invalidZone.ScopeChart.Markers.Length == 0 && invalidZone.ConfigHint.Text.Contains("Zone:"),
+                    "CAP-D34: invalid voltage bounds are refused even when a zone crosses a seam");
+                var emptyZone = Full(new[] { 1.0, 1, 1, 1 }, -1, false);
+                emptyZone.ModeCombo.SelectedIndex = 0; emptyZone.Display(); SetZone(emptyZone, false, 0, .1);
+                emptyZone.ZoneStartBox.Text = "NaN"; emptyZone.ScopeChart.Markers = new[] { 123.0 }; emptyZone.Search();
+                Check(emptyZone.ScopeChart.Markers.Length == 0 && emptyZone.ConfigHint.Text.Contains("Zone:"),
+                    "CAP-D34: non-finite zone times are refused even without a trigger hit");
+                var overflowZone = Full(new[] { -1.0, 1, 1, 1 }, -1, false);
+                overflowZone.ModeCombo.SelectedIndex = 0; overflowZone.Display();
+                SetZone(overflowZone, true, -1e308, 1e308);
+                overflowZone.ScopeChart.Markers = new[] { 123.0 }; overflowZone.Search();
+                Check(overflowZone.ScopeChart.Markers.Length == 0 && overflowZone.ConfigHint.Text.Contains("sample offsets"),
+                    "CAP-D34: overflowing sample offsets refuse MustNotEnter instead of a false mark");
+                var emptyOverflow = Full(new[] { 1.0, 1, 1, 1 }, -1, false);
+                emptyOverflow.ModeCombo.SelectedIndex = 0; emptyOverflow.Display();
+                SetZone(emptyOverflow, true, -1e308, 1e308);
+                emptyOverflow.ScopeChart.Markers = new[] { 123.0 }; emptyOverflow.Search();
+                Check(emptyOverflow.ScopeChart.Markers.Length == 0 && emptyOverflow.ConfigHint.Text.Contains("sample offsets"),
+                    "CAP-D34: overflowing sample offsets are refused even without a hit");
+                var within = Full(new[] { -1.0, 1, 1, 1, -1, 1, 1, 1 }, 4, false);
+                within.ModeCombo.SelectedIndex = 0; within.Display(); SetZone(within, false, 0, .1); within.Search();
+                Check(within.ScopeChart.Markers.Length == 2 && Near(within.ScopeChart.Markers[0], .1)
+                    && Near(within.ScopeChart.Markers[1], .5), "CAP-D34: zones wholly on each side retain valid marks");
+            });
+            Group("open status", delegate
+            {
+                string path = Path.Combine(dir, "truncated-full.enfcap");
+                CaptureFile.Save(path, Capture(new[] { -1.0, -1, 1, 1 }, 2, true));
+                var scope = new FakeScope(); scope.ModeCombo.SelectedIndex = 1; scope.Open(path);
+                Check(scope._lastTriggerStatus == "FILE trigger scan refused" && scope.ConfigHint.Text.Contains("trigger scan refused")
+                    && scope.ConfigHint.Text.Contains("truncated"), "CAP-D33: opening a file preserves the trigger-refusal reason after the open banner");
+                string big = Path.Combine(dir, "truncated-big.enfcap");
+                MakeHeaderOnlyBig(big);
+                var deep = new FakeScope(); deep.ModeCombo.SelectedIndex = 1; deep.Open(big);
+                Check(deep._loadedCapture != null && deep._loadedCapture.Samples == null && deep._loadedBigCount == 4000001
+                    && deep._lazyScanHit == -4 && deep.ConfigHint.Text.Contains("trigger scan refused")
+                    && deep.ConfigHint.Text.Contains("truncated") && deep.ConfigHint.Text.Contains("checksum not verified"),
+                    "CAP-D32: a large header-only open preserves refusal and unverified-payload warnings");
+                deep.Retire();
+            });
+            Group("lazy seam and preflight", delegate
+            {
+                string path = Path.Combine(dir, "lazy.enfcap");
+                CaptureFile.Save(path, Capture(new[] { -1.0, -1, 1, 1, -1, 1 }, 2, false));
+                var scope = Lazy(path, 6, 2, false); scope.StartScan(6);
+                Action callback = Await(scope, "CAP-D32 seam scan");
+                if (callback != null) callback();
+                Check(callback != null && scope._lazyScanHit == 5 && scope._deepWindowFileStart == 3
+                    && scope._lastTriggerStatus == "FILE (deep) TRIGGER-ALIGNED", "CAP-D32: lazy scan aligns to the real edge, not the seam");
+                scope.Retire();
+                var bad = Lazy(path, 6, 2, true); bad.Display();
+                Check(bad._lazyScanHit == -4 && bad._lazyScanCts == null && bad._lazyScanRunPath == null
+                    && bad._lastTriggerStatus == "FILE trigger scan refused" && bad.ConfigHint.Text.Contains("truncated"),
+                    "CAP-D32: incomplete ledger is refused before the lazy worker and named on the preview");
+                int builds = bad.TriggerBuilds; bad.Display();
+                Check(bad.TriggerBuilds == builds && bad.ConfigHint.Text.Contains("truncated"),
+                    "CAP-D32: the refusal is cached for the same owner and trigger settings");
+                bad.Retire();
+            });
+            Group("lazy failures and ownership", delegate
+            {
+                string missing = Path.Combine(dir, "missing.enfcap");
+                var failedScan = Lazy(missing, 6, -1, false); failedScan.StartScan(6);
+                Action done = Await(failedScan, "CAP-D35 read failure", 1500);
+                if (done != null) done();
+                Check(done != null && failedScan._lazyScanRunPath == null && failedScan._lazyScanCts == null
+                    && failedScan._lazyScanHit == -4 && failedScan.ConfigHint.Text.Contains("trigger scan refused"),
+                    "CAP-D35: a read exception retires the worker, records its failure and does not say no trigger");
+                failedScan.Retire();
+                string flatPath = Path.Combine(dir, "short-claim.enfcap");
+                CaptureFile.Save(flatPath, Capture(new[] { -1.0, -1, -1, -1 }, -1, false));
+                var shortScan = Lazy(flatPath, 6, -1, false); shortScan.StartScan(6);
+                Action shortDone = Await(shortScan, "CAP-D35 incomplete chunk");
+                if (shortDone != null) shortDone();
+                Check(shortDone != null && shortScan._lazyScanHit == -3 && shortScan._lazyScanCts == null
+                    && shortScan.ConfigHint.Text.Contains("scan incomplete") && !shortScan.ConfigHint.Text.Contains("no trigger found"),
+                    "CAP-D35: incomplete readable range is not labelled a complete no-trigger scan");
+                shortScan.Retire();
+                string safePath = Path.Combine(dir, "stale.enfcap");
+                CaptureFile.Save(safePath, Capture(new[] { -1.0, -1, 1, 1 }, -1, false));
+                var stale = Lazy(safePath, 4, -1, false); stale.StartScan(4);
+                Action old = Await(stale, "CAP-D32 stale delivery");
+                stale.Retire(); stale.ConfigHint.Text = "new owner";
+                if (old != null) old();
+                Check(old != null && stale.ConfigHint.Text == "new owner" && stale._lazyScanPath == null,
+                    "CAP-D32: a retired worker cannot take over the new owner");
+                string progressPath = Path.Combine(dir, "progress.enfcap");
+                int boundary = (int)LazyTriggerScan.ChunkSamples;
+                var longValues = new double[boundary + 4];
+                for (int i = 0; i < longValues.Length; i++) longValues[i] = -1;
+                longValues[boundary + 2] = longValues[boundary + 3] = 1;
+                CaptureFile.Save(progressPath, Capture(longValues, -1, false));
+                var progressScope = Lazy(progressPath, longValues.Length, -1, false);
+                progressScope.TriggerFactory = delegate { return new SlowEdge(); }; progressScope._triggerMode = true;
+                progressScope.OpenReference(Path.Combine(dir, "reference-nan.enfcap"));
+                progressScope.StartScan(longValues.Length);
+                Action progress = Await(progressScope, "CAP-D35 progress");
+                Action completion = Await(progressScope, "CAP-D35 completion");
+                if (progress != null) progress();
+                Check(progress != null && progressScope.ConfigHint.Text.Contains("scanning for trigger")
+                    && progressScope.ConfigHint.Text.Contains("Reference trigger scan refused")
+                    && progressScope.ConfigHint.Text.Contains("non-finite"),
+                    "CAP-D36: lazy scan progress preserves the reference refusal");
+                if (completion != null) completion();
+                string afterCompletion = progressScope.ConfigHint.Text;
+                if (progress != null) progress();
+                Check(progress != null && completion != null && afterCompletion.Contains("trigger-aligned window")
+                    && progressScope.ConfigHint.Text == afterCompletion,
+                    "CAP-D35: late progress cannot overwrite a completed result");
+                progressScope.Retire();
+            });
+            failed = _failed;
+            Console.WriteLine("Source-extracted fake Scope: " + _passed + " passed / " + _failed + " failed.");
+            return _passed;
+        }
+    }
+}

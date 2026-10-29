@@ -61,7 +61,7 @@ def engine(load_range, feed, count, cancelled, progress):
         take = min(CHUNK, count - scanned)
         segment = load_range(scanned, take)
         loads += 1
-        if segment is None or len(segment) == 0:
+        if segment is None or len(segment) != take:
             return -3, loads
         for i in range(len(segment)):
             hit = feed(scanned + i, segment[i])
@@ -112,6 +112,13 @@ def m1_engine_model():
                        lambda: False, None)
     check("dried: an empty loader return is the payload-ended shape (-3), never a silent -1",
           result == -3 and n == 1, "result=%d" % result)
+
+    # R22 is still chunked, but a partial or oversized callback result must
+    # not be fed to the trigger as a complete in-range request.
+    for name, response in (("short", [0.0]), ("oversized", [0.0] * 4)):
+        result, n = engine(lambda s, t, value=response: value, lambda i, v: i,
+                           3, lambda: False, None)
+        check(name + " chunk: reject before any apparent hit", result == -3 and n == 1)
 
     # (4) the guard: a negative count is rejected before any load
     try:

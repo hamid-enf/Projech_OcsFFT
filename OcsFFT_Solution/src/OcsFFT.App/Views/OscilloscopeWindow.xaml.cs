@@ -894,7 +894,7 @@ namespace Enf.OcsFFT.App.Views
         // would be a double[4] (four doubles!), not four double[] slots.
         private readonly double[][] _deepWindow = new double[ChannelCatalog.AnalogInputCount][];   // R253: the two-channel law
         private bool _deepWindowFullRate;   // R173: false on the decimated full view (the search must not feed strided samples at the true rate)
-        private long _deepWindowFileStart = -1;   // retained-file grid start of a full-rate lazy window, never a reconstructed timestamp
+        private long _deepWindowFileStart = -1;   // retained-file grid start of a full-rate file window, never a reconstructed timestamp
         // R278 (his Single verdict: «سینگل Time Division رو اعمال نمی‌کنه —
         // مجبورم تیک اوورویو بذارم»): the FROZEN RECORD of the last
         // triggered capture, kept whole (the deep window is the DRAWN
@@ -946,7 +946,8 @@ namespace Enf.OcsFFT.App.Views
         private string _lazyScanPath;                     // ...and the COMPLETED scan's cache identity
         private long _lazyScanCount;
         private string _lazyScanFingerprint;
-        private long _lazyScanHit;                        // >= 0 the reported fire position (R182); -1 no fire; -2 the user cancelled; -3 the readable payload dried up
+        private long _lazyScanHit;                        // >= 0 hit; -1 none; -2 cancelled; -3 incomplete chunk; -4 refused/failed
+        private string _lazyScanFailure;                  // actual failure of the current completed scan, if any
         // R108 (S17a-04): the deep view's envelope upgrade — the truth
         // reader's landing gear (the generation gate + the identity cache)
         private int _deepEnvGeneration;                   // the screen's owner — a delivery with a stale generation is dropped
@@ -1005,6 +1006,8 @@ namespace Enf.OcsFFT.App.Views
         private MaskEventLog _maskEvents = new MaskEventLog();
         private double[] _refSamples;
         private long[] _refIndices;   // null for a full-rate ref; source indices for a sparse envelope
+        private int[] _refSeams;      // validated retained indices for a full-rate ref; null for sparse/no ref
+        private string _refTriggerNote;  // current reference alignment refusal, if any
         // R104 (E1.3/E1.4 UI): the math channel + the gated statistics panel.
         private string _mathFormula;                       // null = math off
         private readonly TextBlock[][] _statsCells = new TextBlock[ChannelCatalog.AnalogInputCount][];   // R253: the two-channel law
@@ -4794,7 +4797,8 @@ namespace Enf.OcsFFT.App.Views
                 ConfigHint.Text = "Frozen record redrawn at "
                     + KnobFormat.Engineering(TimebaseSeconds, "s") + "/div — "
                     + drawn.ToString("N0", CultureInfo.InvariantCulture) + " of "
-                    + window.ToString("N0", CultureInfo.InvariantCulture) + " samples";
+                    + window.ToString("N0", CultureInfo.InvariantCulture) + " samples"
+                    + (_refTriggerNote == null ? "" : "  ·  " + _refTriggerNote);
                 return;
             }
 
@@ -4842,7 +4846,8 @@ namespace Enf.OcsFFT.App.Views
             UpdateCursorReadout();
             ConfigHint.Text = "Frozen rolling record redrawn at "
                 + KnobFormat.Engineering(TimebaseSeconds, "s") + "/div — "
-                + take.ToString("N0", CultureInfo.InvariantCulture) + " samples";
+                + take.ToString("N0", CultureInfo.InvariantCulture) + " samples"
+                + (_refTriggerNote == null ? "" : "  ·  " + _refTriggerNote);
         }
 
         // ------------------------------------------------------------------
@@ -10073,6 +10078,8 @@ namespace Enf.OcsFFT.App.Views
                         _loadedFileName = previousFileName;
                         return;   // keep the actual preview failure visible
                     }
+                    string lazyTriggerNotice = _lastTriggerStatus == "FILE trigger scan refused"
+                        ? ConfigHint.Text : null;
                     // R27/V2 S6-01: the holes sentence — the header's own
                     // ledger, one line (the trace draws the seam as
                     // continuous; the file never lies about it again).
@@ -10092,6 +10099,9 @@ namespace Enf.OcsFFT.App.Views
                     {
                         ConfigHint.Text = "Opened the recording header only; payload checksum not verified." + bigHoles;
                     }
+                    if (lazyTriggerNotice != null) ConfigHint.Text += "  ·  " + lazyTriggerNotice;
+                    if (_refTriggerNote != null && !(ConfigHint.Text ?? "").Contains(_refTriggerNote))
+                        ConfigHint.Text += "  ·  " + _refTriggerNote;
                     return;
                 }
             }
@@ -10118,6 +10128,8 @@ namespace Enf.OcsFFT.App.Views
             _loadedBigCount = 0;
             _loadedFileName = Path.GetFileName(dialog.FileName);
             DisplayLoadedCapture();
+            string fullTriggerNotice = _lastTriggerStatus == "FILE trigger scan refused"
+                ? ConfigHint.Text : null;
             // R27/V2 S6-01: the holes sentence (the same ledger, the full
             // load's own parse — one law, both paths).
             string holes = RecordingHolesSentence(loaded.Gaps, loaded.GapsTotalMissing, loaded.GapsTruncated);
@@ -10134,6 +10146,10 @@ namespace Enf.OcsFFT.App.Views
             {
                 ConfigHint.Text = "Opened the recording." + holes;
             }
+            if (fullTriggerNotice != null && ConfigHint.Text != fullTriggerNotice)
+                ConfigHint.Text += "  ·  " + fullTriggerNotice;
+            if (_refTriggerNote != null && !(ConfigHint.Text ?? "").Contains(_refTriggerNote))
+                ConfigHint.Text += "  ·  " + _refTriggerNote;
         }
 
         // This entry is intentionally file-only: the live tap does not yet
@@ -10242,8 +10258,10 @@ namespace Enf.OcsFFT.App.Views
             // In Triggered mode, align the view on the first edge found in
             // the FILE with the current trigger settings.
             double[] view = samples;
+            int viewStart = 0;
             int pre = 0;
             bool aligned = false;
+            string triggerNote = null;
             if (ModeCombo.SelectedIndex == 1 && samples.Length > 1)
             {
                 // Replay the file through the stateful trigger (settings
@@ -10255,15 +10273,26 @@ namespace Enf.OcsFFT.App.Views
                 IStreamTrigger fileTrigger = BuildFileTrigger(fs, ref parseError);
                 if (fileTrigger != null && parseError == null)
                 {
-                    for (int i = 0; i < samples.Length && t < 0; i++)
+                    try
                     {
-                        // R182: use the REPORTED position - the delayed-
-                        // candidate triggers (HF reject, video) fire at the
-                        // crossing/line START, not at the confirming sample
-                        long hit = fileTrigger.Feed(i, samples[i]);
-                        if (hit >= 0) t = (int)Math.Max(0, hit);
+                        int[] seams = CaptureGapBoundaries.ForWindow(_loadedCapture, samples.Length, 0, samples.Length);
+                        var segmented = new SegmentedTrigger(fileTrigger, samples.Length, seams);
+                        for (int i = 0; i < samples.Length && t < 0; i++)
+                        {
+                            // Delayed candidates report their observed start,
+                            // but must never borrow state across a file seam.
+                            long hit = segmented.Feed(i, samples[i]);
+                            if (hit >= 0) t = (int)hit;
+                        }
+                    }
+                    catch (Exception ex) when (ex is InvalidDataException || ex is ArgumentException || ex is InvalidOperationException)
+                    {
+                        t = -1;
+                        triggerNote = "trigger scan refused: " + ex.Message;
                     }
                 }
+                else triggerNote = "trigger scan refused: "
+                    + (parseError ?? "The current trigger family could not be built.");
                 if (t >= 0)
                 {
                     long window = WindowSamples(fs);
@@ -10274,6 +10303,7 @@ namespace Enf.OcsFFT.App.Views
                     {
                         view = new double[length];
                         Array.Copy(samples, start, view, 0, length);
+                        viewStart = start;
                         pre = t - start;
                         aligned = true;
                     }
@@ -10288,7 +10318,7 @@ namespace Enf.OcsFFT.App.Views
             _lastWindowSpanSeconds = view.Length / fs;
             ScopeChart.SetXRange(t0, t0 + _lastWindowSpanSeconds);
             ScopeChart.SetLineData(0, Transform(0, view), fs, t0, _profile.ScopeMaxPointsPerRender);
-            SetFileMeasurementWindow(view, -1);   // install this file before drawing Math
+            SetFileMeasurementWindow(view, viewStart);   // retained-file index for later searches
             DrawReference();
             DrawMath();
 
@@ -10296,8 +10326,11 @@ namespace Enf.OcsFFT.App.Views
                 + "  ·  " + samples.Length.ToString("N0", CultureInfo.InvariantCulture)
                 + " samples @ " + FormatRate(fs) + "S/s"
                 + "  ·  " + _loadedCapture.SourceType
-                + (aligned ? "  ·  trigger-aligned view" : "  ·  full capture (decimated)");
-            _lastTriggerStatus = aligned ? "FILE TRIGGER-ALIGNED" : "FILE full view";
+                + (aligned ? "  ·  trigger-aligned view" : "  ·  full capture (decimated)")
+                + (triggerNote == null ? "" : "  ·  " + triggerNote)
+                + (_refTriggerNote == null ? "" : "  ·  " + _refTriggerNote);
+            _lastTriggerStatus = triggerNote != null ? "FILE trigger scan refused"
+                : aligned ? "FILE TRIGGER-ALIGNED" : "FILE full view";
             UpdateStatus();
             UpdateCursorReadout();   // stage 4.4: fresh window under the cursors
             if (_zoomOn) DrawZoom();
@@ -10470,16 +10503,26 @@ namespace Enf.OcsFFT.App.Views
         // a UI. The zone volt bounds are DISPLAY units (the mask
         // convention); the trigger itself always feeds RAW samples.
         // ==================================================================
+        private void RefuseTriggerSearch(string reason)
+        {
+            // A refusal must not leave earlier marks looking like a result
+            // for the current file, trigger or zone.
+            ScopeChart.ClearMarkers();
+            RestoreMaskCursors();
+            SearchStatusText.Text = "Search: refused.";
+            ConfigHint.Text = "Search refused: " + reason;
+        }
+
         private void OnSearchMarkAll(object sender, RoutedEventArgs e)
         {
             if (_running && !_triggerMode)
             {
-                ConfigHint.Text = "Rolling has no fixed window to search - stop it, or switch to trigger mode (its window is stable while it runs).";
+                RefuseTriggerSearch("Rolling has no fixed window to search - stop it, or switch to trigger mode (its window is stable while it runs).");
                 return;
             }
             if (DisplayMode != 0)
             {
-                ConfigHint.Text = "Search needs the YT (time) display.";
+                RefuseTriggerSearch("Search needs the YT (time) display.");
                 return;
             }
             // R282j (his evaluation item «NTH/RISETIME/FALLTIME/A&B
@@ -10493,12 +10536,12 @@ namespace Enf.OcsFFT.App.Views
             double[] view = _deepWindow[searchChannel];
             if (view == null || view.Length < 2)
             {
-                ConfigHint.Text = "Nothing to search yet - take a triggered window (Single) or load a capture first.";
+                RefuseTriggerSearch("Nothing to search yet - take a triggered window (Single) or load a capture first.");
                 return;
             }
             if (!_deepWindowFullRate)
             {
-                ConfigHint.Text = "The decimated full view is not searchable - jump to a sample (Go) or use the trigger-aligned view first.";
+                RefuseTriggerSearch("The decimated full view is not searchable - jump to a sample (Go) or use the trigger-aligned view first.");
                 return;
             }
             double fs = _activeSampleRate;
@@ -10506,20 +10549,47 @@ namespace Enf.OcsFFT.App.Views
             IStreamTrigger trigger = BuildFileTrigger(fs, ref parseError);
             if (trigger == null || parseError != null)
             {
-                ConfigHint.Text = parseError ?? "The current trigger family could not be built.";
+                RefuseTriggerSearch(parseError ?? "The current trigger family could not be built.");
                 return;
             }
-            var fires = new List<long>();
-            for (long i = 0; i < view.Length; i++)
+            int[] seams = new int[0];
+            try
             {
-                // R182: the REPORTED position, not the confirming sample
-                // (the HF-reject/video delayed-candidate contract)
-                long hit = trigger.Feed(i, view[(int)i]);
-                if (hit >= 0) fires.Add(hit);
+                if (!_running && _loadedCapture != null)
+                {
+                    if (searchChannel != 0 || _deepWindowFileStart < 0)
+                        throw new InvalidDataException("the shown file window has no retained-file index for this channel.");
+                    long fileCount = IsLazyFileCapture ? _loadedBigCount
+                        : (_loadedCapture.Samples == null ? 0 : _loadedCapture.Samples.LongLength);
+                    seams = CaptureGapBoundaries.ForWindow(_loadedCapture, fileCount,
+                        _deepWindowFileStart, view.Length);
+                }
+                trigger = new SegmentedTrigger(trigger, view.Length, seams);
+            }
+            catch (Exception ex) when (ex is InvalidDataException || ex is ArgumentException || ex is InvalidOperationException)
+            {
+                RefuseTriggerSearch(ex.Message);
+                return;
+            }
+            var segmented = (SegmentedTrigger)trigger;
+            var fires = new List<long>();
+            try
+            {
+                for (long i = 0; i < view.Length; i++)
+                {
+                    // R182: the REPORTED position, not the confirming sample.
+                    long hit = segmented.Feed(i, view[(int)i]);
+                    if (hit >= 0) fires.Add(hit);
+                }
+            }
+            catch (InvalidOperationException ex)
+            {
+                RefuseTriggerSearch(ex.Message);
+                return;
             }
 
             var times = new List<double>();
-            int vetoed = 0;
+            int vetoed = 0, incompleteZones = 0;
             if (ZoneQualifyCheck.IsChecked == true)
             {
                 string zoneError = null;
@@ -10527,9 +10597,18 @@ namespace Enf.OcsFFT.App.Views
                 double ze = Parse(ZoneEndBox.Text, 0.001, ref zoneError, "zone end");
                 double zmin = Parse(ZoneMinBox.Text, 0, ref zoneError, "zone min");
                 double zmax = Parse(ZoneMaxBox.Text, 10, ref zoneError, "zone max");
+                // Validate before iterating candidates: a missing hit or a
+                // seam-incomplete zone must not hide invalid input bounds.
+                if (zoneError == null && (double.IsNaN(zs) || double.IsInfinity(zs)
+                    || double.IsNaN(ze) || double.IsInfinity(ze) || ze <= zs
+                    || double.IsNaN(zmin) || double.IsInfinity(zmin)
+                    || double.IsNaN(zmax) || double.IsInfinity(zmax) || zmax < zmin
+                    || double.IsNaN(fs) || double.IsInfinity(fs) || fs <= 0
+                    || double.IsInfinity(zs * fs) || double.IsInfinity(ze * fs)))
+                    zoneError = "bounds and sample offsets must be finite, sample rate positive, end after start, and max >= min.";
                 if (zoneError != null)
                 {
-                    ConfigHint.Text = zoneError;
+                    RefuseTriggerSearch("Zone: " + zoneError);
                     return;
                 }
                 var zones = new List<MaskSegment>();
@@ -10549,12 +10628,21 @@ namespace Enf.OcsFFT.App.Views
                     bool qualifies;
                     try
                     {
+                        int first, last;
+                        segmented.BoundsAt((int)fire, out first, out last);
+                        if (!segmented.ZoneWithinSegment((int)fire, zs, ze, fs))
+                        {
+                            // Both zone modes are indeterminate when the
+                            // requested span crosses a declared gap.
+                            incompleteZones++;
+                            continue;
+                        }
                         qualifies = ZoneTrigger.Qualifies(displayView, fs, zones, condition,
-                            (int)fire, 0, displayView.Length - 1);
+                            (int)fire, first, last);
                     }
                     catch (ArgumentException ex)
                     {
-                        ConfigHint.Text = "Zone: " + ex.Message;
+                        RefuseTriggerSearch("Zone: " + ex.Message);
                         return;
                     }
                     if (qualifies) times.Add(_lastWindowT0 + fire / fs);
@@ -10586,6 +10674,12 @@ namespace Enf.OcsFFT.App.Views
                 + (vetoed > 0
                     ? " (" + vetoed.ToString(CultureInfo.InvariantCulture) + " vetoed by the zone)"
                     : "")
+                + (incompleteZones > 0
+                    ? " (" + incompleteZones.ToString(CultureInfo.InvariantCulture) + " zone(s) incomplete across a declared gap)"
+                    : "")
+                + (seams.Length > 0
+                    ? " (trigger reset at declared seams; retained-sample positions, missing time not reconstructed)"
+                    : "")
                 // R256: while the trigger loop runs, say WHICH capture the
                 // marks belong to — the window advances under them and the
                 // marks stay until re-marked or cleared (they are screen
@@ -10603,7 +10697,7 @@ namespace Enf.OcsFFT.App.Views
                 // 50 Hz sine's 0.1→0.7 V span of 1.333 ms; A→N×B needs N
                 // B-crossings after the arm. The engine was never broken —
                 // the numbers just never reached the user.
-                + (times.Count == 0 ? SearchEmptyWhy(fs, view, searchChannel) : "")
+                + (times.Count == 0 && seams.Length == 0 ? SearchEmptyWhy(fs, view, searchChannel) : "")
                 + ".";
         }
 
@@ -10881,6 +10975,10 @@ namespace Enf.OcsFFT.App.Views
                 // the honest full view — the old law
                 StartLazyTriggerScan(fingerprint, fs, count);
                 matchesInFlight = _lazyScanRunPath != null;
+                // A failed preflight is cached synchronously, so the
+                // preview must report it on this same render.
+                matchesCache = _lazyScanPath != null && _loadedBigPath == _lazyScanPath
+                    && count == _lazyScanCount && fingerprint == _lazyScanFingerprint;
             }
             else if (!wantScan || matchesCache)
             {
@@ -10984,7 +11082,8 @@ namespace Enf.OcsFFT.App.Views
                 + "  ·  " + _loadedCapture.SourceType
                 + "  ·  " + tierNote
                 + LazyScanNote(matchesCache, matchesInFlight);
-            _lastTriggerStatus = alignedStatus(matchesInFlight);
+            _lastTriggerStatus = matchesCache && _lazyScanHit == -4
+                ? "FILE trigger scan refused" : alignedStatus(matchesInFlight);
             UpdateStatus();
             UpdateCursorReadout();
             DrawReference();   // stage 4.9
@@ -11061,7 +11160,8 @@ namespace Enf.OcsFFT.App.Views
                         if (!_deepWindowFullRate)
                             ConfigHint.Text = "File (deep): " + _loadedFileName
                                 + "  ·  envelope unavailable: " + failText
-                                + "; unverified preview remains";
+                                + "; unverified preview remains"
+                                + (_refTriggerNote == null ? "" : "  ·  " + _refTriggerNote);
                         return;
                     }
                     _deepEnvPath = path;
@@ -11089,7 +11189,8 @@ namespace Enf.OcsFFT.App.Views
             {
                 if (_lazyScanHit == -1) return "  ·  no trigger found (whole file scanned)";
                 if (_lazyScanHit == -2) return "  ·  scan cancelled — change a trigger box to rescan";
-                if (_lazyScanHit == -3) return "  ·  readable payload ended before the header's claim";
+                if (_lazyScanHit == -3) return "  ·  scan incomplete: readable payload did not match the requested range";
+                if (_lazyScanHit == -4) return "  ·  trigger scan refused: " + _lazyScanFailure;
             }
             return "";
         }
@@ -11151,6 +11252,7 @@ namespace Enf.OcsFFT.App.Views
             _lazyScanCount = 0;
             _lazyScanFingerprint = null;
             _lazyScanHit = 0;
+            _lazyScanFailure = null;
             _deepEnvGeneration++;
             _deepEnvRunPath = null;
             _deepEnvRunMaxPoints = 0;
@@ -11204,6 +11306,7 @@ namespace Enf.OcsFFT.App.Views
                 _lazyScanCount = _loadedBigCount;
                 _lazyScanFingerprint = _lazyScanRunFingerprint ?? FileTriggerFingerprint();
                 _lazyScanHit = -2;
+                _lazyScanFailure = null;
             }
             RetireLazyScan();
             _lastTriggerStatus = "FILE (deep) decimated view (scan cancelled)";
@@ -11224,13 +11327,30 @@ namespace Enf.OcsFFT.App.Views
         private void StartLazyTriggerScan(string fingerprint, double fs, long count)
         {
             RetireLazyScan();   // any older job is stale now
-            string parseError = null;
-            // R256: AC needs no whole-capture mean anymore — the causal
-            // 10 Hz DC-blocker streams from disk chunks exactly like it
-            // runs live, so the big-capture refusal is retired too.
-            IStreamTrigger fileTrigger = BuildFileTrigger(fs, ref parseError);
-            if (fileTrigger == null || parseError != null) return;   // the honest full view stands
             string path = _loadedBigPath;
+            string parseError = null;
+            IStreamTrigger fileTrigger = BuildFileTrigger(fs, ref parseError);
+            try
+            {
+                if (fileTrigger == null || parseError != null)
+                    throw new ArgumentException(parseError ?? "The current trigger family could not be built.");
+                if (count > int.MaxValue) throw new ArgumentOutOfRangeException("count");
+                // The typed ledger is snapshotted on the UI thread, before
+                // the worker takes ownership. Unknown/truncated ledgers are
+                // refused, not silently interpreted as uninterrupted input.
+                int[] seams = CaptureGapBoundaries.ForWindow(_loadedCapture, count, 0, (int)count);
+                fileTrigger = new SegmentedTrigger(fileTrigger, count, seams);
+            }
+            catch (Exception ex) when (ex is InvalidDataException || ex is ArgumentException || ex is InvalidOperationException)
+            {
+                _lazyScanPath = path;
+                _lazyScanCount = count;
+                _lazyScanFingerprint = fingerprint;
+                _lazyScanHit = -4;
+                _lazyScanFailure = ex.Message;
+                return;
+            }
+            _lazyScanFailure = null;
             int generation = _lazyScanGeneration;   // this job owns the screen from here
             _lazyScanRunPath = path;
             _lazyScanRunCount = count;
@@ -11242,6 +11362,7 @@ namespace Enf.OcsFFT.App.Views
             System.Threading.Tasks.Task.Run(delegate
             {
                 long result;
+                string failure = null;
                 try
                 {
                     result = LazyTriggerScan.Run(
@@ -11250,50 +11371,57 @@ namespace Enf.OcsFFT.App.Views
                         delegate(long scanned, long total)
                         {
                             long now = Environment.TickCount;
-                            if (now - lastReport[0] < 200) return;   // the hint is one line, refreshed at most 5x/s
+                            if (now - lastReport[0] < 200) return;
                             lastReport[0] = now;
                             long done = scanned;
                             Dispatcher.BeginInvoke(new Action(delegate
                             {
-                                if (generation != _lazyScanGeneration || !IsLazyFileCapture) return;
-                                ConfigHint.Text = LazyScanProgressLine(done, count, fs);
+                                if (generation != _lazyScanGeneration || !IsLazyFileCapture
+                                    || _lazyScanCts != cts || _lazyScanRunPath != path) return;
+                                ConfigHint.Text = LazyScanProgressLine(done, count, fs)
+                                    + (_refTriggerNote == null ? "" : "  ·  " + _refTriggerNote);
                             }));
                         });
                 }
-                catch (Exception)
+                catch (Exception ex)
                 {
-                    return;   // an IO error mid-scan: the decimated view stands
+                    result = -4;
+                    failure = string.IsNullOrWhiteSpace(ex.Message) ? ex.GetType().Name : ex.Message;
                 }
                 if (token.IsCancellationRequested) return;   // retired before delivery
+                long completed = result;
+                string completedFailure = failure;
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
-                    if (generation != _lazyScanGeneration || !IsLazyFileCapture || _running) return;   // a newer owner / a live run owns the screen
-                    // the job is done — the cache serves every later re-render of this identity
+                    if (generation != _lazyScanGeneration || !IsLazyFileCapture || _running) return;
                     _lazyScanRunPath = null;
                     _lazyScanRunCount = 0;
                     _lazyScanRunFingerprint = null;
                     _lazyScanPath = path;
                     _lazyScanCount = count;
                     _lazyScanFingerprint = fingerprint;
-                    _lazyScanHit = result;
+                    _lazyScanHit = completed;
+                    _lazyScanFailure = completedFailure;
                     if (_lazyScanCts == cts)
                     {
                         try { cts.Dispose(); } catch (ObjectDisposedException) { }
                         _lazyScanCts = null;
                     }
-                    if (result >= 0)
+                    if (completed >= 0)
                     {
-                        ApplyLazyTriggerWindow(result, fs, count);
+                        ApplyLazyTriggerWindow(completed, fs, count);
                         return;
                     }
-                    // no fire (or the readable payload dried up): the
-                    // decimated full view stands, with the honest reason
-                    _lastTriggerStatus = "FILE (deep) decimated view (no trigger found)";
+                    _lastTriggerStatus = completed == -4 ? "FILE trigger scan refused"
+                        : completed == -3 ? "FILE (deep) scan incomplete"
+                        : "FILE (deep) decimated view (no trigger found)";
                     ConfigHint.Text = "File (deep): " + _loadedFileName
                         + "  ·  " + count.ToString("N0", CultureInfo.InvariantCulture)
                         + " samples @ " + FormatRate(fs) + "S/s"
                         + "  ·  " + _loadedCapture.SourceType
-                        + "  ·  no trigger found — decimated full view (read from disk)";
+                        + "  ·  payload checksum not verified"
+                        + LazyScanNote(true, false)
+                        + (_refTriggerNote == null ? "" : "  ·  " + _refTriggerNote);
                     UpdateStatus();
                 }));
             });
@@ -11415,14 +11543,15 @@ namespace Enf.OcsFFT.App.Views
             ScopeChart.SetXRange(t0, t0 + _lastWindowSpanSeconds);
             ScopeChart.SetLineData(0, Transform(0, view), fs, t0, _profile.ScopeMaxPointsPerRender);
 
-            SetFileMeasurementWindow(view, IsLazyFileCapture ? start : -1);
+            SetFileMeasurementWindow(view, start);
             DrawReference();
             DrawMath();   // the math input is the new window, not the one Go replaced
 
             ConfigHint.Text = "Go: samples [" + start.ToString("N0", CultureInfo.InvariantCulture)
                 + " .. " + (start + view.Length).ToString("N0", CultureInfo.InvariantCulture)
                 + ") of " + count.ToString("N0", CultureInfo.InvariantCulture)
-                + (IsLazyFileCapture ? " (loaded from disk; payload checksum not verified)" : "");
+                + (IsLazyFileCapture ? " (loaded from disk; payload checksum not verified)" : "")
+                + (_refTriggerNote == null ? "" : "  ·  " + _refTriggerNote);
             _lastTriggerStatus = "FILE window @" + start.ToString("N0", CultureInfo.InvariantCulture);
             UpdateStatus();
             UpdateCursorReadout();
@@ -13235,6 +13364,8 @@ namespace Enf.OcsFFT.App.Views
             {
                 _refSamples = null;
                 _refIndices = null;
+                _refSeams = null;
+                _refTriggerNote = null;
                 _refFs = 0;
                 _refName = null;
                 _refReadGeneration++;   // R108: an in-flight read must not resurrect a removed reference
@@ -13270,11 +13401,14 @@ namespace Enf.OcsFFT.App.Views
                         double[] values = null;
                         long[] indices = null;
                         int envStride = 1;
+                        CaptureFile.CaptureHeaderInfo envelopeHeader = null;
                         string error = null;
                         try
                         {
+                            // The envelope owns its parsed rate. The first
+                            // header only selected the sparse/full path.
                             values = CaptureFile.LoadDecimated(refPath,
-                                _profile.ScopeMaxPointsPerRender, out envStride, out indices);
+                                _profile.ScopeMaxPointsPerRender, out envStride, out indices, out envelopeHeader);
                         }
                         catch (Exception ex)
                         {
@@ -13286,6 +13420,7 @@ namespace Enf.OcsFFT.App.Views
                         string failText = error;
                         double[] landed = values;
                         long[] landedIndices = indices;
+                        CaptureFile.CaptureHeaderInfo landedHeader = envelopeHeader;
                         Dispatcher.BeginInvoke(new Action(delegate
                         {
                             if (generation != _refReadGeneration)
@@ -13297,6 +13432,8 @@ namespace Enf.OcsFFT.App.Views
                             {
                                 _refSamples = null;
                                 _refIndices = null;
+                                _refSeams = null;
+                                _refTriggerNote = null;
                                 _refFs = 0;
                                 _refName = null;
                                 ConfigHint.Text = "Could not load reference: " + failText;
@@ -13304,7 +13441,9 @@ namespace Enf.OcsFFT.App.Views
                             }
                             _refSamples = landed;
                             _refIndices = landedIndices;
-                            _refFs = header.SampleRateHz;
+                            _refSeams = null;   // sparse preview cannot be fed to a trigger
+                            _refTriggerNote = null;
+                            _refFs = landedHeader.SampleRateHz;
                             _refName = System.IO.Path.GetFileName(refPath);
                             RefButton.Content = "Ref ×";
                             ConfigHint.Text = "Reference: " + _refName
@@ -13319,17 +13458,27 @@ namespace Enf.OcsFFT.App.Views
                     });
                     return;   // the continuation finishes the load
                 }
-                CaptureData loaded = CaptureFile.Load(dialog.FileName);
+                CaptureData loaded = CaptureFile.LoadBounded(dialog.FileName, BigFileLazySamples);
+                if (loaded.Samples == null) throw new InvalidDataException("Reference samples are missing.");
+                // The reference is a separate capture: snapshot ITS ledger,
+                // not the main file's, before it can be trigger-aligned.
+                int[] refSeams = CaptureGapBoundaries.ForWindow(loaded, loaded.Samples.LongLength, 0, loaded.Samples.Length);
                 _refSamples = loaded.Samples;
                 _refIndices = null;   // this reference is full-rate
+                _refSeams = refSeams;
+                _refTriggerNote = null;
                 int stride = 1;   // the full-rate reference (R19 S8-01: the law shape stays)
-                _refFs = header.SampleRateHz / stride;
+                _refFs = loaded.SampleRateHz / stride;
                 _refName = System.IO.Path.GetFileName(dialog.FileName);
             }
             catch (Exception ex)
             {
                 _refSamples = null;
                 _refIndices = null;
+                _refSeams = null;
+                _refTriggerNote = null;
+                _refFs = 0;
+                _refName = null;
                 ConfigHint.Text = "Could not load reference: " + ex.Message;
                 return;
             }
@@ -14722,6 +14871,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void DrawReference()
         {
+            _refTriggerNote = null;
             if (_refSamples == null || _refSamples.Length == 0)
             {
                 ScopeChart.ClearLine(4);
@@ -14760,11 +14910,26 @@ namespace Enf.OcsFFT.App.Views
                 long t = -1;
                 if (trigger != null && parseError == null)
                 {
-                    for (int i = 0; i < _refSamples.Length && t < 0; i++)
+                    try
                     {
-                        if (trigger.Feed(i, _refSamples[i]) >= 0) t = i;
+                        // Never carry trigger state across this reference's
+                        // declared seams; a delayed rule reports its own
+                        // crossing position, not this confirmation index.
+                        var segmented = new SegmentedTrigger(trigger, _refSamples.Length, _refSeams);
+                        for (int i = 0; i < _refSamples.Length && t < 0; i++)
+                        {
+                            long hit = segmented.Feed(i, _refSamples[i]);
+                            if (hit >= 0) t = hit;
+                        }
+                    }
+                    catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
+                    {
+                        t = -1;
+                        _refTriggerNote = "Reference trigger scan refused: " + ex.Message;
                     }
                 }
+                else _refTriggerNote = "Reference trigger scan refused: "
+                    + (parseError ?? "The current trigger family could not be built.");
                 if (t >= 0)
                 {
                     long window = WindowSamples(_refFs);
@@ -14779,6 +14944,16 @@ namespace Enf.OcsFFT.App.Views
                         t0 = -(t - start) / _refFs;
                     }
                 }
+            }
+
+            // A refused alignment is not a zero-time reference. Do not hand
+            // an observed non-finite value to the chart or leave an old line.
+            if (_refTriggerNote != null)
+            {
+                ScopeChart.ClearLine(4);
+                if (!(ConfigHint.Text ?? "").Contains(_refTriggerNote))
+                    ConfigHint.Text = (ConfigHint.Text ?? "") + "  ·  " + _refTriggerNote;
+                return;
             }
 
             // The reference is patched through CH1's current V/div + Position
@@ -15912,6 +16087,8 @@ namespace Enf.OcsFFT.App.Views
             _refReadGeneration++;   // a pending reference may not resurrect after Clear
             _refSamples = null;
             _refIndices = null;
+            _refSeams = null;
+            _refTriggerNote = null;
             _refFs = 0;
             _refName = null;
             if (RefButton != null) { RefButton.Content = "Ref…"; RefButton.IsEnabled = true; }

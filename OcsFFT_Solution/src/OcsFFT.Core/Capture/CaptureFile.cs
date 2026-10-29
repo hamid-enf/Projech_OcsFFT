@@ -447,6 +447,21 @@ namespace Enf.OcsFFT.Core.Capture
         /// are UNVERIFIED — the placeholder hash covers zero bytes).</summary>
         public static CaptureData Load(string path, bool recover)
         {
+            return LoadCore(path, recover, MaxSamples);
+        }
+
+        /// <summary>Load and verify a capture only when its own parsed
+        /// sample count fits the caller's bound. The bound is checked on the
+        /// same open stream, before allocating samples; this does not make a
+        /// mutable file or its metadata authenticated.</summary>
+        public static CaptureData LoadBounded(string path, long maxSamples)
+        {
+            if (maxSamples < 0 || maxSamples > MaxSamples) throw new ArgumentOutOfRangeException("maxSamples");
+            return LoadCore(path, false, maxSamples);
+        }
+
+        private static CaptureData LoadCore(string path, bool recover, long maxSamples)
+        {
             if (string.IsNullOrEmpty(path)) throw new ArgumentNullException("path");
             // R82 (S17a-03, his V2 audit): HEADER FIRST, then the streamed
             // payload. The old law read the WHOLE file before validating
@@ -558,6 +573,9 @@ namespace Enf.OcsFFT.Core.Capture
                     }
                     recovered = true;
                 }
+
+                if (countToRead > maxSamples)
+                    throw new InvalidDataException("Capture sample limit exceeded for bounded full-rate load.");
 
                 // R82 (S17a-03): the streamed payload — 64 KiB chunks
                 // straight into the doubles, hashing on the fly. The
@@ -858,10 +876,11 @@ namespace Enf.OcsFFT.Core.Capture
         /// ceiling — the CALLER owns the thread.
         /// stride == 1 returns everything (indices 0..count-1).
         /// </summary>
-        public static double[] LoadDecimated(string path, int maxPoints, out int stride, out long[] indices)
+        public static double[] LoadDecimated(string path, int maxPoints, out int stride, out long[] indices,
+            out CaptureHeaderInfo info)
         {
             if (maxPoints < 1) throw new ArgumentOutOfRangeException("maxPoints");
-            CaptureHeaderInfo info = ReadHeader(path);
+            info = ReadHeader(path);
             long count = info.SampleCount;
             // Even the empty payload has a defined checksum. Validate it
             // before returning so this checksum-verifying reader agrees
@@ -955,6 +974,14 @@ namespace Enf.OcsFFT.Core.Capture
                 throw Corrupt("payload checksum mismatch — file is damaged");
             }
             return values;
+        }
+
+        /// <summary>Compatibility overload for callers that do not need the
+        /// envelope reader's parsed metadata.</summary>
+        public static double[] LoadDecimated(string path, int maxPoints, out int stride, out long[] indices)
+        {
+            CaptureHeaderInfo ignored;
+            return LoadDecimated(path, maxPoints, out stride, out indices, out ignored);
         }
 
         private static int ReadFill(Stream stream, byte[] buffer, int offset, int count)

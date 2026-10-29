@@ -8,7 +8,9 @@
 
 ## Current status (read this first — updated 2026-10-29)
 
-**CAP-D21..D30، ده راند جاری (۲۰۲۶-۱۰-۲۹):** range قطع‌شده و checksum نامعتبر رد، cache و تحویل قدیمی بازنشسته، preview تنک فقط نمایشی، مرجع تنک در اندیس واقعی بدون trigger-align، ledger به DeepMeasure و export نگاشت و محافظت، مبدأ Go و مالکیت live و بازشدن ناموفق و باقی‌ماندن کانال/نمودار قبلی هنگام بازشدن فایل تک‌کاناله یا خالی اصلاح شد. Core مصنوعی **۳۵ pin / Capture 1010/0** با 163 مورد skipped، Scope استخراجی با کنترل ساختگی **101/0**، stub مستقل open **9/0**، oracle نگاشت **2000/2000** و جهش منتخب **16/16 Core و 50/50 پنجرهٔ ساختگی**؛ نه Windows/WPF، برد یا full self-test. checksum هدر و پیوستگی فیزیکی را ثابت نمی‌کند؛ worker envelope هنوز cancel نمی‌شود و تغییر بیرونی همان مسیر هویت فایل را تضمین نمی‌کند. کارت جاری [`TEST_QUEUE.md`](TEST_QUEUE.md)، جزئیات [`LAZY_FILE_WINDOWS_SEAMS_2026-10-29.md`](LAZY_FILE_WINDOWS_SEAMS_2026-10-29.md). حدود **۲۰ تا ۳۰ راند دیگر** شامل آزمون و پذیرش باقی است؛ عدد قطعی نیست و SPI پرسرعت واگذار در آن نیست. Pyramid هنوز به SciChart وصل نیست و SciChart، متر، Math و سایر تحلیل‌ها همگی seam-aware نیستند؛ RAM، switching/DPT فراتر از پنجرهٔ دستی، MSO واقعی، Windows/WPF/full self-test و برد/firmware/metrology بازند. Port H تنها سخت‌افزار فعلی است، پشتیبانی نرم‌افزاری ۱۶ خط محفوظ؛ فازهای ۱–۴ پذیرفته نشده‌اند و فاز ۵ آغاز نشده است.
+**CAP-D31..D37، هفت راند جاری (۲۰۲۶-۱۰-۲۹):** تریگر و Search فایل روی seamهای اعلام‌شده reset می‌شوند، مبدأ full/Go حفظ و zone عبوری نامشخص است؛ ledger ناقص، نمونهٔ غیرمتناهی مشاهده‌شده، chunk نامعتبر و rule ناموجود با دلیل رد می‌شوند. reference full-rate از ledger و hit خودش استفاده می‌کند؛ در تعویض فایل، نرخ از همان فراخوانی بارگذاری گرفته و سقف نمونه پیش از allocation بررسی می‌شود. کنترل callback و هشدارها حفظ شده و sparse همچنان تریگر نمی‌شود. Core مصنوعی **۵۵ pin / Capture 1065/0** با 163 مورد skipped، handler استخراجی با کنترل ساختگی **54/0** و oracle مستقل **5000/5000**؛ نه Windows/WPF، برد یا full self-test. نبود seam ثبت‌شده و checksum payload اثبات پیوستگی یا صحت هدر نیستند. کارت جاری [`TEST_QUEUE.md`](TEST_QUEUE.md)، جزئیات [`FILE_TRIGGER_DECLARED_SEAMS_2026-10-29.md`](FILE_TRIGGER_DECLARED_SEAMS_2026-10-29.md). حدود **۱۷ تا ۲۷ راند دیگر** شامل آزمون و پذیرش برآورد می‌شود، نه کل پروژه؛ قطعی نیست و SPI پرسرعت واگذارشده در آن نیست. اتصال Pyramid/seam و RAM، switching/DPT فراتر از پنجرهٔ دستی، کارایی MSO، سایر کارهای فازهای ۱–۴، Windows/WPF/full self-test و برد/firmware/metrology بازند. SciChart محفوظ، فازهای ۱–۴ پذیرفته نشده و فاز ۵ آغاز نشده است؛ Port H تنها برد فعلی و پشتیبانی نرم‌افزاری ۱۶ خط محفوظ است.
+
+**CAP-D21..D30، ده راند تاریخی (۲۰۲۶-۱۰-۲۹):** range قطع‌شده و checksum نامعتبر رد، cache و تحویل قدیمی بازنشسته، preview تنک فقط نمایشی، مرجع تنک در اندیس واقعی بدون trigger-align، ledger به DeepMeasure و export نگاشت و محافظت، مبدأ Go و مالکیت live و بازشدن ناموفق و باقی‌ماندن کانال/نمودار قبلی هنگام بازشدن فایل تک‌کاناله یا خالی اصلاح شد. Core مصنوعی **۳۵ pin / Capture 1010/0** با 163 مورد skipped، Scope استخراجی با کنترل ساختگی **101/0**، stub مستقل open **9/0**، oracle نگاشت **2000/2000** و جهش منتخب **16/16 Core و 50/50 پنجرهٔ ساختگی**؛ نه Windows/WPF، برد یا full self-test. checksum هدر و پیوستگی فیزیکی را ثابت نمی‌کند؛ worker envelope هنوز cancel نمی‌شود و تغییر بیرونی همان مسیر هویت فایل را تضمین نمی‌کند. کارت آن زمان [`TEST_QUEUE.md`](TEST_QUEUE.md)، جزئیات [`LAZY_FILE_WINDOWS_SEAMS_2026-10-29.md`](LAZY_FILE_WINDOWS_SEAMS_2026-10-29.md). در آن زمان حدود **۲۰ تا ۳۰ راند دیگر** شامل آزمون و پذیرش برآورد می‌شد؛ عدد قطعی نبود و SPI پرسرعت واگذار در آن نیست. Pyramid هنوز به SciChart وصل نیست و SciChart، متر، Math و سایر تحلیل‌ها همگی seam-aware نیستند؛ RAM، switching/DPT فراتر از پنجرهٔ دستی، MSO واقعی، Windows/WPF/full self-test و برد/firmware/metrology بازند. Port H تنها سخت‌افزار فعلی است، پشتیبانی نرم‌افزاری ۱۶ خط محفوظ؛ فازهای ۱–۴ پذیرفته نشده‌اند و فاز ۵ آغاز نشده است.
 
 **POWER-P16..P20، پنج راند تاریخی (۲۰۲۶-۱۰-۲۹):** انتگرال توان امضادار در دو پنجرهٔ دستی شامل دو انتها، ترتیب آزاد و بدون هم‌پوشانی، تخمین تکرار صرفاً فرضی، محافظ فایل/شنت و UI مشروط با پاک‌سازی خروجی اضافه شد. آزمون مصنوعی به‌ترتیب **22/0، 38/0، 19/0، 20/0 و 30/0** (آخرین مورد handler با کنترل ساختگی)، بخش توان **123/0** و 176 مورد skipped؛ oracle کسری **2000/2000**، جهش رفتاری منتخب **18/18 Core و 13/13 پنجره** و static **25/25**. هم‌ترازی، deskew، کالیبراسیون، پیوستگی و رویداد یا مرز استاندارد ثابت نشده‌اند؛ این DPT یا loss گواهی‌شده نیست. کارت آن زمان [`TEST_QUEUE.md`](TEST_QUEUE.md)، جزئیات [`POWER_SWITCHING_WINDOWS_2026-10-29.md`](POWER_SWITCHING_WINDOWS_2026-10-29.md). در آن زمان حدود **۲۳ تا ۳۰ راند دیگر** شامل آزمون و پذیرش تخمین زده می‌شد؛ برآورد قطعی نبود و SPI پرسرعت واگذار در آن نیست. قابلیت‌های باقی‌ماندهٔ توان، اتصال/seam و مصرف حافظهٔ Pyramid، کارایی واقعی MSO، Windows/WPF/full self-test و برد/firmware/metrology بازند. فازهای ۱–۴ پذیرفته نشده‌اند؛ SciChart محفوظ است و فاز ۵ آغاز نشده است.
 
@@ -9615,3 +9617,43 @@ Physical continuity, all-consumer seam awareness, Pyramid integration and
 memory, switching/DPT, MSO performance, S2P evidence, Windows/WPF/full tests
 and board/firmware/metrology gates remain open. Preserve SciChart and the
 H-only hardware profile / 16-line software; Phase 5 has not begun.
+
+## Session — 2026-10-29 — CAP-D31..D37 file triggers and reference reads
+
+Seven bounded rounds cover declared seam resets, lazy/full trigger ownership,
+file Search/Go origin and zone qualification, exact scan chunks, reference
+trigger alignment, and reference read metadata/size ownership. D36 reproduced
+three reference defects (seam edge, delayed hit and truncated ledger) at
+**30 passed / 3 failed**; subsequent warning checks also reproduced **40/2**.
+D37 reproduced three replacements/growth failures at **47/3**. A final D34
+review reproduced two zone-offset overflow failures at **52/2**; the bounded
+search now refuses non-finite sample offsets before evaluating candidates.
+The final fixture is larger than these baselines. A full reference snapshots its own
+ledger, uses the rule's reported hit, and clears its line on a refused scan;
+sparse references never use trigger alignment. A bounded load checks the
+actual parsed count before allocation. The full rate comes from that load;
+the sparse rate comes from the header returned by the envelope call.
+
+Synthetic result: **55 focused Core pins; Capture 1065/0**, with 163 other
+cases skipped; **54/0** source-extracted fake Scope controls/dispatcher;
+independent Python oracle **5000/5000**, 82166 samples and 4428 zones.
+Selected behavioral mutations **17/17 Core and 18/18 fake Scope**, static
+guard **20/20**, and checkout-marker checks **7/7**. Eight synthetic probes
+passed, including Lazy fake Scope 102/0, Pyramid 11000 ranges/241872 buckets,
+Replay 25 checks, and Power P1–P20 at 123/0 with 179 skipped. Extracted open
+stub 9/0; Python SDK 29/29; firmware host 271/271 normal and sanitized, FFTA
+27/27 for each host backend and port stub 187/187 normal and sanitized.
+Direct Roslyn Framework-reference compilation of four non-WPF targets and the
+fake runner is not a Windows/MSBuild/WPF build or execution. Complete static
+suite result and fingerprint are recorded in the batch commit message.
+
+Checksums cover the stored payload, not the header; an absent ledger proves
+neither acquisition continuity nor physical alignment. The envelope reader
+opens header and payload separately, and mutable paths are not authenticated;
+other consumers and the renderer remain open. No new Windows/WPF/board report
+was provided. Current Windows card: [`TEST_QUEUE.md`](TEST_QUEUE.md); detail:
+[`FILE_TRIGGER_DECLARED_SEAMS_2026-10-29.md`](FILE_TRIGGER_DECLARED_SEAMS_2026-10-29.md).
+Remaining estimate: **17–27 further rounds**, including acceptance and
+excluding delegated fast SPI; Pyramid/seams/RAM, switching/DPT, MSO performance,
+Windows and hardware/metrology acceptance remain open. Preserve SciChart and
+the Port H-only physical profile / 16-line software.

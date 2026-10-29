@@ -31,6 +31,8 @@ public class ScopeStub
     public long _loadedBigCount;
     public bool _lazyDisplayFailed;
     public string _loadedFileName;
+    public string _lastTriggerStatus;
+    public string _refTriggerNote;
     private void Stop(string reason) { _running = false; }
     private void RetireFileViewJobs() { }
     private void DisplayLoadedCapture() { }

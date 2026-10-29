@@ -99,7 +99,7 @@ namespace LazyCaptureProbe
         internal readonly FakeProfile _profile = new FakeProfile();
         internal readonly FakeText ConfigHint = new FakeText();
         internal readonly FakeButton RefButton = new FakeButton();
-        internal double[] _refSamples; internal long[] _refIndices;
+        internal double[] _refSamples; internal long[] _refIndices; internal int[] _refSeams; internal string _refTriggerNote;
         internal double _refFs; internal string _refName; internal int _refReadGeneration, TriggerBuilds;
         private void ResetDisplayBuffers() { }
         private double VdivOf(int ch) { return 1; }
@@ -142,7 +142,7 @@ namespace LazyCaptureProbe
         internal string _loadedFileName;
         internal int _lazyScanGeneration;
         internal CancellationTokenSource _lazyScanCts;
-        internal string _lazyScanRunPath, _lazyScanRunFingerprint, _lazyScanPath, _lazyScanFingerprint;
+        internal string _lazyScanRunPath, _lazyScanRunFingerprint, _lazyScanPath, _lazyScanFingerprint, _lazyScanFailure;
         internal long _lazyScanRunCount, _lazyScanCount, _lazyScanHit;
         internal int _deepEnvGeneration, _deepEnvRunMaxPoints, _deepEnvMaxPoints, _deepEnvStride, _deepEnvFailMaxPoints;
         internal string _deepEnvRunPath, _deepEnvPath, _deepEnvFailPath, _deepEnvFailMessage;
@@ -161,7 +161,8 @@ namespace LazyCaptureProbe
             if (SimulateRemovalDuringOpen) File.Delete(_loadedBigPath); // after ReadHeader, before preview
             ActualDisplayLazyCapture();
         }
-        private IStreamTrigger BuildFileTrigger(double fs, ref string error) { TriggerBuilds++; return null; }
+        private IStreamTrigger BuildFileTrigger(double fs, ref string error)
+        { TriggerBuilds++; return new EdgeStreamTrigger(0, TriggerEdge.Rising); }
         private int FirstEnabledChannel()
         {
             for (int ch = 0; ch < _enable.Length; ch++) if (_enable[ch].IsChecked == true) return ch;
@@ -367,11 +368,15 @@ namespace LazyCaptureProbe
             scope.Display();
             Check(scope.ConfigHint.Text.Contains("aliased") && scope.ScopeChart.Draws > 0,
                 "CAP-D24: a structurally readable placeholder is explicitly aliased");
+            scope._refTriggerNote = "synthetic reference refusal"; // another reference failed while the worker ran
             scope.Dispatcher.Take()();
             Check(scope.ConfigHint.Text.Contains("unknown checksum function")
                 && scope.ConfigHint.Text.Contains("unverified preview")
                 && !scope.ConfigHint.Text.Contains("checksum mismatch"),
                 "CAP-D24: the completed failure immediately names the actual algorithm error");
+            Check(scope.ConfigHint.Text.Contains("synthetic reference refusal"),
+                "CAP-D36: a failed envelope callback preserves the current reference warning");
+            scope._refTriggerNote = null;
             Check(scope._deepEnvFailPath == path && scope._deepEnvFailMessage != null && scope._deepEnvFailMessage.Contains("badxxxx"),
                 "CAP-D24: the actual reason is cached with this open and budget");
             scope.Display();

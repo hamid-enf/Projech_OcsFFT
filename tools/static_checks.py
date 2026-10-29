@@ -8611,7 +8611,6 @@ def check_r282j_open_list_round():
     for needle in ("int searchChannel = TrigChannelCombo == null ? 0",
                    "double[] view = _deepWindow[searchChannel];",
                    "Transform(searchChannel, view)",
-                   '+ (times.Count == 0 ? SearchEmptyWhy(fs, view, searchChannel) : "")',
                    "private string SearchEmptyWhy",
                    "private static int CountDirectedCrossings(",
                    "private static int LongestBRunAfterArm(",
@@ -8619,6 +8618,23 @@ def check_r282j_open_list_round():
                    "private static string OrdinalWord"):
         if needle not in code:
             problems.append("the honest-search round lost '%s'" % needle)
+    # Counting crossings across a declared seam produces a misleading
+    # diagnostic. Preserve the historical hint only for a seamless window,
+    # and check actual code rather than accepting a comment or string.
+    try:
+        import importlib.util
+        path = os.path.join(ROOT, "tools", "CaptureGapProbe", "check_scope_stub.py")
+        spec = importlib.util.spec_from_file_location("r282j_scope_extract", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        search = module.extract_method(code, "private void OnSearchMarkAll(")
+        executable = "".join(ch for _kind, ch in scan_csharp(search))
+        pattern = (r"times\.Count\s*==\s*0\s*&&\s*seams\.Length\s*==\s*0\s*"
+                   r"\?\s*SearchEmptyWhy\s*\(\s*fs\s*,\s*view\s*,\s*searchChannel\s*\)\s*:\s*\)")
+        if not re.search(pattern, executable):
+            problems.append("zero-fire diagnostics must be restricted to windows without declared seams")
+    except Exception as ex:
+        problems.append("cannot check the honest-search seam gate: %r" % ex)
     return problems
 
 
@@ -28207,20 +28223,20 @@ def check_r19_acquired_rate_sites():
             return "".join(ch for _kind, ch in scan_csharp(body))
         ref = extract(scope, "private void OnReferenceFile(")
         large = code(extract(ref, "if (header.SampleCount > BigFileLazySamples)"))
-        full = code(ref[ref.index("CaptureData loaded = CaptureFile.Load(dialog.FileName);"):])
+        full = code(ref[ref.index("CaptureData loaded = CaptureFile.LoadBounded(dialog.FileName, BigFileLazySamples);"):])
         draw = extract(scope, "private void DrawReference()")
         sparse = code(extract(draw, "if (_refIndices != null)"))
         def ordered(body, *tokens):
             pos = [body.find(token) for token in tokens]
             return min(pos) >= 0 and pos == sorted(pos)
         if not ordered(large, "CaptureFile.LoadDecimated(refPath,", "_refIndices = landedIndices;",
-                       "_refFs = header.SampleRateHz;"):
-            problems.append("R19 sparse reference must retain source indices and the source rate")
+                       "_refFs = landedHeader.SampleRateHz;"):
+            problems.append("R19 sparse reference must retain source indices and the envelope's own source rate")
         if not ordered(sparse, "xs[i] = _refIndices[i] / _refFs;", "ScopeChart.SetParametricData(4, xs, ys);"):
             problems.append("R19 sparse reference must draw source index / source rate")
         if not ordered(full, "_refSamples = loaded.Samples;", "_refIndices = null;", "int stride = 1;",
-                       "_refFs = header.SampleRateHz / stride;"):
-            problems.append("R19 full reference must use its full-rate grid")
+                       "_refFs = loaded.SampleRateHz / stride;"):
+            problems.append("R19 full reference must use the loaded capture's full-rate grid")
     except Exception as ex:
         problems.append("R19 reference extraction failed: %r" % ex)
 
@@ -28606,7 +28622,7 @@ def check_r22_lazy_scan_round():
     # (1) the engine: the chunk law, the cancel law, the reported-position law
     for tok in ("public const long ChunkSamples = 1L << 20;",
                 "if (token.IsCancellationRequested) return -2;",
-                "if (segment == null || segment.Length == 0) return -3;",
+                "if (segment == null || segment.Length != take) return -3;",
                 "trigger.Feed(scanned + i, segment[i])",
                 "if (hit >= 0) return Math.Max(0, hit);",
                 "progress(scanned, count);",
@@ -33974,7 +33990,9 @@ def check_r82_recover_and_streamed_load_round():
     # streamed discipline -- two chunk loops now, both bounded readers
     if cf.count('byte[] chunk = new byte[1 << 16];') != 2 or cf.count('Buffer.BlockCopy(chunk, 0, samples, (int)done, take);') != 1:
         problems.append('the 64 KiB streamed chunk loops must own the payload reads (Load since R82; the envelope reader since R108)')
-    if 'FileShare.Read | FileShare.Write, 1 << 16' not in cf.split('public static CaptureData Load(string path, bool recover)')[1][:2000]:
+    if 'return LoadCore(path, recover, MaxSamples);' not in cf:
+        problems.append('the recovery door must delegate to the streamed loader with the format ceiling')
+    if 'FileShare.Read | FileShare.Write, 1 << 16' not in cf.split('private static CaptureData LoadCore(')[1][:2000]:
         problems.append('the streamed Load must open with the R33c share law (a live recorder coexists)')
     if 'ReverseDoubles(chunk, take)' not in cf:
         problems.append('the chunk path must keep the endian law (ReverseDoubles on the chunk)')
@@ -37185,8 +37203,8 @@ def check_r108_deepview_scriptlab():
         if not ordered(reference, "values = CaptureFile.LoadDecimated(refPath,",
                        "if (generation != _refReadGeneration)", "return;   // a newer click",
                        "RefButton.IsEnabled = true;", "_refSamples = landed;",
-                       "_refIndices = landedIndices;", "_refFs = header.SampleRateHz;"):
-            problems.append("R108 reference must guard delivery before installing source indices and enabling the button")
+                       "_refIndices = landedIndices;", "_refFs = landedHeader.SampleRateHz;"):
+            problems.append("R108 reference must guard delivery before installing source indices and the envelope rate")
         for token in ("RefButton.IsEnabled = false;", "source indices; payload checksum verified when read; no trigger alignment"):
             if token not in reference: problems.append("R108 reference label/worker missing: " + token)
         draw_call = "ScopeChart.SetParametricData(4, xs, ys);"
@@ -43871,7 +43889,7 @@ def check_lazy_file_integrity_and_owner_wiring():
                        "ScopeZoomChart.ClearAll();", "ShowGoControls(false);", "return;"):
             problems.append("an empty file must clear old windows, charts and Go controls")
         if not ordered(full, "_lastWindowSpanSeconds = view.Length / fs;",
-                       "SetFileMeasurementWindow(view, -1);", "DrawMath();", "if (_zoomOn) DrawZoom();"):
+                       "SetFileMeasurementWindow(view, viewStart);", "DrawMath();", "if (_zoomOn) DrawZoom();"):
             problems.append("a full file must install its window before Math and refresh zoom")
         zoom = extract(scope, "private void DrawZoom()")
         for token in ("bool fileOwner = !_running && _loadedCapture != null;",
@@ -43895,7 +43913,7 @@ def check_lazy_file_integrity_and_owner_wiring():
         go = extract(scope, "private void OnGoSample(object sender, RoutedEventArgs e)")
         if not ordered(go, "CaptureFile.LoadRange(", "catch (Exception ex)", "double t0 = 0.0;",
                        "_lastWindowSpanSeconds = view.Length / fs;",
-                       "SetFileMeasurementWindow(view, IsLazyFileCapture ? start : -1);", "DrawMath();"):
+                       "SetFileMeasurementWindow(view, start);", "DrawMath();"):
             problems.append("Go must handle read errors, use local zero and hand the new window to math")
         trigger = extract(scope, "private bool ApplyLazyTriggerWindow(")
         if not ordered(trigger, "_lastWindowSpanSeconds = view.Length / fs;",
@@ -43914,6 +43932,169 @@ def check_lazy_file_integrity_and_owner_wiring():
 
 CHECKS.append(("Lazy capture range, seam, file ownership and test wiring (static only)",
                check_lazy_file_integrity_and_owner_wiring))
+
+
+def check_file_trigger_seam_wiring():
+    """Selected code/fixture wiring only, not WPF or physical continuity."""
+    import importlib.util
+    problems = []
+    try:
+        def module(path, name):
+            spec = importlib.util.spec_from_file_location(name, path)
+            loaded = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(loaded)
+            return loaded
+        extract = module(os.path.join(ROOT, "tools", "CaptureGapProbe", "check_scope_stub.py"),
+                         "trigger_scope_extract").extract_method
+        fixture = module(os.path.join(ROOT, "tools", "FileTriggerProbe", "generate_scope_checks.py"),
+                         "trigger_scope_fixture")
+        def read(*parts): return read_text(os.path.join(*parts)).decode("utf-8-sig")
+        def code(body): return "".join(ch for _kind, ch in scan_csharp(body))
+        def method(source, signature): return code(extract(source, signature))
+        def ordered(body, *tokens):
+            places = [body.find(token) for token in tokens]
+            return min(places) >= 0 and places == sorted(places)
+        src = os.path.join(SOLUTION, "src")
+        scope = read(src, "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")
+        trigger = read(src, "OcsFFT.Core", "Signals", "SegmentedTrigger.cs")
+        engine = read(src, "OcsFFT.Core", "Signals", "LazyTriggerScan.cs")
+        ctor = method(trigger, "public SegmentedTrigger(")
+        if not ordered(ctor, "_seams = (int[])seams.Clone();", "seam <= previous", "seam >= sampleCount", "Reset();"):
+            problems.append("trigger boundaries must be copied, validated and armed")
+        reset = method(trigger, "public void Reset()")
+        if not ordered(reset, "_inner.Reset();", "_nextSeam = 0;", "_nextSample = 0;", "_segmentStart = 0;"):
+            problems.append("an explicit reset must clear both inner state and the seam cursor")
+        feed = extract(trigger, "public long Feed(long index, double sample)")
+        code_feed = code(feed)
+        seam = code(extract(feed, "if (_nextSeam < _seams.Length && index == _seams[_nextSeam])"))
+        if not ordered(seam, "_inner.Reset();", "_segmentStart = index;", "_nextSeam++;"):
+            problems.append("trigger state must reset at each declared seam")
+        if not ordered(code_feed, "index != _nextSample", "index >= _count", "double.IsNaN(sample)",
+                       "double.IsInfinity(sample)", "_inner.Feed(index, sample)", "hit < _segmentStart", "hit > index"):
+            problems.append("trigger samples and reported hits must remain in the observed finite segment")
+        bounds = method(trigger, "public void BoundsAt(")
+        zone = method(trigger, "public bool ZoneWithinSegment(")
+        if not ordered(bounds, "Array.BinarySearch(_seams, index)", "where >= 0 ? where + 1", "first =", "last ="):
+            problems.append("zone bounds must use the correct side of each seam")
+        overflow_zone = zone[zone.find("double.IsNaN(begin)"):]
+        if ("BoundsAt(index, out first, out last);" not in zone
+                or not ordered(overflow_zone, "double.IsInfinity(begin)", "double.IsInfinity(end)",
+                               "throw new ArgumentException(", "first > 0", "begin < first",
+                               "last < _count - 1", "end > last")):
+            problems.append("zones must refuse non-finite sample offsets and both sides of a declared seam")
+        run = method(engine, "public static long Run(")
+        if not ordered(run, "segment = loadRange(scanned, take);", "segment == null || segment.Length != take",
+                       "return -3;", "trigger.Feed(scanned + i, segment[i])"):
+            problems.append("incomplete or oversized chunks must be refused before feeding")
+        full = method(scope, "private void DisplayLoadedCapture()")
+        if not ordered(full, "int viewStart = 0;", "CaptureGapBoundaries.ForWindow(", "new SegmentedTrigger(",
+                       "segmented.Feed(", "viewStart = start;", "SetFileMeasurementWindow(view, viewStart);"):
+            problems.append("full-file trigger must use validated seams and preserve the retained view start")
+        if "else triggerNote =" not in full:
+            problems.append("a missing full-file trigger must be reported as a refusal")
+        lazy = method(scope, "private void StartLazyTriggerScan(")
+        if not ordered(lazy, "CaptureGapBoundaries.ForWindow(", "new SegmentedTrigger(", "Task.Run(",
+                       "LazyTriggerScan.Run(", "fileTrigger, count, token"):
+            problems.append("lazy trigger worker must receive a validated segmented trigger")
+        for token in ("result = -4;", "_lazyScanCts != cts", "_lazyScanRunPath != path",
+                      "if (generation != _lazyScanGeneration || !IsLazyFileCapture || _running) return;",
+                      "_lazyScanRunPath = null;", "_lazyScanHit = completed;", "_lazyScanFailure = completedFailure;"):
+            if token not in lazy: problems.append("lazy failure/progress ownership missing: " + token)
+        if lazy.count("_refTriggerNote == null") < 2:
+            problems.append("lazy progress and completion must preserve a reference refusal")
+        lazy_raw = extract(scope, "private void StartLazyTriggerScan(")
+        preflight = code(extract(lazy_raw, "catch (Exception ex) when"))
+        if not ordered(preflight, "_lazyScanPath = path;", "_lazyScanCount = count;",
+                       "_lazyScanFingerprint = fingerprint;", "_lazyScanHit = -4;", "_lazyScanFailure = ex.Message;"):
+            problems.append("a refused preflight must cache its actual failure for this owner")
+        search = method(scope, "private void OnSearchMarkAll(")
+        if not ordered(search, "_deepWindowFileStart", "CaptureGapBoundaries.ForWindow(", "new SegmentedTrigger(",
+                       "segmented.Feed(", "ZoneWithinSegment(", "ZoneTrigger.Qualifies("):
+            problems.append("file search and zone qualification must stay inside validated segments")
+        search_raw = extract(scope, "private void OnSearchMarkAll(")
+        zone_branch = code(extract(search_raw, "if (ZoneQualifyCheck.IsChecked == true)"))
+        if not ordered(zone_branch, "double.IsNaN(zs)", "double.IsInfinity(zs)", "ze <= zs",
+                       "double.IsNaN(zmin)", "double.IsInfinity(zmin)", "double.IsNaN(zmax)",
+                       "double.IsInfinity(zmax)", "zmax < zmin", "double.IsInfinity(fs)", "fs <= 0",
+                       "double.IsInfinity(zs * fs)", "double.IsInfinity(ze * fs)",
+                       "RefuseTriggerSearch(", "foreach (long fire in fires)"):
+            problems.append("zone bounds must be validated and refused before testing candidates")
+        refuse = method(scope, "private void RefuseTriggerSearch(")
+        if not ordered(refuse, "ScopeChart.ClearMarkers();", "RestoreMaskCursors();", "SearchStatusText.Text =", "ConfigHint.Text ="):
+            problems.append("refused search must clear earlier marks and explain the refusal")
+        go = method(scope, "private void OnGoSample(")
+        if "SetFileMeasurementWindow(view, start);" not in go:
+            problems.append("full and lazy Go windows must retain their source index")
+        reference_raw = extract(scope, "private void OnReferenceFile(")
+        reference = code(reference_raw)
+        if not ordered(reference, "CaptureData loaded = CaptureFile.LoadBounded(",
+                       "CaptureGapBoundaries.ForWindow(loaded, loaded.Samples.LongLength, 0, loaded.Samples.Length)",
+                       "_refSamples = loaded.Samples;", "_refSeams = refSeams;"):
+            problems.append("full reference must snapshot its own validated seam ledger before publication")
+        reference_removed = code(extract(reference_raw, "if (_refSamples != null)"))
+        clear = method(scope, "private void OnClear(object sender, RoutedEventArgs e)")
+        for label, body in (("remove", reference_removed), ("clear", clear)):
+            if not ordered(body, "_refSamples = null;", "_refIndices = null;", "_refSeams = null;", "_refTriggerNote = null;", "_refFs = 0;"):
+                problems.append("reference " + label + " must clear its owned seams and warning")
+        reference_draw_raw = extract(scope, "private void DrawReference()")
+        reference_draw = code(reference_draw_raw)
+        sparse_reference = code(extract(reference_draw_raw, "if (_refIndices != null)"))
+        if "SegmentedTrigger" in sparse_reference or "BuildFileTrigger" in sparse_reference:
+            problems.append("sparse references must not be treated as full-rate trigger data")
+        if (not ordered(reference_draw, "new SegmentedTrigger(trigger, _refSamples.Length, _refSeams)",
+                        "long hit = segmented.Feed(i, _refSamples[i]);", "if (hit >= 0) t = hit;",
+                        "catch (Exception ex)", "ConfigHint.Text =")
+                or "_refTriggerNote =" not in reference_draw[reference_draw.find("catch (Exception ex)"):]):
+            problems.append("full reference trigger must reset at its own seams and use the reported hit")
+        reference_refusal = code(extract(reference_draw_raw, "if (_refTriggerNote != null)"))
+        if not ordered(reference_refusal, "ScopeChart.ClearLine(4);", "ConfigHint.Text =", "return;"):
+            problems.append("refused reference alignment must clear its line and report why")
+        sparse_landing = reference[reference.find("_refSamples = landed;"):]
+        if not ordered(sparse_landing, "_refSamples = landed;", "_refIndices = landedIndices;",
+                       "_refSeams = null;", "_refTriggerNote = null;", "_refFs = landedHeader.SampleRateHz;"):
+            problems.append("sparse reference delivery must retire full-rate seams and warnings")
+        if "_refTriggerNote == null" not in full or "_refTriggerNote == null" not in go:
+            problems.append("full display and Go must preserve a reference refusal")
+        deep_envelope = method(scope, "private void StartDeepEnvelope(")
+        if "_refTriggerNote == null" not in deep_envelope:
+            problems.append("an envelope failure must preserve a reference refusal")
+        capture = read(src, "OcsFFT.Core", "Capture", "CaptureFile.cs")
+        bounded = method(capture, "public static CaptureData LoadBounded(")
+        loader = method(capture, "private static CaptureData LoadCore(")
+        envelope = method(capture, "public static double[] LoadDecimated(")
+        limit_guard = loader[loader.find("if (countToRead > maxSamples)"):]
+        if ("return LoadCore(path, false, maxSamples);" not in bounded
+                or not ordered(loader, "long countToRead = storedCount;", "if (countToRead > maxSamples)",
+                               "double[] samples = new double[countToRead];")
+                or not ordered(limit_guard, "if (countToRead > maxSamples)", "throw new InvalidDataException(",
+                               "double[] samples = new double[countToRead];")):
+            problems.append("the bounded full reference reader must refuse before allocating samples")
+        if ("info = ReadHeader(path);" not in envelope
+                or "out indices, out envelopeHeader" not in reference
+                or "_refFs = loaded.SampleRateHz / stride;" not in reference):
+            problems.append("reference rates must come from the full or envelope read's own metadata")
+        opening = method(scope, "private void OnOpenCapture(")
+        if opening.count("_refTriggerNote != null") < 2:
+            problems.append("full and header-only open banners must preserve a reference refusal")
+        lazy_notice = r"if\s*\(lazyTriggerNotice\s*!=\s*null\)\s*ConfigHint\.Text\s*\+=\s*\+\s*lazyTriggerNotice\s*;"
+        full_notice = r"if\s*\(fullTriggerNotice\s*!=\s*null\s*&&\s*ConfigHint\.Text\s*!=\s*fullTriggerNotice\)\s*ConfigHint\.Text\s*\+=\s*\+\s*fullTriggerNotice\s*;"
+        if not re.search(lazy_notice, opening) or not re.search(full_notice, opening):
+            problems.append("open banners must preserve both trigger-refusal notices")
+        runner = read(ROOT, "tools", "FileTriggerProbe", "Program.cs")
+        if any(tok not in runner for tok in ("pins < 55", "fakePassed < 54", "CAP-D31..D37 PASS")):
+            problems.append("focused trigger runner must enforce both test groups")
+        test_registry = read(src, "OcsFFT.Core", "SelfTest", "SelfTest.cs")
+        if "FileTriggerIntegrityTests.Run" not in test_registry or "ReferenceReadIntegrityTests.Run" not in test_registry:
+            problems.append("trigger and reference Core checks must remain registered")
+        if read(ROOT, "tools", "FileTriggerProbe", "ScopeChecks.generated.cs") != fixture.generate():
+            problems.append("fake trigger handlers must match actual source and template")
+    except Exception as ex:
+        problems.append("file-trigger static check failed: %r" % ex)
+    return problems
+
+
+CHECKS.append(("Declared-file-seam trigger, zone and scan ownership (static only)",
+               check_file_trigger_seam_wiring))
 
 
 def main():

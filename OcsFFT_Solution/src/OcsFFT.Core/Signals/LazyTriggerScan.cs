@@ -33,9 +33,9 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>
         /// Scan [0, count) through the trigger, one chunk at a time.
         /// Returns the reported fire position (>= 0); -1 no fire in the
-        /// whole span; -2 cancelled between chunks; -3 the loader dried
-        /// up (returned nothing) before the claim — the readable payload
-        /// ended early.
+        /// whole span; -2 cancelled between chunks; -3 the loader did not
+        /// return exactly the requested in-range samples. A short or oversized
+        /// chunk cannot be fed as if it were a complete claimed range.
         /// </summary>
         /// <param name="loadRange">Fetches [start, start+take) — the
         /// caller's disk law (clamping, sharing) lives there.</param>
@@ -61,7 +61,9 @@ namespace Enf.OcsFFT.Core.Signals
                 if (token.IsCancellationRequested) return -2;   // a newer owner took the screen
                 int take = (int)Math.Min(ChunkSamples, count - scanned);
                 double[] segment = loadRange(scanned, take);
-                if (segment == null || segment.Length == 0) return -3;   // the readable payload ended
+                // Never trigger on bytes outside the claimed range, or on a
+                // partial chunk whose requested tail was not actually read.
+                if (segment == null || segment.Length != take) return -3;
                 for (int i = 0; i < segment.Length; i++)
                 {
                     long hit = trigger.Feed(scanned + i, segment[i]);

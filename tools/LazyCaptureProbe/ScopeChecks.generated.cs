@@ -100,7 +100,7 @@ namespace LazyCaptureProbe
         internal readonly FakeProfile _profile = new FakeProfile();
         internal readonly FakeText ConfigHint = new FakeText();
         internal readonly FakeButton RefButton = new FakeButton();
-        internal double[] _refSamples; internal long[] _refIndices;
+        internal double[] _refSamples; internal long[] _refIndices; internal int[] _refSeams; internal string _refTriggerNote;
         internal double _refFs; internal string _refName; internal int _refReadGeneration, TriggerBuilds;
         private void ResetDisplayBuffers() { }
         private double VdivOf(int ch) { return 1; }
@@ -143,7 +143,7 @@ namespace LazyCaptureProbe
         internal string _loadedFileName;
         internal int _lazyScanGeneration;
         internal CancellationTokenSource _lazyScanCts;
-        internal string _lazyScanRunPath, _lazyScanRunFingerprint, _lazyScanPath, _lazyScanFingerprint;
+        internal string _lazyScanRunPath, _lazyScanRunFingerprint, _lazyScanPath, _lazyScanFingerprint, _lazyScanFailure;
         internal long _lazyScanRunCount, _lazyScanCount, _lazyScanHit;
         internal int _deepEnvGeneration, _deepEnvRunMaxPoints, _deepEnvMaxPoints, _deepEnvStride, _deepEnvFailMaxPoints;
         internal string _deepEnvRunPath, _deepEnvPath, _deepEnvFailPath, _deepEnvFailMessage;
@@ -162,7 +162,8 @@ namespace LazyCaptureProbe
             if (SimulateRemovalDuringOpen) File.Delete(_loadedBigPath); // after ReadHeader, before preview
             ActualDisplayLazyCapture();
         }
-        private IStreamTrigger BuildFileTrigger(double fs, ref string error) { TriggerBuilds++; return null; }
+        private IStreamTrigger BuildFileTrigger(double fs, ref string error)
+        { TriggerBuilds++; return new EdgeStreamTrigger(0, TriggerEdge.Rising); }
         private int FirstEnabledChannel()
         {
             for (int ch = 0; ch < _enable.Length; ch++) if (_enable[ch].IsChecked == true) return ch;
@@ -262,8 +263,10 @@ namespace LazyCaptureProbe
             // In Triggered mode, align the view on the first edge found in
             // the FILE with the current trigger settings.
             double[] view = samples;
+            int viewStart = 0;
             int pre = 0;
             bool aligned = false;
+            string triggerNote = null;
             if (ModeCombo.SelectedIndex == 1 && samples.Length > 1)
             {
                 // Replay the file through the stateful trigger (settings
@@ -275,15 +278,26 @@ namespace LazyCaptureProbe
                 IStreamTrigger fileTrigger = BuildFileTrigger(fs, ref parseError);
                 if (fileTrigger != null && parseError == null)
                 {
-                    for (int i = 0; i < samples.Length && t < 0; i++)
+                    try
                     {
-                        // R182: use the REPORTED position - the delayed-
-                        // candidate triggers (HF reject, video) fire at the
-                        // crossing/line START, not at the confirming sample
-                        long hit = fileTrigger.Feed(i, samples[i]);
-                        if (hit >= 0) t = (int)Math.Max(0, hit);
+                        int[] seams = CaptureGapBoundaries.ForWindow(_loadedCapture, samples.Length, 0, samples.Length);
+                        var segmented = new SegmentedTrigger(fileTrigger, samples.Length, seams);
+                        for (int i = 0; i < samples.Length && t < 0; i++)
+                        {
+                            // Delayed candidates report their observed start,
+                            // but must never borrow state across a file seam.
+                            long hit = segmented.Feed(i, samples[i]);
+                            if (hit >= 0) t = (int)hit;
+                        }
+                    }
+                    catch (Exception ex) when (ex is InvalidDataException || ex is ArgumentException || ex is InvalidOperationException)
+                    {
+                        t = -1;
+                        triggerNote = "trigger scan refused: " + ex.Message;
                     }
                 }
+                else triggerNote = "trigger scan refused: "
+                    + (parseError ?? "The current trigger family could not be built.");
                 if (t >= 0)
                 {
                     long window = WindowSamples(fs);
@@ -294,6 +308,7 @@ namespace LazyCaptureProbe
                     {
                         view = new double[length];
                         Array.Copy(samples, start, view, 0, length);
+                        viewStart = start;
                         pre = t - start;
                         aligned = true;
                     }
@@ -308,7 +323,7 @@ namespace LazyCaptureProbe
             _lastWindowSpanSeconds = view.Length / fs;
             ScopeChart.SetXRange(t0, t0 + _lastWindowSpanSeconds);
             ScopeChart.SetLineData(0, Transform(0, view), fs, t0, _profile.ScopeMaxPointsPerRender);
-            SetFileMeasurementWindow(view, -1);   // install this file before drawing Math
+            SetFileMeasurementWindow(view, viewStart);   // retained-file index for later searches
             DrawReference();
             DrawMath();
 
@@ -316,8 +331,11 @@ namespace LazyCaptureProbe
                 + "  ·  " + samples.Length.ToString("N0", CultureInfo.InvariantCulture)
                 + " samples @ " + FormatRate(fs) + "S/s"
                 + "  ·  " + _loadedCapture.SourceType
-                + (aligned ? "  ·  trigger-aligned view" : "  ·  full capture (decimated)");
-            _lastTriggerStatus = aligned ? "FILE TRIGGER-ALIGNED" : "FILE full view";
+                + (aligned ? "  ·  trigger-aligned view" : "  ·  full capture (decimated)")
+                + (triggerNote == null ? "" : "  ·  " + triggerNote)
+                + (_refTriggerNote == null ? "" : "  ·  " + _refTriggerNote);
+            _lastTriggerStatus = triggerNote != null ? "FILE trigger scan refused"
+                : aligned ? "FILE TRIGGER-ALIGNED" : "FILE full view";
             UpdateStatus();
             UpdateCursorReadout();   // stage 4.4: fresh window under the cursors
             if (_zoomOn) DrawZoom();
@@ -647,6 +665,8 @@ namespace LazyCaptureProbe
                         _loadedFileName = previousFileName;
                         return;   // keep the actual preview failure visible
                     }
+                    string lazyTriggerNotice = _lastTriggerStatus == "FILE trigger scan refused"
+                        ? ConfigHint.Text : null;
                     // R27/V2 S6-01: the holes sentence — the header's own
                     // ledger, one line (the trace draws the seam as
                     // continuous; the file never lies about it again).
@@ -666,6 +686,9 @@ namespace LazyCaptureProbe
                     {
                         ConfigHint.Text = "Opened the recording header only; payload checksum not verified." + bigHoles;
                     }
+                    if (lazyTriggerNotice != null) ConfigHint.Text += "  ·  " + lazyTriggerNotice;
+                    if (_refTriggerNote != null && !(ConfigHint.Text ?? "").Contains(_refTriggerNote))
+                        ConfigHint.Text += "  ·  " + _refTriggerNote;
                     return;
                 }
             }
@@ -692,6 +715,8 @@ namespace LazyCaptureProbe
             _loadedBigCount = 0;
             _loadedFileName = Path.GetFileName(dialog.FileName);
             DisplayLoadedCapture();
+            string fullTriggerNotice = _lastTriggerStatus == "FILE trigger scan refused"
+                ? ConfigHint.Text : null;
             // R27/V2 S6-01: the holes sentence (the same ledger, the full
             // load's own parse — one law, both paths).
             string holes = RecordingHolesSentence(loaded.Gaps, loaded.GapsTotalMissing, loaded.GapsTruncated);
@@ -708,6 +733,10 @@ namespace LazyCaptureProbe
             {
                 ConfigHint.Text = "Opened the recording." + holes;
             }
+            if (fullTriggerNotice != null && ConfigHint.Text != fullTriggerNotice)
+                ConfigHint.Text += "  ·  " + fullTriggerNotice;
+            if (_refTriggerNote != null && !(ConfigHint.Text ?? "").Contains(_refTriggerNote))
+                ConfigHint.Text += "  ·  " + _refTriggerNote;
         }
         private void RetireLazyScan()
         {
@@ -731,6 +760,7 @@ namespace LazyCaptureProbe
             _lazyScanCount = 0;
             _lazyScanFingerprint = null;
             _lazyScanHit = 0;
+            _lazyScanFailure = null;
             _deepEnvGeneration++;
             _deepEnvRunPath = null;
             _deepEnvRunMaxPoints = 0;
@@ -813,7 +843,8 @@ namespace LazyCaptureProbe
                         if (!_deepWindowFullRate)
                             ConfigHint.Text = "File (deep): " + _loadedFileName
                                 + "  ·  envelope unavailable: " + failText
-                                + "; unverified preview remains";
+                                + "; unverified preview remains"
+                                + (_refTriggerNote == null ? "" : "  ·  " + _refTriggerNote);
                         return;
                     }
                     _deepEnvPath = path;
@@ -859,6 +890,10 @@ namespace LazyCaptureProbe
                 // the honest full view — the old law
                 StartLazyTriggerScan(fingerprint, fs, count);
                 matchesInFlight = _lazyScanRunPath != null;
+                // A failed preflight is cached synchronously, so the
+                // preview must report it on this same render.
+                matchesCache = _lazyScanPath != null && _loadedBigPath == _lazyScanPath
+                    && count == _lazyScanCount && fingerprint == _lazyScanFingerprint;
             }
             else if (!wantScan || matchesCache)
             {
@@ -962,7 +997,8 @@ namespace LazyCaptureProbe
                 + "  ·  " + _loadedCapture.SourceType
                 + "  ·  " + tierNote
                 + LazyScanNote(matchesCache, matchesInFlight);
-            _lastTriggerStatus = alignedStatus(matchesInFlight);
+            _lastTriggerStatus = matchesCache && _lazyScanHit == -4
+                ? "FILE trigger scan refused" : alignedStatus(matchesInFlight);
             UpdateStatus();
             UpdateCursorReadout();
             DrawReference();   // stage 4.9
@@ -1259,14 +1295,15 @@ namespace LazyCaptureProbe
             ScopeChart.SetXRange(t0, t0 + _lastWindowSpanSeconds);
             ScopeChart.SetLineData(0, Transform(0, view), fs, t0, _profile.ScopeMaxPointsPerRender);
 
-            SetFileMeasurementWindow(view, IsLazyFileCapture ? start : -1);
+            SetFileMeasurementWindow(view, start);
             DrawReference();
             DrawMath();   // the math input is the new window, not the one Go replaced
 
             ConfigHint.Text = "Go: samples [" + start.ToString("N0", CultureInfo.InvariantCulture)
                 + " .. " + (start + view.Length).ToString("N0", CultureInfo.InvariantCulture)
                 + ") of " + count.ToString("N0", CultureInfo.InvariantCulture)
-                + (IsLazyFileCapture ? " (loaded from disk; payload checksum not verified)" : "");
+                + (IsLazyFileCapture ? " (loaded from disk; payload checksum not verified)" : "")
+                + (_refTriggerNote == null ? "" : "  ·  " + _refTriggerNote);
             _lastTriggerStatus = "FILE window @" + start.ToString("N0", CultureInfo.InvariantCulture);
             UpdateStatus();
             UpdateCursorReadout();
@@ -1315,6 +1352,7 @@ namespace LazyCaptureProbe
         }
         private void DrawReference()
         {
+            _refTriggerNote = null;
             if (_refSamples == null || _refSamples.Length == 0)
             {
                 ScopeChart.ClearLine(4);
@@ -1353,11 +1391,26 @@ namespace LazyCaptureProbe
                 long t = -1;
                 if (trigger != null && parseError == null)
                 {
-                    for (int i = 0; i < _refSamples.Length && t < 0; i++)
+                    try
                     {
-                        if (trigger.Feed(i, _refSamples[i]) >= 0) t = i;
+                        // Never carry trigger state across this reference's
+                        // declared seams; a delayed rule reports its own
+                        // crossing position, not this confirmation index.
+                        var segmented = new SegmentedTrigger(trigger, _refSamples.Length, _refSeams);
+                        for (int i = 0; i < _refSamples.Length && t < 0; i++)
+                        {
+                            long hit = segmented.Feed(i, _refSamples[i]);
+                            if (hit >= 0) t = hit;
+                        }
+                    }
+                    catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
+                    {
+                        t = -1;
+                        _refTriggerNote = "Reference trigger scan refused: " + ex.Message;
                     }
                 }
+                else _refTriggerNote = "Reference trigger scan refused: "
+                    + (parseError ?? "The current trigger family could not be built.");
                 if (t >= 0)
                 {
                     long window = WindowSamples(_refFs);
@@ -1372,6 +1425,16 @@ namespace LazyCaptureProbe
                         t0 = -(t - start) / _refFs;
                     }
                 }
+            }
+
+            // A refused alignment is not a zero-time reference. Do not hand
+            // an observed non-finite value to the chart or leave an old line.
+            if (_refTriggerNote != null)
+            {
+                ScopeChart.ClearLine(4);
+                if (!(ConfigHint.Text ?? "").Contains(_refTriggerNote))
+                    ConfigHint.Text = (ConfigHint.Text ?? "") + "  ·  " + _refTriggerNote;
+                return;
             }
 
             // The reference is patched through CH1's current V/div + Position
@@ -1391,6 +1454,8 @@ namespace LazyCaptureProbe
             {
                 _refSamples = null;
                 _refIndices = null;
+                _refSeams = null;
+                _refTriggerNote = null;
                 _refFs = 0;
                 _refName = null;
                 _refReadGeneration++;   // R108: an in-flight read must not resurrect a removed reference
@@ -1426,11 +1491,14 @@ namespace LazyCaptureProbe
                         double[] values = null;
                         long[] indices = null;
                         int envStride = 1;
+                        CaptureFile.CaptureHeaderInfo envelopeHeader = null;
                         string error = null;
                         try
                         {
+                            // The envelope owns its parsed rate. The first
+                            // header only selected the sparse/full path.
                             values = CaptureFile.LoadDecimated(refPath,
-                                _profile.ScopeMaxPointsPerRender, out envStride, out indices);
+                                _profile.ScopeMaxPointsPerRender, out envStride, out indices, out envelopeHeader);
                         }
                         catch (Exception ex)
                         {
@@ -1442,6 +1510,7 @@ namespace LazyCaptureProbe
                         string failText = error;
                         double[] landed = values;
                         long[] landedIndices = indices;
+                        CaptureFile.CaptureHeaderInfo landedHeader = envelopeHeader;
                         Dispatcher.BeginInvoke(new Action(delegate
                         {
                             if (generation != _refReadGeneration)
@@ -1453,6 +1522,8 @@ namespace LazyCaptureProbe
                             {
                                 _refSamples = null;
                                 _refIndices = null;
+                                _refSeams = null;
+                                _refTriggerNote = null;
                                 _refFs = 0;
                                 _refName = null;
                                 ConfigHint.Text = "Could not load reference: " + failText;
@@ -1460,7 +1531,9 @@ namespace LazyCaptureProbe
                             }
                             _refSamples = landed;
                             _refIndices = landedIndices;
-                            _refFs = header.SampleRateHz;
+                            _refSeams = null;   // sparse preview cannot be fed to a trigger
+                            _refTriggerNote = null;
+                            _refFs = landedHeader.SampleRateHz;
                             _refName = System.IO.Path.GetFileName(refPath);
                             RefButton.Content = "Ref ×";
                             ConfigHint.Text = "Reference: " + _refName
@@ -1475,17 +1548,27 @@ namespace LazyCaptureProbe
                     });
                     return;   // the continuation finishes the load
                 }
-                CaptureData loaded = CaptureFile.Load(dialog.FileName);
+                CaptureData loaded = CaptureFile.LoadBounded(dialog.FileName, BigFileLazySamples);
+                if (loaded.Samples == null) throw new InvalidDataException("Reference samples are missing.");
+                // The reference is a separate capture: snapshot ITS ledger,
+                // not the main file's, before it can be trigger-aligned.
+                int[] refSeams = CaptureGapBoundaries.ForWindow(loaded, loaded.Samples.LongLength, 0, loaded.Samples.Length);
                 _refSamples = loaded.Samples;
                 _refIndices = null;   // this reference is full-rate
+                _refSeams = refSeams;
+                _refTriggerNote = null;
                 int stride = 1;   // the full-rate reference (R19 S8-01: the law shape stays)
-                _refFs = header.SampleRateHz / stride;
+                _refFs = loaded.SampleRateHz / stride;
                 _refName = System.IO.Path.GetFileName(dialog.FileName);
             }
             catch (Exception ex)
             {
                 _refSamples = null;
                 _refIndices = null;
+                _refSeams = null;
+                _refTriggerNote = null;
+                _refFs = 0;
+                _refName = null;
                 ConfigHint.Text = "Could not load reference: " + ex.Message;
                 return;
             }
@@ -1517,6 +1600,8 @@ namespace LazyCaptureProbe
             _refReadGeneration++;   // a pending reference may not resurrect after Clear
             _refSamples = null;
             _refIndices = null;
+            _refSeams = null;
+            _refTriggerNote = null;
             _refFs = 0;
             _refName = null;
             if (RefButton != null) { RefButton.Content = "Ref…"; RefButton.IsEnabled = true; }
@@ -1683,11 +1768,15 @@ namespace LazyCaptureProbe
             scope.Display();
             Check(scope.ConfigHint.Text.Contains("aliased") && scope.ScopeChart.Draws > 0,
                 "CAP-D24: a structurally readable placeholder is explicitly aliased");
+            scope._refTriggerNote = "synthetic reference refusal"; // another reference failed while the worker ran
             scope.Dispatcher.Take()();
             Check(scope.ConfigHint.Text.Contains("unknown checksum function")
                 && scope.ConfigHint.Text.Contains("unverified preview")
                 && !scope.ConfigHint.Text.Contains("checksum mismatch"),
                 "CAP-D24: the completed failure immediately names the actual algorithm error");
+            Check(scope.ConfigHint.Text.Contains("synthetic reference refusal"),
+                "CAP-D36: a failed envelope callback preserves the current reference warning");
+            scope._refTriggerNote = null;
             Check(scope._deepEnvFailPath == path && scope._deepEnvFailMessage != null && scope._deepEnvFailMessage.Contains("badxxxx"),
                 "CAP-D24: the actual reason is cached with this open and budget");
             scope.Display();
