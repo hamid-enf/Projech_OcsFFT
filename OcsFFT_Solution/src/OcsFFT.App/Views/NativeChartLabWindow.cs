@@ -14,6 +14,12 @@ namespace Enf.OcsFFT.App.Views
         private readonly NativeChartSurface _chart;
         private readonly TextBlock _state;
         private readonly TextBlock _pointerState;
+        private readonly TextBlock _legend;
+        private readonly TextBlock _legendFirst;
+        private readonly TextBlock _legendSecond;
+        private readonly Button _groupFirst;
+        private readonly Button _groupSecond;
+        private readonly Button _groupAll;
         private string _sampleName;
         private int _sampleCount;
 
@@ -31,6 +37,7 @@ namespace Enf.OcsFFT.App.Views
                 Icon = Application.Current.MainWindow.Icon;
 
             var root = new Grid { Margin = new Thickness(16) };
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -52,14 +59,23 @@ namespace Enf.OcsFFT.App.Views
             var analogGap = Button("Analog gap + peak");
             var digital = Button("Digital clean");
             var digitalGap = Button("Digital + gaps");
+            var pair = Button("Analog A+B");
+            var lanes = Button("16 lanes");
+            var lanesGap = Button("16 lanes + gap");
             analog.Click += delegate { LoadAnalog(false); };
             analogGap.Click += delegate { LoadAnalog(true); };
             digital.Click += delegate { LoadDigital(false); };
             digitalGap.Click += delegate { LoadDigital(true); };
+            pair.Click += delegate { LoadPair(); };
+            lanes.Click += delegate { LoadLanes(false); };
+            lanesGap.Click += delegate { LoadLanes(true); };
             datasets.Children.Add(analog);
             datasets.Children.Add(analogGap);
             datasets.Children.Add(digital);
             datasets.Children.Add(digitalGap);
+            datasets.Children.Add(pair);
+            datasets.Children.Add(lanes);
+            datasets.Children.Add(lanesGap);
             Grid.SetRow(datasets, 1);
             root.Children.Add(datasets);
 
@@ -82,11 +98,32 @@ namespace Enf.OcsFFT.App.Views
             navigation.Children.Add(panLeft);
             navigation.Children.Add(panRight);
             navigation.Children.Add(fit);
+            _groupFirst = Button("First group");
+            _groupSecond = Button("Second group");
+            _groupAll = Button("All series");
+            _groupFirst.Click += delegate { ShowGroup(0); };
+            _groupSecond.Click += delegate { ShowGroup(1); };
+            _groupAll.Click += delegate { ShowGroup(2); };
+            _groupFirst.ToolTip = _groupSecond.ToolTip = _groupAll.ToolTip =
+                "Change visible series without changing the time view.";
+            navigation.Children.Add(_groupFirst);
+            navigation.Children.Add(_groupSecond);
+            navigation.Children.Add(_groupAll);
             Grid.SetRow(navigation, 2);
             root.Children.Add(navigation);
 
+            var legendRow = new WrapPanel { Margin = new Thickness(0, 0, 0, 5) };
+            _legendFirst = new TextBlock { FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 10, 0) };
+            _legendSecond = new TextBlock { FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 10, 0) };
+            _legend = new TextBlock { Foreground = Solid(0xB6, 0xC4, 0xD4), TextWrapping = TextWrapping.Wrap };
+            legendRow.Children.Add(_legendFirst);
+            legendRow.Children.Add(_legendSecond);
+            legendRow.Children.Add(_legend);
+            Grid.SetRow(legendRow, 3);
+            root.Children.Add(legendRow);
+
             _chart = new NativeChartSurface();
-            Grid.SetRow(_chart, 3);
+            Grid.SetRow(_chart, 4);
             root.Children.Add(_chart);
 
             var footer = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
@@ -95,7 +132,7 @@ namespace Enf.OcsFFT.App.Views
                 Margin = new Thickness(0, 3, 0, 0) };
             footer.Children.Add(_state);
             footer.Children.Add(_pointerState);
-            Grid.SetRow(footer, 4);
+            Grid.SetRow(footer, 5);
             root.Children.Add(footer);
 
             _chart.ViewportChanged += OnViewportChanged;
@@ -110,6 +147,9 @@ namespace Enf.OcsFFT.App.Views
                 ? "Analog TEST: intentional peak at 0.268 s, gap at 0.45–0.49 s and a seam near 0.73 s"
                 : "Analog CLEAN: no inserted peak or gaps";
             _sampleCount = trace.Count;
+            SetLegend("● A", Solid(0x57, 0xD5, 0xEC), "", null,
+                "Shared X: time in seconds. Pointer position is not a measurement.");
+            ConfigureGroups(false, false);
             _chart.SetTrace(trace, testArtifacts ? -1.4 : -0.8, testArtifacts ? 1.4 : 0.8);
         }
 
@@ -120,16 +160,76 @@ namespace Enf.OcsFFT.App.Views
                 ? "Digital TEST: intentional gaps near 0.42 s and 0.78 s"
                 : "Digital CLEAN: no inserted gaps";
             _sampleCount = trace.Count;
+            SetLegend("● D", Solid(0xEC, 0xB0, 0x5D), "", null,
+                "Steps change only at the synthetic sample timestamps.");
+            ConfigureGroups(false, false);
             _chart.SetTrace(trace, -0.2, 1.2);
+        }
+
+        private void LoadPair()
+        {
+            NativeChartDocument document = ChartLabSamples.AnalogPair();
+            _sampleName = "Analog PAIR: two clean synthetic traces, shared scale";
+            _sampleCount = document.SeriesAt(0).Trace.Count + document.SeriesAt(1).Trace.Count;
+            SetLegend("● A", Solid(0x57, 0xD5, 0xEC), "● B", Solid(0xB7, 0xE8, 0x7B),
+                "Same display scale. No hardware or synchronization claim.");
+            ConfigureGroups(true, false);
+            _chart.SetDocument(document);
+        }
+
+        private void LoadLanes(bool testGap)
+        {
+            NativeChartDocument document = ChartLabSamples.DigitalLanes(testGap);
+            _sampleName = testGap
+                ? "16 lanes TEST: L08 missing 0.37–0.45 s and break near 0.75 s"
+                : "16 lanes CLEAN: synthetic patterns without inserted gaps";
+            _sampleCount = document.Count * document.SeriesAt(0).Trace.Count;
+            SetLegend("", null, "", null,
+                "L01–L16 · synthetic display lanes, not board ports. Enlarge the window for all labels.");
+            ConfigureGroups(false, true);
+            _chart.SetDocument(document);
+        }
+
+        private void SetLegend(string first, Brush firstBrush, string second, Brush secondBrush, string description)
+        {
+            _legendFirst.Text = first;
+            _legendFirst.Foreground = firstBrush;
+            _legendSecond.Text = second;
+            _legendSecond.Foreground = secondBrush;
+            _legend.Text = description;
+        }
+
+        private void ConfigureGroups(bool pair, bool lanes)
+        {
+            bool enabled = pair || lanes;
+            _groupFirst.IsEnabled = _groupSecond.IsEnabled = _groupAll.IsEnabled = enabled;
+            _groupFirst.Content = pair ? "A only" : (lanes ? "L01–L08" : "First group");
+            _groupSecond.Content = pair ? "B only" : (lanes ? "L09–L16" : "Second group");
+            _groupAll.Content = pair ? "A + B" : (lanes ? "All lanes" : "All series");
+        }
+
+        private void ShowGroup(int group)
+        {
+            if (_chart.Layout == NativeChartLayout.AnalogOverlay && _chart.SeriesCount == 2)
+                _chart.SetVisibleMask(group == 0 ? 1 : (group == 1 ? 2 : 3));
+            else if (_chart.Layout == NativeChartLayout.DigitalLanes && _chart.SeriesCount == 16)
+                _chart.SetVisibleMask(group == 0 ? 0x00FF : (group == 1 ? 0xFF00 : 0xFFFF));
         }
 
         private void OnViewportChanged(object sender, EventArgs e)
         {
+            if (_chart.Layout == NativeChartLayout.AnalogOverlay && _chart.SeriesCount == 2)
+            {
+                _legendFirst.Text = (_chart.VisibleMask & 1) != 0 ? "● A" : "○ A (hidden)";
+                _legendSecond.Text = (_chart.VisibleMask & 2) != 0 ? "● B" : "○ B (hidden)";
+            }
             NativeViewport view = _chart.Viewport;
             _state.Text = _sampleName + " · " + _sampleCount.ToString(CultureInfo.InvariantCulture) + " samples"
-                + "\n" + (_chart.IsFullView ? "FULL VIEW" : "ZOOMED VIEW")
+                + " total\n" + (_chart.IsFullView ? "FULL VIEW" : "ZOOMED VIEW")
                 + " · X " + view.XMin.ToString("0.######", CultureInfo.InvariantCulture)
                 + "–" + view.XMax.ToString("0.######", CultureInfo.InvariantCulture) + " s"
+                + " · " + _chart.VisibleSeriesCount.ToString(CultureInfo.InvariantCulture) + "/"
+                + _chart.SeriesCount.ToString(CultureInfo.InvariantCulture) + " series"
                 + " · " + _chart.DisplaySegmentCount.ToString(CultureInfo.InvariantCulture) + " visible segments"
                 + " · " + _chart.NavigationMessage;
             UpdatePointerText();
@@ -140,7 +240,15 @@ namespace Enf.OcsFFT.App.Views
         private void UpdatePointerText()
         {
             double x, y;
-            _pointerState.Text = _chart.TryGetPointer(out x, out y)
+            string lane;
+            if (_chart.Layout == NativeChartLayout.DigitalLanes && _chart.SeriesCount > 1
+                && _chart.TryGetPointerTime(out x))
+            {
+                string position = _chart.TryGetPointerLane(out lane) ? lane : "no visible lane";
+                _pointerState.Text = "Pointer: X " + x.ToString("0.######", CultureInfo.InvariantCulture)
+                    + " s, " + position + " (position only; not a measurement)";
+            }
+            else _pointerState.Text = _chart.TryGetPointer(out x, out y)
                 ? "Pointer: X " + x.ToString("0.######", CultureInfo.InvariantCulture) + " s, Y "
                     + y.ToString("0.###", CultureInfo.InvariantCulture) + " (position only; not a measurement)"
                 : "Pointer: move over plot (position only; not a measurement).";

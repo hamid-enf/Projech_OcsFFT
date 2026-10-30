@@ -42,7 +42,8 @@ def main():
     refargs = ['-r:' + str(path) for path in paths]
     commands = [
         base + refargs + ['-out:' + str(native)] + [str(NATIVE / name) for name in
-            ['NativeTrace.cs', 'NativeViewport.cs', 'NativeProjection.cs', 'NativeChartSurface.cs']],
+            ['NativeTrace.cs', 'NativeViewport.cs', 'NativeProjection.cs', 'NativeChartDocument.cs',
+             'NativeDocumentProjection.cs', 'NativeChartSurface.cs']],
         base + refargs + ['-r:' + str(native), '-out:' + str(window),
             str(APP / 'ChartLabSamples.cs'), str(APP / 'NativeChartLabWindow.cs'),
             str(ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs')],

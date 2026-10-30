@@ -2,7 +2,6 @@
 // WPF chooses its platform rendering path; no dedicated GPU is required by
 // this control. This is not a production renderer or performance claim.
 using System;
-using System.Collections.Generic;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Input;
@@ -12,10 +11,11 @@ namespace Enf.OcsFFT.Charting.Native
 {
     public sealed class NativeChartSurface : FrameworkElement
     {
-        private NativeTrace _trace;
+        private NativeChartDocument _document;
         private NativeViewport _view;
         private NativeViewport _fit;
-        private List<NativeSegment> _segments = new List<NativeSegment>();
+        private NativeProjectionSet _geometry;
+        private int _visibleMask;
         private bool _pressPending;
         private bool _dragging;
         private double _pressX;
@@ -29,23 +29,33 @@ namespace Enf.OcsFFT.Charting.Native
         private const double DragThreshold = 4.0; // device-independent pixels
         private static readonly Brush Back = BrushOf(0x15, 0x1B, 0x25);
         private static readonly Brush PlotBack = BrushOf(0x0D, 0x12, 0x1A);
+        private static readonly Brush LaneAlternate = BrushOf(0x12, 0x1B, 0x27);
         private static readonly Brush TextBrush = BrushOf(0xB8, 0xC4, 0xD4);
         private static readonly Pen GridPen = PenOf(0x2D, 0x3B, 0x4D, 1.0);
         private static readonly Pen BorderPen = PenOf(0x54, 0x67, 0x7C, 1.0);
         private static readonly Pen AnalogPen = PenOf(0x57, 0xD5, 0xEC, 1.5);
         private static readonly Pen DigitalPen = PenOf(0xEC, 0xB0, 0x5D, 1.5);
+        private static readonly Pen ZeroPen = PenOf(0x4A, 0x63, 0x7A, 1.0);
+        private static readonly Pen[] AnalogPalette = { AnalogPen, PenOf(0xB7, 0xE8, 0x7B, 1.5),
+            PenOf(0xF2, 0xB4, 0x67, 1.5), PenOf(0xE0, 0x9B, 0xD6, 1.5) };
+        private static readonly Pen[] DigitalPalette = { DigitalPen, PenOf(0x7C, 0xC9, 0xED, 1.5),
+            PenOf(0xB7, 0xE8, 0x7B, 1.5), PenOf(0xD5, 0xA5, 0xEB, 1.5) };
         private static readonly Pen PointerPen = PenOf(0x99, 0xA9, 0xBB, 1.0);
 
         public event EventHandler ViewportChanged;
         public event EventHandler PointerChanged;
         public NativeViewport Viewport { get { return _view; } }
-        public int DisplaySegmentCount { get { return _segments.Count; } }
+        public int DisplaySegmentCount { get { return _geometry == null ? 0 : _geometry.TotalSegments; } }
+        public int SeriesCount { get { return _document == null ? 0 : _document.Count; } }
+        public int VisibleSeriesCount { get { return _geometry == null ? 0 : _geometry.Count; } }
+        public int VisibleMask { get { return _visibleMask; } }
+        public NativeChartLayout Layout { get { return _document == null ? NativeChartLayout.AnalogOverlay : _document.Layout; } }
         public string NavigationMessage { get { return _navigationMessage; } }
         public bool IsFullView
         {
             get
             {
-                return _trace != null && _view.XMin == _fit.XMin && _view.XMax == _fit.XMax
+                return _document != null && _view.XMin == _fit.XMin && _view.XMax == _fit.XMax
                     && _view.YMin == _fit.YMin && _view.YMax == _fit.YMax;
             }
         }
@@ -60,37 +70,67 @@ namespace Enf.OcsFFT.Charting.Native
             ToolTip = "Left click: zoom in. Right click: zoom out. Left drag: pan. Wheel: zoom. Fit: full record.";
         }
 
-        /// <summary>Only a validated immutable display snapshot is accepted.
-        /// The original acquisition/measurement data is not owned or changed.</summary>
+        /// <summary>Legacy single-series entry point. The trace remains a
+        /// display-only immutable snapshot, not an acquisition buffer.</summary>
         public void SetTrace(NativeTrace trace, double yMin, double yMax)
         {
             if (trace == null) throw new ArgumentNullException("trace");
-            NativeViewport fit;
-            if (!NativeViewport.TryCreate(trace.XAt(0), trace.XAt(trace.Count - 1), yMin, yMax, out fit))
-                throw new ArgumentException("Invalid view for chart laboratory.");
-            List<NativeSegment> next = NativeProjection.Build(trace, fit);
+            var layout = trace.Mode == NativeTraceMode.Analog ? NativeChartLayout.AnalogOverlay : NativeChartLayout.DigitalLanes;
+            var name = layout == NativeChartLayout.AnalogOverlay ? "A" : "D";
+            SetDocument(new NativeChartDocument(layout, new[] { new NativeChartSeries(name, trace) }, yMin, yMax));
+        }
+
+        /// <summary>Build every visible series before replacing any state.</summary>
+        public void SetDocument(NativeChartDocument document)
+        {
+            if (document == null) throw new ArgumentNullException("document");
+            NativeViewport fit = document.Fit;
+            NativeProjectionSet next = NativeDocumentProjection.Build(document, fit, document.FullMask);
             if (_pressPending)
             {
                 _pressPending = false;
                 _dragging = false;
                 ReleaseMouseCapture();
             }
-            _trace = trace;
+            bool hadPointer = _hasPointer;
+            _hasPointer = false; // a new document can change the plot's label gutter
+            _document = document;
             _fit = fit;
+            _visibleMask = document.FullMask;
             _navigationMessage = "Full range loaded.";
             PublishView(fit, next);
+            if (hadPointer) NotifyPointerChanged(); // callbacks see the new document AND geometry
+        }
+
+        /// <summary>Show only selected series; record domain and viewport remain
+        /// unchanged. No acquisition or source sample is altered.</summary>
+        public bool SetVisibleMask(int mask)
+        {
+            if (_document == null) return false;
+            if (mask < 0 || (mask & ~_document.FullMask) != 0)
+                return RefuseNavigation("Invalid series selection; view unchanged.");
+            NativeProjectionSet next;
+            try { next = NativeDocumentProjection.Build(_document, _view, mask); }
+            catch (ArgumentException)
+            {
+                return RefuseNavigation("Selection exceeds safe projection precision; previous selection kept.");
+            }
+            _visibleMask = mask;
+            _navigationMessage = "Visible series updated.";
+            PublishView(_view, next);
+            return true;
         }
 
         public void Fit()
         {
-            if (_trace != null) TryApplyView(_fit, "Fit: full range restored.");
+            if (_document != null) TryApplyView(_fit, "Fit: full range restored.");
         }
 
         // Explicit buttons do not depend on wheel, pointer hit-testing or capture.
         public bool ZoomIn() { return ZoomAt(0.5, 0.5); }
         public bool ZoomOut() { return ZoomAt(0.5, 2.0); }
-        public bool PanLeft() { return _trace != null && PanBy(-_view.XSpan * 0.25); }
-        public bool PanRight() { return _trace != null && PanBy(_view.XSpan * 0.25); }
+        public bool PanLeft() { return _document != null && PanBy(-_view.XSpan * 0.25); }
+        public bool PanRight() { return _document != null && PanBy(_view.XSpan * 0.25); }
 
         /// <summary>Pointer position in viewport coordinates, NOT a sampled or
         /// interpolated trace value and NOT a measurement.</summary>
@@ -98,15 +138,38 @@ namespace Enf.OcsFFT.Charting.Native
         {
             x = double.NaN;
             y = double.NaN;
-            if (!_hasPointer || _trace == null || PlotRect().IsEmpty) return false;
-            x = _view.XMin + _pointerXFraction * _view.XSpan;
+            if (!TryGetPointerTime(out x)) return false;
+            if (_document.Layout == NativeChartLayout.DigitalLanes && _document.Count > 1)
+            {
+                x = double.NaN;
+                return false;
+            }
             y = _view.YMax - _pointerYFraction * _view.YSpan;
-            return NativeTrace.IsFinite(x) && NativeTrace.IsFinite(y);
+            return NativeTrace.IsFinite(y);
+        }
+
+        public bool TryGetPointerTime(out double x)
+        {
+            x = double.NaN;
+            if (!_hasPointer || _document == null || PlotRect().IsEmpty) return false;
+            x = _view.XMin + _pointerXFraction * _view.XSpan;
+            return NativeTrace.IsFinite(x);
+        }
+
+        /// <summary>Lane beneath the pointer, not a signal value or measurement.</summary>
+        public bool TryGetPointerLane(out string name)
+        {
+            name = null;
+            if (!_hasPointer || _document == null || _document.Layout != NativeChartLayout.DigitalLanes
+                || _geometry == null || _geometry.Count == 0 || PlotRect().IsEmpty) return false;
+            int row = Math.Min(_geometry.Count - 1, (int)(_pointerYFraction * _geometry.Count));
+            name = _document.SeriesAt(_geometry.LayerAt(row).SeriesIndex).Name;
+            return true;
         }
 
         private bool ZoomAt(double anchor, double factor)
         {
-            if (_trace == null) return false;
+            if (_document == null) return false;
             NativeViewport next;
             if (!NativeNavigation.TryZoomX(_view, _fit.XMin, _fit.XMax, anchor, factor, out next))
                 return RefuseNavigation("Invalid zoom request; view unchanged.");
@@ -118,7 +181,7 @@ namespace Enf.OcsFFT.Charting.Native
         private bool PanBy(double shift)
         {
             NativeViewport next;
-            if (_trace == null) return false;
+            if (_document == null) return false;
             if (!NativeNavigation.TryPanX(_view, _fit.XMin, _fit.XMax, shift, out next))
                 return RefuseNavigation("Invalid pan request; view unchanged.");
             if (next.XMin == _view.XMin && next.XMax == _view.XMax)
@@ -130,8 +193,8 @@ namespace Enf.OcsFFT.Charting.Native
         {
             // Build before publishing: a precision refusal must not leave the
             // visible state and geometry describing different ranges.
-            List<NativeSegment> next;
-            try { next = NativeProjection.Build(_trace, view); }
+            NativeProjectionSet next;
+            try { next = NativeDocumentProjection.Build(_document, view, _visibleMask); }
             catch (ArgumentException)
             {
                 return RefuseNavigation("View exceeds safe projection precision; previous view kept.");
@@ -148,10 +211,10 @@ namespace Enf.OcsFFT.Charting.Native
             return false;
         }
 
-        private void PublishView(NativeViewport view, List<NativeSegment> next)
+        private void PublishView(NativeViewport view, NativeProjectionSet next)
         {
             _view = view;
-            _segments = next;
+            _geometry = next;
             InvalidateVisual();
             NotifyViewportChanged();
         }
@@ -167,26 +230,54 @@ namespace Enf.OcsFFT.Charting.Native
             base.OnRender(dc);
             dc.DrawRectangle(Back, null, new Rect(0, 0, ActualWidth, ActualHeight));
             Rect plot = PlotRect();
-            if (plot.IsEmpty || _trace == null) return;
+            if (plot.IsEmpty || _document == null) return;
             dc.DrawRectangle(PlotBack, BorderPen, plot);
+            bool lanes = _document.Layout == NativeChartLayout.DigitalLanes;
+            int rows = lanes ? _geometry.Count : 1;
+            if (lanes && rows > 0)
+            {
+                double rowHeight = plot.Height / rows;
+                for (int row = 0; row < rows; row++)
+                {
+                    double top = plot.Top + row * rowHeight;
+                    if ((row & 1) != 0) dc.DrawRectangle(LaneAlternate, null, new Rect(plot.Left, top, plot.Width, rowHeight));
+                    if (row > 0) dc.DrawLine(GridPen, new Point(plot.Left, top), new Point(plot.Right, top));
+                }
+            }
             for (int i = 1; i < 10; i++)
             {
                 double x = plot.Left + plot.Width * i / 10.0;
                 dc.DrawLine(GridPen, new Point(x, plot.Top), new Point(x, plot.Bottom));
             }
-            for (int i = 1; i < 4; i++)
+            if (!lanes)
             {
-                double y = plot.Top + plot.Height * i / 4.0;
-                dc.DrawLine(GridPen, new Point(plot.Left, y), new Point(plot.Right, y));
+                for (int i = 1; i < 4; i++)
+                {
+                    double y = plot.Top + plot.Height * i / 4.0;
+                    dc.DrawLine(GridPen, new Point(plot.Left, y), new Point(plot.Right, y));
+                }
+                if (_view.YMin < 0 && _view.YMax > 0)
+                {
+                    double zeroY = plot.Bottom - (-_view.YMin / _view.YSpan) * plot.Height;
+                    dc.DrawLine(ZeroPen, new Point(plot.Left, zeroY), new Point(plot.Right, zeroY));
+                }
             }
 
             dc.PushClip(new RectangleGeometry(plot));
-            Pen tracePen = _trace.Mode == NativeTraceMode.DigitalStep ? DigitalPen : AnalogPen;
-            foreach (NativeSegment segment in _segments)
+            for (int row = 0; row < _geometry.Count; row++)
             {
-                dc.DrawLine(tracePen,
-                    new Point(plot.Left + segment.X0 * plot.Width, plot.Bottom - segment.Y0 * plot.Height),
-                    new Point(plot.Left + segment.X1 * plot.Width, plot.Bottom - segment.Y1 * plot.Height));
+                NativeProjectedSeries layer = _geometry.LayerAt(row);
+                Pen pen = lanes ? DigitalPalette[layer.SeriesIndex % DigitalPalette.Length]
+                    : AnalogPalette[layer.SeriesIndex % AnalogPalette.Length];
+                double top = lanes ? plot.Top + row * plot.Height / rows : plot.Top;
+                double height = lanes ? plot.Height / rows : plot.Height;
+                for (int i = 0; i < layer.Count; i++)
+                {
+                    NativeSegment segment = layer.SegmentAt(i);
+                    dc.DrawLine(pen,
+                        new Point(plot.Left + segment.X0 * plot.Width, top + (1 - segment.Y0) * height),
+                        new Point(plot.Left + segment.X1 * plot.Width, top + (1 - segment.Y1) * height));
+                }
             }
             if (_hasPointer)
             {
@@ -202,28 +293,47 @@ namespace Enf.OcsFFT.Charting.Native
             {
                 double fraction = i / 4.0;
                 DrawLabel(dc, (_view.XMin + _view.XSpan * fraction).ToString("0.######", CultureInfo.InvariantCulture),
-                    new Point(plot.Left + fraction * plot.Width - 12, plot.Bottom + 5), dpi);
-                DrawLabel(dc, (_view.YMin + _view.YSpan * fraction).ToString("0.##", CultureInfo.InvariantCulture),
-                    new Point(3, plot.Bottom - fraction * plot.Height - 7), dpi);
+                    new Point(plot.Left + fraction * plot.Width - 12, plot.Bottom + 5), dpi, TextBrush);
+                if (!lanes)
+                    DrawLabel(dc, (_view.YMin + _view.YSpan * fraction).ToString("0.##", CultureInfo.InvariantCulture),
+                        new Point(3, plot.Bottom - fraction * plot.Height - 7), dpi, TextBrush);
+            }
+            if (lanes && rows > 0)
+            {
+                double rowHeight = plot.Height / rows;
+                int stride = Math.Max(1, (int)Math.Ceiling(13.0 / rowHeight));
+                for (int row = 0; row < rows; row += stride)
+                {
+                    int index = _geometry.LayerAt(row).SeriesIndex;
+                    DrawLabel(dc, _document.SeriesAt(index).Name,
+                        new Point(3, plot.Top + (row + 0.5) * rowHeight - 6), dpi,
+                        DigitalPalette[index % DigitalPalette.Length].Brush);
+                }
             }
         }
 
-        private static void DrawLabel(DrawingContext dc, string text, Point point, double dpi)
+        private static void DrawLabel(DrawingContext dc, string text, Point point, double dpi, Brush brush)
         {
             var label = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-                new Typeface("Segoe UI"), 10, TextBrush, dpi);
+                new Typeface("Segoe UI"), 10, brush, dpi);
             dc.DrawText(label, point);
         }
 
         private Rect PlotRect()
         {
-            double width = ActualWidth - 62.0, height = ActualHeight - 42.0;
-            return width <= 0.0 || height <= 0.0 ? Rect.Empty : new Rect(50, 10, width, height);
+            double left = 50.0;
+            if (_document != null && _document.Layout == NativeChartLayout.DigitalLanes)
+                for (int i = 0; i < _document.Count; i++)
+                    left = Math.Max(left, 12.0 + 10.0 * _document.SeriesAt(i).Name.Length);
+            // Use all document names, not only visible rows, so changing banks
+            // cannot silently move the plot under an existing pointer.
+            double width = ActualWidth - left - 12.0, height = ActualHeight - 42.0;
+            return width <= 0.0 || height <= 0.0 ? Rect.Empty : new Rect(left, 10, width, height);
         }
 
         private void UpdatePointer(Point pos, Rect plot)
         {
-            bool hasPointer = _trace != null && !plot.IsEmpty && plot.Contains(pos);
+            bool hasPointer = _document != null && !plot.IsEmpty && plot.Contains(pos);
             if (hasPointer)
             {
                 _pointerXFraction = (pos.X - plot.Left) / plot.Width;
@@ -233,8 +343,7 @@ namespace Enf.OcsFFT.Charting.Native
             {
                 _hasPointer = hasPointer;
                 InvalidateVisual();
-                EventHandler changed = PointerChanged;
-                if (changed != null) changed(this, EventArgs.Empty);
+                NotifyPointerChanged();
             }
         }
 
@@ -243,7 +352,7 @@ namespace Enf.OcsFFT.Charting.Native
             base.OnMouseWheel(e);
             Rect plot = PlotRect();
             Point pos = e.GetPosition(this);
-            if (_trace == null || plot.IsEmpty || !plot.Contains(pos) || e.Delta == 0) return;
+            if (_document == null || plot.IsEmpty || !plot.Contains(pos) || e.Delta == 0) return;
             ZoomAt((pos.X - plot.Left) / plot.Width, e.Delta > 0 ? 0.8 : 1.25);
             e.Handled = true;
         }
@@ -253,7 +362,7 @@ namespace Enf.OcsFFT.Charting.Native
             base.OnMouseLeftButtonDown(e);
             Rect plot = PlotRect();
             Point pos = e.GetPosition(this);
-            if (_trace == null || plot.IsEmpty || !plot.Contains(pos)) return;
+            if (_document == null || plot.IsEmpty || !plot.Contains(pos)) return;
             if (CaptureMouse())
             {
                 _pressPending = true;
@@ -302,7 +411,7 @@ namespace Enf.OcsFFT.Charting.Native
             base.OnMouseRightButtonDown(e);
             Rect plot = PlotRect();
             Point pos = e.GetPosition(this);
-            if (_trace == null || _pressPending || plot.IsEmpty || !plot.Contains(pos)) return;
+            if (_document == null || _pressPending || plot.IsEmpty || !plot.Contains(pos)) return;
             ZoomAt((pos.X - plot.Left) / plot.Width, 2.0);
             e.Handled = true;
         }
@@ -324,6 +433,11 @@ namespace Enf.OcsFFT.Charting.Native
             if (!_hasPointer) return;
             _hasPointer = false;
             InvalidateVisual();
+            NotifyPointerChanged();
+        }
+
+        private void NotifyPointerChanged()
+        {
             EventHandler changed = PointerChanged;
             if (changed != null) changed(this, EventArgs.Empty);
         }

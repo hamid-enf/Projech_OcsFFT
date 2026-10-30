@@ -37,7 +37,8 @@ def main():
     if dll.exists():
         dll.unlink()
     refs = ['-r:' + str(f) for f in sorted(rt.glob('*.dll'))]
-    src = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'NativeProjection.cs', APP / 'ChartLabSamples.cs']
+    src = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'NativeProjection.cs',
+           NATIVE / 'NativeChartDocument.cs', NATIVE / 'NativeDocumentProjection.cs', APP / 'ChartLabSamples.cs']
     if args.wpf_stubs:
         src += [NATIVE / 'NativeChartSurface.cs', APP / 'NativeChartLabWindow.cs',
                 ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs',

@@ -50,13 +50,14 @@ namespace System.Windows
     public class UIElement
     {
         public bool Focusable { get; set; }
+        public bool IsEnabled { get; set; }
         public bool ClipToBounds { get; set; }
         public bool SnapsToDevicePixels { get; set; }
         public Cursor Cursor { get; set; }
         public object ToolTip { get; set; }
         public bool IsMouseCaptured { get; private set; }
         public bool CanCaptureMouse { get; set; }
-        public UIElement() { CanCaptureMouse = true; }
+        public UIElement() { CanCaptureMouse = true; IsEnabled = true; }
         public bool CaptureMouse() { if (!CanCaptureMouse) return false; IsMouseCaptured = true; return true; }
         public void ReleaseMouseCapture() { IsMouseCaptured = false; OnLostMouseCapture(new MouseEventArgs()); }
         public void InvalidateVisual() { }
@@ -133,7 +134,7 @@ namespace System.Windows.Controls
         public object Content { get; set; }
         public Thickness Padding { get; set; }
         public event RoutedEventHandler Click;
-        public void FakeClick() { if (Click != null) Click(this, new RoutedEventArgs()); }
+        public void FakeClick() { if (IsEnabled && Click != null) Click(this, new RoutedEventArgs()); }
     }
 }
 namespace System.Windows.Input
@@ -174,14 +175,22 @@ namespace System.Windows.Media
     public class Typeface { public Typeface(string name) { } }
     public class FormattedText
     {
+        public string Text { get; private set; }
         public FormattedText(string text, CultureInfo culture, FlowDirection direction,
-            Typeface typeface, double size, Brush brush, double pixelsPerDip) { }
+            Typeface typeface, double size, Brush brush, double pixelsPerDip) { Text = text; }
+    }
+    public sealed class LineRecord
+    {
+        public Color Color;
+        public Point Start, End;
     }
     public struct DpiScale { public double PixelsPerDip { get { return 1.0; } } }
     public static class VisualTreeHelper { public static DpiScale GetDpi(object visual) { return new DpiScale(); } }
     public class DrawingContext
     {
         public int CyanLines, AmberLines, PointerLines, Labels, Rectangles, ClipDepth;
+        public readonly List<LineRecord> Lines = new List<LineRecord>();
+        public readonly List<string> Texts = new List<string>();
         public bool NonFinitePoint;
         public void DrawRectangle(Brush brush, Pen pen, Rect rect) { Rectangles++; }
         public void DrawLine(Pen pen, Point a, Point b)
@@ -189,11 +198,12 @@ namespace System.Windows.Media
             if (double.IsNaN(a.X) || double.IsInfinity(a.X) || double.IsNaN(a.Y) || double.IsInfinity(a.Y)
                 || double.IsNaN(b.X) || double.IsInfinity(b.X) || double.IsNaN(b.Y) || double.IsInfinity(b.Y)) NonFinitePoint = true;
             var solid = pen.Brush as SolidColorBrush;
+            if (solid != null) Lines.Add(new LineRecord { Color = solid.Color, Start = a, End = b });
             if (solid != null && solid.Color.R == 0x57 && solid.Color.G == 0xD5) CyanLines++;
             if (solid != null && solid.Color.R == 0xEC && solid.Color.G == 0xB0) AmberLines++;
             if (solid != null && solid.Color.R == 0x99 && solid.Color.G == 0xA9) PointerLines++;
         }
-        public void DrawText(FormattedText text, Point p) { Labels++; }
+        public void DrawText(FormattedText text, Point p) { Labels++; Texts.Add(text.Text); }
         public void PushClip(RectangleGeometry clip) { ClipDepth++; }
         public void Pop() { ClipDepth--; }
     }

@@ -6,7 +6,9 @@
 
 ---
 
-## Current status (read this first — updated 2026-10-30)
+## Current status (read this first — updated 2026-10-31)
+
+**وضعیت جاری — Chart Lab چندسری، `R282.333`، ۲۰۲۶-۱۰-۳۱:** کاربر کارت کوتاه `R282.332` را به‌طور کلی موفق گفت و توسعهٔ هم‌زمان فنی/گرافیکی خواست؛ لاگ جزئی یا تست برد/benchmark نداد. اکنون Lab مصنوعی، overlay دو موج با legend رنگی، ۱۶ lane با گروه ۱–۸/۹–۱۶/همه، gap عمدی L08، حفظ zoom و pointer غیراندازه‌گیری دارد. probe منطق **77/0** و oracle **10000/0**، fake-WPF **76/0** و guard ساختاری **32/32**؛ WPF metadata type-check موفق است، نه build یا اجرای Windows. جهش اجرایی **58/58**؛ static جامع snapshot پیش از ثبت نتیجه **532/532**. کارت تازه [`MANUAL_TESTS.md`](MANUAL_TESTS.md) و قرارداد/کارهای باز [`CHART_LAB_MULTISERIES_2026-10-31.md`](CHART_LAB_MULTISERIES_2026-10-31.md). SciChart و acquisition محفوظ‌اند؛ measurement، دادهٔ زیاد، heatmap/XY/MSO واقعی، Windows و benchmark بازند. متن‌های قدیمی‌تر پایین این بند، سابقهٔ زمان خودشان هستند.
 
 **دستور جاری کاربر — آزمایشگاه چارت بومی موازی، ۲۰۲۶-۱۰-۳۰:** کاربر خواست روش نصب ابزار، type-check و آزمون این ایجنت برای سشن‌های بعدی ثبت شود و موتور چارت به‌صورت debugمحور در گزینه‌ای جدا توسعه یابد. `ENF Chart Lab` با نشان `LAB` بعد از Audio Analyzer اضافه شده؛ فعلاً فقط دادهٔ مصنوعی آنالوگ/دیجیتال، نمایش ابتدایی و zoom/pan/fit دارد. هیچ چارت، تنظیم، مجوز یا وابستگی SciChart حذف یا جایگزین نشده و حتی پس از بلوغ، ادامهٔ مسیر منوط به تصمیم جداگانهٔ کاربر است. گزارش‌های دیگر ایجنت‌ها هنوز آماده نیستند. build/اجرای Windows/WPF این نسخه و مقایسهٔ سرعت واقعی هنوز انجام نشده است. جزئیات [`CHART_LAB_PHASE1_2026-10-30.md`](CHART_LAB_PHASE1_2026-10-30.md)، روش ابزار و حدود آزمون [`AGENT_BUILD_AND_TEST_PLAYBOOK_2026-10-30.md`](AGENT_BUILD_AND_TEST_PLAYBOOK_2026-10-30.md)، و کارهای قبلی [`DEFERRED_UNIFIED_MSO_ZOOM_POWER_2026-10-30.md`](DEFERRED_UNIFIED_MSO_ZOOM_POWER_2026-10-30.md).
 
@@ -9866,3 +9868,12 @@ baseline و نسخهٔ نهایی با ورودی‌های مصنوعی و runne
 اجرای بعدی static پس از 150 PASS و 0 FAIL متوقف شد، چون هنگام بازبینی مشخص شد wrapper سراسری هنوز marker قدیمی guard برابر 15/15 را می‌خواهد، در حالی که guard به 22/22 رسیده است؛ mismatch به‌صورت هدفمند red و سپس با به‌روزرسانی marker green شد. fingerprint ‏2315 فایل در مدت اجرا تغییری نکرد. این نیز اجرای کامل نبود.
 
 اجرای نهایی `tools/static_checks.py` پس از این اصلاح‌ها با exit 0 و **532/532** پایان یافت. fingerprint ‏2315 فایل پیش/پس یکسان بود؛ SHA256 لاگ `fbd04da5684bad1dcbfc233587fc358d12ba645b9c964ac84c50aec999417e1c`. پس از اجرا تنها اسناد برای ثبت نتیجه تغییر کردند. این static یا type-check، build و اجرای Windows/WPF نیست.
+
+---
+
+## 2026-10-31 — `R282.333`: Chart Lab multi-series / 16 synthetic lanes
+
+- **User direction:** پس از گزارش کلی موفقیت کارت `R282.332`، توسعهٔ فنی و ظاهری را هم‌زمان و به‌صورت چند گام پیوسته ادامه دهید؛ این گزارش جزئیات لاگ/برد/سرعت ندارد.
+- **Work:** document مستقل و immutable، projection جداگانه و atomic، دو آنالوگ هم‌مقیاس با legend، ۱۶ lane مصنوعی با گروه‌های قابل انتخاب، حفظ viewport، L08 gap/seam و pointer صرفاً مکانی. دادهٔ acquisition، SciChart و مجوزها دست‌نخورده‌اند. جزئیات [`CHART_LAB_MULTISERIES_2026-10-31.md`](CHART_LAB_MULTISERIES_2026-10-31.md).
+- **Local evidence:** منطق **77/0**، oracle clipping **10000/0**، WPF ساختگی **76/0**، guard ساختاری **32/32**، جهش اجرایی **58/58** و metadata type-check موفق. static جامع snapshot پیش از ثبت نتیجه **532/532** با fingerprint ثابت؛ جزئیات در گزارش مجموعه است. هیچ‌یک build یا اجرای واقعی Windows نیست.
+- **Next:** کارت کوتاه [`MANUAL_TESTS.md`](MANUAL_TESTS.md)، بررسی بازخورد DPI/resize و viewport؛ سپس دادهٔ زیاد بدون جعل gap/pick، axis/unit، measurement معتبر، heatmap/XY/MSO واقعی و benchmark با حفظ SciChart. کارهای MSO/Zoom/Power و خطای `5055/1` قبلی معلق‌اند، نه پاس؛ Port D و خطوط بدون اتصال خاموش بمانند.

@@ -42,6 +42,23 @@ CASES = [
      '"ENF Chart Lab — Experimental"', 'lab title must show current build identity'),
     (NATIVE + 'NativeTrace.cs', 'using System;', 'using System;\nusing SciChart.Core;', 'must not depend on SciChart'),
     (NATIVE + 'NativeTrace.cs', 'using System;', 'using System;\n// BoardSession', 'disconnected from hardware'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'pair.Click += delegate { LoadPair(); };', '', 'multi-series fixture controls'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'ChartLabSamples.DigitalLanes(testGap)',
+     'ChartLabSamples.DigitalLanes(false)', 'multi-series fixture controls'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'group == 0 ? 0x00FF : (group == 1 ? 0xFF00 : 0xFFFF)',
+     'group == 0 ? 0xFF00 : (group == 1 ? 0x00FF : 0xFFFF)', 'multi-series visibility masks'),
+    (APP + 'Views/NativeChartLabWindow.cs', '"● B", Solid(0xB7, 0xE8, 0x7B)',
+     '"● B", Solid(0x57, 0xD5, 0xEC)', 'multi-series legend'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'L08 missing 0.37–0.45 s and break near 0.75 s',
+     '16 live lanes', '16-lane test artifacts'),
+    (APP + 'Views/ChartLabSamples.cs', 'breaks[96] = true;', 'breaks[96] = false;', '16-lane fixture'),
+    (NATIVE + 'NativeChartDocument.cs', 'public const int MaxDigitalLanes = 16;',
+     'public const int MaxDigitalLanes = 32;', 'explicit series bounds'),
+    (NATIVE + 'NativeChartDocument.cs', 'var copy = (NativeChartSeries[])series.Clone();',
+     'var copy = series;', 'copied input'),
+    (NATIVE + 'NativeDocumentProjection.cs', 'if ((visibleMask & (1 << i)) == 0) continue;',
+     '', 'separate, masked projections'),
+    (NATIVE + 'NativeDocumentProjection.cs', 'using System;', 'using System;\nusing SciChart.Core;', 'must not depend on SciChart'),
 ]
 
 

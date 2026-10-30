@@ -238,6 +238,155 @@ internal static class Program
             "repeated zoom stops at a finite lower limit");
         fit.FakeClick();
         Check(surface.IsFullView && surface.DisplaySegmentCount == 1024, "Fit restores full view after zoom limit");
+        // Multi-series integration: actual handlers and drawing commands,
+        // observed through fake WPF objects (not a Windows layout test).
+        var pairButton = FindButton(all, "Analog A+B");
+        var lanesButton = FindButton(all, "16 lanes");
+        var lanesGapButton = FindButton(all, "16 lanes + gap");
+        Check(pairButton != null && lanesButton != null && lanesGapButton != null,
+            "multi-series synthetic datasets are reachable");
+        if (pairButton == null || lanesButton == null || lanesGapButton == null) return 1;
+        pairButton.FakeClick();
+        var first = FindButton(all, "A only"); var second = FindButton(all, "B only"); var allGroup = FindButton(all, "A + B");
+        Check(first != null && second != null && allGroup != null && first.IsEnabled && second.IsEnabled && allGroup.IsEnabled
+            && surface.SeriesCount == 2 && surface.VisibleMask == 3 && state.Text.Contains("2050 samples")
+            && state.Text.Contains("2/2 series"), "pair loads with labelled, enabled visibility controls");
+        if (first == null || second == null || allGroup == null) return 1;
+        var legendA = all.Find(x => x is TextBlock && ((TextBlock)x).Text == "● A") as TextBlock;
+        var legendB = all.Find(x => x is TextBlock && ((TextBlock)x).Text == "● B") as TextBlock;
+        var brushA = legendA == null ? null : legendA.Foreground as SolidColorBrush;
+        var brushB = legendB == null ? null : legendB.Foreground as SolidColorBrush;
+        Check(brushA != null && brushA.Color.R == 0x57 && brushA.Color.G == 0xD5
+            && brushB != null && brushB.Color.R == 0xB7 && brushB.Color.G == 0xE8,
+            "separate legend chips match the A and B trace colors");
+        ctx = new DrawingContext(); surface.FakeRender(ctx);
+        int lime = ctx.Lines.FindAll(l => l.Color.R == 0xB7 && l.Color.G == 0xE8).Count;
+        Check(ctx.CyanLines == 1024 && lime == 1024 && !ctx.NonFinitePoint && ctx.ClipDepth == 0,
+            "two distinct analog colors project over a shared scale");
+        zoomIn.FakeClick(); before = surface.Viewport;
+        first.FakeClick();
+        ctx = new DrawingContext(); surface.FakeRender(ctx);
+        lime = ctx.Lines.FindAll(l => l.Color.R == 0xB7 && l.Color.G == 0xE8).Count;
+        Check(surface.VisibleMask == 1 && surface.VisibleSeriesCount == 1 && ctx.CyanLines > 0 && lime == 0
+            && Near(surface.Viewport.XMin, before.XMin) && Near(surface.Viewport.XMax, before.XMax)
+            && state.Text.Contains("1/2 series") && legendA.Text == "● A" && legendB.Text == "○ B (hidden)",
+            "A only hides B without changing zoom and marks it in the legend");
+        second.FakeClick(); ctx = new DrawingContext(); surface.FakeRender(ctx);
+        lime = ctx.Lines.FindAll(l => l.Color.R == 0xB7 && l.Color.G == 0xE8).Count;
+        Check(surface.VisibleMask == 2 && ctx.CyanLines == 0 && lime > 0 && Near(surface.Viewport.XSpan, before.XSpan)
+            && legendA.Text == "○ A (hidden)" && legendB.Text == "● B",
+            "B only retains its color and existing viewport and marks A hidden");
+        allGroup.FakeClick();
+        Check(surface.VisibleMask == 3 && surface.VisibleSeriesCount == 2 && Near(surface.Viewport.XSpan, before.XSpan),
+            "pair visibility restores both without refitting");
+        int oldCount = surface.DisplaySegmentCount;
+        Check(!surface.SetVisibleMask(4) && surface.VisibleMask == 3 && surface.DisplaySegmentCount == oldCount
+            && Near(surface.Viewport.XMin, before.XMin), "invalid mask leaves pair geometry and view intact");
+
+        lanesButton.FakeClick();
+        first = FindButton(all, "L01–L08"); second = FindButton(all, "L09–L16"); allGroup = FindButton(all, "All lanes");
+        Check(first != null && second != null && allGroup != null && first.IsEnabled && surface.VisibleMask == 0xFFFF
+            && surface.SeriesCount == 16 && state.Text.Contains("2064 samples") && state.Text.Contains("16/16 series")
+            && surface.IsFullView, "16 clean synthetic lanes are loaded at full range");
+        if (first == null || second == null || allGroup == null) return 1;
+        ctx = new DrawingContext(); surface.FakeRender(ctx);
+        Check(ctx.Texts.Contains("L01") && ctx.Texts.Contains("L08") && ctx.Texts.Contains("L09") && ctx.Texts.Contains("L16")
+            && ctx.ClipDepth == 0 && !ctx.NonFinitePoint, "all bank labels appear at roomy fake size");
+        var document = ChartLabSamples.DigitalLanes(false);
+        var expected = NativeDocumentProjection.Build(document, surface.Viewport, 0xFFFF);
+        var traceLines = ctx.Lines.FindAll(l => (l.Color.R == 0xEC && l.Color.G == 0xB0)
+            || (l.Color.R == 0x7C && l.Color.G == 0xC9) || (l.Color.R == 0xB7 && l.Color.G == 0xE8)
+            || (l.Color.R == 0xD5 && l.Color.G == 0xA5));
+        bool correctRows = traceLines.Count == expected.TotalSegments;
+        int line = 0;
+        for (int row = 0; row < expected.Count && correctRows; row++)
+        {
+            var layer = expected.LayerAt(row);
+            byte[] reds = { 0xEC, 0x7C, 0xB7, 0xD5 };
+            for (int i = 0; i < layer.Count; i++, line++)
+            {
+                NativeSegment seg = layer.SegmentAt(i); var actual = traceLines[line];
+                double top = 10 + row * 438.0 / 16, height = 438.0 / 16;
+                correctRows &= actual.Color.R == reds[row % 4]
+                    && Near(actual.Start.X, 50 + seg.X0 * 838) && Near(actual.End.X, 50 + seg.X1 * 838)
+                    && Near(actual.Start.Y, top + (1 - seg.Y0) * height)
+                    && Near(actual.End.Y, top + (1 - seg.Y1) * height);
+            }
+        }
+        Check(correctRows && line == traceLines.Count, "every 16-lane draw command maps to the correct row and series color");
+        surface.FakeMove(Move(quarter, 10 + 438.0 / 32, MouseButtonState.Released));
+        double time; string laneName;
+        Check(surface.TryGetPointerTime(out time) && surface.TryGetPointerLane(out laneName) && laneName == "L01"
+            && !surface.TryGetPointer(out px, out py) && double.IsNaN(px) && double.IsNaN(py) && pointer.Text.Contains("L01")
+            && pointer.Text.Contains("not a measurement") && !pointer.Text.Contains(", Y "),
+            "digital pointer reports time and lane, never a fabricated voltage");
+        zoomIn.FakeClick(); before = surface.Viewport;
+        first.FakeClick();
+        ctx = new DrawingContext(); surface.FakeRender(ctx);
+        Check(surface.VisibleMask == 0x00FF && surface.VisibleSeriesCount == 8
+            && Near(before.XMin, surface.Viewport.XMin) && Near(before.XMax, surface.Viewport.XMax)
+            && ctx.Texts.Contains("L01") && ctx.Texts.Contains("L08") && !ctx.Texts.Contains("L09")
+            && state.Text.Contains("8/16 series"), "first bank preserves zoom and shows only L01–L08");
+        second.FakeClick();
+        ctx = new DrawingContext(); surface.FakeRender(ctx);
+        Check(surface.VisibleMask == 0xFF00 && surface.VisibleSeriesCount == 8
+            && Near(before.XMin, surface.Viewport.XMin) && Near(before.XMax, surface.Viewport.XMax)
+            && ctx.Texts.Contains("L09") && ctx.Texts.Contains("L16") && !ctx.Texts.Contains("L01")
+            && surface.TryGetPointerLane(out laneName) && laneName == "L09" && pointer.Text.Contains("L09"),
+            "second bank retains identity, pointer row and zoom");
+        Check(surface.SetVisibleMask(0) && surface.VisibleSeriesCount == 0 && surface.DisplaySegmentCount == 0
+            && !surface.TryGetPointerLane(out laneName) && pointer.Text.Contains("no visible lane")
+            && Near(before.XSpan, surface.Viewport.XSpan), "empty digital selection has no lane value or geometry");
+        allGroup.FakeClick();
+        Check(surface.VisibleMask == 0xFFFF && surface.VisibleSeriesCount == 16 && Near(before.XSpan, surface.Viewport.XSpan),
+            "all lanes restore without changing zoom");
+        lanesGapButton.FakeClick();
+        Check(surface.IsFullView && surface.VisibleMask == 0xFFFF && state.Text.Contains("L08 missing 0.37–0.45")
+            && state.Text.Contains("break near 0.75"), "intentional lane gap is explicitly identified");
+        var gapDocument = ChartLabSamples.DigitalLanes(true);
+        var gapProjection = NativeDocumentProjection.Build(gapDocument, gapDocument.Fit, 0xFFFF);
+        Check(surface.DisplaySegmentCount == gapProjection.TotalSegments, "gap fixture renders its actual multi-lane geometry");
+        surface.FakeDown(Down(center, middleY));
+        pairButton.FakeClick(); before = surface.Viewport; surface.FakeUp(Up(center, middleY));
+        Check(!surface.IsMouseCaptured && surface.IsFullView && surface.SeriesCount == 2
+            && Near(before.XSpan, surface.Viewport.XSpan), "switching documents cancels pending drag safely");
+        var safe = new NativeTrace(new[] { 0.0, 1.0 }, new[] { 0.0, 0.0 }, null, NativeTraceMode.Analog);
+        var bad = new NativeTrace(new[] { 0.0, 1.0 }, new[] { -1.0, 1.0 }, null, NativeTraceMode.Analog);
+        var unsafeDoc = new NativeChartDocument(NativeChartLayout.AnalogOverlay,
+            new[] { new NativeChartSeries("safe", safe), new NativeChartSeries("bad", bad) }, -1e-9, 1e-9);
+        oldCount = surface.DisplaySegmentCount; before = surface.Viewport; refused = false;
+        try { surface.SetDocument(unsafeDoc); } catch (ArgumentException) { refused = true; }
+        Check(refused && surface.SeriesCount == 2 && surface.VisibleMask == 3 && surface.DisplaySegmentCount == oldCount
+            && Near(surface.Viewport.XMin, before.XMin) && Near(surface.Viewport.YSpan, before.YSpan),
+            "late-layer projection refusal leaves previous document, geometry and viewport intact");
+        surface.FakeMove(Move(quarter, middleY, MouseButtonState.Released));
+        bool callbackSeen = false, callbackConsistent = false;
+        EventHandler observePointer = delegate
+        {
+            double ignored;
+            callbackSeen = true;
+            callbackConsistent = surface.SeriesCount == 1 && surface.VisibleMask == 1 && surface.DisplaySegmentCount == 1024
+                && surface.Layout == NativeChartLayout.AnalogOverlay && Near(surface.Viewport.YSpan, 1.6)
+                && !surface.TryGetPointerTime(out ignored);
+        };
+        surface.PointerChanged += observePointer;
+        analog.FakeClick();
+        surface.PointerChanged -= observePointer;
+        Check(!surface.TryGetPointerTime(out time) && pointer.Text.Contains("move over plot"),
+            "switching documents clears a potentially stale plot-relative pointer");
+        Check(callbackSeen && callbackConsistent, "pointer callback sees one complete new document, view and geometry");
+        Check(FindButton(all, "First group") != null && !FindButton(all, "First group").IsEnabled
+            && surface.VisibleMask == 1 && state.Text.Contains("Analog CLEAN"), "single-series selection disables grouping");
+        var longNameDoc = new NativeChartDocument(NativeChartLayout.DigitalLanes,
+            new[] { new NativeChartSeries("WWWWWWWWWWWW", new NativeTrace(new[] { 0.0, 1.0 }, new[] { 0.0, 1.0 }, null, NativeTraceMode.DigitalStep)),
+                    new NativeChartSeries("L2", new NativeTrace(new[] { 0.0, 1.0 }, new[] { 1.0, 0.0 }, null, NativeTraceMode.DigitalStep)) }, -.2, 1.2);
+        surface.SetDocument(longNameDoc);
+        surface.FakeMove(Move(132 + (900 - 132 - 12) * .25, middleY, MouseButtonState.Released));
+        Check(surface.TryGetPointerTime(out time) && Near(time, .25), "long lane labels receive a wider plot gutter");
+        before = surface.Viewport;
+        Check(surface.SetVisibleMask(2) && surface.TryGetPointerTime(out time) && Near(time, .25)
+            && Near(before.XSpan, surface.Viewport.XSpan), "hiding a long label does not move plot or pointer coordinates");
+        analog.FakeClick();
         surface.ActualWidth = 40; surface.ActualHeight = 30;
         ctx = new DrawingContext(); surface.FakeRender(ctx);
         Check(ctx.Rectangles == 1 && ctx.CyanLines == 0, "too-small plot safely skips geometry");

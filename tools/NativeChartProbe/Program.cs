@@ -230,9 +230,123 @@ internal static class Program
             && WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.HardwareBoard) == 7, "existing tier counts unchanged");
     }
 
+    private static void DocumentTests()
+    {
+        var a = new NativeTrace(new[] { 0.0, 1.0 }, new[] { 0.0, 1.0 }, null, NativeTraceMode.Analog);
+        var b = new NativeTrace(new[] { 1.0, 2.0 }, new[] { -1.0, 0.0 }, null, NativeTraceMode.Analog);
+        var digital = new NativeTrace(new[] { 0.0, 1.0 }, new[] { 0.0, 1.0 }, null, NativeTraceMode.DigitalStep);
+        var items = new[] { new NativeChartSeries("A", a), new NativeChartSeries("B", b) };
+        var doc = new NativeChartDocument(NativeChartLayout.AnalogOverlay, items, -1, 1);
+        items[0] = new NativeChartSeries("replaced", b);
+        Check(doc.Count == 2 && doc.SeriesAt(0).Name == "A" && doc.FullMask == 3,
+            "document owns immutable series array and preserves ordering");
+        Check(Near(doc.Fit.XMin, 0) && Near(doc.Fit.XMax, 2), "document uses union of actual time domains");
+        var projected = NativeDocumentProjection.Build(doc, doc.Fit, doc.FullMask);
+        Check(projected.Count == 2 && projected.TotalSegments == 2 && projected.LayerAt(0).SeriesIndex == 0
+            && projected.LayerAt(1).SeriesIndex == 1, "per-series geometry remains separate and ordered");
+        Check(Near(projected.LayerAt(0).SegmentAt(0).X0, 0) && Near(projected.LayerAt(0).SegmentAt(0).X1, .5)
+            && Near(projected.LayerAt(1).SegmentAt(0).X0, .5) && Near(projected.LayerAt(1).SegmentAt(0).X1, 1),
+            "shorter time domains are not extrapolated across the union");
+        var secondOnly = NativeDocumentProjection.Build(doc, doc.Fit, 2);
+        Check(secondOnly.Count == 1 && secondOnly.LayerAt(0).SeriesIndex == 1 && secondOnly.TotalSegments == 1,
+            "visibility mask retains original series identity");
+        Check(NativeDocumentProjection.Build(doc, doc.Fit, 0).TotalSegments == 0, "empty mask produces no trace");
+        Check(Throws(delegate { NativeDocumentProjection.Build(doc, doc.Fit, 4); })
+            && Throws(delegate { NativeDocumentProjection.Build(doc, doc.Fit, -1); }), "invalid masks rejected");
+        Check(Throws(delegate { NativeDocumentProjection.Build(null, doc.Fit, 0); })
+            && Throws(delegate { NativeDocumentProjection.Build(doc, default(NativeViewport), 0); }), "invalid projection inputs rejected");
+        Check(Throws(delegate { new NativeChartSeries(null, a); }) && Throws(delegate { new NativeChartSeries(" ", a); })
+            && Throws(delegate { new NativeChartSeries(" A", a); }) && Throws(delegate { new NativeChartSeries("A\nB", a); })
+            && Throws(delegate { new NativeChartSeries("1234567890123", a); }) && Throws(delegate { new NativeChartSeries("A", null); }),
+            "series labels and null trace validated");
+        Check(Throws(delegate { new NativeChartDocument(NativeChartLayout.AnalogOverlay, null, -1, 1); })
+            && Throws(delegate { new NativeChartDocument(NativeChartLayout.AnalogOverlay, new NativeChartSeries[0], -1, 1); })
+            && Throws(delegate { new NativeChartDocument((NativeChartLayout)42, items, -1, 1); }), "missing or unknown document refused");
+        Check(Throws(delegate { new NativeChartDocument(NativeChartLayout.AnalogOverlay,
+                new[] { new NativeChartSeries("A", a), new NativeChartSeries("a", b) }, -1, 1); })
+            && Throws(delegate { new NativeChartDocument(NativeChartLayout.AnalogOverlay,
+                new[] { new NativeChartSeries("A", a), (NativeChartSeries)null }, -1, 1); }), "duplicate names and null item refused");
+        Check(Throws(delegate { new NativeChartDocument(NativeChartLayout.AnalogOverlay,
+                new[] { new NativeChartSeries("D", digital) }, -1, 1); })
+            && Throws(delegate { new NativeChartDocument(NativeChartLayout.DigitalLanes,
+                new[] { new NativeChartSeries("A", a) }, -1, 1); }), "layout must match series mode");
+        Check(Throws(delegate { new NativeChartDocument(NativeChartLayout.AnalogOverlay,
+                new[] { new NativeChartSeries("A", a) }, 0, 0); }), "invalid shared Y scale refused");
+        var tooMany = new NativeChartSeries[17];
+        for (int i = 0; i < tooMany.Length; i++) tooMany[i] = new NativeChartSeries("L" + i, digital);
+        Check(Throws(delegate { new NativeChartDocument(NativeChartLayout.DigitalLanes, tooMany, -.2, 1.2); }),
+            "17 digital lanes refused by explicit lab bound");
+        var analogTooMany = new NativeChartSeries[5];
+        for (int i = 0; i < analogTooMany.Length; i++) analogTooMany[i] = new NativeChartSeries("A" + i, a);
+        Check(Throws(delegate { new NativeChartDocument(NativeChartLayout.AnalogOverlay, analogTooMany, -1, 1); }),
+            "five analog overlays refused by explicit lab bound");
+        Check(new NativeChartDocument(NativeChartLayout.AnalogOverlay,
+            new[] { analogTooMany[0], analogTooMany[1], analogTooMany[2], analogTooMany[3] }, -1, 1).Count == 4,
+            "four analog overlays are accepted at the lab boundary");
+        var risky = new NativeChartDocument(NativeChartLayout.AnalogOverlay,
+            new[] { new NativeChartSeries("good", new NativeTrace(new[] { 0.0, 1.0 }, new[] { 0.0, 0.0 }, null, NativeTraceMode.Analog)),
+                new NativeChartSeries("bad", new NativeTrace(new[] { 0.0, 1.0 }, new[] { -1.0, 1.0 }, null, NativeTraceMode.Analog)) },
+            -1e-9, 1e-9);
+        var previous = NativeDocumentProjection.Build(risky, risky.Fit, 1);
+        Check(Throws(delegate { NativeDocumentProjection.Build(risky, risky.Fit, 3); })
+            && previous.Count == 1 && previous.LayerAt(0).SeriesIndex == 0 && previous.TotalSegments == 1,
+            "late-layer precision failure does not mutate a previously published projection");
+        var pair = ChartLabSamples.AnalogPair();
+        Check(pair.Count == 2 && pair.Layout == NativeChartLayout.AnalogOverlay && pair.SeriesAt(0).Trace.Count == 1025
+            && pair.SeriesAt(1).Trace.Count == 1025 && pair.SeriesAt(0).Name == "A" && pair.SeriesAt(1).Name == "B",
+            "synthetic pair has two distinct labelled traces");
+        projected = NativeDocumentProjection.Build(pair, pair.Fit, pair.FullMask);
+        Check(projected.Count == 2 && projected.TotalSegments == 2048, "both clean analog series project all segments");
+        var lanes = ChartLabSamples.DigitalLanes(false);
+        var fault = ChartLabSamples.DigitalLanes(true);
+        Check(lanes.Count == 16 && lanes.Layout == NativeChartLayout.DigitalLanes && lanes.FullMask == 65535
+            && lanes.SeriesAt(0).Name == "L01" && lanes.SeriesAt(15).Name == "L16", "16 synthetic lanes labelled L01..L16");
+        bool clean = true, faultOnlyLane = true;
+        for (int lane = 0; lane < 16; lane++)
+        {
+            NativeTrace t = lanes.SeriesAt(lane).Trace, f = fault.SeriesAt(lane).Trace;
+            for (int i = 0; i < t.Count; i++)
+            {
+                clean &= (t.YAt(i) == 0 || t.YAt(i) == 1) && !t.BreakBefore(i);
+                if (lane != 7 || (i < 48 || i > 56)) faultOnlyLane &= t.YAt(i) == f.YAt(i);
+                if (lane != 7 || i != 96) faultOnlyLane &= t.BreakBefore(i) == f.BreakBefore(i);
+            }
+        }
+        Check(clean, "16 clean lane inputs contain no introduced gap");
+        Check(faultOnlyLane && double.IsNaN(fault.SeriesAt(7).Trace.YAt(48))
+            && fault.SeriesAt(7).Trace.BreakBefore(96), "test gaps isolated to named lane L08");
+        projected = NativeDocumentProjection.Build(fault, fault.Fit, fault.FullMask);
+        bool noBridge = true, verticalEdgesAuthentic = true;
+        for (int lane = 0; lane < projected.Count; lane++)
+        {
+            NativeTrace t = fault.SeriesAt(lane).Trace;
+            var layer = projected.LayerAt(lane);
+            for (int j = 0; j < layer.Count; j++)
+            {
+                NativeSegment seg = layer.SegmentAt(j);
+                if (lane == 7 && ((seg.X0 < 57.0 / 128 && seg.X1 > 47.0 / 128)
+                    || (seg.X0 < 96.0 / 128 && seg.X1 > 95.0 / 128))) noBridge = false;
+                if (!Near(seg.X0, seg.X1)) continue;
+                double x = seg.X0;
+                bool found = false;
+                for (int k = 1; k < t.Count; k++)
+                    if (Near(x, t.XAt(k)) && !t.BreakBefore(k) && NativeTrace.IsFinite(t.YAt(k - 1))
+                        && NativeTrace.IsFinite(t.YAt(k)) && t.YAt(k - 1) != t.YAt(k)) { found = true; break; }
+                verticalEdgesAuthentic &= found;
+            }
+        }
+        Check(projected.Count == 16 && noBridge, "multi-lane geometry does not bridge the test gap");
+        Check(verticalEdgesAuthentic, "all synthetic lane edges coincide with actual sample times");
+        var first8 = NativeDocumentProjection.Build(lanes, lanes.Fit, 0x00FF);
+        var last8 = NativeDocumentProjection.Build(lanes, lanes.Fit, 0xFF00);
+        Check(first8.Count == 8 && first8.LayerAt(0).SeriesIndex == 0 && first8.LayerAt(7).SeriesIndex == 7
+            && last8.Count == 8 && last8.LayerAt(0).SeriesIndex == 8 && last8.LayerAt(7).SeriesIndex == 15,
+            "first and last banks retain exact lane identities");
+    }
+
     public static int Main()
     {
-        InputTests(); ProjectionTests(); NavigationTests(); RandomOracleTests(); FixtureAndWorkbenchTests();
+        InputTests(); ProjectionTests(); NavigationTests(); RandomOracleTests(); FixtureAndWorkbenchTests(); DocumentTests();
         Console.WriteLine("NATIVE CHART PURE PROBE: " + _passed + " passed / " + _failed + " failed");
         Console.WriteLine("Not a Windows/WPF, SciChart, GPU, device or measurement test.");
         return _failed == 0 ? 0 : 1;

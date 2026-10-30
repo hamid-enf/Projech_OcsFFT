@@ -91,9 +91,33 @@ def check(overlay=None):
          'explicit navigation buttons must be wired')
     want('(_chart.IsFullView ? "FULL VIEW" : "ZOOMED VIEW")' in lab,
          'full and zoomed view must be distinguished')
-    want(lab.count('position only; not a measurement') == 2, 'pointer must not be presented as a measurement')
+    want(lab.count('position only; not a measurement') == 3, 'pointer must not be presented as a measurement')
+    want(all(x in lab for x in ['pair.Click += delegate { LoadPair(); };',
+         'lanes.Click += delegate { LoadLanes(false); };', 'lanesGap.Click += delegate { LoadLanes(true); };',
+         'ChartLabSamples.AnalogPair()', 'ChartLabSamples.DigitalLanes(testGap)']),
+         'multi-series fixture controls must be wired')
+    want('group == 0 ? 0x00FF : (group == 1 ? 0xFF00 : 0xFFFF)' in lab
+         and 'group == 0 ? 1 : (group == 1 ? 2 : 3)' in lab,
+         'multi-series visibility masks must retain original lane identity')
+    want('SetLegend("● A", Solid(0x57, 0xD5, 0xEC), "● B", Solid(0xB7, 0xE8, 0x7B),' in lab
+         and 'synthetic display lanes, not board ports' in lab,
+         'multi-series legend must distinguish colors and synthetic lanes')
+    want('L08 missing 0.37–0.45 s and break near 0.75 s' in lab,
+         '16-lane test artifacts must be explicitly labelled')
+    samples = read(BASE + 'src/OcsFFT.App/Views/ChartLabSamples.cs')
+    want('for (int i = 48; i <= 56; i++) y[i] = double.NaN;' in samples and 'breaks[96] = true;' in samples,
+         '16-lane fixture must retain its separate NaN gap and seam')
+    document = read(BASE + 'src/OcsFFT.Charting.Native/NativeChartDocument.cs')
+    want('public const int MaxAnalogSeries = 4;' in document and 'public const int MaxDigitalLanes = 16;' in document
+         and 'var copy = (NativeChartSeries[])series.Clone();' in document,
+         'document must keep explicit series bounds and copied input')
+    projection = read(BASE + 'src/OcsFFT.Charting.Native/NativeDocumentProjection.cs')
+    want('if ((visibleMask & (1 << i)) == 0) continue;' in projection
+         and 'layers.Add(new NativeProjectedSeries(i, segments));' in projection,
+         'separate, masked projections must retain series identity')
     want('"ENF Chart Lab — Experimental · " + BuildInfo.Id' in lab, 'lab title must show current build identity')
-    for name in ['NativeTrace.cs', 'NativeViewport.cs', 'NativeProjection.cs', 'NativeChartSurface.cs']:
+    for name in ['NativeTrace.cs', 'NativeViewport.cs', 'NativeProjection.cs', 'NativeChartDocument.cs',
+                 'NativeDocumentProjection.cs', 'NativeChartSurface.cs']:
         code = read(BASE + 'src/OcsFFT.Charting.Native/' + name)
         want(not re.search(r'^\s*using\s+SciChart\b|\bSciChart\.[A-Z]', code, re.M),
              name + ' must not depend on SciChart')
