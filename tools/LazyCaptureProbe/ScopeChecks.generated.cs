@@ -147,7 +147,7 @@ namespace LazyCaptureProbe
         internal readonly FakeText DisplayHint = new FakeText();
         internal double[] _refSamples; internal long[] _refIndices; internal int[] _refSeams; internal string _refTriggerNote;
         internal bool _refSparseProtected; internal int _refSparseHiddenBuckets, _refSparseEdgeBreakBuckets;
-        internal string _fileTraceNote, _zoomTraceNote, _refDisplayNote;
+        internal string _fileTraceNote, _zoomTraceNote, _mathTraceNote, _refDisplayNote;
         internal double _refFs; internal string _refName; internal int _refReadGeneration, TriggerBuilds;
         internal bool _refReadPending;
         internal CancellationTokenSource _refReadCts;
@@ -356,6 +356,8 @@ namespace LazyCaptureProbe
                 text += (text.Length == 0 ? "" : "  ·  ") + _refDisplayNote;
             if (_zoomOn && _zoomTraceNote != null)
                 text += (text.Length == 0 ? "" : "  ·  ") + _zoomTraceNote;
+            if (_mathTraceNote != null)
+                text += (text.Length == 0 ? "" : "  ·  ") + _mathTraceNote;
             CaptureTraceHint.Text = text;
             CaptureTraceHint.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         }
@@ -374,6 +376,7 @@ namespace LazyCaptureProbe
                 SetFileMeasurementWindow(null, -1);
                 _fileTraceNote = null;
                 _zoomTraceNote = null;
+                _mathTraceNote = null;
                 _refDisplayNote = null; // ClearAll also detaches a previously drawn reference
                 UpdateTraceNotices();
                 _activeSampleRate = _loadedCapture.SampleRateHz;
@@ -492,6 +495,9 @@ namespace LazyCaptureProbe
             {
                 _fileZoomPyramid.Retire();
                 if (ScopeZoomChart != null) ScopeZoomChart.ClearAll();
+                // Zoom is hidden: its direct-view copy no longer needs to
+                // keep a potentially 2M-sample array alive in this window.
+                _zoomScratch = null;
                 _zoomTraceNote = null;
                 UpdateTraceNotices();
             }
@@ -773,6 +779,9 @@ namespace LazyCaptureProbe
                 }
                 Array.Resize(ref x, points); Array.Resize(ref y, points);
                 ScopeZoomChart.SetCaptureSparseData(0, x, y);
+                // The ready pyramid replaces the direct-copy fallback. The
+                // chart owns its sparse data; the old direct copy is idle.
+                _zoomScratch = null;
                 _zoomTraceNote = "File Zoom: pyramid preview (display only; no uniform cursor/overview mirror); "
                     + hidden.ToString(CultureInfo.InvariantCulture) + " coarse bucket(s) hidden; "
                     + edge.ToString(CultureInfo.InvariantCulture) + " edge break(s); "
@@ -793,6 +802,7 @@ namespace LazyCaptureProbe
         {
             _fileZoomPyramid.Retire();
             ScopeZoomChart.ClearAll();
+            _zoomScratch = null;
             _zoomTraceNote = "File Zoom unavailable: " + reason;
             UpdateTraceNotices();
         }
@@ -1218,6 +1228,9 @@ namespace LazyCaptureProbe
         private void RetireFileViewJobs()
         {
             _fileZoomPyramid.Retire();
+            // A new owner, clear, live start or close must not retain the old
+            // file Zoom's direct-copy buffer after its view has been retired.
+            _zoomScratch = null;
             RetireLazyScan();
             _lazyScanPath = null;
             _lazyScanCount = 0;
@@ -1252,6 +1265,7 @@ namespace LazyCaptureProbe
             _loadedCapture = null;
             _fileTraceNote = null;
             _zoomTraceNote = null;
+            _mathTraceNote = null;
             if (ScopeZoomChart != null) ScopeZoomChart.ClearAll();
             _refDisplayNote = null; // the previous file/reference lines have left the live view
             UpdateTraceNotices();
@@ -2222,6 +2236,7 @@ namespace LazyCaptureProbe
             _loadedCapture = null;
             _fileTraceNote = null;
             _zoomTraceNote = null;
+            _mathTraceNote = null;
             if (ScopeZoomChart != null) ScopeZoomChart.ClearAll();
             _loadedFileName = null;
             _loadedBigPath = null;
@@ -2940,21 +2955,21 @@ namespace LazyCaptureProbe
             limit.CursorsVerticalCheck.IsChecked = true; limit._cursorTimeA = 0; limit._cursorTimeB = 200000;
             double[] sentinel = { 123 }; limit._zoomScratch = sentinel; limit.ScopeZoomChart.LastLine = new[] { 999.0 };
             limit.Zoom();
-            Check(object.ReferenceEquals(limit._zoomScratch, sentinel) && limit.ScopeZoomChart.LastLine == null
+            Check(limit._zoomScratch == null && limit.ScopeZoomChart.LastLine == null
                 && limit.CaptureTraceHint.Text.Contains("Select at most 2,000,000"),
-                "CAP-D75: over-limit file Zoom refuses before replacing scratch or retaining a stale plot");
+                "CAP-D75: over-limit file Zoom refuses without allocation and releases stale scratch and plot");
             limit._cursorTimeB = 199999.9; limit.Zoom();
             Check(limit._zoomScratch.Length == 2000000 && limit.ScopeZoomChart.LastLine != null && limit.ScopeZoomChart.LastLine.Length == 2000000
                 && At(limit.ScopeZoomChart.LastLine, 1999999, 1999999),
                 "CAP-D75: the existing two-million-sample file-window ceiling remains usable");
             limit._loadedCapture.GapsTruncated = true; limit._zoomScratch = sentinel; limit.Zoom();
-            Check(object.ReferenceEquals(limit._zoomScratch, sentinel) && limit.ScopeZoomChart.LastLine == null
+            Check(limit._zoomScratch == null && limit.ScopeZoomChart.LastLine == null
                 && limit.CaptureTraceHint.Text.Contains("truncated"),
-                "CAP-D75: invalid ledger is refused before allocating a selected-window copy");
+                "CAP-D75: invalid ledger refuses before allocation and releases stale scratch");
             limit._loadedCapture.GapsTruncated = false; limit._cursorTimeA = double.NaN; limit._zoomScratch = sentinel; limit.Zoom();
-            Check(object.ReferenceEquals(limit._zoomScratch, sentinel) && limit.ScopeZoomChart.LastLine == null
+            Check(limit._zoomScratch == null && limit.ScopeZoomChart.LastLine == null
                 && limit.CaptureTraceHint.Text.Contains("Cursor times must be finite"),
-                "CAP-D75: a malformed cursor is refused before allocation or unchecked conversion");
+                "CAP-D75: a malformed cursor refuses before allocation or unchecked conversion and releases scratch");
 
             string cleanPath = ZoomFile(directory, "zoom-clean", 128, -1);
             var controls = new FakeScope(); controls.ModeCombo.SelectedIndex = 0;

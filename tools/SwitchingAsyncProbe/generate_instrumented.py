@@ -31,9 +31,9 @@ def generated_source():
     core = once(core, """                if (((i - window.FirstIndex) & 4095) == 0) cancellationToken.ThrowIfCancellationRequested();""",
                 """                ProbeHooks.AtSample(i);
                 if (((i - window.FirstIndex) & 4095) == 0) cancellationToken.ThrowIfCancellationRequested();""")
-    core = once(core, """            SwitchingWindowResult on = IntegrateChecked(volts, current, sampleRateHz, onWindow, shunt, cancellationToken);
+    core = once(core, """            SwitchingWindowResult on = IntegrateChecked(volts, current, sampleRateHz, onWindow, shunt, cancellationToken, currentOffsetSamples);
             cancellationToken.ThrowIfCancellationRequested();""",
-                """            SwitchingWindowResult on = IntegrateChecked(volts, current, sampleRateHz, onWindow, shunt, cancellationToken);
+                """            SwitchingWindowResult on = IntegrateChecked(volts, current, sampleRateHz, onWindow, shunt, cancellationToken, currentOffsetSamples);
             ProbeHooks.AfterOn();
             cancellationToken.ThrowIfCancellationRequested();""")
     core = once(core, """                : null;
@@ -59,9 +59,9 @@ def generated_source():
     }
     internal static class PowerCaptureGuard
     {
-        internal static void ValidateAlignedSet(bool aligned, params CaptureData[] captures)
+        internal static void ValidateAlignedSet(bool aligned, CancellationToken token, params CaptureData[] captures)
         {
-            Enf.OcsFFT.Core.Power.PowerCaptureGuard.ValidateAlignedSet(aligned, captures);
+            Enf.OcsFFT.Core.Power.PowerCaptureGuard.ValidateAlignedSet(aligned, token, captures);
             if (ProbeHooks.OnAfterValidation != null) ProbeHooks.OnAfterValidation();
         }
         internal static double ParseOptionalPositive(string text, string field)

@@ -390,12 +390,18 @@ namespace AcPowerInstrumented
         /// does not prove a checksum. Unknown/unreported gaps remain unknown.</summary>
         public static void ValidateCapture(CaptureData capture)
         {
+            ValidateCapture(capture, CancellationToken.None);
+        }
+
+        public static void ValidateCapture(CaptureData capture, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
             if (capture == null) throw new ArgumentNullException("capture");
             if (capture.Samples == null || capture.Samples.Length == 0)
                 throw new ArgumentException("The capture is empty.", "capture");
             // This shared boundary checks the rate, typed/raw ledger agreement,
             // recovery state and eligibility of recorded acquisition provenance.
-            WelchPsd.CheckedCaptureBoundaries(capture);
+            WelchPsd.CheckedCaptureBoundaries(capture, cancellationToken);
             if (capture.GapsTotalMissing != 0 || (capture.Gaps != null && capture.Gaps.Length != 0))
                 throw new ArgumentException("A reported gap cannot be used in this power analysis; the analysis is not seam-aware.", "capture");
         }
@@ -421,14 +427,22 @@ namespace AcPowerInstrumented
         /// phase, operating point, units or calibration.</summary>
         public static void ValidateAlignedSet(bool alignmentAssumed, params CaptureData[] captures)
         {
+            ValidateAlignedSet(alignmentAssumed, CancellationToken.None, captures);
+        }
+
+        public static void ValidateAlignedSet(bool alignmentAssumed, CancellationToken cancellationToken,
+            params CaptureData[] captures)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
             if (!alignmentAssumed)
                 throw new ArgumentException("Alignment and units are unverified; explicitly acknowledge the assumption first.");
             if (captures == null || captures.Length < 2)
                 throw new ArgumentException("At least two captures are required.", "captures");
-            foreach (CaptureData capture in captures) ValidateCapture(capture);
+            foreach (CaptureData capture in captures) ValidateCapture(capture, cancellationToken);
             CaptureData first = captures[0];
             for (int i = 1; i < captures.Length; i++)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (captures[i].SampleRateHz != first.SampleRateHz)
                     throw new ArgumentException("The capture sample rates differ; resampling and clock alignment are not provided.", "captures");
                 if (captures[i].Samples.Length != first.Samples.Length)
@@ -449,18 +463,18 @@ namespace AcPowerInstrumented
 
         /// <summary>Cooperatively cancellable file-pair analysis. Each capture
         /// and its arrays/metadata must remain unchanged until completion.
-        /// Ledger validation and each spectrum computation are not themselves
-        /// interruptible; cancellation has no promised latency bound.</summary>
+        /// Ledger checks are cooperative; each spectrum computation is not
+        /// itself interruptible. Cancellation has no promised latency bound.</summary>
         public static PowerMetrics AnalyzeAssumingAligned(CaptureData voltage, CaptureData current,
             string shuntText, bool alignmentAssumed, int maxOrder, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!alignmentAssumed)
                 throw new ArgumentException("The separate file alignment is unverified; explicitly acknowledge the assumption first.");
-            ValidateCapture(voltage);
+            ValidateCapture(voltage, cancellationToken);
             ProbeHooks.AfterVoltageValidation();
             cancellationToken.ThrowIfCancellationRequested();
-            ValidateCapture(current);
+            ValidateCapture(current, cancellationToken);
             ProbeHooks.AfterCurrentValidation();
             cancellationToken.ThrowIfCancellationRequested();
             if (voltage.SampleRateHz != current.SampleRateHz)

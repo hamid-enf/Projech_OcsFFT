@@ -108,6 +108,14 @@ namespace Enf.OcsFFT.Core.Signals
         public static double[] SampleChannels(string expression, string[] channelNames,
             double[][] channelData, double sampleRateHz, int count)
         {
+            return SampleChannels(expression, channelNames, channelData, sampleRateHz, count, false);
+        }
+
+        /// <summary>Strict callers can reject non-finite formula results
+        /// instead of using the legacy hold-last display behavior.</summary>
+        public static double[] SampleChannels(string expression, string[] channelNames,
+            double[][] channelData, double sampleRateHz, int count, bool rejectNonFinite)
+        {
             if (expression == null) throw new FormatException("Expression is null.");
             if (channelNames == null || channelData == null
                 || channelNames.Length != channelData.Length)
@@ -143,6 +151,8 @@ namespace Enf.OcsFFT.Core.Signals
                 // an Infinity — the class of his «خط بی‌نهایت».
                 if (double.IsNaN(v) || double.IsInfinity(v))
                 {
+                    if (rejectNonFinite)
+                        throw new ArgumentException("Math output is non-finite at sample " + i.ToString(CultureInfo.InvariantCulture) + ".");
                     v = lastGood;
                 }
                 else

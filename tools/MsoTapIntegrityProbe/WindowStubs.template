@@ -18,7 +18,7 @@ internal static class MessageBox
 {
     public static void Show(object owner, string message, string title, MessageBoxButton button, MessageBoxImage image) { }
 }
-internal sealed class ScopeTapRunHeader { public long RunId = 1; public double SampleRateHz = 1000.0; public string Mode = "rolling"; }
+internal sealed class ScopeTapRunHeader { public long RunId = 1; public double SampleRateHz = 1000.0; public string Mode = "rolling"; public bool Running = true; }
 internal static class ScopeTapChannel { public const int RingCapacity = 1 << 19; }
 internal sealed class FakeRing
 {
@@ -156,7 +156,7 @@ internal sealed class WindowHarness
     private double SelectedLaRateHz() { return 1000.0; }
     private int ActiveHardwareGroupMask() { return LogicLaws.GroupH; }
     private void OnOpenEnfcap(object sender, RoutedEventArgs e) { }
-    private void ApplyNewCapture(bool fit) { RenderCount++; StatusText.Text = _sourceNote; }
+    private void ApplyNewCapture(bool fit, MsoSnapshotStamp tapStamp = null) { RenderCount++; StatusText.Text = _sourceNote; }
     public void Run(bool live) { RunCapturePass(live); }
     public bool Wait() { return Dispatcher.Done.WaitOne(5000) && Dispatcher.Error == null; }
 

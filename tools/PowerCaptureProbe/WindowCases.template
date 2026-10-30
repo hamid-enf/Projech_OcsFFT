@@ -109,6 +109,11 @@ internal static partial class PowerWindowChecks
             double frequency, CancellationToken token);
         private SwitchingWorkerOverride _switchingWorkerOverride;
         private Action<CancellationToken> _beforeSwitchingWait;
+        private delegate SwitchingDetectedPair AutoSwitchingWorkerOverride(CaptureData voltage, CaptureData current,
+            string shunt, bool aligned, SwitchingSampleWindow onSearch, SwitchingSampleWindow offSearch,
+            double vThreshold, double iThreshold, int offset, double frequency, CancellationToken token);
+        private AutoSwitchingWorkerOverride _autoSwitchingWorkerOverride;
+        private Action<CancellationToken> _beforeAutoWait;
         private delegate PowerMetrics AcWorkerOverride(CaptureData voltage, CaptureData current,
             string shunt, bool aligned, int maxOrder, CancellationToken token);
         private AcWorkerOverride _acWorkerOverride;
@@ -120,7 +125,10 @@ internal static partial class PowerWindowChecks
             PassBrush = new SolidColorBrush(), FailBrush = new SolidColorBrush();
         private readonly FakeBox ShuntBox = new FakeBox(), ThdLimitBox = new FakeBox(),
             SwitchOnFirstBox = new FakeBox(), SwitchOnLastBox = new FakeBox(),
-            SwitchOffFirstBox = new FakeBox(), SwitchOffLastBox = new FakeBox(), SwitchFrequencyBox = new FakeBox();
+            SwitchOffFirstBox = new FakeBox(), SwitchOffLastBox = new FakeBox(), SwitchFrequencyBox = new FakeBox(),
+            SwitchDeskewBox = new FakeBox(), AutoOnFirstBox = new FakeBox(), AutoOnLastBox = new FakeBox(),
+            AutoOffFirstBox = new FakeBox(), AutoOffLastBox = new FakeBox(),
+            AutoVoltageThresholdBox = new FakeBox(), AutoCurrentThresholdBox = new FakeBox();
         private readonly FakeToggle AssumeAlignedCheck = new FakeToggle();
         private readonly FakeCombo LimitCombo = new FakeCombo();
         private readonly TextBlock VrmsValue = new TextBlock(), IrmsValue = new TextBlock(),
@@ -139,14 +147,14 @@ internal static partial class PowerWindowChecks
             TextChangedEventHandler textHandler = OnAnalysisInputChanged;
             SelectionChangedEventHandler selectionHandler = OnAnalysisInputChanged;
             RoutedEventHandler checkHandler = OnAnalysisInputChanged;
-            RoutedEventHandler switchingAction = OnSwitchingAnalyze, cancelAction = OnCancelSwitching;
+            RoutedEventHandler switchingAction = OnSwitchingAnalyze, autoAction = OnAutoSwitchingAnalyze, cancelAction = OnCancelSwitching;
             RoutedEventHandler analysisAction = OnAnalyze, cancelAnalysisAction = OnCancelAnalysis;
             RoutedEventHandler loadV = OnLoadVoltage, loadI = OnLoadCurrent, cancelLoad = OnCancelLoad;
             if (loadV == null || loadI == null || cancelLoad == null)
                 throw new InvalidOperationException("Synthetic load actions did not bind.");
             if (analysisAction == null || cancelAnalysisAction == null)
                 throw new InvalidOperationException("Synthetic AC actions did not bind.");
-            if (switchingAction == null || cancelAction == null)
+            if (switchingAction == null || autoAction == null || cancelAction == null)
                 throw new InvalidOperationException("Synthetic switching actions did not bind.");
             if (textHandler == null || selectionHandler == null || checkHandler == null)
                 throw new InvalidOperationException("Synthetic event signatures did not bind.");
@@ -158,7 +166,10 @@ internal static partial class PowerWindowChecks
             Action switchingChanged = delegate { OnSwitchingInputChanged(null, null); };
             SwitchOnFirstBox.Changed = switchingChanged; SwitchOnLastBox.Changed = switchingChanged;
             SwitchOffFirstBox.Changed = switchingChanged; SwitchOffLastBox.Changed = switchingChanged;
-            SwitchFrequencyBox.Changed = switchingChanged;
+            SwitchFrequencyBox.Changed = switchingChanged; SwitchDeskewBox.Changed = switchingChanged;
+            AutoOnFirstBox.Changed = switchingChanged; AutoOnLastBox.Changed = switchingChanged;
+            AutoOffFirstBox.Changed = switchingChanged; AutoOffLastBox.Changed = switchingChanged;
+            AutoVoltageThresholdBox.Changed = switchingChanged; AutoCurrentThresholdBox.Changed = switchingChanged;
         }
         private void DrawPhasor(PowerMetrics m)
         {

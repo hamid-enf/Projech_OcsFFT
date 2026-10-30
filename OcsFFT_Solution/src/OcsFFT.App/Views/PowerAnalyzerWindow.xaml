@@ -46,10 +46,10 @@
         <TextBlock x:Name="StatusText" DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,8"
                    Text="Load voltage and current files, then acknowledge the unverified alignment assumption." />
 
-        <Expander DockPanel.Dock="Bottom" Header="Manual switching-window energy (experimental)" Margin="0,6,0,0">
+        <Expander DockPanel.Dock="Bottom" Header="Switching-window energy — manual or threshold detection (experimental)" Margin="0,6,0,0">
             <StackPanel Margin="4">
                 <TextBlock TextWrapping="Wrap" FontSize="10.5" Foreground="{DynamicResource Brush.TextDim}"
-                           Text="Uses the loaded V/I files and alignment acknowledgement above. Enter zero-based, inclusive sample indices; no edges are detected. Probe deskew, calibration, physical continuity and the selected event labels are not verified." />
+                           Text="Uses the loaded V/I files and alignment acknowledgement above. Indices are zero-based and inclusive. A supplied integer offset uses I aligned[i] = I raw[i + offset]; it does not verify physical synchronization, probe calibration or continuity. AC analysis above is unaffected." />
                 <WrapPanel Margin="0,4,0,0">
                     <TextBlock Text="ON first / last:" VerticalAlignment="Center" />
                     <TextBox x:Name="SwitchOnFirstBox" Width="56" Margin="4,0,2,0" TextChanged="OnSwitchingInputChanged" />
@@ -59,8 +59,26 @@
                     <TextBox x:Name="SwitchOffLastBox" Width="56" Margin="2,0,10,0" TextChanged="OnSwitchingInputChanged" />
                     <TextBlock Text="assumed repetition (Hz, optional):" VerticalAlignment="Center" />
                     <TextBox x:Name="SwitchFrequencyBox" Width="72" Margin="4,0,8,0" TextChanged="OnSwitchingInputChanged" />
-                    <Button Content="Integrate windows" Click="OnSwitchingAnalyze" MinWidth="104" />
+                    <TextBlock Text="current offset (samples):" VerticalAlignment="Center" />
+                    <TextBox x:Name="SwitchDeskewBox" Width="52" Text="0" Margin="4,0,8,0" TextChanged="OnSwitchingInputChanged"
+                             ToolTip="Signed whole samples: I aligned[i] = I raw[i + offset]. Blank means zero; out-of-range windows are refused. This is not measured deskew." />
+                    <Button Content="Integrate manual windows" Click="OnSwitchingAnalyze" MinWidth="104" />
                     <Button Content="Cancel" Click="OnCancelSwitching" Margin="6,0,0,0" MinWidth="60" />
+                </WrapPanel>
+                <TextBlock TextWrapping="Wrap" FontSize="10.5" Margin="0,5,0,0" Foreground="{DynamicResource Brush.TextDim}"
+                           Text="Automatic: specify separate ON/OFF search ranges and absolute thresholds (V and A after shunt). ON needs I rising then V falling; OFF needs V rising then I falling. Ties, repeated, missing or simultaneous crossings are rejected; the sample-bracket window is not a standard DPT definition." />
+                <WrapPanel Margin="0,4,0,0">
+                    <TextBlock Text="ON search first / last:" VerticalAlignment="Center" />
+                    <TextBox x:Name="AutoOnFirstBox" Width="56" Margin="4,0,2,0" TextChanged="OnSwitchingInputChanged" />
+                    <TextBox x:Name="AutoOnLastBox" Width="56" Margin="2,0,10,0" TextChanged="OnSwitchingInputChanged" />
+                    <TextBlock Text="OFF search first / last:" VerticalAlignment="Center" />
+                    <TextBox x:Name="AutoOffFirstBox" Width="56" Margin="4,0,2,0" TextChanged="OnSwitchingInputChanged" />
+                    <TextBox x:Name="AutoOffLastBox" Width="56" Margin="2,0,10,0" TextChanged="OnSwitchingInputChanged" />
+                    <TextBlock Text="V threshold (V):" VerticalAlignment="Center" />
+                    <TextBox x:Name="AutoVoltageThresholdBox" Width="60" Margin="4,0,8,0" TextChanged="OnSwitchingInputChanged" />
+                    <TextBlock Text="I threshold (A):" VerticalAlignment="Center" />
+                    <TextBox x:Name="AutoCurrentThresholdBox" Width="60" Margin="4,0,8,0" TextChanged="OnSwitchingInputChanged" />
+                    <Button Content="Detect + integrate" Click="OnAutoSwitchingAnalyze" MinWidth="104" />
                 </WrapPanel>
                 <TextBlock x:Name="SwitchingResultText" Text="No current switching-window result." TextWrapping="Wrap"
                            FontFamily="Consolas" FontSize="10.5" Margin="0,4,0,0" />

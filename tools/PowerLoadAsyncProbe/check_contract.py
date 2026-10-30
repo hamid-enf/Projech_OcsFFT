@@ -82,7 +82,7 @@ def check(source):
              "stale failure is suppressed; the owning continuation disposes its source")
         read = extract(ui, "private static CaptureData ReadPowerCapture(")
         need(ordered(read, "token.ThrowIfCancellationRequested();", "CaptureFile.LoadBounded(path, CaptureFile.MaxSamples, token)",
-                     "token.ThrowIfCancellationRequested();", "PowerCaptureGuard.ValidateCapture(capture);", "token.ThrowIfCancellationRequested();", "return capture;"),
+                     "token.ThrowIfCancellationRequested();", "PowerCaptureGuard.ValidateCapture(capture, token);", "token.ThrowIfCancellationRequested();", "return capture;"),
              "bounded checksum-verifying load and metadata validation must be surrounded by cancellation checkpoints")
         bounded = extract(source["capture"], "public static CaptureData LoadBounded(string path, long maxSamples, CancellationToken token)")
         need("LoadCore(path, false, maxSamples, null, token)" in bounded, "bounded load must use full non-recovery parser")

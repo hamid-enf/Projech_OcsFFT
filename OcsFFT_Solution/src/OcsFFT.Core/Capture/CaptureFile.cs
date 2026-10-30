@@ -283,6 +283,15 @@ namespace Enf.OcsFFT.Core.Capture
         internal static CaptureGap[] ParseGaps(Dictionary<string, object> sourceParams,
             long sampleCount, out long totalMissing, out bool truncated)
         {
+            return ParseGaps(sourceParams, sampleCount, out totalMissing, out truncated, CancellationToken.None);
+        }
+
+        // Cancellation is cooperative. Collection access and ToArray() are not
+        // interruptible; the caller must keep the metadata stable throughout.
+        internal static CaptureGap[] ParseGaps(Dictionary<string, object> sourceParams,
+            long sampleCount, out long totalMissing, out bool truncated, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
             totalMissing = 0;
             truncated = false;
             if (sourceParams == null) return new CaptureGap[0];
@@ -318,8 +327,10 @@ namespace Enf.OcsFFT.Core.Capture
             var gaps = new List<CaptureGap>(entries.Count);
             long sum = 0;
             long prevIndex = -1;
+            int visited = 0;
             foreach (object entry in entries)
             {
+                if ((visited++ & 255) == 0) cancellationToken.ThrowIfCancellationRequested();
                 var pair = entry as System.Collections.IList;
                 if (pair == null || pair.Count != 2)
                     throw Corrupt("gap entry must be an [index, missing] pair");
@@ -339,6 +350,7 @@ namespace Enf.OcsFFT.Core.Capture
                 sum += missing;
                 gaps.Add(new CaptureGap(index, missing));
             }
+            cancellationToken.ThrowIfCancellationRequested();
             if (!truncated && totalMissing != sum)
                 throw Corrupt("gaps_total_missing (" + totalMissing + ") disagrees with the ledger's own sum (" + sum + ")");
             if (truncated && totalMissing < sum)
@@ -694,7 +706,7 @@ namespace Enf.OcsFFT.Core.Capture
                 // the file's own count (the same law ReadHeader rides).
                 long gapTotal;
                 bool gapTrunc;
-                loaded.Gaps = ParseGaps(loaded.SourceParams, storedCount, out gapTotal, out gapTrunc);
+                loaded.Gaps = ParseGaps(loaded.SourceParams, storedCount, out gapTotal, out gapTrunc, token);
                 loaded.GapsTotalMissing = gapTotal;
                 loaded.GapsTruncated = gapTrunc;
                 token.ThrowIfCancellationRequested();

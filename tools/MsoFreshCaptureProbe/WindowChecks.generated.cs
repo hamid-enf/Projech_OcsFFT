@@ -23,7 +23,7 @@ internal static class MessageBox
     public static int Calls; public static string LastText;
     public static void Show(object owner, string message, string title, MessageBoxButton button, MessageBoxImage image) { Calls++; LastText = message; }
 }
-internal sealed class ScopeTapRunHeader { public long RunId = 1; public double SampleRateHz = 1000.0; public string Mode = "rolling"; }
+internal sealed class ScopeTapRunHeader { public long RunId = 1; public double SampleRateHz = 1000.0; public string Mode = "rolling"; public bool Running = true; }
 internal static class ScopeTapChannel { public const int RingCapacity = 1 << 19; }
 internal sealed class FakeRing
 {
@@ -187,7 +187,7 @@ private bool TryParseDepth(double sampleRateHz, out int depth)
     private static string DescribeDepthPlan(int samples, int single, DeviceCapabilities caps, int groups) { return ""; }
     private int ActiveHardwareGroupMask() { return LogicLaws.GroupH; }
     private void OnOpenEnfcap(object sender, RoutedEventArgs e) { }
-    private void ApplyNewCapture(bool fit) { RenderCount++; StatusText.Text = _sourceNote; }
+    private void ApplyNewCapture(bool fit, MsoSnapshotStamp tapStamp = null) { RenderCount++; StatusText.Text = _sourceNote; }
 private void OnDepthModeChanged(object sender, SelectionChangedEventArgs e)
         {
             if (DepthModeCombo == null || DepthBox == null || _updatingDepthUi) return;
@@ -253,11 +253,15 @@ private void UpdateDepthSummary()
     public bool Wait() { return Dispatcher.Done.WaitOne(5000) && Dispatcher.Error == null; }
 
     private static bool TrySnapshotScopeTap(int maxSamples, out double[][] analog, out double sampleRateHz,
-            out string refusal)
+            out string refusal, MsoSnapshotStamp stamp = null)
         {
             analog = null;
             sampleRateHz = 0.0;
             refusal = null;
+            bool published = false, threw = false;
+            MsoSnapshotTelemetry.Begin();
+            try
+            {
             if (maxSamples <= 0)
             {
                 refusal = "Scope Tap snapshot depth must be positive.";
@@ -286,7 +290,6 @@ private void UpdateDepthSummary()
             int snapshotCapacity = Math.Min(maxSamples, ScopeTapChannel.RingCapacity);
             var buffers = new double[chLimit][];
             var counts = new int[chLimit];
-            bool published = false;
             try
             {
                 // Take any discarded scratch before copying starts. Missing
@@ -409,6 +412,7 @@ private void UpdateDepthSummary()
                     return false;
                 }
                 sampleRateHz = header.SampleRateHz;
+                if (stamp != null) stamp.Set(header.RunId, firstEnd, header.Running);
                 // Full-size rows are the returned owned data, not scratch any
                 // longer. Partial rows were copied into independent arrays.
                 for (int i = 0; i < chLimit; i++)
@@ -423,9 +427,13 @@ private void UpdateDepthSummary()
                 for (int i = 0; i < chLimit; i++)
                     ScopeTapHub.ReturnMsoScratch(i, buffers[i]);
             }
+            }
+            catch { threw = true; throw; }
+            finally { MsoSnapshotTelemetry.Complete(published && !threw, refusal, threw); }
         }
     private static bool TryRetryLiveScopeTap(int maxSamples, ScopeTapRunHeader plannedHeader, long plannedEpoch,
-            long plannedBoundaryEpoch, ref double[][] analog, ref double sampleRateHz, ref string refusal)
+            long plannedBoundaryEpoch, ref double[][] analog, ref double sampleRateHz, ref string refusal,
+            MsoSnapshotStamp stamp = null)
         {
             if (plannedHeader == null || !string.Equals(plannedHeader.Mode, "rolling", StringComparison.Ordinal)
                 || maxSamples <= 0 || maxSamples > ScopeTapHub.MaxRetainedMsoScratchSamples
@@ -450,7 +458,7 @@ private void UpdateDepthSummary()
                 refusal = "Scope Tap gap, clear, or observed feed state changed between snapshot attempts; wait and retry.";
                 return false;
             }
-            bool success = TrySnapshotScopeTap(maxSamples, out analog, out sampleRateHz, out refusal);
+            bool success = TrySnapshotScopeTap(maxSamples, out analog, out sampleRateHz, out refusal, stamp);
             // A second attempt is allowed to publish only under the same
             // header and subscriber epoch as the first, including after trim.
             if (!object.ReferenceEquals(plannedHeader, ScopeTapHub.Current))
@@ -516,11 +524,12 @@ private void UpdateDepthSummary()
                 double[][] onlyTap;
                 double onlyFs;
                 string onlyRefusal;
+                var onlyStamp = new MsoSnapshotStamp();
                 long onlyTapEpoch = isLiveTick ? ScopeTapHub.MsoSubscriptionEpoch : 0L;
                 long onlyBoundaryEpoch = isLiveTick ? ScopeTapHub.MsoBoundaryEpoch : 0L;
-                if (!TrySnapshotScopeTap(tapDepth, out onlyTap, out onlyFs, out onlyRefusal)
+                if (!TrySnapshotScopeTap(tapDepth, out onlyTap, out onlyFs, out onlyRefusal, onlyStamp)
                     && !(isLiveTick && TryRetryLiveScopeTap(tapDepth, tapHdr, onlyTapEpoch,
-                        onlyBoundaryEpoch, ref onlyTap, ref onlyFs, ref onlyRefusal)))
+                        onlyBoundaryEpoch, ref onlyTap, ref onlyFs, ref onlyRefusal, onlyStamp)))
                 {
                     if (onlyRefusal != null)
                         StatusText.Text = onlyRefusal + " No new view was applied; any previous view remains.";
@@ -553,7 +562,7 @@ private void UpdateDepthSummary()
                     + (tapDepth > ScopeTapChannel.RingCapacity
                         ? " [Scope Tap history limited to " + ScopeTapChannel.RingCapacity.ToString("N0", CultureInfo.InvariantCulture)
                             + " samples/channel; view may be shorter]" : "");
-                ApplyNewCapture(!isLiveTick);
+                ApplyNewCapture(!isLiveTick, onlyStamp);
                 return;
             }
 
@@ -583,12 +592,13 @@ private void UpdateDepthSummary()
             double[][] tapAnalog;
             double tapFs;
             string tapRefusal;
+            var initialStamp = new MsoSnapshotStamp();
             long initialTapEpoch = isLiveTick ? ScopeTapHub.MsoSubscriptionEpoch : 0L;
             long initialBoundaryEpoch = isLiveTick ? ScopeTapHub.MsoBoundaryEpoch : 0L;
-            bool hasTap = TrySnapshotScopeTap(tapAsk, out tapAnalog, out tapFs, out tapRefusal);
+            bool hasTap = TrySnapshotScopeTap(tapAsk, out tapAnalog, out tapFs, out tapRefusal, initialStamp);
             if (!hasTap && isLiveTick)
                 hasTap = TryRetryLiveScopeTap(tapAsk, tapHdr, initialTapEpoch,
-                    initialBoundaryEpoch, ref tapAnalog, ref tapFs, ref tapRefusal);
+                    initialBoundaryEpoch, ref tapAnalog, ref tapFs, ref tapRefusal, initialStamp);
             if (!object.ReferenceEquals(tapHdr, ScopeTapHub.Current))
                 tapRefusal = "Scope Tap header changed while planning the initial snapshot; wait and retry.";
             if (tapRefusal != null)
@@ -614,7 +624,7 @@ private void UpdateDepthSummary()
                     _captureSegmentLen = 0;
                     _sourceNote = fallbackNote + " [Scope Tap only; LA held: " + held
                         + "; timing and continuity unverified]" + tapDepthNote;
-                    ApplyNewCapture(!isLiveTick);
+                    ApplyNewCapture(!isLiveTick, initialStamp);
                 }
                 else if (!isLiveTick)
                 {
@@ -649,6 +659,7 @@ private void UpdateDepthSummary()
                 string boardErr = null;
                 string freshTapRefusal = null;
                 ScopeTapRunHeader freshTapHeader = null;
+                var freshStamp = new MsoSnapshotStamp();
                 try
                 {
                     Enf.OcsFFT.Transport.EnfDevice board = BoardSession.Device ?? BoardSession.EnsureOpen(link);
@@ -768,10 +779,10 @@ private void UpdateDepthSummary()
                     {
                         long freshTapEpoch = isLiveTick ? ScopeTapHub.MsoSubscriptionEpoch : 0L;
                         long freshBoundaryEpoch = isLiveTick ? ScopeTapHub.MsoBoundaryEpoch : 0L;
-                        hasTap = TrySnapshotScopeTap(freshAsk, out freshTap, out freshFs, out freshTapRefusal);
+                        hasTap = TrySnapshotScopeTap(freshAsk, out freshTap, out freshFs, out freshTapRefusal, freshStamp);
                         if (!hasTap && isLiveTick)
                             hasTap = TryRetryLiveScopeTap(freshAsk, freshHeader, freshTapEpoch,
-                                freshBoundaryEpoch, ref freshTap, ref freshFs, ref freshTapRefusal);
+                                freshBoundaryEpoch, ref freshTap, ref freshFs, ref freshTapRefusal, freshStamp);
                         if (!object.ReferenceEquals(freshHeader, ScopeTapHub.Current))
                         {
                             hasTap = false;
@@ -888,7 +899,7 @@ private void UpdateDepthSummary()
                                 ? " [board LA rate not reported for at least one capture; requested rate used and unverified]" : "")
                             + (hasTap ? " [relative alignment only; Scope Tap timing and continuity unverified]" + tapDepthNote : "")
                             + outputSpanNote;
-                        ApplyNewCapture(!isLiveTick);
+                        ApplyNewCapture(!isLiveTick, hasTap ? freshStamp : null);
                     }
                     catch (Exception ex)
                     {

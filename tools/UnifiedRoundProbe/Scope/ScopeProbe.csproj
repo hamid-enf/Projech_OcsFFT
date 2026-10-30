@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net472</TargetFramework><LangVersion>7.3</LangVersion></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../OcsFFT_Solution/src/OcsFFT.Core/OcsFFT.Core.csproj" />
+    <Compile Include="../../LazyCaptureProbe/ScopeChecks.generated.cs" Link="ScopeChecks.generated.cs" />
+  </ItemGroup>
+</Project>

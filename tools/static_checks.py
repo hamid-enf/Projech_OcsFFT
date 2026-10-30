@@ -13342,9 +13342,19 @@ def check_r282at_b53_finite_law():
             if tok not in g:
                 problems.append("FiniteGuard lost a pin (missing %r)" % tok)
     ev = read_text(os.path.join(SOLUTION, "src", "OcsFFT.Core", "Signals", "ExpressionEvaluator.cs")).decode("utf-8-sig")
-    sc = ev.split("public static double[] SampleChannels")[1].split("\n        public ")[0]
-    if "lastGood" not in sc or "double.IsInfinity(v)" not in sc:
-        problems.append("the evaluator must hold every sample to the last good value (the source layer)")
+    overloads = ev.split("public static double[] SampleChannels")
+    if len(overloads) < 3:
+        problems.append("the evaluator must keep the legacy and explicit strict overloads")
+    else:
+        legacy = overloads[1].split("\n        public ")[0]
+        sc = overloads[2].split("\n        public ")[0]
+        # File Math can explicitly reject bad arithmetic. Every legacy/live
+        # caller must still use hold-last; check both the delegation and the
+        # actual finite fallback rather than mistaking the overload for a loss.
+        if "sampleRateHz, count, false)" not in legacy or not all(tok in sc for tok in
+            ("bool rejectNonFinite", "double.IsNaN(v)", "double.IsInfinity(v)",
+             "if (rejectNonFinite)", "v = lastGood;", "lastGood = v;")):
+            problems.append("the evaluator must hold live non-finite samples to the last good value; strict callers may refuse")
     sw = read_text(os.path.join(SOLUTION, "src", "OcsFFT.App", "Views", "OscilloscopeWindow.xaml.cs")).decode("utf-8-sig")
     td = sw.split("private double[] TransformDrain(int ch, double[] raw)")[1].split("\n        private ")[0]
     if "FiniteGuard.HoldLast" not in td or "_finiteSubstituted" not in td:
@@ -42735,7 +42745,7 @@ def check_mso_tap_integrity_contract():
             'MsoTapSnapshotGuard.TrySelect(slots, out analog, out refusal)')),
         "acquisition": (capture, (
             'if (onlyRefusal != null)', 'if (tapRefusal != null)',
-            'hasTap = TrySnapshotScopeTap(freshAsk, out freshTap, out freshFs, out freshTapRefusal);',
+            'hasTap = TrySnapshotScopeTap(freshAsk, out freshTap, out freshFs, out freshTapRefusal, freshStamp);',
             'tapAnalog = freshTap;', 'tapFs = freshFs;', 'if (freshTapRefusal != null)',
             'tapAnalog = null;', 'tapFs = 0.0;', 'Scope Tap snapshot failed:',
             'No new view was applied; any previous view remains.',
@@ -42759,7 +42769,7 @@ def check_mso_tap_integrity_contract():
     worker_start = capture.find('System.Threading.ThreadPool.QueueUserWorkItem(')
     worker = capture[worker_start:] if worker_start >= 0 else ""
     pins = ('catch (Exception ex)',
-        'hasTap = TrySnapshotScopeTap(freshAsk, out freshTap, out freshFs, out freshTapRefusal);',
+        'hasTap = TrySnapshotScopeTap(freshAsk, out freshTap, out freshFs, out freshTapRefusal, freshStamp);',
         'tapAnalog = freshTap;', 'tapFs = freshFs;', 'Dispatcher.BeginInvoke(',
         'if (freshTapRefusal != null)', 'if (words == null && !hasTap)')
     positions = [worker.find(pin) for pin in pins]
@@ -42935,7 +42945,7 @@ def check_mso_depth_integrity_contract():
             'MsoDepthPlanner.TryPlanTapSamples(depth, laRate, tapHdr.SampleRateHz,',
             'out tapAsk, out tapDepthCapped, out planRefusal)',
             'Scope Tap request capped at', 'Scope Tap history limited to',
-            'TrySnapshotScopeTap(tapAsk, out tapAnalog, out tapFs, out tapRefusal)')),
+            'TrySnapshotScopeTap(tapAsk, out tapAnalog, out tapFs, out tapRefusal, initialStamp)')),
         "file refusal": (opened, ('if (!TryParseDepth(fileFs, out depth)) return;',
             'MixedCapture candidate = MixedCapture.FromUnified(unified, depth, out note);',
             '_capture = candidate;')),
@@ -42962,7 +42972,7 @@ def check_mso_depth_integrity_contract():
         ("snapshot", snapshot, ('if (maxSamples <= 0)', 'if (!MsoDepthPlanner.IsPositiveFinite(header.SampleRateHz))',
                                 'Math.Min(maxSamples, ScopeTapChannel.RingCapacity)', 'ScopeTapHub.RentMsoScratch(c, snapshotCapacity)')),
         ("live", capture, ('if (hasAdvertisedTap)', 'MsoDepthPlanner.TryPlanTapSamples(',
-                          'TrySnapshotScopeTap(tapAsk, out tapAnalog, out tapFs, out tapRefusal)')),
+                          'TrySnapshotScopeTap(tapAsk, out tapAnalog, out tapFs, out tapRefusal, initialStamp)')),
         ("file", opened, ('if (!TryParseDepth(fileFs, out depth)) return;',
                           'MixedCapture candidate = MixedCapture.FromUnified(', '_capture = candidate;')),
     ):
@@ -43569,9 +43579,12 @@ def check_ac_power_file_assumptions_and_coverage():
         def ordered(body, *tokens):
             positions = [body.find(token) for token in tokens]
             return min(positions) >= 0 and positions == sorted(positions)
-        validate = extract(guard, "public static void ValidateCapture(")
+        legacy_validate = extract(guard, "public static void ValidateCapture(CaptureData capture)")
+        validate = extract(guard, "public static void ValidateCapture(CaptureData capture, CancellationToken cancellationToken)")
+        if "ValidateCapture(capture, CancellationToken.None)" not in legacy_validate:
+            problems.append("legacy capture validation must forward to the full guard")
         loss = validate.find("capture.GapsTotalMissing != 0")
-        if not (0 <= validate.find("WelchPsd.CheckedCaptureBoundaries(capture);") < loss
+        if not (0 <= validate.find("WelchPsd.CheckedCaptureBoundaries(capture, cancellationToken);") < loss
                 and ordered(validate[loss:], "capture.GapsTotalMissing != 0", "throw new ArgumentException")):
             problems.append("AC files must validate typed/raw provenance and refuse reported loss")
         parse = extract(guard, "public static double ParseOptionalPositive(")
@@ -43585,7 +43598,7 @@ def check_ac_power_file_assumptions_and_coverage():
             problems.append("original AC APIs must forward to the new overloads without cancellation")
         pair = extract(guard, """public static PowerMetrics AnalyzeAssumingAligned(CaptureData voltage, CaptureData current,
             string shuntText, bool alignmentAssumed, int maxOrder, CancellationToken cancellationToken)""")
-        if not ordered(pair, "if (!alignmentAssumed)", "ValidateCapture(voltage)", "ValidateCapture(current)",
+        if not ordered(pair, "if (!alignmentAssumed)", "ValidateCapture(voltage, cancellationToken)", "ValidateCapture(current, cancellationToken)",
                        "voltage.SampleRateHz != current.SampleRateHz", "ParseOptionalPositive(shuntText",
                        "PowerProfiler.FromShunt(", "PowerAnalysis.Analyze("):
             problems.append("paired AC analysis must require the assumption, metadata, exact rate and current shunt")
@@ -43616,7 +43629,7 @@ def check_ac_power_file_assumptions_and_coverage():
                 "ClearResult();", "AssumeAlignedCheck.IsChecked = false;", "_voltageCapture = capture;", "_currentCapture = capture;"):
             problems.append("a replacement must clear old output, reject stale publication and withdraw alignment acknowledgement")
         read_capture = extract(window, "private static CaptureData ReadPowerCapture(")
-        if not ordered(read_capture, "CaptureFile.LoadBounded(path, CaptureFile.MaxSamples, token)", "PowerCaptureGuard.ValidateCapture(capture)", "return capture;"):
+        if not ordered(read_capture, "CaptureFile.LoadBounded(path, CaptureFile.MaxSamples, token)", "PowerCaptureGuard.ValidateCapture(capture, token)", "return capture;"):
             problems.append("file loader must validate metadata after checksum-verifying bounded load")
         wrapper = extract(window, "private async void OnAnalyze(")
         if "await AnalyzeAcAsync();" not in wrapper:
@@ -43688,9 +43701,12 @@ def check_polyphase_file_safety_and_coverage():
         ui = text(src, "OcsFFT.App", "Views", "PolyPhaseAnalyzerWindow.xaml.cs")
         xaml_path = os.path.join(src, "OcsFFT.App", "Views", "PolyPhaseAnalyzerWindow.xaml")
         runner = text(ROOT, "tools", "PolyPhaseCaptureProbe", "Program.cs")
-        aligned = extract(guard, "public static void ValidateAlignedSet(")
+        legacy_aligned = extract(guard, "public static void ValidateAlignedSet(bool alignmentAssumed, params CaptureData[] captures)")
+        aligned = extract(guard, "public static void ValidateAlignedSet(bool alignmentAssumed, CancellationToken cancellationToken,")
+        if "ValidateAlignedSet(alignmentAssumed, CancellationToken.None, captures)" not in legacy_aligned:
+            problems.append("legacy full-set validation must forward to the complete guard")
         if not ordered(aligned, "if (!alignmentAssumed)", "captures.Length < 2",
-                       "foreach (CaptureData capture in captures) ValidateCapture(capture)",
+                       "foreach (CaptureData capture in captures) ValidateCapture(capture, cancellationToken)",
                        "captures[i].SampleRateHz != first.SampleRateHz",
                        "captures[i].Samples.Length != first.Samples.Length"):
             problems.append("the full capture set must require acknowledgement, validated metadata and exact rate/count")
@@ -43789,7 +43805,7 @@ def check_profiler_file_safety_and_coverage():
                 "RetireLoadJob();", "ClearResult();", "dialog.ShowDialog(this)") or not ordered(load_after,
                 "ReadProfilerCapture(path, token)", "if (_profilerClosed || !object.ReferenceEquals(_loadJob, job)) return;",
                 "ClearResult();", "_capture = capture;") or not ordered(read_file,
-                "CaptureFile.LoadBounded(path, CaptureFile.MaxSamples, token)", "PowerCaptureGuard.ValidateCapture(capture)", "return capture;"):
+                "CaptureFile.LoadBounded(path, CaptureFile.MaxSamples, token)", "PowerCaptureGuard.ValidateCapture(capture, token)", "return capture;"):
             problems.append("loading must clear stale results and verify the payload/ledger before replacement")
         analyze_event = extract(ui, "private async void OnAnalyze(")
         analyze_ui = extract(ui, "private async Task AnalyzeProfileAsync(")
@@ -43799,7 +43815,7 @@ def check_profiler_file_safety_and_coverage():
                 "ComputeProfilerResult(capture, bands, volts, shuntText, token)",
                 "if (_profilerClosed || !object.ReferenceEquals(_analysisJob, job)) return;", "RenderProfile(result, work.Item2);",
                 "_profile = result;", "CONDITIONAL", "not verified", "does not prove continuity", "catch (Exception ex)") or not ordered(compute,
-                "PowerCaptureGuard.ValidateCapture(capture)", "PowerCaptureGuard.ParseOptionalPositive(shuntText",
+                "PowerCaptureGuard.ValidateCapture(capture, token)", "PowerCaptureGuard.ParseOptionalPositive(shuntText",
                 "PowerProfiler.FromShunt(", "PowerProfiler.Analyze(", "PowerProfileTraceBuilder.Prepare(", "return Tuple.Create(result, trace);"):
             problems.append("analysis must revalidate, use current shunt, commit after render and name assumptions")
         catch = analyze_ui[analyze_ui.find("catch (Exception ex)"):]
@@ -43977,12 +43993,13 @@ def check_switching_window_safety_and_coverage():
             CaptureData voltage, CaptureData current, string shuntText,
             bool alignmentAssumed, SwitchingSampleWindow onWindow,
             SwitchingSampleWindow offWindow, double? assumedFrequencyHz, CancellationToken cancellationToken)""")
-        if not ordered(captures, "PowerCaptureGuard.ValidateAlignedSet(alignmentAssumed, voltage, current)",
+        if not ordered(captures, "PowerCaptureGuard.ValidateAlignedSet(alignmentAssumed, cancellationToken, voltage, current)",
                        "PowerCaptureGuard.ParseOptionalPositive(shuntText", "AnalyzeChecked(",
                        "voltage.Interrupted || current.Interrupted", "voltage.Provenance == null || current.Provenance == null"):
             problems.append("capture analysis must validate the entire paired set and carry interruption/provenance")
-        pair = extract(core, "private static SwitchingPairResult AnalyzeChecked(")
+        pair = extract(core, "internal static SwitchingPairResult AnalyzeChecked(")
         if not ordered(pair, "ValidatePair(", "ValidateWindow(onWindow", "ValidateWindow(offWindow",
+                       "ValidateShiftedWindow(onWindow", "ValidateShiftedWindow(offWindow",
                        "onWindow.FirstIndex < offWindow.LastIndex", "offWindow.FirstIndex < onWindow.LastIndex",
                        "throw new ArgumentException", "assumedFrequencyHz.HasValue", "IntegrateChecked(",
                        "PowerProfiler.CheckedSum(", "PowerProfiler.CheckedProduct("):
@@ -45009,6 +45026,34 @@ def check_mso_live_retry_guard_probes():
 
 
 CHECKS.append(("MSO live retry structural mutation probes", check_mso_live_retry_guard_probes))
+
+
+def check_unified_round_contract():
+    probe = os.path.join(ROOT, "tools", "UnifiedRoundProbe", "check_contract.py")
+    try:
+        result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        return ["unified MSO/Zoom/Power contract could not run: %s" % ex]
+    if result.returncode != 0 or "Unified round static contract PASS" not in result.stdout:
+        return ["unified MSO/Zoom/Power contract failed: " + (result.stdout + result.stderr)[-2000:]]
+    return []
+
+
+CHECKS.append(("Unified MSO, File Zoom and Power contract (static only)", check_unified_round_contract))
+
+
+def check_unified_round_guards():
+    probe = os.path.join(ROOT, "tools", "UnifiedRoundProbe", "test_static_guards.py")
+    try:
+        result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        return ["unified structural mutation probes could not run: %s" % ex]
+    if result.returncode != 0 or "UNIFIED STATIC GUARDS: 41/41 detected; 0 invalid." not in result.stdout:
+        return ["unified structural mutation probes failed: " + (result.stdout + result.stderr)[-2000:]]
+    return []
+
+
+CHECKS.append(("Unified MSO, File Zoom and Power structural mutation probes", check_unified_round_guards))
 
 
 def main():

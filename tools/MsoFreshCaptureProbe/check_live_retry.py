@@ -31,7 +31,7 @@ def generated_source():
     retry = extract.extract_method(window, "private static bool TryRetryLiveScopeTap(")
     # Force transitions after a valid second snapshot but before the retry's
     # final identity checks; production itself has no such test hook.
-    after = "            bool success = TrySnapshotScopeTap(maxSamples, out analog, out sampleRateHz, out refusal);"
+    after = "            bool success = TrySnapshotScopeTap(maxSamples, out analog, out sampleRateHz, out refusal, stamp);"
     if retry.count(after) != 1:
         raise ValueError("expected exactly one second-snapshot boundary")
     retry = retry.replace(after, after + "\n            AfterRetrySnapshot();", 1)

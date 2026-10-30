@@ -194,7 +194,8 @@ namespace FileTriggerProbe
         internal bool _refSparseProtected; internal int _refSparseHiddenBuckets, _refSparseEdgeBreakBuckets;
         internal int[] _refSeams;
         internal string _refTriggerNote;
-        internal string _fileTraceNote, _zoomTraceNote, _refDisplayNote;
+        internal string _fileTraceNote, _zoomTraceNote, _mathTraceNote, _refDisplayNote;
+        internal double[] _zoomScratch;
         internal double _refFs;
         internal string _refName;
         internal int _refReadGeneration;

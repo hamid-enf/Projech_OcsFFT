@@ -90,7 +90,7 @@ def check(source):
              'load error and owning-source cleanup must be identity guarded')
         read = extract(ui, 'private static CaptureData ReadProfilerCapture(')
         need(ordered(read, 'token.ThrowIfCancellationRequested();', 'CaptureFile.LoadBounded(path, CaptureFile.MaxSamples, token)',
-             'token.ThrowIfCancellationRequested();', 'PowerCaptureGuard.ValidateCapture(capture);',
+             'token.ThrowIfCancellationRequested();', 'PowerCaptureGuard.ValidateCapture(capture, token);',
              'token.ThrowIfCancellationRequested();', 'return capture;'), 'bounded checksum read and ledger validation need token checkpoints')
         need('await AnalyzeProfileAsync();' in extract(ui, 'private async void OnAnalyze('), 'analyze event must await its task')
         analysis = extract(ui, 'private async Task AnalyzeProfileAsync(')
@@ -118,7 +118,7 @@ def check(source):
              'ClearResult();', 'INVALID', 'finally', 'if (object.ReferenceEquals(_analysisJob, job)) _analysisJob = null;', 'job.Dispose();'),
              'render/worker errors must clear only current output and source cleanup must be owned')
         compute = extract(ui, 'private static Tuple<PowerProfile, PowerProfileTrace> ComputeProfilerResult(')
-        need(ordered(compute, 'token.ThrowIfCancellationRequested();', 'PowerCaptureGuard.ValidateCapture(capture);',
+        need(ordered(compute, 'token.ThrowIfCancellationRequested();', 'PowerCaptureGuard.ValidateCapture(capture, token);',
              'token.ThrowIfCancellationRequested();', 'PowerCaptureGuard.ParseOptionalPositive(shuntText',
              'PowerProfiler.FromShunt(capture.Samples, shunt, token)',
              'PowerProfiler.Analyze(amps, capture.SampleRateHz, bands, volts, token)',

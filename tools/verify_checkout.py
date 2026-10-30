@@ -148,7 +148,7 @@ MARKERS = [
      "Scope Tap channel snapshot lengths differ", None),
     ("CAP-M5", "MSO refreshes the tap after the board attempt",
      "OcsFFT_Solution/src/OcsFFT.App/Views/MixedSignalWindow.xaml.cs",
-     "hasTap = TrySnapshotScopeTap(freshAsk, out freshTap, out freshFs, out freshTapRefusal);", None),
+     "hasTap = TrySnapshotScopeTap(freshAsk, out freshTap, out freshFs, out freshTapRefusal", None),
     ("CAP-M5", "the focused MSO tap checks are registered",
      "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTest.cs",
      "MsoTapIntegrityTests.Run", None),

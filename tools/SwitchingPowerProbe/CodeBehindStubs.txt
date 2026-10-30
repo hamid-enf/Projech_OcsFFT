@@ -57,7 +57,11 @@ namespace Enf.OcsFFT.App.Views
         private readonly System.Windows.Controls.TextBox ShuntBox = new System.Windows.Controls.TextBox(),
             ThdLimitBox = new System.Windows.Controls.TextBox(), SwitchOnFirstBox = new System.Windows.Controls.TextBox(),
             SwitchOnLastBox = new System.Windows.Controls.TextBox(), SwitchOffFirstBox = new System.Windows.Controls.TextBox(),
-            SwitchOffLastBox = new System.Windows.Controls.TextBox(), SwitchFrequencyBox = new System.Windows.Controls.TextBox();
+            SwitchOffLastBox = new System.Windows.Controls.TextBox(), SwitchFrequencyBox = new System.Windows.Controls.TextBox(),
+            SwitchDeskewBox = new System.Windows.Controls.TextBox(), AutoOnFirstBox = new System.Windows.Controls.TextBox(),
+            AutoOnLastBox = new System.Windows.Controls.TextBox(), AutoOffFirstBox = new System.Windows.Controls.TextBox(),
+            AutoOffLastBox = new System.Windows.Controls.TextBox(), AutoVoltageThresholdBox = new System.Windows.Controls.TextBox(),
+            AutoCurrentThresholdBox = new System.Windows.Controls.TextBox();
         private readonly System.Windows.Controls.CheckBox AssumeAlignedCheck = new System.Windows.Controls.CheckBox();
         private readonly System.Windows.Controls.ComboBox LimitCombo = new System.Windows.Controls.ComboBox();
         private readonly System.Windows.Controls.Canvas PhasorCanvas = new System.Windows.Controls.Canvas();

@@ -66,7 +66,7 @@ def check(s, verify_generated=True):
         identity = ('!object.ReferenceEquals(plannedHeader, ScopeTapHub.Current)',
                     'plannedEpoch != ScopeTapHub.MsoSubscriptionEpoch',
                     'plannedBoundaryEpoch != ScopeTapHub.MsoBoundaryEpoch')
-        call = 'TrySnapshotScopeTap(maxSamples, out analog, out sampleRateHz, out refusal)'
+        call = 'TrySnapshotScopeTap(maxSamples, out analog, out sampleRateHz, out refusal, stamp)'
         need(ordered(retry, *identity, call, *identity, 'return success;'),
              "header, subscriber and boundary epochs must bracket the entire additional strict snapshot")
         need(all(retry.count(pin) == 2 for pin in identity) and retry.count(call) == 1,
@@ -100,24 +100,24 @@ def check(s, verify_generated=True):
         only = code(extract(capture, 'if (mode == 1)'))
         need(ordered(only, 'long onlyTapEpoch = isLiveTick ? ScopeTapHub.MsoSubscriptionEpoch : 0L;',
                      'long onlyBoundaryEpoch = isLiveTick ? ScopeTapHub.MsoBoundaryEpoch : 0L;',
-                     'TrySnapshotScopeTap(tapDepth, out onlyTap, out onlyFs, out onlyRefusal)',
+                     'TrySnapshotScopeTap(tapDepth, out onlyTap, out onlyFs, out onlyRefusal, onlyStamp)',
                      'isLiveTick && TryRetryLiveScopeTap(tapDepth, tapHdr, onlyTapEpoch,',
-                     'onlyBoundaryEpoch, ref onlyTap, ref onlyFs, ref onlyRefusal)',
+                     'onlyBoundaryEpoch, ref onlyTap, ref onlyFs, ref onlyRefusal, onlyStamp)',
                      'if (!object.ReferenceEquals(tapHdr, ScopeTapHub.Current))', '_capture = candidate;'),
              "scope-only retry must be live-only, keep original identities and precede publication")
         need(ordered(capture, 'long initialTapEpoch = isLiveTick ? ScopeTapHub.MsoSubscriptionEpoch : 0L;',
                      'long initialBoundaryEpoch = isLiveTick ? ScopeTapHub.MsoBoundaryEpoch : 0L;',
-                     'bool hasTap = TrySnapshotScopeTap(tapAsk, out tapAnalog, out tapFs, out tapRefusal);',
+                     'bool hasTap = TrySnapshotScopeTap(tapAsk, out tapAnalog, out tapFs, out tapRefusal, initialStamp);',
                      'if (!hasTap && isLiveTick)', 'TryRetryLiveScopeTap(tapAsk, tapHdr, initialTapEpoch,',
-                     'initialBoundaryEpoch, ref tapAnalog, ref tapFs, ref tapRefusal)',
+                     'initialBoundaryEpoch, ref tapAnalog, ref tapFs, ref tapRefusal, initialStamp)',
                      'if (!object.ReferenceEquals(tapHdr, ScopeTapHub.Current))'),
              "initial mixed retry must be live-only and keep original identities")
         need(ordered(capture, 'ScopeTapRunHeader freshHeader = ScopeTapHub.Current;',
                      'long freshTapEpoch = isLiveTick ? ScopeTapHub.MsoSubscriptionEpoch : 0L;',
                      'long freshBoundaryEpoch = isLiveTick ? ScopeTapHub.MsoBoundaryEpoch : 0L;',
-                     'hasTap = TrySnapshotScopeTap(freshAsk, out freshTap, out freshFs, out freshTapRefusal);',
+                     'hasTap = TrySnapshotScopeTap(freshAsk, out freshTap, out freshFs, out freshTapRefusal, freshStamp);',
                      'if (!hasTap && isLiveTick)', 'TryRetryLiveScopeTap(freshAsk, freshHeader, freshTapEpoch,',
-                     'freshBoundaryEpoch, ref freshTap, ref freshFs, ref freshTapRefusal)',
+                     'freshBoundaryEpoch, ref freshTap, ref freshFs, ref freshTapRefusal, freshStamp)',
                      'if (!object.ReferenceEquals(freshHeader, ScopeTapHub.Current))'),
              "fresh mixed retry must be live-only and keep fresh identities")
         need(capture.count('TryRetryLiveScopeTap(') == 3,

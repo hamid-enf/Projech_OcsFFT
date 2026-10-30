@@ -324,7 +324,7 @@ private static CaptureData ReadProfilerCapture(string path, CancellationToken to
             CaptureData capture = CaptureFile.LoadBounded(path, CaptureFile.MaxSamples, token);
             if (_afterReadCore != null) _afterReadCore(token);
             token.ThrowIfCancellationRequested();
-            PowerCaptureGuard.ValidateCapture(capture);
+            PowerCaptureGuard.ValidateCapture(capture, token);
             token.ThrowIfCancellationRequested();
             return capture;
         }
@@ -418,7 +418,7 @@ private static Tuple<PowerProfile, PowerProfileTrace> ComputeProfilerResult(
             CaptureData capture, PowerBand[] bands, double volts, string shuntText, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
-            PowerCaptureGuard.ValidateCapture(capture);
+            PowerCaptureGuard.ValidateCapture(capture, token);
             token.ThrowIfCancellationRequested();
             double shunt = PowerCaptureGuard.ParseOptionalPositive(shuntText, "Shunt resistance");
             if (_beforeShuntCore != null) _beforeShuntCore(token);

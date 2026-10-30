@@ -53,11 +53,15 @@ internal static class SnapshotCoherenceChecks
     }
 
 private static bool TrySnapshotScopeTap(int maxSamples, out double[][] analog, out double sampleRateHz,
-            out string refusal)
+            out string refusal, MsoSnapshotStamp stamp = null)
         {
             analog = null;
             sampleRateHz = 0.0;
             refusal = null;
+            bool published = false, threw = false;
+            MsoSnapshotTelemetry.Begin();
+            try
+            {
             if (maxSamples <= 0)
             {
                 refusal = "Scope Tap snapshot depth must be positive.";
@@ -86,7 +90,6 @@ private static bool TrySnapshotScopeTap(int maxSamples, out double[][] analog, o
             int snapshotCapacity = Math.Min(maxSamples, ScopeTapChannel.RingCapacity);
             var buffers = new double[chLimit][];
             var counts = new int[chLimit];
-            bool published = false;
             try
             {
                 // Take any discarded scratch before copying starts. Missing
@@ -213,6 +216,7 @@ private static bool TrySnapshotScopeTap(int maxSamples, out double[][] analog, o
                     return false;
                 }
                 sampleRateHz = header.SampleRateHz;
+                if (stamp != null) stamp.Set(header.RunId, firstEnd, header.Running);
                 // Full-size rows are the returned owned data, not scratch any
                 // longer. Partial rows were copied into independent arrays.
                 for (int i = 0; i < chLimit; i++)
@@ -227,6 +231,9 @@ private static bool TrySnapshotScopeTap(int maxSamples, out double[][] analog, o
                 for (int i = 0; i < chLimit; i++)
                     ScopeTapHub.ReturnMsoScratch(i, buffers[i]);
             }
+            }
+            catch { threw = true; throw; }
+            finally { MsoSnapshotTelemetry.Complete(published && !threw, refusal, threw); }
         }
 
     // Coordinate real producer and reader threads at the channel boundary.

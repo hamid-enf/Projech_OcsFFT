@@ -20,11 +20,15 @@ internal static class LiveRetryBenchMethods
     }
 
 private static bool TrySnapshotScopeTap(int maxSamples, out double[][] analog, out double sampleRateHz,
-            out string refusal)
+            out string refusal, MsoSnapshotStamp stamp = null)
         {
             analog = null;
             sampleRateHz = 0.0;
             refusal = null;
+            bool published = false, threw = false;
+            MsoSnapshotTelemetry.Begin();
+            try
+            {
             if (maxSamples <= 0)
             {
                 refusal = "Scope Tap snapshot depth must be positive.";
@@ -53,7 +57,6 @@ private static bool TrySnapshotScopeTap(int maxSamples, out double[][] analog, o
             int snapshotCapacity = Math.Min(maxSamples, ScopeTapChannel.RingCapacity);
             var buffers = new double[chLimit][];
             var counts = new int[chLimit];
-            bool published = false;
             try
             {
                 // Take any discarded scratch before copying starts. Missing
@@ -176,6 +179,7 @@ private static bool TrySnapshotScopeTap(int maxSamples, out double[][] analog, o
                     return false;
                 }
                 sampleRateHz = header.SampleRateHz;
+                if (stamp != null) stamp.Set(header.RunId, firstEnd, header.Running);
                 // Full-size rows are the returned owned data, not scratch any
                 // longer. Partial rows were copied into independent arrays.
                 for (int i = 0; i < chLimit; i++)
@@ -190,10 +194,14 @@ private static bool TrySnapshotScopeTap(int maxSamples, out double[][] analog, o
                 for (int i = 0; i < chLimit; i++)
                     ScopeTapHub.ReturnMsoScratch(i, buffers[i]);
             }
+            }
+            catch { threw = true; throw; }
+            finally { MsoSnapshotTelemetry.Complete(published && !threw, refusal, threw); }
         }
 
 private static bool TryRetryLiveScopeTap(int maxSamples, ScopeTapRunHeader plannedHeader, long plannedEpoch,
-            long plannedBoundaryEpoch, ref double[][] analog, ref double sampleRateHz, ref string refusal)
+            long plannedBoundaryEpoch, ref double[][] analog, ref double sampleRateHz, ref string refusal,
+            MsoSnapshotStamp stamp = null)
         {
             if (plannedHeader == null || !string.Equals(plannedHeader.Mode, "rolling", StringComparison.Ordinal)
                 || maxSamples <= 0 || maxSamples > ScopeTapHub.MaxRetainedMsoScratchSamples
@@ -218,7 +226,7 @@ private static bool TryRetryLiveScopeTap(int maxSamples, ScopeTapRunHeader plann
                 refusal = "Scope Tap gap, clear, or observed feed state changed between snapshot attempts; wait and retry.";
                 return false;
             }
-            bool success = TrySnapshotScopeTap(maxSamples, out analog, out sampleRateHz, out refusal);
+            bool success = TrySnapshotScopeTap(maxSamples, out analog, out sampleRateHz, out refusal, stamp);
             // A second attempt is allowed to publish only under the same
             // header and subscriber epoch as the first, including after trim.
             if (!object.ReferenceEquals(plannedHeader, ScopeTapHub.Current))

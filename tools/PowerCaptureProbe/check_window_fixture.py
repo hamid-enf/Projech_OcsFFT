@@ -16,9 +16,11 @@ SIGNATURES = (
     "private void OnCancelLoad(", "private void RetireLoadJob(", "private async void OnAnalyze(",
     "private async Task AnalyzeAcAsync(", "private void OnCancelAnalysis(",
     "private void RetireAnalysisJob(", "private void OnAnalysisInputChanged(", "private async void OnSwitchingAnalyze(",
-    "private async Task AnalyzeSwitchingAsync(", "private void OnCancelSwitching(",
+    "private async Task AnalyzeSwitchingAsync(", "private async void OnAutoSwitchingAnalyze(",
+    "private async Task AnalyzeAutoSwitchingAsync(", "private void OnCancelSwitching(",
     "private void OnPowerAnalyzerClosed(", "private void RetireSwitchingJob(",
-    "private static int ParseSampleIndex(", "private static string FormatSwitchingValue(",
+    "private static int ParseSampleIndex(", "private static int ParseSampleOffset(",
+    "private static double ParseFiniteThreshold(", "private static string FormatSwitchingValue(",
     "private void OnSwitchingInputChanged(", "private void ClearSwitchingResult(",
     "private void ClearResult(", "private void ClearAnalysisResult(",
     "private void RenderMetrics(", "private void FillHarmonics(",
@@ -56,6 +58,17 @@ def generated_source():
            """                        SwitchingWorkerOverride probe = _switchingWorkerOverride;
                         if (probe != null) return probe(voltage, current, shuntText, alignmentAssumed,
                             on, off, frequency, cancellationToken);
+""")
+    inject("private async Task AnalyzeAutoSwitchingAsync(",
+           "                    _powerWorkGate.Wait(token);",
+           """                    Action<CancellationToken> beforeAutoWait = _beforeAutoWait;
+                    if (beforeAutoWait != null) beforeAutoWait(token);
+""",
+           """                        token.ThrowIfCancellationRequested();
+                        return SwitchingEventDetection.DetectAndAnalyzeCapturesAssumingAligned(""",
+           """                        AutoSwitchingWorkerOverride autoProbe = _autoSwitchingWorkerOverride;
+                        if (autoProbe != null) return autoProbe(voltage, current, shuntText, alignmentAssumed,
+                            onSearch, offSearch, vThreshold, iThreshold, currentOffset, frequency, token);
 """)
     inject("private async Task AnalyzeAcAsync(",
            "                    _powerWorkGate.Wait(cancellationToken);",

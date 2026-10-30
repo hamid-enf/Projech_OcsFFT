@@ -25,17 +25,17 @@ def main():
     retire = "private void RetireSwitchingJob("
     close = "private void OnPowerAnalyzerClosed("
     loop = "private static SwitchingWindowResult IntegrateChecked("
-    pair = "private static SwitchingPairResult AnalyzeChecked("
+    pair = "internal static SwitchingPairResult AnalyzeChecked("
     capture = """public static SwitchingPairResult AnalyzeCapturesAssumingAligned(
             CaptureData voltage, CaptureData current, string shuntText,
             bool alignmentAssumed, SwitchingSampleWindow onWindow,
             SwitchingSampleWindow offWindow, double? assumedFrequencyHz, CancellationToken cancellationToken)"""
     cases = [
         ("old API forwards none", "core", "CancellationToken.None", "CancellationToken.Default", "public static SwitchingWindowResult IntegrateWindow(", False),
-        ("whole capture validation", "core", "PowerCaptureGuard.ValidateAlignedSet(alignmentAssumed, voltage, current)", "SkipGuard()", capture, False),
+        ("whole capture validation", "core", "PowerCaptureGuard.ValidateAlignedSet(alignmentAssumed, cancellationToken, voltage, current)", "SkipGuard()", capture, False),
         ("after validation checkpoint", "core", "cancellationToken.ThrowIfCancellationRequested()", "SkipCancel()", capture, True),
         ("capture token propagation", "core", "voltage.Provenance == null || current.Provenance == null, cancellationToken)", "voltage.Provenance == null || current.Provenance == null, CancellationToken.None)", capture, False),
-        ("paired token propagation", "core", "onWindow, shunt, cancellationToken)", "onWindow, shunt, CancellationToken.None)", pair, False),
+        ("paired token propagation", "core", "onWindow, shunt, cancellationToken, currentOffsetSamples)", "onWindow, shunt, CancellationToken.None, currentOffsetSamples)", pair, False),
         ("paired checkpoints", "core", "cancellationToken.ThrowIfCancellationRequested()", "SkipCancel()", pair, True),
         ("periodic checkpoint", "core", "((i - window.FirstIndex) & 4095) == 0", "false", loop, False),
         ("entry and final checkpoints", "core", "cancellationToken.ThrowIfCancellationRequested()", "SkipCancel()", loop, True),

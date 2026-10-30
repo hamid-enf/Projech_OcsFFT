@@ -58,6 +58,14 @@ namespace Enf.OcsFFT.Core.Signals
         public static double[] Evaluate(string expression, Dictionary<string, double[]> channels,
             double sampleRateHz)
         {
+            return Evaluate(expression, channels, sampleRateHz, false);
+        }
+
+        /// <summary>Reject non-finite evaluated samples when requested. The
+        /// existing overload retains its hold-last display behavior.</summary>
+        public static double[] Evaluate(string expression, Dictionary<string, double[]> channels,
+            double sampleRateHz, bool rejectNonFinite)
+        {
             if (expression == null) throw new FormatException("Expression is null.");
             if (channels == null || channels.Count == 0)
             {
@@ -129,7 +137,7 @@ namespace Enf.OcsFFT.Core.Signals
                 }
             }
             return ExpressionEvaluator.SampleChannels(expanded, names.ToArray(),
-                rows.ToArray(), sampleRateHz, length);
+                rows.ToArray(), sampleRateHz, length, rejectNonFinite);
         }
 
         /// <summary>R255-a (the math continuity law): evaluate over the

@@ -5,11 +5,15 @@ using Enf.OcsFFT.Core.Signals;
 internal static partial class SnapshotBenchMethods
 {
 internal static bool Current(int maxSamples, out double[][] analog, out double sampleRateHz,
-            out string refusal)
+            out string refusal, MsoSnapshotStamp stamp = null)
         {
             analog = null;
             sampleRateHz = 0.0;
             refusal = null;
+            bool published = false, threw = false;
+            MsoSnapshotTelemetry.Begin();
+            try
+            {
             if (maxSamples <= 0)
             {
                 refusal = "Scope Tap snapshot depth must be positive.";
@@ -38,7 +42,6 @@ internal static bool Current(int maxSamples, out double[][] analog, out double s
             int snapshotCapacity = Math.Min(maxSamples, ScopeTapChannel.RingCapacity);
             var buffers = new double[chLimit][];
             var counts = new int[chLimit];
-            bool published = false;
             try
             {
                 // Take any discarded scratch before copying starts. Missing
@@ -161,6 +164,7 @@ internal static bool Current(int maxSamples, out double[][] analog, out double s
                     return false;
                 }
                 sampleRateHz = header.SampleRateHz;
+                if (stamp != null) stamp.Set(header.RunId, firstEnd, header.Running);
                 // Full-size rows are the returned owned data, not scratch any
                 // longer. Partial rows were copied into independent arrays.
                 for (int i = 0; i < chLimit; i++)
@@ -175,5 +179,8 @@ internal static bool Current(int maxSamples, out double[][] analog, out double s
                 for (int i = 0; i < chLimit; i++)
                     ScopeTapHub.ReturnMsoScratch(i, buffers[i]);
             }
+            }
+            catch { threw = true; throw; }
+            finally { MsoSnapshotTelemetry.Complete(published && !threw, refusal, threw); }
         }
 }

@@ -90,8 +90,8 @@ def check(source):
              "shunt conversion needs entry, periodic and pre-publication checkpoints")
         pair = extract(guard, """public static PowerMetrics AnalyzeAssumingAligned(CaptureData voltage, CaptureData current,
             string shuntText, bool alignmentAssumed, int maxOrder, CancellationToken cancellationToken)""")
-        need(ordered(pair, "cancellationToken.ThrowIfCancellationRequested()", "if (!alignmentAssumed)", "ValidateCapture(voltage);",
-                     "cancellationToken.ThrowIfCancellationRequested()", "ValidateCapture(current);", "cancellationToken.ThrowIfCancellationRequested()",
+        need(ordered(pair, "cancellationToken.ThrowIfCancellationRequested()", "if (!alignmentAssumed)", "ValidateCapture(voltage, cancellationToken);",
+                     "cancellationToken.ThrowIfCancellationRequested()", "ValidateCapture(current, cancellationToken);", "cancellationToken.ThrowIfCancellationRequested()",
                      "ParseOptionalPositive(shuntText", "PowerProfiler.FromShunt(current.Samples, shunt, cancellationToken)",
                      "cancellationToken.ThrowIfCancellationRequested()", "PowerAnalysis.Analyze(voltage.Samples, amps, voltage.SampleRateHz, maxOrder, cancellationToken)"),
              "file boundary must check between ledger validations and pass the same token to shunt/AC")

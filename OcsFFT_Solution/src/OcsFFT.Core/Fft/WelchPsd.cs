@@ -227,12 +227,20 @@ namespace Enf.OcsFFT.Core.Fft
         /// provenance are assumed raw, not proven raw; callers must say so.</summary>
         public static int[] CheckedCaptureBoundaries(CaptureData capture)
         {
+            return CheckedCaptureBoundaries(capture, CancellationToken.None);
+        }
+
+        // Checks at bounded entry intervals; copying a list/array and arbitrary
+        // caller-provided collection code cannot be interrupted mid-operation.
+        public static int[] CheckedCaptureBoundaries(CaptureData capture, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
             if (capture == null) throw new ArgumentNullException("capture");
             if (capture.Samples == null) throw new ArgumentNullException("capture.Samples");
             NumericGuard.PositiveFinite(capture.SampleRateHz, "capture.SampleRateHz");
             if (capture.Recovered) throw new ArgumentException("The recovered capture payload was not checksum-verified.", "capture");
             if (capture.GapsTruncated) throw new ArgumentException("The gap ledger is truncated; complete frame continuity cannot be established.", "capture");
-            ValidateRawGapLedger(capture);
+            ValidateRawGapLedger(capture, cancellationToken);
             if (capture.Provenance != null)
             {
                 AcquisitionProvenance provenance = capture.Provenance;
@@ -251,6 +259,7 @@ namespace Enf.OcsFFT.Core.Fft
             long previous = -1, total = 0;
             for (int i = 0; i < gaps.Length; i++)
             {
+                if ((i & 255) == 0) cancellationToken.ThrowIfCancellationRequested();
                 CaptureGap gap = gaps[i];
                 if (gap == null || gap.Index < previous || gap.Index < 0 || gap.Index > capture.Samples.Length || gap.Missing <= 0)
                     throw new ArgumentException("The capture gap ledger is invalid.", "capture");
@@ -260,6 +269,7 @@ namespace Enf.OcsFFT.Core.Fft
                     boundaries.Add((int)gap.Index);
                 previous = gap.Index;
             }
+            cancellationToken.ThrowIfCancellationRequested();
             if (total != capture.GapsTotalMissing)
                 throw new ArgumentException("The capture gap total does not match its ledger.", "capture");
             return boundaries.ToArray();
@@ -280,15 +290,16 @@ namespace Enf.OcsFFT.Core.Fft
         // than Load. A raw ledger and typed fields must describe the SAME
         // capture; a bridge that retained only the raw metadata must not
         // turn a known seam into a continuous PSD frame.
-        private static void ValidateRawGapLedger(CaptureData capture)
+        private static void ValidateRawGapLedger(CaptureData capture, CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             Dictionary<string, object> source = capture.SourceParams;
             if (source == null || (!source.ContainsKey("gaps") && !source.ContainsKey("gaps_total_missing")
                 && !source.ContainsKey("gaps_truncated"))) return;
             long total;
             bool truncated;
             CaptureGap[] raw;
-            try { raw = CaptureFile.ParseGaps(source, capture.Samples.Length, out total, out truncated); }
+            try { raw = CaptureFile.ParseGaps(source, capture.Samples.Length, out total, out truncated, cancellationToken); }
             catch (InvalidDataException ex)
             {
                 throw new ArgumentException("The raw capture gap metadata is invalid: " + ex.Message, "capture", ex);
@@ -297,7 +308,11 @@ namespace Enf.OcsFFT.Core.Fft
             CaptureGap[] typed = capture.Gaps ?? new CaptureGap[0];
             bool same = total == capture.GapsTotalMissing && raw.Length == typed.Length;
             for (int i = 0; same && i < raw.Length; i++)
+            {
+                if ((i & 255) == 0) cancellationToken.ThrowIfCancellationRequested();
                 same = typed[i] != null && raw[i].Index == typed[i].Index && raw[i].Missing == typed[i].Missing;
+            }
+            cancellationToken.ThrowIfCancellationRequested();
             if (!same) throw new ArgumentException("The raw and typed capture gap ledgers disagree.", "capture");
         }
 

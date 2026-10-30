@@ -122,6 +122,10 @@
                 <TextBlock x:Name="StatusText" Margin="2,3,0,0" FontSize="11" TextWrapping="Wrap"
                            Foreground="{DynamicResource Brush.TextDim}"
                            Text="Ready — Left-drag = 2D Pan (Time + Vertical) · Right-drag = 2D Zoom In/Out · Wheel = Zoom · Shift+Drag = Box Zoom · Double-Click = Fit." />
+                <TextBlock x:Name="MsoFreshnessText" Margin="2,3,0,0" FontSize="10.5" TextWrapping="Wrap"
+                           Foreground="#FFFFC96B" Text="Live stopped; no successfully applied view yet." />
+                <TextBlock x:Name="MsoSnapshotTelemetryText" Margin="2,2,0,0" FontSize="10" TextWrapping="Wrap"
+                           Foreground="{DynamicResource Brush.TextDim}" Text="Scope Tap attempts: no observations yet." />
             </StackPanel>
         </Border>
 

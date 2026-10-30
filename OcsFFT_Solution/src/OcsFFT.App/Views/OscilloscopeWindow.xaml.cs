@@ -1032,6 +1032,7 @@ namespace Enf.OcsFFT.App.Views
         private int[] _refSeams;      // validated retained indices for a full-rate ref; null for sparse/no ref
         private string _fileTraceNote; // current file trace's display limits/refusal
         private string _zoomTraceNote; // current file Zoom selection and display limits/refusal
+        private string _mathTraceNote; // current file Math guard, independent of transient status
         private string _refDisplayNote; // current reference trace's display limits/refusal
         private string _refTriggerNote;  // current reference alignment refusal, if any
         // R104 (E1.3/E1.4 UI): the math channel + the gated statistics panel.
@@ -3071,6 +3072,9 @@ namespace Enf.OcsFFT.App.Views
             {
                 _fileZoomPyramid.Retire();
                 if (ScopeZoomChart != null) ScopeZoomChart.ClearAll();
+                // Zoom is hidden: its direct-view copy no longer needs to
+                // keep a potentially 2M-sample array alive in this window.
+                _zoomScratch = null;
                 _zoomTraceNote = null;
                 UpdateTraceNotices();
             }
@@ -3473,6 +3477,9 @@ namespace Enf.OcsFFT.App.Views
                 }
                 Array.Resize(ref x, points); Array.Resize(ref y, points);
                 ScopeZoomChart.SetCaptureSparseData(0, x, y);
+                // The ready pyramid replaces the direct-copy fallback. The
+                // chart owns its sparse data; the old direct copy is idle.
+                _zoomScratch = null;
                 _zoomTraceNote = "File Zoom: pyramid preview (display only; no uniform cursor/overview mirror); "
                     + hidden.ToString(CultureInfo.InvariantCulture) + " coarse bucket(s) hidden; "
                     + edge.ToString(CultureInfo.InvariantCulture) + " edge break(s); "
@@ -3494,6 +3501,7 @@ namespace Enf.OcsFFT.App.Views
         {
             _fileZoomPyramid.Retire();
             ScopeZoomChart.ClearAll();
+            _zoomScratch = null;
             _zoomTraceNote = "File Zoom unavailable: " + reason;
             UpdateTraceNotices();
         }
@@ -10532,6 +10540,8 @@ namespace Enf.OcsFFT.App.Views
                 text += (text.Length == 0 ? "" : "  ·  ") + _refDisplayNote;
             if (_zoomOn && _zoomTraceNote != null)
                 text += (text.Length == 0 ? "" : "  ·  ") + _zoomTraceNote;
+            if (_mathTraceNote != null)
+                text += (text.Length == 0 ? "" : "  ·  ") + _mathTraceNote;
             CaptureTraceHint.Text = text;
             CaptureTraceHint.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         }
@@ -10551,6 +10561,7 @@ namespace Enf.OcsFFT.App.Views
                 SetFileMeasurementWindow(null, -1);
                 _fileTraceNote = null;
                 _zoomTraceNote = null;
+                _mathTraceNote = null;
                 _refDisplayNote = null; // ClearAll also detaches a previously drawn reference
                 UpdateTraceNotices();
                 _activeSampleRate = _loadedCapture.SampleRateHz;
@@ -11615,6 +11626,7 @@ namespace Enf.OcsFFT.App.Views
             _loadedCapture = null;
             _fileTraceNote = null;
             _zoomTraceNote = null;
+            _mathTraceNote = null;
             if (ScopeZoomChart != null) ScopeZoomChart.ClearAll();
             _refDisplayNote = null; // the previous file/reference lines have left the live view
             UpdateTraceNotices();
@@ -11636,6 +11648,9 @@ namespace Enf.OcsFFT.App.Views
         private void RetireFileViewJobs()
         {
             _fileZoomPyramid.Retire();
+            // A new owner, clear, live start or close must not retain the old
+            // file Zoom's direct-copy buffer after its view has been retired.
+            _zoomScratch = null;
             RetireLazyScan();
             _lazyScanPath = null;
             _lazyScanCount = 0;
@@ -13958,6 +13973,8 @@ namespace Enf.OcsFFT.App.Views
                 _mathFormula = null;
                 MathTickStop();   // R255-a: the per-slice accumulation stops with the formula
                 ScopeChart.ClearLine(5);
+                _mathTraceNote = null;
+                UpdateTraceNotices();
                 ConfigHint.Text = "MATH: empty formula — math off.";
                 return;
             }
@@ -14072,6 +14089,8 @@ namespace Enf.OcsFFT.App.Views
             _mathFormula = null;
             MathTickStop();   // R255-a: the per-slice accumulation stops with the formula
             ScopeChart.ClearLine(5);
+            _mathTraceNote = null;
+            UpdateTraceNotices();
             ConfigHint.Text = "MATH: off.";
         }
 
@@ -14083,6 +14102,8 @@ namespace Enf.OcsFFT.App.Views
             if (_mathFormula == null)
             {
                 ScopeChart.ClearLine(5);
+                _mathTraceNote = null;
+                UpdateTraceNotices();
                 return;
             }
             // R104c (catch #12): while ROLLING is live, the stream tick owns
@@ -14101,11 +14122,36 @@ namespace Enf.OcsFFT.App.Views
             if (mathChannels.Count == 0)
             {
                 ScopeChart.ClearLine(5);
+                _mathTraceNote = null;
+                UpdateTraceNotices();
                 return;
             }
+            // File Math is not seam-aware: refuse the selected window rather
+            // than bridging declared loss or inventing missing sample times.
+            // Identity checks catch replacement, not in-place array edits.
+            CaptureData fileOwner = !_running ? _loadedCapture : null;
+            double[] fileWindow = _deepWindow[0], fileSource = _deepWindowFileSamples;
+            long fileStart = _deepWindowFileStart;
+            double fileRate = _deepWindowFileRate;
+            bool fileLazy = IsLazyFileCapture;
             try
             {
-                double[] mathRaw = MathEngine.Evaluate(_mathFormula, mathChannels, _activeSampleRate);
+                if (fileOwner != null)
+                {
+                    ValidateFileMathWindow(fileOwner, fileWindow, fileSource, fileStart, fileRate, fileLazy);
+                    // A file window owns CH1 only. Do not let a stale second
+                    // channel or a non-finite source be silently held by the
+                    // legacy live-expression display behavior.
+                    if (mathChannels.Count != 1 || CaptureTraceProjection.ContainsNonFinite(fileWindow))
+                        throw new InvalidDataException("File Math needs one finite, current file channel.");
+                }
+                double[] mathRaw = MathEngine.Evaluate(_mathFormula, mathChannels, _activeSampleRate, fileOwner != null);
+                if (fileOwner != null)
+                {
+                    if (CaptureTraceProjection.ContainsNonFinite(mathRaw))
+                        throw new InvalidDataException("Math output contains non-finite samples.");
+                    ValidateFileMathWindow(fileOwner, fileWindow, fileSource, fileStart, fileRate, fileLazy);
+                }
                 // R261: the math trace's OWN scale + position (was CH1's).
                 double vdiv = MathVdivOf();
                 double mpos = MathPositionOf();
@@ -14114,15 +14160,41 @@ namespace Enf.OcsFFT.App.Views
                 {
                     mathView[i] = (mathRaw[i] - mpos) / vdiv;
                 }
+                if (fileOwner != null && CaptureTraceProjection.ContainsNonFinite(mathView))
+                    throw new InvalidDataException("Math display conversion is non-finite.");
                 ScopeChart.SetLineData(5, mathView, _activeSampleRate,
                     _lastWindowT0 + MathXPosSeconds(),   // R268: the math pair's X half
                     _profile.ScopeMaxPointsPerRender);
+                _mathTraceNote = fileOwner == null ? null
+                    : "File Math: only declared gaps were checked; physical continuity is unverified.";
+                UpdateTraceNotices();
             }
             catch (Exception mathEx)
             {
                 ScopeChart.ClearLine(5);
+                _mathTraceNote = "MATH unavailable: " + mathEx.Message;
+                UpdateTraceNotices();
                 ConfigHint.Text = "MATH: " + mathEx.Message;
             }
+        }
+
+        // The full declared ledger is validated before and after evaluating
+        // Math. This is not an atomic lock against external in-place mutation.
+        private void ValidateFileMathWindow(CaptureData owner, double[] window, double[] source,
+            long start, double rate, bool lazy)
+        {
+            if (_running || !object.ReferenceEquals(owner, _loadedCapture)
+                || !object.ReferenceEquals(window, _deepWindow[0]) || window == null
+                || !_deepWindowFullRate || start < 0 || _deepWindowFileStart != start
+                || !object.ReferenceEquals(source, _deepWindowFileSamples)
+                || IsLazyFileCapture != lazy || owner.SampleRateHz != rate
+                || _deepWindowFileRate != rate || _activeSampleRate != rate
+                || (!lazy && !object.ReferenceEquals(source, owner.Samples)))
+                throw new InvalidDataException("The file window changed; choose it again before Math.");
+            long count = lazy ? _loadedBigCount : (source == null ? 0 : source.LongLength);
+            int[] seams = CaptureGapBoundaries.ForWindow(owner, count, start, window.Length);
+            if (seams.Length != 0)
+                throw new InvalidDataException("The file window crosses a declared gap; choose a continuous window.");
         }
 
         // ==================================================================
@@ -16582,6 +16654,7 @@ namespace Enf.OcsFFT.App.Views
             _loadedCapture = null;
             _fileTraceNote = null;
             _zoomTraceNote = null;
+            _mathTraceNote = null;
             if (ScopeZoomChart != null) ScopeZoomChart.ClearAll();
             _loadedFileName = null;
             _loadedBigPath = null;

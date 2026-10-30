@@ -46,7 +46,7 @@ def main():
         ('boundary before', 'window', 'plannedBoundaryEpoch != ScopeTapHub.MsoBoundaryEpoch', 'false', retry, 0),
         ('boundary after', 'window', 'plannedBoundaryEpoch != ScopeTapHub.MsoBoundaryEpoch', 'false', retry, 1),
         ('failure clears rows', 'window', 'analog = null; sampleRateHz = 0.0;', 'sampleRateHz = 0.0;', retry, 0),
-        ('strict call', 'window', 'TrySnapshotScopeTap(maxSamples, out analog, out sampleRateHz, out refusal)', 'UnknownSnapshot(maxSamples, out analog, out sampleRateHz, out refusal)', retry, 0),
+        ('strict call', 'window', 'TrySnapshotScopeTap(maxSamples, out analog, out sampleRateHz, out refusal, stamp)', 'UnknownSnapshot(maxSamples, out analog, out sampleRateHz, out refusal)', retry, 0),
         ('scope manual gate', 'window', 'isLiveTick && TryRetryLiveScopeTap(tapDepth', 'TryRetryLiveScopeTap(tapDepth', capture, 0),
         ('initial manual gate', 'window', 'if (!hasTap && isLiveTick)', 'if (!hasTap)', capture, 0),
         ('fresh manual gate', 'window', 'if (!hasTap && isLiveTick)', 'if (!hasTap)', capture, 1),

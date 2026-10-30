@@ -1,0 +1,51 @@
+using System;
+using Enf.OcsFFT.Core.Signals;
+using Enf.OcsFFT.App.Services;
+
+namespace UnifiedMsoViewFixture
+{
+    internal sealed class RoutedEventArgs : EventArgs { }
+    internal sealed class TextControl { public string Text; }
+    internal sealed class ButtonControl { public bool IsEnabled; public string Content; }
+    internal sealed class SelectionControl { public int SelectedIndex; }
+    internal sealed class TimerControl
+    {
+        public bool Running;
+        public void Stop() { Running = false; }
+        public void Start() { Running = true; }
+    }
+    internal sealed class FakeCapture { public int LaneCount = 1; }
+
+    // Actual four MSO code-behind methods, deterministic clock and fake WPF controls.
+    internal sealed class Window
+    {
+        private FakeCapture _capture;
+        private readonly MsoViewFreshness _viewFreshness = new MsoViewFreshness();
+        private readonly TextControl MsoFreshnessText = new TextControl();
+        private readonly TextControl MsoSnapshotTelemetryText = new TextControl();
+        private readonly TextControl StatusText = new TextControl();
+        private readonly ButtonControl SaveFileButton = new ButtonControl();
+        private readonly ButtonControl LiveMsoButton = new ButtonControl();
+        private readonly SelectionControl SourceCombo = new SelectionControl();
+        private readonly TimerControl _liveTimer = new TimerControl();
+        private object MsoChart = new object();
+        private bool _liveActive, _capturing;
+        public long FakeTicks, FakeFrequency = 10;
+        public bool ThrowDuringRender;
+        public int CapturePasses;
+        public string Freshness { get { return MsoFreshnessText.Text; } }
+        public string Telemetry { get { return MsoSnapshotTelemetryText.Text; } }
+        public bool TimerRunning { get { return _liveTimer.Running; } }
+
+        private void RefreshBoardDigitalLaneVisibility() { }
+        private void PopulateCorrelationLaneCombo(int n, bool both) { }
+        private void Render(bool fit) { if (ThrowDuringRender) throw new InvalidOperationException("render failed"); }
+        private void UpdateCorrelationBar() { }
+        private void RunCapturePass(bool live) { CapturePasses++; }
+        public void Apply(MsoSnapshotStamp stamp) { _capture = new FakeCapture(); ApplyNewCapture(true, stamp); }
+        public void Observe() { UpdateMsoObservation(); }
+        public void Tick() { OnLiveTimerTick(null, EventArgs.Empty); }
+        public void Toggle() { OnToggleLiveMso(null, new RoutedEventArgs()); }
+%METHODS%
+    }
+}

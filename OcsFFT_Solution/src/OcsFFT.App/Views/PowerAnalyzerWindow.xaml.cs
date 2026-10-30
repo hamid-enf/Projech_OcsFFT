@@ -137,13 +137,13 @@ namespace Enf.OcsFFT.App.Views
         }
 
         // The same stream validates the header, full payload and checksum;
-        // ledger validation is not internally cancellable, so check after it.
+        // ledger checks also observe cancellation at entry intervals.
         private static CaptureData ReadPowerCapture(string path, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
             CaptureData capture = CaptureFile.LoadBounded(path, CaptureFile.MaxSamples, token);
             token.ThrowIfCancellationRequested();
-            PowerCaptureGuard.ValidateCapture(capture);
+            PowerCaptureGuard.ValidateCapture(capture, token);
             token.ThrowIfCancellationRequested();
             return capture;
         }
@@ -301,6 +301,7 @@ namespace Enf.OcsFFT.App.Views
                 var off = new SwitchingSampleWindow(ParseSampleIndex(SwitchOffFirstBox.Text, "OFF first"),
                     ParseSampleIndex(SwitchOffLastBox.Text, "OFF last"));
                 double frequency = PowerCaptureGuard.ParseOptionalPositive(SwitchFrequencyBox.Text, "Repetition frequency");
+                int currentOffset = ParseSampleOffset(SwitchDeskewBox.Text);
                 string shuntText = ShuntBox.Text;
                 bool alignmentAssumed = AssumeAlignedCheck.IsChecked == true;
                 job = new CancellationTokenSource();
@@ -315,7 +316,7 @@ namespace Enf.OcsFFT.App.Views
                         cancellationToken.ThrowIfCancellationRequested();
                         return SwitchingPowerAnalysis.AnalyzeCapturesAssumingAligned(
                             voltage, current, shuntText, alignmentAssumed, on, off,
-                            frequency == 0.0 ? (double?)null : frequency, cancellationToken);
+                            frequency == 0.0 ? (double?)null : frequency, currentOffset, cancellationToken);
                     }
                     finally { _powerWorkGate.Release(); }
                 }, cancellationToken);
@@ -335,6 +336,7 @@ namespace Enf.OcsFFT.App.Views
                     text.Append(" Negative sampled power is retained, not clamped.");
                 if (result.ContainsInterruptedPrefix) text.Append(" Interrupted stored prefix.");
                 if (result.LegacyProvenanceAssumed) text.Append(" Legacy RAW assumed.");
+                text.Append(" Current offset ").Append(currentOffset).Append(" samples (I aligned[i] = I raw[i + offset]).");
                 text.Append(" User-selected labels and boundaries are not verified or standard-defined; alignment, probe deskew, units, calibration and continuity remain unverified.");
                 SwitchingResultText.Text = text.ToString();
                 SwitchingResultText.Foreground = WarnBrush;
@@ -351,6 +353,114 @@ namespace Enf.OcsFFT.App.Views
             {
                 // A failure from an abandoned input must not replace the
                 // current result/status either.
+                if (_switchingClosed || (job != null && !object.ReferenceEquals(_switchingJob, job))) return;
+                SwitchingResultText.Text = "INVALID — " + ex.Message + " No switching-window result is displayed.";
+                SwitchingResultText.Foreground = FailBrush;
+            }
+            finally
+            {
+                if (job != null)
+                {
+                    if (object.ReferenceEquals(_switchingJob, job)) _switchingJob = null;
+                    job.Dispose();
+                }
+            }
+        }
+
+        private async void OnAutoSwitchingAnalyze(object sender, RoutedEventArgs e)
+        {
+            await AnalyzeAutoSwitchingAsync();
+        }
+
+        // Detection and integration share the manual job identity and work
+        // gate. No worker reads WPF controls, and editing any input retires
+        // the result, including an already-queued UI continuation.
+        private async Task AnalyzeAutoSwitchingAsync()
+        {
+            if (_switchingClosed) return;
+            if (_loadJob != null)
+            {
+                SwitchingResultText.Text = "Wait for the file load or cancel it before detecting events.";
+                SwitchingResultText.Foreground = WarnBrush;
+                return;
+            }
+            ClearSwitchingResult();
+            CaptureData voltage = _voltageCapture, current = _currentCapture;
+            if (voltage == null || current == null)
+            {
+                SwitchingResultText.Text = "INVALID — load both V and I files first.";
+                SwitchingResultText.Foreground = FailBrush;
+                return;
+            }
+            CancellationTokenSource job = null;
+            try
+            {
+                var onSearch = new SwitchingSampleWindow(ParseSampleIndex(AutoOnFirstBox.Text, "ON search first"),
+                    ParseSampleIndex(AutoOnLastBox.Text, "ON search last"));
+                var offSearch = new SwitchingSampleWindow(ParseSampleIndex(AutoOffFirstBox.Text, "OFF search first"),
+                    ParseSampleIndex(AutoOffLastBox.Text, "OFF search last"));
+                double vThreshold = ParseFiniteThreshold(AutoVoltageThresholdBox.Text, "Voltage threshold");
+                double iThreshold = ParseFiniteThreshold(AutoCurrentThresholdBox.Text, "Current threshold");
+                int currentOffset = ParseSampleOffset(SwitchDeskewBox.Text);
+                double frequency = PowerCaptureGuard.ParseOptionalPositive(SwitchFrequencyBox.Text, "Repetition frequency");
+                string shuntText = ShuntBox.Text;
+                bool alignmentAssumed = AssumeAlignedCheck.IsChecked == true;
+                job = new CancellationTokenSource();
+                _switchingJob = job;
+                CancellationToken token = job.Token;
+                SwitchingResultText.Text = "Detecting and integrating threshold windows…";
+                SwitchingDetectedPair result = await Task.Run(delegate
+                {
+                    _powerWorkGate.Wait(token);
+                    try
+                    {
+                        token.ThrowIfCancellationRequested();
+                        return SwitchingEventDetection.DetectAndAnalyzeCapturesAssumingAligned(
+                            voltage, current, shuntText, alignmentAssumed, onSearch, offSearch,
+                            vThreshold, iThreshold, currentOffset,
+                            frequency == 0.0 ? (double?)null : frequency, token);
+                    }
+                    finally { _powerWorkGate.Release(); }
+                }, token);
+                if (_switchingClosed || !object.ReferenceEquals(_switchingJob, job)) return;
+                SwitchingPairResult energy = result.Energy;
+                var text = new System.Text.StringBuilder();
+                text.Append("CONDITIONAL AUTO — ON window [").Append(result.On.Window.FirstIndex).Append("..")
+                    .Append(result.On.Window.LastIndex).Append("] ")
+                    .Append(FormatSwitchingValue(energy.OnWindow.SignedEnergyJoules)).Append(" J; I crossing [")
+                    .Append(result.On.CurrentCrossingIndex - 1).Append("..").Append(result.On.CurrentCrossingIndex)
+                    .Append("], V crossing [").Append(result.On.VoltageCrossingIndex - 1).Append("..")
+                    .Append(result.On.VoltageCrossingIndex).Append("]. OFF window [")
+                    .Append(result.Off.Window.FirstIndex).Append("..").Append(result.Off.Window.LastIndex).Append("] ")
+                    .Append(FormatSwitchingValue(energy.OffWindow.SignedEnergyJoules)).Append(" J; V crossing [")
+                    .Append(result.Off.VoltageCrossingIndex - 1).Append("..").Append(result.Off.VoltageCrossingIndex)
+                    .Append("], I crossing [").Append(result.Off.CurrentCrossingIndex - 1).Append("..")
+                    .Append(result.Off.CurrentCrossingIndex).Append("]. Sum ")
+                    .Append(FormatSwitchingValue(energy.SumSignedEnergyJoules)).Append(" J.");
+                if (energy.EstimatedRepeatedPowerWatts.HasValue)
+                    text.Append(" Repeated-event estimate ").Append(FormatSwitchingValue(energy.EstimatedRepeatedPowerWatts.Value))
+                        .Append(" W at assumed ").Append(FormatSwitchingValue(energy.AssumedFrequencyHz.Value))
+                        .Append(" Hz; excludes conduction and other losses.");
+                if (energy.OnWindow.HasNegativeSampledPower || energy.OffWindow.HasNegativeSampledPower)
+                    text.Append(" Negative sampled power is retained, not clamped.");
+                if (energy.ContainsInterruptedPrefix) text.Append(" Interrupted stored prefix.");
+                if (energy.LegacyProvenanceAssumed) text.Append(" Legacy RAW assumed.");
+                text.Append(" Thresholds ").Append(FormatSwitchingValue(vThreshold)).Append(" V / ")
+                    .Append(FormatSwitchingValue(iThreshold)).Append(" A; current offset ").Append(currentOffset)
+                    .Append(" samples (I aligned[i] = I raw[i + offset]). No interpolation or standard DPT claim; physical alignment, probe deskew, units, calibration and continuity are not verified.");
+                SwitchingResultText.Text = text.ToString();
+                SwitchingResultText.Foreground = WarnBrush;
+            }
+            catch (OperationCanceledException)
+            {
+                if (!_switchingClosed && job != null && object.ReferenceEquals(_switchingJob, job))
+                {
+                    SwitchingResultText.Text = "Canceled — no switching-window result is displayed.";
+                    SwitchingResultText.Foreground = WarnBrush;
+                }
+            }
+            catch (Exception ex)
+            {
                 if (_switchingClosed || (job != null && !object.ReferenceEquals(_switchingJob, job))) return;
                 SwitchingResultText.Text = "INVALID — " + ex.Message + " No switching-window result is displayed.";
                 SwitchingResultText.Foreground = FailBrush;
@@ -392,6 +502,24 @@ namespace Enf.OcsFFT.App.Views
             int value;
             if (!int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out value) || value < 0)
                 throw new ArgumentException(field + " must be a nonnegative whole sample index.");
+            return value;
+        }
+
+        private static int ParseSampleOffset(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return 0;
+            int value;
+            if (!int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out value))
+                throw new ArgumentException("Current offset must be a signed whole number of samples or blank.");
+            return value;
+        }
+
+        private static double ParseFiniteThreshold(string text, string field)
+        {
+            double value;
+            if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value)
+                || double.IsNaN(value) || double.IsInfinity(value))
+                throw new ArgumentException(field + " must be a finite number (use a decimal point).");
             return value;
         }
 

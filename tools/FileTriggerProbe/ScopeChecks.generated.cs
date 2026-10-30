@@ -195,7 +195,8 @@ namespace FileTriggerProbe
         internal bool _refSparseProtected; internal int _refSparseHiddenBuckets, _refSparseEdgeBreakBuckets;
         internal int[] _refSeams;
         internal string _refTriggerNote;
-        internal string _fileTraceNote, _zoomTraceNote, _refDisplayNote;
+        internal string _fileTraceNote, _zoomTraceNote, _mathTraceNote, _refDisplayNote;
+        internal double[] _zoomScratch;
         internal double _refFs;
         internal string _refName;
         internal int _refReadGeneration;
@@ -472,6 +473,8 @@ namespace FileTriggerProbe
                 text += (text.Length == 0 ? "" : "  ·  ") + _refDisplayNote;
             if (_zoomOn && _zoomTraceNote != null)
                 text += (text.Length == 0 ? "" : "  ·  ") + _zoomTraceNote;
+            if (_mathTraceNote != null)
+                text += (text.Length == 0 ? "" : "  ·  ") + _mathTraceNote;
             CaptureTraceHint.Text = text;
             CaptureTraceHint.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         }
@@ -490,6 +493,7 @@ namespace FileTriggerProbe
                 SetFileMeasurementWindow(null, -1);
                 _fileTraceNote = null;
                 _zoomTraceNote = null;
+                _mathTraceNote = null;
                 _refDisplayNote = null; // ClearAll also detaches a previously drawn reference
                 UpdateTraceNotices();
                 _activeSampleRate = _loadedCapture.SampleRateHz;
@@ -986,6 +990,9 @@ namespace FileTriggerProbe
         private void RetireFileViewJobs()
         {
             _fileZoomPyramid.Retire();
+            // A new owner, clear, live start or close must not retain the old
+            // file Zoom's direct-copy buffer after its view has been retired.
+            _zoomScratch = null;
             RetireLazyScan();
             _lazyScanPath = null;
             _lazyScanCount = 0;
@@ -1581,6 +1588,7 @@ namespace FileTriggerProbe
             _loadedCapture = null;
             _fileTraceNote = null;
             _zoomTraceNote = null;
+            _mathTraceNote = null;
             if (ScopeZoomChart != null) ScopeZoomChart.ClearAll();
             _loadedFileName = null;
             _loadedBigPath = null;

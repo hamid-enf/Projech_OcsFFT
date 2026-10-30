@@ -119,6 +119,8 @@ namespace Enf.OcsFFT.App.Views
         private string _sourceNote = "";
         private bool _capturing;
         private bool _liveActive;
+        // Host-side application/tail observation only, not a hardware clock.
+        private readonly MsoViewFreshness _viewFreshness = new MsoViewFreshness();
         private readonly DispatcherTimer _liveTimer = new DispatcherTimer();
         private readonly DispatcherTimer _boardMonitorTimer = new DispatcherTimer();
         private Enf.OcsFFT.Transport.EnfDevice _displayedBoard;
@@ -219,6 +221,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnBoardMonitorTick(object sender, EventArgs e)
         {
+            UpdateMsoObservation();
             Enf.OcsFFT.Transport.EnfDevice board = BoardSession.UsableDevice;
             if (object.ReferenceEquals(board, _displayedBoard)) return;
             _displayedBoard = board;
@@ -2478,11 +2481,15 @@ namespace Enf.OcsFFT.App.Views
         }
 
         private static bool TrySnapshotScopeTap(int maxSamples, out double[][] analog, out double sampleRateHz,
-            out string refusal)
+            out string refusal, MsoSnapshotStamp stamp = null)
         {
             analog = null;
             sampleRateHz = 0.0;
             refusal = null;
+            bool published = false, threw = false;
+            MsoSnapshotTelemetry.Begin();
+            try
+            {
             if (maxSamples <= 0)
             {
                 refusal = "Scope Tap snapshot depth must be positive.";
@@ -2511,7 +2518,6 @@ namespace Enf.OcsFFT.App.Views
             int snapshotCapacity = Math.Min(maxSamples, ScopeTapChannel.RingCapacity);
             var buffers = new double[chLimit][];
             var counts = new int[chLimit];
-            bool published = false;
             try
             {
                 // Take any discarded scratch before copying starts. Missing
@@ -2634,6 +2640,7 @@ namespace Enf.OcsFFT.App.Views
                     return false;
                 }
                 sampleRateHz = header.SampleRateHz;
+                if (stamp != null) stamp.Set(header.RunId, firstEnd, header.Running);
                 // Full-size rows are the returned owned data, not scratch any
                 // longer. Partial rows were copied into independent arrays.
                 for (int i = 0; i < chLimit; i++)
@@ -2648,6 +2655,9 @@ namespace Enf.OcsFFT.App.Views
                 for (int i = 0; i < chLimit; i++)
                     ScopeTapHub.ReturnMsoScratch(i, buffers[i]);
             }
+            }
+            catch { threw = true; throw; }
+            finally { MsoSnapshotTelemetry.Complete(published && !threw, refusal, threw); }
         }
 
         // An additional complete optimistic snapshot is allowed only on a
@@ -2657,7 +2667,8 @@ namespace Enf.OcsFFT.App.Views
         // in-flight memory, or producer latency. Manual and triggered captures
         // keep their original single-attempt behaviour.
         private static bool TryRetryLiveScopeTap(int maxSamples, ScopeTapRunHeader plannedHeader, long plannedEpoch,
-            long plannedBoundaryEpoch, ref double[][] analog, ref double sampleRateHz, ref string refusal)
+            long plannedBoundaryEpoch, ref double[][] analog, ref double sampleRateHz, ref string refusal,
+            MsoSnapshotStamp stamp = null)
         {
             if (plannedHeader == null || !string.Equals(plannedHeader.Mode, "rolling", StringComparison.Ordinal)
                 || maxSamples <= 0 || maxSamples > ScopeTapHub.MaxRetainedMsoScratchSamples
@@ -2682,7 +2693,7 @@ namespace Enf.OcsFFT.App.Views
                 refusal = "Scope Tap gap, clear, or observed feed state changed between snapshot attempts; wait and retry.";
                 return false;
             }
-            bool success = TrySnapshotScopeTap(maxSamples, out analog, out sampleRateHz, out refusal);
+            bool success = TrySnapshotScopeTap(maxSamples, out analog, out sampleRateHz, out refusal, stamp);
             // A second attempt is allowed to publish only under the same
             // header and subscriber epoch as the first, including after trim.
             if (!object.ReferenceEquals(plannedHeader, ScopeTapHub.Current))
@@ -2718,6 +2729,7 @@ namespace Enf.OcsFFT.App.Views
                 _liveTimer.Stop();
                 LiveMsoButton.Content = "\u25cf Live";
                 StatusText.Text = "Live MSO stopped — Left-drag to Pan, Right-drag to Zoom In/Out.";
+                UpdateMsoObservation();
                 return;
             }
             int src = SourceCombo != null ? SourceCombo.SelectedIndex : 0;
@@ -2728,12 +2740,14 @@ namespace Enf.OcsFFT.App.Views
             }
             _liveActive = true;
             LiveMsoButton.Content = "\u25a0 Stop";
+            UpdateMsoObservation();
             RunCapturePass(true);
             _liveTimer.Start();
         }
 
         private void OnLiveTimerTick(object sender, EventArgs e)
         {
+            UpdateMsoObservation();
             if (!_liveActive) { _liveTimer.Stop(); return; }
             if (_capturing) return;
             RunCapturePass(true);
@@ -2792,11 +2806,12 @@ namespace Enf.OcsFFT.App.Views
                 double[][] onlyTap;
                 double onlyFs;
                 string onlyRefusal;
+                var onlyStamp = new MsoSnapshotStamp();
                 long onlyTapEpoch = isLiveTick ? ScopeTapHub.MsoSubscriptionEpoch : 0L;
                 long onlyBoundaryEpoch = isLiveTick ? ScopeTapHub.MsoBoundaryEpoch : 0L;
-                if (!TrySnapshotScopeTap(tapDepth, out onlyTap, out onlyFs, out onlyRefusal)
+                if (!TrySnapshotScopeTap(tapDepth, out onlyTap, out onlyFs, out onlyRefusal, onlyStamp)
                     && !(isLiveTick && TryRetryLiveScopeTap(tapDepth, tapHdr, onlyTapEpoch,
-                        onlyBoundaryEpoch, ref onlyTap, ref onlyFs, ref onlyRefusal)))
+                        onlyBoundaryEpoch, ref onlyTap, ref onlyFs, ref onlyRefusal, onlyStamp)))
                 {
                     if (onlyRefusal != null)
                         StatusText.Text = onlyRefusal + " No new view was applied; any previous view remains.";
@@ -2828,7 +2843,7 @@ namespace Enf.OcsFFT.App.Views
                     + (tapDepth > ScopeTapChannel.RingCapacity
                         ? " [Scope Tap history limited to " + ScopeTapChannel.RingCapacity.ToString("N0", CultureInfo.InvariantCulture)
                             + " samples/channel; view may be shorter]" : "");
-                ApplyNewCapture(!isLiveTick);
+                ApplyNewCapture(!isLiveTick, onlyStamp);
                 return;
             }
 
@@ -2858,12 +2873,13 @@ namespace Enf.OcsFFT.App.Views
             double[][] tapAnalog;
             double tapFs;
             string tapRefusal;
+            var initialStamp = new MsoSnapshotStamp();
             long initialTapEpoch = isLiveTick ? ScopeTapHub.MsoSubscriptionEpoch : 0L;
             long initialBoundaryEpoch = isLiveTick ? ScopeTapHub.MsoBoundaryEpoch : 0L;
-            bool hasTap = TrySnapshotScopeTap(tapAsk, out tapAnalog, out tapFs, out tapRefusal);
+            bool hasTap = TrySnapshotScopeTap(tapAsk, out tapAnalog, out tapFs, out tapRefusal, initialStamp);
             if (!hasTap && isLiveTick)
                 hasTap = TryRetryLiveScopeTap(tapAsk, tapHdr, initialTapEpoch,
-                    initialBoundaryEpoch, ref tapAnalog, ref tapFs, ref tapRefusal);
+                    initialBoundaryEpoch, ref tapAnalog, ref tapFs, ref tapRefusal, initialStamp);
             if (!object.ReferenceEquals(tapHdr, ScopeTapHub.Current))
                 tapRefusal = "Scope Tap header changed while planning the initial snapshot; wait and retry.";
             if (tapRefusal != null)
@@ -2889,7 +2905,7 @@ namespace Enf.OcsFFT.App.Views
                     _captureSegmentLen = 0;
                     _sourceNote = fallbackNote + " [Scope Tap only; LA held: " + held
                         + "; timing and continuity unverified]" + tapDepthNote;
-                    ApplyNewCapture(!isLiveTick);
+                    ApplyNewCapture(!isLiveTick, initialStamp);
                 }
                 else if (!isLiveTick)
                 {
@@ -2924,6 +2940,7 @@ namespace Enf.OcsFFT.App.Views
                 string boardErr = null;
                 string freshTapRefusal = null;
                 ScopeTapRunHeader freshTapHeader = null;
+                var freshStamp = new MsoSnapshotStamp();
                 try
                 {
                     Enf.OcsFFT.Transport.EnfDevice board = BoardSession.Device ?? BoardSession.EnsureOpen(link);
@@ -3043,10 +3060,10 @@ namespace Enf.OcsFFT.App.Views
                     {
                         long freshTapEpoch = isLiveTick ? ScopeTapHub.MsoSubscriptionEpoch : 0L;
                         long freshBoundaryEpoch = isLiveTick ? ScopeTapHub.MsoBoundaryEpoch : 0L;
-                        hasTap = TrySnapshotScopeTap(freshAsk, out freshTap, out freshFs, out freshTapRefusal);
+                        hasTap = TrySnapshotScopeTap(freshAsk, out freshTap, out freshFs, out freshTapRefusal, freshStamp);
                         if (!hasTap && isLiveTick)
                             hasTap = TryRetryLiveScopeTap(freshAsk, freshHeader, freshTapEpoch,
-                                freshBoundaryEpoch, ref freshTap, ref freshFs, ref freshTapRefusal);
+                                freshBoundaryEpoch, ref freshTap, ref freshFs, ref freshTapRefusal, freshStamp);
                         if (!object.ReferenceEquals(freshHeader, ScopeTapHub.Current))
                         {
                             hasTap = false;
@@ -3163,7 +3180,7 @@ namespace Enf.OcsFFT.App.Views
                                 ? " [board LA rate not reported for at least one capture; requested rate used and unverified]" : "")
                             + (hasTap ? " [relative alignment only; Scope Tap timing and continuity unverified]" + tapDepthNote : "")
                             + outputSpanNote;
-                        ApplyNewCapture(!isLiveTick);
+                        ApplyNewCapture(!isLiveTick, hasTap ? freshStamp : null);
                     }
                     catch (Exception ex)
                     {
@@ -3343,7 +3360,7 @@ namespace Enf.OcsFFT.App.Views
         // Unified Render + Cross-Domain Correlation
         // ==================================================================
 
-        private void ApplyNewCapture(bool fitSpan)
+        private void ApplyNewCapture(bool fitSpan, MsoSnapshotStamp tapStamp = null)
         {
             if (SaveFileButton != null) SaveFileButton.IsEnabled = _capture != null;
             RefreshBoardDigitalLaneVisibility();
@@ -3352,6 +3369,20 @@ namespace Enf.OcsFFT.App.Views
                 _capture != null && _capture.LaneCount == LogicLaws.GroupLanes);
             Render(fitSpan);
             UpdateCorrelationBar();
+            if (_capture != null && MsoChart != null)
+                _viewFreshness.Applied(_capture, tapStamp, System.Diagnostics.Stopwatch.GetTimestamp());
+            UpdateMsoObservation();
+        }
+
+        private void UpdateMsoObservation()
+        {
+            ScopeTapRunHeader current = ScopeTapHub.Current;
+            if (MsoFreshnessText != null)
+                MsoFreshnessText.Text = _viewFreshness.Describe(_capture, _liveActive,
+                    System.Diagnostics.Stopwatch.GetTimestamp(), System.Diagnostics.Stopwatch.Frequency,
+                    current != null && current.Running, current != null ? current.RunId : 0);
+            if (MsoSnapshotTelemetryText != null)
+                MsoSnapshotTelemetryText.Text = MsoSnapshotTelemetry.Read().Describe();
         }
 
         private void OnExtents(object sender, RoutedEventArgs e)

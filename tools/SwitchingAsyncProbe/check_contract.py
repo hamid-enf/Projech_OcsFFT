@@ -71,19 +71,19 @@ def check(source):
             CaptureData voltage, CaptureData current, string shuntText,
             bool alignmentAssumed, SwitchingSampleWindow onWindow,
             SwitchingSampleWindow offWindow, double? assumedFrequencyHz, CancellationToken cancellationToken)""")
-        pre, sep, post = captures.partition("PowerCaptureGuard.ValidateAlignedSet(alignmentAssumed, voltage, current)")
+        pre, sep, post = captures.partition("PowerCaptureGuard.ValidateAlignedSet(alignmentAssumed, cancellationToken, voltage, current)")
         need(bool(sep) and "cancellationToken.ThrowIfCancellationRequested()" in pre
              and ordered(post, "cancellationToken.ThrowIfCancellationRequested()", "PowerCaptureGuard.ParseOptionalPositive(", "AnalyzeChecked(", "cancellationToken)"),
              "capture token must surround whole-ledger validation and reach integration")
-        pair = extract(core, "private static SwitchingPairResult AnalyzeChecked(")
+        pair = extract(core, "internal static SwitchingPairResult AnalyzeChecked(")
         need(pair.count("cancellationToken.ThrowIfCancellationRequested()") >= 4
-             and ordered(pair, "ValidateWindow(onWindow", "IntegrateChecked(volts, current, sampleRateHz, onWindow, shunt, cancellationToken)",
-                         "IntegrateChecked(volts, current, sampleRateHz, offWindow, shunt, cancellationToken)", "return new SwitchingPairResult"),
+             and ordered(pair, "ValidateWindow(onWindow", "IntegrateChecked(volts, current, sampleRateHz, onWindow, shunt, cancellationToken, currentOffsetSamples)",
+                         "IntegrateChecked(volts, current, sampleRateHz, offWindow, shunt, cancellationToken, currentOffsetSamples)", "return new SwitchingPairResult"),
              "pair must propagate cancellation across both windows and before publication")
         loop = extract(core, "private static SwitchingWindowResult IntegrateChecked(")
         need(ordered(loop, "cancellationToken.ThrowIfCancellationRequested()", "for (int i = window.FirstIndex; i <= window.LastIndex; i++)",
                      "if (((i - window.FirstIndex) & 4095) == 0) cancellationToken.ThrowIfCancellationRequested()",
-                     "double voltage = volts[i], amps = current[i]", "cancellationToken.ThrowIfCancellationRequested()", "return new SwitchingWindowResult"),
+                     "double voltage = volts[i], amps = current[(int)((long)i + currentOffsetSamples)]", "cancellationToken.ThrowIfCancellationRequested()", "return new SwitchingWindowResult"),
              "single window requires entry, periodic and completion cancellation checkpoints")
 
         need("private readonly SemaphoreSlim _powerWorkGate = new SemaphoreSlim(1, 1)" in ui,

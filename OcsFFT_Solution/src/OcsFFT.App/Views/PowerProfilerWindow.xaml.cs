@@ -137,7 +137,7 @@ namespace Enf.OcsFFT.App.Views
             token.ThrowIfCancellationRequested();
             CaptureData capture = CaptureFile.LoadBounded(path, CaptureFile.MaxSamples, token);
             token.ThrowIfCancellationRequested();
-            PowerCaptureGuard.ValidateCapture(capture);
+            PowerCaptureGuard.ValidateCapture(capture, token);
             token.ThrowIfCancellationRequested();
             return capture;
         }
@@ -230,7 +230,7 @@ namespace Enf.OcsFFT.App.Views
             CaptureData capture, PowerBand[] bands, double volts, string shuntText, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
-            PowerCaptureGuard.ValidateCapture(capture);
+            PowerCaptureGuard.ValidateCapture(capture, token);
             token.ThrowIfCancellationRequested();
             double shunt = PowerCaptureGuard.ParseOptionalPositive(shuntText, "Shunt resistance");
             double[] amps = shunt == 0.0 ? capture.Samples : PowerProfiler.FromShunt(capture.Samples, shunt, token);

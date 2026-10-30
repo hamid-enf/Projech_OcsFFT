@@ -12,8 +12,16 @@ using Enf.OcsFFT.Core.Signals;
 internal static class Program
 {
     private delegate bool Snapshot(int depth, out double[][] rows, out double rate, out string reason);
-    private static readonly Snapshot[] Methods = { SnapshotBenchMethods.Baseline, SnapshotBenchMethods.Current };
+    private static readonly Snapshot[] Methods = { SnapshotBenchMethods.Baseline, CurrentSnapshot };
     private static readonly string[] Labels = { "baseline", "current" };
+
+    // The current production method also accepts an optional freshness stamp.
+    // A method-group conversion cannot omit optional parameters, so adapt the
+    // historical four-argument benchmark delegate without changing the source.
+    private static bool CurrentSnapshot(int depth, out double[][] rows, out double rate, out string reason)
+    {
+        return SnapshotBenchMethods.Current(depth, out rows, out rate, out reason, null);
+    }
     private static volatile bool stopProducer;
     private static long produced;
     private static Exception producerError;

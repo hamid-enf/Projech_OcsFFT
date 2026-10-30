@@ -105,13 +105,13 @@ def generated_source():
             return metrics;""")
 
     guard = namespace_body(guard)
-    guard = once(guard, """            ValidateCapture(voltage);
+    guard = once(guard, """            ValidateCapture(voltage, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
-            ValidateCapture(current);
-            cancellationToken.ThrowIfCancellationRequested();""", """            ValidateCapture(voltage);
+            ValidateCapture(current, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();""", """            ValidateCapture(voltage, cancellationToken);
             ProbeHooks.AfterVoltageValidation();
             cancellationToken.ThrowIfCancellationRequested();
-            ValidateCapture(current);
+            ValidateCapture(current, cancellationToken);
             ProbeHooks.AfterCurrentValidation();
             cancellationToken.ThrowIfCancellationRequested();""")
     shunt = extract(profiler, "public static double[] FromShunt(double[] volts, double shuntOhms, CancellationToken cancellationToken)")
