@@ -21,6 +21,7 @@ internal static class ViewportOracle
         var data = new CaptureData { Samples = samples, SampleRateHz = 8, Gaps = gaps, GapsTotalMissing = 15 };
         var seams = new HashSet<int>(); foreach (var gap in gaps) seams.Add((int)gap.Index);
         var scope = new FakeScope(); scope._loadedCapture = data; scope._deepWindow[0] = samples;
+        scope._deepWindowFileSamples = samples; scope._deepWindowFileRate = data.SampleRateHz;
         scope._deepWindowFullRate = true; scope._deepWindowFileStart = 0; scope._zoomOn = true;
         scope._enable[0].IsChecked = true; scope.CursorsVerticalCheck.IsChecked = true;
         scope._cursorTimeA = 0; scope._cursorTimeB = 1;

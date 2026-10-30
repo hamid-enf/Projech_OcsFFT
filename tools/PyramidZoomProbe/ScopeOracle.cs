@@ -26,6 +26,7 @@ internal static class ScopeOracle
     {
         var scope = new FakeScope();
         scope._loadedCapture = data; scope._deepWindow[0] = data.Samples;
+        scope._deepWindowFileSamples = data.Samples; scope._deepWindowFileRate = data.SampleRateHz;
         scope._deepWindowFullRate = true; scope._deepWindowFileStart = 0;
         scope._activeSampleRate = data.SampleRateHz; scope._zoomOn = true;
         scope._enable[0].IsChecked = true;
@@ -140,6 +141,7 @@ internal static class ScopeOracle
             if (!entered.WaitOne(10000)) throw new TimeoutException("old build did not start");
             scope.Retire();
             scope._loadedCapture = newOwner; scope._deepWindow[0] = newOwner.Samples;
+            scope._deepWindowFileSamples = newOwner.Samples; scope._deepWindowFileRate = newOwner.SampleRateHz;
             scope._deepWindowFileStart = 0; scope._deepWindowFullRate = true;
             scope.Zoom();
             Check(scope._zoomTraceNote.Contains("retiring") && scope.ScopeZoomChart.SparseDraws == 0
@@ -231,6 +233,7 @@ internal static class ScopeOracle
             scope._loadedCapture = new CaptureData { SampleRateHz = 10, Samples = null,
                 Gaps = new[] { new CaptureGap(4, 1) }, GapsTotalMissing = 1 };
             scope._deepWindow[0] = Data(1).Samples; scope._deepWindowFullRate = true;
+            scope._deepWindowFileRate = scope._loadedCapture.SampleRateHz;
             scope._deepWindowFileStart = 0; scope._zoomOn = true; scope._enable[0].IsChecked = true;
             scope.SetPyramidPreview(true);
             Check(scope.ScopeZoomChart.GapAwareDraws == 1 && scope.ScopeZoomChart.SparseDraws == 0

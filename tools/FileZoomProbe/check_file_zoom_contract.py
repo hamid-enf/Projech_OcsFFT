@@ -55,15 +55,19 @@ def check(source):
         scope = source['scope']
         draw = extract_method(scope, 'private void DrawFileZoom(')
         for token in ('DisplayMode != 0', 'ch != 0', '!_deepWindowFullRate', '_deepWindowFileStart < 0',
-                      'double[] data = _deepWindow[0]', 'double fs = _loadedCapture.SampleRateHz',
+                      'double[] data = _deepWindow[0]', 'CaptureData windowOwner = _loadedCapture', 'double fs = windowOwner.SampleRateHz',
                       'CaptureZoomRange.TrySelect(data.Length, fs, _lastWindowT0, cursors',
                       '_cursorTimeA, _cursorTimeB', 'length > MaxWindowSamples',
-                      'IsLazyFileCapture ? _loadedBigCount', 'data.LongLength > fileCount - _deepWindowFileStart',
-                      'checked(_deepWindowFileStart + start)', 'CaptureGapBoundaries.ForWindow(_loadedCapture, fileCount, selectedFileStart, length)',
+                      'windowIsLazy ? _loadedBigCount', 'data.LongLength > fileCount - windowFileStart',
+                      'checked(windowFileStart + start)', 'CaptureGapBoundaries.ForWindow(windowOwner, fileCount, selectedFileStart, length)',
                       'CaptureTraceProjection.ContainsNonFinite(view)', 'CaptureTraceProjection.MaxBuckets',
                       'ScopeZoomChart.SetCaptureTraceData(0', 'only declared gaps are known',
                       'catch (Exception ex)', 'RefuseFileZoom(ex.Message)'):
             need(token in draw, 'file zoom: ' + token)
+        need('if (!_deepWindowFullRate || _deepWindowFileStart < 0 || _deepWindow[0] == null)' in draw,
+             'file Zoom must refuse a non-full-rate window before reading it')
+        need('"%DRAW_FILE_ZOOM%": "private void DrawFileZoom("' in source['generator'],
+             'generator must map the file Zoom method explicitly')
         need(ordered(draw, 'length > MaxWindowSamples', 'CaptureGapBoundaries.ForWindow(',
                      'new double[length]', 'Array.Copy(data, start, _zoomScratch, 0, length)',
                      'CaptureTraceProjection.ContainsNonFinite(view)', 'ScopeZoomChart.SetCaptureTraceData(',

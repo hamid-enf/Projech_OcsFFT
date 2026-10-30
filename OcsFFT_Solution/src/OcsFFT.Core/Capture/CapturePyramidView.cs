@@ -115,6 +115,36 @@ namespace Enf.OcsFFT.Core.Capture
             return count;
         }
 
+        /// <summary>Compare this snapshot's seams inside a retained-file
+        /// window with a freshly validated, distinct, window-relative list.
+        /// Window-edge entries do not separate two samples in the window.
+        /// This compares seam positions only: it neither validates the source
+        /// ledger nor detects sample or metadata mutation. Callers must first
+        /// validate the full current ledger and keep the input stable.</summary>
+        public bool MatchesWindowSeams(int startIndex, int length, int[] relativeSeams,
+            CancellationToken cancellationToken = default(CancellationToken))
+        {
+            if (startIndex < 0 || startIndex > SampleCount) throw new ArgumentOutOfRangeException("startIndex");
+            if (length < 0 || length > SampleCount - startIndex) throw new ArgumentOutOfRangeException("length");
+            if (relativeSeams == null) throw new ArgumentNullException("relativeSeams");
+            cancellationToken.ThrowIfCancellationRequested();
+            int end = startIndex + length, next = FirstSeamAfter(startIndex), previous = 0;
+            bool equal = true;
+            for (int i = 0; i < relativeSeams.Length; i++)
+            {
+                if ((i & 4095) == 0) cancellationToken.ThrowIfCancellationRequested();
+                int seam = relativeSeams[i];
+                if (seam <= previous || seam >= length)
+                    throw new ArgumentException("Window seams must be distinct, increasing and strictly interior.", "relativeSeams");
+                if (next >= _seams.Length || _seams[next] >= end || _seams[next] != startIndex + seam)
+                    equal = false;
+                else next++;
+                previous = seam;
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            return equal && (next >= _seams.Length || _seams[next] >= end);
+        }
+
         /// <summary>Reserve four chart points for every requested bucket.
         /// pointCap is an explicit positive cap, not a total memory budget.</summary>
         public static int LimitBucketsForPoints(int requested, int pointCap)

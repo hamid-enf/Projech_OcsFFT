@@ -213,6 +213,7 @@ namespace FileTriggerProbe
         internal readonly double[][] _deepWindow = new double[2][], _frozenRecord = new double[2][];
         internal bool _deepWindowFullRate, _running, _triggerMode, _zoomOn, _lazyDisplayFailed;
         private readonly CapturePyramidSlot _fileZoomPyramid = new CapturePyramidSlot();
+        internal double[] _deepWindowFileSamples; internal double _deepWindowFileRate;
         internal long _deepWindowFileStart = -1, _captureCount;
         internal double _activeSampleRate, _lastWindowT0, _lastWindowSpanSeconds;
         internal string _lastTriggerStatus;
@@ -432,6 +433,8 @@ namespace FileTriggerProbe
             _deepWindow[0] = view;
             _deepWindowFullRate = view != null && view.Length > 0;
             _deepWindowFileStart = _deepWindowFullRate ? retainedStart : -1;
+            _deepWindowFileSamples = _deepWindowFullRate && _loadedCapture != null ? _loadedCapture.Samples : null;
+            _deepWindowFileRate = _deepWindowFullRate && _loadedCapture != null ? _loadedCapture.SampleRateHz : 0;
             for (int ch = 0; ch < _measurements.Length; ch++) _measurements[ch].Reset();
             if (_deepWindowFullRate) _measurements[0].Add(view);
         }

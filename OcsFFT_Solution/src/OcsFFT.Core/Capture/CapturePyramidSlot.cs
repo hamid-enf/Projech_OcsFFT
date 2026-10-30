@@ -16,8 +16,11 @@ namespace Enf.OcsFFT.Core.Capture
     /// array headers, chart buffers, garbage awaiting collection or peak RAM.
     /// The capture's samples and typed ledger must stay immutable for the
     /// whole cache lifetime, not merely while the snapshot is being copied.
-    /// Retire before changing the owner or mutating it. A slot does not verify
-    /// a payload, authenticate a header, or prove physical continuity.
+    /// Retire before changing the owner or mutating it. As a defensive
+    /// measure, replacement of the Samples array reference also retires the
+    /// old job/view. In-place edits and change-then-restore races are not
+    /// detectable by identity and remain outside this contract. A slot does
+    /// not verify a payload, authenticate a header, or prove continuity.
     /// </summary>
     public sealed class CapturePyramidSlot : IDisposable
     {
@@ -28,6 +31,7 @@ namespace Enf.OcsFFT.Core.Capture
         private readonly object _gate = new object();
         private readonly Func<CaptureData, long, CancellationToken, CapturePyramidView> _build;
         private CaptureData _owner;
+        private double[] _ownerSamples;
         private BuildJob _job;
         private Holder _ready;
         private string _failure;
@@ -76,6 +80,7 @@ namespace Enf.OcsFFT.Core.Capture
         private sealed class BuildJob
         {
             internal CaptureData Owner;
+            internal double[] Samples;
             internal CancellationTokenSource Source;
             internal Claim Claim;
         }
@@ -145,6 +150,17 @@ namespace Enf.OcsFFT.Core.Capture
             {
                 get { if (_holder == null) throw new ObjectDisposedException("Lease"); return _view.Interrupted; }
             }
+            /// <summary>Compare a full-ledger-validated current window's
+            /// relative seams before publishing this snapshot. This does not
+            /// validate the ledger, samples or caller's owner identity.</summary>
+            public bool MatchesWindowSeams(int startIndex, int length, int[] relativeSeams)
+            {
+                if (_holder == null) throw new ObjectDisposedException("Lease");
+                _token.ThrowIfCancellationRequested();
+                bool same = _view.MatchesWindowSeams(startIndex, length, relativeSeams, _token);
+                _token.ThrowIfCancellationRequested();
+                return same;
+            }
             public int FillTrace(int startIndex, int endExclusive, int maxBuckets, double sampleRateHz,
                 double t0Seconds, double offset, double scale, EnvelopeBucket[] bucketBuffer, double[] x, double[] y,
                 out int hiddenBuckets, out int edgeBreakBuckets)
@@ -175,7 +191,8 @@ namespace Enf.OcsFFT.Core.Capture
         }
 
         /// <summary>Request a preview for this exact owner reference. A
-        /// different owner retires the old view/build first. At most one
+        /// different owner or sample-array reference retires the old
+        /// view/build first. In-place mutation is not detected. At most one
         /// global reservation can run or remain leased. Waiting never queues
         /// additional workers; retry after the completion callback or another
         /// UI interaction. changed is a best-effort worker-thread notification;
@@ -188,10 +205,12 @@ namespace Enf.OcsFFT.Core.Capture
             lock (_gate)
             {
                 if (_disposed) throw new ObjectDisposedException("CapturePyramidSlot");
-                if (!object.ReferenceEquals(_owner, owner))
+                double[] samples = owner.Samples;
+                if (!object.ReferenceEquals(_owner, owner) || !object.ReferenceEquals(_ownerSamples, samples))
                 {
                     RetireCurrent();
                     _owner = owner;
+                    _ownerSamples = samples;
                 }
                 _changed = changed;
                 if (_ready != null) return CapturePyramidSlotState.Ready;
@@ -203,7 +222,7 @@ namespace Enf.OcsFFT.Core.Capture
                     detail = "The previous index build is still retiring.";
                     return CapturePyramidSlotState.Waiting;
                 }
-                if (owner.Samples == null || owner.Samples.Length < 2 || owner.Samples.Length > MaxSamples)
+                if (samples == null || samples.Length < 2 || samples.Length > MaxSamples)
                 {
                     _failure = "A retained full capture of 2 to 4,000,000 samples is required.";
                     detail = _failure; return CapturePyramidSlotState.Unavailable;
@@ -218,7 +237,7 @@ namespace Enf.OcsFFT.Core.Capture
                 try
                 {
                     source = new CancellationTokenSource();
-                    var job = new BuildJob { Owner = owner, Source = source, Claim = claim };
+                    var job = new BuildJob { Owner = owner, Samples = samples, Source = source, Claim = claim };
                     _job = job;
                     Task.Run(delegate { Build(job); });
                 }
@@ -234,13 +253,20 @@ namespace Enf.OcsFFT.Core.Capture
         }
 
         /// <summary>Acquire a ready index only for the identical current
-        /// owner. A lease protects the reservation until it is disposed.</summary>
+        /// owner and sample-array reference. If the reference changed, old
+        /// leases are retired. A lease protects the reservation until it is disposed.</summary>
         public bool TryAcquire(CaptureData owner, out Lease lease)
         {
             lease = null;
             lock (_gate)
             {
-                if (_disposed || !object.ReferenceEquals(_owner, owner) || _ready == null) return false;
+                if (_disposed || owner == null || !object.ReferenceEquals(_owner, owner)) return false;
+                if (!object.ReferenceEquals(_ownerSamples, owner.Samples))
+                {
+                    RetireCurrent();
+                    return false;
+                }
+                if (_ready == null) return false;
                 lease = _ready.Acquire();
                 return lease != null;
             }
@@ -252,6 +278,9 @@ namespace Enf.OcsFFT.Core.Capture
             Exception failure = null;
             try
             {
+                job.Source.Token.ThrowIfCancellationRequested();
+                if (!object.ReferenceEquals(job.Owner.Samples, job.Samples))
+                    throw new OperationCanceledException("The capture's sample array changed before the build.");
                 result = _build(job.Owner, MaxAdditionalPayloadBytes, job.Source.Token);
                 if (result == null) throw new InvalidOperationException("The index builder returned no view.");
                 job.Source.Token.ThrowIfCancellationRequested();
@@ -261,7 +290,10 @@ namespace Enf.OcsFFT.Core.Capture
             lock (_gate)
             {
                 if (object.ReferenceEquals(_job, job)) _job = null;
-                bool current = !_disposed && object.ReferenceEquals(_owner, job.Owner) && !job.Source.IsCancellationRequested;
+                bool sameIdentity = object.ReferenceEquals(_owner, job.Owner)
+                    && object.ReferenceEquals(_ownerSamples, job.Samples);
+                bool sourceChanged = !object.ReferenceEquals(job.Owner.Samples, job.Samples);
+                bool current = !_disposed && sameIdentity && !sourceChanged && !job.Source.IsCancellationRequested;
                 if (current && failure == null)
                 {
                     try
@@ -279,7 +311,14 @@ namespace Enf.OcsFFT.Core.Capture
                     job.Source.Dispose();
                 }
                 result = null;
+                // A reference replaced without a subsequent Request must not
+                // leave the old array rooted after its discarded job ends.
+                // Preserve one completion notification so the UI can retry.
                 changed = _changed;
+                if (sameIdentity && sourceChanged)
+                {
+                    _owner = null; _ownerSamples = null; _failure = null; _changed = null;
+                }
             }
             job.Claim.Release();
             // Completion notification owns no view. The UI must reacquire a
@@ -295,7 +334,7 @@ namespace Enf.OcsFFT.Core.Capture
         // owns its CTS until the final lease ends. Never dispose during Cancel.
         private void RetireCurrent()
         {
-            _owner = null; _failure = null; _changed = null;
+            _owner = null; _ownerSamples = null; _failure = null; _changed = null;
             if (_job != null && !_job.Source.IsCancellationRequested) _job.Source.Cancel();
             if (_ready != null) { _ready.Retire(); _ready = null; }
         }

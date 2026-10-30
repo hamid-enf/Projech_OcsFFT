@@ -26,6 +26,7 @@ internal static class Benchmark
             if (k >= 0) direct[k] = (Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency;
         }
         var scope = new FakeScope(); scope._loadedCapture = data; scope._deepWindow[0] = source;
+        scope._deepWindowFileSamples = source; scope._deepWindowFileRate = data.SampleRateHz;
         scope._deepWindowFullRate = true; scope._deepWindowFileStart = 0; scope._activeSampleRate = 10;
         scope._zoomOn = true; scope._enable[0].IsChecked = true; scope.FakePosition = .1; scope.FakeVdiv = .5;
         scope.CursorsVerticalCheck.IsChecked = true; scope._cursorTimeA = 0; scope._cursorTimeB = (count - 1) / 10.0;

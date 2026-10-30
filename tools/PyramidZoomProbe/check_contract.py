@@ -55,24 +55,27 @@ def check(source):
              'only the last claim reference releases admission')
         request = extract_method(slot, 'public CapturePyramidSlotState Request(')
         need(ordered(request, '_disposed', '!object.ReferenceEquals(_owner, owner)', 'RetireCurrent()',
-                     '_owner = owner', '_ready != null', '_failure != null', '_job != null',
-                     'CapturePyramidSlotState.Waiting', 'owner.Samples == null',
-                     'owner.Samples.Length > MaxSamples', '_pool.TryTake()', 'claim == null',
+                     '_owner = owner', '_ownerSamples = samples', '_ready != null', '_failure != null', '_job != null',
+                     'CapturePyramidSlotState.Waiting', 'samples == null',
+                     'samples.Length > MaxSamples', '_pool.TryTake()', 'claim == null',
                      'CapturePyramidSlotState.Waiting', 'new CancellationTokenSource()', '_job = job',
                      'Task.Run(delegate { Build(job); })', 'catch', '_job = null', 'source.Dispose()', 'claim.Release()'),
              'request must retire, validate, atomically admit one job and unwind on scheduling failure')
         acquire = extract_method(slot, 'public bool TryAcquire(')
         need(ordered(acquire, 'lock (_gate)', '_disposed', '!object.ReferenceEquals(_owner, owner)',
-                     '_ready == null', '_ready.Acquire()'), 'only the current owner may lease')
+                     '!object.ReferenceEquals(_ownerSamples, owner.Samples)', 'RetireCurrent()',
+                     '_ready == null', '_ready.Acquire()'), 'only the current owner and sample reference may lease')
         build = extract_method(slot, 'private void Build(BuildJob job)')
         need(ordered(build, '_build(job.Owner, MaxAdditionalPayloadBytes, job.Source.Token)',
                      'job.Source.Token.ThrowIfCancellationRequested()', 'lock (_gate)', '_job = null',
-                     '!_disposed && object.ReferenceEquals(_owner, job.Owner) && !job.Source.IsCancellationRequested',
+                     'object.ReferenceEquals(_owner, job.Owner)', 'object.ReferenceEquals(_ownerSamples, job.Samples)',
+                     '!object.ReferenceEquals(job.Owner.Samples, job.Samples)',
+                     '!_disposed && sameIdentity && !sourceChanged && !job.Source.IsCancellationRequested',
                      'new Holder(result, job.Source, job.Claim)', 'job.Claim.Retain()', '_ready = holder',
                      '_failure =', 'job.Source.Dispose()', 'changed = _changed', 'job.Claim.Release()', 'changed()'),
              'worker must publish only current owned results, release its claim and only then notify')
         retire = extract_method(slot, 'private void RetireCurrent()')
-        need(ordered(retire, '_owner = null', '_failure = null', '_changed = null', '_job.Source.Cancel()',
+        need(ordered(retire, '_owner = null', '_ownerSamples = null', '_failure = null', '_changed = null', '_job.Source.Cancel()',
                      '_ready.Retire()', '_ready = null'), 'retirement clears identity/notification and cancels job/holder')
         holder = slot[slot.index('internal sealed class Holder'):slot.index('public sealed class Lease')]
         holder_acquire = extract_method(holder, 'internal Lease Acquire()')
@@ -108,7 +111,7 @@ def check(source):
         need('using Enf.OcsFFT.Core.Streams;' in scope, 'the UI must import the actual bucket type')
         draw = extract_method(scope, 'private void DrawFileZoom(')
         need(ordered(draw, 'length > MaxWindowSamples', 'CaptureGapBoundaries.ForWindow(',
-                     'TryDrawFileZoomPyramid(selectedFileStart, length, fs, out pyramidNote)',
+                     'TryDrawFileZoomPyramid(windowOwner, data, windowSource, windowFileStart,',
                      'new double[length]', 'Array.Copy(data, start, _zoomScratch, 0, length)',
                      'ScopeZoomChart.SetCaptureTraceData(', 'if (pyramidNote != null)'),
              'validate the current ledger first; retain existing bounded direct fallback and its reason')
@@ -118,12 +121,13 @@ def check(source):
              'worker completion must marshal and redraw only the current active file view')
         preview = extract_method(scope, 'private bool TryDrawFileZoomPyramid(')
         need(ordered(preview, 'ZoomPyramidPreviewCheck.IsChecked != true', 'IsLazyFileCapture',
-                     '_loadedCapture.Samples == null', 'CaptureData owner = _loadedCapture',
-                     'selectedFileStart > owner.Samples.LongLength', 'length > owner.Samples.LongLength - selectedFileStart',
+                     'owner == null', 'owner.Samples == null',
+                     'selectedFileStart > windowSource.LongLength', 'length > windowSource.LongLength - selectedFileStart',
                      'CaptureSparseBucketBudget(', 'CapturePyramidView.LimitBucketsForPoints(',
                      '_fileZoomPyramid.Request(owner, QueuePyramidZoomRefresh', 'TryAcquire(owner, out lease)',
-                     'new EnvelopeBucket[budget]', 'CaptureTraceProjection.PointsPerBucket',
                      'checked((int)selectedFileStart)', 'checked(start + length)',
+                     'lease.MatchesWindowSeams(start, length, seams)', '_fileZoomPyramid.Retire()',
+                     'new EnvelopeBucket[budget]', 'CaptureTraceProjection.PointsPerBucket',
                      'lease.FillTrace(start, end, budget, fs, 0, PositionOf(0), VdivOf(0)',
                      'lease.IsRetired', '!object.ReferenceEquals(_loadedCapture, owner)',
                      'ZoomPyramidPreviewCheck.IsChecked != true', 'Array.Resize(ref x, points)',

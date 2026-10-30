@@ -60,6 +60,22 @@ def generate():
         if text.count(marker) != 1:
             raise ValueError("expected one template marker: " + marker)
         method = extract_method(source, signature)
+        if marker == "%DRAW_FILE_ZOOM%":
+            # A one-shot re-entrancy model after real ledger validation and
+            # before the actual preview call; product source stays unchanged.
+            anchor = "                string pyramidNote;"
+            if method.count(anchor) != 1:
+                raise ValueError("expected one pyramid attempt boundary")
+            method = method.replace(anchor, "                Action beforeAttempt = BeforePyramidAttempt; BeforePyramidAttempt = null;\n"
+                "                if (beforeAttempt != null) beforeAttempt();\n" + anchor, 1)
+        if marker == "%PYRAMID_DRAW%":
+            # One-shot hook just before the real final owner/rate/lease gate;
+            # it does not change the product source or its public API.
+            anchor = "                if (lease.IsRetired || !object.ReferenceEquals(_loadedCapture, owner)"
+            if method.count(anchor) != 1:
+                raise ValueError("expected one pyramid publication gate")
+            method = method.replace(anchor, "                Action beforePublish = BeforePyramidPublish; BeforePyramidPublish = null;\n"
+                "                if (beforePublish != null) beforePublish();\n" + anchor, 1)
         if marker == "%DISPLAY_LAZY%":
             method = method.replace("private void DisplayLazyCapture()", "private void ActualDisplayLazyCapture()", 1)
         if marker == "%OPEN%":

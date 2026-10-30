@@ -44686,6 +44686,34 @@ def check_pyramid_query_guard_probes():
 CHECKS.append(("Cancellable pyramid query structural regression probes", check_pyramid_query_guard_probes))
 
 
+def check_pyramid_integrity_contract():
+    probe = os.path.join(ROOT, "tools", "PyramidIntegrityProbe", "check_contract.py")
+    try:
+        result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        return ["pyramid integrity contract guard could not run: %s" % ex]
+    if result.returncode != 0 or "PYRAMID INTEGRITY CONTRACT PASS" not in result.stdout:
+        return ["pyramid integrity contract guard failed: " + (result.stdout + result.stderr)[-2000:]]
+    return []
+
+
+CHECKS.append(("Pyramid snapshot and File Zoom integrity contract (static only)", check_pyramid_integrity_contract))
+
+
+def check_pyramid_integrity_guard_probes():
+    probe = os.path.join(ROOT, "tools", "PyramidIntegrityProbe", "test_static_guards.py")
+    try:
+        result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        return ["pyramid integrity guard probes could not run: %s" % ex]
+    if result.returncode != 0 or "PYRAMID INTEGRITY STATIC GUARD PROBES PASS: 66/66 (0 invalid)" not in result.stdout:
+        return ["pyramid integrity guard probes failed: " + (result.stdout + result.stderr)[-2000:]]
+    return []
+
+
+CHECKS.append(("Pyramid snapshot and File Zoom structural regression probes", check_pyramid_integrity_guard_probes))
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

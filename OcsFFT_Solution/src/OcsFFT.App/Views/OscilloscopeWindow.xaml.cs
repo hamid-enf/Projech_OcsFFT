@@ -900,6 +900,10 @@ namespace Enf.OcsFFT.App.Views
         private readonly double[][] _deepWindow = new double[ChannelCatalog.AnalogInputCount][];   // R253: the two-channel law
         private bool _deepWindowFullRate;   // R173: false on the decimated full view (the search must not feed strided samples at the true rate)
         private long _deepWindowFileStart = -1;   // retained-file grid start of a full-rate file window, never a reconstructed timestamp
+        // Provenance of a full-rate file window. Identity catches replacement,
+        // not edits inside an array; callers must still keep input stable.
+        private double[] _deepWindowFileSamples;
+        private double _deepWindowFileRate;
         // R278 (his Single verdict: «سینگل Time Division رو اعمال نمی‌کنه —
         // مجبورم تیک اوورویو بذارم»): the FROZEN RECORD of the last
         // triggered capture, kept whole (the deep window is the DRAWN
@@ -3307,7 +3311,18 @@ namespace Enf.OcsFFT.App.Views
                 return;
             }
             double[] data = _deepWindow[0];
-            double fs = _loadedCapture.SampleRateHz;
+            CaptureData windowOwner = _loadedCapture;
+            if (windowOwner == null) { RefuseFileZoom("The file window no longer has an owner."); return; }
+            long windowFileStart = _deepWindowFileStart;
+            double[] windowSource = _deepWindowFileSamples;
+            bool windowIsLazy = IsLazyFileCapture;
+            double fs = windowOwner.SampleRateHz;
+            if (fs != _deepWindowFileRate || (!windowIsLazy
+                && !object.ReferenceEquals(windowSource, windowOwner.Samples)))
+            {
+                RefuseFileZoom("The file window's sample source or rate changed; choose the window again or reopen the file.");
+                return;
+            }
             int start, length;
             string refusal;
             bool cursors = CursorsVerticalCheck != null && CursorsVerticalCheck.IsChecked == true;
@@ -3327,14 +3342,25 @@ namespace Enf.OcsFFT.App.Views
             }
             try
             {
-                long fileCount = IsLazyFileCapture ? _loadedBigCount
-                    : (_loadedCapture.Samples == null ? 0 : _loadedCapture.Samples.LongLength);
-                if (_deepWindowFileStart > fileCount || data.LongLength > fileCount - _deepWindowFileStart)
+                long fileCount = windowIsLazy ? _loadedBigCount
+                    : (windowSource == null ? 0 : windowSource.LongLength);
+                if (windowFileStart > fileCount || data.LongLength > fileCount - windowFileStart)
                     throw new InvalidDataException("The current file window is outside its capture.");
-                long selectedFileStart = checked(_deepWindowFileStart + start);
-                int[] seams = CaptureGapBoundaries.ForWindow(_loadedCapture, fileCount, selectedFileStart, length);
+                long selectedFileStart = checked(windowFileStart + start);
+                int[] seams = CaptureGapBoundaries.ForWindow(windowOwner, fileCount, selectedFileStart, length);
                 string pyramidNote;
-                if (TryDrawFileZoomPyramid(selectedFileStart, length, fs, out pyramidNote)) return;
+                if (TryDrawFileZoomPyramid(windowOwner, data, windowSource, windowFileStart,
+                    selectedFileStart, length, fs, seams, out pyramidNote)) return;
+                // A replacement detected during the preview attempt makes
+                // the direct window stale too: clear instead of drawing it.
+                if (!object.ReferenceEquals(_loadedCapture, windowOwner) || !object.ReferenceEquals(_deepWindow[0], data)
+                    || !_deepWindowFullRate || _deepWindowFileStart != windowFileStart || IsLazyFileCapture != windowIsLazy
+                    || !object.ReferenceEquals(_deepWindowFileSamples, windowSource) || windowOwner.SampleRateHz != fs
+                    || _deepWindowFileRate != fs || (!windowIsLazy && !object.ReferenceEquals(windowSource, windowOwner.Samples)))
+                {
+                    RefuseFileZoom("The file window changed; choose the window again or reopen the file.");
+                    return;
+                }
                 if (_zoomScratch == null || _zoomScratch.Length != length) _zoomScratch = new double[length];
                 Array.Copy(data, start, _zoomScratch, 0, length);
                 double[] view = Transform(0, _zoomScratch);
@@ -3350,6 +3376,7 @@ namespace Enf.OcsFFT.App.Views
                     _zoomTraceNote = "File Zoom: gap-aware preview; " + hidden.ToString(CultureInfo.InvariantCulture)
                         + " coarse bucket(s) hidden; only declared gaps are known.";
                 }
+                if (windowOwner.Interrupted) _zoomTraceNote += "  ·  Interrupted prefix; later samples may be missing.";
                 if (pyramidNote != null) _zoomTraceNote += "  ·  " + pyramidNote;
                 UpdateTraceNotices();
             }
@@ -3376,18 +3403,29 @@ namespace Enf.OcsFFT.App.Views
         // Lazy slices and live data keep the existing path and never start a
         // whole-file snapshot. The caller has already validated the ledger and
         // the selected window; the raw measurement window is not replaced.
-        private bool TryDrawFileZoomPyramid(long selectedFileStart, int length, double fs, out string note)
+        private bool TryDrawFileZoomPyramid(CaptureData owner, double[] window, double[] windowSource,
+            long windowFileStart, long selectedFileStart, int length, double fs, int[] seams, out string note)
         {
             note = null;
             if (ZoomPyramidPreviewCheck == null || ZoomPyramidPreviewCheck.IsChecked != true) return false;
-            if (_fileZoomPyramidClosed || IsLazyFileCapture || _loadedCapture == null || _loadedCapture.Samples == null)
+            if (_fileZoomPyramidClosed || IsLazyFileCapture || owner == null || owner.Samples == null)
             {
                 note = "Pyramid preview needs a fully loaded file; using the current direct view.";
                 return false;
             }
-            CaptureData owner = _loadedCapture;
-            if (selectedFileStart < 0 || selectedFileStart > owner.Samples.LongLength
-                || length > owner.Samples.LongLength - selectedFileStart)
+            // Bind the already-validated ledger and selection to the exact
+            // owner/window/source/rate the caller observed, not new fields
+            // that could have changed between validation and this attempt.
+            if (!object.ReferenceEquals(_loadedCapture, owner) || !object.ReferenceEquals(_deepWindow[0], window)
+                || !_deepWindowFullRate || _deepWindowFileStart != windowFileStart
+                || !object.ReferenceEquals(_deepWindowFileSamples, windowSource)
+                || !object.ReferenceEquals(owner.Samples, windowSource) || owner.SampleRateHz != fs || _deepWindowFileRate != fs)
+            {
+                note = "Pyramid preview window changed; using the current direct view.";
+                return false;
+            }
+            if (windowSource == null || selectedFileStart < 0 || selectedFileStart > windowSource.LongLength
+                || length > windowSource.LongLength - selectedFileStart)
             {
                 note = "Pyramid preview window is outside its owner; using the current direct view.";
                 return false;
@@ -3408,15 +3446,26 @@ namespace Enf.OcsFFT.App.Views
                         : "Pyramid preview unavailable: " + (detail ?? "the index was retired") + " Using the current direct view.";
                     return false;
                 }
+                int start = checked((int)selectedFileStart);
+                int end = checked(start + length);
+                // ForWindow has validated the ENTIRE current ledger. Only
+                // publish if its selected seams match the owned snapshot.
+                if (!lease.MatchesWindowSeams(start, length, seams))
+                {
+                    _fileZoomPyramid.Retire();
+                    note = "Pyramid preview seams changed; using the current direct view.";
+                    return false;
+                }
                 var scratch = new EnvelopeBucket[budget];
                 var x = new double[budget * CaptureTraceProjection.PointsPerBucket];
                 var y = new double[x.Length];
                 int hidden, edge;
-                int start = checked((int)selectedFileStart);
-                int end = checked(start + length);
                 int points = lease.FillTrace(start, end, budget, fs, 0, PositionOf(0), VdivOf(0),
                     scratch, x, y, out hidden, out edge);
-                if (lease.IsRetired || !object.ReferenceEquals(_loadedCapture, owner) || !_zoomOn || _running
+                if (lease.IsRetired || !object.ReferenceEquals(_loadedCapture, owner)
+                    || !object.ReferenceEquals(_deepWindow[0], window) || !_deepWindowFullRate || _deepWindowFileStart != windowFileStart
+                    || !object.ReferenceEquals(_deepWindowFileSamples, windowSource) || !object.ReferenceEquals(owner.Samples, windowSource)
+                    || owner.SampleRateHz != fs || _deepWindowFileRate != fs || !_zoomOn || _running
                     || ZoomPyramidPreviewCheck.IsChecked != true)
                 {
                     note = "Pyramid preview owner changed; using the current direct view.";
@@ -3427,7 +3476,7 @@ namespace Enf.OcsFFT.App.Views
                 _zoomTraceNote = "File Zoom: pyramid preview (display only; no uniform cursor/overview mirror); "
                     + hidden.ToString(CultureInfo.InvariantCulture) + " coarse bucket(s) hidden; "
                     + edge.ToString(CultureInfo.InvariantCulture) + " edge break(s); "
-                    + (lease.Interrupted ? "interrupted prefix; " : "") + "only declared gaps are known.";
+                    + ((lease.Interrupted || owner.Interrupted) ? "interrupted prefix; " : "") + "only declared gaps are known.";
                 UpdateTraceNotices();
                 return true;
             }
@@ -10437,6 +10486,8 @@ namespace Enf.OcsFFT.App.Views
             _deepWindow[0] = view;
             _deepWindowFullRate = view != null && view.Length > 0;
             _deepWindowFileStart = _deepWindowFullRate ? retainedStart : -1;
+            _deepWindowFileSamples = _deepWindowFullRate && _loadedCapture != null ? _loadedCapture.Samples : null;
+            _deepWindowFileRate = _deepWindowFullRate && _loadedCapture != null ? _loadedCapture.SampleRateHz : 0;
             for (int ch = 0; ch < _measurements.Length; ch++) _measurements[ch].Reset();
             if (_deepWindowFullRate) _measurements[0].Add(view);
         }
@@ -11572,6 +11623,7 @@ namespace Enf.OcsFFT.App.Views
             _loadedBigCount = 0;
             _loadedBigHeader = null;
             _deepWindowFileStart = -1;
+            _deepWindowFileSamples = null; _deepWindowFileRate = 0;
             _lazyDisplayFailed = false;
             ShowGoControls(false);
         }
@@ -12970,6 +13022,7 @@ namespace Enf.OcsFFT.App.Views
             for (int i = 0; i < _frozenRecord.Length; i++) _frozenRecord[i] = null;   // R278
             _deepWindowFullRate = false;   // R173
             _deepWindowFileStart = -1;
+            _deepWindowFileSamples = null; _deepWindowFileRate = 0;
             _persistenceMap = null;
             ScopeHeatmap.ClearAll();
         }
