@@ -45,8 +45,16 @@ internal sealed class TextBlock
     public string Text { get { FakeUiThread.Check(); return text; } set { FakeUiThread.Check(); text = value; } }
     public SolidColorBrush Foreground { get { FakeUiThread.Check(); return foreground; } set { FakeUiThread.Check(); foreground = value; } }
 }
-internal sealed class FakeCanvas { public List<object> Children = new List<object>(); }
-internal sealed class FakeList { public List<object> Items = new List<object>(); }
+internal sealed class FakeItems
+{
+    private readonly List<object> items = new List<object>();
+    public void Add(object item) { FakeUiThread.Check(); items.Add(item); }
+    public void Clear() { FakeUiThread.Check(); items.Clear(); }
+    public int Count { get { FakeUiThread.Check(); return items.Count; } }
+    public object this[int index] { get { FakeUiThread.Check(); return items[index]; } }
+}
+internal sealed class FakeCanvas { public FakeItems Children = new FakeItems(); }
+internal sealed class FakeList { public FakeItems Items = new FakeItems(); }
 internal sealed class FakeBox
 {
     private string text = "";
@@ -84,8 +92,8 @@ internal static partial class PowerWindowChecks
         private CaptureData _voltageCapture, _currentCapture;
         private PowerMetrics _metrics;
         private bool _viewReady = true;
-        private CancellationTokenSource _switchingJob;
-        private readonly SemaphoreSlim _switchingWorkGate = new SemaphoreSlim(1, 1);
+        private CancellationTokenSource _switchingJob, _analysisJob;
+        private readonly SemaphoreSlim _powerWorkGate = new SemaphoreSlim(1, 1);
         private bool _switchingClosed;
         // Test-only injected worker; null exercises the actual Core call.
         private delegate SwitchingPairResult SwitchingWorkerOverride(CaptureData voltage, CaptureData current,
@@ -93,6 +101,10 @@ internal static partial class PowerWindowChecks
             double frequency, CancellationToken token);
         private SwitchingWorkerOverride _switchingWorkerOverride;
         private Action<CancellationToken> _beforeSwitchingWait;
+        private delegate PowerMetrics AcWorkerOverride(CaptureData voltage, CaptureData current,
+            string shunt, bool aligned, int maxOrder, CancellationToken token);
+        private AcWorkerOverride _acWorkerOverride;
+        private Action<CancellationToken> _beforeAcWait;
         private static readonly SolidColorBrush WarnBrush = new SolidColorBrush(),
             PassBrush = new SolidColorBrush(), FailBrush = new SolidColorBrush();
         private readonly FakeBox ShuntBox = new FakeBox(), ThdLimitBox = new FakeBox(),
@@ -117,6 +129,9 @@ internal static partial class PowerWindowChecks
             SelectionChangedEventHandler selectionHandler = OnAnalysisInputChanged;
             RoutedEventHandler checkHandler = OnAnalysisInputChanged;
             RoutedEventHandler switchingAction = OnSwitchingAnalyze, cancelAction = OnCancelSwitching;
+            RoutedEventHandler analysisAction = OnAnalyze, cancelAnalysisAction = OnCancelAnalysis;
+            if (analysisAction == null || cancelAnalysisAction == null)
+                throw new InvalidOperationException("Synthetic AC actions did not bind.");
             if (switchingAction == null || cancelAction == null)
                 throw new InvalidOperationException("Synthetic switching actions did not bind.");
             if (textHandler == null || selectionHandler == null || checkHandler == null)
@@ -182,38 +197,95 @@ private CaptureData LoadCapture(string title)
                 return null;
             }
         }
-private void OnAnalyze(object sender, RoutedEventArgs e)
+private async void OnAnalyze(object sender, RoutedEventArgs e)
         {
+            await AnalyzeAcAsync();
+        }
+private async Task AnalyzeAcAsync()
+        {
+            if (_switchingClosed) return;
             ClearResult();
-            if (_voltageCapture == null || _currentCapture == null)
+            CaptureData voltage = _voltageCapture, current = _currentCapture;
+            if (voltage == null || current == null)
             {
                 SetStatus("Load BOTH channels first (voltage and current).", FailBrush);
                 return;
             }
+            CancellationTokenSource job = null;
             try
             {
                 // Parse even when limits are disabled: malformed nonblank input
                 // must never silently turn a requested limit off.
                 double thdLimit = ThdLimit();
-                PowerMetrics result = PowerCaptureGuard.AnalyzeAssumingAligned(
-                    _voltageCapture, _currentCapture, ShuntBox.Text,
-                    AssumeAlignedCheck.IsChecked == true, MaxOrder);
-                RenderMetrics(result);
+                int limitIndex = LimitCombo.SelectedIndex;
+                string shuntText = ShuntBox.Text;
+                bool alignmentAssumed = AssumeAlignedCheck.IsChecked == true;
+                job = new CancellationTokenSource();
+                _analysisJob = job;
+                CancellationToken cancellationToken = job.Token;
+                SetStatus("Analyzing AC in the background…", WarnBrush);
+                PowerMetrics result = await Task.Run(delegate
+                {
+                    Action<CancellationToken> beforeWait = _beforeAcWait;
+                    if (beforeWait != null) beforeWait(cancellationToken);
+                    _powerWorkGate.Wait(cancellationToken);
+                    try
+                    {
+                        AcWorkerOverride probe = _acWorkerOverride;
+                        if (probe != null) return probe(voltage, current, shuntText, alignmentAssumed,
+                            MaxOrder, cancellationToken);
+                        cancellationToken.ThrowIfCancellationRequested();
+                        return PowerCaptureGuard.AnalyzeAssumingAligned(voltage, current,
+                            shuntText, alignmentAssumed, MaxOrder, cancellationToken);
+                    }
+                    finally { _powerWorkGate.Release(); }
+                }, cancellationToken);
+                if (_switchingClosed || !object.ReferenceEquals(_analysisJob, job)) return;
+                RenderMetrics(result, limitIndex, thdLimit);
                 _metrics = result;
                 SetStatus("CONDITIONAL — file alignment and units assumed, not verified"
-                    + (_voltageCapture.Interrupted || _currentCapture.Interrupted ? "; interrupted stored prefix" : "")
-                    + (_voltageCapture.Provenance == null || _currentCapture.Provenance == null ? "; legacy RAW assumed" : "")
+                    + (voltage.Interrupted || current.Interrupted ? "; interrupted stored prefix" : "")
+                    + (voltage.Provenance == null || current.Provenance == null ? "; legacy RAW assumed" : "")
                     + ". Fundamental " + (PowerCompliance.HasFundamentalVoltage(result) || PowerCompliance.HasFundamentalCurrent(result)
                         ? FormatValue(result.FundamentalHz, "Hz") : "n/m")
                     + ", P " + FormatValue(result.ActiveW, "W")
                     + ", PF " + (result.ApparentVa > 0 ? result.PowerFactor.ToString("0.####", CultureInfo.InvariantCulture) : "n/m")
-                    + (LimitCombo.SelectedIndex > 0 || thdLimit > 0 ? " — comparisons below are not certification." : "."), WarnBrush);
+                    + (limitIndex > 0 || thdLimit > 0 ? " — comparisons below are not certification." : "."), WarnBrush);
+            }
+            catch (OperationCanceledException)
+            {
+                if (!_switchingClosed && job != null && object.ReferenceEquals(_analysisJob, job))
+                {
+                    ClearAnalysisResult();
+                    SetStatus("AC analysis canceled — no result is displayed.", WarnBrush);
+                }
             }
             catch (Exception ex)
             {
-                ClearResult();
+                if (_switchingClosed || (job != null && !object.ReferenceEquals(_analysisJob, job))) return;
+                ClearAnalysisResult();
                 SetStatus("INVALID — " + ex.Message + " No result is displayed.", FailBrush);
             }
+            finally
+            {
+                if (job != null)
+                {
+                    if (object.ReferenceEquals(_analysisJob, job)) _analysisJob = null;
+                    job.Dispose();
+                }
+            }
+        }
+private void OnCancelAnalysis(object sender, RoutedEventArgs e)
+        {
+            if (_analysisJob == null) return;
+            ClearAnalysisResult();
+            SetStatus("AC analysis canceled — no result is displayed.", WarnBrush);
+        }
+private void RetireAnalysisJob()
+        {
+            CancellationTokenSource retired = _analysisJob;
+            _analysisJob = null;
+            if (retired != null) retired.Cancel();
         }
 private void OnAnalysisInputChanged(object sender, RoutedEventArgs e)
         {
@@ -254,7 +326,7 @@ private async Task AnalyzeSwitchingAsync()
                 {
                     Action<CancellationToken> beforeWait = _beforeSwitchingWait;
                     if (beforeWait != null) beforeWait(cancellationToken);
-                    _switchingWorkGate.Wait(cancellationToken);
+                    _powerWorkGate.Wait(cancellationToken);
                     try
                     {
                         SwitchingWorkerOverride probe = _switchingWorkerOverride;
@@ -265,7 +337,7 @@ private async Task AnalyzeSwitchingAsync()
                             voltage, current, shuntText, alignmentAssumed, on, off,
                             frequency == 0.0 ? (double?)null : frequency, cancellationToken);
                     }
-                    finally { _switchingWorkGate.Release(); }
+                    finally { _powerWorkGate.Release(); }
                 }, cancellationToken);
                 if (_switchingClosed || !object.ReferenceEquals(_switchingJob, job)) return;
                 var text = new System.Text.StringBuilder();
@@ -321,6 +393,7 @@ private void OnCancelSwitching(object sender, RoutedEventArgs e)
 private void OnPowerAnalyzerClosed(object sender, EventArgs e)
         {
             _switchingClosed = true;
+            RetireAnalysisJob();
             RetireSwitchingJob();
         }
 private void RetireSwitchingJob()
@@ -355,6 +428,11 @@ private void ClearSwitchingResult()
 private void ClearResult()
         {
             ClearSwitchingResult();
+            ClearAnalysisResult();
+        }
+private void ClearAnalysisResult()
+        {
+            RetireAnalysisJob();
             _metrics = null;
             foreach (TextBlock value in new[] { VrmsValue, IrmsValue, PValue, SValue, QValue,
                 PfValue, DpfValue, PhiValue, ThdVValue, ThdIValue, F0Value, BlockValue })
@@ -365,7 +443,7 @@ private void ClearResult()
             GateText.Text = "No current result.";
             GateText.Foreground = WarnBrush;
         }
-private void RenderMetrics(PowerMetrics m)
+private void RenderMetrics(PowerMetrics m, int limitIndex, double thdLimit)
         {
             bool vFundamental = PowerCompliance.HasFundamentalVoltage(m);
             bool iFundamental = PowerCompliance.HasFundamentalCurrent(m);
@@ -387,22 +465,22 @@ private void RenderMetrics(PowerMetrics m)
             BlockValue.Text = m.SampleCount.ToString("N0", CultureInfo.InvariantCulture)
                 + " @ " + FormatValue(m.SampleRateHz, "Hz");
             DrawPhasor(m);
-            FillHarmonics(m);
+            FillHarmonics(m, limitIndex, thdLimit);
         }
-private void FillHarmonics(PowerMetrics m)
+private void FillHarmonics(PowerMetrics m, int limitIndex, double thdLimit)
         {
             HarmonicGateResult gate = null;
             HarmonicLimitTable table = null;
             string gateName = null;
             string gateRefusal = null;
-            if (LimitCombo.SelectedIndex == 1) table = HarmonicLimitTable.Iec61000_3_2_ClassA(230.0);
-            else if (LimitCombo.SelectedIndex == 2) table = HarmonicLimitTable.Iec61000_3_2_ClassB(230.0);
+            if (limitIndex == 1) table = HarmonicLimitTable.Iec61000_3_2_ClassA(230.0);
+            else if (limitIndex == 2) table = HarmonicLimitTable.Iec61000_3_2_ClassB(230.0);
             if (table != null)
             {
                 gate = PowerCompliance.EvaluateCurrent(m, table);
                 gateName = table.Name;
             }
-            else if (LimitCombo.SelectedIndex == 3 || LimitCombo.SelectedIndex == 4)
+            else if (limitIndex == 3 || limitIndex == 4)
             {
                 // R135: Class C/D limits are MEASUREMENT-RELATIVE (percent
                 // of the fundamental current / mA per watt). An honest
@@ -410,7 +488,7 @@ private void FillHarmonics(PowerMetrics m)
                 // is reported in the gate line \u2014 never a silent pass.
                 try
                 {
-                    if (LimitCombo.SelectedIndex == 3)
+                    if (limitIndex == 3)
                     {
                         gate = PowerCompliance.EvaluateClassC(m);
                         gateName = "IEC 61000-3-2 Class C (lighting)";
@@ -490,7 +568,6 @@ private void FillHarmonics(PowerMetrics m)
                 else
                     summary.Append("every listed order was measured within its limit.");
             }
-            double thdLimit = ThdLimit();
             if (thdLimit > 0)
             {
                 if (summary.Length > 0) summary.Append("  |  ");
@@ -559,7 +636,7 @@ private sealed class HarmonicRow
             Microsoft.Win32.OpenFileDialog.NextResult = true;
             Microsoft.Win32.OpenFileDialog.NextPath = path; OnLoadCurrent(null, null);
         }
-        private void Analyze() { OnAnalyze(null, null); }
+        private void Analyze() { AnalyzeAcAsync().GetAwaiter().GetResult(); }
         public static void Exercise(string scratch)
         {
             const int n = 512; const double fs = 5120;
@@ -689,7 +766,7 @@ private sealed class HarmonicRow
             partial.Harmonics.Add(new PowerHarmonicRow { Order = 1, AmpsRms = 1 });
             partial.Harmonics.Add(new PowerHarmonicRow { Order = 2, AmpsRms = 100 });
             partial.Harmonics.Add(new PowerHarmonicRow { Order = 3, IsMeasured = false });
-            h.FillHarmonics(partial);
+            h.FillHarmonics(partial, h.LimitCombo.SelectedIndex, h.ThdLimit());
             Check(Has(h.GateText.Text, "FAIL") && !Has(h.GateText.Text, "INCOMPLETE —"),
                 "a measured failure is not masked by incomplete coverage");
             h._viewReady = false; PowerMetrics last = h._metrics; h.OnAnalysisInputChanged(null, null);

@@ -7,6 +7,7 @@
 // =====================================================================
 using System;
 using System.Globalization;
+using System.Threading;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Fft;
 
@@ -75,17 +76,32 @@ namespace Enf.OcsFFT.Core.Power
         public static PowerMetrics AnalyzeAssumingAligned(CaptureData voltage, CaptureData current,
             string shuntText, bool alignmentAssumed, int maxOrder)
         {
+            return AnalyzeAssumingAligned(voltage, current, shuntText, alignmentAssumed,
+                maxOrder, CancellationToken.None);
+        }
+
+        /// <summary>Cooperatively cancellable file-pair analysis. Each capture
+        /// and its arrays/metadata must remain unchanged until completion.
+        /// Ledger validation and each spectrum computation are not themselves
+        /// interruptible; cancellation has no promised latency bound.</summary>
+        public static PowerMetrics AnalyzeAssumingAligned(CaptureData voltage, CaptureData current,
+            string shuntText, bool alignmentAssumed, int maxOrder, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
             if (!alignmentAssumed)
                 throw new ArgumentException("The separate file alignment is unverified; explicitly acknowledge the assumption first.");
             ValidateCapture(voltage);
+            cancellationToken.ThrowIfCancellationRequested();
             ValidateCapture(current);
+            cancellationToken.ThrowIfCancellationRequested();
             if (voltage.SampleRateHz != current.SampleRateHz)
                 throw new ArgumentException("The voltage and current file sample rates differ; resampling and clock alignment are not provided.");
             if (voltage.Samples.Length != current.Samples.Length)
                 throw new ArgumentException("The voltage and current captures must have the same sample count.");
             double shunt = ParseOptionalPositive(shuntText, "Shunt resistance");
-            double[] amps = shunt == 0.0 ? current.Samples : PowerProfiler.FromShunt(current.Samples, shunt);
-            return PowerAnalysis.Analyze(voltage.Samples, amps, voltage.SampleRateHz, maxOrder);
+            double[] amps = shunt == 0.0 ? current.Samples : PowerProfiler.FromShunt(current.Samples, shunt, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            return PowerAnalysis.Analyze(voltage.Samples, amps, voltage.SampleRateHz, maxOrder, cancellationToken);
         }
     }
 }

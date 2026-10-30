@@ -290,6 +290,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Power/compliance gate (E4.1)", PowerComplianceTests.Run);
             RunCase("Power/IoT profiler (E3.6)", PowerProfilerTests.Run);
             RunCase("Power/manual switching-window integration", SwitchingPowerTests.Run);
+            RunCase("Power/AC cooperative cancellation", AcPowerCancellationTests.Run);
             Area("Audio & acoustics");
             RunCase("Audio/weighting + octave (E4.5)", AudioTests.Run);
             RunCase("The WAV container - write + read (R193)", WavFileTests.Run);

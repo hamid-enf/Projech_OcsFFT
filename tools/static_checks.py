@@ -43505,20 +43505,27 @@ def check_ac_power_file_assumptions_and_coverage():
         if not ordered(parse, "string.IsNullOrWhiteSpace(text)", "double.TryParse(",
                        "double.IsInfinity(value)", "throw new ArgumentException"):
             problems.append("nonblank shunt and limit settings must be finite and strictly positive")
-        pair = extract(guard, "public static PowerMetrics AnalyzeAssumingAligned(")
+        old_pair = extract(guard, "public static PowerMetrics AnalyzeAssumingAligned(")
+        old_convert = extract(profiler, "public static double[] FromShunt(")
+        old_measure = extract(analysis, "public static PowerMetrics Analyze(")
+        if any("CancellationToken.None" not in body for body in (old_pair, old_convert, old_measure)):
+            problems.append("original AC APIs must forward to the new overloads without cancellation")
+        pair = extract(guard, """public static PowerMetrics AnalyzeAssumingAligned(CaptureData voltage, CaptureData current,
+            string shuntText, bool alignmentAssumed, int maxOrder, CancellationToken cancellationToken)""")
         if not ordered(pair, "if (!alignmentAssumed)", "ValidateCapture(voltage)", "ValidateCapture(current)",
                        "voltage.SampleRateHz != current.SampleRateHz", "ParseOptionalPositive(shuntText",
                        "PowerProfiler.FromShunt(", "PowerAnalysis.Analyze("):
             problems.append("paired AC analysis must require the assumption, metadata, exact rate and current shunt")
-        convert = extract(profiler, "public static double[] FromShunt(")
+        convert = extract(profiler, "public static double[] FromShunt(double[] volts, double shuntOhms, CancellationToken cancellationToken)")
         if not ordered(convert, "double.IsInfinity(volts[i])", "volts[i] / shuntOhms",
                        "double.IsInfinity(value)", "volts[i] != 0.0 && value == 0.0", "amps[i] = value;"):
             problems.append("shunt conversion must reject non-finite input, overflow and underflow to zero")
-        measure = extract(analysis, "public static PowerMetrics Analyze(")
+        measure = extract(analysis, """public static PowerMetrics Analyze(double[] volts, double[] amps,
+            double sampleRateHz, int maxOrder, CancellationToken cancellationToken)""")
         if not ordered(measure, "!IsFinite(vsq)", "meanVoltsSquared < SmallestNormal",
-                       "meanAmpsSquared < SmallestNormal", "ValidateSpectrumForPower(vs)",
+                       "meanAmpsSquared < SmallestNormal", "ValidateSpectrumForPower(vs, cancellationToken)",
                        "pos < n / 2.0", "kh > previousMeasuredBin", "kh < n / 2",
-                       "previousMeasuredBin = kh", "IsMeasured = measured", "ValidateFiniteMetrics(metrics)"):
+                       "previousMeasuredBin = kh", "IsMeasured = measured", "ValidateFiniteMetrics(metrics, cancellationToken)"):
             problems.append("AC results must refuse unsupported numeric ranges and duplicate or out-of-band bins")
         if compliance.count("if (row.IsMeasured) measured[row.Order] = row.AmpsRms;") != 2:
             problems.append("both fixed and derived current-limit tables must exclude unmeasured harmonics")
@@ -43532,12 +43539,15 @@ def check_ac_power_file_assumptions_and_coverage():
         load_capture = extract(window, "private CaptureData LoadCapture(")
         if not ordered(load_capture, "CaptureFile.Load(dialog.FileName)", "PowerCaptureGuard.ValidateCapture(capture)", "return capture;"):
             problems.append("file loader must validate metadata after checksum-verifying load")
-        do_analysis = extract(window, "private void OnAnalyze(")
+        wrapper = extract(window, "private async void OnAnalyze(")
+        if "await AnalyzeAcAsync();" not in wrapper:
+            problems.append("AC event must await the captured-context analysis")
+        do_analysis = extract(window, "private async Task AnalyzeAcAsync(")
         if not ordered(do_analysis, "ClearResult();", "double thdLimit = ThdLimit();",
-                       "PowerCaptureGuard.AnalyzeAssumingAligned(", "AssumeAlignedCheck.IsChecked == true",
-                       "RenderMetrics(result);", "_metrics = result;", "CONDITIONAL", "not verified",
-                       "catch (Exception ex)") or not ordered(do_analysis[do_analysis.find("catch (Exception ex)"):],
-                                                            "catch (Exception ex)", "ClearResult();"):
+                       "AssumeAlignedCheck.IsChecked == true", "await Task.Run(delegate",
+                       "PowerCaptureGuard.AnalyzeAssumingAligned(", "RenderMetrics(result, limitIndex, thdLimit);",
+                       "_metrics = result;", "CONDITIONAL", "not verified", "catch (Exception ex)") or not ordered(
+                       do_analysis[do_analysis.find("catch (Exception ex)"):], "catch (Exception ex)", "ClearAnalysisResult();"):
             problems.append("analysis must validate first, label assumptions and clear failed output")
         for pin in ("interrupted stored prefix", "legacy RAW assumed"):
             if pin not in do_analysis: problems.append("AC analysis must label " + pin)
@@ -43923,6 +43933,37 @@ def check_switching_async_guard_probes():
 
 
 CHECKS.append(("Switching-window cancellation structural regression probes", check_switching_async_guard_probes))
+
+
+def check_ac_background_cancellation_and_coverage():
+    """Selected AC cancellation/identity wiring, not WPF or latency proof."""
+    import importlib.util
+    path = os.path.join(ROOT, "tools", "AcPowerAsyncProbe", "check_contract.py")
+    try:
+        spec = importlib.util.spec_from_file_location("ac_async_contract", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.check(module.read_sources())
+    except Exception as ex:
+        return ["AC async static check failed: %r" % ex]
+
+
+CHECKS.append(("AC power background cancellation and shared gate (static only)",
+               check_ac_background_cancellation_and_coverage))
+
+
+def check_ac_background_guard_probes():
+    probe = os.path.join(ROOT, "tools", "AcPowerAsyncProbe", "test_static_guards.py")
+    try:
+        result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        return ["AC async guard probes could not run: %s" % ex]
+    if result.returncode != 0 or "AC ASYNC STATIC GUARD PASS: 60/60 (0 invalid)" not in result.stdout:
+        return ["AC async guard probes failed: " + (result.stdout + result.stderr)[-2000:]]
+    return []
+
+
+CHECKS.append(("AC power background structural regression probes", check_ac_background_guard_probes))
 
 
 def check_lazy_file_integrity_and_owner_wiring():

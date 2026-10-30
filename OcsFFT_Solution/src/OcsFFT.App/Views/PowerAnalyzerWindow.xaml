@@ -30,6 +30,8 @@
             <TextBox x:Name="ShuntBox" MinWidth="60" VerticalAlignment="Center" TextChanged="OnAnalysisInputChanged" />
             <Button x:Name="AnalyzeButton" Content="Analyze" MinWidth="88" MinHeight="26" Margin="14,0,0,0" VerticalAlignment="Center" Click="OnAnalyze"
                     ToolTip="Analyze the paired block (power-of-two length; the line defines the fundamental)." />
+            <Button Content="Cancel AC" MinWidth="76" MinHeight="26" Margin="6,0,0,0" VerticalAlignment="Center" Click="OnCancelAnalysis"
+                    ToolTip="Cancel the current AC analysis; a running spectrum may take time to stop." />
         </StackPanel>
 
         <CheckBox x:Name="AssumeAlignedCheck" DockPanel.Dock="Top" Margin="0,0,0,4"

@@ -44,8 +44,16 @@ internal sealed class TextBlock
     public string Text { get { FakeUiThread.Check(); return text; } set { FakeUiThread.Check(); text = value; } }
     public SolidColorBrush Foreground { get { FakeUiThread.Check(); return foreground; } set { FakeUiThread.Check(); foreground = value; } }
 }
-internal sealed class FakeCanvas { public List<object> Children = new List<object>(); }
-internal sealed class FakeList { public List<object> Items = new List<object>(); }
+internal sealed class FakeItems
+{
+    private readonly List<object> items = new List<object>();
+    public void Add(object item) { FakeUiThread.Check(); items.Add(item); }
+    public void Clear() { FakeUiThread.Check(); items.Clear(); }
+    public int Count { get { FakeUiThread.Check(); return items.Count; } }
+    public object this[int index] { get { FakeUiThread.Check(); return items[index]; } }
+}
+internal sealed class FakeCanvas { public FakeItems Children = new FakeItems(); }
+internal sealed class FakeList { public FakeItems Items = new FakeItems(); }
 internal sealed class FakeBox
 {
     private string text = "";
@@ -83,8 +91,8 @@ internal static partial class PowerWindowChecks
         private CaptureData _voltageCapture, _currentCapture;
         private PowerMetrics _metrics;
         private bool _viewReady = true;
-        private CancellationTokenSource _switchingJob;
-        private readonly SemaphoreSlim _switchingWorkGate = new SemaphoreSlim(1, 1);
+        private CancellationTokenSource _switchingJob, _analysisJob;
+        private readonly SemaphoreSlim _powerWorkGate = new SemaphoreSlim(1, 1);
         private bool _switchingClosed;
         // Test-only injected worker; null exercises the actual Core call.
         private delegate SwitchingPairResult SwitchingWorkerOverride(CaptureData voltage, CaptureData current,
@@ -92,6 +100,10 @@ internal static partial class PowerWindowChecks
             double frequency, CancellationToken token);
         private SwitchingWorkerOverride _switchingWorkerOverride;
         private Action<CancellationToken> _beforeSwitchingWait;
+        private delegate PowerMetrics AcWorkerOverride(CaptureData voltage, CaptureData current,
+            string shunt, bool aligned, int maxOrder, CancellationToken token);
+        private AcWorkerOverride _acWorkerOverride;
+        private Action<CancellationToken> _beforeAcWait;
         private static readonly SolidColorBrush WarnBrush = new SolidColorBrush(),
             PassBrush = new SolidColorBrush(), FailBrush = new SolidColorBrush();
         private readonly FakeBox ShuntBox = new FakeBox(), ThdLimitBox = new FakeBox(),
@@ -116,6 +128,9 @@ internal static partial class PowerWindowChecks
             SelectionChangedEventHandler selectionHandler = OnAnalysisInputChanged;
             RoutedEventHandler checkHandler = OnAnalysisInputChanged;
             RoutedEventHandler switchingAction = OnSwitchingAnalyze, cancelAction = OnCancelSwitching;
+            RoutedEventHandler analysisAction = OnAnalyze, cancelAnalysisAction = OnCancelAnalysis;
+            if (analysisAction == null || cancelAnalysisAction == null)
+                throw new InvalidOperationException("Synthetic AC actions did not bind.");
             if (switchingAction == null || cancelAction == null)
                 throw new InvalidOperationException("Synthetic switching actions did not bind.");
             if (textHandler == null || selectionHandler == null || checkHandler == null)
@@ -147,7 +162,7 @@ internal static partial class PowerWindowChecks
             Microsoft.Win32.OpenFileDialog.NextResult = true;
             Microsoft.Win32.OpenFileDialog.NextPath = path; OnLoadCurrent(null, null);
         }
-        private void Analyze() { OnAnalyze(null, null); }
+        private void Analyze() { AnalyzeAcAsync().GetAwaiter().GetResult(); }
         public static void Exercise(string scratch)
         {
             const int n = 512; const double fs = 5120;
@@ -277,7 +292,7 @@ internal static partial class PowerWindowChecks
             partial.Harmonics.Add(new PowerHarmonicRow { Order = 1, AmpsRms = 1 });
             partial.Harmonics.Add(new PowerHarmonicRow { Order = 2, AmpsRms = 100 });
             partial.Harmonics.Add(new PowerHarmonicRow { Order = 3, IsMeasured = false });
-            h.FillHarmonics(partial);
+            h.FillHarmonics(partial, h.LimitCombo.SelectedIndex, h.ThdLimit());
             Check(Has(h.GateText.Text, "FAIL") && !Has(h.GateText.Text, "INCOMPLETE —"),
                 "a measured failure is not masked by incomplete coverage");
             h._viewReady = false; PowerMetrics last = h._metrics; h.OnAnalysisInputChanged(null, null);

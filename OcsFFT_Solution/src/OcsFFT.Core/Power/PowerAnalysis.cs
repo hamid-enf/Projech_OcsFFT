@@ -28,6 +28,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using Enf.OcsFFT.Core.Fft;
 
 namespace Enf.OcsFFT.Core.Power
@@ -82,6 +83,17 @@ namespace Enf.OcsFFT.Core.Power
         public static PowerMetrics Analyze(double[] volts, double[] amps,
             double sampleRateHz, int maxOrder)
         {
+            return Analyze(volts, amps, sampleRateHz, maxOrder, CancellationToken.None);
+        }
+
+        /// <summary>Cooperatively cancellable variant. Inputs must remain
+        /// unchanged throughout the call. SpectrumAnalyzer itself is not
+        /// cancellable, so a running spectrum can delay observation. No
+        /// partial PowerMetrics is returned when cancellation is observed.</summary>
+        public static PowerMetrics Analyze(double[] volts, double[] amps,
+            double sampleRateHz, int maxOrder, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
             if (volts == null || volts.Length == 0)
             {
                 throw new ArgumentException("The voltage capture is empty.");
@@ -105,6 +117,7 @@ namespace Enf.OcsFFT.Core.Power
             bool hasNonZeroVoltage = false, hasNonZeroCurrent = false;
             for (int i = 0; i < volts.Length; i++)
             {
+                if ((i & 4095) == 0) cancellationToken.ThrowIfCancellationRequested();
                 // R77 (S17c2-05, his V2 audit): the guard tells the truth it
                 // always claimed — "finite everywhere" rejected NaN only and
                 // Infinity walked past it into silently poisoned metrics.
@@ -122,6 +135,7 @@ namespace Enf.OcsFFT.Core.Power
             double vsq = 0.0, isq = 0.0, p = 0.0;
             for (int i = 0; i < volts.Length; i++)
             {
+                if ((i & 4095) == 0) cancellationToken.ThrowIfCancellationRequested();
                 vsq += volts[i] * volts[i];
                 isq += amps[i] * amps[i];
                 p += volts[i] * amps[i];
@@ -161,14 +175,17 @@ namespace Enf.OcsFFT.Core.Power
             // engine has ridden since R274/R7-1. Rect stays (exact on
             // cycles, the sharpest lobe); the energetics never touch the
             // spectrum (time domain, the file's own doctrine).
+            cancellationToken.ThrowIfCancellationRequested();
             SpectrumResult vs = SpectrumAnalyzer.Analyze(volts, sampleRateHz,
                 WindowKind.Rect, maxOrder, null,
                 InterpolationMethod.WindowMatched, true, false, false);
+            cancellationToken.ThrowIfCancellationRequested();
             SpectrumResult @is = SpectrumAnalyzer.Analyze(amps, sampleRateHz,
                 WindowKind.Rect, maxOrder, null,
                 InterpolationMethod.WindowMatched, true, false, false);
-            ValidateSpectrumForPower(vs);
-            ValidateSpectrumForPower(@is);
+            cancellationToken.ThrowIfCancellationRequested();
+            ValidateSpectrumForPower(vs, cancellationToken);
+            ValidateSpectrumForPower(@is, cancellationToken);
 
             var metrics = new PowerMetrics
             {
@@ -200,6 +217,7 @@ namespace Enf.OcsFFT.Core.Power
             double[] lobeKernel = PowerHarmonicKernel(vs);
             for (int order = 1; order <= maxOrder; order++)
             {
+                if ((order & 4095) == 0) cancellationToken.ThrowIfCancellationRequested();
                 double voltPeak = 0.0, ampPeak = 0.0, rowPhaseRad = 0.0;
                 bool measured = false;
                 if (metrics.FundamentalHz > 0)
@@ -279,7 +297,8 @@ namespace Enf.OcsFFT.Core.Power
             // by convention — its non-active power IS the distortion D).
             double qMagnitude = Math.Sqrt(Math.Max(0.0, s * s - p * p));
             metrics.NonActiveVar = Math.Sin(-phiRad) < -1e-12 ? -qMagnitude : qMagnitude;
-            ValidateFiniteMetrics(metrics);
+            ValidateFiniteMetrics(metrics, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
             return metrics;
         }
 
@@ -288,31 +307,43 @@ namespace Enf.OcsFFT.Core.Power
             return !double.IsNaN(value) && !double.IsInfinity(value);
         }
 
-        private static void ValidateSpectrumForPower(SpectrumResult spectrum)
+        private static void ValidateSpectrumForPower(SpectrumResult spectrum, CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (!IsFinite(spectrum.BinWidthHz) || !(spectrum.BinWidthHz > 0)
                 || !IsFinite(spectrum.FundamentalHz) || !IsFinite(spectrum.FundamentalAmplitude)
                 || !IsFinite(spectrum.InterpolatedFundamentalHz) || !IsFinite(spectrum.LobeFitAmplitude))
                 throw new ArgumentException("Power spectrum is outside the finite numeric range.");
             for (int k = 0; k < spectrum.Re.Length; k++)
+            {
+                if ((k & 4095) == 0) cancellationToken.ThrowIfCancellationRequested();
                 if (!IsFinite(spectrum.Re[k]) || !IsFinite(spectrum.Im[k]))
                     throw new ArgumentException("Power spectrum is outside the finite numeric range.");
+            }
             for (int k = 0; k < spectrum.Amplitudes.Length; k++)
+            {
+                if ((k & 4095) == 0) cancellationToken.ThrowIfCancellationRequested();
                 if (!IsFinite(spectrum.Amplitudes[k]))
                     throw new ArgumentException("Power spectrum amplitude is outside the finite numeric range.");
+            }
         }
 
-        private static void ValidateFiniteMetrics(PowerMetrics m)
+        private static void ValidateFiniteMetrics(PowerMetrics m, CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (!IsFinite(m.FundamentalHz) || !IsFinite(m.Vrms) || !IsFinite(m.Irms)
                 || !IsFinite(m.ApparentVa) || !IsFinite(m.ActiveW) || !IsFinite(m.NonActiveVar)
                 || !IsFinite(m.PowerFactor) || !IsFinite(m.DisplacementFactor) || !IsFinite(m.PhaseDeg)
                 || !IsFinite(m.VoltageThdPercent) || !IsFinite(m.CurrentThdPercent))
                 throw new ArgumentException("Power metrics are outside the finite numeric range.");
+            int checkedRows = 0;
             foreach (PowerHarmonicRow row in m.Harmonics)
+            {
+                if ((checkedRows++ & 4095) == 0) cancellationToken.ThrowIfCancellationRequested();
                 if (!IsFinite(row.FrequencyHz) || !IsFinite(row.VoltsRms) || !IsFinite(row.AmpsRms)
                     || !IsFinite(row.Watts) || !IsFinite(row.PhaseDeg))
                     throw new ArgumentException("A harmonic power row is outside the finite numeric range.");
+            }
         }
 
         /// <summary>R77 (S17c2-01): the harmonic basis — the VOLTAGE's

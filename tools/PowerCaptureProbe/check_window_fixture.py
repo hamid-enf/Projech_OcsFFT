@@ -12,13 +12,15 @@ ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 SIGNATURES = (
     "private void OnLoadVoltage(", "private void OnLoadCurrent(",
-    "private CaptureData LoadCapture(", "private void OnAnalyze(",
-    "private void OnAnalysisInputChanged(", "private async void OnSwitchingAnalyze(",
+    "private CaptureData LoadCapture(", "private async void OnAnalyze(",
+    "private async Task AnalyzeAcAsync(", "private void OnCancelAnalysis(",
+    "private void RetireAnalysisJob(", "private void OnAnalysisInputChanged(", "private async void OnSwitchingAnalyze(",
     "private async Task AnalyzeSwitchingAsync(", "private void OnCancelSwitching(",
     "private void OnPowerAnalyzerClosed(", "private void RetireSwitchingJob(",
     "private static int ParseSampleIndex(", "private static string FormatSwitchingValue(",
     "private void OnSwitchingInputChanged(", "private void ClearSwitchingResult(",
-    "private void ClearResult(", "private void RenderMetrics(", "private void FillHarmonics(",
+    "private void ClearResult(", "private void ClearAnalysisResult(",
+    "private void RenderMetrics(", "private void FillHarmonics(",
     "private double ThdLimit(", "private static string FormatValue(",
     "private void SetStatus(", "private sealed class HarmonicRow",
 )
@@ -31,23 +33,40 @@ def generated_source():
     spec.loader.exec_module(mod)
     window = (ROOT / "OcsFFT_Solution/src/OcsFFT.App/Views/PowerAnalyzerWindow.xaml.cs").read_text(encoding="utf-8-sig")
     methods = "\n".join(mod.extract_method(window, signature) for signature in SIGNATURES)
-    # Test-only seam: a controlled worker can wait, fail or even ignore its
-    # token. This exercises the real UI identity/cleanup code under races;
-    # no hook is compiled into the product. The semaphore still surrounds it.
-    anchor = """                        cancellationToken.ThrowIfCancellationRequested();
-                        return SwitchingPowerAnalysis.AnalyzeCapturesAssumingAligned("""
-    if methods.count(anchor) != 1:
-        raise ValueError("switching worker injection point changed")
-    wait_anchor = "                    _switchingWorkGate.Wait(cancellationToken);"
-    if methods.count(wait_anchor) != 1:
-        raise ValueError("switching wait injection point changed")
-    methods = methods.replace(wait_anchor, """                    Action<CancellationToken> beforeWait = _beforeSwitchingWait;
+    # Test-only controlled worker seams live ONLY in this extracted fixture.
+    # The production semaphore still surrounds each injected callback.
+    def inject(signature, wait_anchor, wait_hook, core_anchor, core_hook):
+        nonlocal methods
+        body = mod.extract_method(methods, signature)
+        if body.count(wait_anchor) != 1 or body.count(core_anchor) != 1:
+            raise ValueError("worker injection point changed: " + signature)
+        mutated = body.replace(wait_anchor, wait_hook + wait_anchor, 1)
+        mutated = mutated.replace(core_anchor, core_hook + core_anchor, 1)
+        if methods.count(body) != 1:
+            raise ValueError("worker method extraction ambiguous: " + signature)
+        methods = methods.replace(body, mutated, 1)
+    inject("private async Task AnalyzeSwitchingAsync(",
+           "                    _powerWorkGate.Wait(cancellationToken);",
+           """                    Action<CancellationToken> beforeWait = _beforeSwitchingWait;
                     if (beforeWait != null) beforeWait(cancellationToken);
-""" + wait_anchor, 1)
-    methods = methods.replace(anchor, """                        SwitchingWorkerOverride probe = _switchingWorkerOverride;
+""",
+           """                        cancellationToken.ThrowIfCancellationRequested();
+                        return SwitchingPowerAnalysis.AnalyzeCapturesAssumingAligned(""",
+           """                        SwitchingWorkerOverride probe = _switchingWorkerOverride;
                         if (probe != null) return probe(voltage, current, shuntText, alignmentAssumed,
                             on, off, frequency, cancellationToken);
-""" + anchor, 1)
+""")
+    inject("private async Task AnalyzeAcAsync(",
+           "                    _powerWorkGate.Wait(cancellationToken);",
+           """                    Action<CancellationToken> beforeWait = _beforeAcWait;
+                    if (beforeWait != null) beforeWait(cancellationToken);
+""",
+           """                        cancellationToken.ThrowIfCancellationRequested();
+                        return PowerCaptureGuard.AnalyzeAssumingAligned(voltage, current,""",
+           """                        AcWorkerOverride probe = _acWorkerOverride;
+                        if (probe != null) return probe(voltage, current, shuntText, alignmentAssumed,
+                            MaxOrder, cancellationToken);
+""")
     template = (HERE / "WindowCases.template").read_text(encoding="utf-8")
     if template.count("%METHODS%") != 1:
         raise ValueError("expected one methods placeholder")

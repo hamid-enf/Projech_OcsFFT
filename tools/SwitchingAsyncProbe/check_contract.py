@@ -86,7 +86,7 @@ def check(source):
                      "double voltage = volts[i], amps = current[i]", "cancellationToken.ThrowIfCancellationRequested()", "return new SwitchingWindowResult"),
              "single window requires entry, periodic and completion cancellation checkpoints")
 
-        need("private readonly SemaphoreSlim _switchingWorkGate = new SemaphoreSlim(1, 1)" in ui,
+        need("private readonly SemaphoreSlim _powerWorkGate = new SemaphoreSlim(1, 1)" in ui,
              "one semaphore must bound actual work per window")
         need("Closed += OnPowerAnalyzerClosed;" in ui, "window must wire close retirement")
         wrapper = extract(ui, "private async void OnSwitchingAnalyze(")
@@ -99,9 +99,9 @@ def check(source):
              "UI must capture input values, publish job identity and schedule the worker")
         before, sep, after = analyze.partition("await Task.Run(delegate")
         worker, ending, continuation = after.partition("}, cancellationToken);")
-        need(bool(sep and ending) and ordered(worker, "_switchingWorkGate.Wait(cancellationToken);", "try", "cancellationToken.ThrowIfCancellationRequested();",
+        need(bool(sep and ending) and ordered(worker, "_powerWorkGate.Wait(cancellationToken);", "try", "cancellationToken.ThrowIfCancellationRequested();",
                       "SwitchingPowerAnalysis.AnalyzeCapturesAssumingAligned(", "voltage, current, shuntText, alignmentAssumed, on, off,",
-                      "cancellationToken)", "finally { _switchingWorkGate.Release(); }"),
+                      "cancellationToken)", "finally { _powerWorkGate.Release(); }"),
              "cancellable worker must use captured arguments and release its semaphore")
         need(not any(token in worker for token in ("ShuntBox", "AssumeAlignedCheck", "SwitchingResultText", "SwitchOnFirstBox", "_voltageCapture", "_currentCapture")),
              "worker must not access UI controls or current capture fields")

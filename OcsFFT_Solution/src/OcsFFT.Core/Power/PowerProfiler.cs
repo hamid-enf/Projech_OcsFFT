@@ -25,6 +25,7 @@
 // =====================================================================
 
 using System;
+using System.Threading;
 using System.Collections.Generic;
 using System.Globalization;
 
@@ -191,6 +192,15 @@ namespace Enf.OcsFFT.Core.Power
         /// <summary>Shunt conversion: volts -> amps (amps = volts / ohms).</summary>
         public static double[] FromShunt(double[] volts, double shuntOhms)
         {
+            return FromShunt(volts, shuntOhms, CancellationToken.None);
+        }
+
+        /// <summary>Cooperatively cancellable shunt conversion. The input must
+        /// stay unchanged throughout the call; no partial array is returned.
+        /// Cancellation is observed at checkpoints, not guaranteed by time.</summary>
+        public static double[] FromShunt(double[] volts, double shuntOhms, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
             if (volts == null || volts.Length == 0)
             {
                 throw new ArgumentException("The voltage capture is empty.");
@@ -203,6 +213,7 @@ namespace Enf.OcsFFT.Core.Power
             var amps = new double[volts.Length];
             for (int i = 0; i < volts.Length; i++)
             {
+                if ((i & 4095) == 0) cancellationToken.ThrowIfCancellationRequested();
                 if (double.IsNaN(volts[i]) || double.IsInfinity(volts[i]))
                 {
                     throw new ArgumentException("The shunt capture holds a non-finite sample at index " + i + ".");
@@ -215,6 +226,7 @@ namespace Enf.OcsFFT.Core.Power
                 }
                 amps[i] = value;
             }
+            cancellationToken.ThrowIfCancellationRequested();
             return amps;
         }
 
