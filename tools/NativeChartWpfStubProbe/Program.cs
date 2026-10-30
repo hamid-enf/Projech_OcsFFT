@@ -7,6 +7,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using Enf.OcsFFT.App.Views;
 using Enf.OcsFFT.Charting.Native;
+using Enf.OcsFFT.Core;
 
 internal static class Program
 {
@@ -26,6 +27,19 @@ internal static class Program
         if (wrap != null) foreach (UIElement child in wrap.Children) Collect(child, found);
     }
 
+    private static Button FindButton(List<UIElement> all, string name)
+    {
+        return all.Find(x => x is Button && ((Button)x).Content != null
+            && ((Button)x).Content.ToString() == name) as Button;
+    }
+
+    private static MouseButtonEventArgs Down(double x, double y)
+    { return new MouseButtonEventArgs { Position = new Point(x, y), LeftButton = MouseButtonState.Pressed }; }
+    private static MouseButtonEventArgs Up(double x, double y)
+    { return new MouseButtonEventArgs { Position = new Point(x, y), LeftButton = MouseButtonState.Released }; }
+    private static MouseEventArgs Move(double x, double y, MouseButtonState state)
+    { return new MouseEventArgs { Position = new Point(x, y), LeftButton = state }; }
+
     public static int Main()
     {
         object icon = new object();
@@ -34,65 +48,196 @@ internal static class Program
         var all = new List<UIElement>();
         Collect((UIElement)window.Content, all);
         var surface = all.Find(x => x is NativeChartSurface) as NativeChartSurface;
-        var analog = all.Find(x => x is Button && ((Button)x).Content.ToString() == "Analog + gap") as Button;
-        var digital = all.Find(x => x is Button && ((Button)x).Content.ToString() == "Digital + gap") as Button;
-        var fit = all.Find(x => x is Button && ((Button)x).Content.ToString() == "Fit view") as Button;
+        var analog = FindButton(all, "Analog clean");
+        var analogGap = FindButton(all, "Analog gap + peak");
+        var digital = FindButton(all, "Digital clean");
+        var digitalGap = FindButton(all, "Digital + gaps");
+        var zoomIn = FindButton(all, "Zoom in +");
+        var zoomOut = FindButton(all, "Zoom out -");
+        var panLeft = FindButton(all, "Move left");
+        var panRight = FindButton(all, "Move right");
+        var fit = FindButton(all, "Fit view");
         var header = all.Find(x => x is TextBlock && ((TextBlock)x).Text != null
             && ((TextBlock)x).Text.Contains("SYNTHETIC DATA ONLY")) as TextBlock;
         var state = all.Find(x => x is TextBlock && ((TextBlock)x).Text != null
-            && ((TextBlock)x).Text.Contains("Analog: sine")) as TextBlock;
-        Check(window.Title.Contains("Experimental") && ReferenceEquals(window.Icon, icon), "lab title and inherited icon");
-        Check(surface != null && analog != null && digital != null && fit != null, "surface and all buttons exist");
-        Check(header != null && state != null && state.Text.Contains("1025 samples"), "synthetic label and initial status");
-        Check(surface != null && Near(surface.Viewport.XMin, 0) && Near(surface.Viewport.XMax, 1), "initial analog fit");
-        if (surface == null || analog == null || digital == null || fit == null || state == null) return 1;
+            && ((TextBlock)x).Text.Contains("Analog CLEAN")) as TextBlock;
+        var pointer = all.Find(x => x is TextBlock && ((TextBlock)x).Text != null
+            && ((TextBlock)x).Text.Contains("Pointer:")) as TextBlock;
+        Check(window.Title.Contains("Experimental") && window.Title.Contains(BuildInfo.Id) && ReferenceEquals(window.Icon, icon), "lab title and inherited icon");
+        Check(surface != null && analog != null && analogGap != null && digital != null && digitalGap != null
+            && zoomIn != null && zoomOut != null && panLeft != null && panRight != null && fit != null,
+            "surface and all explicit controls exist");
+        Check(header != null && state != null && state.Text.Contains("1025 samples") && state.Text.Contains("FULL VIEW"),
+            "synthetic label and clean initial status");
+        Check(pointer != null && pointer.Text.Contains("not a measurement"), "pointer is explicitly not a measurement");
+        if (surface == null || analog == null || analogGap == null || digital == null || digitalGap == null
+            || zoomIn == null || zoomOut == null || panLeft == null || panRight == null || fit == null
+            || state == null || pointer == null) return 1;
+        Check(surface.IsFullView && Near(surface.Viewport.XMin, 0) && Near(surface.Viewport.XMax, 1)
+            && Near(surface.Viewport.YMin, -.8) && Near(surface.Viewport.YMax, .8), "initial clean analog full view");
         var ctx = new DrawingContext();
         surface.FakeRender(ctx);
-        Check(ctx.CyanLines > 900 && ctx.AmberLines == 0 && ctx.Labels == 10 && ctx.ClipDepth == 0 && !ctx.NonFinitePoint,
-            "analog event path draws finite segments, labels and balanced clip");
+        Check(ctx.CyanLines == 1024 && ctx.AmberLines == 0 && ctx.Labels == 10 && ctx.ClipDepth == 0 && !ctx.NonFinitePoint,
+            "clean analog draws every adjacent segment with balanced clip");
+        fit.FakeClick();
+        Check(surface.IsFullView && state.Text.Contains("Fit: full range restored"), "fit on full view explains no range change");
+        panLeft.FakeClick();
+        Check(surface.IsFullView && state.Text.Contains("record edge"), "pan at full view explains the limit");
+        zoomIn.FakeClick();
+        Check(Near(surface.Viewport.XMin, .25) && Near(surface.Viewport.XMax, .75)
+            && state.Text.Contains("ZOOMED VIEW"), "zoom-in button halves visible range");
+        zoomOut.FakeClick();
+        Check(surface.IsFullView && Near(surface.Viewport.XMin, 0) && Near(surface.Viewport.XMax, 1),
+            "zoom-out button restores full range");
+        zoomOut.FakeClick();
+        Check(surface.IsFullView && state.Text.Contains("Already at full range"), "zoom-out limit is visible");
+        zoomIn.FakeClick();
+        panRight.FakeClick();
+        Check(Near(surface.Viewport.XMin, .375) && Near(surface.Viewport.XMax, .875), "move-right button shifts view later");
+        panLeft.FakeClick();
+        Check(Near(surface.Viewport.XMin, .25) && Near(surface.Viewport.XMax, .75), "move-left button shifts view earlier");
+        fit.FakeClick();
+        Check(surface.IsFullView && state.Text.Contains("FULL VIEW") && state.Text.Contains("Fit: full range restored"),
+            "Fit restores full view after button navigation");
 
-        digital.FakeClick();
-        ctx = new DrawingContext(); surface.FakeRender(ctx);
-        Check(state.Text.Contains("Digital: explicit steps and gaps") && state.Text.Contains("17 samples"), "digital button and status");
-        Check(ctx.AmberLines > 0 && ctx.CyanLines == 0 && ctx.ClipDepth == 0 && !ctx.NonFinitePoint, "digital event path");
-        var wheel = new MouseWheelEventArgs { Delta = 120, Position = new Point(500, 200) };
+        // The fake surface is 900x480: plot is (50,10)..(888,448).
+        double quarter = 50 + 838 * .25, center = 50 + 838 * .5, middleY = 10 + 438 * .5;
+        var down = Down(quarter, middleY); var up = Up(quarter, middleY);
+        surface.FakeDown(down); surface.FakeUp(up);
+        Check(down.Handled && up.Handled && !surface.IsMouseCaptured
+            && Near(surface.Viewport.XMin, .125) && Near(surface.Viewport.XMax, .625), "left click zooms in at pointer");
+        var right = Down(quarter, middleY);
+        surface.FakeRightDown(right);
+        Check(right.Handled && surface.IsFullView, "right click zooms out at pointer");
+        var outsideRight = Down(5, 5);
+        surface.FakeRightDown(outsideRight);
+        Check(!outsideRight.Handled && surface.IsFullView, "right click outside plot is ignored");
+        var outsideLeft = Down(5, 5); surface.FakeDown(outsideLeft); surface.FakeUp(Up(5, 5));
+        Check(!outsideLeft.Handled && surface.IsFullView && !surface.IsMouseCaptured, "left click outside plot is ignored");
+        var wheel = new MouseWheelEventArgs { Delta = 120, Position = new Point(50 + 838 * .75, middleY) };
         surface.FakeWheel(wheel);
-        Check(wheel.Handled && surface.Viewport.XSpan < 1 && surface.Viewport.XMin > 0 && surface.Viewport.XMax < 1,
+        Check(wheel.Handled && Near(surface.Viewport.XMin, .15) && Near(surface.Viewport.XMax, .95),
             "wheel inside plot zooms around pointer");
-        Check(state.Text.Contains("visible segments"), "viewport event updates visible status");
         var before = surface.Viewport;
         var outside = new MouseWheelEventArgs { Delta = 120, Position = new Point(5, 5) };
         surface.FakeWheel(outside);
         Check(!outside.Handled && Near(before.XMin, surface.Viewport.XMin), "wheel outside plot ignored");
-        var down = new MouseButtonEventArgs { Position = new Point(500, 200), LeftButton = MouseButtonState.Pressed };
-        surface.FakeDown(down);
-        var move = new MouseEventArgs { Position = new Point(450, 200), LeftButton = MouseButtonState.Pressed };
-        surface.FakeMove(move);
+        var zeroWheel = new MouseWheelEventArgs { Delta = 0, Position = new Point(center, middleY) };
+        surface.FakeWheel(zeroWheel);
+        Check(!zeroWheel.Handled && Near(before.XMin, surface.Viewport.XMin), "zero wheel delta is ignored");
+        var wheelOut = new MouseWheelEventArgs { Delta = -120, Position = new Point(50 + 838 * .75, middleY) };
+        surface.FakeWheel(wheelOut);
+        Check(wheelOut.Handled && surface.IsFullView, "wheel down zooms out to full range");
+
+        fit.FakeClick(); zoomIn.FakeClick(); before = surface.Viewport;
+        down = Down(center, middleY); surface.FakeDown(down);
+        var move = Move(center - 50, middleY, MouseButtonState.Pressed); surface.FakeMove(move);
         Check(down.Handled && move.Handled && surface.IsMouseCaptured && surface.Viewport.XMin > before.XMin,
             "captured left drag pans right in time");
-        surface.FakeUp(new MouseButtonEventArgs { Position = new Point(450, 200), LeftButton = MouseButtonState.Released });
-        before = surface.Viewport;
-        surface.FakeMove(new MouseEventArgs { Position = new Point(350, 200), LeftButton = MouseButtonState.Pressed });
-        Check(!surface.IsMouseCaptured && Near(before.XMin, surface.Viewport.XMin), "release stops dragging");
-        surface.FakeDown(new MouseButtonEventArgs { Position = new Point(500, 200), LeftButton = MouseButtonState.Pressed });
-        surface.FakeLostCapture(); before = surface.Viewport;
-        surface.FakeMove(new MouseEventArgs { Position = new Point(350, 200), LeftButton = MouseButtonState.Pressed });
-        Check(Near(before.XMin, surface.Viewport.XMin), "lost capture stops dragging");
+        before = surface.Viewport; surface.FakeUp(Up(center - 50, middleY));
+        Check(!surface.IsMouseCaptured && Near(before.XMin, surface.Viewport.XMin)
+            && Near(before.XSpan, surface.Viewport.XSpan), "drag release does not accidentally zoom");
+        surface.FakeMove(Move(center - 100, middleY, MouseButtonState.Pressed));
+        Check(Near(before.XMin, surface.Viewport.XMin), "release stops dragging");
+        surface.FakeDown(Down(center, middleY)); surface.FakeLostCapture(); before = surface.Viewport;
+        surface.FakeMove(Move(center - 100, middleY, MouseButtonState.Pressed));
+        surface.FakeUp(Up(center - 100, middleY));
+        Check(Near(before.XMin, surface.Viewport.XMin) && Near(before.XSpan, surface.Viewport.XSpan),
+            "lost capture stops dragging and cancels click");
+        fit.FakeClick(); zoomIn.FakeClick(); surface.FakeDown(Down(center, middleY));
+        surface.FakeMove(Move(5, 5, MouseButtonState.Pressed)); before = surface.Viewport;
+        surface.FakeUp(Up(5, 5));
+        Check(!surface.IsMouseCaptured && Near(before.XMin, surface.Viewport.XMin)
+            && Near(before.XSpan, surface.Viewport.XSpan), "release outside plot does not create a click or retain capture");
+        fit.FakeClick(); surface.FakeDown(Down(center, middleY));
+        surface.FakeMove(Move(center + 2, middleY + 2, MouseButtonState.Pressed));
+        surface.FakeUp(Up(center + 2, middleY + 2));
+        Check(Near(surface.Viewport.XSpan, .5), "small pointer jitter remains a click");
+        fit.FakeClick(); zoomIn.FakeClick(); before = surface.Viewport;
+        surface.FakeDown(Down(center, middleY));
+        surface.FakeMove(Move(center, middleY + 8, MouseButtonState.Pressed));
+        surface.FakeUp(Up(center, middleY + 8));
+        Check(Near(before.XMin, surface.Viewport.XMin) && Near(before.XSpan, surface.Viewport.XSpan)
+            && state.Text.Contains("Zoomed in."), "vertical drag neither zooms nor reports a false record edge");
+        fit.FakeClick(); surface.FakeDown(Down(center, middleY));
+        surface.FakeUp(Up(center + 8, middleY));
+        Check(surface.IsFullView, "large down/up displacement without a move event does not click-zoom");
+        surface.FakeDown(Down(center, middleY));
+        right = Down(center, middleY); surface.FakeRightDown(right);
+        Check(!right.Handled && surface.IsFullView, "right click while left drag is pending is ignored");
+        surface.FakeLostCapture();
+        surface.CanCaptureMouse = false; down = Down(center, middleY); surface.FakeDown(down);
+        surface.FakeUp(Up(center, middleY));
+        Check(!down.Handled && surface.IsFullView && !surface.IsMouseCaptured, "failed mouse capture does not create a click");
+        zoomIn.FakeClick();
+        Check(Near(surface.Viewport.XSpan, .5), "zoom button works even when capture is unavailable");
+        surface.CanCaptureMouse = true; fit.FakeClick();
+
+        surface.FakeMove(Move(quarter, middleY, MouseButtonState.Released));
+        double px, py;
+        Check(surface.TryGetPointer(out px, out py) && Near(px, .25) && Near(py, 0)
+            && pointer.Text.Contains("not a measurement"), "pointer readout uses viewport coordinates only");
+        surface.FakeMove(Move(quarter, 10 + 438 * .25, MouseButtonState.Released));
+        Check(surface.TryGetPointer(out px, out py) && Near(px, .25) && Near(py, .4), "pointer Y grows upward");
+        surface.FakeMove(Move(quarter, middleY, MouseButtonState.Released));
+        ctx = new DrawingContext(); surface.FakeRender(ctx);
+        Check(ctx.PointerLines == 2 && !ctx.NonFinitePoint, "crosshair draws two finite pointer lines");
+        zoomIn.FakeClick();
+        Check(surface.TryGetPointer(out px, out py) && Near(px, .375) && pointer.Text.Contains("0.375"),
+            "pointer readout follows zoomed viewport");
+        surface.FakeLeave();
+        Check(!surface.TryGetPointer(out px, out py) && pointer.Text.Contains("move over plot"), "pointer clears on mouse leave");
+        surface.FakeMove(Move(quarter, middleY, MouseButtonState.Released));
+        surface.FakeResize(910, 480);
+        Check(!surface.TryGetPointer(out px, out py) && pointer.Text.Contains("move over plot"), "pointer clears after layout resize");
+        surface.FakeResize(900, 480);
         fit.FakeClick();
-        Check(Near(surface.Viewport.XMin, 0) && Near(surface.Viewport.XMax, 1), "Fit restores full view");
+
+        digital.FakeClick();
+        ctx = new DrawingContext(); surface.FakeRender(ctx);
+        int cleanDigitalSegments = surface.DisplaySegmentCount;
+        Check(state.Text.Contains("Digital CLEAN") && state.Text.Contains("no inserted gaps") && state.Text.Contains("17 samples"),
+            "digital clean button and status");
+        Check(ctx.AmberLines == cleanDigitalSegments && ctx.AmberLines > 16 && ctx.CyanLines == 0
+            && ctx.ClipDepth == 0 && !ctx.NonFinitePoint, "digital clean event path");
+        digitalGap.FakeClick();
+        Check(state.Text.Contains("Digital TEST") && state.Text.Contains("intentional gaps")
+            && surface.DisplaySegmentCount < cleanDigitalSegments && surface.IsFullView, "digital gap button and status");
+        analogGap.FakeClick();
+        Check(state.Text.Contains("Analog TEST") && state.Text.Contains("intentional peak")
+            && state.Text.Contains("0.45–0.49") && surface.DisplaySegmentCount < 1024, "analog test peak and gap are clearly labelled");
         analog.FakeClick();
-        Check(state.Text.Contains("Analog: sine") && state.Text.Contains("1025 samples"), "analog button restores fixture");
-        before = surface.Viewport;
-        try { surface.SetTrace(ChartLabSamples.Analog(), 0, 0); }
-        catch (ArgumentException) { }
-        Check(Near(before.XMin, surface.Viewport.XMin) && Near(before.XMax, surface.Viewport.XMax), "bad view does not publish new state");
+        Check(state.Text.Contains("Analog CLEAN") && state.Text.Contains("no inserted peak or gaps")
+            && surface.DisplaySegmentCount == 1024 && surface.IsFullView, "analog clean button restores uninterrupted fixture");
+        surface.FakeDown(Down(center, middleY));
+        digitalGap.FakeClick(); before = surface.Viewport; surface.FakeUp(Up(center, middleY));
+        Check(!surface.IsMouseCaptured && Near(before.XSpan, surface.Viewport.XSpan) && surface.IsFullView,
+            "switching fixture cancels pending mouse click");
+        analog.FakeClick(); before = surface.Viewport;
+        bool badViewRefused = false;
+        try { surface.SetTrace(ChartLabSamples.AnalogClean(), 0, 0); }
+        catch (ArgumentException) { badViewRefused = true; }
+        Check(badViewRefused && Near(before.XMin, surface.Viewport.XMin) && Near(before.XMax, surface.Viewport.XMax),
+            "bad view does not publish new state");
         bool refused = false;
         var extreme = new NativeTrace(new[] { -1000000000.0, 1000000000.0 }, new[] { 0.0, 1.0 }, null, NativeTraceMode.DigitalStep);
         try { surface.SetTrace(extreme, -1e-9, 1e-9); }
         catch (ArgumentException) { refused = true; }
         ctx = new DrawingContext(); surface.FakeRender(ctx);
         Check(refused && Near(before.XMin, surface.Viewport.XMin) && Near(before.XMax, surface.Viewport.XMax)
-            && ctx.CyanLines > 900 && ctx.AmberLines == 0, "failed projection preserves prior view and trace atomically");
+            && ctx.CyanLines == 1024 && ctx.AmberLines == 0, "failed projection preserves prior view and trace atomically");
+        bool stress = true;
+        for (int i = 0; i < 100; i++)
+        {
+            zoomIn.FakeClick(); panRight.FakeClick(); panLeft.FakeClick(); fit.FakeClick();
+            stress &= surface.IsFullView && surface.Viewport.IsValid && surface.DisplaySegmentCount == 1024;
+        }
+        Check(stress, "100 zoom-pan-fit cycles preserve full clean fixture");
+        for (int i = 0; i < 50; i++) zoomIn.FakeClick();
+        Check(surface.Viewport.IsValid && Near(surface.Viewport.XSpan, .0001) && state.Text.Contains("Maximum zoom reached"),
+            "repeated zoom stops at a finite lower limit");
+        fit.FakeClick();
+        Check(surface.IsFullView && surface.DisplaySegmentCount == 1024, "Fit restores full view after zoom limit");
         surface.ActualWidth = 40; surface.ActualHeight = 30;
         ctx = new DrawingContext(); surface.FakeRender(ctx);
         Check(ctx.Rectangles == 1 && ctx.CyanLines == 0, "too-small plot safely skips geometry");

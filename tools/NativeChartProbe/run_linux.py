@@ -40,6 +40,7 @@ def main():
     src = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'NativeProjection.cs', APP / 'ChartLabSamples.cs']
     if args.wpf_stubs:
         src += [NATIVE / 'NativeChartSurface.cs', APP / 'NativeChartLabWindow.cs',
+                ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs',
                 ROOT / 'tools/NativeChartWpfStubProbe/FakeWpf.cs', ROOT / 'tools/NativeChartWpfStubProbe/Program.cs']
     else:
         src += [ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/Workbench.cs', ROOT / 'tools/NativeChartProbe/Program.cs']

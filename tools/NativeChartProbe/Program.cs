@@ -180,7 +180,37 @@ internal static class Program
 
     private static void FixtureAndWorkbenchTests()
     {
-        NativeTrace analog = ChartLabSamples.Analog(), digital = ChartLabSamples.Digital();
+        NativeTrace analog = ChartLabSamples.AnalogWithArtifacts(), digital = ChartLabSamples.DigitalWithGaps();
+        NativeTrace cleanAnalog = ChartLabSamples.AnalogClean(), cleanDigital = ChartLabSamples.DigitalClean();
+        bool cleanA = cleanAnalog.Count == 1025, cleanD = cleanDigital.Count == 17;
+        for (int i = 0; i < cleanAnalog.Count; i++)
+            cleanA &= NativeTrace.IsFinite(cleanAnalog.YAt(i)) && Math.Abs(cleanAnalog.YAt(i)) <= 0.65 + 1e-12
+                && !cleanAnalog.BreakBefore(i);
+        for (int i = 0; i < cleanDigital.Count; i++)
+            cleanD &= (cleanDigital.YAt(i) == 0 || cleanDigital.YAt(i) == 1) && !cleanDigital.BreakBefore(i);
+        Check(cleanA, "clean analog has no test peak, NaN or break");
+        Check(cleanD, "clean digital has no missing samples or break");
+        bool analogDiffOnlyAtArtifacts = true, digitalDiffOnlyAtArtifacts = true;
+        for (int i = 0; i < cleanAnalog.Count; i++)
+        {
+            analogDiffOnlyAtArtifacts &= analog.XAt(i) == cleanAnalog.XAt(i);
+            if (i != 274 && (i < 460 || i > 500)) analogDiffOnlyAtArtifacts &= analog.YAt(i) == cleanAnalog.YAt(i);
+            if (i != 750) analogDiffOnlyAtArtifacts &= analog.BreakBefore(i) == cleanAnalog.BreakBefore(i);
+        }
+        for (int i = 0; i < cleanDigital.Count; i++)
+        {
+            digitalDiffOnlyAtArtifacts &= digital.XAt(i) == cleanDigital.XAt(i);
+            if (i != 7) digitalDiffOnlyAtArtifacts &= digital.YAt(i) == cleanDigital.YAt(i);
+            if (i != 13) digitalDiffOnlyAtArtifacts &= digital.BreakBefore(i) == cleanDigital.BreakBefore(i);
+        }
+        Check(analogDiffOnlyAtArtifacts && digitalDiffOnlyAtArtifacts,
+            "artifact fixtures differ from clean fixtures only at explicitly marked samples");
+        Check(NativeProjection.Build(cleanAnalog, View(0, 1, -1.4, 1.4)).Count == 1024,
+            "clean analog connects all adjacent samples");
+        var cleanSteps = NativeProjection.Build(cleanDigital, View(0, 1, -0.2, 1.2));
+        bool digitalEdge = cleanSteps.Exists(s => Near(s.X0, .78) && Near(s.X1, .78) && s.Y1 > s.Y0);
+        Check(digitalEdge && cleanSteps.Count > cleanDigital.Count - 1,
+            "clean digital includes the explicit sample edge at 0.78 s");
         Check(analog.Count == 1025 && analog.YAt(274) == 1.2 && double.IsNaN(analog.YAt(460))
             && analog.BreakBefore(750), "analog demo contains explicit peak and gaps");
         Check(digital.Mode == NativeTraceMode.DigitalStep && digital.Count == 17

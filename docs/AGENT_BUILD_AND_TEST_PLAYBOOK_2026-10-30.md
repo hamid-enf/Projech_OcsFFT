@@ -13,7 +13,7 @@
 ## روش کار مؤثر، نه یک آزمون جادویی
 
 - تغییر کوچک را از قرارداد و سورس واقعی شروع کن؛ مسیر فایل، اتصال XAML/handler، قرارداد ورودی، وضعیت و مالکیت بافر و اثر جانبی روی داده را بررسی کن. موارد ناشناخته را فرض نکن. برای هر کد واقعی، آزمون boundary/خطا و یک مرجع مستقل بنویس؛ آزمایش happy path به‌تنهایی کافی نیست.
-- **type-check واقعی پیش از تحویل:** `tools/net472_compile_probe.py` چهار target غیر-WPF را با Roslyn و referenceهای Framework کامپایل می‌کند. برای چارت جدید `tools/NativeChartProbe/compile_wpf.py` علاوه بر آن چهار فایل WPF و دو فایل پنجره را مستقیماً با metadata واقعی `PresentationFramework`, `PresentationCore`, `WindowsBase` type-check می‌کند. به‌خاطر نبود MSBuild/Windows در این محیط، نه XAML build کامل و نه اجرای WPF ادعا نمی‌شود. `docs/NET472_COMPILE_PROBE.md` محدودیت probe عمومی را شرح می‌دهد.
+- **type-check واقعی پیش از تحویل:** `tools/net472_compile_probe.py` چهار target غیر-WPF را با Roslyn و referenceهای Framework کامپایل می‌کند. برای چارت جدید `tools/NativeChartProbe/compile_wpf.py` علاوه بر آن چهار فایل موتور WPF، دو فایل پنجره و `BuildInfo` را مستقیماً با metadata واقعی `PresentationFramework`, `PresentationCore`, `WindowsBase` type-check می‌کند. به‌خاطر نبود MSBuild/Windows در این محیط، نه XAML build کامل و نه اجرای WPF ادعا نمی‌شود. `docs/NET472_COMPILE_PROBE.md` محدودیت probe عمومی را شرح می‌دهد.
 - **رفتار واقعی با fixture مصنوعی:** probe منطق، سورس تولیدی را مستقیم کامپایل می‌کند؛ تست clipping از الگوریتم مرجع متفاوت استفاده می‌کند. برای event/UI، کد پنجرهٔ واقعی با اشیای WPF ساختگی اجرا شده تا wiring، وضعیت و دکمه‌ها بررسی شوند، نه اینکه رندر WPF واقعی شبیه‌سازی‌شده تلقی شود.
 - **آزمون کیفیت آزمون:** `mutation_probe.py` نسخه‌های معیوبِ موقتی می‌سازد، الزام می‌کند هر کدام کامپایل شوند و سپس assertion نام‌دار آنها را رد کند. guardهای ساختاری mutation جدا دارند. تستی که فقط موفق می‌شود اما تغییر خراب را نمی‌گیرد کافی نیست. جهش نامعتبر یا کامپایل‌نشده نباید «شناسایی رفتاری» حساب شود.
 - **ابزارهای محافظ:** `python3 tools/static_checks.py` کل suite را اجرا می‌کند؛ `--help` نیز کل suite را اجرا می‌کند. `python3 tools/verify_checkout.py` فقط markerهای checkout را چک می‌کند، نه build. `tools/NativeChartProbe/check_integration.py` و `test_integration_guards.py` مرز چارت موازی، ترتیب/نشان LAB و حفظ SciChart را بررسی می‌کنند. برای suite کامل، snapshot کد/اسناد را در طول اجرا تغییر نده و چند اجرای سنگین هم‌زمان راه نینداز.
@@ -137,6 +137,13 @@ tail -30 "$HOME/sessionwork/static.log"
 
 هر `--out` دایرکتوری scratch بیرون checkout باشد؛ ابزار فقط خروجی‌های نام‌بردهٔ خودش را جایگزین می‌کند. در این سشن آزمایش MSBuild پروژهٔ کپی‌شده روی Linux/SDK 3.1 با `NETSDK1107` شکست خورد؛ تلاش جانبی با SDK دسکتاپ صرفاً در کپی موقت نیز به `MSB4019` و نبود `Microsoft.WinFX.props` رسید. موفقیت Roslyn را build Windows جا نزن.
 
-## نتیجهٔ این دور و ادامه
+## نتیجهٔ نسخهٔ اولیه (تاریخی) و ادامه
 
 در snapshot کد و اسناد پیش از ثبت این نتیجه، suite کامل static **532/532** پاس شد. probe منطق چارت **47/0** با oracle مستقل **10000/0**، fake-WPF **18/0**، mutation اجرایی **15/15**، guard ساختاری **15/15**، type-check WPF جدید با reference و چهار target غیر-WPF **310/15/4/1** موفق شدند. صحت ظاهری، latency و مصرف Windows/برد آزمایش نشده است. شرح قابلیت‌های موجود، محدودیت و اولویت‌های بعدی در [`CHART_LAB_PHASE1_2026-10-30.md`](CHART_LAB_PHASE1_2026-10-30.md) ثبت شده‌اند. هیچ تضمین «صفر باگ» یا سرعت نسبت به SciChart داده نمی‌شود.
+
+
+## ادامهٔ تعامل Chart Lab — `R282.332`
+
+دستورهای همان بخش بالا اکنون fixtureهای صریح clean/test، دکمه‌ها و click/drag/capture، pointer غیراندازه‌گیری و عنوان build را می‌سنجند. `run_linux.py --wpf-stubs`, پروژهٔ stub و `compile_wpf.py` فایل `BuildInfo.cs` واقعی را نیز با همان سورس Lab کامپایل می‌کنند؛ جهش‌ها در scratch ساخته می‌شوند و هرکدام باید کامپایل و سپس با assertion نام‌دار رد شوند. نتیجهٔ این snapshot: منطق **52/0**، clipping **10000/0**، fake-WPF **51/0**، جهش اجرایی **37/37** و guard ساختاری **22/22**؛ WPF metadata type-check موفق بود. اینها اجرای WPF/Windows یا دستگاه نیستند. بازخورد کاربر، علت‌های ثابت‌نشده و کارت کوتاه در [`CHART_LAB_INTERACTION_2026-10-30.md`](CHART_LAB_INTERACTION_2026-10-30.md) و [`MANUAL_TESTS.md`](MANUAL_TESTS.md) هستند.
+
+اجرای کامل static روی snapshot پیش از ثبت این نتیجه **532/532** با exit صفر بود؛ fingerprint ‏2315 فایل پیش/پس یکسان و SHA256 لاگ `fbd04da5684bad1dcbfc233587fc358d12ba645b9c964ac84c50aec999417e1c` است. پس از آن فقط متن نتیجه به اسناد افزوده شد.

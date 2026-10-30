@@ -4,6 +4,9 @@ These probes do not connect to the board and do not alter SciChart. The pure
 probe executes the actual immutable trace, clipping, navigation, synthetic
 fixtures and workbench registry. The fake-WPF probe executes the actual lab
 window and event/render handlers with *fake* WPF types; it is not real WPF.
+It covers clean/test fixtures, explicit navigation buttons, click versus drag,
+wheel, pointer-only coordinates, lost capture, resize and visible build ID.
+The real `BuildInfo.cs` is linked into the stub and WPF metadata probes.
 
 On a machine with the .NET 10 SDK:
 

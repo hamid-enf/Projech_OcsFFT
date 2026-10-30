@@ -6,7 +6,13 @@ namespace Enf.OcsFFT.App.Views
 {
     public static class ChartLabSamples
     {
-        public static NativeTrace Analog()
+        // Keep deliberate fault fixtures separate from the clean default.
+        public static NativeTrace AnalogWithArtifacts() { return BuildAnalog(true); }
+        public static NativeTrace AnalogClean() { return BuildAnalog(false); }
+        public static NativeTrace DigitalWithGaps() { return BuildDigital(true); }
+        public static NativeTrace DigitalClean() { return BuildDigital(false); }
+
+        private static NativeTrace BuildAnalog(bool includeTestArtifacts)
         {
             const int count = 1025;
             var x = new double[count];
@@ -17,20 +23,27 @@ namespace Enf.OcsFFT.App.Views
                 x[i] = i / 1024.0;
                 y[i] = 0.65 * Math.Sin(2.0 * Math.PI * 4.0 * x[i]);
             }
-            y[274] = 1.2;                    // one-sample peak, not a measurement
-            for (int i = 460; i <= 500; i++) y[i] = double.NaN;
-            breaks[750] = true;              // explicit discontinuity before this sample
+            if (includeTestArtifacts)
+            {
+                y[274] = 1.2;                    // intentional, one-sample test peak
+                for (int i = 460; i <= 500; i++) y[i] = double.NaN;
+                breaks[750] = true;              // intentional discontinuity
+            }
             return new NativeTrace(x, y, breaks, NativeTraceMode.Analog);
         }
 
-        public static NativeTrace Digital()
+        private static NativeTrace BuildDigital(bool includeTestArtifacts)
         {
             double[] x = { 0.0, 0.08, 0.14, 0.23, 0.24, 0.30, 0.38, 0.42,
                 0.48, 0.56, 0.62, 0.68, 0.73, 0.78, 0.84, 0.90, 1.0 };
-            double[] y = { 0, 1, 0, 1, 0, 1, 1, double.NaN,
+            double[] y = { 0, 1, 0, 1, 0, 1, 1, 1,
                 0, 1, 0, 1, 0, 1, 1, 0, 0 };
             var breaks = new bool[x.Length];
-            breaks[13] = true;               // no guessed connection across this seam
+            if (includeTestArtifacts)
+            {
+                y[7] = double.NaN;               // intentional missing interval
+                breaks[13] = true;               // no invented connection at the seam
+            }
             return new NativeTrace(x, y, breaks, NativeTraceMode.DigitalStep);
         }
     }

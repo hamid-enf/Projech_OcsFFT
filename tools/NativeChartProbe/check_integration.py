@@ -77,7 +77,22 @@ def check(overlay=None):
          'simulation toggle must not imply it hides LAB')
     lab = read(BASE + 'src/OcsFFT.App/Views/NativeChartLabWindow.cs')
     want('SYNTHETIC DATA ONLY · NO BOARD INPUT' in lab, 'synthetic-only warning missing')
-    want('ChartLabSamples.Analog()' in lab and 'ChartLabSamples.Digital()' in lab, 'synthetic fixtures missing')
+    want('ChartLabSamples.AnalogWithArtifacts()' in lab and 'ChartLabSamples.DigitalWithGaps()' in lab
+         and 'ChartLabSamples.AnalogClean()' in lab and 'ChartLabSamples.DigitalClean()' in lab,
+         'clean and test synthetic fixtures must remain separate')
+    want('_chart.PointerChanged += OnPointerChanged;\n            LoadAnalog(false);' in lab,
+         'clean analog must be the initial fixture')
+    want(all(label in lab for label in ['Analog CLEAN: no inserted peak or gaps', 'Digital CLEAN: no inserted gaps',
+         'Analog TEST: intentional peak', 'Digital TEST: intentional gaps']),
+         'test artifacts must be explicitly labelled')
+    want(all(wiring in lab for wiring in ['zoomIn.Click += delegate { _chart.ZoomIn(); };',
+         'zoomOut.Click += delegate { _chart.ZoomOut(); };', 'panLeft.Click += delegate { _chart.PanLeft(); };',
+         'panRight.Click += delegate { _chart.PanRight(); };', 'fit.Click += delegate { _chart.Fit(); };']),
+         'explicit navigation buttons must be wired')
+    want('(_chart.IsFullView ? "FULL VIEW" : "ZOOMED VIEW")' in lab,
+         'full and zoomed view must be distinguished')
+    want(lab.count('position only; not a measurement') == 2, 'pointer must not be presented as a measurement')
+    want('"ENF Chart Lab — Experimental · " + BuildInfo.Id' in lab, 'lab title must show current build identity')
     for name in ['NativeTrace.cs', 'NativeViewport.cs', 'NativeProjection.cs', 'NativeChartSurface.cs']:
         code = read(BASE + 'src/OcsFFT.Charting.Native/' + name)
         want(not re.search(r'^\s*using\s+SciChart\b|\bSciChart\.[A-Z]', code, re.M),

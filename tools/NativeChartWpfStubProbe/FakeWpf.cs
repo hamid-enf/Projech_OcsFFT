@@ -8,6 +8,7 @@ using System.Windows.Media;
 
 namespace System.Windows
 {
+    public sealed class SizeChangedInfo { }
     public struct Point
     {
         public double X, Y;
@@ -48,25 +49,33 @@ namespace System.Windows
     public delegate void RoutedEventHandler(object sender, RoutedEventArgs e);
     public class UIElement
     {
+        public bool Focusable { get; set; }
         public bool ClipToBounds { get; set; }
         public bool SnapsToDevicePixels { get; set; }
         public Cursor Cursor { get; set; }
         public object ToolTip { get; set; }
         public bool IsMouseCaptured { get; private set; }
-        public bool CaptureMouse() { IsMouseCaptured = true; return true; }
+        public bool CanCaptureMouse { get; set; }
+        public UIElement() { CanCaptureMouse = true; }
+        public bool CaptureMouse() { if (!CanCaptureMouse) return false; IsMouseCaptured = true; return true; }
         public void ReleaseMouseCapture() { IsMouseCaptured = false; OnLostMouseCapture(new MouseEventArgs()); }
         public void InvalidateVisual() { }
         protected virtual void OnRender(DrawingContext dc) { }
         protected virtual void OnMouseWheel(MouseWheelEventArgs e) { }
         protected virtual void OnMouseLeftButtonDown(MouseButtonEventArgs e) { }
         protected virtual void OnMouseLeftButtonUp(MouseButtonEventArgs e) { }
+        protected virtual void OnMouseRightButtonDown(MouseButtonEventArgs e) { }
         protected virtual void OnMouseMove(MouseEventArgs e) { }
+        protected virtual void OnMouseLeave(MouseEventArgs e) { }
+        protected virtual void OnRenderSizeChanged(SizeChangedInfo e) { }
         protected virtual void OnLostMouseCapture(MouseEventArgs e) { }
         public void FakeRender(DrawingContext dc) { OnRender(dc); }
         public void FakeWheel(MouseWheelEventArgs e) { OnMouseWheel(e); }
         public void FakeDown(MouseButtonEventArgs e) { OnMouseLeftButtonDown(e); }
         public void FakeUp(MouseButtonEventArgs e) { OnMouseLeftButtonUp(e); }
+        public void FakeRightDown(MouseButtonEventArgs e) { OnMouseRightButtonDown(e); }
         public void FakeMove(MouseEventArgs e) { OnMouseMove(e); }
+        public void FakeLeave() { OnMouseLeave(new MouseEventArgs()); }
         public void FakeLostCapture() { IsMouseCaptured = false; OnLostMouseCapture(new MouseEventArgs()); }
     }
     public class FrameworkElement : UIElement
@@ -80,6 +89,8 @@ namespace System.Windows
         public Thickness Margin { get; set; }
         public VerticalAlignment VerticalAlignment { get; set; }
         public FrameworkElement() { ActualWidth = 900; ActualHeight = 480; }
+        public void FakeResize(double width, double height)
+        { ActualWidth = width; ActualHeight = height; OnRenderSizeChanged(new SizeChangedInfo()); }
     }
     public class Window : FrameworkElement
     {
@@ -170,7 +181,7 @@ namespace System.Windows.Media
     public static class VisualTreeHelper { public static DpiScale GetDpi(object visual) { return new DpiScale(); } }
     public class DrawingContext
     {
-        public int CyanLines, AmberLines, Labels, Rectangles, ClipDepth;
+        public int CyanLines, AmberLines, PointerLines, Labels, Rectangles, ClipDepth;
         public bool NonFinitePoint;
         public void DrawRectangle(Brush brush, Pen pen, Rect rect) { Rectangles++; }
         public void DrawLine(Pen pen, Point a, Point b)
@@ -180,6 +191,7 @@ namespace System.Windows.Media
             var solid = pen.Brush as SolidColorBrush;
             if (solid != null && solid.Color.R == 0x57 && solid.Color.G == 0xD5) CyanLines++;
             if (solid != null && solid.Color.R == 0xEC && solid.Color.G == 0xB0) AmberLines++;
+            if (solid != null && solid.Color.R == 0x99 && solid.Color.G == 0xA9) PointerLines++;
         }
         public void DrawText(FormattedText text, Point p) { Labels++; }
         public void PushClip(RectangleGeometry clip) { ClipDepth++; }

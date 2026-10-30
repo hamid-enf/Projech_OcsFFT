@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/*.cs" Link="Native/%(Filename)%(Extension)" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs" Link="BuildInfo.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/ChartLabSamples.cs" Link="ChartLabSamples.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/NativeChartLabWindow.cs" Link="NativeChartLabWindow.cs" />
   </ItemGroup>
