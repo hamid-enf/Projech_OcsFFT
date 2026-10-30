@@ -43503,7 +43503,7 @@ def check_mso_coherent_snapshot_contract():
             problems.append("Scope-only refusal must explain that the previous view remains")
         for pin in ("SnapshotRevisionChecks.Run(out versionFailed)", "versionPassed < 22",
                     "SnapshotCoherenceChecks.Run(out coherenceFailed)", "coherencePassed < 37",
-                    "SnapshotWindowFixture.WindowCasesRunner.Run(out windowFailed)", "windowPassed < 160",
+                    "SnapshotWindowFixture.WindowCasesRunner.Run(out windowFailed)", "windowPassed < 177",
                     "CAP-M24..M28 PASS"):
             if pin not in runner:
                 problems.append("focused runner must execute the new snapshot checks: " + pin)
@@ -44980,6 +44980,35 @@ def check_mso_scratch_guard_probes():
 
 
 CHECKS.append(("MSO scratch structural regression probes", check_mso_scratch_guard_probes))
+
+
+def check_mso_live_retry_contract():
+    probe = os.path.join(ROOT, "tools", "MsoFreshCaptureProbe", "check_live_retry_contract.py")
+    try:
+        result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        return ["MSO live retry contract could not run: %s" % ex]
+    if result.returncode != 0 or "MSO LIVE RETRY CONTRACT PASS" not in result.stdout:
+        return ["MSO live retry contract failed: " + (result.stdout + result.stderr)[-2000:]]
+    return []
+
+
+CHECKS.append(("MSO live retry boundary, identity and bounded call-site contract (static only)",
+               check_mso_live_retry_contract))
+
+
+def check_mso_live_retry_guard_probes():
+    probe = os.path.join(ROOT, "tools", "MsoFreshCaptureProbe", "test_live_retry_guards.py")
+    try:
+        result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        return ["MSO live retry guard probes could not run: %s" % ex]
+    if result.returncode != 0 or "MSO LIVE RETRY STATIC GUARDS PASS: 31/31 (0 invalid)" not in result.stdout:
+        return ["MSO live retry guard probes failed: " + (result.stdout + result.stderr)[-2000:]]
+    return []
+
+
+CHECKS.append(("MSO live retry structural mutation probes", check_mso_live_retry_guard_probes))
 
 
 def main():

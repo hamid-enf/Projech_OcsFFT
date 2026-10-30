@@ -2650,6 +2650,62 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        // An additional complete optimistic snapshot is allowed only on a
+        // live rolling request whose first attempt lost a race. It is not a
+        // shared lock, a physical time anchor, or a guarantee of freshness.
+        // The scratch cap bounds extra requested samples, not elapsed time,
+        // in-flight memory, or producer latency. Manual and triggered captures
+        // keep their original single-attempt behaviour.
+        private static bool TryRetryLiveScopeTap(int maxSamples, ScopeTapRunHeader plannedHeader, long plannedEpoch,
+            long plannedBoundaryEpoch, ref double[][] analog, ref double sampleRateHz, ref string refusal)
+        {
+            if (plannedHeader == null || !string.Equals(plannedHeader.Mode, "rolling", StringComparison.Ordinal)
+                || maxSamples <= 0 || maxSamples > ScopeTapHub.MaxRetainedMsoScratchSamples
+                || (refusal != "Scope Tap channel state changed during snapshot; wait and retry."
+                    && refusal != "Scope Tap channel feed positions differ; relative channel alignment is unknown."))
+                return false;
+            if (!object.ReferenceEquals(plannedHeader, ScopeTapHub.Current))
+            {
+                analog = null; sampleRateHz = 0.0;
+                refusal = "Scope Tap header changed between snapshot attempts; wait and retry.";
+                return false;
+            }
+            if (plannedEpoch != ScopeTapHub.MsoSubscriptionEpoch)
+            {
+                analog = null; sampleRateHz = 0.0;
+                refusal = "Scope Tap subscription changed between snapshot attempts; wait and retry.";
+                return false;
+            }
+            if (plannedBoundaryEpoch != ScopeTapHub.MsoBoundaryEpoch)
+            {
+                analog = null; sampleRateHz = 0.0;
+                refusal = "Scope Tap gap, clear, or observed feed state changed between snapshot attempts; wait and retry.";
+                return false;
+            }
+            bool success = TrySnapshotScopeTap(maxSamples, out analog, out sampleRateHz, out refusal);
+            // A second attempt is allowed to publish only under the same
+            // header and subscriber epoch as the first, including after trim.
+            if (!object.ReferenceEquals(plannedHeader, ScopeTapHub.Current))
+            {
+                analog = null; sampleRateHz = 0.0;
+                refusal = "Scope Tap header changed during snapshot retry; wait and retry.";
+                return false;
+            }
+            if (plannedEpoch != ScopeTapHub.MsoSubscriptionEpoch)
+            {
+                analog = null; sampleRateHz = 0.0;
+                refusal = "Scope Tap subscription changed during snapshot retry; wait and retry.";
+                return false;
+            }
+            if (plannedBoundaryEpoch != ScopeTapHub.MsoBoundaryEpoch)
+            {
+                analog = null; sampleRateHz = 0.0;
+                refusal = "Scope Tap gap, clear, or observed feed state changed during snapshot retry; wait and retry.";
+                return false;
+            }
+            return success;
+        }
+
         // ==================================================================
         // Single & Live MSO Acquisition (including Deep Host Multi-Burst)
         // ==================================================================
@@ -2736,7 +2792,11 @@ namespace Enf.OcsFFT.App.Views
                 double[][] onlyTap;
                 double onlyFs;
                 string onlyRefusal;
-                if (!TrySnapshotScopeTap(tapDepth, out onlyTap, out onlyFs, out onlyRefusal))
+                long onlyTapEpoch = isLiveTick ? ScopeTapHub.MsoSubscriptionEpoch : 0L;
+                long onlyBoundaryEpoch = isLiveTick ? ScopeTapHub.MsoBoundaryEpoch : 0L;
+                if (!TrySnapshotScopeTap(tapDepth, out onlyTap, out onlyFs, out onlyRefusal)
+                    && !(isLiveTick && TryRetryLiveScopeTap(tapDepth, tapHdr, onlyTapEpoch,
+                        onlyBoundaryEpoch, ref onlyTap, ref onlyFs, ref onlyRefusal)))
                 {
                     if (onlyRefusal != null)
                         StatusText.Text = onlyRefusal + " No new view was applied; any previous view remains.";
@@ -2798,7 +2858,12 @@ namespace Enf.OcsFFT.App.Views
             double[][] tapAnalog;
             double tapFs;
             string tapRefusal;
+            long initialTapEpoch = isLiveTick ? ScopeTapHub.MsoSubscriptionEpoch : 0L;
+            long initialBoundaryEpoch = isLiveTick ? ScopeTapHub.MsoBoundaryEpoch : 0L;
             bool hasTap = TrySnapshotScopeTap(tapAsk, out tapAnalog, out tapFs, out tapRefusal);
+            if (!hasTap && isLiveTick)
+                hasTap = TryRetryLiveScopeTap(tapAsk, tapHdr, initialTapEpoch,
+                    initialBoundaryEpoch, ref tapAnalog, ref tapFs, ref tapRefusal);
             if (!object.ReferenceEquals(tapHdr, ScopeTapHub.Current))
                 tapRefusal = "Scope Tap header changed while planning the initial snapshot; wait and retry.";
             if (tapRefusal != null)
@@ -2976,7 +3041,12 @@ namespace Enf.OcsFFT.App.Views
                     }
                     if (freshTapRefusal == null)
                     {
+                        long freshTapEpoch = isLiveTick ? ScopeTapHub.MsoSubscriptionEpoch : 0L;
+                        long freshBoundaryEpoch = isLiveTick ? ScopeTapHub.MsoBoundaryEpoch : 0L;
                         hasTap = TrySnapshotScopeTap(freshAsk, out freshTap, out freshFs, out freshTapRefusal);
+                        if (!hasTap && isLiveTick)
+                            hasTap = TryRetryLiveScopeTap(freshAsk, freshHeader, freshTapEpoch,
+                                freshBoundaryEpoch, ref freshTap, ref freshFs, ref freshTapRefusal);
                         if (!object.ReferenceEquals(freshHeader, ScopeTapHub.Current))
                         {
                             hasTap = false;

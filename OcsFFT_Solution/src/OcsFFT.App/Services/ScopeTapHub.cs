@@ -123,6 +123,7 @@ namespace Enf.OcsFFT.App.Services
             lock (_gate)
             {
                 unchecked { _msoSnapshotVersion++; }
+                ScopeTapHub.AdvanceMsoBoundaryEpoch();
                 _ring.RemoveHead(int.MaxValue);
                 _written = 0;
                 _msoRingRunId = runId;
@@ -202,6 +203,7 @@ namespace Enf.OcsFFT.App.Services
                 if (expected != null && (expected.RunId != _msoRingRunId
                     || !ScopeTapHub.IsFeedStillActive(expected))) return false;
                 unchecked { _msoSnapshotVersion++; }
+                ScopeTapHub.AdvanceMsoBoundaryEpoch();
                 _wireGapSeq++;
                 if (_wireGaps.Count > 0 && _wireGaps[_wireGaps.Count - 1].FedAt == _written)
                 {
@@ -310,7 +312,13 @@ namespace Enf.OcsFFT.App.Services
                 if (_msoLastSubscriptionEpoch != subscriptionEpoch
                     || !SameMsoIdentity(_msoLastFeedHeader, header)
                     || !SameObservedFrontEnd(_frontEnd, frontEnd))
+                {
+                    // Rare metadata/epoch changes must not be hidden by a
+                    // second optimistic attempt. Ordinary same-state feeds
+                    // do not touch this shared counter.
+                    ScopeTapHub.AdvanceMsoBoundaryEpoch();
                     _msoEpochStart = _written;
+                }
                 _msoLastSubscriptionEpoch = subscriptionEpoch;
                 _msoLastFeedHeader = header;
                 _msoLastWindowId = windowId;
@@ -337,6 +345,7 @@ namespace Enf.OcsFFT.App.Services
                     || !SameMsoIdentity(header, ScopeTapHub.Current)
                     || observedSubscriptionEpoch != ScopeTapHub.MsoSubscriptionEpoch) return false;
                 unchecked { _msoSnapshotVersion++; }
+                ScopeTapHub.AdvanceMsoBoundaryEpoch();
                 _msoEpochStart = _written;
                 // Keep the captured epoch, even if a new subscriber arrives
                 // after the check: a retired marker must never relabel itself.
@@ -749,6 +758,20 @@ namespace Enf.OcsFFT.App.Services
         private static int _subscribers;
         private static readonly object _subscriberGate = new object();
         private static long _msoSubscriptionEpoch;
+        private static long _msoBoundaryEpoch;
+
+        // Changes on channel clears, noted wire gaps and observed feed-state
+        // transitions. It only prevents an MSO live retry from hiding a
+        // boundary; it neither detects unreported loss nor proves continuity.
+        internal static long MsoBoundaryEpoch
+        {
+            get { return Interlocked.Read(ref _msoBoundaryEpoch); }
+        }
+
+        internal static void AdvanceMsoBoundaryEpoch()
+        {
+            Interlocked.Increment(ref _msoBoundaryEpoch);
+        }
 
         // Advances only on 0->1, before the first subscriber becomes visible.
         // Capture this before processing and carry it with the resulting data;

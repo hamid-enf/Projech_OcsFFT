@@ -28,12 +28,19 @@ def generated_source(window_source=None):
     template = (HERE / "WindowStubs.template").read_text(encoding="utf-8")
     for placeholder, signature in (
         ("%SNAPSHOT%", "private static bool TrySnapshotScopeTap("),
+        ("%RETRY%", "private static bool TryRetryLiveScopeTap("),
         ("%CAPTURE%", "private void RunCapturePass("),
         ("%UNPACK%", "private static uint[] UnpackGroupWords("),
     ):
         if template.count(placeholder) != 1:
             raise ValueError("stub placeholder must occur once: " + placeholder)
-        template = template.replace(placeholder, helper.extract_method(source, signature))
+        # An explicitly requested historical source may predate live retry;
+        # leave that optional helper absent rather than fabricating its logic.
+        if placeholder == "%RETRY%" and window_source is not None and signature not in source:
+            method = ""
+        else:
+            method = helper.extract_method(source, signature)
+        template = template.replace(placeholder, method)
     return template
 
 

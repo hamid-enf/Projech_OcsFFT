@@ -1,0 +1,478 @@
+// Real hub plus extracted production snapshot/retry methods. Hooks only force
+// selected interleavings; all input data are synthetic, not WPF or hardware.
+using System;
+using System.Threading;
+using Enf.OcsFFT.App.Services;
+using Enf.OcsFFT.Core.Signals;
+
+internal static class LiveRetryChecks
+{
+    private static int passed, failed, attempts, snapshotCalls;
+    private static Action<int> prepared, copied, validated;
+    private static Action trimmed, afterRetry;
+    private const string Changed = "Scope Tap channel state changed during snapshot; wait and retry.";
+    private const string Positions = "Scope Tap channel feed positions differ; relative channel alignment is unknown.";
+    private static void Check(bool ok, string name)
+    {
+        if (ok) passed++; else { failed++; Console.WriteLine("  [FAIL] MSO-A: " + name); }
+    }
+    private static bool Has(string value, string part)
+    { return value != null && value.IndexOf(part, StringComparison.OrdinalIgnoreCase) >= 0; }
+    private static void ResetHooks()
+    { attempts = 0; snapshotCalls = 0; prepared = null; copied = null; validated = null; trimmed = null; afterRetry = null; }
+    private static void SnapshotEntry() { snapshotCalls++; }
+    private static void AfterScratchPrepared() { attempts++; if (prepared != null) prepared(attempts); }
+    private static void AfterChannelCopy(int c) { if (copied != null) copied(c); }
+    private static void AfterChannelValidation(int c) { if (validated != null) validated(c); }
+    private static void AfterScratchTrimmed() { if (trimmed != null) trimmed(); }
+    private static void AfterRetrySnapshot() { if (afterRetry != null) afterRetry(); }
+    private static void Start(string mode = "rolling")
+    { ScopeTapHub.RunStarted(2, 1000, mode, 16, AcquisitionProvenance.Default); }
+    private static void Pair(double first, double second)
+    {
+        ScopeTapHub.FeedChunk(0, new[] { first }, null);
+        ScopeTapHub.FeedChunk(1, new[] { second }, null);
+    }
+    // Mirrors the caller's bounds for exercising a selected interleave; the
+    // separate fake-window tests exercise the real production call sites.
+    private static bool Candidate(int depth, bool live, out double[][] rows, out double rate, out string reason)
+    {
+        ScopeTapRunHeader header = ScopeTapHub.Current;
+        long subscription = ScopeTapHub.MsoSubscriptionEpoch;
+        long boundary = ScopeTapHub.MsoBoundaryEpoch;
+        bool result = TrySnapshotScopeTap(depth, out rows, out rate, out reason);
+        if (!result && live)
+            result = TryRetryLiveScopeTap(depth, header, subscription, boundary, ref rows, ref rate, ref reason);
+        return result;
+    }
+    private static bool Retry(int depth, ScopeTapRunHeader header, long epoch, long boundary,
+        ref double[][] rows, ref double rate, ref string reason)
+    { return TryRetryLiveScopeTap(depth, header, epoch, boundary, ref rows, ref rate, ref reason); }
+
+%SNAPSHOT%
+
+%RETRY%
+
+    // Coordinate the actual hub's writer and reader around the first copy.
+    // This samples selected schedules only; it is not an exhaustive proof.
+    private static void ExerciseThreadedRetry()
+    {
+        const int iterations = 200;
+        int recovered = 0, refusedBoundary = 0, halt = 0;
+        Exception writerError = null, readerError = null;
+        var ready = new AutoResetEvent(false);
+        var done = new AutoResetEvent(false);
+        var writer = new Thread(delegate()
+        {
+            for (int i = 0; i < iterations; i++)
+            {
+                if (!ready.WaitOne(10000) || Volatile.Read(ref halt) != 0) return;
+                try
+                {
+                    if ((i & 1) == 0) Pair(3, 4);
+                    else ScopeTapHub.Channels[0].NoteGap(2);
+                }
+                catch (Exception ex) { writerError = ex; done.Set(); return; }
+                done.Set();
+            }
+        });
+        writer.IsBackground = true; writer.Start();
+        bool joined;
+        try
+        {
+            for (int i = 0; i < iterations; i++)
+            {
+                Start();
+                using (ScopeTapHub.Subscribe())
+                {
+                    Pair(1, 2); ResetHooks();
+                    copied = delegate(int c) {
+                        if (c != 0) return;
+                        copied = null; ready.Set();
+                        if (!done.WaitOne(10000)) throw new TimeoutException("MSO-A coordinated producer timed out");
+                    };
+                    double[][] rows; double rate; string reason;
+                    bool ok = Candidate(1, true, out rows, out rate, out reason);
+                    if ((i & 1) == 0 && ok && attempts == 2 && rows != null
+                        && rows[0][0] == 3 && rows[1][0] == 4) recovered++;
+                    if ((i & 1) != 0 && !ok && attempts == 1 && rows == null && Has(reason, "gap, clear")) refusedBoundary++;
+                }
+                if (writerError != null) break;
+            }
+        }
+        catch (Exception ex) { readerError = ex; }
+        finally
+        {
+            ResetHooks(); Interlocked.Exchange(ref halt, 1); ready.Set();
+            joined = writer.Join(10000);
+        }
+        Check(joined && readerError == null && writerError == null
+            && recovered == iterations / 2 && refusedBoundary == iterations / 2,
+            "200 coordinated live retry feed/gap interleavings recover or refuse correctly");
+        if (joined) { ready.Dispose(); done.Dispose(); }
+    }
+
+    public static int Run(out int failures)
+    {
+        passed = failed = 0; ResetHooks();
+        double[][] rows; double rate; string reason; bool ok;
+        try
+        {
+            Start();
+            using (ScopeTapHub.Subscribe())
+            {
+                Pair(1, 2); ResetHooks();
+                ok = Candidate(1, true, out rows, out rate, out reason);
+                Check(ok && attempts == 1 && rate == 1000 && rows[0][0] == 1 && rows[1][0] == 2,
+                    "a successful first snapshot does not perform a retry");
+
+                long before = ScopeTapHub.MsoBoundaryEpoch;
+                Pair(3, 4);
+                Check(ScopeTapHub.MsoBoundaryEpoch == before,
+                    "ordinary same-state feeds do not increment the shared boundary epoch");
+                ResetHooks();
+                copied = delegate(int c) { if (c == 0 && attempts == 1) { copied = null; Pair(5, 6); } };
+                ok = Candidate(2, true, out rows, out rate, out reason);
+                Check(ok && attempts == 2 && rows[0][0] == 3 && rows[0][1] == 5
+                    && rows[1][0] == 4 && rows[1][1] == 6 && rate == 1000,
+                    "one transient mutation can recover only from a fresh complete snapshot");
+                double[] owned0 = rows != null && rows.Length > 0 ? rows[0] : null;
+                double[] owned1 = rows != null && rows.Length > 1 ? rows[1] : null;
+                ResetHooks(); Pair(7, 8);
+                double[][] other; double otherRate; string otherReason;
+                bool next = Candidate(2, false, out other, out otherRate, out otherReason);
+                Check(next && owned0 != null && owned1 != null
+                    && !object.ReferenceEquals(owned0, other[0]) && !object.ReferenceEquals(owned1, other[1])
+                    && owned0[0] == 3 && owned0[1] == 5 && owned1[0] == 4 && owned1[1] == 6,
+                    "successfully retried rows retain ownership across later feeds and scratch reuse");
+
+                ResetHooks(); copied = delegate(int c) { if (c == 0) Pair(9, 10); };
+                ok = Candidate(1, true, out rows, out rate, out reason);
+                Check(!ok && attempts == 2 && rows == null && rate == 0 && Has(reason, "channel state changed"),
+                    "persistent mutation refuses after one retry with empty outputs");
+                ResetHooks();
+                Check(Candidate(1, false, out rows, out rate, out reason) && attempts == 1,
+                    "a failed retry leaves the next snapshot and scratch leases usable");
+
+                ResetHooks();
+                copied = delegate(int c) { if (c == 0) { copied = null; Pair(11, 12); } };
+                ok = Candidate(1, false, out rows, out rate, out reason);
+                Check(!ok && attempts == 1 && rows == null && Has(reason, "channel state changed"),
+                    "manual single-shot never retries a transient mutation");
+
+                ResetHooks(); copied = delegate(int c) {
+                    if (c != 0) return;
+                    if (attempts == 1) Pair(13, 14);
+                    else throw new InvalidOperationException("synthetic retry read failure");
+                };
+                bool threw = false; rows = null; rate = 0; reason = null;
+                try { Candidate(1, true, out rows, out rate, out reason); }
+                catch (InvalidOperationException ex) { threw = Has(ex.Message, "synthetic retry read failure"); }
+                Check(threw && attempts == 2 && rows == null && rate == 0,
+                    "a second-attempt exception propagates without publishing stale rows");
+                ResetHooks();
+                Check(Candidate(1, false, out rows, out rate, out reason),
+                    "snapshot works after a retry exception returns its scratch leases");
+            }
+
+            // Equal copied lengths with initially unequal positions: only a
+            // complete, stable second snapshot may publish the caught-up pair.
+            Start();
+            using (ScopeTapHub.Subscribe())
+            {
+                ScopeTapHub.FeedChunk(0, new[] { 1.0, 2.0 }, null);
+                ScopeTapHub.FeedChunk(1, new[] { 3.0 }, null);
+                ResetHooks(); prepared = delegate(int n) { if (n == 2) ScopeTapHub.FeedChunk(1, new[] { 4.0 }, null); };
+                ok = Candidate(1, true, out rows, out rate, out reason);
+                Check(ok && attempts == 2 && rows[0][0] == 2 && rows[1][0] == 4,
+                    "position mismatch can recover only when the second positions agree");
+            }
+
+            // Test every policy refusal directly, without relying on messages
+            // from the fake-window fixture. Nothing else should be retried.
+            Start();
+            using (ScopeTapHub.Subscribe())
+            {
+                Pair(1, 2);
+                ScopeTapRunHeader header = ScopeTapHub.Current;
+                long subscription = ScopeTapHub.MsoSubscriptionEpoch, boundary = ScopeTapHub.MsoBoundaryEpoch;
+                string[] blocked = { null, "", "Scope Tap snapshot depth must be positive.",
+                    "Scope Tap run or observed feed provenance changed or was unverified; wait for a consistent new capture.",
+                    "Scope Tap header changed during snapshot; wait and retry.",
+                    "Scope Tap subscription changed during snapshot; wait and retry.",
+                    "Scope Tap channels belong to different triggered windows; wait and retry.",
+                    "Scope Tap channel rows have different lengths.", "Scope Tap channel selection is sparse.",
+                    "Scope Tap snapshot failed: synthetic exception", "unrecognized refusal" };
+                foreach (string blockedReason in blocked)
+                {
+                    ResetHooks(); rows = null; rate = 0; reason = blockedReason;
+                    ok = Retry(1, header, subscription, boundary, ref rows, ref rate, ref reason);
+                    Check(!ok && snapshotCalls == 0 && rows == null && rate == 0 && reason == blockedReason,
+                        "non-retryable reason is untouched: " + (blockedReason ?? "null"));
+                }
+                ResetHooks(); rows = null; rate = 0; reason = Changed;
+                ok = Retry(0, header, subscription, boundary, ref rows, ref rate, ref reason);
+                Check(!ok && snapshotCalls == 0, "zero depth is not retried");
+                ResetHooks(); rows = null; rate = 0; reason = Changed;
+                ok = Retry(ScopeTapHub.MaxRetainedMsoScratchSamples + 1, header, subscription, boundary,
+                    ref rows, ref rate, ref reason);
+                Check(!ok && snapshotCalls == 0, "depth greater than 65536 is not retried");
+                ResetHooks(); rows = null; rate = 0; reason = Changed;
+                ok = Retry(ScopeTapHub.MaxRetainedMsoScratchSamples, header, subscription, boundary,
+                    ref rows, ref rate, ref reason);
+                Check(ok && attempts == 1 && rows[0].Length == 1 && rows[1].Length == 1,
+                    "depth 65536 is eligible but still takes a complete strict snapshot");
+                ResetHooks(); rows = null; rate = 0; reason = Positions;
+                ok = Retry(1, header, subscription, boundary, ref rows, ref rate, ref reason);
+                Check(ok && attempts == 1 && rows[0][0] == 1 && rows[1][0] == 2,
+                    "the position refusal is the other eligible exact reason");
+            }
+
+            Start("triggered");
+            using (ScopeTapHub.Subscribe())
+            {
+                ResetHooks(); rows = null; rate = 0; reason = Changed;
+                ok = Retry(1, ScopeTapHub.Current, ScopeTapHub.MsoSubscriptionEpoch,
+                    ScopeTapHub.MsoBoundaryEpoch, ref rows, ref rate, ref reason);
+                Check(!ok && attempts == 0, "triggered mode is never retried");
+            }
+            Start("other");
+            using (ScopeTapHub.Subscribe())
+            {
+                ResetHooks(); rows = null; rate = 0; reason = Changed;
+                ok = Retry(1, ScopeTapHub.Current, ScopeTapHub.MsoSubscriptionEpoch,
+                    ScopeTapHub.MsoBoundaryEpoch, ref rows, ref rate, ref reason);
+                Check(!ok && attempts == 0, "an unknown mode is never retried");
+            }
+
+            // Isolate the clear/metadata signals from a following feed: an
+            // epoch transition must already be visible before any restoration.
+            Start();
+            using (ScopeTapHub.Subscribe())
+            {
+                Pair(1, 2); ScopeTapRunHeader header = ScopeTapHub.Current;
+                long ep = ScopeTapHub.MsoSubscriptionEpoch, boundary = ScopeTapHub.MsoBoundaryEpoch;
+                ScopeTapHub.Channels[0].Clear(header.RunId); ResetHooks(); rows = null; rate = 0; reason = Changed;
+                ok = Retry(1, header, ep, boundary, ref rows, ref rate, ref reason);
+                Check(!ok && snapshotCalls == 0 && Has(reason, "gap, clear"),
+                    "clear advances the boundary before any follow-up feed");
+            }
+            {
+                ScopeTapProducer owner;
+                ScopeTapHub.RunStarted(2, 1000, "rolling", 16, AcquisitionProvenance.Default, out owner);
+                using (ScopeTapHub.Subscribe())
+                {
+                    long ep = ScopeTapHub.MsoSubscriptionEpoch;
+                    bool fed = ScopeTapHub.TryFeedObservedChunk(owner, 0, new[] { 1.0 }, ChannelFrontEndState.Raw(), ep);
+                    ScopeTapRunHeader header = ScopeTapHub.Current; long boundary = ScopeTapHub.MsoBoundaryEpoch;
+                    bool invalidated = ScopeTapHub.TryMarkFrontEndUnverified(owner, 0, ep);
+                    ResetHooks(); rows = null; rate = 0; reason = Changed;
+                    ok = Retry(1, header, ep, boundary, ref rows, ref rate, ref reason);
+                    Check(fed && invalidated && !ok && snapshotCalls == 0 && Has(reason, "gap, clear"),
+                        "unverified front-end marker advances the boundary before any follow-up feed");
+                }
+            }
+
+            // Mutation at first attempt: a gap is still present in the hub's
+            // ledger, but a later valid-looking tail must not hide its arrival.
+            Start();
+            using (ScopeTapHub.Subscribe())
+            {
+                Pair(1, 2); ResetHooks();
+                copied = delegate(int c) { if (c == 0) { copied = null; ScopeTapHub.Channels[0].NoteGap(3); } };
+                ok = Candidate(1, true, out rows, out rate, out reason);
+                Check(!ok && attempts == 1 && rows == null && Has(reason, "gap, clear")
+                    && ScopeTapHub.Channels[0].LastWireGapSamples == 3,
+                    "a noted gap on the first attempt prevents a retry even if a later tail looks valid");
+            }
+            Start();
+            using (ScopeTapHub.Subscribe())
+            {
+                Pair(1, 2); ResetHooks();
+                copied = delegate(int c) { if (c == 0) {
+                    copied = null; ScopeTapHub.Channels[0].Clear(ScopeTapHub.Current.RunId);
+                    ScopeTapHub.FeedChunk(0, new[] { 9.0 }, null);
+                } };
+                ok = Candidate(1, true, out rows, out rate, out reason);
+                Check(!ok && attempts == 1 && rows == null && Has(reason, "gap, clear"),
+                    "same-run clear and counter-ABA cannot be hidden between attempts");
+            }
+
+            // Inject boundaries only after the first transient failure, just
+            // before the second copy: the strict second snapshot alone could
+            // otherwise accept a valid-looking already-updated ring.
+            foreach (int action in new[] { 0, 1 })
+            {
+                Start();
+                using (ScopeTapHub.Subscribe())
+                {
+                    Pair(1, 2); ResetHooks();
+                    copied = delegate(int c) { if (c == 0 && attempts == 1) { copied = null; Pair(3, 4); } };
+                    prepared = delegate(int n) {
+                        if (n != 2) return;
+                        if (action == 0) ScopeTapHub.Channels[0].NoteGap(2);
+                        else { ScopeTapHub.Channels[0].Clear(ScopeTapHub.Current.RunId);
+                            ScopeTapHub.FeedChunk(0, new[] { 5.0, 6.0 }, null); }
+                    };
+                    ok = Candidate(1, true, out rows, out rate, out reason);
+                    Check(!ok && attempts == 2 && rows == null && rate == 0 && Has(reason, "gap, clear"),
+                        action == 0 ? "gap during retry discards otherwise acceptable rows" :
+                            "same-counter clear during retry discards otherwise acceptable rows");
+                }
+            }
+
+            // The observed front-end can become uncertain and then recover;
+            // compare the boundary, not just the final non-null observation.
+            foreach (bool onRetry in new[] { false, true })
+            {
+                ScopeTapProducer owner;
+                ScopeTapHub.RunStarted(2, 1000, "rolling", 16, AcquisitionProvenance.Default, out owner);
+                using (ScopeTapHub.Subscribe())
+                {
+                    long ep = ScopeTapHub.MsoSubscriptionEpoch;
+                    bool fed = ScopeTapHub.TryFeedObservedChunk(owner, 0, new[] { 1.0 }, ChannelFrontEndState.Raw(), ep)
+                        && ScopeTapHub.TryFeedObservedChunk(owner, 1, new[] { 2.0 }, ChannelFrontEndState.Raw(), ep);
+                    bool invalidated = false, restored = false; ResetHooks();
+                    Action change = delegate {
+                        invalidated = ScopeTapHub.TryMarkFrontEndUnverified(owner, 0, ep);
+                        restored = ScopeTapHub.TryFeedObservedChunk(owner, 0, new[] { 3.0 }, ChannelFrontEndState.Raw(), ep);
+                    };
+                    if (onRetry)
+                    {
+                        copied = delegate(int c) { if (c == 0 && attempts == 1) {
+                            copied = null;
+                            ScopeTapHub.TryFeedObservedChunk(owner, 0, new[] { 7.0 }, ChannelFrontEndState.Raw(), ep);
+                            ScopeTapHub.TryFeedObservedChunk(owner, 1, new[] { 8.0 }, ChannelFrontEndState.Raw(), ep);
+                        } };
+                        prepared = delegate(int n) { if (n == 2) change(); };
+                    }
+                    else copied = delegate(int c) { if (c == 0) { copied = null; change(); } };
+                    ok = Candidate(1, true, out rows, out rate, out reason);
+                    Check(fed && invalidated && restored && !ok && attempts == (onRetry ? 2 : 1)
+                        && rows == null && Has(reason, "gap, clear"),
+                        onRetry ? "front-end uncertainty recovered during retry is not hidden" :
+                            "front-end uncertainty recovered during first attempt is not hidden");
+                }
+            }
+
+            // A front-end A->B->A feed transition still advances the
+            // boundary even when the second attempt sees the original label.
+            foreach (bool onRetry in new[] { false, true })
+            {
+                ScopeTapProducer owner;
+                ScopeTapHub.RunStarted(2, 1000, "rolling", 16, AcquisitionProvenance.Default, out owner);
+                using (ScopeTapHub.Subscribe())
+                {
+                    long ep = ScopeTapHub.MsoSubscriptionEpoch;
+                    bool fed = ScopeTapHub.TryFeedObservedChunk(owner, 0, new[] { 1.0 }, ChannelFrontEndState.Raw(), ep)
+                        && ScopeTapHub.TryFeedObservedChunk(owner, 1, new[] { 2.0 }, ChannelFrontEndState.Raw(), ep);
+                    var changedFrontEnd = new ScopeChannel().SnapshotFrontEnd();
+                    bool changed = false, restored = false; ResetHooks();
+                    Action transition = delegate {
+                        changed = ScopeTapHub.TryFeedObservedChunk(owner, 0, new[] { 3.0 }, changedFrontEnd, ep);
+                        restored = ScopeTapHub.TryFeedObservedChunk(owner, 0, new[] { 4.0 }, ChannelFrontEndState.Raw(), ep);
+                    };
+                    if (onRetry)
+                    {
+                        copied = delegate(int c) { if (c == 0 && attempts == 1) {
+                            copied = null;
+                            ScopeTapHub.TryFeedObservedChunk(owner, 0, new[] { 7.0 }, ChannelFrontEndState.Raw(), ep);
+                            ScopeTapHub.TryFeedObservedChunk(owner, 1, new[] { 8.0 }, ChannelFrontEndState.Raw(), ep);
+                        } };
+                        prepared = delegate(int n) { if (n == 2) transition(); };
+                    }
+                    else copied = delegate(int c) { if (c == 0) { copied = null; transition(); } };
+                    ok = Candidate(1, true, out rows, out rate, out reason);
+                    Check(fed && changed && restored && !ok && attempts == (onRetry ? 2 : 1)
+                        && rows == null && Has(reason, "gap, clear"),
+                        onRetry ? "observed front-end ABA during retry cannot be hidden" :
+                            "observed front-end ABA during first attempt cannot be hidden");
+                }
+            }
+
+            // Force change after the strict retry has returned but before the
+            // wrapper's post-checks; these are otherwise timing-sensitive.
+            Start();
+            using (ScopeTapHub.Subscribe())
+            {
+                Pair(1, 2); ResetHooks();
+                copied = delegate(int c) { if (c == 0 && attempts == 1) { copied = null; Pair(3, 4); } };
+                afterRetry = delegate { ScopeTapHub.SetResolution(15); };
+                ok = Candidate(1, true, out rows, out rate, out reason);
+                Check(!ok && attempts == 2 && rows == null && rate == 0 && Has(reason, "header changed"),
+                    "header after a successful strict retry is caught by the wrapper");
+            }
+            Start();
+            IDisposable postFirst = ScopeTapHub.Subscribe(), postSecond = null;
+            try
+            {
+                Pair(1, 2); ResetHooks();
+                copied = delegate(int c) { if (c == 0 && attempts == 1) { copied = null; Pair(3, 4); } };
+                afterRetry = delegate { postFirst.Dispose(); postSecond = ScopeTapHub.Subscribe(); };
+                ok = Candidate(1, true, out rows, out rate, out reason);
+                Check(!ok && attempts == 2 && rows == null && rate == 0 && Has(reason, "subscription changed"),
+                    "subscription after a successful strict retry is caught by the wrapper");
+            }
+            finally { postFirst.Dispose(); if (postSecond != null) postSecond.Dispose(); }
+            Start();
+            using (ScopeTapHub.Subscribe())
+            {
+                Pair(1, 2); ResetHooks();
+                copied = delegate(int c) { if (c == 0 && attempts == 1) { copied = null; Pair(3, 4); } };
+                afterRetry = delegate { ScopeTapHub.Channels[0].NoteGap(2); };
+                ok = Candidate(1, true, out rows, out rate, out reason);
+                Check(!ok && attempts == 2 && rows == null && rate == 0 && Has(reason, "gap, clear"),
+                    "boundary after a successful strict retry is caught by the wrapper");
+            }
+
+            // Header and subscription guards apply on both sides of the
+            // retry; testing before and inside the second strict snapshot.
+            Start();
+            using (ScopeTapHub.Subscribe())
+            {
+                Pair(1, 2); ScopeTapRunHeader oldHeader = ScopeTapHub.Current;
+                long ep = ScopeTapHub.MsoSubscriptionEpoch, boundary = ScopeTapHub.MsoBoundaryEpoch;
+                ScopeTapHub.SetResolution(15); ResetHooks(); rows = null; rate = 0; reason = Changed;
+                ok = Retry(1, oldHeader, ep, boundary, ref rows, ref rate, ref reason);
+                Check(!ok && attempts == 0 && rows == null && Has(reason, "header changed"),
+                    "new header before retry refuses without an additional snapshot");
+            }
+            Start();
+            using (ScopeTapHub.Subscribe())
+            {
+                Pair(1, 2); ResetHooks();
+                copied = delegate(int c) { if (c == 0 && attempts == 1) { copied = null; Pair(3, 4); } };
+                prepared = delegate(int n) { if (n == 2) ScopeTapHub.SetResolution(15); };
+                ok = Candidate(1, true, out rows, out rate, out reason);
+                Check(!ok && attempts == 2 && rows == null && Has(reason, "header changed"),
+                    "new header during retry refuses and clears outputs");
+            }
+            Start();
+            IDisposable first = ScopeTapHub.Subscribe(), second = null;
+            try
+            {
+                Pair(1, 2); ScopeTapRunHeader header = ScopeTapHub.Current;
+                long ep = ScopeTapHub.MsoSubscriptionEpoch, boundary = ScopeTapHub.MsoBoundaryEpoch;
+                first.Dispose(); second = ScopeTapHub.Subscribe(); ResetHooks(); rows = null; rate = 0; reason = Changed;
+                ok = Retry(1, header, ep, boundary, ref rows, ref rate, ref reason);
+                Check(!ok && attempts == 0 && rows == null && Has(reason, "subscription changed"),
+                    "new subscription before retry refuses without an additional snapshot");
+            }
+            finally { first.Dispose(); if (second != null) second.Dispose(); }
+            Start(); first = ScopeTapHub.Subscribe(); second = null;
+            try
+            {
+                Pair(1, 2); ResetHooks();
+                copied = delegate(int c) { if (c == 0 && attempts == 1) { copied = null; Pair(3, 4); } };
+                prepared = delegate(int n) { if (n == 2) { first.Dispose(); second = ScopeTapHub.Subscribe(); } };
+                ok = Candidate(1, true, out rows, out rate, out reason);
+                Check(!ok && attempts == 2 && rows == null && Has(reason, "subscription changed"),
+                    "new subscription during retry refuses and clears outputs");
+            }
+            finally { first.Dispose(); if (second != null) second.Dispose(); }
+        }
+        finally { ResetHooks(); }
+        ExerciseThreadedRetry();
+        failures = failed; return passed;
+    }
+}

@@ -33,6 +33,132 @@
         Check(Preserved(w, previous) && Contains(w.StatusText.Text, "channel state changed"),
             "CAP-M25 fresh-snapshot refusal preserves the prior view after the board worker");
 
+        // MSO-A: deterministic fake controls and rings exercise the actual
+        // live-only call sites. They do not simulate WPF or a physical board.
+        w = NewWindow(1); ScopeTapHub.SetRows(Row(100), Row(200));
+        var liveRing = ScopeTapHub.Channels[0];
+        liveRing.BeforeRead = delegate { liveRing.SnapshotVersion++; liveRing.BeforeRead = null; };
+        w.Run(true);
+        Check(liveRing.ReadCount == 2 && w.RenderCount == 1 && w._capture.Analog[0][0] == 100
+            && w._capture.Analog[1][0] == 200 && Unverified(w),
+            "MSO-A scope-only live retries one transient channel race without changing labels");
+
+        w = NewWindow(1); previous = w._capture; ScopeTapHub.SetRows(Row(100), Row(200));
+        liveRing = ScopeTapHub.Channels[0];
+        liveRing.BeforeRead = delegate { liveRing.SnapshotVersion++; liveRing.BeforeRead = null; };
+        w.Run(false);
+        Check(liveRing.ReadCount == 1 && Preserved(w, previous) && Contains(w.StatusText.Text, "channel state changed"),
+            "MSO-A manual scope-only remains a single attempt");
+
+        w = NewWindow(1); previous = w._capture; ScopeTapHub.SetRows(Row(100), Row(200));
+        ScopeTapHub.Current.Mode = "triggered";
+        object liveWindow = new object(); ScopeTapHub.Channels[0].WindowId = liveWindow; ScopeTapHub.Channels[1].WindowId = liveWindow;
+        liveRing = ScopeTapHub.Channels[0];
+        liveRing.BeforeRead = delegate { liveRing.SnapshotVersion++; liveRing.BeforeRead = null; };
+        w.Run(true);
+        Check(liveRing.ReadCount == 1 && Preserved(w, previous) && Contains(w.StatusText.Text, "channel state changed"),
+            "MSO-A triggered live cannot retry a different logical capture window");
+
+        w = NewWindow(1); previous = w._capture; ScopeTapHub.SetRows(Row(100), Row(200));
+        ScopeTapHub.Current.Mode = "unknown"; liveRing = ScopeTapHub.Channels[0];
+        liveRing.BeforeRead = delegate { liveRing.SnapshotVersion++; liveRing.BeforeRead = null; };
+        w.Run(true);
+        Check(liveRing.ReadCount == 1 && Preserved(w, previous), "MSO-A unknown mode is never retried");
+
+        w = NewWindow(1); previous = w._capture; ScopeTapHub.SetRows(Row(100), Row(200));
+        w.DepthBox.Text = "65537"; liveRing = ScopeTapHub.Channels[0];
+        liveRing.BeforeRead = delegate { liveRing.SnapshotVersion++; liveRing.BeforeRead = null; };
+        w.Run(true);
+        Check(liveRing.ReadCount == 1 && Preserved(w, previous), "MSO-A requests over the retry cap are single attempt");
+
+        w = NewWindow(1); previous = w._capture; ScopeTapHub.SetRows(Row(100), Row(200));
+        liveRing = ScopeTapHub.Channels[0];
+        liveRing.BeforeRead = delegate { liveRing.SnapshotVersion++; };
+        w.Run(true);
+        Check(liveRing.ReadCount == 2 && Preserved(w, previous) && Contains(w.StatusText.Text, "channel state changed"),
+            "MSO-A persistent race stops after two attempts and keeps the previous view");
+
+        w = NewWindow(1); ScopeTapHub.SetRows(Row(100), Row(200));
+        liveRing = ScopeTapHub.Channels[0]; ScopeTapHub.Channels[1].EndOverride = 17;
+        liveRing.BeforeRead = delegate { if (liveRing.ReadCount == 2) ScopeTapHub.Channels[1].EndOverride = 16; };
+        w.Run(true);
+        Check(liveRing.ReadCount == 2 && w.RenderCount == 1 && Unverified(w),
+            "MSO-A feed-position race can recover only after fresh complete revalidation");
+
+        w = NewWindow(1); previous = w._capture; ScopeTapHub.SetRows(Row(100), Row(200));
+        liveRing = ScopeTapHub.Channels[0];
+        liveRing.BeforeRead = delegate { liveRing.SnapshotVersion++; ScopeTapHub.MsoBoundaryEpoch++; liveRing.BeforeRead = null; };
+        w.Run(true);
+        Check(liveRing.ReadCount == 1 && Preserved(w, previous) && Contains(w.StatusText.Text, "gap, clear"),
+            "MSO-A a gap/clear/observed-state change on attempt one is not hidden");
+
+        w = NewWindow(1); previous = w._capture; ScopeTapHub.SetRows(Row(100), Row(200));
+        liveRing = ScopeTapHub.Channels[0];
+        liveRing.BeforeRead = delegate {
+            if (liveRing.ReadCount == 1) liveRing.SnapshotVersion++;
+            else if (liveRing.ReadCount == 2) ScopeTapHub.MsoBoundaryEpoch++;
+        };
+        w.Run(true);
+        Check(liveRing.ReadCount == 2 && Preserved(w, previous) && Contains(w.StatusText.Text, "gap, clear"),
+            "MSO-A a boundary change during retry discards even otherwise valid rows");
+
+        w = NewWindow(1); previous = w._capture; ScopeTapHub.SetRows(Row(100), Row(200));
+        liveRing = ScopeTapHub.Channels[0];
+        liveRing.BeforeRead = delegate {
+            if (liveRing.ReadCount == 1) liveRing.SnapshotVersion++;
+            else if (liveRing.ReadCount == 2) ScopeTapHub.MsoSubscriptionEpoch++;
+        };
+        w.Run(true);
+        Check(liveRing.ReadCount == 2 && Preserved(w, previous) && Contains(w.StatusText.Text, "subscription changed"),
+            "MSO-A subscription transition during retry cannot publish");
+
+        w = NewWindow(1); previous = w._capture; ScopeTapHub.SetRows(Row(100), Row(200));
+        liveRing = ScopeTapHub.Channels[0];
+        liveRing.BeforeRead = delegate {
+            if (liveRing.ReadCount == 1) liveRing.SnapshotVersion++;
+            else if (liveRing.ReadCount == 2) ScopeTapHub.Current = new ScopeTapRunHeader();
+        };
+        w.Run(true);
+        Check(liveRing.ReadCount == 2 && Preserved(w, previous) && Contains(w.StatusText.Text, "header changed"),
+            "MSO-A a new header during retry cannot publish");
+
+        w = NewWindow(); previous = w._capture; ScopeTapHub.SetRows(Row(100), Row(200));
+        Workbench.Current.Held = "busy elsewhere"; liveRing = ScopeTapHub.Channels[0];
+        liveRing.BeforeRead = delegate { liveRing.SnapshotVersion++; liveRing.BeforeRead = null; };
+        w.Run(false);
+        Check(liveRing.ReadCount == 1 && Preserved(w, previous) && Contains(w.StatusText.Text, "channel state changed"),
+            "MSO-A mixed manual initial path cannot retry");
+
+        w = NewWindow(); ScopeTapHub.SetRows(Row(100), Row(200)); Workbench.Current.Held = "busy elsewhere";
+        liveRing = ScopeTapHub.Channels[0];
+        liveRing.BeforeRead = delegate { liveRing.SnapshotVersion++; liveRing.BeforeRead = null; };
+        w.Run(true);
+        Check(liveRing.ReadCount == 2 && w.RenderCount == 1 && BoardSession.Device.Captures == 0
+            && Contains(w._sourceNote, "LA held") && Unverified(w),
+            "MSO-A mixed initial live path retries before the LA-held fallback");
+
+        w = NewWindow(); ScopeTapHub.SetRows(Row(100));
+        BoardSession.Device.OnCapture = delegate {
+            ScopeTapHub.SetRows(Row(300), Row(400));
+            var freshRing = ScopeTapHub.Channels[0];
+            freshRing.BeforeRead = delegate { freshRing.SnapshotVersion++; freshRing.BeforeRead = null; };
+        };
+        w.Run(true); Check(w.Wait(), "MSO-A live fresh worker completes");
+        Check(ScopeTapHub.Channels[0].ReadCount == 2 && w.RenderCount == 1
+            && w._capture.Analog[0][0] == 300 && w._capture.Analog[1][0] == 400 && Unverified(w),
+            "MSO-A mixed live fresh path uses the retried fresh rows, not old analog");
+
+        w = NewWindow(); previous = w._capture; ScopeTapHub.SetRows(Row(100));
+        BoardSession.Device.OnCapture = delegate {
+            ScopeTapHub.SetRows(Row(300), Row(400));
+            var freshRing = ScopeTapHub.Channels[0];
+            freshRing.BeforeRead = delegate { freshRing.SnapshotVersion++; freshRing.BeforeRead = null; };
+        };
+        w.Run(false); Check(w.Wait(), "MSO-A manual fresh worker completes");
+        Check(ScopeTapHub.Channels[0].ReadCount == 1 && Preserved(w, previous)
+            && Contains(w.StatusText.Text, "channel state changed"),
+            "MSO-A mixed manual fresh path cannot retry");
+
         // CAP-M9..M13: actual extracted window methods, fake controls/board.
         // These checks do not run WPF or establish physical synchronization.
         w = NewWindow(); ScopeTapHub.SetRows(Row(100, 100));

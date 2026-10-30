@@ -91,13 +91,21 @@ internal static class Program
                 Console.WriteLine("MSO-S1..S7 FAIL: scratch leases {0} passed, {1} failed.", scratchPassed, scratchFailed);
                 return 1;
             }
+            int retryFailed;
+            int retryPassed = LiveRetryChecks.Run(out retryFailed);
+            if (retryFailed != 0 || retryPassed < 45)
+            {
+                Console.WriteLine("MSO-A FAIL: live retry {0} passed, {1} failed.", retryPassed, retryFailed);
+                return 1;
+            }
             int windowFailed;
             int windowPassed = SnapshotWindowFixture.WindowCasesRunner.Run(out windowFailed);
-            if (windowFailed != 0 || windowPassed < 160)
+            if (windowFailed != 0 || windowPassed < 177)
             {
                 Console.WriteLine("CAP-M27 FAIL: extracted fake-window {0} passed, {1} failed.", windowPassed, windowFailed);
                 return 1;
             }
+            Console.WriteLine("MSO-A1..A7 PASS: {0} live-retry checks and {1} fake-window checks (synthetic; not WPF or hardware).", retryPassed, windowPassed);
             Console.WriteLine("MSO-S1..S7 PASS: {0} scratch-lease checks and {1} extracted snapshot checks (synthetic; not WPF or hardware).", scratchPassed, coherencePassed);
             Console.WriteLine("CAP-M24..M28 PASS: {0} ring-version, {1} extracted MSO snapshot, and {2} fake-window checks passed (synthetic; not WPF or hardware).", versionPassed, coherencePassed, windowPassed);
             Console.WriteLine("CAP-M19..M23 PASS: {0} Core/hub and {1} extracted-scope checks passed (synthetic; not WPF or hardware).", frontEndPassed, scopePassed);

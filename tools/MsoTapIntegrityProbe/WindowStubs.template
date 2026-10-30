@@ -30,9 +30,11 @@ internal sealed class FakeRing
     public long SnapshotVersion;
     public Action BeforeRead;
     public int LastRequestSize;
+    public int ReadCount;
     public int SnapshotLatest(double[] buffer)
     {
         LastRequestSize = buffer.Length;
+        ReadCount++;
         if (BeforeRead != null) BeforeRead();
         if (ThrowOnRead) throw new InvalidOperationException("synthetic ring read failure");
         if (Data == null) return 0;
@@ -67,6 +69,8 @@ internal static class ScopeTapHub
 {
     public static ScopeTapRunHeader Current;
     public static long MsoSubscriptionEpoch;
+    public static long MsoBoundaryEpoch;
+    public const int MaxRetainedMsoScratchSamples = 65536;
     public static FakeRing[] Channels;
     // The fake window tests UI decisions, not the real hub's bounded pool.
     public static double[] TryTakeMsoScratch(int channel, int samples) { return null; }
@@ -75,6 +79,8 @@ internal static class ScopeTapHub
     public static void SetRows(params double[][] rows)
     {
         Current = new ScopeTapRunHeader();
+        MsoSubscriptionEpoch = 0;
+        MsoBoundaryEpoch = 0;
         Channels = new FakeRing[4];
         for (int c = 0; c < Channels.Length; c++)
             Channels[c] = new FakeRing { Data = c < rows.Length ? rows[c] : null };
@@ -155,6 +161,7 @@ internal sealed class WindowHarness
     public bool Wait() { return Dispatcher.Done.WaitOne(5000) && Dispatcher.Error == null; }
 
     %SNAPSHOT%
+    %RETRY%
     %CAPTURE%
     %UNPACK%
 }
