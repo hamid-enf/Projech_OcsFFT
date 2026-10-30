@@ -1,6 +1,6 @@
 # ENF OcsFFT — Manual Test Protocol
 
-> **دستور فعال:** کاربر دکمهٔ `Zoom A–B` را پیدا کرد و پیگیری دیگر موارد دور MSO/Zoom/Power را فعلاً به [`فهرست معلق`](DEFERRED_UNIFIED_MSO_ZOOM_POWER_2026-10-30.md) سپرد. لاگ Windows: build موفق، خودتست `5055/1` با شکست `STFT JSON strongest cell round-trips` و فرمان یکپارچه FAIL؛ probeها و fixtureهای بعدی به مرحلهٔ اجرا نرسیدند. تأیید جزئی WPF/برد پاس فرض نمی‌شود و فعلاً آزمون دستی درخواست نمی‌شود. کاربر فقط خود برد را دارد؛ تجهیزات یا سیم‌کشی اضافه فرض نکنید. دستور عمومی ۵ تا ۱۰ راند برای ادامه‌های بعدی پابرجاست. فازهای ۱–۴ پذیرفته نشده‌اند؛ پژوهش فاز چارت به دستور تازه آغاز شده و SciChart همچنان محفوظ است.
+> **دستور فعال:** دور قبلی MSO/Zoom/Power و نتیجهٔ Windows ‏`5055/1` فعلاً در [`فهرست معلق`](DEFERRED_UNIFIED_MSO_ZOOM_POWER_2026-10-30.md) می‌مانند و تکرار نمی‌شوند. چارت جدید فقط یک آزمایشگاه مصنوعیِ جدا است؛ SciChart و همهٔ چارت‌های قبلی محفوظ‌اند. کارت کوتاه زیر فقط مربوط به همین گام تازه است و برد/تجهیزات اضافه نمی‌خواهد. هنوز نتیجهٔ build/WPF برای این نسخه گزارش نشده است.
 
 **ENF directive (2026-09-20, standing):** every time a manual test is asked
 for, the request comes as a numbered card — exact steps, exact commands, the
@@ -15,9 +15,23 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — پژوهش موتور چارت؛ بدون تست دستی
+## Current card — ENF Chart Lab (فقط دادهٔ مصنوعی)
 
-اکنون هیچ تستی از کاربر خواسته نمی‌شود. کاربر دکمهٔ Zoom را پیدا کرده و سایر موارد کارت قبلی به تصمیم او در [`فهرست معلق`](DEFERRED_UNIFIED_MSO_ZOOM_POWER_2026-10-30.md) ثبت شده‌اند. نتیجهٔ جزئی عملکرد Zoom و دیگر آزمون‌های WPF و برد برای آن کارت تأیید نشده است.
+۰. آخرین تغییرات همین شاخه را دریافت کن و در ریشهٔ پروژه، PowerShell را باز کن و این فرمان را بزن:
+
+```powershell
+dotnet build OcsFFT_Solution\OcsFFT.sln -c Release
+```
+
+**انتظار:** `Build succeeded` و بدون خطا. اگر خطا داد، متن خطا را بفرست و ادامه نده.
+
+۱. برنامهٔ ساخته‌شده در `OcsFFT_Solution\src\OcsFFT.App\bin\Release\net472\Enf.OcsFFT.App.exe` را باز کن؛ در نوار Instruments، بعد از Audio Analyzer روی **ENF Chart Lab** با نشان **LAB** بزن. **انتظار:** پنجره باز شود و عبارت `SYNTHETIC DATA ONLY` دیده شود.
+
+۲. **انتظار:** نمودار موج با یک پیک و یک فاصلهٔ خالی دیده شود. روی `Digital + gap` بزن؛ **انتظار:** نمودار پله‌ای با فاصلهٔ خالی دیده شود.
+
+۳. چرخ ماوس را روی نمودار بچرخان و با دکمهٔ چپ کمی بکش؛ سپس `Fit view` را بزن. **انتظار:** ابتدا نما زوم/جابجا شود و سپس کل بازهٔ ۰ تا ۱ ثانیه برگردد.
+
+اگر چیزی متفاوت بود، شمارهٔ همان مرحله و آنچه دیدی را بگو. هیچ اتصال برد، سیگنال خارجی یا تست دور قبل لازم نیست؛ این بررسی هنوز انجام نشده است.
 
 ## Previous card — یک دور MSO / Zoom / Power (۲۰۲۶-۱۰-۳۰؛ تاریخی و معلق)
 

@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Mutate scratch text overlays and require the lab integration guards to reject them."""
+import importlib.util
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+spec = importlib.util.spec_from_file_location('native_contract', Path(__file__).with_name('check_integration.py'))
+contract = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(contract)
+
+BASE = 'OcsFFT_Solution/'
+APP = BASE + 'src/OcsFFT.App/'
+WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
+NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
+CASES = [
+    (APP + 'OcsFFT.App.csproj', '<ProjectReference Include="..\\OcsFFT.Charting.Native\\OcsFFT.Charting.Native.csproj" />', '', 'native lab project'),
+    (APP + 'OcsFFT.App.csproj', '<ProjectReference Include="..\\OcsFFT.Charting\\OcsFFT.Charting.csproj" />', '', 'SciChart project reference'),
+    (NATIVE + 'OcsFFT.Charting.Native.csproj', '</Project>', '<ItemGroup><Reference Include="SciChart.Core" /></ItemGroup></Project>', 'external chart packages'),
+    (BASE + 'OcsFFT.sln', 'src\\OcsFFT.Charting.Native\\OcsFFT.Charting.Native.csproj', 'src\\missing.csproj', 'native project must be in solution'),
+    (WB, 'DevelopmentLab = 4', 'DevelopmentLab = 5', 'distinct non-hardware provenance'),
+    (WB, 'case WorkbenchInstrumentTier.DevelopmentLab: return "LAB";', 'case WorkbenchInstrumentTier.DevelopmentLab: return "HW";', 'LAB badge missing'),
+    (WB, 'new Instrument(AudioAnalyzer, "Audio Analyzer"),\n            new Instrument(NativeChartLab, "ENF Chart Lab"),',
+     'new Instrument(NativeChartLab, "ENF Chart Lab"),\n            new Instrument(AudioAnalyzer, "Audio Analyzer"),', 'lab rail position'),
+    (APP + 'MainWindow.xaml.cs', 'return new Enf.OcsFFT.App.Views.NativeChartLabWindow();', 'return null;', 'lab window factory'),
+    (APP + 'MainWindow.xaml.cs', 'int realCount = totalCount - simCount - labCount;', 'int realCount = totalCount - simCount;', 'inflate real-instrument count'),
+    (APP + 'MainWindow.xaml', 'Click="OnNativeChartLab"', 'Click="OnAudioAnalyzer"', 'lab View menu item'),
+    (APP + 'MainWindow.xaml', 'ENF Chart Lab remains visible as LAB and uses synthetic data only.',
+     'Every visible instrument is real.', 'simulation tooltip'),
+    (APP + 'MainWindow.xaml.cs', 'ShowSimInstrumentsCheck.Content = "Show SIM demos (" + simCount + ")";',
+     'ShowSimInstrumentsCheck.Content = "Show SIM / Lab demos (" + simCount + ")";', 'simulation toggle'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'SYNTHETIC DATA ONLY · NO BOARD INPUT', 'LIVE DATA', 'synthetic-only warning'),
+    (NATIVE + 'NativeTrace.cs', 'using System;', 'using System;\nusing SciChart.Core;', 'must not depend on SciChart'),
+    (NATIVE + 'NativeTrace.cs', 'using System;', 'using System;\n// BoardSession', 'disconnected from hardware'),
+]
+
+
+def main():
+    baseline = contract.check()
+    if baseline:
+        print('BASELINE FAIL:', baseline)
+        return 1
+    caught = 0
+    for path, old, new, expected in CASES:
+        text = (ROOT / path).read_text(encoding='utf-8-sig')
+        if text.count(old) != 1:
+            print('INVALID MUTANT:', path, old)
+            return 1
+        issues = contract.check({path: text.replace(old, new, 1)})
+        if not any(expected in issue for issue in issues):
+            print('MUTANT ESCAPED:', path, expected, issues)
+            return 1
+        caught += 1
+    print('NATIVE CHART STATIC GUARDS: {}/{} caught; 0 invalid.'.format(caught, len(CASES)))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -14,6 +14,8 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4D7556}") = "OcsFFT.Core.Tests", "tests\
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4D7556}") = "OcsFFT.Charting", "src\OcsFFT.Charting\OcsFFT.Charting.csproj", "{6F5A4B21-3C8D-4E9A-9B1F-0D2E7A55C106}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4D7556}") = "OcsFFT.Charting.Native", "src\OcsFFT.Charting.Native\OcsFFT.Charting.Native.csproj", "{6F5A4B21-3C8D-4E9A-9B1F-0D2E7A55C107}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -44,6 +46,10 @@ Global
 		{6F5A4B21-3C8D-4E9A-9B1F-0D2E7A55C106}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{6F5A4B21-3C8D-4E9A-9B1F-0D2E7A55C106}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{6F5A4B21-3C8D-4E9A-9B1F-0D2E7A55C106}.Release|Any CPU.Build.0 = Release|Any CPU
+		{6F5A4B21-3C8D-4E9A-9B1F-0D2E7A55C107}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{6F5A4B21-3C8D-4E9A-9B1F-0D2E7A55C107}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{6F5A4B21-3C8D-4E9A-9B1F-0D2E7A55C107}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{6F5A4B21-3C8D-4E9A-9B1F-0D2E7A55C107}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

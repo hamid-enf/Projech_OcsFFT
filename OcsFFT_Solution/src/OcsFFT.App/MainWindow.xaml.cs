@@ -1065,6 +1065,9 @@ namespace Enf.OcsFFT.App
                 case WorkbenchInstrumentTier.FileAnalysis:
                     bg = new SolidColorBrush(Color.FromArgb(38, 139, 149, 167));
                     return new SolidColorBrush(Color.FromRgb(176, 185, 201));
+                case WorkbenchInstrumentTier.DevelopmentLab:
+                    bg = new SolidColorBrush(Color.FromArgb(44, 82, 157, 180));
+                    return new SolidColorBrush(Color.FromRgb(113, 214, 231));
                 default:
                     bg = new SolidColorBrush(Color.FromArgb(46, 217, 155, 38));
                     return new SolidColorBrush(Color.FromRgb(238, 182, 72));
@@ -1076,7 +1079,7 @@ namespace Enf.OcsFFT.App
             int simCount = WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.SimulationDemo);
             if (ShowSimInstrumentsCheck != null)
             {
-                ShowSimInstrumentsCheck.Content = "Show SIM / Lab demos (" + simCount + ")";
+                ShowSimInstrumentsCheck.Content = "Show SIM demos (" + simCount + ")";
             }
 
             foreach (WorkbenchInstruments.Instrument instrument in WorkbenchInstruments.All)
@@ -1283,6 +1286,8 @@ namespace Enf.OcsFFT.App
                     return new Enf.OcsFFT.App.Views.LabPlayerWindow();
                 case WorkbenchInstruments.AudioAnalyzer:
                     return new Enf.OcsFFT.App.Views.AudioAnalyzerWindow();
+                case WorkbenchInstruments.NativeChartLab:
+                    return new Enf.OcsFFT.App.Views.NativeChartLabWindow();
                 case WorkbenchInstruments.StaticIo:
                     return new Enf.OcsFFT.App.Views.StaticIoWindow();
                 default:
@@ -1301,12 +1306,13 @@ namespace Enf.OcsFFT.App
         {
             int totalCount = WorkbenchInstruments.All.Length;
             int simCount = WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.SimulationDemo);
-            int realCount = totalCount - simCount;
+            int labCount = WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.DevelopmentLab);
+            int realCount = totalCount - simCount - labCount;
             if (RailHeaderText != null)
             {
                 RailHeaderText.Text = _showSimInstruments
                     ? "INSTRUMENTS · ALL (" + totalCount + ")"
-                    : "INSTRUMENTS · " + realCount + " REAL";
+                    : "INSTRUMENTS · " + realCount + " REAL · " + labCount + " LAB";
             }
 
             foreach (WorkbenchInstruments.Instrument instrument in WorkbenchInstruments.All)
@@ -1522,6 +1528,11 @@ namespace Enf.OcsFFT.App
         {
             // R145 (E4.4): the student workbench - labs, grading, hints.
             ShowInstrument(WorkbenchInstruments.LabPlayer);
+        }
+
+        private void OnNativeChartLab(object sender, RoutedEventArgs e)
+        {
+            ShowInstrument(WorkbenchInstruments.NativeChartLab);
         }
 
         private void OnAudioAnalyzer(object sender, RoutedEventArgs e)

@@ -1,4 +1,6 @@
-**دستور تازهٔ کاربر — آغاز بررسی چارت اختصاصی، ۲۰۲۶-۱۰-۳۰:** کاربر دکمهٔ `Zoom A–B` را پیدا کرد؛ بقیهٔ پیگیری‌های دور قبل فعلاً به [`DEFERRED_UNIFIED_MSO_ZOOM_POWER_2026-10-30.md`](DEFERRED_UNIFIED_MSO_ZOOM_POWER_2026-10-30.md) سپرده شده‌اند، نه پاس. اکنون به دستور او **بررسی مقدماتی فاز موتور چارت اختصاصی** آغاز شده و نخست علت و هدف بررسی شده است؛ اولویت جدید جایگزین تعویقِ قبلیِ آغاز پژوهش فاز ۵ است، نه پذیرش فازهای ۱–۴. SciChart تا ارزیابی و پذیرش جایگزین محفوظ است؛ کد محصول در این بررسی تغییر نکرد. اعداد برابری/سرعت سند قدیم اثبات نشده‌اند. نتیجه و شواهد [`CHART_ENGINE_RESEARCH_2026-10-30.md`](CHART_ENGINE_RESEARCH_2026-10-30.md)؛ برآورد ۳ تا ۱۳ راندِ پیشین، برآورد ساخت کامل موتور جدید نیست.
+**دستور جاری کاربر — آزمایشگاه چارت بومی موازی، ۲۰۲۶-۱۰-۳۰:** کاربر خواست روش نصب ابزار، type-check و آزمون این ایجنت برای سشن‌های بعدی ثبت شود و موتور چارت به‌صورت debugمحور در گزینه‌ای جدا توسعه یابد. `ENF Chart Lab` با نشان `LAB` بعد از Audio Analyzer اضافه شده؛ فعلاً فقط دادهٔ مصنوعی آنالوگ/دیجیتال، نمایش ابتدایی و zoom/pan/fit دارد. هیچ چارت، تنظیم، مجوز یا وابستگی SciChart حذف یا جایگزین نشده و حتی پس از بلوغ، ادامهٔ مسیر منوط به تصمیم جداگانهٔ کاربر است. گزارش‌های دیگر ایجنت‌ها هنوز آماده نیستند. build/اجرای Windows/WPF این نسخه و مقایسهٔ سرعت واقعی هنوز انجام نشده است. جزئیات [`CHART_LAB_PHASE1_2026-10-30.md`](CHART_LAB_PHASE1_2026-10-30.md)، روش ابزار و حدود آزمون [`AGENT_BUILD_AND_TEST_PLAYBOOK_2026-10-30.md`](AGENT_BUILD_AND_TEST_PLAYBOOK_2026-10-30.md)، و کارهای قبلی [`DEFERRED_UNIFIED_MSO_ZOOM_POWER_2026-10-30.md`](DEFERRED_UNIFIED_MSO_ZOOM_POWER_2026-10-30.md).
+
+**گام پژوهش پیشین — آغاز بررسی چارت اختصاصی، ۲۰۲۶-۱۰-۳۰:** کاربر دکمهٔ `Zoom A–B` را پیدا کرد؛ بقیهٔ پیگیری‌های دور قبل فعلاً به [`DEFERRED_UNIFIED_MSO_ZOOM_POWER_2026-10-30.md`](DEFERRED_UNIFIED_MSO_ZOOM_POWER_2026-10-30.md) سپرده شده‌اند، نه پاس. در آن گام به دستور او **بررسی مقدماتی فاز موتور چارت اختصاصی** آغاز شد و نخست علت و هدف بررسی شد؛ اولویت جدید جایگزین تعویقِ قبلیِ آغاز پژوهش فاز ۵ است، نه پذیرش فازهای ۱–۴. SciChart تا ارزیابی و پذیرش جایگزین محفوظ است؛ کد محصول در آن بررسی تاریخی تغییر نکرد. اعداد برابری/سرعت سند قدیم اثبات نشده‌اند. نتیجه و شواهد [`CHART_ENGINE_RESEARCH_2026-10-30.md`](CHART_ENGINE_RESEARCH_2026-10-30.md)؛ برآورد ۳ تا ۱۳ راندِ پیشین، برآورد ساخت کامل موتور جدید نیست.
 
 **نتیجهٔ تازهٔ Windows، ۲۰۲۶-۱۰-۳۰:** لاگ آپلودی `windows-unified.log` در commit کاربر `9d2e910` build کامل solution از جمله App/WPF ‏net472/win-x86 را موفق نشان می‌دهد، اما خودتست کنسولی **5055 passed / 1 failed** و marker نهایی `WINDOWS UNIFIED TEST: FAIL` دارد. شکست یگانه `STFT JSON strongest cell round-trips` و Core به‌تنهایی **5033/1** است؛ FFTA native واقعاً skipped است. اسکریپت روی همان خطا، پیش از probeهای بعدی و تولید fixtureهای UI متوقف شد، پس آن فایل‌ها در این اجرا ساخته نشدند. علت دقیق مقایسهٔ عددی هنوز ثابت نیست. کاربر دکمهٔ `Zoom A–B` را پیدا کرده است؛ نتیجهٔ جزئی عملکرد Zoom و سایر گام‌های UI/برد گزارش نشده است. او پیگیری دستی را فعلاً معلق و بررسی مقدماتی فاز چارت اختصاصی را آغاز کرده است. جزئیات [`UNIFIED_MSO_ZOOM_POWER_2026-10-30.md`](UNIFIED_MSO_ZOOM_POWER_2026-10-30.md).
 
@@ -95,8 +97,8 @@ If a session resets, times out, or moves to a new agent, read this card before t
    - Work **exclusively** on the current Arena session branch (`arena/bd917ae7-projech-ocsfft` here), or the branch explicitly assigned to a future session.
    - **Never** touch, merge into, or alter `main` (`به سورس اصلی دست نزنیم`).
 2. **Chart Engine Rule (updated 2026-10-30):**
-   - By the user’s new instruction, investigate our own chart engine now, without claiming Phases 1–4 are complete.
-   - Keep the existing `SciChart` backend available while researching and developing a candidate; removing it requires validated compatibility and user approval. `OcsFFT.Charting` remains the integration boundary.
+   - By the user’s latest instruction, develop a separate debug-oriented chart lab now, without claiming Phases 1–4 are complete.
+   - Keep all existing `SciChart` controls, settings, runtime payload and licensing untouched. There is no current cutover/removal plan; any future change requires a separate user decision. The lab is an independent parallel project.
 3. **Mandatory Verification Gates Before Every Commit:**
    - **Single UTF-8 BOM (`EF BB BF`)** on **every** `.cs` and `.xaml` file under `OcsFFT_Solution/` (`edit_file` strips BOM — restore it before running `static_checks.py`).
    - **Version-Carrier Parity (pinned by `check_r174_11_crash_and_carrier_parity`):** `<Version>0.1.N</Version>` in `OcsFFT_Solution/src/OcsFFT.App/OcsFFT.App.csproj` **must equal** `BuildInfo.Id = "R282.N"` in `OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs`, and `BuildInfo.Tag` must begin with `"R282.N \u00b7 YYYY-MM-DD \u2014 "` (HTML-safe plain text: no `&`, `<`, `>`, `"`).
@@ -135,9 +137,9 @@ CAP-R1 is bounded Phase 1–2 integrity progress, not completion: whole-file ref
 
 **Current correction:** the STM32 LA is Port H only (D0..D6). Earlier 13-pin/Port D entries below are historical, not the current board profile. Wider software sessions and future-board paths remain. Acceptance of Phases 1–4 is still open.
 
-Current persistence update: `.enfcap` v3 and `.enfla` v2 carry discontinuity indices with a checksum; old files remain readable but cannot recover lost history. Source-level round-trips are not complete Phase 2 acceptance. See [`CAPTURE_FORMATS.md`](CAPTURE_FORMATS.md). Phase 3/4 work remains; the chart-engine investigation is active but no replacement renderer has been implemented.
+Current persistence update: `.enfcap` v3 and `.enfla` v2 carry discontinuity indices with a checksum; old files remain readable but cannot recover lost history. Source-level round-trips are not complete Phase 2 acceptance. See [`CAPTURE_FORMATS.md`](CAPTURE_FORMATS.md). Phase 3/4 work remains; chart-engine research and a synthetic, isolated lab are active; no production chart has been replaced.
 
-The individual ✅/⬜ cells are preserved as historical planning marks. Phases 1–2 were marked complete there, but the current LA acquisition/capture findings mean their present hardware and persistence acceptance remains open; Phase 3.1, bounded parts of 3.3 and 4.2, and a narrow portion of Phase 4.1 have started, but both phases remain incomplete; Phase 5 research is active, while renderer implementation and Phase 6 remain future work. A user-requested LA decoder audit does not by itself complete Phase 4.
+The individual ✅/⬜ cells are preserved as historical planning marks. Phases 1–2 were marked complete there, but the current LA acquisition/capture findings mean their present hardware and persistence acceptance remains open; Phase 3.1, bounded parts of 3.3 and 4.2, and a narrow portion of Phase 4.1 have started, but both phases remain incomplete; Phase 5 research and an experimental lab are active; production integration/cutover is not planned now, and Phase 6 remains future work. A user-requested LA decoder audit does not by itself complete Phase 4.
 
 Status legend: ✅ Completed · 🔶 In Progress / Next Up · ⬜ Queued · 🏛️ Long-Term Final Phase (Post-Core Completion)
 
@@ -188,8 +190,8 @@ Status legend: ✅ Completed · 🔶 In Progress / Next Up · ⬜ Queued · 🏛
 
 ---
 
-### Phase 5 — 🔶 Research active: Custom Chart Rendering Engine (targeting replacement of `SciChart`)
-> **Updated user direction (2026-10-30):** start with research on the purpose of our own chart engine now. The former scheduling rule postponed Phase 5 until Phases 1–4 were accepted; the new instruction changes the research priority without claiming those phases are complete. Keep `SciChart` available during investigation/development; do not remove it without demonstrated parity and the user’s approval.
+### Phase 5 — 🔶 Parallel research and experimental chart lab (SciChart stays)
+> **Latest user direction (2026-10-30):** develop and debug our own chart engine in a separate rail lab using synthetic data. Phases 1–4 remain unaccepted. Do not remove or replace any SciChart chart, SDK, settings or license; whether a later migration is worthwhile is a separate future decision by the user.
 
 #### Existing boundary and remaining integration risk
 Direct SciChart assembly references are concentrated in `OcsFFT.Charting`, which provides facades to the application. App still contains SciChart initialization, licensing, settings and runtime payload copying, so the boundary alone does **not** make replacement trivial. The current tree also has a separate `MsoUnifiedChart` that the earlier list omitted:
@@ -205,15 +207,15 @@ The older plan proposed `98–100%` visual/feature parity, `65–80%` less marsh
 
 #### Phase 5 candidate sub-steps (subject to current user direction and measured acceptance)
 
-The backend, order and claims such as zero-GC are proposals, not proven implementation outcomes. Phase 1–4 acceptance remains open; preserve the existing backend while a replacement is developed and tested.
+The backend, order and claims such as zero-GC are proposals, not proven implementation outcomes. Phase 1–4 acceptance remains open; preserve the existing backend while an experimental parallel renderer is developed and tested.
 - **Step 5.1 — Rendering Core (candidate, not selected):** evaluate D3D11 / Direct2D / WPF `D3DImage` and a possible `WriteableBitmap` or other fallback alongside alternatives. Min/max envelope, phosphor, ring-buffer submission and text rendering need explicit correctness and performance benchmarks. Replacing the SDK does not prove elimination of heap corruption or other native risks.
-- **Step 5.2 — Drop-In Facade Cutover (1 Control at a Time, A/B Toggleable):**
+- **Step 5.2 — Possible future compatibility inventory (not a current cutover plan):**
   - `5.2a`: Verify `RecordNavigator` + `TimelineStrip` compatibility; both already use WPF drawing
   - `5.2b`: `DigitalLaneChart` (RLE step renderer + protocol hex bubbles + hover cycle geometry)
   - `5.2c`: `SimpleHeatmapChart` (LUT shader / row-ring blit for STFT & CWT)
   - `5.2d`: `XyTraceChart` + `SimpleLineChart` (multi-epoch Y-T, cursor/marker/mask parity)
   - `5.2e`: `MsoUnifiedChart` (combined analog/digital/math viewport and scale behavior)
-- **Step 5.3 — Optional final SciChart removal after acceptance and user approval:** review the vendored SDK, initialization, runtime payload, license handling and settings as a single dependency inventory. Removing SciChart would remove that SDK dependency, not all native-code, driver or licensing risks.
+- **Step 5.3 — No current SciChart removal:** a potential future decision must start with a separate user request and review of the SDK, initialization, runtime payload, license handling and settings. Removing an SDK would not eliminate all native-code, driver or licensing risks.
 
 ---
 
@@ -229,7 +231,9 @@ The backend, order and claims such as zero-GC are proposals, not proven implemen
 
 ## 2. Current Cursor & Immediate Next Action
 
-**Current cursor:** the user found `Zoom A–B`, deferred the remaining manual follow-up and requested Phase 5 own-chart research first. The net472 Windows build succeeded, but self-test is 5055/1 (STFT JSON) and later probes/fixtures did not run. The existing SciChart backend remains; prior phases and WPF/board/metrology acceptance stay open. The previous 3–13-round estimate predates and does not estimate the new chart engine. See the current research and deferred-items files; await the user’s next implementation directions.
+**Current cursor:** the independent ENF Chart Lab now has synthetic analog/digital examples, initial WPF drawing and basic navigation; it has not been built or run on Windows in this round. Existing SciChart charts remain unchanged and no cutover is planned. Previous MSO/Zoom/Power follow-up remains deferred (Windows self-test 5055/1); prior phase acceptance remains open. See the chart lab report and agent playbook. The earlier 3–13-round estimate does not estimate completion of this engine.
+
+The dated cursors below are historical records, not the current schedule: their old Phase 5 deferrals and test requests have been superseded by the current cursor above.
 
 **Historical cursor before the unified Windows log:** validate file Zoom and chart paths on Windows/WPF; continue Pyramid seam/RAM, switching/DPT and MSO performance without treating telemetry or an absent ledger as proof. At that time the estimate was 12–22 further rounds including acceptance, excluding delegated fast SPI.
 
@@ -246,7 +250,7 @@ The backend, order and claims such as zero-GC are proposals, not proven implemen
 
 **Historical priority:** finish verifying the seven-input STM32 profile and preserve wider sessions; then continue the Phase 1–4 backlog and acceptance gates. CAN-M1 and LA-A5-S passed by user report. No current hardware flash/board test is claimed.
 
-**2026-10-27 current cursor:** A whole-tree syntax-only scan found and corrected a pre-existing missing comma in `PowerAnalysis.cs`; this is not a Windows build. Continue remaining Phase 3 DSP/deep-memory/power and Phase 4 protocol/packaging work without replacing SciChart. The snapshot-only pyramid, measured limits and missing integration are in [`ENVELOPE_PYRAMID_PROBE.md`](ENVELOPE_PYRAMID_PROBE.md); classic DBC 64-bit corrections, simple multiplexing and remaining extended-mux/CAN-FD limits are in [`CAN_DBC_LIMITS.md`](CAN_DBC_LIMITS.md). The capture/session seam persistence issue has source-level tests; Windows/WPF and real-board acceptance, mixed/multi-group matcher provenance, missing gap duration, other unverified decoders and push session identity remain open. The owner reports startup without a board is fixed and has assigned the high-rate SPI issue to other agents. See [`CAPTURE_FORMATS.md`](CAPTURE_FORMATS.md), the LA audit, and the test queue. The historical cursor below is not a current completion claim.
+**Historical 2026-10-27 cursor:** A whole-tree syntax-only scan found and corrected a pre-existing missing comma in `PowerAnalysis.cs`; this is not a Windows build. Continue remaining Phase 3 DSP/deep-memory/power and Phase 4 protocol/packaging work without replacing SciChart. The snapshot-only pyramid, measured limits and missing integration are in [`ENVELOPE_PYRAMID_PROBE.md`](ENVELOPE_PYRAMID_PROBE.md); classic DBC 64-bit corrections, simple multiplexing and remaining extended-mux/CAN-FD limits are in [`CAN_DBC_LIMITS.md`](CAN_DBC_LIMITS.md). The capture/session seam persistence issue has source-level tests; Windows/WPF and real-board acceptance, mixed/multi-group matcher provenance, missing gap duration, other unverified decoders and push session identity remain open. The owner reports startup without a board is fixed and has assigned the high-rate SPI issue to other agents. See [`CAPTURE_FORMATS.md`](CAPTURE_FORMATS.md), the LA audit, and the test queue. The historical cursor below is not a current completion claim.
 
 - **Historical report: Just Completed (Phase 1 — 100% Complete):**
   - **Step 1.1b (`R174.12` / `0.1.289` / `R282.289`):** Full STM32H743IIT6 silicon bench fix for Logic Analyzer — 13 real pins (`PH10 = TIM5_CH1` excluded and protected via `0xFFCF0000` mask), dead Port D (`PD2..PD7`) fixed across `la_captured_d` disarm latch + `DMAMUX1` dual-stream separation (`TIM4_UP` vs `TIM4_CH1`) + `0x0000FFF0` 2-bit GPIO mask + 32B D-Cache & 4-word FIFO bursts, exact `240 MHz` `TIM4` integer-divisor rate law (`10 kS/s .. 10/20 MS/s`) with Oscilloscope-style dual-selector & dual-slider bar, left-rail `H` (7) vs `D` (6) port badges, and `ENF_CMD_LOGIC_MAXPERF (0x20)` hardware + software quiesce.

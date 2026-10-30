@@ -45,7 +45,7 @@
                 <Separator />
                 <MenuItem x:Name="MenuThemeDark" Header="Theme: _Dark" Click="OnThemeDark" />
                 <MenuItem x:Name="MenuThemeLight" Header="Theme: _Light" Click="OnThemeLight" />
-                <MenuItem x:Name="MenuShowSimInstruments" Header="Show _SIM / Lab demo instruments in rail"
+                <MenuItem x:Name="MenuShowSimInstruments" Header="Show _SIM demo instruments in rail"
                           IsCheckable="True" Click="OnToggleShowSimMenu" />
                 <Separator />
                 <MenuItem Header="_Oscilloscope — analog CH1..CH4…" Click="OnOscilloscope" />
@@ -79,6 +79,7 @@
                 <MenuItem Header="CAN _Analyzer — DBC · decode · log…" Click="OnCan" />
                 <MenuItem Header="Lab _Player — course mode · graded labs…" Click="OnLabPlayer" />
                 <MenuItem Header="Au_dio Analyzer — octave bands · A/C/Z…" Click="OnAudioAnalyzer" />
+                <MenuItem Header="ENF Chart Lab — experimental synthetic data…" Click="OnNativeChartLab" />
                 <MenuItem Header="_Static I/O — virtual GPIO · buttons · LEDs…" Click="OnStaticIo" />
             </MenuItem>
             <MenuItem Header="_Tools">
@@ -156,12 +157,12 @@
                 BorderBrush="{DynamicResource Brush.Border}" BorderThickness="0,0,1,0">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Top" Margin="10,8,8,4">
-                    <TextBlock x:Name="RailHeaderText" Text="INSTRUMENTS · 21 REAL" FontSize="10.5"
+                    <TextBlock x:Name="RailHeaderText" Text="INSTRUMENTS · 21 REAL · 1 LAB" FontSize="10.5"
                                FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextDim}" />
                     <CheckBox x:Name="ShowSimInstrumentsCheck" Margin="0,4,0,2" FontSize="10.5"
-                              Content="Show SIM / Lab demos (6)"
+                              Content="Show SIM demos (6)"
                               Foreground="{DynamicResource Brush.TextDim}"
-                              ToolTip="R175 / R177 Honest Workbench: when unchecked, synthetic/simulation-only demo windows (FRA, Filter Designer, Correlation, Modulation, Impedance, Static I/O) are quarantined from the rail so every visible instrument connects to real STM32H7 hardware, live serial/tap streams, or real capture files." />
+                              ToolTip="When unchecked, SIM-only demo instruments are hidden from the rail. ENF Chart Lab remains visible as LAB and uses synthetic data only." />
                 </StackPanel>
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel x:Name="InstrumentRail" Margin="6,2,6,6" />

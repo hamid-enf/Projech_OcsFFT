@@ -1,0 +1,142 @@
+# راهنمای قابل‌بازتولید ساخت و آزمون برای ایجنت بعدی
+
+این سند بنا به درخواست کاربر توضیح می‌دهد این سشن چگونه خطاها را زودتر پیدا کرد؛ «ترفند» تضمین صفر باگ نیست. فرمان‌های مصنوعی و type-check **جای build/اجرای واقعی Windows/WPF یا برد را نمی‌گیرند**. مخزن، سابقهٔ git و نتیجهٔ واقعی هر اجرا منابع حقیقت‌اند؛ ابزارهای موقتی ممکن است پس از بسته‌شدن سشن باقی نمانند.
+
+## آغاز هر سشن و محدودیت‌ها
+
+1. ابتدا `docs/NEXT_AGENT_HANDOFF_2026-10-27.md`, `SESSION_LOG.md`, `TEST_QUEUE.md`, `MANUAL_TESTS.md`, `ROADMAP.md` و گزارش مرتبط را بخوان؛ اطلاعات قدیمی را با سورس/لاگ تطبیق بده. دستور تازهٔ کاربر مقدم است.
+2. فقط شاخهٔ Arena تعیین‌شدهٔ **همان سشن** را با `git status -sb` کنترل کن؛ شاخهٔ فعلی `arena/bd917ae7-projech-ocsfft` است. به `main` دست نزن، شاخه نساز/عوض نکن و فقط شاخهٔ مجاز را push کن. `reset`, `checkout`, `git add -A` نزن. قبل از commit و push، diff هر فایل مرتبط را جدا ببین و فقط همان مسیرها را صریح stage کن.
+3. کاربر درخواست کرده با «ادامه» ۵ تا ۱۰ راند مرتبط و با کیفیت جلو برود؛ آزمون هر مجموعه کوتاه، شماره‌دار و با انتظار روشن باشد. SPI پرسرعت واگذار است؛ LA فعلی فقط Port H دارد، Port D/خطوط بدون اتصال خاموش و نرم‌افزار ۱۶ خط را حفظ کن. هیچ سیگنال یا ابزار مرجع خارجی فرض نکن.
+4. لاگ `windows-unified.log` قبلی build net472 موفق و self-test **5055/1** با شکست STFT دارد و runner قبل fixture متوقف شده؛ این شکست رفع نشده و کاربر پیگیری آن دور را فعلاً معلق کرده است. نتیجهٔ جداگانهٔ net10 و skipها را با آن مخلوط نکن. فایل [`DEFERRED_UNIFIED_MSO_ZOOM_POWER_2026-10-30.md`](DEFERRED_UNIFIED_MSO_ZOOM_POWER_2026-10-30.md) برای فرصت بعدی است.
+5. چارت جدید فقط در **ENF Chart Lab** با دادهٔ مصنوعی رشد می‌کند؛ SciChart موجود و همهٔ نمودارهای فعلی باقی می‌مانند. هیچ جایگزینی یا حذفی را بدون دستور بعدی کاربر فرض نکن. گزارش‌های دیگر ایجنت‌ها هنوز آماده نیستند.
+
+## روش کار مؤثر، نه یک آزمون جادویی
+
+- تغییر کوچک را از قرارداد و سورس واقعی شروع کن؛ مسیر فایل، اتصال XAML/handler، قرارداد ورودی، وضعیت و مالکیت بافر و اثر جانبی روی داده را بررسی کن. موارد ناشناخته را فرض نکن. برای هر کد واقعی، آزمون boundary/خطا و یک مرجع مستقل بنویس؛ آزمایش happy path به‌تنهایی کافی نیست.
+- **type-check واقعی پیش از تحویل:** `tools/net472_compile_probe.py` چهار target غیر-WPF را با Roslyn و referenceهای Framework کامپایل می‌کند. برای چارت جدید `tools/NativeChartProbe/compile_wpf.py` علاوه بر آن چهار فایل WPF و دو فایل پنجره را مستقیماً با metadata واقعی `PresentationFramework`, `PresentationCore`, `WindowsBase` type-check می‌کند. به‌خاطر نبود MSBuild/Windows در این محیط، نه XAML build کامل و نه اجرای WPF ادعا نمی‌شود. `docs/NET472_COMPILE_PROBE.md` محدودیت probe عمومی را شرح می‌دهد.
+- **رفتار واقعی با fixture مصنوعی:** probe منطق، سورس تولیدی را مستقیم کامپایل می‌کند؛ تست clipping از الگوریتم مرجع متفاوت استفاده می‌کند. برای event/UI، کد پنجرهٔ واقعی با اشیای WPF ساختگی اجرا شده تا wiring، وضعیت و دکمه‌ها بررسی شوند، نه اینکه رندر WPF واقعی شبیه‌سازی‌شده تلقی شود.
+- **آزمون کیفیت آزمون:** `mutation_probe.py` نسخه‌های معیوبِ موقتی می‌سازد، الزام می‌کند هر کدام کامپایل شوند و سپس assertion نام‌دار آنها را رد کند. guardهای ساختاری mutation جدا دارند. تستی که فقط موفق می‌شود اما تغییر خراب را نمی‌گیرد کافی نیست. جهش نامعتبر یا کامپایل‌نشده نباید «شناسایی رفتاری» حساب شود.
+- **ابزارهای محافظ:** `python3 tools/static_checks.py` کل suite را اجرا می‌کند؛ `--help` نیز کل suite را اجرا می‌کند. `python3 tools/verify_checkout.py` فقط markerهای checkout را چک می‌کند، نه build. `tools/NativeChartProbe/check_integration.py` و `test_integration_guards.py` مرز چارت موازی، ترتیب/نشان LAB و حفظ SciChart را بررسی می‌کنند. برای suite کامل، snapshot کد/اسناد را در طول اجرا تغییر نده و چند اجرای سنگین هم‌زمان راه نینداز.
+- BOM اولیهٔ `.cs` و `.xaml` باید دقیقاً یک `EF BB BF` باشد؛ `edit_file` می‌تواند BOM را حذف کند. BOM اسناد موجود و تاریخچهٔ `MANUAL_TESTS.md`/`SESSION_LOG.md` را نیز حفظ کن. در تغییر کد محصول، `BuildInfo.Id`, ابتدای `BuildInfo.Tag` و `OcsFFT.App.csproj` نسخهٔ برابر و جدید داشته باشند؛ این استمپ، شناسهٔ commit نیست.
+- هنگام آزمایش allocation/سرعت، baseline و نسخهٔ جدید را با ورودی و محیط یکسان مقایسه و دامنهٔ benchmark را گزارش کن. دادهٔ نمودار صرفاً نسخهٔ نمایشی است؛ خلاصه‌سازی آن نباید دادهٔ acquisition یا measurement را کم یا gap را پنهان کند. هیچ checksum/telemetry، continuity فیزیکی یا sync را اثبات نمی‌کند.
+- خروجی و وضعیت هر فرمان را واقعاً بخوان؛ اگر test skipped، ناقص یا شکست‌خورده است به‌صورت پاس کلی گزارش نکن. `libs/FFT_lib/build-ffta-dll-cmsis.bat` بعضی `*.obj`ها را حذف و DLLها را overwrite می‌کند؛ خودسرانه اجرا نشود. لاگ کاربر را overwrite نکن.
+
+## روی Windows واقعی
+
+در ریشهٔ checkout، با .NET SDK مناسب، Windows WPF workload و .NET Framework 4.7.2 Developer Pack، build واقعی solution را جداگانه اجرا کن:
+
+```powershell
+dotnet build OcsFFT_Solution\OcsFFT.sln -c Release
+```
+
+این کار الزاماً تست runtime یا UI نیست. آزمون‌های مصنوعی مستقل زیر به SDK دات‌نت ۱۰ نیاز دارند و برد نمی‌خواهند:
+
+```powershell
+dotnet run --project tools\NativeChartProbe -c Release
+dotnet run --project tools\NativeChartWpfStubProbe -c Release
+python tools\NativeChartProbe\check_integration.py
+python tools\NativeChartProbe\test_integration_guards.py
+```
+
+دومی fake WPF است. برای سنجش واقعی گزینه، برنامهٔ ساخته‌شده باید روی Windows باز شود. تا نتیجهٔ آن ثبت نشده، آزمون بصری یا عدم باگ ادعا نکن. به درخواست کاربر، تست‌های تعلیق‌شدهٔ قبلی را خودکار تکرار نکن.
+
+## ابزار نصب‌شده در sandbox این سشن
+
+همه زیر `~/.cache/ocsfft-lab-tools` خارج از Git هستند و **ممکن است بین سشن‌ها از بین بروند**:
+
+- بستهٔ npm `dotnet-sdk-3.1-linux-x64` نسخهٔ `3.1.1007` شامل SDK **3.1.102** و runtime **3.1.2**؛ Roslyn داخل آن **3.4.1-beta4-19614-01**. این SDK قدیمی و خارج از پشتیبانی صرفاً برای بررسی محلی است، نه برنامهٔ production یا هدف net10. SHA256 آرشیو: `7f1b1aa762c2763e5d45bbb0f6416a12c645dc99fb3bf88cea6953aef12b83e0`.
+- سورس OpenSSL **1.1.1w** (نیاز runtime قدیمی در سیستم OpenSSL 3)، ساخته‌شده فقط در همان cache؛ SHA256 آرشیو: `2130e8c2fb3b79d1086186f78e59e8bc8d1a6aedf17ab3907f4cb9ae20918c41`. نسخهٔ 1.1.1 پشتیبانی امنیتی عادی ندارد؛ سیستم، برنامه یا مسیر production را با آن جایگزین نکن. `LD_LIBRARY_PATH` فقط برای فرمان‌های این probe تنظیم شود.
+- مراجع Mono، commit `680013abda911528f6befca67eed5669d80c85d5`، فقط metadata غیر-WPF؛ SHA256 آرشیو دریافتی این سشن: `de321d6fd167ade26806d93ab99c0d44966767a0637cd86fa9c1b4ffce6c0422`. اینها runtime نیستند و `PresentationFramework`/`PresentationCore` ندارند.
+- برای type-check WPF، به‌علت مسدودبودن `api.nuget.org`، یک **کپی ثالث و نه منبع رسمی قابل‌تأیید مستقل** از بستهٔ Microsoft `ReferenceAssemblies.net472` نسخهٔ `1.0.3` از GitHub blob `62f3be28447dbb6fa88bdae05ecda3b656a0d800` در مخزن `dredditoyouu/StilSoft` خوانده شد. SHA-512 فایل با checksum موجود در همان کپی برابر بود (`PvZKpFbtsxtJBi6hJyzt/iaK71qGdu9mNVpJT43+i1Wp23ym57YVuQI+BEnO/99K2pxPMEgYtz62n7yZFEgi2A==`)؛ این **اصالت ناشر را مستقل اثبات نمی‌کند**. فقط metadata برای compiler استفاده شد و DLLها اجرا یا commit نشدند. در محیط دارای دسترسی، developer pack رسمی یا بستهٔ رسمی و تأییدشدهٔ Microsoft/NuGet را ترجیح بده؛ به کپی ثالث به‌عنوان زنجیرهٔ تأمین قابل‌اعتماد اتکا نکن.
+- Python سیستم **3.11.2** و GCC **12.2.0** بودند. `numpy==1.26.4` و `scipy==1.12.0` در cache جدا (`~/.cache/ocsfft-pydeps`) برای برخی ابزارهای عددی Python نصب شده بودند؛ ضروری‌بودن آنها را از خود تست بخوان و در صورت نیاز در پوشهٔ موقت نصب کن، نه در Git.
+
+### بازسازی ابزار Linux در صورت نیاز
+
+فقط در محیط مورداعتماد و خارج از checkout، و با شبکهٔ مجاز. اول hashهای ثبت‌شده را کنترل کن؛ تغییر بسته/نسخه را پنهان نکن:
+
+```bash
+set -euo pipefail
+R="$HOME/.cache/ocsfft-lab-tools"
+mkdir -p "$R/sdk" "$R/refs" "$R/openssl-src"
+curl -fLsS 'https://registry.npmjs.org/dotnet-sdk-3.1-linux-x64/-/dotnet-sdk-3.1-linux-x64-3.1.1007.tgz' -o "$R/dotnet-sdk.tgz"
+curl -fLsS 'https://codeload.github.com/mono/reference-assemblies/tar.gz/680013abda911528f6befca67eed5669d80c85d5' -o "$R/mono-refs.tgz"
+curl -fLsS 'https://codeload.github.com/openssl/openssl/tar.gz/refs/tags/OpenSSL_1_1_1w' -o "$R/openssl.tgz"
+printf '%s  %s\n' \
+  7f1b1aa762c2763e5d45bbb0f6416a12c645dc99fb3bf88cea6953aef12b83e0 "$R/dotnet-sdk.tgz" \
+  de321d6fd167ade26806d93ab99c0d44966767a0637cd86fa9c1b4ffce6c0422 "$R/mono-refs.tgz" \
+  2130e8c2fb3b79d1086186f78e59e8bc8d1a6aedf17ab3907f4cb9ae20918c41 "$R/openssl.tgz" | sha256sum -c -
+tar -xzf "$R/dotnet-sdk.tgz" -C "$R/sdk" --strip-components=1
+tar -xzf "$R/mono-refs.tgz" -C "$R/refs" --strip-components=1 --wildcards '*/v4.7.2/*'
+tar -xzf "$R/openssl.tgz" -C "$R/openssl-src" --strip-components=1
+(cd "$R/openssl-src" && ./config --prefix="$R/openssl" --openssldir="$R/openssl/ssl" shared no-tests && make -j4 && make install_sw)
+export LD_LIBRARY_PATH="$R/openssl/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1
+```
+
+از ریشهٔ مخزن، بدون نصب ابزار در Git:
+
+```bash
+D="$R/sdk/dotnet"
+C="$R/sdk/sdk/3.1.102/Roslyn/bincore/csc.dll"
+RT="$R/sdk/shared/Microsoft.NETCore.App/3.1.2"
+python3 tools/net472_compile_probe.py --dotnet "$D" --csc "$C" --refs "$R/refs/v4.7.2" --out "$R/net472-probe"
+python3 tools/NativeChartProbe/run_linux.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --out "$R/pure-probe"
+python3 tools/NativeChartProbe/run_linux.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --out "$R/stub-probe" --wpf-stubs
+python3 tools/NativeChartProbe/mutation_probe.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --out "$R/mutation-probe"
+```
+
+برای WPF type-check، `--refs` باید دایرکتوری Framework 4.7.2 **شامل** `PresentationFramework.dll`, `PresentationCore.dll`, `WindowsBase.dll`, `System.Xaml.dll` باشد؛ Mono به‌تنهایی کافی نیست. متغیر `NET472_WPF_REFS` را به مسیر پوشهٔ DLLهای بستهٔ رسمی و تأییدشده تنظیم کن:
+
+```bash
+: "${NET472_WPF_REFS:?Set this to your verified net472 reference folder first}"
+python3 tools/NativeChartProbe/compile_wpf.py --dotnet "$D" --csc "$C" --refs "$NET472_WPF_REFS" --out "$R/wpf-probe"
+```
+
+اگر صرفاً می‌خواهی **دقیقاً fallback تأییدنشده به‌صورت مستقل در این سشن** را بازسازی کنی، با آگاهی از ریسک زنجیرهٔ تأمین می‌توانی فرمان زیر را اجرا کنی؛ نام پوشه عمداً `unverified` است. این فقط DLLهای metadata را استخراج می‌کند، نه کد اجراشدنی، و مقصد باید تازه/خالی باشد:
+
+```bash
+gh api repos/dredditoyouu/StilSoft/git/blobs/62f3be28447dbb6fa88bdae05ecda3b656a0d800 > "$R/ref-blob.json"
+python3 - "$R" <<'PY_REFS'
+import base64, hashlib, io, json, sys, zipfile
+from pathlib import Path
+r = Path(sys.argv[1])
+blob = json.loads((r / 'ref-blob.json').read_text())
+data = base64.b64decode(''.join(blob['content'].split()), validate=True)
+git_hash = hashlib.sha1(b'blob ' + str(len(data)).encode() + b'\0' + data).hexdigest()
+sha512 = base64.b64encode(hashlib.sha512(data).digest()).decode()
+if len(data) != 20790130 or git_hash != '62f3be28447dbb6fa88bdae05ecda3b656a0d800' or sha512 != 'PvZKpFbtsxtJBi6hJyzt/iaK71qGdu9mNVpJT43+i1Wp23ym57YVuQI+BEnO/99K2pxPMEgYtz62n7yZFEgi2A==':
+    raise SystemExit('reference-archive mismatch: do not use')
+prefix = 'build/.NETFramework/v4.7.2/'
+out = r / 'unverified-wpf-refs'
+with zipfile.ZipFile(io.BytesIO(data)) as z:
+    entries = [e for e in z.infolist() if e.filename.startswith(prefix)
+               and e.filename.endswith('.dll') and '/' not in e.filename[len(prefix):]]
+    if len(entries) != 133 or sum(e.file_size for e in entries) > 100_000_000:
+        raise SystemExit('unexpected reference archive contents')
+    out.mkdir(exist_ok=False)
+    for e in entries:
+        (out / e.filename[len(prefix):]).write_bytes(z.read(e))
+print(out, '(metadata only; origin NOT independently authenticated)')
+PY_REFS
+NET472_WPF_REFS="$R/unverified-wpf-refs"
+python3 tools/NativeChartProbe/compile_wpf.py --dotnet "$D" --csc "$C" --refs "$NET472_WPF_REFS" --out "$R/wpf-probe"
+```
+
+تطابق Git blob و SHA-512 کپی‌شده، کنترل خراب‌نشدن داده است، **اثبات اصالت Microsoft نیست**. پیش از توزیع/production از منبع رسمی استفاده کن. فایل JSON و referenceها در cache می‌مانند و وارد Git نمی‌شوند.
+
+برای بازسازی وابستگی‌های Python و اجرای suite سراسری به‌تنهایی، در صورت نیاز:
+
+```bash
+python3 -m pip install --target "$HOME/.cache/ocsfft-pydeps" 'numpy==1.26.4' 'scipy==1.12.0'
+mkdir -p "$HOME/sessionwork"
+PYTHONPATH="$HOME/.cache/ocsfft-pydeps" OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+  python3 -u tools/static_checks.py > "$HOME/sessionwork/static.log" 2>&1
+# خروجی و exit status را بررسی کن؛ لاگ ممکن است طولانی باشد.
+tail -30 "$HOME/sessionwork/static.log"
+```
+
+هر `--out` دایرکتوری scratch بیرون checkout باشد؛ ابزار فقط خروجی‌های نام‌بردهٔ خودش را جایگزین می‌کند. در این سشن آزمایش MSBuild پروژهٔ کپی‌شده روی Linux/SDK 3.1 با `NETSDK1107` شکست خورد؛ تلاش جانبی با SDK دسکتاپ صرفاً در کپی موقت نیز به `MSB4019` و نبود `Microsoft.WinFX.props` رسید. موفقیت Roslyn را build Windows جا نزن.
+
+## نتیجهٔ این دور و ادامه
+
+در snapshot کد و اسناد پیش از ثبت این نتیجه، suite کامل static **532/532** پاس شد. probe منطق چارت **47/0** با oracle مستقل **10000/0**، fake-WPF **18/0**، mutation اجرایی **15/15**، guard ساختاری **15/15**، type-check WPF جدید با reference و چهار target غیر-WPF **310/15/4/1** موفق شدند. صحت ظاهری، latency و مصرف Windows/برد آزمایش نشده است. شرح قابلیت‌های موجود، محدودیت و اولویت‌های بعدی در [`CHART_LAB_PHASE1_2026-10-30.md`](CHART_LAB_PHASE1_2026-10-30.md) ثبت شده‌اند. هیچ تضمین «صفر باگ» یا سرعت نسبت به SciChart داده نمی‌شود.

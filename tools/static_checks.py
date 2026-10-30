@@ -25,6 +25,7 @@ FIRMWARE = os.path.join(ROOT, "firmware", "enf")
 PROJECT_NS = {
     "OcsFFT.App": "Enf.OcsFFT.App",
     "OcsFFT.Charting": "Enf.OcsFFT.Charting",
+    "OcsFFT.Charting.Native": "Enf.OcsFFT.Charting.Native",
     "OcsFFT.Core": "Enf.OcsFFT.Core",
     "OcsFFT.Licensing": "Enf.OcsFFT.Licensing",
     "OcsFFT.Transport": "Enf.OcsFFT.Transport",
@@ -292,7 +293,8 @@ def check_clr_namespace():
                 continue
             # Which Enf project owns this namespace (if any)?
             owner = None
-            for candidate in PROJECT_NS.values():
+            # Prefer the most specific assembly for nested namespaces (Charting.Native).
+            for candidate in sorted(PROJECT_NS.values(), key=len, reverse=True):
                 if ns == candidate or ns.startswith(candidate + "."):
                     owner = candidate
                     break
@@ -45054,6 +45056,34 @@ def check_unified_round_guards():
 
 
 CHECKS.append(("Unified MSO, File Zoom and Power structural mutation probes", check_unified_round_guards))
+
+
+def check_native_chart_lab_contract():
+    probe = os.path.join(ROOT, "tools", "NativeChartProbe", "check_integration.py")
+    try:
+        result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        return ["native chart lab contract could not run: %s" % ex]
+    if result.returncode != 0 or "NATIVE CHART INTEGRATION CONTRACT: PASS" not in result.stdout:
+        return ["native chart lab contract failed: " + (result.stdout + result.stderr)[-2000:]]
+    return []
+
+
+CHECKS.append(("Native chart lab parallel-integration boundary (static only)", check_native_chart_lab_contract))
+
+
+def check_native_chart_lab_guards():
+    probe = os.path.join(ROOT, "tools", "NativeChartProbe", "test_integration_guards.py")
+    try:
+        result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        return ["native chart lab static mutants could not run: %s" % ex]
+    if result.returncode != 0 or "NATIVE CHART STATIC GUARDS: 15/15 caught; 0 invalid." not in result.stdout:
+        return ["native chart lab static mutants failed: " + (result.stdout + result.stderr)[-2000:]]
+    return []
+
+
+CHECKS.append(("Native chart lab structural mutation probes", check_native_chart_lab_guards))
 
 
 def main():

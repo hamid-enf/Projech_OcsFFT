@@ -7926,7 +7926,7 @@ namespace Enf.OcsFFT.Core
             // first time — Pattern Out is retired into Digital Output, so
             // 28 -> 27. The pin is the same law in reverse: a registry that
             // loses an item must update it too (static check #56 syncs it).
-            SelfTest.CheckEqual(27, WorkbenchInstruments.All.Length, "instrument catalogue has 27 entries (Pattern Out retired, R170)");
+            SelfTest.CheckEqual(28, WorkbenchInstruments.All.Length, "instrument catalogue has 28 entries including the experimental chart lab");
             var ids = new HashSet<string>();
             bool unique = true, labeled = true, consoleFirst = WorkbenchInstruments.All[0].Id == WorkbenchInstruments.Console;
             foreach (WorkbenchInstruments.Instrument instrument in WorkbenchInstruments.All)
@@ -42553,6 +42553,13 @@ steps:
                     && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.FraBode) == "SIM"
                     && WorkbenchInstruments.ResolveActiveId(WorkbenchInstruments.PatternOut) == WorkbenchInstruments.DigitalScope,
                     "R175: Honest Workbench classifies all 27 rail instruments (7 HW + 5 LIVE + 9 FILE + 6 SIM) and redirects retired PatternOut");
+                SelfTest.Check(WorkbenchInstruments.CountInTier(WorkbenchInstrumentTier.DevelopmentLab) == 1
+                    && WorkbenchInstruments.BadgeOf(WorkbenchInstruments.NativeChartLab) == "LAB"
+                    && !WorkbenchInstruments.IsSimulationOnly(WorkbenchInstruments.NativeChartLab)
+                    && Array.FindIndex(WorkbenchInstruments.All, item => item.Id == WorkbenchInstruments.AudioAnalyzer) >= 0
+                    && Array.FindIndex(WorkbenchInstruments.All, item => item.Id == WorkbenchInstruments.NativeChartLab)
+                        == Array.FindIndex(WorkbenchInstruments.All, item => item.Id == WorkbenchInstruments.AudioAnalyzer) + 1,
+                    "Chart Lab has LAB provenance immediately after Audio Analyzer");
 
                 // ---- R174.3: what a pattern really plays
                 // His doubt: is the frequency on the screen the frequency on

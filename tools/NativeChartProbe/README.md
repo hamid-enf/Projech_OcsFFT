@@ -1,0 +1,23 @@
+# Native Chart Lab probes
+
+These probes do not connect to the board and do not alter SciChart. The pure
+probe executes the actual immutable trace, clipping, navigation, synthetic
+fixtures and workbench registry. The fake-WPF probe executes the actual lab
+window and event/render handlers with *fake* WPF types; it is not real WPF.
+
+On a machine with the .NET 10 SDK:
+
+```powershell
+dotnet run --project tools\NativeChartProbe -c Release
+dotnet run --project tools\NativeChartWpfStubProbe -c Release
+python tools\NativeChartProbe\check_integration.py
+python tools\NativeChartProbe\test_integration_guards.py
+```
+
+The WPF reference type-check and optional Linux/.NET Core 3.1 runner need
+explicit local tooling and a scratch directory outside the checkout. See
+[`docs/AGENT_BUILD_AND_TEST_PLAYBOOK_2026-10-30.md`](../../docs/AGENT_BUILD_AND_TEST_PLAYBOOK_2026-10-30.md).
+`mutation_probe.py` generates temporary mutant source files and requires each
+mutant to compile and then fail a named probe assertion; it never edits product
+files. The static guard and probes do **not** replace a Windows solution build,
+interactive WPF verification, or a comparison with SciChart.

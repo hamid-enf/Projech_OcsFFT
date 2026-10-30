@@ -36,7 +36,9 @@ namespace Enf.OcsFFT.Core
         /// <summary>Processes real engineering capture / log files (.enfcap, .wav, .csv, .dbc).</summary>
         FileAnalysis = 2,
         /// <summary>Synthetic / design demo only — no live board or capture input wired yet.</summary>
-        SimulationDemo = 3
+        SimulationDemo = 3,
+        /// <summary>Development-only lab; visible but never counted as a real instrument.</summary>
+        DevelopmentLab = 4
     }
 
     /// <summary>Stable instrument ids for the workbench rail.</summary>
@@ -64,6 +66,7 @@ namespace Enf.OcsFFT.Core
         public const string Can = "can";
         public const string LabPlayer = "lab-player";
         public const string AudioAnalyzer = "audio-analyzer";
+        public const string NativeChartLab = "native-chart-lab";
         /// <summary>R193 (A6): the Filter Designer window.</summary>
         public const string FilterDesigner = "filter-designer";
         /// <summary>R193 (A8): the correlation / coherence / cepstrum window.</summary>
@@ -130,6 +133,7 @@ namespace Enf.OcsFFT.Core
             new Instrument(Can, "CAN Analyzer"),
             new Instrument(LabPlayer, "Lab Player"),
             new Instrument(AudioAnalyzer, "Audio Analyzer"),
+            new Instrument(NativeChartLab, "ENF Chart Lab"),
             new Instrument(StaticIo, "Static I/O"),
         };
 
@@ -185,6 +189,9 @@ namespace Enf.OcsFFT.Core
                 case AudioAnalyzer:
                     return WorkbenchInstrumentTier.FileAnalysis;
 
+                case NativeChartLab:
+                    return WorkbenchInstrumentTier.DevelopmentLab;
+
                 case FraBode:
                 case FilterDesigner:
                 case Correlation:
@@ -204,6 +211,7 @@ namespace Enf.OcsFFT.Core
                 case WorkbenchInstrumentTier.HardwareBoard: return "HW";
                 case WorkbenchInstrumentTier.LiveTapOrSerial: return "LIVE";
                 case WorkbenchInstrumentTier.FileAnalysis: return "FILE";
+                case WorkbenchInstrumentTier.DevelopmentLab: return "LAB";
                 default: return "SIM";
             }
         }
@@ -216,6 +224,7 @@ namespace Enf.OcsFFT.Core
                 case WorkbenchInstrumentTier.HardwareBoard: return "STM32H7 hardware";
                 case WorkbenchInstrumentTier.LiveTapOrSerial: return "live tap / serial";
                 case WorkbenchInstrumentTier.FileAnalysis: return "capture / file";
+                case WorkbenchInstrumentTier.DevelopmentLab: return "experimental · synthetic only";
                 default: return "synthetic demo";
             }
         }

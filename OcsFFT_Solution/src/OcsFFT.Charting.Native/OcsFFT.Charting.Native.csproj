@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- Parallel experimental library. It has no SciChart project/reference. -->
+    <TargetFrameworks Condition="'$(EnableNet10)' == 'true'">net472;net10.0-windows</TargetFrameworks>
+    <TargetFrameworks Condition="'$(EnableNet10)' != 'true'">net472</TargetFrameworks>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>Enf.OcsFFT.Charting.Native</RootNamespace>
+    <AssemblyName>Enf.OcsFFT.Charting.Native</AssemblyName>
+    <LangVersion>7.3</LangVersion>
+    <Deterministic>true</Deterministic>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <Company>ENF</Company>
+    <Product>ENF OcsFFT</Product>
+    <Version>0.1.0</Version>
+    <Description>Experimental independent WPF chart laboratory; not a production chart replacement.</Description>
+  </PropertyGroup>
+</Project>
