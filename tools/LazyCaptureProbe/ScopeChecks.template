@@ -9,6 +9,7 @@ using System.Threading;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Signals;
+using Enf.OcsFFT.Core.Streams;
 
 namespace LazyCaptureProbe
 {
@@ -80,8 +81,9 @@ namespace LazyCaptureProbe
         { LineDraws++; LastLine = samples; LastLineFs = rate; LastLineT0 = t0; }
         public int SetCaptureTraceData(int line, double[] samples, double rate, double t0, int budget, int[] seams)
         {
-            var points = CaptureTraceProjection.Create(samples, seams, rate, t0,
-                Math.Max(1, Math.Min(budget, CaptureTraceProjection.MaxBuckets)));
+            int buckets = Math.Max(1, Math.Min(budget, CaptureTraceProjection.MaxBuckets));
+            if (SparseBudgetCap > 0) buckets = Math.Min(buckets, SparseBudgetCap / CaptureTraceProjection.PointsPerBucket);
+            var points = CaptureTraceProjection.Create(samples, seams, rate, t0, buckets);
             GapAwareDraws++; LastGapLine = line; LastGapX = points.X; LastGapY = points.Y;
             LastGapSeams = seams; LastLine = samples; LastLineFs = rate; LastLineT0 = t0;
             return points.HiddenBuckets;
@@ -159,8 +161,9 @@ namespace LazyCaptureProbe
             return header;
         }
         private void ResetDisplayBuffers() { }
-        private double VdivOf(int ch) { return 1; }
-        private double PositionOf(int ch) { return 0; }
+        internal double FakeVdiv = 1, FakePosition = 0;
+        private double VdivOf(int ch) { return FakeVdiv; }
+        private double PositionOf(int ch) { return FakePosition; }
         internal readonly FakeText GoSampleBox = new FakeText();
         internal readonly FakeText DeepMeasureSummary = new FakeText();
         internal readonly FakeList DeepMeasureList = new FakeList();
@@ -187,6 +190,9 @@ namespace LazyCaptureProbe
         internal static readonly double[] VdivValues = { 1, 10, 100, 1000 };
         internal double[] _statsTail = new double[4096], _zoomScratch;
         internal bool _zoomOn, _cursorOffsetsValid, _verticalWasOn, _slidingCursors, _cursorUserPlaced;
+        internal CapturePyramidSlot _fileZoomPyramid = new CapturePyramidSlot();
+        internal bool _fileZoomPyramidClosed;
+        internal readonly FakeCheck ZoomPyramidPreviewCheck = new FakeCheck();
         internal int _cursorLastUserMove;
         internal double _lastWindowSpanSeconds, _cursorOffsetA, _cursorOffsetB;
         internal double _cursorTimeA, _cursorTimeB, _cursorVoltC, _cursorVoltD;
@@ -277,6 +283,9 @@ namespace LazyCaptureProbe
         %ZOOM_TOGGLE%
         %DRAW_ZOOM%
         %DRAW_FILE_ZOOM%
+        %PYRAMID_TOGGLE%
+        %PYRAMID_NOTIFY%
+        %PYRAMID_DRAW%
         %REFUSE_FILE_ZOOM%
         %REFRESH_FILE_ZOOM%
 
@@ -316,6 +325,10 @@ namespace LazyCaptureProbe
         internal void RedrawReference() { DrawReference(); }
         internal void Zoom() { DrawZoom(); }
         internal void ToggleZoom() { OnZoomToggle(null, new RoutedEventArgs()); }
+        internal void SetPyramidPreview(bool enabled)
+        { ZoomPyramidPreviewCheck.IsChecked = enabled; OnPyramidZoomPreviewChanged(null, new RoutedEventArgs()); }
+        internal void ClosePyramidPreview()
+        { _fileZoomPyramidClosed = true; RetireFileViewJobs(); _fileZoomPyramid.Dispose(); }
         internal void SetEnabled(int channel, bool enabled)
         { _enable[channel].IsChecked = enabled; OnEnableToggled(_enable[channel], new RoutedEventArgs()); }
         // The production mode event's call to RefreshFileZoom is independently

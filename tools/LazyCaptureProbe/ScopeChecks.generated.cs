@@ -10,6 +10,7 @@ using System.Threading;
 using Enf.OcsFFT.Core;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Signals;
+using Enf.OcsFFT.Core.Streams;
 
 namespace LazyCaptureProbe
 {
@@ -81,8 +82,9 @@ namespace LazyCaptureProbe
         { LineDraws++; LastLine = samples; LastLineFs = rate; LastLineT0 = t0; }
         public int SetCaptureTraceData(int line, double[] samples, double rate, double t0, int budget, int[] seams)
         {
-            var points = CaptureTraceProjection.Create(samples, seams, rate, t0,
-                Math.Max(1, Math.Min(budget, CaptureTraceProjection.MaxBuckets)));
+            int buckets = Math.Max(1, Math.Min(budget, CaptureTraceProjection.MaxBuckets));
+            if (SparseBudgetCap > 0) buckets = Math.Min(buckets, SparseBudgetCap / CaptureTraceProjection.PointsPerBucket);
+            var points = CaptureTraceProjection.Create(samples, seams, rate, t0, buckets);
             GapAwareDraws++; LastGapLine = line; LastGapX = points.X; LastGapY = points.Y;
             LastGapSeams = seams; LastLine = samples; LastLineFs = rate; LastLineT0 = t0;
             return points.HiddenBuckets;
@@ -160,8 +162,9 @@ namespace LazyCaptureProbe
             return header;
         }
         private void ResetDisplayBuffers() { }
-        private double VdivOf(int ch) { return 1; }
-        private double PositionOf(int ch) { return 0; }
+        internal double FakeVdiv = 1, FakePosition = 0;
+        private double VdivOf(int ch) { return FakeVdiv; }
+        private double PositionOf(int ch) { return FakePosition; }
         internal readonly FakeText GoSampleBox = new FakeText();
         internal readonly FakeText DeepMeasureSummary = new FakeText();
         internal readonly FakeList DeepMeasureList = new FakeList();
@@ -188,6 +191,9 @@ namespace LazyCaptureProbe
         internal static readonly double[] VdivValues = { 1, 10, 100, 1000 };
         internal double[] _statsTail = new double[4096], _zoomScratch;
         internal bool _zoomOn, _cursorOffsetsValid, _verticalWasOn, _slidingCursors, _cursorUserPlaced;
+        internal CapturePyramidSlot _fileZoomPyramid = new CapturePyramidSlot();
+        internal bool _fileZoomPyramidClosed;
+        internal readonly FakeCheck ZoomPyramidPreviewCheck = new FakeCheck();
         internal int _cursorLastUserMove;
         internal double _lastWindowSpanSeconds, _cursorOffsetA, _cursorOffsetB;
         internal double _cursorTimeA, _cursorTimeB, _cursorVoltC, _cursorVoltD;
@@ -480,6 +486,7 @@ namespace LazyCaptureProbe
             if (_zoomOn) DrawZoom();
             else
             {
+                _fileZoomPyramid.Retire();
                 if (ScopeZoomChart != null) ScopeZoomChart.ClearAll();
                 _zoomTraceNote = null;
                 UpdateTraceNotices();
@@ -625,6 +632,8 @@ namespace LazyCaptureProbe
                     throw new InvalidDataException("The current file window is outside its capture.");
                 long selectedFileStart = checked(_deepWindowFileStart + start);
                 int[] seams = CaptureGapBoundaries.ForWindow(_loadedCapture, fileCount, selectedFileStart, length);
+                string pyramidNote;
+                if (TryDrawFileZoomPyramid(selectedFileStart, length, fs, out pyramidNote)) return;
                 if (_zoomScratch == null || _zoomScratch.Length != length) _zoomScratch = new double[length];
                 Array.Copy(data, start, _zoomScratch, 0, length);
                 double[] view = Transform(0, _zoomScratch);
@@ -640,6 +649,7 @@ namespace LazyCaptureProbe
                     _zoomTraceNote = "File Zoom: gap-aware preview; " + hidden.ToString(CultureInfo.InvariantCulture)
                         + " coarse bucket(s) hidden; only declared gaps are known.";
                 }
+                if (pyramidNote != null) _zoomTraceNote += "  ·  " + pyramidNote;
                 UpdateTraceNotices();
             }
             catch (Exception ex) when (ex is InvalidDataException || ex is ArgumentException || ex is OverflowException)
@@ -647,8 +657,88 @@ namespace LazyCaptureProbe
                 RefuseFileZoom(ex.Message);
             }
         }
+        private void OnPyramidZoomPreviewChanged(object sender, RoutedEventArgs e)
+        {
+            if (ZoomPyramidPreviewCheck == null || ScopeZoomChart == null || _fileZoomPyramidClosed) return;
+            if (ZoomPyramidPreviewCheck.IsChecked != true) _fileZoomPyramid.Retire();
+            RefreshFileZoom();
+        }
+        private void QueuePyramidZoomRefresh()
+        {
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (_fileZoomPyramidClosed || !IsLoaded || !_zoomOn || _running || _loadedCapture == null
+                    || ZoomPyramidPreviewCheck == null || ZoomPyramidPreviewCheck.IsChecked != true) return;
+                DrawZoom();
+            }));
+        }
+        private bool TryDrawFileZoomPyramid(long selectedFileStart, int length, double fs, out string note)
+        {
+            note = null;
+            if (ZoomPyramidPreviewCheck == null || ZoomPyramidPreviewCheck.IsChecked != true) return false;
+            if (_fileZoomPyramidClosed || IsLazyFileCapture || _loadedCapture == null || _loadedCapture.Samples == null)
+            {
+                note = "Pyramid preview needs a fully loaded file; using the current direct view.";
+                return false;
+            }
+            CaptureData owner = _loadedCapture;
+            if (selectedFileStart < 0 || selectedFileStart > owner.Samples.LongLength
+                || length > owner.Samples.LongLength - selectedFileStart)
+            {
+                note = "Pyramid preview window is outside its owner; using the current direct view.";
+                return false;
+            }
+            CapturePyramidSlot.Lease lease = null;
+            try
+            {
+                // Refuse an unusable chart cap before admitting a whole-file
+                // build. Each pyramid bucket needs four exact points.
+                int pointCap = ScopeZoomChart.CaptureSparseBucketBudget(CaptureTraceProjection.MaxBuckets) * 2;
+                int budget = CapturePyramidView.LimitBucketsForPoints(CaptureTraceProjection.MaxBuckets, pointCap);
+                string detail;
+                CapturePyramidSlotState state = _fileZoomPyramid.Request(owner, QueuePyramidZoomRefresh, out detail);
+                if (state != CapturePyramidSlotState.Ready || !_fileZoomPyramid.TryAcquire(owner, out lease))
+                {
+                    note = state == CapturePyramidSlotState.Building
+                        ? "Pyramid preview is building; using the current direct view."
+                        : "Pyramid preview unavailable: " + (detail ?? "the index was retired") + " Using the current direct view.";
+                    return false;
+                }
+                var scratch = new EnvelopeBucket[budget];
+                var x = new double[budget * CaptureTraceProjection.PointsPerBucket];
+                var y = new double[x.Length];
+                int hidden, edge;
+                int start = checked((int)selectedFileStart);
+                int end = checked(start + length);
+                int points = lease.FillTrace(start, end, budget, fs, 0, PositionOf(0), VdivOf(0),
+                    scratch, x, y, out hidden, out edge);
+                if (lease.IsRetired || !object.ReferenceEquals(_loadedCapture, owner) || !_zoomOn || _running
+                    || ZoomPyramidPreviewCheck.IsChecked != true)
+                {
+                    note = "Pyramid preview owner changed; using the current direct view.";
+                    return false;
+                }
+                Array.Resize(ref x, points); Array.Resize(ref y, points);
+                ScopeZoomChart.SetCaptureSparseData(0, x, y);
+                _zoomTraceNote = "File Zoom: pyramid preview (display only; no uniform cursor/overview mirror); "
+                    + hidden.ToString(CultureInfo.InvariantCulture) + " coarse bucket(s) hidden; "
+                    + edge.ToString(CultureInfo.InvariantCulture) + " edge break(s); "
+                    + (lease.Interrupted ? "interrupted prefix; " : "") + "only declared gaps are known.";
+                UpdateTraceNotices();
+                return true;
+            }
+            catch (Exception ex) when (ex is OperationCanceledException || ex is InvalidDataException
+                || ex is ArgumentException || ex is OverflowException || ex is InvalidOperationException)
+            {
+                _fileZoomPyramid.Retire();
+                note = "Pyramid preview unavailable: " + ex.Message + " Using the current direct view.";
+                return false;
+            }
+            finally { if (lease != null) lease.Dispose(); }
+        }
         private void RefuseFileZoom(string reason)
         {
+            _fileZoomPyramid.Retire();
             ScopeZoomChart.ClearAll();
             _zoomTraceNote = "File Zoom unavailable: " + reason;
             UpdateTraceNotices();
@@ -1074,6 +1164,7 @@ namespace LazyCaptureProbe
         }
         private void RetireFileViewJobs()
         {
+            _fileZoomPyramid.Retire();
             RetireLazyScan();
             _lazyScanPath = null;
             _lazyScanCount = 0;
@@ -2114,6 +2205,10 @@ namespace LazyCaptureProbe
         internal void RedrawReference() { DrawReference(); }
         internal void Zoom() { DrawZoom(); }
         internal void ToggleZoom() { OnZoomToggle(null, new RoutedEventArgs()); }
+        internal void SetPyramidPreview(bool enabled)
+        { ZoomPyramidPreviewCheck.IsChecked = enabled; OnPyramidZoomPreviewChanged(null, new RoutedEventArgs()); }
+        internal void ClosePyramidPreview()
+        { _fileZoomPyramidClosed = true; RetireFileViewJobs(); _fileZoomPyramid.Dispose(); }
         internal void SetEnabled(int channel, bool enabled)
         { _enable[channel].IsChecked = enabled; OnEnableToggled(_enable[channel], new RoutedEventArgs()); }
         // The production mode event's call to RefreshFileZoom is independently

@@ -1,9 +1,10 @@
 # PYR-C1..C8 — snapshot بودجه‌دار و projection شکاف‌محافظ هرم
 
-تاریخ: ۲۰۲۶-۱۰-۲۹. هشت راند مرتبط روی زیرساخت Core انجام شد؛
-[`TEST_QUEUE.md`](TEST_QUEUE.md) کارت سادهٔ این مجموعه را دارد. **این
-pipeline هنوز به Scope، acquisition یا رندر واقعی وصل نیست**؛ SciChart
-حفظ شده و هیچ پذیرش فاز، Windows/WPF یا آزمون بردی ادعا نمی‌شود.
+تاریخ: ۲۰۲۶-۱۰-۲۹. این گزارش تاریخی است. در زمان PYR-C این pipeline
+به Scope متصل نبود؛ در PYR-L بعدی فقط preview اختیاری File Zoom برای فایل
+کاملاً بارگذاری‌شده اضافه شد، نه acquisition یا رندر آزمایش‌شدهٔ واقعی.
+وضعیت جدید: [`PYRAMID_ZOOM_LIFECYCLE_2026-10-30.md`](PYRAMID_ZOOM_LIFECYCLE_2026-10-30.md).
+SciChart محفوظ است و پذیرش فاز، Windows/WPF یا برد ادعا نمی‌شود.
 
 ## بازتولید پایه و هشت راند
 
@@ -51,9 +52,9 @@ pipeline هنوز به Scope، acquisition یا رندر واقعی وصل نی�
   ساخت batch همچنان `O(N)` است؛ لغو همکارانه بین کپی‌ها و loopها انجام
   می‌شود، نه قطع فوری اجرای سیستم‌عامل. query لغوشده فقط در حالت pre-cancel
   آزموده شده و لغو deterministic در میانهٔ query اثبات نشده است.
-- مسیری برای incremental/live ring، lifecycle و invalidation Scope، fallback
-  محصول، multi-channel، بودجهٔ کل و متوقف‌سازی jobها به این wrapper وصل
-  نشده است. هیچ رندر واقعی، latency رابط، board، full self-test یا
+- در زمان این گزارش مسیری برای incremental/live ring، lifecycle و invalidation
+  Scope، fallback محصول، multi-channel، بودجهٔ کل و متوقف‌سازی jobها به این
+  wrapper وصل نشده بود؛ تغییر محدود بعدی در گزارش PYR-L ثبت شده است. هیچ رندر واقعی، latency رابط، board، full self-test یا
   گذر gate عملکرد از آزمون‌های این مجموعه نتیجه نمی‌شود.
 
 ## شواهد اجرا

@@ -17,7 +17,8 @@ namespace Enf.OcsFFT.Core.Capture
     /// but its absence or emptiness is not evidence of physical continuity.
     /// Only the typed Gaps fields are inspected; raw SourceParams are not
     /// parsed here. It does not verify a payload, authenticate a header or infer lost time.
-    /// This object is not connected to acquisition, WPF or SciChart.
+    /// This Core type has no acquisition, WPF or SciChart dependency; a
+    /// consumer may opt in to its display-only projection.
     /// </summary>
     public sealed class CapturePyramidView
     {

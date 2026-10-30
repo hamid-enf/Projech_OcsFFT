@@ -1490,11 +1490,14 @@
                     CornerRadius="4" Padding="4">
                 <StackPanel>
                     <Grid>
-                        <TextBlock Text="ZOOM A–B — full-rate samples from the deep buffer" FontSize="11"
+                        <TextBlock Text="ZOOM A–B — current window" FontSize="11"
                                    Foreground="{DynamicResource Brush.TextDim}" Margin="4,2,4,3" />
                         <Button Content="✕" Width="20" Height="18" HorizontalAlignment="Right"
                                 Click="OnZoomToggle" ToolTip="Close the zoom window" />
                     </Grid>
+                    <CheckBox x:Name="ZoomPyramidPreviewCheck" Content="Pyramid preview (full file only)"
+                              IsChecked="False" Checked="OnPyramidZoomPreviewChanged" Unchecked="OnPyramidZoomPreviewChanged"
+                              ToolTip="Optional display-only preview; reserves up to 48 MiB of extra element payload (not a total RAM cap), and may hide mixed gap buckets. Measurements are unchanged." />
                     <charting:SimpleLineChart x:Name="ScopeZoomChart" Width="380" Height="140" />
                 </StackPanel>
             </Border>

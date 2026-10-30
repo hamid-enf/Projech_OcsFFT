@@ -46,6 +46,7 @@ using Enf.OcsFFT.Core.Devices;
 using Enf.OcsFFT.Core.Channels;
 using Enf.OcsFFT.App.Services;
 using Enf.OcsFFT.Core.Signals;
+using Enf.OcsFFT.Core.Streams;
 using Enf.OcsFFT.Charting.Views;
 using Enf.OcsFFT.Core.Ui;
 using Enf.OcsFFT.Charting;
@@ -825,6 +826,10 @@ namespace Enf.OcsFFT.App.Views
         private double[] _refALiveScratch;   // the live tail snapshot
         private double[] _refADiffScratch;   // the sample-aligned difference
         private bool _zoomOn;
+        // Optional full-file Zoom preview only; it never replaces raw
+        // measurement/export data or the live/large-file display path.
+        private readonly CapturePyramidSlot _fileZoomPyramid = new CapturePyramidSlot();
+        private bool _fileZoomPyramidClosed;
         private bool _autoMode;                         // Triggered (auto): the free-run fallback
         private int _lastWindowAt;                      // AUTO's watchdog clock
         private DispatcherTimer _autoTimer;
@@ -3060,10 +3065,18 @@ namespace Enf.OcsFFT.App.Views
             if (_zoomOn) DrawZoom();
             else
             {
+                _fileZoomPyramid.Retire();
                 if (ScopeZoomChart != null) ScopeZoomChart.ClearAll();
                 _zoomTraceNote = null;
                 UpdateTraceNotices();
             }
+        }
+
+        private void OnPyramidZoomPreviewChanged(object sender, RoutedEventArgs e)
+        {
+            if (ZoomPyramidPreviewCheck == null || ScopeZoomChart == null || _fileZoomPyramidClosed) return;
+            if (ZoomPyramidPreviewCheck.IsChecked != true) _fileZoomPyramid.Retire();
+            RefreshFileZoom();
         }
 
         /// <summary>The always-on acquisition-statistics strip + the trend/
@@ -3320,6 +3333,8 @@ namespace Enf.OcsFFT.App.Views
                     throw new InvalidDataException("The current file window is outside its capture.");
                 long selectedFileStart = checked(_deepWindowFileStart + start);
                 int[] seams = CaptureGapBoundaries.ForWindow(_loadedCapture, fileCount, selectedFileStart, length);
+                string pyramidNote;
+                if (TryDrawFileZoomPyramid(selectedFileStart, length, fs, out pyramidNote)) return;
                 if (_zoomScratch == null || _zoomScratch.Length != length) _zoomScratch = new double[length];
                 Array.Copy(data, start, _zoomScratch, 0, length);
                 double[] view = Transform(0, _zoomScratch);
@@ -3335,6 +3350,7 @@ namespace Enf.OcsFFT.App.Views
                     _zoomTraceNote = "File Zoom: gap-aware preview; " + hidden.ToString(CultureInfo.InvariantCulture)
                         + " coarse bucket(s) hidden; only declared gaps are known.";
                 }
+                if (pyramidNote != null) _zoomTraceNote += "  ·  " + pyramidNote;
                 UpdateTraceNotices();
             }
             catch (Exception ex) when (ex is InvalidDataException || ex is ArgumentException || ex is OverflowException)
@@ -3343,8 +3359,91 @@ namespace Enf.OcsFFT.App.Views
             }
         }
 
+        // The builder runs on a worker. A completion merely asks the UI to
+        // redraw its CURRENT owner and controls; it never delivers old points.
+        private void QueuePyramidZoomRefresh()
+        {
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if (_fileZoomPyramidClosed || !IsLoaded || !_zoomOn || _running || _loadedCapture == null
+                    || ZoomPyramidPreviewCheck == null || ZoomPyramidPreviewCheck.IsChecked != true) return;
+                DrawZoom();
+            }));
+        }
+
+        // Opt-in, display-only preview for a fully loaded file. A lease holds
+        // the shared element-payload reservation during this bounded UI query.
+        // Lazy slices and live data keep the existing path and never start a
+        // whole-file snapshot. The caller has already validated the ledger and
+        // the selected window; the raw measurement window is not replaced.
+        private bool TryDrawFileZoomPyramid(long selectedFileStart, int length, double fs, out string note)
+        {
+            note = null;
+            if (ZoomPyramidPreviewCheck == null || ZoomPyramidPreviewCheck.IsChecked != true) return false;
+            if (_fileZoomPyramidClosed || IsLazyFileCapture || _loadedCapture == null || _loadedCapture.Samples == null)
+            {
+                note = "Pyramid preview needs a fully loaded file; using the current direct view.";
+                return false;
+            }
+            CaptureData owner = _loadedCapture;
+            if (selectedFileStart < 0 || selectedFileStart > owner.Samples.LongLength
+                || length > owner.Samples.LongLength - selectedFileStart)
+            {
+                note = "Pyramid preview window is outside its owner; using the current direct view.";
+                return false;
+            }
+            CapturePyramidSlot.Lease lease = null;
+            try
+            {
+                // Refuse an unusable chart cap before admitting a whole-file
+                // build. Each pyramid bucket needs four exact points.
+                int pointCap = ScopeZoomChart.CaptureSparseBucketBudget(CaptureTraceProjection.MaxBuckets) * 2;
+                int budget = CapturePyramidView.LimitBucketsForPoints(CaptureTraceProjection.MaxBuckets, pointCap);
+                string detail;
+                CapturePyramidSlotState state = _fileZoomPyramid.Request(owner, QueuePyramidZoomRefresh, out detail);
+                if (state != CapturePyramidSlotState.Ready || !_fileZoomPyramid.TryAcquire(owner, out lease))
+                {
+                    note = state == CapturePyramidSlotState.Building
+                        ? "Pyramid preview is building; using the current direct view."
+                        : "Pyramid preview unavailable: " + (detail ?? "the index was retired") + " Using the current direct view.";
+                    return false;
+                }
+                var scratch = new EnvelopeBucket[budget];
+                var x = new double[budget * CaptureTraceProjection.PointsPerBucket];
+                var y = new double[x.Length];
+                int hidden, edge;
+                int start = checked((int)selectedFileStart);
+                int end = checked(start + length);
+                int points = lease.FillTrace(start, end, budget, fs, 0, PositionOf(0), VdivOf(0),
+                    scratch, x, y, out hidden, out edge);
+                if (lease.IsRetired || !object.ReferenceEquals(_loadedCapture, owner) || !_zoomOn || _running
+                    || ZoomPyramidPreviewCheck.IsChecked != true)
+                {
+                    note = "Pyramid preview owner changed; using the current direct view.";
+                    return false;
+                }
+                Array.Resize(ref x, points); Array.Resize(ref y, points);
+                ScopeZoomChart.SetCaptureSparseData(0, x, y);
+                _zoomTraceNote = "File Zoom: pyramid preview (display only; no uniform cursor/overview mirror); "
+                    + hidden.ToString(CultureInfo.InvariantCulture) + " coarse bucket(s) hidden; "
+                    + edge.ToString(CultureInfo.InvariantCulture) + " edge break(s); "
+                    + (lease.Interrupted ? "interrupted prefix; " : "") + "only declared gaps are known.";
+                UpdateTraceNotices();
+                return true;
+            }
+            catch (Exception ex) when (ex is OperationCanceledException || ex is InvalidDataException
+                || ex is ArgumentException || ex is OverflowException || ex is InvalidOperationException)
+            {
+                _fileZoomPyramid.Retire();
+                note = "Pyramid preview unavailable: " + ex.Message + " Using the current direct view.";
+                return false;
+            }
+            finally { if (lease != null) lease.Dispose(); }
+        }
+
         private void RefuseFileZoom(string reason)
         {
+            _fileZoomPyramid.Retire();
             ScopeZoomChart.ClearAll();
             _zoomTraceNote = "File Zoom unavailable: " + reason;
             UpdateTraceNotices();
@@ -11484,6 +11583,7 @@ namespace Enf.OcsFFT.App.Views
         // cooperatively; generation checks still reject any late delivery.
         private void RetireFileViewJobs()
         {
+            _fileZoomPyramid.Retire();
             RetireLazyScan();
             _lazyScanPath = null;
             _lazyScanCount = 0;
@@ -16481,7 +16581,9 @@ namespace Enf.OcsFFT.App.Views
             // close (bounded: one slice; the recorder's own lock
             // serializes whatever is already inside).
             System.Threading.Interlocked.Increment(ref _drainGeneration);
+            _fileZoomPyramidClosed = true;
             RetireFileViewJobs();   // a closed window owns no file jobs or cached results
+            _fileZoomPyramid.Dispose();
             RetireReferenceRead();   // a closed window owns no reference read or late delivery
             FinalizeRecording();   // stage 4.7: never lose a recording on close
             StopRunDevice();       // R115: never leak a device on close

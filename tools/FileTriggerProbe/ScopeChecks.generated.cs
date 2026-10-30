@@ -212,6 +212,7 @@ namespace FileTriggerProbe
         internal readonly FakeMeasurement[] _measurements = { new FakeMeasurement(), new FakeMeasurement() };
         internal readonly double[][] _deepWindow = new double[2][], _frozenRecord = new double[2][];
         internal bool _deepWindowFullRate, _running, _triggerMode, _zoomOn, _lazyDisplayFailed;
+        private readonly CapturePyramidSlot _fileZoomPyramid = new CapturePyramidSlot();
         internal long _deepWindowFileStart = -1, _captureCount;
         internal double _activeSampleRate, _lastWindowT0, _lastWindowSpanSeconds;
         internal string _lastTriggerStatus;
@@ -981,6 +982,7 @@ namespace FileTriggerProbe
         }
         private void RetireFileViewJobs()
         {
+            _fileZoomPyramid.Retire();
             RetireLazyScan();
             _lazyScanPath = null;
             _lazyScanCount = 0;
