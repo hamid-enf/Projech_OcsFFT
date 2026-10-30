@@ -3,6 +3,7 @@
 // Synthetic pins for explicit-window sampled power; not a DPT or board test.
 // =====================================================================
 using System;
+using System.Threading;
 using Enf.OcsFFT.Core.Power;
 
 namespace Enf.OcsFFT.Core
@@ -51,6 +52,27 @@ namespace Enf.OcsFFT.Core
                 SwitchingPowerAnalysis.IntegrateWindow(new[] { double.NaN, 1.0 },
                     new[] { 1.0, 1.0 }, 1, new SwitchingSampleWindow(0, 1));
             }, "switching: a selected nonfinite sample is refused");
+
+            using (var canceled = new CancellationTokenSource())
+            {
+                canceled.Cancel();
+                SelfTest.CheckThrows<OperationCanceledException>(delegate
+                {
+                    SwitchingPowerAnalysis.IntegrateWindow(volts, amps, 2, on, canceled.Token);
+                }, "switching: a pre-canceled single-window integration throws");
+                SelfTest.CheckThrows<OperationCanceledException>(delegate
+                {
+                    SwitchingPowerAnalysis.Analyze(volts, amps, 2, on, off, 100, canceled.Token);
+                }, "switching: a pre-canceled paired integration throws");
+                SelfTest.CheckThrows<OperationCanceledException>(delegate
+                {
+                    SwitchingPowerAnalysis.AnalyzeCapturesAssumingAligned(null, null, "", true,
+                        on, off, null, canceled.Token);
+                }, "switching: a pre-canceled capture analysis stops before validation");
+            }
+            var cancellable = SwitchingPowerAnalysis.Analyze(volts, amps, 2, on, off, 100, CancellationToken.None);
+            SelfTest.Check(cancellable.SumSignedEnergyJoules == 24.5 && cancellable.EstimatedRepeatedPowerWatts == 2450,
+                "switching: non-canceled overload preserves signed energy and estimate");
         }
     }
 }

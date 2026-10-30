@@ -13,7 +13,9 @@ HERE = Path(__file__).resolve().parent
 SIGNATURES = (
     "private void OnLoadVoltage(", "private void OnLoadCurrent(",
     "private CaptureData LoadCapture(", "private void OnAnalyze(",
-    "private void OnAnalysisInputChanged(", "private void OnSwitchingAnalyze(",
+    "private void OnAnalysisInputChanged(", "private async void OnSwitchingAnalyze(",
+    "private async Task AnalyzeSwitchingAsync(", "private void OnCancelSwitching(",
+    "private void OnPowerAnalyzerClosed(", "private void RetireSwitchingJob(",
     "private static int ParseSampleIndex(", "private static string FormatSwitchingValue(",
     "private void OnSwitchingInputChanged(", "private void ClearSwitchingResult(",
     "private void ClearResult(", "private void RenderMetrics(", "private void FillHarmonics(",
@@ -29,6 +31,23 @@ def generated_source():
     spec.loader.exec_module(mod)
     window = (ROOT / "OcsFFT_Solution/src/OcsFFT.App/Views/PowerAnalyzerWindow.xaml.cs").read_text(encoding="utf-8-sig")
     methods = "\n".join(mod.extract_method(window, signature) for signature in SIGNATURES)
+    # Test-only seam: a controlled worker can wait, fail or even ignore its
+    # token. This exercises the real UI identity/cleanup code under races;
+    # no hook is compiled into the product. The semaphore still surrounds it.
+    anchor = """                        cancellationToken.ThrowIfCancellationRequested();
+                        return SwitchingPowerAnalysis.AnalyzeCapturesAssumingAligned("""
+    if methods.count(anchor) != 1:
+        raise ValueError("switching worker injection point changed")
+    wait_anchor = "                    _switchingWorkGate.Wait(cancellationToken);"
+    if methods.count(wait_anchor) != 1:
+        raise ValueError("switching wait injection point changed")
+    methods = methods.replace(wait_anchor, """                    Action<CancellationToken> beforeWait = _beforeSwitchingWait;
+                    if (beforeWait != null) beforeWait(cancellationToken);
+""" + wait_anchor, 1)
+    methods = methods.replace(anchor, """                        SwitchingWorkerOverride probe = _switchingWorkerOverride;
+                        if (probe != null) return probe(voltage, current, shuntText, alignmentAssumed,
+                            on, off, frequency, cancellationToken);
+""" + anchor, 1)
     template = (HERE / "WindowCases.template").read_text(encoding="utf-8")
     if template.count("%METHODS%") != 1:
         raise ValueError("expected one methods placeholder")

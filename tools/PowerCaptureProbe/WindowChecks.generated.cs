@@ -5,6 +5,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Fft;
 using Enf.OcsFFT.Core.Power;
@@ -26,29 +28,45 @@ internal delegate void TextChangedEventHandler(object sender, TextChangedEventAr
 internal delegate void SelectionChangedEventHandler(object sender, SelectionChangedEventArgs e);
 internal delegate void RoutedEventHandler(object sender, RoutedEventArgs e);
 internal sealed class SolidColorBrush { }
-internal sealed class TextBlock { public string Text = ""; public SolidColorBrush Foreground; }
+internal static class FakeUiThread
+{
+    public static int Owner;
+    public static bool Enforce;
+    public static void Check()
+    {
+        if (Enforce && Thread.CurrentThread.ManagedThreadId != Owner)
+            throw new InvalidOperationException("Synthetic control accessed from a worker thread.");
+    }
+}
+internal sealed class TextBlock
+{
+    private string text = "";
+    private SolidColorBrush foreground;
+    public string Text { get { FakeUiThread.Check(); return text; } set { FakeUiThread.Check(); text = value; } }
+    public SolidColorBrush Foreground { get { FakeUiThread.Check(); return foreground; } set { FakeUiThread.Check(); foreground = value; } }
+}
 internal sealed class FakeCanvas { public List<object> Children = new List<object>(); }
 internal sealed class FakeList { public List<object> Items = new List<object>(); }
 internal sealed class FakeBox
 {
     private string text = "";
     public Action Changed;
-    public string Text { get { return text; } set { bool changed = text != value; text = value; if (changed && Changed != null) Changed(); } }
+    public string Text { get { FakeUiThread.Check(); return text; } set { FakeUiThread.Check(); bool changed = text != value; text = value; if (changed && Changed != null) Changed(); } }
 }
 internal sealed class FakeCombo
 {
     private int index;
     public Action Changed;
-    public int SelectedIndex { get { return index; } set { bool changed = index != value; index = value; if (changed && Changed != null) Changed(); } }
+    public int SelectedIndex { get { FakeUiThread.Check(); return index; } set { FakeUiThread.Check(); bool changed = index != value; index = value; if (changed && Changed != null) Changed(); } }
 }
 internal sealed class FakeToggle
 {
     private bool? value = false;
     public Action Changed;
-    public bool? IsChecked { get { return value; } set { bool changed = this.value != value; this.value = value; if (changed && Changed != null) Changed(); } }
+    public bool? IsChecked { get { FakeUiThread.Check(); return value; } set { FakeUiThread.Check(); bool changed = this.value != value; this.value = value; if (changed && Changed != null) Changed(); } }
 }
 
-internal static class PowerWindowChecks
+internal static partial class PowerWindowChecks
 {
     private static int passed, failed;
     private static void Check(bool condition, string name)
@@ -60,12 +78,21 @@ internal static class PowerWindowChecks
     {
         return text != null && text.IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0;
     }
-    private sealed class Harness
+    private sealed partial class Harness
     {
         private const int MaxOrder = 20;
         private CaptureData _voltageCapture, _currentCapture;
         private PowerMetrics _metrics;
         private bool _viewReady = true;
+        private CancellationTokenSource _switchingJob;
+        private readonly SemaphoreSlim _switchingWorkGate = new SemaphoreSlim(1, 1);
+        private bool _switchingClosed;
+        // Test-only injected worker; null exercises the actual Core call.
+        private delegate SwitchingPairResult SwitchingWorkerOverride(CaptureData voltage, CaptureData current,
+            string shunt, bool aligned, SwitchingSampleWindow on, SwitchingSampleWindow off,
+            double frequency, CancellationToken token);
+        private SwitchingWorkerOverride _switchingWorkerOverride;
+        private Action<CancellationToken> _beforeSwitchingWait;
         private static readonly SolidColorBrush WarnBrush = new SolidColorBrush(),
             PassBrush = new SolidColorBrush(), FailBrush = new SolidColorBrush();
         private readonly FakeBox ShuntBox = new FakeBox(), ThdLimitBox = new FakeBox(),
@@ -89,6 +116,9 @@ internal static class PowerWindowChecks
             TextChangedEventHandler textHandler = OnAnalysisInputChanged;
             SelectionChangedEventHandler selectionHandler = OnAnalysisInputChanged;
             RoutedEventHandler checkHandler = OnAnalysisInputChanged;
+            RoutedEventHandler switchingAction = OnSwitchingAnalyze, cancelAction = OnCancelSwitching;
+            if (switchingAction == null || cancelAction == null)
+                throw new InvalidOperationException("Synthetic switching actions did not bind.");
             if (textHandler == null || selectionHandler == null || checkHandler == null)
                 throw new InvalidOperationException("Synthetic event signatures did not bind.");
             Action changed = delegate { OnAnalysisInputChanged(null, null); };
@@ -191,15 +221,22 @@ private void OnAnalysisInputChanged(object sender, RoutedEventArgs e)
             ClearResult();
             SetStatus("Settings changed — Analyze again. Capture alignment remains unverified.", WarnBrush);
         }
-private void OnSwitchingAnalyze(object sender, RoutedEventArgs e)
+private async void OnSwitchingAnalyze(object sender, RoutedEventArgs e)
         {
+            await AnalyzeSwitchingAsync();
+        }
+private async Task AnalyzeSwitchingAsync()
+        {
+            if (_switchingClosed) return;
             ClearSwitchingResult();
-            if (_voltageCapture == null || _currentCapture == null)
+            CaptureData voltage = _voltageCapture, current = _currentCapture;
+            if (voltage == null || current == null)
             {
                 SwitchingResultText.Text = "INVALID — load both V and I files first.";
                 SwitchingResultText.Foreground = FailBrush;
                 return;
             }
+            CancellationTokenSource job = null;
             try
             {
                 var on = new SwitchingSampleWindow(ParseSampleIndex(SwitchOnFirstBox.Text, "ON first"),
@@ -207,9 +244,30 @@ private void OnSwitchingAnalyze(object sender, RoutedEventArgs e)
                 var off = new SwitchingSampleWindow(ParseSampleIndex(SwitchOffFirstBox.Text, "OFF first"),
                     ParseSampleIndex(SwitchOffLastBox.Text, "OFF last"));
                 double frequency = PowerCaptureGuard.ParseOptionalPositive(SwitchFrequencyBox.Text, "Repetition frequency");
-                SwitchingPairResult result = SwitchingPowerAnalysis.AnalyzeCapturesAssumingAligned(
-                    _voltageCapture, _currentCapture, ShuntBox.Text, AssumeAlignedCheck.IsChecked == true,
-                    on, off, frequency == 0.0 ? (double?)null : frequency);
+                string shuntText = ShuntBox.Text;
+                bool alignmentAssumed = AssumeAlignedCheck.IsChecked == true;
+                job = new CancellationTokenSource();
+                _switchingJob = job;
+                CancellationToken cancellationToken = job.Token;
+                SwitchingResultText.Text = "Integrating selected windows…";
+                SwitchingPairResult result = await Task.Run(delegate
+                {
+                    Action<CancellationToken> beforeWait = _beforeSwitchingWait;
+                    if (beforeWait != null) beforeWait(cancellationToken);
+                    _switchingWorkGate.Wait(cancellationToken);
+                    try
+                    {
+                        SwitchingWorkerOverride probe = _switchingWorkerOverride;
+                        if (probe != null) return probe(voltage, current, shuntText, alignmentAssumed,
+                            on, off, frequency, cancellationToken);
+                        cancellationToken.ThrowIfCancellationRequested();
+                        return SwitchingPowerAnalysis.AnalyzeCapturesAssumingAligned(
+                            voltage, current, shuntText, alignmentAssumed, on, off,
+                            frequency == 0.0 ? (double?)null : frequency, cancellationToken);
+                    }
+                    finally { _switchingWorkGate.Release(); }
+                }, cancellationToken);
+                if (_switchingClosed || !object.ReferenceEquals(_switchingJob, job)) return;
                 var text = new System.Text.StringBuilder();
                 text.Append("CONDITIONAL — signed sampled-power trapezoids: ON [")
                     .Append(on.FirstIndex).Append("..").Append(on.LastIndex).Append("] ")
@@ -229,11 +287,47 @@ private void OnSwitchingAnalyze(object sender, RoutedEventArgs e)
                 SwitchingResultText.Text = text.ToString();
                 SwitchingResultText.Foreground = WarnBrush;
             }
+            catch (OperationCanceledException)
+            {
+                if (!_switchingClosed && job != null && object.ReferenceEquals(_switchingJob, job))
+                {
+                    SwitchingResultText.Text = "Canceled — no switching-window result is displayed.";
+                    SwitchingResultText.Foreground = WarnBrush;
+                }
+            }
             catch (Exception ex)
             {
+                // A failure from an abandoned input must not replace the
+                // current result/status either.
+                if (_switchingClosed || (job != null && !object.ReferenceEquals(_switchingJob, job))) return;
                 SwitchingResultText.Text = "INVALID — " + ex.Message + " No switching-window result is displayed.";
                 SwitchingResultText.Foreground = FailBrush;
             }
+            finally
+            {
+                if (job != null)
+                {
+                    if (object.ReferenceEquals(_switchingJob, job)) _switchingJob = null;
+                    job.Dispose();
+                }
+            }
+        }
+private void OnCancelSwitching(object sender, RoutedEventArgs e)
+        {
+            if (_switchingJob == null) return;
+            ClearSwitchingResult();
+            SwitchingResultText.Text = "Canceled — no switching-window result is displayed.";
+        }
+private void OnPowerAnalyzerClosed(object sender, EventArgs e)
+        {
+            _switchingClosed = true;
+            RetireSwitchingJob();
+        }
+private void RetireSwitchingJob()
+        {
+            CancellationTokenSource retired = _switchingJob;
+            _switchingJob = null;
+            if (retired != null) retired.Cancel();
         }
 private static int ParseSampleIndex(string text, string field)
         {
@@ -253,6 +347,7 @@ private void OnSwitchingInputChanged(object sender, RoutedEventArgs e)
         }
 private void ClearSwitchingResult()
         {
+            RetireSwitchingJob();
             if (SwitchingResultText == null) return;
             SwitchingResultText.Text = "No current switching-window result.";
             SwitchingResultText.Foreground = WarnBrush;
@@ -614,16 +709,16 @@ private sealed class HarmonicRow
             string prefix = Path.Combine(scratch, "sw-ui-prefix.enfcap"); CaptureFile.Save(prefix, interrupted);
             byte[] bytes = File.ReadAllBytes(ip); bytes[bytes.Length - 1] ^= 1;
             string corrupt = Path.Combine(scratch, "sw-ui-corrupt.enfcap"); File.WriteAllBytes(corrupt, bytes);
-            var h = new Harness(); h.OnSwitchingAnalyze(null, null);
+            var h = new Harness(); h.AnalyzeSwitchingAsync().GetAwaiter().GetResult();
             Check(Has(h.SwitchingResultText.Text, "INVALID") && Has(h.SwitchingResultText.Text, "both V and I"),
                 "switching analysis needs both loaded captures");
             h.LoadVoltage(vp); h.LoadCurrent(ip);
             h.SwitchOnFirstBox.Text = "4"; h.SwitchOnLastBox.Text = "7";
             h.SwitchOffFirstBox.Text = "0"; h.SwitchOffLastBox.Text = "4";
-            h.OnSwitchingAnalyze(null, null);
+            h.AnalyzeSwitchingAsync().GetAwaiter().GetResult();
             Check(Has(h.SwitchingResultText.Text, "INVALID") && Has(h.SwitchingResultText.Text, "alignment"),
                 "switching analysis requires the explicit alignment acknowledgement");
-            h.AssumeAlignedCheck.IsChecked = true; h.OnSwitchingAnalyze(null, null);
+            h.AssumeAlignedCheck.IsChecked = true; h.AnalyzeSwitchingAsync().GetAwaiter().GetResult();
             Check(Has(h.SwitchingResultText.Text, "ON [4..7] 16.5 J") && Has(h.SwitchingResultText.Text, "OFF [0..4] 8 J")
                 && Has(h.SwitchingResultText.Text, "sum 24.5 J"), "selected synthetic on/off energy is displayed");
             Check(Has(h.SwitchingResultText.Text, "CONDITIONAL") && Has(h.SwitchingResultText.Text, "deskew")
@@ -632,47 +727,47 @@ private sealed class HarmonicRow
             Check(!Has(h.SwitchingResultText.Text, "Repeated-event estimate"), "blank frequency has no fabricated average power");
             h.SwitchFrequencyBox.Text = "100";
             Check(Has(h.SwitchingResultText.Text, "No current"), "frequency change invalidates old result");
-            h.OnSwitchingAnalyze(null, null);
+            h.AnalyzeSwitchingAsync().GetAwaiter().GetResult();
             Check(Has(h.SwitchingResultText.Text, "2450 W") && Has(h.SwitchingResultText.Text, "once per cycle")
                 && Has(h.SwitchingResultText.Text, "excludes conduction"), "frequency is an explicitly limited repeated-event estimate");
             h.SwitchOnFirstBox.Text = "3";
             Check(Has(h.SwitchingResultText.Text, "No current"), "index change invalidates old result");
-            h.OnSwitchingAnalyze(null, null);
+            h.AnalyzeSwitchingAsync().GetAwaiter().GetResult();
             Check(Has(h.SwitchingResultText.Text, "INVALID") && Has(h.SwitchingResultText.Text, "overlap")
                 && !Has(h.SwitchingResultText.Text, "2450 W"), "overlapping windows refuse without retaining old output");
             h.SwitchOnFirstBox.Text = "4";
             foreach (string text in new[] { "NaN", "Infinity", "-1", "0", "1e-500", "bad" })
             {
-                h.SwitchFrequencyBox.Text = text; h.OnSwitchingAnalyze(null, null);
+                h.SwitchFrequencyBox.Text = text; h.AnalyzeSwitchingAsync().GetAwaiter().GetResult();
                 Check(Has(h.SwitchingResultText.Text, "INVALID") && !Has(h.SwitchingResultText.Text, "CONDITIONAL"),
                     "invalid nonblank repetition frequency is refused: " + text);
             }
             h.SwitchFrequencyBox.Text = "";
             foreach (string text in new[] { "", "-1", "1.2", "2147483648", "bad" })
             {
-                h.SwitchOnFirstBox.Text = text; h.OnSwitchingAnalyze(null, null);
+                h.SwitchOnFirstBox.Text = text; h.AnalyzeSwitchingAsync().GetAwaiter().GetResult();
                 Check(Has(h.SwitchingResultText.Text, "INVALID") && Has(h.SwitchingResultText.Text, "sample index"),
                     "malformed or out-of-range index is refused: " + text);
             }
-            h.SwitchOnFirstBox.Text = "4"; h.OnSwitchingAnalyze(null, null);
+            h.SwitchOnFirstBox.Text = "4"; h.AnalyzeSwitchingAsync().GetAwaiter().GetResult();
             h.ShuntBox.Text = "2";
             Check(Has(h.SwitchingResultText.Text, "No current"), "shunt change invalidates switching result");
-            h.OnSwitchingAnalyze(null, null);
+            h.AnalyzeSwitchingAsync().GetAwaiter().GetResult();
             Check(Has(h.SwitchingResultText.Text, "sum 12.25 J"), "current shunt is evaluated from current text at analysis");
-            h.ShuntBox.Text = ""; h.OnSwitchingAnalyze(null, null);
+            h.ShuntBox.Text = ""; h.AnalyzeSwitchingAsync().GetAwaiter().GetResult();
             h.AssumeAlignedCheck.IsChecked = false;
             Check(Has(h.SwitchingResultText.Text, "No current"), "withdrawn acknowledgement invalidates switching result");
-            h.OnSwitchingAnalyze(null, null);
+            h.AnalyzeSwitchingAsync().GetAwaiter().GetResult();
             Check(Has(h.SwitchingResultText.Text, "INVALID") && Has(h.SwitchingResultText.Text, "alignment"),
                 "withdrawn acknowledgement prevents a fresh result");
-            h.AssumeAlignedCheck.IsChecked = true; h.OnSwitchingAnalyze(null, null);
+            h.AssumeAlignedCheck.IsChecked = true; h.AnalyzeSwitchingAsync().GetAwaiter().GetResult();
             CaptureData prior = h._currentCapture; h.LoadCurrent(gapPath);
             Check(object.ReferenceEquals(prior, h._currentCapture) && Has(h.SwitchingResultText.Text, "No current")
                 && Has(h.StatusText.Text, "gap"), "failed gapped load retains input but clears old switching result");
-            h.OnSwitchingAnalyze(null, null); h.LoadCurrent(corrupt);
+            h.AnalyzeSwitchingAsync().GetAwaiter().GetResult(); h.LoadCurrent(corrupt);
             Check(object.ReferenceEquals(prior, h._currentCapture) && Has(h.SwitchingResultText.Text, "No current")
                 && Has(h.StatusText.Text, "Cannot load"), "checksum failure clears old switching result");
-            h.LoadCurrent(prefix); h.AssumeAlignedCheck.IsChecked = true; h.OnSwitchingAnalyze(null, null);
+            h.LoadCurrent(prefix); h.AssumeAlignedCheck.IsChecked = true; h.AnalyzeSwitchingAsync().GetAwaiter().GetResult();
             Check(Has(h.SwitchingResultText.Text, "Interrupted stored prefix"), "interrupted stored prefix is labelled");
             Check(FormatSwitchingValue(1e-200).IndexOf("E-200", StringComparison.OrdinalIgnoreCase) >= 0,
                 "tiny nonzero energy is not formatted as zero");
@@ -685,7 +780,7 @@ private sealed class HarmonicRow
             h.LoadVoltage(onesPath); h.LoadCurrent(signedPath); h.AssumeAlignedCheck.IsChecked = true;
             h.SwitchOnFirstBox.Text = "0"; h.SwitchOnLastBox.Text = "1";
             h.SwitchOffFirstBox.Text = "3"; h.SwitchOffLastBox.Text = "4"; h.SwitchFrequencyBox.Text = "5";
-            h.OnSwitchingAnalyze(null, null);
+            h.AnalyzeSwitchingAsync().GetAwaiter().GetResult();
             Check(Has(h.SwitchingResultText.Text, "ON [0..1] -1 J") && Has(h.SwitchingResultText.Text, "5 W")
                 && Has(h.SwitchingResultText.Text, "Negative sampled power is retained"), "signed energy is never silently clamped");
             h._viewReady = false; h.SwitchingResultText.Text = "keep"; h.OnSwitchingInputChanged(null, null);

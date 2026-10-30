@@ -56,6 +56,7 @@
                     <TextBlock Text="assumed repetition (Hz, optional):" VerticalAlignment="Center" />
                     <TextBox x:Name="SwitchFrequencyBox" Width="72" Margin="4,0,8,0" TextChanged="OnSwitchingInputChanged" />
                     <Button Content="Integrate windows" Click="OnSwitchingAnalyze" MinWidth="104" />
+                    <Button Content="Cancel" Click="OnCancelSwitching" Margin="6,0,0,0" MinWidth="60" />
                 </WrapPanel>
                 <TextBlock x:Name="SwitchingResultText" Text="No current switching-window result." TextWrapping="Wrap"
                            FontFamily="Consolas" FontSize="10.5" Margin="0,4,0,0" />

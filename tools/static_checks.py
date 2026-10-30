@@ -43829,7 +43829,13 @@ def check_switching_window_safety_and_coverage():
         ctor = extract(core, "public SwitchingSampleWindow(")
         if not ordered(ctor, "firstIndex < 0", "lastIndex <= firstIndex", "throw new ArgumentException"):
             problems.append("window endpoints must be nonnegative and include a nonzero interval")
-        captures = extract(core, "public static SwitchingPairResult AnalyzeCapturesAssumingAligned(")
+        old_captures = extract(core, "public static SwitchingPairResult AnalyzeCapturesAssumingAligned(")
+        if "AnalyzeCapturesAssumingAligned(voltage, current, shuntText, alignmentAssumed" not in old_captures or "CancellationToken.None" not in old_captures:
+            problems.append("the original capture API must preserve its non-canceling behavior")
+        captures = extract(core, """public static SwitchingPairResult AnalyzeCapturesAssumingAligned(
+            CaptureData voltage, CaptureData current, string shuntText,
+            bool alignmentAssumed, SwitchingSampleWindow onWindow,
+            SwitchingSampleWindow offWindow, double? assumedFrequencyHz, CancellationToken cancellationToken)""")
         if not ordered(captures, "PowerCaptureGuard.ValidateAlignedSet(alignmentAssumed, voltage, current)",
                        "PowerCaptureGuard.ParseOptionalPositive(shuntText", "AnalyzeChecked(",
                        "voltage.Interrupted || current.Interrupted", "voltage.Provenance == null || current.Provenance == null"):
@@ -43848,11 +43854,11 @@ def check_switching_window_safety_and_coverage():
                       "AddCompensated(ref sum, ref correction, term)", "PowerProfiler.CheckedSum(sum, correction",
                       "PowerProfiler.CheckedProduct(weightedPower, dt", "HasNegativeSampledPower = negative"):
             if token not in integrate: problems.append("selected-window trapezoid safety missing: " + token)
-        analyze = extract(ui, "private void OnSwitchingAnalyze(")
+        analyze = extract(ui, "private async Task AnalyzeSwitchingAsync(")
         if not ordered(analyze, "ClearSwitchingResult();", "ParseSampleIndex(SwitchOnFirstBox.Text",
                        "ParseSampleIndex(SwitchOffLastBox.Text", "ParseOptionalPositive(SwitchFrequencyBox.Text",
-                       "SwitchingPowerAnalysis.AnalyzeCapturesAssumingAligned(", "ShuntBox.Text",
-                       "AssumeAlignedCheck.IsChecked == true", "CONDITIONAL", "once per cycle",
+                       "ShuntBox.Text", "AssumeAlignedCheck.IsChecked == true",
+                       "SwitchingPowerAnalysis.AnalyzeCapturesAssumingAligned(", "CONDITIONAL", "once per cycle",
                        "excludes conduction", "not verified", "catch (Exception ex)") or not ordered(
                        analyze[analyze.find("catch (Exception ex)"):], "catch (Exception ex)", "INVALID"):
             problems.append("UI must re-read settings, require acknowledgement, disclose limits and clear on error")
@@ -43871,7 +43877,7 @@ def check_switching_window_safety_and_coverage():
         if not any(e.get("Click") == "OnSwitchingAnalyze" for e in elements):
             problems.append("the explicit integration action is not wired")
         if "POWER-P16..P20 PASS" not in runner or any(t not in runner for t in
-            ("p16 < 22", "p17 < 38", "p18 < 19", "p19 < 20", "p20 < 30", "self.Passed < 123")):
+            ("p16 < 22", "p17 < 38", "p18 < 19", "p19 < 20", "p20 < 30", "self.Passed < 127")):
             problems.append("focused runner must actually require each selected Core and fake-window group")
         recorded = text(ROOT, "tools", "PowerCaptureProbe", "WindowChecks.generated.cs")
         if recorded != fixture.generated_source():
@@ -43886,6 +43892,37 @@ def check_switching_window_safety_and_coverage():
 
 CHECKS.append(("Manual switching-window assumptions, integration and result invalidation (static only)",
                check_switching_window_safety_and_coverage))
+
+
+def check_switching_async_safety_and_coverage():
+    """Selected cancellation/identity wiring, not runtime WPF or timing proof."""
+    import importlib.util
+    path = os.path.join(ROOT, "tools", "SwitchingAsyncProbe", "check_contract.py")
+    try:
+        spec = importlib.util.spec_from_file_location("switching_async_contract", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.check(module.read_sources())
+    except Exception as ex:
+        return ["switching async static check failed: %r" % ex]
+
+
+CHECKS.append(("Switching-window background cancellation, retirement and focused coverage (static only)",
+               check_switching_async_safety_and_coverage))
+
+
+def check_switching_async_guard_probes():
+    probe = os.path.join(ROOT, "tools", "SwitchingAsyncProbe", "test_static_guards.py")
+    try:
+        result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        return ["switching async guard probes could not run: %s" % ex]
+    if result.returncode != 0 or "SWITCHING ASYNC STATIC GUARD PASS: 43/43 (0 invalid)" not in result.stdout:
+        return ["switching async guard probes failed: " + (result.stdout + result.stderr)[-2000:]]
+    return []
+
+
+CHECKS.append(("Switching-window cancellation structural regression probes", check_switching_async_guard_probes))
 
 
 def check_lazy_file_integrity_and_owner_wiring():

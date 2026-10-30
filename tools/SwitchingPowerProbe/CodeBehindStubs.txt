@@ -6,7 +6,7 @@ namespace System.Windows
     public class RoutedEventArgs : EventArgs { }
     public class SizeChangedEventArgs : RoutedEventArgs { }
     public delegate void RoutedEventHandler(object sender, RoutedEventArgs e);
-    public class Window { }
+    public class Window { public event EventHandler Closed; }
     public struct Point { public Point(double x, double y) { } }
 }
 namespace System.Windows.Media

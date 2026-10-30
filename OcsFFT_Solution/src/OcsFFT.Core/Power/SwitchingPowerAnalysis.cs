@@ -8,6 +8,7 @@
 // throughout a call. This is not a standard-conforming DPT measurement.
 // =====================================================================
 using System;
+using System.Threading;
 using Enf.OcsFFT.Core.Capture;
 
 namespace Enf.OcsFFT.Core.Power
@@ -68,9 +69,18 @@ namespace Enf.OcsFFT.Core.Power
         public static SwitchingWindowResult IntegrateWindow(double[] volts, double[] amps,
             double sampleRateHz, SwitchingSampleWindow window)
         {
+            return IntegrateWindow(volts, amps, sampleRateHz, window, CancellationToken.None);
+        }
+
+        /// <summary>Cooperatively cancellable variant. Cancellation observed at
+        /// a checkpoint throws; a partly integrated window is never returned.</summary>
+        public static SwitchingWindowResult IntegrateWindow(double[] volts, double[] amps,
+            double sampleRateHz, SwitchingSampleWindow window, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
             ValidatePair(volts, amps, sampleRateHz);
             ValidateWindow(window, volts.Length, "window");
-            return IntegrateChecked(volts, amps, sampleRateHz, window, 0.0);
+            return IntegrateChecked(volts, amps, sampleRateHz, window, 0.0, cancellationToken);
         }
 
         /// <summary>Calculate user-labelled on/off windows. They may occur in
@@ -81,8 +91,17 @@ namespace Enf.OcsFFT.Core.Power
             double sampleRateHz, SwitchingSampleWindow onWindow,
             SwitchingSampleWindow offWindow, double? assumedFrequencyHz)
         {
+            return Analyze(volts, amps, sampleRateHz, onWindow, offWindow, assumedFrequencyHz, CancellationToken.None);
+        }
+
+        /// <summary>Cooperatively cancellable variant. Neither event result is
+        /// published if cancellation is observed during the pair.</summary>
+        public static SwitchingPairResult Analyze(double[] volts, double[] amps,
+            double sampleRateHz, SwitchingSampleWindow onWindow,
+            SwitchingSampleWindow offWindow, double? assumedFrequencyHz, CancellationToken cancellationToken)
+        {
             return AnalyzeChecked(volts, amps, sampleRateHz, onWindow, offWindow,
-                assumedFrequencyHz, 0.0, false, false);
+                assumedFrequencyHz, 0.0, false, false, cancellationToken);
         }
 
         /// <summary>Analyze already-loaded captures after the caller explicitly
@@ -97,19 +116,34 @@ namespace Enf.OcsFFT.Core.Power
             bool alignmentAssumed, SwitchingSampleWindow onWindow,
             SwitchingSampleWindow offWindow, double? assumedFrequencyHz)
         {
+            return AnalyzeCapturesAssumingAligned(voltage, current, shuntText, alignmentAssumed,
+                onWindow, offWindow, assumedFrequencyHz, CancellationToken.None);
+        }
+
+        /// <summary>Cooperatively cancellable file-snapshot variant. Ledger
+        /// validation itself is not interruptible; the token is checked before
+        /// and after it and periodically while integrating selected samples.</summary>
+        public static SwitchingPairResult AnalyzeCapturesAssumingAligned(
+            CaptureData voltage, CaptureData current, string shuntText,
+            bool alignmentAssumed, SwitchingSampleWindow onWindow,
+            SwitchingSampleWindow offWindow, double? assumedFrequencyHz, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
             PowerCaptureGuard.ValidateAlignedSet(alignmentAssumed, voltage, current);
+            cancellationToken.ThrowIfCancellationRequested();
             double shunt = PowerCaptureGuard.ParseOptionalPositive(shuntText, "Shunt resistance");
             return AnalyzeChecked(voltage.Samples, current.Samples, voltage.SampleRateHz,
                 onWindow, offWindow, assumedFrequencyHz, shunt,
                 voltage.Interrupted || current.Interrupted,
-                voltage.Provenance == null || current.Provenance == null);
+                voltage.Provenance == null || current.Provenance == null, cancellationToken);
         }
 
         private static SwitchingPairResult AnalyzeChecked(double[] volts, double[] current,
             double sampleRateHz, SwitchingSampleWindow onWindow,
             SwitchingSampleWindow offWindow, double? assumedFrequencyHz,
-            double shunt, bool interrupted, bool legacy)
+            double shunt, bool interrupted, bool legacy, CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             ValidatePair(volts, current, sampleRateHz);
             ValidateWindow(onWindow, volts.Length, "onWindow");
             ValidateWindow(offWindow, volts.Length, "offWindow");
@@ -120,12 +154,15 @@ namespace Enf.OcsFFT.Core.Power
             if (assumedFrequencyHz.HasValue
                 && (!(assumedFrequencyHz.Value > 0.0) || !PowerProfiler.IsFinite(assumedFrequencyHz.Value)))
                 throw new ArgumentException("The assumed repetition frequency must be finite and positive.");
-            SwitchingWindowResult on = IntegrateChecked(volts, current, sampleRateHz, onWindow, shunt);
-            SwitchingWindowResult off = IntegrateChecked(volts, current, sampleRateHz, offWindow, shunt);
+            SwitchingWindowResult on = IntegrateChecked(volts, current, sampleRateHz, onWindow, shunt, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            SwitchingWindowResult off = IntegrateChecked(volts, current, sampleRateHz, offWindow, shunt, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
             double total = PowerProfiler.CheckedSum(on.SignedEnergyJoules, off.SignedEnergyJoules, "event energy sum");
             double? estimate = assumedFrequencyHz.HasValue
                 ? (double?)PowerProfiler.CheckedProduct(total, assumedFrequencyHz.Value, "repeated-event power estimate")
                 : null;
+            cancellationToken.ThrowIfCancellationRequested();
             return new SwitchingPairResult
             {
                 OnWindow = on, OffWindow = off, SumSignedEnergyJoules = total,
@@ -150,14 +187,16 @@ namespace Enf.OcsFFT.Core.Power
         }
 
         private static SwitchingWindowResult IntegrateChecked(double[] volts, double[] current,
-            double sampleRateHz, SwitchingSampleWindow window, double shunt)
+            double sampleRateHz, SwitchingSampleWindow window, double shunt, CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             double dt = PowerProfiler.CheckedQuotient(1.0, sampleRateHz, "sample interval");
             double duration = PowerProfiler.CheckedProduct(window.LastIndex - window.FirstIndex, dt, "window duration");
             double sum = 0.0, correction = 0.0, min = 0.0, max = 0.0;
             bool negative = false;
             for (int i = window.FirstIndex; i <= window.LastIndex; i++)
             {
+                if (((i - window.FirstIndex) & 4095) == 0) cancellationToken.ThrowIfCancellationRequested();
                 double voltage = volts[i], amps = current[i];
                 if (!PowerProfiler.IsFinite(voltage) || !PowerProfiler.IsFinite(amps))
                     throw new ArgumentException("A selected voltage or current sample is non-finite at index " + i + ".");
@@ -171,6 +210,7 @@ namespace Enf.OcsFFT.Core.Power
                 double term = PowerProfiler.CheckedProduct(power, weight, "weighted sampled power");
                 AddCompensated(ref sum, ref correction, term);
             }
+            cancellationToken.ThrowIfCancellationRequested();
             double weightedPower = PowerProfiler.CheckedSum(sum, correction, "weighted power sum");
             return new SwitchingWindowResult
             {

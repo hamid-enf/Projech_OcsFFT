@@ -39,7 +39,7 @@ internal static class Program
             }, "Power & machines");
             Console.WriteLine("Power section: {0} passed / {1} failed; {2} other cases skipped.", self.Passed, self.Failed, self.SkippedCases);
             if (f16 + f17 + f18 + f19 + f20 != 0 || self.Failed != 0
-                || p16 < 22 || p17 < 38 || p18 < 19 || p19 < 20 || p20 < 30 || self.Passed < 123)
+                || p16 < 22 || p17 < 38 || p18 < 19 || p19 < 20 || p20 < 30 || self.Passed < 127)
             {
                 Console.WriteLine("POWER-P16..P20 FAIL");
                 return 1;

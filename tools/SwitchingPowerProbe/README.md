@@ -25,6 +25,11 @@ first/last `0`/`4`, repetition `100` Hz, and press “Integrate windows”. Expe
 index or frequency must clear the result. These files are examples, not board
 or physical-alignment evidence. Windows WPF is not exercised by the command.
 
+Since SW-A1..A8, integration runs on a background worker and the section has
+a Cancel button. This tiny fixture may finish before a click can cancel it;
+the separate `tools/SwitchingAsyncProbe` covers selected cancellation races
+with fake controls and does not itself test real WPF responsiveness.
+
 After changing the window methods or their template, regenerate and verify:
 
 ```text

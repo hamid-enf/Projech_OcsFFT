@@ -12,6 +12,8 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -30,11 +32,17 @@ namespace Enf.OcsFFT.App.Views
         private CaptureData _currentCapture;
         private PowerMetrics _metrics;
         private bool _viewReady;
+        // UI-thread-owned identity; workers only use the captured token. A
+        // retired job is disposed by its own continuation, never by Cancel.
+        private CancellationTokenSource _switchingJob;
+        private readonly SemaphoreSlim _switchingWorkGate = new SemaphoreSlim(1, 1);
+        private bool _switchingClosed;
 
         public PowerAnalyzerWindow()
         {
             InitializeComponent();
             _viewReady = true;
+            Closed += OnPowerAnalyzerClosed;
         }
 
         // ---- loading ------------------------------------------------------
@@ -131,15 +139,25 @@ namespace Enf.OcsFFT.App.Views
             SetStatus("Settings changed — Analyze again. Capture alignment remains unverified.", WarnBrush);
         }
 
-        private void OnSwitchingAnalyze(object sender, RoutedEventArgs e)
+        // Only snapshots and presentation touch WPF controls. The worker owns
+        // no controls, and at most one worker per window integrates at once.
+        private async void OnSwitchingAnalyze(object sender, RoutedEventArgs e)
         {
+            await AnalyzeSwitchingAsync();
+        }
+
+        private async Task AnalyzeSwitchingAsync()
+        {
+            if (_switchingClosed) return;
             ClearSwitchingResult();
-            if (_voltageCapture == null || _currentCapture == null)
+            CaptureData voltage = _voltageCapture, current = _currentCapture;
+            if (voltage == null || current == null)
             {
                 SwitchingResultText.Text = "INVALID — load both V and I files first.";
                 SwitchingResultText.Foreground = FailBrush;
                 return;
             }
+            CancellationTokenSource job = null;
             try
             {
                 var on = new SwitchingSampleWindow(ParseSampleIndex(SwitchOnFirstBox.Text, "ON first"),
@@ -147,9 +165,25 @@ namespace Enf.OcsFFT.App.Views
                 var off = new SwitchingSampleWindow(ParseSampleIndex(SwitchOffFirstBox.Text, "OFF first"),
                     ParseSampleIndex(SwitchOffLastBox.Text, "OFF last"));
                 double frequency = PowerCaptureGuard.ParseOptionalPositive(SwitchFrequencyBox.Text, "Repetition frequency");
-                SwitchingPairResult result = SwitchingPowerAnalysis.AnalyzeCapturesAssumingAligned(
-                    _voltageCapture, _currentCapture, ShuntBox.Text, AssumeAlignedCheck.IsChecked == true,
-                    on, off, frequency == 0.0 ? (double?)null : frequency);
+                string shuntText = ShuntBox.Text;
+                bool alignmentAssumed = AssumeAlignedCheck.IsChecked == true;
+                job = new CancellationTokenSource();
+                _switchingJob = job;
+                CancellationToken cancellationToken = job.Token;
+                SwitchingResultText.Text = "Integrating selected windows…";
+                SwitchingPairResult result = await Task.Run(delegate
+                {
+                    _switchingWorkGate.Wait(cancellationToken);
+                    try
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        return SwitchingPowerAnalysis.AnalyzeCapturesAssumingAligned(
+                            voltage, current, shuntText, alignmentAssumed, on, off,
+                            frequency == 0.0 ? (double?)null : frequency, cancellationToken);
+                    }
+                    finally { _switchingWorkGate.Release(); }
+                }, cancellationToken);
+                if (_switchingClosed || !object.ReferenceEquals(_switchingJob, job)) return;
                 var text = new System.Text.StringBuilder();
                 text.Append("CONDITIONAL — signed sampled-power trapezoids: ON [")
                     .Append(on.FirstIndex).Append("..").Append(on.LastIndex).Append("] ")
@@ -169,11 +203,50 @@ namespace Enf.OcsFFT.App.Views
                 SwitchingResultText.Text = text.ToString();
                 SwitchingResultText.Foreground = WarnBrush;
             }
+            catch (OperationCanceledException)
+            {
+                if (!_switchingClosed && job != null && object.ReferenceEquals(_switchingJob, job))
+                {
+                    SwitchingResultText.Text = "Canceled — no switching-window result is displayed.";
+                    SwitchingResultText.Foreground = WarnBrush;
+                }
+            }
             catch (Exception ex)
             {
+                // A failure from an abandoned input must not replace the
+                // current result/status either.
+                if (_switchingClosed || (job != null && !object.ReferenceEquals(_switchingJob, job))) return;
                 SwitchingResultText.Text = "INVALID — " + ex.Message + " No switching-window result is displayed.";
                 SwitchingResultText.Foreground = FailBrush;
             }
+            finally
+            {
+                if (job != null)
+                {
+                    if (object.ReferenceEquals(_switchingJob, job)) _switchingJob = null;
+                    job.Dispose();
+                }
+            }
+        }
+
+        private void OnCancelSwitching(object sender, RoutedEventArgs e)
+        {
+            if (_switchingJob == null) return;
+            ClearSwitchingResult();
+            SwitchingResultText.Text = "Canceled — no switching-window result is displayed.";
+        }
+
+        private void OnPowerAnalyzerClosed(object sender, EventArgs e)
+        {
+            _switchingClosed = true;
+            RetireSwitchingJob();
+        }
+
+        private void RetireSwitchingJob()
+        {
+            CancellationTokenSource retired = _switchingJob;
+            _switchingJob = null;
+            if (retired != null) retired.Cancel();
         }
 
         private static int ParseSampleIndex(string text, string field)
@@ -197,6 +270,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void ClearSwitchingResult()
         {
+            RetireSwitchingJob();
             if (SwitchingResultText == null) return;
             SwitchingResultText.Text = "No current switching-window result.";
             SwitchingResultText.Foreground = WarnBrush;
