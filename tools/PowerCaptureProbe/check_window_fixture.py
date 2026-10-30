@@ -11,8 +11,9 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 SIGNATURES = (
-    "private void OnLoadVoltage(", "private void OnLoadCurrent(",
-    "private CaptureData LoadCapture(", "private async void OnAnalyze(",
+    "private async void OnLoadVoltage(", "private async void OnLoadCurrent(",
+    "private async Task LoadCaptureAsync(", "private static CaptureData ReadPowerCapture(",
+    "private void OnCancelLoad(", "private void RetireLoadJob(", "private async void OnAnalyze(",
     "private async Task AnalyzeAcAsync(", "private void OnCancelAnalysis(",
     "private void RetireAnalysisJob(", "private void OnAnalysisInputChanged(", "private async void OnSwitchingAnalyze(",
     "private async Task AnalyzeSwitchingAsync(", "private void OnCancelSwitching(",
@@ -66,6 +67,16 @@ def generated_source():
            """                        AcWorkerOverride probe = _acWorkerOverride;
                         if (probe != null) return probe(voltage, current, shuntText, alignmentAssumed,
                             MaxOrder, cancellationToken);
+""")
+    inject("private async Task LoadCaptureAsync(",
+           "                    _powerWorkGate.Wait(token);",
+           """                    Action<CancellationToken> beforeLoadWait = _beforeLoadWait;
+                    if (beforeLoadWait != null) beforeLoadWait(token);
+""",
+           """                        token.ThrowIfCancellationRequested();
+                        return ReadPowerCapture(path, token);""",
+           """                        LoadWorkerOverride loadProbe = _loadWorkerOverride;
+                        if (loadProbe != null) return loadProbe(path, token);
 """)
     template = (HERE / "WindowCases.template").read_text(encoding="utf-8")
     if template.count("%METHODS%") != 1:

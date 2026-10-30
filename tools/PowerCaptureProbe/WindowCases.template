@@ -17,7 +17,16 @@ namespace Microsoft.Win32
         public string Title, Filter, FileName;
         public static string NextPath;
         public static bool? NextResult = true;
-        public bool? ShowDialog(object owner) { FileName = NextPath; return NextResult; }
+        public static Action DuringShow;
+        public bool? ShowDialog(object owner)
+        {
+            FakeUiThread.Check();
+            string path = NextPath; bool? result = NextResult;
+            Action during = DuringShow;
+            if (during != null) during();
+            FileName = path;
+            return result;
+        }
     }
 }
 internal class RoutedEventArgs { }
@@ -91,7 +100,7 @@ internal static partial class PowerWindowChecks
         private CaptureData _voltageCapture, _currentCapture;
         private PowerMetrics _metrics;
         private bool _viewReady = true;
-        private CancellationTokenSource _switchingJob, _analysisJob;
+        private CancellationTokenSource _switchingJob, _analysisJob, _loadJob;
         private readonly SemaphoreSlim _powerWorkGate = new SemaphoreSlim(1, 1);
         private bool _switchingClosed;
         // Test-only injected worker; null exercises the actual Core call.
@@ -104,6 +113,9 @@ internal static partial class PowerWindowChecks
             string shunt, bool aligned, int maxOrder, CancellationToken token);
         private AcWorkerOverride _acWorkerOverride;
         private Action<CancellationToken> _beforeAcWait;
+        private delegate CaptureData LoadWorkerOverride(string path, CancellationToken token);
+        private LoadWorkerOverride _loadWorkerOverride;
+        private Action<CancellationToken> _beforeLoadWait;
         private static readonly SolidColorBrush WarnBrush = new SolidColorBrush(),
             PassBrush = new SolidColorBrush(), FailBrush = new SolidColorBrush();
         private readonly FakeBox ShuntBox = new FakeBox(), ThdLimitBox = new FakeBox(),
@@ -129,6 +141,9 @@ internal static partial class PowerWindowChecks
             RoutedEventHandler checkHandler = OnAnalysisInputChanged;
             RoutedEventHandler switchingAction = OnSwitchingAnalyze, cancelAction = OnCancelSwitching;
             RoutedEventHandler analysisAction = OnAnalyze, cancelAnalysisAction = OnCancelAnalysis;
+            RoutedEventHandler loadV = OnLoadVoltage, loadI = OnLoadCurrent, cancelLoad = OnCancelLoad;
+            if (loadV == null || loadI == null || cancelLoad == null)
+                throw new InvalidOperationException("Synthetic load actions did not bind.");
             if (analysisAction == null || cancelAnalysisAction == null)
                 throw new InvalidOperationException("Synthetic AC actions did not bind.");
             if (switchingAction == null || cancelAction == null)
@@ -152,16 +167,18 @@ internal static partial class PowerWindowChecks
         }
 %METHODS%
         private static bool Near(double a, double b) { return Math.Abs(a - b) < 1e-9; }
-        private void LoadVoltage(string path)
+        private Task LoadVoltageTask(string path)
         {
             Microsoft.Win32.OpenFileDialog.NextResult = true;
-            Microsoft.Win32.OpenFileDialog.NextPath = path; OnLoadVoltage(null, null);
+            Microsoft.Win32.OpenFileDialog.NextPath = path; return LoadCaptureAsync(true);
         }
-        private void LoadCurrent(string path)
+        private Task LoadCurrentTask(string path)
         {
             Microsoft.Win32.OpenFileDialog.NextResult = true;
-            Microsoft.Win32.OpenFileDialog.NextPath = path; OnLoadCurrent(null, null);
+            Microsoft.Win32.OpenFileDialog.NextPath = path; return LoadCaptureAsync(false);
         }
+        private void LoadVoltage(string path) { LoadVoltageTask(path).GetAwaiter().GetResult(); }
+        private void LoadCurrent(string path) { LoadCurrentTask(path).GetAwaiter().GetResult(); }
         private void Analyze() { AnalyzeAcAsync().GetAwaiter().GetResult(); }
         public static void Exercise(string scratch)
         {

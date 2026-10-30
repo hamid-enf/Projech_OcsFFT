@@ -143,8 +143,10 @@ def check(source):
              and "RetireSwitchingJob" not in clear_ac, "AC-only clearing must retire AC and clear its presentation")
         changed = extract(ui, "private void OnAnalysisInputChanged(")
         need("ClearResult();" in changed, "shared settings must retire both results")
-        for signature in ("private void OnLoadVoltage(", "private void OnLoadCurrent("):
-            need(ordered(extract(ui, signature), "ClearResult();", "LoadCapture("), "load must retire old work before its dialog: " + signature)
+        for signature, argument in (("private async void OnLoadVoltage(", "true"), ("private async void OnLoadCurrent(", "false")):
+            need("await LoadCaptureAsync(" + argument + ");" in extract(ui, signature), "load event must await its operation: " + signature)
+        load_capture = extract(ui, "private async Task LoadCaptureAsync(")
+        need(ordered(load_capture, "ClearResult();", "dialog.ShowDialog(this)"), "load must retire old work before its dialog")
         render = extract(ui, "private void RenderMetrics(")
         fill = extract(ui, "private void FillHarmonics(")
         need("FillHarmonics(m, limitIndex, thdLimit);" in render and "LimitCombo.SelectedIndex" not in fill and "ThdLimit()" not in fill,

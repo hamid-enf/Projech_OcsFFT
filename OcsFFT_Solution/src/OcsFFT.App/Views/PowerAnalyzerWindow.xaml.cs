@@ -36,8 +36,9 @@ namespace Enf.OcsFFT.App.Views
         // retired job is disposed by its own continuation, never by Cancel.
         private CancellationTokenSource _switchingJob;
         private CancellationTokenSource _analysisJob;
-        // AC spectra and manual switching integration share this one-worker
-        // gate per window. Cancellation is cooperative, not a latency bound.
+        private CancellationTokenSource _loadJob;
+        // Capture loading, AC spectra and manual switching integration share
+        // one worker per window. This is not a global RAM or latency bound.
         private readonly SemaphoreSlim _powerWorkGate = new SemaphoreSlim(1, 1);
         private bool _switchingClosed;
 
@@ -50,53 +51,116 @@ namespace Enf.OcsFFT.App.Views
 
         // ---- loading ------------------------------------------------------
 
-        private void OnLoadVoltage(object sender, RoutedEventArgs e)
+        private async void OnLoadVoltage(object sender, RoutedEventArgs e)
         {
-            ClearResult();
-            CaptureData capture = LoadCapture("Load the VOLTAGE channel");
-            if (capture == null) return;
-            _voltageCapture = capture;
-            AssumeAlignedCheck.IsChecked = false;
-            SetStatus("V loaded — " + capture.Samples.Length.ToString("N0", CultureInfo.InvariantCulture)
-                + " samples @ " + FormatValue(capture.SampleRateHz, "Hz")
-                + ". Capture alignment and units are not verified.", WarnBrush);
+            await LoadCaptureAsync(true);
         }
 
-        private void OnLoadCurrent(object sender, RoutedEventArgs e)
+        private async void OnLoadCurrent(object sender, RoutedEventArgs e)
         {
-            ClearResult();
-            CaptureData capture = LoadCapture("Load the CURRENT channel");
-            if (capture == null) return;
-            _currentCapture = capture;
-            AssumeAlignedCheck.IsChecked = false;
-            SetStatus("I file loaded — " + capture.Samples.Length.ToString("N0", CultureInfo.InvariantCulture)
-                + " samples @ " + FormatValue(capture.SampleRateHz, "Hz")
-                + ". The current shunt setting is applied at Analyze; alignment and units are not verified.", WarnBrush);
+            await LoadCaptureAsync(false);
         }
 
-        private CaptureData LoadCapture(string title)
+        // The dialog and publication stay on the window's UI context. The
+        // path is captured before background I/O; a retired job may finish
+        // later but cannot replace inputs, results or the current message.
+        private async Task LoadCaptureAsync(bool voltage)
         {
-            var dialog = new Microsoft.Win32.OpenFileDialog
-            {
-                Title = title,
-                Filter = "ENF capture (*.enfcap)|*.enfcap|All files (*.*)|*.*"
-            };
-            if (dialog.ShowDialog(this) != true)
-            {
-                SetStatus("Load canceled — prior inputs remain; the prior result was cleared.", WarnBrush);
-                return null;
-            }
+            if (_switchingClosed) return;
+            RetireLoadJob();
+            ClearResult();
+            CancellationTokenSource job = null;
             try
             {
-                CaptureData capture = CaptureFile.Load(dialog.FileName);
-                PowerCaptureGuard.ValidateCapture(capture);
-                return capture;
+                job = new CancellationTokenSource();
+                _loadJob = job;
+                var dialog = new Microsoft.Win32.OpenFileDialog
+                {
+                    Title = voltage ? "Load the VOLTAGE channel" : "Load the CURRENT channel",
+                    Filter = "ENF capture (*.enfcap)|*.enfcap|All files (*.*)|*.*"
+                };
+                bool? accepted = dialog.ShowDialog(this);
+                if (_switchingClosed || !object.ReferenceEquals(_loadJob, job)) return;
+                if (accepted != true)
+                {
+                    ClearResult();
+                    SetStatus("Load canceled — prior inputs remain; the prior result was cleared.", WarnBrush);
+                    return;
+                }
+                string path = dialog.FileName;
+                CancellationToken token = job.Token;
+                SetStatus(voltage ? "Loading voltage in the background…" : "Loading current in the background…", WarnBrush);
+                CaptureData capture = await Task.Run(delegate
+                {
+                    _powerWorkGate.Wait(token);
+                    try
+                    {
+                        token.ThrowIfCancellationRequested();
+                        return ReadPowerCapture(path, token);
+                    }
+                    finally { _powerWorkGate.Release(); }
+                }, token);
+                if (_switchingClosed || !object.ReferenceEquals(_loadJob, job)) return;
+                ClearResult();
+                AssumeAlignedCheck.IsChecked = false;
+                if (voltage) _voltageCapture = capture; else _currentCapture = capture;
+                SetStatus(voltage
+                    ? "V loaded — " + capture.Samples.Length.ToString("N0", CultureInfo.InvariantCulture)
+                        + " samples @ " + FormatValue(capture.SampleRateHz, "Hz")
+                        + ". Capture alignment and units are not verified."
+                    : "I file loaded — " + capture.Samples.Length.ToString("N0", CultureInfo.InvariantCulture)
+                        + " samples @ " + FormatValue(capture.SampleRateHz, "Hz")
+                        + ". The current shunt setting is applied at Analyze; alignment and units are not verified.", WarnBrush);
+            }
+            catch (OperationCanceledException)
+            {
+                if (!_switchingClosed && job != null && object.ReferenceEquals(_loadJob, job))
+                {
+                    ClearResult();
+                    SetStatus("Load canceled — prior inputs remain; the prior result was cleared.", WarnBrush);
+                }
             }
             catch (Exception ex)
             {
+                if (_switchingClosed || (job != null && !object.ReferenceEquals(_loadJob, job))) return;
+                ClearResult();
                 SetStatus("Cannot load — " + ex.Message + " Prior inputs remain; the prior result was cleared.", FailBrush);
-                return null;
             }
+            finally
+            {
+                if (job != null)
+                {
+                    if (object.ReferenceEquals(_loadJob, job)) _loadJob = null;
+                    job.Dispose();
+                }
+            }
+        }
+
+        // The same stream validates the header, full payload and checksum;
+        // ledger validation is not internally cancellable, so check after it.
+        private static CaptureData ReadPowerCapture(string path, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            CaptureData capture = CaptureFile.LoadBounded(path, CaptureFile.MaxSamples, token);
+            token.ThrowIfCancellationRequested();
+            PowerCaptureGuard.ValidateCapture(capture);
+            token.ThrowIfCancellationRequested();
+            return capture;
+        }
+
+        private void OnCancelLoad(object sender, RoutedEventArgs e)
+        {
+            if (_switchingClosed || _loadJob == null) return;
+            RetireLoadJob();
+            ClearResult();
+            SetStatus("Load canceled — prior inputs remain; the prior result was cleared.", WarnBrush);
+        }
+
+        private void RetireLoadJob()
+        {
+            CancellationTokenSource retired = _loadJob;
+            _loadJob = null;
+            if (retired != null) retired.Cancel();
         }
 
         // ---- analysis -----------------------------------------------------
@@ -112,6 +176,11 @@ namespace Enf.OcsFFT.App.Views
         private async Task AnalyzeAcAsync()
         {
             if (_switchingClosed) return;
+            if (_loadJob != null)
+            {
+                SetStatus("Wait for the file load or cancel it before AC analysis.", WarnBrush);
+                return;
+            }
             ClearResult();
             CaptureData voltage = _voltageCapture, current = _currentCapture;
             if (voltage == null || current == null)
@@ -210,6 +279,12 @@ namespace Enf.OcsFFT.App.Views
         private async Task AnalyzeSwitchingAsync()
         {
             if (_switchingClosed) return;
+            if (_loadJob != null)
+            {
+                SwitchingResultText.Text = "Wait for the file load or cancel it before integrating windows.";
+                SwitchingResultText.Foreground = WarnBrush;
+                return;
+            }
             ClearSwitchingResult();
             CaptureData voltage = _voltageCapture, current = _currentCapture;
             if (voltage == null || current == null)
@@ -300,6 +375,7 @@ namespace Enf.OcsFFT.App.Views
         private void OnPowerAnalyzerClosed(object sender, EventArgs e)
         {
             _switchingClosed = true;
+            RetireLoadJob();
             RetireAnalysisJob();
             RetireSwitchingJob();
         }

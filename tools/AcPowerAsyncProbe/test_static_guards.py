@@ -75,7 +75,7 @@ def main():
         ("shared inputs clear AC", "ui", "ClearAnalysisResult();", "SkipAcClear();", "private void ClearResult(", False),
         ("AC clearing retires", "ui", "RetireAnalysisJob();", "SkipRetire();", "private void ClearAnalysisResult(", False),
         ("settings clear", "ui", "ClearResult();", "SkipClear();", "private void OnAnalysisInputChanged(", False),
-        ("load clear", "ui", "ClearResult();", "SkipClear();", "private void OnLoadCurrent(", False),
+        ("load clear", "ui", "RetireLoadJob();\n            ClearResult();", "RetireLoadJob();\n            SkipClear();", "private async Task LoadCaptureAsync(", False),
         ("render uses captured settings", "ui", "FillHarmonics(m, limitIndex, thdLimit);", "FillHarmonics(m, 0, 0);", "private void RenderMetrics(", False),
         ("cancel XAML", "xaml", 'Click="OnCancelAnalysis"', 'Click="Missing"', None, False),
         ("fixture consistency", "fixture", "_powerWorkGate.Wait(cancellationToken);", "_powerWorkGate.Wait();", analyze, False),

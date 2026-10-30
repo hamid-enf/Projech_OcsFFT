@@ -61,7 +61,7 @@ def main():
         ("premature dispose", "ui", "retired.Cancel();", "retired.Cancel(); retired.Dispose();", retire, False),
         ("close retirement", "ui", "RetireSwitchingJob();", "IgnoreRetirement();", close, False),
         ("input retirement", "ui", "ClearSwitchingResult();", "IgnoreClear();", "private void OnSwitchingInputChanged(", False),
-        ("load retirement", "ui", "ClearResult();", "IgnoreClear();", "private void OnLoadCurrent(", False),
+        ("load retirement", "ui", "RetireLoadJob();\n            ClearResult();", "RetireLoadJob();\n            IgnoreClear();", "private async Task LoadCaptureAsync(", False),
         ("cancel button", "xaml", 'Click="OnCancelSwitching"', 'Click="Missing"', None, False),
         ("runner minimum", "runner", "int[] minima = { 0, 13, 15, 8, 9, 8, 9, 4, 8 }", "int[] minima = { 0, 0, 0, 0, 0, 0, 0, 0, 0 }", None, False),
         ("runner core dispatch", "runner", "Checkpoints(out errors)", "Missing(out errors)", None, False),

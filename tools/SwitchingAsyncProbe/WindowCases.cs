@@ -266,19 +266,20 @@ internal static partial class PowerWindowChecks
                 h._switchingWorkerOverride = delegate(CaptureData v, CaptureData i, string shunt, bool aligned,
                     SwitchingSampleWindow on, SwitchingSampleWindow off, double frequency, CancellationToken token)
                 { seen = token; entered.Set(); Wait(release, "A6 load release"); return Compute(v, i, shunt, aligned, on, off, frequency); };
-                Task task = null; bool canceled = false; string status = null;
+                Task task = null, load = null; bool canceled = false;
                 try
                 {
                     task = h.AnalyzeSwitchingAsync(); Wait(entered, "A6 load worker did not start");
-                    if (mode == 0) { Microsoft.Win32.OpenFileDialog.NextResult = false; h.OnLoadCurrent(null, null); }
-                    else h.LoadCurrent(mode == 1 ? corrupt : valid);
-                    canceled = seen.IsCancellationRequested; status = h.StatusText.Text;
+                    if (mode == 0) { Microsoft.Win32.OpenFileDialog.NextResult = false; load = h.LoadCaptureAsync(false); }
+                    else load = h.LoadCurrentTask(mode == 1 ? corrupt : valid);
+                    canceled = seen.IsCancellationRequested;
                 }
                 finally { release.Set(); }
-                pump.Finish(task);
+                pump.Finish(task, load);
                 string label = mode == 0 ? "canceled dialog" : mode == 1 ? "invalid file" : "new file";
+                string expected = mode == 0 ? "Load canceled" : mode == 1 ? "Cannot load" : "I file loaded";
                 Check(canceled && Has(h.SwitchingResultText.Text, "No current"), "A6 " + label + " retires old worker and suppresses output");
-                Check(h.StatusText.Text == status && (mode == 2 ? !object.ReferenceEquals(h._currentCapture, prior) : object.ReferenceEquals(h._currentCapture, prior)),
+                Check(Has(h.StatusText.Text, expected) && (mode == 2 ? !object.ReferenceEquals(h._currentCapture, prior) : object.ReferenceEquals(h._currentCapture, prior)),
                     "A6 " + label + " retains the appropriate input and status");
             }
             {

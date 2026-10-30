@@ -18,7 +18,16 @@ namespace Microsoft.Win32
         public string Title, Filter, FileName;
         public static string NextPath;
         public static bool? NextResult = true;
-        public bool? ShowDialog(object owner) { FileName = NextPath; return NextResult; }
+        public static Action DuringShow;
+        public bool? ShowDialog(object owner)
+        {
+            FakeUiThread.Check();
+            string path = NextPath; bool? result = NextResult;
+            Action during = DuringShow;
+            if (during != null) during();
+            FileName = path;
+            return result;
+        }
     }
 }
 internal class RoutedEventArgs { }
@@ -92,7 +101,7 @@ internal static partial class PowerWindowChecks
         private CaptureData _voltageCapture, _currentCapture;
         private PowerMetrics _metrics;
         private bool _viewReady = true;
-        private CancellationTokenSource _switchingJob, _analysisJob;
+        private CancellationTokenSource _switchingJob, _analysisJob, _loadJob;
         private readonly SemaphoreSlim _powerWorkGate = new SemaphoreSlim(1, 1);
         private bool _switchingClosed;
         // Test-only injected worker; null exercises the actual Core call.
@@ -105,6 +114,9 @@ internal static partial class PowerWindowChecks
             string shunt, bool aligned, int maxOrder, CancellationToken token);
         private AcWorkerOverride _acWorkerOverride;
         private Action<CancellationToken> _beforeAcWait;
+        private delegate CaptureData LoadWorkerOverride(string path, CancellationToken token);
+        private LoadWorkerOverride _loadWorkerOverride;
+        private Action<CancellationToken> _beforeLoadWait;
         private static readonly SolidColorBrush WarnBrush = new SolidColorBrush(),
             PassBrush = new SolidColorBrush(), FailBrush = new SolidColorBrush();
         private readonly FakeBox ShuntBox = new FakeBox(), ThdLimitBox = new FakeBox(),
@@ -130,6 +142,9 @@ internal static partial class PowerWindowChecks
             RoutedEventHandler checkHandler = OnAnalysisInputChanged;
             RoutedEventHandler switchingAction = OnSwitchingAnalyze, cancelAction = OnCancelSwitching;
             RoutedEventHandler analysisAction = OnAnalyze, cancelAnalysisAction = OnCancelAnalysis;
+            RoutedEventHandler loadV = OnLoadVoltage, loadI = OnLoadCurrent, cancelLoad = OnCancelLoad;
+            if (loadV == null || loadI == null || cancelLoad == null)
+                throw new InvalidOperationException("Synthetic load actions did not bind.");
             if (analysisAction == null || cancelAnalysisAction == null)
                 throw new InvalidOperationException("Synthetic AC actions did not bind.");
             if (switchingAction == null || cancelAction == null)
@@ -151,51 +166,110 @@ internal static partial class PowerWindowChecks
             if (drawThrows) throw new InvalidOperationException("synthetic drawing failure");
             PhasorCanvas.Children.Add(new object()); PhasorCaption.Text = "synthetic phasor";
         }
-private void OnLoadVoltage(object sender, RoutedEventArgs e)
+private async void OnLoadVoltage(object sender, RoutedEventArgs e)
         {
-            ClearResult();
-            CaptureData capture = LoadCapture("Load the VOLTAGE channel");
-            if (capture == null) return;
-            _voltageCapture = capture;
-            AssumeAlignedCheck.IsChecked = false;
-            SetStatus("V loaded — " + capture.Samples.Length.ToString("N0", CultureInfo.InvariantCulture)
-                + " samples @ " + FormatValue(capture.SampleRateHz, "Hz")
-                + ". Capture alignment and units are not verified.", WarnBrush);
+            await LoadCaptureAsync(true);
         }
-private void OnLoadCurrent(object sender, RoutedEventArgs e)
+private async void OnLoadCurrent(object sender, RoutedEventArgs e)
         {
-            ClearResult();
-            CaptureData capture = LoadCapture("Load the CURRENT channel");
-            if (capture == null) return;
-            _currentCapture = capture;
-            AssumeAlignedCheck.IsChecked = false;
-            SetStatus("I file loaded — " + capture.Samples.Length.ToString("N0", CultureInfo.InvariantCulture)
-                + " samples @ " + FormatValue(capture.SampleRateHz, "Hz")
-                + ". The current shunt setting is applied at Analyze; alignment and units are not verified.", WarnBrush);
+            await LoadCaptureAsync(false);
         }
-private CaptureData LoadCapture(string title)
+private async Task LoadCaptureAsync(bool voltage)
         {
-            var dialog = new Microsoft.Win32.OpenFileDialog
-            {
-                Title = title,
-                Filter = "ENF capture (*.enfcap)|*.enfcap|All files (*.*)|*.*"
-            };
-            if (dialog.ShowDialog(this) != true)
-            {
-                SetStatus("Load canceled — prior inputs remain; the prior result was cleared.", WarnBrush);
-                return null;
-            }
+            if (_switchingClosed) return;
+            RetireLoadJob();
+            ClearResult();
+            CancellationTokenSource job = null;
             try
             {
-                CaptureData capture = CaptureFile.Load(dialog.FileName);
-                PowerCaptureGuard.ValidateCapture(capture);
-                return capture;
+                job = new CancellationTokenSource();
+                _loadJob = job;
+                var dialog = new Microsoft.Win32.OpenFileDialog
+                {
+                    Title = voltage ? "Load the VOLTAGE channel" : "Load the CURRENT channel",
+                    Filter = "ENF capture (*.enfcap)|*.enfcap|All files (*.*)|*.*"
+                };
+                bool? accepted = dialog.ShowDialog(this);
+                if (_switchingClosed || !object.ReferenceEquals(_loadJob, job)) return;
+                if (accepted != true)
+                {
+                    ClearResult();
+                    SetStatus("Load canceled — prior inputs remain; the prior result was cleared.", WarnBrush);
+                    return;
+                }
+                string path = dialog.FileName;
+                CancellationToken token = job.Token;
+                SetStatus(voltage ? "Loading voltage in the background…" : "Loading current in the background…", WarnBrush);
+                CaptureData capture = await Task.Run(delegate
+                {
+                    Action<CancellationToken> beforeLoadWait = _beforeLoadWait;
+                    if (beforeLoadWait != null) beforeLoadWait(token);
+                    _powerWorkGate.Wait(token);
+                    try
+                    {
+                        LoadWorkerOverride loadProbe = _loadWorkerOverride;
+                        if (loadProbe != null) return loadProbe(path, token);
+                        token.ThrowIfCancellationRequested();
+                        return ReadPowerCapture(path, token);
+                    }
+                    finally { _powerWorkGate.Release(); }
+                }, token);
+                if (_switchingClosed || !object.ReferenceEquals(_loadJob, job)) return;
+                ClearResult();
+                AssumeAlignedCheck.IsChecked = false;
+                if (voltage) _voltageCapture = capture; else _currentCapture = capture;
+                SetStatus(voltage
+                    ? "V loaded — " + capture.Samples.Length.ToString("N0", CultureInfo.InvariantCulture)
+                        + " samples @ " + FormatValue(capture.SampleRateHz, "Hz")
+                        + ". Capture alignment and units are not verified."
+                    : "I file loaded — " + capture.Samples.Length.ToString("N0", CultureInfo.InvariantCulture)
+                        + " samples @ " + FormatValue(capture.SampleRateHz, "Hz")
+                        + ". The current shunt setting is applied at Analyze; alignment and units are not verified.", WarnBrush);
+            }
+            catch (OperationCanceledException)
+            {
+                if (!_switchingClosed && job != null && object.ReferenceEquals(_loadJob, job))
+                {
+                    ClearResult();
+                    SetStatus("Load canceled — prior inputs remain; the prior result was cleared.", WarnBrush);
+                }
             }
             catch (Exception ex)
             {
+                if (_switchingClosed || (job != null && !object.ReferenceEquals(_loadJob, job))) return;
+                ClearResult();
                 SetStatus("Cannot load — " + ex.Message + " Prior inputs remain; the prior result was cleared.", FailBrush);
-                return null;
             }
+            finally
+            {
+                if (job != null)
+                {
+                    if (object.ReferenceEquals(_loadJob, job)) _loadJob = null;
+                    job.Dispose();
+                }
+            }
+        }
+private static CaptureData ReadPowerCapture(string path, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            CaptureData capture = CaptureFile.LoadBounded(path, CaptureFile.MaxSamples, token);
+            token.ThrowIfCancellationRequested();
+            PowerCaptureGuard.ValidateCapture(capture);
+            token.ThrowIfCancellationRequested();
+            return capture;
+        }
+private void OnCancelLoad(object sender, RoutedEventArgs e)
+        {
+            if (_switchingClosed || _loadJob == null) return;
+            RetireLoadJob();
+            ClearResult();
+            SetStatus("Load canceled — prior inputs remain; the prior result was cleared.", WarnBrush);
+        }
+private void RetireLoadJob()
+        {
+            CancellationTokenSource retired = _loadJob;
+            _loadJob = null;
+            if (retired != null) retired.Cancel();
         }
 private async void OnAnalyze(object sender, RoutedEventArgs e)
         {
@@ -204,6 +278,11 @@ private async void OnAnalyze(object sender, RoutedEventArgs e)
 private async Task AnalyzeAcAsync()
         {
             if (_switchingClosed) return;
+            if (_loadJob != null)
+            {
+                SetStatus("Wait for the file load or cancel it before AC analysis.", WarnBrush);
+                return;
+            }
             ClearResult();
             CaptureData voltage = _voltageCapture, current = _currentCapture;
             if (voltage == null || current == null)
@@ -300,6 +379,12 @@ private async void OnSwitchingAnalyze(object sender, RoutedEventArgs e)
 private async Task AnalyzeSwitchingAsync()
         {
             if (_switchingClosed) return;
+            if (_loadJob != null)
+            {
+                SwitchingResultText.Text = "Wait for the file load or cancel it before integrating windows.";
+                SwitchingResultText.Foreground = WarnBrush;
+                return;
+            }
             ClearSwitchingResult();
             CaptureData voltage = _voltageCapture, current = _currentCapture;
             if (voltage == null || current == null)
@@ -393,6 +478,7 @@ private void OnCancelSwitching(object sender, RoutedEventArgs e)
 private void OnPowerAnalyzerClosed(object sender, EventArgs e)
         {
             _switchingClosed = true;
+            RetireLoadJob();
             RetireAnalysisJob();
             RetireSwitchingJob();
         }
@@ -626,16 +712,18 @@ private sealed class HarmonicRow
             public string Verdict { get; set; }
         }
         private static bool Near(double a, double b) { return Math.Abs(a - b) < 1e-9; }
-        private void LoadVoltage(string path)
+        private Task LoadVoltageTask(string path)
         {
             Microsoft.Win32.OpenFileDialog.NextResult = true;
-            Microsoft.Win32.OpenFileDialog.NextPath = path; OnLoadVoltage(null, null);
+            Microsoft.Win32.OpenFileDialog.NextPath = path; return LoadCaptureAsync(true);
         }
-        private void LoadCurrent(string path)
+        private Task LoadCurrentTask(string path)
         {
             Microsoft.Win32.OpenFileDialog.NextResult = true;
-            Microsoft.Win32.OpenFileDialog.NextPath = path; OnLoadCurrent(null, null);
+            Microsoft.Win32.OpenFileDialog.NextPath = path; return LoadCaptureAsync(false);
         }
+        private void LoadVoltage(string path) { LoadVoltageTask(path).GetAwaiter().GetResult(); }
+        private void LoadCurrent(string path) { LoadCurrentTask(path).GetAwaiter().GetResult(); }
         private void Analyze() { AnalyzeAcAsync().GetAwaiter().GetResult(); }
         public static void Exercise(string scratch)
         {

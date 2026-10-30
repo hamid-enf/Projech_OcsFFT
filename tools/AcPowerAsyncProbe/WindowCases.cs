@@ -189,24 +189,25 @@ internal static partial class PowerWindowChecks
                 var entered = new ManualResetEventSlim(); var release = new ManualResetEventSlim(); CancellationToken seen = CancellationToken.None;
                 h._acWorkerOverride = delegate(CaptureData v, CaptureData i, string shunt, bool aligned, int maxOrder, CancellationToken token)
                 { seen = token; entered.Set(); Wait(release,"AC A6 load release"); return AcCompute(v,i,shunt,aligned,maxOrder); };
-                Task task = null; bool canceled = false; string status = null;
+                Task task = null, load = null; bool canceled = false;
                 try
                 {
                     task = h.AnalyzeAcAsync(); Wait(entered,"AC A6 worker did not start");
                     if (mode == 0)
                     {
                         Microsoft.Win32.OpenFileDialog.NextResult = false;
-                        if (side == 0) h.OnLoadVoltage(null,null); else h.OnLoadCurrent(null,null);
+                        load = h.LoadCaptureAsync(side == 0);
                     }
-                    else if (side == 0) h.LoadVoltage(mode == 1 ? corrupt : valid);
-                    else h.LoadCurrent(mode == 1 ? corrupt : valid);
-                    canceled = seen.IsCancellationRequested; status = h.StatusText.Text;
+                    else if (side == 0) load = h.LoadVoltageTask(mode == 1 ? corrupt : valid);
+                    else load = h.LoadCurrentTask(mode == 1 ? corrupt : valid);
+                    canceled = seen.IsCancellationRequested;
                 }
                 finally { release.Set(); }
-                pump.Finish(task);
+                pump.Finish(task,load);
                 CaptureData now = side == 0 ? h._voltageCapture : h._currentCapture;
                 string label = (side == 0 ? "V " : "I ") + (mode == 0 ? "dialog cancel" : mode == 1 ? "bad file" : "new file");
-                Check(canceled && h._metrics == null && h.PValue.Text == "—" && h.StatusText.Text == status,
+                string expected = mode == 0 ? "Load canceled" : mode == 1 ? "Cannot load" : side == 0 ? "V loaded" : "I file loaded";
+                Check(canceled && h._metrics == null && h.PValue.Text == "—" && Has(h.StatusText.Text,expected),
                     "A6 " + label + " retires old work and suppresses its result");
                 Check(mode == 2 ? !object.ReferenceEquals(prior,now) && h.AssumeAlignedCheck.IsChecked == false : object.ReferenceEquals(prior,now),
                     "A6 " + label + " preserves/replaces inputs and acknowledgement correctly");

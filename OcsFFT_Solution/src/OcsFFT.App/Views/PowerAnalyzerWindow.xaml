@@ -25,6 +25,8 @@
                 <Button Content="Load I…" MinWidth="104" MinHeight="26" HorizontalAlignment="Left" Margin="0,6,0,0" Click="OnLoadCurrent"
                         ToolTip="The CURRENT channel capture (.enfcap). With a shunt set, volts convert to amps first (V / ohms)." />
             </StackPanel>
+            <Button Content="Cancel load" MinWidth="84" MinHeight="26" Margin="8,0,0,0" VerticalAlignment="Center" Click="OnCancelLoad"
+                    ToolTip="Cancel the current capture load; a blocked read may take time to stop." />
             <TextBlock Text="shunt (ohms, blank = already amps):" VerticalAlignment="Center"
                        Margin="14,0,6,0" FontSize="11" Foreground="{DynamicResource Brush.TextDim}" />
             <TextBox x:Name="ShuntBox" MinWidth="60" VerticalAlignment="Center" TextChanged="OnAnalysisInputChanged" />

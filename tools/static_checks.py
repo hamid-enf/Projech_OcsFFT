@@ -43531,14 +43531,20 @@ def check_ac_power_file_assumptions_and_coverage():
             problems.append("both fixed and derived current-limit tables must exclude unmeasured harmonics")
         if "!HasFundamentalCurrent(metrics) || !HasMeasuredOvertones(metrics)" not in compliance:
             problems.append("THD needs a usable fundamental and at least one measured overtone")
-        for method, target in (("private void OnLoadVoltage(", "_voltageCapture = capture;"),
-                               ("private void OnLoadCurrent(", "_currentCapture = capture;")):
-            body = extract(window, method)
-            if not ordered(body, "ClearResult();", "LoadCapture(", target, "AssumeAlignedCheck.IsChecked = false;"):
-                problems.append("a replacement must clear old output and withdraw alignment acknowledgement: " + method)
-        load_capture = extract(window, "private CaptureData LoadCapture(")
-        if not ordered(load_capture, "CaptureFile.Load(dialog.FileName)", "PowerCaptureGuard.ValidateCapture(capture)", "return capture;"):
-            problems.append("file loader must validate metadata after checksum-verifying load")
+        for method, argument in (("private async void OnLoadVoltage(", "true"),
+                                 ("private async void OnLoadCurrent(", "false")):
+            if "await LoadCaptureAsync(" + argument + ");" not in extract(window, method):
+                problems.append("load event must await its matching capture operation: " + method)
+        load_capture = extract(window, "private async Task LoadCaptureAsync(")
+        before_worker, separator, after_worker = load_capture.partition("await Task.Run(delegate")
+        if not separator or not ordered(before_worker, "RetireLoadJob();", "ClearResult();", "dialog.ShowDialog(this)") or not ordered(
+                after_worker, "ReadPowerCapture(path, token)",
+                "if (_switchingClosed || !object.ReferenceEquals(_loadJob, job)) return;",
+                "ClearResult();", "AssumeAlignedCheck.IsChecked = false;", "_voltageCapture = capture;", "_currentCapture = capture;"):
+            problems.append("a replacement must clear old output, reject stale publication and withdraw alignment acknowledgement")
+        read_capture = extract(window, "private static CaptureData ReadPowerCapture(")
+        if not ordered(read_capture, "CaptureFile.LoadBounded(path, CaptureFile.MaxSamples, token)", "PowerCaptureGuard.ValidateCapture(capture)", "return capture;"):
+            problems.append("file loader must validate metadata after checksum-verifying bounded load")
         wrapper = extract(window, "private async void OnAnalyze(")
         if "await AnalyzeAcAsync();" not in wrapper:
             problems.append("AC event must await the captured-context analysis")
@@ -43964,6 +43970,37 @@ def check_ac_background_guard_probes():
 
 
 CHECKS.append(("AC power background structural regression probes", check_ac_background_guard_probes))
+
+
+def check_power_load_async_safety_and_coverage():
+    """Selected load lifecycle wiring only; not WPF, I/O latency or RAM proof."""
+    import importlib.util
+    path = os.path.join(ROOT, "tools", "PowerLoadAsyncProbe", "check_contract.py")
+    try:
+        spec = importlib.util.spec_from_file_location("power_load_async_contract", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.check(module.read_sources())
+    except Exception as ex:
+        return ["power load async static check failed: %r" % ex]
+
+
+CHECKS.append(("Power capture load cancellation, validation and stale-result wiring (static only)",
+               check_power_load_async_safety_and_coverage))
+
+
+def check_power_load_async_guard_probes():
+    probe = os.path.join(ROOT, "tools", "PowerLoadAsyncProbe", "test_static_guards.py")
+    try:
+        result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        return ["power load async guard probes could not run: %s" % ex]
+    if result.returncode != 0 or "POWER LOAD STATIC GUARD PASS: 48/48 (0 invalid)" not in result.stdout:
+        return ["power load async guard probes failed: " + (result.stdout + result.stderr)[-2000:]]
+    return []
+
+
+CHECKS.append(("Power capture load structural regression probes", check_power_load_async_guard_probes))
 
 
 def check_lazy_file_integrity_and_owner_wiring():

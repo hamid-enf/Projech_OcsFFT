@@ -124,8 +124,10 @@ def check(source):
         changed = extract(ui, "private void OnSwitchingInputChanged(")
         need("ClearSwitchingResult();" in changed and "ClearSwitchingResult();" in extract(ui, "private void ClearResult("),
              "both switching and shared input edits must retire work")
-        for handler in ("private void OnLoadVoltage(", "private void OnLoadCurrent("):
-            need(ordered(extract(ui, handler), "ClearResult();", "LoadCapture("), "loads must retire work before dialog: " + handler)
+        for handler, argument in (("private async void OnLoadVoltage(", "true"), ("private async void OnLoadCurrent(", "false")):
+            need("await LoadCaptureAsync(" + argument + ");" in extract(ui, handler), "load event must await its operation: " + handler)
+        load_capture = extract(ui, "private async Task LoadCaptureAsync(")
+        need(ordered(load_capture, "ClearResult();", "dialog.ShowDialog(this)"), "load must retire work before dialog")
         elements = list(ET.fromstring(xaml).iter())
         need(any(e.get("Click") == "OnSwitchingAnalyze" for e in elements)
              and any(e.get("Click") == "OnCancelSwitching" for e in elements), "XAML must wire integrate and cancel")

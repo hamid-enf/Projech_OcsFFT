@@ -76,7 +76,11 @@ namespace Enf.OcsFFT.App.Views
             System.Windows.Controls.TextChangedEventHandler analysis = OnAnalysisInputChanged;
             System.Windows.Controls.TextChangedEventHandler switching = OnSwitchingInputChanged;
             System.Windows.RoutedEventHandler action = OnSwitchingAnalyze;
+            System.Windows.RoutedEventHandler loadV = OnLoadVoltage, loadI = OnLoadCurrent, cancelLoad = OnCancelLoad;
+            System.Windows.RoutedEventHandler analyze = OnAnalyze, cancelAnalysis = OnCancelAnalysis, cancelSwitching = OnCancelSwitching;
             GC.KeepAlive(analysis); GC.KeepAlive(switching); GC.KeepAlive(action);
+            GC.KeepAlive(loadV); GC.KeepAlive(loadI); GC.KeepAlive(cancelLoad);
+            GC.KeepAlive(analyze); GC.KeepAlive(cancelAnalysis); GC.KeepAlive(cancelSwitching);
         }
     }
 }
