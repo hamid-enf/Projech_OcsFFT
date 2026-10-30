@@ -8,8 +8,19 @@ using Enf.OcsFFT.Core.Signals;
 internal static class SnapshotCoherenceChecks
 {
     private static int passed, failed;
+    private static Action afterScratchPrepared, afterScratchTrimmed;
     private static Action<int> afterChannelCopy, afterChannelValidation;
 
+    private static void AfterScratchPrepared()
+    {
+        Action action = afterScratchPrepared;
+        if (action != null) action();
+    }
+    private static void AfterScratchTrimmed()
+    {
+        Action action = afterScratchTrimmed;
+        if (action != null) action();
+    }
     private static void Check(bool ok, string name)
     {
         if (ok) passed++;
@@ -126,9 +137,214 @@ internal static class SnapshotCoherenceChecks
         }
     }
 
+    private static void ExerciseSnapshotOwnership()
+    {
+        double[][] first, second; double rate; string reason;
+        Start();
+        using (ScopeTapHub.Subscribe())
+        {
+            ScopeTapHub.FeedChunk(0, new double[] { 1, 2, 3, 4 }, null);
+            ScopeTapHub.FeedChunk(1, new double[] { 5, 6, 7, 8 }, null);
+            bool okFirst = TrySnapshotScopeTap(4, out first, out rate, out reason);
+            ScopeTapHub.FeedChunk(0, new double[] { 11, 12, 13, 14 }, null);
+            ScopeTapHub.FeedChunk(1, new double[] { 15, 16, 17, 18 }, null);
+            bool okSecond = TrySnapshotScopeTap(4, out second, out rate, out reason);
+            Check(okFirst && okSecond && first.Length == 2 && second.Length == 2
+                && !object.ReferenceEquals(first[0], second[0])
+                && !object.ReferenceEquals(first[1], second[1])
+                && first[0][0] == 1 && first[0][3] == 4 && first[1][0] == 5 && first[1][3] == 8
+                && second[0][0] == 11 && second[1][3] == 18,
+                "published full-length rows stay independent of later snapshots and feeds");
+        }
+        Start();
+        using (ScopeTapHub.Subscribe())
+        {
+            ScopeTapHub.FeedChunk(0, new double[] { 31, 32 }, null);
+            ScopeTapHub.FeedChunk(1, new double[] { 41, 42 }, null);
+            bool okFirst = TrySnapshotScopeTap(32, out first, out rate, out reason);
+            ScopeTapHub.FeedChunk(0, new double[] { 33 }, null);
+            ScopeTapHub.FeedChunk(1, new double[] { 43 }, null);
+            bool okSecond = TrySnapshotScopeTap(32, out second, out rate, out reason);
+            Check(okFirst && okSecond && first[0].Length == 2 && second[0].Length == 3
+                && first[0][0] == 31 && first[0][1] == 32 && first[1][0] == 41
+                && second[0][2] == 33 && second[1][2] == 43,
+                "trimmed output never exposes stale scratch or changes after reuse");
+        }
+        Start();
+        using (ScopeTapHub.Subscribe())
+        {
+            bool empty = TrySnapshotScopeTap(32, out first, out rate, out reason);
+            Check(!empty && first == null && rate == 0 && reason == null,
+                "an empty new run cannot reveal samples retained in scratch");
+            ScopeTapHub.FeedChunk(0, new double[] { 51 }, null);
+            bool one = TrySnapshotScopeTap(32, out first, out rate, out reason);
+            Check(one && first.Length == 1 && first[0].Length == 1 && first[0][0] == 51,
+                "a previously used empty slot cannot invent another channel");
+        }
+
+        // Seed known buffers, throw from an injected hook after the first
+        // copy, then verify that finally released both unpublished buffers.
+        Start();
+        using (ScopeTapHub.Subscribe())
+        {
+            ScopeTapHub.FeedChunk(0, new double[] { 61, 62, 63, 64 }, null);
+            ScopeTapHub.FeedChunk(1, new double[] { 71, 72, 73, 74 }, null);
+            double[] known0 = ScopeTapHub.RentMsoScratch(0, 4);
+            double[] known1 = ScopeTapHub.RentMsoScratch(1, 4);
+            ScopeTapHub.ReturnMsoScratch(0, known0);
+            ScopeTapHub.ReturnMsoScratch(1, known1);
+            afterChannelCopy = delegate(int c) { if (c == 0) throw new InvalidOperationException("fixture copy interruption"); };
+            bool threw = false;
+            first = null; rate = 0; reason = null;
+            try { TrySnapshotScopeTap(4, out first, out rate, out reason); }
+            catch (InvalidOperationException) { threw = true; }
+            finally { afterChannelCopy = null; }
+            double[] returned0 = ScopeTapHub.RentMsoScratch(0, 4);
+            double[] returned1 = ScopeTapHub.RentMsoScratch(1, 4);
+            Check(threw && first == null && rate == 0
+                && object.ReferenceEquals(known0, returned0) && object.ReferenceEquals(known1, returned1),
+                "an interrupted snapshot returns every unexposed lease in finally");
+            ScopeTapHub.ReturnMsoScratch(0, returned0);
+            ScopeTapHub.ReturnMsoScratch(1, returned1);
+        }
+    }
+
+    private static void ExercisePreparationBoundary()
+    {
+        double[][] rows; double rate; string reason; bool ok;
+        Start();
+        IDisposable old = ScopeTapHub.Subscribe(), newer = null;
+        try
+        {
+            ScopeTapHub.FeedChunk(0, new double[] { 81 }, null);
+            ScopeTapHub.FeedChunk(1, new double[] { 91 }, null);
+            afterScratchPrepared = delegate
+            {
+                afterScratchPrepared = null;
+                old.Dispose(); newer = ScopeTapHub.Subscribe();
+                ScopeTapHub.FeedChunk(0, new double[] { 82 }, null);
+                ScopeTapHub.FeedChunk(1, new double[] { 92 }, null);
+            };
+            ok = TrySnapshotScopeTap(1, out rows, out rate, out reason);
+            Check(newer != null && ok && rows[0][0] == 82 && rows[1][0] == 92,
+                "a new subscription completed before copying may return only its fresh labelled data");
+        }
+        finally { afterScratchPrepared = null; old.Dispose(); if (newer != null) newer.Dispose(); }
+
+        Start(); old = ScopeTapHub.Subscribe(); newer = null;
+        try
+        {
+            ScopeTapHub.FeedChunk(0, new double[] { 83 }, null);
+            ScopeTapHub.FeedChunk(1, new double[] { 93 }, null);
+            afterScratchPrepared = delegate { afterScratchPrepared = null; old.Dispose(); newer = ScopeTapHub.Subscribe(); };
+            ok = TrySnapshotScopeTap(1, out rows, out rate, out reason);
+            Check(newer != null && !ok && rows == null && rate == 0 && Has(reason, "provenance"),
+                "an epoch change before copying without fresh feeds cannot reuse stale data");
+        }
+        finally { afterScratchPrepared = null; old.Dispose(); if (newer != null) newer.Dispose(); }
+
+        Start();
+        using (ScopeTapHub.Subscribe())
+        {
+            ScopeTapHub.FeedChunk(0, new double[] { 84 }, null);
+            ScopeTapHub.FeedChunk(1, new double[] { 94 }, null);
+            afterScratchPrepared = delegate { afterScratchPrepared = null; ScopeTapHub.SetStreamRate(2000); };
+            ok = TrySnapshotScopeTap(1, out rows, out rate, out reason);
+            Check(!ok && rows == null && rate == 0 && reason != null,
+                "a header change during scratch preparation cannot publish old-header data");
+        }
+    }
+
+    private static void ExercisePostTrimIdentity()
+    {
+        double[][] rows; double rate; string reason; bool ok;
+        Start();
+        using (ScopeTapHub.Subscribe())
+        {
+            ScopeTapHub.FeedChunk(0, new double[] { 101, 102 }, null);
+            ScopeTapHub.FeedChunk(1, new double[] { 111, 112 }, null);
+            afterScratchTrimmed = delegate { afterScratchTrimmed = null; ScopeTapHub.SetStreamRate(2000); };
+            ok = TrySnapshotScopeTap(32, out rows, out rate, out reason);
+            Check(!ok && rows == null && rate == 0 && Has(reason, "header"),
+                "a header change during trimming is refused before publication");
+        }
+        Start();
+        IDisposable old = ScopeTapHub.Subscribe(), newer = null;
+        try
+        {
+            ScopeTapHub.FeedChunk(0, new double[] { 103, 104 }, null);
+            ScopeTapHub.FeedChunk(1, new double[] { 113, 114 }, null);
+            afterScratchTrimmed = delegate
+            {
+                afterScratchTrimmed = null;
+                old.Dispose(); newer = ScopeTapHub.Subscribe();
+            };
+            ok = TrySnapshotScopeTap(32, out rows, out rate, out reason);
+            Check(newer != null && !ok && rows == null && rate == 0 && Has(reason, "subscription"),
+                "a subscription change during trimming is refused before publication");
+        }
+        finally { afterScratchTrimmed = null; old.Dispose(); if (newer != null) newer.Dispose(); }
+    }
+
+    private static void ExerciseParallelSuccessfulSnapshots()
+    {
+        const int workers = 8, iterations = 200, depth = 32;
+        var results = new double[workers][][];
+        var threads = new Thread[workers];
+        var start = new ManualResetEventSlim(false);
+        int errors = 0;
+        Start();
+        using (ScopeTapHub.Subscribe())
+        {
+            var a = new double[depth]; var b = new double[depth];
+            for (int i = 0; i < depth; i++) { a[i] = 1000 + i; b[i] = 2000 + i; }
+            ScopeTapHub.FeedChunk(0, a, null); ScopeTapHub.FeedChunk(1, b, null);
+            for (int i = 0; i < workers; i++)
+            {
+                int id = i;
+                threads[i] = new Thread(delegate()
+                {
+                    try
+                    {
+                        if (!start.Wait(10000)) throw new TimeoutException("reader start timed out");
+                        for (int n = 0; n < iterations; n++)
+                        {
+                            double[][] rows; double rate; string reason;
+                            if (!TrySnapshotScopeTap(depth, out rows, out rate, out reason)
+                                || rows == null || rows.Length != 2 || rows[0].Length != depth
+                                || rows[0][0] != 1000 || rows[0][depth - 1] != 1031
+                                || rows[1][0] != 2000 || rows[1][depth - 1] != 2031)
+                            { Interlocked.Increment(ref errors); break; }
+                            if (n == 0) results[id] = rows;
+                        }
+                    }
+                    catch (Exception) { Interlocked.Increment(ref errors); }
+                });
+                threads[i].IsBackground = true;
+                threads[i].Start();
+            }
+            start.Set();
+            bool joined = true;
+            foreach (Thread thread in threads) if (!thread.Join(10000)) joined = false;
+            var seen = new System.Collections.Generic.HashSet<double[]>();
+            bool stable = true;
+            foreach (double[][] rows in results)
+            {
+                if (rows == null || rows.Length != 2) { stable = false; continue; }
+                seen.Add(rows[0]); seen.Add(rows[1]);
+                if (rows[0][0] != 1000 || rows[1][depth - 1] != 2031) stable = false;
+            }
+            Check(joined && errors == 0 && stable && seen.Count == workers * 2,
+                "1600 parallel stable snapshots return distinct, permanently owned rows");
+            if (joined) start.Dispose();
+        }
+    }
+
     public static int Run(out int failures)
     {
         passed = failed = 0;
+        afterScratchPrepared = null;
+        afterScratchTrimmed = null;
         afterChannelCopy = null;
         afterChannelValidation = null;
         double[][] rows; double rate; string reason; bool ok;
@@ -461,10 +677,16 @@ internal static class SnapshotCoherenceChecks
                 Check(!ok && rows == null && Has(reason, "header"),
                     "a header change after the last channel is still refused");
             }
+            ExerciseSnapshotOwnership();
+            ExercisePreparationBoundary();
+            ExercisePostTrimIdentity();
+            ExerciseParallelSuccessfulSnapshots();
             ExerciseThreadedInterleavings();
         }
         finally
         {
+            afterScratchPrepared = null;
+            afterScratchTrimmed = null;
             afterChannelCopy = null;
             afterChannelValidation = null;
             ScopeTapHub.RunStopped();

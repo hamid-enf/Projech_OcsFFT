@@ -2509,39 +2509,100 @@ namespace Enf.OcsFFT.App.Views
             // SnapshotLatest cannot return more than one ring's capacity.
             // Do not allocate millions of doubles per channel to ask for it.
             int snapshotCapacity = Math.Min(maxSamples, ScopeTapChannel.RingCapacity);
-            long firstEnd = -1;
-            bool differentEnds = false;
-            long subscriptionEpoch = ScopeTapHub.MsoSubscriptionEpoch;
-            var snapshotVersions = new long[chLimit];
-            bool triggered = string.Equals(header.Mode, "triggered", StringComparison.Ordinal);
-            object firstWindowId = null;
-            for (int c = 0; c < chLimit; c++)
+            var buffers = new double[chLimit][];
+            var counts = new int[chLimit];
+            bool published = false;
+            try
             {
-                var buf = new double[snapshotCapacity];
-                long endWritten;
-                bool identityMismatch;
-                object windowId;
-                int got = ScopeTapHub.Channels[c].SnapshotLatestForMso(buf, header,
-                    out endWritten, out identityMismatch, out windowId, out snapshotVersions[c]);
-                if (identityMismatch)
+                // Take any discarded scratch before copying starts. Missing
+                // buffers are allocated just before their own channel copy:
+                // batching new large arrays worsened stable-full GC in tests.
+                for (int i = 0; i < chLimit; i++)
+                    buffers[i] = ScopeTapHub.TryTakeMsoScratch(i, snapshotCapacity);
+                long firstEnd = -1;
+                bool differentEnds = false;
+                long subscriptionEpoch = ScopeTapHub.MsoSubscriptionEpoch;
+                var snapshotVersions = new long[chLimit];
+                bool triggered = string.Equals(header.Mode, "triggered", StringComparison.Ordinal);
+                object firstWindowId = null;
+                for (int c = 0; c < chLimit; c++)
                 {
-                    refusal = "Scope Tap run or observed feed provenance changed or was unverified; wait for a consistent new capture.";
+                    var buf = buffers[c];
+                    if (buf == null)
+                    {
+                        buf = ScopeTapHub.RentMsoScratch(c, snapshotCapacity);
+                        buffers[c] = buf;
+                    }
+                    long endWritten;
+                    bool identityMismatch;
+                    object windowId;
+                    int got = ScopeTapHub.Channels[c].SnapshotLatestForMso(buf, header,
+                        out endWritten, out identityMismatch, out windowId, out snapshotVersions[c]);
+                    if (identityMismatch)
+                    {
+                        refusal = "Scope Tap run or observed feed provenance changed or was unverified; wait for a consistent new capture.";
+                        return false;
+                    }
+                    if (got > 0)
+                    {
+                        if (triggered)
+                        {
+                            if (windowId == null || (firstWindowId != null
+                                && !object.ReferenceEquals(firstWindowId, windowId)))
+                            {
+                                refusal = "Scope Tap channels belong to different triggered windows; wait and retry.";
+                                return false;
+                            }
+                            firstWindowId = windowId;
+                        }
+                        if (firstEnd < 0) firstEnd = endWritten;
+                        else if (endWritten != firstEnd) differentEnds = true;
+                        counts[c] = got;
+                    }
+                }
+                // Every header update creates a new immutable object. A change
+                // while copying channels is refused, even if each copy was safe.
+                if (!object.ReferenceEquals(header, ScopeTapHub.Current))
+                {
+                    refusal = "Scope Tap header changed during snapshot; wait and retry.";
                     return false;
                 }
-                if (got > 0)
+                if (subscriptionEpoch != ScopeTapHub.MsoSubscriptionEpoch)
                 {
-                    if (triggered)
+                    refusal = "Scope Tap subscription changed during snapshot; wait and retry.";
+                    return false;
+                }
+                // Each channel is locked separately. Revalidate every slot,
+                // including empty ones, after all copies: this establishes a
+                // common instant at which the copied ring states coexisted.
+                // It is a conservative software observation, not a shared clock.
+                for (int c = 0; c < chLimit; c++)
+                {
+                    if (!ScopeTapHub.Channels[c].IsMsoSnapshotCurrent(snapshotVersions[c]))
                     {
-                        if (windowId == null || (firstWindowId != null
-                            && !object.ReferenceEquals(firstWindowId, windowId)))
-                        {
-                            refusal = "Scope Tap channels belong to different triggered windows; wait and retry.";
-                            return false;
-                        }
-                        firstWindowId = windowId;
+                        refusal = "Scope Tap channel state changed during snapshot; wait and retry.";
+                        return false;
                     }
-                    if (firstEnd < 0) firstEnd = endWritten;
-                    else if (endWritten != firstEnd) differentEnds = true;
+                }
+                // Either global identity may change while the channel stamps are
+                // being checked. Recheck both after the last channel gate.
+                if (!object.ReferenceEquals(header, ScopeTapHub.Current))
+                {
+                    refusal = "Scope Tap header changed during snapshot; wait and retry.";
+                    return false;
+                }
+                if (subscriptionEpoch != ScopeTapHub.MsoSubscriptionEpoch)
+                {
+                    refusal = "Scope Tap subscription changed during snapshot; wait and retry.";
+                    return false;
+                }
+                // Trimming can allocate and copy, so postpone it until all
+                // channel and shared-identity checks have succeeded.
+                for (int c = 0; c < chLimit; c++)
+                {
+                    int got = counts[c];
+                    if (got <= 0) continue;
+                    var buf = buffers[c];
                     if (got < buf.Length)
                     {
                         var trimmed = new double[got];
@@ -2553,52 +2614,40 @@ namespace Enf.OcsFFT.App.Views
                         slots[c] = buf;
                     }
                 }
-            }
-            // Every header update creates a new immutable object. A change
-            // while copying channels is refused, even if each copy was safe.
-            if (!object.ReferenceEquals(header, ScopeTapHub.Current))
-            {
-                refusal = "Scope Tap header changed during snapshot; wait and retry.";
-                return false;
-            }
-            if (subscriptionEpoch != ScopeTapHub.MsoSubscriptionEpoch)
-            {
-                refusal = "Scope Tap subscription changed during snapshot; wait and retry.";
-                return false;
-            }
-            // Each channel is locked separately. Revalidate every slot,
-            // including empty ones, after all copies: this establishes a
-            // common instant at which the copied ring states coexisted.
-            // It is a conservative software observation, not a shared clock.
-            for (int c = 0; c < chLimit; c++)
-            {
-                if (!ScopeTapHub.Channels[c].IsMsoSnapshotCurrent(snapshotVersions[c]))
+                // Trimming can itself take time. A header or subscriber
+                // change during it must not escape the shared-identity guard.
+                if (!object.ReferenceEquals(header, ScopeTapHub.Current))
                 {
-                    refusal = "Scope Tap channel state changed during snapshot; wait and retry.";
+                    refusal = "Scope Tap header changed during snapshot; wait and retry.";
                     return false;
                 }
+                if (subscriptionEpoch != ScopeTapHub.MsoSubscriptionEpoch)
+                {
+                    refusal = "Scope Tap subscription changed during snapshot; wait and retry.";
+                    return false;
+                }
+                if (!MsoTapSnapshotGuard.TrySelect(slots, out analog, out refusal)) return false;
+                if (differentEnds)
+                {
+                    analog = null;
+                    refusal = "Scope Tap channel feed positions differ; relative channel alignment is unknown.";
+                    return false;
+                }
+                sampleRateHz = header.SampleRateHz;
+                // Full-size rows are the returned owned data, not scratch any
+                // longer. Partial rows were copied into independent arrays.
+                for (int i = 0; i < chLimit; i++)
+                    if (object.ReferenceEquals(slots[i], buffers[i])) buffers[i] = null;
+                published = true;
+                return true;
             }
-            // Either global identity may change while the channel stamps are
-            // being checked. Recheck both after the last channel gate.
-            if (!object.ReferenceEquals(header, ScopeTapHub.Current))
+            finally
             {
-                refusal = "Scope Tap header changed during snapshot; wait and retry.";
-                return false;
+                // A failed/throwing attempt must not expose pooled storage.
+                if (!published) { analog = null; sampleRateHz = 0.0; }
+                for (int i = 0; i < chLimit; i++)
+                    ScopeTapHub.ReturnMsoScratch(i, buffers[i]);
             }
-            if (subscriptionEpoch != ScopeTapHub.MsoSubscriptionEpoch)
-            {
-                refusal = "Scope Tap subscription changed during snapshot; wait and retry.";
-                return false;
-            }
-            if (!MsoTapSnapshotGuard.TrySelect(slots, out analog, out refusal)) return false;
-            if (differentEnds)
-            {
-                analog = null;
-                refusal = "Scope Tap channel feed positions differ; relative channel alignment is unknown.";
-                return false;
-            }
-            sampleRateHz = header.SampleRateHz;
-            return true;
         }
 
         // ==================================================================

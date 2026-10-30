@@ -42866,6 +42866,7 @@ def check_mso_depth_integrity_contract():
         "planner": "OcsFFT_Solution/src/OcsFFT.Core/Signals/MsoDepthPlanner.cs",
         "ratio": "OcsFFT_Solution/src/OcsFFT.Core/Signals/SampleGridRatio.cs",
         "window": "OcsFFT_Solution/src/OcsFFT.App/Views/MixedSignalWindow.xaml.cs",
+        "hub": "OcsFFT_Solution/src/OcsFFT.App/Services/ScopeTapHub.cs",
         "tests": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/MsoDepthIntegrityTests.cs",
         "suite": "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTest.cs",
         "runner": "tools/MsoDepthIntegrityProbe/Program.cs",
@@ -42926,8 +42927,10 @@ def check_mso_depth_integrity_contract():
             'if (!_liveActive)', 'MessageBox.Show(this, message')),
         "snapshot": (snapshot, ('if (maxSamples <= 0)', 'if (!MsoDepthPlanner.IsPositiveFinite(header.SampleRateHz))',
             'header.RunId != 0 || header.SampleRateHz != 0.0',
-            'Math.Min(maxSamples, ScopeTapChannel.RingCapacity)', 'var buf = new double[snapshotCapacity];',
+            'Math.Min(maxSamples, ScopeTapChannel.RingCapacity)', 'ScopeTapHub.RentMsoScratch(c, snapshotCapacity)',
             'MsoTapSnapshotGuard.TrySelect(slots, out analog, out refusal)')),
+        "exact scratch size": (source["hub"], ('return TryTakeMsoScratch(channel, samples) ?? new double[samples];',
+            'buffer != null && buffer.Length == samples ? buffer : null;')),
         "live request": (capture, ('bool hasAdvertisedTap =', 'if (hasAdvertisedTap)',
             'MsoDepthPlanner.TryPlanTapSamples(depth, laRate, tapHdr.SampleRateHz,',
             'out tapAsk, out tapDepthCapped, out planRefusal)',
@@ -42957,7 +42960,7 @@ def check_mso_depth_integrity_contract():
                 problems.append("MSO depth %s guard lost: %s" % (label, pin))
     for label, text, pins in (
         ("snapshot", snapshot, ('if (maxSamples <= 0)', 'if (!MsoDepthPlanner.IsPositiveFinite(header.SampleRateHz))',
-                                'Math.Min(maxSamples, ScopeTapChannel.RingCapacity)', 'var buf = new double[snapshotCapacity];')),
+                                'Math.Min(maxSamples, ScopeTapChannel.RingCapacity)', 'ScopeTapHub.RentMsoScratch(c, snapshotCapacity)')),
         ("live", capture, ('if (hasAdvertisedTap)', 'MsoDepthPlanner.TryPlanTapSamples(',
                           'TrySnapshotScopeTap(tapAsk, out tapAnalog, out tapFs, out tapRefusal)')),
         ("file", opened, ('if (!TryParseDepth(fileFs, out depth)) return;',
@@ -43468,22 +43471,25 @@ def check_mso_coherent_snapshot_contract():
         first_header = snapshot.find("if (!object.ReferenceEquals(header, ScopeTapHub.Current))")
         first_epoch = snapshot.find("if (subscriptionEpoch != ScopeTapHub.MsoSubscriptionEpoch)")
         validate = snapshot.find("if (!ScopeTapHub.Channels[c].IsMsoSnapshotCurrent(snapshotVersions[c]))")
-        last_header = snapshot.find("if (!object.ReferenceEquals(header, ScopeTapHub.Current))", first_header + 1)
-        last_epoch = snapshot.find("if (subscriptionEpoch != ScopeTapHub.MsoSubscriptionEpoch)", first_epoch + 1)
+        middle_header = snapshot.find("if (!object.ReferenceEquals(header, ScopeTapHub.Current))", first_header + 1)
+        middle_epoch = snapshot.find("if (subscriptionEpoch != ScopeTapHub.MsoSubscriptionEpoch)", first_epoch + 1)
+        trim = snapshot.find("int got = counts[c];", middle_epoch)
+        last_header = snapshot.find("if (!object.ReferenceEquals(header, ScopeTapHub.Current))", middle_header + 1)
+        last_epoch = snapshot.find("if (subscriptionEpoch != ScopeTapHub.MsoSubscriptionEpoch)", middle_epoch + 1)
         select = snapshot.find("MsoTapSnapshotGuard.TrySelect(slots, out analog, out refusal)", last_epoch)
         if not (0 <= snapshot.find("long subscriptionEpoch = ScopeTapHub.MsoSubscriptionEpoch;") < copy_loop
                 < snapshot.find("out windowId, out snapshotVersions[c]);") < first_header < first_epoch
-                < validate < last_header < last_epoch < select):
-            problems.append("MSO must validate every stamped copy between two shared header/subscription checks")
+                < validate < middle_header < middle_epoch < trim < last_header < last_epoch < select):
+            problems.append("MSO must validate every stamped copy and recheck shared identity after trimming")
         second_loop = snapshot.rfind("for (int c = 0; c < chLimit; c++)", 0, validate)
         validation_loop = extract(snapshot[second_loop:], "for (int c = 0; c < chLimit; c++)") if second_loop >= 0 else ""
         if ("IsMsoSnapshotCurrent(snapshotVersions[c])" not in validation_loop
                 or "return false;" not in validation_loop or "slots[c]" in validation_loop):
             problems.append("MSO must refuse changed slots including previously empty channels")
-        if snapshot.count("if (subscriptionEpoch != ScopeTapHub.MsoSubscriptionEpoch)") != 2:
-            problems.append("MSO must recheck the shared subscription epoch after validation")
-        if snapshot.count("if (!object.ReferenceEquals(header, ScopeTapHub.Current))") != 2:
-            problems.append("MSO must recheck the shared header after validation")
+        if snapshot.count("if (subscriptionEpoch != ScopeTapHub.MsoSubscriptionEpoch)") != 3:
+            problems.append("MSO must recheck the shared subscription epoch after validation and trimming")
+        if snapshot.count("if (!object.ReferenceEquals(header, ScopeTapHub.Current))") != 3:
+            problems.append("MSO must recheck the shared header after validation and trimming")
 
         capture = extract(window, "private void RunCapturePass(")
         only = extract(capture, "if (mode == 1)")
@@ -43496,7 +43502,7 @@ def check_mso_coherent_snapshot_contract():
         if "No new view was applied; any previous view remains." not in only:
             problems.append("Scope-only refusal must explain that the previous view remains")
         for pin in ("SnapshotRevisionChecks.Run(out versionFailed)", "versionPassed < 22",
-                    "SnapshotCoherenceChecks.Run(out coherenceFailed)", "coherencePassed < 26",
+                    "SnapshotCoherenceChecks.Run(out coherenceFailed)", "coherencePassed < 37",
                     "SnapshotWindowFixture.WindowCasesRunner.Run(out windowFailed)", "windowPassed < 160",
                     "CAP-M24..M28 PASS"):
             if pin not in runner:
@@ -43505,6 +43511,8 @@ def check_mso_coherent_snapshot_contract():
                     "metadata-only front-end invalidation during a copy is refused",
                     "channels from different subscription epochs cannot be joined",
                     "a subscription change during channel post-validation is refused",
+                    "a header change during trimming is refused before publication",
+                    "a subscription change during trimming is refused before publication",
                     "an empty trailing slot that fills during the snapshot is revalidated",
                     "a same-counter clear and replacement cannot revive the earlier copy"):
             if pin not in cases:
@@ -44944,6 +44952,34 @@ def check_pyramid_integrity_guard_probes():
 
 
 CHECKS.append(("Pyramid snapshot and File Zoom structural regression probes", check_pyramid_integrity_guard_probes))
+
+
+def check_mso_scratch_contract():
+    probe = os.path.join(ROOT, "tools", "MsoSnapshotPerfProbe", "check_contract.py")
+    try:
+        result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        return ["MSO scratch contract could not run: %s" % ex]
+    if result.returncode != 0 or "MSO SCRATCH CONTRACT PASS" not in result.stdout:
+        return ["MSO scratch contract failed: " + (result.stdout + result.stderr)[-2000:]]
+    return []
+
+
+CHECKS.append(("MSO bounded scratch ownership and snapshot order (static only)", check_mso_scratch_contract))
+
+
+def check_mso_scratch_guard_probes():
+    probe = os.path.join(ROOT, "tools", "MsoSnapshotPerfProbe", "test_static_guards.py")
+    try:
+        result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        return ["MSO scratch guard probes could not run: %s" % ex]
+    if result.returncode != 0 or "MSO SCRATCH STATIC GUARDS PASS: 36/36 (0 invalid)" not in result.stdout:
+        return ["MSO scratch guard probes failed: " + (result.stdout + result.stderr)[-2000:]]
+    return []
+
+
+CHECKS.append(("MSO scratch structural regression probes", check_mso_scratch_guard_probes))
 
 
 def main():

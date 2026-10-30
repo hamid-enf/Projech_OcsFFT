@@ -79,9 +79,16 @@ internal static class Program
             }
             int coherenceFailed;
             int coherencePassed = SnapshotCoherenceChecks.Run(out coherenceFailed);
-            if (coherenceFailed != 0 || coherencePassed < 26)
+            if (coherenceFailed != 0 || coherencePassed < 37)
             {
                 Console.WriteLine("CAP-M25..M28 FAIL: extracted MSO snapshot {0} passed, {1} failed.", coherencePassed, coherenceFailed);
+                return 1;
+            }
+            int scratchFailed;
+            int scratchPassed = MsoScratchBufferChecks.Run(out scratchFailed);
+            if (scratchFailed != 0 || scratchPassed < 17)
+            {
+                Console.WriteLine("MSO-S1..S7 FAIL: scratch leases {0} passed, {1} failed.", scratchPassed, scratchFailed);
                 return 1;
             }
             int windowFailed;
@@ -91,6 +98,7 @@ internal static class Program
                 Console.WriteLine("CAP-M27 FAIL: extracted fake-window {0} passed, {1} failed.", windowPassed, windowFailed);
                 return 1;
             }
+            Console.WriteLine("MSO-S1..S7 PASS: {0} scratch-lease checks and {1} extracted snapshot checks (synthetic; not WPF or hardware).", scratchPassed, coherencePassed);
             Console.WriteLine("CAP-M24..M28 PASS: {0} ring-version, {1} extracted MSO snapshot, and {2} fake-window checks passed (synthetic; not WPF or hardware).", versionPassed, coherencePassed, windowPassed);
             Console.WriteLine("CAP-M19..M23 PASS: {0} Core/hub and {1} extracted-scope checks passed (synthetic; not WPF or hardware).", frontEndPassed, scopePassed);
             Console.WriteLine("CAP-M9 PASS: {0} planner checks; synthetic hub {1} passed; capture section {2} passed, {3} failed; {4} other cases skipped.",

@@ -68,6 +68,10 @@ internal static class ScopeTapHub
     public static ScopeTapRunHeader Current;
     public static long MsoSubscriptionEpoch;
     public static FakeRing[] Channels;
+    // The fake window tests UI decisions, not the real hub's bounded pool.
+    public static double[] TryTakeMsoScratch(int channel, int samples) { return null; }
+    public static double[] RentMsoScratch(int channel, int samples) { return new double[samples]; }
+    public static void ReturnMsoScratch(int channel, double[] buffer) { }
     public static void SetRows(params double[][] rows)
     {
         Current = new ScopeTapRunHeader();

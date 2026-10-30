@@ -26,23 +26,37 @@ def generated_source(window_source=None):
     window = window_source or ROOT / "OcsFFT_Solution/src/OcsFFT.App/Views/MixedSignalWindow.xaml.cs"
     method = helper.extract_method(window.read_text(encoding="utf-8-sig"),
                                    "private static bool TrySnapshotScopeTap(")
-    # Keep the method byte-for-byte except for one deliberate test-only hook;
-    # reject an unfamiliar call signature rather than accidentally testing a stub.
-    pattern = (r"(int got = ScopeTapHub\.Channels\[c\]\.SnapshotLatestForMso\(buf, header,\s*"
+    # Test the boundary just before the epoch is sampled when scratch is
+    # available. Historical baselines without scratch have no such hook.
+    prepare = "                    buffers[i] = ScopeTapHub.TryTakeMsoScratch(i, snapshotCapacity);"
+    if "ScopeTapHub.TryTakeMsoScratch" in method:
+        if method.count(prepare) != 1:
+            raise ValueError("expected one scratch preparation boundary")
+        method = method.replace(prepare, prepare + "\n                AfterScratchPrepared();", 1)
+    # Reject an unfamiliar call signature rather than testing a stub.
+    pattern = (r"(?m)^([ \t]*)(int got = ScopeTapHub\.Channels\[c\]\.SnapshotLatestForMso\(buf, header,\s*"
                r"out endWritten, out identityMismatch, out windowId(?:, out [\w\[\]]+)?\);)")
-    method, count = re.subn(pattern, r"\1\n                AfterChannelCopy(c);", method)
+    method, count = re.subn(pattern, lambda match: match.group(1) + match.group(2)
+                            + "\n" + match.group(1) + "AfterChannelCopy(c);", method)
     if count != 1:
         raise ValueError("expected exactly one real per-channel snapshot call")
-    # On the new method also force transitions after a channel's successful
-    # post-validation. An older baseline simply has no post-validation hook.
+    # On the stamped method also force transitions after a channel's
+    # successful post-validation. An older baseline may have no such hook.
     if "IsMsoSnapshotCurrent(snapshotVersions[c])" in method:
-        marker = ("                    return false;\n                }\n            }\n"
-                  "            // Either global identity may change")
+        extra = "    " if "ScopeTapHub.RentMsoScratch" in method else ""
+        marker = (extra + "                    return false;\n" + extra + "                }\n"
+                  + extra + "            }\n" + extra + "            // Either global identity may change")
         if method.count(marker) != 1:
             raise ValueError("expected exactly one channel post-validation boundary")
-        method = method.replace(marker, "                    return false;\n                }\n"
-                                "                AfterChannelValidation(c);\n            }\n"
-                                "            // Either global identity may change", 1)
+        replacement = (extra + "                    return false;\n" + extra + "                }\n"
+                       + extra + "                AfterChannelValidation(c);\n" + extra + "            }\n"
+                       + extra + "            // Either global identity may change")
+        method = method.replace(marker, replacement, 1)
+    trim_marker = "                // Trimming can itself take time. A header or subscriber"
+    if "ScopeTapHub.TryTakeMsoScratch" in method:
+        if method.count(trim_marker) != 1:
+            raise ValueError("expected one post-trim shared-identity boundary")
+        method = method.replace(trim_marker, "                AfterScratchTrimmed();\n" + trim_marker, 1)
     template = (HERE / "SnapshotCoherence.template").read_text(encoding="utf-8")
     if template.count("%SNAPSHOT%") != 1:
         raise ValueError("snapshot placeholder must occur exactly once")

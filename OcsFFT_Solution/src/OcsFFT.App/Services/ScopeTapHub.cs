@@ -704,6 +704,35 @@ namespace Enf.OcsFFT.App.Services
     {
         private static readonly ScopeTapChannel[] _channels = BuildChannels();
 
+        // Only discarded/trimmed MSO scratch arrays may return here. Each
+        // physical slot retains at most one exact-size buffer, up to 512 KiB;
+        // this is not a bound on in-flight snapshots or total process RAM.
+        internal const int MaxRetainedMsoScratchSamples = 65536;
+        private static readonly double[][] _msoScratch = new double[ChannelCatalog.AnalogInputCount][];
+
+        internal static double[] TryTakeMsoScratch(int channel, int samples)
+        {
+            if (samples > MaxRetainedMsoScratchSamples) return null;
+            // Exchange gives one caller exclusive ownership, even when two
+            // MSO windows or a UI/worker snapshot overlap. A different size
+            // cannot be passed to SnapshotLatestForMso: it sets the depth.
+            double[] buffer = Interlocked.Exchange(ref _msoScratch[channel], null);
+            return buffer != null && buffer.Length == samples ? buffer : null;
+        }
+
+        internal static double[] RentMsoScratch(int channel, int samples)
+        {
+            return TryTakeMsoScratch(channel, samples) ?? new double[samples];
+        }
+
+        internal static void ReturnMsoScratch(int channel, double[] buffer)
+        {
+            if (buffer == null || buffer.Length > MaxRetainedMsoScratchSamples) return;
+            // If another lease already returned, discard this one rather than
+            // keeping an unbounded list or returning an array to two callers.
+            Interlocked.CompareExchange(ref _msoScratch[channel], buffer, null);
+        }
+
         private static ScopeTapChannel[] BuildChannels()
         {
             var rings = new ScopeTapChannel[ChannelCatalog.AnalogInputCount];

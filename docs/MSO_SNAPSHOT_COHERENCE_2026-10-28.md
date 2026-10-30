@@ -1,5 +1,7 @@
 # CAP-M24..M28 — هم‌زیستی نرم‌افزاری snapshot کانال‌های MSO
 
+**پیگیری MSO-S1..S7 (۲۰۲۶-۱۰-۳۰):** scratch با مالکیت انحصاری و سقف payload آزاد، trim پس از بازبینی و تخصیص lazy اضافه شد؛ محافظ هم‌زیستی و identity همچنان برقرار است. availability تضمین نیست: در دو نوبت نهایی آزمایش ساختگی با فاصلهٔ ۱۶۰ms، baseline هر بار ۰/۱۲ و نسخهٔ جدید هر بار ۱/۱۲ پذیرفت و خوانندهٔ اشباع به producer فشار بیشتری وارد کرد. جزئیات و محدودیت‌ها: [`MSO_SNAPSHOT_PERFORMANCE_2026-10-30.md`](MSO_SNAPSHOT_PERFORMANCE_2026-10-30.md).
+
 **پیگیری MSO-P1..P8 (۲۰۲۶-۱۰-۳۰):** بهینه‌سازی بعد از snapshot فقط محاسبهٔ alignment را تغییر داده است؛ محافظ version/lock و ریسک refusal زیاد در producer پیوسته همچنان بازند. benchmark جدید یا retry، پذیرش snapshot و sync فیزیکی را تضمین نمی‌کند. جزئیات: [`MSO_ALIGNMENT_PERFORMANCE_2026-10-30.md`](MSO_ALIGNMENT_PERFORMANCE_2026-10-30.md).
 
 ## دامنهٔ پنج راند

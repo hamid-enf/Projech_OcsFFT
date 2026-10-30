@@ -1,5 +1,7 @@
 # MSO-P1..P8 — کارایی هم‌ترازی MSO
 
+**پیگیری تازهٔ snapshot:** مجموعهٔ MSO-S1..S7 scratch و آزمون فشار را تغییر داده است، نه فرمول alignment؛ خطر refusal و fairness همچنان باز است. جزئیات: [`MSO_SNAPSHOT_PERFORMANCE_2026-10-30.md`](MSO_SNAPSHOT_PERFORMANCE_2026-10-30.md).
+
 تاریخ: ۲۰۲۶-۱۰-۳۰؛ مبنا `b04e4e071ef01d118ed942de161ea3fd4fab64c5`.
 این هشت راند مسیر محاسباتی `MixedCapture.AlignStreams` را بررسی می‌کنند،
 نه WPF/SciChart، firmware، برد، متروولوژی یا full self-test. نتیجهٔ تست
