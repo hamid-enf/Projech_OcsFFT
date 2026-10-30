@@ -142,49 +142,59 @@ namespace Enf.OcsFFT.Core.Signals
                 int n = slowGrid.AvailableTicks(slowLength, cap);
                 EnsureFiniteTimeSpan(commonFs, n);
                 bool equalGrids = analogSampleRateHz == digitalSampleRateHz;
-                SampleGridRatio.Cursor cursor = slowGrid.Begin();
-
                 var alignedAnalog = new double[aCount][];
                 for (int c = 0; c < aCount; c++) alignedAnalog[c] = new double[n];
                 var alignedWords = new uint[n];
 
-                for (int i = 0; i < n; i++)
+                // Grid relationships are constant for the whole capture. Keep
+                // the exact rational slow-grid cursor, but select the mapping
+                // once instead of branching for every sample. In the equal
+                // grid copy, n is bounded by digitalWords.Length above.
+                if (equalGrids)
                 {
-                    int aIdx, dIdx;
-                    double frac, unused;
-                    if (equalGrids)
+                    Array.Copy(digitalWords, alignedWords, n);
+                    ProjectAnalogOnNativeGrid(analogChannels, alignedAnalog, aMinLen, n);
+                }
+                else if (analogIsFast)
+                {
+                    SampleGridRatio.Cursor cursor = slowGrid.Begin();
+                    for (int i = 0; i < n; i++)
                     {
-                        aIdx = i;
-                        dIdx = i;
-                        frac = 0.0;
-                    }
-                    else if (analogIsFast)
-                    {
-                        aIdx = i;
-                        frac = 0.0;
+                        int dIdx; double unused;
                         cursor.Next(false, out dIdx, out unused);
+                        if (dIdx >= digitalWords.Length) dIdx = digitalWords.Length - 1;
+                        alignedWords[i] = digitalWords[dIdx];
+                    }
+                    ProjectAnalogOnNativeGrid(analogChannels, alignedAnalog, aMinLen, n);
+                }
+                else
+                {
+                    SampleGridRatio.Cursor cursor = slowGrid.Begin();
+                    if (aCount > 4)
+                    {
+                        // Preserve correctness if the supported channel limit grows.
+                        ProjectSlowAnalogMany(analogChannels, alignedAnalog, digitalWords, alignedWords, aMinLen, n, cursor);
                     }
                     else
                     {
-                        dIdx = i;
-                        cursor.Next(true, out aIdx, out frac);
+                        // The first four channels cover the current MSO maximum.
+                        double[] a0 = analogChannels[0], o0 = alignedAnalog[0];
+                        double[] a1 = aCount > 1 ? analogChannels[1] : null, o1 = aCount > 1 ? alignedAnalog[1] : null;
+                        double[] a2 = aCount > 2 ? analogChannels[2] : null, o2 = aCount > 2 ? alignedAnalog[2] : null;
+                        double[] a3 = aCount > 3 ? analogChannels[3] : null, o3 = aCount > 3 ? alignedAnalog[3] : null;
+                        for (int i = 0; i < n; i++)
+                        {
+                            int aIdx; double frac;
+                            cursor.Next(true, out aIdx, out frac);
+                            if (aIdx >= aMinLen - 1) { aIdx = aMinLen - 1; frac = 0.0; }
+                            int aNext = aIdx + 1 < aMinLen ? aIdx + 1 : aIdx;
+                            o0[i] = InterpolateAnalog(a0[aIdx], a0[aNext], frac);
+                            if (a1 != null) o1[i] = InterpolateAnalog(a1[aIdx], a1[aNext], frac);
+                            if (a2 != null) o2[i] = InterpolateAnalog(a2[aIdx], a2[aNext], frac);
+                            if (a3 != null) o3[i] = InterpolateAnalog(a3[aIdx], a3[aNext], frac);
+                            alignedWords[i] = digitalWords[i];
+                        }
                     }
-                    if (aIdx >= aMinLen - 1) { aIdx = aMinLen - 1; frac = 0.0; }
-                    int aNext = aIdx + 1 < aMinLen ? aIdx + 1 : aIdx;
-                    for (int c = 0; c < aCount; c++)
-                    {
-                        double v0 = analogChannels[c][aIdx];
-                        double v1 = analogChannels[c][aNext];
-                        double delta = v1 - v0;
-                        // Finite opposite-sign endpoints can have an infinite
-                        // difference. The convex form cannot overflow its sum.
-                        alignedAnalog[c][i] = double.IsInfinity(delta)
-                            ? v0 * (1.0 - frac) + v1 * frac
-                            : v0 + delta * frac;
-                    }
-
-                    if (dIdx >= digitalWords.Length) dIdx = digitalWords.Length - 1;
-                    alignedWords[i] = digitalWords[dIdx];
                 }
 
                 int lanes = Math.Max(1, Math.Min(MaxLanes, laneCount));
@@ -253,6 +263,46 @@ namespace Enf.OcsFFT.Core.Signals
             }
             note = "digital LA capture (analog scope tap idle — showing 3.3 V D0/D1 monitor)";
             return new MixedCapture(monAnalog, dSlice, digitalSampleRateHz, dLanes);
+        }
+
+        private static void ProjectSlowAnalogMany(double[][] source, double[][] destination,
+            uint[] words, uint[] alignedWords, int minimumLength, int n, SampleGridRatio.Cursor cursor)
+        {
+            for (int i = 0; i < n; i++)
+            {
+                int index = 0; double fraction = 0.0;
+                cursor.Next(true, out index, out fraction);
+                if (index >= minimumLength - 1) { index = minimumLength - 1; fraction = 0.0; }
+                int next = index + 1 < minimumLength ? index + 1 : index;
+                for (int c = 0; c < destination.Length; c++)
+                    destination[c][i] = InterpolateAnalog(source[c][index], source[c][next], fraction);
+                alignedWords[i] = words[i];
+            }
+        }
+
+        // Finite opposite-sign endpoints can overflow the difference.
+        private static double InterpolateAnalog(double v0, double v1, double frac)
+        {
+            double delta = v1 - v0;
+            return double.IsInfinity(delta)
+                ? v0 * (1.0 - frac) + v1 * frac
+                : v0 + delta * frac;
+        }
+
+        // Use the existing interpolation formula at fraction zero, not an
+        // Array.Copy: signed zero and overflow at the next source sample can
+        // otherwise change. Source rows must remain stable during alignment.
+        private static void ProjectAnalogOnNativeGrid(double[][] source, double[][] destination, int minimumLength, int n)
+        {
+            for (int c = 0; c < destination.Length; c++)
+            {
+                double[] input = source[c], output = destination[c];
+                for (int i = 0; i < n; i++)
+                {
+                    double v0 = input[i], v1 = input[i + 1 < minimumLength ? i + 1 : i];
+                    output[i] = InterpolateAnalog(v0, v1, 0.0);
+                }
+            }
         }
 
         // Midpoint for the synthetic analog-only comparator. Keep the

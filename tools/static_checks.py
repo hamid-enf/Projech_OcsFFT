@@ -42609,8 +42609,10 @@ def check_mso_timebase_integrity_contract():
             'EnsureFiniteTimeSpan(commonFs, n);', 'EnsureFiniteTimeSpan(analogSampleRateHz, n);',
             'EnsureFiniteTimeSpan(digitalSampleRateHz, dn);',
             'bool equalGrids = analogSampleRateHz == digitalSampleRateHz;',
-            'aIdx = i;', 'dIdx = i;', 'cursor.Next(false, out dIdx, out unused);',
-            'cursor.Next(true, out aIdx, out frac);', 'alignedWords[i] = digitalWords[dIdx];')),
+            'Array.Copy(digitalWords, alignedWords, n);',
+            'ProjectAnalogOnNativeGrid(analogChannels, alignedAnalog, aMinLen, n);',
+            'cursor.Next(false, out dIdx, out unused);', 'cursor.Next(true, out aIdx, out frac);',
+            'alignedWords[i] = digitalWords[dIdx];', 'alignedWords[i] = digitalWords[i];')),
         "time span": (m, ('private static void EnsureFiniteTimeSpan(',
             'double span = (double)sampleCount / sampleRateHz;',
             'if (!IsFinite(span) || span <= 0.0)', 'MSO time span cannot be represented')),
@@ -42637,7 +42639,7 @@ def check_mso_timebase_integrity_contract():
             'present stream with invalid sample rate is refused',
             'file with an unrepresentable time span is refused unchanged')),
         "suite": (source["suite"], ('MsoTimebaseIntegrityTests.Run',)),
-        "runner": (source["runner"], ('"Capture & session"', 'msoChecks < 54',
+        "runner": (source["runner"], ('"Capture & session"', 'msoChecks < 62',
             'result.Failed != 0', 'CAP-M4 PASS', 'Could not isolate the test temporary directory.')),
         "stub": (source["stub"], ('CAP-M4: unrepresentable file time span',
             'CAP-M4: file duration/depth uses the faster analog clock',
@@ -42661,6 +42663,38 @@ def check_mso_timebase_integrity_contract():
 
 CHECKS.append(("MSO rational time-grid and finite span (static only)",
                check_mso_timebase_integrity_contract))
+
+
+def check_mso_alignment_fast_paths():
+    """Static fast-path and fixture pins; not a timing or WPF proof."""
+    import importlib.util
+    path = os.path.join(ROOT, "tools", "MsoAlignmentPerfProbe", "check_contract.py")
+    try:
+        spec = importlib.util.spec_from_file_location("mso_alignment_fast_contract", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.check(module.read_sources())
+    except Exception as ex:
+        return ["MSO alignment fast-path check failed: %r" % ex]
+
+
+CHECKS.append(("MSO alignment fast paths and frozen reference (static only)",
+               check_mso_alignment_fast_paths))
+
+
+def check_mso_alignment_fast_guard_probes():
+    probe = os.path.join(ROOT, "tools", "MsoAlignmentPerfProbe", "test_static_guards.py")
+    try:
+        result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        return ["MSO alignment static guard probes could not run: %s" % ex]
+    if result.returncode != 0 or "MSO ALIGNMENT STATIC GUARD PASS: 43/43 (0 invalid)" not in result.stdout:
+        return ["MSO alignment static guard probes failed: " + (result.stdout + result.stderr)[-2000:]]
+    return []
+
+
+CHECKS.append(("MSO alignment fast-path structural regression probes",
+               check_mso_alignment_fast_guard_probes))
 
 
 def check_mso_tap_integrity_contract():

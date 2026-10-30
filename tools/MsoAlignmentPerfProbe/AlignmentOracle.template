@@ -1,0 +1,35 @@
+using System;
+using System.Globalization;
+using System.Text;
+using Enf.OcsFFT.Core.Signals;
+
+// Driven by an independent Python exact-integer ratio oracle, not by a board.
+internal static class Program
+{
+    private static int Main()
+    {
+        string line;
+        while ((line = Console.ReadLine()) != null)
+        {
+            string[] f = line.Split(' ');
+            double af = BitConverter.Int64BitsToDouble(Convert.ToInt64(f[0], 16));
+            double df = BitConverter.Int64BitsToDouble(Convert.ToInt64(f[1], 16));
+            int an = int.Parse(f[2], CultureInfo.InvariantCulture);
+            int dn = int.Parse(f[3], CultureInfo.InvariantCulture);
+            int limit = int.Parse(f[4], CultureInfo.InvariantCulture);
+            var a = new double[an]; var d = new uint[dn];
+            for (int i = 0; i < an; i++) a[i] = i;
+            for (int i = 0; i < dn; i++) d[i] = (uint)i | 0x80000000u | ((i & 1) != 0 ? 0x8000u : 0u);
+            string note;
+            MixedCapture value = MixedCapture.AlignStreams(new[] { a }, af, d, df, 16, limit, out note);
+            var output = new StringBuilder();
+            output.Append("R ").Append(value.SampleCount).Append(' ')
+                .Append(BitConverter.DoubleToInt64Bits(value.SampleRateHz).ToString("X16"));
+            for (int i = 0; i < value.SampleCount; i++)
+                output.Append(' ').Append(value.Words[i].ToString("X8")).Append(':')
+                    .Append(BitConverter.DoubleToInt64Bits(value.Analog[0][i]).ToString("X16"));
+            Console.WriteLine(output.ToString());
+        }
+        return 0;
+    }
+}

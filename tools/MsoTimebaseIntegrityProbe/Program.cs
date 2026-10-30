@@ -36,7 +36,7 @@ internal static class Program
                 if (line.StartsWith("  [PASS] CAP-M4:", StringComparison.Ordinal)) msoChecks++;
                 if (line.StartsWith("  [FAIL]", StringComparison.Ordinal)) Console.WriteLine(line);
             }, "Capture & session");
-            if (result.Failed != 0 || msoChecks < 54)
+            if (result.Failed != 0 || msoChecks < 62)
             {
                 Console.WriteLine("CAP-M4 FAIL: {0} MSO checks passed; {1} capture assertions failed.",
                     msoChecks, result.Failed);

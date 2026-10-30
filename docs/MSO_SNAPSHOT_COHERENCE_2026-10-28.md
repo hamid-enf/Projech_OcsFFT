@@ -1,5 +1,7 @@
 # CAP-M24..M28 — هم‌زیستی نرم‌افزاری snapshot کانال‌های MSO
 
+**پیگیری MSO-P1..P8 (۲۰۲۶-۱۰-۳۰):** بهینه‌سازی بعد از snapshot فقط محاسبهٔ alignment را تغییر داده است؛ محافظ version/lock و ریسک refusal زیاد در producer پیوسته همچنان بازند. benchmark جدید یا retry، پذیرش snapshot و sync فیزیکی را تضمین نمی‌کند. جزئیات: [`MSO_ALIGNMENT_PERFORMANCE_2026-10-30.md`](MSO_ALIGNMENT_PERFORMANCE_2026-10-30.md).
+
 ## دامنهٔ پنج راند
 
 1. **M24 — نسخهٔ محلی حلقه:** هر کانال زیر gate خودش، پیش از clear، feed

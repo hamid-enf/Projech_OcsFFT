@@ -41,7 +41,7 @@
 - چهار target غیر-WPF، هشت probe و code-behind کامل Profiler فقط با Roslyn و referenceهای Mono net472 و نوع‌های ساختگی UI/chart type-check شدند؛ XAML و اتصال واقعی SciChart تأیید نشده‌اند.
 - بنچ مصنوعی پس از تغییر برای همان ورودی: بازگشت handler load **2.630 / 0.181 / 0.175 ms** و پایان load **131.525 / 133.084 / 126.452 ms**؛ بازگشت handler analysis **3.340 / 0.101 / 0.100 ms** و پایان **841.380 / 618.811 / 684.311 ms**. هر سه job هنگام بازگشت pending بود؛ trace نمایش **39,946 مقدار** داشت. این نتیجه نشان‌دهندهٔ رفتار همان harness و نه بهبود تضمین‌شدهٔ WPF، latency یا RAM است.
 
-## کارت سادهٔ فعلی
+## کارت سادهٔ تاریخی
 
 در Windows با SDK و targeting pack ‏.NET Framework 4.7.2، داخل پوشهٔ اصلی پروژهٔ به‌روزشده:
 
@@ -49,7 +49,7 @@
 dotnet run --project tools/PowerProfilerAsyncProbe -c Debug
 ```
 
-انتظار نزدیک پایان: `PROF-A1..A8 PASS` با exit code صفر. برد و فایل capture لازم نیست؛ فقط Core و کنترل/dispatcher ساختگی آزموده می‌شوند. خط نتیجه یا خطا را بفرستید. سایر کارت‌ها در [`TEST_QUEUE.md`](TEST_QUEUE.md) تاریخی‌اند و خودکار تکرار نمی‌شوند.
+انتظار نزدیک پایان: `PROF-A1..A8 PASS` با exit code صفر. برد و فایل capture لازم نیست؛ فقط Core و کنترل/dispatcher ساختگی آزموده می‌شوند. خط نتیجه یا خطا را بفرستید. این کارت اکنون تاریخی است؛ کارت جاری در [`TEST_QUEUE.md`](TEST_QUEUE.md) ثبت می‌شود و کارت‌های قدیمی خودکار تکرار نمی‌شوند.
 
 ## باقی‌مانده و جایگاه مسیر
 

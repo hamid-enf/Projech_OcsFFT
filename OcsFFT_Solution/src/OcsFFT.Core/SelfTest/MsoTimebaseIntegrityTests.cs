@@ -226,6 +226,90 @@ namespace Enf.OcsFFT.Core
                 error ?? "accepted or silently substituted");
         }
 
+        // CAP-M4 fast-path pins: synthetic values only, not physical clock sync.
+        private static void InterpolatedChannels(int channels)
+        {
+            var rows = new double[channels][];
+            for (int c = 0; c < channels; c++)
+            {
+                rows[c] = new double[4];
+                for (int i = 0; i < rows[c].Length; i++) rows[c][i] = c * 16 + i * 2;
+            }
+            uint[] words = Words(8); string note;
+            bool good = true; string failure = "";
+            try
+            {
+                MixedCapture view = MixedCapture.AlignStreams(rows, 1000, words, 2000, 16, 8, out note);
+                good = view.SampleCount == 8 && view.AnalogChannelCount == channels && view.LaneCount == 16;
+                for (int c = 0; good && c < channels; c++)
+                {
+                    for (int i = 0; i < 8; i++)
+                    {
+                        double expected = c * 16 + Math.Min(i, 6);
+                        if (view.Analog[c][i] != expected || view.Words[i] != WordsAt(i))
+                        {
+                            good = false; failure = "channel " + c + " index " + i; break;
+                        }
+                    }
+                    if (ReferenceEquals(view.Analog[c], rows[c]) || rows[c][3] != c * 16 + 6) good = false;
+                }
+                if (ReferenceEquals(view.Words, words)) good = false;
+            }
+            catch (Exception ex) { good = false; failure = ex.GetType().Name + ": " + ex.Message; }
+            SelfTest.Check(good, "CAP-M4: faster digital interpolation preserves " + channels + " channels and D15", failure);
+        }
+
+        private static void NativeGridSignedZero(bool equal)
+        {
+            double negativeZero = BitConverter.Int64BitsToDouble(long.MinValue);
+            double[] row = { negativeZero, -1.0, negativeZero, 1.0 };
+            uint[] words = Words(4); string note; bool good = true; string failure = "";
+            try
+            {
+                MixedCapture view = MixedCapture.AlignStreams(new[] { row }, 2000, words, equal ? 2000 : 1000, 16, 4, out note);
+                good = view.SampleCount == 4 && BitConverter.DoubleToInt64Bits(view.Analog[0][0]) == long.MinValue
+                    && BitConverter.DoubleToInt64Bits(view.Analog[0][2]) == 0L
+                    && BitConverter.DoubleToInt64Bits(row[0]) == long.MinValue
+                    && BitConverter.DoubleToInt64Bits(row[2]) == long.MinValue
+                    && !ReferenceEquals(row, view.Analog[0]);
+            }
+            catch (Exception ex) { good = false; failure = ex.GetType().Name + ": " + ex.Message; }
+            SelfTest.Check(good, "CAP-M4: native-grid interpolation preserves signed-zero arithmetic "
+                + (equal ? "equal" : "analog fast"), failure);
+        }
+
+        private static void SlowAnalogOverflow()
+        {
+            double[] row = { double.MaxValue, -double.MaxValue }; string note;
+            bool good = true; string failure = "";
+            try
+            {
+                MixedCapture view = MixedCapture.AlignStreams(new[] { row }, 1000, Words(4), 2000, 16, 4, out note);
+                good = view.SampleCount == 4 && view.Analog[0][0] == double.MaxValue
+                    && view.Analog[0][1] == 0.0 && view.Analog[0][2] == -double.MaxValue
+                    && view.Analog[0][3] == -double.MaxValue;
+            }
+            catch (Exception ex) { good = false; failure = ex.GetType().Name + ": " + ex.Message; }
+            SelfTest.Check(good, "CAP-M4: faster digital uses finite convex interpolation on overflowing difference", failure);
+        }
+
+        private static void EqualWordsOwned()
+        {
+            uint[] words = { 0x80008001u, 0x0000ffffu, 0xffffffffu, 0x00010000u };
+            uint[] before = (uint[])words.Clone(); string note;
+            bool good = true; string failure = "";
+            try
+            {
+                MixedCapture view = MixedCapture.AlignStreams(new[] { Ramp(4) }, 1000, words, 1000, 16, 4, out note);
+                good = view.SampleCount == 4 && view.LaneCount == 16 && !ReferenceEquals(words, view.Words);
+                for (int i = 0; good && i < 4; i++) good = view.Words[i] == before[i];
+                view.Words[0] = 0;
+                for (int i = 0; good && i < 4; i++) good = words[i] == before[i];
+            }
+            catch (Exception ex) { good = false; failure = ex.GetType().Name + ": " + ex.Message; }
+            SelfTest.Check(good, "CAP-M4: equal-grid full digital words are copied into owned output", failure);
+        }
+
         private static void FileCases(string dir)
         {
             string path = Path.Combine(dir, "equal-rate.enfcap");
@@ -277,6 +361,8 @@ namespace Enf.OcsFFT.Core
                 }
                 Lengths(true, 128); Lengths(false, 128); Lengths(true, 16); Lengths(false, 16);
                 BinaryBoundary(true); BinaryBoundary(false); AdjacentRate(true); AdjacentRate(false); WideRatioBoundary(); WideCursorCarry();
+                for (int channels = 1; channels <= 4; channels++) InterpolatedChannels(channels);
+                NativeGridSignedZero(true); NativeGridSignedZero(false); SlowAnalogOverflow(); EqualWordsOwned();
                 foreach (double rate in new[] { double.Epsilon, 1e-310, 1e-308 })
                     for (int mode = 0; mode < 3; mode++) TimeRange(rate, mode, true, "time span outside finite range");
                 for (int mode = 0; mode < 3; mode++) TimeRange(64.0 / double.MaxValue, mode, false, "finite boundary time span remains usable");
