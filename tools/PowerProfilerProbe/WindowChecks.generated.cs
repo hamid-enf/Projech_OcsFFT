@@ -5,6 +5,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
 using Enf.OcsFFT.Core.Capture;
 using Enf.OcsFFT.Core.Power;
 
@@ -12,24 +14,139 @@ namespace Microsoft.Win32
 {
     internal sealed class OpenFileDialog
     {
-        public string Title, Filter, FileName;
+        public string Title, Filter;
+        private string fileName;
+        public static Action<string> FileNameRead;
+        public string FileName
+        {
+            get { ProfilerFakeUi.Check(); if (FileNameRead != null) FileNameRead(fileName); return fileName; }
+            set { fileName = value; }
+        }
         public static string NextPath;
         public static bool? NextResult = true;
-        public bool? ShowDialog(object owner) { FileName = NextPath; return NextResult; }
+        public static Action DuringShow;
+        public bool? ShowDialog(object owner)
+        {
+            ProfilerFakeUi.Check();
+            string path = NextPath; bool? result = NextResult;
+            Action nested = DuringShow; if (nested != null) nested();
+            FileName = path; return result;
+        }
     }
 }
+internal static class ProfilerFakeUi
+{
+    public static int Owner;
+    public static bool Enforce;
+    public static void Check()
+    {
+        if (Enforce && Thread.CurrentThread.ManagedThreadId != Owner)
+            throw new InvalidOperationException("Synthetic profiler control accessed by a worker.");
+    }
+}
+internal sealed class ProfilerPump : SynchronizationContext, IDisposable
+{
+    private sealed class Item { public SendOrPostCallback Callback; public object State; }
+    private readonly List<Item> pending = new List<Item>();
+    private readonly AutoResetEvent ready = new AutoResetEvent(false);
+    private readonly SynchronizationContext previous = SynchronizationContext.Current;
+    private readonly int priorOwner = ProfilerFakeUi.Owner;
+    private readonly bool priorEnforce = ProfilerFakeUi.Enforce;
+    public ProfilerPump()
+    {
+        ProfilerFakeUi.Owner = Thread.CurrentThread.ManagedThreadId;
+        ProfilerFakeUi.Enforce = true;
+        SetSynchronizationContext(this);
+    }
+    public new static ProfilerPump Current
+    {
+        get
+        {
+            ProfilerPump pump = SynchronizationContext.Current as ProfilerPump;
+            if (pump == null) throw new InvalidOperationException("A synthetic profiler dispatcher is required.");
+            return pump;
+        }
+    }
+    public override void Post(SendOrPostCallback callback, object state)
+    {
+        lock (pending) pending.Add(new Item { Callback = callback, State = state });
+        ready.Set();
+    }
+    public int Count { get { lock (pending) return pending.Count; } }
+    public void WaitForCount(int count)
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        while (Count < count)
+        {
+            if (watch.Elapsed > TimeSpan.FromSeconds(15)) throw new TimeoutException("Profiler synthetic callback was not posted.");
+            ready.WaitOne(50);
+        }
+    }
+    public bool RunOne(bool newest)
+    {
+        Item item;
+        lock (pending)
+        {
+            if (pending.Count == 0) return false;
+            int index = newest ? pending.Count - 1 : 0;
+            item = pending[index]; pending.RemoveAt(index);
+        }
+        item.Callback(item.State);
+        return true;
+    }
+    public void Until(Func<bool> condition)
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        while (!condition())
+        {
+            if (!RunOne(false)) ready.WaitOne(50);
+            if (watch.Elapsed > TimeSpan.FromSeconds(15)) throw new TimeoutException("Profiler synthetic operation did not settle.");
+        }
+    }
+    public bool UntilWithin(Func<bool> condition, TimeSpan limit)
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        while (!condition() && watch.Elapsed < limit)
+        {
+            if (!RunOne(false)) ready.WaitOne(20);
+        }
+        return condition();
+    }
+    public void Finish(params Task[] tasks)
+    {
+        Until(delegate
+        {
+            foreach (Task task in tasks) if (!task.IsCompleted) return false;
+            return true;
+        });
+        foreach (Task task in tasks) task.GetAwaiter().GetResult();
+    }
+    public void Dispose()
+    {
+        SetSynchronizationContext(previous);
+        ProfilerFakeUi.Owner = priorOwner; ProfilerFakeUi.Enforce = priorEnforce;
+        ready.Dispose();
+    }
+}
+
 internal class RoutedEventArgs { }
 internal delegate void RoutedEventHandler(object sender, RoutedEventArgs e);
 internal sealed class SolidColorBrush { }
-internal sealed class TextBlock { public string Text = "—"; public SolidColorBrush Foreground; }
+internal sealed class TextBlock
+{
+    private string text = "—";
+    private SolidColorBrush foreground;
+    public string Text { get { ProfilerFakeUi.Check(); return text; } set { ProfilerFakeUi.Check(); text = value; } }
+    public SolidColorBrush Foreground { get { ProfilerFakeUi.Check(); return foreground; } set { ProfilerFakeUi.Check(); foreground = value; } }
+}
 internal sealed class FakeBox
 {
     private string text;
     public Action Changed;
     public string Text
     {
-        get { return text; }
-        set { bool changed = text != value; text = value; if (changed && Changed != null) Changed(); }
+        get { ProfilerFakeUi.Check(); return text; }
+        set { ProfilerFakeUi.Check(); bool changed = text != value; text = value; if (changed && Changed != null) Changed(); }
     }
 }
 internal sealed class FakeItems
@@ -38,27 +155,35 @@ internal sealed class FakeItems
     public bool ThrowOnNextAdd;
     public void Add(object row)
     {
+        ProfilerFakeUi.Check();
         if (ThrowOnNextAdd) { ThrowOnNextAdd = false; throw new InvalidOperationException("synthetic list failure"); }
         rows.Add(row);
     }
-    public void Clear() { rows.Clear(); }
-    public int Count { get { return rows.Count; } }
+    public void Clear() { ProfilerFakeUi.Check(); rows.Clear(); }
+    public int Count { get { ProfilerFakeUi.Check(); return rows.Count; } }
 }
 internal sealed class FakeList { public readonly FakeItems Items = new FakeItems(); }
 internal sealed class FakeChart
 {
-    public int Points, Markers;
+    public int Points, Markers, PreparedValues, Stride;
     public bool ThrowOnNextSet;
-    public void SetLineData(int line, double[] samples, double fs, int budget)
+    public double[] LastValues;
+    public void SetPreparedStaticData(int line, double[] values, int sourceCount, int stride, double fs, double t0)
     {
+        ProfilerFakeUi.Check();
         if (ThrowOnNextSet) { ThrowOnNextSet = false; throw new InvalidOperationException("synthetic chart failure"); }
-        Points = samples.Length;
+        if (values == null || sourceCount < 1 || stride < 1 || stride > sourceCount)
+            throw new ArgumentException("synthetic prepared shape");
+        long buckets = ((long)sourceCount + stride - 1) / stride;
+        long expected = stride == 1 ? buckets : 2 * buckets;
+        if (expected > 40000 || expected != values.Length) throw new ArgumentException("synthetic prepared budget");
+        Points = sourceCount; PreparedValues = values.Length; Stride = stride; LastValues = values;
     }
-    public void ClearLine(int line) { Points = 0; }
-    public void ClearMarkers() { Markers = 0; }
-    public void SetRegionMarkers(double[] starts, double[] ends, string[] labels) { Markers = starts.Length; }
+    public void ClearLine(int line) { ProfilerFakeUi.Check(); Points = 0; PreparedValues = 0; LastValues = null; }
+    public void ClearMarkers() { ProfilerFakeUi.Check(); Markers = 0; }
+    public void SetRegionMarkers(double[] starts, double[] ends, string[] labels) { ProfilerFakeUi.Check(); Markers = starts.Length; }
 }
-internal static class ProfilerWindowChecks
+internal static partial class ProfilerWindowChecks
 {
     private static int passed, failed;
     private static void Reset() { passed = failed = 0; }
@@ -70,16 +195,29 @@ internal static class ProfilerWindowChecks
     }
     private static bool Has(string text, string part)
     { return text != null && text.IndexOf(part, StringComparison.OrdinalIgnoreCase) >= 0; }
-    private sealed class Harness
+    private sealed partial class Harness
     {
         private const int ChartPointBudget = 20000, MaxSegmentMarkers = 400;
         private CaptureData _capture;
         private string _captureName;
-        private double[] _amps;
         private double _fs;
         private PowerProfile _profile, _baseline;
         private string _baselineName;
-        private bool _viewReady;
+        private bool _viewReady, _profilerClosed;
+        private CancellationTokenSource _loadJob, _analysisJob;
+        private readonly SemaphoreSlim _profilerWorkGate = new SemaphoreSlim(1, 1);
+        // Test-only callbacks; omitted from the production window.
+        private delegate CaptureData LoadOverride(string path, CancellationToken token);
+        private LoadOverride _loadOverride;
+        private Action<CancellationToken> _beforeLoadWait;
+        private delegate Tuple<PowerProfile, PowerProfileTrace> AnalysisOverride(CaptureData capture,
+            PowerBand[] bands, double volts, string shuntText, CancellationToken token);
+        private AnalysisOverride _analysisOverride;
+        private Action<CancellationToken> _beforeAnalysisWait;
+        private static Action<CancellationToken> _beforeReadCore, _afterReadCore;
+        private static Action<CancellationToken> _beforeShuntCore, _afterShuntCore;
+        private static Action<CancellationToken> _beforeProfileCore, _afterProfileCore;
+        private static Action<CancellationToken> _beforeTraceCore, _afterTraceCore;
         private static readonly SolidColorBrush PassBrush = new SolidColorBrush(), WarnBrush = new SolidColorBrush(), FailBrush = new SolidColorBrush();
         private readonly FakeChart TraceChart = new FakeChart();
         private readonly FakeList StatesList = new FakeList();
@@ -93,6 +231,8 @@ internal static class ProfilerWindowChecks
         public Harness()
         {
             RoutedEventHandler profile = OnProfileInputsChanged, battery = OnBatteryInputChanged, tolerance = OnToleranceChanged;
+            RoutedEventHandler load = OnLoad, analyze = OnAnalyze, cancel = OnCancelWork;
+            if (load == null || analyze == null || cancel == null) throw new InvalidOperationException("Synthetic actions did not bind.");
             if (profile == null || battery == null || tolerance == null) throw new InvalidOperationException("Fake event binding failed.");
             Action p = delegate { OnProfileInputsChanged(null, null); };
             Action b = delegate { OnBatteryInputChanged(null, null); };
@@ -101,41 +241,109 @@ internal static class ProfilerWindowChecks
             ToleranceBox.Changed = delegate { OnToleranceChanged(null, null); };
             _viewReady = true;
         }
-private void OnLoad(object sender, RoutedEventArgs e)
+private async void OnLoad(object sender, RoutedEventArgs e)
         {
+            await LoadProfileCaptureAsync();
+        }
+private async Task LoadProfileCaptureAsync()
+        {
+            if (_profilerClosed) return;
+            RetireLoadJob();
             ClearResult();
-            var dialog = new Microsoft.Win32.OpenFileDialog
-            {
-                Title = "Load a current capture",
-                Filter = "ENF capture (*.enfcap)|*.enfcap|All files (*.*)|*.*"
-            };
-            if (dialog.ShowDialog(this) != true)
-            {
-                SetStatus("Load canceled — prior input remains; the prior result was cleared.", WarnBrush);
-                return;
-            }
+            CancellationTokenSource job = null;
             try
             {
-                // Load verifies the stored payload checksum; the guard checks
-                // provenance and the loss ledger, not physical continuity.
-                CaptureData capture = CaptureFile.Load(dialog.FileName);
-                PowerCaptureGuard.ValidateCapture(capture);
-                string captureName = System.IO.Path.GetFileName(dialog.FileName);
+                job = new CancellationTokenSource();
+                _loadJob = job;
+                var dialog = new Microsoft.Win32.OpenFileDialog
+                {
+                    Title = "Load a current capture",
+                    Filter = "ENF capture (*.enfcap)|*.enfcap|All files (*.*)|*.*"
+                };
+                bool? accepted = dialog.ShowDialog(this);
+                if (_profilerClosed || !object.ReferenceEquals(_loadJob, job)) return;
+                if (accepted != true)
+                {
+                    ClearResult();
+                    SetStatus("Load canceled — prior input remains; the prior result was cleared.", WarnBrush);
+                    return;
+                }
+                string path = dialog.FileName;
+                string captureName = System.IO.Path.GetFileName(path);
+                CancellationToken token = job.Token;
+                SetStatus("Loading current in the background…", WarnBrush);
+                CaptureData capture = await Task.Run(delegate
+                {
+                    Action<CancellationToken> before = _beforeLoadWait;
+                    if (before != null) before(token);
+                    _profilerWorkGate.Wait(token);
+                    try
+                    {
+                        token.ThrowIfCancellationRequested();
+                        LoadOverride probe = _loadOverride;
+                        if (probe != null) return probe(path, token);
+                        return ReadProfilerCapture(path, token);
+                    }
+                    finally { _profilerWorkGate.Release(); }
+                }, token);
+                if (_profilerClosed || !object.ReferenceEquals(_loadJob, job)) return;
+                ClearResult();
                 _capture = capture;
                 _captureName = captureName;
-                SetStatus("Loaded " + _captureName + " — " + capture.Samples.Length.ToString("N0", CultureInfo.InvariantCulture)
+                SetStatus("Loaded " + captureName + " — " + capture.Samples.Length.ToString("N0", CultureInfo.InvariantCulture)
                     + " samples @ " + FormatValue(capture.SampleRateHz, "Hz")
                     + ". The current shunt setting is applied at Analyze; units and calibration are not verified.", WarnBrush);
             }
+            catch (OperationCanceledException)
+            {
+                if (!_profilerClosed && job != null && object.ReferenceEquals(_loadJob, job))
+                {
+                    ClearResult();
+                    SetStatus("Load canceled — prior input remains; the prior result was cleared.", WarnBrush);
+                }
+            }
             catch (Exception ex)
             {
+                if (_profilerClosed || (job != null && !object.ReferenceEquals(_loadJob, job))) return;
+                ClearResult();
                 SetStatus("Cannot load — " + ex.Message + " Prior input remains; the prior result was cleared.", FailBrush);
             }
+            finally
+            {
+                if (job != null)
+                {
+                    if (object.ReferenceEquals(_loadJob, job)) _loadJob = null;
+                    job.Dispose();
+                }
+            }
         }
-private void OnAnalyze(object sender, RoutedEventArgs e)
+private static CaptureData ReadProfilerCapture(string path, CancellationToken token)
         {
+            token.ThrowIfCancellationRequested();
+            if (_beforeReadCore != null) _beforeReadCore(token);
+            CaptureData capture = CaptureFile.LoadBounded(path, CaptureFile.MaxSamples, token);
+            if (_afterReadCore != null) _afterReadCore(token);
+            token.ThrowIfCancellationRequested();
+            PowerCaptureGuard.ValidateCapture(capture);
+            token.ThrowIfCancellationRequested();
+            return capture;
+        }
+private async void OnAnalyze(object sender, RoutedEventArgs e)
+        {
+            await AnalyzeProfileAsync();
+        }
+private async Task AnalyzeProfileAsync()
+        {
+            if (_profilerClosed) return;
+            if (_loadJob != null)
+            {
+                SetStatus("Wait for the capture load or cancel it before analysis.", WarnBrush);
+                return;
+            }
             ClearResult();
-            if (_capture == null)
+            CaptureData capture = _capture;
+            string captureName = _captureName;
+            if (capture == null)
             {
                 SetStatus("Load a .enfcap current capture first.", FailBrush);
                 return;
@@ -148,29 +356,109 @@ private void OnAnalyze(object sender, RoutedEventArgs e)
                 SetStatus("INVALID — supply voltage must be finite and >= 0 (0 disables energy).", FailBrush);
                 return;
             }
+            string shuntText = ShuntBox.Text;
+            CancellationTokenSource job = null;
             try
             {
-                PowerCaptureGuard.ValidateCapture(_capture);
-                double shunt = PowerCaptureGuard.ParseOptionalPositive(ShuntBox.Text, "Shunt resistance");
-                double[] amps = shunt == 0.0 ? _capture.Samples : PowerProfiler.FromShunt(_capture.Samples, shunt);
-                PowerProfile result = PowerProfiler.Analyze(amps, _capture.SampleRateHz, bands, volts);
-                _amps = amps;
-                _fs = _capture.SampleRateHz;
-                RenderProfile(result);
+                job = new CancellationTokenSource();
+                _analysisJob = job;
+                CancellationToken token = job.Token;
+                SetStatus("Analyzing profile in the background…", WarnBrush);
+                Tuple<PowerProfile, PowerProfileTrace> work = await Task.Run(delegate
+                {
+                    Action<CancellationToken> before = _beforeAnalysisWait;
+                    if (before != null) before(token);
+                    _profilerWorkGate.Wait(token);
+                    try
+                    {
+                        token.ThrowIfCancellationRequested();
+                        AnalysisOverride probe = _analysisOverride;
+                        if (probe != null) return probe(capture, bands, volts, shuntText, token);
+                        return ComputeProfilerResult(capture, bands, volts, shuntText, token);
+                    }
+                    finally { _profilerWorkGate.Release(); }
+                }, token);
+                if (_profilerClosed || !object.ReferenceEquals(_analysisJob, job)) return;
+                PowerProfile result = work.Item1;
+                _fs = capture.SampleRateHz;
+                RenderProfile(result, work.Item2);
                 _profile = result;
-                SetStatus("CONDITIONAL — " + _captureName + ": units and calibration assumed, not verified; no reported gap does not prove continuity"
-                    + (_capture.Interrupted ? "; interrupted stored prefix" : "")
-                    + (_capture.Provenance == null ? "; legacy RAW assumed" : "")
+                SetStatus("CONDITIONAL — " + captureName + ": units and calibration assumed, not verified; no reported gap does not prove continuity"
+                    + (capture.Interrupted ? "; interrupted stored prefix" : "")
+                    + (capture.Provenance == null ? "; legacy RAW assumed" : "")
                     + ". " + result.SampleCount.ToString("N0", CultureInfo.InvariantCulture)
                     + " samples, " + result.Segments.Count + " segment(s), " + result.States.Count + " state(s)"
                     + (result.Segments.Count > MaxSegmentMarkers ? "; only the first " + MaxSegmentMarkers + " markers shown" : "")
                     + ". The chart may show a decimated envelope; analysis uses all loaded samples.", WarnBrush);
             }
+            catch (OperationCanceledException)
+            {
+                if (!_profilerClosed && job != null && object.ReferenceEquals(_analysisJob, job))
+                {
+                    ClearResult();
+                    SetStatus("Analysis canceled — input remains; no profile is displayed.", WarnBrush);
+                }
+            }
             catch (Exception ex)
             {
+                if (_profilerClosed || (job != null && !object.ReferenceEquals(_analysisJob, job))) return;
                 ClearResult();
                 SetStatus("INVALID — " + ex.Message + " No result is displayed.", FailBrush);
             }
+            finally
+            {
+                if (job != null)
+                {
+                    if (object.ReferenceEquals(_analysisJob, job)) _analysisJob = null;
+                    job.Dispose();
+                }
+            }
+        }
+private static Tuple<PowerProfile, PowerProfileTrace> ComputeProfilerResult(
+            CaptureData capture, PowerBand[] bands, double volts, string shuntText, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            PowerCaptureGuard.ValidateCapture(capture);
+            token.ThrowIfCancellationRequested();
+            double shunt = PowerCaptureGuard.ParseOptionalPositive(shuntText, "Shunt resistance");
+            if (_beforeShuntCore != null) _beforeShuntCore(token);
+            double[] amps = shunt == 0.0 ? capture.Samples : PowerProfiler.FromShunt(capture.Samples, shunt, token);
+            if (_afterShuntCore != null) _afterShuntCore(token);
+            if (_beforeProfileCore != null) _beforeProfileCore(token);
+            PowerProfile result = PowerProfiler.Analyze(amps, capture.SampleRateHz, bands, volts, token);
+            if (_afterProfileCore != null) _afterProfileCore(token);
+            if (_beforeTraceCore != null) _beforeTraceCore(token);
+            PowerProfileTrace trace = PowerProfileTraceBuilder.Prepare(amps, ChartPointBudget, token);
+            if (_afterTraceCore != null) _afterTraceCore(token);
+            token.ThrowIfCancellationRequested();
+            return Tuple.Create(result, trace);
+        }
+private void OnCancelWork(object sender, RoutedEventArgs e)
+        {
+            if (_profilerClosed || (_loadJob == null && _analysisJob == null)) return;
+            bool loading = _loadJob != null;
+            RetireLoadJob();
+            ClearResult();
+            SetStatus(loading ? "Load canceled — prior input remains; the prior result was cleared."
+                : "Analysis canceled — input remains; no profile is displayed.", WarnBrush);
+        }
+private void RetireLoadJob()
+        {
+            CancellationTokenSource retired = _loadJob;
+            _loadJob = null;
+            if (retired != null) retired.Cancel();
+        }
+private void RetireAnalysisJob()
+        {
+            CancellationTokenSource retired = _analysisJob;
+            _analysisJob = null;
+            if (retired != null) retired.Cancel();
+        }
+private void OnProfilerClosed(object sender, EventArgs e)
+        {
+            _profilerClosed = true;
+            RetireLoadJob();
+            RetireAnalysisJob();
         }
 private void OnProfileInputsChanged(object sender, RoutedEventArgs e)
         {
@@ -180,8 +468,8 @@ private void OnProfileInputsChanged(object sender, RoutedEventArgs e)
         }
 private void ClearResult()
         {
+            RetireAnalysisJob();
             _profile = null;
-            _amps = null;
             _fs = 0.0;
             TraceChart.ClearLine(0);
             TraceChart.ClearMarkers();
@@ -309,10 +597,11 @@ private void OnCompare(object sender, RoutedEventArgs e)
                 CompareText.Foreground = FailBrush;
             }
         }
-private void RenderProfile(PowerProfile profile)
+private void RenderProfile(PowerProfile profile, PowerProfileTrace trace)
         {
-            // the trace + the segment bands (bounded — catch #27's lesson)
-            TraceChart.SetLineData(0, _amps, _fs, ChartPointBudget);
+            // The worker prepared at most 40,000 envelope values; the chart
+            // still publishes them on its UI context and may allocate/copy.
+            TraceChart.SetPreparedStaticData(0, trace.Values, trace.SourceCount, trace.Stride, _fs, 0.0);
             TraceChart.ClearMarkers();
             int marked = Math.Min(profile.Segments.Count, MaxSegmentMarkers);
             if (marked > 0)
@@ -478,13 +767,14 @@ private sealed class StateRow
         {
             Microsoft.Win32.OpenFileDialog.NextResult = true;
             Microsoft.Win32.OpenFileDialog.NextPath = path;
-            OnLoad(null, null);
+            ProfilerPump.Current.Finish(LoadProfileCaptureAsync());
         }
         private void Cancel()
         {
             Microsoft.Win32.OpenFileDialog.NextResult = false;
-            OnLoad(null, null);
+            ProfilerPump.Current.Finish(LoadProfileCaptureAsync());
         }
+        private void Analyze() { ProfilerPump.Current.Finish(AnalyzeProfileAsync()); }
         private static void Save(string path, double[] values, double fs, bool gap = false, bool truncated = false, bool interrupted = false)
         {
             var capture = new CaptureData { Samples = values, SampleRateHz = fs, CreatedUtc = DateTime.UtcNow,
@@ -509,7 +799,7 @@ private sealed class StateRow
             var h = new Harness(); h.Load(clean);
             Check(h._capture != null && Has(h.StatusText.Text, "profile-clean.enfcap")
                 && Has(h.StatusText.Text, "not verified"), "clean file loads without claiming calibration or units");
-            h.OnAnalyze(null, null);
+            h.Analyze();
             Check(h._profile != null && Has(h.StatusText.Text, "CONDITIONAL") && Has(h.StatusText.Text, "does not prove continuity")
                 && Has(h.StatusText.Text, "legacy RAW assumed"), "analysis labels legacy and unknown physical continuity");
             CaptureData prior = h._capture; h.Load(gap);
@@ -519,40 +809,40 @@ private sealed class StateRow
             // not a cascading null-reference/abort in later checks.
             if (!object.ReferenceEquals(h._capture, prior)) h.Load(clean);
             prior = h._capture;
-            h.OnAnalyze(null, null); h.Load(trunc);
+            h.Analyze(); h.Load(trunc);
             Check(object.ReferenceEquals(h._capture, prior) && h._profile == null && Has(h.StatusText.Text, "truncated"),
                 "truncated ledger refused without replacing the prior input");
             if (!object.ReferenceEquals(h._capture, prior)) h.Load(clean);
             prior = h._capture;
-            h.OnAnalyze(null, null); h.Load(corrupt);
+            h.Analyze(); h.Load(corrupt);
             Check(object.ReferenceEquals(h._capture, prior) && h._profile == null && Has(h.StatusText.Text, "checksum"),
                 "checksum mismatch refused and displayed result cleared");
-            h.OnAnalyze(null, null); h.Cancel();
+            h.Analyze(); h.Cancel();
             Check(object.ReferenceEquals(h._capture, prior) && h._profile == null && Has(h.StatusText.Text, "canceled"),
                 "canceled load retains prior file but clears result");
-            h.OnAnalyze(null, null);
+            h.Analyze();
             Check(h._profile != null && Has(h.StatusText.Text, "profile-clean.enfcap"), "retry identifies retained file");
-            h._capture.Recovered = true; h.OnAnalyze(null, null);
+            h._capture.Recovered = true; h.Analyze();
             Check(h._profile == null && Has(h.StatusText.Text, "checksum"), "guard is rechecked at analysis");
             h._capture.Recovered = false;
             foreach (string bad in new[] { "garbage", "0", "-1", "Infinity", "NaN", "1,2" })
             {
-                h.ShuntBox.Text = bad; h.OnAnalyze(null, null);
+                h.ShuntBox.Text = bad; h.Analyze();
                 Check(h._profile == null && Has(h.StatusText.Text, "Shunt"), "malformed nonblank shunt is refused: " + bad);
             }
-            h.ShuntBox.Text = ""; h.OnAnalyze(null, null); double direct = h._profile.MeanAmps;
+            h.ShuntBox.Text = ""; h.Analyze(); double direct = h._profile.MeanAmps;
             h.ShuntBox.Text = "2";
             Check(h._profile == null && h.TraceChart.Points == 0, "shunt edit immediately invalidates current output");
-            h.OnAnalyze(null, null);
+            h.Analyze();
             Check(h._profile != null && Math.Abs(h._profile.MeanAmps * 2 - direct) < 1e-14, "current shunt is applied at analysis, not stale load time");
-            h.ShuntBox.Text = " "; h.Load(prefix); h.OnAnalyze(null, null);
+            h.ShuntBox.Text = " "; h.Load(prefix); h.Analyze();
             Check(h._profile != null && Has(h.StatusText.Text, "interrupted stored prefix")
                 && Has(h.StatusText.Text, "legacy RAW assumed"), "verified interrupted prefix is explicitly labelled");
-            h.VoltageBox.Text = "NaN"; h.OnAnalyze(null, null);
+            h.VoltageBox.Text = "NaN"; h.Analyze();
             Check(h._profile == null && Has(h.StatusText.Text, "INVALID"), "nonfinite supply never leaves a result");
-            h.VoltageBox.Text = "1e-500"; h.OnAnalyze(null, null);
+            h.VoltageBox.Text = "1e-500"; h.Analyze();
             Check(h._profile == null && Has(h.StatusText.Text, "INVALID"), "nonzero decimal underflow cannot silently disable energy");
-            h.VoltageBox.Text = "3.3"; h.BandsBox.Text = "bad band"; h.OnAnalyze(null, null);
+            h.VoltageBox.Text = "3.3"; h.BandsBox.Text = "bad band"; h.Analyze();
             Check(h._profile == null && h.StatesList.Items.Count == 0 && Has(h.StatusText.Text, "line 1"), "malformed bands leave no old result");
         }
         public static void ExerciseUi(string scratch)
@@ -585,20 +875,20 @@ private sealed class StateRow
             Check(Has(h.BatteryText.Text, "INVALID"), "decimal-underflow event rate cannot silently become zero");
             h.SleepBox.Text = "0"; h.EventsBox.Text = "0"; h.OnBattery(null, null);
             Check(Has(h.BatteryText.Text, "INVALID"), "zero average does not fabricate finite life");
-            h.Load(negative); h.BandsBox.Text = "negative, -2, 0"; h.VoltageBox.Text = "2"; h.OnAnalyze(null, null);
+            h.Load(negative); h.BandsBox.Text = "negative, -2, 0"; h.VoltageBox.Text = "2"; h.Analyze();
             Check(h._profile != null && Has(h.SummaryText.Text, "energy -4 J"), "negative computed energy is displayed");
-            h.VoltageBox.Text = "0"; h.OnAnalyze(null, null);
+            h.VoltageBox.Text = "0"; h.Analyze();
             Check(h._profile != null && Has(h.SummaryText.Text, "energy n/m"), "disabled energy explicitly marked n/m");
-            h.Load(zero); h.VoltageBox.Text = "2"; h.OnAnalyze(null, null);
+            h.Load(zero); h.VoltageBox.Text = "2"; h.Analyze();
             Check(h._profile != null && Has(h.SummaryText.Text, "energy 0 J"), "computed zero energy displayed distinctly from n/m");
             Check(Has(FormatValue(1e-15, "A"), "E-15") && !Has(FormatValue(1e-15, "A"), "0 nA"), "tiny nonzero value not rounded to zero");
             Check(FormatPercent(0.000001) != "0", "tiny nonzero percent not rounded to zero");
-            h.Load(clean); h.BandsBox.Text = "state, 0, 1"; h.OnAnalyze(null, null); h.OnSetBaseline(null, null);
+            h.Load(clean); h.BandsBox.Text = "state, 0, 1"; h.Analyze(); h.OnSetBaseline(null, null);
             Check(h._baseline != null && Has(h.CompareText.Text, "Baseline changed"), "setting a baseline clears prior comparison");
             h.OnCompare(null, null);
             Check(Has(h.CompareText.Text, "current profile is the baseline") && !Has(h.CompareText.Text, "PASS"),
                 "baseline cannot be accidentally compared to itself without a new analysis");
-            h.Load(other); h.OnAnalyze(null, null); h.OnCompare(null, null);
+            h.Load(other); h.Analyze(); h.OnCompare(null, null);
             Check(Has(h.CompareText.Text, "STATE-MEAN PASS (conditional)") && Has(h.CompareText.Text, "dwell time")
                 && Has(h.CompareText.Text, "not judged") && Has(h.CompareText.Text, "ui-clean.enfcap")
                 && Has(h.CompareText.Text, "ui-other.enfcap"), "conditional state-mean comparison labels limits and filenames");
@@ -609,34 +899,34 @@ private sealed class StateRow
             Check(Has(h.CompareText.Text, "INVALID") && !Has(h.CompareText.Text, "REGRESSION"), "nonfinite tolerance cannot retain old verdict");
             h.ToleranceBox.Text = "1e-500"; h.OnCompare(null, null);
             Check(Has(h.CompareText.Text, "INVALID"), "decimal-underflow tolerance is not silently treated as zero");
-            h.ToleranceBox.Text = "20"; h.BandsBox.Text = "state, 0, 2"; h.OnAnalyze(null, null); h.OnCompare(null, null);
+            h.ToleranceBox.Text = "20"; h.BandsBox.Text = "state, 0, 2"; h.Analyze(); h.OnCompare(null, null);
             Check(Has(h.CompareText.Text, "INCOMPLETE") && Has(h.CompareText.Text, "n/m")
                 && Has(h.CompareText.Text, "Band definitions differ"), "changed state band cannot produce overall PASS");
-            h.BandsBox.Text = "state, 0, 0.1"; h.Load(clean); h.OnAnalyze(null, null); h.OnSetBaseline(null, null);
-            h.Load(other); h.OnAnalyze(null, null); h.OnCompare(null, null);
+            h.BandsBox.Text = "state, 0, 0.1"; h.Load(clean); h.Analyze(); h.OnSetBaseline(null, null);
+            h.Load(other); h.Analyze(); h.OnCompare(null, null);
             Check(Has(h.CompareText.Text, "INCOMPLETE") && Has(h.CompareText.Text, "Unclassified samples")
                 && !h.CompareText.Text.StartsWith("STATE-MEAN PASS", StringComparison.Ordinal), "all-unclassified profiles are incomplete");
-            h.BandsBox.Text = "signed, -2, 2"; h.Load(negative); h.OnAnalyze(null, null); h.OnSetBaseline(null, null);
-            h.Load(clean); h.OnAnalyze(null, null); h.OnCompare(null, null);
+            h.BandsBox.Text = "signed, -2, 2"; h.Load(negative); h.Analyze(); h.OnSetBaseline(null, null);
+            h.Load(clean); h.Analyze(); h.OnCompare(null, null);
             Check(Has(h.CompareText.Text, "INCOMPLETE") && Has(h.CompareText.Text, "n/m"), "signed mean cannot look like an improvement");
-            h.BandsBox.Text = "huge, 0, 1e200"; h.Load(tiny); h.OnAnalyze(null, null); h.OnSetBaseline(null, null);
-            h.Load(huge); h.OnAnalyze(null, null); h.OnCompare(null, null);
+            h.BandsBox.Text = "huge, 0, 1e200"; h.Load(tiny); h.Analyze(); h.OnSetBaseline(null, null);
+            h.Load(huge); h.Analyze(); h.OnCompare(null, null);
             Check(Has(h.CompareText.Text, "exceeds numeric range") && !Has(h.CompareText.Text, "unbounded increase from zero"),
                 "a finite relative increase too large for double is not called mathematically unbounded");
-            h.Load(zero); h.OnAnalyze(null, null); h.OnSetBaseline(null, null); h.Load(clean); h.OnAnalyze(null, null); h.OnCompare(null, null);
+            h.Load(zero); h.Analyze(); h.OnSetBaseline(null, null); h.Load(clean); h.Analyze(); h.OnCompare(null, null);
             Check(Has(h.CompareText.Text, "unbounded increase from zero"), "zero baseline with a positive candidate is explicitly unbounded");
-            h.BandsBox.Text = "sleep, 0, 0.01\nactive, 0.015, 0.03"; h.Load(many); h.OnAnalyze(null, null);
+            h.BandsBox.Text = "sleep, 0, 0.01\nactive, 0.015, 0.03"; h.Load(many); h.Analyze();
             Check(h._profile != null && h._profile.Segments.Count == 802 && h.TraceChart.Markers == 400
                 && Has(h.StatusText.Text, "only the first 400 markers") && Has(h.StatusText.Text, "decimated envelope"),
                 "marker cap and decimated chart are disclosed; full profile remains");
-            h.TraceChart.ThrowOnNextSet = true; h.OnAnalyze(null, null);
+            h.TraceChart.ThrowOnNextSet = true; h.Analyze();
             Check(h._profile == null && h.TraceChart.Points == 0 && h.StatesList.Items.Count == 0
                 && Has(h.StatusText.Text, "synthetic chart failure"), "chart render failure clears partial output");
-            h.StatesList.Items.ThrowOnNextAdd = true; h.OnAnalyze(null, null);
+            h.StatesList.Items.ThrowOnNextAdd = true; h.Analyze();
             Check(h._profile == null && h.TraceChart.Points == 0 && h.StatesList.Items.Count == 0
                 && Has(h.StatusText.Text, "synthetic list failure"), "table render failure clears partial output");
-            h.OnAnalyze(null, null); Check(h._profile != null && h.StatesList.Items.Count == 2, "retry after a render failure succeeds");
-            h.Load(capped); h.OnAnalyze(null, null);
+            h.Analyze(); Check(h._profile != null && h.StatesList.Items.Count == 2, "retry after a render failure succeeds");
+            h.Load(capped); h.Analyze();
             Check(h._profile == null && h.TraceChart.Points == 0 && h.StatesList.Items.Count == 0
                 && Has(h.StatusText.Text, "200000 segments"), "segment cap refuses without publishing a partial profile");
             h._viewReady = false; h.SummaryText.Text = "keep"; h.BatteryText.Text = "keep"; h.CompareText.Text = "keep";
@@ -652,6 +942,8 @@ private sealed class StateRow
             Check(comparisonGuarded, "tolerance change refuses a missing output control even if marked ready");
         }
     }
-    public static int Files(string scratch, out int failures) { Reset(); Harness.ExerciseFiles(scratch); return Finish(out failures); }
-    public static int Ui(string scratch, out int failures) { Reset(); Harness.ExerciseUi(scratch); return Finish(out failures); }
+    public static int Files(string scratch, out int failures)
+    { using (var pump = new ProfilerPump()) { Reset(); Harness.ExerciseFiles(scratch); return Finish(out failures); } }
+    public static int Ui(string scratch, out int failures)
+    { using (var pump = new ProfilerPump()) { Reset(); Harness.ExerciseUi(scratch); return Finish(out failures); } }
 }

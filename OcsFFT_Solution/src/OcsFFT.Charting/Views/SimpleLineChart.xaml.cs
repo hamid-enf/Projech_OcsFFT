@@ -356,6 +356,59 @@ namespace Enf.OcsFFT.Charting.Views
             UpdateNavRegion();
         }
 
+        /// <summary>Publish the static-mode values already prepared off the
+        /// UI thread. A stride-one array contains the original samples;
+        /// otherwise each bucket is min, max at the bucket start. The point
+        /// layout and navigation mirror match SetLineData; it remains a
+        /// display-only envelope, not the original waveform or proof of
+        /// physical continuity. Arrays must remain unchanged during the call.</summary>
+        public void SetPreparedStaticData(int line, double[] values, int sourceCount,
+            int stride, double sampleRateHz, double t0Seconds)
+        {
+            CheckLine(line);
+            if (values == null) throw new ArgumentNullException("values");
+            if (sourceCount < 1 || stride < 1 || stride > sourceCount)
+                throw new ArgumentOutOfRangeException("sourceCount", "A positive source and valid stride are required.");
+            if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0.0)
+                throw new ArgumentOutOfRangeException("sampleRateHz");
+            if (double.IsNaN(t0Seconds) || double.IsInfinity(t0Seconds))
+                throw new ArgumentOutOfRangeException("t0Seconds");
+            long bucketCount = ((long)sourceCount + stride - 1) / stride;
+            long expected = stride == 1 ? bucketCount : bucketCount * 2;
+            // Keep validation, X construction and chart handoff bounded even
+            // if a caller bypasses the profiler's own preparation limit.
+            if (expected > 40000 || values.Length != expected)
+                throw new ArgumentException("Prepared static values have an invalid shape or exceed the 40,000-point limit.", "values");
+            double lastX = t0Seconds + ((bucketCount - 1) * stride) / sampleRateHz;
+            if (double.IsNaN(lastX) || double.IsInfinity(lastX))
+                throw new ArgumentException("The prepared static time axis is outside the supported range.", "sampleRateHz");
+            for (int i = 0; i < values.Length; i++)
+                if (double.IsNaN(values[i]) || double.IsInfinity(values[i]))
+                    throw new ArgumentException("Prepared static values must be finite.", "values");
+
+            var x = new double[values.Length];
+            if (stride == 1)
+            {
+                for (int i = 0; i < x.Length; i++) x[i] = t0Seconds + i / sampleRateHz;
+            }
+            else
+            {
+                for (int bucket = 0; bucket < bucketCount; bucket++)
+                {
+                    double bx = t0Seconds + ((long)bucket * stride) / sampleRateHz;
+                    x[bucket * 2] = bx;
+                    x[bucket * 2 + 1] = bx;
+                }
+            }
+            RestoreCaptureTraceMode(line);
+            var series = new XyDataSeries<double, double>();
+            AppendCapped(series, x, values, false, "static");
+            _lines[line].DataSeries = series;
+            MirrorStatic(line, values, t0Seconds,
+                stride > 1 ? stride / (2.0 * sampleRateHz) : 1.0 / sampleRateHz);
+            UpdateNavRegion();
+        }
+
         /// <summary>Render a bounded full-rate file window without joining
         /// declared seams or non-finite samples. The projection may suppress
         /// coarse buckets; it is not an analysis window or continuity proof.

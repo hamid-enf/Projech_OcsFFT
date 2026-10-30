@@ -17135,6 +17135,36 @@ def check_gpt_f13_append_cap():
 
 
 
+def _chart_local_rate_guard_problems(chart):
+    """Check each known chart handoff, not a brittle file-wide occurrence count."""
+    import importlib.util
+    path = os.path.join(ROOT, "tools", "CaptureGapProbe", "check_scope_stub.py")
+    spec = importlib.util.spec_from_file_location("f10_chart_method_extract", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    signatures = (
+        ("SetLineData", "public void SetLineData(int line, double[] samples, double sampleRateHz, double t0Seconds, int maxPoints)"),
+        ("SetPreparedStaticData", "public void SetPreparedStaticData("),
+        ("FeedStreamMirror", "public void FeedStreamMirror(int line, double[] samples, double sampleRateHz,\n            double tSkewSeconds, long wireStartIndex)"),
+        ("AppendStream", "public void AppendStream(int line, double[] samples, double sampleRateHz, double tSkewSeconds)"),
+    )
+    guard = re.compile(
+        r"if\s*\(\s*double\.IsNaN\(sampleRateHz\)\s*\|\|\s*"
+        r"double\.IsInfinity\(sampleRateHz\)\s*\|\|\s*sampleRateHz\s*<=\s*0\.0\s*\)"
+        r"\s*(?:\{\s*)?throw\s+new\s+ArgumentOutOfRangeException\s*\(\s*\)\s*;"
+    )
+    problems = []
+    for name, signature in signatures:
+        try:
+            body = module.extract_method(chart, signature)
+            code = "".join(ch for _kind, ch in scan_csharp(body))
+            if not guard.search(code):
+                problems.append("SimpleLineChart.%s must reject nonfinite/nonpositive sampleRateHz locally (GPT-F10)" % name)
+        except (ValueError, IndexError) as ex:
+            problems.append("SimpleLineChart.%s handoff missing or malformed (GPT-F10): %s" % (name, ex))
+    return problems
+
+
 def check_gpt_f10_finite_guards():
     """GPT-F10 (the report's rate-guard item): the old guards tested only
     '<= 0' (or '!(x > 0)') — NaN <= 0 is FALSE and +Infinity passes both,
@@ -17223,8 +17253,9 @@ def check_gpt_f10_finite_guards():
         problems.append("DistortionMetrics' three sites must carry the widened condition (the '!(>0)' half-form admitted +Inf — GPT-F10)")
     if hub.count("Enf.OcsFFT.Core.NumericGuard.PositiveFinite(sampleRateHz, \"sampleRateHz\")") != 2:
         problems.append("ScopeTapHub's two run-rate sites must carry the qualified guard (GPT-F10)")
-    if slc.count("double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz)") != 3:
-        problems.append("SimpleLineChart's three handoffs must carry the LOCAL finite gate (GPT-F10 — the layering ask)")
+    # A fourth prepared-static handoff must not break the historic guard;
+    # pin each method independently so an extra match cannot mask a deletion.
+    problems.extend(_chart_local_rate_guard_problems(slc))
     if "double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz)" not in dlc:
         problems.append("DigitalLaneChart's AppendStream must carry the LOCAL finite gate (GPT-F10)")
     if "double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz)" not in hs:
@@ -43708,28 +43739,42 @@ def check_profiler_file_safety_and_coverage():
         core = text(src, "OcsFFT.Core", "Power", "PowerProfiler.cs")
         ui = text(src, "OcsFFT.App", "Views", "PowerProfilerWindow.xaml.cs")
         runner = text(ROOT, "tools", "PowerProfilerProbe", "Program.cs")
-        load_file = extract(ui, "private void OnLoad(")
-        if not ordered(load_file, "ClearResult();", "dialog.ShowDialog(this)", "CaptureFile.Load(dialog.FileName)",
-                       "PowerCaptureGuard.ValidateCapture(capture)", "_capture = capture;"):
+        load_event = extract(ui, "private async void OnLoad(")
+        load_file = extract(ui, "private async Task LoadProfileCaptureAsync(")
+        read_file = extract(ui, "private static CaptureData ReadProfilerCapture(")
+        load_before, separator, load_after = load_file.partition("await Task.Run(delegate")
+        if "await LoadProfileCaptureAsync();" not in load_event or not separator or not ordered(load_before,
+                "RetireLoadJob();", "ClearResult();", "dialog.ShowDialog(this)") or not ordered(load_after,
+                "ReadProfilerCapture(path, token)", "if (_profilerClosed || !object.ReferenceEquals(_loadJob, job)) return;",
+                "ClearResult();", "_capture = capture;") or not ordered(read_file,
+                "CaptureFile.LoadBounded(path, CaptureFile.MaxSamples, token)", "PowerCaptureGuard.ValidateCapture(capture)", "return capture;"):
             problems.append("loading must clear stale results and verify the payload/ledger before replacement")
-        analyze_ui = extract(ui, "private void OnAnalyze(")
-        if not ordered(analyze_ui, "ClearResult();", "PowerCaptureGuard.ValidateCapture(_capture)",
-                       "PowerCaptureGuard.ParseOptionalPositive(ShuntBox.Text", "PowerProfiler.FromShunt(",
-                       "PowerProfiler.Analyze(", "RenderProfile(result);", "_profile = result;", "CONDITIONAL",
-                       "not verified", "does not prove continuity", "catch (Exception ex)"):
+        analyze_event = extract(ui, "private async void OnAnalyze(")
+        analyze_ui = extract(ui, "private async Task AnalyzeProfileAsync(")
+        compute = extract(ui, "private static Tuple<PowerProfile, PowerProfileTrace> ComputeProfilerResult(")
+        if "await AnalyzeProfileAsync();" not in analyze_event or not ordered(analyze_ui,
+                "ClearResult();", "CaptureData capture = _capture;", "string shuntText = ShuntBox.Text;", "await Task.Run(delegate",
+                "ComputeProfilerResult(capture, bands, volts, shuntText, token)",
+                "if (_profilerClosed || !object.ReferenceEquals(_analysisJob, job)) return;", "RenderProfile(result, work.Item2);",
+                "_profile = result;", "CONDITIONAL", "not verified", "does not prove continuity", "catch (Exception ex)") or not ordered(compute,
+                "PowerCaptureGuard.ValidateCapture(capture)", "PowerCaptureGuard.ParseOptionalPositive(shuntText",
+                "PowerProfiler.FromShunt(", "PowerProfiler.Analyze(", "PowerProfileTraceBuilder.Prepare(", "return Tuple.Create(result, trace);"):
             problems.append("analysis must revalidate, use current shunt, commit after render and name assumptions")
         catch = analyze_ui[analyze_ui.find("catch (Exception ex)"):]
         if not ordered(catch, "catch (Exception ex)", "ClearResult();"):
             problems.append("failed profile rendering must clear partial output")
         clear = extract(ui, "private void ClearResult(")
-        for token in ("_profile = null", "_amps = null", "TraceChart.ClearLine(0)", "TraceChart.ClearMarkers()",
+        for token in ("RetireAnalysisJob()", "_profile = null", "_fs = 0.0", "TraceChart.ClearLine(0)", "TraceChart.ClearMarkers()",
                       "StatesList.Items.Clear()", "SummaryText.Text", "CompareText.Text"):
             if token not in clear: problems.append("stale profile output must clear: " + token)
         profile_change = extract(ui, "private void OnProfileInputsChanged(")
         if not ordered(profile_change, "if (!_viewReady) return;", "ClearResult();"):
             problems.append("profile setting changes must invalidate result after initialization")
-        analyze = extract(core, "public static PowerProfile Analyze(")
-        for token in ("!IsFinite(sampleRateHz)", "!IsFinite(voltageVolts)", "SnapshotBands(bands)",
+        old_analyze = extract(core, "public static PowerProfile Analyze(")
+        if "Analyze(amps, sampleRateHz, bands, voltageVolts, CancellationToken.None)" not in old_analyze:
+            problems.append("legacy profiler overload must preserve existing behavior")
+        analyze = extract(core, "public static PowerProfile Analyze(double[] amps, double sampleRateHz,\n            IList<PowerBand> bands, double voltageVolts, CancellationToken cancellationToken)")
+        for token in ("!IsFinite(sampleRateHz)", "!IsFinite(voltageVolts)", "SnapshotBands(bands, cancellationToken)",
                       "if (!IsFinite(value))", "CheckedQuotient(1.0, sampleRateHz", "CheckedProduct(value, dt",
                       "profile.Segments.Count >= MaxSegments", "segment.MeanAmps = CheckedQuotient(",
                       "profile.TotalChargeCoulombs = CheckedSum(", "profile.MeanAmps = CheckedQuotient(",
@@ -43816,6 +43861,44 @@ def check_profiler_file_safety_and_coverage():
 
 CHECKS.append(("Power profiler file, numeric, comparison coverage and result invalidation (static only)",
                check_profiler_file_safety_and_coverage))
+
+
+def check_profiler_async_safety_and_coverage():
+    """Selected profiler cancellation/chart wiring, not WPF or metrology."""
+    import importlib.util
+    path = os.path.join(ROOT, "tools", "PowerProfilerAsyncProbe", "check_contract.py")
+    try:
+        spec = importlib.util.spec_from_file_location("profiler_async_contract", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.check(module.read_sources())
+    except Exception as ex:
+        return ["profiler async static check failed: %r" % ex]
+
+
+CHECKS.append(("Power Profiler async lifecycle and bounded chart handoff (static only)",
+               check_profiler_async_safety_and_coverage))
+
+
+def check_profiler_async_guard_probes():
+    probe = os.path.join(ROOT, "tools", "PowerProfilerAsyncProbe", "test_static_guards.py")
+    try:
+        result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        return ["profiler async guard probes could not run: %s" % ex]
+    if result.returncode != 0 or "PROFILER ASYNC STATIC GUARD PASS: 77/77 (0 invalid)" not in result.stdout:
+        return ["profiler async guard probes failed: " + (result.stdout + result.stderr)[-2000:]]
+    rate_probe = os.path.join(ROOT, "tools", "PowerProfilerAsyncProbe", "test_chart_rate_guard.py")
+    try:
+        result = subprocess.run([sys.executable, rate_probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        return ["chart rate guard probes could not run: %s" % ex]
+    if result.returncode != 0 or "CHART RATE GUARD PASS: 12/12 (0 invalid)" not in result.stdout:
+        return ["chart rate guard probes failed: " + (result.stdout + result.stderr)[-2000:]]
+    return []
+
+
+CHECKS.append(("Power Profiler async structural regression probes", check_profiler_async_guard_probes))
 
 
 def check_switching_window_safety_and_coverage():

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>7.3</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../OcsFFT_Solution/src/OcsFFT.Core/OcsFFT.Core.csproj" />
+    <Compile Include="../PowerProfilerProbe/WindowChecks.generated.cs" Link="WindowChecks.generated.cs" />
+  </ItemGroup>
+</Project>

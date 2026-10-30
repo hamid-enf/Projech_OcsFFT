@@ -2,7 +2,7 @@
 // ENF OcsFFT — App / Views / PowerProfilerWindow.xaml.cs
 // ---------------------------------------------------------------------------
 // R128 (E3.6 UI): the IoT power-profiler workbench — the R127 core made
-// reachable: Load a current capture (shunt conversion on the way in),
+// reachable: Load a current capture (shunt conversion at Analyze),
 // classify it into disjoint current bands, see the state segments on the
 // trace + the per-state statistics, estimate battery life (the event
 // model) and A/B-compare firmware builds for power regressions.
@@ -12,6 +12,8 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -28,12 +30,16 @@ namespace Enf.OcsFFT.App.Views
 
         private CaptureData _capture;
         private string _captureName;
-        private double[] _amps;
         private double _fs;
         private PowerProfile _profile;
         private PowerProfile _baseline;
         private string _baselineName;
         private bool _viewReady;
+        private bool _profilerClosed;
+        private CancellationTokenSource _loadJob;
+        private CancellationTokenSource _analysisJob;
+        // One worker per window, not a global memory or latency guarantee.
+        private readonly SemaphoreSlim _profilerWorkGate = new SemaphoreSlim(1, 1);
 
         public PowerProfilerWindow()
         {
@@ -45,46 +51,114 @@ namespace Enf.OcsFFT.App.Views
             TraceChart.AutoStickyZoom = true;
             TraceZoomBar.Target = TraceChart;
             _viewReady = true;
+            Closed += OnProfilerClosed;
         }
 
         // ---- toolbar -----------------------------------------------------
 
-        private void OnLoad(object sender, RoutedEventArgs e)
+        private async void OnLoad(object sender, RoutedEventArgs e)
         {
+            await LoadProfileCaptureAsync();
+        }
+
+        // Dialog/publication stay on the window context. Capture read and ledger
+        // validation share the per-window gate with profile computation.
+        private async Task LoadProfileCaptureAsync()
+        {
+            if (_profilerClosed) return;
+            RetireLoadJob();
             ClearResult();
-            var dialog = new Microsoft.Win32.OpenFileDialog
-            {
-                Title = "Load a current capture",
-                Filter = "ENF capture (*.enfcap)|*.enfcap|All files (*.*)|*.*"
-            };
-            if (dialog.ShowDialog(this) != true)
-            {
-                SetStatus("Load canceled — prior input remains; the prior result was cleared.", WarnBrush);
-                return;
-            }
+            CancellationTokenSource job = null;
             try
             {
-                // Load verifies the stored payload checksum; the guard checks
-                // provenance and the loss ledger, not physical continuity.
-                CaptureData capture = CaptureFile.Load(dialog.FileName);
-                PowerCaptureGuard.ValidateCapture(capture);
-                string captureName = System.IO.Path.GetFileName(dialog.FileName);
+                job = new CancellationTokenSource();
+                _loadJob = job;
+                var dialog = new Microsoft.Win32.OpenFileDialog
+                {
+                    Title = "Load a current capture",
+                    Filter = "ENF capture (*.enfcap)|*.enfcap|All files (*.*)|*.*"
+                };
+                bool? accepted = dialog.ShowDialog(this);
+                if (_profilerClosed || !object.ReferenceEquals(_loadJob, job)) return;
+                if (accepted != true)
+                {
+                    ClearResult();
+                    SetStatus("Load canceled — prior input remains; the prior result was cleared.", WarnBrush);
+                    return;
+                }
+                string path = dialog.FileName;
+                string captureName = System.IO.Path.GetFileName(path);
+                CancellationToken token = job.Token;
+                SetStatus("Loading current in the background…", WarnBrush);
+                CaptureData capture = await Task.Run(delegate
+                {
+                    _profilerWorkGate.Wait(token);
+                    try
+                    {
+                        token.ThrowIfCancellationRequested();
+                        return ReadProfilerCapture(path, token);
+                    }
+                    finally { _profilerWorkGate.Release(); }
+                }, token);
+                if (_profilerClosed || !object.ReferenceEquals(_loadJob, job)) return;
+                ClearResult();
                 _capture = capture;
                 _captureName = captureName;
-                SetStatus("Loaded " + _captureName + " — " + capture.Samples.Length.ToString("N0", CultureInfo.InvariantCulture)
+                SetStatus("Loaded " + captureName + " — " + capture.Samples.Length.ToString("N0", CultureInfo.InvariantCulture)
                     + " samples @ " + FormatValue(capture.SampleRateHz, "Hz")
                     + ". The current shunt setting is applied at Analyze; units and calibration are not verified.", WarnBrush);
             }
+            catch (OperationCanceledException)
+            {
+                if (!_profilerClosed && job != null && object.ReferenceEquals(_loadJob, job))
+                {
+                    ClearResult();
+                    SetStatus("Load canceled — prior input remains; the prior result was cleared.", WarnBrush);
+                }
+            }
             catch (Exception ex)
             {
+                if (_profilerClosed || (job != null && !object.ReferenceEquals(_loadJob, job))) return;
+                ClearResult();
                 SetStatus("Cannot load — " + ex.Message + " Prior input remains; the prior result was cleared.", FailBrush);
+            }
+            finally
+            {
+                if (job != null)
+                {
+                    if (object.ReferenceEquals(_loadJob, job)) _loadJob = null;
+                    job.Dispose();
+                }
             }
         }
 
-        private void OnAnalyze(object sender, RoutedEventArgs e)
+        private static CaptureData ReadProfilerCapture(string path, CancellationToken token)
         {
+            token.ThrowIfCancellationRequested();
+            CaptureData capture = CaptureFile.LoadBounded(path, CaptureFile.MaxSamples, token);
+            token.ThrowIfCancellationRequested();
+            PowerCaptureGuard.ValidateCapture(capture);
+            token.ThrowIfCancellationRequested();
+            return capture;
+        }
+
+        private async void OnAnalyze(object sender, RoutedEventArgs e)
+        {
+            await AnalyzeProfileAsync();
+        }
+
+        private async Task AnalyzeProfileAsync()
+        {
+            if (_profilerClosed) return;
+            if (_loadJob != null)
+            {
+                SetStatus("Wait for the capture load or cancel it before analysis.", WarnBrush);
+                return;
+            }
             ClearResult();
-            if (_capture == null)
+            CaptureData capture = _capture;
+            string captureName = _captureName;
+            if (capture == null)
             {
                 SetStatus("Load a .enfcap current capture first.", FailBrush);
                 return;
@@ -97,29 +171,104 @@ namespace Enf.OcsFFT.App.Views
                 SetStatus("INVALID — supply voltage must be finite and >= 0 (0 disables energy).", FailBrush);
                 return;
             }
+            string shuntText = ShuntBox.Text;
+            CancellationTokenSource job = null;
             try
             {
-                PowerCaptureGuard.ValidateCapture(_capture);
-                double shunt = PowerCaptureGuard.ParseOptionalPositive(ShuntBox.Text, "Shunt resistance");
-                double[] amps = shunt == 0.0 ? _capture.Samples : PowerProfiler.FromShunt(_capture.Samples, shunt);
-                PowerProfile result = PowerProfiler.Analyze(amps, _capture.SampleRateHz, bands, volts);
-                _amps = amps;
-                _fs = _capture.SampleRateHz;
-                RenderProfile(result);
+                job = new CancellationTokenSource();
+                _analysisJob = job;
+                CancellationToken token = job.Token;
+                SetStatus("Analyzing profile in the background…", WarnBrush);
+                Tuple<PowerProfile, PowerProfileTrace> work = await Task.Run(delegate
+                {
+                    _profilerWorkGate.Wait(token);
+                    try
+                    {
+                        token.ThrowIfCancellationRequested();
+                        return ComputeProfilerResult(capture, bands, volts, shuntText, token);
+                    }
+                    finally { _profilerWorkGate.Release(); }
+                }, token);
+                if (_profilerClosed || !object.ReferenceEquals(_analysisJob, job)) return;
+                PowerProfile result = work.Item1;
+                _fs = capture.SampleRateHz;
+                RenderProfile(result, work.Item2);
                 _profile = result;
-                SetStatus("CONDITIONAL — " + _captureName + ": units and calibration assumed, not verified; no reported gap does not prove continuity"
-                    + (_capture.Interrupted ? "; interrupted stored prefix" : "")
-                    + (_capture.Provenance == null ? "; legacy RAW assumed" : "")
+                SetStatus("CONDITIONAL — " + captureName + ": units and calibration assumed, not verified; no reported gap does not prove continuity"
+                    + (capture.Interrupted ? "; interrupted stored prefix" : "")
+                    + (capture.Provenance == null ? "; legacy RAW assumed" : "")
                     + ". " + result.SampleCount.ToString("N0", CultureInfo.InvariantCulture)
                     + " samples, " + result.Segments.Count + " segment(s), " + result.States.Count + " state(s)"
                     + (result.Segments.Count > MaxSegmentMarkers ? "; only the first " + MaxSegmentMarkers + " markers shown" : "")
                     + ". The chart may show a decimated envelope; analysis uses all loaded samples.", WarnBrush);
             }
+            catch (OperationCanceledException)
+            {
+                if (!_profilerClosed && job != null && object.ReferenceEquals(_analysisJob, job))
+                {
+                    ClearResult();
+                    SetStatus("Analysis canceled — input remains; no profile is displayed.", WarnBrush);
+                }
+            }
             catch (Exception ex)
             {
+                if (_profilerClosed || (job != null && !object.ReferenceEquals(_analysisJob, job))) return;
                 ClearResult();
                 SetStatus("INVALID — " + ex.Message + " No result is displayed.", FailBrush);
             }
+            finally
+            {
+                if (job != null)
+                {
+                    if (object.ReferenceEquals(_analysisJob, job)) _analysisJob = null;
+                    job.Dispose();
+                }
+            }
+        }
+
+        private static Tuple<PowerProfile, PowerProfileTrace> ComputeProfilerResult(
+            CaptureData capture, PowerBand[] bands, double volts, string shuntText, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            PowerCaptureGuard.ValidateCapture(capture);
+            token.ThrowIfCancellationRequested();
+            double shunt = PowerCaptureGuard.ParseOptionalPositive(shuntText, "Shunt resistance");
+            double[] amps = shunt == 0.0 ? capture.Samples : PowerProfiler.FromShunt(capture.Samples, shunt, token);
+            PowerProfile result = PowerProfiler.Analyze(amps, capture.SampleRateHz, bands, volts, token);
+            PowerProfileTrace trace = PowerProfileTraceBuilder.Prepare(amps, ChartPointBudget, token);
+            token.ThrowIfCancellationRequested();
+            return Tuple.Create(result, trace);
+        }
+
+        private void OnCancelWork(object sender, RoutedEventArgs e)
+        {
+            if (_profilerClosed || (_loadJob == null && _analysisJob == null)) return;
+            bool loading = _loadJob != null;
+            RetireLoadJob();
+            ClearResult();
+            SetStatus(loading ? "Load canceled — prior input remains; the prior result was cleared."
+                : "Analysis canceled — input remains; no profile is displayed.", WarnBrush);
+        }
+
+        private void RetireLoadJob()
+        {
+            CancellationTokenSource retired = _loadJob;
+            _loadJob = null;
+            if (retired != null) retired.Cancel();
+        }
+
+        private void RetireAnalysisJob()
+        {
+            CancellationTokenSource retired = _analysisJob;
+            _analysisJob = null;
+            if (retired != null) retired.Cancel();
+        }
+
+        private void OnProfilerClosed(object sender, EventArgs e)
+        {
+            _profilerClosed = true;
+            RetireLoadJob();
+            RetireAnalysisJob();
         }
 
         private void OnProfileInputsChanged(object sender, RoutedEventArgs e)
@@ -131,8 +280,8 @@ namespace Enf.OcsFFT.App.Views
 
         private void ClearResult()
         {
+            RetireAnalysisJob();
             _profile = null;
-            _amps = null;
             _fs = 0.0;
             TraceChart.ClearLine(0);
             TraceChart.ClearMarkers();
@@ -272,10 +421,11 @@ namespace Enf.OcsFFT.App.Views
 
         // ---- rendering -----------------------------------------------------
 
-        private void RenderProfile(PowerProfile profile)
+        private void RenderProfile(PowerProfile profile, PowerProfileTrace trace)
         {
-            // the trace + the segment bands (bounded — catch #27's lesson)
-            TraceChart.SetLineData(0, _amps, _fs, ChartPointBudget);
+            // The worker prepared at most 40,000 envelope values; the chart
+            // still publishes them on its UI context and may allocate/copy.
+            TraceChart.SetPreparedStaticData(0, trace.Values, trace.SourceCount, trace.Stride, _fs, 0.0);
             TraceChart.ClearMarkers();
             int marked = Math.Min(profile.Segments.Count, MaxSegmentMarkers);
             if (marked > 0)

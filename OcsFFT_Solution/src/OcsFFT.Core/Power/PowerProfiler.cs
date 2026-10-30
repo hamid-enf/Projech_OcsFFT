@@ -106,15 +106,28 @@ namespace Enf.OcsFFT.Core.Power
         public static PowerProfile Analyze(double[] amps, double sampleRateHz,
             IList<PowerBand> bands, double voltageVolts)
         {
+            return Analyze(amps, sampleRateHz, bands, voltageVolts, CancellationToken.None);
+        }
+
+        /// <summary>As Analyze, with cooperative cancellation. The samples and
+        /// bands must remain unchanged during this call. No partial profile is
+        /// returned. Band sorting itself is not interruptible; cancellation has
+        /// no guaranteed time bound.</summary>
+        public static PowerProfile Analyze(double[] amps, double sampleRateHz,
+            IList<PowerBand> bands, double voltageVolts, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
             if (amps == null || amps.Length == 0)
                 throw new ArgumentException("The current capture is empty.");
             if (!(sampleRateHz > 0) || !IsFinite(sampleRateHz))
                 throw new ArgumentOutOfRangeException("sampleRateHz", "The sample rate must be finite and > 0.");
             if (!(voltageVolts >= 0) || !IsFinite(voltageVolts))
                 throw new ArgumentOutOfRangeException("voltageVolts", "The supply voltage must be finite and >= 0.");
-            List<PowerBand> checkedBands = SnapshotBands(bands);
-            foreach (double value in amps)
+            List<PowerBand> checkedBands = SnapshotBands(bands, cancellationToken);
+            for (int i = 0; i < amps.Length; i++)
             {
+                if ((i & 4095) == 0) cancellationToken.ThrowIfCancellationRequested();
+                double value = amps[i];
                 if (!IsFinite(value))
                     throw new ArgumentException("The capture holds a non-finite sample — a current profile must be finite everywhere.");
             }
@@ -135,9 +148,10 @@ namespace Enf.OcsFFT.Core.Power
             PowerSegment current = null;
             for (int i = 0; i < amps.Length; i++)
             {
+                if ((i & 4095) == 0) cancellationToken.ThrowIfCancellationRequested();
                 double value = amps[i];
                 double charge = CheckedProduct(value, dt, "sample charge");
-                string state = Classify(checkedBands, value);
+                string state = Classify(checkedBands, value, cancellationToken);
                 if (state == null)
                 {
                     profile.UnclassifiedCount++;
@@ -171,10 +185,16 @@ namespace Enf.OcsFFT.Core.Power
                 current.DurationSeconds = CheckedSum(current.DurationSeconds, dt, "segment duration");
                 current.ChargeCoulombs = CheckedSum(current.ChargeCoulombs, charge, "segment charge");
             }
+            int finished = 0;
             foreach (PowerSegment segment in profile.Segments)
+            {
+                if ((finished++ & 1023) == 0) cancellationToken.ThrowIfCancellationRequested();
                 segment.MeanAmps = CheckedQuotient(segment.ChargeCoulombs, segment.DurationSeconds, "segment mean");
+            }
+            finished = 0;
             foreach (KeyValuePair<string, PowerStateStats> entry in stats)
             {
+                if ((finished++ & 1023) == 0) cancellationToken.ThrowIfCancellationRequested();
                 entry.Value.MeanAmps = CheckedQuotient(sums[entry.Key], entry.Value.SampleCount, "state mean");
                 profile.States.Add(entry.Value);
                 profile.TotalChargeCoulombs = CheckedSum(profile.TotalChargeCoulombs,
@@ -186,6 +206,7 @@ namespace Enf.OcsFFT.Core.Power
                 profile.DurationSeconds, "profile mean");
             if (profile.HasEnergy)
                 profile.EnergyJoules = CheckedProduct(profile.TotalChargeCoulombs, voltageVolts, "energy");
+            cancellationToken.ThrowIfCancellationRequested();
             return profile;
         }
 
@@ -230,14 +251,16 @@ namespace Enf.OcsFFT.Core.Power
             return amps;
         }
 
-        private static List<PowerBand> SnapshotBands(IList<PowerBand> bands)
+        private static List<PowerBand> SnapshotBands(IList<PowerBand> bands, CancellationToken cancellationToken)
         {
             if (bands == null || bands.Count == 0)
                 throw new ArgumentException("Define at least one current band (e.g. sleep / active).");
             var sorted = new List<PowerBand>();
             var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            int seen = 0;
             foreach (PowerBand source in bands)
             {
+                if ((seen++ & 1023) == 0) cancellationToken.ThrowIfCancellationRequested();
                 if (source == null || string.IsNullOrWhiteSpace(source.Name))
                     throw new ArgumentException("Every band needs a name.");
                 string name = source.Name.Trim();
@@ -249,9 +272,12 @@ namespace Enf.OcsFFT.Core.Power
                     throw new ArgumentException("Band '" + name + "' needs finite bounds with min <= max.");
                 sorted.Add(new PowerBand(name, source.MinAmps, source.MaxAmps));
             }
+            cancellationToken.ThrowIfCancellationRequested();
             sorted.Sort(delegate(PowerBand x, PowerBand y) { return x.MinAmps.CompareTo(y.MinAmps); });
+            cancellationToken.ThrowIfCancellationRequested();
             for (int i = 1; i < sorted.Count; i++)
             {
+                if ((i & 1023) == 0) cancellationToken.ThrowIfCancellationRequested();
                 if (sorted[i].MinAmps <= sorted[i - 1].MaxAmps)
                     throw new ArgumentException("Bands '" + sorted[i - 1].Name + "' and '" + sorted[i].Name
                         + "' overlap — inclusive bands must be disjoint.");
@@ -288,10 +314,13 @@ namespace Enf.OcsFFT.Core.Power
             return result;
         }
 
-        private static string Classify(IList<PowerBand> bands, double value)
+        private static string Classify(IList<PowerBand> bands, double value, CancellationToken cancellationToken)
         {
+            int visited = 0;
             foreach (PowerBand band in bands)
             {
+                if (visited != 0 && (visited & 1023) == 0) cancellationToken.ThrowIfCancellationRequested();
+                visited++;
                 if (value >= band.MinAmps && value <= band.MaxAmps) return band.Name;
             }
             return null;   // unclassified — counted, never silently assigned

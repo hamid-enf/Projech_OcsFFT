@@ -27,6 +27,8 @@
             <TextBox x:Name="VoltageBox" TextChanged="OnProfileInputsChanged" MinWidth="52" Text="3.3" />
             <Button x:Name="AnalyzeButton" Content="Analyze" MinWidth="88" MinHeight="26" Margin="14,0,0,0" VerticalAlignment="Center" Click="OnAnalyze"
                     ToolTip="Classify every loaded sample, integrate charge/energy and build up to 200,000 segments. A capture requiring more segments is refused, not truncated. Large files still require memory." />
+            <Button Content="Cancel work" MinWidth="88" MinHeight="26" Margin="8,0,0,0" VerticalAlignment="Center" Click="OnCancelWork"
+                    ToolTip="Cancel the current load or profile analysis. A blocked read, band sort or validation may take time to stop." />
         </StackPanel>
 
         <TextBlock x:Name="StatusText" DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,8"

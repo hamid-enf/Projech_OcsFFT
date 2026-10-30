@@ -3,7 +3,8 @@ using System;
 namespace System.Windows
 {
     public class RoutedEventArgs : EventArgs { }
-    public class Window { }
+    public class Window { public event EventHandler Closed; }
+    public delegate void RoutedEventHandler(object sender, RoutedEventArgs e);
 }
 namespace System.Windows.Controls
 {
@@ -34,7 +35,7 @@ namespace Enf.OcsFFT.Charting.Views
     {
         public bool AutoStickyZoom;
         public void SetAxisStyle(string x, string y, AxisTickStyle a, AxisTickStyle b) { }
-        public void SetLineData(int line, double[] data, double rate, int budget) { }
+        public void SetPreparedStaticData(int line, double[] data, int count, int stride, double rate, double origin) { }
         public void ClearLine(int line) { }
         public void ClearMarkers() { }
         public void SetRegionMarkers(double[] starts, double[] ends, string[] labels) { }
@@ -62,7 +63,9 @@ namespace Enf.OcsFFT.App.Views
             System.Windows.Controls.TextChangedEventHandler profile = OnProfileInputsChanged;
             System.Windows.Controls.TextChangedEventHandler battery = OnBatteryInputChanged;
             System.Windows.Controls.TextChangedEventHandler tolerance = OnToleranceChanged;
+            System.Windows.RoutedEventHandler load = OnLoad, analyze = OnAnalyze, cancel = OnCancelWork;
             GC.KeepAlive(profile); GC.KeepAlive(battery); GC.KeepAlive(tolerance);
+            GC.KeepAlive(load); GC.KeepAlive(analyze); GC.KeepAlive(cancel);
         }
     }
 }
