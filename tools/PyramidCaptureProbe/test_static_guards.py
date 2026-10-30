@@ -33,7 +33,7 @@ def main():
     builder = 'public static CapturePyramidView BuildOwned('
     ledger = 'private static int CountSeams('
     budget = 'public static int LimitBucketsForPoints('
-    fill = 'public int FillTrace('
+    fill = 'internal int FillTraceControlled('
     lower = 'private int FirstSeamAfter('
     cases = [
         ('summary budget math', 'pyramid', 'checked(nodes * 17L)', 'nodes * 16L', estimate, False),
@@ -66,8 +66,8 @@ def main():
         ('finite time', 'capture', 'double.IsInfinity(lastTime)', 'false', fill, False),
         ('query cancellation', 'capture', 'cancellationToken.ThrowIfCancellationRequested()', 'CancelWasIgnored()', fill, True),
         ('viewport start seam', 'capture', '_seams[middle] <= index', '_seams[middle] < index', lower, False),
-        ('edge seam', 'capture', '_seams[seamAt] == item.StartIndex) edge = true', '_seams[seamAt] == item.StartIndex) edge = false', fill, False),
-        ('interior seam', 'capture', '_seams[seamAt] > item.StartIndex) inside = true', '_seams[seamAt] > item.StartIndex) inside = false', fill, False),
+        ('edge seam', 'capture', 'edge = true; seamAt++', 'edge = false; seamAt++', fill, False),
+        ('interior seam', 'capture', 'inside = true;', 'inside = false;', fill, False),
         ('nonfinite source', 'capture', 'inside || item.HasGap', 'inside', fill, False),
         ('minimum position', 'capture', 'FindFirstExtremum(first, item.EndExclusive, item.Minimum, true)', 'FakeMinimum()', fill, False),
         ('maximum position', 'capture', 'FindFirstExtremum(first, item.EndExclusive, item.Maximum, false)', 'FakeMaximum()', fill, False),

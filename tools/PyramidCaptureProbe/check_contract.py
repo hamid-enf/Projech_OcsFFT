@@ -82,25 +82,32 @@ def check(source):
         need(ordered(budget, 'requested < 1', 'pointCap < CaptureTraceProjection.PointsPerBucket',
                      'CaptureTraceProjection.MaxBuckets', 'pointCap / CaptureTraceProjection.PointsPerBucket'),
              'chart budget must reserve four points per bucket')
-        fill = extract_method(cap, 'public int FillTrace(')
+        wrapper = extract_method(cap, 'public int FillTrace(')
+        need(ordered(wrapper, 'FillTraceControlled(', 'cancellationToken, null, null'),
+             'public projection must pass cancellation to the same engine without test hooks')
+        fill = extract_method(cap, 'internal int FillTraceControlled(')
         need(ordered(fill, 'maxBuckets > CaptureTraceProjection.MaxBuckets', 'double.IsInfinity(sampleRateHz)',
                      'scale <= 0', 'object.ReferenceEquals(x, y)', 'bucketBuffer.Length < maxBuckets',
                      'double.IsInfinity(lastTime)', 'cancellationToken.ThrowIfCancellationRequested()',
-                     '_index.FillBuckets(', 'FirstSeamAfter(startIndex)',
-                     'cancellationToken.ThrowIfCancellationRequested()', '_seams[seamAt] < item.EndExclusive',
-                     '_seams[seamAt] == item.StartIndex) edge = true',
-                     '_seams[seamAt] > item.StartIndex) inside = true',
-                     'inside || item.HasGap', 'FindFirstExtremum(first, item.EndExclusive, item.Minimum, true)',
+                     '_index.FillBucketsControlled(', 'cancellationToken, bucketFilled', 'FirstSeamAfter(startIndex)',
+                     'cancellationToken.ThrowIfCancellationRequested()', '_seams[seamAt] == item.StartIndex',
+                     'edge = true', '_seams[seamAt] < item.EndExclusive', 'inside = true',
+                     'FirstSeamAtOrAfter(item.EndExclusive, seamAt)', 'inside || item.HasGap',
+                     'FindFirstExtremum(first, item.EndExclusive, item.Minimum, true)',
                      'FindFirstExtremum(first, item.EndExclusive, item.Maximum, false)',
                      'a = Math.Min(minAt, maxAt); z = Math.Max(minAt, maxAt)',
                      'hide = !Finite(y0) || !Finite(y1) || !Finite(y2) || !Finite(y3)',
                      '(first - startIndex) / sampleRateHz',
                      'y[written] = y[written + 1] = y[written + 2] = y[written + 3] = double.NaN',
                      'y[written] = edge ? double.NaN : y0',
-                     'cancellationToken.ThrowIfCancellationRequested()', 'return written;'),
+                     'cancellationToken.ThrowIfCancellationRequested()',
+                     'hiddenBuckets = hidden; edgeBreakBuckets = edgeBreaks', 'return written;'),
              'viewport projector must preserve source order, seams, nonfinites, time and cancellation')
         lower = extract_method(cap, 'private int FirstSeamAfter(')
         need('_seams[middle] <= index' in lower, 'a seam at the viewport start must be excluded')
+        bound = extract_method(cap, 'private int FirstSeamAtOrAfter(')
+        need(ordered(bound, 'while (low < high)', '_seams[middle] < index', 'return low'),
+             'binary seam skip must preserve a seam on the next bucket edge')
         need('PyramidCaptureTests.Run' in source['registry'], 'Core safety tests must be registered')
         for i in range(1, 9):
             need('PYR-C%d:' % i in source['tests'], 'missing Core group PYR-C%d' % i)

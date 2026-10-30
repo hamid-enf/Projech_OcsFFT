@@ -351,6 +351,7 @@ namespace Enf.OcsFFT.Core
             RunCase("Capture verified sparse envelope", CaptureSparseEnvelopeTests.Run);
             RunCase("Capture pyramid safety", PyramidCaptureTests.Run);
             RunCase("Capture pyramid lifecycle", PyramidSlotTests.Run);
+            RunCase("Capture pyramid query cancellation", PyramidQueryTests.Run);
             RunCase("Capture file zoom selection", CaptureZoomRangeTests.Run);
             RunCase("CAP-R1 replay integrity", FileReplayIntegrityTests.Run);
             RunCase("CAP-A1 direct analysis integrity", AnalysisCaptureIntegrityTests.Run);

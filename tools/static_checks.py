@@ -44658,6 +44658,34 @@ def check_pyramid_zoom_guard_probes():
 CHECKS.append(("Optional pyramid Zoom structural regression probes", check_pyramid_zoom_guard_probes))
 
 
+def check_pyramid_query_contract():
+    probe = os.path.join(ROOT, "tools", "PyramidQueryProbe", "check_contract.py")
+    try:
+        result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        return ["pyramid query contract guard could not run: %s" % ex]
+    if result.returncode != 0 or "PYRAMID QUERY CONTRACT PASS" not in result.stdout:
+        return ["pyramid query contract guard failed: " + (result.stdout + result.stderr)[-2000:]]
+    return []
+
+
+CHECKS.append(("Cancellable pyramid query contract (static only)", check_pyramid_query_contract))
+
+
+def check_pyramid_query_guard_probes():
+    probe = os.path.join(ROOT, "tools", "PyramidQueryProbe", "test_static_guards.py")
+    try:
+        result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        return ["pyramid query guard probes could not run: %s" % ex]
+    if result.returncode != 0 or "PYRAMID QUERY STATIC GUARD PROBES PASS: 38/38 (0 invalid)" not in result.stdout:
+        return ["pyramid query guard probes failed: " + (result.stdout + result.stderr)[-2000:]]
+    return []
+
+
+CHECKS.append(("Cancellable pyramid query structural regression probes", check_pyramid_query_guard_probes))
+
+
 def main():
     failed = 0
     for name, fn in CHECKS:

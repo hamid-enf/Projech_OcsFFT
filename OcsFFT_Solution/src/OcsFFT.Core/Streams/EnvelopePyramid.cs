@@ -209,16 +209,38 @@ namespace Enf.OcsFFT.Core.Streams
         /// separate buffers; borrowed samples must remain unchanged.</summary>
         public int FillBuckets(int startIndex, int endExclusive, int maxBuckets, EnvelopeBucket[] buffer)
         {
+            return FillBuckets(startIndex, endExclusive, maxBuckets, buffer, CancellationToken.None);
+        }
+
+        /// <summary>As FillBuckets, with cooperative cancellation before and
+        /// between bounded bucket computations. On cancellation the caller's
+        /// buffer may contain a partial result and must not be published.</summary>
+        public int FillBuckets(int startIndex, int endExclusive, int maxBuckets, EnvelopeBucket[] buffer,
+            CancellationToken cancellationToken)
+        {
+            return FillBucketsControlled(startIndex, endExclusive, maxBuckets, buffer, cancellationToken, null);
+        }
+
+        // Only self-tests inject a callback after an actual bucket is stored.
+        // The public paths have no callback and use this same engine.
+        internal int FillBucketsControlled(int startIndex, int endExclusive, int maxBuckets, EnvelopeBucket[] buffer,
+            CancellationToken cancellationToken, Action<int> bucketFilled)
+        {
             if (startIndex < 0 || endExclusive < startIndex || endExclusive > _samples.Length)
                 throw new ArgumentOutOfRangeException("startIndex", "Viewport must lie inside the retained samples.");
             if (maxBuckets < 1) throw new ArgumentOutOfRangeException("maxBuckets");
             if (buffer == null) throw new ArgumentNullException("buffer");
             if (buffer.Length < maxBuckets) throw new ArgumentException("Buffer must have at least maxBuckets slots.", "buffer");
+            cancellationToken.ThrowIfCancellationRequested();
             if (startIndex == endExclusive) return 0;
             long span = (long)endExclusive - startIndex;
             if (maxBuckets == 1)
             {
-                buffer[0] = Aggregate(startIndex, endExclusive);
+                EnvelopeBucket single = Aggregate(startIndex, endExclusive);
+                cancellationToken.ThrowIfCancellationRequested();
+                buffer[0] = single;
+                if (bucketFilled != null) bucketFilled(1);
+                cancellationToken.ThrowIfCancellationRequested();
                 return 1;
             }
             // A span/stride <= (maxBuckets-1) permits one partial bucket
@@ -232,18 +254,24 @@ namespace Enf.OcsFFT.Core.Streams
             int start = startIndex;
             while (start < endExclusive)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 long next = ((start / stride) + 1) * stride;
                 int end = (int)Math.Min((long)endExclusive, next);
+                EnvelopeBucket item;
                 if (stride >= LeafSamples && end - (long)start == stride && start % stride == 0)
                 {
                     int slot = (int)(start / stride);
-                    buffer[count] = new EnvelopeBucket { StartIndex = start, EndExclusive = end,
+                    item = new EnvelopeBucket { StartIndex = start, EndExclusive = end,
                         Minimum = _minimum[fullLevel][slot], Maximum = _maximum[fullLevel][slot], HasGap = _hasGap[fullLevel][slot] != 0 };
                 }
-                else buffer[count] = Aggregate(start, end);
+                else item = Aggregate(start, end);
+                cancellationToken.ThrowIfCancellationRequested();
+                buffer[count] = item;
                 count++;
+                if (bucketFilled != null) bucketFilled(count);
                 start = end;
             }
+            cancellationToken.ThrowIfCancellationRequested();
             return count;
         }
 

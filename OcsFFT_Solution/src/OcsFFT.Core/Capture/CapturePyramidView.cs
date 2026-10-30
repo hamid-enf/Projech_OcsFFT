@@ -135,13 +135,27 @@ namespace Enf.OcsFFT.Core.Capture
         /// breaks its first point. The consumer must draw NaNs as gaps and
         /// must not refold or resample away breaks. The method returns the
         /// number of points, not buckets. On failure or cancellation, buffers
-        /// may be partially overwritten and must not be published. Concurrent
-        /// readers must provide independent buffers.</summary>
+        /// may be partially overwritten and must not be published. On an
+        /// exception, hidden/edge counts remain zero. Concurrent readers must
+        /// provide independent buffers.</summary>
         public int FillTrace(int startIndex, int endExclusive, int maxBuckets,
             double sampleRateHz, double t0Seconds, double offset, double scale,
             EnvelopeBucket[] bucketBuffer, double[] x, double[] y,
             out int hiddenBuckets, out int edgeBreakBuckets,
             CancellationToken cancellationToken = default(CancellationToken))
+        {
+            return FillTraceControlled(startIndex, endExclusive, maxBuckets, sampleRateHz, t0Seconds,
+                offset, scale, bucketBuffer, x, y, out hiddenBuckets, out edgeBreakBuckets,
+                cancellationToken, null, null);
+        }
+
+        // Deterministic self-test barriers after real bucket computations and
+        // projection writes. The public method uses this engine without hooks.
+        internal int FillTraceControlled(int startIndex, int endExclusive, int maxBuckets,
+            double sampleRateHz, double t0Seconds, double offset, double scale,
+            EnvelopeBucket[] bucketBuffer, double[] x, double[] y,
+            out int hiddenBuckets, out int edgeBreakBuckets, CancellationToken cancellationToken,
+            Action<int> bucketFilled, Action<int> projected)
         {
             hiddenBuckets = 0; edgeBreakBuckets = 0;
             if (startIndex < 0 || endExclusive < startIndex || endExclusive > _index.SampleCount)
@@ -169,18 +183,23 @@ namespace Enf.OcsFFT.Core.Capture
                     throw new ArgumentException("The retained-sample time axis is not finite.", "sampleRateHz");
             }
             cancellationToken.ThrowIfCancellationRequested();
-            int buckets = _index.FillBuckets(startIndex, endExclusive, maxBuckets, bucketBuffer);
-            int seamAt = FirstSeamAfter(startIndex), written = 0;
+            int buckets = _index.FillBucketsControlled(startIndex, endExclusive, maxBuckets, bucketBuffer,
+                cancellationToken, bucketFilled);
+            int seamAt = FirstSeamAfter(startIndex), written = 0, hidden = 0, edgeBreaks = 0;
             for (int b = 0; b < buckets; b++)
             {
-                if ((b & 63) == 0) cancellationToken.ThrowIfCancellationRequested();
+                cancellationToken.ThrowIfCancellationRequested();
                 EnvelopeBucket item = bucketBuffer[b];
                 bool edge = false, inside = false;
-                while (seamAt < _seams.Length && _seams[seamAt] < item.EndExclusive)
+                if (seamAt < _seams.Length && _seams[seamAt] == item.StartIndex)
+                { edge = true; seamAt++; }
+                if (seamAt < _seams.Length && _seams[seamAt] < item.EndExclusive)
                 {
-                    if (_seams[seamAt] == item.StartIndex) edge = true;
-                    else if (_seams[seamAt] > item.StartIndex) inside = true;
-                    seamAt++;
+                    inside = true;
+                    // Once a bucket is hidden, the exact number of internal
+                    // seams cannot make it safer. Skip to the next boundary
+                    // with a binary search, retaining any seam at that edge.
+                    seamAt = FirstSeamAtOrAfter(item.EndExclusive, seamAt);
                 }
                 int first = item.StartIndex, last = item.EndExclusive - 1;
                 bool hide = inside || item.HasGap || double.IsNaN(item.Minimum) || double.IsNaN(item.Maximum);
@@ -204,7 +223,7 @@ namespace Enf.OcsFFT.Core.Capture
                     x[written] = x[written + 1] = x0;
                     x[written + 2] = x[written + 3] = x3;
                     y[written] = y[written + 1] = y[written + 2] = y[written + 3] = double.NaN;
-                    hiddenBuckets++;
+                    hidden++;
                 }
                 else
                 {
@@ -212,11 +231,14 @@ namespace Enf.OcsFFT.Core.Capture
                     x[written + 1] = t0Seconds + (a - startIndex) / sampleRateHz; y[written + 1] = y1;
                     x[written + 2] = t0Seconds + (z - startIndex) / sampleRateHz; y[written + 2] = y2;
                     x[written + 3] = x3; y[written + 3] = y3;
-                    if (edge) edgeBreakBuckets++;
+                    if (edge) edgeBreaks++;
                 }
                 written += CaptureTraceProjection.PointsPerBucket;
+                if (projected != null) projected(b + 1);
             }
             cancellationToken.ThrowIfCancellationRequested();
+            // Counts are committed only with a complete, publishable result.
+            hiddenBuckets = hidden; edgeBreakBuckets = edgeBreaks;
             return written;
         }
 
@@ -227,6 +249,17 @@ namespace Enf.OcsFFT.Core.Capture
             {
                 int middle = low + (high - low) / 2;
                 if (_seams[middle] <= index) low = middle + 1; else high = middle;
+            }
+            return low;
+        }
+
+        private int FirstSeamAtOrAfter(int index, int low)
+        {
+            int high = _seams.Length;
+            while (low < high)
+            {
+                int middle = low + (high - low) / 2;
+                if (_seams[middle] < index) low = middle + 1; else high = middle;
             }
             return low;
         }

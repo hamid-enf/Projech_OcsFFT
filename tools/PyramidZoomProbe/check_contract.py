@@ -79,7 +79,7 @@ def check(source):
         holder_retire = extract_method(holder, 'internal void Retire()')
         holder_release = extract_method(holder, 'internal void ReleaseLease()')
         holder_finish = extract_method(holder, 'private void Finish()')
-        need(ordered(holder_acquire, 'lock (_holderGate)', 'if (_retired) return null', '_leases++', 'new Lease(')
+        need(ordered(holder_acquire, 'lock (_holderGate)', 'if (_retired) return null', 'new Lease(', '_leases++', 'return lease')
              and ordered(holder_retire, 'lock (_holderGate)', '_retired = true', '_source.Cancel()', 'if (_leases == 0) Finish()')
              and ordered(holder_release, 'lock (_holderGate)', '_leases--', 'if (_retired && _leases == 0) Finish()')
              and ordered(holder_finish, '_source.Dispose()', '_claim.Release()'),

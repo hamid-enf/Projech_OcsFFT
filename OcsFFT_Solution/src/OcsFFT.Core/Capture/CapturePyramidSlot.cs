@@ -94,8 +94,11 @@ namespace Enf.OcsFFT.Core.Capture
                 lock (_holderGate)
                 {
                     if (_retired) return null;
+                    // Construct first: an allocation/token failure must not
+                    // leave a phantom lease holding the global reservation.
+                    var lease = new Lease(this, _view, _source.Token);
                     _leases++;
-                    return new Lease(this, _view, _source.Token);
+                    return lease;
                 }
             }
             internal void Retire()
@@ -150,6 +153,18 @@ namespace Enf.OcsFFT.Core.Capture
                 return _view.FillTrace(startIndex, endExclusive, maxBuckets, sampleRateHz, t0Seconds, offset, scale,
                     bucketBuffer, x, y, out hiddenBuckets, out edgeBreakBuckets, _token);
             }
+            // Test-only callbacks deterministically inject cancellation after
+            // an actual bucket or projected bucket. Product callers use the
+            // public overload, with the same query engine and no callbacks.
+            internal int FillTraceControlled(int startIndex, int endExclusive, int maxBuckets, double sampleRateHz,
+                double t0Seconds, double offset, double scale, EnvelopeBucket[] bucketBuffer, double[] x, double[] y,
+                out int hiddenBuckets, out int edgeBreakBuckets, Action<int> bucketFilled, Action<int> projected)
+            {
+                if (_holder == null) throw new ObjectDisposedException("Lease");
+                return _view.FillTraceControlled(startIndex, endExclusive, maxBuckets, sampleRateHz, t0Seconds, offset,
+                    scale, bucketBuffer, x, y, out hiddenBuckets, out edgeBreakBuckets, _token, bucketFilled, projected);
+            }
+
             public void Dispose()
             {
                 Holder old = Interlocked.Exchange(ref _holder, null);
