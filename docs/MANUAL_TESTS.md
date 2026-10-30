@@ -1,6 +1,6 @@
 # ENF OcsFFT — Manual Test Protocol
 
-> **دستور فعال:** لاگ Windows دور MSO/Zoom/Power دریافت شد: build موفق، خودتست `5055/1` با شکست `STFT JSON strongest cell round-trips` و فرمان یکپارچه FAIL؛ probeهای پس از آن و fixtureها در آن اجرا نرسیدند. کاربر فعلاً پیگیری یا تکرار آزمون‌های دستی را نمی‌خواهد و دستورهای فاز جدید را خواهد داد؛ تأیید WPF/برد انجام‌نشده می‌ماند، نه پاس. کاربر فقط خود برد را دارد؛ تجهیزات یا سیم‌کشی اضافه فرض نکنید. دستور عمومی ادامهٔ ۵ تا ۱۰ راند برای درخواست‌های بعدی پابرجاست. تست مصنوعی اثبات capture بی‌نقص نیست؛ فازهای ۱–۴ پذیرفته نشده‌اند، SciChart محفوظ و فاز ۵ شروع نشده است.
+> **دستور فعال:** کاربر دکمهٔ `Zoom A–B` را پیدا کرد و پیگیری دیگر موارد دور MSO/Zoom/Power را فعلاً به [`فهرست معلق`](DEFERRED_UNIFIED_MSO_ZOOM_POWER_2026-10-30.md) سپرد. لاگ Windows: build موفق، خودتست `5055/1` با شکست `STFT JSON strongest cell round-trips` و فرمان یکپارچه FAIL؛ probeها و fixtureهای بعدی به مرحلهٔ اجرا نرسیدند. تأیید جزئی WPF/برد پاس فرض نمی‌شود و فعلاً آزمون دستی درخواست نمی‌شود. کاربر فقط خود برد را دارد؛ تجهیزات یا سیم‌کشی اضافه فرض نکنید. دستور عمومی ۵ تا ۱۰ راند برای ادامه‌های بعدی پابرجاست. فازهای ۱–۴ پذیرفته نشده‌اند؛ پژوهش فاز چارت به دستور تازه آغاز شده و SciChart همچنان محفوظ است.
 
 **ENF directive (2026-09-20, standing):** every time a manual test is asked
 for, the request comes as a numbered card — exact steps, exact commands, the
@@ -15,9 +15,9 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — منتظر دستورهای جدید
+## Current card — پژوهش موتور چارت؛ بدون تست دستی
 
-اکنون هیچ تستی از کاربر خواسته نمی‌شود. کارت قبلی به تصمیم او معلق است؛ لاگ Windows و محدودیت‌های آن در [`TEST_QUEUE.md`](TEST_QUEUE.md) ثبت شده‌اند. نتیجهٔ تعاملی WPF و برد برای آن کارت تأیید نشده است.
+اکنون هیچ تستی از کاربر خواسته نمی‌شود. کاربر دکمهٔ Zoom را پیدا کرده و سایر موارد کارت قبلی به تصمیم او در [`فهرست معلق`](DEFERRED_UNIFIED_MSO_ZOOM_POWER_2026-10-30.md) ثبت شده‌اند. نتیجهٔ جزئی عملکرد Zoom و دیگر آزمون‌های WPF و برد برای آن کارت تأیید نشده است.
 
 ## Previous card — یک دور MSO / Zoom / Power (۲۰۲۶-۱۰-۳۰؛ تاریخی و معلق)
 
