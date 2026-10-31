@@ -14,6 +14,14 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (APP + 'Views/NativeChartLabWindow.cs', 'i2cDecode.Click += delegate { LoadI2cComparison(false); };', '', 'I2C decoder comparison must preserve'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'i2cGap.Click += delegate { LoadI2cComparison(true); };', '', 'I2C decoder comparison must preserve'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'ACK is generated, not observed', 'ACK is an observed device response', 'I2C decoder comparison must preserve'),
+    (APP + 'Views/ChartLabProtocol.cs', 'new I2cDecoder().Decode(capture, config)', 'new UartDecoder().Decode(capture, config)', 'I2C decoder comparison must preserve'),
+    (APP + 'Views/ChartLabProtocol.cs', 'config.MapPin(I2cDecoder.SclPin, 0);', '', 'I2C decoder comparison must preserve'),
+    (APP + 'Views/ChartLabProtocol.cs', 'config.MapPin(I2cDecoder.SdaPin, 1);', '', 'I2C decoder comparison must preserve'),
+    (APP + 'Views/ChartLabProtocol.cs', 'Unexpected I2C SDA lane or track.', 'SDA mapping not checked.', 'I2C decoder comparison must preserve'),
+    (APP + 'Views/ChartLabProtocol.cs', 'row.Kind == "i2c-start" || row.Kind == "i2c-restart" || row.Kind == "i2c-stop"', 'true', 'I2C decoder comparison must preserve'),
     (APP + 'Views/NativeChartLabWindow.cs', 'i2c.Click += delegate { LoadI2cEncoder(); };', '', 'I2C preview must map explicit'),
     (APP + 'Views/NativeChartLabWindow.cs', 'not a peripheral acknowledgement', 'an observed peripheral acknowledgement', 'I2C preview must map explicit'),
     (APP + 'Views/ChartLabProtocol.cs', 'ProtocolEncoderEngine.Compile(EncoderProtocolKind.I2c', 'ProtocolEncoderEngine.Compile(EncoderProtocolKind.Uart', 'I2C preview must map explicit'),
@@ -85,7 +93,7 @@ CASES = [
     (APP + 'Views/NativeChartLabWindow.cs', 'decodeError.Click += delegate { LoadUartComparison(true, false); };', '', 'UART decoder comparison must disclose'),
     (APP + 'Views/NativeChartLabWindow.cs', 'decodeGap.Click += delegate { LoadUartComparison(false, true); };', '', 'UART decoder comparison must disclose'),
     (APP + 'Views/ChartLabProtocol.cs', 'new UartDecoder().Decode(capture, config)', 'null', 'UART decoder comparison must preserve'),
-    (APP + 'Views/ChartLabProtocol.cs', 'foreach (string warning in decoded.Warnings) summaries.Add(warning);', '', 'UART decoder comparison must preserve'),
+    (APP + 'Views/ChartLabProtocol.cs', 'foreach (string warning in decoded.Warnings) summaries.Add(warning);\n            if (guides.Count > NativeProtocolGuides.MaxGuides) throw new ArgumentException("Decoder guide budget exceeded.");\n            return new LabUartComparison(', 'foreach (string warning in decoded.Warnings) { }\n            if (guides.Count > NativeProtocolGuides.MaxGuides) throw new ArgumentException("Decoder guide budget exceeded.");\n            return new LabUartComparison(', 'UART decoder comparison must preserve'),
     (APP + 'Views/NativeChartLabWindow.cs', 'uart.Click += delegate { LoadUartEncoder(false); };', '', 'UART preview must disclose'),
     (APP + 'Views/NativeChartLabWindow.cs', 'uartParity.Click += delegate { LoadUartEncoder(true); };', '', 'UART preview must disclose'),
     (APP + 'Views/NativeChartLabWindow.cs', 'bit group is unspecified', 'bits grouped by span', 'UART preview must disclose'),

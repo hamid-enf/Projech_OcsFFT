@@ -162,7 +162,7 @@ def check(overlay=None, bom_overlay=None):
     want('new UartDecoder().Decode(capture, config)' in adapter
          and 'a.StartSeconds, a.EndSeconds, a.Label, 0' in adapter
          and 'LogicFilter.BuildSeamIndexArray(capture.SampleCount' in adapter
-         and 'foreach (string warning in decoded.Warnings) summaries.Add(warning);' in adapter,
+         and 'foreach (string warning in decoded.Warnings) summaries.Add(warning);\n            if (guides.Count > NativeProtocolGuides.MaxGuides) throw new ArgumentException("Decoder guide budget exceeded.");\n            return new LabUartComparison(' in adapter,
          'UART decoder comparison must preserve source annotations, seams and warnings')
     want('uart.Click += delegate { LoadUartEncoder(false); };' in lab
          and 'uartParity.Click += delegate { LoadUartEncoder(true); };' in lab
@@ -179,6 +179,15 @@ def check(overlay=None, bom_overlay=None):
          and 'NativeProtocolShape.Cycle, dataRole,' in adapter
          and 'bit.DataRoleIndex != dataRole' in adapter,
          'I2C preview must map explicit SDA metadata and disclose synthetic ACK')
+    want('i2cDecode.Click += delegate { LoadI2cComparison(false); };' in lab
+         and 'i2cGap.Click += delegate { LoadI2cComparison(true); };' in lab
+         and 'ACK is generated, not observed' in lab
+         and 'new I2cDecoder().Decode(capture, config)' in adapter
+         and 'config.MapPin(I2cDecoder.SclPin, 0);' in adapter
+         and 'config.MapPin(I2cDecoder.SdaPin, 1);' in adapter
+         and 'Unexpected I2C SDA lane or track.' in adapter
+         and 'row.Kind == "i2c-start" || row.Kind == "i2c-restart" || row.Kind == "i2c-stop"' in adapter,
+         'I2C decoder comparison must preserve simulated role, condition and ACK provenance')
     want(not re.search(r'\b(BoardSession|ScopeTapHub|EnfDevice|CaptureFile|DllImport)\b', adapter),
          'UART preview must remain disconnected from hardware/acquisition')
     want('protocol.Click += delegate { LoadProtocol(); };' in lab

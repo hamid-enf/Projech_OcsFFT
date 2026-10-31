@@ -129,6 +129,8 @@ namespace Enf.OcsFFT.App.Views
             var uart = Button("UART ENC TEST");
             var i2c = Button("I2C ENC TEST");
             var uartParity = Button("UART parity TEST");
+            var i2cDecode = Button("I2C DEC TEST");
+            var i2cGap = Button("I2C DEC gap TEST");
             var decode = Button("UART DEC TEST");
             var decodeError = Button("UART DEC parity ERR");
             var decodeGap = Button("UART DEC gap TEST");
@@ -156,6 +158,8 @@ namespace Enf.OcsFFT.App.Views
             uart.Click += delegate { LoadUartEncoder(false); };
             i2c.Click += delegate { LoadI2cEncoder(); };
             uartParity.Click += delegate { LoadUartEncoder(true); };
+            i2cDecode.Click += delegate { LoadI2cComparison(false); };
+            i2cGap.Click += delegate { LoadI2cComparison(true); };
             decode.Click += delegate { LoadUartComparison(false, false); };
             decodeError.Click += delegate { LoadUartComparison(true, false); };
             decodeGap.Click += delegate { LoadUartComparison(false, true); };
@@ -184,6 +188,8 @@ namespace Enf.OcsFFT.App.Views
             datasets.Children.Add(uart);
             datasets.Children.Add(i2c);
             datasets.Children.Add(uartParity);
+            datasets.Children.Add(i2cDecode);
+            datasets.Children.Add(i2cGap);
             datasets.Children.Add(decode);
             datasets.Children.Add(decodeError);
             datasets.Children.Add(decodeGap);
@@ -745,6 +751,22 @@ namespace Enf.OcsFFT.App.Views
             _sampleCount = snapshot.Document.SeriesAt(0).Trace.Count + snapshot.Document.SeriesAt(1).Trace.Count;
             SetLegend("● SCL", Solid(0xEC, 0xB0, 0x5D), "● SDA", Solid(0x7C, 0xC9, 0xED),
                 "Synthetic encoder preview only; ACK is a generated level, not a peripheral acknowledgement. Bit group is unspecified.");
+            ConfigureGroups(false, false);
+            _chart.SetDocument(snapshot.Document);
+            _chart.SetProtocolGuides(snapshot.Guides);
+        }
+
+        private void LoadI2cComparison(bool insertSeam)
+        {
+            LabI2cComparison comparison = ChartLabProtocol.I2cComparison(insertSeam);
+            LabProtocolSnapshot snapshot = comparison.Snapshot;
+            _sampleName = "I2C DEC TEST: product decoder on 8× simulated preview · "
+                + (insertSeam ? "intentional seam" : "clean") + " · no device capture or output";
+            _sampleCount = 0;
+            for (int i = 0; i < snapshot.Document.Count; i++) _sampleCount += snapshot.Document.SeriesAt(i).Trace.Count;
+            SetLegend("● ENC SCL", Solid(0xEC, 0xB0, 0x5D), "● ENC SDA", Solid(0x7C, 0xC9, 0xED),
+                "SIM SCL/SDA are copies, not real bus input; ACK is generated, not observed. Decoder rows/warnings: "
+                + comparison.DecoderSummary + " Condition markers are derived from decoder row starts; no bit group inferred.");
             ConfigureGroups(false, false);
             _chart.SetDocument(snapshot.Document);
             _chart.SetProtocolGuides(snapshot.Guides);

@@ -85,5 +85,101 @@ internal static partial class Program
             new NativeProtocolGuide(NativeProtocolSource.Decoder, NativeProtocolShape.Bit, 1, rx.XAt(seam - 3), rx.XAt(seam - 2), "left") });
         Check(!crossing.KnownAt(0) && !crossing.KnownAt(1) && crossing.KnownAt(2),
             "explicit guides and markers crossing this simulated seam are suppressed");
+        Check(typeof(ChartLabProtocol).GetMethod("I2cComparison", new[] { typeof(bool) }) != null,
+            "product I2C decoder comparison is available for clean and seam simulations");
+        I2cComparisonTests();
+    }
+
+    private static void I2cComparisonTests()
+    {
+        var clean = ChartLabProtocol.I2cComparison(false); var result = clean.Result;
+        var view = clean.Snapshot; var cap = clean.SimulatedCapture; var plan = ChartLabProtocol.I2cFixture();
+        Check(result.Error == null && result.Warnings.Count == 0 && result.Rows.Count == 4
+            && result.Rows[0].Kind == "i2c-start" && result.Rows[0].Text == "START"
+            && result.Rows[1].Text == "0x50 W · ACK" && result.Rows[2].Text == "0x45 'E' · ACK"
+            && result.Rows[3].Kind == "i2c-stop" && result.Rows[3].Text == "STOP"
+            && clean.DecoderSummary.Contains("0x50 W · ACK") && clean.DecoderSummary.Contains("0x45 'E' · ACK"),
+            "product I2C decoder reports synthetic START, address, payload, ACK and STOP");
+        Check(view.Document.Count == 4 && view.Document.SeriesAt(0).Name == "ENC SCL"
+            && view.Document.SeriesAt(1).Name == "ENC SDA" && view.Document.SeriesAt(2).Name == "SIM SCL"
+            && view.Document.SeriesAt(3).Name == "SIM SDA" && view.Guides.Count == 49 && view.Guides.Suppressed == 0,
+            "two preview and two simulated capture roles remain distinct within the guide budget");
+        bool exact = cap.LaneCount == 2 && cap.SampleRateHz == plan.Clock.Fout * 8
+            && cap.SampleCount == plan.PreviewWords.Length * 8;
+        for (int role = 0; role < 2; role++)
+        {
+            var line = view.Document.SeriesAt(role + 2).Trace;
+            exact &= line.Count == cap.SampleCount + 1;
+            for (int i = 0; i < cap.SampleCount; i++)
+                exact &= cap.Words[i] == plan.PreviewWords[i / 8] && line.XAt(i) == i / cap.SampleRateHz
+                    && line.YAt(i) == ((cap.Words[i] >> role) & 1u) && !line.BreakBefore(i);
+            exact &= line.XAt(cap.SampleCount) == cap.SampleCount / cap.SampleRateHz
+                && line.YAt(cap.SampleCount) == line.YAt(cap.SampleCount - 1);
+        }
+        Check(exact, "both simulated I2C lanes retain the exact repeated preview words, rate and endpoint");
+        var original = ChartLabProtocol.EncoderSnapshot(plan); bool sameGuides = true;
+        for (int i = 0; i < original.Guides.Count; i++)
+        {
+            var a = original.Guides.At(i); var b = view.Guides.At(i);
+            sameGuides &= a.Source == b.Source && a.Shape == b.Shape && a.Lane == b.Lane
+                && a.Start == b.Start && a.End == b.End && a.Label == b.Label && a.GroupId == b.GroupId;
+        }
+        Check(sameGuides, "encoder SDA guide identity is preserved in the four-lane comparison");
+        bool annotations = result.Annotations.Count == 4 && result.BitAnnotations.Count == 18;
+        int offset = original.Guides.Count;
+        foreach (DecoderAnnotation a in result.Annotations)
+        {
+            var g = view.Guides.At(offset++);
+            annotations &= a.Lane == 1 && a.Track == 0 && g.Source == NativeProtocolSource.Decoder
+                && g.Shape == NativeProtocolShape.Cycle && g.Lane == 3 && g.Start == a.StartSeconds
+                && g.End == a.EndSeconds && g.Label == a.Label && g.GroupId == 0 && view.Guides.KnownAt(offset - 1);
+        }
+        foreach (DecoderAnnotation a in result.BitAnnotations)
+        {
+            var g = view.Guides.At(offset++);
+            annotations &= a.Lane == 1 && a.Track == 1 && g.Source == NativeProtocolSource.Decoder
+                && g.Shape == NativeProtocolShape.Bit && g.Lane == 3 && g.Start == a.StartSeconds
+                && g.End == a.EndSeconds && g.Label == a.Label && g.GroupId == 0 && view.Guides.KnownAt(offset - 1);
+        }
+        Check(annotations, "I2C decoder bounds and labels map only supplied SDA lanes and tracks to SIM SDA");
+        bool markers = true; int markerCount = 0;
+        foreach (DecoderRow row in result.Rows)
+            if (row.Kind == "i2c-start" || row.Kind == "i2c-restart" || row.Kind == "i2c-stop")
+            {
+                var g = view.Guides.At(offset++); markerCount++;
+                markers &= g.Source == NativeProtocolSource.Decoder && g.Shape == NativeProtocolShape.Marker
+                    && g.Lane == 3 && g.Start == row.StartSeconds && g.End == row.StartSeconds
+                    && g.Label == row.Text && g.GroupId == 0 && view.Guides.KnownAt(offset - 1);
+            }
+        Check(markers && markerCount == 2 && offset == view.Guides.Count,
+            "START/STOP markers come from condition row starts, not fabricated bit boundaries");
+        double saved = view.Document.SeriesAt(3).Trace.YAt(0); string label = view.Guides.At(original.Guides.Count).Label;
+        cap.Words[0] ^= 2u; result.Annotations.Clear();
+        Check(view.Document.SeriesAt(3).Trace.YAt(0) == saved && view.Guides.At(original.Guides.Count).Label == label,
+            "I2C comparison snapshots own copied levels and annotations");
+        var gap = ChartLabProtocol.I2cComparison(true); var gapCap = gap.SimulatedCapture;
+        Check(gapCap.SegmentStarts != null && gapCap.SegmentStarts.Length == 1
+            && gapCap.SegmentStarts[0] == plan.BitCells[5].StartTick * 8 + 4,
+            "I2C seam is an explicit discontinuity inside a supplied address cell");
+        if (gapCap.SegmentStarts == null || gapCap.SegmentStarts.Length != 1) return;
+        int seam = gapCap.SegmentStarts[0]; bool noBridges = true;
+        for (int role = 0; role < 2; role++)
+        {
+            var line = gap.Snapshot.Document.SeriesAt(role + 2).Trace;
+            noBridges &= line.BreakBefore(seam) && !line.BreakBefore(seam - 1)
+                && !gap.Snapshot.Document.SeriesAt(role).Trace.BreakBefore(seam / 8);
+            var seamGuides = new NativeProtocolGuides(gap.Snapshot.Document, new[] {
+                new NativeProtocolGuide(NativeProtocolSource.Decoder, NativeProtocolShape.Bit, role + 2,
+                    line.XAt(seam - 1), line.XAt(seam + 1), "cross"),
+                new NativeProtocolGuide(NativeProtocolSource.Decoder, NativeProtocolShape.Marker, role + 2,
+                    line.XAt(seam), line.XAt(seam), "seam") });
+            noBridges &= !seamGuides.KnownAt(0) && !seamGuides.KnownAt(1);
+        }
+        Check(noBridges, "both simulated lanes mark the seam and suppress crossing bands and event markers");
+        Check(gap.Result.Rows.Count == 2 && gap.Result.Rows[0].Kind == "i2c-start" && gap.Result.Rows[1].Kind == "i2c-stop"
+            && gap.Result.BitAnnotations.Count == 0 && gap.Result.Warnings.Count == 1
+            && gap.DecoderSummary.Contains("discontinuities") && !gap.DecoderSummary.Contains("0x50 W")
+            && !gap.DecoderSummary.Contains("0x45 'E'") && gap.Snapshot.Guides.Count == 29,
+            "decoder warning and omitted partial bytes survive the discontinuity without invented output");
     }
 }

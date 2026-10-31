@@ -31,6 +31,18 @@ namespace Enf.OcsFFT.App.Views
         }
     }
 
+    public sealed class LabI2cComparison
+    {
+        public LabProtocolSnapshot Snapshot { get; private set; }
+        public string DecoderSummary { get; private set; }
+        internal DecoderResult Result { get; private set; }
+        internal LogicCapture SimulatedCapture { get; private set; }
+        internal LabI2cComparison(LabProtocolSnapshot snapshot, DecoderResult result, LogicCapture capture, string summary)
+        {
+            Snapshot = snapshot; Result = result; SimulatedCapture = capture; DecoderSummary = summary;
+        }
+    }
+
     public static class ChartLabProtocol
     {
         /// <summary>Compile a deliberately small single-shot UART example.
@@ -190,6 +202,71 @@ namespace Enf.OcsFFT.App.Views
             if (guides.Count > NativeProtocolGuides.MaxGuides) throw new ArgumentException("Decoder guide budget exceeded.");
             return new LabUartComparison(new LabProtocolSnapshot(document, guides.ToArray()), decoded, capture,
                 string.Join(" · ", summaries.ToArray()));
+        }
+
+        /// <summary>Run the product I2C decoder on an eight-times repeated,
+        /// two-role preview, optionally with one deliberate discontinuity.
+        /// Capture roles 0/1 map to displayed SIM lanes 2/3; only supplied
+        /// SDA annotations and condition rows become guides. ACK is simulated.</summary>
+        public static LabI2cComparison I2cComparison(bool insertSeam)
+        {
+            CompiledProtocolPlan plan = I2cFixture();
+            LabProtocolSnapshot encoder = EncoderSnapshot(plan);
+            const int oversample = 8;
+            if (plan.PreviewWords.Length > (NativeTrace.MaxSamples - 1) / oversample)
+                throw new ArgumentException("Preview too long for simulated decode.");
+            var words = new uint[plan.PreviewWords.Length * oversample];
+            for (int i = 0; i < words.Length; i++) words[i] = plan.PreviewWords[i / oversample];
+            var capture = new LogicCapture(words, plan.Clock.Fout * oversample, 2);
+            if (insertSeam) capture.SegmentStarts = new[] { plan.BitCells[5].StartTick * oversample + oversample / 2 };
+            var config = new DecoderConfig();
+            config.MapPin(I2cDecoder.SclPin, 0);
+            config.MapPin(I2cDecoder.SdaPin, 1);
+            DecoderResult decoded = new I2cDecoder().Decode(capture, config);
+            var times = new double[words.Length + 1]; var scl = new double[words.Length + 1];
+            var sda = new double[words.Length + 1]; var breaks = new bool[words.Length + 1];
+            for (int i = 0; i < words.Length; i++)
+            {
+                times[i] = i / capture.SampleRateHz;
+                scl[i] = (words[i] & 1u) != 0u ? 1.0 : 0.0;
+                sda[i] = (words[i] & 2u) != 0u ? 1.0 : 0.0;
+            }
+            times[words.Length] = words.Length / capture.SampleRateHz;
+            scl[words.Length] = scl[words.Length - 1]; sda[words.Length] = sda[words.Length - 1];
+            foreach (int seam in LogicFilter.BuildSeamIndexArray(capture.SampleCount, capture.SegmentLength,
+                capture.SegmentOffset, capture.SegmentStarts)) breaks[seam] = true;
+            var document = new NativeChartDocument(NativeChartLayout.DigitalLanes, new[] {
+                new NativeChartSeries("ENC SCL", encoder.Document.SeriesAt(0).Trace),
+                new NativeChartSeries("ENC SDA", encoder.Document.SeriesAt(1).Trace),
+                new NativeChartSeries("SIM SCL", new NativeTrace(times, scl, breaks, NativeTraceMode.DigitalStep)),
+                new NativeChartSeries("SIM SDA", new NativeTrace(times, sda, breaks, NativeTraceMode.DigitalStep)) }, -0.2, 1.2);
+            var guides = new List<NativeProtocolGuide>();
+            for (int i = 0; i < encoder.Guides.Count; i++) guides.Add(encoder.Guides.At(i));
+            foreach (DecoderAnnotation a in decoded.Annotations) AddI2cDecoderGuide(guides, a, NativeProtocolShape.Cycle, 0);
+            foreach (DecoderAnnotation a in decoded.BitAnnotations) AddI2cDecoderGuide(guides, a, NativeProtocolShape.Bit, 1);
+            var summaries = new List<string>();
+            if (!string.IsNullOrEmpty(decoded.Error)) summaries.Add("Decoder error: " + decoded.Error);
+            foreach (DecoderRow row in decoded.Rows)
+            {
+                summaries.Add(row.Text);
+                if (row.Kind == "i2c-start" || row.Kind == "i2c-restart" || row.Kind == "i2c-stop")
+                    guides.Add(new NativeProtocolGuide(NativeProtocolSource.Decoder, NativeProtocolShape.Marker, 3,
+                        row.StartSeconds, row.StartSeconds, row.Text, 0));
+            }
+            if (decoded.Rows.Count == 0 && string.IsNullOrEmpty(decoded.Error)) summaries.Add("No decoded rows.");
+            foreach (string warning in decoded.Warnings) summaries.Add(warning);
+            if (guides.Count > NativeProtocolGuides.MaxGuides) throw new ArgumentException("Decoder guide budget exceeded.");
+            return new LabI2cComparison(new LabProtocolSnapshot(document, guides.ToArray()), decoded, capture,
+                string.Join(" · ", summaries.ToArray()));
+        }
+
+        private static void AddI2cDecoderGuide(List<NativeProtocolGuide> guides, DecoderAnnotation a,
+            NativeProtocolShape shape, int expectedTrack)
+        {
+            if (a == null || a.Lane != 1 || a.Track != expectedTrack)
+                throw new ArgumentException("Unexpected I2C SDA lane or track.");
+            guides.Add(new NativeProtocolGuide(NativeProtocolSource.Decoder, shape, 3,
+                a.StartSeconds, a.EndSeconds, a.Label, 0));
         }
 
         private static void AddDecoderGuide(List<NativeProtocolGuide> guides, DecoderAnnotation a,
