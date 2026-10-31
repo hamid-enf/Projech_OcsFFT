@@ -31,3 +31,9 @@
 `Spectrum bars: ON` حداکثر هر یک از ۴۸ بازهٔ نمایشی را از binهای واقعی fixture انتخاب می‌کند، بدون تغییر trace یا تحلیل. بازهٔ خالی خالی می‌ماند؛ interval هر NaN/Infinity یا `BreakBefore`، همهٔ bucketهای درگیر و یک bucket همسایه در هر طرف را محافظه‌کارانه mask می‌کند و ممکن است دادهٔ معتبر را پنهان کند. هنگام pan/zoom خلاصه بر اساس محدودهٔ جدید ساخته و در redraw همان view cache می‌شود؛ Y فقط برای رسم clip است. حالت قبلی LINE/POINTS بعد از خاموش‌کردن bars برمی‌گردد. اینها peak hold در زمان، FFT، تحلیل طیف یا اثبات سرعت نیستند.
 
 pure **280/0** از جمله **۱۴۰۰** ورودی تصادفی با oracle جست‌وجوی مستقیم bucket، fake-WPF **445/0**، mutation **11/11**، guard **177/177**، integration و WPF metadata ثالث PASS؛ WPF واقعی و benchmark همچنان بازند.
+
+## راند `R282.355` — heatmap شبیه STFT، بدون تحلیل
+
+- بخش `STFT TEST ↓` بین سطح اصلی و نمونهٔ 3D قرار دارد. مدل immutable دارای edgeهای صریح زمان و فرکانس و مقادیر سلول است؛ سقف ۱۲۸×۶۴ سلول، واحد s و Hz و فرکانس نامنفی برای دادهٔ ورودی. fixture ‏۴۸×۳۲ و دو ستون NaN دارد. رنگ متفاوت gap و متن `UNKNOWN GAP` آن را از dB کم جدا می‌کند؛ سلول‌ها interpolate یا از STFT محاسبه نمی‌شوند.
+- محور زمان پایین و فرکانس راست، دو palette و دو preset رنگ، کلیک برای بازه و مقدار **سلول مصنوعی اصلی**، pan با drag چپ، zoom مستقل X/Y با drag راست و Fit افزوده شد. zoom می‌تواند فضای خالی فراتر از domain، از جمله فرکانس منفی، نشان دهد ولی داده نمی‌سازد. selection به cell اصلی تعلق دارد و با navigation عوض نمی‌شود؛ مرز داخلی متعلق به cell بعدی و آخرین لبه متعلق به آخرین cell است. تغییر palette/range مقدار سلول را تغییر نمی‌دهد. spectrum slice متصل، window/hop/STFT واقعی، markerهای قابل drag و live باقی‌اند.
+- pure **290/0** با oracle خطی **۲۰۰۰** lookup شبکهٔ غیریکنواخت و مرز دقیق، fake-WPF **459/0**، mutation **15/15**، guard **180/180**، integration و WPF metadata ثالث PASS. هیچ build یا اجرای واقعی Windows/WPF، layout/scroll/DPI یا benchmark انجام نشده است.

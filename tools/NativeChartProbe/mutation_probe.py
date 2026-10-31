@@ -18,10 +18,43 @@ PURE = ROOT / 'tools/NativeChartProbe/Program.cs'
 STUB = ROOT / 'tools/NativeChartWpfStubProbe'
 MODEL = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'NativeGestureMath.cs', NATIVE / 'NativeDigitalEdges.cs', NATIVE / 'NativeProjection.cs',
          NATIVE / 'NativeChartDocument.cs', NATIVE / 'NativeDocumentProjection.cs', NATIVE / 'NativeAxisTicks.cs',
-         NATIVE / 'NativeTimeTicks.cs', NATIVE / 'NativeFrequencyTicks.cs', NATIVE / 'NativeSpectrumBars.cs', NATIVE / 'NativeMesh3D.cs', NATIVE / 'NativeAnnotations.cs', NATIVE / 'NativePoints.cs', NATIVE / 'NativeXy.cs', NATIVE / 'NativePersistence.cs', NATIVE / 'NativeEditor.cs',
+         NATIVE / 'NativeTimeTicks.cs', NATIVE / 'NativeFrequencyTicks.cs', NATIVE / 'NativeSpectrumBars.cs', NATIVE / 'NativeHeatmap.cs', NATIVE / 'NativeMesh3D.cs', NATIVE / 'NativeAnnotations.cs', NATIVE / 'NativePoints.cs', NATIVE / 'NativeXy.cs', NATIVE / 'NativePersistence.cs', NATIVE / 'NativeEditor.cs',
          NATIVE / 'NativeDenseAnalog.cs', NATIVE / 'NativeDenseProjection.cs']
 COMMON = MODEL + [APP / 'ChartLabSamples.cs']
 CASES = [
+    ('heatmap 355 aliases time edges', False, NATIVE / 'NativeHeatmap.cs',
+     'var times = (double[])timeEdges.Clone();', 'var times = timeEdges;'),
+    ('heatmap 355 aliases frequency edges', False, NATIVE / 'NativeHeatmap.cs',
+     'var frequencies = (double[])frequencyEdges.Clone();', 'var frequencies = frequencyEdges;'),
+    ('heatmap 355 aliases cell levels', False, NATIVE / 'NativeHeatmap.cs',
+     'var data = (double[,])levels.Clone();', 'var data = levels;'),
+    ('heatmap 355 edge ownership wrong', False, NATIVE / 'NativeHeatmap.cs',
+     'if (edges[mid] <= value) lo = mid;', 'if (edges[mid] < value) lo = mid;'),
+    ('heatmap 355 negative frequency accepted', False, NATIVE / 'NativeHeatmap.cs',
+     '(nonnegative && edges[i] < 0.0)', '(nonnegative && edges[i] < -1000000.0)'),
+    ('heatmap 355 infinity accepted', False, NATIVE / 'NativeHeatmap.cs',
+     'double.IsInfinity(data[row, col]) || (!double.IsNaN(data[row, col]) && !NativeTrace.IsBounded(data[row, col]))',
+     '!double.IsNaN(data[row, col]) && !double.IsInfinity(data[row, col]) && !NativeTrace.IsBounded(data[row, col])'),
+    ('heatmap 355 gap rendered as background', True, NATIVE / 'NativeHeatmapSurface.cs',
+     'double.IsNaN(value) ? Gap : PaletteBrush(value)', 'double.IsNaN(value) ? PlotBack : PaletteBrush(value)'),
+    ('heatmap 355 range preset ignored', True, NATIVE / 'NativeHeatmapSurface.cs',
+     '_floor = -90; _ceiling = -20;', '_floor = -110; _ceiling = -20;'),
+    ('heatmap 355 palette fixed', True, NATIVE / 'NativeHeatmapSurface.cs',
+     '_palette = (_palette + 1) % Palettes.Length;', '_palette = (_palette + 0) % Palettes.Length;'),
+    ('heatmap 355 pan frequency reversed', True, NATIVE / 'NativeHeatmapSurface.cs',
+     'dy / _pressPlot.Height * _pressView.YSpan, out next);', '-dy / _pressPlot.Height * _pressView.YSpan, out next);'),
+    ('heatmap 355 vertical zoom reversed', True, NATIVE / 'NativeHeatmapSurface.cs',
+     'Math.Min(20, dy / 240.0)', 'Math.Min(20, -dy / 240.0)'),
+    ('heatmap 355 selection frequency inverted', True, NATIVE / 'NativeHeatmapSurface.cs',
+     '(_pressPlot.Bottom - p.Y) / _pressPlot.Height * _pressView.YSpan;',
+     '(p.Y - _pressPlot.Top) / _pressPlot.Height * _pressView.YSpan;'),
+    ('heatmap 355 plot clip removed', True, NATIVE / 'NativeHeatmapSurface.cs',
+     'dc.PushClip(new RectangleGeometry(plot));', ''),
+    ('heatmap 355 scroll button disconnected', True, APP / 'NativeChartLabWindow.cs',
+     'toStft.Click += delegate { stftSection.BringIntoView(); };', ''),
+    ('heatmap 355 gap readout invented', True, APP / 'NativeChartLabWindow.cs',
+     '(double.IsNaN(level) ? "UNKNOWN GAP" : level.ToString("G6", CultureInfo.InvariantCulture) + " dB")',
+     '(double.IsNaN(level) ? "0 dB" : level.ToString("G6", CultureInfo.InvariantCulture) + " dB")'),
     ('bars 354 minimum rather than maximum', False, NATIVE / 'NativeSpectrumBars.cs',
      'y > bars[b].Peak', 'y < bars[b].Peak'),
     ('bars 354 no finite gap detection', False, NATIVE / 'NativeSpectrumBars.cs',
@@ -946,11 +979,11 @@ def main():
             mutant.write_text(text.replace(old, new, 1), encoding='utf-8')
             sources = list(COMMON)
             if fake:
-                sources += [NATIVE / 'NativeChartSurface.cs', NATIVE / 'NativeMeshSurface.cs', APP / 'NativeChartLabWindow.cs',
+                sources += [NATIVE / 'NativeChartSurface.cs', NATIVE / 'NativeMeshSurface.cs', NATIVE / 'NativeHeatmapSurface.cs', APP / 'NativeChartLabWindow.cs',
                             ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs',
-                            STUB / 'FakeWpf.cs', STUB / 'Program.cs', STUB / 'DenseUiTests.cs', STUB / 'GestureUiTests.cs', STUB / 'CursorUiTests.cs', STUB / 'DisplayUiTests.cs', STUB / 'XyUiTests.cs', STUB / 'XySelectionUiTests.cs', STUB / 'XyDensityUiTests.cs', STUB / 'XyTrailUiTests.cs', STUB / 'XyAspectUiTests.cs', STUB / 'PersistenceUiTests.cs', STUB / 'PersistencePlaybackUiTests.cs', STUB / 'PersistenceControlUiTests.cs', STUB / 'PersistenceSelectionUiTests.cs', STUB / 'PersistenceOverlayUiTests.cs', STUB / 'EditorUiTests.cs', STUB / 'EditorDrawUiTests.cs', STUB / 'EditorHistoryUiTests.cs', STUB / 'EditorTransformUiTests.cs', STUB / 'EditorBaselineUiTests.cs', STUB / 'FrequencyUiTests.cs', STUB / 'MeshUiTests.cs', STUB / 'SpectrumBarUiTests.cs']
+                            STUB / 'FakeWpf.cs', STUB / 'Program.cs', STUB / 'DenseUiTests.cs', STUB / 'GestureUiTests.cs', STUB / 'CursorUiTests.cs', STUB / 'DisplayUiTests.cs', STUB / 'XyUiTests.cs', STUB / 'XySelectionUiTests.cs', STUB / 'XyDensityUiTests.cs', STUB / 'XyTrailUiTests.cs', STUB / 'XyAspectUiTests.cs', STUB / 'PersistenceUiTests.cs', STUB / 'PersistencePlaybackUiTests.cs', STUB / 'PersistenceControlUiTests.cs', STUB / 'PersistenceSelectionUiTests.cs', STUB / 'PersistenceOverlayUiTests.cs', STUB / 'EditorUiTests.cs', STUB / 'EditorDrawUiTests.cs', STUB / 'EditorHistoryUiTests.cs', STUB / 'EditorTransformUiTests.cs', STUB / 'EditorBaselineUiTests.cs', STUB / 'FrequencyUiTests.cs', STUB / 'MeshUiTests.cs', STUB / 'SpectrumBarUiTests.cs', STUB / 'HeatmapUiTests.cs']
             else:
-                sources += [CORE, PURE, ROOT / 'tools/NativeChartProbe/DenseTests.cs', ROOT / 'tools/NativeChartProbe/GestureMathTests.cs', ROOT / 'tools/NativeChartProbe/DisplayFeatureTests.cs', ROOT / 'tools/NativeChartProbe/XyTests.cs', ROOT / 'tools/NativeChartProbe/XyHitTests.cs', ROOT / 'tools/NativeChartProbe/XyDensityTests.cs', ROOT / 'tools/NativeChartProbe/XyTrailTests.cs', ROOT / 'tools/NativeChartProbe/XyAspectTests.cs', ROOT / 'tools/NativeChartProbe/PersistenceTests.cs', ROOT / 'tools/NativeChartProbe/EditorTests.cs', ROOT / 'tools/NativeChartProbe/FrequencyTests.cs', ROOT / 'tools/NativeChartProbe/MeshTests.cs', ROOT / 'tools/NativeChartProbe/SpectrumBarTests.cs']
+                sources += [CORE, PURE, ROOT / 'tools/NativeChartProbe/DenseTests.cs', ROOT / 'tools/NativeChartProbe/GestureMathTests.cs', ROOT / 'tools/NativeChartProbe/DisplayFeatureTests.cs', ROOT / 'tools/NativeChartProbe/XyTests.cs', ROOT / 'tools/NativeChartProbe/XyHitTests.cs', ROOT / 'tools/NativeChartProbe/XyDensityTests.cs', ROOT / 'tools/NativeChartProbe/XyTrailTests.cs', ROOT / 'tools/NativeChartProbe/XyAspectTests.cs', ROOT / 'tools/NativeChartProbe/PersistenceTests.cs', ROOT / 'tools/NativeChartProbe/EditorTests.cs', ROOT / 'tools/NativeChartProbe/FrequencyTests.cs', ROOT / 'tools/NativeChartProbe/MeshTests.cs', ROOT / 'tools/NativeChartProbe/SpectrumBarTests.cs', ROOT / 'tools/NativeChartProbe/HeatmapTests.cs']
             sources = [mutant if f == target else f for f in sources]
             dll = temp / ('Mutant' + str(i) + '.dll')
             config = temp / ('Mutant' + str(i) + '.runtimeconfig.json')

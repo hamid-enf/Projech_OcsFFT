@@ -1,0 +1,72 @@
+// Bounded immutable time-frequency display cells for Chart Lab only.
+using System;
+
+namespace Enf.OcsFFT.Charting.Native
+{
+    /// <summary>Caller supplies every time/frequency edge and cell value.
+    /// NaN is a missing cell, not a low level. No STFT, interpolation, live
+    /// acquisition or frequency calibration is performed here.</summary>
+    public sealed class NativeHeatmap
+    {
+        public const int MaxColumns = 128, MaxRows = 64;
+        private readonly double[] _times, _frequencies;
+        private readonly double[,] _levels;
+        public int Columns { get { return _times.Length - 1; } }
+        public int Rows { get { return _frequencies.Length - 1; } }
+        public NativeViewport Fit { get; private set; }
+        public double TimeEdge(int index) { return _times[index]; }
+        public double FrequencyEdge(int index) { return _frequencies[index]; }
+        public double LevelAt(int row, int column) { return _levels[row, column]; }
+
+        public NativeHeatmap(double[] timeEdges, double[] frequencyEdges, double[,] levels)
+        {
+            if (timeEdges == null) throw new ArgumentNullException("timeEdges");
+            if (frequencyEdges == null) throw new ArgumentNullException("frequencyEdges");
+            if (levels == null) throw new ArgumentNullException("levels");
+            if (timeEdges.Length < 2 || timeEdges.Length > MaxColumns + 1
+                || frequencyEdges.Length < 2 || frequencyEdges.Length > MaxRows + 1
+                || levels.GetLength(0) != frequencyEdges.Length - 1 || levels.GetLength(1) != timeEdges.Length - 1)
+                throw new ArgumentException("Heatmap dimensions exceed 128 time by 64 frequency cells or do not match edges.");
+            var times = (double[])timeEdges.Clone(); var frequencies = (double[])frequencyEdges.Clone();
+            var data = (double[,])levels.Clone();
+            ValidateEdges(times, false); ValidateEdges(frequencies, true);
+            for (int row = 0; row < data.GetLength(0); row++)
+                for (int col = 0; col < data.GetLength(1); col++)
+                    if (double.IsInfinity(data[row, col]) || (!double.IsNaN(data[row, col]) && !NativeTrace.IsBounded(data[row, col])))
+                        throw new ArgumentException("Cell levels must be finite and bounded or NaN gaps.", "levels");
+            NativeViewport fit;
+            if (!NativeViewport.TryCreate(times[0], times[times.Length - 1], frequencies[0], frequencies[frequencies.Length - 1], out fit))
+                throw new ArgumentException("Heatmap domain is too small or invalid.");
+            _times = times; _frequencies = frequencies; _levels = data; Fit = fit;
+        }
+
+        private static void ValidateEdges(double[] edges, bool nonnegative)
+        {
+            for (int i = 0; i < edges.Length; i++)
+                if (!NativeTrace.IsBounded(edges[i]) || (nonnegative && edges[i] < 0.0) || (i > 0 && edges[i] <= edges[i - 1]))
+                    throw new ArgumentException("Cell edges must be finite, bounded and strictly increasing; frequencies must be nonnegative.");
+        }
+
+        /// <summary>Explicit half-open cell ownership; the final edge belongs
+        /// to the final cell. A selected NaN remains an unknown gap.</summary>
+        public bool TryFindCell(double time, double frequency, out int row, out int column)
+        {
+            row = column = -1;
+            if (!NativeTrace.IsFinite(time) || !NativeTrace.IsFinite(frequency)
+                || time < _times[0] || time > _times[_times.Length - 1]
+                || frequency < _frequencies[0] || frequency > _frequencies[_frequencies.Length - 1]) return false;
+            column = Find(_times, time); row = Find(_frequencies, frequency); return true;
+        }
+        private static int Find(double[] edges, double value)
+        {
+            if (value == edges[edges.Length - 1]) return edges.Length - 2;
+            int lo = 0, hi = edges.Length - 1;
+            while (lo + 1 < hi)
+            {
+                int mid = lo + (hi - lo) / 2;
+                if (edges[mid] <= value) lo = mid; else hi = mid;
+            }
+            return lo;
+        }
+    }
+}

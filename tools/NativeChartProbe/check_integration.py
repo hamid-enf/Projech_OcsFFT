@@ -99,6 +99,10 @@ def check(overlay=None):
     want('_spectrumBars.Click += delegate { _chart.ToggleSpectrumBars(); };' in lab
          and 'conservatively masked gap buckets (display only; no peak hold)' in lab,
          'spectrum bars must be display-only and disclose masked gaps')
+    want('toStft.Click += delegate { stftSection.BringIntoView(); };' in lab
+         and 'heatmap.SetData(ChartLabSamples.HeatmapDemo());' in lab
+         and 'not an STFT, live input, or measurement' in lab and 'UNKNOWN GAP' in lab,
+         'heatmap demo must remain explicit, synthetic and gap-aware')
     want('VerticalScrollBarVisibility = ScrollBarVisibility.Auto' in lab
          and 'new NativeChartSurface { MinHeight = 220 }' in lab and 'root.MinHeight = Math.Max(720.0' in lab
          and 'to3D.Click += delegate { scroll.ScrollToEnd(); };' in lab

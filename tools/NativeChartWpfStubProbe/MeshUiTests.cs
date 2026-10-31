@@ -17,9 +17,9 @@ internal static partial class Program
             "lab uses an auto-vertical scroll host");
         if (scroll == null) return;
         var page = scroll.Content as StackPanel;
-        Check(page != null && page.Children.Count == 2 && page.Children[0] is Grid,
+        Check(page != null && page.Children.Count == 3 && page.Children[0] is Grid,
             "main lab precedes a separate 3D section");
-        if (page == null || page.Children.Count != 2 || !(page.Children[0] is Grid)) return;
+        if (page == null || page.Children.Count != 3 || !(page.Children[0] is Grid)) return;
         var root = (Grid)page.Children[0]; var all = new List<UIElement>(); Collect(scroll, all);
         var surface = all.Find(x => x is NativeChartSurface) as NativeChartSurface;
         var mesh = all.Find(x => x is NativeMeshSurface) as NativeMeshSurface;

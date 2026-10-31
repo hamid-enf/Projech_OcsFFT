@@ -94,6 +94,8 @@ namespace System.Windows
         public Thickness Margin { get; set; }
         public VerticalAlignment VerticalAlignment { get; set; }
         public event EventHandler SizeChanged;
+        public bool BroughtIntoView { get; private set; }
+        public void BringIntoView() { BroughtIntoView = true; }
         public FrameworkElement() { ActualWidth = 900; ActualHeight = 480; }
         public void FakeResize(double width, double height)
         {

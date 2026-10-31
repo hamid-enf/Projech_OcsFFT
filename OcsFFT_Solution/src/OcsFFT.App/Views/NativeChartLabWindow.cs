@@ -93,6 +93,7 @@ namespace Enf.OcsFFT.App.Views
             scroll.SizeChanged += delegate { root.MinHeight = Math.Max(720.0, scroll.ActualHeight - 32.0); };
             page.Children.Add(root);
             scroll.Content = page;
+            var stftSection = new StackPanel { Margin = new Thickness(16, 8, 16, 24) };
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -126,6 +127,7 @@ namespace Enf.OcsFFT.App.Views
             var persistenceTest = Button("Persistence TEST");
             var editorTest = Button("Editor TEST");
             var to3D = Button("3D TEST ↓");
+            var toStft = Button("STFT TEST ↓");
             analog.Click += delegate { LoadAnalog(false); };
             analogGap.Click += delegate { LoadAnalog(true); };
             spectrum.Click += delegate { LoadSpectrum(); };
@@ -140,6 +142,7 @@ namespace Enf.OcsFFT.App.Views
             persistenceTest.Click += delegate { LoadPersistence(); };
             editorTest.Click += delegate { LoadEditor(); };
             to3D.Click += delegate { scroll.ScrollToEnd(); };
+            toStft.Click += delegate { stftSection.BringIntoView(); };
             editorTest.ToolTip = "Open a separate synthetic normalized table; this is not the product waveform editor.";
             persistenceTest.ToolTip = "Start synthetic timed sweeps; host presentation time only, no board input.";
             dense.ToolTip = "64k synthetic samples; range buckets mask gap intervals. Zoom in for adjacent original samples.";
@@ -156,6 +159,7 @@ namespace Enf.OcsFFT.App.Views
             datasets.Children.Add(xyTrailTest);
             datasets.Children.Add(persistenceTest);
             datasets.Children.Add(editorTest);
+            datasets.Children.Add(toStft);
             datasets.Children.Add(to3D);
             Grid.SetRow(datasets, 1);
             root.Children.Add(datasets);
@@ -338,6 +342,43 @@ namespace Enf.OcsFFT.App.Views
             footer.Children.Add(_editorCompareState);
             Grid.SetRow(footer, 6);
             root.Children.Add(footer);
+
+            stftSection.Children.Add(new TextBlock { Text = "STFT-LIKE TEST · SYNTHETIC TIME–FREQUENCY CELLS",
+                FontSize = 18, FontWeight = FontWeights.SemiBold });
+            stftSection.Children.Add(new TextBlock { Text = "Explicit synthetic cells, not an STFT, live input, or measurement. Left drag pans; right drag zooms; click a cell; double-click fits. Muted rose bands are unknown gaps, not low dB.",
+                Foreground = Solid(0xF0, 0xB8, 0x65), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 8) });
+            var heatmap = new NativeHeatmapSurface { Height = 320, MinHeight = 220 };
+            var heatButtons = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
+            var heatPalette = Button("Heat palette: COOL"); var heatRange = Button("Heat range: -110..0 dB");
+            var heatFit = Button("Heat fit");
+            heatPalette.Click += delegate { heatmap.CyclePalette(); };
+            heatRange.Click += delegate { heatmap.CycleRange(); };
+            heatFit.Click += delegate { heatmap.FitView(); };
+            heatButtons.Children.Add(heatPalette); heatButtons.Children.Add(heatRange); heatButtons.Children.Add(heatFit);
+            stftSection.Children.Add(heatButtons); stftSection.Children.Add(heatmap);
+            var heatStatus = new TextBlock { Foreground = Solid(0xB6, 0xC4, 0xD4), Margin = new Thickness(0, 6, 0, 0),
+                TextWrapping = TextWrapping.Wrap };
+            heatmap.ViewChanged += delegate
+            {
+                heatPalette.Content = "Heat palette: " + heatmap.PaletteName;
+                heatRange.Content = "Heat range: " + heatmap.Floor.ToString("0", CultureInfo.InvariantCulture)
+                    + ".." + heatmap.Ceiling.ToString("0", CultureInfo.InvariantCulture) + " dB";
+                int row = heatmap.SelectedRow, col = heatmap.SelectedColumn;
+                if (row < 0 || col < 0) heatStatus.Text = "Click a cell to inspect its explicit bounds; the result is synthetic, not a measurement.";
+                else
+                {
+                    NativeHeatmap map = heatmap.Data; double level = map.LevelAt(row, col);
+                    heatStatus.Text = "Cell t " + map.TimeEdge(col).ToString("G6", CultureInfo.InvariantCulture) + "–"
+                        + map.TimeEdge(col + 1).ToString("G6", CultureInfo.InvariantCulture) + " s · f "
+                        + map.FrequencyEdge(row).ToString("G6", CultureInfo.InvariantCulture) + "–"
+                        + map.FrequencyEdge(row + 1).ToString("G6", CultureInfo.InvariantCulture) + " Hz · "
+                        + (double.IsNaN(level) ? "UNKNOWN GAP" : level.ToString("G6", CultureInfo.InvariantCulture) + " dB")
+                        + " · synthetic cell, not a measurement.";
+                }
+            };
+            stftSection.Children.Add(heatStatus);
+            heatmap.SetData(ChartLabSamples.HeatmapDemo());
+            page.Children.Add(stftSection);
 
             var threeD = new StackPanel { Margin = new Thickness(16, 8, 16, 24) };
             threeD.Children.Add(new TextBlock { Text = "3D TEST · INDEPENDENT SYNTHETIC WIREFRAME",

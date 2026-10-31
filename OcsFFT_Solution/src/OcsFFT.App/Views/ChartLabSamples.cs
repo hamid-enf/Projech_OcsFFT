@@ -27,6 +27,26 @@ namespace Enf.OcsFFT.App.Views
             return new NativeTrace(hz, db, null, NativeTraceMode.Analog);
         }
 
+        /// <summary>Explicit synthetic time-frequency cells; not STFT output.</summary>
+        public static NativeHeatmap HeatmapDemo()
+        {
+            const int columns = 48, rows = 32;
+            var times = new double[columns + 1]; var frequencies = new double[rows + 1];
+            var levels = new double[rows, columns];
+            for (int c = 0; c <= columns; c++) times[c] = c / 48.0;
+            for (int r = 0; r <= rows; r++) frequencies[r] = r * 750.0;
+            for (int r = 0; r < rows; r++) for (int c = 0; c < columns; c++)
+            {
+                double frequency = (frequencies[r] + frequencies[r + 1]) * 0.5;
+                double ridge = 2400.0 + 14500.0 * c / (columns - 1.0);
+                double distance = (frequency - ridge) / 1500.0;
+                levels[r, c] = -104.0 + 76.0 * Math.Exp(-distance * distance)
+                    + 4.0 * Math.Sin(c * 0.3 + r * 0.6);
+                if (c == 21 || c == 22) levels[r, c] = double.NaN;
+            }
+            return new NativeHeatmap(times, frequencies, levels);
+        }
+
         /// <summary>Independent 3D fixture with an explicit missing patch.</summary>
         public static NativeHeightMesh MeshDemo()
         {
