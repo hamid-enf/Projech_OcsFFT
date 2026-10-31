@@ -183,6 +183,12 @@ def check(overlay=None, bom_overlay=None):
          and 'amplitudesUnknown || !NativeTrace.IsFinite(value) ? double.NaN : value;' in analysis
          and 'result.FrameStartSeconds[next]' in analysis,
          'paged STFT must stay bounded, source-exact and gap-aware')
+    want('heat256.Click += delegate { loadPage(256, false); };' in lab
+         and 'heat1024.Click += delegate { loadPage(1024, false); };' in lab
+         and 'heat4096.Click += delegate { loadPage(4096, false); };' in lab
+         and 'heatPageGap.Click += delegate { loadPage(256, true); };' in lab
+         and 'other frames and bins are not shown' in lab and 'Not board input or measurement.' in lab,
+         'paged STFT controls must disclose partial synthetic source')
     want('toStft.Click += delegate { stftSection.BringIntoView(); };' in lab
          and 'heatmap.SetData(ChartLabSamples.HeatmapDemo());' in lab
          and 'not an STFT, live input, or measurement' in lab and 'UNKNOWN GAP' in lab,

@@ -147,6 +147,20 @@ internal static partial class Program
         Check(tail4800 != null && tail4800.TimeEdge(0) == source4800.FrameStartSeconds[4799]
             && Throws(delegate { ChartLabAnalysis.StftSnapshotPage(source4801, 0, 1, 0, 5); }),
             "source limit admits 4800 frames and refuses 4801 without silently dropping frames");
+        bool fixtures = true;
+        foreach (int n in new[] { 256, 1024, 4096 })
+        {
+            StftResult clean = ChartLabAnalysis.CalculatedPagedStftFixture(n, false);
+            StftResult bad = ChartLabAnalysis.CalculatedPagedStftFixture(n, true);
+            int frameCount = n == 256 ? 132 : 16, firstBad = n == 256 ? 127 : 7;
+            fixtures &= clean.FftSize == n && clean.Hop == n / 2 && clean.FrameCount == frameCount
+                && clean.Bins == n / 2 + 1 && clean.Window == WindowKind.Hann && clean.SampleRateHz == 48000
+                && clean.NonFiniteFrames == 0 && bad.NonFiniteFrames == 2;
+            for (int f = 0; f < frameCount; f++)
+                fixtures &= double.IsNaN(bad.Db[f][0]) == (f == firstBad || f == firstBad + 1);
+        }
+        Check(fixtures && Throws(delegate { ChartLabAnalysis.CalculatedPagedStftFixture(512, false); }),
+            "paged synthetic fixtures use advertised product sizes, Hann, sample rate and explicit gap frames");
         var wideSource = StftAnalyzer.Analyze(new double[1024], 48000, WindowKind.Rect, 1024, 512);
         Check(Throws(delegate { ChartLabAnalysis.StftSnapshotPage(wideSource, 0, 1, 0, 130); }),
             "a page wider than 129 source bins is refused even when the bins exist");

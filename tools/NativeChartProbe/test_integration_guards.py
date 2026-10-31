@@ -14,6 +14,11 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (APP + 'Views/NativeChartLabWindow.cs', 'heat256.Click += delegate { loadPage(256, false); };', '', 'paged STFT controls must disclose'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'heat1024.Click += delegate { loadPage(1024, false); };', '', 'paged STFT controls must disclose'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'heat4096.Click += delegate { loadPage(4096, false); };', '', 'paged STFT controls must disclose'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'heatPageGap.Click += delegate { loadPage(256, true); };', '', 'paged STFT controls must disclose'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'other frames and bins are not shown', 'all bins are shown', 'paged STFT controls must disclose'),
     (APP + 'Views/ChartLabAnalysis.cs', 'public static NativeHeatmap StftSnapshotPage(', 'public static NativeHeatmap HiddenPage(', 'paged STFT must stay bounded'),
     (APP + 'Views/ChartLabAnalysis.cs', 'result.FrameCount < 1 || result.FrameCount > 4800', 'result.FrameCount < 1 || result.FrameCount > 8000', 'paged STFT must stay bounded'),
     (APP + 'Views/ChartLabAnalysis.cs', 'double value = result.Db[firstFrame + f][firstBin + k];', 'double value = 0;', 'paged STFT must stay bounded'),

@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using Enf.OcsFFT.App.Views;
 using Enf.OcsFFT.Charting.Native;
+using Enf.OcsFFT.Core.Fft;
 
 internal static partial class Program
 {
@@ -47,5 +48,62 @@ internal static partial class Program
             && ((TextBlock)element).Text.Contains("not an STFT, live input, or measurement"))
             && all.Exists(element => element is TextBlock && !string.IsNullOrEmpty(((TextBlock)element).Text)
             && ((TextBlock)element).Text.Contains("no FFT/STFT or interpolation")), "original made-up cell fixture and its disclaimers are restored");
+        var n256 = FindButton(all, "STFT 256 PAGE"); var n1024 = FindButton(all, "STFT 1024 PAGE");
+        var n4096 = FindButton(all, "STFT 4096 PAGE"); var pageGap = FindButton(all, "STFT page GAP");
+        var fp = FindButton(all, "STFT F prev"); var fn = FindButton(all, "STFT F next");
+        var tp = FindButton(all, "STFT T prev"); var tn = FindButton(all, "STFT T next");
+        Check(n256 != null && n1024 != null && n4096 != null && pageGap != null
+            && fp != null && fn != null && tp != null && tn != null,
+            "explicit 256/1024/4096 paged STFT and time/frequency navigation controls are reachable");
+        if (n256 == null || n1024 == null || n4096 == null || pageGap == null || fp == null || fn == null || tp == null || tn == null) return;
+        Check(!fp.IsEnabled && !fn.IsEnabled && !tp.IsEnabled && !tn.IsEnabled,
+            "page navigation is disabled for non-paged legacy fixtures");
+        n256.FakeClick();
+        Check(heat.Data.Rows == 129 && heat.Data.Columns == 128 && heat.Data.FrequencyEdge(129) == 24000
+            && !fp.IsEnabled && !fn.IsEnabled && !tp.IsEnabled && tn.IsEnabled
+            && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)
+                && ((TextBlock)e).Text.Contains("frames 0–127 of 132") && ((TextBlock)e).Text.Contains("bins 0–128 of 129")
+                && ((TextBlock)e).Text.Contains("other frames and bins are not shown")),
+            "256-point fixture exposes all bins and honestly labels the first 128 of 132 frames");
+        double boundary = heat.Data.TimeEdge(128); tn.FakeClick();
+        Check(heat.Data.Columns == 4 && heat.Data.TimeEdge(0) == boundary && tp.IsEnabled && !tn.IsEnabled
+            && heat.SelectedColumn == -1 && slice.Column == null
+            && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)
+                && ((TextBlock)e).Text.Contains("frames 128–131 of 132")),
+            "time next retains the exact source seam, exposes the tail, and clears old selection");
+        tp.FakeClick();
+        Check(heat.Data.Columns == 128 && !tp.IsEnabled && tn.IsEnabled, "time previous returns to the original first page");
+        n1024.FakeClick();
+        Check(heat.Data.Rows == 129 && heat.Data.Columns == 16 && fn.IsEnabled && !fp.IsEnabled && !tn.IsEnabled
+            && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)
+                && ((TextBlock)e).Text.Contains("bins 0–128 of 513")), "1024-point source begins on its first frequency page");
+        StftResult source1024 = ChartLabAnalysis.CalculatedPagedStftFixture(1024, false);
+        double nextBand = heat.Data.FrequencyEdge(129); fn.FakeClick();
+        Check(heat.Data.Rows == 129 && heat.Data.FrequencyEdge(0) == nextBand && fp.IsEnabled
+            && heat.Data.LevelAt(5, 3) == source1024.Db[3][134]
+            && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)
+                && ((TextBlock)e).Text.Contains("bins 129–257 of 513")), "frequency page boundary is shared and source indices advance");
+        fp.FakeClick(); Check(heat.Data.FrequencyEdge(0) == 0 && !fp.IsEnabled, "frequency previous returns to DC without wrapping");
+        n4096.FakeClick();
+        for (int i = 0; i < 15; i++) fn.FakeClick();
+        Check(heat.Data.Rows == 114 && heat.Data.FrequencyEdge(114) == 24000 && !fn.IsEnabled && fp.IsEnabled
+            && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)
+                && ((TextBlock)e).Text.Contains("bins 1935–2048 of 2049")),
+            "4096-point fixture reaches its exact final Nyquist page without pooling or wraparound");
+        pageGap.FakeClick(); ctx = new DrawingContext(); heat.FakeRender(ctx); plot = PlotRecord(ctx).Rect;
+        x = plot.Left + plot.Width * (127.5 / 128); y = plot.Bottom - plot.Height * (heat.Data.FrequencyEdge(1) * .5 / 24000);
+        heat.FakeDown(Down(x, y)); heat.FakeUp(Up(x, y));
+        Check(heat.SelectedColumn == 127 && slice.Column != null && slice.Column.GapCount == 129,
+            "intentional seam gap remains unknown in the final frame of the first page");
+        tn.FakeClick(); ctx = new DrawingContext(); heat.FakeRender(ctx); plot = PlotRecord(ctx).Rect;
+        x = plot.Left + plot.Width * (0.5 / 4); y = plot.Bottom - plot.Height * (heat.Data.FrequencyEdge(1) * .5 / 24000);
+        heat.FakeDown(Down(x, y)); heat.FakeUp(Up(x, y));
+        Check(heat.SelectedColumn == 0 && slice.Column != null && slice.Column.GapCount == 129
+            && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)
+                && ((TextBlock)e).Text.Contains("UNKNOWN GAP")),
+            "intentional gap remains unknown at the start of the next time page");
+        calc.FakeClick(); Check(!fp.IsEnabled && !fn.IsEnabled && !tp.IsEnabled && !tn.IsEnabled
+            && heat.Data.Rows == 33 && slice.Column == null, "switching to a legacy STFT disables paging and clears stale slice");
+
     }
 }

@@ -199,6 +199,25 @@ namespace Enf.OcsFFT.App.Views
             return StftSnapshot(result);
         }
 
+        /// <summary>Product STFT on a deterministic synthetic chirp for the
+        /// explicit page controls. N=256 has 132 frames to exercise a time
+        /// page boundary; larger sizes use 16 to keep this fixture small.
+        /// An optional invalid sample straddles the 256-point page seam.</summary>
+        public static StftResult CalculatedPagedStftFixture(int size, bool includeGap)
+        {
+            if (size != 256 && size != 1024 && size != 4096) throw new ArgumentOutOfRangeException("size");
+            int hop = size / 2, frames = size == 256 ? 132 : 16;
+            var samples = new double[size + (frames - 1) * hop];
+            double duration = (samples.Length - 1) / SpectrumSampleRate;
+            for (int i = 0; i < samples.Length; i++)
+            {
+                double time = i / SpectrumSampleRate;
+                samples[i] = 0.7 * Math.Sin(2.0 * Math.PI * (3000.0 * time + 4500.0 * time * time / duration));
+            }
+            if (includeGap) samples[(size == 256 ? 128 : frames / 2) * hop + 1] = double.NaN;
+            return StftAnalyzer.Analyze(samples, SpectrumSampleRate, WindowKind.Hann, size, hop);
+        }
+
         /// <summary>Build a bounded index-grid wireframe from one product
         /// STFT. X vertices represent frame-cell starts, Y vertices bin centres
         /// from DC through Nyquist; Z is dB clipped and normalized for display.

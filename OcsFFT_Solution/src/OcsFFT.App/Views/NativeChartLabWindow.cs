@@ -387,11 +387,18 @@ namespace Enf.OcsFFT.App.Views
             var heatCells = Button("STFT cells TEST");
             var heatCalc = Button("STFT Hann CALC");
             var heatGap = Button("STFT gap CALC");
+            var heat256 = Button("STFT 256 PAGE"); var heat1024 = Button("STFT 1024 PAGE");
+            var heat4096 = Button("STFT 4096 PAGE"); var heatPageGap = Button("STFT page GAP");
+            var freqPrev = Button("STFT F prev"); var freqNext = Button("STFT F next");
+            var timePrev = Button("STFT T prev"); var timeNext = Button("STFT T next");
             heatPalette.Click += delegate { heatmap.CyclePalette(); };
             heatRange.Click += delegate { heatmap.CycleRange(); };
             heatFit.Click += delegate { heatmap.FitView(); };
             heatButtons.Children.Add(heatPalette); heatButtons.Children.Add(heatRange); heatButtons.Children.Add(heatFit);
             heatButtons.Children.Add(heatCells); heatButtons.Children.Add(heatCalc); heatButtons.Children.Add(heatGap);
+            heatButtons.Children.Add(heat256); heatButtons.Children.Add(heat1024); heatButtons.Children.Add(heat4096);
+            heatButtons.Children.Add(heatPageGap); heatButtons.Children.Add(freqPrev); heatButtons.Children.Add(freqNext);
+            heatButtons.Children.Add(timePrev); heatButtons.Children.Add(timeNext);
             stftSection.Children.Add(heatButtons); stftSection.Children.Add(heatmap);
             var heatStatus = new TextBlock { Foreground = Solid(0xB6, 0xC4, 0xD4), Margin = new Thickness(0, 6, 0, 0),
                 TextWrapping = TextWrapping.Wrap };
@@ -443,12 +450,60 @@ namespace Enf.OcsFFT.App.Views
                 Foreground = Solid(0xF0, 0xB8, 0x65), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) };
             stftSection.Children.Add(sliceDescription);
             stftSection.Children.Add(sliceFit); stftSection.Children.Add(slice); stftSection.Children.Add(sliceStatus);
-            heatCells.Click += delegate { heatDescription.Text = cellsDescription; sliceDescription.Text = cellsSliceDescription;
+            // The source is deliberately local to this synthetic Lab section.
+            // Pages copy exact cells; changing page clears selection/zoom, and
+            // never changes an acquisition buffer or product analyzer.
+            StftResult pageSource = null; int firstFrame = 0, firstBin = 0; bool pageHasGap = false;
+            Action updatePageButtons = delegate
+            {
+                bool active = pageSource != null;
+                freqPrev.IsEnabled = active && firstBin > 0;
+                freqNext.IsEnabled = active && firstBin + NativeHeatmap.MaxRows < pageSource.Bins;
+                timePrev.IsEnabled = active && firstFrame > 0;
+                timeNext.IsEnabled = active && firstFrame + NativeHeatmap.MaxColumns < pageSource.FrameCount;
+            };
+            Action showPage = delegate
+            {
+                if (pageSource == null) return;
+                int frames = Math.Min(NativeHeatmap.MaxColumns, pageSource.FrameCount - firstFrame);
+                int bins = Math.Min(NativeHeatmap.MaxRows, pageSource.Bins - firstBin);
+                NativeHeatmap map = ChartLabAnalysis.StftSnapshotPage(pageSource, firstFrame, frames, firstBin, bins);
+                heatDescription.Text = "Product STFT on a synthetic chirp · Hann N=" + pageSource.FftSize.ToString(CultureInfo.InvariantCulture)
+                    + " hop=" + pageSource.Hop.ToString(CultureInfo.InvariantCulture) + " · 48 kS/s · frames "
+                    + firstFrame.ToString(CultureInfo.InvariantCulture) + "–" + (firstFrame + frames - 1).ToString(CultureInfo.InvariantCulture)
+                    + " of " + pageSource.FrameCount.ToString(CultureInfo.InvariantCulture) + " · bins "
+                    + firstBin.ToString(CultureInfo.InvariantCulture) + "–" + (firstBin + bins - 1).ToString(CultureInfo.InvariantCulture)
+                    + " of " + pageSource.Bins.ToString(CultureInfo.InvariantCulture)
+                    + " (zero-based). This is one exact page; other frames and bins are not shown. No pooling or interpolation."
+                    + " Not board input or measurement. Bin-centred bands differ from product floor-cell ownership."
+                    + (pageHasGap ? " Intentional sample gap: rose means UNKNOWN." : "");
+                sliceDescription.Text = "Current page only · " + calculatedSliceDescription;
+                heatmap.SetData(map); updatePageButtons();
+            };
+            Action<int, bool> loadPage = delegate(int size, bool gap)
+            {
+                StftResult source = ChartLabAnalysis.CalculatedPagedStftFixture(size, gap);
+                pageSource = source; firstFrame = firstBin = 0; pageHasGap = gap; showPage();
+            };
+            Action leavePages = delegate { pageSource = null; updatePageButtons(); };
+            heat256.Click += delegate { loadPage(256, false); };
+            heat1024.Click += delegate { loadPage(1024, false); };
+            heat4096.Click += delegate { loadPage(4096, false); };
+            heatPageGap.Click += delegate { loadPage(256, true); };
+            freqPrev.Click += delegate { if (pageSource != null && firstBin > 0) { firstBin -= NativeHeatmap.MaxRows; showPage(); } };
+            freqNext.Click += delegate { if (pageSource != null && firstBin + NativeHeatmap.MaxRows < pageSource.Bins) { firstBin += NativeHeatmap.MaxRows; showPage(); } };
+            timePrev.Click += delegate { if (pageSource != null && firstFrame > 0) { firstFrame -= NativeHeatmap.MaxColumns; showPage(); } };
+            timeNext.Click += delegate { if (pageSource != null && firstFrame + NativeHeatmap.MaxColumns < pageSource.FrameCount) { firstFrame += NativeHeatmap.MaxColumns; showPage(); } };
+            freqPrev.ToolTip = freqNext.ToolTip = "Frequency page; at most 129 bins. Selection and view reset when the page changes.";
+            timePrev.ToolTip = timeNext.ToolTip = "Time page; at most 128 frames. Selection and view reset when the page changes.";
+            heatPageGap.ToolTip = "Synthetic N=256 example with an invalid sample across the time-page boundary.";
+            updatePageButtons();
+            heatCells.Click += delegate { leavePages(); heatDescription.Text = cellsDescription; sliceDescription.Text = cellsSliceDescription;
                 heatmap.SetData(ChartLabSamples.HeatmapDemo()); };
             heatCalc.Click += delegate { NativeHeatmap map = ChartLabAnalysis.CalculatedStftFixture(false);
-                heatDescription.Text = calculatedDescription; sliceDescription.Text = calculatedSliceDescription; heatmap.SetData(map); };
+                leavePages(); heatDescription.Text = calculatedDescription; sliceDescription.Text = calculatedSliceDescription; heatmap.SetData(map); };
             heatGap.Click += delegate { NativeHeatmap map = ChartLabAnalysis.CalculatedStftFixture(true);
-                heatDescription.Text = calculatedDescription + " Intentional invalid sample produces unknown frames.";
+                leavePages(); heatDescription.Text = calculatedDescription + " Intentional invalid sample produces unknown frames.";
                 sliceDescription.Text = calculatedSliceDescription; heatmap.SetData(map); };
             heatmap.SetData(ChartLabSamples.HeatmapDemo());
             page.Children.Add(stftSection);
