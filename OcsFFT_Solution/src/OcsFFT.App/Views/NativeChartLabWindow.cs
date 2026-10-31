@@ -44,6 +44,8 @@ namespace Enf.OcsFFT.App.Views
         private readonly Button _spectrumBars;
         private readonly Button _protocolFilter;
         private readonly Button _protocolBands, _protocolBits, _protocolMarkers, _protocolBitGrid, _protocolBitBadges;
+        private readonly Button _cycleFirst, _cyclePrev, _cycleNext;
+        private readonly TextBlock _cycleState;
         private readonly Button _palette;
         private readonly Button _grid;
         private readonly Button _border;
@@ -233,6 +235,15 @@ namespace Enf.OcsFFT.App.Views
             _protocolBitGrid.Click += delegate { _chart.ToggleProtocolBitGrid(); };
             _protocolBitBadges.Click += delegate { _chart.ToggleProtocolBitBadges(); };
             navigation.Children.Add(_protocolBitGrid); navigation.Children.Add(_protocolBitBadges);
+            _cycleFirst = Button("Cycle first"); _cyclePrev = Button("Cycle prev"); _cycleNext = Button("Cycle next");
+            _cycleFirst.ToolTip = _cyclePrev.ToolTip = _cycleNext.ToolTip =
+                "Focus only known explicit encoder cycle spans on visible lanes; hidden filters and gaps are never inferred.";
+            _cycleFirst.Click += delegate { _chart.FocusProtocolCycle(0); };
+            _cyclePrev.Click += delegate { _chart.FocusProtocolCycle(-1); };
+            _cycleNext.Click += delegate { _chart.FocusProtocolCycle(1); };
+            _cycleState = new TextBlock { Text = "ENC cycle: no visible known spans", VerticalAlignment = VerticalAlignment.Center,
+                Foreground = Solid(0xB6, 0xC4, 0xD4), Margin = new Thickness(5, 0, 10, 0) };
+            navigation.Children.Add(_cycleFirst); navigation.Children.Add(_cyclePrev); navigation.Children.Add(_cycleNext); navigation.Children.Add(_cycleState);
             _groupFirst = Button("First group");
             _groupSecond = Button("Second group");
             _groupAll = Button("All series");
@@ -973,6 +984,14 @@ namespace Enf.OcsFFT.App.Views
             _protocolBitGrid.IsEnabled = _protocolBitBadges.IsEnabled = hasBits;
             _protocolBitGrid.Content = "Bit grid: " + (!hasGuides ? "unavailable" : (_chart.ProtocolBitGridVisible ? "ON" : "OFF"));
             _protocolBitBadges.Content = "Bit badges: " + (!hasGuides ? "unavailable" : (_chart.ProtocolBitBadgesVisible ? "ON" : "OFF"));
+            int cycleCount = _chart.ProtocolCycleCount, cyclePosition = _chart.ProtocolCyclePosition;
+            _cycleFirst.IsEnabled = cycleCount > 0;
+            _cyclePrev.IsEnabled = cyclePosition > 0;
+            _cycleNext.IsEnabled = cycleCount > 0 && cyclePosition < cycleCount - 1;
+            _cycleState.Text = cycleCount == 0 ? "ENC cycle: no visible known spans" : "ENC cycle: "
+                + (cyclePosition < 0 ? "—" : (cyclePosition + 1).ToString(CultureInfo.InvariantCulture))
+                + "/" + cycleCount.ToString(CultureInfo.InvariantCulture)
+                + (cyclePosition < 0 ? " · explicit preview" : " · " + _chart.ProtocolCycleLabel + " · last focus, preview only");
             _analogMode.Content = "Analog: " + (_chart.AnalogRenderMode == NativeAnalogRenderMode.Line ? "LINE"
                 : (_chart.AnalogRenderMode == NativeAnalogRenderMode.Points ? "POINTS" : "LINE + POINTS"));
             _palette.Content = "Palette: " + _chart.PaletteName;

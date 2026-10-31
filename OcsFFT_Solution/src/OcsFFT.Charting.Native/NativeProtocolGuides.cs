@@ -1,5 +1,6 @@
 ﻿// Explicit lane-local protocol display metadata; no encoding or decoding.
 using System;
+using System.Collections.Generic;
 
 namespace Enf.OcsFFT.Charting.Native
 {
@@ -51,6 +52,7 @@ namespace Enf.OcsFFT.Charting.Native
         public const int MaxGuides = 128;
         private readonly NativeProtocolGuide[] _items;
         private readonly bool[] _known;
+        private readonly int[] _cycleOrder;
         public NativeChartDocument Document { get; private set; }
         public int Count { get { return _items.Length; } }
         public int Suppressed { get; private set; }
@@ -72,7 +74,79 @@ namespace Enf.OcsFFT.Charting.Native
                 known[i] = Covered(document.SeriesAt(item.Lane).Trace, item.Start, item.End, item.Shape == NativeProtocolShape.Marker);
                 if (!known[i]) suppressed++;
             }
-            Document = document; _items = copy; _known = known; Suppressed = suppressed;
+            var cycles = new List<int>();
+            for (int i = 0; i < copy.Length; i++)
+                if (known[i] && copy[i].Shape == NativeProtocolShape.Cycle) cycles.Add(i);
+            // Explicit chronological order, with stable deterministic ties.
+            cycles.Sort(delegate(int a, int b)
+            {
+                int order = copy[a].Start.CompareTo(copy[b].Start);
+                if (order == 0) order = copy[a].End.CompareTo(copy[b].End);
+                if (order == 0) order = copy[a].Lane.CompareTo(copy[b].Lane);
+                return order == 0 ? a.CompareTo(b) : order;
+            });
+            Document = document; _items = copy; _known = known; _cycleOrder = cycles.ToArray(); Suppressed = suppressed;
+        }
+
+        private bool ValidCycleFilter(NativeProtocolSource source, int laneMask)
+        {
+            return (source == NativeProtocolSource.Encoder || source == NativeProtocolSource.Decoder)
+                && laneMask >= 0 && (laneMask & ~Document.FullMask) == 0;
+        }
+        private bool MatchesCycle(int index, NativeProtocolSource source, int laneMask)
+        { return _items[index].Source == source && (laneMask & (1 << _items[index].Lane)) != 0; }
+
+        /// <summary>Only explicit cycles with known coverage and allowed source
+        /// and lanes are navigable. No membership or cycle boundaries are inferred.</summary>
+        public int KnownCycleCount(NativeProtocolSource source, int laneMask)
+        {
+            if (!ValidCycleFilter(source, laneMask)) return 0;
+            int count = 0;
+            foreach (int index in _cycleOrder) if (MatchesCycle(index, source, laneMask)) count++;
+            return count;
+        }
+        public bool TryCycleIndex(NativeProtocolSource source, int laneMask, int rank, out int index)
+        {
+            index = -1;
+            if (rank < 0 || !ValidCycleFilter(source, laneMask)) return false;
+            foreach (int candidate in _cycleOrder)
+                if (MatchesCycle(candidate, source, laneMask))
+                {
+                    if (rank == 0) { index = candidate; return true; }
+                    rank--;
+                }
+            return false;
+        }
+        public int CycleRank(NativeProtocolSource source, int laneMask, int index)
+        {
+            if (!ValidCycleFilter(source, laneMask)) return -1;
+            int rank = 0;
+            foreach (int candidate in _cycleOrder)
+                if (MatchesCycle(candidate, source, laneMask))
+                {
+                    if (candidate == index) return rank;
+                    rank++;
+                }
+            return -1;
+        }
+
+        /// <summary>Create a bounded X-only view around an explicit known
+        /// cycle with 12% padding. Y remains unchanged; refusal is atomic.</summary>
+        public bool TryCycleView(int index, NativeViewport current, out NativeViewport result)
+        {
+            result = current;
+            if (!current.IsValid || index < 0 || index >= _items.Length || !_known[index]
+                || _items[index].Shape != NativeProtocolShape.Cycle) return false;
+            NativeProtocolGuide item = _items[index]; NativeViewport fit = Document.Fit;
+            double span = item.End - item.Start;
+            double width = Math.Min(fit.XSpan, Math.Max(span * 1.24, Math.Max(NativeTrace.MinimumSpan, fit.XSpan / 10000.0)));
+            double centre = item.Start + span * 0.5;
+            double min = Math.Max(fit.XMin, Math.Min(fit.XMax - width, centre - width * 0.5));
+            double max = Math.Min(fit.XMax, min + width);
+            min = Math.Max(fit.XMin, max - width);
+            NativeViewport view;
+            if (min > item.Start || max < item.End || !NativeViewport.TryCreate(min, max, current.YMin, current.YMax, out view)) return false;
+            result = view; return true;
         }
         private static bool SegmentKnown(NativeTrace trace, int left)
         {

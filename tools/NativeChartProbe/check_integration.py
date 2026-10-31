@@ -182,6 +182,13 @@ def check(overlay=None, bom_overlay=None):
          and 'bool showEdge = !bit || _protocolBitGrid;' in protocol_surface
          and '_protocolBitGrid.IsEnabled = _protocolBitBadges.IsEnabled = hasBits;' in lab,
          'protocol bit grid and badges must remain independent under the master bit filter')
+    want('_cycleFirst.Click += delegate { _chart.FocusProtocolCycle(0); };' in lab
+         and '_cyclePrev.Click += delegate { _chart.FocusProtocolCycle(-1); };' in lab
+         and '_cycleNext.Click += delegate { _chart.FocusProtocolCycle(1); };' in lab
+         and 'if (known[i] && copy[i].Shape == NativeProtocolShape.Cycle) cycles.Add(i);' in protocol
+         and 'return _items[index].Source == source && (laneMask & (1 << _items[index].Lane)) != 0;' in protocol
+         and '!_protocolGuides.TryCycleView(index, _view, out view)' in protocol_surface,
+         'encoder cycle navigation must use only explicit visible known spans')
     want('heatCalc.Click += delegate { NativeHeatmap map = ChartLabAnalysis.CalculatedStftFixture(false);' in lab
          and 'heatGap.Click += delegate { NativeHeatmap map = ChartLabAnalysis.CalculatedStftFixture(true);' in lab
          and 'Bin-centred bands clipped at Nyquist differ from product floor-cell ownership' in lab,

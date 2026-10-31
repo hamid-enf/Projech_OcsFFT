@@ -30,13 +30,64 @@ internal static partial class Program
             && all.Exists(element => element is TextBlock && !string.IsNullOrEmpty(((TextBlock)element).Text)
             && ((TextBlock)element).Text.Contains("not hardware output") && ((TextBlock)element).Text.Contains("bit group is unspecified")),
             "preview source, UART settings and unspecified bit group are explicit");
+        var cycleFirst = FindButton(all, "Cycle first"); var cyclePrev = FindButton(all, "Cycle prev");
+        var cycleNext = FindButton(all, "Cycle next");
+        var cycleState = all.Find(element => element is TextBlock && !string.IsNullOrEmpty(((TextBlock)element).Text)
+            && ((TextBlock)element).Text.Contains("ENC cycle:")) as TextBlock;
+        Check(cycleFirst != null && cyclePrev != null && cycleNext != null && cycleState != null
+            && cycleFirst.IsEnabled && !cyclePrev.IsEnabled && cycleNext.IsEnabled,
+            "known encoder cycle navigation is available on the UART snapshot");
+        if (cycleFirst == null || cyclePrev == null || cycleNext == null || cycleState == null) return;
+        var plan = ChartLabProtocol.UartFixture(false); double rate = plan.Clock.Fout;
+        var full = chart.Viewport; int count = chart.ProtocolGuideCount;
+        cycleFirst.FakeClick(); var view = chart.Viewport;
+        Check(cycleState.Text.Contains("1/2") && cycleState.Text.Contains("B0 0x45 'E'")
+            && view.XMin <= plan.CycleSpans[0].StartTick / rate && view.XMax >= plan.CycleSpans[0].EndTick / rate
+            && view.XSpan < full.XSpan && !cyclePrev.IsEnabled && cycleNext.IsEnabled && chart.ProtocolGuideCount == count,
+            "first cycle focuses its exact supplied UART byte span without changing metadata");
+        cycleNext.FakeClick(); view = chart.Viewport;
+        Check(cycleState.Text.Contains("2/2") && cycleState.Text.Contains("B1 0xA5")
+            && view.XMin <= plan.CycleSpans[1].StartTick / rate && view.XMax >= plan.CycleSpans[1].EndTick / rate
+            && cyclePrev.IsEnabled && !cycleNext.IsEnabled,
+            "next focuses the second exact UART byte and stops at the end");
+        var lastView = chart.Viewport;
+        Check(!chart.FocusProtocolCycle(1) && chart.Viewport.XMin == lastView.XMin
+            && chart.Viewport.XMax == lastView.XMax && cycleState.Text.Contains("2/2"),
+            "next at the last cycle refuses without wrapping or moving the view");
+        cycleFirst.FakeClick();
+        Check(cycleState.Text.Contains("1/2"), "first jumps from the second cycle back to the first");
+        cycleNext.FakeClick();
+        cyclePrev.FakeClick();
+        Check(cycleState.Text.Contains("1/2") && cycleNext.IsEnabled,
+            "previous returns to the first cycle without wrapping");
+        chart.SetVisibleMask(0);
+        Check(!cycleFirst.IsEnabled && !cyclePrev.IsEnabled && !cycleNext.IsEnabled
+            && cycleState.Text.Contains("no visible known"), "hidden lanes cannot be navigated as visible cycles");
+        chart.SetVisibleMask(1);
+        var cycleBands = FindButton(all, "Protocol bands: ON");
+        if (cycleBands != null) cycleBands.FakeClick();
+        Check(cycleBands != null && !cycleFirst.IsEnabled && cycleState.Text.Contains("no visible known"),
+            "hidden band filter disables cycle focus without changing the trace");
+        if (cycleBands == null) return;
+        cycleBands.FakeClick();
+        Check(cycleFirst.IsEnabled && cycleState.Text.Contains("1/2"),
+            "restoring the band filter retains the last explicit focus identity");
         var filter = FindButton(all, "Protocol: ALL");
         Check(filter != null && filter.IsEnabled, "protocol source filter remains available");
+        if (filter != null)
+        {
+            filter.FakeClick(); filter.FakeClick();
+            Check(!cycleFirst.IsEnabled && cycleState.Text.Contains("no visible known"),
+                "decoder-only filter never focuses hidden encoder cycles");
+            filter.FakeClick(); filter.FakeClick();
+        }
         parity.FakeClick(); ctx = Render(chart);
         Check(chart.ProtocolGuideCount == 25 && ctx.Texts.Contains("P=1") && ctx.Texts.Contains("P=0")
             && all.Exists(element => element is TextBlock && !string.IsNullOrEmpty(((TextBlock)element).Text)
             && ((TextBlock)element).Text.Contains("8E1")), "parity option recompiles and displays both parity bit values");
         FindButton(all, "Analog clean").FakeClick();
         Check(chart.ProtocolGuideCount == 0 && chart.ProtocolMask == 0, "switching away clears encoder preview metadata");
+        Check(!cycleFirst.IsEnabled && !cyclePrev.IsEnabled && !cycleNext.IsEnabled
+            && cycleState.Text.Contains("no visible known"), "cycle navigation clears on a different snapshot");
     }
 }

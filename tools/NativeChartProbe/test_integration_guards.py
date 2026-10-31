@@ -14,6 +14,12 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (APP + 'Views/NativeChartLabWindow.cs', '_cycleFirst.Click += delegate { _chart.FocusProtocolCycle(0); };', '', 'encoder cycle navigation must use only explicit'),
+    (APP + 'Views/NativeChartLabWindow.cs', '_cyclePrev.Click += delegate { _chart.FocusProtocolCycle(-1); };', '', 'encoder cycle navigation must use only explicit'),
+    (APP + 'Views/NativeChartLabWindow.cs', '_cycleNext.Click += delegate { _chart.FocusProtocolCycle(1); };', '', 'encoder cycle navigation must use only explicit'),
+    (NATIVE + 'NativeProtocolGuides.cs', 'if (known[i] && copy[i].Shape == NativeProtocolShape.Cycle) cycles.Add(i);', 'if (copy[i].Shape == NativeProtocolShape.Cycle) cycles.Add(i);', 'encoder cycle navigation must use only explicit'),
+    (NATIVE + 'NativeProtocolGuides.cs', 'return _items[index].Source == source && (laneMask & (1 << _items[index].Lane)) != 0;', 'return _items[index].Source == source;', 'encoder cycle navigation must use only explicit'),
+    (NATIVE + 'NativeChartSurface.cs', '!_protocolGuides.TryCycleView(index, _view, out view)', 'false', 'encoder cycle navigation must use only explicit'),
     (APP + 'Views/NativeChartLabWindow.cs', '_protocolBitGrid.Click += delegate { _chart.ToggleProtocolBitGrid(); };', '', 'protocol bit grid and badges must remain independent'),
     (APP + 'Views/NativeChartLabWindow.cs', '_protocolBitBadges.Click += delegate { _chart.ToggleProtocolBitBadges(); };', '', 'protocol bit grid and badges must remain independent'),
     (NATIVE + 'NativeChartSurface.cs', 'bool showBand = !bit || _protocolBitBadges;', 'bool showBand = true;', 'protocol bit grid and badges must remain independent'),
