@@ -1,4 +1,4 @@
-# Chart Lab — ماتریس قابلیت‌ها، gesture و نمایش، `R282.336`
+# Chart Lab — ماتریس قابلیت‌ها، gesture و نمایش، `R282.341`
 
 ## جایگاه و منبع
 
@@ -6,7 +6,11 @@
 
 منابع خوانده‌شده: `OcsFFT.App/Views/{OscilloscopeWindow,SignalLabWindow,ArbWaveEditorWindow,DigitalScopeWindow,PatternOutWindow,LogicAnalyzerWindow}.xaml{,.cs}`، کنترل‌های `OcsFFT.Charting/Views/{SimpleLineChart,DigitalLaneChart,ZoomToolbar}.xaml{,.cs}` و `OcsFFT.Charting.Native`. `DigitalScopeWindow` همان پنجرهٔ Digital Output با پیش‌نمایش PWM است؛ `PatternOutWindow` خروجی جدول/الگو را نیز پوشش می‌دهد. شمارهٔ خطوط ممکن است در آینده تغییر کند؛ نام کلاس، کنترل و handler معیار جست‌وجو است.
 
-## به‌روزرسانی `R282.336` — وضعیت فعلی
+## به‌روزرسانی `R282.337` تا `R282.341` — وضعیت فعلی
+
+پس از «اکی، ادامه کار چارت» پنج راند XY مصنوعی ساخته شد: زوج‌های محدود با gap و seam، انتخاب نمونهٔ اصلی، density شمارشی، حداکثر پنج frame صریح با shade ثابت و equal-DIP با letterbox. این قابلیت‌ها مربوط به **Lab مصنوعی** هستند، نه اتصال `XyChart` تولیدی Signal Lab یا Oscilloscope، نه sync، measurement، persistence زمان‌مند یا heatmap فیزیکی. انتخاب/density فقط frame آخر را به‌کار می‌برند. شرح دقیق، آزمون و کارهای باقی‌مانده در [`CHART_LAB_XY_2026-10-31.md`](CHART_LAB_XY_2026-10-31.md) و کارت فعلی در [`MANUAL_TESTS.md`](MANUAL_TESTS.md) است. جدول تاریخی زیر با این به‌روزرسانی و سپس `R282.336` خوانده شود.
+
+## به‌روزرسانی `R282.336` — تاریخی
 
 کاربر کارت `R282.335` را به‌طور کلی موفق گفت؛ لاگ جزئی، برد، measurement یا benchmark ارائه نشد. محور زمان با واحد span-aware و fallback دقیق، Y راست/چپ با gutter، LINE/POINTS/LINE + POINTS، annotation نمونهٔ مستقل و پالت/شبکه/border اکنون در LAB مصنوعی وجود دارند. **PHOSPHOR فقط رنگ و ضخامت یک stroke است، نه persistence/decay**؛ نقطهٔ نمونهٔ واقعی فقط در حالت نقطه یا DETAIL محدود dense نمایش داده می‌شود. مدل annotation هنوز trigger/decoder/measurement یا ویرایش واقعی نیست. شرح، تست‌های این نسخه و کارهای باقی‌مانده در [`CHART_LAB_DISPLAY_2026-10-31.md`](CHART_LAB_DISPLAY_2026-10-31.md) است. جدول و گزارش تفصیلی پایین snapshot تاریخی `R282.335` هستند و باید با این به‌روزرسانی خوانده شوند.
 

@@ -13,7 +13,7 @@
 ## روش کار مؤثر، نه یک آزمون جادویی
 
 - تغییر کوچک را از قرارداد و سورس واقعی شروع کن؛ مسیر فایل، اتصال XAML/handler، قرارداد ورودی، وضعیت و مالکیت بافر و اثر جانبی روی داده را بررسی کن. موارد ناشناخته را فرض نکن. برای هر کد واقعی، آزمون boundary/خطا و یک مرجع مستقل بنویس؛ آزمایش happy path به‌تنهایی کافی نیست.
-- **type-check واقعی پیش از تحویل:** `tools/net472_compile_probe.py` چهار target غیر-WPF را با Roslyn و referenceهای Framework کامپایل می‌کند. برای چارت جدید `tools/NativeChartProbe/compile_wpf.py` علاوه بر آن فایل‌های فهرست‌شدهٔ موتور WPF (اکنون ۱۴ فایل)، دو فایل پنجره و `BuildInfo` را مستقیماً با metadata واقعی `PresentationFramework`, `PresentationCore`, `WindowsBase` type-check می‌کند. به‌خاطر نبود MSBuild/Windows در این محیط، نه XAML build کامل و نه اجرای WPF ادعا نمی‌شود. `docs/NET472_COMPILE_PROBE.md` محدودیت probe عمومی را شرح می‌دهد.
+- **type-check واقعی پیش از تحویل:** `tools/net472_compile_probe.py` چهار target غیر-WPF را با Roslyn و referenceهای Framework کامپایل می‌کند. برای چارت جدید `tools/NativeChartProbe/compile_wpf.py` علاوه بر آن فایل‌های فهرست‌شدهٔ موتور WPF (اکنون ۱۵ فایل)، دو فایل پنجره و `BuildInfo` را مستقیماً با metadata واقعی `PresentationFramework`, `PresentationCore`, `WindowsBase` type-check می‌کند. به‌خاطر نبود MSBuild/Windows در این محیط، نه XAML build کامل و نه اجرای WPF ادعا نمی‌شود. `docs/NET472_COMPILE_PROBE.md` محدودیت probe عمومی را شرح می‌دهد.
 - **رفتار واقعی با fixture مصنوعی:** probe منطق، سورس تولیدی را مستقیم کامپایل می‌کند؛ تست clipping از الگوریتم مرجع متفاوت استفاده می‌کند. برای event/UI، کد پنجرهٔ واقعی با اشیای WPF ساختگی اجرا شده تا wiring، وضعیت و دکمه‌ها بررسی شوند، نه اینکه رندر WPF واقعی شبیه‌سازی‌شده تلقی شود.
 - **آزمون کیفیت آزمون:** `mutation_probe.py` نسخه‌های معیوبِ موقتی می‌سازد، الزام می‌کند هر کدام کامپایل شوند و سپس assertion نام‌دار آنها را رد کند. guardهای ساختاری mutation جدا دارند. تستی که فقط موفق می‌شود اما تغییر خراب را نمی‌گیرد کافی نیست. جهش نامعتبر یا کامپایل‌نشده نباید «شناسایی رفتاری» حساب شود.
 - **ابزارهای محافظ:** `python3 tools/static_checks.py` کل suite را اجرا می‌کند؛ `--help` نیز کل suite را اجرا می‌کند. `python3 tools/verify_checkout.py` فقط markerهای checkout را چک می‌کند، نه build. `tools/NativeChartProbe/check_integration.py` و `test_integration_guards.py` مرز چارت موازی، ترتیب/نشان LAB و حفظ SciChart را بررسی می‌کنند. برای suite کامل، snapshot کد/اسناد را در طول اجرا تغییر نده و چند اجرای سنگین هم‌زمان راه نینداز.
@@ -209,3 +209,12 @@ sha256sum "$HOME/sessionwork/chart-manifest-before.json"
 # بعد از suite فرمان Python را با chart-manifest-after.json تکرار کن:
 cmp "$HOME/sessionwork/chart-manifest-before.json" "$HOME/sessionwork/chart-manifest-after.json"
 ```
+
+
+## ادامهٔ XY آزمایشی — `R282.337` تا `R282.341`
+
+دستورهای بخش Linux بالا `NativeXy.cs` و تمام آزمون‌های XY مرتبط را با سورس تولیدی کامپایل می‌کنند؛ runner و mutation، فهرست صریح فایل‌ها دارند، پس با افزودن فایل آزمون هر دو فهرست را نیز بررسی کن. `mutation_probe.py --contains 'xy aspect'` فقط ۱۰ جهش scale را اجرا می‌کند؛ حذف فیلتر **همهٔ ۱۹۵** مورد را می‌سنجد. هر mutant باید compile شود و assertion نام‌دار آن را بگیرد. محافظ ساختاری `test_integration_guards.py` در این snapshot **110/110** و integration PASS بود؛ اینها رفتار یا WPF واقعی نیستند.
+
+نتیجهٔ نهایی مجموعه: pure **194/0**، fake-WPF **250/0**، oracleهای مستقل XY ‏**10000 clipping / 5000 انتخاب / 500 شبکهٔ density / 500 view و 2500 projection / 20000 layout، همگی صفر mismatch**؛ mutation کامل **195/195** با SHA256 لاگ `6e687d65f4aa9dd5a3c14611d02fbbdfb8358f64d2eb378e8fe45158d6c05bff`. WPF metadata ثالث type-check و چهار target غیر-WPF **310/15/4/1** type-check شدند؛ census **6/6** و verify checkout PASS. اینها build/اجرای واقعی Windows/WPF یا آزمون برد نیستند.
+
+static جامع روی snapshot ثابت کد و اسناد **پیش از ثبت نتیجه** با exit صفر **532/532** و هیچ FAIL اجرا شد؛ fingerprint پیش/پس برای **2347 مسیر** یکسان بود. SHA256 manifest `24cf62e19f22f43c70465c9ac8929baffc91a47c66908adcd17adbe8dd0e8dfc` و SHA256 لاگ `34cfb2166cdc7d592a19a7bd0cfbea164a0935a8a6d6b26e51b48d219f3b6abc`. پس از آن فقط اسناد این مجموعه به‌روز شدند؛ مستندات و کارت [`CHART_LAB_XY_2026-10-31.md`](CHART_LAB_XY_2026-10-31.md)، [`MANUAL_TESTS.md`](MANUAL_TESTS.md).
