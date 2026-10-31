@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using Enf.OcsFFT.Charting.Native;
 using Enf.OcsFFT.Core.Signals;
+using Enf.OcsFFT.Core.Signals.Decoders;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -15,6 +16,18 @@ namespace Enf.OcsFFT.App.Views
         {
             Document = document;
             Guides = new NativeProtocolGuides(document, guides);
+        }
+    }
+
+    public sealed class LabUartComparison
+    {
+        public LabProtocolSnapshot Snapshot { get; private set; }
+        public string DecoderSummary { get; private set; }
+        internal DecoderResult Result { get; private set; }
+        internal LogicCapture SimulatedCapture { get; private set; }
+        internal LabUartComparison(LabProtocolSnapshot snapshot, DecoderResult result, LogicCapture capture, string summary)
+        {
+            Snapshot = snapshot; Result = result; SimulatedCapture = capture; DecoderSummary = summary;
         }
     }
 
@@ -91,6 +104,80 @@ namespace Enf.OcsFFT.App.Views
                     bit.StartTick / rate, bit.EndTick / rate, label, 0));
             }
             return new LabProtocolSnapshot(document, guides.ToArray());
+        }
+
+        /// <summary>Compare a product UART plan with the real decoder over
+        /// an eight-times oversampled simulation of that preview. Optional
+        /// parity corruption and a seam are deliberate test fixtures, not
+        /// hardware data. Decoder coordinates and labels are copied verbatim;
+        /// the parity-error marker is derived from its row at that row's start.</summary>
+        public static LabUartComparison UartComparison(bool corruptParity, bool insertSeam)
+        {
+            CompiledProtocolPlan plan = UartFixture(true);
+            LabProtocolSnapshot encoder = EncoderSnapshot(plan);
+            const int oversample = 8;
+            if (plan.PreviewWords.Length > (NativeTrace.MaxSamples - 1) / oversample)
+                throw new ArgumentException("Preview too long for simulated decode.");
+            var words = new uint[plan.PreviewWords.Length * oversample];
+            for (int i = 0; i < words.Length; i++) words[i] = plan.PreviewWords[i / oversample];
+            if (corruptParity)
+            {
+                ProtocolBitCell parity = plan.BitCells.Find(delegate(ProtocolBitCell bit) { return bit.Tag == "P"; });
+                if (parity == null) throw new InvalidOperationException("Fixture has no parity cell.");
+                for (int i = parity.StartTick * oversample; i < parity.EndTick * oversample; i++) words[i] ^= 1u;
+            }
+            var capture = new LogicCapture(words, plan.Clock.Fout * oversample, 1);
+            if (insertSeam) capture.SegmentStarts = new[] { plan.BitCells[5].StartTick * oversample + oversample / 2 };
+            var config = new DecoderConfig();
+            config.MapPin(UartDecoder.RxPin, 0);
+            config.SetOption(UartDecoder.BaudOption, ((long)Math.Round(plan.ActualBitRateHz)).ToString(CultureInfo.InvariantCulture));
+            config.SetOption(UartDecoder.ParityOption, "even");
+            DecoderResult decoded = new UartDecoder().Decode(capture, config);
+
+            var times = new double[words.Length + 1]; var levels = new double[words.Length + 1];
+            var breaks = new bool[words.Length + 1];
+            for (int i = 0; i < words.Length; i++)
+            {
+                times[i] = i / capture.SampleRateHz;
+                levels[i] = (words[i] & 1u) != 0u ? 1.0 : 0.0;
+            }
+            times[words.Length] = words.Length / capture.SampleRateHz;
+            levels[words.Length] = levels[words.Length - 1];
+            foreach (int seam in LogicFilter.BuildSeamIndexArray(capture.SampleCount, capture.SegmentLength,
+                capture.SegmentOffset, capture.SegmentStarts)) breaks[seam] = true;
+            var rx = new NativeTrace(times, levels, breaks, NativeTraceMode.DigitalStep);
+            var document = new NativeChartDocument(NativeChartLayout.DigitalLanes, new[] {
+                new NativeChartSeries("ENC preview", encoder.Document.SeriesAt(0).Trace),
+                new NativeChartSeries("RX sim", rx) }, -0.2, 1.2);
+            var guides = new List<NativeProtocolGuide>();
+            for (int i = 0; i < encoder.Guides.Count; i++) guides.Add(encoder.Guides.At(i));
+            foreach (DecoderAnnotation a in decoded.Annotations)
+                AddDecoderGuide(guides, a, NativeProtocolShape.Cycle, 0);
+            foreach (DecoderAnnotation a in decoded.BitAnnotations)
+                AddDecoderGuide(guides, a, NativeProtocolShape.Bit, 1);
+            var summaries = new List<string>();
+            if (!string.IsNullOrEmpty(decoded.Error)) summaries.Add("Decoder error: " + decoded.Error);
+            foreach (DecoderRow row in decoded.Rows)
+            {
+                summaries.Add(row.Text);
+                if (row.Text.IndexOf("parity error", StringComparison.OrdinalIgnoreCase) >= 0)
+                    guides.Add(new NativeProtocolGuide(NativeProtocolSource.Decoder, NativeProtocolShape.Marker, 1,
+                        row.StartSeconds, row.StartSeconds, "PARITY ERR", 0));
+            }
+            if (decoded.Rows.Count == 0 && string.IsNullOrEmpty(decoded.Error)) summaries.Add("No decoded rows.");
+            foreach (string warning in decoded.Warnings) summaries.Add(warning);
+            if (guides.Count > NativeProtocolGuides.MaxGuides) throw new ArgumentException("Decoder guide budget exceeded.");
+            return new LabUartComparison(new LabProtocolSnapshot(document, guides.ToArray()), decoded, capture,
+                string.Join(" · ", summaries.ToArray()));
+        }
+
+        private static void AddDecoderGuide(List<NativeProtocolGuide> guides, DecoderAnnotation a,
+            NativeProtocolShape shape, int expectedTrack)
+        {
+            if (a == null || a.Lane != 0 || a.Track != expectedTrack)
+                throw new ArgumentException("Unexpected decoder lane or track.");
+            guides.Add(new NativeProtocolGuide(NativeProtocolSource.Decoder, shape, 1,
+                a.StartSeconds, a.EndSeconds, a.Label, 0));
         }
 
         private static bool ValidTicks(int start, int end, int length)

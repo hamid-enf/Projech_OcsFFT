@@ -125,6 +125,16 @@ def check(overlay=None, bom_overlay=None):
          and 'conservatively masked gap buckets (display only; no peak hold)' in lab,
          'spectrum bars must be display-only and disclose masked gaps')
     adapter = read(BASE + 'src/OcsFFT.App/Views/ChartLabProtocol.cs')
+    want('decode.Click += delegate { LoadUartComparison(false, false); };' in lab
+         and 'decodeError.Click += delegate { LoadUartComparison(true, false); };' in lab
+         and 'decodeGap.Click += delegate { LoadUartComparison(false, true); };' in lab
+         and 'no device capture or output' in lab and 'derived from the decoder row' in lab,
+         'UART decoder comparison must disclose simulated input and derived marker')
+    want('new UartDecoder().Decode(capture, config)' in adapter
+         and 'a.StartSeconds, a.EndSeconds, a.Label, 0' in adapter
+         and 'LogicFilter.BuildSeamIndexArray(capture.SampleCount' in adapter
+         and 'foreach (string warning in decoded.Warnings) summaries.Add(warning);' in adapter,
+         'UART decoder comparison must preserve source annotations, seams and warnings')
     want('uart.Click += delegate { LoadUartEncoder(false); };' in lab
          and 'uartParity.Click += delegate { LoadUartEncoder(true); };' in lab
          and 'no device output' in lab and 'bit group is unspecified' in lab,

@@ -419,6 +419,7 @@ internal static partial class Program
         ComputedSpectrumUiTests();
         ComputedStftUiTests();
         EncoderPreviewUiTests();
+        DecoderComparisonUiTests();
         MeshUiTests();
         MeshGestureUiTests();
         SpectrumBarUiTests();

@@ -14,6 +14,11 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (APP + 'Views/NativeChartLabWindow.cs', 'decode.Click += delegate { LoadUartComparison(false, false); };', '', 'UART decoder comparison must disclose'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'decodeError.Click += delegate { LoadUartComparison(true, false); };', '', 'UART decoder comparison must disclose'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'decodeGap.Click += delegate { LoadUartComparison(false, true); };', '', 'UART decoder comparison must disclose'),
+    (APP + 'Views/ChartLabProtocol.cs', 'new UartDecoder().Decode(capture, config)', 'null', 'UART decoder comparison must preserve'),
+    (APP + 'Views/ChartLabProtocol.cs', 'foreach (string warning in decoded.Warnings) summaries.Add(warning);', '', 'UART decoder comparison must preserve'),
     (APP + 'Views/NativeChartLabWindow.cs', 'uart.Click += delegate { LoadUartEncoder(false); };', '', 'UART preview must disclose'),
     (APP + 'Views/NativeChartLabWindow.cs', 'uartParity.Click += delegate { LoadUartEncoder(true); };', '', 'UART preview must disclose'),
     (APP + 'Views/NativeChartLabWindow.cs', 'bit group is unspecified', 'bits grouped by span', 'UART preview must disclose'),

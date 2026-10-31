@@ -123,6 +123,9 @@ namespace Enf.OcsFFT.App.Views
             var protocol = Button("Protocol TEST");
             var uart = Button("UART ENC TEST");
             var uartParity = Button("UART parity TEST");
+            var decode = Button("UART DEC TEST");
+            var decodeError = Button("UART DEC parity ERR");
+            var decodeGap = Button("UART DEC gap TEST");
             var digital = Button("Digital clean");
             var digitalGap = Button("Digital + gaps");
             var pair = Button("Analog A+B");
@@ -143,6 +146,9 @@ namespace Enf.OcsFFT.App.Views
             protocol.Click += delegate { LoadProtocol(); };
             uart.Click += delegate { LoadUartEncoder(false); };
             uartParity.Click += delegate { LoadUartEncoder(true); };
+            decode.Click += delegate { LoadUartComparison(false, false); };
+            decodeError.Click += delegate { LoadUartComparison(true, false); };
+            decodeGap.Click += delegate { LoadUartComparison(false, true); };
             digital.Click += delegate { LoadDigital(false); };
             digitalGap.Click += delegate { LoadDigital(true); };
             pair.Click += delegate { LoadPair(); };
@@ -166,6 +172,9 @@ namespace Enf.OcsFFT.App.Views
             datasets.Children.Add(protocol);
             datasets.Children.Add(uart);
             datasets.Children.Add(uartParity);
+            datasets.Children.Add(decode);
+            datasets.Children.Add(decodeError);
+            datasets.Children.Add(decodeGap);
             datasets.Children.Add(digital);
             datasets.Children.Add(digitalGap);
             datasets.Children.Add(pair);
@@ -566,6 +575,22 @@ namespace Enf.OcsFFT.App.Views
             _sampleCount = snapshot.Document.SeriesAt(0).Trace.Count;
             SetLegend("● ENC", Solid(0xEC, 0xB0, 0x5D), "", null,
                 "One synthetic encoder preview pass, not hardware output. Bit times are explicit; bit group is unspecified.");
+            ConfigureGroups(false, false);
+            _chart.SetDocument(snapshot.Document);
+            _chart.SetProtocolGuides(snapshot.Guides);
+        }
+
+        private void LoadUartComparison(bool corruptParity, bool insertSeam)
+        {
+            LabUartComparison comparison = ChartLabProtocol.UartComparison(corruptParity, insertSeam);
+            LabProtocolSnapshot snapshot = comparison.Snapshot;
+            _sampleName = "UART DEC TEST: product decoder on 8× simulated preview, 8E1 · "
+                + (corruptParity ? "intentional parity error" : (insertSeam ? "intentional seam" : "clean"))
+                + " · no device capture or output";
+            _sampleCount = snapshot.Document.SeriesAt(0).Trace.Count + snapshot.Document.SeriesAt(1).Trace.Count;
+            SetLegend("● ENC preview", Solid(0xEC, 0xB0, 0x5D), "● RX sim", Solid(0x7C, 0xC9, 0xED),
+                "Decoder rows/warnings: " + comparison.DecoderSummary
+                + " Marker at a parity-error row start is derived from the decoder row; no bit group inferred.");
             ConfigureGroups(false, false);
             _chart.SetDocument(snapshot.Document);
             _chart.SetProtocolGuides(snapshot.Guides);
