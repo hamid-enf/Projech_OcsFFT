@@ -56,6 +56,7 @@ namespace Enf.OcsFFT.Charting.Native
         private NativeProtocolDetails _protocolDetails = NativeProtocolDetails.All;
         private bool _protocolBitGrid = true, _protocolBitBadges = true;
         private int _protocolCycleGuideIndex = -1;
+        private int _protocolMarkerGuideIndex = -1;
         private NativeSpectrumBars _spectrumBars;
         private double _spectrumBarsMin, _spectrumBarsMax;
         private NativeAxisTicks _cachedYTicks;
@@ -204,6 +205,22 @@ namespace Enf.OcsFFT.Charting.Native
         public int ProtocolCycleCount { get { return _protocolGuides == null ? 0 : _protocolGuides.KnownCycleCount(NativeProtocolSource.Encoder, ProtocolCycleLaneMask); } }
         public int ProtocolCyclePosition { get { return _protocolGuides == null ? -1 : _protocolGuides.CycleRank(NativeProtocolSource.Encoder, ProtocolCycleLaneMask, _protocolCycleGuideIndex); } }
         public string ProtocolCycleLabel { get { return ProtocolCyclePosition < 0 ? "" : _protocolGuides.At(_protocolCycleGuideIndex).Label; } }
+        private int ProtocolMarkerLaneMask
+        {
+            get
+            {
+                if (_protocolGuides == null || _geometry == null || _geometry.Count == 0 || _protocolMask == 0
+                    || (_protocolDetails & NativeProtocolDetails.Markers) == 0) return 0;
+                int mask = 0;
+                for (int row = 0; row < _geometry.Count; row++)
+                    if (row + 1 > _laneWindow.Start && row < _laneWindow.Start + _laneWindow.Span)
+                        mask |= 1 << _geometry.LayerAt(row).SeriesIndex;
+                return mask;
+            }
+        }
+        public int ProtocolMarkerCount { get { return _protocolGuides == null ? 0 : _protocolGuides.KnownMarkerCount(_protocolMask, ProtocolMarkerLaneMask); } }
+        public int ProtocolMarkerPosition { get { return _protocolGuides == null ? -1 : _protocolGuides.MarkerRank(_protocolMask, ProtocolMarkerLaneMask, _protocolMarkerGuideIndex); } }
+        public NativeProtocolGuide ProtocolMarkerFocus { get { return ProtocolMarkerPosition < 0 ? null : _protocolGuides.At(_protocolMarkerGuideIndex); } }
         public bool SpectrumBarsEnabled { get { return IsSpectrum && _spectrumBarsEnabled; } }
         public int SpectrumBarCount
         {
@@ -482,6 +499,7 @@ namespace Enf.OcsFFT.Charting.Native
             CancelGesture();
             _spectrum = false; _spectrumBarsEnabled = false; _spectrumBars = null; _cachedYGutterDpi = double.NaN;
             _protocolGuides = null; _protocolMask = 3; _protocolDetails = NativeProtocolDetails.All; _protocolBitGrid = _protocolBitBadges = true; _protocolCycleGuideIndex = -1; _protocolBitSnap = false; _protocolMarkerSnap = false;
+            _protocolMarkerGuideIndex = -1;
             bool hadPointer = _hasPointer;
             _hasPointer = false; // a new record can change the plot's label gutter
             _selectedXyIndex = -1; // selections never cross snapshots
@@ -766,6 +784,7 @@ namespace Enf.OcsFFT.Charting.Native
             if (!IsDigital || !ReferenceEquals(guides.Document, _document))
                 throw new ArgumentException("Guides must belong to the current digital document.", "guides");
             CancelGesture(); _protocolGuides = guides; _protocolMask = 3; _protocolDetails = NativeProtocolDetails.All; _protocolBitGrid = _protocolBitBadges = true; _protocolCycleGuideIndex = -1; _protocolBitSnap = false; _protocolMarkerSnap = false; _snapInfo = "";
+            _protocolMarkerGuideIndex = -1;
             InvalidateVisual(); NotifyViewportChanged();
         }
         public void CycleProtocolGuides()
@@ -792,6 +811,24 @@ namespace Enf.OcsFFT.Charting.Native
             CancelGesture();
             if (!TryApplyView(view, "Focused an explicit known encoder cycle.", null)) return false;
             _protocolCycleGuideIndex = index; NotifyViewportChanged(); return true;
+        }
+
+        /// <summary>Focus the first, previous or next explicit known marker
+        /// from visible sources and lanes. It is a display jump, not a claim of
+        /// continuity between events, and never changes scale or samples.</summary>
+        public bool FocusProtocolMarker(int direction)
+        {
+            if (direction < -1 || direction > 1) throw new ArgumentOutOfRangeException("direction");
+            if (_protocolGuides == null) return false;
+            int lanes = ProtocolMarkerLaneMask, count = _protocolGuides.KnownMarkerCount(_protocolMask, lanes);
+            int rank = _protocolGuides.MarkerRank(_protocolMask, lanes, _protocolMarkerGuideIndex);
+            int target = direction == 0 || (direction > 0 && rank < 0) ? 0 : rank + direction;
+            int index; NativeViewport view;
+            if (target < 0 || target >= count || !_protocolGuides.TryMarkerIndex(_protocolMask, lanes, target, out index)
+                || !_protocolGuides.TryMarkerView(index, _view, out view)) return false;
+            CancelGesture();
+            if (!TryApplyView(view, "Focused an explicit known marker; continuity is not implied.", null)) return false;
+            _protocolMarkerGuideIndex = index; NotifyViewportChanged(); return true;
         }
 
         /// <summary>Bit grid and badges are display-only options under the

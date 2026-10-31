@@ -14,6 +14,17 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (APP + 'Views/NativeChartLabWindow.cs', '_markerFirst.Click += delegate { _chart.FocusProtocolMarker(0); };', '', 'marker navigation must respect'),
+    (APP + 'Views/NativeChartLabWindow.cs', '_markerPrev.Click += delegate { _chart.FocusProtocolMarker(-1); };', '', 'marker navigation must respect'),
+    (APP + 'Views/NativeChartLabWindow.cs', '_markerNext.Click += delegate { _chart.FocusProtocolMarker(1); };', '', 'marker navigation must respect'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'Jumps may cross gaps; no continuity or measurement is implied.', 'Continuity is guaranteed.', 'marker navigation must respect'),
+    (APP + 'Views/NativeChartLabWindow.cs', '" s · last focus only"', '" s · measured event"', 'marker navigation must respect'),
+    (NATIVE + 'NativeProtocolGuides.cs', 'if (known[i] && copy[i].Shape == NativeProtocolShape.Marker) markers.Add(i);', 'if (copy[i].Shape == NativeProtocolShape.Marker) markers.Add(i);', 'marker navigation must respect'),
+    (NATIVE + 'NativeProtocolGuides.cs', 'return (sourceMask & (int)item.Source) != 0 && (laneMask & (1 << item.Lane)) != 0;', 'return true;', 'marker navigation must respect'),
+    (NATIVE + 'NativeProtocolGuides.cs', 'NativeNavigation.TryPanX(current, Document.Fit.XMin, Document.Fit.XMax, shift, out next)', 'NativeNavigation.TryZoomX(current, Document.Fit.XMin, Document.Fit.XMax, .5, .5, out next)', 'marker navigation must respect'),
+    (NATIVE + 'NativeChartSurface.cs', '!_protocolGuides.TryMarkerView(index, _view, out view)', 'false', 'marker navigation must respect'),
+    (NATIVE + 'NativeChartSurface.cs', '(_protocolDetails & NativeProtocolDetails.Markers) == 0) return 0;', 'false) return 0;', 'marker navigation must respect'),
+    (NATIVE + 'NativeChartSurface.cs', '_protocolMarkerGuideIndex = index; NotifyViewportChanged(); return true;', 'NotifyViewportChanged(); return true;', 'marker navigation must respect'),
     (APP + 'Views/NativeChartLabWindow.cs', 'top3D.Click += delegate { mesh.ApplyPreset(NativeMeshPreset.Top); };', '', '3D camera presets must preserve'),
     (APP + 'Views/NativeChartLabWindow.cs', 'front3D.Click += delegate { mesh.ApplyPreset(NativeMeshPreset.Front); };', '', '3D camera presets must preserve'),
     (APP + 'Views/NativeChartLabWindow.cs', 'side3D.Click += delegate { mesh.ApplyPreset(NativeMeshPreset.Side); };', '', '3D camera presets must preserve'),

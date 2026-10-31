@@ -47,6 +47,10 @@ internal static partial class Program
             "intentional seam shows product warning and no invented decoder labels");
         FindButton(all, "Analog clean").FakeClick();
         Check(chart.ProtocolGuideCount == 0 && chart.ProtocolMask == 0, "switching data clears decoder results and markers");
+        var markerFirst = FindButton(all, "Marker first"); var markerPrev = FindButton(all, "Marker prev");
+        var markerNext = FindButton(all, "Marker next");
+        Check(markerFirst != null && markerPrev != null && markerNext != null,
+            "known marker event navigation is visible and independent of cycle navigation");
         var i2c = FindButton(all, "I2C DEC TEST"); var i2cGap = FindButton(all, "I2C DEC gap TEST");
         Check(i2c != null && i2cGap != null, "clean and seam I2C decoder comparison controls are reachable");
         if (i2c == null || i2cGap == null) return;
@@ -75,7 +79,75 @@ internal static partial class Program
             && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)
                 && ((TextBlock)e).Text.Contains("discontinuities")) && !ctx.NonFinitePoint && ctx.ClipDepth == 0,
             "I2C seam keeps the decoder warning but does not draw absent partial bytes");
+        if (markerFirst == null || markerPrev == null || markerNext == null) return;
+        i2c.FakeClick(); chart.ZoomIn(); chart.ZoomIn();
+        var markerState = all.Find(el => el is TextBlock && ((TextBlock)el).Text != null
+            && ((TextBlock)el).Text.StartsWith("Marker: ")) as TextBlock;
+        var beforeMarkerView = chart.Viewport; var beforeLanes = chart.LaneWindow;
+        var markerPlot = PlotRecord(Render(chart)).Rect;
+        chart.FakeDown(Down(markerPlot.Left + markerPlot.Width * .3, markerPlot.Top + markerPlot.Height * .5));
+        markerFirst.FakeClick(); var startFocus = chart.ProtocolMarkerFocus;
+        Check(markerState != null && !chart.IsMouseCaptured && chart.ProtocolMarkerCount == 2 && chart.ProtocolMarkerPosition == 0
+            && startFocus != null && startFocus.Source == NativeProtocolSource.Decoder && startFocus.Lane == 3 && startFocus.Label == "START"
+            && Near(chart.Viewport.XSpan, beforeMarkerView.XSpan) && chart.Viewport.XMin <= startFocus.Start && chart.Viewport.XMax >= startFocus.Start
+            && chart.Viewport.YMin == beforeMarkerView.YMin && chart.Viewport.YMax == beforeMarkerView.YMax
+            && chart.LaneWindow.Start == beforeLanes.Start && chart.LaneWindow.Span == beforeLanes.Span
+            && markerState.Text.Contains("1/2") && markerState.Text.Contains("DEC · lane 4 · START")
+            && !markerPrev.IsEnabled && markerNext.IsEnabled,
+            "first I2C marker cancels drag, retains scale and lanes, and labels source and event");
+        markerNext.FakeClick(); var stopFocus = chart.ProtocolMarkerFocus; var lastMarkerView = chart.Viewport;
+        Check(stopFocus != null && stopFocus.Label == "STOP" && chart.ProtocolMarkerPosition == 1 && markerState.Text.Contains("2/2")
+            && markerPrev.IsEnabled && !markerNext.IsEnabled && Near(chart.Viewport.XSpan, beforeMarkerView.XSpan)
+            && !chart.FocusProtocolMarker(1) && chart.Viewport.XMin == lastMarkerView.XMin && chart.Viewport.XMax == lastMarkerView.XMax,
+            "next focuses STOP and never wraps past the last marker");
+        markerFirst.FakeClick();
+        Check(chart.ProtocolMarkerPosition == 0 && markerState.Text.Contains("START"),
+            "first explicitly jumps back from the last known event");
+        markerNext.FakeClick(); markerPrev.FakeClick();
+        Check(chart.ProtocolMarkerPosition == 0 && markerState.Text.Contains("START") && !chart.FocusProtocolMarker(-1),
+            "previous returns to START and never wraps before the first marker");
+        chart.SetVisibleMask(7);
+        Check(chart.ProtocolMarkerCount == 0 && !markerFirst.IsEnabled && markerState.Text.Contains("no visible known"),
+            "hiding the SIM SDA lane hides its markers from navigation");
+        chart.SetVisibleMask(15); chart.Fit(); markerPlot = PlotRecord(Render(chart)).Rect;
+        double focusX = markerPlot.Left + markerPlot.Width * .5, focusY = markerPlot.Top + markerPlot.Height * .1;
+        chart.FakeRightDown(RightDown(focusX, focusY)); chart.FakeMove(RightMove(focusX, focusY - 500));
+        chart.FakeRightUp(RightUp(focusX, focusY - 500));
+        Check(chart.LaneWindow.Start + chart.LaneWindow.Span <= 2 && chart.ProtocolMarkerCount == 0 && !markerFirst.IsEnabled,
+            "vertical lane-window zoom excludes markers in offscreen rows even when their series is enabled");
+        chart.Fit(); var showMarkers = FindButton(all, "Protocol markers: ON"); showMarkers.FakeClick();
+        Check(chart.ProtocolMarkerCount == 0 && !markerFirst.IsEnabled, "marker visibility filter disables event focus");
+        showMarkers.FakeClick(); filter.FakeClick();
+        Check(chart.ProtocolMask == 1 && chart.ProtocolMarkerCount == 0 && !markerFirst.IsEnabled,
+            "encoder-only filter excludes decoder event markers");
+        filter.FakeClick();
+        Check(chart.ProtocolMask == 2 && chart.ProtocolMarkerPosition == 0 && markerFirst.IsEnabled,
+            "restoring decoder filter retains the last focus identity");
+        i2cGap.FakeClick();
+        Check(chart.ProtocolMarkerPosition == -1 && chart.ProtocolMarkerFocus == null && markerState.Text.Contains("supplied events"),
+            "a new digital snapshot clears marker focus instead of reusing its old guide index");
+        chart.ZoomIn(); var gapView = chart.Viewport;
+        markerFirst.FakeClick(); markerNext.FakeClick();
+        Check(chart.ProtocolMarkerCount == 2 && chart.ProtocolMarkerPosition == 1 && chart.ProtocolMarkerFocus.Label == "STOP"
+            && Near(chart.Viewport.XSpan, gapView.XSpan) && markerState.Text.Contains("last focus only"),
+            "navigation can jump across a seam to locally known STOP without claiming continuity");
         FindButton(all, "Analog clean").FakeClick();
-        Check(chart.ProtocolGuideCount == 0 && chart.ProtocolMask == 0, "leaving I2C comparison clears its metadata");
+        Check(chart.ProtocolGuideCount == 0 && chart.ProtocolMask == 0 && chart.ProtocolMarkerPosition == -1
+            && chart.ProtocolMarkerFocus == null && !markerFirst.IsEnabled && markerState.Text.Contains("no visible known"),
+            "leaving I2C comparison clears marker navigation identity and metadata");
+        FindButton(all, "Protocol TEST").FakeClick(); markerFirst.FakeClick();
+        Check(chart.ProtocolMarkerCount == 2 && chart.ProtocolMarkerFocus.Source == NativeProtocolSource.Encoder
+            && chart.ProtocolMarkerFocus.Lane == 0 && markerState.Text.Contains("ENC · lane 1 · G1 mark"),
+            "marker focus retains encoder source and lane provenance");
+        markerNext.FakeClick();
+        Check(chart.ProtocolMarkerFocus.Source == NativeProtocolSource.Decoder && chart.ProtocolMarkerFocus.Lane == 1
+            && markerState.Text.Contains("DEC · lane 2 · G2 mark") && !markerNext.IsEnabled,
+            "marker navigation can traverse distinct explicit sources and lanes in chronological order");
+        var replacementDocument = ChartLabSamples.ProtocolDemo(); chart.SetDocument(replacementDocument);
+        chart.SetProtocolGuides(ChartLabSamples.ProtocolDemoGuides(replacementDocument)); markerFirst.FakeClick();
+        chart.SetProtocolGuides(ChartLabSamples.ProtocolDemoGuides(replacementDocument));
+        Check(chart.ProtocolMarkerCount == 2 && chart.ProtocolMarkerPosition == -1 && chart.ProtocolMarkerFocus == null
+            && markerState.Text.Contains("supplied events"),
+            "replacing guide metadata on the same digital document clears stale marker identity");
     }
 }

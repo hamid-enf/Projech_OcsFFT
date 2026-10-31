@@ -251,6 +251,19 @@ def check(overlay=None, bom_overlay=None):
          and 'not signal measurements):' in lab
          and 'if (!NativeTrace.IsFinite(value) || value <= 0.0) return false;' in cursor_math,
          'cursor reciprocal must be finite, time-axis only and not claim a signal measurement')
+    marker_navigation = protocol.split('private bool ValidMarkerFilter', 1)[-1].split('private bool ValidCycleFilter', 1)[0]
+    want('_markerFirst.Click += delegate { _chart.FocusProtocolMarker(0); };' in lab
+         and '_markerPrev.Click += delegate { _chart.FocusProtocolMarker(-1); };' in lab
+         and '_markerNext.Click += delegate { _chart.FocusProtocolMarker(1); };' in lab
+         and 'Jumps may cross gaps; no continuity or measurement is implied.' in lab
+         and '" s · last focus only"' in lab
+         and 'if (known[i] && copy[i].Shape == NativeProtocolShape.Marker) markers.Add(i);' in protocol
+         and 'return (sourceMask & (int)item.Source) != 0 && (laneMask & (1 << item.Lane)) != 0;' in marker_navigation
+         and 'NativeNavigation.TryPanX(current, Document.Fit.XMin, Document.Fit.XMax, shift, out next)' in marker_navigation
+         and '!_protocolGuides.TryMarkerView(index, _view, out view)' in protocol_surface
+         and '(_protocolDetails & NativeProtocolDetails.Markers) == 0) return 0;' in protocol_surface
+         and '_protocolMarkerGuideIndex = index; NotifyViewportChanged(); return true;' in protocol_surface,
+         'marker navigation must respect known coverage, filters, scale and source provenance')
     want('_cycleFirst.Click += delegate { _chart.FocusProtocolCycle(0); };' in lab
          and '_cyclePrev.Click += delegate { _chart.FocusProtocolCycle(-1); };' in lab
          and '_cycleNext.Click += delegate { _chart.FocusProtocolCycle(1); };' in lab

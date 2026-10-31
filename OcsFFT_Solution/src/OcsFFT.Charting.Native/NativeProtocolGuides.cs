@@ -53,6 +53,7 @@ namespace Enf.OcsFFT.Charting.Native
         private readonly NativeProtocolGuide[] _items;
         private readonly bool[] _known;
         private readonly int[] _cycleOrder;
+        private readonly int[] _markerOrder;
         public NativeChartDocument Document { get; private set; }
         public int Count { get { return _items.Length; } }
         public int Suppressed { get; private set; }
@@ -85,7 +86,79 @@ namespace Enf.OcsFFT.Charting.Native
                 if (order == 0) order = copy[a].Lane.CompareTo(copy[b].Lane);
                 return order == 0 ? a.CompareTo(b) : order;
             });
-            Document = document; _items = copy; _known = known; _cycleOrder = cycles.ToArray(); Suppressed = suppressed;
+            var markers = new List<int>();
+            for (int i = 0; i < copy.Length; i++)
+                if (known[i] && copy[i].Shape == NativeProtocolShape.Marker) markers.Add(i);
+            markers.Sort(delegate(int a, int b)
+            {
+                int order = copy[a].Start.CompareTo(copy[b].Start);
+                if (order == 0) order = copy[a].Lane.CompareTo(copy[b].Lane);
+                return order == 0 ? a.CompareTo(b) : order;
+            });
+            Document = document; _items = copy; _known = known; _cycleOrder = cycles.ToArray();
+            _markerOrder = markers.ToArray(); Suppressed = suppressed;
+        }
+
+        private bool ValidMarkerFilter(int sourceMask, int laneMask)
+        {
+            return sourceMask >= 0 && (sourceMask & ~3) == 0
+                && laneMask >= 0 && (laneMask & ~Document.FullMask) == 0;
+        }
+        private bool MatchesMarker(int index, int sourceMask, int laneMask)
+        {
+            NativeProtocolGuide item = _items[index];
+            return (sourceMask & (int)item.Source) != 0 && (laneMask & (1 << item.Lane)) != 0;
+        }
+
+        /// <summary>Count and enumerate explicit markers with known local
+        /// coverage, in time/lane/input order. Filtering never implies signal
+        /// continuity between separate markers.</summary>
+        public int KnownMarkerCount(int sourceMask, int laneMask)
+        {
+            if (!ValidMarkerFilter(sourceMask, laneMask)) return 0;
+            int count = 0;
+            foreach (int index in _markerOrder) if (MatchesMarker(index, sourceMask, laneMask)) count++;
+            return count;
+        }
+        public bool TryMarkerIndex(int sourceMask, int laneMask, int rank, out int index)
+        {
+            index = -1;
+            if (rank < 0 || !ValidMarkerFilter(sourceMask, laneMask)) return false;
+            foreach (int candidate in _markerOrder)
+                if (MatchesMarker(candidate, sourceMask, laneMask))
+                {
+                    if (rank == 0) { index = candidate; return true; }
+                    rank--;
+                }
+            return false;
+        }
+        public int MarkerRank(int sourceMask, int laneMask, int index)
+        {
+            if (!ValidMarkerFilter(sourceMask, laneMask)) return -1;
+            int rank = 0;
+            foreach (int candidate in _markerOrder)
+                if (MatchesMarker(candidate, sourceMask, laneMask))
+                {
+                    if (candidate == index) return rank;
+                    rank++;
+                }
+            return -1;
+        }
+
+        /// <summary>Recenter the existing X scale at one known explicit marker,
+        /// within the same fit-relative navigation bounds; retain Y. A jump can
+        /// cross unknown time and does not claim continuity.</summary>
+        public bool TryMarkerView(int index, NativeViewport current, out NativeViewport result)
+        {
+            result = current;
+            if (!current.IsValid || index < 0 || index >= _items.Length || !_known[index]
+                || _items[index].Shape != NativeProtocolShape.Marker) return false;
+            double time = _items[index].Start;
+            double shift = time - (current.XMin + current.XSpan * .5);
+            NativeViewport next;
+            if (!NativeNavigation.TryPanX(current, Document.Fit.XMin, Document.Fit.XMax, shift, out next)
+                || next.XMin > time || next.XMax < time) return false;
+            result = next; return true;
         }
 
         private bool ValidCycleFilter(NativeProtocolSource source, int laneMask)

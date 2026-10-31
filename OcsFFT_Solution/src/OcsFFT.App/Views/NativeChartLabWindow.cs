@@ -46,6 +46,8 @@ namespace Enf.OcsFFT.App.Views
         private readonly Button _protocolBands, _protocolBits, _protocolMarkers, _protocolBitGrid, _protocolBitBadges;
         private readonly Button _cycleFirst, _cyclePrev, _cycleNext;
         private readonly TextBlock _cycleState;
+        private readonly Button _markerFirst, _markerPrev, _markerNext;
+        private readonly TextBlock _markerState;
         private readonly Button _palette;
         private readonly Button _grid;
         private readonly Button _border;
@@ -259,6 +261,15 @@ namespace Enf.OcsFFT.App.Views
             _cycleState = new TextBlock { Text = "ENC cycle: no visible known spans", VerticalAlignment = VerticalAlignment.Center,
                 Foreground = Solid(0xB6, 0xC4, 0xD4), Margin = new Thickness(5, 0, 10, 0) };
             navigation.Children.Add(_cycleFirst); navigation.Children.Add(_cyclePrev); navigation.Children.Add(_cycleNext); navigation.Children.Add(_cycleState);
+            _markerFirst = Button("Marker first"); _markerPrev = Button("Marker prev"); _markerNext = Button("Marker next");
+            _markerFirst.ToolTip = _markerPrev.ToolTip = _markerNext.ToolTip =
+                "Focus known supplied markers on visible lanes and sources, keeping the current time scale. Jumps may cross gaps; no continuity or measurement is implied.";
+            _markerFirst.Click += delegate { _chart.FocusProtocolMarker(0); };
+            _markerPrev.Click += delegate { _chart.FocusProtocolMarker(-1); };
+            _markerNext.Click += delegate { _chart.FocusProtocolMarker(1); };
+            _markerState = new TextBlock { Text = "Marker: no visible known events", VerticalAlignment = VerticalAlignment.Center,
+                Foreground = Solid(0xB6, 0xC4, 0xD4), Margin = new Thickness(5, 0, 10, 0) };
+            navigation.Children.Add(_markerFirst); navigation.Children.Add(_markerPrev); navigation.Children.Add(_markerNext); navigation.Children.Add(_markerState);
             _groupFirst = Button("First group");
             _groupSecond = Button("Second group");
             _groupAll = Button("All series");
@@ -1067,6 +1078,17 @@ namespace Enf.OcsFFT.App.Views
                 + (cyclePosition < 0 ? "—" : (cyclePosition + 1).ToString(CultureInfo.InvariantCulture))
                 + "/" + cycleCount.ToString(CultureInfo.InvariantCulture)
                 + (cyclePosition < 0 ? " · explicit preview" : " · " + _chart.ProtocolCycleLabel + " · last focus, preview only");
+            int markerCount = _chart.ProtocolMarkerCount, markerPosition = _chart.ProtocolMarkerPosition;
+            _markerFirst.IsEnabled = markerCount > 0;
+            _markerPrev.IsEnabled = markerPosition > 0;
+            _markerNext.IsEnabled = markerCount > 0 && markerPosition < markerCount - 1;
+            NativeProtocolGuide markerFocus = _chart.ProtocolMarkerFocus;
+            _markerState.Text = markerCount == 0 ? "Marker: no visible known events" : "Marker: "
+                + (markerPosition < 0 ? "—" : (markerPosition + 1).ToString(CultureInfo.InvariantCulture))
+                + "/" + markerCount.ToString(CultureInfo.InvariantCulture)
+                + (markerFocus == null ? " · supplied events" : " · " + (markerFocus.Source == NativeProtocolSource.Encoder ? "ENC" : "DEC")
+                    + " · lane " + (markerFocus.Lane + 1).ToString(CultureInfo.InvariantCulture) + " · " + markerFocus.Label
+                    + " · " + markerFocus.Start.ToString("G6", CultureInfo.InvariantCulture) + " s · last focus only");
             _analogMode.Content = "Analog: " + (_chart.AnalogRenderMode == NativeAnalogRenderMode.Line ? "LINE"
                 : (_chart.AnalogRenderMode == NativeAnalogRenderMode.Points ? "POINTS" : "LINE + POINTS"));
             _palette.Content = "Palette: " + _chart.PaletteName;

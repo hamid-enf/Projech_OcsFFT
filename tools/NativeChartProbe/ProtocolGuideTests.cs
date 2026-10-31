@@ -92,6 +92,11 @@ internal static partial class Program
             new NativeProtocolGuide(NativeProtocolSource.Decoder, NativeProtocolShape.Cycle, 0, 0, 1, "decoder"),
             new NativeProtocolGuide(e, NativeProtocolShape.Cycle, 0, 1, 2, "seam"),
             new NativeProtocolGuide(e, marker, 0, 0, 0, "not cycle") };
+        Check(typeof(NativeProtocolGuides).GetMethod("KnownMarkerCount") != null
+            && typeof(NativeProtocolGuides).GetMethod("TryMarkerIndex") != null
+            && typeof(NativeProtocolGuides).GetMethod("MarkerRank") != null
+            && typeof(NativeProtocolGuides).GetMethod("TryMarkerView") != null,
+            "known explicit marker events have deterministic bounded navigation");
         var navigation = new NativeProtocolGuides(doc, cycleItems); int firstIndex, lastIndex;
         Check(navigation.KnownCycleCount(e, 1) == 2 && navigation.KnownCycleCount(NativeProtocolSource.Decoder, 1) == 1
             && navigation.KnownCycleCount(e, 0) == 0 && navigation.KnownCycleCount(e, 2) == 0
@@ -144,6 +149,83 @@ internal static partial class Program
             }
         }
         Check(cycleOrderCorrect, "300 shuffled cycle lists match an independent chronological ordering oracle");
+        var navigationDoc = new NativeChartDocument(NativeChartLayout.DigitalLanes, new[] {
+            new NativeChartSeries("gap", new NativeTrace(x, y, breaks, NativeTraceMode.DigitalStep)),
+            new NativeChartSeries("clean", new NativeTrace(x, new[] { 0.0, 1, 0, 1, 0, 1 }, new bool[6], NativeTraceMode.DigitalStep)) }, -.2, 1.2);
+        var navMarkerItems = new[] {
+            new NativeProtocolGuide(NativeProtocolSource.Decoder, marker, 1, 4, 4, "lane1 last"),
+            new NativeProtocolGuide(e, marker, 0, .5, .5, "first"),
+            new NativeProtocolGuide(NativeProtocolSource.Decoder, marker, 0, .5, .5, "tie dec"),
+            new NativeProtocolGuide(e, marker, 1, .5, .5, "tie lane"),
+            new NativeProtocolGuide(NativeProtocolSource.Decoder, marker, 0, 1, 1, "seam"),
+            new NativeProtocolGuide(e, marker, 0, 4, 4, "nan edge"),
+            new NativeProtocolGuide(NativeProtocolSource.Decoder, marker, 0, 5, 5, "end"),
+            new NativeProtocolGuide(e, frame, 0, 0, 1, "not marker"),
+            new NativeProtocolGuide(e, marker, 0, .5, .5, "tie enc") };
+        var events = new NativeProtocolGuides(navigationDoc, navMarkerItems);
+        int[] expectedOrder = { 1, 2, 8, 3, 0, 6 }; bool fixedOrder = events.KnownMarkerCount(3, 3) == expectedOrder.Length;
+        for (int r = 0; r < expectedOrder.Length; r++)
+        {
+            int foundIndex;
+            fixedOrder &= events.TryMarkerIndex(3, 3, r, out foundIndex) && foundIndex == expectedOrder[r]
+                && events.MarkerRank(3, 3, expectedOrder[r]) == r;
+        }
+        Check(fixedOrder && events.KnownMarkerCount(1, 1) == 2 && events.KnownMarkerCount(2, 1) == 2
+            && events.KnownMarkerCount(2, 2) == 1 && events.KnownMarkerCount(0, 3) == 0
+            && events.MarkerRank(3, 3, 4) == -1 && events.MarkerRank(3, 3, 5) == -1,
+            "marker order uses explicit time, lane and input ties; seam and NaN coverage are suppressed");
+        Check(!events.TryMarkerIndex(-1, 3, 0, out refusedIndex) && refusedIndex == -1
+            && !events.TryMarkerIndex(4, 3, 0, out refusedIndex) && refusedIndex == -1
+            && !events.TryMarkerIndex(3, 4, 0, out refusedIndex) && refusedIndex == -1
+            && !events.TryMarkerIndex(3, 3, -1, out refusedIndex) && refusedIndex == -1
+            && !events.TryMarkerIndex(3, 3, 6, out refusedIndex) && refusedIndex == -1
+            && events.MarkerRank(3, -1, 1) == -1,
+            "invalid source, lane and marker ranks refuse without a fabricated index");
+        NativeViewport markerView;
+        bool madeMarkerView = NativeViewport.TryCreate(1, 2, -2, 3, out markerView);
+        Check(madeMarkerView && events.TryMarkerView(1, markerView, out focused)
+            && Near(focused.XMin, 0) && Near(focused.XMax, 1) && focused.YMin == -2 && focused.YMax == 3
+            && events.TryMarkerView(6, markerView, out focused) && Near(focused.XMin, 4.5) && Near(focused.XMax, 5.5)
+            && focused.XSpan == markerView.XSpan && focused.YMin == markerView.YMin && focused.YMax == markerView.YMax,
+            "marker jump preserves time scale and Y, even when the jump crosses unknown time");
+        Check(!events.TryMarkerView(4, markerView, out focused) && focused.XMin == markerView.XMin
+            && !events.TryMarkerView(5, markerView, out focused) && focused.XMax == markerView.XMax
+            && !events.TryMarkerView(7, markerView, out focused) && focused.XMin == markerView.XMin
+            && !events.TryMarkerView(-1, markerView, out focused)
+            && !events.TryMarkerView(1, default(NativeViewport), out focused),
+            "suppressed, non-marker, invalid-index and invalid-view navigation fail atomically");
+        bool eventOracle = true; var eventRng = new Random(384);
+        for (int trial = 0; trial < 300; trial++)
+        {
+            int n = eventRng.Next(1, 90); var shuffled = new NativeProtocolGuide[n];
+            for (int k = 0; k < n; k++)
+            {
+                double t = eventRng.Next(0, 11) * .5;
+                shuffled[k] = new NativeProtocolGuide(eventRng.Next(2) == 0 ? e : NativeProtocolSource.Decoder,
+                    marker, eventRng.Next(2), t, t, "m" + k.ToString());
+            }
+            var nav = new NativeProtocolGuides(navigationDoc, shuffled); int sourceMask = eventRng.Next(4), laneMask = eventRng.Next(4);
+            bool[] used = new bool[n]; int count = 0;
+            for (int rank = 0; rank < n; rank++)
+            {
+                int best = -1;
+                for (int k = 0; k < n; k++)
+                {
+                    var item = shuffled[k];
+                    bool known = item.Lane == 0 ? ProtocolOracle(x, y, breaks, item.Start, item.Start, true) : true;
+                    if (used[k] || !known || (sourceMask & (int)item.Source) == 0 || (laneMask & (1 << item.Lane)) == 0) continue;
+                    if (best < 0 || item.Start < shuffled[best].Start || (item.Start == shuffled[best].Start
+                        && (item.Lane < shuffled[best].Lane || (item.Lane == shuffled[best].Lane && k < best)))) best = k;
+                }
+                if (best < 0) break;
+                int actual;
+                if (!nav.TryMarkerIndex(sourceMask, laneMask, rank, out actual) || actual != best
+                    || nav.MarkerRank(sourceMask, laneMask, best) != rank) eventOracle = false;
+                used[best] = true; count++;
+            }
+            if (nav.KnownMarkerCount(sourceMask, laneMask) != count) eventOracle = false;
+        }
+        Check(eventOracle, "300 shuffled marker lists match independent gap, filter and stable-order oracle");
         var bitItems = new[] {
             new NativeProtocolGuide(e, bit, 0, 0, .5, "bit0"),
             new NativeProtocolGuide(e, bit, 0, .5, 1, "bit1"),
