@@ -181,6 +181,34 @@ namespace Enf.OcsFFT.Charting.Native
             return found;
         }
 
+        /// <summary>Find only supplied known marker points on the requested
+        /// lane and enabled sources. The visible target-to-marker interval
+        /// must be continuously covered; equal distances choose earlier time,
+        /// then the first supplied marker. This is a position, not a measurement.</summary>
+        public bool TryNearestMarker(int lane, int sourceMask, double time, double maxDistance,
+            double viewMin, double viewMax, out double marker, out int guideIndex)
+        {
+            marker = double.NaN; guideIndex = -1;
+            if (lane < 0 || lane >= Document.Count || sourceMask < 1 || (sourceMask & ~3) != 0
+                || !NativeTrace.IsFinite(time) || !NativeTrace.IsFinite(maxDistance) || maxDistance < 0.0
+                || !NativeTrace.IsFinite(viewMin) || !NativeTrace.IsFinite(viewMax) || viewMax < viewMin
+                || time < viewMin || time > viewMax) return false;
+            NativeTrace trace = Document.SeriesAt(lane).Trace; double best = maxDistance; bool found = false;
+            for (int i = 0; i < _items.Length; i++)
+            {
+                NativeProtocolGuide item = _items[i];
+                if (!_known[i] || item.Shape != NativeProtocolShape.Marker || item.Lane != lane
+                    || (sourceMask & (int)item.Source) == 0) continue;
+                double candidate = item.Start, distance = Math.Abs(candidate - time);
+                if (candidate < viewMin || candidate > viewMax || distance > best
+                    || (found && distance == best && candidate >= marker)) continue;
+                double left = Math.Min(candidate, time), right = Math.Max(candidate, time);
+                if (!Covered(trace, left, right, left == right)) continue;
+                found = true; best = distance; marker = candidate; guideIndex = i;
+            }
+            return found;
+        }
+
         private static bool SegmentKnown(NativeTrace trace, int left)
         {
             return left >= 0 && left + 1 < trace.Count && NativeTrace.IsFinite(trace.YAt(left))

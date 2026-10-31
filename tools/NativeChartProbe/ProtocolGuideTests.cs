@@ -218,6 +218,85 @@ internal static partial class Program
                 : double.IsNaN(boundary) && guideIndex == -1);
         }
         Check(bitOracle, "1000 independently enumerated bit-boundary source/range/tie cases");
+        Check(typeof(NativeProtocolGuides).GetMethod("TryNearestMarker") != null,
+            "explicit known marker snapping has a lane-local query");
+        var markerItems = new[] {
+            new NativeProtocolGuide(e, marker, 0, .5, .5, "encoder"),
+            new NativeProtocolGuide(e, marker, 0, 0, 0, "first"),
+            new NativeProtocolGuide(NativeProtocolSource.Decoder, marker, 0, .5, .5, "duplicate"),
+            new NativeProtocolGuide(e, marker, 0, 1, 1, "at seam"),
+            new NativeProtocolGuide(NativeProtocolSource.Decoder, marker, 0, 4.5, 4.5, "after gap"),
+            new NativeProtocolGuide(e, marker, 0, 5, 5, "last"),
+            new NativeProtocolGuide(e, frame, 0, 0, 1, "not a marker") };
+        var markerNav = new NativeProtocolGuides(doc, markerItems); double position; int markerIndex;
+        Check(markerNav.TryNearestMarker(0, 1, .45, .1, 0, 5, out position, out markerIndex)
+            && position == .5 && markerIndex == 0
+            && markerNav.TryNearestMarker(0, 1, .25, .3, 0, 5, out position, out markerIndex)
+            && position == 0 && markerIndex == 1
+            && markerNav.TryNearestMarker(0, 3, .5, 0, 0, 5, out position, out markerIndex)
+            && position == .5 && markerIndex == 0
+            && markerNav.TryNearestMarker(0, 2, .5, 0, 0, 5, out position, out markerIndex)
+            && position == .5 && markerIndex == 2,
+            "marker snap uses explicit source, earlier-time ties and supplied-order duplicate ties");
+        Check(!markerNav.TryNearestMarker(0, 1, .95, .1, 0, 5, out position, out markerIndex)
+            && double.IsNaN(position) && markerIndex == -1
+            && !markerNav.TryNearestMarker(0, 2, 3.95, 1, 0, 5, out position, out markerIndex)
+            && !markerNav.TryNearestMarker(0, 1, .55, .1, .51, 5, out position, out markerIndex)
+            && !markerNav.TryNearestMarker(0, 2, .2, .1, 0, 5, out position, out markerIndex)
+            && markerNav.TryNearestMarker(0, 2, 4.4, .2, 0, 5, out position, out markerIndex)
+            && position == 4.5 && markerIndex == 4,
+            "marker snap excludes suppressed seams, paths across gaps, clipping and hidden sources");
+        Check(!markerNav.TryNearestMarker(-1, 1, .5, .1, 0, 5, out position, out markerIndex)
+            && !markerNav.TryNearestMarker(1, 1, .5, .1, 0, 5, out position, out markerIndex)
+            && !markerNav.TryNearestMarker(0, 0, .5, .1, 0, 5, out position, out markerIndex)
+            && !markerNav.TryNearestMarker(0, 4, .5, .1, 0, 5, out position, out markerIndex)
+            && !markerNav.TryNearestMarker(0, 1, double.NaN, .1, 0, 5, out position, out markerIndex)
+            && !markerNav.TryNearestMarker(0, 1, .5, -1, 0, 5, out position, out markerIndex)
+            && !markerNav.TryNearestMarker(0, 1, .5, .1, 1, 0, out position, out markerIndex)
+            && !markerNav.TryNearestMarker(0, 1, .5, double.PositiveInfinity, 0, 5, out position, out markerIndex),
+            "invalid marker lane, source, target, radius or bounds fail closed");
+        var laneMarkers = new NativeProtocolGuides(twoLane, new[] {
+            new NativeProtocolGuide(e, marker, 0, 1, 1, "left"),
+            new NativeProtocolGuide(NativeProtocolSource.Decoder, marker, 1, 1, 1, "right") });
+        Check(laneMarkers.TryNearestMarker(1, 3, 1.1, .2, 0, 10, out position, out markerIndex)
+            && position == 1 && markerIndex == 1
+            && !laneMarkers.TryNearestMarker(1, 1, 1.1, .2, 0, 10, out position, out markerIndex),
+            "marker snap cannot borrow an enabled source from a different lane");
+        bool markerOracle = true; var markerRng = new Random(381);
+        for (int trial = 0; trial < 1000; trial++)
+        {
+            const int points = 8; var tx = new double[points]; var ty = new double[points]; var seams = new bool[points];
+            for (int j = 0; j < points; j++)
+            {
+                tx[j] = j; ty[j] = markerRng.Next(8) == 0 ? double.NaN : markerRng.Next(2);
+                seams[j] = j > 0 && markerRng.Next(9) == 0;
+            }
+            int n = markerRng.Next(1, 50), sources = markerRng.Next(1, 4); var supplied = new NativeProtocolGuide[n];
+            for (int k = 0; k < n; k++)
+            {
+                double point = markerRng.Next(0, 15) * .5;
+                supplied[k] = new NativeProtocolGuide(k % 2 == 0 ? e : NativeProtocolSource.Decoder,
+                    marker, 0, point, point, "m" + k.ToString());
+            }
+            double lo = markerRng.Next(0, 4) * .5, hi = 5.0 + markerRng.Next(0, 5) * .5;
+            double target = lo + markerRng.NextDouble() * (hi - lo), radius = markerRng.NextDouble() * 2;
+            bool expectedFound = false; int expectedIndex = -1; double expectedPosition = double.NaN, bestDistance = radius;
+            for (int k = 0; k < n; k++)
+            {
+                double point = supplied[k].Start, distance = Math.Abs(point - target);
+                double left = Math.Min(point, target), right = Math.Max(point, target);
+                if ((sources & (int)supplied[k].Source) == 0 || point < lo || point > hi || distance > bestDistance
+                    || !ProtocolOracle(tx, ty, seams, point, point, true)
+                    || !ProtocolOracle(tx, ty, seams, left, right, left == right)) continue;
+                if (expectedFound && distance == bestDistance && point >= expectedPosition) continue;
+                expectedFound = true; bestDistance = distance; expectedPosition = point; expectedIndex = k;
+            }
+            var nav = new NativeProtocolGuides(ProtocolDocument(tx, ty, seams), supplied);
+            bool found = nav.TryNearestMarker(0, sources, target, radius, lo, hi, out position, out markerIndex);
+            markerOracle &= found == expectedFound && (found ? position == expectedPosition && markerIndex == expectedIndex
+                : double.IsNaN(position) && markerIndex == -1);
+        }
+        Check(markerOracle, "1000 marker source/range/gap/seam cases match an independent linear coverage oracle");
         bool correct = true; var rng = new Random(356);
         for (int trial = 0; trial < 2500; trial++)
         {

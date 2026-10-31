@@ -81,7 +81,7 @@ namespace Enf.OcsFFT.Charting.Native
         private NativeLaneWindow _laneWindow;
         private enum CursorTarget { None, TimeA, TimeB, ValueC, ValueD }
         private CursorTarget _activeCursor;
-        private bool _timeCursorsVisible, _valueCursorsVisible, _edgeSnap, _protocolBitSnap;
+        private bool _timeCursorsVisible, _valueCursorsVisible, _edgeSnap, _protocolBitSnap, _protocolMarkerSnap;
         private double _cursorA, _cursorB, _cursorC, _cursorD;
         private int _snapSeries = -1;
         private string _snapInfo = "";
@@ -278,6 +278,9 @@ namespace Enf.OcsFFT.Charting.Native
         public bool CanSnapProtocolBits { get { return _protocolGuides != null && _protocolMask != 0
             && (_protocolDetails & NativeProtocolDetails.Bits) != 0 && _protocolBitGrid; } }
         public bool ProtocolBitSnapEnabled { get { return _protocolBitSnap; } }
+        public bool CanSnapProtocolMarkers { get { return _protocolGuides != null && _protocolMask != 0
+            && (_protocolDetails & NativeProtocolDetails.Markers) != 0; } }
+        public bool ProtocolMarkerSnapEnabled { get { return _protocolMarkerSnap; } }
         public double CursorA { get { return _cursorA; } }
         public double CursorB { get { return _cursorB; } }
         public double CursorC { get { return _cursorC; } }
@@ -478,7 +481,7 @@ namespace Enf.OcsFFT.Charting.Native
         {
             CancelGesture();
             _spectrum = false; _spectrumBarsEnabled = false; _spectrumBars = null; _cachedYGutterDpi = double.NaN;
-            _protocolGuides = null; _protocolMask = 3; _protocolDetails = NativeProtocolDetails.All; _protocolBitGrid = _protocolBitBadges = true; _protocolCycleGuideIndex = -1; _protocolBitSnap = false;
+            _protocolGuides = null; _protocolMask = 3; _protocolDetails = NativeProtocolDetails.All; _protocolBitGrid = _protocolBitBadges = true; _protocolCycleGuideIndex = -1; _protocolBitSnap = false; _protocolMarkerSnap = false;
             bool hadPointer = _hasPointer;
             _hasPointer = false; // a new record can change the plot's label gutter
             _selectedXyIndex = -1; // selections never cross snapshots
@@ -673,6 +676,7 @@ namespace Enf.OcsFFT.Charting.Native
             CancelGesture();
             _edgeSnap = !_edgeSnap;
             if (_edgeSnap) _protocolBitSnap = false;
+            if (_edgeSnap) _protocolMarkerSnap = false;
             _snapInfo = "";
             InvalidateVisual(); NotifyViewportChanged();
         }
@@ -684,12 +688,24 @@ namespace Enf.OcsFFT.Charting.Native
             if (!CanSnapProtocolBits) return;
             CancelGesture(); _protocolBitSnap = !_protocolBitSnap;
             if (_protocolBitSnap) _edgeSnap = false;
+            if (_protocolBitSnap) _protocolMarkerSnap = false;
+            _snapInfo = ""; InvalidateVisual(); NotifyViewportChanged();
+        }
+
+        /// <summary>Opt in to visible supplied event markers. Marker, bit
+        /// and sample-edge modes are mutually exclusive display positions.</summary>
+        public void ToggleProtocolMarkerSnap()
+        {
+            if (!CanSnapProtocolMarkers) return;
+            CancelGesture(); _protocolMarkerSnap = !_protocolMarkerSnap;
+            if (_protocolMarkerSnap) { _edgeSnap = false; _protocolBitSnap = false; }
             _snapInfo = ""; InvalidateVisual(); NotifyViewportChanged();
         }
 
         private void ReconcileProtocolSnapFilter()
         {
             if (!CanSnapProtocolBits) _protocolBitSnap = false;
+            if (!CanSnapProtocolMarkers) _protocolMarkerSnap = false;
             _snapInfo = "";
         }
 
@@ -749,7 +765,7 @@ namespace Enf.OcsFFT.Charting.Native
             if (guides == null) throw new ArgumentNullException("guides");
             if (!IsDigital || !ReferenceEquals(guides.Document, _document))
                 throw new ArgumentException("Guides must belong to the current digital document.", "guides");
-            CancelGesture(); _protocolGuides = guides; _protocolMask = 3; _protocolDetails = NativeProtocolDetails.All; _protocolBitGrid = _protocolBitBadges = true; _protocolCycleGuideIndex = -1; _protocolBitSnap = false; _snapInfo = "";
+            CancelGesture(); _protocolGuides = guides; _protocolMask = 3; _protocolDetails = NativeProtocolDetails.All; _protocolBitGrid = _protocolBitBadges = true; _protocolCycleGuideIndex = -1; _protocolBitSnap = false; _protocolMarkerSnap = false; _snapInfo = "";
             InvalidateVisual(); NotifyViewportChanged();
         }
         public void CycleProtocolGuides()
@@ -1951,6 +1967,20 @@ namespace Enf.OcsFFT.Charting.Native
                     else _snapInfo = _snapSeries >= 0 ? _document.SeriesAt(_snapSeries).Name + ": no nearby visible bit boundary; free"
                         : "no visible lane; free";
                 }
+                else if (_protocolMarkerSnap && CanSnapProtocolMarkers)
+                {
+                    double marker; int guideIndex;
+                    if (_snapSeries >= 0 && _protocolGuides.TryNearestMarker(_snapSeries, _protocolMask, value,
+                        12.0 / _pressPlot.Width * _pressView.XSpan, _pressView.XMin, _pressView.XMax,
+                        out marker, out guideIndex))
+                    {
+                        NativeProtocolGuide guide = _protocolGuides.At(guideIndex); value = marker;
+                        _snapInfo = _document.SeriesAt(_snapSeries).Name + ": "
+                            + (guide.Source == NativeProtocolSource.Encoder ? "ENC" : "DEC") + " explicit marker [" + guide.Label + "]";
+                    }
+                    else _snapInfo = _snapSeries >= 0 ? _document.SeriesAt(_snapSeries).Name + ": no nearby visible marker; free"
+                        : "no visible lane; free";
+                }
                 if (_activeCursor == CursorTarget.TimeA) _cursorA = value; else _cursorB = value;
             }
             else
@@ -1980,7 +2010,7 @@ namespace Enf.OcsFFT.Charting.Native
                 _dragging = false;
                 _zoomDrag = zoom;
                 _activeCursor = cursor;
-                _snapSeries = (cursor == CursorTarget.TimeA || cursor == CursorTarget.TimeB) && (_edgeSnap || _protocolBitSnap)
+                _snapSeries = (cursor == CursorTarget.TimeA || cursor == CursorTarget.TimeB) && (_edgeSnap || _protocolBitSnap || _protocolMarkerSnap)
                     ? SeriesAt(pos, plot) : -1;
                 _pressX = pos.X;
                 _pressY = pos.Y;

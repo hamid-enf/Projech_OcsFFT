@@ -33,7 +33,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly TextBlock _editorSampleState, _editorCompareState;
         private readonly Button _timeCursors;
         private readonly Button _valueCursors;
-        private readonly Button _edgeSnap, _protocolSnap;
+        private readonly Button _edgeSnap, _protocolSnap, _markerSnap;
         private readonly Button _displayToggle;
         private readonly Button _xyView;
         private readonly Button _xyTrail;
@@ -274,10 +274,12 @@ namespace Enf.OcsFFT.App.Views
             _valueCursors = Button("C/D value: OFF");
             _edgeSnap = Button("Edge snap: OFF");
             _protocolSnap = Button("Bit snap: OFF");
+            _markerSnap = Button("Marker snap: OFF");
             _timeCursors.Click += delegate { _chart.ToggleTimeCursors(); };
             _valueCursors.Click += delegate { _chart.ToggleValueCursors(); };
             _edgeSnap.Click += delegate { _chart.ToggleEdgeSnap(); };
             _protocolSnap.Click += delegate { _chart.ToggleProtocolBitSnap(); };
+            _markerSnap.Click += delegate { _chart.ToggleProtocolMarkerSnap(); };
             _timeCursors.ToolTip = "Show draggable time-position cursors. Drag a dashed line with left mouse.";
             _valueCursors.ToolTip = "Show draggable Y-position cursors on analog views; not sampled voltages.";
             _edgeSnap.ToolTip = "Digital only: drag A/B from the desired lane. Snap only to a real edge within 12 WPF DIPs; otherwise free.";
@@ -286,6 +288,8 @@ namespace Enf.OcsFFT.App.Views
             navigation.Children.Add(_valueCursors);
             navigation.Children.Add(_edgeSnap);
             navigation.Children.Add(_protocolSnap);
+            _markerSnap.ToolTip = "Digital protocol only: snap A/B to a visible explicit known marker on the selected lane within 12 DIPs. No gap or seam is crossed. Marker, bit and edge modes are mutually exclusive.";
+            navigation.Children.Add(_markerSnap);
             _xyView = Button("XY view: TRACE");
             _xyView.ToolTip = "XY only: switch between the actual-pair trace and relative sample-count cells (not a measurement).";
             _xyView.Click += delegate { _chart.ToggleXyDensity(); };
@@ -1235,6 +1239,8 @@ namespace Enf.OcsFFT.App.Views
             _edgeSnap.IsEnabled = _chart.CanSnapEdges;
             _protocolSnap.Content = "Bit snap: " + (_chart.ProtocolBitSnapEnabled ? "ON" : "OFF");
             _protocolSnap.IsEnabled = _chart.CanSnapProtocolBits;
+            _markerSnap.Content = "Marker snap: " + (_chart.ProtocolMarkerSnapEnabled ? "ON" : "OFF");
+            _markerSnap.IsEnabled = _chart.CanSnapProtocolMarkers;
             if (!_chart.TimeCursorsVisible && !_chart.ValueCursorsVisible)
             {
                 int index; double x, y;
@@ -1260,7 +1266,7 @@ namespace Enf.OcsFFT.App.Views
                     text += " · 1/|Δt| " + (NativeCursorMath.TryReciprocalTime(_chart.CursorA, _chart.CursorB, out reciprocal)
                         ? reciprocal.ToString("G6", CultureInfo.InvariantCulture) + " Hz" : "—");
                 }
-                if (_chart.EdgeSnapEnabled || _chart.ProtocolBitSnapEnabled)
+                if (_chart.EdgeSnapEnabled || _chart.ProtocolBitSnapEnabled || _chart.ProtocolMarkerSnapEnabled)
                     text += " · snap: " + (_chart.CursorSnapInfo.Length == 0 ? "drag from desired lane" : _chart.CursorSnapInfo);
             }
             if (_chart.ValueCursorsVisible)

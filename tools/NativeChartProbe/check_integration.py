@@ -212,15 +212,28 @@ def check(overlay=None, bom_overlay=None):
          and 'bool showEdge = !bit || _protocolBitGrid;' in protocol_surface
          and '_protocolBitGrid.IsEnabled = _protocolBitBadges.IsEnabled = hasBits;' in lab,
          'protocol bit grid and badges must remain independent under the master bit filter')
+    protocol_bit = protocol.split('public bool TryNearestBitBoundary', 1)[-1].split('public bool TryNearestMarker', 1)[0]
+    protocol_marker = protocol.split('public bool TryNearestMarker', 1)[-1].split('private static bool SegmentKnown', 1)[0]
     want('_protocolSnap.Click += delegate { _chart.ToggleProtocolBitSnap(); };' in lab
          and '_protocolSnap.IsEnabled = _chart.CanSnapProtocolBits;' in lab
          and 'if (_edgeSnap) _protocolBitSnap = false;' in protocol_surface
          and 'if (_protocolBitSnap) _edgeSnap = false;' in protocol_surface
-         and 'if (!_known[i] || item.Shape != NativeProtocolShape.Bit || item.Lane != lane' in protocol
-         and '|| (sourceMask & (int)item.Source) == 0) continue;' in protocol
-         and 'candidate < viewMin || candidate > viewMax || distance > best' in protocol
-         and 'if (!Covered(trace, left, right, left == right)) continue;' in protocol,
+         and 'if (!_known[i] || item.Shape != NativeProtocolShape.Bit || item.Lane != lane' in protocol_bit
+         and '|| (sourceMask & (int)item.Source) == 0) continue;' in protocol_bit
+         and 'candidate < viewMin || candidate > viewMax || distance > best' in protocol_bit
+         and 'if (!Covered(trace, left, right, left == right)) continue;' in protocol_bit,
          'bit snap must use visible explicit known endpoints with provenance and no gap crossing')
+    want('_markerSnap.Click += delegate { _chart.ToggleProtocolMarkerSnap(); };' in lab
+         and '_markerSnap.IsEnabled = _chart.CanSnapProtocolMarkers;' in lab
+         and 'if (_edgeSnap) _protocolMarkerSnap = false;' in protocol_surface
+         and 'if (_protocolBitSnap) _protocolMarkerSnap = false;' in protocol_surface
+         and 'if (_protocolMarkerSnap) { _edgeSnap = false; _protocolBitSnap = false; }' in protocol_surface
+         and 'if (!CanSnapProtocolMarkers) _protocolMarkerSnap = false;' in protocol_surface
+         and 'if (!_known[i] || item.Shape != NativeProtocolShape.Marker || item.Lane != lane' in protocol_marker
+         and '|| (sourceMask & (int)item.Source) == 0) continue;' in protocol_marker
+         and 'candidate < viewMin || candidate > viewMax || distance > best' in protocol_marker
+         and 'if (!Covered(trace, left, right, left == right)) continue;' in protocol_marker,
+         'marker snap must use visible explicit known markers and disarm on hidden sources')
     cursor_math = read(BASE + 'src/OcsFFT.Charting.Native/NativeGestureMath.cs')
     want('if (!_chart.IsSpectrum)\n                {\n                    double reciprocal;' in lab
          and 'NativeCursorMath.TryReciprocalTime(_chart.CursorA, _chart.CursorB, out reciprocal)' in lab
