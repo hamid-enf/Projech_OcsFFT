@@ -43,7 +43,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly Button _analogMode;
         private readonly Button _spectrumBars;
         private readonly Button _protocolFilter;
-        private readonly Button _protocolBands, _protocolBits, _protocolMarkers;
+        private readonly Button _protocolBands, _protocolBits, _protocolMarkers, _protocolBitGrid, _protocolBitBadges;
         private readonly Button _palette;
         private readonly Button _grid;
         private readonly Button _border;
@@ -227,6 +227,12 @@ namespace Enf.OcsFFT.App.Views
             _protocolBits.Click += delegate { _chart.ToggleProtocolDetail(NativeProtocolDetails.Bits); };
             _protocolMarkers.Click += delegate { _chart.ToggleProtocolDetail(NativeProtocolDetails.Markers); };
             navigation.Children.Add(_protocolBands); navigation.Children.Add(_protocolBits); navigation.Children.Add(_protocolMarkers);
+            _protocolBitGrid = Button("Bit grid: unavailable"); _protocolBitBadges = Button("Bit badges: unavailable");
+            _protocolBitGrid.ToolTip = "Show dashed boundaries from explicit known bit cells only; requires Protocol bits ON.";
+            _protocolBitBadges.ToolTip = "Show the explicit bit band and label independently of its boundary grid; requires Protocol bits ON.";
+            _protocolBitGrid.Click += delegate { _chart.ToggleProtocolBitGrid(); };
+            _protocolBitBadges.Click += delegate { _chart.ToggleProtocolBitBadges(); };
+            navigation.Children.Add(_protocolBitGrid); navigation.Children.Add(_protocolBitBadges);
             _groupFirst = Button("First group");
             _groupSecond = Button("Second group");
             _groupAll = Button("All series");
@@ -963,6 +969,10 @@ namespace Enf.OcsFFT.App.Views
             _protocolBands.Content = "Protocol bands: " + (!hasGuides ? "unavailable" : ((_chart.ProtocolDetails & NativeProtocolDetails.Bands) != 0 ? "ON" : "OFF"));
             _protocolBits.Content = "Protocol bits: " + (!hasGuides ? "unavailable" : ((_chart.ProtocolDetails & NativeProtocolDetails.Bits) != 0 ? "ON" : "OFF"));
             _protocolMarkers.Content = "Protocol markers: " + (!hasGuides ? "unavailable" : ((_chart.ProtocolDetails & NativeProtocolDetails.Markers) != 0 ? "ON" : "OFF"));
+            bool hasBits = hasGuides && (_chart.ProtocolDetails & NativeProtocolDetails.Bits) != 0;
+            _protocolBitGrid.IsEnabled = _protocolBitBadges.IsEnabled = hasBits;
+            _protocolBitGrid.Content = "Bit grid: " + (!hasGuides ? "unavailable" : (_chart.ProtocolBitGridVisible ? "ON" : "OFF"));
+            _protocolBitBadges.Content = "Bit badges: " + (!hasGuides ? "unavailable" : (_chart.ProtocolBitBadgesVisible ? "ON" : "OFF"));
             _analogMode.Content = "Analog: " + (_chart.AnalogRenderMode == NativeAnalogRenderMode.Line ? "LINE"
                 : (_chart.AnalogRenderMode == NativeAnalogRenderMode.Points ? "POINTS" : "LINE + POINTS"));
             _palette.Content = "Palette: " + _chart.PaletteName;

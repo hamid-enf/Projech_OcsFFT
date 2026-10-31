@@ -176,6 +176,12 @@ def check(overlay=None, bom_overlay=None):
          and 'if ((_protocolDetails & detail) == 0) continue;' in protocol_surface
          and 'if (!_protocolGuides.KnownAt(i) || (_protocolMask & (int)item.Source) == 0) continue;' in protocol_surface,
          'protocol detail controls must remain independent and gap-aware')
+    want('_protocolBitGrid.Click += delegate { _chart.ToggleProtocolBitGrid(); };' in lab
+         and '_protocolBitBadges.Click += delegate { _chart.ToggleProtocolBitBadges(); };' in lab
+         and 'bool showBand = !bit || _protocolBitBadges;' in protocol_surface
+         and 'bool showEdge = !bit || _protocolBitGrid;' in protocol_surface
+         and '_protocolBitGrid.IsEnabled = _protocolBitBadges.IsEnabled = hasBits;' in lab,
+         'protocol bit grid and badges must remain independent under the master bit filter')
     want('heatCalc.Click += delegate { NativeHeatmap map = ChartLabAnalysis.CalculatedStftFixture(false);' in lab
          and 'heatGap.Click += delegate { NativeHeatmap map = ChartLabAnalysis.CalculatedStftFixture(true);' in lab
          and 'Bin-centred bands clipped at Nyquist differ from product floor-cell ownership' in lab,

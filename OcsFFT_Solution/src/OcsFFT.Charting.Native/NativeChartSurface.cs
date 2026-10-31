@@ -54,6 +54,7 @@ namespace Enf.OcsFFT.Charting.Native
         private NativeProtocolGuides _protocolGuides;
         private int _protocolMask = 3;
         private NativeProtocolDetails _protocolDetails = NativeProtocolDetails.All;
+        private bool _protocolBitGrid = true, _protocolBitBadges = true;
         private NativeSpectrumBars _spectrumBars;
         private double _spectrumBarsMin, _spectrumBarsMax;
         private NativeAxisTicks _cachedYTicks;
@@ -184,6 +185,8 @@ namespace Enf.OcsFFT.Charting.Native
         public int ProtocolSuppressed { get { return _protocolGuides == null ? 0 : _protocolGuides.Suppressed; } }
         public int ProtocolMask { get { return _protocolGuides == null ? 0 : _protocolMask; } }
         public NativeProtocolDetails ProtocolDetails { get { return _protocolGuides == null ? NativeProtocolDetails.None : _protocolDetails; } }
+        public bool ProtocolBitGridVisible { get { return _protocolGuides != null && _protocolBitGrid; } }
+        public bool ProtocolBitBadgesVisible { get { return _protocolGuides != null && _protocolBitBadges; } }
         public bool SpectrumBarsEnabled { get { return IsSpectrum && _spectrumBarsEnabled; } }
         public int SpectrumBarCount
         {
@@ -455,7 +458,7 @@ namespace Enf.OcsFFT.Charting.Native
         {
             CancelGesture();
             _spectrum = false; _spectrumBarsEnabled = false; _spectrumBars = null; _cachedYGutterDpi = double.NaN;
-            _protocolGuides = null; _protocolMask = 3; _protocolDetails = NativeProtocolDetails.All;
+            _protocolGuides = null; _protocolMask = 3; _protocolDetails = NativeProtocolDetails.All; _protocolBitGrid = _protocolBitBadges = true;
             bool hadPointer = _hasPointer;
             _hasPointer = false; // a new record can change the plot's label gutter
             _selectedXyIndex = -1; // selections never cross snapshots
@@ -709,7 +712,7 @@ namespace Enf.OcsFFT.Charting.Native
             if (guides == null) throw new ArgumentNullException("guides");
             if (!IsDigital || !ReferenceEquals(guides.Document, _document))
                 throw new ArgumentException("Guides must belong to the current digital document.", "guides");
-            CancelGesture(); _protocolGuides = guides; _protocolMask = 3; _protocolDetails = NativeProtocolDetails.All;
+            CancelGesture(); _protocolGuides = guides; _protocolMask = 3; _protocolDetails = NativeProtocolDetails.All; _protocolBitGrid = _protocolBitBadges = true;
             InvalidateVisual(); NotifyViewportChanged();
         }
         public void CycleProtocolGuides()
@@ -717,6 +720,19 @@ namespace Enf.OcsFFT.Charting.Native
             if (_protocolGuides == null) return;
             _protocolMask = _protocolMask == 3 ? 1 : (_protocolMask == 1 ? 2 : (_protocolMask == 2 ? 0 : 3));
             InvalidateVisual(); NotifyViewportChanged();
+        }
+
+        /// <summary>Bit grid and badges are display-only options under the
+        /// master Bits filter. They do not change metadata, samples or gaps.</summary>
+        public void ToggleProtocolBitGrid()
+        {
+            if (_protocolGuides == null) return;
+            _protocolBitGrid = !_protocolBitGrid; InvalidateVisual(); NotifyViewportChanged();
+        }
+        public void ToggleProtocolBitBadges()
+        {
+            if (_protocolGuides == null) return;
+            _protocolBitBadges = !_protocolBitBadges; InvalidateVisual(); NotifyViewportChanged();
         }
 
         /// <summary>Show/hide one explicit kind of guide, independent of
@@ -1232,6 +1248,10 @@ namespace Enf.OcsFFT.Charting.Native
                 NativeProtocolDetails detail = item.Shape == NativeProtocolShape.Marker ? NativeProtocolDetails.Markers
                     : item.Shape == NativeProtocolShape.Bit ? NativeProtocolDetails.Bits : NativeProtocolDetails.Bands;
                 if ((_protocolDetails & detail) == 0) continue;
+                bool bit = item.Shape == NativeProtocolShape.Bit;
+                bool showBand = !bit || _protocolBitBadges;
+                bool showEdge = !bit || _protocolBitGrid;
+                if (!showBand && !showEdge) continue;
                 int row = -1;
                 for (int r = 0; r < _geometry.Count; r++)
                     if (_geometry.LayerAt(r).SeriesIndex == item.Lane) { row = r; break; }
@@ -1259,23 +1279,32 @@ namespace Enf.OcsFFT.Charting.Native
                     : (item.Shape == NativeProtocolShape.Cycle ? 0.27 : 0.39));
                 if (!foreground)
                 {
-                    Brush fill = item.Source == NativeProtocolSource.Encoder ? ProtocolEncoderFill : ProtocolDecoderFill;
-                    dc.DrawRectangle(fill, null, new Rect(x0, y, x1 - x0, bandHeight));
+                    if (showBand)
+                    {
+                        Brush fill = item.Source == NativeProtocolSource.Encoder ? ProtocolEncoderFill : ProtocolDecoderFill;
+                        dc.DrawRectangle(fill, null, new Rect(x0, y, x1 - x0, bandHeight));
+                    }
                     continue;
                 }
-                Pen bandPen = item.Source == NativeProtocolSource.Encoder ? ProtocolEncoderBandPen : ProtocolDecoderBandPen;
-                dc.DrawLine(bandPen, new Point(x0, y), new Point(x1, y));
-                dc.DrawLine(bandPen, new Point(x0, y + bandHeight), new Point(x1, y + bandHeight));
+                if (showBand)
+                {
+                    Pen bandPen = item.Source == NativeProtocolSource.Encoder ? ProtocolEncoderBandPen : ProtocolDecoderBandPen;
+                    dc.DrawLine(bandPen, new Point(x0, y), new Point(x1, y));
+                    dc.DrawLine(bandPen, new Point(x0, y + bandHeight), new Point(x1, y + bandHeight));
+                }
                 double edgeTop = item.Shape == NativeProtocolShape.Bit ? top : y;
                 double edgeBottom = item.Shape == NativeProtocolShape.Bit ? top + rowHeight : y + bandHeight;
-                if (item.Start >= _view.XMin && item.Start <= _view.XMax)
+                if (showEdge && item.Start >= _view.XMin && item.Start <= _view.XMax)
                     dc.DrawLine(pen, new Point(x0, edgeTop), new Point(x0, edgeBottom));
-                if (item.End >= _view.XMin && item.End <= _view.XMax)
+                if (showEdge && item.End >= _view.XMin && item.End <= _view.XMax)
                     dc.DrawLine(pen, new Point(x1, edgeTop), new Point(x1, edgeBottom));
-                FormattedText text = Label(item.Label, VisualTreeHelper.GetDpi(this).PixelsPerDip, pen.Brush);
-                if (bandHeight >= text.Height && x1 - x0 >= text.Width + 6)
-                    dc.DrawText(text, new Point(x0 + (x1 - x0 - text.Width) * 0.5,
-                        y + (bandHeight - text.Height) * 0.5));
+                if (showBand)
+                {
+                    FormattedText text = Label(item.Label, VisualTreeHelper.GetDpi(this).PixelsPerDip, pen.Brush);
+                    if (bandHeight >= text.Height && x1 - x0 >= text.Width + 6)
+                        dc.DrawText(text, new Point(x0 + (x1 - x0 - text.Width) * 0.5,
+                            y + (bandHeight - text.Height) * 0.5));
+                }
             }
         }
 

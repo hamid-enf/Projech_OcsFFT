@@ -14,6 +14,11 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (APP + 'Views/NativeChartLabWindow.cs', '_protocolBitGrid.Click += delegate { _chart.ToggleProtocolBitGrid(); };', '', 'protocol bit grid and badges must remain independent'),
+    (APP + 'Views/NativeChartLabWindow.cs', '_protocolBitBadges.Click += delegate { _chart.ToggleProtocolBitBadges(); };', '', 'protocol bit grid and badges must remain independent'),
+    (NATIVE + 'NativeChartSurface.cs', 'bool showBand = !bit || _protocolBitBadges;', 'bool showBand = true;', 'protocol bit grid and badges must remain independent'),
+    (NATIVE + 'NativeChartSurface.cs', 'bool showEdge = !bit || _protocolBitGrid;', 'bool showEdge = true;', 'protocol bit grid and badges must remain independent'),
+    (APP + 'Views/NativeChartLabWindow.cs', '_protocolBitGrid.IsEnabled = _protocolBitBadges.IsEnabled = hasBits;', '', 'protocol bit grid and badges must remain independent'),
     (APP + 'Views/NativeChartLabWindow.cs', '_protocolBands.Click += delegate { _chart.ToggleProtocolDetail(NativeProtocolDetails.Bands); };', '', 'protocol detail controls must remain independent'),
     (APP + 'Views/NativeChartLabWindow.cs', '_protocolBits.Click += delegate { _chart.ToggleProtocolDetail(NativeProtocolDetails.Bits); };', '', 'protocol detail controls must remain independent'),
     (APP + 'Views/NativeChartLabWindow.cs', '_protocolMarkers.Click += delegate { _chart.ToggleProtocolDetail(NativeProtocolDetails.Markers); };', '', 'protocol detail controls must remain independent'),

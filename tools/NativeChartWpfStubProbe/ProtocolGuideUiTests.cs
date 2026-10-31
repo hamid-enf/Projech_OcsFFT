@@ -175,5 +175,51 @@ internal static partial class Program
             && chart.ProtocolDetails == NativeProtocolDetails.None,
             "switching away disables all protocol-detail controls");
 
+        load.FakeClick(); ctx = Render(chart);
+        var grid = FindButton(all, "Bit grid: ON"); var badges = FindButton(all, "Bit badges: ON");
+        Check(grid != null && badges != null && grid.IsEnabled && badges.IsEnabled,
+            "bit boundary grid and bit badges have independent controls");
+        if (grid == null || badges == null) return;
+        int originalTrace = ctx.AmberLines;
+        grid.FakeClick(); ctx = Render(chart);
+        Check(grid.Content.ToString() == "Bit grid: OFF" && ProtocolLines(ctx, 0x62, 0xDD).Count == 2
+            && ProtocolLines(ctx, 0xDF, 0xA6).Count == 2 && ProtocolFills(ctx, 0x1B, 0x43) == 4
+            && ProtocolFills(ctx, 0x42, 0x2D) == 4 && ctx.Texts.Contains("G1 b0=1")
+            && ProtocolLines(ctx, 0xF8, 0xD2).Count == 2 && ctx.AmberLines == originalTrace,
+            "bit grid off leaves badges, frame edges, markers and the waveform unchanged");
+        badges.FakeClick(); ctx = Render(chart);
+        Check(badges.Content.ToString() == "Bit badges: OFF" && ProtocolLines(ctx, 0x62, 0xDD).Count == 2
+            && ProtocolLines(ctx, 0xDF, 0xA6).Count == 2 && ProtocolFills(ctx, 0x1B, 0x43) == 1
+            && ProtocolFills(ctx, 0x42, 0x2D) == 1 && !ctx.Texts.Contains("G1 b0=1")
+            && ctx.Texts.Contains("ENC G1 0x5") && ctx.AmberLines == originalTrace,
+            "bit grid and badges both off hide only bit overlays");
+        grid.FakeClick(); ctx = Render(chart);
+        Check(ProtocolLines(ctx, 0x62, 0xDD).Count == 8 && ProtocolLines(ctx, 0xDF, 0xA6).Count == 8
+            && ProtocolFills(ctx, 0x1B, 0x43) == 1 && ProtocolFills(ctx, 0x42, 0x2D) == 1
+            && !ctx.Texts.Contains("G1 b0=1") && chart.ProtocolSuppressed == 2 && ctx.AmberLines == originalTrace,
+            "bit grid alone retains only explicit known boundaries without inventing badges or crossing gaps");
+        bits.FakeClick(); ctx = Render(chart);
+        Check(!grid.IsEnabled && !badges.IsEnabled && ProtocolLines(ctx, 0x62, 0xDD).Count == 2
+            && ProtocolFills(ctx, 0x1B, 0x43) == 1 && ctx.AmberLines == originalTrace,
+            "master bit filter hides both details and disables subordinate controls");
+        bits.FakeClick(); ctx = Render(chart);
+        Check(grid.IsEnabled && badges.IsEnabled && grid.Content.ToString() == "Bit grid: ON"
+            && badges.Content.ToString() == "Bit badges: OFF" && ProtocolLines(ctx, 0x62, 0xDD).Count == 8,
+            "master bit filter restores prior independent grid and badge choices");
+        var directDocument = ChartLabSamples.ProtocolDemo();
+        var directGuides = ChartLabSamples.ProtocolDemoGuides(directDocument);
+        var directSurface = new NativeChartSurface(); directSurface.SetDocument(directDocument);
+        directSurface.SetProtocolGuides(directGuides); directSurface.ToggleProtocolBitGrid(); directSurface.ToggleProtocolBitBadges();
+        directSurface.SetProtocolGuides(directGuides);
+        Check(directSurface.ProtocolBitGridVisible && directSurface.ProtocolBitBadgesVisible,
+            "rebinding guides on the same document restores grid and badge defaults");
+        load.FakeClick();
+        Check(grid.Content.ToString() == "Bit grid: ON" && badges.Content.ToString() == "Bit badges: ON",
+            "new guide snapshot restores both bit display defaults");
+        analog.FakeClick();
+        Check(!grid.IsEnabled && !badges.IsEnabled && grid.Content.ToString() == "Bit grid: unavailable"
+            && badges.Content.ToString() == "Bit badges: unavailable",
+            "switching away disables and clears bit control status");
+
     }
 }
