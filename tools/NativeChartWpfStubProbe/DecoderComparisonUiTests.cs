@@ -65,7 +65,9 @@ internal static partial class Program
         Check(all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)
             && ((TextBlock)e).Text.Contains("8× simulated preview") && ((TextBlock)e).Text.Contains("no device capture or output"))
             && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)
-            && ((TextBlock)e).Text.Contains("ACK is generated, not observed") && ((TextBlock)e).Text.Contains("row starts")),
+            && ((TextBlock)e).Text.Contains("ACK is generated, not observed") && ((TextBlock)e).Text.Contains("row starts")
+            && ((TextBlock)e).Text.Contains("command/cycle lane is a display convention")
+            && ((TextBlock)e).Text.Contains("row markers are assigned to SIM SDA by convention")),
             "I2C comparison discloses generated ACK, simulated source and derived condition markers");
         filter.FakeClick(); ctx = Render(chart);
         Check(chart.ProtocolMask == 1 && ctx.Texts.Contains("Addr 0x50 W +ACK") && !ctx.Texts.Contains("0x50 W"),
@@ -93,6 +95,7 @@ internal static partial class Program
             && chart.Viewport.YMin == beforeMarkerView.YMin && chart.Viewport.YMax == beforeMarkerView.YMax
             && chart.LaneWindow.Start == beforeLanes.Start && chart.LaneWindow.Span == beforeLanes.Span
             && markerState.Text.Contains("1/2") && markerState.Text.Contains("DEC · lane 4 · START")
+            && markerState.Text.Contains("lane: display convention")
             && !markerPrev.IsEnabled && markerNext.IsEnabled,
             "first I2C marker cancels drag, retains scale and lanes, and labels source and event");
         markerNext.FakeClick(); var stopFocus = chart.ProtocolMarkerFocus; var lastMarkerView = chart.Viewport;
@@ -137,7 +140,8 @@ internal static partial class Program
             "leaving I2C comparison clears marker navigation identity and metadata");
         FindButton(all, "Protocol TEST").FakeClick(); markerFirst.FakeClick();
         Check(chart.ProtocolMarkerCount == 2 && chart.ProtocolMarkerFocus.Source == NativeProtocolSource.Encoder
-            && chart.ProtocolMarkerFocus.Lane == 0 && markerState.Text.Contains("ENC · lane 1 · G1 mark"),
+            && chart.ProtocolMarkerFocus.Lane == 0 && markerState.Text.Contains("ENC · lane 1 · G1 mark")
+            && markerState.Text.Contains("lane: unspecified"),
             "marker focus retains encoder source and lane provenance");
         markerNext.FakeClick();
         Check(chart.ProtocolMarkerFocus.Source == NativeProtocolSource.Decoder && chart.ProtocolMarkerFocus.Lane == 1

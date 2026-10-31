@@ -68,6 +68,9 @@ namespace Enf.OcsFFT.App.Views
         /// idle intervals and it is not a record of actual hardware output.
         /// Bit cells carry no command identity in the plan, so GroupId stays 0;
         /// only explicit command/cycle indices supply group membership.
+        /// Command and cycle spans have no lane field: placing them on TX/SDA
+        /// is an adapter display convention, not explicit source metadata.
+        /// Bit DataRoleIndex is supplied by the plan and is checked before mapping.
         /// The caller must not mutate the plan while this copy is made.</summary>
         public static LabProtocolSnapshot EncoderSnapshot(CompiledProtocolPlan plan)
         {
@@ -115,14 +118,16 @@ namespace Enf.OcsFFT.App.Views
                     throw new ArgumentException("Invalid command metadata.", "plan");
                 int group = span.CommandIndex + 1;
                 guides.Add(new NativeProtocolGuide(NativeProtocolSource.Encoder, NativeProtocolShape.Frame, dataRole,
-                    span.StartTick / rate, span.EndTick / rate, "CMD G" + group.ToString(CultureInfo.InvariantCulture), group));
+                    span.StartTick / rate, span.EndTick / rate, "CMD G" + group.ToString(CultureInfo.InvariantCulture), group,
+                    NativeProtocolLaneProvenance.DisplayConvention));
             }
             foreach (ProtocolCycleSpan span in plan.CycleSpans)
             {
                 if (span == null || !groups.Contains(span.CommandIndex) || !ValidTicks(span.StartTick, span.EndTick, length))
                     throw new ArgumentException("Invalid cycle metadata.", "plan");
                 guides.Add(new NativeProtocolGuide(NativeProtocolSource.Encoder, NativeProtocolShape.Cycle, dataRole,
-                    span.StartTick / rate, span.EndTick / rate, span.Label, span.CommandIndex + 1));
+                    span.StartTick / rate, span.EndTick / rate, span.Label, span.CommandIndex + 1,
+                    NativeProtocolLaneProvenance.DisplayConvention));
             }
             foreach (ProtocolBitCell bit in plan.BitCells)
             {
@@ -134,7 +139,7 @@ namespace Enf.OcsFFT.App.Views
                 if (bit.BitValue >= 0 && label != "0" && label != "1")
                     label += "=" + bit.BitValue.ToString(CultureInfo.InvariantCulture);
                 guides.Add(new NativeProtocolGuide(NativeProtocolSource.Encoder, NativeProtocolShape.Bit, dataRole,
-                    bit.StartTick / rate, bit.EndTick / rate, label, 0));
+                    bit.StartTick / rate, bit.EndTick / rate, label, 0, NativeProtocolLaneProvenance.SourceRole));
             }
             return new LabProtocolSnapshot(document, guides.ToArray());
         }
@@ -195,7 +200,7 @@ namespace Enf.OcsFFT.App.Views
                 summaries.Add(row.Text);
                 if (row.Text.IndexOf("parity error", StringComparison.OrdinalIgnoreCase) >= 0)
                     guides.Add(new NativeProtocolGuide(NativeProtocolSource.Decoder, NativeProtocolShape.Marker, 1,
-                        row.StartSeconds, row.StartSeconds, "PARITY ERR", 0));
+                        row.StartSeconds, row.StartSeconds, "PARITY ERR", 0, RowLaneProvenance(row, 0)));
             }
             if (decoded.Rows.Count == 0 && string.IsNullOrEmpty(decoded.Error)) summaries.Add("No decoded rows.");
             foreach (string warning in decoded.Warnings) summaries.Add(warning);
@@ -251,7 +256,7 @@ namespace Enf.OcsFFT.App.Views
                 summaries.Add(row.Text);
                 if (row.Kind == "i2c-start" || row.Kind == "i2c-restart" || row.Kind == "i2c-stop")
                     guides.Add(new NativeProtocolGuide(NativeProtocolSource.Decoder, NativeProtocolShape.Marker, 3,
-                        row.StartSeconds, row.StartSeconds, row.Text, 0));
+                        row.StartSeconds, row.StartSeconds, row.Text, 0, RowLaneProvenance(row, 1)));
             }
             if (decoded.Rows.Count == 0 && string.IsNullOrEmpty(decoded.Error)) summaries.Add("No decoded rows.");
             foreach (string warning in decoded.Warnings) summaries.Add(warning);
@@ -260,13 +265,25 @@ namespace Enf.OcsFFT.App.Views
                 string.Join(" · ", summaries.ToArray()));
         }
 
+        // Rows in the current fixtures have Lane == -1. If a future decoder
+        // supplies a conflicting role, fail closed rather than silently
+        // assigning the event to the wrong simulated display lane.
+        internal static NativeProtocolLaneProvenance RowLaneProvenance(DecoderRow row, int expectedSourceLane)
+        {
+            if (row == null) throw new ArgumentNullException("row");
+            if (expectedSourceLane < 0) throw new ArgumentOutOfRangeException("expectedSourceLane");
+            if (row.Lane == -1) return NativeProtocolLaneProvenance.DisplayConvention;
+            if (row.Lane == expectedSourceLane) return NativeProtocolLaneProvenance.SourceRole;
+            throw new ArgumentException("Decoder row lane conflicts with the expected source role.", "row");
+        }
+
         private static void AddI2cDecoderGuide(List<NativeProtocolGuide> guides, DecoderAnnotation a,
             NativeProtocolShape shape, int expectedTrack)
         {
             if (a == null || a.Lane != 1 || a.Track != expectedTrack)
                 throw new ArgumentException("Unexpected I2C SDA lane or track.");
             guides.Add(new NativeProtocolGuide(NativeProtocolSource.Decoder, shape, 3,
-                a.StartSeconds, a.EndSeconds, a.Label, 0));
+                a.StartSeconds, a.EndSeconds, a.Label, 0, NativeProtocolLaneProvenance.SourceRole));
         }
 
         private static void AddDecoderGuide(List<NativeProtocolGuide> guides, DecoderAnnotation a,
@@ -275,7 +292,7 @@ namespace Enf.OcsFFT.App.Views
             if (a == null || a.Lane != 0 || a.Track != expectedTrack)
                 throw new ArgumentException("Unexpected decoder lane or track.");
             guides.Add(new NativeProtocolGuide(NativeProtocolSource.Decoder, shape, 1,
-                a.StartSeconds, a.EndSeconds, a.Label, 0));
+                a.StartSeconds, a.EndSeconds, a.Label, 0, NativeProtocolLaneProvenance.SourceRole));
         }
 
         private static bool ValidTicks(int start, int end, int length)

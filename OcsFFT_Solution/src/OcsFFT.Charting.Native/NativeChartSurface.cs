@@ -205,6 +205,7 @@ namespace Enf.OcsFFT.Charting.Native
         public int ProtocolCycleCount { get { return _protocolGuides == null ? 0 : _protocolGuides.KnownCycleCount(NativeProtocolSource.Encoder, ProtocolCycleLaneMask); } }
         public int ProtocolCyclePosition { get { return _protocolGuides == null ? -1 : _protocolGuides.CycleRank(NativeProtocolSource.Encoder, ProtocolCycleLaneMask, _protocolCycleGuideIndex); } }
         public string ProtocolCycleLabel { get { return ProtocolCyclePosition < 0 ? "" : _protocolGuides.At(_protocolCycleGuideIndex).Label; } }
+        public NativeProtocolGuide ProtocolCycleFocus { get { return ProtocolCyclePosition < 0 ? null : _protocolGuides.At(_protocolCycleGuideIndex); } }
         private int ProtocolMarkerLaneMask
         {
             get
@@ -2013,7 +2014,9 @@ namespace Enf.OcsFFT.Charting.Native
                     {
                         NativeProtocolGuide guide = _protocolGuides.At(guideIndex); value = marker;
                         _snapInfo = _document.SeriesAt(_snapSeries).Name + ": "
-                            + (guide.Source == NativeProtocolSource.Encoder ? "ENC" : "DEC") + " explicit marker [" + guide.Label + "]";
+                            + (guide.Source == NativeProtocolSource.Encoder ? "ENC" : "DEC") + " explicit marker [" + guide.Label + "]"
+                            + (guide.LaneProvenance == NativeProtocolLaneProvenance.DisplayConvention ? " · lane is a display convention"
+                                : guide.LaneProvenance == NativeProtocolLaneProvenance.Unspecified ? " · lane provenance unspecified" : "");
                     }
                     else _snapInfo = _snapSeries >= 0 ? _document.SeriesAt(_snapSeries).Name + ": no nearby visible marker; free"
                         : "no visible lane; free";

@@ -14,6 +14,17 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (NATIVE + 'NativeProtocolGuides.cs', 'NativeProtocolLaneProvenance laneProvenance = NativeProtocolLaneProvenance.Unspecified', 'NativeProtocolLaneProvenance laneProvenance = NativeProtocolLaneProvenance.SourceRole', 'protocol lane provenance must distinguish'),
+    (NATIVE + 'NativeProtocolGuides.cs', 'LaneProvenance = laneProvenance;', '', 'protocol lane provenance must distinguish'),
+    (APP + 'Views/ChartLabProtocol.cs', 'span.Label, span.CommandIndex + 1,\n                    NativeProtocolLaneProvenance.DisplayConvention', 'span.Label, span.CommandIndex + 1,\n                    NativeProtocolLaneProvenance.SourceRole', 'protocol lane provenance must distinguish'),
+    (APP + 'Views/ChartLabProtocol.cs', '"CMD G" + group.ToString(CultureInfo.InvariantCulture), group,\n                    NativeProtocolLaneProvenance.DisplayConvention', '"CMD G" + group.ToString(CultureInfo.InvariantCulture), group,\n                    NativeProtocolLaneProvenance.SourceRole', 'protocol lane provenance must distinguish'),
+    (APP + 'Views/ChartLabProtocol.cs', 'bit.EndTick / rate, label, 0, NativeProtocolLaneProvenance.SourceRole', 'bit.EndTick / rate, label, 0, NativeProtocolLaneProvenance.DisplayConvention', 'protocol lane provenance must distinguish'),
+    (APP + 'Views/ChartLabProtocol.cs', 'if (row.Lane == -1) return NativeProtocolLaneProvenance.DisplayConvention;', 'if (row.Lane == -1) return NativeProtocolLaneProvenance.SourceRole;', 'protocol lane provenance must distinguish'),
+    (APP + 'Views/ChartLabProtocol.cs', 'if (row.Lane == expectedSourceLane) return NativeProtocolLaneProvenance.SourceRole;', '', 'protocol lane provenance must distinguish'),
+    (APP + 'Views/ChartLabProtocol.cs', 'Decoder row lane conflicts with the expected source role.', 'Ignore conflicts.', 'protocol lane provenance must distinguish'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'command/cycle lane is a display convention (SDA)', 'command/cycle lane is source-supplied (SDA)', 'protocol lane provenance must distinguish'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'row markers are assigned to SIM SDA by convention', 'row markers are supplied on SIM SDA', 'protocol lane provenance must distinguish'),
+    (NATIVE + 'NativeChartSurface.cs', 'lane is a display convention', 'lane is source-supplied', 'protocol lane provenance must distinguish'),
     (APP + 'Views/NativeChartLabWindow.cs', '_markerFirst.Click += delegate { _chart.FocusProtocolMarker(0); };', '', 'marker navigation must respect'),
     (APP + 'Views/NativeChartLabWindow.cs', '_markerPrev.Click += delegate { _chart.FocusProtocolMarker(-1); };', '', 'marker navigation must respect'),
     (APP + 'Views/NativeChartLabWindow.cs', '_markerNext.Click += delegate { _chart.FocusProtocolMarker(1); };', '', 'marker navigation must respect'),

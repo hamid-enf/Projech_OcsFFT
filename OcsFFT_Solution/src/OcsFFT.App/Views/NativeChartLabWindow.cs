@@ -774,7 +774,7 @@ namespace Enf.OcsFFT.App.Views
                 + " · no device output";
             _sampleCount = snapshot.Document.SeriesAt(0).Trace.Count;
             SetLegend("● ENC", Solid(0xEC, 0xB0, 0x5D), "", null,
-                "One synthetic encoder preview pass, not hardware output. Bit times are explicit; bit group is unspecified.");
+                "One synthetic encoder preview pass, not hardware output. Bit times are explicit; bit group is unspecified. Encoder command/cycle lane is a display convention (TX); bit role is supplied by the plan.");
             ConfigureGroups(false, false);
             _chart.SetDocument(snapshot.Document);
             _chart.SetProtocolGuides(snapshot.Guides);
@@ -786,7 +786,7 @@ namespace Enf.OcsFFT.App.Views
             _sampleName = "I2C ENC TEST: product preview of synthetic 0x50 W / 0x45 · no device output";
             _sampleCount = snapshot.Document.SeriesAt(0).Trace.Count + snapshot.Document.SeriesAt(1).Trace.Count;
             SetLegend("● SCL", Solid(0xEC, 0xB0, 0x5D), "● SDA", Solid(0x7C, 0xC9, 0xED),
-                "Synthetic encoder preview only; ACK is a generated level, not a peripheral acknowledgement. Bit group is unspecified.");
+                "Synthetic encoder preview only; ACK is a generated level, not a peripheral acknowledgement. Bit group is unspecified. Encoder command/cycle lane is a display convention (SDA); bit role is supplied by the plan.");
             ConfigureGroups(false, false);
             _chart.SetDocument(snapshot.Document);
             _chart.SetProtocolGuides(snapshot.Guides);
@@ -802,7 +802,7 @@ namespace Enf.OcsFFT.App.Views
             for (int i = 0; i < snapshot.Document.Count; i++) _sampleCount += snapshot.Document.SeriesAt(i).Trace.Count;
             SetLegend("● ENC SCL", Solid(0xEC, 0xB0, 0x5D), "● ENC SDA", Solid(0x7C, 0xC9, 0xED),
                 "SIM SCL/SDA are copies, not real bus input; ACK is generated, not observed. Decoder rows/warnings: "
-                + comparison.DecoderSummary + " Condition markers are derived from decoder row starts; no bit group inferred.");
+                + comparison.DecoderSummary + " Condition markers are derived from decoder row starts; no bit group inferred. Encoder command/cycle lane is a display convention (ENC SDA); row markers are assigned to SIM SDA by convention when the row has no lane.");
             ConfigureGroups(false, false);
             _chart.SetDocument(snapshot.Document);
             _chart.SetProtocolGuides(snapshot.Guides);
@@ -818,7 +818,7 @@ namespace Enf.OcsFFT.App.Views
             _sampleCount = snapshot.Document.SeriesAt(0).Trace.Count + snapshot.Document.SeriesAt(1).Trace.Count;
             SetLegend("● ENC preview", Solid(0xEC, 0xB0, 0x5D), "● RX sim", Solid(0x7C, 0xC9, 0xED),
                 "Decoder rows/warnings: " + comparison.DecoderSummary
-                + " Marker at a parity-error row start is derived from the decoder row; no bit group inferred.");
+                + " Marker at a parity-error row start is derived from the decoder row; no bit group inferred. Encoder command/cycle lane is a display convention (TX); an unassigned row marker is placed on RX sim by convention.");
             ConfigureGroups(false, false);
             _chart.SetDocument(snapshot.Document);
             _chart.SetProtocolGuides(snapshot.Guides);
@@ -1074,10 +1074,12 @@ namespace Enf.OcsFFT.App.Views
             _cycleFirst.IsEnabled = cycleCount > 0;
             _cyclePrev.IsEnabled = cyclePosition > 0;
             _cycleNext.IsEnabled = cycleCount > 0 && cyclePosition < cycleCount - 1;
+            NativeProtocolGuide cycleFocus = _chart.ProtocolCycleFocus;
             _cycleState.Text = cycleCount == 0 ? "ENC cycle: no visible known spans" : "ENC cycle: "
                 + (cyclePosition < 0 ? "—" : (cyclePosition + 1).ToString(CultureInfo.InvariantCulture))
                 + "/" + cycleCount.ToString(CultureInfo.InvariantCulture)
-                + (cyclePosition < 0 ? " · explicit preview" : " · " + _chart.ProtocolCycleLabel + " · last focus, preview only");
+                + (cyclePosition < 0 ? " · explicit preview" : " · " + _chart.ProtocolCycleLabel + " · last focus, preview only"
+                    + " · lane " + (cycleFocus.Lane + 1).ToString(CultureInfo.InvariantCulture) + ": " + LaneProvenanceText(cycleFocus.LaneProvenance));
             int markerCount = _chart.ProtocolMarkerCount, markerPosition = _chart.ProtocolMarkerPosition;
             _markerFirst.IsEnabled = markerCount > 0;
             _markerPrev.IsEnabled = markerPosition > 0;
@@ -1088,7 +1090,8 @@ namespace Enf.OcsFFT.App.Views
                 + "/" + markerCount.ToString(CultureInfo.InvariantCulture)
                 + (markerFocus == null ? " · supplied events" : " · " + (markerFocus.Source == NativeProtocolSource.Encoder ? "ENC" : "DEC")
                     + " · lane " + (markerFocus.Lane + 1).ToString(CultureInfo.InvariantCulture) + " · " + markerFocus.Label
-                    + " · " + markerFocus.Start.ToString("G6", CultureInfo.InvariantCulture) + " s · last focus only");
+                    + " · " + markerFocus.Start.ToString("G6", CultureInfo.InvariantCulture) + " s · last focus only"
+                    + " · lane: " + LaneProvenanceText(markerFocus.LaneProvenance));
             _analogMode.Content = "Analog: " + (_chart.AnalogRenderMode == NativeAnalogRenderMode.Line ? "LINE"
                 : (_chart.AnalogRenderMode == NativeAnalogRenderMode.Points ? "POINTS" : "LINE + POINTS"));
             _palette.Content = "Palette: " + _chart.PaletteName;
@@ -1104,6 +1107,12 @@ namespace Enf.OcsFFT.App.Views
             _xyScale.Content = "XY scale: " + (_chart.XyEqualScale ? "EQUAL" : "FREE");
             _legendFirst.Foreground = _chart.SeriesBrush(0);
             if (_chart.SeriesCount > 1) _legendSecond.Foreground = _chart.SeriesBrush(1);
+        }
+
+        private static string LaneProvenanceText(NativeProtocolLaneProvenance provenance)
+        {
+            return provenance == NativeProtocolLaneProvenance.DisplayConvention ? "display convention"
+                : provenance == NativeProtocolLaneProvenance.SourceRole ? "mapped source role" : "unspecified";
         }
 
         private void OnViewportChanged(object sender, EventArgs e)

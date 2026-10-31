@@ -8,6 +8,8 @@ internal static partial class Program
 {
     private static void EncoderPreviewTests()
     {
+        Check(typeof(NativeProtocolGuide).GetProperty("LaneProvenance") != null,
+            "protocol guides expose whether lane placement is supplied or an adapter convention");
         CompiledProtocolPlan plan = ChartLabProtocol.UartFixture(false);
         LabProtocolSnapshot view = ChartLabProtocol.EncoderSnapshot(plan);
         Check(plan.Protocol == EncoderProtocolKind.Uart && plan.PreviewWords.Length == 32 && plan.Clock.Fout == 9600
@@ -39,6 +41,14 @@ internal static partial class Program
             && command.Start == plan.CommandSpans[0].StartTick / plan.Clock.Fout
             && command.End == plan.CommandSpans[0].EndTick / plan.Clock.Fout, "command group boundaries are explicit plan ticks");
         Check(cycles && bits, "cycle labels and bit boundaries come directly from plan; bit groups remain unspecified");
+        bool uartLaneOrigins = true;
+        for (int i = 0; i < view.Guides.Count; i++)
+        {
+            NativeProtocolGuide g = view.Guides.At(i);
+            uartLaneOrigins &= g.Lane == 0 && g.LaneProvenance == (g.Shape == NativeProtocolShape.Bit
+                ? NativeProtocolLaneProvenance.SourceRole : NativeProtocolLaneProvenance.DisplayConvention);
+        }
+        Check(uartLaneOrigins, "UART commands/cycles have a convention lane while bit cells map an explicit source role");
         Check(view.Guides.At(1).Label.Contains("0x45") && view.Guides.At(2).Label.Contains("0xA5"),
             "two original byte labels are preserved rather than reconstructed");
         double firstY = trace.YAt(0); string firstLabel = view.Guides.At(1).Label;
@@ -121,7 +131,15 @@ internal static partial class Program
                 && guide.Label == expected && guide.GroupId == 0;
             sawAck |= guide.Label == "ACK=0";
         }
-        Check(explicitI2c && sawAck, "I2C cycle, framing and ACK labels are copied only from explicit SDA metadata");
+        Check(explicitI2c && sawAck, "I2C cycle times and explicit SDA bit-cell metadata retain framing and ACK labels");
+        bool i2cLaneOrigins = true;
+        for (int i = 0; i < i2c.Guides.Count; i++)
+        {
+            var g = i2c.Guides.At(i);
+            i2cLaneOrigins &= g.Lane == 1 && g.LaneProvenance == (g.Shape == NativeProtocolShape.Bit
+                ? NativeProtocolLaneProvenance.SourceRole : NativeProtocolLaneProvenance.DisplayConvention);
+        }
+        Check(i2cLaneOrigins, "I2C command and cycle lane is a display convention; each bit carries its supplied SDA role");
         double savedSda = i2c.Document.SeriesAt(1).Trace.YAt(0); string savedCycle = i2c.Guides.At(1).Label;
         twoWire.PreviewWords[0] ^= 2u; twoWire.CycleSpans[0].Label = "changed";
         Check(i2c.Document.SeriesAt(1).Trace.YAt(0) == savedSda && i2c.Guides.At(1).Label == savedCycle,

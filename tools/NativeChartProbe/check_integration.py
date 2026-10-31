@@ -184,12 +184,26 @@ def check(overlay=None, bom_overlay=None):
          and 'span.Label, span.CommandIndex + 1' in adapter
          and 'NativeProtocolShape.Cycle ? 0.27 : 0.39' in read(BASE + 'src/OcsFFT.Charting.Native/NativeChartSurface.cs'),
          'UART preview must retain explicit tick and group metadata on distinct tracks')
+    lane_protocol = read(BASE + 'src/OcsFFT.Charting.Native/NativeProtocolGuides.cs')
+    lane_surface = read(BASE + 'src/OcsFFT.Charting.Native/NativeChartSurface.cs')
+    want('NativeProtocolLaneProvenance laneProvenance = NativeProtocolLaneProvenance.Unspecified' in lane_protocol
+         and 'LaneProvenance = laneProvenance;' in lane_protocol
+         and 'span.Label, span.CommandIndex + 1,\n                    NativeProtocolLaneProvenance.DisplayConvention' in adapter
+         and '"CMD G" + group.ToString(CultureInfo.InvariantCulture), group,\n                    NativeProtocolLaneProvenance.DisplayConvention' in adapter
+         and 'bit.EndTick / rate, label, 0, NativeProtocolLaneProvenance.SourceRole' in adapter
+         and 'if (row.Lane == -1) return NativeProtocolLaneProvenance.DisplayConvention;' in adapter
+         and 'if (row.Lane == expectedSourceLane) return NativeProtocolLaneProvenance.SourceRole;' in adapter
+         and 'Decoder row lane conflicts with the expected source role.' in adapter
+         and 'command/cycle lane is a display convention (SDA)' in lab
+         and 'row markers are assigned to SIM SDA by convention' in lab
+         and 'lane is a display convention' in lane_surface,
+         'protocol lane provenance must distinguish source roles from display conventions')
     want('i2c.Click += delegate { LoadI2cEncoder(); };' in lab
          and 'not a peripheral acknowledgement' in lab
          and 'ProtocolEncoderEngine.Compile(EncoderProtocolKind.I2c' in adapter
          and 'NativeProtocolShape.Cycle, dataRole,' in adapter
          and 'bit.DataRoleIndex != dataRole' in adapter,
-         'I2C preview must map explicit SDA metadata and disclose synthetic ACK')
+         'I2C preview must map explicit SDA bit roles and disclose synthetic ACK')
     want('i2cDecode.Click += delegate { LoadI2cComparison(false); };' in lab
          and 'i2cGap.Click += delegate { LoadI2cComparison(true); };' in lab
          and 'ACK is generated, not observed' in lab

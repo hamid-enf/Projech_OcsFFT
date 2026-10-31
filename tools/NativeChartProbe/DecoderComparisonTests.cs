@@ -9,6 +9,20 @@ internal static partial class Program
 {
     private static void DecoderComparisonTests()
     {
+        var unassignedRow = new DecoderRow(0, 1, "condition", "START");
+        var matchingRow = new DecoderRow(0, 1, "condition", "START", 1);
+        var conflictingRow = new DecoderRow(0, 1, "condition", "START", 0);
+        Check(ChartLabProtocol.RowLaneProvenance(unassignedRow, 1) == NativeProtocolLaneProvenance.DisplayConvention
+            && ChartLabProtocol.RowLaneProvenance(matchingRow, 1) == NativeProtocolLaneProvenance.SourceRole
+            && Throws(delegate { ChartLabProtocol.RowLaneProvenance(conflictingRow, 1); })
+            && Throws(delegate { ChartLabProtocol.RowLaneProvenance(unassignedRow, -1); })
+            && Throws(delegate { ChartLabProtocol.RowLaneProvenance(null, 1); }),
+            "unassigned row lane is a convention; conflicting supplied source roles fail closed");
+        Check(new NativeProtocolGuide(NativeProtocolSource.Encoder, NativeProtocolShape.Marker, 0, 0, 0, "x").LaneProvenance
+                == NativeProtocolLaneProvenance.Unspecified
+            && Throws(delegate { new NativeProtocolGuide(NativeProtocolSource.Encoder, NativeProtocolShape.Marker, 0, 0, 0,
+                "x", 0, (NativeProtocolLaneProvenance)99); }),
+            "unspecified lane provenance is not silently treated as source-supplied and invalid values refuse");
         LabUartComparison clean = ChartLabProtocol.UartComparison(false, false);
         DecoderResult result = clean.Result; LabProtocolSnapshot view = clean.Snapshot;
         Check(result.Error == null && result.Warnings.Count == 0 && result.Rows.Count == 2
@@ -34,14 +48,16 @@ internal static partial class Program
         {
             DecoderAnnotation a = result.Annotations[i]; NativeProtocolGuide g = view.Guides.At(offset + i);
             if (g.Source != NativeProtocolSource.Decoder || g.Shape != NativeProtocolShape.Cycle || g.Lane != 1
-                || g.Start != a.StartSeconds || g.End != a.EndSeconds || g.Label != a.Label || g.GroupId != 0) annotations = false;
+                || g.Start != a.StartSeconds || g.End != a.EndSeconds || g.Label != a.Label || g.GroupId != 0
+                || g.LaneProvenance != NativeProtocolLaneProvenance.SourceRole) annotations = false;
         }
         offset += result.Annotations.Count;
         for (int i = 0; i < result.BitAnnotations.Count; i++)
         {
             DecoderAnnotation a = result.BitAnnotations[i]; NativeProtocolGuide g = view.Guides.At(offset + i);
             if (g.Source != NativeProtocolSource.Decoder || g.Shape != NativeProtocolShape.Bit || g.Lane != 1
-                || g.Start != a.StartSeconds || g.End != a.EndSeconds || g.Label != a.Label || g.GroupId != 0) annotations = false;
+                || g.Start != a.StartSeconds || g.End != a.EndSeconds || g.Label != a.Label || g.GroupId != 0
+                || g.LaneProvenance != NativeProtocolLaneProvenance.SourceRole) annotations = false;
         }
         Check(annotations && result.Annotations.Count == 2 && result.BitAnnotations.Count == 22,
             "decoder annotations retain their own boundaries, labels, track and unassigned group");
@@ -55,7 +71,8 @@ internal static partial class Program
         NativeProtocolGuide marker = error.Snapshot.Guides.At(error.Snapshot.Guides.Count - 1);
         Check(error.Snapshot.Guides.Count == 50 && marker.Shape == NativeProtocolShape.Marker
             && marker.Source == NativeProtocolSource.Decoder && marker.Lane == 1 && marker.GroupId == 0
-            && marker.Label == "PARITY ERR" && marker.Start == error.Result.Rows[0].StartSeconds && marker.End == marker.Start,
+            && marker.Label == "PARITY ERR" && marker.Start == error.Result.Rows[0].StartSeconds && marker.End == marker.Start
+            && error.Result.Rows[0].Lane == -1 && marker.LaneProvenance == NativeProtocolLaneProvenance.DisplayConvention,
             "parity marker is derived at the error row's actual start, not an inferred bit boundary");
         CompiledProtocolPlan plan = ChartLabProtocol.UartFixture(true); ProtocolBitCell parity = plan.BitCells.Find(b => b.Tag == "P");
         var changed = error.Snapshot.Document.SeriesAt(1).Trace;
@@ -122,7 +139,8 @@ internal static partial class Program
         {
             var a = original.Guides.At(i); var b = view.Guides.At(i);
             sameGuides &= a.Source == b.Source && a.Shape == b.Shape && a.Lane == b.Lane
-                && a.Start == b.Start && a.End == b.End && a.Label == b.Label && a.GroupId == b.GroupId;
+                && a.Start == b.Start && a.End == b.End && a.Label == b.Label && a.GroupId == b.GroupId
+                && a.LaneProvenance == b.LaneProvenance;
         }
         Check(sameGuides, "encoder SDA guide identity is preserved in the four-lane comparison");
         bool annotations = result.Annotations.Count == 4 && result.BitAnnotations.Count == 18;
@@ -132,14 +150,16 @@ internal static partial class Program
             var g = view.Guides.At(offset++);
             annotations &= a.Lane == 1 && a.Track == 0 && g.Source == NativeProtocolSource.Decoder
                 && g.Shape == NativeProtocolShape.Cycle && g.Lane == 3 && g.Start == a.StartSeconds
-                && g.End == a.EndSeconds && g.Label == a.Label && g.GroupId == 0 && view.Guides.KnownAt(offset - 1);
+                && g.End == a.EndSeconds && g.Label == a.Label && g.GroupId == 0 && view.Guides.KnownAt(offset - 1)
+                && g.LaneProvenance == NativeProtocolLaneProvenance.SourceRole;
         }
         foreach (DecoderAnnotation a in result.BitAnnotations)
         {
             var g = view.Guides.At(offset++);
             annotations &= a.Lane == 1 && a.Track == 1 && g.Source == NativeProtocolSource.Decoder
                 && g.Shape == NativeProtocolShape.Bit && g.Lane == 3 && g.Start == a.StartSeconds
-                && g.End == a.EndSeconds && g.Label == a.Label && g.GroupId == 0 && view.Guides.KnownAt(offset - 1);
+                && g.End == a.EndSeconds && g.Label == a.Label && g.GroupId == 0 && view.Guides.KnownAt(offset - 1)
+                && g.LaneProvenance == NativeProtocolLaneProvenance.SourceRole;
         }
         Check(annotations, "I2C decoder bounds and labels map only supplied SDA lanes and tracks to SIM SDA");
         bool markers = true; int markerCount = 0;
@@ -149,7 +169,8 @@ internal static partial class Program
                 var g = view.Guides.At(offset++); markerCount++;
                 markers &= g.Source == NativeProtocolSource.Decoder && g.Shape == NativeProtocolShape.Marker
                     && g.Lane == 3 && g.Start == row.StartSeconds && g.End == row.StartSeconds
-                    && g.Label == row.Text && g.GroupId == 0 && view.Guides.KnownAt(offset - 1);
+                    && g.Label == row.Text && g.GroupId == 0 && view.Guides.KnownAt(offset - 1) && row.Lane == -1
+                    && g.LaneProvenance == NativeProtocolLaneProvenance.DisplayConvention;
             }
         Check(markers && markerCount == 2 && offset == view.Guides.Count,
             "START/STOP markers come from condition row starts, not fabricated bit boundaries");

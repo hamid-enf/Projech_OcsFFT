@@ -42,6 +42,7 @@ internal static partial class Program
         var full = chart.Viewport; int count = chart.ProtocolGuideCount;
         cycleFirst.FakeClick(); var view = chart.Viewport;
         Check(cycleState.Text.Contains("1/2") && cycleState.Text.Contains("B0 0x45 'E'")
+            && cycleState.Text.Contains("lane 1: display convention")
             && view.XMin <= plan.CycleSpans[0].StartTick / rate && view.XMax >= plan.CycleSpans[0].EndTick / rate
             && view.XSpan < full.XSpan && !cyclePrev.IsEnabled && cycleNext.IsEnabled && chart.ProtocolGuideCount == count,
             "first cycle focuses its exact supplied UART byte span without changing metadata");
@@ -101,9 +102,13 @@ internal static partial class Program
             && all.Exists(element => element is TextBlock && !string.IsNullOrEmpty(((TextBlock)element).Text)
                 && ((TextBlock)element).Text.Contains("not a peripheral acknowledgement")),
             "I2C SCL/SDA render as separate simulated roles with honest synthetic ACK provenance");
+        Check(all.Exists(element => element is TextBlock && !string.IsNullOrEmpty(((TextBlock)element).Text)
+            && ((TextBlock)element).Text.Contains("command/cycle lane is a display convention")),
+            "I2C encoder UI discloses that command and cycle lanes are an adapter convention");
         cycleFirst.FakeClick();
-        Check(cycleState.Text.Contains("1/") && cycleState.Text.Contains("START") && cycleNext.IsEnabled,
-            "I2C first-cycle navigation follows the explicit SDA START metadata");
+        Check(cycleState.Text.Contains("1/") && cycleState.Text.Contains("START") && cycleNext.IsEnabled
+            && cycleState.Text.Contains("lane 2: display convention"),
+            "I2C first-cycle navigation follows the explicit START time on the convention-assigned SDA lane");
 
     }
 }

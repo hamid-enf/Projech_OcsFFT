@@ -6,6 +6,10 @@ namespace Enf.OcsFFT.Charting.Native
 {
     public enum NativeProtocolSource { Encoder = 1, Decoder = 2 }
     public enum NativeProtocolShape { Frame, Bit, Marker, Cycle }
+    /// <summary>How the upstream metadata justified the displayed lane.
+    /// SourceRole is a caller-mapped source role, not a physical pin claim;
+    /// DisplayConvention means the source did not supply a lane.</summary>
+    public enum NativeProtocolLaneProvenance { Unspecified, SourceRole, DisplayConvention }
     /// <summary>Display filters only; never alter the underlying guide metadata.</summary>
     [Flags]
     public enum NativeProtocolDetails { None = 0, Bands = 1, Bits = 2, Markers = 4, All = Bands | Bits | Markers }
@@ -23,15 +27,21 @@ namespace Enf.OcsFFT.Charting.Native
         /// <summary>Caller-provided group identity; zero means unspecified.
         /// Membership is never inferred from overlapping time ranges.</summary>
         public int GroupId { get; private set; }
+        public NativeProtocolLaneProvenance LaneProvenance { get; private set; }
 
         public NativeProtocolGuide(NativeProtocolSource source, NativeProtocolShape shape, int lane,
-            double start, double end, string label, int groupId = 0)
+            double start, double end, string label, int groupId = 0,
+            NativeProtocolLaneProvenance laneProvenance = NativeProtocolLaneProvenance.Unspecified)
         {
             if (source != NativeProtocolSource.Encoder && source != NativeProtocolSource.Decoder)
                 throw new ArgumentOutOfRangeException("source");
             if (shape != NativeProtocolShape.Frame && shape != NativeProtocolShape.Bit && shape != NativeProtocolShape.Marker && shape != NativeProtocolShape.Cycle)
                 throw new ArgumentOutOfRangeException("shape");
             if (groupId < 0 || groupId > 999999) throw new ArgumentOutOfRangeException("groupId");
+            if (laneProvenance != NativeProtocolLaneProvenance.Unspecified
+                && laneProvenance != NativeProtocolLaneProvenance.SourceRole
+                && laneProvenance != NativeProtocolLaneProvenance.DisplayConvention)
+                throw new ArgumentOutOfRangeException("laneProvenance");
             if (lane < 0 || lane >= NativeChartDocument.MaxDigitalLanes || !NativeTrace.IsBounded(start)
                 || !NativeTrace.IsBounded(end) || (shape == NativeProtocolShape.Marker ? start != end : end <= start))
                 throw new ArgumentException("Invalid guide lane or explicit coordinates.");
@@ -39,6 +49,7 @@ namespace Enf.OcsFFT.Charting.Native
                 throw new ArgumentException("Guide label must be 1..24 trimmed characters.", "label");
             foreach (char c in label) if (char.IsControl(c)) throw new ArgumentException("Guide label has control characters.", "label");
             Source = source; Shape = shape; Lane = lane; Start = start; End = end; Label = label; GroupId = groupId;
+            LaneProvenance = laneProvenance;
         }
     }
 

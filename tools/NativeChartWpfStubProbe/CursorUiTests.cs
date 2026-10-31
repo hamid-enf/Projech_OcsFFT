@@ -90,7 +90,8 @@ internal static partial class Program
         chart.FakeDown(Down(plot.Left + plot.Width * chart.CursorA, y0));
         chart.FakeMove(Move(plot.Left + plot.Width * (.17 + toleranceOffset), y0, MouseButtonState.Pressed));
         chart.FakeUp(Up(plot.Left + plot.Width * (.17 + toleranceOffset), y0));
-        Check(Near(chart.CursorA, .17) && chart.CursorSnapInfo.Contains("ENC explicit marker [G1 mark]"),
+        Check(Near(chart.CursorA, .17) && chart.CursorSnapInfo.Contains("ENC explicit marker [G1 mark]")
+            && chart.CursorSnapInfo.Contains("lane provenance unspecified"),
             "cursor A snaps to the supplied encoder marker with source and label");
         chart.FakeDown(Down(plot.Left + plot.Width * chart.CursorA, y0));
         chart.FakeMove(Move(plot.Left + plot.Width * .17 + 13, y0, MouseButtonState.Pressed));
@@ -133,7 +134,8 @@ internal static partial class Program
         chart.FakeDown(Down(cursorX, sdaY));
         chart.FakeMove(Move(startX + 2, sdaY, MouseButtonState.Pressed));
         chart.FakeUp(Up(startX + 2, sdaY));
-        Check(Near(chart.CursorA, start) && chart.CursorSnapInfo.Contains("SIM SDA: DEC explicit marker [START]"),
+        Check(Near(chart.CursorA, start) && chart.CursorSnapInfo.Contains("SIM SDA: DEC explicit marker [START]")
+            && chart.CursorSnapInfo.Contains("lane is a display convention"),
             "I2C simulated SDA cursor snaps to the actual derived decoder START marker");
         FindButton(all, "Analog clean").FakeClick();
         Check(!markerSnap.IsEnabled && markerSnap.Content.ToString() == "Marker snap: OFF", "leaving protocol data clears marker mode");
