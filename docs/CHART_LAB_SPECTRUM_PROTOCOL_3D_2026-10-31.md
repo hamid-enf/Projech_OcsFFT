@@ -9,7 +9,7 @@
 | `.379` | `ProtocolEncoderEngine` محصول، preview یک‌گذر I²C با SCL/SDA؛ ۹۱ word، ساعت ۴۰۰ kHz، ۲۰ bit cell و ۴ cycle. ACK فقط سطح تولیدشده است. | **417/0 · 642/0 · 6/6** |
 | `.380` | decoder محصول روی preview تکرارشدهٔ ۸برابری؛ laneهای ENC SCL/SDA و SIM SCL/SDA؛ clean دارای START، آدرس، payload و STOP، seam آدرس هشدار و حذف بایت ناقص دارد. | **428/0 · 649/0 · 10/10** |
 | `.381` | snap انحصاری A/B به marker صریح و known در همان lane/منبع/viewport و فاصلهٔ ۱۲ DIP؛ عبور از gap/seam ممنوع، tie زمان زودتر و index اول. | **434/0 · 664/0 · 15/15** |
-| `.382` | STFT مصنوعی Rect/Hann/Hamming و Hamming gap؛ مقایسهٔ تمام ۴۸×۳۳ خانه با analyzer و DFT مستقل برای چهار frame و ۳۳ bin؛ frameهای ۲۰ و ۲۱ در gap نامعلوم‌اند. | **439/0 · 669/0 · 8/8** |
+| `.382` | STFT مصنوعی Rect/Hann/Hamming و Hamming gap؛ مقایسهٔ تمام ۴۸×۳۳ خانه با analyzer؛ DFT مستقل چهار frame و ۳۳ bin محاسبه و مقادیر بالاتر از `-100 dB` را مقایسه می‌کند؛ frameهای ۲۰ و ۲۱ در gap نامعلوم‌اند. | **439/0 · 669/0 · 8/8** |
 | `.383` | `3D top/front/side/oblique` مستقل؛ yaw/pitch به‌ترتیب `0/90`, `0/0`, `90/0`, `-35/42`؛ pan/zoom، topology و gap حفظ می‌شوند و gesture پیش از انتشار لغو می‌شود. جهت نمایشی است، نه calibration. | **444/0 · 676/0 · 12/12** |
 | `.384` | `Marker first/prev/next` بدون wrap فقط رویدادهای صریح با پوشش محلی معلوم و lane/منبع نمایان را بر اساس زمان، lane و ترتیب ورودی پیمایش می‌کند؛ مقیاس و Y حفظ می‌شوند. پرش می‌تواند از زمان نامعلوم عبور کند و پیوستگی را اثبات نمی‌کند. | **450/0 · 691/0 · 16/16** |
 | `.385` | metadata هر guide، `Unspecified`، `SourceRole` یا `DisplayConvention` دارد؛ command/cycle فاقد lane و در TX/SDA قراردادی‌اند، bit role صریح است؛ row بدون lane قراردادی و lane متناقض رد می‌شود. status و snap منشأ را توضیح می‌دهند. | **455/0 · 692/0 · 13/13** |
