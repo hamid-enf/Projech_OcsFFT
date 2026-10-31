@@ -40,6 +40,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly Button _axisSide;
         private readonly Button _gutterLabel;
         private readonly Button _analogMode;
+        private readonly Button _spectrumBars;
         private readonly Button _palette;
         private readonly Button _grid;
         private readonly Button _border;
@@ -178,6 +179,10 @@ namespace Enf.OcsFFT.App.Views
             navigation.Children.Add(panLeft);
             navigation.Children.Add(panRight);
             navigation.Children.Add(fit);
+            _spectrumBars = Button("Spectrum bars: OFF");
+            _spectrumBars.ToolTip = "Display the largest supplied bin per bucket; conservative gap masks may hide valid bins. No peak hold or FFT.";
+            _spectrumBars.Click += delegate { _chart.ToggleSpectrumBars(); };
+            navigation.Children.Add(_spectrumBars);
             _groupFirst = Button("First group");
             _groupSecond = Button("Second group");
             _groupAll = Button("All series");
@@ -650,7 +655,9 @@ namespace Enf.OcsFFT.App.Views
             _axisSide.Content = "Y axis: " + (_chart.ValueAxisOnRight ? "RIGHT" : "LEFT");
             _axisSide.IsEnabled = _chart.Layout == NativeChartLayout.AnalogOverlay;
             _gutterLabel.Content = "Gutter +" + _chart.AxisGutterExtra.ToString("0", CultureInfo.InvariantCulture) + " DIP";
-            _analogMode.IsEnabled = _chart.Layout == NativeChartLayout.AnalogOverlay && !_chart.IsXyDensity && !_chart.IsPersistence;
+            _analogMode.IsEnabled = _chart.Layout == NativeChartLayout.AnalogOverlay && !_chart.IsXyDensity && !_chart.IsPersistence && !_chart.SpectrumBarsEnabled;
+            _spectrumBars.IsEnabled = _chart.IsSpectrum;
+            _spectrumBars.Content = "Spectrum bars: " + (_chart.SpectrumBarsEnabled ? "ON" : "OFF");
             _analogMode.Content = "Analog: " + (_chart.AnalogRenderMode == NativeAnalogRenderMode.Line ? "LINE"
                 : (_chart.AnalogRenderMode == NativeAnalogRenderMode.Points ? "POINTS" : "LINE + POINTS"));
             _palette.Content = "Palette: " + _chart.PaletteName;
@@ -711,6 +718,9 @@ namespace Enf.OcsFFT.App.Views
                 display = (_chart.IsDense ? "DETAIL: " : "")
                     + (_chart.AnalogRenderMode == NativeAnalogRenderMode.Points ? points : count + " segments + " + points);
             }
+            if (_chart.SpectrumBarsEnabled) display = "BARS: " + _chart.SpectrumBarCount.ToString(CultureInfo.InvariantCulture)
+                + " nonempty buckets · " + _chart.SpectrumGapBars.ToString(CultureInfo.InvariantCulture)
+                + " conservatively masked gap buckets (display only; no peak hold)";
             if (_chart.IsPersistence) display = "PERSISTENCE: " + _chart.PersistenceFrameCount.ToString(CultureInfo.InvariantCulture)
                 + "/16 retained sweeps · " + _chart.PersistenceEvicted.ToString(CultureInfo.InvariantCulture)
                 + " evicted · host " + _chart.PersistenceTime.ToString("0.0", CultureInfo.InvariantCulture)

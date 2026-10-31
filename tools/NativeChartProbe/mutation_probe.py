@@ -18,10 +18,34 @@ PURE = ROOT / 'tools/NativeChartProbe/Program.cs'
 STUB = ROOT / 'tools/NativeChartWpfStubProbe'
 MODEL = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'NativeGestureMath.cs', NATIVE / 'NativeDigitalEdges.cs', NATIVE / 'NativeProjection.cs',
          NATIVE / 'NativeChartDocument.cs', NATIVE / 'NativeDocumentProjection.cs', NATIVE / 'NativeAxisTicks.cs',
-         NATIVE / 'NativeTimeTicks.cs', NATIVE / 'NativeFrequencyTicks.cs', NATIVE / 'NativeMesh3D.cs', NATIVE / 'NativeAnnotations.cs', NATIVE / 'NativePoints.cs', NATIVE / 'NativeXy.cs', NATIVE / 'NativePersistence.cs', NATIVE / 'NativeEditor.cs',
+         NATIVE / 'NativeTimeTicks.cs', NATIVE / 'NativeFrequencyTicks.cs', NATIVE / 'NativeSpectrumBars.cs', NATIVE / 'NativeMesh3D.cs', NATIVE / 'NativeAnnotations.cs', NATIVE / 'NativePoints.cs', NATIVE / 'NativeXy.cs', NATIVE / 'NativePersistence.cs', NATIVE / 'NativeEditor.cs',
          NATIVE / 'NativeDenseAnalog.cs', NATIVE / 'NativeDenseProjection.cs']
 COMMON = MODEL + [APP / 'ChartLabSamples.cs']
 CASES = [
+    ('bars 354 minimum rather than maximum', False, NATIVE / 'NativeSpectrumBars.cs',
+     'y > bars[b].Peak', 'y < bars[b].Peak'),
+    ('bars 354 no finite gap detection', False, NATIVE / 'NativeSpectrumBars.cs',
+     '!NativeTrace.IsFinite(trace.YAt(i - 1)) || !NativeTrace.IsFinite(y)', 'false'),
+    ('bars 354 seam detection removed', False, NATIVE / 'NativeSpectrumBars.cs',
+     'trace.BreakBefore(i) || !NativeTrace.IsFinite(trace.YAt(i - 1))', '!NativeTrace.IsFinite(trace.YAt(i - 1))'),
+    ('bars 354 left neighbour not masked', False, NATIVE / 'NativeSpectrumBars.cs',
+     'Bucket(Math.Max(from, view.XMin), view, bins) - 1', 'Bucket(Math.Max(from, view.XMin), view, bins)'),
+    ('bars 354 right neighbour not masked', False, NATIVE / 'NativeSpectrumBars.cs',
+     'Bucket(Math.Min(to, view.XMax), view, bins) + 1', 'Bucket(Math.Min(to, view.XMax), view, bins)'),
+    ('bars 354 masked bucket exposes data', False, NATIVE / 'NativeSpectrumBars.cs',
+     'bars[b].Gap = true; bars[b].HasValue = false;', 'bars[b].Gap = true; bars[b].HasValue = true;'),
+    ('bars 354 unclipped peaks', True, NATIVE / 'NativeChartSurface.cs',
+     'Math.Min(1.0, (bar.Peak - _view.YMin) / _view.YSpan)', 'Math.Max(1.0, (bar.Peak - _view.YMin) / _view.YSpan)'),
+    ('bars 354 cache ignores range changes', True, NATIVE / 'NativeChartSurface.cs',
+     '_spectrumBars == null || _spectrumBarsMin != view.XMin || _spectrumBarsMax != view.XMax', '_spectrumBars == null'),
+    ('bars 354 ignore series mask', True, NATIVE / 'NativeChartSurface.cs',
+     'if ((_visibleMask & 1) == 0) return;\n            NativeSpectrumBars bars = SpectrumBarsFor(_view);',
+     'NativeSpectrumBars bars = SpectrumBarsFor(_view);'),
+    ('bars 354 setting survives fixture change', True, NATIVE / 'NativeChartSurface.cs',
+     '_spectrum = false; _spectrumBarsEnabled = false; _spectrumBars = null; _cachedYGutterDpi = double.NaN;',
+     '_spectrum = false; _spectrumBars = null; _cachedYGutterDpi = double.NaN;'),
+    ('bars 354 button disconnected', True, APP / 'NativeChartLabWindow.cs',
+     '_spectrumBars.Click += delegate { _chart.ToggleSpectrumBars(); };', ''),
     ('mesh 353 caller alias accepted', False, NATIVE / 'NativeMesh3D.cs',
      'var copy = (double[,])heights.Clone();', 'var copy = heights;'),
     ('mesh 353 exceeds dimension cap', False, NATIVE / 'NativeMesh3D.cs',
@@ -59,7 +83,7 @@ CASES = [
     ('frequency 352 spectrum domain never set', True, NATIVE / 'NativeChartSurface.cs',
      '_spectrum = spectrum; _cachedYGutterDpi = double.NaN;', '_spectrum = false; _cachedYGutterDpi = double.NaN;'),
     ('frequency 352 spectrum domain survives fixture switch', True, NATIVE / 'NativeChartSurface.cs',
-     '_spectrum = false; _cachedYGutterDpi = double.NaN;', '_cachedYGutterDpi = double.NaN;'),
+     '_spectrum = false; _spectrumBarsEnabled = false; _spectrumBars = null; _cachedYGutterDpi = double.NaN;', '_spectrumBarsEnabled = false; _spectrumBars = null; _cachedYGutterDpi = double.NaN;'),
     ('frequency 352 negative bins accepted', True, NATIVE / 'NativeChartSurface.cs',
      'trace.Mode != NativeTraceMode.Analog || trace.XAt(0) < 0.0', 'trace.Mode != NativeTraceMode.Analog'),
     ('frequency 352 uses time delta', True, APP / 'NativeChartLabWindow.cs',
@@ -924,9 +948,9 @@ def main():
             if fake:
                 sources += [NATIVE / 'NativeChartSurface.cs', NATIVE / 'NativeMeshSurface.cs', APP / 'NativeChartLabWindow.cs',
                             ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs',
-                            STUB / 'FakeWpf.cs', STUB / 'Program.cs', STUB / 'DenseUiTests.cs', STUB / 'GestureUiTests.cs', STUB / 'CursorUiTests.cs', STUB / 'DisplayUiTests.cs', STUB / 'XyUiTests.cs', STUB / 'XySelectionUiTests.cs', STUB / 'XyDensityUiTests.cs', STUB / 'XyTrailUiTests.cs', STUB / 'XyAspectUiTests.cs', STUB / 'PersistenceUiTests.cs', STUB / 'PersistencePlaybackUiTests.cs', STUB / 'PersistenceControlUiTests.cs', STUB / 'PersistenceSelectionUiTests.cs', STUB / 'PersistenceOverlayUiTests.cs', STUB / 'EditorUiTests.cs', STUB / 'EditorDrawUiTests.cs', STUB / 'EditorHistoryUiTests.cs', STUB / 'EditorTransformUiTests.cs', STUB / 'EditorBaselineUiTests.cs', STUB / 'FrequencyUiTests.cs', STUB / 'MeshUiTests.cs']
+                            STUB / 'FakeWpf.cs', STUB / 'Program.cs', STUB / 'DenseUiTests.cs', STUB / 'GestureUiTests.cs', STUB / 'CursorUiTests.cs', STUB / 'DisplayUiTests.cs', STUB / 'XyUiTests.cs', STUB / 'XySelectionUiTests.cs', STUB / 'XyDensityUiTests.cs', STUB / 'XyTrailUiTests.cs', STUB / 'XyAspectUiTests.cs', STUB / 'PersistenceUiTests.cs', STUB / 'PersistencePlaybackUiTests.cs', STUB / 'PersistenceControlUiTests.cs', STUB / 'PersistenceSelectionUiTests.cs', STUB / 'PersistenceOverlayUiTests.cs', STUB / 'EditorUiTests.cs', STUB / 'EditorDrawUiTests.cs', STUB / 'EditorHistoryUiTests.cs', STUB / 'EditorTransformUiTests.cs', STUB / 'EditorBaselineUiTests.cs', STUB / 'FrequencyUiTests.cs', STUB / 'MeshUiTests.cs', STUB / 'SpectrumBarUiTests.cs']
             else:
-                sources += [CORE, PURE, ROOT / 'tools/NativeChartProbe/DenseTests.cs', ROOT / 'tools/NativeChartProbe/GestureMathTests.cs', ROOT / 'tools/NativeChartProbe/DisplayFeatureTests.cs', ROOT / 'tools/NativeChartProbe/XyTests.cs', ROOT / 'tools/NativeChartProbe/XyHitTests.cs', ROOT / 'tools/NativeChartProbe/XyDensityTests.cs', ROOT / 'tools/NativeChartProbe/XyTrailTests.cs', ROOT / 'tools/NativeChartProbe/XyAspectTests.cs', ROOT / 'tools/NativeChartProbe/PersistenceTests.cs', ROOT / 'tools/NativeChartProbe/EditorTests.cs', ROOT / 'tools/NativeChartProbe/FrequencyTests.cs', ROOT / 'tools/NativeChartProbe/MeshTests.cs']
+                sources += [CORE, PURE, ROOT / 'tools/NativeChartProbe/DenseTests.cs', ROOT / 'tools/NativeChartProbe/GestureMathTests.cs', ROOT / 'tools/NativeChartProbe/DisplayFeatureTests.cs', ROOT / 'tools/NativeChartProbe/XyTests.cs', ROOT / 'tools/NativeChartProbe/XyHitTests.cs', ROOT / 'tools/NativeChartProbe/XyDensityTests.cs', ROOT / 'tools/NativeChartProbe/XyTrailTests.cs', ROOT / 'tools/NativeChartProbe/XyAspectTests.cs', ROOT / 'tools/NativeChartProbe/PersistenceTests.cs', ROOT / 'tools/NativeChartProbe/EditorTests.cs', ROOT / 'tools/NativeChartProbe/FrequencyTests.cs', ROOT / 'tools/NativeChartProbe/MeshTests.cs', ROOT / 'tools/NativeChartProbe/SpectrumBarTests.cs']
             sources = [mutant if f == target else f for f in sources]
             dll = temp / ('Mutant' + str(i) + '.dll')
             config = temp / ('Mutant' + str(i) + '.runtimeconfig.json')

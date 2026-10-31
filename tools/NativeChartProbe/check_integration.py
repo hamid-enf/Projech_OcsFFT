@@ -96,6 +96,9 @@ def check(overlay=None):
          and '_chart.SetSpectrum(trace, -120.0, 0.0);' in lab
          and 'synthetic frequency bins, not FFT output' in lab and 'not an FFT, instrument input, or measurement' in lab,
          'spectrum demo must be wired and explicitly synthetic')
+    want('_spectrumBars.Click += delegate { _chart.ToggleSpectrumBars(); };' in lab
+         and 'conservatively masked gap buckets (display only; no peak hold)' in lab,
+         'spectrum bars must be display-only and disclose masked gaps')
     want('VerticalScrollBarVisibility = ScrollBarVisibility.Auto' in lab
          and 'new NativeChartSurface { MinHeight = 220 }' in lab and 'root.MinHeight = Math.Max(720.0' in lab
          and 'to3D.Click += delegate { scroll.ScrollToEnd(); };' in lab

@@ -50,6 +50,9 @@ namespace Enf.OcsFFT.Charting.Native
         private NativeFrequencyTicks _cachedFrequencyTicks;
         private double _cachedFrequencyMin, _cachedFrequencyMax;
         private bool _spectrum;
+        private bool _spectrumBarsEnabled;
+        private NativeSpectrumBars _spectrumBars;
+        private double _spectrumBarsMin, _spectrumBarsMax;
         private NativeAxisTicks _cachedYTicks;
         private double _cachedTimeMin, _cachedTimeMax, _cachedYMin, _cachedYMax;
         private double _cachedYGutterDpi = double.NaN, _cachedYGutter;
@@ -165,6 +168,27 @@ namespace Enf.OcsFFT.Charting.Native
         public int PersistenceMaskedSamples { get { return _persistenceMap == null ? 0 : _persistenceMap.MaskedSamples; } }
         public bool IsXy { get { return _xy != null; } }
         public bool IsSpectrum { get { return _spectrum; } }
+        public bool SpectrumBarsEnabled { get { return IsSpectrum && _spectrumBarsEnabled; } }
+        public int SpectrumBarCount
+        {
+            get
+            {
+                if (!SpectrumBarsEnabled || (_visibleMask & 1) == 0) return 0;
+                NativeSpectrumBars bars = SpectrumBarsFor(_view); int count = 0;
+                for (int i = 0; i < bars.Count; i++) if (bars.At(i).HasValue) count++;
+                return count;
+            }
+        }
+        public int SpectrumGapBars
+        {
+            get
+            {
+                if (!SpectrumBarsEnabled || (_visibleMask & 1) == 0) return 0;
+                NativeSpectrumBars bars = SpectrumBarsFor(_view); int count = 0;
+                for (int i = 0; i < bars.Count; i++) if (bars.At(i).Gap) count++;
+                return count;
+            }
+        }
         public bool IsXyDensity { get { return IsXy && _xyDensityEnabled; } }
         public bool XyEqualScale { get { return IsXy && _xyEqualScale; } }
         public bool XyEqualScaleFits { get { return !XyEqualScale || !PlotRect().IsEmpty; } }
@@ -414,7 +438,7 @@ namespace Enf.OcsFFT.Charting.Native
         private bool CancelInputForNewRecord()
         {
             CancelGesture();
-            _spectrum = false; _cachedYGutterDpi = double.NaN;
+            _spectrum = false; _spectrumBarsEnabled = false; _spectrumBars = null; _cachedYGutterDpi = double.NaN;
             bool hadPointer = _hasPointer;
             _hasPointer = false; // a new record can change the plot's label gutter
             _selectedXyIndex = -1; // selections never cross snapshots
@@ -641,7 +665,7 @@ namespace Enf.OcsFFT.Charting.Native
         }
         public void CycleAnalogRenderMode()
         {
-            if (!HasData || IsDigital || IsXyDensity || IsPersistence) return;
+            if (!HasData || IsDigital || IsXyDensity || IsPersistence || SpectrumBarsEnabled) return;
             CancelGesture();
             NativeAnalogRenderMode mode = _analogMode == NativeAnalogRenderMode.Line ? NativeAnalogRenderMode.Points
                 : (_analogMode == NativeAnalogRenderMode.Points ? NativeAnalogRenderMode.LineAndPoints : NativeAnalogRenderMode.Line);
@@ -651,6 +675,16 @@ namespace Enf.OcsFFT.Charting.Native
             _pointLayers = layers; _densePoints = dense; _analogMode = mode;
             InvalidateVisual(); NotifyViewportChanged();
         }
+        /// <summary>Toggle display-only maxima of supplied spectrum bins.
+        /// Source samples and the previous analog rendering mode are unchanged.</summary>
+        public void ToggleSpectrumBars()
+        {
+            if (!IsSpectrum) return;
+            CancelGesture();
+            _spectrumBarsEnabled = !_spectrumBarsEnabled;
+            InvalidateVisual(); NotifyViewportChanged();
+        }
+
         /// <summary>Show/hide unmasked original points from the latest
         /// retained synthetic sweep, without changing the timed hit map.</summary>
         public void TogglePersistenceOverlay()
@@ -1069,6 +1103,7 @@ namespace Enf.OcsFFT.Charting.Native
                 }
             }
             else if (_denseGeometry != null) DrawDenseData(dc, plot, _denseGeometry);
+            else if (SpectrumBarsEnabled) DrawSpectrumBars(dc, plot);
             else
             {
                 if (_editorBaselineGeometry != null) DrawEditorBaseline(dc, plot);
@@ -1196,6 +1231,39 @@ namespace Enf.OcsFFT.Charting.Native
                 placed.Add(box);
                 dc.DrawText(label, new Point(x, y));
                 return;
+            }
+        }
+
+        private NativeSpectrumBars SpectrumBarsFor(NativeViewport view)
+        {
+            if (_spectrumBars == null || _spectrumBarsMin != view.XMin || _spectrumBarsMax != view.XMax)
+            {
+                _spectrumBars = NativeSpectrumBars.Build(_document.SeriesAt(0).Trace, view, NativeSpectrumBars.MaxBins);
+                _spectrumBarsMin = view.XMin; _spectrumBarsMax = view.XMax;
+            }
+            return _spectrumBars;
+        }
+
+        private void DrawSpectrumBars(DrawingContext dc, Rect plot)
+        {
+            if ((_visibleMask & 1) == 0) return;
+            NativeSpectrumBars bars = SpectrumBarsFor(_view);
+            double width = plot.Width / bars.Count;
+            double inset = Math.Min(1.0, width * 0.1);
+            for (int i = 0; i < bars.Count; i++)
+            {
+                NativeSpectrumBar bar = bars.At(i);
+                double left = plot.Left + i * width;
+                if (bar.Gap)
+                {
+                    dc.DrawRectangle(DenseGapBrush, null, new Rect(left, plot.Top, width, plot.Height));
+                    continue;
+                }
+                if (!bar.HasValue || bar.Peak <= _view.YMin) continue;
+                double fraction = Math.Min(1.0, (bar.Peak - _view.YMin) / _view.YSpan);
+                double height = fraction * plot.Height;
+                dc.DrawRectangle(SeriesPen(0, false).Brush, null,
+                    new Rect(left + inset, plot.Bottom - height, width - 2 * inset, height));
             }
         }
 
