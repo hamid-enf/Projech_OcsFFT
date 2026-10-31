@@ -27,12 +27,49 @@ MODEL = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'Nati
          NATIVE / 'NativeDenseAnalog.cs', NATIVE / 'NativeDenseProjection.cs']
 COMMON = MODEL + [APP / 'ChartLabSamples.cs', APP / 'ChartLabAnalysis.cs'] + CORE_FFT
 CASES = [
+    ('stft 361 frame offset discarded', False, APP / 'ChartLabAnalysis.cs',
+     'times[f] = result.FrameStartSeconds[f];', 'times[f] = f == 0 ? 0.0 : result.FrameStartSeconds[f];'),
+    ('stft 361 last time edge doubled', False, APP / 'ChartLabAnalysis.cs',
+     'times[result.FrameCount - 1] + result.HopSeconds;', 'times[result.FrameCount - 1] + 2 * result.HopSeconds;'),
+    ('stft 361 dc edge shifted', False, APP / 'ChartLabAnalysis.cs',
+     'frequencies[0] = 0;', 'frequencies[0] = result.BinWidthHz * 0.25;'),
+    ('stft 361 bin centres shifted', False, APP / 'ChartLabAnalysis.cs',
+     '(k - 0.5) * result.BinWidthHz', '(k - 0.4) * result.BinWidthHz'),
+    ('stft 361 extends past Nyquist', False, APP / 'ChartLabAnalysis.cs',
+     'frequencies[result.Bins] = result.SampleRateHz / 2.0;',
+     'frequencies[result.Bins] = result.SampleRateHz / 2.0 + result.BinWidthHz;'),
+    ('stft 361 frame values shifted', False, APP / 'ChartLabAnalysis.cs',
+     'double value = result.Db[f][k];', 'double value = result.Db[Math.Max(0, f - 1)][k];'),
+    ('stft 361 unknown rendered as floor', False, APP / 'ChartLabAnalysis.cs',
+     'levels[k, f] = result.InvalidAmplitudeCells != 0 || !NativeTrace.IsFinite(value) ? double.NaN : value;',
+     'levels[k, f] = result.InvalidAmplitudeCells != 0 || !NativeTrace.IsFinite(value) ? -240.0 : value;'),
+    ('stft 361 amplitude failure ignored', False, APP / 'ChartLabAnalysis.cs',
+     'result.InvalidAmplitudeCells != 0 || !NativeTrace.IsFinite(value)',
+     'result.InvalidAmplitudeCells < 0 || !NativeTrace.IsFinite(value)'),
+    ('stft 361 gap moved to adjacent frames', False, APP / 'ChartLabAnalysis.cs',
+     'if (includeGap) samples[700] = double.NaN;', 'if (includeGap) samples[704] = double.NaN;'),
+    ('stft 361 fixture uses Rect', False, APP / 'ChartLabAnalysis.cs',
+     'SpectrumSampleRate, WindowKind.Hann, StftSize, StftHop',
+     'SpectrumSampleRate, WindowKind.Rect, StftSize, StftHop'),
+    ('stft 361 time grid unchecked', False, APP / 'ChartLabAnalysis.cs',
+     'result.FrameStartSeconds[f] != expected || result.Db[f] == null',
+     'result.FrameStartSeconds[f] < 0 || result.Db[f] == null'),
+    ('stft 361 clean button disconnected', True, APP / 'NativeChartLabWindow.cs',
+     'heatCalc.Click += delegate { NativeHeatmap map = ChartLabAnalysis.CalculatedStftFixture(false);',
+     'heatCalc.Click += delegate { NativeHeatmap map = ChartLabSamples.HeatmapDemo();'),
+    ('stft 361 gap button shows clean', True, APP / 'NativeChartLabWindow.cs',
+     'NativeHeatmap map = ChartLabAnalysis.CalculatedStftFixture(true);',
+     'NativeHeatmap map = ChartLabAnalysis.CalculatedStftFixture(false);'),
+    ('stft 361 claimed hardware', True, APP / 'NativeChartLabWindow.cs',
+     'Product STFT on a synthetic chirp, Hann N=64, hop=32, 48 kS/s. Not board input or measurement.',
+     'Product STFT on a real chirp, Hann N=64, hop=32, 48 kS/s. Board input and measurement.'),
     ('fft 360 signal wrong bin', False, APP / 'ChartLabAnalysis.cs',
      '2.0 * Math.PI * 32 * i / SpectrumSize', '2.0 * Math.PI * 33 * i / SpectrumSize'),
     ('fft 360 ignores poisoned samples', False, APP / 'ChartLabAnalysis.cs',
      'result.NonFiniteSamples != 0 || !NativeTrace.IsFinite(value)', 'result.NonFiniteSamples < 0 || !NativeTrace.IsFinite(value)'),
     ('fft 360 bad individual level retained', False, APP / 'ChartLabAnalysis.cs',
-     '!NativeTrace.IsFinite(value) ? double.NaN : value', 'double.IsNegativeInfinity(value) ? double.NaN : value'),
+     'db[k] = result.NonFiniteSamples != 0 || !NativeTrace.IsFinite(value) ? double.NaN : value;',
+     'db[k] = result.NonFiniteSamples != 0 || double.IsNegativeInfinity(value) ? double.NaN : value;'),
     ('fft 360 invalid count accepted', False, APP / 'ChartLabAnalysis.cs',
      'result.NonFiniteSamples < 0 || result.NonFiniteSamples > result.Length', 'result.NonFiniteSamples > result.Length'),
     ('fft 360 shifted level bins', False, APP / 'ChartLabAnalysis.cs',
@@ -1136,9 +1173,9 @@ def main():
             if fake:
                 sources += [NATIVE / 'NativeChartSurface.cs', NATIVE / 'NativeMeshSurface.cs', NATIVE / 'NativeHeatmapSurface.cs', NATIVE / 'NativeHeatmapSliceSurface.cs', APP / 'NativeChartLabWindow.cs',
                             ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs',
-                            STUB / 'FakeWpf.cs', STUB / 'Program.cs', STUB / 'DenseUiTests.cs', STUB / 'GestureUiTests.cs', STUB / 'CursorUiTests.cs', STUB / 'DisplayUiTests.cs', STUB / 'XyUiTests.cs', STUB / 'XySelectionUiTests.cs', STUB / 'XyDensityUiTests.cs', STUB / 'XyTrailUiTests.cs', STUB / 'XyAspectUiTests.cs', STUB / 'PersistenceUiTests.cs', STUB / 'PersistencePlaybackUiTests.cs', STUB / 'PersistenceControlUiTests.cs', STUB / 'PersistenceSelectionUiTests.cs', STUB / 'PersistenceOverlayUiTests.cs', STUB / 'EditorUiTests.cs', STUB / 'EditorDrawUiTests.cs', STUB / 'EditorHistoryUiTests.cs', STUB / 'EditorTransformUiTests.cs', STUB / 'EditorBaselineUiTests.cs', STUB / 'FrequencyUiTests.cs', STUB / 'MeshUiTests.cs', STUB / 'MeshGestureUiTests.cs', STUB / 'SpectrumBarUiTests.cs', STUB / 'HeatmapUiTests.cs', STUB / 'HeatmapSliceUiTests.cs', STUB / 'ProtocolGuideUiTests.cs', STUB / 'ComputedSpectrumUiTests.cs']
+                            STUB / 'FakeWpf.cs', STUB / 'Program.cs', STUB / 'DenseUiTests.cs', STUB / 'GestureUiTests.cs', STUB / 'CursorUiTests.cs', STUB / 'DisplayUiTests.cs', STUB / 'XyUiTests.cs', STUB / 'XySelectionUiTests.cs', STUB / 'XyDensityUiTests.cs', STUB / 'XyTrailUiTests.cs', STUB / 'XyAspectUiTests.cs', STUB / 'PersistenceUiTests.cs', STUB / 'PersistencePlaybackUiTests.cs', STUB / 'PersistenceControlUiTests.cs', STUB / 'PersistenceSelectionUiTests.cs', STUB / 'PersistenceOverlayUiTests.cs', STUB / 'EditorUiTests.cs', STUB / 'EditorDrawUiTests.cs', STUB / 'EditorHistoryUiTests.cs', STUB / 'EditorTransformUiTests.cs', STUB / 'EditorBaselineUiTests.cs', STUB / 'FrequencyUiTests.cs', STUB / 'MeshUiTests.cs', STUB / 'MeshGestureUiTests.cs', STUB / 'SpectrumBarUiTests.cs', STUB / 'HeatmapUiTests.cs', STUB / 'HeatmapSliceUiTests.cs', STUB / 'ProtocolGuideUiTests.cs', STUB / 'ComputedSpectrumUiTests.cs', STUB / 'ComputedStftUiTests.cs']
             else:
-                sources += [CORE, PURE, ROOT / 'tools/NativeChartProbe/DenseTests.cs', ROOT / 'tools/NativeChartProbe/GestureMathTests.cs', ROOT / 'tools/NativeChartProbe/DisplayFeatureTests.cs', ROOT / 'tools/NativeChartProbe/XyTests.cs', ROOT / 'tools/NativeChartProbe/XyHitTests.cs', ROOT / 'tools/NativeChartProbe/XyDensityTests.cs', ROOT / 'tools/NativeChartProbe/XyTrailTests.cs', ROOT / 'tools/NativeChartProbe/XyAspectTests.cs', ROOT / 'tools/NativeChartProbe/PersistenceTests.cs', ROOT / 'tools/NativeChartProbe/EditorTests.cs', ROOT / 'tools/NativeChartProbe/FrequencyTests.cs', ROOT / 'tools/NativeChartProbe/MeshTests.cs', ROOT / 'tools/NativeChartProbe/MeshViewTests.cs', ROOT / 'tools/NativeChartProbe/SpectrumBarTests.cs', ROOT / 'tools/NativeChartProbe/HeatmapTests.cs', ROOT / 'tools/NativeChartProbe/HeatmapColumnTests.cs', ROOT / 'tools/NativeChartProbe/ProtocolGuideTests.cs', ROOT / 'tools/NativeChartProbe/ComputedSpectrumTests.cs']
+                sources += [CORE, PURE, ROOT / 'tools/NativeChartProbe/DenseTests.cs', ROOT / 'tools/NativeChartProbe/GestureMathTests.cs', ROOT / 'tools/NativeChartProbe/DisplayFeatureTests.cs', ROOT / 'tools/NativeChartProbe/XyTests.cs', ROOT / 'tools/NativeChartProbe/XyHitTests.cs', ROOT / 'tools/NativeChartProbe/XyDensityTests.cs', ROOT / 'tools/NativeChartProbe/XyTrailTests.cs', ROOT / 'tools/NativeChartProbe/XyAspectTests.cs', ROOT / 'tools/NativeChartProbe/PersistenceTests.cs', ROOT / 'tools/NativeChartProbe/EditorTests.cs', ROOT / 'tools/NativeChartProbe/FrequencyTests.cs', ROOT / 'tools/NativeChartProbe/MeshTests.cs', ROOT / 'tools/NativeChartProbe/MeshViewTests.cs', ROOT / 'tools/NativeChartProbe/SpectrumBarTests.cs', ROOT / 'tools/NativeChartProbe/HeatmapTests.cs', ROOT / 'tools/NativeChartProbe/HeatmapColumnTests.cs', ROOT / 'tools/NativeChartProbe/ProtocolGuideTests.cs', ROOT / 'tools/NativeChartProbe/ComputedSpectrumTests.cs', ROOT / 'tools/NativeChartProbe/ComputedStftTests.cs']
             sources = [mutant if f == target else f for f in sources]
             dll = temp / ('Mutant' + str(i) + '.dll')
             config = temp / ('Mutant' + str(i) + '.runtimeconfig.json')

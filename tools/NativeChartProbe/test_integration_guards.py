@@ -14,6 +14,11 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (APP + 'Views/NativeChartLabWindow.cs', 'heatCalc.Click += delegate { NativeHeatmap map = ChartLabAnalysis.CalculatedStftFixture(false);', '', 'computed STFT controls'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'heatGap.Click += delegate { NativeHeatmap map = ChartLabAnalysis.CalculatedStftFixture(true);', '', 'computed STFT controls'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'Bin-centred bands clipped at Nyquist differ from product floor-cell ownership', 'uses product ownership', 'computed STFT controls'),
+    (APP + 'Views/ChartLabAnalysis.cs', 'result.InvalidAmplitudeCells != 0 || !NativeTrace.IsFinite(value)', 'false', 'computed STFT must preserve'),
+    (APP + 'Views/ChartLabAnalysis.cs', 'frequencies[result.Bins] = result.SampleRateHz / 2.0;', 'frequencies[result.Bins] = result.SampleRateHz;', 'computed STFT must preserve'),
     (APP + 'Views/NativeChartLabWindow.cs', 'fftHann.Click += delegate { LoadCalculatedSpectrum(WindowKind.Hann); };', '', 'computed FFT fixture'),
     (APP + 'Views/NativeChartLabWindow.cs', 'fftRect.Click += delegate { LoadCalculatedSpectrum(WindowKind.Rect); };', '', 'computed FFT fixture'),
     (APP + 'Views/NativeChartLabWindow.cs', 'product analyzer from a synthetic waveform', 'board input', 'computed FFT fixture'),

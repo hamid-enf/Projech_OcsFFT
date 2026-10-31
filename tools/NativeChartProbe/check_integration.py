@@ -133,6 +133,14 @@ def check(overlay=None, bom_overlay=None):
     want('public const int MaxGuides = 128;' in protocol and 'guides.Clone()' in protocol
          and '!trace.BreakBefore(left + 1)' in protocol and 'Membership is never inferred from overlapping time ranges.' in protocol,
          'protocol guide snapshots must be bounded, copied and seam-aware')
+    want('heatCalc.Click += delegate { NativeHeatmap map = ChartLabAnalysis.CalculatedStftFixture(false);' in lab
+         and 'heatGap.Click += delegate { NativeHeatmap map = ChartLabAnalysis.CalculatedStftFixture(true);' in lab
+         and 'Bin-centred bands clipped at Nyquist differ from product floor-cell ownership' in lab,
+         'computed STFT controls must disclose synthetic origin and distinct bin ownership')
+    want('StftAnalyzer.Analyze(StftFixture(includeGap), SpectrumSampleRate, WindowKind.Hann, StftSize, StftHop)' in analysis
+         and 'result.InvalidAmplitudeCells != 0 || !NativeTrace.IsFinite(value)' in analysis
+         and 'frequencies[result.Bins] = result.SampleRateHz / 2.0;' in analysis,
+         'computed STFT must preserve source cells, unknowns and Nyquist boundary')
     want('toStft.Click += delegate { stftSection.BringIntoView(); };' in lab
          and 'heatmap.SetData(ChartLabSamples.HeatmapDemo());' in lab
          and 'not an STFT, live input, or measurement' in lab and 'UNKNOWN GAP' in lab,

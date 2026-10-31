@@ -358,18 +358,25 @@ namespace Enf.OcsFFT.App.Views
             Grid.SetRow(footer, 6);
             root.Children.Add(footer);
 
-            stftSection.Children.Add(new TextBlock { Text = "STFT-LIKE TEST · SYNTHETIC TIME–FREQUENCY CELLS",
+            stftSection.Children.Add(new TextBlock { Text = "STFT TEST · SYNTHETIC CELLS OR COMPUTED SYNTHETIC INPUT",
                 FontSize = 18, FontWeight = FontWeights.SemiBold });
-            stftSection.Children.Add(new TextBlock { Text = "Explicit synthetic cells, not an STFT, live input, or measurement. Left drag pans; right drag zooms; click a cell; double-click fits. Muted rose bands are unknown gaps, not low dB.",
-                Foreground = Solid(0xF0, 0xB8, 0x65), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 8) });
+            const string cellsDescription = "Explicit synthetic cells, not an STFT, live input, or measurement. Left drag pans; right drag zooms; click a cell; double-click fits. Muted rose bands are unknown gaps, not low dB.";
+            const string calculatedDescription = "Product STFT on a synthetic chirp, Hann N=64, hop=32, 48 kS/s. Not board input or measurement. Bin-centred bands clipped at Nyquist differ from product floor-cell ownership. Rose is UNKNOWN.";
+            var heatDescription = new TextBlock { Text = cellsDescription,
+                Foreground = Solid(0xF0, 0xB8, 0x65), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 8) };
+            stftSection.Children.Add(heatDescription);
             var heatmap = new NativeHeatmapSurface { Height = 320, MinHeight = 220 };
             var heatButtons = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
             var heatPalette = Button("Heat palette: COOL"); var heatRange = Button("Heat range: -110..0 dB");
             var heatFit = Button("Heat fit");
+            var heatCells = Button("STFT cells TEST");
+            var heatCalc = Button("STFT Hann CALC");
+            var heatGap = Button("STFT gap CALC");
             heatPalette.Click += delegate { heatmap.CyclePalette(); };
             heatRange.Click += delegate { heatmap.CycleRange(); };
             heatFit.Click += delegate { heatmap.FitView(); };
             heatButtons.Children.Add(heatPalette); heatButtons.Children.Add(heatRange); heatButtons.Children.Add(heatFit);
+            heatButtons.Children.Add(heatCells); heatButtons.Children.Add(heatCalc); heatButtons.Children.Add(heatGap);
             stftSection.Children.Add(heatButtons); stftSection.Children.Add(heatmap);
             var heatStatus = new TextBlock { Foreground = Solid(0xB6, 0xC4, 0xD4), Margin = new Thickness(0, 6, 0, 0),
                 TextWrapping = TextWrapping.Wrap };
@@ -415,9 +422,19 @@ namespace Enf.OcsFFT.App.Views
             stftSection.Children.Add(heatStatus);
             stftSection.Children.Add(new TextBlock { Text = "FREQUENCY SLICE · SELECTED SYNTHETIC TIME COLUMN",
                 FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 12, 0, 4) });
-            stftSection.Children.Add(new TextBlock { Text = "Cell intervals use supplied frequency edges; no FFT/STFT or interpolation. Rose is unknown, bars are clipped to the visible dB range. Left drag pans; right drag zooms.",
-                Foreground = Solid(0xF0, 0xB8, 0x65), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) });
+            const string cellsSliceDescription = "Cell intervals use supplied frequency edges; no FFT/STFT or interpolation. Rose is unknown, bars are clipped to the visible dB range. Left drag pans; right drag zooms.";
+            const string calculatedSliceDescription = "Computed synthetic STFT bin bands, centred and clipped at Nyquist; no interpolation. Rose marks unknown, bars are clipped to the visible dB range. Left drag pans; right drag zooms.";
+            var sliceDescription = new TextBlock { Text = cellsSliceDescription,
+                Foreground = Solid(0xF0, 0xB8, 0x65), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) };
+            stftSection.Children.Add(sliceDescription);
             stftSection.Children.Add(sliceFit); stftSection.Children.Add(slice); stftSection.Children.Add(sliceStatus);
+            heatCells.Click += delegate { heatDescription.Text = cellsDescription; sliceDescription.Text = cellsSliceDescription;
+                heatmap.SetData(ChartLabSamples.HeatmapDemo()); };
+            heatCalc.Click += delegate { NativeHeatmap map = ChartLabAnalysis.CalculatedStftFixture(false);
+                heatDescription.Text = calculatedDescription; sliceDescription.Text = calculatedSliceDescription; heatmap.SetData(map); };
+            heatGap.Click += delegate { NativeHeatmap map = ChartLabAnalysis.CalculatedStftFixture(true);
+                heatDescription.Text = calculatedDescription + " Intentional invalid sample produces unknown frames.";
+                sliceDescription.Text = calculatedSliceDescription; heatmap.SetData(map); };
             heatmap.SetData(ChartLabSamples.HeatmapDemo());
             page.Children.Add(stftSection);
 
