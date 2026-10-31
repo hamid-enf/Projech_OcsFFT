@@ -46,10 +46,10 @@ def main():
                 ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs',
                 ROOT / 'tools/NativeChartWpfStubProbe/FakeWpf.cs', ROOT / 'tools/NativeChartWpfStubProbe/Program.cs',
                 ROOT / 'tools/NativeChartWpfStubProbe/DenseUiTests.cs', ROOT / 'tools/NativeChartWpfStubProbe/GestureUiTests.cs', ROOT / 'tools/NativeChartWpfStubProbe/CursorUiTests.cs',
-                ROOT / 'tools/NativeChartWpfStubProbe/DisplayUiTests.cs', ROOT / 'tools/NativeChartWpfStubProbe/XyUiTests.cs']
+                ROOT / 'tools/NativeChartWpfStubProbe/DisplayUiTests.cs', ROOT / 'tools/NativeChartWpfStubProbe/XyUiTests.cs', ROOT / 'tools/NativeChartWpfStubProbe/XySelectionUiTests.cs']
     else:
         src += [ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/Workbench.cs', ROOT / 'tools/NativeChartProbe/Program.cs',
-                ROOT / 'tools/NativeChartProbe/DenseTests.cs', ROOT / 'tools/NativeChartProbe/GestureMathTests.cs', ROOT / 'tools/NativeChartProbe/DisplayFeatureTests.cs', ROOT / 'tools/NativeChartProbe/XyTests.cs']
+                ROOT / 'tools/NativeChartProbe/DenseTests.cs', ROOT / 'tools/NativeChartProbe/GestureMathTests.cs', ROOT / 'tools/NativeChartProbe/DisplayFeatureTests.cs', ROOT / 'tools/NativeChartProbe/XyTests.cs', ROOT / 'tools/NativeChartProbe/XyHitTests.cs']
     cmd = [args.dotnet, args.csc, '-nologo', '-noconfig', '-nostdlib+', '-langversion:7.3',
            '-target:exe', '-warnaserror+', '-out:' + str(dll)] + refs + list(map(str, src))
     print('Compiling actual source with Roslyn (' + ('fake WPF types' if args.wpf_stubs else 'pure chart') + ')...', flush=True)

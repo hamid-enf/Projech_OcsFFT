@@ -199,7 +199,7 @@ namespace System.Windows.Media
         public bool Dashed;
     }
     public sealed class RectangleRecord { public Color Color; public Rect Rect; public bool HasPen; }
-    public sealed class EllipseRecord { public Color Color; public Point Center; public double RadiusX, RadiusY; }
+    public sealed class EllipseRecord { public Color Color; public Point Center; public double RadiusX, RadiusY; public bool HasPen, HasFill; }
     public sealed class TextRecord { public string Text; public Point Point; public double Width, Height; }
     public struct DpiScale { public double PixelsPerDip { get { return 1.0; } } }
     public static class VisualTreeHelper { public static DpiScale GetDpi(object visual) { return new DpiScale(); } }
@@ -234,7 +234,9 @@ namespace System.Windows.Media
         public void DrawEllipse(Brush brush, Pen pen, Point center, double radiusX, double radiusY)
         {
             var solid = brush as SolidColorBrush;
-            if (solid != null) EllipseRecords.Add(new EllipseRecord { Color = solid.Color, Center = center, RadiusX = radiusX, RadiusY = radiusY });
+            if (solid == null && pen != null) solid = pen.Brush as SolidColorBrush;
+            if (solid != null) EllipseRecords.Add(new EllipseRecord { Color = solid.Color, Center = center, RadiusX = radiusX, RadiusY = radiusY,
+                HasPen = pen != null, HasFill = brush != null });
             if (double.IsNaN(center.X) || double.IsInfinity(center.X) || double.IsNaN(center.Y) || double.IsInfinity(center.Y)
                 || double.IsNaN(radiusX) || double.IsInfinity(radiusX) || radiusX < 0
                 || double.IsNaN(radiusY) || double.IsInfinity(radiusY) || radiusY < 0) NonFinitePoint = true;

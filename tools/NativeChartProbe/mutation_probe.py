@@ -74,11 +74,11 @@ CASES = [
      'protected override void OnLostMouseCapture(MouseEventArgs e)\n        {\n            _pressPending = false;',
      'protected override void OnLostMouseCapture(MouseEventArgs e)\n        {\n            _pressPending = true;'),
     ('left click unexpectedly zooms', True, NATIVE / 'NativeChartSurface.cs',
-     'CancelGesture();\n            e.Handled = true;\n        }\n\n        protected override void OnMouseLeftButtonUp',
-     'CancelGesture();\n            if (!zoom) ZoomAt(0.5, 0.5);\n            e.Handled = true;\n        }\n\n        protected override void OnMouseLeftButtonUp'),
+     'CancelGesture();\n            if (select) SelectXySample(pos);\n            e.Handled = true;\n        }\n\n        protected override void OnMouseLeftButtonUp',
+     'CancelGesture();\n            if (select) SelectXySample(pos);\n            if (!zoom) ZoomAt(0.5, 0.5);\n            e.Handled = true;\n        }\n\n        protected override void OnMouseLeftButtonUp'),
     ('right click unexpectedly zooms', True, NATIVE / 'NativeChartSurface.cs',
-     'CancelGesture();\n            e.Handled = true;\n        }\n\n        protected override void OnMouseLeftButtonUp',
-     'CancelGesture();\n            if (zoom) ZoomAt(0.5, 2.0);\n            e.Handled = true;\n        }\n\n        protected override void OnMouseLeftButtonUp'),
+     'CancelGesture();\n            if (select) SelectXySample(pos);\n            e.Handled = true;\n        }\n\n        protected override void OnMouseLeftButtonUp',
+     'CancelGesture();\n            if (select) SelectXySample(pos);\n            if (zoom) ZoomAt(0.5, 2.0);\n            e.Handled = true;\n        }\n\n        protected override void OnMouseLeftButtonUp'),
     ('small jitter treated as drag', True, NATIVE / 'NativeChartSurface.cs',
      'private const double DragThreshold = 4.0;', 'private const double DragThreshold = 0.0;'),
     ('X pan direction reversed', True, NATIVE / 'NativeChartSurface.cs',
@@ -361,6 +361,19 @@ CASES = [
     ('xy points omitted', True, NATIVE / 'NativeChartSurface.cs',
      'if (_analogMode != NativeAnalogRenderMode.Line)\n                for (int i = 0; i < geometry.PointCount; i++)',
      'if (_analogMode == NativeAnalogRenderMode.Line)\n                for (int i = 0; i < geometry.PointCount; i++)'),
+    ('xy pick excludes exact radius', False, NATIVE / 'NativeXy.cs',
+     'if (distance <= best && (!found || distance < best))', 'if (distance < best && (!found || distance < best))'),
+    ('xy pick tie chooses last sample', False, NATIVE / 'NativeXy.cs',
+     '(!found || distance < best)', '(!found || distance <= best)'),
+    ('xy pick ignores plot aspect', False, NATIVE / 'NativeXy.cs',
+     'dy = (candidate.Y - y) * height;', 'dy = (candidate.Y - y) * width;'),
+    ('xy pick selects after a drag', True, NATIVE / 'NativeChartSurface.cs',
+     'bool select = !zoom && IsXy && !_dragging && _activeCursor == CursorTarget.None\n                && Math.Abs(pos.X - _pressX) <= DragThreshold && Math.Abs(pos.Y - _pressY) <= DragThreshold;',
+     'bool select = !zoom && IsXy && _activeCursor == CursorTarget.None;'),
+    ('xy pick leaks across records', True, NATIVE / 'NativeChartSurface.cs',
+     '_selectedXyIndex = -1; // selections never cross snapshots', '// selections incorrectly survive snapshots'),
+    ('xy pick marker omitted', True, NATIVE / 'NativeChartSurface.cs',
+     '            DrawSelectedXySample(dc, plot);', '            // selected pair not drawn'),
 ]
 
 
@@ -396,9 +409,9 @@ def main():
             if fake:
                 sources += [NATIVE / 'NativeChartSurface.cs', APP / 'NativeChartLabWindow.cs',
                             ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs',
-                            STUB / 'FakeWpf.cs', STUB / 'Program.cs', STUB / 'DenseUiTests.cs', STUB / 'GestureUiTests.cs', STUB / 'CursorUiTests.cs', STUB / 'DisplayUiTests.cs', STUB / 'XyUiTests.cs']
+                            STUB / 'FakeWpf.cs', STUB / 'Program.cs', STUB / 'DenseUiTests.cs', STUB / 'GestureUiTests.cs', STUB / 'CursorUiTests.cs', STUB / 'DisplayUiTests.cs', STUB / 'XyUiTests.cs', STUB / 'XySelectionUiTests.cs']
             else:
-                sources += [CORE, PURE, ROOT / 'tools/NativeChartProbe/DenseTests.cs', ROOT / 'tools/NativeChartProbe/GestureMathTests.cs', ROOT / 'tools/NativeChartProbe/DisplayFeatureTests.cs', ROOT / 'tools/NativeChartProbe/XyTests.cs']
+                sources += [CORE, PURE, ROOT / 'tools/NativeChartProbe/DenseTests.cs', ROOT / 'tools/NativeChartProbe/GestureMathTests.cs', ROOT / 'tools/NativeChartProbe/DisplayFeatureTests.cs', ROOT / 'tools/NativeChartProbe/XyTests.cs', ROOT / 'tools/NativeChartProbe/XyHitTests.cs']
             sources = [mutant if f == target else f for f in sources]
             dll = temp / ('Mutant' + str(i) + '.dll')
             config = temp / ('Mutant' + str(i) + '.runtimeconfig.json')

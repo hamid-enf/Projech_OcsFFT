@@ -197,6 +197,10 @@ def check(overlay=None):
          and 'not a measurement' in lab and 'if (IsXy) DrawXyLabels(dc, XyTicksFor(_view), plot, dpi);' in surface
          and '|| IsXy || PlotRect().IsEmpty' in surface and '_annotations.IsEnabled = !_chart.IsXy;' in lab,
          'XY UI must use arbitrary-unit axes, disable time-specific controls and preserve provenance')
+    want('NativeXyHitTest.TryNearest(_xyGeometry' in surface and '&& !_dragging && _activeCursor == CursorTarget.None' in surface
+         and '_selectedXyIndex = -1; // selections never cross snapshots' in surface
+         and 'original synthetic pair, not a measurement' in lab and 'double distance = dx * dx + dy * dy;' in xy,
+         'XY selection must use nearby original visible pairs and never survive a snapshot')
     for name in ['NativeTrace.cs', 'NativeViewport.cs', 'NativeGestureMath.cs', 'NativeDigitalEdges.cs', 'NativeProjection.cs', 'NativeChartDocument.cs',
                  'NativeDocumentProjection.cs', 'NativeChartSurface.cs', 'NativeDenseAnalog.cs',
                  'NativeDenseProjection.cs', 'NativeAxisTicks.cs', 'NativeTimeTicks.cs', 'NativePoints.cs', 'NativeAnnotations.cs', 'NativeXy.cs']:

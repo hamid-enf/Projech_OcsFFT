@@ -114,6 +114,11 @@ CASES = [
     (APP + 'Views/NativeChartLabWindow.cs', 'X and Y are arbitrary units', 'X and Y are volts', 'XY UI must use arbitrary-unit axes'),
     (NATIVE + 'NativeChartSurface.cs', 'if (IsXy) DrawXyLabels(dc, XyTicksFor(_view), plot, dpi);', '', 'XY UI must use arbitrary-unit axes'),
     (NATIVE + 'NativeXy.cs', 'using System;', 'using System;\nusing SciChart.Core;', 'must not depend on SciChart'),
+    (NATIVE + 'NativeXy.cs', 'double distance = dx * dx + dy * dy;', 'double distance = dx;', 'XY selection must use nearby original visible pairs'),
+    (NATIVE + 'NativeChartSurface.cs', 'NativeXyHitTest.TryNearest(_xyGeometry', 'SomeOtherHitTest.TryNearest(_xyGeometry', 'XY selection must use nearby original visible pairs'),
+    (NATIVE + 'NativeChartSurface.cs', '&& !_dragging && _activeCursor == CursorTarget.None', '&& _activeCursor == CursorTarget.None', 'XY selection must use nearby original visible pairs'),
+    (NATIVE + 'NativeChartSurface.cs', '_selectedXyIndex = -1; // selections never cross snapshots', '', 'XY selection must use nearby original visible pairs'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'original synthetic pair, not a measurement', 'measured signal', 'XY selection must use nearby original visible pairs'),
 ]
 
 

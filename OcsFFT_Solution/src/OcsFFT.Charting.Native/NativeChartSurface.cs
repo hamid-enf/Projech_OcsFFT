@@ -16,6 +16,7 @@ namespace Enf.OcsFFT.Charting.Native
         private NativeDenseAnalog _dense;
         private NativeXyTrace _xy;
         private NativeXyGeometry _xyGeometry;
+        private int _selectedXyIndex = -1;
         private NativeAxisTicks _cachedXyTicks;
         private double _cachedXyMin, _cachedXyMax;
         private NativeDenseView _denseGeometry;
@@ -82,6 +83,7 @@ namespace Enf.OcsFFT.Charting.Native
             PenOf(0x73, 0xE5, 0xDE, 2.0), PenOf(0xEA, 0xC9, 0x70, 2.0) };
         private static readonly Pen AnnotationPen = DashedPen(0xF1, 0xD3, 0x7A);
         private static readonly Pen PointerPen = PenOf(0x99, 0xA9, 0xBB, 1.0);
+        private static readonly Pen SelectedXyPen = PenOf(0xFF, 0xE4, 0x87, 2.0);
         private static readonly Pen CursorAPen = DashedPen(0xF3, 0xBD, 0x62);
         private static readonly Pen CursorBPen = DashedPen(0x6E, 0xE1, 0xF1);
         private static readonly Pen CursorCPen = DashedPen(0xCB, 0xA5, 0xED);
@@ -255,6 +257,7 @@ namespace Enf.OcsFFT.Charting.Native
             CancelGesture();
             bool hadPointer = _hasPointer;
             _hasPointer = false; // a new record can change the plot's label gutter
+            _selectedXyIndex = -1; // selections never cross snapshots
             return hadPointer;
         }
 
@@ -474,6 +477,29 @@ namespace Enf.OcsFFT.Charting.Native
             return NativeTrace.IsFinite(y);
         }
 
+        /// <summary>The selected original pair from the current XY snapshot,
+        /// not the pointer position, an interpolated point or a measurement.</summary>
+        public bool TryGetSelectedXySample(out int index, out double x, out double y)
+        {
+            index = -1; x = double.NaN; y = double.NaN;
+            if (_xy == null || _selectedXyIndex < 0) return false;
+            index = _selectedXyIndex; x = _xy.XAt(index); y = _xy.YAt(index);
+            return true;
+        }
+
+        private void SelectXySample(Point pos)
+        {
+            Rect plot = PlotRect();
+            NativeSamplePoint sample;
+            int next = !plot.IsEmpty && plot.Contains(pos)
+                && NativeXyHitTest.TryNearest(_xyGeometry, (pos.X - plot.Left) / plot.Width,
+                    (plot.Bottom - pos.Y) / plot.Height, plot.Width, plot.Height, 12.0, out sample)
+                ? sample.SampleIndex : -1;
+            if (next == _selectedXyIndex) return;
+            _selectedXyIndex = next;
+            InvalidateVisual(); NotifyViewportChanged();
+        }
+
         public bool TryGetPointerTime(out double x)
         {
             x = double.NaN;
@@ -675,6 +701,7 @@ namespace Enf.OcsFFT.Charting.Native
             }
             DrawAnnotationLines(dc, plot, lanes);
             DrawCursors(dc, plot);
+            DrawSelectedXySample(dc, plot);
             if (_hasPointer)
             {
                 double x = plot.Left + _pointerXFraction * plot.Width;
@@ -791,6 +818,15 @@ namespace Enf.OcsFFT.Charting.Native
                     dc.DrawEllipse(pen.Brush, null, new Point(plot.Left + p.X * plot.Width,
                         plot.Bottom - p.Y * plot.Height), 2.0, 2.0);
                 }
+        }
+
+        private void DrawSelectedXySample(DrawingContext dc, Rect plot)
+        {
+            int index; double x, y;
+            if (!TryGetSelectedXySample(out index, out x, out y)
+                || x < _view.XMin || x > _view.XMax || y < _view.YMin || y > _view.YMax) return;
+            dc.DrawEllipse(null, SelectedXyPen, new Point(plot.Left + (x - _view.XMin) / _view.XSpan * plot.Width,
+                plot.Bottom - (y - _view.YMin) / _view.YSpan * plot.Height), 5.0, 5.0);
         }
 
         private void DrawCursors(DrawingContext dc, Rect plot)
@@ -1242,7 +1278,11 @@ namespace Enf.OcsFFT.Charting.Native
         private void FinishGesture(MouseButtonEventArgs e, bool zoom)
         {
             if (!_pressPending || _zoomDrag != zoom) return;
+            Point pos = e.GetPosition(this);
+            bool select = !zoom && IsXy && !_dragging && _activeCursor == CursorTarget.None
+                && Math.Abs(pos.X - _pressX) <= DragThreshold && Math.Abs(pos.Y - _pressY) <= DragThreshold;
             CancelGesture();
+            if (select) SelectXySample(pos);
             e.Handled = true;
         }
 

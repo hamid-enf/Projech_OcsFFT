@@ -116,8 +116,8 @@ namespace Enf.OcsFFT.App.Views
             panLeft.Click += delegate { _chart.PanLeft(); };
             panRight.Click += delegate { _chart.PanRight(); };
             fit.Click += delegate { _chart.Fit(); };
-            zoomIn.ToolTip = "Halve the visible time range around its centre.";
-            zoomOut.ToolTip = "Expand the time range, including bounded blank space beyond the record.";
+            zoomIn.ToolTip = "Halve the visible X range around its centre.";
+            zoomOut.ToolTip = "Expand the X range, including bounded blank space beyond the record.";
             fit.ToolTip = "Restore the full record. If already full, the range will not change.";
             navigation.Children.Add(zoomIn);
             navigation.Children.Add(zoomOut);
@@ -443,7 +443,12 @@ namespace Enf.OcsFFT.App.Views
             _edgeSnap.IsEnabled = _chart.CanSnapEdges;
             if (!_chart.TimeCursorsVisible && !_chart.ValueCursorsVisible)
             {
-                _cursorState.Text = _chart.IsXy ? "XY: time/value cursors and time marks are unavailable."
+                int index; double x, y;
+                if (_chart.TryGetSelectedXySample(out index, out x, out y))
+                    _cursorState.Text = "XY sample #" + index.ToString(CultureInfo.InvariantCulture) + ": X "
+                        + x.ToString("G6", CultureInfo.InvariantCulture) + ", Y " + y.ToString("G6", CultureInfo.InvariantCulture)
+                        + " (a.u.; original synthetic pair, not a measurement).";
+                else _cursorState.Text = _chart.IsXy ? "XY: click within 12 DIP of a sample to select it; time cursors and marks unavailable."
                     : "Cursors OFF · enable A/B or C/D to drag dashed position lines.";
                 return;
             }

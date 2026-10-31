@@ -52,6 +52,33 @@ namespace Enf.OcsFFT.Charting.Native
         public NativeSamplePoint PointAt(int i) { return _points[i]; }
     }
 
+    /// <summary>Find a visible original pair by screen distance, not an
+    /// interpolated line endpoint. Ties retain the first input sample.</summary>
+    public static class NativeXyHitTest
+    {
+        public static bool TryNearest(NativeXyGeometry geometry, double x, double y,
+            double width, double height, double radius, out NativeSamplePoint sample)
+        {
+            sample = default(NativeSamplePoint);
+            if (geometry == null) throw new ArgumentNullException("geometry");
+            if (!NativeTrace.IsFinite(x) || !NativeTrace.IsFinite(y) || x < 0 || x > 1 || y < 0 || y > 1
+                || !NativeTrace.IsFinite(width) || !NativeTrace.IsFinite(height) || width <= 0 || height <= 0
+                || width > NativeTrace.CoordinateLimit || height > NativeTrace.CoordinateLimit
+                || !NativeTrace.IsFinite(radius) || radius <= 0 || radius > 64) return false;
+            bool found = false;
+            double best = radius * radius;
+            for (int i = 0; i < geometry.PointCount; i++)
+            {
+                NativeSamplePoint candidate = geometry.PointAt(i);
+                double dx = (candidate.X - x) * width, dy = (candidate.Y - y) * height;
+                double distance = dx * dx + dy * dy;
+                if (distance <= best && (!found || distance < best))
+                { sample = candidate; best = distance; found = true; }
+            }
+            return found;
+        }
+    }
+
     public static class NativeXyProjection
     {
         public static NativeXyGeometry Build(NativeXyTrace trace, NativeViewport view)
