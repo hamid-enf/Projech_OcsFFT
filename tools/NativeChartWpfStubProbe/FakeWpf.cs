@@ -43,7 +43,7 @@ namespace System.Windows
     }
     public struct FontWeight { }
     public static class FontWeights { public static FontWeight SemiBold { get { return new FontWeight(); } } }
-    public enum TextWrapping { Wrap }
+    public enum TextWrapping { WrapWithOverflow, NoWrap, Wrap }
     public enum VerticalAlignment { Center }
     public class RoutedEventArgs : EventArgs { }
     public delegate void RoutedEventHandler(object sender, RoutedEventArgs e);
@@ -176,6 +176,9 @@ namespace System.Windows.Media
     public class FormattedText
     {
         public string Text { get; private set; }
+        // A deterministic approximation only; real WPF measures actual glyphs.
+        public double Width { get { return Text.Length * 5.6; } }
+        public double Height { get { return 12.0; } }
         public FormattedText(string text, CultureInfo culture, FlowDirection direction,
             Typeface typeface, double size, Brush brush, double pixelsPerDip) { Text = text; }
     }
@@ -184,6 +187,8 @@ namespace System.Windows.Media
         public Color Color;
         public Point Start, End;
     }
+    public sealed class RectangleRecord { public Color Color; public Rect Rect; }
+    public sealed class TextRecord { public string Text; public Point Point; public double Width, Height; }
     public struct DpiScale { public double PixelsPerDip { get { return 1.0; } } }
     public static class VisualTreeHelper { public static DpiScale GetDpi(object visual) { return new DpiScale(); } }
     public class DrawingContext
@@ -191,8 +196,18 @@ namespace System.Windows.Media
         public int CyanLines, AmberLines, PointerLines, Labels, Rectangles, ClipDepth;
         public readonly List<LineRecord> Lines = new List<LineRecord>();
         public readonly List<string> Texts = new List<string>();
+        public readonly List<TextRecord> TextRecords = new List<TextRecord>();
+        public readonly List<RectangleRecord> RectangleRecords = new List<RectangleRecord>();
         public bool NonFinitePoint;
-        public void DrawRectangle(Brush brush, Pen pen, Rect rect) { Rectangles++; }
+        public void DrawRectangle(Brush brush, Pen pen, Rect rect)
+        {
+            Rectangles++;
+            var solid = brush as SolidColorBrush;
+            if (solid != null) RectangleRecords.Add(new RectangleRecord { Color = solid.Color, Rect = rect });
+            if (double.IsNaN(rect.X) || double.IsInfinity(rect.X) || double.IsNaN(rect.Y) || double.IsInfinity(rect.Y)
+                || double.IsNaN(rect.Width) || double.IsInfinity(rect.Width) || double.IsNaN(rect.Height) || double.IsInfinity(rect.Height)
+                || rect.Width < 0 || rect.Height < 0) NonFinitePoint = true;
+        }
         public void DrawLine(Pen pen, Point a, Point b)
         {
             if (double.IsNaN(a.X) || double.IsInfinity(a.X) || double.IsNaN(a.Y) || double.IsInfinity(a.Y)
@@ -203,7 +218,8 @@ namespace System.Windows.Media
             if (solid != null && solid.Color.R == 0xEC && solid.Color.G == 0xB0) AmberLines++;
             if (solid != null && solid.Color.R == 0x99 && solid.Color.G == 0xA9) PointerLines++;
         }
-        public void DrawText(FormattedText text, Point p) { Labels++; Texts.Add(text.Text); }
+        public void DrawText(FormattedText text, Point p)
+        { Labels++; Texts.Add(text.Text); TextRecords.Add(new TextRecord { Text = text.Text, Point = p, Width = text.Width, Height = text.Height }); }
         public void PushClip(RectangleGeometry clip) { ClipDepth++; }
         public void Pop() { ClipDepth--; }
     }

@@ -13,7 +13,7 @@
 ## روش کار مؤثر، نه یک آزمون جادویی
 
 - تغییر کوچک را از قرارداد و سورس واقعی شروع کن؛ مسیر فایل، اتصال XAML/handler، قرارداد ورودی، وضعیت و مالکیت بافر و اثر جانبی روی داده را بررسی کن. موارد ناشناخته را فرض نکن. برای هر کد واقعی، آزمون boundary/خطا و یک مرجع مستقل بنویس؛ آزمایش happy path به‌تنهایی کافی نیست.
-- **type-check واقعی پیش از تحویل:** `tools/net472_compile_probe.py` چهار target غیر-WPF را با Roslyn و referenceهای Framework کامپایل می‌کند. برای چارت جدید `tools/NativeChartProbe/compile_wpf.py` علاوه بر آن چهار فایل موتور WPF، دو فایل پنجره و `BuildInfo` را مستقیماً با metadata واقعی `PresentationFramework`, `PresentationCore`, `WindowsBase` type-check می‌کند. به‌خاطر نبود MSBuild/Windows در این محیط، نه XAML build کامل و نه اجرای WPF ادعا نمی‌شود. `docs/NET472_COMPILE_PROBE.md` محدودیت probe عمومی را شرح می‌دهد.
+- **type-check واقعی پیش از تحویل:** `tools/net472_compile_probe.py` چهار target غیر-WPF را با Roslyn و referenceهای Framework کامپایل می‌کند. برای چارت جدید `tools/NativeChartProbe/compile_wpf.py` علاوه بر آن فایل‌های فهرست‌شدهٔ موتور WPF (اکنون ۹ فایل)، دو فایل پنجره و `BuildInfo` را مستقیماً با metadata واقعی `PresentationFramework`, `PresentationCore`, `WindowsBase` type-check می‌کند. به‌خاطر نبود MSBuild/Windows در این محیط، نه XAML build کامل و نه اجرای WPF ادعا نمی‌شود. `docs/NET472_COMPILE_PROBE.md` محدودیت probe عمومی را شرح می‌دهد.
 - **رفتار واقعی با fixture مصنوعی:** probe منطق، سورس تولیدی را مستقیم کامپایل می‌کند؛ تست clipping از الگوریتم مرجع متفاوت استفاده می‌کند. برای event/UI، کد پنجرهٔ واقعی با اشیای WPF ساختگی اجرا شده تا wiring، وضعیت و دکمه‌ها بررسی شوند، نه اینکه رندر WPF واقعی شبیه‌سازی‌شده تلقی شود.
 - **آزمون کیفیت آزمون:** `mutation_probe.py` نسخه‌های معیوبِ موقتی می‌سازد، الزام می‌کند هر کدام کامپایل شوند و سپس assertion نام‌دار آنها را رد کند. guardهای ساختاری mutation جدا دارند. تستی که فقط موفق می‌شود اما تغییر خراب را نمی‌گیرد کافی نیست. جهش نامعتبر یا کامپایل‌نشده نباید «شناسایی رفتاری» حساب شود.
 - **ابزارهای محافظ:** `python3 tools/static_checks.py` کل suite را اجرا می‌کند؛ `--help` نیز کل suite را اجرا می‌کند. `python3 tools/verify_checkout.py` فقط markerهای checkout را چک می‌کند، نه build. `tools/NativeChartProbe/check_integration.py` و `test_integration_guards.py` مرز چارت موازی، ترتیب/نشان LAB و حفظ SciChart را بررسی می‌کنند. برای suite کامل، snapshot کد/اسناد را در طول اجرا تغییر نده و چند اجرای سنگین هم‌زمان راه نینداز.
@@ -48,7 +48,7 @@ python tools\NativeChartProbe\test_integration_guards.py
 - سورس OpenSSL **1.1.1w** (نیاز runtime قدیمی در سیستم OpenSSL 3)، ساخته‌شده فقط در همان cache؛ SHA256 آرشیو: `2130e8c2fb3b79d1086186f78e59e8bc8d1a6aedf17ab3907f4cb9ae20918c41`. نسخهٔ 1.1.1 پشتیبانی امنیتی عادی ندارد؛ سیستم، برنامه یا مسیر production را با آن جایگزین نکن. `LD_LIBRARY_PATH` فقط برای فرمان‌های این probe تنظیم شود.
 - مراجع Mono، commit `680013abda911528f6befca67eed5669d80c85d5`، فقط metadata غیر-WPF؛ SHA256 آرشیو دریافتی این سشن: `de321d6fd167ade26806d93ab99c0d44966767a0637cd86fa9c1b4ffce6c0422`. اینها runtime نیستند و `PresentationFramework`/`PresentationCore` ندارند.
 - برای type-check WPF، به‌علت مسدودبودن `api.nuget.org`، یک **کپی ثالث و نه منبع رسمی قابل‌تأیید مستقل** از بستهٔ Microsoft `ReferenceAssemblies.net472` نسخهٔ `1.0.3` از GitHub blob `62f3be28447dbb6fa88bdae05ecda3b656a0d800` در مخزن `dredditoyouu/StilSoft` خوانده شد. SHA-512 فایل با checksum موجود در همان کپی برابر بود (`PvZKpFbtsxtJBi6hJyzt/iaK71qGdu9mNVpJT43+i1Wp23ym57YVuQI+BEnO/99K2pxPMEgYtz62n7yZFEgi2A==`)؛ این **اصالت ناشر را مستقل اثبات نمی‌کند**. فقط metadata برای compiler استفاده شد و DLLها اجرا یا commit نشدند. در محیط دارای دسترسی، developer pack رسمی یا بستهٔ رسمی و تأییدشدهٔ Microsoft/NuGet را ترجیح بده؛ به کپی ثالث به‌عنوان زنجیرهٔ تأمین قابل‌اعتماد اتکا نکن.
-- Python سیستم **3.11.2** و GCC **12.2.0** بودند. `numpy==1.26.4` و `scipy==1.12.0` در cache جدا (`~/.cache/ocsfft-pydeps`) برای برخی ابزارهای عددی Python نصب شده بودند؛ ضروری‌بودن آنها را از خود تست بخوان و در صورت نیاز در پوشهٔ موقت نصب کن، نه در Git.
+- Python سیستم **3.11.2** و GCC **12.2.0** بودند. در راند قبل `numpy==1.26.4` و `scipy==1.12.0` در cache جدا نصب شده بودند؛ در بازسازی این نوبت `numpy==1.24.4`, `scipy==1.10.1` و برای preview، `pillow==11.3.0` در `~/.cache/ocsfft-pydeps` نصب شدند. ضروری‌بودن آنها را از خود تست بخوان و در صورت نیاز در پوشهٔ موقت نصب کن، نه در Git.
 
 ### بازسازی ابزار Linux در صورت نیاز
 
@@ -127,7 +127,7 @@ python3 tools/NativeChartProbe/compile_wpf.py --dotnet "$D" --csc "$C" --refs "$
 برای بازسازی وابستگی‌های Python و اجرای suite سراسری به‌تنهایی، در صورت نیاز:
 
 ```bash
-python3 -m pip install --target "$HOME/.cache/ocsfft-pydeps" 'numpy==1.26.4' 'scipy==1.12.0'
+python3 -m pip install --target "$HOME/.cache/ocsfft-pydeps" 'numpy==1.24.4' 'scipy==1.10.1'
 mkdir -p "$HOME/sessionwork"
 PYTHONPATH="$HOME/.cache/ocsfft-pydeps" OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
   python3 -u tools/static_checks.py > "$HOME/sessionwork/static.log" 2>&1
@@ -151,3 +151,14 @@ tail -30 "$HOME/sessionwork/static.log"
 ## چندسری Chart Lab — `R282.333`
 
 همان فرمان‌های `run_linux.py` و `compile_wpf.py` اکنون `NativeChartDocument.cs` و `NativeDocumentProjection.cs` را هم به‌طور صریح کامپایل می‌کنند؛ پروژهٔ pure نیز دو فایل را لینک می‌کند و پروژهٔ stub فایل‌های Native را با glob می‌گیرد. پروب fake فرمان‌های رسم را برای تطبیق ردیف‌ها و رنگ‌ها ثبت می‌کند، ولی WPF واقعی را شبیه‌سازی نمی‌کند. نتیجهٔ فعلی: منطق **77/0** و clipping **10000/0**، fake-WPF **76/0**، جهش اجرایی **58/58** و structural **32/32**، type-check WPF با همان مرجع ثالث و غیر-WPF ‏**310/15/4/1** فایل؛ suite جامع **532/532** در snapshot پیش از ثبت نتیجه پاس شد؛ جزئیات در [`CHART_LAB_MULTISERIES_2026-10-31.md`](CHART_LAB_MULTISERIES_2026-10-31.md) است. مسیرها، بازسازی و ریسک اعتبار reference همان بخش‌های بالا هستند. اجرا در Windows هنوز جداگانه لازم است.
+
+
+## آنالوگ پُرحجم Chart Lab — `R282.334`
+
+`run_linux.py`, پروژهٔ pure و `compile_wpf.py` سه فایل `NativeDenseAnalog.cs`, `NativeDenseProjection.cs`, `NativeAxisTicks.cs` را نیز صریحاً کامپایل می‌کنند. تست‌های مستقل `DenseTests.cs` و `DenseUiTests.cs` به ترتیب به pure و fake-WPF وصل‌اند و `mutation_probe.py` آنها را در هر mutant کامپایل می‌کند. نتیجه: منطق **115/0**، oracle clipping **10000/0**، brute-force ‏**1200/0**، دقت محور **3000/0**، fake-WPF **97/0**، جهش **92/92** و guard ساختاری **42/42**؛ metadata WPF ثالث و چهار target غیر-WPF نیز type-check شدند. static جامع روی snapshot پیش از ثبت نتیجه **532/532** پاس شد. بازسازی ابزارها و هش‌های بالاتر هنوز معتبرند؛ هیچ‌یک Windows/WPF واقعی یا benchmark نیست. قرارداد، محدودیت‌ها و کارت در [`CHART_LAB_DENSE_ANALOG_2026-10-31.md`](CHART_LAB_DENSE_ANALOG_2026-10-31.md) هستند.
+
+شمارش PASS/FAIL لاگ static باید ابتدای خط (`^\[PASS\]` و `^\[FAIL\]`) را بسنجد: عبارت `[FAIL]` می‌تواند داخل شرح یک PASS آمده باشد و جست‌وجوی substring شمارش غلط می‌دهد. `RESULT` و exit واقعی را نیز کنترل کن.
+
+برای بازبینی بصری غیررسمی، با `FakeWpf.cs` یک برنامهٔ scratch بساز که `NativeChartSurface.SetDenseAnalog`، سپس `FakeRender(new DrawingContext())` را صدا بزند و `RectangleRecords`, `Lines`, `TextRecords` را به شکل‌های رنگی در Pillow تبدیل کند. نتیجهٔ `~/sessionwork/dense-visual/dense.png` موقتی است و واقعی‌بودن WPF، font، DPI، clipping یا layout را تأیید نمی‌کند؛ آن را benchmark یا test Windows حساب نکن.
+
+در بازسازی workspace این نوبت، HEAD محلی ابتدا commit پایهٔ `7c5abd0` را نشان می‌داد، ولی شاخهٔ مجاز منتشرشده `b9ceda8` بود. پس از fetch همان شاخه، **تمام ۲۳۱۸ مسیر و blob و mode**، نبود staged و نبود فایل untracked اضافه مستقل مقایسه شد؛ همگی دقیقاً با `b9ceda8` برابر بودند. فقط سپس شاخص و ref شاخه بدون تغییر محتوای کاربر همگام شدند. این روش را روی دادهٔ متفاوت یا index staged تکرار نکن؛ اگر تطبیق کامل یا روش غیرمخرب روشن نیست، از کاربر بپرس. `reset`, `checkout`, `git add -A` و تغییر شاخه ممنوع‌اند.

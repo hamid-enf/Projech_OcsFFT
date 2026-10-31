@@ -38,13 +38,16 @@ def main():
         dll.unlink()
     refs = ['-r:' + str(f) for f in sorted(rt.glob('*.dll'))]
     src = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'NativeProjection.cs',
-           NATIVE / 'NativeChartDocument.cs', NATIVE / 'NativeDocumentProjection.cs', APP / 'ChartLabSamples.cs']
+           NATIVE / 'NativeChartDocument.cs', NATIVE / 'NativeDocumentProjection.cs', NATIVE / 'NativeAxisTicks.cs',
+           NATIVE / 'NativeDenseAnalog.cs', NATIVE / 'NativeDenseProjection.cs', APP / 'ChartLabSamples.cs']
     if args.wpf_stubs:
         src += [NATIVE / 'NativeChartSurface.cs', APP / 'NativeChartLabWindow.cs',
                 ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs',
-                ROOT / 'tools/NativeChartWpfStubProbe/FakeWpf.cs', ROOT / 'tools/NativeChartWpfStubProbe/Program.cs']
+                ROOT / 'tools/NativeChartWpfStubProbe/FakeWpf.cs', ROOT / 'tools/NativeChartWpfStubProbe/Program.cs',
+                ROOT / 'tools/NativeChartWpfStubProbe/DenseUiTests.cs']
     else:
-        src += [ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/Workbench.cs', ROOT / 'tools/NativeChartProbe/Program.cs']
+        src += [ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/Workbench.cs', ROOT / 'tools/NativeChartProbe/Program.cs',
+                ROOT / 'tools/NativeChartProbe/DenseTests.cs']
     cmd = [args.dotnet, args.csc, '-nologo', '-noconfig', '-nostdlib+', '-langversion:7.3',
            '-target:exe', '-warnaserror+', '-out:' + str(dll)] + refs + list(map(str, src))
     print('Compiling actual source with Roslyn (' + ('fake WPF types' if args.wpf_stubs else 'pure chart') + ')...', flush=True)

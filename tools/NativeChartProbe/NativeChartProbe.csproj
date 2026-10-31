@@ -12,6 +12,9 @@
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeProjection.cs" Link="NativeProjection.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeChartDocument.cs" Link="NativeChartDocument.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeDocumentProjection.cs" Link="NativeDocumentProjection.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeAxisTicks.cs" Link="NativeAxisTicks.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeDenseAnalog.cs" Link="NativeDenseAnalog.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeDenseProjection.cs" Link="NativeDenseProjection.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/ChartLabSamples.cs" Link="ChartLabSamples.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Workbench.cs" Link="Workbench.cs" />
   </ItemGroup>

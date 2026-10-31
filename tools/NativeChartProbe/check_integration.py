@@ -107,6 +107,24 @@ def check(overlay=None):
     samples = read(BASE + 'src/OcsFFT.App/Views/ChartLabSamples.cs')
     want('for (int i = 48; i <= 56; i++) y[i] = double.NaN;' in samples and 'breaks[96] = true;' in samples,
          '16-lane fixture must retain its separate NaN gap and seam')
+    want('dense.Click += delegate { LoadDense(); };' in lab and 'ChartLabSamples.DenseAnalogWithArtifacts()' in lab
+         and '_chart.SetDenseAnalog(record, -1.3, 1.3);' in lab, 'bounded dense test fixture must be reachable')
+    want('not a waveform or measurement' in lab and 'conservative gap mask (may hide samples)' in lab
+         and 'DETAIL: adjacent original samples joined and clipped, not a measurement' in lab,
+         'dense range and detail semantics must be explicitly labelled')
+    want('y[20000] = 1.2; y[42000] = -1.15;' in samples
+         and 'for (int i = 29491; i <= 32112; i++) y[i] = double.NaN;' in samples
+         and 'breaks[49152] = true;' in samples, 'dense fixture must retain explicit synthetic peak, gap and seam')
+    dense = read(BASE + 'src/OcsFFT.Charting.Native/NativeDenseAnalog.cs')
+    want('public const int MaxSamples = 262144;' in dense and 'x.Clone()' in dense and 'y.Clone()' in dense
+         and 'breakBefore.Clone()' in dense, 'dense snapshot must be bounded and copied')
+    envelope = read(BASE + 'src/OcsFFT.Charting.Native/NativeDenseProjection.cs')
+    want('public const int MaxBins = 2048;' in envelope and 'public const int MaxDetailSamples = 2048;' in envelope
+         and 'record.BreakBefore(i) || !NativeTrace.IsFinite(record.YAt(i - 1))' in envelope
+         and 'HasRange = !gap && count > 0;' in envelope and 'gapDiff[start]++;' in envelope,
+         'dense display must bound bins and conservatively suppress gap buckets')
+    want('NativeProjection.Build(trace, view)' in envelope and 'return new NativeDenseView(envelope, null, candidate);' in envelope,
+         'dense detail must use adjacent samples and safe fallback')
     document = read(BASE + 'src/OcsFFT.Charting.Native/NativeChartDocument.cs')
     want('public const int MaxAnalogSeries = 4;' in document and 'public const int MaxDigitalLanes = 16;' in document
          and 'var copy = (NativeChartSeries[])series.Clone();' in document,
@@ -117,7 +135,8 @@ def check(overlay=None):
          'separate, masked projections must retain series identity')
     want('"ENF Chart Lab — Experimental · " + BuildInfo.Id' in lab, 'lab title must show current build identity')
     for name in ['NativeTrace.cs', 'NativeViewport.cs', 'NativeProjection.cs', 'NativeChartDocument.cs',
-                 'NativeDocumentProjection.cs', 'NativeChartSurface.cs']:
+                 'NativeDocumentProjection.cs', 'NativeChartSurface.cs', 'NativeDenseAnalog.cs',
+                 'NativeDenseProjection.cs', 'NativeAxisTicks.cs']:
         code = read(BASE + 'src/OcsFFT.Charting.Native/' + name)
         want(not re.search(r'^\s*using\s+SciChart\b|\bSciChart\.[A-Z]', code, re.M),
              name + ' must not depend on SciChart')

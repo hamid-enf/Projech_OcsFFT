@@ -11,6 +11,15 @@ union, selected/empty masks, independent gap-aware projections, late-layer
 failure, two-color analog overlays, 16 synthetic digital lanes, bank selection
 without refitting, matching draw-command rows/colors and pointer provenance.
 The real `BuildInfo.cs` is linked into the stub and WPF metadata probes.
+The dense-analog cases cover immutable input (up to 262144 samples), exact
+min/max of finite in-view samples, conservative masking of all buckets that
+touch a gap, and an independent brute-force interval oracle. The renderer
+switches to clipped original adjacent segments below the detail limit; a
+precision refusal is labelled instead of creating a line. Axis tests include
+tiny spans, large offsets, overlap-aware labels and hit-test gutters. Range
+buckets can hide finite samples and peaks near a gap; detail currently draws
+segments, not standalone isolated-point glyphs. Neither view is a measurement,
+and this synthetic lab is not acquisition or a benchmark.
 
 On a machine with the .NET 10 SDK:
 

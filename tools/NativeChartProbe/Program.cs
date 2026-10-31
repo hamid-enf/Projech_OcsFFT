@@ -5,7 +5,7 @@ using Enf.OcsFFT.App.Views;
 using Enf.OcsFFT.Charting.Native;
 using Enf.OcsFFT.Core;
 
-internal static class Program
+internal static partial class Program
 {
     private static int _passed, _failed;
 
@@ -38,7 +38,10 @@ internal static class Program
         Check(Throws(delegate { new NativeTrace(null, y, null, NativeTraceMode.Analog); }), "null x refused");
         Check(Throws(delegate { new NativeTrace(new double[2], new double[1], null, NativeTraceMode.Analog); }), "length mismatch refused");
         Check(Throws(delegate { new NativeTrace(new double[1], new double[1], null, NativeTraceMode.Analog); }), "single point refused");
-        Check(Throws(delegate { new NativeTrace(new double[8193], new double[8193], null, NativeTraceMode.Analog); }), "lab cap enforced");
+        var tooManyX = new double[8193]; var tooManyY = new double[8193];
+        for (int i = 0; i < tooManyX.Length; i++) tooManyX[i] = i / 8192.0;
+        Check(Throws(delegate { new NativeTrace(tooManyX, tooManyY, null, NativeTraceMode.Analog); }),
+            "small trace cap rejects otherwise-valid samples");
         Check(Throws(delegate { new NativeTrace(new[] { 0.0, 1.0 }, new[] { 0.0, 1.0 }, new bool[1], NativeTraceMode.Analog); }), "break length refused");
         Check(Throws(delegate { new NativeTrace(new[] { 0.0, 0.0 }, new[] { 0.0, 1.0 }, null, NativeTraceMode.Analog); }), "duplicate x refused");
         Check(Throws(delegate { new NativeTrace(new[] { 1.0, 0.0 }, new[] { 0.0, 1.0 }, null, NativeTraceMode.Analog); }), "descending x refused");
@@ -346,7 +349,7 @@ internal static class Program
 
     public static int Main()
     {
-        InputTests(); ProjectionTests(); NavigationTests(); RandomOracleTests(); FixtureAndWorkbenchTests(); DocumentTests();
+        InputTests(); ProjectionTests(); NavigationTests(); RandomOracleTests(); FixtureAndWorkbenchTests(); DocumentTests(); DenseTests(); AxisTests();
         Console.WriteLine("NATIVE CHART PURE PROBE: " + _passed + " passed / " + _failed + " failed");
         Console.WriteLine("Not a Windows/WPF, SciChart, GPU, device or measurement test.");
         return _failed == 0 ? 0 : 1;

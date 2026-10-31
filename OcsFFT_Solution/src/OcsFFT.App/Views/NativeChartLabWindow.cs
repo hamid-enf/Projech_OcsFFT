@@ -22,6 +22,9 @@ namespace Enf.OcsFFT.App.Views
         private readonly Button _groupAll;
         private string _sampleName;
         private int _sampleCount;
+        private const string DenseRangeLegend = "RANGE BINS: sample min/max per time bucket, not a waveform or measurement. Dark bands: conservative gap mask (may hide samples). Zoom for DETAIL.";
+        private const string DenseDetailLegend = "DETAIL: adjacent original samples joined and clipped, not a measurement. Dark bands conservatively mark gaps and may include valid endpoints. Isolated samples are not drawn as points.";
+        private const string DenseRefusedLegend = "RANGE BINS only: detail was refused for numeric safety. Only actual in-view samples are summarized; no interpolation or measurement.";
 
         public NativeChartLabWindow()
         {
@@ -62,6 +65,7 @@ namespace Enf.OcsFFT.App.Views
             var pair = Button("Analog A+B");
             var lanes = Button("16 lanes");
             var lanesGap = Button("16 lanes + gap");
+            var dense = Button("Dense 64k TEST");
             analog.Click += delegate { LoadAnalog(false); };
             analogGap.Click += delegate { LoadAnalog(true); };
             digital.Click += delegate { LoadDigital(false); };
@@ -69,6 +73,8 @@ namespace Enf.OcsFFT.App.Views
             pair.Click += delegate { LoadPair(); };
             lanes.Click += delegate { LoadLanes(false); };
             lanesGap.Click += delegate { LoadLanes(true); };
+            dense.Click += delegate { LoadDense(); };
+            dense.ToolTip = "64k synthetic samples; range buckets mask gap intervals. Zoom in for adjacent original samples.";
             datasets.Children.Add(analog);
             datasets.Children.Add(analogGap);
             datasets.Children.Add(digital);
@@ -76,6 +82,7 @@ namespace Enf.OcsFFT.App.Views
             datasets.Children.Add(pair);
             datasets.Children.Add(lanes);
             datasets.Children.Add(lanesGap);
+            datasets.Children.Add(dense);
             Grid.SetRow(datasets, 1);
             root.Children.Add(datasets);
 
@@ -112,12 +119,17 @@ namespace Enf.OcsFFT.App.Views
             Grid.SetRow(navigation, 2);
             root.Children.Add(navigation);
 
-            var legendRow = new WrapPanel { Margin = new Thickness(0, 0, 0, 5) };
+            // A vertical parent gives the description a finite width. A
+            // horizontal WrapPanel alone measures each child with unbounded
+            // width, so a long TextBlock would not wrap at a narrow window.
+            var legendRow = new StackPanel { Margin = new Thickness(0, 0, 0, 5) };
+            var legendKeys = new WrapPanel();
             _legendFirst = new TextBlock { FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 10, 0) };
             _legendSecond = new TextBlock { FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 10, 0) };
             _legend = new TextBlock { Foreground = Solid(0xB6, 0xC4, 0xD4), TextWrapping = TextWrapping.Wrap };
-            legendRow.Children.Add(_legendFirst);
-            legendRow.Children.Add(_legendSecond);
+            legendKeys.Children.Add(_legendFirst);
+            legendKeys.Children.Add(_legendSecond);
+            legendRow.Children.Add(legendKeys);
             legendRow.Children.Add(_legend);
             Grid.SetRow(legendRow, 3);
             root.Children.Add(legendRow);
@@ -190,6 +202,17 @@ namespace Enf.OcsFFT.App.Views
             _chart.SetDocument(document);
         }
 
+        private void LoadDense()
+        {
+            NativeDenseAnalog record = ChartLabSamples.DenseAnalogWithArtifacts();
+            _sampleName = "Dense TEST: intentional peaks near 0.305 and 0.641 s; gap 0.45–0.49 s; seam near 0.75 s";
+            _sampleCount = record.Count;
+            SetLegend("● A", Solid(0x57, 0xD5, 0xEC), "", null,
+                DenseRangeLegend);
+            ConfigureGroups(false, false);
+            _chart.SetDenseAnalog(record, -1.3, 1.3);
+        }
+
         private void SetLegend(string first, Brush firstBrush, string second, Brush secondBrush, string description)
         {
             _legendFirst.Text = first;
@@ -218,20 +241,28 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnViewportChanged(object sender, EventArgs e)
         {
+            if (_chart.IsDense) _legend.Text = _chart.IsDenseDetail ? DenseDetailLegend
+                : (_chart.DenseDetailUnavailable ? DenseRefusedLegend : DenseRangeLegend);
             if (_chart.Layout == NativeChartLayout.AnalogOverlay && _chart.SeriesCount == 2)
             {
                 _legendFirst.Text = (_chart.VisibleMask & 1) != 0 ? "● A" : "○ A (hidden)";
                 _legendSecond.Text = (_chart.VisibleMask & 2) != 0 ? "● B" : "○ B (hidden)";
             }
             NativeViewport view = _chart.Viewport;
+            NativeAxisTicks time = NativeAxisTicks.Create(view.XMin, view.XMax);
+            string count = _chart.DisplaySegmentCount.ToString(CultureInfo.InvariantCulture);
+            string display = !_chart.IsDense ? count + " visible segments"
+                : (_chart.IsDenseDetail ? "DETAIL: " + count + " original sample segments"
+                    : "RANGE BINS: " + count + " ranges · " + _chart.DenseBinCount.ToString(CultureInfo.InvariantCulture)
+                        + " total bins · " + _chart.DenseGapBins.ToString(CultureInfo.InvariantCulture)
+                        + " gap bins · " + _chart.DenseMaskedSamples.ToString(CultureInfo.InvariantCulture) + " finite samples masked");
+            if (_chart.DenseDetailUnavailable) display += " · detail unavailable: numeric safety";
             _state.Text = _sampleName + " · " + _sampleCount.ToString(CultureInfo.InvariantCulture) + " samples"
                 + " total\n" + (_chart.IsFullView ? "FULL VIEW" : "ZOOMED VIEW")
-                + " · X " + view.XMin.ToString("0.######", CultureInfo.InvariantCulture)
-                + "–" + view.XMax.ToString("0.######", CultureInfo.InvariantCulture) + " s"
+                + " · X " + time.FormatPosition(view.XMin) + "–" + time.FormatPosition(view.XMax) + " s"
                 + " · " + _chart.VisibleSeriesCount.ToString(CultureInfo.InvariantCulture) + "/"
                 + _chart.SeriesCount.ToString(CultureInfo.InvariantCulture) + " series"
-                + " · " + _chart.DisplaySegmentCount.ToString(CultureInfo.InvariantCulture) + " visible segments"
-                + " · " + _chart.NavigationMessage;
+                + " · " + display + " · " + _chart.NavigationMessage;
             UpdatePointerText();
         }
 
@@ -241,16 +272,18 @@ namespace Enf.OcsFFT.App.Views
         {
             double x, y;
             string lane;
+            NativeViewport view = _chart.Viewport;
+            NativeAxisTicks time = NativeAxisTicks.Create(view.XMin, view.XMax);
             if (_chart.Layout == NativeChartLayout.DigitalLanes && _chart.SeriesCount > 1
                 && _chart.TryGetPointerTime(out x))
             {
                 string position = _chart.TryGetPointerLane(out lane) ? lane : "no visible lane";
-                _pointerState.Text = "Pointer: X " + x.ToString("0.######", CultureInfo.InvariantCulture)
+                _pointerState.Text = "Pointer: X " + time.FormatPosition(x)
                     + " s, " + position + " (position only; not a measurement)";
             }
             else _pointerState.Text = _chart.TryGetPointer(out x, out y)
-                ? "Pointer: X " + x.ToString("0.######", CultureInfo.InvariantCulture) + " s, Y "
-                    + y.ToString("0.###", CultureInfo.InvariantCulture) + " (position only; not a measurement)"
+                ? "Pointer: X " + time.FormatPosition(x) + " s, Y "
+                    + NativeAxisTicks.Create(view.YMin, view.YMax).FormatPosition(y) + " (position only; not a measurement)"
                 : "Pointer: move over plot (position only; not a measurement).";
         }
 

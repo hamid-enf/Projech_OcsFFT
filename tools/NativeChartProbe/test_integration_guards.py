@@ -59,6 +59,16 @@ CASES = [
     (NATIVE + 'NativeDocumentProjection.cs', 'if ((visibleMask & (1 << i)) == 0) continue;',
      '', 'separate, masked projections'),
     (NATIVE + 'NativeDocumentProjection.cs', 'using System;', 'using System;\nusing SciChart.Core;', 'must not depend on SciChart'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'dense.Click += delegate { LoadDense(); };', '', 'dense test fixture'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'not a waveform or measurement', 'a measured waveform', 'dense range and detail semantics'),
+    (APP + 'Views/ChartLabSamples.cs', 'breaks[49152] = true;', 'breaks[49152] = false;', 'dense fixture must retain'),
+    (NATIVE + 'NativeDenseAnalog.cs', 'public const int MaxSamples = 262144;', 'public const int MaxSamples = 262145;', 'dense snapshot must be bounded'),
+    (NATIVE + 'NativeDenseAnalog.cs', '_x = (double[])x.Clone();', '_x = x;', 'dense snapshot must be bounded and copied'),
+    (NATIVE + 'NativeDenseProjection.cs', 'HasRange = !gap && count > 0;', 'HasRange = count > 0;', 'conservatively suppress gap buckets'),
+    (NATIVE + 'NativeDenseProjection.cs', 'public const int MaxBins = 2048;', 'public const int MaxBins = 4096;', 'bound bins'),
+    (NATIVE + 'NativeDenseProjection.cs', 'return new NativeDenseView(envelope, null, candidate);', 'return null;', 'safe fallback'),
+    (NATIVE + 'NativeDenseProjection.cs', 'using System;', 'using System;\nusing SciChart.Core;', 'must not depend on SciChart'),
+    (NATIVE + 'NativeAxisTicks.cs', 'using System;', 'using System;\n// BoardSession', 'disconnected from hardware'),
 ]
 
 

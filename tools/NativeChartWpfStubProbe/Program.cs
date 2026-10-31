@@ -9,7 +9,7 @@ using Enf.OcsFFT.App.Views;
 using Enf.OcsFFT.Charting.Native;
 using Enf.OcsFFT.Core;
 
-internal static class Program
+internal static partial class Program
 {
     private static int _pass, _fail;
     private static void Check(bool condition, string name)
@@ -387,6 +387,7 @@ internal static class Program
         Check(surface.SetVisibleMask(2) && surface.TryGetPointerTime(out time) && Near(time, .25)
             && Near(before.XSpan, surface.Viewport.XSpan), "hiding a long label does not move plot or pointer coordinates");
         analog.FakeClick();
+        DenseUiTests(all, surface, state, pointer);
         surface.ActualWidth = 40; surface.ActualHeight = 30;
         ctx = new DrawingContext(); surface.FakeRender(ctx);
         Check(ctx.Rectangles == 1 && ctx.CyanLines == 0, "too-small plot safely skips geometry");

@@ -17,7 +17,8 @@ CORE = ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/Workbench.cs'
 PURE = ROOT / 'tools/NativeChartProbe/Program.cs'
 STUB = ROOT / 'tools/NativeChartWpfStubProbe'
 MODEL = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'NativeProjection.cs',
-         NATIVE / 'NativeChartDocument.cs', NATIVE / 'NativeDocumentProjection.cs']
+         NATIVE / 'NativeChartDocument.cs', NATIVE / 'NativeDocumentProjection.cs', NATIVE / 'NativeAxisTicks.cs',
+         NATIVE / 'NativeDenseAnalog.cs', NATIVE / 'NativeDenseProjection.cs']
 COMMON = MODEL + [APP / 'ChartLabSamples.cs']
 CASES = [
     ('break marker ignored', False, NATIVE / 'NativeProjection.cs', 'trace.BreakBefore(i) || ', ''),
@@ -57,8 +58,8 @@ CASES = [
     ('wheel direction reversed', True, NATIVE / 'NativeChartSurface.cs',
      'e.Delta > 0 ? 0.8 : 1.25', 'e.Delta > 0 ? 1.25 : 0.8'),
     ('wheel hit test removed', True, NATIVE / 'NativeChartSurface.cs',
-     'if (_document == null || plot.IsEmpty || !plot.Contains(pos) || e.Delta == 0) return;',
-     'if (_document == null || plot.IsEmpty || e.Delta == 0) return;'),
+     'if (!HasData || plot.IsEmpty || !plot.Contains(pos) || e.Delta == 0) return;',
+     'if (!HasData || plot.IsEmpty || e.Delta == 0) return;'),
     ('fit button disconnected', True, APP / 'NativeChartLabWindow.cs',
      'fit.Click += delegate { _chart.Fit(); };', 'fit.Click += delegate { _chart.InvalidateVisual(); };'),
     ('zoom-in button disconnected', True, APP / 'NativeChartLabWindow.cs',
@@ -129,10 +130,10 @@ CASES = [
     ('lane colors lose series identity', True, NATIVE / 'NativeChartSurface.cs',
      'DigitalPalette[layer.SeriesIndex % DigitalPalette.Length]', 'DigitalPalette[0]'),
     ('digital pointer claims a vertical value', True, NATIVE / 'NativeChartSurface.cs',
-     'if (_document.Layout == NativeChartLayout.DigitalLanes && _document.Count > 1)\n            {\n                x = double.NaN;\n                return false;\n            }',
-     'if (_document.Layout == NativeChartLayout.DigitalLanes && _document.Count > 1) { x = double.NaN; }'),
+     'if (_document != null && _document.Layout == NativeChartLayout.DigitalLanes && _document.Count > 1)\n            {\n                x = double.NaN;\n                return false;\n            }',
+     'if (_document != null && _document.Layout == NativeChartLayout.DigitalLanes && _document.Count > 1) { x = double.NaN; }'),
     ('document switch retains stale pointer', True, NATIVE / 'NativeChartSurface.cs',
-     '_hasPointer = false; // a new document can change the plot\'s label gutter', ''),
+     '_hasPointer = false; // a new record can change the plot\'s label gutter', ''),
     ('pointer callback before document publication', True, NATIVE / 'NativeChartSurface.cs',
      'PublishView(fit, next);\n            if (hadPointer) NotifyPointerChanged();',
      'if (hadPointer) NotifyPointerChanged();\n            PublishView(fit, next);'),
@@ -146,6 +147,70 @@ CASES = [
      '"● B", Solid(0xB7, 0xE8, 0x7B)', '"● B", Solid(0x57, 0xD5, 0xEC)'),
     ('hidden analog legend not marked', True, APP / 'NativeChartLabWindow.cs',
      '(_chart.VisibleMask & 2) != 0 ? "● B" : "○ B (hidden)"', '"● B"'),
+    ('dense x aliases caller', False, NATIVE / 'NativeDenseAnalog.cs', '_x = (double[])x.Clone();', '_x = x;'),
+    ('dense y aliases caller', False, NATIVE / 'NativeDenseAnalog.cs', '_y = (double[])y.Clone();', '_y = y;'),
+    ('dense breaks alias caller', False, NATIVE / 'NativeDenseAnalog.cs', '(bool[])breakBefore.Clone()', 'breakBefore'),
+    ('dense capacity silently increased', False, NATIVE / 'NativeDenseAnalog.cs',
+     'public const int MaxSamples = 262144;', 'public const int MaxSamples = 262145;'),
+    ('gap buckets incorrectly visible', False, NATIVE / 'NativeDenseProjection.cs',
+     'HasRange = !gap && count > 0;', 'HasRange = count > 0;'),
+    ('dense seam ignored', False, NATIVE / 'NativeDenseProjection.cs', 'record.BreakBefore(i) || ', ''),
+    ('dense nonfinite endpoints ignored', False, NATIVE / 'NativeDenseProjection.cs',
+     ' || !NativeTrace.IsFinite(record.YAt(i - 1))\n                    || !NativeTrace.IsFinite(record.YAt(i))', ''),
+    ('gap diff fails to start', False, NATIVE / 'NativeDenseProjection.cs', 'gapDiff[start]++;', 'gapDiff[start] += 0;'),
+    ('upper extrema replaced by minima', False, NATIVE / 'NativeDenseProjection.cs',
+     'maxs[bin] = Math.Max(maxs[bin], y);', 'maxs[bin] = Math.Min(maxs[bin], y);'),
+    ('envelope bin limit removed', False, NATIVE / 'NativeDenseProjection.cs',
+     'binCount < 1 || binCount > MaxBins', 'binCount < 1'),
+    ('last viewport sample excluded', False, NATIVE / 'NativeDenseProjection.cs',
+     'if (record.XAt(mid) <= x) lo = mid + 1; else hi = mid;',
+     'if (record.XAt(mid) < x) lo = mid + 1; else hi = mid;'),
+    ('outside seam neighbour ignored', False, NATIVE / 'NativeDenseProjection.cs',
+     'int i = Math.Max(1, first); i < lastEdge;', 'int i = Math.Max(1, first + 1); i < lastEdge;'),
+    ('detail threshold excludes boundary', False, NATIVE / 'NativeDenseProjection.cs',
+     'count <= MaxDetailSamples', 'count < MaxDetailSamples'),
+    ('unsafe crossing mislabelled detail', False, NATIVE / 'NativeDenseProjection.cs',
+     'return new NativeDenseView(envelope, null, candidate);', 'return new NativeDenseView(envelope, new NativeSegment[0], false);'),
+    ('fixture dense peak removed', False, APP / 'ChartLabSamples.cs', 'y[20000] = 1.2;', 'y[20000] = 0.0;'),
+    ('axis numeric rounding too coarse', False, NATIVE / 'NativeAxisTicks.cs',
+     ' || Math.Abs(parsed - values[i]) > minStep * 0.01', ''),
+    ('dense button disconnected', True, APP / 'NativeChartLabWindow.cs', 'dense.Click += delegate { LoadDense(); };', ''),
+    ('dense mask bands not drawn', True, NATIVE / 'NativeChartSurface.cs',
+     'if (_denseGeometry != null) DrawDenseGaps(dc, plot, _denseGeometry.BucketSummary);', ''),
+    ('dense masked count hidden', True, APP / 'NativeChartLabWindow.cs',
+     '+ " finite samples masked"', '+ " samples"'),
+    ('dense resize leaves stale buckets', True, NATIVE / 'NativeChartSurface.cs',
+     'if (bins != _denseGeometry.BucketSummary.BinCount)', 'if (bins == _denseGeometry.BucketSummary.BinCount)'),
+    ('dense pointer callback before publication', True, NATIVE / 'NativeChartSurface.cs',
+     'PublishDenseView(fit, next);\n            if (hadPointer) NotifyPointerChanged();',
+     'if (hadPointer) NotifyPointerChanged();\n            PublishDenseView(fit, next);'),
+    ('dense detail legend not updated', True, APP / 'NativeChartLabWindow.cs',
+     '_legend.Text = _chart.IsDenseDetail ? DenseDetailLegend\n                : (_chart.DenseDetailUnavailable ? DenseRefusedLegend : DenseRangeLegend);',
+     '_legend.Text = DenseRangeLegend;'),
+    ('time label overlap allowed', True, NATIVE / 'NativeChartSurface.cs',
+     'label.Width > plot.Width || left < previousRight + 4', 'label.Width > plot.Width'),
+    ('long axis gutter not expanded', True, NATIVE / 'NativeChartSurface.cs',
+     'left = Math.Max(left, 12.0 + Label(ticks.LabelAt(i), dpi, TextBrush).Width);', 'left = 50.0;'),
+    ('unsafe detail refusal hidden', False, NATIVE / 'NativeDenseProjection.cs',
+     'return new NativeDenseView(envelope, null, candidate);', 'return new NativeDenseView(envelope, null, false);'),
+    ('unsafe detail UI warning hidden', True, APP / 'NativeChartLabWindow.cs',
+     'if (_chart.DenseDetailUnavailable) display += " · detail unavailable: numeric safety";', ''),
+    ('time tick marks omitted', True, NATIVE / 'NativeChartSurface.cs',
+     'dc.DrawLine(BorderPen, new Point(tickX, plot.Bottom), new Point(tickX, plot.Bottom + 3));',
+     'dc.DrawLine(BorderPen, new Point(tickX, plot.Bottom), new Point(tickX, plot.Bottom));'),
+    ('small trace cap not enforced', False, NATIVE / 'NativeTrace.cs', 'x.Length > MaxSamples', 'false'),
+    ('dense capacity not enforced', False, NATIVE / 'NativeDenseAnalog.cs', 'x.Length > MaxSamples', 'false'),
+    ('dense bucket count hidden', True, APP / 'NativeChartLabWindow.cs', ' + " total bins · " + ', ' + " bins · " + '),
+    ('legend description returned to horizontal wrap panel', True, APP / 'NativeChartLabWindow.cs',
+     'legendRow.Children.Add(_legend);', 'legendKeys.Children.Add(_legend);'),
+    ('legend description wrapping disabled', True, APP / 'NativeChartLabWindow.cs',
+     '_legend = new TextBlock { Foreground = Solid(0xB6, 0xC4, 0xD4), TextWrapping = TextWrapping.Wrap };',
+     '_legend = new TextBlock { Foreground = Solid(0xB6, 0xC4, 0xD4), TextWrapping = TextWrapping.NoWrap };'),
+    ('isolated detail samples warning hidden', True, APP / 'NativeChartLabWindow.cs',
+     ' Isolated samples are not drawn as points.', ''),
+    ('dense wheel accidentally disabled', True, NATIVE / 'NativeChartSurface.cs',
+     'if (!HasData || plot.IsEmpty || !plot.Contains(pos) || e.Delta == 0) return;',
+     'if (_document == null || plot.IsEmpty || !plot.Contains(pos) || e.Delta == 0) return;'),
 ]
 
 
@@ -177,9 +242,9 @@ def main():
             if fake:
                 sources += [NATIVE / 'NativeChartSurface.cs', APP / 'NativeChartLabWindow.cs',
                             ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs',
-                            STUB / 'FakeWpf.cs', STUB / 'Program.cs']
+                            STUB / 'FakeWpf.cs', STUB / 'Program.cs', STUB / 'DenseUiTests.cs']
             else:
-                sources += [CORE, PURE]
+                sources += [CORE, PURE, ROOT / 'tools/NativeChartProbe/DenseTests.cs']
             sources = [mutant if f == target else f for f in sources]
             dll = temp / ('Mutant' + str(i) + '.dll')
             config = temp / ('Mutant' + str(i) + '.runtimeconfig.json')

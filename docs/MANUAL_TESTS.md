@@ -1,6 +1,6 @@
 # ENF OcsFFT — Manual Test Protocol
 
-> **دستور فعال:** کاربر کارت قبلی `R282.332` را به‌طور کلی موفق گزارش کرد. کارت کوتاه زیر فقط گام جدید `R282.333` و دادهٔ مصنوعی Lab را می‌سنجد؛ SciChart محفوظ است، برد یا تجهیزات اضافه لازم نیست و نتیجهٔ Windows این نسخه هنوز گزارش نشده است. MSO/Zoom/Power و self-test ‏`5055/1` همچنان در [`فهرست معلق`](DEFERRED_UNIFIED_MSO_ZOOM_POWER_2026-10-30.md) هستند و تکرار نمی‌شوند.
+> **دستور فعال:** کاربر کارت قبلی `R282.333` را به‌طور کلی موفق گزارش کرد. کارت کوتاه زیر فقط مجموعهٔ جدید `R282.334` و دادهٔ مصنوعی Lab را می‌سنجد؛ SciChart محفوظ است، برد یا تجهیزات اضافه لازم نیست و نتیجهٔ Windows این نسخه هنوز گزارش نشده است. MSO/Zoom/Power و self-test ‏`5055/1` همچنان در [`فهرست معلق`](DEFERRED_UNIFIED_MSO_ZOOM_POWER_2026-10-30.md) هستند و تکرار نمی‌شوند.
 
 **ENF directive (2026-09-20, standing):** every time a manual test is asked
 for, the request comes as a numbered card — exact steps, exact commands, the
@@ -15,7 +15,27 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — Chart Lab چندسری (`R282.333`)
+## Current card — Chart Lab دادهٔ پُرحجم (`R282.334`)
+
+۰. برنامه را ببند، تغییرات همین شاخه را دریافت کن و در PowerShell از پوشهٔ اصلی پروژه اجرا کن:
+
+```powershell
+dotnet build OcsFFT_Solution\OcsFFT.sln -c Release
+```
+
+**انتظار:** `Build succeeded`. اگر خطا دیدی، متن خطا را بفرست و ادامه نده.
+
+۱. برنامهٔ `OcsFFT_Solution\src\OcsFFT.App\bin\Release\net472\Enf.OcsFFT.App.exe` را باز کن، بعد از Audio Analyzer روی **ENF Chart Lab** و سپس **Dense 64k TEST** بزن. **انتظار:** عنوان `R282.334`، عبارت `RANGE BINS`، دو پیک باریک عمدی و یک نوار تیرهٔ فاصله نزدیک `0.45–0.49 s` دیده شوند. خط تیرهٔ خیلی باریک نزدیک `0.75 s` هم گسست مصنوعی است و ممکن است برای دیدنش نیاز به zoom باشد. پنجره را کمی باریک کن؛ راهنمای بالای نمودار باید کامل بماند و در صورت نیاز به خط بعد برود.
+
+۲. شش بار **Zoom in +** بزن. **انتظار:** پایین پنجره `DETAIL` دیده شود و اعداد محور X خوانا و متفاوت باشند. سپس **Fit view** را بزن؛ **انتظار:** `FULL VIEW` و `RANGE BINS` برگردند و X دوباره حدود `0–1 s` شود.
+
+۳. **16 lanes** و بعد **Analog A+B** را بزن. **انتظار:** به‌ترتیب ۱۶ ردیف مصنوعی و سپس دو موج رنگی دیده شوند.
+
+فقط شمارهٔ مرحله و `OK` یا آنچه متفاوت بود را بگو. برد و تکرار تست‌های معوق لازم نیستند.
+
+## Previous card — Chart Lab چندسری (`R282.333`؛ گزارش کلی موفق، تاریخی)
+
+> سابقهٔ کارت قبلی است؛ کاربر به‌طور کلی موفق گزارش کرد و تکرار آن درخواست نمی‌شود.
 
 ۰. تغییرات همین شاخه را دریافت کن، برنامه را ببند و در PowerShell از پوشهٔ اصلی پروژه اجرا کن:
 

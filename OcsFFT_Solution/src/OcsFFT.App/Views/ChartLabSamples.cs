@@ -54,6 +54,23 @@ namespace Enf.OcsFFT.App.Views
             return new NativeChartDocument(NativeChartLayout.DigitalLanes, lanes, -0.2, 1.2);
         }
 
+        // Deterministic lab-only record. Peaks are single original samples;
+        // gaps and seam are deliberate and do not describe board continuity.
+        public static NativeDenseAnalog DenseAnalogWithArtifacts()
+        {
+            const int count = 65536;
+            var x = new double[count]; var y = new double[count]; var breaks = new bool[count];
+            for (int i = 0; i < count; i++)
+            {
+                x[i] = i / 65535.0;
+                y[i] = 0.45 * Math.Sin(2.0 * Math.PI * 12.0 * x[i]);
+            }
+            y[20000] = 1.2; y[42000] = -1.15; // intentional one-sample test peaks
+            for (int i = 29491; i <= 32112; i++) y[i] = double.NaN;
+            breaks[49152] = true;
+            return new NativeDenseAnalog(x, y, breaks);
+        }
+
         private static NativeTrace BuildAnalog(bool includeTestArtifacts)
         {
             const int count = 1025;
