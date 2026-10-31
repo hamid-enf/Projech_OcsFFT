@@ -30,6 +30,12 @@ MODEL = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'Nati
          NATIVE / 'NativeDenseAnalog.cs', NATIVE / 'NativeDenseProjection.cs']
 COMMON = MODEL + [APP / 'ChartLabSamples.cs', APP / 'ChartLabAnalysis.cs', APP / 'ChartLabProtocol.cs'] + CORE_FFT + CORE_PROTOCOL
 CASES = [
+    ('protocol 372 encoder boundary solid', True, NATIVE / 'NativeChartSurface.cs',
+     'ProtocolEncoderPen = DashedPen(0x62, 0xDD, 0xE8);',
+     'ProtocolEncoderPen = PenOf(0x62, 0xDD, 0xE8, 1.0);'),
+    ('protocol 372 decoder boundary solid', True, NATIVE / 'NativeChartSurface.cs',
+     'ProtocolDecoderPen = DashedPen(0xDF, 0xA6, 0xEB);',
+     'ProtocolDecoderPen = PenOf(0xDF, 0xA6, 0xEB, 1.0);'),
     ('cleanup 371 invalid scale replaces mesh geometry', True, NATIVE / 'NativeMeshSurface.cs',
      'throw new ArgumentException("Color scale must have finite, bounded and increasing endpoints.");',
      '{ _geometry = NativeMeshProjection.Build(mesh, 0.0, 0.0); throw new ArgumentException("bad scale"); }'),

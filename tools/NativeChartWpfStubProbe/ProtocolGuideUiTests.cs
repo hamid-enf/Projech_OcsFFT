@@ -37,6 +37,10 @@ internal static partial class Program
             && ctx.Texts.Contains("G1 b0=1") && ctx.Texts.Contains("G1 b1=0") && ctx.Texts.Contains("G1 b2=1")
             && !ctx.Texts.Contains("ENC unknown") && !ctx.Texts.Contains("DEC unknown") && !ctx.NonFinitePoint && ctx.ClipDepth == 0,
             "frame/bit bands and markers render only continuously covered explicit guides");
+        Check(encLines.Count == 8 && decLines.Count == 8 && encLines.TrueForAll(l => l.Dashed)
+            && decLines.TrueForAll(l => l.Dashed) && ctx.AmberLines > 0
+            && ctx.Lines.FindAll(l => l.Color.R == 0xEC && l.Color.G == 0xB0).TrueForAll(l => !l.Dashed),
+            "explicit vertical encoder and decoder boundaries are dashed without changing the digital waveform");
         double[] eb = { .08, .17, .25, .38 }, db = { .54, .64, .76, .88 };
         bool exact = true;
         foreach (double v in eb) if (!encLines.Exists(l => Near(l.Start.X, plot.Left + plot.Width * v) && Near(l.End.X, l.Start.X))) exact = false;

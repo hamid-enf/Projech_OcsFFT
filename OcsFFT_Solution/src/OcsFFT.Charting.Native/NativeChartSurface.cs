@@ -125,8 +125,8 @@ namespace Enf.OcsFFT.Charting.Native
             new[] { PenOf(0x52, 0x30, 0x21, 1.0), PenOf(0x7B, 0x45, 0x2C, 1.0), PenOf(0xA6, 0x60, 0x37, 1.0), PenOf(0xCF, 0x7F, 0x48, 1.0) },
             new[] { PenOf(0x1B, 0x48, 0x30, 1.0), PenOf(0x29, 0x6B, 0x44, 1.0), PenOf(0x3B, 0x91, 0x5A, 1.0), PenOf(0x50, 0xBE, 0x77, 1.0) } };
         private static readonly Pen AnnotationPen = DashedPen(0xF1, 0xD3, 0x7A);
-        private static readonly Pen ProtocolEncoderPen = PenOf(0x62, 0xDD, 0xE8, 1.0);
-        private static readonly Pen ProtocolDecoderPen = PenOf(0xDF, 0xA6, 0xEB, 1.0);
+        private static readonly Pen ProtocolEncoderPen = DashedPen(0x62, 0xDD, 0xE8);
+        private static readonly Pen ProtocolDecoderPen = DashedPen(0xDF, 0xA6, 0xEB);
         // Dashed horizontal outlines give every label strip its own readable
         // bounds; distinct colours retain encoder/decoder provenance.
         private static readonly Pen ProtocolEncoderBandPen = DashedPen(0x3E, 0xB8, 0xC4);
