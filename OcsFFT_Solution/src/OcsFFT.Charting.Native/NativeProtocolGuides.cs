@@ -4,7 +4,7 @@ using System;
 namespace Enf.OcsFFT.Charting.Native
 {
     public enum NativeProtocolSource { Encoder = 1, Decoder = 2 }
-    public enum NativeProtocolShape { Frame, Bit, Marker }
+    public enum NativeProtocolShape { Frame, Bit, Marker, Cycle }
 
     /// <summary>All coordinates, categories and text are supplied by the
     /// caller. Bit boundaries are never inferred from a containing frame.</summary>
@@ -25,7 +25,7 @@ namespace Enf.OcsFFT.Charting.Native
         {
             if (source != NativeProtocolSource.Encoder && source != NativeProtocolSource.Decoder)
                 throw new ArgumentOutOfRangeException("source");
-            if (shape != NativeProtocolShape.Frame && shape != NativeProtocolShape.Bit && shape != NativeProtocolShape.Marker)
+            if (shape != NativeProtocolShape.Frame && shape != NativeProtocolShape.Bit && shape != NativeProtocolShape.Marker && shape != NativeProtocolShape.Cycle)
                 throw new ArgumentOutOfRangeException("shape");
             if (groupId < 0 || groupId > 999999) throw new ArgumentOutOfRangeException("groupId");
             if (lane < 0 || lane >= NativeChartDocument.MaxDigitalLanes || !NativeTrace.IsBounded(start)

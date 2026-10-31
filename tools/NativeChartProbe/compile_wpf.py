@@ -16,6 +16,9 @@ CORE = ROOT / 'OcsFFT_Solution/src/OcsFFT.Core'
 CORE_FFT = [CORE / 'NumericGuard.cs'] + [CORE / 'Fft' / name for name in
     ['FftEngine.cs', 'WindowFunctions.cs', 'PeakInterpolation.cs', 'SpectrumPreprocess.cs',
      'SpectrumAnalyzer.cs', 'StftAnalyzer.cs', 'StftStreamer.cs']]
+CORE_PROTOCOL = [CORE / 'Channels/ChannelCatalog.cs'] + [CORE / 'Signals' / name for name in
+    ['ProtocolEncoderEngine.cs', 'PwmClockSolver.cs', 'PwmPatterns.cs', 'ProtocolPatterns.cs',
+     'LogicAnalyzer.cs', 'LogicFilter.cs']] + sorted((CORE / 'Signals/Decoders').glob('*.cs'))
 REFERENCES = ['mscorlib', 'System', 'System.Core', 'System.Xaml', 'WindowsBase',
               'PresentationCore', 'PresentationFramework']
 
@@ -46,13 +49,13 @@ def main():
             '-langversion:7.3', '-target:library', '-warnaserror+']
     refargs = ['-r:' + str(path) for path in paths]
     commands = [
-        base + refargs + ['-out:' + str(core)] + list(map(str, CORE_FFT)),
+        base + refargs + ['-out:' + str(core)] + list(map(str, CORE_FFT + CORE_PROTOCOL)),
         base + refargs + ['-out:' + str(native)] + [str(NATIVE / name) for name in
             ['NativeTrace.cs', 'NativeViewport.cs', 'NativeGestureMath.cs', 'NativeDigitalEdges.cs', 'NativeProjection.cs', 'NativeChartDocument.cs',
              'NativeDocumentProjection.cs', 'NativeAxisTicks.cs', 'NativeTimeTicks.cs', 'NativeFrequencyTicks.cs', 'NativeSpectrumBars.cs', 'NativeHeatmap.cs', 'NativeProtocolGuides.cs', 'NativeMesh3D.cs', 'NativeAnnotations.cs', 'NativePoints.cs', 'NativeXy.cs', 'NativePersistence.cs', 'NativeEditor.cs', 'NativeDenseAnalog.cs', 'NativeDenseProjection.cs',
              'NativeChartSurface.cs', 'NativeMeshSurface.cs', 'NativeHeatmapSurface.cs', 'NativeHeatmapSliceSurface.cs']],
         base + refargs + ['-r:' + str(native), '-r:' + str(core), '-out:' + str(window),
-            str(APP / 'ChartLabSamples.cs'), str(APP / 'ChartLabAnalysis.cs'), str(APP / 'NativeChartLabWindow.cs'),
+            str(APP / 'ChartLabSamples.cs'), str(APP / 'ChartLabAnalysis.cs'), str(APP / 'ChartLabProtocol.cs'), str(APP / 'NativeChartLabWindow.cs'),
             str(ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs')],
     ]
     for command, result in zip(commands, (core, native, window)):

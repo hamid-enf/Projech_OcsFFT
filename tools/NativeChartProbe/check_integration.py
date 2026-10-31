@@ -35,7 +35,7 @@ def check(overlay=None, bom_overlay=None):
         want(has_single_utf8_bom(data), path + ' must start with exactly one UTF-8 BOM')
 
     for path in [BASE + 'src/OcsFFT.App/Views/NativeChartLabWindow.cs',
-                 BASE + 'src/OcsFFT.App/Views/ChartLabSamples.cs', BASE + 'src/OcsFFT.App/Views/ChartLabAnalysis.cs', BASE + 'src/OcsFFT.Core/BuildInfo.cs']:
+                 BASE + 'src/OcsFFT.App/Views/ChartLabSamples.cs', BASE + 'src/OcsFFT.App/Views/ChartLabAnalysis.cs', BASE + 'src/OcsFFT.App/Views/ChartLabProtocol.cs', BASE + 'src/OcsFFT.Core/BuildInfo.cs']:
         check_source_bom(path)
 
     project_path = BASE + 'src/OcsFFT.Charting.Native/OcsFFT.Charting.Native.csproj'
@@ -124,6 +124,18 @@ def check(overlay=None, bom_overlay=None):
     want('_spectrumBars.Click += delegate { _chart.ToggleSpectrumBars(); };' in lab
          and 'conservatively masked gap buckets (display only; no peak hold)' in lab,
          'spectrum bars must be display-only and disclose masked gaps')
+    adapter = read(BASE + 'src/OcsFFT.App/Views/ChartLabProtocol.cs')
+    want('uart.Click += delegate { LoadUartEncoder(false); };' in lab
+         and 'uartParity.Click += delegate { LoadUartEncoder(true); };' in lab
+         and 'no device output' in lab and 'bit group is unspecified' in lab,
+         'UART preview must disclose synthetic source and explicit bit grouping')
+    want('ProtocolEncoderEngine.Compile(EncoderProtocolKind.Uart' in adapter
+         and 'bit.StartTick / rate, bit.EndTick / rate, label, 0' in adapter
+         and 'span.Label, span.CommandIndex + 1' in adapter
+         and 'NativeProtocolShape.Cycle ? 0.27 : 0.39' in read(BASE + 'src/OcsFFT.Charting.Native/NativeChartSurface.cs'),
+         'UART preview must retain explicit tick and group metadata on distinct tracks')
+    want(not re.search(r'\b(BoardSession|ScopeTapHub|EnfDevice|CaptureFile|DllImport)\b', adapter),
+         'UART preview must remain disconnected from hardware/acquisition')
     want('protocol.Click += delegate { LoadProtocol(); };' in lab
          and 'ChartLabSamples.ProtocolDemoGuides(document)' in lab
          and '_protocolFilter.Click += delegate { _chart.CycleProtocolGuides(); };' in lab

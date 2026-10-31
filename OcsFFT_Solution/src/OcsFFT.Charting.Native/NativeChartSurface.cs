@@ -1234,7 +1234,8 @@ namespace Enf.OcsFFT.Charting.Native
                 double x0 = plot.Left + (start - _view.XMin) / _view.XSpan * plot.Width;
                 double x1 = plot.Left + (end - _view.XMin) / _view.XSpan * plot.Width;
                 double bandHeight = Math.Min(18.0, rowHeight * 0.18);
-                double y = top + rowHeight * (item.Shape == NativeProtocolShape.Frame ? 0.14 : 0.39);
+                double y = top + rowHeight * (item.Shape == NativeProtocolShape.Frame ? 0.14
+                    : (item.Shape == NativeProtocolShape.Cycle ? 0.27 : 0.39));
                 if (!foreground)
                 {
                     Brush fill = item.Source == NativeProtocolSource.Encoder ? ProtocolEncoderFill : ProtocolDecoderFill;

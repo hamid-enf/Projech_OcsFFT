@@ -121,6 +121,8 @@ namespace Enf.OcsFFT.App.Views
             var fftHann = Button("FFT Hann TEST");
             var fftRect = Button("FFT Rect TEST");
             var protocol = Button("Protocol TEST");
+            var uart = Button("UART ENC TEST");
+            var uartParity = Button("UART parity TEST");
             var digital = Button("Digital clean");
             var digitalGap = Button("Digital + gaps");
             var pair = Button("Analog A+B");
@@ -139,6 +141,8 @@ namespace Enf.OcsFFT.App.Views
             fftHann.Click += delegate { LoadCalculatedSpectrum(WindowKind.Hann); };
             fftRect.Click += delegate { LoadCalculatedSpectrum(WindowKind.Rect); };
             protocol.Click += delegate { LoadProtocol(); };
+            uart.Click += delegate { LoadUartEncoder(false); };
+            uartParity.Click += delegate { LoadUartEncoder(true); };
             digital.Click += delegate { LoadDigital(false); };
             digitalGap.Click += delegate { LoadDigital(true); };
             pair.Click += delegate { LoadPair(); };
@@ -160,6 +164,8 @@ namespace Enf.OcsFFT.App.Views
             datasets.Children.Add(fftHann);
             datasets.Children.Add(fftRect);
             datasets.Children.Add(protocol);
+            datasets.Children.Add(uart);
+            datasets.Children.Add(uartParity);
             datasets.Children.Add(digital);
             datasets.Children.Add(digitalGap);
             datasets.Children.Add(pair);
@@ -550,6 +556,19 @@ namespace Enf.OcsFFT.App.Views
             ConfigureGroups(false, false);
             _chart.SetDocument(document);
             _chart.SetProtocolGuides(guides);
+        }
+
+        private void LoadUartEncoder(bool evenParity)
+        {
+            LabProtocolSnapshot snapshot = ChartLabProtocol.EncoderSnapshot(ChartLabProtocol.UartFixture(evenParity));
+            _sampleName = "UART ENC TEST: product preview of synthetic 0x45 0xA5 · " + (evenParity ? "8E1" : "8N1")
+                + " · no device output";
+            _sampleCount = snapshot.Document.SeriesAt(0).Trace.Count;
+            SetLegend("● ENC", Solid(0xEC, 0xB0, 0x5D), "", null,
+                "One synthetic encoder preview pass, not hardware output. Bit times are explicit; bit group is unspecified.");
+            ConfigureGroups(false, false);
+            _chart.SetDocument(snapshot.Document);
+            _chart.SetProtocolGuides(snapshot.Guides);
         }
 
         private void LoadDigital(bool testArtifacts)

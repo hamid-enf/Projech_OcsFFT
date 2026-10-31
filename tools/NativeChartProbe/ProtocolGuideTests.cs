@@ -58,7 +58,7 @@ internal static partial class Program
             && !guides.KnownAt(4) && !guides.KnownAt(5) && guides.KnownAt(6) && guides.KnownAt(7) && !guides.KnownAt(8),
             "explicit seams, NaN and outside intervals are suppressed; adjacent clean intervals remain");
         Check(Throws(delegate { new NativeProtocolGuide((NativeProtocolSource)0, bit, 0, 0, 1, "x"); })
-            && Throws(delegate { new NativeProtocolGuide(e, (NativeProtocolShape)3, 0, 0, 1, "x"); })
+            && Throws(delegate { new NativeProtocolGuide(e, (NativeProtocolShape)99, 0, 0, 1, "x"); })
             && Throws(delegate { new NativeProtocolGuide(e, bit, 16, 0, 1, "x"); })
             && Throws(delegate { new NativeProtocolGuide(e, bit, 0, 1, 1, "x"); })
             && Throws(delegate { new NativeProtocolGuide(e, marker, 0, 1, 2, "x"); })

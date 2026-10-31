@@ -11,6 +11,15 @@
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs" Link="BuildInfo.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/ChartLabSamples.cs" Link="ChartLabSamples.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/ChartLabAnalysis.cs" Link="ChartLabAnalysis.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/ChartLabProtocol.cs" Link="ChartLabProtocol.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Channels/ChannelCatalog.cs" Link="Core/ChannelCatalog.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Signals/ProtocolEncoderEngine.cs" Link="Core/ProtocolEncoderEngine.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Signals/PwmClockSolver.cs" Link="Core/PwmClockSolver.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Signals/PwmPatterns.cs" Link="Core/PwmPatterns.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Signals/ProtocolPatterns.cs" Link="Core/ProtocolPatterns.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Signals/LogicAnalyzer.cs" Link="Core/LogicAnalyzer.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Signals/LogicFilter.cs" Link="Core/LogicFilter.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Signals/Decoders/*.cs" Link="Core/Decoders/%(Filename)%(Extension)" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/NumericGuard.cs" Link="Core/NumericGuard.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Fft/FftEngine.cs" Link="Core/FftEngine.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Fft/WindowFunctions.cs" Link="Core/WindowFunctions.cs" />

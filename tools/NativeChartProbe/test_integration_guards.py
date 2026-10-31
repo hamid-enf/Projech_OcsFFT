@@ -14,6 +14,11 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (APP + 'Views/NativeChartLabWindow.cs', 'uart.Click += delegate { LoadUartEncoder(false); };', '', 'UART preview must disclose'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'uartParity.Click += delegate { LoadUartEncoder(true); };', '', 'UART preview must disclose'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'bit group is unspecified', 'bits grouped by span', 'UART preview must disclose'),
+    (APP + 'Views/ChartLabProtocol.cs', 'bit.StartTick / rate, bit.EndTick / rate, label, 0', '0, 1, label, 0', 'UART preview must retain'),
+    (APP + 'Views/ChartLabProtocol.cs', 'span.Label, span.CommandIndex + 1', 'span.Label, 1', 'UART preview must retain'),
     (APP + 'Views/NativeChartLabWindow.cs', 'heatCalc.Click += delegate { NativeHeatmap map = ChartLabAnalysis.CalculatedStftFixture(false);', '', 'computed STFT controls'),
     (APP + 'Views/NativeChartLabWindow.cs', 'heatGap.Click += delegate { NativeHeatmap map = ChartLabAnalysis.CalculatedStftFixture(true);', '', 'computed STFT controls'),
     (APP + 'Views/NativeChartLabWindow.cs', 'Bin-centred bands clipped at Nyquist differ from product floor-cell ownership', 'uses product ownership', 'computed STFT controls'),
@@ -278,6 +283,7 @@ def main():
         (APP + 'Views/NativeChartLabWindow.cs', 'missing'),
         (APP + 'Views/ChartLabSamples.cs', 'missing'),
         (APP + 'Views/ChartLabAnalysis.cs', 'missing'),
+        (APP + 'Views/ChartLabProtocol.cs', 'missing'),
     ]
     bom = b'\xef\xbb\xbf'
     for path, kind in bom_cases:
