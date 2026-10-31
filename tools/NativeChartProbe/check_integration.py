@@ -144,6 +144,17 @@ def check(overlay=None, bom_overlay=None):
          and '"DIRECTION ONLY"' in mesh_surface and '" · edge-on"' in mesh_surface
          and 'Xx = cy, Xy = sy * sp, Yx = -sy, Yy = cy * sp, Zx = 0, Zy = -cp' in mesh_model,
          '3D orientation must remain camera-aligned, clipped and direction-only')
+    want('top3D.Click += delegate { mesh.ApplyPreset(NativeMeshPreset.Top); };' in lab
+         and 'front3D.Click += delegate { mesh.ApplyPreset(NativeMeshPreset.Front); };' in lab
+         and 'side3D.Click += delegate { mesh.ApplyPreset(NativeMeshPreset.Side); };' in lab
+         and 'oblique3D.Click += delegate { mesh.ApplyPreset(NativeMeshPreset.Oblique); };' in lab
+         and 'Pan and zoom are preserved; not calibrated or a robot frame.' in lab
+         and 'case NativeMeshPreset.Top: yaw = 0; pitch = 90; break;' in mesh_model
+         and 'case NativeMeshPreset.Front: yaw = 0; pitch = 0; break;' in mesh_model
+         and 'case NativeMeshPreset.Side: yaw = 90; pitch = 0; break;' in mesh_model
+         and 'return TryCreate(yaw, pitch, start.Zoom, start.PanX, start.PanY, out next);' in mesh_model
+         and 'if (!NativeMeshView.TryPreset(_view, preset, out next)) return false;' in mesh_surface,
+         '3D camera presets must preserve pan, zoom, projection and non-calibrated provenance')
     want('meshStft.Click += delegate { LabStftMesh data = ChartLabAnalysis.CalculatedStftMeshFixture(false);' in lab
          and 'meshGap.Click += delegate { LabStftMesh data = ChartLabAnalysis.CalculatedStftMeshFixture(true);' in lab
          and 'Not board data, calibrated voltage, or a measurement' in lab

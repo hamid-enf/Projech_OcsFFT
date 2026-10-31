@@ -612,6 +612,8 @@ namespace Enf.OcsFFT.App.Views
             var rotate3D = Button("3D rotate +"); var reset3D = Button("3D reset"); var drag3D = Button("3D left: PAN");
             var meshDemo = Button("3D heights TEST"); var meshStft = Button("3D STFT CALC"); var meshGap = Button("3D STFT gap");
             var colors3D = Button("3D colors: SPECTRUM"); var axes3D = Button("3D axes: ON");
+            var top3D = Button("3D top"); var front3D = Button("3D front");
+            var side3D = Button("3D side"); var oblique3D = Button("3D oblique");
             rotate3D.Click += delegate { mesh.Rotate(); };
             reset3D.Click += delegate { mesh.ResetView(); };
             drag3D.ToolTip = "Choose whether left drag pans the view or rotates yaw and pitch. Right drag always zooms uniformly.";
@@ -620,6 +622,12 @@ namespace Enf.OcsFFT.App.Views
             colors3D.Click += delegate { mesh.ToggleSpectrumColors(); };
             axes3D.ToolTip = "Positive normalized X (columns), Y (rows) and Z (height) directions rotate with the camera; edge-on is a dot. This is not calibrated data or a robot coordinate frame.";
             axes3D.Click += delegate { mesh.ToggleAxes(); };
+            top3D.Click += delegate { mesh.ApplyPreset(NativeMeshPreset.Top); };
+            front3D.Click += delegate { mesh.ApplyPreset(NativeMeshPreset.Front); };
+            side3D.Click += delegate { mesh.ApplyPreset(NativeMeshPreset.Side); };
+            oblique3D.Click += delegate { mesh.ApplyPreset(NativeMeshPreset.Oblique); };
+            top3D.ToolTip = front3D.ToolTip = side3D.ToolTip = oblique3D.ToolTip =
+                "Camera direction only: top X/Y, front X/Z, side -Y/Z, or default oblique. Pan and zoom are preserved; not calibrated or a robot frame.";
             meshDemo.Click += delegate { meshDescription.Text = meshDemoDescription; mesh.SetMesh(ChartLabSamples.MeshDemo()); };
             meshStft.Click += delegate { LabStftMesh data = ChartLabAnalysis.CalculatedStftMeshFixture(false);
                 meshDescription.Text = StftMeshDescription(data, false); mesh.SetMesh(data.Mesh, data.FloorDb, data.CeilingDb, "dB"); };
@@ -627,6 +635,7 @@ namespace Enf.OcsFFT.App.Views
                 meshDescription.Text = StftMeshDescription(data, true); mesh.SetMesh(data.Mesh, data.FloorDb, data.CeilingDb, "dB"); };
             meshButtons.Children.Add(meshDemo); meshButtons.Children.Add(meshStft); meshButtons.Children.Add(meshGap);
             meshButtons.Children.Add(rotate3D); meshButtons.Children.Add(reset3D); meshButtons.Children.Add(drag3D); meshButtons.Children.Add(colors3D); meshButtons.Children.Add(axes3D);
+            meshButtons.Children.Add(top3D); meshButtons.Children.Add(front3D); meshButtons.Children.Add(side3D); meshButtons.Children.Add(oblique3D);
             threeD.Children.Add(meshButtons);
             threeD.Children.Add(mesh);
             var meshStatus = new TextBlock { Foreground = Solid(0xB6, 0xC4, 0xD4), Margin = new Thickness(0, 6, 0, 0),

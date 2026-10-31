@@ -19,6 +19,10 @@ internal static partial class Program
         var drag = FindButton(all, "3D left: PAN"); var reset = FindButton(all, "3D reset"); var rotate = FindButton(all, "3D rotate +");
         Check(mesh != null && drag != null && reset != null && rotate != null, "3D drag mode and reset controls are reachable");
         if (mesh == null || drag == null || reset == null || rotate == null) return;
+        var topPreset = FindButton(all, "3D top"); var frontPreset = FindButton(all, "3D front");
+        var sidePreset = FindButton(all, "3D side"); var obliquePreset = FindButton(all, "3D oblique");
+        Check(topPreset != null && frontPreset != null && sidePreset != null && obliquePreset != null,
+            "independent 3D view exposes explicit camera preset controls");
         mesh.FakeResize(900, 340); var ctx = new DrawingContext(); mesh.FakeRender(ctx);
         var plot = PlotRecord(ctx).Rect; var first = ctx.Lines[0]; int segments = mesh.SegmentCount;
         double x = plot.Left + plot.Width * .4, y = plot.Top + plot.Height * .45;
@@ -77,5 +81,46 @@ internal static partial class Program
         drag.FakeClick(); rotate.FakeClick(); mesh.SetMesh(ChartLabSamples.MeshDemo());
         Check(!mesh.RotateOnLeftDrag && SameMeshView(mesh.View, NativeMeshView.Initial) && mesh.SegmentCount == segments,
             "a new mesh resets camera and interaction mode without modifying topology");
+        if (topPreset == null || frontPreset == null || sidePreset == null || obliquePreset == null) return;
+        var empty = new NativeMeshSurface();
+        Check(!empty.ApplyPreset(NativeMeshPreset.Top), "3D preset is unavailable without a mesh");
+        var gap3D = FindButton(all, "3D STFT gap"); gap3D.FakeClick();
+        var chart2D = all.Find(e => e is NativeChartSurface) as NativeChartSurface; var view2D = chart2D.Viewport;
+        ctx = new DrawingContext(); mesh.FakeRender(ctx); plot = PlotRecord(ctx).Rect;
+        x = plot.Left + plot.Width * .4; y = plot.Top + plot.Height * .45;
+        mesh.FakeDown(Down(x, y)); mesh.FakeMove(Move(x + 40, y + 25, MouseButtonState.Pressed)); mesh.FakeUp(Up(x + 40, y + 25));
+        mesh.FakeRightDown(RightDown(x, y)); mesh.FakeMove(RightMove(x + 80, y - 80)); mesh.FakeRightUp(RightUp(x + 80, y - 80));
+        NativeMeshView panZoom = mesh.View; int gapSegments = mesh.SegmentCount;
+        mesh.FakeDown(Down(x, y)); topPreset.FakeClick(); before = mesh.View;
+        mesh.FakeMove(Move(x + 100, y + 50, MouseButtonState.Pressed));
+        ctx = new DrawingContext(); mesh.FakeRender(ctx);
+        var projected = NativeMeshProjection.Build(ChartLabAnalysis.CalculatedStftMeshFixture(true).Mesh, 0, 90).LineAt(0);
+        double scale = Math.Min(plot.Width, plot.Height) * .28 * panZoom.Zoom;
+        double cx = plot.Left + plot.Width * (.5 + panZoom.PanX), cy = plot.Top + plot.Height * (.52 + panZoom.PanY);
+        Check(!mesh.IsMouseCaptured && SameMeshView(before, mesh.View) && mesh.View.Yaw == 0 && mesh.View.Pitch == 90
+            && Near(ctx.Lines[0].Start.X, cx + scale * projected.X0) && Near(ctx.Lines[0].Start.Y, cy + scale * projected.Y0)
+            && Near(ctx.Lines[0].End.X, cx + scale * projected.X1) && Near(ctx.Lines[0].End.Y, cy + scale * projected.Y1)
+            && mesh.View.Zoom == panZoom.Zoom && mesh.View.PanX == panZoom.PanX && mesh.View.PanY == panZoom.PanY
+            && gapSegments == 2924 && mesh.SegmentCount == gapSegments && ctx.Texts.Contains("Z · edge-on")
+            && !ctx.NonFinitePoint && ctx.ClipDepth == 0,
+            "top preset cancels pending input and keeps pan, zoom and gap topology");
+        frontPreset.FakeClick(); ctx = new DrawingContext(); mesh.FakeRender(ctx);
+        Check(mesh.View.Yaw == 0 && mesh.View.Pitch == 0 && mesh.View.Zoom == panZoom.Zoom
+            && ctx.Texts.Contains("Y · edge-on") && mesh.SegmentCount == gapSegments,
+            "front preset shows X/Z and the edge-on Y direction");
+        sidePreset.FakeClick(); ctx = new DrawingContext(); mesh.FakeRender(ctx);
+        Check(mesh.View.Yaw == 90 && mesh.View.Pitch == 0 && mesh.View.Zoom == panZoom.Zoom
+            && ctx.Texts.Contains("X · edge-on") && mesh.SegmentCount == gapSegments,
+            "side preset shows minus Y/Z and the edge-on X direction");
+        obliquePreset.FakeClick(); ctx = new DrawingContext(); mesh.FakeRender(ctx);
+        Check(mesh.View.Yaw == -35 && mesh.View.Pitch == 42 && mesh.View.Zoom == panZoom.Zoom
+            && mesh.View.PanX == panZoom.PanX && mesh.View.PanY == panZoom.PanY && mesh.SegmentCount == gapSegments
+            && ctx.Texts.Contains("0 dB") && !ctx.NonFinitePoint && ctx.ClipDepth == 0
+            && chart2D.Viewport.XMin == view2D.XMin && chart2D.Viewport.XMax == view2D.XMax
+            && chart2D.Viewport.YMin == view2D.YMin && chart2D.Viewport.YMax == view2D.YMax,
+            "oblique preserves STFT colors, gaps, pan/zoom and independent 2D viewport");
+        before = mesh.View;
+        Check(!mesh.ApplyPreset((NativeMeshPreset)99) && SameMeshView(before, mesh.View)
+            && mesh.SegmentCount == gapSegments, "invalid surface preset refuses atomically");
     }
 }

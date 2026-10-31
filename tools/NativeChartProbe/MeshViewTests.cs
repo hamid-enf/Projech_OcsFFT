@@ -29,7 +29,47 @@ internal static partial class Program
                 && Near(axes.Zx, raised.X0 - alongX.X0) && Near(axes.Zy, raised.Y0 - alongX.Y0);
         }
         Check(axisOracle, "2000 orientation bases match independent mesh edge and height displacement projections");
+        Check(typeof(NativeMeshView).GetMethod("TryPreset") != null,
+            "bounded 3D view exposes explicit orthographic presets");
         NativeMeshView start = NativeMeshView.Initial, next;
+        NativeMeshView custom;
+        bool customOk = NativeMeshView.TryCreate(25, 30, 2, .3, -.4, out custom);
+        Check(customOk && NativeMeshView.TryPreset(custom, NativeMeshPreset.Top, out next)
+            && next.Yaw == 0 && next.Pitch == 90 && next.Zoom == 2 && next.PanX == .3 && next.PanY == -.4
+            && NativeMeshView.TryPreset(custom, NativeMeshPreset.Front, out next)
+            && next.Yaw == 0 && next.Pitch == 0 && next.Zoom == 2 && next.PanX == .3 && next.PanY == -.4
+            && NativeMeshView.TryPreset(custom, NativeMeshPreset.Side, out next)
+            && next.Yaw == 90 && next.Pitch == 0 && next.Zoom == 2 && next.PanX == .3 && next.PanY == -.4
+            && NativeMeshView.TryPreset(custom, NativeMeshPreset.Oblique, out next)
+            && next.Yaw == start.Yaw && next.Pitch == start.Pitch && next.Zoom == 2 && next.PanX == .3 && next.PanY == -.4,
+            "four direction presets change angles only and preserve bounded pan and zoom");
+        Check(!NativeMeshView.TryPreset(custom, (NativeMeshPreset)99, out next)
+            && next.Yaw == custom.Yaw && next.Pitch == custom.Pitch && next.Zoom == custom.Zoom
+            && !NativeMeshView.TryPreset(default(NativeMeshView), NativeMeshPreset.Top, out next) && !next.IsValid,
+            "unknown preset or invalid starting camera is rejected without publishing partial state");
+        NativeMeshAxes topAxes, frontAxes, sideAxes;
+        Check(NativeMeshAxes.TryCreate(0, 90, out topAxes) && Near(topAxes.Xx, 1) && Near(topAxes.Yy, 1) && Near(topAxes.Zy, 0)
+            && NativeMeshAxes.TryCreate(0, 0, out frontAxes) && Near(frontAxes.Xx, 1) && Near(frontAxes.Yx, 0)
+            && Near(frontAxes.Yy, 0) && Near(frontAxes.Zy, -1)
+            && NativeMeshAxes.TryCreate(90, 0, out sideAxes) && Near(sideAxes.Xx, 0) && Near(sideAxes.Xy, 0)
+            && Near(sideAxes.Yx, -1) && Near(sideAxes.Zy, -1),
+            "top X/Y, front X/Z and side minus-Y/Z presets have truthful edge-on directions");
+        bool presetOracle = true; var presetRng = new Random(383);
+        for (int i = 0; i < 1000; i++)
+        {
+            NativeMeshView input; double zoom = .25 + presetRng.NextDouble() * 7.75;
+            double px = presetRng.NextDouble() * 64 - 32, py = presetRng.NextDouble() * 64 - 32;
+            if (!NativeMeshView.TryCreate(presetRng.NextDouble() * 360 - 180, presetRng.NextDouble() * 90, zoom, px, py, out input))
+            { presetOracle = false; continue; }
+            foreach (NativeMeshPreset preset in new[] { NativeMeshPreset.Oblique, NativeMeshPreset.Top, NativeMeshPreset.Front, NativeMeshPreset.Side })
+            {
+                double yaw = preset == NativeMeshPreset.Oblique ? -35 : preset == NativeMeshPreset.Side ? 90 : 0;
+                double pitch = preset == NativeMeshPreset.Oblique ? 42 : preset == NativeMeshPreset.Top ? 90 : 0;
+                presetOracle &= NativeMeshView.TryPreset(input, preset, out next) && next.Yaw == yaw && next.Pitch == pitch
+                    && next.Zoom == zoom && next.PanX == px && next.PanY == py;
+            }
+        }
+        Check(presetOracle, "4000 preset transitions retain exact bounded pan and zoom over varied cameras");
         Check(start.IsValid && Near(start.Yaw, -35) && Near(start.Pitch, 42) && Near(start.Zoom, 1)
             && Near(start.PanX, 0) && Near(start.PanY, 0) && Near(NativeMeshView.MinZoom, .25)
             && Near(NativeMeshView.MaxZoom, 8) && Near(NativeMeshView.MaxPan, 32), "mesh camera has bounded initial view");

@@ -83,6 +83,18 @@ namespace Enf.OcsFFT.Charting.Native
             CancelGesture(); _view = next; _geometry = geometry; Publish();
         }
 
+        /// <summary>Reproject the existing mesh with a named camera direction
+        /// while preserving pan, zoom, visual options and source data.</summary>
+        public bool ApplyPreset(NativeMeshPreset preset)
+        {
+            if (_mesh == null) return false;
+            NativeMeshView next;
+            if (!NativeMeshView.TryPreset(_view, preset, out next)) return false;
+            NativeMeshProjection geometry = NativeMeshProjection.Build(_mesh, next.Yaw, next.Pitch);
+            CancelGesture(); _view = next; _geometry = geometry; Publish();
+            return true;
+        }
+
         public void ToggleDragMode()
         {
             if (_mesh == null) return;

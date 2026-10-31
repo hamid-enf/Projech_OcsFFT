@@ -14,6 +14,16 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (APP + 'Views/NativeChartLabWindow.cs', 'top3D.Click += delegate { mesh.ApplyPreset(NativeMeshPreset.Top); };', '', '3D camera presets must preserve'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'front3D.Click += delegate { mesh.ApplyPreset(NativeMeshPreset.Front); };', '', '3D camera presets must preserve'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'side3D.Click += delegate { mesh.ApplyPreset(NativeMeshPreset.Side); };', '', '3D camera presets must preserve'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'oblique3D.Click += delegate { mesh.ApplyPreset(NativeMeshPreset.Oblique); };', '', '3D camera presets must preserve'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'Pan and zoom are preserved; not calibrated or a robot frame.', 'Calibrated robot frame.', '3D camera presets must preserve'),
+    (NATIVE + 'NativeMesh3D.cs', 'case NativeMeshPreset.Top: yaw = 0; pitch = 90; break;', 'case NativeMeshPreset.Top: yaw = 0; pitch = 0; break;', '3D camera presets must preserve'),
+    (NATIVE + 'NativeMesh3D.cs', 'case NativeMeshPreset.Front: yaw = 0; pitch = 0; break;', 'case NativeMeshPreset.Front: yaw = 1; pitch = 0; break;', '3D camera presets must preserve'),
+    (NATIVE + 'NativeMesh3D.cs', 'case NativeMeshPreset.Side: yaw = 90; pitch = 0; break;', 'case NativeMeshPreset.Side: yaw = 0; pitch = 0; break;', '3D camera presets must preserve'),
+    (NATIVE + 'NativeMesh3D.cs', 'return TryCreate(yaw, pitch, start.Zoom, start.PanX, start.PanY, out next);', 'return TryCreate(yaw, pitch, 1, 0, 0, out next);', '3D camera presets must preserve'),
+    (NATIVE + 'NativeMeshSurface.cs', 'if (!NativeMeshView.TryPreset(_view, preset, out next)) return false;', 'next = NativeMeshView.Initial;', '3D camera presets must preserve'),
     (APP + 'Views/NativeChartLabWindow.cs', 'heatRect.Click += delegate { NativeHeatmap map = ChartLabAnalysis.CalculatedStftFixture(false, WindowKind.Rect);', '', 'STFT window choices must use'),
     (APP + 'Views/NativeChartLabWindow.cs', 'heatHamming.Click += delegate { NativeHeatmap map = ChartLabAnalysis.CalculatedStftFixture(false, WindowKind.Hamming);', '', 'STFT window choices must use'),
     (APP + 'Views/NativeChartLabWindow.cs', 'heatHammingGap.Click += delegate { NativeHeatmap map = ChartLabAnalysis.CalculatedStftFixture(true, WindowKind.Hamming);', '', 'STFT window choices must use'),

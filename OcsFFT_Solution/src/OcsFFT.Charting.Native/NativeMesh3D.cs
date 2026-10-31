@@ -32,6 +32,9 @@ namespace Enf.OcsFFT.Charting.Native
         }
     }
 
+    /// <summary>Camera direction presets, not physical or robot axes.</summary>
+    public enum NativeMeshPreset { Oblique, Top, Front, Side }
+
     /// <summary>Bounded orthographic camera state. Pan is measured in plot
     /// fractions, zoom is uniform, and rotation never changes mesh data.</summary>
     public struct NativeMeshView
@@ -56,6 +59,25 @@ namespace Enf.OcsFFT.Charting.Native
             if (!candidate.IsValid) return false;
             view = candidate; return true;
         }
+        /// <summary>Change only the camera angles. Top shows X/Y, front
+        /// X/Z and side -Y/Z; an edge-on direction has no screen bearing.
+        /// The current bounded pan and zoom are preserved.</summary>
+        public static bool TryPreset(NativeMeshView start, NativeMeshPreset preset, out NativeMeshView next)
+        {
+            next = start;
+            if (!start.IsValid) return false;
+            double yaw, pitch;
+            switch (preset)
+            {
+                case NativeMeshPreset.Oblique: yaw = Initial.Yaw; pitch = Initial.Pitch; break;
+                case NativeMeshPreset.Top: yaw = 0; pitch = 90; break;
+                case NativeMeshPreset.Front: yaw = 0; pitch = 0; break;
+                case NativeMeshPreset.Side: yaw = 90; pitch = 0; break;
+                default: return false;
+            }
+            return TryCreate(yaw, pitch, start.Zoom, start.PanX, start.PanY, out next);
+        }
+
         public static bool TryPan(NativeMeshView start, double dxFraction, double dyFraction, out NativeMeshView next)
         {
             next = start;
