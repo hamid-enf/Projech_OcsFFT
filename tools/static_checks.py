@@ -1499,6 +1499,41 @@ METHOD_DECL_RE = re.compile(
 )
 
 
+def _r162a_shadowed(code, identifier):
+    """Conservative file-wide test, not C# name resolution.
+
+    Ambiguous declarations or aliases disable the framework exemption rather
+    than suppressing a real property invocation. Comments/strings are masked
+    by the caller. A shadow in another scope may cause a false positive, which
+    is preferable to silently accepting a questionable call.
+    """
+    ident = r"@?" + re.escape(identifier) + r"\b"
+    return bool(re.search(r"\busing\s+" + ident + r"\s*=", code)
+        or re.search(r"\b(?:class|struct|interface|enum|namespace|delegate)\s+" + ident, code)
+        or re.search(r"\b(?!(?:using|namespace|return|new|throw|await)\b)"
+                     r"[\w.<>\[\],?]+\s+" + ident + r"\s*(?:=|;|,|\)|\{|=>|\bin\b)", code)
+        or re.search(r",\s*" + ident + r"\s*(?:=|;|,|\))", code)
+        or re.search(r"\bvar\s*\([^)]*\b" + ident + r"\b", code)
+        or re.search(r"(?<![\w.])" + ident + r"\s*=>", code))
+
+
+def _r162a_framework_math(code, dot_pos, name, project_math_type):
+    # Only these two actual framework methods are exempt; not every property
+    # named Floor or Ceiling. The receiver must be unambiguous in this file.
+    if name not in {"Floor", "Ceiling"} or project_math_type:
+        return False
+    prefix = code[:dot_pos]
+    if re.search(r"(?<![\w.@:])global\s*::\s*System\s*\.\s*Math\s*$", prefix):
+        return True
+    if re.search(r"(?<![\w.@:])System\s*\.\s*Math\s*$", prefix):
+        return not _r162a_shadowed(code, "System")
+    if re.search(r"(?<![\w.@:])Math\s*$", prefix):
+        return (bool(re.search(r"\busing\s+System\s*;", code))
+                and not _r162a_shadowed(code, "Math")
+                and not _r162a_shadowed(code, "System"))
+    return False
+
+
 def check_properties_not_invoked():
     # R162a: SpectrumCisprDetector.TraceDb - a PROPERTY by the R158
     # SpectrumHold convention - was invoked like a method in five test
@@ -1513,22 +1548,30 @@ def check_properties_not_invoked():
     # Validated BOTH directions before promotion: it caught exactly the
     # five live CS1955 sites on the real tree, and a synthetic probe
     # (property read, LINQ .Count(), a same-name nullable-return method,
-    # a plain method) passes while .TraceDb() is flagged.
+    # a plain method) passes while .TraceDb() is flagged. The narrow R282.359
+    # receiver exception distinguishes System.Math.Floor/Ceiling from actual
+    # invoked properties; it refuses ambiguous aliases/shadows and never
+    # exempts these names on arbitrary receivers. It is not a C# compiler.
+    import cs_member_model
     prop_names = set()
     method_names = set()
     cs_files = []
+    project_math_type = False
     for path in iter_files("OcsFFT_Solution", {".cs"}):
-        cs_files.append(path)
         text = read_text(path).decode("utf-8-sig", errors="replace")
+        code = cs_member_model.mask(text)
+        cs_files.append((path, text, code))
         prop_names |= set(PROPERTY_DECL_RE.findall(text))
         method_names |= set(METHOD_DECL_RE.findall(text))
+        project_math_type |= bool(re.search(r"\b(?:class|struct|interface|enum|delegate)\s+@?Math\b", code))
     guarded = prop_names - method_names - BCL_METHOD_NAMES
     problems = []
-    for path in cs_files:
-        text = read_text(path).decode("utf-8-sig", errors="replace")
+    for path, text, code in cs_files:
         rel = os.path.relpath(path, ROOT)
         for name in sorted(guarded):
-            for m in re.finditer(r"\." + re.escape(name) + r"\s*\(", text):
+            for m in re.finditer(r"\." + re.escape(name) + r"\s*\(", code):
+                if _r162a_framework_math(code, m.start(), name, project_math_type):
+                    continue
                 line = text.count("\n", 0, m.start()) + 1
                 problems.append("%s:%d: '%s' is a property (never a method) "
                                 "but it is invoked: .%s("
@@ -45098,6 +45141,20 @@ def check_native_chart_lab_guards():
 
 
 CHECKS.append(("Native chart lab structural mutation probes", check_native_chart_lab_guards))
+
+
+def check_r162a_math_receiver_fixtures():
+    probe = os.path.join(ROOT, "tools", "test_r162a_math_receiver.py")
+    try:
+        result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        return ["R162a receiver fixtures could not run: %s" % ex]
+    if result.returncode != 0 or "R162A MATH RECEIVER GUARDS: 25/25 passed" not in result.stdout:
+        return ["R162a receiver fixtures failed: " + (result.stdout + result.stderr)[-2000:]]
+    return []
+
+
+CHECKS.append(("R162a framework receiver and property-call fixtures", check_r162a_math_receiver_fixtures))
 
 
 def main():
