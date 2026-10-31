@@ -71,5 +71,69 @@ internal static partial class Program
         plan = ChartLabProtocol.UartFixture(false);
         while (plan.BitCells.Count < 128) plan.BitCells.Add(plan.BitCells[0]);
         Check(Throws(delegate { ChartLabProtocol.EncoderSnapshot(plan); }), "guide budget fails closed without truncation");
+
+        // Compile a two-wire, in-memory I2C plan using the product encoder;
+        // no physical bus, receiver acknowledgement or output is involved.
+        Func<CompiledProtocolPlan> makeI2c = delegate {
+            return ProtocolEncoderEngine.Compile(EncoderProtocolKind.I2c,
+                new[] { new ProtocolQueueCommand { Address = 0x50, Payload = "hex:45", PostGapTicks = 8 } },
+                100000, 0, 0, 0, EncoderRepeatMode.SingleShot, 1,
+                new[] { 0, 1 }, new[] { 1, 16 }, new[] { true, true });
+        };
+        CompiledProtocolPlan twoWire = makeI2c(); LabProtocolSnapshot i2c = null;
+        try { i2c = ChartLabProtocol.EncoderSnapshot(twoWire); } catch (ArgumentException) { }
+        Check(i2c != null, "product I2C preview can be copied into an explicitly two-wire synthetic chart");
+        if (i2c == null) return;
+        Check(twoWire.Roles.Length == 2 && twoWire.Roles[0] == "SCL" && twoWire.Roles[1] == "SDA"
+            && i2c.Document.Count == 2 && i2c.Document.SeriesAt(0).Name == "I2C SCL"
+            && i2c.Document.SeriesAt(1).Name == "I2C SDA" && i2c.Guides.Suppressed == 0
+            && i2c.Guides.Count == twoWire.CommandSpans.Count + twoWire.CycleSpans.Count + twoWire.BitCells.Count,
+            "I2C lanes and guide count preserve the compiler's role and metadata identities");
+        bool exactI2c = true;
+        for (int role = 0; role < 2; role++)
+        {
+            var line = i2c.Document.SeriesAt(role).Trace;
+            exactI2c &= line.Count == twoWire.PreviewWords.Length + 1;
+            for (int tick = 0; tick < twoWire.PreviewWords.Length; tick++)
+                exactI2c &= line.XAt(tick) == tick / twoWire.Clock.Fout
+                    && line.YAt(tick) == ((twoWire.PreviewWords[tick] >> role) & 1u);
+            exactI2c &= line.XAt(twoWire.PreviewWords.Length) == twoWire.PreviewWords.Length / twoWire.Clock.Fout
+                && line.YAt(twoWire.PreviewWords.Length) == line.YAt(twoWire.PreviewWords.Length - 1);
+        }
+        Check(exactI2c, "both copied I2C traces retain every role bit and tick without inferred samples");
+        bool explicitI2c = i2c.Guides.At(0).Shape == NativeProtocolShape.Frame && i2c.Guides.At(0).Lane == 1;
+        int bitOffset = twoWire.CommandSpans.Count + twoWire.CycleSpans.Count;
+        for (int k = 0; k < twoWire.CycleSpans.Count; k++)
+        {
+            var original = twoWire.CycleSpans[k]; var guide = i2c.Guides.At(twoWire.CommandSpans.Count + k);
+            explicitI2c &= guide.Lane == 1 && guide.Shape == NativeProtocolShape.Cycle
+                && guide.Start == original.StartTick / twoWire.Clock.Fout && guide.End == original.EndTick / twoWire.Clock.Fout
+                && guide.Label == original.Label && guide.GroupId == original.CommandIndex + 1;
+        }
+        bool sawAck = false;
+        for (int k = 0; k < twoWire.BitCells.Count; k++)
+        {
+            var original = twoWire.BitCells[k]; var guide = i2c.Guides.At(bitOffset + k);
+            string expected = original.Tag;
+            if (original.BitValue >= 0 && expected != "0" && expected != "1") expected += "=" + original.BitValue;
+            explicitI2c &= original.DataRoleIndex == 1 && guide.Lane == 1 && guide.Shape == NativeProtocolShape.Bit
+                && guide.Start == original.StartTick / twoWire.Clock.Fout && guide.End == original.EndTick / twoWire.Clock.Fout
+                && guide.Label == expected && guide.GroupId == 0;
+            sawAck |= guide.Label == "ACK=0";
+        }
+        Check(explicitI2c && sawAck, "I2C cycle, framing and ACK labels are copied only from explicit SDA metadata");
+        double savedSda = i2c.Document.SeriesAt(1).Trace.YAt(0); string savedCycle = i2c.Guides.At(1).Label;
+        twoWire.PreviewWords[0] ^= 2u; twoWire.CycleSpans[0].Label = "changed";
+        Check(i2c.Document.SeriesAt(1).Trace.YAt(0) == savedSda && i2c.Guides.At(1).Label == savedCycle,
+            "I2C role words and supplied labels are snapshot-owned");
+        twoWire = makeI2c(); twoWire.Roles[0] = "SDA";
+        Check(Throws(delegate { ChartLabProtocol.EncoderSnapshot(twoWire); }), "I2C role identity or ordering cannot be silently exchanged");
+        twoWire = makeI2c(); twoWire.BitCells[0].DataRoleIndex = 0;
+        Check(Throws(delegate { ChartLabProtocol.EncoderSnapshot(twoWire); }), "I2C bit metadata cannot be reassigned to SCL");
+        twoWire = makeI2c(); twoWire.PreviewWords[0] |= 4u;
+        Check(Throws(delegate { ChartLabProtocol.EncoderSnapshot(twoWire); }), "unrepresented third I2C role is refused");
+        twoWire = makeI2c(); while (twoWire.BitCells.Count < 128) twoWire.BitCells.Add(twoWire.BitCells[0]);
+        Check(Throws(delegate { ChartLabProtocol.EncoderSnapshot(twoWire); }), "I2C metadata above the guide budget is refused, never truncated");
+
     }
 }

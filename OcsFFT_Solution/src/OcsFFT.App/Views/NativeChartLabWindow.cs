@@ -127,6 +127,7 @@ namespace Enf.OcsFFT.App.Views
             var fftFlatTop = Button("FFT FlatTop TEST");
             var protocol = Button("Protocol TEST");
             var uart = Button("UART ENC TEST");
+            var i2c = Button("I2C ENC TEST");
             var uartParity = Button("UART parity TEST");
             var decode = Button("UART DEC TEST");
             var decodeError = Button("UART DEC parity ERR");
@@ -153,6 +154,7 @@ namespace Enf.OcsFFT.App.Views
             fftFlatTop.Click += delegate { LoadCalculatedSpectrum(WindowKind.FlatTop); };
             protocol.Click += delegate { LoadProtocol(); };
             uart.Click += delegate { LoadUartEncoder(false); };
+            i2c.Click += delegate { LoadI2cEncoder(); };
             uartParity.Click += delegate { LoadUartEncoder(true); };
             decode.Click += delegate { LoadUartComparison(false, false); };
             decodeError.Click += delegate { LoadUartComparison(true, false); };
@@ -180,6 +182,7 @@ namespace Enf.OcsFFT.App.Views
             datasets.Children.Add(fftHamming); datasets.Children.Add(fftBlackman); datasets.Children.Add(fftFlatTop);
             datasets.Children.Add(protocol);
             datasets.Children.Add(uart);
+            datasets.Children.Add(i2c);
             datasets.Children.Add(uartParity);
             datasets.Children.Add(decode);
             datasets.Children.Add(decodeError);
@@ -730,6 +733,18 @@ namespace Enf.OcsFFT.App.Views
             _sampleCount = snapshot.Document.SeriesAt(0).Trace.Count;
             SetLegend("● ENC", Solid(0xEC, 0xB0, 0x5D), "", null,
                 "One synthetic encoder preview pass, not hardware output. Bit times are explicit; bit group is unspecified.");
+            ConfigureGroups(false, false);
+            _chart.SetDocument(snapshot.Document);
+            _chart.SetProtocolGuides(snapshot.Guides);
+        }
+
+        private void LoadI2cEncoder()
+        {
+            LabProtocolSnapshot snapshot = ChartLabProtocol.EncoderSnapshot(ChartLabProtocol.I2cFixture());
+            _sampleName = "I2C ENC TEST: product preview of synthetic 0x50 W / 0x45 · no device output";
+            _sampleCount = snapshot.Document.SeriesAt(0).Trace.Count + snapshot.Document.SeriesAt(1).Trace.Count;
+            SetLegend("● SCL", Solid(0xEC, 0xB0, 0x5D), "● SDA", Solid(0x7C, 0xC9, 0xED),
+                "Synthetic encoder preview only; ACK is a generated level, not a peripheral acknowledgement. Bit group is unspecified.");
             ConfigureGroups(false, false);
             _chart.SetDocument(snapshot.Document);
             _chart.SetProtocolGuides(snapshot.Guides);

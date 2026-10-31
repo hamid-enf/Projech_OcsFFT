@@ -14,6 +14,11 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (APP + 'Views/NativeChartLabWindow.cs', 'i2c.Click += delegate { LoadI2cEncoder(); };', '', 'I2C preview must map explicit'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'not a peripheral acknowledgement', 'an observed peripheral acknowledgement', 'I2C preview must map explicit'),
+    (APP + 'Views/ChartLabProtocol.cs', 'ProtocolEncoderEngine.Compile(EncoderProtocolKind.I2c', 'ProtocolEncoderEngine.Compile(EncoderProtocolKind.Uart', 'I2C preview must map explicit'),
+    (APP + 'Views/ChartLabProtocol.cs', 'NativeProtocolShape.Cycle, dataRole,', 'NativeProtocolShape.Cycle, 0,', 'I2C preview must map explicit'),
+    (APP + 'Views/ChartLabProtocol.cs', 'bit.DataRoleIndex != dataRole', 'bit.DataRoleIndex < 0', 'I2C preview must map explicit'),
     (APP + 'Views/NativeChartLabWindow.cs', 'fftHamming.Click += delegate { LoadCalculatedSpectrum(WindowKind.Hamming); };', '', 'additional FFT windows must select actual'),
     (APP + 'Views/NativeChartLabWindow.cs', 'fftBlackman.Click += delegate { LoadCalculatedSpectrum(WindowKind.Blackman); };', '', 'additional FFT windows must select actual'),
     (APP + 'Views/NativeChartLabWindow.cs', 'fftFlatTop.Click += delegate { LoadCalculatedSpectrum(WindowKind.FlatTop); };', '', 'additional FFT windows must select actual'),

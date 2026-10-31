@@ -89,5 +89,21 @@ internal static partial class Program
         Check(chart.ProtocolGuideCount == 0 && chart.ProtocolMask == 0, "switching away clears encoder preview metadata");
         Check(!cycleFirst.IsEnabled && !cyclePrev.IsEnabled && !cycleNext.IsEnabled
             && cycleState.Text.Contains("no visible known"), "cycle navigation clears on a different snapshot");
+        var i2c = FindButton(all, "I2C ENC TEST");
+        Check(i2c != null, "synthetic product I2C preview has a separate Lab control");
+        if (i2c == null) return;
+        i2c.FakeClick(); ctx = Render(chart);
+        Check(chart.Layout == NativeChartLayout.DigitalLanes && chart.SeriesCount == 2
+            && chart.ProtocolGuideCount > 0 && chart.ProtocolSuppressed == 0
+            && ctx.Texts.Contains("I2C SCL") && ctx.Texts.Contains("I2C SDA")
+            && all.Exists(element => element is TextBlock && !string.IsNullOrEmpty(((TextBlock)element).Text)
+                && ((TextBlock)element).Text.Contains("I2C ENC TEST") && ((TextBlock)element).Text.Contains("no device output"))
+            && all.Exists(element => element is TextBlock && !string.IsNullOrEmpty(((TextBlock)element).Text)
+                && ((TextBlock)element).Text.Contains("not a peripheral acknowledgement")),
+            "I2C SCL/SDA render as separate simulated roles with honest synthetic ACK provenance");
+        cycleFirst.FakeClick();
+        Check(cycleState.Text.Contains("1/") && cycleState.Text.Contains("START") && cycleNext.IsEnabled,
+            "I2C first-cycle navigation follows the explicit SDA START metadata");
+
     }
 }

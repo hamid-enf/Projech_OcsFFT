@@ -173,6 +173,12 @@ def check(overlay=None, bom_overlay=None):
          and 'span.Label, span.CommandIndex + 1' in adapter
          and 'NativeProtocolShape.Cycle ? 0.27 : 0.39' in read(BASE + 'src/OcsFFT.Charting.Native/NativeChartSurface.cs'),
          'UART preview must retain explicit tick and group metadata on distinct tracks')
+    want('i2c.Click += delegate { LoadI2cEncoder(); };' in lab
+         and 'not a peripheral acknowledgement' in lab
+         and 'ProtocolEncoderEngine.Compile(EncoderProtocolKind.I2c' in adapter
+         and 'NativeProtocolShape.Cycle, dataRole,' in adapter
+         and 'bit.DataRoleIndex != dataRole' in adapter,
+         'I2C preview must map explicit SDA metadata and disclose synthetic ACK')
     want(not re.search(r'\b(BoardSession|ScopeTapHub|EnfDevice|CaptureFile|DllImport)\b', adapter),
          'UART preview must remain disconnected from hardware/acquisition')
     want('protocol.Click += delegate { LoadProtocol(); };' in lab

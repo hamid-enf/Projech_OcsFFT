@@ -42,7 +42,16 @@ namespace Enf.OcsFFT.App.Views
                 EncoderRepeatMode.SingleShot, 1, new[] { 0 }, new[] { 1 }, new[] { true });
         }
 
-        /// <summary>Copy the product's UART preview and its exact supplied
+        /// <summary>One small I2C write plan for two simulated display lanes.
+        /// Its ACK level is synthesized by the encoder, not observed from a device.</summary>
+        public static CompiledProtocolPlan I2cFixture()
+        {
+            var commands = new[] { new ProtocolQueueCommand { Address = 0x50, Payload = "hex:45", PostGapTicks = 8 } };
+            return ProtocolEncoderEngine.Compile(EncoderProtocolKind.I2c, commands, 100000, 0, 0, 0,
+                EncoderRepeatMode.SingleShot, 1, new[] { 0, 1 }, new[] { 1, 16 }, new[] { true, true });
+        }
+
+        /// <summary>Copy a UART or I2C product preview and its exact supplied
         /// ticks. This is one preview pass: longer product previews may compress
         /// idle intervals and it is not a record of actual hardware output.
         /// Bit cells carry no command identity in the plan, so GroupId stays 0;
@@ -51,28 +60,40 @@ namespace Enf.OcsFFT.App.Views
         public static LabProtocolSnapshot EncoderSnapshot(CompiledProtocolPlan plan)
         {
             if (plan == null) throw new ArgumentNullException("plan");
-            if (plan.Protocol != EncoderProtocolKind.Uart || plan.Roles == null || plan.Roles.Length != 1
+            bool uart = plan.Protocol == EncoderProtocolKind.Uart;
+            bool i2c = plan.Protocol == EncoderProtocolKind.I2c;
+            int roles = uart ? 1 : (i2c ? 2 : 0);
+            int dataRole = uart ? 0 : 1;
+            if (roles == 0 || plan.Roles == null || plan.Roles.Length != roles
+                || (uart && plan.Roles[0] != "TX")
+                || (i2c && (plan.Roles[0] != "SCL" || plan.Roles[1] != "SDA"))
                 || plan.RepeatMode != EncoderRepeatMode.SingleShot || plan.Clock == null || plan.Clock.Refused
                 || !NativeTrace.IsFinite(plan.Clock.Fout) || plan.Clock.Fout <= 0
                 || plan.PreviewWords == null || plan.PreviewWords.Length < 1 || plan.PreviewWords.Length >= NativeTrace.MaxSamples
                 || plan.CommandCount != plan.CommandSpans.Count
                 || (long)plan.CommandSpans.Count + plan.CycleSpans.Count + plan.BitCells.Count > NativeProtocolGuides.MaxGuides)
-                throw new ArgumentException("Invalid or unsupported UART preview plan.", "plan");
+                throw new ArgumentException("Invalid or unsupported UART/I2C preview plan.", "plan");
             int length = plan.PreviewWords.Length;
             double rate = plan.Clock.Fout;
-            var times = new double[length + 1]; var levels = new double[length + 1];
+            var times = new double[length + 1]; var levels = new double[roles][];
+            for (int role = 0; role < roles; role++) levels[role] = new double[length + 1];
+            uint allowed = (1u << roles) - 1u;
             for (int tick = 0; tick < length; tick++)
             {
                 times[tick] = tick / rate;
                 uint word = plan.PreviewWords[tick];
-                if ((word & ~1u) != 0u) throw new ArgumentException("Preview has an unrepresented role.", "plan");
-                levels[tick] = (word & 1u) != 0u ? 1.0 : 0.0;
+                if ((word & ~allowed) != 0u) throw new ArgumentException("Preview has an unrepresented role.", "plan");
+                for (int role = 0; role < roles; role++) levels[role][tick] = (word & (1u << role)) != 0u ? 1.0 : 0.0;
             }
             times[length] = length / rate;
-            levels[length] = levels[length - 1];
-            var trace = new NativeTrace(times, levels, null, NativeTraceMode.DigitalStep);
-            var document = new NativeChartDocument(NativeChartLayout.DigitalLanes,
-                new[] { new NativeChartSeries("UART ENC", trace) }, -0.2, 1.2);
+            var series = new NativeChartSeries[roles];
+            for (int role = 0; role < roles; role++)
+            {
+                levels[role][length] = levels[role][length - 1];
+                string name = uart ? "UART ENC" : (role == 0 ? "I2C SCL" : "I2C SDA");
+                series[role] = new NativeChartSeries(name, new NativeTrace(times, levels[role], null, NativeTraceMode.DigitalStep));
+            }
+            var document = new NativeChartDocument(NativeChartLayout.DigitalLanes, series, -0.2, 1.2);
             var guides = new List<NativeProtocolGuide>();
             var groups = new HashSet<int>();
             foreach (ProtocolCommandSpan span in plan.CommandSpans)
@@ -81,26 +102,26 @@ namespace Enf.OcsFFT.App.Views
                     || !groups.Add(span.CommandIndex) || !ValidTicks(span.StartTick, span.EndTick, length))
                     throw new ArgumentException("Invalid command metadata.", "plan");
                 int group = span.CommandIndex + 1;
-                guides.Add(new NativeProtocolGuide(NativeProtocolSource.Encoder, NativeProtocolShape.Frame, 0,
+                guides.Add(new NativeProtocolGuide(NativeProtocolSource.Encoder, NativeProtocolShape.Frame, dataRole,
                     span.StartTick / rate, span.EndTick / rate, "CMD G" + group.ToString(CultureInfo.InvariantCulture), group));
             }
             foreach (ProtocolCycleSpan span in plan.CycleSpans)
             {
                 if (span == null || !groups.Contains(span.CommandIndex) || !ValidTicks(span.StartTick, span.EndTick, length))
                     throw new ArgumentException("Invalid cycle metadata.", "plan");
-                guides.Add(new NativeProtocolGuide(NativeProtocolSource.Encoder, NativeProtocolShape.Cycle, 0,
+                guides.Add(new NativeProtocolGuide(NativeProtocolSource.Encoder, NativeProtocolShape.Cycle, dataRole,
                     span.StartTick / rate, span.EndTick / rate, span.Label, span.CommandIndex + 1));
             }
             foreach (ProtocolBitCell bit in plan.BitCells)
             {
-                if (bit == null || bit.DataRoleIndex != 0 || bit.BitValue < -1 || bit.BitValue > 1
+                if (bit == null || bit.DataRoleIndex != dataRole || bit.BitValue < -1 || bit.BitValue > 1
                     || (bit.Tag == "0" && bit.BitValue != 0) || (bit.Tag == "1" && bit.BitValue != 1)
                     || !ValidTicks(bit.StartTick, bit.EndTick, length))
                     throw new ArgumentException("Invalid bit-cell metadata.", "plan");
                 string label = bit.Tag;
                 if (bit.BitValue >= 0 && label != "0" && label != "1")
                     label += "=" + bit.BitValue.ToString(CultureInfo.InvariantCulture);
-                guides.Add(new NativeProtocolGuide(NativeProtocolSource.Encoder, NativeProtocolShape.Bit, 0,
+                guides.Add(new NativeProtocolGuide(NativeProtocolSource.Encoder, NativeProtocolShape.Bit, dataRole,
                     bit.StartTick / rate, bit.EndTick / rate, label, 0));
             }
             return new LabProtocolSnapshot(document, guides.ToArray());
