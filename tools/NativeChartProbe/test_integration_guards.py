@@ -14,6 +14,11 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (APP + 'Views/NativeChartLabWindow.cs', 'meshStft.Click += delegate { LabStftMesh data = ChartLabAnalysis.CalculatedStftMeshFixture(false);', '', '3D STFT controls must disclose'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'meshGap.Click += delegate { LabStftMesh data = ChartLabAnalysis.CalculatedStftMeshFixture(true);', '', '3D STFT controls must disclose'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'Not board data, calibrated voltage, or a measurement', 'measured and calibrated', '3D STFT controls must disclose'),
+    (APP + 'Views/ChartLabAnalysis.cs', 'heights[row, col] = double.NaN; unknown++; continue;', 'heights[row, col] = -1; unknown++; continue;', '3D STFT mapping must retain'),
+    (APP + 'Views/ChartLabAnalysis.cs', 'result.FrameStartSeconds[result.FrameCount - 1], result.SampleRateHz / 2.0', '0, 24000', '3D STFT mapping must retain'),
     (APP + 'Views/NativeChartLabWindow.cs', 'decode.Click += delegate { LoadUartComparison(false, false); };', '', 'UART decoder comparison must disclose'),
     (APP + 'Views/NativeChartLabWindow.cs', 'decodeError.Click += delegate { LoadUartComparison(true, false); };', '', 'UART decoder comparison must disclose'),
     (APP + 'Views/NativeChartLabWindow.cs', 'decodeGap.Click += delegate { LoadUartComparison(false, true); };', '', 'UART decoder comparison must disclose'),

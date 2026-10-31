@@ -4,8 +4,8 @@ using System.Collections.Generic;
 
 namespace Enf.OcsFFT.Charting.Native
 {
-    /// <summary>A normalized height grid; NaN denotes missing cells. This is
-    /// not an acquisition, STFT, interpolation or measurement representation.</summary>
+    /// <summary>A normalized display height grid; NaN denotes missing cells.
+    /// No acquisition, STFT calculation, interpolation or measurement occurs here.</summary>
     public sealed class NativeHeightMesh
     {
         public const int MaxSide = 64;

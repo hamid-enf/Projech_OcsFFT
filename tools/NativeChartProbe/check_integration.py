@@ -125,6 +125,17 @@ def check(overlay=None, bom_overlay=None):
          and 'conservatively masked gap buckets (display only; no peak hold)' in lab,
          'spectrum bars must be display-only and disclose masked gaps')
     adapter = read(BASE + 'src/OcsFFT.App/Views/ChartLabProtocol.cs')
+    analysis = read(BASE + 'src/OcsFFT.App/Views/ChartLabAnalysis.cs')
+    want('meshStft.Click += delegate { LabStftMesh data = ChartLabAnalysis.CalculatedStftMeshFixture(false);' in lab
+         and 'meshGap.Click += delegate { LabStftMesh data = ChartLabAnalysis.CalculatedStftMeshFixture(true);' in lab
+         and 'Not board data, calibrated voltage, or a measurement' in lab
+         and 'independent of 2D selection' in lab,
+         '3D STFT controls must disclose independent synthetic display and clipping')
+    want('NativeHeatmap map = StftSnapshot(result);' in analysis
+         and 'heights[row, col] = double.NaN; unknown++; continue;' in analysis
+         and 'result.FrameStartSeconds[result.FrameCount - 1], result.SampleRateHz / 2.0' in analysis
+         and 'heights[row, col] = 2.0 * (clipped - floorDb) / (ceilingDb - floorDb) - 1.0;' in analysis,
+         '3D STFT mapping must retain gaps, physical extents and normalized clipping')
     want('decode.Click += delegate { LoadUartComparison(false, false); };' in lab
          and 'decodeError.Click += delegate { LoadUartComparison(true, false); };' in lab
          and 'decodeGap.Click += delegate { LoadUartComparison(false, true); };' in lab

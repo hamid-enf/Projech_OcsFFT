@@ -456,15 +456,24 @@ namespace Enf.OcsFFT.App.Views
             var threeD = new StackPanel { Margin = new Thickness(16, 8, 16, 24) };
             threeD.Children.Add(new TextBlock { Text = "3D TEST · INDEPENDENT SYNTHETIC WIREFRAME",
                 FontSize = 18, FontWeight = FontWeights.SemiBold });
-            threeD.Children.Add(new TextBlock { Text = "37 × 29 normalized heights, with an intentional missing patch. CPU wireframe only; not STFT, board data, or a measurement. Left drag pans or rotates; right drag right/up zooms uniformly; double-click resets.",
-                Foreground = Solid(0xF0, 0xB8, 0x65), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 8) });
+            const string meshDemoDescription = "37 × 29 normalized heights, with an intentional missing patch. CPU wireframe only; not STFT, board data, or a measurement. Left drag pans or rotates; right drag right/up zooms uniformly; double-click resets.";
+            var meshDescription = new TextBlock { Text = meshDemoDescription,
+                Foreground = Solid(0xF0, 0xB8, 0x65), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 8) };
+            threeD.Children.Add(meshDescription);
             var mesh = new NativeMeshSurface { Height = 340, MinHeight = 220 };
             var meshButtons = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
             var rotate3D = Button("3D rotate +"); var reset3D = Button("3D reset"); var drag3D = Button("3D left: PAN");
+            var meshDemo = Button("3D heights TEST"); var meshStft = Button("3D STFT CALC"); var meshGap = Button("3D STFT gap");
             rotate3D.Click += delegate { mesh.Rotate(); };
             reset3D.Click += delegate { mesh.ResetView(); };
             drag3D.ToolTip = "Choose whether left drag pans the view or rotates yaw and pitch. Right drag always zooms uniformly.";
             drag3D.Click += delegate { mesh.ToggleDragMode(); };
+            meshDemo.Click += delegate { meshDescription.Text = meshDemoDescription; mesh.SetMesh(ChartLabSamples.MeshDemo()); };
+            meshStft.Click += delegate { LabStftMesh data = ChartLabAnalysis.CalculatedStftMeshFixture(false);
+                meshDescription.Text = StftMeshDescription(data, false); mesh.SetMesh(data.Mesh); };
+            meshGap.Click += delegate { LabStftMesh data = ChartLabAnalysis.CalculatedStftMeshFixture(true);
+                meshDescription.Text = StftMeshDescription(data, true); mesh.SetMesh(data.Mesh); };
+            meshButtons.Children.Add(meshDemo); meshButtons.Children.Add(meshStft); meshButtons.Children.Add(meshGap);
             meshButtons.Children.Add(rotate3D); meshButtons.Children.Add(reset3D); meshButtons.Children.Add(drag3D);
             threeD.Children.Add(meshButtons);
             threeD.Children.Add(mesh);
@@ -485,6 +494,23 @@ namespace Enf.OcsFFT.App.Views
             _chart.ViewportChanged += OnViewportChanged;
             _chart.PointerChanged += OnPointerChanged;
             LoadAnalog(false);
+        }
+
+        private static string StftMeshDescription(LabStftMesh data, bool gap)
+        {
+            return "Independent product STFT of synthetic chirp, Hann N=64, hop=32, 48 kS/s"
+                + (gap ? " · intentional invalid sample" : " · clean")
+                + ". CPU index-grid wireframe: X frame-cell starts " + data.TimeFirst.ToString("G6", CultureInfo.InvariantCulture)
+                + "–" + data.TimeLast.ToString("G6", CultureInfo.InvariantCulture) + " s; Y bin centres "
+                + data.FrequencyFirst.ToString("G6", CultureInfo.InvariantCulture) + "–"
+                + data.FrequencyLast.ToString("G6", CultureInfo.InvariantCulture) + " Hz; Z relative dB clipped to "
+                + data.FloorDb.ToString("G6", CultureInfo.InvariantCulture) + ".."
+                + data.CeilingDb.ToString("G6", CultureInfo.InvariantCulture) + " and normalized -1..1. "
+                + data.Unknown.ToString(CultureInfo.InvariantCulture) + " UNKNOWN vertices, "
+                + data.ClippedBelow.ToString(CultureInfo.InvariantCulture) + " below and "
+                + data.ClippedAbove.ToString(CultureInfo.InvariantCulture) + " above display range. "
+                + "No pooling; independent of 2D selection. Not board data, calibrated voltage, or a measurement. "
+                + "Left drag pans or rotates; right drag zooms; double-click resets.";
         }
 
         private void LoadEditor()

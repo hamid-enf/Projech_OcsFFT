@@ -6,6 +6,28 @@ using Enf.OcsFFT.Core.Fft;
 
 namespace Enf.OcsFFT.App.Views
 {
+    /// <summary>Physical domains and quality counts for a normalized display
+    /// mesh. Heights are clipped for display, not measurement values.</summary>
+    public sealed class LabStftMesh
+    {
+        public NativeHeightMesh Mesh { get; private set; }
+        public double TimeFirst { get; private set; }
+        public double TimeLast { get; private set; }
+        public double FrequencyFirst { get; private set; }
+        public double FrequencyLast { get; private set; }
+        public double FloorDb { get; private set; }
+        public double CeilingDb { get; private set; }
+        public int Unknown { get; private set; }
+        public int ClippedBelow { get; private set; }
+        public int ClippedAbove { get; private set; }
+        internal LabStftMesh(NativeHeightMesh mesh, double first, double last, double nyquist,
+            double floor, double ceiling, int unknown, int below, int above)
+        {
+            Mesh = mesh; TimeFirst = first; TimeLast = last; FrequencyFirst = 0; FrequencyLast = nyquist;
+            FloorDb = floor; CeilingDb = ceiling; Unknown = unknown; ClippedBelow = below; ClippedAbove = above;
+        }
+    }
+
     public static class ChartLabAnalysis
     {
         public const int SpectrumSize = 1024;
@@ -116,6 +138,43 @@ namespace Enf.OcsFFT.App.Views
         {
             StftResult result = StftAnalyzer.Analyze(StftFixture(includeGap), SpectrumSampleRate, WindowKind.Hann, StftSize, StftHop);
             return StftSnapshot(result);
+        }
+
+        /// <summary>Build a bounded index-grid wireframe from one product
+        /// STFT. X vertices represent frame-cell starts, Y vertices bin centres
+        /// from DC through Nyquist; Z is dB clipped and normalized for display.
+        /// No frames/bins are pooled or interpolated and NaN stays unknown.
+        /// The caller must keep result stable during this copy.</summary>
+        public static LabStftMesh StftMeshSnapshot(StftResult result, double floorDb, double ceilingDb)
+        {
+            if (result == null) throw new ArgumentNullException("result");
+            if (result.FrameCount < 2 || result.FrameCount > NativeHeightMesh.MaxSide
+                || result.Bins < 2 || result.Bins > NativeHeightMesh.MaxSide
+                || !NativeTrace.IsFinite(floorDb) || !NativeTrace.IsFinite(ceilingDb)
+                || floorDb < -1000 || ceilingDb > 1000 || ceilingDb - floorDb < 0.000001)
+                throw new ArgumentException("Invalid or unsupported STFT mesh domain.");
+            NativeHeatmap map = StftSnapshot(result);
+            var heights = new double[map.Rows, map.Columns];
+            int unknown = 0, below = 0, above = 0;
+            for (int row = 0; row < map.Rows; row++)
+                for (int col = 0; col < map.Columns; col++)
+                {
+                    double db = map.LevelAt(row, col);
+                    if (double.IsNaN(db)) { heights[row, col] = double.NaN; unknown++; continue; }
+                    if (db < floorDb) below++;
+                    if (db > ceilingDb) above++;
+                    double clipped = Math.Max(floorDb, Math.Min(ceilingDb, db));
+                    heights[row, col] = 2.0 * (clipped - floorDb) / (ceilingDb - floorDb) - 1.0;
+                }
+            return new LabStftMesh(new NativeHeightMesh(heights), result.FrameStartSeconds[0],
+                result.FrameStartSeconds[result.FrameCount - 1], result.SampleRateHz / 2.0,
+                floorDb, ceilingDb, unknown, below, above);
+        }
+
+        public static LabStftMesh CalculatedStftMeshFixture(bool includeGap)
+        {
+            StftResult result = StftAnalyzer.Analyze(StftFixture(includeGap), SpectrumSampleRate, WindowKind.Hann, StftSize, StftHop);
+            return StftMeshSnapshot(result, -110, 0);
         }
 
         public static NativeTrace CalculatedSpectrumFixture(WindowKind window)

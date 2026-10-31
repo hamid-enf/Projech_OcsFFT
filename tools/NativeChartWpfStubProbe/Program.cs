@@ -420,6 +420,7 @@ internal static partial class Program
         ComputedStftUiTests();
         EncoderPreviewUiTests();
         DecoderComparisonUiTests();
+        ComputedStftMeshUiTests();
         MeshUiTests();
         MeshGestureUiTests();
         SpectrumBarUiTests();
