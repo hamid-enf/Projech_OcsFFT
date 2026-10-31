@@ -93,9 +93,13 @@ namespace System.Windows
         public double ActualHeight { get; set; }
         public Thickness Margin { get; set; }
         public VerticalAlignment VerticalAlignment { get; set; }
+        public event EventHandler SizeChanged;
         public FrameworkElement() { ActualWidth = 900; ActualHeight = 480; }
         public void FakeResize(double width, double height)
-        { ActualWidth = width; ActualHeight = height; OnRenderSizeChanged(new SizeChangedInfo()); }
+        {
+            ActualWidth = width; ActualHeight = height; OnRenderSizeChanged(new SizeChangedInfo());
+            if (SizeChanged != null) SizeChanged(this, EventArgs.Empty);
+        }
     }
     public class Window : FrameworkElement
     {
@@ -116,6 +120,15 @@ namespace System.Windows
 }
 namespace System.Windows.Controls
 {
+    public enum ScrollBarVisibility { Disabled, Auto }
+    public class ScrollViewer : FrameworkElement
+    {
+        public object Content { get; set; }
+        public ScrollBarVisibility VerticalScrollBarVisibility { get; set; }
+        public ScrollBarVisibility HorizontalScrollBarVisibility { get; set; }
+        public bool ScrolledToEnd { get; private set; }
+        public void ScrollToEnd() { ScrolledToEnd = true; }
+    }
     public class RowDefinition { public GridLength Height { get; set; } }
     public class Grid : FrameworkElement
     {

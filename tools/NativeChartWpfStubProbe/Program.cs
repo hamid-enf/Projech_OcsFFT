@@ -19,6 +19,8 @@ internal static partial class Program
     private static void Collect(UIElement node, List<UIElement> found)
     {
         found.Add(node);
+        var scroll = node as ScrollViewer;
+        if (scroll != null && scroll.Content is UIElement) Collect((UIElement)scroll.Content, found);
         var grid = node as Grid;
         if (grid != null) foreach (UIElement child in grid.Children) Collect(child, found);
         var stack = node as StackPanel;
@@ -414,6 +416,7 @@ internal static partial class Program
         EditorTransformUiTests();
         EditorBaselineUiTests();
         FrequencyUiTests();
+        MeshUiTests();
         surface.ActualWidth = 40; surface.ActualHeight = 30;
         ctx = new DrawingContext(); surface.FakeRender(ctx);
         Check(ctx.Rectangles == 1 && ctx.CyanLines == 0, "too-small plot safely skips geometry");

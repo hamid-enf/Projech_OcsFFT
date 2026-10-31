@@ -1,0 +1,78 @@
+// Orthographic geometry and gap checks only; no actual WPF or GPU.
+using System;
+using Enf.OcsFFT.App.Views;
+using Enf.OcsFFT.Charting.Native;
+
+internal static partial class Program
+{
+    private static void MeshTests()
+    {
+        var grid = new double[3, 4]; grid[1, 1] = double.NaN;
+        var mesh = new NativeHeightMesh(grid);
+        grid[1, 1] = 0.0;
+        Check(double.IsNaN(mesh.HeightAt(1, 1)), "mesh owns immutable height copy");
+        Check(Throws(delegate { new NativeHeightMesh(null); })
+            && Throws(delegate { new NativeHeightMesh(new double[1, 2]); })
+            && Throws(delegate { new NativeHeightMesh(new double[65, 2]); }), "mesh rejects invalid dimensions");
+        var invalid = new double[2, 2]; invalid[0, 0] = double.PositiveInfinity;
+        Check(Throws(delegate { new NativeHeightMesh(invalid); }), "mesh refuses infinity rather than inventing a value");
+        invalid[0, 0] = 1.01;
+        Check(Throws(delegate { new NativeHeightMesh(invalid); }), "mesh refuses out-of-range finite height");
+        var view = NativeMeshProjection.Build(mesh, 0, 90);
+        Check(view.Count == 13, "interior gap suppresses its four incident edges");
+        NativeMeshLine first = view.LineAt(0), second = view.LineAt(1);
+        Check(first.AlongRows && Near(first.X0, -1) && Near(first.Y0, -1)
+            && Near(first.X1, -1.0 / 3.0) && Near(first.Y1, -1), "top-view first row projects from actual grid endpoints");
+        Check(!second.AlongRows && Near(second.X0, -1) && Near(second.Y1, 0), "top-view column retains orientation and endpoints");
+        var turned = NativeMeshProjection.Build(mesh, 90, 90).LineAt(0);
+        Check(Near(turned.X0, 1) && Near(turned.Y0, -1) && Near(turned.X1, 1), "yaw rotates the orthographic grid");
+        Check(Throws(delegate { NativeMeshProjection.Build(mesh, double.NaN, 42); })
+            && Throws(delegate { NativeMeshProjection.Build(mesh, 181, 42); })
+            && Throws(delegate { NativeMeshProjection.Build(mesh, 0, -1); })
+            && Throws(delegate { NativeMeshProjection.Build(mesh, 0, 91); }), "nonfinite and unsafe angles refused");
+        var maximum = new NativeHeightMesh(new double[64, 64]);
+        Check(NativeMeshProjection.Build(maximum, -35, 42).Count == 8064, "64x64 cap bounds output to 8064 edges");
+        var demo = ChartLabSamples.MeshDemo();
+        Check(demo.Rows == 29 && demo.Columns == 37 && double.IsNaN(demo.HeightAt(11, 19))
+            && !double.IsNaN(demo.HeightAt(14, 19)), "fixture gap and dimensions are explicit");
+
+        // Independent direct-edge oracle, including holes, varied sizes and angles.
+        var rng = new Random(353); bool valid = true; int trials = 0;
+        for (int test = 0; test < 1200; test++)
+        {
+            int rows = rng.Next(2, 17), cols = rng.Next(2, 17);
+            var z = new double[rows, cols];
+            for (int r = 0; r < rows; r++) for (int c = 0; c < cols; c++)
+                z[r, c] = rng.Next(6) == 0 ? double.NaN : 2 * rng.NextDouble() - 1;
+            double yaw = rng.NextDouble() * 360 - 180, pitch = rng.NextDouble() * 90;
+            var projected = NativeMeshProjection.Build(new NativeHeightMesh(z), yaw, pitch);
+            int index = 0;
+            for (int r = 0; r < rows; r++) for (int c = 0; c < cols; c++)
+            {
+                if (double.IsNaN(z[r, c])) continue;
+                if (c + 1 < cols && !double.IsNaN(z[r, c + 1]))
+                    valid &= MeshEdgeMatches(projected, ref index, z, r, c, r, c + 1, true, yaw, pitch);
+                if (r + 1 < rows && !double.IsNaN(z[r + 1, c]))
+                    valid &= MeshEdgeMatches(projected, ref index, z, r, c, r + 1, c, false, yaw, pitch);
+            }
+            if (index != projected.Count) valid = false;
+            trials++;
+        }
+        Check(valid && trials == 1200, "1200 random mesh projections match direct adjacent-edge oracle");
+    }
+
+    private static bool MeshEdgeMatches(NativeMeshProjection projection, ref int index, double[,] z,
+        int r0, int c0, int r1, int c1, bool alongRows, double yaw, double pitch)
+    {
+        if (index >= projection.Count) { index++; return false; }
+        NativeMeshLine actual = projection.LineAt(index++);
+        double a = yaw * Math.PI / 180.0, b = pitch * Math.PI / 180.0;
+        double x0 = 2.0 * c0 / (z.GetLength(1) - 1) - 1, y0 = 2.0 * r0 / (z.GetLength(0) - 1) - 1;
+        double x1 = 2.0 * c1 / (z.GetLength(1) - 1) - 1, y1 = 2.0 * r1 / (z.GetLength(0) - 1) - 1;
+        return actual.AlongRows == alongRows
+            && Near(actual.X0, x0 * Math.Cos(a) - y0 * Math.Sin(a))
+            && Near(actual.Y0, (x0 * Math.Sin(a) + y0 * Math.Cos(a)) * Math.Sin(b) - z[r0, c0] * Math.Cos(b))
+            && Near(actual.X1, x1 * Math.Cos(a) - y1 * Math.Sin(a))
+            && Near(actual.Y1, (x1 * Math.Sin(a) + y1 * Math.Cos(a)) * Math.Sin(b) - z[r1, c1] * Math.Cos(b));
+    }
+}

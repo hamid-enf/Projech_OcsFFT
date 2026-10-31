@@ -18,10 +18,36 @@ PURE = ROOT / 'tools/NativeChartProbe/Program.cs'
 STUB = ROOT / 'tools/NativeChartWpfStubProbe'
 MODEL = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'NativeGestureMath.cs', NATIVE / 'NativeDigitalEdges.cs', NATIVE / 'NativeProjection.cs',
          NATIVE / 'NativeChartDocument.cs', NATIVE / 'NativeDocumentProjection.cs', NATIVE / 'NativeAxisTicks.cs',
-         NATIVE / 'NativeTimeTicks.cs', NATIVE / 'NativeFrequencyTicks.cs', NATIVE / 'NativeAnnotations.cs', NATIVE / 'NativePoints.cs', NATIVE / 'NativeXy.cs', NATIVE / 'NativePersistence.cs', NATIVE / 'NativeEditor.cs',
+         NATIVE / 'NativeTimeTicks.cs', NATIVE / 'NativeFrequencyTicks.cs', NATIVE / 'NativeMesh3D.cs', NATIVE / 'NativeAnnotations.cs', NATIVE / 'NativePoints.cs', NATIVE / 'NativeXy.cs', NATIVE / 'NativePersistence.cs', NATIVE / 'NativeEditor.cs',
          NATIVE / 'NativeDenseAnalog.cs', NATIVE / 'NativeDenseProjection.cs']
 COMMON = MODEL + [APP / 'ChartLabSamples.cs']
 CASES = [
+    ('mesh 353 caller alias accepted', False, NATIVE / 'NativeMesh3D.cs',
+     'var copy = (double[,])heights.Clone();', 'var copy = heights;'),
+    ('mesh 353 exceeds dimension cap', False, NATIVE / 'NativeMesh3D.cs',
+     'public const int MaxSide = 64;', 'public const int MaxSide = 65;'),
+    ('mesh 353 infinity accepted', False, NATIVE / 'NativeMesh3D.cs',
+     'double.IsInfinity(z) || (!double.IsNaN(z) && (z < -1.0 || z > 1.0))',
+     '!double.IsNaN(z) && !double.IsInfinity(z) && (z < -1.0 || z > 1.0)'),
+    ('mesh 353 wrong yaw transform', False, NATIVE / 'NativeMesh3D.cs',
+     'px[row, col] = x * cy - y * sy;', 'px[row, col] = x * cy + y * sy;'),
+    ('mesh 353 wrong height transform', False, NATIVE / 'NativeMesh3D.cs',
+     '(x * sy + y * cy) * sp - z * cp;', '(x * sy + y * cy) * sp + z * cp;'),
+    ('mesh 353 gaps bridged horizontally', False, NATIVE / 'NativeMesh3D.cs',
+     'col + 1 < columns && !double.IsNaN(mesh.HeightAt(row, col + 1))', 'col + 1 < columns'),
+    ('mesh 353 gaps bridged vertically', False, NATIVE / 'NativeMesh3D.cs',
+     'row + 1 < rows && !double.IsNaN(mesh.HeightAt(row + 1, col))', 'row + 1 < rows'),
+    ('mesh 353 angle bounds ignored', False, NATIVE / 'NativeMesh3D.cs',
+     'pitchDegrees < 0 || pitchDegrees > 90', 'pitchDegrees < -360 || pitchDegrees > 360'),
+    ('mesh 353 no plot clip', True, NATIVE / 'NativeMeshSurface.cs',
+     'dc.PushClip(new RectangleGeometry(plot));', ''),
+    ('mesh 353 rotation never advances', True, NATIVE / 'NativeMeshSurface.cs',
+     'double yaw = _yaw + 25.0;', 'double yaw = _yaw + 10.0;'),
+    ('mesh 353 reset uses current yaw', True, NATIVE / 'NativeMeshSurface.cs',
+     'NativeMeshProjection geometry = NativeMeshProjection.Build(_mesh, InitialYaw, InitialPitch);',
+     'NativeMeshProjection geometry = NativeMeshProjection.Build(_mesh, _yaw, InitialPitch);'),
+    ('mesh 353 scroll jump disconnected', True, APP / 'NativeChartLabWindow.cs',
+     'to3D.Click += delegate { scroll.ScrollToEnd(); };', ''),
     ('frequency 352 wrong kHz unit', False, NATIVE / 'NativeFrequencyTicks.cs',
      'unit = "kHz"; scale = 1e3;', 'unit = "Hz"; scale = 1e3;'),
     ('frequency 352 chooses unit from bandwidth', False, NATIVE / 'NativeFrequencyTicks.cs',
@@ -896,11 +922,11 @@ def main():
             mutant.write_text(text.replace(old, new, 1), encoding='utf-8')
             sources = list(COMMON)
             if fake:
-                sources += [NATIVE / 'NativeChartSurface.cs', APP / 'NativeChartLabWindow.cs',
+                sources += [NATIVE / 'NativeChartSurface.cs', NATIVE / 'NativeMeshSurface.cs', APP / 'NativeChartLabWindow.cs',
                             ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs',
-                            STUB / 'FakeWpf.cs', STUB / 'Program.cs', STUB / 'DenseUiTests.cs', STUB / 'GestureUiTests.cs', STUB / 'CursorUiTests.cs', STUB / 'DisplayUiTests.cs', STUB / 'XyUiTests.cs', STUB / 'XySelectionUiTests.cs', STUB / 'XyDensityUiTests.cs', STUB / 'XyTrailUiTests.cs', STUB / 'XyAspectUiTests.cs', STUB / 'PersistenceUiTests.cs', STUB / 'PersistencePlaybackUiTests.cs', STUB / 'PersistenceControlUiTests.cs', STUB / 'PersistenceSelectionUiTests.cs', STUB / 'PersistenceOverlayUiTests.cs', STUB / 'EditorUiTests.cs', STUB / 'EditorDrawUiTests.cs', STUB / 'EditorHistoryUiTests.cs', STUB / 'EditorTransformUiTests.cs', STUB / 'EditorBaselineUiTests.cs', STUB / 'FrequencyUiTests.cs']
+                            STUB / 'FakeWpf.cs', STUB / 'Program.cs', STUB / 'DenseUiTests.cs', STUB / 'GestureUiTests.cs', STUB / 'CursorUiTests.cs', STUB / 'DisplayUiTests.cs', STUB / 'XyUiTests.cs', STUB / 'XySelectionUiTests.cs', STUB / 'XyDensityUiTests.cs', STUB / 'XyTrailUiTests.cs', STUB / 'XyAspectUiTests.cs', STUB / 'PersistenceUiTests.cs', STUB / 'PersistencePlaybackUiTests.cs', STUB / 'PersistenceControlUiTests.cs', STUB / 'PersistenceSelectionUiTests.cs', STUB / 'PersistenceOverlayUiTests.cs', STUB / 'EditorUiTests.cs', STUB / 'EditorDrawUiTests.cs', STUB / 'EditorHistoryUiTests.cs', STUB / 'EditorTransformUiTests.cs', STUB / 'EditorBaselineUiTests.cs', STUB / 'FrequencyUiTests.cs', STUB / 'MeshUiTests.cs']
             else:
-                sources += [CORE, PURE, ROOT / 'tools/NativeChartProbe/DenseTests.cs', ROOT / 'tools/NativeChartProbe/GestureMathTests.cs', ROOT / 'tools/NativeChartProbe/DisplayFeatureTests.cs', ROOT / 'tools/NativeChartProbe/XyTests.cs', ROOT / 'tools/NativeChartProbe/XyHitTests.cs', ROOT / 'tools/NativeChartProbe/XyDensityTests.cs', ROOT / 'tools/NativeChartProbe/XyTrailTests.cs', ROOT / 'tools/NativeChartProbe/XyAspectTests.cs', ROOT / 'tools/NativeChartProbe/PersistenceTests.cs', ROOT / 'tools/NativeChartProbe/EditorTests.cs', ROOT / 'tools/NativeChartProbe/FrequencyTests.cs']
+                sources += [CORE, PURE, ROOT / 'tools/NativeChartProbe/DenseTests.cs', ROOT / 'tools/NativeChartProbe/GestureMathTests.cs', ROOT / 'tools/NativeChartProbe/DisplayFeatureTests.cs', ROOT / 'tools/NativeChartProbe/XyTests.cs', ROOT / 'tools/NativeChartProbe/XyHitTests.cs', ROOT / 'tools/NativeChartProbe/XyDensityTests.cs', ROOT / 'tools/NativeChartProbe/XyTrailTests.cs', ROOT / 'tools/NativeChartProbe/XyAspectTests.cs', ROOT / 'tools/NativeChartProbe/PersistenceTests.cs', ROOT / 'tools/NativeChartProbe/EditorTests.cs', ROOT / 'tools/NativeChartProbe/FrequencyTests.cs', ROOT / 'tools/NativeChartProbe/MeshTests.cs']
             sources = [mutant if f == target else f for f in sources]
             dll = temp / ('Mutant' + str(i) + '.dll')
             config = temp / ('Mutant' + str(i) + '.runtimeconfig.json')

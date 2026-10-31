@@ -27,6 +27,24 @@ namespace Enf.OcsFFT.App.Views
             return new NativeTrace(hz, db, null, NativeTraceMode.Analog);
         }
 
+        /// <summary>Independent 3D fixture with an explicit missing patch.</summary>
+        public static NativeHeightMesh MeshDemo()
+        {
+            const int rows = 29, columns = 37;
+            var heights = new double[rows, columns];
+            for (int row = 0; row < rows; row++)
+                for (int col = 0; col < columns; col++)
+                {
+                    double x = 2.0 * col / (columns - 1) - 1.0;
+                    double y = 2.0 * row / (rows - 1) - 1.0;
+                    heights[row, col] = 0.54 * Math.Exp(-3.5 * (x * x + y * y))
+                        + 0.18 * Math.Sin(8.0 * x) * Math.Cos(7.0 * y);
+                }
+            for (int row = 10; row <= 12; row++)
+                for (int col = 18; col <= 20; col++) heights[row, col] = double.NaN;
+            return new NativeHeightMesh(heights);
+        }
+
         public static NativeTrace DigitalWithGaps() { return BuildDigital(true); }
         public static NativeTrace DigitalClean() { return BuildDigital(false); }
 

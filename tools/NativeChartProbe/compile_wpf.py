@@ -43,8 +43,8 @@ def main():
     commands = [
         base + refargs + ['-out:' + str(native)] + [str(NATIVE / name) for name in
             ['NativeTrace.cs', 'NativeViewport.cs', 'NativeGestureMath.cs', 'NativeDigitalEdges.cs', 'NativeProjection.cs', 'NativeChartDocument.cs',
-             'NativeDocumentProjection.cs', 'NativeAxisTicks.cs', 'NativeTimeTicks.cs', 'NativeFrequencyTicks.cs', 'NativeAnnotations.cs', 'NativePoints.cs', 'NativeXy.cs', 'NativePersistence.cs', 'NativeEditor.cs', 'NativeDenseAnalog.cs', 'NativeDenseProjection.cs',
-             'NativeChartSurface.cs']],
+             'NativeDocumentProjection.cs', 'NativeAxisTicks.cs', 'NativeTimeTicks.cs', 'NativeFrequencyTicks.cs', 'NativeMesh3D.cs', 'NativeAnnotations.cs', 'NativePoints.cs', 'NativeXy.cs', 'NativePersistence.cs', 'NativeEditor.cs', 'NativeDenseAnalog.cs', 'NativeDenseProjection.cs',
+             'NativeChartSurface.cs', 'NativeMeshSurface.cs']],
         base + refargs + ['-r:' + str(native), '-out:' + str(window),
             str(APP / 'ChartLabSamples.cs'), str(APP / 'NativeChartLabWindow.cs'),
             str(ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs')],

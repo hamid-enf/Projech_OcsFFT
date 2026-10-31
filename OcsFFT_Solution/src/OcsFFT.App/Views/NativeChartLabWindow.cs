@@ -82,7 +82,16 @@ namespace Enf.OcsFFT.App.Views
             if (Application.Current != null && Application.Current.MainWindow != null)
                 Icon = Application.Current.MainWindow.Icon;
 
-            var root = new Grid { Margin = new Thickness(16) };
+            // A ScrollViewer measures its content with unbounded height. A
+            // minimum chart height prevents the star row from collapsing, and
+            // the root grows to fit wrapped controls rather than clipping them.
+            var root = new Grid { Margin = new Thickness(16), MinHeight = 720 };
+            var page = new StackPanel();
+            var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+            scroll.SizeChanged += delegate { root.MinHeight = Math.Max(720.0, scroll.ActualHeight - 32.0); };
+            page.Children.Add(root);
+            scroll.Content = page;
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -90,7 +99,7 @@ namespace Enf.OcsFFT.App.Views
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            Content = root;
+            Content = scroll;
 
             var header = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
             header.Children.Add(new TextBlock { Text = "ENF CHART LAB", FontSize = 20, FontWeight = FontWeights.SemiBold });
@@ -115,6 +124,7 @@ namespace Enf.OcsFFT.App.Views
             var xyTrailTest = Button("XY trail TEST");
             var persistenceTest = Button("Persistence TEST");
             var editorTest = Button("Editor TEST");
+            var to3D = Button("3D TEST ↓");
             analog.Click += delegate { LoadAnalog(false); };
             analogGap.Click += delegate { LoadAnalog(true); };
             spectrum.Click += delegate { LoadSpectrum(); };
@@ -128,6 +138,7 @@ namespace Enf.OcsFFT.App.Views
             xyTrailTest.Click += delegate { LoadXyTrail(); };
             persistenceTest.Click += delegate { LoadPersistence(); };
             editorTest.Click += delegate { LoadEditor(); };
+            to3D.Click += delegate { scroll.ScrollToEnd(); };
             editorTest.ToolTip = "Open a separate synthetic normalized table; this is not the product waveform editor.";
             persistenceTest.ToolTip = "Start synthetic timed sweeps; host presentation time only, no board input.";
             dense.ToolTip = "64k synthetic samples; range buckets mask gap intervals. Zoom in for adjacent original samples.";
@@ -144,6 +155,7 @@ namespace Enf.OcsFFT.App.Views
             datasets.Children.Add(xyTrailTest);
             datasets.Children.Add(persistenceTest);
             datasets.Children.Add(editorTest);
+            datasets.Children.Add(to3D);
             Grid.SetRow(datasets, 1);
             root.Children.Add(datasets);
 
@@ -297,7 +309,7 @@ namespace Enf.OcsFFT.App.Views
             Grid.SetRow(legendRow, 4);
             root.Children.Add(legendRow);
 
-            _chart = new NativeChartSurface();
+            _chart = new NativeChartSurface { MinHeight = 220 };
             Grid.SetRow(_chart, 5);
             root.Children.Add(_chart);
 
@@ -321,6 +333,31 @@ namespace Enf.OcsFFT.App.Views
             footer.Children.Add(_editorCompareState);
             Grid.SetRow(footer, 6);
             root.Children.Add(footer);
+
+            var threeD = new StackPanel { Margin = new Thickness(16, 8, 16, 24) };
+            threeD.Children.Add(new TextBlock { Text = "3D TEST · INDEPENDENT SYNTHETIC WIREFRAME",
+                FontSize = 18, FontWeight = FontWeights.SemiBold });
+            threeD.Children.Add(new TextBlock { Text = "37 × 29 normalized heights, with an intentional missing patch. CPU wireframe only; not STFT, board data, or a measurement.",
+                Foreground = Solid(0xF0, 0xB8, 0x65), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 8) });
+            var mesh = new NativeMeshSurface { Height = 340, MinHeight = 220 };
+            var meshButtons = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
+            var rotate3D = Button("3D rotate +"); var reset3D = Button("3D reset");
+            rotate3D.Click += delegate { mesh.Rotate(); };
+            reset3D.Click += delegate { mesh.ResetView(); };
+            meshButtons.Children.Add(rotate3D); meshButtons.Children.Add(reset3D);
+            threeD.Children.Add(meshButtons);
+            threeD.Children.Add(mesh);
+            var meshStatus = new TextBlock { Foreground = Solid(0xB6, 0xC4, 0xD4), Margin = new Thickness(0, 6, 0, 0),
+                TextWrapping = TextWrapping.Wrap };
+            mesh.ViewChanged += delegate
+            {
+                meshStatus.Text = "Orthographic · yaw " + mesh.YawDegrees.ToString("0", CultureInfo.InvariantCulture)
+                    + "° · pitch " + mesh.PitchDegrees.ToString("0", CultureInfo.InvariantCulture) + "° · "
+                    + mesh.SegmentCount.ToString(CultureInfo.InvariantCulture) + " adjacent segments; gaps are not bridged.";
+            };
+            threeD.Children.Add(meshStatus);
+            mesh.SetMesh(ChartLabSamples.MeshDemo());
+            page.Children.Add(threeD);
 
             _chart.ViewportChanged += OnViewportChanged;
             _chart.PointerChanged += OnPointerChanged;

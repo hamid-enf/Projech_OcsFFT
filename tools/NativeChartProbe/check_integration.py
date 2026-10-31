@@ -96,6 +96,12 @@ def check(overlay=None):
          and '_chart.SetSpectrum(trace, -120.0, 0.0);' in lab
          and 'synthetic frequency bins, not FFT output' in lab and 'not an FFT, instrument input, or measurement' in lab,
          'spectrum demo must be wired and explicitly synthetic')
+    want('VerticalScrollBarVisibility = ScrollBarVisibility.Auto' in lab
+         and 'new NativeChartSurface { MinHeight = 220 }' in lab and 'root.MinHeight = Math.Max(720.0' in lab
+         and 'to3D.Click += delegate { scroll.ScrollToEnd(); };' in lab
+         and 'mesh.SetMesh(ChartLabSamples.MeshDemo());' in lab
+         and 'not STFT, board data, or a measurement' in lab,
+         'independent synthetic 3D demo must be scrollable with a usable main chart')
     want('if (_chart.Layout == NativeChartLayout.DigitalLanes\n                && _chart.TryGetPointerTime(out x))' in lab,
          'digital pointer must show lane even with a single trace')
     want(': " · no visible lanes")' in lab, 'hidden digital status must not claim a Y axis')
