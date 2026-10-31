@@ -126,6 +126,9 @@ def check(overlay=None, bom_overlay=None):
          'spectrum bars must be display-only and disclose masked gaps')
     adapter = read(BASE + 'src/OcsFFT.App/Views/ChartLabProtocol.cs')
     analysis = read(BASE + 'src/OcsFFT.App/Views/ChartLabAnalysis.cs')
+    heat_model = read(BASE + 'src/OcsFFT.Charting.Native/NativeHeatmap.cs')
+    want('public const int MaxColumns = 128;' in heat_model and 'public const int MaxRows = 64;' in heat_model,
+         'heatmap bounds must remain separately declared for the R167 member model')
     want('meshStft.Click += delegate { LabStftMesh data = ChartLabAnalysis.CalculatedStftMeshFixture(false);' in lab
          and 'meshGap.Click += delegate { LabStftMesh data = ChartLabAnalysis.CalculatedStftMeshFixture(true);' in lab
          and 'Not board data, calibrated voltage, or a measurement' in lab

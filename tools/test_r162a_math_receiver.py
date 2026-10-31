@@ -39,6 +39,27 @@ CASES = [
     ('unimported alias remains ambiguous', 'using M = System.Math;\n' + PROPERTIES + 'class C { void Run() { M.Ceiling(1); } }', ['Ceiling']),
     ('comment and string invocations are not code', PROPERTIES + 'class C { void Run() { // h.Floor();\n var s = "h.Ceiling()"; } }', []),
     ('plain property reads remain legal', PROPERTIES + 'class C { void Run(H h) { double x = h.Floor; double y = h.Ceiling; } }', []),
+    ('interpolated expression invocation', PROPERTIES + 'class C { void Run(H h) { var s = $"{h.TraceDb()}"; } }', ['TraceDb']),
+    ('interpolated literal text is not code', PROPERTIES + 'class C { void Run(H h) { var s = $"literal h.TraceDb()"; } }', []),
+    ('interpolated escaped braces are literal', PROPERTIES + 'class C { void Run(H h) { var s = $"{{ h.TraceDb() }}"; } }', []),
+    ('multiple interpolation holes', PROPERTIES + 'class C { void Run(H h) { var s = $"{h.Floor()} / {h.Ceiling()}"; } }', ['Floor', 'Ceiling']),
+    ('verbatim dollar-at interpolation', PROPERTIES + 'class C { void Run(H h) { var s = $@"{h.TraceDb()}"; } }', ['TraceDb']),
+    ('verbatim at-dollar interpolation', PROPERTIES + 'class C { void Run(H h) { var s = @$"{h.TraceDb()}"; } }', ['TraceDb']),
+    ('nested ordinary literal and executable call', PROPERTIES + 'class C { void Run(H h) { var s = $"{Call(\"h.TraceDb()\", h.Floor())}"; } }', ['Floor']),
+    ('nested interpolation expression', PROPERTIES + 'class C { void Run(H h) { var s = $"{Call($\"{h.TraceDb()}\")}"; } }', ['TraceDb']),
+    ('ternary branches inside interpolation', PROPERTIES + 'class C { void Run(H h, bool flag) { var s = $"{flag ? h.Floor() : h.Ceiling()}"; } }', ['Floor', 'Ceiling']),
+    ('format section is not expression code', PROPERTIES + 'class C { void Run(H h) { var s = $"{1:h.TraceDb()}"; } }', []),
+    ('alignment and format after invocation', PROPERTIES + 'class C { void Run(H h) { var s = $"{h.Floor(),10:h.TraceDb()}"; } }', ['Floor']),
+    ('framework receiver in interpolation stays exempt', 'using System;\n' + PROPERTIES + 'class C { void Run() { var s = $"{Math.Floor(1.1)}"; } }', []),
+    ('string method declaration cannot spoof exemption', PROPERTIES + 'class C { void Run(H h) { var s = "public void TraceDb()"; h.TraceDb(); } }', ['TraceDb']),
+    ('comment method declaration cannot spoof exemption', PROPERTIES + 'class C { void Run(H h) { /* public void TraceDb() */ h.TraceDb(); } }', ['TraceDb']),
+    ('null conditional is code, not ternary', PROPERTIES + 'class C { void Run(H h) { var s = $"{h?.Floor()}"; } }', ['Floor']),
+    ('null coalescing stays executable', PROPERTIES + 'class C { void Run(H h, H other) { var s = $"{(h ?? other).TraceDb()}"; } }', ['TraceDb']),
+    ('global qualifier in interpolation', PROPERTIES + 'class C { void Run() { var s = $"{global::System.Math.Floor(1)}"; } }', []),
+    ('nested collection expression', PROPERTIES + 'class C { void Run(H h) { var s = $"{new[] { h.TraceDb() }.Length}"; } }', ['TraceDb']),
+    ('verbatim escaped quotes stay literal', PROPERTIES + 'class C { void Run(H h) { var s = $@"literal ""h.TraceDb()"" {h.Floor()}"; } }', ['Floor']),
+    ('string containing brace in hole stays literal', PROPERTIES + 'class C { void Run(H h) { var s = $"{Call(\"} h.Floor()\", h.TraceDb())}"; } }', ['TraceDb']),
+    ('expression plus literal format', PROPERTIES + 'class C { void Run(H h) { var s = $"{h.Floor():h.TraceDb()}"; } }', ['Floor']),
 ]
 
 
@@ -68,9 +89,57 @@ def main():
             found = checks.check_properties_not_invoked()
             if len(found) != 1 or "'Floor' is a property" not in found[0]:
                 raise AssertionError('cross-file Math type: expected Floor; got {}'.format(found))
+            # A field in another part of the same type can shadow System.Math.
+            source.write_text('using System;\n' + PROPERTIES +
+                              'namespace A { partial class C { void Run() { Math.Floor(); } } }', encoding='utf-8')
+            other = source.parent / 'Other.cs'
+            other.write_text('namespace A { partial class C { dynamic Math; } }', encoding='utf-8')
+            found = checks.check_properties_not_invoked()
+            if len(found) != 1 or "'Floor' is a property" not in found[0]:
+                raise AssertionError('cross-file partial Math member: expected Floor; got {}'.format(found))
+            # A same-named partial in a different namespace does not shadow this owner.
+            other.write_text('namespace B { partial class C { dynamic Math; } }', encoding='utf-8')
+            found = checks.check_properties_not_invoked()
+            if found:
+                raise AssertionError('different namespace Math member: expected none; got {}'.format(found))
+            # Explicit global::System.Math remains unambiguous despite a partial member.
+            source.write_text('using System;\n' + PROPERTIES +
+                              'namespace A { partial class C { void Run() { global::System.Math.Floor(1); } } }', encoding='utf-8')
+            other.write_text('namespace A { partial class C { dynamic Math; } }', encoding='utf-8')
+            found = checks.check_properties_not_invoked()
+            if found:
+                raise AssertionError('explicit global receiver despite partial shadow: expected none; got {}'.format(found))
+            source.write_text('using System;\n' + PROPERTIES +
+                              'namespace A.B { partial class C { void Run() { Math.Floor(); } } }', encoding='utf-8')
+            other.write_text('namespace A { namespace B { partial class C { dynamic Math; } } }', encoding='utf-8')
+            found = checks.check_properties_not_invoked()
+            if len(found) != 1 or "'Floor' is a property" not in found[0]:
+                raise AssertionError('equivalent dotted/nested namespaces: expected Floor; got {}'.format(found))
+            source.write_text(PROPERTIES +
+                              'namespace A { partial class C { void Run() { System.Math.Floor(); } } }', encoding='utf-8')
+            other.write_text('namespace A { partial class C { dynamic System; } }', encoding='utf-8')
+            found = checks.check_properties_not_invoked()
+            if len(found) != 1 or "'Floor' is a property" not in found[0]:
+                raise AssertionError('cross-file partial System member: expected Floor; got {}'.format(found))
+            source.write_text('using System;\n' + PROPERTIES +
+                              'namespace A { partial class Outer { partial class Inner { void Run() { Math.Floor(); } } } }', encoding='utf-8')
+            other.write_text('namespace A { partial class Outer { partial class Inner { dynamic Math; } } }', encoding='utf-8')
+            found = checks.check_properties_not_invoked()
+            if len(found) != 1 or "'Floor' is a property" not in found[0]:
+                raise AssertionError('nested partial owner: expected Floor; got {}'.format(found))
+            source.write_text(PROPERTIES + 'class C { void Run() { global::System.Math.Ceiling(1); } }', encoding='utf-8')
+            other.write_text('class Math {}', encoding='utf-8')
+            found = checks.check_properties_not_invoked()
+            if found:
+                raise AssertionError('global receiver despite project Math type: expected none; got {}'.format(found))
+            other.write_text('', encoding='utf-8')
+            source.write_text(PROPERTIES + 'class C {\n void Run(H h) {\n var x = $@"hello\n {h.TraceDb()}";\n }\n}', encoding='utf-8')
+            found = checks.check_properties_not_invoked()
+            if len(found) != 1 or ':5:' not in found[0] or "'TraceDb' is a property" not in found[0]:
+                raise AssertionError('multiline interpolation line position: expected line 5; got {}'.format(found))
     finally:
         checks.ROOT = old
-    total = len(CASES) + 1
+    total = len(CASES) + 9
     print('R162A MATH RECEIVER GUARDS: {}/{} passed'.format(total, total))
 
 

@@ -143,6 +143,113 @@ def mask(text):
     return "".join(out)
 
 
+
+def mask_interpolation_expressions(text):
+    """Position-preserving C# 7.x mask for invocation checks.
+
+    Unlike mask(), executable expressions inside interpolated strings survive;
+    literal text, escaped braces, comments, character/string literals and
+    interpolation format text do not. It is a conservative lexer, not a C#
+    parser or a replacement for a compiler. Raw strings (C# 11) are out of
+    scope for this net472/C# 7.3 tree.
+    """
+    n = len(text)
+    out = ['\n' if ch == '\n' else ('\r' if ch == '\r' else ' ') for ch in text]
+
+    def literal(i, verbatim=False, char=False):
+        # i is the opening quote; @ (if any) is already skipped.
+        quote = "'" if char else '"'
+        i += 1
+        while i < n:
+            if not verbatim and text[i] == '\\':
+                i += 2
+            elif text[i] == quote:
+                if verbatim and not char and i + 1 < n and text[i + 1] == '"':
+                    i += 2
+                else:
+                    return i + 1
+            else:
+                i += 1
+        return n
+
+    def format_tail(i):
+        # Format text after an interpolation colon is literal, not code.
+        while i < n:
+            if text[i] == '}':
+                return i + 1
+            if text[i] == '\\' and i + 1 < n:
+                i += 2
+            else:
+                i += 1
+        return n
+
+    def interpolation(i, prefix_length, verbatim):
+        i += prefix_length
+        while i < n:
+            if not verbatim and text[i] == '\\':
+                i += 2
+            elif text[i] == '"':
+                if verbatim and i + 1 < n and text[i + 1] == '"':
+                    i += 2
+                else:
+                    return i + 1
+            elif text.startswith('{{', i) or text.startswith('}}', i):
+                i += 2
+            elif text[i] == '{':
+                i = code(i + 1, True)
+            else:
+                i += 1
+        return n
+
+    def code(i, hole=False):
+        braces = parens = brackets = ternaries = 0
+        while i < n:
+            if text.startswith('//', i):
+                j = text.find('\n', i + 2)
+                i = n if j < 0 else j
+            elif text.startswith('/*', i):
+                j = text.find('*/', i + 2)
+                i = n if j < 0 else j + 2
+            elif text.startswith('$@"', i) or text.startswith('@$"', i):
+                i = interpolation(i, 3, True)
+            elif text.startswith('$"', i):
+                i = interpolation(i, 2, False)
+            elif text.startswith('@"', i):
+                i = literal(i + 1, verbatim=True)
+            elif text[i] == '"':
+                i = literal(i)
+            elif text[i] == "'":
+                i = literal(i, char=True)
+            else:
+                ch = text[i]
+                if hole and ch == '}' and braces == 0:
+                    return i + 1
+                if hole and ch == ':' and braces == 0 and parens == 0 and brackets == 0:
+                    if (i > 0 and text[i - 1] == ':') or (i + 1 < n and text[i + 1] == ':'):
+                        pass
+                    elif ternaries:
+                        ternaries -= 1
+                    else:
+                        return format_tail(i + 1)
+                if hole and ch == '?' and braces == 0 and parens == 0 and brackets == 0:
+                    previous = text[i - 1] if i > 0 else ''
+                    following = text[i + 1] if i + 1 < n else ''
+                    if previous != '?' and following not in ('?', '.', '['):
+                        ternaries += 1
+                if ch == '{': braces += 1
+                elif ch == '}': braces -= 1
+                elif ch == '(': parens += 1
+                elif ch == ')': parens -= 1
+                elif ch == '[': brackets += 1
+                elif ch == ']': brackets -= 1
+                out[i] = ch
+                i += 1
+        return n
+
+    code(0)
+    return ''.join(out)
+
+
 def _match_brace(text, open_at):
     depth = 1
     pos = open_at + 1

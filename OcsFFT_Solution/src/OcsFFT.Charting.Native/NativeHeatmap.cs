@@ -31,7 +31,8 @@ namespace Enf.OcsFFT.Charting.Native
     /// acquisition or frequency calibration is performed here.</summary>
     public sealed class NativeHeatmap
     {
-        public const int MaxColumns = 128, MaxRows = 64;
+        public const int MaxColumns = 128;
+        public const int MaxRows = 64;
         private readonly double[] _times, _frequencies;
         private readonly double[,] _levels;
         public int Columns { get { return _times.Length - 1; } }

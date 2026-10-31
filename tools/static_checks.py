@@ -1517,18 +1517,52 @@ def _r162a_shadowed(code, identifier):
         or re.search(r"(?<![\w.])" + ident + r"\s*=>", code))
 
 
-def _r162a_framework_math(code, dot_pos, name, project_math_type):
-    # Only these two actual framework methods are exempt; not every property
-    # named Floor or Ceiling. The receiver must be unambiguous in this file.
-    if name not in {"Floor", "Ceiling"} or project_math_type:
+def _r162a_partial_regions(code):
+    """Conservative namespace/type owners for cross-file partial shadows.
+
+    This catches same-owner shadows, including nested types, but is not C#
+    name resolution. Scanning whole partial bodies can flag an unrelated
+    local in the same type; that is safer than a false framework exemption.
+    """
+    import cs_member_model
+    namespaces = []
+    for match in re.finditer(r"\bnamespace\s+([A-Za-z_]\w*(?:\s*\.\s*[A-Za-z_]\w*)*)\s*\{", code):
+        start = match.end() - 1
+        namespaces.append((start, cs_member_model._match_brace(code, start),
+                           re.sub(r"\s+", "", match.group(1))))
+    types = []
+    for match in cs_member_model.TYPE_DECL.finditer(code):
+        start = code.rindex("{", match.start(), match.end())
+        end = cs_member_model._match_brace(code, start)
+        separator = max(code.rfind(";", 0, match.start()), code.rfind("{", 0, match.start()),
+                        code.rfind("}", 0, match.start()))
+        partial = bool(re.search(r"\bpartial\b", code[separator + 1:match.start()]))
+        types.append((start, end, match.group(2), partial))
+    regions = []
+    for start, end, name, partial in types:
+        if not partial:
+            continue
+        namespace = tuple(part for a, b, n in namespaces if a < start < b for part in n.split("."))
+        owners = tuple(n for a, b, n, _p in types if a < start < b) + (name,)
+        body = code[start + 1:end]
+        shadows = {identifier for identifier in ("Math", "System") if _r162a_shadowed(body, identifier)}
+        regions.append((start, end, (namespace, owners), shadows))
+    return regions
+
+
+def _r162a_framework_math(code, dot_pos, name, project_math_type, partial_shadows):
+    # Only actual framework Floor/Ceiling are exempt. Fully qualified global
+    # access bypasses local/partial shadows; ambiguous simple names do not.
+    if name not in {"Floor", "Ceiling"}:
         return False
     prefix = code[:dot_pos]
     if re.search(r"(?<![\w.@:])global\s*::\s*System\s*\.\s*Math\s*$", prefix):
         return True
     if re.search(r"(?<![\w.@:])System\s*\.\s*Math\s*$", prefix):
-        return not _r162a_shadowed(code, "System")
+        return "System" not in partial_shadows and not _r162a_shadowed(code, "System")
     if re.search(r"(?<![\w.@:])Math\s*$", prefix):
-        return (bool(re.search(r"\busing\s+System\s*;", code))
+        return (not project_math_type and not partial_shadows
+                and bool(re.search(r"\busing\s+System\s*;", code))
                 and not _r162a_shadowed(code, "Math")
                 and not _r162a_shadowed(code, "System"))
     return False
@@ -1559,18 +1593,27 @@ def check_properties_not_invoked():
     project_math_type = False
     for path in iter_files("OcsFFT_Solution", {".cs"}):
         text = read_text(path).decode("utf-8-sig", errors="replace")
-        code = cs_member_model.mask(text)
-        cs_files.append((path, text, code))
-        prop_names |= set(PROPERTY_DECL_RE.findall(text))
-        method_names |= set(METHOD_DECL_RE.findall(text))
+        code = cs_member_model.mask_interpolation_expressions(text)
+        regions = _r162a_partial_regions(code)
+        cs_files.append((path, text, code, regions))
+        prop_names |= set(PROPERTY_DECL_RE.findall(code))
+        method_names |= set(METHOD_DECL_RE.findall(code))
         project_math_type |= bool(re.search(r"\b(?:class|struct|interface|enum|delegate)\s+@?Math\b", code))
+    partial_shadows = {}
+    for _path, _text, _code, regions in cs_files:
+        for _start, _end, key, shadows in regions:
+            partial_shadows.setdefault(key, set()).update(shadows)
     guarded = prop_names - method_names - BCL_METHOD_NAMES
     problems = []
-    for path, text, code in cs_files:
+    for path, text, code, regions in cs_files:
         rel = os.path.relpath(path, ROOT)
         for name in sorted(guarded):
             for m in re.finditer(r"\." + re.escape(name) + r"\s*\(", code):
-                if _r162a_framework_math(code, m.start(), name, project_math_type):
+                shadows = set()
+                for start, end, key, _own_shadows in regions:
+                    if start < m.start() < end:
+                        shadows.update(partial_shadows.get(key, set()))
+                if _r162a_framework_math(code, m.start(), name, project_math_type, shadows):
                     continue
                 line = text.count("\n", 0, m.start()) + 1
                 problems.append("%s:%d: '%s' is a property (never a method) "
@@ -45135,7 +45178,7 @@ def check_native_chart_lab_guards():
         result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.TimeoutExpired) as ex:
         return ["native chart lab static mutants could not run: %s" % ex]
-    if result.returncode != 0 or "NATIVE CHART STATIC GUARDS: 233/233 caught; 0 invalid." not in result.stdout:
+    if result.returncode != 0 or "NATIVE CHART STATIC GUARDS: 235/235 caught; 0 invalid." not in result.stdout:
         return ["native chart lab static mutants failed: " + (result.stdout + result.stderr)[-2000:]]
     return []
 
@@ -45149,7 +45192,7 @@ def check_r162a_math_receiver_fixtures():
         result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.TimeoutExpired) as ex:
         return ["R162a receiver fixtures could not run: %s" % ex]
-    if result.returncode != 0 or "R162A MATH RECEIVER GUARDS: 25/25 passed" not in result.stdout:
+    if result.returncode != 0 or "R162A MATH RECEIVER GUARDS: 54/54 passed" not in result.stdout:
         return ["R162a receiver fixtures failed: " + (result.stdout + result.stderr)[-2000:]]
     return []
 
