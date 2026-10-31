@@ -21,6 +21,8 @@ namespace Enf.OcsFFT.App.Views
         private bool _persistenceRunning;
         private double _persistenceHalfLife = 1.0;
         private readonly WrapPanel _persistenceControls;
+        private readonly WrapPanel _editorControls;
+        private readonly Button _editorDraw;
         private readonly Button _persistenceRun, _persistenceDecay, _persistenceClear, _persistenceOverlay;
         private readonly TextBlock _state;
         private readonly TextBlock _pointerState;
@@ -256,6 +258,12 @@ namespace Enf.OcsFFT.App.Views
             _persistenceControls.Children.Add(_persistenceClear);
             _persistenceControls.Children.Add(_persistenceOverlay);
             legendRow.Children.Add(_persistenceControls);
+            _editorControls = new WrapPanel { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 0, 4) };
+            _editorDraw = Button("Editor: NAV");
+            _editorDraw.ToolTip = "NAV: left drag pans. DRAW: left drag edits the synthetic table; release inside to apply, leaving the plot cancels. Right drag zooms in both modes.";
+            _editorDraw.Click += delegate { _chart.ToggleEditorDraw(); };
+            _editorControls.Children.Add(_editorDraw);
+            legendRow.Children.Add(_editorControls);
             var legendKeys = new WrapPanel();
             _legendFirst = new TextBlock { FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 10, 0) };
             _legendSecond = new TextBlock { FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 10, 0) };
@@ -525,6 +533,9 @@ namespace Enf.OcsFFT.App.Views
         private void UpdateDisplayControls()
         {
             bool activePersistence = _chart.IsPersistence;
+            _editorControls.Visibility = _chart.IsEditor ? Visibility.Visible : Visibility.Collapsed;
+            _editorDraw.IsEnabled = _chart.IsEditor && (_chart.VisibleMask & 1) != 0;
+            _editorDraw.Content = "Editor: " + (_chart.EditorDrawEnabled ? "DRAW" : "NAV");
             _persistenceControls.Visibility = activePersistence ? Visibility.Visible : Visibility.Collapsed;
             bool canControl = CanControlPersistence();
             _persistenceRun.IsEnabled = _persistenceDecay.IsEnabled = _persistenceClear.IsEnabled = canControl;
@@ -558,6 +569,8 @@ namespace Enf.OcsFFT.App.Views
         {
             if (!_chart.IsPersistence && _persistenceHistory != null) StopPersistence();
             UpdateDisplayControls();
+            if (_chart.IsEditor)
+                _legend.Text = "Synthetic table only; not acquisition or measurement. NAV: left drag moves. DRAW: left drag edits; release inside to apply, leaving cancels. Gap/seam crossings are refused; right drag zooms.";
             if (_chart.IsPersistence)
             {
                 _sampleCount = _chart.PersistenceSampleCount;

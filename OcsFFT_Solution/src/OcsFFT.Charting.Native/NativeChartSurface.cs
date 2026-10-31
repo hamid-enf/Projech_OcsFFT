@@ -15,6 +15,11 @@ namespace Enf.OcsFFT.Charting.Native
         private NativeChartDocument _document;
         private NativeEditorSnapshot _editor;
         private int _selectedEditorIndex = -1;
+        private bool _editorDrawEnabled, _editorStrokeStarted;
+        private int _editorAnchorIndex;
+        private double _editorAnchorValue;
+        private NativeEditorSnapshot _editorDraft;
+        private List<NativeSegment> _editorDraftGeometry;
         private NativePersistenceHistory _persistence;
         private NativePersistenceMap _persistenceMap;
         private NativePersistenceOverlay _persistenceOverlay;
@@ -109,6 +114,7 @@ namespace Enf.OcsFFT.Charting.Native
         private static readonly Pen AnnotationPen = DashedPen(0xF1, 0xD3, 0x7A);
         private static readonly Pen PointerPen = PenOf(0x99, 0xA9, 0xBB, 1.0);
         private static readonly Pen SelectedXyPen = PenOf(0xFF, 0xE4, 0x87, 2.0);
+        private static readonly Pen EditorPreviewPen = PenOf(0xFF, 0xD7, 0x6A, 2.0);
         private static readonly Pen SelectedPersistencePen = PenOf(0xFF, 0xDE, 0x72, 1.5);
         private static readonly Pen CursorAPen = DashedPen(0xF3, 0xBD, 0x62);
         private static readonly Pen CursorBPen = DashedPen(0x6E, 0xE1, 0xF1);
@@ -120,6 +126,9 @@ namespace Enf.OcsFFT.Charting.Native
         public NativeViewport Viewport { get { return _view; } }
         private bool HasData { get { return _document != null || _dense != null || _xy != null || _persistence != null; } }
         public bool IsEditor { get { return _editor != null; } }
+        public bool EditorDrawEnabled { get { return IsEditor && _editorDrawEnabled; } }
+        public bool EditorPreviewVisible { get { return _editorDraftGeometry != null; } }
+        public NativeEditorSnapshot EditorSnapshot { get { return _editor; } }
         public bool IsPersistence { get { return _persistence != null; } }
         public int PersistenceFrameCount { get { return _persistence == null ? 0 : _persistence.Count; } }
         public long PersistenceEvicted { get { return _persistence == null ? 0 : _persistence.Evicted; } }
@@ -186,8 +195,8 @@ namespace Enf.OcsFFT.Charting.Native
         public NativeLaneWindow LaneWindow { get { return _laneWindow; } }
         public bool TimeCursorsVisible { get { return _timeCursorsVisible; } }
         public bool ValueCursorsVisible { get { return _valueCursorsVisible; } }
-        public bool CanShowTimeCursors { get { return HasData && !IsXy; } }
-        public bool CanShowValueCursors { get { return HasData && !IsXy && Layout == NativeChartLayout.AnalogOverlay; } }
+        public bool CanShowTimeCursors { get { return HasData && !IsXy && !EditorDrawEnabled; } }
+        public bool CanShowValueCursors { get { return HasData && !IsXy && !EditorDrawEnabled && Layout == NativeChartLayout.AnalogOverlay; } }
         public bool CanSnapEdges { get { return _document != null && _document.Layout == NativeChartLayout.DigitalLanes; } }
         public bool EdgeSnapEnabled { get { return _edgeSnap; } }
         public double CursorA { get { return _cursorA; } }
@@ -359,7 +368,16 @@ namespace Enf.OcsFFT.Charting.Native
             _dragging = false;
             _activeCursor = CursorTarget.None;
             _snapSeries = -1;
+            DiscardEditorPreview();
             if (IsMouseCaptured) ReleaseMouseCapture();
+        }
+
+        private bool DiscardEditorPreview()
+        {
+            bool hadPreview = _editorDraft != null || _editorDraftGeometry != null;
+            _editorStrokeStarted = false; _editorDraft = null; _editorDraftGeometry = null;
+            if (hadPreview) InvalidateVisual();
+            return hadPreview;
         }
 
         private bool CancelInputForNewRecord()
@@ -368,7 +386,7 @@ namespace Enf.OcsFFT.Charting.Native
             bool hadPointer = _hasPointer;
             _hasPointer = false; // a new record can change the plot's label gutter
             _selectedXyIndex = -1; // selections never cross snapshots
-            _editor = null; _selectedEditorIndex = -1;
+            _editor = null; _selectedEditorIndex = -1; _editorDrawEnabled = false;
             _xyDensityEnabled = false; _xyDensity = null;
             _xyFrames = null; _xyFrameGeometry = null; _xyTrailEnabled = false;
             _xyEqualScale = false;
@@ -414,10 +432,23 @@ namespace Enf.OcsFFT.Charting.Native
             _laneWindow = nextWindow;
             _snapInfo = "";
             _visibleMask = mask;
-            if (_editor != null && (mask & 1) == 0) _selectedEditorIndex = -1;
+            if (_editor != null && (mask & 1) == 0) { _selectedEditorIndex = -1; _editorDrawEnabled = false; }
             _navigationMessage = "Visible series updated.";
             PublishView(_view, next, points);
             return true;
+        }
+
+        /// <summary>DRAW is opt-in and applies only to this synthetic table.
+        /// Cursor handles are hidden so a left stroke cannot move a cursor.</summary>
+        public void ToggleEditorDraw()
+        {
+            if (!IsEditor || (_visibleMask & 1) == 0) return;
+            CancelGesture();
+            _editorDrawEnabled = !_editorDrawEnabled;
+            if (_editorDrawEnabled) { _timeCursorsVisible = false; _valueCursorsVisible = false; _edgeSnap = false; }
+            _navigationMessage = _editorDrawEnabled ? "DRAW: left drag edits the synthetic table."
+                : "NAV: left drag moves the view.";
+            InvalidateVisual(); NotifyViewportChanged();
         }
 
         public void Fit()
@@ -618,10 +649,10 @@ namespace Enf.OcsFFT.Charting.Native
         }
 
         // Explicit buttons do not depend on wheel, pointer hit-testing or capture.
-        public bool ZoomIn() { return ZoomAt(0.5, 0.5); }
-        public bool ZoomOut() { return ZoomAt(0.5, 2.0); }
-        public bool PanLeft() { return HasData && PanBy(-_view.XSpan * 0.25); }
-        public bool PanRight() { return HasData && PanBy(_view.XSpan * 0.25); }
+        public bool ZoomIn() { if (EditorDrawEnabled) CancelGesture(); return ZoomAt(0.5, 0.5); }
+        public bool ZoomOut() { if (EditorDrawEnabled) CancelGesture(); return ZoomAt(0.5, 2.0); }
+        public bool PanLeft() { if (EditorDrawEnabled) CancelGesture(); return HasData && PanBy(-_view.XSpan * 0.25); }
+        public bool PanRight() { if (EditorDrawEnabled) CancelGesture(); return HasData && PanBy(_view.XSpan * 0.25); }
 
         /// <summary>Pointer position in viewport coordinates, NOT a sampled or
         /// interpolated trace value and NOT a measurement.</summary>
@@ -959,6 +990,7 @@ namespace Enf.OcsFFT.Charting.Native
                 // radius cannot bleed across a conservatively masked column.
                 DrawPersistenceGapBands(dc, plot, _persistenceMap);
             }
+            if (_editorDraftGeometry != null) DrawEditorPreview(dc, plot);
             DrawAnnotationLines(dc, plot, lanes);
             DrawCursors(dc, plot);
             DrawSelectedXySample(dc, plot);
@@ -1158,6 +1190,14 @@ namespace Enf.OcsFFT.Charting.Native
                 || x < _view.XMin || x > _view.XMax || y < _view.YMin || y > _view.YMax) return;
             dc.DrawEllipse(null, SelectedXyPen, new Point(plot.Left + (x - _view.XMin) / _view.XSpan * plot.Width,
                 plot.Bottom - (y - _view.YMin) / _view.YSpan * plot.Height), 5.0, 5.0);
+        }
+
+        private void DrawEditorPreview(DrawingContext dc, Rect plot)
+        {
+            foreach (NativeSegment segment in _editorDraftGeometry)
+                dc.DrawLine(EditorPreviewPen,
+                    new Point(plot.Left + segment.X0 * plot.Width, plot.Bottom - segment.Y0 * plot.Height),
+                    new Point(plot.Left + segment.X1 * plot.Width, plot.Bottom - segment.Y1 * plot.Height));
         }
 
         private void DrawSelectedEditorSample(DrawingContext dc, Rect plot)
@@ -1520,7 +1560,7 @@ namespace Enf.OcsFFT.Charting.Native
             Rect plot = PlotRect();
             Point pos = e.GetPosition(this);
             if (!HasData || _pressPending || plot.IsEmpty || !plot.Contains(pos)) return;
-            CursorTarget cursor = zoom ? CursorTarget.None : HitCursor(pos, plot);
+            CursorTarget cursor = zoom || EditorDrawEnabled ? CursorTarget.None : HitCursor(pos, plot);
             if (!zoom && cursor == CursorTarget.None && e.ClickCount == 2)
             {
                 Fit();
@@ -1563,13 +1603,30 @@ namespace Enf.OcsFFT.Charting.Native
             UpdatePointer(pos, PlotRect());
             if (!_pressPending) return;
             bool pressed = _zoomDrag ? e.RightButton == MouseButtonState.Pressed : e.LeftButton == MouseButtonState.Pressed;
-            if (!pressed) { CancelGesture(); return; }
+            if (!pressed)
+            {
+                bool hadDraft = _editorDraft != null;
+                CancelGesture();
+                if (hadDraft) RefuseNavigation("Draw canceled: button released without a matching event.");
+                return;
+            }
             double dx = pos.X - _pressX, dy = pos.Y - _pressY;
             if (!NativeTrace.IsFinite(dx) || !NativeTrace.IsFinite(dy)) return;
             if (!_dragging && (Math.Abs(dx) > DragThreshold || Math.Abs(dy) > DragThreshold)) _dragging = true;
             if (_dragging && _activeCursor != CursorTarget.None)
             {
                 MoveCursor(pos);
+                e.Handled = true;
+                return;
+            }
+            if (_dragging && !_zoomDrag && EditorDrawEnabled)
+            {
+                if (!_pressPlot.Contains(pos))
+                {
+                    CancelGesture();
+                    RefuseNavigation("Draw canceled: pointer left the plot.");
+                }
+                else UpdateEditorStroke(pos);
                 e.Handled = true;
                 return;
             }
@@ -1626,6 +1683,59 @@ namespace Enf.OcsFFT.Charting.Native
             e.Handled = true;
         }
 
+        private bool TryEditorPoint(Point pos, out int index, out double value)
+        {
+            index = -1; value = double.NaN;
+            if (_editor == null || _pressPlot.IsEmpty || !_pressPlot.Contains(pos)) return false;
+            double time = _pressView.XMin + (pos.X - _pressPlot.Left) / _pressPlot.Width * _pressView.XSpan;
+            double y = _pressView.YMin + (_pressPlot.Bottom - pos.Y) / _pressPlot.Height * _pressView.YSpan;
+            if (!NativeTrace.IsFinite(y) || y < NativeEditorSnapshot.MinValue || y > NativeEditorSnapshot.MaxValue
+                || !_editor.TryNearest(time, 12.0 * _pressView.XSpan / _pressPlot.Width, out index)) return false;
+            value = y;
+            return true;
+        }
+
+        private void UpdateEditorStroke(Point pos)
+        {
+            if (!_editorStrokeStarted)
+            {
+                int start; double value;
+                if (!TryEditorPoint(new Point(_pressX, _pressY), out start, out value))
+                { RefuseNavigation("Draw blocked: start must be a finite table sample within [-1, 1]."); return; }
+                _editorStrokeStarted = true; _editorDraft = _editor;
+                _editorAnchorIndex = start; _editorAnchorValue = value; _selectedEditorIndex = -1;
+            }
+            int index; double nextValue; NativeEditorSnapshot draft;
+            if (!TryEditorPoint(pos, out index, out nextValue)
+                || !_editorDraft.TryPaintSegment(_editorAnchorIndex, _editorAnchorValue, index, nextValue, out draft))
+            { RefuseNavigation("Draw blocked by gap, seam or range; previous preview kept."); return; }
+            List<NativeSegment> geometry;
+            try { geometry = NativeProjection.Build(draft.Trace, _view); }
+            catch (ArgumentException) { RefuseNavigation("Draw exceeds safe projection precision; previous preview kept."); return; }
+            _editorDraft = draft; _editorDraftGeometry = geometry;
+            _editorAnchorIndex = index; _editorAnchorValue = nextValue;
+            _navigationMessage = "DRAW preview: release inside plot to apply; leaving cancels.";
+            InvalidateVisual(); NotifyViewportChanged();
+        }
+
+        private bool PublishEditorSnapshot(NativeEditorSnapshot next, string message)
+        {
+            NativeChartDocument document;
+            NativeProjectionSet geometry;
+            NativeSamplePoint[][] points;
+            try
+            {
+                document = new NativeChartDocument(NativeChartLayout.AnalogOverlay,
+                    new[] { new NativeChartSeries("EDIT", next.Trace) }, _fit.YMin, _fit.YMax);
+                geometry = NativeDocumentProjection.Build(document, _view, _visibleMask);
+                points = BuildPointLayers(document, _view, _visibleMask, _analogMode);
+            }
+            catch (ArgumentException) { return RefuseNavigation("Draw exceeds safe projection precision; previous table kept."); }
+            _document = document; _editor = next; _navigationMessage = message;
+            PublishView(_view, geometry, points);
+            return true;
+        }
+
         private void FinishGesture(MouseButtonEventArgs e, bool zoom)
         {
             if (!_pressPending || _zoomDrag != zoom) return;
@@ -1635,8 +1745,14 @@ namespace Enf.OcsFFT.Charting.Native
             bool select = click && IsXy;
             bool selectPersistence = click && IsPersistence;
             bool selectEditor = click && IsEditor;
+            bool finishDraw = !zoom && _dragging && EditorDrawEnabled;
+            bool outside = finishDraw && !_pressPlot.Contains(pos);
+            NativeEditorSnapshot draft = finishDraw && !outside ? _editorDraft : null;
             CancelGesture();
-            if (select) SelectXySample(pos);
+            if (draft != null && !ReferenceEquals(draft, _editor))
+                PublishEditorSnapshot(draft, "Synthetic stroke applied.");
+            else if (finishDraw) RefuseNavigation(outside ? "Draw canceled: release outside plot." : "Draw made no change.");
+            else if (select) SelectXySample(pos);
             else if (selectPersistence) SelectPersistenceCell(pos);
             else if (selectEditor) SelectEditorSample(pos);
             e.Handled = true;
@@ -1657,13 +1773,20 @@ namespace Enf.OcsFFT.Charting.Native
         protected override void OnMouseLeave(MouseEventArgs e)
         {
             base.OnMouseLeave(e);
+            if (_pressPending && !_zoomDrag && EditorDrawEnabled)
+            {
+                CancelGesture();
+                RefuseNavigation("Draw canceled: pointer left the chart.");
+            }
             ClearPointer();
         }
 
         protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)
         {
             base.OnRenderSizeChanged(sizeInfo);
+            bool canceledEditor = _editorDraft != null;
             CancelGesture();
+            if (canceledEditor) RefuseNavigation("Draw canceled: plot resized.");
             ClearPointer(); // a cached plot-relative point is no longer a current cursor position
             if (XyEqualScale) NotifyViewportChanged(); // report a temporarily too-small letterbox
             if (_dense != null && _denseGeometry != null)
@@ -1698,7 +1821,9 @@ namespace Enf.OcsFFT.Charting.Native
             _dragging = false;
             _activeCursor = CursorTarget.None;
             _snapSeries = -1;
+            bool canceled = DiscardEditorPreview();
             base.OnLostMouseCapture(e);
+            if (canceled) RefuseNavigation("Draw canceled: mouse capture lost.");
         }
 
         private static Brush BrushOf(byte r, byte g, byte b)

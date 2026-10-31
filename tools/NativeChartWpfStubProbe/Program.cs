@@ -409,6 +409,7 @@ internal static partial class Program
         PersistenceSelectionUiTests();
         PersistenceOverlayUiTests();
         EditorUiTests();
+        EditorDrawUiTests();
         surface.ActualWidth = 40; surface.ActualHeight = 30;
         ctx = new DrawingContext(); surface.FakeRender(ctx);
         Check(ctx.Rectangles == 1 && ctx.CyanLines == 0, "too-small plot safely skips geometry");
