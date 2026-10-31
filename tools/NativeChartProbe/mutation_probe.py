@@ -30,6 +30,17 @@ MODEL = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'Nati
          NATIVE / 'NativeDenseAnalog.cs', NATIVE / 'NativeDenseProjection.cs']
 COMMON = MODEL + [APP / 'ChartLabSamples.cs', APP / 'ChartLabAnalysis.cs', APP / 'ChartLabProtocol.cs'] + CORE_FFT + CORE_PROTOCOL
 CASES = [
+    ('protocol 365 text left aligned', True, NATIVE / 'NativeChartSurface.cs',
+     'x0 + (x1 - x0 - text.Width) * 0.5,', 'x0 + 3,'),
+    ('protocol 365 text top aligned', True, NATIVE / 'NativeChartSurface.cs',
+     'y + (bandHeight - text.Height) * 0.5));', 'y));'),
+    ('protocol 365 top band border missing', True, NATIVE / 'NativeChartSurface.cs',
+     'dc.DrawLine(bandPen, new Point(x0, y), new Point(x1, y));', ''),
+    ('protocol 365 bottom band border missing', True, NATIVE / 'NativeChartSurface.cs',
+     'dc.DrawLine(bandPen, new Point(x0, y + bandHeight), new Point(x1, y + bandHeight));', ''),
+    ('protocol 365 border is solid', True, NATIVE / 'NativeChartSurface.cs',
+     'ProtocolEncoderBandPen = DashedPen(0x3E, 0xB8, 0xC4);',
+     'ProtocolEncoderBandPen = PenOf(0x3E, 0xB8, 0xC4, 1.0);'),
     ('mesh 364 fixture uses Rect', False, APP / 'ChartLabAnalysis.cs',
      'SpectrumSampleRate, WindowKind.Hann, StftSize, StftHop);\n            return StftMeshSnapshot(result, -110, 0);',
      'SpectrumSampleRate, WindowKind.Rect, StftSize, StftHop);\n            return StftMeshSnapshot(result, -110, 0);'),

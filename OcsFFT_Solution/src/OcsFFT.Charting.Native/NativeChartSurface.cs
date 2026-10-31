@@ -126,6 +126,10 @@ namespace Enf.OcsFFT.Charting.Native
         private static readonly Pen AnnotationPen = DashedPen(0xF1, 0xD3, 0x7A);
         private static readonly Pen ProtocolEncoderPen = PenOf(0x62, 0xDD, 0xE8, 1.0);
         private static readonly Pen ProtocolDecoderPen = PenOf(0xDF, 0xA6, 0xEB, 1.0);
+        // Dashed horizontal outlines give every label strip its own readable
+        // bounds; distinct colours retain encoder/decoder provenance.
+        private static readonly Pen ProtocolEncoderBandPen = DashedPen(0x3E, 0xB8, 0xC4);
+        private static readonly Pen ProtocolDecoderBandPen = DashedPen(0xB9, 0x76, 0xCA);
         private static readonly Pen ProtocolMarkerPen = DashedPen(0xF8, 0xD2, 0x75);
         private static readonly Brush ProtocolEncoderFill = BrushOf(0x1B, 0x43, 0x4C);
         private static readonly Brush ProtocolDecoderFill = BrushOf(0x42, 0x2D, 0x50);
@@ -1233,7 +1237,8 @@ namespace Enf.OcsFFT.Charting.Native
                 double start = Math.Max(_view.XMin, item.Start), end = Math.Min(_view.XMax, item.End);
                 double x0 = plot.Left + (start - _view.XMin) / _view.XSpan * plot.Width;
                 double x1 = plot.Left + (end - _view.XMin) / _view.XSpan * plot.Width;
-                double bandHeight = Math.Min(18.0, rowHeight * 0.18);
+                // Keep frame/cycle/bit strips distinct even in compact lanes.
+                double bandHeight = Math.Min(18.0, rowHeight * 0.12);
                 double y = top + rowHeight * (item.Shape == NativeProtocolShape.Frame ? 0.14
                     : (item.Shape == NativeProtocolShape.Cycle ? 0.27 : 0.39));
                 if (!foreground)
@@ -1242,6 +1247,9 @@ namespace Enf.OcsFFT.Charting.Native
                     dc.DrawRectangle(fill, null, new Rect(x0, y, x1 - x0, bandHeight));
                     continue;
                 }
+                Pen bandPen = item.Source == NativeProtocolSource.Encoder ? ProtocolEncoderBandPen : ProtocolDecoderBandPen;
+                dc.DrawLine(bandPen, new Point(x0, y), new Point(x1, y));
+                dc.DrawLine(bandPen, new Point(x0, y + bandHeight), new Point(x1, y + bandHeight));
                 double edgeTop = item.Shape == NativeProtocolShape.Bit ? top : y;
                 double edgeBottom = item.Shape == NativeProtocolShape.Bit ? top + rowHeight : y + bandHeight;
                 if (item.Start >= _view.XMin && item.Start <= _view.XMax)
@@ -1250,7 +1258,8 @@ namespace Enf.OcsFFT.Charting.Native
                     dc.DrawLine(pen, new Point(x1, edgeTop), new Point(x1, edgeBottom));
                 FormattedText text = Label(item.Label, VisualTreeHelper.GetDpi(this).PixelsPerDip, pen.Brush);
                 if (bandHeight >= text.Height && x1 - x0 >= text.Width + 6)
-                    dc.DrawText(text, new Point(x0 + 3, y));
+                    dc.DrawText(text, new Point(x0 + (x1 - x0 - text.Width) * 0.5,
+                        y + (bandHeight - text.Height) * 0.5));
             }
         }
 

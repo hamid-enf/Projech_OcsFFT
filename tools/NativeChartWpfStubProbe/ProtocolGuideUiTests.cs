@@ -43,6 +43,30 @@ internal static partial class Program
         foreach (double v in db) if (!decLines.Exists(l => Near(l.Start.X, plot.Left + plot.Width * v) && Near(l.End.X, l.Start.X))) exact = false;
         Check(exact && marks.Exists(l => Near(l.Start.X, plot.Left + plot.Width * .17))
             && marks.Exists(l => Near(l.Start.X, plot.Left + plot.Width * .76)), "drawn bit and marker positions are supplied nonuniform timestamps");
+        // Frame and bit labels are centered within their own visible bands;
+        // the dashed upper/lower borders distinguish the text strip from the trace.
+        var frame = ctx.RectangleRecords.Find(r => r.Color.R == 0x1B && r.Color.G == 0x43
+            && Near(r.Rect.Left, plot.Left + plot.Width * .08) && Near(r.Rect.Right, plot.Left + plot.Width * .38));
+        var bit = ctx.RectangleRecords.Find(r => r.Color.R == 0x1B && r.Color.G == 0x43
+            && Near(r.Rect.Left, plot.Left + plot.Width * .08) && Near(r.Rect.Right, plot.Left + plot.Width * .17));
+        var frameLabel = ctx.TextRecords.Find(r => r.Text == "ENC G1 0x5");
+        var bitLabel = ctx.TextRecords.Find(r => r.Text == "G1 b0=1");
+        Check(frame != null && bit != null && frameLabel != null && bitLabel != null
+            && Near(frameLabel.Point.X + frameLabel.Width / 2, (frame.Rect.Left + frame.Rect.Right) / 2)
+            && Near(frameLabel.Point.Y + frameLabel.Height / 2, (frame.Rect.Top + frame.Rect.Bottom) / 2)
+            && Near(bitLabel.Point.X + bitLabel.Width / 2, (bit.Rect.Left + bit.Rect.Right) / 2)
+            && Near(bitLabel.Point.Y + bitLabel.Height / 2, (bit.Rect.Top + bit.Rect.Bottom) / 2),
+            "protocol frame and bit texts are centered in their visible bands");
+        var encBorders = ProtocolLines(ctx, 0x3E, 0xB8);
+        var decBorders = ProtocolLines(ctx, 0xB9, 0x76);
+        Check(encBorders.Count == 8 && decBorders.Count == 8
+            && encBorders.TrueForAll(l => l.Dashed && Near(l.Start.Y, l.End.Y))
+            && decBorders.TrueForAll(l => l.Dashed && Near(l.Start.Y, l.End.Y))
+            && frame != null && encBorders.Exists(l => Near(l.Start.Y, frame.Rect.Top)
+                && Near(l.Start.X, frame.Rect.Left) && Near(l.End.X, frame.Rect.Right))
+            && encBorders.Exists(l => Near(l.Start.Y, frame.Rect.Bottom)
+                && Near(l.Start.X, frame.Rect.Left) && Near(l.End.X, frame.Rect.Right)),
+            "both edges of each known source band are dashed and bounded to its visible span");
         bool refused = false; var other = ChartLabSamples.ProtocolDemo();
         try { chart.SetProtocolGuides(ChartLabSamples.ProtocolDemoGuides(other)); } catch (ArgumentException) { refused = true; }
         Check(refused && chart.ProtocolGuideCount == 12 && chart.ProtocolMask == 3, "guides from a different snapshot are refused atomically");
