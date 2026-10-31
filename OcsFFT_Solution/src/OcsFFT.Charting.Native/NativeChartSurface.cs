@@ -16,6 +16,9 @@ namespace Enf.OcsFFT.Charting.Native
         private NativeDenseAnalog _dense;
         private NativeXyTrace _xy;
         private NativeXyGeometry _xyGeometry;
+        private NativeXyFrameSet _xyFrames;
+        private NativeXyFrameGeometry _xyFrameGeometry;
+        private bool _xyTrailEnabled;
         private NativeXyDensity _xyDensity;
         private bool _xyDensityEnabled;
         private int _selectedXyIndex = -1;
@@ -88,6 +91,11 @@ namespace Enf.OcsFFT.Charting.Native
         // not a time-integrated persistence buffer or a measured glow.
         private static readonly Pen[] PhosphorPalette = { PenOf(0x6E, 0xF4, 0x9A, 2.0), PenOf(0xC7, 0xEF, 0x74, 2.0),
             PenOf(0x73, 0xE5, 0xDE, 2.0), PenOf(0xEA, 0xC9, 0x70, 2.0) };
+        // Fixed-age strokes for explicit synthetic frames, not timed decay.
+        private static readonly Pen[][] XyTrailPalettes = {
+            new[] { PenOf(0x1C, 0x41, 0x50, 1.0), PenOf(0x26, 0x63, 0x76, 1.0), PenOf(0x32, 0x84, 0x9B, 1.0), PenOf(0x42, 0xAD, 0xC4, 1.0) },
+            new[] { PenOf(0x52, 0x30, 0x21, 1.0), PenOf(0x7B, 0x45, 0x2C, 1.0), PenOf(0xA6, 0x60, 0x37, 1.0), PenOf(0xCF, 0x7F, 0x48, 1.0) },
+            new[] { PenOf(0x1B, 0x48, 0x30, 1.0), PenOf(0x29, 0x6B, 0x44, 1.0), PenOf(0x3B, 0x91, 0x5A, 1.0), PenOf(0x50, 0xBE, 0x77, 1.0) } };
         private static readonly Pen AnnotationPen = DashedPen(0xF1, 0xD3, 0x7A);
         private static readonly Pen PointerPen = PenOf(0x99, 0xA9, 0xBB, 1.0);
         private static readonly Pen SelectedXyPen = PenOf(0xFF, 0xE4, 0x87, 2.0);
@@ -102,6 +110,10 @@ namespace Enf.OcsFFT.Charting.Native
         private bool HasData { get { return _document != null || _dense != null || _xy != null; } }
         public bool IsXy { get { return _xy != null; } }
         public bool IsXyDensity { get { return IsXy && _xyDensityEnabled; } }
+        public int XyFrameCount { get { return _xyFrames == null ? 0 : _xyFrames.Count; } }
+        public bool XyTrailEnabled { get { return IsXy && _xyTrailEnabled; } }
+        public bool XyTrailVisible { get { return XyTrailEnabled && !IsXyDensity && XyFrameCount > 1; } }
+        public bool CanToggleXyTrail { get { return IsXy && XyFrameCount > 1 && !IsXyDensity; } }
         public int XyDensityVisiblePairs { get { return _xyDensity == null ? 0 : _xyDensity.VisiblePairs; } }
         public int XyDensityOccupiedCells { get { return _xyDensity == null ? 0 : _xyDensity.OccupiedCells; } }
         public int XyDensityMaxCellCount { get { return _xyDensity == null ? 0 : _xyDensity.MaxCellCount; } }
@@ -239,13 +251,22 @@ namespace Enf.OcsFFT.Charting.Native
         public void SetXyTrace(NativeXyTrace trace, NativeViewport fit)
         {
             if (trace == null) throw new ArgumentNullException("trace");
+            SetXyFrames(new NativeXyFrameSet(new[] { trace }), fit);
+        }
+
+        /// <summary>Explicit snapshots, oldest first; fully project all frames
+        /// before replacing data, input state or visible geometry.</summary>
+        public void SetXyFrames(NativeXyFrameSet frames, NativeViewport fit)
+        {
+            if (frames == null) throw new ArgumentNullException("frames");
             if (!fit.IsValid) throw new ArgumentException("Invalid XY home viewport.", "fit");
-            NativeXyGeometry next = NativeXyProjection.Build(trace, fit);
+            NativeXyFrameGeometry next = NativeXyFrameGeometry.Build(frames, fit);
             bool hadPointer = CancelInputForNewRecord();
             _document = null; _geometry = null; _pointLayers = null;
             _dense = null; _denseGeometry = null; _densePoints = null;
             _annotations = new NativeAnnotationSet(new NativeAnnotation[0]);
-            _xy = trace; _fit = fit; _visibleMask = 1;
+            _xyFrames = frames; _xy = frames.FrameAt(frames.Count - 1); _fit = fit; _visibleMask = 1;
+            _xyTrailEnabled = frames.Count > 1;
             _laneWindow = default(NativeLaneWindow);
             _timeCursorsVisible = false; _valueCursorsVisible = false; _edgeSnap = false;
             ResetCursors(fit); _navigationMessage = "XY home view loaded.";
@@ -270,6 +291,7 @@ namespace Enf.OcsFFT.Charting.Native
             _hasPointer = false; // a new record can change the plot's label gutter
             _selectedXyIndex = -1; // selections never cross snapshots
             _xyDensityEnabled = false; _xyDensity = null;
+            _xyFrames = null; _xyFrameGeometry = null; _xyTrailEnabled = false;
             return hadPointer;
         }
 
@@ -417,6 +439,17 @@ namespace Enf.OcsFFT.Charting.Native
             CancelGesture();
             _xyDensityEnabled = !_xyDensityEnabled; _xyDensity = next;
             _navigationMessage = _xyDensityEnabled ? "XY density: visible sample counts." : "XY trace view.";
+            InvalidateVisual(); NotifyViewportChanged();
+        }
+
+        /// <summary>Show/hide older explicit frames; the latest sample set,
+        /// selection and data are unchanged. Density always uses the latest frame.</summary>
+        public void ToggleXyTrail()
+        {
+            if (!CanToggleXyTrail) return;
+            CancelGesture();
+            _xyTrailEnabled = !_xyTrailEnabled;
+            _navigationMessage = _xyTrailEnabled ? "Older XY frames shown." : "Older XY frames hidden.";
             InvalidateVisual(); NotifyViewportChanged();
         }
 
@@ -571,8 +604,8 @@ namespace Enf.OcsFFT.Charting.Native
             // digital lane window and geometry describing different ranges.
             if (_xy != null)
             {
-                NativeXyGeometry nextXy;
-                try { nextXy = NativeXyProjection.Build(_xy, view); }
+                NativeXyFrameGeometry nextXy;
+                try { nextXy = NativeXyFrameGeometry.Build(_xyFrames, view); }
                 catch (ArgumentException) { return RefuseNavigation("XY projection exceeds safe precision; previous view kept."); }
                 _navigationMessage = message;
                 PublishXyView(view, nextXy);
@@ -626,11 +659,12 @@ namespace Enf.OcsFFT.Charting.Native
             NotifyViewportChanged();
         }
 
-        private void PublishXyView(NativeViewport view, NativeXyGeometry next)
+        private void PublishXyView(NativeViewport view, NativeXyFrameGeometry next)
         {
-            NativeXyDensity density = _xyDensityEnabled ? NativeXyDensity.Build(next) : null;
+            NativeXyGeometry latest = next.FrameAt(next.Count - 1);
+            NativeXyDensity density = _xyDensityEnabled ? NativeXyDensity.Build(latest) : null;
             _view = view;
-            _xyGeometry = next; _xyDensity = density;
+            _xyFrameGeometry = next; _xyGeometry = latest; _xyDensity = density;
             InvalidateVisual();
             NotifyViewportChanged();
         }
@@ -702,7 +736,16 @@ namespace Enf.OcsFFT.Charting.Native
             if (_xyGeometry != null)
             {
                 if (_xyDensityEnabled) DrawXyDensity(dc, plot, _xyDensity);
-                else DrawXyData(dc, plot, _xyGeometry);
+                else
+                {
+                    if (XyTrailVisible)
+                    {
+                        int older = _xyFrameGeometry.Count - 1;
+                        for (int i = 0; i < older; i++)
+                            DrawXyData(dc, plot, _xyFrameGeometry.FrameAt(i), XyTrailPalettes[_paletteIndex][4 - older + i]);
+                    }
+                    DrawXyData(dc, plot, _xyGeometry);
+                }
             }
             else if (_denseGeometry != null) DrawDenseData(dc, plot, _denseGeometry);
             else
@@ -847,8 +890,10 @@ namespace Enf.OcsFFT.Charting.Native
         }
 
         private void DrawXyData(DrawingContext dc, Rect plot, NativeXyGeometry geometry)
+        { DrawXyData(dc, plot, geometry, SeriesPen(0, false)); }
+
+        private void DrawXyData(DrawingContext dc, Rect plot, NativeXyGeometry geometry, Pen pen)
         {
-            Pen pen = SeriesPen(0, false);
             if (_analogMode != NativeAnalogRenderMode.Points)
                 for (int i = 0; i < geometry.SegmentCount; i++)
                 {

@@ -20,6 +20,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly Button _edgeSnap;
         private readonly Button _displayToggle;
         private readonly Button _xyView;
+        private readonly Button _xyTrail;
         private readonly Button _axisSide;
         private readonly Button _gutterLabel;
         private readonly Button _analogMode;
@@ -85,6 +86,7 @@ namespace Enf.OcsFFT.App.Views
             var lanesGap = Button("16 lanes + gap");
             var dense = Button("Dense 64k TEST");
             var xy = Button("XY gaps TEST");
+            var xyTrailTest = Button("XY trail TEST");
             analog.Click += delegate { LoadAnalog(false); };
             analogGap.Click += delegate { LoadAnalog(true); };
             digital.Click += delegate { LoadDigital(false); };
@@ -94,6 +96,7 @@ namespace Enf.OcsFFT.App.Views
             lanesGap.Click += delegate { LoadLanes(true); };
             dense.Click += delegate { LoadDense(); };
             xy.Click += delegate { LoadXy(); };
+            xyTrailTest.Click += delegate { LoadXyTrail(); };
             dense.ToolTip = "64k synthetic samples; range buckets mask gap intervals. Zoom in for adjacent original samples.";
             datasets.Children.Add(analog);
             datasets.Children.Add(analogGap);
@@ -104,6 +107,7 @@ namespace Enf.OcsFFT.App.Views
             datasets.Children.Add(lanesGap);
             datasets.Children.Add(dense);
             datasets.Children.Add(xy);
+            datasets.Children.Add(xyTrailTest);
             Grid.SetRow(datasets, 1);
             root.Children.Add(datasets);
 
@@ -153,6 +157,10 @@ namespace Enf.OcsFFT.App.Views
             _xyView.ToolTip = "XY only: switch between the actual-pair trace and relative sample-count cells (not a measurement).";
             _xyView.Click += delegate { _chart.ToggleXyDensity(); };
             navigation.Children.Add(_xyView);
+            _xyTrail = Button("XY trail: OFF");
+            _xyTrail.ToolTip = "Show older explicitly supplied synthetic frames; fixed colors, not real-time decay or acquisition.";
+            _xyTrail.Click += delegate { _chart.ToggleXyTrail(); };
+            navigation.Children.Add(_xyTrail);
             _displayToggle = Button("Display options: SHOW");
             _displayToggle.ToolTip = "Show or hide chart-only display settings.";
             _displayToggle.Click += delegate
@@ -302,6 +310,19 @@ namespace Enf.OcsFFT.App.Views
             _chart.SetXyTrace(trace, fit);
         }
 
+        private void LoadXyTrail()
+        {
+            NativeXyFrameSet frames = ChartLabSamples.XyTrailFrames();
+            NativeViewport fit;
+            if (!NativeViewport.TryCreate(-1.1, 1.1, -1.1, 1.1, out fit)) throw new InvalidOperationException("Invalid XY fixture view.");
+            _sampleName = "XY TRAIL TEST: 5 synthetic frames; missing pairs 250–300 and seam at 750 in each";
+            _sampleCount = 0;
+            for (int i = 0; i < frames.Count; i++) _sampleCount += frames.FrameAt(i).Count;
+            SetLegend("● XY latest", Solid(0x57, 0xD5, 0xEC), "", null, XyTraceLegend);
+            ConfigureGroups(false, false);
+            _chart.SetXyFrames(frames, fit);
+        }
+
         private void SetLegend(string first, Brush firstBrush, string second, Brush secondBrush, string description)
         {
             _legendFirst.Text = first;
@@ -361,6 +382,8 @@ namespace Enf.OcsFFT.App.Views
             _annotations.IsEnabled = !_chart.IsXy;
             _xyView.IsEnabled = _chart.IsXy;
             _xyView.Content = "XY view: " + (_chart.IsXyDensity ? "DENSITY" : "TRACE");
+            _xyTrail.IsEnabled = _chart.CanToggleXyTrail;
+            _xyTrail.Content = "XY trail: " + (_chart.XyTrailEnabled ? "ON" : "OFF");
             _legendFirst.Foreground = _chart.SeriesBrush(0);
             if (_chart.SeriesCount > 1) _legendSecond.Foreground = _chart.SeriesBrush(1);
         }
@@ -376,6 +399,9 @@ namespace Enf.OcsFFT.App.Views
             if (_chart.IsXy) _legend.Text = _chart.IsXyDensity
                 ? "XY DENSITY: visible actual pairs per 48×32 cell; four colors relative to the maximum cell count. Not a measurement."
                 : XyTraceLegend;
+            if (_chart.IsXy && _chart.XyFrameCount > 1)
+                _legend.Text += _chart.IsXyDensity ? " Only the latest frame is counted; older frames are hidden."
+                    : " Older frames use fixed shades, not timed decay or a hardware stream; selection uses the latest frame.";
             if (_chart.Layout == NativeChartLayout.AnalogOverlay && _chart.SeriesCount == 2)
             {
                 _legendFirst.Text = (_chart.VisibleMask & 1) != 0 ? "● A" : "○ A (hidden)";
@@ -399,6 +425,10 @@ namespace Enf.OcsFFT.App.Views
             if (_chart.IsXyDensity) display = "DENSITY: " + _chart.XyDensityVisiblePairs.ToString(CultureInfo.InvariantCulture)
                 + " visible pairs · " + _chart.XyDensityOccupiedCells.ToString(CultureInfo.InvariantCulture)
                 + " occupied cells · max " + _chart.XyDensityMaxCellCount.ToString(CultureInfo.InvariantCulture) + " pairs/cell";
+            if (_chart.IsXy && _chart.XyFrameCount > 1)
+                display += _chart.IsXyDensity ? " · latest frame only; trail hidden"
+                    : (_chart.XyTrailVisible ? " · " + (_chart.XyFrameCount - 1).ToString(CultureInfo.InvariantCulture) + " older frames shown"
+                        : " · older frames hidden");
             if (_chart.DenseDetailUnavailable) display += " · detail unavailable: numeric safety";
             _state.Text = _sampleName + " · " + _sampleCount.ToString(CultureInfo.InvariantCulture) + " samples"
                 + " total\n" + (_chart.IsFullView ? "FULL VIEW" : "CUSTOM VIEW")

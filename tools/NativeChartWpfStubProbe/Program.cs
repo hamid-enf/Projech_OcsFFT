@@ -401,6 +401,7 @@ internal static partial class Program
         XyUiTests(all, surface, state, pointer);
         XySelectionUiTests(all, surface);
         XyDensityUiTests(all, surface, state);
+        XyTrailUiTests(all, surface, state);
         surface.ActualWidth = 40; surface.ActualHeight = 30;
         ctx = new DrawingContext(); surface.FakeRender(ctx);
         Check(ctx.Rectangles == 1 && ctx.CyanLines == 0, "too-small plot safely skips geometry");

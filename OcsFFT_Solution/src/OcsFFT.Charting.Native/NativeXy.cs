@@ -52,6 +52,40 @@ namespace Enf.OcsFFT.Charting.Native
         public NativeSamplePoint PointAt(int i) { return _points[i]; }
     }
 
+    /// <summary>Explicit, bounded caller-supplied snapshots, oldest to newest.
+    /// A frame set is not a stream, clock, synchronized capture or persistence measurement.</summary>
+    public sealed class NativeXyFrameSet
+    {
+        public const int MaxFrames = 5;
+        private readonly NativeXyTrace[] _frames;
+        public NativeXyFrameSet(NativeXyTrace[] frames)
+        {
+            if (frames == null) throw new ArgumentNullException("frames");
+            if (frames.Length < 1 || frames.Length > MaxFrames) throw new ArgumentException("XY frame count must be 1..5.", "frames");
+            _frames = (NativeXyTrace[])frames.Clone();
+            for (int i = 0; i < _frames.Length; i++)
+                if (_frames[i] == null) throw new ArgumentException("An XY frame cannot be null.", "frames");
+        }
+        public int Count { get { return _frames.Length; } }
+        public NativeXyTrace FrameAt(int index) { return _frames[index]; }
+    }
+
+    /// <summary>All frame geometry for a single viewport, published together.</summary>
+    public sealed class NativeXyFrameGeometry
+    {
+        private readonly NativeXyGeometry[] _frames;
+        internal NativeXyFrameGeometry(NativeXyGeometry[] frames) { _frames = frames; }
+        public int Count { get { return _frames.Length; } }
+        public NativeXyGeometry FrameAt(int index) { return _frames[index]; }
+        public static NativeXyFrameGeometry Build(NativeXyFrameSet set, NativeViewport view)
+        {
+            if (set == null) throw new ArgumentNullException("set");
+            var frames = new NativeXyGeometry[set.Count];
+            for (int i = 0; i < frames.Length; i++) frames[i] = NativeXyProjection.Build(set.FrameAt(i), view);
+            return new NativeXyFrameGeometry(frames);
+        }
+    }
+
     /// <summary>Fixed, bounded occupancy of visible original pairs. Counts
     /// describe samples per XY cell, not elapsed time, power or measurement.</summary>
     public sealed class NativeXyDensity

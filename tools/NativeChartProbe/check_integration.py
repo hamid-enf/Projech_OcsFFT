@@ -205,8 +205,14 @@ def check(overlay=None):
          and 'for (int i = 0; i < geometry.PointCount; i++)' in xy and 'int count = ++counts[row * Columns + column];' in xy
          and '_xyView.Click += delegate { _chart.ToggleXyDensity(); };' in lab
          and 'relative to the maximum cell count. Not a measurement.' in lab
-         and 'NativeXyDensity density = _xyDensityEnabled ? NativeXyDensity.Build(next) : null;' in surface,
+         and 'NativeXyDensity density = _xyDensityEnabled ? NativeXyDensity.Build(latest) : null;' in surface,
          'XY density must count bounded actual visible pairs, update with the view and disclose its relative scale')
+    want('public const int MaxFrames = 5;' in xy and '_frames = (NativeXyTrace[])frames.Clone();' in xy
+         and 'NativeXyFrameGeometry next = NativeXyFrameGeometry.Build(frames, fit);' in surface
+         and '_xy = frames.FrameAt(frames.Count - 1)' in surface and 'XyTrailVisible' in surface
+         and 'xyTrailTest.Click += delegate { LoadXyTrail(); };' in lab and '_xyTrail.Click += delegate { _chart.ToggleXyTrail(); };' in lab
+         and 'not timed decay or a hardware stream' in lab and 'Only the latest frame is counted' in lab,
+         'XY trail must remain bounded, copied, synthetic and latest-frame-only for selection and density')
     for name in ['NativeTrace.cs', 'NativeViewport.cs', 'NativeGestureMath.cs', 'NativeDigitalEdges.cs', 'NativeProjection.cs', 'NativeChartDocument.cs',
                  'NativeDocumentProjection.cs', 'NativeChartSurface.cs', 'NativeDenseAnalog.cs',
                  'NativeDenseProjection.cs', 'NativeAxisTicks.cs', 'NativeTimeTicks.cs', 'NativePoints.cs', 'NativeAnnotations.cs', 'NativeXy.cs']:

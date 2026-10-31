@@ -124,7 +124,15 @@ CASES = [
     (NATIVE + 'NativeXy.cs', 'int count = ++counts[row * Columns + column];', 'int count = 1;', 'XY density must count bounded actual visible pairs'),
     (APP + 'Views/NativeChartLabWindow.cs', '_xyView.Click += delegate { _chart.ToggleXyDensity(); };', '', 'XY density must count bounded actual visible pairs'),
     (APP + 'Views/NativeChartLabWindow.cs', 'relative to the maximum cell count. Not a measurement.', 'measured intensity.', 'XY density must count bounded actual visible pairs'),
-    (NATIVE + 'NativeChartSurface.cs', 'NativeXyDensity density = _xyDensityEnabled ? NativeXyDensity.Build(next) : null;', 'NativeXyDensity density = _xyDensity;', 'XY density must count bounded actual visible pairs'),
+    (NATIVE + 'NativeChartSurface.cs', 'NativeXyDensity density = _xyDensityEnabled ? NativeXyDensity.Build(latest) : null;', 'NativeXyDensity density = _xyDensity;', 'XY density must count bounded actual visible pairs'),
+    (NATIVE + 'NativeXy.cs', 'public const int MaxFrames = 5;', 'public const int MaxFrames = 500;', 'XY trail must remain bounded'),
+    (NATIVE + 'NativeXy.cs', '_frames = (NativeXyTrace[])frames.Clone();', '_frames = frames;', 'XY trail must remain bounded'),
+    (NATIVE + 'NativeChartSurface.cs', 'NativeXyFrameGeometry next = NativeXyFrameGeometry.Build(frames, fit);', 'NativeXyFrameGeometry next = null;', 'XY trail must remain bounded'),
+    (NATIVE + 'NativeChartSurface.cs', '_xy = frames.FrameAt(frames.Count - 1)', '_xy = frames.FrameAt(0)', 'XY trail must remain bounded'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'xyTrailTest.Click += delegate { LoadXyTrail(); };', '', 'XY trail must remain bounded'),
+    (APP + 'Views/NativeChartLabWindow.cs', '_xyTrail.Click += delegate { _chart.ToggleXyTrail(); };', '', 'XY trail must remain bounded'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'not timed decay or a hardware stream', 'real oscilloscope persistence', 'XY trail must remain bounded'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'Only the latest frame is counted', 'All frames counted', 'XY trail must remain bounded'),
 ]
 
 

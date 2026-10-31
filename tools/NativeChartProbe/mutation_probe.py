@@ -385,7 +385,7 @@ CASES = [
     ('xy density shows trace instead of bins', True, NATIVE / 'NativeChartSurface.cs',
      'if (_xyDensityEnabled) DrawXyDensity(dc, plot, _xyDensity);', 'if (_xyDensityEnabled) DrawXyData(dc, plot, _xyGeometry);'),
     ('xy density not rebuilt on zoom', True, NATIVE / 'NativeChartSurface.cs',
-     'NativeXyDensity density = _xyDensityEnabled ? NativeXyDensity.Build(next) : null;',
+     'NativeXyDensity density = _xyDensityEnabled ? NativeXyDensity.Build(latest) : null;',
      'NativeXyDensity density = _xyDensityEnabled ? _xyDensity : null;'),
     ('xy density skips half its rows', True, NATIVE / 'NativeChartSurface.cs',
      'for (int row = 0; row < NativeXyDensity.Rows; row++)', 'for (int row = 0; row < NativeXyDensity.Rows; row += 2)'),
@@ -395,6 +395,25 @@ CASES = [
      'plot.Bottom - (row + 1) * height, width, height));', 'plot.Top + row * height, width, height));'),
     ('xy density highest color suppressed', True, NATIVE / 'NativeChartSurface.cs',
      'int level = (count * palette.Length - 1) / density.MaxCellCount;', 'int level = (count * 3 - 1) / density.MaxCellCount;'),
+    ('xy trail aliases caller frame list', False, NATIVE / 'NativeXy.cs',
+     '_frames = (NativeXyTrace[])frames.Clone();', '_frames = frames;'),
+    ('xy trail cap raised', False, NATIVE / 'NativeXy.cs',
+     'public const int MaxFrames = 5;', 'public const int MaxFrames = 6;'),
+    ('xy trail reverses frame order', False, NATIVE / 'NativeXy.cs',
+     'public NativeXyTrace FrameAt(int index) { return _frames[index]; }',
+     'public NativeXyTrace FrameAt(int index) { return _frames[_frames.Length - 1 - index]; }'),
+    ('xy trail duplicates latest geometry', False, NATIVE / 'NativeXy.cs',
+     'frames[i] = NativeXyProjection.Build(set.FrameAt(i), view);', 'frames[i] = NativeXyProjection.Build(set.FrameAt(set.Count - 1), view);'),
+    ('xy trail hides older frames', True, NATIVE / 'NativeChartSurface.cs',
+     'if (XyTrailVisible)\n                    {', 'if (XyTrailVisible && _xyFrameGeometry.Count == 0)\n                    {'),
+    ('xy trail selection uses oldest frame', True, NATIVE / 'NativeChartSurface.cs',
+     '_xy = frames.FrameAt(frames.Count - 1);', '_xy = frames.FrameAt(0);'),
+    ('xy trail density uses oldest frame', True, NATIVE / 'NativeChartSurface.cs',
+     'NativeXyGeometry latest = next.FrameAt(next.Count - 1);', 'NativeXyGeometry latest = next.FrameAt(0);'),
+    ('xy trail leaks frames across snapshots', True, NATIVE / 'NativeChartSurface.cs',
+     '_xyFrames = null; _xyFrameGeometry = null; _xyTrailEnabled = false;', '_xyFrameGeometry = null; _xyTrailEnabled = false;'),
+    ('xy trail age colors reversed', True, NATIVE / 'NativeChartSurface.cs',
+     'XyTrailPalettes[_paletteIndex][4 - older + i]', 'XyTrailPalettes[_paletteIndex][3 - i]'),
 ]
 
 
@@ -430,9 +449,9 @@ def main():
             if fake:
                 sources += [NATIVE / 'NativeChartSurface.cs', APP / 'NativeChartLabWindow.cs',
                             ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs',
-                            STUB / 'FakeWpf.cs', STUB / 'Program.cs', STUB / 'DenseUiTests.cs', STUB / 'GestureUiTests.cs', STUB / 'CursorUiTests.cs', STUB / 'DisplayUiTests.cs', STUB / 'XyUiTests.cs', STUB / 'XySelectionUiTests.cs', STUB / 'XyDensityUiTests.cs']
+                            STUB / 'FakeWpf.cs', STUB / 'Program.cs', STUB / 'DenseUiTests.cs', STUB / 'GestureUiTests.cs', STUB / 'CursorUiTests.cs', STUB / 'DisplayUiTests.cs', STUB / 'XyUiTests.cs', STUB / 'XySelectionUiTests.cs', STUB / 'XyDensityUiTests.cs', STUB / 'XyTrailUiTests.cs']
             else:
-                sources += [CORE, PURE, ROOT / 'tools/NativeChartProbe/DenseTests.cs', ROOT / 'tools/NativeChartProbe/GestureMathTests.cs', ROOT / 'tools/NativeChartProbe/DisplayFeatureTests.cs', ROOT / 'tools/NativeChartProbe/XyTests.cs', ROOT / 'tools/NativeChartProbe/XyHitTests.cs', ROOT / 'tools/NativeChartProbe/XyDensityTests.cs']
+                sources += [CORE, PURE, ROOT / 'tools/NativeChartProbe/DenseTests.cs', ROOT / 'tools/NativeChartProbe/GestureMathTests.cs', ROOT / 'tools/NativeChartProbe/DisplayFeatureTests.cs', ROOT / 'tools/NativeChartProbe/XyTests.cs', ROOT / 'tools/NativeChartProbe/XyHitTests.cs', ROOT / 'tools/NativeChartProbe/XyDensityTests.cs', ROOT / 'tools/NativeChartProbe/XyTrailTests.cs']
             sources = [mutant if f == target else f for f in sources]
             dll = temp / ('Mutant' + str(i) + '.dll')
             config = temp / ('Mutant' + str(i) + '.runtimeconfig.json')

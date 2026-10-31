@@ -29,7 +29,17 @@ namespace Enf.OcsFFT.App.Views
 
         // Synthetic index-paired XY input; neither its units nor its pairing
         // represent hardware calibration or synchronized acquisition.
-        public static NativeXyTrace XyWithGaps()
+        public static NativeXyTrace XyWithGaps() { return XyWithGaps(0.0); }
+
+        // A fixed set of synthetic phase variants; never an acquired stream.
+        public static NativeXyFrameSet XyTrailFrames()
+        {
+            var frames = new NativeXyTrace[5];
+            for (int i = 0; i < frames.Length; i++) frames[i] = XyWithGaps((i - 4) * .10);
+            return new NativeXyFrameSet(frames);
+        }
+
+        private static NativeXyTrace XyWithGaps(double offset)
         {
             const int count = 1025;
             var x = new double[count]; var y = new double[count]; var breaks = new bool[count];
@@ -37,7 +47,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 double phase = 2.0 * Math.PI * i / (count - 1);
                 x[i] = Math.Sin(2.0 * phase);
-                y[i] = Math.Sin(3.0 * phase + 0.4);
+                y[i] = Math.Sin(3.0 * phase + 0.4 + offset);
             }
             for (int i = 250; i <= 300; i++) x[i] = double.NaN;
             breaks[750] = true;
