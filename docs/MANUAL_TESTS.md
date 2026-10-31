@@ -1,6 +1,6 @@
 # ENF OcsFFT — Manual Test Protocol
 
-> **دستور فعال:** کارت زیر فقط مجموعهٔ طیف، protocol، heatmap/slice و 3D مصنوعی Lab در `R282.352` تا `R282.359` را می‌سنجد. SciChart محفوظ است؛ برد یا تجهیزات اضافه لازم نیست. نتیجهٔ Windows این نسخه هنوز گزارش نشده و تست‌های معوق تکرار نمی‌شوند.
+> **دستور فعال:** کارت زیر فقط مجموعهٔ FFT/STFT، UART و 3D مصنوعی Lab در `R282.360` تا `R282.364` را می‌سنجد. SciChart محفوظ است؛ برد یا تجهیزات اضافه لازم نیست. نتیجهٔ Windows این نسخه هنوز گزارش نشده و تست‌های معوق تکرار نمی‌شوند.
 
 **ENF directive (2026-09-20, standing):** every time a manual test is asked
 for, the request comes as a numbered card — exact steps, exact commands, the
@@ -15,7 +15,27 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — طیف، protocol، heatmap و 3D مصنوعی Chart Lab (`R282.352` تا `R282.359`)
+## Current card — FFT/STFT، UART و 3D مصنوعی Chart Lab (`R282.360` تا `R282.364`)
+
+۰. برنامه را ببند، تغییرات همین شاخه را دریافت کن و در PowerShell از پوشهٔ اصلی پروژه اجرا کن:
+
+```powershell
+dotnet build OcsFFT_Solution\OcsFFT.sln -c Release
+```
+
+**انتظار:** `Build succeeded`. اگر خطا دیدی متن آن را بفرست و ادامه نده.
+
+۱. برنامهٔ `OcsFFT_Solution\src\OcsFFT.App\bin\Release\net472\Enf.OcsFFT.App.exe` و سپس **ENF Chart Lab** را باز و پنجره را بزرگ کن. **انتظار:** `R282.364` در عنوان. **FFT Hann TEST** را بزن؛ **انتظار:** طیف با دو قله و محور `kHz`. **FFT Rect TEST** را بزن؛ **انتظار:** نام `Rect` و شکل متفاوت طیف.
+
+۲. **UART DEC TEST** را بزن. **انتظار:** دو ردیف ENC/RX و مقدارهای `0x45 'E'` و `0xA5`. **UART DEC parity ERR** را بزن؛ **انتظار:** `PARITY ERR`. سپس **UART DEC gap TEST**؛ **انتظار:** `No decoded rows` و هشدار discontinuities، نه بیت یا فریم ساختگی.
+
+۳. **STFT TEST ↓** و سپس **STFT gap CALC** را بزن. روی نوار تیرهٔ نزدیک وسط heatmap کلیک کن. **انتظار:** `UNKNOWN GAP` و در برش پایین `0 finite · 33 UNKNOWN` دیده شود.
+
+۴. پایین صفحه، **3D STFT CALC** و سپس **3D STFT gap** را بزن. **انتظار:** شبکهٔ سه‌بعدی دیده شود، سپس بخشی خالی و متن `66 UNKNOWN vertices` ظاهر شود. **3D left: PAN** را بزن تا `ROTATE` شود و با دکمهٔ چپ بکش؛ **انتظار:** شبکه بچرخد. با **3D reset** نمای اولیه برگردد.
+
+فقط شمارهٔ مرحله و `OK` یا آنچه متفاوت بود را بگو. برد و تکرار تست‌های معوق لازم نیستند؛ همهٔ ورودی‌های این کارت مصنوعی‌اند.
+
+## Previous card — طیف، protocol، heatmap و 3D مصنوعی Chart Lab (`R282.352` تا `R282.359`؛ تاریخی، نتیجهٔ جزئی گزارش نشده)
 
 ۰. برنامه را ببند، تغییرات همین شاخه را دریافت کن و در PowerShell از پوشهٔ اصلی پروژه اجرا کن:
 
