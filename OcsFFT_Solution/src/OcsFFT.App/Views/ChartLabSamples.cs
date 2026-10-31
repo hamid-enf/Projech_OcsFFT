@@ -27,6 +27,38 @@ namespace Enf.OcsFFT.App.Views
             return new NativeTrace(hz, db, null, NativeTraceMode.Analog);
         }
 
+        /// <summary>Two synthetic step lanes with an explicit shared gap.</summary>
+        public static NativeChartDocument ProtocolDemo()
+        {
+            double[] time = { 0, .08, .17, .25, .38, .46, .54, .64, .76, .88, 1 };
+            double[] enc = { 0, 1, 0, 1, 0, double.NaN, 0, 1, 1, 0, 0 };
+            double[] dec = { 0, 0, 1, 0, 0, double.NaN, 0, 1, 1, 0, 0 };
+            return new NativeChartDocument(NativeChartLayout.DigitalLanes, new[] {
+                new NativeChartSeries("ENC", new NativeTrace(time, enc, null, NativeTraceMode.DigitalStep)),
+                new NativeChartSeries("DEC", new NativeTrace(time, dec, null, NativeTraceMode.DigitalStep)) }, -0.2, 1.2);
+        }
+
+        /// <summary>All frame, bit and marker times below are supplied
+        /// explicitly. These are not product encoder/decoder results.</summary>
+        public static NativeProtocolGuides ProtocolDemoGuides(NativeChartDocument document)
+        {
+            var e = NativeProtocolSource.Encoder; var d = NativeProtocolSource.Decoder;
+            var frame = NativeProtocolShape.Frame; var bit = NativeProtocolShape.Bit; var marker = NativeProtocolShape.Marker;
+            return new NativeProtocolGuides(document, new[] {
+                new NativeProtocolGuide(e, frame, 0, .08, .38, "ENC G1 0x5", 1),
+                new NativeProtocolGuide(e, bit, 0, .08, .17, "G1 b0=1", 1),
+                new NativeProtocolGuide(e, bit, 0, .17, .25, "G1 b1=0", 1),
+                new NativeProtocolGuide(e, bit, 0, .25, .38, "G1 b2=1", 1),
+                new NativeProtocolGuide(e, marker, 0, .17, .17, "G1 mark", 1),
+                new NativeProtocolGuide(e, frame, 0, .35, .60, "ENC unknown", 99),
+                new NativeProtocolGuide(d, frame, 1, .54, .88, "DEC G2 0x3", 2),
+                new NativeProtocolGuide(d, bit, 1, .54, .64, "G2 b0=0", 2),
+                new NativeProtocolGuide(d, bit, 1, .64, .76, "G2 b1=1", 2),
+                new NativeProtocolGuide(d, bit, 1, .76, .88, "G2 b2=1", 2),
+                new NativeProtocolGuide(d, marker, 1, .76, .76, "G2 mark", 2),
+                new NativeProtocolGuide(d, frame, 1, .40, .64, "DEC unknown", 98) });
+        }
+
         /// <summary>Explicit synthetic time-frequency cells; not STFT output.</summary>
         public static NativeHeatmap HeatmapDemo()
         {

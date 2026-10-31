@@ -1,4 +1,4 @@
-﻿// ENF OcsFFT — isolated experimental chart laboratory; synthetic data only.
+// ENF OcsFFT — isolated experimental chart laboratory; synthetic data only.
 using System;
 using System.Globalization;
 using System.Diagnostics;
@@ -41,6 +41,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly Button _gutterLabel;
         private readonly Button _analogMode;
         private readonly Button _spectrumBars;
+        private readonly Button _protocolFilter;
         private readonly Button _palette;
         private readonly Button _grid;
         private readonly Button _border;
@@ -116,6 +117,7 @@ namespace Enf.OcsFFT.App.Views
             var analog = Button("Analog clean");
             var analogGap = Button("Analog gap + peak");
             var spectrum = Button("Spectrum TEST");
+            var protocol = Button("Protocol TEST");
             var digital = Button("Digital clean");
             var digitalGap = Button("Digital + gaps");
             var pair = Button("Analog A+B");
@@ -131,6 +133,7 @@ namespace Enf.OcsFFT.App.Views
             analog.Click += delegate { LoadAnalog(false); };
             analogGap.Click += delegate { LoadAnalog(true); };
             spectrum.Click += delegate { LoadSpectrum(); };
+            protocol.Click += delegate { LoadProtocol(); };
             digital.Click += delegate { LoadDigital(false); };
             digitalGap.Click += delegate { LoadDigital(true); };
             pair.Click += delegate { LoadPair(); };
@@ -149,6 +152,7 @@ namespace Enf.OcsFFT.App.Views
             datasets.Children.Add(analog);
             datasets.Children.Add(analogGap);
             datasets.Children.Add(spectrum);
+            datasets.Children.Add(protocol);
             datasets.Children.Add(digital);
             datasets.Children.Add(digitalGap);
             datasets.Children.Add(pair);
@@ -187,6 +191,10 @@ namespace Enf.OcsFFT.App.Views
             _spectrumBars.ToolTip = "Display the largest supplied bin per bucket; conservative gap masks may hide valid bins. No peak hold or FFT.";
             _spectrumBars.Click += delegate { _chart.ToggleSpectrumBars(); };
             navigation.Children.Add(_spectrumBars);
+            _protocolFilter = Button("Protocol: unavailable");
+            _protocolFilter.ToolTip = "Cycle explicit synthetic guides: ALL, encoder, decoder, OFF. Gap-crossing guides are suppressed.";
+            _protocolFilter.Click += delegate { _chart.CycleProtocolGuides(); };
+            navigation.Children.Add(_protocolFilter);
             _groupFirst = Button("First group");
             _groupSecond = Button("Second group");
             _groupAll = Button("All series");
@@ -465,6 +473,19 @@ namespace Enf.OcsFFT.App.Views
             _chart.SetSpectrum(trace, -120.0, 0.0);
         }
 
+        private void LoadProtocol()
+        {
+            NativeChartDocument document = ChartLabSamples.ProtocolDemo();
+            NativeProtocolGuides guides = ChartLabSamples.ProtocolDemoGuides(document);
+            _sampleName = "PROTOCOL TEST: synthetic explicit frame, bit and marker metadata";
+            _sampleCount = document.SeriesAt(0).Trace.Count + document.SeriesAt(1).Trace.Count;
+            SetLegend("● ENC", Solid(0xEC, 0xB0, 0x5D), "● DEC", Solid(0x7C, 0xC9, 0xED),
+                "Explicit synthetic guide times only; no product encoder/decoder connection. Unknown spans are suppressed.");
+            ConfigureGroups(false, false);
+            _chart.SetDocument(document);
+            _chart.SetProtocolGuides(guides);
+        }
+
         private void LoadDigital(bool testArtifacts)
         {
             NativeTrace trace = testArtifacts ? ChartLabSamples.DigitalWithGaps() : ChartLabSamples.DigitalClean();
@@ -699,6 +720,9 @@ namespace Enf.OcsFFT.App.Views
             _analogMode.IsEnabled = _chart.Layout == NativeChartLayout.AnalogOverlay && !_chart.IsXyDensity && !_chart.IsPersistence && !_chart.SpectrumBarsEnabled;
             _spectrumBars.IsEnabled = _chart.IsSpectrum;
             _spectrumBars.Content = "Spectrum bars: " + (_chart.SpectrumBarsEnabled ? "ON" : "OFF");
+            _protocolFilter.IsEnabled = _chart.ProtocolGuideCount > 0;
+            _protocolFilter.Content = "Protocol: " + (_chart.ProtocolGuideCount == 0 ? "unavailable"
+                : (_chart.ProtocolMask == 3 ? "ALL" : (_chart.ProtocolMask == 1 ? "ENC" : (_chart.ProtocolMask == 2 ? "DEC" : "OFF"))));
             _analogMode.Content = "Analog: " + (_chart.AnalogRenderMode == NativeAnalogRenderMode.Line ? "LINE"
                 : (_chart.AnalogRenderMode == NativeAnalogRenderMode.Points ? "POINTS" : "LINE + POINTS"));
             _palette.Content = "Palette: " + _chart.PaletteName;
@@ -759,6 +783,9 @@ namespace Enf.OcsFFT.App.Views
                 display = (_chart.IsDense ? "DETAIL: " : "")
                     + (_chart.AnalogRenderMode == NativeAnalogRenderMode.Points ? points : count + " segments + " + points);
             }
+            if (_chart.ProtocolGuideCount > 0) display += " · " + _chart.ProtocolGuideCount.ToString(CultureInfo.InvariantCulture)
+                + " explicit protocol guides · " + _chart.ProtocolSuppressed.ToString(CultureInfo.InvariantCulture)
+                + " suppressed by missing coverage (may hide valid data)";
             if (_chart.SpectrumBarsEnabled) display = "BARS: " + _chart.SpectrumBarCount.ToString(CultureInfo.InvariantCulture)
                 + " nonempty buckets · " + _chart.SpectrumGapBars.ToString(CultureInfo.InvariantCulture)
                 + " conservatively masked gap buckets (display only; no peak hold)";

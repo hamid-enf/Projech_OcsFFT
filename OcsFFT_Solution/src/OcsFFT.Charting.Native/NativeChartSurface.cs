@@ -51,6 +51,8 @@ namespace Enf.OcsFFT.Charting.Native
         private double _cachedFrequencyMin, _cachedFrequencyMax;
         private bool _spectrum;
         private bool _spectrumBarsEnabled;
+        private NativeProtocolGuides _protocolGuides;
+        private int _protocolMask = 3;
         private NativeSpectrumBars _spectrumBars;
         private double _spectrumBarsMin, _spectrumBarsMax;
         private NativeAxisTicks _cachedYTicks;
@@ -122,6 +124,11 @@ namespace Enf.OcsFFT.Charting.Native
             new[] { PenOf(0x52, 0x30, 0x21, 1.0), PenOf(0x7B, 0x45, 0x2C, 1.0), PenOf(0xA6, 0x60, 0x37, 1.0), PenOf(0xCF, 0x7F, 0x48, 1.0) },
             new[] { PenOf(0x1B, 0x48, 0x30, 1.0), PenOf(0x29, 0x6B, 0x44, 1.0), PenOf(0x3B, 0x91, 0x5A, 1.0), PenOf(0x50, 0xBE, 0x77, 1.0) } };
         private static readonly Pen AnnotationPen = DashedPen(0xF1, 0xD3, 0x7A);
+        private static readonly Pen ProtocolEncoderPen = PenOf(0x62, 0xDD, 0xE8, 1.0);
+        private static readonly Pen ProtocolDecoderPen = PenOf(0xDF, 0xA6, 0xEB, 1.0);
+        private static readonly Pen ProtocolMarkerPen = DashedPen(0xF8, 0xD2, 0x75);
+        private static readonly Brush ProtocolEncoderFill = BrushOf(0x1B, 0x43, 0x4C);
+        private static readonly Brush ProtocolDecoderFill = BrushOf(0x42, 0x2D, 0x50);
         private static readonly Pen PointerPen = PenOf(0x99, 0xA9, 0xBB, 1.0);
         private static readonly Pen SelectedXyPen = PenOf(0xFF, 0xE4, 0x87, 2.0);
         private static readonly Pen EditorPreviewPen = PenOf(0xFF, 0xD7, 0x6A, 2.0);
@@ -168,6 +175,9 @@ namespace Enf.OcsFFT.Charting.Native
         public int PersistenceMaskedSamples { get { return _persistenceMap == null ? 0 : _persistenceMap.MaskedSamples; } }
         public bool IsXy { get { return _xy != null; } }
         public bool IsSpectrum { get { return _spectrum; } }
+        public int ProtocolGuideCount { get { return _protocolGuides == null ? 0 : _protocolGuides.Count; } }
+        public int ProtocolSuppressed { get { return _protocolGuides == null ? 0 : _protocolGuides.Suppressed; } }
+        public int ProtocolMask { get { return _protocolGuides == null ? 0 : _protocolMask; } }
         public bool SpectrumBarsEnabled { get { return IsSpectrum && _spectrumBarsEnabled; } }
         public int SpectrumBarCount
         {
@@ -439,6 +449,7 @@ namespace Enf.OcsFFT.Charting.Native
         {
             CancelGesture();
             _spectrum = false; _spectrumBarsEnabled = false; _spectrumBars = null; _cachedYGutterDpi = double.NaN;
+            _protocolGuides = null; _protocolMask = 3;
             bool hadPointer = _hasPointer;
             _hasPointer = false; // a new record can change the plot's label gutter
             _selectedXyIndex = -1; // selections never cross snapshots
@@ -682,6 +693,23 @@ namespace Enf.OcsFFT.Charting.Native
             if (!IsSpectrum) return;
             CancelGesture();
             _spectrumBarsEnabled = !_spectrumBarsEnabled;
+            InvalidateVisual(); NotifyViewportChanged();
+        }
+
+        /// <summary>Attach only explicit guides bound to the exact current
+        /// digital snapshot; this never invokes an encoder or decoder.</summary>
+        public void SetProtocolGuides(NativeProtocolGuides guides)
+        {
+            if (guides == null) throw new ArgumentNullException("guides");
+            if (!IsDigital || !ReferenceEquals(guides.Document, _document))
+                throw new ArgumentException("Guides must belong to the current digital document.", "guides");
+            CancelGesture(); _protocolGuides = guides; _protocolMask = 3;
+            InvalidateVisual(); NotifyViewportChanged();
+        }
+        public void CycleProtocolGuides()
+        {
+            if (_protocolGuides == null) return;
+            _protocolMask = _protocolMask == 3 ? 1 : (_protocolMask == 1 ? 2 : (_protocolMask == 2 ? 0 : 3));
             InvalidateVisual(); NotifyViewportChanged();
         }
 
@@ -1064,6 +1092,7 @@ namespace Enf.OcsFFT.Charting.Native
             }
             dc.PushClip(new RectangleGeometry(plot));
             DrawAnnotationRegions(dc, plot);
+            if (lanes) DrawProtocolGuides(dc, plot, false);
             dc.Pop();
             // A region never conceals a dense gap warning band.
             if (_denseGeometry != null) DrawDenseGaps(dc, plot, _denseGeometry.BucketSummary);
@@ -1136,6 +1165,7 @@ namespace Enf.OcsFFT.Charting.Native
                 DrawPersistenceGapBands(dc, plot, _persistenceMap);
             }
             if (_editorDraftGeometry != null) DrawEditorPreview(dc, plot);
+            if (lanes) DrawProtocolGuides(dc, plot, true);
             DrawAnnotationLines(dc, plot, lanes);
             DrawCursors(dc, plot);
             DrawSelectedXySample(dc, plot);
@@ -1169,6 +1199,57 @@ namespace Enf.OcsFFT.Charting.Native
                     DrawLabel(dc, _document.SeriesAt(index).Name,
                         new Point(3, center - 6), dpi, SeriesPen(index, true).Brush);
                 }
+            }
+        }
+
+        // Only known explicit spans on visible lanes are painted. Clipped
+        // bands do not gain fake edge lines at the viewport boundary.
+        private void DrawProtocolGuides(DrawingContext dc, Rect plot, bool foreground)
+        {
+            if (_protocolGuides == null || _protocolMask == 0 || _geometry == null || _geometry.Count == 0) return;
+            double rowHeight = plot.Height / _laneWindow.Span;
+            for (int i = 0; i < _protocolGuides.Count; i++)
+            {
+                NativeProtocolGuide item = _protocolGuides.At(i);
+                if (!_protocolGuides.KnownAt(i) || (_protocolMask & (int)item.Source) == 0) continue;
+                int row = -1;
+                for (int r = 0; r < _geometry.Count; r++)
+                    if (_geometry.LayerAt(r).SeriesIndex == item.Lane) { row = r; break; }
+                if (row < 0) continue;
+                double top = plot.Top + (row - _laneWindow.Start) * rowHeight;
+                if (top >= plot.Bottom || top + rowHeight <= plot.Top) continue;
+                Pen pen = item.Source == NativeProtocolSource.Encoder ? ProtocolEncoderPen : ProtocolDecoderPen;
+                if (item.Shape == NativeProtocolShape.Marker)
+                {
+                    if (!foreground || item.Start < _view.XMin || item.Start > _view.XMax) continue;
+                    double mx = plot.Left + (item.Start - _view.XMin) / _view.XSpan * plot.Width;
+                    dc.DrawLine(ProtocolMarkerPen, new Point(mx, top), new Point(mx, top + rowHeight));
+                    FormattedText label = Label(item.Label, VisualTreeHelper.GetDpi(this).PixelsPerDip, ProtocolMarkerPen.Brush);
+                    if (rowHeight >= 35 && label.Width + 4 <= plot.Right - mx)
+                        dc.DrawText(label, new Point(mx + 3, top + rowHeight * 0.7));
+                    continue;
+                }
+                if (item.End <= _view.XMin || item.Start >= _view.XMax) continue;
+                double start = Math.Max(_view.XMin, item.Start), end = Math.Min(_view.XMax, item.End);
+                double x0 = plot.Left + (start - _view.XMin) / _view.XSpan * plot.Width;
+                double x1 = plot.Left + (end - _view.XMin) / _view.XSpan * plot.Width;
+                double bandHeight = Math.Min(18.0, rowHeight * 0.18);
+                double y = top + rowHeight * (item.Shape == NativeProtocolShape.Frame ? 0.14 : 0.39);
+                if (!foreground)
+                {
+                    Brush fill = item.Source == NativeProtocolSource.Encoder ? ProtocolEncoderFill : ProtocolDecoderFill;
+                    dc.DrawRectangle(fill, null, new Rect(x0, y, x1 - x0, bandHeight));
+                    continue;
+                }
+                double edgeTop = item.Shape == NativeProtocolShape.Bit ? top : y;
+                double edgeBottom = item.Shape == NativeProtocolShape.Bit ? top + rowHeight : y + bandHeight;
+                if (item.Start >= _view.XMin && item.Start <= _view.XMax)
+                    dc.DrawLine(pen, new Point(x0, edgeTop), new Point(x0, edgeBottom));
+                if (item.End >= _view.XMin && item.End <= _view.XMax)
+                    dc.DrawLine(pen, new Point(x1, edgeTop), new Point(x1, edgeBottom));
+                FormattedText text = Label(item.Label, VisualTreeHelper.GetDpi(this).PixelsPerDip, pen.Brush);
+                if (bandHeight >= text.Height && x1 - x0 >= text.Width + 6)
+                    dc.DrawText(text, new Point(x0 + 3, y));
             }
         }
 

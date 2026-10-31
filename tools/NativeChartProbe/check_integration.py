@@ -99,6 +99,15 @@ def check(overlay=None):
     want('_spectrumBars.Click += delegate { _chart.ToggleSpectrumBars(); };' in lab
          and 'conservatively masked gap buckets (display only; no peak hold)' in lab,
          'spectrum bars must be display-only and disclose masked gaps')
+    want('protocol.Click += delegate { LoadProtocol(); };' in lab
+         and 'ChartLabSamples.ProtocolDemoGuides(document)' in lab
+         and '_protocolFilter.Click += delegate { _chart.CycleProtocolGuides(); };' in lab
+         and 'no product encoder/decoder connection' in lab and 'suppressed by missing coverage (may hide valid data)' in lab,
+         'protocol demo must use explicit synthetic guides and disclose suppression')
+    protocol = read(BASE + 'src/OcsFFT.Charting.Native/NativeProtocolGuides.cs')
+    want('public const int MaxGuides = 128;' in protocol and 'guides.Clone()' in protocol
+         and '!trace.BreakBefore(left + 1)' in protocol and 'Membership is never inferred from overlapping time ranges.' in protocol,
+         'protocol guide snapshots must be bounded, copied and seam-aware')
     want('toStft.Click += delegate { stftSection.BringIntoView(); };' in lab
          and 'heatmap.SetData(ChartLabSamples.HeatmapDemo());' in lab
          and 'not an STFT, live input, or measurement' in lab and 'UNKNOWN GAP' in lab,
@@ -310,7 +319,9 @@ def check(overlay=None):
          'editor baseline must compare committed raw samples and reproject the original reference')
     for name in ['NativeTrace.cs', 'NativeViewport.cs', 'NativeGestureMath.cs', 'NativeDigitalEdges.cs', 'NativeProjection.cs', 'NativeChartDocument.cs',
                  'NativeDocumentProjection.cs', 'NativeChartSurface.cs', 'NativeDenseAnalog.cs',
-                 'NativeDenseProjection.cs', 'NativeAxisTicks.cs', 'NativeTimeTicks.cs', 'NativePoints.cs', 'NativeAnnotations.cs', 'NativeXy.cs', 'NativePersistence.cs', 'NativeEditor.cs']:
+                 'NativeDenseProjection.cs', 'NativeAxisTicks.cs', 'NativeTimeTicks.cs', 'NativePoints.cs', 'NativeAnnotations.cs', 'NativeXy.cs', 'NativePersistence.cs', 'NativeEditor.cs',
+                 'NativeFrequencyTicks.cs', 'NativeSpectrumBars.cs', 'NativeHeatmap.cs', 'NativeHeatmapSurface.cs',
+                 'NativeMesh3D.cs', 'NativeMeshSurface.cs', 'NativeProtocolGuides.cs']:
         code = read(BASE + 'src/OcsFFT.Charting.Native/' + name)
         want(not re.search(r'^\s*using\s+SciChart\b|\bSciChart\.[A-Z]', code, re.M),
              name + ' must not depend on SciChart')

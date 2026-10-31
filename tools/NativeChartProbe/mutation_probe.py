@@ -18,10 +18,53 @@ PURE = ROOT / 'tools/NativeChartProbe/Program.cs'
 STUB = ROOT / 'tools/NativeChartWpfStubProbe'
 MODEL = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'NativeGestureMath.cs', NATIVE / 'NativeDigitalEdges.cs', NATIVE / 'NativeProjection.cs',
          NATIVE / 'NativeChartDocument.cs', NATIVE / 'NativeDocumentProjection.cs', NATIVE / 'NativeAxisTicks.cs',
-         NATIVE / 'NativeTimeTicks.cs', NATIVE / 'NativeFrequencyTicks.cs', NATIVE / 'NativeSpectrumBars.cs', NATIVE / 'NativeHeatmap.cs', NATIVE / 'NativeMesh3D.cs', NATIVE / 'NativeAnnotations.cs', NATIVE / 'NativePoints.cs', NATIVE / 'NativeXy.cs', NATIVE / 'NativePersistence.cs', NATIVE / 'NativeEditor.cs',
+         NATIVE / 'NativeTimeTicks.cs', NATIVE / 'NativeFrequencyTicks.cs', NATIVE / 'NativeSpectrumBars.cs', NATIVE / 'NativeHeatmap.cs', NATIVE / 'NativeProtocolGuides.cs', NATIVE / 'NativeMesh3D.cs', NATIVE / 'NativeAnnotations.cs', NATIVE / 'NativePoints.cs', NATIVE / 'NativeXy.cs', NATIVE / 'NativePersistence.cs', NATIVE / 'NativeEditor.cs',
          NATIVE / 'NativeDenseAnalog.cs', NATIVE / 'NativeDenseProjection.cs']
 COMMON = MODEL + [APP / 'ChartLabSamples.cs']
 CASES = [
+    ('protocol 356 guide array alias', False, NATIVE / 'NativeProtocolGuides.cs',
+     'var copy = (NativeProtocolGuide[])guides.Clone();', 'var copy = guides;'),
+    ('protocol 356 maximum ignored', False, NATIVE / 'NativeProtocolGuides.cs',
+     'guides.Length > MaxGuides', 'guides.Length > MaxGuides + 1'),
+    ('protocol 356 seam ignored', False, NATIVE / 'NativeProtocolGuides.cs',
+     '!trace.BreakBefore(left + 1);', 'true;'),
+    ('protocol 356 left finite ignored', False, NATIVE / 'NativeProtocolGuides.cs',
+     'NativeTrace.IsFinite(trace.YAt(left))\n                && NativeTrace.IsFinite(trace.YAt(left + 1))',
+     'true\n                && NativeTrace.IsFinite(trace.YAt(left + 1))'),
+    ('protocol 356 right finite ignored', False, NATIVE / 'NativeProtocolGuides.cs',
+     '&& NativeTrace.IsFinite(trace.YAt(left + 1)) && !trace.BreakBefore(left + 1);',
+     '&& true && !trace.BreakBefore(left + 1);'),
+    ('protocol 356 last overlap omitted', False, NATIVE / 'NativeProtocolGuides.cs',
+     'i + 1 < n && trace.XAt(i) < end', 'i + 1 < n && trace.XAt(i + 1) < end'),
+    ('protocol 356 upper bound wrong', False, NATIVE / 'NativeProtocolGuides.cs',
+     'if (trace.XAt(mid) <= start)', 'if (trace.XAt(mid) < start)'),
+    ('protocol 356 marker left segment ignored', False, NATIVE / 'NativeProtocolGuides.cs',
+     '(left == 0 || SegmentKnown(trace, left - 1))', '(left == 0 || true)'),
+    ('protocol 356 marker right segment ignored', False, NATIVE / 'NativeProtocolGuides.cs',
+     '(left == n - 1 || SegmentKnown(trace, left))', '(left == n - 1 || true)'),
+    ('protocol 356 group lost', False, NATIVE / 'NativeProtocolGuides.cs',
+     'Label = label; GroupId = groupId;', 'Label = label; GroupId = 0;'),
+    ('protocol 356 fake bit span accepted', False, NATIVE / 'NativeProtocolGuides.cs',
+     'shape == NativeProtocolShape.Marker ? start != end : end <= start',
+     'shape == NativeProtocolShape.Marker ? start != end : end < start'),
+    ('protocol 356 no gap suppression in renderer', True, NATIVE / 'NativeChartSurface.cs',
+     'if (!_protocolGuides.KnownAt(i) || (_protocolMask & (int)item.Source) == 0) continue;',
+     'if ((_protocolMask & (int)item.Source) == 0) continue;'),
+    ('protocol 356 category filter ignored', True, NATIVE / 'NativeChartSurface.cs',
+     '(_protocolMask & (int)item.Source) == 0', 'false'),
+    ('protocol 356 hidden lane still draws', True, NATIVE / 'NativeChartSurface.cs',
+     'if (row < 0) continue;\n                double top = plot.Top + (row - _laneWindow.Start) * rowHeight;',
+     'if (row < 0) row = 0;\n                double top = plot.Top + (row - _laneWindow.Start) * rowHeight;'),
+    ('protocol 356 document provenance ignored', True, NATIVE / 'NativeChartSurface.cs',
+     '!IsDigital || !ReferenceEquals(guides.Document, _document)', '!IsDigital'),
+    ('protocol 356 clipped frame invented edge', True, NATIVE / 'NativeChartSurface.cs',
+     'if (item.Start >= _view.XMin && item.Start <= _view.XMax)', 'if (true)'),
+    ('protocol 356 guides persist across records', True, NATIVE / 'NativeChartSurface.cs',
+     '_protocolGuides = null; _protocolMask = 3;', '_protocolMask = 3;'),
+    ('protocol 356 load button disconnected', True, APP / 'NativeChartLabWindow.cs',
+     'protocol.Click += delegate { LoadProtocol(); };', ''),
+    ('protocol 356 filter button disconnected', True, APP / 'NativeChartLabWindow.cs',
+     '_protocolFilter.Click += delegate { _chart.CycleProtocolGuides(); };', ''),
     ('heatmap 355 aliases time edges', False, NATIVE / 'NativeHeatmap.cs',
      'var times = (double[])timeEdges.Clone();', 'var times = timeEdges;'),
     ('heatmap 355 aliases frequency edges', False, NATIVE / 'NativeHeatmap.cs',
@@ -981,9 +1024,9 @@ def main():
             if fake:
                 sources += [NATIVE / 'NativeChartSurface.cs', NATIVE / 'NativeMeshSurface.cs', NATIVE / 'NativeHeatmapSurface.cs', APP / 'NativeChartLabWindow.cs',
                             ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs',
-                            STUB / 'FakeWpf.cs', STUB / 'Program.cs', STUB / 'DenseUiTests.cs', STUB / 'GestureUiTests.cs', STUB / 'CursorUiTests.cs', STUB / 'DisplayUiTests.cs', STUB / 'XyUiTests.cs', STUB / 'XySelectionUiTests.cs', STUB / 'XyDensityUiTests.cs', STUB / 'XyTrailUiTests.cs', STUB / 'XyAspectUiTests.cs', STUB / 'PersistenceUiTests.cs', STUB / 'PersistencePlaybackUiTests.cs', STUB / 'PersistenceControlUiTests.cs', STUB / 'PersistenceSelectionUiTests.cs', STUB / 'PersistenceOverlayUiTests.cs', STUB / 'EditorUiTests.cs', STUB / 'EditorDrawUiTests.cs', STUB / 'EditorHistoryUiTests.cs', STUB / 'EditorTransformUiTests.cs', STUB / 'EditorBaselineUiTests.cs', STUB / 'FrequencyUiTests.cs', STUB / 'MeshUiTests.cs', STUB / 'SpectrumBarUiTests.cs', STUB / 'HeatmapUiTests.cs']
+                            STUB / 'FakeWpf.cs', STUB / 'Program.cs', STUB / 'DenseUiTests.cs', STUB / 'GestureUiTests.cs', STUB / 'CursorUiTests.cs', STUB / 'DisplayUiTests.cs', STUB / 'XyUiTests.cs', STUB / 'XySelectionUiTests.cs', STUB / 'XyDensityUiTests.cs', STUB / 'XyTrailUiTests.cs', STUB / 'XyAspectUiTests.cs', STUB / 'PersistenceUiTests.cs', STUB / 'PersistencePlaybackUiTests.cs', STUB / 'PersistenceControlUiTests.cs', STUB / 'PersistenceSelectionUiTests.cs', STUB / 'PersistenceOverlayUiTests.cs', STUB / 'EditorUiTests.cs', STUB / 'EditorDrawUiTests.cs', STUB / 'EditorHistoryUiTests.cs', STUB / 'EditorTransformUiTests.cs', STUB / 'EditorBaselineUiTests.cs', STUB / 'FrequencyUiTests.cs', STUB / 'MeshUiTests.cs', STUB / 'SpectrumBarUiTests.cs', STUB / 'HeatmapUiTests.cs', STUB / 'ProtocolGuideUiTests.cs']
             else:
-                sources += [CORE, PURE, ROOT / 'tools/NativeChartProbe/DenseTests.cs', ROOT / 'tools/NativeChartProbe/GestureMathTests.cs', ROOT / 'tools/NativeChartProbe/DisplayFeatureTests.cs', ROOT / 'tools/NativeChartProbe/XyTests.cs', ROOT / 'tools/NativeChartProbe/XyHitTests.cs', ROOT / 'tools/NativeChartProbe/XyDensityTests.cs', ROOT / 'tools/NativeChartProbe/XyTrailTests.cs', ROOT / 'tools/NativeChartProbe/XyAspectTests.cs', ROOT / 'tools/NativeChartProbe/PersistenceTests.cs', ROOT / 'tools/NativeChartProbe/EditorTests.cs', ROOT / 'tools/NativeChartProbe/FrequencyTests.cs', ROOT / 'tools/NativeChartProbe/MeshTests.cs', ROOT / 'tools/NativeChartProbe/SpectrumBarTests.cs', ROOT / 'tools/NativeChartProbe/HeatmapTests.cs']
+                sources += [CORE, PURE, ROOT / 'tools/NativeChartProbe/DenseTests.cs', ROOT / 'tools/NativeChartProbe/GestureMathTests.cs', ROOT / 'tools/NativeChartProbe/DisplayFeatureTests.cs', ROOT / 'tools/NativeChartProbe/XyTests.cs', ROOT / 'tools/NativeChartProbe/XyHitTests.cs', ROOT / 'tools/NativeChartProbe/XyDensityTests.cs', ROOT / 'tools/NativeChartProbe/XyTrailTests.cs', ROOT / 'tools/NativeChartProbe/XyAspectTests.cs', ROOT / 'tools/NativeChartProbe/PersistenceTests.cs', ROOT / 'tools/NativeChartProbe/EditorTests.cs', ROOT / 'tools/NativeChartProbe/FrequencyTests.cs', ROOT / 'tools/NativeChartProbe/MeshTests.cs', ROOT / 'tools/NativeChartProbe/SpectrumBarTests.cs', ROOT / 'tools/NativeChartProbe/HeatmapTests.cs', ROOT / 'tools/NativeChartProbe/ProtocolGuideTests.cs']
             sources = [mutant if f == target else f for f in sources]
             dll = temp / ('Mutant' + str(i) + '.dll')
             config = temp / ('Mutant' + str(i) + '.runtimeconfig.json')
