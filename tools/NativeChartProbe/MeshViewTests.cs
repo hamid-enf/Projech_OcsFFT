@@ -6,6 +6,29 @@ internal static partial class Program
 {
     private static void MeshViewTests()
     {
+        NativeMeshAxes axes;
+        Check(!NativeMeshAxes.TryCreate(double.NaN, 42, out axes) && !NativeMeshAxes.TryCreate(181, 42, out axes)
+            && !NativeMeshAxes.TryCreate(0, -1, out axes) && !NativeMeshAxes.TryCreate(0, 91, out axes)
+            && NativeMeshAxes.TryCreate(0, 0, out axes) && Near(axes.Xx, 1) && Near(axes.Xy, 0)
+            && Near(axes.Yx, 0) && Near(axes.Yy, 0) && Near(axes.Zx, 0) && Near(axes.Zy, -1),
+            "orientation basis rejects invalid angles and retains edge-on zero vectors");
+        var flat = new NativeHeightMesh(new double[,] { { 0, 0 }, { 0, 0 } });
+        var high = new NativeHeightMesh(new double[,] { { 1, 1 }, { 1, 1 } });
+        var axisRng = new Random(377); bool axisOracle = true;
+        for (int i = 0; i < 2000; i++)
+        {
+            double azimuth = axisRng.NextDouble() * 360 - 180, elevation = axisRng.NextDouble() * 90;
+            if (!NativeMeshAxes.TryCreate(azimuth, elevation, out axes)) { axisOracle = false; continue; }
+            var p0 = NativeMeshProjection.Build(flat, azimuth, elevation);
+            var p1 = NativeMeshProjection.Build(high, azimuth, elevation);
+            NativeMeshLine alongX = p0.LineAt(0), alongY = p0.LineAt(1), raised = p1.LineAt(0);
+            axisOracle &= Near(axes.Xx, (alongX.X1 - alongX.X0) * .5)
+                && Near(axes.Xy, (alongX.Y1 - alongX.Y0) * .5)
+                && Near(axes.Yx, (alongY.X1 - alongY.X0) * .5)
+                && Near(axes.Yy, (alongY.Y1 - alongY.Y0) * .5)
+                && Near(axes.Zx, raised.X0 - alongX.X0) && Near(axes.Zy, raised.Y0 - alongX.Y0);
+        }
+        Check(axisOracle, "2000 orientation bases match independent mesh edge and height displacement projections");
         NativeMeshView start = NativeMeshView.Initial, next;
         Check(start.IsValid && Near(start.Yaw, -35) && Near(start.Pitch, 42) && Near(start.Zoom, 1)
             && Near(start.PanX, 0) && Near(start.PanY, 0) && Near(NativeMeshView.MinZoom, .25)

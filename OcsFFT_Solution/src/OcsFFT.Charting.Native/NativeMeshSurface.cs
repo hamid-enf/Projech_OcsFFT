@@ -13,7 +13,7 @@ namespace Enf.OcsFFT.Charting.Native
         private NativeMeshProjection _geometry;
         private NativeMeshView _view = NativeMeshView.Initial, _pressView;
         private bool _rotateDrag, _pressed, _zoomDrag, _dragging;
-        private bool _spectrumColors = true;
+        private bool _spectrumColors = true, _showAxes = true;
         private double _scaleMin = -1.0, _scaleMax = 1.0;
         private string _scaleUnit = "norm";
         private Rect _pressPlot;
@@ -25,6 +25,10 @@ namespace Enf.OcsFFT.Charting.Native
         private static readonly Pen RowPen = PenOf(0x57, 0xD5, 0xEC);
         private static readonly Pen ColumnPen = PenOf(0x49, 0x8B, 0xC0);
         private static readonly Pen[] SpectrumPens = BuildSpectrumPens();
+        private static readonly Brush AxisBackdrop = BrushOf(0x18, 0x22, 0x30);
+        private static readonly Pen AxisX = PenOf(0xFF, 0x89, 0x65);
+        private static readonly Pen AxisY = PenOf(0x67, 0xE7, 0xDB);
+        private static readonly Pen AxisZ = PenOf(0xD9, 0x9B, 0xFF);
         private static readonly Typeface Typeface = new Typeface("Segoe UI");
 
         public event EventHandler ViewChanged;
@@ -34,6 +38,7 @@ namespace Enf.OcsFFT.Charting.Native
         public bool RotateOnLeftDrag { get { return _rotateDrag; } }
         public int SegmentCount { get { return _geometry == null ? 0 : _geometry.Count; } }
         public bool SpectrumColors { get { return _spectrumColors; } }
+        public bool AxesVisible { get { return _showAxes; } }
 
         /// <summary>Default mesh heights have only normalized display units.</summary>
         public void SetMesh(NativeHeightMesh mesh) { SetMesh(mesh, -1.0, 1.0, "norm"); }
@@ -59,6 +64,12 @@ namespace Enf.OcsFFT.Charting.Native
         {
             if (_mesh == null) return;
             _spectrumColors = !_spectrumColors; Publish();
+        }
+
+        public void ToggleAxes()
+        {
+            if (_mesh == null) return;
+            _showAxes = !_showAxes; Publish();
         }
 
         public void Rotate()
@@ -119,11 +130,48 @@ namespace Enf.OcsFFT.Charting.Native
                     new Point(cx + scale * line.X1, cy + scale * line.Y1));
             }
             dc.Pop();
+            if (_showAxes) DrawAxes(dc, plot);
             if (_spectrumColors && ActualWidth >= 180) DrawScale(dc, plot);
             double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
             var title = new FormattedText("ORTHOGRAPHIC WIREFRAME · X/Y/Z NORMALIZED", CultureInfo.InvariantCulture,
                 FlowDirection.LeftToRight, Typeface, 10.0, Text, dpi);
             if (title.Width < plot.Width) dc.DrawText(title, new Point(plot.Left + 8, plot.Top + 6));
+        }
+
+        private void DrawAxes(DrawingContext dc, Rect plot)
+        {
+            if (plot.Width < 180 || plot.Height < 130) return;
+            NativeMeshAxes axes;
+            if (!NativeMeshAxes.TryCreate(_view.Yaw, _view.Pitch, out axes)) return;
+            var box = new Rect(plot.Left + 8, plot.Bottom - 108, 116, 100);
+            var origin = new Point(box.Left + 45, box.Top + 53);
+            double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+            dc.DrawRectangle(AxisBackdrop, Border, box);
+            dc.PushClip(new RectangleGeometry(box));
+            dc.DrawText(new FormattedText("DIRECTION ONLY", CultureInfo.InvariantCulture,
+                FlowDirection.LeftToRight, Typeface, 9.0, Text, dpi), new Point(box.Left + 5, box.Top + 3));
+            DrawAxis(dc, box, origin, axes.Xx, axes.Xy, AxisX, "X", 0, dpi);
+            DrawAxis(dc, box, origin, axes.Yx, axes.Yy, AxisY, "Y", 1, dpi);
+            DrawAxis(dc, box, origin, axes.Zx, axes.Zy, AxisZ, "Z", 2, dpi);
+            dc.Pop();
+        }
+
+        private static void DrawAxis(DrawingContext dc, Rect box, Point origin, double x, double y,
+            Pen pen, string name, int index, double dpi)
+        {
+            var label = new FormattedText(name, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                Typeface, 10.0, pen.Brush, dpi);
+            dc.DrawText(label, new Point(box.Left + 12 + index * 31, box.Bottom - 15));
+            if (x * x + y * y < 0.0225) // nearly edge-on: direction has no stable 2D bearing
+            {
+                dc.DrawEllipse(pen.Brush, null, origin, 2.5, 2.5);
+                dc.DrawText(new FormattedText(name + " · edge-on", CultureInfo.InvariantCulture,
+                    FlowDirection.LeftToRight, Typeface, 9.0, pen.Brush, dpi), new Point(box.Left + 5, box.Top + 16));
+                return;
+            }
+            var end = new Point(origin.X + x * 26.0, origin.Y + y * 26.0);
+            dc.DrawLine(pen, origin, end);
+            dc.DrawEllipse(pen.Brush, null, end, 2.0, 2.0);
         }
 
         private void DrawScale(DrawingContext dc, Rect plot)

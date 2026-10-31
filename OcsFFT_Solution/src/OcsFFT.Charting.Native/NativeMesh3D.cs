@@ -93,6 +93,28 @@ namespace Enf.OcsFFT.Charting.Native
         }
     }
 
+    /// <summary>Screen directions of the positive normalized mesh axes for
+    /// an orthographic view. These are not physical calibration or robot axes.</summary>
+    public struct NativeMeshAxes
+    {
+        public double Xx { get; private set; }
+        public double Xy { get; private set; }
+        public double Yx { get; private set; }
+        public double Yy { get; private set; }
+        public double Zx { get; private set; }
+        public double Zy { get; private set; }
+        public static bool TryCreate(double yawDegrees, double pitchDegrees, out NativeMeshAxes axes)
+        {
+            axes = default(NativeMeshAxes);
+            if (!NativeTrace.IsFinite(yawDegrees) || !NativeTrace.IsFinite(pitchDegrees)
+                || yawDegrees < -180 || yawDegrees > 180 || pitchDegrees < 0 || pitchDegrees > 90) return false;
+            double yaw = yawDegrees * Math.PI / 180.0, pitch = pitchDegrees * Math.PI / 180.0;
+            double cy = Math.Cos(yaw), sy = Math.Sin(yaw), sp = Math.Sin(pitch), cp = Math.Cos(pitch);
+            axes = new NativeMeshAxes { Xx = cy, Xy = sy * sp, Yx = -sy, Yy = cy * sp, Zx = 0, Zy = -cp };
+            return true;
+        }
+    }
+
     public struct NativeMeshLine
     {
         public double X0, Y0, X1, Y1;

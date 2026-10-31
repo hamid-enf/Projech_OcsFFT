@@ -580,20 +580,22 @@ namespace Enf.OcsFFT.App.Views
             var meshButtons = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
             var rotate3D = Button("3D rotate +"); var reset3D = Button("3D reset"); var drag3D = Button("3D left: PAN");
             var meshDemo = Button("3D heights TEST"); var meshStft = Button("3D STFT CALC"); var meshGap = Button("3D STFT gap");
-            var colors3D = Button("3D colors: SPECTRUM");
+            var colors3D = Button("3D colors: SPECTRUM"); var axes3D = Button("3D axes: ON");
             rotate3D.Click += delegate { mesh.Rotate(); };
             reset3D.Click += delegate { mesh.ResetView(); };
             drag3D.ToolTip = "Choose whether left drag pans the view or rotates yaw and pitch. Right drag always zooms uniformly.";
             drag3D.Click += delegate { mesh.ToggleDragMode(); };
             colors3D.ToolTip = "Spectrum colors use the mean normalized height of each finite edge; the scale is display-only.";
             colors3D.Click += delegate { mesh.ToggleSpectrumColors(); };
+            axes3D.ToolTip = "Positive normalized X (columns), Y (rows) and Z (height) directions rotate with the camera; edge-on is a dot. This is not calibrated data or a robot coordinate frame.";
+            axes3D.Click += delegate { mesh.ToggleAxes(); };
             meshDemo.Click += delegate { meshDescription.Text = meshDemoDescription; mesh.SetMesh(ChartLabSamples.MeshDemo()); };
             meshStft.Click += delegate { LabStftMesh data = ChartLabAnalysis.CalculatedStftMeshFixture(false);
                 meshDescription.Text = StftMeshDescription(data, false); mesh.SetMesh(data.Mesh, data.FloorDb, data.CeilingDb, "dB"); };
             meshGap.Click += delegate { LabStftMesh data = ChartLabAnalysis.CalculatedStftMeshFixture(true);
                 meshDescription.Text = StftMeshDescription(data, true); mesh.SetMesh(data.Mesh, data.FloorDb, data.CeilingDb, "dB"); };
             meshButtons.Children.Add(meshDemo); meshButtons.Children.Add(meshStft); meshButtons.Children.Add(meshGap);
-            meshButtons.Children.Add(rotate3D); meshButtons.Children.Add(reset3D); meshButtons.Children.Add(drag3D); meshButtons.Children.Add(colors3D);
+            meshButtons.Children.Add(rotate3D); meshButtons.Children.Add(reset3D); meshButtons.Children.Add(drag3D); meshButtons.Children.Add(colors3D); meshButtons.Children.Add(axes3D);
             threeD.Children.Add(meshButtons);
             threeD.Children.Add(mesh);
             var meshStatus = new TextBlock { Foreground = Solid(0xB6, 0xC4, 0xD4), Margin = new Thickness(0, 6, 0, 0),
@@ -602,6 +604,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 drag3D.Content = "3D left: " + (mesh.RotateOnLeftDrag ? "ROTATE" : "PAN");
                 colors3D.Content = "3D colors: " + (mesh.SpectrumColors ? "SPECTRUM" : "MONO");
+                axes3D.Content = "3D axes: " + (mesh.AxesVisible ? "ON" : "OFF");
                 meshStatus.Text = "Orthographic · yaw " + mesh.YawDegrees.ToString("0", CultureInfo.InvariantCulture)
                     + "° · pitch " + mesh.PitchDegrees.ToString("0", CultureInfo.InvariantCulture) + "° · zoom "
                     + mesh.View.Zoom.ToString("0.00", CultureInfo.InvariantCulture) + "× · "

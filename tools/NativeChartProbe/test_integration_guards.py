@@ -14,6 +14,14 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (APP + 'Views/NativeChartLabWindow.cs', 'axes3D.Click += delegate { mesh.ToggleAxes(); };', '', '3D orientation must remain camera-aligned'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'not calibrated data or a robot coordinate frame', 'a calibrated robot coordinate frame', '3D orientation must remain camera-aligned'),
+    (NATIVE + 'NativeMeshSurface.cs', 'if (_showAxes) DrawAxes(dc, plot);', '', '3D orientation must remain camera-aligned'),
+    (NATIVE + 'NativeMeshSurface.cs', 'NativeMeshAxes.TryCreate(_view.Yaw, _view.Pitch, out axes)', 'false', '3D orientation must remain camera-aligned'),
+    (NATIVE + 'NativeMeshSurface.cs', 'dc.PushClip(new RectangleGeometry(box));', '', '3D orientation must remain camera-aligned'),
+    (NATIVE + 'NativeMeshSurface.cs', '"DIRECTION ONLY"', '"MEASUREMENT"', '3D orientation must remain camera-aligned'),
+    (NATIVE + 'NativeMeshSurface.cs', '" · edge-on"', '""', '3D orientation must remain camera-aligned'),
+    (NATIVE + 'NativeMesh3D.cs', 'Xx = cy, Xy = sy * sp, Yx = -sy, Yy = cy * sp, Zx = 0, Zy = -cp', 'Xx = -cy, Xy = sy * sp, Yx = -sy, Yy = cy * sp, Zx = 0, Zy = -cp', '3D orientation must remain camera-aligned'),
     (APP + 'Views/NativeChartLabWindow.cs', '_protocolSnap.Click += delegate { _chart.ToggleProtocolBitSnap(); };', '', 'bit snap must use visible explicit'),
     (APP + 'Views/NativeChartLabWindow.cs', '_protocolSnap.IsEnabled = _chart.CanSnapProtocolBits;', '', 'bit snap must use visible explicit'),
     (NATIVE + 'NativeChartSurface.cs', 'if (_edgeSnap) _protocolBitSnap = false;', '', 'bit snap must use visible explicit'),

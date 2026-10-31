@@ -9,6 +9,60 @@ using Enf.OcsFFT.Charting.Native;
 
 internal static partial class Program
 {
+    private static void MeshAxesUiTests()
+    {
+        var lab = new NativeChartLabWindow(); var all = new List<UIElement>(); Collect((UIElement)lab.Content, all);
+        var mesh = all.Find(element => element is NativeMeshSurface) as NativeMeshSurface;
+        var axes = FindButton(all, "3D axes: ON"); var reset = FindButton(all, "3D reset");
+        var rotate = FindButton(all, "3D rotate +"); var drag = FindButton(all, "3D left: PAN");
+        Check(mesh != null && axes != null && reset != null && rotate != null && drag != null,
+            "independent 3D view has an optional visible orientation triad");
+        if (mesh == null || axes == null || reset == null || rotate == null || drag == null) return;
+        mesh.FakeResize(900, 340); var ctx = new DrawingContext(); mesh.FakeRender(ctx);
+        int count = mesh.SegmentCount;
+        Check(ctx.Lines.Count == count + 3 && ctx.Texts.Contains("X") && ctx.Texts.Contains("Y") && ctx.Texts.Contains("Z")
+            && ctx.Texts.Contains("DIRECTION ONLY") && ctx.ClipDepth == 0,
+            "three colored positive-axis directions are drawn as a separate non-measurement overlay");
+        if (ctx.Lines.Count < count + 3) return;
+        var xAxis = ctx.Lines[count]; var yAxis = ctx.Lines[count + 1]; var zAxis = ctx.Lines[count + 2];
+        double yaw = mesh.View.Yaw * Math.PI / 180.0, pitch = mesh.View.Pitch * Math.PI / 180.0;
+        Check(Near(xAxis.End.X - xAxis.Start.X, 26 * Math.Cos(yaw))
+            && Near(xAxis.End.Y - xAxis.Start.Y, 26 * Math.Sin(yaw) * Math.Sin(pitch))
+            && Near(yAxis.End.X - yAxis.Start.X, -26 * Math.Sin(yaw))
+            && Near(yAxis.End.Y - yAxis.Start.Y, 26 * Math.Cos(yaw) * Math.Sin(pitch))
+            && Near(zAxis.End.X - zAxis.Start.X, 0) && Near(zAxis.End.Y - zAxis.Start.Y, -26 * Math.Cos(pitch)),
+            "triad directions match the mesh orthographic basis");
+        var plot = PlotRecord(ctx).Rect; double x = plot.Left + plot.Width * .5, y = plot.Top + plot.Height * .5;
+        mesh.FakeDown(Down(x, y)); mesh.FakeMove(Move(x + 50, y + 30, System.Windows.Input.MouseButtonState.Pressed)); mesh.FakeUp(Up(x + 50, y + 30));
+        var panned = new DrawingContext(); mesh.FakeRender(panned);
+        Check(Near(panned.Lines[count].Start.X, xAxis.Start.X) && Near(panned.Lines[count].Start.Y, xAxis.Start.Y)
+            && Near(panned.Lines[count].End.X, xAxis.End.X) && Near(panned.Lines[count].End.Y, xAxis.End.Y),
+            "orientation indicator stays fixed while the mesh pans");
+        mesh.FakeRightDown(RightDown(x, y)); mesh.FakeMove(RightMove(x + 80, y - 80)); mesh.FakeRightUp(RightUp(x + 80, y - 80));
+        var zoomed = new DrawingContext(); mesh.FakeRender(zoomed);
+        Check(Near(zoomed.Lines[count].Start.X, xAxis.Start.X) && Near(zoomed.Lines[count].Start.Y, xAxis.Start.Y)
+            && Near(zoomed.Lines[count].End.X, xAxis.End.X) && Near(zoomed.Lines[count].End.Y, xAxis.End.Y),
+            "orientation indicator size and position do not change with mesh zoom");
+        rotate.FakeClick(); var rotated = new DrawingContext(); mesh.FakeRender(rotated);
+        Check(!Near(rotated.Lines[count].End.X, xAxis.End.X) && Near(rotated.Lines[count].Start.X, xAxis.Start.X)
+            && mesh.SegmentCount == count, "orientation indicator rotates with camera without altering mesh topology");
+        reset.FakeClick(); drag.FakeClick();
+        mesh.FakeDown(Down(x, y)); mesh.FakeMove(Move(x + 100, y - 192, System.Windows.Input.MouseButtonState.Pressed));
+        mesh.FakeUp(Up(x + 100, y - 192)); var top = new DrawingContext(); mesh.FakeRender(top);
+        Check(Near(mesh.View.Pitch, 90) && top.Lines.Count == count + 2 && top.Texts.Contains("Z · edge-on")
+            && top.EllipseRecords.Count > 0 && !top.NonFinitePoint && top.ClipDepth == 0,
+            "edge-on axis is marked as a dot rather than inventing a screen direction");
+        axes.FakeClick(); var hidden = new DrawingContext(); mesh.FakeRender(hidden);
+        Check(axes.Content.ToString() == "3D axes: OFF" && hidden.Lines.Count == count
+            && !hidden.Texts.Contains("DIRECTION ONLY"), "orientation overlay can be hidden without changing mesh");
+        reset.FakeClick(); FindButton(all, "3D STFT gap").FakeClick();
+        Check(axes.Content.ToString() == "3D axes: OFF", "axis-overlay preference survives reset and a new mesh snapshot");
+        FindButton(all, "3D heights TEST").FakeClick(); axes.FakeClick(); mesh.FakeResize(120, 100);
+        var small = new DrawingContext(); mesh.FakeRender(small);
+        Check(small.Lines.Count == count && !small.Texts.Contains("DIRECTION ONLY") && !small.NonFinitePoint,
+            "orientation panel is safely omitted when there is not enough plot space");
+    }
+
     private static void MeshUiTests()
     {
         var lab = new NativeChartLabWindow();
@@ -40,16 +94,19 @@ internal static partial class Program
             && ((TextBlock)x).Text.Contains("not STFT, board data, or a measurement")), "3D demo states its synthetic scope");
         mesh.FakeResize(900, 340); var ctx = new DrawingContext(); mesh.FakeRender(ctx);
         var colorSet = new HashSet<string>();
-        foreach (var line in ctx.Lines) colorSet.Add(line.Color.R + ":" + line.Color.G + ":" + line.Color.B);
+        for (int i = 0; i < mesh.SegmentCount && i < ctx.Lines.Count; i++)
+        {
+            var line = ctx.Lines[i]; colorSet.Add(line.Color.R + ":" + line.Color.G + ":" + line.Color.B);
+        }
         var colors = FindButton(all, "3D colors: SPECTRUM");
-        Check(mesh.SegmentCount > 1900 && ctx.Lines.Count == mesh.SegmentCount
+        Check(mesh.SegmentCount > 1900 && ctx.Lines.Count == mesh.SegmentCount + 3
             && colorSet.Count > 4 && colors != null && ctx.Texts.Contains("-1 norm") && ctx.Texts.Contains("1 norm")
             && ctx.ClipDepth == 0 && !ctx.NonFinitePoint,
             "3D normalized heights use a visible spectrum with a labelled color scale");
         if (colors != null)
         {
             colors.FakeClick(); var mono = new DrawingContext(); mesh.FakeRender(mono);
-            Check(colors.Content.ToString() == "3D colors: MONO" && mono.Lines.Count == mesh.SegmentCount
+            Check(colors.Content.ToString() == "3D colors: MONO" && mono.Lines.Count == mesh.SegmentCount + 3
                 && mono.Lines.Exists(x => x.Color.R == 0x57 && x.Color.G == 0xD5)
                 && mono.Lines.Exists(x => x.Color.R == 0x49 && x.Color.G == 0x8B)
                 && !mono.Texts.Contains("-1 norm"), "3D color mode can return to the original wireframe without a misleading scale");
@@ -69,7 +126,7 @@ internal static partial class Program
         var scaleMesh = new NativeHeightMesh(new double[,] { { -1, -1 }, { 1, 1 } });
         var scaleSurface = new NativeMeshSurface(); scaleSurface.FakeResize(900, 340);
         scaleSurface.SetMesh(scaleMesh, -100, 0, "dB"); var scaleContext = new DrawingContext(); scaleSurface.FakeRender(scaleContext);
-        Check(scaleContext.Lines.Count == 4 && scaleContext.Lines[0].Color.B == 160
+        Check(scaleContext.Lines.Count == 4 + 3 && scaleContext.Lines[0].Color.B == 160
             && scaleContext.Lines[0].Color.R == 20 && scaleContext.Lines[3].Color.R == 245
             && scaleContext.Lines[3].Color.G == 70 && scaleContext.Lines[3].Color.B == 45
             && scaleContext.Texts.Contains("-100 dB") && scaleContext.Texts.Contains("0 dB"),
@@ -113,7 +170,7 @@ internal static partial class Program
             "3D close scale endpoints never receive identical rounded labels");
         var gapMesh = new NativeHeightMesh(new double[,] { { -1, double.NaN }, { 1, 1 } });
         scaleSurface.SetMesh(gapMesh); scaleContext = new DrawingContext(); scaleSurface.FakeRender(scaleContext);
-        Check(scaleSurface.SegmentCount == 2 && scaleContext.Lines.Count == 2 && !scaleContext.NonFinitePoint
+        Check(scaleSurface.SegmentCount == 2 && scaleContext.Lines.Count == 2 + 3 && !scaleContext.NonFinitePoint
             && scaleContext.Texts.Contains("-1 norm") && scaleContext.Texts.Contains("1 norm"),
             "unknown 3D vertex suppresses incident edges and restoring a demo resets scale units");
         mesh.FakeResize(30, 20); var tiny = new DrawingContext(); mesh.FakeRender(tiny);

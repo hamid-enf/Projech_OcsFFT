@@ -18,7 +18,7 @@ internal static partial class Program
         if (mesh == null || synthetic == null || calc == null || gap == null) return;
         mesh.FakeResize(900, 340); int demoSegments = mesh.SegmentCount; calc.FakeClick();
         var ctx = new DrawingContext(); mesh.FakeRender(ctx);
-        Check(mesh.SegmentCount == 3087 && ctx.Lines.Count == 3087 && ctx.ClipDepth == 0 && !ctx.NonFinitePoint,
+        Check(mesh.SegmentCount == 3087 && ctx.Lines.Count == 3087 + 3 && ctx.ClipDepth == 0 && !ctx.NonFinitePoint,
             "clean computed 3D STFT draws all 33 by 48 adjacent vertices safely");
         Check(ctx.Texts.Contains("-110 dB") && ctx.Texts.Contains("0 dB"),
             "computed 3D STFT spectrum scale is labelled with its actual clipped dB endpoints");
@@ -33,7 +33,7 @@ internal static partial class Program
         FindButton(all, "3D rotate +").FakeClick();
         Check(mesh.SegmentCount == 3087 && mesh.YawDegrees != NativeMeshView.Initial.Yaw, "3D rotation retains computed mesh");
         gap.FakeClick(); ctx = new DrawingContext(); mesh.FakeRender(ctx);
-        Check(mesh.SegmentCount == 2924 && ctx.Lines.Count == 2924 && !ctx.NonFinitePoint && ctx.ClipDepth == 0
+        Check(mesh.SegmentCount == 2924 && ctx.Lines.Count == 2924 + 3 && !ctx.NonFinitePoint && ctx.ClipDepth == 0
             && mesh.YawDegrees == NativeMeshView.Initial.Yaw
             && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)
             && ((TextBlock)e).Text.Contains("intentional invalid sample") && ((TextBlock)e).Text.Contains("66 UNKNOWN vertices")),

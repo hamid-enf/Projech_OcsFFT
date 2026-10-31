@@ -129,6 +129,16 @@ def check(overlay=None, bom_overlay=None):
     heat_model = read(BASE + 'src/OcsFFT.Charting.Native/NativeHeatmap.cs')
     want('public const int MaxColumns = 128;' in heat_model and 'public const int MaxRows = 129;' in heat_model,
          'heatmap bounds must remain separately declared for the R167 member model')
+    mesh_surface = read(BASE + 'src/OcsFFT.Charting.Native/NativeMeshSurface.cs')
+    mesh_model = read(BASE + 'src/OcsFFT.Charting.Native/NativeMesh3D.cs')
+    want('axes3D.Click += delegate { mesh.ToggleAxes(); };' in lab
+         and 'not calibrated data or a robot coordinate frame' in lab
+         and 'if (_showAxes) DrawAxes(dc, plot);' in mesh_surface
+         and 'NativeMeshAxes.TryCreate(_view.Yaw, _view.Pitch, out axes)' in mesh_surface
+         and 'dc.PushClip(new RectangleGeometry(box));' in mesh_surface
+         and '"DIRECTION ONLY"' in mesh_surface and '" · edge-on"' in mesh_surface
+         and 'Xx = cy, Xy = sy * sp, Yx = -sy, Yy = cy * sp, Zx = 0, Zy = -cp' in mesh_model,
+         '3D orientation must remain camera-aligned, clipped and direction-only')
     want('meshStft.Click += delegate { LabStftMesh data = ChartLabAnalysis.CalculatedStftMeshFixture(false);' in lab
          and 'meshGap.Click += delegate { LabStftMesh data = ChartLabAnalysis.CalculatedStftMeshFixture(true);' in lab
          and 'Not board data, calibrated voltage, or a measurement' in lab

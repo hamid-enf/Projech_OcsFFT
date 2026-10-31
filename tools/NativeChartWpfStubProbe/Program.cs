@@ -422,6 +422,7 @@ internal static partial class Program
         DecoderComparisonUiTests();
         ComputedStftMeshUiTests();
         MeshUiTests();
+        MeshAxesUiTests();
         MeshGestureUiTests();
         SpectrumBarUiTests();
         HeatmapUiTests();
