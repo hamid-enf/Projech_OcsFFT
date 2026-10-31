@@ -1,4 +1,4 @@
-// Independent time-frequency cell renderer for a synthetic Lab fixture.
+﻿// Independent time-frequency cell renderer for a synthetic Lab fixture.
 using System;
 using System.Globalization;
 using System.Windows;

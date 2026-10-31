@@ -1,4 +1,4 @@
-// Bounded immutable time-frequency display cells for Chart Lab only.
+﻿// Bounded immutable time-frequency display cells for Chart Lab only.
 using System;
 
 namespace Enf.OcsFFT.Charting.Native

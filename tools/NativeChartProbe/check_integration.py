@@ -13,8 +13,14 @@ ROOT = Path(__file__).resolve().parents[2]
 BASE = 'OcsFFT_Solution/'
 
 
-def check(overlay=None):
+def has_single_utf8_bom(data):
+    bom = b'\xef\xbb\xbf'
+    return data.startswith(bom) and bom not in data[3:] and not data[3:].startswith(b'\xc3\xaf\xc2\xbb\xc2\xbf')
+
+
+def check(overlay=None, bom_overlay=None):
     overlay = overlay or {}
+    bom_overlay = bom_overlay or {}
     problems = []
 
     def read(path):
@@ -23,6 +29,14 @@ def check(overlay=None):
     def want(condition, message):
         if not condition:
             problems.append(message)
+
+    def check_source_bom(path):
+        data = bom_overlay[path] if path in bom_overlay else (ROOT / path).read_bytes()
+        want(has_single_utf8_bom(data), path + ' must start with exactly one UTF-8 BOM')
+
+    for path in [BASE + 'src/OcsFFT.App/Views/NativeChartLabWindow.cs',
+                 BASE + 'src/OcsFFT.App/Views/ChartLabSamples.cs', BASE + 'src/OcsFFT.Core/BuildInfo.cs']:
+        check_source_bom(path)
 
     project_path = BASE + 'src/OcsFFT.Charting.Native/OcsFFT.Charting.Native.csproj'
     app_path = BASE + 'src/OcsFFT.App/OcsFFT.App.csproj'
@@ -337,7 +351,9 @@ def check(overlay=None):
                  'NativeDenseProjection.cs', 'NativeAxisTicks.cs', 'NativeTimeTicks.cs', 'NativePoints.cs', 'NativeAnnotations.cs', 'NativeXy.cs', 'NativePersistence.cs', 'NativeEditor.cs',
                  'NativeFrequencyTicks.cs', 'NativeSpectrumBars.cs', 'NativeHeatmap.cs', 'NativeHeatmapSurface.cs',
                  'NativeMesh3D.cs', 'NativeMeshSurface.cs', 'NativeProtocolGuides.cs', 'NativeHeatmapSliceSurface.cs']:
-        code = read(BASE + 'src/OcsFFT.Charting.Native/' + name)
+        path = BASE + 'src/OcsFFT.Charting.Native/' + name
+        check_source_bom(path)
+        code = read(path)
         want(not re.search(r'^\s*using\s+SciChart\b|\bSciChart\.[A-Z]', code, re.M),
              name + ' must not depend on SciChart')
         want(not re.search(r'\b(BoardSession|ScopeTapHub|EnfDevice|CaptureFile|DllImport)\b', code),

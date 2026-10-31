@@ -1,4 +1,4 @@
-// Explicit lane-local protocol display metadata; no encoding or decoding.
+﻿// Explicit lane-local protocol display metadata; no encoding or decoding.
 using System;
 
 namespace Enf.OcsFFT.Charting.Native

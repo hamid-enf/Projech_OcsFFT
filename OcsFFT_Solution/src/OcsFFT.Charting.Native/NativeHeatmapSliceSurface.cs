@@ -1,4 +1,4 @@
-// A display-only frequency slice of one explicit synthetic heatmap column.
+﻿// A display-only frequency slice of one explicit synthetic heatmap column.
 using System;
 using System.Globalization;
 using System.Windows;

@@ -1,4 +1,4 @@
-// Independent, bounded, display-only orthographic mesh for Chart Lab.
+﻿// Independent, bounded, display-only orthographic mesh for Chart Lab.
 using System;
 using System.Collections.Generic;
 

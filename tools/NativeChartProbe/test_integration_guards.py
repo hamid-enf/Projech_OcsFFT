@@ -260,7 +260,28 @@ def main():
             print('MUTANT ESCAPED:', path, expected, issues)
             return 1
         caught += 1
-    print('NATIVE CHART STATIC GUARDS: {}/{} caught; 0 invalid.'.format(caught, len(CASES)))
+    bom_cases = [
+        (NATIVE + 'NativeHeatmap.cs', 'missing'),
+        (NATIVE + 'NativeHeatmap.cs', 'double'),
+        (NATIVE + 'NativeHeatmap.cs', 'garbled'),
+        (NATIVE + 'NativeHeatmap.cs', 'middle'),
+        (APP + 'Views/NativeChartLabWindow.cs', 'missing'),
+        (APP + 'Views/ChartLabSamples.cs', 'missing'),
+    ]
+    bom = b'\xef\xbb\xbf'
+    for path, kind in bom_cases:
+        raw = (ROOT / path).read_bytes()
+        if not raw.startswith(bom):
+            print('INVALID BOM BASELINE:', path)
+            return 1
+        bad = raw[3:] if kind == 'missing' else (bom + raw if kind == 'double' else
+            (raw + bom if kind == 'middle' else bom + b'\xc3\xaf\xc2\xbb\xc2\xbf' + raw[3:]))
+        issues = contract.check(bom_overlay={path: bad})
+        if not any(path + ' must start with exactly one UTF-8 BOM' in issue for issue in issues):
+            print('BOM MUTANT ESCAPED:', path, kind, issues)
+            return 1
+        caught += 1
+    print('NATIVE CHART STATIC GUARDS: {}/{} caught; 0 invalid.'.format(caught, len(CASES) + len(bom_cases)))
     return 0
 
 

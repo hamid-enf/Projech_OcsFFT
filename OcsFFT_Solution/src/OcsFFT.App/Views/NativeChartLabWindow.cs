@@ -1,4 +1,4 @@
-// ENF OcsFFT — isolated experimental chart laboratory; synthetic data only.
+﻿// ENF OcsFFT — isolated experimental chart laboratory; synthetic data only.
 using System;
 using System.Globalization;
 using System.Diagnostics;

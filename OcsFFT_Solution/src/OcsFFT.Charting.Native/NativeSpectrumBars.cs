@@ -1,4 +1,4 @@
-// Display-only spectrum bucket maxima; never a replacement for source bins.
+﻿// Display-only spectrum bucket maxima; never a replacement for source bins.
 using System;
 
 namespace Enf.OcsFFT.Charting.Native
