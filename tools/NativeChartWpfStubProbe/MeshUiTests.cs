@@ -39,10 +39,22 @@ internal static partial class Program
         Check(all.Exists(x => x is TextBlock && !string.IsNullOrEmpty(((TextBlock)x).Text)
             && ((TextBlock)x).Text.Contains("not STFT, board data, or a measurement")), "3D demo states its synthetic scope");
         mesh.FakeResize(900, 340); var ctx = new DrawingContext(); mesh.FakeRender(ctx);
+        var colorSet = new HashSet<string>();
+        foreach (var line in ctx.Lines) colorSet.Add(line.Color.R + ":" + line.Color.G + ":" + line.Color.B);
+        var colors = FindButton(all, "3D colors: SPECTRUM");
         Check(mesh.SegmentCount > 1900 && ctx.Lines.Count == mesh.SegmentCount
-            && ctx.Lines.Exists(x => x.Color.R == 0x57 && x.Color.G == 0xD5)
-            && ctx.Lines.Exists(x => x.Color.R == 0x49 && x.Color.G == 0x8B)
-            && ctx.ClipDepth == 0 && !ctx.NonFinitePoint, "3D draws bounded, colored and clipped finite adjacent edges");
+            && colorSet.Count > 4 && colors != null && ctx.Texts.Contains("-1 norm") && ctx.Texts.Contains("1 norm")
+            && ctx.ClipDepth == 0 && !ctx.NonFinitePoint,
+            "3D normalized heights use a visible spectrum with a labelled color scale");
+        if (colors != null)
+        {
+            colors.FakeClick(); var mono = new DrawingContext(); mesh.FakeRender(mono);
+            Check(colors.Content.ToString() == "3D colors: MONO" && mono.Lines.Count == mesh.SegmentCount
+                && mono.Lines.Exists(x => x.Color.R == 0x57 && x.Color.G == 0xD5)
+                && mono.Lines.Exists(x => x.Color.R == 0x49 && x.Color.G == 0x8B)
+                && !mono.Texts.Contains("-1 norm"), "3D color mode can return to the original wireframe without a misleading scale");
+            colors.FakeClick(); ctx = new DrawingContext(); mesh.FakeRender(ctx);
+        }
         var first = ctx.Lines[0]; double yaw = mesh.YawDegrees; int count = mesh.SegmentCount;
         rotate.FakeClick(); var rotated = new DrawingContext(); mesh.FakeRender(rotated);
         Check(Near(mesh.YawDegrees, yaw + 25) && mesh.SegmentCount == count
@@ -54,6 +66,43 @@ internal static partial class Program
         bool refused = false;
         try { mesh.SetMesh(null); } catch (ArgumentException) { refused = true; }
         Check(refused && mesh.SegmentCount == count && Near(mesh.YawDegrees, yaw), "invalid mesh leaves prior view intact");
+        var scaleMesh = new NativeHeightMesh(new double[,] { { -1, -1 }, { 1, 1 } });
+        var scaleSurface = new NativeMeshSurface(); scaleSurface.FakeResize(900, 340);
+        scaleSurface.SetMesh(scaleMesh, -100, 0, "dB"); var scaleContext = new DrawingContext(); scaleSurface.FakeRender(scaleContext);
+        Check(scaleContext.Lines.Count == 4 && scaleContext.Lines[0].Color.B == 160
+            && scaleContext.Lines[0].Color.R == 20 && scaleContext.Lines[3].Color.R == 245
+            && scaleContext.Lines[3].Color.G == 70 && scaleContext.Lines[3].Color.B == 45
+            && scaleContext.Texts.Contains("-100 dB") && scaleContext.Texts.Contains("0 dB"),
+            "3D color endpoints follow normalized source heights and explicit dB scale");
+        var swatches = scaleContext.RectangleRecords.FindAll(r => Near(r.Rect.Width, 12) && !r.HasPen);
+        Check(swatches.Count == 32 && swatches[0].Rect.Y < swatches[31].Rect.Y
+            && swatches[0].Color.R == scaleContext.Lines[3].Color.R
+            && swatches[0].Color.G == scaleContext.Lines[3].Color.G
+            && swatches[31].Color.R == scaleContext.Lines[0].Color.R
+            && swatches[31].Color.B == scaleContext.Lines[0].Color.B,
+            "3D legend top and bottom swatches match the high and low wire colors");
+        scaleSurface.Rotate(); var rotatedScale = new DrawingContext(); scaleSurface.FakeRender(rotatedScale);
+        bool stableColors = rotatedScale.Lines.Count == scaleContext.Lines.Count;
+        for (int i = 0; stableColors && i < rotatedScale.Lines.Count; i++)
+            stableColors = rotatedScale.Lines[i].Color.R == scaleContext.Lines[i].Color.R
+                && rotatedScale.Lines[i].Color.G == scaleContext.Lines[i].Color.G
+                && rotatedScale.Lines[i].Color.B == scaleContext.Lines[i].Color.B;
+        Check(stableColors && !Near(rotatedScale.Lines[0].Start.X, scaleContext.Lines[0].Start.X),
+            "3D rotation moves geometry without changing source-height colors");
+        bool badScale = false;
+        try { scaleSurface.SetMesh(scaleMesh, double.NaN, 0, "dB"); } catch (ArgumentException) { badScale = true; }
+        Check(badScale && scaleSurface.ScaleMin == -100 && scaleSurface.ScaleMax == 0
+            && scaleSurface.ScaleUnit == "dB" && scaleSurface.SegmentCount == 4,
+            "invalid 3D scale is refused before replacing the current data and scale");
+        scaleSurface.SetMesh(scaleMesh, 1e-9, 2e-9, "x"); scaleContext = new DrawingContext(); scaleSurface.FakeRender(scaleContext);
+        var precisionLabels = scaleContext.Texts.FindAll(t => t.EndsWith(" x", StringComparison.Ordinal));
+        Check(precisionLabels.Count == 0 || (precisionLabels.Count == 2 && precisionLabels[0] != precisionLabels[1]),
+            "3D close scale endpoints never receive identical rounded labels");
+        var gapMesh = new NativeHeightMesh(new double[,] { { -1, double.NaN }, { 1, 1 } });
+        scaleSurface.SetMesh(gapMesh); scaleContext = new DrawingContext(); scaleSurface.FakeRender(scaleContext);
+        Check(scaleSurface.SegmentCount == 2 && scaleContext.Lines.Count == 2 && !scaleContext.NonFinitePoint
+            && scaleContext.Texts.Contains("-1 norm") && scaleContext.Texts.Contains("1 norm"),
+            "unknown 3D vertex suppresses incident edges and restoring a demo resets scale units");
         mesh.FakeResize(30, 20); var tiny = new DrawingContext(); mesh.FakeRender(tiny);
         Check(tiny.Lines.Count == 0 && !tiny.NonFinitePoint, "3D safely skips an unusable tiny surface");
     }

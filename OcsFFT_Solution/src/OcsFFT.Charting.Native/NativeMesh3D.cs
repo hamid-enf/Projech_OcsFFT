@@ -96,9 +96,12 @@ namespace Enf.OcsFFT.Charting.Native
     public struct NativeMeshLine
     {
         public double X0, Y0, X1, Y1;
+        /// <summary>Mean of the two finite, normalized endpoint heights;
+        /// for line coloring only, not a new sample or measurement.</summary>
+        public double MeanHeight;
         public bool AlongRows;
-        public NativeMeshLine(double x0, double y0, double x1, double y1, bool alongRows)
-        { X0 = x0; Y0 = y0; X1 = x1; Y1 = y1; AlongRows = alongRows; }
+        public NativeMeshLine(double x0, double y0, double x1, double y1, bool alongRows, double meanHeight)
+        { X0 = x0; Y0 = y0; X1 = x1; Y1 = y1; AlongRows = alongRows; MeanHeight = meanHeight; }
     }
 
     /// <summary>Orthographic projection into bounded normalized screen units.
@@ -136,9 +139,11 @@ namespace Enf.OcsFFT.Charting.Native
                 {
                     if (double.IsNaN(mesh.HeightAt(row, col))) continue;
                     if (col + 1 < columns && !double.IsNaN(mesh.HeightAt(row, col + 1)))
-                        lines.Add(new NativeMeshLine(px[row, col], py[row, col], px[row, col + 1], py[row, col + 1], true));
+                        lines.Add(new NativeMeshLine(px[row, col], py[row, col], px[row, col + 1], py[row, col + 1], true,
+                            (mesh.HeightAt(row, col) + mesh.HeightAt(row, col + 1)) * 0.5));
                     if (row + 1 < rows && !double.IsNaN(mesh.HeightAt(row + 1, col)))
-                        lines.Add(new NativeMeshLine(px[row, col], py[row, col], px[row + 1, col], py[row + 1, col], false));
+                        lines.Add(new NativeMeshLine(px[row, col], py[row, col], px[row + 1, col], py[row + 1, col], false,
+                            (mesh.HeightAt(row, col) + mesh.HeightAt(row + 1, col)) * 0.5));
                 }
             return new NativeMeshProjection(lines.ToArray());
         }

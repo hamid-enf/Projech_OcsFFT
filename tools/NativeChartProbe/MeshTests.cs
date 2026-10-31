@@ -70,6 +70,7 @@ internal static partial class Program
         double x0 = 2.0 * c0 / (z.GetLength(1) - 1) - 1, y0 = 2.0 * r0 / (z.GetLength(0) - 1) - 1;
         double x1 = 2.0 * c1 / (z.GetLength(1) - 1) - 1, y1 = 2.0 * r1 / (z.GetLength(0) - 1) - 1;
         return actual.AlongRows == alongRows
+            && Near(actual.MeanHeight, (z[r0, c0] + z[r1, c1]) * 0.5)
             && Near(actual.X0, x0 * Math.Cos(a) - y0 * Math.Sin(a))
             && Near(actual.Y0, (x0 * Math.Sin(a) + y0 * Math.Cos(a)) * Math.Sin(b) - z[r0, c0] * Math.Cos(b))
             && Near(actual.X1, x1 * Math.Cos(a) - y1 * Math.Sin(a))

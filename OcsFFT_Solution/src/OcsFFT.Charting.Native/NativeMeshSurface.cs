@@ -13,6 +13,9 @@ namespace Enf.OcsFFT.Charting.Native
         private NativeMeshProjection _geometry;
         private NativeMeshView _view = NativeMeshView.Initial, _pressView;
         private bool _rotateDrag, _pressed, _zoomDrag, _dragging;
+        private bool _spectrumColors = true;
+        private double _scaleMin = -1.0, _scaleMax = 1.0;
+        private string _scaleUnit = "norm";
         private Rect _pressPlot;
         private double _pressX, _pressY;
         private static readonly Brush Background = BrushOf(0x12, 0x19, 0x24);
@@ -21,6 +24,7 @@ namespace Enf.OcsFFT.Charting.Native
         private static readonly Pen Border = PenOf(0x54, 0x68, 0x7C);
         private static readonly Pen RowPen = PenOf(0x57, 0xD5, 0xEC);
         private static readonly Pen ColumnPen = PenOf(0x49, 0x8B, 0xC0);
+        private static readonly Pen[] SpectrumPens = BuildSpectrumPens();
         private static readonly Typeface Typeface = new Typeface("Segoe UI");
 
         public event EventHandler ViewChanged;
@@ -29,14 +33,35 @@ namespace Enf.OcsFFT.Charting.Native
         public NativeMeshView View { get { return _view; } }
         public bool RotateOnLeftDrag { get { return _rotateDrag; } }
         public int SegmentCount { get { return _geometry == null ? 0 : _geometry.Count; } }
+        public bool SpectrumColors { get { return _spectrumColors; } }
+        public double ScaleMin { get { return _scaleMin; } }
+        public double ScaleMax { get { return _scaleMax; } }
+        public string ScaleUnit { get { return _scaleUnit; } }
 
-        /// <summary>Validate and project before replacing the current mesh.</summary>
-        public void SetMesh(NativeHeightMesh mesh)
+        /// <summary>Default mesh heights have only normalized display units.</summary>
+        public void SetMesh(NativeHeightMesh mesh) { SetMesh(mesh, -1.0, 1.0, "norm"); }
+
+        /// <summary>Validate the caller-supplied color scale and project before
+        /// replacing the mesh. The scale describes display heights only.</summary>
+        public void SetMesh(NativeHeightMesh mesh, double minimum, double maximum, string unit)
         {
+            if (!NativeTrace.IsBounded(minimum) || !NativeTrace.IsBounded(maximum) || maximum <= minimum
+                || maximum - minimum < NativeTrace.MinimumSpan)
+                throw new ArgumentException("Color scale must have finite, bounded and increasing endpoints.");
+            if (string.IsNullOrWhiteSpace(unit) || unit.Length > 12 || unit != unit.Trim())
+                throw new ArgumentException("Color scale unit must be 1..12 trimmed characters.", "unit");
+            foreach (char c in unit) if (char.IsControl(c)) throw new ArgumentException("Invalid color scale unit.", "unit");
             NativeMeshView initial = NativeMeshView.Initial;
             NativeMeshProjection geometry = NativeMeshProjection.Build(mesh, initial.Yaw, initial.Pitch);
             CancelGesture(); _mesh = mesh; _geometry = geometry; _view = initial; _rotateDrag = false;
+            _scaleMin = minimum; _scaleMax = maximum; _scaleUnit = unit;
             Publish();
+        }
+
+        public void ToggleSpectrumColors()
+        {
+            if (_mesh == null) return;
+            _spectrumColors = !_spectrumColors; Publish();
         }
 
         public void Rotate()
@@ -72,7 +97,10 @@ namespace Enf.OcsFFT.Charting.Native
         }
         private Rect Plot()
         {
-            return ActualWidth < 50 || ActualHeight < 50 ? Rect.Empty : new Rect(12, 12, ActualWidth - 24, ActualHeight - 24);
+            if (ActualWidth < 50 || ActualHeight < 50) return Rect.Empty;
+            // Reserve a right gutter for the colour scale on usable widths.
+            double gutter = ActualWidth >= 180 ? 78.0 : 0.0;
+            return new Rect(12, 12, ActualWidth - 24 - gutter, ActualHeight - 24);
         }
 
         protected override void OnRender(DrawingContext dc)
@@ -88,15 +116,72 @@ namespace Enf.OcsFFT.Charting.Native
             for (int i = 0; i < _geometry.Count; i++)
             {
                 NativeMeshLine line = _geometry.LineAt(i);
-                dc.DrawLine(line.AlongRows ? RowPen : ColumnPen,
+                Pen pen = _spectrumColors ? SpectrumPen(line.MeanHeight) : (line.AlongRows ? RowPen : ColumnPen);
+                dc.DrawLine(pen,
                     new Point(cx + scale * line.X0, cy + scale * line.Y0),
                     new Point(cx + scale * line.X1, cy + scale * line.Y1));
             }
             dc.Pop();
+            if (_spectrumColors && ActualWidth >= 180) DrawScale(dc, plot);
             double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
             var title = new FormattedText("ORTHOGRAPHIC WIREFRAME · X/Y/Z NORMALIZED", CultureInfo.InvariantCulture,
                 FlowDirection.LeftToRight, Typeface, 10.0, Text, dpi);
             if (title.Width < plot.Width) dc.DrawText(title, new Point(plot.Left + 8, plot.Top + 6));
+        }
+
+        private void DrawScale(DrawingContext dc, Rect plot)
+        {
+            double height = Math.Min(160.0, plot.Height - 20.0);
+            if (height <= 0) return;
+            double left = plot.Right + 10.0, top = plot.Top + (plot.Height - height) * 0.5;
+            for (int i = 0; i < SpectrumPens.Length; i++)
+            {
+                double y0 = top + height * i / SpectrumPens.Length;
+                double y1 = top + height * (i + 1) / SpectrumPens.Length;
+                dc.DrawRectangle(SpectrumPens[SpectrumPens.Length - 1 - i].Brush, null,
+                    new Rect(left, y0, 12, y1 - y0));
+            }
+            double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+            var high = new FormattedText(ScaleLabel(_scaleMax, _scaleUnit),
+                CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Typeface, 10.0, Text, dpi);
+            var low = new FormattedText(ScaleLabel(_scaleMin, _scaleUnit),
+                CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Typeface, 10.0, Text, dpi);
+            if (left + 16 + Math.Max(high.Width, low.Width) <= ActualWidth)
+            {
+                dc.DrawText(high, new Point(left + 16, top - high.Height * 0.5));
+                dc.DrawText(low, new Point(left + 16, top + height - low.Height * 0.5));
+            }
+        }
+
+        // Round-trip precision avoids displaying two different endpoints as the
+        // same value; labels that do not fit are omitted rather than truncated.
+        private static string ScaleLabel(double value, string unit)
+        { return value.ToString("G17", CultureInfo.InvariantCulture) + " " + unit; }
+
+        private static Pen SpectrumPen(double normalizedHeight)
+        {
+            double t = Math.Max(0.0, Math.Min(1.0, (normalizedHeight + 1.0) * 0.5));
+            int index = (int)Math.Round(t * (SpectrumPens.Length - 1));
+            return SpectrumPens[index];
+        }
+
+        private static Pen[] BuildSpectrumPens()
+        {
+            // Fixed blue/cyan/green/yellow/red ramp; one pre-frozen pen per
+            // level, not a new brush allocation per edge or animation frame.
+            byte[,] stops = { { 20, 40, 160 }, { 40, 190, 235 }, { 80, 220, 110 },
+                { 245, 220, 55 }, { 245, 70, 45 } };
+            var pens = new Pen[32];
+            for (int i = 0; i < pens.Length; i++)
+            {
+                double p = 4.0 * i / (pens.Length - 1), t = p - Math.Min(3, (int)p);
+                int a = Math.Min(3, (int)p);
+                byte r = (byte)Math.Round(stops[a, 0] * (1 - t) + stops[a + 1, 0] * t);
+                byte g = (byte)Math.Round(stops[a, 1] * (1 - t) + stops[a + 1, 1] * t);
+                byte b = (byte)Math.Round(stops[a, 2] * (1 - t) + stops[a + 1, 2] * t);
+                pens[i] = PenOf(r, g, b);
+            }
+            return pens;
         }
 
         private void StartGesture(MouseButtonEventArgs e, bool zoom)
