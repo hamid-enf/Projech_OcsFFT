@@ -31,6 +31,12 @@ namespace Enf.OcsFFT.Charting.Native
     /// acquisition or frequency calibration is performed here.</summary>
     public sealed class NativeHeatmap
     {
+        /// <summary>Bounded display range only; never alters source cells.</summary>
+        public static bool IsValidLevelRange(double floor, double ceiling)
+        {
+            return NativeTrace.IsFinite(floor) && NativeTrace.IsFinite(ceiling)
+                && floor >= -1000 && ceiling <= 1000 && ceiling - floor >= 0.000001;
+        }
         public const int MaxColumns = 128;
         public const int MaxRows = 129;
         private readonly double[] _times, _frequencies;

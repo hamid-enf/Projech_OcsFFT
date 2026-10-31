@@ -72,5 +72,78 @@ internal static partial class Program
         Check(SameView(before, heat.Viewport) && !heat.IsMouseCaptured, "lost capture cannot continue a heatmap gesture");
         heat.FakeDown(Down(cx, cy)); heat.FakeResize(800, 320);
         Check(!heat.IsMouseCaptured, "resize cancels a stale heatmap gesture");
+        var otherLab = new NativeChartLabWindow(); var controls = new List<UIElement>(); Collect((UIElement)otherLab.Content, controls);
+        var secondHeat = controls.Find(e => e is NativeHeatmapSurface) as NativeHeatmapSurface;
+        var secondSlice = controls.Find(e => e is NativeHeatmapSliceSurface) as NativeHeatmapSliceSurface;
+        var apply = FindButton(controls, "Apply heat range");
+        var floor = controls.Find(e => e is TextBox && object.Equals(((TextBox)e).ToolTip, "Heat floor dB")) as TextBox;
+        var ceiling = controls.Find(e => e is TextBox && object.Equals(((TextBox)e).ToolTip, "Heat ceiling dB")) as TextBox;
+        Check(secondHeat != null && secondSlice != null && apply != null && floor != null && ceiling != null,
+            "manual finite heatmap floor and ceiling controls are reachable");
+        if (secondHeat == null || secondSlice == null || apply == null || floor == null || ceiling == null) return;
+        secondHeat.FakeResize(900, 320); var h = new DrawingContext(); secondHeat.FakeRender(h); var p = PlotRecord(h).Rect;
+        double xx = p.Left + p.Width * (9.5 / 48), yy = p.Bottom - p.Height * (7.5 / 32);
+        secondHeat.FakeDown(Down(xx, yy)); secondHeat.FakeUp(Up(xx, yy));
+        secondSlice.FakeResize(900, 220); var sliceCtx = new DrawingContext(); secondSlice.FakeRender(sliceCtx);
+        var slicePlot = PlotRecord(sliceCtx).Rect; double sx = slicePlot.Left + slicePlot.Width / 2, sy = slicePlot.Top + slicePlot.Height / 2;
+        secondSlice.FakeRightDown(RightDown(sx, sy)); secondSlice.FakeMove(RightMove(sx + 80, sy)); secondSlice.FakeRightUp(RightUp(sx + 80, sy));
+        double zoomMin = secondSlice.Viewport.XMin, zoomMax = secondSlice.Viewport.XMax;
+        var data = secondHeat.Data; double sourceLevel = data.LevelAt(7, 9);
+        floor.Text = "-105.5"; ceiling.Text = "-15.25"; apply.FakeClick();
+        Check(secondHeat.Floor == -105.5 && secondHeat.Ceiling == -15.25 && ReferenceEquals(data, secondHeat.Data)
+            && data.LevelAt(7, 9) == sourceLevel && secondHeat.SelectedColumn == 9 && secondSlice.Column != null
+            && secondSlice.Viewport.YMin == -105.5 && secondSlice.Viewport.YMax == -15.25
+            && Near(secondSlice.Viewport.XMin, zoomMin) && Near(secondSlice.Viewport.XMax, zoomMax)
+            && FindButton(controls, "Heat range: -105.5..-15.25 dB") != null,
+            "manual heat range recolors only and synchronizes selected slice level axis");
+        foreach (string invalid in new[] { "NaN", "Infinity", "", "-1001" })
+        {
+            floor.Text = invalid; ceiling.Text = "0"; apply.FakeClick();
+            Check(secondHeat.Floor == -105.5 && secondHeat.Ceiling == -15.25
+                && secondSlice.Viewport.YMin == -105.5 && secondSlice.Viewport.YMax == -15.25,
+                "invalid heat range is rejected atomically: " + invalid);
+        }
+        floor.Text = "-5"; ceiling.Text = "-10"; apply.FakeClick();
+        Check(secondHeat.Floor == -105.5 && secondHeat.Ceiling == -15.25
+            && controls.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)
+                && ((TextBlock)e).Text.Contains("Invalid heat range")), "reversed manual limits are reported without changing state");
+        Check(!secondSlice.TrySetLevelRange(double.NaN, 0) && !secondSlice.TrySetLevelRange(-1, -1)
+            && secondSlice.Viewport.YMin == -105.5 && secondSlice.Viewport.YMax == -15.25,
+            "invalid direct slice range preserves its column and viewport");
+        var loadPage = FindButton(controls, "STFT 1024 PAGE");
+        if (loadPage != null) loadPage.FakeClick();
+        h = new DrawingContext(); secondHeat.FakeRender(h); p = PlotRecord(h).Rect;
+        xx = p.Left + p.Width * .5; yy = p.Bottom - p.Height * .5;
+        secondHeat.FakeDown(Down(xx, yy)); secondHeat.FakeUp(Up(xx, yy));
+        Check(loadPage != null && secondHeat.Data.Rows == 129 && secondSlice.Column != null
+            && secondHeat.Floor == -105.5 && secondSlice.Viewport.YMin == -105.5 && secondSlice.Viewport.YMax == -15.25,
+            "manual range persists when selecting a column of a new computed STFT page");
+        var preset = FindButton(controls, "Heat range: -105.5..-15.25 dB");
+        if (preset != null) preset.FakeClick();
+        Check(secondHeat.Floor == -110 && secondHeat.Ceiling == 0 && floor.Text == "-110" && ceiling.Text == "0"
+            && secondSlice.Viewport.YMin == -110 && secondSlice.Viewport.YMax == 0, "preset synchronizes both input boxes and selected slice");
+        Check(!secondHeat.TrySetRange(double.NaN, 0) && !secondHeat.TrySetRange(-1, -1)
+            && secondHeat.Floor == -110 && secondHeat.Ceiling == 0, "invalid direct range setter preserves previous range");
+        var map = new NativeHeatmap(new[] { 0.0, 1.0, 2.0 }, new[] { 0.0, 100.0, 200.0 },
+            new double[,] { { -200, 0 }, { -55, double.NaN } });
+        var paletteSurface = new NativeHeatmapSurface(); paletteSurface.SetData(map); paletteSurface.FakeResize(900, 320);
+        string[] paletteNames = { "COOL", "WARM", "ENF LAB", "MAGMA LAB", "VIRIDIS LAB", "GRAY" };
+        var paletteColors = new HashSet<string>(); bool paletteGaps = true;
+        foreach (string name in paletteNames)
+        {
+            var pc = new DrawingContext(); paletteSurface.FakeRender(pc);
+            var colors = pc.RectangleRecords; var low = colors[2].Color; var high = colors[3].Color; var unknown = colors[5].Color;
+            paletteColors.Add(low.R + ":" + low.G + ":" + low.B + "/" + high.R + ":" + high.G + ":" + high.B);
+            paletteGaps &= paletteSurface.PaletteName == name && unknown.R == 0x43 && unknown.G == 0x25 && unknown.B == 0x31
+                && ReferenceEquals(paletteSurface.Data, map) && double.IsNaN(map.LevelAt(1, 1));
+            if (name == "ENF LAB") paletteGaps &= low.R == 19 && low.G == 19 && low.B == 38 && high.R == 255 && high.G == 122 && high.B == 0;
+            if (name == "MAGMA LAB") paletteGaps &= low.R == 0 && low.G == 0 && low.B == 4 && high.R == 252 && high.G == 253 && high.B == 191;
+            if (name == "VIRIDIS LAB") paletteGaps &= low.R == 68 && low.G == 1 && low.B == 84 && high.R == 253 && high.G == 231 && high.B == 37;
+            if (name == "GRAY") paletteGaps &= low.R == 11 && low.G == 11 && low.B == 11 && high.R == 242 && high.G == 242 && high.B == 242;
+            paletteSurface.CyclePalette();
+        }
+        Check(paletteGaps && paletteColors.Count == paletteNames.Length && paletteSurface.PaletteName == "COOL",
+            "six bounded color palettes preserve unknown cells and cycle without changing source data");
+
     }
 }

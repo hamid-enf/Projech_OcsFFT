@@ -14,6 +14,11 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (APP + 'Views/NativeChartLabWindow.cs', 'applyRange.Click += delegate', 'applyRange.Click += other', 'heat display options must stay bounded'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'slice.TrySetLevelRange(heatmap.Floor, heatmap.Ceiling);', '', 'heat display options must stay bounded'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'not product-exact palettes', 'product-exact palettes', 'heat display options must stay bounded'),
+    (NATIVE + 'NativeHeatmapSurface.cs', 'NativeHeatmap.IsValidLevelRange(floor, ceiling)', 'true', 'heat display options must stay bounded'),
+    (NATIVE + 'NativeHeatmapSurface.cs', 'double.IsNaN(value) ? Gap : PaletteBrush(value)', 'PaletteBrush(value)', 'heat display options must stay bounded'),
     (APP + 'Views/NativeChartLabWindow.cs', 'heat256.Click += delegate { loadPage(256, false); };', '', 'paged STFT controls must disclose'),
     (APP + 'Views/NativeChartLabWindow.cs', 'heat1024.Click += delegate { loadPage(1024, false); };', '', 'paged STFT controls must disclose'),
     (APP + 'Views/NativeChartLabWindow.cs', 'heat4096.Click += delegate { loadPage(4096, false); };', '', 'paged STFT controls must disclose'),

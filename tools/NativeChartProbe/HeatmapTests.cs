@@ -7,6 +7,12 @@ internal static partial class Program
 {
     private static void HeatmapTests()
     {
+        Check(NativeHeatmap.IsValidLevelRange(-110, 0) && NativeHeatmap.IsValidLevelRange(-1000, 1000)
+            && NativeHeatmap.IsValidLevelRange(-90.5, -20.25) && NativeHeatmap.IsValidLevelRange(0, .000001)
+            && !NativeHeatmap.IsValidLevelRange(double.NaN, 0) && !NativeHeatmap.IsValidLevelRange(-1, double.PositiveInfinity)
+            && !NativeHeatmap.IsValidLevelRange(0, 0) && !NativeHeatmap.IsValidLevelRange(1, 0)
+            && !NativeHeatmap.IsValidLevelRange(-1001, 0) && !NativeHeatmap.IsValidLevelRange(0, 1001)
+            && !NativeHeatmap.IsValidLevelRange(0, .0000001), "heat level range validation is finite, ordered and bounded");
         double[] t = { 0, .1, .6, 1 }, f = { 0, 100, 800 };
         var z = new double[,] { { -100, double.NaN, -50 }, { -80, -60, -40 } };
         var map = new NativeHeatmap(t, f, z);

@@ -189,6 +189,11 @@ def check(overlay=None, bom_overlay=None):
          and 'heatPageGap.Click += delegate { loadPage(256, true); };' in lab
          and 'other frames and bins are not shown' in lab and 'Not board input or measurement.' in lab,
          'paged STFT controls must disclose partial synthetic source')
+    heat_surface = read(BASE + 'src/OcsFFT.Charting.Native/NativeHeatmapSurface.cs')
+    want('applyRange.Click += delegate' in lab and 'slice.TrySetLevelRange(heatmap.Floor, heatmap.Ceiling);' in lab
+         and 'not product-exact palettes' in lab and 'NativeHeatmap.IsValidLevelRange(floor, ceiling)' in heat_surface
+         and 'double.IsNaN(value) ? Gap : PaletteBrush(value)' in heat_surface,
+         'heat display options must stay bounded, synchronized and gap-aware')
     want('toStft.Click += delegate { stftSection.BringIntoView(); };' in lab
          and 'heatmap.SetData(ChartLabSamples.HeatmapDemo());' in lab
          and 'not an STFT, live input, or measurement' in lab and 'UNKNOWN GAP' in lab,

@@ -22,7 +22,19 @@ namespace Enf.OcsFFT.Charting.Native
         private static readonly Brush Text = BrushOf(0xB6, 0xC4, 0xD4);
         private static readonly Pen Border = PenOf(0x54, 0x68, 0x7C);
         private static readonly Pen Selected = PenOf(0xFF, 0xE4, 0x87);
-        private static readonly Brush[][] Palettes = { BuildPalette(false), BuildPalette(true) };
+        private static readonly string[] PaletteNames = { "COOL", "WARM", "ENF LAB", "MAGMA LAB", "VIRIDIS LAB", "GRAY" };
+        // Compact Lab approximations of the product's named stops, sampled
+        // into 16 frozen brushes. They are not exact product colormap parity.
+        private static readonly Brush[][] Palettes = {
+            BuildPalette(false), BuildPalette(true),
+            BuildStops(new double[,] { { 0, 19, 19, 38 }, { .2, 27, 58, 107 }, { .45, 31, 122, 140 },
+                { .7, 63, 163, 77 }, { .85, 232, 197, 22 }, { 1, 255, 122, 0 } }),
+            BuildStops(new double[,] { { 0, 0, 0, 4 }, { .25, 59, 15, 112 }, { .5, 140, 41, 129 },
+                { .7, 222, 73, 104 }, { .85, 254, 159, 109 }, { 1, 252, 253, 191 } }),
+            BuildStops(new double[,] { { 0, 68, 1, 84 }, { .25, 59, 82, 139 }, { .5, 33, 145, 140 },
+                { .75, 94, 201, 98 }, { 1, 253, 231, 37 } }),
+            BuildStops(new double[,] { { 0, 11, 11, 11 }, { 1, 242, 242, 242 } })
+        };
         private static readonly Typeface Typeface = new Typeface("Segoe UI");
 
         public event EventHandler ViewChanged;
@@ -30,7 +42,7 @@ namespace Enf.OcsFFT.Charting.Native
         public NativeViewport Viewport { get { return _view; } }
         public int SelectedRow { get { return _selectedRow; } }
         public int SelectedColumn { get { return _selectedColumn; } }
-        public string PaletteName { get { return _palette == 0 ? "COOL" : "WARM"; } }
+        public string PaletteName { get { return PaletteNames[_palette]; } }
         public double Floor { get { return _floor; } }
         public double Ceiling { get { return _ceiling; } }
 
@@ -47,10 +59,17 @@ namespace Enf.OcsFFT.Charting.Native
             if (_data == null) return;
             CancelGesture(); _view = _fit; Publish();
         }
+        /// <summary>Changes color mapping only; cell values and selection remain untouched.</summary>
+        public bool TrySetRange(double floor, double ceiling)
+        {
+            if (!NativeHeatmap.IsValidLevelRange(floor, ceiling)) return false;
+            if (_floor == floor && _ceiling == ceiling) return true;
+            _floor = floor; _ceiling = ceiling; Publish(); return true;
+        }
         public void CyclePalette() { _palette = (_palette + 1) % Palettes.Length; Publish(); }
         public void CycleRange()
         {
-            if (_floor == -110) { _floor = -90; _ceiling = -20; }
+            if (_floor == -110 && _ceiling == 0) { _floor = -90; _ceiling = -20; }
             else { _floor = -110; _ceiling = 0; }
             Publish();
         }
@@ -199,6 +218,21 @@ namespace Enf.OcsFFT.Charting.Native
         { var brush = new SolidColorBrush(Color.FromRgb(r, g, b)); brush.Freeze(); return brush; }
         private static Pen PenOf(byte r, byte g, byte b)
         { var pen = new Pen(BrushOf(r, g, b), 1.0); pen.Freeze(); return pen; }
+        private static Brush[] BuildStops(double[,] stops)
+        {
+            var brushes = new Brush[16]; int last = stops.GetLength(0) - 1;
+            for (int i = 0; i < brushes.Length; i++)
+            {
+                double t = i / 15.0; int left = 0;
+                while (left + 1 < last && t > stops[left + 1, 0]) left++;
+                double fraction = (t - stops[left, 0]) / (stops[left + 1, 0] - stops[left, 0]);
+                byte r = (byte)Math.Round(stops[left, 1] + fraction * (stops[left + 1, 1] - stops[left, 1]));
+                byte g = (byte)Math.Round(stops[left, 2] + fraction * (stops[left + 1, 2] - stops[left, 2]));
+                byte b = (byte)Math.Round(stops[left, 3] + fraction * (stops[left + 1, 3] - stops[left, 3]));
+                brushes[i] = BrushOf(r, g, b);
+            }
+            return brushes;
+        }
         private static Brush[] BuildPalette(bool warm)
         {
             var brushes = new Brush[16];

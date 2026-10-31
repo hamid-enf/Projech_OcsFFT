@@ -150,6 +150,7 @@ namespace System.Windows.Controls
         public Brush Foreground { get; set; }
         public TextWrapping TextWrapping { get; set; }
     }
+    public class TextBox : FrameworkElement { public string Text { get; set; } }
     public class Button : FrameworkElement
     {
         public object Content { get; set; }

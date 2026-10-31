@@ -384,6 +384,11 @@ namespace Enf.OcsFFT.App.Views
             var heatButtons = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
             var heatPalette = Button("Heat palette: COOL"); var heatRange = Button("Heat range: -110..0 dB");
             var heatFit = Button("Heat fit");
+            var floorBox = new TextBox { Text = "-110", Width = 80, ToolTip = "Heat floor dB", Margin = new Thickness(3, 2, 8, 2) };
+            var ceilingBox = new TextBox { Text = "0", Width = 80, ToolTip = "Heat ceiling dB", Margin = new Thickness(3, 2, 8, 2) };
+            var applyRange = Button("Apply heat range");
+            var rangeFeedback = new TextBlock { Text = "Color range only; source cells are unchanged.", Foreground = Solid(0xB6, 0xC4, 0xD4),
+                Margin = new Thickness(0, 3, 0, 5), TextWrapping = TextWrapping.Wrap };
             var heatCells = Button("STFT cells TEST");
             var heatCalc = Button("STFT Hann CALC");
             var heatGap = Button("STFT gap CALC");
@@ -391,15 +396,39 @@ namespace Enf.OcsFFT.App.Views
             var heat4096 = Button("STFT 4096 PAGE"); var heatPageGap = Button("STFT page GAP");
             var freqPrev = Button("STFT F prev"); var freqNext = Button("STFT F next");
             var timePrev = Button("STFT T prev"); var timeNext = Button("STFT T next");
+            heatPalette.ToolTip = "COOL/WARM plus 16-level Lab approximations of ENF, MAGMA, VIRIDIS and GRAY; not product-exact palettes.";
             heatPalette.Click += delegate { heatmap.CyclePalette(); };
-            heatRange.Click += delegate { heatmap.CycleRange(); };
+            heatRange.Click += delegate
+            {
+                heatmap.CycleRange(); floorBox.Text = heatmap.Floor.ToString("G17", CultureInfo.InvariantCulture);
+                ceilingBox.Text = heatmap.Ceiling.ToString("G17", CultureInfo.InvariantCulture);
+                rangeFeedback.Text = "Color range only; source cells are unchanged.";
+            };
+            applyRange.Click += delegate
+            {
+                double low, high;
+                if (!TryHeatLevel(floorBox.Text, out low) || !TryHeatLevel(ceilingBox.Text, out high) || !heatmap.TrySetRange(low, high))
+                {
+                    rangeFeedback.Text = "Invalid heat range: use finite -1000..1000 dB, floor below ceiling, at least 0.000001 dB apart.";
+                    return;
+                }
+                floorBox.Text = heatmap.Floor.ToString("G17", CultureInfo.InvariantCulture);
+                ceilingBox.Text = heatmap.Ceiling.ToString("G17", CultureInfo.InvariantCulture);
+                rangeFeedback.Text = "Color range only; source cells are unchanged.";
+            };
             heatFit.Click += delegate { heatmap.FitView(); };
             heatButtons.Children.Add(heatPalette); heatButtons.Children.Add(heatRange); heatButtons.Children.Add(heatFit);
             heatButtons.Children.Add(heatCells); heatButtons.Children.Add(heatCalc); heatButtons.Children.Add(heatGap);
             heatButtons.Children.Add(heat256); heatButtons.Children.Add(heat1024); heatButtons.Children.Add(heat4096);
             heatButtons.Children.Add(heatPageGap); heatButtons.Children.Add(freqPrev); heatButtons.Children.Add(freqNext);
             heatButtons.Children.Add(timePrev); heatButtons.Children.Add(timeNext);
-            stftSection.Children.Add(heatButtons); stftSection.Children.Add(heatmap);
+            stftSection.Children.Add(heatButtons);
+            var rangeInputs = new WrapPanel { Margin = new Thickness(0, 0, 0, 2) };
+            rangeInputs.Children.Add(new TextBlock { Text = "Floor dB", VerticalAlignment = VerticalAlignment.Center });
+            rangeInputs.Children.Add(floorBox);
+            rangeInputs.Children.Add(new TextBlock { Text = "Ceiling dB", VerticalAlignment = VerticalAlignment.Center });
+            rangeInputs.Children.Add(ceilingBox); rangeInputs.Children.Add(applyRange);
+            stftSection.Children.Add(rangeInputs); stftSection.Children.Add(rangeFeedback); stftSection.Children.Add(heatmap);
             var heatStatus = new TextBlock { Foreground = Solid(0xB6, 0xC4, 0xD4), Margin = new Thickness(0, 6, 0, 0),
                 TextWrapping = TextWrapping.Wrap };
             var slice = new NativeHeatmapSliceSurface { Height = 220, MinHeight = 160 };
@@ -423,8 +452,9 @@ namespace Enf.OcsFFT.App.Views
             heatmap.ViewChanged += delegate
             {
                 heatPalette.Content = "Heat palette: " + heatmap.PaletteName;
-                heatRange.Content = "Heat range: " + heatmap.Floor.ToString("0", CultureInfo.InvariantCulture)
-                    + ".." + heatmap.Ceiling.ToString("0", CultureInfo.InvariantCulture) + " dB";
+                heatRange.Content = "Heat range: " + heatmap.Floor.ToString("G17", CultureInfo.InvariantCulture)
+                    + ".." + heatmap.Ceiling.ToString("G17", CultureInfo.InvariantCulture) + " dB";
+                slice.TrySetLevelRange(heatmap.Floor, heatmap.Ceiling);
                 int row = heatmap.SelectedRow, col = heatmap.SelectedColumn;
                 if (col < 0) slice.Clear();
                 else if (slice.Column == null || !ReferenceEquals(slice.Column.Map, heatmap.Data) || slice.Column.Column != col)
@@ -1140,6 +1170,13 @@ namespace Enf.OcsFFT.App.Views
                     + (_chart.IsSpectrum ? " dB" : "");
             }
             _cursorState.Text = text;
+        }
+
+        private static bool TryHeatLevel(string text, out double value)
+        {
+            bool parsed = double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value)
+                || double.TryParse(text, NumberStyles.Float, CultureInfo.CurrentCulture, out value);
+            return parsed && NativeTrace.IsFinite(value);
         }
 
         private static Button Button(string text)

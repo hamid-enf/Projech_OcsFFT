@@ -14,6 +14,7 @@ namespace Enf.OcsFFT.Charting.Native
         private Rect _pressPlot;
         private bool _pressed, _zoomDrag, _dragging;
         private double _pressX, _pressY;
+        private double _rangeFloor = -110, _rangeCeiling = 0;
         private static readonly Brush Back = BrushOf(0x12, 0x19, 0x24);
         private static readonly Brush PlotBack = BrushOf(0x0D, 0x12, 0x1A);
         private static readonly Brush Bar = BrushOf(0x57, 0xD5, 0xEC);
@@ -31,12 +32,25 @@ namespace Enf.OcsFFT.Charting.Native
         {
             if (column == null) throw new ArgumentNullException("column");
             NativeViewport fit;
-            if (!NativeViewport.TryCreate(column.FrequencyEdge(0), column.FrequencyEdge(column.Count), -110, 0, out fit))
+            if (!NativeViewport.TryCreate(column.FrequencyEdge(0), column.FrequencyEdge(column.Count), _rangeFloor, _rangeCeiling, out fit))
                 throw new ArgumentException("Invalid frequency slice domain.", "column");
             bool sameMap = _column != null && ReferenceEquals(_column.Map, column.Map);
             CancelGesture(); _column = column; _fit = fit;
             if (!sameMap) _view = fit;
             Publish();
+        }
+        /// <summary>Synchronize display level range while keeping the current
+        /// frequency zoom and selected immutable column. No sample is changed.</summary>
+        public bool TrySetLevelRange(double floor, double ceiling)
+        {
+            if (!NativeHeatmap.IsValidLevelRange(floor, ceiling)) return false;
+            if (_rangeFloor == floor && _rangeCeiling == ceiling) return true;
+            NativeViewport fit = _fit, view = _view;
+            if (_column != null && (!NativeViewport.TryCreate(_column.FrequencyEdge(0), _column.FrequencyEdge(_column.Count), floor, ceiling, out fit)
+                || !NativeViewport.TryCreate(_view.XMin, _view.XMax, floor, ceiling, out view))) return false;
+            CancelGesture(); _rangeFloor = floor; _rangeCeiling = ceiling;
+            if (_column != null) { _fit = fit; _view = view; }
+            Publish(); return true;
         }
         public void Clear()
         {
