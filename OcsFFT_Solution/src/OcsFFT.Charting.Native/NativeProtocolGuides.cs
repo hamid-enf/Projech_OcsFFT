@@ -148,6 +148,39 @@ namespace Enf.OcsFFT.Charting.Native
             if (min > item.Start || max < item.End || !NativeViewport.TryCreate(min, max, current.YMin, current.YMax, out view)) return false;
             result = view; return true;
         }
+        /// <summary>Find only supplied, known bit endpoints on one lane and
+        /// allowed sources. The endpoint and the path from the target must be
+        /// inside the visible X bounds and continuously covered. Equal-distance
+        /// ties choose the earlier time, then the first supplied guide/endpoint.
+        /// This is a display position, not a decoded or measured transition.</summary>
+        public bool TryNearestBitBoundary(int lane, int sourceMask, double time, double maxDistance,
+            double viewMin, double viewMax, out double boundary, out int guideIndex, out bool isStart)
+        {
+            boundary = double.NaN; guideIndex = -1; isStart = false;
+            if (lane < 0 || lane >= Document.Count || sourceMask < 1 || (sourceMask & ~3) != 0
+                || !NativeTrace.IsFinite(time) || !NativeTrace.IsFinite(maxDistance) || maxDistance < 0.0
+                || !NativeTrace.IsFinite(viewMin) || !NativeTrace.IsFinite(viewMax) || viewMax < viewMin
+                || time < viewMin || time > viewMax) return false;
+            NativeTrace trace = Document.SeriesAt(lane).Trace; double best = maxDistance; bool found = false;
+            for (int i = 0; i < _items.Length; i++)
+            {
+                NativeProtocolGuide item = _items[i];
+                if (!_known[i] || item.Shape != NativeProtocolShape.Bit || item.Lane != lane
+                    || (sourceMask & (int)item.Source) == 0) continue;
+                for (int side = 0; side < 2; side++)
+                {
+                    double candidate = side == 0 ? item.Start : item.End;
+                    double distance = Math.Abs(candidate - time);
+                    if (candidate < viewMin || candidate > viewMax || distance > best
+                        || (found && distance == best && candidate >= boundary)) continue;
+                    double left = Math.Min(candidate, time), right = Math.Max(candidate, time);
+                    if (!Covered(trace, left, right, left == right)) continue;
+                    found = true; best = distance; boundary = candidate; guideIndex = i; isStart = side == 0;
+                }
+            }
+            return found;
+        }
+
         private static bool SegmentKnown(NativeTrace trace, int left)
         {
             return left >= 0 && left + 1 < trace.Count && NativeTrace.IsFinite(trace.YAt(left))

@@ -14,6 +14,14 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (APP + 'Views/NativeChartLabWindow.cs', '_protocolSnap.Click += delegate { _chart.ToggleProtocolBitSnap(); };', '', 'bit snap must use visible explicit'),
+    (APP + 'Views/NativeChartLabWindow.cs', '_protocolSnap.IsEnabled = _chart.CanSnapProtocolBits;', '', 'bit snap must use visible explicit'),
+    (NATIVE + 'NativeChartSurface.cs', 'if (_edgeSnap) _protocolBitSnap = false;', '', 'bit snap must use visible explicit'),
+    (NATIVE + 'NativeChartSurface.cs', 'if (_protocolBitSnap) _edgeSnap = false;', '', 'bit snap must use visible explicit'),
+    (NATIVE + 'NativeProtocolGuides.cs', 'if (!_known[i] || item.Shape != NativeProtocolShape.Bit || item.Lane != lane', 'if (item.Shape != NativeProtocolShape.Bit || item.Lane != lane', 'bit snap must use visible explicit'),
+    (NATIVE + 'NativeProtocolGuides.cs', '|| (sourceMask & (int)item.Source) == 0) continue;', ') continue;', 'bit snap must use visible explicit'),
+    (NATIVE + 'NativeProtocolGuides.cs', 'candidate < viewMin || candidate > viewMax || distance > best', 'distance > best', 'bit snap must use visible explicit'),
+    (NATIVE + 'NativeProtocolGuides.cs', 'if (!Covered(trace, left, right, left == right)) continue;', '', 'bit snap must use visible explicit'),
     (APP + 'Views/NativeChartLabWindow.cs', 'if (!_chart.IsSpectrum)\n                {\n                    double reciprocal;', 'if (_chart.IsSpectrum)\n                {\n                    double reciprocal;', 'cursor reciprocal must be finite'),
     (APP + 'Views/NativeChartLabWindow.cs', 'NativeCursorMath.TryReciprocalTime(_chart.CursorA, _chart.CursorB, out reciprocal)', 'false', 'cursor reciprocal must be finite'),
     (APP + 'Views/NativeChartLabWindow.cs', 'not signal measurements):', 'measured):', 'cursor reciprocal must be finite'),

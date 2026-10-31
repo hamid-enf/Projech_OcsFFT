@@ -81,7 +81,7 @@ namespace Enf.OcsFFT.Charting.Native
         private NativeLaneWindow _laneWindow;
         private enum CursorTarget { None, TimeA, TimeB, ValueC, ValueD }
         private CursorTarget _activeCursor;
-        private bool _timeCursorsVisible, _valueCursorsVisible, _edgeSnap;
+        private bool _timeCursorsVisible, _valueCursorsVisible, _edgeSnap, _protocolBitSnap;
         private double _cursorA, _cursorB, _cursorC, _cursorD;
         private int _snapSeries = -1;
         private string _snapInfo = "";
@@ -275,6 +275,9 @@ namespace Enf.OcsFFT.Charting.Native
         public bool CanShowValueCursors { get { return HasData && !IsXy && !EditorDrawEnabled && Layout == NativeChartLayout.AnalogOverlay; } }
         public bool CanSnapEdges { get { return _document != null && _document.Layout == NativeChartLayout.DigitalLanes; } }
         public bool EdgeSnapEnabled { get { return _edgeSnap; } }
+        public bool CanSnapProtocolBits { get { return _protocolGuides != null && _protocolMask != 0
+            && (_protocolDetails & NativeProtocolDetails.Bits) != 0 && _protocolBitGrid; } }
+        public bool ProtocolBitSnapEnabled { get { return _protocolBitSnap; } }
         public double CursorA { get { return _cursorA; } }
         public double CursorB { get { return _cursorB; } }
         public double CursorC { get { return _cursorC; } }
@@ -475,7 +478,7 @@ namespace Enf.OcsFFT.Charting.Native
         {
             CancelGesture();
             _spectrum = false; _spectrumBarsEnabled = false; _spectrumBars = null; _cachedYGutterDpi = double.NaN;
-            _protocolGuides = null; _protocolMask = 3; _protocolDetails = NativeProtocolDetails.All; _protocolBitGrid = _protocolBitBadges = true; _protocolCycleGuideIndex = -1;
+            _protocolGuides = null; _protocolMask = 3; _protocolDetails = NativeProtocolDetails.All; _protocolBitGrid = _protocolBitBadges = true; _protocolCycleGuideIndex = -1; _protocolBitSnap = false;
             bool hadPointer = _hasPointer;
             _hasPointer = false; // a new record can change the plot's label gutter
             _selectedXyIndex = -1; // selections never cross snapshots
@@ -669,8 +672,25 @@ namespace Enf.OcsFFT.Charting.Native
             if (!CanSnapEdges) return;
             CancelGesture();
             _edgeSnap = !_edgeSnap;
+            if (_edgeSnap) _protocolBitSnap = false;
             _snapInfo = "";
             InvalidateVisual(); NotifyViewportChanged();
+        }
+
+        /// <summary>Opt in to visible supplied bit endpoints instead of
+        /// sample edges; both are display-only and mutually exclusive.</summary>
+        public void ToggleProtocolBitSnap()
+        {
+            if (!CanSnapProtocolBits) return;
+            CancelGesture(); _protocolBitSnap = !_protocolBitSnap;
+            if (_protocolBitSnap) _edgeSnap = false;
+            _snapInfo = ""; InvalidateVisual(); NotifyViewportChanged();
+        }
+
+        private void ReconcileProtocolSnapFilter()
+        {
+            if (!CanSnapProtocolBits) _protocolBitSnap = false;
+            _snapInfo = "";
         }
 
         /// <summary>Appearance changes affect display only. They never mutate
@@ -729,13 +749,15 @@ namespace Enf.OcsFFT.Charting.Native
             if (guides == null) throw new ArgumentNullException("guides");
             if (!IsDigital || !ReferenceEquals(guides.Document, _document))
                 throw new ArgumentException("Guides must belong to the current digital document.", "guides");
-            CancelGesture(); _protocolGuides = guides; _protocolMask = 3; _protocolDetails = NativeProtocolDetails.All; _protocolBitGrid = _protocolBitBadges = true; _protocolCycleGuideIndex = -1;
+            CancelGesture(); _protocolGuides = guides; _protocolMask = 3; _protocolDetails = NativeProtocolDetails.All; _protocolBitGrid = _protocolBitBadges = true; _protocolCycleGuideIndex = -1; _protocolBitSnap = false; _snapInfo = "";
             InvalidateVisual(); NotifyViewportChanged();
         }
         public void CycleProtocolGuides()
         {
             if (_protocolGuides == null) return;
+            CancelGesture();
             _protocolMask = _protocolMask == 3 ? 1 : (_protocolMask == 1 ? 2 : (_protocolMask == 2 ? 0 : 3));
+            ReconcileProtocolSnapFilter();
             InvalidateVisual(); NotifyViewportChanged();
         }
 
@@ -761,7 +783,7 @@ namespace Enf.OcsFFT.Charting.Native
         public void ToggleProtocolBitGrid()
         {
             if (_protocolGuides == null) return;
-            _protocolBitGrid = !_protocolBitGrid; InvalidateVisual(); NotifyViewportChanged();
+            CancelGesture(); _protocolBitGrid = !_protocolBitGrid; ReconcileProtocolSnapFilter(); InvalidateVisual(); NotifyViewportChanged();
         }
         public void ToggleProtocolBitBadges()
         {
@@ -777,7 +799,7 @@ namespace Enf.OcsFFT.Charting.Native
             if (detail != NativeProtocolDetails.Bands && detail != NativeProtocolDetails.Bits && detail != NativeProtocolDetails.Markers)
                 throw new ArgumentOutOfRangeException("detail");
             if (_protocolGuides == null) return;
-            _protocolDetails ^= detail; InvalidateVisual(); NotifyViewportChanged();
+            CancelGesture(); _protocolDetails ^= detail; ReconcileProtocolSnapFilter(); InvalidateVisual(); NotifyViewportChanged();
         }
 
         /// <summary>Show/hide unmasked original points from the latest
@@ -1914,6 +1936,21 @@ namespace Enf.OcsFFT.Charting.Native
                     else _snapInfo = _snapSeries >= 0 ? _document.SeriesAt(_snapSeries).Name + ": no nearby edge; free"
                         : "no visible lane; free";
                 }
+                else if (_protocolBitSnap && CanSnapProtocolBits)
+                {
+                    double boundary; int guideIndex; bool isStart;
+                    if (_snapSeries >= 0 && _protocolGuides.TryNearestBitBoundary(_snapSeries, _protocolMask, value,
+                        12.0 / _pressPlot.Width * _pressView.XSpan, _pressView.XMin, _pressView.XMax,
+                        out boundary, out guideIndex, out isStart))
+                    {
+                        NativeProtocolGuide guide = _protocolGuides.At(guideIndex); value = boundary;
+                        _snapInfo = _document.SeriesAt(_snapSeries).Name + ": "
+                            + (guide.Source == NativeProtocolSource.Encoder ? "ENC" : "DEC") + " explicit bit "
+                            + (isStart ? "start" : "end") + " [" + guide.Label + "]";
+                    }
+                    else _snapInfo = _snapSeries >= 0 ? _document.SeriesAt(_snapSeries).Name + ": no nearby visible bit boundary; free"
+                        : "no visible lane; free";
+                }
                 if (_activeCursor == CursorTarget.TimeA) _cursorA = value; else _cursorB = value;
             }
             else
@@ -1943,7 +1980,7 @@ namespace Enf.OcsFFT.Charting.Native
                 _dragging = false;
                 _zoomDrag = zoom;
                 _activeCursor = cursor;
-                _snapSeries = (cursor == CursorTarget.TimeA || cursor == CursorTarget.TimeB) && _edgeSnap
+                _snapSeries = (cursor == CursorTarget.TimeA || cursor == CursorTarget.TimeB) && (_edgeSnap || _protocolBitSnap)
                     ? SeriesAt(pos, plot) : -1;
                 _pressX = pos.X;
                 _pressY = pos.Y;

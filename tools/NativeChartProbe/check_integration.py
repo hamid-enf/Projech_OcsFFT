@@ -182,6 +182,15 @@ def check(overlay=None, bom_overlay=None):
          and 'bool showEdge = !bit || _protocolBitGrid;' in protocol_surface
          and '_protocolBitGrid.IsEnabled = _protocolBitBadges.IsEnabled = hasBits;' in lab,
          'protocol bit grid and badges must remain independent under the master bit filter')
+    want('_protocolSnap.Click += delegate { _chart.ToggleProtocolBitSnap(); };' in lab
+         and '_protocolSnap.IsEnabled = _chart.CanSnapProtocolBits;' in lab
+         and 'if (_edgeSnap) _protocolBitSnap = false;' in protocol_surface
+         and 'if (_protocolBitSnap) _edgeSnap = false;' in protocol_surface
+         and 'if (!_known[i] || item.Shape != NativeProtocolShape.Bit || item.Lane != lane' in protocol
+         and '|| (sourceMask & (int)item.Source) == 0) continue;' in protocol
+         and 'candidate < viewMin || candidate > viewMax || distance > best' in protocol
+         and 'if (!Covered(trace, left, right, left == right)) continue;' in protocol,
+         'bit snap must use visible explicit known endpoints with provenance and no gap crossing')
     cursor_math = read(BASE + 'src/OcsFFT.Charting.Native/NativeGestureMath.cs')
     want('if (!_chart.IsSpectrum)\n                {\n                    double reciprocal;' in lab
          and 'NativeCursorMath.TryReciprocalTime(_chart.CursorA, _chart.CursorB, out reciprocal)' in lab

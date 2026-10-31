@@ -144,6 +144,80 @@ internal static partial class Program
             }
         }
         Check(cycleOrderCorrect, "300 shuffled cycle lists match an independent chronological ordering oracle");
+        var bitItems = new[] {
+            new NativeProtocolGuide(e, bit, 0, 0, .5, "bit0"),
+            new NativeProtocolGuide(e, bit, 0, .5, 1, "bit1"),
+            new NativeProtocolGuide(e, bit, 0, 1, 2, "seam bit"),
+            new NativeProtocolGuide(NativeProtocolSource.Decoder, bit, 0, 4, 5, "decoder bit"),
+            new NativeProtocolGuide(e, frame, 0, 0, 1, "not bit") };
+        var bitNav = new NativeProtocolGuides(doc, bitItems); double boundary; int guideIndex; bool isStart;
+        Check(bitNav.TryNearestBitBoundary(0, 1, .45, .1, 0, 5, out boundary, out guideIndex, out isStart)
+            && boundary == .5 && guideIndex == 0 && !isStart
+            && bitNav.TryNearestBitBoundary(0, 1, .25, .3, 0, 5, out boundary, out guideIndex, out isStart)
+            && boundary == 0 && guideIndex == 0 && isStart
+            && bitNav.TryNearestBitBoundary(0, 2, 4.1, .2, 0, 5, out boundary, out guideIndex, out isStart)
+            && boundary == 4 && guideIndex == 3 && isStart,
+            "bit snap uses supplied endpoints, nearest earlier ties and deterministic source provenance");
+        Check(!bitNav.TryNearestBitBoundary(0, 1, 1.05, .1, 0, 5, out boundary, out guideIndex, out isStart)
+            && double.IsNaN(boundary) && guideIndex == -1
+            && !bitNav.TryNearestBitBoundary(0, 2, 3.95, .1, 0, 5, out boundary, out guideIndex, out isStart)
+            && !bitNav.TryNearestBitBoundary(0, 1, 1.9, .2, 0, 5, out boundary, out guideIndex, out isStart)
+            && !bitNav.TryNearestBitBoundary(0, 1, .55, .1, .51, 5, out boundary, out guideIndex, out isStart)
+            && !bitNav.TryNearestBitBoundary(0, 2, .45, .1, 0, 5, out boundary, out guideIndex, out isStart),
+            "bit snap refuses paths across seams/gaps, suppressed cells, clipped endpoints and hidden sources");
+        var seamOnly = new NativeProtocolGuides(doc, new[] { new NativeProtocolGuide(e, bit, 0, 1, 2, "seam bit") });
+        Check(!seamOnly.TryNearestBitBoundary(0, 1, .95, .1, 0, 5, out boundary, out guideIndex, out isStart)
+            && double.IsNaN(boundary) && guideIndex == -1,
+            "a locally reachable endpoint stays suppressed when its whole supplied bit crosses a seam");
+        var frameOnly = new NativeProtocolGuides(doc, new[] { new NativeProtocolGuide(e, frame, 0, 0, 1, "frame") });
+        Check(!frameOnly.TryNearestBitBoundary(0, 1, .05, .1, 0, 5, out boundary, out guideIndex, out isStart)
+            && double.IsNaN(boundary) && guideIndex == -1, "a frame never manufactures bit endpoints");
+        Check(!bitNav.TryNearestBitBoundary(-1, 1, .5, .1, 0, 5, out boundary, out guideIndex, out isStart)
+            && !bitNav.TryNearestBitBoundary(1, 1, .5, .1, 0, 5, out boundary, out guideIndex, out isStart)
+            && !bitNav.TryNearestBitBoundary(0, 0, .5, .1, 0, 5, out boundary, out guideIndex, out isStart)
+            && !bitNav.TryNearestBitBoundary(0, 4, .5, .1, 0, 5, out boundary, out guideIndex, out isStart)
+            && !bitNav.TryNearestBitBoundary(0, 1, double.NaN, .1, 0, 5, out boundary, out guideIndex, out isStart)
+            && !bitNav.TryNearestBitBoundary(0, 1, .5, -1, 0, 5, out boundary, out guideIndex, out isStart)
+            && !bitNav.TryNearestBitBoundary(0, 1, .5, .1, 1, 0, out boundary, out guideIndex, out isStart),
+            "bit snap rejects invalid lane, source, radius and visible bounds");
+        var twoLane = new NativeChartDocument(NativeChartLayout.DigitalLanes, new[] {
+            new NativeChartSeries("L0", cleanDoc.SeriesAt(0).Trace), new NativeChartSeries("L1", cleanDoc.SeriesAt(0).Trace) }, -.2, 1.2);
+        var laneBits = new NativeProtocolGuides(twoLane, new[] {
+            new NativeProtocolGuide(e, bit, 0, 1, 2, "encoder"),
+            new NativeProtocolGuide(NativeProtocolSource.Decoder, bit, 1, 1, 2, "decoder") });
+        Check(laneBits.TryNearestBitBoundary(1, 3, 1.1, .2, 0, 10, out boundary, out guideIndex, out isStart)
+            && boundary == 1 && guideIndex == 1 && isStart
+            && !laneBits.TryNearestBitBoundary(1, 1, 1.1, .2, 0, 10, out boundary, out guideIndex, out isStart),
+            "bit snap cannot borrow another lane or a filtered source");
+        bool bitOracle = true; var bitRng = new Random(376);
+        for (int trial = 0; trial < 1000; trial++)
+        {
+            int n = bitRng.Next(1, 65), sources = bitRng.Next(1, 4); var supplied = new NativeProtocolGuide[n];
+            for (int k = 0; k < n; k++)
+            {
+                double start = bitRng.Next(0, 80) / 10.0, end = start + bitRng.Next(1, 10) / 10.0;
+                supplied[k] = new NativeProtocolGuide(k % 2 == 0 ? e : NativeProtocolSource.Decoder, bit, 0, start, end, "b" + k.ToString());
+            }
+            double lo = bitRng.Next(0, 40) / 10.0, hi = 6 + bitRng.Next(0, 41) / 10.0;
+            double target = lo + bitRng.NextDouble() * (hi - lo), radius = bitRng.NextDouble();
+            bool expectedFound = false, expectedStart = false; int expectedIndex = -1;
+            double expectedBoundary = double.NaN, bestDistance = radius;
+            for (int k = 0; k < n; k++)
+                if ((sources & (int)supplied[k].Source) != 0)
+                    for (int side = 0; side < 2; side++)
+                    {
+                        double point = side == 0 ? supplied[k].Start : supplied[k].End;
+                        double distance = Math.Abs(point - target);
+                        if (point < lo || point > hi || distance > bestDistance) continue;
+                        if (expectedFound && (distance > bestDistance || (distance == bestDistance && point >= expectedBoundary))) continue;
+                        expectedFound = true; bestDistance = distance; expectedBoundary = point; expectedIndex = k; expectedStart = side == 0;
+                    }
+            var nav = new NativeProtocolGuides(cleanDoc, supplied);
+            bool found = nav.TryNearestBitBoundary(0, sources, target, radius, lo, hi, out boundary, out guideIndex, out isStart);
+            bitOracle &= found == expectedFound && (found ? boundary == expectedBoundary && guideIndex == expectedIndex && isStart == expectedStart
+                : double.IsNaN(boundary) && guideIndex == -1);
+        }
+        Check(bitOracle, "1000 independently enumerated bit-boundary source/range/tie cases");
         bool correct = true; var rng = new Random(356);
         for (int trial = 0; trial < 2500; trial++)
         {

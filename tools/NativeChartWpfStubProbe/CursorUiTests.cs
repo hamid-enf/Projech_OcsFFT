@@ -9,6 +9,71 @@ using Enf.OcsFFT.Charting.Native;
 
 internal static partial class Program
 {
+    private static void ProtocolBitSnapUiTests()
+    {
+        var lab = new Enf.OcsFFT.App.Views.NativeChartLabWindow(); var all = new List<UIElement>();
+        Collect((UIElement)lab.Content, all);
+        var chart = all.Find(x => x is NativeChartSurface) as NativeChartSurface;
+        var bit = FindButton(all, "Bit snap: OFF"); var edge = FindButton(all, "Edge snap: OFF");
+        var time = FindButton(all, "A/B time: OFF"); var load = FindButton(all, "Protocol TEST");
+        Check(chart != null && bit != null && edge != null && time != null && load != null && !bit.IsEnabled,
+            "explicit bit-boundary snap has a separate initially disabled control");
+        if (chart == null || bit == null || edge == null || time == null || load == null) return;
+        chart.FakeResize(900, 480); load.FakeClick(); time.FakeClick();
+        var plot = PlotRecord(Render(chart)).Rect; double y0 = plot.Top + plot.Height * .25;
+        double y1 = plot.Top + plot.Height * .75, toleranceOffset = 2.0 / plot.Width;
+        Check(bit.IsEnabled && !chart.EdgeSnapEnabled, "bit snap is available only on a protocol guide snapshot");
+        bit.FakeClick(); edge.FakeClick();
+        Check(edge.Content.ToString() == "Edge snap: ON" && bit.Content.ToString() == "Bit snap: OFF",
+            "actual-edge snap takes exclusive priority when selected");
+        bit.FakeClick();
+        Check(bit.Content.ToString() == "Bit snap: ON" && edge.Content.ToString() == "Edge snap: OFF",
+            "explicit bit snap and sample-edge snap cannot silently compete");
+        chart.FakeDown(Down(plot.Left + plot.Width * chart.CursorA, y0));
+        chart.FakeMove(Move(plot.Left + plot.Width * (.25 + toleranceOffset), y0, MouseButtonState.Pressed));
+        chart.FakeUp(Up(plot.Left + plot.Width * (.25 + toleranceOffset), y0));
+        Check(Near(chart.CursorA, .25) && chart.CursorSnapInfo.Contains("ENC explicit bit end")
+            && chart.CursorSnapInfo.Contains("G1 b1=0"), "drag snaps to a supplied bit boundary with encoder provenance");
+        chart.FakeDown(Down(plot.Left + plot.Width * chart.CursorA, y0));
+        chart.FakeMove(Move(plot.Left + plot.Width * .25 + 13, y0, MouseButtonState.Pressed));
+        chart.FakeUp(Up(plot.Left + plot.Width * .25 + 13, y0));
+        Check(Near(chart.CursorA, .25 + 13 / plot.Width) && chart.CursorSnapInfo.Contains("no nearby visible bit boundary; free"),
+            "bit endpoints beyond 12 DIPs do not attract the cursor");
+        chart.FakeDown(Down(plot.Left + plot.Width * chart.CursorA, y0));
+        chart.FakeMove(Move(plot.Left + plot.Width * (.38 + toleranceOffset), y0, MouseButtonState.Pressed));
+        chart.FakeUp(Up(plot.Left + plot.Width * (.38 + toleranceOffset), y0));
+        Check(Near(chart.CursorA, .38 + toleranceOffset) && chart.CursorSnapInfo.Contains("no nearby visible bit boundary; free"),
+            "a nearby known bit boundary across a gap is not snapped");
+        var filter = FindButton(all, "Protocol: ALL"); filter.FakeClick(); filter.FakeClick();
+        chart.FakeDown(Down(plot.Left + plot.Width * chart.CursorA, y0));
+        chart.FakeMove(Move(plot.Left + plot.Width * (.17 + toleranceOffset), y0, MouseButtonState.Pressed));
+        chart.FakeUp(Up(plot.Left + plot.Width * (.17 + toleranceOffset), y0));
+        Check(Near(chart.CursorA, .17 + toleranceOffset) && chart.CursorSnapInfo.Contains("no nearby visible bit boundary; free"),
+            "decoder-only filter does not snap to a hidden encoder bit");
+        filter.FakeClick(); filter.FakeClick();
+        var grid = FindButton(all, "Bit grid: ON"); grid.FakeClick();
+        Check(!bit.IsEnabled && bit.Content.ToString() == "Bit snap: OFF",
+            "hiding the bit boundary grid disables and disarms bit snap");
+        grid.FakeClick(); bit.FakeClick();
+        var bits = FindButton(all, "Protocol bits: ON"); bits.FakeClick();
+        Check(!bit.IsEnabled && bit.Content.ToString() == "Bit snap: OFF", "hiding all bits also disarms bit snap");
+        bits.FakeClick(); bit.FakeClick(); chart.SetVisibleMask(0);
+        chart.FakeDown(Down(plot.Left + plot.Width * chart.CursorA, y0));
+        chart.FakeMove(Move(plot.Left + plot.Width * (.25 + toleranceOffset), y0, MouseButtonState.Pressed));
+        chart.FakeUp(Up(plot.Left + plot.Width * (.25 + toleranceOffset), y0));
+        Check(Near(chart.CursorA, .25 + toleranceOffset) && chart.CursorSnapInfo.Contains("no visible lane; free"),
+            "hidden lanes cannot provide snap boundaries");
+        load.FakeClick(); bit.FakeClick();
+        chart.FakeDown(Down(plot.Left + plot.Width * chart.CursorA, y1));
+        chart.FakeMove(Move(plot.Left + plot.Width * (.76 - toleranceOffset), y1, MouseButtonState.Pressed));
+        chart.FakeUp(Up(plot.Left + plot.Width * (.76 - toleranceOffset), y1));
+        Check(Near(chart.CursorA, .76) && chart.CursorSnapInfo.Contains("DEC explicit bit end")
+            && chart.CursorSnapInfo.Contains("G2 b1=1"),
+            "selected decoder bit boundary retains provenance even without a waveform edge");
+        FindButton(all, "Analog clean").FakeClick();
+        Check(!bit.IsEnabled && bit.Content.ToString() == "Bit snap: OFF", "new record clears bit-snap mode");
+    }
+
     private static void CursorUiTests(List<UIElement> all, NativeChartSurface surface, TextBlock state)
     {
         Button analog = FindButton(all, "Analog clean"), fit = FindButton(all, "Fit view"), lanesGap = FindButton(all, "16 lanes + gap");

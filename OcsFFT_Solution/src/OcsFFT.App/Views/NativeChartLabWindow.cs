@@ -33,7 +33,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly TextBlock _editorSampleState, _editorCompareState;
         private readonly Button _timeCursors;
         private readonly Button _valueCursors;
-        private readonly Button _edgeSnap;
+        private readonly Button _edgeSnap, _protocolSnap;
         private readonly Button _displayToggle;
         private readonly Button _xyView;
         private readonly Button _xyTrail;
@@ -258,15 +258,19 @@ namespace Enf.OcsFFT.App.Views
             _timeCursors = Button("A/B time: OFF");
             _valueCursors = Button("C/D value: OFF");
             _edgeSnap = Button("Edge snap: OFF");
+            _protocolSnap = Button("Bit snap: OFF");
             _timeCursors.Click += delegate { _chart.ToggleTimeCursors(); };
             _valueCursors.Click += delegate { _chart.ToggleValueCursors(); };
             _edgeSnap.Click += delegate { _chart.ToggleEdgeSnap(); };
+            _protocolSnap.Click += delegate { _chart.ToggleProtocolBitSnap(); };
             _timeCursors.ToolTip = "Show draggable time-position cursors. Drag a dashed line with left mouse.";
             _valueCursors.ToolTip = "Show draggable Y-position cursors on analog views; not sampled voltages.";
             _edgeSnap.ToolTip = "Digital only: drag A/B from the desired lane. Snap only to a real edge within 12 WPF DIPs; otherwise free.";
+            _protocolSnap.ToolTip = "Digital protocol only: snap A/B to visible explicit known bit endpoints within 12 DIPs. No gap, seam or inferred boundary is crossed. Mutually exclusive with edge snap.";
             navigation.Children.Add(_timeCursors);
             navigation.Children.Add(_valueCursors);
             navigation.Children.Add(_edgeSnap);
+            navigation.Children.Add(_protocolSnap);
             _xyView = Button("XY view: TRACE");
             _xyView.ToolTip = "XY only: switch between the actual-pair trace and relative sample-count cells (not a measurement).";
             _xyView.Click += delegate { _chart.ToggleXyDensity(); };
@@ -1183,6 +1187,8 @@ namespace Enf.OcsFFT.App.Views
             _valueCursors.IsEnabled = _chart.CanShowValueCursors;
             _edgeSnap.Content = "Edge snap: " + (_chart.EdgeSnapEnabled ? "ON" : "OFF");
             _edgeSnap.IsEnabled = _chart.CanSnapEdges;
+            _protocolSnap.Content = "Bit snap: " + (_chart.ProtocolBitSnapEnabled ? "ON" : "OFF");
+            _protocolSnap.IsEnabled = _chart.CanSnapProtocolBits;
             if (!_chart.TimeCursorsVisible && !_chart.ValueCursorsVisible)
             {
                 int index; double x, y;
@@ -1208,7 +1214,7 @@ namespace Enf.OcsFFT.App.Views
                     text += " · 1/|Δt| " + (NativeCursorMath.TryReciprocalTime(_chart.CursorA, _chart.CursorB, out reciprocal)
                         ? reciprocal.ToString("G6", CultureInfo.InvariantCulture) + " Hz" : "—");
                 }
-                if (_chart.EdgeSnapEnabled)
+                if (_chart.EdgeSnapEnabled || _chart.ProtocolBitSnapEnabled)
                     text += " · snap: " + (_chart.CursorSnapInfo.Length == 0 ? "drag from desired lane" : _chart.CursorSnapInfo);
             }
             if (_chart.ValueCursorsVisible)
