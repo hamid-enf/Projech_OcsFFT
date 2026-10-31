@@ -318,3 +318,32 @@ for path in sorted(p for p in paths if p):
 print('TRACKED TREE: %d files SHA256 %s' % (count, h.hexdigest()))
 PYTHON
 ```
+
+
+## هفت راند مرز پروتکل، cursor، جهت 3D و پنجره FFT — `R282.372` تا `R282.378`
+
+snapshot کد `afadd7b` (`R282.378` / `0.1.378`) پیش از ثبت اسناد: pure **408/0**، fake-WPF **639/0**، guard **290/290**، integration و type-check WPF با metadata ثالث PASS. منطق پروتکل، ۱۰۰۰ lookup تصادفی bit boundary و هندسهٔ جهت 3D در ۲۰۰۰ زاویه بررسی شدند. پنجره‌های FFT با DFT مستقیم complex و amplitude روی ۶۵ bin مقایسه شدند. اینها Windows/MSBuild/WPF واقعی، calibration، برد، معیار سرعت یا برابری SciChart نیستند.
+
+جهش‌ها در پنج اجرای جداگانه و روی snapshot ثابت: `--contains ' 37'` شامل راندهای 370–378 **85/85**؛ `protocol 365` **5/5**، `fft 360` **10/10**، `mesh 366` **8/8** و `protocol 356` **19/19**؛ جمع **127/127** با compile و assertion نام‌دار. سهم راندهای 372–378 برابر **2, 8, 14, 7, 15, 14, 7** یعنی **67**؛ ۶۰ مورد دیگر regression انتخابی‌اند. preflight جداگانه **655/655 anchor یکتا** را می‌بیند، نه نتایج همهٔ جهش‌ها. fingerprint محتوای فایل‌های tracked پیش/پس regression یکسان بود: `b583fa18e86e74548c3ff4f4b705b5a0b4c39912b50df2e4dcab95362e8c09e3`؛ این fingerprint mode فایل را پوشش نمی‌دهد. فرمان همان اجرا `git ls-files -z | xargs -0 sha256sum | sha256sum` بود (۲۴۰۲ فایل tracked).
+
+در راند ۳۷۸ نخستین mutation تا چهار مورد پیش رفت و سپس به anchor غیرمنحصربه‌فرد ضریب Hamming رسید: target اشتباهاً `FftEngine.cs` بود و به مسیر صریح `WindowFunctions.cs` اصلاح شد. اجرای بعدی FlatTop را نگرفت، زیرا علامت ضریب در fixture دوتنی همدوس ممکن بود قدرمطلق bin را تغییر ندهد؛ oracle مستقل برای بخش‌های حقیقی/موهومی افزوده شد، سپس هر هفت جهش با assertion نام‌دار گرفتار شدند. این اجراهای ناقص پاس کلی شمرده نمی‌شوند.
+
+برای بازتولید از بخش نصب Linux بالا و در scratch خارج از Git (موتانت‌ها محصول را دست‌کاری نمی‌کنند):
+
+```bash
+set -euo pipefail
+R="$HOME/.cache/ocsfft-lab-tools"
+export LD_LIBRARY_PATH="$R/openssl/lib" DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
+D="$R/sdk/dotnet"; C="$R/sdk/sdk/3.1.102/Roslyn/bincore/csc.dll"
+RT="$R/sdk/shared/Microsoft.NETCore.App/3.1.2"; O="$HOME/sessionwork/chart-regression"
+python3 tools/NativeChartProbe/run_linux.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --out "$O/pure"
+python3 tools/NativeChartProbe/run_linux.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --out "$O/stub" --wpf-stubs
+python3 tools/NativeChartProbe/compile_wpf.py --dotnet "$D" --csc "$C" --refs "$R/unverified-wpf-refs" --out "$O/wpf"
+python3 tools/NativeChartProbe/check_integration.py
+python3 tools/NativeChartProbe/test_integration_guards.py
+for selector in ' 37' 'protocol 365' 'fft 360' 'mesh 366' 'protocol 356'; do
+  python3 -u tools/NativeChartProbe/mutation_probe.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --out "$O/mutation" --contains "$selector"
+done
+```
+
+`--refs` بالا صرفاً کپی metadata ثالث با اصالت مستقل تأییدنشده است؛ ترجیح واقعی developer pack رسمی Microsoft است. دستورات preflight anchor و static جامع با وابستگی‌ها و fingerprint قابل‌بازتولید در بخش‌های بالاتر آمده‌اند. mirror عضو **30/30**، `R162a` **54/54** و `R282w` **7/7**؛ static جامع **533/533** با خروج صفر روی snapshot ثابت پیش از ثبت نتیجه. چهار target غیر-WPF با مراجع Mono به‌ترتیب ۳۱۰/۱۵/۴/۱ فایل فقط type-check شدند، نه اجرا؛ `verify_checkout.py` نیز CURRENT بود. fingerprint محتوای ۲۴۰۲ مسیر tracked پیش/پس static برابر `b29a5330daf6af32d93907e5bf8ef3ce704022933e09c27bfe221ee1e98978fd` و SHA-256 لاگ `b2fc32f24e542a220e3580656e5f7d7388d8cdc90119d26129dd4232901a4bad` بود. پس از آن فقط نتیجه و یک توضیح ظاهری کارت در همین اسناد ثبت شد؛ لاگ‌های scratch زیر `~/sessionwork/chart378/{final,repository}` موقت‌اند. کارت فقط مجموعهٔ جاری در [`MANUAL_TESTS.md`](MANUAL_TESTS.md) و قرارداد در [`CHART_LAB_SPECTRUM_PROTOCOL_3D_2026-10-31.md`](CHART_LAB_SPECTRUM_PROTOCOL_3D_2026-10-31.md) هستند.

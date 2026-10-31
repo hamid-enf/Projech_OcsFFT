@@ -1,6 +1,24 @@
 # Chart Lab — مقایسهٔ طیف، STFT، پروتکل و 3D
 
-## هفت راند `R282.365` تا `R282.371` — وضعیت فعلی
+## هفت راند `R282.372` تا `R282.378` — وضعیت فعلی
+
+کاربر کارت `.371` را به‌طور کلی موفق گفت، نه با لاگ جزئی Windows یا شاهد برد/سرعت. این هفت راند Lab موازی را با fixture مصنوعی گسترش دادند؛ SciChart، مجوز و acquisition محفوظ‌اند.
+
+| راند | تغییر و قرارداد | جهش اجرایی همان راند |
+|---|---|---|
+| `.372` | مرزهای عمودی frame/bit نیز همانند مرزهای افقی dashed هستند؛ trace دیجیتال solid می‌ماند و clip/filter/gap تغییر نمی‌کند. | **2/2** |
+| `.373` | `Bit grid` و `Bit badges` مستقل زیر `Protocol bits` هستند؛ خاموشی master انتخاب زیرگزینه‌ها را نگه می‌دارد و snapshot تازه آنها را reset می‌کند. metadata، trace و شمار suppression دست‌نخورده‌اند. | **8/8** |
+| `.374` | cycleهای صریح و با پوشش معلوم به‌ترتیب start/end/lane/index مرتب می‌شوند؛ `Cycle first/prev/next` فقط encoder، فیلتر band/source و laneهای نمایان را می‌پذیرد. X با padding ۱۲٪ هر طرف در fit محدود می‌شود؛ Y و داده حفظ، انتها بدون wrap و رد اتمی است. | **14/14** |
+| `.375` | `1/\|Δt\|` فقط اگر فاصله و معکوس finite و مثبت باشند با Hz نشان داده می‌شود؛ فاصلهٔ صفر/نامعتبر `—`، spectrum فقط Δf؛ متن صریحاً مختصات را از measurement جدا می‌کند. | **7/7** |
+| `.376` | snap اختیاری A/B فقط به start/end بیت‌های صریح و known همان lane، منبع و بازهٔ نمایان، تا ۱۲ DIP، و تنها با پوشش پیوستهٔ مسیر است. tie زمان زودتر و سپس ترتیب metadata؛ provenance ENC/DEC و label یا حالت free گزارش می‌شود. با edge snap انحصاری است و حذف grid/master آن را disarm می‌کند. | **15/15** |
+| `.377` | triad رنگی جهت مثبت محورهای نرمال mesh به yaw/pitch projection همسو است؛ در pan/zoom جای خود را نگه می‌دارد، edge-on نقطه است، در فضای کوچک حذف می‌شود و خاموشی آن مستقل است. calibration یا دستگاه مختصات ربات نیست. | **14/14** |
+| `.378` | Hamming، Blackman و FlatTop در کنار Rect/Hann برای دوتن مصنوعی ۱۰۲۴نمونه/۴۸ kS/s به `SpectrumAnalyzer` محصول متصل‌اند؛ ۵۱۳ bin و provenance صریح؛ پنجرهٔ بدون پشتیبانی fixture رد می‌شود. DFT مستقیم مستقل، amplitude و بخش‌های حقیقی/موهومی ۶۵ bin را بررسی می‌کند. | **7/7** |
+
+بر snapshot کد `afadd7b` و پیش از ثبت اسناد، pure **408/0**، fake-WPF **639/0**، guard **290/290**، integration و type-check WPF با metadata ثالث با اصالت مستقل تأییدنشده PASS. ۶۷ جهش جدید و ۶۰ regression انتخابی **127/127** در پنج اجرای فیلترشده با خروج صفر، compile و assertion نام‌دار؛ فهرست **655** anchor فقط preflight است و اجرای همهٔ ۶۵۵ جهش ادعا نمی‌شود. mirror عضو **30/30**، `R162a` **54/54** و `R282w` **7/7**؛ static جامع **533/533** با خروج صفر روی snapshot ثابت پیش از ثبت نتیجه. اثرات، fingerprint، دستورهای بازسازی و محدودیت ابزار در [`AGENT_BUILD_AND_TEST_PLAYBOOK_2026-10-30.md`](AGENT_BUILD_AND_TEST_PLAYBOOK_2026-10-30.md) ثبت‌اند. این شواهد build/اجرای WPF واقعی، دادهٔ برد، calibration، metrology، GPU، سرعت یا برابری SciChart نیستند.
+
+مرز یا عضویت bit از تقسیم span ساخته نمی‌شود؛ metadata ناشناخته، gap و seam ممکن است حتی دادهٔ ظاهراً معتبر را محافظه‌کارانه پنهان کنند. preview محصول می‌تواند idle طولانی را فشرده کند؛ telemetry/mirror شاهد capture بی‌نقص نیست. نمایش ربات/بازوی سبک هدف بلندمدت 3D است، نه قابلیت این راندها. Windows/DPI، ownership/provenance و ورودی واقعی، گزینه‌های بیشتر protocol/FFT/STFT، Editor/Scope/measurement/MSO و benchmark بازند.
+
+## هفت راند `R282.365` تا `R282.371` — تاریخی
 
 کاربر کارت `.364` را به‌طور کلی موفق گفت؛ گزارش جزئی Windows یا شاهد برد/کارایی نداده است. این هفت راند فقط Lab موازی و fixture مصنوعی را گسترش دادند. SciChart، مجوز و acquisition محصول حفظ‌اند؛ این مسیر هنوز جایگزین محصول نیست.
 

@@ -1,6 +1,6 @@
 # ENF OcsFFT — Manual Test Protocol
 
-> **دستور فعال:** کارت زیر فقط مجموعهٔ UART، STFT و 3D مصنوعی Lab در `R282.365` تا `R282.371` را می‌سنجد. SciChart محفوظ است؛ برد یا تجهیزات اضافه لازم نیست. نتیجهٔ Windows این نسخه هنوز گزارش نشده و تست‌های معوق تکرار نمی‌شوند.
+> **دستور فعال:** کارت زیر فقط مجموعهٔ protocol، cursor، 3D و FFT مصنوعی Lab در `R282.372` تا `R282.378` را می‌سنجد. SciChart محفوظ است؛ برد یا تجهیزات اضافه لازم نیست. نتیجهٔ Windows این نسخه هنوز گزارش نشده و تست‌های معوق تکرار نمی‌شوند.
 
 **ENF directive (2026-09-20, standing):** every time a manual test is asked
 for, the request comes as a numbered card — exact steps, exact commands, the
@@ -15,7 +15,29 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — هفت راند UART، STFT و 3D آزمایشی (`R282.365` تا `R282.371`)
+## Current card — هفت راند protocol، cursor، 3D و FFT آزمایشی (`R282.372` تا `R282.378`)
+
+۰. برنامه را ببند، تغییرات همین شاخه را دریافت کن و در PowerShell از ریشهٔ پروژه اجرا کن:
+
+```powershell
+dotnet build OcsFFT_Solution\OcsFFT.sln -c Release
+```
+
+**انتظار:** `Build succeeded`. اگر خطا دیدی متن آن را بفرست و ادامه نده. سپس `OcsFFT_Solution\src\OcsFFT.App\bin\Release\net472\Enf.OcsFFT.App.exe` و **ENF Chart Lab** را باز و پنجره را بزرگ کن. **انتظار:** عنوان `R282.378`.
+
+۱. **UART ENC TEST** و سپس **Cycle first** را بزن. **انتظار:** نمای بایت اول و `1/2 · B0 0x45 'E'` دیده شوند؛ مرزهای عمودی راهنما خط‌چین و موج با خط ممتد است. **Cycle next** را بزن. **انتظار:** نمای بایت دوم و `2/2 · B1 0xA5` دیده شوند.
+
+۲. **Protocol TEST** و سپس **Bit grid: ON** را بزن. **انتظار:** خط‌های مرزی بیت ناپدید شوند ولی برچسب بیت و موج بمانند. **Bit badges: ON** را بزن؛ **انتظار:** برچسب بیت هم پنهان شود و موج بماند. **Protocol bits: ON** را خاموش و دوباره روشن کن؛ **انتظار:** انتخاب OFF هر دو گزینه حفظ شود.
+
+۳. دوباره **Protocol TEST** را بزن تا گزینه‌ها بازنشانی شوند؛ **A/B time: OFF** و **Bit snap: OFF** را روشن کن. خط A را از ردیف بالایی با چپ نزدیک مرز بیت `G1 b1=0` در `0.25 s` بکش. **انتظار:** خط به مرز بچسبد و پایین `ENC explicit bit end [G1 b1=0]` و `1/|Δt| ... Hz` دیده شوند؛ متن می‌گوید اینها measurement نیستند. **Edge snap: OFF** را روشن کن؛ **انتظار:** `Bit snap` خودکار OFF شود.
+
+۴. **FFT Hamming TEST**، **FFT Blackman TEST** و **FFT FlatTop TEST** را به‌ترتیب بزن. **انتظار:** نام هر پنجره و `not board data` دیده شود و شکل اطراف قله‌ها تغییر کند؛ دو قله حفظ شوند.
+
+۵. پایین صفحه **3D STFT gap** را بزن. **انتظار:** `66 UNKNOWN vertices` و ناحیهٔ خالی بدون خط عبوری؛ در گوشه راهنمای `DIRECTION ONLY` با X/Y/Z دیده شود. **3D rotate +** را بزن؛ **انتظار:** شبکه و جهت‌نما با هم بچرخند. **3D axes: ON** را بزن؛ **انتظار:** جهت‌نما پنهان شود و شبکه بماند.
+
+فقط شمارهٔ مرحله و `OK` یا آنچه متفاوت بود را بگو. این کارت فقط مجموعهٔ جاری است؛ برد، تجهیزات خارجی و تکرار تست‌های معوق لازم نیستند. همهٔ ورودی‌ها مصنوعی‌اند.
+
+## Previous card — هفت راند UART، STFT و 3D آزمایشی (`R282.365` تا `R282.371`؛ تاریخی، گزارش کلی موفق)
 
 ۰. برنامه را ببند، تغییرات همین شاخه را دریافت کن و در PowerShell از پوشهٔ اصلی پروژه اجرا کن:
 

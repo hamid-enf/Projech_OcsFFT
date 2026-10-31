@@ -1,4 +1,4 @@
-# Chart Lab — ماتریس قابلیت‌ها، gesture و نمایش، `R282.371`
+# Chart Lab — ماتریس قابلیت‌ها، gesture و نمایش، `R282.378`
 
 ## جایگاه و منبع
 
@@ -6,7 +6,18 @@
 
 منابع خوانده‌شده: `OcsFFT.App/Views/{OscilloscopeWindow,SignalLabWindow,ArbWaveEditorWindow,DigitalScopeWindow,PatternOutWindow,LogicAnalyzerWindow}.xaml{,.cs}`، کنترل‌های `OcsFFT.Charting/Views/{SimpleLineChart,DigitalLaneChart,ZoomToolbar}.xaml{,.cs}` و `OcsFFT.Charting.Native`. `DigitalScopeWindow` همان پنجرهٔ Digital Output با پیش‌نمایش PWM است؛ `PatternOutWindow` خروجی جدول/الگو را نیز پوشش می‌دهد. شمارهٔ خطوط ممکن است در آینده تغییر کند؛ نام کلاس، کنترل و handler معیار جست‌وجو است.
 
-## به‌روزرسانی `R282.365` تا `R282.371` — وضعیت فعلی
+## به‌روزرسانی `R282.372` تا `R282.378` — وضعیت فعلی
+
+| حوزه | آنچه اکنون در Lab مصنوعی فراهم است | باقی‌مانده و مرز |
+|---|---|---|
+| 2D / encoder و decoder | مرزهای عمودی و افقی راهنما خط‌چین‌اند؛ `Bit grid` و `Bit badges` مستقل زیر master؛ فوکوس cycle صریح و معلوم encoder در lane/منبع نمایان. | guide حداکثر ۱۲۸، gap/seam محافظه‌کارانه و عدم حدس bit؛ preview واقعی محصول ممکن است idle طولانی را فشرده کند. اتصال واقعی و protocolهای دیگر بازند. |
+| cursor و marker | snap انحصاری به edge نمونه یا endpoint صریح بیت در ۱۲ DIP همان lane؛ برچسب ENC/DEC و وضعیت free؛ `1/\|Δt\|` صرفاً معکوس فاصلهٔ مختصات. | مرز پنهان یا نامعلوم انتخاب نمی‌شود؛ اینها اندازه‌گیری، clock recovery یا اثبات پیوستگی نیستند. |
+| FFT | analyzer محصول روی fixture مصنوعی دوتنی با پنجره‌های Rect، Hann، Hamming، Blackman و FlatTop؛ خروجی ۵۱۳ bin و provenance صریح. | دادهٔ واقعی، calibration، peak/hold/averaging و دیگر گزینه‌های محصول بازند؛ Kaiser در این fixture رد می‌شود. |
+| 3D مستقل | triad جهت نرمال X/Y/Z با yaw/pitch، ثابت در pan/zoom و قابل خاموشی؛ mesh/gap مستقل باقی می‌مانند. | فقط نشان جهت، نه دستگاه مختصات ربات یا calibration؛ دادهٔ واقعی، UI Windows/DPI و performance بازند. |
+
+شواهد و کارت در [`CHART_LAB_SPECTRUM_PROTOCOL_3D_2026-10-31.md`](CHART_LAB_SPECTRUM_PROTOCOL_3D_2026-10-31.md) و [`MANUAL_TESTS.md`](MANUAL_TESTS.md)؛ SciChart و acquisition محفوظ‌اند.
+
+## به‌روزرسانی `R282.365` تا `R282.371` — تاریخی
 
 | حوزه | آنچه اکنون در Lab مصنوعی فراهم است | باقی‌مانده و مرز |
 |---|---|---|
