@@ -41600,8 +41600,8 @@ def check_r183a_object_initializer_guard():
 
     mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r167_member_exists.py")
     r = subprocess.run([sys.executable, mirror], cwd=ROOT, capture_output=True, text=True, timeout=120)
-    if r.returncode != 0 or "28/28" not in (r.stdout or ""):
-        problems.append("R183b/R189a: mirror_r167_member_exists.py did not pass 28/28:\n" + (r.stdout + r.stderr)[-600:])
+    if r.returncode != 0 or "30/30" not in (r.stdout or ""):
+        problems.append("R183b/R189a: mirror_r167_member_exists.py did not pass 30/30:\n" + (r.stdout + r.stderr)[-600:])
 
     return problems
 
@@ -41699,8 +41699,8 @@ def check_r186a_multihop_and_stream_pairs():
 
     mirror = os.path.join(ROOT, "tools", "mirrors", "mirror_r167_member_exists.py")
     r = subprocess.run([sys.executable, mirror], cwd=ROOT, capture_output=True, text=True, timeout=120)
-    if r.returncode != 0 or "28/28" not in (r.stdout or ""):
-        problems.append("R186a/R189a: mirror_r167_member_exists.py did not pass 28/28:\n" + (r.stdout + r.stderr)[-600:])
+    if r.returncode != 0 or "30/30" not in (r.stdout or ""):
+        problems.append("R186a/R189a: mirror_r167_member_exists.py did not pass 30/30:\n" + (r.stdout + r.stderr)[-600:])
 
     return problems
 
@@ -45178,7 +45178,7 @@ def check_native_chart_lab_guards():
         result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.TimeoutExpired) as ex:
         return ["native chart lab static mutants could not run: %s" % ex]
-    if result.returncode != 0 or "NATIVE CHART STATIC GUARDS: 235/235 caught; 0 invalid." not in result.stdout:
+    if result.returncode != 0 or "NATIVE CHART STATIC GUARDS: 255/255 caught; 0 invalid." not in result.stdout:
         return ["native chart lab static mutants failed: " + (result.stdout + result.stderr)[-2000:]]
     return []
 

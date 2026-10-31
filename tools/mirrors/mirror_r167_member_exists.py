@@ -117,6 +117,17 @@ def main():
     check("enum values and object's own members (quiet)",
           found({os.path.join(ROOT, "A.cs"): enum}), [])
 
+    flags = ("namespace N { public enum F { None = 0, Bands = 1, Bits = 2, "
+             "All = Bands | Bits, Copy = Other.Value, Shift = 1 << 4, Invert = ~Bands } }")
+    flags_ok = ("namespace N { public class U { void G() { F a = F.All; F b = F.Copy; "
+                "F c = F.Shift; F d = F.Invert; } } }")
+    check("enum values from expressions are declared (quiet)",
+          found(two(flags, flags_ok)), [])
+    flags_bad = ("namespace N { public class U { void G() { "
+                 "F a = F.Value; F b = F.Missing; } } }")
+    check("enum initializer references are not phantom members (caught)",
+          found(two(flags, flags_bad)), [("F", "Missing"), ("F", "Value")])
+
     partial = ("namespace N { public partial class P { void One() {} } }",
                "namespace N { public partial class P { void Two() { P p = null; p.One(); } } }")
     check("a partial type's member in the other file (quiet)", found(two(*partial)), [])

@@ -661,7 +661,11 @@ def parse_types(files, masked=None):
                 mtype = _declared_member_type(head) if kind != "enum" else "__COMPLEX__"
                 etype = _declared_element_type(head) if kind != "enum" else "__COMPLEX__"
                 is_callable = "(" in _strip_attributes(head)
-                for member in _member_names(head):
+                # Enum initializers can reference other members (for example,
+                # All = Bands | Bits). Only the left-hand declarator is a new
+                # member; RHS names must not become phantom members.
+                name_head = _strip_attributes(head).split("=", 1)[0] if kind == "enum" else head
+                for member in _member_names(name_head):
                     if member and member not in KEYWORDS:
                         entry["members"].add(member)
                         if kind != "enum":
