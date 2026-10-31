@@ -27,7 +27,7 @@
 | Encoder و Decoder | fixture دیجیتال با guideهای صریح frame/bit، GroupId و marker و filter ‏ALL/ENC/DEC/OFF؛ ۲ guide در fixture به‌علت gap سرکوب می‌شوند. | اتصال به `CompiledProtocolPlan`/decoder و دادهٔ واقعی نیست؛ GroupId صرفاً metadata است و متن گروه باید از caller بیاید. مرز bit یا عضویت گروه از span حدس زده نمی‌شود؛ ممکن است دادهٔ معتبر هم محافظه‌کارانه پنهان شود. |
 | 3D | کنترل CPU wireframe مستقل با fixture ‏۳۷×۲۹، patch ناموجود، سقف ۶۴×۶۴ و dragهای pan/rotate/zoom؛ در پایین صفحه با اسکرول. | محور فیزیکی، دادهٔ واقعی، اتصال STFT و benchmark Windows/GPU نیستند؛ سقف بار اثبات سرعت یا برتری نیست. |
 
-منطق **311/0**، fake-WPF **500/0**، guard **206/206**، جهش **456/456** در دو اجرای مجزا و metadata ثالث type-check؛ static اولیه **531/532** با false positive بود، guard محدود و ۲۵ fixture هدفمند پاس و اجرای جامع مجدد معلق است. نه build/اجرای WPF واقعی. مقایسهٔ سورس و قرارداد [`CHART_LAB_SPECTRUM_PROTOCOL_3D_2026-10-31.md`](CHART_LAB_SPECTRUM_PROTOCOL_3D_2026-10-31.md)، کارت جاری [`MANUAL_TESTS.md`](MANUAL_TESTS.md). SciChart/acquisition محفوظ و اتصال داده، Editor/Scope، measurement، Windows/DPI و سنجش کارایی باقی‌اند.
+منطق **311/0**، fake-WPF **500/0**، guard **206/206**، جهش **456/456** در دو اجرای مجزا و metadata ثالث type-check؛ static اولیه **531/532** با false positive بود؛ guard محدود و ۲۵ fixture هدفمند پاس و در آن مقطع اجرای جامع مجدد معلق بود؛ نتیجهٔ جدید بالاست. نه build/اجرای WPF واقعی. مقایسهٔ سورس و قرارداد [`CHART_LAB_SPECTRUM_PROTOCOL_3D_2026-10-31.md`](CHART_LAB_SPECTRUM_PROTOCOL_3D_2026-10-31.md)، کارت جاری [`MANUAL_TESTS.md`](MANUAL_TESTS.md). SciChart/acquisition محفوظ و اتصال داده، Editor/Scope، measurement، Windows/DPI و سنجش کارایی باقی‌اند.
 
 ## به‌روزرسانی `R282.347` تا `R282.351` — تاریخی
 
