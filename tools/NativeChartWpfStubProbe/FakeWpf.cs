@@ -105,6 +105,8 @@ namespace System.Windows
         public Brush Foreground { get; set; }
         public object Icon { get; set; }
         public object Content { get; set; }
+        public event EventHandler Closed;
+        public void FakeClose() { if (Closed != null) Closed(this, EventArgs.Empty); }
     }
     public class Application
     {
@@ -139,6 +141,22 @@ namespace System.Windows.Controls
         public Thickness Padding { get; set; }
         public event RoutedEventHandler Click;
         public void FakeClick() { if (IsEnabled && Click != null) Click(this, new RoutedEventArgs()); }
+    }
+}
+namespace System.Windows.Threading
+{
+    // Test event delivery/lifecycle only; no dispatcher, timing or WPF layout.
+    public sealed class DispatcherTimer
+    {
+        public static DispatcherTimer LastCreated;
+        public TimeSpan Interval { get; set; }
+        public bool IsEnabled { get; private set; }
+        public event EventHandler Tick;
+        public DispatcherTimer() { LastCreated = this; }
+        public void Start() { IsEnabled = true; }
+        public void Stop() { IsEnabled = false; }
+        public void FakeTick() { if (IsEnabled && Tick != null) Tick(this, EventArgs.Empty); }
+        public void FakeDeliverQueued() { if (Tick != null) Tick(this, EventArgs.Empty); }
     }
 }
 namespace System.Windows.Input
@@ -198,14 +216,15 @@ namespace System.Windows.Media
         public double Thickness;
         public bool Dashed;
     }
-    public sealed class RectangleRecord { public Color Color; public Rect Rect; public bool HasPen; }
-    public sealed class EllipseRecord { public Color Color; public Point Center; public double RadiusX, RadiusY; public bool HasPen, HasFill; }
+    public sealed class RectangleRecord { public Color Color; public Rect Rect; public bool HasPen; public int Sequence; }
+    public sealed class EllipseRecord { public Color Color; public Point Center; public double RadiusX, RadiusY; public bool HasPen, HasFill; public int Sequence; }
     public sealed class TextRecord { public string Text; public Point Point; public double Width, Height; }
     public struct DpiScale { public double PixelsPerDip { get { return 1.0; } } }
     public static class VisualTreeHelper { public static DpiScale GetDpi(object visual) { return new DpiScale(); } }
     public class DrawingContext
     {
         public int CyanLines, AmberLines, PointerLines, Labels, Rectangles, ClipDepth;
+        private int _shapeSequence;
         public readonly List<LineRecord> Lines = new List<LineRecord>();
         public readonly List<string> Texts = new List<string>();
         public readonly List<TextRecord> TextRecords = new List<TextRecord>();
@@ -216,7 +235,7 @@ namespace System.Windows.Media
         {
             Rectangles++;
             var solid = brush as SolidColorBrush;
-            if (solid != null) RectangleRecords.Add(new RectangleRecord { Color = solid.Color, Rect = rect, HasPen = pen != null });
+            if (solid != null) RectangleRecords.Add(new RectangleRecord { Color = solid.Color, Rect = rect, HasPen = pen != null, Sequence = ++_shapeSequence });
             if (double.IsNaN(rect.X) || double.IsInfinity(rect.X) || double.IsNaN(rect.Y) || double.IsInfinity(rect.Y)
                 || double.IsNaN(rect.Width) || double.IsInfinity(rect.Width) || double.IsNaN(rect.Height) || double.IsInfinity(rect.Height)
                 || rect.Width < 0 || rect.Height < 0) NonFinitePoint = true;
@@ -236,7 +255,7 @@ namespace System.Windows.Media
             var solid = brush as SolidColorBrush;
             if (solid == null && pen != null) solid = pen.Brush as SolidColorBrush;
             if (solid != null) EllipseRecords.Add(new EllipseRecord { Color = solid.Color, Center = center, RadiusX = radiusX, RadiusY = radiusY,
-                HasPen = pen != null, HasFill = brush != null });
+                HasPen = pen != null, HasFill = brush != null, Sequence = ++_shapeSequence });
             if (double.IsNaN(center.X) || double.IsInfinity(center.X) || double.IsNaN(center.Y) || double.IsInfinity(center.Y)
                 || double.IsNaN(radiusX) || double.IsInfinity(radiusX) || radiusX < 0
                 || double.IsNaN(radiusY) || double.IsInfinity(radiusY) || radiusY < 0) NonFinitePoint = true;

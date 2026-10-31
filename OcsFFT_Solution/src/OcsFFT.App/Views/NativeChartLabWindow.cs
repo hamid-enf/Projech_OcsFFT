@@ -1,7 +1,9 @@
 ﻿// ENF OcsFFT — isolated experimental chart laboratory; synthetic data only.
 using System;
 using System.Globalization;
+using System.Diagnostics;
 using System.Windows;
+using System.Windows.Threading;
 using System.Windows.Controls;
 using System.Windows.Media;
 using Enf.OcsFFT.Charting.Native;
@@ -12,9 +14,18 @@ namespace Enf.OcsFFT.App.Views
     public sealed class NativeChartLabWindow : Window
     {
         private readonly NativeChartSurface _chart;
+        private readonly DispatcherTimer _persistenceTimer;
+        private readonly Func<double> _persistenceNow;
+        private NativePersistenceHistory _persistenceHistory;
+        private int _persistencePhase;
+        private bool _persistenceRunning;
+        private double _persistenceHalfLife = 1.0;
+        private readonly WrapPanel _persistenceControls;
+        private readonly Button _persistenceRun, _persistenceDecay, _persistenceClear, _persistenceOverlay;
         private readonly TextBlock _state;
         private readonly TextBlock _pointerState;
         private readonly TextBlock _cursorState;
+        private readonly TextBlock _persistenceCellState;
         private readonly Button _timeCursors;
         private readonly Button _valueCursors;
         private readonly Button _edgeSnap;
@@ -45,8 +56,17 @@ namespace Enf.OcsFFT.App.Views
         private const string DenseBothLegend = "DETAIL: adjacent original sample segments plus actual finite in-view sample points. Not a measurement.";
         private const string DenseRefusedLegend = "RANGE BINS only: detail was refused for numeric safety. Only actual in-view samples are summarized; no interpolation or measurement.";
 
-        public NativeChartLabWindow()
+        public NativeChartLabWindow() : this(null) { }
+
+        // Injected only by the deterministic fake-WPF probe. Production uses
+        // a monotonic host stopwatch, not the wall clock or a device clock.
+        internal NativeChartLabWindow(Func<double> monotonicSeconds)
         {
+            var stopwatch = Stopwatch.StartNew();
+            _persistenceNow = monotonicSeconds ?? (() => stopwatch.Elapsed.TotalSeconds);
+            _persistenceTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
+            _persistenceTimer.Tick += OnPersistenceTick;
+            Closed += delegate { StopPersistence(); _persistenceTimer.Tick -= OnPersistenceTick; };
             Title = "ENF Chart Lab — Experimental · " + BuildInfo.Id;
             Width = 980;
             Height = 680;
@@ -88,6 +108,7 @@ namespace Enf.OcsFFT.App.Views
             var dense = Button("Dense 64k TEST");
             var xy = Button("XY gaps TEST");
             var xyTrailTest = Button("XY trail TEST");
+            var persistenceTest = Button("Persistence TEST");
             analog.Click += delegate { LoadAnalog(false); };
             analogGap.Click += delegate { LoadAnalog(true); };
             digital.Click += delegate { LoadDigital(false); };
@@ -98,6 +119,8 @@ namespace Enf.OcsFFT.App.Views
             dense.Click += delegate { LoadDense(); };
             xy.Click += delegate { LoadXy(); };
             xyTrailTest.Click += delegate { LoadXyTrail(); };
+            persistenceTest.Click += delegate { LoadPersistence(); };
+            persistenceTest.ToolTip = "Start synthetic timed sweeps; host presentation time only, no board input.";
             dense.ToolTip = "64k synthetic samples; range buckets mask gap intervals. Zoom in for adjacent original samples.";
             datasets.Children.Add(analog);
             datasets.Children.Add(analogGap);
@@ -109,6 +132,7 @@ namespace Enf.OcsFFT.App.Views
             datasets.Children.Add(dense);
             datasets.Children.Add(xy);
             datasets.Children.Add(xyTrailTest);
+            datasets.Children.Add(persistenceTest);
             Grid.SetRow(datasets, 1);
             root.Children.Add(datasets);
 
@@ -191,7 +215,7 @@ namespace Enf.OcsFFT.App.Views
             _analogMode.ToolTip = "LINE, actual sample POINTS, or LINE + POINTS. Dense range bins become sample points only in DETAIL.";
             _analogMode.Click += delegate { _chart.CycleAnalogRenderMode(); };
             _palette = Button("Palette: COOL");
-            _palette.ToolTip = "COOL, WARM, or PHOSPHOR-inspired colour. PHOSPHOR is a single thicker stroke, not persistence or glow history.";
+            _palette.ToolTip = "COOL, WARM, or PHOSPHOR-inspired colour; a palette alone does not provide persistence or measured glow.";
             _palette.Click += delegate { _chart.CyclePalette(); };
             _grid = Button("Grid: ON"); _grid.Click += delegate { _chart.ToggleGrid(); };
             _border = Button("Border: ON"); _border.Click += delegate { _chart.ToggleBorder(); };
@@ -209,6 +233,24 @@ namespace Enf.OcsFFT.App.Views
             // horizontal WrapPanel alone measures each child with unbounded
             // width, so a long TextBlock would not wrap at a narrow window.
             var legendRow = new StackPanel { Margin = new Thickness(0, 0, 0, 5) };
+            _persistenceControls = new WrapPanel { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 0, 4) };
+            _persistenceRun = Button("Sweeps: STOPPED");
+            _persistenceDecay = Button("Decay: 1.0s");
+            _persistenceClear = Button("Clear persistence");
+            _persistenceOverlay = Button("Latest points: OFF");
+            _persistenceRun.ToolTip = "HOLD stops new synthetic sweeps but host-time decay continues.";
+            _persistenceDecay.ToolTip = "Half-life 1 or 3 seconds, or NO FADE. All modes retain at most 16 synthetic sweeps.";
+            _persistenceClear.ToolTip = "Clear display history and eviction count. In RUN, the next timer tick adds a new synthetic sweep.";
+            _persistenceOverlay.ToolTip = "Show actual finite points from the latest retained synthetic sweep. Points do not fade; masked gap columns stay hidden.";
+            _persistenceRun.Click += delegate { TogglePersistenceInput(); };
+            _persistenceDecay.Click += delegate { CyclePersistenceDecay(); };
+            _persistenceClear.Click += delegate { ClearPersistence(); };
+            _persistenceOverlay.Click += delegate { _chart.TogglePersistenceOverlay(); };
+            _persistenceControls.Children.Add(_persistenceRun);
+            _persistenceControls.Children.Add(_persistenceDecay);
+            _persistenceControls.Children.Add(_persistenceClear);
+            _persistenceControls.Children.Add(_persistenceOverlay);
+            legendRow.Children.Add(_persistenceControls);
             var legendKeys = new WrapPanel();
             _legendFirst = new TextBlock { FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 10, 0) };
             _legendSecond = new TextBlock { FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 10, 0) };
@@ -230,9 +272,12 @@ namespace Enf.OcsFFT.App.Views
                 Margin = new Thickness(0, 3, 0, 0) };
             _cursorState = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Solid(0xD5, 0xC9, 0x9B),
                 Margin = new Thickness(0, 3, 0, 0) };
+            _persistenceCellState = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Solid(0xF0, 0xD6, 0x83),
+                Margin = new Thickness(0, 3, 0, 0), Visibility = Visibility.Collapsed };
             footer.Children.Add(_state);
             footer.Children.Add(_pointerState);
             footer.Children.Add(_cursorState);
+            footer.Children.Add(_persistenceCellState);
             Grid.SetRow(footer, 6);
             root.Children.Add(footer);
 
@@ -328,6 +373,92 @@ namespace Enf.OcsFFT.App.Views
             _chart.SetXyFrames(frames, fit);
         }
 
+        private void LoadPersistence()
+        {
+            StopPersistence();
+            _persistenceRunning = true; _persistenceHalfLife = 1.0;
+            NativeViewport fit;
+            if (!NativeViewport.TryCreate(0, 1, -0.8, 0.8, out fit)) throw new InvalidOperationException("Invalid persistence fixture view.");
+            _sampleName = "PERSISTENCE TEST: synthetic sweeps; gap 0.45–0.49 s and seam near 0.73 s";
+            SetLegend("● PERSISTENCE", Solid(0x57, 0xD5, 0xEC), "", null, "Synthetic, not a measurement.");
+            ConfigureGroups(false, false);
+            var history = new NativePersistenceHistory();
+            double now = _persistenceNow();
+            if (!ValidPersistenceTime(now, 0))
+            {
+                _sampleName += " · host clock error; playback stopped";
+                _chart.SetPersistence(history, fit, 0, 1.0);
+                return;
+            }
+            history = history.Append(ChartLabSamples.PersistenceSweep(0), now);
+            _persistenceHistory = history; _persistencePhase = 1;
+            _chart.SetPersistence(history, fit, now, _persistenceHalfLife);
+            _persistenceTimer.Start();
+            OnViewportChanged(this, EventArgs.Empty); // controls see the started timer immediately
+        }
+
+        private static bool ValidPersistenceTime(double now, double previous)
+        { return NativeTrace.IsFinite(now) && now >= previous && now <= NativeTrace.CoordinateLimit; }
+
+        private void OnPersistenceTick(object sender, EventArgs e)
+        {
+            if (!_persistenceTimer.IsEnabled || _persistenceHistory == null || !_chart.IsPersistence) { StopPersistence(); return; }
+            double now;
+            if (!TryReadPersistenceTime(out now)) return;
+            // One delivered tick yields at most one synthetic sweep. A delayed
+            // dispatcher never fabricates the ticks or timestamps it missed.
+            NativePersistenceHistory next = _persistenceHistory;
+            if (_persistenceRunning)
+            {
+                next = _persistenceHistory.Append(ChartLabSamples.PersistenceSweep(_persistencePhase), now);
+                _persistencePhase = (_persistencePhase + 1) % 32;
+            }
+            _persistenceHistory = next;
+            _chart.UpdatePersistence(next, now, _persistenceHalfLife);
+        }
+
+        private bool TryReadPersistenceTime(out double now)
+        {
+            now = _persistenceNow();
+            if (ValidPersistenceTime(now, _chart.PersistenceTime)) return true;
+            _persistenceTimer.Stop();
+            _sampleName += " · host clock error; playback stopped";
+            OnViewportChanged(this, EventArgs.Empty);
+            return false;
+        }
+
+        private bool CanControlPersistence()
+        { return _chart.IsPersistence && _persistenceTimer.IsEnabled && _persistenceHistory != null; }
+
+        private void TogglePersistenceInput()
+        {
+            if (!CanControlPersistence()) return;
+            _persistenceRunning = !_persistenceRunning;
+            OnViewportChanged(this, EventArgs.Empty);
+        }
+
+        private void CyclePersistenceDecay()
+        {
+            if (!CanControlPersistence()) return;
+            double now;
+            if (!TryReadPersistenceTime(out now)) return;
+            _persistenceHalfLife = _persistenceHalfLife == 1.0 ? 3.0
+                : (_persistenceHalfLife == 3.0 ? double.PositiveInfinity : 1.0);
+            _chart.UpdatePersistence(_persistenceHistory, now, _persistenceHalfLife);
+        }
+
+        private void ClearPersistence()
+        {
+            if (!CanControlPersistence()) return;
+            double now;
+            if (!TryReadPersistenceTime(out now)) return;
+            _persistenceHistory = new NativePersistenceHistory();
+            _chart.UpdatePersistence(_persistenceHistory, now, _persistenceHalfLife);
+        }
+
+        private void StopPersistence()
+        { _persistenceTimer.Stop(); _persistenceHistory = null; }
+
         private void SetLegend(string first, Brush firstBrush, string second, Brush secondBrush, string description)
         {
             _legendFirst.Text = first;
@@ -374,10 +505,19 @@ namespace Enf.OcsFFT.App.Views
 
         private void UpdateDisplayControls()
         {
+            bool activePersistence = _chart.IsPersistence;
+            _persistenceControls.Visibility = activePersistence ? Visibility.Visible : Visibility.Collapsed;
+            bool canControl = CanControlPersistence();
+            _persistenceRun.IsEnabled = _persistenceDecay.IsEnabled = _persistenceClear.IsEnabled = canControl;
+            _persistenceOverlay.IsEnabled = activePersistence;
+            _persistenceOverlay.Content = "Latest points: " + (_chart.PersistenceOverlayEnabled ? "ON" : "OFF");
+            _persistenceRun.Content = "Sweeps: " + (!canControl ? "STOPPED" : (_persistenceRunning ? "RUN" : "HOLD"));
+            _persistenceDecay.Content = "Decay: " + (double.IsPositiveInfinity(_persistenceHalfLife) ? "NO FADE"
+                : _persistenceHalfLife.ToString("0.0", CultureInfo.InvariantCulture) + "s");
             _axisSide.Content = "Y axis: " + (_chart.ValueAxisOnRight ? "RIGHT" : "LEFT");
             _axisSide.IsEnabled = _chart.Layout == NativeChartLayout.AnalogOverlay;
             _gutterLabel.Content = "Gutter +" + _chart.AxisGutterExtra.ToString("0", CultureInfo.InvariantCulture) + " DIP";
-            _analogMode.IsEnabled = _chart.Layout == NativeChartLayout.AnalogOverlay && !_chart.IsXyDensity;
+            _analogMode.IsEnabled = _chart.Layout == NativeChartLayout.AnalogOverlay && !_chart.IsXyDensity && !_chart.IsPersistence;
             _analogMode.Content = "Analog: " + (_chart.AnalogRenderMode == NativeAnalogRenderMode.Line ? "LINE"
                 : (_chart.AnalogRenderMode == NativeAnalogRenderMode.Points ? "POINTS" : "LINE + POINTS"));
             _palette.Content = "Palette: " + _chart.PaletteName;
@@ -397,7 +537,14 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnViewportChanged(object sender, EventArgs e)
         {
+            if (!_chart.IsPersistence && _persistenceHistory != null) StopPersistence();
             UpdateDisplayControls();
+            if (_chart.IsPersistence)
+            {
+                _sampleCount = _chart.PersistenceSampleCount;
+                _legend.Text = "Timed synthetic sample hits, 64×48 cells; dark bands conservatively mask gaps and may hide valid samples. Host presentation time, not acquisition; not a measurement. NO FADE is still limited to 16 sweeps."
+                    + (_chart.PersistenceOverlayEnabled ? " Bright points: latest retained synthetic sweep only; they do not fade and masked columns stay hidden." : "");
+            }
             if (_chart.IsDense) _legend.Text = _chart.IsDenseDetail
                 ? (_chart.AnalogRenderMode == NativeAnalogRenderMode.Line ? DenseDetailLegend
                     : (_chart.AnalogRenderMode == NativeAnalogRenderMode.Points ? DensePointsLegend : DenseBothLegend))
@@ -422,13 +569,21 @@ namespace Enf.OcsFFT.App.Views
                     : "RANGE BINS: " + count + " ranges · " + _chart.DenseBinCount.ToString(CultureInfo.InvariantCulture)
                         + " total bins · " + _chart.DenseGapBins.ToString(CultureInfo.InvariantCulture)
                         + " gap bins · " + _chart.DenseMaskedSamples.ToString(CultureInfo.InvariantCulture) + " finite samples masked");
-            if (_chart.Layout == NativeChartLayout.AnalogOverlay && _chart.AnalogRenderMode != NativeAnalogRenderMode.Line
+            if (_chart.Layout == NativeChartLayout.AnalogOverlay && !_chart.IsPersistence && _chart.AnalogRenderMode != NativeAnalogRenderMode.Line
                 && (!_chart.IsDense || _chart.IsDenseDetail))
             {
                 string points = _chart.DisplayPointCount.ToString(CultureInfo.InvariantCulture) + " original sample points";
                 display = (_chart.IsDense ? "DETAIL: " : "")
                     + (_chart.AnalogRenderMode == NativeAnalogRenderMode.Points ? points : count + " segments + " + points);
             }
+            if (_chart.IsPersistence) display = "PERSISTENCE: " + _chart.PersistenceFrameCount.ToString(CultureInfo.InvariantCulture)
+                + "/16 retained sweeps · " + _chart.PersistenceEvicted.ToString(CultureInfo.InvariantCulture)
+                + " evicted · host " + _chart.PersistenceTime.ToString("0.0", CultureInfo.InvariantCulture)
+                + " s · " + _chart.PersistenceVisibleCells.ToString(CultureInfo.InvariantCulture)
+                + " visible cells · " + _chart.PersistenceGapColumns.ToString(CultureInfo.InvariantCulture)
+                + " gap columns · " + _chart.PersistenceMaskedSamples.ToString(CultureInfo.InvariantCulture) + " finite samples masked"
+                + (_chart.PersistenceOverlayEnabled ? " · latest " + _chart.PersistenceOverlayPoints.ToString(CultureInfo.InvariantCulture)
+                    + " points (" + _chart.PersistenceOverlayMasked.ToString(CultureInfo.InvariantCulture) + " masked)" : "");
             if (_chart.IsXyDensity) display = "DENSITY: " + _chart.XyDensityVisiblePairs.ToString(CultureInfo.InvariantCulture)
                 + " visible pairs · " + _chart.XyDensityOccupiedCells.ToString(CultureInfo.InvariantCulture)
                 + " occupied cells · max " + _chart.XyDensityMaxCellCount.ToString(CultureInfo.InvariantCulture) + " pairs/cell";
@@ -455,6 +610,30 @@ namespace Enf.OcsFFT.App.Views
                 + " · " + _chart.NavigationMessage;
             UpdatePointerText();
             UpdateCursorText();
+            UpdatePersistenceCellText();
+        }
+
+        private void UpdatePersistenceCellText()
+        {
+            _persistenceCellState.Visibility = _chart.IsPersistence ? Visibility.Visible : Visibility.Collapsed;
+            if (!_chart.IsPersistence) return;
+            int col, row; double weight; bool gap;
+            if (!_chart.TryGetPersistenceSelection(out col, out row, out weight, out gap))
+            {
+                _persistenceCellState.Text = "Persistence cell: click a bin to inspect it; pan/zoom clears the selection (not a measurement).";
+                return;
+            }
+            NativeViewport view = _chart.Viewport;
+            double x0 = view.XMin + view.XSpan * col / NativePersistenceMap.Columns;
+            double x1 = view.XMin + view.XSpan * (col + 1) / NativePersistenceMap.Columns;
+            double y0 = view.YMin + view.YSpan * row / NativePersistenceMap.Rows;
+            double y1 = view.YMin + view.YSpan * (row + 1) / NativePersistenceMap.Rows;
+            NativeAxisTicks tx = NativeAxisTicks.Create(view.XMin, view.XMax), ty = NativeAxisTicks.Create(view.YMin, view.YMax);
+            _persistenceCellState.Text = "Persistence cell [" + col.ToString(CultureInfo.InvariantCulture) + ","
+                + row.ToString(CultureInfo.InvariantCulture) + "]: X " + tx.FormatPosition(x0) + "–" + tx.FormatPosition(x1)
+                + " s · Y " + ty.FormatPosition(y0) + "–" + ty.FormatPosition(y1) + " a.u. · "
+                + (gap ? "MASKED GAP (weight unknown)" : "weighted hits " + weight.ToString("G6", CultureInfo.InvariantCulture))
+                + " · approximate display bin, not a measurement.";
         }
 
         private void OnPointerChanged(object sender, EventArgs e) { UpdatePointerText(); }

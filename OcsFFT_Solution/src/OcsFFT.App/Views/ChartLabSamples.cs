@@ -54,6 +54,25 @@ namespace Enf.OcsFFT.App.Views
             return new NativeXyTrace(x, y, breaks);
         }
 
+        // Each synthetic sweep has explicit missing samples and a seam. Its
+        // presentation timestamp belongs to the lab history, not the X axis.
+        public static NativeTrace PersistenceSweep(int phaseIndex)
+        {
+            if (phaseIndex < 0) throw new ArgumentOutOfRangeException("phaseIndex");
+            const int count = 1025;
+            var x = new double[count]; var y = new double[count]; var breaks = new bool[count];
+            double phase = (phaseIndex % 32) * 0.10;
+            for (int i = 0; i < count; i++)
+            {
+                x[i] = i / 1024.0;
+                y[i] = 0.62 * Math.Sin(2.0 * Math.PI * 4.0 * x[i] + phase)
+                    + 0.10 * Math.Sin(2.0 * Math.PI * 9.0 * x[i] - phase * 0.5);
+            }
+            for (int i = 460; i <= 500; i++) y[i] = double.NaN;
+            breaks[750] = true;
+            return new NativeTrace(x, y, breaks, NativeTraceMode.Analog);
+        }
+
         // Each step is a real sample time in this deterministic synthetic input;
         // the patterns do not represent a protocol, board port or hardware pin.
         public static NativeChartDocument DigitalLanes(bool includeTestGap)

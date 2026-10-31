@@ -187,7 +187,7 @@ def check(overlay=None):
          '_analogMode.Click += delegate { _chart.CycleAnalogRenderMode(); };',
          '_palette.Click += delegate { _chart.CyclePalette(); };', '_grid.Click += delegate { _chart.ToggleGrid(); };',
          '_border.Click += delegate { _chart.ToggleBorder(); };', '_annotations.Click += delegate { ToggleTestAnnotations(); };',
-         'not persistence or glow history', 'not signal events or measurements']),
+         'a palette alone does not provide persistence', 'not signal events or measurements']),
          'display controls and phosphor/annotation limitations must remain explicit')
     xy = read(BASE + 'src/OcsFFT.Charting.Native/NativeXy.cs')
     want('public const int MaxSamples = 8192;' in xy and '_x = (double[])x.Clone(); _y = (double[])y.Clone();' in xy
@@ -220,9 +220,52 @@ def check(overlay=None):
          and '_xyScale.Click += delegate { _chart.ToggleXyEqualScale(); };' in lab
          and 'this is not calibration' in lab and 'plot too small: enlarge or turn equal scale OFF' in lab,
          'XY equal scale must use a centered bounded plot, preserve Y–T and disclose calibration limits')
+    persistence = read(BASE + 'src/OcsFFT.Charting.Native/NativePersistence.cs')
+    want('public const int MaxFrames = 16;' in persistence and 'time < _frames[Count - 1].Time' in persistence
+         and 'Array.Copy(_frames, evict ? 1 : 0' in persistence and 'trace.Mode != NativeTraceMode.Analog' in persistence,
+         'persistence history must be bounded, ordered and analog-only')
+    want('public const int Columns = 64;' in persistence and 'public const int Rows = 48;' in persistence and 'trace.BreakBefore(i)' in persistence
+         and 'NativeTrace.IsFinite(trace.YAt(i - 1))' in persistence and 'if (gaps[col]) { masked++; continue; }' in persistence
+         and 'Math.Exp(-Math.Log(2.0) * (now - frame.Time) / halfLife)' in persistence,
+         'persistence must use absolute timed weights and conservative gaps')
+    want('persistenceTest.Click += delegate { LoadPersistence(); };' in lab and 'may hide valid samples' in lab
+         and 'not a measurement' in lab and 'NativePersistenceMap.Build(_persistence, view, _persistenceTime, _persistenceHalfLife)' in surface
+         and 'if (_persistenceMap != null) DrawPersistence(dc, plot, _persistenceMap);' in surface,
+         'persistence lab display must reproject retained synthetic snapshots and disclose masking')
+    want('Stopwatch.StartNew()' in lab and 'new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) }' in lab
+         and '_persistenceTimer.Tick += OnPersistenceTick;' in lab and '_persistenceTimer.Tick -= OnPersistenceTick;' in lab
+         and 'Closed += delegate { StopPersistence();' in lab and 'if (!_chart.IsPersistence && _persistenceHistory != null) StopPersistence();' in lab,
+         'synthetic playback must use monotonic host time and stop on switch/close')
+    want('now >= previous && now <= NativeTrace.CoordinateLimit' in lab and 'if (!_persistenceTimer.IsEnabled || _persistenceHistory == null || !_chart.IsPersistence)' in lab
+         and '_chart.UpdatePersistence(next, now, _persistenceHalfLife);' in lab and 'if (now < _persistenceTime) throw' in surface
+         and 'not acquisition; not a measurement' in lab,
+         'playback must reject reversed/stale updates and disclose host-only time')
+    want('_persistenceRun.Click += delegate { TogglePersistenceInput(); };' in lab
+         and '_persistenceDecay.Click += delegate { CyclePersistenceDecay(); };' in lab
+         and '_persistenceClear.Click += delegate { ClearPersistence(); };' in lab
+         and '_persistenceControls.Visibility = activePersistence ? Visibility.Visible : Visibility.Collapsed;' in lab
+         and 'HOLD stops new synthetic sweeps but host-time decay continues.' in lab
+         and 'NO FADE is still limited to 16 sweeps.' in lab,
+         'persistence controls must separate held input from time decay and disclose the history cap')
+    want('public static bool TryCell(double xFraction, double yFraction' in persistence
+         and '!DistinctEdges(view.XMin, view.XSpan, Columns)' in persistence
+         and '!DistinctEdges(view.YMin, view.YSpan, Rows)' in persistence
+         and 'gap = _persistenceMap.GapAt(column);' in surface and 'if (!gap) weight = _persistenceMap.WeightAt(column, row);' in surface
+         and 'else if (selectPersistence) SelectPersistenceCell(pos);' in surface and 'DrawSelectedPersistenceCell(dc, plot);' in surface
+         and 'MASKED GAP (weight unknown)' in lab and 'approximate display bin, not a measurement' in lab,
+         'persistence inspection must preserve masked uncertainty, precision and navigation')
+    want('NativeTrace latest = _history.FrameAt(_history.Count - 1).Trace;' in persistence
+         and 'NativePointProjection.Build(latest, _view)' in persistence
+         and 'if (_gaps[Bin(point.X, Columns)]) { masked++; continue; }' in persistence
+         and '_persistenceOverlay.Click += delegate { _chart.TogglePersistenceOverlay(); };' in lab
+         and 'DrawPersistenceLatestPoints(dc, plot, _persistenceOverlay);' in surface
+         and 'DrawPersistenceGapBands(dc, plot, _persistenceMap);' in surface
+         and surface.index('DrawPersistenceLatestPoints(dc, plot, _persistenceOverlay);') < surface.index('DrawPersistenceGapBands(dc, plot, _persistenceMap);')
+         and 'they do not fade and masked columns stay hidden' in lab,
+         'latest persistence points must use the latest retained sweep and preserve gap bands')
     for name in ['NativeTrace.cs', 'NativeViewport.cs', 'NativeGestureMath.cs', 'NativeDigitalEdges.cs', 'NativeProjection.cs', 'NativeChartDocument.cs',
                  'NativeDocumentProjection.cs', 'NativeChartSurface.cs', 'NativeDenseAnalog.cs',
-                 'NativeDenseProjection.cs', 'NativeAxisTicks.cs', 'NativeTimeTicks.cs', 'NativePoints.cs', 'NativeAnnotations.cs', 'NativeXy.cs']:
+                 'NativeDenseProjection.cs', 'NativeAxisTicks.cs', 'NativeTimeTicks.cs', 'NativePoints.cs', 'NativeAnnotations.cs', 'NativeXy.cs', 'NativePersistence.cs']:
         code = read(BASE + 'src/OcsFFT.Charting.Native/' + name)
         want(not re.search(r'^\s*using\s+SciChart\b|\bSciChart\.[A-Z]', code, re.M),
              name + ' must not depend on SciChart')

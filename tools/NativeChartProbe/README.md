@@ -29,9 +29,17 @@ touch a gap, and an independent brute-force interval oracle. The renderer
 switches to clipped original adjacent segments below the detail limit; a
 precision refusal is labelled instead of creating a line. Axis tests include
 tiny spans, large offsets, overlap-aware labels and hit-test gutters. Range
-buckets can hide finite samples and peaks near a gap; detail currently draws
-segments, not standalone isolated-point glyphs. Neither view is a measurement,
-and this synthetic lab is not acquisition or a benchmark.
+buckets can hide finite samples and peaks near a gap; detail can show original
+points in point mode, whereas line-only mode cannot show an isolated point.
+Neither view is a measurement, and this synthetic lab is not acquisition or a benchmark.
+
+Persistence tests cover 16 retained immutable sweeps, host-time decay, gaps,
+weighted cells, cell selection and original points from the latest sweep. The
+300-grid oracle checks weights, masks and overlay points independently; the
+fake timer tests delayed ticks and queued callbacks after stop or fixture exit,
+hold, clear, navigation and draw order; it does not model a real dispatcher.
+The overlay does not fade, gap masks may hide valid samples, and all data is
+synthetic. See [`docs/CHART_LAB_PERSISTENCE_2026-10-31.md`](../../docs/CHART_LAB_PERSISTENCE_2026-10-31.md).
 
 On a machine with the .NET 10 SDK:
 

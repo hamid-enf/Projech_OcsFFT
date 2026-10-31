@@ -13,6 +13,12 @@ namespace Enf.OcsFFT.Charting.Native
     public sealed class NativeChartSurface : FrameworkElement
     {
         private NativeChartDocument _document;
+        private NativePersistenceHistory _persistence;
+        private NativePersistenceMap _persistenceMap;
+        private NativePersistenceOverlay _persistenceOverlay;
+        private bool _showPersistenceOverlay;
+        private double _persistenceTime, _persistenceHalfLife;
+        private int _selectedPersistenceColumn = -1, _selectedPersistenceRow = -1;
         private NativeDenseAnalog _dense;
         private NativeXyTrace _xy;
         private NativeXyGeometry _xyGeometry;
@@ -67,6 +73,7 @@ namespace Enf.OcsFFT.Charting.Native
         private static readonly Brush PlotBack = BrushOf(0x0D, 0x12, 0x1A);
         private static readonly Brush LaneAlternate = BrushOf(0x12, 0x1B, 0x27);
         private static readonly Brush DenseGapBrush = BrushOf(0x43, 0x25, 0x31);
+        private static readonly Brush PersistenceLatestBrush = BrushOf(0xFF, 0xED, 0xCB);
         private static readonly Brush AnnotationRegionBrush = BrushOf(0x29, 0x2B, 0x22);
         // Four relative count levels, recomputed per viewport; no physical intensity claim.
         private static readonly Brush[][] XyDensityPalettes = {
@@ -100,6 +107,7 @@ namespace Enf.OcsFFT.Charting.Native
         private static readonly Pen AnnotationPen = DashedPen(0xF1, 0xD3, 0x7A);
         private static readonly Pen PointerPen = PenOf(0x99, 0xA9, 0xBB, 1.0);
         private static readonly Pen SelectedXyPen = PenOf(0xFF, 0xE4, 0x87, 2.0);
+        private static readonly Pen SelectedPersistencePen = PenOf(0xFF, 0xDE, 0x72, 1.5);
         private static readonly Pen CursorAPen = DashedPen(0xF3, 0xBD, 0x62);
         private static readonly Pen CursorBPen = DashedPen(0x6E, 0xE1, 0xF1);
         private static readonly Pen CursorCPen = DashedPen(0xCB, 0xA5, 0xED);
@@ -108,7 +116,26 @@ namespace Enf.OcsFFT.Charting.Native
         public event EventHandler ViewportChanged;
         public event EventHandler PointerChanged;
         public NativeViewport Viewport { get { return _view; } }
-        private bool HasData { get { return _document != null || _dense != null || _xy != null; } }
+        private bool HasData { get { return _document != null || _dense != null || _xy != null || _persistence != null; } }
+        public bool IsPersistence { get { return _persistence != null; } }
+        public int PersistenceFrameCount { get { return _persistence == null ? 0 : _persistence.Count; } }
+        public long PersistenceEvicted { get { return _persistence == null ? 0 : _persistence.Evicted; } }
+        public int PersistenceSampleCount
+        {
+            get
+            {
+                int total = 0;
+                if (_persistence != null) for (int i = 0; i < _persistence.Count; i++) total += _persistence.FrameAt(i).Trace.Count;
+                return total;
+            }
+        }
+        public double PersistenceTime { get { return _persistenceTime; } }
+        public int PersistenceVisibleCells { get { return _persistenceMap == null ? 0 : _persistenceMap.VisibleCells; } }
+        public int PersistenceGapColumns { get { return _persistenceMap == null ? 0 : _persistenceMap.GapColumns; } }
+        public bool PersistenceOverlayEnabled { get { return IsPersistence && _showPersistenceOverlay; } }
+        public int PersistenceOverlayPoints { get { return _persistenceOverlay == null ? 0 : _persistenceOverlay.Count; } }
+        public int PersistenceOverlayMasked { get { return _persistenceOverlay == null ? 0 : _persistenceOverlay.Masked; } }
+        public int PersistenceMaskedSamples { get { return _persistenceMap == null ? 0 : _persistenceMap.MaskedSamples; } }
         public bool IsXy { get { return _xy != null; } }
         public bool IsXyDensity { get { return IsXy && _xyDensityEnabled; } }
         public bool XyEqualScale { get { return IsXy && _xyEqualScale; } }
@@ -129,8 +156,8 @@ namespace Enf.OcsFFT.Charting.Native
         public int DisplaySegmentCount { get { return _xyGeometry != null ? (_xyDensityEnabled ? 0 : _xyGeometry.SegmentCount) : (_denseGeometry != null
             ? (_denseGeometry.IsDetail ? _denseGeometry.SegmentCount : _denseGeometry.BucketSummary.RangeCount)
             : (_geometry == null ? 0 : _geometry.TotalSegments)); } }
-        public int SeriesCount { get { return _xy != null || _dense != null ? 1 : (_document == null ? 0 : _document.Count); } }
-        public int VisibleSeriesCount { get { return _xy != null || _dense != null ? 1 : (_geometry == null ? 0 : _geometry.Count); } }
+        public int SeriesCount { get { return _xy != null || _dense != null || _persistence != null ? 1 : (_document == null ? 0 : _document.Count); } }
+        public int VisibleSeriesCount { get { return _xy != null || _dense != null || _persistence != null ? 1 : (_geometry == null ? 0 : _geometry.Count); } }
         public int VisibleMask { get { return _visibleMask; } }
         public bool ValueAxisOnRight { get { return _valueAxisRight; } }
         public double AxisGutterExtra { get { return _axisGutterExtra; } }
@@ -277,6 +304,34 @@ namespace Enf.OcsFFT.Charting.Native
             if (hadPointer) NotifyPointerChanged();
         }
 
+        /// <summary>Install a display-only, bounded Y–T history. Build the map
+        /// before replacing the previous record or releasing mouse capture.</summary>
+        public void SetPersistence(NativePersistenceHistory history, NativeViewport fit, double now, double halfLife)
+        {
+            NativePersistenceMap next = NativePersistenceMap.Build(history, fit, now, halfLife);
+            bool hadPointer = CancelInputForNewRecord();
+            _document = null; _geometry = null; _pointLayers = null;
+            _dense = null; _denseGeometry = null; _densePoints = null;
+            _xy = null; _xyGeometry = null;
+            _annotations = new NativeAnnotationSet(new NativeAnnotation[0]);
+            _persistence = history; _persistenceTime = now; _persistenceHalfLife = halfLife;
+            _fit = fit; _visibleMask = 1; _laneWindow = default(NativeLaneWindow);
+            _edgeSnap = false; ResetCursors(fit); _navigationMessage = "Persistence home view loaded.";
+            PublishPersistenceView(fit, next);
+            if (hadPointer) NotifyPointerChanged();
+        }
+
+        /// <summary>Update an existing display history without resetting the
+        /// current view or gesture. Refused time/history is never published.</summary>
+        public void UpdatePersistence(NativePersistenceHistory history, double now, double halfLife)
+        {
+            if (!IsPersistence) throw new InvalidOperationException("No persistence view is active.");
+            if (now < _persistenceTime) throw new ArgumentOutOfRangeException("now", "Presentation time cannot move backwards.");
+            NativePersistenceMap next = NativePersistenceMap.Build(history, _view, now, halfLife);
+            _persistence = history; _persistenceTime = now; _persistenceHalfLife = halfLife;
+            PublishPersistenceView(_view, next);
+        }
+
         private void CancelGesture()
         {
             if (!_pressPending) return;
@@ -296,6 +351,9 @@ namespace Enf.OcsFFT.Charting.Native
             _xyDensityEnabled = false; _xyDensity = null;
             _xyFrames = null; _xyFrameGeometry = null; _xyTrailEnabled = false;
             _xyEqualScale = false;
+            _persistence = null; _persistenceMap = null;
+            _selectedPersistenceColumn = _selectedPersistenceRow = -1;
+            _showPersistenceOverlay = false; _persistenceOverlay = null;
             return hadPointer;
         }
 
@@ -424,7 +482,7 @@ namespace Enf.OcsFFT.Charting.Native
         }
         public void CycleAnalogRenderMode()
         {
-            if (!HasData || IsDigital || IsXyDensity) return;
+            if (!HasData || IsDigital || IsXyDensity || IsPersistence) return;
             CancelGesture();
             NativeAnalogRenderMode mode = _analogMode == NativeAnalogRenderMode.Line ? NativeAnalogRenderMode.Points
                 : (_analogMode == NativeAnalogRenderMode.Points ? NativeAnalogRenderMode.LineAndPoints : NativeAnalogRenderMode.Line);
@@ -434,6 +492,16 @@ namespace Enf.OcsFFT.Charting.Native
             _pointLayers = layers; _densePoints = dense; _analogMode = mode;
             InvalidateVisual(); NotifyViewportChanged();
         }
+        /// <summary>Show/hide unmasked original points from the latest
+        /// retained synthetic sweep, without changing the timed hit map.</summary>
+        public void TogglePersistenceOverlay()
+        {
+            if (!IsPersistence) return;
+            NativePersistenceOverlay next = _showPersistenceOverlay ? null : _persistenceMap.BuildLatestOverlay();
+            _showPersistenceOverlay = !_showPersistenceOverlay; _persistenceOverlay = next;
+            InvalidateVisual(); NotifyViewportChanged();
+        }
+
         /// <summary>Count current visible XY pairs in bounded cells. This is
         /// display-only and never mutates or replaces the input snapshot.</summary>
         public void ToggleXyDensity()
@@ -577,6 +645,28 @@ namespace Enf.OcsFFT.Charting.Native
             InvalidateVisual(); NotifyViewportChanged();
         }
 
+        /// <summary>A selected display bin, not an original sample or a
+        /// measurement. A masked bin returns NaN for its unknown weight.</summary>
+        public bool TryGetPersistenceSelection(out int column, out int row, out double weight, out bool gap)
+        {
+            column = row = -1; weight = double.NaN; gap = false;
+            if (_persistenceMap == null || _selectedPersistenceColumn < 0 || _selectedPersistenceRow < 0) return false;
+            column = _selectedPersistenceColumn; row = _selectedPersistenceRow;
+            gap = _persistenceMap.GapAt(column);
+            if (!gap) weight = _persistenceMap.WeightAt(column, row);
+            return true;
+        }
+
+        private void SelectPersistenceCell(Point pos)
+        {
+            Rect plot = PlotRect(); int column, row;
+            if (plot.IsEmpty || !plot.Contains(pos) || !NativePersistenceMap.TryCell(
+                (pos.X - plot.Left) / plot.Width, (plot.Bottom - pos.Y) / plot.Height, out column, out row))
+                _selectedPersistenceColumn = _selectedPersistenceRow = -1;
+            else { _selectedPersistenceColumn = column; _selectedPersistenceRow = row; }
+            InvalidateVisual(); NotifyViewportChanged();
+        }
+
         public bool TryGetPointerTime(out double x)
         {
             x = double.NaN;
@@ -622,6 +712,15 @@ namespace Enf.OcsFFT.Charting.Native
         {
             // Build before publishing: refusal must not leave the visible state,
             // digital lane window and geometry describing different ranges.
+            if (_persistence != null)
+            {
+                NativePersistenceMap persistenceNext;
+                try { persistenceNext = NativePersistenceMap.Build(_persistence, view, _persistenceTime, _persistenceHalfLife); }
+                catch (ArgumentException) { return RefuseNavigation("Invalid persistence view; previous view kept."); }
+                _navigationMessage = message;
+                PublishPersistenceView(view, persistenceNext);
+                return true;
+            }
             if (_xy != null)
             {
                 if (_xyEqualScale)
@@ -695,6 +794,17 @@ namespace Enf.OcsFFT.Charting.Native
             NotifyViewportChanged();
         }
 
+        private void PublishPersistenceView(NativeViewport view, NativePersistenceMap next)
+        {
+            NativePersistenceOverlay overlay = _showPersistenceOverlay ? next.BuildLatestOverlay() : null;
+            // Bins belong to a particular viewport. Reweighting at the same
+            // view retains selection; navigation cannot leave stale bin labels.
+            if (view.XMin != _view.XMin || view.XMax != _view.XMax || view.YMin != _view.YMin || view.YMax != _view.YMax)
+                _selectedPersistenceColumn = _selectedPersistenceRow = -1;
+            _view = view; _persistenceMap = next; _persistenceOverlay = overlay;
+            InvalidateVisual(); NotifyViewportChanged();
+        }
+
         private void PublishDenseView(NativeViewport view, NativeDenseView next, NativeSamplePoint[] points)
         {
             _view = view;
@@ -759,7 +869,8 @@ namespace Enf.OcsFFT.Charting.Native
             }
 
             dc.PushClip(new RectangleGeometry(plot));
-            if (_xyGeometry != null)
+            if (_persistenceMap != null) DrawPersistence(dc, plot, _persistenceMap);
+            else if (_xyGeometry != null)
             {
                 if (_xyDensityEnabled) DrawXyDensity(dc, plot, _xyDensity);
                 else
@@ -797,9 +908,17 @@ namespace Enf.OcsFFT.Charting.Native
                         DrawPoints(dc, plot, _pointLayers[layer.SeriesIndex], pen.Brush);
                 }
             }
+            if (_persistenceOverlay != null)
+            {
+                DrawPersistenceLatestPoints(dc, plot, _persistenceOverlay);
+                // Opaque gap bands are repainted after glyphs so a point's
+                // radius cannot bleed across a conservatively masked column.
+                DrawPersistenceGapBands(dc, plot, _persistenceMap);
+            }
             DrawAnnotationLines(dc, plot, lanes);
             DrawCursors(dc, plot);
             DrawSelectedXySample(dc, plot);
+            DrawSelectedPersistenceCell(dc, plot);
             if (_hasPointer)
             {
                 double x = plot.Left + _pointerXFraction * plot.Width;
@@ -897,6 +1016,57 @@ namespace Enf.OcsFFT.Charting.Native
             for (int i = 0; i < points.Length; i++)
                 dc.DrawEllipse(brush, null, new Point(plot.Left + points[i].X * plot.Width,
                     plot.Bottom - points[i].Y * plot.Height), 2.0, 2.0);
+        }
+
+        private static void DrawPersistenceLatestPoints(DrawingContext dc, Rect plot, NativePersistenceOverlay overlay)
+        {
+            for (int i = 0; i < overlay.Count; i++)
+            {
+                NativeSamplePoint p = overlay.PointAt(i);
+                dc.DrawEllipse(PersistenceLatestBrush, null,
+                    new Point(plot.Left + p.X * plot.Width, plot.Bottom - p.Y * plot.Height), 1.5, 1.5);
+            }
+        }
+
+        private static void DrawPersistenceGapBands(DrawingContext dc, Rect plot, NativePersistenceMap map)
+        {
+            double width = plot.Width / NativePersistenceMap.Columns;
+            for (int col = 0; col < NativePersistenceMap.Columns; col++)
+                if (map.GapAt(col)) dc.DrawRectangle(DenseGapBrush, null,
+                    new Rect(plot.Left + col * width, plot.Top, width, plot.Height));
+        }
+
+        private void DrawSelectedPersistenceCell(DrawingContext dc, Rect plot)
+        {
+            if (_persistenceMap == null || _selectedPersistenceColumn < 0 || _selectedPersistenceRow < 0) return;
+            double width = plot.Width / NativePersistenceMap.Columns, height = plot.Height / NativePersistenceMap.Rows;
+            double left = plot.Left + _selectedPersistenceColumn * width;
+            double top = plot.Bottom - (_selectedPersistenceRow + 1) * height;
+            Point a = new Point(left, top), b = new Point(left + width, top);
+            Point c = new Point(left + width, top + height), d = new Point(left, top + height);
+            dc.DrawLine(SelectedPersistencePen, a, b); dc.DrawLine(SelectedPersistencePen, b, c);
+            dc.DrawLine(SelectedPersistencePen, c, d); dc.DrawLine(SelectedPersistencePen, d, a);
+        }
+
+        private void DrawPersistence(DrawingContext dc, Rect plot, NativePersistenceMap map)
+        {
+            double width = plot.Width / NativePersistenceMap.Columns, height = plot.Height / NativePersistenceMap.Rows;
+            Brush[] palette = XyDensityPalettes[_paletteIndex];
+            for (int col = 0; col < NativePersistenceMap.Columns; col++)
+            {
+                if (map.GapAt(col))
+                {
+                    dc.DrawRectangle(DenseGapBrush, null, new Rect(plot.Left + col * width, plot.Top, width, plot.Height));
+                    continue;
+                }
+                for (int row = 0; row < NativePersistenceMap.Rows; row++)
+                {
+                    int level = NativePersistenceMap.Level(map.WeightAt(col, row));
+                    if (level == 0) continue;
+                    dc.DrawRectangle(palette[level - 1], null, new Rect(plot.Left + col * width,
+                        plot.Bottom - (row + 1) * height, width, height));
+                }
+            }
         }
 
         private void DrawXyDensity(DrawingContext dc, Rect plot, NativeXyDensity density)
@@ -1406,10 +1576,13 @@ namespace Enf.OcsFFT.Charting.Native
         {
             if (!_pressPending || _zoomDrag != zoom) return;
             Point pos = e.GetPosition(this);
-            bool select = !zoom && IsXy && !_dragging && _activeCursor == CursorTarget.None
+            bool click = !zoom && !_dragging && _activeCursor == CursorTarget.None
                 && Math.Abs(pos.X - _pressX) <= DragThreshold && Math.Abs(pos.Y - _pressY) <= DragThreshold;
+            bool select = click && IsXy;
+            bool selectPersistence = click && IsPersistence;
             CancelGesture();
             if (select) SelectXySample(pos);
+            else if (selectPersistence) SelectPersistenceCell(pos);
             e.Handled = true;
         }
 

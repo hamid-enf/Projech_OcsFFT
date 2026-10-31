@@ -1,4 +1,4 @@
-# Chart Lab — ماتریس قابلیت‌ها، gesture و نمایش، `R282.341`
+# Chart Lab — ماتریس قابلیت‌ها، gesture و نمایش، `R282.346`
 
 ## جایگاه و منبع
 
@@ -6,7 +6,11 @@
 
 منابع خوانده‌شده: `OcsFFT.App/Views/{OscilloscopeWindow,SignalLabWindow,ArbWaveEditorWindow,DigitalScopeWindow,PatternOutWindow,LogicAnalyzerWindow}.xaml{,.cs}`، کنترل‌های `OcsFFT.Charting/Views/{SimpleLineChart,DigitalLaneChart,ZoomToolbar}.xaml{,.cs}` و `OcsFFT.Charting.Native`. `DigitalScopeWindow` همان پنجرهٔ Digital Output با پیش‌نمایش PWM است؛ `PatternOutWindow` خروجی جدول/الگو را نیز پوشش می‌دهد. شمارهٔ خطوط ممکن است در آینده تغییر کند؛ نام کلاس، کنترل و handler معیار جست‌وجو است.
 
-## به‌روزرسانی `R282.337` تا `R282.341` — وضعیت فعلی
+## به‌روزرسانی `R282.342` تا `R282.346` — وضعیت فعلی
+
+نقشهٔ ماندگاری **مصنوعی** با تاریخچهٔ ۱۶ sweep، وزن زمان host، کنترل RUN/HOLD/decay/clear، انتخاب سلول و نقطه‌های اختیاری sweep آخر به Lab افزوده شد. gap هر sweep retained ستون را محافظه‌کارانه پوشش می‌دهد؛ مقدار آن نامعلوم است و نقاط آخر در HOLD محو نمی‌شوند. این قابلیت، persistence واقعی Oscilloscope یا دادهٔ acquisition/measurement نیست و مساوات با map محصول را ادعا نمی‌کند. قرارداد و شواهد در [`CHART_LAB_PERSISTENCE_2026-10-31.md`](CHART_LAB_PERSISTENCE_2026-10-31.md)؛ کارت جاری در [`MANUAL_TESTS.md`](MANUAL_TESTS.md). ماتریس تاریخی پایین با این به‌روزرسانی و به‌روزرسانی‌های XY و display خوانده شود.
+
+## به‌روزرسانی `R282.337` تا `R282.341` — تاریخی
 
 پس از «اکی، ادامه کار چارت» پنج راند XY مصنوعی ساخته شد: زوج‌های محدود با gap و seam، انتخاب نمونهٔ اصلی، density شمارشی، حداکثر پنج frame صریح با shade ثابت و equal-DIP با letterbox. این قابلیت‌ها مربوط به **Lab مصنوعی** هستند، نه اتصال `XyChart` تولیدی Signal Lab یا Oscilloscope، نه sync، measurement، persistence زمان‌مند یا heatmap فیزیکی. انتخاب/density فقط frame آخر را به‌کار می‌برند. شرح دقیق، آزمون و کارهای باقی‌مانده در [`CHART_LAB_XY_2026-10-31.md`](CHART_LAB_XY_2026-10-31.md) و کارت فعلی در [`MANUAL_TESTS.md`](MANUAL_TESTS.md) است. جدول تاریخی زیر با این به‌روزرسانی و سپس `R282.336` خوانده شود.
 
