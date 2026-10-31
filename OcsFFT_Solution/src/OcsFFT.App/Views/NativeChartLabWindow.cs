@@ -104,6 +104,7 @@ namespace Enf.OcsFFT.App.Views
             var datasets = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
             var analog = Button("Analog clean");
             var analogGap = Button("Analog gap + peak");
+            var spectrum = Button("Spectrum TEST");
             var digital = Button("Digital clean");
             var digitalGap = Button("Digital + gaps");
             var pair = Button("Analog A+B");
@@ -116,6 +117,7 @@ namespace Enf.OcsFFT.App.Views
             var editorTest = Button("Editor TEST");
             analog.Click += delegate { LoadAnalog(false); };
             analogGap.Click += delegate { LoadAnalog(true); };
+            spectrum.Click += delegate { LoadSpectrum(); };
             digital.Click += delegate { LoadDigital(false); };
             digitalGap.Click += delegate { LoadDigital(true); };
             pair.Click += delegate { LoadPair(); };
@@ -131,6 +133,7 @@ namespace Enf.OcsFFT.App.Views
             dense.ToolTip = "64k synthetic samples; range buckets mask gap intervals. Zoom in for adjacent original samples.";
             datasets.Children.Add(analog);
             datasets.Children.Add(analogGap);
+            datasets.Children.Add(spectrum);
             datasets.Children.Add(digital);
             datasets.Children.Add(digitalGap);
             datasets.Children.Add(pair);
@@ -366,6 +369,17 @@ namespace Enf.OcsFFT.App.Views
                 "Shared X: time in seconds. Pointer position is not a measurement.");
             ConfigureGroups(false, false);
             _chart.SetTrace(trace, testArtifacts ? -1.4 : -0.8, testArtifacts ? 1.4 : 0.8);
+        }
+
+        private void LoadSpectrum()
+        {
+            NativeTrace trace = ChartLabSamples.SpectrumDemo();
+            _sampleName = "SPECTRUM TEST: synthetic frequency bins, not FFT output";
+            _sampleCount = trace.Count;
+            SetLegend("● SPEC", Solid(0x57, 0xD5, 0xEC), "", null,
+                "Hz / dB are demonstration coordinates only; not an FFT, instrument input, or measurement.");
+            ConfigureGroups(false, false);
+            _chart.SetSpectrum(trace, -120.0, 0.0);
         }
 
         private void LoadDigital(bool testArtifacts)
@@ -680,7 +694,7 @@ namespace Enf.OcsFFT.App.Views
             if (_chart.DenseDetailUnavailable) display += " · detail unavailable: numeric safety";
             _state.Text = _sampleName + " · " + _sampleCount.ToString(CultureInfo.InvariantCulture) + " samples"
                 + " total\n" + (_chart.IsFullView ? "FULL VIEW" : "CUSTOM VIEW")
-                + " · X " + time.FormatPosition(view.XMin) + "–" + time.FormatPosition(view.XMax) + (_chart.IsXy ? " (a.u.)" : " s")
+                + " · X " + time.FormatPosition(view.XMin) + "–" + time.FormatPosition(view.XMax) + (_chart.IsXy ? " (a.u.)" : (_chart.IsSpectrum ? " Hz" : " s"))
                 + " · " + _chart.VisibleSeriesCount.ToString(CultureInfo.InvariantCulture) + "/"
                 + _chart.SeriesCount.ToString(CultureInfo.InvariantCulture) + " series"
                 + (_chart.Layout == NativeChartLayout.DigitalLanes
@@ -689,7 +703,8 @@ namespace Enf.OcsFFT.App.Views
                         + "/" + _chart.VisibleSeriesCount.ToString(CultureInfo.InvariantCulture)
                         : " · no visible lanes")
                     : " · Y " + NativeAxisTicks.Create(view.YMin, view.YMax).FormatPosition(view.YMin)
-                        + "–" + NativeAxisTicks.Create(view.YMin, view.YMax).FormatPosition(view.YMax))
+                        + "–" + NativeAxisTicks.Create(view.YMin, view.YMax).FormatPosition(view.YMax)
+                        + (_chart.IsSpectrum ? " dB" : ""))
                 + " · " + display + (_chart.AnnotationCount == 0 ? "" : " · reference marks (crowded labels may be omitted)")
                 + " · " + _chart.NavigationMessage;
             UpdatePointerText();
@@ -755,6 +770,14 @@ namespace Enf.OcsFFT.App.Views
                     : "Pointer XY: move over plot (a.u.; position only, not a measurement).";
                 return;
             }
+            if (_chart.IsSpectrum)
+            {
+                _pointerState.Text = _chart.TryGetPointer(out x, out y)
+                    ? "Pointer: frequency " + time.FormatPosition(x) + " Hz, level "
+                        + NativeAxisTicks.Create(view.YMin, view.YMax).FormatPosition(y) + " dB (position only; not a measurement)"
+                    : "Pointer: move over spectrum (position only; not a measurement).";
+                return;
+            }
             if (_chart.Layout == NativeChartLayout.DigitalLanes
                 && _chart.TryGetPointerTime(out x))
             {
@@ -770,7 +793,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void UpdateCursorText()
         {
-            _timeCursors.Content = "A/B time: " + (_chart.TimeCursorsVisible ? "ON" : "OFF");
+            _timeCursors.Content = (_chart.IsSpectrum ? "A/B frequency: " : "A/B time: ") + (_chart.TimeCursorsVisible ? "ON" : "OFF");
             _timeCursors.IsEnabled = _chart.CanShowTimeCursors;
             _valueCursors.Content = "C/D value: " + (_chart.ValueCursorsVisible ? "ON" : "OFF");
             _valueCursors.IsEnabled = _chart.CanShowValueCursors;
@@ -792,8 +815,9 @@ namespace Enf.OcsFFT.App.Views
             if (_chart.TimeCursorsVisible)
             {
                 NativeAxisTicks ticks = NativeAxisTicks.Create(view.XMin, view.XMax);
-                text += "A " + ticks.FormatPosition(_chart.CursorA) + " s · B " + ticks.FormatPosition(_chart.CursorB)
-                    + " s · |Δt| " + ticks.FormatPosition(Math.Abs(_chart.CursorB - _chart.CursorA)) + " s";
+                string unit = _chart.IsSpectrum ? " Hz" : " s";
+                text += "A " + ticks.FormatPosition(_chart.CursorA) + unit + " · B " + ticks.FormatPosition(_chart.CursorB)
+                    + unit + (_chart.IsSpectrum ? " · |Δf| " : " · |Δt| ") + ticks.FormatPosition(Math.Abs(_chart.CursorB - _chart.CursorA)) + unit;
                 if (_chart.EdgeSnapEnabled)
                     text += " · snap: " + (_chart.CursorSnapInfo.Length == 0 ? "drag from desired lane" : _chart.CursorSnapInfo);
             }
@@ -802,7 +826,8 @@ namespace Enf.OcsFFT.App.Views
                 NativeAxisTicks ticks = NativeAxisTicks.Create(view.YMin, view.YMax);
                 if (_chart.TimeCursorsVisible) text += "   |   ";
                 text += "C " + ticks.FormatPosition(_chart.CursorC) + " · D " + ticks.FormatPosition(_chart.CursorD)
-                    + " · |ΔY| " + ticks.FormatPosition(Math.Abs(_chart.CursorD - _chart.CursorC));
+                    + " · |ΔY| " + ticks.FormatPosition(Math.Abs(_chart.CursorD - _chart.CursorC))
+                    + (_chart.IsSpectrum ? " dB" : "");
             }
             _cursorState.Text = text;
         }

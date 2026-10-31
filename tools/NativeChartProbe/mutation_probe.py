@@ -18,10 +18,28 @@ PURE = ROOT / 'tools/NativeChartProbe/Program.cs'
 STUB = ROOT / 'tools/NativeChartWpfStubProbe'
 MODEL = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'NativeGestureMath.cs', NATIVE / 'NativeDigitalEdges.cs', NATIVE / 'NativeProjection.cs',
          NATIVE / 'NativeChartDocument.cs', NATIVE / 'NativeDocumentProjection.cs', NATIVE / 'NativeAxisTicks.cs',
-         NATIVE / 'NativeTimeTicks.cs', NATIVE / 'NativeAnnotations.cs', NATIVE / 'NativePoints.cs', NATIVE / 'NativeXy.cs', NATIVE / 'NativePersistence.cs', NATIVE / 'NativeEditor.cs',
+         NATIVE / 'NativeTimeTicks.cs', NATIVE / 'NativeFrequencyTicks.cs', NATIVE / 'NativeAnnotations.cs', NATIVE / 'NativePoints.cs', NATIVE / 'NativeXy.cs', NATIVE / 'NativePersistence.cs', NATIVE / 'NativeEditor.cs',
          NATIVE / 'NativeDenseAnalog.cs', NATIVE / 'NativeDenseProjection.cs']
 COMMON = MODEL + [APP / 'ChartLabSamples.cs']
 CASES = [
+    ('frequency 352 wrong kHz unit', False, NATIVE / 'NativeFrequencyTicks.cs',
+     'unit = "kHz"; scale = 1e3;', 'unit = "Hz"; scale = 1e3;'),
+    ('frequency 352 chooses unit from bandwidth', False, NATIVE / 'NativeFrequencyTicks.cs',
+     'double magnitude = Math.Max(Math.Abs(min), Math.Abs(max));', 'double magnitude = max - min;'),
+    ('frequency 352 relaxes rounding guard', False, NATIVE / 'NativeFrequencyTicks.cs',
+     'Math.Abs(parsed * scale - value) > step * 0.01', 'Math.Abs(parsed * scale - value) > step * 10.0'),
+    ('frequency 352 drops axis units', False, NATIVE / 'NativeFrequencyTicks.cs',
+     'labels[i] = number + " " + unit;', 'labels[i] = number + (unit == "?" ? unit : "");'),
+    ('frequency 352 spectrum domain never set', True, NATIVE / 'NativeChartSurface.cs',
+     '_spectrum = spectrum; _cachedYGutterDpi = double.NaN;', '_spectrum = false; _cachedYGutterDpi = double.NaN;'),
+    ('frequency 352 spectrum domain survives fixture switch', True, NATIVE / 'NativeChartSurface.cs',
+     '_spectrum = false; _cachedYGutterDpi = double.NaN;', '_cachedYGutterDpi = double.NaN;'),
+    ('frequency 352 negative bins accepted', True, NATIVE / 'NativeChartSurface.cs',
+     'trace.Mode != NativeTraceMode.Analog || trace.XAt(0) < 0.0', 'trace.Mode != NativeTraceMode.Analog'),
+    ('frequency 352 uses time delta', True, APP / 'NativeChartLabWindow.cs',
+     '(_chart.IsSpectrum ? " · |Δf| " : " · |Δt| ")', '(_chart.IsSpectrum ? " · |Δt| " : " · |Δt| ")'),
+    ('frequency 352 spectrum button disconnected', True, APP / 'NativeChartLabWindow.cs',
+     'spectrum.Click += delegate { LoadSpectrum(); };', ''),
     ('editor 351 changed count always zero', False, NATIVE / 'NativeEditor.cs',
      '_baselineChangedSamples = CountBaselineChanges(baseline.Trace, states[position].Trace);',
      '_baselineChangedSamples = 0;'),
@@ -880,9 +898,9 @@ def main():
             if fake:
                 sources += [NATIVE / 'NativeChartSurface.cs', APP / 'NativeChartLabWindow.cs',
                             ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs',
-                            STUB / 'FakeWpf.cs', STUB / 'Program.cs', STUB / 'DenseUiTests.cs', STUB / 'GestureUiTests.cs', STUB / 'CursorUiTests.cs', STUB / 'DisplayUiTests.cs', STUB / 'XyUiTests.cs', STUB / 'XySelectionUiTests.cs', STUB / 'XyDensityUiTests.cs', STUB / 'XyTrailUiTests.cs', STUB / 'XyAspectUiTests.cs', STUB / 'PersistenceUiTests.cs', STUB / 'PersistencePlaybackUiTests.cs', STUB / 'PersistenceControlUiTests.cs', STUB / 'PersistenceSelectionUiTests.cs', STUB / 'PersistenceOverlayUiTests.cs', STUB / 'EditorUiTests.cs', STUB / 'EditorDrawUiTests.cs', STUB / 'EditorHistoryUiTests.cs', STUB / 'EditorTransformUiTests.cs', STUB / 'EditorBaselineUiTests.cs']
+                            STUB / 'FakeWpf.cs', STUB / 'Program.cs', STUB / 'DenseUiTests.cs', STUB / 'GestureUiTests.cs', STUB / 'CursorUiTests.cs', STUB / 'DisplayUiTests.cs', STUB / 'XyUiTests.cs', STUB / 'XySelectionUiTests.cs', STUB / 'XyDensityUiTests.cs', STUB / 'XyTrailUiTests.cs', STUB / 'XyAspectUiTests.cs', STUB / 'PersistenceUiTests.cs', STUB / 'PersistencePlaybackUiTests.cs', STUB / 'PersistenceControlUiTests.cs', STUB / 'PersistenceSelectionUiTests.cs', STUB / 'PersistenceOverlayUiTests.cs', STUB / 'EditorUiTests.cs', STUB / 'EditorDrawUiTests.cs', STUB / 'EditorHistoryUiTests.cs', STUB / 'EditorTransformUiTests.cs', STUB / 'EditorBaselineUiTests.cs', STUB / 'FrequencyUiTests.cs']
             else:
-                sources += [CORE, PURE, ROOT / 'tools/NativeChartProbe/DenseTests.cs', ROOT / 'tools/NativeChartProbe/GestureMathTests.cs', ROOT / 'tools/NativeChartProbe/DisplayFeatureTests.cs', ROOT / 'tools/NativeChartProbe/XyTests.cs', ROOT / 'tools/NativeChartProbe/XyHitTests.cs', ROOT / 'tools/NativeChartProbe/XyDensityTests.cs', ROOT / 'tools/NativeChartProbe/XyTrailTests.cs', ROOT / 'tools/NativeChartProbe/XyAspectTests.cs', ROOT / 'tools/NativeChartProbe/PersistenceTests.cs', ROOT / 'tools/NativeChartProbe/EditorTests.cs']
+                sources += [CORE, PURE, ROOT / 'tools/NativeChartProbe/DenseTests.cs', ROOT / 'tools/NativeChartProbe/GestureMathTests.cs', ROOT / 'tools/NativeChartProbe/DisplayFeatureTests.cs', ROOT / 'tools/NativeChartProbe/XyTests.cs', ROOT / 'tools/NativeChartProbe/XyHitTests.cs', ROOT / 'tools/NativeChartProbe/XyDensityTests.cs', ROOT / 'tools/NativeChartProbe/XyTrailTests.cs', ROOT / 'tools/NativeChartProbe/XyAspectTests.cs', ROOT / 'tools/NativeChartProbe/PersistenceTests.cs', ROOT / 'tools/NativeChartProbe/EditorTests.cs', ROOT / 'tools/NativeChartProbe/FrequencyTests.cs']
             sources = [mutant if f == target else f for f in sources]
             dll = temp / ('Mutant' + str(i) + '.dll')
             config = temp / ('Mutant' + str(i) + '.runtimeconfig.json')

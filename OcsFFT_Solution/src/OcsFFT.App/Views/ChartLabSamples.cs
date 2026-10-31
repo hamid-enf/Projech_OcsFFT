@@ -9,6 +9,24 @@ namespace Enf.OcsFFT.App.Views
         // Keep deliberate fault fixtures separate from the clean default.
         public static NativeTrace AnalogWithArtifacts() { return BuildAnalog(true); }
         public static NativeTrace AnalogClean() { return BuildAnalog(false); }
+
+        /// <summary>Explicit synthetic dB-shaped bins, not FFT output.</summary>
+        public static NativeTrace SpectrumDemo()
+        {
+            const int count = 241;
+            var hz = new double[count]; var db = new double[count];
+            for (int i = 0; i < count; i++)
+            {
+                hz[i] = i * 100.0;
+                double a = (hz[i] - 1200.0) / 260.0;
+                double b = (hz[i] - 4800.0) / 520.0;
+                double c = (hz[i] - 11200.0) / 900.0;
+                db[i] = -102.0 + 76.0 * Math.Exp(-a * a)
+                    + 49.0 * Math.Exp(-b * b) + 31.0 * Math.Exp(-c * c);
+            }
+            return new NativeTrace(hz, db, null, NativeTraceMode.Analog);
+        }
+
         public static NativeTrace DigitalWithGaps() { return BuildDigital(true); }
         public static NativeTrace DigitalClean() { return BuildDigital(false); }
 

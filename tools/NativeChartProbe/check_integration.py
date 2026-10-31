@@ -91,7 +91,11 @@ def check(overlay=None):
          'explicit navigation buttons must be wired')
     want('(_chart.IsFullView ? "FULL VIEW" : "CUSTOM VIEW")' in lab,
          'full and zoomed view must be distinguished')
-    want(lab.count('position only; not a measurement') == 3, 'pointer must not be presented as a measurement')
+    want(lab.count('position only; not a measurement') == 5, 'pointer must not be presented as a measurement')
+    want('spectrum.Click += delegate { LoadSpectrum(); };' in lab
+         and '_chart.SetSpectrum(trace, -120.0, 0.0);' in lab
+         and 'synthetic frequency bins, not FFT output' in lab and 'not an FFT, instrument input, or measurement' in lab,
+         'spectrum demo must be wired and explicitly synthetic')
     want('if (_chart.Layout == NativeChartLayout.DigitalLanes\n                && _chart.TryGetPointerTime(out x))' in lab,
          'digital pointer must show lane even with a single trace')
     want(': " · no visible lanes")' in lab, 'hidden digital status must not claim a Y axis')

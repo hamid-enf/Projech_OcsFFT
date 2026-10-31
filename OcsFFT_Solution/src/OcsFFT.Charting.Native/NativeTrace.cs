@@ -8,7 +8,7 @@ namespace Enf.OcsFFT.Charting.Native
 
     /// <summary>An independent snapshot for the experimental chart only.
     /// Non-finite Y values and explicit breaks interrupt the line; X values
-    /// must be finite, strictly increasing sample times. No samples are
+    /// must be finite, strictly increasing sample coordinates (seconds or Hz in Lab). No samples are
     /// discarded or written back to the caller.</summary>
     public sealed class NativeTrace
     {

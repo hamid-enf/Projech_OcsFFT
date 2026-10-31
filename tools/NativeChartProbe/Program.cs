@@ -351,7 +351,7 @@ internal static partial class Program
 
     public static int Main()
     {
-        InputTests(); ProjectionTests(); NavigationTests(); RandomOracleTests(); FixtureAndWorkbenchTests(); DocumentTests(); DenseTests(); AxisTests(); GestureMathTests(); DisplayFeatureTests(); XyTests(); XyHitTests(); XyDensityTests(); XyTrailTests(); XyAspectTests(); PersistenceTests(); EditorTests();
+        InputTests(); ProjectionTests(); NavigationTests(); RandomOracleTests(); FixtureAndWorkbenchTests(); DocumentTests(); DenseTests(); AxisTests(); GestureMathTests(); DisplayFeatureTests(); XyTests(); XyHitTests(); XyDensityTests(); XyTrailTests(); XyAspectTests(); PersistenceTests(); EditorTests(); FrequencyTests();
         Console.WriteLine("NATIVE CHART PURE PROBE: " + _passed + " passed / " + _failed + " failed");
         Console.WriteLine("Not a Windows/WPF, SciChart, GPU, device or measurement test.");
         return _failed == 0 ? 0 : 1;

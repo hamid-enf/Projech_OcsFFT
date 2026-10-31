@@ -47,6 +47,9 @@ namespace Enf.OcsFFT.Charting.Native
         private NativeViewport _fit;
         private NativeProjectionSet _geometry;
         private NativeTimeTicks _cachedTimeTicks;
+        private NativeFrequencyTicks _cachedFrequencyTicks;
+        private double _cachedFrequencyMin, _cachedFrequencyMax;
+        private bool _spectrum;
         private NativeAxisTicks _cachedYTicks;
         private double _cachedTimeMin, _cachedTimeMax, _cachedYMin, _cachedYMax;
         private double _cachedYGutterDpi = double.NaN, _cachedYGutter;
@@ -161,6 +164,7 @@ namespace Enf.OcsFFT.Charting.Native
         public int PersistenceOverlayMasked { get { return _persistenceOverlay == null ? 0 : _persistenceOverlay.Masked; } }
         public int PersistenceMaskedSamples { get { return _persistenceMap == null ? 0 : _persistenceMap.MaskedSamples; } }
         public bool IsXy { get { return _xy != null; } }
+        public bool IsSpectrum { get { return _spectrum; } }
         public bool IsXyDensity { get { return IsXy && _xyDensityEnabled; } }
         public bool XyEqualScale { get { return IsXy && _xyEqualScale; } }
         public bool XyEqualScaleFits { get { return !XyEqualScale || !PlotRect().IsEmpty; } }
@@ -255,16 +259,28 @@ namespace Enf.OcsFFT.Charting.Native
             var editor = new NativeEditorSnapshot(trace);
             var document = new NativeChartDocument(NativeChartLayout.AnalogOverlay,
                 new[] { new NativeChartSeries("EDIT", trace) }, yMin, yMax);
-            SetDocumentCore(document, editor);
+            SetDocumentCore(document, editor, false);
         }
 
         /// <summary>Build every visible series before replacing any state.</summary>
         public void SetDocument(NativeChartDocument document)
         {
-            SetDocumentCore(document, null);
+            SetDocumentCore(document, null, false);
         }
 
-        private void SetDocumentCore(NativeChartDocument document, NativeEditorSnapshot editor)
+        /// <summary>Display caller-supplied synthetic spectrum bins. This is
+        /// only a frequency-domain presentation, not an FFT or measurement.</summary>
+        public void SetSpectrum(NativeTrace trace, double dbMin, double dbMax)
+        {
+            if (trace == null) throw new ArgumentNullException("trace");
+            if (trace.Mode != NativeTraceMode.Analog || trace.XAt(0) < 0.0)
+                throw new ArgumentException("Spectrum requires analog bins at nonnegative frequencies.", "trace");
+            var document = new NativeChartDocument(NativeChartLayout.AnalogOverlay,
+                new[] { new NativeChartSeries("SPEC", trace) }, dbMin, dbMax);
+            SetDocumentCore(document, null, true);
+        }
+
+        private void SetDocumentCore(NativeChartDocument document, NativeEditorSnapshot editor, bool spectrum)
         {
             if (document == null) throw new ArgumentNullException("document");
             NativeViewport fit = document.Fit;
@@ -273,6 +289,7 @@ namespace Enf.OcsFFT.Charting.Native
             NativeSamplePoint[][] points = BuildPointLayers(document, fit, document.FullMask, _analogMode);
             bool hadPointer = CancelInputForNewRecord();
             _document = document;
+            _spectrum = spectrum; _cachedYGutterDpi = double.NaN;
             _editor = editor;
             _dense = null;
             _editorHistory = editorHistory;
@@ -397,6 +414,7 @@ namespace Enf.OcsFFT.Charting.Native
         private bool CancelInputForNewRecord()
         {
             CancelGesture();
+            _spectrum = false; _cachedYGutterDpi = double.NaN;
             bool hadPointer = _hasPointer;
             _hasPointer = false; // a new record can change the plot's label gutter
             _selectedXyIndex = -1; // selections never cross snapshots
@@ -1099,8 +1117,9 @@ namespace Enf.OcsFFT.Charting.Native
 
             double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
             if (IsXy) DrawXyLabels(dc, XyTicksFor(_view), plot, dpi);
+            else if (IsSpectrum) DrawFrequencyLabels(dc, FrequencyTicksFor(_view), plot, dpi);
             else DrawTimeLabels(dc, TimeTicksFor(_view), plot, dpi);
-            if (!lanes) DrawYLabels(dc, YTicksFor(_view), plot, dpi, _valueAxisRight);
+            if (!lanes) DrawYLabels(dc, YTicksFor(_view), plot, dpi, _valueAxisRight, IsSpectrum ? "Level (dB)" : "Y (a.u.)");
             if (lanes && rows > 0)
             {
                 double start = IsDigital ? _laneWindow.Start : 0.0;
@@ -1443,10 +1462,12 @@ namespace Enf.OcsFFT.Charting.Native
             }
         }
 
-        private static void DrawYLabels(DrawingContext dc, NativeAxisTicks ticks, Rect plot, double dpi, bool right)
+        private static void DrawFrequencyLabels(DrawingContext dc, NativeFrequencyTicks ticks, Rect plot, double dpi)
+        { DrawXLabels(dc, ticks.Count, ticks.LabelAt, ticks.FractionAt, plot, dpi); }
+
+        private static void DrawYLabels(DrawingContext dc, NativeAxisTicks ticks, Rect plot, double dpi, bool right, string titleText)
         {
-            // The synthetic amplitude is dimensionless; it is not a voltage.
-            FormattedText title = Label("Y (a.u.)", dpi, TextBrush);
+            FormattedText title = Label(titleText, dpi, TextBrush);
             dc.DrawText(title, new Point(right ? plot.Right + 5 : Math.Max(3, plot.Left - 5 - title.Width), plot.Bottom + 18));
             // Tick subsets always include both endpoints; omit labels entirely
             // if even those would collide, rather than printing false values.
@@ -1505,6 +1526,16 @@ namespace Enf.OcsFFT.Charting.Native
             return _cachedYTicks;
         }
 
+        private NativeFrequencyTicks FrequencyTicksFor(NativeViewport view)
+        {
+            if (_cachedFrequencyTicks == null || _cachedFrequencyMin != view.XMin || _cachedFrequencyMax != view.XMax)
+            {
+                _cachedFrequencyTicks = NativeFrequencyTicks.Create(view.XMin, view.XMax);
+                _cachedFrequencyMin = view.XMin; _cachedFrequencyMax = view.XMax;
+            }
+            return _cachedFrequencyTicks;
+        }
+
         private double AnalogGutter(NativeViewport view, double dpi)
         {
             NativeAxisTicks ticks = YTicksFor(view);
@@ -1512,7 +1543,7 @@ namespace Enf.OcsFFT.Charting.Native
             double left = 50.0;
             for (int i = 0; i < ticks.Count; i++)
                 left = Math.Max(left, 12.0 + Label(ticks.LabelAt(i), dpi, TextBrush).Width);
-            left = Math.Max(left, 5.0 + Label("Y (a.u.)", dpi, TextBrush).Width);
+            left = Math.Max(left, 5.0 + Label(IsSpectrum ? "Level (dB)" : "Y (a.u.)", dpi, TextBrush).Width);
             _cachedYGutter = left; _cachedYGutterDpi = dpi;
             return left;
         }
