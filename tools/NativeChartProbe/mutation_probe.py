@@ -22,6 +22,51 @@ MODEL = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'Nati
          NATIVE / 'NativeDenseAnalog.cs', NATIVE / 'NativeDenseProjection.cs']
 COMMON = MODEL + [APP / 'ChartLabSamples.cs']
 CASES = [
+    ('mesh 357 zoom bound changed', False, NATIVE / 'NativeMesh3D.cs',
+     'MinZoom = 0.25, MaxZoom = 8.0, MaxPan = 32.0;', 'MinZoom = 0.2, MaxZoom = 8.0, MaxPan = 32.0;'),
+    ('mesh 357 pan bound changed', False, NATIVE / 'NativeMesh3D.cs',
+     'MinZoom = 0.25, MaxZoom = 8.0, MaxPan = 32.0;', 'MinZoom = 0.25, MaxZoom = 8.0, MaxPan = 64.0;'),
+    ('mesh 357 pan direction reversed', False, NATIVE / 'NativeMesh3D.cs',
+     'start.PanX + dxFraction, start.PanY + dyFraction', 'start.PanX - dxFraction, start.PanY + dyFraction'),
+    ('mesh 357 yaw direction reversed', False, NATIVE / 'NativeMesh3D.cs',
+     'start.Yaw + dx * 0.35 + 180.0', 'start.Yaw - dx * 0.35 + 180.0'),
+    ('mesh 357 pitch direction reversed', False, NATIVE / 'NativeMesh3D.cs',
+     'start.Pitch - dy * 0.25', 'start.Pitch + dy * 0.25'),
+    ('mesh 357 pitch cap wrong', False, NATIVE / 'NativeMesh3D.cs',
+     'Math.Max(0, Math.Min(90, start.Pitch - dy * 0.25))', 'Math.Max(0, Math.Min(89, start.Pitch - dy * 0.25))'),
+    ('mesh 357 zoom direction reversed', False, NATIVE / 'NativeMesh3D.cs',
+     '(dx - dy) / 480.0', '(dy - dx) / 480.0'),
+    ('mesh 357 zoom x anchor ignored', False, NATIVE / 'NativeMesh3D.cs',
+     'double panX = anchorX - (anchorX - (0.5 + start.PanX)) * ratio - 0.5;',
+     'double panX = 0.5 - (0.5 - (0.5 + start.PanX)) * ratio - 0.5;'),
+    ('mesh 357 zoom y anchor ignored', False, NATIVE / 'NativeMesh3D.cs',
+     'double panY = anchorY - (anchorY - (0.52 + start.PanY)) * ratio - 0.52;',
+     'double panY = 0.52 - (0.52 - (0.52 + start.PanY)) * ratio - 0.52;'),
+    ('mesh 357 default left rotates', True, NATIVE / 'NativeMeshSurface.cs',
+     '_view = initial; _rotateDrag = false;', '_view = initial; _rotateDrag = true;'),
+    ('mesh 357 toggle never rotates', True, NATIVE / 'NativeMeshSurface.cs',
+     '_rotateDrag = !_rotateDrag;', '_rotateDrag = false;'),
+    ('mesh 357 pan accumulates moves', True, NATIVE / 'NativeMeshSurface.cs',
+     'NativeMeshView.TryPan(_pressView, dx / _pressPlot.Width, dy / _pressPlot.Height, out next)',
+     'NativeMeshView.TryPan(_view, dx / _pressPlot.Width, dy / _pressPlot.Height, out next)'),
+    ('mesh 357 zoom accumulates moves', True, NATIVE / 'NativeMeshSurface.cs',
+     'NativeMeshView.TryZoom(_pressView, (_pressX - _pressPlot.Left)', 'NativeMeshView.TryZoom(_view, (_pressX - _pressPlot.Left)'),
+    ('mesh 357 geometry scale ignored', True, NATIVE / 'NativeMeshSurface.cs',
+     'Math.Min(plot.Width, plot.Height) * 0.28 * _view.Zoom;', 'Math.Min(plot.Width, plot.Height) * 0.28;'),
+    ('mesh 357 geometry pan ignored', True, NATIVE / 'NativeMeshSurface.cs',
+     'plot.Left + plot.Width * (0.5 + _view.PanX)', 'plot.Left + plot.Width * 0.5'),
+    ('mesh 357 failed capture accepted', True, NATIVE / 'NativeMeshSurface.cs',
+     'if (!CaptureMouse()) return;', 'if (!CaptureMouse() && _mesh == null) return;'),
+    ('mesh 357 lost capture continues', True, NATIVE / 'NativeMeshSurface.cs',
+     'OnLostMouseCapture(MouseEventArgs e) { _pressed = _dragging = false; base.OnLostMouseCapture(e); }',
+     'OnLostMouseCapture(MouseEventArgs e) { base.OnLostMouseCapture(e); }'),
+    ('mesh 357 resize keeps gesture', True, NATIVE / 'NativeMeshSurface.cs',
+     'OnRenderSizeChanged(SizeChangedInfo e) { base.OnRenderSizeChanged(e); CancelGesture(); }',
+     'OnRenderSizeChanged(SizeChangedInfo e) { base.OnRenderSizeChanged(e); }'),
+    ('mesh 357 double click ignored', True, NATIVE / 'NativeMeshSurface.cs',
+     'if (!zoom && e.ClickCount == 2)', 'if (!zoom && e.ClickCount == 99)'),
+    ('mesh 357 mode button disconnected', True, APP / 'NativeChartLabWindow.cs',
+     'drag3D.Click += delegate { mesh.ToggleDragMode(); };', ''),
     ('protocol 356 guide array alias', False, NATIVE / 'NativeProtocolGuides.cs',
      'var copy = (NativeProtocolGuide[])guides.Clone();', 'var copy = guides;'),
     ('protocol 356 maximum ignored', False, NATIVE / 'NativeProtocolGuides.cs',
@@ -142,10 +187,10 @@ CASES = [
     ('mesh 353 no plot clip', True, NATIVE / 'NativeMeshSurface.cs',
      'dc.PushClip(new RectangleGeometry(plot));', ''),
     ('mesh 353 rotation never advances', True, NATIVE / 'NativeMeshSurface.cs',
-     'double yaw = _yaw + 25.0;', 'double yaw = _yaw + 10.0;'),
+     'double yaw = _view.Yaw + 25.0;', 'double yaw = _view.Yaw + 10.0;'),
     ('mesh 353 reset uses current yaw', True, NATIVE / 'NativeMeshSurface.cs',
-     'NativeMeshProjection geometry = NativeMeshProjection.Build(_mesh, InitialYaw, InitialPitch);',
-     'NativeMeshProjection geometry = NativeMeshProjection.Build(_mesh, _yaw, InitialPitch);'),
+     'NativeMeshView next = NativeMeshView.Initial;\n            NativeMeshProjection geometry = NativeMeshProjection.Build(_mesh, next.Yaw, next.Pitch);',
+     'NativeMeshView next = _view;\n            NativeMeshProjection geometry = NativeMeshProjection.Build(_mesh, next.Yaw, next.Pitch);'),
     ('mesh 353 scroll jump disconnected', True, APP / 'NativeChartLabWindow.cs',
      'to3D.Click += delegate { scroll.ScrollToEnd(); };', ''),
     ('frequency 352 wrong kHz unit', False, NATIVE / 'NativeFrequencyTicks.cs',
@@ -1024,9 +1069,9 @@ def main():
             if fake:
                 sources += [NATIVE / 'NativeChartSurface.cs', NATIVE / 'NativeMeshSurface.cs', NATIVE / 'NativeHeatmapSurface.cs', APP / 'NativeChartLabWindow.cs',
                             ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs',
-                            STUB / 'FakeWpf.cs', STUB / 'Program.cs', STUB / 'DenseUiTests.cs', STUB / 'GestureUiTests.cs', STUB / 'CursorUiTests.cs', STUB / 'DisplayUiTests.cs', STUB / 'XyUiTests.cs', STUB / 'XySelectionUiTests.cs', STUB / 'XyDensityUiTests.cs', STUB / 'XyTrailUiTests.cs', STUB / 'XyAspectUiTests.cs', STUB / 'PersistenceUiTests.cs', STUB / 'PersistencePlaybackUiTests.cs', STUB / 'PersistenceControlUiTests.cs', STUB / 'PersistenceSelectionUiTests.cs', STUB / 'PersistenceOverlayUiTests.cs', STUB / 'EditorUiTests.cs', STUB / 'EditorDrawUiTests.cs', STUB / 'EditorHistoryUiTests.cs', STUB / 'EditorTransformUiTests.cs', STUB / 'EditorBaselineUiTests.cs', STUB / 'FrequencyUiTests.cs', STUB / 'MeshUiTests.cs', STUB / 'SpectrumBarUiTests.cs', STUB / 'HeatmapUiTests.cs', STUB / 'ProtocolGuideUiTests.cs']
+                            STUB / 'FakeWpf.cs', STUB / 'Program.cs', STUB / 'DenseUiTests.cs', STUB / 'GestureUiTests.cs', STUB / 'CursorUiTests.cs', STUB / 'DisplayUiTests.cs', STUB / 'XyUiTests.cs', STUB / 'XySelectionUiTests.cs', STUB / 'XyDensityUiTests.cs', STUB / 'XyTrailUiTests.cs', STUB / 'XyAspectUiTests.cs', STUB / 'PersistenceUiTests.cs', STUB / 'PersistencePlaybackUiTests.cs', STUB / 'PersistenceControlUiTests.cs', STUB / 'PersistenceSelectionUiTests.cs', STUB / 'PersistenceOverlayUiTests.cs', STUB / 'EditorUiTests.cs', STUB / 'EditorDrawUiTests.cs', STUB / 'EditorHistoryUiTests.cs', STUB / 'EditorTransformUiTests.cs', STUB / 'EditorBaselineUiTests.cs', STUB / 'FrequencyUiTests.cs', STUB / 'MeshUiTests.cs', STUB / 'MeshGestureUiTests.cs', STUB / 'SpectrumBarUiTests.cs', STUB / 'HeatmapUiTests.cs', STUB / 'ProtocolGuideUiTests.cs']
             else:
-                sources += [CORE, PURE, ROOT / 'tools/NativeChartProbe/DenseTests.cs', ROOT / 'tools/NativeChartProbe/GestureMathTests.cs', ROOT / 'tools/NativeChartProbe/DisplayFeatureTests.cs', ROOT / 'tools/NativeChartProbe/XyTests.cs', ROOT / 'tools/NativeChartProbe/XyHitTests.cs', ROOT / 'tools/NativeChartProbe/XyDensityTests.cs', ROOT / 'tools/NativeChartProbe/XyTrailTests.cs', ROOT / 'tools/NativeChartProbe/XyAspectTests.cs', ROOT / 'tools/NativeChartProbe/PersistenceTests.cs', ROOT / 'tools/NativeChartProbe/EditorTests.cs', ROOT / 'tools/NativeChartProbe/FrequencyTests.cs', ROOT / 'tools/NativeChartProbe/MeshTests.cs', ROOT / 'tools/NativeChartProbe/SpectrumBarTests.cs', ROOT / 'tools/NativeChartProbe/HeatmapTests.cs', ROOT / 'tools/NativeChartProbe/ProtocolGuideTests.cs']
+                sources += [CORE, PURE, ROOT / 'tools/NativeChartProbe/DenseTests.cs', ROOT / 'tools/NativeChartProbe/GestureMathTests.cs', ROOT / 'tools/NativeChartProbe/DisplayFeatureTests.cs', ROOT / 'tools/NativeChartProbe/XyTests.cs', ROOT / 'tools/NativeChartProbe/XyHitTests.cs', ROOT / 'tools/NativeChartProbe/XyDensityTests.cs', ROOT / 'tools/NativeChartProbe/XyTrailTests.cs', ROOT / 'tools/NativeChartProbe/XyAspectTests.cs', ROOT / 'tools/NativeChartProbe/PersistenceTests.cs', ROOT / 'tools/NativeChartProbe/EditorTests.cs', ROOT / 'tools/NativeChartProbe/FrequencyTests.cs', ROOT / 'tools/NativeChartProbe/MeshTests.cs', ROOT / 'tools/NativeChartProbe/MeshViewTests.cs', ROOT / 'tools/NativeChartProbe/SpectrumBarTests.cs', ROOT / 'tools/NativeChartProbe/HeatmapTests.cs', ROOT / 'tools/NativeChartProbe/ProtocolGuideTests.cs']
             sources = [mutant if f == target else f for f in sources]
             dll = temp / ('Mutant' + str(i) + '.dll')
             config = temp / ('Mutant' + str(i) + '.runtimeconfig.json')

@@ -32,6 +32,67 @@ namespace Enf.OcsFFT.Charting.Native
         }
     }
 
+    /// <summary>Bounded orthographic camera state. Pan is measured in plot
+    /// fractions, zoom is uniform, and rotation never changes mesh data.</summary>
+    public struct NativeMeshView
+    {
+        public const double MinZoom = 0.25, MaxZoom = 8.0, MaxPan = 32.0;
+        public double Yaw { get; private set; }
+        public double Pitch { get; private set; }
+        public double Zoom { get; private set; }
+        public double PanX { get; private set; }
+        public double PanY { get; private set; }
+        public bool IsValid { get { return NativeTrace.IsFinite(Yaw) && NativeTrace.IsFinite(Pitch)
+            && NativeTrace.IsFinite(Zoom) && NativeTrace.IsFinite(PanX) && NativeTrace.IsFinite(PanY)
+            && Yaw >= -180 && Yaw <= 180 && Pitch >= 0 && Pitch <= 90
+            && Zoom >= MinZoom && Zoom <= MaxZoom && Math.Abs(PanX) <= MaxPan && Math.Abs(PanY) <= MaxPan; } }
+        public static NativeMeshView Initial
+        { get { NativeMeshView view; TryCreate(-35, 42, 1, 0, 0, out view); return view; } }
+
+        public static bool TryCreate(double yaw, double pitch, double zoom, double panX, double panY, out NativeMeshView view)
+        {
+            var candidate = new NativeMeshView { Yaw = yaw, Pitch = pitch, Zoom = zoom, PanX = panX, PanY = panY };
+            view = default(NativeMeshView);
+            if (!candidate.IsValid) return false;
+            view = candidate; return true;
+        }
+        public static bool TryPan(NativeMeshView start, double dxFraction, double dyFraction, out NativeMeshView next)
+        {
+            next = start;
+            NativeMeshView candidate;
+            if (!start.IsValid || !NativeTrace.IsFinite(dxFraction) || !NativeTrace.IsFinite(dyFraction)
+                || !TryCreate(start.Yaw, start.Pitch, start.Zoom, start.PanX + dxFraction, start.PanY + dyFraction, out candidate)) return false;
+            next = candidate; return true;
+        }
+        public static bool TryRotate(NativeMeshView start, double dx, double dy, out NativeMeshView next)
+        {
+            next = start;
+            if (!start.IsValid || !NativeTrace.IsFinite(dx) || !NativeTrace.IsFinite(dy) || Math.Abs(dx) > 1000000 || Math.Abs(dy) > 1000000) return false;
+            double yaw = ((start.Yaw + dx * 0.35 + 180.0) % 360.0 + 360.0) % 360.0 - 180.0;
+            double pitch = Math.Max(0, Math.Min(90, start.Pitch - dy * 0.25));
+            NativeMeshView candidate;
+            if (!TryCreate(yaw, pitch, start.Zoom, start.PanX, start.PanY, out candidate)) return false;
+            next = candidate; return true;
+        }
+        /// <summary>Zoom uniformly around the original press position.
+        /// Drag right/up zooms in; left/down zooms out. Overflow is refused.</summary>
+        public static bool TryZoom(NativeMeshView start, double anchorX, double anchorY, double dx, double dy, out NativeMeshView next)
+        {
+            next = start;
+            if (!start.IsValid || !NativeTrace.IsFinite(anchorX) || !NativeTrace.IsFinite(anchorY)
+                || anchorX < 0 || anchorX > 1 || anchorY < 0 || anchorY > 1
+                || !NativeTrace.IsFinite(dx) || !NativeTrace.IsFinite(dy) || Math.Abs(dx) > 1000000 || Math.Abs(dy) > 1000000) return false;
+            double factor = Math.Exp(Math.Max(-20, Math.Min(20, (dx - dy) / 480.0)));
+            double zoom = Math.Max(MinZoom, Math.Min(MaxZoom, start.Zoom * factor));
+            double ratio = zoom / start.Zoom;
+            double panX = anchorX - (anchorX - (0.5 + start.PanX)) * ratio - 0.5;
+            double panY = anchorY - (anchorY - (0.52 + start.PanY)) * ratio - 0.52;
+            NativeMeshView candidate;
+            if (!TryCreate(start.Yaw, start.Pitch, zoom, panX, panY, out candidate)) return false;
+            next = candidate; return true;
+        }
+    }
+
     public struct NativeMeshLine
     {
         public double X0, Y0, X1, Y1;

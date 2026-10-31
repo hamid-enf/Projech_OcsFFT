@@ -391,22 +391,26 @@ namespace Enf.OcsFFT.App.Views
             var threeD = new StackPanel { Margin = new Thickness(16, 8, 16, 24) };
             threeD.Children.Add(new TextBlock { Text = "3D TEST · INDEPENDENT SYNTHETIC WIREFRAME",
                 FontSize = 18, FontWeight = FontWeights.SemiBold });
-            threeD.Children.Add(new TextBlock { Text = "37 × 29 normalized heights, with an intentional missing patch. CPU wireframe only; not STFT, board data, or a measurement.",
+            threeD.Children.Add(new TextBlock { Text = "37 × 29 normalized heights, with an intentional missing patch. CPU wireframe only; not STFT, board data, or a measurement. Left drag pans or rotates; right drag right/up zooms uniformly; double-click resets.",
                 Foreground = Solid(0xF0, 0xB8, 0x65), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 8) });
             var mesh = new NativeMeshSurface { Height = 340, MinHeight = 220 };
             var meshButtons = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
-            var rotate3D = Button("3D rotate +"); var reset3D = Button("3D reset");
+            var rotate3D = Button("3D rotate +"); var reset3D = Button("3D reset"); var drag3D = Button("3D left: PAN");
             rotate3D.Click += delegate { mesh.Rotate(); };
             reset3D.Click += delegate { mesh.ResetView(); };
-            meshButtons.Children.Add(rotate3D); meshButtons.Children.Add(reset3D);
+            drag3D.ToolTip = "Choose whether left drag pans the view or rotates yaw and pitch. Right drag always zooms uniformly.";
+            drag3D.Click += delegate { mesh.ToggleDragMode(); };
+            meshButtons.Children.Add(rotate3D); meshButtons.Children.Add(reset3D); meshButtons.Children.Add(drag3D);
             threeD.Children.Add(meshButtons);
             threeD.Children.Add(mesh);
             var meshStatus = new TextBlock { Foreground = Solid(0xB6, 0xC4, 0xD4), Margin = new Thickness(0, 6, 0, 0),
                 TextWrapping = TextWrapping.Wrap };
             mesh.ViewChanged += delegate
             {
+                drag3D.Content = "3D left: " + (mesh.RotateOnLeftDrag ? "ROTATE" : "PAN");
                 meshStatus.Text = "Orthographic · yaw " + mesh.YawDegrees.ToString("0", CultureInfo.InvariantCulture)
-                    + "° · pitch " + mesh.PitchDegrees.ToString("0", CultureInfo.InvariantCulture) + "° · "
+                    + "° · pitch " + mesh.PitchDegrees.ToString("0", CultureInfo.InvariantCulture) + "° · zoom "
+                    + mesh.View.Zoom.ToString("0.00", CultureInfo.InvariantCulture) + "× · "
                     + mesh.SegmentCount.ToString(CultureInfo.InvariantCulture) + " adjacent segments; gaps are not bridged.";
             };
             threeD.Children.Add(meshStatus);

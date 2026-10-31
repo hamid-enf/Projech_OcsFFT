@@ -2,16 +2,19 @@
 using System;
 using System.Globalization;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Media;
 
 namespace Enf.OcsFFT.Charting.Native
 {
     public sealed class NativeMeshSurface : FrameworkElement
     {
-        private const double InitialYaw = -35.0, InitialPitch = 42.0;
         private NativeHeightMesh _mesh;
         private NativeMeshProjection _geometry;
-        private double _yaw = InitialYaw, _pitch = InitialPitch;
+        private NativeMeshView _view = NativeMeshView.Initial, _pressView;
+        private bool _rotateDrag, _pressed, _zoomDrag, _dragging;
+        private Rect _pressPlot;
+        private double _pressX, _pressY;
         private static readonly Brush Background = BrushOf(0x12, 0x19, 0x24);
         private static readonly Brush PlotBackground = BrushOf(0x0D, 0x12, 0x1A);
         private static readonly Brush Text = BrushOf(0xB6, 0xC4, 0xD4);
@@ -21,32 +24,44 @@ namespace Enf.OcsFFT.Charting.Native
         private static readonly Typeface Typeface = new Typeface("Segoe UI");
 
         public event EventHandler ViewChanged;
-        public double YawDegrees { get { return _yaw; } }
-        public double PitchDegrees { get { return _pitch; } }
+        public double YawDegrees { get { return _view.Yaw; } }
+        public double PitchDegrees { get { return _view.Pitch; } }
+        public NativeMeshView View { get { return _view; } }
+        public bool RotateOnLeftDrag { get { return _rotateDrag; } }
         public int SegmentCount { get { return _geometry == null ? 0 : _geometry.Count; } }
 
         /// <summary>Validate and project before replacing the current mesh.</summary>
         public void SetMesh(NativeHeightMesh mesh)
         {
-            NativeMeshProjection geometry = NativeMeshProjection.Build(mesh, InitialYaw, InitialPitch);
-            _mesh = mesh; _geometry = geometry; _yaw = InitialYaw; _pitch = InitialPitch;
+            NativeMeshView initial = NativeMeshView.Initial;
+            NativeMeshProjection geometry = NativeMeshProjection.Build(mesh, initial.Yaw, initial.Pitch);
+            CancelGesture(); _mesh = mesh; _geometry = geometry; _view = initial; _rotateDrag = false;
             Publish();
         }
 
         public void Rotate()
         {
             if (_mesh == null) return;
-            double yaw = _yaw + 25.0;
+            double yaw = _view.Yaw + 25.0;
             if (yaw > 180.0) yaw -= 360.0;
-            NativeMeshProjection geometry = NativeMeshProjection.Build(_mesh, yaw, _pitch);
-            _yaw = yaw; _geometry = geometry; Publish();
+            NativeMeshView next;
+            if (!NativeMeshView.TryCreate(yaw, _view.Pitch, _view.Zoom, _view.PanX, _view.PanY, out next)) return;
+            NativeMeshProjection geometry = NativeMeshProjection.Build(_mesh, next.Yaw, next.Pitch);
+            CancelGesture(); _view = next; _geometry = geometry; Publish();
+        }
+
+        public void ToggleDragMode()
+        {
+            if (_mesh == null) return;
+            CancelGesture(); _rotateDrag = !_rotateDrag; Publish();
         }
 
         public void ResetView()
         {
             if (_mesh == null) return;
-            NativeMeshProjection geometry = NativeMeshProjection.Build(_mesh, InitialYaw, InitialPitch);
-            _yaw = InitialYaw; _pitch = InitialPitch; _geometry = geometry; Publish();
+            NativeMeshView next = NativeMeshView.Initial;
+            NativeMeshProjection geometry = NativeMeshProjection.Build(_mesh, next.Yaw, next.Pitch);
+            CancelGesture(); _view = next; _geometry = geometry; Publish();
         }
 
         private void Publish()
@@ -55,16 +70,20 @@ namespace Enf.OcsFFT.Charting.Native
             EventHandler handler = ViewChanged;
             if (handler != null) handler(this, EventArgs.Empty);
         }
+        private Rect Plot()
+        {
+            return ActualWidth < 50 || ActualHeight < 50 ? Rect.Empty : new Rect(12, 12, ActualWidth - 24, ActualHeight - 24);
+        }
 
         protected override void OnRender(DrawingContext dc)
         {
             base.OnRender(dc);
             dc.DrawRectangle(Background, null, new Rect(0, 0, ActualWidth, ActualHeight));
-            if (_geometry == null || ActualWidth < 50 || ActualHeight < 50) return;
-            var plot = new Rect(12, 12, ActualWidth - 24, ActualHeight - 24);
+            Rect plot = Plot();
+            if (_geometry == null || plot.IsEmpty) return;
             dc.DrawRectangle(PlotBackground, Border, plot);
-            double scale = Math.Min(plot.Width, plot.Height) * 0.28;
-            double cx = plot.Left + plot.Width * 0.5, cy = plot.Top + plot.Height * 0.52;
+            double scale = Math.Min(plot.Width, plot.Height) * 0.28 * _view.Zoom;
+            double cx = plot.Left + plot.Width * (0.5 + _view.PanX), cy = plot.Top + plot.Height * (0.52 + _view.PanY);
             dc.PushClip(new RectangleGeometry(plot));
             for (int i = 0; i < _geometry.Count; i++)
             {
@@ -80,6 +99,55 @@ namespace Enf.OcsFFT.Charting.Native
             if (title.Width < plot.Width) dc.DrawText(title, new Point(plot.Left + 8, plot.Top + 6));
         }
 
+        private void StartGesture(MouseButtonEventArgs e, bool zoom)
+        {
+            Rect plot = Plot(); Point pos = e.GetPosition(this);
+            if (_mesh == null || _pressed || plot.IsEmpty || !plot.Contains(pos)) return;
+            if (!zoom && e.ClickCount == 2) { ResetView(); e.Handled = true; return; }
+            if (!CaptureMouse()) return;
+            _pressed = true; _zoomDrag = zoom; _dragging = false;
+            _pressX = pos.X; _pressY = pos.Y; _pressPlot = plot; _pressView = _view; e.Handled = true;
+        }
+        protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e) { base.OnMouseLeftButtonDown(e); StartGesture(e, false); }
+        protected override void OnMouseRightButtonDown(MouseButtonEventArgs e) { base.OnMouseRightButtonDown(e); StartGesture(e, true); }
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (!_pressed) return;
+            if ((_zoomDrag ? e.RightButton : e.LeftButton) != MouseButtonState.Pressed) { CancelGesture(); return; }
+            Point p = e.GetPosition(this); double dx = p.X - _pressX, dy = p.Y - _pressY;
+            if (!NativeTrace.IsFinite(dx) || !NativeTrace.IsFinite(dy)) return;
+            if (Math.Abs(dx) > 3 || Math.Abs(dy) > 3) _dragging = true;
+            if (!_dragging) return;
+            NativeMeshView next; bool ok;
+            if (_zoomDrag)
+                ok = NativeMeshView.TryZoom(_pressView, (_pressX - _pressPlot.Left) / _pressPlot.Width,
+                    (_pressY - _pressPlot.Top) / _pressPlot.Height, dx, dy, out next);
+            else if (_rotateDrag) ok = NativeMeshView.TryRotate(_pressView, dx, dy, out next);
+            else ok = NativeMeshView.TryPan(_pressView, dx / _pressPlot.Width, dy / _pressPlot.Height, out next);
+            if (ok)
+            {
+                // Pan/zoom reuse cached normalized geometry; only rotation rebuilds it.
+                NativeMeshProjection geometry = _rotateDrag && !_zoomDrag
+                    ? NativeMeshProjection.Build(_mesh, next.Yaw, next.Pitch) : _geometry;
+                _view = next; _geometry = geometry; Publish();
+            }
+            e.Handled = true;
+        }
+        private void FinishGesture(MouseButtonEventArgs e, bool zoom)
+        {
+            if (!_pressed || _zoomDrag != zoom) return;
+            CancelGesture(); e.Handled = true;
+        }
+        protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e) { base.OnMouseLeftButtonUp(e); FinishGesture(e, false); }
+        protected override void OnMouseRightButtonUp(MouseButtonEventArgs e) { base.OnMouseRightButtonUp(e); FinishGesture(e, true); }
+        protected override void OnLostMouseCapture(MouseEventArgs e) { _pressed = _dragging = false; base.OnLostMouseCapture(e); }
+        protected override void OnRenderSizeChanged(SizeChangedInfo e) { base.OnRenderSizeChanged(e); CancelGesture(); }
+        private void CancelGesture()
+        {
+            _pressed = _dragging = false;
+            if (IsMouseCaptured) ReleaseMouseCapture();
+        }
         private static Brush BrushOf(byte r, byte g, byte b)
         {
             var brush = new SolidColorBrush(Color.FromRgb(r, g, b)); brush.Freeze(); return brush;

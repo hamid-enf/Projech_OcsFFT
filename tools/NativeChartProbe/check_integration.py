@@ -118,6 +118,14 @@ def check(overlay=None):
          and 'mesh.SetMesh(ChartLabSamples.MeshDemo());' in lab
          and 'not STFT, board data, or a measurement' in lab,
          'independent synthetic 3D demo must be scrollable with a usable main chart')
+    mesh = read(BASE + 'src/OcsFFT.Charting.Native/NativeMeshSurface.cs')
+    mesh_model = read(BASE + 'src/OcsFFT.Charting.Native/NativeMesh3D.cs')
+    want('drag3D.Click += delegate { mesh.ToggleDragMode(); };' in lab
+         and 'left drag pans or rotates; right drag right/up zooms uniformly' in lab.lower()
+         and 'NativeMeshView.TryPan(_pressView' in mesh and 'NativeMeshView.TryRotate(_pressView' in mesh
+         and 'NativeMeshView.TryZoom(_pressView' in mesh and '_rotateDrag && !_zoomDrag' in mesh
+         and 'public const double MinZoom = 0.25, MaxZoom = 8.0, MaxPan = 32.0;' in mesh_model,
+         '3D drag controls must remain bounded and synthetic')
     want('if (_chart.Layout == NativeChartLayout.DigitalLanes\n                && _chart.TryGetPointerTime(out x))' in lab,
          'digital pointer must show lane even with a single trace')
     want(': " · no visible lanes")' in lab, 'hidden digital status must not claim a Y axis')
