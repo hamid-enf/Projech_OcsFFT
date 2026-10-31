@@ -239,8 +239,8 @@ CASES = [
     ('dense masked count hidden', True, APP / 'NativeChartLabWindow.cs',
      '+ " finite samples masked"', '+ " samples"'),
     ('dense resize leaves stale buckets', True, NATIVE / 'NativeChartSurface.cs',
-     'ClearPointer(); // a cached plot-relative point is no longer a current cursor position\n            if (_dense != null && _denseGeometry != null)\n            {\n                int bins = DenseBinsFor(_view);\n                if (bins != _denseGeometry.BucketSummary.BinCount)',
-     'ClearPointer(); // a cached plot-relative point is no longer a current cursor position\n            if (_dense != null && _denseGeometry != null)\n            {\n                int bins = DenseBinsFor(_view);\n                if (bins == _denseGeometry.BucketSummary.BinCount)'),
+     'ClearPointer(); // a cached plot-relative point is no longer a current cursor position\n            if (XyEqualScale) NotifyViewportChanged(); // report a temporarily too-small letterbox\n            if (_dense != null && _denseGeometry != null)\n            {\n                int bins = DenseBinsFor(_view);\n                if (bins != _denseGeometry.BucketSummary.BinCount)',
+     'ClearPointer(); // a cached plot-relative point is no longer a current cursor position\n            if (XyEqualScale) NotifyViewportChanged(); // report a temporarily too-small letterbox\n            if (_dense != null && _denseGeometry != null)\n            {\n                int bins = DenseBinsFor(_view);\n                if (bins == _denseGeometry.BucketSummary.BinCount)'),
     ('dense pointer callback before publication', True, NATIVE / 'NativeChartSurface.cs',
      'PublishDenseView(fit, next, points);\n            if (hadPointer) NotifyPointerChanged();',
      'if (hadPointer) NotifyPointerChanged();\n            PublishDenseView(fit, next, points);'),
@@ -327,7 +327,7 @@ CASES = [
     ('border toggle ignored', True, NATIVE / 'NativeChartSurface.cs',
      '_showBorder ? BorderPen : null', 'BorderPen'),
     ('right Y title drawn left', True, NATIVE / 'NativeChartSurface.cs',
-     'right ? plot.Right + 5 : 3', '3'),
+     'right ? plot.Right + 5 : Math.Max(3, plot.Left - 5 - title.Width)', '3'),
     ('tick labels placed at nominal fractions instead of actual values', False, NATIVE / 'NativeAxisTicks.cs',
      'return (_values[i] - _values[0]) / _span;', 'return i / (double)(_values.Length - 1);'),
     ('time cache ignores a changed end only', True, NATIVE / 'NativeChartSurface.cs',
@@ -414,6 +414,30 @@ CASES = [
      '_xyFrames = null; _xyFrameGeometry = null; _xyTrailEnabled = false;', '_xyFrameGeometry = null; _xyTrailEnabled = false;'),
     ('xy trail age colors reversed', True, NATIVE / 'NativeChartSurface.cs',
      'XyTrailPalettes[_paletteIndex][4 - older + i]', 'XyTrailPalettes[_paletteIndex][3 - i]'),
+    ('xy aspect minimum raised', False, NATIVE / 'NativeXy.cs',
+     'public const double MinimumPlotSize = 8.0;', 'public const double MinimumPlotSize = 9.0;'),
+    ('xy aspect uses larger scale', False, NATIVE / 'NativeXy.cs',
+     'Math.Min(width / view.XSpan, height / view.YSpan)', 'Math.Max(width / view.XSpan, height / view.YSpan)'),
+    ('xy aspect horizontal offset omitted', False, NATIVE / 'NativeXy.cs',
+     'Left = (width - w) / 2,', 'Left = 0,'),
+    ('xy aspect vertical offset omitted', False, NATIVE / 'NativeXy.cs',
+     'Top = (height - h) / 2,', 'Top = 0,'),
+    ('xy aspect does not letterbox rendering', True, NATIVE / 'NativeChartSurface.cs',
+     'return new Rect(available.Left + layout.Left, available.Top + layout.Top, layout.Width, layout.Height);',
+     'return available;'),
+    ('xy aspect accepts too-thin zoom', True, NATIVE / 'NativeChartSurface.cs',
+     'if (_xyEqualScale)\n                {\n                    Rect available = PlotRectBase(view, null);',
+     'if (_xyEqualScale && view.XSpan < 0)\n                {\n                    Rect available = PlotRectBase(view, null);'),
+    ('xy aspect leaks into dense bins', True, NATIVE / 'NativeChartSurface.cs',
+     'Rect plot = PlotRectBase(view, null);\n            if (plot.IsEmpty) return 1;',
+     'Rect plot = PlotRect(view, null);\n            if (plot.IsEmpty) return 1;'),
+    ('xy aspect survives new snapshot', True, NATIVE / 'NativeChartSurface.cs',
+     '_xyEqualScale = false;\n            return hadPointer;', 'return hadPointer;'),
+    ('xy aspect resize status stale', True, NATIVE / 'NativeChartSurface.cs',
+     'if (XyEqualScale) NotifyViewportChanged(); // report a temporarily too-small letterbox',
+     '// skip equal scale status refresh'),
+    ('xy aspect left Y title stuck at window edge', True, NATIVE / 'NativeChartSurface.cs',
+     'Math.Max(3, plot.Left - 5 - title.Width)', '3'),
 ]
 
 
@@ -449,9 +473,9 @@ def main():
             if fake:
                 sources += [NATIVE / 'NativeChartSurface.cs', APP / 'NativeChartLabWindow.cs',
                             ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs',
-                            STUB / 'FakeWpf.cs', STUB / 'Program.cs', STUB / 'DenseUiTests.cs', STUB / 'GestureUiTests.cs', STUB / 'CursorUiTests.cs', STUB / 'DisplayUiTests.cs', STUB / 'XyUiTests.cs', STUB / 'XySelectionUiTests.cs', STUB / 'XyDensityUiTests.cs', STUB / 'XyTrailUiTests.cs']
+                            STUB / 'FakeWpf.cs', STUB / 'Program.cs', STUB / 'DenseUiTests.cs', STUB / 'GestureUiTests.cs', STUB / 'CursorUiTests.cs', STUB / 'DisplayUiTests.cs', STUB / 'XyUiTests.cs', STUB / 'XySelectionUiTests.cs', STUB / 'XyDensityUiTests.cs', STUB / 'XyTrailUiTests.cs', STUB / 'XyAspectUiTests.cs']
             else:
-                sources += [CORE, PURE, ROOT / 'tools/NativeChartProbe/DenseTests.cs', ROOT / 'tools/NativeChartProbe/GestureMathTests.cs', ROOT / 'tools/NativeChartProbe/DisplayFeatureTests.cs', ROOT / 'tools/NativeChartProbe/XyTests.cs', ROOT / 'tools/NativeChartProbe/XyHitTests.cs', ROOT / 'tools/NativeChartProbe/XyDensityTests.cs', ROOT / 'tools/NativeChartProbe/XyTrailTests.cs']
+                sources += [CORE, PURE, ROOT / 'tools/NativeChartProbe/DenseTests.cs', ROOT / 'tools/NativeChartProbe/GestureMathTests.cs', ROOT / 'tools/NativeChartProbe/DisplayFeatureTests.cs', ROOT / 'tools/NativeChartProbe/XyTests.cs', ROOT / 'tools/NativeChartProbe/XyHitTests.cs', ROOT / 'tools/NativeChartProbe/XyDensityTests.cs', ROOT / 'tools/NativeChartProbe/XyTrailTests.cs', ROOT / 'tools/NativeChartProbe/XyAspectTests.cs']
             sources = [mutant if f == target else f for f in sources]
             dll = temp / ('Mutant' + str(i) + '.dll')
             config = temp / ('Mutant' + str(i) + '.runtimeconfig.json')

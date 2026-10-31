@@ -213,6 +213,13 @@ def check(overlay=None):
          and 'xyTrailTest.Click += delegate { LoadXyTrail(); };' in lab and '_xyTrail.Click += delegate { _chart.ToggleXyTrail(); };' in lab
          and 'not timed decay or a hardware stream' in lab and 'Only the latest frame is counted' in lab,
          'XY trail must remain bounded, copied, synthetic and latest-frame-only for selection and density')
+    want('public const double MinimumPlotSize = 8.0;' in xy
+         and 'Math.Min(width / view.XSpan, height / view.YSpan)' in xy
+         and 'if (!NativeXyAspect.TryFit(view, available.Width, available.Height, out layout)) return Rect.Empty;' in surface
+         and 'Rect plot = PlotRectBase(view, null);' in surface and '_xyEqualScale = false;' in surface
+         and '_xyScale.Click += delegate { _chart.ToggleXyEqualScale(); };' in lab
+         and 'this is not calibration' in lab and 'plot too small: enlarge or turn equal scale OFF' in lab,
+         'XY equal scale must use a centered bounded plot, preserve Y–T and disclose calibration limits')
     for name in ['NativeTrace.cs', 'NativeViewport.cs', 'NativeGestureMath.cs', 'NativeDigitalEdges.cs', 'NativeProjection.cs', 'NativeChartDocument.cs',
                  'NativeDocumentProjection.cs', 'NativeChartSurface.cs', 'NativeDenseAnalog.cs',
                  'NativeDenseProjection.cs', 'NativeAxisTicks.cs', 'NativeTimeTicks.cs', 'NativePoints.cs', 'NativeAnnotations.cs', 'NativeXy.cs']:

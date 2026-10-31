@@ -158,11 +158,13 @@ internal static partial class Program
         var longY = new NativeTrace(new[] { 0.0, 1.0 }, new[] { 1e9 - 1e-6, 1e9 }, null, NativeTraceMode.Analog);
         surface.SetTrace(longY, 1e9 - 1e-6, 1e9);
         ctx = new DrawingContext(); surface.FakeRender(ctx);
-        double maxYWidth = 0;
-        foreach (TextRecord label in ctx.TextRecords) if (Near(label.Point.X, 3)) maxYWidth = Math.Max(maxYWidth, label.Width);
-        double left = Math.Max(50, 12 + maxYWidth);
-        surface.FakeMove(Move(left + (900 - left - 12) * .25, 229, MouseButtonState.Released));
-        Check(left > 50 && surface.TryGetPointerTime(out px) && Near(px, .25),
+        Rect labelPlot = PlotRecord(ctx).Rect;
+        int leftLabels = 0; bool labelsFit = true;
+        foreach (TextRecord label in ctx.TextRecords)
+            if (label.Point.X < labelPlot.Left && label.Point.Y < labelPlot.Bottom)
+            { leftLabels++; labelsFit &= label.Point.X >= 3 && label.Point.X + label.Width <= labelPlot.Left - 6 + 1e-9; }
+        surface.FakeMove(Move(labelPlot.Left + labelPlot.Width * .25, 229, MouseButtonState.Released));
+        Check(labelPlot.Left > 50 && leftLabels >= 2 && labelsFit && surface.TryGetPointerTime(out px) && Near(px, .25),
             "long Y labels enlarge the gutter and hit testing uses that same gutter");
         analog.FakeClick();
         surface.FakeResize(900, 480);

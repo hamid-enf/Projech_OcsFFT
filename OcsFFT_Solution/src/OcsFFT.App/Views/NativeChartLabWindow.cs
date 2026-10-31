@@ -21,6 +21,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly Button _displayToggle;
         private readonly Button _xyView;
         private readonly Button _xyTrail;
+        private readonly Button _xyScale;
         private readonly Button _axisSide;
         private readonly Button _gutterLabel;
         private readonly Button _analogMode;
@@ -161,6 +162,10 @@ namespace Enf.OcsFFT.App.Views
             _xyTrail.ToolTip = "Show older explicitly supplied synthetic frames; fixed colors, not real-time decay or acquisition.";
             _xyTrail.Click += delegate { _chart.ToggleXyTrail(); };
             navigation.Children.Add(_xyTrail);
+            _xyScale = Button("XY scale: FREE");
+            _xyScale.ToolTip = "Equal screen DIPs per arbitrary X/Y unit with letterboxing. Zoom may resize the plot; this is not calibration.";
+            _xyScale.Click += delegate { _chart.ToggleXyEqualScale(); };
+            navigation.Children.Add(_xyScale);
             _displayToggle = Button("Display options: SHOW");
             _displayToggle.ToolTip = "Show or hide chart-only display settings.";
             _displayToggle.Click += delegate
@@ -384,6 +389,8 @@ namespace Enf.OcsFFT.App.Views
             _xyView.Content = "XY view: " + (_chart.IsXyDensity ? "DENSITY" : "TRACE");
             _xyTrail.IsEnabled = _chart.CanToggleXyTrail;
             _xyTrail.Content = "XY trail: " + (_chart.XyTrailEnabled ? "ON" : "OFF");
+            _xyScale.IsEnabled = _chart.IsXy;
+            _xyScale.Content = "XY scale: " + (_chart.XyEqualScale ? "EQUAL" : "FREE");
             _legendFirst.Foreground = _chart.SeriesBrush(0);
             if (_chart.SeriesCount > 1) _legendSecond.Foreground = _chart.SeriesBrush(1);
         }
@@ -429,6 +436,8 @@ namespace Enf.OcsFFT.App.Views
                 display += _chart.IsXyDensity ? " · latest frame only; trail hidden"
                     : (_chart.XyTrailVisible ? " · " + (_chart.XyFrameCount - 1).ToString(CultureInfo.InvariantCulture) + " older frames shown"
                         : " · older frames hidden");
+            if (_chart.IsXy) display += _chart.XyEqualScale ? " · XY scale EQUAL" : " · XY scale FREE";
+            if (!_chart.XyEqualScaleFits) display += " · plot too small: enlarge or turn equal scale OFF";
             if (_chart.DenseDetailUnavailable) display += " · detail unavailable: numeric safety";
             _state.Text = _sampleName + " · " + _sampleCount.ToString(CultureInfo.InvariantCulture) + " samples"
                 + " total\n" + (_chart.IsFullView ? "FULL VIEW" : "CUSTOM VIEW")

@@ -19,6 +19,7 @@ namespace Enf.OcsFFT.Charting.Native
         private NativeXyFrameSet _xyFrames;
         private NativeXyFrameGeometry _xyFrameGeometry;
         private bool _xyTrailEnabled;
+        private bool _xyEqualScale;
         private NativeXyDensity _xyDensity;
         private bool _xyDensityEnabled;
         private int _selectedXyIndex = -1;
@@ -110,6 +111,8 @@ namespace Enf.OcsFFT.Charting.Native
         private bool HasData { get { return _document != null || _dense != null || _xy != null; } }
         public bool IsXy { get { return _xy != null; } }
         public bool IsXyDensity { get { return IsXy && _xyDensityEnabled; } }
+        public bool XyEqualScale { get { return IsXy && _xyEqualScale; } }
+        public bool XyEqualScaleFits { get { return !XyEqualScale || !PlotRect().IsEmpty; } }
         public int XyFrameCount { get { return _xyFrames == null ? 0 : _xyFrames.Count; } }
         public bool XyTrailEnabled { get { return IsXy && _xyTrailEnabled; } }
         public bool XyTrailVisible { get { return XyTrailEnabled && !IsXyDensity && XyFrameCount > 1; } }
@@ -292,6 +295,7 @@ namespace Enf.OcsFFT.Charting.Native
             _selectedXyIndex = -1; // selections never cross snapshots
             _xyDensityEnabled = false; _xyDensity = null;
             _xyFrames = null; _xyFrameGeometry = null; _xyTrailEnabled = false;
+            _xyEqualScale = false;
             return hadPointer;
         }
 
@@ -453,6 +457,22 @@ namespace Enf.OcsFFT.Charting.Native
             InvalidateVisual(); NotifyViewportChanged();
         }
 
+        /// <summary>Equal DIPs per arbitrary X/Y unit using a centered plot;
+        /// no sample, viewport or measurement is changed.</summary>
+        public void ToggleXyEqualScale()
+        {
+            if (!IsXy) return;
+            if (!_xyEqualScale)
+            {
+                Rect available = PlotRectBase(_view, null); NativeXyLayout layout;
+                if (available.IsEmpty || !NativeXyAspect.TryFit(_view, available.Width, available.Height, out layout))
+                { RefuseNavigation("Equal XY scale needs a larger plot or less extreme axis ratio."); return; }
+            }
+            _xyEqualScale = !_xyEqualScale;
+            _navigationMessage = _xyEqualScale ? "Equal XY scale (letterboxed)." : "Free XY scale.";
+            Relayout();
+        }
+
         public void SetAnnotations(NativeAnnotationSet annotations)
         {
             if (annotations == null) throw new ArgumentNullException("annotations");
@@ -604,6 +624,12 @@ namespace Enf.OcsFFT.Charting.Native
             // digital lane window and geometry describing different ranges.
             if (_xy != null)
             {
+                if (_xyEqualScale)
+                {
+                    Rect available = PlotRectBase(view, null); NativeXyLayout layout;
+                    if (available.IsEmpty || !NativeXyAspect.TryFit(view, available.Width, available.Height, out layout))
+                        return RefuseNavigation("Equal XY scale needs a larger plot or less extreme axis ratio; view unchanged.");
+                }
                 NativeXyFrameGeometry nextXy;
                 try { nextXy = NativeXyFrameGeometry.Build(_xyFrames, view); }
                 catch (ArgumentException) { return RefuseNavigation("XY projection exceeds safe precision; previous view kept."); }
@@ -1055,7 +1081,8 @@ namespace Enf.OcsFFT.Charting.Native
         private static void DrawYLabels(DrawingContext dc, NativeAxisTicks ticks, Rect plot, double dpi, bool right)
         {
             // The synthetic amplitude is dimensionless; it is not a voltage.
-            DrawLabel(dc, "Y (a.u.)", new Point(right ? plot.Right + 5 : 3, plot.Bottom + 18), dpi, TextBrush);
+            FormattedText title = Label("Y (a.u.)", dpi, TextBrush);
+            dc.DrawText(title, new Point(right ? plot.Right + 5 : Math.Max(3, plot.Left - 5 - title.Width), plot.Bottom + 18));
             // Tick subsets always include both endpoints; omit labels entirely
             // if even those would collide, rather than printing false values.
             for (int stride = 1; stride < ticks.Count; stride *= 2)
@@ -1070,7 +1097,8 @@ namespace Enf.OcsFFT.Charting.Native
                     double tickY = plot.Bottom - ticks.FractionAt(i) * plot.Height;
                     double edge = right ? plot.Right : plot.Left;
                     dc.DrawLine(BorderPen, new Point(edge, tickY), new Point(edge + (right ? 3 : -3), tickY));
-                    dc.DrawText(Label(ticks.LabelAt(i), dpi, TextBrush), new Point(right ? edge + 6 : 3, tickY - 7));
+                    FormattedText label = Label(ticks.LabelAt(i), dpi, TextBrush);
+                    dc.DrawText(label, new Point(right ? edge + 6 : Math.Max(3, edge - 6 - label.Width), tickY - 7));
                 }
                 return;
             }
@@ -1128,6 +1156,15 @@ namespace Enf.OcsFFT.Charting.Native
 
         private Rect PlotRect(NativeViewport view, NativeChartDocument document)
         {
+            Rect available = PlotRectBase(view, document);
+            if (!IsXy || !_xyEqualScale || available.IsEmpty) return available;
+            NativeXyLayout layout;
+            if (!NativeXyAspect.TryFit(view, available.Width, available.Height, out layout)) return Rect.Empty;
+            return new Rect(available.Left + layout.Left, available.Top + layout.Top, layout.Width, layout.Height);
+        }
+
+        private Rect PlotRectBase(NativeViewport view, NativeChartDocument document)
+        {
             double left = 50.0, right = 12.0;
             if (document != null && document.Layout == NativeChartLayout.DigitalLanes)
             {
@@ -1149,7 +1186,7 @@ namespace Enf.OcsFFT.Charting.Native
 
         private int DenseBinsFor(NativeViewport view)
         {
-            Rect plot = PlotRect(view, null);
+            Rect plot = PlotRectBase(view, null);
             if (plot.IsEmpty) return 1;
             // Two device-independent pixels per bucket separate range marks;
             // this is a display convention, not a throughput claim.
@@ -1399,6 +1436,7 @@ namespace Enf.OcsFFT.Charting.Native
             base.OnRenderSizeChanged(sizeInfo);
             CancelGesture();
             ClearPointer(); // a cached plot-relative point is no longer a current cursor position
+            if (XyEqualScale) NotifyViewportChanged(); // report a temporarily too-small letterbox
             if (_dense != null && _denseGeometry != null)
             {
                 int bins = DenseBinsFor(_view);

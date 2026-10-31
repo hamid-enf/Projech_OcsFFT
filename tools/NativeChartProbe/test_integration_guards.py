@@ -133,6 +133,14 @@ CASES = [
     (APP + 'Views/NativeChartLabWindow.cs', '_xyTrail.Click += delegate { _chart.ToggleXyTrail(); };', '', 'XY trail must remain bounded'),
     (APP + 'Views/NativeChartLabWindow.cs', 'not timed decay or a hardware stream', 'real oscilloscope persistence', 'XY trail must remain bounded'),
     (APP + 'Views/NativeChartLabWindow.cs', 'Only the latest frame is counted', 'All frames counted', 'XY trail must remain bounded'),
+    (NATIVE + 'NativeXy.cs', 'public const double MinimumPlotSize = 8.0;', 'public const double MinimumPlotSize = 0.0;', 'XY equal scale must use a centered bounded plot'),
+    (NATIVE + 'NativeXy.cs', 'Math.Min(width / view.XSpan, height / view.YSpan)', 'Math.Max(width / view.XSpan, height / view.YSpan)', 'XY equal scale must use a centered bounded plot'),
+    (NATIVE + 'NativeChartSurface.cs', 'if (!NativeXyAspect.TryFit(view, available.Width, available.Height, out layout)) return Rect.Empty;', 'return available;', 'XY equal scale must use a centered bounded plot'),
+    (NATIVE + 'NativeChartSurface.cs', 'Rect plot = PlotRectBase(view, null);', 'Rect plot = PlotRect(view, null);', 'XY equal scale must use a centered bounded plot'),
+    (NATIVE + 'NativeChartSurface.cs', '_xyEqualScale = false;', '', 'XY equal scale must use a centered bounded plot'),
+    (APP + 'Views/NativeChartLabWindow.cs', '_xyScale.Click += delegate { _chart.ToggleXyEqualScale(); };', '', 'XY equal scale must use a centered bounded plot'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'this is not calibration', 'calibrated data', 'XY equal scale must use a centered bounded plot'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'plot too small: enlarge or turn equal scale OFF', 'plot is fine', 'XY equal scale must use a centered bounded plot'),
 ]
 
 

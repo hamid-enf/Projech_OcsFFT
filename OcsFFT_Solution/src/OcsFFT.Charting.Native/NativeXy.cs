@@ -122,6 +122,34 @@ namespace Enf.OcsFFT.Charting.Native
         }
     }
 
+    /// <summary>A centered rectangle relative to a supplied available area.</summary>
+    public struct NativeXyLayout
+    {
+        public double Left { get; internal set; }
+        public double Top { get; internal set; }
+        public double Width { get; internal set; }
+        public double Height { get; internal set; }
+    }
+
+    /// <summary>Equal screen DIPs per unit on X and Y. This is geometry only,
+    /// not a claim that either arbitrary-unit axis is physically calibrated.</summary>
+    public static class NativeXyAspect
+    {
+        public const double MinimumPlotSize = 8.0;
+        public static bool TryFit(NativeViewport view, double width, double height, out NativeXyLayout result)
+        {
+            result = default(NativeXyLayout);
+            if (!view.IsValid || !NativeTrace.IsFinite(width) || !NativeTrace.IsFinite(height)
+                || width < MinimumPlotSize || height < MinimumPlotSize
+                || width > NativeTrace.CoordinateLimit || height > NativeTrace.CoordinateLimit) return false;
+            double scale = Math.Min(width / view.XSpan, height / view.YSpan);
+            double w = Math.Min(width, view.XSpan * scale), h = Math.Min(height, view.YSpan * scale);
+            if (!NativeTrace.IsFinite(w) || !NativeTrace.IsFinite(h) || w < MinimumPlotSize || h < MinimumPlotSize) return false;
+            result = new NativeXyLayout { Left = (width - w) / 2, Top = (height - h) / 2, Width = w, Height = h };
+            return true;
+        }
+    }
+
     /// <summary>Find a visible original pair by screen distance, not an
     /// interpolated line endpoint. Ties retain the first input sample.</summary>
     public static class NativeXyHitTest
