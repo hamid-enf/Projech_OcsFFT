@@ -14,6 +14,10 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (APP + 'Views/NativeChartLabWindow.cs', 'fftHamming.Click += delegate { LoadCalculatedSpectrum(WindowKind.Hamming); };', '', 'additional FFT windows must select actual'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'fftBlackman.Click += delegate { LoadCalculatedSpectrum(WindowKind.Blackman); };', '', 'additional FFT windows must select actual'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'fftFlatTop.Click += delegate { LoadCalculatedSpectrum(WindowKind.FlatTop); };', '', 'additional FFT windows must select actual'),
+    (APP + 'Views/ChartLabAnalysis.cs', '&& window != WindowKind.Blackman && window != WindowKind.FlatTop)', '&& window != WindowKind.Kaiser)', 'additional FFT windows must select actual'),
     (APP + 'Views/NativeChartLabWindow.cs', 'axes3D.Click += delegate { mesh.ToggleAxes(); };', '', '3D orientation must remain camera-aligned'),
     (APP + 'Views/NativeChartLabWindow.cs', 'not calibrated data or a robot coordinate frame', 'a calibrated robot coordinate frame', '3D orientation must remain camera-aligned'),
     (NATIVE + 'NativeMeshSurface.cs', 'if (_showAxes) DrawAxes(dc, plot);', '', '3D orientation must remain camera-aligned'),

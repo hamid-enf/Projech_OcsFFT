@@ -123,6 +123,8 @@ namespace Enf.OcsFFT.App.Views
             var spectrum = Button("Spectrum TEST");
             var fftHann = Button("FFT Hann TEST");
             var fftRect = Button("FFT Rect TEST");
+            var fftHamming = Button("FFT Hamming TEST"); var fftBlackman = Button("FFT Blackman TEST");
+            var fftFlatTop = Button("FFT FlatTop TEST");
             var protocol = Button("Protocol TEST");
             var uart = Button("UART ENC TEST");
             var uartParity = Button("UART parity TEST");
@@ -146,6 +148,9 @@ namespace Enf.OcsFFT.App.Views
             spectrum.Click += delegate { LoadSpectrum(); };
             fftHann.Click += delegate { LoadCalculatedSpectrum(WindowKind.Hann); };
             fftRect.Click += delegate { LoadCalculatedSpectrum(WindowKind.Rect); };
+            fftHamming.Click += delegate { LoadCalculatedSpectrum(WindowKind.Hamming); };
+            fftBlackman.Click += delegate { LoadCalculatedSpectrum(WindowKind.Blackman); };
+            fftFlatTop.Click += delegate { LoadCalculatedSpectrum(WindowKind.FlatTop); };
             protocol.Click += delegate { LoadProtocol(); };
             uart.Click += delegate { LoadUartEncoder(false); };
             uartParity.Click += delegate { LoadUartEncoder(true); };
@@ -172,6 +177,7 @@ namespace Enf.OcsFFT.App.Views
             datasets.Children.Add(spectrum);
             datasets.Children.Add(fftHann);
             datasets.Children.Add(fftRect);
+            datasets.Children.Add(fftHamming); datasets.Children.Add(fftBlackman); datasets.Children.Add(fftFlatTop);
             datasets.Children.Add(protocol);
             datasets.Children.Add(uart);
             datasets.Children.Add(uartParity);

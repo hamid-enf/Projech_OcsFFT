@@ -115,6 +115,11 @@ def check(overlay=None, bom_overlay=None):
          and 'fftRect.Click += delegate { LoadCalculatedSpectrum(WindowKind.Rect); };' in lab
          and 'product analyzer from a synthetic waveform' in lab and 'not board data' in lab,
          'computed FFT fixture must expose both windows and synthetic provenance')
+    want('fftHamming.Click += delegate { LoadCalculatedSpectrum(WindowKind.Hamming); };' in lab
+         and 'fftBlackman.Click += delegate { LoadCalculatedSpectrum(WindowKind.Blackman); };' in lab
+         and 'fftFlatTop.Click += delegate { LoadCalculatedSpectrum(WindowKind.FlatTop); };' in lab
+         and '&& window != WindowKind.Blackman && window != WindowKind.FlatTop)' in analysis,
+         'additional FFT windows must select actual supported synthetic calculations')
     want('SpectrumAnalyzer.Analyze(SpectrumFixture(), SpectrumSampleRate, window, 1)' in analysis
          and 'result.NonFiniteSamples != 0 || !NativeTrace.IsFinite(value)' in analysis
          and 'hz[k] != k * result.BinWidthHz' in analysis,

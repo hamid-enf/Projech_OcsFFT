@@ -31,6 +31,17 @@ internal static partial class Program
         Check(ChartLabAnalysis.CalculatedSpectrumFixture(WindowKind.Rect).YAt(31) < -100
             && ChartLabAnalysis.CalculatedSpectrumFixture(WindowKind.Hann).YAt(31) > -15,
             "Rect and Hann are distinct actual analysis options");
+        NativeTrace hamming = ChartLabAnalysis.CalculatedSpectrumFixture(WindowKind.Hamming);
+        NativeTrace blackman = ChartLabAnalysis.CalculatedSpectrumFixture(WindowKind.Blackman);
+        NativeTrace flatTop = ChartLabAnalysis.CalculatedSpectrumFixture(WindowKind.FlatTop);
+        Check(Math.Abs(hamming.YAt(32) - 20 * Math.Log10(.7)) < 1e-9
+            && Math.Abs(blackman.YAt(32) - 20 * Math.Log10(.7)) < 1e-9
+            && Math.Abs(flatTop.YAt(32) - 20 * Math.Log10(.7)) < 1e-9
+            && Math.Abs(hamming.YAt(123) - 20 * Math.Log10(.25)) < 1e-9
+            && Math.Abs(blackman.YAt(123) - 20 * Math.Log10(.25)) < 1e-9
+            && Math.Abs(flatTop.YAt(123) - 20 * Math.Log10(.25)) < 1e-9
+            && hamming.YAt(31) > -15 && blackman.YAt(30) > -30 && flatTop.YAt(28) > -50
+            && hann.YAt(30) < -100, "three additional windows keep coherent peaks and distinct lobe shapes");
         Check(Throws(delegate { ChartLabAnalysis.CalculatedSpectrumFixture(WindowKind.Kaiser); }),
             "fixture refuses unsupported window instead of silently choosing one");
         samples = ChartLabAnalysis.SpectrumFixture(); samples[27] = double.NaN;
@@ -44,26 +55,34 @@ internal static partial class Program
         result.NonFiniteSamples = -1;
         Check(Throws(delegate { ChartLabAnalysis.SpectrumSnapshot(result); }), "invalid input quality count is rejected");
         // Independent direct DFT oracle on the generated two-tone samples,
-        // no FFT helper, for 65 bins and both explicit window laws.
-        samples = ChartLabAnalysis.SpectrumFixture(); bool direct = true;
-        foreach (WindowKind window in new[] { WindowKind.Rect, WindowKind.Hann })
+        // no FFT helper, for 65 bins and five explicit periodic window laws.
+        samples = ChartLabAnalysis.SpectrumFixture(); bool direct = true, directComplex = true;
+        foreach (WindowKind window in new[] { WindowKind.Rect, WindowKind.Hann, WindowKind.Hamming, WindowKind.Blackman, WindowKind.FlatTop })
         {
             trace = ChartLabAnalysis.CalculatedSpectrumFixture(window);
+            var transform = SpectrumAnalyzer.Analyze(samples, 48000, window, 1);
             for (int k = 0; k < 65; k++)
             {
                 double re = 0, im = 0, sumWindow = 0;
                 for (int i = 0; i < samples.Length; i++)
                 {
-                    double w = window == WindowKind.Rect ? 1.0 : .5 - .5 * Math.Cos(2 * Math.PI * i / samples.Length);
+                    double phase = 2 * Math.PI * i / samples.Length;
+                    double w = window == WindowKind.Rect ? 1.0 : window == WindowKind.Hann ? .5 - .5 * Math.Cos(phase)
+                        : window == WindowKind.Hamming ? .54 - .46 * Math.Cos(phase)
+                        : window == WindowKind.Blackman ? .42 - .5 * Math.Cos(phase) + .08 * Math.Cos(2 * phase)
+                        : .21557895 - .41663158 * Math.Cos(phase) + .277263158 * Math.Cos(2 * phase)
+                            - .083578947 * Math.Cos(3 * phase) + .006947368 * Math.Cos(4 * phase);
                     double angle = 2 * Math.PI * k * i / samples.Length;
                     re += samples[i] * w * Math.Cos(angle); im -= samples[i] * w * Math.Sin(angle); sumWindow += w;
                 }
+                if (Math.Abs(transform.Re[k] - re) > 1e-7 || Math.Abs(transform.Im[k] - im) > 1e-7) directComplex = false;
                 double amplitude = Math.Sqrt(re * re + im * im) * (k == 0 ? 1 : 2) / sumWindow;
                 double db = amplitude > 0 ? Math.Max(-240, 20 * Math.Log10(amplitude)) : -240;
                 // Floating-point summation noise on near-zero bins is not a useful numerical oracle.
                 if (db > -100 && Math.Abs(db - trace.YAt(k)) > 1e-8) direct = false;
             }
         }
-        Check(direct, "independent direct DFT matches non-negligible bins for Rect and Hann");
+        Check(direct, "independent direct DFT matches non-negligible bins for five periodic windows");
+        Check(directComplex, "independent complex DFT also preserves periodic-window coefficient signs");
     }
 }

@@ -257,7 +257,8 @@ namespace Enf.OcsFFT.App.Views
 
         public static NativeTrace CalculatedSpectrumFixture(WindowKind window)
         {
-            if (window != WindowKind.Hann && window != WindowKind.Rect)
+            if (window != WindowKind.Hann && window != WindowKind.Rect && window != WindowKind.Hamming
+                && window != WindowKind.Blackman && window != WindowKind.FlatTop)
                 throw new ArgumentOutOfRangeException("window");
             return SpectrumSnapshot(SpectrumAnalyzer.Analyze(SpectrumFixture(), SpectrumSampleRate, window, 1));
         }
