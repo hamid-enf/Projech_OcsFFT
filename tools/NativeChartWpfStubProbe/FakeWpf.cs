@@ -66,6 +66,7 @@ namespace System.Windows
         protected virtual void OnMouseLeftButtonDown(MouseButtonEventArgs e) { }
         protected virtual void OnMouseLeftButtonUp(MouseButtonEventArgs e) { }
         protected virtual void OnMouseRightButtonDown(MouseButtonEventArgs e) { }
+        protected virtual void OnMouseRightButtonUp(MouseButtonEventArgs e) { }
         protected virtual void OnMouseMove(MouseEventArgs e) { }
         protected virtual void OnMouseLeave(MouseEventArgs e) { }
         protected virtual void OnRenderSizeChanged(SizeChangedInfo e) { }
@@ -75,6 +76,7 @@ namespace System.Windows
         public void FakeDown(MouseButtonEventArgs e) { OnMouseLeftButtonDown(e); }
         public void FakeUp(MouseButtonEventArgs e) { OnMouseLeftButtonUp(e); }
         public void FakeRightDown(MouseButtonEventArgs e) { OnMouseRightButtonDown(e); }
+        public void FakeRightUp(MouseButtonEventArgs e) { OnMouseRightButtonUp(e); }
         public void FakeMove(MouseEventArgs e) { OnMouseMove(e); }
         public void FakeLeave() { OnMouseLeave(new MouseEventArgs()); }
         public void FakeLostCapture() { IsMouseCaptured = false; OnLostMouseCapture(new MouseEventArgs()); }
@@ -146,10 +148,11 @@ namespace System.Windows.Input
     {
         public Point Position { get; set; }
         public MouseButtonState LeftButton { get; set; }
+        public MouseButtonState RightButton { get; set; }
         public bool Handled { get; set; }
         public Point GetPosition(UIElement element) { return Position; }
     }
-    public class MouseButtonEventArgs : MouseEventArgs { }
+    public class MouseButtonEventArgs : MouseEventArgs { public int ClickCount { get; set; } }
     public class MouseWheelEventArgs : MouseEventArgs { public int Delta { get; set; } }
 }
 namespace System.Windows.Media
@@ -165,9 +168,12 @@ namespace System.Windows.Media
         public Color Color { get; private set; }
         public SolidColorBrush(Color color) { Color = color; }
     }
+    public class DashStyle { }
+    public static class DashStyles { public static readonly DashStyle Dash = new DashStyle(); }
     public class Pen
     {
         public Brush Brush { get; private set; }
+        public DashStyle DashStyle { get; set; }
         public Pen(Brush brush, double thickness) { Brush = brush; }
         public void Freeze() { }
     }
@@ -186,6 +192,7 @@ namespace System.Windows.Media
     {
         public Color Color;
         public Point Start, End;
+        public bool Dashed;
     }
     public sealed class RectangleRecord { public Color Color; public Rect Rect; }
     public sealed class TextRecord { public string Text; public Point Point; public double Width, Height; }
@@ -213,7 +220,7 @@ namespace System.Windows.Media
             if (double.IsNaN(a.X) || double.IsInfinity(a.X) || double.IsNaN(a.Y) || double.IsInfinity(a.Y)
                 || double.IsNaN(b.X) || double.IsInfinity(b.X) || double.IsNaN(b.Y) || double.IsInfinity(b.Y)) NonFinitePoint = true;
             var solid = pen.Brush as SolidColorBrush;
-            if (solid != null) Lines.Add(new LineRecord { Color = solid.Color, Start = a, End = b });
+            if (solid != null) Lines.Add(new LineRecord { Color = solid.Color, Start = a, End = b, Dashed = pen.DashStyle != null });
             if (solid != null && solid.Color.R == 0x57 && solid.Color.G == 0xD5) CyanLines++;
             if (solid != null && solid.Color.R == 0xEC && solid.Color.G == 0xB0) AmberLines++;
             if (solid != null && solid.Color.R == 0x99 && solid.Color.G == 0xA9) PointerLines++;

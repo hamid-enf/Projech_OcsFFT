@@ -82,15 +82,19 @@ internal static partial class Program
         fit.FakeClick();
         Check(surface.IsFullView && state.Text.Contains("Fit: full range restored"), "fit on full view explains no range change");
         panLeft.FakeClick();
-        Check(surface.IsFullView && state.Text.Contains("record edge"), "pan at full view explains the limit");
+        Check(!surface.IsFullView && Near(surface.Viewport.XMin, -.25) && state.Text.Contains("View moved"),
+            "pan from full view can show bounded blank space");
+        fit.FakeClick();
         zoomIn.FakeClick();
         Check(Near(surface.Viewport.XMin, .25) && Near(surface.Viewport.XMax, .75)
-            && state.Text.Contains("ZOOMED VIEW"), "zoom-in button halves visible range");
+            && state.Text.Contains("CUSTOM VIEW"), "zoom-in button halves visible range");
         zoomOut.FakeClick();
         Check(surface.IsFullView && Near(surface.Viewport.XMin, 0) && Near(surface.Viewport.XMax, 1),
             "zoom-out button restores full range");
         zoomOut.FakeClick();
-        Check(surface.IsFullView && state.Text.Contains("Already at full range"), "zoom-out limit is visible");
+        Check(!surface.IsFullView && Near(surface.Viewport.XMin, -.5) && Near(surface.Viewport.XMax, 1.5)
+            && state.Text.Contains("Zoomed out"), "zoom-out can show bounded blank space");
+        fit.FakeClick();
         zoomIn.FakeClick();
         panRight.FakeClick();
         Check(Near(surface.Viewport.XMin, .375) && Near(surface.Viewport.XMax, .875), "move-right button shifts view later");
@@ -104,11 +108,11 @@ internal static partial class Program
         double quarter = 50 + 838 * .25, center = 50 + 838 * .5, middleY = 10 + 438 * .5;
         var down = Down(quarter, middleY); var up = Up(quarter, middleY);
         surface.FakeDown(down); surface.FakeUp(up);
-        Check(down.Handled && up.Handled && !surface.IsMouseCaptured
-            && Near(surface.Viewport.XMin, .125) && Near(surface.Viewport.XMax, .625), "left click zooms in at pointer");
+        Check(down.Handled && up.Handled && !surface.IsMouseCaptured && surface.IsFullView,
+            "left single click no longer zooms");
         var right = Down(quarter, middleY);
-        surface.FakeRightDown(right);
-        Check(right.Handled && surface.IsFullView, "right click zooms out at pointer");
+        surface.FakeRightDown(right); surface.FakeRightUp(Up(quarter, middleY));
+        Check(right.Handled && surface.IsFullView && !surface.IsMouseCaptured, "right single click no longer zooms");
         var outsideRight = Down(5, 5);
         surface.FakeRightDown(outsideRight);
         Check(!outsideRight.Handled && surface.IsFullView, "right click outside plot is ignored");
@@ -152,13 +156,14 @@ internal static partial class Program
         fit.FakeClick(); surface.FakeDown(Down(center, middleY));
         surface.FakeMove(Move(center + 2, middleY + 2, MouseButtonState.Pressed));
         surface.FakeUp(Up(center + 2, middleY + 2));
-        Check(Near(surface.Viewport.XSpan, .5), "small pointer jitter remains a click");
+        Check(surface.IsFullView, "small pointer jitter does not move or zoom");
         fit.FakeClick(); zoomIn.FakeClick(); before = surface.Viewport;
         surface.FakeDown(Down(center, middleY));
         surface.FakeMove(Move(center, middleY + 8, MouseButtonState.Pressed));
         surface.FakeUp(Up(center, middleY + 8));
         Check(Near(before.XMin, surface.Viewport.XMin) && Near(before.XSpan, surface.Viewport.XSpan)
-            && state.Text.Contains("Zoomed in."), "vertical drag neither zooms nor reports a false record edge");
+            && surface.Viewport.YMin > before.YMin && state.Text.Contains("View moved."),
+            "vertical left drag pans Y without changing X");
         fit.FakeClick(); surface.FakeDown(Down(center, middleY));
         surface.FakeUp(Up(center + 8, middleY));
         Check(surface.IsFullView, "large down/up displacement without a move event does not click-zoom");
@@ -388,6 +393,8 @@ internal static partial class Program
             && Near(before.XSpan, surface.Viewport.XSpan), "hiding a long label does not move plot or pointer coordinates");
         analog.FakeClick();
         DenseUiTests(all, surface, state, pointer);
+        GestureUiTests(all, surface, state, pointer);
+        CursorUiTests(all, surface, state);
         surface.ActualWidth = 40; surface.ActualHeight = 30;
         ctx = new DrawingContext(); surface.FakeRender(ctx);
         Check(ctx.Rectangles == 1 && ctx.CyanLines == 0, "too-small plot safely skips geometry");

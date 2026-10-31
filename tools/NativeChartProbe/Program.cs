@@ -98,15 +98,17 @@ internal static partial class Program
             && Near(zoom.XMin, 1.25) && Near(zoom.XMax, 6.25), "zoom anchored at pointer");
         NativeViewport pan;
         Check(NativeNavigation.TryPanX(zoom, 0, 10, 100, out pan)
-            && Near(pan.XMin, 5) && Near(pan.XMax, 10), "pan clamps right and keeps span");
+            && Near(pan.XMin, 25) && Near(pan.XMax, 30), "pan clamps right at extended limit and keeps span");
         Check(NativeNavigation.TryPanX(zoom, 0, 10, -100, out pan)
-            && Near(pan.XMin, 0) && Near(pan.XMax, 5), "pan clamps left and keeps span");
+            && Near(pan.XMin, -20) && Near(pan.XMax, -15), "pan clamps left at extended limit and keeps span");
         Check(NativeNavigation.TryZoomX(zoom, 0, 10, .5, 1000, out pan)
-            && Near(pan.XMin, 0) && Near(pan.XMax, 10), "zoom out clamps to record");
+            && Near(pan.XMin, -20) && Near(pan.XMax, 30), "zoom out clamps to extended limit");
         Check(!NativeNavigation.TryZoomX(fit, 0, 10, double.NaN, .5, out pan), "invalid anchor refused");
         Check(!NativeNavigation.TryZoomX(fit, 0, 10, .5, -1, out pan), "negative factor refused");
         Check(!NativeNavigation.TryPanX(fit, 0, 10, double.NaN, out pan), "invalid pan refused");
-        Check(!NativeNavigation.TryPanX(fit, 2, 10, 1, out pan), "view outside record refused");
+        Check(!NativeNavigation.TryPanX(View(-100, -99, -1, 1), 0, 10, 1, out pan), "view beyond extended bounds refused");
+        Check(!NativeNavigation.TryZoomX(fit, double.NaN, 10, .5, .5, out pan), "invalid X zoom fit refused");
+        Check(!NativeNavigation.TryPanX(fit, 10, 0, 1, out pan), "inverted X pan fit refused");
         var current = fit;
         bool bounded = true;
         for (int i = 0; i < 100; i++)
@@ -114,7 +116,7 @@ internal static partial class Program
             NativeViewport next;
             if (!NativeNavigation.TryZoomX(current, 0, 10, .5, .5, out next)) { bounded = false; break; }
             current = next;
-            bounded &= current.IsValid && current.XMin >= 0 && current.XMax <= 10 && current.XSpan >= .001 - 1e-12;
+            bounded &= current.IsValid && current.XMin >= -20 && current.XMax <= 30 && current.XSpan >= .001 - 1e-12;
         }
         Check(bounded, "repeated zoom stays within finite minimum span");
         var random = new Random(331);
@@ -126,7 +128,7 @@ internal static partial class Program
             bool ok = (i % 2 == 0)
                 ? NativeNavigation.TryZoomX(current, 0, 1, random.NextDouble(), random.Next(2) == 0 ? .8 : 1.25, out next)
                 : NativeNavigation.TryPanX(current, 0, 1, (random.NextDouble() - .5) * current.XSpan * 4, out next);
-            if (!ok || !next.IsValid || next.XMin < 0 || next.XMax > 1 || next.XSpan > 1 + 1e-12) { bad++; break; }
+            if (!ok || !next.IsValid || next.XMin < -2 || next.XMax > 3 || next.XSpan > 5 + 1e-12) { bad++; break; }
             current = next;
         }
         Check(bad == 0, "10000 mixed zoom/pan operations remain finite and bounded");
@@ -349,7 +351,7 @@ internal static partial class Program
 
     public static int Main()
     {
-        InputTests(); ProjectionTests(); NavigationTests(); RandomOracleTests(); FixtureAndWorkbenchTests(); DocumentTests(); DenseTests(); AxisTests();
+        InputTests(); ProjectionTests(); NavigationTests(); RandomOracleTests(); FixtureAndWorkbenchTests(); DocumentTests(); DenseTests(); AxisTests(); GestureMathTests();
         Console.WriteLine("NATIVE CHART PURE PROBE: " + _passed + " passed / " + _failed + " failed");
         Console.WriteLine("Not a Windows/WPF, SciChart, GPU, device or measurement test.");
         return _failed == 0 ? 0 : 1;

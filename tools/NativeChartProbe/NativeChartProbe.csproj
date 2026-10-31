@@ -9,6 +9,8 @@
   <ItemGroup>
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeTrace.cs" Link="NativeTrace.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeViewport.cs" Link="NativeViewport.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeGestureMath.cs" Link="NativeGestureMath.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeDigitalEdges.cs" Link="NativeDigitalEdges.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeProjection.cs" Link="NativeProjection.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeChartDocument.cs" Link="NativeChartDocument.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeDocumentProjection.cs" Link="NativeDocumentProjection.cs" />

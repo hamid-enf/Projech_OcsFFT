@@ -89,9 +89,12 @@ def check(overlay=None):
          'zoomOut.Click += delegate { _chart.ZoomOut(); };', 'panLeft.Click += delegate { _chart.PanLeft(); };',
          'panRight.Click += delegate { _chart.PanRight(); };', 'fit.Click += delegate { _chart.Fit(); };']),
          'explicit navigation buttons must be wired')
-    want('(_chart.IsFullView ? "FULL VIEW" : "ZOOMED VIEW")' in lab,
+    want('(_chart.IsFullView ? "FULL VIEW" : "CUSTOM VIEW")' in lab,
          'full and zoomed view must be distinguished')
     want(lab.count('position only; not a measurement') == 3, 'pointer must not be presented as a measurement')
+    want('if (_chart.Layout == NativeChartLayout.DigitalLanes\n                && _chart.TryGetPointerTime(out x))' in lab,
+         'digital pointer must show lane even with a single trace')
+    want(': " · no visible lanes")' in lab, 'hidden digital status must not claim a Y axis')
     want(all(x in lab for x in ['pair.Click += delegate { LoadPair(); };',
          'lanes.Click += delegate { LoadLanes(false); };', 'lanesGap.Click += delegate { LoadLanes(true); };',
          'ChartLabSamples.AnalogPair()', 'ChartLabSamples.DigitalLanes(testGap)']),
@@ -134,7 +137,31 @@ def check(overlay=None):
          and 'layers.Add(new NativeProjectedSeries(i, segments));' in projection,
          'separate, masked projections must retain series identity')
     want('"ENF Chart Lab — Experimental · " + BuildInfo.Id' in lab, 'lab title must show current build identity')
-    for name in ['NativeTrace.cs', 'NativeViewport.cs', 'NativeProjection.cs', 'NativeChartDocument.cs',
+    gesture = read(BASE + 'src/OcsFFT.Charting.Native/NativeGestureMath.cs')
+    want('NativeNavigation.TryPanX(' in gesture and 'NativeNavigation.TryZoomX(' in gesture,
+         'one-axis navigation must be shared by two-axis gestures')
+    surface = read(BASE + 'src/OcsFFT.Charting.Native/NativeChartSurface.cs')
+    want('StartGesture(e, false);' in surface and 'StartGesture(e, true);' in surface
+         and '-dx / 240.0' in surface and 'dy / 240.0' in surface
+         and 'double shiftX = -dx / _pressPlot.Width' in surface
+         and 'double shiftY = dy / _pressPlot.Height' in surface,
+         'two-axis left pan and anchored right drag zoom must be wired')
+    want(all(x in lab for x in ['_timeCursors.Click += delegate { _chart.ToggleTimeCursors(); };',
+         '_valueCursors.Click += delegate { _chart.ToggleValueCursors(); };',
+         '_edgeSnap.Click += delegate { _chart.ToggleEdgeSnap(); };',
+         'Cursor positions only (not signal measurements): ']),
+         'cursor controls and position-only warning must remain explicit')
+    edges = read(BASE + 'src/OcsFFT.Charting.Native/NativeDigitalEdges.cs')
+    want('trace.BreakBefore(i) || !NativeTrace.IsFinite(a) || !NativeTrace.IsFinite(b)' in edges
+         and 'distance <= best && (!found || distance < best)' in edges,
+         'edge snap must require real adjacent samples and honor distance')
+    want('NativeLaneWindow' in surface and '_pressLanes.TryZoom' in surface
+         and '_pressLanes.TryPan' in surface and 'bool hasLanes = HasLaneWindow;' in surface
+         and 'private bool IsDigital { get { return _document != null && _document.Layout == NativeChartLayout.DigitalLanes; } }' in surface
+         and 'bool digital = IsDigital;' in surface and 'digital ? 1.0 : factorY' in surface
+         and 'digital ? 0.0 : shiftY' in surface,
+         'digital row window must be separate from lane levels')
+    for name in ['NativeTrace.cs', 'NativeViewport.cs', 'NativeGestureMath.cs', 'NativeDigitalEdges.cs', 'NativeProjection.cs', 'NativeChartDocument.cs',
                  'NativeDocumentProjection.cs', 'NativeChartSurface.cs', 'NativeDenseAnalog.cs',
                  'NativeDenseProjection.cs', 'NativeAxisTicks.cs']:
         code = read(BASE + 'src/OcsFFT.Charting.Native/' + name)

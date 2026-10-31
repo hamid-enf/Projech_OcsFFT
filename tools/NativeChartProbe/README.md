@@ -1,6 +1,18 @@
 # Native Chart Lab probes
 
-These probes do not connect to the board and do not alter SciChart. The pure
+These probes do not connect to the board and do not alter SciChart. The current
+2D gesture tests exercise left-drag X/Y pan, anchored right-drag independent
+X/Y zoom, bounded blank space, double-click fit and cancellation. Multi-lane
+tests distinguish row-window navigation from 0/1 levels, including one or
+zero visible lanes, and test hit edges. X-only and 2D navigation share axis
+math and fit-relative bounds rather than retaining an unused legacy path.
+Dashed A/B time and C/D value cursors are position-only; digital edge snap
+accepts only actual adjacent finite transitions within 12 WPF DIPs and never
+bridges a gap or break. Random oracles cover anchors, lane windows and edges.
+No cursor result is a sample-exact signal measurement. Fake WPF has no real
+layout, DPI, mouse routing, clipping or rendering implementation.
+
+The pure
 probe executes the actual immutable trace, clipping, navigation, synthetic
 fixtures and workbench registry. The fake-WPF probe executes the actual lab
 window and event/render handlers with *fake* WPF types; it is not real WPF.

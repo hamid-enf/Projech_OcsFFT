@@ -1,4 +1,4 @@
-﻿// ENF Chart Lab — validated range and X-only navigation, independent of WPF.
+﻿// ENF Chart Lab — validated range and shared X-axis navigation, independent of WPF.
 using System;
 
 namespace Enf.OcsFFT.Charting.Native
@@ -34,42 +34,31 @@ namespace Enf.OcsFFT.Charting.Native
 
     public static class NativeNavigation
     {
-        // These methods refuse invalid ranges instead of silently inventing a
-        // view. Zoom is anchored under the pointer and clamped to the record.
+        // X-only public API and two-axis gestures share the same bounded
+        // fit-relative domain, minimum span and anchored zoom calculation.
         public static bool TryZoomX(NativeViewport view, double dataMin, double dataMax,
             double anchorFraction, double factor, out NativeViewport result)
         {
             result = view;
-            if (!ValidDomain(view, dataMin, dataMax) || !NativeTrace.IsFinite(anchorFraction)
-                || anchorFraction < 0.0 || anchorFraction > 1.0
-                || !NativeTrace.IsFinite(factor) || factor <= 0.0) return false;
-            double dataSpan = dataMax - dataMin;
-            double minSpan = Math.Max(NativeTrace.MinimumSpan, dataSpan / 10000.0);
-            double wanted = view.XSpan * factor;
-            if (!NativeTrace.IsFinite(wanted)) wanted = dataSpan;
-            double span = Math.Max(minSpan, Math.Min(dataSpan, wanted));
-            double anchor = view.XMin + anchorFraction * view.XSpan;
-            double min = anchor - anchorFraction * span;
-            min = Math.Max(dataMin, Math.Min(dataMax - span, min));
-            double max = Math.Min(dataMax, min + span);
-            return NativeViewport.TryCreate(min, max, view.YMin, view.YMax, out result);
+            double low, high, x0, x1;
+            NativeViewport next;
+            if (!view.IsValid || !NativeAxisMath.Bounds(dataMin, dataMax, out low, out high)
+                || !NativeAxisMath.AxisZoom(view.XMin, view.XMax, dataMax - dataMin, low, high,
+                    anchorFraction, factor, out x0, out x1)) return false;
+            if (!NativeViewport.TryCreate(x0, x1, view.YMin, view.YMax, out next)) return false;
+            result = next; return true;
         }
 
         public static bool TryPanX(NativeViewport view, double dataMin, double dataMax,
             double shift, out NativeViewport result)
         {
             result = view;
-            if (!ValidDomain(view, dataMin, dataMax) || !NativeTrace.IsFinite(shift)) return false;
-            double min = Math.Max(dataMin, Math.Min(dataMax - view.XSpan, view.XMin + shift));
-            double max = Math.Min(dataMax, min + view.XSpan);
-            return NativeViewport.TryCreate(min, max, view.YMin, view.YMax, out result);
-        }
-
-        private static bool ValidDomain(NativeViewport view, double dataMin, double dataMax)
-        {
-            return view.IsValid && NativeTrace.IsBounded(dataMin) && NativeTrace.IsBounded(dataMax)
-                && dataMax - dataMin >= NativeTrace.MinimumSpan
-                && view.XMin >= dataMin && view.XMax <= dataMax;
+            double low, high, x0, x1;
+            NativeViewport next;
+            if (!view.IsValid || !NativeAxisMath.Bounds(dataMin, dataMax, out low, out high)
+                || !NativeAxisMath.AxisPan(view.XMin, view.XMax, low, high, shift, out x0, out x1)) return false;
+            if (!NativeViewport.TryCreate(x0, x1, view.YMin, view.YMax, out next)) return false;
+            result = next; return true;
         }
     }
 }

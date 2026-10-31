@@ -14,6 +14,10 @@ namespace Enf.OcsFFT.App.Views
         private readonly NativeChartSurface _chart;
         private readonly TextBlock _state;
         private readonly TextBlock _pointerState;
+        private readonly TextBlock _cursorState;
+        private readonly Button _timeCursors;
+        private readonly Button _valueCursors;
+        private readonly Button _edgeSnap;
         private readonly TextBlock _legend;
         private readonly TextBlock _legendFirst;
         private readonly TextBlock _legendSecond;
@@ -52,7 +56,7 @@ namespace Enf.OcsFFT.App.Views
             header.Children.Add(new TextBlock { Text = "ENF CHART LAB", FontSize = 20, FontWeight = FontWeights.SemiBold });
             header.Children.Add(new TextBlock { Text = "EXPERIMENTAL · SYNTHETIC DATA ONLY · NO BOARD INPUT",
                 Foreground = Solid(0xF0, 0xB8, 0x65), Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap });
-            header.Children.Add(new TextBlock { Text = "Mouse: left click zooms in, right click zooms out; left drag pans, wheel zooms.",
+            header.Children.Add(new TextBlock { Text = "Mouse: left drag moves X/Y; right drag right/up zooms in, left/down zooms out. Wheel: time zoom; double-click: fit.",
                 Foreground = Solid(0xA5, 0xB3, 0xC3), Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap });
             Grid.SetRow(header, 0);
             root.Children.Add(header);
@@ -98,7 +102,7 @@ namespace Enf.OcsFFT.App.Views
             panRight.Click += delegate { _chart.PanRight(); };
             fit.Click += delegate { _chart.Fit(); };
             zoomIn.ToolTip = "Halve the visible time range around its centre.";
-            zoomOut.ToolTip = "Expand the visible time range; it cannot exceed the full record.";
+            zoomOut.ToolTip = "Expand the time range, including bounded blank space beyond the record.";
             fit.ToolTip = "Restore the full record. If already full, the range will not change.";
             navigation.Children.Add(zoomIn);
             navigation.Children.Add(zoomOut);
@@ -116,6 +120,18 @@ namespace Enf.OcsFFT.App.Views
             navigation.Children.Add(_groupFirst);
             navigation.Children.Add(_groupSecond);
             navigation.Children.Add(_groupAll);
+            _timeCursors = Button("A/B time: OFF");
+            _valueCursors = Button("C/D value: OFF");
+            _edgeSnap = Button("Edge snap: OFF");
+            _timeCursors.Click += delegate { _chart.ToggleTimeCursors(); };
+            _valueCursors.Click += delegate { _chart.ToggleValueCursors(); };
+            _edgeSnap.Click += delegate { _chart.ToggleEdgeSnap(); };
+            _timeCursors.ToolTip = "Show draggable time-position cursors. Drag a dashed line with left mouse.";
+            _valueCursors.ToolTip = "Show draggable Y-position cursors on analog views; not sampled voltages.";
+            _edgeSnap.ToolTip = "Digital only: drag A/B from the desired lane. Snap only to a real edge within 12 WPF DIPs; otherwise free.";
+            navigation.Children.Add(_timeCursors);
+            navigation.Children.Add(_valueCursors);
+            navigation.Children.Add(_edgeSnap);
             Grid.SetRow(navigation, 2);
             root.Children.Add(navigation);
 
@@ -142,8 +158,11 @@ namespace Enf.OcsFFT.App.Views
             _state = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Solid(0xB6, 0xC4, 0xD4) };
             _pointerState = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Solid(0xA5, 0xB3, 0xC3),
                 Margin = new Thickness(0, 3, 0, 0) };
+            _cursorState = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Solid(0xD5, 0xC9, 0x9B),
+                Margin = new Thickness(0, 3, 0, 0) };
             footer.Children.Add(_state);
             footer.Children.Add(_pointerState);
+            footer.Children.Add(_cursorState);
             Grid.SetRow(footer, 5);
             root.Children.Add(footer);
 
@@ -258,12 +277,20 @@ namespace Enf.OcsFFT.App.Views
                         + " gap bins · " + _chart.DenseMaskedSamples.ToString(CultureInfo.InvariantCulture) + " finite samples masked");
             if (_chart.DenseDetailUnavailable) display += " · detail unavailable: numeric safety";
             _state.Text = _sampleName + " · " + _sampleCount.ToString(CultureInfo.InvariantCulture) + " samples"
-                + " total\n" + (_chart.IsFullView ? "FULL VIEW" : "ZOOMED VIEW")
+                + " total\n" + (_chart.IsFullView ? "FULL VIEW" : "CUSTOM VIEW")
                 + " · X " + time.FormatPosition(view.XMin) + "–" + time.FormatPosition(view.XMax) + " s"
                 + " · " + _chart.VisibleSeriesCount.ToString(CultureInfo.InvariantCulture) + "/"
                 + _chart.SeriesCount.ToString(CultureInfo.InvariantCulture) + " series"
+                + (_chart.Layout == NativeChartLayout.DigitalLanes
+                    ? (_chart.HasLaneWindow ? " · rows " + _chart.LaneWindow.Start.ToString("0.0", CultureInfo.InvariantCulture)
+                        + "–" + (_chart.LaneWindow.Start + _chart.LaneWindow.Span).ToString("0.0", CultureInfo.InvariantCulture)
+                        + "/" + _chart.VisibleSeriesCount.ToString(CultureInfo.InvariantCulture)
+                        : " · no visible lanes")
+                    : " · Y " + NativeAxisTicks.Create(view.YMin, view.YMax).FormatPosition(view.YMin)
+                        + "–" + NativeAxisTicks.Create(view.YMin, view.YMax).FormatPosition(view.YMax))
                 + " · " + display + " · " + _chart.NavigationMessage;
             UpdatePointerText();
+            UpdateCursorText();
         }
 
         private void OnPointerChanged(object sender, EventArgs e) { UpdatePointerText(); }
@@ -274,7 +301,7 @@ namespace Enf.OcsFFT.App.Views
             string lane;
             NativeViewport view = _chart.Viewport;
             NativeAxisTicks time = NativeAxisTicks.Create(view.XMin, view.XMax);
-            if (_chart.Layout == NativeChartLayout.DigitalLanes && _chart.SeriesCount > 1
+            if (_chart.Layout == NativeChartLayout.DigitalLanes
                 && _chart.TryGetPointerTime(out x))
             {
                 string position = _chart.TryGetPointerLane(out lane) ? lane : "no visible lane";
@@ -285,6 +312,38 @@ namespace Enf.OcsFFT.App.Views
                 ? "Pointer: X " + time.FormatPosition(x) + " s, Y "
                     + NativeAxisTicks.Create(view.YMin, view.YMax).FormatPosition(y) + " (position only; not a measurement)"
                 : "Pointer: move over plot (position only; not a measurement).";
+        }
+
+        private void UpdateCursorText()
+        {
+            _timeCursors.Content = "A/B time: " + (_chart.TimeCursorsVisible ? "ON" : "OFF");
+            _valueCursors.Content = "C/D value: " + (_chart.ValueCursorsVisible ? "ON" : "OFF");
+            _valueCursors.IsEnabled = _chart.CanShowValueCursors;
+            _edgeSnap.Content = "Edge snap: " + (_chart.EdgeSnapEnabled ? "ON" : "OFF");
+            _edgeSnap.IsEnabled = _chart.CanSnapEdges;
+            if (!_chart.TimeCursorsVisible && !_chart.ValueCursorsVisible)
+            {
+                _cursorState.Text = "Cursors OFF · enable A/B or C/D to drag dashed position lines.";
+                return;
+            }
+            NativeViewport view = _chart.Viewport;
+            string text = "Cursor positions only (not signal measurements): ";
+            if (_chart.TimeCursorsVisible)
+            {
+                NativeAxisTicks ticks = NativeAxisTicks.Create(view.XMin, view.XMax);
+                text += "A " + ticks.FormatPosition(_chart.CursorA) + " s · B " + ticks.FormatPosition(_chart.CursorB)
+                    + " s · |Δt| " + ticks.FormatPosition(Math.Abs(_chart.CursorB - _chart.CursorA)) + " s";
+                if (_chart.EdgeSnapEnabled)
+                    text += " · snap: " + (_chart.CursorSnapInfo.Length == 0 ? "drag from desired lane" : _chart.CursorSnapInfo);
+            }
+            if (_chart.ValueCursorsVisible)
+            {
+                NativeAxisTicks ticks = NativeAxisTicks.Create(view.YMin, view.YMax);
+                if (_chart.TimeCursorsVisible) text += "   |   ";
+                text += "C " + ticks.FormatPosition(_chart.CursorC) + " · D " + ticks.FormatPosition(_chart.CursorD)
+                    + " · |ΔY| " + ticks.FormatPosition(Math.Abs(_chart.CursorD - _chart.CursorC));
+            }
+            _cursorState.Text = text;
         }
 
         private static Button Button(string text)
