@@ -366,12 +366,33 @@ namespace Enf.OcsFFT.App.Views
             stftSection.Children.Add(heatButtons); stftSection.Children.Add(heatmap);
             var heatStatus = new TextBlock { Foreground = Solid(0xB6, 0xC4, 0xD4), Margin = new Thickness(0, 6, 0, 0),
                 TextWrapping = TextWrapping.Wrap };
+            var slice = new NativeHeatmapSliceSurface { Height = 220, MinHeight = 160 };
+            var sliceFit = Button("Slice fit"); sliceFit.IsEnabled = false;
+            var sliceStatus = new TextBlock { Foreground = Solid(0xB6, 0xC4, 0xD4), TextWrapping = TextWrapping.Wrap,
+                Text = "Click a heatmap cell to show its time column; synthetic display only." };
+            sliceFit.Click += delegate { slice.FitView(); };
+            slice.ViewChanged += delegate
+            {
+                sliceFit.IsEnabled = slice.Column != null;
+                if (slice.Column == null) sliceStatus.Text = "Click a heatmap cell to show its time column; synthetic display only.";
+                else
+                {
+                    NativeHeatmapColumn selected = slice.Column;
+                    sliceStatus.Text = "Synthetic column " + selected.TimeStart.ToString("G6", CultureInfo.InvariantCulture) + "–"
+                        + selected.TimeEnd.ToString("G6", CultureInfo.InvariantCulture) + " s · "
+                        + selected.FiniteCount.ToString(CultureInfo.InvariantCulture) + " finite · "
+                        + selected.GapCount.ToString(CultureInfo.InvariantCulture) + " UNKNOWN in entire column (not only viewport).";
+                }
+            };
             heatmap.ViewChanged += delegate
             {
                 heatPalette.Content = "Heat palette: " + heatmap.PaletteName;
                 heatRange.Content = "Heat range: " + heatmap.Floor.ToString("0", CultureInfo.InvariantCulture)
                     + ".." + heatmap.Ceiling.ToString("0", CultureInfo.InvariantCulture) + " dB";
                 int row = heatmap.SelectedRow, col = heatmap.SelectedColumn;
+                if (col < 0) slice.Clear();
+                else if (slice.Column == null || !ReferenceEquals(slice.Column.Map, heatmap.Data) || slice.Column.Column != col)
+                    slice.SetColumn(new NativeHeatmapColumn(heatmap.Data, col));
                 if (row < 0 || col < 0) heatStatus.Text = "Click a cell to inspect its explicit bounds; the result is synthetic, not a measurement.";
                 else
                 {
@@ -385,6 +406,11 @@ namespace Enf.OcsFFT.App.Views
                 }
             };
             stftSection.Children.Add(heatStatus);
+            stftSection.Children.Add(new TextBlock { Text = "FREQUENCY SLICE · SELECTED SYNTHETIC TIME COLUMN",
+                FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 12, 0, 4) });
+            stftSection.Children.Add(new TextBlock { Text = "Cell intervals use supplied frequency edges; no FFT/STFT or interpolation. Rose is unknown, bars are clipped to the visible dB range. Left drag pans; right drag zooms.",
+                Foreground = Solid(0xF0, 0xB8, 0x65), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) });
+            stftSection.Children.Add(sliceFit); stftSection.Children.Add(slice); stftSection.Children.Add(sliceStatus);
             heatmap.SetData(ChartLabSamples.HeatmapDemo());
             page.Children.Add(stftSection);
 

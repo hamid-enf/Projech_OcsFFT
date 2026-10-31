@@ -420,6 +420,7 @@ internal static partial class Program
         MeshGestureUiTests();
         SpectrumBarUiTests();
         HeatmapUiTests();
+        HeatmapSliceUiTests();
         ProtocolGuideUiTests();
         surface.ActualWidth = 40; surface.ActualHeight = 30;
         ctx = new DrawingContext(); surface.FakeRender(ctx);

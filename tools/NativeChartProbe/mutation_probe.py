@@ -22,6 +22,46 @@ MODEL = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'Nati
          NATIVE / 'NativeDenseAnalog.cs', NATIVE / 'NativeDenseProjection.cs']
 COMMON = MODEL + [APP / 'ChartLabSamples.cs']
 CASES = [
+    ('slice 358 wrong time end', False, NATIVE / 'NativeHeatmap.cs',
+     'Map.TimeEdge(Column + 1);', 'Map.TimeEdge(Column);'),
+    ('slice 358 wrong frequency edges', False, NATIVE / 'NativeHeatmap.cs',
+     'return Map.FrequencyEdge(index);', 'return Map.FrequencyEdge(Math.Max(0, index - 1));'),
+    ('slice 358 wrong selected column', False, NATIVE / 'NativeHeatmap.cs',
+     'return Map.LevelAt(row, Column);', 'return Map.LevelAt(row, Math.Max(0, Column - 1));'),
+    ('slice 358 unknown count discarded', False, NATIVE / 'NativeHeatmap.cs',
+     'if (double.IsNaN(map.LevelAt(row, column))) missing++;', 'if (double.IsNaN(map.LevelAt(row, column)) && column < 0) missing++;'),
+    ('slice 358 finite count invented', False, NATIVE / 'NativeHeatmap.cs',
+     'return Count - GapCount;', 'return Count;'),
+    ('slice 358 unknown painted as bars', True, NATIVE / 'NativeHeatmapSliceSurface.cs',
+     'if (double.IsNaN(level)) dc.DrawRectangle(Gap, null,', 'if (double.IsNaN(level)) dc.DrawRectangle(Bar, null,'),
+    ('slice 358 unknown only half high', True, NATIVE / 'NativeHeatmapSliceSurface.cs',
+     'new Rect(left, plot.Top, right - left, plot.Height));', 'new Rect(left, plot.Top, right - left, plot.Height / 2));'),
+    ('slice 358 frequency interval shifted', True, NATIVE / 'NativeHeatmapSliceSurface.cs',
+     'Math.Max(_view.XMin, _column.FrequencyEdge(row));', 'Math.Max(_view.XMin, _column.FrequencyEdge(row + 1));'),
+    ('slice 358 y level reversed', True, NATIVE / 'NativeHeatmapSliceSurface.cs',
+     '(level - _view.YMin) / _view.YSpan', '(_view.YMax - level) / _view.YSpan'),
+    ('slice 358 same map resets view', True, NATIVE / 'NativeHeatmapSliceSurface.cs',
+     'if (!sameMap) _view = fit;', 'if (sameMap || !sameMap) _view = fit;'),
+    ('slice 358 pan x reversed', True, NATIVE / 'NativeHeatmapSliceSurface.cs',
+     '-dx / _pressPlot.Width * _pressView.XSpan,', 'dx / _pressPlot.Width * _pressView.XSpan,'),
+    ('slice 358 pan y reversed', True, NATIVE / 'NativeHeatmapSliceSurface.cs',
+     'dy / _pressPlot.Height * _pressView.YSpan, out next);', '-dy / _pressPlot.Height * _pressView.YSpan, out next);'),
+    ('slice 358 zoom x reversed', True, NATIVE / 'NativeHeatmapSliceSurface.cs',
+     'Math.Min(20, -dx / 240.0)', 'Math.Min(20, dx / 240.0)'),
+    ('slice 358 zoom y reversed', True, NATIVE / 'NativeHeatmapSliceSurface.cs',
+     'Math.Min(20, dy / 240.0)', 'Math.Min(20, -dy / 240.0)'),
+    ('slice 358 clip removed', True, NATIVE / 'NativeHeatmapSliceSurface.cs',
+     'dc.PushClip(new RectangleGeometry(plot));', ''),
+    ('slice 358 lost capture continues', True, NATIVE / 'NativeHeatmapSliceSurface.cs',
+     'OnLostMouseCapture(MouseEventArgs e) { _pressed = _dragging = false; base.OnLostMouseCapture(e); }',
+     'OnLostMouseCapture(MouseEventArgs e) { base.OnLostMouseCapture(e); }'),
+    ('slice 358 stale column retained', True, NATIVE / 'NativeHeatmapSliceSurface.cs',
+     'CancelGesture(); _column = null; _view = _fit = default(NativeViewport); Publish();',
+     'CancelGesture(); _view = _fit = default(NativeViewport); Publish();'),
+    ('slice 358 fit button disconnected', True, APP / 'NativeChartLabWindow.cs',
+     'sliceFit.Click += delegate { slice.FitView(); };', ''),
+    ('slice 358 ui selects wrong column', True, APP / 'NativeChartLabWindow.cs',
+     'new NativeHeatmapColumn(heatmap.Data, col)', 'new NativeHeatmapColumn(heatmap.Data, Math.Max(0, col - 1))'),
     ('mesh 357 zoom bound changed', False, NATIVE / 'NativeMesh3D.cs',
      'MinZoom = 0.25, MaxZoom = 8.0, MaxPan = 32.0;', 'MinZoom = 0.2, MaxZoom = 8.0, MaxPan = 32.0;'),
     ('mesh 357 pan bound changed', False, NATIVE / 'NativeMesh3D.cs',
@@ -1067,11 +1107,11 @@ def main():
             mutant.write_text(text.replace(old, new, 1), encoding='utf-8')
             sources = list(COMMON)
             if fake:
-                sources += [NATIVE / 'NativeChartSurface.cs', NATIVE / 'NativeMeshSurface.cs', NATIVE / 'NativeHeatmapSurface.cs', APP / 'NativeChartLabWindow.cs',
+                sources += [NATIVE / 'NativeChartSurface.cs', NATIVE / 'NativeMeshSurface.cs', NATIVE / 'NativeHeatmapSurface.cs', NATIVE / 'NativeHeatmapSliceSurface.cs', APP / 'NativeChartLabWindow.cs',
                             ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs',
-                            STUB / 'FakeWpf.cs', STUB / 'Program.cs', STUB / 'DenseUiTests.cs', STUB / 'GestureUiTests.cs', STUB / 'CursorUiTests.cs', STUB / 'DisplayUiTests.cs', STUB / 'XyUiTests.cs', STUB / 'XySelectionUiTests.cs', STUB / 'XyDensityUiTests.cs', STUB / 'XyTrailUiTests.cs', STUB / 'XyAspectUiTests.cs', STUB / 'PersistenceUiTests.cs', STUB / 'PersistencePlaybackUiTests.cs', STUB / 'PersistenceControlUiTests.cs', STUB / 'PersistenceSelectionUiTests.cs', STUB / 'PersistenceOverlayUiTests.cs', STUB / 'EditorUiTests.cs', STUB / 'EditorDrawUiTests.cs', STUB / 'EditorHistoryUiTests.cs', STUB / 'EditorTransformUiTests.cs', STUB / 'EditorBaselineUiTests.cs', STUB / 'FrequencyUiTests.cs', STUB / 'MeshUiTests.cs', STUB / 'MeshGestureUiTests.cs', STUB / 'SpectrumBarUiTests.cs', STUB / 'HeatmapUiTests.cs', STUB / 'ProtocolGuideUiTests.cs']
+                            STUB / 'FakeWpf.cs', STUB / 'Program.cs', STUB / 'DenseUiTests.cs', STUB / 'GestureUiTests.cs', STUB / 'CursorUiTests.cs', STUB / 'DisplayUiTests.cs', STUB / 'XyUiTests.cs', STUB / 'XySelectionUiTests.cs', STUB / 'XyDensityUiTests.cs', STUB / 'XyTrailUiTests.cs', STUB / 'XyAspectUiTests.cs', STUB / 'PersistenceUiTests.cs', STUB / 'PersistencePlaybackUiTests.cs', STUB / 'PersistenceControlUiTests.cs', STUB / 'PersistenceSelectionUiTests.cs', STUB / 'PersistenceOverlayUiTests.cs', STUB / 'EditorUiTests.cs', STUB / 'EditorDrawUiTests.cs', STUB / 'EditorHistoryUiTests.cs', STUB / 'EditorTransformUiTests.cs', STUB / 'EditorBaselineUiTests.cs', STUB / 'FrequencyUiTests.cs', STUB / 'MeshUiTests.cs', STUB / 'MeshGestureUiTests.cs', STUB / 'SpectrumBarUiTests.cs', STUB / 'HeatmapUiTests.cs', STUB / 'HeatmapSliceUiTests.cs', STUB / 'ProtocolGuideUiTests.cs']
             else:
-                sources += [CORE, PURE, ROOT / 'tools/NativeChartProbe/DenseTests.cs', ROOT / 'tools/NativeChartProbe/GestureMathTests.cs', ROOT / 'tools/NativeChartProbe/DisplayFeatureTests.cs', ROOT / 'tools/NativeChartProbe/XyTests.cs', ROOT / 'tools/NativeChartProbe/XyHitTests.cs', ROOT / 'tools/NativeChartProbe/XyDensityTests.cs', ROOT / 'tools/NativeChartProbe/XyTrailTests.cs', ROOT / 'tools/NativeChartProbe/XyAspectTests.cs', ROOT / 'tools/NativeChartProbe/PersistenceTests.cs', ROOT / 'tools/NativeChartProbe/EditorTests.cs', ROOT / 'tools/NativeChartProbe/FrequencyTests.cs', ROOT / 'tools/NativeChartProbe/MeshTests.cs', ROOT / 'tools/NativeChartProbe/MeshViewTests.cs', ROOT / 'tools/NativeChartProbe/SpectrumBarTests.cs', ROOT / 'tools/NativeChartProbe/HeatmapTests.cs', ROOT / 'tools/NativeChartProbe/ProtocolGuideTests.cs']
+                sources += [CORE, PURE, ROOT / 'tools/NativeChartProbe/DenseTests.cs', ROOT / 'tools/NativeChartProbe/GestureMathTests.cs', ROOT / 'tools/NativeChartProbe/DisplayFeatureTests.cs', ROOT / 'tools/NativeChartProbe/XyTests.cs', ROOT / 'tools/NativeChartProbe/XyHitTests.cs', ROOT / 'tools/NativeChartProbe/XyDensityTests.cs', ROOT / 'tools/NativeChartProbe/XyTrailTests.cs', ROOT / 'tools/NativeChartProbe/XyAspectTests.cs', ROOT / 'tools/NativeChartProbe/PersistenceTests.cs', ROOT / 'tools/NativeChartProbe/EditorTests.cs', ROOT / 'tools/NativeChartProbe/FrequencyTests.cs', ROOT / 'tools/NativeChartProbe/MeshTests.cs', ROOT / 'tools/NativeChartProbe/MeshViewTests.cs', ROOT / 'tools/NativeChartProbe/SpectrumBarTests.cs', ROOT / 'tools/NativeChartProbe/HeatmapTests.cs', ROOT / 'tools/NativeChartProbe/HeatmapColumnTests.cs', ROOT / 'tools/NativeChartProbe/ProtocolGuideTests.cs']
             sources = [mutant if f == target else f for f in sources]
             dll = temp / ('Mutant' + str(i) + '.dll')
             config = temp / ('Mutant' + str(i) + '.runtimeconfig.json')

@@ -112,6 +112,13 @@ def check(overlay=None):
          and 'heatmap.SetData(ChartLabSamples.HeatmapDemo());' in lab
          and 'not an STFT, live input, or measurement' in lab and 'UNKNOWN GAP' in lab,
          'heatmap demo must remain explicit, synthetic and gap-aware')
+    slice_code = read(BASE + 'src/OcsFFT.Charting.Native/NativeHeatmapSliceSurface.cs')
+    want('slice.SetColumn(new NativeHeatmapColumn(heatmap.Data, col));' in lab
+         and 'no FFT/STFT or interpolation' in lab and 'Rose is unknown' in lab
+         and 'sliceFit.Click += delegate { slice.FitView(); };' in lab
+         and 'if (double.IsNaN(level)) dc.DrawRectangle(Gap' in slice_code
+         and 'column.FrequencyEdge(0)' in slice_code and 'bool sameMap = _column != null && ReferenceEquals(_column.Map, column.Map);' in slice_code,
+         'heatmap slice must preserve explicit edges and unknown synthetic cells')
     want('VerticalScrollBarVisibility = ScrollBarVisibility.Auto' in lab
          and 'new NativeChartSurface { MinHeight = 220 }' in lab and 'root.MinHeight = Math.Max(720.0' in lab
          and 'to3D.Click += delegate { scroll.ScrollToEnd(); };' in lab
@@ -329,7 +336,7 @@ def check(overlay=None):
                  'NativeDocumentProjection.cs', 'NativeChartSurface.cs', 'NativeDenseAnalog.cs',
                  'NativeDenseProjection.cs', 'NativeAxisTicks.cs', 'NativeTimeTicks.cs', 'NativePoints.cs', 'NativeAnnotations.cs', 'NativeXy.cs', 'NativePersistence.cs', 'NativeEditor.cs',
                  'NativeFrequencyTicks.cs', 'NativeSpectrumBars.cs', 'NativeHeatmap.cs', 'NativeHeatmapSurface.cs',
-                 'NativeMesh3D.cs', 'NativeMeshSurface.cs', 'NativeProtocolGuides.cs']:
+                 'NativeMesh3D.cs', 'NativeMeshSurface.cs', 'NativeProtocolGuides.cs', 'NativeHeatmapSliceSurface.cs']:
         code = read(BASE + 'src/OcsFFT.Charting.Native/' + name)
         want(not re.search(r'^\s*using\s+SciChart\b|\bSciChart\.[A-Z]', code, re.M),
              name + ' must not depend on SciChart')

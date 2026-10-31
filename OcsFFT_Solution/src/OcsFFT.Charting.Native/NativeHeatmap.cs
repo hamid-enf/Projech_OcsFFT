@@ -3,6 +3,29 @@ using System;
 
 namespace Enf.OcsFFT.Charting.Native
 {
+    /// <summary>A view of one explicit time column of an immutable map.
+    /// No frequency centres, interpolation, FFT or STFT are inferred.</summary>
+    public sealed class NativeHeatmapColumn
+    {
+        public NativeHeatmap Map { get; private set; }
+        public int Column { get; private set; }
+        public int Count { get { return Map.Rows; } }
+        public int GapCount { get; private set; }
+        public int FiniteCount { get { return Count - GapCount; } }
+        public double TimeStart { get { return Map.TimeEdge(Column); } }
+        public double TimeEnd { get { return Map.TimeEdge(Column + 1); } }
+        public double FrequencyEdge(int index) { return Map.FrequencyEdge(index); }
+        public double LevelAt(int row) { return Map.LevelAt(row, Column); }
+        public NativeHeatmapColumn(NativeHeatmap map, int column)
+        {
+            if (map == null) throw new ArgumentNullException("map");
+            if (column < 0 || column >= map.Columns) throw new ArgumentOutOfRangeException("column");
+            int missing = 0;
+            for (int row = 0; row < map.Rows; row++) if (double.IsNaN(map.LevelAt(row, column))) missing++;
+            Map = map; Column = column; GapCount = missing;
+        }
+    }
+
     /// <summary>Caller supplies every time/frequency edge and cell value.
     /// NaN is a missing cell, not a low level. No STFT, interpolation, live
     /// acquisition or frequency calibration is performed here.</summary>
