@@ -5,6 +5,9 @@ namespace Enf.OcsFFT.Charting.Native
 {
     public enum NativeProtocolSource { Encoder = 1, Decoder = 2 }
     public enum NativeProtocolShape { Frame, Bit, Marker, Cycle }
+    /// <summary>Display filters only; never alter the underlying guide metadata.</summary>
+    [Flags]
+    public enum NativeProtocolDetails { None = 0, Bands = 1, Bits = 2, Markers = 4, All = Bands | Bits | Markers }
 
     /// <summary>All coordinates, categories and text are supplied by the
     /// caller. Bit boundaries are never inferred from a containing frame.</summary>

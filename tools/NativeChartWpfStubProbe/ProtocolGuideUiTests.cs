@@ -95,5 +95,81 @@ internal static partial class Program
         Check(chart.ProtocolGuideCount == 0 && chart.ProtocolMask == 0 && !filter.IsEnabled
             && ProtocolFills(ctx, 0x1B, 0x43) == 0 && ProtocolFills(ctx, 0x42, 0x2D) == 0,
             "switching document clears guides, filter and stale protocol drawing");
+        load.FakeClick(); ctx = Render(chart);
+        var bands = FindButton(all, "Protocol bands: ON"); var bits = FindButton(all, "Protocol bits: ON");
+        var markers = FindButton(all, "Protocol markers: ON");
+        Check(bands != null && bits != null && markers != null && bands.IsEnabled && bits.IsEnabled && markers.IsEnabled,
+            "frame/cycle bands, explicit bit cells and markers have independent display controls");
+        if (bands == null || bits == null || markers == null) return;
+        int traceLines = ctx.AmberLines, suppressed = chart.ProtocolSuppressed;
+        bits.FakeClick(); ctx = Render(chart);
+        Check(bits.Content.ToString() == "Protocol bits: OFF" && ProtocolFills(ctx, 0x1B, 0x43) == 1
+            && ProtocolFills(ctx, 0x42, 0x2D) == 1 && ProtocolLines(ctx, 0xF8, 0xD2).Count == 2
+            && ctx.Texts.Contains("ENC G1 0x5") && !ctx.Texts.Contains("G1 b0=1")
+            && chart.ProtocolSuppressed == suppressed && chart.VisibleMask == 3 && ctx.AmberLines == traceLines,
+            "bits off hides only explicit bit cells and their edges, retaining bands, markers, trace and suppression count");
+        bands.FakeClick(); ctx = Render(chart);
+        Check(ProtocolFills(ctx, 0x1B, 0x43) == 0 && ProtocolFills(ctx, 0x42, 0x2D) == 0
+            && ProtocolLines(ctx, 0xF8, 0xD2).Count == 2 && ctx.AmberLines == traceLines,
+            "bands off leaves markers and the digital trace visible");
+        markers.FakeClick(); ctx = Render(chart);
+        Check(markers.Content.ToString() == "Protocol markers: OFF" && ProtocolLines(ctx, 0xF8, 0xD2).Count == 0
+            && ProtocolFills(ctx, 0x1B, 0x43) == 0 && ProtocolFills(ctx, 0x42, 0x2D) == 0 && ctx.AmberLines == traceLines,
+            "all three details off hide metadata without hiding or changing the trace");
+        bits.FakeClick(); ctx = Render(chart);
+        Check(bits.Content.ToString() == "Protocol bits: ON" && ProtocolFills(ctx, 0x1B, 0x43) == 3
+            && ProtocolFills(ctx, 0x42, 0x2D) == 3 && ctx.Texts.Contains("G1 b0=1")
+            && !ctx.Texts.Contains("ENC G1 0x5") && !ctx.Texts.Contains("ENC unknown")
+            && chart.ProtocolSuppressed == suppressed, "bits alone still use known source timestamps and suppress gaps");
+        filter.FakeClick(); ctx = Render(chart);
+        Check(chart.ProtocolMask == 1 && ProtocolFills(ctx, 0x1B, 0x43) == 3 && ProtocolFills(ctx, 0x42, 0x2D) == 0,
+            "detail and encoder/decoder source filters are independent");
+        load.FakeClick(); ctx = Render(chart);
+        Check(chart.ProtocolMask == 3 && bands.Content.ToString() == "Protocol bands: ON"
+            && bits.Content.ToString() == "Protocol bits: ON" && markers.Content.ToString() == "Protocol markers: ON"
+            && ProtocolFills(ctx, 0x1B, 0x43) == 4 && ProtocolLines(ctx, 0xF8, 0xD2).Count == 2,
+            "new explicit guide snapshot resets independent controls to visible");
+        var uart = FindButton(all, "UART ENC TEST"); if (uart != null) uart.FakeClick(); ctx = Render(chart);
+        bands.FakeClick(); ctx = Render(chart);
+        Check(uart != null && chart.ProtocolGuideCount == 23 && !ctx.Texts.Contains("CMD G1")
+            && !ctx.Texts.Contains("B0 0x45 'E'") && ProtocolFills(ctx, 0x1B, 0x43) == 20,
+            "band filter hides UART command and byte cycles while retaining 20 explicit bit cells");
+        var parity = FindButton(all, "UART DEC parity ERR"); if (parity != null) parity.FakeClick();
+        ctx = Render(chart); bool hadMarker = ctx.Texts.Contains("PARITY ERR"); markers.FakeClick(); ctx = Render(chart);
+        Check(parity != null && hadMarker && !ctx.Texts.Contains("PARITY ERR") && chart.ProtocolGuideCount == 50
+            && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)
+                && ((TextBlock)e).Text.Contains("parity error")),
+            "hiding a parity marker does not hide the original decoder error summary");
+        bool combinations = true;
+        for (int mask = 0; mask < 8; mask++)
+        {
+            load.FakeClick();
+            if ((mask & 1) == 0) chart.ToggleProtocolDetail(NativeProtocolDetails.Bands);
+            if ((mask & 2) == 0) chart.ToggleProtocolDetail(NativeProtocolDetails.Bits);
+            if ((mask & 4) == 0) chart.ToggleProtocolDetail(NativeProtocolDetails.Markers);
+            int[] sources = { 3, 1, 2, 0 };
+            foreach (int source in sources)
+            {
+                ctx = Render(chart);
+                int perSource = ((mask & 1) != 0 ? 1 : 0) + ((mask & 2) != 0 ? 3 : 0);
+                int expectedMarks = ((mask & 4) != 0 ? ((source & 1) != 0 ? 1 : 0) + ((source & 2) != 0 ? 1 : 0) : 0);
+                combinations &= chart.ProtocolMask == source && (int)chart.ProtocolDetails == mask
+                    && ProtocolFills(ctx, 0x1B, 0x43) == ((source & 1) != 0 ? perSource : 0)
+                    && ProtocolFills(ctx, 0x42, 0x2D) == ((source & 2) != 0 ? perSource : 0)
+                    && ProtocolLines(ctx, 0xF8, 0xD2).Count == expectedMarks && chart.ProtocolSuppressed == 2
+                    && ctx.AmberLines == traceLines && !ctx.Texts.Contains("ENC unknown") && !ctx.Texts.Contains("DEC unknown")
+                    && ctx.ClipDepth == 0 && !ctx.NonFinitePoint;
+                chart.CycleProtocolGuides();
+            }
+        }
+        Check(combinations, "all 32 detail/source filter combinations preserve explicit suppression and the original digital trace");
+        NativeProtocolDetails beforeInvalid = chart.ProtocolDetails; bool invalidDetail = false;
+        try { chart.ToggleProtocolDetail((NativeProtocolDetails)3); } catch (ArgumentOutOfRangeException) { invalidDetail = true; }
+        Check(invalidDetail && chart.ProtocolDetails == beforeInvalid, "invalid combined detail toggle is refused atomically");
+        analog.FakeClick();
+        Check(!bands.IsEnabled && !bits.IsEnabled && !markers.IsEnabled && chart.ProtocolGuideCount == 0
+            && chart.ProtocolDetails == NativeProtocolDetails.None,
+            "switching away disables all protocol-detail controls");
+
     }
 }

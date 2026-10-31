@@ -169,6 +169,13 @@ def check(overlay=None, bom_overlay=None):
     want('public const int MaxGuides = 128;' in protocol and 'guides.Clone()' in protocol
          and '!trace.BreakBefore(left + 1)' in protocol and 'Membership is never inferred from overlapping time ranges.' in protocol,
          'protocol guide snapshots must be bounded, copied and seam-aware')
+    protocol_surface = read(BASE + 'src/OcsFFT.Charting.Native/NativeChartSurface.cs')
+    want('_protocolBands.Click += delegate { _chart.ToggleProtocolDetail(NativeProtocolDetails.Bands); };' in lab
+         and '_protocolBits.Click += delegate { _chart.ToggleProtocolDetail(NativeProtocolDetails.Bits); };' in lab
+         and '_protocolMarkers.Click += delegate { _chart.ToggleProtocolDetail(NativeProtocolDetails.Markers); };' in lab
+         and 'if ((_protocolDetails & detail) == 0) continue;' in protocol_surface
+         and 'if (!_protocolGuides.KnownAt(i) || (_protocolMask & (int)item.Source) == 0) continue;' in protocol_surface,
+         'protocol detail controls must remain independent and gap-aware')
     want('heatCalc.Click += delegate { NativeHeatmap map = ChartLabAnalysis.CalculatedStftFixture(false);' in lab
          and 'heatGap.Click += delegate { NativeHeatmap map = ChartLabAnalysis.CalculatedStftFixture(true);' in lab
          and 'Bin-centred bands clipped at Nyquist differ from product floor-cell ownership' in lab,

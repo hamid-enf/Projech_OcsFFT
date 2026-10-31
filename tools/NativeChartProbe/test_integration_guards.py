@@ -14,6 +14,11 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (APP + 'Views/NativeChartLabWindow.cs', '_protocolBands.Click += delegate { _chart.ToggleProtocolDetail(NativeProtocolDetails.Bands); };', '', 'protocol detail controls must remain independent'),
+    (APP + 'Views/NativeChartLabWindow.cs', '_protocolBits.Click += delegate { _chart.ToggleProtocolDetail(NativeProtocolDetails.Bits); };', '', 'protocol detail controls must remain independent'),
+    (APP + 'Views/NativeChartLabWindow.cs', '_protocolMarkers.Click += delegate { _chart.ToggleProtocolDetail(NativeProtocolDetails.Markers); };', '', 'protocol detail controls must remain independent'),
+    (NATIVE + 'NativeChartSurface.cs', 'if ((_protocolDetails & detail) == 0) continue;', '', 'protocol detail controls must remain independent'),
+    (NATIVE + 'NativeChartSurface.cs', 'if (!_protocolGuides.KnownAt(i) || (_protocolMask & (int)item.Source) == 0) continue;', '', 'protocol detail controls must remain independent'),
     (APP + 'Views/NativeChartLabWindow.cs', 'applyRange.Click += delegate', 'applyRange.Click += other', 'heat display options must stay bounded'),
     (APP + 'Views/NativeChartLabWindow.cs', 'slice.TrySetLevelRange(heatmap.Floor, heatmap.Ceiling);', '', 'heat display options must stay bounded'),
     (APP + 'Views/NativeChartLabWindow.cs', 'not product-exact palettes', 'product-exact palettes', 'heat display options must stay bounded'),

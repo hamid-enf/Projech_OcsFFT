@@ -53,6 +53,7 @@ namespace Enf.OcsFFT.Charting.Native
         private bool _spectrumBarsEnabled;
         private NativeProtocolGuides _protocolGuides;
         private int _protocolMask = 3;
+        private NativeProtocolDetails _protocolDetails = NativeProtocolDetails.All;
         private NativeSpectrumBars _spectrumBars;
         private double _spectrumBarsMin, _spectrumBarsMax;
         private NativeAxisTicks _cachedYTicks;
@@ -182,6 +183,7 @@ namespace Enf.OcsFFT.Charting.Native
         public int ProtocolGuideCount { get { return _protocolGuides == null ? 0 : _protocolGuides.Count; } }
         public int ProtocolSuppressed { get { return _protocolGuides == null ? 0 : _protocolGuides.Suppressed; } }
         public int ProtocolMask { get { return _protocolGuides == null ? 0 : _protocolMask; } }
+        public NativeProtocolDetails ProtocolDetails { get { return _protocolGuides == null ? NativeProtocolDetails.None : _protocolDetails; } }
         public bool SpectrumBarsEnabled { get { return IsSpectrum && _spectrumBarsEnabled; } }
         public int SpectrumBarCount
         {
@@ -453,7 +455,7 @@ namespace Enf.OcsFFT.Charting.Native
         {
             CancelGesture();
             _spectrum = false; _spectrumBarsEnabled = false; _spectrumBars = null; _cachedYGutterDpi = double.NaN;
-            _protocolGuides = null; _protocolMask = 3;
+            _protocolGuides = null; _protocolMask = 3; _protocolDetails = NativeProtocolDetails.All;
             bool hadPointer = _hasPointer;
             _hasPointer = false; // a new record can change the plot's label gutter
             _selectedXyIndex = -1; // selections never cross snapshots
@@ -707,7 +709,7 @@ namespace Enf.OcsFFT.Charting.Native
             if (guides == null) throw new ArgumentNullException("guides");
             if (!IsDigital || !ReferenceEquals(guides.Document, _document))
                 throw new ArgumentException("Guides must belong to the current digital document.", "guides");
-            CancelGesture(); _protocolGuides = guides; _protocolMask = 3;
+            CancelGesture(); _protocolGuides = guides; _protocolMask = 3; _protocolDetails = NativeProtocolDetails.All;
             InvalidateVisual(); NotifyViewportChanged();
         }
         public void CycleProtocolGuides()
@@ -715,6 +717,17 @@ namespace Enf.OcsFFT.Charting.Native
             if (_protocolGuides == null) return;
             _protocolMask = _protocolMask == 3 ? 1 : (_protocolMask == 1 ? 2 : (_protocolMask == 2 ? 0 : 3));
             InvalidateVisual(); NotifyViewportChanged();
+        }
+
+        /// <summary>Show/hide one explicit kind of guide, independent of
+        /// source filtering. Bits, bands and markers remain unchanged in the
+        /// immutable snapshot; hidden or unknown boundaries are never invented.</summary>
+        public void ToggleProtocolDetail(NativeProtocolDetails detail)
+        {
+            if (detail != NativeProtocolDetails.Bands && detail != NativeProtocolDetails.Bits && detail != NativeProtocolDetails.Markers)
+                throw new ArgumentOutOfRangeException("detail");
+            if (_protocolGuides == null) return;
+            _protocolDetails ^= detail; InvalidateVisual(); NotifyViewportChanged();
         }
 
         /// <summary>Show/hide unmasked original points from the latest
@@ -1216,6 +1229,9 @@ namespace Enf.OcsFFT.Charting.Native
             {
                 NativeProtocolGuide item = _protocolGuides.At(i);
                 if (!_protocolGuides.KnownAt(i) || (_protocolMask & (int)item.Source) == 0) continue;
+                NativeProtocolDetails detail = item.Shape == NativeProtocolShape.Marker ? NativeProtocolDetails.Markers
+                    : item.Shape == NativeProtocolShape.Bit ? NativeProtocolDetails.Bits : NativeProtocolDetails.Bands;
+                if ((_protocolDetails & detail) == 0) continue;
                 int row = -1;
                 for (int r = 0; r < _geometry.Count; r++)
                     if (_geometry.LayerAt(r).SeriesIndex == item.Lane) { row = r; break; }

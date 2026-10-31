@@ -43,6 +43,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly Button _analogMode;
         private readonly Button _spectrumBars;
         private readonly Button _protocolFilter;
+        private readonly Button _protocolBands, _protocolBits, _protocolMarkers;
         private readonly Button _palette;
         private readonly Button _grid;
         private readonly Button _border;
@@ -217,6 +218,15 @@ namespace Enf.OcsFFT.App.Views
             _protocolFilter.ToolTip = "Cycle explicit synthetic guides: ALL, encoder, decoder, OFF. Gap-crossing guides are suppressed.";
             _protocolFilter.Click += delegate { _chart.CycleProtocolGuides(); };
             navigation.Children.Add(_protocolFilter);
+            _protocolBands = Button("Protocol bands: unavailable"); _protocolBits = Button("Protocol bits: unavailable");
+            _protocolMarkers = Button("Protocol markers: unavailable");
+            _protocolBands.ToolTip = "Show/hide explicit frame and cycle bands; source data is unchanged.";
+            _protocolBits.ToolTip = "Show/hide explicit bit cells and their supplied boundaries; no bit times are inferred.";
+            _protocolMarkers.ToolTip = "Show/hide explicit markers; decoder summaries are unchanged.";
+            _protocolBands.Click += delegate { _chart.ToggleProtocolDetail(NativeProtocolDetails.Bands); };
+            _protocolBits.Click += delegate { _chart.ToggleProtocolDetail(NativeProtocolDetails.Bits); };
+            _protocolMarkers.Click += delegate { _chart.ToggleProtocolDetail(NativeProtocolDetails.Markers); };
+            navigation.Children.Add(_protocolBands); navigation.Children.Add(_protocolBits); navigation.Children.Add(_protocolMarkers);
             _groupFirst = Button("First group");
             _groupSecond = Button("Second group");
             _groupAll = Button("All series");
@@ -948,6 +958,11 @@ namespace Enf.OcsFFT.App.Views
             _protocolFilter.IsEnabled = _chart.ProtocolGuideCount > 0;
             _protocolFilter.Content = "Protocol: " + (_chart.ProtocolGuideCount == 0 ? "unavailable"
                 : (_chart.ProtocolMask == 3 ? "ALL" : (_chart.ProtocolMask == 1 ? "ENC" : (_chart.ProtocolMask == 2 ? "DEC" : "OFF"))));
+            bool hasGuides = _chart.ProtocolGuideCount > 0;
+            _protocolBands.IsEnabled = _protocolBits.IsEnabled = _protocolMarkers.IsEnabled = hasGuides;
+            _protocolBands.Content = "Protocol bands: " + (!hasGuides ? "unavailable" : ((_chart.ProtocolDetails & NativeProtocolDetails.Bands) != 0 ? "ON" : "OFF"));
+            _protocolBits.Content = "Protocol bits: " + (!hasGuides ? "unavailable" : ((_chart.ProtocolDetails & NativeProtocolDetails.Bits) != 0 ? "ON" : "OFF"));
+            _protocolMarkers.Content = "Protocol markers: " + (!hasGuides ? "unavailable" : ((_chart.ProtocolDetails & NativeProtocolDetails.Markers) != 0 ? "ON" : "OFF"));
             _analogMode.Content = "Analog: " + (_chart.AnalogRenderMode == NativeAnalogRenderMode.Line ? "LINE"
                 : (_chart.AnalogRenderMode == NativeAnalogRenderMode.Points ? "POINTS" : "LINE + POINTS"));
             _palette.Content = "Palette: " + _chart.PaletteName;
