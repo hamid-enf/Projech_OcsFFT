@@ -14,6 +14,11 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (APP + 'Views/NativeChartLabWindow.cs', 'fftHann.Click += delegate { LoadCalculatedSpectrum(WindowKind.Hann); };', '', 'computed FFT fixture'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'fftRect.Click += delegate { LoadCalculatedSpectrum(WindowKind.Rect); };', '', 'computed FFT fixture'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'product analyzer from a synthetic waveform', 'board input', 'computed FFT fixture'),
+    (APP + 'Views/ChartLabAnalysis.cs', 'result.NonFiniteSamples != 0 || !NativeTrace.IsFinite(value)', 'false', 'computed FFT must use actual synthetic analysis'),
+    (APP + 'Views/ChartLabAnalysis.cs', 'SpectrumAnalyzer.Analyze(SpectrumFixture(), SpectrumSampleRate, window, 1)', 'null', 'computed FFT must use actual synthetic analysis'),
     (APP + 'OcsFFT.App.csproj', '<ProjectReference Include="..\\OcsFFT.Charting.Native\\OcsFFT.Charting.Native.csproj" />', '', 'native lab project'),
     (APP + 'OcsFFT.App.csproj', '<ProjectReference Include="..\\OcsFFT.Charting\\OcsFFT.Charting.csproj" />', '', 'SciChart project reference'),
     (NATIVE + 'OcsFFT.Charting.Native.csproj', '</Project>', '<ItemGroup><Reference Include="SciChart.Core" /></ItemGroup></Project>', 'external chart packages'),
@@ -267,6 +272,7 @@ def main():
         (NATIVE + 'NativeHeatmap.cs', 'middle'),
         (APP + 'Views/NativeChartLabWindow.cs', 'missing'),
         (APP + 'Views/ChartLabSamples.cs', 'missing'),
+        (APP + 'Views/ChartLabAnalysis.cs', 'missing'),
     ]
     bom = b'\xef\xbb\xbf'
     for path, kind in bom_cases:

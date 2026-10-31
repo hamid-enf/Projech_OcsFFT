@@ -35,7 +35,7 @@ def check(overlay=None, bom_overlay=None):
         want(has_single_utf8_bom(data), path + ' must start with exactly one UTF-8 BOM')
 
     for path in [BASE + 'src/OcsFFT.App/Views/NativeChartLabWindow.cs',
-                 BASE + 'src/OcsFFT.App/Views/ChartLabSamples.cs', BASE + 'src/OcsFFT.Core/BuildInfo.cs']:
+                 BASE + 'src/OcsFFT.App/Views/ChartLabSamples.cs', BASE + 'src/OcsFFT.App/Views/ChartLabAnalysis.cs', BASE + 'src/OcsFFT.Core/BuildInfo.cs']:
         check_source_bom(path)
 
     project_path = BASE + 'src/OcsFFT.Charting.Native/OcsFFT.Charting.Native.csproj'
@@ -110,6 +110,17 @@ def check(overlay=None, bom_overlay=None):
          and '_chart.SetSpectrum(trace, -120.0, 0.0);' in lab
          and 'synthetic frequency bins, not FFT output' in lab and 'not an FFT, instrument input, or measurement' in lab,
          'spectrum demo must be wired and explicitly synthetic')
+    analysis = read(BASE + 'src/OcsFFT.App/Views/ChartLabAnalysis.cs')
+    want('fftHann.Click += delegate { LoadCalculatedSpectrum(WindowKind.Hann); };' in lab
+         and 'fftRect.Click += delegate { LoadCalculatedSpectrum(WindowKind.Rect); };' in lab
+         and 'product analyzer from a synthetic waveform' in lab and 'not board data' in lab,
+         'computed FFT fixture must expose both windows and synthetic provenance')
+    want('SpectrumAnalyzer.Analyze(SpectrumFixture(), SpectrumSampleRate, window, 1)' in analysis
+         and 'result.NonFiniteSamples != 0 || !NativeTrace.IsFinite(value)' in analysis
+         and 'hz[k] != k * result.BinWidthHz' in analysis,
+         'computed FFT must use actual synthetic analysis, preserve frequency bins and mask invalid data')
+    want(not re.search(r'\b(BoardSession|ScopeTapHub|EnfDevice|CaptureFile|DllImport)\b', analysis),
+         'computed fixtures must remain disconnected from hardware/acquisition')
     want('_spectrumBars.Click += delegate { _chart.ToggleSpectrumBars(); };' in lab
          and 'conservatively masked gap buckets (display only; no peak hold)' in lab,
          'spectrum bars must be display-only and disclose masked gaps')

@@ -8,6 +8,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using Enf.OcsFFT.Charting.Native;
 using Enf.OcsFFT.Core;
+using Enf.OcsFFT.Core.Fft;
 
 namespace Enf.OcsFFT.App.Views
 {
@@ -117,6 +118,8 @@ namespace Enf.OcsFFT.App.Views
             var analog = Button("Analog clean");
             var analogGap = Button("Analog gap + peak");
             var spectrum = Button("Spectrum TEST");
+            var fftHann = Button("FFT Hann TEST");
+            var fftRect = Button("FFT Rect TEST");
             var protocol = Button("Protocol TEST");
             var digital = Button("Digital clean");
             var digitalGap = Button("Digital + gaps");
@@ -133,6 +136,8 @@ namespace Enf.OcsFFT.App.Views
             analog.Click += delegate { LoadAnalog(false); };
             analogGap.Click += delegate { LoadAnalog(true); };
             spectrum.Click += delegate { LoadSpectrum(); };
+            fftHann.Click += delegate { LoadCalculatedSpectrum(WindowKind.Hann); };
+            fftRect.Click += delegate { LoadCalculatedSpectrum(WindowKind.Rect); };
             protocol.Click += delegate { LoadProtocol(); };
             digital.Click += delegate { LoadDigital(false); };
             digitalGap.Click += delegate { LoadDigital(true); };
@@ -152,6 +157,8 @@ namespace Enf.OcsFFT.App.Views
             datasets.Children.Add(analog);
             datasets.Children.Add(analogGap);
             datasets.Children.Add(spectrum);
+            datasets.Children.Add(fftHann);
+            datasets.Children.Add(fftRect);
             datasets.Children.Add(protocol);
             datasets.Children.Add(digital);
             datasets.Children.Add(digitalGap);
@@ -499,6 +506,18 @@ namespace Enf.OcsFFT.App.Views
             _sampleCount = trace.Count;
             SetLegend("● SPEC", Solid(0x57, 0xD5, 0xEC), "", null,
                 "Hz / dB are demonstration coordinates only; not an FFT, instrument input, or measurement.");
+            ConfigureGroups(false, false);
+            _chart.SetSpectrum(trace, -120.0, 0.0);
+        }
+
+        private void LoadCalculatedSpectrum(WindowKind window)
+        {
+            NativeTrace trace = ChartLabAnalysis.CalculatedSpectrumFixture(window);
+            _sampleName = "FFT CALC TEST: synthetic two-tone input · product analyzer · " + window
+                + " · 1024 samples at 48 kS/s · not board data";
+            _sampleCount = trace.Count;
+            SetLegend("● FFT", Solid(0x57, 0xD5, 0xEC), "", null,
+                "Computed by the product analyzer from a synthetic waveform. Not acquisition or calibrated measurement.");
             ConfigureGroups(false, false);
             _chart.SetSpectrum(trace, -120.0, 0.0);
         }

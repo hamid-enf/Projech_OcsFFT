@@ -416,6 +416,7 @@ internal static partial class Program
         EditorTransformUiTests();
         EditorBaselineUiTests();
         FrequencyUiTests();
+        ComputedSpectrumUiTests();
         MeshUiTests();
         MeshGestureUiTests();
         SpectrumBarUiTests();

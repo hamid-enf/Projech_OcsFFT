@@ -12,6 +12,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 NATIVE = ROOT / 'OcsFFT_Solution/src/OcsFFT.Charting.Native'
 APP = ROOT / 'OcsFFT_Solution/src/OcsFFT.App/Views'
+CORE = ROOT / 'OcsFFT_Solution/src/OcsFFT.Core'
+CORE_FFT = [CORE / 'NumericGuard.cs'] + [CORE / 'Fft' / name for name in
+    ['FftEngine.cs', 'WindowFunctions.cs', 'PeakInterpolation.cs', 'SpectrumPreprocess.cs',
+     'SpectrumAnalyzer.cs', 'StftAnalyzer.cs', 'StftStreamer.cs']]
 REFERENCES = ['mscorlib', 'System', 'System.Core', 'System.Xaml', 'WindowsBase',
               'PresentationCore', 'PresentationFramework']
 
@@ -32,24 +36,26 @@ def main():
     if missing:
         ap.error('Missing reference assemblies: ' + ', '.join(missing))
     out.mkdir(parents=True, exist_ok=True)
+    core = out / 'CoreAnalysisWpfProbe.dll'
     native = out / 'NativeChartWpfProbe.dll'
     window = out / 'NativeChartLabWpfProbe.dll'
-    for path in (native, window):
+    for path in (core, native, window):
         if path.exists():
             path.unlink()
     base = [args.dotnet, args.csc, '-nologo', '-noconfig', '-nostdlib+',
             '-langversion:7.3', '-target:library', '-warnaserror+']
     refargs = ['-r:' + str(path) for path in paths]
     commands = [
+        base + refargs + ['-out:' + str(core)] + list(map(str, CORE_FFT)),
         base + refargs + ['-out:' + str(native)] + [str(NATIVE / name) for name in
             ['NativeTrace.cs', 'NativeViewport.cs', 'NativeGestureMath.cs', 'NativeDigitalEdges.cs', 'NativeProjection.cs', 'NativeChartDocument.cs',
              'NativeDocumentProjection.cs', 'NativeAxisTicks.cs', 'NativeTimeTicks.cs', 'NativeFrequencyTicks.cs', 'NativeSpectrumBars.cs', 'NativeHeatmap.cs', 'NativeProtocolGuides.cs', 'NativeMesh3D.cs', 'NativeAnnotations.cs', 'NativePoints.cs', 'NativeXy.cs', 'NativePersistence.cs', 'NativeEditor.cs', 'NativeDenseAnalog.cs', 'NativeDenseProjection.cs',
              'NativeChartSurface.cs', 'NativeMeshSurface.cs', 'NativeHeatmapSurface.cs', 'NativeHeatmapSliceSurface.cs']],
-        base + refargs + ['-r:' + str(native), '-out:' + str(window),
-            str(APP / 'ChartLabSamples.cs'), str(APP / 'NativeChartLabWindow.cs'),
+        base + refargs + ['-r:' + str(native), '-r:' + str(core), '-out:' + str(window),
+            str(APP / 'ChartLabSamples.cs'), str(APP / 'ChartLabAnalysis.cs'), str(APP / 'NativeChartLabWindow.cs'),
             str(ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs')],
     ]
-    for command, result in zip(commands, (native, window)):
+    for command, result in zip(commands, (core, native, window)):
         print('Type-check:', result.name, flush=True)
         subprocess.run(command, check=True, cwd=str(ROOT))
         if not result.is_file():

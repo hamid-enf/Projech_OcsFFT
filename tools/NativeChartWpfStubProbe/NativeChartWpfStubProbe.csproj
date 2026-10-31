@@ -10,6 +10,15 @@
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/*.cs" Link="Native/%(Filename)%(Extension)" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs" Link="BuildInfo.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/ChartLabSamples.cs" Link="ChartLabSamples.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/ChartLabAnalysis.cs" Link="ChartLabAnalysis.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/NumericGuard.cs" Link="Core/NumericGuard.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Fft/FftEngine.cs" Link="Core/FftEngine.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Fft/WindowFunctions.cs" Link="Core/WindowFunctions.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Fft/PeakInterpolation.cs" Link="Core/PeakInterpolation.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Fft/SpectrumPreprocess.cs" Link="Core/SpectrumPreprocess.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Fft/SpectrumAnalyzer.cs" Link="Core/SpectrumAnalyzer.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Fft/StftAnalyzer.cs" Link="Core/StftAnalyzer.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Core/Fft/StftStreamer.cs" Link="Core/StftStreamer.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/NativeChartLabWindow.cs" Link="NativeChartLabWindow.cs" />
   </ItemGroup>
 </Project>
