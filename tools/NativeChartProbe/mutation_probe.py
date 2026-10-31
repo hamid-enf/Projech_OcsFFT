@@ -18,10 +18,36 @@ PURE = ROOT / 'tools/NativeChartProbe/Program.cs'
 STUB = ROOT / 'tools/NativeChartWpfStubProbe'
 MODEL = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'NativeGestureMath.cs', NATIVE / 'NativeDigitalEdges.cs', NATIVE / 'NativeProjection.cs',
          NATIVE / 'NativeChartDocument.cs', NATIVE / 'NativeDocumentProjection.cs', NATIVE / 'NativeAxisTicks.cs',
-         NATIVE / 'NativeTimeTicks.cs', NATIVE / 'NativeAnnotations.cs', NATIVE / 'NativePoints.cs', NATIVE / 'NativeXy.cs', NATIVE / 'NativePersistence.cs',
+         NATIVE / 'NativeTimeTicks.cs', NATIVE / 'NativeAnnotations.cs', NATIVE / 'NativePoints.cs', NATIVE / 'NativeXy.cs', NATIVE / 'NativePersistence.cs', NATIVE / 'NativeEditor.cs',
          NATIVE / 'NativeDenseAnalog.cs', NATIVE / 'NativeDenseProjection.cs']
 COMMON = MODEL + [APP / 'ChartLabSamples.cs']
 CASES = [
+    ('editor 347 digital table accepted', False, NATIVE / 'NativeEditor.cs',
+     'trace.Mode != NativeTraceMode.Analog', 'trace.Mode != NativeTraceMode.Analog && trace.Count == 1'),
+    ('editor 347 out-of-range value accepted', False, NATIVE / 'NativeEditor.cs',
+     'y < MinValue || y > MaxValue', 'y < -2.0 || y > 2.0'),
+    ('editor 347 lower tie lost', False, NATIVE / 'NativeEditor.cs',
+     'time - _trace.XAt(nearest - 1) <= _trace.XAt(nearest) - time',
+     'time - _trace.XAt(nearest - 1) < _trace.XAt(nearest) - time'),
+    ('editor 347 gap accepted', False, NATIVE / 'NativeEditor.cs',
+     ' || !NativeTrace.IsFinite(_trace.YAt(nearest))', ''),
+    ('editor 347 radius ignored', False, NATIVE / 'NativeEditor.cs',
+     'Math.Abs(_trace.XAt(nearest) - time) > radius || ', ''),
+    ('editor 347 outside table accepted', False, NATIVE / 'NativeEditor.cs',
+     '|| time < _trace.XAt(0) || time > _trace.XAt(_trace.Count - 1)', ''),
+    ('editor 347 sample click disconnected', True, NATIVE / 'NativeChartSurface.cs',
+     'else if (selectEditor) SelectEditorSample(pos);', 'else if (selectEditor) InvalidateVisual();'),
+    ('editor 347 marker value wrong', True, NATIVE / 'NativeChartSurface.cs',
+     'plot.Bottom - (value - _view.YMin) / _view.YSpan * plot.Height), 5.0, 5.0);',
+     'plot.Bottom - (0.0 - _view.YMin) / _view.YSpan * plot.Height), 5.0, 5.0);'),
+    ('editor 347 selection survives reopen', True, NATIVE / 'NativeChartSurface.cs',
+     '_editor = null; _selectedEditorIndex = -1;', '_editor = null;'),
+    ('editor 347 hidden table selectable', True, NATIVE / 'NativeChartSurface.cs',
+     'int next = _editor != null && (_visibleMask & 1) != 0 && !plot.IsEmpty && plot.Contains(pos)',
+     'int next = _editor != null && !plot.IsEmpty && plot.Contains(pos)'),
+    ('editor 347 callback sees partial table', True, NATIVE / 'NativeChartSurface.cs',
+     '_document = document;\n            _editor = editor;\n            _dense = null;',
+     '_document = document;\n            _editor = null;\n            _dense = null;'),
     ('break marker ignored', False, NATIVE / 'NativeProjection.cs', 'trace.BreakBefore(i) || ', ''),
     ('nonfinite values not gaps', False, NATIVE / 'NativeProjection.cs',
      ' || !NativeTrace.IsFinite(y0) || !NativeTrace.IsFinite(y1)', ''),
@@ -75,11 +101,11 @@ CASES = [
      'protected override void OnLostMouseCapture(MouseEventArgs e)\n        {\n            _pressPending = false;',
      'protected override void OnLostMouseCapture(MouseEventArgs e)\n        {\n            _pressPending = true;'),
     ('left click unexpectedly zooms', True, NATIVE / 'NativeChartSurface.cs',
-     'CancelGesture();\n            if (select) SelectXySample(pos);\n            else if (selectPersistence) SelectPersistenceCell(pos);\n            e.Handled = true;\n        }\n\n        protected override void OnMouseLeftButtonUp',
-     'CancelGesture();\n            if (select) SelectXySample(pos);\n            else if (selectPersistence) SelectPersistenceCell(pos);\n            if (!zoom) ZoomAt(0.5, 0.5);\n            e.Handled = true;\n        }\n\n        protected override void OnMouseLeftButtonUp'),
+     'CancelGesture();\n            if (select) SelectXySample(pos);\n            else if (selectPersistence) SelectPersistenceCell(pos);\n            else if (selectEditor) SelectEditorSample(pos);\n            e.Handled = true;\n        }\n\n        protected override void OnMouseLeftButtonUp',
+     'CancelGesture();\n            if (select) SelectXySample(pos);\n            else if (selectPersistence) SelectPersistenceCell(pos);\n            else if (selectEditor) SelectEditorSample(pos);\n            if (!zoom) ZoomAt(0.5, 0.5);\n            e.Handled = true;\n        }\n\n        protected override void OnMouseLeftButtonUp'),
     ('right click unexpectedly zooms', True, NATIVE / 'NativeChartSurface.cs',
-     'CancelGesture();\n            if (select) SelectXySample(pos);\n            else if (selectPersistence) SelectPersistenceCell(pos);\n            e.Handled = true;\n        }\n\n        protected override void OnMouseLeftButtonUp',
-     'CancelGesture();\n            if (select) SelectXySample(pos);\n            else if (selectPersistence) SelectPersistenceCell(pos);\n            if (zoom) ZoomAt(0.5, 2.0);\n            e.Handled = true;\n        }\n\n        protected override void OnMouseLeftButtonUp'),
+     'CancelGesture();\n            if (select) SelectXySample(pos);\n            else if (selectPersistence) SelectPersistenceCell(pos);\n            else if (selectEditor) SelectEditorSample(pos);\n            e.Handled = true;\n        }\n\n        protected override void OnMouseLeftButtonUp',
+     'CancelGesture();\n            if (select) SelectXySample(pos);\n            else if (selectPersistence) SelectPersistenceCell(pos);\n            else if (selectEditor) SelectEditorSample(pos);\n            if (zoom) ZoomAt(0.5, 2.0);\n            e.Handled = true;\n        }\n\n        protected override void OnMouseLeftButtonUp'),
     ('small jitter treated as drag', True, NATIVE / 'NativeChartSurface.cs',
      'private const double DragThreshold = 4.0;', 'private const double DragThreshold = 0.0;'),
     ('X pan direction reversed', True, NATIVE / 'NativeChartSurface.cs',
@@ -602,9 +628,9 @@ def main():
             if fake:
                 sources += [NATIVE / 'NativeChartSurface.cs', APP / 'NativeChartLabWindow.cs',
                             ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs',
-                            STUB / 'FakeWpf.cs', STUB / 'Program.cs', STUB / 'DenseUiTests.cs', STUB / 'GestureUiTests.cs', STUB / 'CursorUiTests.cs', STUB / 'DisplayUiTests.cs', STUB / 'XyUiTests.cs', STUB / 'XySelectionUiTests.cs', STUB / 'XyDensityUiTests.cs', STUB / 'XyTrailUiTests.cs', STUB / 'XyAspectUiTests.cs', STUB / 'PersistenceUiTests.cs', STUB / 'PersistencePlaybackUiTests.cs', STUB / 'PersistenceControlUiTests.cs', STUB / 'PersistenceSelectionUiTests.cs', STUB / 'PersistenceOverlayUiTests.cs']
+                            STUB / 'FakeWpf.cs', STUB / 'Program.cs', STUB / 'DenseUiTests.cs', STUB / 'GestureUiTests.cs', STUB / 'CursorUiTests.cs', STUB / 'DisplayUiTests.cs', STUB / 'XyUiTests.cs', STUB / 'XySelectionUiTests.cs', STUB / 'XyDensityUiTests.cs', STUB / 'XyTrailUiTests.cs', STUB / 'XyAspectUiTests.cs', STUB / 'PersistenceUiTests.cs', STUB / 'PersistencePlaybackUiTests.cs', STUB / 'PersistenceControlUiTests.cs', STUB / 'PersistenceSelectionUiTests.cs', STUB / 'PersistenceOverlayUiTests.cs', STUB / 'EditorUiTests.cs']
             else:
-                sources += [CORE, PURE, ROOT / 'tools/NativeChartProbe/DenseTests.cs', ROOT / 'tools/NativeChartProbe/GestureMathTests.cs', ROOT / 'tools/NativeChartProbe/DisplayFeatureTests.cs', ROOT / 'tools/NativeChartProbe/XyTests.cs', ROOT / 'tools/NativeChartProbe/XyHitTests.cs', ROOT / 'tools/NativeChartProbe/XyDensityTests.cs', ROOT / 'tools/NativeChartProbe/XyTrailTests.cs', ROOT / 'tools/NativeChartProbe/XyAspectTests.cs', ROOT / 'tools/NativeChartProbe/PersistenceTests.cs']
+                sources += [CORE, PURE, ROOT / 'tools/NativeChartProbe/DenseTests.cs', ROOT / 'tools/NativeChartProbe/GestureMathTests.cs', ROOT / 'tools/NativeChartProbe/DisplayFeatureTests.cs', ROOT / 'tools/NativeChartProbe/XyTests.cs', ROOT / 'tools/NativeChartProbe/XyHitTests.cs', ROOT / 'tools/NativeChartProbe/XyDensityTests.cs', ROOT / 'tools/NativeChartProbe/XyTrailTests.cs', ROOT / 'tools/NativeChartProbe/XyAspectTests.cs', ROOT / 'tools/NativeChartProbe/PersistenceTests.cs', ROOT / 'tools/NativeChartProbe/EditorTests.cs']
             sources = [mutant if f == target else f for f in sources]
             dll = temp / ('Mutant' + str(i) + '.dll')
             config = temp / ('Mutant' + str(i) + '.runtimeconfig.json')

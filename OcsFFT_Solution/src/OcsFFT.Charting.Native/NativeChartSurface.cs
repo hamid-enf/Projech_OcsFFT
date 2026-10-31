@@ -13,6 +13,8 @@ namespace Enf.OcsFFT.Charting.Native
     public sealed class NativeChartSurface : FrameworkElement
     {
         private NativeChartDocument _document;
+        private NativeEditorSnapshot _editor;
+        private int _selectedEditorIndex = -1;
         private NativePersistenceHistory _persistence;
         private NativePersistenceMap _persistenceMap;
         private NativePersistenceOverlay _persistenceOverlay;
@@ -117,6 +119,7 @@ namespace Enf.OcsFFT.Charting.Native
         public event EventHandler PointerChanged;
         public NativeViewport Viewport { get { return _view; } }
         private bool HasData { get { return _document != null || _dense != null || _xy != null || _persistence != null; } }
+        public bool IsEditor { get { return _editor != null; } }
         public bool IsPersistence { get { return _persistence != null; } }
         public int PersistenceFrameCount { get { return _persistence == null ? 0 : _persistence.Count; } }
         public long PersistenceEvicted { get { return _persistence == null ? 0 : _persistence.Evicted; } }
@@ -224,8 +227,23 @@ namespace Enf.OcsFFT.Charting.Native
             SetDocument(new NativeChartDocument(layout, new[] { new NativeChartSeries(name, trace) }, yMin, yMax));
         }
 
+        /// <summary>Open an isolated normalized synthetic editor table. The
+        /// previous view survives any input or projection validation failure.</summary>
+        public void SetEditor(NativeTrace trace, double yMin, double yMax)
+        {
+            var editor = new NativeEditorSnapshot(trace);
+            var document = new NativeChartDocument(NativeChartLayout.AnalogOverlay,
+                new[] { new NativeChartSeries("EDIT", trace) }, yMin, yMax);
+            SetDocumentCore(document, editor);
+        }
+
         /// <summary>Build every visible series before replacing any state.</summary>
         public void SetDocument(NativeChartDocument document)
+        {
+            SetDocumentCore(document, null);
+        }
+
+        private void SetDocumentCore(NativeChartDocument document, NativeEditorSnapshot editor)
         {
             if (document == null) throw new ArgumentNullException("document");
             NativeViewport fit = document.Fit;
@@ -233,6 +251,7 @@ namespace Enf.OcsFFT.Charting.Native
             NativeSamplePoint[][] points = BuildPointLayers(document, fit, document.FullMask, _analogMode);
             bool hadPointer = CancelInputForNewRecord();
             _document = document;
+            _editor = editor;
             _dense = null;
             _denseGeometry = null;
             _densePoints = null;
@@ -244,7 +263,8 @@ namespace Enf.OcsFFT.Charting.Native
             ResetCursors(fit);
             if (document.Layout == NativeChartLayout.DigitalLanes) _valueCursorsVisible = false;
             _edgeSnap = false;
-            _navigationMessage = "Full range loaded.";
+            _navigationMessage = editor == null ? "Full range loaded."
+                : "Synthetic table loaded; click a sample time to inspect.";
             PublishView(fit, next, points);
             if (hadPointer) NotifyPointerChanged(); // callbacks see the new document AND geometry
         }
@@ -348,6 +368,7 @@ namespace Enf.OcsFFT.Charting.Native
             bool hadPointer = _hasPointer;
             _hasPointer = false; // a new record can change the plot's label gutter
             _selectedXyIndex = -1; // selections never cross snapshots
+            _editor = null; _selectedEditorIndex = -1;
             _xyDensityEnabled = false; _xyDensity = null;
             _xyFrames = null; _xyFrameGeometry = null; _xyTrailEnabled = false;
             _xyEqualScale = false;
@@ -393,6 +414,7 @@ namespace Enf.OcsFFT.Charting.Native
             _laneWindow = nextWindow;
             _snapInfo = "";
             _visibleMask = mask;
+            if (_editor != null && (mask & 1) == 0) _selectedEditorIndex = -1;
             _navigationMessage = "Visible series updated.";
             PublishView(_view, next, points);
             return true;
@@ -642,6 +664,28 @@ namespace Enf.OcsFFT.Charting.Native
                 ? sample.SampleIndex : -1;
             if (next == _selectedXyIndex) return;
             _selectedXyIndex = next;
+            InvalidateVisual(); NotifyViewportChanged();
+        }
+
+        /// <summary>An original normalized synthetic table value, not an
+        /// interpolated signal point or a measurement.</summary>
+        public bool TryGetSelectedEditorSample(out int index, out double time, out double value)
+        {
+            index = -1; time = value = double.NaN;
+            if (_editor == null || _selectedEditorIndex < 0) return false;
+            index = _selectedEditorIndex;
+            time = _editor.Trace.XAt(index); value = _editor.Trace.YAt(index);
+            return true;
+        }
+
+        private void SelectEditorSample(Point pos)
+        {
+            Rect plot = PlotRect(); int index;
+            int next = _editor != null && (_visibleMask & 1) != 0 && !plot.IsEmpty && plot.Contains(pos)
+                && _editor.TryNearest(_view.XMin + (pos.X - plot.Left) / plot.Width * _view.XSpan,
+                    12.0 * _view.XSpan / plot.Width, out index) ? index : -1;
+            if (next == _selectedEditorIndex) return;
+            _selectedEditorIndex = next;
             InvalidateVisual(); NotifyViewportChanged();
         }
 
@@ -919,6 +963,7 @@ namespace Enf.OcsFFT.Charting.Native
             DrawCursors(dc, plot);
             DrawSelectedXySample(dc, plot);
             DrawSelectedPersistenceCell(dc, plot);
+            DrawSelectedEditorSample(dc, plot);
             if (_hasPointer)
             {
                 double x = plot.Left + _pointerXFraction * plot.Width;
@@ -1113,6 +1158,15 @@ namespace Enf.OcsFFT.Charting.Native
                 || x < _view.XMin || x > _view.XMax || y < _view.YMin || y > _view.YMax) return;
             dc.DrawEllipse(null, SelectedXyPen, new Point(plot.Left + (x - _view.XMin) / _view.XSpan * plot.Width,
                 plot.Bottom - (y - _view.YMin) / _view.YSpan * plot.Height), 5.0, 5.0);
+        }
+
+        private void DrawSelectedEditorSample(DrawingContext dc, Rect plot)
+        {
+            int index; double time, value;
+            if (!TryGetSelectedEditorSample(out index, out time, out value)
+                || time < _view.XMin || time > _view.XMax || value < _view.YMin || value > _view.YMax) return;
+            dc.DrawEllipse(null, SelectedXyPen, new Point(plot.Left + (time - _view.XMin) / _view.XSpan * plot.Width,
+                plot.Bottom - (value - _view.YMin) / _view.YSpan * plot.Height), 5.0, 5.0);
         }
 
         private void DrawCursors(DrawingContext dc, Rect plot)
@@ -1580,9 +1634,11 @@ namespace Enf.OcsFFT.Charting.Native
                 && Math.Abs(pos.X - _pressX) <= DragThreshold && Math.Abs(pos.Y - _pressY) <= DragThreshold;
             bool select = click && IsXy;
             bool selectPersistence = click && IsPersistence;
+            bool selectEditor = click && IsEditor;
             CancelGesture();
             if (select) SelectXySample(pos);
             else if (selectPersistence) SelectPersistenceCell(pos);
+            else if (selectEditor) SelectEditorSample(pos);
             e.Handled = true;
         }
 

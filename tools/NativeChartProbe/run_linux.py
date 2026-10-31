@@ -39,17 +39,17 @@ def main():
     refs = ['-r:' + str(f) for f in sorted(rt.glob('*.dll'))]
     src = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'NativeGestureMath.cs', NATIVE / 'NativeDigitalEdges.cs', NATIVE / 'NativeProjection.cs',
            NATIVE / 'NativeChartDocument.cs', NATIVE / 'NativeDocumentProjection.cs', NATIVE / 'NativeAxisTicks.cs', NATIVE / 'NativeTimeTicks.cs',
-           NATIVE / 'NativeAnnotations.cs', NATIVE / 'NativePoints.cs', NATIVE / 'NativeXy.cs', NATIVE / 'NativePersistence.cs',
+           NATIVE / 'NativeAnnotations.cs', NATIVE / 'NativePoints.cs', NATIVE / 'NativeXy.cs', NATIVE / 'NativePersistence.cs', NATIVE / 'NativeEditor.cs',
            NATIVE / 'NativeDenseAnalog.cs', NATIVE / 'NativeDenseProjection.cs', APP / 'ChartLabSamples.cs']
     if args.wpf_stubs:
         src += [NATIVE / 'NativeChartSurface.cs', APP / 'NativeChartLabWindow.cs',
                 ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs',
                 ROOT / 'tools/NativeChartWpfStubProbe/FakeWpf.cs', ROOT / 'tools/NativeChartWpfStubProbe/Program.cs',
                 ROOT / 'tools/NativeChartWpfStubProbe/DenseUiTests.cs', ROOT / 'tools/NativeChartWpfStubProbe/GestureUiTests.cs', ROOT / 'tools/NativeChartWpfStubProbe/CursorUiTests.cs',
-                ROOT / 'tools/NativeChartWpfStubProbe/DisplayUiTests.cs', ROOT / 'tools/NativeChartWpfStubProbe/XyUiTests.cs', ROOT / 'tools/NativeChartWpfStubProbe/XySelectionUiTests.cs', ROOT / 'tools/NativeChartWpfStubProbe/XyDensityUiTests.cs', ROOT / 'tools/NativeChartWpfStubProbe/XyTrailUiTests.cs', ROOT / 'tools/NativeChartWpfStubProbe/XyAspectUiTests.cs', ROOT / 'tools/NativeChartWpfStubProbe/PersistenceUiTests.cs', ROOT / 'tools/NativeChartWpfStubProbe/PersistencePlaybackUiTests.cs', ROOT / 'tools/NativeChartWpfStubProbe/PersistenceControlUiTests.cs', ROOT / 'tools/NativeChartWpfStubProbe/PersistenceSelectionUiTests.cs', ROOT / 'tools/NativeChartWpfStubProbe/PersistenceOverlayUiTests.cs']
+                ROOT / 'tools/NativeChartWpfStubProbe/DisplayUiTests.cs', ROOT / 'tools/NativeChartWpfStubProbe/XyUiTests.cs', ROOT / 'tools/NativeChartWpfStubProbe/XySelectionUiTests.cs', ROOT / 'tools/NativeChartWpfStubProbe/XyDensityUiTests.cs', ROOT / 'tools/NativeChartWpfStubProbe/XyTrailUiTests.cs', ROOT / 'tools/NativeChartWpfStubProbe/XyAspectUiTests.cs', ROOT / 'tools/NativeChartWpfStubProbe/PersistenceUiTests.cs', ROOT / 'tools/NativeChartWpfStubProbe/PersistencePlaybackUiTests.cs', ROOT / 'tools/NativeChartWpfStubProbe/PersistenceControlUiTests.cs', ROOT / 'tools/NativeChartWpfStubProbe/PersistenceSelectionUiTests.cs', ROOT / 'tools/NativeChartWpfStubProbe/PersistenceOverlayUiTests.cs', ROOT / 'tools/NativeChartWpfStubProbe/EditorUiTests.cs']
     else:
         src += [ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/Workbench.cs', ROOT / 'tools/NativeChartProbe/Program.cs',
-                ROOT / 'tools/NativeChartProbe/DenseTests.cs', ROOT / 'tools/NativeChartProbe/GestureMathTests.cs', ROOT / 'tools/NativeChartProbe/DisplayFeatureTests.cs', ROOT / 'tools/NativeChartProbe/XyTests.cs', ROOT / 'tools/NativeChartProbe/XyHitTests.cs', ROOT / 'tools/NativeChartProbe/XyDensityTests.cs', ROOT / 'tools/NativeChartProbe/XyTrailTests.cs', ROOT / 'tools/NativeChartProbe/XyAspectTests.cs', ROOT / 'tools/NativeChartProbe/PersistenceTests.cs']
+                ROOT / 'tools/NativeChartProbe/DenseTests.cs', ROOT / 'tools/NativeChartProbe/GestureMathTests.cs', ROOT / 'tools/NativeChartProbe/DisplayFeatureTests.cs', ROOT / 'tools/NativeChartProbe/XyTests.cs', ROOT / 'tools/NativeChartProbe/XyHitTests.cs', ROOT / 'tools/NativeChartProbe/XyDensityTests.cs', ROOT / 'tools/NativeChartProbe/XyTrailTests.cs', ROOT / 'tools/NativeChartProbe/XyAspectTests.cs', ROOT / 'tools/NativeChartProbe/PersistenceTests.cs', ROOT / 'tools/NativeChartProbe/EditorTests.cs']
     cmd = [args.dotnet, args.csc, '-nologo', '-noconfig', '-nostdlib+', '-langversion:7.3',
            '-target:exe', '-warnaserror+', '-out:' + str(dll)] + refs + list(map(str, src))
     print('Compiling actual source with Roslyn (' + ('fake WPF types' if args.wpf_stubs else 'pure chart') + ')...', flush=True)

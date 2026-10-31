@@ -26,6 +26,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly TextBlock _pointerState;
         private readonly TextBlock _cursorState;
         private readonly TextBlock _persistenceCellState;
+        private readonly TextBlock _editorSampleState;
         private readonly Button _timeCursors;
         private readonly Button _valueCursors;
         private readonly Button _edgeSnap;
@@ -109,6 +110,7 @@ namespace Enf.OcsFFT.App.Views
             var xy = Button("XY gaps TEST");
             var xyTrailTest = Button("XY trail TEST");
             var persistenceTest = Button("Persistence TEST");
+            var editorTest = Button("Editor TEST");
             analog.Click += delegate { LoadAnalog(false); };
             analogGap.Click += delegate { LoadAnalog(true); };
             digital.Click += delegate { LoadDigital(false); };
@@ -120,6 +122,8 @@ namespace Enf.OcsFFT.App.Views
             xy.Click += delegate { LoadXy(); };
             xyTrailTest.Click += delegate { LoadXyTrail(); };
             persistenceTest.Click += delegate { LoadPersistence(); };
+            editorTest.Click += delegate { LoadEditor(); };
+            editorTest.ToolTip = "Open a separate synthetic normalized table; this is not the product waveform editor.";
             persistenceTest.ToolTip = "Start synthetic timed sweeps; host presentation time only, no board input.";
             dense.ToolTip = "64k synthetic samples; range buckets mask gap intervals. Zoom in for adjacent original samples.";
             datasets.Children.Add(analog);
@@ -133,6 +137,7 @@ namespace Enf.OcsFFT.App.Views
             datasets.Children.Add(xy);
             datasets.Children.Add(xyTrailTest);
             datasets.Children.Add(persistenceTest);
+            datasets.Children.Add(editorTest);
             Grid.SetRow(datasets, 1);
             root.Children.Add(datasets);
 
@@ -274,16 +279,30 @@ namespace Enf.OcsFFT.App.Views
                 Margin = new Thickness(0, 3, 0, 0) };
             _persistenceCellState = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Solid(0xF0, 0xD6, 0x83),
                 Margin = new Thickness(0, 3, 0, 0), Visibility = Visibility.Collapsed };
+            _editorSampleState = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Solid(0xF0, 0xD6, 0x83),
+                Margin = new Thickness(0, 3, 0, 0), Visibility = Visibility.Collapsed };
             footer.Children.Add(_state);
             footer.Children.Add(_pointerState);
             footer.Children.Add(_cursorState);
             footer.Children.Add(_persistenceCellState);
+            footer.Children.Add(_editorSampleState);
             Grid.SetRow(footer, 6);
             root.Children.Add(footer);
 
             _chart.ViewportChanged += OnViewportChanged;
             _chart.PointerChanged += OnPointerChanged;
             LoadAnalog(false);
+        }
+
+        private void LoadEditor()
+        {
+            NativeTrace table = ChartLabSamples.EditorTable();
+            _sampleName = "EDITOR TEST: synthetic normalized table; missing 114–124 and seam before 188";
+            _sampleCount = table.Count;
+            SetLegend("● EDIT", Solid(0x57, 0xD5, 0xEC), "", null,
+                "Synthetic table only; click a sample time to inspect. Not acquisition or a measurement.");
+            ConfigureGroups(false, false);
+            _chart.SetEditor(table, -1.1, 1.1);
         }
 
         private void LoadAnalog(bool testArtifacts)
@@ -611,6 +630,19 @@ namespace Enf.OcsFFT.App.Views
             UpdatePointerText();
             UpdateCursorText();
             UpdatePersistenceCellText();
+            UpdateEditorSampleText();
+        }
+
+        private void UpdateEditorSampleText()
+        {
+            _editorSampleState.Visibility = _chart.IsEditor ? Visibility.Visible : Visibility.Collapsed;
+            if (!_chart.IsEditor) return;
+            int index; double time, value;
+            _editorSampleState.Text = _chart.TryGetSelectedEditorSample(out index, out time, out value)
+                ? "Editor sample #" + index.ToString(CultureInfo.InvariantCulture) + ": X "
+                    + time.ToString("G6", CultureInfo.InvariantCulture) + " s · stored "
+                    + value.ToString("G6", CultureInfo.InvariantCulture) + " (synthetic, not a measurement)."
+                : "Editor: click a sample time within 12 DIP; gaps are not selectable (synthetic, not a measurement).";
         }
 
         private void UpdatePersistenceCellText()

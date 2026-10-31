@@ -12,6 +12,22 @@ namespace Enf.OcsFFT.App.Views
         public static NativeTrace DigitalWithGaps() { return BuildDigital(true); }
         public static NativeTrace DigitalClean() { return BuildDigital(false); }
 
+        // Lab-only normalized table. Missing entries and a discontinuity are
+        // deliberate: selection and later authoring must not invent data.
+        public static NativeTrace EditorTable()
+        {
+            const int count = 257;
+            var x = new double[count]; var y = new double[count]; var breaks = new bool[count];
+            for (int i = 0; i < count; i++)
+            {
+                x[i] = i / 256.0;
+                y[i] = 0.62 * Math.Sin(2.0 * Math.PI * 3.0 * x[i]);
+            }
+            for (int i = 114; i <= 124; i++) y[i] = double.NaN;
+            breaks[188] = true;
+            return new NativeTrace(x, y, breaks, NativeTraceMode.Analog);
+        }
+
         public static NativeChartDocument AnalogPair()
         {
             const int count = 1025;

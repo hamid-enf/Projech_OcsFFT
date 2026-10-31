@@ -20,6 +20,7 @@
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativePoints.cs" Link="NativePoints.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeXy.cs" Link="NativeXy.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativePersistence.cs" Link="NativePersistence.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeEditor.cs" Link="NativeEditor.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeDenseAnalog.cs" Link="NativeDenseAnalog.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeDenseProjection.cs" Link="NativeDenseProjection.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/ChartLabSamples.cs" Link="ChartLabSamples.cs" />
