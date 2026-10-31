@@ -28,6 +28,16 @@ internal static partial class Program
             && ctx.Texts.Contains("A") && ctx.Texts.Contains("B") && cursorLines == 2
             && readout.Text.Contains("|Δt|") && readout.Text.Contains("not signal measurements"),
             "time markers draw labelled dashed lines and position-only delta");
+        Check(readout.Text.Contains("1/|Δt| 5 Hz") && readout.Text.Contains("not signal measurements"),
+            "A/B readout shows reciprocal cursor spacing without claiming measured frequency");
+        surface.FakeDown(Down(left + width * .4, y));
+        surface.FakeMove(Move(left + width * .6, y, MouseButtonState.Pressed));
+        surface.FakeUp(Up(left + width * .6, y));
+        Check(Near(surface.CursorA, surface.CursorB) && readout.Text.Contains("1/|Δt| —")
+            && !readout.Text.Contains("Infinity"), "coincident cursor positions do not show an infinite frequency");
+        surface.FakeDown(Down(left + width * .6, y));
+        surface.FakeMove(Move(left + width * .4, y, MouseButtonState.Pressed));
+        surface.FakeUp(Up(left + width * .4, y));
         var before = surface.Viewport;
         surface.FakeDown(Down(left + width * .4, y));
         surface.FakeMove(Move(left + width * .2, y, MouseButtonState.Pressed));
@@ -103,5 +113,9 @@ internal static partial class Program
         analog.FakeClick();
         Check(!snap.IsEnabled && !surface.EdgeSnapEnabled && values.IsEnabled,
             "leaving digital disables edge snap without touching analog data");
+        time.FakeClick(); FindButton(all, "FFT Hann TEST").FakeClick();
+        Check(readout.Text.Contains("|Δf|") && !readout.Text.Contains("1/|Δt|"),
+            "frequency-axis cursors do not report a time reciprocal");
+        time.FakeClick(); analog.FakeClick();
     }
 }

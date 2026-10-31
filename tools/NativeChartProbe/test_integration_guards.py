@@ -14,6 +14,10 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (APP + 'Views/NativeChartLabWindow.cs', 'if (!_chart.IsSpectrum)\n                {\n                    double reciprocal;', 'if (_chart.IsSpectrum)\n                {\n                    double reciprocal;', 'cursor reciprocal must be finite'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'NativeCursorMath.TryReciprocalTime(_chart.CursorA, _chart.CursorB, out reciprocal)', 'false', 'cursor reciprocal must be finite'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'not signal measurements):', 'measured):', 'cursor reciprocal must be finite'),
+    (NATIVE + 'NativeGestureMath.cs', 'if (!NativeTrace.IsFinite(value) || value <= 0.0) return false;', 'if (value <= 0.0) return false;', 'cursor reciprocal must be finite'),
     (APP + 'Views/NativeChartLabWindow.cs', '_cycleFirst.Click += delegate { _chart.FocusProtocolCycle(0); };', '', 'encoder cycle navigation must use only explicit'),
     (APP + 'Views/NativeChartLabWindow.cs', '_cyclePrev.Click += delegate { _chart.FocusProtocolCycle(-1); };', '', 'encoder cycle navigation must use only explicit'),
     (APP + 'Views/NativeChartLabWindow.cs', '_cycleNext.Click += delegate { _chart.FocusProtocolCycle(1); };', '', 'encoder cycle navigation must use only explicit'),

@@ -182,6 +182,12 @@ def check(overlay=None, bom_overlay=None):
          and 'bool showEdge = !bit || _protocolBitGrid;' in protocol_surface
          and '_protocolBitGrid.IsEnabled = _protocolBitBadges.IsEnabled = hasBits;' in lab,
          'protocol bit grid and badges must remain independent under the master bit filter')
+    cursor_math = read(BASE + 'src/OcsFFT.Charting.Native/NativeGestureMath.cs')
+    want('if (!_chart.IsSpectrum)\n                {\n                    double reciprocal;' in lab
+         and 'NativeCursorMath.TryReciprocalTime(_chart.CursorA, _chart.CursorB, out reciprocal)' in lab
+         and 'not signal measurements):' in lab
+         and 'if (!NativeTrace.IsFinite(value) || value <= 0.0) return false;' in cursor_math,
+         'cursor reciprocal must be finite, time-axis only and not claim a signal measurement')
     want('_cycleFirst.Click += delegate { _chart.FocusProtocolCycle(0); };' in lab
          and '_cyclePrev.Click += delegate { _chart.FocusProtocolCycle(-1); };' in lab
          and '_cycleNext.Click += delegate { _chart.FocusProtocolCycle(1); };' in lab

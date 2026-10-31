@@ -53,6 +53,22 @@ namespace Enf.OcsFFT.Charting.Native
 
     }
 
+    /// <summary>Arithmetic for cursor positions only; this does not infer
+    /// a waveform period or report a measured signal frequency.</summary>
+    public static class NativeCursorMath
+    {
+        public static bool TryReciprocalTime(double a, double b, out double reciprocal)
+        {
+            reciprocal = double.NaN;
+            if (!NativeTrace.IsFinite(a) || !NativeTrace.IsFinite(b)) return false;
+            double delta = Math.Abs(b - a);
+            if (!NativeTrace.IsFinite(delta) || delta <= 0.0) return false;
+            double value = 1.0 / delta;
+            if (!NativeTrace.IsFinite(value) || value <= 0.0) return false;
+            reciprocal = value; return true;
+        }
+    }
+
     public static class NativeGestureMath
     {
         public static bool TryPan(NativeViewport start, NativeViewport fit, double shiftX, double shiftY,

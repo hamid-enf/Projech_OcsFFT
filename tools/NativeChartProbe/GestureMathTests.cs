@@ -6,6 +6,25 @@ internal static partial class Program
 {
     private static void GestureMathTests()
     {
+        double inverse;
+        Check(NativeCursorMath.TryReciprocalTime(0, .25, out inverse) && inverse == 4
+            && NativeCursorMath.TryReciprocalTime(.25, 0, out inverse) && inverse == 4
+            && NativeCursorMath.TryReciprocalTime(-1, 1, out inverse) && inverse == .5,
+            "cursor reciprocal uses absolute position spacing only");
+        Check(!NativeCursorMath.TryReciprocalTime(0, 0, out inverse) && double.IsNaN(inverse)
+            && !NativeCursorMath.TryReciprocalTime(double.NaN, 1, out inverse) && double.IsNaN(inverse)
+            && !NativeCursorMath.TryReciprocalTime(1, double.PositiveInfinity, out inverse) && double.IsNaN(inverse)
+            && !NativeCursorMath.TryReciprocalTime(-double.MaxValue, double.MaxValue, out inverse) && double.IsNaN(inverse)
+            && !NativeCursorMath.TryReciprocalTime(0, double.Epsilon, out inverse) && double.IsNaN(inverse),
+            "cursor reciprocal refuses zero, invalid, overflowing and unrepresentable spacing");
+        bool reciprocalOracle = true; var reciprocalRng = new Random(375);
+        for (int k = 0; k < 5000; k++)
+        {
+            double a = reciprocalRng.NextDouble() * 2 - 1, b = reciprocalRng.NextDouble() * 2 - 1;
+            double expected = 1.0 / Math.Abs(a - b);
+            reciprocalOracle &= NativeCursorMath.TryReciprocalTime(a, b, out inverse) && inverse == expected;
+        }
+        Check(reciprocalOracle, "5000 cursor reciprocals match independent position arithmetic");
         NativeViewport fit = View(0, 10, -1, 1), next, old;
         Check(NativeGestureMath.TryPan(fit, fit, 2, -.5, out next)
             && Near(next.XMin, 2) && Near(next.XMax, 12) && Near(next.YMin, -1.5) && Near(next.YMax, .5),

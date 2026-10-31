@@ -1202,6 +1202,12 @@ namespace Enf.OcsFFT.App.Views
                 string unit = _chart.IsSpectrum ? " Hz" : " s";
                 text += "A " + ticks.FormatPosition(_chart.CursorA) + unit + " · B " + ticks.FormatPosition(_chart.CursorB)
                     + unit + (_chart.IsSpectrum ? " · |Δf| " : " · |Δt| ") + ticks.FormatPosition(Math.Abs(_chart.CursorB - _chart.CursorA)) + unit;
+                if (!_chart.IsSpectrum)
+                {
+                    double reciprocal;
+                    text += " · 1/|Δt| " + (NativeCursorMath.TryReciprocalTime(_chart.CursorA, _chart.CursorB, out reciprocal)
+                        ? reciprocal.ToString("G6", CultureInfo.InvariantCulture) + " Hz" : "—");
+                }
                 if (_chart.EdgeSnapEnabled)
                     text += " · snap: " + (_chart.CursorSnapInfo.Length == 0 ? "drag from desired lane" : _chart.CursorSnapInfo);
             }
