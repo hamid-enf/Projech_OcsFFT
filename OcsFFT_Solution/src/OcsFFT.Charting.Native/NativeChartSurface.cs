@@ -16,6 +16,8 @@ namespace Enf.OcsFFT.Charting.Native
         private NativeDenseAnalog _dense;
         private NativeXyTrace _xy;
         private NativeXyGeometry _xyGeometry;
+        private NativeXyDensity _xyDensity;
+        private bool _xyDensityEnabled;
         private int _selectedXyIndex = -1;
         private NativeAxisTicks _cachedXyTicks;
         private double _cachedXyMin, _cachedXyMax;
@@ -62,6 +64,11 @@ namespace Enf.OcsFFT.Charting.Native
         private static readonly Brush LaneAlternate = BrushOf(0x12, 0x1B, 0x27);
         private static readonly Brush DenseGapBrush = BrushOf(0x43, 0x25, 0x31);
         private static readonly Brush AnnotationRegionBrush = BrushOf(0x29, 0x2B, 0x22);
+        // Four relative count levels, recomputed per viewport; no physical intensity claim.
+        private static readonly Brush[][] XyDensityPalettes = {
+            new[] { BrushOf(0x18, 0x3C, 0x55), BrushOf(0x25, 0x6C, 0x88), BrushOf(0x41, 0xA8, 0xBF), BrushOf(0xB0, 0xF3, 0xF6) },
+            new[] { BrushOf(0x55, 0x2E, 0x1D), BrushOf(0xA0, 0x50, 0x2A), BrushOf(0xE0, 0x8F, 0x43), BrushOf(0xFF, 0xDD, 0x93) },
+            new[] { BrushOf(0x15, 0x43, 0x2D), BrushOf(0x25, 0x7D, 0x4B), BrushOf(0x4C, 0xB9, 0x6A), BrushOf(0xB1, 0xFF, 0xB8) } };
         private static readonly Brush TextBrush = BrushOf(0xB8, 0xC4, 0xD4);
         private static readonly Typeface LabelTypeface = new Typeface("Segoe UI");
         private static readonly Pen GridPen = PenOf(0x2D, 0x3B, 0x4D, 1.0);
@@ -94,13 +101,17 @@ namespace Enf.OcsFFT.Charting.Native
         public NativeViewport Viewport { get { return _view; } }
         private bool HasData { get { return _document != null || _dense != null || _xy != null; } }
         public bool IsXy { get { return _xy != null; } }
+        public bool IsXyDensity { get { return IsXy && _xyDensityEnabled; } }
+        public int XyDensityVisiblePairs { get { return _xyDensity == null ? 0 : _xyDensity.VisiblePairs; } }
+        public int XyDensityOccupiedCells { get { return _xyDensity == null ? 0 : _xyDensity.OccupiedCells; } }
+        public int XyDensityMaxCellCount { get { return _xyDensity == null ? 0 : _xyDensity.MaxCellCount; } }
         public bool IsDense { get { return _dense != null; } }
         public bool IsDenseDetail { get { return _denseGeometry != null && _denseGeometry.IsDetail; } }
         public bool DenseDetailUnavailable { get { return _denseGeometry != null && _denseGeometry.DetailUnavailable; } }
         public int DenseGapBins { get { return _denseGeometry == null ? 0 : _denseGeometry.BucketSummary.GapCount; } }
         public int DenseMaskedSamples { get { return _denseGeometry == null || _denseGeometry.IsDetail ? 0 : _denseGeometry.BucketSummary.MaskedFiniteSamples; } }
         public int DenseBinCount { get { return _denseGeometry == null ? 0 : _denseGeometry.BucketSummary.BinCount; } }
-        public int DisplaySegmentCount { get { return _xyGeometry != null ? _xyGeometry.SegmentCount : (_denseGeometry != null
+        public int DisplaySegmentCount { get { return _xyGeometry != null ? (_xyDensityEnabled ? 0 : _xyGeometry.SegmentCount) : (_denseGeometry != null
             ? (_denseGeometry.IsDetail ? _denseGeometry.SegmentCount : _denseGeometry.BucketSummary.RangeCount)
             : (_geometry == null ? 0 : _geometry.TotalSegments)); } }
         public int SeriesCount { get { return _xy != null || _dense != null ? 1 : (_document == null ? 0 : _document.Count); } }
@@ -117,7 +128,7 @@ namespace Enf.OcsFFT.Charting.Native
         {
             get
             {
-                if (_xy != null) return _analogMode == NativeAnalogRenderMode.Line ? 0 : _xyGeometry.PointCount;
+                if (_xy != null) return _xyDensityEnabled || _analogMode == NativeAnalogRenderMode.Line ? 0 : _xyGeometry.PointCount;
                 if (_dense != null) return _densePoints == null ? 0 : _densePoints.Length;
                 int count = 0;
                 if (_pointLayers != null)
@@ -258,6 +269,7 @@ namespace Enf.OcsFFT.Charting.Native
             bool hadPointer = _hasPointer;
             _hasPointer = false; // a new record can change the plot's label gutter
             _selectedXyIndex = -1; // selections never cross snapshots
+            _xyDensityEnabled = false; _xyDensity = null;
             return hadPointer;
         }
 
@@ -386,7 +398,7 @@ namespace Enf.OcsFFT.Charting.Native
         }
         public void CycleAnalogRenderMode()
         {
-            if (!HasData || IsDigital) return;
+            if (!HasData || IsDigital || IsXyDensity) return;
             CancelGesture();
             NativeAnalogRenderMode mode = _analogMode == NativeAnalogRenderMode.Line ? NativeAnalogRenderMode.Points
                 : (_analogMode == NativeAnalogRenderMode.Points ? NativeAnalogRenderMode.LineAndPoints : NativeAnalogRenderMode.Line);
@@ -396,6 +408,18 @@ namespace Enf.OcsFFT.Charting.Native
             _pointLayers = layers; _densePoints = dense; _analogMode = mode;
             InvalidateVisual(); NotifyViewportChanged();
         }
+        /// <summary>Count current visible XY pairs in bounded cells. This is
+        /// display-only and never mutates or replaces the input snapshot.</summary>
+        public void ToggleXyDensity()
+        {
+            if (!IsXy) return;
+            NativeXyDensity next = _xyDensityEnabled ? null : NativeXyDensity.Build(_xyGeometry);
+            CancelGesture();
+            _xyDensityEnabled = !_xyDensityEnabled; _xyDensity = next;
+            _navigationMessage = _xyDensityEnabled ? "XY density: visible sample counts." : "XY trace view.";
+            InvalidateVisual(); NotifyViewportChanged();
+        }
+
         public void SetAnnotations(NativeAnnotationSet annotations)
         {
             if (annotations == null) throw new ArgumentNullException("annotations");
@@ -604,8 +628,9 @@ namespace Enf.OcsFFT.Charting.Native
 
         private void PublishXyView(NativeViewport view, NativeXyGeometry next)
         {
+            NativeXyDensity density = _xyDensityEnabled ? NativeXyDensity.Build(next) : null;
             _view = view;
-            _xyGeometry = next;
+            _xyGeometry = next; _xyDensity = density;
             InvalidateVisual();
             NotifyViewportChanged();
         }
@@ -674,7 +699,11 @@ namespace Enf.OcsFFT.Charting.Native
             }
 
             dc.PushClip(new RectangleGeometry(plot));
-            if (_xyGeometry != null) DrawXyData(dc, plot, _xyGeometry);
+            if (_xyGeometry != null)
+            {
+                if (_xyDensityEnabled) DrawXyDensity(dc, plot, _xyDensity);
+                else DrawXyData(dc, plot, _xyGeometry);
+            }
             else if (_denseGeometry != null) DrawDenseData(dc, plot, _denseGeometry);
             else
             {
@@ -799,6 +828,22 @@ namespace Enf.OcsFFT.Charting.Native
             for (int i = 0; i < points.Length; i++)
                 dc.DrawEllipse(brush, null, new Point(plot.Left + points[i].X * plot.Width,
                     plot.Bottom - points[i].Y * plot.Height), 2.0, 2.0);
+        }
+
+        private void DrawXyDensity(DrawingContext dc, Rect plot, NativeXyDensity density)
+        {
+            if (density == null || density.MaxCellCount == 0) return;
+            double width = plot.Width / NativeXyDensity.Columns, height = plot.Height / NativeXyDensity.Rows;
+            Brush[] palette = XyDensityPalettes[_paletteIndex];
+            for (int row = 0; row < NativeXyDensity.Rows; row++)
+                for (int column = 0; column < NativeXyDensity.Columns; column++)
+                {
+                    int count = density.CountAt(column, row);
+                    if (count == 0) continue;
+                    int level = (count * palette.Length - 1) / density.MaxCellCount;
+                    dc.DrawRectangle(palette[level], null, new Rect(plot.Left + column * width,
+                        plot.Bottom - (row + 1) * height, width, height));
+                }
         }
 
         private void DrawXyData(DrawingContext dc, Rect plot, NativeXyGeometry geometry)

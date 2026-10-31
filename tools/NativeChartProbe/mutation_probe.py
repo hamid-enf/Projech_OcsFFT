@@ -374,6 +374,27 @@ CASES = [
      '_selectedXyIndex = -1; // selections never cross snapshots', '// selections incorrectly survive snapshots'),
     ('xy pick marker omitted', True, NATIVE / 'NativeChartSurface.cs',
      '            DrawSelectedXySample(dc, plot);', '            // selected pair not drawn'),
+    ('xy density excludes right edge', False, NATIVE / 'NativeXy.cs',
+     'Math.Min(Columns - 1, (int)(point.X * Columns))', 'Math.Min(Columns - 2, (int)(point.X * Columns))'),
+    ('xy density excludes top edge', False, NATIVE / 'NativeXy.cs',
+     'Math.Min(Rows - 1, (int)(point.Y * Rows))', 'Math.Min(Rows - 2, (int)(point.Y * Rows))'),
+    ('xy density collapses repeated samples', False, NATIVE / 'NativeXy.cs',
+     'int count = ++counts[row * Columns + column];', 'int count = counts[row * Columns + column] = 1;'),
+    ('xy density max ignores high counts', False, NATIVE / 'NativeXy.cs',
+     'if (count > maximum) maximum = count;', 'if (count > maximum) maximum = 1;'),
+    ('xy density shows trace instead of bins', True, NATIVE / 'NativeChartSurface.cs',
+     'if (_xyDensityEnabled) DrawXyDensity(dc, plot, _xyDensity);', 'if (_xyDensityEnabled) DrawXyData(dc, plot, _xyGeometry);'),
+    ('xy density not rebuilt on zoom', True, NATIVE / 'NativeChartSurface.cs',
+     'NativeXyDensity density = _xyDensityEnabled ? NativeXyDensity.Build(next) : null;',
+     'NativeXyDensity density = _xyDensityEnabled ? _xyDensity : null;'),
+    ('xy density skips half its rows', True, NATIVE / 'NativeChartSurface.cs',
+     'for (int row = 0; row < NativeXyDensity.Rows; row++)', 'for (int row = 0; row < NativeXyDensity.Rows; row += 2)'),
+    ('xy density survives new record', True, NATIVE / 'NativeChartSurface.cs',
+     '_xyDensityEnabled = false; _xyDensity = null;', '_xyDensity = null;'),
+    ('xy density vertically inverted', True, NATIVE / 'NativeChartSurface.cs',
+     'plot.Bottom - (row + 1) * height, width, height));', 'plot.Top + row * height, width, height));'),
+    ('xy density highest color suppressed', True, NATIVE / 'NativeChartSurface.cs',
+     'int level = (count * palette.Length - 1) / density.MaxCellCount;', 'int level = (count * 3 - 1) / density.MaxCellCount;'),
 ]
 
 
@@ -409,9 +430,9 @@ def main():
             if fake:
                 sources += [NATIVE / 'NativeChartSurface.cs', APP / 'NativeChartLabWindow.cs',
                             ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs',
-                            STUB / 'FakeWpf.cs', STUB / 'Program.cs', STUB / 'DenseUiTests.cs', STUB / 'GestureUiTests.cs', STUB / 'CursorUiTests.cs', STUB / 'DisplayUiTests.cs', STUB / 'XyUiTests.cs', STUB / 'XySelectionUiTests.cs']
+                            STUB / 'FakeWpf.cs', STUB / 'Program.cs', STUB / 'DenseUiTests.cs', STUB / 'GestureUiTests.cs', STUB / 'CursorUiTests.cs', STUB / 'DisplayUiTests.cs', STUB / 'XyUiTests.cs', STUB / 'XySelectionUiTests.cs', STUB / 'XyDensityUiTests.cs']
             else:
-                sources += [CORE, PURE, ROOT / 'tools/NativeChartProbe/DenseTests.cs', ROOT / 'tools/NativeChartProbe/GestureMathTests.cs', ROOT / 'tools/NativeChartProbe/DisplayFeatureTests.cs', ROOT / 'tools/NativeChartProbe/XyTests.cs', ROOT / 'tools/NativeChartProbe/XyHitTests.cs']
+                sources += [CORE, PURE, ROOT / 'tools/NativeChartProbe/DenseTests.cs', ROOT / 'tools/NativeChartProbe/GestureMathTests.cs', ROOT / 'tools/NativeChartProbe/DisplayFeatureTests.cs', ROOT / 'tools/NativeChartProbe/XyTests.cs', ROOT / 'tools/NativeChartProbe/XyHitTests.cs', ROOT / 'tools/NativeChartProbe/XyDensityTests.cs']
             sources = [mutant if f == target else f for f in sources]
             dll = temp / ('Mutant' + str(i) + '.dll')
             config = temp / ('Mutant' + str(i) + '.runtimeconfig.json')

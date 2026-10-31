@@ -19,6 +19,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly Button _valueCursors;
         private readonly Button _edgeSnap;
         private readonly Button _displayToggle;
+        private readonly Button _xyView;
         private readonly Button _axisSide;
         private readonly Button _gutterLabel;
         private readonly Button _analogMode;
@@ -35,6 +36,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly Button _groupAll;
         private string _sampleName;
         private int _sampleCount;
+        private const string XyTraceLegend = "X and Y are arbitrary units; input pairs are synthetic. Not synchronization or measurement.";
         private const string DenseRangeLegend = "RANGE BINS: sample min/max per time bucket, not a waveform or measurement. Dark bands: conservative gap mask (may hide samples). Zoom for DETAIL.";
         private const string DenseDetailLegend = "DETAIL: adjacent original samples joined and clipped, not a measurement. Dark bands conservatively mark gaps and may include valid endpoints. Isolated samples are not drawn as points.";
         private const string DensePointsLegend = "DETAIL: actual finite in-view sample points; isolated points are shown, never interpolated. Not a measurement.";
@@ -147,6 +149,10 @@ namespace Enf.OcsFFT.App.Views
             navigation.Children.Add(_timeCursors);
             navigation.Children.Add(_valueCursors);
             navigation.Children.Add(_edgeSnap);
+            _xyView = Button("XY view: TRACE");
+            _xyView.ToolTip = "XY only: switch between the actual-pair trace and relative sample-count cells (not a measurement).";
+            _xyView.Click += delegate { _chart.ToggleXyDensity(); };
+            navigation.Children.Add(_xyView);
             _displayToggle = Button("Display options: SHOW");
             _displayToggle.ToolTip = "Show or hide chart-only display settings.";
             _displayToggle.Click += delegate
@@ -291,7 +297,7 @@ namespace Enf.OcsFFT.App.Views
             _sampleName = "XY TEST: synthetic index-paired X/Y; missing pairs 250–300 and seam at 750";
             _sampleCount = trace.Count;
             SetLegend("● XY", Solid(0x57, 0xD5, 0xEC), "", null,
-                "X and Y are arbitrary units; input pairs are synthetic. Not synchronization or measurement.");
+                XyTraceLegend);
             ConfigureGroups(false, false);
             _chart.SetXyTrace(trace, fit);
         }
@@ -345,7 +351,7 @@ namespace Enf.OcsFFT.App.Views
             _axisSide.Content = "Y axis: " + (_chart.ValueAxisOnRight ? "RIGHT" : "LEFT");
             _axisSide.IsEnabled = _chart.Layout == NativeChartLayout.AnalogOverlay;
             _gutterLabel.Content = "Gutter +" + _chart.AxisGutterExtra.ToString("0", CultureInfo.InvariantCulture) + " DIP";
-            _analogMode.IsEnabled = _chart.Layout == NativeChartLayout.AnalogOverlay;
+            _analogMode.IsEnabled = _chart.Layout == NativeChartLayout.AnalogOverlay && !_chart.IsXyDensity;
             _analogMode.Content = "Analog: " + (_chart.AnalogRenderMode == NativeAnalogRenderMode.Line ? "LINE"
                 : (_chart.AnalogRenderMode == NativeAnalogRenderMode.Points ? "POINTS" : "LINE + POINTS"));
             _palette.Content = "Palette: " + _chart.PaletteName;
@@ -353,6 +359,8 @@ namespace Enf.OcsFFT.App.Views
             _border.Content = "Border: " + (_chart.ShowBorder ? "ON" : "OFF");
             _annotations.Content = "TEST marks: " + (_chart.AnnotationCount == 0 ? "OFF" : "ON");
             _annotations.IsEnabled = !_chart.IsXy;
+            _xyView.IsEnabled = _chart.IsXy;
+            _xyView.Content = "XY view: " + (_chart.IsXyDensity ? "DENSITY" : "TRACE");
             _legendFirst.Foreground = _chart.SeriesBrush(0);
             if (_chart.SeriesCount > 1) _legendSecond.Foreground = _chart.SeriesBrush(1);
         }
@@ -365,6 +373,9 @@ namespace Enf.OcsFFT.App.Views
                     : (_chart.AnalogRenderMode == NativeAnalogRenderMode.Points ? DensePointsLegend : DenseBothLegend))
                 : (_chart.DenseDetailUnavailable ? DenseRefusedLegend : DenseRangeLegend
                     + (_chart.AnalogRenderMode == NativeAnalogRenderMode.Line ? "" : " Point mode starts only in DETAIL."));
+            if (_chart.IsXy) _legend.Text = _chart.IsXyDensity
+                ? "XY DENSITY: visible actual pairs per 48×32 cell; four colors relative to the maximum cell count. Not a measurement."
+                : XyTraceLegend;
             if (_chart.Layout == NativeChartLayout.AnalogOverlay && _chart.SeriesCount == 2)
             {
                 _legendFirst.Text = (_chart.VisibleMask & 1) != 0 ? "● A" : "○ A (hidden)";
@@ -385,6 +396,9 @@ namespace Enf.OcsFFT.App.Views
                 display = (_chart.IsDense ? "DETAIL: " : "")
                     + (_chart.AnalogRenderMode == NativeAnalogRenderMode.Points ? points : count + " segments + " + points);
             }
+            if (_chart.IsXyDensity) display = "DENSITY: " + _chart.XyDensityVisiblePairs.ToString(CultureInfo.InvariantCulture)
+                + " visible pairs · " + _chart.XyDensityOccupiedCells.ToString(CultureInfo.InvariantCulture)
+                + " occupied cells · max " + _chart.XyDensityMaxCellCount.ToString(CultureInfo.InvariantCulture) + " pairs/cell";
             if (_chart.DenseDetailUnavailable) display += " · detail unavailable: numeric safety";
             _state.Text = _sampleName + " · " + _sampleCount.ToString(CultureInfo.InvariantCulture) + " samples"
                 + " total\n" + (_chart.IsFullView ? "FULL VIEW" : "CUSTOM VIEW")

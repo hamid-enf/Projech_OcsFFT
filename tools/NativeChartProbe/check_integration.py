@@ -201,6 +201,12 @@ def check(overlay=None):
          and '_selectedXyIndex = -1; // selections never cross snapshots' in surface
          and 'original synthetic pair, not a measurement' in lab and 'double distance = dx * dx + dy * dy;' in xy,
          'XY selection must use nearby original visible pairs and never survive a snapshot')
+    want('public const int Columns = 48;' in xy and 'public const int Rows = 32;' in xy
+         and 'for (int i = 0; i < geometry.PointCount; i++)' in xy and 'int count = ++counts[row * Columns + column];' in xy
+         and '_xyView.Click += delegate { _chart.ToggleXyDensity(); };' in lab
+         and 'relative to the maximum cell count. Not a measurement.' in lab
+         and 'NativeXyDensity density = _xyDensityEnabled ? NativeXyDensity.Build(next) : null;' in surface,
+         'XY density must count bounded actual visible pairs, update with the view and disclose its relative scale')
     for name in ['NativeTrace.cs', 'NativeViewport.cs', 'NativeGestureMath.cs', 'NativeDigitalEdges.cs', 'NativeProjection.cs', 'NativeChartDocument.cs',
                  'NativeDocumentProjection.cs', 'NativeChartSurface.cs', 'NativeDenseAnalog.cs',
                  'NativeDenseProjection.cs', 'NativeAxisTicks.cs', 'NativeTimeTicks.cs', 'NativePoints.cs', 'NativeAnnotations.cs', 'NativeXy.cs']:

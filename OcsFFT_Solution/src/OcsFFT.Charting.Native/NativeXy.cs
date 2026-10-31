@@ -52,6 +52,42 @@ namespace Enf.OcsFFT.Charting.Native
         public NativeSamplePoint PointAt(int i) { return _points[i]; }
     }
 
+    /// <summary>Fixed, bounded occupancy of visible original pairs. Counts
+    /// describe samples per XY cell, not elapsed time, power or measurement.</summary>
+    public sealed class NativeXyDensity
+    {
+        public const int Columns = 48;
+        public const int Rows = 32;
+        private readonly int[] _counts;
+        public int VisiblePairs { get; private set; }
+        public int OccupiedCells { get; private set; }
+        public int MaxCellCount { get; private set; }
+        private NativeXyDensity(int[] counts, int visible, int occupied, int maximum)
+        { _counts = counts; VisiblePairs = visible; OccupiedCells = occupied; MaxCellCount = maximum; }
+        public int CountAt(int column, int row)
+        {
+            if (column < 0 || column >= Columns) throw new ArgumentOutOfRangeException("column");
+            if (row < 0 || row >= Rows) throw new ArgumentOutOfRangeException("row");
+            return _counts[row * Columns + column];
+        }
+        public static NativeXyDensity Build(NativeXyGeometry geometry)
+        {
+            if (geometry == null) throw new ArgumentNullException("geometry");
+            int[] counts = new int[Columns * Rows];
+            int occupied = 0, maximum = 0;
+            for (int i = 0; i < geometry.PointCount; i++)
+            {
+                NativeSamplePoint point = geometry.PointAt(i);
+                int column = Math.Min(Columns - 1, (int)(point.X * Columns));
+                int row = Math.Min(Rows - 1, (int)(point.Y * Rows));
+                int count = ++counts[row * Columns + column];
+                if (count == 1) occupied++;
+                if (count > maximum) maximum = count;
+            }
+            return new NativeXyDensity(counts, geometry.PointCount, occupied, maximum);
+        }
+    }
+
     /// <summary>Find a visible original pair by screen distance, not an
     /// interpolated line endpoint. Ties retain the first input sample.</summary>
     public static class NativeXyHitTest

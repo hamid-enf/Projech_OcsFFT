@@ -119,6 +119,12 @@ CASES = [
     (NATIVE + 'NativeChartSurface.cs', '&& !_dragging && _activeCursor == CursorTarget.None', '&& _activeCursor == CursorTarget.None', 'XY selection must use nearby original visible pairs'),
     (NATIVE + 'NativeChartSurface.cs', '_selectedXyIndex = -1; // selections never cross snapshots', '', 'XY selection must use nearby original visible pairs'),
     (APP + 'Views/NativeChartLabWindow.cs', 'original synthetic pair, not a measurement', 'measured signal', 'XY selection must use nearby original visible pairs'),
+    (NATIVE + 'NativeXy.cs', 'public const int Columns = 48;', 'public const int Columns = 4800;', 'XY density must count bounded actual visible pairs'),
+    (NATIVE + 'NativeXy.cs', 'public const int Rows = 32;', 'public const int Rows = 3200;', 'XY density must count bounded actual visible pairs'),
+    (NATIVE + 'NativeXy.cs', 'int count = ++counts[row * Columns + column];', 'int count = 1;', 'XY density must count bounded actual visible pairs'),
+    (APP + 'Views/NativeChartLabWindow.cs', '_xyView.Click += delegate { _chart.ToggleXyDensity(); };', '', 'XY density must count bounded actual visible pairs'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'relative to the maximum cell count. Not a measurement.', 'measured intensity.', 'XY density must count bounded actual visible pairs'),
+    (NATIVE + 'NativeChartSurface.cs', 'NativeXyDensity density = _xyDensityEnabled ? NativeXyDensity.Build(next) : null;', 'NativeXyDensity density = _xyDensity;', 'XY density must count bounded actual visible pairs'),
 ]
 
 
