@@ -9662,6 +9662,20 @@ def check_r282w_third_census_and_bench_laws():
         if run.returncode != 0:
             problems.append("mirror_r282w (the third census + the bench laws) "
                             "must run clean:\n" + run.stdout.strip())
+    # Guard the path-scoped external witnesses and prove the faster
+    # zero/nonzero census agrees with the former count-based law.
+    for script, marker in [
+        ("test_r282w_chart_witnesses.py", "R282W CHART TEST WITNESS: 12/12"),
+        ("test_r282w_census_equivalence.py", "R282W CENSUS EQUIVALENCE: 2/2; 200 generated fixtures"),
+    ]:
+        probe = os.path.join(ROOT, "tools", "NativeChartProbe", script)
+        if not os.path.exists(probe):
+            problems.append("R282w regression probe is missing: " + script)
+            continue
+        probe_run = subprocess.run([sys.executable, probe], capture_output=True, text=True, timeout=30)
+        if probe_run.returncode != 0 or marker not in probe_run.stdout:
+            problems.append("R282w regression probe must run clean: " + script + "\n"
+                            + probe_run.stdout.strip() + probe_run.stderr.strip())
     return problems
 
 
@@ -45078,7 +45092,7 @@ def check_native_chart_lab_guards():
         result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.TimeoutExpired) as ex:
         return ["native chart lab static mutants could not run: %s" % ex]
-    if result.returncode != 0 or "NATIVE CHART STATIC GUARDS: 146/146 caught; 0 invalid." not in result.stdout:
+    if result.returncode != 0 or "NATIVE CHART STATIC GUARDS: 170/170 caught; 0 invalid." not in result.stdout:
         return ["native chart lab static mutants failed: " + (result.stdout + result.stderr)[-2000:]]
     return []
 

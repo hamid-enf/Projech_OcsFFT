@@ -23,13 +23,13 @@ namespace Enf.OcsFFT.App.Views
         private readonly WrapPanel _persistenceControls;
         private readonly WrapPanel _editorControls;
         private readonly Button _editorDraw, _editorUndo, _editorRedo;
-        private readonly Button _editorScale, _editorOffset, _editorInvert;
+        private readonly Button _editorScale, _editorOffset, _editorInvert, _editorBaseline;
         private readonly Button _persistenceRun, _persistenceDecay, _persistenceClear, _persistenceOverlay;
         private readonly TextBlock _state;
         private readonly TextBlock _pointerState;
         private readonly TextBlock _cursorState;
         private readonly TextBlock _persistenceCellState;
-        private readonly TextBlock _editorSampleState;
+        private readonly TextBlock _editorSampleState, _editorCompareState;
         private readonly Button _timeCursors;
         private readonly Button _valueCursors;
         private readonly Button _edgeSnap;
@@ -278,6 +278,10 @@ namespace Enf.OcsFFT.App.Views
             _editorOffset.Click += delegate { CycleEditorOffset(); };
             _editorInvert.Click += delegate { ToggleEditorInvert(); };
             _editorControls.Children.Add(_editorScale); _editorControls.Children.Add(_editorOffset); _editorControls.Children.Add(_editorInvert);
+            _editorBaseline = Button("Baseline: OFF");
+            _editorBaseline.ToolTip = "Optional dashed original synthetic table, transformed like the current view. Toggling cancels an active draft.";
+            _editorBaseline.Click += delegate { _chart.ToggleEditorBaseline(); };
+            _editorControls.Children.Add(_editorBaseline);
             legendRow.Children.Add(_editorControls);
             var legendKeys = new WrapPanel();
             _legendFirst = new TextBlock { FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 10, 0) };
@@ -304,11 +308,14 @@ namespace Enf.OcsFFT.App.Views
                 Margin = new Thickness(0, 3, 0, 0), Visibility = Visibility.Collapsed };
             _editorSampleState = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Solid(0xF0, 0xD6, 0x83),
                 Margin = new Thickness(0, 3, 0, 0), Visibility = Visibility.Collapsed };
+            _editorCompareState = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Solid(0xB5, 0xB7, 0xC1),
+                Margin = new Thickness(0, 3, 0, 0), Visibility = Visibility.Collapsed };
             footer.Children.Add(_state);
             footer.Children.Add(_pointerState);
             footer.Children.Add(_cursorState);
             footer.Children.Add(_persistenceCellState);
             footer.Children.Add(_editorSampleState);
+            footer.Children.Add(_editorCompareState);
             Grid.SetRow(footer, 6);
             root.Children.Add(footer);
 
@@ -579,6 +586,8 @@ namespace Enf.OcsFFT.App.Views
             _editorScale.Content = "Editor scale: " + transform.Scale.ToString("0.##", CultureInfo.InvariantCulture) + "x";
             _editorOffset.Content = "Editor offset: " + transform.Offset.ToString("+0.0;-0.0;0", CultureInfo.InvariantCulture);
             _editorInvert.Content = "Editor invert: " + (transform.Inverted ? "ON" : "OFF");
+            _editorBaseline.IsEnabled = _chart.IsEditor;
+            _editorBaseline.Content = "Baseline: " + (_chart.EditorBaselineEnabled ? "ON" : "OFF");
             _persistenceControls.Visibility = activePersistence ? Visibility.Visible : Visibility.Collapsed;
             bool canControl = CanControlPersistence();
             _persistenceRun.IsEnabled = _persistenceDecay.IsEnabled = _persistenceClear.IsEnabled = canControl;
@@ -692,7 +701,11 @@ namespace Enf.OcsFFT.App.Views
         private void UpdateEditorSampleText()
         {
             _editorSampleState.Visibility = _chart.IsEditor ? Visibility.Visible : Visibility.Collapsed;
+            _editorCompareState.Visibility = _chart.IsEditor ? Visibility.Visible : Visibility.Collapsed;
             if (!_chart.IsEditor) return;
+            _editorCompareState.Text = "Changed: " + _chart.EditorBaselineChangedSamples.ToString(CultureInfo.InvariantCulture)
+                + " finite samples vs original (committed raw bits; draft excluded). Baseline: "
+                + (_chart.EditorBaselineEnabled ? ((_chart.VisibleMask & 1) != 0 ? "dashed gray" : "on; series hidden") : "hidden") + ".";
             int index; double time, value;
             _editorSampleState.Text = _chart.TryGetSelectedEditorSample(out index, out time, out value)
                 ? "Editor sample #" + index.ToString(CultureInfo.InvariantCulture) + ": X "

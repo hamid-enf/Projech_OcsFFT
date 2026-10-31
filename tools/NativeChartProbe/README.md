@@ -41,6 +41,17 @@ hold, clear, navigation and draw order; it does not model a real dispatcher.
 The overlay does not fade, gap masks may hide valid samples, and all data is
 synthetic. See [`docs/CHART_LAB_PERSISTENCE_2026-10-31.md`](../../docs/CHART_LAB_PERSISTENCE_2026-10-31.md).
 
+Editor tests cover the synthetic 257-sample fixture, nearest-sample selection,
+transactional pencil previews, a 16-stroke undo/redo history, display-only
+affine/invert transform with inverse pencil, and a dashed original-baseline
+comparison of committed raw sample bits. The history baseline remains separate
+when old undo states are evicted. Gaps/seams are preserved; the baseline is a
+line overlay, so isolated baseline samples are not drawn as points. These are
+not the production editor, DAC output, hardware data or real WPF rendering.
+The independent randomized oracles cover selection, paint, history, transforms,
+and baseline counts; fake-WPF tests exercise actual control handlers only.
+See [`docs/CHART_LAB_EDITOR_2026-10-31.md`](../../docs/CHART_LAB_EDITOR_2026-10-31.md).
+
 On a machine with the .NET 10 SDK:
 
 ```powershell

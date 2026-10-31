@@ -263,9 +263,37 @@ def check(overlay=None):
          and surface.index('DrawPersistenceLatestPoints(dc, plot, _persistenceOverlay);') < surface.index('DrawPersistenceGapBands(dc, plot, _persistenceMap);')
          and 'they do not fade and masked columns stay hidden' in lab,
          'latest persistence points must use the latest retained sweep and preserve gap bands')
+    editor = read(BASE + 'src/OcsFFT.Charting.Native/NativeEditor.cs')
+    want('editorTest.Click += delegate { LoadEditor(); };' in lab and 'ChartLabSamples.EditorTable()' in lab
+         and 'Synthetic table only; not acquisition or measurement.' in lab
+         and 'for (int i = 114; i <= 124; i++) y[i] = double.NaN;' in samples and 'breaks[188] = true;' in samples,
+         'editor must use an explicitly synthetic fixture with an actual gap and seam')
+    want('public const double MinValue = -1.0;' in editor and 'public const double MaxValue = 1.0;' in editor
+         and '!NativeTrace.IsFinite(_trace.YAt(i)) || (i > first && _trace.BreakBefore(i))' in editor
+         and 'else if (selectEditor) SelectEditorSample(pos);' in surface
+         and '_editorDraw.Click += delegate { _chart.ToggleEditorDraw(); };' in lab,
+         'editor selection and opt-in pencil must respect the normalized table, gaps and seams')
+    want('public const int MaxUndoSteps = 16;' in editor and 'CheckCompatibilityAndChanges(Current.Trace, next.Trace)' in editor
+         and '_baseline = initial; _states = new[] { initial }; _position = 0;' in editor
+         and '_editorUndo.Click += delegate { _chart.UndoEditor(); };' in lab
+         and '_editorRedo.Click += delegate { _chart.RedoEditor(); };' in lab,
+         'editor history must preserve a separate baseline and bounded undo/redo')
+    want('return (Inverted ? -Scale : Scale) * raw + Offset;' in editor
+         and 'if (shown < Math.Min(a, b) || shown > Math.Max(a, b)) return false;' in editor
+         and 'double value = (shown - Offset) / (Inverted ? -Scale : Scale);' in editor
+         and '_editorTransform.TryToStored(y, out value)' in surface
+         and 'shown = ±scale × stored + offset' in lab,
+         'editor transform must be display-only with a bounded inverse pencil')
+    want('CountBaselineChanges(baseline.Trace, states[position].Trace)' in editor
+         and 'BitConverter.DoubleToInt64Bits(baseline.YAt(i)) != BitConverter.DoubleToInt64Bits(current.YAt(i))' in editor
+         and '_editorBaseline.Click += delegate { _chart.ToggleEditorBaseline(); };' in lab
+         and 'committed raw bits; draft excluded' in lab
+         and 'transform.DisplayTrace(_editorHistory.Baseline)' in surface
+         and 'if (_editorBaselineGeometry != null) DrawEditorBaseline(dc, plot);' in surface,
+         'editor baseline must compare committed raw samples and reproject the original reference')
     for name in ['NativeTrace.cs', 'NativeViewport.cs', 'NativeGestureMath.cs', 'NativeDigitalEdges.cs', 'NativeProjection.cs', 'NativeChartDocument.cs',
                  'NativeDocumentProjection.cs', 'NativeChartSurface.cs', 'NativeDenseAnalog.cs',
-                 'NativeDenseProjection.cs', 'NativeAxisTicks.cs', 'NativeTimeTicks.cs', 'NativePoints.cs', 'NativeAnnotations.cs', 'NativeXy.cs', 'NativePersistence.cs']:
+                 'NativeDenseProjection.cs', 'NativeAxisTicks.cs', 'NativeTimeTicks.cs', 'NativePoints.cs', 'NativeAnnotations.cs', 'NativeXy.cs', 'NativePersistence.cs', 'NativeEditor.cs']:
         code = read(BASE + 'src/OcsFFT.Charting.Native/' + name)
         want(not re.search(r'^\s*using\s+SciChart\b|\bSciChart\.[A-Z]', code, re.M),
              name + ' must not depend on SciChart')

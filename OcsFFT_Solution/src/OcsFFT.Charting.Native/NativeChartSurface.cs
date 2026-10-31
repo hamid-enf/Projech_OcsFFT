@@ -16,6 +16,8 @@ namespace Enf.OcsFFT.Charting.Native
         private NativeEditorSnapshot _editor;
         private NativeEditorHistory _editorHistory;
         private NativeEditorTransform _editorTransform = NativeEditorTransform.Identity;
+        private bool _editorBaselineEnabled;
+        private List<NativeSegment> _editorBaselineGeometry;
         private int _selectedEditorIndex = -1;
         private bool _editorDrawEnabled, _editorStrokeStarted;
         private int _editorAnchorIndex;
@@ -117,6 +119,7 @@ namespace Enf.OcsFFT.Charting.Native
         private static readonly Pen PointerPen = PenOf(0x99, 0xA9, 0xBB, 1.0);
         private static readonly Pen SelectedXyPen = PenOf(0xFF, 0xE4, 0x87, 2.0);
         private static readonly Pen EditorPreviewPen = PenOf(0xFF, 0xD7, 0x6A, 2.0);
+        private static readonly Pen EditorBaselinePen = DashedPen(0xA5, 0xA7, 0xB1);
         private static readonly Pen SelectedPersistencePen = PenOf(0xFF, 0xDE, 0x72, 1.5);
         private static readonly Pen CursorAPen = DashedPen(0xF3, 0xBD, 0x62);
         private static readonly Pen CursorBPen = DashedPen(0x6E, 0xE1, 0xF1);
@@ -132,6 +135,8 @@ namespace Enf.OcsFFT.Charting.Native
         public bool EditorPreviewVisible { get { return _editorDraftGeometry != null; } }
         public NativeEditorSnapshot EditorSnapshot { get { return _editor; } }
         public NativeEditorTransform EditorTransform { get { return _editorTransform; } }
+        public bool EditorBaselineEnabled { get { return IsEditor && _editorBaselineEnabled; } }
+        public int EditorBaselineChangedSamples { get { return _editorHistory == null ? 0 : _editorHistory.BaselineChangedSamples; } }
         public int EditorUndoDepth { get { return _editorHistory == null ? 0 : _editorHistory.UndoDepth; } }
         public int EditorRedoDepth { get { return _editorHistory == null ? 0 : _editorHistory.RedoDepth; } }
         public bool CanUndoEditor { get { return _editorHistory != null && _editorHistory.CanUndo; } }
@@ -398,6 +403,7 @@ namespace Enf.OcsFFT.Charting.Native
             _editor = null; _selectedEditorIndex = -1; _editorDrawEnabled = false;
             _editorHistory = null;
             _editorTransform = NativeEditorTransform.Identity;
+            _editorBaselineEnabled = false; _editorBaselineGeometry = null;
             _xyDensityEnabled = false; _xyDensity = null;
             _xyFrames = null; _xyFrameGeometry = null; _xyTrailEnabled = false;
             _xyEqualScale = false;
@@ -416,10 +422,12 @@ namespace Enf.OcsFFT.Charting.Native
                 return RefuseNavigation("Invalid series selection; view unchanged.");
             NativeProjectionSet next;
             NativeSamplePoint[][] points;
+            List<NativeSegment> baseline;
             try
             {
                 next = NativeDocumentProjection.Build(_document, _view, mask);
                 points = BuildPointLayers(_document, _view, mask, _analogMode);
+                baseline = BuildEditorBaseline(_view, _editorTransform, mask, _editorBaselineEnabled);
             }
             catch (ArgumentException)
             {
@@ -442,7 +450,7 @@ namespace Enf.OcsFFT.Charting.Native
             CancelGesture();
             _laneWindow = nextWindow;
             _snapInfo = "";
-            _visibleMask = mask;
+            _visibleMask = mask; _editorBaselineGeometry = baseline;
             if (_editor != null && (mask & 1) == 0) { _selectedEditorIndex = -1; _editorDrawEnabled = false; }
             _navigationMessage = "Visible series updated.";
             PublishView(_view, next, points);
@@ -462,6 +470,29 @@ namespace Enf.OcsFFT.Charting.Native
             InvalidateVisual(); NotifyViewportChanged();
         }
 
+        private List<NativeSegment> BuildEditorBaseline(NativeViewport view, NativeEditorTransform transform, int mask, bool enabled)
+        {
+            if (_editorHistory == null || !enabled || (mask & 1) == 0) return null;
+            return NativeProjection.Build(transform.DisplayTrace(_editorHistory.Baseline), view);
+        }
+
+        /// <summary>The optional dashed reference is the original synthetic
+        /// table, transformed just like the current table and drawn underneath.
+        /// It never changes authoring history, selection or the viewport.</summary>
+        public bool ToggleEditorBaseline()
+        {
+            if (!IsEditor) return false;
+            bool enabled = !_editorBaselineEnabled;
+            List<NativeSegment> baseline;
+            try { baseline = BuildEditorBaseline(_view, _editorTransform, _visibleMask, enabled); }
+            catch (ArgumentException) { return RefuseNavigation("Baseline exceeds safe projection precision; previous view kept."); }
+            CancelGesture();
+            _editorBaselineEnabled = enabled; _editorBaselineGeometry = baseline;
+            _navigationMessage = enabled ? "Original synthetic baseline shown." : "Original synthetic baseline hidden.";
+            InvalidateVisual(); NotifyViewportChanged();
+            return true;
+        }
+
         /// <summary>Change display arithmetic only. Build all geometry first;
         /// rejected changes cannot mutate the table, history, view or draft.</summary>
         public bool SetEditorTransform(NativeEditorTransform transform)
@@ -472,16 +503,19 @@ namespace Enf.OcsFFT.Charting.Native
             NativeChartDocument document;
             NativeProjectionSet geometry;
             NativeSamplePoint[][] points;
+            List<NativeSegment> baseline;
             try
             {
                 document = new NativeChartDocument(NativeChartLayout.AnalogOverlay,
                     new[] { new NativeChartSeries("EDIT", transform.DisplayTrace(_editor)) }, _fit.YMin, _fit.YMax);
                 geometry = NativeDocumentProjection.Build(document, _view, _visibleMask);
                 points = BuildPointLayers(document, _view, _visibleMask, _analogMode);
+                baseline = BuildEditorBaseline(_view, transform, _visibleMask, _editorBaselineEnabled);
             }
             catch (ArgumentException) { return RefuseNavigation("Editor transform exceeds safe projection precision; previous view kept."); }
             CancelGesture();
             _document = document; _editorTransform = transform;
+            _editorBaselineGeometry = baseline;
             _navigationMessage = "Display transform changed; stored table and view unchanged.";
             PublishView(_view, geometry, points);
             return true;
@@ -882,16 +916,19 @@ namespace Enf.OcsFFT.Charting.Native
             }
             NativeProjectionSet next;
             NativeSamplePoint[][] points;
+            List<NativeSegment> baseline;
             try
             {
                 next = NativeDocumentProjection.Build(_document, view, _visibleMask);
                 points = BuildPointLayers(_document, view, _visibleMask, _analogMode);
+                baseline = BuildEditorBaseline(view, _editorTransform, _visibleMask, _editorBaselineEnabled);
             }
             catch (ArgumentException)
             {
                 return RefuseNavigation("View exceeds safe projection precision; previous view kept.");
             }
             if (lanes.HasValue) _laneWindow = lanes.Value;
+            _editorBaselineGeometry = baseline;
             _navigationMessage = message;
             PublishView(view, next, points);
             return true;
@@ -1016,6 +1053,7 @@ namespace Enf.OcsFFT.Charting.Native
             else if (_denseGeometry != null) DrawDenseData(dc, plot, _denseGeometry);
             else
             {
+                if (_editorBaselineGeometry != null) DrawEditorBaseline(dc, plot);
                 for (int row = 0; row < _geometry.Count; row++)
                 {
                     NativeProjectedSeries layer = _geometry.LayerAt(row);
@@ -1244,6 +1282,14 @@ namespace Enf.OcsFFT.Charting.Native
                 || x < _view.XMin || x > _view.XMax || y < _view.YMin || y > _view.YMax) return;
             dc.DrawEllipse(null, SelectedXyPen, new Point(plot.Left + (x - _view.XMin) / _view.XSpan * plot.Width,
                 plot.Bottom - (y - _view.YMin) / _view.YSpan * plot.Height), 5.0, 5.0);
+        }
+
+        private void DrawEditorBaseline(DrawingContext dc, Rect plot)
+        {
+            foreach (NativeSegment segment in _editorBaselineGeometry)
+                dc.DrawLine(EditorBaselinePen,
+                    new Point(plot.Left + segment.X0 * plot.Width, plot.Bottom - segment.Y0 * plot.Height),
+                    new Point(plot.Left + segment.X1 * plot.Width, plot.Bottom - segment.Y1 * plot.Height));
         }
 
         private void DrawEditorPreview(DrawingContext dc, Rect plot)

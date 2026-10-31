@@ -17,6 +17,7 @@
 Plus the round's own four product laws (the frequency port, the
 stall-only ledger, position-first Auto-set, the 12..20-row table).
 """
+import ast
 import os
 import re
 import sys
@@ -27,6 +28,18 @@ TESTS = os.path.join(ROOT, "OcsFFT_Solution", "tests")
 
 CHECKS = []
 WHITELIST = {}     # (kind, name) -> reason
+
+# These read-only chart inspection seams are named by the fake-WPF chart
+# tests, which are compiled outside OcsFFT_Solution/tests. This is not a
+# blanket name whitelist: the exact source path and property must match, and
+# the witness must still be linked by the runner, called from Main, and read
+# inside that called test. Product use is not implied.
+CHART_TEST_WITNESSES = {
+    ("OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeChartSurface.cs", "EditorPreviewVisible"):
+        ("tools/NativeChartWpfStubProbe/EditorDrawUiTests.cs", "EditorDrawUiTests"),
+    ("OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeChartSurface.cs", "EditorSnapshot"):
+        ("tools/NativeChartWpfStubProbe/EditorDrawUiTests.cs", "EditorDrawUiTests"),
+}
 
 
 def check(name, ok, detail=""):
@@ -86,6 +99,49 @@ def strip_cs(text):
     return "".join(out)
 
 
+def _method_body(source, name):
+    """Find a parameterless static method and its balanced body in stripped C#."""
+    source = strip_cs(source)
+    match = re.search(r"\bstatic\s+\w+\s+%s\s*\(\s*\)\s*\{" % re.escape(name), source)
+    if not match:
+        return None
+    depth = 1
+    for i in range(match.end(), len(source)):
+        if source[i] == "{":
+            depth += 1
+        elif source[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return source[match.end():i]
+    return None
+
+
+def has_chart_test_witness(relative_path, name, root=ROOT):
+    """A path-scoped exception only while a linked, invoked chart test reads it."""
+    witness = CHART_TEST_WITNESSES.get((relative_path.replace("\\", "/"), name))
+    if witness is None:
+        return False
+    test_path, test_method = witness
+    def read(rel):
+        with open(os.path.join(root, *rel.split("/")), encoding="utf-8-sig") as f:
+            return f.read()
+    try:
+        runner = ast.parse(read("tools/NativeChartProbe/run_linux.py"))
+        # Ignore comments and unrelated strings; the file must be added to src.
+        linked = any(isinstance(node, ast.AugAssign) and isinstance(node.target, ast.Name)
+                     and node.target.id == "src" and isinstance(node.op, ast.Add)
+                     and any(isinstance(value, ast.Constant) and value.value == test_path
+                             for value in ast.walk(node.value))
+                     for node in ast.walk(runner))
+        main = _method_body(read("tools/NativeChartWpfStubProbe/Program.cs"), "Main")
+        body = _method_body(read(test_path), test_method)
+    except (OSError, SyntaxError, UnicodeError):
+        return False
+    return (linked and main is not None and body is not None
+            and re.search(r"\b%s\s*\(\s*\)\s*;" % re.escape(test_method), main) is not None
+            and re.search(r"\.\s*%s\b" % re.escape(name), body) is not None)
+
+
 CS_RAW, CS_STRIPPED, XAML_RAW = {}, {}, {}
 for base in (SRC, TESTS):
     for _d, _f, files in os.walk(base):
@@ -138,12 +194,14 @@ def census_enums():
                 # occurrences outside this enum's span, corpus-wide
                 before = text[:m.start()]
                 after = text[i:]
-                outside = occ(member, before) + occ(member, after)
-                others = sum(occ(member, t) for q, t in CS_STRIPPED.items() if q != p)
-                xaml = occ(member, ALL_XAML)
-                raw = len(re.findall(r'["\'(<]\s*%s\b' % re.escape(member), ALL_CS_RAW))
-                if outside == 0 and others == 0 and xaml == 0 and raw == 0:
-                    findings.append((os.path.relpath(p, ROOT), m.group(1), member))
+                # Only existence matters. Stop on the first witness rather
+                # than count every occurrence across the whole source tree.
+                if (occ(member, before) or occ(member, after)
+                        or any(occ(member, t) for q, t in CS_STRIPPED.items() if q != p)
+                        or occ(member, ALL_XAML)
+                        or re.search(r'["\'(<]\s*%s\b' % re.escape(member), ALL_CS_RAW)):
+                    continue
+                findings.append((os.path.relpath(p, ROOT), m.group(1), member))
     return findings
 
 
@@ -159,12 +217,14 @@ def census_properties():
             name = m.group(1)
             if name in ("Count", "Length", "Name", "Value", "Item", "IsEnabled"):
                 continue          # framework/interface-implied shapes
-            outside = occ(name, text[:m.start()]) + occ(name, text[m.end():])
-            others = sum(occ(name, t) for q, t in CS_STRIPPED.items() if q != p)
-            xaml = occ(name, ALL_XAML)
-            raw = len(re.findall(r'["\'{(<]\s*%s\b' % re.escape(name), ALL_CS_RAW))
-            if outside == 0 and others == 0 and xaml == 0 and raw == 0:
-                findings.append((os.path.relpath(p, ROOT), name))
+            # Preserve the four original search domains, but stop as soon as
+            # one names the property: counts were only ever compared to zero.
+            if (occ(name, text[:m.start()]) or occ(name, text[m.end():])
+                    or any(occ(name, t) for q, t in CS_STRIPPED.items() if q != p)
+                    or occ(name, ALL_XAML)
+                    or re.search(r'["\'{(<]\s*%s\b' % re.escape(name), ALL_CS_RAW)):
+                continue
+            findings.append((os.path.relpath(p, ROOT), name))
     return findings
 
 
@@ -265,6 +325,10 @@ def main():
             name = item[1] if kind != "E" else (item[1] + "." + item[2])
             key = (kind, name)
             if key in WHITELIST:
+                continue
+            if kind == "P" and has_chart_test_witness(item[0], name):
+                check("P %s (%s) — read by linked and invoked fake-WPF test; not product usage"
+                      % (name, item[0]), True)
                 continue
             check("%s %s (%s) — %s" % (kind, name, item[0], label),
                   False, "remove it or whitelist it with a reason")

@@ -1,4 +1,4 @@
-# Chart Lab — ماتریس قابلیت‌ها، gesture و نمایش، `R282.346`
+# Chart Lab — ماتریس قابلیت‌ها، gesture و نمایش، `R282.351`
 
 ## جایگاه و منبع
 
@@ -6,7 +6,11 @@
 
 منابع خوانده‌شده: `OcsFFT.App/Views/{OscilloscopeWindow,SignalLabWindow,ArbWaveEditorWindow,DigitalScopeWindow,PatternOutWindow,LogicAnalyzerWindow}.xaml{,.cs}`، کنترل‌های `OcsFFT.Charting/Views/{SimpleLineChart,DigitalLaneChart,ZoomToolbar}.xaml{,.cs}` و `OcsFFT.Charting.Native`. `DigitalScopeWindow` همان پنجرهٔ Digital Output با پیش‌نمایش PWM است؛ `PatternOutWindow` خروجی جدول/الگو را نیز پوشش می‌دهد. شمارهٔ خطوط ممکن است در آینده تغییر کند؛ نام کلاس، کنترل و handler معیار جست‌وجو است.
 
-## به‌روزرسانی `R282.342` تا `R282.346` — وضعیت فعلی
+## به‌روزرسانی `R282.347` تا `R282.351` — وضعیت فعلی
+
+Editor فقط در Lab مصنوعی: جدول ۲۵۷ نمونه‌ای با gap/seam، انتخاب نزدیک‌ترین نمونه، قلم opt-in با preview و لغو امن، تاریخچهٔ مستقل ۱۶ stroke، scale/offset/invert نمایشی و inverse قلم، و baseline خط‌چین با شمارش اختلاف committed خام. این‌ها Editor محصول یا جدول و خروجی DAC نیستند؛ Range Fit، ویرایش واقعی A/B، cursor نمونه‌دقیق و دادهٔ واقعی همچنان ساخته نشده‌اند. جزئیات [`CHART_LAB_EDITOR_2026-10-31.md`](CHART_LAB_EDITOR_2026-10-31.md)، کارت جاری [`MANUAL_TESTS.md`](MANUAL_TESTS.md). اجرای Windows/WPF، مالکیت داده، decoder/measurement/MSO و benchmark باقی‌اند.
+
+## به‌روزرسانی `R282.342` تا `R282.346` — تاریخی
 
 نقشهٔ ماندگاری **مصنوعی** با تاریخچهٔ ۱۶ sweep، وزن زمان host، کنترل RUN/HOLD/decay/clear، انتخاب سلول و نقطه‌های اختیاری sweep آخر به Lab افزوده شد. gap هر sweep retained ستون را محافظه‌کارانه پوشش می‌دهد؛ مقدار آن نامعلوم است و نقاط آخر در HOLD محو نمی‌شوند. این قابلیت، persistence واقعی Oscilloscope یا دادهٔ acquisition/measurement نیست و مساوات با map محصول را ادعا نمی‌کند. قرارداد و شواهد در [`CHART_LAB_PERSISTENCE_2026-10-31.md`](CHART_LAB_PERSISTENCE_2026-10-31.md)؛ کارت جاری در [`MANUAL_TESTS.md`](MANUAL_TESTS.md). ماتریس تاریخی پایین با این به‌روزرسانی و به‌روزرسانی‌های XY و display خوانده شود.
 

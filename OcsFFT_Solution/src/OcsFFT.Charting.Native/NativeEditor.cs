@@ -156,6 +156,7 @@ namespace Enf.OcsFFT.Charting.Native
         private readonly NativeEditorSnapshot _baseline;
         private readonly NativeEditorSnapshot[] _states;
         private readonly int _position;
+        private readonly int _baselineChangedSamples;
 
         public NativeEditorHistory(NativeEditorSnapshot initial)
         {
@@ -164,7 +165,24 @@ namespace Enf.OcsFFT.Charting.Native
         }
 
         private NativeEditorHistory(NativeEditorSnapshot baseline, NativeEditorSnapshot[] states, int position)
-        { _baseline = baseline; _states = states; _position = position; }
+        {
+            _baseline = baseline; _states = states; _position = position;
+            _baselineChangedSamples = CountBaselineChanges(baseline.Trace, states[position].Trace);
+        }
+
+        /// <summary>Number of finite raw samples whose bits differ from the
+        /// original table. Gaps are excluded and signed zero is distinct.
+        /// This counts the committed state, never a pending drawing preview.</summary>
+        public int BaselineChangedSamples { get { return _baselineChangedSamples; } }
+
+        private static int CountBaselineChanges(NativeTrace baseline, NativeTrace current)
+        {
+            int count = 0;
+            for (int i = 0; i < baseline.Count; i++)
+                if (NativeTrace.IsFinite(baseline.YAt(i))
+                    && BitConverter.DoubleToInt64Bits(baseline.YAt(i)) != BitConverter.DoubleToInt64Bits(current.YAt(i))) count++;
+            return count;
+        }
 
         public NativeEditorSnapshot Baseline { get { return _baseline; } }
         public NativeEditorSnapshot Current { get { return _states[_position]; } }

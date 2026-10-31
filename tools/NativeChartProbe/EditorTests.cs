@@ -60,6 +60,7 @@ internal static partial class Program
         EditorPaintTests();
         EditorHistoryTests();
         EditorTransformTests();
+        EditorBaselineTests();
     }
 
     private static void EditorPaintTests()
@@ -136,6 +137,7 @@ internal static partial class Program
         var initial = new NativeEditorSnapshot(new NativeTrace(x, values, breaks, NativeTraceMode.Analog));
         var empty = new NativeEditorHistory(initial);
         Check(Throws(delegate { new NativeEditorHistory(null); }) && Throws(delegate { empty.Commit(null); })
+            && !empty.CanUndo && !empty.CanRedo
             && ReferenceEquals(empty.Undo(), empty) && ReferenceEquals(empty.Redo(), empty)
             && empty.UndoDepth == 0 && empty.RedoDepth == 0,
             "editor history validates initial snapshot and has safe empty boundaries");
@@ -268,5 +270,67 @@ internal static partial class Program
         }
         Check(bad == 0, "editor transform oracle checks 6000 affine and inverse cases");
         Console.WriteLine("Editor transform oracle: 6000 cases, " + bad + " mismatches.");
+    }
+
+    private static void EditorBaselineTests()
+    {
+        var baseline = new NativeEditorSnapshot(ChartLabSamples.EditorTable());
+        var history = new NativeEditorHistory(baseline); NativeEditorSnapshot next;
+        Check(history.BaselineChangedSamples == 0 && ReferenceEquals(history.Baseline, baseline),
+            "editor baseline starts with zero changed committed samples");
+        bool ok = baseline.TryPaintSegment(30, -.8, 60, .8, out next);
+        history = history.Commit(next);
+        int expected = 0;
+        for (int i = 0; i < baseline.Trace.Count; i++)
+            if (NativeTrace.IsFinite(baseline.Trace.YAt(i)) &&
+                BitConverter.DoubleToInt64Bits(baseline.Trace.YAt(i)) != BitConverter.DoubleToInt64Bits(next.Trace.YAt(i))) expected++;
+        Check(ok && expected == 31 && history.BaselineChangedSamples == expected
+            && ReferenceEquals(history.Baseline, baseline) && double.IsNaN(next.Trace.YAt(118)) && next.Trace.BreakBefore(188),
+            "baseline changed count includes edited finite samples but never counts unchanged gaps or seams");
+        var after = history; history = history.Undo();
+        Check(history.BaselineChangedSamples == 0 && ReferenceEquals(history.Baseline, baseline),
+            "undo updates changed count against the original baseline");
+        history = history.Redo();
+        Check(history.BaselineChangedSamples == expected && ReferenceEquals(history.Baseline, baseline),
+            "redo restores changed count against the same baseline");
+        for (int i = 0; i < 25; i++)
+        {
+            history.Current.TryPaintSegment(5, (i + 1) / 100.0, 5, (i + 1) / 100.0, out next);
+            history = history.Commit(next);
+        }
+        Check(history.UndoDepth == 16 && ReferenceEquals(history.Baseline, baseline)
+            && history.BaselineChangedSamples == expected + 1,
+            "history eviction does not replace baseline or change its comparison");
+        history.Current.TryPaintSegment(5, baseline.Trace.YAt(5), 5, baseline.Trace.YAt(5), out next);
+        history = history.Commit(next);
+        Check(history.BaselineChangedSamples == expected && history.Undo().BaselineChangedSamples == expected + 1,
+            "restoring the original value reduces count and remains undoable");
+        double negativeZero = BitConverter.Int64BitsToDouble(unchecked((long)0x8000000000000000UL));
+        var zero = new NativeEditorSnapshot(new NativeTrace(new[] { 0.0, 1.0 }, new[] { 0.0, double.NaN }, null, NativeTraceMode.Analog));
+        var zeros = new NativeEditorHistory(zero);
+        zero.TryPaintSegment(0, negativeZero, 0, negativeZero, out next); zeros = zeros.Commit(next);
+        Check(zeros.BaselineChangedSamples == 1 && zeros.Undo().BaselineChangedSamples == 0
+            && zeros.RedoDepth == 0, "exact raw-bit comparison distinguishes signed zero but excludes a NaN gap");
+        var rng = new Random(35111); int mismatches = 0;
+        history = new NativeEditorHistory(baseline);
+        for (int i = 0; i < 3500; i++)
+        {
+            int action = rng.Next(4);
+            if (action == 0) history = history.Undo();
+            else if (action == 1) history = history.Redo();
+            else
+            {
+                int index = rng.Next(baseline.Trace.Count);
+                double value = rng.NextDouble() * 2 - 1;
+                if (history.Current.TryPaintSegment(index, value, index, value, out next)) history = history.Commit(next);
+            }
+            int oracle = 0;
+            for (int j = 0; j < baseline.Trace.Count; j++)
+                if (NativeTrace.IsFinite(baseline.Trace.YAt(j)) &&
+                    BitConverter.DoubleToInt64Bits(baseline.Trace.YAt(j)) != BitConverter.DoubleToInt64Bits(history.Current.Trace.YAt(j))) oracle++;
+            if (history.BaselineChangedSamples != oracle || !ReferenceEquals(history.Baseline, baseline)) mismatches++;
+        }
+        Check(mismatches == 0, "independent baseline-bit oracle checks 3500 edit/undo/redo states");
+        Console.WriteLine("Editor baseline oracle: 3500 states, " + mismatches + " mismatches.");
     }
 }
