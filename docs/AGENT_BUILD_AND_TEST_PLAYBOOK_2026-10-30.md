@@ -13,7 +13,7 @@
 ## روش کار مؤثر، نه یک آزمون جادویی
 
 - تغییر کوچک را از قرارداد و سورس واقعی شروع کن؛ مسیر فایل، اتصال XAML/handler، قرارداد ورودی، وضعیت و مالکیت بافر و اثر جانبی روی داده را بررسی کن. موارد ناشناخته را فرض نکن. برای هر کد واقعی، آزمون boundary/خطا و یک مرجع مستقل بنویس؛ آزمایش happy path به‌تنهایی کافی نیست.
-- **type-check واقعی پیش از تحویل:** `tools/net472_compile_probe.py` چهار target غیر-WPF را با Roslyn و referenceهای Framework کامپایل می‌کند. برای چارت جدید `tools/NativeChartProbe/compile_wpf.py` علاوه بر آن فایل‌های فهرست‌شدهٔ موتور WPF (اکنون ۱۱ فایل)، دو فایل پنجره و `BuildInfo` را مستقیماً با metadata واقعی `PresentationFramework`, `PresentationCore`, `WindowsBase` type-check می‌کند. به‌خاطر نبود MSBuild/Windows در این محیط، نه XAML build کامل و نه اجرای WPF ادعا نمی‌شود. `docs/NET472_COMPILE_PROBE.md` محدودیت probe عمومی را شرح می‌دهد.
+- **type-check واقعی پیش از تحویل:** `tools/net472_compile_probe.py` چهار target غیر-WPF را با Roslyn و referenceهای Framework کامپایل می‌کند. برای چارت جدید `tools/NativeChartProbe/compile_wpf.py` علاوه بر آن فایل‌های فهرست‌شدهٔ موتور WPF (اکنون ۱۴ فایل)، دو فایل پنجره و `BuildInfo` را مستقیماً با metadata واقعی `PresentationFramework`, `PresentationCore`, `WindowsBase` type-check می‌کند. به‌خاطر نبود MSBuild/Windows در این محیط، نه XAML build کامل و نه اجرای WPF ادعا نمی‌شود. `docs/NET472_COMPILE_PROBE.md` محدودیت probe عمومی را شرح می‌دهد.
 - **رفتار واقعی با fixture مصنوعی:** probe منطق، سورس تولیدی را مستقیم کامپایل می‌کند؛ تست clipping از الگوریتم مرجع متفاوت استفاده می‌کند. برای event/UI، کد پنجرهٔ واقعی با اشیای WPF ساختگی اجرا شده تا wiring، وضعیت و دکمه‌ها بررسی شوند، نه اینکه رندر WPF واقعی شبیه‌سازی‌شده تلقی شود.
 - **آزمون کیفیت آزمون:** `mutation_probe.py` نسخه‌های معیوبِ موقتی می‌سازد، الزام می‌کند هر کدام کامپایل شوند و سپس assertion نام‌دار آنها را رد کند. guardهای ساختاری mutation جدا دارند. تستی که فقط موفق می‌شود اما تغییر خراب را نمی‌گیرد کافی نیست. جهش نامعتبر یا کامپایل‌نشده نباید «شناسایی رفتاری» حساب شود.
 - **ابزارهای محافظ:** `python3 tools/static_checks.py` کل suite را اجرا می‌کند؛ `--help` نیز کل suite را اجرا می‌کند. `python3 tools/verify_checkout.py` فقط markerهای checkout را چک می‌کند، نه build. `tools/NativeChartProbe/check_integration.py` و `test_integration_guards.py` مرز چارت موازی، ترتیب/نشان LAB و حفظ SciChart را بررسی می‌کنند. برای suite کامل، snapshot کد/اسناد را در طول اجرا تغییر نده و چند اجرای سنگین هم‌زمان راه نینداز.
@@ -169,3 +169,43 @@ tail -30 "$HOME/sessionwork/static.log"
 فرمان‌های بخش بالا اکنون `NativeGestureMath.cs` و `NativeDigitalEdges.cs` را نیز صریحاً کامپایل می‌کنند. پروژهٔ pure آنها را لینک می‌کند و پروژهٔ fake-WPF با glob می‌گیرد. `GestureMathTests.cs`, `GestureUiTests.cs` و `CursorUiTests.cs` به runner Linux و mutation متصل‌اند؛ برای بازسازی از همان دستورهای `run_linux.py`, `compile_wpf.py` و `mutation_probe.py` استفاده کنید. static guard عدد 58/58 و wrapper متناظر در `tools/static_checks.py` دارد. منطق **141/0** با oracleهای ۵۰۰۰ anchor، ۵۰۰۰ lane و ۲۰۰۰ edge و clipping ‏۱۰۰۰۰؛ fake-WPF **140/0**، جهش قابل‌کامپایل **115/115** و guard **58/58**؛ type-check چهار target غیر-WPF ‏**310/15/4/1** فایل بود. `NativeNavigation.TryPanX/TryZoomX` و gesture دوبعدی به یک منطق محور با محدودهٔ fit گسترش‌یافته متصل‌اند؛ census مستقل پس از یکپارچه‌سازی **6/6** شد. metadata ثالث صرفاً type-check است و stand-in واقعی WPF، layout، DPI و clipping را ثابت نمی‌کند. هویت، حدود و ماتریس منابع در [`CHART_LAB_FEATURE_MATRIX_2026-10-31.md`](CHART_LAB_FEATURE_MATRIX_2026-10-31.md) است.
 
 suite جامع نهایی `R282.335` روی snapshot ثابت ۲۳۳۰مسیره **532/532** با خروج صفر بود؛ SHA256 manifest پیش و پس `69562e7571755f5c6bc53cf7b02b7d760a781612cb1fcd973d3afb0680322262` و لاگ `34cfb2166cdc7d592a19a7bd0cfbea164a0935a8a6d6b26e51b48d219f3b6abc`؛ لاگ موقتی `~/sessionwork/gesture-shared-static-final.log` است. snapshot قبل از ثبت این نتیجه در اسناد است و کد/تست پس از آن تغییر نکرد. برای ارزیابی صرفاً ریاضی یکپارچه‌سازی، دو سورس موقت پیش/پس و `Parity.cs` در `~/sessionwork/gesture-parity/` با seed ‏`685392` و همان compiler/runtime اجرا شدند: ۱۷۷٬۰۰۰ عملیات، ۱۷۲٬۱۵۲ پذیرش، ۵۰۰ fit نامعتبر و SHA256 خروجی دودویی یکسان `83fa15f428e82eafc299d82f5de43d160cf13d787fe86ce3c0ed981d60a95eee`. این فایل‌های scratch خارج از Git و سورس پیش-refactor commit نشده‌اند؛ چنین تطابقی آزمون درستی مستقل، WPF یا parity با SciChart نیست. دستورهای پایدار بازسازی probeهای جاری بالاتر ثبت شده‌اند.
+
+
+### بازسازی محور/نمایش/annotation (`R282.336`)
+
+`run_linux.py` و پروژهٔ pure اکنون `NativeTimeTicks.cs`, `NativeAnnotations.cs`, `NativePoints.cs` و `DisplayFeatureTests.cs` را نیز کامپایل می‌کنند؛ runner fake و mutation شامل `DisplayUiTests.cs` هستند و `compile_wpf.py` چهارده سورس Native را صریحاً type-check می‌کند. همان دستورهای بالای سند، با همان ریسک reference ثالث، کاربرد دارند. نتیجهٔ فعلی: منطق **162/0** (clipping **10000/0**، ۵۰۰۰ محور زمان، ۳۰۰۰ region، ۲۰۰۰ نقطه و ۲۰۰۰ بازهٔ ULP)، fake-WPF **189/0**، mutation اجرایی **148/148** و guard **75/75**. آزمون هفت ULP قبل از اصلاح **160/1** بود. census مستقل **6/6**، checkout verification و type-check چهار target غیر-WPF ‏**310/15/4/1** نیز پاس شدند. مدل محاسبهٔ tick و gutter با تغییر viewport/DPI invalidate می‌شود؛ این صرفاً شواهد correctness/reuse است، نه benchmark. جزئیات [`CHART_LAB_DISPLAY_2026-10-31.md`](CHART_LAB_DISPLAY_2026-10-31.md). Windows/WPF واقعی و DPI هنوز جداگانه باید آزموده شوند.
+
+
+suite جامع `R282.336` روی snapshot ثابت **۲۳۳۶ مسیر**، از جمله فایل‌های جدید untracked، با خروج صفر **532/532** بود. SHA256 فایل manifest پیش و پس `7a2ddce1d18b739737850e0fc72df04920c881be5ec53eb34ffd620c98d4f75f` و SHA256 لاگ `34cfb2166cdc7d592a19a7bd0cfbea164a0935a8a6d6b26e51b48d219f3b6abc` است؛ لاگ موقتی `~/sessionwork/display-static-final.log`. شمارش شامل فقط خطوط `^\[PASS\]`/`^\[FAIL\]` و `RESULT` نهایی است. snapshot پیش از ثبت همین نتیجه در اسناد گرفته شد؛ پس از آن تنها اسناد نتیجه تغییر کردند، نه کد یا تست. manifestها در `~/sessionwork/display-static-{before,after}.json` موقت‌اند و ممکن است پاک شوند؛ برای بازسازی دوباره از فایل‌های tracked و untracked مجاز، mode و SHA256 محتوای هر مسیر را با ترتیب نام ثابت ثبت و پیش/پس مقایسه کن.
+
+برای بازسازی manifest مشابه، از **ریشهٔ مخزن**، قبل و بعد از suite جداگانه با نام خروجی متفاوت اجرا و سپس `cmp` کن؛ فایل‌های ignored عمداً داخل آن نیستند:
+
+```bash
+mkdir -p "$HOME/sessionwork"
+python3 - "$HOME/sessionwork/chart-manifest-before.json" <<'PYTHON'
+import hashlib, json, os, stat, subprocess, sys
+from pathlib import Path
+paths = subprocess.check_output(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"]).split(b"\0")
+result = {}
+for raw in paths:
+    if not raw:
+        continue
+    name = os.fsdecode(raw)
+    path = Path(name)
+    info = path.lstat()
+    if stat.S_ISREG(info.st_mode):
+        h = hashlib.sha256()
+        with path.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                h.update(chunk)
+        result[name] = {"mode": oct(stat.S_IMODE(info.st_mode)), "size": info.st_size, "sha256": h.hexdigest()}
+    elif stat.S_ISLNK(info.st_mode):
+        result[name] = {"mode": "symlink", "target": os.readlink(path)}
+    else:
+        raise SystemExit("unexpected path kind: " + name)
+Path(sys.argv[1]).write_text(json.dumps(result, sort_keys=True, indent=1, ensure_ascii=False) + "\n")
+PYTHON
+sha256sum "$HOME/sessionwork/chart-manifest-before.json"
+# بعد از suite فرمان Python را با chart-manifest-after.json تکرار کن:
+cmp "$HOME/sessionwork/chart-manifest-before.json" "$HOME/sessionwork/chart-manifest-after.json"
+```

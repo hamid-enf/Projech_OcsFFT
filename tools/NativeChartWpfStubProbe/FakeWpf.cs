@@ -44,6 +44,7 @@ namespace System.Windows
     public struct FontWeight { }
     public static class FontWeights { public static FontWeight SemiBold { get { return new FontWeight(); } } }
     public enum TextWrapping { WrapWithOverflow, NoWrap, Wrap }
+    public enum Visibility { Visible, Hidden, Collapsed }
     public enum VerticalAlignment { Center }
     public class RoutedEventArgs : EventArgs { }
     public delegate void RoutedEventHandler(object sender, RoutedEventArgs e);
@@ -51,6 +52,7 @@ namespace System.Windows
     {
         public bool Focusable { get; set; }
         public bool IsEnabled { get; set; }
+        public Visibility Visibility { get; set; }
         public bool ClipToBounds { get; set; }
         public bool SnapsToDevicePixels { get; set; }
         public Cursor Cursor { get; set; }
@@ -174,7 +176,8 @@ namespace System.Windows.Media
     {
         public Brush Brush { get; private set; }
         public DashStyle DashStyle { get; set; }
-        public Pen(Brush brush, double thickness) { Brush = brush; }
+        public double Thickness { get; private set; }
+        public Pen(Brush brush, double thickness) { Brush = brush; Thickness = thickness; }
         public void Freeze() { }
     }
     public class RectangleGeometry { public RectangleGeometry(Rect rect) { } }
@@ -192,9 +195,11 @@ namespace System.Windows.Media
     {
         public Color Color;
         public Point Start, End;
+        public double Thickness;
         public bool Dashed;
     }
-    public sealed class RectangleRecord { public Color Color; public Rect Rect; }
+    public sealed class RectangleRecord { public Color Color; public Rect Rect; public bool HasPen; }
+    public sealed class EllipseRecord { public Color Color; public Point Center; public double RadiusX, RadiusY; }
     public sealed class TextRecord { public string Text; public Point Point; public double Width, Height; }
     public struct DpiScale { public double PixelsPerDip { get { return 1.0; } } }
     public static class VisualTreeHelper { public static DpiScale GetDpi(object visual) { return new DpiScale(); } }
@@ -205,12 +210,13 @@ namespace System.Windows.Media
         public readonly List<string> Texts = new List<string>();
         public readonly List<TextRecord> TextRecords = new List<TextRecord>();
         public readonly List<RectangleRecord> RectangleRecords = new List<RectangleRecord>();
+        public readonly List<EllipseRecord> EllipseRecords = new List<EllipseRecord>();
         public bool NonFinitePoint;
         public void DrawRectangle(Brush brush, Pen pen, Rect rect)
         {
             Rectangles++;
             var solid = brush as SolidColorBrush;
-            if (solid != null) RectangleRecords.Add(new RectangleRecord { Color = solid.Color, Rect = rect });
+            if (solid != null) RectangleRecords.Add(new RectangleRecord { Color = solid.Color, Rect = rect, HasPen = pen != null });
             if (double.IsNaN(rect.X) || double.IsInfinity(rect.X) || double.IsNaN(rect.Y) || double.IsInfinity(rect.Y)
                 || double.IsNaN(rect.Width) || double.IsInfinity(rect.Width) || double.IsNaN(rect.Height) || double.IsInfinity(rect.Height)
                 || rect.Width < 0 || rect.Height < 0) NonFinitePoint = true;
@@ -220,10 +226,18 @@ namespace System.Windows.Media
             if (double.IsNaN(a.X) || double.IsInfinity(a.X) || double.IsNaN(a.Y) || double.IsInfinity(a.Y)
                 || double.IsNaN(b.X) || double.IsInfinity(b.X) || double.IsNaN(b.Y) || double.IsInfinity(b.Y)) NonFinitePoint = true;
             var solid = pen.Brush as SolidColorBrush;
-            if (solid != null) Lines.Add(new LineRecord { Color = solid.Color, Start = a, End = b, Dashed = pen.DashStyle != null });
+            if (solid != null) Lines.Add(new LineRecord { Color = solid.Color, Start = a, End = b, Thickness = pen.Thickness, Dashed = pen.DashStyle != null });
             if (solid != null && solid.Color.R == 0x57 && solid.Color.G == 0xD5) CyanLines++;
             if (solid != null && solid.Color.R == 0xEC && solid.Color.G == 0xB0) AmberLines++;
             if (solid != null && solid.Color.R == 0x99 && solid.Color.G == 0xA9) PointerLines++;
+        }
+        public void DrawEllipse(Brush brush, Pen pen, Point center, double radiusX, double radiusY)
+        {
+            var solid = brush as SolidColorBrush;
+            if (solid != null) EllipseRecords.Add(new EllipseRecord { Color = solid.Color, Center = center, RadiusX = radiusX, RadiusY = radiusY });
+            if (double.IsNaN(center.X) || double.IsInfinity(center.X) || double.IsNaN(center.Y) || double.IsInfinity(center.Y)
+                || double.IsNaN(radiusX) || double.IsInfinity(radiusX) || radiusX < 0
+                || double.IsNaN(radiusY) || double.IsInfinity(radiusY) || radiusY < 0) NonFinitePoint = true;
         }
         public void DrawText(FormattedText text, Point p)
         { Labels++; Texts.Add(text.Text); TextRecords.Add(new TextRecord { Text = text.Text, Point = p, Width = text.Width, Height = text.Height }); }

@@ -89,6 +89,23 @@ CASES = [
      'private bool IsDigital { get { return _document != null && _document.Layout == NativeChartLayout.DigitalLanes; } }',
      'private bool IsDigital { get { return _document != null && _document.Layout == NativeChartLayout.DigitalLanes && _document.Count > 1; } }',
      'digital row window'),
+    (NATIVE + 'NativeTimeTicks.cs', 'unit = "µs"; scale = 1e-6;', 'unit = "ms"; scale = 1e-6;', 'time ticks must use span units'),
+    (NATIVE + 'NativeTimeTicks.cs', 'parsed <= previous', 'parsed < previous', 'retain precision'),
+    (NATIVE + 'NativeTimeTicks.cs', 'ticks.LabelAt(i) + " s"', '"0 s"', 'fall back to seconds'),
+    (NATIVE + 'NativePoints.cs', '!NativeTrace.IsFinite(y)', 'false', 'actual finite analog samples'),
+    (NATIVE + 'NativePoints.cs', 'after - first > NativeDenseView.MaxDetailSamples', 'false', 'bounded actual finite analog samples'),
+    (NATIVE + 'NativeAnnotations.cs', 'public const int MaxAnnotations = 32;', 'public const int MaxAnnotations = 1000;', 'annotations must be bounded'),
+    (NATIVE + 'NativeAnnotations.cs', 'var copy = (NativeAnnotation[])items.Clone();', 'var copy = items;', 'annotations must be bounded, copied'),
+    (NATIVE + 'NativeAnnotations.cs', 'Math.Max(view.XMin, annotation.Start)', 'annotation.Start', 'annotations must be bounded, copied and clipped'),
+    (NATIVE + 'NativeChartSurface.cs', 'private bool _valueAxisRight = true;', 'private bool _valueAxisRight = false;', 'display axes and actual-point modes'),
+    (NATIVE + 'NativeChartSurface.cs', 'Math.Min(120.0, _axisGutterExtra + steps * 10.0)', '_axisGutterExtra + steps * 10.0', 'display axes and actual-point modes'),
+    (NATIVE + 'NativeChartSurface.cs', 'for (int lane = 0; lane < 4; lane++)', 'for (int lane = 0; lane < 100; lane++)', 'annotation overlays must retain'),
+    (APP + 'Views/NativeChartLabWindow.cs', '_analogMode.Click += delegate { _chart.CycleAnalogRenderMode(); };', '', 'display controls'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'not persistence or glow history', 'actual persistence', 'phosphor/annotation limitations'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'not signal events or measurements', 'actual signal measurements', 'phosphor/annotation limitations'),
+    (NATIVE + 'NativeTimeTicks.cs', 'using System;', 'using System;\nusing SciChart.Core;', 'must not depend on SciChart'),
+    (NATIVE + 'NativePoints.cs', 'using System;', 'using System;\n// BoardSession', 'disconnected from hardware'),
+    (NATIVE + 'NativeAnnotations.cs', 'using System;', 'using System;\nusing SciChart.Core;', 'must not depend on SciChart'),
 ]
 
 

@@ -1,4 +1,4 @@
-# Chart Lab — ماتریس قابلیت‌ها، gesture و cursor، `R282.335`
+# Chart Lab — ماتریس قابلیت‌ها، gesture و نمایش، `R282.336`
 
 ## جایگاه و منبع
 
@@ -6,7 +6,11 @@
 
 منابع خوانده‌شده: `OcsFFT.App/Views/{OscilloscopeWindow,SignalLabWindow,ArbWaveEditorWindow,DigitalScopeWindow,PatternOutWindow,LogicAnalyzerWindow}.xaml{,.cs}`، کنترل‌های `OcsFFT.Charting/Views/{SimpleLineChart,DigitalLaneChart,ZoomToolbar}.xaml{,.cs}` و `OcsFFT.Charting.Native`. `DigitalScopeWindow` همان پنجرهٔ Digital Output با پیش‌نمایش PWM است؛ `PatternOutWindow` خروجی جدول/الگو را نیز پوشش می‌دهد. شمارهٔ خطوط ممکن است در آینده تغییر کند؛ نام کلاس، کنترل و handler معیار جست‌وجو است.
 
-## ماتریس استخراج و وضعیت LAB
+## به‌روزرسانی `R282.336` — وضعیت فعلی
+
+کاربر کارت `R282.335` را به‌طور کلی موفق گفت؛ لاگ جزئی، برد، measurement یا benchmark ارائه نشد. محور زمان با واحد span-aware و fallback دقیق، Y راست/چپ با gutter، LINE/POINTS/LINE + POINTS، annotation نمونهٔ مستقل و پالت/شبکه/border اکنون در LAB مصنوعی وجود دارند. **PHOSPHOR فقط رنگ و ضخامت یک stroke است، نه persistence/decay**؛ نقطهٔ نمونهٔ واقعی فقط در حالت نقطه یا DETAIL محدود dense نمایش داده می‌شود. مدل annotation هنوز trigger/decoder/measurement یا ویرایش واقعی نیست. شرح، تست‌های این نسخه و کارهای باقی‌مانده در [`CHART_LAB_DISPLAY_2026-10-31.md`](CHART_LAB_DISPLAY_2026-10-31.md) است. جدول و گزارش تفصیلی پایین snapshot تاریخی `R282.335` هستند و باید با این به‌روزرسانی خوانده شوند.
+
+## ماتریس استخراج و وضعیت LAB در `R282.335` (تاریخی)
 
 | بخش و شواهد سورس موجود | اکنون در LAB | باقی‌مانده، نه ادعای پیاده‌سازی |
 |---|---|---|
@@ -17,7 +21,7 @@
 | **Digital Input / Logic Analyzer:** `LaneChart`, `LaneZoomBar`, `MarkerCheck`, `LaneCombo`, `RecordNav`, `TimelineStrip`، انتخاب lane، measurement region و decoder guides در `LogicAnalyzerWindow` و `DigitalLaneChart`. | نمایش مستقل ۱۶ lane مصنوعی، گروه ۸تایی، حفظ X، lane window، A/B و snap اختیاری فقط به تغییر معتبر نمونه در lane محل آغاز drag. | lane rail با rename/reorder/resize، navigator/timeline، region و timing statistics، decoder/bits/word spans، capture واقعی و گسست/metadata آن هنوز در LAB نیستند. ۱۶ lane مصنوعی نمایندهٔ ۱۶ پایهٔ متصل برد نیست. |
 | **کنترل مشترک:** `SimpleLineChart.EnableMouseDragPan`, `OnInteractiveMouseDown/Move/Up` و `ZoomToolbar`. | left-drag پان X/Y، right-drag زوم مستقل X/Y، wheel زوم X، double-click یا دکمه Fit، اولویت cursor و دکمه‌های X. | Shift+left box zoom، Ctrl/middle-drag، wheel انتخاب‌محور، jump start/end، کنترل عمودی toolbar و navigator هنوز نیستند. در `DigitalLaneChart` فعلی left-drag زمان و right-drag ردیف را جابه‌جا می‌کند؛ قانون یکنواخت جدید LAB عمداً بنا به درخواست کاربر متفاوت است. |
 
-## هشت گام فنی و بصری این مجموعه
+## هشت گام فنی و بصری `R282.335` (تاریخی)
 
 1. ماتریس بالا از کنترل‌ها و handlerهای واقعی استخراج شد؛ تحلیل/پروتکل/دادهٔ سخت‌افزار از قابلیت نمایش تفکیک شده است.
 2. `NativeGestureMath` محاسبهٔ دو محور را مستقل از WPF نگه می‌دارد؛ `NativeNavigation.TryPanX/TryZoomX` و gesture دوبعدی از یک قانون محور مشترک استفاده می‌کنند، نه دو مسیر ناسازگار. قرارداد API افقی قدیمی اکنون نیز همین فضای خالی محدود را مجاز می‌داند. در هر محور فضای مرور تا دو برابر span اولیه در دو طرف fit، با محدودیت مختصات `±1e9`، مجاز است؛ minimum zoom برابر بزرگ‌ترِ `1e-9` و یک‌دَه‌هزارم span اولیه است. ورود به فضای خالی مجاز است اما داده‌ای اختراع نمی‌شود؛ range نامعتبر/ناامن رد می‌شود.
@@ -28,7 +32,7 @@
 7. state زیر نمودار X، Y یا پنجرهٔ ردیف‌ها، `FULL VIEW`/`CUSTOM VIEW` و cursorها را توضیح می‌دهد. lineها داخل plot clip شده‌اند؛ در تغییر fixture/bank، resize، از دست‌رفتن capture یا آزادشدن دکمه، gesture قبلی لغو می‌شود. ساخت projection پیش از انتشار view از ناهماهنگی جزئی محافظت می‌کند. UI واقعی، DPI و layout هنوز نیازمند آزمایش Windows هستند.
 8. probeهای منطق، UI ساختگی، جهش و guardها توسعه یافتند؛ جزئیات و فرمان‌ها پایین آمده‌اند. دادهٔ dense و ماسک محافظه‌کارانهٔ gap مجموعهٔ پیشین حفظ شدند؛ پیک در bucket دارای gap ممکن است پوشانده شود و نمونهٔ منفرد در detail هنوز glyph مستقل ندارد.
 
-## شواهد محلی و محدودیت
+## شواهد محلی و محدودیت `R282.335` (تاریخی)
 
 - `tools/NativeChartProbe/run_linux.py`: منطق **141/0** با clipping مستقل **10000/0**، oracle قبلی bucket/gap **1200/0** و محور **3000/0**، ۵۰۰۰ zoom-anchor و ۵۰۰۰ مسیر تصادفی lane، و ۲۰۰۰ lookup تصادفی edge/gap/seam. منابع واقعی با Roslyn 3.4.1 و runtime .NET Core 3.1.2 در Linux اجرا شدند.
 - همان runner با `--wpf-stubs`: **140/0**؛ خطوط و handlerهای واقعی با WPF ساختگی، نه rasterization، اندازه‌گیری فونت، سیستم رویداد یا layout واقعی Windows. `check_integration.py` پاس و جهش ساختاری **58/58** است.
@@ -38,6 +42,6 @@
 
 - مقایسهٔ مستقل ریاضی refactor: سورس‌های پیش و پس یکپارچه‌سازی محور با harness یکسان و seed ‏`685392`، Roslyn ‏3.4.1 و runtime ‏3.1.2 اجرا شدند؛ ۳۰٬۰۰۰ دامنهٔ مصنوعی، ۵۰۰ مورد fit نامعتبر، **177000** عملیات و **172152** پذیرش در هر دو. digest نتایج دودویی هر دو `83fa15f428e82eafc299d82f5de43d160cf13d787fe86ce3c0ed981d60a95eee` بود. این فقط مقایسهٔ رفتار همان refactor است، نه oracle صحت مطلق، نه برابری با SciChart یا WPF. harness و لاگ موقتی در `~/sessionwork/gesture-parity/` هستند؛ sourceهای پیش-refactor در مخزن commit نشده‌اند.
 
-## ادامهٔ مشخص
+## ادامهٔ مشخص پس از `R282.335` (تاریخی؛ وضعیت جدید بالاتر)
 
 کارت همین نسخه [`MANUAL_TESTS.md`](MANUAL_TESTS.md) است. در نوبت‌های بعد: قلم/undo با مالکیت جدول و اولویت رویداد؛ lane rail، navigator و annotationهای واقعی با منبع معتبر؛ اتصال نمایش امن به snapshotهای acquisition بدون کم‌کردن دادهٔ measurement؛ readout نمونه‌دقیق و عدم‌قطعیت/گسست؛ XY و heatmap؛ دیجیتال پرحجم و decoder guide مبتنی بر timestamp واقعی؛ و تست Windows/DPI، benchmark کنترل‌شده و ارزیابی برد/متروژی. ترتیب آنها با بازخورد کاربر تنظیم می‌شود. SPI پرسرعت همچنان خارج از این مجموعه است. برد فعلی LA فقط Port H دارد؛ Port D و خطوط بدون اتصال خاموش بمانند، در عین حفظ طراحی نرم‌افزاری ۱۶ خط. self-test پیشین `5055/1` و پذیرش MSO/Zoom/Power معلق‌اند، نه پاس؛ اجرای مجددشان اینجا درخواست نمی‌شود. GPU مجزا شرط قطعی نیست و مزیت سرعت، backend یا مهاجرت فقط با ارزیابی و دستور جداگانه روشن می‌شود.

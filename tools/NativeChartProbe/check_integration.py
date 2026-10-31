@@ -161,9 +161,37 @@ def check(overlay=None):
          and 'bool digital = IsDigital;' in surface and 'digital ? 1.0 : factorY' in surface
          and 'digital ? 0.0 : shiftY' in surface,
          'digital row window must be separate from lane levels')
+    times = read(BASE + 'src/OcsFFT.Charting.Native/NativeTimeTicks.cs')
+    want(all(x in times for x in ['unit = "s"; scale = 1.0;', 'unit = "ms"; scale = 1e-3;',
+         'unit = "µs"; scale = 1e-6;', 'unit = "ns"; scale = 1e-9;', 'parsed <= previous',
+         'Math.Abs(parsed * scale - value) > step * 0.01', 'ticks.LabelAt(i) + " s"']),
+         'time ticks must use span units, retain precision and fall back to seconds')
+    points = read(BASE + 'src/OcsFFT.Charting.Native/NativePoints.cs')
+    want('NativeTraceMode.Analog' in points and '!NativeTrace.IsFinite(y)' in points
+         and 'after - first > NativeDenseView.MaxDetailSamples' in points
+         and 'SampleIndex = i' in points, 'point geometry must use bounded actual finite analog samples')
+    annotations = read(BASE + 'src/OcsFFT.Charting.Native/NativeAnnotations.cs')
+    want('public const int MaxAnnotations = 32;' in annotations and 'var copy = (NativeAnnotation[])items.Clone();' in annotations
+         and 'Math.Max(view.XMin, annotation.Start)' in annotations
+         and 'Math.Min(view.XMax, annotation.End)' in annotations,
+         'annotations must be bounded, copied and clipped')
+    want('private bool _valueAxisRight = true;' in surface and 'Math.Min(120.0, _axisGutterExtra + steps * 10.0)' in surface
+         and 'DrawTimeLabels(dc, TimeTicksFor(_view)' in surface and 'DrawYLabels(dc, YTicksFor(_view)' in surface
+         and 'NativeSamplePoint[][] BuildPointLayers(' in surface and 'NativePointProjection.BuildDense(' in surface,
+         'display axes and actual-point modes must be wired')
+    want('DrawAnnotationRegions(dc, plot);' in surface and 'DrawAnnotationLines(dc, plot, lanes);' in surface
+         and surface.index('DrawAnnotationRegions(dc, plot);') < surface.index('DrawDenseGaps(dc, plot, _denseGeometry.BucketSummary);')
+         and 'for (int lane = 0; lane < 4; lane++)' in surface and 'crowded labels may be omitted' in lab,
+         'annotation overlays must retain dense gap visibility and disclose crowded labels')
+    want(all(x in lab for x in ['_axisSide.Click += delegate { _chart.ToggleValueAxisSide(); };',
+         '_analogMode.Click += delegate { _chart.CycleAnalogRenderMode(); };',
+         '_palette.Click += delegate { _chart.CyclePalette(); };', '_grid.Click += delegate { _chart.ToggleGrid(); };',
+         '_border.Click += delegate { _chart.ToggleBorder(); };', '_annotations.Click += delegate { ToggleTestAnnotations(); };',
+         'not persistence or glow history', 'not signal events or measurements']),
+         'display controls and phosphor/annotation limitations must remain explicit')
     for name in ['NativeTrace.cs', 'NativeViewport.cs', 'NativeGestureMath.cs', 'NativeDigitalEdges.cs', 'NativeProjection.cs', 'NativeChartDocument.cs',
                  'NativeDocumentProjection.cs', 'NativeChartSurface.cs', 'NativeDenseAnalog.cs',
-                 'NativeDenseProjection.cs', 'NativeAxisTicks.cs']:
+                 'NativeDenseProjection.cs', 'NativeAxisTicks.cs', 'NativeTimeTicks.cs', 'NativePoints.cs', 'NativeAnnotations.cs']:
         code = read(BASE + 'src/OcsFFT.Charting.Native/' + name)
         want(not re.search(r'^\s*using\s+SciChart\b|\bSciChart\.[A-Z]', code, re.M),
              name + ' must not depend on SciChart')

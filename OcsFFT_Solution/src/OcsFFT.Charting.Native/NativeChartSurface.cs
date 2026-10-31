@@ -2,6 +2,7 @@
 // WPF chooses its platform rendering path; no dedicated GPU is required by
 // this control. This is not a production renderer or performance claim.
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Input;
@@ -17,6 +18,18 @@ namespace Enf.OcsFFT.Charting.Native
         private NativeViewport _view;
         private NativeViewport _fit;
         private NativeProjectionSet _geometry;
+        private NativeTimeTicks _cachedTimeTicks;
+        private NativeAxisTicks _cachedYTicks;
+        private double _cachedTimeMin, _cachedTimeMax, _cachedYMin, _cachedYMax;
+        private double _cachedYGutterDpi = double.NaN, _cachedYGutter;
+        private NativeSamplePoint[][] _pointLayers;
+        private NativeSamplePoint[] _densePoints;
+        private NativeAnalogRenderMode _analogMode = NativeAnalogRenderMode.Line;
+        private NativeAnnotationSet _annotations = new NativeAnnotationSet(new NativeAnnotation[0]);
+        private bool _valueAxisRight = true;
+        private double _axisGutterExtra;
+        private bool _showGrid = true, _showBorder = true;
+        private int _paletteIndex;
         private int _visibleMask;
         private bool _pressPending;
         private bool _dragging;
@@ -43,8 +56,9 @@ namespace Enf.OcsFFT.Charting.Native
         private static readonly Brush PlotBack = BrushOf(0x0D, 0x12, 0x1A);
         private static readonly Brush LaneAlternate = BrushOf(0x12, 0x1B, 0x27);
         private static readonly Brush DenseGapBrush = BrushOf(0x43, 0x25, 0x31);
-        private static readonly Brush DenseRangeBrush = BrushOf(0x57, 0xD5, 0xEC);
+        private static readonly Brush AnnotationRegionBrush = BrushOf(0x29, 0x2B, 0x22);
         private static readonly Brush TextBrush = BrushOf(0xB8, 0xC4, 0xD4);
+        private static readonly Typeface LabelTypeface = new Typeface("Segoe UI");
         private static readonly Pen GridPen = PenOf(0x2D, 0x3B, 0x4D, 1.0);
         private static readonly Pen BorderPen = PenOf(0x54, 0x67, 0x7C, 1.0);
         private static readonly Pen AnalogPen = PenOf(0x57, 0xD5, 0xEC, 1.5);
@@ -54,6 +68,15 @@ namespace Enf.OcsFFT.Charting.Native
             PenOf(0xF2, 0xB4, 0x67, 1.5), PenOf(0xE0, 0x9B, 0xD6, 1.5) };
         private static readonly Pen[] DigitalPalette = { DigitalPen, PenOf(0x7C, 0xC9, 0xED, 1.5),
             PenOf(0xB7, 0xE8, 0x7B, 1.5), PenOf(0xD5, 0xA5, 0xEB, 1.5) };
+        private static readonly Pen[] WarmAnalogPalette = { PenOf(0xF4, 0xA2, 0x59, 1.5), PenOf(0x75, 0xB8, 0xF2, 1.5),
+            PenOf(0xE4, 0x8C, 0xC5, 1.5), PenOf(0xD9, 0xD3, 0x73, 1.5) };
+        private static readonly Pen[] WarmDigitalPalette = { PenOf(0xF4, 0xA2, 0x59, 1.5), PenOf(0x75, 0xB8, 0xF2, 1.5),
+            PenOf(0xE4, 0x8C, 0xC5, 1.5), PenOf(0xD9, 0xD3, 0x73, 1.5) };
+        // Single thicker stroke only: this is a phosphor-inspired palette,
+        // not a time-integrated persistence buffer or a measured glow.
+        private static readonly Pen[] PhosphorPalette = { PenOf(0x6E, 0xF4, 0x9A, 2.0), PenOf(0xC7, 0xEF, 0x74, 2.0),
+            PenOf(0x73, 0xE5, 0xDE, 2.0), PenOf(0xEA, 0xC9, 0x70, 2.0) };
+        private static readonly Pen AnnotationPen = DashedPen(0xF1, 0xD3, 0x7A);
         private static readonly Pen PointerPen = PenOf(0x99, 0xA9, 0xBB, 1.0);
         private static readonly Pen CursorAPen = DashedPen(0xF3, 0xBD, 0x62);
         private static readonly Pen CursorBPen = DashedPen(0x6E, 0xE1, 0xF1);
@@ -76,6 +99,24 @@ namespace Enf.OcsFFT.Charting.Native
         public int SeriesCount { get { return _dense != null ? 1 : (_document == null ? 0 : _document.Count); } }
         public int VisibleSeriesCount { get { return _dense != null ? 1 : (_geometry == null ? 0 : _geometry.Count); } }
         public int VisibleMask { get { return _visibleMask; } }
+        public bool ValueAxisOnRight { get { return _valueAxisRight; } }
+        public double AxisGutterExtra { get { return _axisGutterExtra; } }
+        public bool ShowGrid { get { return _showGrid; } }
+        public bool ShowBorder { get { return _showBorder; } }
+        public NativeAnalogRenderMode AnalogRenderMode { get { return _analogMode; } }
+        public string PaletteName { get { return _paletteIndex == 0 ? "COOL" : (_paletteIndex == 1 ? "WARM" : "PHOSPHOR"); } }
+        public int AnnotationCount { get { return _annotations.Count; } }
+        public int DisplayPointCount
+        {
+            get
+            {
+                if (_dense != null) return _densePoints == null ? 0 : _densePoints.Length;
+                int count = 0;
+                if (_pointLayers != null)
+                    for (int i = 0; i < _pointLayers.Length; i++) if (_pointLayers[i] != null) count += _pointLayers[i].Length;
+                return count;
+            }
+        }
         public NativeChartLayout Layout { get { return _document == null ? NativeChartLayout.AnalogOverlay : _document.Layout; } }
         public bool HasLaneWindow { get { return IsDigital && _geometry != null && _geometry.Count > 0; } }
         public NativeLaneWindow LaneWindow { get { return _laneWindow; } }
@@ -127,10 +168,13 @@ namespace Enf.OcsFFT.Charting.Native
             if (document == null) throw new ArgumentNullException("document");
             NativeViewport fit = document.Fit;
             NativeProjectionSet next = NativeDocumentProjection.Build(document, fit, document.FullMask);
+            NativeSamplePoint[][] points = BuildPointLayers(document, fit, document.FullMask, _analogMode);
             bool hadPointer = CancelInputForNewRecord();
             _document = document;
             _dense = null;
             _denseGeometry = null;
+            _densePoints = null;
+            _annotations = new NativeAnnotationSet(new NativeAnnotation[0]);
             _fit = fit;
             _visibleMask = document.FullMask;
             _laneWindow = document.Layout == NativeChartLayout.DigitalLanes ? NativeLaneWindow.Full(next.Count) : default(NativeLaneWindow);
@@ -138,7 +182,7 @@ namespace Enf.OcsFFT.Charting.Native
             if (document.Layout == NativeChartLayout.DigitalLanes) _valueCursorsVisible = false;
             _edgeSnap = false;
             _navigationMessage = "Full range loaded.";
-            PublishView(fit, next);
+            PublishView(fit, next, points);
             if (hadPointer) NotifyPointerChanged(); // callbacks see the new document AND geometry
         }
 
@@ -151,9 +195,12 @@ namespace Enf.OcsFFT.Charting.Native
             if (!NativeViewport.TryCreate(record.XAt(0), record.XAt(record.Count - 1), yMin, yMax, out fit))
                 throw new ArgumentException("Invalid dense analog viewport.");
             NativeDenseView next = NativeDenseView.Build(record, fit, DenseBinsFor(fit));
+            NativeSamplePoint[] points = BuildDensePoints(record, fit, next, _analogMode);
             bool hadPointer = CancelInputForNewRecord();
             _document = null;
             _geometry = null;
+            _pointLayers = null;
+            _annotations = new NativeAnnotationSet(new NativeAnnotation[0]);
             _dense = record;
             _fit = fit;
             _visibleMask = 1;
@@ -161,7 +208,7 @@ namespace Enf.OcsFFT.Charting.Native
             ResetCursors(fit);
             _edgeSnap = false;
             _navigationMessage = "Full range loaded.";
-            PublishDenseView(fit, next);
+            PublishDenseView(fit, next, points);
             if (hadPointer) NotifyPointerChanged();
         }
 
@@ -191,7 +238,12 @@ namespace Enf.OcsFFT.Charting.Native
             if (mask < 0 || (mask & ~_document.FullMask) != 0)
                 return RefuseNavigation("Invalid series selection; view unchanged.");
             NativeProjectionSet next;
-            try { next = NativeDocumentProjection.Build(_document, _view, mask); }
+            NativeSamplePoint[][] points;
+            try
+            {
+                next = NativeDocumentProjection.Build(_document, _view, mask);
+                points = BuildPointLayers(_document, _view, mask, _analogMode);
+            }
             catch (ArgumentException)
             {
                 return RefuseNavigation("Selection exceeds safe projection precision; previous selection kept.");
@@ -215,7 +267,7 @@ namespace Enf.OcsFFT.Charting.Native
             _snapInfo = "";
             _visibleMask = mask;
             _navigationMessage = "Visible series updated.";
-            PublishView(_view, next);
+            PublishView(_view, next, points);
             return true;
         }
 
@@ -272,6 +324,98 @@ namespace Enf.OcsFFT.Charting.Native
             _edgeSnap = !_edgeSnap;
             _snapInfo = "";
             InvalidateVisual(); NotifyViewportChanged();
+        }
+
+        /// <summary>Appearance changes affect display only. They never mutate
+        /// data, cursor coordinates, lane identity or the current viewport.</summary>
+        public void ToggleValueAxisSide()
+        {
+            if (IsDigital) return; // digital row names remain on the left
+            _valueAxisRight = !_valueAxisRight;
+            Relayout();
+        }
+        public void AdjustAxisGutter(int steps)
+        {
+            double next = Math.Max(0.0, Math.Min(120.0, _axisGutterExtra + steps * 10.0));
+            if (next == _axisGutterExtra) return;
+            _axisGutterExtra = next;
+            Relayout();
+        }
+        public void ToggleGrid() { _showGrid = !_showGrid; InvalidateVisual(); NotifyViewportChanged(); }
+        public void ToggleBorder() { _showBorder = !_showBorder; InvalidateVisual(); NotifyViewportChanged(); }
+        public void CyclePalette()
+        {
+            _paletteIndex = (_paletteIndex + 1) % 3;
+            InvalidateVisual(); NotifyViewportChanged();
+        }
+        public Brush SeriesBrush(int index)
+        {
+            if (index < 0) throw new ArgumentOutOfRangeException("index");
+            return SeriesPen(index, IsDigital).Brush;
+        }
+        public void CycleAnalogRenderMode()
+        {
+            if (!HasData || IsDigital) return;
+            CancelGesture();
+            NativeAnalogRenderMode mode = _analogMode == NativeAnalogRenderMode.Line ? NativeAnalogRenderMode.Points
+                : (_analogMode == NativeAnalogRenderMode.Points ? NativeAnalogRenderMode.LineAndPoints : NativeAnalogRenderMode.Line);
+            // Prepare all point geometry before publishing the new mode.
+            NativeSamplePoint[][] layers = _document == null ? null : BuildPointLayers(_document, _view, _visibleMask, mode);
+            NativeSamplePoint[] dense = _dense == null ? null : BuildDensePoints(_dense, _view, _denseGeometry, mode);
+            _pointLayers = layers; _densePoints = dense; _analogMode = mode;
+            InvalidateVisual(); NotifyViewportChanged();
+        }
+        public void SetAnnotations(NativeAnnotationSet annotations)
+        {
+            if (annotations == null) throw new ArgumentNullException("annotations");
+            _annotations = annotations; // immutable, copied on set construction
+            InvalidateVisual(); NotifyViewportChanged();
+        }
+
+        private void Relayout()
+        {
+            // Layout changes cancel gesture/crosshair because their cached plot
+            // rectangle is no longer current; dense bins track the new width.
+            CancelGesture();
+            bool hadPointer = _hasPointer; _hasPointer = false;
+            if (_dense != null && _denseGeometry != null)
+            {
+                int bins = DenseBinsFor(_view);
+                if (bins != _denseGeometry.BucketSummary.BinCount)
+                {
+                    NativeDenseView next = NativeDenseView.Build(_dense, _view, bins);
+                    NativeSamplePoint[] points = BuildDensePoints(_dense, _view, next, _analogMode);
+                    PublishDenseView(_view, next, points);
+                    if (hadPointer) NotifyPointerChanged();
+                    return;
+                }
+            }
+            InvalidateVisual(); NotifyViewportChanged();
+            if (hadPointer) NotifyPointerChanged();
+        }
+
+        private Pen SeriesPen(int index, bool digital)
+        {
+            Pen[] pens = _paletteIndex == 2 ? PhosphorPalette
+                : (_paletteIndex == 1 ? (digital ? WarmDigitalPalette : WarmAnalogPalette)
+                    : (digital ? DigitalPalette : AnalogPalette));
+            return pens[index % pens.Length];
+        }
+
+        private static NativeSamplePoint[][] BuildPointLayers(NativeChartDocument document, NativeViewport view,
+            int mask, NativeAnalogRenderMode mode)
+        {
+            if (mode == NativeAnalogRenderMode.Line || document.Layout != NativeChartLayout.AnalogOverlay) return null;
+            var layers = new NativeSamplePoint[document.Count][];
+            for (int i = 0; i < document.Count; i++)
+                if ((mask & (1 << i)) != 0) layers[i] = NativePointProjection.Build(document.SeriesAt(i).Trace, view);
+            return layers;
+        }
+        private static NativeSamplePoint[] BuildDensePoints(NativeDenseAnalog record, NativeViewport view,
+            NativeDenseView geometry, NativeAnalogRenderMode mode)
+        {
+            return mode != NativeAnalogRenderMode.Line && geometry != null && geometry.IsDetail
+                ? NativePointProjection.BuildDense(record, view) : null;
         }
 
         // Explicit buttons do not depend on wheel, pointer hit-testing or capture.
@@ -344,22 +488,32 @@ namespace Enf.OcsFFT.Charting.Native
             if (_dense != null)
             {
                 NativeDenseView denseNext;
-                try { denseNext = NativeDenseView.Build(_dense, view, DenseBinsFor(view)); }
+                NativeSamplePoint[] densePoints;
+                try
+                {
+                    denseNext = NativeDenseView.Build(_dense, view, DenseBinsFor(view));
+                    densePoints = BuildDensePoints(_dense, view, denseNext, _analogMode);
+                }
                 catch (ArgumentException) { return RefuseNavigation("Invalid dense view; previous view kept."); }
                 if (lanes.HasValue) _laneWindow = lanes.Value;
                 _navigationMessage = message;
-                PublishDenseView(view, denseNext);
+                PublishDenseView(view, denseNext, densePoints);
                 return true;
             }
             NativeProjectionSet next;
-            try { next = NativeDocumentProjection.Build(_document, view, _visibleMask); }
+            NativeSamplePoint[][] points;
+            try
+            {
+                next = NativeDocumentProjection.Build(_document, view, _visibleMask);
+                points = BuildPointLayers(_document, view, _visibleMask, _analogMode);
+            }
             catch (ArgumentException)
             {
                 return RefuseNavigation("View exceeds safe projection precision; previous view kept.");
             }
             if (lanes.HasValue) _laneWindow = lanes.Value;
             _navigationMessage = message;
-            PublishView(view, next);
+            PublishView(view, next, points);
             return true;
         }
 
@@ -370,18 +524,20 @@ namespace Enf.OcsFFT.Charting.Native
             return false;
         }
 
-        private void PublishView(NativeViewport view, NativeProjectionSet next)
+        private void PublishView(NativeViewport view, NativeProjectionSet next, NativeSamplePoint[][] points)
         {
             _view = view;
             _geometry = next;
+            _pointLayers = points;
             InvalidateVisual();
             NotifyViewportChanged();
         }
 
-        private void PublishDenseView(NativeViewport view, NativeDenseView next)
+        private void PublishDenseView(NativeViewport view, NativeDenseView next, NativeSamplePoint[] points)
         {
             _view = view;
             _denseGeometry = next;
+            _densePoints = points;
             InvalidateVisual();
             NotifyViewportChanged();
         }
@@ -398,7 +554,7 @@ namespace Enf.OcsFFT.Charting.Native
             dc.DrawRectangle(Back, null, new Rect(0, 0, ActualWidth, ActualHeight));
             Rect plot = PlotRect();
             if (plot.IsEmpty || !HasData) return;
-            dc.DrawRectangle(PlotBack, BorderPen, plot);
+            dc.DrawRectangle(PlotBack, _showBorder ? BorderPen : null, plot);
             bool lanes = _document != null && _document.Layout == NativeChartLayout.DigitalLanes;
             int rows = lanes ? _geometry.Count : 1;
             if (lanes && rows > 0)
@@ -412,17 +568,21 @@ namespace Enf.OcsFFT.Charting.Native
                     double top = plot.Top + (row - start) * rowHeight;
                     if (top >= plot.Bottom || top + rowHeight <= plot.Top) continue;
                     if ((row & 1) != 0) dc.DrawRectangle(LaneAlternate, null, new Rect(plot.Left, top, plot.Width, rowHeight));
-                    if (row > 0) dc.DrawLine(GridPen, new Point(plot.Left, top), new Point(plot.Right, top));
+                    if (_showGrid && row > 0) dc.DrawLine(GridPen, new Point(plot.Left, top), new Point(plot.Right, top));
                 }
                 dc.Pop();
             }
+            dc.PushClip(new RectangleGeometry(plot));
+            DrawAnnotationRegions(dc, plot);
+            dc.Pop();
+            // A region never conceals a dense gap warning band.
             if (_denseGeometry != null) DrawDenseGaps(dc, plot, _denseGeometry.BucketSummary);
-            for (int i = 1; i < 10; i++)
+            if (_showGrid) for (int i = 1; i < 10; i++)
             {
                 double x = plot.Left + plot.Width * i / 10.0;
                 dc.DrawLine(GridPen, new Point(x, plot.Top), new Point(x, plot.Bottom));
             }
-            if (!lanes)
+            if (!lanes && _showGrid)
             {
                 for (int i = 1; i < 4; i++)
                 {
@@ -443,22 +603,25 @@ namespace Enf.OcsFFT.Charting.Native
                 for (int row = 0; row < _geometry.Count; row++)
                 {
                     NativeProjectedSeries layer = _geometry.LayerAt(row);
-                    Pen pen = lanes ? DigitalPalette[layer.SeriesIndex % DigitalPalette.Length]
-                        : AnalogPalette[layer.SeriesIndex % AnalogPalette.Length];
+                    Pen pen = SeriesPen(layer.SeriesIndex, lanes);
                     double start = IsDigital ? _laneWindow.Start : 0.0;
                     double span = IsDigital ? _laneWindow.Span : rows;
                     double top = lanes ? plot.Top + (row - start) * plot.Height / span : plot.Top;
                     double height = lanes ? plot.Height / span : plot.Height;
                     if (lanes && (top >= plot.Bottom || top + height <= plot.Top)) continue;
-                    for (int i = 0; i < layer.Count; i++)
-                    {
-                        NativeSegment segment = layer.SegmentAt(i);
-                        dc.DrawLine(pen,
-                            new Point(plot.Left + segment.X0 * plot.Width, top + (1 - segment.Y0) * height),
-                            new Point(plot.Left + segment.X1 * plot.Width, top + (1 - segment.Y1) * height));
-                    }
+                    if (lanes || _analogMode != NativeAnalogRenderMode.Points)
+                        for (int i = 0; i < layer.Count; i++)
+                        {
+                            NativeSegment segment = layer.SegmentAt(i);
+                            dc.DrawLine(pen,
+                                new Point(plot.Left + segment.X0 * plot.Width, top + (1 - segment.Y0) * height),
+                                new Point(plot.Left + segment.X1 * plot.Width, top + (1 - segment.Y1) * height));
+                        }
+                    if (!lanes && _pointLayers != null && _pointLayers[layer.SeriesIndex] != null)
+                        DrawPoints(dc, plot, _pointLayers[layer.SeriesIndex], pen.Brush);
                 }
             }
+            DrawAnnotationLines(dc, plot, lanes);
             DrawCursors(dc, plot);
             if (_hasPointer)
             {
@@ -470,8 +633,8 @@ namespace Enf.OcsFFT.Charting.Native
             dc.Pop();
 
             double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
-            DrawTimeLabels(dc, NativeAxisTicks.Create(_view.XMin, _view.XMax), plot, dpi);
-            if (!lanes) DrawYLabels(dc, NativeAxisTicks.Create(_view.YMin, _view.YMax), plot, dpi);
+            DrawTimeLabels(dc, TimeTicksFor(_view), plot, dpi);
+            if (!lanes) DrawYLabels(dc, YTicksFor(_view), plot, dpi, _valueAxisRight);
             if (lanes && rows > 0)
             {
                 double start = IsDigital ? _laneWindow.Start : 0.0;
@@ -484,9 +647,78 @@ namespace Enf.OcsFFT.Charting.Native
                     if (center - 6 < plot.Top || center + 6 > plot.Bottom) continue;
                     int index = _geometry.LayerAt(row).SeriesIndex;
                     DrawLabel(dc, _document.SeriesAt(index).Name,
-                        new Point(3, center - 6), dpi, DigitalPalette[index % DigitalPalette.Length].Brush);
+                        new Point(3, center - 6), dpi, SeriesPen(index, true).Brush);
                 }
             }
+        }
+
+        private void DrawAnnotationRegions(DrawingContext dc, Rect plot)
+        {
+            for (int i = 0; i < _annotations.Count; i++)
+            {
+                NativeAnnotation ann = _annotations.At(i); NativeAnnotationProjection p;
+                if (ann.Kind != NativeAnnotationKind.TimeRegion || !NativeAnnotationProjection.TryCreate(ann, _view, out p)) continue;
+                double x0 = plot.Left + p.Start * plot.Width, x1 = plot.Left + p.End * plot.Width;
+                dc.DrawRectangle(AnnotationRegionBrush, null, new Rect(x0, plot.Top, x1 - x0, plot.Height));
+            }
+        }
+
+        private void DrawAnnotationLines(DrawingContext dc, Rect plot, bool lanes)
+        {
+            if (_annotations.Count == 0) return;
+            double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+            var labels = new List<Rect>(_annotations.Count);
+            for (int i = 0; i < _annotations.Count; i++)
+            {
+                NativeAnnotation ann = _annotations.At(i); NativeAnnotationProjection p;
+                if (lanes && ann.Kind == NativeAnnotationKind.HorizontalGuide) continue;
+                if (!NativeAnnotationProjection.TryCreate(ann, _view, out p)) continue;
+                FormattedText label = Label(ann.Label, dpi, AnnotationPen.Brush);
+                if (ann.Kind == NativeAnnotationKind.HorizontalGuide)
+                {
+                    double y = plot.Bottom - p.Start * plot.Height;
+                    dc.DrawLine(AnnotationPen, new Point(plot.Left, y), new Point(plot.Right, y));
+                    DrawAnnotationLabel(dc, label, plot, plot.Left + 2, y - label.Height, true, labels);
+                }
+                else
+                {
+                    double x0 = plot.Left + p.Start * plot.Width, x1 = plot.Left + p.End * plot.Width;
+                    dc.DrawLine(AnnotationPen, new Point(x0, plot.Top), new Point(x0, plot.Bottom));
+                    if (ann.Kind == NativeAnnotationKind.TimeRegion)
+                        dc.DrawLine(AnnotationPen, new Point(x1, plot.Top), new Point(x1, plot.Bottom));
+                    DrawAnnotationLabel(dc, label, plot, x0 + 3, plot.Top + 2, false, labels);
+                }
+            }
+        }
+
+        private static void DrawAnnotationLabel(DrawingContext dc, FormattedText label, Rect plot,
+            double desiredX, double desiredY, bool above, List<Rect> placed)
+        {
+            if (label.Width > plot.Width || label.Height > plot.Height) return;
+            double x = Math.Max(plot.Left, Math.Min(plot.Right - label.Width, desiredX));
+            // Bounded placement: try four rows, then omit the label rather
+            // than drawing an unreadable stack. The annotation line remains.
+            for (int lane = 0; lane < 4; lane++)
+            {
+                double y = desiredY + (above ? -1 : 1) * lane * (label.Height + 2);
+                y = Math.Max(plot.Top, Math.Min(plot.Bottom - label.Height, y));
+                var box = new Rect(x, y, label.Width, label.Height);
+                bool overlaps = false;
+                foreach (Rect other in placed)
+                    if (box.Left < other.Right + 3 && box.Right + 3 > other.Left
+                        && box.Top < other.Bottom + 2 && box.Bottom + 2 > other.Top) { overlaps = true; break; }
+                if (overlaps) continue;
+                placed.Add(box);
+                dc.DrawText(label, new Point(x, y));
+                return;
+            }
+        }
+
+        private static void DrawPoints(DrawingContext dc, Rect plot, NativeSamplePoint[] points, Brush brush)
+        {
+            for (int i = 0; i < points.Length; i++)
+                dc.DrawEllipse(brush, null, new Point(plot.Left + points[i].X * plot.Width,
+                    plot.Bottom - points[i].Y * plot.Height), 2.0, 2.0);
         }
 
         private void DrawCursors(DrawingContext dc, Rect plot)
@@ -546,12 +778,15 @@ namespace Enf.OcsFFT.Charting.Native
         {
             if (view.IsDetail)
             {
-                for (int i = 0; i < view.SegmentCount; i++)
-                {
-                    NativeSegment s = view.SegmentAt(i);
-                    dc.DrawLine(AnalogPen, new Point(plot.Left + s.X0 * plot.Width, plot.Bottom - s.Y0 * plot.Height),
-                        new Point(plot.Left + s.X1 * plot.Width, plot.Bottom - s.Y1 * plot.Height));
-                }
+                Pen pen = SeriesPen(0, false);
+                if (_analogMode != NativeAnalogRenderMode.Points)
+                    for (int i = 0; i < view.SegmentCount; i++)
+                    {
+                        NativeSegment s = view.SegmentAt(i);
+                        dc.DrawLine(pen, new Point(plot.Left + s.X0 * plot.Width, plot.Bottom - s.Y0 * plot.Height),
+                            new Point(plot.Left + s.X1 * plot.Width, plot.Bottom - s.Y1 * plot.Height));
+                    }
+                if (_densePoints != null) DrawPoints(dc, plot, _densePoints, pen.Brush);
                 return;
             }
             NativeEnvelope envelope = view.BucketSummary;
@@ -566,7 +801,7 @@ namespace Enf.OcsFFT.Charting.Native
                 double bottom = plot.Bottom - ((low - _view.YMin) / _view.YSpan) * plot.Height;
                 // A one-DIP glyph makes a single-valued bucket visible; it
                 // is still a range over the bucket, not an exact time marker.
-                dc.DrawRectangle(DenseRangeBrush, null, new Rect(plot.Left + i * width + inset,
+                dc.DrawRectangle(SeriesPen(0, false).Brush, null, new Rect(plot.Left + i * width + inset,
                     top - (top == bottom ? 0.5 : 0.0), width - 2 * inset, Math.Max(1.0, bottom - top)));
             }
         }
@@ -574,10 +809,10 @@ namespace Enf.OcsFFT.Charting.Native
         private static FormattedText Label(string text, double dpi, Brush brush)
         {
             return new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-                new Typeface("Segoe UI"), 10, brush, dpi);
+                LabelTypeface, 10, brush, dpi);
         }
 
-        private static void DrawTimeLabels(DrawingContext dc, NativeAxisTicks ticks, Rect plot, double dpi)
+        private static void DrawTimeLabels(DrawingContext dc, NativeTimeTicks ticks, Rect plot, double dpi)
         {
             // Keep labels within the plot and progressively omit intermediate
             // ticks when their measured text would overlap. Status retains X.
@@ -607,20 +842,25 @@ namespace Enf.OcsFFT.Charting.Native
             }
         }
 
-        private static void DrawYLabels(DrawingContext dc, NativeAxisTicks ticks, Rect plot, double dpi)
+        private static void DrawYLabels(DrawingContext dc, NativeAxisTicks ticks, Rect plot, double dpi, bool right)
         {
+            // The synthetic amplitude is dimensionless; it is not a voltage.
+            DrawLabel(dc, "Y (a.u.)", new Point(right ? plot.Right + 5 : 3, plot.Bottom + 18), dpi, TextBrush);
             // Tick subsets always include both endpoints; omit labels entirely
             // if even those would collide, rather than printing false values.
             for (int stride = 1; stride < ticks.Count; stride *= 2)
             {
-                double spacing = plot.Height * stride / (ticks.Count - 1);
+                double spacing = double.PositiveInfinity;
+                for (int i = stride; i < ticks.Count; i += stride)
+                    spacing = Math.Min(spacing, plot.Height * (ticks.FractionAt(i) - ticks.FractionAt(i - stride)));
                 FormattedText sample = Label(ticks.LabelAt(0), dpi, TextBrush);
                 if (spacing < sample.Height + 2) continue;
                 for (int i = 0; i < ticks.Count; i += stride)
                 {
                     double tickY = plot.Bottom - ticks.FractionAt(i) * plot.Height;
-                    dc.DrawLine(BorderPen, new Point(plot.Left - 3, tickY), new Point(plot.Left, tickY));
-                    dc.DrawText(Label(ticks.LabelAt(i), dpi, TextBrush), new Point(3, tickY - 7));
+                    double edge = right ? plot.Right : plot.Left;
+                    dc.DrawLine(BorderPen, new Point(edge, tickY), new Point(edge + (right ? 3 : -3), tickY));
+                    dc.DrawText(Label(ticks.LabelAt(i), dpi, TextBrush), new Point(right ? edge + 6 : 3, tickY - 7));
                 }
                 return;
             }
@@ -631,24 +871,59 @@ namespace Enf.OcsFFT.Charting.Native
             dc.DrawText(Label(text, dpi, brush), point);
         }
 
+        private NativeTimeTicks TimeTicksFor(NativeViewport view)
+        {
+            if (_cachedTimeTicks == null || _cachedTimeMin != view.XMin || _cachedTimeMax != view.XMax)
+            {
+                _cachedTimeTicks = NativeTimeTicks.Create(view.XMin, view.XMax);
+                _cachedTimeMin = view.XMin; _cachedTimeMax = view.XMax;
+            }
+            return _cachedTimeTicks;
+        }
+
+        private NativeAxisTicks YTicksFor(NativeViewport view)
+        {
+            if (_cachedYTicks == null || _cachedYMin != view.YMin || _cachedYMax != view.YMax)
+            {
+                _cachedYTicks = NativeAxisTicks.Create(view.YMin, view.YMax);
+                _cachedYMin = view.YMin; _cachedYMax = view.YMax;
+                _cachedYGutterDpi = double.NaN;
+            }
+            return _cachedYTicks;
+        }
+
+        private double AnalogGutter(NativeViewport view, double dpi)
+        {
+            NativeAxisTicks ticks = YTicksFor(view);
+            if (_cachedYGutterDpi == dpi) return _cachedYGutter;
+            double left = 50.0;
+            for (int i = 0; i < ticks.Count; i++)
+                left = Math.Max(left, 12.0 + Label(ticks.LabelAt(i), dpi, TextBrush).Width);
+            left = Math.Max(left, 5.0 + Label("Y (a.u.)", dpi, TextBrush).Width);
+            _cachedYGutter = left; _cachedYGutterDpi = dpi;
+            return left;
+        }
+
         private Rect PlotRect() { return PlotRect(_view, _document); }
 
         private Rect PlotRect(NativeViewport view, NativeChartDocument document)
         {
-            double left = 50.0;
+            double left = 50.0, right = 12.0;
             if (document != null && document.Layout == NativeChartLayout.DigitalLanes)
+            {
                 for (int i = 0; i < document.Count; i++)
                     left = Math.Max(left, 12.0 + 10.0 * document.SeriesAt(i).Name.Length);
+                left += _axisGutterExtra;
+            }
             else if (view.IsValid)
             {
                 double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
-                NativeAxisTicks ticks = NativeAxisTicks.Create(view.YMin, view.YMax);
-                for (int i = 0; i < ticks.Count; i++)
-                    left = Math.Max(left, 12.0 + Label(ticks.LabelAt(i), dpi, TextBrush).Width);
+                left = AnalogGutter(view, dpi) + _axisGutterExtra;
+                if (_valueAxisRight) { right = left; left = 12.0; }
             }
             // Use all lane names, not only visible rows, so changing banks
             // cannot silently move the plot under an existing pointer.
-            double width = ActualWidth - left - 12.0, height = ActualHeight - 42.0;
+            double width = ActualWidth - left - right, height = ActualHeight - 42.0;
             return width <= 0.0 || height <= 0.0 ? Rect.Empty : new Rect(left, 10, width, height);
         }
 
@@ -906,7 +1181,8 @@ namespace Enf.OcsFFT.Charting.Native
                 if (bins != _denseGeometry.BucketSummary.BinCount)
                 {
                     NativeDenseView next = NativeDenseView.Build(_dense, _view, bins);
-                    PublishDenseView(_view, next);
+                    NativeSamplePoint[] points = BuildDensePoints(_dense, _view, next, _analogMode);
+                    PublishDenseView(_view, next, points);
                 }
             }
         }

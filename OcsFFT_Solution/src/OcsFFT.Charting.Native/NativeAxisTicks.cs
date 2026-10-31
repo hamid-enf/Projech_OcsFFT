@@ -15,7 +15,10 @@ namespace Enf.OcsFFT.Charting.Native
         public int Count { get { return _values.Length; } }
         public double ValueAt(int i) { return _values[i]; }
         public string LabelAt(int i) { return _labels[i]; }
-        public double FractionAt(int i) { return i / (double)(_values.Length - 1); }
+        // At a large offset, representable ticks can be unevenly spaced by
+        // an ULP. Place each label at its actual data coordinate, not its
+        // nominal subdivision index.
+        public double FractionAt(int i) { return (_values[i] - _values[0]) / _span; }
 
         /// <summary>Use as many as five representably distinct ticks. Choose
         /// enough decimals to distinguish them and keep rounding below 1% of

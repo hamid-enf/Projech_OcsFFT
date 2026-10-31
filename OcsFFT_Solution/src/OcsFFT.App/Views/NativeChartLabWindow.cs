@@ -18,6 +18,15 @@ namespace Enf.OcsFFT.App.Views
         private readonly Button _timeCursors;
         private readonly Button _valueCursors;
         private readonly Button _edgeSnap;
+        private readonly Button _displayToggle;
+        private readonly Button _axisSide;
+        private readonly Button _gutterLabel;
+        private readonly Button _analogMode;
+        private readonly Button _palette;
+        private readonly Button _grid;
+        private readonly Button _border;
+        private readonly Button _annotations;
+        private readonly WrapPanel _displayOptions;
         private readonly TextBlock _legend;
         private readonly TextBlock _legendFirst;
         private readonly TextBlock _legendSecond;
@@ -28,6 +37,8 @@ namespace Enf.OcsFFT.App.Views
         private int _sampleCount;
         private const string DenseRangeLegend = "RANGE BINS: sample min/max per time bucket, not a waveform or measurement. Dark bands: conservative gap mask (may hide samples). Zoom for DETAIL.";
         private const string DenseDetailLegend = "DETAIL: adjacent original samples joined and clipped, not a measurement. Dark bands conservatively mark gaps and may include valid endpoints. Isolated samples are not drawn as points.";
+        private const string DensePointsLegend = "DETAIL: actual finite in-view sample points; isolated points are shown, never interpolated. Not a measurement.";
+        private const string DenseBothLegend = "DETAIL: adjacent original sample segments plus actual finite in-view sample points. Not a measurement.";
         private const string DenseRefusedLegend = "RANGE BINS only: detail was refused for numeric safety. Only actual in-view samples are summarized; no interpolation or measurement.";
 
         public NativeChartLabWindow()
@@ -44,6 +55,7 @@ namespace Enf.OcsFFT.App.Views
                 Icon = Application.Current.MainWindow.Icon;
 
             var root = new Grid { Margin = new Thickness(16) };
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -132,8 +144,44 @@ namespace Enf.OcsFFT.App.Views
             navigation.Children.Add(_timeCursors);
             navigation.Children.Add(_valueCursors);
             navigation.Children.Add(_edgeSnap);
+            _displayToggle = Button("Display options: SHOW");
+            _displayToggle.ToolTip = "Show or hide chart-only display settings.";
+            _displayToggle.Click += delegate
+            {
+                bool show = _displayOptions.Visibility != Visibility.Visible;
+                _displayOptions.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+                _displayToggle.Content = show ? "Display options: HIDE" : "Display options: SHOW";
+            };
+            navigation.Children.Add(_displayToggle);
             Grid.SetRow(navigation, 2);
             root.Children.Add(navigation);
+
+            _displayOptions = new WrapPanel { Margin = new Thickness(0, 0, 0, 4), Visibility = Visibility.Collapsed };
+            _axisSide = Button("Y axis: RIGHT");
+            _axisSide.ToolTip = "Analog Y labels on the right or left; units here are arbitrary (a.u.). Digital lane names stay left.";
+            _axisSide.Click += delegate { _chart.ToggleValueAxisSide(); };
+            var gutterLess = Button("Gutter −"); var gutterMore = Button("Gutter +");
+            _gutterLabel = Button("Gutter +0 DIP"); _gutterLabel.IsEnabled = false;
+            gutterLess.Click += delegate { _chart.AdjustAxisGutter(-1); };
+            gutterMore.Click += delegate { _chart.AdjustAxisGutter(1); };
+            gutterLess.ToolTip = gutterMore.ToolTip = "Adjust the axis label gutter in 10-DIP steps (0–120 extra); this is not data-range padding.";
+            _analogMode = Button("Analog: LINE");
+            _analogMode.ToolTip = "LINE, actual sample POINTS, or LINE + POINTS. Dense range bins become sample points only in DETAIL.";
+            _analogMode.Click += delegate { _chart.CycleAnalogRenderMode(); };
+            _palette = Button("Palette: COOL");
+            _palette.ToolTip = "COOL, WARM, or PHOSPHOR-inspired colour. PHOSPHOR is a single thicker stroke, not persistence or glow history.";
+            _palette.Click += delegate { _chart.CyclePalette(); };
+            _grid = Button("Grid: ON"); _grid.Click += delegate { _chart.ToggleGrid(); };
+            _border = Button("Border: ON"); _border.Click += delegate { _chart.ToggleBorder(); };
+            _annotations = Button("TEST marks: OFF");
+            _annotations.ToolTip = "Add/remove example marker, time region, and analog guide. These are reference coordinates, not signal events or measurements.";
+            _annotations.Click += delegate { ToggleTestAnnotations(); };
+            _displayOptions.Children.Add(_axisSide);
+            _displayOptions.Children.Add(gutterLess); _displayOptions.Children.Add(gutterMore); _displayOptions.Children.Add(_gutterLabel);
+            _displayOptions.Children.Add(_analogMode); _displayOptions.Children.Add(_palette);
+            _displayOptions.Children.Add(_grid); _displayOptions.Children.Add(_border); _displayOptions.Children.Add(_annotations);
+            Grid.SetRow(_displayOptions, 3);
+            root.Children.Add(_displayOptions);
 
             // A vertical parent gives the description a finite width. A
             // horizontal WrapPanel alone measures each child with unbounded
@@ -147,11 +195,11 @@ namespace Enf.OcsFFT.App.Views
             legendKeys.Children.Add(_legendSecond);
             legendRow.Children.Add(legendKeys);
             legendRow.Children.Add(_legend);
-            Grid.SetRow(legendRow, 3);
+            Grid.SetRow(legendRow, 4);
             root.Children.Add(legendRow);
 
             _chart = new NativeChartSurface();
-            Grid.SetRow(_chart, 4);
+            Grid.SetRow(_chart, 5);
             root.Children.Add(_chart);
 
             var footer = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
@@ -163,7 +211,7 @@ namespace Enf.OcsFFT.App.Views
             footer.Children.Add(_state);
             footer.Children.Add(_pointerState);
             footer.Children.Add(_cursorState);
-            Grid.SetRow(footer, 5);
+            Grid.SetRow(footer, 6);
             root.Children.Add(footer);
 
             _chart.ViewportChanged += OnViewportChanged;
@@ -258,10 +306,48 @@ namespace Enf.OcsFFT.App.Views
                 _chart.SetVisibleMask(group == 0 ? 0x00FF : (group == 1 ? 0xFF00 : 0xFFFF));
         }
 
+        private void ToggleTestAnnotations()
+        {
+            if (_chart.AnnotationCount != 0)
+            {
+                _chart.SetAnnotations(new NativeAnnotationSet(new NativeAnnotation[0]));
+                return;
+            }
+            NativeViewport v = _chart.Viewport;
+            double start = v.XMin + .55 * v.XSpan, end = v.XMin + .8 * v.XSpan;
+            if (end <= start) { start = v.XMin; end = v.XMax; }
+            var marker = NativeAnnotation.Marker(v.XMin + .25 * v.XSpan, "TEST marker");
+            var region = NativeAnnotation.Region(start, end, "TEST region");
+            NativeAnnotation[] items = _chart.Layout == NativeChartLayout.AnalogOverlay
+                ? new[] { marker, region, NativeAnnotation.Guide(v.YMin + .75 * v.YSpan, "TEST guide") }
+                : new[] { marker, region };
+            _chart.SetAnnotations(new NativeAnnotationSet(items));
+        }
+
+        private void UpdateDisplayControls()
+        {
+            _axisSide.Content = "Y axis: " + (_chart.ValueAxisOnRight ? "RIGHT" : "LEFT");
+            _axisSide.IsEnabled = _chart.Layout == NativeChartLayout.AnalogOverlay;
+            _gutterLabel.Content = "Gutter +" + _chart.AxisGutterExtra.ToString("0", CultureInfo.InvariantCulture) + " DIP";
+            _analogMode.IsEnabled = _chart.Layout == NativeChartLayout.AnalogOverlay;
+            _analogMode.Content = "Analog: " + (_chart.AnalogRenderMode == NativeAnalogRenderMode.Line ? "LINE"
+                : (_chart.AnalogRenderMode == NativeAnalogRenderMode.Points ? "POINTS" : "LINE + POINTS"));
+            _palette.Content = "Palette: " + _chart.PaletteName;
+            _grid.Content = "Grid: " + (_chart.ShowGrid ? "ON" : "OFF");
+            _border.Content = "Border: " + (_chart.ShowBorder ? "ON" : "OFF");
+            _annotations.Content = "TEST marks: " + (_chart.AnnotationCount == 0 ? "OFF" : "ON");
+            _legendFirst.Foreground = _chart.SeriesBrush(0);
+            if (_chart.SeriesCount > 1) _legendSecond.Foreground = _chart.SeriesBrush(1);
+        }
+
         private void OnViewportChanged(object sender, EventArgs e)
         {
-            if (_chart.IsDense) _legend.Text = _chart.IsDenseDetail ? DenseDetailLegend
-                : (_chart.DenseDetailUnavailable ? DenseRefusedLegend : DenseRangeLegend);
+            UpdateDisplayControls();
+            if (_chart.IsDense) _legend.Text = _chart.IsDenseDetail
+                ? (_chart.AnalogRenderMode == NativeAnalogRenderMode.Line ? DenseDetailLegend
+                    : (_chart.AnalogRenderMode == NativeAnalogRenderMode.Points ? DensePointsLegend : DenseBothLegend))
+                : (_chart.DenseDetailUnavailable ? DenseRefusedLegend : DenseRangeLegend
+                    + (_chart.AnalogRenderMode == NativeAnalogRenderMode.Line ? "" : " Point mode starts only in DETAIL."));
             if (_chart.Layout == NativeChartLayout.AnalogOverlay && _chart.SeriesCount == 2)
             {
                 _legendFirst.Text = (_chart.VisibleMask & 1) != 0 ? "● A" : "○ A (hidden)";
@@ -275,6 +361,13 @@ namespace Enf.OcsFFT.App.Views
                     : "RANGE BINS: " + count + " ranges · " + _chart.DenseBinCount.ToString(CultureInfo.InvariantCulture)
                         + " total bins · " + _chart.DenseGapBins.ToString(CultureInfo.InvariantCulture)
                         + " gap bins · " + _chart.DenseMaskedSamples.ToString(CultureInfo.InvariantCulture) + " finite samples masked");
+            if (_chart.Layout == NativeChartLayout.AnalogOverlay && _chart.AnalogRenderMode != NativeAnalogRenderMode.Line
+                && (!_chart.IsDense || _chart.IsDenseDetail))
+            {
+                string points = _chart.DisplayPointCount.ToString(CultureInfo.InvariantCulture) + " original sample points";
+                display = (_chart.IsDense ? "DETAIL: " : "")
+                    + (_chart.AnalogRenderMode == NativeAnalogRenderMode.Points ? points : count + " segments + " + points);
+            }
             if (_chart.DenseDetailUnavailable) display += " · detail unavailable: numeric safety";
             _state.Text = _sampleName + " · " + _sampleCount.ToString(CultureInfo.InvariantCulture) + " samples"
                 + " total\n" + (_chart.IsFullView ? "FULL VIEW" : "CUSTOM VIEW")
@@ -288,7 +381,8 @@ namespace Enf.OcsFFT.App.Views
                         : " · no visible lanes")
                     : " · Y " + NativeAxisTicks.Create(view.YMin, view.YMax).FormatPosition(view.YMin)
                         + "–" + NativeAxisTicks.Create(view.YMin, view.YMax).FormatPosition(view.YMax))
-                + " · " + display + " · " + _chart.NavigationMessage;
+                + " · " + display + (_chart.AnnotationCount == 0 ? "" : " · reference marks (crowded labels may be omitted)")
+                + " · " + _chart.NavigationMessage;
             UpdatePointerText();
             UpdateCursorText();
         }

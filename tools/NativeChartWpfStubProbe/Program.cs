@@ -75,9 +75,11 @@ internal static partial class Program
             || state == null || pointer == null) return 1;
         Check(surface.IsFullView && Near(surface.Viewport.XMin, 0) && Near(surface.Viewport.XMax, 1)
             && Near(surface.Viewport.YMin, -.8) && Near(surface.Viewport.YMax, .8), "initial clean analog full view");
+        Check(surface.ValueAxisOnRight, "analog Y axis defaults to the right");
+        surface.ToggleValueAxisSide(); // keep legacy gesture tests at their established left-axis coordinates
         var ctx = new DrawingContext();
         surface.FakeRender(ctx);
-        Check(ctx.CyanLines == 1024 && ctx.AmberLines == 0 && ctx.Labels == 10 && ctx.ClipDepth == 0 && !ctx.NonFinitePoint,
+        Check(ctx.CyanLines == 1024 && ctx.AmberLines == 0 && ctx.Labels == 11 && ctx.ClipDepth == 0 && !ctx.NonFinitePoint,
             "clean analog draws every adjacent segment with balanced clip");
         fit.FakeClick();
         Check(surface.IsFullView && state.Text.Contains("Fit: full range restored"), "fit on full view explains no range change");
@@ -395,6 +397,7 @@ internal static partial class Program
         DenseUiTests(all, surface, state, pointer);
         GestureUiTests(all, surface, state, pointer);
         CursorUiTests(all, surface, state);
+        DisplayUiTests(all, surface, state);
         surface.ActualWidth = 40; surface.ActualHeight = 30;
         ctx = new DrawingContext(); surface.FakeRender(ctx);
         Check(ctx.Rectangles == 1 && ctx.CyanLines == 0, "too-small plot safely skips geometry");

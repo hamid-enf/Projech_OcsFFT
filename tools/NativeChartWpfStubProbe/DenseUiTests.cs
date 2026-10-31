@@ -132,11 +132,21 @@ internal static partial class Program
         var longTime = new NativeTrace(new[] { 1e9 - 1e-6, 1e9 }, new[] { 0.0, 0.0 }, null, NativeTraceMode.Analog);
         surface.SetTrace(longTime, -1, 1);
         ctx = new DrawingContext(); surface.FakeRender(ctx);
+        var narrowLabels = ctx.TextRecords.FindAll(t => Near(t.Point.Y, 453));
+        bool narrowSafe = state.Text.Contains("X ");
+        for (int i = 0; i < narrowLabels.Count; i++)
+        {
+            narrowSafe &= narrowLabels[i].Point.X >= 50 && narrowLabels[i].Point.X + narrowLabels[i].Width <= 288.001;
+            if (i > 0) narrowSafe &= narrowLabels[i].Point.X >= narrowLabels[i - 1].Point.X + narrowLabels[i - 1].Width + 3.999;
+        }
+        Check(narrowSafe, "very narrow long-unit labels never overlap; status retains the time range");
+        surface.FakeResize(360, 480);
+        ctx = new DrawingContext(); surface.FakeRender(ctx);
         var timeLabels = ctx.TextRecords.FindAll(t => Near(t.Point.Y, 453));
         bool noOverlap = timeLabels.Count >= 2 && timeLabels.Count <= 3;
         for (int i = 0; i < timeLabels.Count; i++)
         {
-            noOverlap &= timeLabels[i].Point.X >= 50 && timeLabels[i].Point.X + timeLabels[i].Width <= 288.001;
+            noOverlap &= timeLabels[i].Point.X >= 50 && timeLabels[i].Point.X + timeLabels[i].Width <= 348.001;
             if (i > 0) noOverlap &= timeLabels[i].Point.X >= timeLabels[i - 1].Point.X + timeLabels[i - 1].Width + 3.999;
         }
         Check(noOverlap && timeLabels[0].Text != timeLabels[timeLabels.Count - 1].Text,
