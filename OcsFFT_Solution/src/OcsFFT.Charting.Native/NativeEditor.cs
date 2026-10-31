@@ -87,6 +87,67 @@ namespace Enf.OcsFFT.Charting.Native
         }
     }
 
+    /// <summary>Display-only channel arithmetic for the synthetic editor.
+    /// The raw table and its history are never changed by these settings.</summary>
+    public sealed class NativeEditorTransform
+    {
+        public const double MinScale = 0.125;
+        public const double MaxScale = 2.0;
+        public const double MaxOffset = 2.0;
+        public double Scale { get; private set; }
+        public double Offset { get; private set; }
+        public bool Inverted { get; private set; }
+        public static NativeEditorTransform Identity { get { return new NativeEditorTransform(1.0, 0.0, false); } }
+
+        public NativeEditorTransform(double scale, double offset, bool inverted)
+        {
+            if (!NativeTrace.IsFinite(scale) || scale < MinScale || scale > MaxScale)
+                throw new ArgumentOutOfRangeException("scale", "A finite nonzero scale in [0.125, 2] is required.");
+            if (!NativeTrace.IsFinite(offset) || offset < -MaxOffset || offset > MaxOffset)
+                throw new ArgumentOutOfRangeException("offset", "A finite offset in [-2, 2] is required.");
+            Scale = scale; Offset = offset; Inverted = inverted;
+        }
+
+        public double ToDisplay(double raw)
+        {
+            if (!NativeTrace.IsFinite(raw) || raw < NativeEditorSnapshot.MinValue || raw > NativeEditorSnapshot.MaxValue)
+                throw new ArgumentOutOfRangeException("raw");
+            return (Inverted ? -Scale : Scale) * raw + Offset;
+        }
+
+        /// <summary>The pen must invert the same display map. Outside the exact
+        /// transformed authoring envelope is refused, not silently clipped.</summary>
+        public bool TryToStored(double shown, out double raw)
+        {
+            raw = double.NaN;
+            if (!NativeTrace.IsFinite(shown)) return false;
+            double a = ToDisplay(NativeEditorSnapshot.MinValue), b = ToDisplay(NativeEditorSnapshot.MaxValue);
+            if (shown < Math.Min(a, b) || shown > Math.Max(a, b)) return false;
+            double value = (shown - Offset) / (Inverted ? -Scale : Scale);
+            if (!NativeTrace.IsFinite(value)) return false;
+            // Within the exact displayed envelope only, contain inverse round-off.
+            raw = Math.Max(NativeEditorSnapshot.MinValue, Math.Min(NativeEditorSnapshot.MaxValue, value));
+            return true;
+        }
+
+        public NativeTrace DisplayTrace(NativeEditorSnapshot snapshot)
+        {
+            if (snapshot == null) throw new ArgumentNullException("snapshot");
+            NativeTrace trace = snapshot.Trace;
+            var x = new double[trace.Count]; var y = new double[trace.Count]; var breaks = new bool[trace.Count];
+            for (int i = 0; i < trace.Count; i++)
+            {
+                x[i] = trace.XAt(i); breaks[i] = trace.BreakBefore(i);
+                double raw = trace.YAt(i);
+                y[i] = NativeTrace.IsFinite(raw) ? ToDisplay(raw) : raw;
+            }
+            return new NativeTrace(x, y, breaks, NativeTraceMode.Analog);
+        }
+
+        public bool SameAs(NativeEditorTransform other)
+        { return other != null && Scale == other.Scale && Offset == other.Offset && Inverted == other.Inverted; }
+    }
+
     /// <summary>Immutable bounded history of synthetic authoring snapshots.
     /// Each committed stroke is one entry; undo/redo never touch acquisition.</summary>
     public sealed class NativeEditorHistory

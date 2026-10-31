@@ -23,6 +23,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly WrapPanel _persistenceControls;
         private readonly WrapPanel _editorControls;
         private readonly Button _editorDraw, _editorUndo, _editorRedo;
+        private readonly Button _editorScale, _editorOffset, _editorInvert;
         private readonly Button _persistenceRun, _persistenceDecay, _persistenceClear, _persistenceOverlay;
         private readonly TextBlock _state;
         private readonly TextBlock _pointerState;
@@ -269,6 +270,14 @@ namespace Enf.OcsFFT.App.Views
             _editorRedo.Click += delegate { _chart.RedoEditor(); };
             _editorControls.Children.Add(_editorDraw);
             _editorControls.Children.Add(_editorUndo); _editorControls.Children.Add(_editorRedo);
+            _editorScale = Button("Editor scale: 1x"); _editorOffset = Button("Editor offset: 0");
+            _editorInvert = Button("Editor invert: OFF");
+            _editorScale.ToolTip = _editorOffset.ToolTip = _editorInvert.ToolTip =
+                "Display-only transform: shown = ±scale × stored + offset. It may move data outside the current view; the pencil uses the inverse.";
+            _editorScale.Click += delegate { CycleEditorScale(); };
+            _editorOffset.Click += delegate { CycleEditorOffset(); };
+            _editorInvert.Click += delegate { ToggleEditorInvert(); };
+            _editorControls.Children.Add(_editorScale); _editorControls.Children.Add(_editorOffset); _editorControls.Children.Add(_editorInvert);
             legendRow.Children.Add(_editorControls);
             var legendKeys = new WrapPanel();
             _legendFirst = new TextBlock { FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 10, 0) };
@@ -317,6 +326,26 @@ namespace Enf.OcsFFT.App.Views
                 "Synthetic table only; click a sample time to inspect. Not acquisition or a measurement.");
             ConfigureGroups(false, false);
             _chart.SetEditor(table, -1.1, 1.1);
+        }
+
+        private void CycleEditorScale()
+        {
+            NativeEditorTransform t = _chart.EditorTransform;
+            double scale = t.Scale == 1.0 ? .5 : (t.Scale == .5 ? .75 : 1.0);
+            _chart.SetEditorTransform(new NativeEditorTransform(scale, t.Offset, t.Inverted));
+        }
+
+        private void CycleEditorOffset()
+        {
+            NativeEditorTransform t = _chart.EditorTransform;
+            double offset = t.Offset == 0 ? .1 : (t.Offset == .1 ? -.1 : 0);
+            _chart.SetEditorTransform(new NativeEditorTransform(t.Scale, offset, t.Inverted));
+        }
+
+        private void ToggleEditorInvert()
+        {
+            NativeEditorTransform t = _chart.EditorTransform;
+            _chart.SetEditorTransform(new NativeEditorTransform(t.Scale, t.Offset, !t.Inverted));
         }
 
         private void LoadAnalog(bool testArtifacts)
@@ -545,6 +574,11 @@ namespace Enf.OcsFFT.App.Views
             _editorUndo.IsEnabled = _chart.CanUndoEditor; _editorRedo.IsEnabled = _chart.CanRedoEditor;
             _editorUndo.Content = "Undo " + _chart.EditorUndoDepth.ToString(CultureInfo.InvariantCulture) + "/16";
             _editorRedo.Content = "Redo " + _chart.EditorRedoDepth.ToString(CultureInfo.InvariantCulture);
+            _editorScale.IsEnabled = _editorOffset.IsEnabled = _editorInvert.IsEnabled = _chart.IsEditor;
+            NativeEditorTransform transform = _chart.EditorTransform;
+            _editorScale.Content = "Editor scale: " + transform.Scale.ToString("0.##", CultureInfo.InvariantCulture) + "x";
+            _editorOffset.Content = "Editor offset: " + transform.Offset.ToString("+0.0;-0.0;0", CultureInfo.InvariantCulture);
+            _editorInvert.Content = "Editor invert: " + (transform.Inverted ? "ON" : "OFF");
             _persistenceControls.Visibility = activePersistence ? Visibility.Visible : Visibility.Collapsed;
             bool canControl = CanControlPersistence();
             _persistenceRun.IsEnabled = _persistenceDecay.IsEnabled = _persistenceClear.IsEnabled = canControl;
@@ -579,7 +613,7 @@ namespace Enf.OcsFFT.App.Views
             if (!_chart.IsPersistence && _persistenceHistory != null) StopPersistence();
             UpdateDisplayControls();
             if (_chart.IsEditor)
-                _legend.Text = "Synthetic table only; not acquisition or measurement. NAV: left drag moves. DRAW: left drag edits; release inside to apply, leaving cancels. Gap/seam crossings are refused; right drag zooms. Undo keeps up to 16 strokes.";
+                _legend.Text = "Synthetic table only; not acquisition or measurement. NAV: left drag moves. DRAW: left drag edits; release inside to apply, leaving cancels. Gap/seam crossings are refused; right drag zooms. Undo keeps up to 16 strokes. Scale/offset/invert affect display only and can move values outside the view.";
             if (_chart.IsPersistence)
             {
                 _sampleCount = _chart.PersistenceSampleCount;
@@ -663,7 +697,9 @@ namespace Enf.OcsFFT.App.Views
             _editorSampleState.Text = _chart.TryGetSelectedEditorSample(out index, out time, out value)
                 ? "Editor sample #" + index.ToString(CultureInfo.InvariantCulture) + ": X "
                     + time.ToString("G6", CultureInfo.InvariantCulture) + " s · stored "
-                    + value.ToString("G6", CultureInfo.InvariantCulture) + " (synthetic, not a measurement)."
+                    + value.ToString("G6", CultureInfo.InvariantCulture) + " · shown "
+                    + _chart.EditorTransform.ToDisplay(value).ToString("G6", CultureInfo.InvariantCulture)
+                    + " (synthetic, not a measurement)."
                 : "Editor: click a sample time within 12 DIP; gaps are not selectable (synthetic, not a measurement).";
         }
 

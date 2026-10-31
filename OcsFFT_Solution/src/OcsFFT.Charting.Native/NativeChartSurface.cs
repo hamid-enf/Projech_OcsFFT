@@ -15,6 +15,7 @@ namespace Enf.OcsFFT.Charting.Native
         private NativeChartDocument _document;
         private NativeEditorSnapshot _editor;
         private NativeEditorHistory _editorHistory;
+        private NativeEditorTransform _editorTransform = NativeEditorTransform.Identity;
         private int _selectedEditorIndex = -1;
         private bool _editorDrawEnabled, _editorStrokeStarted;
         private int _editorAnchorIndex;
@@ -130,6 +131,7 @@ namespace Enf.OcsFFT.Charting.Native
         public bool EditorDrawEnabled { get { return IsEditor && _editorDrawEnabled; } }
         public bool EditorPreviewVisible { get { return _editorDraftGeometry != null; } }
         public NativeEditorSnapshot EditorSnapshot { get { return _editor; } }
+        public NativeEditorTransform EditorTransform { get { return _editorTransform; } }
         public int EditorUndoDepth { get { return _editorHistory == null ? 0 : _editorHistory.UndoDepth; } }
         public int EditorRedoDepth { get { return _editorHistory == null ? 0 : _editorHistory.RedoDepth; } }
         public bool CanUndoEditor { get { return _editorHistory != null && _editorHistory.CanUndo; } }
@@ -395,6 +397,7 @@ namespace Enf.OcsFFT.Charting.Native
             _selectedXyIndex = -1; // selections never cross snapshots
             _editor = null; _selectedEditorIndex = -1; _editorDrawEnabled = false;
             _editorHistory = null;
+            _editorTransform = NativeEditorTransform.Identity;
             _xyDensityEnabled = false; _xyDensity = null;
             _xyFrames = null; _xyFrameGeometry = null; _xyTrailEnabled = false;
             _xyEqualScale = false;
@@ -457,6 +460,31 @@ namespace Enf.OcsFFT.Charting.Native
             _navigationMessage = _editorDrawEnabled ? "DRAW: left drag edits the synthetic table."
                 : "NAV: left drag moves the view.";
             InvalidateVisual(); NotifyViewportChanged();
+        }
+
+        /// <summary>Change display arithmetic only. Build all geometry first;
+        /// rejected changes cannot mutate the table, history, view or draft.</summary>
+        public bool SetEditorTransform(NativeEditorTransform transform)
+        {
+            if (transform == null) throw new ArgumentNullException("transform");
+            if (!IsEditor) return false;
+            if (_editorTransform.SameAs(transform)) return true;
+            NativeChartDocument document;
+            NativeProjectionSet geometry;
+            NativeSamplePoint[][] points;
+            try
+            {
+                document = new NativeChartDocument(NativeChartLayout.AnalogOverlay,
+                    new[] { new NativeChartSeries("EDIT", transform.DisplayTrace(_editor)) }, _fit.YMin, _fit.YMax);
+                geometry = NativeDocumentProjection.Build(document, _view, _visibleMask);
+                points = BuildPointLayers(document, _view, _visibleMask, _analogMode);
+            }
+            catch (ArgumentException) { return RefuseNavigation("Editor transform exceeds safe projection precision; previous view kept."); }
+            CancelGesture();
+            _document = document; _editorTransform = transform;
+            _navigationMessage = "Display transform changed; stored table and view unchanged.";
+            PublishView(_view, geometry, points);
+            return true;
         }
 
         /// <summary>Undo/redo one complete committed synthetic stroke. A
@@ -1229,8 +1257,9 @@ namespace Enf.OcsFFT.Charting.Native
         private void DrawSelectedEditorSample(DrawingContext dc, Rect plot)
         {
             int index; double time, value;
-            if (!TryGetSelectedEditorSample(out index, out time, out value)
-                || time < _view.XMin || time > _view.XMax || value < _view.YMin || value > _view.YMax) return;
+            if (!TryGetSelectedEditorSample(out index, out time, out value)) return;
+            value = _editorTransform.ToDisplay(value);
+            if (time < _view.XMin || time > _view.XMax || value < _view.YMin || value > _view.YMax) return;
             dc.DrawEllipse(null, SelectedXyPen, new Point(plot.Left + (time - _view.XMin) / _view.XSpan * plot.Width,
                 plot.Bottom - (value - _view.YMin) / _view.YSpan * plot.Height), 5.0, 5.0);
         }
@@ -1715,9 +1744,8 @@ namespace Enf.OcsFFT.Charting.Native
             if (_editor == null || _pressPlot.IsEmpty || !_pressPlot.Contains(pos)) return false;
             double time = _pressView.XMin + (pos.X - _pressPlot.Left) / _pressPlot.Width * _pressView.XSpan;
             double y = _pressView.YMin + (_pressPlot.Bottom - pos.Y) / _pressPlot.Height * _pressView.YSpan;
-            if (!NativeTrace.IsFinite(y) || y < NativeEditorSnapshot.MinValue || y > NativeEditorSnapshot.MaxValue
+            if (!_editorTransform.TryToStored(y, out value)
                 || !_editor.TryNearest(time, 12.0 * _pressView.XSpan / _pressPlot.Width, out index)) return false;
-            value = y;
             return true;
         }
 
@@ -1727,7 +1755,7 @@ namespace Enf.OcsFFT.Charting.Native
             {
                 int start; double value;
                 if (!TryEditorPoint(new Point(_pressX, _pressY), out start, out value))
-                { RefuseNavigation("Draw blocked: start must be a finite table sample within [-1, 1]."); return; }
+                { RefuseNavigation("Draw blocked: start must map to a finite sample and stored [-1, 1]."); return; }
                 _editorStrokeStarted = true; _editorDraft = _editor;
                 _editorAnchorIndex = start; _editorAnchorValue = value; _selectedEditorIndex = -1;
             }
@@ -1736,7 +1764,7 @@ namespace Enf.OcsFFT.Charting.Native
                 || !_editorDraft.TryPaintSegment(_editorAnchorIndex, _editorAnchorValue, index, nextValue, out draft))
             { RefuseNavigation("Draw blocked by gap, seam or range; previous preview kept."); return; }
             List<NativeSegment> geometry;
-            try { geometry = NativeProjection.Build(draft.Trace, _view); }
+            try { geometry = NativeProjection.Build(_editorTransform.DisplayTrace(draft), _view); }
             catch (ArgumentException) { RefuseNavigation("Draw exceeds safe projection precision; previous preview kept."); return; }
             _editorDraft = draft; _editorDraftGeometry = geometry;
             _editorAnchorIndex = index; _editorAnchorValue = nextValue;
@@ -1753,7 +1781,7 @@ namespace Enf.OcsFFT.Charting.Native
             try
             {
                 document = new NativeChartDocument(NativeChartLayout.AnalogOverlay,
-                    new[] { new NativeChartSeries("EDIT", next.Trace) }, _fit.YMin, _fit.YMax);
+                    new[] { new NativeChartSeries("EDIT", _editorTransform.DisplayTrace(next)) }, _fit.YMin, _fit.YMax);
                 geometry = NativeDocumentProjection.Build(document, _view, _visibleMask);
                 points = BuildPointLayers(document, _view, _visibleMask, _analogMode);
             }

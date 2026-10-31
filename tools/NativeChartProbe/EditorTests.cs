@@ -59,6 +59,7 @@ internal static partial class Program
         Console.WriteLine("Editor selection oracle: 4000 positions, " + mismatches + " mismatches.");
         EditorPaintTests();
         EditorHistoryTests();
+        EditorTransformTests();
     }
 
     private static void EditorPaintTests()
@@ -208,5 +209,64 @@ internal static partial class Program
         }
         Check(mismatch == 0, "editor history independent list oracle checks 5000 edit/undo/redo actions");
         Console.WriteLine("Editor history oracle: 5000 actions, " + mismatch + " mismatches.");
+    }
+
+    private static void EditorTransformTests()
+    {
+        var identity = NativeEditorTransform.Identity;
+        var transform = new NativeEditorTransform(.5, .1, true);
+        double raw;
+        Check(Throws(delegate { new NativeEditorTransform(0, 0, false); })
+            && Throws(delegate { new NativeEditorTransform(.124, 0, false); })
+            && Throws(delegate { new NativeEditorTransform(2.01, 0, false); })
+            && Throws(delegate { new NativeEditorTransform(double.NaN, 0, false); })
+            && Throws(delegate { new NativeEditorTransform(1, double.PositiveInfinity, false); })
+            && Throws(delegate { new NativeEditorTransform(1, 2.01, false); }),
+            "editor transform refuses zero, extreme and nonfinite inputs");
+        Check(Near(identity.ToDisplay(.4), .4) && Near(transform.ToDisplay(.6), -.2)
+            && transform.TryToStored(-.2, out raw) && Near(raw, .6)
+            && transform.TryToStored(.35, out raw) && Near(raw, -.5),
+            "editor display uses signed scale plus unflipped offset and correct inverse");
+        double lower = Math.Min(transform.ToDisplay(-1), transform.ToDisplay(1));
+        double upper = Math.Max(transform.ToDisplay(-1), transform.ToDisplay(1));
+        Check(transform.TryToStored(lower, out raw) && Near(raw, 1)
+            && transform.TryToStored(upper, out raw) && Near(raw, -1)
+            && !transform.TryToStored(lower - 1e-9, out raw) && double.IsNaN(raw)
+            && !transform.TryToStored(upper + 1e-9, out raw) && double.IsNaN(raw)
+            && !transform.TryToStored(double.NaN, out raw) && double.IsNaN(raw)
+            && Throws(delegate { transform.ToDisplay(double.NaN); })
+            && Throws(delegate { transform.ToDisplay(1.001); }),
+            "inverse accepts exact transformed endpoints but refuses values outside instead of clipping");
+        var snapshot = new NativeEditorSnapshot(ChartLabSamples.EditorTable());
+        var shown = transform.DisplayTrace(snapshot);
+        bool preserved = shown.Count == snapshot.Trace.Count;
+        for (int i = 0; i < shown.Count; i++)
+        {
+            double before = snapshot.Trace.YAt(i), after = shown.YAt(i);
+            preserved &= shown.XAt(i) == snapshot.Trace.XAt(i) && shown.BreakBefore(i) == snapshot.Trace.BreakBefore(i);
+            if (NativeTrace.IsFinite(before)) preserved &= Near(after, -0.5 * before + .1);
+            else preserved &= BitConverter.DoubleToInt64Bits(before) == BitConverter.DoubleToInt64Bits(after);
+        }
+        Check(preserved && double.IsNaN(shown.YAt(118)) && shown.BreakBefore(188)
+            && !ReferenceEquals(shown, snapshot.Trace) && Throws(delegate { transform.DisplayTrace(null); }),
+            "display projection copies the table, retaining gap bits and seams without modifying raw snapshot");
+        Check(identity.SameAs(new NativeEditorTransform(1, 0, false)) && !identity.SameAs(transform)
+            && !identity.SameAs(null), "transform equality compares scale, offset and inversion");
+        var rng = new Random(35010); int bad = 0;
+        for (int trial = 0; trial < 6000; trial++)
+        {
+            double scale = .125 + rng.NextDouble() * 1.875, offset = rng.NextDouble() * 4 - 2;
+            bool invert = rng.Next(2) == 0; double input = rng.NextDouble() * 2 - 1;
+            var t = new NativeEditorTransform(scale, offset, invert);
+            double expected = (invert ? -1.0 : 1.0) * scale * input + offset;
+            if (Math.Abs(t.ToDisplay(input) - expected) > 1e-14 || !t.TryToStored(expected, out raw)
+                || Math.Abs(raw - input) > 1e-12) bad++;
+            double lo = Math.Min(t.ToDisplay(-1), t.ToDisplay(1)), hi = Math.Max(t.ToDisplay(-1), t.ToDisplay(1));
+            if (!t.TryToStored(lo, out raw) || Math.Abs(Math.Abs(raw) - 1) > 1e-12
+                || !t.TryToStored(hi, out raw) || Math.Abs(Math.Abs(raw) - 1) > 1e-12
+                || t.TryToStored(lo - 1e-8, out raw) || t.TryToStored(hi + 1e-8, out raw)) bad++;
+        }
+        Check(bad == 0, "editor transform oracle checks 6000 affine and inverse cases");
+        Console.WriteLine("Editor transform oracle: 6000 cases, " + bad + " mismatches.");
     }
 }
