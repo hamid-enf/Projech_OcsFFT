@@ -22,7 +22,7 @@ namespace Enf.OcsFFT.App.Views
         private double _persistenceHalfLife = 1.0;
         private readonly WrapPanel _persistenceControls;
         private readonly WrapPanel _editorControls;
-        private readonly Button _editorDraw;
+        private readonly Button _editorDraw, _editorUndo, _editorRedo;
         private readonly Button _persistenceRun, _persistenceDecay, _persistenceClear, _persistenceOverlay;
         private readonly TextBlock _state;
         private readonly TextBlock _pointerState;
@@ -262,7 +262,13 @@ namespace Enf.OcsFFT.App.Views
             _editorDraw = Button("Editor: NAV");
             _editorDraw.ToolTip = "NAV: left drag pans. DRAW: left drag edits the synthetic table; release inside to apply, leaving the plot cancels. Right drag zooms in both modes.";
             _editorDraw.Click += delegate { _chart.ToggleEditorDraw(); };
+            _editorUndo = Button("Undo 0/16"); _editorRedo = Button("Redo 0");
+            _editorUndo.ToolTip = "Undo one committed synthetic stroke (up to 16). A pending preview is canceled.";
+            _editorRedo.ToolTip = "Redo one previously undone synthetic stroke; a new edit clears redo.";
+            _editorUndo.Click += delegate { _chart.UndoEditor(); };
+            _editorRedo.Click += delegate { _chart.RedoEditor(); };
             _editorControls.Children.Add(_editorDraw);
+            _editorControls.Children.Add(_editorUndo); _editorControls.Children.Add(_editorRedo);
             legendRow.Children.Add(_editorControls);
             var legendKeys = new WrapPanel();
             _legendFirst = new TextBlock { FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 10, 0) };
@@ -536,6 +542,9 @@ namespace Enf.OcsFFT.App.Views
             _editorControls.Visibility = _chart.IsEditor ? Visibility.Visible : Visibility.Collapsed;
             _editorDraw.IsEnabled = _chart.IsEditor && (_chart.VisibleMask & 1) != 0;
             _editorDraw.Content = "Editor: " + (_chart.EditorDrawEnabled ? "DRAW" : "NAV");
+            _editorUndo.IsEnabled = _chart.CanUndoEditor; _editorRedo.IsEnabled = _chart.CanRedoEditor;
+            _editorUndo.Content = "Undo " + _chart.EditorUndoDepth.ToString(CultureInfo.InvariantCulture) + "/16";
+            _editorRedo.Content = "Redo " + _chart.EditorRedoDepth.ToString(CultureInfo.InvariantCulture);
             _persistenceControls.Visibility = activePersistence ? Visibility.Visible : Visibility.Collapsed;
             bool canControl = CanControlPersistence();
             _persistenceRun.IsEnabled = _persistenceDecay.IsEnabled = _persistenceClear.IsEnabled = canControl;
@@ -570,7 +579,7 @@ namespace Enf.OcsFFT.App.Views
             if (!_chart.IsPersistence && _persistenceHistory != null) StopPersistence();
             UpdateDisplayControls();
             if (_chart.IsEditor)
-                _legend.Text = "Synthetic table only; not acquisition or measurement. NAV: left drag moves. DRAW: left drag edits; release inside to apply, leaving cancels. Gap/seam crossings are refused; right drag zooms.";
+                _legend.Text = "Synthetic table only; not acquisition or measurement. NAV: left drag moves. DRAW: left drag edits; release inside to apply, leaving cancels. Gap/seam crossings are refused; right drag zooms. Undo keeps up to 16 strokes.";
             if (_chart.IsPersistence)
             {
                 _sampleCount = _chart.PersistenceSampleCount;

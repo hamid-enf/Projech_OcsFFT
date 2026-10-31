@@ -58,6 +58,7 @@ internal static partial class Program
         Check(mismatches == 0, "editor nearest-time oracle scans 4000 positions");
         Console.WriteLine("Editor selection oracle: 4000 positions, " + mismatches + " mismatches.");
         EditorPaintTests();
+        EditorHistoryTests();
     }
 
     private static void EditorPaintTests()
@@ -124,5 +125,88 @@ internal static partial class Program
         }
         Check(bad == 0, "editor paint oracle checks 2000 irregular-time segments");
         Console.WriteLine("Editor paint oracle: 2000 segments, " + bad + " mismatches.");
+    }
+
+    private static void EditorHistoryTests()
+    {
+        var x = new[] { 0.0, .2, .4, .6, .8, 1.0 };
+        var values = new[] { .1, .2, double.NaN, .3, .4, .5 };
+        var breaks = new[] { false, false, false, false, true, false };
+        var initial = new NativeEditorSnapshot(new NativeTrace(x, values, breaks, NativeTraceMode.Analog));
+        var empty = new NativeEditorHistory(initial);
+        Check(Throws(delegate { new NativeEditorHistory(null); }) && Throws(delegate { empty.Commit(null); })
+            && ReferenceEquals(empty.Undo(), empty) && ReferenceEquals(empty.Redo(), empty)
+            && empty.UndoDepth == 0 && empty.RedoDepth == 0,
+            "editor history validates initial snapshot and has safe empty boundaries");
+        NativeEditorSnapshot first, second, third;
+        initial.TryPaintSegment(0, -.5, 1, .5, out first);
+        first.TryPaintSegment(4, -.8, 5, .8, out second);
+        first.TryPaintSegment(0, .7, 1, .2, out third);
+        var h = empty.Commit(first).Commit(second);
+        var undo = h.Undo(); var redo = undo.Redo();
+        Check(h.UndoDepth == 2 && h.RedoDepth == 0 && ReferenceEquals(h.Current, second)
+            && ReferenceEquals(undo.Current, first) && undo.UndoDepth == 1 && undo.RedoDepth == 1
+            && ReferenceEquals(redo.Current, second) && redo.UndoDepth == 2 && redo.RedoDepth == 0,
+            "editor undo and redo restore before and after snapshots, not the same prior snapshot");
+        Check(ReferenceEquals(h.Undo().Undo().Current, initial) && ReferenceEquals(empty.Current, initial)
+            && ReferenceEquals(h.Baseline, initial) && ReferenceEquals(undo.Baseline, initial),
+            "history and baseline remain immutable when another history is traversed");
+        Check(ReferenceEquals(undo.Commit(first), undo) && undo.Commit(first).CanRedo
+            && ReferenceEquals(undo.Commit(new NativeEditorSnapshot(new NativeTrace(x, new[] { -.5, .5, double.NaN, .3, .4, .5 }, breaks, NativeTraceMode.Analog))), undo),
+            "committing identical values preserves the existing redo future");
+        var branched = undo.Commit(third);
+        Check(!branched.CanRedo && branched.RedoDepth == 0 && branched.UndoDepth == 2
+            && ReferenceEquals(branched.Undo().Current, first) && ReferenceEquals(branched.Redo(), branched)
+            && ReferenceEquals(h.Current, second), "new stroke after undo discards only the new branch future");
+        var changedX = new NativeEditorSnapshot(new NativeTrace(new[] { 0.0, .21, .4, .6, .8, 1.0 }, values, breaks, NativeTraceMode.Analog));
+        var filledGap = new NativeEditorSnapshot(new NativeTrace(x, new[] { .1, .2, 0.0, .3, .4, .5 }, breaks, NativeTraceMode.Analog));
+        var addedGap = new NativeEditorSnapshot(new NativeTrace(x, new[] { .1, double.NaN, double.NaN, .3, .4, .5 }, breaks, NativeTraceMode.Analog));
+        var movedSeam = new NativeEditorSnapshot(new NativeTrace(x, values, new bool[x.Length], NativeTraceMode.Analog));
+        var changedGap = new NativeEditorSnapshot(new NativeTrace(x, new[] { .1, .2, double.PositiveInfinity, .3, .4, .5 }, breaks, NativeTraceMode.Analog));
+        var fewer = new NativeEditorSnapshot(new NativeTrace(new[] { 0.0, 1.0 }, new[] { .1, .5 }, null, NativeTraceMode.Analog));
+        Check(Throws(delegate { empty.Commit(changedX); }) && Throws(delegate { empty.Commit(filledGap); })
+            && Throws(delegate { empty.Commit(addedGap); }) && Throws(delegate { empty.Commit(movedSeam); })
+            && Throws(delegate { empty.Commit(changedGap); }) && Throws(delegate { empty.Commit(fewer); })
+            && ReferenceEquals(empty.Current, initial),
+            "history refuses changed time grid, finite/gap bits, seam or table length before publication");
+        var capped = empty; NativeEditorSnapshot next;
+        for (int i = 1; i <= 25; i++)
+        {
+            capped.Current.TryPaintSegment(0, i / 100.0, 0, i / 100.0, out next);
+            capped = capped.Commit(next);
+        }
+        Check(capped.UndoDepth == 16 && capped.RedoDepth == 0 && ReferenceEquals(capped.Baseline, initial)
+            && Near(capped.Current.Trace.YAt(0), .25), "history caps at 16 undo steps while retaining separate initial baseline");
+        for (int i = 0; i < 16; i++) capped = capped.Undo();
+        Check(!capped.CanUndo && capped.RedoDepth == 16 && Near(capped.Current.Trace.YAt(0), .09)
+            && ReferenceEquals(capped.Baseline, initial), "eviction drops oldest undo state without changing baseline");
+        for (int i = 0; i < 16; i++) capped = capped.Redo();
+        Check(!capped.CanRedo && capped.UndoDepth == 16 && Near(capped.Current.Trace.YAt(0), .25),
+            "all retained states redo in order after capped undo");
+        var rng = new Random(34910); var model = new System.Collections.Generic.List<double>();
+        model.Add(initial.Trace.YAt(0)); int at = 0, mismatch = 0; var actual = empty;
+        for (int op = 0; op < 5000; op++)
+        {
+            int action = rng.Next(4);
+            if (action == 0) { if (at > 0) at--; actual = actual.Undo(); }
+            else if (action == 1) { if (at + 1 < model.Count) at++; actual = actual.Redo(); }
+            else if (action == 2) { actual = actual.Commit(actual.Current); }
+            else
+            {
+                double v = (rng.Next(2001) - 1000) / 1000.0;
+                actual.Current.TryPaintSegment(0, v, 0, v, out next);
+                if (v != model[at])
+                {
+                    model.RemoveRange(at + 1, model.Count - at - 1);
+                    model.Add(v); at++;
+                    if (model.Count > 17) { model.RemoveAt(0); at--; }
+                }
+                actual = actual.Commit(next);
+            }
+            if (!Near(actual.Current.Trace.YAt(0), model[at]) || actual.UndoDepth != at
+                || actual.RedoDepth != model.Count - at - 1 || !ReferenceEquals(actual.Baseline, initial)) mismatch++;
+        }
+        Check(mismatch == 0, "editor history independent list oracle checks 5000 edit/undo/redo actions");
+        Console.WriteLine("Editor history oracle: 5000 actions, " + mismatch + " mismatches.");
     }
 }

@@ -86,4 +86,68 @@ namespace Enf.OcsFFT.Charting.Native
             return true;
         }
     }
+
+    /// <summary>Immutable bounded history of synthetic authoring snapshots.
+    /// Each committed stroke is one entry; undo/redo never touch acquisition.</summary>
+    public sealed class NativeEditorHistory
+    {
+        public const int MaxUndoSteps = 16;
+        private readonly NativeEditorSnapshot _baseline;
+        private readonly NativeEditorSnapshot[] _states;
+        private readonly int _position;
+
+        public NativeEditorHistory(NativeEditorSnapshot initial)
+        {
+            if (initial == null) throw new ArgumentNullException("initial");
+            _baseline = initial; _states = new[] { initial }; _position = 0;
+        }
+
+        private NativeEditorHistory(NativeEditorSnapshot baseline, NativeEditorSnapshot[] states, int position)
+        { _baseline = baseline; _states = states; _position = position; }
+
+        public NativeEditorSnapshot Baseline { get { return _baseline; } }
+        public NativeEditorSnapshot Current { get { return _states[_position]; } }
+        public int UndoDepth { get { return _position; } }
+        public int RedoDepth { get { return _states.Length - _position - 1; } }
+        public bool CanUndo { get { return UndoDepth > 0; } }
+        public bool CanRedo { get { return RedoDepth > 0; } }
+
+        public NativeEditorHistory Undo()
+        { return CanUndo ? new NativeEditorHistory(_baseline, _states, _position - 1) : this; }
+        public NativeEditorHistory Redo()
+        { return CanRedo ? new NativeEditorHistory(_baseline, _states, _position + 1) : this; }
+
+        /// <summary>Commit a compatible table. No-op preserves redo; a real edit
+        /// after undo discards the future. The oldest undo is evicted at 16.</summary>
+        public NativeEditorHistory Commit(NativeEditorSnapshot next)
+        {
+            if (next == null) throw new ArgumentNullException("next");
+            bool changed = CheckCompatibilityAndChanges(Current.Trace, next.Trace);
+            if (!changed) return this;
+            int kept = _position + 1;
+            bool evict = kept == MaxUndoSteps + 1;
+            var states = new NativeEditorSnapshot[kept + 1 - (evict ? 1 : 0)];
+            Array.Copy(_states, evict ? 1 : 0, states, 0, kept - (evict ? 1 : 0));
+            states[states.Length - 1] = next;
+            return new NativeEditorHistory(_baseline, states, states.Length - 1);
+        }
+
+        private static bool CheckCompatibilityAndChanges(NativeTrace a, NativeTrace b)
+        {
+            if (a.Count != b.Count) throw new ArgumentException("Editor table length cannot change.", "b");
+            bool changed = false;
+            for (int i = 0; i < a.Count; i++)
+            {
+                double before = a.YAt(i), after = b.YAt(i);
+                bool finiteBefore = NativeTrace.IsFinite(before), finiteAfter = NativeTrace.IsFinite(after);
+                long beforeBits = BitConverter.DoubleToInt64Bits(before), afterBits = BitConverter.DoubleToInt64Bits(after);
+                if (BitConverter.DoubleToInt64Bits(a.XAt(i)) != BitConverter.DoubleToInt64Bits(b.XAt(i))
+                    || a.BreakBefore(i) != b.BreakBefore(i) || finiteBefore != finiteAfter
+                    || (!finiteBefore && beforeBits != afterBits))
+                    throw new ArgumentException("Editor time grid, gaps and seam markers cannot change.", "b");
+                if (beforeBits != afterBits) changed = true;
+            }
+            return changed;
+        }
+    }
 }

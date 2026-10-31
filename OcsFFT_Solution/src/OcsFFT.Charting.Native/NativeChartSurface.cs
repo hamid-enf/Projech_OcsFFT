@@ -14,6 +14,7 @@ namespace Enf.OcsFFT.Charting.Native
     {
         private NativeChartDocument _document;
         private NativeEditorSnapshot _editor;
+        private NativeEditorHistory _editorHistory;
         private int _selectedEditorIndex = -1;
         private bool _editorDrawEnabled, _editorStrokeStarted;
         private int _editorAnchorIndex;
@@ -129,6 +130,10 @@ namespace Enf.OcsFFT.Charting.Native
         public bool EditorDrawEnabled { get { return IsEditor && _editorDrawEnabled; } }
         public bool EditorPreviewVisible { get { return _editorDraftGeometry != null; } }
         public NativeEditorSnapshot EditorSnapshot { get { return _editor; } }
+        public int EditorUndoDepth { get { return _editorHistory == null ? 0 : _editorHistory.UndoDepth; } }
+        public int EditorRedoDepth { get { return _editorHistory == null ? 0 : _editorHistory.RedoDepth; } }
+        public bool CanUndoEditor { get { return _editorHistory != null && _editorHistory.CanUndo; } }
+        public bool CanRedoEditor { get { return _editorHistory != null && _editorHistory.CanRedo; } }
         public bool IsPersistence { get { return _persistence != null; } }
         public int PersistenceFrameCount { get { return _persistence == null ? 0 : _persistence.Count; } }
         public long PersistenceEvicted { get { return _persistence == null ? 0 : _persistence.Evicted; } }
@@ -256,12 +261,14 @@ namespace Enf.OcsFFT.Charting.Native
         {
             if (document == null) throw new ArgumentNullException("document");
             NativeViewport fit = document.Fit;
+            NativeEditorHistory editorHistory = editor == null ? null : new NativeEditorHistory(editor);
             NativeProjectionSet next = NativeDocumentProjection.Build(document, fit, document.FullMask);
             NativeSamplePoint[][] points = BuildPointLayers(document, fit, document.FullMask, _analogMode);
             bool hadPointer = CancelInputForNewRecord();
             _document = document;
             _editor = editor;
             _dense = null;
+            _editorHistory = editorHistory;
             _denseGeometry = null;
             _densePoints = null;
             _annotations = new NativeAnnotationSet(new NativeAnnotation[0]);
@@ -387,6 +394,7 @@ namespace Enf.OcsFFT.Charting.Native
             _hasPointer = false; // a new record can change the plot's label gutter
             _selectedXyIndex = -1; // selections never cross snapshots
             _editor = null; _selectedEditorIndex = -1; _editorDrawEnabled = false;
+            _editorHistory = null;
             _xyDensityEnabled = false; _xyDensity = null;
             _xyFrames = null; _xyFrameGeometry = null; _xyTrailEnabled = false;
             _xyEqualScale = false;
@@ -449,6 +457,24 @@ namespace Enf.OcsFFT.Charting.Native
             _navigationMessage = _editorDrawEnabled ? "DRAW: left drag edits the synthetic table."
                 : "NAV: left drag moves the view.";
             InvalidateVisual(); NotifyViewportChanged();
+        }
+
+        /// <summary>Undo/redo one complete committed synthetic stroke. A
+        /// pending preview is canceled before the history position changes.</summary>
+        public void UndoEditor()
+        {
+            if (!IsEditor) return;
+            CancelGesture();
+            if (!CanUndoEditor) { RefuseNavigation("No synthetic stroke to undo."); return; }
+            PublishEditorSnapshot(_editorHistory.Undo(), "Synthetic stroke undone.");
+        }
+
+        public void RedoEditor()
+        {
+            if (!IsEditor) return;
+            CancelGesture();
+            if (!CanRedoEditor) { RefuseNavigation("No synthetic stroke to redo."); return; }
+            PublishEditorSnapshot(_editorHistory.Redo(), "Synthetic stroke redone.");
         }
 
         public void Fit()
@@ -1718,8 +1744,9 @@ namespace Enf.OcsFFT.Charting.Native
             InvalidateVisual(); NotifyViewportChanged();
         }
 
-        private bool PublishEditorSnapshot(NativeEditorSnapshot next, string message)
+        private bool PublishEditorSnapshot(NativeEditorHistory history, string message)
         {
+            NativeEditorSnapshot next = history.Current;
             NativeChartDocument document;
             NativeProjectionSet geometry;
             NativeSamplePoint[][] points;
@@ -1730,8 +1757,8 @@ namespace Enf.OcsFFT.Charting.Native
                 geometry = NativeDocumentProjection.Build(document, _view, _visibleMask);
                 points = BuildPointLayers(document, _view, _visibleMask, _analogMode);
             }
-            catch (ArgumentException) { return RefuseNavigation("Draw exceeds safe projection precision; previous table kept."); }
-            _document = document; _editor = next; _navigationMessage = message;
+            catch (ArgumentException) { return RefuseNavigation("Editor view exceeds safe projection precision; previous table kept."); }
+            _document = document; _editor = next; _editorHistory = history; _navigationMessage = message;
             PublishView(_view, geometry, points);
             return true;
         }
@@ -1750,7 +1777,11 @@ namespace Enf.OcsFFT.Charting.Native
             NativeEditorSnapshot draft = finishDraw && !outside ? _editorDraft : null;
             CancelGesture();
             if (draft != null && !ReferenceEquals(draft, _editor))
-                PublishEditorSnapshot(draft, "Synthetic stroke applied.");
+            {
+                NativeEditorHistory history = _editorHistory.Commit(draft);
+                if (ReferenceEquals(history, _editorHistory)) RefuseNavigation("Draw made no change.");
+                else PublishEditorSnapshot(history, "Synthetic stroke applied.");
+            }
             else if (finishDraw) RefuseNavigation(outside ? "Draw canceled: release outside plot." : "Draw made no change.");
             else if (select) SelectXySample(pos);
             else if (selectPersistence) SelectPersistenceCell(pos);
