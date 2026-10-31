@@ -199,6 +199,17 @@ namespace Enf.OcsFFT.App.Views
             return StftSnapshot(result);
         }
 
+        /// <summary>Select one of three explicit windows for the same small
+        /// synthetic STFT; no window is silently substituted. Paged and 3D
+        /// fixtures retain their separately advertised Hann configuration.</summary>
+        public static NativeHeatmap CalculatedStftFixture(bool includeGap, WindowKind window)
+        {
+            if (window == WindowKind.Hann) return CalculatedStftFixture(includeGap);
+            if (window != WindowKind.Rect && window != WindowKind.Hamming)
+                throw new ArgumentOutOfRangeException("window");
+            return StftSnapshot(StftAnalyzer.Analyze(StftFixture(includeGap), SpectrumSampleRate, window, StftSize, StftHop));
+        }
+
         /// <summary>Product STFT on a deterministic synthetic chirp for the
         /// explicit page controls. N=256 has 132 frames to exercise a time
         /// page boundary; larger sizes use 16 to keep this fixture small.

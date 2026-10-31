@@ -45178,7 +45178,7 @@ def check_native_chart_lab_guards():
         result = subprocess.run([sys.executable, probe], cwd=ROOT, capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.TimeoutExpired) as ex:
         return ["native chart lab static mutants could not run: %s" % ex]
-    if result.returncode != 0 or "NATIVE CHART STATIC GUARDS: 313/313 caught; 0 invalid." not in result.stdout:
+    if result.returncode != 0 or "NATIVE CHART STATIC GUARDS: 318/318 caught; 0 invalid." not in result.stdout:
         return ["native chart lab static mutants failed: " + (result.stdout + result.stderr)[-2000:]]
     return []
 

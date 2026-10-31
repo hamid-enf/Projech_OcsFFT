@@ -251,6 +251,12 @@ def check(overlay=None, bom_overlay=None):
          and 'heatGap.Click += delegate { NativeHeatmap map = ChartLabAnalysis.CalculatedStftFixture(true);' in lab
          and 'Bin-centred bands clipped at Nyquist differ from product floor-cell ownership' in lab,
          'computed STFT controls must disclose synthetic origin and distinct bin ownership')
+    want('heatRect.Click += delegate { NativeHeatmap map = ChartLabAnalysis.CalculatedStftFixture(false, WindowKind.Rect);' in lab
+         and 'heatHamming.Click += delegate { NativeHeatmap map = ChartLabAnalysis.CalculatedStftFixture(false, WindowKind.Hamming);' in lab
+         and 'heatHammingGap.Click += delegate { NativeHeatmap map = ChartLabAnalysis.CalculatedStftFixture(true, WindowKind.Hamming);' in lab
+         and 'if (window != WindowKind.Rect && window != WindowKind.Hamming)' in analysis
+         and 'StftAnalyzer.Analyze(StftFixture(includeGap), SpectrumSampleRate, window, StftSize, StftHop)' in analysis,
+         'STFT window choices must use the advertised product window and preserve invalid frames')
     want('StftAnalyzer.Analyze(StftFixture(includeGap), SpectrumSampleRate, WindowKind.Hann, StftSize, StftHop)' in analysis
          and 'result.InvalidAmplitudeCells != 0 || !NativeTrace.IsFinite(value)' in analysis
          and 'frequencies[result.Bins] = result.SampleRateHz / 2.0;' in analysis,

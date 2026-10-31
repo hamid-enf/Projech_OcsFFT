@@ -27,6 +27,49 @@ internal static partial class Program
         for (int f = 0; f < fixture.Columns; f++) for (int k = 0; k < fixture.Rows; k++)
             if (fixture.LevelAt(k, f) != result.Db[f][k]) fixtureMatches = false;
         Check(fixtureMatches, "computed fixture actually uses the advertised Hann product analyzer");
+        Check(typeof(ChartLabAnalysis).GetMethod("CalculatedStftFixture", new[] { typeof(bool), typeof(WindowKind) }) != null,
+            "computed STFT exposes an explicit window selection");
+        bool allWindows = true, allGapWindows = true, directWindows = true; int differingCells = 0;
+        var rectMap = ChartLabAnalysis.CalculatedStftFixture(false, WindowKind.Rect);
+        var hammingMap = ChartLabAnalysis.CalculatedStftFixture(false, WindowKind.Hamming);
+        foreach (WindowKind window in new[] { WindowKind.Rect, WindowKind.Hann, WindowKind.Hamming })
+        {
+            var actual = ChartLabAnalysis.CalculatedStftFixture(false, window);
+            var expected = StftAnalyzer.Analyze(ChartLabAnalysis.StftFixture(false), 48000, window, 64, 32);
+            var invalid = ChartLabAnalysis.CalculatedStftFixture(true, window);
+            allWindows &= actual.Columns == 48 && actual.Rows == 33 && expected.Window == window;
+            for (int f = 0; f < 48; f++) for (int k = 0; k < 33; k++)
+            {
+                allWindows &= actual.LevelAt(k, f) == expected.Db[f][k];
+                allGapWindows &= double.IsNaN(invalid.LevelAt(k, f)) == (f == 20 || f == 21);
+                if (window == WindowKind.Rect && Math.Abs(rectMap.LevelAt(k, f) - hammingMap.LevelAt(k, f)) > 1e-6) differingCells++;
+            }
+            double[] wave = ChartLabAnalysis.StftFixture(false);
+            foreach (int frameIndex in new[] { 0, 5, 21, 47 }) for (int k = 0; k < 33; k++)
+            {
+                double re = 0, im = 0, sum = 0;
+                for (int i = 0; i < 64; i++)
+                {
+                    double phase = 2 * Math.PI * i / 64.0;
+                    double w = window == WindowKind.Rect ? 1 : window == WindowKind.Hann
+                        ? .5 - .5 * Math.Cos(phase) : .54 - .46 * Math.Cos(phase);
+                    double angle = 2 * Math.PI * k * i / 64.0;
+                    re += wave[frameIndex * 32 + i] * w * Math.Cos(angle);
+                    im -= wave[frameIndex * 32 + i] * w * Math.Sin(angle); sum += w;
+                }
+                double amplitude = Math.Sqrt(re * re + im * im) * (k == 0 || k == 32 ? 1 : 2) / sum;
+                double db = amplitude > 0 ? Math.Max(-240, 20 * Math.Log10(amplitude)) : -240;
+                if (db > -100 && Math.Abs(db - actual.LevelAt(k, frameIndex)) > 1e-8) directWindows = false;
+            }
+        }
+        Check(allWindows && differingCells > 1000,
+            "Rect, Hann and Hamming copy their own product analyzer cells without silent substitution");
+        Check(allGapWindows, "every STFT window retains both unknown frames from the same invalid synthetic sample");
+        Check(directWindows, "independent direct DFT matches four frames and 33 bins for three STFT window laws");
+        Check(Throws(delegate { ChartLabAnalysis.CalculatedStftFixture(false, WindowKind.Kaiser); })
+            && Throws(delegate { ChartLabAnalysis.CalculatedStftFixture(false, WindowKind.Blackman); })
+            && Throws(delegate { ChartLabAnalysis.CalculatedStftFixture(false, (WindowKind)99); }),
+            "STFT fixture explicitly refuses unoffered windows");
         int row, col; double time = (map.TimeEdge(10) + map.TimeEdge(11)) / 2.0;
         Check(map.TryFindCell(time, 562.5, out row, out col) && row == 1 && col == 10
             && StftAnalyzer.CellDb(result, time, 562.5) == result.Db[10][0],

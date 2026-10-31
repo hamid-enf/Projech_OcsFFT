@@ -14,6 +14,11 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (APP + 'Views/NativeChartLabWindow.cs', 'heatRect.Click += delegate { NativeHeatmap map = ChartLabAnalysis.CalculatedStftFixture(false, WindowKind.Rect);', '', 'STFT window choices must use'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'heatHamming.Click += delegate { NativeHeatmap map = ChartLabAnalysis.CalculatedStftFixture(false, WindowKind.Hamming);', '', 'STFT window choices must use'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'heatHammingGap.Click += delegate { NativeHeatmap map = ChartLabAnalysis.CalculatedStftFixture(true, WindowKind.Hamming);', '', 'STFT window choices must use'),
+    (APP + 'Views/ChartLabAnalysis.cs', 'if (window != WindowKind.Rect && window != WindowKind.Hamming)', 'if (window != WindowKind.Rect)', 'STFT window choices must use'),
+    (APP + 'Views/ChartLabAnalysis.cs', 'StftAnalyzer.Analyze(StftFixture(includeGap), SpectrumSampleRate, window, StftSize, StftHop)', 'StftAnalyzer.Analyze(StftFixture(includeGap), SpectrumSampleRate, WindowKind.Hann, StftSize, StftHop)', 'STFT window choices must use'),
     (APP + 'Views/NativeChartLabWindow.cs', '_markerSnap.Click += delegate { _chart.ToggleProtocolMarkerSnap(); };', '', 'marker snap must use visible explicit'),
     (APP + 'Views/NativeChartLabWindow.cs', '_markerSnap.IsEnabled = _chart.CanSnapProtocolMarkers;', '', 'marker snap must use visible explicit'),
     (NATIVE + 'NativeChartSurface.cs', 'if (_edgeSnap) _protocolMarkerSnap = false;', '', 'marker snap must use visible explicit'),

@@ -30,6 +30,22 @@ MODEL = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'Nati
          NATIVE / 'NativeDenseAnalog.cs', NATIVE / 'NativeDenseProjection.cs']
 COMMON = MODEL + [APP / 'ChartLabSamples.cs', APP / 'ChartLabAnalysis.cs', APP / 'ChartLabProtocol.cs'] + CORE_FFT + CORE_PROTOCOL
 CASES = [
+    ('stft 382 rect button computes Hann', True, APP / 'NativeChartLabWindow.cs',
+     'heatRect.Click += delegate { NativeHeatmap map = ChartLabAnalysis.CalculatedStftFixture(false, WindowKind.Rect);', 'heatRect.Click += delegate { NativeHeatmap map = ChartLabAnalysis.CalculatedStftFixture(false, WindowKind.Hann);'),
+    ('stft 382 hamming button computes Rect', True, APP / 'NativeChartLabWindow.cs',
+     'heatHamming.Click += delegate { NativeHeatmap map = ChartLabAnalysis.CalculatedStftFixture(false, WindowKind.Hamming);', 'heatHamming.Click += delegate { NativeHeatmap map = ChartLabAnalysis.CalculatedStftFixture(false, WindowKind.Rect);'),
+    ('stft 382 gap button computes clean', True, APP / 'NativeChartLabWindow.cs',
+     'heatHammingGap.Click += delegate { NativeHeatmap map = ChartLabAnalysis.CalculatedStftFixture(true, WindowKind.Hamming);', 'heatHammingGap.Click += delegate { NativeHeatmap map = ChartLabAnalysis.CalculatedStftFixture(false, WindowKind.Hamming);'),
+    ('stft 382 rect falsely labeled Hann', True, APP / 'NativeChartLabWindow.cs',
+     'heatDescription.Text = calculatedDescription.Replace("Hann", "Rect");', 'heatDescription.Text = calculatedDescription;'),
+    ('stft 382 rect leaves paging armed', True, APP / 'NativeChartLabWindow.cs',
+     'leavePages(); heatDescription.Text = calculatedDescription.Replace("Hann", "Rect");', 'heatDescription.Text = calculatedDescription.Replace("Hann", "Rect");'),
+    ('stft 382 analyzer silently substitutes Hann', False, APP / 'ChartLabAnalysis.cs',
+     'StftAnalyzer.Analyze(StftFixture(includeGap), SpectrumSampleRate, window, StftSize, StftHop)', 'StftAnalyzer.Analyze(StftFixture(includeGap), SpectrumSampleRate, WindowKind.Hann, StftSize, StftHop)'),
+    ('stft 382 invalid sample erased', False, APP / 'ChartLabAnalysis.cs',
+     'StftAnalyzer.Analyze(StftFixture(includeGap), SpectrumSampleRate, window, StftSize, StftHop)', 'StftAnalyzer.Analyze(StftFixture(false), SpectrumSampleRate, window, StftSize, StftHop)'),
+    ('stft 382 unsupported window silently accepted', False, APP / 'ChartLabAnalysis.cs',
+     'if (window != WindowKind.Rect && window != WindowKind.Hamming)', 'if (window != WindowKind.Rect && window != WindowKind.Hamming && window != WindowKind.Blackman)'),
     ('protocol 381 suppressed marker eligible', False, NATIVE / 'NativeProtocolGuides.cs',
      'if (!_known[i] || item.Shape != NativeProtocolShape.Marker || item.Lane != lane', 'if (item.Shape != NativeProtocolShape.Marker || item.Lane != lane'),
     ('protocol 381 marker borrows other lane', False, NATIVE / 'NativeProtocolGuides.cs',

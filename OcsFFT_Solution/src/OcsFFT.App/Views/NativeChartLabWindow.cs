@@ -442,6 +442,8 @@ namespace Enf.OcsFFT.App.Views
             var heatCells = Button("STFT cells TEST");
             var heatCalc = Button("STFT Hann CALC");
             var heatGap = Button("STFT gap CALC");
+            var heatRect = Button("STFT Rect CALC"); var heatHamming = Button("STFT Hamming CALC");
+            var heatHammingGap = Button("STFT Hamming gap");
             var heat256 = Button("STFT 256 PAGE"); var heat1024 = Button("STFT 1024 PAGE");
             var heat4096 = Button("STFT 4096 PAGE"); var heatPageGap = Button("STFT page GAP");
             var freqPrev = Button("STFT F prev"); var freqNext = Button("STFT F next");
@@ -469,6 +471,7 @@ namespace Enf.OcsFFT.App.Views
             heatFit.Click += delegate { heatmap.FitView(); };
             heatButtons.Children.Add(heatPalette); heatButtons.Children.Add(heatRange); heatButtons.Children.Add(heatFit);
             heatButtons.Children.Add(heatCells); heatButtons.Children.Add(heatCalc); heatButtons.Children.Add(heatGap);
+            heatButtons.Children.Add(heatRect); heatButtons.Children.Add(heatHamming); heatButtons.Children.Add(heatHammingGap);
             heatButtons.Children.Add(heat256); heatButtons.Children.Add(heat1024); heatButtons.Children.Add(heat4096);
             heatButtons.Children.Add(heatPageGap); heatButtons.Children.Add(freqPrev); heatButtons.Children.Add(freqNext);
             heatButtons.Children.Add(timePrev); heatButtons.Children.Add(timeNext);
@@ -584,6 +587,15 @@ namespace Enf.OcsFFT.App.Views
                 leavePages(); heatDescription.Text = calculatedDescription; sliceDescription.Text = calculatedSliceDescription; heatmap.SetData(map); };
             heatGap.Click += delegate { NativeHeatmap map = ChartLabAnalysis.CalculatedStftFixture(true);
                 leavePages(); heatDescription.Text = calculatedDescription + " Intentional invalid sample produces unknown frames.";
+                sliceDescription.Text = calculatedSliceDescription; heatmap.SetData(map); };
+            heatRect.Click += delegate { NativeHeatmap map = ChartLabAnalysis.CalculatedStftFixture(false, WindowKind.Rect);
+                leavePages(); heatDescription.Text = calculatedDescription.Replace("Hann", "Rect");
+                sliceDescription.Text = calculatedSliceDescription; heatmap.SetData(map); };
+            heatHamming.Click += delegate { NativeHeatmap map = ChartLabAnalysis.CalculatedStftFixture(false, WindowKind.Hamming);
+                leavePages(); heatDescription.Text = calculatedDescription.Replace("Hann", "Hamming");
+                sliceDescription.Text = calculatedSliceDescription; heatmap.SetData(map); };
+            heatHammingGap.Click += delegate { NativeHeatmap map = ChartLabAnalysis.CalculatedStftFixture(true, WindowKind.Hamming);
+                leavePages(); heatDescription.Text = calculatedDescription.Replace("Hann", "Hamming") + " Intentional invalid sample produces unknown frames.";
                 sliceDescription.Text = calculatedSliceDescription; heatmap.SetData(map); };
             heatmap.SetData(ChartLabSamples.HeatmapDemo());
             page.Children.Add(stftSection);

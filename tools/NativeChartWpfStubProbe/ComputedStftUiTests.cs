@@ -19,6 +19,9 @@ internal static partial class Program
         var gap = FindButton(all, "STFT gap CALC");
         Check(heat != null && slice != null && cells != null && calc != null && gap != null, "computed STFT and original cells controls are reachable");
         if (heat == null || slice == null || cells == null || calc == null || gap == null) return;
+        var rect = FindButton(all, "STFT Rect CALC"); var hamming = FindButton(all, "STFT Hamming CALC");
+        var hammingGap = FindButton(all, "STFT Hamming gap");
+        Check(rect != null && hamming != null && hammingGap != null, "STFT Rect and Hamming controls are reachable");
         heat.FakeResize(900, 320); slice.FakeResize(900, 220); calc.FakeClick();
         Check(heat.Data.Columns == 48 && heat.Data.Rows == 33 && heat.Data.FrequencyEdge(33) == 24000
             && heat.SelectedColumn == -1 && slice.Column == null, "calculated heatmap shows all bounded product bins and clears old selection");
@@ -104,6 +107,32 @@ internal static partial class Program
             "intentional gap remains unknown at the start of the next time page");
         calc.FakeClick(); Check(!fp.IsEnabled && !fn.IsEnabled && !tp.IsEnabled && !tn.IsEnabled
             && heat.Data.Rows == 33 && slice.Column == null, "switching to a legacy STFT disables paging and clears stale slice");
+        if (rect == null || hamming == null || hammingGap == null) return;
+        n1024.FakeClick(); fn.FakeClick(); rect.FakeClick();
+        var rectResult = StftAnalyzer.Analyze(ChartLabAnalysis.StftFixture(false), 48000, WindowKind.Rect, 64, 32);
+        Check(heat.Data.Rows == 33 && heat.Data.Columns == 48 && heat.Data.LevelAt(4, 5) == rectResult.Db[5][4]
+            && !fp.IsEnabled && !fn.IsEnabled && !tp.IsEnabled && !tn.IsEnabled && slice.Column == null
+            && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)
+                && ((TextBlock)e).Text.Contains("Rect N=64") && ((TextBlock)e).Text.Contains("Not board input or measurement")),
+            "Rect button recomputes its own exact synthetic analyzer and leaves paged mode");
+        hamming.FakeClick();
+        var hammingResult = StftAnalyzer.Analyze(ChartLabAnalysis.StftFixture(false), 48000, WindowKind.Hamming, 64, 32);
+        Check(heat.Data.LevelAt(4, 5) == hammingResult.Db[5][4] && heat.Data.LevelAt(4, 5) != rectResult.Db[5][4]
+            && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)
+                && ((TextBlock)e).Text.Contains("Hamming N=64") && ((TextBlock)e).Text.Contains("Not board input or measurement")),
+            "Hamming button uses a distinct window and an accurate source label");
+        hammingGap.FakeClick(); ctx = new DrawingContext(); heat.FakeRender(ctx); plot = PlotRecord(ctx).Rect;
+        x = plot.Left + plot.Width * (20.5 / 48); y = plot.Top + plot.Height * .5;
+        heat.FakeDown(Down(x, y)); heat.FakeUp(Up(x, y));
+        Check(heat.SelectedColumn == 20 && slice.Column != null && slice.Column.GapCount == 33
+            && double.IsNaN(heat.Data.LevelAt(4, 21))
+            && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)
+                && ((TextBlock)e).Text.Contains("Hamming N=64") && ((TextBlock)e).Text.Contains("invalid sample")),
+            "Hamming gap retains unknown columns in both heatmap and selected slice");
+        calc.FakeClick();
+        Check(heat.SelectedColumn == -1 && slice.Column == null && !double.IsNaN(heat.Data.LevelAt(4, 20))
+            && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)
+                && ((TextBlock)e).Text.Contains("Hann N=64")), "Hann return clears the gap and identifies its own window");
 
     }
 }
