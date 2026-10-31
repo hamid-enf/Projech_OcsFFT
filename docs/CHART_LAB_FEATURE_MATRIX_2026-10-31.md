@@ -1,4 +1,4 @@
-# Chart Lab — ماتریس قابلیت‌ها، gesture و نمایش، `R282.351`
+# Chart Lab — ماتریس قابلیت‌ها، gesture و نمایش، `R282.359`
 
 ## جایگاه و منبع
 
@@ -6,9 +6,20 @@
 
 منابع خوانده‌شده: `OcsFFT.App/Views/{OscilloscopeWindow,SignalLabWindow,ArbWaveEditorWindow,DigitalScopeWindow,PatternOutWindow,LogicAnalyzerWindow}.xaml{,.cs}`، کنترل‌های `OcsFFT.Charting/Views/{SimpleLineChart,DigitalLaneChart,ZoomToolbar}.xaml{,.cs}` و `OcsFFT.Charting.Native`. `DigitalScopeWindow` همان پنجرهٔ Digital Output با پیش‌نمایش PWM است؛ `PatternOutWindow` خروجی جدول/الگو را نیز پوشش می‌دهد. شمارهٔ خطوط ممکن است در آینده تغییر کند؛ نام کلاس، کنترل و handler معیار جست‌وجو است.
 
-## به‌روزرسانی `R282.347` تا `R282.351` — وضعیت فعلی
+## به‌روزرسانی `R282.352` تا `R282.359` — وضعیت فعلی
 
-Editor فقط در Lab مصنوعی: جدول ۲۵۷ نمونه‌ای با gap/seam، انتخاب نزدیک‌ترین نمونه، قلم opt-in با preview و لغو امن، تاریخچهٔ مستقل ۱۶ stroke، scale/offset/invert نمایشی و inverse قلم، و baseline خط‌چین با شمارش اختلاف committed خام. این‌ها Editor محصول یا جدول و خروجی DAC نیستند؛ Range Fit، ویرایش واقعی A/B، cursor نمونه‌دقیق و دادهٔ واقعی همچنان ساخته نشده‌اند. جزئیات [`CHART_LAB_EDITOR_2026-10-31.md`](CHART_LAB_EDITOR_2026-10-31.md)، کارت جاری [`MANUAL_TESTS.md`](MANUAL_TESTS.md). اجرای Windows/WPF، مالکیت داده، decoder/measurement/MSO و benchmark باقی‌اند.
+| حوزهٔ درخواستی | قابلیت نمایشی Lab | باقی‌مانده و حدود |
+|---|---|---|
+| FFT و Spectrum | bin مصنوعی ۰–۲۴ kHz، labels فرکانسی، A/B و Δf نمایشی، bars با max bucket و mask محافظه‌کارانهٔ gap. | FFT، peak واقعی، peak hold زمانی، comb، markerهای تحلیلی، window/averaging و ورودی محصول متصل نیستند. |
+| STFT | heatmap مصنوعی ۴۸×۳۲ با edgeهای صریح، palette/range، zoom/pan، انتخاب cell و slice همان ستون با finite/UNKNOWN؛ محدودیت مدل ۱۲۸×۶۴. | محاسبهٔ STFT و انتخاب window/hop، live، slice تحلیلی و برابری با محصول وجود ندارند. NaN ناشناخته است نه صفر؛ فضای خارج view داده تولید نمی‌کند. |
+| Encoder و Decoder | fixture دیجیتال با guideهای صریح frame/bit، GroupId و marker و filter ‏ALL/ENC/DEC/OFF؛ ۲ guide در fixture به‌علت gap سرکوب می‌شوند. | اتصال به `CompiledProtocolPlan`/decoder و دادهٔ واقعی نیست؛ GroupId صرفاً metadata است و متن گروه باید از caller بیاید. مرز bit یا عضویت گروه از span حدس زده نمی‌شود؛ ممکن است دادهٔ معتبر هم محافظه‌کارانه پنهان شود. |
+| 3D | کنترل CPU wireframe مستقل با fixture ‏۳۷×۲۹، patch ناموجود، سقف ۶۴×۶۴ و dragهای pan/rotate/zoom؛ در پایین صفحه با اسکرول. | محور فیزیکی، دادهٔ واقعی، اتصال STFT و benchmark Windows/GPU نیستند؛ سقف بار اثبات سرعت یا برتری نیست. |
+
+منطق **311/0**، fake-WPF **500/0**، guard **206/206** و metadata ثالث type-check؛ نه build/اجرای WPF واقعی. مقایسهٔ سورس و قرارداد [`CHART_LAB_SPECTRUM_PROTOCOL_3D_2026-10-31.md`](CHART_LAB_SPECTRUM_PROTOCOL_3D_2026-10-31.md)، کارت جاری [`MANUAL_TESTS.md`](MANUAL_TESTS.md). SciChart/acquisition محفوظ و اتصال داده، Editor/Scope، measurement، Windows/DPI و سنجش کارایی باقی‌اند.
+
+## به‌روزرسانی `R282.347` تا `R282.351` — تاریخی
+
+Editor فقط در Lab مصنوعی: جدول ۲۵۷ نمونه‌ای با gap/seam، انتخاب نزدیک‌ترین نمونه، قلم opt-in با preview و لغو امن، تاریخچهٔ مستقل ۱۶ stroke، scale/offset/invert نمایشی و inverse قلم، و baseline خط‌چین با شمارش اختلاف committed خام. این‌ها Editor محصول یا جدول و خروجی DAC نیستند؛ Range Fit، ویرایش واقعی A/B، cursor نمونه‌دقیق و دادهٔ واقعی همچنان ساخته نشده‌اند. جزئیات [`CHART_LAB_EDITOR_2026-10-31.md`](CHART_LAB_EDITOR_2026-10-31.md)، کارت تاریخی [`MANUAL_TESTS.md`](MANUAL_TESTS.md). اجرای Windows/WPF، مالکیت داده، decoder/measurement/MSO و benchmark باقی‌اند.
 
 ## به‌روزرسانی `R282.342` تا `R282.346` — تاریخی
 

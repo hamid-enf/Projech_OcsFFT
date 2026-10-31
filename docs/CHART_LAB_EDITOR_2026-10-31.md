@@ -38,4 +38,4 @@
 
 ## جایگاه و محدودیت‌ها
 
-پیش‌فرض NAV همچنان left-drag حرکت X/Y و right-drag زوم است؛ DRAW صریح و مختص جدول مصنوعی است. این مجموعه جدول محصول، خروجی DAC، Range Fit واقعی، ویرایش A/B یا نمونه‌خوانی measurement را به Lab وصل نمی‌کند. اتصال دادهٔ واقعی و provenance/ownership، decoder/measurement/MSO، Windows/DPI و benchmark جداگانه باقی‌اند؛ SciChart، مجوز و acquisition محفوظ‌اند. کارت کوتاه همین مجموعه در [`MANUAL_TESTS.md`](MANUAL_TESTS.md) است؛ تست‌های معوق قبلی انباشته نمی‌شوند.
+پیش‌فرض NAV همچنان left-drag حرکت X/Y و right-drag زوم است؛ DRAW صریح و مختص جدول مصنوعی است. این مجموعه جدول محصول، خروجی DAC، Range Fit واقعی، ویرایش A/B یا نمونه‌خوانی measurement را به Lab وصل نمی‌کند. اتصال دادهٔ واقعی و provenance/ownership، decoder/measurement/MSO، Windows/DPI و benchmark جداگانه باقی‌اند؛ SciChart، مجوز و acquisition محفوظ‌اند. کارت این مجموعه اکنون تاریخی است و در [`MANUAL_TESTS.md`](MANUAL_TESTS.md) نگه داشته شده؛ کارت جاری فقط مجموعهٔ بعدی `R282.352`–`R282.359` است و تست‌های معوق قبلی انباشته نمی‌شوند.
