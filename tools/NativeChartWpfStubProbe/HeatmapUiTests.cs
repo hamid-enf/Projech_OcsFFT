@@ -103,6 +103,23 @@ internal static partial class Program
                 && secondSlice.Viewport.YMin == -105.5 && secondSlice.Viewport.YMax == -15.25,
                 "invalid heat range is rejected atomically: " + invalid);
         }
+        floor.Text = "not-a-number"; ceiling.Text = "10"; apply.FakeClick();
+        Check(secondHeat.Floor == -105.5 && secondHeat.Ceiling == -15.25,
+            "unparseable floor cannot become zero even with a valid higher ceiling");
+        var previousCulture = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            var commaCulture = (System.Globalization.CultureInfo)System.Globalization.CultureInfo.InvariantCulture.Clone();
+            commaCulture.NumberFormat.NumberDecimalSeparator = ",";
+            System.Globalization.CultureInfo.CurrentCulture = commaCulture;
+            floor.Text = "-105,25"; ceiling.Text = "-12,75"; apply.FakeClick();
+            Check(secondHeat.Floor == -105.25 && secondHeat.Ceiling == -12.75,
+                "manual heat range accepts current-culture decimal separators");
+            floor.Text = "-105.5"; ceiling.Text = "-15.25"; apply.FakeClick();
+            Check(secondHeat.Floor == -105.5 && secondHeat.Ceiling == -15.25,
+                "manual heat range also accepts invariant decimals when current culture differs");
+        }
+        finally { System.Globalization.CultureInfo.CurrentCulture = previousCulture; }
         floor.Text = "-5"; ceiling.Text = "-10"; apply.FakeClick();
         Check(secondHeat.Floor == -105.5 && secondHeat.Ceiling == -15.25
             && controls.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)

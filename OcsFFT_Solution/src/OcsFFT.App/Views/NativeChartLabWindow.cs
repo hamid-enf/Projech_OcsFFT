@@ -1189,9 +1189,9 @@ namespace Enf.OcsFFT.App.Views
 
         private static bool TryHeatLevel(string text, out double value)
         {
-            bool parsed = double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value)
-                || double.TryParse(text, NumberStyles.Float, CultureInfo.CurrentCulture, out value);
-            return parsed && NativeTrace.IsFinite(value);
+            return (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value)
+                || double.TryParse(text, NumberStyles.Float, CultureInfo.CurrentCulture, out value))
+                && NativeTrace.IsFinite(value);
         }
 
         private static Button Button(string text)

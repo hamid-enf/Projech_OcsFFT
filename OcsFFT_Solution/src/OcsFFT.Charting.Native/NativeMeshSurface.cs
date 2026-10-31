@@ -34,9 +34,6 @@ namespace Enf.OcsFFT.Charting.Native
         public bool RotateOnLeftDrag { get { return _rotateDrag; } }
         public int SegmentCount { get { return _geometry == null ? 0 : _geometry.Count; } }
         public bool SpectrumColors { get { return _spectrumColors; } }
-        public double ScaleMin { get { return _scaleMin; } }
-        public double ScaleMax { get { return _scaleMax; } }
-        public string ScaleUnit { get { return _scaleUnit; } }
 
         /// <summary>Default mesh heights have only normalized display units.</summary>
         public void SetMesh(NativeHeightMesh mesh) { SetMesh(mesh, -1.0, 1.0, "norm"); }

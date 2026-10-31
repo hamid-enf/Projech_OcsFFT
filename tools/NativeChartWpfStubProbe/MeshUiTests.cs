@@ -89,11 +89,24 @@ internal static partial class Program
                 && rotatedScale.Lines[i].Color.B == scaleContext.Lines[i].Color.B;
         Check(stableColors && !Near(rotatedScale.Lines[0].Start.X, scaleContext.Lines[0].Start.X),
             "3D rotation moves geometry without changing source-height colors");
+        // A rejected scale must preserve what the user actually sees, not only
+        // private/test-only getters. Use a differently shaped replacement mesh.
+        var replacementMesh = new NativeHeightMesh(new double[,] { { -1, -1 }, { 0, 0 }, { 1, 1 } });
         bool badScale = false;
-        try { scaleSurface.SetMesh(scaleMesh, double.NaN, 0, "dB"); } catch (ArgumentException) { badScale = true; }
-        Check(badScale && scaleSurface.ScaleMin == -100 && scaleSurface.ScaleMax == 0
-            && scaleSurface.ScaleUnit == "dB" && scaleSurface.SegmentCount == 4,
-            "invalid 3D scale is refused before replacing the current data and scale");
+        try { scaleSurface.SetMesh(replacementMesh, double.NaN, 0, "dB"); } catch (ArgumentException) { badScale = true; }
+        var afterBadScale = new DrawingContext(); scaleSurface.FakeRender(afterBadScale);
+        bool geometryRetained = afterBadScale.Lines.Count == rotatedScale.Lines.Count;
+        for (int i = 0; geometryRetained && i < afterBadScale.Lines.Count; i++)
+            geometryRetained = Near(afterBadScale.Lines[i].Start.X, rotatedScale.Lines[i].Start.X)
+                && Near(afterBadScale.Lines[i].Start.Y, rotatedScale.Lines[i].Start.Y)
+                && Near(afterBadScale.Lines[i].End.X, rotatedScale.Lines[i].End.X)
+                && Near(afterBadScale.Lines[i].End.Y, rotatedScale.Lines[i].End.Y)
+                && afterBadScale.Lines[i].Color.R == rotatedScale.Lines[i].Color.R
+                && afterBadScale.Lines[i].Color.G == rotatedScale.Lines[i].Color.G
+                && afterBadScale.Lines[i].Color.B == rotatedScale.Lines[i].Color.B;
+        Check(badScale && geometryRetained && scaleSurface.SegmentCount == 4
+            && afterBadScale.Texts.Contains("-100 dB") && afterBadScale.Texts.Contains("0 dB"),
+            "invalid 3D scale preserves visible geometry, colors and scale labels");
         scaleSurface.SetMesh(scaleMesh, 1e-9, 2e-9, "x"); scaleContext = new DrawingContext(); scaleSurface.FakeRender(scaleContext);
         var precisionLabels = scaleContext.Texts.FindAll(t => t.EndsWith(" x", StringComparison.Ordinal));
         Check(precisionLabels.Count == 0 || (precisionLabels.Count == 2 && precisionLabels[0] != precisionLabels[1]),
