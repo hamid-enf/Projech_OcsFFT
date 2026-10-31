@@ -68,5 +68,87 @@ internal static partial class Program
             }
         }
         Check(random, "160 varied sizes and hops preserve exact source cells and time coordinates");
+        Check(NativeHeatmap.MaxRows == 129 && NativeHeatmap.MaxColumns == 128,
+            "bounded pages admit all 129 bins of a 256-point STFT");
+        bool pages = true; int[] fftSizes = { 256, 1024, 4096 };
+        foreach (int n in fftSizes)
+        {
+            int hop = n / 2; var wave = new double[n + 4 * hop];
+            for (int i = 0; i < wave.Length; i++) wave[i] = Math.Sin(i * 0.07) + 0.3 * Math.Cos(i * 0.031);
+            StftResult source = StftAnalyzer.Analyze(wave, 48000, WindowKind.Hann, n, hop);
+            if (n == 256) source.Db[3][17] = double.PositiveInfinity;
+            for (int frame = 0; frame < source.FrameCount; frame += 2)
+                for (int bin = 0; bin < source.Bins; bin += 129)
+                {
+                    int frames = Math.Min(2, source.FrameCount - frame), bins = Math.Min(129, source.Bins - bin);
+                    NativeHeatmap page = ChartLabAnalysis.StftSnapshotPage(source, frame, frames, bin, bins);
+                    if (page == null) { pages = false; continue; }
+                    if (page.Columns != frames || page.Rows != bins) pages = false;
+                    for (int f0 = 0; f0 < frames; f0++)
+                    {
+                        if (page.TimeEdge(f0) != source.FrameStartSeconds[frame + f0]) pages = false;
+                        for (int k = 0; k < bins; k++)
+                        {
+                            double expected = source.Db[frame + f0][bin + k];
+                            double actual = page.LevelAt(k, f0);
+                            if (double.IsNaN(expected) || double.IsInfinity(expected)) { if (!double.IsNaN(actual)) pages = false; }
+                            else if (actual != expected) pages = false;
+                        }
+                    }
+                    double endTime = frame + frames < source.FrameCount ? source.FrameStartSeconds[frame + frames]
+                        : source.FrameStartSeconds[source.FrameCount - 1] + source.HopSeconds;
+                    if (page.TimeEdge(frames) != endTime) pages = false;
+                    for (int k = 0; k <= bins; k++)
+                    {
+                        int edge = bin + k;
+                        double hz = edge == 0 ? 0 : edge == source.Bins ? source.SampleRateHz / 2.0
+                            : (edge - 0.5) * source.BinWidthHz;
+                        if (page.FrequencyEdge(k) != hz) pages = false;
+                    }
+                }
+        }
+        Check(pages, "paged product FFT sizes 256/1024/4096 preserve every source cell, gap, bin edge and frame edge");
+        var boundarySamples = new double[256 + 128 * 128]; boundarySamples[128 * 128 + 1] = double.NaN;
+        var pageSource = StftAnalyzer.Analyze(boundarySamples, 48000, WindowKind.Hann, 256, 128);
+        NativeHeatmap firstPage = ChartLabAnalysis.StftSnapshotPage(pageSource, 0, 128, 0, 129);
+        NativeHeatmap lastPage = ChartLabAnalysis.StftSnapshotPage(pageSource, 128, 1, 0, 129);
+        Check(firstPage != null && lastPage != null && firstPage.Rows == 129 && firstPage.Columns == 128
+            && firstPage.TimeEdge(128) == lastPage.TimeEdge(0), "adjacent 128-frame pages share the exact source boundary");
+        Check(firstPage != null && lastPage != null && double.IsNaN(firstPage.LevelAt(0, 127))
+            && double.IsNaN(lastPage.LevelAt(0, 0)), "invalid sample remains unknown across a frame-page seam");
+        double savedValue = pageSource.Db[3][4]; pageSource.Db[3][4] = 123;
+        Check(firstPage != null && firstPage.LevelAt(4, 3) == savedValue,
+            "paged snapshot owns its values after the source is changed");
+        pageSource.Db[3][4] = savedValue;
+        Check(Throws(delegate { ChartLabAnalysis.StftSnapshotPage(null, 0, 1, 0, 1); })
+            && Throws(delegate { ChartLabAnalysis.StftSnapshotPage(pageSource, -1, 1, 0, 1); })
+            && Throws(delegate { ChartLabAnalysis.StftSnapshotPage(pageSource, 0, 129, 0, 1); })
+            && Throws(delegate { ChartLabAnalysis.StftSnapshotPage(pageSource, 128, 2, 0, 1); })
+            && Throws(delegate { ChartLabAnalysis.StftSnapshotPage(pageSource, 0, 1, 1, 129); }),
+            "invalid page limits are rejected rather than wrapped or silently trimmed");
+        double[] savedFrame = pageSource.Db[128]; pageSource.Db[128] = null;
+        Check(Throws(delegate { ChartLabAnalysis.StftSnapshotPage(pageSource, 0, 1, 0, 1); }),
+            "inconsistent source outside selected page is rejected");
+        pageSource.Db[128] = savedFrame; pageSource.FrameStartSeconds[128] += 0.01;
+        Check(Throws(delegate { ChartLabAnalysis.StftSnapshotPage(pageSource, 0, 1, 0, 1); }),
+            "coordinate corruption outside selected page is rejected");
+        // Restore exactly, rather than relying on floating-point subtraction.
+        pageSource.FrameStartSeconds[128] = (128.0 * pageSource.Hop + (pageSource.FftSize - pageSource.Hop) / 2.0) / pageSource.SampleRateHz;
+        pageSource.InvalidAmplitudeCells = 1;
+        NativeHeatmap uncertainPage = ChartLabAnalysis.StftSnapshotPage(pageSource, 100, 1, 10, 3);
+        Check(uncertainPage != null && double.IsNaN(uncertainPage.LevelAt(0, 0))
+            && double.IsNaN(uncertainPage.LevelAt(2, 0)), "unlocated amplitude failures mask every copied page cell");
+        pageSource.InvalidAmplitudeCells = (long)pageSource.FrameCount * pageSource.Bins + 1;
+        Check(Throws(delegate { ChartLabAnalysis.StftSnapshotPage(pageSource, 0, 1, 0, 1); }),
+            "impossible amplitude failure count is rejected");
+        var source4800 = StftAnalyzer.Analyze(new double[8 + 4799 * 4], 48000, WindowKind.Rect, 8, 4);
+        NativeHeatmap tail4800 = ChartLabAnalysis.StftSnapshotPage(source4800, 4799, 1, 0, 5);
+        var source4801 = StftAnalyzer.Analyze(new double[8 + 4800 * 4], 48000, WindowKind.Rect, 8, 4);
+        Check(tail4800 != null && tail4800.TimeEdge(0) == source4800.FrameStartSeconds[4799]
+            && Throws(delegate { ChartLabAnalysis.StftSnapshotPage(source4801, 0, 1, 0, 5); }),
+            "source limit admits 4800 frames and refuses 4801 without silently dropping frames");
+        var wideSource = StftAnalyzer.Analyze(new double[1024], 48000, WindowKind.Rect, 1024, 512);
+        Check(Throws(delegate { ChartLabAnalysis.StftSnapshotPage(wideSource, 0, 1, 0, 130); }),
+            "a page wider than 129 source bins is refused even when the bins exist");
     }
 }

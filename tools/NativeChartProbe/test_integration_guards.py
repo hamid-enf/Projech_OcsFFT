@@ -14,8 +14,13 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (APP + 'Views/ChartLabAnalysis.cs', 'public static NativeHeatmap StftSnapshotPage(', 'public static NativeHeatmap HiddenPage(', 'paged STFT must stay bounded'),
+    (APP + 'Views/ChartLabAnalysis.cs', 'result.FrameCount < 1 || result.FrameCount > 4800', 'result.FrameCount < 1 || result.FrameCount > 8000', 'paged STFT must stay bounded'),
+    (APP + 'Views/ChartLabAnalysis.cs', 'double value = result.Db[firstFrame + f][firstBin + k];', 'double value = 0;', 'paged STFT must stay bounded'),
+    (APP + 'Views/ChartLabAnalysis.cs', 'amplitudesUnknown || !NativeTrace.IsFinite(value) ? double.NaN : value;', 'value;', 'paged STFT must stay bounded'),
+    (APP + 'Views/ChartLabAnalysis.cs', 'result.FrameStartSeconds[next]', 'result.FrameStartSeconds[0]', 'paged STFT must stay bounded'),
     (NATIVE + 'NativeHeatmap.cs', 'public const int MaxColumns = 128;', 'public const int MaxColumns = 127;', 'heatmap bounds must remain separately declared'),
-    (NATIVE + 'NativeHeatmap.cs', 'public const int MaxRows = 64;', 'public const int MaxRows = 63;', 'heatmap bounds must remain separately declared'),
+    (NATIVE + 'NativeHeatmap.cs', 'public const int MaxRows = 129;', 'public const int MaxRows = 128;', 'heatmap bounds must remain separately declared'),
     (APP + 'Views/NativeChartLabWindow.cs', 'meshStft.Click += delegate { LabStftMesh data = ChartLabAnalysis.CalculatedStftMeshFixture(false);', '', '3D STFT controls must disclose'),
     (APP + 'Views/NativeChartLabWindow.cs', 'meshGap.Click += delegate { LabStftMesh data = ChartLabAnalysis.CalculatedStftMeshFixture(true);', '', '3D STFT controls must disclose'),
     (APP + 'Views/NativeChartLabWindow.cs', 'Not board data, calibrated voltage, or a measurement', 'measured and calibrated', '3D STFT controls must disclose'),

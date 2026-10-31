@@ -32,7 +32,7 @@ namespace Enf.OcsFFT.Charting.Native
     public sealed class NativeHeatmap
     {
         public const int MaxColumns = 128;
-        public const int MaxRows = 64;
+        public const int MaxRows = 129;
         private readonly double[] _times, _frequencies;
         private readonly double[,] _levels;
         public int Columns { get { return _times.Length - 1; } }
@@ -50,7 +50,7 @@ namespace Enf.OcsFFT.Charting.Native
             if (timeEdges.Length < 2 || timeEdges.Length > MaxColumns + 1
                 || frequencyEdges.Length < 2 || frequencyEdges.Length > MaxRows + 1
                 || levels.GetLength(0) != frequencyEdges.Length - 1 || levels.GetLength(1) != timeEdges.Length - 1)
-                throw new ArgumentException("Heatmap dimensions exceed 128 time by 64 frequency cells or do not match edges.");
+                throw new ArgumentException("Heatmap dimensions exceed 128 time by 129 frequency cells or do not match edges.");
             var times = (double[])timeEdges.Clone(); var frequencies = (double[])frequencyEdges.Clone();
             var data = (double[,])levels.Clone();
             ValidateEdges(times, false); ValidateEdges(frequencies, true);

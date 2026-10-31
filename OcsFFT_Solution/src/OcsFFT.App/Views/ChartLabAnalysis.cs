@@ -134,6 +134,65 @@ namespace Enf.OcsFFT.App.Views
             return new NativeHeatmap(times, frequencies, levels);
         }
 
+        /// <summary>Copy an explicit bounded rectangular page from a larger
+        /// batch STFT. No frames/bins are pooled, interpolated or fabricated;
+        /// limits apply to the display copy, not to acquisition. Frequencies
+        /// use the same bin-centred ownership as StftSnapshot. The page may
+        /// omit other real cells, so callers must disclose its source indices.
+        /// The caller must keep the whole result stable throughout the copy.</summary>
+        public static NativeHeatmap StftSnapshotPage(StftResult result, int firstFrame, int frameCount, int firstBin, int binCount)
+        {
+            if (result == null) throw new ArgumentNullException("result");
+            if (result.FftSize < 8 || result.FftSize > 4096 || !FftEngine.IsPowerOfTwo(result.FftSize)
+                || result.Hop < 1 || result.Hop > result.FftSize
+                || result.FrameCount < 1 || result.FrameCount > 4800
+                || result.Bins != result.FftSize / 2 + 1
+                || !NativeTrace.IsFinite(result.SampleRateHz) || result.SampleRateHz <= 0
+                || result.BinWidthHz != result.SampleRateHz / result.FftSize
+                || result.HopSeconds != (double)result.Hop / result.SampleRateHz
+                || result.WindowSeconds != (double)result.FftSize / result.SampleRateHz
+                || result.NonFiniteFrames < 0 || result.NonFiniteFrames > result.FrameCount
+                || result.InvalidAmplitudeCells < 0 || result.InvalidAmplitudeCells > (long)result.FrameCount * result.Bins
+                || result.Db == null || result.Db.Length != result.FrameCount
+                || result.FrameStartSeconds == null || result.FrameStartSeconds.Length != result.FrameCount)
+                throw new ArgumentException("Invalid or unsupported paged STFT result.", "result");
+            if (frameCount < 1 || frameCount > NativeHeatmap.MaxColumns || firstFrame < 0
+                || firstFrame > result.FrameCount - frameCount || binCount < 1 || binCount > NativeHeatmap.MaxRows
+                || firstBin < 0 || firstBin > result.Bins - binCount)
+                throw new ArgumentOutOfRangeException("firstFrame", "Page must lie entirely inside the source and display bounds.");
+            // Validate every source frame, not only the requested page. A page
+            // of an inconsistent source must not appear trustworthy.
+            for (int f = 0; f < result.FrameCount; f++)
+            {
+                double expected = ((double)f * result.Hop + (result.FftSize - result.Hop) / 2.0) / result.SampleRateHz;
+                if (result.FrameStartSeconds[f] != expected || result.Db[f] == null || result.Db[f].Length != result.Bins)
+                    throw new ArgumentException("STFT frame coordinates or dimensions do not match metadata.", "result");
+            }
+            var times = new double[frameCount + 1];
+            var frequencies = new double[binCount + 1];
+            var levels = new double[binCount, frameCount];
+            bool amplitudesUnknown = result.InvalidAmplitudeCells != 0;
+            for (int f = 0; f < frameCount; f++)
+            {
+                times[f] = result.FrameStartSeconds[firstFrame + f];
+                for (int k = 0; k < binCount; k++)
+                {
+                    double value = result.Db[firstFrame + f][firstBin + k];
+                    levels[k, f] = amplitudesUnknown || !NativeTrace.IsFinite(value) ? double.NaN : value;
+                }
+            }
+            int next = firstFrame + frameCount;
+            times[frameCount] = next < result.FrameCount ? result.FrameStartSeconds[next]
+                : result.FrameStartSeconds[result.FrameCount - 1] + result.HopSeconds;
+            for (int k = 0; k <= binCount; k++)
+            {
+                int edge = firstBin + k;
+                frequencies[k] = edge == 0 ? 0 : edge == result.Bins ? result.SampleRateHz / 2.0
+                    : (edge - 0.5) * result.BinWidthHz;
+            }
+            return new NativeHeatmap(times, frequencies, levels);
+        }
+
         public static NativeHeatmap CalculatedStftFixture(bool includeGap)
         {
             StftResult result = StftAnalyzer.Analyze(StftFixture(includeGap), SpectrumSampleRate, WindowKind.Hann, StftSize, StftHop);

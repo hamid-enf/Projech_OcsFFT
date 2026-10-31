@@ -127,7 +127,7 @@ def check(overlay=None, bom_overlay=None):
     adapter = read(BASE + 'src/OcsFFT.App/Views/ChartLabProtocol.cs')
     analysis = read(BASE + 'src/OcsFFT.App/Views/ChartLabAnalysis.cs')
     heat_model = read(BASE + 'src/OcsFFT.Charting.Native/NativeHeatmap.cs')
-    want('public const int MaxColumns = 128;' in heat_model and 'public const int MaxRows = 64;' in heat_model,
+    want('public const int MaxColumns = 128;' in heat_model and 'public const int MaxRows = 129;' in heat_model,
          'heatmap bounds must remain separately declared for the R167 member model')
     want('meshStft.Click += delegate { LabStftMesh data = ChartLabAnalysis.CalculatedStftMeshFixture(false);' in lab
          and 'meshGap.Click += delegate { LabStftMesh data = ChartLabAnalysis.CalculatedStftMeshFixture(true);' in lab
@@ -177,6 +177,12 @@ def check(overlay=None, bom_overlay=None):
          and 'result.InvalidAmplitudeCells != 0 || !NativeTrace.IsFinite(value)' in analysis
          and 'frequencies[result.Bins] = result.SampleRateHz / 2.0;' in analysis,
          'computed STFT must preserve source cells, unknowns and Nyquist boundary')
+    want('public static NativeHeatmap StftSnapshotPage(' in analysis
+         and 'result.FrameCount < 1 || result.FrameCount > 4800' in analysis
+         and 'double value = result.Db[firstFrame + f][firstBin + k];' in analysis
+         and 'amplitudesUnknown || !NativeTrace.IsFinite(value) ? double.NaN : value;' in analysis
+         and 'result.FrameStartSeconds[next]' in analysis,
+         'paged STFT must stay bounded, source-exact and gap-aware')
     want('toStft.Click += delegate { stftSection.BringIntoView(); };' in lab
          and 'heatmap.SetData(ChartLabSamples.HeatmapDemo());' in lab
          and 'not an STFT, live input, or measurement' in lab and 'UNKNOWN GAP' in lab,
