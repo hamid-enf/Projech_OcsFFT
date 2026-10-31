@@ -68,7 +68,7 @@ namespace Enf.OcsFFT.App.Views
             header.Children.Add(new TextBlock { Text = "ENF CHART LAB", FontSize = 20, FontWeight = FontWeights.SemiBold });
             header.Children.Add(new TextBlock { Text = "EXPERIMENTAL · SYNTHETIC DATA ONLY · NO BOARD INPUT",
                 Foreground = Solid(0xF0, 0xB8, 0x65), Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap });
-            header.Children.Add(new TextBlock { Text = "Mouse: left drag moves X/Y; right drag right/up zooms in, left/down zooms out. Wheel: time zoom; double-click: fit.",
+            header.Children.Add(new TextBlock { Text = "Mouse: left drag moves X/Y; right drag right/up zooms in, left/down zooms out. Wheel: X zoom; double-click: fit.",
                 Foreground = Solid(0xA5, 0xB3, 0xC3), Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap });
             Grid.SetRow(header, 0);
             root.Children.Add(header);
@@ -82,6 +82,7 @@ namespace Enf.OcsFFT.App.Views
             var lanes = Button("16 lanes");
             var lanesGap = Button("16 lanes + gap");
             var dense = Button("Dense 64k TEST");
+            var xy = Button("XY gaps TEST");
             analog.Click += delegate { LoadAnalog(false); };
             analogGap.Click += delegate { LoadAnalog(true); };
             digital.Click += delegate { LoadDigital(false); };
@@ -90,6 +91,7 @@ namespace Enf.OcsFFT.App.Views
             lanes.Click += delegate { LoadLanes(false); };
             lanesGap.Click += delegate { LoadLanes(true); };
             dense.Click += delegate { LoadDense(); };
+            xy.Click += delegate { LoadXy(); };
             dense.ToolTip = "64k synthetic samples; range buckets mask gap intervals. Zoom in for adjacent original samples.";
             datasets.Children.Add(analog);
             datasets.Children.Add(analogGap);
@@ -99,6 +101,7 @@ namespace Enf.OcsFFT.App.Views
             datasets.Children.Add(lanes);
             datasets.Children.Add(lanesGap);
             datasets.Children.Add(dense);
+            datasets.Children.Add(xy);
             Grid.SetRow(datasets, 1);
             root.Children.Add(datasets);
 
@@ -280,6 +283,19 @@ namespace Enf.OcsFFT.App.Views
             _chart.SetDenseAnalog(record, -1.3, 1.3);
         }
 
+        private void LoadXy()
+        {
+            NativeXyTrace trace = ChartLabSamples.XyWithGaps();
+            NativeViewport fit;
+            if (!NativeViewport.TryCreate(-1.1, 1.1, -1.1, 1.1, out fit)) throw new InvalidOperationException("Invalid XY fixture view.");
+            _sampleName = "XY TEST: synthetic index-paired X/Y; missing pairs 250–300 and seam at 750";
+            _sampleCount = trace.Count;
+            SetLegend("● XY", Solid(0x57, 0xD5, 0xEC), "", null,
+                "X and Y are arbitrary units; input pairs are synthetic. Not synchronization or measurement.");
+            ConfigureGroups(false, false);
+            _chart.SetXyTrace(trace, fit);
+        }
+
         private void SetLegend(string first, Brush firstBrush, string second, Brush secondBrush, string description)
         {
             _legendFirst.Text = first;
@@ -336,6 +352,7 @@ namespace Enf.OcsFFT.App.Views
             _grid.Content = "Grid: " + (_chart.ShowGrid ? "ON" : "OFF");
             _border.Content = "Border: " + (_chart.ShowBorder ? "ON" : "OFF");
             _annotations.Content = "TEST marks: " + (_chart.AnnotationCount == 0 ? "OFF" : "ON");
+            _annotations.IsEnabled = !_chart.IsXy;
             _legendFirst.Foreground = _chart.SeriesBrush(0);
             if (_chart.SeriesCount > 1) _legendSecond.Foreground = _chart.SeriesBrush(1);
         }
@@ -371,7 +388,7 @@ namespace Enf.OcsFFT.App.Views
             if (_chart.DenseDetailUnavailable) display += " · detail unavailable: numeric safety";
             _state.Text = _sampleName + " · " + _sampleCount.ToString(CultureInfo.InvariantCulture) + " samples"
                 + " total\n" + (_chart.IsFullView ? "FULL VIEW" : "CUSTOM VIEW")
-                + " · X " + time.FormatPosition(view.XMin) + "–" + time.FormatPosition(view.XMax) + " s"
+                + " · X " + time.FormatPosition(view.XMin) + "–" + time.FormatPosition(view.XMax) + (_chart.IsXy ? " (a.u.)" : " s")
                 + " · " + _chart.VisibleSeriesCount.ToString(CultureInfo.InvariantCulture) + "/"
                 + _chart.SeriesCount.ToString(CultureInfo.InvariantCulture) + " series"
                 + (_chart.Layout == NativeChartLayout.DigitalLanes
@@ -395,6 +412,14 @@ namespace Enf.OcsFFT.App.Views
             string lane;
             NativeViewport view = _chart.Viewport;
             NativeAxisTicks time = NativeAxisTicks.Create(view.XMin, view.XMax);
+            if (_chart.IsXy)
+            {
+                _pointerState.Text = _chart.TryGetPointer(out x, out y)
+                    ? "Pointer XY: X " + time.FormatPosition(x) + ", Y "
+                        + NativeAxisTicks.Create(view.YMin, view.YMax).FormatPosition(y) + " (a.u.; position only, not a measurement)"
+                    : "Pointer XY: move over plot (a.u.; position only, not a measurement).";
+                return;
+            }
             if (_chart.Layout == NativeChartLayout.DigitalLanes
                 && _chart.TryGetPointerTime(out x))
             {
@@ -411,13 +436,15 @@ namespace Enf.OcsFFT.App.Views
         private void UpdateCursorText()
         {
             _timeCursors.Content = "A/B time: " + (_chart.TimeCursorsVisible ? "ON" : "OFF");
+            _timeCursors.IsEnabled = _chart.CanShowTimeCursors;
             _valueCursors.Content = "C/D value: " + (_chart.ValueCursorsVisible ? "ON" : "OFF");
             _valueCursors.IsEnabled = _chart.CanShowValueCursors;
             _edgeSnap.Content = "Edge snap: " + (_chart.EdgeSnapEnabled ? "ON" : "OFF");
             _edgeSnap.IsEnabled = _chart.CanSnapEdges;
             if (!_chart.TimeCursorsVisible && !_chart.ValueCursorsVisible)
             {
-                _cursorState.Text = "Cursors OFF · enable A/B or C/D to drag dashed position lines.";
+                _cursorState.Text = _chart.IsXy ? "XY: time/value cursors and time marks are unavailable."
+                    : "Cursors OFF · enable A/B or C/D to drag dashed position lines.";
                 return;
             }
             NativeViewport view = _chart.Viewport;

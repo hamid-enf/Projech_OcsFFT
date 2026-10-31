@@ -14,6 +14,10 @@ namespace Enf.OcsFFT.Charting.Native
     {
         private NativeChartDocument _document;
         private NativeDenseAnalog _dense;
+        private NativeXyTrace _xy;
+        private NativeXyGeometry _xyGeometry;
+        private NativeAxisTicks _cachedXyTicks;
+        private double _cachedXyMin, _cachedXyMax;
         private NativeDenseView _denseGeometry;
         private NativeViewport _view;
         private NativeViewport _fit;
@@ -86,18 +90,19 @@ namespace Enf.OcsFFT.Charting.Native
         public event EventHandler ViewportChanged;
         public event EventHandler PointerChanged;
         public NativeViewport Viewport { get { return _view; } }
-        private bool HasData { get { return _document != null || _dense != null; } }
+        private bool HasData { get { return _document != null || _dense != null || _xy != null; } }
+        public bool IsXy { get { return _xy != null; } }
         public bool IsDense { get { return _dense != null; } }
         public bool IsDenseDetail { get { return _denseGeometry != null && _denseGeometry.IsDetail; } }
         public bool DenseDetailUnavailable { get { return _denseGeometry != null && _denseGeometry.DetailUnavailable; } }
         public int DenseGapBins { get { return _denseGeometry == null ? 0 : _denseGeometry.BucketSummary.GapCount; } }
         public int DenseMaskedSamples { get { return _denseGeometry == null || _denseGeometry.IsDetail ? 0 : _denseGeometry.BucketSummary.MaskedFiniteSamples; } }
         public int DenseBinCount { get { return _denseGeometry == null ? 0 : _denseGeometry.BucketSummary.BinCount; } }
-        public int DisplaySegmentCount { get { return _denseGeometry != null
+        public int DisplaySegmentCount { get { return _xyGeometry != null ? _xyGeometry.SegmentCount : (_denseGeometry != null
             ? (_denseGeometry.IsDetail ? _denseGeometry.SegmentCount : _denseGeometry.BucketSummary.RangeCount)
-            : (_geometry == null ? 0 : _geometry.TotalSegments); } }
-        public int SeriesCount { get { return _dense != null ? 1 : (_document == null ? 0 : _document.Count); } }
-        public int VisibleSeriesCount { get { return _dense != null ? 1 : (_geometry == null ? 0 : _geometry.Count); } }
+            : (_geometry == null ? 0 : _geometry.TotalSegments)); } }
+        public int SeriesCount { get { return _xy != null || _dense != null ? 1 : (_document == null ? 0 : _document.Count); } }
+        public int VisibleSeriesCount { get { return _xy != null || _dense != null ? 1 : (_geometry == null ? 0 : _geometry.Count); } }
         public int VisibleMask { get { return _visibleMask; } }
         public bool ValueAxisOnRight { get { return _valueAxisRight; } }
         public double AxisGutterExtra { get { return _axisGutterExtra; } }
@@ -110,6 +115,7 @@ namespace Enf.OcsFFT.Charting.Native
         {
             get
             {
+                if (_xy != null) return _analogMode == NativeAnalogRenderMode.Line ? 0 : _xyGeometry.PointCount;
                 if (_dense != null) return _densePoints == null ? 0 : _densePoints.Length;
                 int count = 0;
                 if (_pointLayers != null)
@@ -122,7 +128,8 @@ namespace Enf.OcsFFT.Charting.Native
         public NativeLaneWindow LaneWindow { get { return _laneWindow; } }
         public bool TimeCursorsVisible { get { return _timeCursorsVisible; } }
         public bool ValueCursorsVisible { get { return _valueCursorsVisible; } }
-        public bool CanShowValueCursors { get { return HasData && Layout == NativeChartLayout.AnalogOverlay; } }
+        public bool CanShowTimeCursors { get { return HasData && !IsXy; } }
+        public bool CanShowValueCursors { get { return HasData && !IsXy && Layout == NativeChartLayout.AnalogOverlay; } }
         public bool CanSnapEdges { get { return _document != null && _document.Layout == NativeChartLayout.DigitalLanes; } }
         public bool EdgeSnapEnabled { get { return _edgeSnap; } }
         public double CursorA { get { return _cursorA; } }
@@ -149,7 +156,7 @@ namespace Enf.OcsFFT.Charting.Native
             SnapsToDevicePixels = true;
             Focusable = true;
             Cursor = Cursors.Cross;
-            ToolTip = "Left drag: move X/Y. Right drag: right/up zooms in, left/down zooms out. Wheel: time zoom. Double-click or Fit: reset.";
+            ToolTip = "Left drag: move X/Y. Right drag: right/up zooms in, left/down zooms out. Wheel: X zoom. Double-click or Fit: reset.";
         }
 
         /// <summary>Legacy single-series entry point. The trace remains a
@@ -175,6 +182,7 @@ namespace Enf.OcsFFT.Charting.Native
             _denseGeometry = null;
             _densePoints = null;
             _annotations = new NativeAnnotationSet(new NativeAnnotation[0]);
+            _xy = null; _xyGeometry = null;
             _fit = fit;
             _visibleMask = document.FullMask;
             _laneWindow = document.Layout == NativeChartLayout.DigitalLanes ? NativeLaneWindow.Full(next.Count) : default(NativeLaneWindow);
@@ -201,6 +209,7 @@ namespace Enf.OcsFFT.Charting.Native
             _geometry = null;
             _pointLayers = null;
             _annotations = new NativeAnnotationSet(new NativeAnnotation[0]);
+            _xy = null; _xyGeometry = null;
             _dense = record;
             _fit = fit;
             _visibleMask = 1;
@@ -209,6 +218,25 @@ namespace Enf.OcsFFT.Charting.Native
             _edgeSnap = false;
             _navigationMessage = "Full range loaded.";
             PublishDenseView(fit, next, points);
+            if (hadPointer) NotifyPointerChanged();
+        }
+
+        /// <summary>Install caller-paired XY samples in their original order.
+        /// Fit is an explicit arbitrary-unit home view, not a measurement.</summary>
+        public void SetXyTrace(NativeXyTrace trace, NativeViewport fit)
+        {
+            if (trace == null) throw new ArgumentNullException("trace");
+            if (!fit.IsValid) throw new ArgumentException("Invalid XY home viewport.", "fit");
+            NativeXyGeometry next = NativeXyProjection.Build(trace, fit);
+            bool hadPointer = CancelInputForNewRecord();
+            _document = null; _geometry = null; _pointLayers = null;
+            _dense = null; _denseGeometry = null; _densePoints = null;
+            _annotations = new NativeAnnotationSet(new NativeAnnotation[0]);
+            _xy = trace; _fit = fit; _visibleMask = 1;
+            _laneWindow = default(NativeLaneWindow);
+            _timeCursorsVisible = false; _valueCursorsVisible = false; _edgeSnap = false;
+            ResetCursors(fit); _navigationMessage = "XY home view loaded.";
+            PublishXyView(fit, next);
             if (hadPointer) NotifyPointerChanged();
         }
 
@@ -292,7 +320,7 @@ namespace Enf.OcsFFT.Charting.Native
 
         public void ToggleTimeCursors()
         {
-            if (!HasData) return;
+            if (!CanShowTimeCursors) return;
             CancelGesture();
             _timeCursorsVisible = !_timeCursorsVisible;
             if (_timeCursorsVisible)
@@ -368,6 +396,7 @@ namespace Enf.OcsFFT.Charting.Native
         public void SetAnnotations(NativeAnnotationSet annotations)
         {
             if (annotations == null) throw new ArgumentNullException("annotations");
+            if (IsXy && annotations.Count != 0) throw new InvalidOperationException("Time annotations do not apply to XY axes.");
             _annotations = annotations; // immutable, copied on set construction
             InvalidateVisual(); NotifyViewportChanged();
         }
@@ -430,7 +459,12 @@ namespace Enf.OcsFFT.Charting.Native
         {
             x = double.NaN;
             y = double.NaN;
-            if (!TryGetPointerTime(out x)) return false;
+            if (IsXy)
+            {
+                if (!_hasPointer || PlotRect().IsEmpty) return false;
+                x = _view.XMin + _pointerXFraction * _view.XSpan;
+            }
+            else if (!TryGetPointerTime(out x)) return false;
             if (IsDigital)
             {
                 x = double.NaN;
@@ -443,7 +477,7 @@ namespace Enf.OcsFFT.Charting.Native
         public bool TryGetPointerTime(out double x)
         {
             x = double.NaN;
-            if (!_hasPointer || !HasData || PlotRect().IsEmpty) return false;
+            if (!_hasPointer || !HasData || IsXy || PlotRect().IsEmpty) return false;
             x = _view.XMin + _pointerXFraction * _view.XSpan;
             return NativeTrace.IsFinite(x);
         }
@@ -485,6 +519,15 @@ namespace Enf.OcsFFT.Charting.Native
         {
             // Build before publishing: refusal must not leave the visible state,
             // digital lane window and geometry describing different ranges.
+            if (_xy != null)
+            {
+                NativeXyGeometry nextXy;
+                try { nextXy = NativeXyProjection.Build(_xy, view); }
+                catch (ArgumentException) { return RefuseNavigation("XY projection exceeds safe precision; previous view kept."); }
+                _navigationMessage = message;
+                PublishXyView(view, nextXy);
+                return true;
+            }
             if (_dense != null)
             {
                 NativeDenseView denseNext;
@@ -529,6 +572,14 @@ namespace Enf.OcsFFT.Charting.Native
             _view = view;
             _geometry = next;
             _pointLayers = points;
+            InvalidateVisual();
+            NotifyViewportChanged();
+        }
+
+        private void PublishXyView(NativeViewport view, NativeXyGeometry next)
+        {
+            _view = view;
+            _xyGeometry = next;
             InvalidateVisual();
             NotifyViewportChanged();
         }
@@ -597,7 +648,8 @@ namespace Enf.OcsFFT.Charting.Native
             }
 
             dc.PushClip(new RectangleGeometry(plot));
-            if (_denseGeometry != null) DrawDenseData(dc, plot, _denseGeometry);
+            if (_xyGeometry != null) DrawXyData(dc, plot, _xyGeometry);
+            else if (_denseGeometry != null) DrawDenseData(dc, plot, _denseGeometry);
             else
             {
                 for (int row = 0; row < _geometry.Count; row++)
@@ -633,7 +685,8 @@ namespace Enf.OcsFFT.Charting.Native
             dc.Pop();
 
             double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
-            DrawTimeLabels(dc, TimeTicksFor(_view), plot, dpi);
+            if (IsXy) DrawXyLabels(dc, XyTicksFor(_view), plot, dpi);
+            else DrawTimeLabels(dc, TimeTicksFor(_view), plot, dpi);
             if (!lanes) DrawYLabels(dc, YTicksFor(_view), plot, dpi, _valueAxisRight);
             if (lanes && rows > 0)
             {
@@ -719,6 +772,25 @@ namespace Enf.OcsFFT.Charting.Native
             for (int i = 0; i < points.Length; i++)
                 dc.DrawEllipse(brush, null, new Point(plot.Left + points[i].X * plot.Width,
                     plot.Bottom - points[i].Y * plot.Height), 2.0, 2.0);
+        }
+
+        private void DrawXyData(DrawingContext dc, Rect plot, NativeXyGeometry geometry)
+        {
+            Pen pen = SeriesPen(0, false);
+            if (_analogMode != NativeAnalogRenderMode.Points)
+                for (int i = 0; i < geometry.SegmentCount; i++)
+                {
+                    NativeSegment s = geometry.SegmentAt(i);
+                    dc.DrawLine(pen, new Point(plot.Left + s.X0 * plot.Width, plot.Bottom - s.Y0 * plot.Height),
+                        new Point(plot.Left + s.X1 * plot.Width, plot.Bottom - s.Y1 * plot.Height));
+                }
+            if (_analogMode != NativeAnalogRenderMode.Line)
+                for (int i = 0; i < geometry.PointCount; i++)
+                {
+                    NativeSamplePoint p = geometry.PointAt(i);
+                    dc.DrawEllipse(pen.Brush, null, new Point(plot.Left + p.X * plot.Width,
+                        plot.Bottom - p.Y * plot.Height), 2.0, 2.0);
+                }
         }
 
         private void DrawCursors(DrawingContext dc, Rect plot)
@@ -813,28 +885,40 @@ namespace Enf.OcsFFT.Charting.Native
         }
 
         private static void DrawTimeLabels(DrawingContext dc, NativeTimeTicks ticks, Rect plot, double dpi)
+        { DrawXLabels(dc, ticks.Count, ticks.LabelAt, ticks.FractionAt, plot, dpi); }
+
+        private static void DrawXyLabels(DrawingContext dc, NativeAxisTicks ticks, Rect plot, double dpi)
+        {
+            DrawXLabels(dc, ticks.Count, ticks.LabelAt, ticks.FractionAt, plot, dpi);
+            FormattedText title = Label("X (a.u.)", dpi, TextBrush);
+            if (title.Width <= plot.Width)
+                dc.DrawText(title, new Point(plot.Left + (plot.Width - title.Width) / 2, plot.Bottom + 18));
+        }
+
+        private static void DrawXLabels(DrawingContext dc, int count, Func<int, string> labelAt,
+            Func<int, double> fractionAt, Rect plot, double dpi)
         {
             // Keep labels within the plot and progressively omit intermediate
             // ticks when their measured text would overlap. Status retains X.
-            for (int stride = 1; stride < ticks.Count; stride *= 2)
+            for (int stride = 1; stride < count; stride *= 2)
             {
                 bool fits = true;
                 double previousRight = double.NegativeInfinity;
-                for (int i = 0; i < ticks.Count; i += stride)
+                for (int i = 0; i < count; i += stride)
                 {
-                    FormattedText label = Label(ticks.LabelAt(i), dpi, TextBrush);
+                    FormattedText label = Label(labelAt(i), dpi, TextBrush);
                     double left = Math.Max(plot.Left, Math.Min(plot.Right - label.Width,
-                        plot.Left + ticks.FractionAt(i) * plot.Width - label.Width / 2));
+                        plot.Left + fractionAt(i) * plot.Width - label.Width / 2));
                     if (label.Width > plot.Width || left < previousRight + 4) { fits = false; break; }
                     previousRight = left + label.Width;
                 }
                 if (!fits) continue;
-                for (int i = 0; i < ticks.Count; i += stride)
+                for (int i = 0; i < count; i += stride)
                 {
-                    FormattedText label = Label(ticks.LabelAt(i), dpi, TextBrush);
+                    FormattedText label = Label(labelAt(i), dpi, TextBrush);
                     double left = Math.Max(plot.Left, Math.Min(plot.Right - label.Width,
-                        plot.Left + ticks.FractionAt(i) * plot.Width - label.Width / 2));
-                    double tickX = plot.Left + ticks.FractionAt(i) * plot.Width;
+                        plot.Left + fractionAt(i) * plot.Width - label.Width / 2));
+                    double tickX = plot.Left + fractionAt(i) * plot.Width;
                     dc.DrawLine(BorderPen, new Point(tickX, plot.Bottom), new Point(tickX, plot.Bottom + 3));
                     dc.DrawText(label, new Point(left, plot.Bottom + 5));
                 }
@@ -879,6 +963,16 @@ namespace Enf.OcsFFT.Charting.Native
                 _cachedTimeMin = view.XMin; _cachedTimeMax = view.XMax;
             }
             return _cachedTimeTicks;
+        }
+
+        private NativeAxisTicks XyTicksFor(NativeViewport view)
+        {
+            if (_cachedXyTicks == null || _cachedXyMin != view.XMin || _cachedXyMax != view.XMax)
+            {
+                _cachedXyTicks = NativeAxisTicks.Create(view.XMin, view.XMax);
+                _cachedXyMin = view.XMin; _cachedXyMax = view.XMax;
+            }
+            return _cachedXyTicks;
         }
 
         private NativeAxisTicks YTicksFor(NativeViewport view)

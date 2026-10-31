@@ -106,6 +106,14 @@ CASES = [
     (NATIVE + 'NativeTimeTicks.cs', 'using System;', 'using System;\nusing SciChart.Core;', 'must not depend on SciChart'),
     (NATIVE + 'NativePoints.cs', 'using System;', 'using System;\n// BoardSession', 'disconnected from hardware'),
     (NATIVE + 'NativeAnnotations.cs', 'using System;', 'using System;\nusing SciChart.Core;', 'must not depend on SciChart'),
+    (NATIVE + 'NativeXy.cs', 'public const int MaxSamples = 8192;', 'public const int MaxSamples = 99999;', 'XY pairs must be bounded'),
+    (NATIVE + 'NativeXy.cs', '_x = (double[])x.Clone(); _y = (double[])y.Clone();', '_x = x; _y = y;', 'XY pairs must be bounded, copied'),
+    (NATIVE + 'NativeXy.cs', 'trace.BreakBefore(i) || !trace.HasPair(i - 1)', 'false', 'without bridging gaps'),
+    (NATIVE + 'NativeXy.cs', 'NativeProjection.AddClipped(', 'OtherProjection.AddClipped(', 'without bridging gaps'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'xy.Click += delegate { LoadXy(); };', '', 'XY UI must use arbitrary-unit axes'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'X and Y are arbitrary units', 'X and Y are volts', 'XY UI must use arbitrary-unit axes'),
+    (NATIVE + 'NativeChartSurface.cs', 'if (IsXy) DrawXyLabels(dc, XyTicksFor(_view), plot, dpi);', '', 'XY UI must use arbitrary-unit axes'),
+    (NATIVE + 'NativeXy.cs', 'using System;', 'using System;\nusing SciChart.Core;', 'must not depend on SciChart'),
 ]
 
 

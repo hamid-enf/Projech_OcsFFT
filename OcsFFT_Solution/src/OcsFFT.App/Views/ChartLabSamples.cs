@@ -27,6 +27,23 @@ namespace Enf.OcsFFT.App.Views
             return new NativeChartDocument(NativeChartLayout.AnalogOverlay, series, -0.8, 0.8);
         }
 
+        // Synthetic index-paired XY input; neither its units nor its pairing
+        // represent hardware calibration or synchronized acquisition.
+        public static NativeXyTrace XyWithGaps()
+        {
+            const int count = 1025;
+            var x = new double[count]; var y = new double[count]; var breaks = new bool[count];
+            for (int i = 0; i < count; i++)
+            {
+                double phase = 2.0 * Math.PI * i / (count - 1);
+                x[i] = Math.Sin(2.0 * phase);
+                y[i] = Math.Sin(3.0 * phase + 0.4);
+            }
+            for (int i = 250; i <= 300; i++) x[i] = double.NaN;
+            breaks[750] = true;
+            return new NativeXyTrace(x, y, breaks);
+        }
+
         // Each step is a real sample time in this deterministic synthetic input;
         // the patterns do not represent a protocol, board port or hardware pin.
         public static NativeChartDocument DigitalLanes(bool includeTestGap)

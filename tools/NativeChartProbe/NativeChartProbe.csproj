@@ -18,6 +18,7 @@
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeTimeTicks.cs" Link="NativeTimeTicks.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeAnnotations.cs" Link="NativeAnnotations.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativePoints.cs" Link="NativePoints.cs" />
+    <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeXy.cs" Link="NativeXy.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeDenseAnalog.cs" Link="NativeDenseAnalog.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeDenseProjection.cs" Link="NativeDenseProjection.cs" />
     <Compile Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/ChartLabSamples.cs" Link="ChartLabSamples.cs" />

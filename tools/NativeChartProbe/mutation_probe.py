@@ -18,7 +18,7 @@ PURE = ROOT / 'tools/NativeChartProbe/Program.cs'
 STUB = ROOT / 'tools/NativeChartWpfStubProbe'
 MODEL = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'NativeGestureMath.cs', NATIVE / 'NativeDigitalEdges.cs', NATIVE / 'NativeProjection.cs',
          NATIVE / 'NativeChartDocument.cs', NATIVE / 'NativeDocumentProjection.cs', NATIVE / 'NativeAxisTicks.cs',
-         NATIVE / 'NativeTimeTicks.cs', NATIVE / 'NativeAnnotations.cs', NATIVE / 'NativePoints.cs',
+         NATIVE / 'NativeTimeTicks.cs', NATIVE / 'NativeAnnotations.cs', NATIVE / 'NativePoints.cs', NATIVE / 'NativeXy.cs',
          NATIVE / 'NativeDenseAnalog.cs', NATIVE / 'NativeDenseProjection.cs']
 COMMON = MODEL + [APP / 'ChartLabSamples.cs']
 CASES = [
@@ -308,8 +308,8 @@ CASES = [
      '_annotations = annotations; // immutable, copied on set construction',
      '_annotations = annotations; _timeCursorsVisible = false; // immutable, copied on set construction'),
     ('new document keeps stale annotations', True, NATIVE / 'NativeChartSurface.cs',
-     '_densePoints = null;\n            _annotations = new NativeAnnotationSet(new NativeAnnotation[0]);\n            _fit = fit;',
-     '_densePoints = null;\n            _fit = fit;'),
+     '_densePoints = null;\n            _annotations = new NativeAnnotationSet(new NativeAnnotation[0]);\n            _xy = null; _xyGeometry = null;\n            _fit = fit;',
+     '_densePoints = null;\n            _xy = null; _xyGeometry = null;\n            _fit = fit;'),
     ('annotation labels stack', True, NATIVE / 'NativeChartSurface.cs', 'if (overlaps) continue;', 'if (overlaps && lane > 100) continue;'),
     ('gap bands covered by annotation region', True, NATIVE / 'NativeChartSurface.cs',
      'dc.PushClip(new RectangleGeometry(plot));\n            DrawAnnotationRegions(dc, plot);\n            dc.Pop();\n            // A region never conceals a dense gap warning band.\n            if (_denseGeometry != null) DrawDenseGaps(dc, plot, _denseGeometry.BucketSummary);',
@@ -334,6 +334,33 @@ CASES = [
      '_cachedTimeMin != view.XMin || _cachedTimeMax != view.XMax', '_cachedTimeMin != view.XMin && _cachedTimeMax != view.XMax'),
     ('Y cache ignores a changed end only', True, NATIVE / 'NativeChartSurface.cs',
      '_cachedYMin != view.YMin || _cachedYMax != view.YMax', '_cachedYMin != view.YMin && _cachedYMax != view.YMax'),
+    ('xy input X array aliases caller', False, NATIVE / 'NativeXy.cs',
+     '_x = (double[])x.Clone(); _y = (double[])y.Clone();', '_x = x; _y = (double[])y.Clone();'),
+    ('xy input breaks alias caller', False, NATIVE / 'NativeXy.cs',
+     '(bool[])breakBefore.Clone()', 'breakBefore'),
+    ('xy gap predecessor connected', False, NATIVE / 'NativeXy.cs',
+     ' || !trace.HasPair(i - 1)', ''),
+    ('xy explicit break bridged', False, NATIVE / 'NativeXy.cs',
+     'trace.BreakBefore(i) || ', ''),
+    ('xy decreasing and repeated X omitted', False, NATIVE / 'NativeXy.cs',
+     'if (i == 0 || trace.BreakBefore(i)', 'if (i == 0 || trace.XAt(i) <= trace.XAt(i - 1) || trace.BreakBefore(i)'),
+    ('xy point sample identity lost', False, NATIVE / 'NativeXy.cs', 'SampleIndex = i,', 'SampleIndex = 0,'),
+    ('xy sample fixture seam removed', False, APP / 'ChartLabSamples.cs',
+     'breaks[750] = true;\n            return new NativeXyTrace(x, y, breaks);',
+     'breaks[750] = false;\n            return new NativeXyTrace(x, y, breaks);'),
+    ('xy axis uses seconds', True, NATIVE / 'NativeChartSurface.cs',
+     'if (IsXy) DrawXyLabels(dc, XyTicksFor(_view), plot, dpi);',
+     'if (IsXy) DrawTimeLabels(dc, TimeTicksFor(_view), plot, dpi);'),
+    ('xy pointer claims time', True, NATIVE / 'NativeChartSurface.cs',
+     '|| IsXy || PlotRect().IsEmpty', '|| PlotRect().IsEmpty'),
+    ('xy time annotations allowed', True, APP / 'NativeChartLabWindow.cs',
+     '_annotations.IsEnabled = !_chart.IsXy;', '_annotations.IsEnabled = true;'),
+    ('xy remains after time document switch', True, NATIVE / 'NativeChartSurface.cs',
+     '_xy = null; _xyGeometry = null;\n            _fit = fit;\n            _visibleMask = document.FullMask;',
+     '_fit = fit;\n            _visibleMask = document.FullMask;'),
+    ('xy points omitted', True, NATIVE / 'NativeChartSurface.cs',
+     'if (_analogMode != NativeAnalogRenderMode.Line)\n                for (int i = 0; i < geometry.PointCount; i++)',
+     'if (_analogMode == NativeAnalogRenderMode.Line)\n                for (int i = 0; i < geometry.PointCount; i++)'),
 ]
 
 
@@ -343,6 +370,7 @@ def main():
     p.add_argument('--csc', required=True)
     p.add_argument('--runtime-dir', required=True)
     p.add_argument('--out', required=True)
+    p.add_argument('--contains', default='', help='Run only mutation names containing this text (case-insensitive)')
     args = p.parse_args()
     rt = Path(args.runtime_dir).resolve()
     out = Path(args.out).resolve()
@@ -352,10 +380,13 @@ def main():
     references = ['-r:' + str(f) for f in sorted(rt.glob('*.dll'))]
     base = [args.dotnet, args.csc, '-nologo', '-noconfig', '-nostdlib+', '-langversion:7.3',
             '-target:exe', '-warnaserror+'] + references
+    cases = [case for case in CASES if args.contains.lower() in case[0].lower()]
+    if not cases:
+        p.error('no mutation names match --contains')
     killed = 0
     with tempfile.TemporaryDirectory(prefix='native-chart-mutants-', dir=str(out)) as tmp:
         temp = Path(tmp)
-        for i, (name, fake, target, old, new) in enumerate(CASES):
+        for i, (name, fake, target, old, new) in enumerate(cases):
             text = target.read_text(encoding='utf-8-sig')
             if text.count(old) != 1:
                 raise RuntimeError(name + ': mutation anchor not unique')
@@ -365,9 +396,9 @@ def main():
             if fake:
                 sources += [NATIVE / 'NativeChartSurface.cs', APP / 'NativeChartLabWindow.cs',
                             ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs',
-                            STUB / 'FakeWpf.cs', STUB / 'Program.cs', STUB / 'DenseUiTests.cs', STUB / 'GestureUiTests.cs', STUB / 'CursorUiTests.cs', STUB / 'DisplayUiTests.cs']
+                            STUB / 'FakeWpf.cs', STUB / 'Program.cs', STUB / 'DenseUiTests.cs', STUB / 'GestureUiTests.cs', STUB / 'CursorUiTests.cs', STUB / 'DisplayUiTests.cs', STUB / 'XyUiTests.cs']
             else:
-                sources += [CORE, PURE, ROOT / 'tools/NativeChartProbe/DenseTests.cs', ROOT / 'tools/NativeChartProbe/GestureMathTests.cs', ROOT / 'tools/NativeChartProbe/DisplayFeatureTests.cs']
+                sources += [CORE, PURE, ROOT / 'tools/NativeChartProbe/DenseTests.cs', ROOT / 'tools/NativeChartProbe/GestureMathTests.cs', ROOT / 'tools/NativeChartProbe/DisplayFeatureTests.cs', ROOT / 'tools/NativeChartProbe/XyTests.cs']
             sources = [mutant if f == target else f for f in sources]
             dll = temp / ('Mutant' + str(i) + '.dll')
             config = temp / ('Mutant' + str(i) + '.runtimeconfig.json')
@@ -382,7 +413,7 @@ def main():
                 raise RuntimeError(name + ': mutant was not rejected by a named assertion\n' + result.stdout + result.stderr)
             killed += 1
             print('CAUGHT:', name, flush=True)
-    print('MUTATION PROBE: {}/{} compilable mutants caught by named assertions'.format(killed, len(CASES)))
+    print('MUTATION PROBE: {}/{} compilable mutants caught by named assertions'.format(killed, len(cases)))
     print('No product files changed; this does not validate real WPF or hardware.')
 
 

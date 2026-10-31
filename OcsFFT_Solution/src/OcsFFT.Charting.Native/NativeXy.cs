@@ -1,0 +1,78 @@
+﻿// ENF Chart Lab — bounded X/Y display snapshots and sample-order projection.
+// These pairs are caller-supplied. They do not establish synchronization,
+// voltage units, acquisition completeness, or measurement validity.
+using System;
+using System.Collections.Generic;
+
+namespace Enf.OcsFFT.Charting.Native
+{
+    /// <summary>X and Y are paired by index in caller-supplied order, not sorted by
+    /// X. A non-finite value in either coordinate is a missing pair; explicit
+    /// breaks interrupt the incoming segment without removing the sample.</summary>
+    public sealed class NativeXyTrace
+    {
+        public const int MaxSamples = 8192;
+        private readonly double[] _x, _y;
+        private readonly bool[] _breakBefore;
+        public NativeXyTrace(double[] x, double[] y, bool[] breakBefore)
+        {
+            if (x == null) throw new ArgumentNullException("x");
+            if (y == null) throw new ArgumentNullException("y");
+            if (x.Length != y.Length || x.Length < 1 || x.Length > MaxSamples)
+                throw new ArgumentException("XY requires 1..8192 paired values.");
+            if (breakBefore != null && breakBefore.Length != x.Length)
+                throw new ArgumentException("XY break markers must match the pair count.");
+            _x = (double[])x.Clone(); _y = (double[])y.Clone();
+            _breakBefore = breakBefore == null ? new bool[x.Length] : (bool[])breakBefore.Clone();
+            for (int i = 0; i < _x.Length; i++)
+            {
+                if ((NativeTrace.IsFinite(_x[i]) && !NativeTrace.IsBounded(_x[i]))
+                    || (NativeTrace.IsFinite(_y[i]) && !NativeTrace.IsBounded(_y[i])))
+                    throw new ArgumentException("Finite XY coordinates exceed the lab limit.");
+            }
+        }
+        public int Count { get { return _x.Length; } }
+        public double XAt(int i) { return _x[i]; }
+        public double YAt(int i) { return _y[i]; }
+        public bool BreakBefore(int i) { return _breakBefore[i]; }
+        public bool HasPair(int i) { return NativeTrace.IsFinite(_x[i]) && NativeTrace.IsFinite(_y[i]); }
+    }
+
+    /// <summary>Immutable display geometry; segments and points retain the
+    /// original pair order and point indices. Not a synchronized capture.</summary>
+    public sealed class NativeXyGeometry
+    {
+        private readonly NativeSegment[] _segments;
+        private readonly NativeSamplePoint[] _points;
+        internal NativeXyGeometry(NativeSegment[] segments, NativeSamplePoint[] points)
+        { _segments = segments; _points = points; }
+        public int SegmentCount { get { return _segments.Length; } }
+        public int PointCount { get { return _points.Length; } }
+        public NativeSegment SegmentAt(int i) { return _segments[i]; }
+        public NativeSamplePoint PointAt(int i) { return _points[i]; }
+    }
+
+    public static class NativeXyProjection
+    {
+        public static NativeXyGeometry Build(NativeXyTrace trace, NativeViewport view)
+        {
+            if (trace == null) throw new ArgumentNullException("trace");
+            if (!view.IsValid) throw new ArgumentException("Invalid XY viewport.", "view");
+            var segments = new List<NativeSegment>();
+            var points = new List<NativeSamplePoint>();
+            for (int i = 0; i < trace.Count; i++)
+            {
+                if (!trace.HasPair(i)) continue;
+                double x = trace.XAt(i), y = trace.YAt(i);
+                if (x >= view.XMin && x <= view.XMax && y >= view.YMin && y <= view.YMax)
+                    points.Add(new NativeSamplePoint { SampleIndex = i, X = (x - view.XMin) / view.XSpan,
+                        Y = (y - view.YMin) / view.YSpan });
+                if (i == 0 || trace.BreakBefore(i) || !trace.HasPair(i - 1)) continue;
+                NativeProjection.AddClipped(segments,
+                    (trace.XAt(i - 1) - view.XMin) / view.XSpan, (trace.YAt(i - 1) - view.YMin) / view.YSpan,
+                    (x - view.XMin) / view.XSpan, (y - view.YMin) / view.YSpan);
+            }
+            return new NativeXyGeometry(segments.ToArray(), points.ToArray());
+        }
+    }
+}

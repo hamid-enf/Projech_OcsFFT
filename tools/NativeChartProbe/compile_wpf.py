@@ -43,7 +43,7 @@ def main():
     commands = [
         base + refargs + ['-out:' + str(native)] + [str(NATIVE / name) for name in
             ['NativeTrace.cs', 'NativeViewport.cs', 'NativeGestureMath.cs', 'NativeDigitalEdges.cs', 'NativeProjection.cs', 'NativeChartDocument.cs',
-             'NativeDocumentProjection.cs', 'NativeAxisTicks.cs', 'NativeTimeTicks.cs', 'NativeAnnotations.cs', 'NativePoints.cs', 'NativeDenseAnalog.cs', 'NativeDenseProjection.cs',
+             'NativeDocumentProjection.cs', 'NativeAxisTicks.cs', 'NativeTimeTicks.cs', 'NativeAnnotations.cs', 'NativePoints.cs', 'NativeXy.cs', 'NativeDenseAnalog.cs', 'NativeDenseProjection.cs',
              'NativeChartSurface.cs']],
         base + refargs + ['-r:' + str(native), '-out:' + str(window),
             str(APP / 'ChartLabSamples.cs'), str(APP / 'NativeChartLabWindow.cs'),

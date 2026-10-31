@@ -189,9 +189,17 @@ def check(overlay=None):
          '_border.Click += delegate { _chart.ToggleBorder(); };', '_annotations.Click += delegate { ToggleTestAnnotations(); };',
          'not persistence or glow history', 'not signal events or measurements']),
          'display controls and phosphor/annotation limitations must remain explicit')
+    xy = read(BASE + 'src/OcsFFT.Charting.Native/NativeXy.cs')
+    want('public const int MaxSamples = 8192;' in xy and '_x = (double[])x.Clone(); _y = (double[])y.Clone();' in xy
+         and 'trace.BreakBefore(i) || !trace.HasPair(i - 1)' in xy and 'NativeProjection.AddClipped(' in xy,
+         'XY pairs must be bounded, copied and projected in order without bridging gaps')
+    want('xy.Click += delegate { LoadXy(); };' in lab and 'X and Y are arbitrary units' in lab
+         and 'not a measurement' in lab and 'if (IsXy) DrawXyLabels(dc, XyTicksFor(_view), plot, dpi);' in surface
+         and '|| IsXy || PlotRect().IsEmpty' in surface and '_annotations.IsEnabled = !_chart.IsXy;' in lab,
+         'XY UI must use arbitrary-unit axes, disable time-specific controls and preserve provenance')
     for name in ['NativeTrace.cs', 'NativeViewport.cs', 'NativeGestureMath.cs', 'NativeDigitalEdges.cs', 'NativeProjection.cs', 'NativeChartDocument.cs',
                  'NativeDocumentProjection.cs', 'NativeChartSurface.cs', 'NativeDenseAnalog.cs',
-                 'NativeDenseProjection.cs', 'NativeAxisTicks.cs', 'NativeTimeTicks.cs', 'NativePoints.cs', 'NativeAnnotations.cs']:
+                 'NativeDenseProjection.cs', 'NativeAxisTicks.cs', 'NativeTimeTicks.cs', 'NativePoints.cs', 'NativeAnnotations.cs', 'NativeXy.cs']:
         code = read(BASE + 'src/OcsFFT.Charting.Native/' + name)
         want(not re.search(r'^\s*using\s+SciChart\b|\bSciChart\.[A-Z]', code, re.M),
              name + ' must not depend on SciChart')

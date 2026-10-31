@@ -42,7 +42,7 @@ namespace Enf.OcsFFT.Charting.Native
             return result;
         }
 
-        private static void AddClipped(List<NativeSegment> result, double x0, double y0, double x1, double y1)
+        internal static void AddClipped(List<NativeSegment> result, double x0, double y0, double x1, double y1)
         {
             // Wholly outside the same side cannot affect the viewport.
             if ((x0 < 0.0 && x1 < 0.0) || (x0 > 1.0 && x1 > 1.0)
