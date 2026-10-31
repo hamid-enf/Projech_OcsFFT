@@ -1,6 +1,26 @@
 # Chart Lab — مقایسهٔ طیف، STFT، پروتکل و 3D
 
-## هفت راند `R282.372` تا `R282.378` — وضعیت فعلی
+## هفت راند `R282.379` تا `R282.385` — وضعیت فعلی
+
+کاربر پس از کارت `.378` گفت «ادامه»؛ نتیجهٔ آن کارت یا پذیرش Windows/برد گزارش نشده است. همهٔ این راندها در Lab موازی و با دادهٔ مصنوعی‌اند؛ SciChart و acquisition تغییر یا جایگزین نشده‌اند.
+
+| راند | تغییر و مرز | pure / fake-WPF / جهش اجرایی |
+|---|---|---|
+| `.379` | `ProtocolEncoderEngine` محصول، preview یک‌گذر I²C با SCL/SDA؛ ۹۱ word، ساعت ۴۰۰ kHz، ۲۰ bit cell و ۴ cycle. ACK فقط سطح تولیدشده است. | **417/0 · 642/0 · 6/6** |
+| `.380` | decoder محصول روی preview تکرارشدهٔ ۸برابری؛ laneهای ENC SCL/SDA و SIM SCL/SDA؛ clean دارای START، آدرس، payload و STOP، seam آدرس هشدار و حذف بایت ناقص دارد. | **428/0 · 649/0 · 10/10** |
+| `.381` | snap انحصاری A/B به marker صریح و known در همان lane/منبع/viewport و فاصلهٔ ۱۲ DIP؛ عبور از gap/seam ممنوع، tie زمان زودتر و index اول. | **434/0 · 664/0 · 15/15** |
+| `.382` | STFT مصنوعی Rect/Hann/Hamming و Hamming gap؛ مقایسهٔ تمام ۴۸×۳۳ خانه با analyzer و DFT مستقل برای چهار frame و ۳۳ bin؛ frameهای ۲۰ و ۲۱ در gap نامعلوم‌اند. | **439/0 · 669/0 · 8/8** |
+| `.383` | `3D top/front/side/oblique` مستقل؛ yaw/pitch به‌ترتیب `0/90`, `0/0`, `90/0`, `-35/42`؛ pan/zoom، topology و gap حفظ می‌شوند و gesture پیش از انتشار لغو می‌شود. جهت نمایشی است، نه calibration. | **444/0 · 676/0 · 12/12** |
+| `.384` | `Marker first/prev/next` بدون wrap فقط رویدادهای صریح با پوشش محلی معلوم و lane/منبع نمایان را بر اساس زمان، lane و ترتیب ورودی پیمایش می‌کند؛ مقیاس و Y حفظ می‌شوند. پرش می‌تواند از زمان نامعلوم عبور کند و پیوستگی را اثبات نمی‌کند. | **450/0 · 691/0 · 16/16** |
+| `.385` | metadata هر guide، `Unspecified`، `SourceRole` یا `DisplayConvention` دارد؛ command/cycle فاقد lane و در TX/SDA قراردادی‌اند، bit role صریح است؛ row بدون lane قراردادی و lane متناقض رد می‌شود. status و snap منشأ را توضیح می‌دهند. | **455/0 · 692/0 · 13/13** |
+
+هر جهش قابل‌کامپایل و با assertion نام‌دار رد شد؛ مجموع هفت فیلتر **80/80** است، نه اجرای تمام جهش‌ها. **735** anchor فقط preflight یکتایی شدند. guardها به‌ترتیب **295، 303، 313، 318، 328، 339 و 350** مورد پاس شدند. regressionهای cycle/bit/marker و UART/I²C جداگانه نیز اجرا شده‌اند. suite پایانی pure **455/0**، fake-WPF **692/0**، guard **350/350**، mirror عضو **30/30**، R162a **54/54**، R282w **7/7** و static **533/533** روی snapshot کد `e57ad20` با fingerprint `4a797ed5c21d6a0d7be80fe4d18f3a7cae237a939f1ebf1ddf6962fb560b1cf1` بود؛ integration و type-check WPF فقط metadata ثالث PASS. لاگ‌ها موقت و جزئیات بازسازی در [`AGENT_BUILD_AND_TEST_PLAYBOOK_2026-10-30.md`](AGENT_BUILD_AND_TEST_PLAYBOOK_2026-10-30.md) است.
+
+`NativeProtocolLaneProvenance.SourceRole` فقط نقش صریح مبدأ است که adapter به lane نمایشی نگاشت می‌کند، نه تأیید سیم یا capture؛ `DisplayConvention` فقدان lane در همان metadata را افشا می‌کند و مقدار پیش‌فرض `Unspecified` است. preview ممکن است idle طولانی را فشرده کند و telemetry/mirror اثبات ثبت بی‌نقص نیست. بازهٔ انتخاب نمایش به مالکیت داده یا measurement دست نمی‌زند. 3D فعلی frame فیزیکی یا قابلیت بازوی ربات نیست.
+
+برچسب `2026-11-01` در `BuildInfo` بر اساس تاریخ محلی تهران است؛ هنگام اجرا تاریخ UTC هنوز `2026-10-31` بود. بیان پیشینِ «تاریخ اشتباه» بدون ذکر منطقهٔ زمانی دقیق نبود؛ تاریخچهٔ commit بازنویسی نشده است. کارت جاری [`MANUAL_TESTS.md`](MANUAL_TESTS.md) و کارهای باقی‌مانده Windows/DPI، دادهٔ واقعی و ownership/provenance، 2D/protocol، FFT/STFT، Editor/Scope/measurement/MSO و benchmark هستند.
+
+## هفت راند `R282.372` تا `R282.378` — تاریخی
 
 کاربر کارت `.371` را به‌طور کلی موفق گفت، نه با لاگ جزئی Windows یا شاهد برد/سرعت. این هفت راند Lab موازی را با fixture مصنوعی گسترش دادند؛ SciChart، مجوز و acquisition محفوظ‌اند.
 

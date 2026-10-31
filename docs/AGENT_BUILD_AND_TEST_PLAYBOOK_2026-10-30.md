@@ -347,3 +347,16 @@ done
 ```
 
 `--refs` بالا صرفاً کپی metadata ثالث با اصالت مستقل تأییدنشده است؛ ترجیح واقعی developer pack رسمی Microsoft است. دستورات preflight anchor و static جامع با وابستگی‌ها و fingerprint قابل‌بازتولید در بخش‌های بالاتر آمده‌اند. mirror عضو **30/30**، `R162a` **54/54** و `R282w` **7/7**؛ static جامع **533/533** با خروج صفر روی snapshot ثابت پیش از ثبت نتیجه. چهار target غیر-WPF با مراجع Mono به‌ترتیب ۳۱۰/۱۵/۴/۱ فایل فقط type-check شدند، نه اجرا؛ `verify_checkout.py` نیز CURRENT بود. fingerprint محتوای ۲۴۰۲ مسیر tracked پیش/پس static برابر `b29a5330daf6af32d93907e5bf8ef3ce704022933e09c27bfe221ee1e98978fd` و SHA-256 لاگ `b2fc32f24e542a220e3580656e5f7d7388d8cdc90119d26129dd4232901a4bad` بود. پس از آن فقط نتیجه و یک توضیح ظاهری کارت در همین اسناد ثبت شد؛ لاگ‌های scratch زیر `~/sessionwork/chart378/{final,repository}` موقت‌اند. کارت فقط مجموعهٔ جاری در [`MANUAL_TESTS.md`](MANUAL_TESTS.md) و قرارداد در [`CHART_LAB_SPECTRUM_PROTOCOL_3D_2026-10-31.md`](CHART_LAB_SPECTRUM_PROTOCOL_3D_2026-10-31.md) هستند.
+
+
+## هفت راند `R282.379` تا `R282.385` — بازسازی و شواهد
+
+snapshot کد `e57ad20` تمیز بود؛ آزمون‌ها قبل از ثبت همین اسناد و به‌صورت سری اجرا شدند، نه با چند suite سنگین هم‌زمان. دستورهای pure/fake و metadata در بخش بالا هستند. هفت اجرای mutation با همان `D`, `C`, `RT` و out موقت و `--contains` به‌ترتیب `'i2c 379'`, `'i2c 380'`, `'protocol 381'`, `'stft 382'`, `'mesh 383'`, `'protocol 384'`, `'protocol 385'` تعداد **6/6، 10/10، 15/15، 8/8، 12/12، 16/16، 13/13** را با خروج صفر گزارش کردند؛ مجموع **80/80** است. قبل از آن **735** anchor یکتا preflight شدند، اما این preflight اجرای همهٔ جهش‌ها نیست. جهش‌های سازگار با تغییر anchorهای قدیمی جداگانه با فیلتر cycle **14/14**، bit **15/15**، marker **15/15**، I²C decoder **10/10** و UART decoder **14/14** بازآزمایی شدند.
+
+منطق نهایی **455/0**، fake-WPF **692/0**، integration و **350/350** guard ساختاری PASS؛ type-check سه هدف WPF فقط از metadata ثالث با اصالت مستقل تأییدنشده استفاده کرد. چهار target غیر-WPF از metadata Mono **310/15/4/1 فایل** type-check شدند، نه اجرا. `verify_checkout.py` گزارش CURRENT داد؛ `mirror_r167_member_exists.py` **30/30**، `test_r162a_math_receiver.py` **54/54**، `mirror_r282w.py` **7/7** و `static_checks.py` با `PYTHONPATH="$HOME/.cache/ocsfft-pydeps"`, `OPENBLAS_NUM_THREADS=1`, `OMP_NUM_THREADS=1` با خروج صفر **533/533** بودند. SHA256 لاگ static `b2fc32f24e542a220e3580656e5f7d7388d8cdc90119d26129dd4232901a4bad` است. fingerprint محتوای trackedها پیش/پس برابر `4a797ed5c21d6a0d7be80fe4d18f3a7cae237a939f1ebf1ddf6962fb560b1cf1` بود؛ دستور:
+
+```bash
+git ls-files -z | xargs -0 sha256sum | sha256sum
+```
+
+این hash mode فایل را پوشش نمی‌دهد. پس از آن فقط اسناد نتیجه و کارت به‌روز شدند؛ ۳۴ guard وابسته به اسناد به‌علاوهٔ بررسی یکتایی کارت و نام دکمه‌ها **35/35** پاس شدند (`~/sessionwork/chart385/doc_checks.py` و `doc-checks.log` موقت‌اند). لاگ و runner موقت در `~/sessionwork/chart385/final/` ممکن است از بین بروند. مستندات اصلی در [`CHART_LAB_SPECTRUM_PROTOCOL_3D_2026-10-31.md`](CHART_LAB_SPECTRUM_PROTOCOL_3D_2026-10-31.md) و کارت واحد [`MANUAL_TESTS.md`](MANUAL_TESTS.md) است. `2026-11-01` زمان محلی تهران است و هنگام اجرا UTC هنوز `2026-10-31` بود؛ بازنویسی تاریخچه انجام نشده. هیچ‌یک اجرای واقعی Windows/WPF/DPI یا آزمون برد و اندازه‌گیری نیست.

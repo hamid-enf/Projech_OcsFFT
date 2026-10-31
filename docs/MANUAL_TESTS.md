@@ -1,6 +1,6 @@
 # ENF OcsFFT — Manual Test Protocol
 
-> **دستور فعال:** کارت زیر فقط مجموعهٔ protocol، cursor، 3D و FFT مصنوعی Lab در `R282.372` تا `R282.378` را می‌سنجد. SciChart محفوظ است؛ برد یا تجهیزات اضافه لازم نیست. نتیجهٔ Windows این نسخه هنوز گزارش نشده و تست‌های معوق تکرار نمی‌شوند.
+> **دستور فعال:** کارت زیر فقط هفت راند I²C، marker، STFT و 3D مصنوعی Lab در `R282.379` تا `R282.385` را می‌سنجد. SciChart محفوظ است؛ برد یا تجهیزات اضافه لازم نیست. نتیجهٔ Windows این نسخه هنوز گزارش نشده و تست‌های معوق تکرار نمی‌شوند.
 
 **ENF directive (2026-09-20, standing):** every time a manual test is asked
 for, the request comes as a numbered card — exact steps, exact commands, the
@@ -15,7 +15,29 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — هفت راند protocol، cursor، 3D و FFT آزمایشی (`R282.372` تا `R282.378`)
+## Current card — هفت راند I²C، marker، STFT و 3D مصنوعی (`R282.379` تا `R282.385`)
+
+۰. برنامه را ببند، تغییرات شاخهٔ جاری را دریافت کن و در PowerShell از ریشهٔ پروژه اجرا کن:
+
+```powershell
+dotnet build OcsFFT_Solution\OcsFFT.sln -c Release
+```
+
+**انتظار:** `Build succeeded`. در صورت خطا، متن آن را بفرست و ادامه نده. سپس `OcsFFT_Solution\src\OcsFFT.App\bin\Release\net472\Enf.OcsFFT.App.exe` و **ENF Chart Lab** را باز و پنجره را بزرگ کن. **انتظار:** عنوان `R282.385`.
+
+۱. **I2C ENC TEST** و سپس **Cycle first** را بزن. **انتظار:** دو ردیف مصنوعی `I2C SCL` و `I2C SDA`، چرخهٔ `START` و `lane 2: display convention` دیده شوند؛ توضیح ACK می‌گوید پاسخ peripheral مشاهده نشده است.
+
+۲. **I2C DEC TEST**، سپس **Marker first** و **Marker next** را بزن. **انتظار:** به‌ترتیب `1/2 · DEC · lane 4 · START` و `2/2 · DEC · lane 4 · STOP` با `lane: display convention` دیده شوند و مقیاس زمان عوض نشود. **I2C DEC gap TEST** را بزن؛ **انتظار:** در متن `Decoder rows/warnings` فقط `START` و `STOP` همراه هشدار `discontinuities` باشند و آدرس و payload حذف شوند؛ راهنماهای encoder همچنان مصنوعی‌اند.
+
+۳. دوباره **I2C DEC TEST** را بزن؛ **A/B time: OFF** و **Marker snap: OFF** را روشن کن. خط A را در ردیف `SIM SDA` با چپ نزدیک marker `START` بکش. **انتظار:** خط به marker بچسبد و `DEC explicit marker [START]` و `lane is a display convention` دیده شوند.
+
+۴. **STFT TEST ↓** را بزن؛ **STFT Rect CALC** و سپس **STFT Hamming CALC** را انتخاب کن. **انتظار:** نام پنجره و رنگ نقشه عوض شوند. **STFT Hamming gap** را بزن و روی نوار صورتی نزدیک ۴۳٪ از سمت چپ کلیک کن. **انتظار:** `UNKNOWN GAP` و در برش `0 finite · 33 UNKNOWN` دیده شوند.
+
+۵. پایین صفحه **3D STFT gap** را بزن، کمی با چپ جابه‌جا و با راست بزرگ کن. سپس **3D top**، **3D front**، **3D side** و **3D oblique** را بزن. **انتظار:** شبکه و جهت‌نما به‌ترتیب تغییر جهت دهند، جابه‌جایی و بزرگ‌نمایی حفظ شوند و `66 UNKNOWN vertices` بدون خط عبوری باقی بمانند. نماها کالیبراسیون یا مختصات ربات نیستند.
+
+فقط شمارهٔ مرحله و `OK` یا آنچه متفاوت بود را بگو. این کارت فقط مجموعهٔ جاری است؛ برد، تجهیزات خارجی و تکرار تست‌های معوق لازم نیستند. همهٔ ورودی‌ها مصنوعی‌اند.
+
+## Previous card — هفت راند protocol، cursor، 3D و FFT آزمایشی (`R282.372` تا `R282.378`؛ تاریخی، نتیجهٔ جزئی گزارش نشده)
 
 ۰. برنامه را ببند، تغییرات همین شاخه را دریافت کن و در PowerShell از ریشهٔ پروژه اجرا کن:
 

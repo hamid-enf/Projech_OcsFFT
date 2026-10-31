@@ -9978,3 +9978,14 @@ baseline و نسخهٔ نهایی با ورودی‌های مصنوعی و runne
 - **Work:** `.372` خط‌چین مرز عمودی؛ `.373` کنترل مستقل bit grid/badges؛ `.374` فوکوس cycle صریح encoder؛ `.375` معکوس فاصلهٔ cursor بدون ادعای اندازه‌گیری؛ `.376` snap به endpoint صریح بیت؛ `.377` جهت‌نمای 3D همسو با دوربین؛ `.378` سه پنجرهٔ FFT مصنوعی با محاسبهٔ محصول. commitهای کد به‌ترتیب `5bcefc8`, `ee03fa6`, `0fb8f99`, `295e5de`, `eb49fce`, `8da5319`, `afadd7b`. هیچ SciChart یا acquisition حذف/جایگزین نشد.
 - **Evidence:** pure **408/0**، fake-WPF **639/0**، guard **290/290**، integration و metadata ثالث PASS؛ mutation **67/67** برای هفت راند و **60/60** regression انتخابی در پنج اجرای مجزا، با compile و assertion نام‌دار؛ **655** anchor فقط preflight. mirror عضو **30/30**، `R162a` **54/54** و `R282w` **7/7**؛ static جامع **533/533** با خروج صفر روی snapshot ثابت پیش از ثبت نتیجه. جزئیات نارسایی mutant اولیه و بازسازی ابزار در playbook است؛ همه fixtureها مصنوعی‌اند و اینها build/اجرای Windows، برد یا benchmark نیستند.
 - **Next:** تنها کارت جاری [`MANUAL_TESTS.md`](MANUAL_TESTS.md). Windows/DPI، ورودی واقعی با ownership/provenance و کیفیت، protocol/FFT/STFT، Editor/Scope/measurement/MSO و benchmark بازند. LA موجود فقط Port H؛ Port D و خطوط بدون اتصال خاموش و نرم‌افزار ۱۶ خط محفوظ است. SPI پرسرعت و تست‌های معوق قبلی را خودکار تکرار نکنید.
+
+
+---
+
+## 2026-11-01 Tehran / 2026-10-31 UTC — `R282.379`–`R282.385`: I²C, marker navigation, STFT and 3D views
+
+- **User direction:** کاربر پس از کارت `.378` فقط گفت «ادامه»؛ تأیید Windows یا برد و نتیجهٔ جزئی آن کارت گزارش نشد. اولویت با 2D و پیشرفت موازی FFT/STFT و 3D مستقل است.
+- **Work:** `.379` encoder مصنوعی I²C؛ `.380` مقایسهٔ decoder و seam؛ `.381` marker snap؛ `.382` پنجره‌های STFT؛ `.383` preset دوربین 3D؛ `.384` پیمایش marker؛ `.385` provenance صریح lane و رد نقش متناقض. commitهای کد `46ef971`, `02da776`, `dbca9dc`, `477920e`, `2c1ebf9`, `81f0f74`, `e57ad20`. Command/Cycle فاقد lane‌اند و نمایش روی TX/SDA قرارداد adapter است، نه metadata منبع؛ ACK مصنوعی است.
+- **Evidence:** روی snapshot کد `e57ad20` پیش از ثبت اسناد pure **455/0**، fake-WPF **692/0**، guard **350/350**، جهش هفت راند **80/80** در هفت فیلتر جدا، metadata WPF ثالث و integration PASS، R167 **30/30**، R162a **54/54**، R282w **7/7** و static جامع **533/533**؛ پس از نگارش اسناد، guardهای وابسته به اسناد و کنترل کارت **35/35** شدند. **735** anchor فقط preflight، نه جهش اجراشده. اینها Windows/WPF واقعی، برد، metrology یا benchmark نیستند.
+- **Date note:** برچسب `2026-11-01` تاریخ محلی تهران و ساعت اجرای UTC در `2026-10-31` بود؛ تعبیر قبلی «اشتباه بودن تاریخ» بدون منطقهٔ زمانی دقیق نبود. تاریخچه بازنویسی نشد.
+- **Next:** فقط کارت جاری [`MANUAL_TESTS.md`](MANUAL_TESTS.md)؛ Windows/DPI، ورودی و ownership/provenance واقعی، 2D/protocol و FFT/STFT بیشتر، Editor/Scope/measurement/MSO و benchmark بازند. LA فقط Port H؛ Port D و خطوط بدون اتصال خاموش و نرم‌افزار ۱۶ lane محفوظ. SPI پرسرعت و تست‌های معوق خودکار تکرار نشوند.

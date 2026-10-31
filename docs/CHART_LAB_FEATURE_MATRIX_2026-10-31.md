@@ -1,4 +1,4 @@
-# Chart Lab — ماتریس قابلیت‌ها، gesture و نمایش، `R282.378`
+# Chart Lab — ماتریس قابلیت‌ها، gesture و نمایش، `R282.385`
 
 ## جایگاه و منبع
 
@@ -6,7 +6,17 @@
 
 منابع خوانده‌شده: `OcsFFT.App/Views/{OscilloscopeWindow,SignalLabWindow,ArbWaveEditorWindow,DigitalScopeWindow,PatternOutWindow,LogicAnalyzerWindow}.xaml{,.cs}`، کنترل‌های `OcsFFT.Charting/Views/{SimpleLineChart,DigitalLaneChart,ZoomToolbar}.xaml{,.cs}` و `OcsFFT.Charting.Native`. `DigitalScopeWindow` همان پنجرهٔ Digital Output با پیش‌نمایش PWM است؛ `PatternOutWindow` خروجی جدول/الگو را نیز پوشش می‌دهد. شمارهٔ خطوط ممکن است در آینده تغییر کند؛ نام کلاس، کنترل و handler معیار جست‌وجو است.
 
-## به‌روزرسانی `R282.372` تا `R282.378` — وضعیت فعلی
+## به‌روزرسانی `R282.379` تا `R282.385` — وضعیت فعلی
+
+| حوزه | اکنون در Lab مصنوعی | مرز و باقی‌مانده |
+|---|---|---|
+| 2D I²C | encoder واقعی روی preview مصنوعی دوخطی، مقایسهٔ decoder محصول با clean/seam؛ marker snap و first/prev/next با lane/source نمایان. | ACK واقعی نیست؛ source role و lane قراردادی متمایزند؛ مرز بیت حدس نمی‌شود و input/ownership واقعی هنوز وصل نیست. |
+| FFT/STFT | پنجره‌های Rect/Hann/Hamming در STFT مصنوعی و gap نامعلوم؛ analyzer محصول با DFT مستقل مقایسه شده است. | بازه/واحد نمایشی، نه calibration یا benchmark؛ گزینه‌ها و دادهٔ واقعی باقی‌اند. |
+| 3D مستقل | نماهای top/front/side/oblique با pan/zoom و gap حفظ‌شده؛ triad همسو. | فقط دوربین نمایشی، نه frame فیزیکی، ربات یا measurement؛ Windows/DPI و سرعت بازند. |
+
+شرح هر راند و آزمون [`CHART_LAB_SPECTRUM_PROTOCOL_3D_2026-10-31.md`](CHART_LAB_SPECTRUM_PROTOCOL_3D_2026-10-31.md)، کارت واحد [`MANUAL_TESTS.md`](MANUAL_TESTS.md). SciChart، acquisition و پشتیبانی نرم‌افزاری ۱۶ lane محفوظ‌اند؛ سخت‌افزار فعلی فقط Port H دارد و Port D/خطوط بدون اتصال باید خاموش بمانند.
+
+## به‌روزرسانی `R282.372` تا `R282.378` — تاریخی
 
 | حوزه | آنچه اکنون در Lab مصنوعی فراهم است | باقی‌مانده و مرز |
 |---|---|---|
