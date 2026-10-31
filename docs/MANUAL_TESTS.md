@@ -1,6 +1,6 @@
 # ENF OcsFFT — Manual Test Protocol
 
-> **دستور فعال:** کارت زیر فقط مجموعهٔ FFT/STFT، UART و 3D مصنوعی Lab در `R282.360` تا `R282.364` را می‌سنجد. SciChart محفوظ است؛ برد یا تجهیزات اضافه لازم نیست. نتیجهٔ Windows این نسخه هنوز گزارش نشده و تست‌های معوق تکرار نمی‌شوند.
+> **دستور فعال:** کارت زیر فقط مجموعهٔ UART، STFT و 3D مصنوعی Lab در `R282.365` تا `R282.371` را می‌سنجد. SciChart محفوظ است؛ برد یا تجهیزات اضافه لازم نیست. نتیجهٔ Windows این نسخه هنوز گزارش نشده و تست‌های معوق تکرار نمی‌شوند.
 
 **ENF directive (2026-09-20, standing):** every time a manual test is asked
 for, the request comes as a numbered card — exact steps, exact commands, the
@@ -15,7 +15,29 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — FFT/STFT، UART و 3D مصنوعی Chart Lab (`R282.360` تا `R282.364`)
+## Current card — هفت راند UART، STFT و 3D آزمایشی (`R282.365` تا `R282.371`)
+
+۰. برنامه را ببند، تغییرات همین شاخه را دریافت کن و در PowerShell از پوشهٔ اصلی پروژه اجرا کن:
+
+```powershell
+dotnet build OcsFFT_Solution\OcsFFT.sln -c Release
+```
+
+**انتظار:** `Build succeeded`. اگر خطا دیدی متن آن را بفرست و ادامه نده. سپس `OcsFFT_Solution\src\OcsFFT.App\bin\Release\net472\Enf.OcsFFT.App.exe` را اجرا، **ENF Chart Lab** را باز و پنجره را بزرگ کن. **انتظار:** عنوان `R282.371`.
+
+۱. **UART ENC TEST** را بزن. **انتظار:** متن‌های `CMD G1`، `B0 0x45 'E'` و `B1 0xA5` در نوارهای متمایز و وسط بازهٔ قابل‌نمایش دیده شوند و بالا و پایین نوارها خط‌چین باشند. اگر متن جا نشد، کمی زوم کن.
+
+۲. **Protocol TEST** را بزن؛ **Protocol bits: ON** را خاموش کن و دوباره روشن کن، سپس **Protocol bands: ON** و **Protocol markers: ON** را خاموش کن. **انتظار:** هر کنترل فقط نوع خودش را پنهان کند و موج‌های دیجیتال باقی بمانند.
+
+۳. **STFT TEST ↓** و **STFT 256 PAGE** را بزن؛ بعد **STFT T next**. **انتظار:** متن `frames 128–131 of 132` دیده شود. **STFT 1024 PAGE** و بعد **STFT F next** را بزن. **انتظار:** `bins 129–257 of 513`. **STFT 4096 PAGE** و **STFT F next** را بزن. **انتظار:** `bins 129–257 of 2049`.
+
+۴. **Heat palette: COOL** را دو بار بزن. **انتظار:** `WARM` و سپس `ENF LAB` دیده شوند و رنگ نقشه عوض شود. در **Floor dB** مقدار `-105.5` و در **Ceiling dB** مقدار `-15.25` بنویس و **Apply heat range** را بزن. **انتظار:** دکمهٔ محدوده `-105.5..-15.25 dB` را نشان دهد. سپس **STFT page GAP** و **STFT T next** را بزن و روی ستون سمت چپ نقشه کلیک کن. **انتظار:** `UNKNOWN GAP` و در برش پایین `0 finite · 129 UNKNOWN` دیده شود.
+
+۵. پایین صفحه، **3D STFT CALC** را بزن. **انتظار:** شبکه با طیف رنگی و مقیاس dB دیده شود. **3D colors: SPECTRUM** را بزن؛ **انتظار:** `MONO` و رنگ‌های ثابت خطوط. دوباره بزن تا `SPECTRUM` برگردد؛ سپس **3D STFT gap** را بزن. **انتظار:** قسمت خالی و `66 UNKNOWN vertices` دیده شود، بدون خطی که از آن عبور کند.
+
+فقط شمارهٔ مرحله و `OK` یا آنچه متفاوت بود را بگو. این کارت فقط مجموعهٔ جاری است؛ برد، تجهیزات خارجی و تکرار تست‌های معوق لازم نیستند. همهٔ ورودی‌ها مصنوعی‌اند.
+
+## Previous card — FFT/STFT، UART و 3D مصنوعی Chart Lab (`R282.360` تا `R282.364`؛ تاریخی، گزارش کلی موفق)
 
 ۰. برنامه را ببند، تغییرات همین شاخه را دریافت کن و در PowerShell از پوشهٔ اصلی پروژه اجرا کن:
 

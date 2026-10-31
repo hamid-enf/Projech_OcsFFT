@@ -1,4 +1,4 @@
-# Chart Lab — ماتریس قابلیت‌ها، gesture و نمایش، `R282.364`
+# Chart Lab — ماتریس قابلیت‌ها، gesture و نمایش، `R282.371`
 
 ## جایگاه و منبع
 
@@ -6,7 +6,18 @@
 
 منابع خوانده‌شده: `OcsFFT.App/Views/{OscilloscopeWindow,SignalLabWindow,ArbWaveEditorWindow,DigitalScopeWindow,PatternOutWindow,LogicAnalyzerWindow}.xaml{,.cs}`، کنترل‌های `OcsFFT.Charting/Views/{SimpleLineChart,DigitalLaneChart,ZoomToolbar}.xaml{,.cs}` و `OcsFFT.Charting.Native`. `DigitalScopeWindow` همان پنجرهٔ Digital Output با پیش‌نمایش PWM است؛ `PatternOutWindow` خروجی جدول/الگو را نیز پوشش می‌دهد. شمارهٔ خطوط ممکن است در آینده تغییر کند؛ نام کلاس، کنترل و handler معیار جست‌وجو است.
 
-## به‌روزرسانی `R282.360` تا `R282.364` — وضعیت فعلی
+## به‌روزرسانی `R282.365` تا `R282.371` — وضعیت فعلی
+
+| حوزه | آنچه اکنون در Lab مصنوعی فراهم است | باقی‌مانده و مرز |
+|---|---|---|
+| UART و protocol | نوار وسط‌چین و خط‌چین، فیلتر مستقل band/bit/marker کنار فیلتر منبع؛ trace و داده تغییر نمی‌کنند. | فقط metadata صریح؛ gap/seam محافظه‌کارانه، نه بیت حدسی یا capture واقعی. protocolهای بیشتر و هم‌ارزی محصول بازند. |
+| STFT | صفحهٔ دقیق تا ۱۲۸ frame × ۱۲۹ bin از batch سقف‌دار، fixtureهای N=256/1024/4096، پیمایش زمان/فرکانس و حفظ gap نامعلوم. | فقط snapshot مصنوعی؛ مالکیت bin با محصول متفاوت، live، ownership/provenance، گزینه‌ها و عملکرد واقعی بازند. |
+| heatmap و slice | شش پالت نمایشی، بازهٔ dB دستی و همگام‌سازی Y برش. | پالت‌های LAB تقریب‌اند؛ داده، واحد فیزیکی و calibration محصول ادعا نمی‌شوند. |
+| 3D | ramp ارتفاع و راهنمای `norm`/dB روی wireframe مستقل، با رنگ ثابت اختیاری و gap بدون bridge. | مقیاس نمایشی، نه measurement؛ محور فیزیکی، دادهٔ واقعی، Windows/DPI و benchmark بازند. |
+
+آزمون‌های snapshot جاری، کارت و محدودهٔ دقیق در [`CHART_LAB_SPECTRUM_PROTOCOL_3D_2026-10-31.md`](CHART_LAB_SPECTRUM_PROTOCOL_3D_2026-10-31.md) و [`MANUAL_TESTS.md`](MANUAL_TESTS.md) ثبت‌اند. SciChart و acquisition محفوظ‌اند.
+
+## به‌روزرسانی `R282.360` تا `R282.364` — تاریخی
 
 | حوزه | قابلیت Lab با ورودی مصنوعی | مرزها و کار باقی‌مانده |
 |---|---|---|
@@ -16,7 +27,7 @@
 | decoder | `UartDecoder` واقعی روی شبیه‌سازی ۸برابری همان preview، دو lane مجزا، row و bit annotation، marker parity و seam. | دادهٔ capture نیست؛ در seam، warning و سرکوب محافظه‌کارانهٔ guide رخ می‌دهد. سایر protocolها و اتصال واقعی باقی‌اند. |
 | 3D | wireframe مستقل CPU از STFT مصنوعی ۳۳×۴۸، بدون pooling؛ زمان شروع frame-cell و فرکانس مرکز bin در توضیح، dB نرمال‌شده و gap بدون bridge؛ پایین Lab با scroll. | محورهای فیزیکی واقعی روی کنترل، اتصال دادهٔ واقعی، rendering ویندوز و سنجش سرعت هنوز نیستند؛ GPU مجزا شرط قطعی نیست. |
 
-**وضعیت جاری — پنج راند FFT/STFT، encoder/decoder و 3D در Lab، `R282.360` تا `R282.364`، ۲۰۲۶-۱۰-۳۱:** سورس `SpectrumAnalyzer` و `StftAnalyzer` محصول روی ورودی مصنوعی Hann/Rect و chirp به کار می‌رود؛ preview کامپایلر واقعی UART و decoder واقعی فقط روی شبیه‌سازی داخلی با bitهای دارای metadata صریح، خطای عمدی parity و seam مقایسه می‌شوند؛ 3D مستقلِ سقف‌دار همان STFT مصنوعی را نیز نشان می‌دهد. هیچ bit یا گروه گم‌شده از تقسیم span حدس زده نمی‌شود. pure **376/0**، fake-WPF **539/0**، guard **235/235**، integration و type-check metadata ثالث PASS؛ جهش‌های هدفمند پنج راند **67/67** در اجراهای جداگانه و regression انتخابی **75/75** در پنج اجرا؛ ۵۲۳ anchor یکتا صرفاً preflight هستند و اجرای کامل جهش فعلی ادعا نمی‌شود. static جامع روی snapshot پیش از ثبت اسناد **533/533**؛ `R162a` دارای **54/54** fixture و mirror عضو **28/28**. این‌ها build/اجرای Windows/WPF، دادهٔ برد، calibration، measurement، benchmark یا برابری SciChart نیستند. SciChart و acquisition محفوظ‌اند. کارت کوتاه فقط این مجموعه [`MANUAL_TESTS.md`](MANUAL_TESTS.md)، جزئیات و قیود [`CHART_LAB_SPECTRUM_PROTOCOL_3D_2026-10-31.md`](CHART_LAB_SPECTRUM_PROTOCOL_3D_2026-10-31.md)، ماتریس [`CHART_LAB_FEATURE_MATRIX_2026-10-31.md`](CHART_LAB_FEATURE_MATRIX_2026-10-31.md). اتصال دادهٔ واقعی با مالکیت/provenance و کیفیت gap، گزینه‌های FFT/STFT و protocolهای بیشتر، Editor/Scope/measurement/MSO، Windows/DPI و benchmark باقی‌اند. برای ادامهٔ مسیر آزمایشی، حدود **۶ تا ۱۲ راند دیگر** برآورد مشروط است، نه تضمین هم‌ارزی یا تعداد کل پروژه.
+**وضعیت پیشین — پنج راند FFT/STFT، encoder/decoder و 3D در Lab، `R282.360` تا `R282.364`، ۲۰۲۶-۱۰-۳۱:** سورس `SpectrumAnalyzer` و `StftAnalyzer` محصول روی ورودی مصنوعی Hann/Rect و chirp به کار می‌رود؛ preview کامپایلر واقعی UART و decoder واقعی فقط روی شبیه‌سازی داخلی با bitهای دارای metadata صریح، خطای عمدی parity و seam مقایسه می‌شوند؛ 3D مستقلِ سقف‌دار همان STFT مصنوعی را نیز نشان می‌دهد. هیچ bit یا گروه گم‌شده از تقسیم span حدس زده نمی‌شود. pure **376/0**، fake-WPF **539/0**، guard **235/235**، integration و type-check metadata ثالث PASS؛ جهش‌های هدفمند پنج راند **67/67** در اجراهای جداگانه و regression انتخابی **75/75** در پنج اجرا؛ ۵۲۳ anchor یکتا صرفاً preflight هستند و اجرای کامل جهش فعلی ادعا نمی‌شود. static جامع روی snapshot پیش از ثبت اسناد **533/533**؛ `R162a` دارای **54/54** fixture و mirror عضو **28/28**. این‌ها build/اجرای Windows/WPF، دادهٔ برد، calibration، measurement، benchmark یا برابری SciChart نیستند. SciChart و acquisition محفوظ‌اند. کارت کوتاه فقط این مجموعه [`MANUAL_TESTS.md`](MANUAL_TESTS.md)، جزئیات و قیود [`CHART_LAB_SPECTRUM_PROTOCOL_3D_2026-10-31.md`](CHART_LAB_SPECTRUM_PROTOCOL_3D_2026-10-31.md)، ماتریس [`CHART_LAB_FEATURE_MATRIX_2026-10-31.md`](CHART_LAB_FEATURE_MATRIX_2026-10-31.md). اتصال دادهٔ واقعی با مالکیت/provenance و کیفیت gap، گزینه‌های FFT/STFT و protocolهای بیشتر، Editor/Scope/measurement/MSO، Windows/DPI و benchmark باقی‌اند. برای ادامهٔ مسیر آزمایشی، حدود **۶ تا ۱۲ راند دیگر** برآورد مشروط است، نه تضمین هم‌ارزی یا تعداد کل پروژه.
 
 ## به‌روزرسانی `R282.352` تا `R282.359` — تاریخی
 

@@ -259,8 +259,62 @@ PYTHON
 
 ## پنج راند FFT/STFT و UART تا mesh — `R282.360` تا `R282.364`
 
-منابع `ChartLabAnalysis.cs` و `ChartLabProtocol.cs` از Core واقعی FFT/STFT و `ProtocolEncoderEngine`/`UartDecoder` فقط روی fixture مصنوعی استفاده می‌کنند؛ فایل‌های جدید probe باید در `run_linux.py`, `mutation_probe.py`, پروژهٔ pure و fake-WPF و type-check metadata مطابق فهرست هر runner ثبت شوند. فرمان‌های Linux ابتدای سند همچنان معتبرند؛ برای هر گروه به `mutation_probe.py` فیلتر `--contains 'fft 360'`, `stft 361`, `uart 362`, `uart 363`, `mesh 364` بده و exit و assertion نام‌دار را ببین. بدون فیلتر **523** جهش فعلی را اجرا می‌کند؛ preflight یکتایی به‌تنهایی اجرای آن‌ها نیست. سه گروه جهش انتخابی قدیمی و FFT/STFT فعلی با مجموع **75/75** جداگانه پاس شدند و هدفمند پنج راند در مجموع **67/67**. pure **376/0**، fake-WPF **539/0** و guard **235/235**، integration و metadata ثالث PASS. metadata ثالث صرفاً type-check است و اجرای Windows/WPF نیست.
+منابع `ChartLabAnalysis.cs` و `ChartLabProtocol.cs` از Core واقعی FFT/STFT و `ProtocolEncoderEngine`/`UartDecoder` فقط روی fixture مصنوعی استفاده می‌کنند؛ فایل‌های جدید probe باید در `run_linux.py`, `mutation_probe.py`, پروژهٔ pure و fake-WPF و type-check metadata مطابق فهرست هر runner ثبت شوند. فرمان‌های Linux ابتدای سند همچنان معتبرند؛ برای هر گروه به `mutation_probe.py` فیلتر `--contains 'fft 360'`, `stft 361`, `uart 362`, `uart 363`, `mesh 364` بده و exit و assertion نام‌دار را ببین. در snapshot آن زمان، بدون فیلتر همهٔ **523** جهش همان زمان اجرا می‌شدند؛ preflight یکتایی به‌تنهایی اجرای آن‌ها نیست. سه گروه جهش انتخابی قدیمی و FFT/STFT فعلی با مجموع **75/75** جداگانه پاس شدند و هدفمند پنج راند در مجموع **67/67**. pure **376/0**، fake-WPF **539/0** و guard **235/235**، integration و metadata ثالث PASS. metadata ثالث صرفاً type-check است و اجرای Windows/WPF نیست.
 
-برای بازآزمودن R162a، `python3 tools/test_r162a_math_receiver.py` باید **54/54** شود. lexer interpolation و owner در partial را تا محدودهٔ تست‌شده می‌شناسد، اما binder کامل و raw string C# 11 نیست. برای mirror عضو، `python3 tools/mirrors/mirror_r167_member_exists.py` باید **28/28** باشد؛ مدل قدیمی عضو هنوز declarationهای initializer چندمتغیره را کامل نمی‌خواند، برای همین ثابت‌های `NativeHeatmap.MaxColumns/MaxRows` با همان مقدار جدا شده‌اند و دو مورد guard جدا دارند. در اجرای static بی‌dependencyها چهار شکست dependency و در اجرای بعد سه شکست این mirror دیده شد؛ هیچ‌کدام پاس نیستند.
+برای بازآزمودن R162a، `python3 tools/test_r162a_math_receiver.py` باید **54/54** شود. lexer interpolation و owner در partial را تا محدودهٔ تست‌شده می‌شناسد، اما binder کامل و raw string C# 11 نیست. برای mirror عضو، `python3 tools/mirrors/mirror_r167_member_exists.py` در آن snapshot **28/28** بود (شمارش جاری پایین)؛ مدل قدیمی عضو هنوز declarationهای initializer چندمتغیره را کامل نمی‌خواند، برای همین ثابت‌های `NativeHeatmap.MaxColumns/MaxRows` با همان مقدار جدا شده‌اند و دو مورد guard جدا دارند. در اجرای static بی‌dependencyها چهار شکست dependency و در اجرای بعد سه شکست این mirror دیده شد؛ هیچ‌کدام پاس نیستند.
 
 static جامع روی snapshot پیش از ثبت اسناد با تنظیم `PYTHONPATH="$HOME/.cache/ocsfft-pydeps" OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1`، Python/NumPy/SciPy **3.11.2/1.24.4/1.10.1** و exit صفر **533/533** بود. قبل و بعد، manifest **2402** مسیر یکسان با SHA-256 `e4077833eb75076169f81221acc1a0f15761ab16a2db793689bc534d40b1c564` و log SHA-256 `b2fc32f24e542a220e3580656e5f7d7388d8cdc90119d26129dd4232901a4bad` ثبت شد. شواهد scratch موقت‌اند. Windows/DPI/برد، اتصال واقعی و benchmark همچنان بازند؛ هیچ چارت SciChart حذف یا جایگزین نشده است.
+
+## هفت راند خوانایی UART، STFT صفحه‌ای و 3D — `R282.365` تا `R282.371`
+
+نسخهٔ سورس پیش از ثبت اسناد `e443ab7` (`R282.371`/`0.1.371`) بود. `verify_checkout.py` با exit صفر و verdict CURRENT؛ pure **390/0**، fake-WPF **588/0**، guard **255/255**، integration PASS و type-check سه assembly ‏WPF با metadata ثالث و چهار target غیر-WPF پاس بودند. metadata ثالث همان منبع **تأییدنشدهٔ مستقل** بخش نصب است؛ کامپایل جزئی metadata، build/MSBuild یا اجرای Windows نیست. fixtureها مصنوعی‌اند؛ دادهٔ برد، acquisition، measurement، calibration، performance و parity محصول اثبات نشده‌اند.
+
+راندهای `.365`–`.370` به‌ترتیب نوارهای protocol، رنگ 3D، کپی bounded صفحهٔ STFT، پیمایش fixture، پالت/محدوده و فیلتر detail را اضافه کردند. `.371` پس از بازآزمایی ناموفق محافظ‌ها، بدون تغییر قواعد ورودی، پارس عددی را مستقیم کرد و سه getter صرفاً تستی scale را حذف کرد؛ fake-WPF اکنون حفظ هندسه، رنگ و label پس از رد ورودی را بر اساس فرمان‌های رسم می‌سنجد. سه fixture دربارهٔ اعشار culture جاری/invariant و رشتهٔ نامعتبر و شش mutant آن افزوده شدند. جزئیات مدل، gap، سقف‌ها و کارت در [`CHART_LAB_SPECTRUM_PROTOCOL_3D_2026-10-31.md`](CHART_LAB_SPECTRUM_PROTOCOL_3D_2026-10-31.md) و [`MANUAL_TESTS.md`](MANUAL_TESTS.md) هستند.
+
+بررسی R167 ابتدا روی درخت `.370` برابر **26/28** شد، چون enum ترکیبی را از روی اسم RHS می‌خواند. مدل `tools/cs_member_model.py` فقط lhs initializer را به‌عنوان عضو ثبت می‌کند؛ دو fixture مثبت/منفی در mirror افزوده شدند و **30/30** شد؛ محدودیت declaration چندمتغیره و semantic binding کامل همچنان پابرجاست. wrapperهای R167 و guard Lab در `tools/static_checks.py` با شمارش جدید **30/30** و **255/255** هماهنگ شده‌اند. static اولیه روی `6c7323d` پس از **201 PASS / 2 FAIL** عمداً ناتمام متوقف شد: R271a پارامتر `out` را با local همنامِ متد دیگر خلط می‌کرد و R282w سه getter تستی را گزارش کرده بود. پس از تغییر، R271a جداگانه PASS و mirror R282w **7/7** شد. این اجرای ناقص پاس نیست؛ اجرای جامع نهایی پایین آمده است.
+
+با متغیرهای `R`, `D`, `C`, `RT` و environment بخش نصب Linux همین playbook، بازآزمایی دقیق mutationهای جاری (نه همهٔ mutationها) به این صورت است:
+
+```bash
+for ROUND in 365 366 367 368 369 370 371; do
+  python3 -u tools/NativeChartProbe/mutation_probe.py --dotnet "$D" --csc "$C" \
+    --runtime-dir "$RT" --out "$R/mutation-probe" --contains " $ROUND "
+done
+for NAME in 'uart 363 decoder seam dropped' 'mesh 364 gap becomes floor' \
+  'stft 361 time grid unchecked' 'slice 358 unknown painted as bars' \
+  'heatmap 355 palette fixed' 'protocol 356 category filter ignored'; do
+  python3 -u tools/NativeChartProbe/mutation_probe.py --dotnet "$D" --csc "$C" \
+    --runtime-dir "$RT" --out "$R/mutation-probe" --contains "$NAME"
+done
+python3 tools/mirrors/mirror_r167_member_exists.py  # 30/30
+python3 tools/test_r162a_math_receiver.py            # 54/54
+python3 tools/NativeChartProbe/test_integration_guards.py # 255/255
+```
+
+در snapshot بالا، هفت گروه **65/65** و شش regression قدیمی **6/6** در ۱۳ اجرای مجزا با کامپایل و assertion نام‌دار گرفتار شدند. همهٔ **588** anchor یکتا فقط preflight شدند؛ این، اجرای همهٔ ۵۸۸ جهش نیست. fingerprint **2402** فایل tracked در آغاز و پایان هر دو اجرای regression و static ثابت `e1a513ba560d91df8fc0bbba94e8d2f499c063ed7af66436097e98526d451afb` بود. فقط پس از اتمام آزمون‌ها اسنادِ تحویل تغییر کردند. `git status --porcelain` قبل و بعد خالی بود. لاگ‌های scratch ممکن است در سشن بعد نباشند؛ SHA256 لاگ regression `c2f90d301a38063dba309cf05538f8dbc005208df457f6b04cd547ab3f9cacab` و لاگ static `0ac08c0953bce0a3db23a050b6466e3078e312f23b07e078cf354f7fc15dc6cb`، نتیجهٔ static `533/533` با exit صفر است.
+
+برای بازسازی fingerprint، روی checkout پاک (`git status --porcelain` خالی) از root اجرا کن؛ این روش فقط trackedها را می‌شمارد و mode اجرایی/لینک را نیز وارد hash می‌کند:
+
+```bash
+python3 - <<'PYTHON'
+import hashlib, os, stat, subprocess
+from pathlib import Path
+root = Path.cwd().resolve()
+paths = subprocess.check_output(['git', 'ls-files', '-z'], cwd=root).split(b'\0')
+h = hashlib.sha256(); count = 0
+for path in sorted(p for p in paths if p):
+    full = os.path.join(os.fsencode(root), path)
+    st = os.lstat(full)
+    if stat.S_ISLNK(st.st_mode):
+        kind = b'link'; content = os.readlink(full)
+    elif stat.S_ISREG(st.st_mode):
+        kind = b'exec' if st.st_mode & 0o111 else b'file'
+        with open(full, 'rb') as f: content = f.read()
+    else:
+        raise RuntimeError('unexpected tracked file type: ' + os.fsdecode(path))
+    h.update(path + b'\0' + kind + b'\0' + str(len(content)).encode() + b'\0'
+             + hashlib.sha256(content).digest())
+    count += 1
+print('TRACKED TREE: %d files SHA256 %s' % (count, h.hexdigest()))
+PYTHON
+```
