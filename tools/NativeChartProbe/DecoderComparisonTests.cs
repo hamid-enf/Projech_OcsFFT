@@ -1,5 +1,6 @@
 // Product UART decoder runs on a known oversampled synthetic preview.
 using System;
+using System.Collections.Generic;
 using Enf.OcsFFT.App.Views;
 using Enf.OcsFFT.Charting.Native;
 using Enf.OcsFFT.Core.Signals;
@@ -47,7 +48,7 @@ internal static partial class Program
         for (int i = 0; i < result.Annotations.Count; i++)
         {
             DecoderAnnotation a = result.Annotations[i]; NativeProtocolGuide g = view.Guides.At(offset + i);
-            if (g.Source != NativeProtocolSource.Decoder || g.Shape != NativeProtocolShape.Cycle || g.Lane != 1
+            if (g.Source != NativeProtocolSource.Decoder || g.Shape != NativeProtocolShape.Frame || g.Lane != 1
                 || g.Start != a.StartSeconds || g.End != a.EndSeconds || g.Label != a.Label || g.GroupId != 0
                 || g.LaneProvenance != NativeProtocolLaneProvenance.SourceRole) annotations = false;
         }
@@ -61,6 +62,21 @@ internal static partial class Program
         }
         Check(annotations && result.Annotations.Count == 2 && result.BitAnnotations.Count == 22,
             "decoder annotations retain their own boundaries, labels, track and unassigned group");
+        int frame0, frame1;
+        Check(view.Guides.KnownFrameCount(2, 1 << 1) == 2
+            && view.Guides.TryFrameIndex(2, 1 << 1, 0, out frame0)
+            && view.Guides.TryFrameIndex(2, 1 << 1, 1, out frame1)
+            && view.Guides.At(frame0).Label == result.Annotations[0].Label
+            && view.Guides.At(frame1).Label == result.Annotations[1].Label
+            && view.Guides.At(frame0).Start == result.Annotations[0].StartSeconds
+            && view.Guides.At(frame0).End == result.Annotations[0].EndSeconds
+            && view.Guides.At(frame0).GroupId == 0 && view.Guides.At(frame1).GroupId == 0,
+            "UART decoder frame navigation exposes only exact word annotation spans and never invents groups");
+        var invalid = new List<NativeProtocolGuide>();
+        Check(Throws(delegate { ChartLabProtocol.AddDecoderGuide(invalid, null, NativeProtocolShape.Frame, 0); })
+            && Throws(delegate { ChartLabProtocol.AddDecoderGuide(invalid, new DecoderAnnotation(0, 1, 1, "bad", 0), NativeProtocolShape.Frame, 0); })
+            && Throws(delegate { ChartLabProtocol.AddDecoderGuide(invalid, new DecoderAnnotation(0, 1, 0, "bad", 1), NativeProtocolShape.Frame, 0); })
+            && invalid.Count == 0, "UART decoder word bands reject missing, wrong-lane or wrong-track annotations atomically");
         double original = trace.YAt(0); string label = view.Guides.At(25).Label;
         cap.Words[0] ^= 1u; result.Annotations.Clear();
         Check(trace.YAt(0) == original && view.Guides.At(25).Label == label,
@@ -74,6 +90,12 @@ internal static partial class Program
             && marker.Label == "PARITY ERR" && marker.Start == error.Result.Rows[0].StartSeconds && marker.End == marker.Start
             && error.Result.Rows[0].Lane == -1 && marker.LaneProvenance == NativeProtocolLaneProvenance.DisplayConvention,
             "parity marker is derived at the error row's actual start, not an inferred bit boundary");
+        int badFrame;
+        Check(error.Snapshot.Guides.KnownFrameCount(2, 1 << 1) == 2
+            && error.Snapshot.Guides.TryFrameIndex(2, 1 << 1, 0, out badFrame)
+            && error.Snapshot.Guides.At(badFrame).Label == error.Result.Annotations[0].Label
+            && error.DecoderSummary.Contains("parity error") && marker.Label == "PARITY ERR",
+            "word annotation and parity-error row/marker remain distinct without a fabricated validity verdict");
         CompiledProtocolPlan plan = ChartLabProtocol.UartFixture(true); ProtocolBitCell parity = plan.BitCells.Find(b => b.Tag == "P");
         var changed = error.Snapshot.Document.SeriesAt(1).Trace;
         Check(changed.YAt(parity.StartTick * 8) != error.Snapshot.Document.SeriesAt(0).Trace.YAt(parity.StartTick)
@@ -96,6 +118,8 @@ internal static partial class Program
             && gap.DecoderSummary.Contains("No decoded rows.") && gap.DecoderSummary.Contains("discontinuities")
             && rx.BreakBefore(seam) && !rx.BreakBefore(seam - 1),
             "seam reaches both decoder and RX trace; missing rows and product warning remain visible");
+        Check(gap.Snapshot.Guides.KnownFrameCount(2, 1 << 1) == 0,
+            "UART seam produces no guessed decoder frame when decoder supplies no word annotations");
         var crossing = new NativeProtocolGuides(gap.Snapshot.Document, new[] {
             new NativeProtocolGuide(NativeProtocolSource.Decoder, NativeProtocolShape.Bit, 1, rx.XAt(seam - 1), rx.XAt(seam + 1), "cross"),
             new NativeProtocolGuide(NativeProtocolSource.Decoder, NativeProtocolShape.Marker, 1, rx.XAt(seam), rx.XAt(seam), "seam"),

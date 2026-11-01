@@ -958,7 +958,7 @@ namespace Enf.OcsFFT.App.Views
             _sampleCount = snapshot.Document.SeriesAt(0).Trace.Count + snapshot.Document.SeriesAt(1).Trace.Count;
             SetLegend("● ENC preview", Solid(0xEC, 0xB0, 0x5D), "● RX sim", Solid(0x7C, 0xC9, 0xED),
                 "Decoder rows/warnings: " + comparison.DecoderSummary
-                + " Marker at a parity-error row start is derived from the decoder row; no bit group inferred. Encoder command/cycle lane is a display convention (TX); an unassigned row marker is placed on RX sim by convention.");
+                + " Decoder word bands copy explicit annotation spans; row errors remain separate. Marker at a parity-error row start is derived from the decoder row; no bit group inferred. Encoder command/cycle lane is a display convention (TX); an unassigned row marker is placed on RX sim by convention.");
             ConfigureGroups(false, false);
             _chart.SetDocument(snapshot.Document);
             _chart.SetProtocolGuides(snapshot.Guides);

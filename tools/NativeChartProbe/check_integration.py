@@ -207,6 +207,10 @@ def check(overlay=None, bom_overlay=None):
          and 'result.FrameStartSeconds[result.FrameCount - 1], result.SampleRateHz / 2.0' in analysis
          and 'heights[row, col] = 2.0 * (clipped - floorDb) / (ceilingDb - floorDb) - 1.0;' in analysis,
          '3D STFT mapping must retain gaps, physical extents and normalized clipping')
+    want('AddDecoderGuide(guides, a, NativeProtocolShape.Frame, 0);' in adapter
+         and 'a.Lane != 0 || a.Track != expectedTrack' in adapter
+         and 'Decoder word bands copy explicit annotation spans; row errors remain separate.' in lab,
+         'UART word frames must use supplied source annotations and preserve row verdicts')
     want('decode.Click += delegate { LoadUartComparison(false, false); };' in lab
          and 'decodeError.Click += delegate { LoadUartComparison(true, false); };' in lab
          and 'decodeGap.Click += delegate { LoadUartComparison(false, true); };' in lab

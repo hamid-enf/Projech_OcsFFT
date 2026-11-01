@@ -154,4 +154,44 @@ internal static partial class Program
             && markerState.Text.Contains("supplied events"),
             "replacing guide metadata on the same digital document clears stale marker identity");
     }
+    private static void DecoderWordFrameUiTests()
+    {
+        var lab = new NativeChartLabWindow(); var all = new List<UIElement>(); Collect((UIElement)lab.Content, all);
+        var chart = all.Find(e => e is NativeChartSurface) as NativeChartSurface;
+        var clean = FindButton(all, "UART DEC TEST"); var error = FindButton(all, "UART DEC parity ERR");
+        var gap = FindButton(all, "UART DEC gap TEST"); var filter = FindButton(all, "Protocol: unavailable");
+        var first = FindButton(all, "Frame first"); var next = FindButton(all, "Frame next");
+        var marker = FindButton(all, "Marker first");
+        Check(chart != null && clean != null && error != null && gap != null && filter != null
+            && first != null && next != null && marker != null, "decoder word-frame controls are reachable");
+        if (chart == null || clean == null || error == null || gap == null || filter == null || first == null || next == null || marker == null) return;
+        chart.FakeResize(1200, 800); clean.FakeClick(); filter.FakeClick(); filter.FakeClick();
+        Check(chart.ProtocolMask == 2 && chart.ProtocolFrameCount == 2 && first.IsEnabled
+            && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)
+                && ((TextBlock)e).Text.Contains("Decoder word bands copy explicit annotation spans")
+                && ((TextBlock)e).Text.Contains("row errors remain separate")),
+            "decoder-only view exposes exactly two word spans and discloses separate row verdicts");
+        first.FakeClick(); var frame = chart.ProtocolFrameFocus; var ctx = Render(chart);
+        Check(frame != null && frame.Source == NativeProtocolSource.Decoder && frame.Lane == 1
+            && frame.Label == "0x45 'E'" && frame.GroupId == 0 && frame.LaneProvenance == NativeProtocolLaneProvenance.SourceRole
+            && chart.ProtocolFramePosition == 0 && ProtocolLines(ctx, 0x9A, 0xE5).Count == 4
+            && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)
+                && ((TextBlock)e).Text.Contains("Frame: 1/2") && ((TextBlock)e).Text.Contains("group unspecified")),
+            "first UART word frame highlights exact decoder-provided span with explicit unassigned group");
+        next.FakeClick(); frame = chart.ProtocolFrameFocus;
+        Check(frame != null && frame.Label == "0xA5" && chart.ProtocolFramePosition == 1 && !next.IsEnabled,
+            "next UART decoder frame reaches the second word without wrapping");
+        error.FakeClick(); filter.FakeClick(); filter.FakeClick(); first.FakeClick(); marker.FakeClick();
+        Check(chart.ProtocolFrameCount == 2 && chart.ProtocolFrameFocus != null && chart.ProtocolFrameFocus.Label == "0x45 'E'"
+            && chart.ProtocolMarkerFocus != null && chart.ProtocolMarkerFocus.Label == "PARITY ERR"
+            && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)
+                && ((TextBlock)e).Text.Contains("parity error")),
+            "parity error row, derived marker and selected word span remain independently visible");
+        gap.FakeClick(); filter.FakeClick(); filter.FakeClick();
+        Check(chart.ProtocolMask == 2 && chart.ProtocolFrameCount == 0 && chart.ProtocolFrameFocus == null && !first.IsEnabled
+            && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)
+                && ((TextBlock)e).Text.Contains("discontinuities")),
+            "seam snapshot has no fabricated decoder frame and retains the decoder warning");
+    }
+
 }

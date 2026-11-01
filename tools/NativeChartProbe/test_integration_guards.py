@@ -14,6 +14,9 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (APP + 'Views/ChartLabProtocol.cs', 'AddDecoderGuide(guides, a, NativeProtocolShape.Frame, 0);', 'AddDecoderGuide(guides, a, NativeProtocolShape.Cycle, 0);', 'UART word frames must use supplied'),
+    (APP + 'Views/ChartLabProtocol.cs', 'a.Lane != 0 || a.Track != expectedTrack', 'a.Track != expectedTrack', 'UART word frames must use supplied'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'Decoder word bands copy explicit annotation spans; row errors remain separate.', 'Decoder frames are verified.', 'UART word frames must use supplied'),
     (NATIVE + 'NativeMesh3D.cs', 'if (second <= closest + 1.0) return NativeMeshHit.Ambiguous;', 'if (second <= closest) return NativeMeshHit.Ambiguous;', '3D vertex picking must preserve finite'),
     (NATIVE + 'NativeMesh3D.cs', 'px < left || px > right || py < top || py > bottom', 'px < left', '3D vertex picking must preserve finite'),
     (NATIVE + 'NativeMeshSurface.cs', '_selectedRow = vertex.Row; _selectedColumn = vertex.Column;', '_selectedRow = vertex.Column; _selectedColumn = vertex.Row;', '3D vertex picking must preserve finite'),

@@ -425,6 +425,7 @@ internal static partial class Program
         StftHopUiTests();
         EncoderPreviewUiTests();
         DecoderComparisonUiTests();
+        DecoderWordFrameUiTests();
         ComputedStftMeshUiTests();
         MeshUiTests();
         MeshAxesUiTests();

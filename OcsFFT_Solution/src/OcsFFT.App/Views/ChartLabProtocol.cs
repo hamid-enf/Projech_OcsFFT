@@ -147,8 +147,10 @@ namespace Enf.OcsFFT.App.Views
         /// <summary>Compare a product UART plan with the real decoder over
         /// an eight-times oversampled simulation of that preview. Optional
         /// parity corruption and a seam are deliberate test fixtures, not
-        /// hardware data. Decoder coordinates and labels are copied verbatim;
-        /// the parity-error marker is derived from its row at that row's start.</summary>
+        /// hardware data. Decoder word annotations become selectable frame bands
+        /// with their own exact source lane, endpoints and label. No group or
+        /// bit/frame relationship is inferred. Parity/framing verdicts remain
+        /// in decoder rows; the parity marker is derived at a row's start.</summary>
         public static LabUartComparison UartComparison(bool corruptParity, bool insertSeam)
         {
             CompiledProtocolPlan plan = UartFixture(true);
@@ -190,7 +192,7 @@ namespace Enf.OcsFFT.App.Views
             var guides = new List<NativeProtocolGuide>();
             for (int i = 0; i < encoder.Guides.Count; i++) guides.Add(encoder.Guides.At(i));
             foreach (DecoderAnnotation a in decoded.Annotations)
-                AddDecoderGuide(guides, a, NativeProtocolShape.Cycle, 0);
+                AddDecoderGuide(guides, a, NativeProtocolShape.Frame, 0);
             foreach (DecoderAnnotation a in decoded.BitAnnotations)
                 AddDecoderGuide(guides, a, NativeProtocolShape.Bit, 1);
             var summaries = new List<string>();
@@ -286,7 +288,7 @@ namespace Enf.OcsFFT.App.Views
                 a.StartSeconds, a.EndSeconds, a.Label, 0, NativeProtocolLaneProvenance.SourceRole));
         }
 
-        private static void AddDecoderGuide(List<NativeProtocolGuide> guides, DecoderAnnotation a,
+        internal static void AddDecoderGuide(List<NativeProtocolGuide> guides, DecoderAnnotation a,
             NativeProtocolShape shape, int expectedTrack)
         {
             if (a == null || a.Lane != 0 || a.Track != expectedTrack)
