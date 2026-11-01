@@ -417,3 +417,40 @@ mirror عضو **30/30**، `R162a` **54/54** و `R282w` **7/7**؛ static جامع
 پس از اصلاح، اجرای سری `--contains` برای `center 405`, `focus 404`, `mesh 405`, `group 403`, `398` به‌ترتیب **1/1، 13/13، 12/12، 11/11، 12/12** یعنی **49/49** جهش قابل‌کامپایل و گرفتار شد؛ اولی تازه است و بقیه regressionند. cardinal/card اصلی در یک پنجرهٔ fake-WPF دوباره **15/15**، و هفت چک منتخب static شامل BOM، HTML tag، control chars، hollow source، double BOM، native contract و native guards هم **7/7** شدند. بازسازی با runner و فیلترهای بالای سند و انتخاب تابع‌های `check_bom`, `check_build_tag_html_safe`, `check_no_control_chars_in_sources`, `check_no_hollow_sources`, `check_r282at_b35_double_bom_fixed`, `check_native_chart_lab_contract`, `check_native_chart_lab_guards` از `tools/static_checks.py:CHECKS` ممکن است. scratch موقت `~/sessionwork/chart401/center-followup/` است.
 
 fingerprint محتوای trackedها قبل/بعد از بازآزمون پس از اصلاح `e86ef55737435e9db20d2d162ddc39ec1be8949ff2381a85882c3e392c8208e6`، شامل اسناد `e99cf7c` پیش از این یادداشت؛ mode تحت پوشش hash نیست. **533/533 جامع در این بخش اجرا نشده**؛ آن نتیجه مربوط به `d5574ae` در بخش قبلی است. Windows/WPF/DPI واقعی، برد، measurement و benchmark همچنان بازند.
+
+
+## شش راند پاسخ فیلتر، FFT/STFT و ربات آفلاین — `R282.406` تا `R282.411`
+
+روی کد `9cdb98a` و پس از همگام‌سازی ابزار و تست کارت، pure **596/0**، fake-WPF **936/0**، integration و guard **473/473** و WPF metadata type-check ثالث PASS؛ ۳۵ جهش مربوط به شش راند در شش اجرای جدا **35/35** و هفت جهش قدیمی با anchor اصلاح‌شده **7/7** کامپایل و با assertion نام‌دار رد شدند. ممیزی anchor همهٔ ۹۸۷ مورد **987/987** فقط preflight بود، نه اجرای کل mutation suite. wrapper جامع `static_checks.py` شمار guard را صریح پین می‌کند؛ هنگام افزودن guard آن را هم به‌روز کن. در پایان `.410` ابتدا متن راهنما تغییر کرد و guard روی anchor قدیمی شکست خورد؛ پس از اصلاح، مجموعهٔ محدود همان راند دوباره اجرا شد. اینها Windows، DPI، measurement، benchmark یا سخت‌افزار نیستند.
+
+برای بازتولید، ابزار Linux و WPF metadata را با توضیح بالای همین سند فراهم کن؛ مراجع WPF ثالث اصالت مستقل تأییدشده ندارند. با `D`, `C`, `RT`, `O` همان فرمان‌های بخش Linux، pure و `--wpf-stubs` را اجرا کن، سپس `check_integration.py`, `test_integration_guards.py`, `compile_wpf.py` و فیلترهای زیر را به‌صورت سری اجرا کن:
+
+```bash
+for filter in 'filter 406' 'pages 407' 'ownership 408' 'robot 409' 'robot 410' 'integrity 411' \
+  'fft 360 invalid count accepted' 'bars 354 setting survives fixture change' \
+  'mesh 353 scroll jump disconnected' 'frequency 352 spectrum domain never set' \
+  'frequency 352 spectrum domain survives fixture switch' 'editor 348 default draw enabled' \
+  'editor 347 callback sees partial table'; do
+  python3 tools/NativeChartProbe/mutation_probe.py --dotnet "$D" --csc "$C" --runtime-dir "$RT" --out "$O/mutations" --contains "$filter"
+done
+```
+
+کارت اختیاری [`MANUAL_TESTS.md`](MANUAL_TESTS.md) به نتیجهٔ واقعی Windows وابسته است. نمای ربات هیچ telemetry، فرمان، ربات صنعتی کالیبره یا سیستم safety نیست؛ دادهٔ Lab منبع acquisition یا measurement نیست.
+
+در پایان، چهار هدف غیر-WPF فقط type-check و mirrorها **30/30، 54/54، 7/7** بودند؛ `verify_checkout` صرفاً CURRENT بودن markerها را گزارش می‌کند. هشت محافظ هدفمند و ۳۴ تابع وابسته به کارت/دفتر جلسه به‌صورت جداگانه PASS شدند؛ اینها جای **اجرای کامل static** را نمی‌گیرند. اجرای جامع نخست با هشدار سه accessor متوقف شد، `mirror_r282v` پس از اصلاح **6/6** شد و اجرای کامل پس از آن در این نوبت ادعا نشده است. تابع‌های وابسته به اسناد را با فهرست خود runner بازسازی کن:
+
+```bash
+python3 - <<'PYTHON'
+import inspect, runpy
+checks = runpy.run_path('tools/static_checks.py')['CHECKS']
+selected = [(name, fn) for name, fn in checks
+            if 'MANUAL_TESTS.md' in inspect.getsource(fn)
+            or 'SESSION_LOG.md' in inspect.getsource(fn)]
+failures = [(name, problems) for name, fn in selected if (problems := fn())]
+print('doc checks:', len(selected) - len(failures), '/', len(selected))
+for failure in failures: print('FAIL', failure)
+raise SystemExit(bool(failures))
+PYTHON
+```
+
+این قطعه به Python 3.8+ نیاز دارد و تابع‌های دیگری را که غیرمستقیم به اسناد وابسته‌اند لزوماً پیدا نمی‌کند؛ برای پوشش کامل خود `tools/static_checks.py` را اجرا و خروج و شمار آن را ببین. کارت ساختگی `ManualCard411UiTests.cs` ترتیب fixtureها را می‌سنجد، اما Windows/WPF واقعی را تأیید نمی‌کند.

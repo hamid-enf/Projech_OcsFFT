@@ -426,6 +426,7 @@ internal static partial class Program
         StftOwnershipUiTests();
         RobotUiTests();
         RobotGestureUiTests();
+        ManualCard411UiTests();
         KaiserSpectrumUiTests();
         ComputedStftUiTests();
         StftHopUiTests();

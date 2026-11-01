@@ -1,6 +1,6 @@
 # ENF OcsFFT — Manual Test Protocol
 
-> **دستور فعال:** کارت زیر فقط پنج راند decoder، group، تمرکز FFT/STFT و پیمایش 3D مصنوعی Lab در `R282.401` تا `R282.405` را می‌سنجد. SciChart محفوظ است؛ برد یا تجهیزات اضافه لازم نیست. نتیجهٔ Windows این نسخه و کارت قبلی گزارش نشده و تست‌های معوق تکرار نمی‌شوند.
+> **کارت جاری اختیاری:** فقط شش راند `R282.406` تا `R282.411` و دادهٔ مصنوعی Lab را می‌سنجد. SciChart محفوظ است؛ برد، ربات یا تجهیزات اضافه لازم نیست. کارت قبلی زیرِ این کارت فقط سابقهٔ معوق است؛ نتیجهٔ Windows گزارش نشده و انجام آن اکنون تحمیل نمی‌شود.
 
 **ENF directive (2026-09-20, standing):** every time a manual test is asked
 for, the request comes as a numbered card — exact steps, exact commands, the
@@ -15,7 +15,27 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — پنج راند decoder، group، FFT/STFT و 3D مصنوعی (`R282.401` تا `R282.405`)
+## Current card — اختیاری، شش راند 2D و ربات مصنوعی (`R282.406` تا `R282.411`)
+
+۰. هر وقت فرصت داشتی برنامه را ببند، تغییرات همین شاخه را دریافت کن و از ریشهٔ پروژه در PowerShell اجرا کن:
+
+```powershell
+dotnet build OcsFFT_Solution\OcsFFT.sln -c Release
+```
+
+**انتظار:** `Build succeeded`. اگر خطا دیدی متن آن را بفرست و ادامه نده. سپس `OcsFFT_Solution\src\OcsFFT.App\bin\Release\net472\Enf.OcsFFT.App.exe` و **ENF Chart Lab** را باز و پنجره را بزرگ کن؛ **انتظار:** عنوان `R282.411`.
+
+۱. **Filter response TEST** را بزن؛ **انتظار:** محور Hz و dB، توضیح `synthetic` و `not board data`، شمار `−∞ 1` و `unknown 0` و یک فلش رو به پایین در DC. دکمه‌های انتخاب bin طیف غیرفعال‌اند.
+
+۲. **FFT 16k paged TEST** را بزن؛ **انتظار:** `FFT page 1/2` و `original bins 0–4096/8193`. **FFT page next** را بزن؛ **انتظار:** `FFT page 2/2` و `original bins 4097–8192/8193`، بدون خط اتصال بین صفحات.
+
+۳. **STFT TEST ↓**، سپس **STFT 256 PAGE** را بزن و یک سلول را کلیک کن؛ **انتظار:** وضعیت، `Ownership probe: time midpoint`، محل ۲۵٪ بازهٔ فرکانس و شمارهٔ سلول Lab و `product CellDb` را نمایش دهد و مقایسه را marker یا measurement نداند.
+
+۴. **3D TEST ↓** و بعد **Robot TEST ↓** را بزن؛ **انتظار:** اول heightfield و سپس بخش جداگانهٔ `ROBOT TEST · OFFLINE SIMULATED SCHEMATIC` دیده شود. در ربات **Robot pose A TEST**، **Robot dots clear**، **Robot dots: OFF** و **SIM yaw +15°** را بزن؛ **انتظار:** `Robot dots: ON`، زاویهٔ yaw تقریباً `0.762 rad` و شمار `1/16 pose snapshots`؛ متن، نقاط را بدون مسیر/زمان/سرعت واقعی معرفی کند.
+
+۵. در قاب ربات با drag چپ جابه‌جا کن، با drag راست به راست/بالا zoom کن، سپس **Robot view reset** را بزن؛ **انتظار:** فقط دوربین ربات حرکت کند و بازنشانی شود، pose عوض نشود و نمای heightfield مستقل بماند. اگر تفاوتی دیدی فقط شمارهٔ مرحله و نتیجهٔ دیده‌شده را بفرست.
+
+## Previous card — معوق، بدون درخواست تکرار (`R282.401` تا `R282.405`)
 
 ۰. هر وقت فرصت داشتی برنامه را ببند، تغییرات همین شاخه را دریافت کن و در PowerShell از ریشهٔ پروژه اجرا کن:
 
