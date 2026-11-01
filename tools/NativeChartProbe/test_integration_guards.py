@@ -14,6 +14,7 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (NATIVE + 'NativeChartSurface.cs', 'Selected original bin in X; bounds may limit centering; unknown values remain unknown.', 'Centered original bin in X only; unknown values remain unknown.', 'STFT cell fit and spectrum bin center must retain'),
     (NATIVE + 'NativeMesh3D.cs', 'double.IsNaN(_heights[r, c]) ? NativeMeshNeighbor.Unknown : NativeMeshNeighbor.Finite', 'NativeMeshNeighbor.Finite', '3D neighbor navigation must preserve'),
     (NATIVE + 'NativeMesh3D.cs', 'if (!cardinal || row < 0 || row >= Rows || column < 0 || column >= Columns', 'if (row < 0 || row >= Rows || column < 0 || column >= Columns', '3D neighbor navigation must preserve'),
     (NATIVE + 'NativeMeshSurface.cs', '_mesh != null && _showVertices', '_mesh != null', '3D neighbor navigation must preserve'),

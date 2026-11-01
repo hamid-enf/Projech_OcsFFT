@@ -145,6 +145,16 @@ internal static partial class Program
             && !Render(chart).EllipseRecords.Exists(v => v.Color.R == 0xFF && v.Color.G == 0xCE)
             && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text) && ((TextBlock)e).Text.Contains("UNKNOWN GAP")),
             "centering an unknown bin preserves unknown status and never fabricates a marker");
+        chart.SetSpectrum(sparse, -120, 0); max.FakeClick();
+        chart.MoveSpectrumBin(-1); chart.MoveSpectrumBin(-1); chart.MoveSpectrumBin(-1);
+        for (int i = 0; i < 8; i++) chart.ZoomOut();
+        before = chart.Viewport; center.FakeClick(); view = chart.Viewport;
+        Check(chart.TryGetSpectrumBin(out index, out hz, out db) && index == 0 && hz == 0
+            && !Near(view.XMin + view.XSpan * .5, hz) && SameView(before, view)
+            && chart.NavigationMessage.Contains("bounds may limit centering")
+            && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)
+                && ((TextBlock)e).Text.Contains("bounds may limit centering")),
+            "bounded spectrum center honestly reports that the original bin may remain off-center");
         chart.SetVisibleMask(0);
         Check(!center.IsEnabled && !chart.CenterSpectrumBin(), "hidden spectrum disables bin center");
         chart.SetVisibleMask(1); chart.SetSpectrum(sparse, -120, 0);

@@ -30,6 +30,9 @@ MODEL = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'Nati
          NATIVE / 'NativeDenseAnalog.cs', NATIVE / 'NativeDenseProjection.cs']
 COMMON = MODEL + [APP / 'ChartLabSamples.cs', APP / 'ChartLabAnalysis.cs', APP / 'ChartLabProtocol.cs'] + CORE_FFT + CORE_PROTOCOL
 CASES = [
+    ('center 405 bound limitation concealed', True, NATIVE / 'NativeChartSurface.cs',
+     'Selected original bin in X; bounds may limit centering; unknown values remain unknown.',
+     'Centered original bin in X only; unknown values remain unknown.'),
     ('mesh 405 unknown promoted finite', False, NATIVE / 'NativeMesh3D.cs',
      'double.IsNaN(_heights[r, c]) ? NativeMeshNeighbor.Unknown : NativeMeshNeighbor.Finite', 'NativeMeshNeighbor.Finite'),
     ('mesh 405 unknown start accepted', False, NATIVE / 'NativeMesh3D.cs',

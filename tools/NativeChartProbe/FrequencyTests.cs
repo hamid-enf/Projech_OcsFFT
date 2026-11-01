@@ -118,6 +118,11 @@ internal static partial class Program
             && !NativeSpectrumInspector.TryCenterBin(trace, 4, start, out next) && (start.XMin == next.XMin && start.XMax == next.XMax && start.YMin == next.YMin && start.YMax == next.YMax)
             && !NativeSpectrumInspector.TryCenterBin(trace, 0, default(NativeViewport), out next),
             "invalid spectrum bin centering requests are refused without replacing the previous view");
+        NativeViewport bounded = View(-16, 24, -30, 0);
+        Check(NativeSpectrumInspector.TryCenterBin(trace, 0, bounded, out next)
+            && next.XMin == -16 && next.XMax == 24 && next.XMin + next.XSpan * .5 != trace.XAt(0)
+            && next.YMin == bounded.YMin && next.YMax == bounded.YMax,
+            "navigation bounds may prevent exact bin centering without changing Y or fabricating data");
         var rng = new Random(1404); bool correct = true;
         for (int trial = 0; trial < 1500; trial++)
         {

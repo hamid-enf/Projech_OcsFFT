@@ -105,8 +105,9 @@ namespace Enf.OcsFFT.Charting.Native
         }
 
         /// <summary>Fit the supplied cell's exact time/frequency edges with
-        /// 12% display context per side, bounded to this page. Unknown cells
-        /// retain their geometry and remain unknown. This does not interpolate
+        /// display context targeting 12% per side, bounded to this page;
+        /// a minimum span can add more. Unknown cells retain their geometry
+        /// and remain unknown. This does not interpolate
         /// values, infer resolution or move to another page.</summary>
         public bool TryCellFit(int row, int column, out NativeViewport result)
         {

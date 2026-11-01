@@ -894,7 +894,7 @@ namespace Enf.OcsFFT.Charting.Native
             if (!NativeSpectrumInspector.TryCenterBin(_document.SeriesAt(0).Trace, _spectrumBinIndex, _view, out view))
                 return RefuseNavigation("Cannot center this bin precisely; view unchanged.");
             CancelGesture();
-            return TryApplyView(view, "Centered original bin in X only; unknown values remain unknown.", null);
+            return TryApplyView(view, "Selected original bin in X; bounds may limit centering; unknown values remain unknown.", null);
         }
 
         /// <summary>Toggle display-only maxima of supplied spectrum bins.

@@ -224,6 +224,7 @@ def check(overlay=None, bom_overlay=None):
          and 'if (_data == null || !_data.TryCellFit(_selectedRow, _selectedColumn, out next)) return false;' in focus_heat_surface
          and 'cellFit.Click += delegate { heatmap.FitSelection(); };' in lab
          and 'NativeSpectrumInspector.TryCenterBin(_document.SeriesAt(0).Trace, _spectrumBinIndex, _view, out view)' in focus_chart
+         and 'Selected original bin in X; bounds may limit centering; unknown values remain unknown.' in focus_chart
          and 'next.XMin > frequency || next.XMax < frequency' in focus_spectrum
          and '_spectrumCenter.Click += delegate { _chart.CenterSpectrumBin(); };' in lab,
          'STFT cell fit and spectrum bin center must retain supplied coordinates and unknowns')
