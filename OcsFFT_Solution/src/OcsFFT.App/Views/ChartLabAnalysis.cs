@@ -92,6 +92,20 @@ namespace Enf.OcsFFT.App.Views
         }
     }
 
+    /// <summary>A single explicitly chosen comparison point inside a Lab
+    /// page cell. The product and Lab can legitimately name different bins.</summary>
+    public sealed class LabStftOwnershipComparison
+    {
+        public int LabFrame { get; internal set; }
+        public int LabBin { get; internal set; }
+        public int ProductFrame { get; internal set; }
+        public int ProductBin { get; internal set; }
+        public double Time { get; internal set; }
+        public double Frequency { get; internal set; }
+        public double LabDb { get; internal set; }
+        public double ProductDb { get; internal set; }
+    }
+
     public static class ChartLabAnalysis
     {
         public const int SpectrumSize = 1024;
@@ -285,6 +299,63 @@ namespace Enf.OcsFFT.App.Views
                     : (edge - 0.5) * result.BinWidthHz;
             }
             return new NativeHeatmap(times, frequencies, levels);
+        }
+
+        /// <summary>Compare Lab's bin-centred cell with the actual product
+        /// CellDb ownership at a disclosed representative point: the time
+        /// midpoint and 25% of the cell's frequency interval. This is NOT
+        /// the mouse coordinate. The selected cell's edges and value must
+        /// match the source; this does not attest the rest of the page.
+        /// Unknown amplitudes stay NaN even if a producer floored them.</summary>
+        public static bool TryComparePagedStftCell(StftResult source, NativeHeatmap page,
+            int firstFrame, int firstBin, int row, int column, out LabStftOwnershipComparison comparison)
+        {
+            comparison = null;
+            if (source == null || page == null || firstFrame < 0 || firstBin < 0
+                || row < 0 || row >= page.Rows || column < 0 || column >= page.Columns
+                || source.FftSize < 8 || source.FftSize > 4096 || !FftEngine.IsPowerOfTwo(source.FftSize)
+                || source.Hop < 1 || source.Hop > source.FftSize || source.FrameCount < 1 || source.FrameCount > 4800
+                || source.Bins != source.FftSize / 2 + 1 || firstFrame > source.FrameCount - page.Columns
+                || firstBin > source.Bins - page.Rows || !NativeTrace.IsFinite(source.SampleRateHz) || source.SampleRateHz <= 0
+                || source.BinWidthHz != source.SampleRateHz / source.FftSize || source.BinWidthHz <= 0
+                || source.HopSeconds != (double)source.Hop / source.SampleRateHz
+                || source.InvalidAmplitudeCells < 0 || source.InvalidAmplitudeCells > (long)source.FrameCount * source.Bins
+                || source.NonFiniteFrames < 0 || source.NonFiniteFrames > source.FrameCount
+                || source.FrameStartSeconds == null || source.FrameStartSeconds.Length != source.FrameCount
+                || source.Db == null || source.Db.Length != source.FrameCount) return false;
+            int frame = firstFrame + column, bin = firstBin + row;
+            if (source.Db[frame] == null || source.Db[frame].Length != source.Bins) return false;
+            double t0 = source.FrameStartSeconds[frame];
+            double expected = ((double)frame * source.Hop + (source.FftSize - source.Hop) / 2.0) / source.SampleRateHz;
+            double t1 = frame + 1 < source.FrameCount ? source.FrameStartSeconds[frame + 1] : t0 + source.HopSeconds;
+            double expectedEnd = frame + 1 < source.FrameCount
+                ? ((double)(frame + 1) * source.Hop + (source.FftSize - source.Hop) / 2.0) / source.SampleRateHz
+                : expected + source.HopSeconds;
+            double f0 = bin == 0 ? 0 : (bin - .5) * source.BinWidthHz;
+            double f1 = bin == source.Bins - 1 ? source.SampleRateHz / 2.0 : (bin + .5) * source.BinWidthHz;
+            double raw = source.Db[frame][bin]; double shown = page.LevelAt(row, column);
+            bool unknown = source.InvalidAmplitudeCells != 0 || !NativeTrace.IsFinite(raw);
+            if (t0 != expected || t1 != expectedEnd || page.TimeEdge(column) != t0 || page.TimeEdge(column + 1) != t1
+                || page.FrequencyEdge(row) != f0 || page.FrequencyEdge(row + 1) != f1
+                || (unknown ? !double.IsNaN(shown) : shown != raw)) return false;
+            double time = t0 + (t1 - t0) * .5, frequency = f0 + (f1 - f0) * .25;
+            int actualRow, actualColumn;
+            if (!page.TryFindCell(time, frequency, out actualRow, out actualColumn)
+                || actualRow != row || actualColumn != column) return false;
+            // Precheck the product frame before CellDb indexes a mutable source.
+            double framePosition = (time * source.SampleRateHz - (source.FftSize - source.Hop) / 2.0) / source.Hop;
+            if (!NativeTrace.IsFinite(framePosition) || framePosition < 0 || framePosition >= source.FrameCount) return false;
+            int probeFrame = (int)Math.Floor(framePosition);
+            if (source.Db[probeFrame] == null
+                || source.Db[probeFrame].Length != source.Bins) return false;
+            int productFrame, productBin;
+            double? product = StftAnalyzer.CellDb(source, time, frequency, out productFrame, out productBin);
+            if (!product.HasValue) return false;
+            comparison = new LabStftOwnershipComparison { LabFrame = frame, LabBin = bin,
+                ProductFrame = productFrame, ProductBin = productBin, Time = time, Frequency = frequency,
+                LabDb = shown, ProductDb = source.InvalidAmplitudeCells != 0 || !NativeTrace.IsFinite(product.Value)
+                    ? double.NaN : product.Value };
+            return true;
         }
 
         public static NativeHeatmap CalculatedStftFixture(bool includeGap)

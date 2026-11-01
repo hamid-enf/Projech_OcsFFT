@@ -627,6 +627,9 @@ namespace Enf.OcsFFT.App.Views
                         + selected.GapCount.ToString(CultureInfo.InvariantCulture) + " UNKNOWN in entire column (not only viewport).";
                 }
             };
+            // The source belongs only to this synthetic page section. It is
+            // kept so the comparison can call the actual product CellDb.
+            StftResult pageSource = null; int firstFrame = 0, firstBin = 0; bool pageHasGap = false;
             heatmap.ViewChanged += delegate
             {
                 heatPalette.Content = "Heat palette: " + heatmap.PaletteName;
@@ -655,6 +658,24 @@ namespace Enf.OcsFFT.App.Views
                         + map.FrequencyEdge(row + 1).ToString("G6", CultureInfo.InvariantCulture) + " Hz · "
                         + (double.IsNaN(level) ? "UNKNOWN GAP" : level.ToString("G6", CultureInfo.InvariantCulture) + " dB")
                         + " · " + visibility + " · synthetic cell, not a measurement.";
+                    if (pageSource != null)
+                    {
+                        LabStftOwnershipComparison ownership;
+                        if (ChartLabAnalysis.TryComparePagedStftCell(pageSource, map, firstFrame, firstBin, row, col, out ownership))
+                        {
+                            heatStatus.Text += " Ownership probe: time midpoint, 25% of frequency interval (not mouse coordinate): "
+                                + ownership.Time.ToString("G17", CultureInfo.InvariantCulture) + " s, "
+                                + ownership.Frequency.ToString("G17", CultureInfo.InvariantCulture) + " Hz. Lab frame "
+                                + ownership.LabFrame.ToString(CultureInfo.InvariantCulture) + ", bin " + ownership.LabBin.ToString(CultureInfo.InvariantCulture)
+                                + " → " + (double.IsNaN(ownership.LabDb) ? "UNKNOWN" : ownership.LabDb.ToString("G6", CultureInfo.InvariantCulture) + " dB")
+                                + "; product CellDb frame " + ownership.ProductFrame.ToString(CultureInfo.InvariantCulture)
+                                + ", bin " + ownership.ProductBin.ToString(CultureInfo.InvariantCulture) + " → "
+                                + (double.IsNaN(ownership.ProductDb) ? "UNKNOWN" : ownership.ProductDb.ToString("G6", CultureInfo.InvariantCulture) + " dB")
+                                + (ownership.LabFrame == ownership.ProductFrame && ownership.LabBin == ownership.ProductBin ? " · same cell." : " · DIFFERENT cells.")
+                                + " Comparison only; not a marker or measurement.";
+                        }
+                        else heatStatus.Text += " Ownership comparison unavailable for this page/cell; no value inferred.";
+                    }
                 }
             };
             stftSection.Children.Add(heatStatus);
@@ -669,7 +690,6 @@ namespace Enf.OcsFFT.App.Views
             // The source is deliberately local to this synthetic Lab section.
             // Pages copy exact cells; changing page clears selection/zoom, and
             // never changes an acquisition buffer or product analyzer.
-            StftResult pageSource = null; int firstFrame = 0, firstBin = 0; bool pageHasGap = false;
             Action updatePageButtons = delegate
             {
                 bool active = pageSource != null;

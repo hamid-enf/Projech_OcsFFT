@@ -423,6 +423,7 @@ internal static partial class Program
         ComputedSpectrumUiTests();
         FilterResponseUiTests();
         PagedSpectrumUiTests();
+        StftOwnershipUiTests();
         KaiserSpectrumUiTests();
         ComputedStftUiTests();
         StftHopUiTests();
