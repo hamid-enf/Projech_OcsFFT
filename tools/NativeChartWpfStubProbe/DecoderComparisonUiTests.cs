@@ -194,4 +194,37 @@ internal static partial class Program
             "seam snapshot has no fabricated decoder frame and retains the decoder warning");
     }
 
+    private static void I2cWordFrameUiTests()
+    {
+        var lab = new NativeChartLabWindow(); var all = new List<UIElement>(); Collect((UIElement)lab.Content, all);
+        var chart = all.Find(e => e is NativeChartSurface) as NativeChartSurface;
+        var clean = FindButton(all, "I2C DEC TEST"); var gap = FindButton(all, "I2C DEC gap TEST");
+        var filter = FindButton(all, "Protocol: unavailable"); var first = FindButton(all, "Frame first");
+        var next = FindButton(all, "Frame next"); var marker = FindButton(all, "Marker first");
+        Check(chart != null && clean != null && gap != null && filter != null && first != null && next != null && marker != null,
+            "I2C decoder word-frame controls are reachable");
+        if (chart == null || clean == null || gap == null || filter == null || first == null || next == null || marker == null) return;
+        chart.FakeResize(1200, 800); clean.FakeClick(); filter.FakeClick(); filter.FakeClick();
+        Check(chart.ProtocolMask == 2 && chart.ProtocolFrameCount == 2 && chart.ProtocolMarkerCount == 2
+            && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)
+                && ((TextBlock)e).Text.Contains("not a transaction or a complete ACK cell")
+                && ((TextBlock)e).Text.Contains("START/RESTART/STOP remain conditions")),
+            "I2C decoder-only view distinguishes two supplied byte spans from two condition events");
+        first.FakeClick(); var frame = chart.ProtocolFrameFocus;
+        Check(frame != null && frame.Source == NativeProtocolSource.Decoder && frame.Lane == 3
+            && frame.Label == "0x50 W" && frame.GroupId == 0 && frame.LaneProvenance == NativeProtocolLaneProvenance.SourceRole
+            && chart.ProtocolFramePosition == 0 && ProtocolLines(Render(chart), 0x9A, 0xE5).Count == 4,
+            "first I2C decoder byte frame keeps exact SDA role, group and supplied annotation");
+        next.FakeClick(); frame = chart.ProtocolFrameFocus; marker.FakeClick();
+        Check(frame != null && frame.Label == "0x45 'E'" && chart.ProtocolFramePosition == 1 && !next.IsEnabled
+            && chart.ProtocolMarkerFocus != null && chart.ProtocolMarkerFocus.Label == "START"
+            && chart.ProtocolFrameFocus == frame,
+            "I2C data frame and START marker can be inspected independently without wrapping");
+        gap.FakeClick(); filter.FakeClick(); filter.FakeClick();
+        Check(chart.ProtocolMask == 2 && chart.ProtocolFrameCount == 0 && chart.ProtocolFrameFocus == null && !first.IsEnabled
+            && chart.ProtocolMarkerCount == 2 && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)
+                && ((TextBlock)e).Text.Contains("discontinuities")),
+            "I2C seam leaves condition events but offers no invented byte frames");
+    }
+
 }

@@ -207,6 +207,12 @@ def check(overlay=None, bom_overlay=None):
          and 'result.FrameStartSeconds[result.FrameCount - 1], result.SampleRateHz / 2.0' in analysis
          and 'heights[row, col] = 2.0 * (clipped - floorDb) / (ceilingDb - floorDb) - 1.0;' in analysis,
          '3D STFT mapping must retain gaps, physical extents and normalized clipping')
+    want('AddI2cDecoderBands(guides, decoded);' in adapter
+         and 'decoded.Rows.Count != decoded.Annotations.Count' in adapter
+         and 'row.StartSeconds != a.StartSeconds || row.EndSeconds != a.EndSeconds' in adapter
+         and 'isByte ? NativeProtocolShape.Frame : NativeProtocolShape.Cycle' in adapter
+         and 'not a transaction or a complete ACK cell' in lab,
+         'I2C byte bands must match supplied rows and annotations; conditions are not bytes')
     want('AddDecoderGuide(guides, a, NativeProtocolShape.Frame, 0);' in adapter
          and 'a.Lane != 0 || a.Track != expectedTrack' in adapter
          and 'Decoder word bands copy explicit annotation spans; row errors remain separate.' in lab,

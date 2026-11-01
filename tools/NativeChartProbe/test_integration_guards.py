@@ -14,6 +14,11 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (APP + 'Views/ChartLabProtocol.cs', 'AddI2cDecoderBands(guides, decoded);', '/* omitted I2C word bands */', 'I2C byte bands must match supplied'),
+    (APP + 'Views/ChartLabProtocol.cs', 'decoded.Rows.Count != decoded.Annotations.Count', 'decoded.Rows.Count < 0', 'I2C byte bands must match supplied'),
+    (APP + 'Views/ChartLabProtocol.cs', 'row.StartSeconds != a.StartSeconds || row.EndSeconds != a.EndSeconds', 'false', 'I2C byte bands must match supplied'),
+    (APP + 'Views/ChartLabProtocol.cs', 'isByte ? NativeProtocolShape.Frame : NativeProtocolShape.Cycle', 'NativeProtocolShape.Frame', 'I2C byte bands must match supplied'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'not a transaction or a complete ACK cell', 'complete I2C transactions', 'I2C byte bands must match supplied'),
     (APP + 'Views/ChartLabProtocol.cs', 'AddDecoderGuide(guides, a, NativeProtocolShape.Frame, 0);', 'AddDecoderGuide(guides, a, NativeProtocolShape.Cycle, 0);', 'UART word frames must use supplied'),
     (APP + 'Views/ChartLabProtocol.cs', 'a.Lane != 0 || a.Track != expectedTrack', 'a.Track != expectedTrack', 'UART word frames must use supplied'),
     (APP + 'Views/NativeChartLabWindow.cs', 'Decoder word bands copy explicit annotation spans; row errors remain separate.', 'Decoder frames are verified.', 'UART word frames must use supplied'),

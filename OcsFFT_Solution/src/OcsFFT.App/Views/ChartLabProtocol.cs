@@ -214,7 +214,9 @@ namespace Enf.OcsFFT.App.Views
         /// <summary>Run the product I2C decoder on an eight-times repeated,
         /// two-role preview, optionally with one deliberate discontinuity.
         /// Capture roles 0/1 map to displayed SIM lanes 2/3; only supplied
-        /// SDA annotations and condition rows become guides. ACK is simulated.</summary>
+        /// SDA annotations and condition rows become guides. Byte bands retain
+        /// the exact decoder row span, not a transaction or a full ACK clock.
+        /// Condition bands are not bytes. ACK is simulated.</summary>
         public static LabI2cComparison I2cComparison(bool insertSeam)
         {
             CompiledProtocolPlan plan = I2cFixture();
@@ -249,7 +251,7 @@ namespace Enf.OcsFFT.App.Views
                 new NativeChartSeries("SIM SDA", new NativeTrace(times, sda, breaks, NativeTraceMode.DigitalStep)) }, -0.2, 1.2);
             var guides = new List<NativeProtocolGuide>();
             for (int i = 0; i < encoder.Guides.Count; i++) guides.Add(encoder.Guides.At(i));
-            foreach (DecoderAnnotation a in decoded.Annotations) AddI2cDecoderGuide(guides, a, NativeProtocolShape.Cycle, 0);
+            AddI2cDecoderBands(guides, decoded);
             foreach (DecoderAnnotation a in decoded.BitAnnotations) AddI2cDecoderGuide(guides, a, NativeProtocolShape.Bit, 1);
             var summaries = new List<string>();
             if (!string.IsNullOrEmpty(decoded.Error)) summaries.Add("Decoder error: " + decoded.Error);
@@ -265,6 +267,35 @@ namespace Enf.OcsFFT.App.Views
             if (guides.Count > NativeProtocolGuides.MaxGuides) throw new ArgumentException("Decoder guide budget exceeded.");
             return new LabI2cComparison(new LabProtocolSnapshot(document, guides.ToArray()), decoded, capture,
                 string.Join(" · ", summaries.ToArray()));
+        }
+
+        // I2C's track-0 annotations include conditions as well as bytes.
+        // The current decoder emits one row and one annotation per item in
+        // the same order. Refuse mismatches rather than classifying by text,
+        // time overlap, or a guessed transaction. Commit only after validation.
+        internal static void AddI2cDecoderBands(List<NativeProtocolGuide> guides, DecoderResult decoded)
+        {
+            if (guides == null) throw new ArgumentNullException("guides");
+            if (decoded == null) throw new ArgumentNullException("decoded");
+            if (decoded.Rows.Count != decoded.Annotations.Count
+                || decoded.Rows.Count > NativeProtocolGuides.MaxGuides - guides.Count)
+                throw new ArgumentException("I2C row/annotation count or guide budget mismatch.");
+            var pending = new List<NativeProtocolGuide>();
+            for (int i = 0; i < decoded.Rows.Count; i++)
+            {
+                DecoderRow row = decoded.Rows[i]; DecoderAnnotation a = decoded.Annotations[i];
+                if (row == null || a == null || row.StartSeconds != a.StartSeconds || row.EndSeconds != a.EndSeconds)
+                    throw new ArgumentException("I2C row and annotation spans differ.");
+                RowLaneProvenance(row, 1); // refuse a conflicting source lane
+                bool isByte = row.Kind == "i2c-addr" || row.Kind == "i2c-data";
+                string condition = row.Kind == "i2c-start" ? "START"
+                    : row.Kind == "i2c-restart" ? "RESTART" : row.Kind == "i2c-stop" ? "STOP" : null;
+                if (isByte ? (row.Text != a.Label + " · ACK" && row.Text != a.Label + " · NACK")
+                    : (condition == null || row.Text != condition || a.Label != condition))
+                    throw new ArgumentException("I2C row kind and annotation do not agree.");
+                AddI2cDecoderGuide(pending, a, isByte ? NativeProtocolShape.Frame : NativeProtocolShape.Cycle, 0);
+            }
+            guides.AddRange(pending);
         }
 
         // Rows in the current fixtures have Lane == -1. If a future decoder

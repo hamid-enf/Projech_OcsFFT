@@ -942,7 +942,7 @@ namespace Enf.OcsFFT.App.Views
             for (int i = 0; i < snapshot.Document.Count; i++) _sampleCount += snapshot.Document.SeriesAt(i).Trace.Count;
             SetLegend("● ENC SCL", Solid(0xEC, 0xB0, 0x5D), "● ENC SDA", Solid(0x7C, 0xC9, 0xED),
                 "SIM SCL/SDA are copies, not real bus input; ACK is generated, not observed. Decoder rows/warnings: "
-                + comparison.DecoderSummary + " Condition markers are derived from decoder row starts; no bit group inferred. Encoder command/cycle lane is a display convention (ENC SDA); row markers are assigned to SIM SDA by convention when the row has no lane.");
+                + comparison.DecoderSummary + " Decoder byte bands copy row/annotation spans, not a transaction or a complete ACK cell. START/RESTART/STOP remain conditions; markers are derived from decoder row starts; no bit group inferred. Encoder command/cycle lane is a display convention (ENC SDA); row markers are assigned to SIM SDA by convention when the row has no lane.");
             ConfigureGroups(false, false);
             _chart.SetDocument(snapshot.Document);
             _chart.SetProtocolGuides(snapshot.Guides);

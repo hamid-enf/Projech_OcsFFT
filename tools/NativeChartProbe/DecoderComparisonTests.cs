@@ -173,7 +173,9 @@ internal static partial class Program
         {
             var g = view.Guides.At(offset++);
             annotations &= a.Lane == 1 && a.Track == 0 && g.Source == NativeProtocolSource.Decoder
-                && g.Shape == NativeProtocolShape.Cycle && g.Lane == 3 && g.Start == a.StartSeconds
+                && g.Shape == (result.Rows[offset - original.Guides.Count - 1].Kind == "i2c-addr"
+                    || result.Rows[offset - original.Guides.Count - 1].Kind == "i2c-data" ? NativeProtocolShape.Frame : NativeProtocolShape.Cycle)
+                && g.Lane == 3 && g.Start == a.StartSeconds
                 && g.End == a.EndSeconds && g.Label == a.Label && g.GroupId == 0 && view.Guides.KnownAt(offset - 1)
                 && g.LaneProvenance == NativeProtocolLaneProvenance.SourceRole;
         }
@@ -186,6 +188,18 @@ internal static partial class Program
                 && g.LaneProvenance == NativeProtocolLaneProvenance.SourceRole;
         }
         Check(annotations, "I2C decoder bounds and labels map only supplied SDA lanes and tracks to SIM SDA");
+        int addr, data;
+        Check(view.Guides.KnownFrameCount(2, 1 << 3) == 2
+            && view.Guides.TryFrameIndex(2, 1 << 3, 0, out addr) && view.Guides.TryFrameIndex(2, 1 << 3, 1, out data)
+            && view.Guides.At(addr).Label == result.Annotations[1].Label && view.Guides.At(data).Label == result.Annotations[2].Label
+            && view.Guides.At(addr).Start == result.Rows[1].StartSeconds && view.Guides.At(addr).End == result.Rows[1].EndSeconds
+            && view.Guides.At(data).Start == result.Rows[2].StartSeconds && view.Guides.At(data).End == result.Rows[2].EndSeconds
+            && view.Guides.At(addr).GroupId == 0 && view.Guides.At(data).GroupId == 0,
+            "I2C frame navigation contains only exact decoder address/data row spans with unassigned groups");
+        Check(view.Guides.At(original.Guides.Count).Shape == NativeProtocolShape.Cycle
+            && view.Guides.At(original.Guides.Count + 3).Shape == NativeProtocolShape.Cycle,
+            "I2C START and STOP annotations remain condition bands, never byte frames");
+        I2cDecoderBandContractTests();
         bool markers = true; int markerCount = 0;
         foreach (DecoderRow row in result.Rows)
             if (row.Kind == "i2c-start" || row.Kind == "i2c-restart" || row.Kind == "i2c-stop")
@@ -226,5 +240,58 @@ internal static partial class Program
             && gap.DecoderSummary.Contains("discontinuities") && !gap.DecoderSummary.Contains("0x50 W")
             && !gap.DecoderSummary.Contains("0x45 'E'") && gap.Snapshot.Guides.Count == 29,
             "decoder warning and omitted partial bytes survive the discontinuity without invented output");
+        Check(gap.Snapshot.Guides.KnownFrameCount(2, 1 << 3) == 0 && gap.Snapshot.Guides.KnownMarkerCount(2, 1 << 3) == 2,
+            "I2C seam preserves explicit START/STOP events but fabricates no address/data frame");
     }
+    private static DecoderResult I2cBandFixture()
+    {
+        var d = new DecoderResult();
+        d.Rows.Add(new DecoderRow(0.0, 0.1, "i2c-start", "START"));
+        d.Annotations.Add(new DecoderAnnotation(0.0, 0.1, 1, "START", 0));
+        d.Rows.Add(new DecoderRow(0.2, 0.3, "i2c-addr", "0x50 W · NACK"));
+        d.Annotations.Add(new DecoderAnnotation(0.2, 0.3, 1, "0x50 W", 0));
+        return d;
+    }
+    private static bool I2cBandsRejectWithoutPartialChange(DecoderResult d)
+    {
+        var sentinel = new NativeProtocolGuide(NativeProtocolSource.Encoder, NativeProtocolShape.Frame, 0, 0, 1, "sentinel");
+        var output = new List<NativeProtocolGuide> { sentinel };
+        return Throws(delegate { ChartLabProtocol.AddI2cDecoderBands(output, d); })
+            && output.Count == 1 && object.ReferenceEquals(output[0], sentinel);
+    }
+    private static void I2cDecoderBandContractTests()
+    {
+        var valid = I2cBandFixture(); var output = new List<NativeProtocolGuide>();
+        ChartLabProtocol.AddI2cDecoderBands(output, valid);
+        Check(output.Count == 2 && output[0].Shape == NativeProtocolShape.Cycle && output[0].Label == "START"
+            && output[1].Shape == NativeProtocolShape.Frame && output[1].Label == "0x50 W"
+            && output[1].Start == 0.2 && output[1].End == 0.3 && output[1].GroupId == 0,
+            "NACK row stays a byte annotation without claiming ACK or group membership");
+        var extra = I2cBandFixture(); extra.Annotations.Add(new DecoderAnnotation(.4, .5, 1, "extra"));
+        var wrongStart = I2cBandFixture(); wrongStart.Annotations[1] = new DecoderAnnotation(.21, .3, 1, "0x50 W");
+        var wrongEnd = I2cBandFixture(); wrongEnd.Annotations[1] = new DecoderAnnotation(.2, .31, 1, "0x50 W");
+        var wrongText = I2cBandFixture(); wrongText.Rows[1] = new DecoderRow(.2, .3, "i2c-addr", "0x51 W · ACK");
+        var wrongKind = I2cBandFixture(); wrongKind.Rows[1] = new DecoderRow(.2, .3, "other", "0x50 W · NACK");
+        var wrongCondition = I2cBandFixture(); wrongCondition.Rows[0] = new DecoderRow(0, .1, "i2c-start", "STOP");
+        var wrongLane = I2cBandFixture(); wrongLane.Annotations[1] = new DecoderAnnotation(.2, .3, 0, "0x50 W");
+        var wrongTrack = I2cBandFixture(); wrongTrack.Annotations[1] = new DecoderAnnotation(.2, .3, 1, "0x50 W", 1);
+        var conflictingRowLane = I2cBandFixture(); conflictingRowLane.Rows[1] = new DecoderRow(.2, .3, "i2c-addr", "0x50 W · NACK", 0);
+        var missing = I2cBandFixture(); missing.Annotations[1] = null;
+        Check(I2cBandsRejectWithoutPartialChange(extra) && I2cBandsRejectWithoutPartialChange(wrongStart)
+            && I2cBandsRejectWithoutPartialChange(wrongEnd) && I2cBandsRejectWithoutPartialChange(wrongText)
+            && I2cBandsRejectWithoutPartialChange(wrongKind) && I2cBandsRejectWithoutPartialChange(wrongCondition)
+            && I2cBandsRejectWithoutPartialChange(wrongLane) && I2cBandsRejectWithoutPartialChange(wrongTrack)
+            && I2cBandsRejectWithoutPartialChange(conflictingRowLane) && I2cBandsRejectWithoutPartialChange(missing),
+            "mismatched I2C row/annotation metadata is rejected before any output is appended");
+        var full = new List<NativeProtocolGuide>();
+        for (int i = 0; i < NativeProtocolGuides.MaxGuides; i++) full.Add(output[0]);
+        Check(Throws(delegate { ChartLabProtocol.AddI2cDecoderBands(full, valid); }) && full.Count == NativeProtocolGuides.MaxGuides,
+            "I2C decoder band budget is checked before appending any bands");
+        var restart = new DecoderResult(); restart.Rows.Add(new DecoderRow(.4, .5, "i2c-restart", "RESTART"));
+        restart.Annotations.Add(new DecoderAnnotation(.4, .5, 1, "RESTART"));
+        var restartGuides = new List<NativeProtocolGuide>(); ChartLabProtocol.AddI2cDecoderBands(restartGuides, restart);
+        Check(restartGuides.Count == 1 && restartGuides[0].Shape == NativeProtocolShape.Cycle && restartGuides[0].Label == "RESTART",
+            "RESTART is classified as an explicit condition and not a byte");
+    }
+
 }
