@@ -547,6 +547,13 @@ def check(overlay=None, bom_overlay=None):
          and '_bitNext.Click += delegate { _chart.FocusProtocolBit(1); };' in lab
          and 'Jumps can cross gaps and do not prove continuity.' in lab,
          'bit navigation must use explicit known spans, filters and disclose discontinuities')
+    want('public static class NativeProtocolMarkerProjection' in protocol_guides
+         and 'marker.Start < view.XMin || marker.Start > view.XMax' in protocol_guides
+         and 'NativeProtocolGuide marker = ProtocolMarkerFocus; double fraction;' in surface
+         and 'NativeProtocolMarkerProjection.TryCreate(marker, _view, out fraction)' in surface
+         and 'if (lanes) DrawSelectedProtocolMarker(dc, plot);' in surface
+         and '_markerHighlight.Click += delegate { _chart.ToggleProtocolMarkerHighlight(); };' in lab,
+         'selected marker accent must use only visible supplied known marker time')
     want('if (known[i] && copy[i].Shape == NativeProtocolShape.Frame) frames.Add(i);' in protocol_guides
          and 'public bool TryFrameView(int index, NativeViewport current' in protocol_guides
          and 'first > frame.Start || last < frame.End' in protocol_guides

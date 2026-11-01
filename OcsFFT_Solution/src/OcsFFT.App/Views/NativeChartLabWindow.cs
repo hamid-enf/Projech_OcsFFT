@@ -47,7 +47,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly Button _protocolBands, _protocolBits, _protocolMarkers, _protocolBitGrid, _protocolBitBadges;
         private readonly Button _cycleFirst, _cyclePrev, _cycleNext;
         private readonly TextBlock _cycleState;
-        private readonly Button _markerFirst, _markerPrev, _markerNext;
+        private readonly Button _markerFirst, _markerPrev, _markerNext, _markerHighlight;
         private readonly Button _frameFirst, _framePrev, _frameNext;
         private readonly TextBlock _frameState;
         private readonly Button _bitFirst, _bitPrev, _bitNext, _bitFit, _bitHighlight;
@@ -312,6 +312,10 @@ namespace Enf.OcsFFT.App.Views
             _markerFirst.Click += delegate { _chart.FocusProtocolMarker(0); };
             _markerPrev.Click += delegate { _chart.FocusProtocolMarker(-1); };
             _markerNext.Click += delegate { _chart.FocusProtocolMarker(1); };
+            _markerHighlight = Button("Marker highlight: ON");
+            _markerHighlight.ToolTip = "Accent only the selected explicit known marker at its supplied time; this is not a measurement.";
+            _markerHighlight.Click += delegate { _chart.ToggleProtocolMarkerHighlight(); };
+            navigation.Children.Add(_markerHighlight);
             _markerState = new TextBlock { Text = "Marker: no visible known events", VerticalAlignment = VerticalAlignment.Center,
                 Foreground = Solid(0xB6, 0xC4, 0xD4), Margin = new Thickness(5, 0, 10, 0) };
             navigation.Children.Add(_markerFirst); navigation.Children.Add(_markerPrev); navigation.Children.Add(_markerNext); navigation.Children.Add(_markerState);
@@ -1170,6 +1174,8 @@ namespace Enf.OcsFFT.App.Views
             _markerFirst.IsEnabled = markerCount > 0;
             _markerPrev.IsEnabled = markerPosition > 0;
             _markerNext.IsEnabled = markerCount > 0 && markerPosition < markerCount - 1;
+            _markerHighlight.IsEnabled = markerCount > 0;
+            _markerHighlight.Content = "Marker highlight: " + (_chart.ProtocolMarkerHighlightEnabled ? "ON" : "OFF");
             NativeProtocolGuide markerFocus = _chart.ProtocolMarkerFocus;
             _markerState.Text = markerCount == 0 ? "Marker: no visible known events" : "Marker: "
                 + (markerPosition < 0 ? "—" : (markerPosition + 1).ToString(CultureInfo.InvariantCulture))

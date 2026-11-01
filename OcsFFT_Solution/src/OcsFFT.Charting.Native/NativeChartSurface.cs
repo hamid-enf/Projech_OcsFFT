@@ -61,6 +61,7 @@ namespace Enf.OcsFFT.Charting.Native
         private int _protocolBitGuideIndex = -1;
         private string _protocolBitMessage = "";
         private bool _protocolBitHighlight = true;
+        private bool _protocolMarkerHighlight = true;
         private NativeSpectrumBars _spectrumBars;
         private double _spectrumBarsMin, _spectrumBarsMax;
         private NativeAxisTicks _cachedYTicks;
@@ -140,6 +141,7 @@ namespace Enf.OcsFFT.Charting.Native
         private static readonly Pen ProtocolDecoderBandPen = DashedPen(0xB9, 0x76, 0xCA);
         private static readonly Pen ProtocolMarkerPen = DashedPen(0xF8, 0xD2, 0x75);
         private static readonly Pen ProtocolBitFocusPen = PenOf(0xFD, 0xF0, 0x95, 2.0);
+        private static readonly Pen ProtocolMarkerFocusPen = PenOf(0xFE, 0x9A, 0x60, 2.0);
         private static readonly Brush ProtocolEncoderFill = BrushOf(0x1B, 0x43, 0x4C);
         private static readonly Brush ProtocolDecoderFill = BrushOf(0x42, 0x2D, 0x50);
         private static readonly Pen PointerPen = PenOf(0x99, 0xA9, 0xBB, 1.0);
@@ -243,6 +245,7 @@ namespace Enf.OcsFFT.Charting.Native
         public int ProtocolMarkerCount { get { return _protocolGuides == null ? 0 : _protocolGuides.KnownMarkerCount(_protocolMask, ProtocolMarkerLaneMask); } }
         public int ProtocolMarkerPosition { get { return _protocolGuides == null ? -1 : _protocolGuides.MarkerRank(_protocolMask, ProtocolMarkerLaneMask, _protocolMarkerGuideIndex); } }
         public NativeProtocolGuide ProtocolMarkerFocus { get { return ProtocolMarkerPosition < 0 ? null : _protocolGuides.At(_protocolMarkerGuideIndex); } }
+        public bool ProtocolMarkerHighlightEnabled { get { return _protocolMarkerHighlight; } }
         private int ProtocolBitLaneMask
         {
             get
@@ -888,6 +891,15 @@ namespace Enf.OcsFFT.Charting.Native
             _protocolMarkerGuideIndex = index; NotifyViewportChanged(); return true;
         }
 
+        /// <summary>Toggle only the selected marker's display accent; leave
+        /// selection, source data, filter and viewport unchanged.</summary>
+        public void ToggleProtocolMarkerHighlight()
+        {
+            if (ProtocolMarkerCount == 0) return;
+            _protocolMarkerHighlight = !_protocolMarkerHighlight;
+            InvalidateVisual(); NotifyViewportChanged();
+        }
+
         /// <summary>Fit first, previous or next explicit known frame on
         /// visible lanes and sources. No wrap, group inference or continuity
         /// across separate frames is implied.</summary>
@@ -1423,6 +1435,7 @@ namespace Enf.OcsFFT.Charting.Native
             if (_editorDraftGeometry != null) DrawEditorPreview(dc, plot);
             if (lanes) DrawProtocolGuides(dc, plot, true);
             if (lanes) DrawSelectedProtocolBit(dc, plot);
+            if (lanes) DrawSelectedProtocolMarker(dc, plot);
             DrawAnnotationLines(dc, plot, lanes);
             DrawCursors(dc, plot);
             DrawSelectedXySample(dc, plot);
@@ -1551,6 +1564,22 @@ namespace Enf.OcsFFT.Charting.Native
             // endpoints receive a vertical cap; the chart clip contains strokes.
             if (p.HasStartBoundary) dc.DrawLine(ProtocolBitFocusPen, new Point(x0, y), new Point(x0, y + bandHeight));
             if (p.HasEndBoundary) dc.DrawLine(ProtocolBitFocusPen, new Point(x1, y), new Point(x1, y + bandHeight));
+        }
+
+        private void DrawSelectedProtocolMarker(DrawingContext dc, Rect plot)
+        {
+            NativeProtocolGuide marker = ProtocolMarkerFocus; double fraction;
+            if (!_protocolMarkerHighlight || marker == null || !NativeProtocolMarkerProjection.TryCreate(marker, _view, out fraction)) return;
+            int row = -1;
+            for (int r = 0; r < _geometry.Count; r++)
+                if (_geometry.LayerAt(r).SeriesIndex == marker.Lane) { row = r; break; }
+            if (row < 0) return;
+            double height = plot.Height / _laneWindow.Span;
+            double top = plot.Top + (row - _laneWindow.Start) * height;
+            if (top >= plot.Bottom || top + height <= plot.Top) return;
+            double x = plot.Left + fraction * plot.Width;
+            dc.DrawLine(ProtocolMarkerFocusPen, new Point(x, top), new Point(x, top + height));
+            dc.DrawEllipse(null, ProtocolMarkerFocusPen, new Point(x, top + height * 0.5), 5, 5);
         }
 
         private void DrawAnnotationRegions(DrawingContext dc, Rect plot)

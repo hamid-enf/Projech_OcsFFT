@@ -457,4 +457,39 @@ internal static partial class Program
         Check(chart.ProtocolFrameFocus == null && chart.ProtocolFramePosition == -1,
             "rebinding protocol snapshots clears prior frame identity");
     }
+    private static void MarkerHighlightUiTests()
+    {
+        var lab = new NativeChartLabWindow(); var all = new List<UIElement>(); Collect((UIElement)lab.Content, all);
+        var chart = all.Find(element => element is NativeChartSurface) as NativeChartSurface;
+        var load = FindButton(all, "Protocol TEST"); var first = FindButton(all, "Marker first");
+        var toggle = FindButton(all, "Marker highlight: ON");
+        Check(chart != null && load != null && first != null && toggle != null && !toggle.IsEnabled,
+            "marker highlight is present and disabled outside marker fixtures");
+        if (chart == null || load == null || first == null || toggle == null) return;
+        chart.FakeResize(900, 480); load.FakeClick(); var dc = Render(chart);
+        Check(toggle.IsEnabled && ProtocolLines(dc, 0xFE, 0x9A).Count == 0,
+            "without a selected marker the focus accent is not invented");
+        first.FakeClick(); dc = Render(chart); var plot = PlotRecord(dc).Rect;
+        var lines = ProtocolLines(dc, 0xFE, 0x9A); var focus = chart.ProtocolMarkerFocus; var view = chart.Viewport;
+        if (focus == null) { Check(false, "marker navigation supplies a focus before rendering"); return; }
+        double x = plot.Left + (focus.Start - view.XMin) / view.XSpan * plot.Width;
+        Check(focus != null && focus.Label == "G1 mark" && lines.Count == 1 && !lines[0].Dashed
+            && Near(lines[0].Start.X, x) && Near(lines[0].End.X, x)
+            && dc.EllipseRecords.Exists(p => p.Color.R == 0xFE && p.Color.G == 0x9A && Near(p.Center.X, x) && p.HasPen && !p.HasFill),
+            "selected marker receives a ring and solid accent at its exact supplied time");
+        toggle.FakeClick(); dc = Render(chart);
+        Check(ProtocolLines(dc, 0xFE, 0x9A).Count == 0 && chart.ProtocolMarkerFocus == focus
+            && chart.Viewport.XMin == view.XMin && chart.Viewport.XMax == view.XMax
+            && toggle.Content.ToString() == "Marker highlight: OFF", "marker highlight off preserves focus and viewport");
+        toggle.FakeClick(); Check(ProtocolLines(Render(chart), 0xFE, 0x9A).Count == 1,
+            "marker highlight on restores exactly the selected marker accent");
+        chart.CycleProtocolGuides(); chart.CycleProtocolGuides(); dc = Render(chart);
+        Check(chart.ProtocolMarkerFocus == null && ProtocolLines(dc, 0xFE, 0x9A).Count == 0,
+            "source filtering hides the selected marker and its accent");
+        chart.ToggleProtocolDetail(NativeProtocolDetails.Markers);
+        Check(!toggle.IsEnabled, "hidden marker layer disables its display control");
+        chart.ToggleProtocolDetail(NativeProtocolDetails.Markers); load.FakeClick();
+        Check(chart.ProtocolMarkerFocus == null && ProtocolLines(Render(chart), 0xFE, 0x9A).Count == 0,
+            "rebind never highlights the prior marker identity");
+    }
 }

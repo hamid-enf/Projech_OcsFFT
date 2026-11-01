@@ -79,6 +79,21 @@ namespace Enf.OcsFFT.Charting.Native
         }
     }
 
+    /// <summary>Project one supplied marker time only. Callers must check
+    /// local coverage and the source/lane filters before drawing it.</summary>
+    public static class NativeProtocolMarkerProjection
+    {
+        public static bool TryCreate(NativeProtocolGuide marker, NativeViewport view, out double fraction)
+        {
+            fraction = double.NaN;
+            if (marker == null || marker.Shape != NativeProtocolShape.Marker || !view.IsValid
+                || marker.Start < view.XMin || marker.Start > view.XMax) return false;
+            double candidate = (marker.Start - view.XMin) / view.XSpan;
+            if (!NativeTrace.IsFinite(candidate) || candidate < 0 || candidate > 1) return false;
+            fraction = candidate; return true;
+        }
+    }
+
     /// <summary>Immutable metadata bound to one immutable digital document.
     /// A guide is suppressed if its lane lacks continuous finite sample
     /// coverage across its interval; a marker exactly at a sample requires

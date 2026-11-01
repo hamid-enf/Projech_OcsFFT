@@ -30,6 +30,22 @@ MODEL = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'Nati
          NATIVE / 'NativeDenseAnalog.cs', NATIVE / 'NativeDenseProjection.cs']
 COMMON = MODEL + [APP / 'ChartLabSamples.cs', APP / 'ChartLabAnalysis.cs', APP / 'ChartLabProtocol.cs'] + CORE_FFT + CORE_PROTOCOL
 CASES = [
+    ('protocol 393 marker x fraction is mirrored', False, NATIVE / 'NativeProtocolGuides.cs',
+     'double candidate = (marker.Start - view.XMin) / view.XSpan;', 'double candidate = (view.XMax - marker.Start) / view.XSpan;'),
+    ('protocol 393 marker accepts frame', False, NATIVE / 'NativeProtocolGuides.cs',
+     'marker.Shape != NativeProtocolShape.Marker || !view.IsValid', 'marker.Shape != NativeProtocolShape.Frame || !view.IsValid'),
+    ('protocol 393 marker rejects right boundary', False, NATIVE / 'NativeProtocolGuides.cs',
+     'marker.Start < view.XMin || marker.Start > view.XMax', 'marker.Start < view.XMin || marker.Start >= view.XMax'),
+    ('protocol 393 marker drawn before selection', True, NATIVE / 'NativeChartSurface.cs',
+     'NativeProtocolGuide marker = ProtocolMarkerFocus; double fraction;', 'NativeProtocolGuide marker = _protocolGuides == null || _protocolGuides.Count <= 4 ? null : _protocolGuides.At(4); double fraction;'),
+    ('protocol 393 marker accent not painted', True, NATIVE / 'NativeChartSurface.cs',
+     'if (lanes) DrawSelectedProtocolMarker(dc, plot);', 'if (!lanes) DrawSelectedProtocolMarker(dc, plot);'),
+    ('protocol 393 marker ring missing', True, NATIVE / 'NativeChartSurface.cs',
+     'dc.DrawEllipse(null, ProtocolMarkerFocusPen, new Point(x, top + height * 0.5), 5, 5);', ''),
+    ('protocol 393 marker toggle ignores off', True, NATIVE / 'NativeChartSurface.cs',
+     '_protocolMarkerHighlight = !_protocolMarkerHighlight;', '_protocolMarkerHighlight = true;'),
+    ('protocol 393 marker toggle disconnected', True, APP / 'NativeChartLabWindow.cs',
+     '_markerHighlight.Click += delegate { _chart.ToggleProtocolMarkerHighlight(); };', '_markerHighlight.Click += delegate { };'),
     ('protocol 392 includes suppressed frame', False, NATIVE / 'NativeProtocolGuides.cs',
      'if (known[i] && copy[i].Shape == NativeProtocolShape.Frame) frames.Add(i);', 'if (copy[i].Shape == NativeProtocolShape.Frame) frames.Add(i);'),
     ('protocol 392 reverses frame start order', False, NATIVE / 'NativeProtocolGuides.cs',

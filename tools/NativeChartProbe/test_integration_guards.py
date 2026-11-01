@@ -14,6 +14,11 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (NATIVE + 'NativeProtocolGuides.cs', 'marker.Start < view.XMin || marker.Start > view.XMax', 'false', 'selected marker accent must use only visible'),
+    (NATIVE + 'NativeChartSurface.cs', 'NativeProtocolGuide marker = ProtocolMarkerFocus; double fraction;', 'NativeProtocolGuide marker = null; double fraction;', 'selected marker accent must use only visible'),
+    (NATIVE + 'NativeChartSurface.cs', 'NativeProtocolMarkerProjection.TryCreate(marker, _view, out fraction)', 'false', 'selected marker accent must use only visible'),
+    (NATIVE + 'NativeChartSurface.cs', 'if (lanes) DrawSelectedProtocolMarker(dc, plot);', '', 'selected marker accent must use only visible'),
+    (APP + 'Views/NativeChartLabWindow.cs', '_markerHighlight.Click += delegate { _chart.ToggleProtocolMarkerHighlight(); };', '', 'selected marker accent must use only visible'),
     (NATIVE + 'NativeProtocolGuides.cs', 'if (known[i] && copy[i].Shape == NativeProtocolShape.Frame) frames.Add(i);', 'if (copy[i].Shape == NativeProtocolShape.Frame) frames.Add(i);', 'frame navigation must use supplied known spans'),
     (NATIVE + 'NativeProtocolGuides.cs', 'first > frame.Start || last < frame.End', 'false', 'frame navigation must use supplied known spans'),
     (NATIVE + 'NativeChartSurface.cs', '_protocolGuides.TryFrameIndex(_protocolMask, lanes, target, out index)', '_protocolGuides.TryFrameIndex(_protocolMask, lanes, 0, out index)', 'frame navigation must use supplied known spans'),

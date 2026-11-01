@@ -677,4 +677,30 @@ internal static partial class Program
         }
         Check(oracle, "180 random frame snapshots match independent chronological source/lane oracle");
     }
+    private static void MarkerProjectionTests()
+    {
+        var e = NativeProtocolSource.Encoder;
+        var marker = new NativeProtocolGuide(e, NativeProtocolShape.Marker, 0, 1, 1, "m");
+        var frame = new NativeProtocolGuide(e, NativeProtocolShape.Frame, 0, 1, 2, "f");
+        double fraction;
+        Check(NativeProtocolMarkerProjection.TryCreate(marker, View(0, 4, -1, 1), out fraction) && fraction == .25
+            && NativeProtocolMarkerProjection.TryCreate(marker, View(1, 3, -1, 1), out fraction) && fraction == 0
+            && NativeProtocolMarkerProjection.TryCreate(marker, View(0, 1, -1, 1), out fraction) && fraction == 1,
+            "marker projection uses the actual time including exact viewport edges");
+        Check(!NativeProtocolMarkerProjection.TryCreate(marker, View(1.1, 3, -1, 1), out fraction) && double.IsNaN(fraction)
+            && !NativeProtocolMarkerProjection.TryCreate(frame, View(0, 4, -1, 1), out fraction)
+            && !NativeProtocolMarkerProjection.TryCreate(null, View(0, 4, -1, 1), out fraction)
+            && !NativeProtocolMarkerProjection.TryCreate(marker, default(NativeViewport), out fraction),
+            "offscreen, non-marker and invalid items cannot fabricate a visible focus");
+        bool oracle = true; var rng = new Random(393);
+        for (int i = 0; i < 5000; i++)
+        {
+            double x = rng.Next(0, 1000) / 100.0, a = rng.Next(0, 1000) / 100.0, b = a + rng.Next(1, 300) / 100.0;
+            var item = new NativeProtocolGuide(e, NativeProtocolShape.Marker, 0, x, x, "m");
+            bool actual = NativeProtocolMarkerProjection.TryCreate(item, View(a, b, -1, 1), out fraction);
+            bool expected = a <= x && x <= b;
+            oracle &= actual == expected && (actual ? Near(fraction, (x - a) / (b - a)) : double.IsNaN(fraction));
+        }
+        Check(oracle, "5000 independent marker projections retain true time and offscreen refusal");
+    }
 }
