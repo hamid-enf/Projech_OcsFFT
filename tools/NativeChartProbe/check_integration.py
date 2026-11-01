@@ -207,6 +207,15 @@ def check(overlay=None, bom_overlay=None):
          and 'result.FrameStartSeconds[result.FrameCount - 1], result.SampleRateHz / 2.0' in analysis
          and 'heights[row, col] = 2.0 * (clipped - floorDb) / (ceilingDb - floorDb) - 1.0;' in analysis,
          '3D STFT mapping must retain gaps, physical extents and normalized clipping')
+    neighbor_mesh = read(BASE + 'src/OcsFFT.Charting.Native/NativeMesh3D.cs')
+    neighbor_surface = read(BASE + 'src/OcsFFT.Charting.Native/NativeMeshSurface.cs')
+    want('double.IsNaN(_heights[r, c]) ? NativeMeshNeighbor.Unknown : NativeMeshNeighbor.Finite' in neighbor_mesh
+         and 'if (!cardinal || row < 0 || row >= Rows || column < 0 || column >= Columns' in neighbor_mesh
+         and '_mesh != null && _showVertices' in neighbor_surface
+         and 'is UNKNOWN; selection unchanged; no gap skipped.' in neighbor_surface
+         and 'rowPrev3D.Click += delegate { mesh.MoveSelectedVertex(-1, 0); };' in lab
+         and 'colNext3D.Click += delegate { mesh.MoveSelectedVertex(0, 1); };' in lab,
+         '3D neighbor navigation must preserve cardinal source indices and unknowns')
     focus_heat = read(BASE + 'src/OcsFFT.Charting.Native/NativeHeatmap.cs')
     focus_heat_surface = read(BASE + 'src/OcsFFT.Charting.Native/NativeHeatmapSurface.cs')
     focus_spectrum = read(BASE + 'src/OcsFFT.Charting.Native/NativeSpectrumBars.cs')

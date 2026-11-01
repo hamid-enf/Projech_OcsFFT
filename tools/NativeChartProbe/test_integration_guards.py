@@ -14,6 +14,12 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (NATIVE + 'NativeMesh3D.cs', 'double.IsNaN(_heights[r, c]) ? NativeMeshNeighbor.Unknown : NativeMeshNeighbor.Finite', 'NativeMeshNeighbor.Finite', '3D neighbor navigation must preserve'),
+    (NATIVE + 'NativeMesh3D.cs', 'if (!cardinal || row < 0 || row >= Rows || column < 0 || column >= Columns', 'if (row < 0 || row >= Rows || column < 0 || column >= Columns', '3D neighbor navigation must preserve'),
+    (NATIVE + 'NativeMeshSurface.cs', '_mesh != null && _showVertices', '_mesh != null', '3D neighbor navigation must preserve'),
+    (NATIVE + 'NativeMeshSurface.cs', 'is UNKNOWN; selection unchanged; no gap skipped.', 'always a finite vertex.', '3D neighbor navigation must preserve'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'rowPrev3D.Click += delegate { mesh.MoveSelectedVertex(-1, 0); };', 'rowPrev3D.Click += delegate { };', '3D neighbor navigation must preserve'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'colNext3D.Click += delegate { mesh.MoveSelectedVertex(0, 1); };', 'colNext3D.Click += delegate { };', '3D neighbor navigation must preserve'),
     (NATIVE + 'NativeHeatmap.cs', 'cellWidth * 1.24', 'cellWidth * 0.8', 'STFT cell fit and spectrum bin center must retain'),
     (NATIVE + 'NativeHeatmap.cs', 'lower <= start && upper >= end', 'lower <= end', 'STFT cell fit and spectrum bin center must retain'),
     (NATIVE + 'NativeHeatmapSurface.cs', 'if (_data == null || !_data.TryCellFit(_selectedRow, _selectedColumn, out next)) return false;', 'if (_data == null || !_data.TryCellFit(0, 0, out next)) return false;', 'STFT cell fit and spectrum bin center must retain'),

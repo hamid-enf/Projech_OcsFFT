@@ -66,6 +66,31 @@ namespace Enf.OcsFFT.Charting.Native
                     && IsUnobscured(VertexPoint(vertex, plot), plot);
             }
         }
+        /// <summary>Neighbor navigation is available for original selected
+        /// vertices while points are shown. UNKNOWN is an actionable target
+        /// so it can be reported; it is never promoted to a selected vertex.</summary>
+        public bool CanMoveSelectedVertex(int rowDelta, int columnDelta)
+        {
+            int row, column;
+            return _mesh != null && _showVertices
+                && _mesh.Neighbor(_selectedRow, _selectedColumn, rowDelta, columnDelta, out row, out column) != NativeMeshNeighbor.Invalid;
+        }
+        public bool MoveSelectedVertex(int rowDelta, int columnDelta)
+        {
+            if (!CanMoveSelectedVertex(rowDelta, columnDelta)) return false;
+            int row, column;
+            NativeMeshNeighbor neighbor = _mesh.Neighbor(_selectedRow, _selectedColumn, rowDelta, columnDelta, out row, out column);
+            CancelGesture();
+            if (neighbor == NativeMeshNeighbor.Unknown)
+            {
+                _pickMessage = "Adjacent r" + row.ToString(CultureInfo.InvariantCulture) + " c"
+                    + column.ToString(CultureInfo.InvariantCulture) + " is UNKNOWN; selection unchanged; no gap skipped.";
+                Publish(); return false;
+            }
+            _selectedRow = row; _selectedColumn = column; _pickMessage = "";
+            Publish(); return true;
+        }
+
         public NativeMeshDirections Directions { get { return _directions; } }
         public int FilteredSegmentCount
         {

@@ -4,6 +4,10 @@ using System.Collections.Generic;
 
 namespace Enf.OcsFFT.Charting.Native
 {
+    /// <summary>A cardinal neighbor is either invalid/outside the grid,
+    /// explicitly unknown, or an original finite vertex.</summary>
+    public enum NativeMeshNeighbor { Invalid, Unknown, Finite }
+
     /// <summary>A normalized display height grid; NaN denotes missing cells.
     /// No acquisition, STFT calculation, interpolation or measurement occurs here.</summary>
     public sealed class NativeHeightMesh
@@ -13,6 +17,22 @@ namespace Enf.OcsFFT.Charting.Native
         public int Rows { get { return _heights.GetLength(0); } }
         public int Columns { get { return _heights.GetLength(1); } }
         public double HeightAt(int row, int column) { return _heights[row, column]; }
+
+        /// <summary>Inspect one adjacent grid index without wrapping, skipping
+        /// unknowns or deriving an edge. Starting at an unknown is invalid;
+        /// an unknown target returns its real indices but is not a vertex.</summary>
+        public NativeMeshNeighbor Neighbor(int row, int column, int rowDelta, int columnDelta, out int nextRow, out int nextColumn)
+        {
+            nextRow = nextColumn = -1;
+            bool cardinal = (rowDelta == 0 && (columnDelta == -1 || columnDelta == 1))
+                || (columnDelta == 0 && (rowDelta == -1 || rowDelta == 1));
+            if (!cardinal || row < 0 || row >= Rows || column < 0 || column >= Columns || double.IsNaN(_heights[row, column]))
+                return NativeMeshNeighbor.Invalid;
+            int r = row + rowDelta, c = column + columnDelta;
+            if (r < 0 || r >= Rows || c < 0 || c >= Columns) return NativeMeshNeighbor.Invalid;
+            nextRow = r; nextColumn = c;
+            return double.IsNaN(_heights[r, c]) ? NativeMeshNeighbor.Unknown : NativeMeshNeighbor.Finite;
+        }
 
         public NativeHeightMesh(double[,] heights)
         {

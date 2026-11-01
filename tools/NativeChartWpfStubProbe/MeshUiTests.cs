@@ -336,4 +336,57 @@ internal static partial class Program
         Check(mesh.PickMessage.Contains("axes overlay") && !mesh.TryGetSelectedVertex(out selected),
             "opaque axes inset cannot select an underlying hidden point");
     }
+    private static void MeshNeighborUiTests()
+    {
+        var lab = new NativeChartLabWindow(); var all = new List<UIElement>(); Collect((UIElement)lab.Content, all);
+        var mesh = all.Find(e => e is NativeMeshSurface) as NativeMeshSurface;
+        var chart = all.Find(e => e is NativeChartSurface) as NativeChartSurface;
+        var points = FindButton(all, "3D points: OFF"); var rowPrev = FindButton(all, "3D row -"); var rowNext = FindButton(all, "3D row +");
+        var colPrev = FindButton(all, "3D col -"); var colNext = FindButton(all, "3D col +");
+        Check(mesh != null && chart != null && points != null && rowPrev != null && rowNext != null && colPrev != null && colNext != null
+            && !rowPrev.IsEnabled && !rowNext.IsEnabled && !colPrev.IsEnabled && !colNext.IsEnabled,
+            "3D adjacent-index controls are disabled without an explicitly selected vertex");
+        if (mesh == null || chart == null || points == null || rowPrev == null || rowNext == null || colPrev == null || colNext == null) return;
+        mesh.FakeResize(900, 340); chart.FakeResize(900, 480); var view2D = chart.Viewport;
+        var data = new NativeHeightMesh(new double[,] { { -.8, double.NaN, .2 }, { .3, .9, .1 }, { -.4, 0, .5 } });
+        mesh.SetMesh(data); points.FakeClick(); mesh.ApplyPreset(NativeMeshPreset.Top);
+        var ctx = new DrawingContext(); mesh.FakeRender(ctx); var plot = PlotRecord(ctx).Rect;
+        var projected = NativeMeshProjection.Build(data, mesh.View.Yaw, mesh.View.Pitch); NativeMeshVertex source = default(NativeMeshVertex);
+        for (int i = 0; i < projected.VertexCount; i++) if (projected.VertexAt(i).Row == 1 && projected.VertexAt(i).Column == 1) source = projected.VertexAt(i);
+        double scale = Math.Min(plot.Width, plot.Height) * .28 * mesh.View.Zoom;
+        double x = plot.Left + plot.Width * (.5 + mesh.View.PanX) + scale * source.X;
+        double y = plot.Top + plot.Height * (.52 + mesh.View.PanY) + scale * source.Y;
+        mesh.FakeDown(Down(x, y)); mesh.FakeUp(Up(x, y)); NativeMeshVertex selected;
+        Check(mesh.TryGetSelectedVertex(out selected) && selected.Row == 1 && selected.Column == 1
+            && rowPrev.IsEnabled && rowNext.IsEnabled && colPrev.IsEnabled && colNext.IsEnabled,
+            "a finite original 3D vertex enables its four in-bounds neighbors");
+        var before = mesh.View; mesh.FakeDown(Down(x, y)); rowPrev.FakeClick();
+        Check(!mesh.IsMouseCaptured && mesh.TryGetSelectedVertex(out selected) && selected.Row == 1 && selected.Column == 1
+            && mesh.PickMessage.Contains("r0 c1") && mesh.PickMessage.Contains("UNKNOWN")
+            && mesh.PickMessage.Contains("selection unchanged") && mesh.View.Yaw == before.Yaw && mesh.View.Pitch == before.Pitch
+            && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)
+                && ((TextBlock)e).Text.Contains("r0 c1") && ((TextBlock)e).Text.Contains("Selected r1 c1")),
+            "unknown neighbor cancels drag, reports the target and retains the selected original vertex");
+        colNext.FakeClick();
+        Check(mesh.TryGetSelectedVertex(out selected) && selected.Row == 1 && selected.Column == 2 && selected.Height == .1
+            && mesh.PickMessage.Length == 0 && !colNext.IsEnabled && mesh.View.Yaw == before.Yaw && mesh.View.Pitch == before.Pitch
+            && SameView(view2D, chart.Viewport),
+            "finite column step clears warning, respects boundary and preserves camera plus independent 2D view");
+        rowNext.FakeClick();
+        Check(mesh.TryGetSelectedVertex(out selected) && selected.Row == 2 && selected.Column == 2 && selected.Height == .5
+            && !rowNext.IsEnabled && !colNext.IsEnabled && !mesh.MoveSelectedVertex(1, 0) && !mesh.MoveSelectedVertex(1, 1)
+            && !mesh.MoveSelectedVertex(int.MinValue, 0), "3D vertex navigation never wraps or accepts non-cardinal/extreme movement");
+        points.FakeClick();
+        Check(!rowPrev.IsEnabled && !colPrev.IsEnabled && !mesh.MoveSelectedVertex(-1, 0)
+            && mesh.TryGetSelectedVertex(out selected) && selected.Row == 2 && selected.Column == 2,
+            "hiding points disables index navigation without destroying the original selection");
+        points.FakeClick(); rowPrev.FakeClick();
+        Check(mesh.TryGetSelectedVertex(out selected) && selected.Row == 1 && selected.Column == 2,
+            "restoring points resumes movement from the same selected grid identity");
+        mesh.SetMesh(data);
+        Check(!mesh.TryGetSelectedVertex(out selected) && !rowPrev.IsEnabled && !rowNext.IsEnabled
+            && !colPrev.IsEnabled && !colNext.IsEnabled && SameView(view2D, chart.Viewport),
+            "replacing the 3D snapshot clears navigation identity without affecting 2D");
+    }
+
 }

@@ -433,6 +433,7 @@ internal static partial class Program
         MeshAxesUiTests();
         MeshVertexUiTests();
         MeshVertexHitUiTests();
+        MeshNeighborUiTests();
         MeshDirectionUiTests();
         MeshGestureUiTests();
         SpectrumBarUiTests();

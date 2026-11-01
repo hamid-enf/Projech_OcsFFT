@@ -744,6 +744,14 @@ namespace Enf.OcsFFT.App.Views
             var meshDemo = Button("3D heights TEST"); var meshStft = Button("3D STFT CALC"); var meshGap = Button("3D STFT gap");
             var colors3D = Button("3D colors: SPECTRUM"); var axes3D = Button("3D axes: ON");
             var wires3D = Button("3D wires: X+Y"); var points3D = Button("3D points: OFF");
+            var rowPrev3D = Button("3D row -"); var rowNext3D = Button("3D row +");
+            var colPrev3D = Button("3D col -"); var colNext3D = Button("3D col +");
+            rowPrev3D.ToolTip = rowNext3D.ToolTip = colPrev3D.ToolTip = colNext3D.ToolTip =
+                "Move one original grid index, not screen direction. No wrap or skipping: UNKNOWN retains selection and is reported. Camera and 2D chart are unchanged; not a measurement.";
+            rowPrev3D.Click += delegate { mesh.MoveSelectedVertex(-1, 0); };
+            rowNext3D.Click += delegate { mesh.MoveSelectedVertex(1, 0); };
+            colPrev3D.Click += delegate { mesh.MoveSelectedVertex(0, -1); };
+            colNext3D.Click += delegate { mesh.MoveSelectedVertex(0, 1); };
             var top3D = Button("3D top"); var front3D = Button("3D front");
             var side3D = Button("3D side"); var oblique3D = Button("3D oblique");
             rotate3D.Click += delegate { mesh.Rotate(); };
@@ -772,6 +780,7 @@ namespace Enf.OcsFFT.App.Views
             meshButtons.Children.Add(meshDemo); meshButtons.Children.Add(meshStft); meshButtons.Children.Add(meshGap);
             meshButtons.Children.Add(rotate3D); meshButtons.Children.Add(reset3D); meshButtons.Children.Add(drag3D); meshButtons.Children.Add(colors3D); meshButtons.Children.Add(axes3D);
             meshButtons.Children.Add(wires3D); meshButtons.Children.Add(points3D);
+            meshButtons.Children.Add(rowPrev3D); meshButtons.Children.Add(rowNext3D); meshButtons.Children.Add(colPrev3D); meshButtons.Children.Add(colNext3D);
             meshButtons.Children.Add(top3D); meshButtons.Children.Add(front3D); meshButtons.Children.Add(side3D); meshButtons.Children.Add(oblique3D);
             threeD.Children.Add(meshButtons);
             threeD.Children.Add(mesh);
@@ -783,6 +792,8 @@ namespace Enf.OcsFFT.App.Views
                 colors3D.Content = "3D colors: " + (mesh.SpectrumColors ? "SPECTRUM" : "MONO");
                 axes3D.Content = "3D axes: " + (mesh.AxesVisible ? "ON" : "OFF");
                 points3D.Content = "3D points: " + (mesh.VerticesVisible ? "ON" : "OFF");
+                rowPrev3D.IsEnabled = mesh.CanMoveSelectedVertex(-1, 0); rowNext3D.IsEnabled = mesh.CanMoveSelectedVertex(1, 0);
+                colPrev3D.IsEnabled = mesh.CanMoveSelectedVertex(0, -1); colNext3D.IsEnabled = mesh.CanMoveSelectedVertex(0, 1);
                 wires3D.Content = "3D wires: " + (mesh.Directions == NativeMeshDirections.Both ? "X+Y"
                     : mesh.Directions == NativeMeshDirections.XRows ? "X only" : "Y only");
                 meshStatus.Text = "Orthographic · yaw " + mesh.YawDegrees.ToString("0", CultureInfo.InvariantCulture)
@@ -793,14 +804,18 @@ namespace Enf.OcsFFT.App.Views
                     + mesh.FiniteVertexCount.ToString(CultureInfo.InvariantCulture) + " finite source vertices before clipping; points may overlap.";
                 NativeMeshVertex selectedVertex;
                 if (!mesh.VerticesVisible) meshStatus.Text += " Points hidden; click inspection disabled.";
-                else if (mesh.PickMessage.Length > 0) meshStatus.Text += " " + mesh.PickMessage;
-                else if (mesh.TryGetSelectedVertex(out selectedVertex))
-                    meshStatus.Text += " Selected r" + selectedVertex.Row.ToString(CultureInfo.InvariantCulture)
-                        + " c" + selectedVertex.Column.ToString(CultureInfo.InvariantCulture) + " · normalized height "
-                        + selectedVertex.Height.ToString("G6", CultureInfo.InvariantCulture)
-                        + (mesh.SelectedVertexVisible ? " · marker visible." : " · marker offscreen or hidden by axes.")
-                        + " Screen-space only, not depth or measurement.";
-                else meshStatus.Text += " Click a visible original dot; near-overlaps are ambiguous. Screen-space only; not depth or measurement.";
+                else
+                {
+                    if (mesh.PickMessage.Length > 0) meshStatus.Text += " " + mesh.PickMessage;
+                    if (mesh.TryGetSelectedVertex(out selectedVertex))
+                        meshStatus.Text += " Selected r" + selectedVertex.Row.ToString(CultureInfo.InvariantCulture)
+                            + " c" + selectedVertex.Column.ToString(CultureInfo.InvariantCulture) + " · normalized height "
+                            + selectedVertex.Height.ToString("G6", CultureInfo.InvariantCulture)
+                            + (mesh.SelectedVertexVisible ? " · marker visible." : " · marker offscreen or hidden by axes.")
+                            + " Screen-space only, not depth or measurement.";
+                    else if (mesh.PickMessage.Length == 0)
+                        meshStatus.Text += " Click a visible original dot; near-overlaps are ambiguous. Screen-space only; not depth or measurement.";
+                }
             };
             threeD.Children.Add(meshStatus);
             mesh.SetMesh(ChartLabSamples.MeshDemo());

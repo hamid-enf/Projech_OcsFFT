@@ -170,4 +170,45 @@ internal static partial class Program
         }
         Check(oracle, "1500 screen-space 3D hit queries match sorted-distance and clipping oracle");
     }
+    private static NativeMeshNeighbor SafeNeighbor(NativeHeightMesh mesh, int row, int column, int dr, int dc, out int nextRow, out int nextColumn)
+    {
+        try { return mesh.Neighbor(row, column, dr, dc, out nextRow, out nextColumn); }
+        catch (Exception) { nextRow = nextColumn = -999; return (NativeMeshNeighbor)(-1); }
+    }
+    private static void MeshNeighborTests()
+    {
+        var values = new double[,] { { 0, double.NaN, .2 }, { .3, .4, .5 }, { -.1, -.2, -.3 } };
+        var mesh = new NativeHeightMesh(values); int row, column;
+        Check(mesh.Neighbor(1, 1, -1, 0, out row, out column) == NativeMeshNeighbor.Unknown && row == 0 && column == 1
+            && double.IsNaN(mesh.HeightAt(row, column)), "3D adjacent unknown is reported at its own index, not promoted or skipped");
+        Check(mesh.Neighbor(1, 1, 0, 1, out row, out column) == NativeMeshNeighbor.Finite && row == 1 && column == 2
+            && mesh.HeightAt(row, column) == .5, "3D finite neighbor is exactly one original row/column step");
+        Check(SafeNeighbor(mesh, 0, 0, -1, 0, out row, out column) == NativeMeshNeighbor.Invalid && row == -1 && column == -1
+            && SafeNeighbor(mesh, 1, 1, 1, 1, out row, out column) == NativeMeshNeighbor.Invalid && row == -1 && column == -1
+            && SafeNeighbor(mesh, 1, 1, int.MinValue, 0, out row, out column) == NativeMeshNeighbor.Invalid && row == -1 && column == -1
+            && SafeNeighbor(mesh, 0, 1, 1, 0, out row, out column) == NativeMeshNeighbor.Invalid && row == -1 && column == -1,
+            "3D neighbor refuses wrap, diagonal, extreme delta and unknown starting vertex without throwing");
+        var rng = new Random(405); bool correct = true; int queries = 0;
+        for (int trial = 0; trial < 180; trial++)
+        {
+            int rows = rng.Next(2, 16), cols = rng.Next(2, 16); var z = new double[rows, cols];
+            for (int r = 0; r < rows; r++) for (int c = 0; c < cols; c++) z[r, c] = rng.Next(5) == 0 ? double.NaN : rng.Next(-10, 11) / 10.0;
+            var snapshot = new NativeHeightMesh(z);
+            for (int q = 0; q < 100; q++)
+            {
+                int r = rng.Next(-1, rows + 1), c = rng.Next(-1, cols + 1), dr = rng.Next(-1, 2), dc = rng.Next(-1, 2);
+                bool cardinal = Math.Abs(dr) + Math.Abs(dc) == 1;
+                bool start = r >= 0 && r < rows && c >= 0 && c < cols && !double.IsNaN(z[r, c]);
+                int nr = r + dr, nc = c + dc;
+                bool inside = nr >= 0 && nr < rows && nc >= 0 && nc < cols;
+                NativeMeshNeighbor expected = !cardinal || !start || !inside ? NativeMeshNeighbor.Invalid
+                    : double.IsNaN(z[nr, nc]) ? NativeMeshNeighbor.Unknown : NativeMeshNeighbor.Finite;
+                var actual = SafeNeighbor(snapshot, r, c, dr, dc, out row, out column);
+                correct &= actual == expected && (expected == NativeMeshNeighbor.Invalid ? row == -1 && column == -1 : row == nr && column == nc);
+                queries++;
+            }
+        }
+        Check(correct && queries == 18000, "18000 3D neighbor queries match an independent index/gap oracle");
+    }
+
 }
