@@ -743,7 +743,7 @@ namespace Enf.OcsFFT.App.Views
             axes3D.Click += delegate { mesh.ToggleAxes(); };
             wires3D.ToolTip = "Show existing X-aligned rows, Y-aligned columns, or both. This filters display only; unknown vertices remain disconnected.";
             wires3D.Click += delegate { mesh.CycleDirections(); };
-            points3D.ToolTip = "Show original finite grid vertices only, independently of edge filters. Counts are before clipping; points may overlap. Not a measurement.";
+            points3D.ToolTip = "Show original finite grid vertices only, independently of edge filters. Click a visible dot to inspect it; screen-space overlaps can be ambiguous. Counts are before clipping. Not a measurement.";
             points3D.Click += delegate { mesh.ToggleVertices(); };
             top3D.Click += delegate { mesh.ApplyPreset(NativeMeshPreset.Top); };
             front3D.Click += delegate { mesh.ApplyPreset(NativeMeshPreset.Front); };
@@ -778,6 +778,16 @@ namespace Enf.OcsFFT.App.Views
                     + mesh.FilteredSegmentCount.ToString(CultureInfo.InvariantCulture) + " of "
                     + mesh.SegmentCount.ToString(CultureInfo.InvariantCulture) + " adjacent segments enabled before clipping; gaps are not bridged. "
                     + mesh.FiniteVertexCount.ToString(CultureInfo.InvariantCulture) + " finite source vertices before clipping; points may overlap.";
+                NativeMeshVertex selectedVertex;
+                if (!mesh.VerticesVisible) meshStatus.Text += " Points hidden; click inspection disabled.";
+                else if (mesh.PickMessage.Length > 0) meshStatus.Text += " " + mesh.PickMessage;
+                else if (mesh.TryGetSelectedVertex(out selectedVertex))
+                    meshStatus.Text += " Selected r" + selectedVertex.Row.ToString(CultureInfo.InvariantCulture)
+                        + " c" + selectedVertex.Column.ToString(CultureInfo.InvariantCulture) + " · normalized height "
+                        + selectedVertex.Height.ToString("G6", CultureInfo.InvariantCulture)
+                        + (mesh.SelectedVertexVisible ? " · marker visible." : " · marker offscreen or hidden by axes.")
+                        + " Screen-space only, not depth or measurement.";
+                else meshStatus.Text += " Click a visible original dot; near-overlaps are ambiguous. Screen-space only; not depth or measurement.";
             };
             threeD.Children.Add(meshStatus);
             mesh.SetMesh(ChartLabSamples.MeshDemo());

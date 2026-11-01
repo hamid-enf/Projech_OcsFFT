@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using Enf.OcsFFT.App.Views;
 using Enf.OcsFFT.Charting.Native;
@@ -288,5 +289,51 @@ internal static partial class Program
         var unknown = new DrawingContext(); blank.FakeRender(unknown);
         Check(blank.VerticesVisible && blank.FiniteVertexCount == 0 && unknown.Lines.Count == 0 && unknown.EllipseRecords.Count == 0,
             "all-unknown input produces neither vertices nor edges");
+    }
+    private static void MeshVertexHitUiTests()
+    {
+        var lab = new NativeChartLabWindow(); var all = new List<UIElement>(); Collect((UIElement)lab.Content, all);
+        var mesh = all.Find(e => e is NativeMeshSurface) as NativeMeshSurface;
+        var points = FindButton(all, "3D points: OFF");
+        Check(mesh != null && points != null && !mesh.VerticesVisible, "3D point inspection starts opt-in");
+        if (mesh == null || points == null) return;
+        mesh.FakeResize(900, 340);
+        var data = new NativeHeightMesh(new double[,] { { -.8, double.NaN }, { .3, .9 } });
+        mesh.SetMesh(data); var ctx = new DrawingContext(); mesh.FakeRender(ctx); var plot = PlotRecord(ctx).Rect;
+        var projected = NativeMeshProjection.Build(data, mesh.View.Yaw, mesh.View.Pitch); var vertex = projected.VertexAt(1);
+        double scale = Math.Min(plot.Width, plot.Height) * .28 * mesh.View.Zoom;
+        double x = plot.Left + plot.Width * (.5 + mesh.View.PanX) + scale * vertex.X;
+        double y = plot.Top + plot.Height * (.52 + mesh.View.PanY) + scale * vertex.Y;
+        mesh.FakeDown(Down(x, y)); mesh.FakeUp(Up(x, y)); NativeMeshVertex selected;
+        Check(!mesh.TryGetSelectedVertex(out selected), "hidden points cannot be selected by a click");
+        points.FakeClick(); mesh.FakeDown(Down(x, y)); mesh.FakeUp(Up(x, y)); ctx = new DrawingContext(); mesh.FakeRender(ctx);
+        Check(mesh.TryGetSelectedVertex(out selected) && selected.Row == 1 && selected.Column == 0 && selected.Height == .3
+            && mesh.SelectedVertexVisible && ctx.EllipseRecords.Exists(e => e.HasPen && !e.HasFill && e.Color.R == 0xFF && e.Color.G == 0xD8
+                && Near(e.Center.X, x) && Near(e.Center.Y, y))
+            && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)
+                && ((TextBlock)e).Text.Contains("Selected r1 c0") && ((TextBlock)e).Text.Contains("not depth or measurement")),
+            "click selects and rings the exact finite original vertex with honest screen-space status");
+        var view = mesh.View; mesh.FakeDown(Down(x, y)); mesh.FakeMove(Move(x + 30, y + 20, MouseButtonState.Pressed)); mesh.FakeUp(Up(x, y));
+        Check(mesh.TryGetSelectedVertex(out selected) && selected.Row == 1 && selected.Column == 0 && mesh.View.PanX != view.PanX,
+            "left drag still pans without changing selected vertex");
+        mesh.Rotate(); Check(mesh.TryGetSelectedVertex(out selected) && selected.Row == 1 && selected.Column == 0
+            && selected.Height == .3 && mesh.SelectedVertexVisible, "rotation reprojects the same original vertex identity");
+        points.FakeClick(); ctx = new DrawingContext(); mesh.FakeRender(ctx);
+        Check(!mesh.VerticesVisible && mesh.TryGetSelectedVertex(out selected) && !mesh.SelectedVertexVisible
+            && !ctx.EllipseRecords.Exists(e => e.HasPen && e.Color.R == 0xFF && e.Color.G == 0xD8),
+            "point toggle hides the selection without changing original identity");
+        points.FakeClick(); Check(mesh.SelectedVertexVisible, "restoring points restores the same selection if in view");
+        var overlap = new NativeHeightMesh(new double[2, 2]); mesh.SetMesh(overlap);
+        Check(!mesh.TryGetSelectedVertex(out selected), "new mesh snapshot clears stale selected identity");
+        mesh.ApplyPreset(NativeMeshPreset.Front); ctx = new DrawingContext(); mesh.FakeRender(ctx); plot = PlotRecord(ctx).Rect;
+        scale = Math.Min(plot.Width, plot.Height) * .28 * mesh.View.Zoom;
+        x = plot.Left + plot.Width * (.5 + mesh.View.PanX) - scale; y = plot.Top + plot.Height * (.52 + mesh.View.PanY);
+        mesh.FakeDown(Down(x, y)); mesh.FakeUp(Up(x, y));
+        Check(!mesh.TryGetSelectedVertex(out selected) && mesh.PickMessage.Contains("ambiguous")
+            && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text) && ((TextBlock)e).Text.Contains("ambiguous")),
+            "front-view overlap reports ambiguity instead of inferring which point is nearer in depth");
+        x = plot.Left + 20; y = plot.Bottom - 40; mesh.FakeDown(Down(x, y)); mesh.FakeUp(Up(x, y));
+        Check(mesh.PickMessage.Contains("axes overlay") && !mesh.TryGetSelectedVertex(out selected),
+            "opaque axes inset cannot select an underlying hidden point");
     }
 }

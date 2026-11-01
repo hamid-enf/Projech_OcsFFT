@@ -17,6 +17,8 @@ namespace Enf.OcsFFT.Charting.Native
         private NativeMeshDirections _directions = NativeMeshDirections.Both;
         private double _scaleMin = -1.0, _scaleMax = 1.0;
         private string _scaleUnit = "norm";
+        private int _selectedRow = -1, _selectedColumn = -1;
+        private string _pickMessage = "";
         private Rect _pressPlot;
         private double _pressX, _pressY;
         private static readonly Brush Background = BrushOf(0x12, 0x19, 0x24);
@@ -26,6 +28,7 @@ namespace Enf.OcsFFT.Charting.Native
         private static readonly Pen Border = PenOf(0x54, 0x68, 0x7C);
         private static readonly Pen RowPen = PenOf(0x57, 0xD5, 0xEC);
         private static readonly Pen ColumnPen = PenOf(0x49, 0x8B, 0xC0);
+        private static readonly Pen SelectedVertexPen = PenOf(0xFF, 0xD8, 0x71);
         private static readonly Pen[] SpectrumPens = BuildSpectrumPens();
         private static readonly Brush AxisBackdrop = BrushOf(0x18, 0x22, 0x30);
         private static readonly Pen AxisX = PenOf(0xFF, 0x89, 0x65);
@@ -42,6 +45,27 @@ namespace Enf.OcsFFT.Charting.Native
         /// <summary>Finite source vertices before viewport clipping, not a count of visible dots.</summary>
         public int FiniteVertexCount { get { return _geometry == null ? 0 : _geometry.VertexCount; } }
         public bool VerticesVisible { get { return _showVertices; } }
+        public string PickMessage { get { return _pickMessage; } }
+        public bool TryGetSelectedVertex(out NativeMeshVertex vertex)
+        {
+            vertex = default(NativeMeshVertex);
+            if (_geometry == null || _selectedRow < 0 || _selectedColumn < 0) return false;
+            for (int i = 0; i < _geometry.VertexCount; i++)
+            {
+                NativeMeshVertex candidate = _geometry.VertexAt(i);
+                if (candidate.Row == _selectedRow && candidate.Column == _selectedColumn) { vertex = candidate; return true; }
+            }
+            return false;
+        }
+        public bool SelectedVertexVisible
+        {
+            get
+            {
+                NativeMeshVertex vertex; Rect plot = Plot();
+                return _showVertices && !plot.IsEmpty && TryGetSelectedVertex(out vertex)
+                    && IsUnobscured(VertexPoint(vertex, plot), plot);
+            }
+        }
         public NativeMeshDirections Directions { get { return _directions; } }
         public int FilteredSegmentCount
         {
@@ -72,6 +96,7 @@ namespace Enf.OcsFFT.Charting.Native
             NativeMeshProjection geometry = NativeMeshProjection.Build(mesh, initial.Yaw, initial.Pitch);
             CancelGesture(); _mesh = mesh; _geometry = geometry; _view = initial; _rotateDrag = false;
             _scaleMin = minimum; _scaleMax = maximum; _scaleUnit = unit;
+            _selectedRow = _selectedColumn = -1; _pickMessage = "";
             Publish();
         }
 
@@ -163,8 +188,7 @@ namespace Enf.OcsFFT.Charting.Native
             Rect plot = Plot();
             if (_geometry == null || plot.IsEmpty) return;
             dc.DrawRectangle(PlotBackground, Border, plot);
-            double scale = Math.Min(plot.Width, plot.Height) * 0.28 * _view.Zoom;
-            double cx = plot.Left + plot.Width * (0.5 + _view.PanX), cy = plot.Top + plot.Height * (0.52 + _view.PanY);
+            double cx, cy, scale; MeshTransform(plot, out cx, out cy, out scale);
             dc.PushClip(new RectangleGeometry(plot));
             for (int i = 0; i < _geometry.Count; i++)
             {
@@ -183,6 +207,12 @@ namespace Enf.OcsFFT.Charting.Native
                     Brush brush = _spectrumColors ? SpectrumPen(vertex.Height).Brush : VertexBrush;
                     dc.DrawEllipse(brush, null, new Point(cx + scale * vertex.X, cy + scale * vertex.Y), 2, 2);
                 }
+            NativeMeshVertex selected;
+            if (_showVertices && TryGetSelectedVertex(out selected))
+            {
+                Point at = VertexPoint(selected, plot);
+                if (IsUnobscured(at, plot)) dc.DrawEllipse(null, SelectedVertexPen, at, 6, 6);
+            }
             dc.Pop();
             if (_showAxes) DrawAxes(dc, plot);
             if (_spectrumColors && ActualWidth >= 180) DrawScale(dc, plot);
@@ -190,6 +220,50 @@ namespace Enf.OcsFFT.Charting.Native
             var title = new FormattedText("ORTHOGRAPHIC WIREFRAME · X/Y/Z NORMALIZED", CultureInfo.InvariantCulture,
                 FlowDirection.LeftToRight, Typeface, 10.0, Text, dpi);
             if (title.Width < plot.Width) dc.DrawText(title, new Point(plot.Left + 8, plot.Top + 6));
+        }
+
+        private void MeshTransform(Rect plot, out double cx, out double cy, out double scale)
+        {
+            scale = Math.Min(plot.Width, plot.Height) * 0.28 * _view.Zoom;
+            cx = plot.Left + plot.Width * (0.5 + _view.PanX);
+            cy = plot.Top + plot.Height * (0.52 + _view.PanY);
+        }
+        private Point VertexPoint(NativeMeshVertex vertex, Rect plot)
+        {
+            double cx, cy, scale; MeshTransform(plot, out cx, out cy, out scale);
+            return new Point(cx + scale * vertex.X, cy + scale * vertex.Y);
+        }
+        private bool IsUnobscured(Point point, Rect plot)
+        {
+            if (!plot.Contains(point)) return false;
+            if (!_showAxes || plot.Width < 180 || plot.Height < 130) return true;
+            return !new Rect(plot.Left + 8, plot.Bottom - 108, 116, 100).Contains(point);
+        }
+        private void PickVertex(Point point, Rect plot)
+        {
+            // Reject a 12-DIP halo around the opaque axes inset, so no hidden
+            // source vertex can be selected through the inset from its edge.
+            if (_showAxes && plot.Width >= 180 && plot.Height >= 130
+                && new Rect(plot.Left - 4, plot.Bottom - 120, 140, 124).Contains(point))
+            {
+                _selectedRow = _selectedColumn = -1; _pickMessage = "Last click was over the axes overlay; click a visible point elsewhere.";
+                Publish(); return;
+            }
+            double cx, cy, scale; MeshTransform(plot, out cx, out cy, out scale);
+            int index; NativeMeshHit hit = _geometry.HitVertex(point.X, point.Y, cx, cy, scale,
+                plot.Left, plot.Top, plot.Right, plot.Bottom, 12.0, out index);
+            if (hit == NativeMeshHit.One)
+            {
+                NativeMeshVertex vertex = _geometry.VertexAt(index);
+                _selectedRow = vertex.Row; _selectedColumn = vertex.Column; _pickMessage = "";
+            }
+            else
+            {
+                _selectedRow = _selectedColumn = -1;
+                _pickMessage = hit == NativeMeshHit.Ambiguous ? "Last click was ambiguous; rotate or zoom and retry."
+                    : "Last click hit no visible finite vertex within 12 DIP.";
+            }
+            Publish();
         }
 
         private void DrawAxes(DrawingContext dc, Rect plot)
@@ -321,7 +395,12 @@ namespace Enf.OcsFFT.Charting.Native
         private void FinishGesture(MouseButtonEventArgs e, bool zoom)
         {
             if (!_pressed || _zoomDrag != zoom) return;
-            CancelGesture(); e.Handled = true;
+            Point point = e.GetPosition(this); Rect plot = _pressPlot;
+            bool pick = !zoom && !_dragging && _showVertices && plot.Contains(point)
+                && Math.Abs(point.X - _pressX) <= 3 && Math.Abs(point.Y - _pressY) <= 3;
+            CancelGesture();
+            if (pick) PickVertex(point, plot);
+            e.Handled = true;
         }
         protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e) { base.OnMouseLeftButtonUp(e); FinishGesture(e, false); }
         protected override void OnMouseRightButtonUp(MouseButtonEventArgs e) { base.OnMouseRightButtonUp(e); FinishGesture(e, true); }

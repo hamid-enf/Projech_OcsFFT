@@ -14,6 +14,11 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (NATIVE + 'NativeMesh3D.cs', 'if (second <= closest + 1.0) return NativeMeshHit.Ambiguous;', 'if (second <= closest) return NativeMeshHit.Ambiguous;', '3D vertex picking must preserve finite'),
+    (NATIVE + 'NativeMesh3D.cs', 'px < left || px > right || py < top || py > bottom', 'px < left', '3D vertex picking must preserve finite'),
+    (NATIVE + 'NativeMeshSurface.cs', '_selectedRow = vertex.Row; _selectedColumn = vertex.Column;', '_selectedRow = vertex.Column; _selectedColumn = vertex.Row;', '3D vertex picking must preserve finite'),
+    (NATIVE + 'NativeMeshSurface.cs', 'if (pick) PickVertex(point, plot);', '', '3D vertex picking must preserve finite'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'Screen-space only, not depth or measurement.', 'Calibrated depth measurement.', '3D vertex picking must preserve finite'),
     (NATIVE + 'NativeHeatmap.cs', 'HasTimeStart = t0 >= view.XMin, HasTimeEnd = t1 <= view.XMax', 'HasTimeStart = true, HasTimeEnd = true', 'heat cell navigation must preserve explicit'),
     (NATIVE + 'NativeHeatmap.cs', 'HasFrequencyStart = f0 >= view.YMin, HasFrequencyEnd = f1 <= view.YMax', 'HasFrequencyStart = true, HasFrequencyEnd = true', 'heat cell navigation must preserve explicit'),
     (NATIVE + 'NativeHeatmapSurface.cs', 'if (cell.HasTimeStart) dc.DrawLine(Selected', 'dc.DrawLine(Selected', 'heat cell navigation must preserve explicit'),

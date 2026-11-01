@@ -1,5 +1,6 @@
 // Orthographic geometry and gap checks only; no actual WPF or GPU.
 using System;
+using System.Collections.Generic;
 using Enf.OcsFFT.App.Views;
 using Enf.OcsFFT.Charting.Native;
 
@@ -126,5 +127,47 @@ internal static partial class Program
             valid &= index == actual.VertexCount;
         }
         Check(valid, "1200 random projections preserve each finite original vertex, index, height and camera coordinate");
+    }
+    private static void MeshVertexHitTests()
+    {
+        var mesh = new NativeHeightMesh(new double[,] { { 0, double.NaN }, { 0, 0 } });
+        var top = NativeMeshProjection.Build(mesh, 0, 90); int index;
+        Check(top.HitVertex(60, 60, 100, 100, 40, 0, 0, 200, 200, 12, out index) == NativeMeshHit.One
+            && index == 0 && top.VertexAt(index).Row == 0 && top.VertexAt(index).Column == 0,
+            "3D hit selects the original finite projected vertex, not its unknown neighbour");
+        var front = NativeMeshProjection.Build(mesh, 0, 0);
+        Check(front.HitVertex(60, 100, 100, 100, 40, 0, 0, 200, 200, 12, out index) == NativeMeshHit.Ambiguous && index == -1,
+            "coincident screen projections are ambiguous rather than choosing a depth");
+        Check(top.HitVertex(134, 140, 100, 100, 40, 0, 0, 135, 200, 12, out index) == NativeMeshHit.None
+            && top.HitVertex(-1, 60, 100, 100, 40, 0, 0, 200, 200, 12, out index) == NativeMeshHit.None
+            && top.HitVertex(60, 60, 100, 100, 40, 0, 0, 200, 200, 0, out index) == NativeMeshHit.None
+            && top.HitVertex(60, 60, 100, 100, 40, 0, 0, 200, 200, 33, out index) == NativeMeshHit.None
+            && top.HitVertex(70, 70, 100, 100, 40, 0, 0, 200, 200, 12, out index) == NativeMeshHit.None,
+            "offscreen, outside plot, outside radial distance and invalid-radius hits are refused");
+        Check(top.HitVertex(100, 105.2, 100, 100, 5.2, 0, 0, 200, 200, 12, out index) == NativeMeshHit.Ambiguous
+            && top.HitVertex(100.3, 105.2, 100, 100, 5.2, 0, 0, 200, 200, 12, out index) == NativeMeshHit.Ambiguous,
+            "equidistant and less-than-1-DIP-separated projected neighbours are not selected arbitrarily");
+        var z = new double[,] { { -.2, .1, double.NaN, .9, .5 }, { .3, -.4, .7, -.6, -.1 },
+            { double.NaN, .4, -.2, .1, .8 }, { .6, .5, -.9, double.NaN, -.4 } };
+        var projected = NativeMeshProjection.Build(new NativeHeightMesh(z), 23, 52); var rng = new Random(400); bool oracle = true;
+        for (int n = 0; n < 1500; n++)
+        {
+            double x = rng.NextDouble() * 220 - 10, y = rng.NextDouble() * 220 - 10, radius = 5 + rng.NextDouble() * 20;
+            var candidates = new List<KeyValuePair<double, int>>();
+            if (x >= 0 && x <= 200 && y >= 0 && y <= 200)
+                for (int i = 0; i < projected.VertexCount; i++)
+                {
+                    var v = projected.VertexAt(i); double px = 100 + 65 * v.X, py = 100 + 65 * v.Y;
+                    if (px < 0 || px > 200 || py < 0 || py > 200) continue;
+                    double d = Math.Sqrt((px - x) * (px - x) + (py - y) * (py - y));
+                    if (d <= radius) candidates.Add(new KeyValuePair<double, int>(d, i));
+                }
+            candidates.Sort((a, b) => a.Key.CompareTo(b.Key));
+            NativeMeshHit expected = candidates.Count == 0 ? NativeMeshHit.None
+                : candidates.Count > 1 && candidates[1].Key <= candidates[0].Key + 1.0 ? NativeMeshHit.Ambiguous : NativeMeshHit.One;
+            NativeMeshHit actual = projected.HitVertex(x, y, 100, 100, 65, 0, 0, 200, 200, radius, out index);
+            oracle &= actual == expected && index == (expected == NativeMeshHit.One ? candidates[0].Value : -1);
+        }
+        Check(oracle, "1500 screen-space 3D hit queries match sorted-distance and clipping oracle");
     }
 }

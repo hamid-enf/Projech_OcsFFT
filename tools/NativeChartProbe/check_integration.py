@@ -155,6 +155,13 @@ def check(overlay=None, bom_overlay=None):
          'heatmap bounds must remain separately declared for the R167 member model')
     mesh_surface = read(BASE + 'src/OcsFFT.Charting.Native/NativeMeshSurface.cs')
     mesh_model = read(BASE + 'src/OcsFFT.Charting.Native/NativeMesh3D.cs')
+    want('public enum NativeMeshHit { None, One, Ambiguous }' in mesh_model
+         and 'if (second <= closest + 1.0) return NativeMeshHit.Ambiguous;' in mesh_model
+         and 'px < left || px > right || py < top || py > bottom' in mesh_model
+         and '_selectedRow = vertex.Row; _selectedColumn = vertex.Column;' in mesh_surface
+         and 'if (pick) PickVertex(point, plot);' in mesh_surface
+         and 'Screen-space only, not depth or measurement.' in lab,
+         '3D vertex picking must preserve finite identity and reject screen ambiguity')
     want('public struct NativeMeshVertex' in mesh_model
          and 'if (double.IsNaN(mesh.HeightAt(row, col))) continue;' in mesh_model
          and 'vertices.Add(new NativeMeshVertex(px[row, col], py[row, col], row, col, mesh.HeightAt(row, col)));' in mesh_model

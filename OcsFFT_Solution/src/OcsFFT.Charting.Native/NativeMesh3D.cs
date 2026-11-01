@@ -152,6 +152,10 @@ namespace Enf.OcsFFT.Charting.Native
         { X0 = x0; Y0 = y0; X1 = x1; Y1 = y1; AlongRows = alongRows; MeanHeight = meanHeight; }
     }
 
+    /// <summary>Screen-space proximity may be ambiguous even when all
+    /// source vertices are known. It is not depth or physical picking.</summary>
+    public enum NativeMeshHit { None, One, Ambiguous }
+
     /// <summary>One projected finite input vertex, retaining its original
     /// row, column and normalized height. No samples are interpolated.</summary>
     public struct NativeMeshVertex
@@ -185,6 +189,37 @@ namespace Enf.OcsFFT.Charting.Native
         public int RowCount { get { return _rowCount; } }
         public int ColumnCount { get { return _lines.Length - _rowCount; } }
         public NativeMeshLine LineAt(int index) { return _lines[index]; }
+
+        /// <summary>Pick an original projected vertex whose center lies inside
+        /// the plot. The nearest screen-space candidate within radius wins only
+        /// if the runner-up is more than 1 DIP farther away. Overlap is never
+        /// resolved as depth; NaN source vertices never appear in this array.</summary>
+        public NativeMeshHit HitVertex(double x, double y, double centerX, double centerY, double scale,
+            double left, double top, double right, double bottom, double radius, out int index)
+        {
+            index = -1;
+            if (!NativeTrace.IsFinite(x) || !NativeTrace.IsFinite(y) || !NativeTrace.IsFinite(centerX)
+                || !NativeTrace.IsFinite(centerY) || !NativeTrace.IsFinite(scale) || scale <= 0
+                || !NativeTrace.IsFinite(left) || !NativeTrace.IsFinite(top) || !NativeTrace.IsFinite(right)
+                || !NativeTrace.IsFinite(bottom) || right <= left || bottom <= top
+                || !NativeTrace.IsFinite(radius) || radius <= 0 || radius > 32
+                || x < left || x > right || y < top || y > bottom) return NativeMeshHit.None;
+            int best = -1; double closest = double.PositiveInfinity, second = double.PositiveInfinity;
+            for (int i = 0; i < _vertices.Length; i++)
+            {
+                double px = centerX + scale * _vertices[i].X, py = centerY + scale * _vertices[i].Y;
+                if (!NativeTrace.IsFinite(px) || !NativeTrace.IsFinite(py) || px < left || px > right || py < top || py > bottom) continue;
+                double dx = px - x, dy = py - y;
+                if (Math.Abs(dx) > radius || Math.Abs(dy) > radius) continue;
+                double distance = Math.Sqrt(dx * dx + dy * dy);
+                if (distance > radius) continue;
+                if (distance < closest) { second = closest; closest = distance; best = i; }
+                else if (distance < second) second = distance;
+            }
+            if (best < 0) return NativeMeshHit.None;
+            if (second <= closest + 1.0) return NativeMeshHit.Ambiguous;
+            index = best; return NativeMeshHit.One;
+        }
 
         public static NativeMeshProjection Build(NativeHeightMesh mesh, double yawDegrees, double pitchDegrees)
         {
