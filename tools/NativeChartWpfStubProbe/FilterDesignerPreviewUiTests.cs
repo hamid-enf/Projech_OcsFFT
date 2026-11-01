@@ -59,6 +59,10 @@ internal static partial class Program
                 "explicit native preview is a separate owned window and never replaces or refits the existing chart");
             if (first == null) return;
             List<UIElement> all; var chart = PreviewChart(first, out all);
+            var refresh = FindButton(all, "Refresh snapshot");
+            Check(refresh != null && refresh.IsEnabled && AnyText(all, "Refresh snapshot copies the latest successful design on request"),
+                "a product preview offers explicit manual refresh and describes its source");
+            if (refresh == null || chart == null) return;
             bool identical = chart != null && chart.SpectrumTrace.Count == 257;
             if (chart != null)
                 for (int i = 0; i < sourceX.Length; i++) identical &= SameBits(chart.SpectrumTrace.XAt(i), sourceX[i])
@@ -92,11 +96,48 @@ internal static partial class Program
             Check(designer.ResponseChart.SetCount == 2 && !SameBits(newerChart.SpectrumTrace.YAt(32), sourceY[32])
                 && SameBits(chart.SpectrumTrace.YAt(32), sourceY[32]) && AnyText(newerItems, "fc 9000 Hz"),
                 "a later successful design opens a new snapshot without silently changing an older preview");
+            var zoom = FindButton(all, "Zoom +"); zoom.FakeClick(); var retainedView = chart.Viewport;
+            designer.CutoffBox.Text = "10000"; // still not computed; refresh must not read edited controls
+            Microsoft.Win32.SaveFileDialog.NextPath = beforePath; designer.FakeSaveCsv(); var preRefreshCsv = File.ReadAllBytes(beforePath);
+            refresh.FakeClick();
+            Microsoft.Win32.SaveFileDialog.NextPath = afterPath; designer.FakeSaveCsv(); var postRefreshCsv = File.ReadAllBytes(afterPath);
+            bool refreshedValues = preRefreshCsv.Length == postRefreshCsv.Length;
+            if (refreshedValues) for (int i = 0; i < preRefreshCsv.Length; i++) refreshedValues &= preRefreshCsv[i] == postRefreshCsv[i];
+            for (int i = 0; i < 257; i++) refreshedValues &= SameBits(chart.SpectrumTrace.XAt(i), designer.ResponseChart.X[i])
+                && SameBits(chart.SpectrumTrace.YAt(i), designer.ResponseChart.Y[i]);
+            Check(refreshedValues && AnyText(all, "fc 9000 Hz") && !AnyText(all, "fc 10000 Hz")
+                && AnyText(all, "Latest successful design copied by request") && AnyText(all, "custom view retained")
+                && Near(chart.Viewport.XMin, retainedView.XMin) && Near(chart.Viewport.XMax, retainedView.XMax)
+                && Near(chart.Viewport.YMin, retainedView.YMin) && Near(chart.Viewport.YMax, retainedView.YMax)
+                && designer.ResponseChart.SetCount == 2 && SameBits(refusedChart.SpectrumTrace.YAt(32), sourceY[32]),
+                "manual refresh copies all computed values, preserves a compatible view and leaves CSV and other previews alone");
             designer.FsBox.Text = "4000000000"; designer.FakeCompute(); shownBefore = Window.LastShown; designer.FakePreview();
             Check(ReferenceEquals(shownBefore, Window.LastShown) && designer.HintText.Text.Contains("Native preview unavailable")
                 && designer.HintText.Text.Contains("original chart and CSV are unchanged") && designer.ResponseChart.SetCount == 3,
                 "unsupported native coordinate limits are refused without changing the product result or CSV path");
-            designer.FsBox.Text = "48000"; designer.FakeCompute(); shownBefore = Window.LastShown;
+            var oldTrace = chart.SpectrumTrace; var oldView = chart.Viewport;
+            Microsoft.Win32.SaveFileDialog.NextPath = beforePath; designer.FakeSaveCsv(); preRefreshCsv = File.ReadAllBytes(beforePath);
+            refresh.FakeClick();
+            Microsoft.Win32.SaveFileDialog.NextPath = afterPath; designer.FakeSaveCsv(); postRefreshCsv = File.ReadAllBytes(afterPath);
+            bool failedCsvEqual = preRefreshCsv.Length == postRefreshCsv.Length;
+            if (failedCsvEqual) for (int i = 0; i < preRefreshCsv.Length; i++) failedCsvEqual &= preRefreshCsv[i] == postRefreshCsv[i];
+            Check(failedCsvEqual && ReferenceEquals(oldTrace, chart.SpectrumTrace) && Near(chart.Viewport.XMin, oldView.XMin)
+                && Near(chart.Viewport.XMax, oldView.XMax) && AnyText(all, "fc 9000 Hz")
+                && AnyText(all, "Refresh refused; previous snapshot remains"),
+                "unsupported refresh keeps old data, view and provenance while preserving product CSV");
+            FindButton(all, "Pan ←").FakeClick();
+            Check(AnyText(all, "Refresh refused; previous snapshot remains"), "refresh failure remains visible after navigation");
+            designer.FsBox.Text = "48000"; designer.FakeCompute(); refresh.FakeClick();
+            Check(AnyText(all, "fc 10000 Hz") && !AnyText(all, "Refresh refused")
+                && AnyText(all, "Latest successful design copied by request"),
+                "successful manual refresh clears a prior refusal and names the latest successful design");
+            var secondRefresh = FindButton(refusedItems, "Refresh snapshot"); first.FakeClose();
+            Check(!first.IsShown && !refresh.IsEnabled && secondRefresh != null && secondRefresh.IsEnabled,
+                "closing one preview disconnects its refresh without disconnecting another window");
+            secondRefresh.FakeClick();
+            Check(AnyText(refusedItems, "fc 10000 Hz") && SameBits(refusedChart.SpectrumTrace.YAt(32), designer.ResponseChart.Y[32]),
+                "a second open preview refreshes independently after the first is closed");
+            shownBefore = Window.LastShown;
             Window.RejectNextShow = true; designer.FakePreview();
             Check(ReferenceEquals(shownBefore, Window.LastShown) && designer.HintText.Text.Contains("Native preview unavailable")
                 && designer.ResponseChart.SetCount == 4, "window-show refusal is contained without changing the product chart");

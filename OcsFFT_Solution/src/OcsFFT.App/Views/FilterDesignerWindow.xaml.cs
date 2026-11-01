@@ -179,6 +179,21 @@ namespace Enf.OcsFFT.App.Views
                 var preview = new NativeFilterPreviewWindow(response, NativeFilterPreviewSource.FilterDesignerSnapshot,
                     _previewDescription);
                 preview.Owner = this;
+                preview.BindRefresh(delegate
+                {
+                    try
+                    {
+                        var latest = new NativeFilterResponse(_previewFreqs, _previewMagDb);
+                        preview.ReplaceSnapshot(latest, NativeFilterPreviewSource.FilterDesignerSnapshot,
+                            _previewDescription, true);
+                        preview.ReportRefreshSuccess();
+                    }
+                    catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)
+                    {
+                        preview.ReportRefreshFailure(ex.Message);
+                    }
+                });
+                preview.Closed += delegate { preview.BindRefresh(null); };
                 preview.Show();
             }
             catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException)

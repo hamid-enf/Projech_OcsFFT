@@ -20,7 +20,8 @@ internal static partial class Program
         var all = new List<UIElement>(); Collect((UIElement)preview.Content, all);
         var chart = all.Find(e => e is NativeChartSurface) as NativeChartSurface;
         var fit = FindButton(all, "Fit response"); var zoom = FindButton(all, "Zoom +");
-        var left = FindButton(all, "Pan ←");
+        var left = FindButton(all, "Pan ←"); var refresh = FindButton(all, "Refresh snapshot");
+        Check(refresh != null && !refresh.IsEnabled, "synthetic lab preview cannot request an unbound product refresh");
         Check(preview.Title.Contains(BuildInfo.Id) && chart != null && fit != null && zoom != null && left != null,
             "experimental preview title and basic controls are present");
         if (chart == null || fit == null || zoom == null || left == null) return;

@@ -121,7 +121,7 @@ namespace System.Windows
             if (RejectNextShow) { RejectNextShow = false; throw new InvalidOperationException("Fake show refusal."); }
             LastShown = this; IsShown = true;
         }
-        public void FakeClose() { if (Closed != null) Closed(this, EventArgs.Empty); }
+        public void FakeClose() { IsShown = false; if (Closed != null) Closed(this, EventArgs.Empty); }
     }
     public class Application
     {

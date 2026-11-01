@@ -30,6 +30,23 @@ MODEL = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'Nati
          NATIVE / 'NativeDenseAnalog.cs', NATIVE / 'NativeDenseProjection.cs']
 COMMON = MODEL + [APP / 'ChartLabSamples.cs', APP / 'ChartLabAnalysis.cs', APP / 'ChartLabProtocol.cs'] + CORE_FFT + CORE_PROTOCOL
 CASES = [
+    ('refresh 417 disabled callback', True, APP / 'NativeFilterPreviewWindow.cs',
+     '_refreshButton.Click += delegate { if (_refreshAction != null) _refreshAction(); };',
+     '_refreshButton.Click += delegate { };'),
+    ('refresh 417 live cutoff mislabeled as result', True, APP / 'FilterDesignerWindow.xaml.cs',
+     '_previewDescription, true);', '"fc " + CutoffBox.Text + " Hz", true);'),
+    ('refresh 417 incompatible sample arrays', True, APP / 'FilterDesignerWindow.xaml.cs',
+     'var latest = new NativeFilterResponse(_previewFreqs, _previewMagDb);',
+     'var latest = new NativeFilterResponse(_previewMagDb, _previewFreqs);'),
+    ('refresh 417 custom view lost', True, APP / 'FilterDesignerWindow.xaml.cs',
+     '_previewDescription, true);', '_previewDescription, false);'),
+    ('refresh 417 refusal hidden', True, APP / 'FilterDesignerWindow.xaml.cs',
+     'preview.ReportRefreshFailure(ex.Message);', 'preview.ReportRefreshSuccess();'),
+    ('refresh 417 close keeps callback', True, APP / 'FilterDesignerWindow.xaml.cs',
+     'preview.Closed += delegate { preview.BindRefresh(null); };', 'preview.Closed += delegate { };'),
+    ('refresh 417 unbound lab enabled', True, APP / 'NativeFilterPreviewWindow.cs',
+     '_refreshButton = Button("Refresh snapshot"); _refreshButton.IsEnabled = false;',
+     '_refreshButton = Button("Refresh snapshot"); _refreshButton.IsEnabled = true;'),
     ('transaction 416 partial frequency published', True, APP / 'FilterDesignerWindow.xaml.cs',
      'var nextFreqs = new double[SweepPoints];',
      'var nextFreqs = new double[SweepPoints]; _freqs = nextFreqs;'),

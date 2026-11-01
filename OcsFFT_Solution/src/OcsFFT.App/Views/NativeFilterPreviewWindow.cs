@@ -17,7 +17,10 @@ namespace Enf.OcsFFT.App.Views
     {
         private readonly NativeChartSurface _chart;
         private readonly TextBlock _sourceText, _statusText;
+        private readonly Button _refreshButton;
         private NativeFilterResponse _response;
+        private Action _refreshAction;
+        private string _refreshNotice;
         private bool _updating, _hasFiniteRange;
 
         public NativeFilterPreviewWindow(NativeFilterResponse response, NativeFilterPreviewSource source, string description)
@@ -41,12 +44,15 @@ namespace Enf.OcsFFT.App.Views
             var controls = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
             var fit = Button("Fit response"); var zoomIn = Button("Zoom +"); var zoomOut = Button("Zoom −");
             var left = Button("Pan ←"); var right = Button("Pan →");
+            _refreshButton = Button("Refresh snapshot"); _refreshButton.IsEnabled = false;
+            _refreshButton.ToolTip = "Available only when a source provides an explicit refresh.";
+            _refreshButton.Click += delegate { if (_refreshAction != null) _refreshAction(); };
             _chart = new NativeChartSurface { MinHeight = 180 };
             fit.Click += delegate { _chart.Fit(); };
             zoomIn.Click += delegate { _chart.ZoomIn(); }; zoomOut.Click += delegate { _chart.ZoomOut(); };
             left.Click += delegate { _chart.PanLeft(); }; right.Click += delegate { _chart.PanRight(); };
             controls.Children.Add(fit); controls.Children.Add(zoomIn); controls.Children.Add(zoomOut);
-            controls.Children.Add(left); controls.Children.Add(right);
+            controls.Children.Add(left); controls.Children.Add(right); controls.Children.Add(_refreshButton);
             Grid.SetRow(controls, 1); root.Children.Add(controls);
             Grid.SetRow(_chart, 2); root.Children.Add(_chart);
             _statusText = new TextBlock { FontSize = 11, TextWrapping = TextWrapping.Wrap,
@@ -76,12 +82,34 @@ namespace Enf.OcsFFT.App.Views
             _updating = true;
             try { retained = _chart.UpdateFilterResponse(response, dbMin, dbMax, retainView && finite); }
             finally { _updating = false; }
-            _response = response; _hasFiniteRange = finite;
+            _response = response; _hasFiniteRange = finite; _refreshNotice = null;
             _sourceText.Text = (source == NativeFilterPreviewSource.SyntheticLab
                 ? "SOURCE: SYNTHETIC LAB TEST" : "SOURCE: FILTER DESIGNER · EXPLICIT SNAPSHOT")
-                + " · " + description + " · snapshot only, not acquired data or measurement. Does not update automatically.";
+                + " · " + description + " · snapshot only, not acquired data or measurement. Does not update automatically."
+                + (source == NativeFilterPreviewSource.FilterDesignerSnapshot
+                    ? " Refresh snapshot copies the latest successful design on request." : "");
             UpdateStatus();
             return retained;
+        }
+
+        // The source owns refresh policy. No timer or background update is
+        // installed, and closing an owned preview disconnects its callback.
+        internal void BindRefresh(Action refresh)
+        {
+            _refreshAction = refresh;
+            _refreshButton.IsEnabled = refresh != null;
+        }
+
+        internal void ReportRefreshSuccess()
+        {
+            _refreshNotice = "Latest successful design copied by request. ";
+            UpdateStatus();
+        }
+
+        internal void ReportRefreshFailure(string reason)
+        {
+            _refreshNotice = "Refresh refused; previous snapshot remains. " + reason + " ";
+            UpdateStatus();
         }
 
         private void UpdateStatus()
@@ -99,7 +127,7 @@ namespace Enf.OcsFFT.App.Views
                 + v.XMax.ToString("G5", CultureInfo.InvariantCulture) + " Hz / "
                 + v.YMin.ToString("G5", CultureInfo.InvariantCulture) + ".."
                 + v.YMax.ToString("G5", CultureInfo.InvariantCulture) + " dB. "
-                + _chart.NavigationMessage;
+                + _chart.NavigationMessage + " " + _refreshNotice;
         }
 
         private static Button Button(string text)

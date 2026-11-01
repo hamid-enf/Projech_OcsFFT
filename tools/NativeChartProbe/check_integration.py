@@ -131,7 +131,7 @@ def check(overlay=None, bom_overlay=None):
          and 'ResponseChart.SetParametricData(0, nextFreqs, nextMagDb);' in designer
          and 'ResponseChart.ZoomExtents();' in designer
          and '_previewFreqs = _freqs;' in designer and '_previewMagDb = _magDb;' in designer
-         and 'new NativeFilterResponse(_previewFreqs, _previewMagDb)' in designer
+         and designer.count('new NativeFilterResponse(_previewFreqs, _previewMagDb)') == 2
          and 'NativeFilterPreviewSource.FilterDesignerSnapshot' in designer and 'preview.Show();' in designer
          and 'builder.Append(_freqs[i].ToString("R",' in designer and 'builder.Append(_magDb[i].ToString("R",' in designer
          and 'Does not update automatically.' in preview,
@@ -143,6 +143,13 @@ def check(overlay=None, bom_overlay=None):
          and designer.index('ResponseChart.ZoomExtents();') < designer.index('_freqs = nextFreqs; _magDb = nextMagDb;')
          and 'nextMagDb[i] = firTaps != null' in designer,
          'filter response sweep must publish only after all original points complete')
+    want('preview.BindRefresh(delegate' in designer
+         and 'preview.Closed += delegate { preview.BindRefresh(null); };' in designer
+         and 'preview.ReportRefreshFailure(ex.Message);' in designer
+         and '_refreshButton.IsEnabled = refresh != null;' in preview
+         and '_refreshAction != null) _refreshAction();' in preview
+         and 'Refresh snapshot copies the latest successful design on request.' in preview,
+         'parallel filter refresh must be explicit, preserve the old snapshot on refusal and disconnect on close')
     analysis = read(BASE + 'src/OcsFFT.App/Views/ChartLabAnalysis.cs')
     want('fftHann.Click += delegate { LoadCalculatedSpectrum(WindowKind.Hann); };' in lab
          and 'fftRect.Click += delegate { LoadCalculatedSpectrum(WindowKind.Rect); };' in lab

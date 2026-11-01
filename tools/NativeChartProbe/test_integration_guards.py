@@ -14,6 +14,12 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (APP + 'Views/FilterDesignerWindow.xaml.cs', 'preview.BindRefresh(delegate', 'preview.Disconnected(delegate', 'parallel filter refresh must be explicit'),
+    (APP + 'Views/FilterDesignerWindow.xaml.cs', 'preview.Closed += delegate { preview.BindRefresh(null); };', 'preview.Closed += delegate { };', 'parallel filter refresh must be explicit'),
+    (APP + 'Views/FilterDesignerWindow.xaml.cs', 'preview.ReportRefreshFailure(ex.Message);', 'preview.ReportRefreshSuccess();', 'parallel filter refresh must be explicit'),
+    (APP + 'Views/NativeFilterPreviewWindow.cs', '_refreshButton.IsEnabled = refresh != null;', '_refreshButton.IsEnabled = true;', 'parallel filter refresh must be explicit'),
+    (APP + 'Views/NativeFilterPreviewWindow.cs', '_refreshAction != null) _refreshAction();', '_refreshAction == null) _refreshAction();', 'parallel filter refresh must be explicit'),
+    (APP + 'Views/NativeFilterPreviewWindow.cs', 'Refresh snapshot copies the latest successful design on request.', 'Automatically synchronized.', 'parallel filter refresh must be explicit'),
     (APP + 'Views/FilterDesignerWindow.xaml.cs', 'var nextFreqs = new double[SweepPoints];', '_freqs = new double[SweepPoints];', 'filter response sweep must publish only'),
     (APP + 'Views/FilterDesignerWindow.xaml.cs', 'var nextMagDb = new double[SweepPoints];', '_magDb = new double[SweepPoints];', 'filter response sweep must publish only'),
     (APP + 'Views/FilterDesignerWindow.xaml.cs', 'Previous response, CSV and native preview remain unchanged.', 'Previous response discarded.', 'filter response sweep must publish only'),
@@ -24,7 +30,7 @@ CASES = [
     (APP + 'Views/FilterDesignerWindow.xaml.cs', 'ResponseChart.SetParametricData(0, nextFreqs, nextMagDb);', 'ResponseChart.SetParametricData(0, nextMagDb, nextFreqs);', 'parallel filter preview must keep'),
     (APP + 'Views/FilterDesignerWindow.xaml.cs', '_previewFreqs = _freqs;', '_previewFreqs = _magDb;', 'parallel filter preview must keep'),
     (APP + 'Views/FilterDesignerWindow.xaml.cs', '_previewMagDb = _magDb;', '_previewMagDb = _freqs;', 'parallel filter preview must keep'),
-    (APP + 'Views/FilterDesignerWindow.xaml.cs', 'new NativeFilterResponse(_previewFreqs, _previewMagDb)', 'new NativeFilterResponse(_previewMagDb, _previewMagDb)', 'parallel filter preview must keep'),
+    (APP + 'Views/FilterDesignerWindow.xaml.cs', 'var response = new NativeFilterResponse(_previewFreqs, _previewMagDb);', 'var response = new NativeFilterResponse(_previewMagDb, _previewMagDb);', 'parallel filter preview must keep'),
     (APP + 'Views/FilterDesignerWindow.xaml.cs', 'builder.Append(_freqs[i].ToString("R",', 'builder.Append(_magDb[i].ToString("R",', 'parallel filter preview must keep'),
     (APP + 'Views/FilterDesignerWindow.xaml.cs', '                preview.Show();', '', 'parallel filter preview must keep'),
     (APP + 'Views/NativeFilterPreviewWindow.cs', 'Does not update automatically.', 'Live updated.', 'parallel filter preview must keep'),
