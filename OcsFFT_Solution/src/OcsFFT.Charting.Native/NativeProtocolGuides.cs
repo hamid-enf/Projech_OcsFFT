@@ -6,7 +6,7 @@ namespace Enf.OcsFFT.Charting.Native
 {
     public enum NativeProtocolSource { Encoder = 1, Decoder = 2 }
     public enum NativeProtocolShape { Frame, Bit, Marker, Cycle }
-    /// <summary>A hit never picks arbitrarily among overlapping supplied bits.</summary>
+    /// <summary>A hit never picks arbitrarily among overlapping supplied items.</summary>
     public enum NativeProtocolHit { None, One, Ambiguous }
     /// <summary>How the upstream metadata justified the displayed lane.
     /// SourceRole is a caller-mapped source role, not a physical pin claim;
@@ -445,6 +445,34 @@ namespace Enf.OcsFFT.Charting.Native
             NativeViewport bitView;
             if (leftEdge > bit.Start || rightEdge < bit.End || !NativeViewport.TryCreate(leftEdge, rightEdge, current.YMin, current.YMax, out bitView)) return false;
             result = bitView; return true;
+        }
+
+        /// <summary>Inspect only caller-supplied known frames on a single
+        /// visible lane and enabled sources. Intervals are [start,end); an
+        /// overlap is ambiguous and a seam/gap hit is rejected. This is not
+        /// a decoder, inferred frame membership or evidence of acquisition.</summary>
+        public NativeProtocolHit HitFrame(int lane, int sourceMask, double hitTime,
+            double viewMin, double viewMax, out int index)
+        {
+            index = -1;
+            if (lane < 0 || lane >= Document.Count || sourceMask < 1 || (sourceMask & ~3) != 0
+                || !NativeTrace.IsFinite(hitTime) || !NativeTrace.IsFinite(viewMin) || !NativeTrace.IsFinite(viewMax)
+                || viewMax <= viewMin || hitTime < viewMin || hitTime > viewMax) return NativeProtocolHit.None;
+            NativeTrace signal = Document.SeriesAt(lane).Trace;
+            if (!Covered(signal, hitTime, hitTime, true)) return NativeProtocolHit.None;
+            for (int i = 0; i < _items.Length; i++)
+            {
+                NativeProtocolGuide candidate = _items[i];
+                if (candidate.Lane != lane || candidate.Shape != NativeProtocolShape.Frame || !_known[i]
+                    || (sourceMask & (int)candidate.Source) == 0 || hitTime < candidate.Start || hitTime >= candidate.End) continue;
+                if (index >= 0)
+                {
+                    index = -1;
+                    return NativeProtocolHit.Ambiguous;
+                }
+                index = i;
+            }
+            return index < 0 ? NativeProtocolHit.None : NativeProtocolHit.One;
         }
 
         /// <summary>Inspect a supplied known bit under a visible time on one

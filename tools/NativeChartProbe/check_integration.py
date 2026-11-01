@@ -539,7 +539,7 @@ def check(overlay=None, bom_overlay=None):
     protocol_guides = read(BASE + 'src/OcsFFT.Charting.Native/NativeProtocolGuides.cs')
     want('public NativeProtocolHit HitBit(' in protocol_guides
          and 'if (!Covered(trace, time, time, true)) return NativeProtocolHit.None;' in protocol_guides
-         and 'return NativeProtocolHit.Ambiguous;' in protocol_guides
+         and 'if (index >= 0) { index = -1; return NativeProtocolHit.Ambiguous; }' in protocol_guides
          and 'time < item.Start || time >= item.End' in protocol_guides,
          'bit inspection must reject gaps, overlaps and inferred boundaries')
     want('else if (selectProtocolBit) SelectProtocolBit(pos);' in surface
@@ -562,6 +562,13 @@ def check(overlay=None, bom_overlay=None):
          and 'heatHop64Gap.Click += delegate { loadHop(64, true); };' in lab
          and 'last 32 input samples are outside complete frames' in lab,
          'STFT overlap presets must use their exact hop, preserve gaps and disclose the unused tail')
+    want('public NativeProtocolHit HitFrame(int lane, int sourceMask, double hitTime' in protocol_guides
+         and 'if (!Covered(signal, hitTime, hitTime, true)) return NativeProtocolHit.None;' in protocol_guides
+         and 'candidate.Lane != lane || candidate.Shape != NativeProtocolShape.Frame || !_known[i]' in protocol_guides
+         and 'hitTime < candidate.Start || hitTime >= candidate.End' in protocol_guides
+         and 'if (_protocolFrameInspect) { SelectProtocolFrame(pos); return; }' in surface
+         and '_frameInspect.Click += delegate { _chart.ToggleProtocolFrameInspect(); };' in lab,
+         'frame inspection must use supplied known half-open spans and preserve click modes')
     want('public struct NativeProtocolFrameProjection' in protocol_guides
          and 'HasStartBoundary = frame.Start >= view.XMin, HasEndBoundary = frame.End <= view.XMax' in protocol_guides
          and 'NativeProtocolFrameProjection.TryCreate(frame, _view, out p)' in surface

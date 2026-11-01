@@ -14,6 +14,11 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (NATIVE + 'NativeProtocolGuides.cs', 'if (!Covered(signal, hitTime, hitTime, true)) return NativeProtocolHit.None;', 'if (false) return NativeProtocolHit.None;', 'frame inspection must use supplied known'),
+    (NATIVE + 'NativeProtocolGuides.cs', 'candidate.Lane != lane || candidate.Shape != NativeProtocolShape.Frame || !_known[i]', 'candidate.Lane != lane || candidate.Shape != NativeProtocolShape.Frame', 'frame inspection must use supplied known'),
+    (NATIVE + 'NativeProtocolGuides.cs', 'hitTime < candidate.Start || hitTime >= candidate.End', 'hitTime < candidate.Start || hitTime > candidate.End', 'frame inspection must use supplied known'),
+    (NATIVE + 'NativeChartSurface.cs', 'if (_protocolFrameInspect) { SelectProtocolFrame(pos); return; }', '', 'frame inspection must use supplied known'),
+    (APP + 'Views/NativeChartLabWindow.cs', '_frameInspect.Click += delegate { _chart.ToggleProtocolFrameInspect(); };', '', 'frame inspection must use supplied known'),
     (NATIVE + 'NativeProtocolGuides.cs', 'HasStartBoundary = frame.Start >= view.XMin, HasEndBoundary = frame.End <= view.XMax', 'HasStartBoundary = true, HasEndBoundary = true', 'frame focus accent must retain supplied boundaries'),
     (NATIVE + 'NativeChartSurface.cs', 'NativeProtocolFrameProjection.TryCreate(frame, _view, out p)', 'false', 'frame focus accent must retain supplied boundaries'),
     (NATIVE + 'NativeChartSurface.cs', 'if (p.HasStartBoundary) dc.DrawLine(ProtocolFrameFocusPen', 'if (true) dc.DrawLine(ProtocolFrameFocusPen', 'frame focus accent must retain supplied boundaries'),
@@ -73,7 +78,7 @@ CASES = [
     (APP + 'Views/NativeChartLabWindow.cs', '_bitNext.Click += delegate { _chart.FocusProtocolBit(1); };', '', 'bit navigation must use explicit known spans'),
     (APP + 'Views/NativeChartLabWindow.cs', 'Jumps can cross gaps and do not prove continuity.', 'Jumps prove continuity.', 'bit navigation must use explicit known spans'),
     (NATIVE + 'NativeProtocolGuides.cs', 'if (!Covered(trace, time, time, true)) return NativeProtocolHit.None;', 'if (false) return NativeProtocolHit.None;', 'bit inspection must reject gaps'),
-    (NATIVE + 'NativeProtocolGuides.cs', 'return NativeProtocolHit.Ambiguous;', 'return NativeProtocolHit.One;', 'bit inspection must reject gaps'),
+    (NATIVE + 'NativeProtocolGuides.cs', 'if (index >= 0) { index = -1; return NativeProtocolHit.Ambiguous; }', 'if (index >= 0) { index = -1; return NativeProtocolHit.One; }', 'bit inspection must reject gaps'),
     (NATIVE + 'NativeProtocolGuides.cs', 'time < item.Start || time >= item.End', 'time < item.Start || time > item.End', 'bit inspection must reject gaps'),
     (NATIVE + 'NativeChartSurface.cs', 'else if (selectProtocolBit) SelectProtocolBit(pos);', 'else if (selectProtocolBit) { }', 'bit inspection must follow visible protocol filters'),
     (NATIVE + 'NativeChartSurface.cs', '(_protocolDetails & NativeProtocolDetails.Bits) == 0 || (!_protocolBitGrid && !_protocolBitBadges)', '(_protocolDetails & NativeProtocolDetails.Bits) == 0', 'bit inspection must follow visible protocol filters'),

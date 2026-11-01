@@ -58,6 +58,8 @@ namespace Enf.OcsFFT.Charting.Native
         private int _protocolCycleGuideIndex = -1;
         private int _protocolMarkerGuideIndex = -1;
         private int _protocolFrameGuideIndex = -1;
+        private bool _protocolFrameInspect;
+        private string _protocolFrameMessage = "";
         private int _protocolBitGuideIndex = -1;
         private string _protocolBitMessage = "";
         private bool _protocolBitHighlight = true;
@@ -231,6 +233,9 @@ namespace Enf.OcsFFT.Charting.Native
         public int ProtocolFramePosition { get { return _protocolGuides == null ? -1 : _protocolGuides.FrameRank(_protocolMask, ProtocolFrameLaneMask, _protocolFrameGuideIndex); } }
         public NativeProtocolGuide ProtocolFrameFocus { get { return ProtocolFramePosition < 0 ? null : _protocolGuides.At(_protocolFrameGuideIndex); } }
         public bool ProtocolFrameHighlightEnabled { get { return _protocolFrameHighlight; } }
+        public bool CanInspectProtocolFrames { get { return ProtocolFrameCount > 0; } }
+        public bool ProtocolFrameInspectEnabled { get { return _protocolFrameInspect; } }
+        public string ProtocolFrameMessage { get { return _protocolFrameMessage; } }
         private int ProtocolMarkerLaneMask
         {
             get
@@ -556,7 +561,7 @@ namespace Enf.OcsFFT.Charting.Native
         {
             CancelGesture();
             _spectrum = false; _spectrumBarsEnabled = false; _spectrumBars = null; _cachedYGutterDpi = double.NaN;
-            _protocolFrameGuideIndex = -1;
+            _protocolFrameGuideIndex = -1; _protocolFrameInspect = false; _protocolFrameMessage = "";
             _protocolGuides = null; _protocolMask = 3; _protocolDetails = NativeProtocolDetails.All; _protocolBitGrid = _protocolBitBadges = true; _protocolCycleGuideIndex = -1; _protocolBitSnap = false; _protocolMarkerSnap = false;
             _protocolBitGuideIndex = -1; _protocolBitMessage = "";
             _protocolMarkerGuideIndex = -1;
@@ -843,7 +848,7 @@ namespace Enf.OcsFFT.Charting.Native
             if (guides == null) throw new ArgumentNullException("guides");
             if (!IsDigital || !ReferenceEquals(guides.Document, _document))
                 throw new ArgumentException("Guides must belong to the current digital document.", "guides");
-            _protocolFrameGuideIndex = -1;
+            _protocolFrameGuideIndex = -1; _protocolFrameInspect = false; _protocolFrameMessage = "";
             CancelGesture(); _protocolGuides = guides; _protocolMask = 3; _protocolDetails = NativeProtocolDetails.All; _protocolBitGrid = _protocolBitBadges = true; _protocolCycleGuideIndex = -1; _protocolBitSnap = false; _protocolMarkerSnap = false; _snapInfo = "";
             _protocolBitGuideIndex = -1; _protocolBitMessage = "";
             _protocolMarkerGuideIndex = -1;
@@ -917,7 +922,16 @@ namespace Enf.OcsFFT.Charting.Native
                 || !_protocolGuides.TryFrameView(index, _view, out view)) return false;
             CancelGesture();
             if (!TryApplyView(view, "Fitted an explicit known frame; continuity is not implied.", null)) return false;
-            _protocolFrameGuideIndex = index; NotifyViewportChanged(); return true;
+            _protocolFrameGuideIndex = index; _protocolFrameMessage = ""; NotifyViewportChanged(); return true;
+        }
+
+        /// <summary>Choose whether a simple protocol click inspects a frame
+        /// instead of a bit. Pan, cursors, data, filters and viewport are not changed.</summary>
+        public void ToggleProtocolFrameInspect()
+        {
+            if (!CanInspectProtocolFrames) return;
+            CancelGesture(); _protocolFrameInspect = !_protocolFrameInspect; _protocolFrameMessage = "";
+            InvalidateVisual(); NotifyViewportChanged();
         }
 
         /// <summary>Change only the selected frame's display accent.</summary>
@@ -1340,6 +1354,7 @@ namespace Enf.OcsFFT.Charting.Native
 
         private void NotifyViewportChanged()
         {
+            if (_protocolFrameInspect && !CanInspectProtocolFrames) { _protocolFrameInspect = false; _protocolFrameMessage = ""; }
             EventHandler changed = ViewportChanged;
             if (changed != null) changed(this, EventArgs.Empty);
         }
@@ -2151,6 +2166,9 @@ namespace Enf.OcsFFT.Charting.Native
 
         private void SelectProtocolBit(Point pos)
         {
+            // The existing click path remains unchanged unless the user opts
+            // into frame inspection; drag and editable cursors still win.
+            if (_protocolFrameInspect) { SelectProtocolFrame(pos); return; }
             Rect plot = PlotRect(); int index = -1;
             NativeProtocolHit hit = NativeProtocolHit.None;
             if (CanInspectProtocolBits && !plot.IsEmpty && plot.Contains(pos))
@@ -2162,6 +2180,23 @@ namespace Enf.OcsFFT.Charting.Native
             _protocolBitGuideIndex = index;
             _protocolBitMessage = hit == NativeProtocolHit.Ambiguous
                 ? "Overlapping explicit bits: filter the source; no bit chosen." : "";
+            InvalidateVisual(); NotifyViewportChanged();
+        }
+
+        private void SelectProtocolFrame(Point pos)
+        {
+            Rect plot = PlotRect(); int index = -1;
+            NativeProtocolHit result = NativeProtocolHit.None;
+            if (CanInspectProtocolFrames && !plot.IsEmpty && plot.Contains(pos))
+            {
+                int lane = SeriesAt(pos, plot);
+                double time = _view.XMin + (pos.X - plot.Left) / plot.Width * _view.XSpan;
+                result = _protocolGuides.HitFrame(lane, _protocolMask, time, _view.XMin, _view.XMax, out index);
+            }
+            _protocolFrameGuideIndex = index;
+            _protocolFrameMessage = result == NativeProtocolHit.Ambiguous
+                ? "Overlapping explicit frames: filter the source; no frame chosen."
+                : result == NativeProtocolHit.None ? "No known frame at this position; gaps and seams are excluded." : "";
             InvalidateVisual(); NotifyViewportChanged();
         }
 

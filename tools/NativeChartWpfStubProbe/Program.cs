@@ -440,6 +440,7 @@ internal static partial class Program
         BitFitUiTests();
         FrameNavigationUiTests();
         FrameHighlightUiTests();
+        FrameInspectUiTests();
         MarkerHighlightUiTests();
         ProtocolBitSnapUiTests();
         surface.ActualWidth = 40; surface.ActualHeight = 30;

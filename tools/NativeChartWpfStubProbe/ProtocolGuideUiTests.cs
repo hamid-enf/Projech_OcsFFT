@@ -528,4 +528,58 @@ internal static partial class Program
         Check(chart.ProtocolFrameFocus == null && ProtocolLines(Render(chart), 0x9A, 0xE5).Count == 0,
             "rebind clears frame focus rather than retaining stale identity");
     }
+    private static void FrameInspectUiTests()
+    {
+        var lab = new NativeChartLabWindow(); var all = new List<UIElement>(); Collect((UIElement)lab.Content, all);
+        var chart = all.Find(e => e is NativeChartSurface) as NativeChartSurface;
+        var load = FindButton(all, "Protocol TEST"); var toggle = FindButton(all, "Click: BIT");
+        Check(chart != null && load != null && toggle != null && !toggle.IsEnabled,
+            "frame click mode is unavailable until known frame guides exist");
+        if (chart == null || load == null || toggle == null) return;
+        chart.FakeResize(900, 480); load.FakeClick(); chart.FocusProtocolBit(0);
+        var bit = chart.ProtocolBitFocus; var original = chart.Viewport;
+        toggle.FakeClick(); var ctx = Render(chart); var plot = PlotRecord(ctx).Rect;
+        double x = plot.Left + plot.Width * (.2 - original.XMin) / original.XSpan, y = plot.Top + plot.Height * .25;
+        chart.FakeDown(Down(x, y)); chart.FakeUp(Up(x, y));
+        Check(toggle.Content.ToString() == "Click: FRAME" && chart.ProtocolFrameInspectEnabled
+            && chart.ProtocolFrameFocus != null && chart.ProtocolFrameFocus.Label == "ENC G1 0x5"
+            && chart.ProtocolBitFocus == bit && chart.Viewport.XMin == original.XMin && chart.Viewport.XMax == original.XMax
+            && ProtocolLines(Render(chart), 0x9A, 0xE5).Count == 4,
+            "opt-in frame click selects explicit frame, preserves bit focus and viewport, and highlights it");
+        var selected = chart.ProtocolFrameFocus;
+        chart.FakeDown(Down(x, y)); chart.FakeMove(Move(x + 30, y + 15, MouseButtonState.Pressed)); chart.FakeUp(Up(x + 30, y + 15));
+        Check(chart.ProtocolFrameFocus == selected && (chart.Viewport.XMin != original.XMin || chart.Viewport.XMax != original.XMax),
+            "frame mode still lets left drag pan without selecting a different frame");
+        var panned = chart.Viewport; x = plot.Left + plot.Width * (.45 - panned.XMin) / panned.XSpan;
+        chart.FakeDown(Down(x, y)); chart.FakeUp(Up(x, y));
+        Check(chart.ProtocolFrameMessage.Contains("No known frame"), "clicking the unknown gap does not select a frame");
+        chart.CycleProtocolGuides(); chart.CycleProtocolGuides(); chart.CycleProtocolGuides();
+        Check(!chart.ProtocolFrameInspectEnabled && !toggle.IsEnabled && toggle.Content.ToString() == "Click: BIT"
+            && chart.ProtocolFrameMessage.Length == 0,
+            "hiding all known frames disarms frame click mode and clears its stale message");
+        load.FakeClick(); toggle.FakeClick(); load.FakeClick();
+        Check(!chart.ProtocolFrameInspectEnabled && toggle.Content.ToString() == "Click: BIT",
+            "rebinding a snapshot returns clicks to bit mode without stale frame identity");
+        var doc = ChartLabSamples.ProtocolDemo(); chart.SetDocument(doc);
+        var rebound = ChartLabSamples.ProtocolDemoGuides(doc); chart.SetProtocolGuides(rebound);
+        toggle.FakeClick(); chart.SetProtocolGuides(rebound);
+        Check(!chart.ProtocolFrameInspectEnabled && toggle.Content.ToString() == "Click: BIT",
+            "rebinding guides on the same document disarms frame mode independently of document replacement");
+        chart.SetProtocolGuides(new NativeProtocolGuides(doc, new[] {
+            new NativeProtocolGuide(NativeProtocolSource.Encoder, NativeProtocolShape.Frame, 0, .08, .38, "frame A"),
+            new NativeProtocolGuide(NativeProtocolSource.Decoder, NativeProtocolShape.Frame, 0, .09, .25, "frame B") }));
+        toggle.FakeClick(); ctx = Render(chart); plot = PlotRecord(ctx).Rect;
+        x = plot.Left + plot.Width * .15; y = plot.Top + plot.Height * .25;
+        chart.FakeDown(Down(x, y)); chart.FakeUp(Up(x, y));
+        Check(chart.ProtocolFrameFocus == null && chart.ProtocolFrameMessage.Contains("Overlapping")
+            && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)
+                && ((TextBlock)e).Text.Contains("Overlapping explicit frames")),
+            "an ambiguous frame click reports overlap rather than choosing a source");
+        chart.CycleProtocolGuides(); chart.FakeDown(Down(x, y)); chart.FakeUp(Up(x, y));
+        Check(chart.ProtocolFrameFocus != null && chart.ProtocolFrameFocus.Label == "frame A" && chart.ProtocolFrameMessage.Length == 0,
+            "source filter disambiguates the same explicit frame hit");
+        toggle.FakeClick(); chart.FakeDown(Down(x, y)); chart.FakeUp(Up(x, y));
+        Check(!chart.ProtocolFrameInspectEnabled && chart.ProtocolFrameFocus != null,
+            "turning frame mode off restores the existing bit-click path without erasing the frame focus");
+    }
 }

@@ -738,4 +738,62 @@ internal static partial class Program
         }
         Check(oracle, "5000 independent frame intersections preserve explicit endpoint flags");
     }
+    private static void FrameHitTests()
+    {
+        var e = NativeProtocolSource.Encoder; var d = NativeProtocolSource.Decoder; var f = NativeProtocolShape.Frame;
+        var doc = new NativeChartDocument(NativeChartLayout.DigitalLanes, new[] {
+            new NativeChartSeries("A", new NativeTrace(new[] { 0.0, 5.0 }, new[] { 0.0, 1.0 }, null, NativeTraceMode.DigitalStep)),
+            new NativeChartSeries("B", new NativeTrace(new[] { 0.0, 5.0 }, new[] { 1.0, 0.0 }, null, NativeTraceMode.DigitalStep)) }, -.2, 1.2);
+        var guides = new NativeProtocolGuides(doc, new[] {
+            new NativeProtocolGuide(e, f, 0, 0, 1, "a"),
+            new NativeProtocolGuide(e, f, 0, 1, 2, "b"),
+            new NativeProtocolGuide(d, f, 0, .5, 1.5, "overlap"),
+            new NativeProtocolGuide(d, f, 1, .5, 1.5, "other lane"),
+            new NativeProtocolGuide(e, NativeProtocolShape.Bit, 0, .5, 1, "bit"),
+            new NativeProtocolGuide(e, f, 0, 4.5, 5.5, "unknown") });
+        int index;
+        Check(guides.HitFrame(0, 1, .5, 0, 5, out index) == NativeProtocolHit.One && index == 0
+            && guides.HitFrame(0, 1, 1, 0, 5, out index) == NativeProtocolHit.One && index == 1
+            && guides.HitFrame(0, 1, 2, 0, 5, out index) == NativeProtocolHit.None && index == -1,
+            "frame hit uses explicit half-open endpoints without inferring membership");
+        Check(guides.HitFrame(0, 3, .75, 0, 5, out index) == NativeProtocolHit.Ambiguous && index == -1
+            && guides.HitFrame(0, 2, .75, 0, 5, out index) == NativeProtocolHit.One && index == 2
+            && guides.HitFrame(1, 3, .75, 0, 5, out index) == NativeProtocolHit.One && index == 3,
+            "frame hit refuses overlap and respects source and lane filters");
+        Check(guides.HitFrame(0, 1, 4.75, 0, 5, out index) == NativeProtocolHit.None
+            && guides.HitFrame(0, 0, .75, 0, 5, out index) == NativeProtocolHit.None
+            && guides.HitFrame(0, 3, .75, 1, 5, out index) == NativeProtocolHit.None
+            && guides.HitFrame(-1, 3, .75, 0, 5, out index) == NativeProtocolHit.None
+            && guides.HitFrame(0, 3, double.NaN, 0, 5, out index) == NativeProtocolHit.None,
+            "unknown frame, invalid filters, outside view and nonfinite hits are refused");
+        var seam = ProtocolDocument(new[] { 0.0, 1.0, 2.0, 3.0 }, new[] { 0.0, 1.0, 0.0, 1.0 }, new[] { false, false, true, false });
+        var broken = new NativeProtocolGuides(seam, new[] { new NativeProtocolGuide(e, f, 0, 0, 1, "prior"),
+            new NativeProtocolGuide(e, f, 0, 1, 1.5, "seam"), new NativeProtocolGuide(e, f, 0, 2, 2.5, "after seam") });
+        Check(broken.HitFrame(0, 1, .5, 0, 3, out index) == NativeProtocolHit.One && index == 0
+            && broken.HitFrame(0, 1, 2.2, 0, 3, out index) == NativeProtocolHit.One && index == 2
+            && broken.HitFrame(0, 1, 2, 0, 3, out index) == NativeProtocolHit.None && index == -1,
+            "a hit exactly on a seam is rejected even at the start of a locally known frame");
+        var rng = new Random(397); bool oracle = true;
+        for (int trial = 0; trial < 150; trial++)
+        {
+            int n = rng.Next(1, 45); var supplied = new NativeProtocolGuide[n];
+            for (int k = 0; k < n; k++)
+            {
+                int start = rng.Next(0, 45), end = rng.Next(start + 1, 51);
+                supplied[k] = new NativeProtocolGuide(rng.Next(2) == 0 ? e : d, f, rng.Next(2), start / 10.0, end / 10.0, "f" + k);
+            }
+            var snapshot = new NativeProtocolGuides(doc, supplied);
+            for (int q = 0; q < 25; q++)
+            {
+                int lane = rng.Next(2), mask = rng.Next(1, 4), found = -1, matches = 0;
+                double t = rng.Next(0, 51) / 10.0;
+                for (int k = 0; k < n; k++) if (supplied[k].Lane == lane && ((int)supplied[k].Source & mask) != 0
+                    && supplied[k].Start <= t && t < supplied[k].End) { matches++; found = k; }
+                NativeProtocolHit actual = snapshot.HitFrame(lane, mask, t, 0, 5, out index);
+                NativeProtocolHit expected = matches == 0 ? NativeProtocolHit.None : matches == 1 ? NativeProtocolHit.One : NativeProtocolHit.Ambiguous;
+                oracle &= actual == expected && index == (matches == 1 ? found : -1);
+            }
+        }
+        Check(oracle, "3750 frame hit queries match independent interval, source and ambiguity oracle");
+    }
 }
