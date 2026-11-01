@@ -237,7 +237,7 @@ namespace Enf.OcsFFT.Charting.Native
                 return mask;
             }
         }
-        /// <summary>The last uniquely selected explicit bit on an enabled
+        /// <summary>The last selected explicit known bit on an enabled
         /// lane/source, which can subsequently be outside the X view.</summary>
         public NativeProtocolGuide ProtocolBitFocus
         {
@@ -250,6 +250,8 @@ namespace Enf.OcsFFT.Charting.Native
                     && (_protocolMask & (int)item.Source) != 0 && (ProtocolBitLaneMask & (1 << item.Lane)) != 0 ? item : null;
             }
         }
+        public int ProtocolBitCount { get { return _protocolGuides == null ? 0 : _protocolGuides.KnownBitCount(_protocolMask, ProtocolBitLaneMask); } }
+        public int ProtocolBitPosition { get { return _protocolGuides == null ? -1 : _protocolGuides.BitRank(_protocolMask, ProtocolBitLaneMask, _protocolBitGuideIndex); } }
         public bool CanInspectProtocolBits { get { return ProtocolBitLaneMask != 0; } }
         public string ProtocolBitMessage { get { return _protocolBitMessage; } }
         public bool SpectrumBarsEnabled { get { return IsSpectrum && _spectrumBarsEnabled; } }
@@ -862,6 +864,24 @@ namespace Enf.OcsFFT.Charting.Native
             CancelGesture();
             if (!TryApplyView(view, "Focused an explicit known marker; continuity is not implied.", null)) return false;
             _protocolMarkerGuideIndex = index; NotifyViewportChanged(); return true;
+        }
+
+        /// <summary>Focus the first, previous or next explicit known bit on
+        /// enabled sources and visible lanes. This keeps X scale and Y/lane
+        /// view, does not wrap, and cannot establish continuity across a jump.</summary>
+        public bool FocusProtocolBit(int direction)
+        {
+            if (direction < -1 || direction > 1) throw new ArgumentOutOfRangeException("direction");
+            if (_protocolGuides == null) return false;
+            int lanes = ProtocolBitLaneMask, count = _protocolGuides.KnownBitCount(_protocolMask, lanes);
+            int rank = _protocolGuides.BitRank(_protocolMask, lanes, _protocolBitGuideIndex);
+            int target = direction == 0 || (direction > 0 && rank < 0) ? 0 : rank + direction;
+            int index; NativeViewport view;
+            if (target < 0 || target >= count || !_protocolGuides.TryBitIndex(_protocolMask, lanes, target, out index)
+                || !_protocolGuides.TryBitView(index, _view, out view)) return false;
+            CancelGesture();
+            if (!TryApplyView(view, "Focused an explicit known bit; continuity is not implied.", null)) return false;
+            _protocolBitGuideIndex = index; _protocolBitMessage = ""; NotifyViewportChanged(); return true;
         }
 
         /// <summary>Bit grid and badges are display-only options under the

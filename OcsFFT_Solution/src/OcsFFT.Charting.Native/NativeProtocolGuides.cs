@@ -67,6 +67,7 @@ namespace Enf.OcsFFT.Charting.Native
         private readonly bool[] _known;
         private readonly int[] _cycleOrder;
         private readonly int[] _markerOrder;
+        private readonly int[] _bitOrder;
         public NativeChartDocument Document { get; private set; }
         public int Count { get { return _items.Length; } }
         public int Suppressed { get; private set; }
@@ -110,6 +111,20 @@ namespace Enf.OcsFFT.Charting.Native
             });
             Document = document; _items = copy; _known = known; _cycleOrder = cycles.ToArray();
             _markerOrder = markers.ToArray(); Suppressed = suppressed;
+            var bits = new List<int>();
+            for (int i = 0; i < copy.Length; i++)
+                if (known[i] && copy[i].Shape == NativeProtocolShape.Bit) bits.Add(i);
+            bits.Sort(delegate(int a, int b)
+            {
+                int order = copy[a].Start.CompareTo(copy[b].Start);
+                if (order != 0) return order;
+                double endA = copy[a].End, endB = copy[b].End;
+                order = endA.CompareTo(endB);
+                if (order != 0) return order;
+                order = copy[a].Lane.CompareTo(copy[b].Lane);
+                return order != 0 ? order : a.CompareTo(b);
+            });
+            _bitOrder = bits.ToArray();
         }
 
         private bool ValidMarkerFilter(int sourceMask, int laneMask)
@@ -234,6 +249,56 @@ namespace Enf.OcsFFT.Charting.Native
             if (min > item.Start || max < item.End || !NativeViewport.TryCreate(min, max, current.YMin, current.YMax, out view)) return false;
             result = view; return true;
         }
+        /// <summary>Enumerate only explicit known bit spans in start/end/lane/
+        /// supplied-index order. Filtering and jumping never assert continuity
+        /// between separate bits, even when their timestamps are adjacent.</summary>
+        public int KnownBitCount(int sourceMask, int laneMask)
+        {
+            if (!ValidMarkerFilter(sourceMask, laneMask)) return 0;
+            int count = 0;
+            foreach (int candidate in _bitOrder) if (MatchesMarker(candidate, sourceMask, laneMask)) count++;
+            return count;
+        }
+        public bool TryBitIndex(int sourceMask, int laneMask, int rank, out int index)
+        {
+            index = -1;
+            if (rank < 0 || !ValidMarkerFilter(sourceMask, laneMask)) return false;
+            foreach (int candidate in _bitOrder)
+                if (MatchesMarker(candidate, sourceMask, laneMask))
+                {
+                    if (rank == 0) { index = candidate; return true; }
+                    rank--;
+                }
+            return false;
+        }
+        public int BitRank(int sourceMask, int laneMask, int index)
+        {
+            if (!ValidMarkerFilter(sourceMask, laneMask)) return -1;
+            int rank = 0;
+            foreach (int candidate in _bitOrder)
+                if (MatchesMarker(candidate, sourceMask, laneMask))
+                {
+                    if (candidate == index) return rank;
+                    rank++;
+                }
+            return -1;
+        }
+        /// <summary>Center one supplied bit midpoint while preserving scale
+        /// and Y. It may leave the interval clipped, and a jump can cross gaps.</summary>
+        public bool TryBitView(int index, NativeViewport current, out NativeViewport result)
+        {
+            result = current;
+            if (!current.IsValid || index < 0 || index >= _items.Length || !_known[index]
+                || _items[index].Shape != NativeProtocolShape.Bit) return false;
+            NativeProtocolGuide item = _items[index];
+            double midpoint = item.Start + (item.End - item.Start) * .5;
+            double shift = midpoint - (current.XMin + current.XSpan * .5);
+            NativeViewport next, fit = Document.Fit;
+            if (!NativeNavigation.TryPanX(current, fit.XMin, fit.XMax, shift, out next)
+                || next.XMin > midpoint || next.XMax < midpoint) return false;
+            result = next; return true;
+        }
+
         /// <summary>Inspect a supplied known bit under a visible time on one
         /// lane. Intervals are [start,end); at a shared boundary the bit that
         /// starts there owns it. A seam/gap at the hit is refused even when a

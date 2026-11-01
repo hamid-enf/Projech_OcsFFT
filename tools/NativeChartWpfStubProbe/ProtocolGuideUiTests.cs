@@ -288,4 +288,57 @@ internal static partial class Program
         Check(chart.ProtocolBitFocus == focus && chart.Viewport.XMin != view.XMin, "left drag remains pan, not a bit click");
         load.FakeClick(); Check(chart.ProtocolBitFocus == null, "reloading a fixture clears previous snapshot selection");
     }
+
+    private static void BitNavigationUiTests()
+    {
+        var lab = new NativeChartLabWindow(); var all = new List<UIElement>(); Collect((UIElement)lab.Content, all);
+        var chart = all.Find(element => element is NativeChartSurface) as NativeChartSurface;
+        var load = FindButton(all, "Protocol TEST"); var first = FindButton(all, "Bit first");
+        var prev = FindButton(all, "Bit prev"); var next = FindButton(all, "Bit next");
+        Check(chart != null && load != null && first != null && prev != null && next != null && !first.IsEnabled,
+            "bit navigation is available and disabled outside protocol data");
+        if (chart == null || load == null || first == null || prev == null || next == null) return;
+        chart.FakeResize(900, 480); load.FakeClick(); chart.ZoomIn(); NativeViewport before = chart.Viewport;
+        Check(chart.ProtocolBitCount == 6 && chart.ProtocolBitPosition == -1 && first.IsEnabled && !prev.IsEnabled && next.IsEnabled,
+            "six visible supplied known bits are listed before selection");
+        chart.SetVisibleMask(1);
+        Check(chart.ProtocolBitCount == 3, "hidden decoder lane is excluded from bit navigation");
+        chart.SetVisibleMask(3);
+        var plot = PlotRecord(Render(chart)).Rect;
+        chart.FakeDown(Down(plot.Left + plot.Width * .4, plot.Top + plot.Height * .2));
+        first.FakeClick();
+        Check(!chart.IsMouseCaptured && chart.ProtocolBitPosition == 0 && chart.ProtocolBitFocus != null && chart.ProtocolBitFocus.Label == "G1 b0=1"
+            && Near(chart.Viewport.XSpan, before.XSpan) && chart.Viewport.YMin == before.YMin && chart.Viewport.YMax == before.YMax
+            && Near((chart.Viewport.XMin + chart.Viewport.XMax) * .5, (.08 + .17) * .5)
+            && !prev.IsEnabled && next.IsEnabled,
+            "first bit recenters supplied midpoint without changing scale or Y");
+        next.FakeClick(); next.FakeClick(); next.FakeClick();
+        Check(chart.ProtocolBitPosition == 3 && chart.ProtocolBitFocus != null && chart.ProtocolBitFocus.Label == "G2 b0=0"
+            && chart.ProtocolBitFocus.Source == NativeProtocolSource.Decoder && Near(chart.Viewport.XSpan, before.XSpan)
+            && all.Exists(v => v is TextBlock && !string.IsNullOrEmpty(((TextBlock)v).Text)
+                && ((TextBlock)v).Text.Contains("Bit: DEC") && ((TextBlock)v).Text.Contains("4/6")
+                && ((TextBlock)v).Text.Contains("not acquisition or measurement")),
+            "next jumps from encoder to decoder across a gap without implying continuity");
+        prev.FakeClick(); Check(chart.ProtocolBitPosition == 2 && chart.ProtocolBitFocus.Label == "G1 b2=1",
+            "previous bit reverses explicit chronological order without wrapping");
+        chart.CycleProtocolGuides(); chart.CycleProtocolGuides(); // decoder only
+        Check(chart.ProtocolBitCount == 3 && chart.ProtocolBitPosition == -1 && chart.ProtocolBitFocus == null && !prev.IsEnabled && next.IsEnabled,
+            "source filter removes the old focus from the current bit list");
+        next.FakeClick(); next.FakeClick(); next.FakeClick();
+        NativeViewport last = chart.Viewport; var focused = chart.ProtocolBitFocus;
+        Check(chart.ProtocolBitPosition == 2 && !next.IsEnabled && !chart.FocusProtocolBit(1)
+            && chart.ProtocolBitFocus == focused && chart.Viewport.XMin == last.XMin,
+            "last bit refuses next atomically and does not wrap");
+        chart.ToggleProtocolBitGrid(); chart.ToggleProtocolBitBadges();
+        Check(chart.ProtocolBitCount == 0 && chart.ProtocolBitPosition == -1 && !first.IsEnabled && !next.IsEnabled,
+            "invisible bit layers disable bit navigation");
+        chart.ToggleProtocolBitGrid();
+        Check(chart.ProtocolBitCount == 3 && chart.ProtocolBitPosition == 2 && first.IsEnabled,
+            "restoring a bit representation restores the filtered prior focus");
+        first.FakeClick(); Check(chart.ProtocolBitPosition == 0 && chart.ProtocolBitFocus.Label == "G2 b0=0",
+            "first always returns to the first enabled source and lane");
+        FindButton(all, "Analog clean").FakeClick();
+        Check(chart.ProtocolBitCount == 0 && chart.ProtocolBitFocus == null && !first.IsEnabled,
+            "leaving the protocol snapshot clears and disables bit navigation");
+    }
 }

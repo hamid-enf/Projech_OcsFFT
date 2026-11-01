@@ -468,4 +468,73 @@ internal static partial class Program
         }
         Check(oracle, "independent randomized bit-hit oracle verifies filters, overlap and half-open boundaries");
     }
+
+    private static void BitNavigationTests()
+    {
+        var e = NativeProtocolSource.Encoder; var d = NativeProtocolSource.Decoder; var bit = NativeProtocolShape.Bit;
+        var doc = new NativeChartDocument(NativeChartLayout.DigitalLanes, new[] {
+            new NativeChartSeries("A", new NativeTrace(new[] { 0.0, 5.0 }, new[] { 0.0, 1.0 }, null, NativeTraceMode.DigitalStep)),
+            new NativeChartSeries("B", new NativeTrace(new[] { 0.0, 5.0 }, new[] { 1.0, 0.0 }, null, NativeTraceMode.DigitalStep)) }, -.2, 1.2);
+        var items = new[] {
+            new NativeProtocolGuide(e, bit, 1, 2, 3, "last"),
+            new NativeProtocolGuide(d, bit, 0, 1, 2, "dec"),
+            new NativeProtocolGuide(e, bit, 0, 1, 2, "enc"),
+            new NativeProtocolGuide(e, bit, 0, 0, 1, "first"),
+            new NativeProtocolGuide(e, bit, 0, 1, 1.5, "short"),
+            new NativeProtocolGuide(e, bit, 0, 1, 1.5, "duplicate"),
+            new NativeProtocolGuide(e, NativeProtocolShape.Marker, 0, 1, 1, "marker"),
+            new NativeProtocolGuide(e, bit, 0, 4.5, 5.5, "outside") };
+        var nav = new NativeProtocolGuides(doc, items); int index;
+        int[] expected = { 3, 4, 5, 1, 2, 0 }; bool order = nav.KnownBitCount(3, 3) == expected.Length;
+        for (int rank = 0; rank < expected.Length; rank++)
+            order &= nav.TryBitIndex(3, 3, rank, out index) && index == expected[rank]
+                && nav.BitRank(3, 3, index) == rank;
+        Check(order && nav.BitRank(3, 3, 6) == -1 && nav.BitRank(3, 3, 7) == -1,
+            "bit navigation orders known supplied spans by start/end/lane/input, excluding other shapes and unknowns");
+        Check(nav.KnownBitCount(1, 3) == 5 && nav.KnownBitCount(2, 3) == 1
+            && nav.KnownBitCount(3, 2) == 1 && nav.KnownBitCount(3, 1) == 5
+            && nav.KnownBitCount(0, 3) == 0 && nav.KnownBitCount(4, 3) == 0
+            && nav.KnownBitCount(3, 4) == 0 && nav.BitRank(1, 3, 1) == -1
+            && nav.TryBitIndex(1, 3, 4, out index) && index == 0,
+            "bit navigation applies source and visible-lane filters independently");
+        Check(!nav.TryBitIndex(3, 3, -1, out index) && index == -1
+            && !nav.TryBitIndex(3, 3, 6, out index) && index == -1
+            && !nav.TryBitIndex(4, 3, 0, out index) && index == -1,
+            "bit ranks never wrap or admit invalid filters");
+        NativeViewport current = View(0, 3, -2, 3), focused;
+        Check(nav.TryBitView(4, current, out focused) && Near(focused.XMin, -.25) && Near(focused.XMax, 2.75)
+            && focused.YMin == -2 && focused.YMax == 3 && Near(focused.XSpan, current.XSpan),
+            "bit focus recenters the explicit midpoint while retaining X scale and Y");
+        Check(!nav.TryBitView(7, current, out focused) && focused.XMin == current.XMin && focused.XMax == current.XMax
+            && !nav.TryBitView(6, current, out focused) && !nav.TryBitView(-1, current, out focused)
+            && !nav.TryBitView(0, default(NativeViewport), out focused),
+            "unknown spans, non-bit guides, invalid indices and invalid views are refused atomically");
+        bool oracle = true; var rng = new Random(387);
+        for (int trial = 0; trial < 180; trial++)
+        {
+            int n = rng.Next(1, 55); var input = new NativeProtocolGuide[n];
+            for (int k = 0; k < n; k++)
+            {
+                int start = rng.Next(0, 40), end = rng.Next(start + 1, 51);
+                input[k] = new NativeProtocolGuide(rng.Next(2) == 0 ? e : d, bit, rng.Next(2), start / 10.0, end / 10.0, "b" + k);
+            }
+            var snapshot = new NativeProtocolGuides(doc, input);
+            foreach (int source in new[] { 1, 2, 3 }) foreach (int lanes in new[] { 1, 2, 3 })
+            {
+                var sorted = new System.Collections.Generic.List<int>();
+                for (int k = 0; k < n; k++) if ((source & (int)input[k].Source) != 0 && (lanes & (1 << input[k].Lane)) != 0) sorted.Add(k);
+                sorted.Sort(delegate(int a, int b) {
+                    if (input[a].Start != input[b].Start) return input[a].Start < input[b].Start ? -1 : 1;
+                    if (input[a].End != input[b].End) return input[a].End < input[b].End ? -1 : 1;
+                    if (input[a].Lane != input[b].Lane) return input[a].Lane < input[b].Lane ? -1 : 1;
+                    return a.CompareTo(b);
+                });
+                oracle &= snapshot.KnownBitCount(source, lanes) == sorted.Count;
+                for (int r = 0; r < sorted.Count; r++)
+                    oracle &= snapshot.TryBitIndex(source, lanes, r, out index) && index == sorted[r]
+                        && snapshot.BitRank(source, lanes, sorted[r]) == r;
+            }
+        }
+        Check(oracle, "independent randomized ordering covers 180 snapshots and all source/lane combinations");
+    }
 }

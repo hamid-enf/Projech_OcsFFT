@@ -14,6 +14,12 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (NATIVE + 'NativeProtocolGuides.cs', 'if (known[i] && copy[i].Shape == NativeProtocolShape.Bit) bits.Add(i);', 'if (copy[i].Shape == NativeProtocolShape.Bit) bits.Add(i);', 'bit navigation must use explicit known spans'),
+    (NATIVE + 'NativeProtocolGuides.cs', '|| _items[index].Shape != NativeProtocolShape.Bit) return false;', '|| _items[index].Shape != NativeProtocolShape.Frame) return false;', 'bit navigation must use explicit known spans'),
+    (APP + 'Views/NativeChartLabWindow.cs', '_bitFirst.Click += delegate { _chart.FocusProtocolBit(0); };', '', 'bit navigation must use explicit known spans'),
+    (APP + 'Views/NativeChartLabWindow.cs', '_bitPrev.Click += delegate { _chart.FocusProtocolBit(-1); };', '', 'bit navigation must use explicit known spans'),
+    (APP + 'Views/NativeChartLabWindow.cs', '_bitNext.Click += delegate { _chart.FocusProtocolBit(1); };', '', 'bit navigation must use explicit known spans'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'Jumps can cross gaps and do not prove continuity.', 'Jumps prove continuity.', 'bit navigation must use explicit known spans'),
     (NATIVE + 'NativeProtocolGuides.cs', 'if (!Covered(trace, time, time, true)) return NativeProtocolHit.None;', 'if (false) return NativeProtocolHit.None;', 'bit inspection must reject gaps'),
     (NATIVE + 'NativeProtocolGuides.cs', 'return NativeProtocolHit.Ambiguous;', 'return NativeProtocolHit.One;', 'bit inspection must reject gaps'),
     (NATIVE + 'NativeProtocolGuides.cs', 'time < item.Start || time >= item.End', 'time < item.Start || time > item.End', 'bit inspection must reject gaps'),

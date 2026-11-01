@@ -48,6 +48,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly Button _cycleFirst, _cyclePrev, _cycleNext;
         private readonly TextBlock _cycleState;
         private readonly Button _markerFirst, _markerPrev, _markerNext;
+        private readonly Button _bitFirst, _bitPrev, _bitNext;
         private readonly TextBlock _markerState;
         private readonly Button _palette;
         private readonly Button _grid;
@@ -262,6 +263,13 @@ namespace Enf.OcsFFT.App.Views
             _cycleState = new TextBlock { Text = "ENC cycle: no visible known spans", VerticalAlignment = VerticalAlignment.Center,
                 Foreground = Solid(0xB6, 0xC4, 0xD4), Margin = new Thickness(5, 0, 10, 0) };
             navigation.Children.Add(_cycleFirst); navigation.Children.Add(_cyclePrev); navigation.Children.Add(_cycleNext); navigation.Children.Add(_cycleState);
+            _bitFirst = Button("Bit first"); _bitPrev = Button("Bit prev"); _bitNext = Button("Bit next");
+            _bitFirst.ToolTip = _bitPrev.ToolTip = _bitNext.ToolTip =
+                "Focus supplied known bits on visible sources and lanes, keeping the time scale; the selected cell may be clipped. Jumps can cross gaps and do not prove continuity.";
+            _bitFirst.Click += delegate { _chart.FocusProtocolBit(0); };
+            _bitPrev.Click += delegate { _chart.FocusProtocolBit(-1); };
+            _bitNext.Click += delegate { _chart.FocusProtocolBit(1); };
+            navigation.Children.Add(_bitFirst); navigation.Children.Add(_bitPrev); navigation.Children.Add(_bitNext);
             _markerFirst = Button("Marker first"); _markerPrev = Button("Marker prev"); _markerNext = Button("Marker next");
             _markerFirst.ToolTip = _markerPrev.ToolTip = _markerNext.ToolTip =
                 "Focus known supplied markers on visible lanes and sources, keeping the current time scale. Jumps may cross gaps; no continuity or measurement is implied.";
@@ -1084,6 +1092,10 @@ namespace Enf.OcsFFT.App.Views
                 + "/" + cycleCount.ToString(CultureInfo.InvariantCulture)
                 + (cyclePosition < 0 ? " · explicit preview" : " · " + _chart.ProtocolCycleLabel + " · last focus, preview only"
                     + " · lane " + (cycleFocus.Lane + 1).ToString(CultureInfo.InvariantCulture) + ": " + LaneProvenanceText(cycleFocus.LaneProvenance));
+            int bitCount = _chart.ProtocolBitCount, bitPosition = _chart.ProtocolBitPosition;
+            _bitFirst.IsEnabled = bitCount > 0;
+            _bitPrev.IsEnabled = bitPosition > 0;
+            _bitNext.IsEnabled = bitCount > 0 && bitPosition < bitCount - 1;
             int markerCount = _chart.ProtocolMarkerCount, markerPosition = _chart.ProtocolMarkerPosition;
             _markerFirst.IsEnabled = markerCount > 0;
             _markerPrev.IsEnabled = markerPosition > 0;
@@ -1224,6 +1236,8 @@ namespace Enf.OcsFFT.App.Views
                 + " · lane " + (bit.Lane + 1).ToString(CultureInfo.InvariantCulture) + " (" + LaneProvenanceText(bit.LaneProvenance) + ")"
                 + " · " + bit.Label + " · [" + bit.Start.ToString("G17", CultureInfo.InvariantCulture)
                 + ", " + bit.End.ToString("G17", CultureInfo.InvariantCulture) + ") s"
+                + " · " + (_chart.ProtocolBitPosition + 1).ToString(CultureInfo.InvariantCulture) + "/"
+                + _chart.ProtocolBitCount.ToString(CultureInfo.InvariantCulture)
                 + " · last selection; supplied metadata only, not acquisition or measurement.";
         }
 

@@ -522,6 +522,15 @@ def check(overlay=None, bom_overlay=None):
          and '(_protocolDetails & NativeProtocolDetails.Bits) == 0 || (!_protocolBitGrid && !_protocolBitBadges)' in surface
          and 'supplied metadata only, not acquisition or measurement' in lab,
          'bit inspection must follow visible protocol filters and disclose provenance')
+    want('if (known[i] && copy[i].Shape == NativeProtocolShape.Bit) bits.Add(i);' in protocol_guides
+         and 'public int KnownBitCount(int sourceMask, int laneMask)' in protocol_guides
+         and 'public bool TryBitView(int index, NativeViewport current' in protocol_guides
+         and '|| _items[index].Shape != NativeProtocolShape.Bit) return false;' in protocol_guides
+         and '_bitFirst.Click += delegate { _chart.FocusProtocolBit(0); };' in lab
+         and '_bitPrev.Click += delegate { _chart.FocusProtocolBit(-1); };' in lab
+         and '_bitNext.Click += delegate { _chart.FocusProtocolBit(1); };' in lab
+         and 'Jumps can cross gaps and do not prove continuity.' in lab,
+         'bit navigation must use explicit known spans, filters and disclose discontinuities')
     editor = read(BASE + 'src/OcsFFT.Charting.Native/NativeEditor.cs')
     want('editorTest.Click += delegate { LoadEditor(); };' in lab and 'ChartLabSamples.EditorTable()' in lab
          and 'Synthetic table only; not acquisition or measurement.' in lab
