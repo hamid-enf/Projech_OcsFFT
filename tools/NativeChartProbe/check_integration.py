@@ -36,7 +36,7 @@ def check(overlay=None, bom_overlay=None):
 
     for path in [BASE + 'src/OcsFFT.App/Views/NativeChartLabWindow.cs',
                  BASE + 'src/OcsFFT.App/Views/ChartLabSamples.cs', BASE + 'src/OcsFFT.App/Views/ChartLabAnalysis.cs', BASE + 'src/OcsFFT.App/Views/ChartLabProtocol.cs', BASE + 'src/OcsFFT.App/Views/NativeFilterPreviewWindow.cs',
-                 BASE + 'src/OcsFFT.App/Views/NativeTimePreviewWindow.cs', BASE + 'src/OcsFFT.App/Views/SignalLabWindow.NativeTime.cs',
+                 BASE + 'src/OcsFFT.App/Views/NativeTimePreviewWindow.cs', BASE + 'src/OcsFFT.App/Views/SignalLabWindow.NativeTime.cs', BASE + 'src/OcsFFT.App/Views/SignalLabWindow.RecipePreview.cs',
                  BASE + 'src/OcsFFT.Charting.Native/NativeTimeSnapshot.cs', BASE + 'src/OcsFFT.Core/BuildInfo.cs']:
         check_source_bom(path)
 
@@ -50,6 +50,8 @@ def check(overlay=None, bom_overlay=None):
         xaml = ET.fromstring(read(BASE + 'src/OcsFFT.App/MainWindow.xaml'))
         designer_xaml = ET.fromstring(read(BASE + 'src/OcsFFT.App/Views/FilterDesignerWindow.xaml'))
         signal_xaml = ET.fromstring(read(BASE + 'src/OcsFFT.App/Views/SignalLabWindow.xaml'))
+        pure_probe = ET.fromstring(read('tools/NativeChartProbe/NativeChartProbe.csproj'))
+        fake_probe = ET.fromstring(read('tools/NativeChartWpfStubProbe/NativeChartWpfStubProbe.csproj'))
     except (ET.ParseError, OSError) as exc:
         return ['invalid project/XAML: ' + str(exc)]
     want(not native.findall('.//Reference') and not native.findall('.//ProjectReference')
@@ -101,15 +103,27 @@ def check(overlay=None, bom_overlay=None):
          and sim_toggle is not None and sim_toggle.get('Content', '').startswith('Show SIM demos (')
          and 'ShowSimInstrumentsCheck.Content = "Show SIM demos (" + simCount + ")";' in mw,
          'simulation toggle must not imply it hides LAB')
+    pure_links = {x.get('Include', '').replace('\\', '/') for x in pure_probe.findall('.//Compile')}
+    fake_links = {x.get('Include', '').replace('\\', '/') for x in fake_probe.findall('.//Compile')}
+    want(any(x.endswith('/NativeTimeSnapshot.cs') for x in pure_links)
+         and any(x.endswith('/NativeTimePreviewWindow.cs') for x in fake_links)
+         and any(x.endswith('/SignalLabWindow.NativeTime.cs') for x in fake_links)
+         and any(x.endswith('/SignalLabWindow.RecipePreview.cs') for x in fake_links)
+         and any(x.endswith('/OcsFFT.Charting.Native/*.cs') for x in fake_links)
+         and not any((x.text or '').strip().lower() == 'false' for x in fake_probe.findall('.//EnableDefaultCompileItems'))
+         and not any(x.get('Remove') for x in fake_probe.findall('.//Compile')),
+         'Signal Lab probe projects must compile the same actual native and recipe sources')
     signal = read(BASE + 'src/OcsFFT.App/Views/SignalLabWindow.xaml.cs')
     signal_seam = read(BASE + 'src/OcsFFT.App/Views/SignalLabWindow.NativeTime.cs')
     time_window = read(BASE + 'src/OcsFFT.App/Views/NativeTimePreviewWindow.cs')
-    start = '        private void OnPreview(object sender, RoutedEventArgs e)\n'
-    end = '        private void OnPlay(object sender, RoutedEventArgs e)\n'
-    method = signal.split(start, 1)[1].split(end, 1)[0] if signal.count(start) == signal.count(end) == 1 and signal.index(start) < signal.index(end) else ''
+    recipe_preview = read(BASE + 'src/OcsFFT.App/Views/SignalLabWindow.RecipePreview.cs')
+    start = '        private void RenderRecipePreview(object sender, RoutedEventArgs e)\n'
+    method = recipe_preview.split(start, 1)[1] if recipe_preview.count(start) == 1 else ''
     native_button = next((e for e in signal_xaml.iter() if e.get('Click') == 'OnNativeTimePreview'), None)
     want(native_button is not None and 'last successful YT recipe preview' in native_button.get('ToolTip', '')
          and 'not current edits' in native_button.get('ToolTip', '')
+         and 'private void OnPreview(object sender, RoutedEventArgs e)' in signal
+         and 'RenderRecipePreview(sender, e);' in signal
          and 'private void OnNativeTimePreview(object sender, RoutedEventArgs e)' in signal
          and 'ShowNativeRecipePreview();' in signal
          and any(e.get('Click') == 'OnPreview' for e in signal_xaml.iter())

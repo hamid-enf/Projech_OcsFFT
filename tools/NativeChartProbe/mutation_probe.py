@@ -9,7 +9,6 @@ import json
 import subprocess
 import tempfile
 from pathlib import Path
-from extract_signal_lab_preview import extract as extract_signal_preview
 
 ROOT = Path(__file__).resolve().parents[2]
 NATIVE = ROOT / 'OcsFFT_Solution/src/OcsFFT.Charting.Native'
@@ -47,13 +46,13 @@ CASES = [
      'if (_playing || _xyMode || _previewShows != "recipe"', 'if (_xyMode || _previewShows != "recipe"'),
     ('signal 429 allows other source', True, APP / 'SignalLabWindow.NativeTime.cs',
      '_previewShows != "recipe"\n                || _nativeRecipeSnapshot', 'false\n                || _nativeRecipeSnapshot'),
-    ('signal 429 stale after failed attempt', True, APP / 'SignalLabWindow.xaml.cs',
+    ('signal 429 stale after failed attempt', True, APP / 'SignalLabWindow.RecipePreview.cs',
      '_nativeRecipeSnapshot = null;\n            _nativeRecipeDescription = null;', '/* invalidation omitted */'),
-    ('signal 429 swaps post-processed arrays', True, APP / 'SignalLabWindow.xaml.cs',
+    ('signal 429 swaps post-processed arrays', True, APP / 'SignalLabWindow.RecipePreview.cs',
      'enforceSeamless, mathOp, chA, chB, mathTrace);', 'enforceSeamless, mathOp, chB, chA, mathTrace);'),
-    ('signal 429 uses pre-continuity A', True, APP / 'SignalLabWindow.xaml.cs',
+    ('signal 429 uses pre-continuity A', True, APP / 'SignalLabWindow.RecipePreview.cs',
      'enforceSeamless, mathOp, chA, chB, mathTrace);', 'enforceSeamless, mathOp, both[0], chB, mathTrace);'),
-    ('signal 429 replaces single samples', True, APP / 'SignalLabWindow.xaml.cs',
+    ('signal 429 replaces single samples', True, APP / 'SignalLabWindow.RecipePreview.cs',
      'mathOp, samples, null, null);', 'mathOp, new double[samples.Length], null, null);'),
     ('signal 429 doubles sample rate', True, APP / 'SignalLabWindow.NativeTime.cs',
      'new NativeTimeSnapshot(sampleRateHz, names, values, null)', 'new NativeTimeSnapshot(sampleRateHz * 2, names, values, null)'),
@@ -2638,9 +2637,7 @@ def main():
             mutant.write_text(text.replace(old, new, 1), encoding='utf-8')
             sources = list(COMMON)
             if fake:
-                preview_source = mutant if target == APP / 'SignalLabWindow.xaml.cs' else APP / 'SignalLabWindow.xaml.cs'
-                extracted = extract_signal_preview(temp / ('SignalLabPreview_' + str(i) + '.cs'), preview_source)
-                sources += [extracted, APP / 'SignalLabWindow.NativeTime.cs', STUB / 'SignalLabFakeCore.cs', STUB / 'SignalLabGenerated.cs']
+                sources += [APP / 'SignalLabWindow.RecipePreview.cs', APP / 'SignalLabWindow.NativeTime.cs', STUB / 'SignalLabFakeCore.cs', STUB / 'SignalLabGenerated.cs']
                 sources += [NATIVE / 'NativeChartSurface.cs', NATIVE / 'NativeMeshSurface.cs', NATIVE / 'NativeRobotSurface.cs', NATIVE / 'NativeHeatmapSurface.cs', NATIVE / 'NativeHeatmapSliceSurface.cs', APP / 'NativeChartLabWindow.cs', APP / 'NativeFilterPreviewWindow.cs', APP / 'NativeTimePreviewWindow.cs', APP / 'FilterDesignerWindow.xaml.cs',
                             ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs',
                             STUB / 'FakeWpf.cs', STUB / 'FakeSaveFileDialog.cs', STUB / 'FilterDesignerGenerated.cs', STUB / 'Program.cs', STUB / 'DenseUiTests.cs', STUB / 'GestureUiTests.cs', STUB / 'CursorUiTests.cs', STUB / 'DisplayUiTests.cs', STUB / 'XyUiTests.cs', STUB / 'XySelectionUiTests.cs', STUB / 'XyDensityUiTests.cs', STUB / 'XyTrailUiTests.cs', STUB / 'XyAspectUiTests.cs', STUB / 'PersistenceUiTests.cs', STUB / 'PersistencePlaybackUiTests.cs', STUB / 'PersistenceControlUiTests.cs', STUB / 'PersistenceSelectionUiTests.cs', STUB / 'PersistenceOverlayUiTests.cs', STUB / 'EditorUiTests.cs', STUB / 'EditorDrawUiTests.cs', STUB / 'EditorHistoryUiTests.cs', STUB / 'EditorTransformUiTests.cs', STUB / 'EditorBaselineUiTests.cs', STUB / 'FrequencyUiTests.cs', STUB / 'MeshUiTests.cs', STUB / 'MeshGestureUiTests.cs', STUB / 'SpectrumBarUiTests.cs', STUB / 'HeatmapUiTests.cs', STUB / 'HeatmapSliceUiTests.cs', STUB / 'ProtocolGuideUiTests.cs', STUB / 'ComputedSpectrumUiTests.cs', STUB / 'FilterResponseUiTests.cs', STUB / 'PagedSpectrumUiTests.cs', STUB / 'StftOwnershipUiTests.cs', STUB / 'RobotUiTests.cs', STUB / 'RobotGestureUiTests.cs', STUB / 'ManualCard411UiTests.cs', STUB / 'ManualCard418UiTests.cs', STUB / 'ManualCard424UiTests.cs', STUB / 'FilterPreviewUiTests.cs', STUB / 'TimeAxisTitleUiTests.cs', STUB / 'TimePreviewUiTests.cs', STUB / 'SignalLabTimeUiTests.cs', STUB / 'FilterDesignerPreviewUiTests.cs', STUB / 'ComputedStftUiTests.cs', STUB / 'EncoderPreviewUiTests.cs', STUB / 'DecoderComparisonUiTests.cs', STUB / 'ComputedStftMeshUiTests.cs']

@@ -1,4 +1,4 @@
-// Actual OnPreview extracted from the product file, actual native seam/window,
+// Actual product recipe-preview body and native seam/window,
 // and fake XAML fields, WPF, Core generators/planner and product chart.
 // This is not a Windows build, real generation, SciChart, acquisition or DPI test.
 using System;

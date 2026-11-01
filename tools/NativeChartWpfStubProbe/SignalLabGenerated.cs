@@ -1,5 +1,5 @@
 // Test-only stand-in for the generated XAML fields and the uncompiled rest of
-// SignalLab. The runner extracts the actual OnPreview from product source.
+// SignalLab. The actual recipe-preview body is linked from product source.
 // No real Core generation, SciChart, XAML, WPF runtime or hardware is executed.
 using System.Collections.Generic;
 using System.Windows;
@@ -44,6 +44,9 @@ namespace Enf.OcsFFT.App.Views
         internal int FakeXyCalls { get { return XyChart.Calls; } }
         internal void FakePreview() { OnPreview(this, new RoutedEventArgs()); }
         internal void FakeNative() { OnNativeTimePreview(this, new RoutedEventArgs()); }
+        // The two product XAML wrappers are statically checked against these calls.
+        private void OnPreview(object sender, RoutedEventArgs e) { RenderRecipePreview(sender, e); }
+        private void OnNativeTimePreview(object sender, RoutedEventArgs e) { ShowNativeRecipePreview(); }
         private SignalRecipe BuildRecipe(out string error)
         {
             error = FakeBuildError;

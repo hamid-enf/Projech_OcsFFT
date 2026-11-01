@@ -10,7 +10,6 @@ import json
 import subprocess
 import sys
 from pathlib import Path
-from extract_signal_lab_preview import extract as extract_signal_preview
 
 ROOT = Path(__file__).resolve().parents[2]
 NATIVE = ROOT / 'OcsFFT_Solution/src/OcsFFT.Charting.Native'
@@ -51,8 +50,7 @@ def main():
            NATIVE / 'NativeAnnotations.cs', NATIVE / 'NativePoints.cs', NATIVE / 'NativeXy.cs', NATIVE / 'NativePersistence.cs', NATIVE / 'NativeEditor.cs',
            NATIVE / 'NativeDenseAnalog.cs', NATIVE / 'NativeDenseProjection.cs', APP / 'ChartLabSamples.cs', APP / 'ChartLabAnalysis.cs', APP / 'ChartLabProtocol.cs'] + CORE_FFT + CORE_PROTOCOL
     if args.wpf_stubs:
-        extracted = extract_signal_preview(out / 'SignalLabPreviewActual.cs')
-        src += [extracted, APP / 'SignalLabWindow.NativeTime.cs',
+        src += [APP / 'SignalLabWindow.RecipePreview.cs', APP / 'SignalLabWindow.NativeTime.cs',
                 ROOT / 'tools/NativeChartWpfStubProbe/SignalLabFakeCore.cs', ROOT / 'tools/NativeChartWpfStubProbe/SignalLabGenerated.cs']
         src += [NATIVE / 'NativeChartSurface.cs', NATIVE / 'NativeMeshSurface.cs', NATIVE / 'NativeRobotSurface.cs', NATIVE / 'NativeHeatmapSurface.cs', NATIVE / 'NativeHeatmapSliceSurface.cs', APP / 'NativeChartLabWindow.cs', APP / 'NativeFilterPreviewWindow.cs', APP / 'NativeTimePreviewWindow.cs', APP / 'FilterDesignerWindow.xaml.cs',
                 ROOT / 'OcsFFT_Solution/src/OcsFFT.Core/BuildInfo.cs',

@@ -14,14 +14,19 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    ('tools/NativeChartProbe/NativeChartProbe.csproj', 'Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/NativeTimeSnapshot.cs"', 'Include="../../OcsFFT_Solution/src/OcsFFT.Charting.Native/MissingTimeSnapshot.cs"', 'Signal Lab probe projects must compile'),
+    ('tools/NativeChartWpfStubProbe/NativeChartWpfStubProbe.csproj', 'Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/NativeTimePreviewWindow.cs"', 'Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/MissingTimeWindow.cs"', 'Signal Lab probe projects must compile'),
+    ('tools/NativeChartWpfStubProbe/NativeChartWpfStubProbe.csproj', 'Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/SignalLabWindow.NativeTime.cs"', 'Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/MissingTimeSeam.cs"', 'Signal Lab probe projects must compile'),
+    ('tools/NativeChartWpfStubProbe/NativeChartWpfStubProbe.csproj', 'Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/SignalLabWindow.RecipePreview.cs"', 'Include="../../OcsFFT_Solution/src/OcsFFT.App/Views/MissingRecipe.cs"', 'Signal Lab probe projects must compile'),
+    (APP + 'Views/SignalLabWindow.xaml.cs', 'RenderRecipePreview(sender, e);', 'DisconnectedRecipe();', 'Signal Lab parallel preview must be opt-in'),
     (APP + 'Views/SignalLabWindow.xaml.cs', 'ShowNativeRecipePreview();', 'DisconnectedNative();', 'Signal Lab parallel preview must be opt-in'),
     (APP + 'Views/SignalLabWindow.xaml', 'Click="OnNativeTimePreview"', 'Click="DisconnectedNative"', 'Signal Lab parallel preview must be opt-in'),
     (APP + 'Views/SignalLabWindow.xaml', 'charting:SimpleLineChart x:Name="PreviewChart"', 'charting:SimpleLineChart x:Name="OtherPreview"', 'Signal Lab parallel preview must be opt-in'),
     (APP + 'Views/SignalLabWindow.xaml', 'last successful YT recipe preview, not current edits', 'live data', 'Signal Lab parallel preview must be opt-in'),
-    (APP + 'Views/SignalLabWindow.xaml.cs', '_nativeRecipeSnapshot = null;', '', 'Signal Lab YT must invalidate'),
-    (APP + 'Views/SignalLabWindow.xaml.cs', '_nativeRecipeDescription = null;', '', 'Signal Lab YT must invalidate'),
-    (APP + 'Views/SignalLabWindow.xaml.cs', 'PublishNativeRecipe(recipe.SampleRateHz, viewMode, recipe.ChannelBSumEnabled,', 'PublishNativeRecipe(recipe.SampleRateHz, 0, recipe.ChannelBSumEnabled,', 'Signal Lab YT must invalidate'),
-    (APP + 'Views/SignalLabWindow.xaml.cs', 'PublishNativeRecipe(recipe.SampleRateHz, 0, false, enforceSeamless, mathOp, samples, null, null);', '', 'Signal Lab YT must invalidate'),
+    (APP + 'Views/SignalLabWindow.RecipePreview.cs', '_nativeRecipeSnapshot = null;', '', 'Signal Lab YT must invalidate'),
+    (APP + 'Views/SignalLabWindow.RecipePreview.cs', '_nativeRecipeDescription = null;', '', 'Signal Lab YT must invalidate'),
+    (APP + 'Views/SignalLabWindow.RecipePreview.cs', 'PublishNativeRecipe(recipe.SampleRateHz, viewMode, recipe.ChannelBSumEnabled,', 'PublishNativeRecipe(recipe.SampleRateHz, 0, recipe.ChannelBSumEnabled,', 'Signal Lab YT must invalidate'),
+    (APP + 'Views/SignalLabWindow.RecipePreview.cs', 'PublishNativeRecipe(recipe.SampleRateHz, 0, false, enforceSeamless, mathOp, samples, null, null);', '', 'Signal Lab YT must invalidate'),
     (APP + 'Views/SignalLabWindow.NativeTime.cs', 'if (_xyMode || _playing || _previewShows != "recipe") return;', 'if (_playing || _previewShows != "recipe") return;', 'Signal Lab YT snapshot must preserve'),
     (APP + 'Views/SignalLabWindow.NativeTime.cs', 'if (_playing || _xyMode || _previewShows != "recipe"', 'if (_xyMode || _previewShows != "recipe"', 'Signal Lab YT snapshot must preserve'),
     (APP + 'Views/SignalLabWindow.NativeTime.cs', 'values = new[] { b };', 'values = new[] { a };', 'Signal Lab YT snapshot must preserve'),
@@ -614,6 +619,7 @@ def main():
         (APP + 'Views/ChartLabProtocol.cs', 'missing'),
         (APP + 'Views/NativeTimePreviewWindow.cs', 'missing'),
         (APP + 'Views/SignalLabWindow.NativeTime.cs', 'missing'),
+        (APP + 'Views/SignalLabWindow.RecipePreview.cs', 'missing'),
         (NATIVE + 'NativeTimeSnapshot.cs', 'missing'),
     ]
     bom = b'\xef\xbb\xbf'
