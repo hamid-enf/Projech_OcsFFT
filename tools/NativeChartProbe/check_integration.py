@@ -439,6 +439,10 @@ def check(overlay=None, bom_overlay=None):
          and 'NativeMeshView.TryZoom(_pressView' in robot_surface
          and 'if (!Valid(yaw) || !Valid(shoulder) || !Valid(elbow) || !Valid(wrist)) return false;' in robot_model,
          'robot gesture and pose controls must remain bounded offline display only')
+    analysis = read(BASE + 'src/OcsFFT.App/Views/ChartLabAnalysis.cs')
+    want('hz[i] = OriginalFrequencyAt(start + i); double value = OriginalDbAt(start + i);' in analysis
+         and 'dc.DrawEllipse(HistoryBrush, null, Project(HistoryAt(i), plot), 2.5, 2.5);' in robot_surface,
+         'FFT and robot drawing must use their original snapshot accessors')
     mesh = read(BASE + 'src/OcsFFT.Charting.Native/NativeMeshSurface.cs')
     mesh_model = read(BASE + 'src/OcsFFT.Charting.Native/NativeMesh3D.cs')
     want('drag3D.Click += delegate { mesh.ToggleDragMode(); };' in lab

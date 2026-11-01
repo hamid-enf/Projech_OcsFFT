@@ -85,7 +85,7 @@ namespace Enf.OcsFFT.App.Views
             var hz = new double[count]; var db = new double[count];
             for (int i = 0; i < count; i++)
             {
-                hz[i] = _hz[start + i]; double value = _db[start + i];
+                hz[i] = OriginalFrequencyAt(start + i); double value = OriginalDbAt(start + i);
                 db[i] = NonFiniteInputSamples != 0 || !NativeTrace.IsFinite(value) ? double.NaN : value;
             }
             return new NativeTrace(hz, db, null, NativeTraceMode.Analog);

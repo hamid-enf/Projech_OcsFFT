@@ -118,7 +118,7 @@ namespace Enf.OcsFFT.Charting.Native
             dc.PushClip(new RectangleGeometry(plot));
             if (_showHistory)
                 for (int i = 0; i < _history.Count; i++)
-                    dc.DrawEllipse(HistoryBrush, null, Project(_history[i], plot), 2.5, 2.5);
+                    dc.DrawEllipse(HistoryBrush, null, Project(HistoryAt(i), plot), 2.5, 2.5);
             Point origin = Project(new NativeRobotPoint(0, 0, 0), plot);
             NativeRobotPoint[] axes = { new NativeRobotPoint(.35, 0, 0), new NativeRobotPoint(0, .35, 0), new NativeRobotPoint(0, 0, .35) };
             for (int i = 0; i < axes.Length; i++) dc.DrawLine(Axes[i], origin, Project(axes[i], plot));

@@ -14,6 +14,10 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (APP + 'Views/ChartLabAnalysis.cs', 'hz[i] = OriginalFrequencyAt(start + i); double value = OriginalDbAt(start + i);',
+     'hz[i] = _hz[start + i]; double value = _db[start + i];', 'FFT and robot drawing must use their original snapshot accessors'),
+    (NATIVE + 'NativeRobotSurface.cs', 'dc.DrawEllipse(HistoryBrush, null, Project(HistoryAt(i), plot), 2.5, 2.5);',
+     'dc.DrawEllipse(HistoryBrush, null, Project(_history[i], plot), 2.5, 2.5);', 'FFT and robot drawing must use their original snapshot accessors'),
     (APP + 'Views/NativeChartLabWindow.cs', 'yawPlus.Click += delegate { robot.StepJoint(0, 1); };', '', 'robot gesture and pose controls must remain bounded'),
     (APP + 'Views/NativeChartLabWindow.cs', 'Dots are discrete synthetic TCP snapshots, no path, speed or timing; only changed poses are recorded.', 'Live trajectory with speed and timing.', 'robot gesture and pose controls must remain bounded'),
     (NATIVE + 'NativeRobotSurface.cs', 'public const int MaximumHistory = 16;', 'public const int MaximumHistory = 1600;', 'robot gesture and pose controls must remain bounded'),
