@@ -21,7 +21,6 @@ namespace Enf.OcsFFT.App.Views
         private readonly Button _axisButton, _gridButton, _borderButton, _paletteButton, _modeButton;
         private readonly TextBlock _gutterText;
         private readonly TextBox _sampleFrequency;
-        private int _sampleIndex = -1;
         private string _sampleNotice = "";
         private NativeFilterResponse _response;
         private Action _refreshAction;
@@ -124,7 +123,7 @@ namespace Enf.OcsFFT.App.Views
             try { retained = _chart.UpdateFilterResponse(response, dbMin, dbMax, retainView && finite); }
             finally { _updating = false; }
             _response = response; _hasFiniteRange = finite; _refreshNotice = null;
-            _sampleIndex = -1; _sampleNotice = "New snapshot: sample selection cleared. ";
+            _sampleNotice = "New snapshot: sample selection cleared. ";
             UpdateSample();
             _sourceText.Text = (source == NativeFilterPreviewSource.SyntheticLab
                 ? "SOURCE: SYNTHETIC LAB TEST" : "SOURCE: FILTER DESIGNER · EXPLICIT SNAPSHOT")
@@ -156,27 +155,39 @@ namespace Enf.OcsFFT.App.Views
                 _sampleNotice = "Query refused: enter finite Hz within the snapshot domain; previous selection remains. ";
                 UpdateSample(); return;
             }
-            _sampleIndex = index; _sampleNotice = ""; _chart.SelectFilterSample(_sampleIndex); UpdateSample();
+            if (!_chart.SelectFilterSample(index))
+            {
+                _sampleNotice = "Selection refused: the displayed response is unavailable. "; UpdateSample(); return;
+            }
+            _sampleNotice = ""; UpdateSample();
         }
 
         private void MoveSample(int direction)
         {
-            int next = _sampleIndex + direction;
-            if (_sampleIndex < 0 || (direction != -1 && direction != 1) || next < 0 || next >= _response.Count) return;
-            _sampleIndex = next; _sampleNotice = ""; _chart.SelectFilterSample(_sampleIndex); UpdateSample();
+            int current = _chart.SelectedFilterSample;
+            int next = current + direction;
+            if (current < 0 || (direction != -1 && direction != 1) || next < 0 || next >= _response.Count) return;
+            if (!_chart.SelectFilterSample(next))
+            {
+                _sampleNotice = "Selection refused: the displayed response is unavailable. "; UpdateSample(); return;
+            }
+            _sampleNotice = ""; UpdateSample();
         }
 
         private void UpdateSample()
         {
-            _previousSample.IsEnabled = _sampleIndex > 0;
-            _nextSample.IsEnabled = _sampleIndex >= 0 && _sampleIndex + 1 < _response.Count;
-            if (_sampleIndex < 0) { _sampleText.Text = _sampleNotice + "No sample selected."; return; }
-            double hz = _response.Trace.XAt(_sampleIndex), db = _response.Trace.YAt(_sampleIndex);
-            NativeResponseValueKind kind = _response.KindAt(_sampleIndex);
+            // The marker itself owns selection: the text and buttons must not
+            // relabel a separate, potentially stale preview index.
+            int selected = _chart.SelectedFilterSample;
+            _previousSample.IsEnabled = selected > 0;
+            _nextSample.IsEnabled = selected >= 0 && selected + 1 < _response.Count;
+            if (selected < 0) { _sampleText.Text = _sampleNotice + "No sample selected."; return; }
+            double hz = _response.Trace.XAt(selected), db = _response.Trace.YAt(selected);
+            NativeResponseValueKind kind = _response.KindAt(selected);
             string value = kind == NativeResponseValueKind.Unknown ? "NaN (unknown)"
                 : (kind == NativeResponseValueKind.NegativeInfinity ? "−∞"
                 : (kind == NativeResponseValueKind.PositiveInfinity ? "+∞" : db.ToString("R", CultureInfo.InvariantCulture)));
-            _sampleText.Text = _sampleNotice + "Original sample index " + _sampleIndex.ToString(CultureInfo.InvariantCulture)
+            _sampleText.Text = _sampleNotice + "Original sample index " + selected.ToString(CultureInfo.InvariantCulture)
                 + " of " + _response.Count.ToString(CultureInfo.InvariantCulture) + " (zero-based): "
                 + hz.ToString("R", CultureInfo.InvariantCulture) + " Hz · " + value + " dB. "
                 + "Nearest original, ties lower; no interpolation or measurement. "

@@ -14,6 +14,8 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (APP + 'Views/NativeFilterPreviewWindow.cs', 'int current = _chart.SelectedFilterSample;', 'int current = 0;', 'filter preview readout and navigation'),
+    (APP + 'Views/NativeFilterPreviewWindow.cs', 'int selected = _chart.SelectedFilterSample;', 'int selected = 0;', 'filter preview readout and navigation'),
     (APP + 'Views/NativeChartLabWindow.cs', 'SIM pose draft in degrees (decimal point)', 'Robot controller commands', 'robot pose input must be explicit'),
     (APP + 'Views/NativeChartLabWindow.cs', 'Draft changes nothing until Apply', 'Draft immediately changes pose', 'robot pose input must be explicit'),
     (APP + 'Views/NativeChartLabWindow.cs', 'not a physical limit.', 'a physical limit.', 'robot pose input must be explicit'),
@@ -27,7 +29,7 @@ CASES = [
     (APP + 'Views/NativeFilterPreviewWindow.cs', '_borderButton.Click += delegate { _chart.ToggleBorder(); };', '_borderButton.Click += delegate { };', 'filter preview appearance controls'),
     (APP + 'Views/NativeFilterPreviewWindow.cs', '_paletteButton.Click += delegate { _chart.CyclePalette(); };', '_paletteButton.Click += delegate { };', 'filter preview appearance controls'),
     (APP + 'Views/NativeFilterPreviewWindow.cs', '_modeButton.Click += delegate { _chart.CycleAnalogRenderMode(); };', '_modeButton.Click += delegate { };', 'filter preview appearance controls'),
-    (APP + 'Views/NativeFilterPreviewWindow.cs', '_sampleIndex = next; _sampleNotice = ""; _chart.SelectFilterSample(_sampleIndex); UpdateSample();', '_sampleIndex = next; _sampleNotice = ""; UpdateSample();', 'filter selection must show original X'),
+    (APP + 'Views/NativeFilterPreviewWindow.cs', 'if (!_chart.SelectFilterSample(next))', 'if (next < 0)', 'filter selection must show original X'),
     (APP + 'Views/NativeFilterPreviewWindow.cs', 'Frequency outside current X view', 'Frequency in view', 'filter selection must show original X'),
     (APP + 'Views/NativeFilterPreviewWindow.cs', 'nonfinite value has no fabricated Y point.', 'nonfinite value equals zero.', 'filter selection must show original X'),
     (NATIVE + 'NativeChartSurface.cs', 'DrawSelectedFilterSample(dc, plot);', '', 'filter selection must show original X'),

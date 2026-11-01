@@ -132,12 +132,16 @@ def check(overlay=None, bom_overlay=None):
          and 'New snapshot: sample selection cleared.' in preview,
          'filter sample inspection must use original in-domain data, preserve refusals and clear on replacement')
     native_surface = read(BASE + 'src/OcsFFT.Charting.Native/NativeChartSurface.cs')
-    want('_sampleIndex = next; _sampleNotice = ""; _chart.SelectFilterSample(_sampleIndex); UpdateSample();' in preview
+    want('if (!_chart.SelectFilterSample(next))' in preview
          and 'Frequency outside current X view' in preview
          and 'nonfinite value has no fabricated Y point.' in preview
          and 'DrawSelectedFilterSample(dc, plot);' in native_surface
          and 'if (!NativeTrace.IsFinite(level) || level < _view.YMin || level > _view.YMax) return;' in native_surface,
          'filter selection must show original X and only finite in-view Y without fabricating a point')
+    want('int current = _chart.SelectedFilterSample;' in preview
+         and 'int selected = _chart.SelectedFilterSample;' in preview and 'private int _sampleIndex' not in preview
+         and 'Selection refused: the displayed response is unavailable.' in preview,
+         'filter preview readout and navigation must follow the actual marker selection')
     want('Display only; original response and CSV are unchanged.' in preview
          and '_axisButton.Click += delegate { _chart.ToggleValueAxisSide(); };' in preview
          and '_gridButton.Click += delegate { _chart.ToggleGrid(); };' in preview

@@ -10,6 +10,38 @@ using Enf.OcsFFT.Core;
 
 internal static partial class Program
 {
+    private static void FilterSelectionSyncUiTests()
+    {
+        var source = new NativeFilterResponse(new[] { 0.0, 1.0, 2.0, 3.0 }, new[] { 0.0, -1.0, double.NaN, -3.0 });
+        var preview = new NativeFilterPreviewWindow(source, NativeFilterPreviewSource.SyntheticLab, "selection synchronization");
+        var all = new List<UIElement>(); Collect((UIElement)preview.Content, all);
+        var chart = all.Find(e => e is NativeChartSurface) as NativeChartSurface;
+        var find = FindButton(all, "Find nearest"); var previous = FindButton(all, "Previous sample"); var next = FindButton(all, "Next sample");
+        var input = all.Find(e => e is TextBox && ((TextBox)e).ToolTip != null
+            && ((TextBox)e).ToolTip.ToString().Contains("snapshot frequency domain")) as TextBox;
+        Check(chart != null && find != null && previous != null && next != null && input != null,
+            "sample sync fixture exposes the chart and its inspection controls");
+        if (chart == null || find == null || previous == null || next == null || input == null) return;
+        chart.SelectFilterSample(2);
+        Check(chart.SelectedFilterSample == 2 && AnyText(all, "index 2 of 4 (zero-based): 2 Hz · NaN (unknown)")
+            && previous.IsEnabled && next.IsEnabled, "readout and buttons follow the chart's selected original unknown sample");
+        next.FakeClick();
+        Check(chart.SelectedFilterSample == 3 && AnyText(all, "index 3 of 4 (zero-based): 3 Hz · -3 dB")
+            && previous.IsEnabled && !next.IsEnabled, "next continues from the chart's selection, without a separate stale index");
+        input.Text = "-1"; find.FakeClick();
+        Check(chart.SelectedFilterSample == 3 && AnyText(all, "Query refused") && AnyText(all, "index 3 of 4"),
+            "refused query preserves both the chart selection and the corresponding readout");
+        chart.SetSpectrum(new NativeTrace(new[] { 0.0, 1.0 }, new[] { 0.0, 1.0 }, null, NativeTraceMode.Analog), -2, 2);
+        Check(chart.SelectedFilterSample == -1 && AnyText(all, "No sample selected") && !previous.IsEnabled && !next.IsEnabled,
+            "a chart no longer showing a filter has no stale sample readout or navigation");
+        input.Text = "1"; find.FakeClick();
+        Check(chart.SelectedFilterSample == -1 && AnyText(all, "Selection refused: the displayed response is unavailable")
+            && AnyText(all, "No sample selected"), "selection refusal is explicit when the display no longer accepts it");
+        preview.ReplaceSnapshot(source, NativeFilterPreviewSource.SyntheticLab, "selection synchronization", false);
+        Check(chart.SelectedFilterSample == -1 && AnyText(all, "New snapshot: sample selection cleared")
+            && !previous.IsEnabled && !next.IsEnabled, "replacing a snapshot resets the one selection source");
+    }
+
     private static void FilterAppearanceUiTests()
     {
         var source = new NativeFilterResponse(new[] { 0.0, 1.0, 2.0, 3.0 }, new[] { 0.0, -1.0, double.NaN, -2.0 });
