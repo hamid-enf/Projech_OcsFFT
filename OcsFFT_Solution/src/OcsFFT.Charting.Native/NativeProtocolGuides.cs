@@ -6,6 +6,8 @@ namespace Enf.OcsFFT.Charting.Native
 {
     public enum NativeProtocolSource { Encoder = 1, Decoder = 2 }
     public enum NativeProtocolShape { Frame, Bit, Marker, Cycle }
+    /// <summary>A hit never picks arbitrarily among overlapping supplied bits.</summary>
+    public enum NativeProtocolHit { None, One, Ambiguous }
     /// <summary>How the upstream metadata justified the displayed lane.
     /// SourceRole is a caller-mapped source role, not a physical pin claim;
     /// DisplayConvention means the source did not supply a lane.</summary>
@@ -232,6 +234,31 @@ namespace Enf.OcsFFT.Charting.Native
             if (min > item.Start || max < item.End || !NativeViewport.TryCreate(min, max, current.YMin, current.YMax, out view)) return false;
             result = view; return true;
         }
+        /// <summary>Inspect a supplied known bit under a visible time on one
+        /// lane. Intervals are [start,end); at a shared boundary the bit that
+        /// starts there owns it. A seam/gap at the hit is refused even when a
+        /// neighbouring interval is otherwise known. Overlap is ambiguous,
+        /// not an instruction to infer or silently choose a bit value.</summary>
+        public NativeProtocolHit HitBit(int lane, int sourceMask, double time,
+            double viewMin, double viewMax, out int index)
+        {
+            index = -1;
+            if (lane < 0 || lane >= Document.Count || sourceMask < 1 || (sourceMask & ~3) != 0
+                || !NativeTrace.IsFinite(time) || !NativeTrace.IsFinite(viewMin) || !NativeTrace.IsFinite(viewMax)
+                || viewMax <= viewMin || time < viewMin || time > viewMax) return NativeProtocolHit.None;
+            NativeTrace trace = Document.SeriesAt(lane).Trace;
+            if (!Covered(trace, time, time, true)) return NativeProtocolHit.None;
+            for (int i = 0; i < _items.Length; i++)
+            {
+                NativeProtocolGuide item = _items[i];
+                if (item.Lane != lane || item.Shape != NativeProtocolShape.Bit || !_known[i]
+                    || (sourceMask & (int)item.Source) == 0 || time < item.Start || time >= item.End) continue;
+                if (index >= 0) { index = -1; return NativeProtocolHit.Ambiguous; }
+                index = i;
+            }
+            return index < 0 ? NativeProtocolHit.None : NativeProtocolHit.One;
+        }
+
         /// <summary>Find only supplied, known bit endpoints on one lane and
         /// allowed sources. The endpoint and the path from the target must be
         /// inside the visible X bounds and continuously covered. Equal-distance

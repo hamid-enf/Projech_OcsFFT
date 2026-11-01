@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using Enf.OcsFFT.App.Views;
 using Enf.OcsFFT.Charting.Native;
@@ -221,5 +222,70 @@ internal static partial class Program
             && badges.Content.ToString() == "Bit badges: unavailable",
             "switching away disables and clears bit control status");
 
+    }
+
+    private static void BitInspectionUiTests()
+    {
+        var lab = new NativeChartLabWindow(); var all = new List<UIElement>(); Collect((UIElement)lab.Content, all);
+        var chart = all.Find(element => element is NativeChartSurface) as NativeChartSurface;
+        var load = FindButton(all, "Protocol TEST");
+        Check(chart != null && load != null, "protocol bit inspection fixture is reachable");
+        if (chart == null || load == null) return;
+        chart.FakeResize(900, 480); load.FakeClick(); var plot = PlotRecord(Render(chart)).Rect;
+        double y0 = plot.Top + plot.Height * .25, y1 = plot.Top + plot.Height * .75;
+        double x = plot.Left + plot.Width * .1; NativeViewport view = chart.Viewport;
+        chart.FakeDown(Down(x, y0)); chart.FakeUp(Up(x, y0));
+        var focus = chart.ProtocolBitFocus;
+        Check(focus != null && focus.Source == NativeProtocolSource.Encoder && focus.Label == "G1 b0=1"
+            && focus.Start == .08 && focus.End == .17 && chart.Viewport.XMin == view.XMin && chart.Viewport.XMax == view.XMax
+            && all.Exists(v => v is TextBlock && !string.IsNullOrEmpty(((TextBlock)v).Text)
+                && ((TextBlock)v).Text.Contains("Bit: ENC") && ((TextBlock)v).Text.Contains("G1 b0=1")
+                && ((TextBlock)v).Text.Contains("unspecified") && ((TextBlock)v).Text.Contains("not acquisition or measurement")),
+            "click selects an explicit bit and shows exact source/lane provenance without moving the view");
+        x = plot.Left + plot.Width * .2;
+        chart.FakeDown(Down(x, y0)); chart.FakeUp(Up(x, y0));
+        Check(chart.ProtocolBitFocus != null && chart.ProtocolBitFocus.Label == "G1 b1=0",
+            "another bit click selects its supplied label rather than dividing a frame");
+        x = plot.Left + plot.Width * .46;
+        chart.FakeDown(Down(x, y0)); chart.FakeUp(Up(x, y0));
+        Check(chart.ProtocolBitFocus == null, "clicking the synthetic gap clears selection without inventing a bit");
+        chart.CycleProtocolGuides(); chart.CycleProtocolGuides(); // DEC only
+        x = plot.Left + plot.Width * .7;
+        chart.FakeDown(Down(x, y1)); chart.FakeUp(Up(x, y1));
+        focus = chart.ProtocolBitFocus;
+        Check(focus != null && focus.Source == NativeProtocolSource.Decoder && focus.Label == "G2 b1=1"
+            && all.Exists(v => v is TextBlock && !string.IsNullOrEmpty(((TextBlock)v).Text) && ((TextBlock)v).Text.Contains("Bit: DEC")),
+            "decoder bit selection honours source and visible lane");
+        chart.ToggleProtocolDetail(NativeProtocolDetails.Bits);
+        Check(chart.ProtocolBitFocus == null && !chart.CanInspectProtocolBits, "hiding the master bit layer hides inspection");
+        chart.ToggleProtocolDetail(NativeProtocolDetails.Bits);
+        Check(chart.ProtocolBitFocus == focus, "restoring the layer restores only the prior snapshot's focus");
+        chart.ToggleProtocolBitGrid(); chart.ToggleProtocolBitBadges();
+        Check(chart.ProtocolBitFocus == null && !chart.CanInspectProtocolBits, "invisible grid and badges cannot be inspected");
+        chart.ToggleProtocolBitGrid();
+        Check(chart.ProtocolBitFocus == focus && chart.CanInspectProtocolBits, "restoring a visible bit representation restores inspection");
+        var cleanDoc = new NativeChartDocument(NativeChartLayout.DigitalLanes, new[] {
+            new NativeChartSeries("D", new NativeTrace(new[] { 0.0, 1.0 }, new[] { 0.0, 1.0 }, null, NativeTraceMode.DigitalStep)) }, -.2, 1.2);
+        chart.SetDocument(cleanDoc);
+        chart.SetProtocolGuides(new NativeProtocolGuides(cleanDoc, new[] {
+            new NativeProtocolGuide(NativeProtocolSource.Encoder, NativeProtocolShape.Bit, 0, .1, .9, "one"),
+            new NativeProtocolGuide(NativeProtocolSource.Decoder, NativeProtocolShape.Bit, 0, .2, .8, "two") }));
+        Check(chart.ProtocolBitFocus == null, "new guide snapshot never inherits the previous bit selection");
+        plot = PlotRecord(Render(chart)).Rect; x = plot.Left + plot.Width * .5; double y = plot.Top + plot.Height * .5;
+        chart.FakeDown(Down(x, y)); chart.FakeUp(Up(x, y));
+        Check(chart.ProtocolBitFocus == null && chart.ProtocolBitMessage.Contains("Overlapping")
+            && all.Exists(v => v is TextBlock && !string.IsNullOrEmpty(((TextBlock)v).Text) && ((TextBlock)v).Text.Contains("no bit chosen")),
+            "overlapping visible bits never silently choose a source");
+        chart.CycleProtocolGuides(); // encoder only
+        chart.FakeDown(Down(x, y)); chart.FakeUp(Up(x, y));
+        Check(chart.ProtocolBitFocus != null && chart.ProtocolBitFocus.Label == "one", "source filter resolves an otherwise ambiguous click");
+        focus = chart.ProtocolBitFocus; view = chart.Viewport;
+        chart.SetProtocolGuides(new NativeProtocolGuides(cleanDoc, new[] {
+            new NativeProtocolGuide(NativeProtocolSource.Encoder, NativeProtocolShape.Bit, 0, .1, .9, "new") }));
+        Check(chart.ProtocolBitFocus == null, "rebinding guides on the same document clears previous bit identity");
+        chart.FakeDown(Down(x, y)); chart.FakeUp(Up(x, y)); focus = chart.ProtocolBitFocus;
+        chart.FakeDown(Down(x, y)); chart.FakeMove(Move(x + 50, y, MouseButtonState.Pressed)); chart.FakeUp(Up(x + 50, y));
+        Check(chart.ProtocolBitFocus == focus && chart.Viewport.XMin != view.XMin, "left drag remains pan, not a bit click");
+        load.FakeClick(); Check(chart.ProtocolBitFocus == null, "reloading a fixture clears previous snapshot selection");
     }
 }

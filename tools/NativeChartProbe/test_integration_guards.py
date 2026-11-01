@@ -14,6 +14,12 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (NATIVE + 'NativeProtocolGuides.cs', 'if (!Covered(trace, time, time, true)) return NativeProtocolHit.None;', 'if (false) return NativeProtocolHit.None;', 'bit inspection must reject gaps'),
+    (NATIVE + 'NativeProtocolGuides.cs', 'return NativeProtocolHit.Ambiguous;', 'return NativeProtocolHit.One;', 'bit inspection must reject gaps'),
+    (NATIVE + 'NativeProtocolGuides.cs', 'time < item.Start || time >= item.End', 'time < item.Start || time > item.End', 'bit inspection must reject gaps'),
+    (NATIVE + 'NativeChartSurface.cs', 'else if (selectProtocolBit) SelectProtocolBit(pos);', 'else if (selectProtocolBit) { }', 'bit inspection must follow visible protocol filters'),
+    (NATIVE + 'NativeChartSurface.cs', '(_protocolDetails & NativeProtocolDetails.Bits) == 0 || (!_protocolBitGrid && !_protocolBitBadges)', '(_protocolDetails & NativeProtocolDetails.Bits) == 0', 'bit inspection must follow visible protocol filters'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'supplied metadata only, not acquisition or measurement', 'verified acquisition measurement', 'bit inspection must follow visible protocol filters'),
     (NATIVE + 'NativeProtocolGuides.cs', 'NativeProtocolLaneProvenance laneProvenance = NativeProtocolLaneProvenance.Unspecified', 'NativeProtocolLaneProvenance laneProvenance = NativeProtocolLaneProvenance.SourceRole', 'protocol lane provenance must distinguish'),
     (NATIVE + 'NativeProtocolGuides.cs', 'LaneProvenance = laneProvenance;', '', 'protocol lane provenance must distinguish'),
     (APP + 'Views/ChartLabProtocol.cs', 'span.Label, span.CommandIndex + 1,\n                    NativeProtocolLaneProvenance.DisplayConvention', 'span.Label, span.CommandIndex + 1,\n                    NativeProtocolLaneProvenance.SourceRole', 'protocol lane provenance must distinguish'),

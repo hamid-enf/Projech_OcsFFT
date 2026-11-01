@@ -512,6 +512,16 @@ def check(overlay=None, bom_overlay=None):
          and surface.index('DrawPersistenceLatestPoints(dc, plot, _persistenceOverlay);') < surface.index('DrawPersistenceGapBands(dc, plot, _persistenceMap);')
          and 'they do not fade and masked columns stay hidden' in lab,
          'latest persistence points must use the latest retained sweep and preserve gap bands')
+    protocol_guides = read(BASE + 'src/OcsFFT.Charting.Native/NativeProtocolGuides.cs')
+    want('public NativeProtocolHit HitBit(' in protocol_guides
+         and 'if (!Covered(trace, time, time, true)) return NativeProtocolHit.None;' in protocol_guides
+         and 'return NativeProtocolHit.Ambiguous;' in protocol_guides
+         and 'time < item.Start || time >= item.End' in protocol_guides,
+         'bit inspection must reject gaps, overlaps and inferred boundaries')
+    want('else if (selectProtocolBit) SelectProtocolBit(pos);' in surface
+         and '(_protocolDetails & NativeProtocolDetails.Bits) == 0 || (!_protocolBitGrid && !_protocolBitBadges)' in surface
+         and 'supplied metadata only, not acquisition or measurement' in lab,
+         'bit inspection must follow visible protocol filters and disclose provenance')
     editor = read(BASE + 'src/OcsFFT.Charting.Native/NativeEditor.cs')
     want('editorTest.Click += delegate { LoadEditor(); };' in lab and 'ChartLabSamples.EditorTable()' in lab
          and 'Synthetic table only; not acquisition or measurement.' in lab

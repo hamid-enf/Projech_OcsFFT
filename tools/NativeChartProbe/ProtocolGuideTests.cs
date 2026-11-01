@@ -401,4 +401,71 @@ internal static partial class Program
         }
         Check(correct, "2500 irregular sample/marker/seam/gap cases match independent linear coverage oracle");
     }
+
+    private static void BitInspectionTests()
+    {
+        var e = NativeProtocolSource.Encoder; var d = NativeProtocolSource.Decoder;
+        var bit = NativeProtocolShape.Bit;
+        var clean = ProtocolDocument(new[] { 0.0, 1.0, 2.0, 3.0 }, new[] { 0.0, 1.0, 0.0, 1.0 }, new[] { false, false, false, false });
+        var guides = new NativeProtocolGuides(clean, new[] {
+            new NativeProtocolGuide(e, bit, 0, 0, 1, "left"),
+            new NativeProtocolGuide(e, bit, 0, 1, 2, "right"),
+            new NativeProtocolGuide(d, bit, 0, .25, .75, "overlap"),
+            new NativeProtocolGuide(e, NativeProtocolShape.Frame, 0, 0, 3, "frame") });
+        int index;
+        Check(guides.HitBit(0, 1, .2, 0, 3, out index) == NativeProtocolHit.One && index == 0
+            && guides.HitBit(0, 1, 1, 0, 3, out index) == NativeProtocolHit.One && index == 1
+            && guides.HitBit(0, 1, 2, 0, 3, out index) == NativeProtocolHit.None && index == -1,
+            "bit inspection uses only supplied half-open cells, including shared boundaries");
+        Check(guides.HitBit(0, 3, .5, 0, 3, out index) == NativeProtocolHit.Ambiguous && index == -1
+            && guides.HitBit(0, 2, .5, 0, 3, out index) == NativeProtocolHit.One && index == 2
+            && guides.HitBit(0, 1, .5, 0, 3, out index) == NativeProtocolHit.One && index == 0,
+            "overlap is explicitly ambiguous and source filtering can disambiguate it");
+        Check(guides.HitBit(-1, 1, .5, 0, 3, out index) == NativeProtocolHit.None && index == -1
+            && guides.HitBit(1, 1, .5, 0, 3, out index) == NativeProtocolHit.None
+            && guides.HitBit(0, 0, .5, 0, 3, out index) == NativeProtocolHit.None
+            && guides.HitBit(0, 4, .5, 0, 3, out index) == NativeProtocolHit.None
+            && guides.HitBit(0, 1, double.NaN, 0, 3, out index) == NativeProtocolHit.None
+            && guides.HitBit(0, 1, .5, .6, 2, out index) == NativeProtocolHit.None
+            && guides.HitBit(0, 1, 1.5, 0, 1, out index) == NativeProtocolHit.None
+            && guides.HitBit(0, 1, .5, 1, 1, out index) == NativeProtocolHit.None,
+            "bit hit refuses invalid lanes, masks, nonfinite coordinates and offscreen positions");
+        var twoLanes = new NativeChartDocument(NativeChartLayout.DigitalLanes, new[] {
+            new NativeChartSeries("A", new NativeTrace(new[] { 0.0, 1.0 }, new[] { 0.0, 1.0 }, null, NativeTraceMode.DigitalStep)),
+            new NativeChartSeries("B", new NativeTrace(new[] { 0.0, 1.0 }, new[] { 1.0, 0.0 }, null, NativeTraceMode.DigitalStep)) }, -.2, 1.2);
+        var laneGuides = new NativeProtocolGuides(twoLanes, new[] {
+            new NativeProtocolGuide(e, bit, 0, 0, 1, "A"), new NativeProtocolGuide(e, bit, 1, 0, 1, "B") });
+        Check(laneGuides.HitBit(1, 1, .5, 0, 1, out index) == NativeProtocolHit.One && index == 1,
+            "overlapping bits on other lanes do not steal or make a hit ambiguous");
+        var seam = ProtocolDocument(new[] { 0.0, 1.0, 2.0, 3.0, 4.0 }, new[] { 0.0, 1.0, 1.0, 0.0, 1.0 }, new[] { false, false, true, false, false });
+        var seamGuides = new NativeProtocolGuides(seam, new[] {
+            new NativeProtocolGuide(e, bit, 0, 2, 3, "after seam"),
+            new NativeProtocolGuide(e, bit, 0, 1, 3, "crosses seam") });
+        Check(seamGuides.KnownAt(0) && !seamGuides.KnownAt(1)
+            && seamGuides.HitBit(0, 1, 2, 0, 4, out index) == NativeProtocolHit.None && index == -1
+            && seamGuides.HitBit(0, 1, 2.5, 0, 4, out index) == NativeProtocolHit.One && index == 0,
+            "hit at seam and gap-crossing bits are refused; a separate clean interval is inspectable");
+        bool oracle = true; var rng = new Random(386);
+        for (int trial = 0; trial < 200; trial++)
+        {
+            var items = new NativeProtocolGuide[rng.Next(1, 25)];
+            for (int k = 0; k < items.Length; k++)
+            {
+                int start = rng.Next(0, 20), end = rng.Next(start + 1, 31);
+                items[k] = new NativeProtocolGuide(rng.Next(2) == 0 ? e : d, bit, 0, start / 10.0, end / 10.0, "b" + k);
+            }
+            var snapshot = new NativeProtocolGuides(clean, items);
+            for (int q = 0; q < 20; q++)
+            {
+                double time = rng.Next(0, 31) / 10.0; int mask = rng.Next(1, 4), count = 0, expected = -1;
+                for (int k = 0; k < items.Length; k++)
+                    if ((mask & (int)items[k].Source) != 0 && items[k].Start <= time && time < items[k].End) { count++; expected = k; }
+                NativeProtocolHit actual = snapshot.HitBit(0, mask, time, 0, 3, out index);
+                oracle &= count == 0 ? actual == NativeProtocolHit.None && index == -1
+                    : count == 1 ? actual == NativeProtocolHit.One && index == expected
+                    : actual == NativeProtocolHit.Ambiguous && index == -1;
+            }
+        }
+        Check(oracle, "independent randomized bit-hit oracle verifies filters, overlap and half-open boundaries");
+    }
 }

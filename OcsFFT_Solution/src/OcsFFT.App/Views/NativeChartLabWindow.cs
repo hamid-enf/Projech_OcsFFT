@@ -29,6 +29,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly TextBlock _state;
         private readonly TextBlock _pointerState;
         private readonly TextBlock _cursorState;
+        private readonly TextBlock _protocolBitState;
         private readonly TextBlock _persistenceCellState;
         private readonly TextBlock _editorSampleState, _editorCompareState;
         private readonly Button _timeCursors;
@@ -419,6 +420,8 @@ namespace Enf.OcsFFT.App.Views
                 Margin = new Thickness(0, 3, 0, 0) };
             _cursorState = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Solid(0xD5, 0xC9, 0x9B),
                 Margin = new Thickness(0, 3, 0, 0) };
+            _protocolBitState = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Solid(0xF0, 0xD6, 0x83),
+                Margin = new Thickness(0, 3, 0, 0), Visibility = Visibility.Collapsed };
             _persistenceCellState = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Solid(0xF0, 0xD6, 0x83),
                 Margin = new Thickness(0, 3, 0, 0), Visibility = Visibility.Collapsed };
             _editorSampleState = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Solid(0xF0, 0xD6, 0x83),
@@ -428,6 +431,7 @@ namespace Enf.OcsFFT.App.Views
             footer.Children.Add(_state);
             footer.Children.Add(_pointerState);
             footer.Children.Add(_cursorState);
+            footer.Children.Add(_protocolBitState);
             footer.Children.Add(_persistenceCellState);
             footer.Children.Add(_editorSampleState);
             footer.Children.Add(_editorCompareState);
@@ -1199,8 +1203,28 @@ namespace Enf.OcsFFT.App.Views
                 + " · " + _chart.NavigationMessage;
             UpdatePointerText();
             UpdateCursorText();
+            UpdateProtocolBitText();
             UpdatePersistenceCellText();
             UpdateEditorSampleText();
+        }
+
+        private void UpdateProtocolBitText()
+        {
+            _protocolBitState.Visibility = _chart.ProtocolGuideCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (_chart.ProtocolGuideCount == 0) return;
+            NativeProtocolGuide bit = _chart.ProtocolBitFocus;
+            if (bit == null)
+            {
+                _protocolBitState.Text = !_chart.CanInspectProtocolBits ? "Bit: hidden by source, lane or bit display filters."
+                    : (_chart.ProtocolBitMessage.Length != 0 ? "Bit: " + _chart.ProtocolBitMessage
+                        : "Bit: click a visible explicit known cell to inspect; left drag still pans.");
+                return;
+            }
+            _protocolBitState.Text = "Bit: " + (bit.Source == NativeProtocolSource.Encoder ? "ENC" : "DEC")
+                + " · lane " + (bit.Lane + 1).ToString(CultureInfo.InvariantCulture) + " (" + LaneProvenanceText(bit.LaneProvenance) + ")"
+                + " · " + bit.Label + " · [" + bit.Start.ToString("G17", CultureInfo.InvariantCulture)
+                + ", " + bit.End.ToString("G17", CultureInfo.InvariantCulture) + ") s"
+                + " · last selection; supplied metadata only, not acquisition or measurement.";
         }
 
         private void UpdateEditorSampleText()

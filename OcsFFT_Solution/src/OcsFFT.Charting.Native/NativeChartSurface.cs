@@ -57,6 +57,8 @@ namespace Enf.OcsFFT.Charting.Native
         private bool _protocolBitGrid = true, _protocolBitBadges = true;
         private int _protocolCycleGuideIndex = -1;
         private int _protocolMarkerGuideIndex = -1;
+        private int _protocolBitGuideIndex = -1;
+        private string _protocolBitMessage = "";
         private NativeSpectrumBars _spectrumBars;
         private double _spectrumBarsMin, _spectrumBarsMax;
         private NativeAxisTicks _cachedYTicks;
@@ -222,6 +224,34 @@ namespace Enf.OcsFFT.Charting.Native
         public int ProtocolMarkerCount { get { return _protocolGuides == null ? 0 : _protocolGuides.KnownMarkerCount(_protocolMask, ProtocolMarkerLaneMask); } }
         public int ProtocolMarkerPosition { get { return _protocolGuides == null ? -1 : _protocolGuides.MarkerRank(_protocolMask, ProtocolMarkerLaneMask, _protocolMarkerGuideIndex); } }
         public NativeProtocolGuide ProtocolMarkerFocus { get { return ProtocolMarkerPosition < 0 ? null : _protocolGuides.At(_protocolMarkerGuideIndex); } }
+        private int ProtocolBitLaneMask
+        {
+            get
+            {
+                if (_protocolGuides == null || _geometry == null || _geometry.Count == 0 || _protocolMask == 0
+                    || (_protocolDetails & NativeProtocolDetails.Bits) == 0 || (!_protocolBitGrid && !_protocolBitBadges)) return 0;
+                int mask = 0;
+                for (int row = 0; row < _geometry.Count; row++)
+                    if (row + 1 > _laneWindow.Start && row < _laneWindow.Start + _laneWindow.Span)
+                        mask |= 1 << _geometry.LayerAt(row).SeriesIndex;
+                return mask;
+            }
+        }
+        /// <summary>The last uniquely selected explicit bit on an enabled
+        /// lane/source, which can subsequently be outside the X view.</summary>
+        public NativeProtocolGuide ProtocolBitFocus
+        {
+            get
+            {
+                if (_protocolGuides == null || _protocolBitGuideIndex < 0 || _protocolBitGuideIndex >= _protocolGuides.Count)
+                    return null;
+                NativeProtocolGuide item = _protocolGuides.At(_protocolBitGuideIndex);
+                return _protocolGuides.KnownAt(_protocolBitGuideIndex) && item.Shape == NativeProtocolShape.Bit
+                    && (_protocolMask & (int)item.Source) != 0 && (ProtocolBitLaneMask & (1 << item.Lane)) != 0 ? item : null;
+            }
+        }
+        public bool CanInspectProtocolBits { get { return ProtocolBitLaneMask != 0; } }
+        public string ProtocolBitMessage { get { return _protocolBitMessage; } }
         public bool SpectrumBarsEnabled { get { return IsSpectrum && _spectrumBarsEnabled; } }
         public int SpectrumBarCount
         {
@@ -500,6 +530,7 @@ namespace Enf.OcsFFT.Charting.Native
             CancelGesture();
             _spectrum = false; _spectrumBarsEnabled = false; _spectrumBars = null; _cachedYGutterDpi = double.NaN;
             _protocolGuides = null; _protocolMask = 3; _protocolDetails = NativeProtocolDetails.All; _protocolBitGrid = _protocolBitBadges = true; _protocolCycleGuideIndex = -1; _protocolBitSnap = false; _protocolMarkerSnap = false;
+            _protocolBitGuideIndex = -1; _protocolBitMessage = "";
             _protocolMarkerGuideIndex = -1;
             bool hadPointer = _hasPointer;
             _hasPointer = false; // a new record can change the plot's label gutter
@@ -785,6 +816,7 @@ namespace Enf.OcsFFT.Charting.Native
             if (!IsDigital || !ReferenceEquals(guides.Document, _document))
                 throw new ArgumentException("Guides must belong to the current digital document.", "guides");
             CancelGesture(); _protocolGuides = guides; _protocolMask = 3; _protocolDetails = NativeProtocolDetails.All; _protocolBitGrid = _protocolBitBadges = true; _protocolCycleGuideIndex = -1; _protocolBitSnap = false; _protocolMarkerSnap = false; _snapInfo = "";
+            _protocolBitGuideIndex = -1; _protocolBitMessage = "";
             _protocolMarkerGuideIndex = -1;
             InvalidateVisual(); NotifyViewportChanged();
         }
@@ -1955,6 +1987,22 @@ namespace Enf.OcsFFT.Charting.Native
             return hit;
         }
 
+        private void SelectProtocolBit(Point pos)
+        {
+            Rect plot = PlotRect(); int index = -1;
+            NativeProtocolHit hit = NativeProtocolHit.None;
+            if (CanInspectProtocolBits && !plot.IsEmpty && plot.Contains(pos))
+            {
+                int lane = SeriesAt(pos, plot);
+                double time = _view.XMin + (pos.X - plot.Left) / plot.Width * _view.XSpan;
+                hit = _protocolGuides.HitBit(lane, _protocolMask, time, _view.XMin, _view.XMax, out index);
+            }
+            _protocolBitGuideIndex = index;
+            _protocolBitMessage = hit == NativeProtocolHit.Ambiguous
+                ? "Overlapping explicit bits: filter the source; no bit chosen." : "";
+            InvalidateVisual(); NotifyViewportChanged();
+        }
+
         private int SeriesAt(Point pos, Rect plot)
         {
             if (!CanSnapEdges || _geometry == null || _geometry.Count == 0) return -1;
@@ -2222,6 +2270,7 @@ namespace Enf.OcsFFT.Charting.Native
             bool select = click && IsXy;
             bool selectPersistence = click && IsPersistence;
             bool selectEditor = click && IsEditor;
+            bool selectProtocolBit = click && _protocolGuides != null;
             bool finishDraw = !zoom && _dragging && EditorDrawEnabled;
             bool outside = finishDraw && !_pressPlot.Contains(pos);
             NativeEditorSnapshot draft = finishDraw && !outside ? _editorDraft : null;
@@ -2236,6 +2285,7 @@ namespace Enf.OcsFFT.Charting.Native
             else if (select) SelectXySample(pos);
             else if (selectPersistence) SelectPersistenceCell(pos);
             else if (selectEditor) SelectEditorSample(pos);
+            else if (selectProtocolBit) SelectProtocolBit(pos);
             e.Handled = true;
         }
 
