@@ -1,6 +1,6 @@
 # ENF OcsFFT — Manual Test Protocol
 
-> **دستور فعال:** کارت زیر فقط پنج راند frame، طیف، STFT و 3D مصنوعی Lab در `R282.396` تا `R282.400` را می‌سنجد. SciChart محفوظ است؛ برد یا تجهیزات اضافه لازم نیست. نتیجهٔ Windows این نسخه و کارت قبلی گزارش نشده و تست‌های معوق تکرار نمی‌شوند.
+> **دستور فعال:** کارت زیر فقط پنج راند decoder، group، تمرکز FFT/STFT و پیمایش 3D مصنوعی Lab در `R282.401` تا `R282.405` را می‌سنجد. SciChart محفوظ است؛ برد یا تجهیزات اضافه لازم نیست. نتیجهٔ Windows این نسخه و کارت قبلی گزارش نشده و تست‌های معوق تکرار نمی‌شوند.
 
 **ENF directive (2026-09-20, standing):** every time a manual test is asked
 for, the request comes as a numbered card — exact steps, exact commands, the
@@ -15,7 +15,31 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — پنج راند frame، طیف، STFT و 3D مصنوعی (`R282.396` تا `R282.400`)
+## Current card — پنج راند decoder، group، FFT/STFT و 3D مصنوعی (`R282.401` تا `R282.405`)
+
+۰. هر وقت فرصت داشتی برنامه را ببند، تغییرات همین شاخه را دریافت کن و در PowerShell از ریشهٔ پروژه اجرا کن:
+
+```powershell
+dotnet build OcsFFT_Solution\OcsFFT.sln -c Release
+```
+
+**انتظار:** `Build succeeded`. اگر خطا دیدی متن آن را بفرست و ادامه نده. سپس `OcsFFT_Solution\src\OcsFFT.App\bin\Release\net472\Enf.OcsFFT.App.exe` و **ENF Chart Lab** را باز و پنجره را بزرگ کن؛ **انتظار:** عنوان `R282.405`.
+
+۱. **Protocol TEST**، **Frame first**، **Group first bit** و **Group first marker** را بزن؛ **انتظار:** فریم `ENC G1 0x5`، بیت `G1 b0=1` و marker به نام `G1 mark` انتخاب شوند؛ فریم و مقیاس حفظ شوند.
+
+۲. **UART DEC TEST** را بزن؛ دکمهٔ **Protocol: ALL** را دو بار بزن تا `Protocol: DEC` شود. **Frame first** و سپس **Frame next** را بزن؛ **انتظار:** به‌ترتیب `0x45 'E'` و `0xA5`؛ `group unspecified` و دو دکمهٔ Group غیرفعال، چون decoder گروهی نداده است.
+
+۳. **I2C DEC TEST** را بزن، Protocol را دو بار تا `DEC` و سپس **Frame first**، **Frame next**، **Marker first** و **Marker next** را بزن؛ **انتظار:** فریم‌های `0x50 W` و `0x45 'E'` و markerهای `START` و `STOP`. سپس **I2C DEC gap TEST** و Protocol را دو بار تا `DEC` بزن؛ **انتظار:** `Frame first` غیرفعال و هشدار `discontinuities`، ولی markerهای شرطی همچنان موجودند. ACK این fixture مصنوعی است.
+
+۴. **FFT Hann TEST** و **Spectrum max known** را بزن؛ **انتظار:** `Spectrum bin #32 / 513` و `1500 Hz`. سپس **Bin next** و **Bin center** را بزن؛ **انتظار:** bin `#33` در مرکز X، با همان زوم و محور Y؛ عدد آن اندازه‌گیری کالیبره نیست.
+
+۵. **STFT TEST ↓** و **STFT cells TEST** را بزن؛ در نقشه حدود ۴۳٪ عرض از چپ و ۲۳٪ ارتفاع از پایین کلیک کن؛ **انتظار:** `Cell r7 c20`. **Cell T next** و **Cell fit** را بزن؛ **انتظار:** `c21`، `UNKNOWN GAP`، `fully visible` و برش `0 finite · 32 UNKNOWN`. یک بار دیگر هر دو را بزن؛ **انتظار:** `c22` همچنان UNKNOWN، بدون پرش یا مقدار ساختگی.
+
+۶. **3D TEST ↓**، **3D heights TEST**، **3D top** و **3D points: OFF** را بزن. نزدیک شکاف مرکزی با کشیدن راست به‌سمت راست بزرگ‌نمایی کن؛ روی نقطهٔ وسط، بلافاصله بالای شکاف سه‌درسه کلیک کن؛ **انتظار:** `Selected r9 c19` (اگر `ambiguous` بود بیشتر زوم کن). **3D row +** را بزن؛ **انتظار:** `r10 c19 is UNKNOWN` و انتخاب `r9 c19` حفظ شود. **3D col +** را بزن؛ **انتظار:** انتخاب `r9 c20`، بدون تغییر دوربین یا چارت 2D.
+
+فقط شمارهٔ مرحله و `OK` یا آنچه متفاوت بود را بگو. برد، تجهیزات خارجی و تکرار تست‌های معوق لازم نیستند؛ همهٔ ورودی‌های این کارت مصنوعی‌اند.
+
+## Previous card — پنج راند frame، طیف، STFT و 3D مصنوعی (`R282.396` تا `R282.400`؛ تاریخی، نتیجه گزارش نشده)
 
 ۰. هر وقت فرصت داشتی برنامه را ببند، تغییرات همین شاخه را دریافت کن و در PowerShell از ریشهٔ پروژه اجرا کن:
 

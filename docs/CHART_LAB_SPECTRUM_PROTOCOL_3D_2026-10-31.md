@@ -1,6 +1,22 @@
 # Chart Lab — مقایسهٔ طیف، STFT، پروتکل و 3D
 
-## پنج راند `R282.396` تا `R282.400` — وضعیت فعلی
+## پنج راند `R282.401` تا `R282.405` — وضعیت فعلی
+
+ورودی‌ها مصنوعی و چارت موازی است؛ SciChart و acquisition محفوظ‌اند. پاسخ «ادامه» نتیجهٔ کارت `.400`، Windows یا برد نیست.
+
+| راند | قابلیت و قرارداد | pure / fake-WPF / guard / جهش همان راند |
+|---|---|---|
+| `.401` | annotationهای word decoder واقعی UART به frame با span/label/source-role و track صریح نگاشت می‌شوند؛ `GroupId=0`، بیت/فریم از span حدس نمی‌شود. خطای parity در row و marker مستقل، seam بدون frame ساختگی است. | **530/0 · 840/0 · 439/439 · 11/11** |
+| `.402` | row و annotationهای I²C با count/span/kind/label/lane/track و سقف مطابقت داده می‌شوند؛ `addr/data` frame و `START/RESTART/STOP` شرط‌اند. بایت تا rising ACK + یک sample است، نه ACK کامل یا transaction؛ seam دو marker و هیچ byte frame فرضی ندارد. | **537/0 · 845/0 · 444/444 · 13/13** |
+| `.403` | `Group first bit/marker` فقط گروه غیرصفر صریح، source/lane یکسان و local coverage را می‌پذیرد. containment، پیوستگی و تراکنش حدس نمی‌شوند؛ پیمایش معمول global می‌ماند؛ oracle ‏۱۱۵۲۰ query. | **540/0 · 856/0 · 449/449 · 11/11** |
+| `.404` | `Cell fit` لبه‌های واقعی سلول STFT را با context محدود به صفحه در X/Y جا می‌دهد و slice/selection حفظ می‌شوند. `Bin center` bin اصلی را با حفظ X span و Y تا حد مجاز viewport مرکز می‌کند؛ unknown یا Y-clipped marker معتبر نمی‌شود. correction یک ULP و oracleهای ۲۵۰۰ fit و ۱۵۰۰ center. | **550/0 · 868/0 · 456/456 · 13/13** |
+| `.405` | چهار دکمه حرکت به ردیف/ستون مجاور اصل شبکه؛ finite انتخاب می‌شود، unknown مقصد گزارش و انتخاب حفظ می‌شود؛ لبه، hidden points یا حرکت غیرcardinal رد می‌شوند. camera و 2D مستقل می‌مانند؛ oracle ‏۱۸۰۰۰ query. | **554/0 · 876/0 · 462/462 · 12/12** |
+
+snapshot پیش از اسناد `d5574ae`، integration و WPF metadata ثالث PASS، جهش جدید **60/60**، regressionهای انتخابی **209/209**، mirror عضو **30/30**، R162a **54/54**، R282w **7/7**، چهار target غیر-WPF type-check و static **533/533**. ‏**951** anchor فقط preflight یکتایی شدند، نه اجرای همهٔ جهش‌ها. fingerprint و بازسازی در [`AGENT_BUILD_AND_TEST_PLAYBOOK_2026-10-30.md`](AGENT_BUILD_AND_TEST_PLAYBOOK_2026-10-30.md). هیچ‌یک اجرای Windows/WPF واقعی، دادهٔ برد، measurement یا benchmark نیست.
+
+کارت واحد [`MANUAL_TESTS.md`](MANUAL_TESTS.md). Windows/WPF/DPI واقعی، ورودی و ownership/provenance و پیوستگی، گزینه‌های 2D و FFT/STFT، Editor/Scope/measurement/MSO و benchmark بازند. projection 3D frame کالیبره یا بازوی ربات نیست؛ telemetry/mirror اثبات ثبت بی‌نقص نیست.
+
+## پنج راند `R282.396` تا `R282.400` — تاریخی
 
 ورودی‌ها مصنوعی و چارت موازی است؛ SciChart و acquisition محفوظ‌اند. پاسخ «ادامه» نتیجهٔ کارت `.395`، Windows یا برد نیست.
 

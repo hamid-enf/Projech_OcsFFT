@@ -1,4 +1,4 @@
-# Chart Lab — ماتریس قابلیت‌ها، gesture و نمایش، `R282.400`
+# Chart Lab — ماتریس قابلیت‌ها، gesture و نمایش، `R282.405`
 
 ## جایگاه و منبع
 
@@ -6,7 +6,17 @@
 
 منابع خوانده‌شده: `OcsFFT.App/Views/{OscilloscopeWindow,SignalLabWindow,ArbWaveEditorWindow,DigitalScopeWindow,PatternOutWindow,LogicAnalyzerWindow}.xaml{,.cs}`، کنترل‌های `OcsFFT.Charting/Views/{SimpleLineChart,DigitalLaneChart,ZoomToolbar}.xaml{,.cs}` و `OcsFFT.Charting.Native`. `DigitalScopeWindow` همان پنجرهٔ Digital Output با پیش‌نمایش PWM است؛ `PatternOutWindow` خروجی جدول/الگو را نیز پوشش می‌دهد. شمارهٔ خطوط ممکن است در آینده تغییر کند؛ نام کلاس، کنترل و handler معیار جست‌وجو است.
 
-## به‌روزرسانی `R282.396` تا `R282.400` — وضعیت فعلی
+## به‌روزرسانی `R282.401` تا `R282.405` — وضعیت فعلی
+
+| حوزه | اکنون در Lab مصنوعی | مرز و باقی‌مانده |
+|---|---|---|
+| 2D/protocol | annotation کلمهٔ UART و بایت I²C به frame تبدیل و condition از byte جدا می‌شود؛ گروه صریح امکان focus بیت/marker هم‌منبع و هم‌lane دارد. | فقط metadata ارائه‌شده، بدون حدس bit، گروه یا continuity؛ source-role الزاماً پین فیزیکی نیست و `GroupId=0` نامشخص است و پایان I²C پایان ACK کامل یا transaction نیست. input و ownership واقعی بازند. |
+| FFT/STFT | `Bin center` فرکانس bin اصلی را تا حد مجاز viewport در X مرکز می‌کند و `Cell fit` لبه‌های داده‌شدهٔ سلول صفحه را در X/Y نشان می‌دهد؛ برش و انتخاب حفظ می‌شوند. | unknown همچنان unknown است و marker ساختگی نمی‌شود؛ context محدود به صفحه است؛ fit خودش محاسبهٔ STFT، کالیبراسیون یا اندازه‌گیری نیست. |
+| 3D مستقل | چهار دکمهٔ حرکت یک خانه‌ای در شبکهٔ اصلی، با وضعیت UNKNOWN و حفظ selection/camera/2D. | جهت row/column داده است نه الزاماً جهت صفحه؛ رأس انتخاب‌شده می‌تواند خارج نما باشد، از gap یا لبه عبور نمی‌شود، شمارها پیش از clipping، نه depth/robot/measurement. Windows/DPI و کارایی بازند. |
+
+جزئیات و آزمون‌ها [`CHART_LAB_SPECTRUM_PROTOCOL_3D_2026-10-31.md`](CHART_LAB_SPECTRUM_PROTOCOL_3D_2026-10-31.md)، کارت واحد [`MANUAL_TESTS.md`](MANUAL_TESTS.md). SciChart و acquisition محفوظ‌اند.
+
+## به‌روزرسانی `R282.396` تا `R282.400` — تاریخی
 
 | حوزه | اکنون در Lab مصنوعی | مرز و باقی‌مانده |
 |---|---|---|
