@@ -136,6 +136,7 @@ namespace Enf.OcsFFT.App.Views
             var analogGap = Button("Analog gap + peak");
             var spectrum = Button("Spectrum TEST");
             var filterResponse = Button("Filter response TEST");
+            var filterUpdate = Button("Filter update TEST");
             var fft4k = Button("FFT 4k paged TEST"); var fft16k = Button("FFT 16k paged TEST");
             var fft64k = Button("FFT 64k paged TEST"); var fft256k = Button("FFT 256k paged TEST");
             var fftHann = Button("FFT Hann TEST");
@@ -172,6 +173,8 @@ namespace Enf.OcsFFT.App.Views
             analogGap.Click += delegate { LoadAnalog(true); };
             spectrum.Click += delegate { LoadSpectrum(); };
             filterResponse.Click += delegate { LoadFilterResponse(); };
+            filterUpdate.ToolTip = "Synthetic alternate FIR; keep a custom view only when its frequency domain and new navigation limits permit it.";
+            filterUpdate.Click += delegate { UpdateFilterResponseFixture(); };
             fft4k.Click += delegate { LoadPagedSpectrum(4096); }; fft16k.Click += delegate { LoadPagedSpectrum(16384); };
             fft64k.Click += delegate { LoadPagedSpectrum(65536); }; fft256k.Click += delegate { LoadPagedSpectrum(262144); };
             fftHann.Click += delegate { LoadCalculatedSpectrum(WindowKind.Hann); };
@@ -219,7 +222,7 @@ namespace Enf.OcsFFT.App.Views
             datasets.Children.Add(analog);
             datasets.Children.Add(analogGap);
             datasets.Children.Add(spectrum);
-            datasets.Children.Add(filterResponse);
+            datasets.Children.Add(filterResponse); datasets.Children.Add(filterUpdate);
             datasets.Children.Add(fft4k); datasets.Children.Add(fft16k); datasets.Children.Add(fft64k); datasets.Children.Add(fft256k);
             datasets.Children.Add(fftHann);
             datasets.Children.Add(fftRect);
@@ -1046,6 +1049,23 @@ namespace Enf.OcsFFT.App.Views
             // display range, not a replacement for any original dB sample.
             if (!response.TryGetPaddedFiniteDbRange(out dbMin, out dbMax)) { dbMin = -120; dbMax = 8; }
             _chart.SetFilterResponse(response, dbMin, dbMax);
+        }
+
+        private void UpdateFilterResponseFixture()
+        {
+            NativeFilterResponse response = ChartLabAnalysis.FilterResponseUpdateFixture();
+            _sampleName = "FILTER UPDATE TEST: synthetic FIR [0.5, 0.5] · 48 kS/s · product Core evaluator · not board data";
+            _sampleCount = response.Count;
+            SetLegend("● RESP", Solid(0x57, 0xD5, 0xEC), "", null,
+                "Hz / dB · retained view may clip new values; Fit restores the new finite range. "
+                + "−∞ " + response.NegativeInfinityCount.ToString(CultureInfo.InvariantCulture)
+                + " · +∞ " + response.PositiveInfinityCount.ToString(CultureInfo.InvariantCulture)
+                + " · unknown " + response.UnknownCount.ToString(CultureInfo.InvariantCulture)
+                + ". Synthetic only; not a product Designer view or measurement.");
+            ConfigureGroups(false, false);
+            double dbMin, dbMax;
+            if (!response.TryGetPaddedFiniteDbRange(out dbMin, out dbMax)) { dbMin = -120; dbMax = 8; }
+            _chart.UpdateFilterResponse(response, dbMin, dbMax, true);
         }
 
         private void LoadSpectrum()

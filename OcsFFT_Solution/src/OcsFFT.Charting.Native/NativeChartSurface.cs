@@ -442,19 +442,36 @@ namespace Enf.OcsFFT.Charting.Native
         public void SetFilterResponse(NativeFilterResponse response, double dbMin, double dbMax)
         {
             if (response == null) throw new ArgumentNullException("response");
+            UpdateFilterResponse(response, dbMin, dbMax, false);
+        }
+
+        /// <summary>Install a new response snapshot. A customized view may be
+        /// retained exactly only for the same frequency domain and when it
+        /// remains navigable within the new fit limits. Otherwise refit. A
+        /// retained view can clip new values; no data is clipped or changed.</summary>
+        public bool UpdateFilterResponse(NativeFilterResponse response, double dbMin, double dbMax, bool preserveView)
+        {
+            if (response == null) throw new ArgumentNullException("response");
             var document = new NativeChartDocument(NativeChartLayout.AnalogOverlay,
                 new[] { new NativeChartSeries("RESP", response.Trace) }, dbMin, dbMax);
-            SetDocumentCore(document, null, true, response);
+            NativeViewport fit = document.Fit, ignored;
+            bool retained = preserveView && IsFilterResponse && !IsFullView
+                && _fit.XMin == fit.XMin && _fit.XMax == fit.XMax
+                && _view.YSpan >= Math.Max(NativeTrace.MinimumSpan, fit.YSpan / 10000.0)
+                && NativeGestureMath.TryPan(_view, fit, 0.0, 0.0, out ignored);
+            SetDocumentCore(document, null, true, response, retained ? (NativeViewport?)_view : null);
+            return retained;
         }
 
         private void SetDocumentCore(NativeChartDocument document, NativeEditorSnapshot editor, bool spectrum,
-            NativeFilterResponse response = null)
+            NativeFilterResponse response = null, NativeViewport? retainedView = null)
         {
             if (document == null) throw new ArgumentNullException("document");
             NativeViewport fit = document.Fit;
+            NativeViewport initial = retainedView ?? fit;
             NativeEditorHistory editorHistory = editor == null ? null : new NativeEditorHistory(editor);
-            NativeProjectionSet next = NativeDocumentProjection.Build(document, fit, document.FullMask);
-            NativeSamplePoint[][] points = BuildPointLayers(document, fit, document.FullMask, _analogMode);
+            NativeProjectionSet next = NativeDocumentProjection.Build(document, initial, document.FullMask);
+            NativeSamplePoint[][] points = BuildPointLayers(document, initial, document.FullMask, _analogMode);
             bool hadPointer = CancelInputForNewRecord();
             _document = document;
             _spectrum = spectrum; _filterResponse = response; _cachedYGutterDpi = double.NaN;
@@ -471,9 +488,9 @@ namespace Enf.OcsFFT.Charting.Native
             ResetCursors(fit);
             if (document.Layout == NativeChartLayout.DigitalLanes) _valueCursorsVisible = false;
             _edgeSnap = false;
-            _navigationMessage = editor == null ? "Full range loaded."
-                : "Synthetic table loaded; click a sample time to inspect.";
-            PublishView(fit, next, points);
+            _navigationMessage = retainedView.HasValue ? "Response updated; custom view retained. New values may be clipped."
+                : (editor == null ? "Full range loaded." : "Synthetic table loaded; click a sample time to inspect.");
+            PublishView(initial, next, points);
             if (hadPointer) NotifyPointerChanged(); // callbacks see the new document AND geometry
         }
 

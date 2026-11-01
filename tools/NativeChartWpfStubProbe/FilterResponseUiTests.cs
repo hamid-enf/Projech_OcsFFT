@@ -56,4 +56,58 @@ internal static partial class Program
         Check(!chart.IsFilterResponse && chart.IsSpectrum && FindButton(all, "Spectrum bars: OFF").IsEnabled,
             "returning to spectrum clears response state and restores FFT controls");
     }
+    private static void FilterStickyUiTests()
+    {
+        var lab = new NativeChartLabWindow(); var all = new List<UIElement>(); Collect((UIElement)lab.Content, all);
+        var chart = all.Find(e => e is NativeChartSurface) as NativeChartSurface;
+        var first = FindButton(all, "Filter response TEST"); var update = FindButton(all, "Filter update TEST");
+        Check(chart != null && first != null && update != null, "response update fixture and source surface are reachable");
+        if (chart == null || first == null || update == null) return;
+        first.FakeClick(); chart.ZoomIn(); var old = chart.Viewport; var oldTrace = chart.SpectrumTrace;
+        int callbacks = 0; bool atomic = true;
+        chart.ViewportChanged += delegate
+        {
+            callbacks++;
+            atomic &= chart.IsFilterResponse && chart.SpectrumTrace != null
+                && chart.SpectrumTrace.YAt(0) == 0 && Near(chart.Viewport.XMin, old.XMin)
+                && Near(chart.Viewport.XMax, old.XMax) && Near(chart.Viewport.YMin, old.YMin)
+                && Near(chart.Viewport.YMax, old.YMax);
+        };
+        update.FakeClick();
+        Check(callbacks == 1 && atomic && chart.NavigationMessage.Contains("custom view retained")
+            && chart.NavigationMessage.Contains("clipped") && chart.SpectrumTrace != oldTrace
+            && double.IsNegativeInfinity(oldTrace.YAt(0)) && chart.SpectrumTrace.YAt(0) == 0,
+            "same-domain replacement atomically publishes the original alternate values with exact custom view");
+        Check(AnyText(all, "FILTER UPDATE TEST") && AnyText(all, "Fit restores the new finite range"),
+            "the alternate synthetic source and possible clipping are disclosed");
+
+        var direct = new NativeChartSurface();
+        var a = new NativeFilterResponse(new[] { 0.0, 10.0 }, new[] { -2.0, 0.0 });
+        var b = new NativeFilterResponse(new[] { 0.0, 10.0 }, new[] { -3.0, 1.0 });
+        Check(!direct.UpdateFilterResponse(a, -4, 2, true) && direct.IsFullView,
+            "first response always fits because no prior response view exists");
+        Check(!direct.UpdateFilterResponse(b, -5, 3, true) && direct.IsFullView
+            && Near(direct.Viewport.YMin, -5), "an untouched full view refits to new finite bounds");
+        direct.ZoomIn(); old = direct.Viewport;
+        Check(direct.UpdateFilterResponse(a, -4, 2, true) && Near(direct.Viewport.XMin, old.XMin)
+            && Near(direct.Viewport.YMin, old.YMin), "custom view is retained when both axes remain navigable");
+        direct.PanRight(); Check(direct.NavigationMessage.Contains("View moved"),
+            "a retained view remains navigable under the new fit");
+        direct.ZoomIn(); Check(!direct.UpdateFilterResponse(b, -5, 3, false) && direct.IsFullView,
+            "caller can explicitly opt out of view retention");
+        direct.ZoomIn();
+        var changedDomain = new NativeFilterResponse(new[] { 0.0, 20.0 }, new[] { -2.0, 0.0 });
+        Check(!direct.UpdateFilterResponse(changedDomain, -4, 2, true) && direct.IsFullView
+            && Near(direct.Viewport.XMax, 20), "changed frequency domain refits instead of preserving stale coordinates");
+        direct.ZoomIn();
+        Check(!direct.UpdateFilterResponse(changedDomain, 100, 102, true) && direct.IsFullView
+            && Near(direct.Viewport.YMin, 100), "out-of-bounds old Y view refits rather than trapping navigation");
+        direct.ZoomIn(); old = direct.Viewport; var preservedTrace = direct.SpectrumTrace;
+        bool invalid = false; try { direct.UpdateFilterResponse(changedDomain, 2, 2, true); }
+        catch (ArgumentException) { invalid = true; }
+        Check(invalid && ReferenceEquals(direct.SpectrumTrace, preservedTrace) && Near(direct.Viewport.XMin, old.XMin)
+            && Near(direct.Viewport.YMin, old.YMin), "invalid new response bounds leave source and viewport unchanged");
+        direct.Fit(); Check(direct.IsFullView && Near(direct.Viewport.YMin, 100), "Fit returns to the new response range");
+    }
+
 }

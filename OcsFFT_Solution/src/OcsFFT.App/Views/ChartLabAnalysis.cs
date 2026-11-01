@@ -116,10 +116,21 @@ namespace Enf.OcsFFT.App.Views
         /// This is not a live Designer response or acquired data.</summary>
         public static NativeFilterResponse FilterResponseFixture()
         {
+            return FilterResponseFixtureCore(new[] { 1.0, -1.0 });
+        }
+
+        /// <summary>Second artificial FIR on the identical frequency grid,
+        /// for testing response replacement without board or Designer input.</summary>
+        public static NativeFilterResponse FilterResponseUpdateFixture()
+        {
+            return FilterResponseFixtureCore(new[] { 0.5, 0.5 });
+        }
+
+        private static NativeFilterResponse FilterResponseFixtureCore(double[] taps)
+        {
             const int points = 257;
             const double sampleRate = 48000.0;
             var frequencies = new double[points]; var db = new double[points];
-            var taps = new[] { 1.0, -1.0 };
             for (int i = 0; i < points; i++)
             {
                 frequencies[i] = sampleRate / 2.0 * i / (points - 1);
