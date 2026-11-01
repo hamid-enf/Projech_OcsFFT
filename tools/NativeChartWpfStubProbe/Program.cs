@@ -433,6 +433,7 @@ internal static partial class Program
         MeshGestureUiTests();
         SpectrumBarUiTests();
         HeatmapUiTests();
+        HeatmapSelectionNavigationUiTests();
         HeatmapSliceUiTests();
         ProtocolGuideUiTests();
         BitInspectionUiTests();

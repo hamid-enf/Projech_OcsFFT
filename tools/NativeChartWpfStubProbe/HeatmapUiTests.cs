@@ -163,4 +163,53 @@ internal static partial class Program
             "six bounded color palettes preserve unknown cells and cycle without changing source data");
 
     }
+    private static void HeatmapSelectionNavigationUiTests()
+    {
+        var lab = new NativeChartLabWindow(); var all = new List<UIElement>(); Collect((UIElement)lab.Content, all);
+        var heat = all.Find(e => e is NativeHeatmapSurface) as NativeHeatmapSurface;
+        var slice = all.Find(e => e is NativeHeatmapSliceSurface) as NativeHeatmapSliceSurface;
+        var previous = FindButton(all, "Cell T prev"); var next = FindButton(all, "Cell T next");
+        var down = FindButton(all, "Cell F down"); var up = FindButton(all, "Cell F up");
+        Check(heat != null && slice != null && previous != null && next != null && down != null && up != null
+            && !previous.IsEnabled && !next.IsEnabled && !down.IsEnabled && !up.IsEnabled,
+            "adjacent-cell buttons are disabled before an explicit selection");
+        if (heat == null || slice == null || previous == null || next == null || down == null || up == null) return;
+        heat.FakeResize(900, 320); var ctx = new DrawingContext(); heat.FakeRender(ctx); var plot = PlotRecord(ctx).Rect;
+        double x = plot.Left + plot.Width * (20.5 / 48), y = plot.Bottom - plot.Height * (7.5 / 32);
+        var data = heat.Data; var view = heat.Viewport;
+        heat.FakeDown(Down(x, y)); heat.FakeUp(Up(x, y)); ctx = new DrawingContext(); heat.FakeRender(ctx);
+        Check(heat.SelectedRow == 7 && heat.SelectedColumn == 20 && slice.Column != null && slice.Column.Column == 20
+            && ctx.Lines.FindAll(l => l.Color.R == 0xFF && l.Color.G == 0xE4).Count == 4
+            && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text) && ((TextBlock)e).Text.Contains("page-local")),
+            "selected supplied cell is outlined at its four actual edges with page-local identity");
+        next.FakeClick(); ctx = new DrawingContext(); heat.FakeRender(ctx);
+        Check(heat.SelectedColumn == 21 && double.IsNaN(data.LevelAt(7, 21)) && slice.Column.Column == 21
+            && ctx.Lines.FindAll(l => l.Color.R == 0xFF && l.Color.G == 0xE4).Count == 4
+            && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text) && ((TextBlock)e).Text.Contains("UNKNOWN GAP"))
+            && SameView(view, heat.Viewport) && ReferenceEquals(data, heat.Data),
+            "next enters the adjacent unknown cell without skipping, changing data, viewport or slice provenance");
+        next.FakeClick(); Check(heat.SelectedColumn == 22 && double.IsNaN(data.LevelAt(7, 22)), "second unknown cell is not skipped");
+        next.FakeClick(); Check(heat.SelectedColumn == 23 && !double.IsNaN(data.LevelAt(7, 23)), "next reaches the following original finite cell");
+        up.FakeClick(); Check(heat.SelectedRow == 8 && heat.SelectedColumn == 23 && slice.Column.Column == 23,
+            "frequency-up moves one supplied row while preserving time column");
+        down.FakeClick(); previous.FakeClick(); Check(heat.SelectedRow == 7 && heat.SelectedColumn == 22,
+            "opposite directions return to the same original unknown cell");
+        Check(!heat.MoveSelection(1, 1) && !heat.MoveSelection(0, 0) && !heat.MoveSelection(int.MinValue, 0)
+            && heat.SelectedRow == 7 && heat.SelectedColumn == 22, "non-cardinal or extreme navigation is refused atomically");
+        var one = new NativeHeatmap(new[] { 0.0, 1.0 }, new[] { 0.0, 1.0 }, new double[,] { { double.NaN } });
+        heat.SetData(one); Check(heat.SelectedRow == -1 && heat.SelectedColumn == -1 && !next.IsEnabled && slice.Column == null,
+            "new page resets selected cell and disables navigation");
+        ctx = new DrawingContext(); heat.FakeRender(ctx); plot = PlotRecord(ctx).Rect;
+        x = plot.Left + plot.Width / 2; y = plot.Top + plot.Height / 2;
+        heat.FakeDown(Down(x, y)); heat.FakeUp(Up(x, y));
+        heat.FakeRightDown(RightDown(x, y)); heat.FakeMove(RightMove(x + 120, y)); heat.FakeRightUp(RightUp(x + 120, y));
+        ctx = new DrawingContext(); heat.FakeRender(ctx);
+        var lines = ctx.Lines.FindAll(l => l.Color.R == 0xFF && l.Color.G == 0xE4);
+        Check(lines.Count == 2 && lines.TrueForAll(l => Near(l.Start.Y, l.End.Y))
+            && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)
+                && ((TextBlock)e).Text.Contains("clipped; true edges only") && ((TextBlock)e).Text.Contains("UNKNOWN GAP")),
+            "X-clipped selection draws only true frequency edges, never fabricated viewport caps");
+        Check(!previous.IsEnabled && !next.IsEnabled && !up.IsEnabled && !down.IsEnabled,
+            "navigation never wraps past page boundaries");
+    }
 }

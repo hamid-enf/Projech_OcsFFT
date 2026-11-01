@@ -531,6 +531,14 @@ namespace Enf.OcsFFT.App.Views
             var heat4096 = Button("STFT 4096 PAGE"); var heatPageGap = Button("STFT page GAP");
             var freqPrev = Button("STFT F prev"); var freqNext = Button("STFT F next");
             var timePrev = Button("STFT T prev"); var timeNext = Button("STFT T next");
+            var cellPrev = Button("Cell T prev"); var cellNext = Button("Cell T next");
+            var cellDown = Button("Cell F down"); var cellUp = Button("Cell F up");
+            cellPrev.ToolTip = cellNext.ToolTip = cellDown.ToolTip = cellUp.ToolTip =
+                "Move one adjacent supplied cell in the current page; unknown cells are not skipped. No wrap, interpolation, page switch or view change.";
+            cellPrev.Click += delegate { heatmap.MoveSelection(0, -1); };
+            cellNext.Click += delegate { heatmap.MoveSelection(0, 1); };
+            cellDown.Click += delegate { heatmap.MoveSelection(-1, 0); };
+            cellUp.Click += delegate { heatmap.MoveSelection(1, 0); };
             heatPalette.ToolTip = "COOL/WARM plus 16-level Lab approximations of ENF, MAGMA, VIRIDIS and GRAY; not product-exact palettes.";
             heatPalette.Click += delegate { heatmap.CyclePalette(); };
             heatRange.Click += delegate
@@ -560,6 +568,7 @@ namespace Enf.OcsFFT.App.Views
             heatButtons.Children.Add(heat256); heatButtons.Children.Add(heat1024); heatButtons.Children.Add(heat4096);
             heatButtons.Children.Add(heatPageGap); heatButtons.Children.Add(freqPrev); heatButtons.Children.Add(freqNext);
             heatButtons.Children.Add(timePrev); heatButtons.Children.Add(timeNext);
+            heatButtons.Children.Add(cellPrev); heatButtons.Children.Add(cellNext); heatButtons.Children.Add(cellDown); heatButtons.Children.Add(cellUp);
             stftSection.Children.Add(heatButtons);
             var rangeInputs = new WrapPanel { Margin = new Thickness(0, 0, 0, 2) };
             rangeInputs.Children.Add(new TextBlock { Text = "Floor dB", VerticalAlignment = VerticalAlignment.Center });
@@ -594,6 +603,8 @@ namespace Enf.OcsFFT.App.Views
                     + ".." + heatmap.Ceiling.ToString("G17", CultureInfo.InvariantCulture) + " dB";
                 slice.TrySetLevelRange(heatmap.Floor, heatmap.Ceiling);
                 int row = heatmap.SelectedRow, col = heatmap.SelectedColumn;
+                cellPrev.IsEnabled = heatmap.CanMoveSelection(0, -1); cellNext.IsEnabled = heatmap.CanMoveSelection(0, 1);
+                cellDown.IsEnabled = heatmap.CanMoveSelection(-1, 0); cellUp.IsEnabled = heatmap.CanMoveSelection(1, 0);
                 if (col < 0) slice.Clear();
                 else if (slice.Column == null || !ReferenceEquals(slice.Column.Map, heatmap.Data) || slice.Column.Column != col)
                     slice.SetColumn(new NativeHeatmapColumn(heatmap.Data, col));
@@ -601,12 +612,17 @@ namespace Enf.OcsFFT.App.Views
                 else
                 {
                     NativeHeatmap map = heatmap.Data; double level = map.LevelAt(row, col);
-                    heatStatus.Text = "Cell t " + map.TimeEdge(col).ToString("G6", CultureInfo.InvariantCulture) + "–"
+                    NativeHeatmapCellProjection cell;
+                    bool projected = NativeHeatmapCellProjection.TryCreate(map, row, col, heatmap.Viewport, out cell);
+                    string visibility = !projected ? "outside view or too narrow to project"
+                        : cell.HasTimeStart && cell.HasTimeEnd && cell.HasFrequencyStart && cell.HasFrequencyEnd ? "fully visible" : "clipped; true edges only";
+                    heatStatus.Text = "Cell r" + row.ToString(CultureInfo.InvariantCulture) + " c" + col.ToString(CultureInfo.InvariantCulture)
+                        + " (page-local) · t " + map.TimeEdge(col).ToString("G6", CultureInfo.InvariantCulture) + "–"
                         + map.TimeEdge(col + 1).ToString("G6", CultureInfo.InvariantCulture) + " s · f "
                         + map.FrequencyEdge(row).ToString("G6", CultureInfo.InvariantCulture) + "–"
                         + map.FrequencyEdge(row + 1).ToString("G6", CultureInfo.InvariantCulture) + " Hz · "
                         + (double.IsNaN(level) ? "UNKNOWN GAP" : level.ToString("G6", CultureInfo.InvariantCulture) + " dB")
-                        + " · synthetic cell, not a measurement.";
+                        + " · " + visibility + " · synthetic cell, not a measurement.";
                 }
             };
             stftSection.Children.Add(heatStatus);

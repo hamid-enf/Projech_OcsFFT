@@ -347,6 +347,15 @@ def check(overlay=None, bom_overlay=None):
          and 'other frames and bins are not shown' in lab and 'Not board input or measurement.' in lab,
          'paged STFT controls must disclose partial synthetic source')
     heat_surface = read(BASE + 'src/OcsFFT.Charting.Native/NativeHeatmapSurface.cs')
+    want('public struct NativeHeatmapCellProjection' in heat_model
+         and 'HasTimeStart = t0 >= view.XMin, HasTimeEnd = t1 <= view.XMax' in heat_model
+         and 'HasFrequencyStart = f0 >= view.YMin, HasFrequencyEnd = f1 <= view.YMax' in heat_model
+         and 'if (cell.HasTimeStart) dc.DrawLine(Selected' in heat_surface
+         and 'if (cell.HasFrequencyEnd) dc.DrawLine(Selected' in heat_surface
+         and '_selectedRow += rowDelta; _selectedColumn += columnDelta;' in heat_surface
+         and 'cellNext.Click += delegate { heatmap.MoveSelection(0, 1); };' in lab
+         and 'unknown cells are not skipped. No wrap, interpolation, page switch or view change.' in lab,
+         'heat cell navigation must preserve explicit gaps and true clipped edges')
     want('applyRange.Click += delegate' in lab and 'slice.TrySetLevelRange(heatmap.Floor, heatmap.Ceiling);' in lab
          and 'not product-exact palettes' in lab and 'NativeHeatmap.IsValidLevelRange(floor, ceiling)' in heat_surface
          and 'double.IsNaN(value) ? Gap : PaletteBrush(value)' in heat_surface,

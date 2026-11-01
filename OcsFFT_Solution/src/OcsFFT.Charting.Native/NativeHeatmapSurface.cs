@@ -59,6 +59,21 @@ namespace Enf.OcsFFT.Charting.Native
             if (_data == null) return;
             CancelGesture(); _view = _fit; Publish();
         }
+        /// <summary>Move one adjacent row OR column within the current page.
+        /// Unknown cells remain selectable; never wrap, skip or move the viewport.</summary>
+        public bool CanMoveSelection(int rowDelta, int columnDelta)
+        {
+            bool cardinal = (rowDelta == 0 && (columnDelta == -1 || columnDelta == 1))
+                || (columnDelta == 0 && (rowDelta == -1 || rowDelta == 1));
+            if (!cardinal || _data == null || _selectedRow < 0 || _selectedColumn < 0) return false;
+            int row = _selectedRow + rowDelta, column = _selectedColumn + columnDelta;
+            return row >= 0 && row < _data.Rows && column >= 0 && column < _data.Columns;
+        }
+        public bool MoveSelection(int rowDelta, int columnDelta)
+        {
+            if (!CanMoveSelection(rowDelta, columnDelta)) return false;
+            CancelGesture(); _selectedRow += rowDelta; _selectedColumn += columnDelta; Publish(); return true;
+        }
         /// <summary>Changes color mapping only; cell values and selection remain untouched.</summary>
         public bool TrySetRange(double floor, double ceiling)
         {
@@ -112,6 +127,16 @@ namespace Enf.OcsFFT.Charting.Native
             }
             if (_selectedRow >= 0 && _selectedColumn >= 0)
             {
+                NativeHeatmapCellProjection cell;
+                if (NativeHeatmapCellProjection.TryCreate(_data, _selectedRow, _selectedColumn, _view, out cell))
+                {
+                    double left = plot.Left + cell.X0 * plot.Width, right = plot.Left + cell.X1 * plot.Width;
+                    double bottom = plot.Bottom - cell.Y0 * plot.Height, top = plot.Bottom - cell.Y1 * plot.Height;
+                    if (cell.HasTimeStart) dc.DrawLine(Selected, new Point(left, top), new Point(left, bottom));
+                    if (cell.HasTimeEnd) dc.DrawLine(Selected, new Point(right, top), new Point(right, bottom));
+                    if (cell.HasFrequencyStart) dc.DrawLine(Selected, new Point(left, bottom), new Point(right, bottom));
+                    if (cell.HasFrequencyEnd) dc.DrawLine(Selected, new Point(left, top), new Point(right, top));
+                }
                 double t = (_data.TimeEdge(_selectedColumn) + _data.TimeEdge(_selectedColumn + 1)) * 0.5;
                 double f = (_data.FrequencyEdge(_selectedRow) + _data.FrequencyEdge(_selectedRow + 1)) * 0.5;
                 if (t >= _view.XMin && t <= _view.XMax && f >= _view.YMin && f <= _view.YMax)

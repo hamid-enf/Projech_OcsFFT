@@ -14,6 +14,12 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (NATIVE + 'NativeHeatmap.cs', 'HasTimeStart = t0 >= view.XMin, HasTimeEnd = t1 <= view.XMax', 'HasTimeStart = true, HasTimeEnd = true', 'heat cell navigation must preserve explicit'),
+    (NATIVE + 'NativeHeatmap.cs', 'HasFrequencyStart = f0 >= view.YMin, HasFrequencyEnd = f1 <= view.YMax', 'HasFrequencyStart = true, HasFrequencyEnd = true', 'heat cell navigation must preserve explicit'),
+    (NATIVE + 'NativeHeatmapSurface.cs', 'if (cell.HasTimeStart) dc.DrawLine(Selected', 'dc.DrawLine(Selected', 'heat cell navigation must preserve explicit'),
+    (NATIVE + 'NativeHeatmapSurface.cs', 'if (cell.HasFrequencyEnd) dc.DrawLine(Selected', 'dc.DrawLine(Selected', 'heat cell navigation must preserve explicit'),
+    (NATIVE + 'NativeHeatmapSurface.cs', '_selectedRow += rowDelta; _selectedColumn += columnDelta;', '_selectedRow += rowDelta * 2; _selectedColumn += columnDelta * 2;', 'heat cell navigation must preserve explicit'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'cellNext.Click += delegate { heatmap.MoveSelection(0, 1); };', '', 'heat cell navigation must preserve explicit'),
     (NATIVE + 'NativeChartSurface.cs', 'No finite source bins in the last searched X view; missing values remain unknown. Re-run after navigation.', 'No finite source bins in current X view.', 'spectrum bin inspection must retain explicit'),
     (NATIVE + 'NativeSpectrumBars.cs', 'if (!NativeTrace.IsFinite(level)) continue;', '', 'spectrum bin inspection must retain explicit'),
     (NATIVE + 'NativeSpectrumBars.cs', 'level > best', 'level < best', 'spectrum bin inspection must retain explicit'),

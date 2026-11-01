@@ -26,6 +26,33 @@ namespace Enf.OcsFFT.Charting.Native
         }
     }
 
+    /// <summary>Intersection of one explicit cell and a viewport. Flags
+    /// identify only actual supplied cell edges, never viewport-cut edges.
+    /// Coordinates are normalized left-to-right and low-to-high frequency.</summary>
+    public struct NativeHeatmapCellProjection
+    {
+        public double X0, X1, Y0, Y1;
+        public bool HasTimeStart, HasTimeEnd, HasFrequencyStart, HasFrequencyEnd;
+
+        public static bool TryCreate(NativeHeatmap map, int row, int column, NativeViewport view, out NativeHeatmapCellProjection projection)
+        {
+            projection = default(NativeHeatmapCellProjection);
+            if (map == null || !view.IsValid || row < 0 || row >= map.Rows || column < 0 || column >= map.Columns) return false;
+            double t0 = map.TimeEdge(column), t1 = map.TimeEdge(column + 1);
+            double f0 = map.FrequencyEdge(row), f1 = map.FrequencyEdge(row + 1);
+            double x0 = (Math.Max(t0, view.XMin) - view.XMin) / view.XSpan;
+            double x1 = (Math.Min(t1, view.XMax) - view.XMin) / view.XSpan;
+            double y0 = (Math.Max(f0, view.YMin) - view.YMin) / view.YSpan;
+            double y1 = (Math.Min(f1, view.YMax) - view.YMin) / view.YSpan;
+            if (!NativeTrace.IsFinite(x0) || !NativeTrace.IsFinite(x1) || !NativeTrace.IsFinite(y0) || !NativeTrace.IsFinite(y1)
+                || x0 < 0 || x1 > 1 || y0 < 0 || y1 > 1 || x0 >= x1 || y0 >= y1) return false;
+            projection = new NativeHeatmapCellProjection { X0 = x0, X1 = x1, Y0 = y0, Y1 = y1,
+                HasTimeStart = t0 >= view.XMin, HasTimeEnd = t1 <= view.XMax,
+                HasFrequencyStart = f0 >= view.YMin, HasFrequencyEnd = f1 <= view.YMax };
+            return true;
+        }
+    }
+
     /// <summary>Caller supplies every time/frequency edge and cell value.
     /// NaN is a missing cell, not a low level. No STFT, interpolation, live
     /// acquisition or frequency calibration is performed here.</summary>

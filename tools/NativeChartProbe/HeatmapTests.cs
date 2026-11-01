@@ -63,4 +63,41 @@ internal static partial class Program
         }
         Check(correct, "2000 nonuniform heatmap lookups match a linear-search oracle including exact edges");
     }
+    private static void HeatmapSelectionProjectionTests()
+    {
+        var map = new NativeHeatmap(new[] { 0.0, 1.0, 2.0, 3.0 }, new[] { 0.0, 1.0, 2.0 },
+            new double[,] { { -10, double.NaN, -20 }, { -30, -40, -50 } });
+        NativeHeatmapCellProjection p; NativeViewport view;
+        NativeViewport.TryCreate(.25, .75, .25, .75, out view);
+        Check(NativeHeatmapCellProjection.TryCreate(map, 0, 0, view, out p)
+            && p.X0 == 0 && p.X1 == 1 && p.Y0 == 0 && p.Y1 == 1
+            && !p.HasTimeStart && !p.HasTimeEnd && !p.HasFrequencyStart && !p.HasFrequencyEnd,
+            "all-clipped cell selection has no invented viewport-edge caps");
+        NativeViewport.TryCreate(.5, 2.5, 0, 1, out view);
+        Check(NativeHeatmapCellProjection.TryCreate(map, 0, 1, view, out p)
+            && p.HasTimeStart && p.HasTimeEnd && p.HasFrequencyStart && p.HasFrequencyEnd
+            && double.IsNaN(map.LevelAt(0, 1)), "a missing cell has only its supplied geometric edges and remains unknown");
+        Check(!NativeHeatmapCellProjection.TryCreate(null, 0, 0, view, out p)
+            && !NativeHeatmapCellProjection.TryCreate(map, -1, 0, view, out p)
+            && !NativeHeatmapCellProjection.TryCreate(map, 0, 3, view, out p)
+            && !NativeHeatmapCellProjection.TryCreate(map, 1, 0, view, out p),
+            "invalid, disjoint and merely touching cells do not project");
+        var rng = new Random(399); bool oracle = true;
+        for (int n = 0; n < 3000; n++)
+        {
+            double xmin = rng.NextDouble() * 5 - 1, xmax = xmin + .01 + rng.NextDouble() * 3;
+            double ymin = rng.NextDouble() * 4 - 1, ymax = ymin + .01 + rng.NextDouble() * 3;
+            NativeViewport.TryCreate(xmin, xmax, ymin, ymax, out view); int row = rng.Next(2), col = rng.Next(3);
+            bool expected = Math.Min(col + 1, xmax) > Math.Max(col, xmin) && Math.Min(row + 1, ymax) > Math.Max(row, ymin);
+            bool actual = NativeHeatmapCellProjection.TryCreate(map, row, col, view, out p);
+            oracle &= actual == expected;
+            if (actual) oracle &= Near(p.X0, (Math.Max(col, xmin) - xmin) / (xmax - xmin))
+                && Near(p.X1, (Math.Min(col + 1, xmax) - xmin) / (xmax - xmin))
+                && Near(p.Y0, (Math.Max(row, ymin) - ymin) / (ymax - ymin))
+                && Near(p.Y1, (Math.Min(row + 1, ymax) - ymin) / (ymax - ymin))
+                && p.HasTimeStart == (col >= xmin) && p.HasTimeEnd == (col + 1 <= xmax)
+                && p.HasFrequencyStart == (row >= ymin) && p.HasFrequencyEnd == (row + 1 <= ymax);
+        }
+        Check(oracle, "3000 independent STFT-cell intersections retain exact edge flags and normalized coordinates");
+    }
 }
