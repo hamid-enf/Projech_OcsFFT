@@ -876,7 +876,7 @@ namespace Enf.OcsFFT.App.Views
 
             robotSection.Children.Add(new TextBlock { Text = "ROBOT TEST · OFFLINE SIMULATED SCHEMATIC",
                 FontSize = 18, FontWeight = FontWeights.SemiBold });
-            robotSection.Children.Add(new TextBlock { Text = "Four simulated revolute joints; arbitrary scene units. WORLD = BASE, right-handed, +Z up; X coral, Y teal, Z violet. Positive pitch raises a radial link. TCP is a point only, not a calibrated tool frame. Orthographic schematic has no depth or occlusion. No device, telemetry, commands or safety validation.",
+            robotSection.Children.Add(new TextBlock { Text = "Four simulated revolute joints; arbitrary scene units. WORLD = BASE, right-handed, +Z up; X coral, Y teal, Z violet. Positive pitch raises a radial link. TCP is a point only, not a calibrated tool frame. Orthographic schematic has no depth or occlusion. Floor grid is a synthetic visual reference, not a work envelope. No device, telemetry, commands or safety validation.",
                 Foreground = Solid(0xF0, 0xB8, 0x65), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 8) });
             var robot = new NativeRobotSurface { Height = 340, MinHeight = 220 };
             var robotControls = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
@@ -886,6 +886,7 @@ namespace Enf.OcsFFT.App.Views
             var robotTop = Button("Robot top"); var robotFront = Button("Robot front");
             var robotSide = Button("Robot side"); var robotOblique = Button("Robot oblique");
             var robotHistory = Button("Robot dots: OFF"); var robotClear = Button("Robot dots clear");
+            var robotGrid = Button("Robot grid: ON"); var robotLabels = Button("Robot labels: ON");
             var yawMinus = Button("SIM yaw −15°"); var yawPlus = Button("SIM yaw +15°");
             var shoulderMinus = Button("SIM shoulder −15°"); var shoulderPlus = Button("SIM shoulder +15°");
             var elbowMinus = Button("SIM elbow −15°"); var elbowPlus = Button("SIM elbow +15°");
@@ -902,6 +903,7 @@ namespace Enf.OcsFFT.App.Views
             robotSide.Click += delegate { robot.ApplyPreset(NativeMeshPreset.Side); };
             robotOblique.Click += delegate { robot.ApplyPreset(NativeMeshPreset.Oblique); };
             robotHistory.Click += delegate { robot.ToggleHistory(); }; robotClear.Click += delegate { robot.ClearHistory(); };
+            robotGrid.Click += delegate { robot.ToggleGrid(); }; robotLabels.Click += delegate { robot.ToggleLabels(); };
             yawMinus.Click += delegate { robot.StepJoint(0, -1); }; yawPlus.Click += delegate { robot.StepJoint(0, 1); };
             shoulderMinus.Click += delegate { robot.StepJoint(1, -1); }; shoulderPlus.Click += delegate { robot.StepJoint(1, 1); };
             elbowMinus.Click += delegate { robot.StepJoint(2, -1); }; elbowPlus.Click += delegate { robot.StepJoint(2, 1); };
@@ -910,6 +912,7 @@ namespace Enf.OcsFFT.App.Views
             robotControls.Children.Add(robotRotate); robotControls.Children.Add(robotReset); robotControls.Children.Add(robotDrag);
             robotControls.Children.Add(robotTop); robotControls.Children.Add(robotFront); robotControls.Children.Add(robotSide); robotControls.Children.Add(robotOblique);
             robotControls.Children.Add(robotHistory); robotControls.Children.Add(robotClear);
+            robotControls.Children.Add(robotGrid); robotControls.Children.Add(robotLabels);
             robotControls.Children.Add(yawMinus); robotControls.Children.Add(yawPlus);
             robotControls.Children.Add(shoulderMinus); robotControls.Children.Add(shoulderPlus);
             robotControls.Children.Add(elbowMinus); robotControls.Children.Add(elbowPlus);
@@ -922,6 +925,8 @@ namespace Enf.OcsFFT.App.Views
                 NativeRobotPose pose = robot.Scene.Pose; NativeRobotPoint tcp = robot.Scene.Tcp;
                 robotDrag.Content = "Robot left: " + (robot.RotateOnLeftDrag ? "ROTATE" : "PAN");
                 robotHistory.Content = "Robot dots: " + (robot.HistoryVisible ? "ON" : "OFF");
+                robotGrid.Content = "Robot grid: " + (robot.GridVisible ? "ON" : "OFF");
+                robotLabels.Content = "Robot labels: " + (robot.LabelsVisible ? "ON" : "OFF");
                 robotStatus.Text = "SIMULATED ONLY · yaw/shoulder/elbow/wrist " + pose.Yaw.ToString("0.###", CultureInfo.InvariantCulture)
                     + ", " + pose.Shoulder.ToString("0.###", CultureInfo.InvariantCulture) + ", " + pose.Elbow.ToString("0.###", CultureInfo.InvariantCulture)
                     + ", " + pose.Wrist.ToString("0.###", CultureInfo.InvariantCulture) + " rad · simulated TCP ("

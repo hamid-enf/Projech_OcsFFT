@@ -14,6 +14,14 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (APP + 'Views/NativeChartLabWindow.cs', 'Floor grid is a synthetic visual reference, not a work envelope.', 'Floor grid is a measured work envelope.', 'robot visual references must be optional'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'robotGrid.Click += delegate { robot.ToggleGrid(); };', 'robotGrid.Click += delegate { };', 'robot visual references must be optional'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'robotLabels.Click += delegate { robot.ToggleLabels(); };', 'robotLabels.Click += delegate { };', 'robot visual references must be optional'),
+    (NATIVE + 'NativeRobotSurface.cs', 'if (_showGrid)', 'if (true)', 'robot visual references must be optional'),
+    (NATIVE + 'NativeRobotSurface.cs', 'if (_showLabels)', 'if (true)', 'robot visual references must be optional'),
+    (NATIVE + 'NativeRobotSurface.cs', 'for (int i = -4; i <= 4; i++)', 'for (int i = -1; i <= 1; i++)', 'robot visual references must be optional'),
+    (NATIVE + 'NativeRobotSurface.cs', 'DrawTag(dc, "TCP (sim)", Project(_scene.Tcp, plot), LabelBrush, dpi, plot);', 'DrawTag(dc, "TCP (sim)", origin, LabelBrush, dpi, plot);', 'robot visual references must be optional'),
+    (NATIVE + 'NativeRobotSurface.cs', 'if (!plot.Contains(anchor)) return;', '', 'robot visual references must be optional'),
     (APP + 'Views/FilterDesignerWindow.xaml.cs', 'preview.BindRefresh(delegate', 'preview.Disconnected(delegate', 'parallel filter refresh must be explicit'),
     (APP + 'Views/FilterDesignerWindow.xaml.cs', 'preview.Closed += delegate { preview.BindRefresh(null); };', 'preview.Closed += delegate { };', 'parallel filter refresh must be explicit'),
     (APP + 'Views/FilterDesignerWindow.xaml.cs', 'preview.ReportRefreshFailure(ex.Message);', 'preview.ReportRefreshSuccess();', 'parallel filter refresh must be explicit'),

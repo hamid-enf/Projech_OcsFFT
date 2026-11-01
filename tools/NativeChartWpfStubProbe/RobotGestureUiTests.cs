@@ -32,11 +32,12 @@ internal static partial class Program
         Check(down.Handled && !robot.IsMouseCaptured && Near(robot.View.PanX, 70 / plot.Width)
             && Near(robot.View.PanY, 40 / plot.Height) && ReferenceEquals(robot.Scene, scene),
             "robot left-drag pans its camera in X/Y without changing the synthetic pose");
-        reset.FakeClick(); dc = new DrawingContext(); robot.FakeRender(dc); var original = dc.Lines[3];
+        reset.FakeClick(); dc = new DrawingContext(); robot.FakeRender(dc); var original = dc.Lines.Find(line => line.Thickness == 16);
         robot.FakeRightDown(RightDown(x, y)); robot.FakeMove(RightMove(x + 120, y - 120)); robot.FakeRightUp(RightUp(x + 120, y - 120));
         dc = new DrawingContext(); robot.FakeRender(dc); double factor = Math.Exp(.5);
-        Check(Near(robot.View.Zoom, factor) && Near(dc.Lines[3].Start.X, x + (original.Start.X - x) * factor)
-            && Near(dc.Lines[3].Start.Y, y + (original.Start.Y - y) * factor) && !dc.NonFinitePoint && dc.ClipDepth == 0,
+        var zoomedPedestal = dc.Lines.Find(line => line.Thickness == 16);
+        Check(Near(robot.View.Zoom, factor) && Near(zoomedPedestal.Start.X, x + (original.Start.X - x) * factor)
+            && Near(zoomedPedestal.Start.Y, y + (original.Start.Y - y) * factor) && !dc.NonFinitePoint && dc.ClipDepth == 0,
             "robot right/up zoom is uniformly anchored at the press point");
         reset.FakeClick(); drag.FakeClick(); var before = robot.View;
         robot.FakeDown(Down(x, y)); robot.FakeMove(Move(x + 100, y - 40, MouseButtonState.Pressed)); robot.FakeUp(Up(x + 100, y - 40));
@@ -71,7 +72,7 @@ internal static partial class Program
             && Near(first.Y, expectedFirst.Y) && Near(first.Z, expectedFirst.Z),
             "history keeps the 16 exact latest snapshots in order and counts evictions");
         history.FakeClick(); dc = new DrawingContext(); robot.FakeRender(dc);
-        Check(robot.HistoryVisible && dc.EllipseRecords.Count == 20 && dc.Lines.Count == 7 && AnyText(all, "no path, speed or timing"),
+        Check(robot.HistoryVisible && dc.EllipseRecords.Count == 20 && dc.Lines.Count == 25 && AnyText(all, "no path, speed or timing"),
             "history draws separate points only, never a claimed timed or continuous path");
         robot.FakeDown(Down(x, y)); yawMinus.FakeClick(); before = robot.View;
         robot.FakeMove(Move(x + 80, y + 20, MouseButtonState.Pressed));

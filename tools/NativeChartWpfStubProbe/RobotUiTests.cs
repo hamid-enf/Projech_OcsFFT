@@ -27,9 +27,9 @@ internal static partial class Program
         Check(((StackPanel)page.Children[3]).BroughtIntoView && !scroll.ScrolledToEnd,
             "robot jump targets only its separate scroll section");
         robot.FakeResize(900, 340); var dc = new DrawingContext(); robot.FakeRender(dc);
-        Check(dc.Lines.Count == 7 && dc.EllipseRecords.Count == 4 && dc.ClipDepth == 0 && !dc.NonFinitePoint
+        Check(dc.Lines.Count == 25 && dc.EllipseRecords.Count == 4 && dc.ClipDepth == 0 && !dc.NonFinitePoint
             && dc.Texts.Contains("OFFLINE SCHEMATIC · NO DEPTH / OCCLUSION"),
-            "three world directions, four links and four joints draw as finite schematic geometry");
+            "synthetic floor reference, three world directions, four links and four joints draw as finite schematic geometry");
         Check(AnyText(all, "ROBOT TEST · OFFLINE SIMULATED SCHEMATIC")
             && AnyText(all, "No device, telemetry, commands or safety validation")
             && AnyText(all, "arbitrary scene units") && AnyText(all, "Not real state or measurement"),
@@ -51,4 +51,84 @@ internal static partial class Program
         robot.FakeResize(40, 40); dc = new DrawingContext(); robot.FakeRender(dc);
         Check(dc.Lines.Count == 0 && !dc.NonFinitePoint && dc.ClipDepth == 0, "small surface refuses drawing safely");
     }
+    // Independent orthographic projection oracle for the synthetic floor.
+    private static Point RobotOracle(double x, double y, double z, NativeMeshView view, Rect plot)
+    {
+        double yaw = view.Yaw * Math.PI / 180.0, pitch = view.Pitch * Math.PI / 180.0;
+        double scale = Math.Min(plot.Width, plot.Height) * .48 * view.Zoom;
+        return new Point(plot.Left + plot.Width * (.5 + view.PanX)
+            + scale * (x * Math.Cos(yaw) - y * Math.Sin(yaw)),
+            plot.Top + plot.Height * (.52 + view.PanY)
+            + scale * ((x * Math.Sin(yaw) + y * Math.Cos(yaw)) * Math.Sin(pitch)
+                - (z - .55) * Math.Cos(pitch)));
+    }
+    private static bool RobotPointNear(Point a, Point b) { return Near(a.X, b.X) && Near(a.Y, b.Y); }
+    private static bool TagAt(DrawingContext dc, string name, Point anchor)
+    {
+        var tag = dc.TextRecords.Find(r => r.Text == name);
+        return tag != null && Near(tag.Point.X, anchor.X + 4) && Near(tag.Point.Y, anchor.Y + 2);
+    }
+    private static void RobotVisualUiTests()
+    {
+        var lab = new NativeChartLabWindow(); var all = new List<UIElement>(); Collect((UIElement)lab.Content, all);
+        var robot = all.Find(e => e is NativeRobotSurface) as NativeRobotSurface;
+        var mesh = all.Find(e => e is NativeMeshSurface) as NativeMeshSurface;
+        var chart = all.Find(e => e is NativeChartSurface) as NativeChartSurface;
+        var grid = FindButton(all, "Robot grid: ON"); var labels = FindButton(all, "Robot labels: ON");
+        Check(robot != null && mesh != null && chart != null && grid != null && labels != null
+            && robot.GridVisible && robot.LabelsVisible
+            && AnyText(all, "Floor grid is a synthetic visual reference, not a work envelope"),
+            "robot floor grid and projected labels default on with explicit non-work-envelope provenance");
+        if (robot == null || mesh == null || chart == null || grid == null || labels == null) return;
+        robot.FakeResize(900, 340); var dc = new DrawingContext(); robot.FakeRender(dc);
+        Rect plot = PlotRecord(dc).Rect; bool floor = dc.Lines.Count == 25;
+        if (floor)
+            for (int i = -4; i <= 4; i++)
+            {
+                double t = i * .3; var horizontal = dc.Lines[(i + 4) * 2]; var vertical = dc.Lines[(i + 4) * 2 + 1];
+                floor &= RobotPointNear(horizontal.Start, RobotOracle(-1.2, t, 0, robot.View, plot))
+                    && RobotPointNear(horizontal.End, RobotOracle(1.2, t, 0, robot.View, plot))
+                    && RobotPointNear(vertical.Start, RobotOracle(t, -1.2, 0, robot.View, plot))
+                    && RobotPointNear(vertical.End, RobotOracle(t, 1.2, 0, robot.View, plot))
+                    && horizontal.Color.R == 0x2A && horizontal.Color.G == 0x3A && horizontal.Color.B == 0x49;
+            }
+        Check(floor && !dc.NonFinitePoint && dc.ClipDepth == 0,
+            "all 18 floor lines follow an independent z-zero orthographic oracle");
+        bool tags = dc.Lines.Count == 25 && dc.EllipseRecords.Count == 4;
+        if (tags) tags = TagAt(dc, "BASE X", dc.Lines[18].End) && TagAt(dc, "BASE Y", dc.Lines[19].End)
+            && TagAt(dc, "BASE Z", dc.Lines[20].End) && TagAt(dc, "TCP (sim)", dc.EllipseRecords[3].Center);
+        Check(tags, "each projected base label and simulated TCP label anchors to its own original scene point");
+        var oldGrid = dc.Lines.GetRange(0, 18); var view = robot.View; var meshView = mesh.View;
+        var chartView = chart.Viewport; robot.SetPose(NativeRobotPose.DemoB);
+        dc = new DrawingContext(); robot.FakeRender(dc); bool fixedFloor = dc.Lines.Count == 25;
+        if (fixedFloor) for (int i = 0; i < 18; i++) fixedFloor &= RobotPointNear(oldGrid[i].Start, dc.Lines[i].Start)
+            && RobotPointNear(oldGrid[i].End, dc.Lines[i].End);
+        Check(fixedFloor && TagAt(dc, "TCP (sim)", dc.EllipseRecords[3].Center) && SameMeshView(view, robot.View),
+            "floor stays in the base frame and TCP label follows the changed synthetic pose");
+        var scene = robot.Scene; var history = robot.HistoryCount;
+        robot.FakeDown(Down(plot.Left + 30, plot.Top + 30)); grid.FakeClick();
+        var before = robot.View; robot.FakeMove(Move(plot.Left + 100, plot.Top + 60, System.Windows.Input.MouseButtonState.Pressed));
+        dc = new DrawingContext(); robot.FakeRender(dc);
+        Check(!robot.GridVisible && grid.Content.ToString() == "Robot grid: OFF" && dc.Lines.Count == 7
+            && !robot.IsMouseCaptured && SameMeshView(before, robot.View) && ReferenceEquals(scene, robot.Scene)
+            && robot.HistoryCount == history && SameMeshView(meshView, mesh.View)
+            && chart.Viewport.XMin == chartView.XMin && chart.Viewport.YMax == chartView.YMax,
+            "grid toggle cancels a gesture but preserves pose, history, both cameras and 2D chart");
+        labels.FakeClick(); dc = new DrawingContext(); robot.FakeRender(dc);
+        Check(!robot.LabelsVisible && labels.Content.ToString() == "Robot labels: OFF" && dc.Lines.Count == 7
+            && !dc.Texts.Contains("BASE X") && !dc.Texts.Contains("BASE Y") && !dc.Texts.Contains("BASE Z")
+            && !dc.Texts.Contains("TCP (sim)") && dc.Texts.Contains("OFFLINE SCHEMATIC · NO DEPTH / OCCLUSION")
+            && ReferenceEquals(scene, robot.Scene), "labels toggle removes only projected tags, never the offline warning or pose");
+        grid.FakeClick(); labels.FakeClick(); dc = new DrawingContext(); robot.FakeRender(dc);
+        Check(robot.GridVisible && robot.LabelsVisible && dc.Lines.Count == 25 && TagAt(dc, "TCP (sim)", dc.EllipseRecords[3].Center),
+            "grid and labels independently restore without mutating the scene");
+        robot.FakeDown(Down(plot.Left + 30, plot.Top + 30));
+        robot.FakeMove(Move(plot.Left + 4030, plot.Top + 30, System.Windows.Input.MouseButtonState.Pressed));
+        robot.FakeUp(Up(plot.Left + 4030, plot.Top + 30));
+        dc = new DrawingContext(); robot.FakeRender(dc);
+        Check(!dc.Texts.Contains("BASE X") && !dc.Texts.Contains("BASE Y") && !dc.Texts.Contains("BASE Z")
+            && !dc.Texts.Contains("TCP (sim)") && dc.Texts.Contains("OFFLINE SCHEMATIC · NO DEPTH / OCCLUSION")
+            && !dc.NonFinitePoint && dc.ClipDepth == 0, "offscreen anchors suppress labels while preserving the warning and valid drawing");
+    }
+
 }

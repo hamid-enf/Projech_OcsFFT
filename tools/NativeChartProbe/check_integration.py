@@ -471,6 +471,14 @@ def check(overlay=None, bom_overlay=None):
          and 'NativeMeshView.TryZoom(_pressView' in robot_surface
          and 'if (!Valid(yaw) || !Valid(shoulder) || !Valid(elbow) || !Valid(wrist)) return false;' in robot_model,
          'robot gesture and pose controls must remain bounded offline display only')
+    want('Floor grid is a synthetic visual reference, not a work envelope.' in lab
+         and 'robotGrid.Click += delegate { robot.ToggleGrid(); };' in lab
+         and 'robotLabels.Click += delegate { robot.ToggleLabels(); };' in lab
+         and 'if (_showGrid)' in robot_surface and 'if (_showLabels)' in robot_surface
+         and 'for (int i = -4; i <= 4; i++)' in robot_surface
+         and 'DrawTag(dc, "TCP (sim)", Project(_scene.Tcp, plot), LabelBrush, dpi, plot);' in robot_surface
+         and 'if (!plot.Contains(anchor)) return;' in robot_surface,
+         'robot visual references must be optional, anchored and explicitly synthetic')
     analysis = read(BASE + 'src/OcsFFT.App/Views/ChartLabAnalysis.cs')
     want('hz[i] = OriginalFrequencyAt(start + i); double value = OriginalDbAt(start + i);' in analysis
          and 'dc.DrawEllipse(HistoryBrush, null, Project(HistoryAt(i), plot), 2.5, 2.5);' in robot_surface,

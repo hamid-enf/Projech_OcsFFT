@@ -15,6 +15,7 @@ namespace Enf.OcsFFT.Charting.Native
         private readonly List<NativeRobotPoint> _history = new List<NativeRobotPoint>();
         private long _historyDropped;
         private bool _showHistory, _rotateDrag, _pressed, _zoomDrag, _dragging;
+        private bool _showGrid = true, _showLabels = true;
         private Rect _pressPlot;
         private double _pressX, _pressY;
         private string _poseMessage = "";
@@ -25,6 +26,7 @@ namespace Enf.OcsFFT.Charting.Native
         private static readonly Brush HistoryBrush = BrushOf(0xF0, 0xB8, 0x65);
         private static readonly Brush LabelBrush = BrushOf(0xB6, 0xC4, 0xD4);
         private static readonly Pen Border = PenOf(0x54, 0x68, 0x7C, 1);
+        private static readonly Pen GridPen = PenOf(0x2A, 0x3A, 0x49, 1);
         private static readonly Pen Pedestal = PenOf(0x7A, 0x8B, 0x9A, 16);
         private static readonly Pen Upper = PenOf(0x57, 0xD5, 0xEC, 14);
         private static readonly Pen Forearm = PenOf(0x4F, 0xA7, 0xDC, 12);
@@ -38,6 +40,8 @@ namespace Enf.OcsFFT.Charting.Native
         public NativeMeshView View { get { return _view; } }
         public bool RotateOnLeftDrag { get { return _rotateDrag; } }
         public bool HistoryVisible { get { return _showHistory; } }
+        public bool GridVisible { get { return _showGrid; } }
+        public bool LabelsVisible { get { return _showLabels; } }
         public int HistoryCount { get { return _history.Count; } }
         public long HistoryDropped { get { return _historyDropped; } }
         public string PoseMessage { get { return _poseMessage; } }
@@ -77,6 +81,10 @@ namespace Enf.OcsFFT.Charting.Native
             SetPose(next); return true;
         }
         public void ToggleHistory() { CancelGesture(); _showHistory = !_showHistory; Publish(); }
+        /// <summary>Display-only reference, not a work envelope or floor measurement.</summary>
+        public void ToggleGrid() { CancelGesture(); _showGrid = !_showGrid; Publish(); }
+        /// <summary>Show projected base directions and the simulated TCP point.</summary>
+        public void ToggleLabels() { CancelGesture(); _showLabels = !_showLabels; Publish(); }
         public void ClearHistory() { CancelGesture(); _history.Clear(); _historyDropped = 0; Publish(); }
         public void ToggleDragMode() { CancelGesture(); _rotateDrag = !_rotateDrag; Publish(); }
         public bool ApplyPreset(NativeMeshPreset preset)
@@ -115,7 +123,21 @@ namespace Enf.OcsFFT.Charting.Native
             dc.DrawRectangle(Back, null, new Rect(0, 0, ActualWidth, ActualHeight));
             Rect plot = Plot(); if (plot.IsEmpty) return;
             dc.DrawRectangle(PlotBack, Border, plot);
+            double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
             dc.PushClip(new RectangleGeometry(plot));
+            // A fixed visual reference only: it is not a measured floor,
+            // collision geometry, reachable space or a work envelope.
+            if (_showGrid)
+            {
+                for (int i = -4; i <= 4; i++)
+                {
+                    double t = i * .3;
+                    dc.DrawLine(GridPen, Project(new NativeRobotPoint(-1.2, t, 0), plot),
+                        Project(new NativeRobotPoint(1.2, t, 0), plot));
+                    dc.DrawLine(GridPen, Project(new NativeRobotPoint(t, -1.2, 0), plot),
+                        Project(new NativeRobotPoint(t, 1.2, 0), plot));
+                }
+            }
             if (_showHistory)
                 for (int i = 0; i < _history.Count; i++)
                     dc.DrawEllipse(HistoryBrush, null, Project(HistoryAt(i), plot), 2.5, 2.5);
@@ -127,11 +149,23 @@ namespace Enf.OcsFFT.Charting.Native
                 dc.DrawLine(links[i], Project(_scene.PointAt(i), plot), Project(_scene.PointAt(i + 1), plot));
             for (int i = 1; i < _scene.PointCount; i++)
                 dc.DrawEllipse(Joint, JointBorder, Project(_scene.PointAt(i), plot), i == 4 ? 4 : 7, i == 4 ? 4 : 7);
+            if (_showLabels)
+            {
+                string[] names = { "BASE X", "BASE Y", "BASE Z" };
+                for (int i = 0; i < axes.Length; i++) DrawTag(dc, names[i], Project(axes[i], plot), Axes[i].Brush, dpi, plot);
+                DrawTag(dc, "TCP (sim)", Project(_scene.Tcp, plot), LabelBrush, dpi, plot);
+            }
             dc.Pop();
-            double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
             var text = new FormattedText("OFFLINE SCHEMATIC · NO DEPTH / OCCLUSION", CultureInfo.InvariantCulture,
                 FlowDirection.LeftToRight, Typeface, 10, LabelBrush, dpi);
             if (text.Width < plot.Width) dc.DrawText(text, new Point(plot.Left + 8, plot.Top + 6));
+        }
+        private static void DrawTag(DrawingContext dc, string value, Point anchor, Brush brush, double dpi, Rect plot)
+        {
+            if (!plot.Contains(anchor)) return;
+            var label = new FormattedText(value, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                Typeface, 10, brush, dpi);
+            dc.DrawText(label, new Point(anchor.X + 4, anchor.Y + 2));
         }
         private void StartGesture(MouseButtonEventArgs e, bool zoom)
         {
