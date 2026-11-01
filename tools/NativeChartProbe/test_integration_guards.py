@@ -14,6 +14,12 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (APP + 'Views/ChartLabAnalysis.cs', 'if (!NativeTrace.IsFinite(beta) || beta < 0.0 || beta > 30.0)', 'if (!NativeTrace.IsFinite(beta))', 'synthetic Kaiser FFT must honor the finite beta'),
+    (APP + 'Views/ChartLabAnalysis.cs', 'var settings = new WindowParams { KaiserBeta = beta };', 'var settings = new WindowParams { KaiserBeta = 8.6 };', 'synthetic Kaiser FFT must honor the finite beta'),
+    (APP + 'Views/ChartLabAnalysis.cs', 'WindowKind.Kaiser, 1, settings, InterpolationMethod.None, true, false, false', 'WindowKind.Hann, 1, settings, InterpolationMethod.None, true, false, false', 'synthetic Kaiser FFT must honor the finite beta'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'if (!TryHeatLevel(kaiserBeta.Text, out beta) || beta < 0.0 || beta > 30.0)', 'if (!TryHeatLevel(kaiserBeta.Text, out beta))', 'synthetic Kaiser FFT must honor the finite beta'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'LoadKaiserSpectrum(beta);', 'LoadCalculatedSpectrum(WindowKind.Hann);', 'synthetic Kaiser FFT must honor the finite beta'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'Kaiser β=', 'Kaiser=', 'synthetic Kaiser FFT must honor the finite beta'),
     (NATIVE + 'NativeProtocolGuides.cs', 'HasStartBoundary = bit.Start >= view.XMin, HasEndBoundary = bit.End <= view.XMax', 'HasStartBoundary = true, HasEndBoundary = true', 'selected bit highlight must distinguish true endpoints'),
     (NATIVE + 'NativeChartSurface.cs', 'if (p.HasStartBoundary) dc.DrawLine(ProtocolBitFocusPen', 'if (true) dc.DrawLine(ProtocolBitFocusPen', 'selected bit highlight must distinguish true endpoints'),
     (NATIVE + 'NativeChartSurface.cs', 'if (p.HasEndBoundary) dc.DrawLine(ProtocolBitFocusPen', 'if (true) dc.DrawLine(ProtocolBitFocusPen', 'selected bit highlight must distinguish true endpoints'),

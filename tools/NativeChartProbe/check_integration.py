@@ -539,6 +539,13 @@ def check(overlay=None, bom_overlay=None):
          and '_bitHighlight.Click += delegate { _chart.ToggleProtocolBitHighlight(); };' in lab
          and 'outside X view or too narrow to project' in lab,
          'selected bit highlight must distinguish true endpoints from clipping')
+    want('if (!NativeTrace.IsFinite(beta) || beta < 0.0 || beta > 30.0)' in analysis
+         and 'var settings = new WindowParams { KaiserBeta = beta };' in analysis
+         and 'WindowKind.Kaiser, 1, settings, InterpolationMethod.None, true, false, false' in analysis
+         and 'if (!TryHeatLevel(kaiserBeta.Text, out beta) || beta < 0.0 || beta > 30.0)' in lab
+         and 'LoadKaiserSpectrum(beta);' in lab and 'previous view unchanged' in lab
+         and 'Kaiser β=' in lab and 'symmetric N−1' in lab,
+         'synthetic Kaiser FFT must honor the finite beta, product analyzer and source label')
     editor = read(BASE + 'src/OcsFFT.Charting.Native/NativeEditor.cs')
     want('editorTest.Click += delegate { LoadEditor(); };' in lab and 'ChartLabSamples.EditorTable()' in lab
          and 'Synthetic table only; not acquisition or measurement.' in lab

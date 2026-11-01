@@ -129,6 +129,10 @@ namespace Enf.OcsFFT.App.Views
             var fftRect = Button("FFT Rect TEST");
             var fftHamming = Button("FFT Hamming TEST"); var fftBlackman = Button("FFT Blackman TEST");
             var fftFlatTop = Button("FFT FlatTop TEST");
+            var fftKaiser = Button("FFT Kaiser TEST");
+            var kaiserBeta = new TextBox { Text = "8.6", Width = 65, ToolTip = "Kaiser beta (0..30)", Margin = new Thickness(3, 2, 8, 2) };
+            var kaiserStatus = new TextBlock { Text = "β 0–30 · symmetric N−1", VerticalAlignment = VerticalAlignment.Center,
+                Foreground = Solid(0xB6, 0xC4, 0xD4), Margin = new Thickness(0, 0, 8, 0) };
             var protocol = Button("Protocol TEST");
             var uart = Button("UART ENC TEST");
             var i2c = Button("I2C ENC TEST");
@@ -158,6 +162,18 @@ namespace Enf.OcsFFT.App.Views
             fftHamming.Click += delegate { LoadCalculatedSpectrum(WindowKind.Hamming); };
             fftBlackman.Click += delegate { LoadCalculatedSpectrum(WindowKind.Blackman); };
             fftFlatTop.Click += delegate { LoadCalculatedSpectrum(WindowKind.FlatTop); };
+            fftKaiser.ToolTip = "Calculate the synthetic two-tone FFT using the product Kaiser window; beta must be finite and within 0–30.";
+            fftKaiser.Click += delegate
+            {
+                double beta;
+                if (!TryHeatLevel(kaiserBeta.Text, out beta) || beta < 0.0 || beta > 30.0)
+                {
+                    kaiserStatus.Text = "Invalid β: enter 0–30; previous view unchanged.";
+                    return;
+                }
+                LoadKaiserSpectrum(beta);
+                kaiserStatus.Text = "β " + beta.ToString("R", CultureInfo.InvariantCulture) + " · symmetric N−1";
+            };
             protocol.Click += delegate { LoadProtocol(); };
             uart.Click += delegate { LoadUartEncoder(false); };
             i2c.Click += delegate { LoadI2cEncoder(); };
@@ -188,6 +204,7 @@ namespace Enf.OcsFFT.App.Views
             datasets.Children.Add(fftHann);
             datasets.Children.Add(fftRect);
             datasets.Children.Add(fftHamming); datasets.Children.Add(fftBlackman); datasets.Children.Add(fftFlatTop);
+            datasets.Children.Add(fftKaiser); datasets.Children.Add(kaiserBeta); datasets.Children.Add(kaiserStatus);
             datasets.Children.Add(protocol);
             datasets.Children.Add(uart);
             datasets.Children.Add(i2c);
@@ -766,6 +783,18 @@ namespace Enf.OcsFFT.App.Views
             _sampleCount = trace.Count;
             SetLegend("● FFT", Solid(0x57, 0xD5, 0xEC), "", null,
                 "Computed by the product analyzer from a synthetic waveform. Not acquisition or calibrated measurement.");
+            ConfigureGroups(false, false);
+            _chart.SetSpectrum(trace, -120.0, 0.0);
+        }
+
+        private void LoadKaiserSpectrum(double beta)
+        {
+            NativeTrace trace = ChartLabAnalysis.CalculatedKaiserSpectrumFixture(beta);
+            _sampleName = "FFT CALC TEST: synthetic two-tone input · product analyzer · Kaiser β="
+                + beta.ToString("R", CultureInfo.InvariantCulture) + " · symmetric N−1 · 1024 samples at 48 kS/s · not board data";
+            _sampleCount = trace.Count;
+            SetLegend("● FFT", Solid(0x57, 0xD5, 0xEC), "", null,
+                "Product analyzer applied to a synthetic waveform. Not acquisition or calibrated measurement.");
             ConfigureGroups(false, false);
             _chart.SetSpectrum(trace, -120.0, 0.0);
         }

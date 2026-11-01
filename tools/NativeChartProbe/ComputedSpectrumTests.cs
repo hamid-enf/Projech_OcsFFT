@@ -85,4 +85,83 @@ internal static partial class Program
         Check(direct, "independent direct DFT matches non-negligible bins for five periodic windows");
         Check(directComplex, "independent complex DFT also preserves periodic-window coefficient signs");
     }
+
+    // Independent positive-term Bessel power series, not WindowFunctions.BesselI0.
+    private static double ReferenceI0(double x)
+    {
+        double sum = 1, term = 1, q = x * x * .25;
+        for (int k = 1; k <= 100; k++)
+        {
+            term *= q / (k * k); sum += term;
+            if (term < sum * 1e-16) break;
+        }
+        return sum;
+    }
+
+    private static void KaiserSpectrumTests()
+    {
+        NativeTrace rect = ChartLabAnalysis.CalculatedSpectrumFixture(WindowKind.Rect);
+        NativeTrace beta0 = ChartLabAnalysis.CalculatedKaiserSpectrumFixture(0.0);
+        bool same = beta0.Count == 513;
+        for (int k = 0; k < beta0.Count; k++) same &= beta0.XAt(k) == rect.XAt(k) && beta0.YAt(k) == rect.YAt(k);
+        Check(same, "Kaiser beta zero is exactly the rectangular synthetic FFT, including all bins");
+        var beta86 = ChartLabAnalysis.CalculatedKaiserSpectrumFixture(8.6);
+        var beta14 = ChartLabAnalysis.CalculatedKaiserSpectrumFixture(14);
+        var beta30 = ChartLabAnalysis.CalculatedKaiserSpectrumFixture(30);
+        Check(beta86.Count == 513 && beta14.Count == 513 && beta30.Count == 513
+            && beta86.XAt(512) == 24000 && beta14.XAt(512) == 24000
+            && Math.Abs(beta86.YAt(31) - beta14.YAt(31)) > .1 && Math.Abs(beta14.YAt(30) - beta0.YAt(30)) > 1,
+            "valid beta values produce distinct computed Kaiser lobes and retain physical frequency bins");
+        Check(Throws(delegate { ChartLabAnalysis.CalculatedKaiserSpectrumFixture(double.NaN); })
+            && Throws(delegate { ChartLabAnalysis.CalculatedKaiserSpectrumFixture(double.PositiveInfinity); })
+            && Throws(delegate { ChartLabAnalysis.CalculatedKaiserSpectrumFixture(double.NegativeInfinity); })
+            && Throws(delegate { ChartLabAnalysis.CalculatedKaiserSpectrumFixture(-.00001); })
+            && Throws(delegate { ChartLabAnalysis.CalculatedKaiserSpectrumFixture(30.00001); }),
+            "invalid or out-of-range Kaiser beta is refused instead of silently clamped");
+        double[] samples = ChartLabAnalysis.SpectrumFixture(); bool exactCopies = true, complex = true, dbValid = true;
+        double maxComplexError = 0, maxDbError = 0; int compared = 0;
+        foreach (double beta in new[] { 0.0, 8.6, 14.0 })
+        {
+            var options = new WindowParams { KaiserBeta = beta };
+            var result = SpectrumAnalyzer.Analyze(samples, 48000, WindowKind.Kaiser, 1,
+                options, InterpolationMethod.None, true, false, false);
+            NativeTrace snapshot = ChartLabAnalysis.CalculatedKaiserSpectrumFixture(beta);
+            for (int k = 0; k < snapshot.Count; k++)
+                exactCopies &= snapshot.XAt(k) == result.Frequencies[k] && snapshot.YAt(k) == result.Db[k];
+            int n = samples.Length; var weights = new double[n]; double sumW = 0, denom = ReferenceI0(beta);
+            for (int i = 0; i < n; i++)
+            {
+                double r = 2.0 * i / (n - 1.0) - 1.0;
+                weights[i] = ReferenceI0(beta * Math.Sqrt(Math.Max(0.0, 1.0 - r * r))) / denom;
+                sumW += weights[i];
+            }
+            for (int k = 0; k <= 124; k++)
+            {
+                double re = 0, im = 0;
+                for (int i = 0; i < n; i++)
+                {
+                    double phase = 2 * Math.PI * k * i / n;
+                    re += samples[i] * weights[i] * Math.Cos(phase);
+                    im -= samples[i] * weights[i] * Math.Sin(phase);
+                }
+                double error = Math.Max(Math.Abs(result.Re[k] - re), Math.Abs(result.Im[k] - im));
+                maxComplexError = Math.Max(maxComplexError, error);
+                if (error > .0001) complex = false;
+                double amplitude = Math.Sqrt(re * re + im * im) * (k == 0 ? 1 : 2) / sumW;
+                double db = amplitude > 0 ? Math.Max(-240, 20 * Math.Log10(amplitude)) : -240;
+                if (db > -70)
+                {
+                    double difference = Math.Abs(snapshot.YAt(k) - db); compared++;
+                    maxDbError = Math.Max(maxDbError, difference);
+                    if (difference > .002) dbValid = false;
+                }
+            }
+        }
+        Console.WriteLine("Kaiser series/DFT oracle: " + compared + " bins above -70 dB; max |Re/Im error| "
+            + maxComplexError.ToString("G6", System.Globalization.CultureInfo.InvariantCulture)
+            + "; max |dB error| " + maxDbError.ToString("G6", System.Globalization.CultureInfo.InvariantCulture));
+        Check(exactCopies, "Kaiser adapter copies every supplied product analyzer bin without resampling");
+        Check(complex, "independent I0-series direct complex DFT matches Kaiser product transform within 1e-4");
+        Check(dbValid && compared > 0, "independent Kaiser DFT agrees within 0.002 dB on bins above -70 dB");
+    }
 }

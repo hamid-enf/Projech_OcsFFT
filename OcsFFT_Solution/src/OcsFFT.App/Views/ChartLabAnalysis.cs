@@ -266,6 +266,20 @@ namespace Enf.OcsFFT.App.Views
             return StftMeshSnapshot(result, -110, 0);
         }
 
+        /// <summary>Parametric Kaiser fixture on the same synthetic input.
+        /// Unlike the product's general clamping UI, this Lab path refuses an
+        /// invalid beta so its label always matches the actual computation.
+        /// The product Kaiser window is symmetric over N-1, not periodic.</summary>
+        public static NativeTrace CalculatedKaiserSpectrumFixture(double beta)
+        {
+            if (!NativeTrace.IsFinite(beta) || beta < 0.0 || beta > 30.0)
+                throw new ArgumentOutOfRangeException("beta");
+            var settings = new WindowParams { KaiserBeta = beta };
+            SpectrumResult result = SpectrumAnalyzer.Analyze(SpectrumFixture(), SpectrumSampleRate,
+                WindowKind.Kaiser, 1, settings, InterpolationMethod.None, true, false, false);
+            return SpectrumSnapshot(result);
+        }
+
         public static NativeTrace CalculatedSpectrumFixture(WindowKind window)
         {
             if (window != WindowKind.Hann && window != WindowKind.Rect && window != WindowKind.Hamming

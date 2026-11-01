@@ -417,6 +417,7 @@ internal static partial class Program
         EditorBaselineUiTests();
         FrequencyUiTests();
         ComputedSpectrumUiTests();
+        KaiserSpectrumUiTests();
         ComputedStftUiTests();
         EncoderPreviewUiTests();
         DecoderComparisonUiTests();
