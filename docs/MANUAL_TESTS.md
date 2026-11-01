@@ -1,6 +1,6 @@
 # ENF OcsFFT — Manual Test Protocol
 
-> **دستور فعال:** کارت زیر فقط پنج راند bit، frame، marker، STFT و 3D مصنوعی Lab در `R282.391` تا `R282.395` را می‌سنجد. SciChart محفوظ است؛ برد یا تجهیزات اضافه لازم نیست. نتیجهٔ Windows این نسخه و کارت قبلی گزارش نشده و تست‌های معوق تکرار نمی‌شوند.
+> **دستور فعال:** کارت زیر فقط پنج راند frame، طیف، STFT و 3D مصنوعی Lab در `R282.396` تا `R282.400` را می‌سنجد. SciChart محفوظ است؛ برد یا تجهیزات اضافه لازم نیست. نتیجهٔ Windows این نسخه و کارت قبلی گزارش نشده و تست‌های معوق تکرار نمی‌شوند.
 
 **ENF directive (2026-09-20, standing):** every time a manual test is asked
 for, the request comes as a numbered card — exact steps, exact commands, the
@@ -15,7 +15,29 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — پنج راند bit، frame، marker، STFT و 3D مصنوعی (`R282.391` تا `R282.395`)
+## Current card — پنج راند frame، طیف، STFT و 3D مصنوعی (`R282.396` تا `R282.400`)
+
+۰. هر وقت فرصت داشتی برنامه را ببند، تغییرات همین شاخه را دریافت کن و در PowerShell از ریشهٔ پروژه اجرا کن:
+
+```powershell
+dotnet build OcsFFT_Solution\OcsFFT.sln -c Release
+```
+
+**انتظار:** `Build succeeded`. اگر خطا دیدی متن آن را بفرست و ادامه نده. سپس `OcsFFT_Solution\src\OcsFFT.App\bin\Release\net472\Enf.OcsFFT.App.exe` و **ENF Chart Lab** را باز و پنجره را بزرگ کن؛ **انتظار:** عنوان `R282.400`.
+
+۱. **Protocol TEST** و **Frame first** را بزن؛ **انتظار:** `Frame: 1/2` و `ENC G1 0x5` و قاب روشن فریم دیده شوند. **Frame highlight: ON** را خاموش و دوباره روشن کن؛ **انتظار:** فقط قاب برجسته حذف و برگردد و انتخاب و موج بمانند.
+
+۲. دوباره **Protocol TEST** و **Click: BIT** را بزن؛ **انتظار:** دکمه `Click: FRAME` شود. در ردیف بالایی حدود ۲۰٪ عرض نمودار از چپ کلیک کن؛ **انتظار:** همان `ENC G1 0x5` انتخاب و برجسته شود، مقیاس عوض نشود. با کشیدنِ چپ، نما حرکت کند نه اینکه انتخاب تازه‌ای ساخته شود.
+
+۳. **FFT Hann TEST** و سپس **Spectrum max known** را بزن؛ **انتظار:** `Spectrum bin #32 / 513`، `1500 Hz` و حلقهٔ همان bin دیده شوند. **Bin next** را بزن؛ **انتظار:** شماره `33` شود. اینها فقط binهای مصنوعی‌اند، نه پیک کالیبره یا اندازه‌گیری.
+
+۴. **STFT TEST ↓** و **STFT cells TEST** را بزن؛ این شبکهٔ نمایشی مصنوعی است، نه خروجی STFT واقعی. در نقشه حدود ۴۳٪ عرض از چپ و ۲۳٪ ارتفاع از پایین کلیک کن؛ **انتظار:** `Cell r7 c20 (page-local)` و قاب دور سلول دیده شود. **Cell T next** را بزن؛ **انتظار:** `c21`، `UNKNOWN GAP` و `0 finite · 32 UNKNOWN` در برش فرکانسی. دوباره بزن؛ **انتظار:** `c22` هم UNKNOWN بماند، نه صفر یا پرش به خانهٔ بعد.
+
+۵. **3D TEST ↓**، **3D heights TEST**، **3D top** و **3D points: OFF** را بزن؛ **انتظار:** نقطه‌ها روشن و متن دکمه `ON` شود. روی یک نقطهٔ واضح کلیک کن؛ **انتظار:** یا `Selected r… c…` و حلقهٔ انتخاب، یا پیام `ambiguous` برای نقاط نزدیک دیده شود؛ در حالت مبهم با کشیدن راست به‌سمت راست زوم کن و دوباره کلیک کن. انتخاب 3D اندازه‌گیری عمق نیست.
+
+فقط شمارهٔ مرحله و `OK` یا آنچه متفاوت بود را بگو. برد، تجهیزات خارجی و تکرار تست‌های معوق لازم نیستند؛ همهٔ ورودی‌های این کارت مصنوعی‌اند.
+
+## Previous card — پنج راند bit، frame، marker، STFT و 3D مصنوعی (`R282.391` تا `R282.395`؛ تاریخی، نتیجه گزارش نشده)
 
 ۰. برنامه را ببند، تغییرات همین شاخه را دریافت کن و در PowerShell از ریشهٔ پروژه اجرا کن:
 

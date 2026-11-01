@@ -1,4 +1,4 @@
-# Chart Lab — ماتریس قابلیت‌ها، gesture و نمایش، `R282.395`
+# Chart Lab — ماتریس قابلیت‌ها، gesture و نمایش، `R282.400`
 
 ## جایگاه و منبع
 
@@ -6,7 +6,17 @@
 
 منابع خوانده‌شده: `OcsFFT.App/Views/{OscilloscopeWindow,SignalLabWindow,ArbWaveEditorWindow,DigitalScopeWindow,PatternOutWindow,LogicAnalyzerWindow}.xaml{,.cs}`، کنترل‌های `OcsFFT.Charting/Views/{SimpleLineChart,DigitalLaneChart,ZoomToolbar}.xaml{,.cs}` و `OcsFFT.Charting.Native`. `DigitalScopeWindow` همان پنجرهٔ Digital Output با پیش‌نمایش PWM است؛ `PatternOutWindow` خروجی جدول/الگو را نیز پوشش می‌دهد. شمارهٔ خطوط ممکن است در آینده تغییر کند؛ نام کلاس، کنترل و handler معیار جست‌وجو است.
 
-## به‌روزرسانی `R282.391` تا `R282.395` — وضعیت فعلی
+## به‌روزرسانی `R282.396` تا `R282.400` — وضعیت فعلی
+
+| حوزه | اکنون در Lab مصنوعی | مرز و باقی‌مانده |
+|---|---|---|
+| 2D/protocol | قاب و click اختیاری فریم معلوم، فیلتر lane/source، رد gap/seam و هم‌پوشانی مبهم؛ cap فقط روی endpoint صریح. | هیچ frame/bit یا پیوستگی از span حدس نمی‌شود؛ شکست projection ممکن است offscreen یا دقت ناکافی باشد. ورودی و ownership واقعی بازند. |
+| FFT/STFT | بیشینهٔ finite در X و پیمایش bin اصلی حتی unknown؛ پیمایش سلول مجاور و قاب انتخاب با لبه‌های واقعی و حفظ برش فرکانسی. | بیشینهٔ معلوم نه global/calibrated peak است نه لزوماً بیشینهٔ نمای جدید پس از pan؛ Y در جست‌وجو دخیل نیست. cell صفحه‌محلی است و unknown حذف یا دور زده نمی‌شود؛ live/calibration بازند. |
+| 3D مستقل | با نقطه‌ها روشن، hit صفحه‌ای روی رأس finite با رد نزدیکی مبهم و inset محور؛ حلقه با camera حرکت می‌کند. | شعاع ۱۲ DIP، اختلاف دو نامزد داخل شعاع تا ۱ DIP مبهم؛ نه depth/robot frame/measurement. Windows/DPI و عملکرد واقعی بازند. |
+
+جزئیات و آزمون‌ها [`CHART_LAB_SPECTRUM_PROTOCOL_3D_2026-10-31.md`](CHART_LAB_SPECTRUM_PROTOCOL_3D_2026-10-31.md)، کارت واحد [`MANUAL_TESTS.md`](MANUAL_TESTS.md). SciChart و acquisition محفوظ‌اند.
+
+## به‌روزرسانی `R282.391` تا `R282.395` — تاریخی
 
 | حوزه | اکنون در Lab مصنوعی | مرز و باقی‌مانده |
 |---|---|---|

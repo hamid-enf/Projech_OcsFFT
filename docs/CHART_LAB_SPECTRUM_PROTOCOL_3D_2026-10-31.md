@@ -1,6 +1,22 @@
 # Chart Lab — مقایسهٔ طیف، STFT، پروتکل و 3D
 
-## پنج راند `R282.391` تا `R282.395` — وضعیت فعلی
+## پنج راند `R282.396` تا `R282.400` — وضعیت فعلی
+
+ورودی‌ها مصنوعی و چارت موازی است؛ SciChart و acquisition محفوظ‌اند. پاسخ «ادامه» نتیجهٔ کارت `.395`، Windows یا برد نیست.
+
+| راند | قابلیت و قرارداد | pure / fake-WPF / guard / جهش همان راند |
+|---|---|---|
+| `.396` | `Frame highlight` قاب اختیاری frame معلوم، فیلتر source/lane؛ cap عمودی فقط endpoint واقعی است، نه برش viewport. projection نامعتبر پنهان می‌شود؛ oracle ‏۵۰۰۰ تقاطع. | **507/0 · 789/0 · 414/414 · 9/9** |
+| `.397` | `Click: FRAME` اختیاری و مستقل از انتخاب bit، hit نیمه‌باز و رد gap/seam/overlap؛ drag و cursor اولویت دارند، rebind و فیلتر غیرفعال‌کننده disarm می‌کنند؛ oracle ‏۳۷۵۰ query. | **512/0 · 799/0 · 419/419 · 10/10** |
+| `.398` | `Spectrum max known` بزرگ‌ترین bin متناهی اصلی در X را انتخاب می‌کند، Y clipping نادیده و tie زودتر است؛ prev/next یک bin حتی UNKNOWN، بدون تغییر viewport یا interpolation؛ پیام پس از pan ادعای بیشینهٔ فعلی نمی‌کند. FFT Hann مصنوعی bin 32 در 1500 Hz؛ oracle ‏۱۵۰۰ بازه. متن خطای projection frame نیز «offscreen or too narrow» است. | **517/0 · 813/0 · 425/425 · 12/12** |
+| `.399` | `Cell T/F` یک سلول مجاور در صفحهٔ جاری را بی‌پرش از NaN انتخاب می‌کند و slice ستون به‌روز می‌شود؛ قاب فقط لبه‌های واقعی زمان/فرکانس، نه cap برش viewport؛ oracle ‏۳۰۰۰ تقاطع. | **521/0 · 824/0 · 431/431 · 11/11** |
+| `.400` | با نقاط 3D روشن، نزدیک‌ترین رأس finite در ۱۲ DIP انتخاب می‌شود؛ اختلاف فاصلهٔ نزدیک‌ترین و دوم داخل شعاع تا ۱ DIP مبهم است. inset محور قابل کلیک از پشت نیست؛ با چرخش identity اصلی حفظ و با snapshot تازه پاک می‌شود. فقط screen-space، نه depth/measurement؛ oracle ‏۱۵۰۰ hit. | **526/0 · 834/0 · 436/436 · 10/10** |
+
+snapshot پیش از اسناد `6cc148f`، integration و WPF metadata ثالث PASS، جهش جدید **52/52**، regressionهای انتخابی **119/119**، mirror عضو **30/30**، R162a **54/54**، R282w **7/7**، چهار target غیر-WPF type-check و static **533/533**. ‏**891** anchor فقط preflight یکتایی شدند، نه اجرای همهٔ جهش‌ها. fingerprint و بازسازی در [`AGENT_BUILD_AND_TEST_PLAYBOOK_2026-10-30.md`](AGENT_BUILD_AND_TEST_PLAYBOOK_2026-10-30.md). هیچ‌یک اجرای Windows/WPF واقعی، دادهٔ برد، measurement یا benchmark نیست.
+
+کارت واحد [`MANUAL_TESTS.md`](MANUAL_TESTS.md). Windows/WPF/DPI واقعی، ورودی و ownership/provenance و پیوستگی، گزینه‌های 2D و FFT/STFT، Editor/Scope/measurement/MSO و benchmark بازند. projection 3D frame کالیبره یا بازوی ربات نیست؛ telemetry/mirror اثبات ثبت بی‌نقص نیست.
+
+## پنج راند `R282.391` تا `R282.395` — تاریخی
 
 ورودی‌ها مصنوعی و چارت موازی است؛ SciChart و acquisition محفوظ‌اند. پاسخ «ادامه» نتیجهٔ کارت `.390`، Windows یا برد نیست.
 
