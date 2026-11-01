@@ -17,6 +17,7 @@ namespace Enf.OcsFFT.Charting.Native
         public int NegativeInfinityCount { get; private set; }
         public int PositiveInfinityCount { get; private set; }
         public int UnknownCount { get; private set; }
+        public int FiniteCount { get { return Count - NegativeInfinityCount - PositiveInfinityCount - UnknownCount; } }
 
         public NativeFilterResponse(double[] frequencyHz, double[] magnitudeDb)
         {
@@ -34,6 +35,25 @@ namespace Enf.OcsFFT.Charting.Native
                     case NativeResponseValueKind.Unknown: UnknownCount++; break;
                 }
             }
+        }
+
+        /// <summary>Fit around finite supplied values only, with a 5% or 1 dB
+        /// margin, bounded by the native coordinate limit. No finite values
+        /// means no inferred range; no missing or infinite value is replaced.</summary>
+        public bool TryGetPaddedFiniteDbRange(out double minDb, out double maxDb)
+        {
+            minDb = double.PositiveInfinity; maxDb = double.NegativeInfinity;
+            for (int i = 0; i < _trace.Count; i++)
+            {
+                double value = _trace.YAt(i);
+                if (!NativeTrace.IsFinite(value)) continue;
+                minDb = Math.Min(minDb, value); maxDb = Math.Max(maxDb, value);
+            }
+            if (FiniteCount == 0) { minDb = maxDb = double.NaN; return false; }
+            double margin = Math.Max(1.0, (maxDb - minDb) * .05);
+            minDb = Math.Max(-NativeTrace.CoordinateLimit, minDb - margin);
+            maxDb = Math.Min(NativeTrace.CoordinateLimit, maxDb + margin);
+            return true;
         }
 
         public NativeResponseValueKind KindAt(int index)

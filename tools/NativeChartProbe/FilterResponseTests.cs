@@ -26,6 +26,34 @@ internal static partial class Program
             && Throws(delegate { new NativeFilterResponse(new[] { 0.0, 1.0 }, new[] { 1.0e10, 1.0 }); })
             && Throws(delegate { new NativeFilterResponse(null, db); }),
             "response rejects negative, unsorted, unsafe and missing inputs");
+        double low, high;
+        Check(response.FiniteCount == 2 && response.TryGetPaddedFiniteDbRange(out low, out high)
+            && low == -4 && high == 3, "auto response range uses finite extrema and a one dB margin only");
+        var noFinite = new NativeFilterResponse(new[] { 0.0, 1.0, 2.0 },
+            new[] { double.NaN, double.NegativeInfinity, double.PositiveInfinity });
+        Check(noFinite.FiniteCount == 0 && !noFinite.TryGetPaddedFiniteDbRange(out low, out high)
+            && double.IsNaN(low) && double.IsNaN(high), "all-special response cannot invent finite extrema");
+        var constant = new NativeFilterResponse(new[] { 0.0, 1.0 }, new[] { 12.0, 12.0 });
+        Check(constant.TryGetPaddedFiniteDbRange(out low, out high) && low == 11 && high == 13,
+            "flat response gains a finite one dB margin on both sides");
+        var extreme = new NativeFilterResponse(new[] { 0.0, 1.0 },
+            new[] { -NativeTrace.CoordinateLimit, NativeTrace.CoordinateLimit });
+        Check(extreme.TryGetPaddedFiniteDbRange(out low, out high) && low == -NativeTrace.CoordinateLimit
+            && high == NativeTrace.CoordinateLimit && NativeViewport.TryCreate(0, 1, low, high, out _),
+            "range padding is bounded even at the extreme valid input coordinates");
+        var random = new Random(412); bool ranges = true;
+        for (int trial = 0; trial < 5000; trial++)
+        {
+            double a = (random.NextDouble() - .5) * 1.9e9, b = (random.NextDouble() - .5) * 1.9e9;
+            var sample = new NativeFilterResponse(new[] { 0.0, 1.0, 2.0, 3.0 },
+                new[] { a, double.NaN, b, double.NegativeInfinity });
+            double expectedMargin = Math.Max(1.0, Math.Abs(a - b) * .05);
+            ranges &= sample.TryGetPaddedFiniteDbRange(out low, out high)
+                && low == Math.Max(-NativeTrace.CoordinateLimit, Math.Min(a, b) - expectedMargin)
+                && high == Math.Min(NativeTrace.CoordinateLimit, Math.Max(a, b) + expectedMargin)
+                && low <= Math.Min(a, b) && high >= Math.Max(a, b);
+        }
+        Check(ranges, "5000 auto ranges match an independent finite-extrema and bounded-margin oracle");
         var fixture = ChartLabAnalysis.FilterResponseFixture();
         bool identical = fixture.Count == 257 && fixture.Trace.XAt(0) == 0 && fixture.Trace.XAt(256) == 24000
             && double.IsNegativeInfinity(fixture.Trace.YAt(0)) && fixture.NegativeInfinityCount == 1

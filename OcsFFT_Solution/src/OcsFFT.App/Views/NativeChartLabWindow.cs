@@ -1041,7 +1041,11 @@ namespace Enf.OcsFFT.App.Views
                 + " · unknown " + response.UnknownCount.ToString(CultureInfo.InvariantCulture)
                 + ". Synthetic only; not a product Designer view or measurement.");
             ConfigureGroups(false, false);
-            _chart.SetFilterResponse(response, -120.0, 8.0);
+            double dbMin, dbMax;
+            // The fixture has finite values. The explicit fallback is an empty
+            // display range, not a replacement for any original dB sample.
+            if (!response.TryGetPaddedFiniteDbRange(out dbMin, out dbMax)) { dbMin = -120; dbMax = 8; }
+            _chart.SetFilterResponse(response, dbMin, dbMax);
         }
 
         private void LoadSpectrum()

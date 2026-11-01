@@ -17,6 +17,11 @@ internal static partial class Program
         Check(chart != null && filter != null, "synthetic filter response choice is reachable");
         if (chart == null || filter == null) return;
         chart.FakeResize(900, 480); filter.FakeClick(); var dc = Render(chart); var plot = PlotRecord(dc).Rect;
+        double expectedMin, expectedMax;
+        var autoFixture = ChartLabAnalysis.FilterResponseFixture();
+        Check(autoFixture.TryGetPaddedFiniteDbRange(out expectedMin, out expectedMax)
+            && Near(chart.Viewport.YMin, expectedMin) && Near(chart.Viewport.YMax, expectedMax)
+            && chart.Viewport.YMin > -120, "synthetic response uses finite-value automatic range instead of a fake floor");
         Check(chart.IsFilterResponse && chart.IsSpectrum && dc.Texts.Contains("Magnitude (dB)")
             && dc.Texts.Contains("24 kHz") && !dc.NonFinitePoint,
             "response renders labelled Hz and dB axes without nonfinite WPF coordinates");
