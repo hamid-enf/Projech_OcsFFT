@@ -30,6 +30,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly TextBlock _pointerState;
         private readonly TextBlock _cursorState;
         private readonly TextBlock _protocolBitState;
+        private readonly TextBlock _spectrumBinState;
         private readonly TextBlock _persistenceCellState;
         private readonly TextBlock _editorSampleState, _editorCompareState;
         private readonly Button _timeCursors;
@@ -42,7 +43,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly Button _axisSide;
         private readonly Button _gutterLabel;
         private readonly Button _analogMode;
-        private readonly Button _spectrumBars;
+        private readonly Button _spectrumBars, _spectrumMax, _spectrumPrev, _spectrumNext;
         private readonly Button _protocolFilter;
         private readonly Button _protocolBands, _protocolBits, _protocolMarkers, _protocolBitGrid, _protocolBitBadges;
         private readonly Button _cycleFirst, _cyclePrev, _cycleNext;
@@ -254,6 +255,13 @@ namespace Enf.OcsFFT.App.Views
             _spectrumBars.ToolTip = "Display the largest supplied bin per bucket; conservative gap masks may hide valid bins. No peak hold or FFT.";
             _spectrumBars.Click += delegate { _chart.ToggleSpectrumBars(); };
             navigation.Children.Add(_spectrumBars);
+            _spectrumMax = Button("Spectrum max known"); _spectrumPrev = Button("Bin prev"); _spectrumNext = Button("Bin next");
+            _spectrumMax.ToolTip = "Select the largest finite original bin in the current X view; Y clipping is ignored and unknown bins may be larger. Not a global or calibrated peak.";
+            _spectrumPrev.ToolTip = _spectrumNext.ToolTip = "Move by one original source bin, including UNKNOWN values, without wrapping or changing view.";
+            _spectrumMax.Click += delegate { _chart.SelectSpectrumMaximum(); };
+            _spectrumPrev.Click += delegate { _chart.MoveSpectrumBin(-1); };
+            _spectrumNext.Click += delegate { _chart.MoveSpectrumBin(1); };
+            navigation.Children.Add(_spectrumMax); navigation.Children.Add(_spectrumPrev); navigation.Children.Add(_spectrumNext);
             _protocolFilter = Button("Protocol: unavailable");
             _protocolFilter.ToolTip = "Cycle explicit synthetic guides: ALL, encoder, decoder, OFF. Gap-crossing guides are suppressed.";
             _protocolFilter.Click += delegate { _chart.CycleProtocolGuides(); };
@@ -475,6 +483,8 @@ namespace Enf.OcsFFT.App.Views
                 Margin = new Thickness(0, 3, 0, 0) };
             _cursorState = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Solid(0xD5, 0xC9, 0x9B),
                 Margin = new Thickness(0, 3, 0, 0) };
+            _spectrumBinState = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Solid(0xF0, 0xD6, 0x83),
+                Margin = new Thickness(0, 3, 0, 0), Visibility = Visibility.Collapsed };
             _protocolBitState = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Solid(0xF0, 0xD6, 0x83),
                 Margin = new Thickness(0, 3, 0, 0), Visibility = Visibility.Collapsed };
             _persistenceCellState = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Solid(0xF0, 0xD6, 0x83),
@@ -486,6 +496,7 @@ namespace Enf.OcsFFT.App.Views
             footer.Children.Add(_state);
             footer.Children.Add(_pointerState);
             footer.Children.Add(_cursorState);
+            footer.Children.Add(_spectrumBinState);
             footer.Children.Add(_protocolBitState);
             footer.Children.Add(_persistenceCellState);
             footer.Children.Add(_editorSampleState);
@@ -1161,6 +1172,8 @@ namespace Enf.OcsFFT.App.Views
             _analogMode.IsEnabled = _chart.Layout == NativeChartLayout.AnalogOverlay && !_chart.IsXyDensity && !_chart.IsPersistence && !_chart.SpectrumBarsEnabled;
             _spectrumBars.IsEnabled = _chart.IsSpectrum;
             _spectrumBars.Content = "Spectrum bars: " + (_chart.SpectrumBarsEnabled ? "ON" : "OFF");
+            _spectrumMax.IsEnabled = _chart.CanSelectSpectrumBin;
+            _spectrumPrev.IsEnabled = _chart.CanMoveSpectrumBin(-1); _spectrumNext.IsEnabled = _chart.CanMoveSpectrumBin(1);
             _protocolFilter.IsEnabled = _chart.ProtocolGuideCount > 0;
             _protocolFilter.Content = "Protocol: " + (_chart.ProtocolGuideCount == 0 ? "unavailable"
                 : (_chart.ProtocolMask == 3 ? "ALL" : (_chart.ProtocolMask == 1 ? "ENC" : (_chart.ProtocolMask == 2 ? "DEC" : "OFF"))));
@@ -1194,7 +1207,7 @@ namespace Enf.OcsFFT.App.Views
             NativeProtocolGuide frameFocus = _chart.ProtocolFrameFocus;
             NativeProtocolFrameProjection frameProjection;
             string frameVisibility = frameFocus == null ? "" : !NativeProtocolFrameProjection.TryCreate(frameFocus, _chart.Viewport, out frameProjection)
-                ? " · offscreen" : frameProjection.HasStartBoundary && frameProjection.HasEndBoundary ? " · fully visible" : " · clipped";
+                ? " · offscreen or too narrow to project" : frameProjection.HasStartBoundary && frameProjection.HasEndBoundary ? " · fully visible" : " · clipped";
             _frameState.Text = frameCount == 0 ? "Frame: no visible known spans" : "Frame: "
                 + (framePosition < 0 ? "—" : (framePosition + 1).ToString(CultureInfo.InvariantCulture))
                 + "/" + frameCount.ToString(CultureInfo.InvariantCulture)
@@ -1331,8 +1344,32 @@ namespace Enf.OcsFFT.App.Views
             UpdatePointerText();
             UpdateCursorText();
             UpdateProtocolBitText();
+            UpdateSpectrumBinText();
             UpdatePersistenceCellText();
             UpdateEditorSampleText();
+        }
+
+        private void UpdateSpectrumBinText()
+        {
+            _spectrumBinState.Visibility = _chart.IsSpectrum ? Visibility.Visible : Visibility.Collapsed;
+            if (!_chart.IsSpectrum) return;
+            int index; double frequency, level;
+            if (!_chart.TryGetSpectrumBin(out index, out frequency, out level))
+            {
+                _spectrumBinState.Text = !_chart.CanSelectSpectrumBin ? "Spectrum bin: source hidden."
+                    : (_chart.SpectrumBinMessage.Length == 0 ? "Spectrum bin: select max known in the X view."
+                        : _chart.SpectrumBinMessage);
+                return;
+            }
+            NativeViewport view = _chart.Viewport;
+            bool visible = NativeTrace.IsFinite(level) && frequency >= view.XMin && frequency <= view.XMax
+                && level >= view.YMin && level <= view.YMax;
+            _spectrumBinState.Text = "Spectrum bin #" + index.ToString(CultureInfo.InvariantCulture) + " / "
+                + _chart.SpectrumBinCount.ToString(CultureInfo.InvariantCulture) + " · "
+                + frequency.ToString("G17", CultureInfo.InvariantCulture) + " Hz · "
+                + (NativeTrace.IsFinite(level) ? level.ToString("G6", CultureInfo.InvariantCulture) + " dB" : "UNKNOWN GAP")
+                + (visible ? " · marker visible" : " · no marker in view")
+                + " · original bin only; may no longer be the X-view maximum; unknown bins may be higher. Not a global or calibrated peak.";
         }
 
         private void UpdateProtocolBitText()

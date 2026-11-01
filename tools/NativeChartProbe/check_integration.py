@@ -134,6 +134,17 @@ def check(overlay=None, bom_overlay=None):
          'computed FFT must use actual synthetic analysis, preserve frequency bins and mask invalid data')
     want(not re.search(r'\b(BoardSession|ScopeTapHub|EnfDevice|CaptureFile|DllImport)\b', analysis),
          'computed fixtures must remain disconnected from hardware/acquisition')
+    spectrum_model = read(BASE + 'src/OcsFFT.Charting.Native/NativeSpectrumBars.cs')
+    spectrum_surface = read(BASE + 'src/OcsFFT.Charting.Native/NativeChartSurface.cs')
+    want('public static class NativeSpectrumInspector' in spectrum_model
+         and 'if (!NativeTrace.IsFinite(level)) continue;' in spectrum_model
+         and 'level > best' in spectrum_model
+         and '_spectrumBinIndex += direction;' in spectrum_surface
+         and 'No finite source bins in the last searched X view; missing values remain unknown. Re-run after navigation.' in spectrum_surface
+         and 'DrawSelectedSpectrumBin(dc, plot);' in spectrum_surface
+         and '_spectrumMax.Click += delegate { _chart.SelectSpectrumMaximum(); };' in lab
+         and 'unknown bins may be higher. Not a global or calibrated peak.' in lab,
+         'spectrum bin inspection must retain explicit finite bins and disclose unknowns')
     want('_spectrumBars.Click += delegate { _chart.ToggleSpectrumBars(); };' in lab
          and 'conservatively masked gap buckets (display only; no peak hold)' in lab,
          'spectrum bars must be display-only and disclose masked gaps')
@@ -342,7 +353,7 @@ def check(overlay=None, bom_overlay=None):
          'heat display options must stay bounded, synchronized and gap-aware')
     want('toStft.Click += delegate { stftSection.BringIntoView(); };' in lab
          and 'heatmap.SetData(ChartLabSamples.HeatmapDemo());' in lab
-         and 'not an STFT, live input, or measurement' in lab and 'UNKNOWN GAP' in lab,
+         and 'not an STFT, live input, or measurement' in lab and 'double.IsNaN(level) ? "UNKNOWN GAP"' in lab,
          'heatmap demo must remain explicit, synthetic and gap-aware')
     slice_code = read(BASE + 'src/OcsFFT.Charting.Native/NativeHeatmapSliceSurface.cs')
     want('slice.SetColumn(new NativeHeatmapColumn(heatmap.Data, col));' in lab

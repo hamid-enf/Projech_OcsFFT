@@ -14,6 +14,12 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (NATIVE + 'NativeChartSurface.cs', 'No finite source bins in the last searched X view; missing values remain unknown. Re-run after navigation.', 'No finite source bins in current X view.', 'spectrum bin inspection must retain explicit'),
+    (NATIVE + 'NativeSpectrumBars.cs', 'if (!NativeTrace.IsFinite(level)) continue;', '', 'spectrum bin inspection must retain explicit'),
+    (NATIVE + 'NativeSpectrumBars.cs', 'level > best', 'level < best', 'spectrum bin inspection must retain explicit'),
+    (NATIVE + 'NativeChartSurface.cs', '_spectrumBinIndex += direction;', '_spectrumBinIndex += direction * 2;', 'spectrum bin inspection must retain explicit'),
+    (NATIVE + 'NativeChartSurface.cs', 'DrawSelectedSpectrumBin(dc, plot);', '', 'spectrum bin inspection must retain explicit'),
+    (APP + 'Views/NativeChartLabWindow.cs', '_spectrumMax.Click += delegate { _chart.SelectSpectrumMaximum(); };', '', 'spectrum bin inspection must retain explicit'),
     (NATIVE + 'NativeProtocolGuides.cs', 'if (!Covered(signal, hitTime, hitTime, true)) return NativeProtocolHit.None;', 'if (false) return NativeProtocolHit.None;', 'frame inspection must use supplied known'),
     (NATIVE + 'NativeProtocolGuides.cs', 'candidate.Lane != lane || candidate.Shape != NativeProtocolShape.Frame || !_known[i]', 'candidate.Lane != lane || candidate.Shape != NativeProtocolShape.Frame', 'frame inspection must use supplied known'),
     (NATIVE + 'NativeProtocolGuides.cs', 'hitTime < candidate.Start || hitTime >= candidate.End', 'hitTime < candidate.Start || hitTime > candidate.End', 'frame inspection must use supplied known'),
@@ -269,8 +275,8 @@ CASES = [
      '', 'heatmap demo must remain explicit'),
     (APP + 'Views/NativeChartLabWindow.cs', 'not an STFT, live input, or measurement',
      'STFT measurement from input', 'heatmap demo must remain explicit'),
-    (APP + 'Views/NativeChartLabWindow.cs', 'UNKNOWN GAP',
-     'silent zero', 'heatmap demo must remain explicit'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'double.IsNaN(level) ? "UNKNOWN GAP"',
+     'double.IsNaN(level) ? "silent zero"', 'heatmap demo must remain explicit'),
     (APP + 'Views/NativeChartLabWindow.cs', 'slice.SetColumn(new NativeHeatmapColumn(heatmap.Data, col));', '', 'heatmap slice must preserve explicit edges'),
     (APP + 'Views/NativeChartLabWindow.cs', 'no FFT/STFT or interpolation', 'FFT from live input', 'heatmap slice must preserve explicit edges'),
     (APP + 'Views/NativeChartLabWindow.cs', 'Rose is unknown', 'Rose is zero', 'heatmap slice must preserve explicit edges'),

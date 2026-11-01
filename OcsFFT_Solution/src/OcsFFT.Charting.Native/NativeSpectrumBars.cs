@@ -3,6 +3,29 @@ using System;
 
 namespace Enf.OcsFFT.Charting.Native
 {
+    /// <summary>Find the greatest finite supplied bin in an X range. Ties
+    /// retain the earlier original bin. Unknown values and seams are never
+    /// synthesized; this is not an interpolated, global or calibrated peak.</summary>
+    public static class NativeSpectrumInspector
+    {
+        public static bool TryMaxKnown(NativeTrace trace, double xMin, double xMax, out int index)
+        {
+            index = -1;
+            if (trace == null || trace.Mode != NativeTraceMode.Analog || trace.XAt(0) < 0
+                || !NativeTrace.IsFinite(xMin) || !NativeTrace.IsFinite(xMax) || xMax <= xMin) return false;
+            double best = double.NegativeInfinity;
+            for (int i = 0; i < trace.Count; i++)
+            {
+                double hz = trace.XAt(i), level = trace.YAt(i);
+                if (hz < xMin) continue;
+                if (hz > xMax) break;
+                if (!NativeTrace.IsFinite(level)) continue;
+                if (index < 0 || level > best) { index = i; best = level; }
+            }
+            return index >= 0;
+        }
+    }
+
     public struct NativeSpectrumBar
     {
         public bool HasValue, Gap;

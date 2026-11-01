@@ -65,6 +65,8 @@ namespace Enf.OcsFFT.Charting.Native
         private bool _protocolBitHighlight = true;
         private bool _protocolMarkerHighlight = true, _protocolFrameHighlight = true;
         private NativeSpectrumBars _spectrumBars;
+        private int _spectrumBinIndex = -1;
+        private string _spectrumBinMessage = "";
         private double _spectrumBarsMin, _spectrumBarsMax;
         private NativeAxisTicks _cachedYTicks;
         private double _cachedTimeMin, _cachedTimeMax, _cachedYMin, _cachedYMax;
@@ -145,6 +147,7 @@ namespace Enf.OcsFFT.Charting.Native
         private static readonly Pen ProtocolBitFocusPen = PenOf(0xFD, 0xF0, 0x95, 2.0);
         private static readonly Pen ProtocolMarkerFocusPen = PenOf(0xFE, 0x9A, 0x60, 2.0);
         private static readonly Pen ProtocolFrameFocusPen = PenOf(0x9A, 0xE5, 0xFF, 2.0);
+        private static readonly Pen SpectrumBinPen = PenOf(0xFF, 0xCE, 0x69, 2.0);
         private static readonly Brush ProtocolEncoderFill = BrushOf(0x1B, 0x43, 0x4C);
         private static readonly Brush ProtocolDecoderFill = BrushOf(0x42, 0x2D, 0x50);
         private static readonly Pen PointerPen = PenOf(0x99, 0xA9, 0xBB, 1.0);
@@ -285,6 +288,9 @@ namespace Enf.OcsFFT.Charting.Native
         public bool ProtocolBitHighlightEnabled { get { return _protocolBitHighlight; } }
         public string ProtocolBitMessage { get { return _protocolBitMessage; } }
         public bool SpectrumBarsEnabled { get { return IsSpectrum && _spectrumBarsEnabled; } }
+        public int SpectrumBinCount { get { return IsSpectrum ? _document.SeriesAt(0).Trace.Count : 0; } }
+        public bool CanSelectSpectrumBin { get { return IsSpectrum && (_visibleMask & 1) != 0; } }
+        public string SpectrumBinMessage { get { return _spectrumBinMessage; } }
         public int SpectrumBarCount
         {
             get
@@ -561,6 +567,7 @@ namespace Enf.OcsFFT.Charting.Native
         {
             CancelGesture();
             _spectrum = false; _spectrumBarsEnabled = false; _spectrumBars = null; _cachedYGutterDpi = double.NaN;
+            _spectrumBinIndex = -1; _spectrumBinMessage = "";
             _protocolFrameGuideIndex = -1; _protocolFrameInspect = false; _protocolFrameMessage = "";
             _protocolGuides = null; _protocolMask = 3; _protocolDetails = NativeProtocolDetails.All; _protocolBitGrid = _protocolBitBadges = true; _protocolCycleGuideIndex = -1; _protocolBitSnap = false; _protocolMarkerSnap = false;
             _protocolBitGuideIndex = -1; _protocolBitMessage = "";
@@ -831,6 +838,49 @@ namespace Enf.OcsFFT.Charting.Native
             _pointLayers = layers; _densePoints = dense; _analogMode = mode;
             InvalidateVisual(); NotifyViewportChanged();
         }
+        /// <summary>Select the largest finite source bin in the current X
+        /// range. It may lie outside the Y view and unknown bins may be larger.
+        /// No interpolation or global/calibrated peak is implied.</summary>
+        public bool SelectSpectrumMaximum()
+        {
+            if (!CanSelectSpectrumBin) return false;
+            int index; NativeTrace source = _document.SeriesAt(0).Trace;
+            CancelGesture();
+            if (!NativeSpectrumInspector.TryMaxKnown(source, _view.XMin, _view.XMax, out index))
+            {
+                _spectrumBinIndex = -1; _spectrumBinMessage = "No finite source bins in the last searched X view; missing values remain unknown. Re-run after navigation.";
+                InvalidateVisual(); NotifyViewportChanged(); return false;
+            }
+            _spectrumBinIndex = index; _spectrumBinMessage = "";
+            InvalidateVisual(); NotifyViewportChanged(); return true;
+        }
+
+        public bool CanMoveSpectrumBin(int direction)
+        {
+            if (direction != -1 && direction != 1) return false;
+            return CanSelectSpectrumBin && _spectrumBinIndex >= 0
+                && _spectrumBinIndex + direction >= 0 && _spectrumBinIndex + direction < SpectrumBinCount;
+        }
+
+        /// <summary>Move by one original bin, including unknown bins; never
+        /// wrap, interpolate, alter the source or change the viewport.</summary>
+        public bool MoveSpectrumBin(int direction)
+        {
+            if (!CanMoveSpectrumBin(direction)) return false;
+            CancelGesture(); _spectrumBinIndex += direction; _spectrumBinMessage = "";
+            InvalidateVisual(); NotifyViewportChanged(); return true;
+        }
+
+        /// <summary>Return the selected original bin, even if its value is
+        /// non-finite. A hidden source or new snapshot has no visible selection.</summary>
+        public bool TryGetSpectrumBin(out int index, out double frequency, out double level)
+        {
+            index = -1; frequency = level = double.NaN;
+            if (!CanSelectSpectrumBin || _spectrumBinIndex < 0 || _spectrumBinIndex >= SpectrumBinCount) return false;
+            NativeTrace trace = _document.SeriesAt(0).Trace; index = _spectrumBinIndex;
+            frequency = trace.XAt(index); level = trace.YAt(index); return true;
+        }
+
         /// <summary>Toggle display-only maxima of supplied spectrum bins.
         /// Source samples and the previous analog rendering mode are unchanged.</summary>
         public void ToggleSpectrumBars()
@@ -1467,6 +1517,7 @@ namespace Enf.OcsFFT.Charting.Native
             DrawSelectedXySample(dc, plot);
             DrawSelectedPersistenceCell(dc, plot);
             DrawSelectedEditorSample(dc, plot);
+            DrawSelectedSpectrumBin(dc, plot);
             if (_hasPointer)
             {
                 double x = plot.Left + _pointerXFraction * plot.Width;
@@ -1840,6 +1891,16 @@ namespace Enf.OcsFFT.Charting.Native
                 dc.DrawLine(EditorPreviewPen,
                     new Point(plot.Left + segment.X0 * plot.Width, plot.Bottom - segment.Y0 * plot.Height),
                     new Point(plot.Left + segment.X1 * plot.Width, plot.Bottom - segment.Y1 * plot.Height));
+        }
+
+        private void DrawSelectedSpectrumBin(DrawingContext dc, Rect plot)
+        {
+            int index; double frequency, level;
+            if (!TryGetSpectrumBin(out index, out frequency, out level) || !NativeTrace.IsFinite(level)
+                || frequency < _view.XMin || frequency > _view.XMax || level < _view.YMin || level > _view.YMax) return;
+            double x = plot.Left + (frequency - _view.XMin) / _view.XSpan * plot.Width;
+            double y = plot.Bottom - (level - _view.YMin) / _view.YSpan * plot.Height;
+            dc.DrawEllipse(null, SpectrumBinPen, new Point(x, y), 5, 5);
         }
 
         private void DrawSelectedEditorSample(DrawingContext dc, Rect plot)

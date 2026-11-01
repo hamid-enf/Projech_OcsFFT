@@ -418,6 +418,7 @@ internal static partial class Program
         EditorTransformUiTests();
         EditorBaselineUiTests();
         FrequencyUiTests();
+        SpectrumBinInspectionUiTests();
         ComputedSpectrumUiTests();
         KaiserSpectrumUiTests();
         ComputedStftUiTests();

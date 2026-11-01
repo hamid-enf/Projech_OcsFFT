@@ -521,6 +521,11 @@ internal static partial class Program
             && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)
                 && ((TextBlock)e).Text.Contains("Frame: 1/2") && ((TextBlock)e).Text.Contains("clipped")),
             "clipped frame displays only horizontal accents, not viewport-edge caps");
+        for (int n = 0; n < 6; n++) chart.PanRight();
+        Check(chart.ProtocolFrameFocus != null && ProtocolLines(Render(chart), 0x9A, 0xE5).Count == 0
+            && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)
+                && ((TextBlock)e).Text.Contains("offscreen or too narrow to project")),
+            "unprojectable frame reports both offscreen and numeric-collapse possibilities");
         chart.CycleProtocolGuides(); chart.CycleProtocolGuides();
         Check(chart.ProtocolFrameFocus == null && ProtocolLines(Render(chart), 0x9A, 0xE5).Count == 0,
             "source filtering hides the focused frame and its highlight");

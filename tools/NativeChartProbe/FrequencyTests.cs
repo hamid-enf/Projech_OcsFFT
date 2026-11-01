@@ -69,4 +69,38 @@ internal static partial class Program
         }
         Check(correct && examined == 2000, "2000 frequency label ranges retain order, coordinates and 1% step accuracy");
     }
+    private static void SpectrumBinInspectionTests()
+    {
+        int index;
+        var demo = ChartLabSamples.SpectrumDemo();
+        Check(NativeSpectrumInspector.TryMaxKnown(demo, 0, 24000, out index) && index == 12 && demo.XAt(index) == 1200,
+            "maximum-known selector returns an original synthetic spectrum bin");
+        var sparse = new NativeTrace(new[] { 0.0, 1.0, 2.0, 3.0, 4.0 },
+            new[] { -6.0, double.NaN, -2.0, -2.0, double.PositiveInfinity }, new[] { false, false, true, false, false }, NativeTraceMode.Analog);
+        Check(NativeSpectrumInspector.TryMaxKnown(sparse, 0, 4, out index) && index == 2
+            && NativeSpectrumInspector.TryMaxKnown(sparse, 2.5, 4, out index) && index == 3,
+            "spectrum maximum ignores unknown bins, keeps explicit seam bins and resolves ties to the earlier bin");
+        Check(!NativeSpectrumInspector.TryMaxKnown(sparse, 3.1, 4.1, out index) && index == -1
+            && !NativeSpectrumInspector.TryMaxKnown(null, 0, 1, out index)
+            && !NativeSpectrumInspector.TryMaxKnown(sparse, double.NaN, 4, out index)
+            && !NativeSpectrumInspector.TryMaxKnown(sparse, 1, 1, out index),
+            "all unknown and invalid X ranges refuse a selected maximum");
+        var input = ChartLabAnalysis.CalculatedSpectrumFixture(Enf.OcsFFT.Core.Fft.WindowKind.Hann);
+        Check(NativeSpectrumInspector.TryMaxKnown(input, 0, 24000, out index) && index == 32 && input.XAt(index) == 1500,
+            "calculated synthetic Hann fixture selects its actual 1500 Hz bin");
+        bool oracle = true; var rng = new Random(398);
+        for (int trial = 0; trial < 1500; trial++)
+        {
+            int n = rng.Next(2, 200); var x = new double[n]; var y = new double[n]; var breaks = new bool[n];
+            for (int i = 0; i < n; i++) { x[i] = i * .5; y[i] = rng.Next(5) == 0 ? double.NaN : rng.Next(-12, 4); breaks[i] = rng.Next(9) == 0; }
+            var source = new NativeTrace(x, y, breaks, NativeTraceMode.Analog);
+            double left = rng.Next(-2, n) * .5, right = left + rng.Next(1, n) * .5;
+            int expected = -1; double max = double.NegativeInfinity;
+            for (int i = 0; i < n; i++) if (x[i] >= left && x[i] <= right && !double.IsNaN(y[i]) && (expected < 0 || y[i] > max))
+                { expected = i; max = y[i]; }
+            bool found = NativeSpectrumInspector.TryMaxKnown(source, left, right, out index);
+            oracle &= found == (expected >= 0) && index == expected;
+        }
+        Check(oracle, "1500 independent random frequency ranges select only original finite bin maxima");
+    }
 }

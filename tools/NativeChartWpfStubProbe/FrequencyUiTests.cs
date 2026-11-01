@@ -59,4 +59,65 @@ internal static partial class Program
         Check(!surface.IsSpectrum && ctx.Texts.Contains("Y (a.u.)") && ctx.Texts.Contains("1 s")
             && FindButton(all, "A/B time: OFF") != null, "switching to analog restores time and arbitrary Y labels");
     }
+    private static void SpectrumBinInspectionUiTests()
+    {
+        var lab = new NativeChartLabWindow(); var all = new List<UIElement>(); Collect((UIElement)lab.Content, all);
+        var chart = all.Find(e => e is NativeChartSurface) as NativeChartSurface;
+        var load = FindButton(all, "FFT Hann TEST"); var max = FindButton(all, "Spectrum max known");
+        var prev = FindButton(all, "Bin prev"); var next = FindButton(all, "Bin next");
+        Check(chart != null && load != null && max != null && prev != null && next != null && !max.IsEnabled,
+            "spectrum bin controls are disabled outside spectrum snapshots");
+        if (chart == null || load == null || max == null || prev == null || next == null) return;
+        chart.FakeResize(900, 480); load.FakeClick(); max.FakeClick();
+        int index; double hz, db; var trace = ChartLabAnalysis.CalculatedSpectrumFixture(Enf.OcsFFT.Core.Fft.WindowKind.Hann);
+        var ctx = Render(chart); var plot = PlotRecord(ctx).Rect; var view = chart.Viewport;
+        double x = plot.Left + (trace.XAt(32) - view.XMin) / view.XSpan * plot.Width;
+        double y = plot.Bottom - (trace.YAt(32) - view.YMin) / view.YSpan * plot.Height;
+        Check(chart.TryGetSpectrumBin(out index, out hz, out db) && index == 32 && hz == 1500 && db == trace.YAt(32)
+            && ctx.EllipseRecords.Exists(v => v.Color.R == 0xFF && v.Color.G == 0xCE && Near(v.Center.X, x) && Near(v.Center.Y, y))
+            && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)
+                && ((TextBlock)e).Text.Contains("Spectrum bin #32 / 513") && ((TextBlock)e).Text.Contains("unknown bins may be higher")),
+            "maximum-known action marks the exact original computed bin and discloses unknowns");
+        next.FakeClick(); Check(chart.TryGetSpectrumBin(out index, out hz, out db) && index == 33 && hz == trace.XAt(33)
+            && chart.Viewport.XMin == view.XMin && chart.Viewport.XMax == view.XMax,
+            "next moves one original bin without changing view or interpolating");
+        prev.FakeClick(); var bars = FindButton(all, "Spectrum bars: OFF"); if (bars != null) bars.FakeClick();
+        Check(chart.SpectrumBarsEnabled && chart.TryGetSpectrumBin(out index, out hz, out db) && index == 32
+            && Render(chart).EllipseRecords.Exists(v => v.Color.R == 0xFF && v.Color.G == 0xCE),
+            "the selected source-bin marker is independent of the display-only bars");
+        var sparse = new NativeTrace(new[] { 0.0, 1.0, 2.0, 3.0 }, new[] { -10.0, double.NaN, -15.0, 5.0 }, null, NativeTraceMode.Analog);
+        chart.SetSpectrum(sparse, -120, 0); max.FakeClick(); ctx = Render(chart);
+        Check(chart.TryGetSpectrumBin(out index, out hz, out db) && index == 3 && db == 5.0
+            && !ctx.EllipseRecords.Exists(v => v.Color.R == 0xFF && v.Color.G == 0xCE)
+            && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text) && ((TextBlock)e).Text.Contains("no marker in view")),
+            "maximum uses the full X range regardless of Y clipping and does not draw an offscreen marker");
+        prev.FakeClick(); prev.FakeClick(); ctx = Render(chart);
+        Check(chart.TryGetSpectrumBin(out index, out hz, out db) && index == 1 && hz == 1 && double.IsNaN(db)
+            && !ctx.EllipseRecords.Exists(v => v.Color.R == 0xFF && v.Color.G == 0xCE)
+            && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text) && ((TextBlock)e).Text.Contains("UNKNOWN GAP")),
+            "moving onto an unknown source bin reports UNKNOWN and never paints zero or an interpolated marker");
+        next.FakeClick(); Check(chart.TryGetSpectrumBin(out index, out hz, out db) && index == 2 && db == -15,
+            "next crosses an unknown bin only by explicit user navigation");
+        chart.SetVisibleMask(0); Check(!max.IsEnabled && !prev.IsEnabled && !next.IsEnabled
+            && !chart.TryGetSpectrumBin(out index, out hz, out db), "hidden spectrum cannot expose a selected marker");
+        chart.SetVisibleMask(1); chart.SetSpectrum(sparse, -120, 0);
+        Check(!chart.TryGetSpectrumBin(out index, out hz, out db) && !prev.IsEnabled && !next.IsEnabled,
+            "a new spectrum snapshot clears stale bin identity");
+        var missing = new NativeTrace(new[] { 0.0, 1.0 }, new[] { double.NaN, double.NaN }, null, NativeTraceMode.Analog);
+        chart.SetSpectrum(missing, -120, 0); max.FakeClick();
+        Check(!chart.TryGetSpectrumBin(out index, out hz, out db)
+            && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)
+                && ((TextBlock)e).Text.Contains("No finite source bins") && ((TextBlock)e).Text.Contains("unknown")),
+            "all-unknown bins do not fabricate a maximum");
+        var partial = new NativeTrace(new[] { 0.0, 1.0, 2.0, 3.0 }, new[] { double.NaN, double.NaN, double.NaN, -5.0 }, null, NativeTraceMode.Analog);
+        chart.SetSpectrum(partial, -120, 0); chart.ZoomIn(); chart.PanLeft(); chart.PanLeft(); max.FakeClick();
+        Check(!chart.TryGetSpectrumBin(out index, out hz, out db) && chart.SpectrumBinMessage.Contains("last searched X view"),
+            "a missing-only search describes the view it actually examined");
+        for (int n = 0; n < 4; n++) chart.PanRight();
+        Check(chart.Viewport.XMax >= 3 && chart.SpectrumBinMessage.Contains("last searched X view")
+            && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text) && ((TextBlock)e).Text.Contains("Re-run after navigation")),
+            "panning cannot present an old missing-only search as the current view");
+        max.FakeClick(); Check(chart.TryGetSpectrumBin(out index, out hz, out db) && index == 3 && db == -5.0,
+            "re-running the search finds the newly visible finite source bin");
+    }
 }
