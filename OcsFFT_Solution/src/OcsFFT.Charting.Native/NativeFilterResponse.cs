@@ -56,6 +56,25 @@ namespace Enf.OcsFFT.Charting.Native
             return true;
         }
 
+        /// <summary>Find the nearest ORIGINAL sample frequency within the
+        /// supplied domain; ties choose the lower index. This does not skip
+        /// NaN/infinity or interpolate, clamp, calculate or measure a value.</summary>
+        public bool TryNearestSample(double frequencyHz, out int index)
+        {
+            index = -1;
+            if (!NativeTrace.IsFinite(frequencyHz) || frequencyHz < _trace.XAt(0)
+                || frequencyHz > _trace.XAt(Count - 1)) return false;
+            int lo = 0, hi = Count - 1;
+            while (lo < hi)
+            {
+                int mid = lo + (hi - lo) / 2;
+                if (_trace.XAt(mid) < frequencyHz) lo = mid + 1;
+                else hi = mid;
+            }
+            if (lo > 0 && frequencyHz - _trace.XAt(lo - 1) <= _trace.XAt(lo) - frequencyHz) lo--;
+            index = lo; return true;
+        }
+
         public NativeResponseValueKind KindAt(int index)
         {
             double value = _trace.YAt(index);

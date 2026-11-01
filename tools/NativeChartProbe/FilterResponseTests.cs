@@ -54,6 +54,34 @@ internal static partial class Program
                 && low <= Math.Min(a, b) && high >= Math.Max(a, b);
         }
         Check(ranges, "5000 auto ranges match an independent finite-extrema and bounded-margin oracle");
+        int index;
+        Check(response.TryNearestSample(0, out index) && index == 0
+            && response.TryNearestSample(4, out index) && index == 4
+            && response.TryNearestSample(2, out index) && index == 2,
+            "response lookup returns original exact endpoints and frequencies");
+        Check(response.TryNearestSample(1.5, out index) && index == 1 && response.KindAt(index) == NativeResponseValueKind.Unknown
+            && response.TryNearestSample(3.5, out index) && index == 3 && response.KindAt(index) == NativeResponseValueKind.PositiveInfinity
+            && response.TryNearestSample(.1, out index) && index == 0 && response.KindAt(index) == NativeResponseValueKind.NegativeInfinity,
+            "response lookup chooses lower index on ties without skipping unknown or signed infinity");
+        Check(!response.TryNearestSample(-.01, out index) && index == -1
+            && !response.TryNearestSample(4.01, out index) && index == -1
+            && !response.TryNearestSample(double.NaN, out index) && index == -1
+            && !response.TryNearestSample(double.PositiveInfinity, out index) && index == -1,
+            "response lookup refuses outside-domain and nonfinite queries instead of clamping");
+        var x = new double[257]; var y = new double[257]; var lookupRng = new Random(419);
+        x[0] = 0; for (int i = 1; i < x.Length; i++) x[i] = x[i-1] + .01 + lookupRng.NextDouble() * 17;
+        for (int i = 0; i < y.Length; i++) y[i] = i % 3 == 0 ? double.NaN : (i % 3 == 1 ? double.NegativeInfinity : i);
+        var nonuniform = new NativeFilterResponse(x, y); bool lookups = true;
+        for (int trial = 0; trial < 10000; trial++)
+        {
+            double query = lookupRng.NextDouble() * x[x.Length-1]; int expected = 0;
+            for (int i = 1; i < x.Length; i++)
+                if (Math.Abs(x[i] - query) < Math.Abs(x[expected] - query)) expected = i;
+            lookups &= nonuniform.TryNearestSample(query, out index) && index == expected
+                && nonuniform.KindAt(index) == (expected % 3 == 0 ? NativeResponseValueKind.Unknown
+                    : (expected % 3 == 1 ? NativeResponseValueKind.NegativeInfinity : NativeResponseValueKind.Finite));
+        }
+        Check(lookups, "10000 nonuniform response queries match a linear-scan oracle including unknown samples");
         var fixture = ChartLabAnalysis.FilterResponseFixture();
         bool identical = fixture.Count == 257 && fixture.Trace.XAt(0) == 0 && fixture.Trace.XAt(256) == 24000
             && double.IsNegativeInfinity(fixture.Trace.YAt(0)) && fixture.NegativeInfinityCount == 1

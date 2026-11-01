@@ -30,6 +30,20 @@ MODEL = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'Nati
          NATIVE / 'NativeDenseAnalog.cs', NATIVE / 'NativeDenseProjection.cs']
 COMMON = MODEL + [APP / 'ChartLabSamples.cs', APP / 'ChartLabAnalysis.cs', APP / 'ChartLabProtocol.cs'] + CORE_FFT + CORE_PROTOCOL
 CASES = [
+    ('sample 419 accept nan query', False, NATIVE / 'NativeFilterResponse.cs',
+     '!NativeTrace.IsFinite(frequencyHz)', 'double.IsInfinity(frequencyHz)'),
+    ('sample 419 accept below domain', False, NATIVE / 'NativeFilterResponse.cs',
+     'frequencyHz < _trace.XAt(0)', 'frequencyHz < -1e9'),
+    ('sample 419 accept above domain', False, NATIVE / 'NativeFilterResponse.cs',
+     'frequencyHz > _trace.XAt(Count - 1)', 'frequencyHz > 1e9'),
+    ('sample 419 reject final endpoint', False, NATIVE / 'NativeFilterResponse.cs',
+     'frequencyHz > _trace.XAt(Count - 1)', 'frequencyHz >= _trace.XAt(Count - 1)'),
+    ('sample 419 tie picks upper', False, NATIVE / 'NativeFilterResponse.cs',
+     'frequencyHz - _trace.XAt(lo - 1) <= _trace.XAt(lo) - frequencyHz',
+     'frequencyHz - _trace.XAt(lo - 1) < _trace.XAt(lo) - frequencyHz'),
+    ('sample 419 wrong binary comparison', False, NATIVE / 'NativeFilterResponse.cs',
+     'if (_trace.XAt(mid) < frequencyHz) lo = mid + 1;',
+     'if (_trace.XAt(mid) > frequencyHz) lo = mid + 1;'),
     ('robot 418 grid hidden', True, NATIVE / 'NativeRobotSurface.cs',
      'if (_showGrid)', 'if (!_showGrid)'),
     ('robot 418 floor lifted', True, NATIVE / 'NativeRobotSurface.cs',
