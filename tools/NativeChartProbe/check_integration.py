@@ -547,6 +547,13 @@ def check(overlay=None, bom_overlay=None):
          and '_bitNext.Click += delegate { _chart.FocusProtocolBit(1); };' in lab
          and 'Jumps can cross gaps and do not prove continuity.' in lab,
          'bit navigation must use explicit known spans, filters and disclose discontinuities')
+    want('public static NativeHeatmap CalculatedStftHopFixture(bool includeGap, int hop)' in analysis
+         and 'if (hop != 16 && hop != 32 && hop != 64)' in analysis
+         and 'WindowKind.Hann, StftSize, hop));' in analysis
+         and 'heatHop16Gap.Click += delegate { loadHop(16, true); };' in lab
+         and 'heatHop64Gap.Click += delegate { loadHop(64, true); };' in lab
+         and 'last 32 input samples are outside complete frames' in lab,
+         'STFT overlap presets must use their exact hop, preserve gaps and disclose the unused tail')
     want('public static class NativeProtocolMarkerProjection' in protocol_guides
          and 'marker.Start < view.XMin || marker.Start > view.XMax' in protocol_guides
          and 'NativeProtocolGuide marker = ProtocolMarkerFocus; double fraction;' in surface

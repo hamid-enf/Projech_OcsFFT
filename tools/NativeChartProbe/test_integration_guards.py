@@ -14,6 +14,11 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (APP + 'Views/ChartLabAnalysis.cs', 'if (hop != 16 && hop != 32 && hop != 64)', 'if (hop < 1)', 'STFT overlap presets must use their exact hop'),
+    (APP + 'Views/ChartLabAnalysis.cs', 'WindowKind.Hann, StftSize, hop));', 'WindowKind.Hann, StftSize, 32));', 'STFT overlap presets must use their exact hop'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'heatHop16Gap.Click += delegate { loadHop(16, true); };', 'heatHop16Gap.Click += delegate { loadHop(16, false); };', 'STFT overlap presets must use their exact hop'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'heatHop64Gap.Click += delegate { loadHop(64, true); };', 'heatHop64Gap.Click += delegate { loadHop(64, false); };', 'STFT overlap presets must use their exact hop'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'last 32 input samples are outside complete frames', 'all input samples are analyzed', 'STFT overlap presets must use their exact hop'),
     (NATIVE + 'NativeProtocolGuides.cs', 'marker.Start < view.XMin || marker.Start > view.XMax', 'false', 'selected marker accent must use only visible'),
     (NATIVE + 'NativeChartSurface.cs', 'NativeProtocolGuide marker = ProtocolMarkerFocus; double fraction;', 'NativeProtocolGuide marker = null; double fraction;', 'selected marker accent must use only visible'),
     (NATIVE + 'NativeChartSurface.cs', 'NativeProtocolMarkerProjection.TryCreate(marker, _view, out fraction)', 'false', 'selected marker accent must use only visible'),

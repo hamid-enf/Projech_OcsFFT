@@ -208,4 +208,55 @@ internal static partial class Program
         Check(Throws(delegate { ChartLabAnalysis.StftSnapshotPage(wideSource, 0, 1, 0, 130); }),
             "a page wider than 129 source bins is refused even when the bins exist");
     }
+    private static void StftHopTests()
+    {
+        bool copied = true, holes = true, edges = true, direct = true, tails = true;
+        int checkedDb = 0;
+        foreach (int hop in new[] { 16, 32, 64 })
+        {
+            double[] clean = ChartLabAnalysis.StftFixture(false);
+            var source = StftAnalyzer.Analyze(clean, 48000, WindowKind.Hann, 64, hop);
+            var map = ChartLabAnalysis.CalculatedStftHopFixture(false, hop);
+            var gap = ChartLabAnalysis.CalculatedStftHopFixture(true, hop);
+            int expectedFrames = hop == 16 ? 95 : hop == 32 ? 48 : 24;
+            if (map.Columns != expectedFrames || map.Rows != 33 || gap.Columns != expectedFrames || gap.Rows != 33 || source.FrameCount != expectedFrames)
+            { copied = false; holes = false; edges = false; direct = false; continue; }
+            tails &= clean.Length - (64 + (expectedFrames - 1) * hop) == (hop == 64 ? 32 : 0);
+            for (int f = 0; f < expectedFrames; f++)
+            {
+                edges &= map.TimeEdge(f) == (f * (double)hop + (64 - hop) / 2.0) / 48000.0;
+                bool containsGap = f * hop <= 700 && 700 < f * hop + 64;
+                for (int k = 0; k < 33; k++)
+                {
+                    copied &= map.LevelAt(k, f) == source.Db[f][k];
+                    holes &= double.IsNaN(gap.LevelAt(k, f)) == containsGap;
+                }
+            }
+            edges &= map.TimeEdge(expectedFrames) == source.FrameStartSeconds[expectedFrames - 1] + source.HopSeconds
+                && map.FrequencyEdge(33) == 24000;
+            foreach (int frame in new[] { 0, expectedFrames / 2, expectedFrames - 1 })
+                foreach (int k in new[] { 0, 1, 4, 8, 16, 32 })
+                {
+                    double re = 0, im = 0, sum = 0;
+                    for (int i = 0; i < 64; i++)
+                    {
+                        double w = .5 - .5 * Math.Cos(2 * Math.PI * i / 64.0);
+                        double phase = 2 * Math.PI * k * i / 64.0;
+                        re += clean[frame * hop + i] * w * Math.Cos(phase);
+                        im -= clean[frame * hop + i] * w * Math.Sin(phase); sum += w;
+                    }
+                    double amplitude = Math.Sqrt(re * re + im * im) * (k == 0 || k == 32 ? 1 : 2) / sum;
+                    double db = amplitude > 0 ? Math.Max(-240, 20 * Math.Log10(amplitude)) : -240;
+                    if (db > -100) { checkedDb++; direct &= Math.Abs(map.LevelAt(k, frame) - db) < 1e-8; }
+                }
+        }
+        Check(copied && edges, "three hop presets copy exact product cells and centred frame edges without pooling");
+        Check(holes, "invalid sample marks exactly the overlapping source windows UNKNOWN for every hop");
+        Check(tails, "hop 64 intentionally leaves 32 trailing samples outside complete windows");
+        Check(direct && checkedDb > 0, "independent periodic-Hann DFT agrees for selected frames and bins above -100 dB");
+        Check(Throws(delegate { ChartLabAnalysis.CalculatedStftHopFixture(false, 0); })
+            && Throws(delegate { ChartLabAnalysis.CalculatedStftHopFixture(false, 17); })
+            && Throws(delegate { ChartLabAnalysis.CalculatedStftHopFixture(false, 65); }),
+            "unsupported hop values are refused instead of silently changed");
+    }
 }

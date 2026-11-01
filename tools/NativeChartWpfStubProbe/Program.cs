@@ -421,6 +421,7 @@ internal static partial class Program
         ComputedSpectrumUiTests();
         KaiserSpectrumUiTests();
         ComputedStftUiTests();
+        StftHopUiTests();
         EncoderPreviewUiTests();
         DecoderComparisonUiTests();
         ComputedStftMeshUiTests();

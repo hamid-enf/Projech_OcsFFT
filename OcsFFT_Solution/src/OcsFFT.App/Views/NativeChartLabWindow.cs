@@ -507,6 +507,8 @@ namespace Enf.OcsFFT.App.Views
             var heatGap = Button("STFT gap CALC");
             var heatRect = Button("STFT Rect CALC"); var heatHamming = Button("STFT Hamming CALC");
             var heatHammingGap = Button("STFT Hamming gap");
+            var heatHop16 = Button("STFT H16 TEST"); var heatHop16Gap = Button("STFT H16 gap");
+            var heatHop64 = Button("STFT H64 TEST"); var heatHop64Gap = Button("STFT H64 gap");
             var heat256 = Button("STFT 256 PAGE"); var heat1024 = Button("STFT 1024 PAGE");
             var heat4096 = Button("STFT 4096 PAGE"); var heatPageGap = Button("STFT page GAP");
             var freqPrev = Button("STFT F prev"); var freqNext = Button("STFT F next");
@@ -535,6 +537,8 @@ namespace Enf.OcsFFT.App.Views
             heatButtons.Children.Add(heatPalette); heatButtons.Children.Add(heatRange); heatButtons.Children.Add(heatFit);
             heatButtons.Children.Add(heatCells); heatButtons.Children.Add(heatCalc); heatButtons.Children.Add(heatGap);
             heatButtons.Children.Add(heatRect); heatButtons.Children.Add(heatHamming); heatButtons.Children.Add(heatHammingGap);
+            heatButtons.Children.Add(heatHop16); heatButtons.Children.Add(heatHop16Gap);
+            heatButtons.Children.Add(heatHop64); heatButtons.Children.Add(heatHop64Gap);
             heatButtons.Children.Add(heat256); heatButtons.Children.Add(heat1024); heatButtons.Children.Add(heat4096);
             heatButtons.Children.Add(heatPageGap); heatButtons.Children.Add(freqPrev); heatButtons.Children.Add(freqNext);
             heatButtons.Children.Add(timePrev); heatButtons.Children.Add(timeNext);
@@ -632,6 +636,23 @@ namespace Enf.OcsFFT.App.Views
                 pageSource = source; firstFrame = firstBin = 0; pageHasGap = gap; showPage();
             };
             Action leavePages = delegate { pageSource = null; updatePageButtons(); };
+            Action<int, bool> loadHop = delegate(int hop, bool gap)
+            {
+                NativeHeatmap map = ChartLabAnalysis.CalculatedStftHopFixture(gap, hop);
+                leavePages();
+                heatDescription.Text = "Product STFT on synthetic chirp · Hann N=64 · hop=" + hop.ToString(CultureInfo.InvariantCulture)
+                    + (hop == 16 ? " · 75% overlap · " : " · 0% overlap · ")
+                    + map.Columns.ToString(CultureInfo.InvariantCulture) + " frames × 33 bins · 48 kS/s. Not board input or measurement."
+                    + " Bin-centred bands differ from product floor-cell ownership."
+                    + (hop == 64 ? " The last 32 input samples are outside complete frames." : " Every input sample lies in at least one complete frame.")
+                    + (gap ? " Intentional invalid sample: rose is UNKNOWN, never zero." : " Clean synthetic input.");
+                sliceDescription.Text = calculatedSliceDescription;
+                heatmap.SetData(map);
+            };
+            heatHop16.Click += delegate { loadHop(16, false); };
+            heatHop16Gap.Click += delegate { loadHop(16, true); };
+            heatHop64.Click += delegate { loadHop(64, false); };
+            heatHop64Gap.Click += delegate { loadHop(64, true); };
             heat256.Click += delegate { loadPage(256, false); };
             heat1024.Click += delegate { loadPage(1024, false); };
             heat4096.Click += delegate { loadPage(4096, false); };

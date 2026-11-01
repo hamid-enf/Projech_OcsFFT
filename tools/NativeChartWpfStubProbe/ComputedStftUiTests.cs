@@ -135,4 +135,45 @@ internal static partial class Program
                 && ((TextBlock)e).Text.Contains("Hann N=64")), "Hann return clears the gap and identifies its own window");
 
     }
+    private static void StftHopUiTests()
+    {
+        var lab = new NativeChartLabWindow(); var all = new System.Collections.Generic.List<UIElement>(); Collect((UIElement)lab.Content, all);
+        var heat = all.Find(e => e is NativeHeatmapSurface) as NativeHeatmapSurface;
+        var slice = all.Find(e => e is NativeHeatmapSliceSurface) as NativeHeatmapSliceSurface;
+        var chart = all.Find(e => e is NativeChartSurface) as NativeChartSurface;
+        var h16 = FindButton(all, "STFT H16 TEST"); var g16 = FindButton(all, "STFT H16 gap");
+        var h64 = FindButton(all, "STFT H64 TEST"); var g64 = FindButton(all, "STFT H64 gap");
+        var page = FindButton(all, "STFT 1024 PAGE"); var next = FindButton(all, "STFT F next");
+        Check(heat != null && slice != null && chart != null && h16 != null && g16 != null && h64 != null && g64 != null
+            && page != null && next != null, "explicit synthetic overlap and gap controls are reachable");
+        if (heat == null || slice == null || chart == null || h16 == null || g16 == null || h64 == null || g64 == null || page == null || next == null) return;
+        heat.FakeResize(900, 320); var original2D = chart.Viewport;
+        page.FakeClick(); next.FakeClick(); g16.FakeClick();
+        Check(heat.Data.Columns == 95 && heat.Data.Rows == 33 && !next.IsEnabled && slice.Column == null
+            && double.IsNaN(heat.Data.LevelAt(2, 40)) && double.IsNaN(heat.Data.LevelAt(2, 43))
+            && !double.IsNaN(heat.Data.LevelAt(2, 39)) && !double.IsNaN(heat.Data.LevelAt(2, 44))
+            && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)
+                && ((TextBlock)e).Text.Contains("hop=16") && ((TextBlock)e).Text.Contains("75% overlap")
+                && ((TextBlock)e).Text.Contains("95 frames") && ((TextBlock)e).Text.Contains("UNKNOWN")),
+            "75 percent overlap gap shows exactly four unknown frames, exits paging and labels its source");
+        var ctx = new DrawingContext(); heat.FakeRender(ctx); var plot = PlotRecord(ctx).Rect;
+        double x = plot.Left + plot.Width * (40.5 / 95), y = plot.Top + plot.Height * .5;
+        heat.FakeDown(Down(x, y)); heat.FakeUp(Up(x, y));
+        Check(slice.Column != null && slice.Column.GapCount == 33, "selected unknown overlap frame remains unknown in its slice");
+        h16.FakeClick();
+        Check(heat.Data.Columns == 95 && slice.Column == null && !double.IsNaN(heat.Data.LevelAt(2, 40)),
+            "clean hop16 snapshot clears stale gap selection without replacing unrelated 2D data");
+        g64.FakeClick();
+        Check(heat.Data.Columns == 24 && double.IsNaN(heat.Data.LevelAt(2, 10)) && !double.IsNaN(heat.Data.LevelAt(2, 9))
+            && !double.IsNaN(heat.Data.LevelAt(2, 11))
+            && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)
+                && ((TextBlock)e).Text.Contains("hop=64") && ((TextBlock)e).Text.Contains("0% overlap")
+                && ((TextBlock)e).Text.Contains("last 32 input samples") && ((TextBlock)e).Text.Contains("Not board input or measurement")),
+            "non-overlapping gap has one unknown frame and discloses the unused 32-sample tail");
+        h64.FakeClick();
+        Check(heat.Data.Columns == 24 && !double.IsNaN(heat.Data.LevelAt(2, 10)) && slice.Column == null
+            && chart.Viewport.XMin == original2D.XMin && chart.Viewport.XMax == original2D.XMax
+            && chart.Viewport.YMin == original2D.YMin && chart.Viewport.YMax == original2D.YMax,
+            "clean hop64 restores finite bins while the independent 2D chart remains unchanged");
+    }
 }

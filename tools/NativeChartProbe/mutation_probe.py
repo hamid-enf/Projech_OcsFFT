@@ -30,6 +30,22 @@ MODEL = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'Nati
          NATIVE / 'NativeDenseAnalog.cs', NATIVE / 'NativeDenseProjection.cs']
 COMMON = MODEL + [APP / 'ChartLabSamples.cs', APP / 'ChartLabAnalysis.cs', APP / 'ChartLabProtocol.cs'] + CORE_FFT + CORE_PROTOCOL
 CASES = [
+    ('stft 394 hop silently fixed at 32', False, APP / 'ChartLabAnalysis.cs',
+     'WindowKind.Hann, StftSize, hop));', 'WindowKind.Hann, StftSize, 32));'),
+    ('stft 394 accepts unsupported hop 17', False, APP / 'ChartLabAnalysis.cs',
+     'if (hop != 16 && hop != 32 && hop != 64)', 'if (hop != 16 && hop != 17 && hop != 32 && hop != 64)'),
+    ('stft 394 gap silently ignored', False, APP / 'ChartLabAnalysis.cs',
+     'return StftSnapshot(StftAnalyzer.Analyze(StftFixture(includeGap), SpectrumSampleRate,\n                WindowKind.Hann, StftSize, hop));', 'return StftSnapshot(StftAnalyzer.Analyze(StftFixture(false), SpectrumSampleRate,\n                WindowKind.Hann, StftSize, hop));'),
+    ('stft 394 Hann replaced by Rect', False, APP / 'ChartLabAnalysis.cs',
+     'WindowKind.Hann, StftSize, hop));', 'WindowKind.Rect, StftSize, hop));'),
+    ('stft 394 H16 gap becomes clean', True, APP / 'NativeChartLabWindow.cs',
+     'heatHop16Gap.Click += delegate { loadHop(16, true); };', 'heatHop16Gap.Click += delegate { loadHop(16, false); };'),
+    ('stft 394 H64 gap uses overlap', True, APP / 'NativeChartLabWindow.cs',
+     'heatHop64Gap.Click += delegate { loadHop(64, true); };', 'heatHop64Gap.Click += delegate { loadHop(16, true); };'),
+    ('stft 394 hides unanalyzed tail', True, APP / 'NativeChartLabWindow.cs',
+     'The last 32 input samples are outside complete frames.', 'All input samples have complete coverage.'),
+    ('stft 394 overlap label reversed', True, APP / 'NativeChartLabWindow.cs',
+     'hop == 16 ? " · 75% overlap · " : " · 0% overlap · "', 'hop == 16 ? " · 0% overlap · " : " · 75% overlap · "'),
     ('protocol 393 marker x fraction is mirrored', False, NATIVE / 'NativeProtocolGuides.cs',
      'double candidate = (marker.Start - view.XMin) / view.XSpan;', 'double candidate = (view.XMax - marker.Start) / view.XSpan;'),
     ('protocol 393 marker accepts frame', False, NATIVE / 'NativeProtocolGuides.cs',

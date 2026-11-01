@@ -210,6 +210,16 @@ namespace Enf.OcsFFT.App.Views
             return StftSnapshot(StftAnalyzer.Analyze(StftFixture(includeGap), SpectrumSampleRate, window, StftSize, StftHop));
         }
 
+        /// <summary>Three explicitly offered hop sizes on the same 1568-sample
+        /// synthetic Hann fixture; never changes the product or acquisition.
+        /// H=64 leaves 32 trailing input samples outside complete windows.</summary>
+        public static NativeHeatmap CalculatedStftHopFixture(bool includeGap, int hop)
+        {
+            if (hop != 16 && hop != 32 && hop != 64) throw new ArgumentOutOfRangeException("hop");
+            return StftSnapshot(StftAnalyzer.Analyze(StftFixture(includeGap), SpectrumSampleRate,
+                WindowKind.Hann, StftSize, hop));
+        }
+
         /// <summary>Product STFT on a deterministic synthetic chirp for the
         /// explicit page controls. N=256 has 132 frames to exercise a time
         /// page boundary; larger sizes use 16 to keep this fixture small.
