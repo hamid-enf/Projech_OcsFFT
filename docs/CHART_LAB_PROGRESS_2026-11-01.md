@@ -122,10 +122,15 @@
 - چهار فیلد draft در نمای مستقل ربات اضافه شدند؛ ویرایش به‌تنهایی scene را تغییر نمی‌دهد. `Apply SIM pose` بعد از اعتبارسنجی، همهٔ زوایا را محلی به‌روزرسانی می‌کند؛ ورودی نامعتبر، متن خطا و pose قبلی را نگه می‌دارد. `Load SIM angles` فقط draft را از pose محلی پر می‌کند. دوربین ربات، heightfield و نمودار 2D مستقل می‌مانند؛ snapshotهای TCP بدون زمان و مسیرند.
 - pure **610/0**، fake **1037/0**، guard **529/529**، mutation **7/7**، integration و metadata PASS. نمایش بصری Windows و DPI هنوز تأیید نشده است.
 
+## R282.425 — یک منبع انتخاب برای marker و متن
+
+- ممیزی جامع `74dac6f` accessor `SelectedFilterSample` را خارج از corpus محصول، فقط در تست fake یافت؛ **532/533** شد، نه پاس. به‌جای whitelist، وضعیت موازی `_sampleIndex` از preview حذف شد؛ readout و Previous/Next اکنون از انتخاب واقعی سطح نمودار استفاده می‌کنند و رد انتخاب پس از تغییر حالت نمایش صریح است. مقدار اصلی، CSV و SciChart تغییر نکردند.
+- pure **610/0**، fake **1059/0**، integration PASS، guard **531/531**، metadata WPF ثالث و mutation **5/5**؛ regression گروه‌های `.420/.421/.422` برابر **7/7 + 9/9 + 7/7**. شمارشگر `mirror_r282w` پس از اصلاح **7/7** و یکتایی همهٔ **1079/1079** anchor فقط preflight است، نه اجرای تمام جهش‌ها.
+
 ## جمع‌بندی جاری و باقیمانده
 
 - پس از افزودن fixture کارت `ManualCard424UiTests.cs`، fake **1052/0** و **15/15** assertion کارت بود؛ این کد، رویدادهای WPF ساختگی را اجرا می‌کند و متن یا build Windows را اجرا نمی‌کند. روی snapshot `f008e05`، شش راند **43/43** و دو مجموعهٔ پیشین **44/44 + 14/14** جهش قابل‌کامپایل و assertion نام‌دار داشتند.
 - به‌دلیل تکرار anchor قدیمی marker طیف، preflight نخست **1073/1074** شد. در `e03c70a` anchor مختص `SpectrumBinPen` شد؛ جهش‌های `.398` **11/11** اجرا و یکتایی **1074/1074** صرفاً preflight شد. این عدد آخر اثبات اجرای کل جهش‌ها نیست.
-- static جامع قبلی فقط روی `fc3112d` با **533/533** بود؛ نتیجهٔ اجرای تازه روی snapshot مشخص جدا ثبت می‌شود. metadata WPF ثالث اصالت مستقل ندارد و build/اجرای Windows نیست. Windows/DPI، برد، benchmark، measurement و self-test جدید اجرا نشده‌اند؛ شکست تاریخی Windows **5055/1** همچنان باز است.
+- static جامع `74dac6f` با **532/533** به‌سبب مصرف‌نشدن accessor در corpus محصول شکست خورد؛ `.425` این مصرف را معنادار و واقعی کرد و شمارشگر هدف **7/7** شد. نتیجهٔ اجرای جامع تازه روی snapshot مشخص جدا ثبت می‌شود. metadata WPF ثالث اصالت مستقل ندارد و build/اجرای Windows نیست. Windows/DPI، برد، benchmark، measurement و self-test جدید اجرا نشده‌اند؛ شکست تاریخی Windows **5055/1** همچنان باز است.
 - **پایلوت محدود فیلتر: ۲ تا ۴ راند دیگر، مشروط** برای بازبینی واقعی Windows/DPI و gesture، مقایسهٔ داده/CSV و benchmark با نمودار موجود و رفع ایرادهای یافته‌شده. **دموی آفلاین ربات: ۱ تا ۳ راند دیگر، مشروط** برای ارزیابی چیدمان/نمای دوربین، نمایش صحیح pose و Windows. این برآوردها فقط باقی‌مانده‌اند و هم‌پوشانی دارند، نه جمع‌شدنی.
 - Scope، Signal Lab، Editor، Digital Input/Output، decoderها، FFT/STFT زنده، MSO و measurement هنوز adapter و قرارداد provenance، gap و bit boundary، ارزیابی Windows و عملکرد می‌خواهند. مرز bit از span حدس زده نمی‌شود، telemetry اثبات capture بی‌نقص نیست. هیچ جایگزینی production، telemetry یا حرکت واقعی ربات مجاز/ادعا نشده است.

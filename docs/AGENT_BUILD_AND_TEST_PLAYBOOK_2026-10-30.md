@@ -497,3 +497,7 @@ done
 ```
 
 موارد `lookup 420` پس از marker دوباره اجرا شدند؛ preflight، کامپایل یا اجرای Windows نیست. نوع‌سنجی metadata ثالث تأیید اصالت مرجع یا رندر WPF نیست. جدول هر راند و محدودیت‌ها در [`CHART_LAB_PROGRESS_2026-11-01.md`](CHART_LAB_PROGRESS_2026-11-01.md) و تنها کارت اختیاری در [`MANUAL_TESTS.md`](MANUAL_TESTS.md) است. برای static جامع پس از پایان تغییرات، snapshot تمیز و hash و exit را جدا ثبت کن.
+
+### تصحیح یک منبع انتخاب — `R282.425`
+
+در snapshot `74dac6f`، suite جامع **532/533** بود: `mirror_r282w` برای `SelectedFilterSample` مصرف در corpus محصول نمی‌یافت. `.425` در `c375f93` readout و پیمایش preview را از همان property نمودار می‌خواند و فیلد تکراری را حذف می‌کند، نه whitelist. آزمون pure **610/0**، fake **1059/0**، guard **531/531**، mutation **5/5** و regression `.420/.421/.422` برابر **23/23** و census **7/7** هستند. **1079/1079 anchor** فقط preflight است. پس از تنظیم ابزار Linux، `python3 tools/mirrors/mirror_r282w.py` و همان فرمان `mutation_probe.py` با `--contains 'sync 425'` این دو دسته را جدا بازسازی می‌کنند. اجرای comprehensive جدید و Windows در این بند ادعا نشده‌اند.

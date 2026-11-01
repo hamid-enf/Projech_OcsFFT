@@ -1,6 +1,6 @@
 # ENF OcsFFT — Manual Test Protocol
 
-> **کارت جاری اختیاری:** فقط انتخاب نمونه و ظاهر preview و ورود pose ربات مصنوعی در `R282.419` تا `R282.424` را می‌سنجد. SciChart محفوظ است؛ برد، ربات واقعی و تجهیزات اضافه لازم نیست. کارت‌های قبلی معوق‌اند و تکرارشان تحمیل نمی‌شود؛ نتیجهٔ Windows گزارش نشده است.
+> **کارت جاری اختیاری:** فقط انتخاب نمونه و ظاهر preview و ورود pose ربات مصنوعی در `R282.419` تا `R282.425` را می‌سنجد. SciChart محفوظ است؛ برد، ربات واقعی و تجهیزات اضافه لازم نیست. کارت‌های قبلی معوق‌اند و تکرارشان تحمیل نمی‌شود؛ نتیجهٔ Windows گزارش نشده است.
 
 **ENF directive (2026-09-20, standing):** every time a manual test is asked
 for, the request comes as a numbered card — exact steps, exact commands, the
@@ -15,7 +15,7 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — اختیاری، بازرسی فیلتر و pose مصنوعی (`R282.419` تا `R282.424`)
+## Current card — اختیاری، بازرسی فیلتر و pose مصنوعی (`R282.419` تا `R282.425`)
 
 ۰. هر وقت فرصت داشتی، برنامه را ببند و تغییرات همین شاخه را بگیر. در PowerShell از ریشهٔ پروژه اجرا کن:
 
@@ -23,7 +23,7 @@ and what appeared instead.
 dotnet build OcsFFT_Solution\OcsFFT.sln -c Release
 ```
 
-**انتظار:** `Build succeeded`. اگر خطا دیدی، متن آن را بفرست و ادامه نده. سپس `OcsFFT_Solution\src\OcsFFT.App\bin\Release\net472\Enf.OcsFFT.App.exe` را باز کن؛ عنوان پنجرهٔ preview باید `R282.424` باشد.
+**انتظار:** `Build succeeded`. اگر خطا دیدی، متن آن را بفرست و ادامه نده. سپس `OcsFFT_Solution\src\OcsFFT.App\bin\Release\net472\Enf.OcsFFT.App.exe` را باز کن؛ عنوان پنجرهٔ preview باید `R282.425` باشد.
 
 ۱. از **View → ENF Chart Lab**، **Filter preview TEST** را بزن. در پنجرهٔ مستقل `Sample Hz` را `0` بگذار و **Find nearest** بزن؛ **انتظار:** منبع `SYNTHETIC LAB TEST`، تعداد `257 original points` و `index 0 ... 0 Hz · −∞ dB` دیده شود؛ راهنمای فرکانس هست، اما نقطهٔ Y ساختگی نیست. **Next sample** را بزن؛ **انتظار:** `index 1 ... 93.75 Hz` و نقطهٔ متناهی دیده شود. `-1` بنویس و دوباره **Find nearest** بزن؛ **انتظار:** `Query refused` و انتخاب نمونهٔ ۱ حفظ شود.
 
