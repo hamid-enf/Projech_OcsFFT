@@ -63,10 +63,11 @@ namespace Enf.OcsFFT.Core.Signals
             double runtAmplitudeFraction, int seed)
         {
             if (inner == null) throw new ArgumentNullException("inner");
-            if (noiseSigma < 0) throw new ArgumentOutOfRangeException("noiseSigma");
-            if (droopPercentPerSecond < 0) throw new ArgumentOutOfRangeException("droopPercentPerSecond");
+            NumericGuard.NonNegativeFinite(noiseSigma, "noiseSigma");
+            NumericGuard.NonNegativeFinite(droopPercentPerSecond, "droopPercentPerSecond");
             if (runtEveryNPulses < 0) throw new ArgumentOutOfRangeException("runtEveryNPulses");
-            if (runtAmplitudeFraction < 0 || runtAmplitudeFraction > 1)
+            if (double.IsNaN(runtAmplitudeFraction) || double.IsInfinity(runtAmplitudeFraction)
+                || runtAmplitudeFraction < 0 || runtAmplitudeFraction > 1)
                 throw new ArgumentOutOfRangeException("runtAmplitudeFraction", "The runt fraction is 0..1.");
             _inner = inner;
             _noiseSigma = noiseSigma;
@@ -79,7 +80,7 @@ namespace Enf.OcsFFT.Core.Signals
 
         private void Reseed()
         {
-            // a non-zero LCG seed (0 would stick at 0 forever)
+            // Preserve the documented default seed and existing odd-seed mapping.
             _rng = (uint)(_seed == 0 ? 0x5EED1234 : _seed) | 1u;
             _spareGaussian = 0.0;
             _hasSpare = false;
@@ -181,6 +182,9 @@ namespace Enf.OcsFFT.Core.Signals
             }
             // Box-Muller on two LCG uniforms (the guard keeps log() finite)
             double u1 = NextUniform();
+            // Only the radius uniform enters log(); keep all ordinary seeded
+            // sequences byte-identical and map the exact-zero bin to its midpoint.
+            if (u1 == 0.0) u1 = 0.5 / 16777216.0;
             double u2 = NextUniform();
             double r = Math.Sqrt(-2.0 * Math.Log(u1));
             double theta = 2.0 * Math.PI * u2;

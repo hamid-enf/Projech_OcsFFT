@@ -10,6 +10,7 @@
 # Every check must pass before a commit is pushed. The checks encode the
 # real build/run traps this project has hit (see docs/SESSION_LOG.md).
 # =====================================================================
+import hashlib
 import json
 import os
 import re
@@ -442,6 +443,18 @@ def check_no_archives():
         for name in files:
             if os.path.splitext(name)[1].lower() in bad:
                 if at_root and delivery.match(name):
+                    continue
+                # User-supplied three-session review evidence, already tracked
+                # verbatim. Only this exact root file AND digest are allowed;
+                # arbitrary archives and replaced evidence remain failures.
+                if at_root and name == "Debugs_v0.1.zip":
+                    digest = hashlib.sha256()
+                    with open(os.path.join(base, name), "rb") as stream:
+                        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                            digest.update(chunk)
+                    if digest.hexdigest() == "c5baefc8e805f11b0c0d420683618a79969f259542e702323bd3ffcbdfa97a0a":
+                        continue
+                    problems.append("report archive digest mismatch: " + name)
                     continue
                 problems.append("archive file in repo: " + os.path.relpath(os.path.join(base, name), ROOT))
     return problems
@@ -45270,6 +45283,24 @@ def check_r282431_xy_partial_guard_fixtures():
 
 
 CHECKS.append(("R282.431 Signal Lab XY partial guard fixtures", check_r282431_xy_partial_guard_fixtures))
+
+
+def check_report_regression_wiring():
+    """Arb editor and readout wiring; structural only, not WPF or hardware."""
+    problems = []
+    for name in ("test_editor_seams.py", "test_format_contract.py", "test_static_policy.py"):
+        script = os.path.join(ROOT, "tools", "ReportRegressionProbe", name)
+        try:
+            result = subprocess.run([sys.executable, script], capture_output=True, text=True, timeout=60)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            problems.append(name + " did not complete: " + str(exc))
+            continue
+        if result.returncode != 0:
+            problems.append(name + " failed:\n" + (result.stdout + result.stderr)[-4000:])
+    return problems
+
+
+CHECKS.append(("R282.432 report regression: Arb metadata and numeric readout wiring", check_report_regression_wiring))
 
 
 def main():

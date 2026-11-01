@@ -2738,8 +2738,8 @@ namespace Enf.OcsFFT.App.Views
                     if (!_boardCaptureBusy) return;
                     double elapsed = _boardCaptureStopwatch.Elapsed.TotalSeconds;
                     HintText.Text = "Capturing board @ " + FormatRate(_boardCaptureRateHz)
-                        + " (" + elapsed.ToString("0.1", CultureInfo.InvariantCulture)
-                        + " / " + _boardCaptureExpectedSec.ToString("0.1", CultureInfo.InvariantCulture)
+                        + " (" + elapsed.ToString("0.0", CultureInfo.InvariantCulture)
+                        + " / " + _boardCaptureExpectedSec.ToString("0.0", CultureInfo.InvariantCulture)
                         + " s) \u2014 UI unlocked; click \u2715 Cancel to abort\u2026";
                 };
             }

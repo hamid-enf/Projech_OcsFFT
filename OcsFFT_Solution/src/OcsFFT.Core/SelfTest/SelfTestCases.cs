@@ -984,6 +984,19 @@ namespace Enf.OcsFFT.Core
             }
             SelfTest.Check(pairOk, "IQ pair coherence: I+Q tick advances the symbol stream once (the twin returns the cache)");
 
+            // SL-02: reset from either view restores seed, first symbol,
+            // fractional phase, shared cache, and BOTH view counters.
+            var replayIq = new IqSignal(48000, 16, 4500, 17, 0.9);
+            ISampleSource replayI = replayIq.IChannel, replayQ = replayIq.QChannel;
+            double[] replayFirstI = replayI.Generate(2001), replayFirstQ = replayQ.Generate(2001);
+            replayI.Generate(13); // leave a half-pair pending
+            replayQ.Reset();
+            bool iqReset = replayI.SamplesEmitted == 0 && replayQ.SamplesEmitted == 0;
+            double[] replayAgainI = replayI.Generate(2001), replayAgainQ = replayQ.Generate(2001);
+            for (int i = 0; iqReset && i < replayFirstI.Length; i++)
+                if (replayFirstI[i] != replayAgainI[i] || replayFirstQ[i] != replayAgainQ[i]) iqReset = false;
+            SelfTest.Check(iqReset, "IQ reset: pending cache and both counters clear; seed, symbol and phase replay");
+
             // --- R223 (the arb editor goes dual): the table ops — every
             //     golden simulated in Python FIRST (mirror_r223.py).
             double[] opsRev = ArbTableOps.Reverse(new double[] { 1, 2, 3, 4 });
@@ -7277,6 +7290,11 @@ namespace Enf.OcsFFT.Core
             // --------------------------------------------------------------
             // Expression evaluator — sampling + variables.
             // --------------------------------------------------------------
+            bool expressionNonFinite = false;
+            try { ExpressionEvaluator.Sample("1/(n-3)", 100, 5); }
+            catch (ArgumentException ex) { expressionNonFinite = ex.Message.Contains("sample 3"); }
+            SelfTest.Check(expressionNonFinite,
+                "expression table: a non-finite result is rejected with its first sample index");
             double[] grid = ExpressionEvaluator.Sample("n/fs", 100, 5);
             SelfTest.Check(
                 grid.Length == 5
@@ -7510,33 +7528,46 @@ namespace Enf.OcsFFT.Core
             SelfTest.Check(offCanvas[19] == 0 && offCanvas.Length == 20,
                 "arb draw: a hop outside the table's span is ignored (no growth, no fake data)");
 
-            // the undo/redo stack (the semantics, mirror-pinned)
+            // SL-24: history carries the actual current state through redo.
             var editStack = new ArbEditStack(64);
-            editStack.Push(new double[] { 1 }, "one");
-            editStack.Push(new double[] { 2 }, "two");
-            editStack.Push(new double[] { 3 }, "three");
-            // each undo's label is captured SEPARATELY — one variable reused
-            // for two sequential calls then asserted against both values is
-            // always false (the bug class check #74 now pins).
+            double[] editCurrent = new double[] { 1 };
+            editStack.Push(editCurrent, "one"); editCurrent = new double[] { 2 };
+            editStack.Push(editCurrent, "two"); editCurrent = new double[] { 3 };
+            editStack.Push(editCurrent, "three"); editCurrent = new double[] { 4 };
             double[] undoTable;
             string label3, label2;
-            bool step3 = editStack.Undo(out undoTable, out label3);
-            bool step2 = editStack.Undo(out undoTable, out label2);
+            bool step3 = editStack.Undo(editCurrent, out undoTable, out label3);
+            bool thirdTable = undoTable[0] == 3; editCurrent = undoTable;
+            bool step2 = editStack.Undo(editCurrent, out undoTable, out label2);
+            bool secondTable = undoTable[0] == 2; editCurrent = undoTable;
             double[] redoTable; string redoLabel;
-            bool redone = editStack.Redo(out redoTable, out redoLabel);
-            SelfTest.Check(step3 && label3 == "three" && step2 && label2 == "two"
-                && redone && redoLabel == "two",
-                "arb undo: walks back and forward ('three' -> 'two' -> redo 'two')");
+            bool redone = editStack.Redo(editCurrent, out redoTable, out redoLabel);
+            SelfTest.Check(step3 && label3 == "three" && thirdTable && step2 && label2 == "two" && secondTable
+                && redone && redoLabel == "two" && redoTable[0] == 3,
+                "arb undo/redo: 4 -> 3 -> 2 -> redo 3; labels and actual tables agree");
             editStack.Push(new double[] { 9 }, "new");
-            bool redoAfterPush = editStack.Redo(out redoTable, out redoLabel);
+            bool redoAfterPush = editStack.Redo(new double[] { 10 }, out redoTable, out redoLabel);
             SelfTest.Check(!redoAfterPush,
                 "arb undo: a new push clears the redo future (the classic law)");
+            var editMetadata = new ArbEditStack(2);
+            editMetadata.Push(new double[] { 1, 2 }, "stereo import", 48000.125, "original");
+            double savedRate; string savedNote;
+            bool undoMetadata = editMetadata.Undo(new double[] { 5, 6 }, 96000.25, "WAV",
+                out undoTable, out label3, out savedRate, out savedNote);
+            bool beforeMetadata = undoMetadata && undoTable[0] == 1 && savedRate == 48000.125 && savedNote == "original";
+            bool redoMetadata = editMetadata.Redo(undoTable, savedRate, savedNote,
+                out redoTable, out redoLabel, out savedRate, out savedNote);
+            SelfTest.Check(beforeMetadata && redoMetadata && redoTable[0] == 5
+                && savedRate == 96000.25 && savedNote == "WAV",
+                "arb undo/redo: stored sample rate and source note follow each restored table");
             var capped = new ArbEditStack(3);
             for (int i = 0; i < 5; i++) capped.Push(new double[] { i }, "e" + i);
             string l1 = null, l2 = null, l3 = null, l4 = null;
-            double[] t1;
-            capped.Undo(out t1, out l1); capped.Undo(out t1, out l2);
-            capped.Undo(out t1, out l3); bool fourth = capped.Undo(out t1, out l4);
+            double[] t1, capCurrent = new double[] { 5 };
+            capped.Undo(capCurrent, out t1, out l1); capCurrent = t1;
+            capped.Undo(capCurrent, out t1, out l2); capCurrent = t1;
+            capped.Undo(capCurrent, out t1, out l3); capCurrent = t1;
+            bool fourth = capped.Undo(capCurrent, out t1, out l4);
             SelfTest.Check(l1 == "e4" && l2 == "e3" && l3 == "e2" && !fourth,
                 "arb undo: the cap evicts the OLDEST (3 deep after 5 pushes: e4,e3,e2, then the end)");
             var isolated = new ArbEditStack(8);
@@ -7544,7 +7575,7 @@ namespace Enf.OcsFFT.Core
             isolated.Push(shared, "x");
             shared[0] = 99.0;
             double[] snapshot; string snapLabel;
-            isolated.Undo(out snapshot, out snapLabel);
+            isolated.Undo(shared, out snapshot, out snapLabel);
             SelfTest.Check(snapshot[0] == 1.0,
                 "arb undo: snapshots are clones (later mutation never rewrites history)");
 
@@ -24717,6 +24748,26 @@ VAL_ 300 Bbb 0 ""x"" ;
             SelfTest.Check(rampOk,
                 "burst: each burst RESTARTS the waveform (phase 0 every burst) - the ramp replays 0,1 in every burst (table-exact)");
 
+            // SL-19/20: equality has no idle step; trigger-held values
+            // count toward the same ISampleSource SamplesEmitted contract.
+            var adjacentBurst = SequenceSource.Burst(new ArbitrarySignal(new double[] { 1, 2, 3 }, 10000, true),
+                2, 2, 3, -1);
+            double[] adjacent = adjacentBurst.Generate(8);
+            double[] adjacentWant = { 1, 2, 1, 2, 1, 2, -1, -1 };
+            bool adjacentOk = true;
+            for (int i = 0; i < adjacentWant.Length; i++) if (adjacent[i] != adjacentWant[i]) adjacentOk = false;
+            SelfTest.Check(adjacentOk, "burst: equal period/length produces adjacent bursts then idle");
+            var heldSequence = new SequenceSource(10000, new List<SequenceStep>
+            {
+                SequenceStep.Waveform(new ArbitrarySignal(new double[] { 1, 2, 3 }, 10000, true), 3, 1),
+                SequenceStep.Wait(2, -1)
+            }, SequenceAdvanceMode.Trigger);
+            double[] held = heldSequence.Generate(5);
+            bool heldOk = held.Length == 5 && held[3] == 3 && held[4] == 3 && heldSequence.SamplesEmitted == 5;
+            heldSequence.Generate(2);
+            SelfTest.Check(heldOk && heldSequence.SamplesEmitted == 7,
+                "sequence: held samples count as emitted during trigger waits");
+
             // ---- the honest refusals ------------------------------------------
             SelfTest.CheckThrows<ArgumentException>(delegate
             { new SequenceSource(10000, new List<SequenceStep>()); },
@@ -30783,8 +30834,8 @@ VAL_ 300 Bbb 0 ""x"" ;
             int[] pn23Bits = BitsOf(pn23.Generate(128), 4);
             string head = "";
             for (int k = 0; k < 32; k++) head += pn23Bits[k];
-            SelfTest.Check(head == "11111111111111100000000000000011",
-                "PRBS PN23: the first 32 bits from the all-ones seed match the mirror bit-for-bit (" + head + ")");
+            SelfTest.Check(head == "11111111111111111100000000000000",
+                "PRBS PN23: the first 32 bits from the all-ones seed match the corrected maximal mask (" + head + ")");
 
             var rate = new PrbsGenerator(10000, 1000, 3);   // 10 samples per bit
             double[] rateStream = rate.Generate(30);
@@ -39658,6 +39709,15 @@ steps:
             SelfTest.Check(nStd > 0.08 && nStd < 0.12,
                 "the injected noise sigma lands (0.1 V asked, " + nStd.ToString("0.000") + " measured)",
                 "sigma out of range");
+
+            // SL-07: this odd seed advances the 32-bit LCG to zero on
+            // its first draw, exercising log(0) without waiting for chance.
+            FaultInjectionSource zeroRadius = new FaultInjectionSource(new ConstSource(0.0),
+                1, 0, 0, 1, 634785765);
+            double[] finiteNoise = zeroRadius.Generate(2);
+            SelfTest.Check(!double.IsNaN(finiteNoise[0]) && !double.IsInfinity(finiteNoise[0])
+                && !double.IsNaN(finiteNoise[1]) && !double.IsInfinity(finiteNoise[1]),
+                "fault noise: Box-Muller zero-radius uniform produces finite samples");
 
             // (b) droop: 50 %/s decays linearly on the elapsed time
             FaultInjectionSource drooping = new FaultInjectionSource(new ConstSource(1.0),

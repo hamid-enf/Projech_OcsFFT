@@ -22,7 +22,7 @@
 // exhausted jumps with no wave/wait reachable) throws
 // InvalidOperationException — never a silent infinite loop.
 //
-// BURST = THE SAME ENGINE, configured: [WAVE(burst), WAIT(period −
+// BURST = THE SAME ENGINE, configured: [WAVE(burst), optional WAIT(period −
 // burst, idle), JUMP(0, count − 1), WAIT(long.MaxValue, idle)] — the
 // N-cycle gated output. The count pin: 1..1,000,000 (the AFG31000 scan
 // anchor, "burst 1..10⁶"). The terminal wait rests at the idle level —
@@ -210,8 +210,9 @@ namespace Enf.OcsFFT.Core.Signals
         }
 
         /// <summary>The N-cycle gated output — THE SAME ENGINE,
-        /// configured: [WAVE(burst), WAIT(period − burst, idle),
-        /// JUMP(0, count − 1), WAIT(~forever, idle)]. Count pin:
+        /// configured: [WAVE(burst), optional WAIT(period − burst, idle),
+        /// JUMP(0, count − 1), WAIT(~forever, idle)]. Equal period and burst
+        /// length means adjacent bursts without a zero-length wait. Count pin:
         /// 1..1,000,000 (the AFG31000 scan anchor).</summary>
         public static SequenceSource Burst(ISampleSource source, long burstSamples,
             long periodSamples, long burstCount, double idleLevel)
@@ -225,13 +226,12 @@ namespace Enf.OcsFFT.Core.Signals
             if (burstCount < 1 || burstCount > MaxBurstCount)
                 throw new ArgumentOutOfRangeException("burstCount",
                     "The burst count must be 1.." + MaxBurstCount + " (the instrument anchor).");
-            var steps = new List<SequenceStep>
-            {
-                SequenceStep.Waveform(source, burstSamples, 1),
-                SequenceStep.Wait(periodSamples - burstSamples, idleLevel),
-                SequenceStep.Jump(0, (int)(burstCount - 1)),
-                SequenceStep.Wait(long.MaxValue, idleLevel)
-            };
+            var steps = new List<SequenceStep>();
+            steps.Add(SequenceStep.Waveform(source, burstSamples, 1));
+            if (periodSamples > burstSamples)
+                steps.Add(SequenceStep.Wait(periodSamples - burstSamples, idleLevel));
+            steps.Add(SequenceStep.Jump(0, (int)(burstCount - 1)));
+            steps.Add(SequenceStep.Wait(long.MaxValue, idleLevel));
             return new SequenceSource(source.SampleRateHz, steps);
         }
 
@@ -265,6 +265,7 @@ namespace Enf.OcsFFT.Core.Signals
                         continue;
                     }
                     for (int i = filled; i < count; i++) chunk[i] = _holdLevel;
+                    SamplesEmitted += count; // held values were emitted too
                     return chunk;
                 }
                 SequenceStep step = _steps[_index];

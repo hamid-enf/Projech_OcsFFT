@@ -1128,6 +1128,32 @@ namespace Enf.OcsFFT.Transport
                     }
 
                 }
+                // This fixture implements the older pattern protocol and
+                // ignores repeat/hold TLVs. Do not upload data if the requested
+                // execution semantics were not echoed by that firmware.
+                var fakeOldPattern = new FakeEnfBoard();
+                using (EnfDevice device = new EnfDevice(fakeOldPattern, fakeOldPattern.Source, null))
+                {
+                    device.Open();
+                    var oldReq = new EnfPwmPatternRequest
+                    { Output = 7, Psc = 3, Arr = 239, Points = 4, RepeatCount = 1 };
+                    uint[] oldTable = new uint[] { 0, 60, 120, 240 };
+                    bool finiteRefused = false, heldRefused = false;
+                    try { device.SetPwmPatternEx(oldReq, oldTable); }
+                    catch (InvalidOperationException) { finiteRefused = true; }
+                    oldReq.RepeatCount = 0;
+                    oldReq.HoldStart = true;
+                    try { device.SetPwmPatternEx(oldReq, oldTable); }
+                    catch (InvalidOperationException) { heldRefused = true; }
+                    SelfTest.Check(finiteRefused && heldRefused
+                        && fakeOldPattern.CommandCount(EnfProtocol.CmdSetPwmPatternData) == 0,
+                        "encoder safety: old firmware cannot silently downgrade finite or held output before data upload");
+                    oldReq.HoldStart = false;
+                    EnfPwmPatternEcho continuous = device.SetPwmPatternEx(oldReq, oldTable);
+                    SelfTest.Check(continuous.Running,
+                        "encoder safety: explicitly requested legacy continuous mode remains available");
+                    device.SetPwmPatternStop(7);
+                }
                 // an old flash: BAD_CMD on 0x19 — the loud refusal, and a
                 // v1-only descriptor that leaves the rack table empty
                 var fakeOld = new FakeEnfBoard { PwmBadCmd = true, PwmOldFlash = true };

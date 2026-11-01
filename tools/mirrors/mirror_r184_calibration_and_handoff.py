@@ -145,8 +145,11 @@ def test_6_r184a_cross_runtime_json_dicts_and_arb_undo_arity():
     arb_cs = open(os.path.join(ROOT, "OcsFFT_Solution", "src", "OcsFFT.App", "Views", "ArbWaveEditorWindow.xaml.cs"), encoding="utf-8-sig").read()
     assert "_undoA.Push(_chA.Table)" not in arb_cs
     assert "_undoB.Push(_chB.Table)" not in arb_cs
-    assert '_undoA.Push(_chA.Table, "load Signal Lab wave")' in arb_cs
-    assert '_undoB.Push(_chB.Table, "load Signal Lab pair")' in arb_cs
+    # R282.432: hand-off history also carries the old rate and provenance;
+    # the old two-argument anchors can no longer restore a consistent table.
+    assert '_undoA.Push(_chA.Table, "load Signal Lab wave", _chA.Fs, _chA.SourceNote)' in arb_cs
+    assert '_undoA.Push(_chA.Table, "load Signal Lab pair", _chA.Fs, _chA.SourceNote)' in arb_cs
+    assert '_undoB.Push(_chB.Table, "load Signal Lab pair", _chB.Fs, _chB.SourceNote)' in arb_cs
 
 
 def main():

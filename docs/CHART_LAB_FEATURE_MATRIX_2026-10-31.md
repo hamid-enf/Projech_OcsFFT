@@ -1,12 +1,18 @@
 # Chart Lab — ماتریس قابلیت‌ها، gesture و نمایش، `R282.405`
 
+## R282.432 — وضعیت جاری 2D موازی
+
+`NativeTimeSnapshot` از ۱ تا ۴ سری هم‌طول و ۲–۸۱۹۲ نمونهٔ اصلی یک کپی مستقل با `i/fs` و gap صریح می‌سازد. Signal Lab فقط snapshot آخرین preview موفق recipe در YT را می‌دهد، نه پخش، دادهٔ capture یا متن ویرایش‌نشدهٔ جدید. Arb از کانال فعال جدول خام و نرخ ذخیره‌شده را کپی می‌کند: پیش از scale/offset/invert/range fit، نه خروجی DAC؛ جداول خارج سقف بدون truncation رد می‌شوند. پنجره نمایش است، بدون auto-refresh، measurement، acquisition یا write-back. Y مشترک و واحد source است؛ سمت Y، gutter، border، grid، palette، line/points، pan چپ و zoom راست در Lab هستند. SciChart، خروجی و دادهٔ اصلی باقی‌اند؛ برابری Scope/MSO/Editor/Digital، live، Windows/DPI و benchmark بازند. راندها و تست‌ها [`CHART_LAB_PROGRESS_2026-11-01.md`](CHART_LAB_PROGRESS_2026-11-01.md). توسعهٔ 3D/رباتیک متوقف است؛ شرح‌های پایین تاریخی‌اند.
+
+
+
 ## جایگاه و منبع
 
-کاربر کارت `R282.334` را به‌طور کلی «همه تست‌ها اکی» گزارش کرد؛ جزئیات اجرا، لاگ، benchmark، سنجش برد و sync از آن نتیجه گرفته نمی‌شود. سپس خواست قابلیت چارت‌های Oscilloscope، Signal Lab، Editor، Digital Output و Digital Input از سورس بررسی و به‌تدریج در موتور بومی پیاده شوند. این سند موجودی یک snapshot از کد است، نه ادعای برابری یا پذیرش چارت‌های تولیدی. **فقط Lab و دادهٔ مصنوعی تغییر کرده‌اند؛ SciChart، مجوز، چارت‌های اصلی و acquisition حذف یا جایگزین نشده‌اند.**
+کاربر کارت `R282.334` را به‌طور کلی «همه تست‌ها اکی» گزارش کرد؛ جزئیات اجرا، لاگ، benchmark، سنجش برد و sync از آن نتیجه گرفته نمی‌شود. سپس خواست قابلیت چارت‌های Oscilloscope، Signal Lab، Editor، Digital Output و Digital Input از سورس بررسی و به‌تدریج در موتور بومی پیاده شوند. این سند موجودی یک snapshot از کد است، نه ادعای برابری یا پذیرش چارت‌های تولیدی. **در snapshot تاریخی این ماتریس فقط Lab و دادهٔ مصنوعی تغییر کرده بودند؛ پایلوت‌های اختیاری جدید در بند جاری بالا آمده‌اند. SciChart، مجوز، چارت‌های اصلی و acquisition حذف یا جایگزین نشده‌اند.**
 
 منابع خوانده‌شده: `OcsFFT.App/Views/{OscilloscopeWindow,SignalLabWindow,ArbWaveEditorWindow,DigitalScopeWindow,PatternOutWindow,LogicAnalyzerWindow}.xaml{,.cs}`، کنترل‌های `OcsFFT.Charting/Views/{SimpleLineChart,DigitalLaneChart,ZoomToolbar}.xaml{,.cs}` و `OcsFFT.Charting.Native`. `DigitalScopeWindow` همان پنجرهٔ Digital Output با پیش‌نمایش PWM است؛ `PatternOutWindow` خروجی جدول/الگو را نیز پوشش می‌دهد. شمارهٔ خطوط ممکن است در آینده تغییر کند؛ نام کلاس، کنترل و handler معیار جست‌وجو است.
 
-## به‌روزرسانی `R282.401` تا `R282.405` — وضعیت فعلی
+## به‌روزرسانی `R282.401` تا `R282.405` — تاریخی
 
 | حوزه | اکنون در Lab مصنوعی | مرز و باقی‌مانده |
 |---|---|---|

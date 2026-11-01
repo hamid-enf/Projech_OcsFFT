@@ -36,7 +36,7 @@ def check(overlay=None, bom_overlay=None):
 
     for path in [BASE + 'src/OcsFFT.App/Views/NativeChartLabWindow.cs',
                  BASE + 'src/OcsFFT.App/Views/ChartLabSamples.cs', BASE + 'src/OcsFFT.App/Views/ChartLabAnalysis.cs', BASE + 'src/OcsFFT.App/Views/ChartLabProtocol.cs', BASE + 'src/OcsFFT.App/Views/NativeFilterPreviewWindow.cs',
-                 BASE + 'src/OcsFFT.App/Views/NativeTimePreviewWindow.cs', BASE + 'src/OcsFFT.App/Views/SignalLabWindow.NativeTime.cs', BASE + 'src/OcsFFT.App/Views/SignalLabWindow.RecipePreview.cs',
+                 BASE + 'src/OcsFFT.App/Views/NativeTimePreviewWindow.cs', BASE + 'src/OcsFFT.App/Views/ArbWaveEditorWindow.NativeTime.cs', BASE + 'src/OcsFFT.App/Views/SignalLabWindow.NativeTime.cs', BASE + 'src/OcsFFT.App/Views/SignalLabWindow.RecipePreview.cs',
                  BASE + 'src/OcsFFT.Charting.Native/NativeTimeSnapshot.cs', BASE + 'src/OcsFFT.Core/BuildInfo.cs']:
         check_source_bom(path)
 

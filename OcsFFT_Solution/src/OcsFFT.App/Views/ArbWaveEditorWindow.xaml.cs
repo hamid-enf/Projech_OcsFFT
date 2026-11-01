@@ -258,7 +258,7 @@ namespace Enf.OcsFFT.App.Views
         {
             if (Active.Table != null && Active.Table.Length > 0)
             {
-                UndoStack.Push(Active.Table, label);
+                UndoStack.Push(Active.Table, label, Active.Fs, Active.SourceNote);
             }
         }
 
@@ -266,41 +266,54 @@ namespace Enf.OcsFFT.App.Views
         {
             if (ch.Table != null && ch.Table.Length > 0)
             {
-                stack.Push(ch.Table, label);
+                stack.Push(ch.Table, label, ch.Fs, ch.SourceNote);
             }
         }
 
         private void OnUndo(object sender, RoutedEventArgs e)
         {
             double[] table;
-            string label;
-            if (!UndoStack.Undo(out table, out label))
+            string label, note;
+            double rate;
+            if (Active.Table == null || !UndoStack.Undo(Active.Table, Active.Fs, Active.SourceNote,
+                out table, out label, out rate, out note))
             {
                 HintText.Text = "Nothing to undo on channel " + (_editingB ? "B" : "A") + ".";
                 return;
             }
             Active.Table = table;
+            Active.Fs = rate;
+            Active.SourceNote = note;
             Active.LengthText = table.Length.ToString(CultureInfo.InvariantCulture);
-            Active.SourceNote = Active.SourceNote + " · undone '" + label + "'";
+            SampleRateBox.Text = rate.ToString("R", CultureInfo.InvariantCulture);
+            LengthBox.Text = Active.LengthText;
             RenderAll();
             UpdateOpButtons();
-            HintText.Text = "Undone on " + (_editingB ? "B" : "A") + ": '" + label + "'.";
+            HintText.Text = "Undone on " + (_editingB ? "B" : "A") + ": '" + label
+                + "'. Table, rate and source note restored; output settings are unchanged.";
         }
 
         private void OnRedo(object sender, RoutedEventArgs e)
         {
             double[] table;
-            string label;
-            if (!UndoStack.Redo(out table, out label))
+            string label, note;
+            double rate;
+            if (Active.Table == null || !UndoStack.Redo(Active.Table, Active.Fs, Active.SourceNote,
+                out table, out label, out rate, out note))
             {
                 HintText.Text = "Nothing to redo on channel " + (_editingB ? "B" : "A") + ".";
                 return;
             }
             Active.Table = table;
+            Active.Fs = rate;
+            Active.SourceNote = note;
             Active.LengthText = table.Length.ToString(CultureInfo.InvariantCulture);
+            SampleRateBox.Text = rate.ToString("R", CultureInfo.InvariantCulture);
+            LengthBox.Text = Active.LengthText;
             RenderAll();
             UpdateOpButtons();
-            HintText.Text = "Re-done on " + (_editingB ? "B" : "A") + ": '" + label + "'.";
+            HintText.Text = "Re-done on " + (_editingB ? "B" : "A") + ": '" + label
+                + "'. Table, rate and source note restored; output settings are unchanged.";
         }
 
         // ==================================================================
@@ -378,7 +391,9 @@ namespace Enf.OcsFFT.App.Views
             catch { }   // the audit line must never break a build
             if (TrackToggle.IsChecked == true && !_editingB)
             {
-                _chB.Table = (double[])table.Clone();
+                double[] tracked = (double[])table.Clone();
+                _undoB.Clear(); // B was replaced outside its edit history
+                _chB.Table = tracked;
                 _chB.Fs = fs;
                 _chB.SourceNote = source + " (tracked)";
                 _chB.LengthText = Active.LengthText;
@@ -483,7 +498,7 @@ namespace Enf.OcsFFT.App.Views
                     RenderAll();
                     HintText.Text = "Stereo WAV: L -> channel " + (_editingB ? "B" : "A")
                         + ", R -> channel " + (_editingB ? "A" : "B") + " (" + channels[0].Length.ToString("N0", CultureInfo.InvariantCulture)
-                        + " frames @ " + fs.ToString("0.###", CultureInfo.InvariantCulture) + " Hz; undo brings both back).";
+                        + " frames @ " + fs.ToString("0.###", CultureInfo.InvariantCulture) + " Hz; undo each channel separately to restore its previous table, rate and source note, when available).";
                 }
                 else
                 {
@@ -1806,7 +1821,10 @@ namespace Enf.OcsFFT.App.Views
                 HintText.Text = "Nothing to copy — channel " + (from == _chA ? "A" : "B") + " has no table.";
                 return;
             }
-            to.Table = (double[])from.Table.Clone();
+            double[] copied = (double[])from.Table.Clone();
+            ArbEditStack targetUndo = to == _chA ? _undoA : _undoB;
+            targetUndo.Clear(); // copy replaces table AND settings; do not restore an unrelated old table
+            to.Table = copied;
             to.Fs = from.Fs;
             to.SourceNote = from.SourceNote + " (copied " + label + ")";
             to.PointsText = from.PointsText;
@@ -1818,7 +1836,7 @@ namespace Enf.OcsFFT.App.Views
             UpdateOpButtons();
             RenderAll();
             HintText.Text = "Copied " + label + " (" + to.Table.Length.ToString("N0", CultureInfo.InvariantCulture)
-                + " samples + the channel settings).";
+                + " samples + the channel settings); target undo/redo history cleared.";
         }
 
         private void OnSwapChannels(object sender, RoutedEventArgs e)
@@ -1829,6 +1847,7 @@ namespace Enf.OcsFFT.App.Views
                 HintText.Text = "Nothing to swap — build a channel first.";
                 return;
             }
+            _undoA.Clear(); _undoB.Clear(); // swap replaces both channel states
             var t = _chA.Table; _chA.Table = _chB.Table; _chB.Table = t;
             double fs = _chA.Fs; _chA.Fs = _chB.Fs; _chB.Fs = fs;
             string s = _chA.SourceNote; _chA.SourceNote = _chB.SourceNote; _chB.SourceNote = s;
@@ -1840,7 +1859,7 @@ namespace Enf.OcsFFT.App.Views
             bool inv = _chA.Invert; _chA.Invert = _chB.Invert; _chB.Invert = inv;
             SetEditingChannel(_editingB);   // reload the fields (same side, new content)
             RenderAll();
-            HintText.Text = "Swapped A and B.";
+            HintText.Text = "Swapped A and B; both undo/redo histories cleared.";
         }
 
         // ==================================================================
@@ -1893,6 +1912,10 @@ namespace Enf.OcsFFT.App.Views
         private void OnViewAb(object sender, RoutedEventArgs e) { SetView(ViewMode.Ab); }
         private void OnViewSum(object sender, RoutedEventArgs e) { SetView(ViewMode.Sum); }
         private void OnViewXy(object sender, RoutedEventArgs e) { SetView(ViewMode.Xy); }
+        private void OnNativeRawTablePreviewClicked(object sender, RoutedEventArgs e)
+        {
+            OnNativeRawTablePreview(sender, e);
+        }
 
         private void OnAvDivChanged(object sender, SelectionChangedEventArgs e)
         {
@@ -2168,7 +2191,7 @@ namespace Enf.OcsFFT.App.Views
         {
             if (samples == null || samples.Length == 0) throw new ArgumentException("External waveform needs at least one sample.");
             if (double.IsNaN(sampleRateHz) || double.IsInfinity(sampleRateHz) || sampleRateHz <= 0) throw new ArgumentOutOfRangeException(nameof(sampleRateHz));
-            if (_chA.Table != null && _chA.Table.Length > 0) _undoA.Push(_chA.Table, "load Signal Lab wave");
+            if (_chA.Table != null && _chA.Table.Length > 0) _undoA.Push(_chA.Table, "load Signal Lab wave", _chA.Fs, _chA.SourceNote);
             _chA.Table = (double[])samples.Clone();
             _chA.Fs = sampleRateHz;
             _chA.LengthText = samples.Length.ToString(CultureInfo.InvariantCulture);
@@ -2195,8 +2218,8 @@ namespace Enf.OcsFFT.App.Views
                 throw new ArgumentException("External waveform pair requires non-empty A and B sample tables.");
             if (fsA <= 0 || double.IsNaN(fsA) || fsB <= 0 || double.IsNaN(fsB))
                 throw new ArgumentOutOfRangeException(nameof(fsA));
-            if (_chA.Table != null && _chA.Table.Length > 0) _undoA.Push(_chA.Table, "load Signal Lab pair");
-            if (_chB.Table != null && _chB.Table.Length > 0) _undoB.Push(_chB.Table, "load Signal Lab pair");
+            if (_chA.Table != null && _chA.Table.Length > 0) _undoA.Push(_chA.Table, "load Signal Lab pair", _chA.Fs, _chA.SourceNote);
+            if (_chB.Table != null && _chB.Table.Length > 0) _undoB.Push(_chB.Table, "load Signal Lab pair", _chB.Fs, _chB.SourceNote);
             string baseNote = string.IsNullOrWhiteSpace(sourceNote) ? "Signal Lab" : sourceNote.Trim();
             _chA.Table = (double[])samplesA.Clone();
             _chA.Fs = fsA;

@@ -19,9 +19,9 @@
 //   * '^' binds TIGHTER than unary minus: -3^2 = -9 (math convention).
 //   * '%' is the C# remainder (sign of the dividend): -7%3 = -1.
 //   * '/' follows IEEE rules INSIDE the evaluator: 1/0 = +Infinity,
-//     0/0 = NaN — but the SAMPLE that leaves SampleChannels is held to
-//     the last good value (R282at-B53, his finite-data law: no Infinity
-//     ever enters the sample arrays).
+//     0/0 = NaN. SampleChannels defaults to hold-last for display, with
+//     a strict rejection option. Sample for authored tables rejects any
+//     non-finite value, naming the sample rather than inventing data.
 //   * round() is banker's rounding (Math.Round default): round(2.5) = 2.
 //   * sinc is the UNNORMALIZED form sin(x)/x with sinc(0) = 1.
 // Variables: t (seconds), n (sample index), fs (sample rate).
@@ -122,7 +122,7 @@ namespace Enf.OcsFFT.Core.Signals
             {
                 throw new ArgumentException("Channel names and data must be parallel non-null arrays.");
             }
-            NumericGuard.PositiveFinite(sampleRateHz, "count");
+            NumericGuard.PositiveFinite(sampleRateHz, "sampleRateHz");
             if (count < 0) throw new ArgumentOutOfRangeException("count");
             foreach (double[] row in channelData)
             {
@@ -167,6 +167,8 @@ namespace Enf.OcsFFT.Core.Signals
         /// <summary>
         /// Sample an expression into a table: entry i is the expression with
         /// t = i/fs and n = i. Sample rate must be positive; count >= 0.
+        /// Rejects non-finite results with the first offending sample index;
+        /// no partial table is returned or silently repaired.
         /// </summary>
         public static double[] Sample(string expression, double sampleRateHz, int count)
         {
@@ -180,7 +182,11 @@ namespace Enf.OcsFFT.Core.Signals
             var table = new double[count];
             for (int i = 0; i < count; i++)
             {
-                table[i] = root.Evaluate(i / sampleRateHz, i, sampleRateHz, null);
+                double value = root.Evaluate(i / sampleRateHz, i, sampleRateHz, null);
+                if (double.IsNaN(value) || double.IsInfinity(value))
+                    throw new ArgumentException("Expression output is non-finite at sample "
+                        + i.ToString(CultureInfo.InvariantCulture) + ".");
+                table[i] = value;
             }
             return table;
         }

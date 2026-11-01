@@ -3425,7 +3425,7 @@ namespace Enf.OcsFFT.App.Views
             {
                 string dName = LogicLaws.BoardLaneName(CurrentBoardCapabilities(), dLane, _capture.LaneCount);
                 parts.Add(dName + ": "
-                    + (double.IsNaN(rep.DigitalDutyPercent) ? "n/a" : rep.DigitalDutyPercent.ToString("0.1", CultureInfo.InvariantCulture) + "% duty")
+                    + (double.IsNaN(rep.DigitalDutyPercent) ? "n/a" : rep.DigitalDutyPercent.ToString("0.0", CultureInfo.InvariantCulture) + "% duty")
                     + (double.IsNaN(rep.DigitalFreqHz) ? "" : " @ " + EngineeringFormat.Format(rep.DigitalFreqHz, "Hz"))
                     + " (" + rep.DigitalEdgeCount + " edges)");
             }

@@ -3,7 +3,7 @@
 // ---------------------------------------------------------------------------
 // R222 (SL-10): IQ GENERATION — the answer to EasyIQ. A constellation
 // (ModulationMath's unit-average-power square grids: order 4 = QPSK grid,
-// 16 / 64 = square QAM) driven by a seeded PRBS symbol stream at a symbol
+// 16 / 64 = square QAM) driven by a seeded LCG symbol stream at a symbol
 // rate; I rides DAC-A, Q rides DAC-B (SignalFactory.CreatePair builds the
 // DualChannelSource straight from this engine — no mutual AM, the pair
 // stays orthonormal). The XY view shows the constellation for free.
@@ -28,7 +28,9 @@ namespace Enf.OcsFFT.Core.Signals
         private readonly double[] _pointsQ;
         private readonly double _samplesPerSymbol;
         private readonly int _order;
+        private readonly uint _initialSeed;
         private uint _lcg;                 // the seeded symbol stream (deterministic)
+        private long _iEmitted, _qEmitted; // views share one reset/phase origin
         private int _symbol;
         private double _posInSymbol;
 
@@ -50,12 +52,13 @@ namespace Enf.OcsFFT.Core.Signals
             if (symbolRateHz <= 0 || symbolRateHz > sampleRateHz / 2)
                 throw new ArgumentOutOfRangeException("symbolRateHz",
                     "Symbol rate must be > 0 and at most half the sample rate.");
-            if (peakAmplitude <= 0) throw new ArgumentOutOfRangeException("peakAmplitude");
+            NumericGuard.PositiveFinite(peakAmplitude, "peakAmplitude");
 
             SampleRateHz = sampleRateHz;
             _order = order;
             _samplesPerSymbol = sampleRateHz / symbolRateHz;
-            _lcg = seed <= 0 ? 0x2A5F1E3Du : (uint)seed;
+            _initialSeed = seed <= 0 ? 0x2A5F1E3Du : (uint)seed;
+            _lcg = _initialSeed;
 
             // the ideal grid (unit average power), scaled so the LARGEST
             // |I| or |Q| equals the requested per-axis peak.
@@ -134,12 +137,21 @@ namespace Enf.OcsFFT.Core.Signals
                 get { return _engine.SampleRateHz; }
             }
 
-            public long SamplesEmitted { get; private set; }
+            public long SamplesEmitted
+            {
+                get
+                {
+                    lock (((System.Collections.ICollection)_engine._pointsI).SyncRoot)
+                    {
+                        return _isI ? _engine._iEmitted : _engine._qEmitted;
+                    }
+                }
+            }
 
             public void Reset()
             {
-                // a shared engine resets only through its owner (the pair
-                // path never calls this); a standalone view resets fully
+                // Either view resets the shared phase, seed, cache and both
+                // counters. DualChannelSource.Reset may call both in turn.
                 lock (((System.Collections.ICollection)_engine._pointsI).SyncRoot)
                 {
                     _engine.ResetEngine();
@@ -162,14 +174,16 @@ namespace Enf.OcsFFT.Core.Signals
                         // the twin just produced this tick — return the cached half
                         double[] mine = _isI ? _engine._lastI : _engine._lastQ;
                         _engine._pendingSide = NonePending;
-                        SamplesEmitted += count;
+                        if (_isI) _engine._iEmitted += count;
+                        else _engine._qEmitted += count;
                         return mine;
                     }
                     _engine.ProduceBoth(count, out i, out q);
                     _engine._lastI = i;
                     _engine._lastQ = q;
                     _engine._pendingSide = side;
-                    SamplesEmitted += count;
+                    if (_isI) _engine._iEmitted += count;
+                    else _engine._qEmitted += count;
                     return _isI ? i : q;
                 }
             }
@@ -177,7 +191,11 @@ namespace Enf.OcsFFT.Core.Signals
 
         private void ResetEngine()
         {
+            _lcg = _initialSeed;
+            _symbol = NextSymbol();
             _posInSymbol = 0;
+            _iEmitted = 0;
+            _qEmitted = 0;
             _pendingSide = NonePending;
             _lastI = null;
             _lastQ = null;

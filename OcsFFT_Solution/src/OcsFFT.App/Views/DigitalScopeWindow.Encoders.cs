@@ -1529,6 +1529,18 @@ namespace Enf.OcsFFT.App.Views
         {
             bool multiWire = plan.Outputs.Length > 1;
             byte syncMask = 0;
+            if (multiWire)
+            {
+                // The wire command carries exactly eight bits. Validate the
+                // complete set before uploading any table, never omit a line.
+                for (int r = 0; r < plan.Outputs.Length; r++)
+                {
+                    int output = plan.Outputs[r];
+                    if (output < 0 || output >= 8 || (syncMask & (1 << output)) != 0)
+                        throw new InvalidOperationException("The synchronized plan has an invalid or duplicate PWM output.");
+                    syncMask |= (byte)(1 << output);
+                }
+            }
             bool syncUsed = false;
             for (int r = 0; r < plan.Outputs.Length; r++)
             {
@@ -1548,15 +1560,13 @@ namespace Enf.OcsFFT.App.Views
                     HoldStart = multiWire
                 };
                 board.SetPwmPatternEx(req, ccrTable);
-                if (outIdx >= 0 && outIdx < 8)
-                {
-                    syncMask |= (byte)(1 << outIdx);
-                }
             }
             if (multiWire)
             {
                 byte started = 0;
                 syncUsed = board.TrySyncStartPwmPatterns(syncMask, out started);
+                if (!syncUsed)
+                    throw new InvalidOperationException("Synchronized PWM start is unsupported; no sequential fallback was attempted.");
             }
             return syncUsed;
         }
@@ -1680,32 +1690,51 @@ namespace Enf.OcsFFT.App.Views
                     err = ex.Message;
                 }
 
+                // Make the completion/cancellation decision on the UI thread:
+                // a late click cannot slip between the worker's last check and
+                // the completion callback. Stop commands themselves stay on a
+                // worker; acknowledgements are not physical pin measurements.
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
+                    if (err != null || _encoderCancel)
+                    {
+                        _encVerdictText.Text = "Stopping selected hardware outputs…";
+                        ThreadPool.QueueUserWorkItem(delegate
+                        {
+                            int stopFailures = 0;
+                            for (int i = 0; i < plan.Outputs.Length; i++)
+                            {
+                                try { board.SetPwmPatternStop(plan.Outputs[i]); }
+                                catch { stopFailures++; }
+                            }
+                            string stopNote = stopFailures == 0
+                                ? "Stop commands acknowledged for all selected outputs; pin state not measured."
+                                : "Stop NOT acknowledged for " + stopFailures.ToString(CultureInfo.InvariantCulture)
+                                    + " output(s); verify them manually.";
+                            Dispatcher.BeginInvoke(new Action(delegate
+                            {
+                                _encoderRunning = false;
+                                _encRunBtn.Content = "\u25b6 Run TX";
+                                _encVerdictText.Text = err != null
+                                    ? "\u26a0 Hardware TX error: " + err + " " + stopNote
+                                    : (stopFailures != 0 ? "\u26a0 " : "")
+                                        + "Hardware TX cancellation requested. " + stopNote;
+                            }));
+                        });
+                        return;
+                    }
                     _encoderRunning = false;
                     _encRunBtn.Content = "\u25b6 Run TX";
-                    if (err != null)
-                    {
-                        _encVerdictText.Text = "\u26a0 Hardware TX error: " + err;
-                        return;
-                    }
-                    if (_encoderCancel)
-                    {
-                        _encVerdictText.Text = "Hardware TX sequence stopped after "
-                            + completedPasses.ToString("N0", CultureInfo.InvariantCulture) + " pass(es).";
-                        return;
-                    }
                     string modeText = plan.RepeatMode == EncoderRepeatMode.ContinuousLoop
-                        ? ("Continuous \u221e DMA loop active on silicon (0% CPU, gap "
-                            + FormatDurationEngineering(plan.RepeatIntervalSeconds) + ")")
+                        ? "Continuous DMA loop requested and upload acknowledged"
                         : (plan.RepeatMode == EncoderRepeatMode.SingleShot
-                            ? "1x Single-Shot hardware DMA burst transmitted & parked idle"
-                            : (plan.RequestedRepeatCount + "x Finite Hardware DMA burst transmitted & parked idle (gap "
-                                + FormatDurationEngineering(plan.RepeatIntervalSeconds) + ")"));
+                            ? "Single-shot DMA requested and upload acknowledged"
+                            : (plan.RequestedRepeatCount + "x finite DMA repeat requested and upload acknowledged"));
                     _encVerdictText.Text = "\u2713 " + modeText
-                        + (plan.Outputs.Length > 1
-                            ? (syncUsed ? " \u00b7 <10 ns CmdPwmSyncStart." : " \u00b7 sequential start (pre-R189 fw).")
-                            : ".");
+                        + (plan.Outputs.Length > 1 && syncUsed
+                            ? " \u00b7 synchronized start acknowledged (skew not measured)."
+                            : ".")
+                        + " Completion and pin waveform not measured.";
                 }));
             });
         }
@@ -1716,7 +1745,7 @@ namespace Enf.OcsFFT.App.Views
             EnfDevice board = SessionBoard();
             if (board == null || !_hardwareLive)
             {
-                _encVerdictText.Text = "Stopped (offline).";
+                _encVerdictText.Text = "Stop request not sent (board offline); output state is unknown.";
                 return;
             }
             int stopped = 0;
@@ -1729,7 +1758,9 @@ namespace Enf.OcsFFT.App.Views
                 }
                 catch { }
             }
-            _encVerdictText.Text = "Stopped " + stopped + " hardware encoder output(s); pins parked.";
+            _encVerdictText.Text = "Stop acknowledged for " + stopped.ToString(CultureInfo.InvariantCulture)
+                + " / " + _activeEncoderOutputs.Length.ToString(CultureInfo.InvariantCulture)
+                + " hardware encoder output(s); pin state not measured.";
         }
     }
 }

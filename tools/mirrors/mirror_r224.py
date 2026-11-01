@@ -81,18 +81,18 @@ class EditStack:
         self.past.append((list(table), label))
         self.future = []
 
-    def undo(self):
+    def undo(self, current):
         if not self.past:
             return None
         e = self.past.pop()
-        self.future.append(e)
+        self.future.append((list(current), e[1]))
         return list(e[0]), e[1]
 
-    def redo(self):
+    def redo(self, current):
         if not self.future:
             return None
         e = self.future.pop()
-        self.past.append(e)
+        self.past.append((list(current), e[1]))
         return list(e[0]), e[1]
 
 
@@ -175,25 +175,32 @@ def pins():
     pin("Q5c a BACKWARD hop fills too (14 -> 12: v goes 2.0 at 12 .. 0.5 at 14)",
         back[12] == 2.0 and abs(back[13] - 1.25) < 1e-12 and back[14] == 0.5)
 
-    # the undo/redo stack
+    # the undo/redo stack; exercise TABLES, not only labels (SL-24).
     st = EditStack(64)
     st.push([1], "one"); st.push([2], "two"); st.push([3], "three")
-    u3 = st.undo(); u2 = st.undo(); r2 = st.redo()
-    pin("Q6 undo walks back, redo walks forward",
-        u3[1] == "three" and u2[1] == "two" and r2[1] == "two")
+    u3 = st.undo([4]); u2 = st.undo(u3[0]); r2 = st.redo(u2[0])
+    pin("Q6 undo walks back, redo restores post-edit contents",
+        u3 == ([3], "three") and u2 == ([2], "two") and r2 == ([3], "two"))
     st.push([9], "new")
-    pin("Q6b a push clears the redo future", st.redo() is None)
+    pin("Q6b a push clears the redo future", st.redo([10]) is None)
     cap = EditStack(3)
     for i in range(5):
         cap.push([i], "e%d" % i)
-    walk = [(cap.undo() or (None, None))[1] for _ in range(4)]
-    pin("Q6c the cap evicts the OLDEST",
-        walk == ["e4", "e3", "e2", None])
+    current = [5]
+    walk = []
+    for _ in range(4):
+        result = cap.undo(current)
+        walk.append(result[1] if result else None)
+        if result: current = result[0]
+    pin("Q6c the cap evicts the OLDEST", walk == ["e4", "e3", "e2", None])
     iso = EditStack(8)
     shared = [1.0]
     iso.push(shared, "x")
     shared[0] = 99.0
-    pin("Q6d snapshots are clones", iso.undo()[0] == [1.0])
+    previous = iso.undo(shared)
+    shared[0] = 42.0
+    pin("Q6d snapshots and current redo state are clones",
+        previous[0] == [1.0] and iso.redo(previous[0])[0] == [99.0])
 
     # the session mapping
     pin("Q7 the session carries both channels' 7 settings (14 keys)",

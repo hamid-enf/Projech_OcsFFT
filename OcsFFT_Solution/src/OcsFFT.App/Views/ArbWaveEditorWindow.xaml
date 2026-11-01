@@ -346,6 +346,9 @@
                             ToolTip="Jump to the SUM page (scroll down from B): the honest loop sum — two looping tables BEAT at LCM(lenA, lenB) — that is what AO1+AO2 really produces. One clock (equal fs) required." />
                     <Button x:Name="ViewXyButton" Content="XY" MinWidth="52" MinHeight="26" Margin="4,0,0,0" Click="OnViewXy"
                             ToolTip="Jump to the XY page (the fourth full-page chart): the Lissajous view — channel A on X, channel B on Y (the shortest table's window)." />
+                    <Button Content="Native raw preview" MinHeight="26" Margin="12,0,0,0"
+                            Click="OnNativeRawTablePreviewClicked"
+                            ToolTip="Open a separate experimental snapshot of the active channel's raw stored table and stored sample rate (2–8192 samples). It excludes scale, offset, invert and range fit; it is not the DAC output. No data is changed or truncated." />
                     <Button x:Name="DrawToggleButton" Content="Draw: A" MinWidth="72" MinHeight="26" Margin="12,0,0,0"
                             Click="OnDrawToggle"
                             ToolTip="Draw on the ACTIVE channel's chart with the mouse: left-drag paints samples (gaps fill linearly — the pencil never leaves holes). While on, rubber-band zoom is suspended (the wheel still zooms). One stroke = one undo step. Tables up to 1,000,000 samples." />

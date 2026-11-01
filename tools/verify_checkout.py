@@ -499,10 +499,18 @@ MARKERS = [
      "OcsFFT_Solution/src/OcsFFT.Core/SelfTest/SelfTestCases.cs",
      "new ToneRecipe { FrequencyHz = 1000.0, Amplitude = 1.0, Shape = WaveShape.Sine }",
      "ToneComponent"),
-    ("R184a", "ArbWaveEditorWindow LoadExternalWave/Pair call 2-arg ArbEditStack.Push",
+    ("R184a", "LoadExternalWave snapshots table, rate and source note (R282.432)",
      "OcsFFT_Solution/src/OcsFFT.App/Views/ArbWaveEditorWindow.xaml.cs",
-     "_undoA.Push(_chA.Table, \"load Signal Lab wave\")",
+     "_undoA.Push(_chA.Table, \"load Signal Lab wave\", _chA.Fs, _chA.SourceNote)",
      "_undoA.Push(_chA.Table)"),
+    ("R184a", "LoadExternalPair snapshots channel A table, rate and source note (R282.432)",
+     "OcsFFT_Solution/src/OcsFFT.App/Views/ArbWaveEditorWindow.xaml.cs",
+     "_undoA.Push(_chA.Table, \"load Signal Lab pair\", _chA.Fs, _chA.SourceNote)",
+     "_undoA.Push(_chA.Table)"),
+    ("R184a", "LoadExternalPair snapshots channel B table, rate and source note (R282.432)",
+     "OcsFFT_Solution/src/OcsFFT.App/Views/ArbWaveEditorWindow.xaml.cs",
+     "_undoB.Push(_chB.Table, \"load Signal Lab pair\", _chB.Fs, _chB.SourceNote)",
+     "_undoB.Push(_chB.Table)"),
     ("R185", "Firmware Shared TIM6_TRGO 3-ADC synchronous pacing & DMA_CIRCULAR Logic Stream (0x21/0x22/0x52)",
      "firmware/enf/enf.h",
      "ENF_CMD_LOGIC_STREAM_ARM",
@@ -699,7 +707,8 @@ VERSION_NEEDLE = re.compile(r"<Version>([0-9.]+)</Version>")
 
 def read(path):
     try:
-        return open(path, encoding="utf-8-sig", errors="replace").read()
+        with open(path, encoding="utf-8-sig", errors="replace") as stream:
+            return stream.read()
     except OSError:
         return None
 

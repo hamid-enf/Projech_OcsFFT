@@ -135,3 +135,47 @@
 - روی همان snapshot، pure **610/0**، fake **1059/0**، type-check چهار target غیر-WPF و type-check WPF با metadata ثالث PASS بودند؛ `verify_checkout` فقط CURRENT markerها را بررسی کرد. metadata ثالث اصالت مستقل ندارد و build/اجرای Windows نیست. Windows/DPI، برد، benchmark، measurement و self-test جدید اجرا نشده‌اند؛ شکست تاریخی Windows **5055/1** همچنان باز است.
 - **پایلوت محدود فیلتر: ۲ تا ۴ راند دیگر، مشروط** برای بازبینی واقعی Windows/DPI و gesture، مقایسهٔ داده/CSV و benchmark با نمودار موجود و رفع ایرادهای یافته‌شده. **دموی آفلاین ربات: ۱ تا ۳ راند دیگر، مشروط** برای ارزیابی چیدمان/نمای دوربین، نمایش صحیح pose و Windows. این برآوردها فقط باقی‌مانده‌اند و هم‌پوشانی دارند، نه جمع‌شدنی.
 - Scope، Signal Lab، Editor، Digital Input/Output، decoderها، FFT/STFT زنده، MSO و measurement هنوز adapter و قرارداد provenance، gap و bit boundary، ارزیابی Windows و عملکرد می‌خواهند. مرز bit از span حدس زده نمی‌شود، telemetry اثبات capture بی‌نقص نیست. هیچ جایگزینی production، telemetry یا حرکت واقعی ربات مجاز/ادعا نشده است.
+
+## به‌روزرسانی `R282.426` تا `R282.431` — پایلوت زمانی موازی
+
+این شش راند پیش از ورود سه گزارش و با commitهای جدا انجام شدند؛ نتایج زیر مربوط به snapshot همان راندند، نه Windows یا برد:
+
+| نسخه | تغییر و آزمون همان راند |
+|---|---|
+| `.426` (`3fbb356`) | `NativeTimeSnapshot` کپی immutable، ۱–۴ سری هم‌طول و زمان واقعی `i/fs`، حفظ non-finite/شکست به‌صورت gap، بدون authority برای acquisition/measurement؛ pure **620/0**، fake **1059/0**، guard **531/531**، mutation **6/6**. |
+| `.427` (`859b8c1`) | عنوان محور Y زمانی جدا از XY/spectrum و تغییر سمت و gutter؛ pure **620/0**، fake **1068/0**، guard **531/531**، mutation **7/7**. |
+| `.428` (`471bb2d`) | پنجرهٔ جدا برای ۱–۴ سری، visibility و fit/pan/zoom/appearance با توضیح واحد و منشأ؛ pure **620/0**، fake **1080/0**، guard **531/531**، mutation **8/8**. |
+| `.429` (`dc73378`) | دکمهٔ اختیاری Signal Lab برای snapshot آخرین preview موفق recipe در YT؛ نه playback، XY، capture، دادهٔ برد یا ورودی‌های ویرایش‌شدهٔ پس از آن. نمونه‌های post-processing، نرخ، گزینش A/B/Math و برچسب stale حفظ‌اند؛ pure **620/0**، fake **1094/0**، guard **552/552**، mutation **15/15**. |
+| `.430` (`f709f8a`) | استخراج partial کد preview واقعی و اتصال صریح آن به probeها؛ pure **620/0**، fake **1094/0**، guard **558/558**، رگرسیون mutation recipe **15/15** و اجرای مستقیم دو DLL ساخته‌شده برای `netcoreapp3.1` با همین تعداد. آزمون `dotnet run` با retarget موقت پیش‌تر `MSB3644` داده بود، نه build Windows. |
+| `.431` (`686434f`) | اصلاح دو guard جامع برای arity و یافتن XY در partial؛ آزمون arity **25/25**، XY **13/13**، static هدفمند **3/3**، pure **620/0**، fake **1094/0**، guard **558/558** و integration/type-check metadata PASS. static جامع قبلی روی `.430` **531/533** بود؛ اجرای جامع پس از آن ناقص/نامعلوم ماند و پاس اعلام نشد. |
+
+همهٔ آمار fake از کنترل‌های WPF مصنوعی و همهٔ type-checkهای WPF از metadata ثالث بدون تأیید مستقل اصالت هستند. مرز مشترک: دادهٔ اصلی یا SciChart، measurement و acquisition جایگزین نشده‌اند. چارت Signal Lab سقف recipe **256–8192**، ۱ تا ۳ سری A/B/Math با Y مشترک و بدون refresh خودکار دارد؛ Math ممکن است واحد متفاوت داشته باشد.
+
+## `R282.432` — ده راند محلی گزارش‌ها، صحت و پایلوت Editor
+
+۱. **دریافت و تطبیق سه گزارش:** SHA-256 و استخراج محدود، مطالعهٔ جداگانه و تطبیق سورس روی مبنای `fd5344642dde`. گزارش تفصیلی/تک‌تک شناسه‌ها: [`REPORTS_REVIEW_2026-11-01.md`](REPORTS_REVIEW_2026-11-01.md). آزمون: hash سه ZIP داخلی و ۸۰ فایل استخراج‌شده؛ هیچ فایل اجرایی گزارش روی محصول اجرا یا patch آن اعمال نشد.
+۲. **PRBS:** ماسک‌های PN23/25/30 تصحیح شدند. آزمون مستقل GF(2) **46/46** و C# واقعی **10/0**؛ فقط maximal period، نه انطباق استاندارد/برد.
+۳. **IQ reset:** هر view، seed/symbol/phase/cache و شمارندهٔ هر دو view را reset می‌کند؛ ورودی peak غیرمتناهی رد می‌شود. C# **9/0**؛ count نامساوی viewها همچنان قرارداد جدا می‌خواهد.
+۴. **FaultInjection:** فقط صفر دقیق در uniform شعاع Box–Muller به midpoint مثبت نگاشت و پارامتر غیرمتناهی رد می‌شود؛ C# **5/0**، شامل seed و مرز صفر.
+۵. **Arb Undo/Redo:** snapshot جاری clone و جدول، نرخ ذخیره‌شده و source note بازگردانده می‌شوند؛ history مستقل و محدود هر کانال، redo پس از ویرایش تازه پاک، copy مقصد/swap/tracked build پاک‌کنندهٔ history هستند. تنظیمات خروجی جزو history نیست و UI روشن می‌گوید. C# **13/0** شامل oracle **۱۰٬۰۰۰** عمل، شش متد UI واقعی با کنترل مصنوعی **7/0**، محافظ سیم‌بندی و جهش ساختاری **11/11**، mirror **17/17**؛ type-check متدهای استخراج‌شده با metadata WPF ثالث PASS، نه WPF واقعی.
+۶. **Sequence:** دورهٔ burst مساوی مدت، wait صفر نمی‌سازد و مقدارهای hold در شمارندهٔ نمونه وارد می‌شوند؛ C# **9/0** با chunk/reset و trigger. phase-continuous هنگام repeat عمداً حفظ شد.
+۷. **Readout:** یک duty در MSO و دو زمان در LA با `0.0` به‌جای literal غلط `0.1`؛ C# **2/0** و قرارداد/جهش ساختاری **2/2**.
+۸. **Expression:** نمونه‌برداری جدول در نخستین NaN/Infinity با index خطا می‌دهد؛ Evaluate با IEEE و SampleChannels پیش‌فرض hold-last محفوظ‌اند. C# **8/0**.
+۹. **Encoder/DO:** finite/hold و timer/length echo قبل و حین upload، mask دقیق sync و رد fallback خاموش؛ UI بر error/cancel دستور stop best-effort غیرهم‌زمان می‌فرستد و ACK را به‌جای تأیید پین نمی‌نشاند. fixture واقعی transport با برد مصنوعی **17/0**، متدهای UI واقعی با dispatcher مصنوعی **8/0** و metadata ثالث PASS؛ caller مستقل cleanup خودکار ندارد، وضعیت پین/skew و سازگاری flash واقعی سنجیده نشده است.
+۱۰. **چارت موازی Arb + بازتولید START:** دکمهٔ `Native raw preview` فقط snapshot جدول خام و نرخ ذخیره‌شدهٔ کانال فعال را با **۲–۸۱۹۲** نمونه، بدون truncation یا auto-refresh باز می‌کند؛ scale/offset/invert/range fit و خروجی DAC نیست. SciChart همچنان `Effective(ch)` را نشان می‌دهد. fake کل Lab **1101/0**، integration PASS، guard **558/558** و mutation اختصاصی **5/5**. در START control طبیعی پاس و دو حالت دادهٔ زودرس/پاسخ مختلط **دو شکست conservation** دارند؛ ۵+۳ دیتاگرام فقط ۳ frame/۴۸ نمونه با gap صفر شدند. این defect باز است، `--expect-known-race` اعلامِ رفع نیست و patch گزارش اعمال نشد.
+
+### بازآزمایی نهایی و محدودیت
+
+- snapshot اولیهٔ **۲۴۵۴** مسیر tracked و untracked، مبنا `fd5344642dde` با تغییرات فوق: fingerprint مسیر، نوع، mode و محتوا `a785b5df3e7917b314bb3e5d577d346f3cf75010b9135899444bc7866341e0ef`؛ خروجی‌ها خارج checkout. این snapshot پیش از اصلاحات preflight و به‌روزرسانی اسناد بود؛ از مسیرهای مشترک ۱۵ فایل پس از ساخت تغییر کردند.
+- چهار target غیر-WPF با refs ‏net472 type-check شدند (Core، Transport، Licensing، Core.Tests)، نه اجرای کل تست محصول. probe سیگنال C# **56/0** و آزمون‌های مشخص بالا مربوط به کد تولیدی و fixture مصنوعی‌اند. pure **620/0**، fake **1101/0**، integration PASS، guard **558/558**، mutation برای Arb **5/5**، Signal Lab **15/15** و پنجره **8/8**؛ metadata WPF ثالث فقط type-check.
+- اجرای محدود Signal Lab روی Linux قبلاً **541 پاس، 2 شکست به‌علت نبود `System.Web.Extensions` و 185 skipped** بود؛ پاس کلی یا نتیجهٔ Windows نیست. Windows واقعی، WPF/XAML/DPI، سخت‌افزار، پین، benchmark و self-test نهایی محصول اجرا نشده‌اند. شکست تاریخی Windows **5055/1** در STFT حل‌شده نیست. دادهٔ برد، telemetry، و snapshot مصنوعی/recipe یکی نیستند.
+- باقی‌مانده: START و gap/overflow اولویت P0؛ recorder/LEI shadow، LA golden و parity، fallback و بودجهٔ firmware، MSO/Measurement و پایلوت 2D واقعی به‌ترتیب قراردادهای گزارش. برای این بستهٔ نزدیک **۸ تا ۱۲ راند دیگر مشروط**، نه ادعای تکمیل کل پروژه/هم‌ارزی یا پذیرش برد؛ شماره‌گذاری کارها در `ROADMAP.md` است. 3D و رباتیک در فاز و تیم مستقل متوقف‌اند. کارت واحد Windows اختیاری است؛ تست‌های قبلی معوق و تحمیل نشده‌اند.
+
+### بازبینی preflight پس از گزارش‌ها
+
+- اجرای جامع snapshot اولیه **529/535** و exit 1 بود؛ شش شکست شامل دو XAML scanner برای handler در partial، census یک `x:Name` بلااستفاده، ممنوعیت ZIP تحویل کاربر، و دو anchor قدیمی با arity متفاوت در mirror و checkout بود. همه ثبت شدند؛ از ابتدا پاس نبود.
+- برای اصلاح بدون تضعیف guardها، handler اصلی به partial فوروارد می‌کند، نام بلااستفادهٔ دکمه حذف شد، فقط ZIP ریشهٔ کاربر با SHA-256 دقیق پذیرفته شد و mirror/checkout به سه snapshot با نرخ و source تغییر کردند. آزمون wiring **12/12**، policy و negative control **8/8**، mirror کالیبراسیون **6/6**، checkout `CURRENT` و دو static هدفمند PASS؛ census مستقل با snapshot نهایی **4/4** و خروج صفر.
+- project فایل probe فقط `Program.cs` و `SequenceSupport.cs` را علاوه بر sourceهای لینک‌شده compile می‌کند، نه fixture با `Main` دوم. کپی scratch با retarget موقت `netcoreapp3.1` واقعاً build و DLL مستقیم **56/0** اجرا شد؛ این build `net10` یا Windows نیست.
+- در مرور دقیق‌تر سشن ۳، تعارض source سطحی XFER بین سقف **۲۰۴۸** نمونه و حد **۷۰۰** بایت برای K=16/یک کانال ثبت شد؛ بازتولید end-to-end، اصلاح و اجرای برد هنوز انجام نشده‌اند. جزئیات و همهٔ شناسه‌های خام در گزارش مستقل آمده است.
+
+- بازآزمون نهایی روی snapshot مستقل **۲۴۵۷** مسیر با manifest شامل مسیر/نوع/mode/SHA-256 و hash کل `9cc0984af6aa0cb6413dedae331c904fc527029283bbe723ee1e981625f5d491` آغاز شد؛ منبع پیش/پس از کپی و نسخهٔ snapshot برابر بودند؛ پس از آغاز، manifest snapshot دوباره برابر بود و فقط شش سند نتیجه در سورس تفاوت داشتند. خروجی خارج checkout است. باتری هدفمند تا شروع static PASS؛ خود static هنوز در حال اجراست و نتیجهٔ نهایی در این لحظه معلوم نیست. پس از اتمام، manifest snapshot و exit را دوباره بررسی و در `SESSION_LOG.md` append کن؛ هیچ‌گاه این وضعیت را پاس کامل ننام.

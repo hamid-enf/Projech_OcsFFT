@@ -1,6 +1,6 @@
 # ENF OcsFFT — Manual Test Protocol
 
-> **کارت جاری اختیاری:** فقط انتخاب نمونه و ظاهر preview و ورود pose ربات مصنوعی در `R282.419` تا `R282.425` را می‌سنجد. SciChart محفوظ است؛ برد، ربات واقعی و تجهیزات اضافه لازم نیست. کارت‌های قبلی معوق‌اند و تکرارشان تحمیل نمی‌شود؛ نتیجهٔ Windows گزارش نشده است.
+> **کارت جاری اختیاری:** فقط Undo/Redo و preview خام Arb در `R282.432`؛ برد و سیگنال خارجی لازم نیست. کارت‌های قدیمی معوق‌اند و تحمیل نمی‌شوند؛ نتیجهٔ Windows گزارش نشده است. توسعهٔ 3D/رباتیک متوقف است.
 
 **ENF directive (2026-09-20, standing):** every time a manual test is asked
 for, the request comes as a numbered card — exact steps, exact commands, the
@@ -15,7 +15,27 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — اختیاری، بازرسی فیلتر و pose مصنوعی (`R282.419` تا `R282.425`)
+## Current card — اختیاری، Arb و چارت موازی (`R282.432`)
+
+۰. فقط هر وقت فرصت داشتی، نسخهٔ همین شاخه را روی Windows بساز:
+
+```powershell
+dotnet build OcsFFT_Solution\OcsFFT.sln -c Release
+```
+
+**انتظار:** `Build succeeded`. برنامه را اجرا کن؛ عنوان preview باید `R282.432` باشد. این گام هنوز انجام نشده است.
+
+۱. از منوی **View → Arbitrary waveform editor**، کانال A را انتخاب کن. `fs (Hz)` را `1000`، `Length` را `16` و `f(t)` را `t` بگذار و **Generate from expression** را بزن. سپس **Native raw preview** را باز کن. **انتظار:** `SOURCE: ARB EDITOR RAW TABLE`، `16 original samples per series`، `1000 samples/s` و خط صعودی دیده شوند. پنجره را ببند.
+
+۲. در `TABLE OPS + MATH` دکمهٔ **Reverse** را بزن و دوباره **Native raw preview** را باز کن. **انتظار:** همان ۱۶ نمونه با خط نزولی دیده شوند. پنجره را ببند.
+
+۳. **Undo** را بزن و preview جدید را باز کن؛ **انتظار:** خط دوباره صعودی و نرخ همان `1000 samples/s` باشد. پنجره را ببند؛ **Redo** و سپس preview را بزن؛ **انتظار:** خط دوباره نزولی باشد. تنظیمات خروجی مانند scale/offset جزو Undo نیستند؛ پنجرهٔ بازشده نیز خودکار refresh نمی‌شود.
+
+اگر نتیجه متفاوت بود، فقط شمارهٔ گام و آنچه دیدی را بگو. این کارت تست برد، دقت پین، START یا عملکرد رندر واقعی را ثابت نمی‌کند.
+
+---
+
+## کارت تاریخی — اختیاری و معوق، بازرسی فیلتر و pose مصنوعی (`R282.419` تا `R282.425`)
 
 ۰. هر وقت فرصت داشتی، برنامه را ببند و تغییرات همین شاخه را بگیر. در PowerShell از ریشهٔ پروژه اجرا کن:
 

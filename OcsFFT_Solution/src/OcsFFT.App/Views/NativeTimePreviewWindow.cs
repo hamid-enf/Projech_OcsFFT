@@ -1,4 +1,4 @@
-﻿// Parallel, read-only synthetic Signal Lab recipe snapshot; no live/device path.
+﻿// Parallel, read-only time snapshot; no live/device path.
 using System;
 using System.Globalization;
 using System.Text;
@@ -10,8 +10,8 @@ using Enf.OcsFFT.Core;
 
 namespace Enf.OcsFFT.App.Views
 {
-    /// <summary>A separate display of copied original recipe samples. It has no
-    /// export, playback, capture, device or measurement authority.</summary>
+    /// <summary>A separate display of copied source samples. It has no export,
+    /// playback, capture, device or measurement authority.</summary>
     public sealed class NativeTimePreviewWindow : Window
     {
         private readonly NativeTimeSnapshot _snapshot;
@@ -21,14 +21,17 @@ namespace Enf.OcsFFT.App.Views
         private readonly TextBlock _status;
 
         public NativeTimePreviewWindow(NativeTimeSnapshot snapshot, string description)
+            : this(snapshot, "SIGNAL LAB SYNTHETIC RECIPE", description)
+        {
+        }
+
+        public NativeTimePreviewWindow(NativeTimeSnapshot snapshot, string sourceKind, string description)
         {
             if (snapshot == null) throw new ArgumentNullException("snapshot");
-            if (string.IsNullOrWhiteSpace(description) || description.Length > 200)
-                throw new ArgumentException("A short source description is required.", "description");
-            foreach (char c in description)
-                if (char.IsControl(c)) throw new ArgumentException("Source description must not contain control characters.", "description");
+            ValidateSourceText(sourceKind, 64, "sourceKind");
+            ValidateSourceText(description, 200, "description");
             _snapshot = snapshot;
-            Title = "ENF Native Signal Preview — Experimental · " + BuildInfo.Id;
+            Title = "ENF Native Time Preview — Experimental · " + BuildInfo.Id;
             Width = 920; Height = 620; MinWidth = 600; MinHeight = 440;
             WindowStartupLocation = WindowStartupLocation.CenterOwner;
             Background = Solid(0x12, 0x17, 0x20); Foreground = Solid(0xE1, 0xE8, 0xF1);
@@ -44,7 +47,7 @@ namespace Enf.OcsFFT.App.Views
             Content = root;
             var source = new TextBlock { FontSize = 13, TextWrapping = TextWrapping.Wrap,
                 Foreground = Solid(0xF0, 0xB8, 0x65), Margin = new Thickness(0, 0, 0, 6),
-                Text = "SOURCE: SIGNAL LAB SYNTHETIC RECIPE · EXPLICIT SNAPSHOT · " + description
+                Text = "SOURCE: " + sourceKind + " · EXPLICIT SNAPSHOT · " + description
                     + " · no acquisition or measurement; no live updates, playback or device commands." };
             Grid.SetRow(source, 0); root.Children.Add(source);
             var controls = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
@@ -110,6 +113,14 @@ namespace Enf.OcsFFT.App.Views
                 + " · Gutter +" + _chart.AxisGutterExtra.ToString("0", CultureInfo.InvariantCulture) + " DIP. "
                 + (_snapshot.HasFiniteValues ? "Nonfinite values and explicit breaks remain gaps."
                     : "No finite values: empty display view only; no values were replaced.");
+        }
+
+        private static void ValidateSourceText(string value, int maxLength, string paramName)
+        {
+            if (string.IsNullOrWhiteSpace(value) || value.Length > maxLength)
+                throw new ArgumentException("A short source description is required.", paramName);
+            foreach (char c in value)
+                if (char.IsControl(c)) throw new ArgumentException("Source description must not contain control characters.", paramName);
         }
 
         private static Button Button(string text)
