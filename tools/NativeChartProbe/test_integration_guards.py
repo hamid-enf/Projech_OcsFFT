@@ -14,6 +14,12 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (NATIVE + 'NativeMesh3D.cs', 'public enum NativeMeshDirections { Both, XRows, YColumns }', 'public enum NativeMeshDirections { Both, XRows }', '3D wire directions must filter existing segments'),
+    (NATIVE + 'NativeMesh3D.cs', 'if (lines[i].AlongRows) _rowCount++;', 'if (!lines[i].AlongRows) _rowCount++;', '3D wire directions must filter existing segments'),
+    (NATIVE + 'NativeMeshSurface.cs', 'NativeMeshDirections.XRows && !line.AlongRows', 'NativeMeshDirections.XRows && line.AlongRows', '3D wire directions must filter existing segments'),
+    (NATIVE + 'NativeMeshSurface.cs', 'NativeMeshDirections.YColumns && line.AlongRows', 'NativeMeshDirections.YColumns && !line.AlongRows', '3D wire directions must filter existing segments'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'wires3D.Click += delegate { mesh.CycleDirections(); };', 'wires3D.Click += delegate { mesh.Rotate(); };', '3D wire directions must filter existing segments'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'adjacent segments enabled before clipping; gaps are not bridged.', 'adjacent segments.', '3D wire directions must filter existing segments'),
     (APP + 'Views/ChartLabAnalysis.cs', 'if (!NativeTrace.IsFinite(beta) || beta < 0.0 || beta > 30.0)', 'if (!NativeTrace.IsFinite(beta))', 'synthetic Kaiser FFT must honor the finite beta'),
     (APP + 'Views/ChartLabAnalysis.cs', 'var settings = new WindowParams { KaiserBeta = beta };', 'var settings = new WindowParams { KaiserBeta = 8.6 };', 'synthetic Kaiser FFT must honor the finite beta'),
     (APP + 'Views/ChartLabAnalysis.cs', 'WindowKind.Kaiser, 1, settings, InterpolationMethod.None, true, false, false', 'WindowKind.Hann, 1, settings, InterpolationMethod.None, true, false, false', 'synthetic Kaiser FFT must honor the finite beta'),

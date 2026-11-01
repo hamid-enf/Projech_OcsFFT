@@ -32,6 +32,10 @@ namespace Enf.OcsFFT.Charting.Native
         }
     }
 
+    /// <summary>Display existing X-aligned rows, Y-aligned columns, or both.
+    /// This does not change the input mesh, fill gaps or decimate acquisition.</summary>
+    public enum NativeMeshDirections { Both, XRows, YColumns }
+
     /// <summary>Camera direction presets, not physical or robot axes.</summary>
     public enum NativeMeshPreset { Oblique, Top, Front, Side }
 
@@ -154,8 +158,15 @@ namespace Enf.OcsFFT.Charting.Native
     public sealed class NativeMeshProjection
     {
         private readonly NativeMeshLine[] _lines;
-        private NativeMeshProjection(NativeMeshLine[] lines) { _lines = lines; }
+        private readonly int _rowCount;
+        private NativeMeshProjection(NativeMeshLine[] lines)
+        {
+            _lines = lines;
+            for (int i = 0; i < lines.Length; i++) if (lines[i].AlongRows) _rowCount++;
+        }
         public int Count { get { return _lines.Length; } }
+        public int RowCount { get { return _rowCount; } }
+        public int ColumnCount { get { return _lines.Length - _rowCount; } }
         public NativeMeshLine LineAt(int index) { return _lines[index]; }
 
         public static NativeMeshProjection Build(NativeHeightMesh mesh, double yawDegrees, double pitchDegrees)

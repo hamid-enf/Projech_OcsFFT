@@ -136,6 +136,14 @@ def check(overlay=None, bom_overlay=None):
          'heatmap bounds must remain separately declared for the R167 member model')
     mesh_surface = read(BASE + 'src/OcsFFT.Charting.Native/NativeMeshSurface.cs')
     mesh_model = read(BASE + 'src/OcsFFT.Charting.Native/NativeMesh3D.cs')
+    want('public enum NativeMeshDirections { Both, XRows, YColumns }' in mesh_model
+         and 'if (lines[i].AlongRows) _rowCount++;' in mesh_model
+         and 'public int FilteredSegmentCount' in mesh_surface
+         and 'NativeMeshDirections.XRows && !line.AlongRows' in mesh_surface
+         and 'NativeMeshDirections.YColumns && line.AlongRows' in mesh_surface
+         and 'wires3D.Click += delegate { mesh.CycleDirections(); };' in lab
+         and 'adjacent segments enabled before clipping; gaps are not bridged.' in lab,
+         '3D wire directions must filter existing segments only and report filtered versus total before clipping')
     want('axes3D.Click += delegate { mesh.ToggleAxes(); };' in lab
          and 'not calibrated data or a robot coordinate frame' in lab
          and 'if (_showAxes) DrawAxes(dc, plot);' in mesh_surface

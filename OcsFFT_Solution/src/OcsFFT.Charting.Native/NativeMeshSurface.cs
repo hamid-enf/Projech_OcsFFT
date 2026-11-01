@@ -14,6 +14,7 @@ namespace Enf.OcsFFT.Charting.Native
         private NativeMeshView _view = NativeMeshView.Initial, _pressView;
         private bool _rotateDrag, _pressed, _zoomDrag, _dragging;
         private bool _spectrumColors = true, _showAxes = true;
+        private NativeMeshDirections _directions = NativeMeshDirections.Both;
         private double _scaleMin = -1.0, _scaleMax = 1.0;
         private string _scaleUnit = "norm";
         private Rect _pressPlot;
@@ -37,6 +38,16 @@ namespace Enf.OcsFFT.Charting.Native
         public NativeMeshView View { get { return _view; } }
         public bool RotateOnLeftDrag { get { return _rotateDrag; } }
         public int SegmentCount { get { return _geometry == null ? 0 : _geometry.Count; } }
+        public NativeMeshDirections Directions { get { return _directions; } }
+        public int FilteredSegmentCount
+        {
+            get
+            {
+                if (_geometry == null) return 0;
+                return _directions == NativeMeshDirections.XRows ? _geometry.RowCount
+                    : _directions == NativeMeshDirections.YColumns ? _geometry.ColumnCount : _geometry.Count;
+            }
+        }
         public bool SpectrumColors { get { return _spectrumColors; } }
         public bool AxesVisible { get { return _showAxes; } }
 
@@ -64,6 +75,16 @@ namespace Enf.OcsFFT.Charting.Native
         {
             if (_mesh == null) return;
             _spectrumColors = !_spectrumColors; Publish();
+        }
+
+        /// <summary>Cycle only the displayed edge directions; preserve mesh,
+        /// view, source scale, color mode, axes and all gap boundaries.</summary>
+        public void CycleDirections()
+        {
+            if (_mesh == null) return;
+            _directions = _directions == NativeMeshDirections.Both ? NativeMeshDirections.XRows
+                : _directions == NativeMeshDirections.XRows ? NativeMeshDirections.YColumns : NativeMeshDirections.Both;
+            Publish();
         }
 
         public void ToggleAxes()
@@ -136,6 +157,8 @@ namespace Enf.OcsFFT.Charting.Native
             for (int i = 0; i < _geometry.Count; i++)
             {
                 NativeMeshLine line = _geometry.LineAt(i);
+                if ((_directions == NativeMeshDirections.XRows && !line.AlongRows)
+                    || (_directions == NativeMeshDirections.YColumns && line.AlongRows)) continue;
                 Pen pen = _spectrumColors ? SpectrumPen(line.MeanHeight) : (line.AlongRows ? RowPen : ColumnPen);
                 dc.DrawLine(pen,
                     new Point(cx + scale * line.X0, cy + scale * line.Y0),

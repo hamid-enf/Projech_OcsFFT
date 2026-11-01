@@ -656,6 +656,7 @@ namespace Enf.OcsFFT.App.Views
             var rotate3D = Button("3D rotate +"); var reset3D = Button("3D reset"); var drag3D = Button("3D left: PAN");
             var meshDemo = Button("3D heights TEST"); var meshStft = Button("3D STFT CALC"); var meshGap = Button("3D STFT gap");
             var colors3D = Button("3D colors: SPECTRUM"); var axes3D = Button("3D axes: ON");
+            var wires3D = Button("3D wires: X+Y");
             var top3D = Button("3D top"); var front3D = Button("3D front");
             var side3D = Button("3D side"); var oblique3D = Button("3D oblique");
             rotate3D.Click += delegate { mesh.Rotate(); };
@@ -666,6 +667,8 @@ namespace Enf.OcsFFT.App.Views
             colors3D.Click += delegate { mesh.ToggleSpectrumColors(); };
             axes3D.ToolTip = "Positive normalized X (columns), Y (rows) and Z (height) directions rotate with the camera; edge-on is a dot. This is not calibrated data or a robot coordinate frame.";
             axes3D.Click += delegate { mesh.ToggleAxes(); };
+            wires3D.ToolTip = "Show existing X-aligned rows, Y-aligned columns, or both. This filters display only; unknown vertices remain disconnected.";
+            wires3D.Click += delegate { mesh.CycleDirections(); };
             top3D.Click += delegate { mesh.ApplyPreset(NativeMeshPreset.Top); };
             front3D.Click += delegate { mesh.ApplyPreset(NativeMeshPreset.Front); };
             side3D.Click += delegate { mesh.ApplyPreset(NativeMeshPreset.Side); };
@@ -679,6 +682,7 @@ namespace Enf.OcsFFT.App.Views
                 meshDescription.Text = StftMeshDescription(data, true); mesh.SetMesh(data.Mesh, data.FloorDb, data.CeilingDb, "dB"); };
             meshButtons.Children.Add(meshDemo); meshButtons.Children.Add(meshStft); meshButtons.Children.Add(meshGap);
             meshButtons.Children.Add(rotate3D); meshButtons.Children.Add(reset3D); meshButtons.Children.Add(drag3D); meshButtons.Children.Add(colors3D); meshButtons.Children.Add(axes3D);
+            meshButtons.Children.Add(wires3D);
             meshButtons.Children.Add(top3D); meshButtons.Children.Add(front3D); meshButtons.Children.Add(side3D); meshButtons.Children.Add(oblique3D);
             threeD.Children.Add(meshButtons);
             threeD.Children.Add(mesh);
@@ -689,10 +693,13 @@ namespace Enf.OcsFFT.App.Views
                 drag3D.Content = "3D left: " + (mesh.RotateOnLeftDrag ? "ROTATE" : "PAN");
                 colors3D.Content = "3D colors: " + (mesh.SpectrumColors ? "SPECTRUM" : "MONO");
                 axes3D.Content = "3D axes: " + (mesh.AxesVisible ? "ON" : "OFF");
+                wires3D.Content = "3D wires: " + (mesh.Directions == NativeMeshDirections.Both ? "X+Y"
+                    : mesh.Directions == NativeMeshDirections.XRows ? "X only" : "Y only");
                 meshStatus.Text = "Orthographic · yaw " + mesh.YawDegrees.ToString("0", CultureInfo.InvariantCulture)
                     + "° · pitch " + mesh.PitchDegrees.ToString("0", CultureInfo.InvariantCulture) + "° · zoom "
                     + mesh.View.Zoom.ToString("0.00", CultureInfo.InvariantCulture) + "× · "
-                    + mesh.SegmentCount.ToString(CultureInfo.InvariantCulture) + " adjacent segments; gaps are not bridged.";
+                    + mesh.FilteredSegmentCount.ToString(CultureInfo.InvariantCulture) + " of "
+                    + mesh.SegmentCount.ToString(CultureInfo.InvariantCulture) + " adjacent segments enabled before clipping; gaps are not bridged.";
             };
             threeD.Children.Add(meshStatus);
             mesh.SetMesh(ChartLabSamples.MeshDemo());

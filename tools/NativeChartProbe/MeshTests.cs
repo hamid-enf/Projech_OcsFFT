@@ -37,7 +37,7 @@ internal static partial class Program
             && !double.IsNaN(demo.HeightAt(14, 19)), "fixture gap and dimensions are explicit");
 
         // Independent direct-edge oracle, including holes, varied sizes and angles.
-        var rng = new Random(353); bool valid = true; int trials = 0;
+        var rng = new Random(353); bool valid = true, directionCounts = true; int trials = 0;
         for (int test = 0; test < 1200; test++)
         {
             int rows = rng.Next(2, 17), cols = rng.Next(2, 17);
@@ -46,19 +46,32 @@ internal static partial class Program
                 z[r, c] = rng.Next(6) == 0 ? double.NaN : 2 * rng.NextDouble() - 1;
             double yaw = rng.NextDouble() * 360 - 180, pitch = rng.NextDouble() * 90;
             var projected = NativeMeshProjection.Build(new NativeHeightMesh(z), yaw, pitch);
-            int index = 0;
+            int index = 0, rowEdges = 0, columnEdges = 0;
             for (int r = 0; r < rows; r++) for (int c = 0; c < cols; c++)
             {
                 if (double.IsNaN(z[r, c])) continue;
                 if (c + 1 < cols && !double.IsNaN(z[r, c + 1]))
+                {
+                    rowEdges++;
                     valid &= MeshEdgeMatches(projected, ref index, z, r, c, r, c + 1, true, yaw, pitch);
+                }
                 if (r + 1 < rows && !double.IsNaN(z[r + 1, c]))
+                {
+                    columnEdges++;
                     valid &= MeshEdgeMatches(projected, ref index, z, r, c, r + 1, c, false, yaw, pitch);
+                }
             }
             if (index != projected.Count) valid = false;
+            directionCounts &= projected.RowCount == rowEdges && projected.ColumnCount == columnEdges
+                && projected.Count == rowEdges + columnEdges;
             trials++;
         }
         Check(valid && trials == 1200, "1200 random mesh projections match direct adjacent-edge oracle");
+        Check(directionCounts && trials == 1200, "1200 independent hole-aware grids count X rows and Y columns exactly");
+        var empty = NativeMeshProjection.Build(new NativeHeightMesh(new double[,] {
+            { double.NaN, double.NaN }, { double.NaN, double.NaN } }), -35, 42);
+        Check(empty.Count == 0 && empty.RowCount == 0 && empty.ColumnCount == 0,
+            "fully unknown mesh has no edges in either direction");
     }
 
     private static bool MeshEdgeMatches(NativeMeshProjection projection, ref int index, double[,] z,

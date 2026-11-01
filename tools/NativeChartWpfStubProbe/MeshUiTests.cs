@@ -176,4 +176,65 @@ internal static partial class Program
         mesh.FakeResize(30, 20); var tiny = new DrawingContext(); mesh.FakeRender(tiny);
         Check(tiny.Lines.Count == 0 && !tiny.NonFinitePoint, "3D safely skips an unusable tiny surface");
     }
+
+    private static void MeshDirectionUiTests()
+    {
+        var blank = new NativeMeshSurface(); blank.CycleDirections();
+        Check(blank.Directions == NativeMeshDirections.Both && blank.FilteredSegmentCount == 0,
+            "direction cycling is inert before a 3D snapshot exists");
+        var lab = new NativeChartLabWindow(); var all = new List<UIElement>(); Collect((UIElement)lab.Content, all);
+        var mesh = all.Find(element => element is NativeMeshSurface) as NativeMeshSurface;
+        var chart = all.Find(element => element is NativeChartSurface) as NativeChartSurface;
+        var wires = FindButton(all, "3D wires: X+Y");
+        var calc = FindButton(all, "3D STFT CALC"); var gap = FindButton(all, "3D STFT gap");
+        var axes = FindButton(all, "3D axes: ON"); var colors = FindButton(all, "3D colors: SPECTRUM");
+        Check(mesh != null && chart != null && wires != null && calc != null && gap != null && axes != null && colors != null,
+            "independent 3D wire-direction control and STFT snapshots are reachable");
+        if (mesh == null || chart == null || wires == null || calc == null || gap == null || axes == null || colors == null) return;
+        mesh.FakeResize(900, 340); chart.FakeResize(900, 400);
+        var before2D = chart.Viewport; var before2DDrawing = Render(chart);
+        calc.FakeClick(); axes.FakeClick(); colors.FakeClick();
+        var full = new DrawingContext(); mesh.FakeRender(full);
+        Check(mesh.Directions == NativeMeshDirections.Both && mesh.SegmentCount == 3087
+            && mesh.FilteredSegmentCount == 3087 && full.Lines.Count == 3087
+            && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)
+                && ((TextBlock)e).Text.Contains("3087 of 3087 adjacent segments enabled before clipping")),
+            "both directions show the complete finite 3D STFT grid and honest enabled/total count before viewport clipping");
+        var previousView = mesh.View; wires.FakeClick(); var x = new DrawingContext(); mesh.FakeRender(x);
+        Check(mesh.Directions == NativeMeshDirections.XRows && wires.Content.ToString() == "3D wires: X only"
+            && mesh.FilteredSegmentCount == 1551 && mesh.SegmentCount == 3087 && x.Lines.Count == 1551
+            && x.Lines.TrueForAll(l => l.Color.R == 0x57 && l.Color.G == 0xD5 && l.Color.B == 0xEC)
+            && mesh.View.Yaw == previousView.Yaw && mesh.View.Pitch == previousView.Pitch
+            && mesh.View.Zoom == previousView.Zoom && mesh.View.PanX == previousView.PanX && mesh.View.PanY == previousView.PanY,
+            "X-only retains original row edges, camera and data while hiding columns");
+        gap.FakeClick(); var xGap = new DrawingContext(); mesh.FakeRender(xGap);
+        Check(mesh.Directions == NativeMeshDirections.XRows && mesh.FilteredSegmentCount == 1452
+            && mesh.SegmentCount == 2924 && xGap.Lines.Count == 1452 && !xGap.NonFinitePoint
+            && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)
+                && ((TextBlock)e).Text.Contains("1452 of 2924 adjacent segments enabled before clipping")),
+            "X preference survives a gapped snapshot and never bridges the two missing STFT frames");
+        var gapView = mesh.View; wires.FakeClick(); var yGap = new DrawingContext(); mesh.FakeRender(yGap);
+        Check(mesh.Directions == NativeMeshDirections.YColumns && wires.Content.ToString() == "3D wires: Y only"
+            && mesh.FilteredSegmentCount == 1472 && mesh.SegmentCount == 2924 && yGap.Lines.Count == 1472
+            && yGap.Lines.TrueForAll(l => l.Color.R == 0x49 && l.Color.G == 0x8B && l.Color.B == 0xC0)
+            && mesh.View.Yaw == gapView.Yaw && mesh.View.Pitch == gapView.Pitch && !yGap.NonFinitePoint,
+            "Y-only uses existing column edges, maintains camera and keeps gaps unknown");
+        FindButton(all, "3D top").FakeClick();
+        Check(mesh.Directions == NativeMeshDirections.YColumns && mesh.FilteredSegmentCount == 1472
+            && mesh.PitchDegrees == 90, "camera presets preserve selected wire direction and topology");
+        wires.FakeClick(); var bothGap = new DrawingContext(); mesh.FakeRender(bothGap);
+        Check(mesh.Directions == NativeMeshDirections.Both && wires.Content.ToString() == "3D wires: X+Y"
+            && mesh.FilteredSegmentCount == 2924 && bothGap.Lines.Count == 2924 && bothGap.ClipDepth == 0,
+            "returning to both directions restores exactly the same gap-aware edges");
+        var after2D = chart.Viewport; var after2DDrawing = Render(chart);
+        bool same2D = before2DDrawing.Lines.Count == after2DDrawing.Lines.Count;
+        for (int i = 0; same2D && i < before2DDrawing.Lines.Count; i++)
+            same2D = Near(before2DDrawing.Lines[i].Start.X, after2DDrawing.Lines[i].Start.X)
+                && Near(before2DDrawing.Lines[i].Start.Y, after2DDrawing.Lines[i].Start.Y)
+                && Near(before2DDrawing.Lines[i].End.X, after2DDrawing.Lines[i].End.X)
+                && Near(before2DDrawing.Lines[i].End.Y, after2DDrawing.Lines[i].End.Y);
+        Check(same2D && before2D.XMin == after2D.XMin && before2D.XMax == after2D.XMax
+            && before2D.YMin == after2D.YMin && before2D.YMax == after2D.YMax,
+            "3D data and wire-direction changes do not alter the independent 2D chart");
+    }
 }
