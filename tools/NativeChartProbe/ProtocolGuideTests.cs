@@ -537,4 +537,47 @@ internal static partial class Program
         }
         Check(oracle, "independent randomized ordering covers 180 snapshots and all source/lane combinations");
     }
+
+    private static void BitProjectionTests()
+    {
+        var bit = new NativeProtocolGuide(NativeProtocolSource.Encoder, NativeProtocolShape.Bit, 0, 1, 3, "bit");
+        var frame = new NativeProtocolGuide(NativeProtocolSource.Encoder, NativeProtocolShape.Frame, 0, 1, 3, "frame");
+        NativeProtocolBitProjection p;
+        Check(NativeProtocolBitProjection.TryCreate(bit, View(0, 4, -1, 1), out p)
+            && p.StartFraction == .25 && p.EndFraction == .75 && p.HasStartBoundary && p.HasEndBoundary,
+            "unclipped selected bit has its two original boundaries");
+        Check(NativeProtocolBitProjection.TryCreate(bit, View(2, 4, -1, 1), out p)
+            && p.StartFraction == 0 && p.EndFraction == .5 && !p.HasStartBoundary && p.HasEndBoundary
+            && NativeProtocolBitProjection.TryCreate(bit, View(0, 2, -1, 1), out p)
+            && p.StartFraction == .5 && p.EndFraction == 1 && p.HasStartBoundary && !p.HasEndBoundary,
+            "left and right viewport clips do not become invented endpoint caps");
+        Check(NativeProtocolBitProjection.TryCreate(bit, View(1.25, 2.75, -1, 1), out p)
+            && p.StartFraction == 0 && p.EndFraction == 1 && !p.HasStartBoundary && !p.HasEndBoundary
+            && NativeProtocolBitProjection.TryCreate(bit, View(1, 3, -1, 1), out p)
+            && p.HasStartBoundary && p.HasEndBoundary,
+            "both-clipped and exact-border spans retain distinct boundary provenance");
+        Check(!NativeProtocolBitProjection.TryCreate(bit, View(3, 4, -1, 1), out p)
+            && !NativeProtocolBitProjection.TryCreate(bit, View(0, 1, -1, 1), out p)
+            && !NativeProtocolBitProjection.TryCreate(null, View(0, 4, -1, 1), out p)
+            && !NativeProtocolBitProjection.TryCreate(frame, View(0, 4, -1, 1), out p)
+            && !NativeProtocolBitProjection.TryCreate(bit, default(NativeViewport), out p),
+            "touching, offscreen, non-bit and invalid spans produce no highlight");
+        var tiny = new NativeProtocolGuide(NativeProtocolSource.Encoder, NativeProtocolShape.Bit, 0, 1, 1 + 1e-9, "tiny");
+        Check(!NativeProtocolBitProjection.TryCreate(tiny, View(-1e9, 1e9, -1, 1), out p),
+            "bit projection refuses endpoints collapsed by floating-point precision");
+        bool oracle = true; var rng = new Random(388);
+        for (int i = 0; i < 5000; i++)
+        {
+            double start = rng.Next(0, 100) / 10.0, end = start + rng.Next(1, 80) / 10.0;
+            double v0 = rng.Next(0, 100) / 10.0, v1 = v0 + rng.Next(1, 80) / 10.0;
+            var g = new NativeProtocolGuide(NativeProtocolSource.Decoder, NativeProtocolShape.Bit, 0, start, end, "x");
+            bool expected = end > v0 && start < v1;
+            bool actual = NativeProtocolBitProjection.TryCreate(g, View(v0, v1, -1, 1), out p);
+            oracle &= actual == expected;
+            if (actual) oracle &= Near(p.StartFraction, (Math.Max(start, v0) - v0) / (v1 - v0))
+                && Near(p.EndFraction, (Math.Min(end, v1) - v0) / (v1 - v0))
+                && p.HasStartBoundary == (start >= v0) && p.HasEndBoundary == (end <= v1);
+        }
+        Check(oracle, "5000 independent viewport intersections preserve real endpoint flags");
+    }
 }

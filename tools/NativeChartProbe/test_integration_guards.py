@@ -14,6 +14,12 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (NATIVE + 'NativeProtocolGuides.cs', 'HasStartBoundary = bit.Start >= view.XMin, HasEndBoundary = bit.End <= view.XMax', 'HasStartBoundary = true, HasEndBoundary = true', 'selected bit highlight must distinguish true endpoints'),
+    (NATIVE + 'NativeChartSurface.cs', 'if (p.HasStartBoundary) dc.DrawLine(ProtocolBitFocusPen', 'if (true) dc.DrawLine(ProtocolBitFocusPen', 'selected bit highlight must distinguish true endpoints'),
+    (NATIVE + 'NativeChartSurface.cs', 'if (p.HasEndBoundary) dc.DrawLine(ProtocolBitFocusPen', 'if (true) dc.DrawLine(ProtocolBitFocusPen', 'selected bit highlight must distinguish true endpoints'),
+    (NATIVE + 'NativeChartSurface.cs', 'if (lanes) DrawSelectedProtocolBit(dc, plot);', '', 'selected bit highlight must distinguish true endpoints'),
+    (APP + 'Views/NativeChartLabWindow.cs', '_bitHighlight.Click += delegate { _chart.ToggleProtocolBitHighlight(); };', '', 'selected bit highlight must distinguish true endpoints'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'outside X view or too narrow to project', 'always visible', 'selected bit highlight must distinguish true endpoints'),
     (NATIVE + 'NativeProtocolGuides.cs', 'if (known[i] && copy[i].Shape == NativeProtocolShape.Bit) bits.Add(i);', 'if (copy[i].Shape == NativeProtocolShape.Bit) bits.Add(i);', 'bit navigation must use explicit known spans'),
     (NATIVE + 'NativeProtocolGuides.cs', '|| _items[index].Shape != NativeProtocolShape.Bit) return false;', '|| _items[index].Shape != NativeProtocolShape.Frame) return false;', 'bit navigation must use explicit known spans'),
     (APP + 'Views/NativeChartLabWindow.cs', '_bitFirst.Click += delegate { _chart.FocusProtocolBit(0); };', '', 'bit navigation must use explicit known spans'),

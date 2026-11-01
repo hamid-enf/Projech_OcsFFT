@@ -531,6 +531,14 @@ def check(overlay=None, bom_overlay=None):
          and '_bitNext.Click += delegate { _chart.FocusProtocolBit(1); };' in lab
          and 'Jumps can cross gaps and do not prove continuity.' in lab,
          'bit navigation must use explicit known spans, filters and disclose discontinuities')
+    want('public struct NativeProtocolBitProjection' in protocol_guides
+         and 'HasStartBoundary = bit.Start >= view.XMin, HasEndBoundary = bit.End <= view.XMax' in protocol_guides
+         and 'if (p.HasStartBoundary) dc.DrawLine(ProtocolBitFocusPen' in surface
+         and 'if (p.HasEndBoundary) dc.DrawLine(ProtocolBitFocusPen' in surface
+         and 'if (lanes) DrawSelectedProtocolBit(dc, plot);' in surface
+         and '_bitHighlight.Click += delegate { _chart.ToggleProtocolBitHighlight(); };' in lab
+         and 'outside X view or too narrow to project' in lab,
+         'selected bit highlight must distinguish true endpoints from clipping')
     editor = read(BASE + 'src/OcsFFT.Charting.Native/NativeEditor.cs')
     want('editorTest.Click += delegate { LoadEditor(); };' in lab and 'ChartLabSamples.EditorTable()' in lab
          and 'Synthetic table only; not acquisition or measurement.' in lab

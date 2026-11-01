@@ -341,4 +341,57 @@ internal static partial class Program
         Check(chart.ProtocolBitCount == 0 && chart.ProtocolBitFocus == null && !first.IsEnabled,
             "leaving the protocol snapshot clears and disables bit navigation");
     }
+
+    private static void BitHighlightUiTests()
+    {
+        var lab = new NativeChartLabWindow(); var all = new List<UIElement>(); Collect((UIElement)lab.Content, all);
+        var chart = all.Find(element => element is NativeChartSurface) as NativeChartSurface;
+        var load = FindButton(all, "Protocol TEST"); var toggle = FindButton(all, "Bit highlight: ON");
+        Check(chart != null && load != null && toggle != null && !toggle.IsEnabled,
+            "bit highlight is an independent display control, disabled outside protocol data");
+        if (chart == null || load == null || toggle == null) return;
+        chart.FakeResize(900, 480); load.FakeClick(); var dc = Render(chart); var plot = PlotRecord(dc).Rect;
+        double x = plot.Left + plot.Width * .1, y = plot.Top + plot.Height * .25;
+        chart.FakeDown(Down(x, y)); chart.FakeUp(Up(x, y)); dc = Render(chart);
+        var lines = ProtocolLines(dc, 0xFD, 0xF0); NativeViewport before = chart.Viewport; var focus = chart.ProtocolBitFocus;
+        Check(focus != null && lines.Count == 4 && lines.TrueForAll(line => line.Thickness == 2 && !line.Dashed)
+            && lines.Exists(line => Near(line.Start.X, plot.Left + plot.Width * .08) && Near(line.Start.X, line.End.X))
+            && lines.Exists(line => Near(line.Start.X, plot.Left + plot.Width * .17) && Near(line.Start.X, line.End.X))
+            && all.Exists(v => v is TextBlock && !string.IsNullOrEmpty(((TextBlock)v).Text) && ((TextBlock)v).Text.Contains("X: full span")),
+            "unclipped selection paints two horizontal accents and only two real endpoint caps");
+        toggle.FakeClick(); dc = Render(chart);
+        Check(ProtocolLines(dc, 0xFD, 0xF0).Count == 0 && chart.ProtocolBitFocus == focus
+            && chart.Viewport.XMin == before.XMin && chart.Viewport.XMax == before.XMax
+            && toggle.Content.ToString() == "Bit highlight: OFF", "highlight off preserves selection, metadata and viewport");
+        toggle.FakeClick(); dc = Render(chart);
+        Check(ProtocolLines(dc, 0xFD, 0xF0).Count == 4 && chart.ProtocolBitFocus == focus,
+            "highlight on restores the same selected supplied bit");
+        chart.CycleProtocolGuides(); chart.CycleProtocolGuides(); dc = Render(chart);
+        Check(chart.ProtocolBitFocus == null && ProtocolLines(dc, 0xFD, 0xF0).Count == 0,
+            "source filter hides the selected bit and its highlight");
+        var doc = new NativeChartDocument(NativeChartLayout.DigitalLanes, new[] {
+            new NativeChartSeries("D", new NativeTrace(new[] { 0.0, 1.0 }, new[] { 0.0, 1.0 }, null, NativeTraceMode.DigitalStep)) }, -.2, 1.2);
+        chart.SetDocument(doc); chart.SetProtocolGuides(new NativeProtocolGuides(doc, new[] {
+            new NativeProtocolGuide(NativeProtocolSource.Encoder, NativeProtocolShape.Bit, 0, .1, .9, "wide") }));
+        chart.ZoomIn(); chart.FocusProtocolBit(0); dc = Render(chart); plot = PlotRecord(dc).Rect;
+        lines = ProtocolLines(dc, 0xFD, 0xF0);
+        Check(lines.Count == 2 && lines.TrueForAll(line => Near(line.Start.Y, line.End.Y))
+            && all.Exists(v => v is TextBlock && !string.IsNullOrEmpty(((TextBlock)v).Text) && ((TextBlock)v).Text.Contains("X: clipped left and right")),
+            "both-clipped selection paints no fabricated vertical endpoint at the plot edges");
+        chart.PanLeft(); chart.PanLeft(); dc = Render(chart); plot = PlotRecord(dc).Rect; lines = ProtocolLines(dc, 0xFD, 0xF0);
+        Check(lines.Count == 3 && lines.Exists(line => Near(line.Start.X, line.End.X) && Near(line.Start.X, plot.Left + plot.Width * .2))
+            && all.Exists(v => v is TextBlock && !string.IsNullOrEmpty(((TextBlock)v).Text) && ((TextBlock)v).Text.Contains("X: clipped right")),
+            "right clipping keeps the actual start cap only");
+        chart.PanRight(); chart.PanRight(); chart.PanRight(); chart.PanRight(); dc = Render(chart); plot = PlotRecord(dc).Rect; lines = ProtocolLines(dc, 0xFD, 0xF0);
+        Check(lines.Count == 3 && lines.Exists(line => Near(line.Start.X, line.End.X) && Near(line.Start.X, plot.Left + plot.Width * .8))
+            && all.Exists(v => v is TextBlock && !string.IsNullOrEmpty(((TextBlock)v).Text) && ((TextBlock)v).Text.Contains("X: clipped left")),
+            "left clipping keeps the actual end cap only");
+        for (int i = 0; i < 6; i++) chart.PanRight(); dc = Render(chart);
+        Check(chart.ProtocolBitFocus != null && ProtocolLines(dc, 0xFD, 0xF0).Count == 0
+            && all.Exists(v => v is TextBlock && !string.IsNullOrEmpty(((TextBlock)v).Text) && ((TextBlock)v).Text.Contains("outside X view")),
+            "offscreen selection remains metadata but draws no visible outline");
+        load.FakeClick(); dc = Render(chart);
+        Check(chart.ProtocolBitFocus == null && ProtocolLines(dc, 0xFD, 0xF0).Count == 0,
+            "a new snapshot never highlights stale bit metadata");
+    }
 }

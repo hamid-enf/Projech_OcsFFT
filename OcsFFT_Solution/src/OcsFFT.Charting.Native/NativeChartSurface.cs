@@ -59,6 +59,7 @@ namespace Enf.OcsFFT.Charting.Native
         private int _protocolMarkerGuideIndex = -1;
         private int _protocolBitGuideIndex = -1;
         private string _protocolBitMessage = "";
+        private bool _protocolBitHighlight = true;
         private NativeSpectrumBars _spectrumBars;
         private double _spectrumBarsMin, _spectrumBarsMax;
         private NativeAxisTicks _cachedYTicks;
@@ -137,6 +138,7 @@ namespace Enf.OcsFFT.Charting.Native
         private static readonly Pen ProtocolEncoderBandPen = DashedPen(0x3E, 0xB8, 0xC4);
         private static readonly Pen ProtocolDecoderBandPen = DashedPen(0xB9, 0x76, 0xCA);
         private static readonly Pen ProtocolMarkerPen = DashedPen(0xF8, 0xD2, 0x75);
+        private static readonly Pen ProtocolBitFocusPen = PenOf(0xFD, 0xF0, 0x95, 2.0);
         private static readonly Brush ProtocolEncoderFill = BrushOf(0x1B, 0x43, 0x4C);
         private static readonly Brush ProtocolDecoderFill = BrushOf(0x42, 0x2D, 0x50);
         private static readonly Pen PointerPen = PenOf(0x99, 0xA9, 0xBB, 1.0);
@@ -253,6 +255,7 @@ namespace Enf.OcsFFT.Charting.Native
         public int ProtocolBitCount { get { return _protocolGuides == null ? 0 : _protocolGuides.KnownBitCount(_protocolMask, ProtocolBitLaneMask); } }
         public int ProtocolBitPosition { get { return _protocolGuides == null ? -1 : _protocolGuides.BitRank(_protocolMask, ProtocolBitLaneMask, _protocolBitGuideIndex); } }
         public bool CanInspectProtocolBits { get { return ProtocolBitLaneMask != 0; } }
+        public bool ProtocolBitHighlightEnabled { get { return _protocolBitHighlight; } }
         public string ProtocolBitMessage { get { return _protocolBitMessage; } }
         public bool SpectrumBarsEnabled { get { return IsSpectrum && _spectrumBarsEnabled; } }
         public int SpectrumBarCount
@@ -884,6 +887,15 @@ namespace Enf.OcsFFT.Charting.Native
             _protocolBitGuideIndex = index; _protocolBitMessage = ""; NotifyViewportChanged(); return true;
         }
 
+        /// <summary>Highlight only the last selected visible known bit. The
+        /// selection, source metadata, filters and viewport are not changed.</summary>
+        public void ToggleProtocolBitHighlight()
+        {
+            if (!CanInspectProtocolBits) return;
+            _protocolBitHighlight = !_protocolBitHighlight;
+            InvalidateVisual(); NotifyViewportChanged();
+        }
+
         /// <summary>Bit grid and badges are display-only options under the
         /// master Bits filter. They do not change metadata, samples or gaps.</summary>
         public void ToggleProtocolBitGrid()
@@ -1361,6 +1373,7 @@ namespace Enf.OcsFFT.Charting.Native
             }
             if (_editorDraftGeometry != null) DrawEditorPreview(dc, plot);
             if (lanes) DrawProtocolGuides(dc, plot, true);
+            if (lanes) DrawSelectedProtocolBit(dc, plot);
             DrawAnnotationLines(dc, plot, lanes);
             DrawCursors(dc, plot);
             DrawSelectedXySample(dc, plot);
@@ -1468,6 +1481,27 @@ namespace Enf.OcsFFT.Charting.Native
                             y + (bandHeight - text.Height) * 0.5));
                 }
             }
+        }
+
+        private void DrawSelectedProtocolBit(DrawingContext dc, Rect plot)
+        {
+            NativeProtocolGuide bit = ProtocolBitFocus; NativeProtocolBitProjection p;
+            if (!_protocolBitHighlight || bit == null || !NativeProtocolBitProjection.TryCreate(bit, _view, out p)) return;
+            int row = -1;
+            for (int r = 0; r < _geometry.Count; r++)
+                if (_geometry.LayerAt(r).SeriesIndex == bit.Lane) { row = r; break; }
+            if (row < 0) return;
+            double rowHeight = plot.Height / _laneWindow.Span;
+            double top = plot.Top + (row - _laneWindow.Start) * rowHeight;
+            if (top >= plot.Bottom || top + rowHeight <= plot.Top) return;
+            double bandHeight = Math.Min(18.0, rowHeight * 0.12), y = top + rowHeight * 0.39;
+            double x0 = plot.Left + p.StartFraction * plot.Width, x1 = plot.Left + p.EndFraction * plot.Width;
+            dc.DrawLine(ProtocolBitFocusPen, new Point(x0, y), new Point(x1, y));
+            dc.DrawLine(ProtocolBitFocusPen, new Point(x0, y + bandHeight), new Point(x1, y + bandHeight));
+            // A viewport edge is not a protocol boundary. Only true supplied
+            // endpoints receive a vertical cap; the chart clip contains strokes.
+            if (p.HasStartBoundary) dc.DrawLine(ProtocolBitFocusPen, new Point(x0, y), new Point(x0, y + bandHeight));
+            if (p.HasEndBoundary) dc.DrawLine(ProtocolBitFocusPen, new Point(x1, y), new Point(x1, y + bandHeight));
         }
 
         private void DrawAnnotationRegions(DrawingContext dc, Rect plot)

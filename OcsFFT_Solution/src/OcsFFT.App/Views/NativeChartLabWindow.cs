@@ -48,7 +48,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly Button _cycleFirst, _cyclePrev, _cycleNext;
         private readonly TextBlock _cycleState;
         private readonly Button _markerFirst, _markerPrev, _markerNext;
-        private readonly Button _bitFirst, _bitPrev, _bitNext;
+        private readonly Button _bitFirst, _bitPrev, _bitNext, _bitHighlight;
         private readonly TextBlock _markerState;
         private readonly Button _palette;
         private readonly Button _grid;
@@ -270,6 +270,10 @@ namespace Enf.OcsFFT.App.Views
             _bitPrev.Click += delegate { _chart.FocusProtocolBit(-1); };
             _bitNext.Click += delegate { _chart.FocusProtocolBit(1); };
             navigation.Children.Add(_bitFirst); navigation.Children.Add(_bitPrev); navigation.Children.Add(_bitNext);
+            _bitHighlight = Button("Bit highlight: ON");
+            _bitHighlight.ToolTip = "Outline the selected known bit; vertical caps mark only supplied endpoints, never viewport clip edges.";
+            _bitHighlight.Click += delegate { _chart.ToggleProtocolBitHighlight(); };
+            navigation.Children.Add(_bitHighlight);
             _markerFirst = Button("Marker first"); _markerPrev = Button("Marker prev"); _markerNext = Button("Marker next");
             _markerFirst.ToolTip = _markerPrev.ToolTip = _markerNext.ToolTip =
                 "Focus known supplied markers on visible lanes and sources, keeping the current time scale. Jumps may cross gaps; no continuity or measurement is implied.";
@@ -1096,6 +1100,8 @@ namespace Enf.OcsFFT.App.Views
             _bitFirst.IsEnabled = bitCount > 0;
             _bitPrev.IsEnabled = bitPosition > 0;
             _bitNext.IsEnabled = bitCount > 0 && bitPosition < bitCount - 1;
+            _bitHighlight.IsEnabled = _chart.CanInspectProtocolBits;
+            _bitHighlight.Content = "Bit highlight: " + (_chart.ProtocolBitHighlightEnabled ? "ON" : "OFF");
             int markerCount = _chart.ProtocolMarkerCount, markerPosition = _chart.ProtocolMarkerPosition;
             _markerFirst.IsEnabled = markerCount > 0;
             _markerPrev.IsEnabled = markerPosition > 0;
@@ -1232,12 +1238,18 @@ namespace Enf.OcsFFT.App.Views
                         : "Bit: click a visible explicit known cell to inspect; left drag still pans.");
                 return;
             }
+            NativeProtocolBitProjection projection;
+            bool projected = NativeProtocolBitProjection.TryCreate(bit, _chart.Viewport, out projection);
+            string clipping = !projected ? "outside X view or too narrow to project"
+                : projection.HasStartBoundary && projection.HasEndBoundary ? "full span"
+                : !projection.HasStartBoundary && !projection.HasEndBoundary ? "clipped left and right"
+                : !projection.HasStartBoundary ? "clipped left" : "clipped right";
             _protocolBitState.Text = "Bit: " + (bit.Source == NativeProtocolSource.Encoder ? "ENC" : "DEC")
                 + " · lane " + (bit.Lane + 1).ToString(CultureInfo.InvariantCulture) + " (" + LaneProvenanceText(bit.LaneProvenance) + ")"
                 + " · " + bit.Label + " · [" + bit.Start.ToString("G17", CultureInfo.InvariantCulture)
                 + ", " + bit.End.ToString("G17", CultureInfo.InvariantCulture) + ") s"
                 + " · " + (_chart.ProtocolBitPosition + 1).ToString(CultureInfo.InvariantCulture) + "/"
-                + _chart.ProtocolBitCount.ToString(CultureInfo.InvariantCulture)
+                + _chart.ProtocolBitCount.ToString(CultureInfo.InvariantCulture) + " · X: " + clipping
                 + " · last selection; supplied metadata only, not acquisition or measurement.";
         }
 

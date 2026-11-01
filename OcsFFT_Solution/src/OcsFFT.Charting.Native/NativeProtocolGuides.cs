@@ -55,6 +55,30 @@ namespace Enf.OcsFFT.Charting.Native
         }
     }
 
+    /// <summary>Clipped display fractions for one supplied bit. The two flags
+    /// distinguish real endpoints from viewport clipping; local quality and
+    /// source/lane filtering must be checked by the caller before drawing.</summary>
+    public struct NativeProtocolBitProjection
+    {
+        public double StartFraction { get; private set; }
+        public double EndFraction { get; private set; }
+        public bool HasStartBoundary { get; private set; }
+        public bool HasEndBoundary { get; private set; }
+
+        public static bool TryCreate(NativeProtocolGuide bit, NativeViewport view, out NativeProtocolBitProjection projection)
+        {
+            projection = default(NativeProtocolBitProjection);
+            if (bit == null || bit.Shape != NativeProtocolShape.Bit || !view.IsValid
+                || bit.End <= view.XMin || bit.Start >= view.XMax) return false;
+            double start = Math.Max(bit.Start, view.XMin), end = Math.Min(bit.End, view.XMax);
+            double f0 = (start - view.XMin) / view.XSpan, f1 = (end - view.XMin) / view.XSpan;
+            if (!NativeTrace.IsFinite(f0) || !NativeTrace.IsFinite(f1) || f0 < 0 || f1 > 1 || f0 >= f1) return false;
+            projection = new NativeProtocolBitProjection { StartFraction = f0, EndFraction = f1,
+                HasStartBoundary = bit.Start >= view.XMin, HasEndBoundary = bit.End <= view.XMax };
+            return true;
+        }
+    }
+
     /// <summary>Immutable metadata bound to one immutable digital document.
     /// A guide is suppressed if its lane lacks continuous finite sample
     /// coverage across its interval; a marker exactly at a sample requires
