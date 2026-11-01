@@ -1,4 +1,4 @@
-// ENF Chart Lab — immutable frequency-response display snapshot.
+﻿// ENF Chart Lab — immutable frequency-response display snapshot.
 // No measurement, acquisition or filter-design authority is implied.
 using System;
 

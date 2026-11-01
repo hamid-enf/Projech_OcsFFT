@@ -424,6 +424,7 @@ internal static partial class Program
         FilterResponseUiTests();
         PagedSpectrumUiTests();
         StftOwnershipUiTests();
+        RobotUiTests();
         KaiserSpectrumUiTests();
         ComputedStftUiTests();
         StftHopUiTests();

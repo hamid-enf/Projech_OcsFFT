@@ -111,6 +111,8 @@ namespace Enf.OcsFFT.App.Views
             page.Children.Add(root);
             scroll.Content = page;
             var stftSection = new StackPanel { Margin = new Thickness(16, 8, 16, 24) };
+            var threeD = new StackPanel { Margin = new Thickness(16, 8, 16, 24) };
+            var robotSection = new StackPanel { Margin = new Thickness(16, 8, 16, 24) };
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -164,6 +166,7 @@ namespace Enf.OcsFFT.App.Views
             var persistenceTest = Button("Persistence TEST");
             var editorTest = Button("Editor TEST");
             var to3D = Button("3D TEST ↓");
+            var toRobot = Button("Robot TEST ↓");
             var toStft = Button("STFT TEST ↓");
             analog.Click += delegate { LoadAnalog(false); };
             analogGap.Click += delegate { LoadAnalog(true); };
@@ -207,7 +210,8 @@ namespace Enf.OcsFFT.App.Views
             xyTrailTest.Click += delegate { LoadXyTrail(); };
             persistenceTest.Click += delegate { LoadPersistence(); };
             editorTest.Click += delegate { LoadEditor(); };
-            to3D.Click += delegate { scroll.ScrollToEnd(); };
+            to3D.Click += delegate { threeD.BringIntoView(); };
+            toRobot.Click += delegate { robotSection.BringIntoView(); };
             toStft.Click += delegate { stftSection.BringIntoView(); };
             editorTest.ToolTip = "Open a separate synthetic normalized table; this is not the product waveform editor.";
             persistenceTest.ToolTip = "Start synthetic timed sweeps; host presentation time only, no board input.";
@@ -242,6 +246,7 @@ namespace Enf.OcsFFT.App.Views
             datasets.Children.Add(editorTest);
             datasets.Children.Add(toStft);
             datasets.Children.Add(to3D);
+            datasets.Children.Add(toRobot);
             Grid.SetRow(datasets, 1);
             root.Children.Add(datasets);
 
@@ -770,7 +775,6 @@ namespace Enf.OcsFFT.App.Views
             heatmap.SetData(ChartLabSamples.HeatmapDemo());
             page.Children.Add(stftSection);
 
-            var threeD = new StackPanel { Margin = new Thickness(16, 8, 16, 24) };
             threeD.Children.Add(new TextBlock { Text = "3D TEST · INDEPENDENT SYNTHETIC WIREFRAME",
                 FontSize = 18, FontWeight = FontWeights.SemiBold });
             const string meshDemoDescription = "37 × 29 normalized heights, with an intentional missing patch. CPU wireframe only; not STFT, board data, or a measurement. Left drag pans or rotates; right drag right/up zooms uniformly; double-click resets.";
@@ -859,6 +863,34 @@ namespace Enf.OcsFFT.App.Views
             threeD.Children.Add(meshStatus);
             mesh.SetMesh(ChartLabSamples.MeshDemo());
             page.Children.Add(threeD);
+
+            robotSection.Children.Add(new TextBlock { Text = "ROBOT TEST · OFFLINE SIMULATED SCHEMATIC",
+                FontSize = 18, FontWeight = FontWeights.SemiBold });
+            robotSection.Children.Add(new TextBlock { Text = "Four simulated revolute joints; arbitrary scene units. WORLD = BASE, right-handed, +Z up; X coral, Y teal, Z violet. Positive pitch raises a radial link. TCP is a point only, not a calibrated tool frame. Orthographic schematic has no depth or occlusion. No device, telemetry, commands or safety validation.",
+                Foreground = Solid(0xF0, 0xB8, 0x65), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 8) });
+            var robot = new NativeRobotSurface { Height = 340, MinHeight = 220 };
+            var robotControls = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
+            var robotA = Button("Robot pose A TEST"); var robotB = Button("Robot pose B TEST");
+            var robotRotate = Button("Robot view rotate +"); var robotReset = Button("Robot view reset");
+            robotA.Click += delegate { robot.SetPose(NativeRobotPose.DemoA); };
+            robotB.Click += delegate { robot.SetPose(NativeRobotPose.DemoB); };
+            robotRotate.Click += delegate { robot.RotateView(); }; robotReset.Click += delegate { robot.ResetView(); };
+            robotControls.Children.Add(robotA); robotControls.Children.Add(robotB);
+            robotControls.Children.Add(robotRotate); robotControls.Children.Add(robotReset);
+            robotSection.Children.Add(robotControls); robotSection.Children.Add(robot);
+            var robotStatus = new TextBlock { Foreground = Solid(0xB6, 0xC4, 0xD4), TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 6, 0, 0) };
+            robot.ViewChanged += delegate
+            {
+                NativeRobotPose pose = robot.Scene.Pose; NativeRobotPoint tcp = robot.Scene.Tcp;
+                robotStatus.Text = "SIMULATED ONLY · yaw/shoulder/elbow/wrist " + pose.Yaw.ToString("0.###", CultureInfo.InvariantCulture)
+                    + ", " + pose.Shoulder.ToString("0.###", CultureInfo.InvariantCulture) + ", " + pose.Elbow.ToString("0.###", CultureInfo.InvariantCulture)
+                    + ", " + pose.Wrist.ToString("0.###", CultureInfo.InvariantCulture) + " rad · simulated TCP ("
+                    + tcp.X.ToString("0.###", CultureInfo.InvariantCulture) + ", " + tcp.Y.ToString("0.###", CultureInfo.InvariantCulture)
+                    + ", " + tcp.Z.ToString("0.###", CultureInfo.InvariantCulture) + ") scene units · camera yaw "
+                    + robot.View.Yaw.ToString("0", CultureInfo.InvariantCulture) + "° · not real state or measurement.";
+            };
+            robotSection.Children.Add(robotStatus); robot.SetPose(NativeRobotPose.DemoA); page.Children.Add(robotSection);
 
             _chart.ViewportChanged += OnViewportChanged;
             _chart.PointerChanged += OnPointerChanged;

@@ -72,9 +72,9 @@ internal static partial class Program
             "lab uses an auto-vertical scroll host");
         if (scroll == null) return;
         var page = scroll.Content as StackPanel;
-        Check(page != null && page.Children.Count == 3 && page.Children[0] is Grid,
+        Check(page != null && page.Children.Count == 4 && page.Children[0] is Grid,
             "main lab precedes a separate 3D section");
-        if (page == null || page.Children.Count != 3 || !(page.Children[0] is Grid)) return;
+        if (page == null || page.Children.Count != 4 || !(page.Children[0] is Grid)) return;
         var root = (Grid)page.Children[0]; var all = new List<UIElement>(); Collect(scroll, all);
         var surface = all.Find(x => x is NativeChartSurface) as NativeChartSurface;
         var mesh = all.Find(x => x is NativeMeshSurface) as NativeMeshSurface;
@@ -90,7 +90,7 @@ internal static partial class Program
         Check(jump != null && rotate != null && reset != null, "3D jump, rotate and reset controls are reachable");
         if (jump == null || rotate == null || reset == null) return;
         jump.FakeClick();
-        Check(scroll.ScrolledToEnd, "3D jump requests scroll to lower section");
+        Check(((StackPanel)page.Children[2]).BroughtIntoView && !scroll.ScrolledToEnd, "3D jump targets the heightfield rather than the robot below");
         Check(all.Exists(x => x is TextBlock && !string.IsNullOrEmpty(((TextBlock)x).Text)
             && ((TextBlock)x).Text.Contains("not STFT, board data, or a measurement")), "3D demo states its synthetic scope");
         mesh.FakeResize(900, 340); var ctx = new DrawingContext(); mesh.FakeRender(ctx);

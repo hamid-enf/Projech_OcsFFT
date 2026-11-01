@@ -14,6 +14,10 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (APP + 'Views/NativeChartLabWindow.cs', 'toRobot.Click += delegate { robotSection.BringIntoView(); };', '', 'robot must remain an independent offline section'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'No device, telemetry, commands or safety validation.', 'Connected robot control.', 'robot must remain an independent offline section'),
+    (NATIVE + 'NativeRobotModel.cs', 'using System;', 'using System;\nusing SciChart.Core;', 'must not depend on SciChart'),
+    (NATIVE + 'NativeRobotSurface.cs', 'using System;', 'using System;\n// BoardSession', 'must remain disconnected from hardware'),
     (NATIVE + 'NativeChartSurface.cs', 'Selected original bin in X; bounds may limit centering; unknown values remain unknown.', 'Centered original bin in X only; unknown values remain unknown.', 'STFT cell fit and spectrum bin center must retain'),
     (NATIVE + 'NativeMesh3D.cs', 'double.IsNaN(_heights[r, c]) ? NativeMeshNeighbor.Unknown : NativeMeshNeighbor.Finite', 'NativeMeshNeighbor.Finite', '3D neighbor navigation must preserve'),
     (NATIVE + 'NativeMesh3D.cs', 'if (!cardinal || row < 0 || row >= Rows || column < 0 || column >= Columns', 'if (row < 0 || row >= Rows || column < 0 || column >= Columns', '3D neighbor navigation must preserve'),
@@ -326,7 +330,7 @@ CASES = [
     (NATIVE + 'NativeMeshSurface.cs', 'NativeMeshView.TryZoom(_pressView', 'UnknownView.TryZoom(_pressView', '3D drag controls must remain bounded'),
     (NATIVE + 'NativeMeshSurface.cs', '_rotateDrag && !_zoomDrag', '_rotateDrag && _zoomDrag', '3D drag controls must remain bounded'),
     (NATIVE + 'NativeMesh3D.cs', 'public const double MinZoom = 0.25, MaxZoom = 8.0, MaxPan = 32.0;', 'public const double MinZoom = 0.01, MaxZoom = 100.0, MaxPan = 32.0;', '3D drag controls must remain bounded'),
-    (APP + 'Views/NativeChartLabWindow.cs', 'to3D.Click += delegate { scroll.ScrollToEnd(); };',
+    (APP + 'Views/NativeChartLabWindow.cs', 'to3D.Click += delegate { threeD.BringIntoView(); };',
      '', 'independent synthetic 3D demo must be scrollable'),
     (APP + 'Views/NativeChartLabWindow.cs', 'new NativeChartSurface { MinHeight = 220 }',
      'new NativeChartSurface()', 'independent synthetic 3D demo must be scrollable'),

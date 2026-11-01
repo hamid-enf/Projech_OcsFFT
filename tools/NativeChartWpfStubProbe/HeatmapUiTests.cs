@@ -18,9 +18,9 @@ internal static partial class Program
         var heat = all.Find(x => x is NativeHeatmapSurface) as NativeHeatmapSurface;
         var jump = FindButton(all, "STFT TEST ↓"); var palette = FindButton(all, "Heat palette: COOL");
         var range = FindButton(all, "Heat range: -110..0 dB"); var fit = FindButton(all, "Heat fit");
-        Check(page != null && page.Children.Count == 3 && heat != null && jump != null && palette != null && range != null && fit != null,
+        Check(page != null && page.Children.Count == 4 && heat != null && jump != null && palette != null && range != null && fit != null,
             "independent heatmap and controls are in the scrollable lab");
-        if (page == null || page.Children.Count != 3 || heat == null || jump == null || palette == null || range == null || fit == null) return;
+        if (page == null || page.Children.Count != 4 || heat == null || jump == null || palette == null || range == null || fit == null) return;
         jump.FakeClick();
         Check(((StackPanel)page.Children[1]).BroughtIntoView && page.Children[2] is StackPanel,
             "STFT jump requests middle section while 3D remains below it");

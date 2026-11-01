@@ -419,10 +419,16 @@ def check(overlay=None, bom_overlay=None):
          'heatmap slice must preserve explicit edges and unknown synthetic cells')
     want('VerticalScrollBarVisibility = ScrollBarVisibility.Auto' in lab
          and 'new NativeChartSurface { MinHeight = 220 }' in lab and 'root.MinHeight = Math.Max(720.0' in lab
-         and 'to3D.Click += delegate { scroll.ScrollToEnd(); };' in lab
+         and 'to3D.Click += delegate { threeD.BringIntoView(); };' in lab
          and 'mesh.SetMesh(ChartLabSamples.MeshDemo());' in lab
          and 'not STFT, board data, or a measurement' in lab,
          'independent synthetic 3D demo must be scrollable with a usable main chart')
+    want('toRobot.Click += delegate { robotSection.BringIntoView(); };' in lab
+         and 'page.Children.Add(threeD);' in lab and 'page.Children.Add(robotSection);' in lab
+         and lab.index('page.Children.Add(threeD);') < lab.index('page.Children.Add(robotSection);')
+         and 'ROBOT TEST · OFFLINE SIMULATED SCHEMATIC' in lab
+         and 'No device, telemetry, commands or safety validation.' in lab,
+         'robot must remain an independent offline section after the heightfield')
     mesh = read(BASE + 'src/OcsFFT.Charting.Native/NativeMeshSurface.cs')
     mesh_model = read(BASE + 'src/OcsFFT.Charting.Native/NativeMesh3D.cs')
     want('drag3D.Click += delegate { mesh.ToggleDragMode(); };' in lab
@@ -711,7 +717,7 @@ def check(overlay=None, bom_overlay=None):
                  'NativeDocumentProjection.cs', 'NativeChartSurface.cs', 'NativeDenseAnalog.cs',
                  'NativeDenseProjection.cs', 'NativeAxisTicks.cs', 'NativeTimeTicks.cs', 'NativePoints.cs', 'NativeAnnotations.cs', 'NativeXy.cs', 'NativePersistence.cs', 'NativeEditor.cs',
                  'NativeFrequencyTicks.cs', 'NativeSpectrumBars.cs', 'NativeHeatmap.cs', 'NativeHeatmapSurface.cs',
-                 'NativeMesh3D.cs', 'NativeMeshSurface.cs', 'NativeProtocolGuides.cs', 'NativeHeatmapSliceSurface.cs']:
+                 'NativeMesh3D.cs', 'NativeMeshSurface.cs', 'NativeFilterResponse.cs', 'NativeRobotModel.cs', 'NativeRobotSurface.cs', 'NativeProtocolGuides.cs', 'NativeHeatmapSliceSurface.cs']:
         path = BASE + 'src/OcsFFT.Charting.Native/' + name
         check_source_bom(path)
         code = read(path)
