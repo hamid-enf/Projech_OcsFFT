@@ -198,6 +198,9 @@ namespace Enf.OcsFFT.Charting.Native
         public bool IsXy { get { return _xy != null; } }
         public bool IsSpectrum { get { return _spectrum; } }
         public bool IsFilterResponse { get { return _filterResponse != null; } }
+        /// <summary>The currently displayed immutable frequency trace, if any;
+        /// page identity is used by the Lab to avoid stale navigation.</summary>
+        public NativeTrace SpectrumTrace { get { return IsSpectrum && _document != null ? _document.SeriesAt(0).Trace : null; } }
         public int ProtocolGuideCount { get { return _protocolGuides == null ? 0 : _protocolGuides.Count; } }
         public int ProtocolSuppressed { get { return _protocolGuides == null ? 0 : _protocolGuides.Suppressed; } }
         public int ProtocolMask { get { return _protocolGuides == null ? 0 : _protocolMask; } }

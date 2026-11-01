@@ -44,6 +44,11 @@ namespace Enf.OcsFFT.App.Views
         private readonly Button _gutterLabel;
         private readonly Button _analogMode;
         private readonly Button _spectrumBars, _spectrumMax, _spectrumPrev, _spectrumNext, _spectrumCenter;
+        private readonly Button _pagePrev, _pageNext;
+        private readonly TextBlock _pageState;
+        private LabSpectrumPages _spectrumPages;
+        private NativeTrace _spectrumPageTrace;
+        private int _spectrumPage;
         private readonly Button _protocolFilter;
         private readonly Button _protocolBands, _protocolBits, _protocolMarkers, _protocolBitGrid, _protocolBitBadges;
         private readonly Button _cycleFirst, _cyclePrev, _cycleNext;
@@ -129,6 +134,8 @@ namespace Enf.OcsFFT.App.Views
             var analogGap = Button("Analog gap + peak");
             var spectrum = Button("Spectrum TEST");
             var filterResponse = Button("Filter response TEST");
+            var fft4k = Button("FFT 4k paged TEST"); var fft16k = Button("FFT 16k paged TEST");
+            var fft64k = Button("FFT 64k paged TEST"); var fft256k = Button("FFT 256k paged TEST");
             var fftHann = Button("FFT Hann TEST");
             var fftRect = Button("FFT Rect TEST");
             var fftHamming = Button("FFT Hamming TEST"); var fftBlackman = Button("FFT Blackman TEST");
@@ -162,6 +169,8 @@ namespace Enf.OcsFFT.App.Views
             analogGap.Click += delegate { LoadAnalog(true); };
             spectrum.Click += delegate { LoadSpectrum(); };
             filterResponse.Click += delegate { LoadFilterResponse(); };
+            fft4k.Click += delegate { LoadPagedSpectrum(4096); }; fft16k.Click += delegate { LoadPagedSpectrum(16384); };
+            fft64k.Click += delegate { LoadPagedSpectrum(65536); }; fft256k.Click += delegate { LoadPagedSpectrum(262144); };
             fftHann.Click += delegate { LoadCalculatedSpectrum(WindowKind.Hann); };
             fftRect.Click += delegate { LoadCalculatedSpectrum(WindowKind.Rect); };
             fftHamming.Click += delegate { LoadCalculatedSpectrum(WindowKind.Hamming); };
@@ -207,6 +216,7 @@ namespace Enf.OcsFFT.App.Views
             datasets.Children.Add(analogGap);
             datasets.Children.Add(spectrum);
             datasets.Children.Add(filterResponse);
+            datasets.Children.Add(fft4k); datasets.Children.Add(fft16k); datasets.Children.Add(fft64k); datasets.Children.Add(fft256k);
             datasets.Children.Add(fftHann);
             datasets.Children.Add(fftRect);
             datasets.Children.Add(fftHamming); datasets.Children.Add(fftBlackman); datasets.Children.Add(fftFlatTop);
@@ -269,6 +279,12 @@ namespace Enf.OcsFFT.App.Views
             _spectrumCenter.ToolTip = "Recenter on the selected original frequency while preserving X scale and Y. Bounds may limit centering; UNKNOWN or Y-clipped bins do not gain a marker. No bin width or measurement is inferred.";
             _spectrumCenter.Click += delegate { _chart.CenterSpectrumBin(); };
             navigation.Children.Add(_spectrumCenter);
+            _pagePrev = Button("FFT page prev"); _pageNext = Button("FFT page next");
+            _pagePrev.ToolTip = _pageNext.ToolTip = "Move to an adjacent disjoint original-bin page; viewport and bin selection reset. No cross-page interpolation.";
+            _pagePrev.Click += delegate { MoveSpectrumPage(-1); }; _pageNext.Click += delegate { MoveSpectrumPage(1); };
+            _pageState = new TextBlock { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center,
+                Foreground = Solid(0xB6, 0xC4, 0xD4), Margin = new Thickness(4, 0, 8, 0) };
+            navigation.Children.Add(_pagePrev); navigation.Children.Add(_pageNext); navigation.Children.Add(_pageState);
             _protocolFilter = Button("Protocol: unavailable");
             _protocolFilter.ToolTip = "Cycle explicit synthetic guides: ALL, encoder, decoder, OFF. Gap-crossing guides are suppressed.";
             _protocolFilter.Click += delegate { _chart.CycleProtocolGuides(); };
@@ -890,6 +906,40 @@ namespace Enf.OcsFFT.App.Views
             _chart.SetTrace(trace, testArtifacts ? -1.4 : -0.8, testArtifacts ? 1.4 : 0.8);
         }
 
+        private bool HasSpectrumPage
+        {
+            get { return _spectrumPages != null && ReferenceEquals(_chart.SpectrumTrace, _spectrumPageTrace); }
+        }
+
+        private void LoadPagedSpectrum(int size)
+        {
+            LabSpectrumPages pages = ChartLabAnalysis.PagedSpectrumFixture(size);
+            _sampleName = "FFT PAGED TEST: synthetic two-tone · Rect · " + size.ToString(CultureInfo.InvariantCulture)
+                + " input samples · product analyzer · not board data";
+            _sampleCount = pages.BinCount;
+            SetLegend("● FFT", Solid(0x57, 0xD5, 0xEC), "", null,
+                "Original bins only; disjoint pages omit the seam segment. Page change refits and clears selection. "
+                + "Product dB floor is −240 dB. Synthetic input, not acquisition or calibrated measurement.");
+            ConfigureGroups(false, false);
+            _spectrumPages = pages;
+            ShowSpectrumPage(0);
+        }
+
+        private void ShowSpectrumPage(int page)
+        {
+            NativeTrace trace = _spectrumPages.Page(page);
+            // Set identity before the synchronous ViewportChanged callback.
+            _spectrumPage = page; _spectrumPageTrace = trace;
+            _chart.SetSpectrum(trace, -120.0, 0.0);
+        }
+
+        private void MoveSpectrumPage(int delta)
+        {
+            if (!HasSpectrumPage || (delta != -1 && delta != 1)) return;
+            int next = _spectrumPage + delta;
+            if (next >= 0 && next < _spectrumPages.PageCount) ShowSpectrumPage(next);
+        }
+
         private void LoadFilterResponse()
         {
             NativeFilterResponse response = ChartLabAnalysis.FilterResponseFixture();
@@ -1247,6 +1297,14 @@ namespace Enf.OcsFFT.App.Views
             _spectrumMax.IsEnabled = _chart.CanSelectSpectrumBin;
             _spectrumPrev.IsEnabled = _chart.CanMoveSpectrumBin(-1); _spectrumNext.IsEnabled = _chart.CanMoveSpectrumBin(1);
             _spectrumCenter.IsEnabled = _chart.CanCenterSpectrumBin;
+            bool paged = HasSpectrumPage;
+            _pagePrev.IsEnabled = paged && _spectrumPage > 0;
+            _pageNext.IsEnabled = paged && _spectrumPage + 1 < _spectrumPages.PageCount;
+            _pageState.Text = !paged ? "FFT pages: not active" : "FFT page "
+                + (_spectrumPage + 1).ToString(CultureInfo.InvariantCulture) + "/" + _spectrumPages.PageCount.ToString(CultureInfo.InvariantCulture)
+                + " · original bins " + _spectrumPages.StartOf(_spectrumPage).ToString(CultureInfo.InvariantCulture) + "–"
+                + (_spectrumPages.StartOf(_spectrumPage) + _spectrumPages.CountOf(_spectrumPage) - 1).ToString(CultureInfo.InvariantCulture)
+                + "/" + _spectrumPages.BinCount.ToString(CultureInfo.InvariantCulture) + " · page only";
             _protocolFilter.IsEnabled = _chart.ProtocolGuideCount > 0;
             _protocolFilter.Content = "Protocol: " + (_chart.ProtocolGuideCount == 0 ? "unavailable"
                 : (_chart.ProtocolMask == 3 ? "ALL" : (_chart.ProtocolMask == 1 ? "ENC" : (_chart.ProtocolMask == 2 ? "DEC" : "OFF"))));
@@ -1336,6 +1394,7 @@ namespace Enf.OcsFFT.App.Views
 
         private void OnViewportChanged(object sender, EventArgs e)
         {
+            if (_spectrumPages != null && !HasSpectrumPage) { _spectrumPages = null; _spectrumPageTrace = null; }
             if (!_chart.IsPersistence && _persistenceHistory != null) StopPersistence();
             UpdateDisplayControls();
             if (_chart.IsEditor)
@@ -1401,7 +1460,7 @@ namespace Enf.OcsFFT.App.Views
             if (_chart.IsXy) display += _chart.XyEqualScale ? " · XY scale EQUAL" : " · XY scale FREE";
             if (!_chart.XyEqualScaleFits) display += " · plot too small: enlarge or turn equal scale OFF";
             if (_chart.DenseDetailUnavailable) display += " · detail unavailable: numeric safety";
-            _state.Text = _sampleName + " · " + _sampleCount.ToString(CultureInfo.InvariantCulture) + " samples"
+            _state.Text = _sampleName + " · " + _sampleCount.ToString(CultureInfo.InvariantCulture) + (HasSpectrumPage ? " original bins" : " samples")
                 + " total\n" + (_chart.IsFullView ? "FULL VIEW" : "CUSTOM VIEW")
                 + " · X " + time.FormatPosition(view.XMin) + "–" + time.FormatPosition(view.XMax) + (_chart.IsXy ? " (a.u.)" : (_chart.IsSpectrum ? " Hz" : " s"))
                 + " · " + _chart.VisibleSeriesCount.ToString(CultureInfo.InvariantCulture) + "/"
@@ -1439,8 +1498,10 @@ namespace Enf.OcsFFT.App.Views
             NativeViewport view = _chart.Viewport;
             bool visible = NativeTrace.IsFinite(level) && frequency >= view.XMin && frequency <= view.XMax
                 && level >= view.YMin && level <= view.YMax;
-            _spectrumBinState.Text = "Spectrum bin #" + index.ToString(CultureInfo.InvariantCulture) + " / "
-                + _chart.SpectrumBinCount.ToString(CultureInfo.InvariantCulture) + " · "
+            int originalIndex = HasSpectrumPage ? _spectrumPages.StartOf(_spectrumPage) + index : index;
+            int totalBins = HasSpectrumPage ? _spectrumPages.BinCount : _chart.SpectrumBinCount;
+            _spectrumBinState.Text = "Spectrum bin #" + originalIndex.ToString(CultureInfo.InvariantCulture) + " / "
+                + totalBins.ToString(CultureInfo.InvariantCulture) + (HasSpectrumPage ? " · page-local search" : "") + " · "
                 + frequency.ToString("G17", CultureInfo.InvariantCulture) + " Hz · "
                 + (NativeTrace.IsFinite(level) ? level.ToString("G6", CultureInfo.InvariantCulture) + " dB" : "UNKNOWN GAP")
                 + (visible ? " · marker visible" : " · no marker in view")

@@ -29,6 +29,69 @@ namespace Enf.OcsFFT.App.Views
         }
     }
 
+    /// <summary>An immutable, display-only copy of ALL original analyzer bins.
+    /// Pages are disjoint, balanced and never interpolate across their seam.
+    /// Source arrays must not be mutated concurrently with construction.</summary>
+    public sealed class LabSpectrumPages
+    {
+        public const int MaximumBlockSize = 262144;
+        private readonly double[] _hz, _db;
+        public int BlockSize { get; private set; }
+        public int NonFiniteInputSamples { get; private set; }
+        public int BinCount { get { return _hz.Length; } }
+        public int PageCount { get { return (BinCount + NativeTrace.MaxSamples - 1) / NativeTrace.MaxSamples; } }
+
+        public LabSpectrumPages(SpectrumResult result)
+        {
+            if (result == null) throw new ArgumentNullException("result");
+            if (result.Length < 2 || result.Length > MaximumBlockSize || !FftEngine.IsPowerOfTwo(result.Length)
+                || result.NonFiniteSamples < 0 || result.NonFiniteSamples > result.Length
+                || !NativeTrace.IsFinite(result.SampleRateHz) || result.SampleRateHz <= 0
+                || result.BinWidthHz != result.SampleRateHz / result.Length
+                || !NativeTrace.IsFinite(result.BinWidthHz) || result.BinWidthHz < NativeTrace.MinimumSpan
+                || result.Frequencies == null || result.Db == null
+                || result.Frequencies.Length != result.Length / 2 + 1
+                || result.Db.Length != result.Frequencies.Length)
+                throw new ArgumentException("Invalid or unsupported spectrum result.", "result");
+            // Clone before checking the array content, then retain the exact
+            // analyzer dB, even when input quality requires display masking.
+            _hz = (double[])result.Frequencies.Clone(); _db = (double[])result.Db.Clone();
+            BlockSize = result.Length; NonFiniteInputSamples = result.NonFiniteSamples;
+            for (int i = 0; i < _hz.Length; i++)
+            {
+                if (!NativeTrace.IsFinite(_hz[i]) || _hz[i] != i * result.BinWidthHz
+                    || _hz[i] < 0 || _hz[i] > NativeTrace.CoordinateLimit || (i > 0 && _hz[i] <= _hz[i - 1])
+                    || (NativeTrace.IsFinite(_db[i]) && Math.Abs(_db[i]) > NativeTrace.CoordinateLimit))
+                    throw new ArgumentException("Unsafe or inconsistent source bin.", "result");
+            }
+        }
+
+        public double OriginalFrequencyAt(int index) { return _hz[index]; }
+        public double OriginalDbAt(int index) { return _db[index]; }
+        public int StartOf(int page)
+        {
+            if (page < 0 || page >= PageCount) throw new ArgumentOutOfRangeException("page");
+            int perPage = BinCount / PageCount, larger = BinCount % PageCount;
+            return page * perPage + Math.Min(page, larger);
+        }
+        public int CountOf(int page)
+        {
+            StartOf(page); // validates page even for a one-page result
+            return BinCount / PageCount + (page < BinCount % PageCount ? 1 : 0);
+        }
+        public NativeTrace Page(int page)
+        {
+            int start = StartOf(page), count = CountOf(page);
+            var hz = new double[count]; var db = new double[count];
+            for (int i = 0; i < count; i++)
+            {
+                hz[i] = _hz[start + i]; double value = _db[start + i];
+                db[i] = NonFiniteInputSamples != 0 || !NativeTrace.IsFinite(value) ? double.NaN : value;
+            }
+            return new NativeTrace(hz, db, null, NativeTraceMode.Analog);
+        }
+    }
+
     public static class ChartLabAnalysis
     {
         public const int SpectrumSize = 1024;
@@ -49,6 +112,19 @@ namespace Enf.OcsFFT.App.Views
                 db[i] = FirDesign.MagnitudeDb(taps, sampleRate, frequencies[i]);
             }
             return new NativeFilterResponse(frequencies, db);
+        }
+
+        /// <summary>Run the product analyzer on a deterministic synthetic
+        /// two-tone block. Only the four product FFT sizes are offered.</summary>
+        public static LabSpectrumPages PagedSpectrumFixture(int size)
+        {
+            if (size != 4096 && size != 16384 && size != 65536 && size != 262144)
+                throw new ArgumentOutOfRangeException("size");
+            var samples = new double[size];
+            for (int i = 0; i < size; i++)
+                samples[i] = .7 * Math.Sin(2 * Math.PI * 37 * i / size)
+                    + .25 * Math.Sin(2 * Math.PI * (size / 4 + 11) * i / size);
+            return new LabSpectrumPages(SpectrumAnalyzer.Analyze(samples, SpectrumSampleRate, WindowKind.Rect, 1));
         }
 
         /// <summary>Generated waveform, not input from an instrument.</summary>
