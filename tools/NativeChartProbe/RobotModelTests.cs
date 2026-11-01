@@ -1,5 +1,6 @@
 // Pure synthetic forward-kinematic checks. No robot hardware or safety claim.
 using System;
+using System.Globalization;
 using Enf.OcsFFT.Charting.Native;
 
 internal static partial class Program
@@ -8,6 +9,11 @@ internal static partial class Program
     {
         double x = a.X - b.X, y = a.Y - b.Y, z = a.Z - b.Z;
         return Math.Sqrt(x * x + y * y + z * z);
+    }
+    private static bool RejectDegrees(string yaw, string shoulder, string elbow, string wrist)
+    {
+        try { NativeRobotPose pose; return !NativeRobotPose.TryParseDegrees(yaw, shoulder, elbow, wrist, out pose) && pose == null; }
+        catch (Exception) { return false; }
     }
     private static void RobotModelTests()
     {
@@ -60,5 +66,35 @@ internal static partial class Program
             "demo bound and invalid indices refuse without wrapping, clamping or changing pose");
         Check(pose.TryStep(2, -1, out stepped) && stepped.TryStep(2, 1, out stepped)
             && Math.Abs(stepped.Elbow - pose.Elbow) < 1e-12, "opposite local steps return the original angle within floating precision");
+        NativeRobotPose parsed;
+        Check(NativeRobotPose.TryParseDegrees("-180", " 90 ", "-45.5", "1.2e1", out parsed)
+            && parsed.Yaw == -Math.PI && Near(parsed.Shoulder, Math.PI / 2)
+            && Near(parsed.Elbow, (-45.5 / 180.0) * Math.PI) && Near(parsed.Wrist, (12.0 / 180.0) * Math.PI),
+            "four synthetic degree inputs map independently to radians in order");
+        Check(NativeRobotPose.TryParseDegrees("180", "-180", "0", "180", out parsed)
+            && parsed.Yaw == Math.PI && parsed.Shoulder == -Math.PI && parsed.Elbow == 0 && parsed.Wrist == Math.PI,
+            "both inclusive numeric demo endpoints are accepted without angle wrapping");
+        Check(RejectDegrees(null, "0", "0", "0") && RejectDegrees("0", "", "0", "0")
+            && RejectDegrees("0", "0", "  ", "0") && RejectDegrees("0", "0", "0", "oops")
+            && RejectDegrees("1,2", "0", "0", "0") && RejectDegrees("0", "0", "0", new string('0', 65)),
+            "degree input refuses missing, ambiguous comma, malformed and overlong drafts atomically");
+        Check(RejectDegrees("NaN", "0", "0", "0") && RejectDegrees("0", "Infinity", "0", "0")
+            && RejectDegrees("0", "0", "1e309", "0") && RejectDegrees("-180.001", "0", "0", "0")
+            && RejectDegrees("0", "0", "0", "180.001"),
+            "degree input refuses nonfinite, overflow and out-of-demo-range values without a partial pose");
+        bool degreesOk = true; var degreeRng = new Random(423);
+        for (int i = 0; i < 10000; i++)
+        {
+            double a = degreeRng.NextDouble() * 360 - 180, b = degreeRng.NextDouble() * 360 - 180;
+            double c = degreeRng.NextDouble() * 360 - 180, d = degreeRng.NextDouble() * 360 - 180;
+            degreesOk &= NativeRobotPose.TryParseDegrees(a.ToString("R", CultureInfo.InvariantCulture), b.ToString("R", CultureInfo.InvariantCulture),
+                c.ToString("R", CultureInfo.InvariantCulture), d.ToString("R", CultureInfo.InvariantCulture), out parsed);
+            if (parsed == null) { degreesOk = false; continue; }
+            degreesOk &= Math.Abs(parsed.Yaw - a * Math.PI / 180.0) < 1e-14
+                && Math.Abs(parsed.Shoulder - b * Math.PI / 180.0) < 1e-14
+                && Math.Abs(parsed.Elbow - c * Math.PI / 180.0) < 1e-14
+                && Math.Abs(parsed.Wrist - d * Math.PI / 180.0) < 1e-14;
+        }
+        Check(degreesOk, "10000 degree poses match independent radian conversions for each joint");
     }
 }

@@ -30,6 +30,21 @@ MODEL = [NATIVE / 'NativeTrace.cs', NATIVE / 'NativeViewport.cs', NATIVE / 'Nati
          NATIVE / 'NativeDenseAnalog.cs', NATIVE / 'NativeDenseProjection.cs']
 COMMON = MODEL + [APP / 'ChartLabSamples.cs', APP / 'ChartLabAnalysis.cs', APP / 'ChartLabProtocol.cs'] + CORE_FFT + CORE_PROTOCOL
 CASES = [
+    ('pose 423 wrong degrees scale', False, NATIVE / 'NativeRobotModel.cs',
+     'radians = (degrees / 180.0) * Math.PI;', 'radians = (degrees / 180.0);'),
+    ('pose 423 swap shoulder and elbow', False, NATIVE / 'NativeRobotModel.cs',
+     '!TryDegrees(shoulderText, out shoulder)', '!TryDegrees(elbowText, out shoulder)'),
+    ('pose 423 accepts above maximum', False, NATIVE / 'NativeRobotModel.cs',
+     'degrees > 180.0', 'degrees > 181.0'),
+    ('pose 423 accepts below minimum', False, NATIVE / 'NativeRobotModel.cs',
+     'degrees < -180.0', 'degrees < -181.0'),
+    ('pose 423 rejects boundary', False, NATIVE / 'NativeRobotModel.cs',
+     'degrees < -180.0', 'degrees <= -180.0'),
+    ('pose 423 accepts nonfinite', False, NATIVE / 'NativeRobotModel.cs',
+     '!NativeTrace.IsFinite(degrees) || degrees < -180.0', 'degrees < -180.0'),
+    ('pose 423 accepts thousands comma', False, NATIVE / 'NativeRobotModel.cs',
+     'NumberStyles.Float, CultureInfo.InvariantCulture, out degrees',
+     'NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out degrees'),
     ('appearance 422 panel stays closed', True, APP / 'NativeFilterPreviewWindow.cs',
      'appearance.Visibility = appearance.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;',
      'appearance.Visibility = Visibility.Collapsed;'),

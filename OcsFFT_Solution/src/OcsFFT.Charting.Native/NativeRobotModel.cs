@@ -1,5 +1,6 @@
 ﻿// Offline synthetic four-joint schematic; no device, telemetry or commands.
 using System;
+using System.Globalization;
 
 namespace Enf.OcsFFT.Charting.Native
 {
@@ -38,6 +39,28 @@ namespace Enf.OcsFFT.Charting.Native
             else if (joint == 2) elbow += step; else wrist += step;
             if (!Valid(yaw) || !Valid(shoulder) || !Valid(elbow) || !Valid(wrist)) return false;
             next = new NativeRobotPose(yaw, shoulder, elbow, wrist); return true;
+        }
+        /// <summary>Parse four synthetic degree values using invariant decimal
+        /// point notation, all-or-nothing. ±180 degrees is a demo numeric
+        /// bound, not a physical joint limit or an authorization to move.</summary>
+        public static bool TryParseDegrees(string yawText, string shoulderText, string elbowText, string wristText,
+            out NativeRobotPose pose)
+        {
+            pose = null;
+            double yaw, shoulder, elbow, wrist;
+            if (!TryDegrees(yawText, out yaw) || !TryDegrees(shoulderText, out shoulder)
+                || !TryDegrees(elbowText, out elbow) || !TryDegrees(wristText, out wrist)) return false;
+            pose = new NativeRobotPose(yaw, shoulder, elbow, wrist); return true;
+        }
+        private static bool TryDegrees(string text, out double radians)
+        {
+            radians = double.NaN;
+            double degrees;
+            if (text == null || text.Length > 64
+                || !double.TryParse(text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out degrees)
+                || !NativeTrace.IsFinite(degrees) || degrees < -180.0 || degrees > 180.0) return false;
+            radians = (degrees / 180.0) * Math.PI;
+            return true;
         }
         private static bool Valid(double v) { return NativeTrace.IsFinite(v) && v >= -Math.PI && v <= Math.PI; }
         public static NativeRobotPose DemoA { get { return new NativeRobotPose(.5, .9, -1.25, .4); } }
