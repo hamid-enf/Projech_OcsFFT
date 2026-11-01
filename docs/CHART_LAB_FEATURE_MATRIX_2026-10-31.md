@@ -14,6 +14,8 @@
 | FFT/STFT | `Bin center` فرکانس bin اصلی را تا حد مجاز viewport در X مرکز می‌کند و `Cell fit` لبه‌های داده‌شدهٔ سلول صفحه را در X/Y نشان می‌دهد؛ برش و انتخاب حفظ می‌شوند. | unknown همچنان unknown است و marker ساختگی نمی‌شود؛ context محدود به صفحه است؛ fit خودش محاسبهٔ STFT، کالیبراسیون یا اندازه‌گیری نیست. |
 | 3D مستقل | چهار دکمهٔ حرکت یک خانه‌ای در شبکهٔ اصلی، با وضعیت UNKNOWN و حفظ selection/camera/2D. | جهت row/column داده است نه الزاماً جهت صفحه؛ رأس انتخاب‌شده می‌تواند خارج نما باشد، از gap یا لبه عبور نمی‌شود، شمارها پیش از clipping، نه depth/robot/measurement. Windows/DPI و کارایی بازند. |
 
+پیام `Bin center` اکنون محدودیت احتمالی مرکزشدن را صریح می‌گوید؛ correction و آزمون آن `8b31f2d`، جزئیات snapshot در سند زیر.
+
 جزئیات و آزمون‌ها [`CHART_LAB_SPECTRUM_PROTOCOL_3D_2026-10-31.md`](CHART_LAB_SPECTRUM_PROTOCOL_3D_2026-10-31.md)، کارت واحد [`MANUAL_TESTS.md`](MANUAL_TESTS.md). SciChart و acquisition محفوظ‌اند.
 
 ## به‌روزرسانی `R282.396` تا `R282.400` — تاریخی

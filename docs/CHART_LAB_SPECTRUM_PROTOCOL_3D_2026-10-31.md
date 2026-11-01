@@ -12,6 +12,8 @@
 | `.404` | `Cell fit` لبه‌های واقعی سلول STFT را با context محدود به صفحه در X/Y جا می‌دهد و slice/selection حفظ می‌شوند. `Bin center` bin اصلی را با حفظ X span و Y تا حد مجاز viewport مرکز می‌کند؛ unknown یا Y-clipped marker معتبر نمی‌شود. correction یک ULP و oracleهای ۲۵۰۰ fit و ۱۵۰۰ center. | **550/0 · 868/0 · 456/456 · 13/13** |
 | `.405` | چهار دکمه حرکت به ردیف/ستون مجاور اصل شبکه؛ finite انتخاب می‌شود، unknown مقصد گزارش و انتخاب حفظ می‌شود؛ لبه، hidden points یا حرکت غیرcardinal رد می‌شوند. camera و 2D مستقل می‌مانند؛ oracle ‏۱۸۰۰۰ query. | **554/0 · 876/0 · 462/462 · 12/12** |
 
+**اصلاح پیش از انتشار (`8b31f2d`):** وقتی viewport به مرز می‌رسد bin ممکن است دقیقاً در مرکز نباشد؛ پیام اکنون محدودیت را می‌گوید. pure **555/0**، fake-WPF **877/0**، guard **463/463**، جهش تازه **1/1**، regression انتخابی **48/48** و هفت guard مرتبط **7/7**؛ ترتیب کارت fake-WPF **15/15**. این اصلاح پس از suite جامع زیر بوده و WPF واقعی نیست.
+
 snapshot پیش از اسناد `d5574ae`، integration و WPF metadata ثالث PASS، جهش جدید **60/60**، regressionهای انتخابی **209/209**، mirror عضو **30/30**، R162a **54/54**، R282w **7/7**، چهار target غیر-WPF type-check و static **533/533**. ‏**951** anchor فقط preflight یکتایی شدند، نه اجرای همهٔ جهش‌ها. fingerprint و بازسازی در [`AGENT_BUILD_AND_TEST_PLAYBOOK_2026-10-30.md`](AGENT_BUILD_AND_TEST_PLAYBOOK_2026-10-30.md). هیچ‌یک اجرای Windows/WPF واقعی، دادهٔ برد، measurement یا benchmark نیست.
 
 کارت واحد [`MANUAL_TESTS.md`](MANUAL_TESTS.md). Windows/WPF/DPI واقعی، ورودی و ownership/provenance و پیوستگی، گزینه‌های 2D و FFT/STFT، Editor/Scope/measurement/MSO و benchmark بازند. projection 3D frame کالیبره یا بازوی ربات نیست؛ telemetry/mirror اثبات ثبت بی‌نقص نیست.
