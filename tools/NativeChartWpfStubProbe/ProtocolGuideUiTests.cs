@@ -587,4 +587,54 @@ internal static partial class Program
         Check(!chart.ProtocolFrameInspectEnabled && chart.ProtocolFrameFocus != null,
             "turning frame mode off restores the existing bit-click path without erasing the frame focus");
     }
+    private static void FrameGroupMemberUiTests()
+    {
+        var lab = new NativeChartLabWindow(); var all = new List<UIElement>(); Collect((UIElement)lab.Content, all);
+        var chart = all.Find(e => e is NativeChartSurface) as NativeChartSurface;
+        var demo = FindButton(all, "Protocol TEST"); var uart = FindButton(all, "UART DEC TEST");
+        var frameFirst = FindButton(all, "Frame first"); var frameNext = FindButton(all, "Frame next");
+        var groupBit = FindButton(all, "Group first bit"); var groupMarker = FindButton(all, "Group first marker");
+        var bits = FindButton(all, "Protocol bits: unavailable"); var bands = FindButton(all, "Protocol bands: unavailable");
+        Check(chart != null && demo != null && uart != null && frameFirst != null && frameNext != null
+            && groupBit != null && groupMarker != null && bits != null && bands != null,
+            "explicit group-link controls are reachable and separate from global next/previous");
+        if (chart == null || demo == null || uart == null || frameFirst == null || frameNext == null || groupBit == null || groupMarker == null || bits == null || bands == null) return;
+        chart.FakeResize(1000, 600); demo.FakeClick();
+        Check(!groupBit.IsEnabled && !groupMarker.IsEnabled, "group links need a selected frame");
+        frameFirst.FakeClick(); var frame = chart.ProtocolFrameFocus; var before = chart.Viewport; var lanes = chart.LaneWindow;
+        Check(frame != null && frame.GroupId == 1 && groupBit.IsEnabled && groupMarker.IsEnabled,
+            "synthetic frame with explicit G1 enables both supplied group links");
+        groupBit.FakeClick();
+        Check(chart.ProtocolFrameFocus == frame && chart.ProtocolBitFocus != null && chart.ProtocolBitFocus.Label == "G1 b0=1"
+            && chart.ProtocolBitFocus.GroupId == 1 && Near(chart.Viewport.XSpan, before.XSpan)
+            && chart.Viewport.YMin == before.YMin && chart.Viewport.YMax == before.YMax
+            && chart.LaneWindow.Start == lanes.Start && chart.LaneWindow.Span == lanes.Span,
+            "group bit jumps to the same-source/lane supplied G1 member without changing scale or frame focus");
+        groupMarker.FakeClick();
+        Check(chart.ProtocolFrameFocus == frame && chart.ProtocolMarkerFocus != null && chart.ProtocolMarkerFocus.Label == "G1 mark"
+            && chart.ProtocolMarkerFocus.GroupId == 1 && Near(chart.Viewport.XSpan, before.XSpan),
+            "group marker selects the supplied G1 event independently of the selected bit");
+        FindButton(all, "Bit next").FakeClick(); FindButton(all, "Bit next").FakeClick(); FindButton(all, "Bit next").FakeClick();
+        Check(chart.ProtocolBitFocus != null && chart.ProtocolBitFocus.Label == "G2 b0=0",
+            "ordinary bit next remains global rather than silently locking to the frame group");
+        frameNext.FakeClick(); groupBit.FakeClick(); groupMarker.FakeClick();
+        Check(chart.ProtocolFrameFocus != null && chart.ProtocolFrameFocus.GroupId == 2
+            && chart.ProtocolBitFocus.Label == "G2 b0=0" && chart.ProtocolMarkerFocus.Label == "G2 mark",
+            "switching frame uses only its own explicit G2 source, lane and group");
+        bits.FakeClick();
+        Check(!groupBit.IsEnabled && groupMarker.IsEnabled, "hiding bit detail disables only the bit group link");
+        bits.FakeClick(); bands.FakeClick();
+        Check(!groupBit.IsEnabled && !groupMarker.IsEnabled && chart.ProtocolFrameFocus == null,
+            "hiding frame bands disables group links even when their members remain visible");
+        uart.FakeClick(); FindButton(all, "Protocol: ALL").FakeClick(); FindButton(all, "Protocol: ENC").FakeClick(); frameFirst.FakeClick();
+        Check(chart.ProtocolFrameFocus != null && chart.ProtocolFrameFocus.Source == NativeProtocolSource.Decoder
+            && chart.ProtocolFrameFocus.GroupId == 0 && !groupBit.IsEnabled && !groupMarker.IsEnabled
+            && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)
+                && ((TextBlock)e).Text.Contains("group unspecified; group links unavailable")),
+            "real decoder fixture explicitly disables links when no grouping metadata was supplied");
+        demo.FakeClick();
+        Check(chart.ProtocolFrameFocus == null && !groupBit.IsEnabled && !groupMarker.IsEnabled,
+            "loading a new snapshot cannot retain an old group or frame selection");
+    }
+
 }

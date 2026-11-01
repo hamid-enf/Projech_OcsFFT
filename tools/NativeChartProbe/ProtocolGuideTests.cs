@@ -796,4 +796,67 @@ internal static partial class Program
         }
         Check(oracle, "3750 frame hit queries match independent interval, source and ambiguity oracle");
     }
+    private static void FrameGroupMemberTests()
+    {
+        var e = NativeProtocolSource.Encoder; var d = NativeProtocolSource.Decoder;
+        var f = NativeProtocolShape.Frame; var b = NativeProtocolShape.Bit; var m = NativeProtocolShape.Marker;
+        double[] x = { 0, 1, 2, 3, 4, 5 }, y = { 0, 1, 1, double.NaN, 0, 1 };
+        bool[] breaks = { false, false, true, false, false, false };
+        var doc = new NativeChartDocument(NativeChartLayout.DigitalLanes, new[] {
+            new NativeChartSeries("A", new NativeTrace(x, y, breaks, NativeTraceMode.DigitalStep)),
+            new NativeChartSeries("B", new NativeTrace(x, y, breaks, NativeTraceMode.DigitalStep)) }, -.2, 1.2);
+        var items = new[] {
+            new NativeProtocolGuide(e, f, 0, 0, .8, "frame", 5),
+            new NativeProtocolGuide(d, b, 0, 0, .5, "other source", 5),
+            new NativeProtocolGuide(e, b, 1, 0, .5, "other lane", 5),
+            new NativeProtocolGuide(e, b, 0, 0, .5, "other group", 6),
+            new NativeProtocolGuide(e, b, 0, 1, 2, "seam", 5),
+            new NativeProtocolGuide(e, b, 0, 4.5, 5, "after gap", 5),
+            new NativeProtocolGuide(e, m, 0, 4.5, 4.5, "after marker", 5),
+            new NativeProtocolGuide(e, f, 0, 0, .8, "no group", 0),
+            new NativeProtocolGuide(e, f, 0, 1, 2, "unknown", 5),
+            new NativeProtocolGuide(e, m, 0, .5, .5, "wrong group", 0) };
+        var nav = new NativeProtocolGuides(doc, items); int index;
+        Check(nav.TryFirstFrameGroupMember(0, b, out index) && index == 5
+            && nav.TryFirstFrameGroupMember(0, m, out index) && index == 6,
+            "group link matches explicit ID plus exact source/lane, excludes seam and can point outside the frame");
+        Check(!nav.TryFirstFrameGroupMember(7, b, out index) && index == -1
+            && !nav.TryFirstFrameGroupMember(8, b, out index) && index == -1
+            && !nav.TryFirstFrameGroupMember(5, b, out index) && index == -1
+            && !nav.TryFirstFrameGroupMember(0, f, out index) && index == -1
+            && !nav.TryFirstFrameGroupMember(-1, b, out index) && index == -1
+            && !nav.TryFirstFrameGroupMember(items.Length, m, out index) && index == -1,
+            "group link refuses unspecified IDs, suppressed frames, nonframes, invalid shapes and invalid indices");
+        var rng = new Random(403); bool correct = true; int queries = 0;
+        for (int trial = 0; trial < 120; trial++)
+        {
+            var random = new NativeProtocolGuide[48];
+            for (int i = 0; i < random.Length; i++)
+            {
+                NativeProtocolShape shape = (NativeProtocolShape)rng.Next(4);
+                double start = rng.Next(20) * .25, finish = shape == m ? start : start + rng.Next(1, 21 - (int)(start * 4)) * .25;
+                random[i] = new NativeProtocolGuide(rng.Next(2) == 0 ? e : d, shape, rng.Next(2), start, finish, "g" + i, rng.Next(4));
+            }
+            var snapshot = new NativeProtocolGuides(doc, random);
+            for (int frameIndex = 0; frameIndex < random.Length; frameIndex++) foreach (NativeProtocolShape target in new[] { b, m })
+            {
+                NativeProtocolGuide frame = random[frameIndex]; int expected = -1;
+                bool frameKnown = ProtocolOracle(x, y, breaks, frame.Start, frame.End, frame.Shape == m);
+                if (frame.Shape == f && frame.GroupId > 0 && frameKnown)
+                    for (int j = 0; j < random.Length; j++)
+                    {
+                        NativeProtocolGuide item = random[j];
+                        if (item.Shape != target || item.GroupId != frame.GroupId || item.Source != frame.Source || item.Lane != frame.Lane
+                            || !ProtocolOracle(x, y, breaks, item.Start, item.End, target == m)) continue;
+                        if (expected < 0 || item.Start < random[expected].Start
+                            || (item.Start == random[expected].Start && target == b && item.End < random[expected].End)
+                            || (item.Start == random[expected].Start && (target == m || item.End == random[expected].End) && j < expected)) expected = j;
+                    }
+                bool found = snapshot.TryFirstFrameGroupMember(frameIndex, target, out index);
+                correct &= found == (expected >= 0) && index == expected; queries++;
+            }
+        }
+        Check(correct && queries == 11520, "11520 random group links match an independent local coverage, identity and ordering oracle");
+    }
+
 }

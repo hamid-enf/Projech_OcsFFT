@@ -358,6 +358,29 @@ namespace Enf.OcsFFT.Charting.Native
                 }
             return -1;
         }
+        /// <summary>Find the first locally known bit or marker carrying the
+        /// frame's explicit nonzero group ID, on the same source and lane.
+        /// Ordering is the existing deterministic bit/marker ordering. Time
+        /// containment is intentionally not used: a caller owns group meaning,
+        /// and membership does not prove continuity or unique physical events.</summary>
+        public bool TryFirstFrameGroupMember(int frameIndex, NativeProtocolShape shape, out int index)
+        {
+            index = -1;
+            if (frameIndex < 0 || frameIndex >= _items.Length || !_known[frameIndex]) return false;
+            NativeProtocolGuide frame = _items[frameIndex];
+            if (frame.Shape != NativeProtocolShape.Frame || frame.GroupId == 0) return false;
+            int[] order = shape == NativeProtocolShape.Bit ? _bitOrder
+                : shape == NativeProtocolShape.Marker ? _markerOrder : null;
+            if (order == null) return false;
+            foreach (int candidate in order)
+            {
+                NativeProtocolGuide item = _items[candidate];
+                if (item.GroupId == frame.GroupId && item.Source == frame.Source && item.Lane == frame.Lane)
+                { index = candidate; return true; }
+            }
+            return false;
+        }
+
         /// <summary>Fit one supplied frame with display-only context. Y is
         /// preserved; separate frames may be separated by unknown time.</summary>
         public bool TryFrameView(int index, NativeViewport current, out NativeViewport result)

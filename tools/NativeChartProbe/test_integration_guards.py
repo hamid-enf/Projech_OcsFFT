@@ -14,6 +14,11 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (NATIVE + 'NativeProtocolGuides.cs', 'item.GroupId == frame.GroupId && item.Source == frame.Source && item.Lane == frame.Lane', 'item.GroupId == frame.GroupId', 'protocol group jumps must use explicit'),
+    (NATIVE + 'NativeProtocolGuides.cs', 'frame.Shape != NativeProtocolShape.Frame || frame.GroupId == 0', 'frame.Shape != NativeProtocolShape.Frame', 'protocol group jumps must use explicit'),
+    (NATIVE + 'NativeChartSurface.cs', 'TryFirstFrameGroupMember(_protocolFrameGuideIndex, shape, out index)', 'TryFirstFrameGroupMember(0, shape, out index)', 'protocol group jumps must use explicit'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'ordinary next/previous remains global', 'next/previous is locked to group', 'protocol group jumps must use explicit'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'group unspecified; group links unavailable', 'group automatically inferred', 'protocol group jumps must use explicit'),
     (APP + 'Views/ChartLabProtocol.cs', 'AddI2cDecoderBands(guides, decoded);', '/* omitted I2C word bands */', 'I2C byte bands must match supplied'),
     (APP + 'Views/ChartLabProtocol.cs', 'decoded.Rows.Count != decoded.Annotations.Count', 'decoded.Rows.Count < 0', 'I2C byte bands must match supplied'),
     (APP + 'Views/ChartLabProtocol.cs', 'row.StartSeconds != a.StartSeconds || row.EndSeconds != a.EndSeconds', 'false', 'I2C byte bands must match supplied'),

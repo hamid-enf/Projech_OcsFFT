@@ -49,7 +49,7 @@ namespace Enf.OcsFFT.App.Views
         private readonly Button _cycleFirst, _cyclePrev, _cycleNext;
         private readonly TextBlock _cycleState;
         private readonly Button _markerFirst, _markerPrev, _markerNext, _markerHighlight;
-        private readonly Button _frameFirst, _framePrev, _frameNext, _frameHighlight, _frameInspect;
+        private readonly Button _frameFirst, _framePrev, _frameNext, _frameHighlight, _frameInspect, _groupBit, _groupMarker;
         private readonly TextBlock _frameState;
         private readonly Button _bitFirst, _bitPrev, _bitNext, _bitFit, _bitHighlight;
         private readonly TextBlock _markerState;
@@ -306,6 +306,11 @@ namespace Enf.OcsFFT.App.Views
             _frameHighlight.Click += delegate { _chart.ToggleProtocolFrameHighlight(); };
             navigation.Children.Add(_frameFirst); navigation.Children.Add(_framePrev); navigation.Children.Add(_frameNext);
             navigation.Children.Add(_frameInspect); navigation.Children.Add(_frameHighlight); navigation.Children.Add(_frameState);
+            _groupBit = Button("Group first bit"); _groupMarker = Button("Group first marker");
+            _groupBit.ToolTip = _groupMarker.ToolTip = "First locally known bit/marker with the frame's explicit nonzero group ID, on the same source and lane. No containment or continuity is inferred; ordinary next/previous remains global.";
+            _groupBit.Click += delegate { _chart.FocusFrameGroupMember(NativeProtocolShape.Bit); };
+            _groupMarker.Click += delegate { _chart.FocusFrameGroupMember(NativeProtocolShape.Marker); };
+            navigation.Children.Add(_groupBit); navigation.Children.Add(_groupMarker);
             _bitFirst = Button("Bit first"); _bitPrev = Button("Bit prev"); _bitNext = Button("Bit next");
             _bitFirst.ToolTip = _bitPrev.ToolTip = _bitNext.ToolTip =
                 "Focus supplied known bits on visible sources and lanes, keeping the time scale; the selected cell may be clipped. Jumps can cross gaps and do not prove continuity.";
@@ -1239,8 +1244,10 @@ namespace Enf.OcsFFT.App.Views
                 + "/" + frameCount.ToString(CultureInfo.InvariantCulture)
                 + (frameFocus == null ? (_chart.ProtocolFrameMessage.Length == 0 ? " · supplied spans" : " · " + _chart.ProtocolFrameMessage) : " · " + (frameFocus.Source == NativeProtocolSource.Encoder ? "ENC" : "DEC")
                     + " · lane " + (frameFocus.Lane + 1).ToString(CultureInfo.InvariantCulture) + " · " + frameFocus.Label
-                    + " · " + (frameFocus.GroupId == 0 ? "group unspecified" : "group " + frameFocus.GroupId.ToString(CultureInfo.InvariantCulture))
+                    + " · " + (frameFocus.GroupId == 0 ? "group unspecified; group links unavailable" : "group " + frameFocus.GroupId.ToString(CultureInfo.InvariantCulture))
                     + " · " + LaneProvenanceText(frameFocus.LaneProvenance) + frameVisibility + " · supplied only, not measurement");
+            _groupBit.IsEnabled = _chart.CanFocusFrameGroupBit;
+            _groupMarker.IsEnabled = _chart.CanFocusFrameGroupMarker;
             int bitCount = _chart.ProtocolBitCount, bitPosition = _chart.ProtocolBitPosition;
             _bitFirst.IsEnabled = bitCount > 0;
             _bitPrev.IsEnabled = bitPosition > 0;

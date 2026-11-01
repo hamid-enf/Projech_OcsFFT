@@ -207,6 +207,14 @@ def check(overlay=None, bom_overlay=None):
          and 'result.FrameStartSeconds[result.FrameCount - 1], result.SampleRateHz / 2.0' in analysis
          and 'heights[row, col] = 2.0 * (clipped - floorDb) / (ceilingDb - floorDb) - 1.0;' in analysis,
          '3D STFT mapping must retain gaps, physical extents and normalized clipping')
+    group_protocol = read(BASE + 'src/OcsFFT.Charting.Native/NativeProtocolGuides.cs')
+    group_surface = read(BASE + 'src/OcsFFT.Charting.Native/NativeChartSurface.cs')
+    want('item.GroupId == frame.GroupId && item.Source == frame.Source && item.Lane == frame.Lane' in group_protocol
+         and 'frame.Shape != NativeProtocolShape.Frame || frame.GroupId == 0' in group_protocol
+         and 'TryFirstFrameGroupMember(_protocolFrameGuideIndex, shape, out index)' in group_surface
+         and 'ordinary next/previous remains global' in lab
+         and 'group unspecified; group links unavailable' in lab,
+         'protocol group jumps must use explicit nonzero identity, source/lane and visibility')
     want('AddI2cDecoderBands(guides, decoded);' in adapter
          and 'decoded.Rows.Count != decoded.Annotations.Count' in adapter
          and 'row.StartSeconds != a.StartSeconds || row.EndSeconds != a.EndSeconds' in adapter

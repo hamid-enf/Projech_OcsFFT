@@ -975,6 +975,38 @@ namespace Enf.OcsFFT.Charting.Native
             _protocolFrameGuideIndex = index; _protocolFrameMessage = ""; NotifyViewportChanged(); return true;
         }
 
+        private bool TryFrameGroupTarget(NativeProtocolShape shape, out int index)
+        {
+            index = -1;
+            NativeProtocolGuide frame = ProtocolFrameFocus;
+            if (frame == null || frame.GroupId == 0) return false;
+            int lanes = shape == NativeProtocolShape.Bit ? ProtocolBitLaneMask
+                : shape == NativeProtocolShape.Marker ? ProtocolMarkerLaneMask : 0;
+            if ((lanes & (1 << frame.Lane)) == 0) return false;
+            return _protocolGuides.TryFirstFrameGroupMember(_protocolFrameGuideIndex, shape, out index);
+        }
+        public bool CanFocusFrameGroupBit { get { int index; return TryFrameGroupTarget(NativeProtocolShape.Bit, out index); } }
+        public bool CanFocusFrameGroupMarker { get { int index; return TryFrameGroupTarget(NativeProtocolShape.Marker, out index); } }
+
+        /// <summary>Jump to the first locally known bit or marker explicitly
+        /// assigned the selected frame's nonzero group on the same source and
+        /// lane. The normal next/previous navigation remains global. The jump
+        /// retains X scale and Y/lane view and may cross unknown time.</summary>
+        public bool FocusFrameGroupMember(NativeProtocolShape shape)
+        {
+            int index; NativeViewport view;
+            if (!TryFrameGroupTarget(shape, out index)) return false;
+            bool canView = shape == NativeProtocolShape.Bit
+                ? _protocolGuides.TryBitView(index, _view, out view)
+                : _protocolGuides.TryMarkerView(index, _view, out view);
+            if (!canView) return false;
+            CancelGesture();
+            if (!TryApplyView(view, "Focused a supplied group member; continuity is not implied.", null)) return false;
+            if (shape == NativeProtocolShape.Bit) { _protocolBitGuideIndex = index; _protocolBitMessage = ""; }
+            else _protocolMarkerGuideIndex = index;
+            NotifyViewportChanged(); return true;
+        }
+
         /// <summary>Choose whether a simple protocol click inspects a frame
         /// instead of a bit. Pan, cursors, data, filters and viewport are not changed.</summary>
         public void ToggleProtocolFrameInspect()

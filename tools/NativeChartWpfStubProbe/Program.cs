@@ -439,6 +439,7 @@ internal static partial class Program
         HeatmapSelectionNavigationUiTests();
         HeatmapSliceUiTests();
         ProtocolGuideUiTests();
+        FrameGroupMemberUiTests();
         BitInspectionUiTests();
         BitNavigationUiTests();
         BitHighlightUiTests();
