@@ -1,6 +1,6 @@
 # ENF OcsFFT — Manual Test Protocol
 
-> **دستور فعال:** کارت زیر فقط پنج راند bit، FFT و 3D مصنوعی Lab در `R282.386` تا `R282.390` را می‌سنجد. SciChart محفوظ است؛ برد یا تجهیزات اضافه لازم نیست. نتیجهٔ Windows این نسخه هنوز گزارش نشده و تست‌های معوق تکرار نمی‌شوند.
+> **دستور فعال:** کارت زیر فقط پنج راند bit، frame، marker، STFT و 3D مصنوعی Lab در `R282.391` تا `R282.395` را می‌سنجد. SciChart محفوظ است؛ برد یا تجهیزات اضافه لازم نیست. نتیجهٔ Windows این نسخه و کارت قبلی گزارش نشده و تست‌های معوق تکرار نمی‌شوند.
 
 **ENF directive (2026-09-20, standing):** every time a manual test is asked
 for, the request comes as a numbered card — exact steps, exact commands, the
@@ -15,7 +15,29 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — پنج راند bit، FFT و 3D مصنوعی (`R282.386` تا `R282.390`)
+## Current card — پنج راند bit، frame، marker، STFT و 3D مصنوعی (`R282.391` تا `R282.395`)
+
+۰. برنامه را ببند، تغییرات همین شاخه را دریافت کن و در PowerShell از ریشهٔ پروژه اجرا کن:
+
+```powershell
+dotnet build OcsFFT_Solution\OcsFFT.sln -c Release
+```
+
+**انتظار:** `Build succeeded`. اگر خطا دیدی متن آن را بفرست و ادامه نده. سپس `OcsFFT_Solution\src\OcsFFT.App\bin\Release\net472\Enf.OcsFFT.App.exe` و **ENF Chart Lab** را باز و پنجره را بزرگ کن؛ **انتظار:** عنوان `R282.395`.
+
+۱. **Protocol TEST** و سپس **Bit first** را بزن؛ **انتظار:** `G1 b0=1` و `1/6` انتخاب شود. **Bit fit** را بزن؛ **انتظار:** همان بیت و دو مرز صریحش بزرگ شوند، خط انتخاب و ارتفاع ردیف‌ها حفظ شوند.
+
+۲. دوباره **Protocol TEST**، سپس **Frame first** را بزن؛ **انتظار:** `Frame: 1/2`، `ENC G1 0x5` و `group 1`. **Frame next** را بزن؛ **انتظار:** `Frame: 2/2`، `DEC G2 0x3` و `group 2`؛ دکمهٔ Next غیرفعال شود. این پرش اثبات پیوستگی نیست.
+
+۳. دوباره **Protocol TEST** و **Marker first** را بزن؛ **انتظار:** `G1 mark` و `0.17 s` و روی ردیف، خط روشن با حلقه دیده شوند. **Marker highlight: ON** را خاموش و دوباره روشن کن؛ **انتظار:** فقط خط و حلقهٔ برجسته حذف و بازگردند و متن انتخاب و موج بمانند.
+
+۴. **STFT TEST ↓** و **STFT H16 gap** را بزن؛ **انتظار:** `hop=16`، `75% overlap` و `95 frames` و یک ناحیهٔ تیرهٔ نامعلوم (چهار frame مجاور) دیده شود. در نقشه نزدیک ۴۴٪ عرض از چپ کلیک کن؛ **انتظار:** `UNKNOWN GAP` و `0 finite · 33 UNKNOWN`. سپس **STFT H64 gap** را بزن؛ **انتظار:** `hop=64`، `0% overlap`، `24 frames` و متن خارج‌بودن ۳۲ نمونهٔ انتهایی از پنجرهٔ کامل؛ یک نوار نامعلوم دیده شود.
+
+۵. **3D TEST ↓** و **3D STFT gap** را بزن؛ **انتظار:** `66 UNKNOWN vertices` و `1518 finite source vertices before clipping` و هیچ خط عبوری از gap. **3D points: OFF** را بزن؛ **انتظار:** نقطه‌های رأس متناهی دیده شوند و متن دکمه `ON` شود. دوباره بزن؛ **انتظار:** نقطه‌ها پنهان شوند و خطوط بمانند.
+
+فقط شمارهٔ مرحله و `OK` یا آنچه متفاوت بود را بگو. برد، تجهیزات خارجی و تکرار تست‌های معوق لازم نیستند؛ همهٔ ورودی‌های این کارت مصنوعی‌اند.
+
+## Previous card — پنج راند bit، FFT و 3D مصنوعی (`R282.386` تا `R282.390`؛ تاریخی، نتیجه گزارش نشده)
 
 ۰. برنامه را ببند، تغییرات همین شاخه را دریافت کن و در PowerShell از ریشهٔ پروژه اجرا کن:
 

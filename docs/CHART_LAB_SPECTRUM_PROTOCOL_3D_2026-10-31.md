@@ -1,6 +1,22 @@
 # Chart Lab — مقایسهٔ طیف، STFT، پروتکل و 3D
 
-## پنج راند `R282.386` تا `R282.390` — وضعیت فعلی
+## پنج راند `R282.391` تا `R282.395` — وضعیت فعلی
+
+ورودی‌ها مصنوعی و چارت موازی است؛ SciChart و acquisition محفوظ‌اند. پاسخ «ادامه» نتیجهٔ کارت `.390`، Windows یا برد نیست.
+
+| راند | قابلیت و قرارداد | pure / fake-WPF / guard / جهش همان راند |
+|---|---|---|
+| `.391` | `Bit fit` فقط bit منتخب صریح، locally known و مرئی را در X جا می‌دهد؛ context هدف ۱۲٪ هر طرف است اما حداقل span می‌تواند بیشتر و لبهٔ fit کمتر باشد. Y و انتخاب حفظ و endpoint بریده یا دقت ناکافی اتمی رد می‌شود؛ oracle ‏۲۰۰۰ بازه. | **487/0 · 751/0 · 389/389 · 9/9** |
+| `.392` | `Frame first/prev/next` تنها frameهای صریح locally known را با فیلتر source/lane و Bands، مرتب و بدون wrap جا می‌دهد. گروه ارائه‌شده و منشأ lane گزارش می‌شوند؛ `GroupId=0` نامشخص است و overlap عضویت یا تداوم نمی‌سازد؛ oracle ‏۱۸۰ snapshot. | **492/0 · 758/0 · 394/394 · 10/10** |
+| `.393` | `Marker highlight` خط و حلقه را فقط در زمان صریح marker منتخب و نمایان می‌کشد؛ خارج از X، فیلتر منبع/خط یا rebind آن را پنهان می‌کند؛ داده/انتخاب/viewport در toggle حفظ می‌شوند؛ oracle ‏۵۰۰۰ projection. | **495/0 · 766/0 · 399/399 · 8/8** |
+| `.394` | STFT مصنوعی Hann با N=64 و hop 16/32/64 به‌ترتیب 95/48/24 frame × 33 bin؛ sample نامعتبر در windowهای هم‌پوشان ناشناخته می‌ماند. hop=16 چهار frame ‏40–43 و hop=64 یک frame ‏10 را نامعلوم می‌کند؛ ۳۲ نمونهٔ انتهایی hop=64 بیرون window کامل‌اند. مقایسهٔ DFT مستقل برای چند frame/bin بالای −100 dB است. | **500/0 · 772/0 · 404/404 · 8/8** |
+| `.395` | `3D points` رأس‌های متناهی صریح را مستقل از فیلتر خط و بدون اتصال یا پرکردن NaN نشان می‌دهد؛ شمار پیش از clipping است و نقطه‌ها ممکن است overlap شوند. سقف 64×64 یعنی 4096 رأس؛ gap مصنوعی 1518 finite و 66 UNKNOWN، تمیز 1584 finite؛ oracle ‏۱۲۰۰ شبکه. | **503/0 · 782/0 · 409/409 · 9/9** |
+
+Snapshot نهایی پیش از ثبت اسناد `9ae8c6d`، integration و WPF metadata ثالث PASS، پنج فیلتر جهش **44/44**، regressionهای انتخابی **142/142**، mirror عضو **30/30**، R162a **54/54**، R282w **7/7**، چهار target غیر-WPF type-check و static **533/533**. ‏**839** anchor فقط preflight یکتایی شدند، نه اجرای همهٔ جهش‌ها. fingerprint، بازسازی و خطاهای fixture اولیه در [`AGENT_BUILD_AND_TEST_PLAYBOOK_2026-10-30.md`](AGENT_BUILD_AND_TEST_PLAYBOOK_2026-10-30.md). هیچ‌یک Windows/WPF واقعی، دادهٔ برد، measurement یا benchmark نیست.
+
+کارت واحد [`MANUAL_TESTS.md`](MANUAL_TESTS.md). Windows/WPF/DPI واقعی، ورودی و ownership/provenance و پیوستگی، گزینه‌های 2D و FFT/STFT، Editor/Scope/measurement/MSO و benchmark بازند. projection 3D frame کالیبره یا بازوی ربات نیست؛ telemetry/mirror اثبات ثبت بی‌نقص نیست.
+
+## پنج راند `R282.386` تا `R282.390` — تاریخی
 
 همهٔ ورودی‌ها مصنوعی و چارت موازی است؛ SciChart و acquisition محفوظ‌اند. پاسخ «ادامه» تأیید کارت قبلی، Windows یا برد نیست.
 

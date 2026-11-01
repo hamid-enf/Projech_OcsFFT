@@ -1,4 +1,4 @@
-# Chart Lab — ماتریس قابلیت‌ها، gesture و نمایش، `R282.390`
+# Chart Lab — ماتریس قابلیت‌ها، gesture و نمایش، `R282.395`
 
 ## جایگاه و منبع
 
@@ -6,7 +6,17 @@
 
 منابع خوانده‌شده: `OcsFFT.App/Views/{OscilloscopeWindow,SignalLabWindow,ArbWaveEditorWindow,DigitalScopeWindow,PatternOutWindow,LogicAnalyzerWindow}.xaml{,.cs}`، کنترل‌های `OcsFFT.Charting/Views/{SimpleLineChart,DigitalLaneChart,ZoomToolbar}.xaml{,.cs}` و `OcsFFT.Charting.Native`. `DigitalScopeWindow` همان پنجرهٔ Digital Output با پیش‌نمایش PWM است؛ `PatternOutWindow` خروجی جدول/الگو را نیز پوشش می‌دهد. شمارهٔ خطوط ممکن است در آینده تغییر کند؛ نام کلاس، کنترل و handler معیار جست‌وجو است.
 
-## به‌روزرسانی `R282.386` تا `R282.390` — وضعیت فعلی
+## به‌روزرسانی `R282.391` تا `R282.395` — وضعیت فعلی
+
+| حوزه | اکنون در Lab مصنوعی | مرز و باقی‌مانده |
+|---|---|---|
+| 2D/protocol | Fit بیت انتخابی، first/prev/next فریم معلوم و highlight marker منتخب با کنترل مستقل. | فقط metadata صریح، lane/source و پوشش محلی؛ padding هدف ۱۲٪ هر طرف است اما حداقل span ممکن است context بیشتری بدهد و لبهٔ fit کمتر؛ Y ثابت و گروه/مرز از overlap یا طول فریم حدس زده نمی‌شود؛ ورودی و ownership واقعی بازند. |
+| FFT/STFT | مقایسهٔ hop=16/32/64 روی Hann مصنوعی N=64؛ gap به frameهای هم‌پوشان منتقل می‌شود. | 95/48/24 frame؛ hop=64 شامل ۳۲ نمونهٔ انتهایی نیست. Bin-centred Lab با floor-cell محصول فرق دارد؛ calibration/live/peak و benchmark بازند. |
+| 3D مستقل | نقطه‌های متناهی اختیاری و فیلتر جهت خطوط، سقف 4096 نقطه، شمار پیش از clipping. | نقطه‌ها ممکن است هم‌پوشان یا بریده شوند؛ gap پل نمی‌شود؛ projection شبکهٔ نرمال است نه مختصات ربات/اندازه‌گیری، Windows/DPI و کارایی بازند. |
+
+جزئیات هر راند، آزمون و قیود در [`CHART_LAB_SPECTRUM_PROTOCOL_3D_2026-10-31.md`](CHART_LAB_SPECTRUM_PROTOCOL_3D_2026-10-31.md)، کارت واحد [`MANUAL_TESTS.md`](MANUAL_TESTS.md). SciChart و acquisition محفوظ‌اند.
+
+## به‌روزرسانی `R282.386` تا `R282.390` — تاریخی
 
 | حوزه | اکنون در Lab مصنوعی | مرز و باقی‌مانده |
 |---|---|---|
