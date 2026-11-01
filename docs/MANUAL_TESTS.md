@@ -1,6 +1,6 @@
 # ENF OcsFFT — Manual Test Protocol
 
-> **دستور فعال:** کارت زیر فقط هفت راند I²C، marker، STFT و 3D مصنوعی Lab در `R282.379` تا `R282.385` را می‌سنجد. SciChart محفوظ است؛ برد یا تجهیزات اضافه لازم نیست. نتیجهٔ Windows این نسخه هنوز گزارش نشده و تست‌های معوق تکرار نمی‌شوند.
+> **دستور فعال:** کارت زیر فقط پنج راند bit، FFT و 3D مصنوعی Lab در `R282.386` تا `R282.390` را می‌سنجد. SciChart محفوظ است؛ برد یا تجهیزات اضافه لازم نیست. نتیجهٔ Windows این نسخه هنوز گزارش نشده و تست‌های معوق تکرار نمی‌شوند.
 
 **ENF directive (2026-09-20, standing):** every time a manual test is asked
 for, the request comes as a numbered card — exact steps, exact commands, the
@@ -15,7 +15,29 @@ and what appeared instead.
   (between the last two `====` separator lines) and paste that back.
   Never paste the full log — it wastes tokens.
 
-## Current card — هفت راند I²C، marker، STFT و 3D مصنوعی (`R282.379` تا `R282.385`)
+## Current card — پنج راند bit، FFT و 3D مصنوعی (`R282.386` تا `R282.390`)
+
+۰. برنامه را ببند، تغییرات همین شاخه را دریافت کن و در PowerShell از ریشهٔ پروژه اجرا کن:
+
+```powershell
+dotnet build OcsFFT_Solution\OcsFFT.sln -c Release
+```
+
+**انتظار:** `Build succeeded`. در صورت خطا متن آن را بفرست و ادامه نده. سپس `OcsFFT_Solution\src\OcsFFT.App\bin\Release\net472\Enf.OcsFFT.App.exe` و **ENF Chart Lab** را باز و پنجره را بزرگ کن. **انتظار:** عنوان `R282.390`.
+
+۱. **Protocol TEST** را بزن و در ردیف بالایی، حدود ۱۰٪ عرض نمودار از سمت چپ یک کلیک کن. **انتظار:** کادر bit انتخاب شود و متن `Bit: ENC`، `G1 b0=1`، `1/6` و `not acquisition or measurement` دیده شود؛ کلیک، مقیاس را تغییر نمی‌دهد.
+
+۲. **Bit next** را یک بار بزن. **انتظار:** `G1 b1=0` و `2/6`. دو بار دیگر بزن؛ **انتظار:** `Bit: DEC`، `G2 b0=0` و `4/6` بدون تغییر مقیاس زمان. **Bit prev** را بزن؛ **انتظار:** `G1 b2=1` و `3/6`. پرش از gap اثبات پیوستگی نیست.
+
+۳. **Bit highlight: ON** را خاموش و دوباره روشن کن. **انتظار:** فقط کادر روشن انتخاب حذف و بازگردد؛ متن انتخاب و موج بمانند. سپس **Protocol TEST** را دوباره بزن و در ردیف بالایی، حدود ۴۶٪ عرض نمودار کلیک کن؛ **انتظار:** ناحیهٔ gap بیت انتخاب‌شده ندارد و بیت ساختگی دیده نمی‌شود.
+
+۴. کنار **FFT Kaiser TEST** مقدار `14` را بنویس و دکمه را بزن. **انتظار:** طیف و `Kaiser β=14`، `symmetric N−1` و `not board data` دیده شوند. مقدار `31` را وارد و دوباره بزن؛ **انتظار:** `Invalid β` و `previous view unchanged` و طیف قبلی حفظ شود.
+
+۵. **3D TEST ↓** و سپس **3D STFT gap** را بزن. **انتظار:** `66 UNKNOWN vertices` و `2924 of 2924 adjacent segments enabled before clipping`؛ ناحیهٔ نامعلوم خط عبوری ندارد. **3D wires: X+Y** را سه بار بزن؛ **انتظار:** به‌ترتیب `X only` با `1452 of 2924`، `Y only` با `1472 of 2924` و سپس `X+Y` با `2924 of 2924`. این شمار پیش از clipping است؛ نمودار 2D تغییر نمی‌کند.
+
+فقط شمارهٔ مرحله و `OK` یا آنچه متفاوت بود را بگو. برد، تجهیزات خارجی و تکرار تست‌های معوق لازم نیستند؛ همهٔ ورودی‌های این کارت مصنوعی‌اند.
+
+## Previous card — هفت راند I²C، marker، STFT و 3D مصنوعی (`R282.379` تا `R282.385`؛ تاریخی، نتیجهٔ جزئی گزارش نشده)
 
 ۰. برنامه را ببند، تغییرات شاخهٔ جاری را دریافت کن و در PowerShell از ریشهٔ پروژه اجرا کن:
 

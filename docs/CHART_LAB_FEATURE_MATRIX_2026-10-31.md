@@ -1,4 +1,4 @@
-# Chart Lab — ماتریس قابلیت‌ها، gesture و نمایش، `R282.385`
+# Chart Lab — ماتریس قابلیت‌ها، gesture و نمایش، `R282.390`
 
 ## جایگاه و منبع
 
@@ -6,7 +6,17 @@
 
 منابع خوانده‌شده: `OcsFFT.App/Views/{OscilloscopeWindow,SignalLabWindow,ArbWaveEditorWindow,DigitalScopeWindow,PatternOutWindow,LogicAnalyzerWindow}.xaml{,.cs}`، کنترل‌های `OcsFFT.Charting/Views/{SimpleLineChart,DigitalLaneChart,ZoomToolbar}.xaml{,.cs}` و `OcsFFT.Charting.Native`. `DigitalScopeWindow` همان پنجرهٔ Digital Output با پیش‌نمایش PWM است؛ `PatternOutWindow` خروجی جدول/الگو را نیز پوشش می‌دهد. شمارهٔ خطوط ممکن است در آینده تغییر کند؛ نام کلاس، کنترل و handler معیار جست‌وجو است.
 
-## به‌روزرسانی `R282.379` تا `R282.385` — وضعیت فعلی
+## به‌روزرسانی `R282.386` تا `R282.390` — وضعیت فعلی
+
+| حوزه | اکنون در Lab مصنوعی | مرز و باقی‌مانده |
+|---|---|---|
+| 2D/protocol | بازرسی bit صریح، first/prev/next و highlight مستقل با وضعیت clipping. | فقط bit و lane/source معلوم و نمایان؛ hit روی gap/seam یا هم‌پوشانی مبهم و projection با دقت ناکافی محافظه‌کارانه رد می‌شوند. بازه از span حدس زده نمی‌شود؛ مالکیت و ورودی واقعی باقی‌اند. |
+| FFT | Kaiser محصول با بتای قابل‌تنظیم `0..30` روی دوتن مصنوعی و مقایسهٔ DFT مستقل. | پنجره symmetric `N−1`، ورودی نامعتبر رد می‌شود؛ داده، calibration، peak/averaging و benchmark محصول نیست. STFT مستقل با کار قبلی برقرار است. |
+| 3D مستقل | انتخاب خطوط X/Y یا هر دو، شمار فیلترشده و کل **پیش از clipping**، بدون اتصال gap؛ داده و 2D مستقل می‌مانند. | فقط wireframe نرمال نمایشی، نه مختصات فیزیکی، robot frame یا بهینه‌سازی اثبات‌شده؛ Windows/DPI و performance بازند. |
+
+شرح، خطای شناسه و شواهد در [`CHART_LAB_SPECTRUM_PROTOCOL_3D_2026-10-31.md`](CHART_LAB_SPECTRUM_PROTOCOL_3D_2026-10-31.md)، کارت در [`MANUAL_TESTS.md`](MANUAL_TESTS.md). SciChart و acquisition محفوظ‌اند.
+
+## به‌روزرسانی `R282.379` تا `R282.385` — تاریخی
 
 | حوزه | اکنون در Lab مصنوعی | مرز و باقی‌مانده |
 |---|---|---|
