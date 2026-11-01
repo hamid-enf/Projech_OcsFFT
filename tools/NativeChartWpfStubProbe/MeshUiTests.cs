@@ -237,4 +237,56 @@ internal static partial class Program
             && before2D.YMin == after2D.YMin && before2D.YMax == after2D.YMax,
             "3D data and wire-direction changes do not alter the independent 2D chart");
     }
+    private static void MeshVertexUiTests()
+    {
+        var blank = new NativeMeshSurface(); blank.ToggleVertices();
+        Check(!blank.VerticesVisible && blank.FiniteVertexCount == 0, "empty 3D surface refuses the point toggle");
+        var lab = new NativeChartLabWindow(); var all = new List<UIElement>(); Collect((UIElement)lab.Content, all);
+        var mesh = all.Find(e => e is NativeMeshSurface) as NativeMeshSurface;
+        var chart = all.Find(e => e is NativeChartSurface) as NativeChartSurface;
+        var points = FindButton(all, "3D points: OFF"); var gap = FindButton(all, "3D STFT gap");
+        var calc = FindButton(all, "3D STFT CALC"); var axes = FindButton(all, "3D axes: ON");
+        var wires = FindButton(all, "3D wires: X+Y"); var rotate = FindButton(all, "3D rotate +");
+        Check(mesh != null && chart != null && points != null && gap != null && calc != null && axes != null && wires != null && rotate != null,
+            "optional 3D point and independent edge controls are reachable");
+        if (mesh == null || chart == null || points == null || gap == null || calc == null || axes == null || wires == null || rotate == null) return;
+        var view2D = chart.Viewport; mesh.FakeResize(900, 340); axes.FakeClick(); gap.FakeClick();
+        var ctx = new DrawingContext(); mesh.FakeRender(ctx);
+        Check(!mesh.VerticesVisible && mesh.FiniteVertexCount == 1518 && mesh.SegmentCount == 2924
+            && ctx.EllipseRecords.Count == 0 && ctx.Lines.Count == 2924
+            && all.Exists(e => e is TextBlock && !string.IsNullOrEmpty(((TextBlock)e).Text)
+                && ((TextBlock)e).Text.Contains("1518 finite source vertices before clipping") && ((TextBlock)e).Text.Contains("points may overlap")),
+            "gap mesh reports finite source vertices before clipping while point overlay defaults off");
+        points.FakeClick(); ctx = new DrawingContext(); mesh.FakeRender(ctx);
+        Check(mesh.VerticesVisible && points.Content.ToString() == "3D points: ON" && ctx.EllipseRecords.Count == 1518
+            && ctx.Lines.Count == 2924 && ctx.EllipseRecords.TrueForAll(e => e.HasFill && !e.HasPen)
+            && !ctx.NonFinitePoint && ctx.ClipDepth == 0,
+            "point overlay paints exactly the original finite gap vertices without changing lines");
+        if (ctx.EllipseRecords.Count == 0) return;
+        var first = ctx.EllipseRecords[0]; wires.FakeClick(); var xOnly = new DrawingContext(); mesh.FakeRender(xOnly);
+        Check(xOnly.Lines.Count == 1452 && xOnly.EllipseRecords.Count == 1518 && mesh.FiniteVertexCount == 1518,
+            "wire direction filtering does not filter or invent source vertices");
+        rotate.FakeClick(); var rotated = new DrawingContext(); mesh.FakeRender(rotated);
+        Check(rotated.EllipseRecords.Count == 1518 && (!Near(rotated.EllipseRecords[0].Center.X, first.Center.X)
+            || !Near(rotated.EllipseRecords[0].Center.Y, first.Center.Y)) && !rotated.NonFinitePoint,
+            "vertices follow the camera without changing their source count");
+        calc.FakeClick(); var clean = new DrawingContext(); mesh.FakeRender(clean);
+        Check(mesh.VerticesVisible && mesh.FiniteVertexCount == 1584 && clean.EllipseRecords.Count == 1584
+            && chart.Viewport.XMin == view2D.XMin && chart.Viewport.XMax == view2D.XMax
+            && chart.Viewport.YMin == view2D.YMin && chart.Viewport.YMax == view2D.YMax,
+            "new clean snapshot retains point preference and remains independent of the 2D chart");
+        points.FakeClick(); var off = new DrawingContext(); mesh.FakeRender(off);
+        Check(!mesh.VerticesVisible && off.EllipseRecords.Count == 0 && mesh.FiniteVertexCount == 1584,
+            "point toggle off hides the overlay without changing finite source count");
+        blank.FakeResize(900, 340); blank.SetMesh(new NativeHeightMesh(new double[,] {
+            { double.NaN, double.NaN, double.NaN }, { double.NaN, .5, double.NaN }, { double.NaN, double.NaN, double.NaN } }));
+        blank.ToggleAxes(); blank.ToggleVertices(); var isolated = new DrawingContext(); blank.FakeRender(isolated);
+        Check(blank.SegmentCount == 0 && blank.FiniteVertexCount == 1 && isolated.Lines.Count == 0
+            && isolated.EllipseRecords.Count == 1 && !isolated.NonFinitePoint,
+            "one isolated finite vertex can be shown without bridging unknown neighbours");
+        blank.SetMesh(new NativeHeightMesh(new double[,] { { double.NaN, double.NaN }, { double.NaN, double.NaN } }));
+        var unknown = new DrawingContext(); blank.FakeRender(unknown);
+        Check(blank.VerticesVisible && blank.FiniteVertexCount == 0 && unknown.Lines.Count == 0 && unknown.EllipseRecords.Count == 0,
+            "all-unknown input produces neither vertices nor edges");
+    }
 }

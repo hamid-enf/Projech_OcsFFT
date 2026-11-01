@@ -14,6 +14,11 @@ APP = BASE + 'src/OcsFFT.App/'
 WB = BASE + 'src/OcsFFT.Core/Workbench.cs'
 NATIVE = BASE + 'src/OcsFFT.Charting.Native/'
 CASES = [
+    (NATIVE + 'NativeMesh3D.cs', 'if (double.IsNaN(mesh.HeightAt(row, col))) continue;', '', '3D points must retain only finite source vertices'),
+    (NATIVE + 'NativeMesh3D.cs', 'vertices.Add(new NativeMeshVertex(px[row, col], py[row, col], row, col, mesh.HeightAt(row, col)));', '', '3D points must retain only finite source vertices'),
+    (NATIVE + 'NativeMeshSurface.cs', 'NativeMeshVertex vertex = _geometry.VertexAt(i);', '', '3D points must retain only finite source vertices'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'points3D.Click += delegate { mesh.ToggleVertices(); };', '', '3D points must retain only finite source vertices'),
+    (APP + 'Views/NativeChartLabWindow.cs', 'finite source vertices before clipping; points may overlap', 'visible points', '3D points must retain only finite source vertices'),
     (APP + 'Views/ChartLabAnalysis.cs', 'if (hop != 16 && hop != 32 && hop != 64)', 'if (hop < 1)', 'STFT overlap presets must use their exact hop'),
     (APP + 'Views/ChartLabAnalysis.cs', 'WindowKind.Hann, StftSize, hop));', 'WindowKind.Hann, StftSize, 32));', 'STFT overlap presets must use their exact hop'),
     (APP + 'Views/NativeChartLabWindow.cs', 'heatHop16Gap.Click += delegate { loadHop(16, true); };', 'heatHop16Gap.Click += delegate { loadHop(16, false); };', 'STFT overlap presets must use their exact hop'),

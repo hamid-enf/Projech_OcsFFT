@@ -144,6 +144,14 @@ def check(overlay=None, bom_overlay=None):
          'heatmap bounds must remain separately declared for the R167 member model')
     mesh_surface = read(BASE + 'src/OcsFFT.Charting.Native/NativeMeshSurface.cs')
     mesh_model = read(BASE + 'src/OcsFFT.Charting.Native/NativeMesh3D.cs')
+    want('public struct NativeMeshVertex' in mesh_model
+         and 'if (double.IsNaN(mesh.HeightAt(row, col))) continue;' in mesh_model
+         and 'vertices.Add(new NativeMeshVertex(px[row, col], py[row, col], row, col, mesh.HeightAt(row, col)));' in mesh_model
+         and 'public int FiniteVertexCount' in mesh_surface
+         and 'NativeMeshVertex vertex = _geometry.VertexAt(i);' in mesh_surface
+         and 'points3D.Click += delegate { mesh.ToggleVertices(); };' in lab
+         and 'finite source vertices before clipping; points may overlap' in lab,
+         '3D points must retain only finite source vertices and disclose pre-clipping counts')
     want('public enum NativeMeshDirections { Both, XRows, YColumns }' in mesh_model
          and 'if (lines[i].AlongRows) _rowCount++;' in mesh_model
          and 'public int FilteredSegmentCount' in mesh_surface

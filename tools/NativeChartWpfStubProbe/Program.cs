@@ -427,6 +427,7 @@ internal static partial class Program
         ComputedStftMeshUiTests();
         MeshUiTests();
         MeshAxesUiTests();
+        MeshVertexUiTests();
         MeshDirectionUiTests();
         MeshGestureUiTests();
         SpectrumBarUiTests();

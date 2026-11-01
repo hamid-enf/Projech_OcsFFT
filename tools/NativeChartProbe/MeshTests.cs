@@ -89,4 +89,42 @@ internal static partial class Program
             && Near(actual.X1, x1 * Math.Cos(a) - y1 * Math.Sin(a))
             && Near(actual.Y1, (x1 * Math.Sin(a) + y1 * Math.Cos(a)) * Math.Sin(b) - z[r1, c1] * Math.Cos(b));
     }
+    private static void MeshVertexTests()
+    {
+        var isolatedGrid = new double[,] { { double.NaN, double.NaN, double.NaN },
+            { double.NaN, .5, double.NaN }, { double.NaN, double.NaN, double.NaN } };
+        var isolated = NativeMeshProjection.Build(new NativeHeightMesh(isolatedGrid), 0, 0);
+        Check(isolated.Count == 0 && isolated.VertexCount == 1 && isolated.VertexAt(0).Row == 1
+            && isolated.VertexAt(0).Column == 1 && isolated.VertexAt(0).Height == .5
+            && Near(isolated.VertexAt(0).X, 0) && Near(isolated.VertexAt(0).Y, -.5),
+            "isolated finite vertex is retained without inventing adjacent edges");
+        var empty = NativeMeshProjection.Build(new NativeHeightMesh(new double[,] {
+            { double.NaN, double.NaN }, { double.NaN, double.NaN } }), 0, 0);
+        var full = NativeMeshProjection.Build(new NativeHeightMesh(new double[64, 64]), 0, 90);
+        Check(empty.VertexCount == 0 && full.VertexCount == 4096,
+            "all missing vertices remain absent and 64x64 point output is bounded");
+        var random = new Random(395); bool valid = true;
+        for (int trial = 0; trial < 1200; trial++)
+        {
+            int rows = random.Next(2, 17), cols = random.Next(2, 17);
+            var z = new double[rows, cols];
+            for (int r = 0; r < rows; r++) for (int c = 0; c < cols; c++)
+                z[r, c] = random.Next(5) == 0 ? double.NaN : 2 * random.NextDouble() - 1;
+            double yaw = random.NextDouble() * 360 - 180, pitch = random.NextDouble() * 90;
+            var actual = NativeMeshProjection.Build(new NativeHeightMesh(z), yaw, pitch);
+            double a = yaw * Math.PI / 180.0, b = pitch * Math.PI / 180.0; int index = 0;
+            for (int row = 0; row < rows; row++) for (int col = 0; col < cols; col++)
+            {
+                if (double.IsNaN(z[row, col])) continue;
+                if (index >= actual.VertexCount) { valid = false; continue; }
+                NativeMeshVertex vertex = actual.VertexAt(index++);
+                double x = 2.0 * col / (cols - 1) - 1, y = 2.0 * row / (rows - 1) - 1;
+                valid &= vertex.Row == row && vertex.Column == col && vertex.Height == z[row, col]
+                    && Near(vertex.X, x * Math.Cos(a) - y * Math.Sin(a))
+                    && Near(vertex.Y, (x * Math.Sin(a) + y * Math.Cos(a)) * Math.Sin(b) - z[row, col] * Math.Cos(b));
+            }
+            valid &= index == actual.VertexCount;
+        }
+        Check(valid, "1200 random projections preserve each finite original vertex, index, height and camera coordinate");
+    }
 }

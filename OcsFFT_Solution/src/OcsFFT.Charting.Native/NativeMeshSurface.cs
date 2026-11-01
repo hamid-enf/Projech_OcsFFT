@@ -13,7 +13,7 @@ namespace Enf.OcsFFT.Charting.Native
         private NativeMeshProjection _geometry;
         private NativeMeshView _view = NativeMeshView.Initial, _pressView;
         private bool _rotateDrag, _pressed, _zoomDrag, _dragging;
-        private bool _spectrumColors = true, _showAxes = true;
+        private bool _spectrumColors = true, _showAxes = true, _showVertices;
         private NativeMeshDirections _directions = NativeMeshDirections.Both;
         private double _scaleMin = -1.0, _scaleMax = 1.0;
         private string _scaleUnit = "norm";
@@ -21,6 +21,7 @@ namespace Enf.OcsFFT.Charting.Native
         private double _pressX, _pressY;
         private static readonly Brush Background = BrushOf(0x12, 0x19, 0x24);
         private static readonly Brush PlotBackground = BrushOf(0x0D, 0x12, 0x1A);
+        private static readonly Brush VertexBrush = BrushOf(0xBF, 0xEE, 0xF4);
         private static readonly Brush Text = BrushOf(0xB6, 0xC4, 0xD4);
         private static readonly Pen Border = PenOf(0x54, 0x68, 0x7C);
         private static readonly Pen RowPen = PenOf(0x57, 0xD5, 0xEC);
@@ -38,6 +39,9 @@ namespace Enf.OcsFFT.Charting.Native
         public NativeMeshView View { get { return _view; } }
         public bool RotateOnLeftDrag { get { return _rotateDrag; } }
         public int SegmentCount { get { return _geometry == null ? 0 : _geometry.Count; } }
+        /// <summary>Finite source vertices before viewport clipping, not a count of visible dots.</summary>
+        public int FiniteVertexCount { get { return _geometry == null ? 0 : _geometry.VertexCount; } }
+        public bool VerticesVisible { get { return _showVertices; } }
         public NativeMeshDirections Directions { get { return _directions; } }
         public int FilteredSegmentCount
         {
@@ -85,6 +89,14 @@ namespace Enf.OcsFFT.Charting.Native
             _directions = _directions == NativeMeshDirections.Both ? NativeMeshDirections.XRows
                 : _directions == NativeMeshDirections.XRows ? NativeMeshDirections.YColumns : NativeMeshDirections.Both;
             Publish();
+        }
+
+        /// <summary>Display only projected original finite vertices; no
+        /// missing cell is filled and source/edge filters remain unchanged.</summary>
+        public void ToggleVertices()
+        {
+            if (_mesh == null) return;
+            _showVertices = !_showVertices; Publish();
         }
 
         public void ToggleAxes()
@@ -164,6 +176,13 @@ namespace Enf.OcsFFT.Charting.Native
                     new Point(cx + scale * line.X0, cy + scale * line.Y0),
                     new Point(cx + scale * line.X1, cy + scale * line.Y1));
             }
+            if (_showVertices)
+                for (int i = 0; i < _geometry.VertexCount; i++)
+                {
+                    NativeMeshVertex vertex = _geometry.VertexAt(i);
+                    Brush brush = _spectrumColors ? SpectrumPen(vertex.Height).Brush : VertexBrush;
+                    dc.DrawEllipse(brush, null, new Point(cx + scale * vertex.X, cy + scale * vertex.Y), 2, 2);
+                }
             dc.Pop();
             if (_showAxes) DrawAxes(dc, plot);
             if (_spectrumColors && ActualWidth >= 180) DrawScale(dc, plot);

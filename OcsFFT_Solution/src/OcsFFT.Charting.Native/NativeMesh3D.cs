@@ -152,19 +152,36 @@ namespace Enf.OcsFFT.Charting.Native
         { X0 = x0; Y0 = y0; X1 = x1; Y1 = y1; AlongRows = alongRows; MeanHeight = meanHeight; }
     }
 
+    /// <summary>One projected finite input vertex, retaining its original
+    /// row, column and normalized height. No samples are interpolated.</summary>
+    public struct NativeMeshVertex
+    {
+        public double X { get; private set; }
+        public double Y { get; private set; }
+        public int Row { get; private set; }
+        public int Column { get; private set; }
+        public double Height { get; private set; }
+        public NativeMeshVertex(double x, double y, int row, int column, double height)
+        { X = x; Y = y; Row = row; Column = column; Height = height; }
+    }
+
     /// <summary>Orthographic projection into bounded normalized screen units.
     /// Only immediately adjacent finite cells are linked; NaN is never bridged.
-    /// At most 8064 lines are produced for a 64 by 64 mesh.</summary>
+    /// At most 8064 lines and 4096 original finite vertices are produced
+    /// for a 64 by 64 mesh.</summary>
     public sealed class NativeMeshProjection
     {
         private readonly NativeMeshLine[] _lines;
+        private readonly NativeMeshVertex[] _vertices;
         private readonly int _rowCount;
-        private NativeMeshProjection(NativeMeshLine[] lines)
+        private NativeMeshProjection(NativeMeshLine[] lines, NativeMeshVertex[] vertices)
         {
-            _lines = lines;
+            _lines = lines; _vertices = vertices;
             for (int i = 0; i < lines.Length; i++) if (lines[i].AlongRows) _rowCount++;
         }
         public int Count { get { return _lines.Length; } }
+        public int VertexCount { get { return _vertices.Length; } }
+        public NativeMeshVertex VertexAt(int index) { return _vertices[index]; }
         public int RowCount { get { return _rowCount; } }
         public int ColumnCount { get { return _lines.Length - _rowCount; } }
         public NativeMeshLine LineAt(int index) { return _lines[index]; }
@@ -189,10 +206,12 @@ namespace Enf.OcsFFT.Charting.Native
                     py[row, col] = (x * sy + y * cy) * sp - z * cp;
                 }
             var lines = new List<NativeMeshLine>(rows * (columns - 1) + columns * (rows - 1));
+            var vertices = new List<NativeMeshVertex>(rows * columns);
             for (int row = 0; row < rows; row++)
                 for (int col = 0; col < columns; col++)
                 {
                     if (double.IsNaN(mesh.HeightAt(row, col))) continue;
+                    vertices.Add(new NativeMeshVertex(px[row, col], py[row, col], row, col, mesh.HeightAt(row, col)));
                     if (col + 1 < columns && !double.IsNaN(mesh.HeightAt(row, col + 1)))
                         lines.Add(new NativeMeshLine(px[row, col], py[row, col], px[row, col + 1], py[row, col + 1], true,
                             (mesh.HeightAt(row, col) + mesh.HeightAt(row, col + 1)) * 0.5));
@@ -200,7 +219,7 @@ namespace Enf.OcsFFT.Charting.Native
                         lines.Add(new NativeMeshLine(px[row, col], py[row, col], px[row + 1, col], py[row + 1, col], false,
                             (mesh.HeightAt(row, col) + mesh.HeightAt(row + 1, col)) * 0.5));
                 }
-            return new NativeMeshProjection(lines.ToArray());
+            return new NativeMeshProjection(lines.ToArray(), vertices.ToArray());
         }
     }
 }
