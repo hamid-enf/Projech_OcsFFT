@@ -435,6 +435,7 @@ internal static partial class Program
         RobotGestureUiTests();
         ManualCard411UiTests();
         ManualCard418UiTests();
+        ManualCard424UiTests();
         KaiserSpectrumUiTests();
         ComputedStftUiTests();
         StftHopUiTests();
